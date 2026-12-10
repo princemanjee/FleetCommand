@@ -3,16 +3,7 @@
 // pushes the question to a date, and completing the work the hold came from is refused while it
 // is open (the check is `assertCanComplete` in the plan store). `bearings` lists the open holds
 // by spacedock, each with the work it gates.
-import { finishUnmergedPlan } from "./plan-share.ts";
-import {
-  autoLandOn,
-  enqueueLanding,
-  landElsewhereAt,
-  landStatus,
-  startLandRun,
-  waitingLine,
-} from "./land.ts";
-import { settleReviews } from "./review-close.ts";
+
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
@@ -21,10 +12,26 @@ import {
   BEARINGS_SCHEMA,
   type HeldShip,
   planWork,
-  type SpacedockLanding,
   type SpacedockHeldShips,
+  type SpacedockLanding,
   type SpacedockWork,
 } from "./bearings.ts";
+import {
+  AUTO_WORDS,
+  autoApprovable,
+  autoApproveOn,
+  BLOCKED_PROMPT,
+  blockedTaskOptions,
+  blockedWithoutDecision,
+  clearCommitPending,
+  commitDecisions,
+  type DecisionFileOptions,
+  fileOnlyDecisions,
+  readDecisionFiles,
+  recordDecision,
+  syncDecisions,
+  UNBLOCK_TEXT,
+} from "./decision-files.ts";
 import {
   type DecisionOption,
   needsSuggestion,
@@ -37,25 +44,14 @@ import {
   withFallback,
 } from "./decision-options.ts";
 import {
-  AUTO_WORDS,
-  autoApprovable,
-  autoApproveOn,
-  BLOCKED_PROMPT,
-  blockedTaskOptions,
-  blockedWithoutDecision,
-  clearCommitPending,
-  commitDecisions,
-  type DecisionFileOptions,
   pushDecisions,
-  fileOnlyDecisions,
-  readDecisionFiles,
-  recordDecision,
-  syncDecisions,
-  UNBLOCK_TEXT,
-} from "./decision-files.ts";
+  recordPush,
+  retryUnsynced,
+  type SpacedockUnsynced,
+  unsyncedAnswers,
+  unsyncedLine,
+} from "./decision-push.ts";
 import { suggestedFor } from "./decision-suggest-cache.ts";
-import { listSpacedocks } from "./fleet-home.ts";
-import { LedgerError } from "./ledger.ts";
 import {
   afterDocsAnswer,
   DOCS_SOURCE,
@@ -64,8 +60,19 @@ import {
   syncDocsDecision,
 } from "./docs-publish.ts";
 import { runPublishJob } from "./docs-publish-run.ts";
+import { listSpacedocks } from "./fleet-home.ts";
+import {
+  autoLandOn,
+  enqueueLanding,
+  landElsewhereAt,
+  landStatus,
+  startLandRun,
+  waitingLine,
+} from "./land.ts";
+import { LedgerError } from "./ledger.ts";
 import { fileDecision } from "./memory-filing.ts";
 import type { Platform } from "./paths.ts";
+import { finishUnmergedPlan } from "./plan-share.ts";
 import {
   answeringDecision,
   article,
@@ -82,6 +89,7 @@ import {
   updatePlan,
 } from "./plan-store.ts";
 import { holdRecordedDecisions } from "./recorded-decisions.ts";
+import { settleReviews } from "./review-close.ts";
 import { listShips } from "./ship.ts";
 
 export interface HoldInput {
@@ -917,11 +925,19 @@ async function decisionFilesCommand(
     (c.committed || !c.line.startsWith("not committed") ? o.out : o.err)(
       c.line,
     );
-    if (c.line.startsWith("not committed")) return 1;
+    if (c.line.startsWith("not committed")) {
+      // Kept for the warnings: nothing else reads a background commit's output (task P4.SS1.SH1.T9).
+      recordPush(root, false, c.line);
+      return 1;
+    }
     if (c.line.startsWith("kept out of git")) return 0; // a public repository: nothing to push (task P8.SS1.SH1.T91)
-    // Only decision commits waiting to go: they go at once, so the other machines' next pull has them.
-    if (!f.noPush) o.out(pushDecisions(root).line);
-    return 0;
+    // Decision commits waiting to go go at once, so the other machines' next pull has them.
+    if (f.noPush) return 0;
+    o.out(pushDecisions(root).line);
+    const left = unsyncedAnswers(root, { graceMs: 0 });
+    if (left.length === 0) return 0;
+    o.err(unsyncedLine(root, left));
+    return 1;
   } catch (e) {
     return fail(o, name, e);
   }
@@ -1119,6 +1135,7 @@ export async function runBearingsCommand(
     const heldShips: SpacedockHeldShips[] = [];
     const answered: SpacedockAnswered[] = [];
     const landing: SpacedockLanding[] = [];
+    const unsynced: SpacedockUnsynced[] = [];
     for (const d of docks) {
       try {
         const waiting = landStatus(d.path, po).map((w) => ({
@@ -1212,6 +1229,18 @@ export async function runBearingsCommand(
       }
       if (holds.length > 0)
         decisions.push({ spacedock: d.name, path: d.path, holds });
+      // Task P4.SS1.SH1.T9: an answer origin does not have is said loudly, and sent again.
+      try {
+        const answers = unsyncedAnswers(d.path);
+        if (answers.length > 0) {
+          unsynced.push({ spacedock: d.name, path: d.path, answers });
+          retryUnsynced(d.path);
+        }
+      } catch (e) {
+        o.err(
+          `${d.name}: answers not checked against origin: ${(e as Error).message}`,
+        );
+      }
       try {
         const done = answeredHolds(d.path, po).slice(0, 20);
         if (done.length > 0)
@@ -1247,12 +1276,14 @@ export async function runBearingsCommand(
     if (f.json)
       o.out(
         JSON.stringify(
-          { decisions, work, answered, heldShips, landing },
+          { decisions, work, answered, heldShips, landing, unsynced },
           null,
           2,
         ),
       );
     else {
+      for (const d of unsynced)
+        o.out(`${d.spacedock}: ${unsyncedLine(d.path, d.answers)}`);
       if (decisions.length === 0 && heldShips.length === 0)
         o.out("no decisions waiting");
       for (const d of landing) {

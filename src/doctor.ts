@@ -39,6 +39,12 @@ import {
   excludeFileOf,
   SILO_DIR,
 } from "./commission.ts";
+import { commitDecisions } from "./decision-files.ts";
+import {
+  pushDecisions,
+  unsyncedAnswers,
+  unsyncedLine,
+} from "./decision-push.ts";
 import {
   checkEssentials,
   checkGitVersion,
@@ -87,6 +93,7 @@ export type DoctorKind =
   | "stray-clones"
   | "not-registered-copy"
   | "hooks-path"
+  | "unsynced-answers"
   | "adhoc-fleetctl";
 
 export interface DoctorFinding {
@@ -438,6 +445,19 @@ export function findDoctorFindings(
     // the clone search needs a working repository; its absence is reported above
   }
 
+  // An answer given here that origin does not have (task P4.SS1.SH1.T9): the other machines still show it open.
+  try {
+    const answers = unsyncedAnswers(root);
+    if (answers.length > 0)
+      findings.push({
+        kind: "unsynced-answers",
+        line: unsyncedLine(root, answers),
+        fixable: true,
+      });
+  } catch {
+    // needs a working repository; its absence is reported above
+  }
+
   // An ad-hoc signed fleetctl on a Mac: every upgrade makes the keychain ask again.
   for (const program of o.signing?.programs ?? []) {
     const line = adhocLine(
@@ -537,6 +557,11 @@ export function runDoctor(
     } else if (f.kind === "hooks-path" && f.fixable) {
       gitConfigSet(root, "core.hooksPath", ".githooks");
       fixed.push("set core.hooksPath to .githooks");
+    } else if (f.kind === "unsynced-answers") {
+      commitDecisions(root);
+      const p = pushDecisions(root);
+      if (unsyncedAnswers(root, { graceMs: 0 }).length === 0)
+        fixed.push(`sent the answers to origin (${p.line})`);
     } else if (f.kind === "orphan-berths") {
       pruneOrphanBerths(c);
       fixed.push("pruned the orphan worktree records");
