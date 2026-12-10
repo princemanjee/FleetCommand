@@ -13,6 +13,10 @@
 //     accepted in the standing order's words, and, when the charter lands accepted work, put on the landing
 //     queue. A Task about outward work (publishing, a pull-request merge, a release, sending) keeps its decision
 //     open for the owner, and an owner's own answer that was not Unblock it stands.
+//   * work that waits for the owner is never accepted (task P4.SS1.SH1.T11, `ownerWait` in src/review-hold-back.ts):
+//     a Task whose desc or ticket asks for the owner's sign-off, play, approval or check-in, one with a decision
+//     open or answered by the owner, one whose branch carries another unfinished Task's commits, and one whose
+//     desc says never land on main. The first is not closed as done even when its branch is on main.
 import { runGitHidden } from "./git-run.ts";
 import { holdTask } from "./hold.ts";
 import {
@@ -32,6 +36,7 @@ import {
   readPlan,
 } from "./plan-store.ts";
 import { BERTH_BRANCH_PREFIX } from "./berth.ts";
+import { ownerGate, ownerWait } from "./review-hold-back.ts";
 
 /** The words a Task merged elsewhere is accepted with. */
 export const MERGED_WORDS =
@@ -52,7 +57,7 @@ export interface SettleResult {
   closed: string[];
   /** Tasks whose fixed-option decision was answered automatically and that were accepted. */
   accepted: string[];
-  /** Tasks whose decision waits for the owner (outward work), with why. */
+  /** Tasks left for the owner (outward work, their sign-off, holds, stacked or integration branches), with why. */
   waiting: Array<{ task: string; why: string }>;
 }
 
@@ -145,6 +150,12 @@ export async function settleReviews(
     // (1) Already on main: done everywhere, whatever else.
     if (branchMerged(root, t.id)) {
       if (openHoldsFor(plan, t.id).length > 0) continue; // a question still open on it is the owner's
+      // The owner signs it off (or plays it, approves it, checks in on it) even on main (P4.SS1.SH1.T11).
+      const gate = ownerGate(root, plan, t);
+      if (gate !== undefined) {
+        out.waiting.push({ task: t.id, why: gate });
+        continue;
+      }
       if (t.accepted === undefined)
         await acceptItem(root, t.id, MERGED_WORDS, o);
       await moveItem(root, t.id, "done", o);
@@ -154,11 +165,26 @@ export async function settleReviews(
     if (!autoApproveOn()) continue;
     // An accepted Task waits for its landing, not for the owner.
     if (t.accepted !== undefined) continue;
-    if (openHoldsFor(plan, t.id).length > 0) continue;
+    const d = reviewDecision(t);
+    // (2) Work that waits for the owner (P4.SS1.SH1.T11): their sign-off, a decision open or answered by them,
+    // another Task's unfinished work on its branch, or work that never lands on main. It gets the review
+    // decision held for the owner, unless one is on it already.
+    const why = ownerWait({
+      root,
+      plan,
+      task: t,
+      bases: defaultTips(root),
+      isAutomatic,
+    });
+    if (why !== undefined) {
+      if (!plan.items.some((i) => i.hold?.origin === t.id))
+        await holdTask(root, { origin: t.id, ...d, noAuto: true }, o);
+      out.waiting.push({ task: t.id, why });
+      continue;
+    }
     const last = lastAnswer(plan, t.id);
     // The owner answered otherwise (keep it, drop it, own words): that stands.
     if (last !== undefined && last !== UNBLOCK_TEXT) continue;
-    const d = reviewDecision(t);
     if (!autoApprovable(d, t.title)) {
       // (2) Outward work keeps its decision open for the owner.
       if (last === undefined)
