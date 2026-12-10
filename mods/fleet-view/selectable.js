@@ -7,7 +7,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, TextView, Popup } from "gpui-base";
 import { exec, home } from "herdr";
 import * as fs from "./safefs.js";
-import { findRefs, toMarkdown, pathTarget, openArgs, allRefs } from "./textrefs.js";
+import { markdownOf, pathTarget, openArgs, allRefs } from "./textrefs.js";
 import { hostOs, openerFor, iconButton, toast } from "./lib.js";
 
 // What is selected in each text, and the one open right-click menu. Kept across redraws and reloads.
@@ -63,8 +63,9 @@ function copyMenu(t, id, text) {
  */
 export function selectable(t, id, text, { size = T.text.sm, color = null, weight = null, line = null, root = "", fleet = "local" } = {}) {
   const raw = String(text ?? "");
-  const refs = findRefs(raw);
-  const view = TextView.markdown(id, toMarkdown(raw, refs)).selectable(true).raw_html(false)
+  // Worked out once per text, not on every draw (task P4.SS1.SH1.T10).
+  const { refs, md } = markdownOf(raw);
+  const view = TextView.markdown(id, md).selectable(true).raw_html(false)
     .w_full().text_size(size).text_color(color ?? t.foreground)
     .when(Boolean(weight), (el) => el.font_weight(weight))
     .when(Boolean(line), (el) => el.line_height(`${line}px`))
