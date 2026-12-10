@@ -124,7 +124,8 @@ export function pathTarget(text, { root = "", os = "windows", home = "", fleet =
 /** The arguments the system's opener (lib.js `openerFor`) takes to carry out a `pathTarget`. */
 export function openArgs({ action, path }, os) {
   if (action === "open") return [path];
-  if (os === "windows") return [`/select,${path}`];
+  // Two words: joined, a path with a space is quoted along with the flag and Explorer opens Documents instead.
+  if (os === "windows") return ["/select,", path];
   if (os === "macos") return ["-R", path];
   return [path.replace(/\/[^/]*$/, "") || "/"];
 }
