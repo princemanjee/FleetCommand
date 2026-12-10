@@ -393,7 +393,21 @@ const inputState = () => ({
   set_masked: () => {},
   is_focused: () => false,
 });
+// A TextView takes Markdown (the mod's selectable text, textrefs.js `toMarkdown`): read back as the words shown.
+export const shownText = (markdown: unknown): string =>
+  String(markdown ?? "")
+    .replace(/\[((?:\\.|[^\]\\])*)\]\(fc:\d+\)/g, "$1")
+    .replace(/&#32;/g, " ")
+    .replace(/\\([\s\S])/g, "$1");
+const textView = (_id: unknown, markdown: unknown): Drawn => {
+  const e = element();
+  e.__ops.push(["child", [shownText(markdown)]]);
+  return e;
+};
+
 const baseModule = () => ({
+  TextView: { markdown: textView },
+  Popup: { new: () => element() },
   h_flex: () => element(),
   v_flex: () => element(),
   v_virtual_list: (...a: unknown[]) => {

@@ -1,0 +1,130 @@
+// The file paths and web links in a decision's words, and the Markdown that shows those words as they are
+// (task P4.SS1.SH1.T8). Pure (no UI imports), so selectable.js and the tests both use it.
+
+// A path in quotes or backticks may hold spaces; a bare one ends at the first space.
+const QUOTED = /(["'`])((?:[A-Za-z]:[\\/]|\\\\|~[\\/]|\.{1,2}[\\/]|\/)[^"'`\n]*)\1/g;
+const URL_RE = /\bhttps?:\/\/[^\s<>"'`]+/gi;
+// A bare candidate: anything with a slash or backslash in it, from a space or an opening mark to the next one.
+const BARE = /(?<=^|[\s([{<"'`=])(?:[A-Za-z]:[\\/]|\\\\|~[\\/]|\.{0,2}[\\/])?[\w.@+$-]*(?:[\\/][\w.@+$-]*)*(?::\d+(?::\d+)?|#[\w.-]+)?/g;
+
+// Trailing punctuation belongs to the sentence, and a closing bracket too unless the link opened it.
+function trimEnd(s) {
+  let out = s;
+  for (;;) {
+    const c = out.at(-1);
+    if (".,;:!?*_".includes(c)) out = out.slice(0, -1);
+    else if (c === ")" && out.split("(").length < out.split(")").length) out = out.slice(0, -1);
+    else if ((c === "]" && !out.includes("[")) || (c === "}" && !out.includes("{"))) out = out.slice(0, -1);
+    else return out;
+  }
+}
+
+// Is a bare word with a slash really a path? "and/or", "10/12" and "/ship" are not.
+function looksLikePath(s) {
+  if (/^[A-Za-z]:[\\/]/.test(s)) return true;
+  if (/^\\\\[\w.$-]+\\[\w.$-]+/.test(s)) return true;
+  if (/^(~|\.{1,2})[\\/][\w.@$-]/.test(s)) return true;
+  if (!/[\\/]/.test(s)) return false;
+  const bare = s.replace(/(:\d+(:\d+)?|#[\w.-]+)$/, "");
+  const parts = bare.split(/[\\/]/).filter(Boolean);
+  if (parts.length === 0) return false;
+  // A file with an extension that has a letter in it (src/cli.ts, docs\adr\0001.md).
+  const file = /[\w@+$-]\.(?=[A-Za-z0-9]{0,7}[A-Za-z])[A-Za-z0-9]{1,8}$/.test(parts.at(-1)) && !/[\\/]$/.test(bare);
+  if (bare.startsWith("/")) return parts.length >= 2;
+  if (parts.length < 2) return /^\.[A-Za-z][\w-]+[\\/]$/.test(bare); // ".scratch/"
+  return file || /^\.[A-Za-z]/.test(parts[0]);
+}
+
+/** The links and paths in `text`, in order: [{kind: "url"|"path", text, start, end}]. */
+export function findRefs(text) {
+  const s = String(text ?? "");
+  const found = [];
+  const add = (kind, start, value) => {
+    const end = start + value.length;
+    if (value && !found.some((r) => start < r.end && end > r.start)) found.push({ kind, text: value, start, end });
+  };
+  for (const m of s.matchAll(URL_RE)) {
+    const v = trimEnd(m[0]);
+    if (/^https?:\/\/[^/]/i.test(v)) add("url", m.index, v);
+  }
+  for (const m of s.matchAll(QUOTED)) if (looksLikePath(m[2])) add("path", m.index + 1, m[2]);
+  for (const m of s.matchAll(BARE)) {
+    const v = trimEnd(m[0]);
+    if (v && looksLikePath(v)) add("path", m.index, v);
+  }
+  return found.sort((a, b) => a.start - b.start);
+}
+
+/** The links and paths of several texts, each once. */
+export function allRefs(texts) {
+  const seen = new Map();
+  for (const t of texts) for (const r of findRefs(t)) if (!seen.has(r.text)) seen.set(r.text, { kind: r.kind, text: r.text });
+  return [...seen.values()];
+}
+
+// Every ASCII punctuation mark escaped, so Markdown shows it as typed.
+const escape = (s) => s.replace(/[!-/:-@[-`{-~]/g, "\\$&");
+
+/**
+ * Markdown that reads exactly as `text` does, with its paths and links clickable: the link target is "fc:<n>",
+ * the n-th of `refs`. Line breaks are hard breaks and a line's leading spaces are kept.
+ */
+export function toMarkdown(text, refs = findRefs(text)) {
+  const s = String(text ?? "").replace(/\r\n?/g, "\n").replace(/\t/g, "    ");
+  const found = findRefs(s);
+  let at = 0;
+  let out = "";
+  for (const r of found) {
+    const n = refs.findIndex((x) => x.text === r.text);
+    if (n < 0) continue;
+    out += `${escape(s.slice(at, r.start))}[${escape(r.text)}](fc:${n})`;
+    at = r.end;
+  }
+  out += escape(s.slice(at));
+  return out.split("\n").map((l) => l.replace(/^ +/, (sp) => "&#32;".repeat(sp.length))).join("\\\n");
+}
+
+// Files that only show something when opened. Anything else (programs, scripts, unknown kinds) is shown in its
+// folder instead: these words come from agents, and a click must never run what they name.
+const OPENABLE = new Set(
+  "md markdown txt log json jsonl toml yaml yml xml csv tsv ini cfg conf lock diff patch ts tsx jsx css scss html htm svg png jpg jpeg gif webp bmp pdf rs go c h cpp hpp java kt swift cs sql".split(" "),
+);
+
+const WIN_ABS = /^([A-Za-z]:[\\/]|\\\\)/;
+
+/**
+ * What a click on a path does here: {action: "open"|"reveal", path} or {action: "none", why}.
+ * `root`: the decision's spacedock folder; `os`: "windows"|"macos"|"linux"; `home`: this user's folder.
+ */
+export function pathTarget(text, { root = "", os = "windows", home = "", fleet = "local" } = {}) {
+  const none = (why) => ({ action: "none", why });
+  if (fleet && fleet !== "local") return none(`That file is on ${fleet}, not this computer.`);
+  // The line number or anchor is for the reader; the file is what opens.
+  let p = String(text).replace(/(?<=[^:\\/])(:\d+(:\d+)?|#[\w.-]+)$/, "");
+  if (p.startsWith("\\\\") || p.startsWith("//")) return none("A network path is not opened from here.");
+  if (/^~[\\/]/.test(p)) p = `${home}/${p.slice(2)}`;
+  const win = os === "windows";
+  if (WIN_ABS.test(p) && !win) return none("That is a Windows path; this computer is not Windows.");
+  if (p.startsWith("/") && win) {
+    // Git Bash writes C:\x as /c/x.
+    const m = /^\/([A-Za-z])\/(.*)$/.exec(p);
+    if (!m) return none("That is a macOS or Linux path; this computer runs Windows.");
+    p = `${m[1].toUpperCase()}:/${m[2]}`;
+  }
+  if (!p.startsWith("/") && !WIN_ABS.test(p)) {
+    if (!root) return none("It is not known which folder this path starts from.");
+    p = `${String(root).replace(/[\\/]+$/, "")}/${p.replace(/^\.[\\/]/, "")}`;
+  }
+  p = win ? p.replace(/\//g, "\\") : p.replace(/\\/g, "/");
+  p = p.replace(/(?<=[^:\\/])[\\/]+$/, "");
+  const ext = /\.([A-Za-z0-9]+)$/.exec(p.split(/[\\/]/).at(-1))?.[1]?.toLowerCase();
+  return { action: ext && OPENABLE.has(ext) ? "open" : "reveal", path: p };
+}
+
+/** The arguments the system's opener (lib.js `openerFor`) takes to carry out a `pathTarget`. */
+export function openArgs({ action, path }, os) {
+  if (action === "open") return [path];
+  if (os === "windows") return [`/select,${path}`];
+  if (os === "macos") return ["-R", path];
+  return [path.replace(/\/[^/]*$/, "") || "/"];
+}
