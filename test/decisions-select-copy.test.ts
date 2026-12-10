@@ -157,7 +157,7 @@ describe("what a click on a path does", () => {
     }
     expect(
       refs.openArgs({ action: "reveal", path: "C:\\a\\b.exe" }, "windows"),
-    ).toEqual(["/select,C:\\a\\b.exe"]);
+    ).toEqual(["/select,", "C:\\a\\b.exe"]);
     expect(
       refs.openArgs({ action: "reveal", path: "/a/b.sh" }, "macos"),
     ).toEqual(["-R", "/a/b.sh"]);

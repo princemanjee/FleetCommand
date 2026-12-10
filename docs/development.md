@@ -1959,6 +1959,12 @@ Demo mode also shows the Tasks page for the demo project only, with no fleetctl 
 
 Opening a slow `spacedock` (another machine's, about 2 s) and at once a fast one left the page on its loading skeleton until the next data refresh: the slow load finished last and set the project and `loadedKey` to the slow `spacedock` while `wanted` already named the fast one, so `render` started no new load. `Workspace.reload` (`mods/fleet-view/workspace.js`) now drops a load whose view is no longer on screen (its key differs from the current view's) before it writes the project, events or `loadedKey`; a `spacedock` opened by its plain name takes its full key first, so that load is kept. The check is `bun test test/fleet-view-b17-switch-race.test.ts`, which holds the slow `spacedock`'s snapshot until the fast one has loaded and fails without the fix.
 
+## Text that can be selected on the Decisions page (task P4.SS1.SH1.T8)
+
+A plain element's text cannot be selected in Herdr. Words the owner may want to copy go through `selectable(t, id, text, opts)` in `mods/fleet-view/selectable.js`, which draws them in a `TextView` (drag, Ctrl+C / Cmd+C) with a right-click Copy menu. `refLinks` lists the paths and links of a row with copy buttons. `textrefs.js` (pure) finds them, escapes the words into Markdown that reads exactly as written, and says what a click does: a document opens, anything else is shown in its folder, and a file of another machine or a network path is only copied. Selection stops at the edge of each piece of text; "Copy all of it" takes one piece whole.
+
+The check is `bun test test/decisions-select-copy.test.ts`. It cannot drag or press keys, and the mock accepts element methods the app does not have, so try a change here in a real window too (screenshots under `.fleet/shots/P4.SS1.SH1.T8/`).
+
 ## Test rules
 
 - Every test run gets a throwaway fleet home, a herdr-core session no real core answers to, and the switches that keep real programs out of the test (`test/preload.ts` lists them at its top). A test that needs a core starts a private one (`test/private-core.ts`).
