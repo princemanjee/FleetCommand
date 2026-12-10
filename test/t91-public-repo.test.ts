@@ -23,22 +23,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pushBranches } from "../src/berth-push.ts";
 import { main } from "../src/cli.ts";
-import {
-  commitDecisions,
-  type DecisionRecord,
-  pushDecisions,
-} from "../src/decision-files.ts";
-import {
-  folderSide,
-  pickDecision,
-  shareWithOther,
-} from "../src/private-share.ts";
+import { commitDecisions, type DecisionRecord } from "../src/decision-files.ts";
+import { pushDecisions } from "../src/decision-push.ts";
 import {
   basePath,
   serializeShared,
   sharedPlanPath,
 } from "../src/plan-share.ts";
 import type { Plan } from "../src/plan-store.ts";
+import {
+  folderSide,
+  pickDecision,
+  shareWithOther,
+} from "../src/private-share.ts";
 import {
   githubSlug,
   keepOutOfGit,

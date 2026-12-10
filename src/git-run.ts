@@ -13,12 +13,14 @@ export function runGitHidden(
   cwd: string,
   args: string[],
   timeoutMs?: number,
+  env?: Record<string, string>,
 ): { code: number; out: string; err: string; timedOut?: boolean } {
   starts += 1;
   const r = spawnSync("git", ["-c", "core.longpaths=true", ...args], {
     cwd,
     encoding: "utf8",
     windowsHide: true,
+    ...(env === undefined ? {} : { env: { ...process.env, ...env } }),
     // A shared plan read back from git (`git show :2:.fleet-plan/plan.json`) is over 1 MB, spawnSync's default
     // limit, for FleetCommand (task P8.SS1.SH1.T90).
     maxBuffer: 256 * 1024 * 1024,
