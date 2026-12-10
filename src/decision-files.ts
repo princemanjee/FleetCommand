@@ -104,7 +104,11 @@ export interface DecisionFileOptions extends PlanOptions {
   machine?: string;
 }
 
-export const RANK: Record<HoldState, number> = { open: 0, deferred: 1, answered: 2 };
+export const RANK: Record<HoldState, number> = {
+  open: 0,
+  deferred: 1,
+  answered: 2,
+};
 
 export function thisMachine(o: DecisionFileOptions = {}): string {
   return o.machine ?? hostname();
