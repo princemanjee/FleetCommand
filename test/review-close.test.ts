@@ -28,9 +28,9 @@ import { commission } from "../src/commission.ts";
 import {
   AUTO_WORDS,
   commitDecisions,
-  pushDecisions,
   UNBLOCK_TEXT,
 } from "../src/decision-files.ts";
+import { pushDecisions } from "../src/decision-push.ts";
 import { sharedPlanPath } from "../src/plan-share.ts";
 import {
   acceptItem,
