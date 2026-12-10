@@ -934,6 +934,7 @@ async function decisionFilesCommand(
     // Decision commits waiting to go go at once, so the other machines' next pull has them.
     if (f.noPush) return 0;
     o.out(pushDecisions(root).line);
+    if (c.line.startsWith("skipped")) recordPush(root, false, c.line);
     const left = unsyncedAnswers(root, { graceMs: 0 });
     if (left.length === 0) return 0;
     o.err(unsyncedLine(root, left));
