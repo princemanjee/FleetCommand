@@ -445,6 +445,17 @@ describe("work that waits for the owner is never accepted automatically (P4.SS1.
     expect((await settleReviews(pc2)).accepted).toContain(T2);
   });
 
+  test("a Ship named for a ticket does not lend that ticket to each Task under it", async () => {
+    const { pc } = fleet();
+    patch(pc, "P1.SS1.SH1", { title: "Queen sprint: ticket 14" });
+    mkdirSync(join(pc, ".scratch", "vfx", "issues"), { recursive: true });
+    writeFileSync(
+      join(pc, ".scratch", "vfx", "issues", "14-queen.md"),
+      "The owner's sign-off goes under Comments.\n",
+    );
+    expect((await settleReviews(pc)).accepted).toContain(T2);
+  });
+
   test("merged already but waiting for the owner's sign-off: not closed as done", async () => {
     const { pc } = fleet();
     patch(pc, T1, { desc: "The owner approves the clip before it counts." });

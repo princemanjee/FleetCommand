@@ -17,8 +17,8 @@
 //     a Task whose desc or ticket asks for the owner's sign-off, play, approval or check-in, one with a decision
 //     open or answered by the owner, one whose branch carries another unfinished Task's commits, and one whose
 //     desc says never land on main. The first is not closed as done even when its branch is on main.
-import { runGitHidden } from "./git-run.ts";
-import { holdTask } from "./hold.ts";
+
+import { BERTH_BRANCH_PREFIX } from "./berth.ts";
 import {
   AUTO_WORDS,
   autoApprovable,
@@ -27,6 +27,8 @@ import {
   type DecisionFileOptions,
   UNBLOCK_TEXT,
 } from "./decision-files.ts";
+import { runGitHidden } from "./git-run.ts";
+import { holdTask } from "./hold.ts";
 import {
   acceptItem,
   moveItem,
@@ -35,7 +37,6 @@ import {
   type PlanItem,
   readPlan,
 } from "./plan-store.ts";
-import { BERTH_BRANCH_PREFIX } from "./berth.ts";
 import { ownerGate, ownerWait } from "./review-hold-back.ts";
 
 /** The words a Task merged elsewhere is accepted with. */
@@ -151,7 +152,7 @@ export async function settleReviews(
     if (branchMerged(root, t.id)) {
       if (openHoldsFor(plan, t.id).length > 0) continue; // a question still open on it is the owner's
       // The owner signs it off (or plays it, approves it, checks in on it) even on main (P4.SS1.SH1.T11).
-      const gate = ownerGate(root, plan, t);
+      const gate = ownerGate(root, t);
       if (gate !== undefined) {
         out.waiting.push({ task: t.id, why: gate });
         continue;
