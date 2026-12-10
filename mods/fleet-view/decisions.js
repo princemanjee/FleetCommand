@@ -9,7 +9,7 @@
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { setShared, shared } from "herdr";
+import { setShared, shared, notify } from "herdr";
 import {
   demo, arr, fleetctlFor, fleetctlUrgent, isLocalFleet, button, card, empty, iconEl,
   listProjects, loadProject, liveAgent, projectBase, spacedockLabel, taskSets, selectProject, showCenter,
@@ -435,15 +435,47 @@ export function mailboxHeader(open) {
 // The only writer of shared "mp.decisions" (bug B46: the page render wrote a second, differently counted number).
 function publishShared(projects) {
   const { n, level } = decisionsWaiting(projects);
+  const unsynced = unsyncedRows().length;
   try {
     const was = shared("mp.decisions");
-    if (was?.n !== n || was?.level !== level) setShared("mp.decisions", { n, level });
+    if (was?.n !== n || was?.level !== level || (was?.unsynced ?? 0) !== unsynced) setShared("mp.decisions", { n, level, ...(unsynced ? { unsynced } : {}) });
   } catch {}
+}
+
+// Task P4.SS1.SH1.T9: answers recorded on a machine that origin does not have, one per answer, from every fleet's
+// bearings: the other machines still show them open. The page's banner, the red mark on its icon and one toast.
+export function unsyncedRows(groups = G.unsynced) {
+  return (groups ?? []).flatMap((g) => (g.answers ?? []).map((a) => ({
+    fleet: isLocalFleet(g.fleet) ? "local" : String(g.fleet), spacedock: String(g.spacedock ?? ""), path: String(g.path ?? ""),
+    id: String(a.id), option: String(a.option ?? ""), reason: String(a.reason ?? ""),
+  })));
+}
+export const unsyncedTitle = (n) => `${n} answer${n === 1 ? " has" : "s have"} not reached the other machines`;
+function warnUnsynced() {
+  const told = (G.told ??= new Set());
+  const rows = unsyncedRows();
+  const now = new Set(rows.map((r) => `${r.fleet}|${r.path}|${r.id}`));
+  for (const k of told) if (!now.has(k)) told.delete(k);
+  const fresh = [...now].filter((k) => !told.has(k));
+  if (!fresh.length) return;
+  for (const k of fresh) told.add(k);
+  try { notify({ title: unsyncedTitle(rows.length), body: `${rows.map((r) => r.id).join(", ")}: not on origin. Open Decisions for why.`, level: "error", timeout: 15000 }); } catch {}
+}
+function unsyncedBanner(t) {
+  const rows = unsyncedRows();
+  if (!rows.length) return null;
+  return v_flex().id("mp-dec-unsynced").px(T.pad.card).py(T.sp.md).gap(T.sp.xs).rounded(T.r.panel).bg(`${BAD}22`).border_1().border_color(BAD)
+    .child(h_flex().gap(T.sp.sm).items_center().child(iconEl("alert", BAD, 16))
+      .child(div().flex_1().min_w(0).text_size(T.text.lg).font_semibold().text_color(BAD).whitespace_normal().child(unsyncedTitle(rows.length))))
+    .child(div().text_size(T.text.sm).text_color(t.foreground).whitespace_normal()
+      .child("Recorded here but not on origin, so other machines still show them open. fleetctl keeps trying to send them; to send now, run in the spacedock: fleetctl hold commit"))
+    .children(rows.map((r, i) => selectable(t, `mp-sel-unsynced-${i}`, `${r.spacedock}${r.fleet === "local" ? "" : ` (fleet ${r.fleet})`} · ${r.id} · ${r.option} · ${r.reason}`, { color: BAD })));
 }
 
 export async function loadDecisions(force = false) {
   if (demo()) {
     G.raw = [];
+    G.unsynced = [];
     G.error = null;
     G.at = Date.now();
     publishShared([]);
@@ -468,8 +500,12 @@ export async function loadDecisions(force = false) {
     const got = await selectedBearings(ALL_FLEETS, force);
     const ok = got.filter((g) => g.ok);
     G.error = got.filter((g) => !g.ok).map((g) => `${g.fleet}: ${g.err}`).join("; ") || null;
-    if (ok.length || !got.length) G.raw = bearingsToRaw(mergeBearings(ok));
+    const merged = mergeBearings(ok);
+    if (ok.length || !got.length) G.raw = bearingsToRaw(merged);
     else G.raw = [];
+    // A fleet that did not answer keeps its last warnings.
+    const heard = new Set(ok.map((g) => (isLocalFleet(g.fleet) ? "local" : String(g.fleet))));
+    G.unsynced = [...(merged.unsynced ?? []), ...(G.unsynced ?? []).filter((g) => got.length && !heard.has(g.fleet))];
     G.sel = sel;
     // A confirmed answer the bearings now list as answered needs no holding up any more.
     for (const r of G.raw) for (const x of r.items ?? []) if (x.answer) G.done.delete(sugKey(x.fleet ?? r.fleet, x.path ?? r.path, x.key));
@@ -478,6 +514,7 @@ export async function loadDecisions(force = false) {
     const listed = await listProjects().catch(() => null);
     if (listed) G.projects = await Promise.all(listed.map(async (p) => (p.loose ? p : { ...p, ...((await loadProject(p.slug).catch(() => null)) ?? {}) })));
     publishShared(G.projects);
+    warnUnsynced();
   } catch (e) {
     G.error = String(e?.message ?? e);
   }
@@ -715,7 +752,8 @@ export function decisionsView(ws, t, cx, openForm) {
   const note = hidden ? h_flex().id("mp-dec-hidden").gap(T.sp.sm).items_center().cursor_pointer().tooltip("The fleet selector shows one fleet, so other machines' decisions are not listed. Click to show every fleet.")
     .on_click((_e, cx2) => { setSelectedFleet(ALL_FLEETS); cx2.notify(); })
     .child(iconEl("alert", WARN, 13)).child(div().text_size(T.text.sm).font_medium().text_color(WARN).whitespace_normal().child(hidden.label)) : null;
-  const bar = note ? v_flex().gap(T.sp.sm).child(bar0).child(note) : bar0;
+  const alarm = unsyncedBanner(t);
+  const bar = note || alarm ? v_flex().gap(T.sp.sm).when(Boolean(alarm), (el) => el.child(alarm)).child(bar0).when(Boolean(note), (el) => el.child(note)) : bar0;
   // Task P8.SS1.SH1.T65: an Assimilation's open grilling round is drawn as its own piece (a drop-down and a text box
   // per question, Accept all), the same one its Grilling tab shows; its hold is not listed again as a plain row.
   const grill = grillingSection(t);
