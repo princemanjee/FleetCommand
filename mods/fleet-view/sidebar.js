@@ -561,12 +561,14 @@ export class Sidebar {
     const aFocus = Boolean(K(this).fhA?.is_focused?.());
     const mailN = shared("mp.mailboxN") ?? 0;
     const dec = shared("mp.decisions") ?? {};
-    const decColor = dec.level === "red" ? BAD : dec.level === "yellow" ? WARN : null;
+    // An answer that never reached origin (task P4.SS1.SH1.T9) is red whatever else waits.
+    const decColor = dec.unsynced || dec.level === "red" ? BAD : dec.level === "yellow" ? WARN : null;
     const cell = (a) => {
       const active = a.id === lit, kb = aFocus && this.actSel === a.id;
       const key = keyOf(a.cmd);
       const alert = a.id === "decisions" ? decColor : null;
-      const tip = `${a.label}${key ? `  ${keyLabel(key)}` : a.g ? `  ${a.g}` : ""}${active && MODES[a.id]?.section ? "\nAgain: show / hide the explorer" : ""}${alert ? `\n${dec.level === "red" ? "Red alert" : "Yellow alert"}: ${dec.n} waiting on you${dec.level === "red" ? ", work is stopped" : ", work continues"}` : ""}`;
+      const lost = a.id === "decisions" && dec.unsynced ? `\nWarning: ${dec.unsynced} answer${dec.unsynced === 1 ? "" : "s"} not on origin` : "";
+      const tip = `${a.label}${key ? `  ${keyLabel(key)}` : a.g ? `  ${a.g}` : ""}${active && MODES[a.id]?.section ? "\nAgain: show / hide the explorer" : ""}${alert && dec.n > 0 ? `\n${dec.level === "red" ? "Red alert" : "Yellow alert"}: ${dec.n} waiting on you${dec.level === "red" ? ", work is stopped" : ", work continues"}` : ""}${lost}`;
       return h_flex().id(`mp-act-${a.id}`).relative().flex_none().w(RAIL).h(CELL).items_center().justify_center().cursor_pointer().tooltip(tip)
         .on_mouse_down("left", (_e, cx) => { this.actSel = a.id; globalThis.__fvZone = "activity"; cx.stop_propagation(); })
         .on_click((_e, cx) => this.activate(a, cx))
@@ -575,8 +577,8 @@ export class Sidebar {
           .bg(alert ? `${alert}33` : active ? t.hover : clear).hover((s) => s.bg(alert ? `${alert}55` : t.hover))
           // A colour picture keeps its own colours; a tinted icon its tint; the other division and plain icons the bar's colour.
           .child(a.img ? image(`mods/${MOD}/icons/${a.img}`).size(32) : iconEl(a.div ?? a.icon, alert ?? railTint(a, t.chrome) ?? (active ? t.foreground : t.dim), a.div ? 30 : 18)))
-        .when(Boolean(alert) && dec.n > 0, (el) => el.child(h_flex().absolute().right(T.sp.sm).top(T.sp.xs).h(14).min_w(14).px(T.sp.xs).rounded(T.r.panel).bg(alert)
-          .items_center().justify_center().text_size(T.text.micro).font_semibold().text_color("#ffffff").child(String(Math.min(99, dec.n)))))
+        .when(Boolean(alert) && (dec.n > 0 || Boolean(dec.unsynced)), (el) => el.child(h_flex().absolute().right(T.sp.sm).top(T.sp.xs).h(14).min_w(14).px(T.sp.xs).rounded(T.r.panel).bg(alert)
+          .items_center().justify_center().text_size(T.text.micro).font_semibold().text_color("#ffffff").child(dec.unsynced ? "!" : String(Math.min(99, dec.n)))))
         .when(a.id === "mailbox" && mailN > 0, (el) => el.child(h_flex().absolute().right(T.sp.sm).top(T.sp.xs).h(14).min_w(14).px(T.sp.xs).rounded(T.r.panel).bg(WARN)
           .items_center().justify_center().text_size(T.text.micro).font_semibold().text_color("#ffffff").child(String(Math.min(99, mailN)))));
     };
