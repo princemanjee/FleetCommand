@@ -51,7 +51,7 @@ function copyMenu(t, id, text) {
   const item = (key, label, value) => div().id(`${id}-m-${key}`).h(T.h.rowDense).mx(T.sp.xs).px(T.sp.md).flex().items_center().rounded(T.r.ctrl).cursor_pointer()
     .text_size(T.text.sm).text_color(t.foreground).hover((s) => s.bg(t.hover))
     .on_click((_e, cx) => { copy(cx, value); close(cx); }).child(label);
-  return v_flex().id(`${id}-menu`).w(160).py(T.sp.xs).rounded(T.r.panel).bg(t.popover).border_1().border_color(t.border).shadow_md().occlude()
+  return v_flex().id(`${id}-menu`).w(160).py(T.sp.xs).rounded(T.r.panel).bg(t.popover).border_1().border_color(t.border).shadow_md()
     .on_mouse_down_out((_e, cx) => close(cx))
     .child(item("copy", "Copy", picked || text))
     .when(Boolean(picked) && picked !== text, (el) => el.child(item("all", "Copy all of it", text)));
@@ -78,9 +78,10 @@ export function selectable(t, id, text, { size = T.text.sm, color = null, weight
     })
     .child(view);
   if (S.menu?.id !== id) return wrap;
-  // The menu hangs from a point where the pointer was, in the layer above the page.
-  const at = div().absolute().left(S.menu.x).top(S.menu.y).w(1).h(1);
-  return wrap.child(Popup.new(`${id}-pop`, at).anchor("top_left").content(copyMenu(t, id, raw)));
+  // The menu hangs from a point where the pointer was, in the layer above the page. The point is placed by an
+  // element of its own: a Popup pins to its trigger's box and takes no offset from the trigger itself.
+  const point = Popup.new(`${id}-pop`, div().w(1).h(1)).anchor("top_left").content(copyMenu(t, id, raw));
+  return wrap.child(div().absolute().left(S.menu.x).top(S.menu.y).child(point));
 }
 
 /** Every path and link named in `texts`, each with a copy button; a click opens it. null when there is none. */
