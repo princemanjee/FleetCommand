@@ -57,30 +57,23 @@ const WORD = /[a-z]{3,}/g;
 
 /**
  * The ticket files task `t` names, from the repo at `root`: Markdown paths in its title or desc, and the issue
- * numbered like the Task ("14: The Queen", "ticket 14" in it or its parents' titles) under `.scratch/<feature>/
+ * numbered like the Task ("14: The Queen", "ticket 14" in its title or desc) under `.scratch/<feature>/
  * issues/`. When several features have that number, the one whose file name shares most words with the Task is
  * taken; when none shares a word, all of them are (reading one too many only leaves the work for the owner).
  */
-export function ticketFiles(root: string, plan: Plan, t: PlanItem): string[] {
+export function ticketFiles(root: string, t: PlanItem): string[] {
   const out = new Set<string>();
   const own = `${t.title}\n${t.desc}`;
-  for (const m of own.matchAll(/[\w./\\-]+\.md\b/g)) {
+  for (const m of own.matchAll(/[-\w./\\]+\.md\b/g)) {
     const p = join(root, m[0].replace(/\\/g, "/"));
     if (inside(root, p) && existsSync(p)) out.add(p);
   }
   const numbers = new Set<number>();
   const lead = /^\s*(\d{1,3})\s*[:.]/.exec(t.title);
   if (lead?.[1] !== undefined) numbers.add(Number(lead[1]));
-  const titles = [own];
-  for (let p = t.parent; p !== null; ) {
-    const parent = plan.items.find((i) => i.id === p);
-    if (parent === undefined) break;
-    titles.push(parent.title);
-    p = parent.parent;
-  }
-  for (const s of titles)
-    for (const m of s.matchAll(/\b(?:ticket|issue)s?\s+#?(\d{1,3})\b/gi))
-      numbers.add(Number(m[1]));
+  // Only the Task's own words: a Ship named for a ticket holds parts of it that are not each signed off.
+  for (const m of own.matchAll(/\b(?:ticket|issue)s?\s+#?(\d{1,3})\b/gi))
+    numbers.add(Number(m[1]));
   if (numbers.size === 0) return [...out];
   const scratch = join(root, ".scratch");
   let features: string[] = [];
@@ -198,18 +191,13 @@ export interface OwnerWaitInput {
 }
 
 /** Why task `t` waits for the owner's sign-off, play, approval or check-in (its desc or ticket asks for it). */
-export function ownerGate(
-  root: string,
-  plan: Plan,
-  t: PlanItem,
-): string | undefined {
+export function ownerGate(root: string, t: PlanItem): string | undefined {
   const phrase = ownerGatePhrase(`${t.title}\n${t.desc}`);
-  if (phrase !== undefined) return `its task asks for the ${tidy(phrase)}`;
-  for (const f of ticketFiles(root, plan, t)) {
+  if (phrase !== undefined) return `its task says "${tidy(phrase)}"`;
+  for (const f of ticketFiles(root, t)) {
     const text = readText(f);
     const p = text === undefined ? undefined : ownerGatePhrase(text);
-    if (p !== undefined)
-      return `its ticket ${basename(f)} asks for the ${tidy(p)}`;
+    if (p !== undefined) return `its ticket ${basename(f)} says "${tidy(p)}"`;
   }
   return undefined;
 }
@@ -217,7 +205,7 @@ export function ownerGate(
 /** Why task `task` is left for the owner, or undefined when the standing order may settle it. */
 export function ownerWait(o: OwnerWaitInput): string | undefined {
   const { root, plan, task: t } = o;
-  const gate = ownerGate(root, plan, t);
+  const gate = ownerGate(root, t);
   if (gate !== undefined) return gate;
   const holds = plan.items.filter((i) => i.hold?.origin === t.id);
   if (holds.some((h) => h.hold?.state !== "answered"))
