@@ -124,6 +124,8 @@ export function mergeBearings(docs) {
   for (const { fleet, json } of arr(docs)) {
     const f = isLocalFleet(fleet) ? "local" : String(fleet);
     for (const k of ["decisions", "answered", "work"]) for (const g of arr(json?.[k])) out[k].push({ ...g, fleet: f });
+    // Answers origin does not have (task P4.SS1.SH1.T9); the key is there only when some fleet has one.
+    for (const g of arr(json?.unsynced)) (out.unsynced ??= []).push({ ...g, fleet: f });
   }
   return out;
 }
