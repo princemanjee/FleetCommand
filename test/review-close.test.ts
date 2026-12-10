@@ -45,6 +45,7 @@ import {
   REVIEW_WORDS,
   settleReviews,
 } from "../src/review-close.ts";
+import { ownerGatePhrase, saysNeverMain } from "../src/review-hold-back.ts";
 
 setDefaultTimeout(60_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-review-close-")));
@@ -304,6 +305,273 @@ describe("a finished Task not merged yet", () => {
     const landed: string[] = [];
     await settleReviews(pc, { land: async (_r, t) => void landed.push(t) });
     expect(landed).toEqual([T2]);
+  });
+});
+
+/** Change task `id` in the plan at `root` (as a later `task set` would). */
+function patch(root: string, id: string, p: Partial<PlanItemLike>): void {
+  const doc = JSON.parse(readFileSync(planPath(root), "utf8")) as Plan;
+  const i = doc.items.find((x) => x.id === id);
+  if (i === undefined) throw new Error(`no ${id}`);
+  Object.assign(i, p);
+  writeFileSync(planPath(root), `${JSON.stringify(doc, null, 1)}\n`);
+}
+type PlanItemLike = Plan["items"][number];
+
+/** Add a Task in review to the plan at `root`. */
+function addReview(root: string, id: string, title: string, desc = ""): void {
+  const doc = JSON.parse(readFileSync(planPath(root), "utf8")) as Plan;
+  doc.items.push({
+    id,
+    level: "task",
+    parent: "P1.SS1.SH1",
+    title,
+    status: "review",
+    desc,
+    ref: doc.items.length + 1,
+    after: [],
+    priority: "normal",
+  });
+  writeFileSync(planPath(root), `${JSON.stringify(doc, null, 1)}\n`);
+}
+
+/** Commit `file` on a new local branch `fleet/cmd/<task>` from `from`, with message `msg`. */
+function branch(root: string, task: string, from: string, msg: string): void {
+  git(root, "checkout", "-q", "-b", `fleet/cmd/${task}`, from);
+  writeFileSync(join(root, `${task}.txt`), `${task}\n`);
+  git(root, "add", `${task}.txt`);
+  git(root, "commit", "-q", "-m", msg);
+  git(root, "checkout", "-q", "main");
+}
+
+/** T2 (finished, not merged) is left for the owner: not accepted, not landed, its decision open, never automatic. */
+async function leftForOwner(pc: string, why: RegExp): Promise<void> {
+  const landed: string[] = [];
+  const r = await settleReviews(pc, {
+    land: async (_r, t) => void landed.push(t),
+  });
+  expect(r.accepted).not.toContain(T2);
+  expect(landed).not.toContain(T2);
+  expect(item(pc, T2)?.accepted).toBeUndefined();
+  expect(item(pc, T2)?.status).toBe("review");
+  const w = r.waiting.find((x) => x.task === T2);
+  expect(w?.why).toMatch(why);
+  const holds = (readPlan(pc) as Plan).items.filter(
+    (i) => i.hold?.origin === T2,
+  );
+  expect(holds.some((h) => h.hold?.answer?.words === AUTO_WORDS)).toBe(false);
+  // A second read changes nothing: still left, no second decision.
+  const again = await settleReviews(pc);
+  expect(again.accepted).not.toContain(T2);
+  expect(
+    (readPlan(pc) as Plan).items.filter((i) => i.hold?.origin === T2),
+  ).toHaveLength(Math.max(holds.length, 1));
+}
+
+describe("work that waits for the owner is never accepted automatically (P4.SS1.SH1.T11)", () => {
+  test("the words that ask for the owner are read; ordinary words are not", () => {
+    for (const s of [
+      "Report done with the clip; the owner signs off.",
+      "The owner's sign-off, with its date, goes under Comments.",
+      "Done when the owner plays it on the PC.",
+      "Waits until the owner approves the art.",
+      "Owner check-in before landing.",
+      "needs an owner check in on the Mac",
+      "Owner has seen the Queen clip and signs off",
+      "sign-off by the owner",
+    ])
+      expect(ownerGatePhrase(s)).toBeDefined();
+    for (const s of [
+      "Build the store. The owner's standing order: merge when done.",
+      "Report to the supervisor, never to the owner.",
+      "Owner notes that apply to every piece: no big strike star.",
+    ])
+      expect(ownerGatePhrase(s)).toBeUndefined();
+    for (const s of [
+      "Integration branch: never land on main.",
+      "Do not merge into main; the integration branch takes it.",
+      "never lands on main",
+    ])
+      expect(saysNeverMain(s)).toBe(true);
+    expect(saysNeverMain("Land on main when done.")).toBe(false);
+  });
+
+  test("its desc asks for the owner's sign-off (the Queen, 10 Dec)", async () => {
+    const { pc } = fleet();
+    patch(pc, T2, {
+      title: "14: The Queen to the quality bar",
+      desc: "Tiara Beam in three sizes. Report done with the clip; the owner signs off.",
+    });
+    await leftForOwner(pc, /owner signs off/);
+  });
+
+  test("its ticket asks for the owner's sign-off: the issue numbered like the Task, in the feature that matches", async () => {
+    const { pc } = fleet();
+    patch(pc, T2, { title: "14: The Queen to the quality bar", desc: "" });
+    const issues = (f: string) => join(pc, ".scratch", f, "issues");
+    mkdirSync(issues("vfx-libraries"), { recursive: true });
+    mkdirSync(issues("mvp"), { recursive: true });
+    writeFileSync(
+      join(issues("vfx-libraries"), "14-queen-to-quality-bar.md"),
+      "# The Queen\n\nThe clip is linked under Comments. The owner's sign-off, with its date, goes under Comments.\n",
+    );
+    writeFileSync(
+      join(issues("mvp"), "14-balance-soak-tool.md"),
+      "# Balance soak tool\n\nRun 1000 duels.\n",
+    );
+    await leftForOwner(pc, /ticket 14-queen-to-quality-bar\.md/);
+  });
+
+  test("a ticket named by its path in the desc is read too, and one that asks nothing leaves the Task to the standing order", async () => {
+    const { pc } = fleet();
+    mkdirSync(join(pc, ".scratch", "f", "issues"), { recursive: true });
+    writeFileSync(
+      join(pc, ".scratch", "f", "issues", "03-store.md"),
+      "Done when the owner plays the build on the PC.\n",
+    );
+    writeFileSync(
+      join(pc, ".scratch", "f", "issues", "04-other.md"),
+      "Build it.\n",
+    );
+    patch(pc, T2, { desc: "See .scratch/f/issues/03-store.md." });
+    await leftForOwner(pc, /owner plays/);
+    const { pc: pc2 } = fleet();
+    mkdirSync(join(pc2, ".scratch", "f", "issues"), { recursive: true });
+    writeFileSync(
+      join(pc2, ".scratch", "f", "issues", "04-other.md"),
+      "Build it.\n",
+    );
+    patch(pc2, T2, { desc: "See .scratch/f/issues/04-other.md." });
+    expect((await settleReviews(pc2)).accepted).toContain(T2);
+  });
+
+  test("a Ship named for a ticket does not lend that ticket to each Task under it", async () => {
+    const { pc } = fleet();
+    patch(pc, "P1.SS1.SH1", { title: "Queen sprint: ticket 14" });
+    mkdirSync(join(pc, ".scratch", "vfx", "issues"), { recursive: true });
+    writeFileSync(
+      join(pc, ".scratch", "vfx", "issues", "14-queen.md"),
+      "The owner's sign-off goes under Comments.\n",
+    );
+    expect((await settleReviews(pc)).accepted).toContain(T2);
+  });
+
+  test("merged already but waiting for the owner's sign-off: not closed as done", async () => {
+    const { pc } = fleet();
+    patch(pc, T1, { desc: "The owner approves the clip before it counts." });
+    const r = await settleReviews(pc);
+    expect(r.closed).not.toContain(T1);
+    expect(item(pc, T1)?.status).toBe("review");
+    expect(item(pc, T1)?.accepted).toBeUndefined();
+    expect(r.waiting.find((w) => w.task === T1)?.why).toMatch(/owner approves/);
+  });
+
+  test("a decision open on it", async () => {
+    const { pc } = fleet();
+    await run(
+      "hold",
+      T2,
+      "--root",
+      pc,
+      "--prompt",
+      "Approve the screen?",
+      "--option",
+      "Approve it",
+      "--reason",
+      "lands it",
+      "--option",
+      "Send it back",
+      "--reason",
+      "notes",
+      "--recommend",
+      "1",
+      "--no-suggest",
+    );
+    await leftForOwner(pc, /decision on it is open/);
+  });
+
+  test("a decision the owner answered, even with Unblock it", async () => {
+    const { pc } = fleet();
+    process.env.FLEETCTL_NO_AUTO_APPROVE = "1";
+    await run(
+      "hold",
+      T2,
+      "--root",
+      pc,
+      "--prompt",
+      "Which colour for the screen?",
+      "--option",
+      "Unblock it: carry on with the recommended next step",
+      "--reason",
+      "go",
+      "--option",
+      "Keep it blocked for now",
+      "--reason",
+      "wait",
+      "--recommend",
+      "1",
+      "--no-suggest",
+    );
+    const id = (readPlan(pc) as Plan).items.find((i) => i.hold?.origin === T2)
+      ?.id as string;
+    await run(
+      "hold",
+      "answer",
+      id,
+      "--root",
+      pc,
+      "--option",
+      "1",
+      "--words",
+      "blue, then show me",
+    );
+    delete process.env.FLEETCTL_NO_AUTO_APPROVE;
+    await leftForOwner(pc, /owner answered a decision/);
+  });
+
+  test("its branch is stacked on another Task's branch that is not done", async () => {
+    const { pc } = fleet();
+    const T5 = "P1.SS1.SH1.T5";
+    branch(pc, T4, "main", "Build the report");
+    branch(pc, T5, `fleet/cmd/${T4}`, "Build the export");
+    addReview(pc, T5, "Build the export");
+    const r = await settleReviews(pc);
+    expect(r.accepted).not.toContain(T5);
+    expect(item(pc, T5)?.accepted).toBeUndefined();
+    expect(r.waiting.find((w) => w.task === T5)?.why).toMatch(
+      new RegExp(`carries ${T4.replace(/\./g, "\\.")}`),
+    );
+    // Once that Task is done, the stack no longer holds it back.
+    patch(pc, T4, { status: "done" });
+    const T6 = "P1.SS1.SH1.T6";
+    branch(pc, T6, `fleet/cmd/${T4}`, "Build the import");
+    addReview(pc, T6, "Build the import");
+    expect((await settleReviews(pc)).accepted).toContain(T6);
+  });
+
+  test("its branch carries a commit of another unfinished Task with no branch of its own", async () => {
+    const { pc } = fleet();
+    const T5 = "P1.SS1.SH1.T5";
+    branch(pc, T5, "main", `Report numbers (${T4})`);
+    addReview(pc, T5, "Build the export");
+    const r = await settleReviews(pc);
+    expect(r.accepted).not.toContain(T5);
+    expect(r.waiting.find((w) => w.task === T5)?.why).toMatch(/not done/);
+  });
+
+  test("its desc says never land on main (integration-branch work)", async () => {
+    const { pc } = fleet();
+    patch(pc, T2, {
+      desc: "Integration branch polish-packs: never land on main; the integration branch merges it.",
+    });
+    await leftForOwner(pc, /never lands on main/);
+  });
+
+  test("the ordinary finished Task beside them is still accepted", async () => {
+    const { pc } = fleet();
+    patch(pc, T3, { desc: "the owner signs off" });
+    const r = await settleReviews(pc);
+    expect(r.accepted).toEqual([T2]);
   });
 });
 
