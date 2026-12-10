@@ -14,6 +14,7 @@ import { fixtureOn as assimFixtureOn, openAssimilations, loadAssimilations } fro
 import { SEVERITIES as BUG_SEVERITIES, reportCall, reportProblem, bugsChanged, openBugs } from "./bugsview.js";
 import { kbd } from "./ide.js";
 import { decisionFormSpec, filledDecision } from "./decisionspec.js";
+import { selectable, refLinks } from "./selectable.js";
 import {
   fleetctl, ENGINES, engineOf, ENGINE_CHOICES, scrollY, MOD, demo, hostOs, rememberFocus, leadOf, OK, WARN, BAD, hp, hpCmd, installKey, looseSlug, loadSecrets, selectProject, openVm, loadProject, loadMachines, listProjects, listFleets, fleetctlFor, isLocalFleet, groupSpacedocksByFleet, clearSpacedockCache, samePath, renameSelection, spacedockSlug, startAgent, showCenter, button, toast, iconEl, clear, tile, grid,
   say, isHerdrSlug, isEngineProject, engineRefusal, setLocalAttach, engineHas, formAvailable, } from "./lib.js";
@@ -1067,7 +1068,15 @@ export class Form {
     const dfm = shared("mp.devFormMore");
     if (this.p.kind === "task-add" && dfm && dfm.at !== this.dfmAt && Date.now() - dfm.at < 15000) { this.dfmAt = dfm.at; this.moreOpen = true; }
     // One field rhythm for every dialog (Primer FormControl / Geist): 11px medium label, 6px gap, 28px control.
-    const label = (f) => div().pt(T.sp.lg).pb(T.sp.sm).text_size(T.text.xs).font_medium().text_color(t.muted).child(f.labelFn ? f.labelFn(this.values) : f.label);
+    // A decision's question and reasons can be selected and copied (task P4.SS1.SH1.T8).
+    const deciding = this.p.kind === "decision";
+    const where = { root: this.p.decision?.path ?? "", fleet: this.p.decision?.fleet ?? "local" };
+    const picks = (part, text, look) => selectable(t, `mp-sel-f-${part}`, text, { ...where, ...look });
+    const label = (f) => {
+      const text = f.labelFn ? f.labelFn(this.values) : f.label;
+      const el = div().pt(T.sp.lg).pb(T.sp.sm).text_size(T.text.xs).font_medium().text_color(t.muted);
+      return deciding ? el.child(picks(`label-${f.key}`, text, { size: T.text.xs, color: t.muted, weight: 500 })) : el.child(text);
+    };
     // Every choice chip is one control height (26), the Engine chips too (icon + label).
     const chip = (f, val, text, on, onClick, check) => h_flex().id(`mp-ch-${f.key}-${val || "none"}`).h(T.h.btnSm).px(f.big ? T.sp.lg : T.sp.md).gap(6).rounded(T.r.ctrl)
       .items_center().cursor_pointer().text_size(f.big ? T.text.sm : T.text.xs).font_medium()
@@ -1085,7 +1094,13 @@ export class Form {
       if (type === "species") return v_flex().child(label(f)).child(this.speciesEditor(t, f));
       // A long note (a decision's Why) scrolls in a box of its own, so the drop-down above it and the text box
       // and buttons below it stay on screen (task P8.SS1.SH1.T70: a long Why pushed Record decision off the dialog).
-      if (type === "note") return v_flex().child(label(f)).child(scrollY(`mp-f-note-${f.key}`, div().max_h(NOTE_MAX_H).pr(T.sp.lg).text_size(T.text.sm).line_height(`${T.lh.base}px`).text_color(t.foreground).whitespace_normal().child(f.text ?? ""), { grow: false }));
+      if (type === "note") {
+        const body = div().max_h(NOTE_MAX_H).pr(T.sp.lg).text_size(T.text.sm).line_height(`${T.lh.base}px`).text_color(t.foreground).whitespace_normal()
+          .child(deciding ? picks(`note-${f.key}`, f.text ?? "", { line: T.lh.base }) : f.text ?? "");
+        // The paths and links of the question and its reasons, under the box.
+        const links = deciding ? refLinks(t, "mp-sel-f", [this.p.decision?.title, f.text], where) : null;
+        return v_flex().child(label(f)).child(scrollY(`mp-f-note-${f.key}`, body, { grow: false })).when(Boolean(links), (el) => el.child(links));
+      }
       if (type === "import") return this.importPanel(t);
       if (type === "access") {
         return v_flex().child(label(f)).child(accessEditor(t, this.access ?? {}, this.data.machines, "mp-f-acc"));

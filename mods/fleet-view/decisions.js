@@ -16,6 +16,7 @@ import {
   OK, WARN, BAD, INFO,
 } from "./lib.js";
 import { skeleton } from "./ide.js";
+import { selectable, refLinks } from "./selectable.js";
 import { grillingSection, grillingHolds } from "./assimilationsview.js";
 import { normalizeOptions, optionLabel, optionReason, decisionFormSpec, fallbackOptions, withFallback, filledDecision, FALLBACK_NOTE } from "./decisionspec.js";
 export { normalizeOptions, optionLabel, optionReason, decisionFormSpec, fallbackOptions, withFallback, filledDecision, FALLBACK_NOTE };
@@ -721,7 +722,7 @@ export function decisionsView(ws, t, cx, openForm) {
   if (!groups.length) {
     if (!G.at) return v_flex().gap(T.sp.xl).child(bar).when(Boolean(grill), (el) => el.child(grill)).child(skeleton(t, 4));
     return v_flex().gap(T.sp.xl).child(bar)
-      .when(Boolean(G.error), (el) => el.child(div().text_size(T.text.sm).text_color(WARN).child(`Could not read the decisions: ${G.error}`)))
+      .when(Boolean(G.error), (el) => el.child(selectable(t, "mp-sel-error", `Could not read the decisions: ${G.error}`, { color: WARN })))
       .when(Boolean(grill), (el) => el.child(grill))
       .when(!grill, (el) => el.child(empty(t, hidden ? "Nothing waits on you in the fleet shown." : "Nothing waits on you.")));
   }
@@ -746,33 +747,41 @@ export function decisionsView(ws, t, cx, openForm) {
     };
     // A decision of another fleet in a shared group may carry the same id as one of this group's fleet (bug B28).
     const rid = `${safe(g.key)}-${safe(d.key)}${d.fleet && d.fleet !== g.fleet ? `-${safe(d.fleet)}` : ""}`;
+    // Every word of the row can be selected and copied; its paths open from the row's spacedock (P4.SS1.SH1.T8).
+    const where = { root: d.path ?? g.path, fleet: itemFleet(d.fleet, g) };
+    const sel = (part, text, look = {}) => selectable(t, `mp-sel-${rid}-${part}`, text, { ...where, ...look });
+    const decided = a ? `${autoAnswer(a) ? "Decided automatically" : "Decided"} ${String(a.at).slice(0, 10)}: ${said}` : "";
+    const others = d.options.length > 1 ? (d.recommended ? d.options.filter((x) => !(d.details ?? normalizeOptions(d.options)).some((y) => y.recommended && y.text === x)) : d.options) : [];
+    const bullets = others.map((o) => `• ${o}${reasonOf(d, o)}`);
+    const links = refLinks(t, `mp-sel-${rid}`, [d.title, d.recommended ? recText(d) : "", d.why, d.note, ...bullets, said, pub?.text], where);
     return h_flex().id(`mp-dec-${rid}`).px(T.pad.card).py(T.sp.md).gap(T.sp.lg).items_start()
       .child(div().flex_none().w(64).pt(T.sp.xxs).text_size(T.text.sm).font_medium().text_color(a ? t.dim : t.foreground).child(shortKey(d.key)))
       .child(v_flex().flex_1().min_w(0).gap(T.sp.xs)
         .child(h_flex().gap(T.sp.md).items_center()
-          .child(div().min_w(0).text_size(T.text.base).font_medium().whitespace_normal().child(d.title))
+          .child(div().flex_1().min_w(0).child(sel("title", d.title, { size: T.text.base, weight: 500 })))
           .when(d.blocking && !a, (el) => el.child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${BAD}22`).text_size(T.text.xs).font_medium().text_color(BAD).child("Blocks work")))
           .when(d.state === "deferred" && Boolean(d.until) && !a, (el) => el.child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${WARN}22`).text_size(T.text.xs).font_medium().text_color(WARN).child(`Deferred until ${d.until}`))))
         .when(d.options.length > 0 && d.recommended, (el) => el.child(h_flex().gap(T.sp.md).items_start()
           .child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${OK}22`).text_size(T.text.xs).font_medium().text_color(OK).child("Recommended"))
-          .child(div().flex_1().min_w(0).text_size(T.text.base).font_medium().whitespace_normal().child(recText(d)))))
+          .child(div().flex_1().min_w(0).child(sel("rec", recText(d), { size: T.text.base, weight: 500 })))))
         .when(Boolean(d.why), (el) => el.child(h_flex().gap(T.sp.md).items_start()
           .child(div().flex_none().w(84).text_size(T.text.xs).font_medium().text_color(t.muted).child("Why"))
-          .child(div().flex_1().min_w(0).text_size(T.text.base).line_height(`${T.lh.base}px`).text_color(t.foreground).whitespace_normal().child(d.why))))
-        .when(Boolean(d.fallback) && !a, (el) => el.child(div().text_size(T.text.sm).text_color(t.muted).whitespace_normal().child(FALLBACK_NOTE)))
-        .when(Boolean(d.note), (el) => el.child(div().text_size(T.text.base).line_height(`${T.lh.base}px`).text_color(t.foreground).whitespace_normal().child(d.note)))
+          .child(div().flex_1().min_w(0).child(sel("why", d.why, { size: T.text.base, line: T.lh.base })))))
+        .when(Boolean(d.fallback) && !a, (el) => el.child(sel("fallback", FALLBACK_NOTE, { color: t.muted })))
+        .when(Boolean(d.note), (el) => el.child(sel("note", d.note, { size: T.text.base, line: T.lh.base })))
         .when(d.options.length > 1, (el) => el.child(h_flex().gap(T.sp.md).items_start()
           .child(div().flex_none().w(84).text_size(T.text.xs).font_medium().text_color(t.muted).child(d.recommended ? "Other options" : "Options"))
-          .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs).children((d.recommended ? d.options.filter((x) => !(d.details ?? normalizeOptions(d.options)).some((y) => y.recommended && y.text === x)) : d.options).map((o) => div().text_size(T.text.sm).line_height(`${T.lh.sm}px`).text_color(t.muted).whitespace_normal().child(`• ${o}${reasonOf(d, o)}`))))))
+          .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs).children(bullets.map((b, i) => sel(`opt${i}`, b, { color: t.muted, line: T.lh.sm }))))))
         .when(d.also.length > 0, (el) => el.child(h_flex().gap(T.sp.md).items_start()
           .child(div().flex_none().w(84).text_size(T.text.xs).font_medium().text_color(t.muted).child("In the plan"))
           .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs).children(d.also.map((it) => div().id(`mp-dec-a-${rid}-${safe(it.x.id)}`)
             .text_size(T.text.sm).text_color(t.accent).cursor_pointer().whitespace_normal().hover((s) => s.text_color(t.foreground))
             .tooltip("Open the task").on_click(openTask(it)).child(`#${it.x.id} ${it.x.title}`))))))
         .when(Boolean(a), (el) => el.child(h_flex().gap(T.sp.sm).items_start().text_size(T.text.sm).text_color(OK)
-          .child(div().flex_none().pt(T.sp.xxs).child(iconEl("check-circle", OK, T.icon.row))).child(div().min_w(0).whitespace_normal().child(`${autoAnswer(a) ? "Decided automatically" : "Decided"} ${String(a.at).slice(0, 10)}: ${said}`))))
+          .child(div().flex_none().pt(T.sp.xxs).child(iconEl("check-circle", OK, T.icon.row))).child(div().flex_1().min_w(0).child(sel("answer", decided, { color: OK })))))
         .when(Boolean(pub), (el) => el.child(h_flex().id(`mp-dec-pub-${rid}`).gap(T.sp.sm).items_start().text_size(T.text.sm).text_color(TONE[pub.tone])
-          .child(div().flex_none().pt(T.sp.xxs).child(iconEl(pub.icon, TONE[pub.tone], T.icon.row))).child(div().min_w(0).whitespace_normal().child(pub.text)))))
+          .child(div().flex_none().pt(T.sp.xxs).child(iconEl(pub.icon, TONE[pub.tone], T.icon.row))).child(div().flex_1().min_w(0).child(sel("pub", pub.text, { color: TONE[pub.tone] })))))
+        .when(Boolean(links), (el) => el.child(links)))
       .when(!a, (el) => el.child(div().flex_none().child(button(t, `mp-dec-b-${rid}`, "Decide", open, { primary: true, small: true }))));
   };
   const planRow = (g, it, review = false) => {
@@ -782,18 +791,24 @@ export function decisionsView(ws, t, cx, openForm) {
     const opts = sg?.options?.length >= 2 ? sg.options : fallbackOptions("task", x.title);
     const fixed = !(sg?.options?.length >= 2) || Boolean(sg?.fallback);
     const why = [x.blocked_reason, String(x.desc ?? "").split("\n")[0]].filter(Boolean).join(" · ");
+    const rid = `p-${safe(g.key)}-${safe(x.id)}`;
+    const where = { root: p?.path ?? g.path, fleet: itemFleet(p?.fleet, g) };
+    const sel = (part, text, look = {}) => selectable(t, `mp-sel-${rid}-${part}`, text, { ...where, ...look });
+    const bullets = review ? [] : opts.map((o) => `• ${o.text}${o.reason ? `: ${o.reason}` : ""}`);
+    const links = refLinks(t, `mp-sel-${rid}`, [x.title, why, ...bullets], where);
     return h_flex().id(`mp-dec-p-${safe(g.key)}-${safe(x.id)}`).px(T.pad.card).py(T.sp.md).gap(T.sp.lg).items_start()
       .child(div().flex_none().w(64).pt(T.sp.xxs).text_size(T.text.sm).font_medium().text_color(t.foreground).child(shortPlanId(x.id)))
       .child(v_flex().flex_1().min_w(0).gap(T.sp.xs)
         .child(h_flex().gap(T.sp.md).items_center()
-          .child(div().min_w(0).text_size(T.text.base).font_medium().whitespace_normal().child(x.title))
+          .child(div().flex_1().min_w(0).child(sel("title", x.title, { size: T.text.base, weight: 500 })))
           .child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${INFO}22`).text_size(T.text.xs).font_medium().text_color(review ? OK : INFO).child(review ? "Review" : "From the plan")))
-        .when(Boolean(why), (el) => el.child(div().text_size(T.text.sm).line_height(`${T.lh.sm}px`).text_color(t.muted).whitespace_normal().child(why)))
+        .when(Boolean(why), (el) => el.child(sel("why", why, { color: t.muted, line: T.lh.sm })))
         .when(!review, (el) => el.child(h_flex().gap(T.sp.md).items_start()
           .child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${OK}22`).text_size(T.text.xs).font_medium().text_color(OK).child("Recommended"))
-          .child(div().flex_1().min_w(0).text_size(T.text.base).font_medium().whitespace_normal().child(opts.filter((o) => o.recommended).map((o) => o.text).join(" · ") || opts[0].text))))
-        .when(!review, (el) => el.child(v_flex().gap(T.sp.xxs).children(opts.map((o) => div().text_size(T.text.sm).line_height(`${T.lh.sm}px`).text_color(t.muted).whitespace_normal().child(`• ${o.text}${o.reason ? `: ${o.reason}` : ""}`)))))
-        .when(!review && fixed && Boolean(sg), (el) => el.child(div().text_size(T.text.sm).text_color(t.muted).whitespace_normal().child(FALLBACK_NOTE)))
+          .child(div().flex_1().min_w(0).child(sel("rec", opts.filter((o) => o.recommended).map((o) => o.text).join(" · ") || opts[0].text, { size: T.text.base, weight: 500 })))))
+        .when(!review, (el) => el.child(v_flex().gap(T.sp.xxs).children(bullets.map((b, i) => sel(`opt${i}`, b, { color: t.muted, line: T.lh.sm })))))
+        .when(!review && fixed && Boolean(sg), (el) => el.child(sel("fallback", FALLBACK_NOTE, { color: t.muted })))
+        .when(Boolean(links), (el) => el.child(links))
         .child(div().text_size(T.text.xs).text_color(t.dim).whitespace_normal()
           .child(review ? `Done in ${p.name}; it waits for your review and your word to merge it.` : `Blocked in ${p.name}; decide here, or open the task.`)))
       .child(h_flex().flex_none().gap(T.sp.sm).items_center()
@@ -816,7 +831,7 @@ export function decisionsView(ws, t, cx, openForm) {
   const shown = G.filter ? groups.filter((g) => g.key === G.filter) : groups;
   const fname = G.filter ? (groups.find((g) => g.key === G.filter)?.project ?? (projects ?? []).find((p) => projectBase(p) === G.filter)?.name ?? "this spacedock") : "";
   return v_flex().gap(T.sp.xxl)
-    .when(Boolean(G.error), (el) => el.child(div().text_size(T.text.sm).text_color(WARN).child(`Could not read the decisions: ${G.error}`)))
+    .when(Boolean(G.error), (el) => el.child(selectable(t, "mp-sel-error", `Could not read the decisions: ${G.error}`, { color: WARN })))
     .child(bar)
     .child(chips)
     .when(Boolean(grill), (el) => el.child(grill))

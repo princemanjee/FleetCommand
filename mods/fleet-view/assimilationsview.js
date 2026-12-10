@@ -16,6 +16,7 @@ import {
 } from "./lib.js";
 import { relTime, skeleton } from "./ide.js";
 import * as M from "./assimilationmodel.js";
+import { selectable, refLinks } from "./selectable.js";
 import { FIXTURE_LIST, FIXTURE_SHOW, FIXTURE_TEXT } from "./assimilationfixture.js";
 
 export const ICON = `mods/${MOD}/icons/assimilations.png`;
@@ -233,10 +234,15 @@ export function roundEl(t, key, a, round, { where = "page" } = {}) {
     const k = `${key}#${round.n}#${i}`;
     const opts = M.questionOptions(qq);
     const cur = S.picks[k] ?? qq.recommended ?? opts[0] ?? "";
+    // The question, its options and the answer can be selected and copied (task P4.SS1.SH1.T8).
+    const place = { root: rootOf(a), fleet: a.fleet ?? "local" };
+    const sel = (part, text, look = {}) => selectable(t, `${id}-q${i}-${part}`, text, { ...place, ...look });
+    const bullets = open ? opts.map((o) => `• ${o}${o === qq.recommended ? " (recommended)" : ""}`) : [];
+    const links = refLinks(t, `${id}-q${i}`, [qq.q, ...bullets, open ? "" : qq.answer], place);
     return v_flex().id(`${id}-q${i}`).px(T.pad.card).py(T.sp.md).gap(T.sp.sm)
       .child(h_flex().gap(T.sp.md).items_start()
         .child(div().flex_none().w(20).text_size(T.text.sm).font_medium().text_color(t.dim).child(`${i + 1}.`))
-        .child(div().flex_1().min_w(0).text_size(T.text.base).font_medium().whitespace_normal().child(String(qq.q ?? ""))))
+        .child(div().flex_1().min_w(0).child(sel("q", String(qq.q ?? ""), { size: T.text.base, weight: 500 }))))
       .child(h_flex().pl(28).gap(T.sp.md).items_center().flex_wrap()
         .when(open, (e) => e
           .child(optionDropdown(t, `${where}-${k}`, opts, qq.recommended, cur, (o) => { S.picks[k] = o; }))
@@ -244,7 +250,9 @@ export function roundEl(t, key, a, round, { where = "page" } = {}) {
             ? Input.new(S.inputs[k]).w(320).h(T.h.input).px(T.sp.md).rounded(T.r.ctrl).border_1().border_color(t.input).bg(t.background).text_size(T.text.sm).text_color(t.foreground)
             : div().text_size(T.text.xs).text_color(t.dim).child("…")))
         .when(!open, (e) => e.child(h_flex().gap(T.sp.sm).items_center().text_size(T.text.sm).text_color(OK)
-          .child(iconEl("check-circle", OK, T.icon.row)).child(div().whitespace_normal().child(String(qq.answer ?? "answered"))))));
+          .child(iconEl("check-circle", OK, T.icon.row)).child(div().flex_1().min_w(0).child(sel("answer", String(qq.answer ?? "answered"), { color: OK }))))))
+      .when(bullets.length > 0, (e) => e.child(v_flex().pl(28).gap(T.sp.xxs).children(bullets.map((b, n) => sel(`opt${n}`, b, { color: t.muted })))))
+      .when(Boolean(links), (e) => e.child(div().pl(28).child(links)));
   };
   const qs = arr(round.questions);
   return card(t, id).child(head).children(qs.flatMap((qq, i) => [div().h(1).bg(t.border), q(qq, i)]));
