@@ -130,6 +130,27 @@ export const BEARINGS_SCHEMA = {
   required: ["decisions", "work"],
   additionalProperties: false,
   properties: {
+    unsynced: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["spacedock", "path", "answers"],
+        additionalProperties: false,
+        properties: {
+          spacedock: str,
+          path: str,
+          answers: {
+            type: "array",
+            items: {
+              type: "object",
+              required: ["id", "at", "option", "reason"],
+              additionalProperties: false,
+              properties: { id: str, at: str, option: str, reason: str },
+            },
+          },
+        },
+      },
+    },
     decisions: {
       type: "array",
       items: {

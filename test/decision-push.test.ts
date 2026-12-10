@@ -1,0 +1,316 @@
+// Task P4.SS1.SH1.T9: on 10 Dec four answers given on the PC were committed there and never pushed, because the Mac
+// had pushed plan commits meanwhile and the one push was refused with nobody reading it. A bare origin and two
+// clones stand in for the PC and the Mac.
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
+import { spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { main } from "../src/cli.ts";
+import { commission } from "../src/commission.ts";
+import { commitDecisions } from "../src/decision-files.ts";
+import { pushDecisions, unsyncedAnswers } from "../src/decision-push.ts";
+import { runDoctor } from "../src/doctor.ts";
+import { answerHold, holdTask } from "../src/hold.ts";
+import {
+  type Plan,
+  planPath,
+  readPlan,
+  updatePlan,
+} from "../src/plan-store.ts";
+
+setDefaultTimeout(60_000);
+const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-decpush-")));
+afterAll(() => rmSync(base, { recursive: true, force: true }));
+const fleetHome = join(base, "home");
+
+const T1 = "P1.SS1.SH1.T1";
+const T2 = "P1.SS1.SH1.T2";
+const D1 = `${T1}.D1`;
+
+// The shared plan is on here: the plan moving on the other machine is the case that failed.
+let kept: string | undefined;
+beforeEach(() => {
+  kept = process.env.FLEETCTL_NO_SHARED_PLAN;
+  delete process.env.FLEETCTL_NO_SHARED_PLAN;
+});
+afterEach(() => {
+  if (kept !== undefined) process.env.FLEETCTL_NO_SHARED_PLAN = kept;
+});
+
+function git(cwd: string, ...args: string[]): string {
+  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+  if (r.status !== 0)
+    throw new Error(`git ${args.join(" ")}: ${r.stderr || r.stdout}`);
+  return r.stdout.trim();
+}
+
+function plan(): Plan {
+  const lvl = (
+    id: string,
+    level: "epic" | "feature" | "sprint",
+    parent: string | null,
+  ) => ({ id, level, parent, title: id, status: "doing" as const, desc: "" });
+  const task = (id: string, ref: number) => ({
+    id,
+    level: "task" as const,
+    parent: "P1.SS1.SH1",
+    title: `Task ${ref}`,
+    status: "doing" as const,
+    desc: "",
+    ref,
+    after: [],
+    priority: "normal" as const,
+  });
+  return {
+    title: "t",
+    project: "t",
+    labels: {
+      epic: "Epic",
+      feature: "Feature",
+      sprint: "Sprint",
+      task: "Task",
+      item: "Item",
+    },
+    items: [
+      lvl("P1", "epic", null),
+      lvl("P1.SS1", "feature", "P1"),
+      lvl("P1.SS1.SH1", "sprint", "P1.SS1"),
+      task(T1, 1),
+      task(T2, 2),
+    ],
+  } as unknown as Plan;
+}
+
+const PC = { machine: "PC" };
+let n = 0;
+/** An origin with an open decision on it, cloned to the PC and the Mac. */
+async function fleet() {
+  const dir = join(base, `f${++n}`);
+  const origin = join(dir, "origin.git");
+  const mac = join(dir, "mac");
+  const pc = join(dir, "pc");
+  mkdirSync(dir, { recursive: true });
+  git(dir, "init", "-q", "--bare", "-b", "main", origin);
+  const clone = (path: string) => {
+    git(dir, "clone", "-q", origin, path);
+    git(path, "config", "user.name", "t");
+    git(path, "config", "user.email", "t@t");
+    git(path, "config", "core.autocrlf", "false");
+  };
+  clone(mac);
+  writeFileSync(join(mac, "README.md"), "r\n");
+  git(mac, "add", "README.md");
+  git(mac, "commit", "-q", "-m", "init");
+  commission(mac, { fleetHome });
+  writeFileSync(planPath(mac), `${JSON.stringify(plan(), null, 1)}\n`);
+  await holdTask(mac, {
+    origin: T1,
+    prompt: "Files or a database?",
+    options: [
+      { text: "Files", recommended: true, reason: "simple" },
+      { text: "Database", recommended: false, reason: "later" },
+    ],
+    reasons: "simple",
+  });
+  commitDecisions(mac);
+  git(mac, "push", "-q", "-u", "origin", "main");
+  clone(pc);
+  commission(pc, { fleetHome });
+  await run("bearings", "--json", "--root", pc);
+  commitDecisions(pc);
+  pushDecisions(pc);
+  git(mac, "pull", "-q", "--ff-only");
+  return { origin, mac, pc };
+}
+
+async function run(...args: string[]) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await main(
+    args,
+    (l) => out.push(l),
+    (l) => err.push(l),
+  );
+  return { code, out: out.join("\n"), err: err.join("\n") };
+}
+
+/** The Mac changes the plan and pushes, so origin moves past the PC. */
+async function macMoves(mac: string, title = "Mac renamed it") {
+  await updatePlan(mac, {}, (p) => ({
+    plan: {
+      ...(p as Plan),
+      items: (p as Plan).items.map((i) => (i.id === T2 ? { ...i, title } : i)),
+    },
+    result: undefined,
+  }));
+  expect(commitDecisions(mac).committed).toBe(true);
+  expect(pushDecisions(mac).line).toContain("pushed");
+}
+
+async function answer(pc: string) {
+  await answerHold(pc, { id: D1, option: "1", words: "Files, from PC" }, PC);
+}
+
+const onOrigin = (origin: string, path: string) =>
+  git(origin, "show", `main:${path}`);
+const stateOnOrigin = (origin: string) =>
+  (
+    JSON.parse(onOrigin(origin, `.fleet-decisions/${D1}.json`)) as {
+      state: string;
+    }
+  ).state;
+const titleOf = (text: string, id: string) =>
+  (JSON.parse(text) as Plan).items.find((i) => i.id === id);
+
+describe("every answer reaches origin", () => {
+  test("origin moved: the answer goes on top, the plans merged, the checkout follows", async () => {
+    const { origin, mac, pc } = await fleet();
+    await macMoves(mac);
+    writeFileSync(join(pc, "README.md"), "being edited\n");
+    await answer(pc);
+    const r = await run("hold", "commit", "--root", pc);
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(
+      "pushed to origin/main on top of its newer commits",
+    );
+    expect(stateOnOrigin(origin)).toBe("answered");
+    const shared = onOrigin(origin, ".fleet-plan/plan.json");
+    expect(titleOf(shared, T2)?.title).toBe("Mac renamed it");
+    expect(titleOf(shared, D1)?.status).toBe("done");
+    // The PC is at origin, its own unfinished edit untouched, and its plan has the Mac's change.
+    expect(git(pc, "rev-parse", "HEAD")).toBe(
+      git(pc, "rev-parse", "origin/main"),
+    );
+    expect(readFileSync(join(pc, "README.md"), "utf8")).toBe("being edited\n");
+    expect(git(pc, "status", "--porcelain")).toBe("M README.md");
+    expect(readPlan(pc)?.items.find((i) => i.id === T2)?.title).toBe(
+      "Mac renamed it",
+    );
+    expect(unsyncedAnswers(pc, { graceMs: 0 })).toEqual([]);
+    // The Mac pulls and its decision is closed.
+    git(mac, "pull", "-q", "--ff-only");
+    const b = JSON.parse((await run("bearings", "--json", "--root", mac)).out);
+    expect(b.decisions).toEqual([]);
+    expect(b.answered[0].holds[0].words).toBe("Files, from PC");
+  });
+
+  test("origin moves again between the fetch and the push: tried again", async () => {
+    const { origin, mac, pc } = await fleet();
+    await macMoves(mac, "first");
+    // Prepare the Mac's next push, and let the PC's pre-push hook send it, once.
+    await updatePlan(mac, {}, (p) => ({
+      plan: {
+        ...(p as Plan),
+        items: (p as Plan).items.map((i) =>
+          i.id === T2 ? { ...i, title: "second" } : i,
+        ),
+      },
+      result: undefined,
+    }));
+    commitDecisions(mac);
+    const flag = join(pc, ".git", "moved-once");
+    const hook = join(pc, ".git", "hooks", "pre-push");
+    const posix = (p: string) => p.replaceAll("\\", "/");
+    writeFileSync(
+      hook,
+      `#!/bin/sh\n[ -f "${posix(flag)}" ] && exit 0\ntouch "${posix(flag)}"\nunset GIT_DIR GIT_WORK_TREE\ngit -C "${posix(mac)}" push -q origin main\nexit 0\n`,
+    );
+    chmodSync(hook, 0o755);
+    await answer(pc);
+    commitDecisions(pc);
+    const r = pushDecisions(pc, { waitMs: 1 });
+    expect(r.line).toContain("pushed to origin/main");
+    expect(stateOnOrigin(origin)).toBe("answered");
+    expect(titleOf(onOrigin(origin, ".fleet-plan/plan.json"), T2)?.title).toBe(
+      "second",
+    );
+  });
+
+  for (const moved of [false, true]) {
+    test(`other unpushed work${moved ? " and a moved origin" : ""}: the answer goes alone`, async () => {
+      const { origin, mac, pc } = await fleet();
+      writeFileSync(join(pc, "work.txt"), "mine\n");
+      git(pc, "add", "work.txt");
+      git(pc, "commit", "-q", "-m", "my work");
+      if (moved) await macMoves(mac);
+      await answer(pc);
+      const r = await run("hold", "commit", "--root", pc);
+      expect(r.code).toBe(0);
+      expect(r.out).toContain("pushed the plan and decisions alone");
+      expect(stateOnOrigin(origin)).toBe("answered");
+      expect(git(origin, "ls-tree", "--name-only", "main")).not.toContain(
+        "work.txt",
+      );
+      expect(unsyncedAnswers(pc, { graceMs: 0 })).toEqual([]);
+      // A second push has nothing new to send, and the other work still waits.
+      const head = git(origin, "rev-parse", "main");
+      pushDecisions(pc);
+      expect(git(origin, "rev-parse", "main")).toBe(head);
+      // The normal pull and push then carry the work, with no conflict.
+      if (moved) git(pc, "pull", "-q", "--no-rebase", "--no-edit");
+      git(pc, "push", "-q", "origin", "main");
+      expect(git(origin, "show", "main:work.txt")).toBe("mine");
+      expect(stateOnOrigin(origin)).toBe("answered");
+    });
+  }
+
+  test("an answer that cannot be sent is loud in bearings and doctor, and doctor --fix sends it", async () => {
+    const { origin, pc } = await fleet();
+    git(pc, "remote", "set-url", "origin", join(base, "no-such.git"));
+    await answer(pc);
+    commitDecisions(pc);
+    expect(pushDecisions(pc, { attempts: 2, waitMs: 1 }).line).toContain(
+      "git fetch failed",
+    );
+    const r = await run("hold", "commit", "--root", pc);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain(
+      `UNSYNCED: 1 answer has not reached origin (${D1})`,
+    );
+    const text = await run("bearings", "--root", pc);
+    expect(text.out).toContain("UNSYNCED: 1 answer has not reached origin");
+    const b = JSON.parse((await run("bearings", "--json", "--root", pc)).out);
+    expect(b.unsynced[0].answers[0]).toMatchObject({
+      id: D1,
+      option: "Files",
+    });
+    expect(b.unsynced[0].answers[0].reason).toContain("git fetch failed");
+    const found = runDoctor(pc, { fleetHome }).findings.find(
+      (f) => f.kind === "unsynced-answers",
+    );
+    expect(found?.line).toContain(D1);
+    git(pc, "remote", "set-url", "origin", origin);
+    const fixed = runDoctor(pc, { fleetHome, fix: true });
+    expect(fixed.fixed.join("\n")).toContain("sent the answers to origin");
+    expect(stateOnOrigin(origin)).toBe("answered");
+    expect(unsyncedAnswers(pc, { graceMs: 0 })).toEqual([]);
+  });
+
+  test("an answer just given is not warned about yet; one committed and left is", async () => {
+    const { pc } = await fleet();
+    await answer(pc);
+    expect(unsyncedAnswers(pc)).toEqual([]);
+    commitDecisions(pc);
+    expect(
+      unsyncedAnswers(pc, { now: Date.now() + 10 * 60_000 }).map((a) => a.id),
+    ).toEqual([D1]);
+  });
+});
