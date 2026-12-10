@@ -35,9 +35,40 @@ function looksLikePath(s) {
   return file || /^\.[A-Za-z]/.test(parts[0]);
 }
 
-/** The links and paths in `text`, in order: [{kind: "url"|"path", text, start, end}]. */
+// Task P4.SS1.SH1.T10: Herdr stops a view's draw after about 50 ms of script time ("This view could not be
+// re-rendered ... interrupted"), and these scans ran three times for every text on every draw of the Decisions
+// page, so on a page with many decisions it never drew at all. Now a text is scanned once and remembered, and a
+// text with no slash or backslash is not scanned: every link and path has one.
+const KEEP = 4000;
+const scanned = new Map();
+const marked = new Map();
+const NONE = Object.freeze([]);
+let scans = 0;
+function remember(map, key, make) {
+  let v = map.get(key);
+  if (v === undefined) {
+    if (map.size >= KEEP) map.clear();
+    v = make();
+    map.set(key, v);
+  }
+  return v;
+}
+
+/** How many texts were scanned for links and paths so far (a draw that scans none costs almost nothing). */
+export const scanCount = () => scans;
+
+/**
+ * The links and paths in `text`, in order: [{kind: "url"|"path", text, start, end}]. The same text gives the
+ * same array, kept for later draws: do not change it.
+ */
 export function findRefs(text) {
   const s = String(text ?? "");
+  if (!/[\\/]/.test(s)) return NONE;
+  return remember(scanned, s, () => scan(s));
+}
+
+function scan(s) {
+  scans += 1;
   const found = [];
   const add = (kind, start, value) => {
     const end = start + value.length;
@@ -71,7 +102,7 @@ const escape = (s) => s.replace(/[!-/:-@[-`{-~]/g, "\\$&");
  */
 export function toMarkdown(text, refs = findRefs(text)) {
   const s = String(text ?? "").replace(/\r\n?/g, "\n").replace(/\t/g, "    ");
-  const found = findRefs(s);
+  const found = refs.length ? findRefs(s) : NONE;
   let at = 0;
   let out = "";
   for (const r of found) {
@@ -82,6 +113,15 @@ export function toMarkdown(text, refs = findRefs(text)) {
   }
   out += escape(s.slice(at));
   return out.split("\n").map((l) => l.replace(/^ +/, (sp) => "&#32;".repeat(sp.length))).join("\\\n");
+}
+
+/** `text`'s links and paths and its Markdown (`toMarkdown`), worked out once per text and kept for later draws. */
+export function markdownOf(text) {
+  const raw = String(text ?? "");
+  return remember(marked, raw, () => {
+    const refs = findRefs(raw);
+    return { refs, md: toMarkdown(raw, refs) };
+  });
 }
 
 // Files that only show something when opened. Anything else (programs, scripts, unknown kinds) is shown in its
