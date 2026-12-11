@@ -78,7 +78,7 @@ Reach one with `ssh -p <port> fleet@10.0.0.214`.
 
 - `compose.yaml`: the six services, their platform, image name and port.
 - `<distribution>.Dockerfile`: one per distribution (`ubuntu.Dockerfile` serves both Ubuntu containers).
-- `entrypoint.sh`: the shared start-up: host key, allowed keys, herdr-core, the keeper, then sshd.
+- `entrypoint.sh`: the shared start-up: host key, allowed keys, herdr-core, the keeper, then sshd. It runs again at every restart, so each step must work when its files are already there; its check is `bun test test/linux-entrypoint.test.ts`.
 - `fleet-install.sh`: the keeper, `/usr/local/bin/fleet-install` in each container; its check is `bun test test/linux-fleet-install.test.ts`.
 - `scripts/linux-test.ts`: `bun run linux:test`; its check is `bun test test/linux-test.test.ts`.
 - `scripts/linux-containers.ts`: the command above; the check is `bun test test/linux-containers.test.ts`.
