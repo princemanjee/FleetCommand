@@ -63,9 +63,10 @@ function setup(hostKeyOnMac: boolean) {
   writeFileSync(
     script,
     readFileSync(entrypoint, "utf8")
+      // First the system folders, then the stand-ins: the throwaway root may itself be under /var/.
+      .replaceAll(/(?<![\w~.])\/(etc|run|home|tmp|var)\//g, `${root}/$1/`)
       .replaceAll("/usr/bin/dropbear ", `${root}/bin/dropbear `)
-      .replaceAll("/usr/sbin/sshd", `${root}/bin/sshd`)
-      .replaceAll(/(?<![\w~.])\/(etc|run|home)\//g, `${root}/$1/`),
+      .replaceAll("/usr/sbin/sshd", `${root}/bin/sshd`),
   );
   const start = (sshd: "openssh" | "dropbear") => {
     const r = spawnSync("sh", [script], {
@@ -117,5 +118,33 @@ describe.skipIf(process.platform === "win32")("linux entrypoint", () => {
     writeFileSync(join(lock, "pid"), `${process.pid}\n`);
     expect(t.start("openssh").code).toBe(0);
     expect(existsSync(lock)).toBe(false);
+  });
+
+  // Docker keeps /tmp and /run across a restart (task P4.SS1.SH1.T14): xrdp would not start over its
+  // pid file, Xvnc not over .X0-lock, and a dead X10 socket looked like an open xrdp session.
+  test("clears the desktop's locks, sockets and pid files the last run left", () => {
+    const t = setup(true);
+    const stale = [
+      "tmp/.X0-lock",
+      "tmp/.X10-lock",
+      "tmp/.X11-unix/X0",
+      "tmp/.X11-unix/X10",
+      "tmp/weston-1000/wayland-1",
+      "tmp/weston-1000/wayland-1.lock",
+      "run/xrdp/xrdp.pid",
+      "run/xrdp/xrdp-sesman.pid",
+      "run/xrdp/sockdir/1000/xrdp_display_10",
+      "run/xrdp.pid",
+      "run/xrdp-sesman.pid",
+    ];
+    for (const f of stale) {
+      mkdirSync(join(t.root, f, ".."), { recursive: true });
+      writeFileSync(join(t.root, f), "61\n");
+    }
+    const kept = join(t.root, "tmp/weston-1000/dconf");
+    mkdirSync(kept, { recursive: true });
+    expect(t.start("openssh").code).toBe(0);
+    for (const f of stale) expect(existsSync(join(t.root, f))).toBe(false);
+    expect(existsSync(kept)).toBe(true);
   });
 });
