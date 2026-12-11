@@ -18,6 +18,7 @@
     "smoke:linux": "bun scripts/linux-smoke-run.ts",
     "linux:containers": "bun scripts/linux-containers.ts",
     "linux:test": "bun scripts/linux-test.ts",
+    "linux:desktops": "bun scripts/linux-desktops.ts",
     "test": "bun scripts/test-all.ts",
     "lint": "biome lint .",
     "format": "biome format --write .",
