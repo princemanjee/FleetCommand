@@ -303,7 +303,11 @@ function matchProject(r, projects) {
 export function sameDecision(a, b) {
   return String(a.key) === String(b.key) && String(a.title ?? "") === String(b.title ?? "") && String(a.links?.[0] ?? "") === String(b.links?.[0] ?? "");
 }
+// How many times build() ran (task P4.SS1.SH1.T13: test/dashboard-draws.test.ts checks a redraw runs it no more).
+const BUILT = (globalThis.__fvDecBuilt ??= { n: 0 });
+export const buildCount = () => BUILT.n;
 export function build(projects, sel = ALL_FLEETS) {
+  BUILT.n++;
   const groups = new Map();
   const groupOf = (key, name, path = "", fleet = "local") => {
     let g = groups.get(key);
