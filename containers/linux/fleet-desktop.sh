@@ -19,7 +19,7 @@
 # reaches it (containers/guacamole/), and the owner reaches Guacamole. So neither asks a password.
 # The FleetCommand window is the Herdr app the Linux installer put in ~/.local/bin, switched to the
 # FleetView layout, with its first-run welcome marked finished, on display :0 in both kinds; when it closes or crashes it is opened again within
-# 15 seconds.
+# 15 seconds, and so is the display server (Xvnc or Weston) when it stops.
 set -u
 
 export PATH="$HOME/.local/bin:$HOME/.opencode/bin:$HOME/.bun/bin:/usr/local/bin:/usr/bin:/bin"
@@ -157,13 +157,34 @@ ensure_session() {
   done
 }
 
-desktop() {
+# Whether this user's display server runs. xrdp's runs as root, started by the entrypoint.
+display_up() {
+  case "$kind" in
+    weston) pgrep -u "$(id -u)" -x weston >/dev/null 2>&1 ;;
+    xrdp) return 0 ;;
+    *) pgrep -u "$(id -u)" -x Xvnc >/dev/null 2>&1 ;;
+  esac
+}
+
+start_display() {
   case "$kind" in
     weston) weston_desktop ;;
     xrdp) say "desktop: Xfce over xrdp, port 3389 (full desktop)" ;;
     *) xfce ;;
   esac
+}
+
+desktop() {
+  start_display
   while :; do
+    # A display server that stopped (Xvnc under the Mac's amd64 emulation can fail as it starts) is
+    # started again, over the lock and socket it left, which no live process holds (task P4.SS1.SH1.T14).
+    if ! display_up; then
+      say "desktop: PROBLEM: the display server stopped; starting it again"
+      pkill -u "$(id -u)" -x herdr-app >/dev/null 2>&1 || true
+      rm -f /tmp/.X0-lock /tmp/.X11-unix/X0 /tmp/weston-"$(id -u)"/wayland-* 2>/dev/null || true
+      start_display
+    fi
     window_open || window >>"$state/desktop.log" 2>&1 || true
     sleep 15
   done

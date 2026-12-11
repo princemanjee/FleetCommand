@@ -31,6 +31,15 @@ fi
 # now have the process number it names. Nothing of `fleet`'s runs yet, so no install holds it.
 rm -rf /home/fleet/.local/state/fleetcommand/install.lock
 
+# A `docker restart` (or the Mac's) keeps /tmp and /run in the container layer, so the desktop's
+# locks, sockets and pid files from the last run are still there, naming processes that are gone:
+# xrdp will not start over its pid file, Xvnc will not take display :0 while .X0-lock is there (and
+# Weston's Xwayland takes :1 instead, where the window does not look), and fleet-desktop takes a
+# dead X10 socket for an xrdp session that is open. Nothing of the desktop runs yet, so none is live
+# (task P4.SS1.SH1.T14).
+rm -rf /tmp/.X*-lock /tmp/.X11-unix/X* /tmp/weston-*/wayland-* /run/xrdp /var/run/xrdp
+rm -f /run/xrdp*.pid /var/run/xrdp*.pid
+
 # The key this container reaches the rest of the fleet with, through the Mac (scripts/linux-fleet-join.ts):
 # the folder is mounted read-only and the key must belong to `fleet` to be used. Only what the Mac's
 # relay allows is reachable with it.
