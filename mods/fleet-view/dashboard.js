@@ -414,8 +414,30 @@ export function activityByProject(spacedocks, n, dayIndex) {
   return [...by.values()];
 }
 let SER = { at: -1 };
+const seriesFresh = () => SER.at === S.at && SER.demo === demo() && SER.ext === extAt();
+// Task P4.SS1.SH1.T13: the owner's PC showed no Dashboard on 11 Dec. Herdr stops a view's draw after about 50 ms
+// of script time, and series() walks every task and event of every spacedock (32 ms of QuickJS on the ROG, more
+// with the PC's plans). It ran inside the draw each time a load moved S.at, so a draw that ran out of time never
+// kept its answer and every later draw started it again. The draw now shows the last series (a skeleton before
+// the first) and series() runs in a task of its own, apart from the draw; the draw after it shows the new one.
+function seriesNow(cx) {
+  if (seriesFresh()) return SER;
+  if (!SER_RUN.on) {
+    SER_RUN.on = true;
+    cx.spawn(async (cx) => {
+      await null;
+      try { series(); } catch {} finally { SER_RUN.on = false; }
+      cx.notify();
+    });
+  }
+  return SER.days ? SER : null;
+}
+const SER_RUN = { on: false, n: 0 };
+// How many times series() worked the charts out (test/dashboard-draws.test.ts: never inside a draw).
+export const seriesCount = () => SER_RUN.n;
 function series() {
-  if (SER.at === S.at && SER.demo === demo() && SER.ext === extAt()) return SER;
+  if (seriesFresh()) return SER;
+  SER_RUN.n++;
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const days = Array.from({ length: N }, (_, i) => new Date(today.getTime() - (N - 1 - i) * DAY));
   const idx = new Map(days.map((d, i) => [dayKey(d), i]));
@@ -695,8 +717,9 @@ export function dashboardView(ws, t, cx) {
   const sub = `${needsN ? `${needsN} need${needsN === 1 ? "s" : ""} you` : "Nothing needs you"} · ${G.working.length} working${ready ? ` · ${ready} ready` : ""}`;
   if (S.at && shared("mp.dashSub") !== sub) cx.spawn(async () => setShared("mp.dashSub", sub));
   if (!S.at) return v_flex().w_full().pt(T.sp.lg).child(skeleton(t, 6));
+  const X = seriesNow(cx);
+  if (!X) return v_flex().w_full().pt(T.sp.lg).child(skeleton(t, 6));
   sample(G);
-  const X = series();
   const cw = ws.contentW();
   const wide = cw >= 1000;
   const leftW = wide ? Math.max(480, Math.min(760, Math.round(cw * 0.42))) : cw;
