@@ -31,8 +31,32 @@ RUN curl -fsSL https://releases.herdr.dev/core/install.sh | HC_VERSION="${HC_VER
 # The `fleet` user Commanders sign in as over SSH (key only; "*" is no password, not a locked account).
 RUN useradd -m -s /bin/bash fleet && usermod -p "*" fleet \
  && git config --system --add safe.directory /srv/fleetcommand.git
+# The desktop the owner reaches through Guacamole (fleet-desktop, task P2.SS1.SH1.T69): an Xfce
+# session on TigerVNC's X server, with the FleetCommand window in it.
+RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tigervnc-standalone-server xfce4 xfce4-terminal dbus-x11 procps \
+ && rm -rf /var/lib/apt/lists/*
+# The full desktop (DESKTOP=full: bun run linux:containers -- --desktop ubuntu=full): Xfce with a browser,
+# file manager and editor, served over xrdp (clipboard, sound, window resizing and file transfer
+# through Guacamole). The default, DESKTOP=window, leaves all of this out.
+ARG DESKTOP=window
+COPY xrdp-setup.sh /usr/local/lib/xrdp-setup.sh
+RUN if [ "$DESKTOP" = full ]; then \
+   apt-get update \
+   && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends xrdp xorgxrdp pipewire pipewire-pulse wireplumber pipewire-module-xrdp pulseaudio-utils thunar mousepad xclip gvfs fonts-noto-core xfce4-goodies gpg \
+   && install -d -m 0755 /etc/apt/keyrings \
+   && curl -fsSL https://packages.mozilla.org/apt/repo-signing-key.gpg -o /etc/apt/keyrings/packages.mozilla.org.asc \
+   && echo "deb [signed-by=/etc/apt/keyrings/packages.mozilla.org.asc] https://packages.mozilla.org/apt mozilla main" > /etc/apt/sources.list.d/mozilla.list \
+   && printf "Package: *\\nPin: origin packages.mozilla.org\\nPin-Priority: 1000\\n" > /etc/apt/preferences.d/mozilla \
+   && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends firefox \
+   && rm -rf /var/lib/apt/lists/* \
+   && /usr/local/lib/xrdp-setup.sh; \
+ fi
+ENV FLEET_DESKTOP_MODE=$DESKTOP
 COPY entrypoint.sh /usr/local/bin/fleet-entrypoint
 # The keeper that installs FleetCommand with the Linux installer and keeps it current.
 COPY fleet-install.sh /usr/local/bin/fleet-install
-EXPOSE 22
+# The desktop and its FleetCommand window.
+COPY fleet-desktop.sh /usr/local/bin/fleet-desktop
+EXPOSE 22 5900 3389
 ENTRYPOINT ["/usr/local/bin/fleet-entrypoint"]
