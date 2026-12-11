@@ -12,7 +12,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { setShared, shared, notify } from "herdr";
 import {
   demo, arr, fleetctlFor, fleetctlUrgent, isLocalFleet, button, card, empty, iconEl,
-  listProjects, loadProject, liveAgent, projectBase, spacedockLabel, taskSets, selectProject, showCenter,
+  listProjects, loadProject, liveAgent, projectBase, spacedockLabel, taskSets, taskCacheGen, selectProject, showCenter,
   OK, WARN, BAD, INFO,
 } from "./lib.js";
 import { skeleton } from "./ide.js";
@@ -225,6 +225,10 @@ const sugKey = (fleet, path, id) => `${fleet ?? "local"}|${normPath(path)}|${id}
 // A reload that read the bearings before the answer (one already running when it was made) cannot show the
 // decision open again; an entry goes once the bearings list it answered, or after DONE_MS.
 G.done ??= new Map();
+// Task P4.SS1.SH1.T13: counts every change to what build() reads besides the projects (G.raw, G.sug, G.done), so
+// the groups it built are kept until one of those changes (builtFor).
+G.ver ??= 0;
+const changed = () => { G.ver++; };
 export const DONE_MS = 10 * 60 * 1000;
 const doneAnswer = (fleet, path, id) => {
   const e = G.done.get(sugKey(fleet, path, id));
@@ -299,7 +303,11 @@ function matchProject(r, projects) {
 export function sameDecision(a, b) {
   return String(a.key) === String(b.key) && String(a.title ?? "") === String(b.title ?? "") && String(a.links?.[0] ?? "") === String(b.links?.[0] ?? "");
 }
+// How many times build() ran (task P4.SS1.SH1.T13: test/dashboard-draws.test.ts checks a redraw runs it no more).
+const BUILT = (globalThis.__fvDecBuilt ??= { n: 0 });
+export const buildCount = () => BUILT.n;
 export function build(projects, sel = ALL_FLEETS) {
+  BUILT.n++;
   const groups = new Map();
   const groupOf = (key, name, path = "", fleet = "local") => {
     let g = groups.get(key);
@@ -380,12 +388,45 @@ export function build(projects, sel = ALL_FLEETS) {
     if (d) d.also.push(it); else g.review.push(it);
   }
   const out = [...groups.values()].filter((g) => g.items.length || g.plan.length || g.review.length);
-  for (const g of out) {
+  for (const g of out) g.waiting = g.items.filter((x) => !x.answer && x.state !== "deferred").length + g.plan.length + g.review.length;
+  liveLevels(out);
+  return out.sort((a, b) => (b.waiting ? 1 : 0) - (a.waiting ? 1 : 0) || a.project.localeCompare(b.project));
+}
+
+// A group's alert level comes from its agents' live state, which changes between data loads: worked out on every
+// call, also for groups builtFor() kept.
+function liveLevels(groups) {
+  for (const g of groups) {
     g.working = g.ps.some((p) => arr(p.agents).some((a) => liveAgent(p, a.name)?.status === "working"));
-    g.waiting = g.items.filter((x) => !x.answer && x.state !== "deferred").length + g.plan.length + g.review.length;
     g.level = !g.waiting ? null : g.working ? "yellow" : "red";
   }
-  return out.sort((a, b) => (b.waiting ? 1 : 0) - (a.waiting ? 1 : 0) || a.project.localeCompare(b.project));
+  return groups;
+}
+
+// Task P4.SS1.SH1.T13: build() for the projects as the fleet selector shows them, kept until its inputs change.
+// The owner's PC showed no Dashboard on 11 Dec: Herdr stops a view's draw after about 50 ms, and every Dashboard
+// draw (and every header draw) ran decisionsWaiting -> build over every decision and plan task, 9-12 ms of
+// QuickJS on the ROG alone and more with the PC's spacedocks. filterByFleet gives a new array on every call, so
+// taskSets' own cache (T4) missed each time too. Kept per projects array and fleet choice; built again when a
+// project, its task list or its plan time changes, when dropTaskCache() runs, when G.raw, G.sug or G.done change
+// (G.ver), or when an answer kept in G.done reaches DONE_MS. The filtered array is kept too, so taskSets hits.
+const builtMemo = new WeakMap();
+const projectSig = (ps) => ps.map((p) => [p, p?.tasks, p?.tasks?.length ?? 0, p?.fleet, p?.loose, p?.planAt]);
+const sameSig = (a, b) => a.length === b.length && a.every((x, i) => x.every((v, j) => v === b[i][j]));
+const doneExpiry = () => { let e = Infinity; for (const d of G.done.values()) e = Math.min(e, d.at + DONE_MS); return e; };
+export function builtFor(projects, sel = ALL_FLEETS) {
+  const s = String(sel || ALL_FLEETS);
+  const list = Array.isArray(projects) ? projects : [];
+  let bySel = builtMemo.get(list);
+  if (!bySel) builtMemo.set(list, (bySel = new Map()));
+  const sig = projectSig(list);
+  let e = bySel.get(s);
+  if (!e || e.raw !== G.raw || e.ver !== G.ver || e.gen !== taskCacheGen() || Date.now() >= e.until || !sameSig(e.sig, sig)) {
+    e = { raw: G.raw, ver: G.ver, gen: taskCacheGen(), until: doneExpiry(), sig, groups: build(filterByFleet(list, s), s) };
+    bySel.set(s, e);
+    return e.groups;
+  }
+  return liveLevels(e.groups);
 }
 
 // What waits on the Fleet Admiral, exactly as the Decisions page counts it (all spacedocks): open decisions
@@ -395,10 +436,10 @@ export function build(projects, sel = ALL_FLEETS) {
 export function hiddenByFleet(projects, sel, choices = []) {
   const s = String(sel || ALL_FLEETS);
   if (s === ALL_FLEETS) return null;
-  const shown = new Map(build(filterByFleet(projects, s), s).map((g) => [g.key, g.waiting]));
+  const shown = new Map(builtFor(projects, s).map((g) => [g.key, g.waiting]));
   const names = [];
   let n = 0;
-  for (const g of build(projects)) {
+  for (const g of builtFor(projects, ALL_FLEETS)) {
     const d = g.waiting - (shown.get(g.key) ?? 0);
     if (d > 0) { n += d; names.push(g.project); }
   }
@@ -415,7 +456,7 @@ export function hiddenByFleet(projects, sel, choices = []) {
 // Decide button on the page (every spacedock shown).
 export function decisionsWaiting(projects = G.projects, sel = selectedFleet()) {
   const s = String(sel || ALL_FLEETS);
-  const groups = build(filterByFleet(Array.isArray(projects) ? projects : [], s), s);
+  const groups = builtFor(projects, s);
   const n = groups.reduce((t, g) => t + g.waiting, 0);
   return { n, level: groups.some((g) => g.level === "red") ? "red" : n ? "yellow" : null, groups };
 }
@@ -475,6 +516,7 @@ function unsyncedBanner(t) {
 export async function loadDecisions(force = false) {
   if (demo()) {
     G.raw = [];
+    changed();
     G.unsynced = [];
     G.error = null;
     G.at = Date.now();
@@ -510,6 +552,7 @@ export async function loadDecisions(force = false) {
     // A confirmed answer the bearings now list as answered needs no holding up any more.
     for (const r of G.raw) for (const x of r.items ?? []) if (x.answer) G.done.delete(sugKey(x.fleet ?? r.fleet, x.path ?? r.path, x.key));
     for (const [k, e] of G.done) if (Date.now() - e.at >= DONE_MS) G.done.delete(k);
+    changed();
     // The spacedock list carries no plan: load each spacedock's plan, so its blocked tasks are shown too.
     const listed = await listProjects().catch(() => null);
     if (listed) G.projects = await Promise.all(listed.map(async (p) => (p.loose ? p : { ...p, ...((await loadProject(p.slug).catch(() => null)) ?? {}) })));
@@ -550,6 +593,7 @@ export async function ensureSuggestions(projects = G.projects) {
     for (const it of g.plan) add(itemFleet(it.p?.fleet, g), String(it.x.id), it.p?.path ?? g.path);
   }
   for (const w of want) G.sug[w.k] = { ...(G.sug[w.k] ?? { options: null, at: 0 }), pending: true };
+  if (want.length) changed();
   // One ask at a time (task P8.SS1.SH1.T81): side by side they took both of the page's fleetctl slots for minutes.
   const learned = [];
   for (const w of want) learned.push(await (async () => {
@@ -559,6 +603,7 @@ export async function ensureSuggestions(projects = G.projects) {
     const options = got?.options ?? null;
     const ok = Array.isArray(options) && options.length >= 2;
     G.sug[w.k] = { options: ok ? options : null, fallback: !ok || Boolean(got?.fallback) || options.every((o) => o?.fallback), at: Date.now() };
+    changed();
     return true;
   })());
   G.sugAt = Date.now();
@@ -623,6 +668,7 @@ async function lockIn(fleet, path, id, r, said) {
       const told = String(r.out ?? "").trim();
       err = `Not recorded: ${path || "its spacedock"} still lists ${id} as open after fleetctl answer${told ? ` (it said: ${told})` : ""}. Try Record decision again; if it stays open, answer it in a terminal: fleetctl ${isLocalFleet(fleet) ? "" : `--fleet ${fleet} `}answer ${id}${path ? ` --root "${path}"` : ""} --words "..."`;
     } else {
+      changed();
       G.done.set(sugKey(fleet, path, id), { at: Date.now(), answer: { key: String(id), choice: "", text: said || "Decided", words: said, at: new Date().toISOString() } });
       publishShared(G.projects); // the badge counts it decided at once, before the reload
     }
