@@ -4,6 +4,7 @@
 //
 //   bun run linux:test                   all six at once
 //   bun run linux:test -- --only fedora  one container (repeatable)
+//   bun run linux:test -- --no-desktops  leave out the desktops and Guacamole
 //
 // In each container, over SSH: first `fleet-install` catches FleetCommand up to the Mac's main (the
 // Linux installer, scripts/install.sh, as a user runs it; it does nothing when that commit is
@@ -11,6 +12,11 @@
 // worktree of the installed clone under /tmp, removed afterwards, so the install's own files are
 // never touched. Lint, format and
 // typecheck, the rest of `bun run check`, are the same on every system and are left to the Mac.
+//
+// It also starts the desktops' Guacamole first (scripts/linux-desktops.ts) and, after the suites,
+// checks each container's desktop: the FleetCommand window open in FleetView, reachable through
+// Guacamole, with the same Decisions and Dashboard numbers as the PC (`fleetctl screen check`). A
+// desktop that fails fails its distribution's line in the desktop table and the run.
 //
 // Docker work runs on the Mac only, so this refuses to run anywhere but macOS. Each container's
 // install and suite output is kept in .fleet/linux/test/, with the table as results.txt.
@@ -25,17 +31,26 @@ import {
   parseProbe,
 } from "./linux-containers.ts";
 import {
+  checkDesktops,
+  DEFAULT_PC,
+  type DesktopRow,
+  desktopLines,
+  GUAC_PORT,
+  realDesktopDeps,
+  startGuacamole,
+} from "./linux-desktops.ts";
+import type { LinuxResult } from "./linux-smoke.ts";
+import {
   MAX_LISTED,
   parseSuite,
   type SuiteResult,
   sshLongRun,
 } from "./linux-smoke-containers.ts";
-import type { LinuxResult } from "./linux-smoke.ts";
 
-export type LinuxTestOptions = { only: string[] };
+export type LinuxTestOptions = { only: string[]; desktops: boolean };
 
 export function parseTestArgs(argv: string[]): LinuxTestOptions {
-  const o: LinuxTestOptions = { only: [] };
+  const o: LinuxTestOptions = { only: [], desktops: true };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--only") {
@@ -45,7 +60,8 @@ export function parseTestArgs(argv: string[]): LinuxTestOptions {
           `linux:test: --only takes one of ${CONTAINERS.map((c) => c.name).join(", ")}`,
         );
       o.only.push(name);
-    } else throw new Error(`linux:test: unknown option ${a}`);
+    } else if (a === "--no-desktops") o.desktops = false;
+    else throw new Error(`linux:test: unknown option ${a}`);
   }
   return o;
 }
@@ -94,6 +110,11 @@ export type LinuxTestDeps = {
   writeLog: (c: Container, kind: string, text: string) => string;
   /** Keep the table; returns where. */
   writeResults: (text: string) => string;
+  /** The desktops (scripts/linux-desktops.ts): start Guacamole, then check the chosen containers' desktops. */
+  desktops?: {
+    start: () => Promise<string | null>;
+    check: (chosen: Container[]) => Promise<DesktopRow[]>;
+  };
 };
 
 export type Row = {
@@ -226,6 +247,13 @@ export async function runLinuxTest(
   d.out(
     "Each container catches up with the Linux installer, then runs bun run test; all at once. This takes a while.",
   );
+  const desktops = o.desktops ? d.desktops : undefined;
+  let guacProblem: string | null = null;
+  if (desktops) {
+    d.out("Starting Guacamole for the containers' desktops.");
+    guacProblem = await desktops.start();
+    if (guacProblem) d.out(`linux:test: Guacamole: PROBLEM: ${guacProblem}`);
+  }
   const rows = await Promise.all(
     chosen.map(async (c) => {
       const r = await testOne(c, want, d);
@@ -236,6 +264,18 @@ export async function runLinuxTest(
     }),
   );
 
+  let deskRows: DesktopRow[] = [];
+  if (desktops) {
+    d.out("Checking each container's desktop and its FleetCommand window.");
+    deskRows = guacProblem
+      ? chosen.map((c) => ({
+          c,
+          problems: [`Guacamole did not start: ${guacProblem}`],
+          notes: [],
+        }))
+      : await desktops.check(chosen);
+  }
+  const deskFailed = deskRows.filter((r) => r.problems.length).length;
   const failed = rows.filter((r) => !rowPassed(r)).length;
   const lines = [
     `Linux test run of the Mac's main ${want.slice(0, 7)}:`,
@@ -250,17 +290,29 @@ export async function runLinuxTest(
     if (f.length > MAX_LISTED)
       lines.push(`- and ${f.length - MAX_LISTED} more in its suite log`);
   }
+  if (desktops)
+    lines.push(
+      "",
+      `Desktops (Guacamole at http://<the Mac>:${GUAC_PORT}/guacamole/):`,
+      ...desktopLines(deskRows),
+    );
+  const problems = [
+    ...(failed ? [`${failed} of ${rows.length} distributions failed`] : []),
+    ...(deskFailed
+      ? [`${deskFailed} of ${deskRows.length} desktops failed`]
+      : []),
+  ];
   lines.push(
     "",
-    failed
-      ? `linux:test: FAIL (${failed} of ${rows.length} distributions failed)`
-      : `linux:test: PASS (all ${rows.length} distributions)`,
+    problems.length
+      ? `linux:test: FAIL (${problems.join("; ")})`
+      : `linux:test: PASS (all ${rows.length} distributions${desktops ? " and their desktops" : ""})`,
   );
   const where = d.writeResults(`${lines.join("\n")}\n`);
   d.out("");
   for (const l of lines) d.out(l);
   d.out(`Logs and this table: ${dirname(where)}`);
-  return failed ? 1 : 0;
+  return failed || deskFailed ? 1 : 0;
 }
 
 /** The real dependencies, for `bun run linux:test` on the Mac. */
@@ -285,6 +337,18 @@ export function realTestDeps(repo: string): LinuxTestDeps {
       writeFileSync(path, text);
       return path;
     },
+    desktops: (() => {
+      const dd = realDesktopDeps(repo);
+      return {
+        start: () => startGuacamole({ dryRun: false }, dd),
+        check: (chosen: Container[]) =>
+          checkDesktops(
+            chosen,
+            { pc: DEFAULT_PC, numbers: true, dryRun: false },
+            dd,
+          ),
+      };
+    })(),
     writeResults: (text) => {
       mkdirSync(dir, { recursive: true });
       const path = join(dir, "results.txt");

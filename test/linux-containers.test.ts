@@ -54,6 +54,17 @@ function fakeDeps(over: Partial<Deps> = {}) {
   const state = linuxStateDir(scratchDir("linux-containers-fleet-home-"));
   // A stand-in for this Mac's herdr-core: `hc machine add` adds to the list that both
   // `hc machine ls --json` and `fleetctl sector ls --json` print.
+  const macHostKeyFile = join(home, "mac_host_key.pub");
+  writeFileSync(macHostKeyFile, "ssh-ed25519 MACHOSTKEY root@mac\n");
+  const fleetMembers = [
+    { name: "mac-test", how: "this_machine" },
+    {
+      name: "pc-test",
+      how: "direct",
+      state: "connected",
+      target: "u@pc.local",
+    },
+  ];
   const sectors: { name: string; state: string; target: string }[] = [];
   const knownHosts = join(home, ".ssh", "known_hosts");
   const deps: Deps = {
@@ -63,8 +74,18 @@ function fakeDeps(over: Partial<Deps> = {}) {
     out: (l) => lines.push(l),
     sleep: () => {},
     state,
+    macHostKeyFile,
     run: (cmd, args, opts): RunResult => {
       calls.push({ cmd, args, env: opts?.env });
+      if (cmd === "docker" && args[0] === "exec") {
+        const names = args.includes("ls") ? ["mac-test", "pc-test"] : [];
+        return {
+          code: 0,
+          stdout: JSON.stringify({
+            machines: names.map((name) => ({ name, state: "connected" })),
+          }),
+        };
+      }
       if (cmd === "git") return { code: 0, stdout: "/mac/FleetCommand/.git\n" };
       if (cmd === "ssh") {
         const port = Number(args[args.indexOf("-p") + 1]);
@@ -94,7 +115,10 @@ function fakeDeps(over: Partial<Deps> = {}) {
         return { code: 0, stdout: "{}" };
       }
       if ((cmd === "hc" && args[1] === "ls") || cmd === "bun")
-        return { code: 0, stdout: JSON.stringify({ machines: sectors }) };
+        return {
+          code: 0,
+          stdout: JSON.stringify({ machines: sectors, members: fleetMembers }),
+        };
       return { code: 0, stdout: "" };
     },
     ...over,
@@ -211,6 +235,7 @@ describe("bun run linux:containers", () => {
       checkOnly: false,
       only: [],
       join: true,
+      desktops: [],
     });
     expect(
       parseArgs(["--dry-run", "--only", "arch", "--only", "rocky"]),
@@ -219,6 +244,7 @@ describe("bun run linux:containers", () => {
       checkOnly: false,
       only: ["arch", "rocky"],
       join: true,
+      desktops: [],
     });
     expect(parseArgs(["--no-join"]).join).toBe(false);
     expect(() => parseArgs(["--only", "alpine"])).toThrow("--only takes");
@@ -237,7 +263,7 @@ describe("bun run linux:containers", () => {
   test("a dry run prints every step and runs neither Docker nor SSH", () => {
     const { deps, calls, lines } = fakeDeps();
     expect(runLinuxContainers(parseArgs(["--dry-run"]), deps)).toBe(0);
-    expect(calls.map((c) => c.cmd)).toEqual(["git"]);
+    expect(calls.map((c) => c.cmd)).toEqual(["git", "bun"]);
     const text = lines.join("\n");
     expect(text).toContain(
       "join: hc machine add fleet@127.0.0.1:2221 --name fc-ubuntu --json",
@@ -269,7 +295,12 @@ describe("bun run linux:containers", () => {
       FC_LINUX_STATE: state,
     });
     expect(
-      calls.filter((c) => c.cmd === "ssh-keygen" && c.args[0] === "-q"),
+      calls.filter(
+        (c) =>
+          c.cmd === "ssh-keygen" &&
+          c.args[0] === "-q" &&
+          !c.args.includes("fleet-container-key"),
+      ),
     ).toHaveLength(6);
     expect(calls.filter((c) => c.cmd === "ssh")).toHaveLength(6);
     expect(readFileSync(join(state, "authorized_keys"), "utf8")).toBe(
@@ -434,7 +465,13 @@ describe("bun run linux:containers", () => {
     expect(
       runLinuxContainers(parseArgs(["--check", "--only", "debian"]), deps),
     ).toBe(1);
-    expect(calls.every((c) => c.cmd === "ssh")).toBe(true);
+    expect(
+      calls.every(
+        (c) =>
+          ["ssh", "bun", "hc", "docker", "ssh-keygen"].includes(c.cmd) &&
+          !(c.cmd === "docker" && c.args[0] === "compose"),
+      ),
+    ).toBe(true);
     expect(lines.join("\n")).toContain(
       "fc-debian       FAIL  Debian stable, port 2222: no repository clone",
     );
@@ -480,7 +517,12 @@ describe("bun run linux:containers", () => {
       ),
     ).toBe("OLD PRIVATE");
     expect(
-      calls.some((c) => c.cmd === "ssh-keygen" && c.args[0] === "-q"),
+      calls.some(
+        (c) =>
+          c.cmd === "ssh-keygen" &&
+          c.args[0] === "-q" &&
+          !c.args.includes("fleet-container-key"),
+      ),
     ).toBe(false);
     expect(lines.join("\n")).toContain(`host key: take over ${old}`);
   });
