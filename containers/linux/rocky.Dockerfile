@@ -17,8 +17,25 @@ RUN curl -fsSL https://releases.herdr.dev/core/install.sh | HC_VERSION="${HC_VER
 # The `fleet` user Commanders sign in as over SSH (key only; "*" is no password, not a locked account).
 RUN useradd -m -s /bin/bash fleet && usermod -p "*" fleet \
  && git config --system --add safe.directory /srv/fleetcommand.git
+# The desktop the owner reaches through Guacamole (fleet-desktop, task P2.SS1.SH1.T69). Rocky 10, like
+# RHEL 10, has no X server to serve over VNC (no TigerVNC, no Xvfb), so its desktop is Weston, a Wayland
+# desktop, served over RDP; the FleetCommand window runs in it through Xwayland. Weston is in EPEL,
+# which needs the CodeReady Builder repository on. openssl makes the RDP server's TLS certificate.
+RUN dnf install -y epel-release dnf-plugins-core && dnf config-manager --set-enabled crb \
+ && dnf install -y weston xorg-x11-server-Xwayland openssl procps-ng && dnf clean all
+ENV FLEET_DESKTOP_KIND=weston
+# The full desktop (DESKTOP=full: bun run linux:containers -- --desktop rocky=full): Firefox, a file
+# manager and an editor in Weston. Rocky 10 has no Xfce, no X server and no xrdp, so no sound or
+# file transfer here; Weston's RDP carries the clipboard. The default, DESKTOP=window, leaves them out.
+ARG DESKTOP=window
+RUN if [ "$DESKTOP" = full ]; then \
+   dnf install -y firefox nautilus gnome-text-editor google-noto-sans-fonts dbus-x11 && dnf clean all; \
+ fi
+ENV FLEET_DESKTOP_MODE=$DESKTOP
 COPY entrypoint.sh /usr/local/bin/fleet-entrypoint
 # The keeper that installs FleetCommand with the Linux installer and keeps it current.
 COPY fleet-install.sh /usr/local/bin/fleet-install
-EXPOSE 22
+# The desktop and its FleetCommand window.
+COPY fleet-desktop.sh /usr/local/bin/fleet-desktop
+EXPOSE 22 3389
 ENTRYPOINT ["/usr/local/bin/fleet-entrypoint"]
