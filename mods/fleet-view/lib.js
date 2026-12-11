@@ -3106,6 +3106,8 @@ export const isEpic = (x) => x?.kind === "epic";
 const memo = new WeakMap();
 let memoGen = 0;
 export const dropTaskCache = () => { memoGen++; };
+// Task P4.SS1.SH1.T13: what another cache built from the tasks checks, so dropTaskCache() reaches it too.
+export const taskCacheGen = () => memoGen;
 const sameInputs = (c, projects) => c.gen === memoGen && c.sig.length === projects.length && c.sig.every((s, i) => s.p === projects[i] && s.tasks === projects[i]?.tasks && s.n === (projects[i]?.tasks?.length ?? 0) && s.loose === projects[i]?.loose && s.fleet === projects[i]?.fleet && s.planAt === projects[i]?.planAt);
 function cached(projects, kind, compute) {
   if (!Array.isArray(projects)) return compute(projects);
