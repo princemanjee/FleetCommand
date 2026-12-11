@@ -1,7 +1,7 @@
 #!/bin/sh
 # Start-up for every FleetCommand Linux container (containers/linux/README.md). Runs as root:
 # puts the SSH host key and the allowed public keys in place, starts herdr-core and the FleetCommand
-# keeper for the `fleet` user, then runs sshd in the foreground. The keeper (fleet-install) installs
+# keeper and the desktop for the `fleet` user, then runs sshd in the foreground. The keeper (fleet-install) installs
 # FleetCommand with the published Linux installer at first start, catches up at every start, and
 # again whenever the Mac's main moves. No sign-in or private key is ever put in the container;
 # Commanders on the PC and the Mac reach it over SSH.
@@ -31,6 +31,16 @@ fi
 # now have the process number it names. Nothing of `fleet`'s runs yet, so no install holds it.
 rm -rf /home/fleet/.local/state/fleetcommand/install.lock
 
+# The key this container reaches the rest of the fleet with, through the Mac (scripts/linux-fleet-join.ts):
+# the folder is mounted read-only and the key must belong to `fleet` to be used. Only what the Mac's
+# relay allows is reachable with it.
+if [ -f /run/fleet/mac/key ]; then
+  install -d -m 700 -o fleet -g fleet /home/fleet/.ssh/mac
+  for f in key via.sh known_hosts; do
+    [ -f "/run/fleet/mac/$f" ] && install -m 600 -o fleet -g fleet "/run/fleet/mac/$f" "/home/fleet/.ssh/mac/$f"
+  done
+fi
+
 # Where the Linux installer puts programs for the `fleet` user: fleetctl, Herdr's app and Claude
 # Code, Codex and Antigravity in ~/.local/bin, OpenCode in ~/.opencode/bin.
 FLEET_PATH=/home/fleet/.local/bin:/home/fleet/.opencode/bin:/home/fleet/.bun/bin:/usr/local/bin:/usr/bin:/bin
@@ -46,6 +56,22 @@ su -s /bin/sh fleet -c "PATH=$FLEET_PATH; export PATH; exec /usr/local/bin/hc se
 # while it builds. Its one-line log: ~fleet/.local/state/fleetcommand/install.log.
 su -s /bin/sh fleet -c "PATH=$FLEET_PATH; export PATH; mkdir -p ~/.local/state/fleetcommand \
   && exec /usr/local/bin/fleet-install --watch ${FLEET_CATCHUP_EVERY:-300} >>~/.local/state/fleetcommand/install.log 2>&1" &
+
+# The desktop (fleet-desktop): Xfce on Xvnc, VNC port 5900 on the containers' own Docker network
+# only, with the FleetCommand window kept open in it; Guacamole on the Mac serves it to the owner.
+# FLEET_DESKTOP=off leaves it out.
+if [ "${FLEET_DESKTOP:-on}" != off ] && [ -x /usr/local/bin/fleet-desktop ]; then
+  mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
+  # The full desktop (DESKTOP=full at build, xrdp-setup.sh): xrdp and its session manager run as
+  # root; fleet-desktop opens the session as `fleet`.
+  if [ "${FLEET_DESKTOP_MODE:-window}" = full ] && command -v xrdp >/dev/null 2>&1; then
+    mkdir -p /var/run/xrdp /run/xrdp
+    xrdp-sesman >/var/log/xrdp-sesman.out 2>&1 || echo "PROBLEM: xrdp-sesman did not start"
+    xrdp >/var/log/xrdp.out 2>&1 || echo "PROBLEM: xrdp did not start"
+  fi
+  su -s /bin/sh fleet -c "mkdir -p ~/.local/state/fleetcommand \
+    && exec /usr/local/bin/fleet-desktop >>~/.local/state/fleetcommand/desktop.log 2>&1" &
+fi
 
 # Dropbear where OpenSSH's sshd cannot run (the emulated Arch container; see arch.Dockerfile):
 # keys only (-s), no root (-w), the same host key converted to Dropbear's format.

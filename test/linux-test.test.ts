@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { join, resolve } from "node:path";
 import type { Container } from "../scripts/linux-containers.ts";
+import type { LinuxResult } from "../scripts/linux-smoke.ts";
 import {
   CATCH_UP,
   INSTALLED,
@@ -9,7 +10,6 @@ import {
   parseTestArgs,
   runLinuxTest,
 } from "../scripts/linux-test.ts";
-import type { LinuxResult } from "../scripts/linux-smoke.ts";
 
 const MAIN = "23e0acd0123456789abcdef0123456789abcdef0";
 const OK_SUITE = "group 1 of 4\n(pass) a\nTOTAL: 3001 pass, 12 skip, 0 fail\n";
@@ -63,9 +63,14 @@ function fake(per: Record<string, Script> = {}, platform = "darwin") {
 
 describe("bun run linux:test", () => {
   test("reads --only and refuses anything else", () => {
-    expect(parseTestArgs([])).toEqual({ only: [] });
+    expect(parseTestArgs([])).toEqual({ only: [], desktops: true });
     expect(parseTestArgs(["--only", "arch", "--only", "rocky"])).toEqual({
       only: ["arch", "rocky"],
+      desktops: true,
+    });
+    expect(parseTestArgs(["--no-desktops"])).toEqual({
+      only: [],
+      desktops: false,
     });
     expect(() => parseTestArgs(["--only", "alpine"])).toThrow(
       "--only takes one of ubuntu, debian, fedora, rocky, arch, ubuntu-x64",
@@ -75,14 +80,14 @@ describe("bun run linux:test", () => {
 
   test("refuses anywhere but the Mac", async () => {
     const f = fake({}, "win32");
-    expect(await runLinuxTest({ only: [] }, f.deps)).toBe(1);
+    expect(await runLinuxTest({ only: [], desktops: true }, f.deps)).toBe(1);
     expect(f.lines.join("\n")).toContain("REFUSED");
     expect(f.commands).toEqual([]);
   });
 
   test("catches each container up, runs the suite on the installed commit and prints one table", async () => {
     const f = fake();
-    expect(await runLinuxTest({ only: [] }, f.deps)).toBe(0);
+    expect(await runLinuxTest({ only: [], desktops: true }, f.deps)).toBe(0);
     for (const name of [
       "ubuntu",
       "debian",
@@ -122,7 +127,7 @@ describe("bun run linux:test", () => {
         },
       },
     });
-    expect(await runLinuxTest({ only: [] }, f.deps)).toBe(1);
+    expect(await runLinuxTest({ only: [], desktops: true }, f.deps)).toBe(1);
     const out = f.lines.join("\n");
     expect(out).toMatch(/fc-fedora\s.*2999 pass, 12 skip, 2 fail\s+FAIL/);
     expect(out).toContain(
@@ -152,11 +157,72 @@ describe("bun run linux:test", () => {
         },
       },
     });
-    expect(await runLinuxTest({ only: ["debian"] }, f.deps)).toBe(1);
+    expect(
+      await runLinuxTest({ only: ["debian"], desktops: true }, f.deps),
+    ).toBe(1);
     expect(f.lines.join("\n")).toContain(
       "installed e4362dd, not the Mac's main 23e0acd",
     );
     expect(f.commands.map((x) => x.command)).toEqual([CATCH_UP, INSTALLED]);
+  });
+
+  test("starts Guacamole first and adds each desktop's line; a failing desktop fails the run", async () => {
+    const f = fake();
+    const order: string[] = [];
+    f.deps.desktops = {
+      start: async () => {
+        order.push("start");
+        return null;
+      },
+      check: async (chosen) => {
+        order.push(`check ${chosen.length}`);
+        return chosen.map((c) => ({
+          c,
+          problems:
+            c.name === "arch"
+              ? ["the window shows layout main, not FleetView (fleet-view)"]
+              : [],
+          notes: [],
+        }));
+      },
+    };
+    expect(await runLinuxTest({ only: [], desktops: true }, f.deps)).toBe(1);
+    expect(order).toEqual(["start", "check 6"]);
+    const out = f.lines.join("\n");
+    expect(out).toContain(
+      "Desktops (Guacamole at http://<the Mac>:8095/guacamole/):",
+    );
+    expect(out).toMatch(/fc-ubuntu\s+pass\s+desktop up/);
+    expect(out).toMatch(/fc-arch\s+FAIL\s+the window shows layout main/);
+    expect(out).toContain("linux:test: FAIL (1 of 6 desktops failed)");
+  });
+
+  test("a Guacamole that does not start fails every desktop; --no-desktops leaves them out", async () => {
+    const f = fake();
+    let checked = false;
+    f.deps.desktops = {
+      start: async () => "docker compose failed for Guacamole: boom",
+      check: async () => {
+        checked = true;
+        return [];
+      },
+    };
+    expect(
+      await runLinuxTest({ only: ["debian"], desktops: true }, f.deps),
+    ).toBe(1);
+    expect(checked).toBe(false);
+    expect(f.lines.join("\n")).toMatch(
+      /fc-debian\s+FAIL\s+Guacamole did not start: docker compose failed/,
+    );
+    const g = fake();
+    g.deps.desktops = f.deps.desktops;
+    expect(
+      await runLinuxTest({ only: ["debian"], desktops: false }, g.deps),
+    ).toBe(0);
+    expect(g.lines.join("\n")).not.toContain("Desktops");
+    expect(g.lines.join("\n")).toContain(
+      "linux:test: PASS (all 1 distributions)",
+    );
   });
 
   test("is a package.json script", async () => {
