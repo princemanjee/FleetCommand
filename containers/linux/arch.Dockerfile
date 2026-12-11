@@ -26,8 +26,22 @@ RUN curl -fsSL https://releases.herdr.dev/core/install.sh | HC_VERSION="${HC_VER
 # The `fleet` user Commanders sign in as over SSH (key only; "*" is no password, not a locked account).
 RUN useradd -m -s /bin/bash fleet && usermod -p "*" fleet \
  && git config --system --add safe.directory /srv/fleetcommand.git
+# The desktop the owner reaches through Guacamole (fleet-desktop, task P2.SS1.SH1.T69): an Xfce
+# session on TigerVNC's X server, with the FleetCommand window in it.
+RUN pacman -S --needed --noconfirm tigervnc xfce4 && pacman -Scc --noconfirm
+# The full desktop (DESKTOP=full: bun run linux:containers -- --desktop arch=full): Firefox, a file
+# manager and an editor in the Xfce session. Arch has no xrdp in its repositories, so it stays on VNC
+# (clipboard and window resizing, no sound or file transfer). The default, DESKTOP=window, leaves
+# them out.
+ARG DESKTOP=window
+RUN if [ "$DESKTOP" = full ]; then \
+   pacman -Syu --needed --noconfirm firefox thunar mousepad gvfs xclip noto-fonts && pacman -Scc --noconfirm; \
+ fi
+ENV FLEET_DESKTOP_MODE=$DESKTOP
 COPY entrypoint.sh /usr/local/bin/fleet-entrypoint
 # The keeper that installs FleetCommand with the Linux installer and keeps it current.
 COPY fleet-install.sh /usr/local/bin/fleet-install
-EXPOSE 22
+# The desktop and its FleetCommand window.
+COPY fleet-desktop.sh /usr/local/bin/fleet-desktop
+EXPOSE 22 5900
 ENTRYPOINT ["/usr/local/bin/fleet-entrypoint"]

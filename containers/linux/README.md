@@ -54,6 +54,30 @@ bun run linux:test -- --only fedora   # one container (repeatable)
 
 It runs on the Mac against the running containers. In each one, at the same time, it first runs `fleet-install` (the catch-up above; nothing to do when the Mac's `main` is installed already), then `bun run test` on the installed commit in a throwaway worktree of the installed clone under `/tmp` (as an agent's Berth is a worktree of the registered clone on the Mac and the PC), so the install's own files are never touched. Lint, format and typecheck, the rest of `bun run check`, are the same on every system and are left to the Mac. It ends with one table, one line per distribution: the container, distribution, architecture, the `fleetctl` installed, the test totals or why it stopped (not reached, install failed, not on the Mac's `main`), and `PASS` or `FAIL`; then the failing tests by name. It exits 1 if any distribution fails. Each container's install and suite output, and the table as `results.txt`, are kept in `.fleet/linux/test/`. A first run after a rebuild takes longest: the two emulated containers build `fleetctl` slowly.
 
+## Remote desktops through Guacamole
+
+Each container also serves a desktop with the FleetCommand window open in it, and Apache Guacamole on the Mac serves those desktops in a web browser, so the owner can use FleetCommand's own window on every distribution.
+
+```sh
+bun run linux:desktops                   # start Guacamole, then check every desktop
+bun run linux:desktops -- --check        # only check
+bun run linux:desktops -- --only fedora  # check one container (repeatable)
+bun run linux:desktops -- --no-numbers   # skip the comparison with the PC
+bun run linux:desktops -- --pc <sector>  # compare with another Sector (default prince-desktop)
+```
+
+Open **http://10.0.0.214:8095/guacamole/** from the home network, or **http://100.66.11.52:8095/guacamole/** (the Mac's tailnet address, or its MagicDNS name `macstudios-mac-studio`) from any machine on the owner's tailnet; the Mac relays for its containers, so nothing else needs Tailscale. Sign in as `fleet` with the password `fleetctl secret get guacamole-password` prints on the Mac (made at random by the first run, and kept only in the secret store). Guacamole lists one connection per container, `fc-<name> (<distribution>)`; open one to get its desktop, and press Ctrl+Alt+Shift for Guacamole's menu (clipboard, keyboard, disconnect). Never forward port 8095 on the router or turn on Tailscale Funnel for it: Guacamole is for the home network and the tailnet only.
+
+- **The desktops.** `fleet-desktop` (from `fleet-desktop.sh`, started by the entrypoint as `fleet`) serves an Xfce session on TigerVNC's X server (`Xvnc`, display `:0`, VNC port 5900) in five containers. Rocky 10, like RHEL 10, has no X server to serve over VNC (no TigerVNC, no Xvfb), so `fc-rocky` serves Weston, a Wayland desktop, over RDP on port 3389 (`FLEET_DESKTOP_KIND=weston` in its Dockerfile; a self-signed TLS certificate made at first start), with Xwayland as display `:0`. Neither port is published on the Mac: only Guacamole, on the containers' own Docker network (`fc-linux_default`), reaches them, so neither asks a password. `FLEET_DESKTOP=off` on a container leaves its desktop out.
+- **The window.** `fleet-desktop` opens the Herdr app the installer put in `~/.local/bin` on display `:0` as soon as it is installed, switches it to the FleetView layout (`herdr-app do layout.switch --name fleet-view`), marks its first-run welcome finished (`frame.welcomed` in the app's `shared.json`, so it never covers the pages), and opens it again within 15 seconds when it closes or crashes. `fleet-desktop window` opens it at once. Its logs are `desktop.log` and `window.log` in `~/.local/state/fleetcommand/`.
+- **After a restart.** `docker restart` (and the Mac's own restart) keeps each container's `/tmp` and `/run`, so the entrypoint first clears what the last run's desktop left there: the X servers' locks and sockets (`/tmp/.X*-lock`, `/tmp/.X11-unix/X*`), Weston's Wayland sockets and xrdp's pid files and session sockets (`/run/xrdp`, Fedora's `/run/xrdp*.pid`). Left there, xrdp would not start, Xvnc would not take display `:0`, Rocky's Xwayland would take `:1` where the window does not look, and an xrdp container's window would wait on a session that is gone. `fleet-desktop` also starts Xvnc or Weston again when it stops (Xvnc can fail as it starts under the Mac's amd64 emulation in `fc-ubuntu-x64`).
+- **The fleet in each desktop.** `bun run linux:containers` joins every container to the whole fleet (the Mac, the PC and the ROG) so its window shows the same Decisions and Dashboard as the PC: one SSH key for the containers alone (`linux/container/key` in the fleet home, mounted read-only), authorized in the Mac's `~/.ssh/authorized_keys` for Docker's addresses only with one forced command, the relay (`~/.ssh/fleet-container-relay.sh`), which runs a line on the Mac, or with the Mac's own ssh on the PC or ROG. The PC's and ROG's `authorized_keys` are not touched. See `scripts/linux-fleet-join.ts`.
+- **Full desktop or FleetCommand only.** `bun run linux:containers -- --desktop <name>=<window|full>` (repeatable) keeps the choice in `linux/desktops.json` and rebuilds just those containers. `window` (the default) is the FleetCommand window alone. `full` is Xfce with Firefox, Thunar and Mousepad over xrdp, with clipboard, sound, resizing, file transfer (Guacamole's `Fleet files` drive) and a home kept across rebuilds (`fc-<name>-home` volume); Fedora has no sound (no PipeWire module for xrdp there), Rocky 10 gets Weston with Firefox, Nautilus and Text Editor (clipboard only) and Arch gets Xfce over VNC (clipboard and resizing, no sound or file transfer). See `docs/development.md`.
+- **Guacamole.** `containers/guacamole/compose.yaml`: `guacd` and the web app (`guacamole/guacd` and `guacamole/guacamole` 1.6.0, project `fc-guacamole`), the web app published on the Mac's port 8095. Its one sign-in is `user-mapping.xml` in the fleet home's `linux/guacamole/`, written at each run with the password's SHA-256 hash only.
+- **The check**, one `pass` or `FAIL` line per container: the desktop's display server runs; the FleetCommand window is open in the FleetView layout, with no welcome over it, and reports no error (`herdr-app status` in the container; a window that is not open is opened first); Guacamole signs in with the kept password and lists the container's connection; Guacamole reaches its VNC or RDP port; and `fleetctl screen check --machines <pc>,fc-... --pages decisions,dashboard --choices all` draws the Decisions and Dashboard pages on the PC and on each container, with every fleet chosen, and finds no number that differs from the PC's (redrawn up to three times, as agents start and stop between the draws).
+
+`bun run linux:test` starts Guacamole before the suites and runs this check after them, as a second table (`--no-desktops` leaves it out); a desktop that fails fails the run.
+
 ## The smoke run and the test suite in each
 
 ```sh
@@ -71,6 +95,7 @@ It runs on the Mac against the running containers (start them first with `bun ru
 - herdr-core (`hc`), from Herdr's official installer, pinned to the fleet's version (`HC_VERSION` in each Dockerfile) and started for `fleet` at boot.
 - FleetCommand, installed by the Linux installer at first start and kept on the Mac's `main` (above): the clone at `/home/fleet/Documents/GitHub/FleetCommand` (its `origin` is the Mac's repository, mounted read-only at `/srv/fleetcommand.git`), `fleetctl`, Herdr's app and the agent programs in `~/.local/bin` (OpenCode in `~/.opencode/bin`).
 - The Herdr app's desktop libraries, the installer's one step that needs root.
+- A desktop with the FleetCommand window in it, for Guacamole (above): Xfce on TigerVNC, or Weston on RDP in `fc-rocky`.
 
 Reach one with `ssh -p <port> fleet@10.0.0.214`.
 
@@ -78,12 +103,14 @@ Reach one with `ssh -p <port> fleet@10.0.0.214`.
 
 - `compose.yaml`: the six services, their platform, image name and port.
 - `<distribution>.Dockerfile`: one per distribution (`ubuntu.Dockerfile` serves both Ubuntu containers).
-- `entrypoint.sh`: the shared start-up: host key, allowed keys, herdr-core, the keeper, then sshd. It runs again at every restart, so each step must work when its files are already there; its check is `bun test test/linux-entrypoint.test.ts`.
+- `entrypoint.sh`: the shared start-up: host key, allowed keys, herdr-core, the keeper, the desktop, then sshd. It runs again at every restart, so each step must work when its files are already there; its check is `bun test test/linux-entrypoint.test.ts`.
+- `fleet-desktop.sh`: the desktop and its FleetCommand window, `/usr/local/bin/fleet-desktop` in each container.
+- `../guacamole/compose.yaml`: Guacamole on the Mac; `scripts/linux-desktops.ts` is `bun run linux:desktops`, its check `bun test test/linux-desktops.test.ts`.
 - `fleet-install.sh`: the keeper, `/usr/local/bin/fleet-install` in each container; its check is `bun test test/linux-fleet-install.test.ts`.
 - `scripts/linux-test.ts`: `bun run linux:test`; its check is `bun test test/linux-test.test.ts`.
 - `scripts/linux-containers.ts`: the command above; the check is `bun test test/linux-containers.test.ts`.
 
-State that is not committed lives in the fleet home's `linux/` folder (`~/Library/Application Support/FleetCommand/linux/` on the Mac, or wherever `FLEET_HOME` points): the `authorized_keys` file written at each run and one SSH host key per container, kept so a rebuilt container keeps its host key. The containers mount it, so it is never kept in a checkout: an agent's isolated copy is removed at clean-up, and its files with it. Host keys an earlier version kept in the checkout's `.fleet/linux/` are taken over once. After `fleetctl fleet move-home`, run `bun run linux:containers` again so the containers mount the new place.
+State that is not committed lives in the fleet home's `linux/` folder (`~/Library/Application Support/FleetCommand/linux/` on the Mac, or wherever `FLEET_HOME` points): the `authorized_keys` file written at each run, one SSH host key per container, the containers' fleet key and its relay files (`container/`), the desktop kinds (`desktops.json`, `compose.desktops.yaml`), Guacamole's `guacamole/user-mapping.xml`, kept so a rebuilt container keeps its host key. The containers mount it, so it is never kept in a checkout: an agent's isolated copy is removed at clean-up, and its files with it. Host keys an earlier version kept in the checkout's `.fleet/linux/` are taken over once. After `fleetctl fleet move-home`, run `bun run linux:containers` again so the containers mount the new place.
 
 ## Under emulation
 
