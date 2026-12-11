@@ -7,10 +7,16 @@
 # Commanders on the PC and the Mac reach it over SSH.
 set -eu
 
-# SSH host key: the one kept on the Mac (so it stays the same across rebuilds), else a new one.
+# Every step here runs again at each restart, over what the last run left in the container layer and
+# the home volume, so each one must work when its files are already there
+# (test/linux-entrypoint.test.ts runs this twice).
+
+# SSH host key: the one kept on the Mac (so it stays the same across rebuilds), else the one this
+# container already has, else a new one.
 if [ -f /run/fleet/host-key/ssh_host_ed25519_key ]; then
   cp /run/fleet/host-key/ssh_host_ed25519_key /etc/ssh/fleet_host_ed25519_key
-else
+elif [ ! -s /etc/ssh/fleet_host_ed25519_key ]; then
+  rm -f /etc/ssh/fleet_host_ed25519_key
   ssh-keygen -q -t ed25519 -N "" -f /etc/ssh/fleet_host_ed25519_key
 fi
 chmod 600 /etc/ssh/fleet_host_ed25519_key
@@ -20,6 +26,10 @@ install -d -m 700 -o fleet -g fleet /home/fleet/.ssh
 if [ -f /run/fleet/authorized_keys ]; then
   install -m 600 -o fleet -g fleet /run/fleet/authorized_keys /home/fleet/.ssh/authorized_keys
 fi
+
+# A restart cuts off an install and leaves its lock in the home volume, where another program may
+# now have the process number it names. Nothing of `fleet`'s runs yet, so no install holds it.
+rm -rf /home/fleet/.local/state/fleetcommand/install.lock
 
 # Where the Linux installer puts programs for the `fleet` user: fleetctl, Herdr's app and Claude
 # Code, Codex and Antigravity in ~/.local/bin, OpenCode in ~/.opencode/bin.
@@ -41,6 +51,8 @@ su -s /bin/sh fleet -c "PATH=$FLEET_PATH; export PATH; mkdir -p ~/.local/state/f
 # keys only (-s), no root (-w), the same host key converted to Dropbear's format.
 if [ "${FLEET_SSHD:-openssh}" = dropbear ]; then
   mkdir -p /etc/dropbear
+  # dropbearconvert will not write over the key it converted at the last start.
+  rm -f /etc/dropbear/fleet_host_ed25519_key
   dropbearconvert openssh dropbear /etc/ssh/fleet_host_ed25519_key /etc/dropbear/fleet_host_ed25519_key >/dev/null
   exec /usr/bin/dropbear -F -E -s -w -p 22 -r /etc/dropbear/fleet_host_ed25519_key
 fi
