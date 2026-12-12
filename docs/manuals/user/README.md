@@ -107,6 +107,7 @@ From top to bottom:
 | Starfleet insignia | (the logo) | — |
 | Check box | [Tasks](#7-tasks) | — |
 | Blue cross | [Dashboard](#5-dashboard) | Ctrl+Shift+D |
+| Rocket | [Projects](#projects) | — |
 | Layers | [Spacedocks](#6-spacedocks) | Ctrl+Shift+E |
 | Server | [Machines](#16-machines) | Ctrl+Shift+H |
 | Bot | [Agents](#17-agents) | Ctrl+Shift+G |
@@ -252,6 +253,32 @@ From top to bottom:
 6. **A short board** across all projects, then the machines heat grid and rate limits.
 
 The page fills in as data arrives. A slow read shows a partly filled page, never a blank one.
+
+### Projects
+
+The Projects page answers "where are we on all projects?".
+Open it with the rocket in the activity bar, or **Projects** in the command palette.
+
+It has one card for every registered project on every machine this one knows. A project kept on two machines has two cards, each named with its machine.
+Four counts sit at the top: projects waiting on you, projects with a Commander working, projects waiting on something else, and idle projects.
+A project can work and wait on you at the same time, so it can count twice.
+Cards that wait on you come first, then working, waiting and idle ones.
+
+Each card shows:
+
+- **State**, in plain words:
+  - **Waiting on you**: a decision is open, or a Task is ready for your sign-off. These are listed by name in an amber box. **Open Decisions** goes to the Decisions page.
+  - **Working**: a Commander is live on a Task. The Task is named under **Working on**.
+  - **Waiting**: something else holds the project up. This can be a blocked Task and its reason, or a Commander that paused and what it asked for. It can also be a Commander that stopped responding and what it last said, or a Task in progress with no Commander on it.
+  - **Idle**: nothing running, nothing held.
+- **Progress**: Tasks done against all Tasks in the plan, as a bar and a number.
+- **Ship**: the Ship being worked on, with its own bar and count.
+- **Next**: the next Task that is ready to start, by priority. Every Task it waits for is done. When nothing is ready, the card says how many Tasks wait on others.
+- **Changed**: when the project last changed.
+
+Long text wraps and is never cut off. Click a card to open its project.
+Right after the window opens, a card can say "Reading its plan…" until its plan arrives.
+The page reads again every 15 seconds while it is open.
 
 ### Dollars wasted
 

@@ -72,6 +72,7 @@ const SECTIONS = [["projects", "Spacedocks"], ["vms", "Machines"], ["agents", "A
 export const ACTIVITY = [
   { id: "tasks-page", icon: "check-square", div: "div-operations", label: "Tasks", cmd: "tasks-page" },
   { id: "dash", icon: "activity", div: "div-medical", tint: "blue", label: "Dashboard", cmd: "dashboard" },
+  { id: "projects-page", icon: "rocket", label: "Projects", cmd: "projects-page" },
   { id: "projects", icon: "layers", label: "Spacedocks", cmd: "focus-sidebar" },
   { id: "vms", icon: "server", div: "div-engineering", tint: "yellow", label: "Machines", cmd: "explorer-machines" },
   { id: "agents", icon: "bot", div: "div-command", tint: "gold", label: "Agents", cmd: "explorer-agents" },
@@ -159,6 +160,7 @@ export async function openMode(mode) {
   if (mode === "bugs") return go({ kind: "bugs" });
   if (mode === "topology") return go({ kind: "topology" });
   if (mode === "tasks-page") return go({ kind: "tasks-page" });
+  if (mode === "projects-page") return go({ kind: "projects-page" });
   if (mode === "settings") return run("app.settings", {});
   const projects = await listAllProjects();
   globalThis.__fvLoose = new Set(projects.filter((p) => p.loose && !isWatcherProject(p)).map((p) => p.slug));
