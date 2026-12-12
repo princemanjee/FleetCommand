@@ -47,7 +47,7 @@ describe("the Projects page draws (P4.SS1.SH1.T16)", () => {
     expect(text).toContain("P1.SS1.SH1 title");
     // The deferred decision does not wait on the Fleet Admiral.
     expect(text).not.toContain("P9.D19?");
-    expect(r.header).toBe("2 waiting on you");
+    expect(r.header).toBe("2 projects: 2 waiting on you");
     // Every Sector's reports were read with fleetctl status.
     expect(r.statusCalls.length).toBeGreaterThanOrEqual(2);
   });
