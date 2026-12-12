@@ -157,7 +157,9 @@ export function projectSummary(dock, now = Date.now()) {
     blockedByOthers,
     changedAt,
     error: dock?.error ? str(dock.error) : null,
-    noPlan: Boolean(dock?.noPlan) || (!items.length && !dock?.error),
+    // Its snapshot is not in yet (a window just opened): nothing about its plan is known.
+    pending: Boolean(dock?.pending),
+    noPlan: !dock?.pending && (Boolean(dock?.noPlan) || (!items.length && !dock?.error)),
   };
 }
 
