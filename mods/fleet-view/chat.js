@@ -29,6 +29,13 @@ const QUICK = [["a", "Approve", OK, "Approved. Go ahead."], ["r", "Reject", BAD,
 const KCM = new WeakMap();
 const KC = (o) => { let s = KCM.get(o); if (!s) KCM.set(o, (s = {})); return s; };
 
+// A line the Fleet Admiral ("ty" on the screens) wrote to the whole team.
+export const adminTeamLine = (e) => e?.type === "message" && e.from === "ty" && (!e.to || e.to === "all");
+// A message's words: every line shown, wrapped to the column's width, never cut off (task P4.SS1.SH1.T15: long
+// lines were one cut-off row). The width comes from the row (w_full, flex_1, min_w 0), so it wraps at any width.
+// `row`: beside other parts in a row, where it takes the room they leave; in a column it takes the column's width.
+export const wrapText = (row = true) => (row ? div().flex_1() : div()).w_full().min_w(0).whitespace_normal();
+
 const GROUP_MS = 5 * 60 * 1000;
 const SHOW = 400;
 const FULL = "mp.chatFull"; // chat covers the main column, from the right edge to the sidebar
@@ -358,7 +365,7 @@ export class Chat {
     if (this.fmTo) {
       const n = this.fmTo.name;
       const mine = localChat(`fm:${n}`);
-      const led = this.events.filter((e) => e.type === "message" && (e.from === n || e.to === n || e.from === FIRST_MATE || e.to === FIRST_MATE));
+      const led = this.events.filter((e) => e.type === "message" && (e.from === n || e.to === n || e.from === FIRST_MATE || e.to === FIRST_MATE || adminTeamLine(e)));
       return [...mine, ...led].sort((a, b) => String(a.ts).localeCompare(String(b.ts))).slice(-SHOW);
     }
     let list = this.events;
@@ -367,7 +374,9 @@ export class Chat {
     if (this.tab === "chat") list = list.filter((e) => e.type === "message" || e.type === "task" || e.type === "approval");
     else if (this.tab === "commands") list = list.filter((e) => e.type === "tool");
     if (this.pair) { const [a, b] = this.pair; list = list.filter((e) => (e.from === a && e.to === b) || (e.from === b && e.to === a)); }
-    else if (this.filter) list = list.filter((e) => e.from === this.filter || e.to === this.filter);
+    // A line the Fleet Admiral wrote to the whole team was written to this agent too, and its answers are listed:
+    // it stays (task P4.SS1.SH1.T15: filtered to first-mate, the owner saw its replies and never his own lines).
+    else if (this.filter) list = list.filter((e) => e.from === this.filter || e.to === this.filter || adminTeamLine(e));
     return list.slice(-SHOW);
   }
 
@@ -472,20 +481,20 @@ export class Chat {
     const p = this.project;
     const TEXT_X = 16 + 20 + 8; // left edge of message text: px + avatar + gap
     if (e.type === "system") {
-      return h_flex().id(`mp-c-${i}`).pl(TEXT_X).pr(16).py(4).gap(8).items_center()
-        .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(e.text))
-        .child(relTime(t, `mp-c-ts-${i}`, e.ts, { text: fmtTime(e.ts) }));
+      return h_flex().id(`mp-c-${i}`).w_full().pl(TEXT_X).pr(16).py(4).gap(8).items_start()
+        .child(wrapText().text_size(T.text.xs).text_color(t.dim).child(e.text))
+        .child(div().flex_none().child(relTime(t, `mp-c-ts-${i}`, e.ts, { text: fmtTime(e.ts) })));
     }
     if (e.type === "task" || e.type === "tool") {
       const isTask = e.type === "task";
       const canOpen = isTask && Boolean(e.task);
-      return h_flex().id(`mp-c-${i}`).pl(TEXT_X - 18).pr(16).py(4).gap(6).items_center().rounded(T.r.ctrl)
+      return h_flex().id(`mp-c-${i}`).w_full().pl(TEXT_X - 18).pr(16).py(4).gap(6).items_start().rounded(T.r.ctrl)
         .when(canOpen, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Open task")
           .on_click(() => openTaskPanel(p.slug, Number(e.task) || e.task)))
-        .child(iconEl(isTask ? "check" : "terminal", isTask ? OK : t.dim, 12))
-        .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(isTask ? t.muted : t.dim).child(e.text))
+        .child(div().flex_none().pt(2).child(iconEl(isTask ? "check" : "terminal", isTask ? OK : t.dim, 12)))
+        .child(wrapText().text_size(T.text.xs).text_color(isTask ? t.muted : t.dim).child(e.text))
         .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(e.from))
-        .child(relTime(t, `mp-c-ts-${i}`, e.ts, { text: fmtTime(e.ts) }));
+        .child(div().flex_none().child(relTime(t, `mp-c-ts-${i}`, e.ts, { text: fmtTime(e.ts) })));
     }
     const grouped = prev && prev.type === "message" && prev.from === e.from && prev.to === e.to && new Date(e.ts) - new Date(prev.ts) < GROUP_MS;
     const mine = e.from === "ty";
@@ -508,7 +517,7 @@ export class Chat {
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => this.answerAsk(cx, e, key, text))
       .child(label).when(hints, (el) => el.child(kbd(t, key.toUpperCase())));
-    return h_flex().id(`mp-c-${i}`).px(16).pt(grouped ? 2 : 10).gap(8).items_start().relative()
+    return h_flex().id(`mp-c-${i}`).w_full().px(16).pt(grouped ? 2 : 10).gap(8).items_start().relative()
       .border_1().border_color(kbSel ? t.accent : clear)
       .when(hovered, (el) => el.bg(t.hover))
       .on_hover((h, cx) => {
@@ -536,7 +545,7 @@ export class Chat {
             .child(`→ ${e.to === "ty" ? "you" : e.to}`)))
           .when(Boolean(e.task), (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child(`#${e.task}`)))
           .child(relTime(t, `mp-c-ts-${i}`, e.ts, { text: fmtTime(e.ts) }))))
-        .child(div().text_size(T.text.xs).line_height(`${T.lh.sm}px`).whitespace_normal().text_color(t.foreground).child(e.text))
+        .child(wrapText(false).text_size(T.text.xs).line_height(`${T.lh.sm}px`).text_color(t.foreground).child(e.text))
         // A line to a First Mate: waiting (queued for its turn), then delivered (P1.SS2.SH1.T19).
         .when(Boolean(sent), (el) => { const st = sent; return el.child(div().id(`mp-c-st-${i}`).text_size(T.text.xs).whitespace_normal()
           .text_color(st.kind === "failed" ? BAD : st.kind === "delivered" ? t.dim : t.accent).opacity(st.kind === "delivered" ? 0.8 : 1).child(st.text)); })
