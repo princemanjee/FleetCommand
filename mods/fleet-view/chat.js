@@ -365,7 +365,7 @@ export class Chat {
     if (this.fmTo) {
       const n = this.fmTo.name;
       const mine = localChat(`fm:${n}`);
-      const led = this.events.filter((e) => e.type === "message" && (e.from === n || e.to === n || e.from === FIRST_MATE || e.to === FIRST_MATE || adminTeamLine(e)));
+      const led = this.events.filter((e) => e.type === "message" && (e.from === n || e.to === n || e.from === FIRST_MATE || e.to === FIRST_MATE));
       return [...mine, ...led].sort((a, b) => String(a.ts).localeCompare(String(b.ts))).slice(-SHOW);
     }
     let list = this.events;
@@ -492,8 +492,9 @@ export class Chat {
         .when(canOpen, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).tooltip("Open task")
           .on_click(() => openTaskPanel(p.slug, Number(e.task) || e.task)))
         .child(div().flex_none().pt(2).child(iconEl(isTask ? "check" : "terminal", isTask ? OK : t.dim, 12)))
-        .child(wrapText().text_size(T.text.xs).text_color(isTask ? t.muted : t.dim).child(e.text))
-        .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(e.from))
+        // Who said it heads the words, on the same wrapped lines, so a long report gets the row's width (not a
+        // column squeezed beside a long Commander name).
+        .child(wrapText().text_size(T.text.xs).text_color(isTask ? t.muted : t.dim).child(e.from ? `${e.from} · ${e.text}` : e.text))
         .child(div().flex_none().child(relTime(t, `mp-c-ts-${i}`, e.ts, { text: fmtTime(e.ts) })));
     }
     const grouped = prev && prev.type === "message" && prev.from === e.from && prev.to === e.to && new Date(e.ts) - new Date(prev.ts) < GROUP_MS;
