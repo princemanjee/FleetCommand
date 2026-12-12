@@ -1,0 +1,224 @@
+// The Projects page's data (task P4.SS1.SH1.T16), with no gpui or herdr import so it loads in tests on every
+// platform. The Fleet Admiral, 12 Dec 2026: "Where are we on all projects? ... a project dashboard that shows
+// current status on all registered projects with a clear indicator of the progress, whats next and what its
+// waiting on if its not actively working".
+//
+// Everything here is a pure function of what fleetctl already gives the screens, with no store of its own:
+//   plan      the spacedock's plan (`plan list --json`, in its screen snapshot)
+//   holds     its decisions (`hold list --json`, in the snapshot): an open one waits on the Fleet Admiral
+//   berths    its isolated copies (`berth ls --json`, in the snapshot): one in use with no live Commander is a
+//             Commander that stopped responding, as `fleetctl recover` says
+//   live      the Commanders live on its Tasks (the window's terminals, labelled with their Task)
+//   status    its entry of `fleetctl status --json` (plan, ledger and inbox): each Task's last report and the
+//             decisions, blockers and pauses its Commander left open
+// The page (projectsview.js) works this out apart from its draw and only draws the answer.
+
+const arr = (x) => (Array.isArray(x) ? x : []);
+const str = (x) => (x == null ? "" : String(x));
+
+/** The four states, in the order the page lists them: what waits on the Fleet Admiral leads. */
+export const STATES = ["admiral", "working", "waiting", "idle"];
+/** Each state in the Fleet Admiral's words. */
+export const STATE_WORDS = { admiral: "Waiting on you", working: "Working", waiting: "Waiting", idle: "Idle" };
+
+const PRIORITY_RANK = { urgent: 0, high: 1, normal: 2, low: 3 };
+const rankOf = (p) => PRIORITY_RANK[str(p)] ?? PRIORITY_RANK.normal;
+
+/** A plan item that is a Task (a decision kept in the plan is not: it carries `hold`). */
+export const isTask = (x) => Boolean(x) && typeof x === "object" && (!x.level || x.level === "task") && x.hold === undefined;
+
+/** Done against all Tasks: { done, total, pct } (pct 0 when there are none). */
+export function progressOf(tasks) {
+  const list = arr(tasks).filter(isTask);
+  const done = list.filter((t) => t.status === "done").length;
+  return { done, total: list.length, pct: list.length ? Math.round((100 * done) / list.length) : 0 };
+}
+
+const timeOf = (s) => {
+  const n = Date.parse(str(s));
+  return Number.isFinite(n) ? n : 0;
+};
+
+/** Whether a decision is open now (a deferred one waits until its day). */
+export function isOpenHold(h, now = Date.now()) {
+  if (!h || typeof h !== "object") return false;
+  if (h.state && h.state !== "open") return false;
+  if (h.until && timeOf(h.until) > now) return false;
+  return true;
+}
+
+const REPORT_WORDS = {
+  paused: "The Commander paused",
+  "needs-decision": "The Commander asks",
+  blocked: "The Commander is stuck",
+};
+
+/**
+ * One project's summary. `dock` is { name, machine?, plan, holds, berths, live, status, planAt, error?, noPlan? }:
+ * `live` is [{ task, name }] (the Commanders live on a Task), `status` the spacedock's `fleetctl status` entry or
+ * null. Returns { key, name, machine, state, stateWords, headline, progress, ship, working, admiral, other, next,
+ * blockedByOthers, changedAt, error, noPlan }.
+ */
+export function projectSummary(dock, now = Date.now()) {
+  const name = str(dock?.name);
+  const machine = dock?.machine ? str(dock.machine) : null;
+  const key = `${machine ?? "local"}:${str(dock?.path) || name}`;
+  const items = arr(dock?.plan).filter((x) => x && typeof x === "object");
+  const tasks = items.filter(isTask);
+  const byId = new Map(items.map((x) => [str(x.id), x]));
+  const titleOf = (id) => str(byId.get(str(id))?.title) || str(id);
+  const liveByTask = new Map();
+  for (const c of arr(dock?.live)) if (c?.task != null && !liveByTask.has(str(c.task))) liveByTask.set(str(c.task), c);
+  const inUse = new Set(arr(dock?.berths).filter((b) => b && b.state === "in-use").map((b) => str(b.task)));
+  const reports = new Map(arr(dock?.status?.inFlight).map((x) => [str(x.id), x]));
+  const openOf = (id) => arr(reports.get(str(id))?.open);
+  const lastOf = (id) => reports.get(str(id))?.last ?? null;
+
+  // What waits on the Fleet Admiral: the open decisions, then the work ready for sign-off with no decision of its own.
+  const admiral = [];
+  const decided = new Set();
+  for (const h of arr(dock?.holds)) {
+    if (!isOpenHold(h, now)) continue;
+    const task = str(h.gates?.id) || str(h.origin) || null;
+    if (task) decided.add(task);
+    admiral.push({ kind: "decision", id: str(h.id), task, text: str(h.prompt) || "A decision", title: task ? str(h.gates?.title) || titleOf(task) : "" });
+  }
+  for (const t of tasks) {
+    if (t.status !== "review" || t.accepted || decided.has(str(t.id))) continue;
+    admiral.push({ kind: "review", id: str(t.id), task: str(t.id), text: `${str(t.title) || str(t.id)} is ready for your sign-off`, title: str(t.title) });
+  }
+
+  // Who is working: a live Commander on a Task that is not finished, waiting for sign-off or held up.
+  const working = [];
+  const other = [];
+  for (const t of tasks) {
+    const id = str(t.id);
+    if (t.status === "done" || t.status === "review") continue;
+    const open = openOf(id);
+    const c = liveByTask.get(id);
+    const title = str(t.title) || id;
+    if (t.status === "blocked" && !decided.has(id)) {
+      other.push({ kind: "blocked", id, title, text: t.blocked_reason ? `Blocked: ${str(t.blocked_reason)}` : "Blocked, no reason given" });
+      continue;
+    }
+    if (open.length) {
+      const o = open[open.length - 1];
+      other.push({ kind: o.state === "paused" ? "paused" : "asked", id, title, text: `${REPORT_WORDS[o.state] ?? "The Commander waits"}: ${str(o.line)}`, at: o.at ?? null });
+      continue;
+    }
+    if (c && t.status !== "blocked") { working.push({ id, title, who: str(c.name) }); continue; }
+    if (t.status !== "doing" || decided.has(id)) continue;
+    const last = lastOf(id);
+    const said = last?.line ? ` Last it said: ${str(last.line)}` : "";
+    if (inUse.has(id)) other.push({ kind: "stopped", id, title, text: `The Commander stopped responding.${said}` });
+    else other.push({ kind: "unstaffed", id, title, text: "In progress, but no Commander is on it." });
+  }
+
+  // What is next: the first Task ready to start, by priority, then plan order.
+  const doneIds = new Set(tasks.filter((t) => t.status === "done").map((t) => str(t.id)));
+  const unmet = (t) => arr(t.after).filter((d) => byId.has(str(d)) && !doneIds.has(str(d)));
+  const queued = tasks
+    .map((t, i) => ({ t, i }))
+    .filter(({ t }) => (t.status === "todo" || t.status === "backlog") && !liveByTask.has(str(t.id)) && !decided.has(str(t.id)));
+  const ready = queued.filter(({ t }) => unmet(t).length === 0).sort((a, b) => rankOf(a.t.priority) - rankOf(b.t.priority) || a.i - b.i);
+  const n0 = ready[0]?.t;
+  const next = n0 ? { id: str(n0.id), title: str(n0.title) || str(n0.id), priority: str(n0.priority) || "normal" } : null;
+  const blockedByOthers = queued.length - ready.length;
+
+  // The Ship in hand: the one being worked on, else the one something waits in, else the next Task's, else the
+  // first with Tasks left.
+  const sprintOf = (id) => {
+    const t = byId.get(str(id));
+    for (let p = byId.get(str(t?.parent)), i = 0; p && i < 8; p = byId.get(str(p.parent)), i++) if (p.level === "sprint") return p;
+    return null;
+  };
+  const sprints = items.filter((x) => x.level === "sprint");
+  const left = (s) => tasks.some((t) => sprintOf(t.id) === s && t.status !== "done");
+  const shipItem = [working[0]?.id, admiral[0]?.task, other[0]?.id, next?.id].map((id) => (id ? sprintOf(id) : null)).find(Boolean)
+    ?? sprints.find(left) ?? null;
+  const ship = shipItem ? { id: str(shipItem.id), title: str(shipItem.title) || str(shipItem.id), ...progressOf(tasks.filter((t) => sprintOf(t.id) === shipItem)) } : null;
+
+  const state = admiral.length ? "admiral" : working.length ? "working" : other.length ? "waiting" : "idle";
+  const changedAt = lastChange(dock, tasks);
+  return {
+    key,
+    name,
+    machine,
+    path: str(dock?.path),
+    state,
+    stateWords: STATE_WORDS[state],
+    headline: headline(state, { admiral, working, other, next }),
+    progress: progressOf(tasks),
+    ship,
+    working,
+    admiral,
+    other,
+    next,
+    blockedByOthers,
+    changedAt,
+    error: dock?.error ? str(dock.error) : null,
+    noPlan: Boolean(dock?.noPlan) || (!items.length && !dock?.error),
+  };
+}
+
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** The one line under a project's name, in plain words. */
+export function headline(state, { admiral = [], working = [], other = [], next = null } = {}) {
+  if (state === "admiral") {
+    const d = admiral.filter((x) => x.kind === "decision").length;
+    const r = admiral.length - d;
+    const parts = [d ? plural(d, "decision") : "", r ? `${plural(r, "Task")} to sign off` : ""].filter(Boolean);
+    return `Waiting on you: ${parts.join(" and ")}`;
+  }
+  if (state === "working") return `Working on ${working[0].title}${working.length > 1 ? ` and ${plural(working.length - 1, "more Task")}` : ""}`;
+  if (state === "waiting") return `Waiting: ${other[0].title}`;
+  return next ? "Idle: nothing running, nothing held" : "Idle: nothing running, nothing held, nothing ready";
+}
+
+/** When the project last changed: its plan, a Task's own times, a report or a decision, newest. ISO or null. */
+export function lastChange(dock, tasks = arr(dock?.plan).filter(isTask)) {
+  let best = 0;
+  const see = (s) => { const n = timeOf(s); if (n > best) best = n; };
+  see(dock?.planAt);
+  for (const t of arr(tasks)) { see(t.created); see(t.started); see(t.completed); see(t.accepted?.at); }
+  for (const r of arr(dock?.status?.inFlight)) { see(r.last?.at); for (const o of arr(r.open)) see(o.at); }
+  for (const h of arr(dock?.holds)) { see(h.at); see(h.created); }
+  return best ? new Date(best).toISOString() : null;
+}
+
+/** Every project's summary, what waits on the Fleet Admiral first, then working, waiting, idle; each by last change. */
+export function projectRows(docks, now = Date.now()) {
+  const rank = (s) => STATES.indexOf(s.state);
+  return arr(docks).map((d) => projectSummary(d, now))
+    .sort((a, b) => rank(a) - rank(b) || timeOf(b.changedAt) - timeOf(a.changedAt) || a.name.localeCompare(b.name));
+}
+
+/** The counts over the page: how many projects in each state, and the items waiting on the Fleet Admiral. */
+export function pageCounts(rows) {
+  const out = { admiral: 0, working: 0, waiting: 0, idle: 0, asks: 0 };
+  for (const r of arr(rows)) { out[r.state]++; out.asks += r.admiral.length; }
+  return out;
+}
+
+/** A spacedock's entry in one machine's `fleetctl status --json` answer: by its folder, else by its name. */
+export function statusFor(list, dock) {
+  const all = arr(list);
+  const norm = (p) => str(p).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  return all.find((s) => dock?.path && norm(s?.path) === norm(dock.path))
+    ?? (all.filter((s) => str(s?.spacedock) === str(dock?.name)).length === 1 ? all.find((s) => str(s?.spacedock) === str(dock?.name)) : null)
+    ?? null;
+}
+
+/** "3 min ago", "2 h ago", "4 d ago" from an ISO time. */
+export function ago(iso, now = Date.now()) {
+  const t = timeOf(iso);
+  if (!t) return "never";
+  const s = Math.max(0, Math.round((now - t) / 1000));
+  if (s < 60) return "just now";
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min ago`;
+  const h = Math.round(m / 60);
+  if (h < 48) return `${h} h ago`;
+  return `${Math.round(h / 24)} d ago`;
+}
