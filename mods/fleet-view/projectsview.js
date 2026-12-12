@@ -22,6 +22,9 @@ import { projectRows, pageCounts, statusFor, holdsFor, ago, STATE_WORDS } from "
 export const REFRESH_MS = 15000;
 /** Items listed per group on a card before "and N more" (what waits on the Fleet Admiral is always listed whole). */
 export const LIST_MAX = 6;
+/** Reads that may list no spacedock at all (a window still starting) before the page says there are none. */
+export const EMPTY_TRIES = 5;
+const RETRY_MS = 3000;
 // A read in flight counts as gone after this long: a mod reload strands it (bug B7's rule).
 const BUSY_STALE = 120000;
 
@@ -51,21 +54,29 @@ export async function loadProjectsPage() {
   P.busy = Date.now();
   try {
     const list = (await listProjects()).filter((p) => p && !p.loose && !p.missing);
+    // A window just opened lists no spacedock until its first fleet read is in: that is not "no projects".
+    // The page keeps showing it is loading, and reads again shortly, a few times, before it believes it.
+    if (!list.length && !demo() && (P.empty = (P.empty ?? 0) + 1) <= EMPTY_TRIES) { P.retry = true; return P; }
+    P.empty = 0;
+    P.retry = false;
     const fleets = [...new Set(list.map((p) => String(p.fleet ?? "local")))];
     const errors = [];
     const statuses = new Map();
-    if (!demo()) {
-      await Promise.all(fleets.map(async (f) => {
-        const r = await fleetctlFor(f, ["status"], { json: true }, 30000).catch((e) => ({ ok: false, err: String(e?.message ?? e) }));
+    const bearings = new Map();
+    // Every Sector's reports and decisions are read while the plans load, not after them.
+    const reading = Promise.all([
+      ...(demo() ? [] : fleets.map(async (f) => {
+        const r = await fleetctlFor(f, ["status"], { json: true }, 20000).catch((e) => ({ ok: false, err: String(e?.message ?? e) }));
         if (r?.ok && Array.isArray(r.json)) statuses.set(f, r.json);
         else errors.push(`${f === "local" ? "This machine" : f}: its Commanders' reports could not be read (${String(r?.err ?? "no answer").split(/\r?\n/)[0]})`);
-      }));
-    }
-    // The decisions, from every Sector's bearings: the same ones the Decisions page counts.
-    const bearings = new Map();
-    try { for (const b of await selectedBearings(ALL)) if (b.ok) bearings.set(String(b.fleet), b.json); } catch {}
-    const docks = await Promise.all(list.map(async (p) => {
-      const full = await loadProject(p.slug).catch(() => null);
+      })),
+      // The decisions, from every Sector's bearings: the same ones the Decisions page counts.
+      (async () => { try { for (const b of await selectedBearings(ALL)) if (b.ok) bearings.set(String(b.fleet), b.json); } catch {} })(),
+    ]);
+    const loaded = Promise.all(list.map((p) => loadProject(p.slug).catch(() => null)));
+    const [, fulls] = await Promise.all([reading, loaded]);
+    const docks = list.map((p, i) => {
+      const full = fulls[i];
       const fleet = String(p.fleet ?? "local");
       const plan = Array.isArray(full?.planItems) && full.planItems.length ? full.planItems : Array.isArray(full?.tasks) ? full.tasks : [];
       const berths = (Array.isArray(full?.tasks) ? full.tasks : []).filter((t) => t?.worktree?.state).map((t) => ({ task: String(t.id), state: t.worktree.state }));
@@ -82,7 +93,7 @@ export async function loadProjectsPage() {
         planAt: full?.planAt ?? null,
         error: full ? null : "Its plan could not be read; the page tries again shortly.",
       };
-    }));
+    });
     // Worked out here, apart from the draw.
     const ix = liveIndex();
     for (const d of docks) { d.live = liveOn(d.full, ix); delete d.full; }
@@ -94,7 +105,7 @@ export async function loadProjectsPage() {
     P.errors = errors;
   } finally {
     P.busy = 0;
-    P.at = Date.now();
+    P.at = P.retry ? Date.now() - REFRESH_MS + RETRY_MS : Date.now();
   }
   return P;
 }
@@ -105,10 +116,10 @@ export function projectsHeader() {
   if (!c) return "Every project: its progress, what is next and what it waits on";
   const parts = [];
   if (c.admiral) parts.push(`${c.admiral} waiting on you`);
-  if (c.working) parts.push(`${c.working} working`);
+  if (c.working) parts.push(`${c.working} with a Commander working`);
   if (c.waiting) parts.push(`${c.waiting} waiting`);
   if (c.idle) parts.push(`${c.idle} idle`);
-  return parts.join(" · ") || "No projects";
+  return c.total ? `${c.total} projects: ${parts.join(" · ")}` : "No projects";
 }
 
 export function openProjectsPage() { setShared("mp.view", { kind: "projects-page" }); showCenter("mp-view"); }
@@ -223,7 +234,7 @@ function countsStrip(t, c) {
     .child(wrapText(t, label, { color: t.muted }));
   return h_flex().id("mp-pj-counts").gap(T.sp.lg).items_stretch()
     .child(cell("admiral", c.admiral, `waiting on you${c.asks ? ` (${c.asks} item${c.asks === 1 ? "" : "s"})` : ""}`, WARN))
-    .child(cell("working", c.working, "working", OK))
+    .child(cell("working", c.working, `with a Commander working`, OK))
     .child(cell("waiting", c.waiting, "waiting on something else", INFO))
     .child(cell("idle", c.idle, "idle", "#8a8f98"));
 }
@@ -231,7 +242,12 @@ function countsStrip(t, c) {
 export function projectsView(ws, t, cx) {
   // Read again when the answer is old; the summaries are worked out in that task, never here.
   if (Date.now() - P.at > REFRESH_MS && !(P.busy && Date.now() - P.busy < BUSY_STALE)) {
-    cx.spawn(async (cx) => { try { await loadProjectsPage(); } catch {} cx.notify(); });
+    cx.spawn(async (cx) => {
+      try { await loadProjectsPage(); } catch {}
+      cx.notify();
+      // The page draws only when told to: the next read is due then, so it is told to draw again then.
+      try { cx.timer.after(P.retry ? RETRY_MS : REFRESH_MS + 100, (cx) => cx.notify()); } catch {}
+    });
   }
   if (!P.rows) return v_flex().id("mp-pj").gap(T.sp.xl).child(card(t, "mp-pj-loading").child(skeleton(t, 6)));
   const notes = P.errors.map((e, i) => wrapText(t, e, { color: WARN }).id(`mp-pj-err-${i}`));

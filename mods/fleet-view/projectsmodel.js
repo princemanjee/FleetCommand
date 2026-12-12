@@ -194,10 +194,19 @@ export function projectRows(docks, now = Date.now()) {
     .sort((a, b) => rank(a) - rank(b) || timeOf(b.changedAt) - timeOf(a.changedAt) || a.name.localeCompare(b.name));
 }
 
-/** The counts over the page: how many projects in each state, and the items waiting on the Fleet Admiral. */
+/**
+ * The counts over the page: how many projects wait on the Fleet Admiral, wait on something else or sit idle (by
+ * state), how many have a Commander working (whatever else they wait on: a project can work and wait on the Fleet
+ * Admiral at once), and the items waiting on the Fleet Admiral.
+ */
 export function pageCounts(rows) {
-  const out = { admiral: 0, working: 0, waiting: 0, idle: 0, asks: 0 };
-  for (const r of arr(rows)) { out[r.state]++; out.asks += r.admiral.length; }
+  const out = { admiral: 0, working: 0, waiting: 0, idle: 0, asks: 0, total: 0 };
+  for (const r of arr(rows)) {
+    out.total++;
+    if (r.state !== "working") out[r.state]++;
+    if (r.working.length) out.working++;
+    out.asks += r.admiral.length;
+  }
   return out;
 }
 
