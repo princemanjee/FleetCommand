@@ -90,6 +90,12 @@ describe("progress counts", () => {
     });
   });
 
+  test("a plan not read yet is not 'no plan'", () => {
+    const s = summary({ plan: [], pending: true });
+    expect(s.pending).toBe(true);
+    expect(s.noPlan).toBe(false);
+  });
+
   test("no Tasks is 0 of 0, not a division by zero", () => {
     expect(progressOf([])).toEqual({ done: 0, total: 0, pct: 0 });
     expect(summary({ plan: [] }).noPlan).toBe(true);
