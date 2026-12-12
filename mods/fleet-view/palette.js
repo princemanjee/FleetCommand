@@ -66,6 +66,8 @@ export const ACTIONS = [
 export const VIEWS = [
   { cmd: "tasks-page", title: "Tasks", icon: "check-square", words: "tasks agents states waiting working ready accepted done slice", go: goView(() => setShared("mp.view", { kind: "tasks-page" })) },
   { cmd: "dashboard", title: "Dashboard", icon: "activity", go: goView(openDashboard) },
+  // P4.SS1.SH1.T16: every project with its progress, what is next and what it waits on.
+  { cmd: "projects-page", title: "Projects", icon: "rocket", words: "projects progress status where are we next waiting working idle all spacedocks", go: goView(() => setShared("mp.view", { kind: "projects-page" })) },
   // P8.SS1.SH1.T68: every failure in the owner's failure log, with its Est. cost (the Dashboard's Dollars wasted tile).
   { cmd: "failures", title: "Failures and dollars wasted", icon: "activity", words: "failure log waste wasted cost errors mistakes", go: () => import("./waste.js").then((m) => m.openWasteList()) },
   { cmd: "spend", title: "Spend and usage", icon: "activity", words: "cost money shield tokens claude codex", go: goView(() => setShared("mp.view", { kind: "spend" })) },

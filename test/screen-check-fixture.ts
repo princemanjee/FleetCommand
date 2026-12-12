@@ -123,6 +123,12 @@ export function fixtureExec(calls: string[][]) {
     if (a[0] === "task" && a[1] === "list")
       return ok(plan(PC_TASKS).filter((x) => x.level === "task"));
     if (a[0] === "agent") return ok([]);
+    // `fleetctl [--fleet <f>] status --json` (the Projects page, P4.SS1.SH1.T16): no reports on file.
+    if (
+      a.filter((x, i) => !x.startsWith("--") && a[i - 1] !== "--fleet")[0] ===
+      "status"
+    )
+      return ok([]);
     if (a.includes("snapshot")) return ok(snap(PC_TASKS));
     return { code: 0, stdout: "null", stderr: "" };
   };

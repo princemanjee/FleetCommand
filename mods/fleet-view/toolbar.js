@@ -13,6 +13,7 @@ import {
 import { openForm } from "./form.js";
 import { assimilationsHeader, openAssimilations } from "./assimilationsview.js";
 import { bugsHeader } from "./bugsview.js";
+import { projectsHeader } from "./projectsview.js";
 import { decisionsHeader, mailboxHeader } from "./decisions.js";
 import { isLcarsFrameOn } from "./lcars.js";
 
@@ -56,6 +57,7 @@ export const MODES = {
   bugs: { left: "rail", right: "hidden" },
   topology: { left: "rail", right: "hidden" },
   "tasks-page": { left: "rail", right: "hidden" },
+  "projects-page": { left: "rail", right: "hidden" },
   clipboard: { left: "rail", right: "hidden" },
   artifacts: { left: "rail", right: "hidden" },
   decisions: { left: "rail", right: "hidden" },
@@ -74,6 +76,7 @@ export function modeOf(v) {
     case "bugs": return "bugs";
     case "topology": return "topology";
     case "tasks-page": return "tasks-page";
+    case "projects-page": return "projects-page";
     case "mailbox": case "clipboard": case "settings": case "artifacts": case "decisions": case "shipslog": return v.kind;
     default: return "dash";
   }
@@ -490,6 +493,7 @@ export class Header {
     if (v.kind === "settings") return this.frame(t, crumbs(["Settings"]), null, seg, null);
     if (v.kind === "topology") return this.frame(t, crumbs(["Topology"]), null, seg, null);
     if (v.kind === "tasks-page") return this.frame(t, crumbs(["Tasks"]), null, seg, null);
+    if (v.kind === "projects-page") return this.frame(t, crumbs(["Projects"]), null, seg, projectsHeader());
     if (v.kind === "bugs") return this.frame(t, crumbs(["Bugs"]), act("mp-h-bug", "plus", "Report a bug", () => openForm("bug-report", {})), seg, bugsHeader().sub);
     if (v.kind === "map") return this.frame(t, crumbs(["Map"]), null, seg, shared("mp.mapSub") ?? null);
     if (v.kind === "assimilations") {

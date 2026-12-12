@@ -227,6 +227,8 @@ export const READ_CALLS: readonly string[][] = [
   ["ship", "ls"],
   ["berth", "ls"],
   ["hold", "list"],
+  // `status --json` reads the plan, ledger and inbox (the Projects page, P4.SS1.SH1.T16); `--write` is refused below.
+  ["status"],
   ["fighter", "reservations"],
   ["pr", "list"],
   ["board"],
@@ -248,6 +250,7 @@ export function isReadOnlyCall(args: string[]): boolean {
   const a = args.map(String);
   let i = 0;
   while (a[i] === "--fleet") i += 2;
+  if (a[i] === "status" && a.includes("--write")) return false;
   return READ_CALLS.some((w) => w.every((x, k) => a[i + k] === x));
 }
 function recordedFleetctl(): { command: string; args: string[] } | null {
