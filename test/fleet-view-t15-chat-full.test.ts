@@ -2,8 +2,8 @@
 // truncated.. whats the point of having them in this window if it cant be read here" and "also if my replies here
 // are not visible that seems pretty stupid too". Two faults in the team chat column (mods/fleet-view/chat.js):
 // a Commander's report, a tool line and a system line were drawn as one row cut off with "…", and a conversation
-// filtered to one agent (its avatar or name clicked, or its page open) and the First Mate conversation listed that
-// agent's replies to the Admiral but never the Admiral's own lines to the team. Here the column's rows are drawn
+// filtered to one agent (its avatar or name clicked, or its page open) listed that agent's replies to the Admiral
+// but never the Admiral's own lines to the team. Here the column's rows are drawn
 // with recording elements at a narrow width: every line's whole text is drawn wrapped (nothing cuts it off, and
 // every row and box it sits in lets it shrink to the column's width), and the Admiral's lines stay in the thread.
 import { beforeAll, describe, expect, it } from "bun:test";
@@ -36,7 +36,11 @@ const REPORT =
 const LEDGER = [
   ["ty", "all", "chat messages are truncated.. whats the point"],
   ["first-mate", "admiral", LONG],
-  ["ty", "all", "also if my replies here are not visible that seems pretty stupid too"],
+  [
+    "ty",
+    "all",
+    "also if my replies here are not visible that seems pretty stupid too",
+  ],
   ["first-mate", "admiral", "Agreed, Fleet Admiral."],
   ["admiral", "all", "go"],
 ].map(([from, to, text], i) => ({
@@ -96,10 +100,20 @@ const has = (e: unknown, name: string) => opsOf(e).some(([n]) => n === name);
 const own = (e: unknown) =>
   childrenOf(e).filter((x) => typeof x === "string") as string[];
 // Ops that cut a text off or fix its size, so it could not grow to the lines it needs.
-const CUTS = ["truncate", "text_ellipsis", "line_clamp", "whitespace_nowrap", "overflow_hidden", "h", "max_h", "max_w", "w"];
+const CUTS = [
+  "truncate",
+  "text_ellipsis",
+  "line_clamp",
+  "whitespace_nowrap",
+  "overflow_hidden",
+  "h",
+  "max_h",
+  "max_w",
+  "w",
+];
 // The chain of elements from `root` down to the one that draws `text` itself.
 function pathTo(root: unknown, text: string): unknown[] | null {
-  if (own(root).includes(text)) return [root];
+  if (own(root).some((x) => x.includes(text))) return [root];
   for (const c of childrenOf(root)) {
     if (typeof c !== "function") continue;
     const sub = pathTo(c, text);
@@ -118,7 +132,9 @@ function expectWrapped(row: unknown, text: string) {
   expect(has(box, "w_full")).toBe(true);
   for (const el of path as unknown[]) {
     const cut = CUTS.filter((n) => has(el, n));
-    expect(cut, `an element around the text calls ${cut.join(", ")}`).toEqual([]);
+    expect(cut, `an element around the text calls ${cut.join(", ")}`).toEqual(
+      [],
+    );
     // A box in a row of other parts takes the room they leave (flex_1) and may be narrower than its words (min_w 0).
     if (el !== row && has(el, "flex_1")) expect(has(el, "min_w")).toBe(true);
   }
@@ -146,10 +162,23 @@ describe("team chat: every line in full, wrapped (P4.SS1.SH1.T15)", () => {
     try {
       const [report] = lib.mapLedgerEvents([REPORT_REC]);
       expect(report.type).toBe("task");
-      const tool = { type: "tool", from: "first-mate", to: "all", ts: REPORT_REC.ts, text: `bash: ${REPORT}` };
-      const sys = { type: "system", from: "ty", to: "all", ts: REPORT_REC.ts, text: `Approved: ${REPORT}` };
+      const tool = {
+        type: "tool",
+        from: "first-mate",
+        to: "all",
+        ts: REPORT_REC.ts,
+        text: `bash: ${REPORT}`,
+      };
+      const sys = {
+        type: "system",
+        from: "ty",
+        to: "all",
+        ts: REPORT_REC.ts,
+        text: `Approved: ${REPORT}`,
+      };
       const c = chatWith([report, tool, sys]);
-      for (const e of [report, tool, sys]) expectWrapped(c.item(T, e, 0, null, [e]), e.text);
+      for (const e of [report, tool, sys])
+        expectWrapped(c.item(T, e, 0, null, [e]), e.text);
     } finally {
       setRecordElements(false);
     }
@@ -157,15 +186,20 @@ describe("team chat: every line in full, wrapped (P4.SS1.SH1.T15)", () => {
 
   it("no row of the column cuts a message's words off", async () => {
     const src = await Bun.file(joinPath(p, modDir, "chat.js")).text();
-    const item = src.slice(src.indexOf("  item(t, e, i, prev"), src.indexOf("  filterTo(name, cx)"));
+    const item = src.slice(
+      src.indexOf("  item(t, e, i, prev"),
+      src.indexOf("  filterTo(name, cx)"),
+    );
     expect(item).not.toMatch(/truncate\(\)[^\n]*child\(e\.text\)/);
-    expect(item.match(/child\(e\.text\)/g)?.length).toBe(3);
-    expect(item.match(/wrapText\([^)]*\)[^\n]*child\(e\.text\)/g)?.length).toBe(3);
+    // The three kinds of row (system, task or tool, message) each draw their words through wrapText.
+    expect(item.match(/\be\.text\b/g)?.length).toBe(4);
+    expect(item.match(/wrapText\([^)]*\)[^\n]*\be\.text\b/g)?.length).toBe(3);
   });
 });
 
 describe("team chat: the Fleet Admiral's own lines show in the thread (P4.SS1.SH1.T15)", () => {
-  const order = (list: Any[]) => list.map((e) => `${e.from}: ${e.text}`.slice(0, 24));
+  const order = (list: Any[]) =>
+    list.map((e) => `${e.from}: ${e.text}`.slice(0, 24));
   const want = [
     "ty: chat messages are tr",
     "first-mate: Fleet Admira",
@@ -190,21 +224,60 @@ describe("team chat: the Fleet Admiral's own lines show in the thread (P4.SS1.SH
   });
 
   it("filtered to first-mate (its avatar clicked, or its page open), the Admiral's lines stay between its replies", () => {
-    const c = chatWith(lib.mapLedgerEvents([...LEDGER, REPORT_REC]), { filter: "first-mate" });
-    expect(order(c.visible())).toEqual(want);
-  });
-
-  it("in the First Mate conversation, the Admiral's team lines show with its answers", () => {
-    const c = chatWith(lib.mapLedgerEvents(LEDGER), {
-      fmTo: { name: "first-mate", label: "First Mate", address: "t7r" },
+    const c = chatWith(lib.mapLedgerEvents([...LEDGER, REPORT_REC]), {
+      filter: "first-mate",
     });
     expect(order(c.visible())).toEqual(want);
   });
 
+  it("in the First Mate conversation, what the Admiral typed there shows in order with its answers", () => {
+    // Lines typed in that conversation go to its terminal and are kept here (logLocalChat), not in the ledger.
+    const name = "first-mate-t15";
+    lib.logLocalChat(`fm:${name}`, {
+      to: name,
+      text: "where are we?",
+      ts: "2026-12-12T14:20:30.000Z",
+    });
+    const answer = {
+      v: 1,
+      id: "fa",
+      ts: "2026-12-12T14:21:30.000Z",
+      kind: "message.say",
+      actor: name,
+      data: { from: name, to: "admiral", text: "Two tasks in flight." },
+    };
+    lib.logLocalChat(`fm:${name}`, {
+      to: name,
+      text: "and the chat fix?",
+      ts: "2026-12-12T14:22:30.000Z",
+    });
+    const c = chatWith(lib.mapLedgerEvents([answer]), {
+      fmTo: { name, label: "First Mate", address: "t7r" },
+    });
+    expect(c.visible().map((e: Any) => `${e.from}: ${e.text}`)).toEqual([
+      "ty: where are we?",
+      `${name}: Two tasks in flight.`,
+      "ty: and the chat fix?",
+    ]);
+  });
+
   it("a filter still leaves out what other agents said to each other", () => {
-    const other = { v: 1, id: "x", ts: "2026-12-12T14:40:00.000Z", kind: "message.say", actor: "cmd-a", data: { from: "cmd-a", to: "cmd-b", text: "between them" } };
-    const otherAll = { ...other, id: "y", data: { from: "cmd-a", to: "all", text: "to everyone" } };
-    const c = chatWith(lib.mapLedgerEvents([...LEDGER, other, otherAll]), { filter: "first-mate" });
+    const other = {
+      v: 1,
+      id: "x",
+      ts: "2026-12-12T14:40:00.000Z",
+      kind: "message.say",
+      actor: "cmd-a",
+      data: { from: "cmd-a", to: "cmd-b", text: "between them" },
+    };
+    const otherAll = {
+      ...other,
+      id: "y",
+      data: { from: "cmd-a", to: "all", text: "to everyone" },
+    };
+    const c = chatWith(lib.mapLedgerEvents([...LEDGER, other, otherAll]), {
+      filter: "first-mate",
+    });
     expect(order(c.visible())).toEqual(want);
   });
 });
