@@ -31,6 +31,7 @@ import { mailboxView } from "./mailbox.js";
 import { openTaskCount, compareTasks, idQuery, matchesId, isPlanet, tasksOnly, answeredLater } from "./counts.js";
 import { spendView } from "./spendview.js";
 import { dashboardView, dashKey } from "./dashboard.js";
+import { projectsView } from "./projectsview.js";
 import { mapView, mapKey } from "./mapview.js";
 import { topologyView } from "./topologyview.js";
 import { tasksView } from "./tasksview.js";
@@ -265,6 +266,7 @@ export class Workspace {
     else if (v.kind === "mailbox") body = mailboxView(this, t, cx);
     else if (v.kind === "spend") body = spendView(this, t, cx);
     else if (v.kind === "dashboard") body = dashboardView(this, t, cx);
+    else if (v.kind === "projects-page") body = projectsView(this, t, cx);
     else if (v.kind === "map") body = mapView(this, t, cx);
     else if (v.kind === "assimilations") body = assimilationsView(this, t, cx);
     else if (v.kind === "bugs") body = bugsView(this, t, cx, openForm);
