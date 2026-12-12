@@ -385,6 +385,25 @@ describe("the page", () => {
       waiting: 1,
       idle: 1,
       asks: 1,
+      total: 4,
+    });
+    // A project that works and waits on the Fleet Admiral at once is counted in both.
+    const both = projectRows(
+      [
+        dock({
+          plan: plan(
+            task("P1.SS1.SH1.T1", "doing"),
+            task("P1.SS1.SH1.T2", "review"),
+          ),
+          live: [{ task: "P1.SS1.SH1.T1", name: "c" }],
+        }),
+      ],
+      NOW,
+    );
+    expect(pageCounts(both)).toMatchObject({
+      admiral: 1,
+      working: 1,
+      total: 1,
     });
   });
 
