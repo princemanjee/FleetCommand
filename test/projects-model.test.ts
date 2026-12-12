@@ -4,16 +4,26 @@
 // is live on a Task), Waiting on the Fleet Admiral (an open decision, work ready for sign-off), Waiting on
 // something else (a blocked Task, a paused or stopped Commander) or Idle; with its progress, its Ship and what is next.
 import { describe, expect, test } from "bun:test";
-import {
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+// biome-ignore lint/suspicious/noExplicitAny: the FleetView mod is plain JS
+const model: any = await import(
+  pathToFileURL(
+    join(import.meta.dir, "..", "mods", "fleet-view", "projectsmodel.js"),
+  ).href
+);
+const {
   ago,
   headline,
+  holdsFor,
   isOpenHold,
   pageCounts,
   progressOf,
   projectRows,
   projectSummary,
   statusFor,
-} from "../mods/fleet-view/projectsmodel.js";
+} = model;
 
 const NOW = Date.parse("2026-12-12T12:00:00.000Z");
 // biome-ignore lint/suspicious/noExplicitAny: plain JS plan records
@@ -28,12 +38,39 @@ const task = (id: string, status: string, extra: Any = {}) => ({
 });
 const plan = (...tasks: Any[]) => [
   { id: "P1", level: "epic", parent: null, title: "Planet", status: "doing" },
-  { id: "P1.SS1", level: "feature", parent: "P1", title: "Station", status: "doing" },
-  { id: "P1.SS1.SH1", level: "sprint", parent: "P1.SS1", title: "First Ship", status: "doing" },
-  { id: "P1.SS1.SH2", level: "sprint", parent: "P1.SS1", title: "Second Ship", status: "todo" },
+  {
+    id: "P1.SS1",
+    level: "feature",
+    parent: "P1",
+    title: "Station",
+    status: "doing",
+  },
+  {
+    id: "P1.SS1.SH1",
+    level: "sprint",
+    parent: "P1.SS1",
+    title: "First Ship",
+    status: "doing",
+  },
+  {
+    id: "P1.SS1.SH2",
+    level: "sprint",
+    parent: "P1.SS1",
+    title: "Second Ship",
+    status: "todo",
+  },
   ...tasks,
 ];
-const dock = (extra: Any = {}) => ({ name: "Lantern", path: "/r/Lantern", plan: plan(), holds: [], berths: [], live: [], status: null, ...extra });
+const dock = (extra: Any = {}) => ({
+  name: "Lantern",
+  path: "/r/Lantern",
+  plan: plan(),
+  holds: [],
+  berths: [],
+  live: [],
+  status: null,
+  ...extra,
+});
 const summary = (extra: Any) => projectSummary(dock(extra), NOW);
 
 describe("progress counts", () => {
@@ -46,7 +83,11 @@ describe("progress counts", () => {
       { ...task("P1.SS1.SH1.T2.D1", "doing"), hold: { state: "open" } },
     );
     expect(progressOf(p)).toEqual({ done: 2, total: 4, pct: 50 });
-    expect(summary({ plan: p }).progress).toEqual({ done: 2, total: 4, pct: 50 });
+    expect(summary({ plan: p }).progress).toEqual({
+      done: 2,
+      total: 4,
+      pct: 50,
+    });
   });
 
   test("no Tasks is 0 of 0, not a division by zero", () => {
@@ -56,14 +97,30 @@ describe("progress counts", () => {
 
   test("the Ship in hand is the one being worked on, with its own count", () => {
     const s = summary({
-      plan: plan(task("P1.SS1.SH1.T1", "done"), task("P1.SS1.SH2.T1", "done"), task("P1.SS1.SH2.T2", "doing"), task("P1.SS1.SH2.T3", "todo")),
+      plan: plan(
+        task("P1.SS1.SH1.T1", "done"),
+        task("P1.SS1.SH2.T1", "done"),
+        task("P1.SS1.SH2.T2", "doing"),
+        task("P1.SS1.SH2.T3", "todo"),
+      ),
       live: [{ task: "P1.SS1.SH2.T2", name: "cmd-p1.ss1.sh2.t2" }],
     });
-    expect(s.ship).toEqual({ id: "P1.SS1.SH2", title: "Second Ship", done: 1, total: 3, pct: 33 });
+    expect(s.ship).toEqual({
+      id: "P1.SS1.SH2",
+      title: "Second Ship",
+      done: 1,
+      total: 3,
+      pct: 33,
+    });
   });
 
   test("with nothing in hand, the Ship is the first with Tasks left", () => {
-    const s = summary({ plan: plan(task("P1.SS1.SH1.T1", "done"), task("P1.SS1.SH2.T1", "todo", { after: ["P1.SS1.SH9.T9"] })) });
+    const s = summary({
+      plan: plan(
+        task("P1.SS1.SH1.T1", "done"),
+        task("P1.SS1.SH2.T1", "todo", { after: ["P1.SS1.SH9.T9"] }),
+      ),
+    });
     expect(s.ship?.title).toBe("Second Ship");
   });
 });
@@ -77,7 +134,9 @@ describe("the state rules", () => {
     });
     expect(s.state).toBe("working");
     expect(s.stateWords).toBe("Working");
-    expect(s.working).toEqual([{ id: "P1.SS1.SH1.T1", title: "Fix the map", who: "cmd-p1.ss1.sh1.t1" }]);
+    expect(s.working).toEqual([
+      { id: "P1.SS1.SH1.T1", title: "Fix the map", who: "cmd-p1.ss1.sh1.t1" },
+    ]);
     expect(s.headline).toBe("Working on Fix the map");
     expect(s.admiral).toEqual([]);
     expect(s.other).toEqual([]);
@@ -86,11 +145,26 @@ describe("the state rules", () => {
   test("waiting on the Fleet Admiral: an open decision, named", () => {
     const s = summary({
       plan: plan(task("P1.SS1.SH1.T1", "blocked", { title: "Pick a host" })),
-      holds: [{ id: "P1.SS1.SH1.T1.D1", prompt: "Which host?", state: "open", gates: { id: "P1.SS1.SH1.T1", title: "Pick a host" } }],
+      holds: [
+        {
+          id: "P1.SS1.SH1.T1.D1",
+          prompt: "Which host?",
+          state: "open",
+          gates: { id: "P1.SS1.SH1.T1", title: "Pick a host" },
+        },
+      ],
     });
     expect(s.state).toBe("admiral");
     expect(s.stateWords).toBe("Waiting on you");
-    expect(s.admiral).toEqual([{ kind: "decision", id: "P1.SS1.SH1.T1.D1", task: "P1.SS1.SH1.T1", text: "Which host?", title: "Pick a host" }]);
+    expect(s.admiral).toEqual([
+      {
+        kind: "decision",
+        id: "P1.SS1.SH1.T1.D1",
+        task: "P1.SS1.SH1.T1",
+        text: "Which host?",
+        title: "Pick a host",
+      },
+    ]);
     // The blocked Task is the decision's own: it is not listed a second time as waiting on something else.
     expect(s.other).toEqual([]);
     expect(s.headline).toBe("Waiting on you: 1 decision");
@@ -98,16 +172,26 @@ describe("the state rules", () => {
 
   test("waiting on the Fleet Admiral: work ready for sign-off, named; accepted work is not", () => {
     const s = summary({
-      plan: plan(task("P1.SS1.SH1.T1", "review", { title: "New logo" }), task("P1.SS1.SH1.T2", "review", { accepted: { at: "2026-12-11T00:00:00Z" } })),
+      plan: plan(
+        task("P1.SS1.SH1.T1", "review", { title: "New logo" }),
+        task("P1.SS1.SH1.T2", "review", {
+          accepted: { at: "2026-12-11T00:00:00Z" },
+        }),
+      ),
     });
     expect(s.state).toBe("admiral");
-    expect(s.admiral.map((a: Any) => [a.kind, a.task, a.text])).toEqual([["review", "P1.SS1.SH1.T1", "New logo is ready for your sign-off"]]);
+    expect(s.admiral.map((a: Any) => [a.kind, a.task, a.text])).toEqual([
+      ["review", "P1.SS1.SH1.T1", "New logo is ready for your sign-off"],
+    ]);
     expect(s.headline).toBe("Waiting on you: 1 Task to sign off");
   });
 
   test("what waits on the Fleet Admiral leads even while a Commander works", () => {
     const s = summary({
-      plan: plan(task("P1.SS1.SH1.T1", "doing"), task("P1.SS1.SH1.T2", "review")),
+      plan: plan(
+        task("P1.SS1.SH1.T1", "doing"),
+        task("P1.SS1.SH1.T2", "review"),
+      ),
       live: [{ task: "P1.SS1.SH1.T1", name: "c1" }],
     });
     expect(s.state).toBe("admiral");
@@ -116,16 +200,38 @@ describe("the state rules", () => {
 
   test("a deferred or answered decision does not wait on the Fleet Admiral", () => {
     expect(isOpenHold({ state: "open" }, NOW)).toBe(true);
-    expect(isOpenHold({ state: "deferred", until: "2026-12-31" }, NOW)).toBe(false);
+    expect(isOpenHold({ state: "deferred", until: "2026-12-31" }, NOW)).toBe(
+      false,
+    );
     expect(isOpenHold({ state: "open", until: "2026-12-31" }, NOW)).toBe(false);
     expect(isOpenHold({ state: "answered" }, NOW)).toBe(false);
-    expect(summary({ holds: [{ id: "D1", prompt: "?", state: "deferred", until: "2026-12-31" }] }).state).toBe("idle");
+    expect(
+      summary({
+        holds: [
+          { id: "D1", prompt: "?", state: "deferred", until: "2026-12-31" },
+        ],
+      }).state,
+    ).toBe("idle");
   });
 
   test("waiting on something else: a blocked Task with its reason", () => {
-    const s = summary({ plan: plan(task("P1.SS1.SH1.T1", "blocked", { title: "Ship it", blocked_reason: "the build server is down" })) });
+    const s = summary({
+      plan: plan(
+        task("P1.SS1.SH1.T1", "blocked", {
+          title: "Ship it",
+          blocked_reason: "the build server is down",
+        }),
+      ),
+    });
     expect(s.state).toBe("waiting");
-    expect(s.other).toEqual([{ kind: "blocked", id: "P1.SS1.SH1.T1", title: "Ship it", text: "Blocked: the build server is down" }]);
+    expect(s.other).toEqual([
+      {
+        kind: "blocked",
+        id: "P1.SS1.SH1.T1",
+        title: "Ship it",
+        text: "Blocked: the build server is down",
+      },
+    ]);
     expect(s.headline).toBe("Waiting: Ship it");
   });
 
@@ -134,7 +240,19 @@ describe("the state rules", () => {
       plan: plan(task("P1.SS1.SH1.T1", "doing")),
       live: [{ task: "P1.SS1.SH1.T1", name: "c1" }],
       status: {
-        inFlight: [{ id: "P1.SS1.SH1.T1", open: [{ key: "login", state: "paused", line: "needs the store login", at: "2026-12-12T10:00:00Z" }] }],
+        inFlight: [
+          {
+            id: "P1.SS1.SH1.T1",
+            open: [
+              {
+                key: "login",
+                state: "paused",
+                line: "needs the store login",
+                at: "2026-12-12T10:00:00Z",
+              },
+            ],
+          },
+        ],
       },
     });
     expect(s.state).toBe("waiting");
@@ -147,20 +265,44 @@ describe("the state rules", () => {
     const s = summary({
       plan: plan(task("P1.SS1.SH1.T1", "doing")),
       berths: [{ task: "P1.SS1.SH1.T1", state: "in-use" }],
-      status: { inFlight: [{ id: "P1.SS1.SH1.T1", open: [], last: { state: "working", line: "half way", at: "2026-12-12T09:00:00Z" } }] },
+      status: {
+        inFlight: [
+          {
+            id: "P1.SS1.SH1.T1",
+            open: [],
+            last: {
+              state: "working",
+              line: "half way",
+              at: "2026-12-12T09:00:00Z",
+            },
+          },
+        ],
+      },
     });
     expect(s.state).toBe("waiting");
-    expect(s.other).toEqual([{ kind: "stopped", id: "P1.SS1.SH1.T1", title: "P1.SS1.SH1.T1 title", text: "The Commander stopped responding. Last it said: half way" }]);
+    expect(s.other).toEqual([
+      {
+        kind: "stopped",
+        id: "P1.SS1.SH1.T1",
+        title: "P1.SS1.SH1.T1 title",
+        text: "The Commander stopped responding. Last it said: half way",
+      },
+    ]);
   });
 
   test("a Task in progress with no Commander and no copy is named as such", () => {
     const s = summary({ plan: plan(task("P1.SS1.SH1.T1", "doing")) });
     expect(s.state).toBe("waiting");
-    expect(s.other[0]).toMatchObject({ kind: "unstaffed", text: "In progress, but no Commander is on it." });
+    expect(s.other[0]).toMatchObject({
+      kind: "unstaffed",
+      text: "In progress, but no Commander is on it.",
+    });
   });
 
   test("idle: nothing running, nothing held", () => {
-    const s = summary({ plan: plan(task("P1.SS1.SH1.T1", "done"), task("P1.SS1.SH1.T2", "todo")) });
+    const s = summary({
+      plan: plan(task("P1.SS1.SH1.T1", "done"), task("P1.SS1.SH1.T2", "todo")),
+    });
     expect(s.state).toBe("idle");
     expect(s.stateWords).toBe("Idle");
     expect(s.headline).toBe("Idle: nothing running, nothing held");
@@ -173,12 +315,22 @@ describe("what is next", () => {
       plan: plan(
         task("P1.SS1.SH1.T1", "done"),
         task("P1.SS1.SH1.T2", "todo", { priority: "normal" }),
-        task("P1.SS1.SH1.T3", "todo", { priority: "urgent", after: ["P1.SS1.SH1.T5"] }),
-        task("P1.SS1.SH1.T4", "backlog", { priority: "high", after: ["P1.SS1.SH1.T1"] }),
+        task("P1.SS1.SH1.T3", "todo", {
+          priority: "urgent",
+          after: ["P1.SS1.SH1.T5"],
+        }),
+        task("P1.SS1.SH1.T4", "backlog", {
+          priority: "high",
+          after: ["P1.SS1.SH1.T1"],
+        }),
         task("P1.SS1.SH1.T5", "doing"),
       ),
     });
-    expect(s.next).toEqual({ id: "P1.SS1.SH1.T4", title: "P1.SS1.SH1.T4 title", priority: "high" });
+    expect(s.next).toEqual({
+      id: "P1.SS1.SH1.T4",
+      title: "P1.SS1.SH1.T4 title",
+      priority: "high",
+    });
     expect(s.blockedByOthers).toBe(1);
   });
 
@@ -191,7 +343,9 @@ describe("what is next", () => {
   });
 
   test("nothing ready is null", () => {
-    expect(summary({ plan: plan(task("P1.SS1.SH1.T1", "done")) }).next).toBeNull();
+    expect(
+      summary({ plan: plan(task("P1.SS1.SH1.T1", "done")) }).next,
+    ).toBeNull();
   });
 });
 
@@ -200,26 +354,64 @@ describe("the page", () => {
     const rows = projectRows(
       [
         dock({ name: "Idle", path: "/i" }),
-        dock({ name: "Busy", path: "/b", plan: plan(task("P1.SS1.SH1.T1", "doing")), live: [{ task: "P1.SS1.SH1.T1", name: "c" }] }),
-        dock({ name: "Stuck", path: "/s", plan: plan(task("P1.SS1.SH1.T1", "blocked")) }),
-        dock({ name: "Asks", path: "/a", plan: plan(task("P1.SS1.SH1.T1", "review")) }),
+        dock({
+          name: "Busy",
+          path: "/b",
+          plan: plan(task("P1.SS1.SH1.T1", "doing")),
+          live: [{ task: "P1.SS1.SH1.T1", name: "c" }],
+        }),
+        dock({
+          name: "Stuck",
+          path: "/s",
+          plan: plan(task("P1.SS1.SH1.T1", "blocked")),
+        }),
+        dock({
+          name: "Asks",
+          path: "/a",
+          plan: plan(task("P1.SS1.SH1.T1", "review")),
+        }),
       ],
       NOW,
     );
-    expect(rows.map((r: Any) => r.name)).toEqual(["Asks", "Busy", "Stuck", "Idle"]);
-    expect(pageCounts(rows)).toEqual({ admiral: 1, working: 1, waiting: 1, idle: 1, asks: 1 });
+    expect(rows.map((r: Any) => r.name)).toEqual([
+      "Asks",
+      "Busy",
+      "Stuck",
+      "Idle",
+    ]);
+    expect(pageCounts(rows)).toEqual({
+      admiral: 1,
+      working: 1,
+      waiting: 1,
+      idle: 1,
+      asks: 1,
+    });
   });
 
   test("two machines' copies of one project are two rows, each named with its machine", () => {
-    const rows = projectRows([dock(), dock({ machine: "prince-desktop" })], NOW);
-    expect(rows.map((r: Any) => r.key).sort()).toEqual(["local:/r/Lantern", "prince-desktop:/r/Lantern"]);
+    const rows = projectRows(
+      [dock(), dock({ machine: "prince-desktop" })],
+      NOW,
+    );
+    expect(rows.map((r: Any) => r.key).sort()).toEqual([
+      "local:/r/Lantern",
+      "prince-desktop:/r/Lantern",
+    ]);
   });
 
   test("the last change is the newest of the plan, a Task, a report or a decision", () => {
     const s = summary({
       planAt: "2026-12-10T00:00:00.000Z",
-      plan: plan(task("P1.SS1.SH1.T1", "done", { completed: "2026-12-11T00:00:00.000Z" })),
-      status: { inFlight: [{ id: "X", open: [], last: { at: "2026-12-12T08:00:00.000Z" } }] },
+      plan: plan(
+        task("P1.SS1.SH1.T1", "done", {
+          completed: "2026-12-11T00:00:00.000Z",
+        }),
+      ),
+      status: {
+        inFlight: [
+          { id: "X", open: [], last: { at: "2026-12-12T08:00:00.000Z" } },
+        ],
+      },
     });
     expect(s.changedAt).toBe("2026-12-12T08:00:00.000Z");
     expect(ago(s.changedAt, NOW)).toBe("4 h ago");
@@ -227,14 +419,58 @@ describe("the page", () => {
   });
 
   test("a spacedock's status entry is found by its folder, else by a name only one entry has", () => {
-    const list = [{ spacedock: "wipEout", path: "/a/wipEout" }, { spacedock: "wipEout", path: "/b/wipEout" }, { spacedock: "REA", path: "/x/REA" }];
-    expect(statusFor(list, { name: "wipEout", path: "/b/wipEout/" })).toBe(list[1]);
-    expect(statusFor(list, { name: "REA", path: "/elsewhere/REA" })).toBe(list[2]);
+    const list = [
+      { spacedock: "wipEout", path: "/a/wipEout" },
+      { spacedock: "wipEout", path: "/b/wipEout" },
+      { spacedock: "REA", path: "/x/REA" },
+    ];
+    expect(statusFor(list, { name: "wipEout", path: "/b/wipEout/" })).toBe(
+      list[1],
+    );
+    expect(statusFor(list, { name: "REA", path: "/elsewhere/REA" })).toBe(
+      list[2],
+    );
     expect(statusFor(list, { name: "wipEout", path: "/c/wipEout" })).toBeNull();
   });
 
+  test("decisions come from the Sector's bearings, with the snapshot's own added once", () => {
+    const bearings = {
+      decisions: [
+        {
+          spacedock: "Lantern",
+          path: "/r/Lantern",
+          holds: [{ id: "D1", state: "open" }],
+        },
+        { spacedock: "Other", path: "/r/Other", holds: [{ id: "D9" }] },
+      ],
+    };
+    expect(
+      holdsFor(bearings, { name: "Lantern", path: "/r/Lantern" }, [
+        { id: "D1" },
+        { id: "D2" },
+      ]).map((h: Any) => h.id),
+    ).toEqual(["D1", "D2"]);
+    expect(
+      holdsFor(null, { name: "Lantern", path: "/r/Lantern" }, [
+        { id: "D2" },
+      ]).map((h: Any) => h.id),
+    ).toEqual(["D2"]);
+  });
+
   test("headlines are plain words", () => {
-    expect(headline("admiral", { admiral: [{ kind: "decision" }, { kind: "decision" }, { kind: "review" }] })).toBe("Waiting on you: 2 decisions and 1 Task to sign off");
-    expect(headline("working", { working: [{ title: "A" }, { title: "B" }, { title: "C" }] })).toBe("Working on A and 2 more Tasks");
+    expect(
+      headline("admiral", {
+        admiral: [
+          { kind: "decision" },
+          { kind: "decision" },
+          { kind: "review" },
+        ],
+      }),
+    ).toBe("Waiting on you: 2 decisions and 1 Task to sign off");
+    expect(
+      headline("working", {
+        working: [{ title: "A" }, { title: "B" }, { title: "C" }],
+      }),
+    ).toBe("Working on A and 2 more Tasks");
   });
 });
