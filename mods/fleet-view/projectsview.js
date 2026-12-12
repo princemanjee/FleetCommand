@@ -13,7 +13,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared } from "herdr";
 import { T } from "./tokens.js";
-import { demo, listProjects, loadProject, fleetctlFor, liveAgent, liveIndex, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO } from "./lib.js";
+import { demo, listProjects, loadProject, spacedockData, fleetctlFor, liveAgent, liveIndex, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO } from "./lib.js";
 import { skeleton } from "./ide.js";
 import { selectedBearings, ALL } from "./fleetsel.js";
 import { projectRows, pageCounts, statusFor, holdsFor, ago, STATE_WORDS } from "./projectsmodel.js";
@@ -48,61 +48,99 @@ function liveOn(full, ix) {
   return out;
 }
 
-/** Reads every spacedock and every Sector's status once, works the summaries out and keeps them. */
-export async function loadProjectsPage() {
+const keyOf = (p) => `${String(p.fleet ?? "local") === "local" ? "local" : String(p.fleet)}:${p.path || p.label || p.name}`;
+
+// One spacedock's inputs for the model from what was read of it so far (`full` is loadProject's answer, null
+// while it is being read; `have` whether its snapshot is in).
+function dockOf(p, full, have, sectors, ix, before) {
+  const fleet = String(p.fleet ?? "local");
+  const base = {
+    name: p.label ?? p.name,
+    slug: p.slug,
+    machine: fleet === "local" ? null : fleet,
+    path: p.path,
+    status: statusFor(sectors.statuses.get(fleet), p),
+  };
+  if (full === undefined) {
+    // Not read yet in this round: what the last round read, else "reading its plan".
+    if (before) return { ...before, ...base, holds: holdsFor(sectors.bearings.get(fleet), p, before.ownHolds) };
+    return { ...base, plan: [], holds: holdsFor(sectors.bearings.get(fleet), p, []), berths: [], live: [], planAt: null, pending: true };
+  }
+  const tasks = Array.isArray(full?.tasks) ? full.tasks : [];
+  return {
+    ...base,
+    plan: Array.isArray(full?.planItems) && full.planItems.length ? full.planItems : tasks,
+    ownHolds: Array.isArray(full?.holds) ? full.holds : [],
+    holds: holdsFor(sectors.bearings.get(fleet), p, full?.holds),
+    berths: tasks.filter((t) => t?.worktree?.state).map((t) => ({ task: String(t.id), state: t.worktree.state })),
+    live: liveOn(full, ix),
+    planAt: full?.planAt ?? null,
+    pending: Boolean(full) && !have,
+    error: full ? null : "Its plan could not be read; the page tries again shortly.",
+  };
+}
+
+/**
+ * Reads every spacedock and every Sector's reports and decisions, and works the summaries out as each answer
+ * arrives (never in a draw): the projects show as soon as their list is in, each "reading its plan" until its plan
+ * is, so a slow Sector never leaves the page blank. `onPartial()` is called after each step (the view redraws).
+ */
+export async function loadProjectsPage(onPartial) {
   if (P.busy && Date.now() - P.busy < BUSY_STALE) return P;
   P.busy = Date.now();
   try {
     const list = (await listProjects()).filter((p) => p && !p.loose && !p.missing);
-    // A window just opened lists no spacedock until its first fleet read is in: that is not "no projects".
-    // The page keeps showing it is loading, and reads again shortly, a few times, before it believes it.
-    if (!list.length && !demo() && (P.empty = (P.empty ?? 0) + 1) <= EMPTY_TRIES) { P.retry = true; return P; }
+    // A window just opened lists no spacedock until its first fleet read is in: that is not "no projects". While
+    // the list could not be read the page says so and reads again shortly; an empty list it believes only after
+    // a few reads.
+    if (!list.length && !demo()) {
+      const errs = spacedockListErrors();
+      P.listNote = errs.length ? `The list of projects is not in yet (${errs.map((e) => `${e.local ? "this machine" : e.label}: ${e.err}`).join("; ")}); the page reads it again shortly.` : null;
+      if (errs.length || (P.empty = (P.empty ?? 0) + 1) <= EMPTY_TRIES) { P.retry = true; return P; }
+    }
     P.empty = 0;
+    P.listNote = null;
     P.retry = false;
     const fleets = [...new Set(list.map((p) => String(p.fleet ?? "local")))];
     const errors = [];
-    const statuses = new Map();
-    const bearings = new Map();
-    // Every Sector's reports and decisions are read while the plans load, not after them.
-    const reading = Promise.all([
+    const sectors = { statuses: new Map(), bearings: new Map() };
+    const before = P.docks ?? new Map();
+    const fulls = new Array(list.length).fill(undefined);
+    const have = new Array(list.length).fill(false);
+    const publish = () => {
+      const ix = liveIndex();
+      const docks = list.map((p, i) => dockOf(p, fulls[i], have[i], sectors, ix, before.get(keyOf(p))));
+      const rows = projectRows(docks);
+      const slugs = new Map(docks.map((d) => [`${d.machine ?? "local"}:${d.path || d.name}`, d.slug]));
+      for (const r of rows) r.slug = slugs.get(r.key) ?? null;
+      P.computes++;
+      P.rows = rows;
+      P.counts = pageCounts(rows);
+      P.errors = errors.slice();
+      P.docks = new Map(list.map((p, i) => [keyOf(p), docks[i]]));
+      try { onPartial?.(); } catch {}
+    };
+    publish();
+    await Promise.all([
+      // Every Sector's reports (`fleetctl status`) and decisions (its bearings: the ones the Decisions page counts).
       ...(demo() ? [] : fleets.map(async (f) => {
         const r = await fleetctlFor(f, ["status"], { json: true }, 20000).catch((e) => ({ ok: false, err: String(e?.message ?? e) }));
-        if (r?.ok && Array.isArray(r.json)) statuses.set(f, r.json);
+        if (r?.ok && Array.isArray(r.json)) sectors.statuses.set(f, r.json);
         else errors.push(`${f === "local" ? "This machine" : f}: its Commanders' reports could not be read (${String(r?.err ?? "no answer").split(/\r?\n/)[0]})`);
+        publish();
       })),
-      // The decisions, from every Sector's bearings: the same ones the Decisions page counts.
-      (async () => { try { for (const b of await selectedBearings(ALL)) if (b.ok) bearings.set(String(b.fleet), b.json); } catch {} })(),
+      (async () => {
+        try { for (const b of await selectedBearings(ALL)) if (b.ok) sectors.bearings.set(String(b.fleet), b.json); } catch {}
+        publish();
+      })(),
+      // Each spacedock's plan, decisions and isolated copies, as each snapshot comes in.
+      ...list.map(async (p, i) => {
+        const [full, snap] = await Promise.all([loadProject(p.slug).catch(() => null), demo() ? true : spacedockData(p).then(Boolean, () => false)]);
+        fulls[i] = full;
+        have[i] = snap;
+        publish();
+      }),
     ]);
-    const loaded = Promise.all(list.map((p) => loadProject(p.slug).catch(() => null)));
-    const [, fulls] = await Promise.all([reading, loaded]);
-    const docks = list.map((p, i) => {
-      const full = fulls[i];
-      const fleet = String(p.fleet ?? "local");
-      const plan = Array.isArray(full?.planItems) && full.planItems.length ? full.planItems : Array.isArray(full?.tasks) ? full.tasks : [];
-      const berths = (Array.isArray(full?.tasks) ? full.tasks : []).filter((t) => t?.worktree?.state).map((t) => ({ task: String(t.id), state: t.worktree.state }));
-      return {
-        name: p.label ?? p.name,
-        slug: p.slug,
-        machine: fleet === "local" ? null : fleet,
-        path: p.path,
-        plan,
-        holds: holdsFor(bearings.get(fleet), p, full?.holds),
-        berths,
-        full,
-        status: statusFor(statuses.get(fleet), p),
-        planAt: full?.planAt ?? null,
-        error: full ? null : "Its plan could not be read; the page tries again shortly.",
-      };
-    });
-    // Worked out here, apart from the draw.
-    const ix = liveIndex();
-    for (const d of docks) { d.live = liveOn(d.full, ix); delete d.full; }
-    const rows = projectRows(docks);
-    for (const r of rows) r.slug = docks.find((d) => `${d.machine ?? "local"}:${d.path || d.name}` === r.key)?.slug ?? null;
-    P.computes++;
-    P.rows = rows;
-    P.counts = pageCounts(rows);
-    P.errors = errors;
   } finally {
     P.busy = 0;
     P.at = P.retry ? Date.now() - REFRESH_MS + RETRY_MS : Date.now();
@@ -183,6 +221,7 @@ function projectCard(t, r) {
 
   const parts = [head, wrapText(t, r.headline, { color: t.muted }), prog];
   if (r.error) parts.push(wrapText(t, r.error, { color: BAD }));
+  else if (r.pending) parts.push(wrapText(t, "Reading its plan…", { color: t.dim }));
   else if (r.noPlan) parts.push(wrapText(t, "No plan yet: nothing to count.", { color: t.dim }));
 
   if (asks) {
@@ -218,7 +257,7 @@ function projectCard(t, r) {
   const nextLine = r.next
     ? h_flex().gap(T.sp.md).items_start().child(wrapText(t, r.next.title).flex_1()).when(r.next.priority !== "normal", (e) => e.child(badge(PRIO[r.next.priority]?.[0] ?? r.next.priority, PRIO[r.next.priority]?.[1] ?? INFO)))
     : wrapText(t, r.blockedByOthers ? `Nothing ready: ${r.blockedByOthers} Task${r.blockedByOthers === 1 ? " waits" : "s wait"} for other Tasks to finish` : "Nothing ready to start", { color: t.dim });
-  if (!r.noPlan && !r.error) parts.push(group(t, `${id}-next`, "Next", t.muted, [nextLine]));
+  if (!r.noPlan && !r.error && !r.pending) parts.push(group(t, `${id}-next`, "Next", t.muted, [nextLine]));
 
   return card(t, id).px(T.pad.cardRoomy).py(T.pad.card).gap(T.sp.lg).cursor_pointer()
     .when(asks, (e) => e.border_color(WARN))
@@ -243,13 +282,17 @@ export function projectsView(ws, t, cx) {
   // Read again when the answer is old; the summaries are worked out in that task, never here.
   if (Date.now() - P.at > REFRESH_MS && !(P.busy && Date.now() - P.busy < BUSY_STALE)) {
     cx.spawn(async (cx) => {
-      try { await loadProjectsPage(); } catch {}
+      try { await loadProjectsPage(() => cx.notify()); } catch {}
       cx.notify();
       // The page draws only when told to: the next read is due then, so it is told to draw again then.
       try { cx.timer.after(P.retry ? RETRY_MS : REFRESH_MS + 100, (cx) => cx.notify()); } catch {}
     });
   }
-  if (!P.rows) return v_flex().id("mp-pj").gap(T.sp.xl).child(card(t, "mp-pj-loading").child(skeleton(t, 6)));
+  if (!P.rows) {
+    return v_flex().id("mp-pj").gap(T.sp.xl)
+      .when(Boolean(P.listNote), (e) => e.child(wrapText(t, P.listNote, { color: t.dim }).id("mp-pj-listnote")))
+      .child(card(t, "mp-pj-loading").child(skeleton(t, 6)));
+  }
   const notes = P.errors.map((e, i) => wrapText(t, e, { color: WARN }).id(`mp-pj-err-${i}`));
   if (demo()) notes.push(wrapText(t, "Demo mode: sample projects.", { color: t.dim }));
   return v_flex().id("mp-pj").gap(T.sp.xl)
