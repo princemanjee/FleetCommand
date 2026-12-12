@@ -692,7 +692,7 @@ const READ_ONLY = [
   ["plan", "health"], ["plan", "export"], ["task", "list"], ["ship", "ls"], ["berth", "ls"], ["hold", "list"],
   ["fighter", "reservations"], ["pr", "list"], ["board"], ["topology"], ["secret", "list"],
   ["sector", "here"], ["usage"], ["stats"], ["spend", "panel"], ["spend"], ["waste"], ["limits"], ["watch", "supervisor"],
-  ["mr", "show"], ["worktree", "diff"], ["berth", "diff"], ["bearings"],
+  ["mr", "show"], ["worktree", "diff"], ["berth", "diff"], ["bearings"], ["status"],
 ];
 export function isReadCall(positional) {
   const p = (positional ?? []).map(String);

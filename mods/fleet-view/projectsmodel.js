@@ -210,6 +210,18 @@ export function statusFor(list, dock) {
     ?? null;
 }
 
+/**
+ * A spacedock's decisions: those its Sector's bearings list for it (`decisions`, found by folder, else by a name
+ * only one entry has), with any more its own snapshot holds, each once.
+ */
+export function holdsFor(bearings, dock, own = []) {
+  const entry = statusFor(arr(bearings?.decisions), dock);
+  const out = [...arr(entry?.holds)];
+  const seen = new Set(out.map((h) => str(h?.id)));
+  for (const h of arr(own)) if (h && !seen.has(str(h.id))) { seen.add(str(h.id)); out.push(h); }
+  return out;
+}
+
 /** "3 min ago", "2 h ago", "4 d ago" from an ISO time. */
 export function ago(iso, now = Date.now()) {
   const t = timeOf(iso);
