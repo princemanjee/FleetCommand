@@ -8,8 +8,10 @@
 import { createHash } from "node:crypto";
 import { agentState } from "./adapters.ts";
 import { LABEL_ROLE, LABEL_SPACEDOCK, LABEL_TASK } from "./dispatch.ts";
+import { listSpacedocks } from "./fleet-home.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
+import { readPlan } from "./plan-store.ts";
 import { enqueueWake, type WakeQueuePaths } from "./wake-queue.ts";
 
 /** How long a working Commander's screen may stay unchanged. Default 10 minutes. */
@@ -28,6 +30,29 @@ interface Seen {
 
 export type StaleTracker = Map<string, Seen>;
 
+/**
+ * Whether a task is finished in its spacedock's plan (`done`). A task whose plan item says done
+ * never gets a stale-screen alert, whatever its terminal still reports: the last report of a
+ * closed terminal stays `working`. An unknown spacedock or task is not closed.
+ */
+export function taskIsDone(
+  spacedock: string,
+  task: string | undefined,
+  o: { fleetHome?: string } = {},
+): boolean {
+  if (task === undefined) return false;
+  try {
+    for (const s of listSpacedocks(o)) {
+      if (s.name !== spacedock || !s.exists) continue;
+      const item = readPlan(s.path)?.items.find((i) => i.id === task);
+      if (item?.status === "done") return true;
+    }
+  } catch {
+    // an unreadable plan cannot prove it done
+  }
+  return false;
+}
+
 export const hashScreen = (text: string): string =>
   createHash("sha256").update(text).digest("hex");
 
@@ -39,7 +64,12 @@ export async function scanStale(
   client: Pick<HcClient, "call">,
   tracker: StaleTracker,
   queue: WakeQueuePaths,
-  o: { staleMs: number; now?: number },
+  o: {
+    staleMs: number;
+    now?: number;
+    /** True for a task that is done: it is never woken for. Default: none is. */
+    closed?: (spacedock: string, task: string | undefined) => boolean;
+  },
 ): Promise<string[]> {
   const now = o.now ?? Date.now();
   const { terminals } = await client.call("terminal.list", {});
@@ -49,6 +79,13 @@ export async function scanStale(
   for (const t of terminals) {
     if (t.labels?.[LABEL_ROLE] !== "commander") continue;
     if (t.state === "finished" || agentState(t) !== "working") continue;
+    if (
+      o.closed?.(
+        t.labels?.[LABEL_SPACEDOCK] ?? "unknown",
+        t.labels?.[LABEL_TASK],
+      )
+    )
+      continue; // done: not live, so its hash is dropped below
     live.add(t.address);
     let hash: string;
     try {

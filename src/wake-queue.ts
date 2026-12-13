@@ -237,8 +237,11 @@ export function formatWakeMessage(entries: WakeEntry[]): string {
  * on with that text instead of stopping, so nothing is typed into the terminal. With nothing
  * queued it prints nothing and the stop goes ahead.
  */
-export function stopHookOutput(paths: WakeQueuePaths): string {
-  const got = claimPending(paths);
+export function stopHookOutput(
+  paths: WakeQueuePaths,
+  closed?: (spacedock: string, task: string | undefined) => boolean,
+): string {
+  const got = pruneWakes(claimPending(paths), closed);
   if (got.length === 0) return "";
   return JSON.stringify({
     decision: "block",
@@ -282,6 +285,28 @@ export interface DeliveryOptions {
   idle?: IdleTracker;
   idleMs?: number;
   now?: () => number;
+  /** True for a task that is done: its queued stale-screen wakes are dropped, not sent. */
+  closed?: (spacedock: string, task: string | undefined) => boolean;
+}
+
+/**
+ * Drop what must not be told: a stale-screen wake for a task that is now done, and an item
+ * identical to an earlier one in the same batch (the same words from the same place).
+ */
+export function pruneWakes(
+  entries: WakeEntry[],
+  closed?: (spacedock: string, task: string | undefined) => boolean,
+): WakeEntry[] {
+  const seen = new Set<string>();
+  const out: WakeEntry[] = [];
+  for (const e of entries) {
+    if (e.reason === "stale-screen" && closed?.(e.spacedock, e.actor)) continue;
+    const key = JSON.stringify([e.spacedock, e.actor, e.ship, e.state, e.line]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(e);
+  }
+  return out;
 }
 
 /**
@@ -321,7 +346,8 @@ export async function deliverWakes(
     if (now - o.idle.since < (o.idleMs ?? WAKE_IDLE_MS))
       return { held: "settling" };
   }
-  const got = claimPending(paths);
+  const claimed = claimPending(paths);
+  const got = pruneWakes(claimed, o.closed);
   if (got.length === 0) return { held: "nothing-queued" };
   try {
     // `if: idle` makes the core refuse the text when the status changed since the check. It matches only the
