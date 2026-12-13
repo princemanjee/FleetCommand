@@ -142,10 +142,12 @@ test("agent list, lead and card agree with the roster", async () => {
     "desc",
     "joined_at",
     "lead",
+    "machines",
     "name",
     "risk",
     "role",
     "skills",
+    "sudo",
   ]);
   expect(json(await run("agent", "card", "a1", "--json"))).toEqual({
     name: "a1",
