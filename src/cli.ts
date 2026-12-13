@@ -64,6 +64,7 @@ import { runInboxCommand } from "./inbox.ts";
 import { makeIconHooks, runIconCommand } from "./insignia-cli.ts";
 import { herdrHomeDir, runInstallCommand } from "./install.ts";
 import { LedgerError } from "./ledger.ts";
+import { runChatCommand } from "./chat-files.ts";
 import { runMailboxCommand } from "./mailbox.ts";
 import { runMemoryCommand } from "./memory-cli.ts";
 import { runMigrate } from "./migrate.ts";
@@ -591,6 +592,8 @@ export function main(
     return runImportCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "inbox")
     return runInboxCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "chat")
+    return runChatCommand(args.slice(1), { out, err });
   if (args[0] === "say" || args[0] === "thread" || args[0] === "mailbox")
     return runMailboxCommand(args[0], args.slice(1), {
       out,
