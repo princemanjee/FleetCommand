@@ -6,7 +6,8 @@
 import { T } from "./tokens.js";
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { theme, run, shared, setShared, exec, layout, settings, pickFiles } from "herdr";
+import { theme, run, shared, setShared, exec, layout, settings } from "herdr";
+import * as herdrApp from "herdr"; // pickFiles is read from the namespace: a Herdr without it leaves the paperclip saying so
 import {
   currentSlug, startAgent, loadProject, loadEvents, watchData, liveAgent, agentAvatar, fmtTime, hp, toast, iconButton, icon, iconEl,
   openTab, showCenter, clear, OK, BAD, colorFor, tile,
@@ -491,7 +492,8 @@ export class Chat {
   pickToAttach(cx) {
     cx.spawn(async (cx) => {
       let paths = null;
-      try { paths = await pickFiles({ prompt: "Attach", multiple: true }); } catch (e) { toast("Could not open the file picker", String(e?.message ?? e), "error"); }
+      if (typeof herdrApp.pickFiles !== "function") { toast("This Herdr has no file picker", "Drop the files on the chat instead, or update Herdr.", "info"); return; }
+      try { paths = await herdrApp.pickFiles({ prompt: "Attach", multiple: true }); } catch (e) { toast("Could not open the file picker", String(e?.message ?? e), "error"); }
       if (paths?.length) this.attachPaths(cx, paths);
     });
   }
