@@ -31,30 +31,33 @@ export function idOfPath(path) {
 }
 
 export const attachLine = (f) => `${ATTACH_TAG} ${f.name} (${fmtSize(f.size)}): ${f.path}`;
-// The words with one line per file after them; files alone make a message too.
+// The words, then one "[attached] ..." per file, all on one line (`fleetctl say` takes a single line; the words keep
+// its 500 characters and the files have room of their own, src/mailbox.ts checkText). Files alone make a message too.
 export function withAttachments(text, files) {
-  const words = String(text ?? "").trim();
-  const lines = (files ?? []).map(attachLine);
-  if (!lines.length) return words;
-  return words ? [words, "", ...lines].join("\n") : lines.join("\n");
+  const words = String(text ?? "").replace(/\s+/g, " ").trim();
+  return [words, ...(files ?? []).map(attachLine)].filter(Boolean).join(" ");
 }
 
-// A message's words and its files. Kept per text (bounded), so a draw of 400 lines parses none it has seen.
-const LINE_RX = /^\[attached\] (.+) \((\d+(?:\.\d+)? (?:B|KB|MB|GB))\): (.+)$/;
+// A message's words and its files. A path runs to the next " [attached] " or the end, so it may hold spaces
+// (C:\Users\Prince Manjee\...). Kept per text (bounded), so a draw of 400 lines parses none it has seen.
+const START_RX = /(^| )\[attached\] /;
+const FILE_RX = /\[attached\] (.+?) \((\d+(?:\.\d+)? (?:B|KB|MB|GB))\): (.+?)(?= \[attached\] |$)/g;
 const PARSED = new Map();
 export function splitAttachments(text) {
   const s = String(text ?? "");
   if (!s.includes(ATTACH_TAG)) return { text: s, files: [] };
   const kept = PARSED.get(s);
   if (kept) return kept;
-  const words = [];
-  const files = [];
-  for (const line of s.split(/\r?\n/)) {
-    const m = LINE_RX.exec(line.trim());
-    if (m) files.push({ name: m[1], size: m[2], path: m[3].trim(), id: idOfPath(m[3].trim()), image: isImageName(m[1]) });
-    else words.push(line);
+  const at = START_RX.exec(s);
+  let out = { text: s, files: [] };
+  if (at) {
+    const files = [];
+    for (const m of s.slice(at.index).matchAll(FILE_RX)) {
+      const path = m[3].trim();
+      files.push({ name: m[1], size: m[2], path, id: idOfPath(path), image: isImageName(m[1]) });
+    }
+    if (files.length) out = { text: s.slice(0, at.index).trim(), files };
   }
-  const out = { text: words.join("\n").trim(), files };
   if (PARSED.size > 2000) PARSED.clear();
   PARSED.set(s, out);
   return out;

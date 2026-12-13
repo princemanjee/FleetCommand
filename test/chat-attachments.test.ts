@@ -29,6 +29,7 @@ import type { HcTransport } from "../src/herdr/client.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
 import { childrenOf, walk } from "../src/screen-check-host.ts";
+import { checkText, MAX_ATTACHED_CHARS } from "../src/mailbox.ts";
 import { chatNudgeText } from "../src/supervisor.ts";
 import { getVersion } from "../src/version.ts";
 import {
@@ -266,7 +267,7 @@ describe("a file attached on one machine reaches the spacedock's machine (fleetc
   });
 });
 
-describe("the message format: one [attached] line per file", () => {
+describe("the message format: one [attached] part per file, on the line", () => {
   it("round-trips words and files, with Windows and POSIX paths", () => {
     const files = [
       {
@@ -284,10 +285,9 @@ describe("the message format: one [attached] line per file", () => {
     expect(text).toBe(
       [
         "Look at this",
-        "",
         "[attached] screenshot-20261213-011734.png (206 KB): C:\\Users\\princ\\.fleet\\chat-files\\20261213-011734-44c5d490\\screenshot-20261213-011734.png",
         "[attached] spec.md (900 B): /Users/m/.fleet/chat-files/20261213-011800-aabbccdd/spec.md",
-      ].join("\n"),
+      ].join(" "),
     );
     const back = att.splitAttachments(text);
     expect(back.text).toBe("Look at this");
@@ -310,6 +310,44 @@ describe("the message format: one [attached] line per file", () => {
       text: "no files here",
       files: [],
     });
+  });
+
+  it("reads a path with spaces, and leaves words that only mention [attached] alone", () => {
+    const text = att.withAttachments("two", [
+      {
+        name: "a b.png",
+        size: 10,
+        path: "C:\\Users\\Prince Manjee\\.fleet\\chat-files\\20261213-011734-44c5d490\\a b.png",
+      },
+      {
+        name: "c.txt",
+        size: 10,
+        path: "/home/p m/.fleet/chat-files/20261213-011734-44c5d490/c.txt",
+      },
+    ]);
+    expect(att.splitAttachments(text).files.map((f: Any) => f.path)).toEqual([
+      "C:\\Users\\Prince Manjee\\.fleet\\chat-files\\20261213-011734-44c5d490\\a b.png",
+      "/home/p m/.fleet/chat-files/20261213-011734-44c5d490/c.txt",
+    ]);
+    expect(att.splitAttachments("what does [attached] mean?").files).toEqual(
+      [],
+    );
+  });
+
+  it("fleetctl say takes the files after 500 characters of words, on one line", () => {
+    const words = "w".repeat(500);
+    const files = Array.from({ length: 10 }, (_, i) => ({
+      name: `screenshot-${i}.png`,
+      size: 3_000_000,
+      path: `C:\\Users\\princ\\Documents\\GitHub\\FleetCommand\\.fleet\\chat-files\\20261213-011734-44c5d490\\screenshot-${i}.png`,
+    }));
+    expect(() => checkText(att.withAttachments(words, files))).not.toThrow();
+    expect(() => checkText(`${words}w`)).toThrow("longer than 500 characters");
+    expect(() =>
+      checkText(
+        `${words} [attached] x (1 B): ${"p".repeat(MAX_ATTACHED_CHARS)}`,
+      ),
+    ).toThrow("attached files' paths");
   });
 
   it("the First Mate's nudge carries the paths and tells it to read them", () => {
@@ -438,7 +476,7 @@ describe("sending a message with files (the composer)", () => {
     expect(say).toBeDefined();
     expect(say.some((a) => a.includes("--fleet"))).toBe(false);
     expect(say).toContain(
-      `What is wrong here?\n\n[attached] shot.png (2 KB): ${STAGED.path}`,
+      `What is wrong here? [attached] shot.png (2 KB): ${STAGED.path}`,
     );
     expect(c.files).toEqual([]);
     expect(c.input.value()).toBe("");
