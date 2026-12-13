@@ -19,7 +19,11 @@ import {
   RUN_VALUE,
   runValue,
 } from "../src/watch-autostart.ts";
-import { ensureWatcher, runWatchCommand } from "../src/watch-cli.ts";
+import {
+  ENSURE_WAIT_MS,
+  ensureWatcher,
+  runWatchCommand,
+} from "../src/watch-cli.ts";
 import { watcherPaths } from "../src/watcher.ts";
 
 const HOME = join(tmpdir(), "t81-home");
@@ -189,6 +193,38 @@ describe("P8.SS1.SH1.T81: watch --ensure", () => {
       expect(r.ok).toBe(false);
       expect(asked).toBeGreaterThan(1);
       if (!r.ok) expect(r.problem).toContain("connect ENOENT");
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test("P4.SS1.SH1.T18: the wait is long (the core may open hours after login) and ends when a watcher starts meanwhile", async () => {
+    expect(ENSURE_WAIT_MS).toBeGreaterThanOrEqual(3_600_000);
+    const home = mkdtempSync(join(tmpdir(), "t18-ensure-"));
+    try {
+      const paths = watcherPaths(home);
+      let asked = 0;
+      const r = await ensureWatcher(home, {
+        waitMs: 60_000,
+        everyMs: 10,
+        connect: async () => {
+          asked++;
+          if (asked === 3) {
+            mkdirSync(paths.dir, { recursive: true });
+            writeFileSync(
+              paths.pid,
+              JSON.stringify({
+                pid: process.pid,
+                token: "t18",
+                started: new Date().toISOString(),
+              }),
+            );
+          }
+          throw new Error("no core");
+        },
+      });
+      expect(r).toMatchObject({ ok: true, pid: process.pid, started: false });
+      expect(asked).toBe(3);
     } finally {
       rmSync(home, { recursive: true, force: true });
     }

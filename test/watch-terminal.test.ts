@@ -4,7 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startWatcherTerminal } from "../src/watch-cli.ts";
+import { startWatcherTerminal, watcherTerminalName } from "../src/watch-cli.ts";
 import { acquireWatcher, watcherPaths } from "../src/watcher.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-wterm-")));
@@ -48,7 +48,8 @@ describe("startWatcherTerminal", () => {
     expect(run?.params.keep).toBe(true);
     expect(run?.params.no_parent).toBe(true);
     expect(run?.params.outlive_parent).toBe(true);
-    expect(run?.params.name).toBe("fleet-watcher");
+    expect(run?.params.name).toBe(watcherTerminalName());
+    expect(run?.params.name).toStartWith("fleet-watcher-");
     expect(run?.params.labels).toEqual({ "fleet.role": "watcher" });
   });
 
@@ -81,6 +82,68 @@ describe("startWatcherTerminal", () => {
       argv: ["fleetctl", "watch"],
       waitMs: 300,
     });
+    expect(r.ok).toBe(false);
+  });
+});
+
+describe("P4.SS1.SH1.T18: a name of its own per machine", () => {
+  test("the name is fleet-watcher-<machine>, safe for a terminal name", () => {
+    expect(watcherTerminalName("prince-desktop")).toBe(
+      "fleet-watcher-prince-desktop",
+    );
+    expect(watcherTerminalName("Princes-Mac-Studio.local")).toBe(
+      "fleet-watcher-princes-mac-studio",
+    );
+    expect(watcherTerminalName("ROG Laptop_1")).toBe(
+      "fleet-watcher-rog-laptop-1",
+    );
+    expect(watcherTerminalName("")).toBe("fleet-watcher-local");
+  });
+
+  test("another machine's watcher terminal (named, or addressed machine/t6) never counts as ours", async () => {
+    const home = join(base, "h-other");
+    const calls: string[] = [];
+    const c = {
+      call: async (method: string, params: Record<string, unknown>) => {
+        calls.push(method);
+        if (method === "terminal.list")
+          return {
+            terminals: [
+              { address: "prince-desktop/t6s", name: "fleet-watcher" },
+              { address: "t3", name: "fleet-watcher-someone-else" },
+            ],
+          };
+        if (method === "terminal.run") {
+          expect(params.name).toBe(watcherTerminalName());
+          void acquireWatcher(watcherPaths(home));
+          return { address: "t10" };
+        }
+        throw new Error(`unexpected ${method}`);
+      },
+    };
+    const r = await startWatcherTerminal(c as never, home, {
+      argv: ["fleetctl", "watch"],
+      waitMs: 5000,
+    });
+    expect(r).toMatchObject({ ok: true, started: true });
+  });
+
+  test("a local terminal that still has the old name counts as ours (no second one is opened)", async () => {
+    const home = join(base, "h-legacy");
+    const calls: string[] = [];
+    const c = {
+      call: async (method: string) => {
+        calls.push(method);
+        if (method === "terminal.list")
+          return { terminals: [{ address: "t4", name: "fleet-watcher" }] };
+        throw new Error(`unexpected ${method}`);
+      },
+    };
+    const r = await startWatcherTerminal(c as never, home, {
+      argv: ["fleetctl", "watch"],
+      waitMs: 300,
+    });
+    expect(calls).not.toContain("terminal.run");
     expect(r.ok).toBe(false);
   });
 });

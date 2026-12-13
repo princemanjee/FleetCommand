@@ -15,6 +15,7 @@ import {
   restartWatcherTerminal,
   shellWatchLine,
   watcherIsStale,
+  watcherTerminalName,
 } from "../src/watch-cli.ts";
 import {
   acquireWatcher,
@@ -126,7 +127,7 @@ describe("restartWatcherTerminal", () => {
       "terminal.rm",
       "terminal.run",
     ]);
-    expect(c.calls[2]?.params.name).toBe("fleet-watcher");
+    expect(c.calls[2]?.params.name).toBe(watcherTerminalName());
   });
 
   test("another machine's fleet-watcher terminal is never reused: a new one runs here", async () => {
