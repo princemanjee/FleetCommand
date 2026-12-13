@@ -21,6 +21,7 @@ const agentCtxOf = () => { const v = view(); return v.kind === "project" && v.ta
 import { taskPanel, openTaskPanel } from "./taskpanel.js";
 import { relTime, kbd } from "./ide.js";
 import { answeredLater, asksSomething, replyThread } from "./counts.js";
+import { traceSend, traceSaid, traceShown } from "./chattrace.js";
 
 // Quick answers to a question addressed to you (buttons + keys while the message list has the keyboard,
 // Mailbox-style): [key, label, color (null = muted), text sent].
@@ -100,6 +101,8 @@ export class Chat {
     // A scripted line for the First Mate (palette "first-mate-say:<text>", shared "mp.fmSay"); one kept from before
     // a restart is not sent again.
     this.fsAt = shared("mp.fmSay")?.at;
+    // A scripted team line (palette "chat-say:<text>", shared "mp.chatSay"); one kept from before a restart is not sent again.
+    this.csAt = shared("mp.chatSay")?.at;
     // Task detail panel (shared "mp.taskPanel"); only opens that happen after start expand the panel.
     this.tpProject = null;
     this.tpEvents = [];
@@ -451,22 +454,30 @@ export class Chat {
     });
   }
 
-  send(cx) {
-    const text = this.input.value().trim();
-    if (text && this.fmTo) { this.sendFirstMate(cx, text); return; }
+  // `scripted` (the palette's chat-say command): that text is sent as the composer sends it, and the owner's draft
+  // in the composer is left as it is.
+  send(cx, scripted = null) {
+    const text = scripted != null ? String(scripted).trim() : this.input.value().trim();
+    if (text && this.fmTo && scripted == null) { this.sendFirstMate(cx, text); return; }
     if (!text || !this.project) return;
+    const kept = this.draft;
     this.draft = text;
     // Team by default; exactly one @agent or a reply: a direct message (several @: a team message they answer).
     const to = this.target();
+    if (scripted != null) this.draft = kept;
     const task = this.replyTo && this.replyTo.from === to ? this.replyTo.task : null;
     if (!isEngineProject(this.project)) { this.sendDirect(cx, to, text); return; }
-    this.input.set_value("");
-    this.draft = "";
-    this.atShut = null;
+    if (scripted == null) {
+      this.input.set_value("");
+      this.draft = "";
+      this.atShut = null;
+    }
+    const tr = traceSend(text, to);
     cx.spawn(async (cx) => {
-      this.replyTo = null;
+      if (scripted == null) this.replyTo = null;
       const p = this.project;
       const r = await say(p.slug, to, text, task);
+      traceSaid(tr, r.ok);
       // A loose agent starts on the first message: the message becomes its first prompt.
       if (r.ok && p.loose && p.agents[0] && !liveAgent(p, p.agents[0].name)) startAgent(p, p.agents[0], text);
       if (!r.ok) toast("Message not sent", r.err, "error");
@@ -652,6 +663,12 @@ export class Chat {
   }
 
   render(cx) {
+    const t0 = Date.now();
+    const el = this.draw(cx);
+    traceShown(this.drawn ?? [], Date.now() - t0);
+    return el;
+  }
+  draw(cx) {
     this.pickFromTour();
     // Keyboard zone "chat" (F6 / "c" in the view, shortcuts.js): the task panel's composer when it is open, else the chat's.
     const fz = shared("mp.focus");
@@ -725,6 +742,14 @@ export class Chat {
       const text = String(fs.text ?? "").trim();
       if (text) this.sendFirstMate(cx, text, true);
     }
+    // "chat-say:<text>" (herdr-app do fleet-view.chat-say:…): a team line sent as the composer sends it, so a check
+    // can time what the owner's own lines take to show without typing into his window (task P4.SS1.SH1.T2).
+    const cs = shared("mp.chatSay");
+    if (cs && cs.at !== this.csAt && !this.fmTo && p) {
+      this.csAt = cs.at;
+      const text = String(cs.text ?? "").trim();
+      if (text) this.send(cx, text);
+    }
     if (tp?.slug && this.tpProject?.slug !== tp.slug && this.tpWanted !== tp.slug) { this.tpWanted = tp.slug; this.reload(cx); }
     // Hidden column (or sliding away / in): an empty panel; the mode decides (toolbar.js setChat).
     if (chatHidden()) return div().id("mp-chat").size_full().bg(t.surface).rounded(T.r.dialog).border_1().border_color(t.border);
@@ -734,6 +759,7 @@ export class Chat {
     const full = Boolean(this.fullOn);
     const read = (el) => (full ? el.w_full().max_w(READ_W) : el);
     const list = this.visible();
+    this.drawn = list;
     const live = Date.now() - this.lastAt < 60000 || (p && p.agents.some((a) => liveAgent(p, a.name)?.status === "working"));
     const at = Boolean(p) && this.atOpen();
     // Header pill for the conversation filter (agent or a pair); × shows everything again.
