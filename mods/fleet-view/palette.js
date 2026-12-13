@@ -124,6 +124,18 @@ export function runCommand(c) {
   // "map-zoom:<percent>" sets the agent map's zoom (60-260 %, the wheel's and the +/- buttons' range); the page is not changed.
   const mz = /^map-zoom:(\d+(?:\.\d+)?)$/.exec(String(c));
   if (mz) { setShared("mp.mapZoomReq", { zoom: Number(mz[1]) / 100, at: Date.now() }); return; }
+  // "access-flip:<spacedock>/<agent>/<machine>[/sudo]" opens that agent's page and flips its Access (or Sudo) switch for
+  // that machine once, as a click does, so a check can drive the real window (task P4.SS1.SH1.T6).
+  const af = /^access-flip[:=]([^/]+)\/([^/]+)\/([^/]+?)(?:\/(on|sudo))?$/.exec(String(c));
+  if (af) {
+    const slug = cachedSpacedock(af[1].trim())?.slug ?? af[1].trim();
+    const agent = af[2].trim();
+    setShared("mp.project", slug);
+    setShared("mp.view", { kind: "project", slug, tab: "agent", agent, via: "projects" });
+    showCenter("mp-view");
+    setShared("mp.accessCmd", { slug, agent, machine: af[3].trim(), kind: af[4] ?? "on", at: Date.now() });
+    return;
+  }
   // "chat-pick:<agent>" shows only that agent's conversation in the chat column, as clicking its name there does
   // ("chat-pick:all" shows everyone again), so a check can drive the real window (task P4.SS1.SH1.T15).
   const cp = /^chat-pick[:=](.+)$/.exec(String(c));
