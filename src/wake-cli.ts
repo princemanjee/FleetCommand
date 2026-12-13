@@ -2,6 +2,7 @@
 import { getFleetHome } from "./fleet-home.ts";
 import { createHcClient } from "./herdr/client.ts";
 import { connectHc } from "./herdr/transport.ts";
+import { taskIsDone } from "./stale.ts";
 import {
   deliverWakes,
   listPending,
@@ -37,7 +38,7 @@ export async function runWakeCommand(
   }
   if (sub === "hook" && args.length === 1) {
     // Claude Code passes the hook input on stdin; it is not needed, so it is left unread.
-    const text = stopHookOutput(paths);
+    const text = stopHookOutput(paths, (d, t) => taskIsDone(d, t));
     if (text !== "") o.out(text);
     return 0;
   }
@@ -47,7 +48,9 @@ export async function runWakeCommand(
       session = await connectHc();
       const client = createHcClient(session);
       await client.hello();
-      const r = await deliverWakes(client, paths);
+      const r = await deliverWakes(client, paths, {
+        closed: (d, t) => taskIsDone(d, t),
+      });
       o.out("delivered" in r ? `delivered ${r.delivered}` : `held: ${r.held}`);
       return 0;
     } catch (e) {

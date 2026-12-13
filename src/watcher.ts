@@ -56,6 +56,7 @@ import {
   DEFAULT_STALE_SCAN_MS,
   type StaleTracker,
   scanStale,
+  taskIsDone,
 } from "./stale.ts";
 import {
   CHAT_POLL_MS,
@@ -406,6 +407,7 @@ async function deliverQueued(
     await client.hello();
     const r = await deliverWakes(client, wakes, {
       idle,
+      closed: (dock, task) => taskIsDone(dock, task, homeOpt(o)),
       ...(o.wakeIdleMs === undefined ? {} : { idleMs: o.wakeIdleMs }),
     });
     if ("delivered" in r) o.log?.(`delivered ${r.delivered} wake(s)`);
@@ -417,6 +419,9 @@ async function deliverQueued(
     session?.close();
   }
 }
+
+const homeOpt = (o: WatchOptions): { fleetHome?: string } =>
+  o.fleetHome === undefined ? {} : { fleetHome: o.fleetHome };
 
 /** One screen scan for wedged Commanders; a core that cannot be reached is tried next time. */
 async function scanScreens(
@@ -432,6 +437,7 @@ async function scanScreens(
     await client.hello();
     const woken = await scanStale(client, tracker, wakes, {
       staleMs: o.staleMs ?? DEFAULT_STALE_MS,
+      closed: (dock, task) => taskIsDone(dock, task, homeOpt(o)),
     });
     if (woken.length > 0) o.log?.(`stale Commander(s): ${woken.join(", ")}`);
   } catch (e) {
