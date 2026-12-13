@@ -1,5 +1,6 @@
 // `fleetctl watch` (plan task 48): the command line over src/watcher.ts.
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { hostname } from "node:os";
 import { selfCommand } from "./self-command.ts";
 import { handleRecord } from "./alerts.ts";
@@ -131,8 +132,16 @@ export function watcherTerminalName(machine: string = hostname()): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
-  return `${LEGACY_WATCHER_TERMINAL_NAME}-${slug || "local"}`;
+  const room = TERMINAL_NAME_MAX - LEGACY_WATCHER_TERMINAL_NAME.length - 1;
+  if (slug.length <= room) return `${LEGACY_WATCHER_TERMINAL_NAME}-${slug || "local"}`;
+  // Too long for Herdr's 32-character limit: keep a readable head and add a short hash of the whole host name,
+  // so two long names sharing a head still differ.
+  const hash = createHash("sha1").update(slug).digest("hex").slice(0, 5);
+  const head = slug.slice(0, room - hash.length - 1).replace(/-+$/, "");
+  return `${LEGACY_WATCHER_TERMINAL_NAME}-${head}-${hash}`;
 }
+/** Herdr refuses a terminal name longer than this. */
+const TERMINAL_NAME_MAX = 32;
 export const WATCHER_ROLE_LABELS = { "fleet.role": "watcher" } as const;
 
 /**
