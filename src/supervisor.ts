@@ -1828,7 +1828,7 @@ export function chatNudgeText(target: {
   const said = target.text.replace(/\s+/g, " ").trim();
   const reply = `fleetctl say ${ADMIRAL} "<your answer>" --from ${n} --root "${target.dockPath}"`;
   // Files the Admiral attached (task P4.SS1.SH1.T21) were copied to this machine; each "[attached]" line names one.
-  const files = /(^|\n)\[attached\] /.test(target.text)
+  const files = /(^|\s)\[attached\] /.test(target.text)
     ? " The [attached] files are on this machine: read each at its path (pictures too) before you answer."
     : "";
   if (target.why === "mention")

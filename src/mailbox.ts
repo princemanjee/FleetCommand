@@ -61,13 +61,26 @@ export function checkAgent(name: string, what = "agent"): void {
   }
 }
 
+/**
+ * Files attached in the team chat (task P4.SS1.SH1.T21) follow the words on the same line, one
+ * `[attached] <name> (<size>): <path>` each. The words keep the line limit; the files have room of their own.
+ */
+export const MAX_ATTACHED_CHARS = 10 * 400;
+const ATTACHED_AT = /(^| )\[attached\] /;
+
 export function checkText(text: string): void {
   if (text.trim() === "") throw new MailboxError("the message text is empty");
   if (/[\r\n]/.test(text))
     throw new MailboxError("the message text must be a single line");
-  if (text.length > MAX_LINE)
+  const at = ATTACHED_AT.exec(text);
+  const words = at === null ? text : text.slice(0, at.index);
+  if (words.length > MAX_LINE)
     throw new MailboxError(
       `the message text is longer than ${MAX_LINE} characters`,
+    );
+  if (text.length - words.length > MAX_ATTACHED_CHARS)
+    throw new MailboxError(
+      `the attached files' paths are longer than ${MAX_ATTACHED_CHARS} characters`,
     );
 }
 
