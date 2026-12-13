@@ -40,7 +40,7 @@ import { usageCard as actUsageCard, KIND } from "./activityview.js";
 import { markManualStop, resetRestarts, supervisorStatusOf } from "./supervisor.js";
 import { openTaskPanel, taskPanelOpen, closeTaskPanel, isEpic, epicKids, epicPlanLabel } from "./taskpanel.js";
 import { openActions } from "./actions.js";
-import { agentsTab, agentsSummary, agentFacts, agentMachineAccess } from "./agentsview.js";
+import { agentsTab, agentsSummary, agentFacts, agentMachineAccess, saveAgentAccess, flipAccess } from "./agentsview.js";
 import { openAgentPage, tabsOf } from "./toolbar.js";
 import { planTab } from "./planview.js";
 import { activitySection, activityView, pinnedStale, projectRuns, runList, openProjectActivity } from "./projectactivity.js";
@@ -373,8 +373,8 @@ export class Workspace {
       return emptyLine(t, "mp-new-proj", "No spacedock yet.", ["Commission spacedock", () => openForm("project-new")]);
     }
     // Loose agents are projects of their own: their page (and its full Activity).
-    if (p.loose) return v.tab === "activity" ? activityView(this, t, p) : this.agentPage(t, p, p.agents[0]?.name ?? p.name);
-    if (v.tab === "agent" && v.agent) return this.agentPage(t, p, v.agent);
+    if (p.loose) return v.tab === "activity" ? activityView(this, t, p) : this.agentPage(t, p, p.agents[0]?.name ?? p.name, cx);
+    if (v.tab === "agent" && v.agent) return this.agentPage(t, p, v.agent, cx);
     switch (v.tab ?? "overview") {
       case "agents": return agentsTab(this, t, p);
       // Runs of every agent (Overview's "Open full activity", the explorer, the palette, a daily report).
@@ -580,7 +580,7 @@ export class Workspace {
   // One page for project agents and loose agents. Header (avatar, name, status, engine · role, project badge
   // or "loose", actions), one property strip (risk, auto-restart, model, machines, tokens, last active), then
   // full-width sections on one left edge: Now (task, action, queue), Machine access, Recent activity (runs).
-  agentPage(t, p, name) {
+  agentPage(t, p, name, cx) {
     const a = p.agents.find((x) => x.name === name);
     if (!a) return emptyLine(t, "mp-ag-gone", `${name} is not in ${p.name} any more.`, ["Open Agents", () => setShared("mp.view", { kind: "project", slug: p.slug, tab: "agents" })]);
     const f = agentFacts(this, p, a);
@@ -594,10 +594,23 @@ export class Workspace {
       this.accessFor = accessKey;
       this.agentAccess = agentMachineAccess(p, a, live, this.machines);
     }
+    // A scripted switch flip (palette access-flip:<spacedock>/<agent>/<machine>[/sudo]) runs once, as a click does.
+    const ac = shared("mp.accessCmd");
+    // cx comes from projectView (render); without it the flip waits for a render that has one.
+    const flipNow = cx && ac && ac.at !== this.acAt && ac.slug === p.slug && ac.agent === name && Date.now() - ac.at < 60000;
+    if (flipNow) this.acAt = ac.at;
     const saveAccess = (cx) => {
       if (!isEngineProject(p)) { toast("Machine access: not available here", engineRefusal(p, p.name), "info"); return; }
       if (demo()) { toast("Machine access changed on screen", "Demo mode: nothing was sent.", "success"); return; }
-      if (!p.loose) return this.act(cx, ["agent", "set", name], { p: p.slug, ...accessArgs(this.agentAccess) });
+      if (!p.loose) {
+        const args = { p: p.slug, ...accessArgs(this.agentAccess) };
+        cx.spawn(async (cx) => {
+          const r = await saveAgentAccess(name, args);
+          if (!r.ok) toast(r.refused ? "Not available for this project" : "Could not update access", r.err || "The engine gave no reason.", r.refused ? "info" : "error");
+          this.reload(cx);
+        });
+        return;
+      }
       const acc = this.agentAccess;
       const on = Object.keys(acc).filter((m) => acc[m].on);
       cx.spawn(async (cx) => {
@@ -608,6 +621,10 @@ export class Workspace {
         this.reload(cx);
       });
     };
+    if (flipNow) {
+      if (flipAccess(this.agentAccess, ac.machine, ac.kind)) saveAccess(cx);
+      else toast(`No ${ac.machine} on ${name}'s Machine access`, `It lists: ${Object.keys(this.agentAccess ?? {}).join(", ") || "none"}.`, "info");
+    }
 
     // ---- header
     const badge = p.loose

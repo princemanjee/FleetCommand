@@ -584,7 +584,7 @@ export function parseEngineResult(r, { json: expectJson = false, command } = {})
 //   worktree diff <id>         berth diff <id> --repo <path>
 //   worktree merge <id>        berth merge <id> --repo <path>
 //   project attach|detach <m>  spacedock attach|detach <m> --spacedock <path>
-//   agent set|rm               the roster is fleet-wide: no spacedock option
+//   agent set|rm|join          the roster is fleet-wide: no spacedock option
 //   secret share|unshare       --with <agent>: one call for each agent of the spacedock
 //   say <text>                 say <to> <text> --from <name> --root <path>; no --task
 //   usage                      --repo <path>
@@ -609,7 +609,7 @@ export function toFleetctlCalls(positional, options = {}, resolve = cachedSpaced
   if (a === "vm" && b === "rm" && pos.length === 3) return [{ positional: ["sector", "rm", pos[2]], options: { ...opts, yes: true } }];
   const decision = a === "approve" || a === "reject";
   const scoped = (a === "task" && ["start", "block", "done", "set", "rm", "note", "assign", "handoff"].includes(b))
-    || (a === "agent" && (b === "set" || b === "rm"))
+    || (a === "agent" && (b === "set" || b === "rm" || b === "join"))
     || (a === "secret" && (b === "share" || b === "unshare"))
     || (a === "say" && pos.length === 2)
     || a === "approve" || a === "reject"
@@ -1983,6 +1983,10 @@ export function withTerminals(agentList, fleet, spacedock, own) {
     const j = tab ? out.findIndex((a) => !a.address && !a.term && a.name === tab) : -1;
     if (j >= 0) { out[j] = { ...out[j], term: t, machine: out[j].machine ?? t.machine ?? null }; continue; }
     const a = terminalAgent(t);
+    // A roster row of the same name with no terminal of its own is this agent (task P4.SS1.SH1.T6: a terminal-only
+    // agent joins the roster on its first Machine access change and must stay one live row, not "Stopped" plus a copy).
+    const k = out.findIndex((x) => !x.address && !x.term && !x.commander && x.name === a.name);
+    if (k >= 0) { out[k] = { ...a, ...out[k], term: t, machine: out[k].machine ?? t.machine ?? null }; continue; }
     if (out.some((x) => x.name === a.name)) a.name = `${a.name} (${t.address})`;
     out.push(a);
   }
@@ -1992,9 +1996,15 @@ export function withTerminals(agentList, fleet, spacedock, own) {
 // snapshot does not name. P1.SS2.SH1.T12: the PC's First Mate, listed in the Mac's Agents explorer, opened on
 // "first-mate is not in FleetCommand any more" and "Stopped" for a minute or two, until the PC's snapshot named it.
 export function withListed(agentList, listed) {
-  const out = arr(agentList);
+  const out = arr(agentList).map((a) => a);
   const has = (a) => out.some((x) => (x.term && String(x.term.address) === String(a.term.address)) || x.name === a.name);
-  return [...out, ...arr(listed).filter((a) => a?.term && !isWatcher(a) && !terminalGone(a.term) && !has(a))];
+  const live = arr(listed).filter((a) => a?.term && !isWatcher(a) && !terminalGone(a.term));
+  // A roster row (no terminal) named as a listed live terminal is that agent: it gets the terminal (P4.SS1.SH1.T6).
+  for (const a of live) {
+    const k = out.findIndex((x) => !x.term && !x.address && !x.commander && x.name === a.name);
+    if (k >= 0) out[k] = { ...a, ...out[k], term: a.term, machine: out[k].machine ?? a.machine ?? a.term.machine ?? null };
+  }
+  return [...out, ...live.filter((a) => !has(a))];
 }
 export const LOOSE_PREFIX = "loose-";
 export const looseSlugOf = (address) => `${LOOSE_PREFIX}${String(address).replace(/[^A-Za-z0-9]+/g, "-")}`;
@@ -3511,9 +3521,19 @@ export function ago(iso) {
 export const termAction = (live) => (live?.address
   ? (live.remote || String(live.address).includes("/") ? { name: "terminal.peek", args: { terminal: live.address } } : { name: "agent.focus", args: { terminal: live.address } })
   : undefined);
+// Task P4.SS1.SH1.T6: the same toast again while the first is still on screen is dropped, so repeated identical
+// failures show one toast, not a stack of six ("That did not work / unknown option --machines").
+export const TOAST_MS = 5000;
+const TOASTS = (globalThis.__fvToasts ??= new Map());
 export function toast(title, body, level = "info", opts = {}) {
+  const now = opts?.now ?? Date.now();
+  const key = `${level}\n${title}\n${body ?? ""}`;
+  for (const [k, at] of TOASTS) if (now - at >= TOAST_MS) TOASTS.delete(k);
+  if (TOASTS.has(key)) return false;
+  TOASTS.set(key, now);
   const action = opts?.action ?? termAction(opts?.live);
-  notify({ title, body, level, timeout: 5000, ...(action ? { action } : {}) });
+  notify({ title, body, level, timeout: TOAST_MS, ...(action ? { action } : {}) });
+  return true;
 }
 export function vmHealth(st) {
   if (!st) return ["Checking", "#9aa3ad"];
