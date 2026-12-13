@@ -945,9 +945,12 @@ describe("fleet-view: talk to the First Mate from any screen", () => {
       events,
       tab: "chat",
     });
+    // The owner's own line to the team is a line to the First Mate when it answers the team (no lead), so it stays
+    // in this conversation (task P4.SS1.SH1.T2); the Commander's task line does not.
     expect(list.map((e: { text: string }) => e.text)).toEqual([
       "what is running?",
       "Three Commanders.",
+      "team note",
     ]);
     const { readFileSync } = await import("node:fs");
     const chat = readFileSync(joinPath(p, modDir, "chat.js"), "utf8");

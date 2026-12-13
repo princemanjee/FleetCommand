@@ -13,6 +13,7 @@ import {
   measure, leadOf, mentionsOf, tourSizes, scrollY, listProjects, selectProject, view, say,
   isEngineProject, sendToAgent, logLocalChat, localChat, keepCenter, firstMateMessage, FIRST_MATE, liveFirstMate,
   screenContext, showFirstMate, noFirstMate, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
+  sentLine, withSent,
 } from "./lib.js";
 import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout } from "./toolbar.js";
 
@@ -229,6 +230,7 @@ export class Chat {
       const grew = events.length - this.events.length;
       if (grew > 0 && !switched) { this.lastAt = Date.now(); if (isCollapsed(RIGHT)) this.unread += grew; }
       this.events = events;
+      this.sent = withSent(events, this.sent).left;
       if (grew || switched) this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
       const tp = shared("mp.taskPanel");
       if (tp?.slug) {
@@ -365,13 +367,20 @@ export class Chat {
     // Talking to a First Mate (header button): what you said to it this session, and its answers and the
     // messages to it in the open spacedock's chat (task P8.SS1.SH1.T34: with no project open the panel showed the
     // project picker instead).
+    // A line the owner has just sent shows at once, before the ledger read has it (task P4.SS1.SH1.T2).
+    const events = withSent(this.events, this.sent).events;
     if (this.fmTo) {
       const n = this.fmTo.name;
       const mine = localChat(`fm:${n}`);
-      const led = this.events.filter((e) => e.type === "message" && (e.from === n || e.to === n || e.from === FIRST_MATE || e.to === FIRST_MATE));
+      // The owner's lines to the team are lines to the First Mate when it is who answers the team (no lead on the
+      // roster, src/supervisor.ts teamAnswerer), so they are in this conversation, in order with its answers (task
+      // P4.SS1.SH1.T2: on the PC the Fleet Admiral's team lines never showed here while its answers to them did).
+      const answerer = leadOf(this.project) ?? FIRST_MATE;
+      const toIt = answerer === FIRST_MATE || answerer === n;
+      const led = events.filter((e) => e.type === "message" && (e.from === n || e.to === n || e.from === FIRST_MATE || e.to === FIRST_MATE || (toIt && adminTeamLine(e))));
       return [...mine, ...led].sort((a, b) => String(a.ts).localeCompare(String(b.ts))).slice(-SHOW);
     }
-    let list = this.events;
+    let list = events;
     // A fleetctl approval request (ledger approval.ask) is a question to you like any message (task P8.SS1.SH1.T10:
     // the chat showed "No messages yet" over two asks, so its Approve / Reject never appeared).
     if (this.tab === "chat") list = list.filter((e) => e.type === "message" || e.type === "task" || e.type === "approval");
@@ -472,15 +481,35 @@ export class Chat {
       this.draft = "";
       this.atShut = null;
     }
-    const tr = traceSend(text, to);
-    cx.spawn(async (cx) => {
-      if (scripted == null) this.replyTo = null;
-      const p = this.project;
-      const r = await say(p.slug, to, text, task);
-      traceSaid(tr, r.ok);
+    if (scripted == null) this.replyTo = null;
+    const p = this.project;
+    this.sayNow(cx, to, text, task, undefined, scripted != null, (r) => {
       // A loose agent starts on the first message: the message becomes its first prompt.
       if (r.ok && p.loose && p.agents[0] && !liveAgent(p, p.agents[0].name)) startAgent(p, p.agents[0], text);
-      if (!r.ok) toast("Message not sent", r.err, "error");
+    });
+  }
+  // One line from the owner to `to`: drawn at once (in this frame), written with `fleetctl say` at once, and the
+  // ledger read straight after, without waiting for a new snapshot of the spacedock (task P4.SS1.SH1.T2). A failed
+  // send stays on screen marked "Not delivered", with the toast. `inRender`: called while the chat draws (the
+  // palette's chat-say), where cx.notify() is not allowed and the frame being drawn shows the line anyway.
+  sayNow(cx, to, text, task, thread, inRender = false, after = null) {
+    const p = this.project;
+    const tr = traceSend(text, to);
+    const line = sentLine(this.events, to, text, task);
+    this.sent = [...(this.sent ?? []), line].slice(-20);
+    this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
+    if (!inRender) cx.notify();
+    cx.spawn(async (cx) => {
+      const r = await say(p.slug, to, text, task, undefined, undefined, thread);
+      traceSaid(tr, r.ok);
+      after?.(r);
+      if (!r.ok) { line.failed = r.err || "fleetctl say failed"; toast("Message not sent", r.err, "error"); }
+      else if (this.project?.slug === p.slug) {
+        const events = await loadEvents(p.slug);
+        if (this.project?.slug === p.slug && events.length >= this.events.length) { this.events = events; this.sent = withSent(events, this.sent).left; }
+      }
+      this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
+      cx.notify();
       this.reload(cx);
     });
   }
@@ -624,11 +653,7 @@ export class Chat {
   sendTo(cx, to, text, task, thread) {
     if (!this.project) return;
     if (!isEngineProject(this.project)) { this.sendDirect(cx, to, text); return; }
-    cx.spawn(async (cx) => {
-      const r = await say(this.project.slug, to, text, task, undefined, undefined, thread);
-      if (!r.ok) toast("Message not sent", r.err, "error");
-      this.reload(cx);
-    });
+    this.sayNow(cx, to, text, task, thread);
   }
 
   // No project open: a compact list of projects to open (each one's chat appears once it is open).
@@ -745,7 +770,7 @@ export class Chat {
     // "chat-say:<text>" (herdr-app do fleet-view.chat-say:…): a team line sent as the composer sends it, so a check
     // can time what the owner's own lines take to show without typing into his window (task P4.SS1.SH1.T2).
     const cs = shared("mp.chatSay");
-    if (cs && cs.at !== this.csAt && !this.fmTo && p) {
+    if (cs && cs.at !== this.csAt && p) {
       this.csAt = cs.at;
       const text = String(cs.text ?? "").trim();
       if (text) this.send(cx, text);
