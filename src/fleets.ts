@@ -8,6 +8,7 @@
 
 import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
+import { chatCarryCalls } from "./chat-files.ts";
 import {
   defaultFleetSettings,
   getFleetHome,
@@ -15,11 +16,10 @@ import {
   readFleetSettings,
   writeFleetSettings,
 } from "./fleet-home.ts";
-import { chatCarryCalls } from "./chat-files.ts";
+import { HcRpcError } from "./herdr/client.ts";
 import { runLeftovers, runMoveHome } from "./move-home.ts";
 import { normalizePath, type Platform } from "./paths.ts";
 import { projectsRoot } from "./portable-path.ts";
-import { HcRpcError } from "./herdr/client.ts";
 import {
   execLineOnSector,
   execOnSector,
@@ -559,8 +559,9 @@ export async function runInFleet(
     carried.args.includes("-")
       ? (o.readStdin ?? (() => new Uint8Array(readFileSync(0))))()
       : undefined;
-  const calls =
-    chat?.calls ?? [{ args: carried.args, input: carried.input ?? relayedPart }];
+  const calls = chat?.calls ?? [
+    { args: carried.args, input: carried.input ?? relayedPart },
+  ];
   const mine = o.version ?? getVersion();
   const program = remoteProgram(o.env ?? process.env);
   const seconds = o.commandTimeout ?? 600;

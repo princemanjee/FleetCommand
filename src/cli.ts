@@ -1,5 +1,4 @@
 #!/usr/bin/env bun
-import { installFleetCa } from "./starfleet-tls.ts";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { runAdmiralCommand } from "./admiral-cli.ts";
@@ -9,6 +8,7 @@ import { runApprovalCommand } from "./approvals.ts";
 import { runAssimilationCommand } from "./assimilation-cli.ts";
 import { runScreenAssimilations } from "./assimilations.ts";
 import { berthMain } from "./berth-cli.ts";
+import { runSandboxCommand } from "./berth-sandbox.ts";
 import { runBoardCommand } from "./board-cli.ts";
 import { runBriefCommand } from "./brief.ts";
 import { runBugCommand } from "./bugs-cli.ts";
@@ -20,6 +20,7 @@ import {
   charterWarnings,
   loadCharter,
 } from "./charter.ts";
+import { runChatCommand } from "./chat-files.ts";
 import {
   cachedStraysFor,
   findStrayClones,
@@ -30,7 +31,6 @@ import {
   sameFolder,
 } from "./clones.ts";
 import { runColorsCommand } from "./colors.ts";
-import { runSandboxCommand } from "./berth-sandbox.ts";
 import { CommissionError, commission } from "./commission.ts";
 import { runConsolidateCommand } from "./consolidate.ts";
 import {
@@ -40,7 +40,6 @@ import {
 } from "./decision-options.ts";
 import { runDecommissionCommand } from "./decommission.ts";
 import { runDevEntry } from "./dev-entry.ts";
-import { selfCommand } from "./self-command.ts";
 import { runDispatchCommand } from "./dispatch-cli.ts";
 import { runDoctorCommand } from "./doctor.ts";
 import { runEventsCommand } from "./events-cli.ts";
@@ -63,8 +62,8 @@ import { runImportCommand } from "./import-firstmate.ts";
 import { runInboxCommand } from "./inbox.ts";
 import { makeIconHooks, runIconCommand } from "./insignia-cli.ts";
 import { herdrHomeDir, runInstallCommand } from "./install.ts";
+import { runLandCommand } from "./land-cli.ts";
 import { LedgerError } from "./ledger.ts";
-import { runChatCommand } from "./chat-files.ts";
 import { runMailboxCommand } from "./mailbox.ts";
 import { runMemoryCommand } from "./memory-cli.ts";
 import { runMigrate } from "./migrate.ts";
@@ -81,13 +80,13 @@ import { ReportError, report } from "./report.ts";
 import { runReportQuery } from "./report-cli.ts";
 import { runRosterCommand } from "./roster.ts";
 import { runRouteCommand } from "./route.ts";
+import { runScreenCheck } from "./screen-check.ts";
 import {
   hcRemote,
   runRemoteSnapshotCommand,
   runScreenFleet,
   spacedockTerminals,
 } from "./screen-fleet.ts";
-import { runScreenCheck } from "./screen-check.ts";
 import { runScreenCommand } from "./screen-helpers.ts";
 import { runScreenSnapshot } from "./screen-snapshot.ts";
 import {
@@ -97,26 +96,27 @@ import {
 } from "./secret-run.ts";
 import { runSecretCommand } from "./secret-store.ts";
 import { hereMachine, runExecCommand, runSectorCommand } from "./sector.ts";
+import { selfCommand } from "./self-command.ts";
 import { runShipCommand } from "./ship-cli.ts";
 import { runShipsLogCommand } from "./ships-log.ts";
 import { runSkillsLint } from "./skills-lint.ts";
 import { runSpendCommand } from "./spend.ts";
 import { runSpendPanelCommand } from "./spend-panel.ts";
-import { runWasteCommand } from "./waste.ts";
+import { installFleetCa } from "./starfleet-tls.ts";
 import { runStatusCommand, writeStatusFile } from "./status.ts";
 import { MEMORY_COMMANDS, runTeamMemoryCommand } from "./team-memory.ts";
 import { runTeardownCommand } from "./teardown-cli.ts";
-import { runLandCommand } from "./land-cli.ts";
 import { runTopologyCommand } from "./topology.ts";
 import { installedFleetctl, runUpgradeCommand } from "./upgrade.ts";
 import { getVersion } from "./version.ts";
-import { switchWindow } from "./window-layout.ts";
 import { runWakeCommand } from "./wake-cli.ts";
+import { runWasteCommand } from "./waste.ts";
 import {
   ensureWatcher,
   restartStaleWatcher,
   runWatchCommand,
 } from "./watch-cli.ts";
+import { switchWindow } from "./window-layout.ts";
 
 export const HELP_LINES: readonly string[] = [
   "Usage: fleetctl <command> [options]",
@@ -592,8 +592,7 @@ export function main(
     return runImportCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "inbox")
     return runInboxCommand(args.slice(1), { out, err, home: homedir() });
-  if (args[0] === "chat")
-    return runChatCommand(args.slice(1), { out, err });
+  if (args[0] === "chat") return runChatCommand(args.slice(1), { out, err });
   if (args[0] === "say" || args[0] === "thread" || args[0] === "mailbox")
     return runMailboxCommand(args[0], args.slice(1), {
       out,
