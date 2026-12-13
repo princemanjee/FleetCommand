@@ -3511,9 +3511,19 @@ export function ago(iso) {
 export const termAction = (live) => (live?.address
   ? (live.remote || String(live.address).includes("/") ? { name: "terminal.peek", args: { terminal: live.address } } : { name: "agent.focus", args: { terminal: live.address } })
   : undefined);
+// Task P4.SS1.SH1.T6: the same toast again while the first is still on screen is dropped, so repeated identical
+// failures show one toast, not a stack of six ("That did not work / unknown option --machines").
+export const TOAST_MS = 5000;
+const TOASTS = (globalThis.__fvToasts ??= new Map());
 export function toast(title, body, level = "info", opts = {}) {
+  const now = opts?.now ?? Date.now();
+  const key = `${level}\n${title}\n${body ?? ""}`;
+  for (const [k, at] of TOASTS) if (now - at >= TOAST_MS) TOASTS.delete(k);
+  if (TOASTS.has(key)) return false;
+  TOASTS.set(key, now);
   const action = opts?.action ?? termAction(opts?.live);
-  notify({ title, body, level, timeout: 5000, ...(action ? { action } : {}) });
+  notify({ title, body, level, timeout: TOAST_MS, ...(action ? { action } : {}) });
+  return true;
 }
 export function vmHealth(st) {
   if (!st) return ["Checking", "#9aa3ad"];
