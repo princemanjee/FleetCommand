@@ -6,7 +6,7 @@
 import { T } from "./tokens.js";
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { theme, run, shared, setShared, exec, layout, settings } from "herdr";
+import { theme, run, shared, setShared, exec, layout, settings, appHome } from "herdr";
 import * as herdrApp from "herdr"; // pickFiles is read from the namespace: a Herdr without it leaves the paperclip saying so
 import {
   currentSlug, startAgent, loadProject, loadEvents, watchData, liveAgent, agentAvatar, fmtTime, hp, toast, iconButton, icon, iconEl,
@@ -14,10 +14,10 @@ import {
   measure, leadOf, mentionsOf, tourSizes, scrollY, listProjects, selectProject, view, say,
   isEngineProject, sendToAgent, logLocalChat, localChat, keepCenter, firstMateMessage, FIRST_MATE, liveFirstMate,
   screenContext, showFirstMate, noFirstMate, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
-  sentLine, withSent, fleetHome, cachedSpacedock, parseSpacedockSlug, isLocalFleet,
+  sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet,
 } from "./lib.js";
 import * as fs from "./safefs.js";
-import { stageFiles, stagePaste, deliverFiles, splitAttachments, withAttachments, localCopy, fmtSize, MAX_FILES } from "./attachments.js";
+import { stageFiles, stagePaste, deliverFiles, splitAttachments, withAttachments, thumbRel, fmtSize, MAX_FILES } from "./attachments.js";
 import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout } from "./toolbar.js";
 
 // The agent whose page is open (project agents; a loose agent's chat is its own anyway), or null.
@@ -479,7 +479,7 @@ export class Chat {
     const room = MAX_FILES - this.files.length;
     if (got.files.length > room) toast("Too many files", `A message takes ${MAX_FILES} files; ${got.files.length - Math.max(0, room)} were left out.`, "info");
     this.files = [...this.files, ...got.files.slice(0, Math.max(0, room))];
-    for (const f of got.files) if (f.image) this.thumbs.set(f.path, true);
+    for (const f of got.files) { const rel = thumbRel(f); if (rel) this.thumbs.set(rel, true); }
     if (got.errors.length) toast(got.errors.length === 1 ? "File not attached" : `${got.errors.length} files not attached`, got.errors.join("\n"), "error");
     try { this.input.focus(); } catch {}
     cx.notify();
@@ -537,17 +537,19 @@ export class Chat {
       cx.notify();
     });
   }
-  // Whether this machine has the picture a message names (its own path, or the staged copy), checked once per file.
+  // The picture's thumbnail when this machine kept one (<app home>/chat-thumbs, made when it was staged here), checked
+  // once per file; a picture attached elsewhere shows its name and size only.
   thumbOf(f) {
-    if (!f.image) return null;
-    const local = f.path.startsWith(fleetHome()) ? f.path : localCopy(f, fleetHome());
-    if (!local) return null;
-    const ok = this.thumbs.get(local);
+    const rel = thumbRel(f);
+    if (!rel) return null;
+    const ok = this.thumbs.get(rel);
     if (ok === undefined) {
-      this.thumbs.set(local, false);
-      fs.exists(local).then((y) => { if (y) { this.thumbs.set(local, true); this.wantDraw = true; } }, () => {});
+      this.thumbs.set(rel, false);
+      let abs = null;
+      try { abs = `${String(appHome()).replace(/\\/g, "/")}/${rel}`; } catch {}
+      if (abs) fs.exists(abs).then((y) => { if (y) { this.thumbs.set(rel, true); this.wantDraw = true; } }, () => {});
     }
-    return ok ? local : null;
+    return ok ? rel : null;
   }
   // A file in a message or staged: the picture (when this machine has it) or a file icon, its name and size.
   fileChip(t, id, f, onRemove = null) {

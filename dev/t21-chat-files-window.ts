@@ -113,7 +113,9 @@ try {
   console.log(
     `\nledger line (from ${say?.data?.from} to ${say?.data?.to}):\n${text}\n`,
   );
-  for (const m of text.matchAll(/^\[attached\] .+ \(.+\): (.+)$/gm))
+  for (const m of text.matchAll(
+    /\[attached\] .+? \(\d[^)]*\): (.+?)(?= \[attached\] |$)/g,
+  ))
     console.log(
       `${existsSync(m[1] as string) ? "present" : "MISSING"}: ${m[1]}`,
     );

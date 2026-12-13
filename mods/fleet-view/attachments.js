@@ -6,6 +6,7 @@
 //   [attached] <name> (<size>): <path on the spacedock's machine>
 // so the First Mate (or any agent) reads the file at that path; the chat draws those lines as chips and thumbnails.
 // Nothing here logs a file's contents: only its name, size and path.
+import { appHome } from "herdr";
 import { execFleetctl } from "./lib.js";
 
 export const ATTACH_TAG = "[attached]";
@@ -63,13 +64,11 @@ export function splitAttachments(text) {
   return out;
 }
 
-// This machine's copy of an attached file, for its thumbnail: the path itself when it is under this fleet home, or
-// the staged copy of the same id and name.
-export function localCopy(file, fleetHome) {
-  const home = String(fleetHome ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
-  if (!home || !file?.id) return null;
-  return `${home}/chat-files/${file.id}/${file.name}`;
-}
+// Herdr draws a picture only from its own folder (image() resolves against the app's home), so staging keeps a copy of
+// each picture under <app home>/chat-thumbs/<id>/<name>, and the chat draws it by that relative path.
+export const THUMBS = "chat-thumbs";
+export const thumbRel = (f) => (f?.id && f?.image ? `${THUMBS}/${f.id}/${f.name}` : null);
+const thumbArgs = () => { try { const h = appHome(); return h ? ["--thumbs", `${String(h).replace(/\\/g, "/")}/${THUMBS}`] : []; } catch { return []; } };
 
 const firstLine = (s) => String(s ?? "").trim().split(/\r?\n/)[0].replace(/^fleetctl chat: /, "");
 const parseFiles = (out) => {
@@ -86,7 +85,7 @@ export async function stageFiles(paths, run = execFleetctl) {
   const errors = [];
   for (const p of paths ?? []) {
     let r;
-    try { r = await run(["chat", "attach", String(p), "--json"], { timeout: 60000, urgent: true }); } catch (e) { r = { code: 1, stderr: String(e?.message ?? e) }; }
+    try { r = await run(["chat", "attach", String(p), ...thumbArgs(), "--json"], { timeout: 60000, urgent: true }); } catch (e) { r = { code: 1, stderr: String(e?.message ?? e) }; }
     if (r?.code === 0) files.push(...parseFiles(r.stdout));
     else errors.push(firstLine(r?.stderr) || `${baseName(p)} could not be attached`);
   }
@@ -96,7 +95,7 @@ export async function stageFiles(paths, run = execFleetctl) {
 // Stages the clipboard's picture (Ctrl+V / Cmd+V with a picture, no text).
 export async function stagePaste(run = execFleetctl) {
   let r;
-  try { r = await run(["chat", "paste", "--json"], { timeout: 30000, urgent: true }); } catch (e) { r = { code: 1, stderr: String(e?.message ?? e) }; }
+  try { r = await run(["chat", "paste", ...thumbArgs(), "--json"], { timeout: 30000, urgent: true }); } catch (e) { r = { code: 1, stderr: String(e?.message ?? e) }; }
   if (r?.code === 0) return { files: parseFiles(r.stdout), errors: [] };
   return { files: [], errors: [firstLine(r?.stderr) || "The clipboard holds no picture."] };
 }
