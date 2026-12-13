@@ -132,6 +132,11 @@ export function runCommand(c) {
   // @agent it names), so a check can time the owner's own lines without typing into the window (task P4.SS1.SH1.T2).
   const cy = /^chat-say[:=]([\s\S]+)$/.exec(String(c));
   if (cy) { setShared("mp.chatSay", { text: cy[1], at: Date.now() }); return; }
+  // "chat-attach:<path>[|<path>...]", "chat-paste" and "chat-send:<text>" attach files, paste the clipboard's picture,
+  // and send the words with what is attached, as the paperclip, Ctrl+V and Enter do in the chat's composer, so a check
+  // can prove attachments in the real window without the pointer (task P4.SS1.SH1.T21).
+  const ca = /^chat-(attach|paste|send)(?:[:=]([\s\S]*))?$/.exec(String(c));
+  if (ca) { setShared("mp.chatFiles", { op: ca[1], arg: ca[2] ?? "", at: Date.now() }); return; }
   // "first-mate-say:<text>": the First Mate conversation opens (as the header button opens it) and the text is sent
   // from it with the screen on show, so a check can prove what arrives without typing into the window (P1.SS2.SH1.T6).
   const fs = /^first-mate-say[:=]([\s\S]+)$/.exec(String(c));
