@@ -31,6 +31,12 @@ import {
 } from "./assimilation.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { PlanError } from "./plan-store.ts";
+import {
+  classifyArtifact,
+  findReaTool,
+  reaAnalysesFor,
+  reaToolLines,
+} from "./rea-tool.ts";
 
 export const ASSIMILATION_USAGE = [
   "Usage: fleetctl assimilation new --species <path>@<sector> [--species ...] --understand <text> [--outcome <text>] (--project <name> | --new-project <name>) [--json]",
@@ -39,6 +45,7 @@ export const ASSIMILATION_USAGE = [
   "       fleetctl assimilation scan-choice <id> <species> continue|retry|drop [--model <model>]",
   "       fleetctl assimilation build <id>",
   "       fleetctl assimilation stop <id>",
+  "       fleetctl assimilation tools [--json] [<path>...]",
 ];
 
 export interface StartResult {
@@ -229,6 +236,26 @@ export async function runAssimilationCommand(
         if (p.flags.has("json")) io.out(JSON.stringify(items));
         else if (items.length === 0) io.out("no Assimilations");
         else for (const i of items) io.out(listLine(i));
+        return 0;
+      }
+      case "tools": {
+        const p = parse(rest, [], ["json"]);
+        const tool = findReaTool();
+        const offers = p.positional.map((path) => ({
+          path,
+          kind: classifyArtifact(path),
+          analyses: reaAnalysesFor(path),
+        }));
+        if (p.flags.has("json")) {
+          io.out(JSON.stringify({ tool, offers }));
+          return 0;
+        }
+        for (const l of reaToolLines(tool)) io.out(l);
+        for (const o of offers) {
+          io.out(`${o.path}  (${o.kind})`);
+          for (const a of o.analyses)
+            io.out(`  ${a.id}: ${a.what}\n    ${a.command}`);
+        }
         return 0;
       }
       case "show": {

@@ -38,6 +38,7 @@ process.env.FLEETCTL_NO_WINDOW_SWITCH ??= "1";
 process.env.FLEETCTL_NO_SIGNING_CHECK ??= "1";
 // `fleetctl doctor` run through main() never looks at the real core, PATH, Herdr app or watcher (review fix 08).
 process.env.FLEETCTL_NO_ESSENTIALS_CHECK ??= "1";
+process.env.FLEETCTL_NO_REA_TOOL ??= "1";
 // `fleetctl doctor` never asks GitHub where Pages serves from in a test (task P2.SS1.SH1.T42).
 process.env.FLEETCTL_NO_PAGES_CHECK ??= "1";
 // P2.SS1.SH1.T57: `fleetctl task accept` never lands (merge, push, teardown) unless a test passes its own steps.
