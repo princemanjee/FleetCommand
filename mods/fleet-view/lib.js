@@ -1048,10 +1048,42 @@ export function sayArgs(slug, to, text, task, from, thread) {
 }
 // Send one message from the human, in the spacedock `slug` (a task's id is kept on the message as its task;
 // an answer names the message it answers as its thread).
-export function say(slug, to, text, task, timeout, from, thread) {
+// The owner is waiting on it (task P4.SS1.SH1.T2): it starts at once beside whatever runs, as Record decision does,
+// never queued behind the screens' reads. On the PC two `screen fleet` reads of 20 to 50 s held both slots, and the
+// Fleet Admiral's line waited behind them before it was even written.
+export async function say(slug, to, text, task, timeout, from, thread) {
   const [positional, options] = sayArgs(slug, to, text, task, from, thread);
   const fleet = cachedSpacedock(slug)?.fleet ?? parseSpacedockSlug(slug).fleet;
-  return fleetctlFor(fleet, positional, options, timeout);
+  const prefix = isLocalFleet(fleet) ? [] : ["--fleet", String(fleet)];
+  forgetReads(); RC.changed++; storeChanged();
+  const r = await runFleetctlNow([...prefix, ...positional], options, timeout ?? URGENT_TIMEOUT, undefined, true);
+  forgetReads(); storeChanged();
+  return r;
+}
+// A line the owner sent in the team chat is drawn at once, in the frame of the press, and kept on the screen until
+// the ledger read shows it (task P4.SS1.SH1.T2: it showed only once `fleetctl say` had queued for a slot and a new
+// snapshot of the spacedock had been read, many seconds later, or for another machine's spacedock its next snapshot).
+// `before`: how many lines with the same words to the same reader the ledger read held at the press, so a line
+// sent twice is kept until the second copy is read.
+export const sameSent = (e, s) => e?.type === "message" && e.from === HUMAN_NAME && String(e.to || "all") === String(s.to || "all")
+  && String(e.text ?? "").trim() === String(s.text ?? "").trim();
+export function sentLine(events, to, text, task = null, now = Date.now()) {
+  const line = { type: "message", from: HUMAN_NAME, to: String(to || "all"), text: String(text), task: task ?? null, ts: new Date(now).toISOString(), sentAt: now, pending: true };
+  return { ...line, before: arr(events).filter((e) => sameSent(e, line)).length };
+}
+// The ledger's lines with the sent lines it does not show yet, each in order of time; `left`: those still kept
+// (a line whose send failed stays, marked, until it is sent again).
+export function withSent(events, sent) {
+  const ev = arr(events);
+  const left = arr(sent).filter((s) => s.failed || ev.filter((e) => sameSent(e, s)).length <= (s.before ?? 0));
+  if (!left.length) return { events: ev, left };
+  const out = [...ev];
+  for (const s of left) {
+    let i = out.length;
+    while (i > 0 && String(out[i - 1].ts) > String(s.ts)) i--;
+    out.splice(i, 0, s);
+  }
+  return { events: out, left };
 }
 
 // ------------------------------------------------------------ data

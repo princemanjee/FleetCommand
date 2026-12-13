@@ -128,6 +128,10 @@ export function runCommand(c) {
   // ("chat-pick:all" shows everyone again), so a check can drive the real window (task P4.SS1.SH1.T15).
   const cp = /^chat-pick[:=](.+)$/.exec(String(c));
   if (cp) { const n = cp[1].trim(); setShared("mp.chatPick", { name: n === "all" ? null : n, at: Date.now() }); return; }
+  // "chat-say:<text>": the text is sent in the team chat as the composer sends it (to the team, or to the one
+  // @agent it names), so a check can time the owner's own lines without typing into the window (task P4.SS1.SH1.T2).
+  const cy = /^chat-say[:=]([\s\S]+)$/.exec(String(c));
+  if (cy) { setShared("mp.chatSay", { text: cy[1], at: Date.now() }); return; }
   // "first-mate-say:<text>": the First Mate conversation opens (as the header button opens it) and the text is sent
   // from it with the screen on show, so a check can prove what arrives without typing into the window (P1.SS2.SH1.T6).
   const fs = /^first-mate-say[:=]([\s\S]+)$/.exec(String(c));
