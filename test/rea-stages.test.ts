@@ -158,6 +158,7 @@ test("doctor's REA lines include the missing skills", () => {
     problems: [],
     programs: [],
     skills: reaSkillStatus(plugin([])),
+    tool: null,
   } as unknown as ReaStatus;
   expect(reaLines(st).join("\n")).toContain(REA_SKILLS_PLUGIN);
 });
