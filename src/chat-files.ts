@@ -121,7 +121,10 @@ export function attachFiles(
     // Two files of the same name in one attach keep both.
     let name = safeName(basename(p));
     for (let n = 2; used.has(name.toLowerCase()); n++)
-      name = safeName(basename(p)).replace(/(\.[^.]*)?$/, (ext) => `-${n}${ext}`);
+      name = safeName(basename(p)).replace(
+        /(\.[^.]*)?$/,
+        (ext) => `-${n}${ext}`,
+      );
     used.add(name.toLowerCase());
     const to = target(o.fleetHome, id, name);
     writeFileSync(to, readFileSync(p));
@@ -135,7 +138,13 @@ export function attachFiles(
  */
 export function receiveFile(
   bytes: Uint8Array,
-  o: { fleetHome: string; id: string; name: string; part?: number; of?: number },
+  o: {
+    fleetHome: string;
+    id: string;
+    name: string;
+    part?: number;
+    of?: number;
+  },
 ): ChatFile {
   const part = o.part ?? 1;
   const of = o.of ?? 1;
@@ -163,7 +172,11 @@ export type ClipboardReader = (
 /** The clipboard's picture as a PNG at `to`, by the system's own tools. */
 export const readClipboardImage: ClipboardReader = (to, platform) => {
   const run = (cmd: string, args: string[]) =>
-    spawnSync(cmd, args, { encoding: "utf8", timeout: 20_000, windowsHide: true });
+    spawnSync(cmd, args, {
+      encoding: "utf8",
+      timeout: 20_000,
+      windowsHide: true,
+    });
   if (platform === "darwin") {
     const script = [
       "try",
@@ -177,7 +190,10 @@ export const readClipboardImage: ClipboardReader = (to, platform) => {
       "close access f",
       'return "ok"',
     ];
-    const r = run("osascript", script.flatMap((l) => ["-e", l]));
+    const r = run(
+      "osascript",
+      script.flatMap((l) => ["-e", l]),
+    );
     return r.stdout?.trim() === "ok" ? { ok: true } : { ok: false };
   }
   if (platform === "win32") {
@@ -188,7 +204,13 @@ export const readClipboardImage: ClipboardReader = (to, platform) => {
       `$i.Save('${to.replace(/'/g, "''")}', [System.Drawing.Imaging.ImageFormat]::Png)`,
       "'ok'",
     ].join("; ");
-    const r = run("powershell.exe", ["-NoProfile", "-STA", "-NonInteractive", "-Command", ps]);
+    const r = run("powershell.exe", [
+      "-NoProfile",
+      "-STA",
+      "-NonInteractive",
+      "-Command",
+      ps,
+    ]);
     return r.stdout?.trim() === "ok" ? { ok: true } : { ok: false };
   }
   // Linux: Wayland first, then X.
@@ -216,16 +238,25 @@ export function pasteImage(o: {
   const id = newChatFileId(now);
   const stamp = id.slice(0, 15);
   const to = target(o.fleetHome, id, `screenshot-${stamp}.png`);
-  const got = (o.read ?? readClipboardImage)(to, o.platform ?? process.platform);
+  const got = (o.read ?? readClipboardImage)(
+    to,
+    o.platform ?? process.platform,
+  );
   const size = existsSync(to) ? statSync(to).size : 0;
   if (!got.ok || size === 0) {
-    rmSync(join(chatFilesDir(o.fleetHome), id), { recursive: true, force: true });
+    rmSync(join(chatFilesDir(o.fleetHome), id), {
+      recursive: true,
+      force: true,
+    });
     throw new ChatFileError(
       `the clipboard holds no picture${got.why ? ` (${got.why})` : ""}`,
     );
   }
   if (size > CHAT_FILE_MAX) {
-    rmSync(join(chatFilesDir(o.fleetHome), id), { recursive: true, force: true });
+    rmSync(join(chatFilesDir(o.fleetHome), id), {
+      recursive: true,
+      force: true,
+    });
     throw new ChatFileError(tooBig("The pasted picture", size));
   }
   return described(id, to, size);
@@ -237,7 +268,10 @@ export function pasteImage(o: {
  */
 export function chatCarryCalls(
   args: string[],
-): { calls: { args: string[]; input: Uint8Array }[] } | { error: string } | null {
+):
+  | { calls: { args: string[]; input: Uint8Array }[] }
+  | { error: string }
+  | null {
   if (args[0] !== "chat" || args[1] !== "attach") return null;
   const rest = args.slice(2);
   if (rest.includes("-")) return null; // already a carried part
@@ -257,7 +291,8 @@ export function chatCarryCalls(
   try {
     const st = statSync(file);
     if (st.isDirectory()) return { error: `${basename(file)} is a folder` };
-    if (st.size > CHAT_FILE_MAX) return { error: tooBig(basename(file), st.size) };
+    if (st.size > CHAT_FILE_MAX)
+      return { error: tooBig(basename(file), st.size) };
     bytes = readFileSync(file);
   } catch {
     return { error: `no such file: ${file}` };
@@ -268,8 +303,23 @@ export function chatCarryCalls(
   const calls = [];
   for (let k = 0; k < of; k++)
     calls.push({
-      args: ["chat", "attach", "-", "--name", safeName(basename(file)), "--id", useId, "--part", String(k + 1), "--of", String(of), "--json"],
-      input: new Uint8Array(bytes.subarray(k * CARRY_CHUNK, (k + 1) * CARRY_CHUNK)),
+      args: [
+        "chat",
+        "attach",
+        "-",
+        "--name",
+        safeName(basename(file)),
+        "--id",
+        useId,
+        "--part",
+        String(k + 1),
+        "--of",
+        String(of),
+        "--json",
+      ],
+      input: new Uint8Array(
+        bytes.subarray(k * CARRY_CHUNK, (k + 1) * CARRY_CHUNK),
+      ),
     });
   return { calls };
 }
@@ -291,12 +341,17 @@ export function runChatCommand(args: string[], o: ChatCommandOptions): number {
   const json = args.includes("--json");
   const show = (files: ChatFile[]) => {
     if (json) o.out(JSON.stringify(files, null, 2));
-    else for (const f of files) o.out(`attached ${f.name} (${fmtSize(f.size)}): ${f.path}`);
+    else
+      for (const f of files)
+        o.out(`attached ${f.name} (${fmtSize(f.size)}): ${f.path}`);
   };
   try {
     if (args[0] === "paste") {
-      if (args.slice(1).some((a) => a !== "--json")) throw new ChatFileError(CHAT_USAGE[2] as string);
-      show([pasteImage({ fleetHome, platform: o.platform, read: o.readClipboard })]);
+      if (args.slice(1).some((a) => a !== "--json"))
+        throw new ChatFileError(CHAT_USAGE[2] as string);
+      show([
+        pasteImage({ fleetHome, platform: o.platform, read: o.readClipboard }),
+      ]);
       return 0;
     }
     if (args[0] !== "attach") {
@@ -313,15 +368,18 @@ export function runChatCommand(args: string[], o: ChatCommandOptions): number {
       if (a === "-") fromStdin = true;
       else if (["--id", "--name", "--part", "--of"].includes(a)) {
         const v = rest[++i];
-        if (v === undefined || v.startsWith("--")) throw new ChatFileError(`${a} needs a value`);
+        if (v === undefined || v.startsWith("--"))
+          throw new ChatFileError(`${a} needs a value`);
         flags.set(a, v);
-      } else if (a.startsWith("--")) throw new ChatFileError(`unknown option ${a}`);
+      } else if (a.startsWith("--"))
+        throw new ChatFileError(`unknown option ${a}`);
       else files.push(a);
     }
     if (fromStdin) {
       const name = flags.get("--name");
       const id = flags.get("--id");
-      if (!name || !id || files.length > 0) throw new ChatFileError(CHAT_USAGE[1] as string);
+      if (!name || !id || files.length > 0)
+        throw new ChatFileError(CHAT_USAGE[1] as string);
       const f = receiveFile((o.stdin ?? readStdin)(), {
         fleetHome,
         id,

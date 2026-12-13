@@ -1,0 +1,114 @@
+// Files attached to a team chat message (task P4.SS1.SH1.T21).
+// The composer stages each file with `fleetctl chat attach <path>` (a pasted picture: `fleetctl chat paste`), which
+// copies it under <fleet home>/chat-files/<id>/<name> on this machine. On send, a spacedock on another machine gets
+// the file with `fleetctl --fleet <machine> chat attach <copy> --id <id>`, which writes it into that machine's fleet
+// home and answers with the path there. The message carries one line per file:
+//   [attached] <name> (<size>): <path on the spacedock's machine>
+// so the First Mate (or any agent) reads the file at that path; the chat draws those lines as chips and thumbnails.
+// Nothing here logs a file's contents: only its name, size and path.
+import { execFleetctl } from "./lib.js";
+
+export const ATTACH_TAG = "[attached]";
+export const CHAT_FILE_MAX = 10 * 1024 * 1024; // as src/chat-files.ts
+export const MAX_FILES = 10; // one message
+const IMAGE_RX = /\.(png|jpe?g|gif|webp|bmp|svg|tiff?|heic)$/i;
+export const isImageName = (name) => IMAGE_RX.test(String(name ?? ""));
+const ID_RX = /^[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$/;
+
+export function fmtSize(n) {
+  n = Number(n) || 0;
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+const baseName = (p) => String(p ?? "").split(/[\\/]/).filter(Boolean).pop() ?? "";
+// The attachment id is the folder the file sits in (<fleet home>/chat-files/<id>/<name>).
+export function idOfPath(path) {
+  const parts = String(path ?? "").split(/[\\/]/).filter(Boolean);
+  const id = parts[parts.length - 2] ?? "";
+  return ID_RX.test(id) ? id : null;
+}
+
+export const attachLine = (f) => `${ATTACH_TAG} ${f.name} (${fmtSize(f.size)}): ${f.path}`;
+// The words with one line per file after them; files alone make a message too.
+export function withAttachments(text, files) {
+  const words = String(text ?? "").trim();
+  const lines = (files ?? []).map(attachLine);
+  return [words, ...(words && lines.length ? [""] : []), ...lines].join("\n");
+}
+
+// A message's words and its files. Kept per text (bounded), so a draw of 400 lines parses none it has seen.
+const LINE_RX = /^\[attached\] (.+) \((\d+(?:\.\d+)? (?:B|KB|MB|GB))\): (.+)$/;
+const PARSED = new Map();
+export function splitAttachments(text) {
+  const s = String(text ?? "");
+  if (!s.includes(ATTACH_TAG)) return { text: s, files: [] };
+  const kept = PARSED.get(s);
+  if (kept) return kept;
+  const words = [];
+  const files = [];
+  for (const line of s.split(/\r?\n/)) {
+    const m = LINE_RX.exec(line.trim());
+    if (m) files.push({ name: m[1], size: m[2], path: m[3].trim(), id: idOfPath(m[3].trim()), image: isImageName(m[1]) });
+    else words.push(line);
+  }
+  const out = { text: words.join("\n").trim(), files };
+  if (PARSED.size > 2000) PARSED.clear();
+  PARSED.set(s, out);
+  return out;
+}
+
+// This machine's copy of an attached file, for its thumbnail: the path itself when it is under this fleet home, or
+// the staged copy of the same id and name.
+export function localCopy(file, fleetHome) {
+  const home = String(fleetHome ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+  if (!home || !file?.id) return null;
+  return `${home}/chat-files/${file.id}/${file.name}`;
+}
+
+const firstLine = (s) => String(s ?? "").trim().split(/\r?\n/)[0].replace(/^fleetctl chat: /, "");
+const parseFiles = (out) => {
+  try {
+    const v = JSON.parse(String(out ?? "").replace(/^﻿/, ""));
+    return Array.isArray(v) ? v : [];
+  } catch { return []; }
+};
+
+// Stages files from this machine (the picker or a drop). Each file is staged on its own, so one refused file (too big,
+// a folder) does not keep the others out: { files, errors }.
+export async function stageFiles(paths, run = execFleetctl) {
+  const files = [];
+  const errors = [];
+  for (const p of paths ?? []) {
+    let r;
+    try { r = await run(["chat", "attach", String(p), "--json"], { timeout: 60000, urgent: true }); } catch (e) { r = { code: 1, stderr: String(e?.message ?? e) }; }
+    if (r?.code === 0) files.push(...parseFiles(r.stdout));
+    else errors.push(firstLine(r?.stderr) || `${baseName(p)} could not be attached`);
+  }
+  return { files, errors };
+}
+
+// Stages the clipboard's picture (Ctrl+V / Cmd+V with a picture, no text).
+export async function stagePaste(run = execFleetctl) {
+  let r;
+  try { r = await run(["chat", "paste", "--json"], { timeout: 30000, urgent: true }); } catch (e) { r = { code: 1, stderr: String(e?.message ?? e) }; }
+  if (r?.code === 0) return { files: parseFiles(r.stdout), errors: [] };
+  return { files: [], errors: [firstLine(r?.stderr) || "The clipboard holds no picture."] };
+}
+
+// The staged files as the spacedock's machine has them: the same files on this machine, or carried to `fleet` (one
+// call per file; the answer names the path there). { files, error }.
+export async function deliverFiles(staged, fleet, run = execFleetctl) {
+  if (!fleet || fleet === "local") return { files: staged, error: null };
+  const out = [];
+  for (const f of staged) {
+    let r;
+    const args = ["--fleet", String(fleet), "chat", "attach", String(f.path), ...(f.id ? ["--id", String(f.id)] : []), "--json"];
+    try { r = await run(args, { timeout: 180000, urgent: true }); } catch (e) { r = { code: 1, stderr: String(e?.message ?? e) }; }
+    const got = r?.code === 0 ? parseFiles(r.stdout)[0] : null;
+    if (!got?.path) return { files: out, error: `${f.name} did not reach ${fleet}: ${firstLine(r?.stderr) || "no answer"}` };
+    out.push({ ...f, path: got.path, size: got.size ?? f.size });
+  }
+  return { files: out, error: null };
+}

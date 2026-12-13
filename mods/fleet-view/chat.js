@@ -4,17 +4,19 @@
 // On an agent page it is that agent's chat (filtered to it, messages go to it).
 // Automatic message nudges run in `fleetctl watch` (src/supervisor.ts), not on a screen timer.
 import { T } from "./tokens.js";
-import { div, svg } from "gpui-kit";
+import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { theme, run, shared, setShared, exec, layout, settings } from "herdr";
+import { theme, run, shared, setShared, exec, layout, settings, pickFiles } from "herdr";
 import {
   currentSlug, startAgent, loadProject, loadEvents, watchData, liveAgent, agentAvatar, fmtTime, hp, toast, iconButton, icon, iconEl,
   openTab, showCenter, clear, OK, BAD, colorFor, tile,
   measure, leadOf, mentionsOf, tourSizes, scrollY, listProjects, selectProject, view, say,
   isEngineProject, sendToAgent, logLocalChat, localChat, keepCenter, firstMateMessage, FIRST_MATE, liveFirstMate,
   screenContext, showFirstMate, noFirstMate, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
-  sentLine, withSent,
+  sentLine, withSent, fleetHome, cachedSpacedock, parseSpacedockSlug, isLocalFleet,
 } from "./lib.js";
+import * as fs from "./safefs.js";
+import { stageFiles, stagePaste, deliverFiles, splitAttachments, withAttachments, localCopy, fmtSize, MAX_FILES } from "./attachments.js";
 import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout } from "./toolbar.js";
 
 // The agent whose page is open (project agents; a loose agent's chat is its own anyway), or null.
@@ -84,7 +86,11 @@ export class Chat {
       });
       // Draft text drives the @ autocomplete and the "who answers" hint under the composer.
       box.on("change", (_e, cx) => { const v = box.value(); if (v !== this.draft) this.atIdx = 0; this.draft = v; cx.notify(); });
+      // Ctrl+V / Cmd+V with a picture and no text on the clipboard: the picture is attached (task P4.SS1.SH1.T21).
+      box.on("paste_other", (_e, cx) => this.pasteImage(cx));
     }
+    this.files = []; // staged attachments: { id, name, size, path, image } on this machine
+    this.thumbs = new Map(); // a file's local copy -> whether it is there (thumbnails of sent pictures)
     this.draft = "";
     this.atIdx = 0;
     this.atShut = null; // draft at which Esc closed the popup (it reopens once the draft changes)
@@ -463,10 +469,112 @@ export class Chat {
     });
   }
 
+  // ------------------------------------------------------------ attachments (task P4.SS1.SH1.T21)
+  // Files are staged on this machine at once (a copy under <fleet home>/chat-files), shown as chips above the composer,
+  // and go with the next message. A refused file (too big, a folder) is said in a toast; the others are kept.
+  addStaged(cx, got) {
+    const room = MAX_FILES - this.files.length;
+    if (got.files.length > room) toast("Too many files", `A message takes ${MAX_FILES} files; ${got.files.length - Math.max(0, room)} were left out.`, "info");
+    this.files = [...this.files, ...got.files.slice(0, Math.max(0, room))];
+    for (const f of got.files) if (f.image) this.thumbs.set(f.path, true);
+    if (got.errors.length) toast(got.errors.length === 1 ? "File not attached" : `${got.errors.length} files not attached`, got.errors.join("\n"), "error");
+    try { this.input.focus(); } catch {}
+    cx.notify();
+  }
+  attachPaths(cx, paths) {
+    const list = (paths ?? []).map(String).filter(Boolean);
+    if (!list.length || (!this.project && !this.fmTo)) return;
+    this.staging = (this.staging ?? 0) + 1;
+    cx.notify();
+    cx.spawn(async (cx) => { const got = await stageFiles(list); this.staging--; this.addStaged(cx, got); });
+  }
+  pickToAttach(cx) {
+    cx.spawn(async (cx) => {
+      let paths = null;
+      try { paths = await pickFiles({ prompt: "Attach", multiple: true }); } catch (e) { toast("Could not open the file picker", String(e?.message ?? e), "error"); }
+      if (paths?.length) this.attachPaths(cx, paths);
+    });
+  }
+  pasteImage(cx) {
+    if (!this.project && !this.fmTo) return;
+    this.staging = (this.staging ?? 0) + 1;
+    cx.notify();
+    cx.spawn(async (cx) => { const got = await stagePaste(); this.staging--; this.addStaged(cx, got); });
+  }
+  // The machine that holds what this message goes to: the First Mate's, or the open spacedock's.
+  fileFleet() {
+    if (this.fmTo) return this.fmTo.machine || null;
+    const slug = this.project?.slug;
+    if (!slug) return null;
+    const fleet = cachedSpacedock(slug)?.fleet ?? parseSpacedockSlug(slug).fleet;
+    return isLocalFleet(fleet) ? null : fleet;
+  }
+  // Takes the staged files, carries them to the machine the message goes to, and hands the message's text (the words
+  // with one "[attached] name (size): path" line per file) to `go`. A file that does not arrive keeps all of them
+  // staged and the words in the composer.
+  sendWithFiles(cx, text, go) {
+    const files = this.files;
+    const fleet = this.fileFleet();
+    this.files = [];
+    this.sendingFiles = files.length;
+    this.input.set_value(""); this.draft = ""; this.atShut = null;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const got = await deliverFiles(files, fleet);
+      this.sendingFiles = 0;
+      if (got.error) {
+        toast("Message not sent", got.error, "error");
+        this.files = [...files, ...this.files];
+        if (!this.input.value().trim() && text) { this.input.set_value(text); this.draft = text; }
+        cx.notify();
+        return;
+      }
+      go(withAttachments(text, got.files), cx);
+      cx.notify();
+    });
+  }
+  // Whether this machine has the picture a message names (its own path, or the staged copy), checked once per file.
+  thumbOf(f) {
+    if (!f.image) return null;
+    const local = f.path.startsWith(fleetHome()) ? f.path : localCopy(f, fleetHome());
+    if (!local) return null;
+    const ok = this.thumbs.get(local);
+    if (ok === undefined) {
+      this.thumbs.set(local, false);
+      fs.exists(local).then((y) => { if (y) { this.thumbs.set(local, true); this.wantDraw = true; } }, () => {});
+    }
+    return ok ? local : null;
+  }
+  // A file in a message or staged: the picture (when this machine has it) or a file icon, its name and size.
+  fileChip(t, id, f, onRemove = null) {
+    const pic = this.thumbOf(f);
+    const size = typeof f.size === "number" ? fmtSize(f.size) : f.size;
+    return v_flex().id(id).flex_none().max_w(200).gap(2).p(4).rounded(T.r.ctrl).border_1().border_color(t.border).bg(t.background)
+      .tooltip(f.path)
+      .when(Boolean(pic), (el) => el.child(div().w(160).h(100).rounded(T.r.ctrl).overflow_hidden().bg(t.raised).child(image(pic).size_full())))
+      .child(h_flex().gap(6).items_center().min_w(0)
+        .child(iconEl(f.image ? "eye" : "file-text", t.dim, 12))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.foreground).child(f.name))
+        .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(size))
+        .when(Boolean(onRemove), (el) => el.child(iconButton(t, `${id}-x`, "x", onRemove, `Remove ${f.name}`, { size: 18 }))));
+  }
+
   // `scripted` (the palette's chat-say command): that text is sent as the composer sends it, and the owner's draft
   // in the composer is left as it is.
   send(cx, scripted = null) {
     const text = scripted != null ? String(scripted).trim() : this.input.value().trim();
+    if (this.sendingFiles) return; // the last message's files are still on their way
+    // Staged files go with the composer's message (a scripted line leaves them staged).
+    if (scripted == null && this.files?.length && (this.fmTo || this.project)) {
+      if (this.fmTo) { this.sendWithFiles(cx, text, (full, cx) => this.sendFirstMate(cx, full, true)); return; }
+      if (!isEngineProject(this.project)) { toast("Files go to a FleetCommand team", "This project's agents are reached by typing into their terminals; attach files in a FleetCommand project's chat.", "info"); return; }
+      this.draft = text;
+      const to = this.target();
+      const task = this.replyTo && this.replyTo.from === to ? this.replyTo.task : null;
+      this.replyTo = null;
+      this.sendWithFiles(cx, text, (full, cx) => this.sayNow(cx, to, full, task, undefined, false));
+      return;
+    }
     if (text && this.fmTo && scripted == null) { this.sendFirstMate(cx, text); return; }
     if (!text || !this.project) return;
     const kept = this.draft;
@@ -538,6 +646,7 @@ export class Chat {
         .child(div().flex_none().child(relTime(t, `mp-c-ts-${i}`, e.ts, { text: fmtTime(e.ts) })));
     }
     const grouped = prev && prev.type === "message" && prev.from === e.from && prev.to === e.to && new Date(e.ts) - new Date(prev.ts) < GROUP_MS;
+    const att = splitAttachments(e.text);
     const mine = e.from === "ty";
     const direct = e.to && e.to !== "all";
     const live = mine ? null : liveAgent(p, e.from);
@@ -586,7 +695,10 @@ export class Chat {
             .child(`→ ${e.to === "ty" ? "you" : e.to}`)))
           .when(Boolean(e.task), (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child(`#${e.task}`)))
           .child(relTime(t, `mp-c-ts-${i}`, e.ts, { text: fmtTime(e.ts) }))))
-        .child(wrapText(false).text_size(T.text.xs).line_height(`${T.lh.sm}px`).text_color(t.foreground).child(e.text))
+        .when(Boolean(att.text), (el) => el.child(wrapText(false).text_size(T.text.xs).line_height(`${T.lh.sm}px`).text_color(t.foreground).child(att.text)))
+        // Attached files: a thumbnail for a picture this machine has, else name and size (task P4.SS1.SH1.T21).
+        .when(att.files.length > 0, (el) => el.child(h_flex().flex_wrap().gap(6).pt(2)
+          .children(att.files.map((f, k) => this.fileChip(t, `mp-c-f-${i}-${k}`, f)))))
         // A line to a First Mate: waiting (queued for its turn), then delivered (P1.SS2.SH1.T19).
         .when(Boolean(sent), (el) => { const st = sent; return el.child(div().id(`mp-c-st-${i}`).text_size(T.text.xs).whitespace_normal()
           .text_color(st.kind === "failed" ? BAD : st.kind === "delivered" ? t.dim : t.accent).opacity(st.kind === "delivered" ? 0.8 : 1).child(st.text)); })
@@ -688,6 +800,7 @@ export class Chat {
   }
 
   render(cx) {
+    if (this.wantDraw) { this.wantDraw = false; cx.timer.after(1, (cx) => cx.notify()); }
     const t0 = Date.now();
     const el = this.draw(cx);
     traceShown(this.drawn ?? [], Date.now() - t0);
@@ -802,6 +915,8 @@ export class Chat {
       .on_size_change((size, cx) => { measure("chat")(size); if (Math.abs((this.w ?? 0) - size.width) > 6) { this.w = size.width; cx.notify(); } })
       // A click anywhere in the panel makes "chat" the last keyboard zone (an overlay closing gives it back).
       .on_mouse_down("left", () => { globalThis.__fvZone = "chat"; })
+      // Files dropped anywhere on the chat are attached to the next message (task P4.SS1.SH1.T21).
+      .on_drop((ev, cx) => this.attachPaths(cx, ev?.paths))
       // One simple header: collapse, full width, "Chat", the project.
       .child(h_flex().flex_none().px(12).pt(12).pb(12).gap(8).items_center().border_b_1().border_color(t.border)
         .child(iconButton(t, "mp-chat-collapse", "chevron-right", (_e, cx) => this.collapse(cx), "Collapse panel"))
@@ -827,6 +942,10 @@ export class Chat {
         .when(Boolean(this.replyTo), (el) => el.child(h_flex().h(28).pl(8).pr(4).gap(8).items_center().border_l_2().border_color(t.accent)
           .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.muted).child(`Replying to ${this.replyTo.from}: ${this.replyTo.text}`))
           .child(iconButton(t, "mp-reply-x", "x", (_e, cx) => { this.replyTo = null; cx.notify(); }, "Cancel reply", { size: 20 }))))
+        // Staged files, each with its ×; they go with the next message.
+        .when((this.files?.length ?? 0) > 0 || Boolean(this.staging) || Boolean(this.sendingFiles), (el) => el.child(h_flex().id("mp-chat-files").w_full().flex_wrap().gap(6)
+          .children((this.files ?? []).map((f, k) => this.fileChip(t, `mp-chat-file-${k}`, f, (_e, cx) => { this.files = this.files.filter((x) => x !== f); cx.notify(); })))
+          .when(Boolean(this.staging) || Boolean(this.sendingFiles), (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child(this.sendingFiles ? `Sending ${this.sendingFiles === 1 ? "the file" : `${this.sendingFiles} files`}…` : "Attaching…")))))
         // Composer; "@par" opens the agent popup above it (keys: see init).
         .child(div().relative().w_full()
           .when(at, (el) => el.child(this.atPopup(t)))
@@ -840,6 +959,7 @@ export class Chat {
               .on_action("mp_at_close", (_e, cx) => { this.atShut = this.draft; cx.notify(); })
               .on_key_down((e, cx) => this.atKey(e, cx)))
             .child(Input.new(this.input).flex_1().h(28).text_size(T.text.xs).text_color(t.foreground))
+            .child(iconButton(t, "mp-chat-attach", "paperclip", (_e, cx) => this.pickToAttach(cx), `Attach files (or drop them here, or paste a picture); up to ${fmtSize(10 * 1024 * 1024)} each`, { size: 24 }))
             .child(h_flex().id("mp-chat-send").flex_none().size(24).rounded(T.r.ctrl).bg(t.accent).tooltip("Send (Enter)").items_center().justify_center().cursor_pointer()
               .hover((s) => s.opacity(0.9)).on_click((_e, cx) => this.send(cx))
               .child(svg(icon("send")).size(T.icon.row).text_color(t.accent_foreground)))))
