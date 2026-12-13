@@ -64,6 +64,25 @@ export function agentFacts(ws, p, a) {
 // Machine access entries for an agent page. A FleetCommand spacedock carries p.machines = [] even though it lives
 // on its fleet's machine and its agents run on a real machine; derive the access map from the fleet's machines so
 // the agent page never says "Machines: None" / "This project has no machines yet" (P1.SS2.SH1.T18).
+// Saves a spacedock agent's Machine access: `agent set <name> --machines … --sudo …`. An agent the roster does not
+// have yet (a live terminal only) is joined with that access instead, so the first switch click keeps it and the
+// switches show its real access after (task P4.SS1.SH1.T6). `args` is { p, machines, sudo }.
+export async function saveAgentAccess(name, args, hpFn = hp) {
+  const r = await hpFn(["agent", "set", name], args);
+  if (r.ok || !/no agent named/i.test(String(r.err ?? ""))) return r;
+  return hpFn(["agent", "join", name], args);
+}
+
+// A scripted switch flip (palette `access-flip:<spacedock>/<agent>/<machine>[/sudo]`): changes `access` as a click on
+// that switch does and returns true, or false when the page has no row for that machine.
+export function flipAccess(access, machine, kind = "on") {
+  const x = access?.[machine];
+  if (!x) return false;
+  if (kind === "sudo") { x.sudo = !x.sudo; if (x.sudo) x.on = true; }
+  else { x.on = !x.on; if (!x.on) x.sudo = false; }
+  return true;
+}
+
 export function agentMachineAccess(p, a, live, allMachines = []) {
   const all = !(a?.machines ?? []).length;
   const pm = arr(p?.machines);
