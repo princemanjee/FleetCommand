@@ -133,7 +133,8 @@ export function watcherTerminalName(machine: string = hostname()): string {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
   const room = TERMINAL_NAME_MAX - LEGACY_WATCHER_TERMINAL_NAME.length - 1;
-  if (slug.length <= room) return `${LEGACY_WATCHER_TERMINAL_NAME}-${slug || "local"}`;
+  if (slug.length <= room)
+    return `${LEGACY_WATCHER_TERMINAL_NAME}-${slug || "local"}`;
   // Too long for Herdr's 32-character limit: keep a readable head and add a short hash of the whole host name,
   // so two long names sharing a head still differ.
   const hash = createHash("sha1").update(slug).digest("hex").slice(0, 5);
