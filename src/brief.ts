@@ -12,6 +12,7 @@ import { SILO_DIR } from "./commission.ts";
 import { repoName } from "./fleet-home.ts";
 import type { LedgerOptions } from "./ledger.ts";
 import { joinPath, type Platform, toForwardSlashes } from "./paths.ts";
+import { reaOfferLines } from "./rea-tool.ts";
 import {
   article,
   findItem,
@@ -176,9 +177,10 @@ function reaStages(id: string): string[] {
  * src/assimilation.ts). It writes the findings report and nothing else; grilling, the spec and the
  * tickets are later Tasks. Nothing here limits what the worker may study (docs/adr/0001).
  */
-function scanStages(findings: string): string[] {
+function scanStages(findings: string, program?: string): string[] {
   return [
     "Stages",
+    ...(program === undefined ? [] : reaOfferLines(program)),
     `  1. Analysis: the REA analysis, with these sections in this order: ${REA_REPORT_SECTIONS.join(", ")}. File: ${findings}`,
     "  This is a Scan: write the findings report and change nothing else in the project. Grilling, the spec and the tickets are later Tasks.",
   ];
@@ -256,7 +258,7 @@ export function renderBrief(input: BriefInput): string {
   if (item.desc !== "") lines.push(`  ${item.desc}`);
   const scan = rea ? item.findings : undefined;
   const grill = isGrillTask(plan, item);
-  if (scan !== undefined) lines.push("", ...scanStages(scan));
+  if (scan !== undefined) lines.push("", ...scanStages(scan, item.program));
   else if (grill) lines.push("", ...grillStages());
   else if (rea) lines.push("", ...reaStages(item.id));
   lines.push(
