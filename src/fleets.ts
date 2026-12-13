@@ -8,6 +8,7 @@
 
 import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
+import { chatCarryCalls } from "./chat-files.ts";
 import {
   defaultFleetSettings,
   getFleetHome,
@@ -15,10 +16,10 @@ import {
   readFleetSettings,
   writeFleetSettings,
 } from "./fleet-home.ts";
+import { HcRpcError } from "./herdr/client.ts";
 import { runLeftovers, runMoveHome } from "./move-home.ts";
 import { normalizePath, type Platform } from "./paths.ts";
 import { projectsRoot } from "./portable-path.ts";
-import { HcRpcError } from "./herdr/client.ts";
 import {
   execLineOnSector,
   execOnSector,
@@ -49,6 +50,8 @@ export interface FleetsOptions extends SectorCommandOptions {
   env?: Record<string, string | undefined>;
   /** Seconds a remote command may run (core limit 600). */
   commandTimeout?: number;
+  /** Standard input of a chat attachment part passed on through a relay; default: this process's. */
+  readStdin?: () => Uint8Array;
 }
 
 export interface FleetEntry {
@@ -543,6 +546,22 @@ export async function runInFleet(
     o.err(`fleetctl secret set: ${carried.error}`);
     return 1;
   }
+  // A chat attachment (task P4.SS1.SH1.T21): the file's bytes go to that machine in chunks on standard input, and
+  // its fleetctl writes them into its own fleet home. A part already carried here (through a relay) passes on its input.
+  const chat = chatCarryCalls(carried.args);
+  if (chat !== null && "error" in chat) {
+    o.err(`fleetctl chat: ${chat.error}`);
+    return 1;
+  }
+  const relayedPart =
+    carried.args[0] === "chat" &&
+    carried.args[1] === "attach" &&
+    carried.args.includes("-")
+      ? (o.readStdin ?? (() => new Uint8Array(readFileSync(0))))()
+      : undefined;
+  const calls = chat?.calls ?? [
+    { args: carried.args, input: carried.input ?? relayedPart },
+  ];
   const mine = o.version ?? getVersion();
   const program = remoteProgram(o.env ?? process.env);
   const seconds = o.commandTimeout ?? 600;
@@ -581,30 +600,38 @@ export async function runInFleet(
         );
         return 1;
       }
-      const argv =
-        relay === undefined
-          ? [asked.program, ...carried.args]
-          : [
-              asked.program,
-              "--fleet",
-              fleet,
-              ...(o.cwd === undefined ? [] : ["--fleet-cwd", o.cwd]),
-              ...carried.args,
-            ];
-      const r = await execOnSector(client, argv, {
-        on,
-        input: carried.input ?? null,
-        cwd: relay === undefined ? (o.cwd ?? null) : null,
-        timeout: seconds,
-      });
-      await (o.writeOut ?? writeStdout)(r.stdout);
-      await (o.writeErr ?? writeStderr)(r.stderr);
-      if (r.timedOut) {
-        o.err(`fleet ${fleet} timed out after ${r.ms} ms`);
-        return 124;
+      let code = 0;
+      for (const [k, call] of calls.entries()) {
+        const argv =
+          relay === undefined
+            ? [asked.program, ...call.args]
+            : [
+                asked.program,
+                "--fleet",
+                fleet,
+                ...(o.cwd === undefined ? [] : ["--fleet-cwd", o.cwd]),
+                ...call.args,
+              ];
+        const r = await execOnSector(client, argv, {
+          on,
+          input: call.input ?? null,
+          cwd: relay === undefined ? (o.cwd ?? null) : null,
+          timeout: seconds,
+        });
+        // Only the last part's answer names the whole file; an earlier part's is shown only when it failed.
+        const last = k === calls.length - 1;
+        if (r.timedOut || r.code !== 0 || last) {
+          await (o.writeOut ?? writeStdout)(r.stdout);
+          await (o.writeErr ?? writeStderr)(r.stderr);
+        }
+        if (r.timedOut) {
+          o.err(`fleet ${fleet} timed out after ${r.ms} ms`);
+          return 124;
+        }
+        code = r.code != null ? r.code : r.signal != null ? 128 + r.signal : 1;
+        if (code !== 0) return code;
       }
-      if (r.code != null) return r.code;
-      return r.signal != null ? 128 + r.signal : 1;
+      return code;
     },
     `--fleet ${fleet}`,
   );
