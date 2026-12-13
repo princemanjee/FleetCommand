@@ -76,6 +76,7 @@ describe("finding the rea-tool clone", () => {
       findReaTool({
         env: { FLEETCTL_REA_TOOL: dir },
         home: join(base, "none"),
+        platform: "linux",
       }),
     ).toBeNull();
     expect(reaToolLines(null)[0]).toContain("none found");
