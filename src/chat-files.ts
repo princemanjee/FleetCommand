@@ -30,9 +30,9 @@ export const CARRY_CHUNK = 3 * 1024 * 1024;
 export const CHAT_FILES_DIR = "chat-files";
 
 export const CHAT_USAGE = [
-  "Usage: fleetctl chat attach <file>... [--id <id>] [--json]",
+  "Usage: fleetctl chat attach <file>... [--id <id>] [--thumbs <dir>] [--json]",
   "       fleetctl chat attach - --name <name> --id <id> [--part <n> --of <n>] [--json]",
-  "       fleetctl chat paste [--json]",
+  "       fleetctl chat paste [--thumbs <dir>] [--json]",
 ];
 
 export interface ChatFile {
@@ -162,6 +162,24 @@ export function receiveFile(
     throw new ChatFileError(tooBig(basename(to), size));
   }
   return described(o.id, to, size);
+}
+
+/**
+ * A copy of each picture under `<dir>/<id>/<name>` for the chat's thumbnails: Herdr draws a picture only from its own
+ * folder (`image()` resolves against the app's home), so FleetView passes `<herdr app home>/chat-thumbs`.
+ */
+export function keepThumbs(files: ChatFile[], dir: string | undefined): void {
+  if (!dir) return;
+  for (const f of files) {
+    if (!f.image) continue;
+    try {
+      const to = join(dir, f.id);
+      mkdirSync(to, { recursive: true });
+      writeFileSync(join(to, f.name), readFileSync(f.path));
+    } catch {
+      // a thumbnail is a nicety: the file itself was attached
+    }
+  }
 }
 
 export type ClipboardReader = (
@@ -347,11 +365,18 @@ export function runChatCommand(args: string[], o: ChatCommandOptions): number {
   };
   try {
     if (args[0] === "paste") {
-      if (args.slice(1).some((a) => a !== "--json"))
+      const rest = args.slice(1).filter((a) => a !== "--json");
+      const ti = rest.indexOf("--thumbs");
+      const thumbs = ti >= 0 ? rest[ti + 1] : undefined;
+      if (rest.length !== (ti >= 0 ? 2 : 0) || (ti >= 0 && !thumbs))
         throw new ChatFileError(CHAT_USAGE[2] as string);
-      show([
-        pasteImage({ fleetHome, platform: o.platform, read: o.readClipboard }),
-      ]);
+      const f = pasteImage({
+        fleetHome,
+        platform: o.platform,
+        read: o.readClipboard,
+      });
+      keepThumbs([f], thumbs);
+      show([f]);
       return 0;
     }
     if (args[0] !== "attach") {
@@ -366,7 +391,7 @@ export function runChatCommand(args: string[], o: ChatCommandOptions): number {
       const a = rest[i] as string;
       if (a === "--json") continue;
       if (a === "-") fromStdin = true;
-      else if (["--id", "--name", "--part", "--of"].includes(a)) {
+      else if (["--id", "--name", "--part", "--of", "--thumbs"].includes(a)) {
         const v = rest[++i];
         if (v === undefined || v.startsWith("--"))
           throw new ChatFileError(`${a} needs a value`);
@@ -390,7 +415,9 @@ export function runChatCommand(args: string[], o: ChatCommandOptions): number {
       show([f]);
       return 0;
     }
-    show(attachFiles(files, { fleetHome, id: flags.get("--id") }));
+    const got = attachFiles(files, { fleetHome, id: flags.get("--id") });
+    keepThumbs(got, flags.get("--thumbs"));
+    show(got);
     return 0;
   } catch (e) {
     if (e instanceof ChatFileError) {

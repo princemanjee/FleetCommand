@@ -650,3 +650,37 @@ describe("drawing a message with files", () => {
     expect(performance.now() - t0).toBeLessThan(50);
   });
 });
+
+describe("thumbnails (Herdr draws pictures only from its own folder)", () => {
+  it("attach and paste keep a copy of each picture under --thumbs <dir>/<id>/, and none of other files", () => {
+    const home = tmp();
+    try {
+      const pic = join(home, "a.png");
+      const txt = join(home, "b.txt");
+      writeFileSync(pic, PNG);
+      writeFileSync(txt, "x");
+      const thumbs = join(home, "app", "chat-thumbs");
+      const r = cli(["attach", pic, txt, "--thumbs", thumbs, "--json"], {
+        fleetHome: join(home, "fh"),
+      });
+      const [a] = JSON.parse(r.out);
+      expect(new Uint8Array(readFileSync(join(thumbs, a.id, "a.png")))).toEqual(
+        PNG,
+      );
+      expect(existsSync(join(thumbs, a.id, "b.txt"))).toBe(false);
+      const pasted = cli(["paste", "--thumbs", thumbs, "--json"], {
+        fleetHome: join(home, "fh"),
+        readClipboard: (to: string) => {
+          writeFileSync(to, PNG);
+          return { ok: true };
+        },
+      });
+      const [s] = JSON.parse(pasted.out);
+      expect(existsSync(join(thumbs, s.id, s.name))).toBe(true);
+      expect(att.thumbRel(s)).toBe(`chat-thumbs/${s.id}/${s.name}`);
+      expect(att.thumbRel({ ...s, image: false })).toBeNull();
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+});
