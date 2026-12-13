@@ -301,7 +301,7 @@ describe("bun run linux:desktops", () => {
       (r) => r.args[1] === "secret" && r.args[2] === "set",
     );
     expect(set?.args).toEqual([
-      "/repo/src/cli.ts",
+      join("/repo", "src", "cli.ts"),
       "secret",
       "set",
       GUAC_SECRET,
@@ -310,7 +310,8 @@ describe("bun run linux:desktops", () => {
     expect(set?.input).toBe("n3w-Random-Passw0rd_abcd");
     const out = f.lines.join("\n");
     expect(out).not.toContain("n3w-Random-Passw0rd_abcd");
-    const mapping = f.files["/fleet-home/linux/guacamole/user-mapping.xml"];
+    const mapping =
+      f.files[join("/fleet-home/linux", "guacamole", "user-mapping.xml")];
     expect(mapping).toContain(passwordHash("n3w-Random-Passw0rd_abcd"));
     expect(mapping).not.toContain("n3w-Random-Passw0rd_abcd");
     const compose = f.runs.find(
@@ -319,14 +320,14 @@ describe("bun run linux:desktops", () => {
     expect(compose?.args).toEqual([
       "compose",
       "-f",
-      "/repo/containers/guacamole/compose.yaml",
+      join("/repo", "containers", "guacamole", "compose.yaml"),
       "-p",
       "fc-guacamole",
       "up",
       "-d",
     ]);
     expect(compose?.env).toEqual({
-      FC_GUACAMOLE_HOME: "/fleet-home/linux/guacamole",
+      FC_GUACAMOLE_HOME: join("/fleet-home/linux", "guacamole"),
       FC_GUACAMOLE_PORT: "8095",
     });
     // Signed in with the kept password, listed the connections, signed out.
@@ -359,9 +360,9 @@ describe("bun run linux:desktops", () => {
     const f = fake({ secret: "kept-one" });
     expect(await runLinuxDesktops(base, f.deps)).toBe(0);
     expect(f.runs.some((r) => r.args[2] === "set")).toBe(false);
-    expect(f.files["/fleet-home/linux/guacamole/user-mapping.xml"]).toContain(
-      passwordHash("kept-one"),
-    );
+    expect(
+      f.files[join("/fleet-home/linux", "guacamole", "user-mapping.xml")],
+    ).toContain(passwordHash("kept-one"));
   });
 
   test("names each problem: window, layout, Guacamole connection, reach and the PC's numbers", async () => {
