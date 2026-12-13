@@ -6,8 +6,8 @@ import { flagString, parseArgs } from "./args.ts";
 import { getFleetHome } from "./fleet-home.ts";
 import { joinPath, type Platform } from "./paths.ts";
 
-export const ROSTER_USAGE = `Usage: fleetctl agent join <name> [--role R] [--class C] [--risk LEVEL] [--json]
-       fleetctl agent set <name> [--risk LEVEL] [--lead on|off] [--autorestart on|off] [--desc TEXT] [--json]
+export const ROSTER_USAGE = `Usage: fleetctl agent join <name> [--role R] [--class C] [--risk LEVEL] [--machines a,b] [--sudo a,b] [--json]
+       fleetctl agent set <name> [--risk LEVEL] [--lead on|off] [--autorestart on|off] [--desc TEXT] [--machines a,b] [--sudo a,b] [--json]
        fleetctl agent list [--json]
        fleetctl agent rm <name>
        fleetctl agent lead [<name>] [--json]
@@ -24,6 +24,10 @@ export interface RosterAgent {
   autorestart: boolean;
   desc: string;
   skills: string[];
+  /** Machines the agent may use; empty means every machine of its spacedock (FleetView's Machine access). */
+  machines?: string[];
+  /** Machines where it may use sudo. */
+  sudo?: string[];
   joined_at: string;
 }
 
@@ -67,6 +71,18 @@ function onOff(flag: string, v: string): boolean {
   throw new RosterError(`--${flag} takes on or off, got ${v}`);
 }
 
+// `--machines a,b` / `--sudo a,b`: a comma list; an empty value clears it (machines: every machine).
+function names(v: string): string[] {
+  return [
+    ...new Set(
+      v
+        .split(",")
+        .map((s) => s.trim())
+        .filter((s) => s !== ""),
+    ),
+  ];
+}
+
 function risk(v: string): string {
   if (!(RISK_LEVELS as readonly string[]).includes(v))
     throw new RosterError(`--risk takes ${RISK_LEVELS.join(", ")}, got ${v}`);
@@ -75,7 +91,13 @@ function risk(v: string): string {
 
 export function joinAgent(
   name: string,
-  o: { role?: string; class?: string; risk?: string } = {},
+  o: {
+    role?: string;
+    class?: string;
+    risk?: string;
+    machines?: string;
+    sudo?: string;
+  } = {},
 ): RosterAgent {
   if (!NAME.test(name)) throw new RosterError(`invalid agent name: ${name}`);
   const list = readRoster();
@@ -90,6 +112,8 @@ export function joinAgent(
     autorestart: false,
     desc: "",
     skills: [],
+    machines: o.machines !== undefined ? names(o.machines) : [],
+    sudo: o.sudo !== undefined ? names(o.sudo) : [],
     joined_at: new Date().toISOString(),
   };
   list.push(agent);
@@ -109,7 +133,17 @@ export function runRosterCommand(
   const { out, err } = io;
   const p = parseArgs(
     args,
-    ["role", "class", "risk", "lead", "autorestart", "desc", "skills"],
+    [
+      "role",
+      "class",
+      "risk",
+      "lead",
+      "autorestart",
+      "desc",
+      "skills",
+      "machines",
+      "sudo",
+    ],
     ["json"],
   );
   if (p.error) {
@@ -131,6 +165,8 @@ export function runRosterCommand(
           role: flagString(p.flags, "role"),
           class: flagString(p.flags, "class"),
           risk: flagString(p.flags, "risk"),
+          machines: flagString(p.flags, "machines"),
+          sudo: flagString(p.flags, "sudo"),
         });
         out(json ? JSON.stringify(a, null, 2) : a.name);
         return 0;
@@ -144,7 +180,11 @@ export function runRosterCommand(
         const l = flagString(p.flags, "lead");
         const ar = flagString(p.flags, "autorestart");
         const d = flagString(p.flags, "desc");
+        const m = flagString(p.flags, "machines");
+        const su = flagString(p.flags, "sudo");
         if (r !== undefined) a.risk = risk(r);
+        if (m !== undefined) a.machines = names(m);
+        if (su !== undefined) a.sudo = names(su);
         if (ar !== undefined) a.autorestart = onOff("autorestart", ar);
         if (d !== undefined) a.desc = d;
         if (l !== undefined) {
