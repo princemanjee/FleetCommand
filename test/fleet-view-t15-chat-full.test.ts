@@ -190,10 +190,13 @@ describe("team chat: every line in full, wrapped (P4.SS1.SH1.T15)", () => {
       src.indexOf("  item(t, e, i, prev"),
       src.indexOf("  filterTo(name, cx)"),
     );
-    expect(item).not.toMatch(/truncate\(\)[^\n]*child\(e\.text\)/);
-    // The three kinds of row (system, task or tool, message) each draw their words through wrapText.
+    expect(item).not.toMatch(/truncate\(\)[^\n]*child\((e|att)\.text\)/);
+    // The three kinds of row (system, task or tool, message) each draw their words through wrapText. A message's
+    // words are `att.text`: its text without the "[attached]" lines, which are drawn as chips (task P4.SS1.SH1.T21).
     expect(item.match(/\be\.text\b/g)?.length).toBe(4);
-    expect(item.match(/wrapText\([^)]*\)[^\n]*\be\.text\b/g)?.length).toBe(3);
+    expect(item.match(/wrapText\([^)]*\)[^\n]*\be\.text\b/g)?.length).toBe(2);
+    expect(item).toContain("splitAttachments(e.text)");
+    expect(item.match(/wrapText\([^)]*\)[^\n]*\batt\.text\b/g)?.length).toBe(1);
   });
 });
 

@@ -35,7 +35,8 @@ export const attachLine = (f) => `${ATTACH_TAG} ${f.name} (${fmtSize(f.size)}): 
 export function withAttachments(text, files) {
   const words = String(text ?? "").trim();
   const lines = (files ?? []).map(attachLine);
-  return [words, ...(words && lines.length ? [""] : []), ...lines].join("\n");
+  if (!lines.length) return words;
+  return words ? [words, "", ...lines].join("\n") : lines.join("\n");
 }
 
 // A message's words and its files. Kept per text (bounded), so a draw of 400 lines parses none it has seen.
