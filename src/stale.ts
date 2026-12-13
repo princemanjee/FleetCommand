@@ -9,9 +9,11 @@ import { createHash } from "node:crypto";
 import { agentState } from "./adapters.ts";
 import { LABEL_ROLE, LABEL_SPACEDOCK, LABEL_TASK } from "./dispatch.ts";
 import { listSpacedocks } from "./fleet-home.ts";
+import { ledgerPath, readLedger } from "./ledger.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import { readPlan } from "./plan-store.ts";
+import { taskHistory } from "./teardown.ts";
 import { enqueueWake, type WakeQueuePaths } from "./wake-queue.ts";
 
 /** How long a working Commander's screen may stay unchanged. Default 10 minutes. */
@@ -31,9 +33,11 @@ interface Seen {
 export type StaleTracker = Map<string, Seen>;
 
 /**
- * Whether a task is finished in its spacedock's plan (`done`). A task whose plan item says done
- * never gets a stale-screen alert, whatever its terminal still reports: the last report of a
- * closed terminal stays `working`. An unknown spacedock or task is not closed.
+ * Whether a task is finished: its plan item says `done`, or the ledger says its berth was torn
+ * down or its worker's last report was `done` (the plan is shared through git and can lag or be
+ * replaced by an older pulled copy, as at T6's teardown). A finished task never gets a
+ * stale-screen alert, whatever its terminal still reports: the last report of a closed terminal
+ * stays `working`. An unknown spacedock or task is not closed.
  */
 export function taskIsDone(
   spacedock: string,
@@ -44,11 +48,20 @@ export function taskIsDone(
   try {
     for (const s of listSpacedocks(o)) {
       if (s.name !== spacedock || !s.exists) continue;
-      const item = readPlan(s.path)?.items.find((i) => i.id === task);
-      if (item?.status === "done") return true;
+      try {
+        if (
+          readPlan(s.path)?.items.find((i) => i.id === task)?.status === "done"
+        )
+          return true;
+      } catch {
+        // an unreadable plan cannot prove it done; the ledger still can
+      }
+      const h = taskHistory(readLedger(ledgerPath(s.path)).records, task);
+      if (h.dispatch !== null && h.tornDown) return true;
+      if (h.reports[h.reports.length - 1]?.state === "done") return true;
     }
   } catch {
-    // an unreadable plan cannot prove it done
+    // an unreadable ledger cannot prove it done
   }
   return false;
 }
