@@ -111,6 +111,8 @@ export class Chat {
     this.fsAt = shared("mp.fmSay")?.at;
     // A scripted team line (palette "chat-say:<text>", shared "mp.chatSay"); one kept from before a restart is not sent again.
     this.csAt = shared("mp.chatSay")?.at;
+    // Scripted attachments (palette "chat-attach:<path>", "chat-paste", "chat-send:<text>", shared "mp.chatFiles").
+    this.cfAt = shared("mp.chatFiles")?.at;
     // Task detail panel (shared "mp.taskPanel"); only opens that happen after start expand the panel.
     this.tpProject = null;
     this.tpEvents = [];
@@ -889,6 +891,17 @@ export class Chat {
       this.csAt = cs.at;
       const text = String(cs.text ?? "").trim();
       if (text) this.send(cx, text);
+    }
+    // "chat-attach:<path>|…", "chat-paste", "chat-send:<text>": the paperclip, Ctrl+V and Enter, without the pointer
+    // (task P4.SS1.SH1.T21). Run from a timer: they notify, which a draw may not.
+    const cf = shared("mp.chatFiles");
+    if (cf && cf.at !== this.cfAt && (p || this.fmTo)) {
+      this.cfAt = cf.at;
+      cx.timer.after(1, (cx) => {
+        if (cf.op === "attach") this.attachPaths(cx, String(cf.arg).split("|").map((x) => x.trim()).filter(Boolean));
+        else if (cf.op === "paste") this.pasteImage(cx);
+        else { this.input.set_value(String(cf.arg ?? "")); this.draft = this.input.value(); this.send(cx); }
+      });
     }
     if (tp?.slug && this.tpProject?.slug !== tp.slug && this.tpWanted !== tp.slug) { this.tpWanted = tp.slug; this.reload(cx); }
     // Hidden column (or sliding away / in): an empty panel; the mode decides (toolbar.js setChat).
