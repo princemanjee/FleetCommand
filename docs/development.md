@@ -1692,6 +1692,9 @@ Tasks P8.SS1.SH1.T63 (model, plan shape, commands) and P8.SS1.SH1.T64 (the flow 
 | `fleetctl assimilation scan-choice <id> <species> continue\|retry\|drop [--model <model>]` | Decide a paused Scan (declined or failed, the model's words as the reason): continue without it, retry on another model, or drop the Species. |
 | `fleetctl assimilation build <id>` | Start the build sprint. Its branches merge through the normal merge guard. |
 | `fleetctl assimilation stop <id>` | Stop the Assimilation (stage Stopped). |
+| `fleetctl assimilation tools [--json] [<path>...]` | REA's own checkout (rea-tool) if found, and the REA analyses that fit each path (task P4.SS1.SH1.T19). |
+
+**REA's own checkout (task P4.SS1.SH1.T19; `src/rea-tool.ts`).** REA is the third-party toolkit morluto/rea (MIT; https://github.com/morluto/rea). FleetCommand vendors none of it: it installs the pinned `rea-agents` package, and `findReaTool` additionally looks for the owner's clone (rea-tool: `FLEETCTL_REA_TOOL`, else `~/Code/GitHub/rea-tool`, `W:\Code\Github\rea-tool` on Windows; `FLEETCTL_NO_REA_TOOL=1` turns the look-up off and the test preload sets it). It only reads the clone's `package.json`, `LICENSE`, `dist/` and the `third_party/unblob` and `third_party/wakaru` folders; it runs nothing and writes nothing there, and never pushes to REA's upstream. `fleetctl doctor --rea` prints the result. `classifyArtifact` and `reaAnalysesFor` map a Species' path (by name only; it may be on another machine) to REA's own commands, which a Scan's brief lists as hints (`reaOfferLines`, pure so the brief stays reproducible) and `assimilation tools` prints. The check is `bun test test/rea-tool.test.ts`.
 
 Each grilling round is a held decision on the project's plan, answered with `fleetctl answer <hold> --words "<one numbered line per question>"`. The check is `bun test test/assimilation.test.ts`.
 

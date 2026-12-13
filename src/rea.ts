@@ -14,6 +14,7 @@ import {
   type ProgramState,
   type ProgramsInstall,
 } from "./rea-programs.ts";
+import { findReaTool, type ReaTool, reaToolLines } from "./rea-tool.ts";
 
 /** The one REA version FleetCommand installs. Change it on purpose, in a commit, never at run time. */
 export const REA_VERSION = "6.5.0";
@@ -130,6 +131,8 @@ export interface ReaStatus {
   programs: ProgramState[];
   /** The stage skills this machine has or lacks (plan task P9.SS1.SH3.T7). */
   skills: ReaSkillStatus;
+  /** The owner's clone of REA (rea-tool), or null when none is found (P4.SS1.SH1.T19). */
+  tool: ReaTool | null;
 }
 
 function semver(text: string): string | null {
@@ -189,6 +192,7 @@ export function reaStatus(
     problems,
     programs: detectPrograms(run, platform),
     skills: reaSkillStatus(),
+    tool: findReaTool(),
   };
 }
 
@@ -208,6 +212,7 @@ export function reaLines(s: ReaStatus): string[] {
     `REA MCP server: ${s.mcp}`,
   ];
   for (const p of s.problems) lines.push(p.startsWith("REA") ? p : `REA: ${p}`);
+  lines.push(...reaToolLines(s.tool));
   lines.push(...reaSkillLines(s.skills));
   lines.push(...programLines(s.programs));
   return lines;
