@@ -1,5 +1,6 @@
 // `fleetctl watch` (plan task 48): the command line over src/watcher.ts.
 import { spawn } from "node:child_process";
+import { hostname } from "node:os";
 import { selfCommand } from "./self-command.ts";
 import { handleRecord } from "./alerts.ts";
 import { getFleetHome } from "./fleet-home.ts";
@@ -27,8 +28,12 @@ import {
   realAutostartDeps,
 } from "./watch-autostart.ts";
 
-/** How long `watch --ensure` waits for herdr-core after a login (the core may start after the login item). */
-export const ENSURE_WAIT_MS = 180_000;
+/**
+ * How long `watch --ensure` waits for herdr-core after a login (task P4.SS1.SH1.T18). The core starts when Herdr is
+ * opened, which can be long after the login item ran (the ROG gave up after 3 minutes and no watcher ran until
+ * started by hand), so it waits half a day; a watcher that starts meanwhile ends the wait.
+ */
+export const ENSURE_WAIT_MS = 12 * 3_600_000;
 
 /**
  * `watch --ensure` (task P8.SS1.SH1.T81): make sure one watcher runs in its own terminal, waiting for herdr-core
@@ -54,6 +59,9 @@ export async function ensureWatcher(
   const deadline = Date.now() + (o.waitMs ?? ENSURE_WAIT_MS);
   let last = "";
   for (;;) {
+    // A watcher started by hand while we wait is all that was wanted.
+    const held = runningWatcher(watcherPaths(fleetHome));
+    if (held !== undefined) return { ok: true, pid: held.pid, started: false };
     let session: Awaited<ReturnType<typeof connectHc>> | undefined;
     try {
       let client: Pick<HcClient, "call">;
@@ -103,11 +111,28 @@ export const WATCH_USAGE = `Usage: fleetctl watch [--terminal | --background | -
                 start it: one long-lived process, checks about once a minute, no console windows)
   --background  start it detached and return (scripts and tests; a detached watcher has no
                 terminal, so prefer --terminal)
-  --ensure      as --terminal, but first wait up to 3 minutes for herdr-core (what the login item runs)
+  --ensure      as --terminal, but first wait for herdr-core to answer, up to 12 hours (what the login item runs)
   autostart     the login item that runs \`watch --ensure\` at login (macOS: also every 5 minutes),
                 so the watcher survives a reboot; install and upgrade turn it on`;
 
-export const WATCHER_TERMINAL_NAME = "fleet-watcher";
+/** The name the watcher terminal had before each machine got its own; still found and reused. */
+export const LEGACY_WATCHER_TERMINAL_NAME = "fleet-watcher";
+/** Kept for callers that name the family; the terminal itself is `watcherTerminalName()`. */
+export const WATCHER_TERMINAL_NAME = LEGACY_WATCHER_TERMINAL_NAME;
+
+/**
+ * The watcher terminal's name on this machine (task P4.SS1.SH1.T18): terminal names are shared across the mesh, so
+ * one `fleet-watcher` on every machine clashed (`name_taken`, or another machine's terminal taken for ours).
+ * `fleet-watcher-<machine>`, the machine name made lower-case letters, digits and dashes.
+ */
+export function watcherTerminalName(machine: string = hostname()): string {
+  const slug = machine
+    .split(".")[0]!
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return `${LEGACY_WATCHER_TERMINAL_NAME}-${slug || "local"}`;
+}
 export const WATCHER_ROLE_LABELS = { "fleet.role": "watcher" } as const;
 
 /**
@@ -115,8 +140,18 @@ export const WATCHER_ROLE_LABELS = { "fleet.role": "watcher" } as const;
  * `machine/t7`. A watcher belongs to the machine that runs this command: another machine's
  * fleet-watcher terminal must never count as ours, nor be typed into.
  */
-function onThisMachine<T extends { address: string }>(terminals: T[]): T[] {
-  return terminals.filter((t) => !t.address.includes("/"));
+function onThisMachine<T extends { address: string; name?: string | null }>(
+  terminals: T[],
+): T[] {
+  const mine = watcherTerminalName();
+  return terminals.filter(
+    (t) =>
+      !t.address.includes("/") &&
+      // Another machine's terminal can come back without its machine prefix; the name tells it apart.
+      (t.name == null ||
+        t.name === mine ||
+        t.name === LEGACY_WATCHER_TERMINAL_NAME),
+  );
 }
 
 /**
@@ -141,7 +176,7 @@ export async function startWatcherTerminal(
   if (live.length === 0) {
     await client.call("terminal.run", {
       argv: o.argv ?? [...selfCommand(), "watch"],
-      name: WATCHER_TERMINAL_NAME,
+      name: watcherTerminalName(),
       labels: { ...WATCHER_ROLE_LABELS },
       keep: true,
       no_parent: true,
@@ -218,6 +253,7 @@ export async function restartWatcherTerminal(
         })
       ).terminals as {
         address: string;
+        name?: string | null;
         state?: string;
         foreground?: { argv?: string[] } | null;
       }[],
@@ -245,7 +281,7 @@ export async function restartWatcherTerminal(
   if (!reused)
     await client.call("terminal.run", {
       argv,
-      name: WATCHER_TERMINAL_NAME,
+      name: watcherTerminalName(),
       labels: { ...WATCHER_ROLE_LABELS },
       keep: true,
       no_parent: true,
@@ -418,7 +454,7 @@ export async function runWatchCommand(
         return 1;
       }
       o.out(
-        `watcher restarted ${r.how === "in-place" ? "in its terminal" : "in a fresh fleet-watcher terminal"}, pid ${r.previous ?? "none"} -> ${r.pid}`,
+        `watcher restarted ${r.how === "in-place" ? "in its terminal" : `in a fresh ${watcherTerminalName()} terminal`}, pid ${r.previous ?? "none"} -> ${r.pid}`,
       );
       return 0;
     } catch (e) {
