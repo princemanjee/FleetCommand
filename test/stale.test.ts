@@ -6,7 +6,13 @@
 // threshold is still asserted ("no wake before it", "one after it").
 // The same command in PowerShell and zsh: bun test --timeout 300000 test/stale.test.ts
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -14,7 +20,12 @@ import type { ShipClass } from "../src/adapters.ts";
 import { launchAgent } from "../src/adapters.ts";
 import { createHcClient } from "../src/herdr/client.ts";
 import type { Terminal } from "../src/herdr/types.ts";
-import { hashScreen, type StaleTracker, scanStale } from "../src/stale.ts";
+import {
+  hashScreen,
+  type StaleTracker,
+  scanStale,
+  taskIsDone,
+} from "../src/stale.ts";
 import { listPending, pruneWakes, wakeQueuePaths } from "../src/wake-queue.ts";
 import { runWatcher } from "../src/watcher.ts";
 import { findHc, type PrivateCore, startPrivateCore } from "./private-core.ts";
@@ -121,6 +132,54 @@ describe("the scan", () => {
     expect(
       pruneWakes([e("1"), e("2", { actor: "task-b" })]).map((x) => x.id),
     ).toEqual(["1", "2"]);
+  });
+  test("a task whose plan lags but whose berth was torn down is done (T6 at 03:17, 13 Dec)", () => {
+    const home = join(base, "home-td");
+    const repo = join(base, "repo-td");
+    mkdirSync(home, { recursive: true });
+    mkdirSync(join(repo, ".fleet", "ledger"), { recursive: true });
+    writeFileSync(
+      join(home, "spacedocks.json"),
+      JSON.stringify([
+        { name: "proj", path: repo, registered_at: "2026-01-01T00:00:00Z" },
+      ]),
+    );
+    const rec = (id: string, kind: string, data: object, actor?: string) =>
+      JSON.stringify({
+        v: 1,
+        id,
+        ts: "2026-12-13T09:00:00.000Z",
+        kind,
+        ...(actor === undefined ? {} : { actor }),
+        data,
+      });
+    const ledger = join(repo, ".fleet", "ledger", "events.jsonl");
+    const o = { fleetHome: home };
+    // dispatched and working: not done
+    writeFileSync(
+      ledger,
+      `${rec("1", "ship.dispatch", { task: "task-a" })}\n${rec("2", "ship.report", { state: "working", line: "x" }, "cmd-task-a")}\n`,
+    );
+    expect(taskIsDone("proj", "task-a", o)).toBe(false);
+    // its worker reported done: done
+    writeFileSync(
+      ledger,
+      `${rec("1", "ship.dispatch", { task: "task-a" })}\n${rec("2", "ship.report", { state: "done", line: "x" }, "cmd-task-a")}\n`,
+    );
+    expect(taskIsDone("proj", "task-a", o)).toBe(true);
+    // torn down (its terminal is gone), plan says nothing: done
+    writeFileSync(
+      ledger,
+      `${rec("1", "ship.dispatch", { task: "task-a" })}\n${rec("2", "ship.report", { state: "working", line: "x" }, "cmd-task-a")}\n${rec("3", "ship.teardown", { task: "task-a" })}\n`,
+    );
+    expect(taskIsDone("proj", "task-a", o)).toBe(true);
+    // dispatched again after the teardown: live again
+    writeFileSync(
+      ledger,
+      `${rec("1", "ship.dispatch", { task: "task-a" })}\n${rec("3", "ship.teardown", { task: "task-a" })}\n${rec("4", "ship.dispatch", { task: "task-a" })}\n`,
+    );
+    expect(taskIsDone("proj", "task-a", o)).toBe(false);
+    expect(taskIsDone("proj", "other", o)).toBe(false);
   });
   test("the hash tells screens apart", () => {
     expect(hashScreen("a")).not.toBe(hashScreen("b"));
