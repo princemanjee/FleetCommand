@@ -15,7 +15,7 @@ import { launchAgent } from "../src/adapters.ts";
 import { createHcClient } from "../src/herdr/client.ts";
 import type { Terminal } from "../src/herdr/types.ts";
 import { hashScreen, type StaleTracker, scanStale } from "../src/stale.ts";
-import { listPending, wakeQueuePaths } from "../src/wake-queue.ts";
+import { listPending, pruneWakes, wakeQueuePaths } from "../src/wake-queue.ts";
 import { runWatcher } from "../src/watcher.ts";
 import { findHc, type PrivateCore, startPrivateCore } from "./private-core.ts";
 
@@ -84,6 +84,43 @@ describe("the scan", () => {
     await scanStale(m.client, tr, paths, { staleMs: 10, now: 0 });
     await scanStale(m.client, tr, paths, { staleMs: 10, now: 100 });
     expect(listPending(paths)).toHaveLength(0);
+  });
+  test("a task that is done is never woken for, and a closed one's hash is dropped", async () => {
+    const paths = wakeQueuePaths(join(base, "u3"));
+    const m = scripted("working", { text: "a" });
+    const tr: StaleTracker = new Map();
+    let done = false;
+    const run = (now: number) =>
+      scanStale(m.client, tr, paths, {
+        staleMs: 10,
+        now,
+        closed: (d, t) => done && d === "proj" && t === "task-a",
+      });
+    await run(0);
+    done = true;
+    expect(await run(100)).toEqual([]);
+    expect(await run(1000)).toEqual([]);
+    expect(listPending(paths)).toHaveLength(0);
+    expect(tr.size).toBe(0);
+  });
+  test("a queued stale wake for a task now done is dropped, and identical items collapse", () => {
+    const e = (id: string, o: object = {}) => ({
+      id,
+      ts: "2026-12-12T00:00:00Z",
+      spacedock: "proj",
+      actor: "task-a",
+      state: "stale",
+      line: "its screen has not changed for 10 minute(s) while it reports working",
+      reason: "stale-screen",
+      ...o,
+    });
+    expect(pruneWakes([e("1"), e("2")], () => false).map((x) => x.id)).toEqual([
+      "1",
+    ]);
+    expect(pruneWakes([e("1")], () => true)).toEqual([]);
+    expect(
+      pruneWakes([e("1"), e("2", { actor: "task-b" })]).map((x) => x.id),
+    ).toEqual(["1", "2"]);
   });
   test("the hash tells screens apart", () => {
     expect(hashScreen("a")).not.toBe(hashScreen("b"));
