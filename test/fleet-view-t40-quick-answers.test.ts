@@ -81,7 +81,7 @@ describe("quick answers only on a question, in its thread (T40)", () => {
       "this.sendTo(cx, e.from, text, e.task, replyThread(e));",
     );
     expect(chat).toContain(
-      "say(this.project.slug, to, text, task, undefined, undefined, thread)",
+      "say(p.slug, to, text, task, undefined, undefined, thread)",
     );
   });
 });
