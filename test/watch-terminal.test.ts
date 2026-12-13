@@ -100,6 +100,28 @@ describe("P4.SS1.SH1.T18: a name of its own per machine", () => {
     expect(watcherTerminalName("")).toBe("fleet-watcher-local");
   });
 
+  test("every name fits Herdr's rule: 1-32 of a-z 0-9 - _ . and distinct for long hosts", () => {
+    const hosts = [
+      "MacStudios-Mac-Studio.local",
+      "DESKTOP-ABCDEFGHIJKLMNOP",
+      "a".repeat(200),
+      "a".repeat(199) + "b",
+      "Ünï côdé host!!",
+      "---",
+      "ROG-STRIX-G16-2025-LAPTOP-OF-PRINCE",
+    ];
+    const names = hosts.map((h) => watcherTerminalName(h));
+    for (const n of names) {
+      expect(n.length).toBeLessThanOrEqual(32);
+      expect(n).toMatch(/^[a-z0-9][a-z0-9._-]*$/);
+      expect(n).not.toMatch(/-$/);
+    }
+    expect(names[2]).not.toBe(names[3]);
+    expect(watcherTerminalName("MacStudios-Mac-Studio.local")).toMatch(
+      /^fleet-watcher-macstudios-m-[0-9a-f]{5}$/,
+    );
+  });
+
   test("another machine's watcher terminal (named, or addressed machine/t6) never counts as ours", async () => {
     const home = join(base, "h-other");
     const calls: string[] = [];
