@@ -64,6 +64,9 @@ beforeEach(() => {
     const root = a[a.indexOf("--root") + 1];
     if (args[0] !== "--fleet" && root === MAC_PATH)
       return { code: 1, stdout: "", stderr: `not a folder: ${MAC_PATH}` };
+    // The check after an answer: nothing left open (an unreadable answer is "not confirmed", task P10.SS1.SH1.T75).
+    if (a[0] === "hold" && a[1] === "list")
+      return { code: 0, stdout: "[]", stderr: "" };
     if (a[0] === "hold" && a[1] === "suggest")
       return { code: 0, stdout: "null", stderr: "" };
     if (a[0] === "hold")
@@ -226,6 +229,8 @@ describe("bug B28: a Mac decision on the PC is recorded on the Mac", () => {
       const a = args[0] === "--fleet" ? args.slice(2) : args;
       if (args[0] === "--fleet" && a.includes(WIP_MAC))
         return { code: 1, stdout: "", stderr: `not a folder: ${WIP_MAC}` };
+      if (a[0] === "hold" && a[1] === "list")
+        return { code: 0, stdout: "[]", stderr: "" };
       if (a[0] === "hold")
         return { code: 0, stdout: `held ${a[1]}.D1: recorded\n`, stderr: "" };
       return { code: 0, stdout: "answered\n", stderr: "" };
@@ -267,6 +272,8 @@ describe("bug B28: a Mac decision on the PC is recorded on the Mac", () => {
       const a = args[0] === "--fleet" ? args.slice(2) : args;
       if (args[0] !== "--fleet" && a.includes(PC_W))
         return { code: 1, stdout: "", stderr: `not a folder: ${PC_W}` };
+      if (a[0] === "hold" && a[1] === "list")
+        return { code: 0, stdout: "[]", stderr: "" };
       if (a[0] === "hold")
         return { code: 0, stdout: `held ${a[1]}.D1: recorded\n`, stderr: "" };
       return { code: 0, stdout: "answered\n", stderr: "" };
