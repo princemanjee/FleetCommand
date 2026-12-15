@@ -45,7 +45,16 @@ function doCopy(s, cx) {
   });
 }
 
-// A scripted press of a secret's button (palette.js: secret-show:<name> and the like).
+// A scripted press of a secret's button (palette.js: secret-show:<name> and the like), taken once. Shared state
+// outlives a mod reload and an app restart, so it is cleared as it is read, and one left behind is not run: a view
+// made later opened the Edit Secret form again by itself (task P10.SS1.SH1.T76).
+const SECRET_CMD_MS = 15000;
+export function takeSecretCommand(now = Date.now()) {
+  const sc = shared("mp.secretCmd");
+  if (!sc) return null;
+  setShared("mp.secretCmd", null);
+  return now - Number(sc.at) < SECRET_CMD_MS ? sc : null;
+}
 export function runSecretCommand(sc, secrets, cx) {
   const s = (secrets ?? []).find((x) => x.name === sc.name) ?? { name: sc.name };
   if (sc.op === "show") doShow(s, cx);
