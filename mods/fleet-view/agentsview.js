@@ -6,7 +6,7 @@
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Popover } from "gpui-base";
-import { run } from "herdr";
+import { run, shared, setShared } from "herdr";
 import { cardHead, relShort, exactTime, kbd, emptyLine } from "./ide.js";
 import {
   liveAgent, currentTask, nextTask, startAgent, agentAvatar, iconEl, button, card, clear, demo, hp, toast, openTab, fmtTok,
@@ -71,6 +71,19 @@ export async function saveAgentAccess(name, args, hpFn = hp) {
   const r = await hpFn(["agent", "set", name], args);
   if (r.ok || !/no agent named/i.test(String(r.err ?? ""))) return r;
   return hpFn(["agent", "join", name], args);
+}
+
+// The scripted flip waiting for this agent's page, taken once. Shared state outlives a mod reload and an app restart,
+// so it is cleared as it is read, and one left behind is not run: a view made later flipped the switch again by itself
+// (task P10.SS1.SH1.T77). A fresh one for another agent stays for that agent's page.
+const ACCESS_CMD_MS = 60000; // as before this task: the agent page can take a while to have its data
+export function takeAccessCommand(slug, agent, now = Date.now()) {
+  const ac = shared("mp.accessCmd");
+  if (!ac) return null;
+  const fresh = now - Number(ac.at) < ACCESS_CMD_MS;
+  if (fresh && (ac.slug !== slug || ac.agent !== agent)) return null;
+  setShared("mp.accessCmd", null);
+  return fresh ? ac : null;
 }
 
 // A scripted switch flip (palette `access-flip:<spacedock>/<agent>/<machine>[/sudo]`): changes `access` as a click on
