@@ -26,16 +26,19 @@ export function fleetChoices(json) {
       value: key,
       label: local ? "This fleet" : String(name),
       local,
+      // The machine this fleet is reached through (`fleet ls` marks a container behind the Mac so; bug B47). Its
+      // spacedocks are clones of that machine's, so a decision both list belongs to that machine (task P10.SS1.SH1.T75).
+      via: f?.via ? String(f.via) : "",
       reachable,
       reason: reachable ? "" : String(reason ?? f?.reason ?? f?.error ?? (f?.compatible === false ? "a different fleetctl version" : "no answer")),
     });
   };
   for (const f of raw) if (f && typeof f === "object" && f.name) add(String(f.name), f);
-  for (const u of arr(json?.unreachable)) if (u?.name) add(String(u.name), null, u.reason ?? "no reason given");
-  if (!seen.has("local")) out.unshift({ value: "local", label: "This fleet", local: true, reachable: true, reason: "" });
+  for (const u of arr(json?.unreachable)) if (u?.name) add(String(u.name), u.via ? { via: u.via } : null, u.reason ?? "no reason given");
+  if (!seen.has("local")) out.unshift({ value: "local", label: "This fleet", local: true, via: "", reachable: true, reason: "" });
   const mine = out.filter((c) => c.local);
   const others = out.filter((c) => !c.local).sort((a, b) => a.value.localeCompare(b.value));
-  return [...mine, ...others, { value: ALL, label: "All fleets", local: false, reachable: true, reason: "", all: true }];
+  return [...mine, ...others, { value: ALL, label: "All fleets", local: false, via: "", reachable: true, reason: "", all: true }];
 }
 
 /** The fleets a panel reads for the selection: one name, or every reachable fleet for "all" (the default). */

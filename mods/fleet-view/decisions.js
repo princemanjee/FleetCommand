@@ -303,16 +303,34 @@ function matchProject(r, projects) {
 export function sameDecision(a, b) {
   return String(a.key) === String(b.key) && String(a.title ?? "") === String(b.title ?? "") && String(a.links?.[0] ?? "") === String(b.links?.[0] ?? "");
 }
+// Task P10.SS1.SH1.T75: which fleet's copy owns a decision that several fleets list (decisions travel in git, task
+// P8.SS1.SH1.T84). This machine first (0), then a machine reached directly (1), then a member reached through
+// another machine (2): the Linux containers clone the Mac's repositories, so they list the Mac's open decisions
+// too. The fleets were merged in name order, "fc-debian" before "macstudios-mac-studio", so the first container's
+// copy owned the row and the Fleet Admiral's answer was recorded in that container (whose clone is reset when the
+// Mac's main moves), never on the Mac, while the page said it was recorded (15 Dec, GambitFighters and FleetCommand).
+export function fleetRank(fleet, choices = fleetChoicesNow()) {
+  if (isLocalFleet(fleet)) return 0;
+  const c = arr(choices).find((x) => x?.value === String(fleet));
+  return c?.via ? 2 : 1;
+}
 // How many times build() ran (task P4.SS1.SH1.T13: test/dashboard-draws.test.ts checks a redraw runs it no more).
 const BUILT = (globalThis.__fvDecBuilt ??= { n: 0 });
 export const buildCount = () => BUILT.n;
 export function build(projects, sel = ALL_FLEETS) {
   BUILT.n++;
+  const choices = fleetChoicesNow();
+  const answers = new Map();
   const groups = new Map();
   const groupOf = (key, name, path = "", fleet = "local") => {
     let g = groups.get(key);
-    if (!g) { g = { key, fleet: isLocalFleet(fleet) ? "local" : String(fleet), project: name, path, items: [], plan: [], review: [], tasks: new Set(), ps: [] }; groups.set(key, g); }
-    else if (!g.path && path) g.path = path;
+    const f = isLocalFleet(fleet) ? "local" : String(fleet);
+    if (!g) { g = { key, fleet: f, project: name, path, items: [], plan: [], review: [], tasks: new Set(), ps: [] }; groups.set(key, g); }
+    else {
+      if (!g.path && path) g.path = path;
+      // The group is named for its owning fleet (task P10.SS1.SH1.T75: the Mac's FleetCommand read "fleet fc-debian").
+      if (g.fleet !== f && fleetRank(g.fleet, choices) === 2 && fleetRank(f, choices) < 2) { g.fleet = f; if (path) g.path = path; }
+    }
     return g;
   };
   for (const r of G.raw ?? []) {
@@ -327,10 +345,19 @@ export function build(projects, sel = ALL_FLEETS) {
       // same decision. It is one row; the copy on this machine wins, so its answer is recorded here, not sent away.
       let m = g.items.find((x) => x.key === it.key && (x.fleet === fleet || sameDecision(x, it)));
       if (!m) { m = { ...it, path: it.path ?? g.path, fleet, answer: null, also: [] }; g.items.push(m); }
-      else if (m.fleet !== fleet && fleet === "local") Object.assign(m, { ...it, path: it.path ?? g.path, fleet, answer: m.answer, also: m.also });
-      if (it.answer && (!m.answer || String(it.answer.at ?? "") > String(m.answer.at ?? ""))) m.answer = it.answer;
+      // The best-ranked copy owns the row and gets the answer (task P10.SS1.SH1.T75: never a container's clone over the Mac).
+      else if (m.fleet !== fleet && fleetRank(fleet, choices) < fleetRank(m.fleet, choices)) Object.assign(m, { ...it, path: it.path ?? g.path, fleet, answer: m.answer, also: m.also });
+      if (it.answer) {
+        // Task P10.SS1.SH1.T75: an answer kept apart by where it was recorded. One recorded only in a container's
+        // clone never reached the machine it was asked on, so it must not show that machine's open decision decided.
+        const a = answers.get(m) ?? { direct: null, via: null };
+        const k = fleetRank(fleet, choices) === 2 ? "via" : "direct";
+        if (!a[k] || String(it.answer.at ?? "") > String(a[k].at ?? "")) a[k] = it.answer;
+        answers.set(m, a);
+      }
     }
   }
+  for (const [m, a] of answers) m.answer = a.direct ?? (fleetRank(m.fleet, choices) === 2 ? a.via : null);
   // Answered from here and confirmed, though the bearings read last still list it open (task P2.SS1.SH1.T41).
   for (const g of groups.values()) for (const m of g.items) if (!m.answer) m.answer = doneAnswer(m.fleet, m.path ?? g.path, m.key);
   // Plan task P8.SS1.SH1.T52: a decision with fewer than two options on record shows the suggested ones, else
@@ -646,11 +673,13 @@ export async function saveDecision(given, choice, text) {
   return lockIn(fleet, path, id, r, [picked.join("; "), words.trim()].filter(Boolean).join(". "));
 }
 
-// Whether `fleetctl hold list --json` (one spacedock's open decisions) still lists decision `id`.
+// Whether `fleetctl hold list --json` (one spacedock's open decisions) still lists decision `id`; null when the
+// output is not that list, so nothing can be said (task P10.SS1.SH1.T75: that read as "no longer open").
 export function stillOpen(out, id) {
   let list;
-  try { list = JSON.parse(String(out ?? "")); } catch { return false; }
-  return Array.isArray(list) && list.some((h) => String(h?.id ?? "") === String(id));
+  try { list = JSON.parse(String(out ?? "")); } catch { return null; }
+  if (!Array.isArray(list)) return null;
+  return list.some((h) => String(h?.id ?? "") === String(id));
 }
 // After `fleetctl answer`: an error message for the dialog, or null once the answer is on record. Task
 // P2.SS1.SH1.T41: the dialog closed as saved on fleetctl's exit code alone and the decision could stay open, so
@@ -664,9 +693,17 @@ async function lockIn(fleet, path, id, r, said) {
   if (!r?.ok) err = r?.err || "Could not record the decision.";
   else {
     const check = await fleetctlUrgent(fleet, ["hold", "list", ...(path ? ["--root", path] : []), "--json"], { write: false });
-    if (check.ok && stillOpen(check.out, id)) {
+    const open = check.ok ? stillOpen(check.out, id) : null;
+    const where = `${path || "its spacedock"}${isLocalFleet(fleet) ? "" : ` on ${fleet}`}`;
+    const terminal = `fleetctl ${isLocalFleet(fleet) ? "" : `--fleet ${fleet} `}answer ${id}${path ? ` --root "${path}"` : ""} --words "..."`;
+    if (open === true) {
       const told = String(r.out ?? "").trim();
-      err = `Not recorded: ${path || "its spacedock"} still lists ${id} as open after fleetctl answer${told ? ` (it said: ${told})` : ""}. Try Record decision again; if it stays open, answer it in a terminal: fleetctl ${isLocalFleet(fleet) ? "" : `--fleet ${fleet} `}answer ${id}${path ? ` --root "${path}"` : ""} --words "..."`;
+      err = `Not recorded: ${where} still lists ${id} as open after fleetctl answer${told ? ` (it said: ${told})` : ""}. Try Record decision again; if it stays open, answer it in a terminal: ${terminal}`;
+    } else if (open === null) {
+      // Task P10.SS1.SH1.T75: a check that failed or said nothing readable counted as recorded, so a lost answer
+      // looked recorded. It is not shown decided unless its spacedock was read and no longer lists it open.
+      const why = check.ok ? "its answer could not be read" : String(check.err || "no answer").split(/\r?\n/)[0];
+      err = `Not confirmed: fleetctl answer ran, but reading ${where} again failed (${why}), so ${id} may still be open. Reopen Decisions to see; if it is still open, answer it in a terminal: ${terminal}`;
     } else {
       changed();
       G.done.set(sugKey(fleet, path, id), { at: Date.now(), answer: { key: String(id), choice: "", text: said || "Decided", words: said, at: new Date().toISOString() } });
