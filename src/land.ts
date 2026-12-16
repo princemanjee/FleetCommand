@@ -42,6 +42,9 @@ import { defaultBase } from "./berth.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
 import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
+import { runGitHidden } from "./git-run.ts";
+import { landingPush } from "./land-push.ts";
+import type { SectorRun } from "./land-sectors.ts";
 import {
   appendEvent,
   ledgerPath,
@@ -57,14 +60,12 @@ import {
   requirePlan,
 } from "./plan-store.ts";
 import { processAlive } from "./proc.ts";
+import { publicPushProblem } from "./repo-visibility.ts";
 import { localSectorName } from "./sector-names.ts";
-import type { MergeResult } from "./ship-merge.ts";
 import { selfCommand } from "./self-command.ts";
+import type { MergeResult } from "./ship-merge.ts";
 import { type KeptReport, lastStatus, taskHistory } from "./teardown.ts";
 import type { WakeEntry } from "./wake-queue.ts";
-import { runGitHidden } from "./git-run.ts";
-import type { SectorRun } from "./land-sectors.ts";
-import { publicPushProblem } from "./repo-visibility.ts";
 
 export const LAND_DIR = "land";
 export const LAND_QUEUE_FILE = "queue.json";
@@ -134,7 +135,13 @@ export interface LandDeps {
   run?: (
     cmd: string,
     args: string[],
-    o: { cwd: string; shell?: boolean; timeoutMs?: number },
+    o: {
+      cwd: string;
+      shell?: boolean;
+      timeoutMs?: number;
+      /** Set on top of this process's environment. */
+      env?: Record<string, string>;
+    },
   ) => Promise<{ code: number; output: string }>;
   /** Runs one `sectors:` command on every other paired Sector and every other machine herdr-core
    *  knows (B41); one result per Sector, `skipped` with why for one it could not run on. */
@@ -453,6 +460,7 @@ const realRun: NonNullable<LandDeps["run"]> = (cmd, args, o) =>
     const p = spawn(cmd, args, {
       cwd: o.cwd,
       shell: o.shell === true,
+      env: o.env === undefined ? undefined : { ...process.env, ...o.env },
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -770,19 +778,7 @@ async function landOne(
         await done("push", refused, false);
         return { kind: "stuck", step: "push", reason: refused };
       } else {
-        const p = await run(
-          "git",
-          [
-            "push",
-            "--quiet",
-            "origin",
-            `refs/heads/${branch}:refs/heads/${branch}`,
-          ],
-          {
-            cwd: root,
-            timeoutMs: 5 * 60_000,
-          },
-        );
+        const p = await landingPush(root, branch, { run });
         if (p.code !== 0) {
           const m = `git push origin ${branch} failed: ${tail(p.output)}`;
           await done("push", m, false);
