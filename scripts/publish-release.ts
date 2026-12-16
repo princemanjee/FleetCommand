@@ -5,6 +5,8 @@ import { RELEASE_TARGETS, type ReleaseTarget } from "./release-targets.ts";
 
 // `bun run release:publish [--dry-run]`: publish a FleetCommand release from this machine. No
 // hosted runs; the owner's machine builds and uploads (decision D27: macOS, Windows and Linux).
+// `bun run release:stage` builds and packs the same files and writes a draft release text, from
+// any branch, and stops before the tag: nothing is tagged, pushed or published.
 
 /** The targets a release publishes: every build, macOS, Windows and Linux (D27; D22 left Linux out of 0.1.0). */
 export const PUBLISHED_TARGETS: readonly ReleaseTarget[] = RELEASE_TARGETS;
@@ -20,6 +22,7 @@ export const UI_PACKAGE = [
 
 export const CHECKSUMS = "dist/SHA256SUMS";
 export const NOTES = "dist/release-notes.md";
+export const DRAFT = "dist/release-draft.md";
 
 /** The archive for one target: a zip for Windows, a gzipped tar for macOS and Linux. */
 export function archiveName(file: string): string {
@@ -41,6 +44,62 @@ export interface PublishDeps {
 export interface PublishOptions {
   version: string;
   dryRun: boolean;
+  /** Build, pack and write the draft only: any branch, no tag, no push, no GitHub release. */
+  stage?: boolean;
+}
+
+/** The draft release text a staged release leaves for the owner: title, notes, files and the publish command. */
+export function releaseDraft(
+  version: string,
+  notes: string,
+  archives: readonly string[],
+): string {
+  const tag = `v${version}`;
+  return [
+    `# FleetCommand ${tag} (draft, not published)`,
+    "",
+    `Title: FleetCommand ${tag}`,
+    `Tag: ${tag} (pre-release)`,
+    "",
+    "## Notes",
+    "",
+    notes.trim(),
+    "",
+    "## Install",
+    "",
+    "Download your system's archive and `SHA256SUMS` into one folder and check the archive against its line in `SHA256SUMS`. Each archive holds `fleetctl` and the FleetView package; its own `upgrade` places `fleetctl` and installs FleetView.",
+    "",
+    "Windows x64 (PowerShell):",
+    "",
+    "```powershell",
+    "Expand-Archive fleetctl-windows-x64.zip -DestinationPath $HOME\\fleetctl-release",
+    '& "$HOME\\fleetctl-release\\fleetctl-windows-x64.exe" upgrade --to "$env:LOCALAPPDATA\\Programs\\fleetctl\\fleetctl.exe"',
+    "```",
+    "",
+    "macOS on Apple silicon, and Linux (`linux-x64` or `linux-arm64` in place of `macos-arm64`):",
+    "",
+    "```sh",
+    "mkdir -p ~/fleetctl-release ~/.local/bin",
+    "tar -xzf fleetctl-macos-arm64.tar.gz -C ~/fleetctl-release",
+    "~/fleetctl-release/fleetctl-macos-arm64 upgrade --to ~/.local/bin/fleetctl",
+    "```",
+    "",
+    "Then `fleetctl --version` and `fleetctl doctor`. FleetView runs in Herdr, and `fleetctl` needs herdr-core (`hc`): the one-line installer in the Installation Guide installs both. A Mac browser download needs the Gatekeeper step in the Installation Guide (the binary is ad hoc signed, decision D24).",
+    "",
+    "## Files",
+    "",
+    ...archives.map((a) => `- ${a}`),
+    `- SHA256SUMS`,
+    "",
+    "## To publish (the owner's call)",
+    "",
+    "From a clean `main` that matches origin's `main`, on the owner's go:",
+    "",
+    "```",
+    "bun run release:publish",
+    "```",
+    "",
+  ].join("\n");
 }
 
 type Step =
@@ -63,12 +122,15 @@ export function publishRelease(
     deps.log("publish refused: the working tree is not clean");
     return 1;
   }
-  const branch = deps.run("git", ["branch", "--show-current"]).stdout.trim();
-  if (branch !== "main") {
-    deps.log(
-      `publish refused: on branch ${branch || "(detached HEAD)"}, not main`,
-    );
-    return 1;
+  const stage = opts.stage === true;
+  if (!stage) {
+    const branch = deps.run("git", ["branch", "--show-current"]).stdout.trim();
+    if (branch !== "main") {
+      deps.log(
+        `publish refused: on branch ${branch || "(detached HEAD)"}, not main`,
+      );
+      return 1;
+    }
   }
   const tag = `v${opts.version}`;
   const tagRef = `refs/tags/${tag}`;
@@ -88,23 +150,26 @@ export function publishRelease(
     deps.log(`publish refused: the tag ${tag} already exists on origin`);
     return 1;
   }
-  const localMain = deps.run("git", ["rev-parse", "refs/heads/main"]);
-  const originMain = deps.run("git", [
-    "ls-remote",
-    "origin",
-    "refs/heads/main",
-  ]);
-  const originSha = originMain.stdout.trim().split(/\s+/)[0] ?? "";
-  if (
-    localMain.status !== 0 ||
-    originMain.status !== 0 ||
-    originSha === "" ||
-    localMain.stdout.trim() !== originSha
-  ) {
-    deps.log(
-      "publish refused: local main is not origin's main; pull or push first",
-    );
-    return 1;
+  // A staged release is built from the task branch; only a publish must come from origin's main.
+  if (!stage) {
+    const localMain = deps.run("git", ["rev-parse", "refs/heads/main"]);
+    const originMain = deps.run("git", [
+      "ls-remote",
+      "origin",
+      "refs/heads/main",
+    ]);
+    const originSha = originMain.stdout.trim().split(/\s+/)[0] ?? "";
+    if (
+      localMain.status !== 0 ||
+      originMain.status !== 0 ||
+      originSha === "" ||
+      localMain.stdout.trim() !== originSha
+    ) {
+      deps.log(
+        "publish refused: local main is not origin's main; pull or push first",
+      );
+      return 1;
+    }
   }
 
   const archives = PUBLISHED_TARGETS.map((t) => ({
@@ -114,7 +179,16 @@ export function publishRelease(
   const title = `FleetCommand ${tag}`;
   const steps: Step[] = [
     { kind: "run", cmd: "bun", args: ["run", "check"] },
-    { kind: "run", cmd: "bun", args: ["run", "verify:sectors"] },
+    // Every paired Sector's check is the publish gate; a staged release is proved by installing it.
+    ...(stage
+      ? []
+      : [
+          {
+            kind: "run",
+            cmd: "bun",
+            args: ["run", "verify:sectors"],
+          } satisfies Step,
+        ]),
     { kind: "run", cmd: "bun", args: ["run", "release"] },
     { kind: "run", cmd: "bun", args: ["run", "release:verify"] },
     ...archives.flatMap((a): Step[] => {
@@ -155,26 +229,43 @@ export function publishRelease(
           .join(""),
     },
     { kind: "write", path: NOTES, text: () => deps.releaseNotes() },
-    { kind: "run", cmd: "git", args: ["tag", "-a", tag, "-m", title] },
-    { kind: "run", cmd: "git", args: ["push", "origin", tagRef] },
-    {
-      kind: "run",
-      cmd: "gh",
-      args: [
-        "release",
-        "create",
-        tag,
-        "--verify-tag",
-        "--prerelease",
-        "--title",
-        title,
-        "--notes-file",
-        NOTES,
-        ...archives.map((a) => `dist/${a.archive}`),
-        CHECKSUMS,
-      ],
-    },
+    ...(stage
+      ? [
+          {
+            kind: "write",
+            path: DRAFT,
+            text: () =>
+              releaseDraft(
+                opts.version,
+                deps.releaseNotes(),
+                archives.map((a) => a.archive),
+              ),
+          } satisfies Step,
+        ]
+      : []),
   ];
+  if (!stage)
+    steps.push(
+      { kind: "run", cmd: "git", args: ["tag", "-a", tag, "-m", title] },
+      { kind: "run", cmd: "git", args: ["push", "origin", tagRef] },
+      {
+        kind: "run",
+        cmd: "gh",
+        args: [
+          "release",
+          "create",
+          tag,
+          "--verify-tag",
+          "--prerelease",
+          "--title",
+          title,
+          "--notes-file",
+          NOTES,
+          ...archives.map((a) => `dist/${a.archive}`),
+          CHECKSUMS,
+        ],
+      },
+    );
 
   let tagged = false;
   let pushed = false;
@@ -211,7 +302,9 @@ export function publishRelease(
   deps.log(
     opts.dryRun
       ? `dry run: nothing was built, tagged or published for ${tag}`
-      : `published ${tag} as a pre-release`,
+      : stage
+        ? `staged ${tag} in dist/ (draft text: ${DRAFT}); nothing was tagged, pushed or published`
+        : `published ${tag} as a pre-release`,
   );
   return 0;
 }
@@ -264,6 +357,8 @@ if (import.meta.main) {
         changelogSection(readFileSync("CHANGELOG.md", "utf8"), pkg.version)) ||
       `FleetCommand ${pkg.version}.\n`,
   };
-  const dryRun = process.argv.slice(2).includes("--dry-run");
-  process.exit(publishRelease({ version: pkg.version, dryRun }, deps));
+  const argv = process.argv.slice(2);
+  const dryRun = argv.includes("--dry-run");
+  const stage = argv.includes("--stage");
+  process.exit(publishRelease({ version: pkg.version, dryRun, stage }, deps));
 }

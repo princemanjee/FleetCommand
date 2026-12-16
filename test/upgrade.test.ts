@@ -193,6 +193,16 @@ describe("fleetctl upgrade", () => {
     expect(readFileSync(to, "utf8")).toBe("newer bytes");
   });
 
+  it("places a program into a folder that does not exist yet, as on a clean machine (T94)", () => {
+    const d = tempDir("place-fresh-");
+    const from = join(d, "new");
+    const to = join(d, "Programs", "fleetctl", exeName);
+    writeFileSync(from, "new bytes");
+    const { old } = placeProgram(from, to, platform);
+    expect(readFileSync(to, "utf8")).toBe("new bytes");
+    expect(old).toBeUndefined();
+  });
+
   it("one command: the installed binary and the installed mod both become the new build, and the screens run the installed path", () => {
     const { bin, exe, home } = oldInstall();
     const build = newBuild("new build");

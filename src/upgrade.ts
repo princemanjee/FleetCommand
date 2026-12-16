@@ -12,10 +12,12 @@ import {
   chmodSync,
   copyFileSync,
   existsSync,
+  mkdirSync,
   readFileSync,
   renameSync,
   rmSync,
 } from "node:fs";
+import { dirname } from "node:path";
 import {
   homeElsewhere,
   mainCheckoutOf,
@@ -155,6 +157,8 @@ export function placeProgram(
   platform: Platform,
 ): { old?: string } {
   const fresh = `${to}.new`;
+  // On a clean machine the folder is not there yet (`--to %LOCALAPPDATA%\Programs\fleetctl\...`).
+  mkdirSync(dirname(to), { recursive: true });
   rmSync(fresh, { force: true });
   copyFileSync(from, fresh);
   if (platform !== "win32") {
