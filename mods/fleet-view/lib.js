@@ -1561,6 +1561,7 @@ async function fmLiveSync() {
         sync[m] = ms[m] === "connected" ? { machine: m, at: now, ok: true }
           : { machine: m, at: sync[m]?.at ?? null, ok: false, err: ms[m] ? `herdr-core: ${ms[m]}` : "not connected to this computer" };
       }
+      relayedSync(sync, await fleetData().catch(() => null), now);
     } else {
       sync[""] = { machine: null, at: sync[""]?.at ?? null, ok: false, err: err || "hc ls gave no answer" };
       for (const m of want) sync[m] = { machine: m, at: sync[m]?.at ?? null, ok: false, err: "hc ls gave no answer" };
@@ -1568,6 +1569,18 @@ async function fmLiveSync() {
     FM.sync = sync;
     FM.liveAt = now;
   } catch {} finally { FM.liveBusy = 0; }
+}
+// Task P10.SS1.SH1.T107: the fleet's members this core reaches only through another machine (the fc-* containers
+// behind the Mac, `fleet ls` marks them `via`) are read too: through their relay, as the Machines page counts them
+// (bug B47). Without them the Mac's strip named nine machines and the PC's and ROG's three. Exported for its test.
+export function relayedSync(sync, f, now = Date.now()) {
+  const have = Object.values(sync).filter((r) => r?.machine).map((r) => ({ name: r.machine }));
+  for (const r of relayedMachines(f?.fleets, have)) {
+    const relay = sync[r.via];
+    sync[r.name] = relay?.ok && r.state === "connected" ? { machine: r.name, at: now, ok: true, via: r.via }
+      : { machine: r.name, at: sync[r.name]?.at ?? null, ok: false, via: r.via, err: relay?.ok ? String(r.desc ?? `reached through ${r.via}`) : `reached through ${r.via}, which this computer cannot read now` };
+  }
+  return sync;
 }
 // One definition of "online" for the status bar, the dashboard and the Machines page: herdr-core reads
 // the machine now (its live-sync row). Only a machine Herdr does not know falls back to the stats probe.
@@ -2704,6 +2717,10 @@ export function agentMachine(p, a, live, ix = liveIndex()) {
   if (!m && live?.space) { try { m = ix.spaceById(live.space)?.machine ?? null; } catch {} }
   if (!m) m = a?.machine ?? p?.fmMachine ?? null;
   if (!m && p?.herdr && p.space) { try { m = ix.spaceById(p.space)?.machine ?? null; } catch {} }
+  // Task P10.SS1.SH1.T107: an agent of another machine's project with no terminal and no machine of its own (a
+  // stood-down first-mate of a PC project) is on that project's machine. Left null it read as the viewing machine,
+  // so the Mac drew the PC's first-mates as "Mac" and the ROG drew them as "ROG".
+  if (!m && p?.local === false && p.fleet && !isLocalFleet(p.fleet)) m = p.fleet;
   return m || null;
 }
 // Compact label for hierarchical Commander names ("cmd-p1.ss2.sh1.t18" -> "cmd-p1…t18") in narrow rows where
