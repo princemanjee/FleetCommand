@@ -143,7 +143,11 @@ export function foldPlan(
           (origin === undefined || h.hold?.origin === origin) &&
           isDecision(h) === isDecision(x),
       );
-      if (sameParent.length > 0) match = sameParent[0];
+      // Of several, an open item joins an open one and a done item a done one (the PC's plan held "Publish the
+      // docs update" twice, once done and once open).
+      const open = (i: PlanItem) => i.status !== "done";
+      const alike = sameParent.filter((h) => open(h) === open(x));
+      if (sameParent.length > 0) match = alike[0] ?? sameParent[0];
       else if (
         !isDecision(x) &&
         (x.level === "task" || x.level === "item" || x.level === "epic")

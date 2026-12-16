@@ -236,6 +236,22 @@ describe("folding the Mac's plan into the one plan", () => {
     expect(r.plan.conflicts?.length).toBe(r.added.length);
   });
 
+  test("of two items of one title, an open item joins the open one", () => {
+    const pc = pcPlan();
+    pc.items.push(
+      task("P12.SS1.SH1.T2", "P12.SS1.SH1", "Publish the docs update", {
+        status: "done",
+        accepted: { words: "ok", at: NOW },
+      }),
+    );
+    // The PC's open copy is T1 here; put the done one first so order alone would pick it.
+    pc.items.sort((a, b) =>
+      a.id === "P12.SS1.SH1.T2" ? -1 : b.id === "P12.SS1.SH1.T2" ? 1 : 0,
+    );
+    const r = foldPlan(pc, macPlan(), FROM);
+    expect(r.map.get("P3.SS1.SH1.T2")).toBe("P12.SS1.SH1.T1");
+  });
+
   test("an item whose id is free keeps it", () => {
     const pc = pcPlan();
     const mac = planOf([
