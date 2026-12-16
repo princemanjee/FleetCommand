@@ -318,9 +318,10 @@ function folderKey(folder: string): string {
 /**
  * On Windows, make sure PowerShell finds fleetctl in each folder it was placed in: say so when
  * the folder is on the user or machine path, else add it to the user path and say that. Other
- * systems use the shell's own path, which the upgrade already went by.
+ * systems use the shell's own path, which the upgrade already went by. When `leaveAlone` gives a
+ * reason (a throwaway install, or FLEETCTL_NO_PATH_EDIT=1), the user path is never written.
  */
-function ensureOnWindowsPath(
+export function ensureOnWindowsPath(
   folders: string[],
   winPath: WindowsPath,
   out: (line: string) => void,

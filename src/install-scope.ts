@@ -73,8 +73,14 @@ export function realAccountHome(platform: Platform): string | undefined {
   if (platform === "darwin") {
     const name = run("id", ["-un"]);
     if (name === undefined || name === "") return undefined;
-    const out = run("dscl", [".", "-read", `/Users/${name}`, "NFSHomeDirectory"]);
-    const m = out === undefined ? null : /NFSHomeDirectory:\s*(\S.*)$/m.exec(out);
+    const out = run("dscl", [
+      ".",
+      "-read",
+      `/Users/${name}`,
+      "NFSHomeDirectory",
+    ]);
+    const m =
+      out === undefined ? null : /NFSHomeDirectory:\s*(\S.*)$/m.exec(out);
     return m?.[1]?.trim();
   }
   if (platform === "linux") {
