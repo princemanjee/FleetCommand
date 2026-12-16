@@ -34,6 +34,7 @@ import {
   type ExecResult,
   resetSharedStore,
   setExecHandler,
+  setHomes,
 } from "./herdr-mod-mock.ts";
 
 const p = { platform: process.platform as Platform };
@@ -260,6 +261,7 @@ describe("B19: the Dashboard's totals are the same on the PC and the Mac (P10.SS
   afterAll(() => {
     resetSharedStore();
     forget(fleetsel);
+    setHomes({ home: null });
   });
 
   // The machine `viewer`, with the fleet selector's choice as that machine had it on 2 Dec 2026: "This fleet" on
@@ -269,6 +271,9 @@ describe("B19: the Dashboard's totals are the same on the PC and the Mac (P10.SS
     resetSharedStore();
     forget(fleetsel);
     if (viewer === "pc") fleetsel.setSelectedFleet("local");
+    // The mod names this machine by its system when no fleet name is known, so each side gets its own home folder;
+    // otherwise the "PC" read its own log as the host's ("log on Mac" on the Mac; task P10.SS1.SH1.T106).
+    setHomes({ home: viewer === "pc" ? "C:\\Users\\p" : "/Users/p" });
     setExecHandler(fleetOf(viewer, day, calls));
   };
   const moneyOf = async (viewer: Side) => {
