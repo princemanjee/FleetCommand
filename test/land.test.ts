@@ -30,6 +30,7 @@ import {
   LAND_CANCELLED_EVENT,
   LAND_ICON_COMMAND,
   LAND_LOCK_FILE,
+  LAND_PASSED_EVENT,
   LAND_RUN_LOG,
   LAND_STEP_EVENT,
   type LandOptions,
@@ -58,6 +59,7 @@ import {
   addItem,
   findItem,
   requirePlan,
+  setItem,
 } from "../src/plan-store.ts";
 import { REPORT_KIND, report } from "../src/report.ts";
 import type { MergeResult } from "../src/ship-merge.ts";
@@ -1140,6 +1142,158 @@ if (!existsSync(dir + "/hand.txt")) {
     expect(r.stuck).toEqual([]);
     expect(r.landed).toEqual(["T1"]);
     expect(existsSync(join(dir, "late.txt"))).toBe(true);
+    expect(head(origin)).toBe(head(dir));
+    expect(s.calls).toContain("sectors echo up");
+  });
+});
+
+// Task P10.SS1.SH1.T103: the Mac accepted and merged two Tasks; the PC's queue picked them up from the
+// shared plan and failed every ten minutes on a branch only the Mac had. A Task is landed only on the
+// machine that holds its branch, and one whose branch is already in origin's main is skipped.
+describe("a Task is landed only on the machine that holds its branch", () => {
+  const ff = "[land]\nauto = true\nafter = [\"sectors: echo up\"]\n";
+  const pc = (extra: LandOptions = {}) => stubs({ sector: "pc", ...extra });
+
+  /** The Mac merges `fleet/cmd/T1` from `dir` into origin's main and pushes it (`push` also pushes the branch). */
+  function macLands(dir: string, origin: string, o: { ffwd?: boolean } = {}) {
+    const mac = join(base, `mac${n++}`);
+    git(base, "clone", "-q", origin, mac);
+    git(mac, "fetch", "-q", dir, "fleet/cmd/T1:fleet/cmd/T1");
+    if (o.ffwd) {
+      git(mac, "merge", "-q", "--ff-only", "fleet/cmd/T1");
+      git(mac, "push", "-q", "origin", "fleet/cmd/T1");
+    } else
+      git(
+        mac,
+        "merge",
+        "-q",
+        "--no-ff",
+        "-m",
+        "Merge branch 'fleet/cmd/T1'",
+        "fleet/cmd/T1",
+      );
+    git(mac, "push", "-q", "origin", "main");
+  }
+
+  const queued = (dir: string) => readLandQueue(dir).map((e) => e.task);
+
+  test("a branch only on the Mac: the PC merges, pushes and raises nothing; the Task waits for the Mac", async () => {
+    const { repo: dir, origin } = await repo(ff);
+    await setItem(dir, "T1", { machine: "mac" });
+    git(dir, "branch", "-D", "fleet/cmd/T1");
+    const before = [head(dir), head(origin)];
+    const s = pc();
+    await enqueueLanding(dir, "T1", s);
+    const r = await runLandQueue(dir, s);
+    expect(r.landed).toEqual([]);
+    expect(r.stuck).toEqual([]);
+    expect(r.passed).toEqual([
+      {
+        task: "T1",
+        reason:
+          "fleet/cmd/T1 is on mac, not this machine (pc); mac lands it",
+      },
+    ]);
+    expect(queued(dir)).toEqual([]);
+    expect([head(dir), head(origin)]).toEqual(before);
+    expect(findItem(requirePlan(dir), "T1").status).not.toBe("done");
+    expect(s.calls).toEqual([]);
+    expect(events(dir, LAND_PASSED_EVENT).map((e) => e.data?.task)).toEqual([
+      "T1",
+    ]);
+    expect(await landPass(dir, "dock", s)).toEqual([]);
+  });
+
+  test("already merged on the Mac and pushed: skipped, done in the plan, no after steps run again", async () => {
+    const { repo: dir, origin } = await repo(ff);
+    await setItem(dir, "T1", { machine: "mac" });
+    macLands(dir, origin);
+    git(dir, "branch", "-D", "fleet/cmd/T1");
+    const s = pc();
+    await enqueueLanding(dir, "T1", s);
+    const r = await runLandQueue(dir, s);
+    expect(r.landed).toEqual([]);
+    expect(r.stuck).toEqual([]);
+    expect(r.passed[0]?.reason).toBe(
+      "fleet/cmd/T1 is not on this machine (pc) and is already in origin's main: another machine landed it",
+    );
+    expect(queued(dir)).toEqual([]);
+    expect(findItem(requirePlan(dir), "T1").status).toBe("done");
+    expect(s.calls).toEqual([]);
+  });
+
+  test("fast-forwarded into origin's main with no merge commit, and no machine named: skipped as landed", async () => {
+    const { repo: dir, origin } = await repo(ff);
+    macLands(dir, origin, { ffwd: true });
+    git(dir, "branch", "-D", "fleet/cmd/T1");
+    const s = pc();
+    await enqueueLanding(dir, "T1", s);
+    const r = await runLandQueue(dir, s);
+    expect(r.passed.map((x) => x.task)).toEqual(["T1"]);
+    expect(r.passed[0]?.reason).toContain("already in origin's main");
+    expect(findItem(requirePlan(dir), "T1").status).toBe("done");
+  });
+
+  test("a branch name whose commits are not here (the commit-tree failure): not merged, not stuck", async () => {
+    const { repo: dir, origin } = await repo(ff);
+    git(dir, "branch", "-D", "fleet/cmd/T1");
+    const ref = join(dir, ".git", "refs", "heads", "fleet", "cmd", "T1");
+    mkdirSync(join(ref, ".."), { recursive: true });
+    writeFileSync(ref, `${"1234567890".repeat(4)}\n`);
+    const before = head(origin);
+    const s = pc();
+    await enqueueLanding(dir, "T1", s);
+    const r = await runLandQueue(dir, s);
+    expect(r.stuck).toEqual([]);
+    expect(r.passed[0]?.reason).toBe(
+      "fleet/cmd/T1 is named here but its commits are not on this machine (pc); the machine that built it lands it",
+    );
+    expect(head(origin)).toBe(before);
+    expect(s.calls).toEqual([]);
+  });
+
+  test("a stuck entry from before the check is dropped by the watcher's pass, with no wake", async () => {
+    const { repo: dir } = await repo(ff);
+    await setItem(dir, "T1", { machine: "mac" });
+    git(dir, "branch", "-D", "fleet/cmd/T1");
+    const file = join(landDir(dir), "queue.json");
+    const old = new Date(Date.now() - 3600_000).toISOString();
+    mkdirSync(landDir(dir), { recursive: true });
+    writeFileSync(
+      file,
+      JSON.stringify({
+        schema_version: 1,
+        entries: [
+          {
+            task: "T1",
+            accepted_at: old,
+            state: "stuck",
+            steps: [],
+            step: "merge",
+            reason: "git commit-tree failed: fatal: not a valid object name",
+            catchups: 0,
+            warnings: [],
+            updated_at: old,
+          },
+        ],
+      }),
+    );
+    const s = pc();
+    expect(await landPass(dir, "dock", s)).toEqual([]);
+    expect(queued(dir)).toEqual([]);
+    expect(events(dir, LAND_PASSED_EVENT).map((e) => e.data?.task)).toEqual([
+      "T1",
+    ]);
+  });
+
+  test("the machine that holds the branch lands it, whatever machine the plan names", async () => {
+    const { repo: dir, origin } = await repo(ff);
+    await setItem(dir, "T1", { machine: "mac" });
+    const s = pc();
+    await enqueueLanding(dir, "T1", s);
+    const r = await runLandQueue(dir, s);
+    expect(r.landed).toEqual(["T1"]);
+    expect(r.passed).toEqual([]);
     expect(head(origin)).toBe(head(dir));
     expect(s.calls).toContain("sectors echo up");
   });
