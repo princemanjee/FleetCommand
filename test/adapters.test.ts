@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import {
   AdapterError,
+  AGY_FILE_TOKEN_ENV,
   AUTH_SETTLE_MS,
   agentState,
   buildArgv,
@@ -978,9 +979,19 @@ describe("antigravity readiness (plan task P8.SS1.SH1.T50)", () => {
     expect((e as AdapterError).kind).toBe("blocked");
     expect((e as AdapterError).message).toMatch(/not signed in/);
     expect((e as AdapterError).message).toMatch(/Select login method/);
-    expect((e as AdapterError).message).toMatch(/run agy/);
+    // Task P10.SS1.SH1.T96: the message names the fleet's sign-in, which lands where workers read it.
+    expect((e as AdapterError).message).toMatch(
+      /run `fleetctl signin antigravity`/,
+    );
     expect(calls.some((c) => c.method === "terminal.keys")).toBe(false);
     expect(calls.map((c) => c.method)).toContain("terminal.kill");
+    // Every agy launch forces agy's file token store, whatever shell herdr-core came from.
+    const run = calls.find((c) => c.method === "terminal.run");
+    expect(
+      (run?.params as { env?: Record<string, string> }).env?.[
+        AGY_FILE_TOKEN_ENV
+      ],
+    ).toBe("1");
   });
 
   test("a core status of blocked/auth is a blocked launch whatever the screen says (bug B24)", async () => {

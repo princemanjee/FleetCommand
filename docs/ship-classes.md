@@ -96,6 +96,30 @@ proof class dispatch antigravity darwin: launched in 2.5s; working; report done 
 
 The checks are the B24 tests in `test/adapters.test.ts`: the captured Mac screen, a bare `blocked`/`auth` status, a silent sign-in that succeeds, and a prompt nobody answers.
 
+### Signed out within an hour (task P10.SS1.SH1.T96)
+
+On 15 and 16 Dec Antigravity workers on the Mac failed to start with "Sign in required" five times, each within about an hour of a sign-in. What agy 1.5 does, read from its log (`~/.gemini/antigravity-cli/log/`) and its program:
+
+- agy keeps its sign-in in the macOS Keychain (item `gemini` / `antigravity`) unless it believes it is in an ssh session, when it uses a file ("Using file-based token storage because SSH session detected"). It decides from `SSH_TTY` and the other ssh variables.
+- A worker started by herdr-core cannot read the Keychain item: "Failed to load stored token from keyring, falling back to file: exit status 36".
+- A sign-in made in one mode is not found by a process in the other. The First Mate signs in over ssh (file); a worker's mode depended on the environment herdr-core was started with.
+- agy has its own switch for the file: `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` ("Using file-based token storage because AGY_CLI_FORCE_FILE_TOKEN_STORAGE is set").
+
+- In file mode the sign-in is two files: `~/.gemini/antigravity-cli/antigravity-oauth-token-unified` (access token, refresh token, expiry; mode 600) and an empty `antigravity-oauth-token-unified-session` beside it.
+- **The cause of the sign-outs.** An `agy` left running in a terminal in Keychain mode (on the Mac, process 9260, started 15 Dec 00:33 before the wrapper existed, in the owner's terminal) refreshes its own token into the Keychain every 55 minutes, and each refresh removes the file sign-in. Measured on 16 Dec: signed in through `fleetctl signin antigravity` at 16:31:55; the file was there until 17:21:42 and gone at 17:21:42, the second that process logged "token refreshed". Its refreshes at 14:36:41 and on 15 Dec fall between each earlier sign-in and the next failed launch. A worker already running keeps its token in memory, so only workers started after the refresh fail.
+- `fleetctl signin antigravity` and `--check` name any such process (an `agy` or `agy-bin` whose environment, read with `ps`, has neither the switch nor an ssh variable), and `--check` fails while one runs, even when agy answers. Quit it with /quit in its terminal; FleetCommand does not stop the owner's programs.
+
+Before this task the Mac had a hand-made wrapper at `~/.local/bin/agy` that set `SSH_TTY` and ran `agy-bin`; nothing in FleetCommand set the mode, so it held only while that wrapper did.
+
+What FleetCommand does now (`src/adapters.ts`, `src/signin.ts`):
+
+- Every Antigravity launch (`fleetctl dispatch --class antigravity`, `fleetctl agent launch antigravity`) carries `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` in the class's environment, whatever shell herdr-core came from.
+- `fleetctl signin antigravity` starts agy in a herdr terminal named `signin-antigravity` (label `fleet.signin=antigravity`) with that same environment, so the sign-in lands where workers read it, whoever typed the command and from where. It chooses "Continue with Google" and prints Google's link on one line. Run again while one is open, it prints that sign-in's link again (a fresh one after a refused code).
+- The owner opens the link in Chrome, already signed in to Google, allows, and the page shows a code. `fleetctl signin antigravity --code <code>` (or `--code -` to read it from standard input) types it into agy and says whether Google took it; refused, it prints a fresh link. No password passes through FleetCommand; the code is used once and is not stored or printed.
+- Why the code is typed, not pasted: agy 1.5's code box garbles a bracketed paste. Measured on the Mac on 16 Dec with the same made-up code: typed key by key Google answered "Bad Request" (well formed, unknown), pasted with `hc send` it answered "Malformed auth code", the answer the First Mate got twice with a real code. herdr's `terminal.send` always pastes, and `terminal.keys` cannot type `_` or other shifted characters, so `--code` types through `hc attach` on a pseudo terminal (`script`) after emptying the box with ctrl+u.
+- `fleetctl signin antigravity --check [--json]` asks agy one short question unattended, with a worker's environment and no standard input. Signed in: it answers and the command exits 0 (agy picks its own default model, so a renamed model is not read as a failed sign-in). Not signed in: agy prints "Authentication required", gives up after its own 60 s wait, and the command exits 1 naming `fleetctl signin antigravity`.
+- A launch blocked at agy's sign-in menu now says: `run \`fleetctl signin antigravity\` on this machine, sign in, and launch again`.
+
 ## Codex and OpenCode on oMLX (plan task P8.SS1.SH1.T50)
 
 Codex 0.172 on Windows, dispatched to a scratch Task on the local route through the tunnel to the Mac Studio's oMLX (`Qwen3.8-27B-Uncensored-oQ4e-mtp`), took its brief and ran `fleetctl report done` itself:
