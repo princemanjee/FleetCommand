@@ -335,5 +335,14 @@ describe("one conversation on every machine (task P10.SS1.SH1.T91)", () => {
     expect(chat).toContain('{ p: e.src ?? p.slug, as: "ty" }');
     const mailbox = readFileSync(joinPath(p, modDir, "mailbox.js"), "utf8");
     expect(mailbox).toContain("await loadConversation(proj0.slug)");
+    // The done and snoozed marks: the plan home's file, read and written over `--fleet <home>`.
+    expect(mailbox).toContain(
+      'fleetctlFor(home, ["mailbox", "marks"], { json: true }',
+    );
+    expect(mailbox).toContain(
+      'fleetctlFor(home, ["mailbox", "mark", ...ids.map(String), flag',
+    );
+    const lib = readFileSync(joinPath(p, modDir, "lib.js"), "utf8");
+    expect(lib).toContain('["mailbox", "marks"], // the Mailbox');
   });
 });
