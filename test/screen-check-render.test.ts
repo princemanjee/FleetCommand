@@ -33,20 +33,30 @@ const page = (r: Any, name: string, choice: string) =>
 describe("screen check: the pages drawn by the window's own code", () => {
   test("every page is drawn for every fleet choice, and the numbers are the pages' own", async () => {
     const r = await draw();
-    expect(r.pages.map((x: Any) => `${x.page}:${x.choice}`)).toEqual([
-      "decisions:all",
-      "dashboard:all",
-      "tasks:all",
-      "machines:all",
-      "decisions:local",
-      "dashboard:local",
-      "tasks:local",
-      "machines:local",
-      "decisions:b60-mac",
-      "dashboard:b60-mac",
-      "tasks:b60-mac",
-      "machines:b60-mac",
-    ]);
+    // Task P10.SS1.SH1.T93: every page that shows the whole fleet, not only the first four.
+    const pages = [
+      "decisions",
+      "dashboard",
+      "tasks",
+      "machines",
+      "map",
+      "spacedocks",
+      "shipslog",
+      "topology",
+      "bugs",
+      "assimilations",
+      "spend",
+    ];
+    expect(r.pages.map((x: Any) => `${x.page}:${x.choice}`)).toEqual(
+      ["all", "local", "b60-mac"].flatMap((c) => pages.map((p) => `${p}:${c}`)),
+    );
+    for (const x of r.pages.filter(
+      (x: Any) => !pages.slice(0, 4).includes(x.page),
+    ))
+      expect(
+        x.text.length,
+        `${x.page} ${x.choice} drew nothing`,
+      ).toBeGreaterThan(0);
     for (const x of r.pages)
       expect(x.problems, `${x.page} ${x.choice}`).toEqual([]);
     // PC: one open hold, two blocked tasks, one in review; Mac: one open hold, one blocked, one in review.
