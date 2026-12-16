@@ -116,7 +116,7 @@ function codexMcp(s: McpServer): string[] {
 }
 
 /**
- * agy's own switch that keeps its sign-in in a file under ~/.gemini/antigravity-cli instead of
+ * agy's own switch that keeps its sign-in in a file of its own instead of
  * the macOS Keychain (task P10.SS1.SH1.T96). Read from agy 1.5's log: "Using file-based token
  * storage because AGY_CLI_FORCE_FILE_TOKEN_STORAGE is set".
  */
