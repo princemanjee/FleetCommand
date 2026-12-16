@@ -296,7 +296,14 @@ export function withOutside(total, out, err, what = "", failed = null, unread = 
   };
 }
 // The fleets of the selector that a read of `names` leaves out.
-export const notCounted = (choices, names) => (choices ?? []).filter((c) => !c.all && !(names ?? []).includes(c.value)).map((c) => c.value);
+// Task P10.SS1.SH1.T104: this machine's own choice is "local", but a selection may name it as the others do
+// ("prince-desktop" chosen on the PC itself, as `screen check --choices prince-desktop` does): it is read then,
+// and was listed as not counted ("Mac, PC, ROG, ... not counted" on the PC where the Mac said "Mac, ROG, ...").
+export const notCounted = (choices, names) => {
+  const read = new Set((names ?? []).map(String));
+  const counted = (c) => read.has(c.value) || Boolean(c.local && c.label && read.has(String(c.label)));
+  return (choices ?? []).filter((c) => !c.all && !counted(c)).map((c) => c.value);
+};
 // " · Mac not counted" for each fleet the totals could not reach; "" when every fleet was read.
 export const unreadNote = (unread) => ((unread ?? []).length ? ` · ${unread.map((f) => machineShort(f)).join(", ")} not counted` : "");
 export function spendTile(st = S) {
