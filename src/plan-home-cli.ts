@@ -129,3 +129,54 @@ export async function runHomeSync(
     "plan sync --home",
   );
 }
+
+/**
+ * The plan another machine holds for the project at `root` (its `.fleet-plan/plan.json`, else its
+ * `.fleet/ledger/plan.json`), read over herdr-core's file calls: what `fleetctl plan fold --from <sector>` folds.
+ */
+export async function readPlanFrom(
+  root: string,
+  sector: string,
+  o: HomeCliOptions,
+): Promise<string> {
+  const fo = o.fleetHome === undefined ? {} : { fleetHome: o.fleetHome };
+  const dock =
+    listSpacedocks(fo).find((s) =>
+      sameFolder(s.path, root, process.platform as Platform),
+    )?.name ?? (root.split(/[\\/]/).filter(Boolean).pop() as string);
+  const pick = async (side: OtherSide): Promise<string> => {
+    const text =
+      (await side.read(".fleet-plan/plan.json")) ??
+      (await side.read(".fleet/ledger/plan.json"));
+    if (text === undefined)
+      throw new Error(`${sector} holds no plan for ${dock}`);
+    return text;
+  };
+  if (o.homeSide !== undefined) return pick(await o.homeSide(sector, dock));
+  const so: SyncOptions = {
+    out: o.out,
+    err: o.err,
+    ...(o.env === undefined ? {} : { env: o.env }),
+    ...fo,
+  };
+  let text: string | undefined;
+  let problem: string | undefined;
+  const code = await withClient(
+    so,
+    false,
+    async (client) => {
+      try {
+        const remote = await findRemote(client, so, { on: sector, dock });
+        text = await pick(sectorSide(client, remote));
+        return 0;
+      } catch (e) {
+        problem = e instanceof Error ? e.message : String(e);
+        return 1;
+      }
+    },
+    "plan fold",
+  );
+  if (code !== 0 || text === undefined)
+    throw new Error(problem ?? `could not reach ${sector}`);
+  return text;
+}

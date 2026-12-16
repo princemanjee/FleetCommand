@@ -269,6 +269,9 @@ describe("folding the Mac's plan into the one plan", () => {
     expect(twice.plan.items.length).toBe(once.plan.items.length);
     expect(twice.moved).toEqual([]);
     expect(twice.kept).toEqual([]);
+    // No record is listed twice.
+    expect(twice.added).toEqual([]);
+    expect(twice.plan.conflicts?.length).toBe(once.plan.conflicts?.length);
   });
 
   test("a folded plan's ids are unique and its parents exist", () => {
@@ -450,6 +453,22 @@ describe("the command line", () => {
     expect(f.err).toBe("");
     expect(f.code).toBe(0);
     expect(f.out).toContain("moved P1 -> P13");
+    // Run again: nothing added, nothing written.
+    const before = readFileSync(planPath(dir), "utf8");
+    const again = await run(
+      "plan",
+      "fold",
+      file,
+      "--from",
+      "macstudios-mac-studio",
+      "--root",
+      dir,
+    );
+    expect(again.code).toBe(0);
+    expect(again.out).toContain(
+      "0 added under their own id, 0 added under a new id",
+    );
+    expect(readFileSync(planPath(dir), "utf8")).toBe(before);
     const plan = readPlan(dir) as Plan;
     expect(
       plan.items.find((i) => i.title === "Mac landings fail to push")?.machine,

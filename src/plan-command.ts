@@ -24,7 +24,7 @@ import {
   type Platform,
 } from "./paths.ts";
 import { planFromText } from "./plan-home.ts";
-import { runHomeSync, runPlanHome } from "./plan-home-cli.ts";
+import { readPlanFrom, runHomeSync, runPlanHome } from "./plan-home-cli.ts";
 import type { PlanConflict } from "./plan-merge.ts";
 import {
   clearedConflicts,
@@ -280,7 +280,7 @@ export const PLAN_USAGE = [
   "       fleetctl plan sync [--json]   (take in a pulled plan now and share this one: .fleet-plan/plan.json, committed and pushed with the decisions)",
   "       fleetctl plan home [<sector> | --clear] [--json]   (the machine that holds every project's one plan; another machine's plan changes go there)",
   "       fleetctl plan sync --home [--json]   (merge this machine's copy of the plan with the plan home's now; the first time, fold it in)",
-  "       fleetctl plan fold <file> --from <machine> [--json]   (on the plan home: fold another machine's plan file into the one plan; joins and moves are listed in plan conflicts)",
+  "       fleetctl plan fold [<file>] --from <machine> [--json]   (on the plan home: fold another machine's copy of this project's plan, or a plan file, into the one plan; joins and moves are listed in plan conflicts; running it again changes nothing)",
   "       fleetctl plan conflicts [--json] [--clear <n,n,...|all>]   (what merging two machines' plans settled by rule, for the First Mate; --clear removes the ones dealt with)",
   "       fleetctl plan merge-driver <base> <ours> <theirs>   (git runs it to merge two copies of .fleet-plan/plan.json)",
   "       every command also takes --root <path> (default: the current folder's repository)",
@@ -601,13 +601,26 @@ export async function runPlanCommand(
         );
       }
       case "fold": {
-        expectPositional(p, verb, 1);
+        if (p.positional.length > 1)
+          throw new PlanError(
+            "Usage: fleetctl plan fold [<file>] --from <machine>",
+          );
         const from = str(p, "from");
         if (from === undefined || from.trim() === "")
           throw new PlanError(
-            "fold needs --from <machine> (where the plan file came from)",
+            "fold needs --from <machine> (the machine whose plan is folded in)",
           );
-        const text = readFileSync(resolve(p.positional[0] as string), "utf8");
+        // With no file, the plan is read from that machine's copy of this project (one shot, safe to run again).
+        const text =
+          p.positional[0] === undefined
+            ? await readPlanFrom(root, from.trim(), {
+                out: o.out,
+                err: o.err,
+                env: o.env,
+              }).catch((e: Error) => {
+                throw new PlanError(e.message);
+              })
+            : readFileSync(resolve(p.positional[0] as string), "utf8");
         const r = await foldIntoPlan(root, planFromText(text), from.trim(), {
           ...so,
           machine: thisSector(),

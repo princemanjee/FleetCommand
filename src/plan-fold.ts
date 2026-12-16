@@ -94,8 +94,24 @@ export function foldPlan(
   const moved: FoldResult["moved"] = [];
   const kept: string[] = [];
   const added: PlanConflict[] = [];
-  const record = (c: Omit<PlanConflict, "at" | "on">) =>
+  // A record the plan already lists (an earlier run of the same fold) is not listed again, so the fold is safe to
+  // run again: a second run adds no item and no record.
+  const pair = (id: string, other: unknown) => `${id}\u0000${String(other)}`;
+  const listed = new Set(
+    (home.conflicts ?? []).map((c) => `${c.kind}\u0000${pair(c.id, c.other)}`),
+  );
+  // The pairs (new id, old id) an earlier fold already listed, as a join or a move: an item it moved joins its new
+  // id on the next run, and that is not news.
+  const pairs = new Set((home.conflicts ?? []).map((c) => pair(c.id, c.other)));
+  const record = (c: Omit<PlanConflict, "at" | "on">) => {
+    const k = `${c.kind}\u0000${pair(c.id, c.other)}`;
+    if (listed.has(k)) return;
+    if (c.kind === "duplicate" && pairs.has(pair(c.id, c.other))) return;
+    listed.add(k);
+    pairs.add(pair(c.id, c.other));
     added.push({ at: now, on: o.machine, ...c });
+  };
+
   let ref = Math.max(0, ...items.map((i) => i.ref ?? 0));
   const order = other.items
     .map((i, n) => ({ i, n }))
