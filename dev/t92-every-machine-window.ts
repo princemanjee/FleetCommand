@@ -36,6 +36,9 @@ const which = (p: string) =>
     .stdout.split(/\r?\n/)[0]
     ?.trim() as string;
 const hc = which("hc");
+// Windows PowerShell where PowerShell 7 is not installed (the ROG).
+const ps =
+  process.platform === "win32" && !which("pwsh") ? "powershell" : "pwsh";
 // The machines the live core holds, as `fleetctl sector ls --json` lists them (read before the private core starts).
 const ls = spawnSync(
   process.execPath,
@@ -110,7 +113,7 @@ try {
   );
   if (process.platform === "win32") {
     const r = spawnSync(
-      "pwsh",
+      ps,
       [
         "-NoProfile",
         "-File",
@@ -155,7 +158,7 @@ try {
   } catch {}
   if (process.platform === "win32")
     spawnSync(
-      "pwsh",
+      ps,
       [
         "-NoProfile",
         "-File",
