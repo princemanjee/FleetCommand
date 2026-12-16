@@ -53,6 +53,11 @@ import {
 import { memoryTick } from "./memory-remote-cli.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import {
+  HOME_PULL_EVERY_MS,
+  type HomePullResult,
+  pullFromHome,
+} from "./plan-home.ts";
+import {
   syncTaskVerifications,
   VERIFY_KIND,
   verifySpacedock,
@@ -297,6 +302,13 @@ export interface WatchOptions {
    * ready Tasks queued for the First Mate (task P10.SS1.SH1.T74); `null` never. Default 30 s.
    */
   unblockMs?: number | null;
+  /**
+   * How often each project's plan is refreshed from the plan home on a machine that is not the home (task
+   * P10.SS1.SH1.T97); `null` never. Default 60 s (HOME_PULL_EVERY_MS). Off in tests (FLEETCTL_NO_SHARED_PLAN).
+   */
+  homePullMs?: number | null;
+  /** The pull itself; tests pass a stand-in. Default: pullFromHome (src/plan-home.ts). */
+  homePull?: (root: string) => Promise<HomePullResult>;
   /** How often held Ships are checked for budget window resets (no model); `null` never. Default 30 s. */
   budgetCheckMs?: number | null;
   /** How often moved `fleet/cmd/*` branches are pushed to origin and berths checked for uncommitted work (P8.SS1.SH1.T67); `null` never. Default 5 min. */
@@ -598,6 +610,8 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastClones = 0;
   let lastRoster = 0;
   let rosterRun: Promise<void> | undefined;
+  let lastHomePull = 0;
+  let homePulling: Promise<void> | undefined;
   let lastBerthPush = 0;
   let berthPushing: Promise<void> | undefined;
   let lastLand = 0;
@@ -759,6 +773,39 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
         } catch (e) {
           o.log?.(`clones: ${e instanceof Error ? e.message : String(e)}`);
         }
+      }
+      // The plan home's plan comes here on a timer (task P10.SS1.SH1.T97), so the plans page and the standing order
+      // on a machine that is not the home see what the home holds. In the background: an away home never stalls this.
+      if (
+        o.homePullMs !== null &&
+        homePulling === undefined &&
+        Date.now() - lastHomePull >= (o.homePullMs ?? HOME_PULL_EVERY_MS)
+      ) {
+        lastHomePull = Date.now();
+        homePulling = (async () => {
+          for (const s of listSpacedocks({ fleetHome: o.fleetHome })) {
+            if (stop.signal.aborted || !s.exists) continue;
+            const r = await (
+              o.homePull ??
+              ((root) =>
+                pullFromHome(root, {
+                  force: true,
+                  ...(o.fleetHome === undefined
+                    ? {}
+                    : { fleetHome: o.fleetHome }),
+                }))
+            )(s.path);
+            if (r.state === "timed-out" || r.state === "failed")
+              o.log?.(`${s.name}: ${r.line}`);
+          }
+        })()
+          .catch((e) =>
+            o.log?.(`home pull: ${e instanceof Error ? e.message : String(e)}`),
+          )
+          .finally(() => {
+            lastHomePull = Date.now();
+            homePulling = undefined;
+          });
       }
       // Never lose work (P8.SS1.SH1.T67): every fleet/cmd/* branch that moved goes to origin,
       // and a berth with uncommitted changes older than 30 minutes gets an inbox line to
