@@ -478,7 +478,18 @@ export async function runScreenFleet(
           fleets
             .filter((f) => !f.local && !f.via && !f.hosted)
             .map(async (f) => {
-              const r = await remote.run(f.name, ["plan", "home", "--json"]);
+              // A fleetctl from before T92 answers `plan home` only inside a repository: give it one of that
+              // machine's own spacedocks (every fleetctl takes --root; the new one needs none).
+              const g = groups.find((x) => x.fleet === f.name);
+              const first = (Array.isArray(g?.spacedocks) ? g.spacedocks : [])
+                .map((s) => (s as { path?: unknown })?.path)
+                .find((x): x is string => typeof x === "string" && x !== "");
+              const r = await remote.run(f.name, [
+                "plan",
+                "home",
+                "--json",
+                ...(first === undefined ? [] : ["--root", first]),
+              ]);
               return {
                 fleet: f.name,
                 answer:
