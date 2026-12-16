@@ -11,6 +11,7 @@ import {
   SyncStop,
   sectorSide,
 } from "./fleet-sync.ts";
+import { emptyRoster, writeRoster } from "./fleet-roster.ts";
 import { fleetctlOn, remoteProgram } from "./fleets.ts";
 import type { Platform } from "./paths.ts";
 import {
@@ -164,6 +165,24 @@ export async function runPlanHomeEverywhere(
   )
     return code;
   const fo = o.fleetHome === undefined ? {} : { fleetHome: o.fleetHome };
+  // Into the fleet's shared list too, so a machine that joins later (or was off) takes it at its next roster sync.
+  const set = planHome(fo);
+  writeRoster(
+    {
+      ...emptyRoster(),
+      plan_home: {
+        name:
+          set === undefined
+            ? ""
+            : isPlanHome(set, {}, fo)
+              ? canon(hostname())
+              : set,
+        changed_ms: Date.now(),
+        changed_by: thisSector(fo),
+      },
+    },
+    o.fleetHome,
+  );
   const lines = await (o.spread ?? ((v) => spreadPlanHome(v, o)))(planHome(fo));
   for (const l of lines) (flags.json ? o.err : o.out)(l);
   return code;

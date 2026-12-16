@@ -238,3 +238,105 @@ describe("screen fleet names the fleet that is the plan home", () => {
     expect(resolvePlanHome(mine, [], MAC_SECTORS)).toEqual(mine);
   });
 });
+
+describe("a new machine gets the plan home from the fleet's shared list", () => {
+  const member = (
+    id: string,
+    reach: Record<string, { target: string; via?: boolean }>,
+  ) => ({
+    id,
+    name: id,
+    removed: false,
+    changed_ms: 1,
+    changed_by: "x",
+    reach: Object.fromEntries(
+      Object.entries(reach).map(([k, r]) => [k, { ...r, at_ms: 1 }]),
+    ),
+  });
+  const roster = (
+    members: ReturnType<typeof member>[],
+    name = "prince-desktop",
+  ) => ({
+    schema_version: 1 as const,
+    members,
+    plan_home: { name, changed_ms: 5, changed_by: "windows" },
+  });
+
+  test("the newer plan home wins a merge, whichever order, and survives a read", async () => {
+    const { mergeRosters, parseRoster } = await import(
+      "../src/fleet-roster.ts"
+    );
+    const a = {
+      ...roster([]),
+      plan_home: { name: "old", changed_ms: 1, changed_by: "macos" },
+    };
+    const b = roster([]);
+    expect(mergeRosters(a, b).plan_home?.name).toBe("prince-desktop");
+    expect(mergeRosters(b, a).plan_home?.name).toBe("prince-desktop");
+    expect(parseRoster(JSON.parse(JSON.stringify(b))).plan_home).toEqual(
+      b.plan_home,
+    );
+  });
+
+  test("a real machine with none takes it; a set one, a container and an unreached machine do not", async () => {
+    const { adoptPlanHome } = await import("../src/fleet-roster.ts");
+    const fh = join(base, "adopt");
+    mkdirSync(fh, { recursive: true });
+    // The ROG, reached by the PC over the network.
+    const rog = roster([
+      member("rog-id", { "pc-id": { target: "prince@100.106.214.69" } }),
+    ]);
+    expect(adoptPlanHome(rog, "rog-id", fh)).toBe("prince-desktop");
+    expect(planHome({ fleetHome: fh })).toBe("prince-desktop");
+    // Already set: left alone.
+    expect(
+      adoptPlanHome(
+        {
+          ...rog,
+          plan_home: { name: "other", changed_ms: 9, changed_by: "x" },
+        },
+        "rog-id",
+        fh,
+      ),
+    ).toBeUndefined();
+    expect(planHome({ fleetHome: fh })).toBe("prince-desktop");
+    // A test container, reached only on the Mac's loopback or through a via command.
+    const box = join(base, "box");
+    mkdirSync(box, { recursive: true });
+    const boxRoster = roster([
+      member("box-id", {
+        "mac-id": { target: "ssh://fleet@127.0.0.1:2221" },
+        "pc-id": { target: "sh relay", via: true },
+      }),
+    ]);
+    expect(adoptPlanHome(boxRoster, "box-id", box)).toBeUndefined();
+    expect(planHome({ fleetHome: box })).toBeUndefined();
+    // A machine nobody reaches yet, and a cleared home.
+    expect(
+      adoptPlanHome(roster([member("new-id", {})]), "new-id", box),
+    ).toBeUndefined();
+    expect(
+      adoptPlanHome(
+        roster([member("rog-id", { "pc-id": { target: "p@h" } })], ""),
+        "rog-id",
+        box,
+      ),
+    ).toBeUndefined();
+  });
+
+  test("setting the home here records it in the shared list under the name every machine knows", async () => {
+    const { readRoster } = await import("../src/fleet-roster.ts");
+    const fh = join(base, "record");
+    mkdirSync(fh, { recursive: true });
+    const code = await runPlanHomeEverywhere(
+      ["windows"],
+      { clear: false, json: false, here: false },
+      { out: () => {}, err: () => {}, fleetHome: fh, spread: async () => [] },
+    );
+    expect(code).toBe(0);
+    const name = readRoster(fh).plan_home?.name;
+    // On the test machine "windows" is not its own name, so it is kept as given; on the PC it is the host name.
+    expect(typeof name).toBe("string");
+    expect(name).not.toBe("");
+  });
+});
