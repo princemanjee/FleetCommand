@@ -2085,9 +2085,9 @@ git grep -l <pattern> -- test | xargs bun test
 ```
 
 
-## Agent tags (task P2.SS1.SH1.T73)
+## Agent tags (tasks P2.SS1.SH1.T73 and P10.SS1.SH1.T72)
 
-Every place FleetView names an agent shows its machine, harness and model. The machine tag is `machineShort` in `mods/fleet-view/lib.js`: ROG, PC, Mac, or an `fc-*` container's distribution; add a new fleet machine there. The harness and model come from the terminal itself, so they are right for agents on other machines: `launchAgent` writes `fleet.model` beside `fleet.class` and `fleet.route`, and `src/agent-model.ts` falls back to the `--model` argument for terminals started before the label. Checks: `test/agent-tags.test.ts`, `test/adapters.test.ts`.
+Every place FleetView names an agent or machine shows its machine tag (`machineShort` in `mods/fleet-view/lib.js`: ROG, PC, Mac, or an `fc-*` container's distribution, including on the All Machines table and each repo's Machines card, and treating `local` as this machine) and every agent row, card, run, topology entry and look-only peek shows its harness and model tags (`harnessTags`, `agentTags`, `tagChips`). The harness, model and route come from the terminal itself, so they are right for agents on other machines: `launchAgent` writes `fleet.model` beside `fleet.class`, `dispatch` records `fleet.route` for OmniRoute local models too, `src/agent-model.ts` falls back to `--model` / `--model=` arguments and `starfleet/` / `omniroute/` / `fleet_local/` prefixes for terminals started earlier, and `fleetctl agent ls` prints a `MODEL` column beside `CLASS` and `STATE`. The palette command `peek:<address>` opens a remote agent's look-only peek for checks. Checks: `test/agent-tags.test.ts`, `test/adapters.test.ts`, `test/b23-opencode-start.test.ts`.
 
 ## The watcher terminal's own name (task P4.SS1.SH1.T18)
 
