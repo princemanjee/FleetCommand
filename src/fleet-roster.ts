@@ -49,7 +49,12 @@ import { existsSync } from "node:fs";
 import net from "node:net";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
-import { getFleetHome } from "./fleet-home.ts";
+import {
+  defaultFleetSettings,
+  getFleetHome,
+  readFleetSettings,
+  writeFleetSettings,
+} from "./fleet-home.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { HcRpcError } from "./herdr/client.ts";
 import type { MachineView } from "./herdr/types.ts";
@@ -95,6 +100,19 @@ export interface TailscaleRecord extends TailscaleSelf {
 export interface Roster {
   schema_version: 1;
   members: RosterMember[];
+  /**
+   * Where every project's one plan lives (task P10.SS1.SH1.T92): the name every machine knows the plan home by, set by
+   * `fleetctl plan home <sector>` (empty when cleared), last-writer-wins like a member's name. A real machine with no
+   * plan home of its own takes it at its next roster sync, so a new machine gets it by default; a container or sandbox
+   * on a machine never does.
+   */
+  plan_home?: PlanHomeRecord;
+}
+
+export interface PlanHomeRecord {
+  name: string;
+  changed_ms: number;
+  changed_by: string;
 }
 
 /** This machine's core: its permanent id and its own name. */
@@ -164,7 +182,26 @@ export function parseRoster(raw: unknown): Roster {
         : {}),
     });
   }
+  const ph = raw.plan_home;
+  if (isObject(ph) && typeof ph.name === "string")
+    out.plan_home = {
+      name: ph.name,
+      changed_ms: typeof ph.changed_ms === "number" ? ph.changed_ms : 0,
+      changed_by: typeof ph.changed_by === "string" ? ph.changed_by : "",
+    };
   return mergeRosters(emptyRoster(), out);
+}
+
+/** The newer of two plan home records: later `changed_ms`, then the larger `changed_by`, then the larger name. */
+function newerPlanHome(
+  a: PlanHomeRecord | undefined,
+  b: PlanHomeRecord | undefined,
+): PlanHomeRecord | undefined {
+  if (a === undefined) return b;
+  if (b === undefined) return a;
+  if (a.changed_ms !== b.changed_ms) return a.changed_ms > b.changed_ms ? a : b;
+  if (a.changed_by !== b.changed_by) return a.changed_by > b.changed_by ? a : b;
+  return a.name >= b.name ? a : b;
 }
 
 /** Whether `a`'s name and removal win over `b`'s. */
@@ -214,7 +251,42 @@ export function mergeRosters(a: Roster, b: Roster): Roster {
   const members = [...byId.values()].sort((x, y) =>
     x.name === y.name ? (x.id < y.id ? -1 : 1) : x.name < y.name ? -1 : 1,
   );
-  return { schema_version: 1, members };
+  const plan_home = newerPlanHome(a.plan_home, b.plan_home);
+  return {
+    schema_version: 1,
+    members,
+    ...(plan_home === undefined ? {} : { plan_home }),
+  };
+}
+
+/**
+ * Whether this machine is a container or sandbox on another machine (task P10.SS1.SH1.T92): every other machine that
+ * reaches it does so through a loopback address or a `via` command (the fc-* boxes on the Mac). Unknown (nobody
+ * reaches it yet) counts as hosted, so a plan home is only taken once a real machine reaches this one.
+ */
+export function hostedSelf(roster: Roster, selfId: string): boolean {
+  const me = roster.members.find((m) => m.id === selfId);
+  const others = Object.entries(me?.reach ?? {}).filter(([k]) => k !== selfId);
+  return others.length === 0 || others.every(([, r]) => onlyFromReporter(r));
+}
+
+/**
+ * Take the fleet's plan home when this machine has none of its own (task P10.SS1.SH1.T92). Returns the name taken, or
+ * undefined when nothing changed: a home already set here, none in the roster, a cleared one, or a hosted machine.
+ */
+export function adoptPlanHome(
+  roster: Roster,
+  selfId: string,
+  fleetHome?: string,
+): string | undefined {
+  const name = roster.plan_home?.name ?? "";
+  if (name === "" || hostedSelf(roster, selfId)) return undefined;
+  const home = getFleetHome({ fleetHome });
+  const settings = readFleetSettings(home) ?? defaultFleetSettings();
+  if (settings.plan_home_sector !== undefined) return undefined;
+  settings.plan_home_sector = name;
+  writeFleetSettings(home, settings);
+  return name;
 }
 
 export function sameRoster(a: Roster, b: Roster): boolean {
@@ -976,6 +1048,12 @@ export async function applyRoster(
     roster = observeCore(roster, self, machines, now());
   }
   roster = writeRoster(roster, o.fleetHome);
+  try {
+    const took = adoptPlanHome(roster, self.id, o.fleetHome);
+    if (took !== undefined) done.push(`plan home set to ${took} (the fleet's)`);
+  } catch (e) {
+    failed.push(`could not set the plan home: ${message(e)}`);
+  }
   return { roster, machines, done, failed };
 }
 
