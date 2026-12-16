@@ -767,14 +767,16 @@ export function folderDenied(dir: string): string | null {
 }
 
 /**
- * The spacedock root for `start`: the git top level when it holds the `.fleet/` silo, else the
+ * The spacedock root for `start`: the git top level when it holds the silo's ledger, else the
  * main checkout the folder was made from (a berth is a worktree with no silo of its own), else
- * the top level. Messages from a berth then land in the one ledger the owner reads.
+ * the top level. Messages from a berth then land in the one ledger the owner reads. A `.fleet/`
+ * folder alone is no sign of a silo: a repository that tracks files under it checks one out
+ * into every berth.
  */
 export function findSpacedockRoot(start: string, o: PlanOptions = {}): string {
   const p = { platform: plat(o), home: o.home };
   const top = findRepoRoot(start, o);
-  if (existsSync(joinPath(p, top, SILO_DIR))) return top;
+  if (existsSync(joinPath(p, top, SILO_DIR, "ledger"))) return top;
   const common =
     gitDirsOf(top)?.commonDir ??
     (() => {
