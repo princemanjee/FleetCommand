@@ -6,7 +6,8 @@
 // reads it and nothing else.
 //
 // How another machine reads and updates it: every machine keeps its working copy (fleetctl's plan commands, dispatch
-// and the watcher all read the local file), but a copy never grows on its own. After each plan write on a machine
+// and the watcher all read the local file, after merging it with the home's: task P10.SS1.SH1.T97, at the end), but a
+// copy never grows on its own. After each plan write on a machine
 // that is not the home, a detached `fleetctl plan sync --home` merges its copy with the home's over herdr-core's file
 // calls (the same link `fleetctl sync` uses, never git's remote, so a public repository's plan stays private) and
 // writes the result to both sides; each side's next plan read takes it in, as after a pull (src/plan-share.ts).
