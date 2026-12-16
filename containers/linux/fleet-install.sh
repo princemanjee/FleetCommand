@@ -52,6 +52,27 @@ take_lock() {
   echo $$ >"$lock/pid"
 }
 
+# The clone here is only ever a copy of the Mac's main. When its HEAD is not part of the Mac's main (the Mac's main
+# was rewritten, or something committed in the clone), the installer's fast-forward pull fails every time and this
+# container stays on its old fleetctl (task P10.SS1.SH1.T107: all six stayed on 0.7.3 from 8 Dec). What the clone
+# had, its uncommitted changes included, is kept on a branch fleet-install/kept-<time>, and its main is set to the
+# Mac's main ($1).
+realign() {
+  [ -d "$dir/.git" ] || return 0
+  git -C "$dir" fetch -q origin "$branch" 2>/dev/null || return 0
+  head=$(git -C "$dir" rev-parse -q --verify HEAD) || return 0
+  git -C "$dir" merge-base --is-ancestor "$head" "$1" 2>/dev/null && return 0
+  keep="fleet-install/kept-$(date -u +%Y%m%d%H%M%S)"
+  git -C "$dir" checkout -q -B "$keep" &&
+    git -C "$dir" -c user.name=fleet-install -c user.email=fleet-install@localhost \
+      commit -q -a --no-verify -m "fleet-install: what the clone had before it was set to the Mac's $branch" >/dev/null 2>&1
+  if git -C "$dir" checkout -q -f -B "$branch" "$1" && git -C "$dir" branch -q -u "origin/$branch" "$branch" 2>/dev/null; then
+    say "fleet-install: $(now) the clone was not part of the Mac's $branch; kept it on $keep and set $branch to $(short "$1")"
+  else
+    say "fleet-install: $(now) PROBLEM: the clone is not part of the Mac's $branch and could not be set to it"
+  fi
+}
+
 # Install the Mac's main unless it is installed already. $1 = "quiet" says nothing when up to date.
 once() {
   want=$(target) || {
@@ -71,6 +92,7 @@ once() {
     return 0
   fi
   say "fleet-install: $(now) installing $(short "$want") (the Mac's $branch) with its scripts/install.sh"
+  realign "$want"
   installer=$(mktemp)
   log="$state/last-install.log"
   code=0

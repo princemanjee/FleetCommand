@@ -629,8 +629,10 @@ async function runHere(o: Args, io: CheckIo): Promise<number> {
     choices: o.choices,
     ...(o.mod ? { modDir: o.mod } : {}),
     // With --via every fleetctl the pages start goes to that fleet.
+    // With --via this machine's terminal core is not that fleet's: `hc ls` is left unanswered.
     ...(via
       ? {
+          hcProgram: null,
           exec: (command: string, args: string[] = [], options = {}) =>
             runProgram(
               command,

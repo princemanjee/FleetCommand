@@ -121,6 +121,38 @@ describe.skipIf(process.platform === "win32")("fleet-install", () => {
     expect(fleetctl.stdout).toContain(head.slice(0, 7));
   });
 
+  test("a clone that is not part of the Mac's main (main rewritten, a commit made in the clone) is kept on a branch and set to main (T107)", () => {
+    const t = setup();
+    expect(t.run().code).toBe(0);
+    const clone = join(t.home, "Documents", "GitHub", "FleetCommand");
+    // Something committed in the clone, and a change left uncommitted there.
+    writeFileSync(join(clone, "plan.json"), "{}\n");
+    git(clone, "add", ".");
+    git(clone, "commit", "-q", "-m", "Plan: written in the container");
+    writeFileSync(join(clone, "plan.json"), '{"x":1}\n');
+    git(clone, "add", ".");
+    // The Mac's main rewritten: a new root commit with the installer.
+    git(t.src, "checkout", "-q", "--orphan", "rewritten");
+    git(t.src, "commit", "-q", "-m", "rewritten");
+    git(t.src, "branch", "-q", "-M", "main");
+    const head = git(t.src, "rev-parse", "HEAD");
+    const r = t.run();
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("kept it on fleet-install/kept-");
+    expect(r.out).toContain(`installed ${head.slice(0, 7)}`);
+    expect(git(clone, "rev-parse", "HEAD")).toBe(head);
+    expect(git(clone, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
+    const kept = git(clone, "branch", "--list", "fleet-install/kept-*");
+    expect(kept).toContain("fleet-install/kept-");
+    const name = kept.replace(/^[*\s]+/, "");
+    expect(git(clone, "show", `${name}:plan.json`)).toBe('{"x":1}');
+    expect(git(clone, "log", "--format=%s", name)).toContain(
+      "Plan: written in the container",
+    );
+    // Next time it is up to date.
+    expect(t.run().out).toContain(`up to date at ${head.slice(0, 7)}`);
+  });
+
   test("a failed install says so, keeps the installer's output and is tried again next time", () => {
     const t = setup();
     const r = t.run({ FAIL_INSTALL: "1" });

@@ -490,6 +490,29 @@ export function topologyAsk(f: { name: string; via?: string }): {
     : { on: f.name, args: ["topology", "--local", "--json"] };
 }
 
+/**
+ * Why another fleet's topology could not be read: its fleetctl's own last line (task P10.SS1.SH1.T107: the ROG
+ * and the PC said only "fleetctl exited 1" for the containers, where the Mac's relay had refused them for their
+ * older fleetctl), else the exit code.
+ */
+export function topologyFailure(r: {
+  timedOut?: boolean;
+  code?: number | null;
+  stderr?: Uint8Array | string;
+}): string {
+  if (r.timedOut) return "timed out";
+  const err = (
+    typeof r.stderr === "string"
+      ? r.stderr
+      : Buffer.from(r.stderr ?? new Uint8Array()).toString("utf8")
+  )
+    .split(/\r?\n/)
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .pop();
+  return err ? err.slice(0, 300) : `fleetctl exited ${r.code}`;
+}
+
 /** Every fleet: this machine's, each Sector's (its own fleetctl answers) and the ones that cannot be reached. */
 export async function gatherTopology(
   client: HcClient,
@@ -520,8 +543,7 @@ export async function gatherTopology(
         { on: ask.on, timeout: 60 },
       );
       const text = Buffer.from(r.stdout).toString("utf8");
-      if (r.timedOut || r.code !== 0)
-        throw new Error(r.timedOut ? "timed out" : `fleetctl exited ${r.code}`);
+      if (r.timedOut || r.code !== 0) throw new Error(topologyFailure(r));
       const one = JSON.parse(text) as TopologyFleet;
       fleets.push({
         ...one,
