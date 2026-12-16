@@ -16,11 +16,11 @@ import { fileURLToPath } from "node:url";
 import { runDoctorCommand } from "../src/doctor.ts";
 import { runInstallCommand } from "../src/install.ts";
 import {
-  REA_VERSION,
   installRea,
+  makeReaHooks,
   makeRunner,
   nodeSupported,
-  makeReaHooks,
+  REA_VERSION,
   reaStatus,
 } from "../src/rea.ts";
 

@@ -117,6 +117,7 @@ describe("a Vice Admiral check", () => {
 });
 
 import { MONITOR_EVERY_MS } from "../src/watcher.ts";
+
 test("the check that reads git runs about once a minute", () => {
   expect(MONITOR_EVERY_MS).toBe(60_000);
 });

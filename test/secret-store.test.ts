@@ -3,32 +3,32 @@ import { randomBytes } from "node:crypto";
 import {
   existsSync,
   mkdtempSync,
-  readFileSync,
   readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { systemToolView } from "../spikes/secret-store/roundtrip.ts";
+import type { SecretKey } from "../spikes/secret-store/secret-store.ts";
 import { main } from "../src/cli.ts";
+import { secretsKeychain } from "../src/mac-secrets.ts";
 import {
-  SECRET_SERVICE,
   dropSecret,
   listSecrets,
   osSecretBackend,
   readSecret,
   readSecretRegistry,
   runSecretCommand,
+  SECRET_SERVICE,
+  type SecretBackend,
   SecretError,
   secretKey,
   shareSecret,
   storeSecret,
-  type SecretBackend,
 } from "../src/secret-store.ts";
-import { secretsKeychain } from "../src/mac-secrets.ts";
-import { type SecretKey } from "../spikes/secret-store/secret-store.ts";
-import { systemToolView } from "../spikes/secret-store/roundtrip.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-secret-")));
 afterAll(() => rmSync(base, { recursive: true, force: true }));

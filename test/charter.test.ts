@@ -10,13 +10,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { main } from "../src/cli.ts";
 import {
   CHARTER_DEFAULTS,
   CharterError,
   charterWarnings,
   parseCharter,
 } from "../src/charter.ts";
+import { main } from "../src/cli.ts";
 import { commission, OPS_TOML } from "../src/commission.ts";
 
 const SAMPLE = join(import.meta.dir, "..", "examples", "ops.toml");

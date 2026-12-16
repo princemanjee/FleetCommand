@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { fleetctlArgvs, jsonIn, pickCheckout } from "../src/sector-checkout.ts";
+import type { SectorSettings } from "../src/sector-names.ts";
 import {
   type Config,
   configFor,
@@ -13,8 +15,6 @@ import {
   UNTRACKED_MARK,
   untrackedIn,
 } from "../src/verify-sectors.ts";
-import { fleetctlArgvs, jsonIn, pickCheckout } from "../src/sector-checkout.ts";
-import type { SectorSettings } from "../src/sector-names.ts";
 
 const BS = String.fromCharCode(92);
 const cfg: Config = { machine: "peer", remotePath: "~/FleetCommand" };

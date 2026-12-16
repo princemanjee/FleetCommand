@@ -11,8 +11,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { main } from "../src/cli.ts";
 import {
-  hookArgv,
   HookError,
+  hookArgv,
   installedHooks,
   installHooks,
 } from "../src/memory-hooks.ts";

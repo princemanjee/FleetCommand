@@ -17,21 +17,21 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { adopt, designate, localSector } from "../src/memory-alpha.ts";
 import {
   type BackupTarget,
   backupDue,
-  readBackupRecord,
   folderTarget,
   hashFile,
   listSources,
+  readBackupRecord,
   receiveChunk,
   runBackup,
   sectorTarget,
 } from "../src/memory-backup.ts";
-import { adopt, designate, localSector } from "../src/memory-alpha.ts";
 import { runMemoryCommand } from "../src/memory-cli.ts";
-import { memoryTick } from "../src/memory-remote-cli.ts";
 import { enqueue, readQueue } from "../src/memory-remote.ts";
+import { memoryTick } from "../src/memory-remote-cli.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-mb-")));
 afterAll(() => rmSync(base, { recursive: true, force: true }));

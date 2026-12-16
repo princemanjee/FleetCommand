@@ -65,6 +65,28 @@ export function filledDecision(d = {}) {
   return { ...d, options, recommended: true, filled: true, why, ...(d.whyLabel ? {} : { whyLabel: "About this decision" }) };
 }
 
+// Task P10.SS1.SH1.T74: the recommended route never reaches the owner. The same rule as fleetctl's
+// `autoApproveSkip` (src/decision-files.ts), which answers these decisions; the page leaves them out from the
+// first draw, before the watcher or another machine's answer arrives.
+const OUTWARD = /\b(publish\w*|pull[- ]request|merge\w*|release\w*|deploy\w*|send\w*|post(s|ed|ing)?|email\w*|tweet\w*|announce\w*)\b|\bPRs?\b/i;
+const FIXED_TEXTS = new Set([...fallbackOptions("task"), ...fallbackOptions("hold")].map((o) => o.text));
+const UNBLOCK_TEXT = fallbackOptions("task")[0].text;
+const GO_AHEAD = fallbackOptions("hold")[0].text;
+export const outwardWork = (text) => OUTWARD.test(String(text ?? ""));
+// A blocked plan task with no decision on record offers only the fixed options.
+export const routedTask = (x) => !outwardWork([x?.title, x?.blocked_reason].filter(Boolean).join(". "));
+// An open hold of a bearings document. A "Ready for review" decision (held by an older fleetctl) is the First Mate's.
+export function routedHold(h) {
+  if (h.state === "deferred" || h.source) return false;
+  const all = normalizeOptions(h.options);
+  if (all.length < 2 || all.some((o) => !FIXED_TEXTS.has(o.text))) return false;
+  if (/^Ready for review:/.test(String(h.prompt ?? ""))) return true;
+  const rec = all.filter((o) => o.recommended);
+  const goAhead = rec[0]?.text === GO_AHEAD && all.every((o) => o.fallback);
+  if (rec.length !== 1 || (rec[0].text !== UNBLOCK_TEXT && !goAhead)) return false;
+  return !outwardWork(h.prompt) && !outwardWork(h.gates?.title);
+}
+
 // The "decision" dialog: a drop-down of the options (check boxes when `multi`), every option's reason, and a
 // write-my-own box on every decision. d.options may be objects or strings; d.why is the fallback reason.
 export function decisionFormSpec(given = {}) {

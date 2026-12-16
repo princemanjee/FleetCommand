@@ -31,7 +31,7 @@ const DOCKS = [
 ];
 const task = (id: string, status: string) => ({
   id,
-  title: `Task ${id}`,
+  title: `Release task ${id}`,
   level: "task",
   status,
   parent: null,
@@ -258,7 +258,7 @@ describe("FleetView with two spacedocks of one name on another machine (B45)", (
     ).toBe(true);
   });
 
-  it("Decisions shows the blocked and the review task, each in its own group", async () => {
+  it("Decisions shows each spacedock's blocked task in its own group", async () => {
     const dec = await import(
       pathToFileURL(
         join(import.meta.dir, "..", "mods", "fleet-view", "decisions.js"),
@@ -270,17 +270,22 @@ describe("FleetView with two spacedocks of one name on another machine (B45)", (
         ...(await lib.loadProject(p.slug)),
       })),
     );
-    const groups = dec.build(projects);
+    // A task in review is not a decision (task P10.SS1.SH1.T74): both are read as blocked here.
+    const groups = dec.build(
+      projects.map((p: { tasks: object[] }) => ({
+        ...p,
+        tasks: p.tasks.map((x) => ({ ...x, status: "blocked" })),
+      })),
+    );
     const shown = groups
-      .map((g: { project: string; plan: unknown[]; review: unknown[] }) => [
+      .map((g: { project: string; plan: unknown[] }) => [
         g.project,
         g.plan.length,
-        g.review.length,
       ])
       .sort();
     expect(shown).toEqual([
-      ["wipEout (~/firstmate/projects/wipEout)", 1, 0],
-      ["wipEout (~/wipEout)", 0, 1],
+      ["wipEout (~/firstmate/projects/wipEout)", 1],
+      ["wipEout (~/wipEout)", 1],
     ]);
   });
 

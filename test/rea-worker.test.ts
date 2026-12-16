@@ -21,7 +21,7 @@ import { commission } from "../src/commission.ts";
 import { DispatchError, dispatchTask } from "../src/dispatch.ts";
 import { importPlan, type Plan } from "../src/plan-store.ts";
 import { REA_VERSION, type Runner } from "../src/rea.ts";
-import { report, ReportError } from "../src/report.ts";
+import { ReportError, report } from "../src/report.ts";
 
 setDefaultTimeout(120_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-rea04-")));

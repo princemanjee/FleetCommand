@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { spawn } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -10,10 +11,10 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
-import { setTimeout as sleep } from "node:timers/promises";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { getFleetHome } from "../src/fleet-home.ts";
 import {
   appendEvent,
   defaultMirrorDir,
@@ -23,7 +24,6 @@ import {
   parseLedgerLine,
   readLedger,
 } from "../src/ledger.ts";
-import { getFleetHome } from "../src/fleet-home.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-ledger-")));

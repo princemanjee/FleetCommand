@@ -12,15 +12,15 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getBerth } from "../src/berth.ts";
-import { EXCLUDE_ENTRY, commission } from "../src/commission.ts";
+import { main } from "../src/cli.ts";
+import { commission, EXCLUDE_ENTRY } from "../src/commission.ts";
 import { DecommissionError, decommission } from "../src/decommission.ts";
 import {
   getFleetHome,
   readSpacedockRegistry,
   spacedockMirrorDir,
 } from "../src/fleet-home.ts";
-import { LEDGER_FILE, appendEvent } from "../src/ledger.ts";
-import { main } from "../src/cli.ts";
+import { appendEvent, LEDGER_FILE } from "../src/ledger.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-decomm-")));
 process.env.FLEET_HOME = join(base, "fleet-home");

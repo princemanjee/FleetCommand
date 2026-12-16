@@ -15,7 +15,7 @@ import { getBerth } from "../src/berth.ts";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { gateStatus } from "../src/gate.ts";
-import { type Plan } from "../src/plan-store.ts";
+import type { Plan } from "../src/plan-store.ts";
 
 setDefaultTimeout(120_000);
 

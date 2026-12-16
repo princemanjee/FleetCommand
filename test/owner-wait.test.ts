@@ -23,12 +23,12 @@ import {
   ownerWaitSettings,
   parseDbusIdle,
   parseMacIdle,
-  parseXprintidle,
   parseWindowsIdle,
+  parseXprintidle,
   promptCommand,
-  WINDOWS_PROMPT_SCRIPT,
   readIdleSeconds,
   runOwnerCommand,
+  WINDOWS_PROMPT_SCRIPT,
   waitForOwner,
 } from "../src/owner-wait.ts";
 

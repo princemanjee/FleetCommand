@@ -5,9 +5,18 @@ import { expect, test } from "bun:test";
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
-import pkg from "../package.json" with { type: "json" };
 import { TASK } from "../dev/dev-gate.ts";
+import pkg from "../package.json" with { type: "json" };
 import { CONTAINERS } from "../scripts/linux-containers.ts";
+import {
+  type LinuxHost,
+  type LinuxResult,
+  SANDBOX_PROBE_OK,
+  sandboxProbe,
+  smokeOn,
+  type Wsl,
+  wslHost,
+} from "../scripts/linux-smoke.ts";
 import {
   type ContainerSmokeDeps,
   NOT_TESTED_IN_CONTAINERS,
@@ -17,15 +26,6 @@ import {
   runContainerSmoke,
   suiteScript,
 } from "../scripts/linux-smoke-containers.ts";
-import {
-  type LinuxHost,
-  type LinuxResult,
-  SANDBOX_PROBE_OK,
-  sandboxProbe,
-  type Wsl,
-  smokeOn,
-  wslHost,
-} from "../scripts/linux-smoke.ts";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const ok = (out = ""): LinuxResult => ({ code: 0, out, err: "" });

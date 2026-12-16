@@ -13,7 +13,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   buildSite,
-  VERSION,
   checkManual,
   findManuals,
   githubSlug,
@@ -28,6 +27,7 @@ import {
   rewriteLinks,
   searchEntries,
   termsPage,
+  VERSION,
   wrapPlatforms,
 } from "../scripts/docs-site.ts";
 

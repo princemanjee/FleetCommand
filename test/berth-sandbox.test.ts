@@ -41,8 +41,8 @@ import { runDispatchCommand } from "../src/dispatch-cli.ts";
 import { FLEET_HOME_ENV, readFleetSettings } from "../src/fleet-home.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
 import type { Terminal } from "../src/herdr/types.ts";
-import { importPlan, type Plan } from "../src/plan-store.ts";
 import type { Platform } from "../src/paths.ts";
+import { importPlan, type Plan } from "../src/plan-store.ts";
 
 setDefaultTimeout(120_000);
 

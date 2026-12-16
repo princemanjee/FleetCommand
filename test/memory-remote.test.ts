@@ -25,6 +25,7 @@ import {
   fileEntry,
   flushQueue,
   HubRefused,
+  type OpenTunnel,
   queuePath,
   readQueue,
   readRoute,
@@ -32,7 +33,6 @@ import {
   setRoute,
   sshTunnelArgv,
   subspaceSitrep,
-  type OpenTunnel,
 } from "../src/memory-remote.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-mr-")));

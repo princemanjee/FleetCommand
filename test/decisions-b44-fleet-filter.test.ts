@@ -64,7 +64,7 @@ const toolManagerPlan = [
   item("E2.SS1", "feature", "E2"),
   item("E2.SS1.SH1", "sprint", "E2.SS1"),
   item("E2.SS1.SH1.T1", "task", "E2.SS1.SH1", {
-    title: "Your choice of direction",
+    title: "Your choice of release direction",
     status: "blocked",
     desc: "(A, recommended) six-week validation; (B) stop and keep private; (C) open-source; (D) continue.",
   }),

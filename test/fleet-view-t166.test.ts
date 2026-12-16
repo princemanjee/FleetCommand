@@ -75,15 +75,15 @@ describe("Machines overview keys and the Editor command (t166)", () => {
 });
 
 describe("Decisions page shows what waits on the Fleet Admiral (t166)", () => {
-  it("tasks in review wait for his review and merge word, beside the blocked ones", async () => {
+  // Task P10.SS1.SH1.T74: tasks in review are the First Mate's, and a blocked one is listed when it is outward work.
+  it("a blocked outward task waits for him; a task in review does not", async () => {
     const mod = (await import(
       pathToFileURL(joinPath(p, modDir, "decisions.js")).href
     )) as {
       build: (ps: unknown[]) => {
         project: string;
         waiting: number;
-        plan: unknown[];
-        review: { x: { id: string } }[];
+        plan: { x: { id: string } }[];
       }[];
     };
     const groups = mod.build([
@@ -93,16 +93,15 @@ describe("Decisions page shows what waits on the Fleet Admiral (t166)", () => {
         path: "/nowhere/t166-review-only",
         agents: [],
         tasks: [
-          { id: "T1", title: "a choice", status: "blocked" },
+          { id: "T1", title: "publish it", status: "blocked" },
           { id: "T2", title: "built, ready to merge", status: "review" },
           { id: "T3", title: "still going", status: "doing" },
         ],
       },
     ]);
     const g = groups.find((x) => x.project === "t166-review-only");
-    expect(g?.plan).toHaveLength(1);
-    expect(g?.review.map((r) => r.x.id)).toEqual(["T2"]);
-    expect(g?.waiting).toBe(2);
+    expect(g?.plan.map((r) => r.x.id)).toEqual(["T1"]);
+    expect(g?.waiting).toBe(1);
   });
 });
 

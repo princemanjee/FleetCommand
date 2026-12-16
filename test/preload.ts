@@ -84,6 +84,8 @@ process.env.FLEETCTL_NO_SECRET_SYNC ??= "1";
 delete process.env.HC_SOCKET;
 delete process.env.HC_TERMINAL_SOCKET;
 process.env.HC_SESSION = `fc-test-none-${process.pid}`;
+
+import { spawnSync } from "node:child_process";
 import {
   mkdtempSync,
   readdirSync,
@@ -100,7 +102,6 @@ import { FLEET_HOME_ENV, getFleetHome } from "../src/fleet-home.ts";
 import { processEnd } from "../src/proc.ts";
 import { failIfBackgroundAlive } from "./track-processes.ts";
 import { closeAllHerdrApps } from "./ui-app.ts";
-import { spawnSync } from "node:child_process";
 
 /** The real fleet home, as the environment named it before the run. */
 export const realHome = getFleetHome();

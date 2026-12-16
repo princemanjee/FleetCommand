@@ -12,13 +12,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { EMBEDDED_INSIGNIA } from "../src/insignia-embedded.ts";
+import { readInsigniaPngs } from "../src/insignia.ts";
 import {
   herdrIconLine,
   keepBrand,
   runIconCommand,
 } from "../src/insignia-cli.ts";
-import { readInsigniaPngs } from "../src/insignia.ts";
+import { EMBEDDED_INSIGNIA } from "../src/insignia-embedded.ts";
 
 const base = mkdtempSync(join(tmpdir(), "fc-linux-brand-"));
 afterAll(() => rmSync(base, { recursive: true, force: true }));

@@ -13,18 +13,18 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { main } from "../src/cli.ts";
 import { parseCharter } from "../src/charter.ts";
+import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { ledgerPath, readLedger } from "../src/ledger.ts";
+import { findItem, type Plan, readPlan } from "../src/plan-store.ts";
 import {
   guardSectors,
+  mergeRefusal,
   readFacts,
   verifyItem,
   verifySpacedock,
-  mergeRefusal,
 } from "../src/pr-verify.ts";
-import { findItem, type Plan, readPlan } from "../src/plan-store.ts";
 import type { Exec } from "../src/verify-sectors.ts";
 import { pairThisMachine } from "./sector-pair.ts";
 

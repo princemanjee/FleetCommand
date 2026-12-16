@@ -20,13 +20,13 @@ import {
 } from "../src/doctor-essentials.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
 import type { MachineView } from "../src/herdr/types.ts";
-import { runSectorCommand } from "../src/sector.ts";
-import { runSecretCli, type SecretCliOptions } from "../src/secret-sync.ts";
 import {
   namesWithoutValue,
   readSecretRegistry,
   type SecretBackend,
 } from "../src/secret-store.ts";
+import { runSecretCli, type SecretCliOptions } from "../src/secret-sync.ts";
+import { runSectorCommand } from "../src/sector.ts";
 
 const tmp = mkdtempSync(join(tmpdir(), "fc-secret-repl-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
