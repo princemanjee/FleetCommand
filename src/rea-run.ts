@@ -147,7 +147,20 @@ export function runReaAnalysis(o: {
     } catch {
       evidence = null;
     }
-  const stderr = [r.stderr.trim(), r.error ?? ""].filter(Boolean).join("\n");
+  // REA reports its own failure as JSON on stdout ({ error, code, message }): that is no Evidence.
+  let reason = "";
+  if (
+    typeof evidence === "object" &&
+    evidence !== null &&
+    typeof (evidence as Record<string, unknown>).error === "string"
+  ) {
+    const f = evidence as Record<string, unknown>;
+    reason = `REA: ${f.error}${typeof f.code === "string" ? ` (${f.code})` : ""}${typeof f.message === "string" ? `: ${f.message}` : ""}`;
+    evidence = null;
+  }
+  const stderr = [reason, r.stderr.trim(), r.error ?? ""]
+    .filter(Boolean)
+    .join("\n");
   return {
     path: o.path,
     analysis: a.id,
