@@ -19,6 +19,7 @@ import { FLEETCTL_FILE } from "../src/install.ts";
 import type { Platform } from "../src/paths.ts";
 import {
   appendToPathScript,
+  ensureOnWindowsPath,
   parseUpgradeArgs,
   placeProgram,
   runPowerShellWithFolder,
@@ -89,6 +90,8 @@ function run(
     srcDir?: string;
     path: string;
     windowsPath?: ReturnType<typeof fakeWindowsPath>;
+    env?: Record<string, string>;
+    throwaway?: () => string | undefined;
   },
 ): { code: number; out: string[]; err: string[] } {
   const out: string[] = [];
@@ -99,7 +102,8 @@ function run(
     err: (l) => err.push(l),
     execPath: o.execPath,
     srcDir: o.srcDir ?? compiledSrc,
-    env: { PATH: o.path, PATHEXT: ".EXE;.CMD" },
+    env: { PATH: o.path, PATHEXT: ".EXE;.CMD", ...o.env },
+    throwaway: o.throwaway ?? (() => undefined),
     herdrApp: () => "herdr-app",
     check: () => ({ code: 0, lines: ["check passed"] }),
     ask: () => false,
@@ -265,6 +269,56 @@ describe("fleetctl upgrade", () => {
       expect(r.out).toContain(
         `fleetctl: ${bin} is on your Windows path, so PowerShell finds fleetctl`,
       );
+    },
+  );
+
+  // Task P10.SS1.SH1.T100: a throwaway install never writes the user path (HKCU\Environment).
+  it("leaves the Windows user path alone for a throwaway install, and says how to run fleetctl", () => {
+    const winPath = fakeWindowsPath("C:\\Other", "C:\\Windows");
+    const out: string[] = [];
+    const problem = ensureOnWindowsPath(
+      ["C:\\tmp\\bin", "C:\\Windows\\"],
+      winPath,
+      (l) => out.push(l),
+      () => "FLEET_HOME is C:\\tmp\\fh, not this account's own fleet home",
+    );
+    expect(problem).toBeUndefined();
+    expect(winPath.added).toEqual([]);
+    expect(out).toEqual([
+      "fleetctl: C:\\tmp\\bin is not on your Windows path; your user path was left as it is (FLEET_HOME is C:\\tmp\\fh, not this account's own fleet home), so run fleetctl from that folder",
+      "fleetctl: C:\\Windows\\ is on your Windows path, so PowerShell finds fleetctl",
+    ]);
+    // The real install still adds it.
+    const real = fakeWindowsPath("C:\\Other");
+    ensureOnWindowsPath(
+      ["C:\\Users\\x\\bin"],
+      real,
+      () => {},
+      () => undefined,
+    );
+    expect(real.added).toEqual(["C:\\Users\\x\\bin"]);
+  });
+
+  it.skipIf(platform !== "win32")(
+    "on Windows a throwaway install or FLEETCTL_NO_PATH_EDIT=1 adds nothing to the user path",
+    () => {
+      for (const o of [
+        { throwaway: () => "FLEET_HOME is elsewhere" },
+        { env: { FLEETCTL_NO_PATH_EDIT: "1" } },
+      ]) {
+        const { bin, home } = oldInstall();
+        const build = newBuild("new build");
+        const winPath = fakeWindowsPath("C:\\Other", "C:\\Windows");
+        const r = run(["--home", home], {
+          execPath: build,
+          path: bin,
+          windowsPath: winPath,
+          ...o,
+        });
+        expect(r.code).toBe(0);
+        expect(winPath.added).toEqual([]);
+        expect(r.out.join("\n")).toContain("your user path was left as it is");
+      }
     },
   );
 

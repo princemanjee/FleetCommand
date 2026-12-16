@@ -858,15 +858,26 @@ if (import.meta.main) {
     // it after a reboot is put in place, and it is started now when none runs. A line each, never a failure.
     if (process.env.FLEETCTL_NO_AUTOSTART === undefined) {
       try {
-        const program = autostartProgram();
-        if (program !== undefined) {
-          const { enableAutostart, realAutostartDeps } = await import(
-            "./watch-autostart.ts"
-          );
-          console.log(
-            (await enableAutostart(await realAutostartDeps(program))).line,
-          );
-        }
+        // Task P10.SS1.SH1.T100: the login item belongs to the user account, not the home folder (launchd labels,
+        // the Run key and the systemd user manager are per account), so a throwaway install leaves it alone.
+        const { realThrowawayReason, watcherLoginItemStep } = await import(
+          "./install-scope.ts"
+        );
+        const line = await watcherLoginItemStep({
+          throwaway: () =>
+            realThrowawayReason(
+              process.platform as "win32" | "darwin" | "linux",
+              process.env,
+            ),
+          program: autostartProgram(),
+          enable: async (program) => {
+            const { enableAutostart, realAutostartDeps } = await import(
+              "./watch-autostart.ts"
+            );
+            return enableAutostart(await realAutostartDeps(program));
+          },
+        });
+        if (line !== undefined) console.log(line);
         const r = await ensureWatcher(getFleetHome(), {
           waitMs: 0,
           argv: installedWatchArgv(),
