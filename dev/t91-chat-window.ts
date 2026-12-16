@@ -10,7 +10,7 @@
 //       --other <user@host> --other-name <sector name> [--home <plan home as named here, or "here">]
 //       [--say <text>]   (one line sent from this window's composer, as Enter sends it)
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -162,11 +162,18 @@ try {
   shot("0-team-chat-first-read");
   await sleep(45000);
   shot("1-team-chat");
+  // --watch <n>: n more frames of the chat, 15 s apart, before anything is sent.
+  for (let n = 1; n <= Number(flag("watch") ?? 0); n++) {
+    await sleep(15000);
+    shot(`1-team-chat-plus-${n * 15}s`);
+  }
   const text = flag("say");
   if (text) {
     run(["do", `fleet-view.chat-say:${text}`]);
-    await sleep(15000);
-    shot("2-after-send");
+    for (const n of [1, 2, 3]) {
+      await sleep(8000);
+      shot(`2-after-send-${n * 8}s`);
+    }
   }
   run(["do", "fleet-view.chat-pick:first-mate"]);
   await sleep(4000);
@@ -199,6 +206,12 @@ try {
     );
   core.stop();
   writeFileSync(join(out, "run-log.txt"), log.join("\n"));
+  // Herdr's own logs from the window, kept with the frames.
+  for (const f of ["logs", "log", "herdr-app.log"]) {
+    try {
+      cpSync(join(appHome, f), join(out, `app-${f}`), { recursive: true });
+    } catch {}
+  }
   rmSync(appHome, { recursive: true, force: true, maxRetries: 5 });
   rmSync(root, { recursive: true, force: true, maxRetries: 5 });
 }
