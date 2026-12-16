@@ -25,10 +25,7 @@ import { pushBranches } from "../src/berth-push.ts";
 import { main } from "../src/cli.ts";
 import { commitDecisions, type DecisionRecord } from "../src/decision-files.ts";
 import { pushDecisions } from "../src/decision-push.ts";
-import {
-  serializeShared,
-  sharedPlanPath,
-} from "../src/plan-share.ts";
+import { serializeShared, sharedPlanPath } from "../src/plan-share.ts";
 import type { Plan } from "../src/plan-store.ts";
 import {
   folderSide,

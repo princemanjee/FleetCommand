@@ -30,25 +30,20 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runSyncCommand } from "../src/fleet-sync.ts";
-import { setPlanHome } from "../src/plan-home.ts";
-import { homeBasePath } from "../src/plan-home.ts";
+import type { HcTransport } from "../src/herdr/client.ts";
+import type { HcSession } from "../src/herdr/transport.ts";
+import { homeBasePath, setPlanHome } from "../src/plan-home.ts";
 import {
   basePath,
   serializeShared,
   sharedPlanPath,
 } from "../src/plan-share.ts";
-import {
-  addItem,
-  type Plan,
-  planPath,
-  removeItem,
-} from "../src/plan-store.ts";
+import { addItem, type Plan, planPath, removeItem } from "../src/plan-store.ts";
 import {
   folderSide,
   pairBasePath,
   shareWithOther,
 } from "../src/private-share.ts";
-import type { HcSession, HcTransport } from "../src/herdr/transport.ts";
 
 setDefaultTimeout(60_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-t105-")));
@@ -129,7 +124,10 @@ function machines(agreed: Plan) {
   git(root, "clone", "-q", origin, pc);
   const text = serializeShared(agreed);
   for (const d of [mac, pc]) {
-    writeFileSync(join(d, ".git", "info", "exclude"), ".fleet/\n.fleet-plan/\n");
+    writeFileSync(
+      join(d, ".git", "info", "exclude"),
+      ".fleet/\n.fleet-plan/\n",
+    );
     mkdirSync(join(d, ".fleet", "ledger"), { recursive: true });
     mkdirSync(join(d, ".fleet-plan"), { recursive: true });
     writeFileSync(planPath(d), `${JSON.stringify(agreed, null, 1)}\n`);

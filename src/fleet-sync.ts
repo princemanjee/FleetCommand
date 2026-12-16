@@ -26,12 +26,7 @@ import { fleetctlOn, remoteProgram } from "./fleets.ts";
 import { runGitHidden } from "./git-run.ts";
 import type { HcClient } from "./herdr/client.ts";
 import type { Platform } from "./paths.ts";
-import {
-  homeAmong,
-  isPlanHome,
-  planHome,
-  syncWithHome,
-} from "./plan-home.ts";
+import { homeAmong, isPlanHome, planHome, syncWithHome } from "./plan-home.ts";
 import { ensureMergeDriver } from "./plan-share.ts";
 import { type OtherSide, shareWithOther } from "./private-share.ts";
 import {
@@ -489,7 +484,8 @@ export async function runSyncCommand(
           const side = o.otherSide?.(remote) ?? sectorSide(client, remote);
           // The other side is the plan home: merge as `fleetctl plan sync --home` does, against the text the two
           // last agreed (task P10.SS1.SH1.T105), so a Task made here and not yet at the home is sent, never dropped.
-          const fo = o.fleetHome === undefined ? {} : { fleetHome: o.fleetHome };
+          const fo =
+            o.fleetHome === undefined ? {} : { fleetHome: o.fleetHome };
           const home = planHome(fo);
           const toHome =
             home !== undefined &&
