@@ -10,7 +10,14 @@
 //       --other <user@host> --other-name <sector name> [--home <plan home as named here, or "here">]
 //       [--say <text>]   (one line sent from this window's composer, as Enter sends it)
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -146,6 +153,29 @@ try {
     if (r.status !== 0) throw new Error(`hidden desktop: ${r.stderr}`);
     pid = Number(r.stdout.trim());
     say(`window pid ${pid} on the hidden desktop ${desk}`);
+  } else if (process.platform === "darwin") {
+    // A new instance (-n), never brought to the front (-g), launched hidden (-j), with the window's own
+    // environment (LaunchServices does not pass this program's): nothing appears on the owner's screen.
+    const bundle = realpathSync(app).replace(/\/Contents\/MacOS\/[^/]+$/, "");
+    const keep = Object.entries(env).filter(
+      ([k, v]) =>
+        typeof v === "string" &&
+        /^(HERDR_|HC_|FLEET_HOME$|XDG_STATE_HOME$|PATH$|HOME$)/.test(k),
+    );
+    const r = spawnSync(
+      "open",
+      [
+        "-n",
+        "-g",
+        "-j",
+        "-a",
+        bundle,
+        ...keep.flatMap(([k, v]) => ["--env", `${k}=${v}`]),
+      ],
+      { encoding: "utf8" },
+    );
+    if (r.status !== 0) throw new Error(`open: ${r.stderr}`);
+    say(`window opened hidden from ${bundle}`);
   } else {
     kid = spawn(app, [], { env, stdio: "ignore", detached: true });
     kid.unref();
