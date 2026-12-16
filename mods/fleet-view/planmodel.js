@@ -294,7 +294,7 @@ const FROM_DESC = "plan description";
 /** The owner's words, the problem, the expected result and the rest of an item's description (each may be ""). */
 export function descParts(desc, title = "") {
   let text = String(desc ?? "").replace(/\s+/g, " ").trim();
-  const owner = /(?:The )?Owner(?:'s words)?[^"]{0,90}?:\s*"[^"]+"\.?/i.exec(text);
+  const owner = /(?:The )?Owner(?:'s words)?[^"]{0,90}?:\s*(?:"[^"]+"|'[^']+'(?=[;.,\s]|$))[.;]?/i.exec(text);
   const why = owner ? owner[0].trim() : "";
   if (owner) text = (text.slice(0, owner.index) + text.slice(owner.index + owner[0].length)).replace(/\s+/g, " ").trim();
   const sentences = text.split(/(?<=[.!?])\s+(?=[A-Z])/).filter(Boolean);
@@ -325,6 +325,8 @@ export function durationText(from, to) {
   if (d >= 1) return `${d} d ${h % 24} h`;
   return `${h} h ${min % 60} min`;
 }
+// 43616165 -> "43,616,165" (the window's script engine has no toLocaleString grouping).
+export const groupDigits = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 const big = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n));
 /** "43,616,165 (input 382 · output 122K · cache read 43.0M · cache write 483K)". */
 export function tokensText(d) {
@@ -332,7 +334,7 @@ export function tokensText(d) {
   if (!Number.isFinite(total)) return "";
   const parts = [["input", d.tokens_input], ["output", d.tokens_output], ["cache read", d.tokens_cache_read], ["cache write", d.tokens_cache_write]]
     .filter(([, v]) => Number.isFinite(Number(v))).map(([k, v]) => `${k} ${big(Number(v))}`);
-  return `${total.toLocaleString("en-US")}${parts.length ? ` (${parts.join(" · ")})` : ""}`;
+  return `${groupDigits(total)}${parts.length ? ` (${parts.join(" · ")})` : ""}`;
 }
 const listText = (v) => (Array.isArray(v) ? v.join(", ") : v == null ? "" : String(v));
 /** Where a value came from, said shortly: "recorded", "ledger", "transcript <file>#<line>", "plan description". */

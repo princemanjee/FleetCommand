@@ -24,25 +24,27 @@ public static class HiddenDesk {
   [StructLayout(LayoutKind.Sequential)]
   public struct PROCESS_INFORMATION { public IntPtr hProcess, hThread; public int dwProcessId, dwThreadId; }
   [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-  public static extern bool CreateProcessW(string app, string cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags,
+  public static extern bool CreateProcessW(string app, System.Text.StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags,
     IntPtr env, string cwd, ref STARTUPINFO si, out PROCESS_INFORMATION pi);
+  public static int Start(string desk, string cmd) {
+    IntPtr h = CreateDesktopW(desk, IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero);
+    if (h == IntPtr.Zero) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "CreateDesktop");
+    STARTUPINFO si = new STARTUPINFO();
+    si.cb = Marshal.SizeOf(typeof(STARTUPINFO));
+    si.lpDesktop = "WinSta0\\" + desk;
+    PROCESS_INFORMATION pi;
+    if (!CreateProcessW(null, new System.Text.StringBuilder(cmd, 32768), IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, null, ref si, out pi))
+      throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "CreateProcess " + cmd);
+    return pi.dwProcessId;
+  }
 }
 "@
 $GENERIC_ALL = 0x10000000
 if ($Verb -eq "start") {
-  $h = [HiddenDesk]::CreateDesktopW($Desk, [IntPtr]::Zero, [IntPtr]::Zero, 0, $GENERIC_ALL, [IntPtr]::Zero)
-  if ($h -eq [IntPtr]::Zero) { throw "CreateDesktop failed: $([Runtime.InteropServices.Marshal]::GetLastWin32Error())" }
-  $si = New-Object HiddenDesk+STARTUPINFO
-  $si.cb = [Runtime.InteropServices.Marshal]::SizeOf($si)
-  $si.lpDesktop = "WinSta0\$Desk"
-  $pi = New-Object HiddenDesk+PROCESS_INFORMATION
-  $quoted = @($Program) + $Rest | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }
-  $cmd = $quoted -join " "
+  $parts = @($Program) + @($Rest | Where-Object { $_ -ne $null -and $_ -ne "" })
+  $cmd = ($parts | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join " "
   # The environment (HERDR_APP_HOME, the private core's session) is inherited from this process.
-  if (-not [HiddenDesk]::CreateProcessW($null, $cmd, [IntPtr]::Zero, [IntPtr]::Zero, $false, 0, [IntPtr]::Zero, $null, [ref]$si, [ref]$pi)) {
-    throw "CreateProcess failed: $([Runtime.InteropServices.Marshal]::GetLastWin32Error())"
-  }
-  Write-Output $pi.dwProcessId
+  Write-Output ([HiddenDesk]::Start($Desk, $cmd))
 } elseif ($Verb -eq "stop") {
   $h = [HiddenDesk]::OpenDesktopW($Desk, 0, $false, $GENERIC_ALL)
   if ($h -ne [IntPtr]::Zero) { [void][HiddenDesk]::CloseDesktop($h) }

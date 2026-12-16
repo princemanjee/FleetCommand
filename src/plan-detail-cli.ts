@@ -3,13 +3,16 @@
 // and the agents' chat transcripts.
 
 import { thisSector } from "./fleet-home.ts";
+import { homedir } from "node:os";
 import {
   defaultProjectsDir,
+  isAntigravityHome,
   isFolder,
   mineHistory,
   type TranscriptRoot,
 } from "./item-detail.ts";
 import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
+import { joinPath, type Platform } from "./paths.ts";
 import {
   findItem,
   type PlanOptions,
@@ -60,13 +63,28 @@ export function runPlanDetail(
   return 0;
 }
 
+/** This machine's transcript folders: Claude Code's `projects`, and each Antigravity home that holds conversations. */
+export function defaultTranscriptRoots(here: string): TranscriptRoot[] {
+  const out: TranscriptRoot[] = [{ dir: defaultProjectsDir(), machine: here }];
+  for (const name of ["antigravity-cli", "antigravity"]) {
+    const dir = joinPath(
+      { platform: process.platform as Platform },
+      homedir(),
+      ".gemini",
+      name,
+    );
+    if (isAntigravityHome(dir)) out.push({ dir, machine: here });
+  }
+  return out.filter((r) => isFolder(r.dir));
+}
+
 /** `dir@machine,dir@machine` (a dir with no machine is this machine's). */
 export function parseTranscriptRoots(
   text: string | undefined,
   here: string,
 ): TranscriptRoot[] {
   if (text === undefined || text.trim() === "")
-    return [{ dir: defaultProjectsDir(), machine: here }];
+    return defaultTranscriptRoots(here);
   return text
     .split(",")
     .map((s) => s.trim())

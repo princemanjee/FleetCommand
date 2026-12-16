@@ -110,6 +110,11 @@ try {
     join(appHome, "shared.json"),
     JSON.stringify({ "frame.welcomed": "finished" }),
   );
+  // A tall window (the owner's own is maximised on a large screen), so the whole detail card fits in a frame.
+  writeFileSync(
+    join(appHome, "window.json"),
+    JSON.stringify({ state: "windowed", bounds: [0, 0, 1900, 1400] }),
+  );
   if (process.platform === "win32") {
     const r = spawnSync(
       "pwsh",
@@ -140,6 +145,9 @@ try {
   }
   run(["do", "layout.switch", "--name", "fleet-view"]);
   await sleep(5000);
+  // --zoom out,out: the zoom the frames are taken at, so a long detail fits in the frame.
+  for (const z of (flag("zoom") ?? "").split(",").filter(Boolean))
+    run(["do", `app.zoom_${z}`]);
   run(["do", "fleet-view.go:artifacts"]);
   await sleep(8000);
   shot("0-plans-page");

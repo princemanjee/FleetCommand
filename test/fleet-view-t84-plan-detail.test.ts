@@ -154,6 +154,12 @@ describe("the plan model: drill-down and detail rows", () => {
     );
     expect(pm.descParts("", "Fix bug B9: x").problem).toBe("Fix bug B9: x");
     expect(pm.descParts("", "Title only").requires).toBe("Title only");
+    expect(
+      pm.descParts(
+        "Owner 2026-11-27 21:32: 'I WANT THIS DONE'; run more agents.",
+        "x",
+      ).why,
+    ).toBe("Owner 2026-11-27 21:32: 'I WANT THIS DONE';");
   });
 
   test("detailRows: every field, in order, with its value and where it came from", () => {
@@ -289,5 +295,17 @@ describe("the plans page tree: click to drill down and to see the detail", () =>
     expect(
       byId(art.planTree(t, ITEMS, ns), `mp-pt-${ns}-detail`),
     ).toBeUndefined();
+  });
+});
+
+describe("the detail card keeps long descriptions short", () => {
+  test("cardText cuts a long description at a word; other fields and short text are whole", async () => {
+    const art = await load("artifacts.js");
+    const long = "word ".repeat(200).trim();
+    const cut = art.cardText({ key: "requires", value: long });
+    expect(cut.length).toBeLessThanOrEqual(321);
+    expect(cut.endsWith("…")).toBe(true);
+    expect(art.cardText({ key: "tools", value: long })).toBe(long);
+    expect(art.cardText({ key: "why", value: "short" })).toBe("short");
   });
 });

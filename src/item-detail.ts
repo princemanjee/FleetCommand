@@ -392,6 +392,136 @@ export function fromTranscripts(
   return f;
 }
 
+// ---------------------------------------------------------------- Antigravity transcripts
+
+/**
+ * What Antigravity transcripts say about a run (`brain/<conversation>/.system_generated/logs/transcript_full.jsonl`
+ * under its home, such as `~/.gemini/antigravity-cli`): one JSON line per step, a model step carrying `model`,
+ * `input_tokens`, `cache_read_tokens`, `output_tokens` and `tool_calls`, every step its `created_at`.
+ */
+export function fromAntigravity(
+  files: { path: string; text: string }[],
+  machine?: string,
+): Found {
+  const f = emptyFound();
+  const models = new Map<string, string>();
+  const tools = new Map<string, number>();
+  const t = { input: 0, output: 0, cacheRead: 0, steps: 0 };
+  let firstTs: string | undefined;
+  let firstSrc = "";
+  let lastTs: string | undefined;
+  let lastSrc = "";
+  let pendingTest: string | undefined;
+  let tests: { line: string; src: string } | undefined;
+  for (const { path, text } of files) {
+    const lines = text.split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i] as string;
+      if (l === "" || l[0] !== "{") continue;
+      let o: Record<string, unknown>;
+      try {
+        o = JSON.parse(l);
+      } catch {
+        continue;
+      }
+      const src = `transcript:${path}#${i + 1}`;
+      const ts = str(o.created_at);
+      if (ts) {
+        if (firstTs === undefined || ts < firstTs)
+          [firstTs, firstSrc] = [ts, src];
+        if (lastTs === undefined || ts > lastTs) [lastTs, lastSrc] = [ts, src];
+      }
+      const model = str(o.model);
+      if (model) {
+        if (!models.has(model)) models.set(model, src);
+        t.input += Number(o.input_tokens) || 0;
+        t.output += Number(o.output_tokens) || 0;
+        t.cacheRead += Number(o.cache_read_tokens) || 0;
+        t.steps++;
+      }
+      for (const c of Array.isArray(o.tool_calls)
+        ? (o.tool_calls as Record<string, unknown>[])
+        : []) {
+        const name = str(c?.name);
+        if (name) tools.set(name, (tools.get(name) ?? 0) + 1);
+        const args = (c?.args ?? {}) as Record<string, unknown>;
+        const cmd = str(args.CommandLine) ?? str(args.command);
+        const m = cmd ? TEST_COMMAND.exec(cmd) : null;
+        if (m) pendingTest = m[0];
+      }
+      if (!model && pendingTest && typeof o.content === "string") {
+        const r = testResultIn(o.content);
+        if (r) {
+          tests = { line: `${pendingTest}: ${r}`, src };
+          pendingTest = undefined;
+        }
+      }
+    }
+  }
+  if (firstTs === undefined && t.steps === 0) return f;
+  const fileSrc = `transcript:${files.map((x) => x.path).join(",")}`.slice(
+    0,
+    900,
+  );
+  put(f, "harness", "Antigravity", firstSrc || fileSrc);
+  put(f, "models", [...models.keys()], [...models.values()][0] ?? fileSrc);
+  if (t.steps) {
+    put(f, "tokens", t.input + t.output + t.cacheRead, fileSrc);
+    put(f, "tokens_input", t.input, fileSrc);
+    put(f, "tokens_output", t.output, fileSrc);
+    put(f, "tokens_cache_read", t.cacheRead, fileSrc);
+    put(f, "replies", t.steps, fileSrc);
+  }
+  const byUse = [...tools.entries()].sort(
+    (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
+  );
+  put(
+    f,
+    "tools",
+    byUse.map(([n, c]) => `${n} (${c})`),
+    fileSrc,
+  );
+  if (firstTs) put(f, "started", firstTs, firstSrc);
+  if (lastTs) put(f, "last_activity", lastTs, lastSrc);
+  if (tests) put(f, "tests", [tests.line], tests.src);
+  if (machine) put(f, "machine", machine, fileSrc);
+  return f;
+}
+
+/** Whether a folder is an Antigravity home (it holds `brain/`). */
+export const isAntigravityHome = (dir: string): boolean =>
+  existsSync(`${dir}/brain`);
+
+/**
+ * The Antigravity conversations under a home, by the task their first step's Commander's brief names
+ * ("Commander's brief: <task> (build)"); each conversation's `transcript_full.jsonl`.
+ */
+export function antigravityIndex(home: string): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  let names: string[];
+  try {
+    names = readdirSync(`${home}/brain`);
+  } catch {
+    return out;
+  }
+  for (const n of names) {
+    const file = `${home}/brain/${n}/.system_generated/logs/transcript_full.jsonl`;
+    if (!existsSync(file)) continue;
+    let head = "";
+    try {
+      const fd = readFileSync(file, "utf8");
+      head = fd.slice(0, 4000);
+    } catch {
+      continue;
+    }
+    const m = /Commander's brief: (\S+)/.exec(head);
+    if (!m) continue;
+    const task = m[1] as string;
+    (out.get(task) ?? (out.set(task, []).get(task) as string[])).push(file);
+  }
+  return out;
+}
+
 /** Read the transcripts of a working folder under one `projects` folder; empty when there are none. */
 export function transcriptsOf(
   projectsDir: string,
@@ -598,6 +728,7 @@ export function mineFindings(
 ): { found: Map<string, Found>; noTranscript: string[] } {
   const found = new Map<string, Found>();
   const noTranscript: string[] = [];
+  const agy = new Map<string, Map<string, string[]>>();
   const tasks = items.filter(
     (i) => i.level === "task" && (only === undefined || i.id === only),
   );
@@ -620,6 +751,21 @@ export function mineFindings(
     ];
     let tr = emptyFound();
     for (const root of roots) {
+      if (isAntigravityHome(root.dir)) {
+        if (!agy.has(root.dir)) agy.set(root.dir, antigravityIndex(root.dir));
+        const files = agy.get(root.dir)?.get(t.id) ?? [];
+        if (files.length) {
+          const got = fromAntigravity(
+            files.map((path) => ({ path, text: readFileSync(path, "utf8") })),
+            root.machine,
+          );
+          if (Object.keys(got.values).length) {
+            tr = got;
+            break;
+          }
+        }
+        continue;
+      }
       for (const folder of folders) {
         const got = transcriptsOf(root.dir, folder, root.machine);
         if (Object.keys(got.values).length) {

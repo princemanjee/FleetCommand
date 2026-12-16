@@ -16,7 +16,10 @@ import { join } from "node:path";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import {
+  antigravityIndex,
   asRecorded,
+  fromAntigravity,
+  isAntigravityHome,
   finishedRun,
   fromLedger,
   fromTranscripts,
@@ -487,3 +490,107 @@ async function run(...args: string[]) {
   );
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
+
+describe("Antigravity transcripts (task P10.SS1.SH1.T84)", () => {
+  const agyLines = (task: string) =>
+    [
+      {
+        step_index: 0,
+        type: "USER_INPUT",
+        created_at: "2026-11-28T03:54:53Z",
+        content: `<USER_REQUEST>\nCommander's brief: ${task} (build)\n`,
+      },
+      {
+        step_index: 1,
+        type: "PLANNER_RESPONSE",
+        created_at: "2026-11-28T03:55:00Z",
+        model: "gemini-3.8-flash-high",
+        input_tokens: 100,
+        cache_read_tokens: 1000,
+        output_tokens: 10,
+        tool_calls: [
+          {
+            name: "run_command",
+            args: { CommandLine: "bun test test/x.test.ts" },
+          },
+        ],
+      },
+      {
+        step_index: 2,
+        type: "RUN_COMMAND",
+        created_at: "2026-11-28T03:56:00Z",
+        content: " 12 pass\n 1 fail",
+      },
+      {
+        step_index: 3,
+        type: "PLANNER_RESPONSE",
+        created_at: "2026-11-28T04:10:00Z",
+        model: "gemini-3.8-flash-high",
+        input_tokens: 50,
+        cache_read_tokens: 500,
+        output_tokens: 5,
+        tool_calls: [{ name: "view_file", args: {} }],
+      },
+    ]
+      .map((o) => JSON.stringify(o))
+      .join("\n");
+
+  test("fromAntigravity: model, tokens per step, tools, times and the test result", () => {
+    const f = fromAntigravity(
+      [{ path: "/a/t.jsonl", text: agyLines("P1.SS1.SH1.T9") }],
+      "windows",
+    );
+    expect(f.values).toMatchObject({
+      harness: "Antigravity",
+      models: ["gemini-3.8-flash-high"],
+      tokens: 1665,
+      tokens_input: 150,
+      tokens_output: 15,
+      tokens_cache_read: 1500,
+      replies: 2,
+      tools: ["run_command (1)", "view_file (1)"],
+      started: "2026-11-28T03:54:53Z",
+      last_activity: "2026-11-28T04:10:00Z",
+      tests: ["bun test: 12 pass, 1 fail"],
+      machine: "windows",
+    });
+  });
+
+  test("an Antigravity home is indexed by the task its brief names, and mining reads it", async () => {
+    const home = join(base, "agy-home");
+    const logs = join(home, "brain", "conv-1", ".system_generated", "logs");
+    mkdirSync(logs, { recursive: true });
+    writeFileSync(
+      join(logs, "transcript_full.jsonl"),
+      agyLines("P1.SS1.SH1.T9"),
+    );
+    expect(isAntigravityHome(home)).toBe(true);
+    expect([...antigravityIndex(home).keys()]).toEqual(["P1.SS1.SH1.T9"]);
+    const dir = spacedock("agy");
+    const plan = requirePlan(dir);
+    plan.items.push({
+      id: "P1.SS1.SH1.T9",
+      level: "task",
+      parent: "P1.SS1.SH1",
+      title: "Antigravity work",
+      status: "done",
+      desc: "",
+      ref: 9,
+      after: [],
+      priority: "normal",
+    });
+    writeFileSync(planPath(dir), `${JSON.stringify(plan, null, 1)}\n`);
+    const r = await mineHistory(
+      dir,
+      LEDGER,
+      [{ dir: home, machine: "windows" }],
+      {},
+      { only: "P1.SS1.SH1.T9" },
+    );
+    expect(r.noTranscript).toEqual([]);
+    const t = findItem(requirePlan(dir), "P1.SS1.SH1.T9");
+    expect(t.detail?.harness).toBe("Antigravity");
+    expect(t.detail?.models).toEqual(["gemini-3.8-flash-high"]);
+    expect(t.detail?.tokens).toBe(1665);
+  });
+});
