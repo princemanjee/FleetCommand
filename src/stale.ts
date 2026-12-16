@@ -13,8 +13,13 @@ import { ledgerPath, readLedger } from "./ledger.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import { readPlan } from "./plan-store.ts";
-import { taskHistory } from "./teardown.ts";
-import { enqueueWake, type WakeQueuePaths } from "./wake-queue.ts";
+import { lastStatus, taskHistory } from "./teardown.ts";
+import {
+  enqueueWake,
+  staleTerminalGone,
+  type WakeQueuePaths,
+  withdrawWakes,
+} from "./wake-queue.ts";
 
 /** How long a working Commander's screen may stay unchanged. Default 10 minutes. */
 export const DEFAULT_STALE_MS = 600_000;
@@ -34,7 +39,7 @@ export type StaleTracker = Map<string, Seen>;
 
 /**
  * Whether a task is finished: its plan item says `done`, or the ledger says its berth was torn
- * down or its worker's last report was `done` (the plan is shared through git and can lag or be
+ * down or its worker's last report was `done`, a later `resolved` aside (the plan is shared through git and can lag or be
  * replaced by an older pulled copy, as at T6's teardown). A finished task never gets a
  * stale-screen alert, whatever its terminal still reports: the last report of a closed terminal
  * stays `working`. An unknown spacedock or task is not closed.
@@ -58,7 +63,7 @@ export function taskIsDone(
       }
       const h = taskHistory(readLedger(ledgerPath(s.path)).records, task);
       if (h.dispatch !== null && h.tornDown) return true;
-      if (h.reports[h.reports.length - 1]?.state === "done") return true;
+      if (lastStatus(h.reports)?.state === "done") return true;
     }
   } catch {
     // an unreadable ledger cannot prove it done
@@ -86,6 +91,8 @@ export async function scanStale(
 ): Promise<string[]> {
   const now = o.now ?? Date.now();
   const { terminals } = await client.call("terminal.list", {});
+  // A wake queued while its terminal was open says nothing once that terminal has gone.
+  withdrawWakes(queue, (e) => staleTerminalGone(e, terminals));
   const ops = createTerminalOps(client);
   const live = new Set<string>();
   const woken: string[] = [];
