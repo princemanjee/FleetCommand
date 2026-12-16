@@ -4,6 +4,8 @@
 // keeps nothing of its own beyond the last answer. When fleetctl cannot be read, the answer is a plain sentence
 // that names the cause, never an empty list; a repo whose plan was never started is "No plan yet", not a failure.
 
+import { onePlanCopies } from "./planmodel.js";
+
 const arr = (x) => (Array.isArray(x) ? x : []);
 
 /** A task's state in the owner's words, from its plan record. */
@@ -37,7 +39,39 @@ export function taskRows(repos) {
 }
 
 /** A repo's key on the page: its name, with its machine for another machine's repo ("FleetCommand on prince-desktop"). */
-export const repoKey = (r) => (r?.machine ? `${r.name} on ${r.machine}` : String(r?.name ?? ""));
+export const repoKey = (r) => (r?.label != null ? String(r.label) : r?.machine ? `${r.name} on ${r.machine}` : String(r?.name ?? ""));
+
+/**
+ * Each project once, whichever machine holds it (task P10.SS1.SH1.T92). The page listed every machine's copy as a repo
+ * of its own ("FleetCommand", "FleetCommand on macstudios-mac-studio", one per test container), in each machine's own
+ * order, so the PC and the Mac showed different pages. Now a project is the copy on its plan home (planmodel
+ * onePlanCopies, the plans page's rule), named plainly, in name order; `holder` is the machine whose copy it is (null
+ * for this one), `machines` every real machine holding it. A project only test containers hold is left out, as on the
+ * plans page. The agent rows that named a dropped copy name the kept one. `page`: loadPage's answer.
+ */
+export function oneRepoPerProject(page, { choices = [], home = null } = {}) {
+  const repos = arr(page?.repos);
+  const sds = repos.map((r, i) => ({ i, name: String(r.spacedock ?? r.name ?? ""), fleet: r.machine ? String(r.machine) : "local", remote: String(r.remote ?? ""), path: r.path, missing: Boolean(r.missing) }));
+  const alias = new Map();
+  const kept = [];
+  for (const one of onePlanCopies(sds, { choices, home })) {
+    const r = repos[one.sd.i];
+    const out = { ...r, machine: null, holder: r.machine ?? null, machines: one.machines, label: String(r.name ?? "") };
+    for (const c of one.copies) alias.set(repoKey(repos[c.i]), repoKey(out));
+    kept.push(out);
+  }
+  // A test container's clone has a remote of its own (`/srv/fleetcommand`), so it is no copy of any project: an agent
+  // working there is shown under the project of the same name.
+  for (const r of repos) {
+    const k = repoKey(r);
+    if (alias.has(k)) continue;
+    const same = kept.find((x) => String(x.spacedock ?? x.name) === String(r.spacedock ?? r.name));
+    if (same) alias.set(k, repoKey(same));
+  }
+  kept.sort((a, b) => a.label.localeCompare(b.label));
+  const agents = arr(page?.agents).map((a) => (a?.repo != null && alias.has(a.repo) ? { ...a, repo: alias.get(a.repo) } : a));
+  return { ...page, repos: kept, agents };
+}
 
 /** The machine an agent runs on, from its address ("prince-desktop/t6w"); null for this computer. */
 export const machineOf = (address) => {
@@ -196,9 +230,10 @@ export async function loadPage(run, { bin = "fleetctl", others = null } = {}) {
     const name = String(d?.name ?? d?.path ?? "");
     const t = await readJson(run, ["task", "list", "--json", "--root", String(d?.path ?? "")], { bin });
     // A spacedock with no plan yet has no tasks and says so (B16); `error` is kept for a read that really failed.
-    repos.push(t.ok ? { name, path: d.path, tasks: t.json }
-      : t.noPlan ? { name, path: d.path, noPlan: true, tasks: [] }
-      : { name, path: d.path, error: t.message });
+    const remote = String(d?.remote ?? "");
+    repos.push(t.ok ? { name, path: d.path, remote, tasks: t.json }
+      : t.noPlan ? { name, path: d.path, remote, noPlan: true, tasks: [] }
+      : { name, path: d.path, remote, error: t.message });
   }
   // The other machines' repos (the PC's, seen from the Mac): `others()` resolves to [{ name, machine, path,
   // tasks?, error? }]. Their tasks come from the screens' shared spacedock snapshots (lib.js store, the one
