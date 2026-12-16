@@ -7,7 +7,10 @@
 // The queue is `.fleet/land/queue.json`; one landing runs at a time per spacedock (the run lock
 // `.fleet/land/run.lock`, held by a live process), so two merges never race. Each Task's landing is
 // the same steps in order, each one recorded in the ledger as `land.step`:
-//   merge     `ship merge` under the charter's merge policy (with its guards and the check)
+//   merge     origin's default branch is taken in first (unless push = false), then `ship merge`
+//             under the charter's merge policy (with its guards and the check); a branch already in
+//             the default branch is not merged again, and a default branch that moved during the
+//             check gets the merge run again (task P10.SS1.SH1.T95)
 //   done      the Task is done in the plan
 //   teardown  its terminals closed and its berth removed (a failure is a warning, never a stop)
 //   push      `git push origin <default branch>`, unless `[land] push = false`
@@ -65,7 +68,7 @@ import { processAlive } from "./proc.ts";
 import { publicPushProblem } from "./repo-visibility.ts";
 import { localSectorName } from "./sector-names.ts";
 import { selfCommand } from "./self-command.ts";
-import type { MergeResult } from "./ship-merge.ts";
+import { MainMovedError, type MergeResult, takeOrigin } from "./ship-merge.ts";
 import { type KeptReport, lastStatus, taskHistory } from "./teardown.ts";
 import type { WakeEntry } from "./wake-queue.ts";
 
@@ -512,6 +515,38 @@ const realRun: NonNullable<LandDeps["run"]> = (cmd, args, o) =>
     });
   });
 
+/** How many times one landing runs its merge when the default branch keeps moving under it. */
+const MERGE_TRIES = 3;
+
+/**
+ * Take origin's default branch in (task P10.SS1.SH1.T95). Resolves with why the landing must
+ * stop (a real conflict), or whether the branch moved; an origin that does not answer is a warning.
+ */
+function takeOriginMain(
+  root: string,
+  task: string,
+  warnings: string[],
+): { conflict?: string; moved: boolean } {
+  let branch: string;
+  try {
+    branch = defaultBase(root);
+  } catch {
+    return { moved: false };
+  }
+  if (branch.startsWith("origin/")) return { moved: false };
+  const t = takeOrigin(root, branch);
+  if (t.outcome === "conflict")
+    return {
+      moved: false,
+      conflict: `${branch} and origin's ${branch} conflict in ${t.files.join(", ")}; merge origin/${branch} into ${branch} by hand, then run fleetctl land retry ${task}`,
+    };
+  if (t.outcome === "unreachable") {
+    const w = `origin's ${branch} was not taken: ${tail(t.reason)}`;
+    if (!warnings.includes(w)) warnings.push(w);
+  }
+  return { moved: t.outcome === "taken" };
+}
+
 /** The last few lines of a program's output, for a reason or a ledger record. */
 function tail(output: string, lines = 6): string {
   return output.trim().split(/\r?\n/).slice(-lines).join("\n");
@@ -719,7 +754,19 @@ async function landOne(
   if (!has("merge")) {
     let r: MergeResult | undefined;
     try {
-      r = await (o.merge ?? defaultMerge)(root, task);
+      for (let attempt = 1; ; attempt++) {
+        try {
+          if (charter.land.push) {
+            const t = takeOriginMain(root, task, warnings);
+            if (t.conflict !== undefined) throw new Error(t.conflict);
+          }
+          r = await (o.merge ?? defaultMerge)(root, task);
+          break;
+        } catch (e) {
+          if (!(e instanceof MainMovedError) || attempt >= MERGE_TRIES) throw e;
+          o.log?.(`${task}: ${e.message}`);
+        }
+      }
     } catch (e) {
       const m = problem(e);
       if (/the branch \S+ does not exist/.test(m)) {
@@ -805,7 +852,23 @@ async function landOne(
         await done("push", refused, false);
         return { kind: "stuck", step: "push", reason: refused };
       } else {
-        const p = await landingPush(root, branch, { run });
+        let p = await landingPush(root, branch, { run });
+        if (p.code !== 0) {
+          // Origin may have moved since the merge (a hand merge, pushed): take it and push again.
+          let t: ReturnType<typeof takeOriginMain>;
+          try {
+            t = takeOriginMain(root, task, warnings);
+          } catch (e) {
+            const m = problem(e);
+            await done("push", m, false);
+            return { kind: "stuck", step: "push", reason: m };
+          }
+          if (t.conflict !== undefined) {
+            await done("push", t.conflict, false);
+            return { kind: "stuck", step: "push", reason: t.conflict };
+          }
+          if (t.moved) p = await landingPush(root, branch, { run });
+        }
         if (p.code !== 0) {
           const m = `git push origin ${branch} failed: ${tail(p.output)}`;
           await done("push", m, false);
