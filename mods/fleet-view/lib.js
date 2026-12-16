@@ -2729,8 +2729,16 @@ function knownMachine(name) {
 }
 // What this computer calls itself (`sector here`): its set name and its host name.
 const hereNames = () => { const h = HERE.m ?? ST.fleet?.val?.here; return [h?.name, h?.host]; };
+// Task P10.SS1.SH1.T104: a machine's own name ("LAPTOP-TP0NNL4L") wins over the generic name the Sector gives it
+// ("windows"): `sector here` on the ROG answers { name: "windows", host: "LAPTOP-TP0NNL4L" }, and "windows" is the
+// PC's tag, so the ROG's Spend page said "PC not counted" for itself where every other machine said "ROG".
+const GENERIC_HERE = new Set(["windows", "macos", "linux"]);
+const isGenericHere = (n) => GENERIC_HERE.has(String(n ?? "").toLowerCase());
 export function machineShort(m, os = hostOs(), here = hereNames()) {
-  if (!m || isLocalFleet(m)) return here.map(knownMachine).find(Boolean) ?? thisMachineShort(os);
+  if (!m || isLocalFleet(m)) {
+    const own = here.filter((n) => n && !isGenericHere(n)), generic = here.filter(isGenericHere);
+    return [...own, ...generic].map(knownMachine).find(Boolean) ?? thisMachineShort(os);
+  }
   return knownMachine(m) ?? (/mac/i.test(m) ? "Mac" : String(m).split(/[-_.]/)[0]);
 }
 export function machineChip(t, m, size = 10) {
