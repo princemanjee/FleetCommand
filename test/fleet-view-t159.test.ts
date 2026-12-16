@@ -189,7 +189,9 @@ describe("every running agent in FleetView (plan task 159)", () => {
 
   it("attaches agents inside a spacedock to it, once each, marking the ones launched outside FleetCommand", async () => {
     const groups = await lib.listSpacedockGroups();
-    const alpha = groups[0].spacedocks.find((s: Mod) => s.name === "alpha");
+    const alpha = groups
+      .find((g: Mod) => g.local)
+      .spacedocks.find((s: Mod) => s.name === "alpha");
     const rows = alpha.agents.map((a: Mod) => [
       a.name,
       a.address,
@@ -199,7 +201,9 @@ describe("every running agent in FleetView (plan task 159)", () => {
     expect(rows).toContainEqual(["pc-helper", "t1", true, false]);
     expect(rows).toContainEqual(["cmd-P1.T1", "t2", false, true]);
     expect(alpha.agents.filter((a: Mod) => a.address === "t2")).toHaveLength(1);
-    const beta = groups[1].spacedocks.find((s: Mod) => s.name === "beta");
+    const beta = groups
+      .find((g: Mod) => !g.local)
+      .spacedocks.find((s: Mod) => s.name === "beta");
     expect(beta.agents).toHaveLength(0);
     // The opened spacedock (its own snapshot) shows the same agents.
     const full = await lib.loadProject(alpha.slug);
@@ -363,7 +367,9 @@ describe("every running agent in FleetView (plan task 159)", () => {
 
   it("an outside agent never becomes a spacedock's team lead", async () => {
     const groups = await lib.listSpacedockGroups();
-    const alpha = groups[0].spacedocks.find((s: Mod) => s.name === "alpha");
+    const alpha = groups
+      .find((g: Mod) => g.local)
+      .spacedocks.find((s: Mod) => s.name === "alpha");
     expect(lib.leadOf(alpha)).toBeNull();
   });
 
