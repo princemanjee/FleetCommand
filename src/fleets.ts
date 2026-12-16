@@ -16,6 +16,7 @@ import {
   readFleetSettings,
   writeFleetSettings,
 } from "./fleet-home.ts";
+import { onlyFromReporter } from "./fleet-roster.ts";
 import { HcRpcError } from "./herdr/client.ts";
 import { runLeftovers, runMoveHome } from "./move-home.ts";
 import { normalizePath, type Platform } from "./paths.ts";
@@ -64,12 +65,19 @@ export interface FleetEntry {
   compatible: boolean;
   /** Reached through this machine (its core holds it; this one's cannot reach it itself). */
   via?: string;
+  /** A local container or sandbox hosted on a machine (loopback, --via or temporary), not a standalone peer. */
+  hosted?: boolean;
 }
 
 export interface FleetListing {
   fleets: FleetEntry[];
   /** Sectors the core knows whose own fleetctl did not answer. */
-  unreachable: { name: string; reason: string; via?: string }[];
+  unreachable: {
+    name: string;
+    reason: string;
+    via?: string;
+    hosted?: boolean;
+  }[];
 }
 
 /**
@@ -239,6 +247,9 @@ export async function listFleets(
   );
   machines.forEach((m, i) => {
     const a = answers[i] as Awaited<ReturnType<typeof askVersion>>;
+    const hosted =
+      onlyFromReporter({ target: m.target, via: m.via }) ||
+      m.temporary === true;
     if ("version" in a)
       fleets.push({
         name: m.name,
@@ -246,8 +257,14 @@ export async function listFleets(
         version: a.version,
         reachable: true,
         compatible: sameRelease(a.version, mine),
+        ...(hosted ? { hosted: true } : {}),
       });
-    else unreachable.push({ name: m.name, reason: a.reason });
+    else
+      unreachable.push({
+        name: m.name,
+        reason: a.reason,
+        ...(hosted ? { hosted: true } : {}),
+      });
   });
   if (o.direct !== true)
     await addMembersThrough(client, machines, fleets, unreachable, {
@@ -286,7 +303,7 @@ async function addMembersThrough(
     [...relays].map(async ([relay, names]) => {
       const gone = (reason: string) => {
         for (const name of names)
-          unreachable.push({ name, reason, via: relay });
+          unreachable.push({ name, reason, via: relay, hosted: true });
       };
       if (!fleets.some((f) => !f.local && f.name === relay))
         return gone(
@@ -317,12 +334,14 @@ async function addMembersThrough(
               reachable: true,
               compatible: sameRelease(f.version, o.mine),
               via: relay,
+              hosted: true,
             });
           else
             unreachable.push({
               name,
               reason: `through ${relay}: ${u?.reason ?? `${relay} does not list it`}`,
               via: relay,
+              hosted: true,
             });
         }
       } catch (e) {

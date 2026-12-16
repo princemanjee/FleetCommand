@@ -306,16 +306,53 @@ function matchProject(r, projects) {
 export function sameDecision(a, b) {
   return String(a.key) === String(b.key) && String(a.title ?? "") === String(b.title ?? "") && String(a.links?.[0] ?? "") === String(b.links?.[0] ?? "");
 }
-// Task P10.SS1.SH1.T75: which fleet's copy owns a decision that several fleets list (decisions travel in git, task
-// P8.SS1.SH1.T84). This machine first (0), then a machine reached directly (1), then a member reached through
-// another machine (2): the Linux containers clone the Mac's repositories, so they list the Mac's open decisions
-// too. The fleets were merged in name order, "fc-debian" before "macstudios-mac-studio", so the first container's
-// copy owned the row and the Fleet Admiral's answer was recorded in that container (whose clone is reset when the
-// Mac's main moves), never on the Mac, while the page said it was recorded (15 Dec, GambitFighters and FleetCommand).
+// Task P10.SS1.SH1.T75 & P10.SS1.SH1.T68: which fleet's copy owns a decision that several fleets list (decisions travel
+// in git, task P8.SS1.SH1.T84). This machine first (0), then a standalone peer machine (1), then a hosted container
+// or sandbox (2: reached via another machine on peers, or loopback/temporary on its host): the Linux containers clone
+// the Mac's repositories, so they list the Mac's open decisions too. Neither on the PC nor on the Mac may a test
+// container own a project or a decision over a real machine.
 export function fleetRank(fleet, choices = fleetChoicesNow()) {
   if (isLocalFleet(fleet)) return 0;
   const c = arr(choices).find((x) => x?.value === String(fleet));
-  return c?.via ? 2 : 1;
+  return c?.via || c?.hosted ? 2 : 1;
+}
+const stampOf = (t) => { const n = t ? new Date(t).getTime() : 0; return Number.isFinite(n) ? n : 0; };
+const choiceOf = (fleet, choices) => arr(choices).find((x) => x?.value === fleetName(fleet));
+const isReachableFleet = (fleet, choices) => {
+  const c = choiceOf(fleet, choices);
+  return !c || c.reachable !== false;
+};
+// Task P10.SS1.SH1.T68: resolve the machine that really owns a project group when several copies exist.
+// Real machines beat hosted containers, reachable machines beat offline ones, existing folders beat missing ones,
+// then a machine-independent rule so every machine agrees on shared repos: newest planAt (bug B19), else earliest
+// registered_at, else canonical host name. Returns { copy, decided }.
+export function projectOwner(ps, choices = fleetChoicesNow()) {
+  const list = arr(ps).filter(Boolean);
+  if (!list.length) return { copy: null, decided: false };
+  const real = list.filter((p) => fleetRank(p.fleet, choices) < 2);
+  const pool0 = real.length ? real : list;
+  const live = pool0.filter((p) => isReachableFleet(p.fleet, choices));
+  const pool1 = live.length ? live : pool0;
+  const present = pool1.filter((p) => !p.missing);
+  const pool = present.length ? present : pool1;
+  const dropped = (real.length > 0 && real.length < list.length)
+    || (live.length > 0 && live.length < pool0.length)
+    || (present.length > 0 && present.length < pool1.length);
+  if (pool.length === 1) return { copy: pool[0], decided: dropped };
+  let decided = dropped;
+  const cmp = (a, b) => {
+    const pa = stampOf(a.planAt), pb = stampOf(b.planAt);
+    if (pa !== pb) { decided = true; return pa > pb ? -1 : 1; }
+    const ra = stampOf(a.registered_at), rb = stampOf(b.registered_at);
+    if (ra && rb && ra !== rb) { decided = true; return ra < rb ? -1 : 1; }
+    const ha = choiceOf(a.fleet, choices)?.host || "";
+    const hb = choiceOf(b.fleet, choices)?.host || "";
+    if (ha && hb && ha !== hb) { decided = true; return ha.localeCompare(hb); }
+    return 0;
+  };
+  let best = pool[0];
+  for (let i = 1; i < pool.length; i++) if (cmp(pool[i], best) < 0) best = pool[i];
+  return { copy: best, decided };
 }
 // How many times build() ran (task P4.SS1.SH1.T13: test/dashboard-draws.test.ts checks a redraw runs it no more).
 const BUILT = (globalThis.__fvDecBuilt ??= { n: 0 });
@@ -396,7 +433,7 @@ export function build(projects, sel = ALL_FLEETS) {
     if (p.loose) continue;
     const key = projectBase(p);
     const name = p.fm ? String(p.dir ?? p.name ?? "").split("/").pop() : spacedockLabel(p);
-    if (groups.has(key) || arr(p.tasks).some((x) => x.status === "blocked")) groupOf(key, name, p.path ?? "", p.fleet).ps.push(p);
+    if (groups.has(key) || arr(p.tasks).some((x) => x.status === "blocked" || x.status === "review")) groupOf(key, name, p.path ?? "", p.fleet).ps.push(p);
   }
   for (const it of taskSets(projects ?? []).blocked) {
     const key = projectBase(it.p);
@@ -409,7 +446,19 @@ export function build(projects, sel = ALL_FLEETS) {
   // A task in review (ready for review) is never a decision: it is in the First Mate's review queue (task
   // P10.SS1.SH1.T74, src/auto-unblock.ts).
   const out = [...groups.values()].filter((g) => g.items.length || g.plan.length);
-  for (const g of out) g.waiting = g.items.filter((x) => !x.answer && x.state !== "deferred").length + g.plan.length;
+  for (const g of out) {
+    // Resolve the real owning machine across all copies of the project (task P10.SS1.SH1.T68): never a hosted test
+    // container, and shared repos resolve to the same owner on every machine.
+    const { copy: owner, decided } = projectOwner(g.ps, choices);
+    if (owner) {
+      const of = fleetName(owner.fleet);
+      if (decided || (fleetRank(g.fleet, choices) === 2 && fleetRank(of, choices) < 2)) {
+        g.fleet = of;
+        if (owner.path) g.path = owner.path;
+      }
+    }
+    g.waiting = g.items.filter((x) => !x.answer && x.state !== "deferred").length + g.plan.length;
+  }
   liveLevels(out);
   return out.sort((a, b) => (b.waiting ? 1 : 0) - (a.waiting ? 1 : 0) || a.project.localeCompare(b.project));
 }
@@ -432,7 +481,7 @@ function liveLevels(groups) {
 // project, its task list or its plan time changes, when dropTaskCache() runs, when G.raw, G.sug or G.done change
 // (G.ver), or when an answer kept in G.done reaches DONE_MS. The filtered array is kept too, so taskSets hits.
 const builtMemo = new WeakMap();
-const projectSig = (ps) => ps.map((p) => [p, p?.tasks, p?.tasks?.length ?? 0, p?.fleet, p?.loose, p?.planAt]);
+const projectSig = (ps) => ps.map((p) => [p, p?.tasks, p?.tasks?.length ?? 0, p?.fleet, p?.loose, p?.planAt, p?.registered_at, p?.missing]);
 const sameSig = (a, b) => a.length === b.length && a.every((x, i) => x.every((v, j) => v === b[i][j]));
 const doneExpiry = () => { let e = Infinity; for (const d of G.done.values()) e = Math.min(e, d.at + DONE_MS); return e; };
 export function builtFor(projects, sel = ALL_FLEETS) {
@@ -441,9 +490,10 @@ export function builtFor(projects, sel = ALL_FLEETS) {
   let bySel = builtMemo.get(list);
   if (!bySel) builtMemo.set(list, (bySel = new Map()));
   const sig = projectSig(list);
+  const choices = fleetChoicesNow();
   let e = bySel.get(s);
-  if (!e || e.raw !== G.raw || e.ver !== G.ver || e.gen !== taskCacheGen() || Date.now() >= e.until || !sameSig(e.sig, sig)) {
-    e = { raw: G.raw, ver: G.ver, gen: taskCacheGen(), until: doneExpiry(), sig, groups: build(filterByFleet(list, s), s) };
+  if (!e || e.raw !== G.raw || e.ver !== G.ver || e.gen !== taskCacheGen() || e.choices !== choices || Date.now() >= e.until || !sameSig(e.sig, sig)) {
+    e = { raw: G.raw, ver: G.ver, gen: taskCacheGen(), choices, until: doneExpiry(), sig, groups: build(filterByFleet(list, s), s) };
     bySel.set(s, e);
     return e.groups;
   }
@@ -563,7 +613,13 @@ export async function loadDecisions(force = false) {
     const sel = selectedFleet();
     const got = await selectedBearings(ALL_FLEETS, force);
     const ok = got.filter((g) => g.ok);
-    G.error = got.filter((g) => !g.ok).map((g) => `${g.fleet}: ${g.err}`).join("; ") || null;
+    // An offline machine marked unreachable in fleet ls is shown in the fleet selector, not as a broken page error.
+    const choicesNow = fleetChoicesNow();
+    const isKnownOffline = (fleet) => {
+      const c = choiceOf(fleet, choicesNow);
+      return Boolean(c && !c.all && !c.reachable);
+    };
+    G.error = got.filter((g) => !g.ok && !isKnownOffline(g.fleet)).map((g) => `${g.fleet}: ${g.err}`).join("; ") || null;
     const merged = mergeBearings(ok);
     if (ok.length || !got.length) G.raw = bearingsToRaw(merged);
     else G.raw = [];
@@ -814,7 +870,10 @@ export function decisionsView(ws, t, cx, openForm) {
   // Bug B46: the rows come from the one definition the badge and the header use (decisionsWaiting); the page no
   // longer publishes a count of its own.
   const groups = decisionsWaiting(all, sel).groups;
-  const hidden = hiddenByFleet(all, sel, fleetChoicesNow());
+  const choices = fleetChoicesNow();
+  const hidden = hiddenByFleet(all, sel, choices);
+  const selChoice = sel !== ALL_FLEETS ? choiceOf(sel, choices) : null;
+  const selOffline = Boolean(selChoice && !selChoice.all && !selChoice.reachable);
   // A spacedock filter (a chip, or a spacedock's own Decisions button) lasts while the page stays open: opening
   // Decisions again (the activity bar, a new mp.view) shows every spacedock (bug B46: a chip picked earlier stayed
   // on, so the page listed one spacedock's rows under a badge that counted them all).
@@ -826,12 +885,20 @@ export function decisionsView(ws, t, cx, openForm) {
     G.filter = p ? projectBase(p) : null;
   }
   const bar0 = fleetBar(t, cx, "mp-dec-fleet");
+  // Task P10.SS1.SH1.T68: an offline machine (e.g. ROG) never breaks the view; selecting it shows a calm notice
+  // with one click back to all reachable fleets.
+  const offlineNote = selOffline ? h_flex().id("mp-dec-offline").gap(T.sp.sm).items_center().cursor_pointer()
+    .tooltip("This machine is offline right now. Click to show every reachable fleet.")
+    .on_click((_e, cx2) => { setSelectedFleet(ALL_FLEETS); cx2.notify(); })
+    .child(iconEl("alert", WARN, 13))
+    .child(div().text_size(T.text.sm).font_medium().text_color(WARN).whitespace_normal()
+      .child(`${selChoice.label} is offline (${selChoice.reason || "unreachable"})${hidden ? ` · ${hidden.n} waiting on other machines hidden (${hidden.names.join(", ")})` : ""} · click to show all fleets`)) : null;
   // Bug B44: what the one-fleet choice hides, said on the page with one click back to every fleet.
-  const note = hidden ? h_flex().id("mp-dec-hidden").gap(T.sp.sm).items_center().cursor_pointer().tooltip("The fleet selector shows one fleet, so other machines' decisions are not listed. Click to show every fleet.")
+  const note = !offlineNote && hidden ? h_flex().id("mp-dec-hidden").gap(T.sp.sm).items_center().cursor_pointer().tooltip("The fleet selector shows one fleet, so other machines' decisions are not listed. Click to show every fleet.")
     .on_click((_e, cx2) => { setSelectedFleet(ALL_FLEETS); cx2.notify(); })
     .child(iconEl("alert", WARN, 13)).child(div().text_size(T.text.sm).font_medium().text_color(WARN).whitespace_normal().child(hidden.label)) : null;
   const alarm = unsyncedBanner(t);
-  const bar = note || alarm ? v_flex().gap(T.sp.sm).when(Boolean(alarm), (el) => el.child(alarm)).child(bar0).when(Boolean(note), (el) => el.child(note)) : bar0;
+  const bar = offlineNote || note || alarm ? v_flex().gap(T.sp.sm).when(Boolean(alarm), (el) => el.child(alarm)).child(bar0).when(Boolean(offlineNote), (el) => el.child(offlineNote)).when(Boolean(note), (el) => el.child(note)) : bar0;
   // Task P8.SS1.SH1.T65: an Assimilation's open grilling round is drawn as its own piece (a drop-down and a text box
   // per question, Accept all), the same one its Grilling tab shows; its hold is not listed again as a plain row.
   const grill = grillingSection(t);
@@ -840,7 +907,7 @@ export function decisionsView(ws, t, cx, openForm) {
     return v_flex().gap(T.sp.xl).child(bar)
       .when(Boolean(G.error), (el) => el.child(selectable(t, "mp-sel-error", `Could not read the decisions: ${G.error}`, { color: WARN })))
       .when(Boolean(grill), (el) => el.child(grill))
-      .when(!grill, (el) => el.child(empty(t, hidden ? "Nothing waits on you in the fleet shown." : "Nothing waits on you.")));
+      .when(!grill, (el) => el.child(empty(t, selOffline ? `${selChoice.label} is offline right now.` : hidden ? "Nothing waits on you in the fleet shown." : "Nothing waits on you.")));
   }
   const total = groups.reduce((s, g) => s + g.waiting, 0);
   const chip = (id, label, n, on, color, pick) => h_flex().id(id).h(T.h.btn).px(T.sp.md).gap(T.sp.sm).rounded(T.r.ctrl).items_center().cursor_pointer()

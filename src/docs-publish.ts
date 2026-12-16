@@ -4,7 +4,9 @@
 // publish the docs update?", listing every such change since the last publish. A later change joins
 // that same decision; it never opens a second one. Choosing to publish runs `bun run pages:publish`
 // (built where Docker answers, no GitHub Actions; src/docs-publish-run.ts) once for all of them; `pages:publish` records the commit
-// it published in `.fleet/pages/published.json`, and the list starts again from there.
+// it published in `.fleet/pages/published.json`, and the list starts again from there. A recorded
+// commit that is no longer in the branch's history (a rewrite changed the ids) is matched by its tree,
+// else the changes since the published date are listed (task P10.SS1.SH1.T81).
 //
 // The decision is a hold on a Task in the standing "Owner decisions" Ship, the way recorded decisions
 // are (src/recorded-decisions.ts); its `source` is `docs-publish:<newest listed commit>`, so a
@@ -80,7 +82,11 @@ export interface PublishedRecord {
 }
 
 function git(root: string, args: string[]): { ok: boolean; out: string } {
-  const r = spawnSync("git", args, { cwd: root, encoding: "utf8" });
+  const r = spawnSync("git", args, {
+    cwd: root,
+    encoding: "utf8",
+    maxBuffer: 256 * 1024 * 1024,
+  });
   return { ok: r.status === 0, out: (r.stdout ?? "").trim() };
 }
 
@@ -121,35 +127,97 @@ export function publishesDocs(root: string): boolean {
   }
 }
 
-/** The commits from `base` (not included) to `tip` that change what the site build reads, newest first. */
-export function docsChanges(
-  root: string,
-  base: string,
-  tip: string,
-): DocsChange[] {
+/**
+ * The commits `range` selects that change what the site build reads, newest first; undefined when git
+ * could not say, which is never the same as no changes.
+ */
+function listChanges(root: string, range: string[]): DocsChange[] | undefined {
   const r = git(root, [
     "log",
     "--no-merges",
     "--format=%H%x09%s",
-    `${base}..${tip}`,
+    ...range,
     "--",
     ...DOCS_SOURCES,
   ]);
-  if (!r.ok || r.out === "") return [];
+  if (!r.ok) return undefined;
+  if (r.out === "") return [];
   return r.out.split(/\r?\n/).map((l) => {
     const [commit = "", ...rest] = l.split("\t");
     return { commit, subject: rest.join("\t") };
   });
 }
 
+/** What changed since the last publish. `lost` is set when the published commit could not be placed. */
+export interface DocsSince {
+  base: string;
+  changes: DocsChange[];
+  lost?: { since?: string };
+}
+
+/**
+ * The changes from the published commit to `tip`. When that commit is not in `tip`'s history, the
+ * newest commit there with the same tree stands in for it; with no such commit, the changes are
+ * unknown and the ones since the published date (all of them, without a date) are listed.
+ */
+export function changesSince(
+  root: string,
+  published: { commit: string; at?: unknown },
+  tip: string,
+): DocsSince {
+  const base = published.commit;
+  const ancestor = (a: string, b: string) =>
+    git(root, ["merge-base", "--is-ancestor", a, b]).ok;
+  if (ancestor(base, tip)) {
+    const changes = listChanges(root, [`${base}..${tip}`]);
+    if (changes !== undefined) return { base, changes };
+  } else {
+    // A branch that is behind what was published has nothing new.
+    if (ancestor(tip, base)) return { base, changes: [] };
+    const tree = git(root, ["rev-parse", "--verify", `${base}^{tree}`]);
+    const history = tree.ok ? git(root, ["log", "--format=%H %T", tip]) : tree;
+    const twin = history.ok
+      ? history.out
+          .split(/\r?\n/)
+          .find((l) => l.endsWith(` ${tree.out}`))
+          ?.split(" ")[0]
+      : undefined;
+    if (twin !== undefined) {
+      const changes = listChanges(root, [`${twin}..${tip}`]);
+      if (changes !== undefined) return { base: twin, changes };
+    }
+  }
+  const since =
+    typeof published.at === "string" && !Number.isNaN(Date.parse(published.at))
+      ? published.at
+      : undefined;
+  const changes =
+    listChanges(
+      root,
+      since === undefined ? [tip] : [`--since=${since}`, tip],
+    ) ?? [];
+  return { base, changes, lost: since === undefined ? {} : { since } };
+}
+
 /** The decision's reasons: every change since the last publish, one line each. */
-export function docsReasons(base: string, changes: DocsChange[]): string {
+export function docsReasons({ base, changes, lost }: DocsSince): string {
   const shown = changes.slice(0, MAX_LISTED);
   const lines = shown.map((c) => `- ${c.commit.slice(0, 7)} ${c.subject}`);
   if (changes.length > shown.length)
     lines.push(`- and ${changes.length - shown.length} more`);
+  const count = `${changes.length} merged change${changes.length === 1 ? "" : "s"} to the manuals' sources`;
+  let head = `${count} since the last publish (${base.slice(0, 7)}).`;
+  if (lost !== undefined) {
+    const when =
+      lost.since === undefined ? "" : ` since ${lost.since.slice(0, 10)}`;
+    head = `The last published commit (${base.slice(0, 7)}) is not in main's history, so what changed since it cannot be counted exactly. ${
+      changes.length === 0
+        ? `No change to the manuals' sources could be listed${when}; changes unknown.`
+        : `${count}${when === "" ? " in main's history" : when}.`
+    }`;
+  }
   return [
-    `${changes.length} merged change${changes.length === 1 ? "" : "s"} to the manuals' sources since the last publish (${base.slice(0, 7)}). Nothing is rebuilt or published until you choose to; publishing runs bun run pages:publish once for all of them, on a machine where Docker answers (this one, else the Mac; no GitHub Actions), and this decision then shows whether it published.`,
+    `${head} Nothing is rebuilt or published until you choose to; publishing runs bun run pages:publish once for all of them, on a machine where Docker answers (this one, else the Mac; no GitHub Actions), and this decision then shows whether it published.`,
     ...lines,
   ].join("\n");
 }
@@ -204,16 +272,18 @@ export async function syncDocsDecision(
   if (branch.startsWith("origin/")) return none;
   const tip = git(root, ["rev-parse", "--verify", `refs/heads/${branch}`]);
   if (!tip.ok) return none;
-  let base = readPublished(root)?.commit;
-  if (base === undefined) {
-    base = o.start ?? tip.out;
-    writePublished(root, base, o.planNow?.());
+  let published: { commit: string; at?: unknown } | undefined =
+    readPublished(root);
+  if (published === undefined) {
+    published = { commit: o.start ?? tip.out };
+    writePublished(root, published.commit, o.planNow?.());
   }
-  const changes = docsChanges(root, base, tip.out);
-  if (changes.length === 0) return none;
-  const newest = changes[0]?.commit as string;
+  const found = changesSince(root, published, tip.out);
+  const { changes } = found;
+  if (changes.length === 0 && found.lost === undefined) return none;
+  const newest = changes[0]?.commit ?? `unknown:${found.base}`;
   const source = `${DOCS_SOURCE}${newest}`;
-  const reasons = docsReasons(base, changes);
+  const reasons = docsReasons(found);
   return updatePlan(root, o, (current) => {
     if (current === undefined) return { plan: undefined, result: none };
     const open = current.items.find(

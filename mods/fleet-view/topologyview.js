@@ -8,7 +8,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents } from "herdr";
 import { T } from "./tokens.js";
-import { execFleetctl, parseEngineResult, isLocalFleet, showAgentTerminal, OK, WARN, BAD, INFO, arr, toast } from "./lib.js";
+import { execFleetctl, parseEngineResult, isLocalFleet, showAgentTerminal, machineChip, agentTags, tagChips, OK, WARN, BAD, INFO, arr, toast } from "./lib.js";
 import { selectedFleet, topologyFleets, fleetBar } from "./fleetsel.js";
 
 // State word (src/adapters.ts agentState) to colour.
@@ -142,6 +142,11 @@ export function topologyView(ws, t, cx) {
       row.child(div().flex_none().w(8).h(8).rounded_full().bg(r.verify.color));
     }
     row.child(div().flex_none().text_size(T.text.sm).font_medium().text_color(r.kind === "fleet" && !r.ok ? BAD : t.foreground).child(r.text));
+    if (r.kind === "agent") {
+      const fullAddr = isLocalFleet(r.fleet) ? r.address : String(r.address).includes("/") ? r.address : `${r.fleet}/${r.address}`;
+      row.child(machineChip(t, isLocalFleet(r.fleet) ? null : r.fleet))
+        .child(tagChips(t, agentTags(null, { address: fullAddr }), { compact: true }));
+    }
     if (r.kind === "ship" && r.verify) {
       row.child(
         div()

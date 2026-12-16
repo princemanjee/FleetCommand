@@ -231,7 +231,7 @@ export class Status {
     const name = p ? (p.loose ? p.agents?.[0]?.name ?? p.name : p.name) : null;
     let branch = null;
     try {
-      const sp = (p ? projectSpace(p) : null) ?? spaces().find((x) => x.named && x.name === p?.name);
+      const sp = p ? projectSpace(p) : null;
       const ps = panes().filter((x) => sp?.tabs?.some((tb) => tb.id === x.tab));
       branch = (ps.find((x) => x.focused) ?? ps.find((x) => x.branch))?.branch ?? null;
     } catch {}

@@ -703,6 +703,41 @@ describe("watcher supervisor rules (unit)", () => {
     expect(launched).toHaveLength(1);
   });
 
+  // Task P10.SS1.SH1.T73: a roster agent's name is the same in every repo, so a bare tab id put
+  // two repos' restarted agents in one tab.
+  test("a woken roster agent's tab carries its repo", async () => {
+    const home = joinPath(PLAT, base, "u-human-ask-tab");
+    const repo = await makeSpacedock("zetatab", home, []);
+    process.env.FLEET_HOME = home;
+    joinAgent("lead-bot", { role: "lead", class: "claude-code" });
+    runRosterCommand(
+      "set",
+      ["lead-bot", "--lead", "on", "--autorestart", "on"],
+      { out: () => {}, err: () => {} },
+    );
+    const m = await say(repo, ADMIRAL, "all", "Can someone check the build?", {
+      mirrorDir: spacedockMirrorDir(repo, { fleetHome: home }),
+    });
+    const msgTs = Date.parse(m.ts);
+    const seen: Array<{ spacedock: string; labels: Record<string, string> }> =
+      [];
+    await runSupervisorPass(
+      scriptedCore([]).client,
+      createSupervisorRuntime(msgTs - 10_000),
+      {
+        fleetHome: home,
+        now: msgTs + 5_000,
+        restartLaunch: async (_c, req) => {
+          seen.push({ spacedock: req.spacedock, labels: req.labels });
+        },
+      },
+    );
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.labels[LABEL_HERDR_TAB]).toBe(
+      `${seen[0]?.spacedock}:lead-bot`,
+    );
+  });
+
   test("expired task lease nudges idle owner or releases when owner will not restart", async () => {
     const home = joinPath(PLAT, base, "u-lease");
     const repo = await makeSpacedock("eta", home, [
