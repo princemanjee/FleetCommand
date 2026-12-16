@@ -25,14 +25,11 @@ import { pushBranches } from "../src/berth-push.ts";
 import { main } from "../src/cli.ts";
 import { commitDecisions, type DecisionRecord } from "../src/decision-files.ts";
 import { pushDecisions } from "../src/decision-push.ts";
-import {
-  basePath,
-  serializeShared,
-  sharedPlanPath,
-} from "../src/plan-share.ts";
+import { serializeShared, sharedPlanPath } from "../src/plan-share.ts";
 import type { Plan } from "../src/plan-store.ts";
 import {
   folderSide,
+  pairBasePath,
   pickDecision,
   shareWithOther,
 } from "../src/private-share.ts";
@@ -305,7 +302,7 @@ describe("T91: the plan and decisions shared another way", () => {
     expect([again.here, again.there]).toEqual([[], []]);
   });
 
-  test("the plan: both sides' changes merged against this machine's base, written to both", async () => {
+  test("the plan: both sides' changes merged against what the two last agreed, written to both", async () => {
     const { dir: here } = repo();
     mkdirSync(join(here, ".fleet", "ledger"), { recursive: true });
     const there = join(base, `there${n++}`);
@@ -345,7 +342,8 @@ describe("T91: the plan and decisions shared another way", () => {
       }) as Plan;
     const t1 = task("P1.SS1.SH1.T1", 1, "one");
     const baseText = serializeShared(plan([t1]));
-    writeFileSync(basePath(here), baseText);
+    // What this machine and the mac last agreed (task P10.SS1.SH1.T105: never this machine's own last write).
+    writeFileSync(pairBasePath(here, "mac"), baseText);
     // This machine renamed T1; the other added T2.
     mkdirSync(join(here, ".fleet-plan"), { recursive: true });
     writeFileSync(
@@ -357,7 +355,10 @@ describe("T91: the plan and decisions shared another way", () => {
       join(there, ".fleet-plan", "plan.json"),
       serializeShared(plan([t1, task("P1.SS1.SH1.T2", 2, "two")])),
     );
-    const r = await shareWithOther(here, folderSide(there), { machine: "pc" });
+    const r = await shareWithOther(here, folderSide(there), {
+      machine: "pc",
+      otherName: "mac",
+    });
     expect(r.plan).toBe("merged");
     const mine = readFileSync(sharedPlanPath(here), "utf8");
     expect(readFileSync(join(there, ".fleet-plan", "plan.json"), "utf8")).toBe(
@@ -366,8 +367,14 @@ describe("T91: the plan and decisions shared another way", () => {
     expect(mine).toContain("one, renamed");
     expect(mine).toContain("P1.SS1.SH1.T2");
     expect(
-      (await shareWithOther(here, folderSide(there), { machine: "pc" })).plan,
+      (
+        await shareWithOther(here, folderSide(there), {
+          machine: "pc",
+          otherName: "mac",
+        })
+      ).plan,
     ).toBe("same");
+    expect(readFileSync(pairBasePath(here, "mac"), "utf8")).toBe(mine);
   });
 
   test("one state: a later answer wins, else the machine that held it", () => {
