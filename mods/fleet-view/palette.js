@@ -136,6 +136,13 @@ export function runCommand(c) {
     setShared("mp.accessCmd", { slug, agent, machine: af[3].trim(), kind: af[4] ?? "on", at: Date.now() });
     return;
   }
+  // "mailbox-open:<words>" opens the Mailbox item whose text holds the words in full, as a click on its row does,
+  // so a check can drive the real window (task P10.SS1.SH1.T78). It acts at once and leaves nothing to replay.
+  const mo = /^mailbox-open[:=]([\s\S]+)$/.exec(String(c));
+  if (mo) {
+    import("./mailbox.js").then((m) => { if (!m.openMailboxItem(mo[1])) toast("Not in the Mailbox", mo[1].trim(), "warning"); openMailbox(); showCenter("mp-view"); });
+    return;
+  }
   // "chat-pick:<agent>" shows only that agent's conversation in the chat column, as clicking its name there does
   // ("chat-pick:all" shows everyone again), so a check can drive the real window (task P4.SS1.SH1.T15).
   const cp = /^chat-pick[:=](.+)$/.exec(String(c));
