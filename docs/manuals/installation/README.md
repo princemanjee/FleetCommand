@@ -67,11 +67,23 @@ It works on Ubuntu and Debian (`apt-get`), Fedora and Rocky Linux (`dnf`), and A
 
 - It starts with **Git and base tools**: it installs git, tar, unzip and bash when they are missing, with `sudo` and the system's package manager (run it as root on a machine without `sudo`). Herdr's installers need tar, so this step comes first.
 - Before the Herdr app, it installs the desktop libraries the app needs (`libxcb`, `fontconfig`, `libxkbcommon`, EGL, Vulkan, Wayland and a font), skipped when they are all installed. The app itself needs a desktop (X11 or Xwayland) to open.
-- No Linux release is published, so `fleetctl` and FleetView are always cloned into `~/Documents/GitHub/FleetCommand` and built with Bun; `--download` stops and says so.
+- The one-line installer does not download the Linux release yet, so it always clones `fleetctl` and FleetView into `~/Documents/GitHub/FleetCommand` and builds them with Bun; `--download` stops and says so. To install a Linux release without Bun, do it by hand (below).
 
 Its checklist also names how to let other machines reach this one (start the SSH server) and, on a systemd machine, `sudo loginctl enable-linger <user>` so herdr-core keeps agents running after you log out. Afterwards `fleetctl doctor` checks the install.
 
 Without `sudo`, have the desktop libraries installed first (or run the line as root): every other step installs into your home folder. `fleetctl` goes to `~/.local/bin/fleetctl`; add `~/.local/bin` to your `PATH`, as the checklist says. To update later, run the same line again: it pulls the clone at `~/Documents/GitHub/FleetCommand`, builds it and installs the new `fleetctl`.
+
+To install a Linux release by hand instead (from 0.10.2): from the Releases page, download `fleetctl-linux-x64.tar.gz` (Intel and AMD machines) or `fleetctl-linux-arm64.tar.gz` (ARM machines; `uname -m` prints `aarch64`) and `SHA256SUMS` into one folder. Have herdr-core installed first (`curl -fsSL https://releases.herdr.dev/core/install.sh | sh`), since `fleetctl` runs on it. Then, with `x64` or `arm64` in place of `<arch>`:
+
+```sh
+grep " fleetctl-linux-<arch>.tar.gz$" SHA256SUMS | sha256sum -c -
+mkdir -p ~/fleetctl-release ~/.local/bin
+tar -xzf fleetctl-linux-<arch>.tar.gz -C ~/fleetctl-release
+~/fleetctl-release/fleetctl-linux-<arch> upgrade --to ~/.local/bin/fleetctl
+~/.local/bin/fleetctl --version
+```
+
+The archive holds `fleetctl` and the FleetView package; its `upgrade` places `fleetctl` and installs FleetView for the Herdr app. Then `fleetctl doctor` checks the install, and the machine joins the fleet like any other ([Adding the Second Machine](#adding-the-second-machine)).
 
 This Linux line is what FleetCommand's own Linux test machines run. Six containers on the project's Mac (Ubuntu LTS on arm64 and x86_64, Debian stable, Fedora, Rocky Linux and Arch) install FleetCommand with it at first start, as a user `fleet` without `sudo`, run it again whenever the project's `main` moves, and run the test suite on each with `bun run linux:test`, which prints one pass or fail line per distribution. See `containers/linux/README.md` in the repository.
 
@@ -159,7 +171,7 @@ flowchart LR
 
 Pick the method that fits your setup:
 
-1. **Download (most people; no Bun needed):** Run `scripts/install.sh` (or `scripts/new-machine.sh --download`, which runs it) on a Mac or `scripts/install.ps1 -Download` on Windows (or `scripts/install.cmd --download` from Command Prompt if security software blocks `irm | iex`; `scripts/new-machine.ps1` forwards to `install.ps1`). Each installer installs Herdr's app and core through Herdr's official installers, missing base tools, `fleetctl` and the FleetView UI (checked against the release's `SHA256SUMS`), and the agent programs (`claude`, `codex`, `opencode`, `agy`), ending with a sign-in checklist without signing in or storing keys. Pass `--dry-run` (`-DryRun`) to preview every step without changing anything. Releases carry macOS (Apple silicon) and Windows (x64) archives; what each release changed is in `CHANGELOG.md`.
+1. **Download (most people; no Bun needed):** Run `scripts/install.sh` (or `scripts/new-machine.sh --download`, which runs it) on a Mac or `scripts/install.ps1 -Download` on Windows (or `scripts/install.cmd --download` from Command Prompt if security software blocks `irm | iex`; `scripts/new-machine.ps1` forwards to `install.ps1`). Each installer installs Herdr's app and core through Herdr's official installers, missing base tools, `fleetctl` and the FleetView UI (checked against the release's `SHA256SUMS`), and the agent programs (`claude`, `codex`, `opencode`, `agy`), ending with a sign-in checklist without signing in or storing keys. Pass `--dry-run` (`-DryRun`) to preview every step without changing anything. Releases carry macOS (Apple silicon), Windows (x64) and Linux (x64 and arm64) archives (Linux from 0.10.2; the installers download only the macOS and Windows ones, so install a Linux archive by hand as the Linux section above says); what each release changed is in `CHANGELOG.md`.
 2. **Setup script with a clone (for contributors):** Run `scripts/install.sh --clone` or `scripts/install.ps1 -Clone`. The script installs missing tools and Bun, clones FleetCommand, builds the binary, and installs the FleetView UI.
 3. **Manual build from source (recommended if you pull updates with Git):** Clone the repository, run `bun install`, build with `bun run release`, place the binary on your `PATH`, and run `fleetctl install ui`.
 4. **Prebuilt release folder (no Bun required on the target machine):** Copy the release binary for your operating system together with the `layouts/`, `mods/`, `themes/`, and `assets/` folders from `dist/`, add the binary to your `PATH`, and run `fleetctl install ui`.
@@ -301,7 +313,7 @@ If another machine already ran `bun run release`, you do not need Bun on this Ma
    fleetctl --version
    ```
 
-   You should see one version line such as `0.7.3 (abc1234 2026-12-03)`.
+   You should see one version line such as `0.10.2 (abc1234 2026-12-16)`.
 2. Open **Herdr** (which starts `herdr-core` automatically) or start the core from Terminal, then confirm `fleetctl` can reach it:
 
    ```zsh
@@ -472,7 +484,7 @@ If another machine already built `dist/`, you do not need Bun on the Windows PC:
    fleetctl --version
    ```
 
-   You should see one path ending in `fleetctl.exe` and a version line such as `0.7.3 (abc1234 2026-12-03)`.
+   You should see one path ending in `fleetctl.exe` and a version line such as `0.10.2 (abc1234 2026-12-16)`.
 2. Open **Herdr** (which starts `herdr-core` automatically) or start the core from PowerShell, then confirm `fleetctl` can reach it:
 
    ```powershell
@@ -615,7 +627,7 @@ fleetctl topology             # shows both fleets, First Mates, Spacedocks, Ship
 **What you should see:**
 
 - `fleetctl sector ls` lists every member of the fleet, the same on every machine: this machine (`this machine`), each one this machine reaches (`connected`), and each one reached through another machine (`through <machine>`).
-- `fleetctl fleet ls` lists `local` and the remote Sector as `reachable`. Both machines must run the same `fleetctl` release number (for example `0.7.3`); if one side is on a different release, `fleetctl fleet ls` prints `(version differs: not commanded)` and refuses remote commands until you upgrade it.
+- `fleetctl fleet ls` lists `local` and the remote Sector as `reachable`. Both machines must run the same `fleetctl` release number (for example `0.10.2`); if one side is on a different release, `fleetctl fleet ls` prints `(version differs: not commanded)` and refuses remote commands until you upgrade it.
 
 Test a read-only command against the remote fleet:
 
