@@ -16,6 +16,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { autoApproveHere } from "./auto-approve-home.ts";
 import { BERTH_PREFIX, berthRootOf } from "./berth.ts";
 import {
   AUTO_WORDS,
@@ -102,8 +103,10 @@ export async function autoUnblockPass(
   }
 
   await holdBlockedTasks(root);
+  // Only the plan home writes the answer (task P10.SS1.SH1.T108); every machine follows it up below.
+  const here = autoApproveHere();
   const open = readPlan(root);
-  for (const i of open?.items ?? []) {
+  for (const i of here ? (open?.items ?? []) : []) {
     const h = i.hold;
     if (h === undefined || h.state !== "open") continue;
     const origin = open?.items.find((x) => x.id === h.origin);

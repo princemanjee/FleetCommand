@@ -302,9 +302,26 @@ function localWins(
   if (there === undefined) return true;
   if (RANK[local.state] !== RANK[there.state])
     return RANK[local.state] > RANK[there.state];
-  if (local.state === "answered")
+  if (local.state === "answered") {
+    // The same answer given on two machines (two watchers approving one decision, task P10.SS1.SH1.T108) is one
+    // answer: origin's stands, whichever was given later, so nothing is carried and nothing is written back.
+    if (sameAnswer(local, there)) return false;
     return String(local.answer?.at) > String(there.answer?.at);
+  }
   return local.held_on === thisMachine();
+}
+
+/**
+ * Whether two records of one decision say the same: the same question, options and state, and (when answered) the
+ * same choice in the same words. When each was answered and by whom does not count.
+ */
+export function sameAnswer(a: DecisionRecord, b: DecisionRecord): boolean {
+  const said = (r: DecisionRecord) => {
+    const { held_on: _h, origin_title: _t, answer, ...rest } = r;
+    const { at: _at, ...given } = answer ?? { at: "" };
+    return JSON.stringify({ ...rest, given });
+  };
+  return said(a) === said(b);
 }
 
 const movedId = (id: string, renamed: MergeResult["renamed"]): string => {

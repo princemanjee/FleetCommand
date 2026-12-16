@@ -19,11 +19,11 @@
 //     open or answered by the owner, one whose branch carries another unfinished Task's commits, and one whose
 //     desc says never land on main. The first is not closed as done even when its branch is on main.
 
+import { autoApproveHere } from "./auto-approve-home.ts";
 import { BERTH_BRANCH_PREFIX } from "./berth.ts";
 import {
   AUTO_WORDS,
   autoApprovable,
-  autoApproveOn,
   blockedTaskOptions,
   type DecisionFileOptions,
   OLD_AUTO_WORDS,
@@ -165,7 +165,8 @@ export async function settleReviews(
       out.closed.push(t.id);
       continue;
     }
-    if (!autoApproveOn()) continue;
+    // Only the plan home holds and answers a Task's review decision (task P10.SS1.SH1.T108).
+    if (!autoApproveHere(o)) continue;
     // An accepted Task waits for its landing, not for the owner.
     if (t.accepted !== undefined) continue;
     const d = reviewDecision(t);
