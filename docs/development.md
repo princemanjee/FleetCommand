@@ -920,6 +920,16 @@ The watcher runs `autoUnblockPass` (`src/auto-unblock.ts`) on every registered r
 
 Check: `bun test test/auto-unblock.test.ts test/decisions-t74-recommended-route.test.ts`.
 
+#### Only the plan home writes an automatic approval (task P10.SS1.SH1.T108)
+
+On 16 Dec, in GambitFighters, the watchers on the PC and the Mac each held and auto-approved the same decisions (P18.SS4.SH1.T7.D1, T4.D1) seconds apart, each with its own timestamp. Both machines had made the same new file in `.fleet-decisions/`, so every push from the Mac met an add/add conflict and was refused.
+
+- The passes that run on every machine with nobody asking now write only on the plan home (`fleetctl plan home`): `holdBlockedTasks` (the watcher and `fleetctl bearings`), the watcher's answer to a decision already open (`autoUnblockPass`) and the decision a Task in review gets (`settleReviews`). The check is `autoApproveHere` in `src/auto-approve-home.ts`. Every other machine gets the answer from the home through git, and still tells or dispatches the worker whose copy it holds. With no plan home set, every machine is its own home, as before.
+- A decision a worker holds itself (`fleetctl hold`, a `needs-decision` report) is still answered at once where it is held, because only that machine writes its file.
+- The same answer given on two machines counts as one answer. When the decision push (`src/decision-push.ts`) finds a decision answered on origin with the same choice in the same words, origin's file stays and nothing is carried, whatever the two times (`sameAnswer`). Before this change, the later timestamp won and the file was written again.
+
+Check: `bun test test/t108-one-auto-approver.test.ts`. A bare origin and two clones stand in for the PC and the Mac. The test fails without either fix.
+
 #### Work that waits for the owner is never accepted automatically (task P4.SS1.SH1.T11)
 
 On 10 Dec settling accepted GambitFighters' P14.SS4.SH1.T1 (the Queen) in the standing order's words and queued it for landing, though its desc said "the owner signs off" and its ticket asked for the owner's dated sign-off. `ownerWait` (`src/review-hold-back.ts`) now leaves a Task in review unaccepted, with a line in `waiting` and no decision held (since task P10.SS1.SH1.T74 it goes to the supervisor's review queue), when:

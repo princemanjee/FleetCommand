@@ -23,7 +23,9 @@
 // recommended (a hold nobody gave options), is answered with the recommended one when it is held, inside fleetctl
 // (`holdTask`), and by the watcher when it was already open (src/auto-unblock.ts, task P10.SS1.SH1.T74). Never a
 // decision with real options, a question a document records, the docs update decision, or anything about
-// publishing, merging a pull request, releasing or sending (`autoApproveSkip`).
+// publishing, merging a pull request, releasing or sending (`autoApproveSkip`). The watcher's and bearings'
+// passes write only on the plan home (task P10.SS1.SH1.T108, src/auto-approve-home.ts), so two machines never
+// approve one decision each.
 import { spawn } from "node:child_process";
 import {
   existsSync,
