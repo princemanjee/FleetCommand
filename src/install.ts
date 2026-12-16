@@ -672,6 +672,20 @@ export function findHerdrApp(opts: {
   return undefined;
 }
 
+/** What `install ui` says when there is no Herdr app to put FleetView into: that FleetView was
+ *  not installed, and how to add it (T98; the Linux release's first `upgrade` met this). */
+export function noHerdrAppLines(platform: Platform): string[] {
+  const getApp =
+    platform === "win32"
+      ? "irm https://releases.herdr.dev/app/install.ps1 | iex"
+      : "curl -fsSL https://releases.herdr.dev/app/install.sh | sh";
+  return [
+    `fleetctl install ui: no herdr-app program (set ${HERDR_APP_PATH_ENV} or put it on PATH), so FleetView was not installed`,
+    `  FleetView runs in the Herdr app. Install it with: ${getApp}${platform === "linux" ? " (it needs its desktop libraries; the Installation Guide lists them)" : ""}`,
+    "  then run: fleetctl install ui",
+  ];
+}
+
 /** B40: on a PC reached over ssh (fleetctl sector add) there is no desktop, and `herdr-app check`
  *  stops with "cannot open windows while headless". That says nothing about the mod: it was not
  *  checked, not failed. */
@@ -888,9 +902,7 @@ export function runInstallCommand(
       includeDefault: opts.includeDefault,
     });
     if (program === undefined) {
-      opts.err(
-        `fleetctl install ui: no herdr-app program (set ${HERDR_APP_PATH_ENV} or put it on PATH)`,
-      );
+      for (const line of noHerdrAppLines(p.platform)) opts.err(line);
       return 1;
     }
   }
