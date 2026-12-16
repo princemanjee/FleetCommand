@@ -96,6 +96,24 @@ proof class dispatch antigravity darwin: launched in 2.5s; working; report done 
 
 The checks are the B24 tests in `test/adapters.test.ts`: the captured Mac screen, a bare `blocked`/`auth` status, a silent sign-in that succeeds, and a prompt nobody answers.
 
+### Signed out within an hour (task P10.SS1.SH1.T96)
+
+On 15 and 16 Dec Antigravity workers on the Mac failed to start with "Sign in required" five times, each within about an hour of a sign-in. What agy 1.5 does, read from its log (`~/.gemini/antigravity-cli/log/`) and its program:
+
+- agy keeps its sign-in in the macOS Keychain (item `gemini` / `antigravity`) unless it believes it is in an ssh session, when it uses a file ("Using file-based token storage because SSH session detected"). It decides from `SSH_TTY` and the other ssh variables.
+- A worker started by herdr-core cannot read the Keychain item: "Failed to load stored token from keyring, falling back to file: exit status 36".
+- A sign-in made in one mode is not found by a process in the other. The First Mate signs in over ssh (file); a worker's mode depended on the environment herdr-core was started with.
+- agy has its own switch for the file: `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` ("Using file-based token storage because AGY_CLI_FORCE_FILE_TOKEN_STORAGE is set").
+
+Before this task the Mac had a hand-made wrapper at `~/.local/bin/agy` that set `SSH_TTY` and ran `agy-bin`; nothing in FleetCommand set the mode, so it held only while that wrapper did.
+
+What FleetCommand does now (`src/adapters.ts`, `src/signin.ts`):
+
+- Every Antigravity launch (`fleetctl dispatch --class antigravity`, `fleetctl agent launch antigravity`) carries `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` in the class's environment, whatever shell herdr-core came from.
+- `fleetctl signin antigravity` starts agy in a herdr terminal named `signin-antigravity` (label `fleet.signin=antigravity`) with that same environment, so the sign-in lands where workers read it, whoever typed the command and from where. It prints the terminal and the steps. agy shows a Google address; the owner opens it in Chrome, already signed in to Google, allows, and pastes the code the page shows into that terminal (`hc send <t> <code>`). No password passes through FleetCommand. A second `fleetctl signin antigravity` while one is open names the open one instead of starting another.
+- `fleetctl signin antigravity --check [--json]` asks agy one short question unattended, with a worker's environment and no standard input. Signed in: it answers and the command exits 0. Not signed in: agy prints "Authentication required", gives up after its own 60 s wait, and the command exits 1 naming `fleetctl signin antigravity`.
+- A launch blocked at agy's sign-in menu now says: `run \`fleetctl signin antigravity\` on this machine, sign in, and launch again`.
+
 ## Codex and OpenCode on oMLX (plan task P8.SS1.SH1.T50)
 
 Codex 0.172 on Windows, dispatched to a scratch Task on the local route through the tunnel to the Mac Studio's oMLX (`Qwen3.8-27B-Uncensored-oQ4e-mtp`), took its brief and ran `fleetctl report done` itself:
