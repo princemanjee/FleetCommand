@@ -419,6 +419,37 @@ export const defaultProjectsDir = (): string =>
     "projects",
   );
 
+/**
+ * What a `done` report records: its time and outcome, and from the agent's own transcript (when one is found) the
+ * tokens, models, tools and last test result. The start stays the dispatch's.
+ */
+export function finishedRun(
+  rec: LedgerRecord,
+  transcript?: { dir: string; folder: string; machine?: string },
+): Found {
+  const f = emptyFound();
+  const src = `ledger:${rec.id}`;
+  put(f, "finished", rec.ts, src);
+  const line = str(rec.data?.line) ?? "";
+  put(f, "outcome", line, src);
+  const t = testResultIn(line);
+  if (t) put(f, "tests", [`${t} (from the done report)`], src);
+  if (transcript === undefined) return f;
+  const tr = transcriptsOf(
+    transcript.dir,
+    transcript.folder,
+    transcript.machine,
+  );
+  delete tr.values.started;
+  delete tr.sources.started;
+  if (tr.values.tests && f.values.tests)
+    tr.values.tests = [
+      ...(tr.values.tests as string[]),
+      ...(f.values.tests as string[]),
+    ];
+  return overlay(f, tr);
+}
+
 // ---------------------------------------------------------------- the plan item
 
 /** Keys a later run replaces when it is recorded (the run's own facts), as against the plan's text. */
@@ -458,10 +489,17 @@ export function withDetail(
   item: PlanItem,
   found: Found,
   replace: boolean,
+  clear: string[] = [],
 ): { item: PlanItem; filled: string[] } {
   const detail = { ...(item.detail ?? {}) };
   const sources = { ...(item.detail_sources ?? {}) };
   const filled: string[] = [];
+  for (const k of clear)
+    if (detail[k] !== undefined && found.values[k] === undefined) {
+      delete detail[k];
+      delete sources[k];
+      filled.push(k);
+    }
   for (const [k, v] of Object.entries(found.values)) {
     if (!replace && detail[k] !== undefined) continue;
     if (
@@ -484,6 +522,7 @@ export async function recordDetail(
   found: Found,
   o: PlanOptions,
   replace = true,
+  clear: string[] = [],
 ): Promise<string[]> {
   return updatePlan(root, o, (current) => {
     if (current === undefined)
@@ -491,7 +530,7 @@ export async function recordDetail(
     const before = findItem(current, id);
     if (before.level !== "task" && before.level !== "item")
       throw new PlanError(`${id} is not a task or work item`);
-    const { item, filled } = withDetail(before, found, replace);
+    const { item, filled } = withDetail(before, found, replace, clear);
     if (!filled.length) return { plan: undefined, result: [] };
     return {
       plan: {
@@ -502,6 +541,24 @@ export async function recordDetail(
     };
   });
 }
+
+/** What a new dispatch clears: the end of the previous run, so the detail never mixes two runs. */
+export const RUN_END_KEYS = [
+  "finished",
+  "last_activity",
+  "tests",
+  "tokens",
+  "tokens_input",
+  "tokens_output",
+  "tokens_cache_read",
+  "tokens_cache_write",
+  "replies",
+  "tools",
+  "outcome",
+  "landed",
+  "merge_commit",
+  "landing_checks",
+];
 
 /** Mark every value of `found` as recorded by fleetctl as the work ran. */
 export function asRecorded(found: Found): Found {

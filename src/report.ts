@@ -11,6 +11,12 @@ import { isGrillTask, REA_REPORT_DIR } from "./brief.ts";
 import { type DecisionOption, optionsProblem } from "./decision-options.ts";
 import { topLevelQuick } from "./git-disk.ts";
 import { gitDirsOf } from "./git-refs.ts";
+import {
+  asRecorded,
+  defaultProjectsDir,
+  finishedRun,
+  recordDetail,
+} from "./item-detail.ts";
 import type { CatchupReportOptions } from "./land.ts";
 import {
   type AppendResult,
@@ -75,6 +81,11 @@ export interface ReportOptions extends LedgerOptions {
   push?: boolean;
   /** The landing a catch-up worker's report resumes (bug B37); tests pass stand-ins. */
   land?: CatchupReportOptions;
+  /**
+   * The Claude Code `projects` folder a finished report reads the agent's own transcript from, for the task's
+   * detail (task P10.SS1.SH1.T84). Default: this machine's `~/.claude/projects`; `null` reads none.
+   */
+  transcripts?: string | null;
 }
 
 export interface ReportResult extends AppendResult {
@@ -243,6 +254,19 @@ function requireReaReport(
     );
 }
 
+/** The folder the agent works in: the berth's top folder, else the report's own folder. */
+function workFolder(o: ReportOptions): string {
+  const cwd = normalizePath(o.cwd ?? ".", {
+    platform: o.platform ?? (process.platform as Platform),
+    home: o.home,
+  });
+  try {
+    return git(cwd, ["rev-parse", "--show-toplevel"]) ?? cwd;
+  } catch {
+    return cwd;
+  }
+}
+
 /** Validate, resolve the spacedock from `cwd` and append exactly one ledger record. */
 export async function report(
   input: ReportInput,
@@ -326,6 +350,27 @@ export async function report(
   try {
     if (readPlan(root, popts) === undefined) return { ...res, root, ...pushed };
     const marked = await markReady(root, task, popts);
+    // The run's finish, tokens, models, tools and tests, recorded now (task P10.SS1.SH1.T84). Never fails the report.
+    try {
+      await recordDetail(
+        root,
+        task,
+        asRecorded(
+          finishedRun(
+            res.record,
+            o.transcripts === null
+              ? undefined
+              : {
+                  dir: o.transcripts ?? defaultProjectsDir(),
+                  folder: workFolder(o),
+                },
+          ),
+        ),
+        popts,
+      );
+    } catch {
+      // the detail is a record of the run, not a reason to fail the report
+    }
     return marked.item.status === "review"
       ? { ...res, root, ...pushed, ready: task }
       : { ...res, root, ...pushed };
