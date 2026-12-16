@@ -278,7 +278,8 @@ function tasksRecord(m: FleetViewMods, _tree: unknown, rec: PageRecord) {
   const status: Record<string, string> = {};
   rec.status = status;
   for (const r of repos) {
-    const fleet = fleetOf(m.lib, r.machine);
+    // A repo is one project now, named plainly; `holder` is the machine whose copy it is (task P10.SS1.SH1.T92).
+    const fleet = fleetOf(m.lib, r.holder ?? r.machine);
     add(projects, fleet, r.name);
     for (const t of r.tasks ?? [])
       if (t && (t.level == null || t.level === "task")) {
