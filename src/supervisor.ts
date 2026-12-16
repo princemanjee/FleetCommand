@@ -72,6 +72,7 @@ import {
   withLedgerLock,
 } from "./ledger.ts";
 import { ADMIRAL, SAY_KIND } from "./mailbox.ts";
+import { waitsOnOpenReport } from "./outside-block.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { type Plan, type PlanItem, readPlan } from "./plan-store.ts";
 import { type RosterAgent, readRoster } from "./roster.ts";
@@ -1253,6 +1254,8 @@ export async function runSupervisorPass(
       if (history.dispatch === null || history.tornDown) continue;
       const lastRep = lastStatus(history.reports);
       if (lastRep?.state === "done") continue;
+      // Its worker said it waits for something: a new one could do nothing until that key is resolved (T87).
+      if (waitsOnOpenReport(history.reports)) continue;
       const item = byId.get(taskId);
       if (
         item === undefined ||
