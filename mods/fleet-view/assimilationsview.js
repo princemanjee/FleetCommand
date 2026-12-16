@@ -13,7 +13,7 @@ import { setShared, shared, readTextFile } from "herdr";
 import {
   demo, arr, fleetctlFor, listFleets, cachedSpacedock, button, card, empty, iconEl, pill, tabsBar, toast, openPath, showCenter,
   OK, WARN, BAD, INFO, MOD, liveHandle,
-} from "./lib.js";
+ fleetLabel } from "./lib.js";
 import { relTime, skeleton } from "./ide.js";
 import * as M from "./assimilationmodel.js";
 import { selectable, refLinks } from "./selectable.js";
@@ -294,7 +294,7 @@ function listRow(t, a, i) {
     .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs)
       .child(h_flex().gap(T.sp.md).items_center()
         .child(div().min_w(0).truncate().text_size(T.text.base).font_semibold().child(a.title ?? a.id))
-        .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child([a.project, a.fleet !== "local" ? a.fleet : "", M.listSummary(a)].filter(Boolean).join(" · "))))
+        .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child([a.project, fleetLabel(a.fleet), M.listSummary(a)].filter(Boolean).join(" · "))))
       .child(h_flex().gap(T.sp.sm).flex_wrap().children(arr(a.species).map((s, j) => h_flex().id(`mp-as-row-${i}-s${j}`).h(T.h.chip).px(T.sp.sm).gap(T.sp.xs).items_center()
         .rounded(T.r.chip).border_1().border_color(t.border).text_size(T.text.xs).text_color(t.muted)
         .tooltip(`${s.path}\non ${s.sector}${s.scan?.task ? `\nScan ${s.scan.task}` : ""}`)
@@ -440,7 +440,7 @@ function pageView(t, cx, v) {
         .child(cube(36, !["done", "stopped"].includes(M.stageKey(a.stage))))
         .child(v_flex().flex_1().min_w(0)
           .child(div().text_size(T.text.lg).font_semibold().truncate().child(a.title ?? a.id))
-          .child(div().text_size(T.text.xs).text_color(t.dim).child([a.project, a.fleet && a.fleet !== "local" ? `fleet ${a.fleet}` : "", a.id].filter(Boolean).join(" · "))))
+          .child(div().text_size(T.text.xs).text_color(t.dim).child([a.project, `fleet ${fleetLabel(a.fleet)}`, a.id].filter(Boolean).join(" · "))))
         .child(buildButton(t, a))
         .when(M.canStop(a), (e) => e.child(button(t, "mp-as-stop", stopping ? "Click again to stop" : "Stop", (_e, cx) => {
           if (!stopping) { S.confirm = `${key}#stop`; cx.notify(); return; }

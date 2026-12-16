@@ -1169,7 +1169,13 @@ export async function loadMachines() {
     try { list = arr(JSON.parse((await hc(["machine", "ls", "--json"])).stdout || "{}").machines); } catch { list = []; }
   }
   const others = list.filter((m) => m?.name && m.name !== here.name).map(coreRow);
-  return [here, ...others, ...relayedMachines(f?.fleets, [here, ...others])].sort((a, b) => (a === here ? -1 : b === here ? 1 : a.name.localeCompare(b.name)));
+  // Task P10.SS1.SH1.T93: every machine lists the machines alike: this one under the name the others give it (its
+  // `sector here` name, such as "windows", stays its key), and all in the one order (the real machines by name, then
+  // the hosted containers by name), not this machine first.
+  const mine = hereFleetName(f);
+  const rows = [{ ...here, label: mine ?? here.name }, ...others, ...relayedMachines(f?.fleets, [here, ...others])]
+    .map((m) => ({ ...m, label: m.label ?? m.name, hostedBox: m.here ? false : Boolean(m.via || m.temporary || hostedFleet(m.name, f)) }));
+  return rows.sort((a, b) => Number(a.hostedBox) - Number(b.hostedBox) || String(a.label).localeCompare(String(b.label)));
 }
 // Bug B47: the fleet's members this core reaches only through another machine (`fleet ls` marks them `via`: the
 // fc-* containers behind the Mac). `sector ls` names this core's own machines, so the Mac listed 9 machines and

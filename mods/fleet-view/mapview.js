@@ -24,7 +24,7 @@ import {
   colorFor, iconEl, button, iconButton, meter, clear, MOD, OK, WARN, BAD, INFO, TASK_COLOR, TASK_EN,
   say as fleetSay, askFirstmateStart, reqTime,
   agentMachine, machineShort, machineChip, agentTags, tagChips, isLocalFleet,
-  shipState, toolName, liveSync, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher, } from "./lib.js";
+  shipState, toolName, liveSync, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher,  fleetLabel } from "./lib.js";
 import { openForm } from "./form.js";
 import { assimState, loadAssimilations, openAssimilations } from "./assimilationsview.js";
 import { assimKey, stageKey, stageLabel, scanLabel, scanTone } from "./assimilationmodel.js";
@@ -480,7 +480,7 @@ function borgSector(t, G, list) {
         .w(bw).items_center().on_mouse_down("left", stopDown)
         .child(div().id(`mp-map-cube-${i}-c`).relative().w(s).h(s).cursor_pointer().opacity(lit ? 1 : 0.35)
           .tooltip(`Assimilation: ${a.title}
-${stageLabel(a.stage)} · ${a.project}${a.fleet && a.fleet !== "local" ? ` · ${a.fleet}` : ""}
+${stageLabel(a.stage)} · ${a.project} · ${fleetLabel(a.fleet)}
 Click to open it`)
           .on_click(() => openAssimilations(key))
           .when(lit, (e) => e.child(div().absolute().left(-4).top(-4).w(s + 8).h(s + 8).rounded(T.r.chip).border_2().border_color("#5fbf7a").loop("opacity", { from: 0.3, to: 1, period: 1600 })))
