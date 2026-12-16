@@ -162,6 +162,12 @@ export interface HostOptions {
   readTextFile?: (path: string) => Promise<string | null>;
   /** Herdr's machines list (tests); default none. */
   machines?: unknown[];
+  /**
+   * The herdr-core program that answers `hc ls` (what is running and which machines it reaches: the Map's
+   * read-time strip, task P10.SS1.SH1.T107); default `hc` on PATH or in ~/.local/bin. null: none (drawing another
+   * machine's data here, whose terminal core this one is not).
+   */
+  hcProgram?: string | null;
 }
 
 /** The shared values the mod set and read while drawing (Herdr's `shared` / `setShared`). */
@@ -305,6 +311,22 @@ const exec = async (
   return (H.o.exec ?? runProgram)(command, a, options ?? {});
 };
 
+/** The herdr-core program `hc ls` goes to: the option, else `hc` on PATH, else ~/.local/bin/hc. */
+export function hcProgramFor(o: HostOptions): string | null {
+  if (o.hcProgram !== undefined) return o.hcProgram;
+  const win = (o.platform ?? process.platform) === "win32";
+  const onPath = typeof Bun !== "undefined" ? Bun.which("hc") : null;
+  if (onPath) return onPath;
+  const local = joinPath(
+    { platform: (o.platform ?? process.platform) as Platform },
+    homedir(),
+    ".local",
+    "bin",
+    win ? "hc.exe" : "hc",
+  );
+  return existsSync(local) ? local : null;
+}
+
 function herdrModule(): Record<string, unknown> {
   const appHome = () =>
     H.o.appHome ??
@@ -357,6 +379,12 @@ function herdrModule(): Record<string, unknown> {
             }
           : { code: 0, stdout: t, stderr: "" };
       }
+      // `hc ls` only reads (what is running, which machines this core reaches): the real core answers it.
+      const hcp = hcProgramFor(H.o);
+      if (args[0] === "ls" && hcp)
+        return (H.o.exec ?? runProgram)(hcp, args.map(String), {
+          timeout: 15000,
+        });
       return {
         code: 1,
         stdout: "",
