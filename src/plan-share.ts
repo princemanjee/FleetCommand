@@ -19,8 +19,6 @@
 //
 // Off when FLEETCTL_NO_SHARED_PLAN is set (the test preload sets it); a folder with no `.fleet/` silo (an agent's
 // isolated copy) never reads or writes the shared plan.
-
-import { randomUUID } from "node:crypto";
 import {
   copyFileSync,
   existsSync,
@@ -34,17 +32,17 @@ import {
 } from "node:fs";
 import { hostname } from "node:os";
 import { basename, join } from "node:path";
+import { randomUUID } from "node:crypto";
 import { SILO_DIR } from "./commission.ts";
 import {
-  commitSharedSoon,
   type DecisionRecord,
-  decisionsDir,
   readDecisionFiles,
   recordOf,
   writeDecisionFile,
+  decisionsDir,
+  commitSharedSoon,
 } from "./decision-files.ts";
 import { runGitHidden } from "./git-run.ts";
-import { stripBom } from "./paths.ts";
 import {
   type MergeResult,
   mergePlans,
@@ -58,6 +56,7 @@ import {
   serializePlan,
   validatePlan,
 } from "./plan-store.ts";
+import { stripBom } from "./paths.ts";
 
 /** The folder of the shared plan at a repository's root; tracked by git, unlike `.fleet/`. */
 export const PLAN_DIR = ".fleet-plan";

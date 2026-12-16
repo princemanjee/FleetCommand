@@ -2682,7 +2682,8 @@ export const thisMachineShort = (os = hostOs()) => (os === "windows" ? "PC" : os
 function knownMachine(name) {
   const n = String(name ?? "").toLowerCase().replace(/\.local$/, "");
   if (/(^|[-_.])rog([-_.]|$)/.test(n) || n === "laptop-tp0nnl4l") return "ROG";
-  if (n === "prince-desktop") return "PC";
+  if (n === "prince-desktop" || n === "windows") return "PC"; // "windows"/"macos": the Sector names machines give themselves
+  if (n === "macos") return "Mac";
   const box = /^fc-(.+)$/.exec(n);
   if (box) return box[1].split("-").map((w, i) => (i ? w : w[0].toUpperCase() + w.slice(1))).join(" ");
   return null;
