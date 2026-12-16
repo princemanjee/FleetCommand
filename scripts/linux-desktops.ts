@@ -345,22 +345,30 @@ export function screenCheckArgs(pc: string, chosen: Container[]): string[] {
   ];
 }
 
-/** The screen check's lines about one container (it names a machine by its host name, fc-<name>). */
-export function numbersProblems(c: Container, s: ScreenCheck): string[] {
+/** The screen check's lines about one container compared with the PC (it names a machine by its host name, fc-<name>). */
+export function numbersProblems(
+  c: Container,
+  s: ScreenCheck,
+  pc: string = DEFAULT_PC,
+): string[] {
   const name = sectorName(c);
   const out: string[] = [];
   const m = s.machines.find((x) => x.fleet === name || x.machine === name);
   if (!m) out.push("the screen check did not draw its pages");
   else if (!m.ok) out.push(`its pages could not be drawn: ${m.reason}`);
-  // The numbers are what the owner compares. The row lists are left out: each machine writes
+  // The numbers are what the owner compares, each container against the PC (not against another
+  // container whose snapshot lagged). The row lists are left out: each machine writes
   // its own fleet's rows its own way ("local" there, its name here), so they differ on every pair.
-  for (const d of s.differences)
+  for (const d of s.differences) {
+    const pair = d.machine.split("/");
     if (
-      d.machine.split("/").includes(name) &&
+      pair.includes(name) &&
+      pair.includes(pc) &&
       /the numbers differ/.test(d.text)
     )
       out.push(d.text);
     else if (d.kind === "unreachable" && d.machine === name) out.push(d.text);
+  }
   return out;
 }
 
@@ -623,7 +631,7 @@ export async function checkDesktops(
               found.push(
                 `the PC (${o.pc}) could not be drawn to compare with: ${pcRow?.reason ?? "not in the screen check"}`,
               );
-            found.push(...numbersProblems(row.c, check));
+            found.push(...numbersProblems(row.c, check, o.pc));
           }
           if (found.length === 0) {
             row.notes.push(
