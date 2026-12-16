@@ -216,8 +216,8 @@ A release build is one file with no Bun needed on the machine that runs it.
 `fleetctl --version` prints the version, the commit and the date, for example `0.7.3 (abc1234 2026-12-03)`.
 A run from source prints `0.7.3 (source checkout)`.
 
-`bun run release:publish` (with `--dry-run` to only check) runs the checks, builds the binaries, packs the macOS and Windows ones with the program bit set, tags the commit and creates a GitHub pre-release.
-It refuses a tag that already exists here or on origin, and a local `main` that differs from origin's. The Linux binaries are built by `bun run release` but are not published (decision D22).
+`bun run release:publish` (with `--dry-run` to only check) runs the checks, builds the binaries, packs the Windows, macOS and Linux ones (the macOS and Linux ones with the program bit set), tags the commit and creates a GitHub pre-release.
+It refuses a tag that already exists here or on origin, and a local `main` that differs from origin's. All four binaries are published (decision D27). `bun run release:stage` builds and packs the same files and writes a draft release text without tagging or publishing anything.
 `bun run release:verify` runs this machine's build and checks its `--version` output.
 
 The one-line installers are `scripts/install.sh` (Mac), `scripts/install.ps1` and `scripts/install.cmd` (PC).
@@ -621,7 +621,7 @@ Memory Alpha can be designated on this machine's Sector or on any Sector in that
 - The process tree and command lines are read from `/proc`, so Linux needs no `ps` (`src/process-tree.ts`). A few images have no `ps` at all.
 - Secret values stay in the Secret Service (GNOME Keyring, KWallet and the like) wherever one answers. Where none answers, which is common on a server, the values go to an owner-only file, `$XDG_DATA_HOME/FleetCommand/secret-values.json` (default `~/.local/share/FleetCommand`), in a folder of mode 700 and a file of mode 600. The value is stored base64-coded, which hides it from a plain search but is not encryption. `FLEETCTL_SECRET_STORE=file` or `=secret-service` forces one store (`src/linux-secrets.ts`).
 - herdr-core lives only as long as the process that started it, unless systemd keeps it. `fleetctl doctor` says which. Where systemd does not keep it, herdr-core ends at the last logout; to keep agents running on their own, run `sudo loginctl enable-linger <user>`.
-- The Linux x64 and arm64 binaries are built by `bun run release`. They are not published by `release:publish` yet.
+- The Linux x64 and arm64 binaries are built by `bun run release` and packed into the release by `release:publish` (decision D27). The one-line installer does not download them yet; install a Linux archive by hand as the Installation Guide says.
 
 ## 14. On a Mac
 
