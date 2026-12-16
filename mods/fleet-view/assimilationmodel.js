@@ -93,7 +93,10 @@ export function mergeLists(byFleet) {
       if (!raw || raw.id == null) continue;
       const a = { ...raw, fleet: raw.fleet && raw.fleet !== "local" ? raw.fleet : fleet || "local", species: arr(raw.species) };
       const k = `${str(a.project)}:${str(a.id)}`;
-      if (!seen.has(k)) seen.set(k, a);
+      // Task P10.SS1.SH1.T93: of two machines' copies the newest wins (then the first fleet given), not the copy of
+      // the machine that draws, so every machine names the same one.
+      const prev = seen.get(k);
+      if (!prev || str(a.updated) > str(prev.updated)) seen.set(k, a);
     }
   }
   return [...seen.values()].sort((x, y) => str(y.updated).localeCompare(str(x.updated)));

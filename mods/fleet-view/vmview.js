@@ -294,7 +294,7 @@ export function machinesOverview(ws, t, cx) {
       default: return null;
     }
   };
-  shown.sort((a, b) => { const va = val(a), vb = val(b); return (va == null ? a.m.name.localeCompare(b.m.name) : va - vb || a.m.name.localeCompare(b.m.name)) * MS.dir; });
+  shown.sort((a, b) => { const va = val(a), vb = val(b); const la = String(a.m.label ?? a.m.name), lb = String(b.m.label ?? b.m.name); return (va == null ? la.localeCompare(lb) : va - vb || la.localeCompare(lb)) * MS.dir; });
   // This machine leads the list in name order; a column sort is obeyed (task 166: CPU ascending kept it first).
   if (MS.sort === "name") shown.sort((a, b) => Number(Boolean(b.m.here)) - Number(Boolean(a.m.here)));
   // Groups (by first project or name prefix), largest first; "none" = one flat list.
@@ -326,7 +326,7 @@ export function machinesOverview(ws, t, cx) {
     key: r.m.name,
     color: !r.st ? t.raised : r.st.ok ? loadColor(r.st.cpu, t) : `${BAD}33`,
     outline: r.st && !r.st.ok ? BAD : r.lock ? WARN : null,
-    tip: `${r.m.name} · ${r.st?.ok ? `CPU ${Math.round(r.st.cpu)}% · RAM ${Math.round(r.st.ram)}% · Disk ${Math.round(r.st.disk)}%` : r.st ? "Offline" : "Checking"}${r.lock ? " · locked" : ""}`,
+    tip: `${r.m.label ?? r.m.name} · ${r.st?.ok ? `CPU ${Math.round(r.st.cpu)}% · RAM ${Math.round(r.st.ram)}% · Disk ${Math.round(r.st.disk)}%` : r.st ? "Offline" : "Checking"}${r.lock ? " · locked" : ""}`,
     onClick: () => openVm(r.m.name),
   }));
   const big = (label, value, color) => v_flex().flex_none().w(96).gap(T.sp.xxs)
@@ -378,7 +378,7 @@ export function machinesOverview(ws, t, cx) {
       .on_click(() => openVm(r.m.name))
       .child(h_flex().flex_1().min_w(0).gap(T.sp.md).items_center()
         .child(div().flex_none().size(T.dot).rounded_full().bg(hc))
-        .child(div().flex_none().max_w("60%").truncate().text_size(T.text.sm).font_medium().child(r.m.name))
+        .child(div().flex_none().max_w("60%").truncate().text_size(T.text.sm).font_medium().child(r.m.label ?? r.m.name))
         .child(machineChip(t, r.m.here ? null : r.m.name))
         .when(Boolean(r.m.here), (e) => e.child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(t.raised).border_1().border_color(t.border).text_size(T.text.xs).text_color(t.muted).child("this machine · you are here")))
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child([r.m.host ?? "", r.m.here || !r.m.herdr ? "" : `core: ${r.m.state ?? "unknown"}`].filter(Boolean).join(" · "))))

@@ -13,7 +13,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared } from "herdr";
 import { T } from "./tokens.js";
-import { demo, listProjects, loadProject, spacedockData, fleetctlFor, liveAgent, liveIndex, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO } from "./lib.js";
+import { demo, listProjects, loadProject, spacedockData, fleetctlFor, liveAgent, liveIndex, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel } from "./lib.js";
 import { skeleton } from "./ide.js";
 import { selectedBearings, ALL } from "./fleetsel.js";
 import { projectRows, pageCounts, statusFor, holdsFor, ago, STATE_WORDS } from "./projectsmodel.js";
@@ -57,7 +57,8 @@ function dockOf(p, full, have, sectors, ix, before) {
   const base = {
     name: p.label ?? p.name,
     slug: p.slug,
-    machine: fleet === "local" ? null : fleet,
+    // Task P10.SS1.SH1.T93: every spacedock says its machine, this machine's too, so the page reads the same everywhere.
+    machine: fleetLabel(fleet),
     path: p.path,
     status: statusFor(sectors.statuses.get(fleet), p),
   };

@@ -828,6 +828,29 @@ const ST = (globalThis.__fvStore ??= { fleet: null, snaps: null, sd: new Map(), 
 const entry = () => ({ val: null, tried: false, startAt: -Infinity, endAt: 0, dur: 0, p: null, fresh: false, ok: false });
 ST.fleet ??= entry();
 ST.snaps ??= entry();
+
+// ------------------------------------------------------------ one name and one order for every fleet (task P10.SS1.SH1.T93)
+// The owner, 16 Dec: every page shows the whole fleet the same way on every machine. "local" is only how a machine
+// reaches itself: on screen it is named as the other machines name it (herdr-core's own name for this machine, the
+// `sector ls` member marked "this_machine", such as "prince-desktop"), never "This fleet", and every list of fleets
+// is in one order on every machine: the real machines by name, then the hosted test containers by name.
+// `f`: a `screen fleet` answer (default the last one read).
+export function hereFleetName(f = ST.fleet?.val) {
+  const mb = arr(f?.sectors?.members).find((x) => x?.how === "this_machine" && x?.name);
+  return mb ? String(mb.name) : null;
+}
+/** A fleet's name on screen: the same on every machine ("local" becomes this machine's own name). */
+export const fleetLabel = (fleet, f = ST.fleet?.val) => (isLocalFleet(fleet) ? hereFleetName(f) ?? "This fleet" : String(fleet));
+/** Whether a fleet is a hosted test container (reached through another machine, or on a loopback address). */
+export function hostedFleet(fleet, f = ST.fleet?.val) {
+  if (isLocalFleet(fleet)) return false;
+  const n = String(fleet);
+  const all = [...arr(f?.fleets?.fleets), ...arr(f?.fleets?.unreachable)];
+  return all.some((x) => x?.name === n && Boolean(x.hosted || x.via));
+}
+/** The one order of fleets on every machine: real machines by name, then hosted containers by name. */
+export const fleetOrder = (a, b, f = ST.fleet?.val) =>
+  Number(hostedFleet(a, f)) - Number(hostedFleet(b, f)) || fleetLabel(a, f).localeCompare(fleetLabel(b, f));
 export function resetStore() { ST.fleet = entry(); ST.snaps = entry(); ST.sd = new Map(); ST.wantSnaps = 0; ST.built = new WeakMap(); HERE.m = null; FH.p = null; FH.dir = null; }
 globalThis.__fvStoreReset = resetStore; // tests: a new fake fleetctl starts from nothing
 // The layout shown is not one of FleetView's (shared("layout") names it; unknown = ours).
@@ -1147,7 +1170,13 @@ export async function loadMachines() {
     try { list = arr(JSON.parse((await hc(["machine", "ls", "--json"])).stdout || "{}").machines); } catch { list = []; }
   }
   const others = list.filter((m) => m?.name && m.name !== here.name).map(coreRow);
-  return [here, ...others, ...relayedMachines(f?.fleets, [here, ...others])].sort((a, b) => (a === here ? -1 : b === here ? 1 : a.name.localeCompare(b.name)));
+  // Task P10.SS1.SH1.T93: every machine lists the machines alike: this one under the name the others give it (its
+  // `sector here` name, such as "windows", stays its key), and all in the one order (the real machines by name, then
+  // the hosted containers by name), not this machine first.
+  const mine = hereFleetName(f);
+  const rows = [{ ...here, label: mine ?? here.name }, ...others, ...relayedMachines(f?.fleets, [here, ...others])]
+    .map((m) => ({ ...m, label: m.label ?? m.name, hostedBox: m.here ? false : Boolean(m.via || m.temporary || hostedFleet(m.name, f)) }));
+  return rows.sort((a, b) => Number(a.hostedBox) - Number(b.hostedBox) || String(a.label).localeCompare(String(b.label)));
 }
 // Bug B47: the fleet's members this core reaches only through another machine (`fleet ls` marks them `via`: the
 // fc-* containers behind the Mac). `sector ls` names this core's own machines, so the Mac listed 9 machines and
@@ -1570,7 +1599,8 @@ export function shipCounts(projects, { tasksKnown = true } = {}) {
 // When firstmate's records (projects, plans, tasks, queue: every home) were last read (every 60 s).
 export const fmDataAt = () => FM.at || 0;
 // [{ machine (null = this PC), at (ms of the last good read), ok, err }], this PC first.
-export function liveSync() { return Object.values(FM.sync ?? {}).sort((a, b) => (a.machine ? 1 : 0) - (b.machine ? 1 : 0) || String(a.machine).localeCompare(String(b.machine))); }
+// Task P10.SS1.SH1.T93: in the one order of machines every window uses, this machine among them (it was first).
+export function liveSync() { return Object.values(FM.sync ?? {}).sort((a, b) => fleetOrder(a.machine ?? "local", b.machine ?? "local")); }
 export const hms = (ms) => { const d = new Date(ms || NaN); return isNaN(d.getTime()) ? "never" : [d.getHours(), d.getMinutes(), d.getSeconds()].map((x) => String(x).padStart(2, "0")).join(":"); };
 // The tool a terminal runs, by name ("claude-code" -> Claude Code).
 export function toolName(app) {
@@ -2171,55 +2201,57 @@ export function buildPlanView(planItems, { ships, berths, holds, health, reserva
   return { tasks, spaceStations, ships: shipItems };
 }
 
-// `fleetctl fleet ls --json` -> { fleets, unreachable }: the reachable fleets (this fleet first, then each other
-// compatible one) and the sectors that could not be reached, each with the reason fleetctl gave.
-export function parseFleetListing(json) {
+// `fleetctl fleet ls --json` -> { fleets, unreachable }: the reachable fleets and the sectors that could not be
+// reached, each with the reason fleetctl gave. Task P10.SS1.SH1.T93: in the one order every machine shows (the real
+// machines by name, then the hosted containers by name), this machine named as the others name it (`here`).
+export function parseFleetListing(json, here = null) {
   const raw = Array.isArray(json?.fleets) ? json.fleets : [];
   const unreachable = [];
   const note = (name, reason) => { if (!unreachable.some((u) => u.name === name)) unreachable.push({ name, reason: String(reason ?? "").trim() || "no reason given" }); };
   for (const u of Array.isArray(json?.unreachable) ? json.unreachable : []) if (u && typeof u === "object" && u.name) note(String(u.name), u.reason);
   const out = [];
   let hasLocal = false;
+  const mine = here ? String(here) : "";
   for (const f of raw) {
     if (!f || typeof f !== "object" || !f.name) continue;
     const local = Boolean(f.local || f.name === "local");
     if (local) hasLocal = true;
     if (!local && f.reachable === false) { note(String(f.name), f.reason ?? f.error); continue; }
     if (!local && f.compatible === false) continue;
-    const displayName = String(f.name);
+    const displayName = local && mine ? mine : String(f.name);
     out.push({
       name: local ? "local" : displayName,
       displayName,
-      label: local ? (displayName !== "local" ? `${displayName} (this fleet)` : "This fleet") : displayName,
+      label: local ? (displayName !== "local" ? displayName : "This fleet") : displayName,
       local,
+      hosted: !local && Boolean(f.hosted || f.via),
       version: f.version ?? null,
       reachable: true,
       compatible: f.compatible !== false,
     });
   }
   if (!hasLocal) {
-    out.unshift({ name: "local", displayName: "local", label: "This fleet", local: true, version: null, reachable: true, compatible: true });
+    out.push({ name: "local", displayName: mine || "local", label: mine || "This fleet", local: true, hosted: false, version: null, reachable: true, compatible: true });
   }
-  const mine = out.filter((f) => f.local);
-  const others = out.filter((f) => !f.local).sort((a, b) => a.name.localeCompare(b.name));
-  return { fleets: [...mine, ...others], unreachable };
+  out.sort((a, b) => Number(a.hosted) - Number(b.hosted) || a.label.localeCompare(b.label));
+  return { fleets: out, unreachable };
 }
 // The sectors the last listing could not reach, for the sidebar: [{ name, reason }].
 let lastUnreachable = [];
 export const unreachableFleets = () => lastUnreachable;
 export const unreachableText = (u) => `sector ${u.name} unreachable: ${u.reason}`;
 
-// Reachable fleets: this fleet first, then each other compatible fleet herdr-core can reach.
-// When herdr-core is not running, this fleet alone is returned so local spacedocks still work.
+// Reachable fleets, in the one order every machine shows (task P10.SS1.SH1.T93), each compatible fleet herdr-core
+// can reach. When herdr-core is not running, this fleet alone is returned so local spacedocks still work.
 export async function listFleets() {
   if (demo()) return [{ name: "local", displayName: "local", label: "This fleet", local: true, version: null, reachable: true, compatible: true }];
   const f = await fleetData();
-  const { fleets, unreachable } = parseFleetListing(f?.fleets ?? null);
+  const { fleets, unreachable } = parseFleetListing(f?.fleets ?? null, hereFleetName(f));
   lastUnreachable = unreachable;
   return fleets;
 }
 
-// Group a flat spacedock list by fleet: this fleet first, then each other fleet in name order.
+// Group a flat spacedock list by fleet, in the one order every machine shows (task P10.SS1.SH1.T93).
 export function groupSpacedocksByFleet(spacedocks) {
   const byFleet = new Map();
   for (const s of spacedocks ?? []) {
@@ -2228,13 +2260,13 @@ export function groupSpacedocksByFleet(spacedocks) {
     let g = byFleet.get(fleet);
     if (!g) {
       const local = isLocalFleet(fleet);
-      g = { fleet, label: s.fleetLabel ?? (local ? "This fleet" : fleet), local, spacedocks: [] };
+      g = { fleet, label: s.fleetLabel ?? fleetLabel(fleet), local, spacedocks: [] };
       byFleet.set(fleet, g);
     }
     g.spacedocks.push(s);
   }
   const groups = [...byFleet.values()];
-  groups.sort((a, b) => (a.local !== b.local ? (a.local ? -1 : 1) : a.fleet.localeCompare(b.fleet)));
+  groups.sort((a, b) => Number(hostedFleet(a.fleet)) - Number(hostedFleet(b.fleet)) || String(a.label).localeCompare(String(b.label)));
   for (const g of groups) g.spacedocks.sort((a, b) => String(a.name).localeCompare(String(b.name)));
   return groups;
 }
@@ -2243,7 +2275,7 @@ export function groupSpacedocksByFleet(spacedocks) {
 let lastListErrors = [];
 export const spacedockListErrors = () => lastListErrors;
 // Read spacedocks from each reachable fleet's registry (`fleetctl spacedock ls --json`),
-// grouped by fleet with this fleet first, then each other fleet.
+// grouped by fleet in the one order every machine shows (task P10.SS1.SH1.T93).
 export async function listSpacedockGroups() {
   if (demo()) {
     const items = [...DEMO_LOOSE, DEMO_PROJECT, { ...DEMO_PROJECT, name: "AI Research", slug: "demo-ai", color: "#6f9fd0", status: "active", agents: [] }, { ...DEMO_PROJECT, name: "DevOps Tools", slug: "demo-devops", color: "#c98a62", agents: [] }, { ...DEMO_PROJECT, name: "Data Pipeline", slug: "demo-data", color: "#5fa89a", agents: [] }];

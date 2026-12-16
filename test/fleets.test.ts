@@ -30,6 +30,8 @@ interface Sector {
   /** Reply of its fleetctl to any other command. */
   stdout?: string;
   code?: number;
+  /** herdr-core cut that reply at its size limit. */
+  truncated?: boolean;
 }
 
 function core(sectors: Sector[]) {
@@ -53,20 +55,20 @@ function core(sectors: Sector[]) {
         const argv = p.argv as string[];
         const s = sectors.find((x) => x.name === p.on) as Sector;
         execs.push({ on: s.name, argv, cwd: p.cwd, input: p.input });
-        const reply = (stdout: string, code: number) => ({
+        const reply = (stdout: string, code: number, truncated = false) => ({
           code,
           signal: null,
           ms: 1,
           stdout: b64(stdout),
           stderr: b64(""),
           timed_out: false,
-          truncated: false,
+          truncated,
         });
         if (argv[1] === "--version")
           return s.version === null
             ? reply("", 127)
             : reply(`${s.version}\n`, 0);
-        return reply(s.stdout ?? "{}", s.code ?? 0);
+        return reply(s.stdout ?? "{}", s.code ?? 0, s.truncated ?? false);
       }
       throw new Error(`unexpected ${method}`);
     },
@@ -201,6 +203,24 @@ describe("--fleet", () => {
     const last = c.execs.at(-1);
     expect(last?.argv).toEqual(["fleetctl", "dispatch", "t1", "--json"]);
     expect(last?.cwd).toBe("R:/repo");
+  });
+
+  test("task P10.SS1.SH1.T93: an answer herdr-core cut at its size limit fails and says so, not a success", async () => {
+    const c = core([
+      {
+        name: "rog",
+        version: V,
+        stdout: '{"plan":[{"id":"P1"',
+        truncated: true,
+      },
+    ]);
+    const cap = capture();
+    const code = await runInFleet("rog", ["screen", "fleet", "--json"], {
+      ...cap.opts,
+      connect: c.connect,
+    });
+    expect(code).toBe(1);
+    expect(cap.err.join("\n")).toContain("cut off at herdr-core's size limit");
   });
 
   test("bug B49: waits for the reply as long as the command may run, not the session's 10 s", async () => {
