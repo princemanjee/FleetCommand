@@ -65,6 +65,7 @@ import { herdrHomeDir, runInstallCommand } from "./install.ts";
 import { runLandCommand } from "./land-cli.ts";
 import { LedgerError } from "./ledger.ts";
 import { runMailboxCommand } from "./mailbox.ts";
+import { runMarksCommand } from "./mailbox-marks.ts";
 import { runMemoryCommand } from "./memory-cli.ts";
 import { runMigrate } from "./migrate.ts";
 import { runAssimilate, runScreenNewAssimilation } from "./new-assimilation.ts";
@@ -603,6 +604,9 @@ export function main(
   if (args[0] === "inbox")
     return runInboxCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "chat") return runChatCommand(args.slice(1), { out, err });
+  // The Mailbox's done and snoozed marks live in the fleet home, not a spacedock (task P10.SS1.SH1.T91).
+  if (args[0] === "mailbox" && (args[1] === "marks" || args[1] === "mark"))
+    return runMarksCommand(args.slice(1), { out, err });
   if (args[0] === "say" || args[0] === "thread" || args[0] === "mailbox")
     return runMailboxCommand(args[0], args.slice(1), {
       out,

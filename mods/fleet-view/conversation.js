@@ -1,0 +1,75 @@
+// One team chat and one Mailbox for a project on every machine (task P10.SS1.SH1.T91): reads the records of every
+// real machine's copy of the project and merges them (onechat.js says how, and where a line goes).
+import { listProjects, loadEvents, isLocalFleet, fleetData, fleetctlFor, mapLedgerEvents, demo } from "./lib.js";
+import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
+import { conversationCopies, mergeConversation, CONVERSATION_TAIL } from "./onechat.js";
+
+/** Matches src/screen-snapshot.ts SNAPSHOT_OLDER_DAYS: every older message comes whole with the last records. */
+const OLDER_DAYS = 31;
+// Another machine's records read straight from it (`screen events`) while the chat is open, kept this long, so a line
+// written there shows here without waiting for the fleet-wide snapshot (every 30 s or more, slower when that read is
+// slow). At most one such read per machine every FRESH_MS: FleetView runs two fleetctl programs at once, and an open
+// chat must not hold them. After a send the kept answer is dropped and read again at once.
+const FRESH_MS = 20000;
+const FRESH = (globalThis.__fvConvFresh ??= new Map());
+
+async function freshEvents(sd) {
+  const k = `${sd.fleet}|${sd.path}`;
+  const kept = FRESH.get(k);
+  if (kept && Date.now() - kept.at < FRESH_MS) return kept.events;
+  const r = await fleetctlFor(sd.fleet, ["screen", "events", "--limit", String(CONVERSATION_TAIL), "--older-days", String(OLDER_DAYS)], { json: true, root: sd.path }, 20000).catch(() => null);
+  if (!r?.ok || !Array.isArray(r.json)) return null;
+  const events = mapLedgerEvents(r.json).filter((e) => !e.brief);
+  FRESH.set(k, { at: Date.now(), events });
+  return events;
+}
+/** Forget another machine's kept records (after a line was written there). */
+export function forgetConversation() { FRESH.clear(); }
+
+/** The copies of the spacedock `slug`'s project and where a new line goes (onechat.conversationCopies), or null. */
+export async function conversationOf(slug) {
+  if (!slug || demo()) return null;
+  const [sds, choices, f] = await Promise.all([
+    listProjects().catch(() => []),
+    loadFleetChoices().catch(() => fleetChoicesNow()),
+    fleetData().catch(() => null),
+  ]);
+  return conversationCopies(sds, slug, { choices, home: f?.planHome ?? null });
+}
+
+/**
+ * The conversation of the spacedock `slug`: { events, send, copies, many }. `events` merges every real copy's records
+ * (each with `src`, the copy holding it); `send` is the slug a new line goes to. `fresh`: read the other machines'
+ * copies straight from them instead of their last snapshot. A slug that is no listed spacedock (a loose agent, a
+ * Herdr space, demo mode) is its own log, as before.
+ */
+export async function loadConversation(slug, { fresh = false } = {}) {
+  const one = await conversationOf(slug);
+  if (!one || one.copies.length < 2) {
+    const events = (await loadEvents(slug)).map((e) => ({ ...e, src: slug }));
+    return { events, send: one?.send?.slug ?? slug, copies: one?.copies?.map((sd) => sd.slug) ?? [slug], many: false, key: one?.key ?? null };
+  }
+  const parts = await Promise.all(one.copies.map(async (sd) => {
+    const local = isLocalFleet(sd.fleet);
+    const events = !local && fresh ? ((await freshEvents(sd)) ?? (await loadEvents(sd.slug))) : await loadEvents(sd.slug);
+    return { slug: sd.slug, events };
+  }));
+  // The send copy first: a record both hold is listed as the plan home's.
+  parts.sort((a, b) => (a.slug === one.send.slug ? -1 : b.slug === one.send.slug ? 1 : 0));
+  return { events: mergeConversation(parts), send: one.send.slug, copies: one.copies.map((sd) => sd.slug), many: one.many, key: one.key };
+}
+
+/**
+ * The fleet (as this machine names it) whose fleet home keeps the Mailbox's done and snoozed marks: the plan home,
+ * when that is another machine; null when this machine is the home, or no home is set (its own file, as before).
+ */
+export async function marksFleet() {
+  if (demo()) return null;
+  const [f, choices] = await Promise.all([fleetData().catch(() => null), loadFleetChoices().catch(() => fleetChoicesNow())]);
+  const home = f?.planHome;
+  const want = String(home?.home ?? "").trim().toLowerCase().replace(/\.local$/, "");
+  if (!want || home?.here) return null;
+  const canon = (s) => String(s ?? "").trim().toLowerCase().replace(/\.local$/, "");
+  const c = (choices ?? []).find((x) => !x?.local && (canon(x?.value) === want || canon(x?.host) === want));
+  return c ? String(c.value) : null;
+}

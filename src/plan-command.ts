@@ -565,6 +565,18 @@ export async function runPlanCommand(
       (r.code === 0 ? o.out : o.err)(r.line);
       return r.code;
     }
+    // The plan home is a fleet setting, not a project's (task P10.SS1.SH1.T91): it is read and set from any folder.
+    // FleetView's `screen fleet` asks for it from the app's folder, which is no repository; it got null, and on the
+    // Mac the team chat sent the owner's lines to the Mac's copy instead of the plan home's.
+    if (verb === "home")
+      return runPlanHome(
+        p.positional,
+        {
+          clear: p.flags.get("clear") === true,
+          json: p.flags.get("json") === true,
+        },
+        { out: o.out, err: o.err, env: o.env },
+      );
     const platform = o.platform ?? (process.platform as Platform);
     const pathOpts = { platform, home: o.home };
     const cwd = o.cwd ?? ".";
@@ -602,16 +614,6 @@ export async function runPlanCommand(
         }));
         o.out("initialized plan");
         return 0;
-      }
-      case "home": {
-        return runPlanHome(
-          p.positional,
-          {
-            clear: p.flags.get("clear") === true,
-            json: p.flags.get("json") === true,
-          },
-          { out: o.out, err: o.err, env: o.env },
-        );
       }
       case "detail": {
         expectPositional(p, verb, 1);
