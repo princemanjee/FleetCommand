@@ -5,8 +5,9 @@
 #   fleet-install                 catch up now: install the Mac's main if it is not installed yet
 #   fleet-install --watch <secs>  catch up now, then again every <secs> seconds (the entrypoint)
 #
-# The installer is the published one: scripts/install.sh from the Mac's main, run with no options,
-# exactly as the installation manual's Linux line runs it. It clones the repository into
+# The installer is the published one: scripts/install.sh from the Mac's main, run as the
+# installation manual's Linux line runs it but with --clone: a published Linux release would
+# otherwise be downloaded, and these machines run the test suite from the clone (T98). It clones the repository into
 # ~/Documents/GitHub/FleetCommand (from the Mac's repository, mounted read-only, since nothing signs
 # in to GitHub here), builds fleetctl and installs it to ~/.local/bin, with Herdr's app and core and
 # the agent programs. Running it again pulls the clone and builds again, so when the Mac's main moves
@@ -75,7 +76,7 @@ once() {
   code=0
   git -C "$src" show "$want:scripts/install.sh" >"$installer" || code=$?
   if [ "$code" = 0 ]; then
-    FLEET_INSTALL_REPO_URL="$src" sh "$installer" </dev/null >"$log" 2>&1 || code=$?
+    FLEET_INSTALL_REPO_URL="$src" sh "$installer" --clone </dev/null >"$log" 2>&1 || code=$?
   fi
   rm -f "$installer"
   if [ "$code" = 0 ]; then

@@ -538,5 +538,11 @@ export function runUpgradeCommand(
     return 1;
   }
   opts.out(`fleetctl: ${screens} answers ${version}`);
+  // fleetctl is in place even when FleetView is not; the last line says which, so a skipped
+  // FleetView is never mistaken for a finished upgrade (T98).
+  if (code !== 0)
+    opts.err(
+      `fleetctl upgrade: ${screens} is in place, but FleetView was not installed (see above)`,
+    );
   return code;
 }
