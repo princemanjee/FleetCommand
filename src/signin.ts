@@ -312,6 +312,8 @@ export async function runSigninCommand(
     else for (const l of text) o.out(l);
   };
   if (f.check) {
+    // No --model: agy's own default, so a renamed model (agy 1.5.32 dropped the class's
+    // cheap model) is not read as a failed sign-in.
     // Print mode with stdin closed: signed in, it answers and ends; not signed in, it prints
     // "Authentication required" and gives up after its own 60 s wait for a pasted code.
     const r = readCheck(
@@ -320,8 +322,6 @@ export async function runSigninCommand(
           found.path,
           "-p",
           "Reply with the single word OK.",
-          cls.modelFlag,
-          cls.cheapModel,
           "--print-timeout",
           "90s",
         ],
