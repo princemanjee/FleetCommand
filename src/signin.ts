@@ -1,63 +1,84 @@
 // `fleetctl signin <class>` (task P10.SS1.SH1.T96): sign a harness in where its workers will
-// read the sign-in. The sign-in runs in a kept herdr terminal with the same environment a
-// worker of that class gets (src/adapters.ts), so it lands in the same store whatever shell
-// the owner or the First Mate typed the command in (an ssh session, a tmux started from ssh,
-// a local terminal). The owner finishes it in this machine's browser, already signed in to
-// Google; no password passes through FleetCommand.
+// read the sign-in. The sign-in runs in a herdr terminal with the same environment a worker of
+// that class gets (src/adapters.ts), so it lands in the same store whatever shell the owner or
+// the First Mate typed the command in (an ssh session, a tmux started from ssh, a local one).
 //
-// `--check` asks the harness one short question, unattended, with the worker's environment:
-// it answers when a worker would start, and says "not signed in" when one would be blocked.
+// The flow, with no typing into a terminal:
+//   fleetctl signin antigravity              starts agy, chooses "Continue with Google" and
+//                                            prints Google's link on one line
+//   (the owner opens the link in Chrome, already signed in to Google, allows, copies the code)
+//   fleetctl signin antigravity --code <c>   types the code into agy and says whether it took
+//   fleetctl signin antigravity --check      asks agy one question as a worker would
+//
+// The code is typed, not pasted: agy 1.5's code box garbles a bracketed paste (the same code
+// that is accepted typed key by key is "Malformed auth code" pasted, read on the Mac 16 Dec),
+// and herdr's `terminal.send` always pastes. `terminal.keys` cannot type `_` or other shifted
+// symbols, which Google codes may hold, so the code goes through `hc attach` on a pseudo
+// terminal, which types exactly the bytes it is given. No password passes through FleetCommand;
+// the code is used once and is not stored or printed.
 // Standard library only.
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import {
   AGY_FILE_TOKEN_ENV,
   findShipClass,
   type ShipClass,
 } from "./adapters.ts";
+import type { HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import { type FoundProgram, findProgram } from "./program-path.ts";
 import { type SectorCommandOptions, withClient } from "./sector.ts";
 
 export const SIGNIN_USAGE =
-  "Usage: fleetctl signin antigravity [--check] [--json]";
+  "Usage: fleetctl signin antigravity [--code <code>|--code -] [--check] [--json]";
 
 /** The label on a sign-in terminal; its value is the class. */
 export const SIGNIN_LABEL = "fleet.signin";
 
-/** Classes `fleetctl signin` knows, with how each is signed in and checked. */
-export interface SigninClass {
-  /** The Ship Class name. */
-  name: string;
-  /** What the owner does in the sign-in terminal, one line each. */
-  steps: string[];
-  /** The arguments of the unattended check, after the program. */
-  checkArgs: (cls: ShipClass) => string[];
-}
-
-const SIGNIN_CLASSES: Record<string, SigninClass> = {
-  antigravity: {
-    name: "antigravity",
-    steps: [
-      'agy shows "Select login method": choose 1. Continue with Google (keys: hc keys <t> enter).',
-      "agy then shows a Google URL: open it in Chrome signed in as the owner, pick the account, allow.",
-      "The page shows a code: paste it into that terminal (hc send <t> <code>); it is used once.",
-      "When agy shows its prompt the sign-in is saved; type /quit.",
-    ],
-    // Print mode with stdin closed: signed in, it answers and ends; not signed in, it prints
-    // "Authentication required" and gives up after its own 60 s wait for a pasted code.
-    checkArgs: (cls) => [
-      "-p",
-      "Reply with the single word OK.",
-      cls.modelFlag,
-      cls.cheapModel,
-      "--print-timeout",
-      "90s",
-    ],
-  },
-};
-
 /** The terminal name of a class's sign-in. */
 export const signinTerminalName = (cls: string) => `signin-${cls}`;
+
+/** What agy's sign-in terminal shows, read from its screen. */
+export type SigninScreen =
+  | { kind: "menu" } // "Select login method"
+  | { kind: "url"; url: string } // waiting for the code
+  | { kind: "error"; message: string } // "Got an error: ..."
+  | { kind: "signed-in" } // agy's own prompt: nothing about signing in is left
+  | { kind: "starting" };
+
+/**
+ * Reads agy 1.5's sign-in screen. The link is printed between two rules and wrapped at the
+ * terminal's width; it is joined back into one line.
+ */
+export function readSigninScreen(screen: string): SigninScreen {
+  const lines = screen.split(/\r?\n/);
+  const err = lines.find((l) => l.includes("Got an error:"));
+  if (err !== undefined)
+    return {
+      kind: "error",
+      message: err.slice(err.indexOf("Got an error:") + 13).trim(),
+    };
+  const at = lines.findIndex((l) => l.includes("Open the URL below"));
+  if (at >= 0) {
+    const rule = (l: string) => /^\s*─{5,}\s*$/.test(l);
+    const start = lines.findIndex((l, i) => i > at && rule(l));
+    const end = lines.findIndex((l, i) => i > start && rule(l));
+    if (start >= 0 && end > start) {
+      const url = lines
+        .slice(start + 1, end)
+        .map((l) => l.trim())
+        .join("");
+      if (url.startsWith("https://")) return { kind: "url", url };
+    }
+    return { kind: "starting" };
+  }
+  if (screen.includes("Select login method")) return { kind: "menu" };
+  if (/not signed in|signing in/i.test(screen)) return { kind: "starting" };
+  // agy's prompt after a sign-in (or when it was signed in already).
+  if (/Type your message|\? for shortcuts|gemini-|ctrl\+c/i.test(screen))
+    return { kind: "signed-in" };
+  return { kind: "starting" };
+}
 
 /** What the unattended check found. */
 export interface SigninCheck {
@@ -67,13 +88,20 @@ export interface SigninCheck {
 }
 
 export interface SigninOptions extends SectorCommandOptions {
-  /** Finds the program (default findProgram). */
+  /** Finds a program (default findProgram). */
   findProgram?: (program: string) => FoundProgram;
   /** Runs the check: argv and environment in, exit status and output back. Default spawnSync. */
   runCheck?: (
     argv: string[],
     env: Record<string, string>,
   ) => { status: number | null; output: string };
+  /** Types text into a terminal as keystrokes, not a paste. Default: `hc attach` on a pseudo terminal. */
+  typeInto?: (terminal: string, text: string) => string | null;
+  /** Reads `--code -` from standard input. Default: all of it. */
+  readStdin?: () => string;
+  sleep?: (ms: number) => Promise<void>;
+  /** How long to wait for agy's screens, in ms. Default 30000. */
+  waitMs?: number;
 }
 
 /** Words in agy's output that mean it is not signed in. */
@@ -102,6 +130,38 @@ function defaultRunCheck(
     status: r.status,
     output: `${r.stdout ?? ""}${r.stderr ?? ""}${r.error ? String(r.error) : ""}`,
   };
+}
+
+/**
+ * Types `text` into a herdr terminal through `hc attach` on a pseudo terminal (`script`), then
+ * detaches with ctrl+\. Returns null when it worked, else what went wrong.
+ */
+export function attachTypeInto(terminal: string, text: string): string | null {
+  const hc = findProgram("hc").path;
+  if (hc === null) return "the hc program was not found";
+  // macOS script: script -q <file> <command...>; Linux (util-linux): script -qc "<command>" <file>.
+  const argv =
+    process.platform === "darwin"
+      ? ["script", "-q", "/dev/null", hc, "attach", terminal]
+      : ["script", "-qec", `'${hc}' attach ${terminal}`, "/dev/null"];
+  const sh = `sleep 1; printf '%s' "$FC_TYPE"; sleep 1; printf '\\034'; sleep 1`;
+  const r = spawnSync(
+    "/bin/sh",
+    [
+      "-c",
+      `(${sh}) | ${argv.map((a) => `'${a.replaceAll("'", "'\\''")}'`).join(" ")}`,
+    ],
+    {
+      env: { ...process.env, FC_TYPE: text },
+      stdio: ["ignore", "ignore", "pipe"],
+      timeout: 20_000,
+      encoding: "utf8",
+    },
+  );
+  if (r.error) return String(r.error);
+  return r.status === 0
+    ? null
+    : `hc attach ended with ${r.status}: ${(r.stderr ?? "").trim()}`;
 }
 
 /** Reads the check's result: signed in only when the harness ended well and said no sign-in words. */
@@ -134,24 +194,50 @@ export function signinEnv(
   return { ...cls.env, PATH: found.pathEnv };
 }
 
-/** `fleetctl signin <class> [--check] [--json]`. */
+/** A Google authorization code: one line of URL-safe characters, as the callback page shows it. */
+const CODE_SHAPE = /^[A-Za-z0-9/_\-.~]{10,512}$/;
+
+interface Flags {
+  json: boolean;
+  check: boolean;
+  code?: string;
+  name?: string;
+  error?: string;
+}
+
+function parseFlags(args: string[]): Flags {
+  const f: Flags = { json: false, check: false };
+  const rest: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as string;
+    if (a === "--json") f.json = true;
+    else if (a === "--check") f.check = true;
+    else if (a === "--code") {
+      const v = args[++i];
+      if (v === undefined) return { ...f, error: SIGNIN_USAGE };
+      f.code = v;
+    } else if (a.startsWith("--code=")) f.code = a.slice(7);
+    else if (a.startsWith("-")) return { ...f, error: SIGNIN_USAGE };
+    else rest.push(a);
+  }
+  if (rest.length !== 1) return { ...f, error: SIGNIN_USAGE };
+  if (f.check && f.code !== undefined) return { ...f, error: SIGNIN_USAGE };
+  return { ...f, name: rest[0] as string };
+}
+
+/** `fleetctl signin <class> [--code <code>|--code -] [--check] [--json]`. */
 export async function runSigninCommand(
   args: string[],
   o: SigninOptions,
 ): Promise<number> {
-  const json = args.includes("--json");
-  const check = args.includes("--check");
-  const rest = args.filter((a) => a !== "--json" && a !== "--check");
-  if (rest.length !== 1 || rest[0]?.startsWith("-")) {
-    o.err(SIGNIN_USAGE);
+  const f = parseFlags(args);
+  if (f.error !== undefined || f.name === undefined) {
+    o.err(f.error ?? SIGNIN_USAGE);
     return 1;
   }
-  const name = rest[0] as string;
-  const sc = SIGNIN_CLASSES[name];
-  if (sc === undefined) {
-    o.err(
-      `fleetctl signin: no sign-in for "${name}"; known: ${Object.keys(SIGNIN_CLASSES).join(", ")}`,
-    );
+  const name = f.name;
+  if (name !== "antigravity") {
+    o.err(`fleetctl signin: no sign-in for "${name}"; known: antigravity`);
     return 1;
   }
   const cls = findShipClass(name);
@@ -163,81 +249,179 @@ export async function runSigninCommand(
     return 1;
   }
   const env = signinEnv(cls, found);
-  if (check) {
+  const json = f.json;
+  const emit = (obj: Record<string, unknown>, text: string[]) => {
+    if (json) o.out(JSON.stringify({ class: name, ...obj }));
+    else for (const l of text) o.out(l);
+  };
+  if (f.check) {
+    // Print mode with stdin closed: signed in, it answers and ends; not signed in, it prints
+    // "Authentication required" and gives up after its own 60 s wait for a pasted code.
     const r = readCheck(
-      (o.runCheck ?? defaultRunCheck)([found.path, ...sc.checkArgs(cls)], env),
+      (o.runCheck ?? defaultRunCheck)(
+        [
+          found.path,
+          "-p",
+          "Reply with the single word OK.",
+          cls.modelFlag,
+          cls.cheapModel,
+          "--print-timeout",
+          "90s",
+        ],
+        env,
+      ),
     );
-    if (json)
-      o.out(
-        JSON.stringify({
-          class: name,
-          signedIn: r.signedIn,
-          detail: r.detail,
-          store: storeOf(cls),
-        }),
-      );
-    else
-      o.out(
-        r.signedIn
-          ? `${name}: signed in where workers read it (${storeOf(cls)}); ${r.detail}`
-          : `${name}: ${r.detail}; run: fleetctl signin ${name}`,
-      );
+    emit({ signedIn: r.signedIn, detail: r.detail, store: storeOf(cls) }, [
+      r.signedIn
+        ? `${name}: signed in where workers read it (${storeOf(cls)}); ${r.detail}`
+        : `${name}: ${r.detail}; run: fleetctl signin ${name}`,
+    ]);
     return r.signedIn ? 0 : 1;
   }
+  let code: string | undefined;
+  if (f.code !== undefined) {
+    code = (
+      f.code === "-"
+        ? (o.readStdin ?? (() => readFileSync(0, "utf8")))()
+        : f.code
+    ).trim();
+    if (!CODE_SHAPE.test(code)) {
+      o.err(
+        "fleetctl signin: that is not an authorization code (one line of letters, digits and / _ - .); copy the whole code the page shows",
+      );
+      return 1;
+    }
+  }
+  const sleep =
+    o.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
+  const waitMs = o.waitMs ?? 30_000;
   return withClient(
     o,
     json,
     async (client) => {
-      const terminalName = signinTerminalName(name);
-      const { terminals } = await client.call("terminal.list", {});
-      const live = terminals.find(
-        (t) => t.labels?.[SIGNIN_LABEL] === name && t.state !== "finished",
-      );
-      if (live !== undefined) {
-        if (json)
-          o.out(
-            JSON.stringify({
-              class: name,
-              address: live.address,
-              started: false,
-            }),
+      const ops = createTerminalOps(client);
+      const screenOf = async (t: string) =>
+        readSigninScreen((await ops.read(t)).text);
+      /** Waits until the screen is one of `kinds`, pressing enter on the menu and on an error. */
+      const settle = async (
+        t: string,
+        kinds: SigninScreen["kind"][],
+      ): Promise<SigninScreen> => {
+        const until = Date.now() + waitMs;
+        let s = await screenOf(t);
+        while (!kinds.includes(s.kind) && Date.now() < until) {
+          // The menu starts on "1. Continue with Google"; an error goes back to the menu on a key.
+          if (s.kind === "menu" || s.kind === "error")
+            await ops.keys(t, ["enter"]);
+          await sleep(1000);
+          s = await screenOf(t);
+        }
+        return s;
+      };
+      const live = await findLive(client, name);
+      if (code !== undefined) {
+        if (live === undefined) {
+          o.err(
+            `fleetctl signin: no ${name} sign-in is open; run: fleetctl signin ${name}`,
           );
-        else
-          o.out(
-            `a ${name} sign-in is already open in terminal ${live.address}; finish it there`,
+          return 1;
+        }
+        const before = await screenOf(live);
+        if (before.kind !== "url") {
+          o.err(
+            `fleetctl signin: the sign-in in ${live} is not waiting for a code (${before.kind}); run: fleetctl signin ${name}`,
           );
+          return 1;
+        }
+        // Empty the code box first (ctrl+u), so nothing typed there before spoils the code.
+        await ops.keys(live, ["ctrl+u"]);
+        const typed = (o.typeInto ?? attachTypeInto)(live, code);
+        if (typed !== null) {
+          o.err(`fleetctl signin: could not type the code: ${typed}`);
+          return 1;
+        }
+        await ops.keys(live, ["enter"]);
+        await sleep(2000);
+        const after = await settle(live, ["error", "signed-in"]);
+        if (after.kind === "signed-in") {
+          // Leave agy: the terminal finishes and the next sign-in starts fresh.
+          await ops.send(live, "/quit", { force: true }).catch(() => undefined);
+          emit({ signedIn: true, address: live, store: storeOf(cls) }, [
+            `${name}: signed in (${storeOf(cls)}); check it: fleetctl signin ${name} --check`,
+          ]);
+          return 0;
+        }
+        // A wrong or used code: show a fresh link for the next try.
+        const again =
+          after.kind === "error" ? await settle(live, ["url"]) : after;
+        const message =
+          after.kind === "error" ? after.message : `agy shows ${after.kind}`;
+        emit(
+          {
+            signedIn: false,
+            address: live,
+            error: message,
+            url: again.kind === "url" ? again.url : null,
+          },
+          [
+            `${name}: the code was not accepted: ${message}`,
+            ...(again.kind === "url"
+              ? ["Open this new link, allow, and send the new code:", again.url]
+              : []),
+          ],
+        );
+        return 1;
+      }
+      let address = live;
+      let started = false;
+      if (address === undefined) {
+        const r = await ops.run([found.path as string, ...cls.args], {
+          name: signinTerminalName(name),
+          // Not kept: once agy ends the terminal finishes and a new sign-in can start.
+          outlive_parent: true,
+          no_notify: true,
+          labels: { [SIGNIN_LABEL]: name },
+          env,
+        });
+        address = r.address;
+        started = true;
+      }
+      const s = await settle(address, ["url", "signed-in"]);
+      if (s.kind === "signed-in") {
+        await ops
+          .send(address, "/quit", { force: true })
+          .catch(() => undefined);
+        emit({ address, started, signedIn: true, url: null }, [
+          `${name}: agy is signed in already in its worker store; check it: fleetctl signin ${name} --check`,
+        ]);
         return 0;
       }
-      const ops = createTerminalOps(client);
-      const r = await ops.run([found.path as string, ...cls.args], {
-        name: terminalName,
-        // Not kept: once the owner quits agy the terminal finishes and a new sign-in can start.
-        outlive_parent: true,
-        no_notify: true,
-        labels: { [SIGNIN_LABEL]: name },
-        env,
-      });
-      if (json)
-        o.out(
-          JSON.stringify({
-            class: name,
-            address: r.address,
-            started: true,
-            store: storeOf(cls),
-            steps: sc.steps.map((l) => l.replaceAll("<t>", r.address)),
-          }),
-        );
-      else {
-        o.out(
-          `started the ${name} sign-in in terminal ${r.address} (${terminalName}); open it in FleetView or herdr`,
-        );
-        for (const s of sc.steps) o.out(`  ${s.replaceAll("<t>", r.address)}`);
-        o.out(`Then check it: fleetctl signin ${name} --check`);
+      if (s.kind !== "url") {
+        emit({ address, started, signedIn: false, url: null }, [
+          `${name}: the sign-in in terminal ${address} did not show Google's link yet (${s.kind}); look at it with: hc read ${address}`,
+        ]);
+        return 1;
       }
+      emit({ address, started, signedIn: false, url: s.url }, [
+        `${started ? "started" : "reopened"} the ${name} sign-in in terminal ${address}. Open this link in Chrome signed in as the owner and allow:`,
+        s.url,
+        `Then send the code the page shows: fleetctl signin ${name} --code <code>`,
+      ]);
       return 0;
     },
     "signin",
   );
+}
+
+/** The live sign-in terminal of a class, if one is open. */
+async function findLive(
+  client: HcClient,
+  name: string,
+): Promise<string | undefined> {
+  const { terminals } = await client.call("terminal.list", {});
+  return terminals.find(
+    (t) => t.labels?.[SIGNIN_LABEL] === name && t.state !== "finished",
+  )?.address;
 }
 
 /** Where the class keeps the sign-in, in words. */

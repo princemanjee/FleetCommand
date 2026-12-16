@@ -9,6 +9,7 @@ import { AGY_FILE_TOKEN_ENV } from "../src/adapters.ts";
 import { createHcClient } from "../src/herdr/client.ts";
 import {
   readCheck,
+  readSigninScreen,
   runSigninCommand,
   SIGNIN_LABEL,
   SIGNIN_USAGE,
@@ -61,7 +62,62 @@ describe("reading the check", () => {
   });
 });
 
+describe("reading agy's sign-in screen", () => {
+  test("the code screen gives the link joined into one line", () => {
+    const screen = [
+      " Open the URL below in your browser:",
+      " ────────────────────",
+      "https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=88",
+      "4354919052&state=U1rVN",
+      " ────────────────────",
+      "",
+      " After authenticating, copy the code displayed in the browser and paste it below:",
+      " authorization code...",
+    ].join("\n");
+    expect(readSigninScreen(screen)).toEqual({
+      kind: "url",
+      url: "https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=884354919052&state=U1rVN",
+    });
+  });
+
+  test("the menu, and Google's refusal of a code, are told apart", () => {
+    expect(
+      readSigninScreen(
+        " You are currently not signed in.\n Select login method:\n > 1. Continue with Google",
+      ).kind,
+    ).toBe("menu");
+    expect(
+      readSigninScreen(
+        ' Got an error: token exchange failed: oauth2: "invalid_grant" "Malformed auth code."\n Press any key to go back.',
+      ),
+    ).toEqual({
+      kind: "error",
+      message:
+        'token exchange failed: oauth2: "invalid_grant" "Malformed auth code."',
+    });
+  });
+});
+
 describe("fleetctl signin", () => {
+  test("--code refuses what is not a code before reaching the core", async () => {
+    const a = capture();
+    expect(
+      await runSigninCommand(["antigravity", "--code", "my password"], {
+        ...a.o,
+        findProgram: found("/opt/agy"),
+        connect: () => {
+          throw new Error("must not connect");
+        },
+      }),
+    ).toBe(1);
+    expect(a.err.join("\n")).toContain("not an authorization code");
+    const b = capture();
+    expect(
+      await runSigninCommand(["antigravity", "--code", "-", "--check"], b.o),
+    ).toBe(1);
+    expect(b.err).toEqual([SIGNIN_USAGE]);
+  });
+
   test("names its usage without a class, and refuses a class it cannot sign in", async () => {
     const a = capture();
     expect(await runSigninCommand([], a.o)).toBe(1);
@@ -134,20 +190,29 @@ describe.skipIf(findHc() === undefined)(
     });
 
     test("starts one labelled sign-in terminal with the worker's environment, and does not start a second", async () => {
-      // A stand-in for agy that waits like the sign-in menu does, whatever flags it is given.
+      // A stand-in for agy that draws its code screen (the link wrapped over two lines) and waits.
       const sh = join(dir, "agy");
-      writeFileSync(sh, "#!/bin/sh\nsleep 60\n");
+      writeFileSync(
+        sh,
+        "#!/bin/sh\nprintf ' Open the URL below in your browser:\\n ──────────\\nhttps://accounts.google.com/o/oauth2/auth?a=1\\n&state=xyz\\n ──────────\\n paste it below:\\n'\nsleep 60\n",
+      );
       chmodSync(sh, 0o755);
       const o = (c: ReturnType<typeof capture>) => ({
         ...c.o,
         connect: () => core.connect(60_000),
         findProgram: found(sh),
+        waitMs: 10_000,
+        sleep: (ms: number) =>
+          new Promise<void>((r) => setTimeout(r, Math.min(ms, 200))),
       });
       const a = capture();
       expect(await runSigninCommand(["antigravity", "--json"], o(a))).toBe(0);
       const started = JSON.parse(a.out[0] as string);
       expect(started.started).toBe(true);
-      expect(started.steps.join("\n")).toContain(started.address);
+      // The wrapped link comes back on one line.
+      expect(started.url).toBe(
+        "https://accounts.google.com/o/oauth2/auth?a=1&state=xyz",
+      );
 
       const session = await core.connect(60_000);
       try {
@@ -166,7 +231,7 @@ describe.skipIf(findHc() === undefined)(
       const b = capture();
       expect(await runSigninCommand(["antigravity"], o(b))).toBe(0);
       expect(b.out.join("\n")).toContain(
-        `already open in terminal ${started.address}`,
+        `reopened the antigravity sign-in in terminal ${started.address}`,
       );
     });
   },
