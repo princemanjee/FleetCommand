@@ -73,7 +73,7 @@ export function spacedockPlanEntry(sd, items, one = null) {
   const done = tree.filter((x) => x.level === "task" && x.status === "done").length;
   const tasks = tree.filter((x) => x.level === "task").length;
   const name = one ? String(sd.name) : spacedockLabel(sd); // one entry per project; else with its folder when its fleet holds two of its name (bug B45)
-  const held = one ? `\n\nOne plan for the project, held on ${machineShort(one.machines[0])}${one.machines.length > 1 ? `; ${one.machines.slice(1).map((m) => machineShort(m)).join(", ")} ${one.machines.length > 2 ? "hold copies" : "holds a copy"} that merge into it` : ""}.` : "";
+  const held = one ? `\n\nOne plan for the project, held on ${machineShort(one.machines[0])}${one.machines.length > 1 ? `; ${one.machines.slice(1).map((m) => machineShort(m)).join(", ")} ${one.machines.length > 2 ? "hold copies that merge" : "holds a copy that merges"} into it` : ""}.` : "";
   const spread = [...machineCounts(tree)].filter(([m]) => m).map(([m, n]) => `${n} on ${machineShort(m)}`).join(", ");
   const text = `# ${name}\n\nThe plan of the spacedock ${sd.name} (${sd.path}), as \`fleetctl plan list\` gives it.${held}\n\n${counts || "No items yet."}${tasks ? `\n\n${done} of ${tasks} Tasks done.` : ""}${spread ? `\n\nTasks and work items by machine: ${spread}.` : ""}`;
   return { key: `sd|${sd.slug}`, id: name, h: { machine: isLocalFleet(sd.fleet) ? null : String(sd.fleet) }, mtime: "", hasTree: tree.length > 0, hasTasks: false,
