@@ -1083,7 +1083,7 @@ Run from the repository, with `main` checked out and nothing uncommitted:
 fleetctl sync
 ```
 
-`fleetctl sync` fetches the other machine's `main` over ssh and origin's `main`, fast-forwards this `main` to whichever holds the other two, pushes origin, fast-forwards the other machine's `main`, and runs `bun run upgrade` on both. When the three have moved apart it stops before changing anything and names the pair. `--on <machine>` picks the machine when more than one is connected; `--no-upgrade` skips the upgrade.
+`fleetctl sync` fetches the other machine's `main` over ssh and origin's `main`, fast-forwards this `main` to whichever holds the other two, pushes origin, fast-forwards the other machine's `main`, and, in the FleetCommand repository only, runs `bun run upgrade` on both. When the three have moved apart it stops before changing anything and names the pair. `--on <machine>` picks the machine when more than one is connected; `--no-upgrade` skips the upgrade.
 
 ### On a Mac
 

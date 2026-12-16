@@ -464,7 +464,13 @@ interface Machines {
 }
 
 /** origin (bare), this machine's checkout and the other Sector's, all at one first commit. */
-function machines(name: string): Machines {
+function machines(
+  name: string,
+  pkg: object | null = {
+    name: "fleetctl",
+    scripts: { upgrade: "bun scripts/upgrade.ts" },
+  },
+): Machines {
   const root = join(base, name);
   mkdirSync(root);
   const origin = join(root, "origin.git");
@@ -472,6 +478,8 @@ function machines(name: string): Machines {
   const seed = join(root, "seed");
   git(root, "clone", "-q", origin, seed);
   git(seed, "checkout", "-q", "-b", "main");
+  if (pkg !== null)
+    writeFileSync(join(seed, "package.json"), JSON.stringify(pkg));
   commit(seed, "first");
   git(seed, "push", "-q", "origin", "main");
   const here = join(root, "FleetCommand");
@@ -577,6 +585,33 @@ describe("fleetctl sync", () => {
     expect(head(m.other)).toBe(mine);
     expect(c.out).toContain(`mac main: fast-forwarded to ${mine.slice(0, 7)}`);
   });
+
+  for (const [what, pkg] of [
+    ["no package.json", null],
+    ["a package.json with no upgrade script", { name: "gambit" }],
+    [
+      "an upgrade script of its own",
+      { name: "gambit", scripts: { upgrade: "echo not fleetctl's" } },
+    ],
+  ] as const)
+    test(`a project that is not fleetctl's source (${what}) is synced with no upgrade on either machine (P10.SS1.SH1.T90)`, async () => {
+      const m = machines(`other-project-${what.replace(/[^a-z]+/g, "-")}`, pkg);
+      const theirs = commit(m.other, "merged on the mac");
+      const core = macCore(m);
+      const upgrades: string[] = [];
+      const s = syncOpts(m, core, upgrades);
+      const c = capture();
+      expect(await runSyncCommand([], { ...c.o, ...s.opts })).toBe(0);
+      expect(c.err).toEqual([]);
+      expect(head(m.here)).toBe(theirs);
+      expect(head(m.origin)).toBe(theirs);
+      expect(upgrades).toEqual([]);
+      expect(core.execs.some((e) => e.argv.join(" ").includes("upgrade"))).toBe(
+        false,
+      );
+      expect(c.out.slice(1).join("\n")).not.toContain("upgrade");
+      expect(c.out.at(-1)).toBe(`in sync at ${theirs.slice(0, 7)}`);
+    });
 
   test("stops on a non-fast-forward and changes nothing", async () => {
     const m = machines("diverged");
