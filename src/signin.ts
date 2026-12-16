@@ -99,9 +99,66 @@ export interface SigninOptions extends SectorCommandOptions {
   typeInto?: (terminal: string, text: string) => string | null;
   /** Reads `--code -` from standard input. Default: all of it. */
   readStdin?: () => string;
+  /** Running agy processes that keep the sign-in in the Keychain. Default: keychainAgy(). */
+  keychainAgy?: () => KeychainAgy[];
   sleep?: (ms: number) => Promise<void>;
   /** How long to wait for agy's screens, in ms. Default 30000. */
   waitMs?: number;
+}
+
+/** A running agy that keeps its sign-in in the Keychain, not in the file workers read. */
+export interface KeychainAgy {
+  pid: number;
+  /** When it started, as ps prints it. */
+  started: string;
+}
+
+/** The variables that put agy in its file mode: the switch, or any sign of an ssh session. */
+const FILE_MODE_VARS = [
+  AGY_FILE_TOKEN_ENV,
+  "SSH_TTY",
+  "SSH_CONNECTION",
+  "SSH_CLIENT",
+];
+
+/**
+ * Running agy processes (agy or agy-bin, not the shell of a wrapper) that have none of the
+ * file-mode variables, read with `ps` (macOS shows a process's environment to its owner).
+ * Task P10.SS1.SH1.T96: such a process, left running in a terminal, refreshes its token into the
+ * Keychain about once an hour and removes the file workers read. Other systems: none.
+ */
+export function keychainAgy(platform = process.platform): KeychainAgy[] {
+  if (platform !== "darwin") return [];
+  const list = spawnSync("ps", ["-axo", "pid=,lstart=,command="], {
+    encoding: "utf8",
+  });
+  const found: KeychainAgy[] = [];
+  for (const line of (list.stdout ?? "").split("\n")) {
+    // pid, then lstart (5 words: Wed Dec 16 16:32:26 2026), then the command.
+    const m = line
+      .trim()
+      .match(/^(\d+)\s+(\S+\s+\S+\s+\S+\s+\S+\s+\S+)\s+(\S+)/);
+    if (m === null) continue;
+    const prog = (m[3] as string).split("/").at(-1);
+    if (prog !== "agy" && prog !== "agy-bin") continue;
+    const env =
+      spawnSync("ps", ["eww", "-o", "command=", "-p", m[1] as string], {
+        encoding: "utf8",
+      }).stdout ?? "";
+    const words = env.split(/\s+/);
+    if (FILE_MODE_VARS.some((v) => words.some((w) => w.startsWith(`${v}=`))))
+      continue;
+    found.push({ pid: Number(m[1]), started: m[2] as string });
+  }
+  return found;
+}
+
+/** The warning lines for Keychain-mode agy processes. */
+export function keychainWarning(list: KeychainAgy[]): string[] {
+  return list.map(
+    (p) =>
+      `warning: agy process ${p.pid} (started ${p.started}) keeps its sign-in in the Keychain; while it runs it removes the file sign-in workers read at its next token refresh (about hourly). Quit it (/quit in its terminal) and sign in again with fleetctl signin antigravity.`,
+  );
 }
 
 /** Words in agy's output that mean it is not signed in. */
@@ -271,12 +328,23 @@ export async function runSigninCommand(
         env,
       ),
     );
-    emit({ signedIn: r.signedIn, detail: r.detail, store: storeOf(cls) }, [
-      r.signedIn
-        ? `${name}: signed in where workers read it (${storeOf(cls)}); ${r.detail}`
-        : `${name}: ${r.detail}; run: fleetctl signin ${name}`,
-    ]);
-    return r.signedIn ? 0 : 1;
+    const stray = (o.keychainAgy ?? keychainAgy)();
+    emit(
+      {
+        signedIn: r.signedIn,
+        detail: r.detail,
+        store: storeOf(cls),
+        keychainAgy: stray,
+      },
+      [
+        r.signedIn
+          ? `${name}: signed in where workers read it (${storeOf(cls)}); ${r.detail}`
+          : `${name}: ${r.detail}; run: fleetctl signin ${name}`,
+        ...keychainWarning(stray),
+      ],
+    );
+    // A Keychain-mode agy will sign the workers out within the hour: not a pass.
+    return r.signedIn && stray.length === 0 ? 0 : 1;
   }
   let code: string | undefined;
   if (f.code !== undefined) {
@@ -406,6 +474,7 @@ export async function runSigninCommand(
         `${started ? "started" : "reopened"} the ${name} sign-in in terminal ${address}. Open this link in Chrome signed in as the owner and allow:`,
         s.url,
         `Then send the code the page shows: fleetctl signin ${name} --code <code>`,
+        ...keychainWarning((o.keychainAgy ?? keychainAgy)()),
       ]);
       return 0;
     },
