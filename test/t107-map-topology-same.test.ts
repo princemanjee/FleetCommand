@@ -63,7 +63,7 @@ describe("the Map's read-time strip names the members behind another machine", (
   };
   it("adds each through its relay, read when the relay is read", async () => {
     const lib = await load("lib.js");
-    const sync = {
+    const sync: Record<string, Mod> = {
       "": { machine: null, at: 5, ok: true },
       [MAC]: { machine: MAC, at: 5, ok: true },
       [PC]: { machine: PC, at: 5, ok: true },
