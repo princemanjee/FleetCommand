@@ -14,7 +14,7 @@ import {
   demo, arr, fleetctlFor, fleetctlUrgent, isLocalFleet, button, card, empty, iconEl,
   listProjects, loadProject, liveAgent, projectBase, spacedockLabel, taskSets, taskCacheGen, selectProject, showCenter,
   OK, WARN, BAD, INFO,
-} from "./lib.js";
+ fleetLabel } from "./lib.js";
 import { skeleton } from "./ide.js";
 import { selectable, refLinks } from "./selectable.js";
 import { grillingSection, grillingHolds } from "./assimilationsview.js";
@@ -516,7 +516,7 @@ export function hiddenByFleet(projects, sel, choices = []) {
   }
   if (!n) return null;
   const c = arr(choices).find((x) => x?.value === s);
-  const name = c?.label ?? (s === "local" ? "This fleet" : s);
+  const name = c?.label ?? fleetLabel(s);
   return { n, names, fleet: s, label: `Showing ${name} only · ${n} waiting on other machines hidden (${names.join(", ")}) · click to show all fleets` };
 }
 
@@ -582,7 +582,7 @@ function unsyncedBanner(t) {
       .child(div().flex_1().min_w(0).text_size(T.text.lg).font_semibold().text_color(BAD).whitespace_normal().child(unsyncedTitle(rows.length))))
     .child(div().text_size(T.text.sm).text_color(t.foreground).whitespace_normal()
       .child("Recorded here but not on origin, so other machines still show them open. fleetctl keeps trying to send them; to send now, run in the spacedock: fleetctl hold commit"))
-    .children(rows.map((r, i) => selectable(t, `mp-sel-unsynced-${i}`, `${r.spacedock}${r.fleet === "local" ? "" : ` (fleet ${r.fleet})`} · ${r.id} · ${r.option} · ${r.reason}`, { color: BAD })));
+    .children(rows.map((r, i) => selectable(t, `mp-sel-unsynced-${i}`, `${r.spacedock} (fleet ${fleetLabel(r.fleet)}) · ${r.id} · ${r.option} · ${r.reason}`, { color: BAD })));
 }
 
 export async function loadDecisions(force = false) {
@@ -1007,7 +1007,7 @@ export function decisionsView(ws, t, cx, openForm) {
     return v_flex().gap(T.sp.md)
       .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
         .child(div().text_size(T.text.lg).font_semibold().child(g.project))
-        .child(div().text_size(T.text.xs).text_color(t.dim).child([g.fleet !== "local" ? `fleet ${g.fleet}` : "", `${g.waiting} waiting`, `${decided} decided`, g.plan.length ? `${g.plan.length} from the plan` : ""].filter(Boolean).join(" · ")))
+        .child(div().text_size(T.text.xs).text_color(t.dim).child([`fleet ${fleetLabel(g.fleet)}`, `${g.waiting} waiting`, `${decided} decided`, g.plan.length ? `${g.plan.length} from the plan` : ""].filter(Boolean).join(" · ")))
         .child(h_flex().gap(T.sp.sm).items_center().text_size(T.text.xs).font_medium().text_color(color).child(div().size(T.dot).rounded_full().bg(color)).child(label)))
       .child(card(t, `mp-dec-g-${safe(g.key)}`).children(rows.flatMap((r, i) => (i ? [div().h(1).bg(t.border), r] : [r]))));
   };

@@ -69,11 +69,12 @@ describe("Spacedocks list shows every machine, and says when it does not (bug B9
         .filter((r: Mod) => r.level === 2 && String(r.key).startsWith("p:"))
         .map((r: Mod) => `${r.fleet}:${r.label}`),
     ).toEqual([
+      // Task P10.SS1.SH1.T93: one order on every machine, by name ("This fleet" here, with no machine name given).
+      "macstudios-mac-studio:FleetCommand",
+      "macstudios-mac-studio:oMLX",
       "local:FleetCommand",
       "local:PRMLLMLibrary",
       "local:REA",
-      "macstudios-mac-studio:FleetCommand",
-      "macstudios-mac-studio:oMLX",
     ]);
   });
 

@@ -306,7 +306,9 @@ describe("B19: the Dashboard's totals are the same on the PC and the Mac (P10.SS
     expect(fleetsel.targetFleets(fleetsel.selectedFleet(), choices)).toEqual([
       "local",
     ]);
-    expect(dash.usageFleets(choices)).toEqual(["local", NAME.mac]);
+    expect([...dash.usageFleets(choices)].sort()).toEqual(
+      ["local", NAME.mac].sort(),
+    );
   });
 
   it("cause 2: a second caller during the first fleet listing waits for it", async () => {
@@ -316,8 +318,9 @@ describe("B19: the Dashboard's totals are the same on the PC and the Mac (P10.SS
       fleetsel.loadFleetChoices(),
     ]);
     const names = (c: Array<{ value: string }>) => c.map((x) => x.value);
-    expect(names(first)).toEqual(["local", NAME.pc, "all"]);
-    expect(names(second)).toEqual(["local", NAME.pc, "all"]);
+    // Task P10.SS1.SH1.T93: one order of fleets, by name ("This fleet" when no machine name is known), then all.
+    expect(names(first)).toEqual([NAME.pc, "local", "all"]);
+    expect(names(second)).toEqual([NAME.pc, "local", "all"]);
   });
 
   it("cause 2: the Dashboard's first spend read on the Mac covers both machines", async () => {
@@ -343,9 +346,11 @@ describe("B19: the Dashboard's totals are the same on the PC and the Mac (P10.SS
     const mac = await tileOf("mac");
     expect(pc.value).toBe("$4,268.90");
     expect(mac.value).toBe(pc.value);
-    expect(pc.sub).toBe("445 failures · newest 2026-12-02 04:39 $3.00");
-    // The Mac says whose log it is; the PC's own log is not asked of the Mac.
-    expect(mac.sub).toBe(`${pc.sub} · log on PC`);
+    // Both say whose log it is, the PC too (task P10.SS1.SH1.T93: the same tile on every machine).
+    expect(pc.sub).toBe(
+      "445 failures · newest 2026-12-02 04:39 $3.00 · log on PC",
+    );
+    expect(mac.sub).toBe(pc.sub);
   });
 
   it("cause 3: a machine that has the log asks no other machine, and a log elsewhere is read each minute", async () => {

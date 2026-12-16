@@ -8,6 +8,7 @@ import {
 import { listSpacedocks } from "./fleet-home.ts";
 import { collectStats } from "./stats.ts";
 import { buildUsage, checkRealDate } from "./usage.ts";
+import { readExtUsage } from "./ext-usage.ts";
 
 export const DAILY_USAGE =
   "Usage: fleetctl report daily [--date YYYY-MM-DD] [--json] [--repo <path> | --all]";
@@ -79,7 +80,9 @@ export async function runReportQuery(
         since: checkDay(f.get("since")),
         repo: f.get("repo") as string | undefined,
       });
-      if (f.has("json")) io.out(JSON.stringify(u, null, 2));
+      // Task P10.SS1.SH1.T93: Gemini CLI tokens and Antigravity prompts too, so FleetView sums every machine's.
+      if (f.has("json"))
+        io.out(JSON.stringify({ ...u, ext: readExtUsage(home) }, null, 2));
       else {
         for (const d of u.days)
           io.out(

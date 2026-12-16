@@ -77,14 +77,18 @@ async function readWaste() {
   if (ok) { W.rep = r.json; W.err = null; W.fails = 0; }
   else { W.err = String(r.err || r.error?.message || "fleetctl waste gave no failure log report").trim(); W.fails = (W.fails ?? 0) + 1; }
   let remote = false;
-  if (ok && W.rep.file == null) {
+  // Task P10.SS1.SH1.T93: a machine whose failure_log setting names a file it does not hold (the ROG's names the
+  // PC's W:\ path) got an error from its own fleetctl and never asked the others, so its tile showed a dash while
+  // the PC and the Mac showed the total. A log that is not on this machine is read from the machine that has it.
+  if ((ok && W.rep.file == null) || (!ok && /failure log not found/i.test(W.err ?? ""))) {
     const other = await otherFleetWaste().catch(() => null);
-    if (other) { W.rep = other; remote = true; }
+    if (other) { W.rep = other; W.err = null; W.fails = 0; remote = true; }
   }
+  const good = ok || remote;
   W.mark = ok && !remote && W.rep?.file ? await fileMark(W.rep.file) : null;
   W.at = Date.now();
   // No failure log on this machine or any other: nothing to watch, so only the backstop read.
-  W.next = nextWasteRead(W.at, { ok, fails: W.fails, remote, watched: W.mark != null || (ok && W.rep.file == null) });
+  W.next = nextWasteRead(W.at, { ok: good, fails: W.fails, remote, watched: W.mark != null || (good && W.rep.file == null) });
 }
 
 // Read when the next read is due, or when a stat shows the log changed (and nothing is running).
@@ -118,7 +122,8 @@ export function wasteTile(st = W) {
     const nw = r.newest;
     const last = nw ? ` · newest ${nw.date ?? "undated"} ${amountText(nw.amount)}` : "";
     // A log read from another machine says whose it is (bug B19).
-    const from = r.fleet && !isLocalFleet(r.fleet) ? ` · log on ${machineShort(r.fleet)}` : "";
+    // Every machine says whose log it is, the one that holds it too (task P10.SS1.SH1.T93: the same tile everywhere).
+    const from = ` · log on ${machineShort(r.fleet && !isLocalFleet(r.fleet) ? r.fleet : null)}`;
     return { value: wasteUsd(r.total), sub: `${n} failure${n === 1 ? "" : "s"}${last}${from}`, tone: n ? "bad" : "dim" };
   }
   if (st.err) return { value: "—", sub: st.err, tone: "dim" };

@@ -90,7 +90,8 @@ describe("the PC shows both fleets: a saved one-fleet choice lasts one session (
 
   it("the Spacedocks list shows the Mac's spacedocks with no click and no filter line", () => {
     sharedStore.set("mp.fleet", "local");
-    expect(spacedockRows()).toEqual(["local", "local", MAC, MAC]);
+    // Task P10.SS1.SH1.T93: one order on every machine, by name ("This fleet" here, with no machine name given).
+    expect(spacedockRows()).toEqual([MAC, MAC, "local", "local"]);
   });
 
   it("a saved other machine's name is put back to all too; pageFleet is this fleet", () => {
@@ -108,7 +109,7 @@ describe("the PC shows both fleets: a saved one-fleet choice lasts one session (
     expect(lib.pageFleet({ kind: "dashboard" })).toBe(MAC);
     newSession();
     expect(sel.selectedFleet()).toBe("all");
-    expect(spacedockRows()).toEqual(["local", "local", MAC, MAC]);
+    expect(spacedockRows()).toEqual([MAC, MAC, "local", "local"]);
   });
 
   it("the mod loading (an upgrade's hot reload) puts a saved 'local' back to all, before any page reads it", () => {

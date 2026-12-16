@@ -126,16 +126,17 @@ describe("fleet selector (plan task 120)", () => {
     await sel.loadFleetChoices(true);
   });
 
-  it("lists this fleet first, then each other, marks the unreachable one, and ends with all fleets", () => {
+  it("lists every fleet in one order by name (task P10.SS1.SH1.T93), marks the unreachable one, and ends with all fleets", () => {
     const c = sel.fleetChoices(fleetLs);
-    expect(c.map((x: Mod) => x.value)).toEqual(["local", "lab", "pc", "all"]);
+    // No machine name is given here, so this fleet is "This fleet" and sorts by that name.
+    expect(c.map((x: Mod) => x.value)).toEqual(["lab", "pc", "local", "all"]);
     expect(c.find((x: Mod) => x.value === "lab")).toMatchObject({
       reachable: false,
       reason: "no route",
     });
-    expect(c[0].label).toBe("This fleet");
+    expect(c.find((x: Mod) => x.value === "local").label).toBe("This fleet");
     expect(c[c.length - 1].value).toBe("all");
-    expect(sel.targetFleets("all", c)).toEqual(["local", "pc"]);
+    expect(sel.targetFleets("all", c)).toEqual(["pc", "local"]);
     expect(sel.targetFleets("pc", c)).toEqual(["pc"]);
   });
 

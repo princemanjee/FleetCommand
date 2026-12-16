@@ -7,7 +7,7 @@ import { div } from "gpui-kit";
 import { setShared } from "herdr";
 import { h_flex, v_flex } from "gpui-base";
 import { T } from "./tokens.js";
-import { hp, isLocalFleet, showCenter, card, cardHeader, empty, OK, WARN, BAD, INFO, fmtTok, machineShort } from "./lib.js";
+import { hp, isLocalFleet, showCenter, card, cardHeader, empty, OK, WARN, BAD, INFO, fmtTok, machineShort, fleetLabel, fleetOrder } from "./lib.js";
 import { ring } from "./charts.js";
 import { skeleton } from "./ide.js";
 import { ALL, selectedFleet, targetFleets, loadFleetChoices, mergeSpendPanels, fleetBar } from "./fleetsel.js";
@@ -178,7 +178,8 @@ function refresh(cx, S) {
     }));
     const bad = got.filter((g) => !g.ok);
     S.panel = ok.length ? mergeSpendPanels(ok.map((g) => g.json)) : null;
-    S.err = bad.length ? bad.map((g) => `${g.fleet}: ${g.err}`).join("; ") : null;
+    // Task P10.SS1.SH1.T93: each fleet by the name every machine gives it, in the one order.
+    S.err = bad.length ? [...bad].sort((a, b) => fleetOrder(a.fleet, b.fleet)).map((g) => `${fleetLabel(g.fleet)}: ${g.err}`).join("; ") : null;
     // A fleet whose StarFleet Command cannot be read still has session logs: read them for the number.
     // The read covers the week (P8.SS1.SH1.T42): today's estimate and this week's come from the same answer.
     // P8.SS1.SH1.T47: and the month, so the read starts at whichever of the two is earlier.
@@ -368,7 +369,8 @@ export function mergeHistories(got) {
       tokens: list.reduce((n, g) => n + (g.json.total.tokens ?? 0), 0),
       cost_usd: list.reduce((n, g) => n + (g.json.total.cost_usd ?? 0), 0),
     },
-    sources: list.flatMap((g) => (g.json.sources ?? []).map((s) => (many ? { ...s, label: `${s.label} (${isLocalFleet(g.fleet) ? "this machine" : g.fleet})` } : s))),
+    // Task P10.SS1.SH1.T93: each machine named as every machine names it ("this machine" read differently on each).
+    sources: [...list].sort((a, b) => fleetOrder(a.fleet, b.fleet)).flatMap((g) => (g.json.sources ?? []).map((s) => (many ? { ...s, label: `${s.label} (${fleetLabel(g.fleet)})` } : s))),
     palace_read_at: list.map((g) => g.json.palace_read_at).filter(Boolean).sort()[0] ?? null,
     notes: list.map((g) => g.json.palace_note).filter(Boolean),
   };
@@ -391,7 +393,7 @@ function refreshHistory(cx, H) {
     H.hist = mergeHistories(got);
     const bad = got.filter((g) => !g.json);
     H.missing = bad.map((g) => g.fleet);
-    H.err = bad.length ? bad.map((g) => `${g.fleet}: ${g.err}`).join("; ") : null;
+    H.err = bad.length ? [...bad].sort((a, b) => fleetOrder(a.fleet, b.fleet)).map((g) => `${fleetLabel(g.fleet)}: ${g.err}`).join("; ") : null;
     cx.notify();
   });
 }
@@ -416,7 +418,7 @@ export function spendSince(h = H, st = S) {
   // A fleet that gave no history (its fleetctl predates it): no part-total, which would read below this month's
   // all-fleet number; the fleets that did answer are named in the line under it (the week's rule, fleetsel.js).
   if (x?.since && (h.err || missing.length)) {
-    const who = missing.map((f) => (isLocalFleet(f) ? "this machine" : f)).join(", ") || "a fleet";
+    const who = [...missing].sort((a, b) => fleetOrder(a, b)).map((f) => fleetLabel(f)).join(", ") || "a fleet";
     return { label: `Since ${fmtDay(x.since)}`, value: "—", sub: `${who}: no history yet (older fleetctl) · the rest ~${usd(x.total.cost_usd)}`, tone: "dim" };
   }
   if (x?.since) {

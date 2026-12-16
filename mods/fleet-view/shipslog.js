@@ -14,7 +14,7 @@ import { setShared, shared } from "herdr";
 import {
   demo, arr, fleetctlFor, isLocalFleet, listProjects, liveAgent, toast, agentAvatar, iconEl, iconButton, card, clear,
   OK, WARN, INFO, BAD, scrollY, popFocus, restoreFocus, samePath, liveHandle,
-} from "./lib.js";
+ fleetLabel } from "./lib.js";
 import { selectedFleet, targetFleets, loadFleetChoices, fleetChoicesNow, fleetBar, ALL as ALL_FLEETS } from "./fleetsel.js";
 import { relTime, emptyLine, skeleton } from "./ide.js";
 
@@ -29,7 +29,7 @@ export const normFleet = (fleet) => (isLocalFleet(fleet) ? "local" : String(flee
 export const fleetLabelOf = (fleet, choices = []) => {
   const f = normFleet(fleet);
   const hit = arr(choices).find((c) => c?.value === f);
-  return hit?.label ?? (f === "local" ? "This fleet" : f);
+  return hit?.label ?? fleetLabel(f);
 };
 export const sourceKeyOf = (sd) => `${normFleet(sd?.fleet)}:${String(sd?.path || sd?.name || "")}`;
 export const spacedockTitle = (sd) => {

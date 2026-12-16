@@ -8,7 +8,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents } from "herdr";
 import { T } from "./tokens.js";
-import { execFleetctl, parseEngineResult, isLocalFleet, showAgentTerminal, machineChip, agentTags, tagChips, OK, WARN, BAD, INFO, arr, toast } from "./lib.js";
+import { execFleetctl, parseEngineResult, isLocalFleet, showAgentTerminal, machineChip, agentTags, tagChips, OK, WARN, BAD, INFO, arr, toast, fleetLabel, fleetOrder } from "./lib.js";
 import { selectedFleet, topologyFleets, fleetBar } from "./fleetsel.js";
 
 // State word (src/adapters.ts agentState) to colour.
@@ -59,7 +59,7 @@ export const countsLine = (c) => `${c.spacedocks} spacedocks · ${c.ships} ships
 export function topologyRows(fleets) {
   const rows = [];
   for (const f of arr(fleets)) {
-    rows.push({ kind: "fleet", depth: 0, key: `f:${f.name}`, text: isLocalFleet(f.name) ? "This fleet" : f.name, ok: f.reachable, note: f.reachable ? countsLine(f.counts) : `not reachable: ${f.reason ?? "no answer"}` });
+    rows.push({ kind: "fleet", depth: 0, key: `f:${f.name}`, text: fleetLabel(f.name), ok: f.reachable, note: f.reachable ? countsLine(f.counts) : `not reachable: ${f.reason ?? "no answer"}` });
     // The Orchestrator, at the top of the chain of command, heads the fleet it runs in (decision D18).
     if (f.reachable && f.orchestrator) {
       const o = f.orchestrator;
@@ -106,7 +106,8 @@ async function refresh(cx) {
   catch (e) { r = { ok: false, json: null, err: String(e?.message ?? e), error: null }; }
   S.loading = 0;
   S.at = Date.now();
-  if (r.ok && r.json && Array.isArray(r.json.fleets)) { S.fleets = r.json.fleets; S.error = null; }
+  // Task P10.SS1.SH1.T93: the one order of fleets on every machine, not this machine first.
+  if (r.ok && r.json && Array.isArray(r.json.fleets)) { S.fleets = [...r.json.fleets].sort((a, b) => fleetOrder(a?.name, b?.name)); S.error = null; }
   else S.error = r.error?.message ?? r.err ?? "fleetctl topology failed";
   cx.notify();
 }
