@@ -613,12 +613,17 @@ async function runHere(o: Args, io: CheckIo): Promise<number> {
   ])) as MachineRender["here"];
   const ls = (await ask(["sector", "ls", "--json"])) as {
     machines?: Array<{ name: string; host?: string }>;
-    members?: Array<{ name: string }>;
+    members?: Array<{ name: string; how?: string }>;
   } | null;
   const sectors: Record<string, string> = {};
   for (const m of ls?.machines ?? [])
     if (m?.name) sectors[m.name] = m.host ?? m.name;
-  for (const m of ls?.members ?? []) if (m?.name) sectors[m.name] ??= m.name;
+  // Task P10.SS1.SH1.T93: FleetView names this machine as the others do (herdr-core's name, "rog"); that name is
+  // this machine's host here, so its rows read as every machine's do.
+  for (const m of ls?.members ?? [])
+    if (m?.name)
+      sectors[m.name] ??=
+        m.how === "this_machine" ? (here?.host ?? m.name) : m.name;
   const render = await renderPages({
     pages: o.pages,
     choices: o.choices,

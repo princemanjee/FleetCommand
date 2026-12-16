@@ -572,11 +572,10 @@ function signs(t, G, counts, dropZone) {
         .when(n > 0, (e) => e.child(div().text_size(T.text.xs).text_color(hot ? "#ffffff" : "#b9c4bb").child(String(n)))));
   });
 }
-// When the same project exists on both machines (or lives on another machine), name the machine on the filter
-// chip so "FleetCommand · Mac" and "FleetCommand · PC" are never two identical chips.
-export function chipLabel(p, named = []) {
-  const dup = arr(named).filter((q) => q?.name === p?.name).length > 1;
-  if (!dup && p?.local !== false) return p?.name ?? "";
+// Every filter chip names the machine its spacedock is on, so "FleetCommand · Mac" and "FleetCommand · PC" are never
+// two identical chips. Task P10.SS1.SH1.T93: on every machine (the viewing machine's own chips went unnamed, so the
+// chips read differently on each machine).
+export function chipLabel(p, _named = []) {
   const mach = machineShort(p?.local === false ? (p?.fleet ?? p?.fmMachine ?? null) : null);
   return `${p?.name ?? ""} · ${mach}`;
 }
