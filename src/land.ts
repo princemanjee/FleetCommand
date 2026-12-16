@@ -824,13 +824,7 @@ export async function passStuckElsewhere(
     if (e.steps.includes("merge")) continue;
     const home = whereBranch(root, e.task, charter, o);
     if (home.kind !== "in-origin" && home.kind !== "elsewhere") continue;
-    await passLanding(
-      root,
-      e.task,
-      home.reason,
-      home.kind === "in-origin",
-      o,
-    );
+    await passLanding(root, e.task, home.reason, home.kind === "in-origin", o);
     passed.push(e.task);
   }
   return passed;

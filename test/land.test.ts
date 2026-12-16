@@ -1151,7 +1151,7 @@ if (!existsSync(dir + "/hand.txt")) {
 // shared plan and failed every ten minutes on a branch only the Mac had. A Task is landed only on the
 // machine that holds its branch, and one whose branch is already in origin's main is skipped.
 describe("a Task is landed only on the machine that holds its branch", () => {
-  const ff = "[land]\nauto = true\nafter = [\"sectors: echo up\"]\n";
+  const ff = '[land]\nauto = true\nafter = ["sectors: echo up"]\n';
   const pc = (extra: LandOptions = {}) => stubs({ sector: "pc", ...extra });
 
   /** The Mac merges `fleet/cmd/T1` from `dir` into origin's main and pushes it (`push` also pushes the branch). */
@@ -1190,8 +1190,7 @@ describe("a Task is landed only on the machine that holds its branch", () => {
     expect(r.passed).toEqual([
       {
         task: "T1",
-        reason:
-          "fleet/cmd/T1 is on mac, not this machine (pc); mac lands it",
+        reason: "fleet/cmd/T1 is on mac, not this machine (pc); mac lands it",
       },
     ]);
     expect(queued(dir)).toEqual([]);
