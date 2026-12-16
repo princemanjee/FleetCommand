@@ -763,7 +763,7 @@ The owner, 16 Dec 2026: "on the fleet commands plans page, and every other page,
 
 Not page differences, and left as they are: what Herdr's live lists give (agents, terminals, machine stats; empty in the screen check's host, so "Machines online 0/9" and "not read since never" there), and a decision or plan written while the check runs (the pages are drawn a minute or more apart).
 
-Checks: `bun test test/t93-same-on-every-machine.test.ts` (the fleet listing, the selector and `fleetOrder` give the same names and order seen from the PC, the Mac and the ROG; the usage sums; the Assimilations merge and sector; Gemini and Antigravity reading; the screen check's masking and ids; Topology through the Mac), with the tests that expected "This fleet" first updated to the one order, and `bun test test/fleets.test.ts` (a cut-off answer).
+Checks: `bun test test/t93-same-on-every-machine.test.ts` (the fleet listing, the selector and `fleetOrder` give the same names and order seen from the PC, the Mac and the ROG; the usage sums; the Assimilations merge and sector; Gemini and Antigravity reading; the screen check's masking and ids; Topology through the Mac), with the tests that expected "This fleet" first updated to the one order, and `bun test test/fleets.test.ts` (a cut-off answer). Pictures of every page as the PC, the Mac and the ROG drew it on 16 Dec, with what still differed, are in `.fleet/shots/P10.SS1.SH1.T93/` of the task's copy.
 
 ## Dev commands (source checkout only)
 
