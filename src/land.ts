@@ -29,6 +29,13 @@
 // queue, the queue never runs and the watcher leaves it alone, so a machine that cannot push never
 // merges, pushes or sends catch-up workers for work the owning machine already landed.
 // `fleetctl land cancel <task>` drops an entry from the queue.
+//
+// A Task is landed only on the machine that holds its branch (task P10.SS1.SH1.T103, src/land-branch.ts):
+// every machine settles the Tasks in review of the one shared plan, so a machine can queue a Task built on
+// another. Before its merge, a Task whose branch is not here leaves this machine's queue with no merge, no
+// push, no catch-up worker and no wake (`land.passed`): marked done when its branch is already in origin's
+// default branch, left to the machine the plan names for it otherwise. A stuck entry of that kind is
+// dropped by the watcher's next landing pass.
 import { spawn } from "node:child_process";
 import {
   closeSync,
@@ -47,6 +54,7 @@ import { SILO_DIR } from "./commission.ts";
 import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
 import { runGitHidden } from "./git-run.ts";
 import { asRecorded, fromLedger, recordDetail } from "./item-detail.ts";
+import { type BranchHome, branchHome } from "./land-branch.ts";
 import { landingPush } from "./land-push.ts";
 import type { SectorRun } from "./land-sectors.ts";
 import {
@@ -108,6 +116,8 @@ async function recordLanding(
   }
 }
 export const LAND_CANCELLED_EVENT = "land.cancelled";
+/** A Task this machine does not land: its branch is on another machine, or already in origin's main. */
+export const LAND_PASSED_EVENT = "land.passed";
 /** After this long accepted and not landed, the watcher wakes the First Mate. */
 export const LAND_OVERDUE_MS = 10 * 60_000;
 /** Catch-up workers dispatched for one Task before its landing is left stuck. */
@@ -188,6 +198,8 @@ export interface LandDeps {
    * FLEETCTL_NO_ICON=1 (the test preload sets it, so a test never reaches a real app).
    */
   icon?: boolean;
+  /** Where the Task's branch is (task P10.SS1.SH1.T103); default `branchHome` in src/land-branch.ts. */
+  branchHome?: typeof branchHome;
 }
 
 /** The command the landing's `icon` step runs here and on every other machine (bug B48). */
@@ -724,8 +736,99 @@ async function defaultDispatchCatchup(
 
 type Outcome =
   | { kind: "landed" }
+  | { kind: "passed"; reason: string; merged: boolean }
   | { kind: "stuck"; step: string; reason: string }
   | { kind: "catch-up"; step: string; reason: string };
+
+/**
+ * Where `task`'s branch is, for this machine (task P10.SS1.SH1.T103). A default branch or plan that
+ * cannot be read says nothing (`none`): the landing goes on as before.
+ */
+function whereBranch(
+  root: string,
+  task: string,
+  charter: Charter,
+  o: LandOptions,
+): BranchHome {
+  let base: string;
+  try {
+    base = defaultBase(root);
+  } catch {
+    return { kind: "none" };
+  }
+  if (base.startsWith("origin/")) return { kind: "none" };
+  let machine: string | undefined;
+  try {
+    machine = findItem(requirePlan(root, popts(o)), task).machine;
+  } catch {
+    machine = undefined;
+  }
+  return (o.branchHome ?? branchHome)(root, task, {
+    base,
+    here: localLandSector(o),
+    machine,
+    fetch: charter.land.push,
+  });
+}
+
+/**
+ * Take `task` off this machine's queue: its branch is not here (task P10.SS1.SH1.T103). One already in
+ * origin's default branch is done in the plan. Recorded as `land.passed`; never throws.
+ */
+async function passLanding(
+  root: string,
+  task: string,
+  reason: string,
+  merged: boolean,
+  o: LandOptions,
+): Promise<void> {
+  if (merged)
+    try {
+      const item = findItem(requirePlan(root, popts(o)), task);
+      if (item.status !== "done") await moveItem(root, task, "done", popts(o));
+    } catch (e) {
+      o.log?.(`${task}: not marked done: ${problem(e)}`);
+    }
+  try {
+    await updateQueue(root, (entries) => {
+      const i = entries.findIndex(
+        (x) => x.task === task && x.state !== "landed",
+      );
+      if (i >= 0) entries.splice(i, 1);
+    });
+  } catch (e) {
+    o.log?.(`${task}: not taken off the queue: ${problem(e)}`);
+  }
+  await record(root, LAND_PASSED_EVENT, { task, reason, merged }, o);
+  o.log?.(`${task} is not landed here: ${reason}`);
+}
+
+/**
+ * Drop the stuck entries whose branch is not on this machine (task P10.SS1.SH1.T103): queued before
+ * the check existed, or stuck since. The watcher's landing pass runs it, so no wake is raised for them.
+ */
+export async function passStuckElsewhere(
+  root: string,
+  o: LandOptions = {},
+): Promise<string[]> {
+  const stuck = readLandQueue(root).filter((e) => e.state === "stuck");
+  if (stuck.length === 0) return [];
+  let charter: Charter;
+  try {
+    charter = loadCharter(root, popts(o)).charter;
+  } catch {
+    return [];
+  }
+  const passed: string[] = [];
+  for (const e of stuck) {
+    if (e.steps.includes("merge")) continue;
+    const home = whereBranch(root, e.task, charter, o);
+    if (home.kind !== "in-origin" && home.kind !== "elsewhere") continue;
+    await passLanding(root, e.task, home.reason, home.kind === "in-origin", o);
+    passed.push(e.task);
+  }
+  return passed;
+}
 
 /** Run the steps of one Task's landing that are not done yet, recording each. */
 async function landOne(
@@ -752,6 +855,13 @@ async function landOne(
   const has = (s: string) => steps.includes(s);
 
   if (!has("merge")) {
+    const home = whereBranch(root, task, charter, o);
+    if (home.kind === "in-origin" || home.kind === "elsewhere")
+      return {
+        kind: "passed",
+        reason: home.reason,
+        merged: home.kind === "in-origin",
+      };
     let r: MergeResult | undefined;
     try {
       for (let attempt = 1; ; attempt++) {
@@ -1154,6 +1264,8 @@ export interface LandRun {
   catchingUp: { task: string; reason: string }[];
   /** Set when another machine lands for this spacedock: this run did nothing (bug B36). */
   elsewhere?: string;
+  /** Tasks taken off this machine's queue: their branch is not here (task P10.SS1.SH1.T103). */
+  passed: { task: string; reason: string }[];
 }
 
 /**
@@ -1170,6 +1282,7 @@ export async function runLandQueue(
     landed: [],
     stuck: [],
     catchingUp: [],
+    passed: [],
   };
   const away = landElsewhereAt(root, o);
   if (away !== undefined) {
@@ -1182,7 +1295,8 @@ export async function runLandQueue(
       result.busy =
         result.landed.length +
           result.stuck.length +
-          result.catchingUp.length ===
+          result.catchingUp.length +
+          result.passed.length ===
         0;
       return result;
     }
@@ -1209,7 +1323,10 @@ export async function runLandQueue(
           out = { kind: "stuck", step: "landing", reason: problem(e) };
         }
         const after = (o.now ?? (() => new Date()))();
-        if (out.kind === "landed") {
+        if (out.kind === "passed") {
+          await passLanding(root, next.task, out.reason, out.merged, o);
+          result.passed.push({ task: next.task, reason: out.reason });
+        } else if (out.kind === "landed") {
           await patchEntry(
             root,
             next.task,
@@ -1370,6 +1487,11 @@ export async function landPass(
     } catch (e) {
       o.log?.(`${spacedock}: landing: ${problem(e)}`);
     }
+  try {
+    await passStuckElsewhere(root, o);
+  } catch (e) {
+    o.log?.(`${spacedock}: landing: ${problem(e)}`);
+  }
   try {
     return landingWakes(spacedock, landStatus(root, o));
   } catch {

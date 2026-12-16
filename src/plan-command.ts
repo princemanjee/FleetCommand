@@ -201,6 +201,8 @@ async function landAccepted(
         `landing: queued ${id}; another landing is running in this spacedock and lands it next`,
       );
     for (const t of r.landed) o.out(`landed ${t}`);
+    for (const x of r.passed)
+      o.out(`landing: ${x.task} is not landed here: ${x.reason}`);
     for (const c of r.catchingUp)
       o.out(
         `landing: ${c.task} waits for its catch-up worker (${c.reason.split(/\r?\n/)[0]}); it lands when the worker reports done`,
