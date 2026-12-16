@@ -1243,6 +1243,12 @@ export interface ListFilter {
  * with no completion time (imported history) stays done.
  */
 export function rolledStatus(plan: Plan, item: PlanItem): Status {
+  // A work item under a done Task reads done (task P10.SS1.SH1.T84), as on the plans page; `plan close-items`
+  // writes it so.
+  if (item.level === "item" && item.status !== "done" && item.parent != null) {
+    const task = plan.items.find((i) => i.id === item.parent);
+    if (task?.level === "task" && task.status === "done") return "done";
+  }
   if (item.level === "task" || item.level === "item") return item.status;
   return rollUp(item, kidsOf(plan), new Set());
 }
@@ -1303,7 +1309,20 @@ function openTaskSince(
 /** The plan's items with each Epic, Feature and Ship carrying the status its children give it. */
 export function rolledItems(plan: Plan): PlanItem[] {
   const kids = kidsOf(plan);
+  const doneTasks = new Set(
+    plan.items
+      .filter((i) => i.level === "task" && i.status === "done")
+      .map((i) => i.id),
+  );
   return plan.items.map((i) => {
+    // A work item under a done Task reads done (task P10.SS1.SH1.T84), as in rolledStatus.
+    if (
+      i.level === "item" &&
+      i.status !== "done" &&
+      i.parent != null &&
+      doneTasks.has(i.parent)
+    )
+      return { ...i, status: "done" };
     if (i.level === "task" || i.level === "item") return i;
     const status = rollUp(i, kids, new Set());
     return status === i.status ? i : { ...i, status };
