@@ -43,10 +43,12 @@ import { type Charter, CharterError, loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
 import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
 import { runGitHidden } from "./git-run.ts";
+import { asRecorded, fromLedger, recordDetail } from "./item-detail.ts";
 import { landingPush } from "./land-push.ts";
 import type { SectorRun } from "./land-sectors.ts";
 import {
   appendEvent,
+  type LedgerOptions,
   ledgerPath,
   readLedger,
   withLedgerLock,
@@ -77,6 +79,31 @@ export const LAND_STEP_EVENT = "land.step";
 export const LAND_CATCHUP_EVENT = "land.catchup";
 export const LAND_STUCK_EVENT = "land.stuck";
 export const LAND_LANDED_EVENT = "land.landed";
+
+/**
+ * When the task landed, its merge commit and the landing's checks, recorded on the task's detail (task
+ * P10.SS1.SH1.T84). Never fails the landing.
+ */
+async function recordLanding(
+  root: string,
+  task: string,
+  o: { platform?: Platform; home?: string },
+): Promise<void> {
+  try {
+    const records = readLedger(ledgerPath(root, o as LedgerOptions)).records;
+    const f = fromLedger(task, records);
+    const keep = ["landed", "merge_commit", "landing_checks"];
+    const values = Object.fromEntries(
+      Object.entries(f.values).filter(([k]) => keep.includes(k)),
+    );
+    await recordDetail(root, task, asRecorded({ values, sources: {} }), {
+      platform: o.platform,
+      home: o.home,
+    });
+  } catch {
+    // the detail is a record, not a step of the landing
+  }
+}
 export const LAND_CANCELLED_EVENT = "land.cancelled";
 /** After this long accepted and not landed, the watcher wakes the First Mate. */
 export const LAND_OVERDUE_MS = 10 * 60_000;
@@ -1127,6 +1154,7 @@ export async function runLandQueue(
             after,
           );
           await record(root, LAND_LANDED_EVENT, { task: next.task }, o);
+          await recordLanding(root, next.task, popts(o));
           result.landed.push(next.task);
         } else if (out.kind === "stuck") {
           await patchEntry(

@@ -24,6 +24,7 @@ import {
   type Platform,
 } from "./paths.ts";
 import { planFromText } from "./plan-home.ts";
+import { runPlanDetail, runPlanMine } from "./plan-detail-cli.ts";
 import { readPlanFrom, runHomeSync, runPlanHome } from "./plan-home-cli.ts";
 import type { PlanConflict } from "./plan-merge.ts";
 import {
@@ -245,6 +246,8 @@ const VALUE_FLAGS: Record<string, string[]> = {
   "merge-driver": [],
   home: [],
   fold: ["from"],
+  detail: [],
+  mine: ["task", "ledger", "transcripts"],
 };
 const BOOL_FLAGS: Record<string, string[]> = {
   add: ["adhoc"],
@@ -257,6 +260,8 @@ const BOOL_FLAGS: Record<string, string[]> = {
   conflicts: ["json"],
   home: ["clear", "json"],
   fold: ["json"],
+  detail: ["json"],
+  mine: ["json", "dry-run"],
 };
 
 export const PLAN_USAGE = [
@@ -281,6 +286,8 @@ export const PLAN_USAGE = [
   "       fleetctl plan home [<sector> | --clear] [--json]   (the machine that holds every project's one plan; another machine's plan changes go there)",
   "       fleetctl plan sync --home [--json]   (merge this machine's copy of the plan with the plan home's now; the first time, fold it in)",
   "       fleetctl plan fold [<file>] --from <machine> [--json]   (on the plan home: fold another machine's copy of this project's plan, or a plan file, into the one plan; joins and moves are listed in plan conflicts; running it again changes nothing)",
+  "       fleetctl plan detail <id> [--json]   (what the plans page's detail view shows for a task or work item: machine, agent, inference tool, models, tools, worktree, times, tests, tokens, each with where it came from)",
+  "       fleetctl plan mine [--task <id>] [--ledger <file[@machine],...>] [--transcripts <dir[@machine],...>] [--dry-run] [--json]   (fill the missing detail of work done before recording began from the ledger and the agents' chat transcripts; a recorded value is never replaced)",
   "       fleetctl plan conflicts [--json] [--clear <n,n,...|all>]   (what merging two machines' plans settled by rule, for the First Mate; --clear removes the ones dealt with)",
   "       fleetctl plan merge-driver <base> <ours> <theirs>   (git runs it to merge two copies of .fleet-plan/plan.json)",
   "       every command also takes --root <path> (default: the current folder's repository)",
@@ -536,6 +543,7 @@ export async function runPlanCommand(
               "merge-driver",
               "home",
               "fold",
+              "mine",
             ].includes(v),
         );
   if (verb === undefined || !allowed.includes(verb)) {
@@ -598,6 +606,31 @@ export async function runPlanCommand(
             json: p.flags.get("json") === true,
           },
           { out: o.out, err: o.err, env: o.env },
+        );
+      }
+      case "detail": {
+        expectPositional(p, verb, 1);
+        return runPlanDetail(
+          root,
+          p.positional[0] as string,
+          p.flags.get("json") === true,
+          so,
+          { out: o.out },
+        );
+      }
+      case "mine": {
+        expectPositional(p, verb, 0);
+        return runPlanMine(
+          root,
+          {
+            task: str(p, "task"),
+            ledger: str(p, "ledger"),
+            transcripts: str(p, "transcripts"),
+            dryRun: p.flags.get("dry-run") === true,
+            json: p.flags.get("json") === true,
+          },
+          so,
+          { out: o.out },
         );
       }
       case "fold": {
