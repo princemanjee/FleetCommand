@@ -196,13 +196,18 @@ export async function loadFleetChoices(force = false) {
   L.flight = (async () => {
     try {
       const f = await fleetData(); // the fleet-wide refresh lists the fleets (plan task 157)
-      L.choices = fleetChoices(f?.fleets ?? null, f?.sectors ?? null, f?.here ?? null);
+      keepChoices(fleetChoices(f?.fleets ?? null, f?.sectors ?? null, f?.here ?? null));
     } catch {} finally { L.busy = 0; L.at = Date.now(); }
     return L.choices;
   })();
   return L.flight;
 }
 export const fleetChoicesNow = () => L.choices;
+// The same array while a read says the same thing: the decision groups are kept by it (decisions.js builtFor), so
+// a new array on every read rebuilt them inside the Dashboard's draw (task P10.SS1.SH1.T82).
+function keepChoices(next) {
+  if (JSON.stringify(next) !== JSON.stringify(L.choices)) L.choices = next;
+}
 
 /** Read one command of every fleet the selection names: [{ fleet, ok, json, err }]. */
 export async function readSelected(selection, positional, options = {}, timeout = 60000) {
@@ -220,7 +225,7 @@ export async function selectedBearings(selection, fresh = false) {
   // unreachable in lock-step and never raises a spurious "not listed" read error (task P10.SS1.SH1.T68).
   const data = await fleetData({ fresh });
   if (data?.fleets) {
-    L.choices = fleetChoices(data.fleets, data.sectors ?? null, data.here ?? null);
+    keepChoices(fleetChoices(data.fleets, data.sectors ?? null, data.here ?? null));
     L.at = Date.now();
   }
   const choices = data?.fleets ? L.choices : await loadFleetChoices();
