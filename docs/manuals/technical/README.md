@@ -599,7 +599,7 @@ flowchart LR
 4. `fleetctl --fleet <machine> <command>` runs the command with that machine's own `fleetctl`. Add `--fleet-cwd <path>` when the command needs a folder there. The output and exit code come back unchanged.
 5. `fleetctl exec --on <machine> -- <program>` runs any program there without a terminal.
 6. `fleetctl wait [--sector all|<name>]` waits until a report, a Task's state or the count of unmerged branches changes on this machine or the others. Each machine's look comes from its own `fleetctl wait --snapshot` over `machine.exec`. It changes nothing; `--timeout` with no change exits 124.
-7. `fleetctl sync [--on <machine>]` fetches the other machine's `main` over ssh (through the Sector's ssh config `Host`, batch mode) and origin's, fast-forwards this `main` to whichever holds the other two, pushes origin, fast-forwards the other machine, then runs `bun run upgrade` on both. It stops before changing anything when the three have moved apart.
+7. `fleetctl sync [--on <machine>]` fetches the other machine's `main` over ssh (through the Sector's ssh config `Host`, batch mode) and origin's, fast-forwards this `main` to whichever holds the other two, pushes origin, fast-forwards the other machine, then, in fleetctl's own source only, runs `bun run upgrade` on both. It stops before changing anything when the three have moved apart.
 
 `fleetctl topology` shows every fleet in one tree, each starting with its own First Mate.
 FleetView's left rail shows both fleets the same way: "This fleet" is the Mac, and the group under it, shown by its machine name, is the PC reached over ssh.
