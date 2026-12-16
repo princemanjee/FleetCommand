@@ -13,11 +13,12 @@ import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { readTextFile, writeTextFile, setShared, shared } from "herdr";
 import {
   fleetHome, primeFleetHome, isLocalFleet, listProjects, loadProject, loadEvents, liveAgent, startAgent, selectProject, showCenter, hp, toast, demo,
-  agentAvatar, iconEl, iconButton, card, clear, OK, BAD, WARN, INFO, TASK_EN, TASK_COLOR,
+  agentAvatar, iconEl, iconButton, card, scrollY, clear, OK, BAD, WARN, INFO, TASK_EN, TASK_COLOR,
   say as sayTo, taskCopies, liveHandle,
 } from "./lib.js";
 import { openTaskPanel } from "./taskpanel.js";
-import { relTime, hoverAction, trackHover, hovered, emptyLine, skeleton, kbd } from "./ide.js";
+import { relTime, hoverAction, trackHover, hovered, emptyLine, skeleton, kbd, exactTime } from "./ide.js";
+import { selectable } from "./selectable.js";
 
 const file = () => `${fleetHome()}/mailbox.json`;
 const REPORT = /^daily-/;
@@ -251,10 +252,42 @@ function reply(it) {
   S.replyId = it.id; S.snoozeId = null;
   const inp = replyInput(); inp.set_value(""); inp.focus();
 }
+// Task P10.SS1.SH1.T78: a row is one cut-off line, so every item opens under its row in full: wrapped, selectable,
+// with its sender, project and time, scrolling when long. A click on the row or Enter opens and closes it; opening a
+// question or message also opens its reply field, as Enter did before. Enter on a task still opens its task panel.
+export function toggleOpen(it, st = S) {
+  if (st.openId === it.id) { st.openId = null; if (st.replyId === it.id) st.replyId = null; return false; }
+  st.openId = it.id;
+  if (canReply(it)) reply(it);
+  return true;
+}
 function openItem(it) {
   if (it.kind === "task") { selectProject(it.slug, "tasks"); openTaskPanel(it.slug, it.taskId); showCenter("mp-view"); }
-  else if (it.kind === "report" || it.epicPlan) S.openId = S.openId === it.id ? null : it.id;
-  else reply(it);
+  else toggleOpen(it);
+}
+// The palette's "mailbox-open:<words>" opens the first listed item whose text holds the words, as a click on its row
+// does, so a check can drive the real window. It acts once, here; nothing is left in shared state to replay (T76/T77).
+export function openMailboxItem(words) {
+  const want = String(words ?? "").trim().toLowerCase();
+  const it = S.items.find((x) => want && String(x.text ?? "").toLowerCase().includes(want));
+  if (!it) return false;
+  if (!isOpen(it)) S.filter = isDone(it) ? "done" : "snoozed";
+  if (S.openId !== it.id) toggleOpen(it);
+  return true;
+}
+// The whole message under its row. Its height is capped so a long one scrolls instead of pushing the list away.
+export const OPEN_MAX_H = 320;
+const safeId = (id) => String(id).replace(/[^A-Za-z0-9_-]/g, "_");
+export function fullText(t, it, pname) {
+  const sid = safeId(it.id);
+  const from = it.kind === "report" ? "Daily report" : it.kind === "task" ? `${it.from} · ${TASK_EN[it.status] ?? it.status}` : it.from;
+  const when = exactTime(it.ts);
+  const meta = [`From ${from}`, pname, when].filter(Boolean).join(" · ");
+  const body = div().max_h(OPEN_MAX_H).pr(T.sp.lg).whitespace_normal()
+    .child(selectable(t, `mp-sel-mb-${sid}`, it.text, { line: T.lh.base }));
+  return v_flex().id(`mp-mb-full-${sid}`).pl(38).pr(T.pad.card).pb(T.sp.lg).gap(T.sp.sm).min_w(0)
+    .child(selectable(t, `mp-sel-mb-${sid}-meta`, meta, { size: T.text.xs, color: t.dim }))
+    .child(scrollY(`mp-mb-scroll-${sid}`, body, { grow: false }));
 }
 // B31 (task P2.SS1.SH1.T54): kept in module state, so it can outlive the view that made it; a released one is made again.
 function replyInput() {
@@ -291,7 +324,7 @@ function row(t, it, key) {
     .child(small(t, `${k}-no`, it.epicPlan ? "Revise" : "Reject", it.epicPlan ? WARN : BAD, (cx) => reject(cx, it), hot ? "X" : null));
   // Secondary actions appear on hover, with their key (Linear inbox / Raycast action hints).
   if (hot && canReply(it)) actions.child(hoverAction(t, `${k}-re`, "Reply", () => { if (S.replyId === it.id) S.replyId = null; else reply(it); }, "R"));
-  if (hot && (it.kind === "task" || it.kind === "report" || it.epicPlan)) actions.child(hoverAction(t, `${k}-open`, S.openId === it.id ? "Close" : "Open", () => openItem(it), "↵"));
+  if (hot) actions.child(hoverAction(t, `${k}-open`, S.openId === it.id ? "Close" : "Open", () => toggleOpen(it), "↵"));
   if (hot && !done) actions.child(hoverAction(t, `${k}-sz`, until ? "Unsnooze" : "Snooze", (cx) => toggleSnoozeMenu(cx, it), "S"));
   const check = it.auto
     ? h_flex().id(`${k}-chk`).flex_none().size(20).items_center().justify_center().tooltip("Answered").child(iconEl("check", t.dim, 12))
@@ -307,7 +340,8 @@ function row(t, it, key) {
   const pname = mailboxProjectLabel(it.proj, it.slug);
   // One 32px line per item (Linear Inbox): avatar, sender, text (full text on hover), project, actions, time, done.
   const text = it.kind === "task" ? `${TASK_EN[it.status]} · ${it.text}` : it.kind === "report" ? String(it.text).split("\n")[0] : it.text;
-  const main = trackHover(h_flex().id(k).h(T.h.row).px(12).gap(8).items_center(), "mb", k)
+  const main = trackHover(h_flex().id(k).h(T.h.row).px(12).gap(8).items_center().cursor_pointer()
+    .on_click((_e, cx) => { toggleOpen(it); cx.notify(); }), "mb", k)
     .child(avatar)
     .child(div().w(120).flex_none().min_w(0).truncate().text_size(T.text.sm).font_medium().text_color(done ? t.muted : t.foreground).child(it.kind === "report" ? "Daily report" : it.from))
     .child(div().id(`${k}-txt`).flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(done ? t.dim : t.muted).tooltip(it.text).child(text))
@@ -320,8 +354,7 @@ function row(t, it, key) {
   const expanded = S.openId === it.id;
   return v_flex().id(`${k}-w`).border_t_1().border_color(t.border)
     .child(main)
-    .when(expanded, (el) => el.child(div().pl(38).pr(T.pad.card).pb(T.sp.lg).text_size(T.text.sm).line_height(`${T.lh.base}px`)
-      .whitespace_normal().text_color(t.foreground).child(it.text)))
+    .when(expanded, (el) => el.child(fullText(t, it, pname)))
     .when(snoozing, (el) => el.child(h_flex().h(36).pl(38).pr(12).pb(T.sp.sm).gap(6).items_center()
       .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child("Snooze until"))
       .children(snoozeChoices().map((c, n) => h_flex().id(`${k}-sz-${c.k}`).flex_none().h(24).pl(T.sp.md).pr(T.sp.xs).gap(T.sp.sm).items_center().rounded(T.r.ctrl).cursor_pointer()
