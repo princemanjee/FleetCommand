@@ -581,7 +581,7 @@ fleetctl wait --sector all --timeout 1800   # returns at the first change on eit
 fleetctl sync                               # from the repo, main checked out and clean
 ```
 
-`fleetctl sync` fetches the other machine's `main` over ssh (through the Sector's ssh config `Host`, batch mode) and origin's, fast-forwards this `main` to whichever holds the other two, pushes origin, fast-forwards the other machine's `main`, then runs `bun run upgrade` here and there. If the three have moved apart it stops before changing anything and names the pair; a failing step stops it with what was and was not done. `--on <machine>` picks the machine, `--no-upgrade` skips the upgrade.
+`fleetctl sync` fetches the other machine's `main` over ssh (through the Sector's ssh config `Host`, batch mode) and origin's, fast-forwards this `main` to whichever holds the other two, pushes origin, fast-forwards the other machine's `main`, then, in the FleetCommand repository only, runs `bun run upgrade` here and there (any other project is synced without it). If the three have moved apart it stops before changing anything and names the pair; a failing step stops it with what was and was not done. `--on <machine>` picks the machine, `--no-upgrade` skips the upgrade.
 
 ---
 

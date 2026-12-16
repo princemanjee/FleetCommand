@@ -7,7 +7,8 @@
 //   3. fast-forward this main to whichever of the three holds the other two,
 //   4. push that to origin,
 //   5. fast-forward the other Sector's main from origin,
-//   6. run the upgrade (`bun run upgrade`) here, then on the other Sector.
+//   6. in fleetctl's own source only, run the upgrade (`bun run upgrade`) here, then on the other
+//      Sector; any other project has no upgrade step.
 //
 // Nothing is merged or rebased: when the three mains are not in one line (any of them holds a
 // commit the others lack in both directions) it stops before changing anything and names them.
@@ -16,6 +17,8 @@
 // use for that Sector (sectorSshHost). Standard library only.
 
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { mainCheckoutOf, sameFolder } from "./clones.ts";
 import { commitDecisions, SHARED_DIRS } from "./decision-files.ts";
 import { listSpacedocks } from "./fleet-home.ts";
@@ -151,6 +154,21 @@ export function onBranchGuard(os: string, branch: string): string {
   if (os === "Windows")
     return `if ((git symbolic-ref --quiet --short HEAD) -ne '${branch}') { [Console]::Error.WriteLine('not on ${branch}'); exit 3 }`;
   return `{ [ "$(git symbolic-ref --quiet --short HEAD)" = '${branch}' ] || { echo 'not on ${branch}' >&2; exit 3; }; }`;
+}
+
+/** Whether `root` is fleetctl's own source, the only checkout `bun run upgrade` belongs to. */
+function isFleetctlSource(root: string): boolean {
+  try {
+    const pkg = JSON.parse(
+      readFileSync(join(root, "package.json"), "utf8"),
+    ) as {
+      name?: unknown;
+      scripts?: { upgrade?: unknown };
+    } | null;
+    return pkg?.name === "fleetctl" && typeof pkg.scripts?.upgrade === "string";
+  } catch {
+    return false;
+  }
 }
 
 function defaultUpgrade(root: string): StepResult {
@@ -574,7 +592,11 @@ export async function runSyncCommand(
           o.out(`${remote.name} ${branch}: fast-forwarded to ${short}`);
         } else o.out(`${remote.name} ${branch}: already at ${short}`);
 
-        // 6. The upgrade on both machines.
+        // 6. The upgrade on both machines, in fleetctl's own source only.
+        if (!isFleetctlSource(root)) {
+          o.out(`in sync at ${short}`);
+          return 0;
+        }
         if (!upgrade) {
           o.out("upgrade skipped (--no-upgrade)");
           return 0;
