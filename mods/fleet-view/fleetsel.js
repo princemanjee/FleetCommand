@@ -1,13 +1,14 @@
 // The fleet selector (plan task 120, decision D17): every panel shows one fleet or all fleets together.
-// The choices come from `fleetctl fleet ls --json`: this fleet first, then each other fleet (a mark on one that
-// cannot be reached), then "All fleets". The choice is shared("mp.fleet"): "local" (this fleet), a fleet's name,
+// The choices come from `fleetctl fleet ls --json`: every fleet in the one order every machine shows (the real
+// machines by name, then the hosted containers by name, task P10.SS1.SH1.T93; a mark on one that cannot be
+// reached), then "All fleets". This machine is named as the other machines name it, never "This fleet". The choice is shared("mp.fleet"): "local" (this fleet), a fleet's name,
 // or "all" (the default). A one-fleet choice lasts only for the app session it was made in (bug B27). The topology, spend, decisions, tactical board and pull request panels read through it, and an
 // action (answering a decision, creating a task, approving a merge, focusing a terminal) goes to the fleet that
 // owns the row it came from. The pure parts (choices, merging, filtering) import nothing from the GUI.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { T } from "./tokens.js";
-import { fleetData, fleetctlFor, isLocalFleet, demo, arr, OK, BAD, sessionFleet, chooseFleet } from "./lib.js";
+import { fleetData, fleetctlFor, isLocalFleet, demo, arr, OK, BAD, sessionFleet, chooseFleet, fleetLabel } from "./lib.js";
 
 export const ALL = "all";
 
@@ -38,12 +39,15 @@ const sectorMeta = (name, sectors) => {
   };
 };
 
-/** The entries of the selector from `fleetctl fleet ls --json`: this fleet, each other fleet, then all fleets. */
+/** The entries of the selector from `fleetctl fleet ls --json`: every fleet in the one order, then all fleets. */
 export function fleetChoices(json, sectors = null, here = null) {
   const raw = arr(json?.fleets);
   const out = [];
   const seen = new Set();
   const localHost = canonHost(here?.host ?? here?.name ?? arr(sectors?.members).find((x) => x?.how === "this_machine")?.name ?? "");
+  // Task P10.SS1.SH1.T93: what the other machines call this one (herdr-core's name for it), so every machine's
+  // selector reads the same.
+  const mine = String(arr(sectors?.members).find((x) => x?.how === "this_machine" && x?.name)?.name ?? "") || "This fleet";
   const hasMeta = Boolean(sectors || here);
   const add = (name, f, reason) => {
     const local = Boolean(f?.local) || name === "local";
@@ -54,7 +58,7 @@ export function fleetChoices(json, sectors = null, here = null) {
     const sec = local ? { hosted: false, host: localHost } : sectorMeta(key, sectors);
     out.push({
       value: key,
-      label: local ? "This fleet" : String(name),
+      label: local ? mine : String(name),
       local,
       // The machine this fleet is reached through (`fleet ls` marks a container behind the Mac so; bug B47). Its
       // spacedocks are clones of that machine's, so a decision both list belongs to that machine (task P10.SS1.SH1.T75).
@@ -69,10 +73,9 @@ export function fleetChoices(json, sectors = null, here = null) {
   };
   for (const f of raw) if (f && typeof f === "object" && f.name) add(String(f.name), f);
   for (const u of arr(json?.unreachable)) if (u?.name) add(String(u.name), { ...(u.via ? { via: u.via } : {}), ...(u.hosted ? { hosted: true } : {}) }, u.reason ?? "no reason given");
-  if (!seen.has("local")) out.unshift({ value: "local", label: "This fleet", local: true, via: "", hosted: false, host: localHost, reachable: true, reason: "" });
-  const mine = out.filter((c) => c.local);
-  const others = out.filter((c) => !c.local).sort((a, b) => a.value.localeCompare(b.value));
-  return [...mine, ...others, { value: ALL, label: "All fleets", local: false, via: "", hosted: false, host: "", reachable: true, reason: "", all: true }];
+  if (!seen.has("local")) out.push({ value: "local", label: mine, local: true, via: "", hosted: false, host: localHost, reachable: true, reason: "" });
+  out.sort((a, b) => Number(a.hosted) - Number(b.hosted) || a.label.localeCompare(b.label));
+  return [...out, { value: ALL, label: "All fleets", local: false, via: "", hosted: false, host: "", reachable: true, reason: "", all: true }];
 }
 
 /** The fleets a panel reads for the selection: one name, or every reachable fleet for "all" (the default). */
@@ -104,7 +107,7 @@ export function fleetFilterNote(selection, items, choices = []) {
   const shown = filterByFleet(all, sel).length;
   const hidden = all.length - shown;
   const c = arr(choices).find((x) => x?.value === sel);
-  const name = c?.label ?? (sel === "local" ? "This fleet" : sel);
+  const name = c?.label ?? (sel === "local" ? fleetLabel("local") : sel);
   const hid = hidden ? `${hidden} spacedock${hidden === 1 ? "" : "s"} on other machines hidden` : "no other machine's spacedocks hidden";
   return {
     fleet: sel,
