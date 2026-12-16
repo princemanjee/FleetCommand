@@ -21,12 +21,17 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { mainCheckoutOf, sameFolder } from "./clones.ts";
 import { commitDecisions, SHARED_DIRS } from "./decision-files.ts";
-import { listSpacedocks } from "./fleet-home.ts";
+import { listSpacedocks, thisSector } from "./fleet-home.ts";
 import { fleetctlOn, remoteProgram } from "./fleets.ts";
 import { runGitHidden } from "./git-run.ts";
 import type { HcClient } from "./herdr/client.ts";
 import type { Platform } from "./paths.ts";
-import { homeAmong, isPlanHome, planHome } from "./plan-home.ts";
+import {
+  homeAmong,
+  isPlanHome,
+  planHome,
+  syncWithHome,
+} from "./plan-home.ts";
 import { ensureMergeDriver } from "./plan-share.ts";
 import { type OtherSide, shareWithOther } from "./private-share.ts";
 import {
@@ -189,6 +194,8 @@ export interface Remote {
   target: string;
   os: string;
   path: string;
+  /** The Sector's host name, when the core gave one (it names the plan home too). */
+  host?: string;
 }
 
 export async function remoteRun(
@@ -379,7 +386,8 @@ export async function findRemote(
         `${name} has no spacedock named ${want.dock}: pass its folder there with --remote-path`,
       );
   }
-  return { name, target, os, path };
+  const host = (m as { host?: string | null }).host;
+  return { name, target, os, path, ...(host ? { host } : {}) };
 }
 
 /**
@@ -478,10 +486,26 @@ export async function runSyncCommand(
           );
         else if (visibility !== "private") {
           keepOutOfGit(root, { untrack: visibility === "public" });
-          const shared = await shareWithOther(
-            root,
-            o.otherSide?.(remote) ?? sectorSide(client, remote),
-          );
+          const side = o.otherSide?.(remote) ?? sectorSide(client, remote);
+          // The other side is the plan home: merge as `fleetctl plan sync --home` does, against the text the two
+          // last agreed (task P10.SS1.SH1.T105), so a Task made here and not yet at the home is sent, never dropped.
+          const fo = o.fleetHome === undefined ? {} : { fleetHome: o.fleetHome };
+          const home = planHome(fo);
+          const toHome =
+            home !== undefined &&
+            !isPlanHome(home, {}, fo) &&
+            homeAmong([remote], home, false) !== undefined;
+          if (toHome) {
+            const r = await syncWithHome(root, side, {
+              machine: thisSector(fo),
+              homeName: home,
+            });
+            o.out(`plan: ${r.line}`);
+          }
+          const shared = await shareWithOther(root, side, {
+            otherName: remote.name,
+            ...(toHome ? { plan: false } : {}),
+          });
           o.out(shared.line);
         }
         const url = (o.fetchUrl ?? sshFetchUrl)(remote.target, remote.path);
