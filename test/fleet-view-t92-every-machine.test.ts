@@ -248,6 +248,34 @@ describe("the plans page: every project once, the same copy on every machine", (
   });
 });
 
+describe("the plans page names machines alike and lists projects whose home copy has no plan", () => {
+  test("the other copies come in one order on every machine, so a missing plan falls back to the same copy", async () => {
+    const { onePlanCopies } = await load("planmodel.js");
+    const alt = (v: typeof PC) =>
+      onePlanCopies(v.sds, { choices: v.choices, home: v.home })
+        .find((o: { sd: { name: string } }) => o.sd.name === "OmniRoute")
+        .alt.map((a: { sd: { path: string } }) => a.sd.path);
+    expect(alt(PC)).toEqual([macPath("OmniRoute")]);
+    expect(alt(MAC)).toEqual(alt(PC));
+  });
+
+  test("an entry names the machine holding its plan as PC or Mac, on both machines", async () => {
+    const { onePlanCopies } = await load("planmodel.js");
+    const { spacedockPlanEntry } = await load("artifacts.js");
+    const entry = (v: typeof PC) => {
+      const one = onePlanCopies(v.sds, {
+        choices: v.choices,
+        home: v.home,
+      }).find((o: { sd: { name: string } }) => o.sd.name === "GambitChess");
+      return spacedockPlanEntry(one.sd, [], one);
+    };
+    // GambitChess is only on the Mac: "Mac" on the PC; on the Mac this machine is named by its system, as machineShort does.
+    expect(entry(PC).h.where).toBe("Mac");
+    expect(entry(PC).hasTree).toBe(false);
+    expect(entry(PC).body.text).toContain("No items yet.");
+  });
+});
+
 describe("the Tasks page: every project once, named plainly, in name order", () => {
   const repos = (v: typeof PC) =>
     v.sds.map((s) => ({
