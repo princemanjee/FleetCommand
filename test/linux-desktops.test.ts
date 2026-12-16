@@ -9,11 +9,15 @@ import {
   DESKTOP_PROBE,
   type DesktopDeps,
   desktopOf,
+  desktopProbeAttempts,
   GUAC_SECRET,
+  isOfflineMachineError,
   numbersProblems,
   parseDesktopArgs,
   parseWindow,
   passwordHash,
+  probeTimedOut,
+  probeTimeoutMs,
   runLinuxDesktops,
   type ScreenCheck,
   screenCheckArgs,
@@ -519,6 +523,10 @@ describe("bun run linux:desktops", () => {
           text: "Dashboard: the numbers differ: a",
         },
         {
+          machine: "fc-ubuntu/fc-arch",
+          text: "Dashboard: the numbers differ: container-pair",
+        },
+        {
           kind: "unreachable",
           machine: "fc-arch",
           text: "fc-arch could not be checked: b",
@@ -533,9 +541,11 @@ describe("bun run linux:desktops", () => {
         },
       ],
       machines: [
+        { machine: "fc-ubuntu", fleet: "fc-ubuntu", ok: true, reason: "" },
         { machine: "fc-arch", fleet: "fc-arch", ok: true, reason: "" },
       ],
     };
+    expect(numbersProblems(byName("ubuntu"), s)).toEqual([]);
     expect(numbersProblems(byName("arch"), s)).toEqual([
       "Dashboard: the numbers differ: a",
       "fc-arch could not be checked: b",
@@ -544,6 +554,112 @@ describe("bun run linux:desktops", () => {
       "the screen check did not draw its pages",
       "Dashboard: the numbers differ: c",
     ]);
+  });
+
+  test("ignores unreachable offline peer errors in herdr-app status while keeping real errors fatal", async () => {
+    const rogErr =
+      "layout rog: cannot reach sh ~/.ssh/mac/via.sh rog: ssh: connect to host 100.106.214.69 port 22: Operation timed out";
+    expect(isOfflineMachineError(rogErr)).toBe(true);
+    expect(isOfflineMachineError("mod fleet-view failed")).toBe(false);
+    expect(
+      windowProblems(
+        parseWindow(
+          `desktop=up\n{"layout":"fleet-view","overlays":[],"errors":[${JSON.stringify(rogErr)}]}`,
+        ),
+      ),
+    ).toEqual([]);
+    expect(
+      windowProblems(
+        parseWindow(
+          `desktop=up\n{"layout":"fleet-view","overlays":[],"errors":[${JSON.stringify(rogErr)},"mod fleet-view failed"]}`,
+        ),
+      ),
+    ).toEqual(["the window reports: mod fleet-view failed"]);
+
+    const f = fake({
+      secret: "kept-one",
+      window: {
+        ubuntu: {
+          code: 0,
+          out: `desktop=up\n{"layout":"fleet-view","overlays":[],"errors":[${JSON.stringify(rogErr)}]}`,
+          err: "",
+        },
+      },
+    });
+    expect(
+      await runLinuxDesktops(
+        { ...base, checkOnly: true, only: ["ubuntu"] },
+        f.deps,
+      ),
+    ).toBe(0);
+    expect(f.lines.join("\n")).toMatch(/fc-ubuntu\s+pass/);
+    expect(f.runs.some((r) => r.args[1] === "screen")).toBe(true);
+  });
+
+  test("gives emulated amd64 containers a longer probe timeout, retries a timed-out probe, and distinguishes timeout from SSH unreachable", async () => {
+    expect(probeTimeoutMs(byName("ubuntu"))).toBe(4 * 60_000);
+    expect(probeTimeoutMs(byName("ubuntu-x64"))).toBe(8 * 60_000);
+    expect(desktopProbeAttempts(byName("ubuntu"))).toBe(1);
+    expect(desktopProbeAttempts(byName("ubuntu-x64"))).toBe(2);
+    expect(
+      probeTimedOut({
+        code: 255,
+        out: "",
+        err: "\nlinux:desktops: stopped after 8 minutes",
+      }),
+    ).toBe(true);
+    expect(
+      probeTimedOut({ code: 255, out: "", err: "Connection refused" }),
+    ).toBe(false);
+
+    // First attempt times out under Rosetta, second succeeds: passes.
+    const f = fake({ secret: "kept-one" });
+    let calls = 0;
+    const seenTimeouts: number[] = [];
+    f.deps.ssh = async (c, command, timeoutMs) => {
+      expect(c.name).toBe("ubuntu-x64");
+      expect(command).toBe(DESKTOP_PROBE);
+      seenTimeouts.push(timeoutMs);
+      calls++;
+      return calls === 1
+        ? {
+            code: 255,
+            out: "",
+            err: "\nlinux:desktops: stopped after 8 minutes",
+          }
+        : { code: 0, out: GOOD_WINDOW, err: "" };
+    };
+    expect(
+      await runLinuxDesktops(
+        { ...base, checkOnly: true, only: ["ubuntu-x64"] },
+        f.deps,
+      ),
+    ).toBe(0);
+    expect(calls).toBe(2);
+    expect(seenTimeouts).toEqual([8 * 60_000, 8 * 60_000]);
+    expect(f.lines.join("\n")).toMatch(/fc-ubuntu-x64\s+pass/);
+
+    // Both attempts time out: reports probe timeout, not SSH unreachable.
+    const g = fake({ secret: "kept-one" });
+    let gCalls = 0;
+    g.deps.ssh = async () => {
+      gCalls++;
+      return {
+        code: 255,
+        out: "",
+        err: "\nlinux:desktops: stopped after 8 minutes",
+      };
+    };
+    expect(
+      await runLinuxDesktops(
+        { ...base, checkOnly: true, only: ["ubuntu-x64"] },
+        g.deps,
+      ),
+    ).toBe(1);
+    expect(gCalls).toBe(2);
+    const gOut = g.lines.join("\n");
+    expect(gOut).toContain("desktop probe timed out after 8 minutes");
+    expect(gOut).not.toContain("not reached over SSH");
   });
 
   test("is a package.json script", async () => {
