@@ -326,6 +326,39 @@ describe("fleetctl upgrade", () => {
     expect(existsSync(join(home, "mods"))).toBe(false);
   });
 
+  it("on a clean machine with no Herdr app it places fleetctl, says FleetView was not installed and how to add it, and fails (T98)", () => {
+    const home = tempDir("h-");
+    const to = join(tempDir("fresh-"), ".local", "bin", exeName);
+    const build = newBuild("new build");
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = runUpgradeCommand(["--to", to, "--home", home], {
+      windowsPath: fakeWindowsPath(""),
+      out: (l) => out.push(l),
+      err: (l) => err.push(l),
+      execPath: build,
+      srcDir: compiledSrc,
+      env: { PATH: "", PATHEXT: ".EXE;.CMD" },
+      herdrApp: () => undefined,
+      check: () => ({ code: 0, lines: ["check passed"] }),
+      ask: () => false,
+      version: () => "0.1.0",
+    });
+    expect(code).toBe(1);
+    // fleetctl is in place; FleetView is not, and nothing of it was copied.
+    expect(readFileSync(to, "utf8")).toBe("new build");
+    expect(existsSync(join(home, "mods", "fleet-view"))).toBe(false);
+    const said = err.join("\n");
+    expect(said).toContain("no herdr-app program");
+    expect(said).toContain("so FleetView was not installed");
+    expect(said).toContain("releases.herdr.dev/app/install");
+    expect(said).toContain("then run: fleetctl install ui");
+    // The last word is that FleetView is missing, after fleetctl's own lines.
+    expect(err.at(-1)).toBe(
+      `fleetctl upgrade: ${to} is in place, but FleetView was not installed (see above)`,
+    );
+  });
+
   it("from a source checkout it upgrades the UI and the screens run that checkout", () => {
     const { home } = oldInstall();
     const r = run(["--home", home], {
