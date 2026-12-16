@@ -33,6 +33,7 @@ import {
   runInstallCommand,
   uiPackageRoot,
 } from "./install.ts";
+import { realThrowawayReason } from "./install-scope.ts";
 import {
   type CodeSignature,
   FLEETCTL_IDENTIFIER,
@@ -207,6 +208,11 @@ export interface UpgradeOptions
   isFile?: FileProbe;
   /** The Windows path to check and add to; tests pass a stand-in. */
   windowsPath?: WindowsPath;
+  /**
+   * Why this is a throwaway install whose Windows user path stays as it is, or undefined for the real
+   * install (task P10.SS1.SH1.T100); tests pass a stand-in.
+   */
+  throwaway?: () => string | undefined;
   /** How the placed program's version is read; tests pass a stand-in. */
   version?: (program: string) => string | undefined;
   /** How a Mac program's code signature is read; tests pass a stand-in. */
@@ -318,6 +324,7 @@ function ensureOnWindowsPath(
   folders: string[],
   winPath: WindowsPath,
   out: (line: string) => void,
+  leaveAlone: () => string | undefined,
 ): string | undefined {
   const { user, machine } = winPath.read();
   const listed = new Set(
@@ -330,6 +337,13 @@ function ensureOnWindowsPath(
     if (listed.has(folderKey(folder))) {
       out(
         `fleetctl: ${folder} is on your Windows path, so PowerShell finds fleetctl`,
+      );
+      continue;
+    }
+    const reason = leaveAlone();
+    if (reason !== undefined) {
+      out(
+        `fleetctl: ${folder} is not on your Windows path; your user path was left as it is (${reason}), so run fleetctl from that folder`,
       );
       continue;
     }
@@ -520,6 +534,10 @@ export function runUpgradeCommand(
       folders,
       opts.windowsPath ?? realWindowsPath,
       opts.out,
+      () =>
+        env.FLEETCTL_NO_PATH_EDIT === "1"
+          ? "FLEETCTL_NO_PATH_EDIT is set"
+          : (opts.throwaway ?? (() => realThrowawayReason(platform, env)))(),
     );
     if (problem !== undefined) {
       opts.err(`fleetctl upgrade: ${problem}`);
