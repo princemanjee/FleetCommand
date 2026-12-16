@@ -53,7 +53,11 @@ export function rollUpStatuses(items) {
     if (statuses.every((s) => s === "backlog" || s === "todo" || s == null)) return "backlog";
     return "doing";
   };
+  // A work item under a done Task reads done (task P10.SS1.SH1.T84): a finished Task never shows open work items,
+  // even in a plan written before `task done` closed them (`fleetctl plan close-items` fixes the file).
+  const doneTask = new Set(list.filter((i) => i?.level === "task" && i.status === "done").map((i) => String(i.id)));
   return list.map((i) => {
+    if (i?.level === "item" && i.status !== "done" && i.parent != null && doneTask.has(String(i.parent))) return { ...i, status: "done" };
     if (!i || i.level === "task" || i.level === "item") return i;
     const status = rolled(i, new Set());
     return status === i.status ? i : { ...i, status };

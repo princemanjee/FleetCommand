@@ -309,3 +309,43 @@ describe("the detail card keeps long descriptions short", () => {
     expect(art.cardText({ key: "why", value: "short" })).toBe("short");
   });
 });
+
+describe("a done Task never shows open work items (supervisor 16 Dec)", () => {
+  test("rollUpStatuses reads a work item under a done Task as done; under an open Task it keeps its status", async () => {
+    const pm = await load("planmodel.js");
+    const rows = pm.rollUpStatuses([
+      {
+        id: "T1",
+        level: "task",
+        parent: null,
+        title: "done task",
+        status: "done",
+      },
+      {
+        id: "T1.TG1",
+        level: "item",
+        parent: "T1",
+        title: "stale",
+        status: "backlog",
+      },
+      {
+        id: "T2",
+        level: "task",
+        parent: null,
+        title: "open task",
+        status: "doing",
+      },
+      {
+        id: "T2.TG1",
+        level: "item",
+        parent: "T2",
+        title: "open",
+        status: "todo",
+      },
+    ]);
+    const at = (id: string) =>
+      rows.find((r: { id: string }) => r.id === id).status;
+    expect(at("T1.TG1")).toBe("done");
+    expect(at("T2.TG1")).toBe("todo");
+  });
+});
