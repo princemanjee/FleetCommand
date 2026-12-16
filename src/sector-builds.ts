@@ -14,6 +14,8 @@ export interface Build {
   version?: string;
   /** The digest of the installed FleetView mod. */
   ui?: string;
+  /** Its fleetctl reports FleetView's digest and found none: FleetView is not installed. */
+  noUi?: boolean;
 }
 
 export interface MemberLine {
@@ -65,6 +67,8 @@ async function memberBuild(
   return {
     version: here.version ?? (await ask(["--version"])),
     ui: here.ui,
+    // A fleetctl that puts its version in this answer puts `ui` in it too, when there is one.
+    noUi: here.version !== undefined && here.ui === undefined,
   };
 }
 
@@ -95,6 +99,10 @@ export async function memberBuildLines(
         commitOf(theirs.version ?? "") !== commitOf(mine.version)
       )
         differs.push(`fleetctl ${theirs.version}, here ${mine.version}`);
+      if (mine.ui !== undefined && theirs.noUi === true)
+        differs.push(
+          `no FleetView installed there, here ${mine.ui.slice(0, 7)}`,
+        );
       if (
         mine.ui !== undefined &&
         theirs.ui !== undefined &&
