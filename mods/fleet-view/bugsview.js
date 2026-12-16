@@ -10,7 +10,7 @@ import { shared, setShared } from "herdr";
 import {
   demo, fleetctlFor, isLocalFleet, listFleets, listProjects, button, card, empty, iconEl,
   selectProject, showCenter, OK, WARN, BAD, INFO,
-} from "./lib.js";
+ fleetLabel } from "./lib.js";
 import { skeleton } from "./ide.js";
 
 // ------------------------------------------------------------ pure logic (tested without the UI)
@@ -27,7 +27,7 @@ export function rowsOf(doc, fleet, label) {
   return list.filter((b) => b && typeof b === "object" && b.id && b.project).map((b) => ({
     ...b,
     fleet: isLocalFleet(fleet) ? "local" : String(fleet),
-    fleetLabel: label ?? (isLocalFleet(fleet) ? "This machine" : String(fleet)),
+    fleetLabel: label ?? fleetLabel(fleet),
     key: `${isLocalFleet(fleet) ? "local" : fleet}:${b.project}:${b.id}`,
   }));
 }
@@ -109,7 +109,7 @@ export async function loadBugs() {
     }));
     const rows = [], missing = [], errors = [];
     for (const { f, r } of answers) {
-      const label = f.local ? "This machine" : (f.label ?? f.name);
+      const label = fleetLabel(f.local ? "local" : f.name);
       if (r.ok && r.json) rows.push(...rowsOf(r.json, f.local ? "local" : f.name, label));
       else if (/unknown command|Usage: fleetctl\b(?!.*bug)/i.test(`${r.err ?? ""}`)) missing.push(label);
       else errors.push(`${label}: ${String(r.err ?? "no answer").split(/\r?\n/)[0]}`);

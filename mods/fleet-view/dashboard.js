@@ -656,12 +656,12 @@ function machinesPanel(t) {
   const hot = rows.filter((r) => r.st?.ok).sort((a, b) => b.st.cpu - a.st.cpu).slice(0, 3);
   const off = rows.filter((r) => r.on === false);
   const cells = rows.map((r) => ({ key: r.m.name, color: r.st?.ok ? loadColor(r.st.cpu, t) : r.on === false ? `${BAD}33` : t.raised, outline: r.on === false ? BAD : null,
-    tip: `${r.m.name} · ${r.st?.ok ? `CPU ${Math.round(r.st.cpu)}% · RAM ${Math.round(r.st.ram)}% · Disk ${Math.round(r.st.disk)}%` : r.on ? "online (no stats read)" : r.on === false ? "Offline" : "Checking"}`,
+    tip: `${r.m.label ?? r.m.name} · ${r.st?.ok ? `CPU ${Math.round(r.st.cpu)}% · RAM ${Math.round(r.st.ram)}% · Disk ${Math.round(r.st.disk)}%` : r.on ? "online (no stats read)" : r.on === false ? "Offline" : "Checking"}`,
     onClick: () => import("./lib.js").then((l) => l.openVm(r.m.name)) }));
   const line = (r, i) => h_flex().id(`mp-dk-mh-${i}`).h(T.h.rowDense - 4).gap(T.sp.sm).items_center().cursor_pointer()
     .on_click(() => import("./lib.js").then((l) => l.openVm(r.m.name)))
     .child(div().flex_none().size(T.dot).rounded_full().bg(r.st?.ok ? loadColor(Math.max(45, r.st.cpu), t) : r.on ? OK : BAD))
-    .child(txt(T.text.xs, t.muted).flex_1().min_w(0).truncate().hover((s) => s.text_color(t.foreground)).child(r.m.name))
+    .child(txt(T.text.xs, t.muted).flex_1().min_w(0).truncate().hover((s) => s.text_color(t.foreground)).child(r.m.label ?? r.m.name))
     .child(txt(T.text.xs, r.st?.ok ? (r.st.cpu >= 85 ? BAD : r.st.cpu >= 70 ? WARN : t.dim) : r.on ? t.dim : BAD).flex_none().child(r.st?.ok ? `CPU ${Math.round(r.st.cpu)}%` : r.on ? "online · no stats" : "Offline"));
   return v_flex().gap(T.sp.md)
     .child(head(t, "Machines", M.length ? `${online}/${M.length} online` : "none", link(t, "mp-dk-m-all", "View all", () => setShared("mp.view", { kind: "machines" }))))
