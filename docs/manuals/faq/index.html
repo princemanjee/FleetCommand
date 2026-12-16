@@ -417,7 +417,7 @@ bun run upgrade
 
 <h3 id="what-does-ready-for-you-mean">What does “ready for you” mean?</h3>
 
-<p>The agent reported <code class="language-plaintext highlighter-rouge">done</code>. The task waits for your review. <code class="language-plaintext highlighter-rouge">fleetctl task list</code> and <code class="language-plaintext highlighter-rouge">fleetctl agent ls</code> show it as <code class="language-plaintext highlighter-rouge">ready for you</code>. It becomes <code class="language-plaintext highlighter-rouge">accepted</code> after <code class="language-plaintext highlighter-rouge">fleetctl task accept</code>, and <code class="language-plaintext highlighter-rouge">done</code> after the merge.</p>
+<p>The agent reported <code class="language-plaintext highlighter-rouge">done</code>. The task waits for review: the standing order accepts it, or the First Mate reviews it. It is never a row on the Decisions page. <code class="language-plaintext highlighter-rouge">fleetctl task list</code> and <code class="language-plaintext highlighter-rouge">fleetctl agent ls</code> show it as <code class="language-plaintext highlighter-rouge">ready for you</code>. It becomes <code class="language-plaintext highlighter-rouge">accepted</code> after <code class="language-plaintext highlighter-rouge">fleetctl task accept</code>, and <code class="language-plaintext highlighter-rouge">done</code> after the merge.</p>
 
 <h3 id="does-an-agent-ever-touch-my-main-checkout">Does an agent ever touch my main checkout?</h3>
 
