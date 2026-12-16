@@ -14,9 +14,9 @@ import { join } from "node:path";
 import { runDoctorCommand } from "../src/doctor.ts";
 import { makeReaHooks, makeRunner } from "../src/rea.ts";
 import {
-  REA_PROGRAMS,
   detectPrograms,
   installPrograms,
+  REA_PROGRAMS,
 } from "../src/rea-programs.ts";
 
 const win = process.platform === "win32";

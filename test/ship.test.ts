@@ -24,8 +24,7 @@ import {
 } from "../src/bridge-log.ts";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
-import { readLedger } from "../src/ledger.ts";
-import { ledgerPath } from "../src/ledger.ts";
+import { ledgerPath, readLedger } from "../src/ledger.ts";
 import { addItem } from "../src/plan-store.ts";
 import { branchClash, launchShip } from "../src/ship.ts";
 import { parseToml } from "../src/toml.ts";

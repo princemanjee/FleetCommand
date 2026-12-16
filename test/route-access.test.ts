@@ -19,11 +19,11 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { createServer as createNet, connect, type Server } from "node:net";
+import { connect, createServer as createNet, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ENV, hardenDataFolder, parseEnv } from "../src/route-access.ts";
 import { checkHealth, resolveRoute, runRouteCommand } from "../src/route.ts";
+import { ENV, hardenDataFolder, parseEnv } from "../src/route-access.ts";
 import type { SecretBackend } from "../src/secret-store.ts";
 import { storeSecret } from "../src/secret-store.ts";
 

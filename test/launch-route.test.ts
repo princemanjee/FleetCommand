@@ -46,11 +46,11 @@ import {
   taskUsage,
 } from "../src/launch-route.ts";
 import { importPlan, type Plan } from "../src/plan-store.ts";
+import { providerKeySecretName } from "../src/providers.ts";
 import { runRouteCommand } from "../src/route.ts";
 import { keySecretName } from "../src/route-sync.ts";
 import type { SecretBackend } from "../src/secret-store.ts";
 import { storeSecret } from "../src/secret-store.ts";
-import { providerKeySecretName } from "../src/providers.ts";
 
 setDefaultTimeout(120_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-lroute-")));

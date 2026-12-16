@@ -23,7 +23,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { main } from "../src/cli.ts";
-import { holdForOwner, OWNER_HOLD_TEST_TIMEOUT_MS } from "../src/owner-wait.ts";
 import {
   FLEETCTL_FILE,
   findHerdrApp,
@@ -41,6 +40,7 @@ import {
   uiCopyPlan,
   uiPackageRoot,
 } from "../src/install.ts";
+import { holdForOwner, OWNER_HOLD_TEST_TIMEOUT_MS } from "../src/owner-wait.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
 import { findHc, startPrivateCore } from "./private-core.ts";
 import { spawnHerdrApp } from "./ui-app.ts";

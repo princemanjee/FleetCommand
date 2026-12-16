@@ -27,9 +27,9 @@ import {
 import { runInFleet } from "../src/fleets.ts";
 import type { HcTransport } from "../src/herdr/client.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
+import { checkText, MAX_ATTACHED_CHARS } from "../src/mailbox.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
 import { childrenOf, walk } from "../src/screen-check-host.ts";
-import { checkText, MAX_ATTACHED_CHARS } from "../src/mailbox.ts";
 import { chatNudgeText } from "../src/supervisor.ts";
 import { getVersion } from "../src/version.ts";
 import {

@@ -19,7 +19,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { inflateSync } from "node:zlib";
 import { main } from "../src/cli.ts";
-import { holdForOwner, OWNER_HOLD_TEST_TIMEOUT_MS } from "../src/owner-wait.ts";
 import {
   applyColorsToHerdr,
   BRIDGE_COLOR_THEMES,
@@ -33,6 +32,7 @@ import {
 } from "../src/colors.ts";
 import { ensureFleetHome, readFleetSettings } from "../src/fleet-home.ts";
 import { findHerdrApp, runInstallCommand } from "../src/install.ts";
+import { holdForOwner, OWNER_HOLD_TEST_TIMEOUT_MS } from "../src/owner-wait.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
 import {
   resetSharedStore,

@@ -30,7 +30,6 @@ import {
   validateBridgeLog,
   writeBridgeLog,
 } from "../src/bridge-log.ts";
-import { parseToml } from "../src/toml.ts";
 import {
   ackCaptainMessage,
   CAPTAIN_ACK_EVENT,
@@ -55,8 +54,9 @@ import type { HcSession } from "../src/herdr/transport.ts";
 import type { Terminal } from "../src/herdr/types.ts";
 import { listInbox } from "../src/inbox.ts";
 import { readLedger } from "../src/ledger.ts";
-import { addItem, findItem, readPlan, type Plan } from "../src/plan-store.ts";
+import { addItem, findItem, type Plan, readPlan } from "../src/plan-store.ts";
 import { launchShip } from "../src/ship.ts";
+import { parseToml } from "../src/toml.ts";
 import { findHc, type PrivateCore, startPrivateCore } from "./private-core.ts";
 
 setDefaultTimeout(120_000);

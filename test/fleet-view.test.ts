@@ -1430,7 +1430,8 @@ describe("fleet-view layout and mod", () => {
           },
           {
             id: "E1.T2",
-            title: "Staging token credentials",
+            // Outward work: a blocked task with only the fixed options is not listed (task P10.SS1.SH1.T74).
+            title: "Release staging token credentials",
             status: "blocked",
             blocked_reason: "Need staging token",
           },

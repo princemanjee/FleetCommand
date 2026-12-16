@@ -18,11 +18,12 @@
 // writing its content (options a model suggested, a docs publish's outcome) and every other machine takes it, so
 // two machines never rewrite one file back and forth.
 //
-// Auto-approve (owner's standing order, 7 Dec): a decision whose choice is the literal "Unblock it: carry on with
-// the recommended next step" (its options only the fixed three, Unblock it recommended) is answered with it when
-// it is held, inside fleetctl (`holdTask`), not by an outside cron job, in every repository. Never a decision
-// with real options, the docs update decision, or anything about publishing, merging a pull request, releasing
-// or sending (`autoApproveSkip`).
+// Auto-approve (owner's standing order, 7 Dec): a decision that offers only the generic fallback options, with
+// "Unblock it: carry on with the recommended next step" recommended (a blocked task's) or "Yes, go ahead"
+// recommended (a hold nobody gave options), is answered with the recommended one when it is held, inside fleetctl
+// (`holdTask`), and by the watcher when it was already open (src/auto-unblock.ts, task P10.SS1.SH1.T74). Never a
+// decision with real options, a question a document records, the docs update decision, or anything about
+// publishing, merging a pull request, releasing or sending (`autoApproveSkip`).
 import { spawn } from "node:child_process";
 import {
   existsSync,
@@ -41,12 +42,7 @@ import {
   type StoredOption,
 } from "./decision-options.ts";
 import { runGitHidden } from "./git-run.ts";
-import {
-  hasGitHubOrigin,
-  keepOutOfGit,
-  letIntoGit,
-  repoVisibility,
-} from "./repo-visibility.ts";
+import { stripBom } from "./paths.ts";
 import {
   answeringDecision,
   type Hold,
@@ -59,7 +55,12 @@ import {
   stampStatus,
   updatePlan,
 } from "./plan-store.ts";
-import { stripBom } from "./paths.ts";
+import {
+  hasGitHubOrigin,
+  keepOutOfGit,
+  letIntoGit,
+  repoVisibility,
+} from "./repo-visibility.ts";
 
 /** The folder of decision files at a repository's root; tracked by git, unlike `.fleet/`. */
 export const DECISIONS_DIR = ".fleet-decisions";
@@ -71,6 +72,9 @@ export const SHARED_DIRS = [DECISIONS_DIR, SHARED_PLAN_DIR] as const;
 export const UNBLOCK_TEXT =
   "Unblock it: carry on with the recommended next step";
 export const AUTO_WORDS =
+  "auto-approved: recommended route, owner order 7 Dec 07:45";
+/** The words automatic answers were recorded in before task P10.SS1.SH1.T74. */
+export const OLD_AUTO_WORDS =
   "Approved automatically: owner standing order (the recommended option is Unblock it)";
 /** The prompt of the decision held on a blocked plan task that has none. */
 export const BLOCKED_PROMPT = "Blocked in the plan";
@@ -224,14 +228,23 @@ export function autoApproveOn(): boolean {
   return !process.env.FLEETCTL_NO_AUTO_APPROVE;
 }
 
-/** The texts of the fixed options of a blocked task: Unblock it, keep it blocked, drop it. */
-const FIXED_TEXTS = new Set(fallbackOptions("task").map((o) => o.text));
+/** The texts of the generic fallback options: a blocked task's three and a bare hold's three. */
+const FIXED_TEXTS = new Set(
+  [...fallbackOptions("task"), ...fallbackOptions("hold")].map((o) => o.text),
+);
+const GO_AHEAD = fallbackOptions("hold")[0]?.text;
+
+/** The text of a decision's first recommended option, empty when none is. */
+export function recommendedText(options: StoredOption[]): string {
+  return normalizeOptions(options).find((o) => o.recommended)?.text ?? "";
+}
 
 /**
- * Why a decision is not approved automatically, or undefined when it is. It is approved only when its choice is
- * the literal Unblock it: every option is one of the fixed three (Unblock it, keep it blocked, drop it), the one
- * recommended is Unblock it, it is not the docs update decision, and neither its question nor the task it gates
- * is about publishing, a pull-request merge or other outward work. A decision with real options waits.
+ * Why a decision is not approved automatically, or undefined when it is. It is approved only when every option
+ * is a generic fallback one and the one recommended is Unblock it, or (on a hold nobody gave options, so every
+ * option is marked `fallback`) Yes, go ahead; it is not the docs update decision or a question a document
+ * records; and neither its question nor the task it gates is about publishing, a pull-request merge or other
+ * outward work. A decision with real options waits.
  */
 export function autoApproveSkip(
   hold: Pick<Hold, "options" | "prompt" | "source">,
@@ -239,11 +252,14 @@ export function autoApproveSkip(
 ): string | undefined {
   const all = normalizeOptions(hold.options);
   const rec = all.filter((o) => o.recommended);
-  if (rec.length !== 1 || rec[0]?.text !== UNBLOCK_TEXT)
+  const goAhead =
+    rec[0]?.text === GO_AHEAD && all.every((o) => o.fallback === true);
+  if (rec.length !== 1 || (rec[0]?.text !== UNBLOCK_TEXT && !goAhead))
     return "the recommended option is not Unblock it";
   if (all.some((o) => !FIXED_TEXTS.has(o.text))) return "it has real options";
   if (hold.source?.startsWith("docs-publish:"))
     return "it is the docs update decision";
+  if (hold.source !== undefined) return "a document records it as the owner's";
   if (OUTWARD.test(hold.prompt) || OUTWARD.test(originTitle))
     return "it is about outward work";
   return undefined;

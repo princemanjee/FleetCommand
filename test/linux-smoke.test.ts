@@ -9,8 +9,8 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { RELEASE_TARGETS } from "../scripts/release-targets.ts";
 import { NOT_TESTED, runLinuxSmoke } from "../scripts/linux-smoke.ts";
+import { RELEASE_TARGETS } from "../scripts/release-targets.ts";
 import { createHcClient } from "../src/herdr/client.ts";
 import { openSocketSession } from "../src/herdr/transport.ts";
 

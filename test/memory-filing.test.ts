@@ -4,21 +4,21 @@
 //   bun test test/memory-filing.test.ts
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { createServer, type Server } from "node:http";
 import {
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getBerth } from "../src/berth.ts";
-import { commission } from "../src/commission.ts";
-import { answerHold, holdTask } from "../src/hold.ts";
-import { runHoldCommand } from "../src/hold.ts";
 import { main } from "../src/cli.ts";
+import { commission } from "../src/commission.ts";
+import { answerHold, holdTask, runHoldCommand } from "../src/hold.ts";
 import { designate, localSector, startHub } from "../src/memory-alpha.ts";
 import {
   fileDecision,
@@ -27,10 +27,9 @@ import {
   reportFiler,
   searchStarSector,
 } from "../src/memory-filing.ts";
-import { type Plan, importPlan, readPlan } from "../src/plan-store.ts";
+import { importPlan, type Plan, readPlan } from "../src/plan-store.ts";
 import { report } from "../src/report.ts";
 import { teardownTask } from "../src/teardown.ts";
-import { readFileSync } from "node:fs";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-fil-")));
 afterAll(() => rmSync(base, { recursive: true, force: true }));

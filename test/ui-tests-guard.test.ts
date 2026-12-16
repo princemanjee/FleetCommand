@@ -5,17 +5,17 @@
 // (2) any test that does launch it must close every window it opened even on failure/timeout;
 // (3) a guard test that fails if a plain bun run check would start herdr-app.
 import { describe, expect, it } from "bun:test";
-import { Glob } from "bun";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { Glob } from "bun";
 import {
   herdrPidsBefore,
   liveHerdrPids,
   ourSpawnedHerdrPids,
 } from "./preload.ts";
 import {
-  closeHerdrApp,
   closeAllHerdrApps,
+  closeHerdrApp,
   isUiTest,
   spawnHerdrApp,
 } from "./ui-app.ts";
@@ -85,7 +85,7 @@ describe("guard: test runs never start real herdr-app without FLEET_UI_TESTS=1",
 
   it("closeHerdrApp terminates spawned app instances cleanly", () => {
     // Test that the helper tracks and cleans up instances
-    let closed = false;
+    const closed = false;
     const fakeChild: any = {
       pid: 99999999, // non-existent PID
       unref: () => {},

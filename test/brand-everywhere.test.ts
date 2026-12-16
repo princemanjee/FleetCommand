@@ -1,8 +1,9 @@
 // Task P4.SS1.SH1.T2: the same name (FleetCommand) and the same insignia on Windows, the Mac and
 // Linux desktops, kept after every Herdr update. Everything runs on stand-in bundles, launchers,
 // program files and temporary folders; the real Herdr app is never touched and no window opens.
-import { spawn, spawnSync } from "node:child_process";
+
 import { afterAll, describe, expect, it } from "bun:test";
+import { spawn, spawnSync } from "node:child_process";
 import {
   copyFileSync,
   existsSync,

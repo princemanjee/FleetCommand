@@ -18,9 +18,9 @@ import { fileURLToPath } from "node:url";
 import { FLEETCTL_FILE } from "../src/install.ts";
 import type { Platform } from "../src/paths.ts";
 import {
+  appendToPathScript,
   parseUpgradeArgs,
   placeProgram,
-  appendToPathScript,
   runPowerShellWithFolder,
   runUpgradeCommand,
   UPGRADE_USAGE,

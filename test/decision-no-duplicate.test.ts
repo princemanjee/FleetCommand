@@ -41,7 +41,8 @@ const task = (n: number, status: "blocked" | "review" | "doing") => ({
   id: id(n),
   level: "task" as const,
   parent: "P1.SS1.SH1",
-  title: `Task ${n}`,
+  // Outward work: only then is a row with the fixed options listed (task P10.SS1.SH1.T74).
+  title: `Release task ${n}`,
   status,
   desc: `description ${n}`,
   ref: n,
@@ -150,7 +151,6 @@ const shown = async (projects: unknown[]) => {
   const gs = mod.build(projects);
   return {
     plan: gs.flatMap((g: Mod) => g.plan.map((it: Mod) => String(it.x.id))),
-    review: gs.flatMap((g: Mod) => g.review.map((it: Mod) => String(it.x.id))),
     open: gs.flatMap((g: Mod) =>
       g.items.filter((d: Mod) => !d.answer).map((d: Mod) => String(d.key)),
     ),
@@ -159,12 +159,8 @@ const shown = async (projects: unknown[]) => {
 const planRowOf = async (n: number) => {
   await mod.loadDecisions(true);
   const all = mod.build([projectOf(items())]);
-  const g = all.find(
-    (x: Mod) =>
-      x.plan.some((it: Mod) => it.x.id === id(n)) ||
-      x.review.some((it: Mod) => it.x.id === id(n)),
-  );
-  const it = [...g.plan, ...g.review].find((x: Mod) => x.x.id === id(n));
+  const g = all.find((x: Mod) => x.plan.some((it: Mod) => it.x.id === id(n)));
+  const it = g.plan.find((x: Mod) => x.x.id === id(n));
   return mod.planDecision(g, it, undefined);
 };
 const expectDecidedOnce = async (n: number) => {
@@ -174,7 +170,6 @@ const expectDecidedOnce = async (n: number) => {
   const stale = await shown([before]);
   for (const s of [fresh, stale]) {
     expect(s.plan).not.toContain(id(n));
-    expect(s.review).not.toContain(id(n));
     expect(s.open.filter((k: string) => k.startsWith(`${id(n)}.`))).toEqual([]);
   }
 };
@@ -197,10 +192,8 @@ describe("deciding on the Decisions page: one record, the task released, the row
     await expectDecidedOnce(2);
   });
 
-  test("a Review row: decided once, the row goes, no second hold", async () => {
-    const d = await planRowOf(3);
-    expect(await mod.saveDecision(d, d.options[0].text, "")).toBeNull();
-    await expectDecidedOnce(3);
+  test("a task in review has no row to decide", async () => {
+    expect((await shown([projectOf(items())])).plan).not.toContain(id(3));
   });
 
   test("a held decision row (the fixed fallback), decided with an option and with own words", async () => {

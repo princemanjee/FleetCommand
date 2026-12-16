@@ -6,8 +6,8 @@
 // herdr-app program. The same command on macOS and Windows:
 // bun test --timeout 180000 test/dev-gate3.test.ts
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { main } from "../src/cli.ts";
 import { findHerdrApp } from "../dev/dev-gate3.ts";
+import { main } from "../src/cli.ts";
 
 setDefaultTimeout(180_000);
 

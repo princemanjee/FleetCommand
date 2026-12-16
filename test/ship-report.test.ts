@@ -24,13 +24,13 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type ShipClass, closeAgent, launchAgent } from "../src/adapters.ts";
+import { closeAgent, launchAgent, type ShipClass } from "../src/adapters.ts";
 import { getBerth } from "../src/berth.ts";
 import { readBridgeLog, writeBridgeLog } from "../src/bridge-log.ts";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { createHcClient } from "../src/herdr/client.ts";
-import { readLedger, ledgerPath, makeRecord } from "../src/ledger.ts";
+import { ledgerPath, makeRecord, readLedger } from "../src/ledger.ts";
 import { addItem } from "../src/plan-store.ts";
 import { launchShip } from "../src/ship.ts";
 import {

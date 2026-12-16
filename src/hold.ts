@@ -28,9 +28,9 @@ import {
   type DecisionFileOptions,
   fileOnlyDecisions,
   readDecisionFiles,
+  recommendedText,
   recordDecision,
   syncDecisions,
-  UNBLOCK_TEXT,
 } from "./decision-files.ts";
 import {
   type DecisionOption,
@@ -153,7 +153,11 @@ export async function holdTask(
   )
     return answerHold(
       root,
-      { id: item.id, option: UNBLOCK_TEXT, words: AUTO_WORDS },
+      {
+        id: item.id,
+        option: recommendedText(input.options),
+        words: AUTO_WORDS,
+      },
       o,
     );
   await recordDecision(root, item.id, o);

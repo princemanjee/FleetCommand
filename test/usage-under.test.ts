@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isUnder, buildUsage } from "../src/usage.ts";
+import { buildUsage, isUnder } from "../src/usage.ts";
 
 let dir: string;
 const ts = new Date().toISOString();

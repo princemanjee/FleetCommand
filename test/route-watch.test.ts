@@ -18,7 +18,7 @@ import { getBerth } from "../src/berth.ts";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { listInbox } from "../src/inbox.ts";
-import { readLedger, ledgerPath } from "../src/ledger.ts";
+import { ledgerPath, readLedger } from "../src/ledger.ts";
 import { addItem } from "../src/plan-store.ts";
 import { runRouteCommand } from "../src/route.ts";
 import { launchShip } from "../src/ship.ts";

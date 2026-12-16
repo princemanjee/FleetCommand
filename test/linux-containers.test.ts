@@ -5,15 +5,15 @@ import { afterAll, describe, expect, test } from "bun:test";
 import {
   existsSync,
   mkdirSync,
-  rmSync,
   readdirSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import {
-  type Container,
   CONTAINERS,
+  type Container,
   collectPublicKeys,
   type Deps,
   linuxStateDir,

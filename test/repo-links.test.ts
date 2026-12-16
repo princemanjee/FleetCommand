@@ -10,8 +10,8 @@ import {
   checkSiteLinks,
   idsOf,
   isGeneratedSitePage,
-  SITE_PAGES,
   linksOf,
+  SITE_PAGES,
 } from "../scripts/check-links.ts";
 import {
   findManuals,

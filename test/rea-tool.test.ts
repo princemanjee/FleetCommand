@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runAssimilationCommand } from "../src/assimilation-cli.ts";
 import { renderBrief } from "../src/brief.ts";
-import { reaLines, reaStatus, type Runner } from "../src/rea.ts";
+import { type Runner, reaLines, reaStatus } from "../src/rea.ts";
 import {
   classifyArtifact,
   findReaTool,

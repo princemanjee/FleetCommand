@@ -2,9 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import {
+  countTurns,
+  measureZeroToken,
+  runZeroTokenCommand,
+} from "../dev/zero-token.ts";
 import { findShipClass } from "../src/adapters.ts";
-import { runZeroTokenCommand } from "../dev/zero-token.ts";
-import { countTurns, measureZeroToken } from "../dev/zero-token.ts";
 
 function setup() {
   const home = mkdtempSync(join(tmpdir(), "fc-zt-"));
