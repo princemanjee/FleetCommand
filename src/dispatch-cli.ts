@@ -1,10 +1,11 @@
 // `fleetctl dispatch <task>` (plan task 45) from the command line. It reaches the core the
 // way `fleetctl agent` does (directly or through `hc connect`, session from HC_SESSION)
 // and never starts one. Standard library only.
-import { makeRouting } from "./launch-route.ts";
+
 import { AdapterError, findShipClass } from "./adapters.ts";
 import { BRIEF_KINDS, type BriefKind } from "./brief.ts";
 import { CharterError, loadCharter } from "./charter.ts";
+import type { DispatchDeps } from "./dispatch.ts";
 import {
   DispatchError,
   dispatchTask,
@@ -18,14 +19,15 @@ import {
   HcCoreNotRunningError,
   type HcSession,
 } from "./herdr/transport.ts";
+import { makeRouting } from "./launch-route.ts";
 import { commanderGate } from "./local-models.ts";
 import { routeFromFlags } from "./local-route.ts";
+import { type HomePullResult, pullFromHome } from "./plan-home.ts";
+import { findRepoRoot, PlanError } from "./plan-store.ts";
 import {
   LOCAL_ROUTE_HARNESS,
   providerRouteProblem,
 } from "./provider-routes.ts";
-import type { DispatchDeps } from "./dispatch.ts";
-import { findRepoRoot, PlanError } from "./plan-store.ts";
 
 export const DISPATCH_USAGE = `Usage: fleetctl dispatch <task> [--kind build|scout] [--class C] [--model M] [--repo DIR | --root DIR] [--ready-timeout SECONDS] [--no-window] [--json]
        fleetctl dispatch <task> --local [--local-model M] [--local-server URL] [--local-key SECRET] [--local-on SECTOR] [--local-program PATH]`;
@@ -45,6 +47,24 @@ export interface DispatchCommandOptions {
   local?: DispatchDeps["local"];
   /** Test hooks for the Berth sandbox: the fleet home read and the boundary. */
   sandbox?: DispatchDeps["sandbox"];
+  /** Merges the project's plan with the plan home's first (task P10.SS1.SH1.T97); tests pass a stand-in. */
+  homePull?: (root: string) => Promise<HomePullResult>;
+}
+
+/** The plan home's plan into this machine's copy before dispatch reads the Task; a timeout or failure is said. */
+async function pullHome(
+  repoArg: string,
+  o: DispatchCommandOptions,
+): Promise<void> {
+  let root: string;
+  try {
+    root = findRepoRoot(repoArg, { home: o.home });
+  } catch {
+    return; // dispatch itself says what is wrong with the folder
+  }
+  const r = await (o.homePull ?? ((x) => pullFromHome(x)))(root);
+  if (r.state === "timed-out" || r.state === "failed")
+    o.err(`fleetctl dispatch: ${r.line}`);
 }
 
 const VALUE_FLAGS = new Set([
@@ -156,6 +176,8 @@ export async function runDispatchCommand(
         .default_class;
     }
     const shipClass = findShipClass(className);
+    // Not the plan home: the Task may have been made there a moment ago (task P10.SS1.SH1.T97).
+    await pullHome(repoArg, o);
     session = await (o.connect ?? connectHc)(o.connectOptions);
     const client = createHcClient(session);
     await client.hello();
