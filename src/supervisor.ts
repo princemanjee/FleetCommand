@@ -1332,7 +1332,7 @@ export async function runSupervisorPass(
           [LABEL_AGENT]: ra.name,
           [LABEL_SPACEDOCK]: dock.name,
           [LABEL_HERDR_SPACE]: dock.name,
-          [LABEL_HERDR_TAB]: ra.name,
+          [LABEL_HERDR_TAB]: herdrTabOf(dock.name, ra.name),
         },
         openTasks: [],
         ask,

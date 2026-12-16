@@ -45,14 +45,17 @@ export function agentFacts(ws, p, a) {
   const lastEv = [...(ws.events ?? [])].reverse().find((e) => e.from === a.name);
   const lastT = Math.max(items[0]?.t ?? 0, lastEv ? new Date(lastEv.ts).getTime() || 0 : 0);
   const tk = actTokens(p.slug, a.name);
-  // Model: the newest session's, else the agent's most used one.
+  // Model: what dispatch recorded first (right for remote agents too), else the newest session's or most used one.
+  const tags = agentTags(a, live);
   const sess = items.find((x) => x.s && x.s !== "hp");
-  const model = (sess && actSession(p.slug, sess.s)?.model) || Object.entries(tk.models).sort((x, y) => sum4(y[1]) - sum4(x[1]))[0]?.[0] || "";
+  const sessModel = (sess && actSession(p.slug, sess.s)?.model) || Object.entries(tk.models).sort((x, y) => sum4(y[1]) - sum4(x[1]))[0]?.[0] || "";
+  const tagModel = tags?.model && tags.model !== "default model" ? tags.model : "";
+  const model = tagModel || sessModel;
   // A running terminal is on one machine whatever the spacedock lists (plan task 159).
   const { machines, allMachines } = agentMachines(a, p);
   return {
     a, live, cur, now: now && !now.done ? now : null, lastT, model, risk: riskOf(a),
-    engine: a.term ? toolName(a.term.app ?? a.class) : ENGINES[a.app]?.name ?? (a.herdr ? a.role || a.app : "Claude Code"),
+    engine: tags?.harness ?? (a.term ? toolName(a.term.app ?? a.class) : ENGINES[a.app]?.name ?? (a.herdr ? a.role || a.app : "Claude Code")),
     status: live ? (live.starting ? "Starting" : STATUS_EN[live.status] ?? live.status) : "Stopped",
     statusRank: live ? STATUS_RANK[live.status] ?? 4 : 5,
     tok7: sum4(tk.d7), machines, allMachines,
@@ -303,7 +306,7 @@ function row(ws, t, p, f, cols, on, toggle) {
     switch (c[0]) {
       // Two lines: the name keeps the column's width, its machine, harness and model tags sit under it.
       case "name": return h_flex().gap(T.sp.md).items_center().min_w(0)
-        .child(agentAvatar(t, a.name, f.live, 18))
+        .child(agentAvatar(t, a.name, f.live, 18, p.slug))
         .child(v_flex().flex_1().min_w(0).gap(1)
           .child(h_flex().gap(T.sp.md).items_center().min_w(0)
         .child(div().flex_shrink_1().min_w(0).truncate().text_size(T.text.sm).font_medium().child(a.name))
@@ -375,7 +378,7 @@ export function agentsSummary(ws, t, p) {
           .rounded(T.r.ctrl).border_1().border_color(t.border).cursor_pointer().hover((s) => s.bg(t.hover))
           .tooltip(`${f.status}${f.task ? " · " + f.task : ""}`)
           .on_click((_e, cx) => { openAgentPage(p.slug, f.a.name, "projects"); cx.notify(); })
-          .child(agentAvatar(t, f.a.name, f.live, 16)).child(div().text_size(T.text.sm).child(f.a.name)).child(machineChip(t, agentMachine(p, f.a, f.live))).child(tagChips(t, agentTags(f.a, f.live), { compact: true }))
+          .child(agentAvatar(t, f.a.name, f.live, 16, p.slug)).child(div().text_size(T.text.sm).child(f.a.name)).child(machineChip(t, agentMachine(p, f.a, f.live))).child(tagChips(t, agentTags(f.a, f.live), { compact: true }))
           .when(f.a.name === leadOf(p), (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child("lead"))),
         { key: `a:${f.a.name}`, open: () => openAgentPage(p.slug, f.a.name, "projects"), ref: { kind: "agent", slug: p.slug, name: f.a.name } }))))
       .children(waiting.map((f) => h_flex().id(`mp-ag-wait-${f.a.name}`).h(T.h.rowDense).mx(T.sp.md).px(T.sp.sm).gap(T.sp.md).items_center().rounded(T.r.ctrl)

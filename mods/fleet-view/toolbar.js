@@ -9,7 +9,7 @@ import {
   MOD, machineAddress, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, loadSecrets, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
   pill, tabsBar, measure, vmStats, vmHealth, openSsh, connectVm, installKey, OK, WARN, icon, clear, hp, toast, isLocalFleet,
   say, isEngineProject, projectKind, demo, showFirstMate, talkToFirstMate, firstMates, tourSizes,
-  terminalButton, activeSpace, engineHas, leadTerminal, openSettings, selectTab, } from "./lib.js";
+  terminalButton, activeSpace, engineHas, leadTerminal, openSettings, selectTab, tabsShown } from "./lib.js";
 import { openForm } from "./form.js";
 import { assimilationsHeader, openAssimilations } from "./assimilationsview.js";
 import { bugsHeader } from "./bugsview.js";
@@ -551,7 +551,7 @@ export class Tabs {
   render() {
     const t = theme();
     const sp = spaces().find((s) => s.active);
-    const tabs = sp?.tabs ?? [];
+    const tabs = tabsShown(sp);
     const item = (c) => h_flex().id(`mp-tab-${c.id}`).flex_none().h(28).px(12).gap(6).rounded(T.r.panel).items_center().cursor_pointer()
       .text_size(T.text.sm).bg(c.active ? t.surface : clear).text_color(c.active ? t.foreground : t.muted)
       .when(c.active, (el) => el.border_1().border_color(t.border))
