@@ -188,7 +188,7 @@ async function projectActions({ slug }) {
       { id: "rename", title: "Rename", icon: "pencil", sub: "and description", go: () => openForm("project-edit", { project: slug, name: p.name, desc: p.desc ?? "" }) },
       { id: "rm", title: "Delete", icon: "x", danger: true, sub: "removed from the fleet", go: async () => {
         if (!(await change(["project", "rm"], { p: slug, confirm: slug }, `Deleted ${p.name}`)) || demo()) return;
-        const sp = projectSpace({ name: p.name });
+        const sp = projectSpace({ name: p.name, fleet: p.fleet });
         if (sp) run("space.close", { id: sp.id, confirmed: true });
         const rest = (await listProjects()).filter((x) => x.slug !== slug && !x.loose);
         selectProject(rest[0]?.slug ?? null, "overview", { keepSpace: true });

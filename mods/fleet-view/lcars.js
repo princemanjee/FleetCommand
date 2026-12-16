@@ -10,7 +10,7 @@ import {
   openOverlay, closeOverlay, home, readTextFile, shared, setShared, checking,
 } from "herdr";
 import { ensureHistory, ensureSpend, moneyLine } from "./spendview.js";
-import { MOD, icon, hostOs, openPath, openSettings, showCenter, isCurrentBuild, repeat, listAllProjects, shipCounts, selectTab } from "./lib.js";
+import { MOD, icon, hostOs, openPath, openSettings, showCenter, isCurrentBuild, repeat, listAllProjects, shipCounts, selectTab, tabsShown } from "./lib.js";
 
 export const LAYOUT_STANDARD = "fleet-view";
 export const LAYOUT_LCARS = "fleet-view-lcars";
@@ -322,7 +322,7 @@ class LcarsPart {
     };
     return h_flex().id("lcars-tab-bar").size_full().bg(C.black).font_family(FONT).gap(GAP + 2).items_center().overflow_x_scrollbar()
       .on_mouse_down("right", onRight(globalMenu))
-      .children((space?.tabs ?? []).filter((t) => !t.settled).map(pill))
+      .children(tabsShown(space).filter((t) => !t.settled).map(pill))
       .child(h_flex().id("lcars-tab-new").h_full().flex_none().px(14).rounded(15).bg(C.gray).items_center()
         .text_color(C.black).text_size(22).font_weight(700).cursor_pointer().hover((st) => st.bg(C.violet))
         .on_click(() => newMenu()).on_mouse_down("right", onRight(newMenu)).child("+"));

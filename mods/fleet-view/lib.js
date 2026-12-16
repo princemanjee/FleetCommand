@@ -420,7 +420,9 @@ export const openDashboard = () => setShared("mp.view", { kind: "dashboard" });
 // Command palette (Ctrl+K; again closes). Lazy import: palette.js imports this file.
 export const openPalette = () => import("./palette.js").then((m) => m.openPaletteToggle());
 // An agent that needs you: live "blocked" or an open question/approval (attention.js publishes mp.waiting).
-export const isWaiting = (name, live) => live?.status === "blocked" || (shared("mp.waiting") ?? []).some((w) => w.name === name);
+// `slug`: the agent's repo. Two repos' Commanders share a name when their tasks share an id (task P10.SS1.SH1.T73),
+// so a wait recorded in another repo is not this agent's.
+export const isWaiting = (name, live, slug = null) => live?.status === "blocked" || (shared("mp.waiting") ?? []).some((w) => w.name === name && (slug == null || w.slug == null || w.slug === slug));
 export function showCenter(child) {
   run("layout.select", { stack: "mp-center", child });
   setShared("mp.center", child);
@@ -1559,7 +1561,7 @@ export function shipCounts(projects, { tasksKnown = true } = {}) {
     const live = liveAgent(p, a.name);
     let s = shipState(p, a, live).state;
     // A Commander stopped at a prompt/question (isWaiting) needs attention even before tasks load (P1.SS2.SH1.T18).
-    if (!tasksKnown && a.commander && s === "waiting" && !isWaiting(a.name, live)) s = "review";
+    if (!tasksKnown && a.commander && s === "waiting" && !isWaiting(a.name, live, p.slug)) s = "review";
     by[s] = (by[s] ?? 0) + 1;
   }
   return by;
@@ -1637,7 +1639,7 @@ export function shipState(p, a, live) {
   if (live?.status === "working") return { state: "working", why: "its terminal is working now" };
   if (blk) return { state: "blocked", why: `${T(blk)} is blocked: ${blk.blocked_reason || "waits on your decision"}` };
   if (live) {
-    if (isWaiting(a.name, live)) return { state: "waiting", why: "it stopped at a question, prompt or approval" };
+    if (isWaiting(a.name, live, p?.slug)) return { state: "waiting", why: "it stopped at a question, prompt or approval" };
     // A firstmate worker takes its orders from firstmate, not from the owner. Live and not working:
     //   its task in progress   -> working (its turn ended while the task runs, e.g. a long command)
     //   its task finished      -> Spacedock, naming the task (the terminal stays open until the work is landed)
@@ -1914,7 +1916,8 @@ export function liveIndex() {
     for (const a of list) {
       const all = byAddr.get(a.address); if (all) all.push(a); else byAddr.set(a.address, [a]);
       first(sub(byTab, a.space), a.tab_name || String(a.tab_index ?? a.address), a);
-      first(sub(byName, a.space_name), a.tab_name, a);
+      const named = sub(byName, a.space_name), same = named.get(a.tab_name);
+      if (same) same.push(a); else named.set(a.tab_name, [a]);
     }
     return { byAddr, byTab, byName };
   });
@@ -1930,7 +1933,7 @@ export function liveIndex() {
   });
   const sp = once(() => spaces(), (list) => {
     const byId = new Map(), byName = new Map();
-    for (const s of list) { first(byId, s.id, s); first(byName, s.name, s); }
+    for (const s of list) { first(byId, s.id, s); const l = byName.get(s.name); if (l) l.push(s); else byName.set(s.name, [s]); }
     return { byId, byName };
   });
   const pn = once(() => panes(), (list) => {
@@ -1942,12 +1945,16 @@ export function liveIndex() {
     agentsAt: (addr) => ag().byAddr.get(addr) ?? [],
     agentAt: (addr) => ag().byAddr.get(addr)?.[0],
     agentInTab: (space, tab) => ag().byTab.get(space)?.get(tab),
-    agentInNamedTab: (spaceName, tabName) => ag().byName.get(spaceName)?.get(tabName),
+    // A space name is not one space: the PC's GambitFighters and the Mac's are two. `mach`: null is this computer.
+    agentInNamedTab: (spaceName, tabName, mach) => ag().byName.get(spaceName)?.get(tabName)?.find((a) => {
+      const addr = String(a.address ?? ""), s = sp().byId.get(a.space);
+      return (s ? s.machine ?? null : addr.includes("/") ? addr.split("/")[0] : null) === mach;
+    }),
     terminalsListed: () => tm().list,
     terminalAt: (addr) => tm().byAddr.get(String(addr)),
     terminalsOn: (mach) => tm().machines.has(mach),
     spaceById: (id) => sp().byId.get(id),
-    spaceNamed: (name) => sp().byName.get(name),
+    spaceNamed: (name, mach) => sp().byName.get(name)?.find((s) => (s.machine ?? null) === mach),
     paneInTab: (tab) => pn().byTab.get(tab),
   };
 }
@@ -2626,13 +2633,13 @@ export function liveAgent(project, name, ix = liveIndex()) {
         name: x.name ?? known.name, app: x.agent ?? null, remote: addr.includes("/"), machine: addr.includes("/") ? addr.split("/")[0] : null, starting: !x.status };
     }
   }
-  const own = ix.agentInNamedTab(project.name, name);
+  const own = ix.agentInNamedTab(project.name, name, projectMachine(project));
   if (own) return own;
   // An agent started from the New Agent form with no prompt waits at its prompt and has reported no status yet, so
   // agents() does not list it and it was drawn stopped ("no terminal") while its terminal ran. Its named tab in the
   // spacedock's space still holds the terminal: live, idle.
   try {
-    const sp = ix.spaceNamed(project.name);
+    const sp = ix.spaceNamed(project.name, projectMachine(project));
     const tab = arr(sp?.tabs).find((x) => x.named && x.name === name);
     const pane = tab ? ix.paneInTab(tab.id) : null;
     if (pane) {
@@ -3263,7 +3270,14 @@ export function selectTab(tab) {
   run("tab.select", { id: tab.id });
   return true;
 }
-export const projectSpace = (project) => (project?.fm ? spaces().find((s) => s.id === (project.agents ?? []).map((x) => liveAgent(project, x.name)).find((l) => l?.space)?.space) : project?.herdr ? spaces().find((s) => s.id === project.space) : spaces().find((s) => s.named && s.name === project?.name)) ?? null;
+// The machine a spacedock's terminals run on, as the window's spaces name it: null is this computer.
+const projectMachine = (project) => (isLocalFleet(project?.fleet) ? null : String(project.fleet));
+// A spacedock's space is the one of its name on its own machine, never another machine's (task P10.SS1.SH1.T73).
+export const projectSpace = (project) => (project?.fm ? spaces().find((s) => s.id === (project.agents ?? []).map((x) => liveAgent(project, x.name)).find((l) => l?.space)?.space) : project?.herdr ? spaces().find((s) => s.id === project.space) : spaces().find((s) => s.named && s.name === project?.name && (s.machine ?? null) === projectMachine(project))) ?? null;
+// The tabs a space's tab row shows. A tab whose id is a bare task id was made before task P2.SS1.SH1.T74 put the
+// repo in it, by whichever repo had that id first; once its terminal has ended it is no repo's task and is left out.
+const BARE_TASK_TAB = /^(?:[^/:]+\/)?P\d+(?:\.[A-Z]+\d+)+$/;
+export const tabsShown = (space) => arr(space?.tabs).filter((tab) => !BARE_TASK_TAB.test(String(tab.id ?? "")) || tabHasTerminal(tab));
 export function openProjectSpace(project) {
   const sp = projectSpace(project);
   if (sp) run("space.select", { id: sp.id });
@@ -3397,9 +3411,9 @@ export const statusColor = (t, s) => (s === "working" ? OK : s === "blocked" ? W
 
 // Waiting for you: a thin amber ring 2 px outside the avatar.
 export const waitRing = (size, on = true) => (el) => on ? el.child(div().absolute().top(-3).left(-3).size(size + 6).rounded_full().border_color(WARN).when(size >= 24, (d) => d.border_2()).when(size < 24, (d) => d.border_1())) : el;
-export function agentAvatar(t, name, live, size = 28) {
+export function agentAvatar(t, name, live, size = 28, slug = null) {
   return div().relative().flex_none()
-    .map(waitRing(size, isWaiting(name, live)))
+    .map(waitRing(size, isWaiting(name, live, slug)))
     .child(h_flex().size(size).rounded_full().items_center().justify_center().bg(colorFor(`agent:${name}`))
       .border_1().border_color("#ffffff1f")
       .child(svg(icon("bot")).size(Math.round(size * 0.55)).text_color("#ffffff")))

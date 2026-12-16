@@ -16,7 +16,7 @@ import {
 const notHere = (what) => toast(`${what}: firstmate's to change`, "This task is in firstmate's plan; the engine cannot change it. Ask firstmate in its space, or answer it under Decisions.", "info");
 import { openForm } from "./form.js";
 import { isReviewable, reviewButton, reviewPanel, worktreeDiff, wtLoad, wtState } from "./review.js";
-import { RIGHT, isCollapsed } from "./toolbar.js";
+import { RIGHT, isCollapsed, chatHidden } from "./toolbar.js";
 import { relTime, relShort, skeleton } from "./ide.js";
 
 const COLS = ["backlog", "todo", "doing", "review", "blocked", "done"];
@@ -26,7 +26,10 @@ const TABS = ["overview", "chat", "changes", "terminal"];
 export function openTaskPanel(slug, id, tab) {
   if (!slug || id == null) return;
   setShared("mp.taskPanel", { slug, id, at: Date.now(), ...(TABS.includes(tab) ? { tab } : {}) });
-  if (isCollapsed(RIGHT)) { run("layout.resize", { id: RIGHT.id, px: RIGHT.open }); setShared(RIGHT.key, false); }
+  // A hidden column draws nothing at all, so the click on the task looked dead (task P10.SS1.SH1.T73).
+  const hidden = chatHidden();
+  if (hidden) { setShared("mp.chatHidden", false); run("layout.show", { id: RIGHT.id }); }
+  if (hidden || isCollapsed(RIGHT)) { run("layout.resize", { id: RIGHT.id, px: RIGHT.open }); setShared(RIGHT.key, false); }
 }
 export const closeTaskPanel = () => setShared("mp.taskPanel", null);
 export const taskPanelOpen = (slug, id) => { const tp = shared("mp.taskPanel"); return Boolean(tp) && tp.slug === slug && String(tp.id) === String(id); };
@@ -305,7 +308,7 @@ function overviewTab(host, t, p, x, w, live, prioDd, act) {
           .child(x.evidence ? String(x.evidence) : "None given yet: ask the agent what it ran.")))))
     .child(v_flex()
       .child(section("Details"))
-      .child(row(x.kind === "epic" ? "Lead" : "Agent", h_flex().px(6).gap(6).items_center().child(agentAvatar(t, x.agent ?? "?", live, 18)).child(div().min_w(0).truncate().text_size(T.text.sm).child(x.agent ?? "Unassigned"))))
+      .child(row(x.kind === "epic" ? "Lead" : "Agent", h_flex().px(6).gap(6).items_center().child(agentAvatar(t, x.agent ?? "?", live, 18, p.slug)).child(div().min_w(0).truncate().text_size(T.text.sm).child(x.agent ?? "Unassigned"))))
       .when(x.epic != null && x.epic !== "", (el) => el.child(row("Epic", h_flex().py(2).child(chip(x.epic, p.tasks.find((z) => String(z.id) === String(x.epic)))))))
       .child(row("Priority", h_flex().child(prioDd)))
       .child(row("Machine", x.machine ? h_flex().px(6).gap(6).items_center().child(tile(x.machine, { kind: "vm", size: 16 })).child(div().min_w(0).truncate().text_size(T.text.sm).child(x.machine)) : val("—", t.dim)))
@@ -417,7 +420,7 @@ function chatTab(host, t, p, x, items) {
     return h_flex().id(`mp-tp-ev-${i}`).pt(grouped ? 0 : T.sp.md).gap(T.sp.md).items_start()
       .child(grouped ? div().w(20).flex_none() : mine
         ? h_flex().flex_none().size(20).rounded_full().bg(t.accent).items_center().justify_center().text_size(T.text.xs).text_color(t.accent_foreground).child("Y")
-        : div().flex_none().child(agentAvatar(t, it.from ?? "?", liveAgent(p, it.from), 20)))
+        : div().flex_none().child(agentAvatar(t, it.from ?? "?", liveAgent(p, it.from), 20, p.slug)))
       .child(v_flex().flex_1().min_w(0).gap(2)
         .when(!grouped, (el) => el.child(h_flex().gap(6).items_center()
           .child(div().text_size(T.text.sm).font_semibold().child(who(it.from)))
@@ -507,7 +510,7 @@ function terminalTab(host, t, p, x, w, live, events) {
   const liveWt = Boolean(w) && !w.pruned && Boolean(w.path);
   return v_flex().gap(12)
     .child(h_flex().h(T.h.rowTall).gap(8).items_center()
-      .child(agentAvatar(t, x.agent ?? "?", live, 24))
+      .child(agentAvatar(t, x.agent ?? "?", live, 24, p.slug))
       .child(v_flex().flex_1().min_w(0)
         .child(div().min_w(0).truncate().text_size(T.text.sm).font_medium().child(who && who !== x.agent ? `${x.agent} · ${who}` : x.agent ?? "Unassigned"))
         .child(h_flex().gap(6).items_center().text_size(T.text.xs).text_color(statusColor(t, st))

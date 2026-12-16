@@ -1993,6 +1993,18 @@ Steps in order:
 6. **Sign-in checklist**: never signs in or stores keys; prints the manual sign-in commands (`gh`, `claude`, `codex`, `opencode`, `agy`) and verification steps (`fleetctl doctor`, `fleetctl hq`).
 
 `-DryRun` / `--dry-run` (or `FLEET_DRY_RUN=1`) prints every step in order and changes nothing. The check is `bun test test/installers.test.ts` (syntax parse, control-character scan, isolated stand-in-tool dry runs for bare PC, release download, re-run skips, `install.cmd` local + local-HTTP fallback, `irm | iex` scope isolation, and `new-machine.ps1` forwarding). The OpenSSH step's check is `bun test test/openssh-server.test.ts`: it pins that `install.ps1` and the sandbox script hold the same function, then runs it under PowerShell with every cmdlet and program mocked (`Get-Service`, the DISM cmdlets, `dism.exe`, `winget`, `Start-Sleep`, the service and firewall cmdlets), one test per route: already running, one name out of two capabilities, cmdlets failing to load, dism.exe's 3010, Features on Demand blocked then winget, every route failing, waiting for the service, a service that will not start, and the firewall rule. Those run wherever `powershell.exe` (a PC) or `pwsh` is on PATH and are skipped elsewhere.
+## Repo and machine in the window's lookups (task P10.SS1.SH1.T73)
+
+What task P2.SS1.SH1.T74 (below) left keyed by a name or an id alone:
+
+- **A space is a name and a machine.** The PC's window holds `GambitFighters` and `macstudios-mac-studio/GambitFighters`, both named GambitFighters. `projectSpace` and `liveAgent`'s by-name fallbacks (`agentInNamedTab`, `spaceNamed`) in `mods/fleet-view/lib.js` take the space whose `machine` is the project's fleet (null for this computer), and none when that machine has no such space.
+- **A wait belongs to a repo.** The agents of two repos' tasks with the same id share a terminal name (`cmd-p1.ss1.sh1.t1`). `isWaiting(name, live, slug)` counts only the `mp.waiting` entries of that project; pass the slug wherever the project is known.
+- **A woken roster agent's tab carries its repo** (`herdrTabOf` in `src/supervisor.ts`), as a task's agent's already did.
+- **A dead bare tab is not shown.** A tab whose id is a bare task id (optionally behind `<machine>/`) was made before the repo went into the id, and `view.json` keeps it after its terminal ends. `tabsShown` leaves it out of the tab strip and the LCARS pills while it holds no terminal. It is not closed.
+- **A task row's click opens the right column.** `openTaskPanel` in `mods/fleet-view/taskpanel.js` shows the column when it is hidden; a hidden column draws nothing.
+
+The check is `bun test test/fleet-view-t73-two-repos.test.ts` and `bun test --timeout 120000 test/supervisor.test.ts -t "tab carries its repo"`, the same in PowerShell and zsh.
+
 ## Tasks with the same id in two repos (task P2.SS1.SH1.T74)
 
 On the PC GambitFighters (P1.SS1.SH1.T1, T2) and PRMLLMLibrary (P1.SS1.SH1.T1..T6) hold the same task ids. The Herdr window keeps one list of tab ids for all its spaces (its `view.json` keys `tabs` by id alone), and dispatch used the bare task id as the tab id, so the two repos' terminals met in one tab: GambitFighters showed PRMLLMLibrary's task, and PRMLLMLibrary was left an empty tab that a click did nothing on.
