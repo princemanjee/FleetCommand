@@ -1024,16 +1024,14 @@ export function runInstallCommand(
     });
   }
 
-  // FleetView in place is not FleetView on screen: a window on Herdr's own layout is switched.
+  // FleetView in place is not FleetView on screen: a window on Herdr's own layout is switched,
+  // also when the FleetView mod there is the person's own copy (kept).
   // A window that cannot be reached is a line, never a failed install.
   let windowLine: string | undefined;
   if (
     opts.window !== undefined &&
     failed === undefined &&
-    entries.some(
-      (e) =>
-        e.category === "mods" && e.name === "fleet-view" && e.state !== "kept",
-    ) &&
+    entries.some((e) => e.category === "mods" && e.name === "fleet-view") &&
     existsSync(joinPath(p, home, "layouts", `${FLEET_LAYOUT}.json`))
   ) {
     const shown = shownLayout(home);
