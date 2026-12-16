@@ -169,6 +169,11 @@ function freeId(id: string, taken: Set<string>): string {
   return c;
 }
 
+/** The next free id beside `id` among `taken` (exported for the fold, src/plan-fold.ts). */
+export function freeIdBeside(id: string, taken: Set<string>): string {
+  return freeId(id, taken);
+}
+
 function subtreeSize(plan: Plan, id: string): number {
   return plan.items.filter((i) => i.id === id || i.id.startsWith(`${id}.`))
     .length;

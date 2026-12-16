@@ -1,0 +1,266 @@
+// One plan per project, whichever machine does the work (task P10.SS1.SH1.T83).
+//
+// Where the one plan lives: on the project's plan home, one machine named by the fleet setting
+// `plan_home_sector` (`fleetctl plan home <sector>`), the same for every project. The owner's PC is the home in this
+// fleet. The home's `.fleet/ledger/plan.json` (and `.fleet-plan/plan.json` beside it) is the plan; the plans page
+// reads it and nothing else.
+//
+// How another machine reads and updates it: every machine keeps its working copy (fleetctl's plan commands, dispatch
+// and the watcher all read the local file), but a copy never grows on its own. After each plan write on a machine
+// that is not the home, a detached `fleetctl plan sync --home` merges its copy with the home's over herdr-core's file
+// calls (the same link `fleetctl sync` uses, never git's remote, so a public repository's plan stays private) and
+// writes the result to both sides; each side's next plan read takes it in, as after a pull (src/plan-share.ts).
+// The merge is three-way against the text both sides last agreed (`.fleet/ledger/plan.home-base.json`), with the
+// home's value winning a tie. The first time a machine meets the home there is no such text: its copy is folded in
+// (src/plan-fold.ts), so the work both made joins and the rest is added, each move recorded.
+//
+// A test container (a Linux box reached through the Mac) has no plan home set, so its copy never syncs into the one
+// plan, and the plans page never lists a hosted container's copy.
+import { spawn } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
+import { join } from "node:path";
+import {
+  defaultFleetSettings,
+  type FleetHomeOptions,
+  getFleetHome,
+  readFleetSettings,
+  thisSector,
+  writeFleetSettings,
+} from "./fleet-home.ts";
+import { stripBom } from "./paths.ts";
+import { foldPlan } from "./plan-fold.ts";
+import {
+  PLAN_DIR,
+  parseShared,
+  SHARED_PLAN_FILE,
+  serializeShared,
+  sharedPlanPath,
+  stripConflicts,
+} from "./plan-share.ts";
+import { type Plan, validatePlan } from "./plan-store.ts";
+import { mergePlanTexts, type OtherSide } from "./private-share.ts";
+import { isSectorName } from "./sector-names.ts";
+
+/** The plan home named in the fleet settings, or undefined when none is set. */
+export function planHome(o: FleetHomeOptions = {}): string | undefined {
+  try {
+    const s = readFleetSettings(getFleetHome(o));
+    return s?.plan_home_sector;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Set (or with undefined, clear) the plan home in this machine's fleet settings. */
+export function setPlanHome(
+  sector: string | undefined,
+  o: FleetHomeOptions = {},
+): void {
+  if (sector !== undefined && !isSectorName(sector))
+    throw new Error(`not a sector name: "${sector}"`);
+  const home = getFleetHome(o);
+  const s = readFleetSettings(home) ?? defaultFleetSettings();
+  if (sector === undefined) delete s.plan_home_sector;
+  else s.plan_home_sector = sector;
+  writeFleetSettings(home, s);
+}
+
+const canon = (s: string | undefined) =>
+  String(s ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/\.local$/, "");
+
+/**
+ * Whether this machine is the plan home `home`: its Sector name or its host name is that name (the PC is `windows`
+ * to itself and `prince-desktop` to the Mac).
+ */
+export function isPlanHome(
+  home: string | undefined,
+  here: { sector?: string; host?: string } = {},
+  o: FleetHomeOptions = {},
+): boolean {
+  if (home === undefined) return true; // no home: every copy is its own, as before
+  const names = [here.sector ?? thisSector(o), here.host ?? safeHost()].map(
+    canon,
+  );
+  return names.includes(canon(home));
+}
+
+function safeHost(): string {
+  try {
+    return hostname();
+  } catch {
+    return "";
+  }
+}
+
+/** The plan text this machine and the home last agreed on: the base of the next merge with the home. */
+export function homeBasePath(root: string): string {
+  return join(root, ".fleet", "ledger", "plan.home-base.json");
+}
+
+function readText(file: string): string | undefined {
+  try {
+    return stripBom(readFileSync(file, "utf8"));
+  } catch {
+    return undefined;
+  }
+}
+
+export interface HomeSyncResult {
+  /** none: no plan on either side; same: nothing to do; sent: the home had none; folded: first meeting; merged. */
+  plan: "none" | "same" | "sent" | "folded" | "merged";
+  /** On a fold: how many items joined the home's, were added under a new id, kept their id. */
+  joined?: number;
+  moved?: number;
+  kept?: number;
+  line: string;
+}
+
+/**
+ * Bring this machine's copy of `root`'s plan and the plan home's copy together (`home` reads and writes the home's
+ * checkout). Both end up with the same text, and it becomes the base of the next merge.
+ */
+export async function syncWithHome(
+  root: string,
+  home: OtherSide,
+  o: { machine: string; homeName: string; now?: string },
+): Promise<HomeSyncResult> {
+  const rel = `${PLAN_DIR}/${SHARED_PLAN_FILE}`;
+  const localPlan = readText(join(root, ".fleet", "ledger", "plan.json"));
+  const hereText = readText(sharedPlanPath(root)) ?? localPlan;
+  const thereText = await home.read(rel);
+  const writeHere = (text: string) => {
+    if (existsSync(join(root, ".fleet"))) {
+      if (readText(sharedPlanPath(root)) !== text)
+        writeFileSync(sharedPlanPath(root), text);
+      writeFileSync(homeBasePath(root), text);
+    }
+  };
+  if (hereText === undefined && thereText === undefined)
+    return { plan: "none", line: "no plan on this machine or the plan home" };
+  if (thereText === undefined) {
+    const p = parseShared(hereText);
+    if (p === undefined)
+      return { plan: "none", line: "this machine's plan could not be read" };
+    const text = serializeShared(stripConflicts(p), p.conflicts ?? []);
+    await home.write(rel, text);
+    writeHere(text);
+    return {
+      plan: "sent",
+      line: `the plan home ${o.homeName} had no plan: this machine's was sent`,
+    };
+  }
+  if (hereText === undefined) {
+    writeHere(thereText);
+    return { plan: "same", line: `took the plan from ${o.homeName}` };
+  }
+  const base = readText(homeBasePath(root));
+  if (base === undefined) {
+    // The first meeting: fold this machine's copy into the one plan.
+    const one = parseShared(thereText);
+    const mine = parseShared(hereText);
+    if (one === undefined || mine === undefined)
+      return {
+        plan: "none",
+        line: "a plan could not be read; nothing changed",
+      };
+    const r = foldPlan(one, stripConflicts(mine), {
+      from: o.machine,
+      machine: o.machine,
+      now: o.now,
+    });
+    const plain = stripConflicts(r.plan);
+    const problems = validatePlan(plain);
+    if (problems.length > 0)
+      return {
+        plan: "none",
+        line: `the folded plan would be invalid (${problems[0]}); nothing changed`,
+      };
+    const text = serializeShared(plain, r.plan.conflicts ?? []);
+    if (text !== thereText) await home.write(rel, text);
+    writeHere(text);
+    return {
+      plan: "folded",
+      joined: r.joined.length,
+      moved: r.moved.length,
+      kept: r.kept.length,
+      line: `folded this machine's plan into ${o.homeName}'s: ${r.joined.length} items were already there, ${r.kept.length} added under their own id, ${r.moved.length} added under a new id (listed in fleetctl plan conflicts)`,
+    };
+  }
+  // The home's side is "ours": it wins a tie.
+  const merged = mergePlanTexts(base, thereText, hereText, {
+    machine: o.machine,
+    now: o.now,
+  });
+  if (merged === undefined)
+    return {
+      plan: "none",
+      line: "the two plans could not be merged; nothing changed",
+    };
+  if (merged === thereText && merged === hereText) {
+    writeHere(merged);
+    return { plan: "same", line: `the plan matches ${o.homeName}'s` };
+  }
+  if (merged !== thereText) await home.write(rel, merged);
+  writeHere(merged);
+  return { plan: "merged", line: `merged with ${o.homeName}'s plan` };
+}
+
+/** The plan `text` names as a plan (for a plan file given by hand); throws when it is not one. */
+export function planFromText(text: string): Plan {
+  const p = parseShared(stripBom(text));
+  if (p === undefined) throw new Error("not a plan file");
+  return stripConflicts(p);
+}
+
+/**
+ * After a plan write on a machine that is not the plan home: merge with the home soon, in a detached
+ * `fleetctl plan sync --home`, one for a burst of writes. Off in tests (FLEETCTL_NO_SHARED_PLAN) and where no home
+ * is set or this machine is the home.
+ */
+export function syncHomeSoon(root: string, o: FleetHomeOptions = {}): boolean {
+  if (process.env.FLEETCTL_NO_SHARED_PLAN || process.env.FLEETCTL_NO_HOME_SYNC)
+    return false;
+  const home = planHome(o);
+  if (home === undefined || isPlanHome(home, {}, o)) return false;
+  const mark = join(root, ".fleet", "home-sync-pending");
+  try {
+    const at = Number(readFileSync(mark, "utf8"));
+    if (Date.now() - at < 60_000) return false;
+  } catch {
+    // none waiting
+  }
+  try {
+    writeFileSync(mark, String(Date.now()));
+  } catch {
+    return false;
+  }
+  try {
+    const entry = join(import.meta.dir, "cli.ts");
+    const [program, ...lead] = existsSync(entry)
+      ? [process.execPath, entry]
+      : [process.execPath];
+    const kid = spawn(
+      program as string,
+      [...lead, "plan", "sync", "--home", "--delay", "5", "--root", root],
+      { detached: true, stdio: "ignore", windowsHide: true },
+    );
+    kid.on("error", () => {});
+    kid.unref();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The waiting home sync is starting: later writes start their own. */
+export function clearHomeSyncPending(root: string): void {
+  try {
+    writeFileSync(join(root, ".fleet", "home-sync-pending"), "0");
+  } catch {
+    // no silo
+  }
+}
