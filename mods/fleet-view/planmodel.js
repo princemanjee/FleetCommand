@@ -242,15 +242,27 @@ export function onePlanCopies(sds, { choices = [], home = null } = {}) {
     const present = real.filter((sd) => !sd.missing);
     const pool = present.length ? present : real;
     const want = canonName(home?.home);
-    const atHome = want
+    // Task P10.SS1.SH1.T92: `fleet` is the listing's own name for the home (screen fleet resolves it: the PC is
+    // `windows` to itself and `prince-desktop` to the Mac), so the Mac picks the PC's copy as the PC does.
+    const homeFleet = home?.fleet ? String(home.fleet) : "";
+    const byFleet = homeFleet
+      ? pool.find((sd) => (homeFleet === "local" ? isLocalCopy(sd.fleet, choiceOf(sd.fleet)) : !isLocalCopy(sd.fleet, choiceOf(sd.fleet)) && String(sd.fleet) === homeFleet))
+      : undefined;
+    const atHome = byFleet ?? (want
       ? pool.find((sd) => (home?.here ? isLocalCopy(sd.fleet, choiceOf(sd.fleet)) : false))
         ?? pool.find((sd) => !isLocalCopy(sd.fleet, choiceOf(sd.fleet)) && (canonName(sd.fleet) === want || canonName(choiceOf(sd.fleet)?.host) === want))
-      : undefined;
+      : undefined);
     const pick = atHome
       ?? pool.find((sd) => isLocalCopy(sd.fleet, choiceOf(sd.fleet)))
       ?? [...pool].sort((a, b) => String(a.fleet).localeCompare(String(b.fleet)))[0];
-    const machines = [pick, ...real.filter((sd) => sd !== pick)].map((sd) => (isLocalCopy(sd.fleet, choiceOf(sd.fleet)) ? "local" : String(sd.fleet)));
-    out.push({ sd: pick, machines: [...new Set(machines)], hidden: list.length - real.length });
+    // The other real copies in one order on every machine (task P10.SS1.SH1.T92): by the machine's host name, which
+    // every machine knows alike (this fleet's own entry carries this machine's host).
+    const machineOf = (sd) => (isLocalCopy(sd.fleet, choiceOf(sd.fleet)) ? "local" : String(sd.fleet));
+    const hostOf = (sd) => canonName(choiceOf(sd.fleet)?.host || (isLocalCopy(sd.fleet, choiceOf(sd.fleet)) ? "" : sd.fleet));
+    const alt = real.filter((sd) => sd !== pick).sort((a, b) => hostOf(a).localeCompare(hostOf(b)) || String(a.path).localeCompare(String(b.path)))
+      .map((sd) => ({ sd, machine: machineOf(sd) }));
+    const machines = [machineOf(pick), ...alt.map((a) => a.machine)];
+    out.push({ sd: pick, machines: [...new Set(machines)], hidden: list.length - real.length, copies: list, alt });
   }
   return out;
 }
