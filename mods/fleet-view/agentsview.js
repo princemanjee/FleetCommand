@@ -45,14 +45,17 @@ export function agentFacts(ws, p, a) {
   const lastEv = [...(ws.events ?? [])].reverse().find((e) => e.from === a.name);
   const lastT = Math.max(items[0]?.t ?? 0, lastEv ? new Date(lastEv.ts).getTime() || 0 : 0);
   const tk = actTokens(p.slug, a.name);
-  // Model: the newest session's, else the agent's most used one.
+  // Model: what dispatch recorded first (right for remote agents too), else the newest session's or most used one.
+  const tags = agentTags(a, live);
   const sess = items.find((x) => x.s && x.s !== "hp");
-  const model = (sess && actSession(p.slug, sess.s)?.model) || Object.entries(tk.models).sort((x, y) => sum4(y[1]) - sum4(x[1]))[0]?.[0] || "";
+  const sessModel = (sess && actSession(p.slug, sess.s)?.model) || Object.entries(tk.models).sort((x, y) => sum4(y[1]) - sum4(x[1]))[0]?.[0] || "";
+  const tagModel = tags?.model && tags.model !== "default model" ? tags.model : "";
+  const model = tagModel || sessModel;
   // A running terminal is on one machine whatever the spacedock lists (plan task 159).
   const { machines, allMachines } = agentMachines(a, p);
   return {
     a, live, cur, now: now && !now.done ? now : null, lastT, model, risk: riskOf(a),
-    engine: a.term ? toolName(a.term.app ?? a.class) : ENGINES[a.app]?.name ?? (a.herdr ? a.role || a.app : "Claude Code"),
+    engine: tags?.harness ?? (a.term ? toolName(a.term.app ?? a.class) : ENGINES[a.app]?.name ?? (a.herdr ? a.role || a.app : "Claude Code")),
     status: live ? (live.starting ? "Starting" : STATUS_EN[live.status] ?? live.status) : "Stopped",
     statusRank: live ? STATUS_RANK[live.status] ?? 4 : 5,
     tok7: sum4(tk.d7), machines, allMachines,

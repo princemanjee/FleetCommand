@@ -379,6 +379,7 @@ export function machinesOverview(ws, t, cx) {
       .child(h_flex().flex_1().min_w(0).gap(T.sp.md).items_center()
         .child(div().flex_none().size(T.dot).rounded_full().bg(hc))
         .child(div().flex_none().max_w("60%").truncate().text_size(T.text.sm).font_medium().child(r.m.name))
+        .child(machineChip(t, r.m.here ? null : r.m.name))
         .when(Boolean(r.m.here), (e) => e.child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(t.raised).border_1().border_color(t.border).text_size(T.text.xs).text_color(t.muted).child("this machine · you are here")))
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child([r.m.host ?? "", r.m.here || !r.m.herdr ? "" : `core: ${r.m.state ?? "unknown"}`].filter(Boolean).join(" · "))))
       .child(div().flex_none().w(84).truncate().text_size(T.text.xs).text_color(hl === "Online" ? t.muted : hc).child(hl))
