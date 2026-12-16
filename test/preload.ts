@@ -49,6 +49,8 @@ process.env.FLEETCTL_NO_BG_SUGGEST ??= "1";
 process.env.FLEETCTL_NO_DECISION_COMMIT ??= "1";
 // P8.SS1.SH1.T90: the plan is shared in git (.fleet-plan/plan.json) only in a test about it (it clears the variable).
 process.env.FLEETCTL_NO_SHARED_PLAN ??= "1";
+// `fleetctl plan home <sector>` sets the home on every connected machine (task P10.SS1.SH1.T92): never from a test.
+process.env.FLEETCTL_NO_PLAN_HOME_SPREAD ??= "1";
 // Tests run in repositories with no origin; a test of the public-repository rule (T91) sets its own.
 process.env.FLEETCTL_REPO_VISIBILITY ??= "private";
 // P8.SS1.SH1.T84: no recommended Unblock it is approved by itself in a test that is not about it.

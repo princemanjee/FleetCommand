@@ -305,6 +305,62 @@ export async function runRemoteSnapshotCommand(
   }
 }
 
+/** `fleetctl plan home --json`, and which fleet of the listing is that home (task P10.SS1.SH1.T92). */
+export interface PlanHomeAnswer {
+  home: string | null;
+  here: boolean;
+  sector?: string;
+  host?: string;
+  /** The listing's name for the home: `local` when it is this machine. */
+  fleet?: string | null;
+  /** The machine that named the home, when this one has none set. */
+  from?: string;
+}
+
+const canonName = (s: string | null | undefined): string =>
+  String(s ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/\.local$/, "");
+
+/**
+ * The plan home as the plans page needs it (task P10.SS1.SH1.T92): this machine's setting, else the first other
+ * machine's, with `fleet` naming the home in this machine's listing. The PC calls itself `windows` and the Mac calls
+ * it `prince-desktop`, so a home is matched by Sector name, then by host name.
+ */
+export function resolvePlanHome(
+  mine: PlanHomeAnswer | null,
+  peers: { fleet: string; answer: PlanHomeAnswer | null }[],
+  machines: { name: string; host?: string | null }[],
+): PlanHomeAnswer | null {
+  const fleetOf = (name: string): string => {
+    const c = canonName(name);
+    return (
+      machines.find((m) => canonName(m.name) === c)?.name ??
+      machines.find((m) => canonName(m.host) === c)?.name ??
+      name
+    );
+  };
+  if (mine?.home)
+    return { ...mine, fleet: mine.here ? "local" : fleetOf(mine.home) };
+  const me = [mine?.sector, mine?.host].map(canonName).filter(Boolean);
+  for (const p of peers) {
+    const a = p.answer;
+    if (!a?.home) continue;
+    const base = {
+      home: a.home,
+      ...(mine?.sector === undefined ? {} : { sector: mine.sector }),
+      ...(mine?.host === undefined ? {} : { host: mine.host }),
+      from: p.fleet,
+    };
+    if (a.here) return { ...base, here: false, fleet: p.fleet };
+    if (me.includes(canonName(a.home)))
+      return { ...base, here: true, fleet: "local" };
+    return { ...base, here: false, fleet: fleetOf(a.home) };
+  }
+  return mine;
+}
+
 export const SCREEN_FLEET_USAGE =
   "Usage: fleetctl screen fleet [--snapshots] [--stats-path <path>] [--json]";
 
@@ -407,14 +463,47 @@ export async function runScreenFleet(
         };
       }),
     );
+    const sectors = await local(["sector", "ls", "--json"]);
+    // Where every project's one plan lives (task P10.SS1.SH1.T83): the plans page shows that copy. Task
+    // P10.SS1.SH1.T92: with the fleet entry that is the home, so every machine shows the same copy; a machine with no
+    // home of its own learns it from the others.
+    const mineHome = (await local([
+      "plan",
+      "home",
+      "--json",
+    ])) as PlanHomeAnswer | null;
+    const peerHomes = mineHome?.home
+      ? []
+      : await Promise.all(
+          fleets
+            .filter((f) => !f.local && !f.via && !f.hosted)
+            .map(async (f) => {
+              const r = await remote.run(f.name, ["plan", "home", "--json"]);
+              return {
+                fleet: f.name,
+                answer:
+                  r.code === 0
+                    ? (parse(
+                        r.stdout.trim().split(/\r?\n/)[0] ?? "",
+                      ) as PlanHomeAnswer | null)
+                    : null,
+              };
+            }),
+        );
     const out: Record<string, unknown> = {
       fleets: listing,
       groups,
-      sectors: await local(["sector", "ls", "--json"]),
+      sectors,
       here: await local(["sector", "here", "--json"]),
       home: await local(["fleet", "home", "--json"]),
-      // Where every project's one plan lives (task P10.SS1.SH1.T83): the plans page shows that copy.
-      planHome: await local(["plan", "home", "--json"]),
+      planHome: resolvePlanHome(
+        mineHome,
+        peerHomes,
+        ((sectors as { machines?: unknown } | null)?.machines ?? []) as {
+          name: string;
+          host?: string | null;
+        }[],
+      ),
       supervisor: await local(["watch", "supervisor", "--json"]),
       secrets: await local(["secret", "list", "--json"]),
       stats: statsPath

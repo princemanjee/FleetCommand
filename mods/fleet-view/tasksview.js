@@ -11,9 +11,10 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run } from "herdr";
 import { T } from "./tokens.js";
-import { execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo, spacedockLabel, toast, machineChip, harnessTags, tagChips } from "./lib.js";
+import { execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo, spacedockLabel, toast, machineChip, harnessTags, tagChips, fleetData } from "./lib.js";
 import { openTermPeek } from "./termpeek.js";
-import { loadPage, demoPage, taskRows, repoKey, splitFinished, startPlan, taskAgent } from "./tasksmodel.js";
+import { loadPage, demoPage, taskRows, repoKey, splitFinished, startPlan, taskAgent, oneRepoPerProject } from "./tasksmodel.js";
+import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { DEMO_PROJECT, DEMO_LIVE } from "./demo.js";
 
 /** How old the last answer may be before the page reads fleetctl again (ms). */
@@ -37,8 +38,8 @@ export async function otherMachineRepos() {
     // Bug B45: two spacedocks of one name on that machine are two repos, named with their folders.
     const name = spacedockLabel(p);
     // `spacedock` is the name its agents carry (fleet.spacedock); `name` may add the folder (B45).
-    out.push(items ? { name, spacedock: p.name, machine: p.fleet, path: p.path, tasks: items }
-      : { name, spacedock: p.name, machine: p.fleet, path: p.path, error: `The plan of ${name} on ${p.fleet} could not be read; the page tries again in a few seconds.` });
+    out.push(items ? { name, spacedock: p.name, machine: p.fleet, path: p.path, remote: p.remote ?? "", missing: Boolean(p.missing), tasks: items }
+      : { name, spacedock: p.name, machine: p.fleet, path: p.path, remote: p.remote ?? "", missing: Boolean(p.missing), error: `The plan of ${name} on ${p.fleet} could not be read; the page tries again in a few seconds.` });
   }
   return out;
 }
@@ -48,8 +49,12 @@ export async function refreshTasksPage() {
   S.loading = Date.now();
   try {
     // Demo mode shows the demo project only and runs no fleetctl, as the other demo screens do (bug B13).
+    // Each project once, the plan home's copy, as on the plans page and on every machine (task P10.SS1.SH1.T92).
     const page = demo() ? demoPage(await loadProject(DEMO_PROJECT.slug), DEMO_LIVE)
-      : await loadPage(read, { bin: hpCmd(), others: otherMachineRepos });
+      : oneRepoPerProject(await loadPage(read, { bin: hpCmd(), others: otherMachineRepos }), {
+        choices: await loadFleetChoices().catch(() => fleetChoicesNow()),
+        home: (await fleetData().catch(() => null))?.planHome ?? null,
+      });
     S.repos = page.repos;
     S.tasks = taskRows(page.repos);
     S.agents = page.agents;
@@ -134,7 +139,7 @@ export function tasksView(ws, t, cx, now = Date.now()) {
     if (r.error) { root.child(line(t, `mp-tasks-repoerr-${k}`, BAD, r.error)); continue; }
     if (r.noPlan) {
       root.child(line(t, `mp-tasks-noplan-${k}`, t.dim, "No plan yet"));
-      if (!r.machine)
+      if (!r.machine && !r.holder)
         root.child(div().id(`mp-tasks-startplan-${k}`).text_size(T.text.xs).text_color(t.foreground).cursor_pointer()
           .hover((s) => s.opacity(0.8))
           .on_click((_e, cx2) => { cx2.spawn(async (cx3) => { await startRepoPlan(r.path); try { (cx3 ?? cx2).notify(); } catch {} }); })

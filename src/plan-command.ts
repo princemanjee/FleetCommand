@@ -25,7 +25,11 @@ import {
 } from "./paths.ts";
 import { runPlanDetail, runPlanMine } from "./plan-detail-cli.ts";
 import { planFromText } from "./plan-home.ts";
-import { readPlanFrom, runHomeSync, runPlanHome } from "./plan-home-cli.ts";
+import {
+  readPlanFrom,
+  runHomeSync,
+  runPlanHomeEverywhere,
+} from "./plan-home-cli.ts";
 import type { PlanConflict } from "./plan-merge.ts";
 import {
   clearedConflicts,
@@ -90,6 +94,8 @@ export interface PlanCommandOptions {
    * HC_TERMINAL_ID. Tests pass a stand-in.
    */
   callerRole?: () => Promise<string | undefined>;
+  /** `plan home <sector>` sets the home on every other machine this way (task P10.SS1.SH1.T92); tests pass a stand-in. */
+  planHomeSpread?: (value: string | undefined) => Promise<string[]>;
   /**
    * The landing queue's steps for `task accept` (task P2.SS1.SH1.T57); `false` never lands. Default:
    * the real steps, unless FLEETCTL_NO_AUTOLAND=1 (the test preload sets it). Tests pass stand-ins.
@@ -260,7 +266,7 @@ const BOOL_FLAGS: Record<string, string[]> = {
   assign: ["clear"],
   sync: ["json", "home"],
   conflicts: ["json"],
-  home: ["clear", "json"],
+  home: ["clear", "json", "here"],
   fold: ["json"],
   detail: ["json"],
   mine: ["json", "dry-run"],
@@ -286,7 +292,7 @@ export const PLAN_USAGE = [
   "       fleetctl task add|list|show|set|start|done|block|rm ...   (the same verbs, tasks only; task add takes --parent but no --level, and without --parent puts the task in the default sprint, making the plan if there is none)",
   "       fleetctl plan health [--json] [--record]   (readiness, gate state and drift of every Planet, Space Station and Ship; --record writes the changes to the ledger)",
   "       fleetctl plan sync [--json]   (take in a pulled plan now and share this one: .fleet-plan/plan.json, committed and pushed with the decisions)",
-  "       fleetctl plan home [<sector> | --clear] [--json]   (the machine that holds every project's one plan; another machine's plan changes go there)",
+  "       fleetctl plan home [<sector> | --clear] [--here] [--json]   (the machine that holds every project's one plan; another machine's plan changes go there; setting it sets it on every connected machine unless --here)",
   "       fleetctl plan sync --home [--json]   (merge this machine's copy of the plan with the plan home's now; the first time, fold it in)",
   "       fleetctl plan fold [<file>] --from <machine> [--json]   (on the plan home: fold another machine's copy of this project's plan, or a plan file, into the one plan; joins and moves are listed in plan conflicts; running it again changes nothing)",
   "       fleetctl plan detail <id> [--json]   (what the plans page's detail view shows for a task or work item: machine, agent, inference tool, models, tools, worktree, times, tests, tokens, each with where it came from)",
@@ -565,6 +571,26 @@ export async function runPlanCommand(
       (r.code === 0 ? o.out : o.err)(r.line);
       return r.code;
     }
+    if (verb === "home")
+      // A fleet setting, not a project's (task P10.SS1.SH1.T92): it answers wherever it runs. FleetView's
+      // `screen fleet` ran it outside any repository and got "not inside a git repository", so the page never knew
+      // the home and each machine showed its own copies.
+      return await runPlanHomeEverywhere(
+        p.positional,
+        {
+          clear: p.flags.get("clear") === true,
+          json: p.flags.get("json") === true,
+          here: p.flags.get("here") === true,
+        },
+        {
+          out: o.out,
+          err: o.err,
+          env: o.env,
+          ...(o.planHomeSpread === undefined
+            ? {}
+            : { spread: o.planHomeSpread }),
+        },
+      );
     const platform = o.platform ?? (process.platform as Platform);
     const pathOpts = { platform, home: o.home };
     const cwd = o.cwd ?? ".";
@@ -602,16 +628,6 @@ export async function runPlanCommand(
         }));
         o.out("initialized plan");
         return 0;
-      }
-      case "home": {
-        return runPlanHome(
-          p.positional,
-          {
-            clear: p.flags.get("clear") === true,
-            json: p.flags.get("json") === true,
-          },
-          { out: o.out, err: o.err, env: o.env },
-        );
       }
       case "detail": {
         expectPositional(p, verb, 1);
