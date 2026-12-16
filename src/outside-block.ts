@@ -4,10 +4,19 @@
 // nothing its worker could do.
 import { type LedgerOptions, ledgerPath, readLedger } from "./ledger.ts";
 import type { PlanItem } from "./plan-store.ts";
-import { lastStatus, taskHistory } from "./teardown.ts";
+import { lastStatus, type TaskHistory, taskHistory } from "./teardown.ts";
 
 /** The report states in which a worker says it waits for something. */
 const WAITING = new Set(["blocked", "paused"]);
+
+/** Whether the latest status report is `blocked` or `paused` and nothing has resolved that report's key. */
+export function waitsOnOpenReport(reports: TaskHistory["reports"]): boolean {
+  const last = lastStatus(reports);
+  if (last === null || !WAITING.has(last.state)) return false;
+  return !reports
+    .slice(reports.indexOf(last) + 1)
+    .some((r) => r.state === "resolved" && r.key === last.key);
+}
 
 /**
  * Whether `task` is blocked on a condition somebody stated: the plan gives a reason (`plan block --reason`), or its
@@ -26,9 +35,5 @@ export function blockedOutside(
     task.id,
     o.platform,
   );
-  const last = lastStatus(reports);
-  if (last === null || !WAITING.has(last.state)) return false;
-  return !reports
-    .slice(reports.indexOf(last) + 1)
-    .some((r) => r.state === "resolved" && r.key === last.key);
+  return waitsOnOpenReport(reports);
 }
