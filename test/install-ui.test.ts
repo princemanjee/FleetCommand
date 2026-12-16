@@ -31,6 +31,7 @@ import {
   type InstallOptions,
   type KeyMap,
   mergeKeys,
+  noHerdrAppLines,
   readKeyMap,
   readUiHistory,
   runInstallCommand,
@@ -370,6 +371,21 @@ describe("fleetctl install ui", () => {
     expect(r.err.join(" ")).toContain("mod check failed: fleet-view");
   });
 
+  it("the way to add the Herdr app fits the system, and Linux names its desktop libraries (T98)", () => {
+    expect(noHerdrAppLines("linux").join("\n")).toContain(
+      "curl -fsSL https://releases.herdr.dev/app/install.sh | sh (it needs its desktop libraries",
+    );
+    expect(noHerdrAppLines("darwin").join("\n")).toContain(
+      "curl -fsSL https://releases.herdr.dev/app/install.sh | sh",
+    );
+    expect(noHerdrAppLines("darwin").join("\n")).not.toContain(
+      "desktop libraries",
+    );
+    expect(noHerdrAppLines("win32").join("\n")).toContain(
+      "irm https://releases.herdr.dev/app/install.ps1 | iex",
+    );
+  });
+
   it("no herdr-app program is a blocker", () => {
     const home = tempDir("home-");
     const out: string[] = [];
@@ -385,6 +401,9 @@ describe("fleetctl install ui", () => {
     });
     expect(code).toBe(1);
     expect(err.join(" ")).toContain("no herdr-app program");
+    // It says plainly that FleetView was skipped, and how to add it (T98).
+    expect(err.join(" ")).toContain("so FleetView was not installed");
+    expect(err.join(" ")).toContain("then run: fleetctl install ui");
     // The check could not run: nothing was installed either.
     expect(existsSync(join(home, "mods", "fleet-view"))).toBe(false);
     expect(existsSync(join(home, "layouts", "fleet-view.json"))).toBe(false);

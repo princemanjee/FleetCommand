@@ -152,7 +152,7 @@ On Linux (Ubuntu or Debian, Fedora or Rocky, Arch), in a terminal, as the user w
 curl -fsSL https://cv.princerehman.com/FleetCommand/install.sh | sh
 ```
 
-On Linux it first installs, with `sudo` and the system's package manager (`apt-get`, `dnf` or `pacman`), the base tools the other installers need (git, tar, unzip, bash) and the desktop libraries the Herdr app needs. No Linux release is published, so it always clones FleetCommand into `~/Documents/GitHub/FleetCommand` and builds it with Bun.
+On Linux it first installs, with `sudo` and the system's package manager (`apt-get`, `dnf` or `pacman`), the base tools the other installers need (git, tar, unzip, bash) and the desktop libraries the Herdr app needs. Then it downloads the Linux release for the machine (x64 or arm64, from 0.10.2) and checks it against `SHA256SUMS`; with an older release or `--clone` it clones FleetCommand into `~/Documents/GitHub/FleetCommand` and builds it with Bun. If the Herdr app is still missing before FleetView is installed, it stops and says what to install.
 
 Each installs Herdr's app and core (through Herdr's own installers), Git when missing, `fleetctl` and FleetView, and the agent programs Claude Code, Codex, OpenCode and Antigravity. Bun is installed too when the install builds from a clone. It skips anything already there, so running it again is safe and is how a machine is repaired or brought up to date. It ends with a checklist of what is left to sign in to; it never signs in for you and never stores a key. The same installers are in `scripts/` (`install.sh`, `install.ps1`, `install.cmd`) for a machine that has the repository; each takes `--dry-run`, which prints every step and changes nothing.
 
@@ -160,7 +160,7 @@ Each installs Herdr's app and core (through Herdr's own installers), Git when mi
 
 ### Download
 
-Most people want the download: a ready-built `fleetctl` from the [Releases page](https://github.com/princemanjee/FleetCommand/releases), with no Bun and no build. Releases carry a macOS (Apple silicon) and a Windows archive, Linux archives (x64 and arm64; Linux support is still in progress and the installers do not run there yet) and a `SHA256SUMS` file; the scripts check the archive against it before installing.
+Most people want the download: a ready-built `fleetctl` from the [Releases page](https://github.com/princemanjee/FleetCommand/releases), with no Bun and no build. Releases carry a macOS (Apple silicon) and a Windows archive, Linux archives (x64 and arm64, which `install.sh` downloads on Linux) and a `SHA256SUMS` file; the scripts check the archive against it before installing.
 
 On a Mac, in Terminal, as the user who will run the agents, from a copy of `scripts/install.sh`:
 

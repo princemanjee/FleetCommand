@@ -149,8 +149,14 @@ test("the Mac installer downloads the published macOS archive and its checksums"
   expect(mac).toContain("shasum -a 256 -c");
 });
 
+test("install.sh names the macOS and both Linux archives", () => {
+  expect(mac).toContain(published("bun-linux-x64"));
+  expect(mac).toContain(published("bun-linux-arm64"));
+  expect(mac).toContain("sha256sum -c");
+});
+
 test("the Mac installer makes the unpacked binary executable before it runs it", () => {
-  const binary = '"$rel/fleetctl-macos-arm64"';
+  const binary = '"$rel/$binary"';
   const chmod = mac.indexOf(`chmod +x ${binary}`);
   expect(chmod).toBeGreaterThan(-1);
   expect(chmod).toBeLessThan(mac.indexOf(`run ${binary} upgrade`));
@@ -330,6 +336,12 @@ interface Machine {
   /** Linux only: the user id (`0` is root) and whether sudo is there. */
   uid?: string;
   sudo?: boolean;
+  /** The files the release carries, as GitHub lists them (default: all four archives). */
+  assets?: string[];
+  /** More of the system's tools to lend the made-up machine, for a run that is not a dry run. */
+  tools2?: string[];
+  /** More environment for the installer (FLEET_INSTALL_RELEASE_URL, for one). */
+  env?: Record<string, string>;
 }
 
 // Under Docker/Rosetta emulation (x86_64 Linux containers on Apple silicon), the emulator keeps a
@@ -344,6 +356,14 @@ function tree(dir: string): string[] {
   const cache = all.some((p) => p.startsWith(".cache/"));
   return all.filter((p) => cache || p !== ".cache").sort();
 }
+
+const ALL_ARCHIVES = [
+  "fleetctl-macos-arm64.tar.gz",
+  "fleetctl-windows-x64.zip",
+  "fleetctl-linux-x64.tar.gz",
+  "fleetctl-linux-arm64.tar.gz",
+  "SHA256SUMS",
+];
 
 // Runs install.sh on a made-up Mac. Every stand-in writes its name and arguments to a log
 // outside the home, so a test can see exactly which programs the installer started.
@@ -377,16 +397,26 @@ function install(args: string[], m: Machine = {}) {
   );
   standIn("xcode-select", 'exit "$FAKE_TOOLS_EXIT"');
   standIn("scutil", "echo Test-Mac");
-  // GitHub's answer has one field per line, as the real one does.
+  // GitHub's answer has one field per line, as the real one does. A release's own page lists
+  // its files. With -o, a file:// URL is copied (a release folder in a test) and any other URL
+  // gets an installer that installs nothing, as a real one might that finished without placing
+  // its program.
   standIn(
     "curl",
-    'case "$*" in *api.github.com*) if [ -n "$FAKE_TAG" ]; then printf \'[\\n  {\\n    "tag_name": "%s",\\n    "draft": false\\n  }\\n]\\n\' "$FAKE_TAG"; else echo "[]"; fi ;; esac',
+    [
+      'case "$*" in',
+      '  *api.github.com*/releases/tags/*) for a in $FAKE_ASSETS; do printf \'      "name": "%s",\\n\' "$a"; done ;;',
+      '  *api.github.com*) if [ -n "$FAKE_TAG" ]; then printf \'[\\n  {\\n    "tag_name": "%s",\\n    "draft": false\\n  }\\n]\\n\' "$FAKE_TAG"; else echo "[]"; fi ;;',
+      "esac",
+      'out=; url=; while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift ;; -*) ;; *) url=$1 ;; esac; shift; done',
+      'if [ -n "$out" ]; then case "$url" in file://*) cat "${url#file://}" > "$out" || exit 22 ;; *) echo "exit 0" > "$out" ;; esac; fi',
+    ].join("\n"),
   );
   for (const name of m.have ?? []) {
     standIn(
       name,
       name === "gh"
-        ? 'case "$1 $2" in "release list") echo "$FAKE_TAG" ;; esac'
+        ? 'case "$1 $2" in "release list") echo "$FAKE_TAG" ;; "release view") for a in $FAKE_ASSETS; do echo "$a"; done ;; esac'
         : "",
     );
   }
@@ -398,7 +428,15 @@ function install(args: string[], m: Machine = {}) {
   if (process.platform !== "win32" || m.system === "Linux") {
     const basics = join(box, "basics");
     mkdirSync(basics);
-    for (const tool of ["dirname", "sed", "cut", "grep", "cat", "hostname"]) {
+    for (const tool of [
+      "dirname",
+      "sed",
+      "cut",
+      "grep",
+      "cat",
+      "hostname",
+      ...(m.tools2 ?? []),
+    ]) {
       const real = Bun.which(tool, { PATH: shell.basics });
       if (real === null) continue;
       const file = join(basics, tool);
@@ -436,6 +474,8 @@ function install(args: string[], m: Machine = {}) {
       FAKE_TOOLS_EXIT: m.tools === false ? "1" : "0",
       FAKE_LIBS_EXIT: m.libraries === true ? "0" : "1",
       FAKE_UID: m.uid ?? "1000",
+      FAKE_ASSETS: (m.assets ?? ALL_ARCHIVES).join(" "),
+      ...(m.env ?? {}),
     },
   });
   const started = existsSync(log)
@@ -650,9 +690,9 @@ describe.skipIf(shell === undefined)("the Mac installer's dry run", () => {
 
 // Programs a Linux dry run may start: they only read.
 const LINUX_READ_ONLY =
-  /^(uname -[smn]|id -u|dpkg -s .*|rpm -q .*|pacman -Q .*|gh auth status)$/;
+  /^(uname -[smn]|id -u|dpkg -s .*|rpm -q .*|pacman -Q .*|gh auth status|gh release (list|view) .*|curl -fsSL https:\/\/api\.github\.com\/\S+)$/;
 
-describe.skipIf(shell === undefined)("the Linux installer's dry run", () => {
+describe.skipIf(shell === undefined)("the Linux installer", () => {
   const linux = (args: string[], m: Machine = {}) =>
     install(args, { system: "Linux", arch: "aarch64", ...m });
   const apt =
@@ -678,7 +718,7 @@ describe.skipIf(shell === undefined)("the Linux installer's dry run", () => {
       "== 3. Herdr core",
       "would run: curl -fsSL https://releases.herdr.dev/core/install.sh | sh",
       "== 4. fleetctl and FleetView",
-      "No FleetCommand download is published for Linux, so the repository is cloned and built.",
+      "No release is published yet, so the repository is cloned and built.",
       "would run: curl -fsSL https://bun.sh/install | bash",
       "would run: git clone https://github.com/princemanjee/FleetCommand.git",
       "bun install && bun run upgrade -- --to ",
@@ -697,7 +737,7 @@ describe.skipIf(shell === undefined)("the Linux installer's dry run", () => {
       "sudo loginctl enable-linger tester",
       "DRY RUN finished: nothing was changed.",
     ]);
-    // The package lists are read once; no release is looked for, since none is published.
+    // The package lists are read once; with no release published, nothing is downloaded.
     expect(r.out.split("apt-get update").length).toBe(2);
     expect(r.out).not.toContain("xcode-select");
     expect(r.out).not.toContain("releases/download");
@@ -780,13 +820,246 @@ describe.skipIf(shell === undefined)("the Linux installer's dry run", () => {
     for (const line of r.started) expect(line).toMatch(LINUX_READ_ONLY);
   });
 
-  test("--download stops, since no Linux release is published", () => {
-    const r = linux(["--dry-run", "--download"], { tag: "v0.1.0" });
-    expect(r.code).toBe(1);
-    expect(r.err).toContain("STOPPED at step 4 (fleetctl and FleetView)");
-    expect(r.err).toContain("No FleetCommand download is published for Linux.");
-    expect(r.err).toContain("What to do: Run this again without --download");
+  test("with a release published it downloads the archive for this machine's arch, with no Bun (T98)", () => {
+    for (const [arch, archive] of [
+      ["aarch64", "fleetctl-linux-arm64.tar.gz"],
+      ["arm64", "fleetctl-linux-arm64.tar.gz"],
+      ["x86_64", "fleetctl-linux-x64.tar.gz"],
+      ["amd64", "fleetctl-linux-x64.tar.gz"],
+    ] as const) {
+      const r = linux(["--dry-run"], {
+        arch,
+        tag: "v0.10.2",
+        have: ["git", "tar", "unzip", "bash"],
+        libraries: true,
+      });
+      expect(r.err).toBe("");
+      expect(r.code).toBe(0);
+      inOrder(r.out, [
+        "== 4. fleetctl and FleetView",
+        "Release v0.10.2 is published, so it is downloaded (no Bun needed).",
+        `would run: curl -fsSL https://github.com/princemanjee/FleetCommand/releases/download/v0.10.2/${archive}`,
+        "would run: sha256sum -c (the download against SHA256SUMS)",
+        `would run: tar -xzf ${archive}`,
+        `${archive.replace(".tar.gz", "")} upgrade --to `,
+        "== 5. Agent programs",
+      ]);
+      expect(r.out).not.toContain("bun");
+      expect(r.out).not.toContain("git clone");
+      expect(r.homeUnchanged).toBe(true);
+      for (const line of r.started) expect(line).toMatch(LINUX_READ_ONLY);
+      // The release's own file list was asked for this archive.
+      expect(r.started).toContain(
+        "curl -fsSL https://api.github.com/repos/princemanjee/FleetCommand/releases/tags/v0.10.2",
+      );
+    }
   });
+
+  test("a signed-in GitHub CLI finds and downloads the Linux archive (T98)", () => {
+    const r = linux(["--dry-run", "--download"], {
+      arch: "x86_64",
+      tag: "v0.10.2",
+      have: ["git", "tar", "unzip", "bash", "gh"],
+      libraries: true,
+    });
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(
+      "would run: gh release download v0.10.2 --repo princemanjee/FleetCommand --pattern fleetctl-linux-x64.tar.gz --pattern SHA256SUMS",
+    );
+    expect(r.started).toContain(
+      "gh release view v0.10.2 --repo princemanjee/FleetCommand --json assets --jq .assets[].name",
+    );
+  });
+
+  test("a release without a Linux archive is cloned and built, and --download then stops (T98)", () => {
+    const old = {
+      tag: "v0.7.3",
+      assets: ["fleetctl-macos-arm64.tar.gz", "SHA256SUMS"],
+    };
+    const auto = linux(["--dry-run"], old);
+    expect(auto.code).toBe(0);
+    expect(auto.out).toContain(
+      "Release v0.7.3 has no fleetctl-linux-arm64.tar.gz, so the repository is cloned and built.",
+    );
+    expect(auto.out).toContain("would run: git clone");
+    expect(auto.out).not.toContain("releases/download");
+
+    const forced = linux(["--dry-run", "--download"], old);
+    expect(forced.code).toBe(1);
+    expect(forced.err).toContain("STOPPED at step 4 (fleetctl and FleetView)");
+    expect(forced.err).toContain(
+      "Release v0.7.3 has no fleetctl-linux-arm64.tar.gz",
+    );
+    expect(forced.err).toContain("What to do: Run this again with --clone");
+
+    const none = linux(["--dry-run", "--download"]);
+    expect(none.code).toBe(1);
+    expect(none.err).toContain("No FleetCommand release could be found.");
+  });
+
+  test("a machine no Linux release is built for clones and builds, and --download stops (T98)", () => {
+    const auto = linux(["--dry-run"], { arch: "riscv64", tag: "v0.10.2" });
+    expect(auto.code).toBe(0);
+    expect(auto.out).toContain(
+      "No release is built for this machine (riscv64), so the repository is cloned and built.",
+    );
+    expect(auto.out).toContain("would run: git clone");
+
+    const forced = linux(["--dry-run", "--download"], {
+      arch: "riscv64",
+      tag: "v0.10.2",
+    });
+    expect(forced.code).toBe(1);
+    expect(forced.err).toContain(
+      "No FleetCommand download is built for this machine (riscv64); Linux releases are for x86_64 and arm64.",
+    );
+    expect(forced.err).toContain("What to do: Run this again with --clone");
+  });
+
+  test("--clone still builds from source when a Linux release is published", () => {
+    const r = linux(["--dry-run", "--clone"], { tag: "v0.10.2" });
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("would run: git clone");
+    expect(r.out).not.toContain("releases/download");
+  });
+
+  // Real runs, not dry runs: only stand-ins and a few system tools are on PATH, and everything is
+  // written inside the throwaway home.
+  const realTools = [
+    "mkdir",
+    "rm",
+    "mktemp",
+    "chmod",
+    "tar",
+    "gzip",
+    "shasum",
+    "sha256sum",
+    "env",
+    "perl",
+    "sh",
+  ];
+  const ready = [
+    "git",
+    "unzip",
+    "bash",
+    "herdr-app",
+    "hc",
+    "claude",
+    "codex",
+    "opencode",
+    "agy",
+  ];
+  /** A release folder holding a stand-in Linux arm64 archive and its SHA256SUMS. */
+  function releaseFolder(sums?: string): string {
+    const dir = mkdtempSync(join(tmpdir(), "fc-release-"));
+    scratch.push(dir);
+    const name = "fleetctl-linux-arm64";
+    const pack = join(dir, "pack");
+    mkdirSync(pack);
+    // It records how it was run; `upgrade --to <path>` places a fleetctl that answers its version.
+    writeFileSync(
+      join(pack, name),
+      [
+        "#!/bin/sh",
+        `echo "${name} $*" >> "$FAKE_LOG"`,
+        'case "$1" in',
+        '  upgrade) mkdir -p "${3%/*}"; printf \'#!/bin/sh\\necho "0.10.2 (test)"\\n\' > "$3"; chmod +x "$3" ;;',
+        '  --version) echo "0.10.2 (test)" ;;',
+        "esac",
+      ].join("\n"),
+    );
+    chmodSync(join(pack, name), 0o755);
+    const archive = `${name}.tar.gz`;
+    const r = spawnSync("tar", ["-czf", join(dir, archive), "-C", pack, name]);
+    expect(r.status).toBe(0);
+    const sum = new Bun.CryptoHasher("sha256")
+      .update(readFileSync(join(dir, archive)))
+      .digest("hex");
+    writeFileSync(join(dir, "SHA256SUMS"), sums ?? `${sum}  ${archive}\n`);
+    return dir;
+  }
+
+  test.skipIf(process.platform === "win32")(
+    "it installs a Linux release from a folder: checked against SHA256SUMS, unpacked, and its upgrade run (T98)",
+    () => {
+      const dir = releaseFolder();
+      const r = linux(["--download"], {
+        have: ready,
+        libraries: true,
+        tools2: realTools,
+        env: {
+          FLEET_INSTALL_RELEASE_URL: `file://${dir}`,
+          FLEET_INSTALL_RELEASE_TAG: "v0.10.2",
+        },
+      });
+      expect(r.err).toBe("");
+      expect(r.code).toBe(0);
+      inOrder(r.out, [
+        "== 4. fleetctl and FleetView",
+        "Release v0.10.2 is published, so it is downloaded (no Bun needed).",
+        "fleetctl 0.10.2 (test)",
+        "== 5. Agent programs",
+        "FleetCommand is installed.",
+      ]);
+      expect(r.started).toContainEqual(
+        expect.stringMatching(
+          /^fleetctl-linux-arm64 upgrade --to \S+\/\.local\/bin\/fleetctl$/,
+        ),
+      );
+      // GitHub was never asked: the folder stood in for the release.
+      expect(r.started.filter((l) => l.includes("api.github.com"))).toEqual([]);
+    },
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "a download that does not match SHA256SUMS installs nothing (T98)",
+    () => {
+      const dir = releaseFolder(
+        `${"0".repeat(64)}  fleetctl-linux-arm64.tar.gz\n`,
+      );
+      const r = linux(["--download"], {
+        have: ready,
+        libraries: true,
+        tools2: realTools,
+        env: {
+          FLEET_INSTALL_RELEASE_URL: `file://${dir}`,
+          FLEET_INSTALL_RELEASE_TAG: "v0.10.2",
+        },
+      });
+      expect(r.code).toBe(1);
+      expect(r.err).toContain(
+        "does not match its checksum; nothing was installed.",
+      );
+      expect(r.started.some((l) => l.startsWith("fleetctl-linux-arm64"))).toBe(
+        false,
+      );
+    },
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "when the Herdr app is still missing before FleetView, it stops and says what to install (T98)",
+    () => {
+      // Herdr's app installer "finishes" (the stand-in) without placing herdr-app.
+      const r = linux([], {
+        have: ready.filter((t) => t !== "herdr-app"),
+        libraries: true,
+        clone: true,
+        tools2: realTools,
+      });
+      expect(r.code).toBe(1);
+      expect(r.out).toContain(
+        "Herdr app: installing with Herdr's own installer",
+      );
+      expect(r.err).toContain(
+        "STOPPED at step 4 (fleetctl and FleetView): The Herdr app (herdr-app) is not on this machine, so FleetView cannot be installed.",
+      );
+      expect(r.err).toContain(
+        "What to do: Install it with: curl -fsSL https://releases.herdr.dev/app/install.sh | sh",
+      );
+      // Nothing of fleetctl was built or placed.
+      expect(r.started.some((l) => /^(bun|git) /.test(l))).toBe(false);
+    },
+  );
 
   test("with no package manager, or no root and no sudo, it stops and says what to do", () => {
     const none = linux(["--dry-run"], { pm: "none" });

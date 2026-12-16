@@ -32,7 +32,7 @@ afterAll(() => {
 const FAKE_INSTALLER = `#!/bin/sh
 set -eu
 dir="$HOME/Documents/GitHub/FleetCommand"
-echo run >>"$HOME/runs"
+echo "run $*" >>"$HOME/runs"
 if [ -n "\${FAIL_INSTALL:-}" ]; then echo "STOPPED at step 2: no network" >&2; exit 1; fi
 if [ -d "$dir/.git" ]; then git -C "$dir" pull -q --ff-only; else mkdir -p "$(dirname "$dir")"; git clone -q "$FLEET_INSTALL_REPO_URL" "$dir"; fi
 mkdir -p "$HOME/.local/bin"
@@ -90,6 +90,8 @@ describe.skipIf(process.platform === "win32")("fleet-install", () => {
     expect(first.out).toContain(`installing ${head.slice(0, 7)}`);
     expect(first.out).toContain(`installed ${head.slice(0, 7)}: 0.7.3`);
     expect(t.runs()).toBe(1);
+    // Always the clone: a published Linux release would otherwise be downloaded (T98).
+    expect(readFileSync(join(t.home, "runs"), "utf8")).toBe("run --clone\n");
     expect(readFileSync(join(t.state, "installed-commit"), "utf8").trim()).toBe(
       head,
     );

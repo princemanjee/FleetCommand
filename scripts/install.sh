@@ -11,15 +11,17 @@
 # what is left to sign in to. It never signs in for you and never reads or stores a key.
 #
 # --dry-run   print every step and change nothing.
-# --download  install the latest published release (Apple silicon only; no Bun needed).
+# --download  install the latest published release (Apple silicon Macs, and Linux on x86_64 or
+#             arm64; no Bun needed).
 # --clone     clone the repository and build it with Bun (for contributors).
-# With neither, a Mac that already has the clone keeps it; otherwise the published release is
-# downloaded when there is one, and the repository is cloned and built when there is none.
+# With neither, a machine that already has the clone keeps it; otherwise the published release is
+# downloaded when there is one for this machine, and the repository is cloned and built when there
+# is none.
 #
 # On Linux (apt-get, dnf or pacman) the steps are the same. It also installs, through the system's
 # package manager and with sudo, the base tools the other installers need (git, tar, unzip, bash)
-# and the desktop libraries the Herdr app needs. No Linux release is published, so fleetctl and
-# FleetView are always cloned and built there.
+# and the desktop libraries the Herdr app needs. The Linux release (x64 or arm64, picked from
+# `uname -m`) is downloaded when the latest release carries it (from 0.10.2).
 #
 # Safe to run again: each step skips what is already there, and a second run brings fleetctl and
 # FleetView up to date. A step that fails stops the install and says what to do.
@@ -32,11 +34,16 @@ main() {
   dir="$HOME/Documents/GitHub/FleetCommand"
   # The unpacked release (binary and UI package) stays here; fleetctl itself goes to ~/.local/bin.
   rel="$HOME/.local/share/fleetcommand/release"
-  archive=fleetctl-macos-arm64.tar.gz
+  # The release archive for this machine is picked once the system is known (release_archive).
+  archive=
   # FLEET_INSTALL_ROOT stands in for "/" in the tests, so they never see this machine's programs.
   sysroot="${FLEET_INSTALL_ROOT:-}"
   # FLEET_INSTALL_REPO_URL clones from elsewhere (a mirror, or a local copy in a test container).
   repo_url="${FLEET_INSTALL_REPO_URL:-https://github.com/$repo.git}"
+  # FLEET_INSTALL_RELEASE_URL downloads the release from a folder (a URL, file:// too) holding the
+  # archive and SHA256SUMS, as tag FLEET_INSTALL_RELEASE_TAG, instead of asking GitHub: for
+  # proving a staged release before it is published.
+  release_url="${FLEET_INSTALL_RELEASE_URL:-}"
   path_before=$PATH
   PATH="$PATH:$HOME/.local/bin:$HOME/.bun/bin:$HOME/.opencode/bin:$sysroot/opt/homebrew/bin:$sysroot/usr/local/bin"
   export PATH
@@ -116,36 +123,37 @@ main() {
   gh_ok=0
   if have gh && gh auth status >/dev/null 2>&1; then gh_ok=1; fi
   tag=
-  if [ "$os" = linux ]; then
-    if [ "$mode" = download ]; then
-      fail "No FleetCommand download is published for Linux." \
-        "Run this again without --download (or with --clone) to build it from source."
-    fi
-    if [ -d "$dir/.git" ]; then
-      say "   A clone is already at $dir, so it is kept and built."
-    else
-      say "   No FleetCommand download is published for Linux, so the repository is cloned and built."
-    fi
-    mode=clone
-  elif [ "$mode" = auto ]; then
+  release_archive
+  if [ "$mode" = auto ]; then
     if [ -d "$dir/.git" ]; then
       mode=clone
       say "   A clone is already at $dir, so it is kept and built."
-    elif [ "$(uname -m)" != arm64 ]; then
+    elif [ -z "$archive" ]; then
       mode=clone
-      say "   The published release is for Apple silicon only, so the repository is cloned and built."
+      if [ "$os" = mac ]; then
+        say "   The published release is for Apple silicon only, so the repository is cloned and built."
+      else
+        say "   No release is built for this machine ($(uname -m)), so the repository is cloned and built."
+      fi
     else
       tag=$(latest_release)
-      if [ -n "$tag" ]; then
+      if [ -z "$tag" ]; then
+        mode=clone
+        say "   No release is published yet, so the repository is cloned and built."
+      elif release_has "$tag"; then
         mode=download
       else
         mode=clone
-        say "   No release is published yet, so the repository is cloned and built."
+        say "   Release $tag has no $archive, so the repository is cloned and built."
       fi
     fi
   elif [ "$mode" = download ]; then
-    if [ "$(uname -m)" != arm64 ]; then
-      fail "The FleetCommand download is for Apple silicon only." \
+    if [ -z "$archive" ]; then
+      if [ "$os" = mac ]; then
+        fail "The FleetCommand download is for Apple silicon only." \
+          "Run this again with --clone to build it from source."
+      fi
+      fail "No FleetCommand download is built for this machine ($(uname -m)); Linux releases are for x86_64 and arm64." \
         "Run this again with --clone to build it from source."
     fi
     tag=$(latest_release)
@@ -153,7 +161,12 @@ main() {
       fail "No FleetCommand release could be found." \
         "Run this again with --clone. If the repository is still private, sign in first: gh auth login"
     fi
+    if ! release_has "$tag"; then
+      fail "Release $tag has no $archive (Linux archives come with 0.10.2 and later)." \
+        "Run this again with --clone to build it from source."
+    fi
   fi
+  herdr_app_check
   if [ "$mode" = download ]; then install_release; else install_clone; fi
 
   step "Agent programs"
@@ -199,7 +212,7 @@ main() {
 usage() {
   say "Usage: sh install.sh [--dry-run] [--download | --clone]"
   say "  --dry-run   print every step and change nothing"
-  say "  --download  install the latest published release (Apple silicon only)"
+  say "  --download  install the latest published release (Apple silicon Mac, or Linux x86_64 or arm64)"
   say "  --clone     clone the repository and build it with Bun"
 }
 
@@ -266,7 +279,9 @@ agent() {
 # GitHub CLI is used when there is one (the repository is private for now); otherwise it asks
 # GitHub without signing in, which works once the repository is public.
 latest_release() {
-  if [ "$gh_ok" = 1 ]; then
+  if [ -n "$release_url" ]; then
+    say "${FLEET_INSTALL_RELEASE_TAG:-local}"
+  elif [ "$gh_ok" = 1 ]; then
     gh release list --repo "$repo" --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName' 2>/dev/null || true
   else
     curl -fsSL "https://api.github.com/repos/$repo/releases?per_page=1" 2>/dev/null |
@@ -274,23 +289,88 @@ latest_release() {
   fi
 }
 
+# The archive for this machine, or nothing when no release is built for it: the Mac's for Apple
+# silicon, and on Linux the one `uname -m` names (linuxTargetFor in scripts/release-targets.ts).
+release_archive() {
+  case "$os:$(uname -m)" in
+    mac:arm64) archive=fleetctl-macos-arm64.tar.gz ;;
+    linux:x86_64 | linux:amd64) archive=fleetctl-linux-x64.tar.gz ;;
+    linux:aarch64 | linux:arm64) archive=fleetctl-linux-arm64.tar.gz ;;
+    *) archive= ;;
+  esac
+  binary=${archive%.tar.gz}
+}
+
+# release_has <tag>: true when that release carries this machine's archive. Every release has the
+# Mac's; Linux archives come with 0.10.2, so on Linux the release's files are asked for (read-only).
+release_has() {
+  if [ "$os" = mac ] || [ -n "$release_url" ]; then return 0; fi
+  if [ "$gh_ok" = 1 ]; then
+    gh release view "$1" --repo "$repo" --json assets --jq '.assets[].name' 2>/dev/null |
+      grep -qx "$archive"
+  else
+    curl -fsSL "https://api.github.com/repos/$repo/releases/tags/$1" 2>/dev/null |
+      grep -q "\"name\": *\"$archive\""
+  fi
+}
+
+# check_sum: check the archive in the current folder against SHA256SUMS, with shasum (a Mac) or
+# sha256sum (Linux).
+check_sum() {
+  sum=$(grep -F "  $archive" SHA256SUMS || true)
+  [ -n "$sum" ] || return 1
+  if have shasum; then
+    say "$sum" | shasum -a 256 -c - >/dev/null
+  else
+    say "$sum" | sha256sum -c - >/dev/null
+  fi
+}
+
+# FleetView runs in the Herdr app, and fleetctl's upgrade installs it there; with no app it would
+# place fleetctl and skip FleetView. So before that step the app must be where fleetctl looks for
+# it (findHerdrApp in src/install.ts), and if it is not, the install stops and says what to install.
+herdr_app_check() {
+  if [ "$dry" = 1 ] || have herdr-app || [ -x "$HOME/.local/bin/herdr-app" ] ||
+    [ -x "$HOME/Applications/Herdr.app/Contents/MacOS/Herdr" ] ||
+    [ -x "$sysroot/Applications/Herdr.app/Contents/MacOS/Herdr" ] ||
+    [ -x "$sysroot/Applications/herdr-app.app/Contents/MacOS/herdr-app" ]; then
+    return 0
+  fi
+  if [ "$os" = linux ]; then
+    fail "The Herdr app (herdr-app) is not on this machine, so FleetView cannot be installed." \
+      "Install it with: curl -fsSL https://releases.herdr.dev/app/install.sh | sh (it puts herdr-app in ~/.local/bin and needs the desktop libraries step 2 installs), then run this again."
+  fi
+  fail "The Herdr app is not on this Mac, so FleetView cannot be installed." \
+    "Install it with: curl -fsSL https://releases.herdr.dev/app/install.sh | sh, then run this again."
+}
+
 install_release() {
   say "   Release $tag is published, so it is downloaded (no Bun needed)."
-  if [ -x "$rel/fleetctl-macos-arm64" ] &&
-    [ "$("$rel/fleetctl-macos-arm64" --version 2>/dev/null | cut -d' ' -f1)" = "${tag#v}" ]; then
+  if [ -x "$rel/$binary" ] &&
+    [ "$("$rel/$binary" --version 2>/dev/null | cut -d' ' -f1)" = "${tag#v}" ]; then
     say "   $archive ($tag): already downloaded"
   elif [ "$dry" = 1 ]; then
-    if [ "$gh_ok" = 1 ]; then
+    if [ -n "$release_url" ]; then
+      would "curl -fsSL $release_url/$archive (and SHA256SUMS)"
+    elif [ "$gh_ok" = 1 ]; then
       would "gh release download $tag --repo $repo --pattern $archive --pattern SHA256SUMS"
     else
       would "curl -fsSL https://github.com/$repo/releases/download/$tag/$archive (and SHA256SUMS)"
     fi
-    would "shasum -a 256 -c (the download against SHA256SUMS)"
+    if [ "$os" = mac ]; then
+      would "shasum -a 256 -c (the download against SHA256SUMS)"
+    else
+      would "sha256sum -c (the download against SHA256SUMS)"
+    fi
     would "tar -xzf $archive -C $rel"
   else
     need_work
     mkdir -p "$work/release"
-    if [ "$gh_ok" = 1 ]; then
+    if [ -n "$release_url" ]; then
+      { curl -fsSL "$release_url/$archive" -o "$work/release/$archive" &&
+        curl -fsSL "$release_url/SHA256SUMS" -o "$work/release/SHA256SUMS"; } ||
+        fail "Could not download $archive from $release_url." "Check that folder and run this again."
+    elif [ "$gh_ok" = 1 ]; then
       gh release download "$tag" --repo "$repo" --pattern "$archive" --pattern SHA256SUMS --dir "$work/release" ||
         fail "Could not download $archive ($tag)." "Check the network and run this again."
     else
@@ -299,18 +379,17 @@ install_release() {
         curl -fsSL "$base/SHA256SUMS" -o "$work/release/SHA256SUMS"; } ||
         fail "Could not download $archive ($tag)." "Check the network and run this again."
     fi
-    sum=$(grep -F "  $archive" "$work/release/SHA256SUMS" || true)
-    { [ -n "$sum" ] && (cd "$work/release" && say "$sum" | shasum -a 256 -c - >/dev/null); } ||
+    (cd "$work/release" && check_sum) ||
       fail "The download of $archive ($tag) does not match its checksum; nothing was installed." \
         "Run this again; if it happens twice, tell the maintainer."
     rm -rf "$rel"
     mkdir -p "$rel"
     tar -xzf "$work/release/$archive" -C "$rel"
     # An archive packed on Windows may lose the executable bit; set it before running the binary.
-    chmod +x "$rel/fleetctl-macos-arm64"
+    chmod +x "$rel/$binary"
   fi
   run mkdir -p "$HOME/.local/bin"
-  run "$rel/fleetctl-macos-arm64" upgrade --to "$HOME/.local/bin/fleetctl" ||
+  run "$rel/$binary" upgrade --to "$HOME/.local/bin/fleetctl" ||
     fail "fleetctl's own upgrade step failed." "Read its message above, then run this again."
   if [ "$dry" = 0 ]; then say "   fleetctl $("$HOME/.local/bin/fleetctl" --version)"; fi
 }
