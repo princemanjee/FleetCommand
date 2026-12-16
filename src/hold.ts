@@ -8,6 +8,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { autoApproveHere } from "./auto-approve-home.ts";
 import {
   BEARINGS_SCHEMA,
   type HeldShip,
@@ -378,7 +379,8 @@ export async function holdBlockedTasks(
   root: string,
   o: DecisionFileOptions = {},
 ): Promise<PlanItem[]> {
-  if (!autoApproveOn()) return [];
+  // Only the plan home holds and answers these (task P10.SS1.SH1.T108): two machines doing it clash in git.
+  if (!autoApproveHere(o)) return [];
   const plan = readPlan(root, o);
   if (plan === undefined) return [];
   const out: PlanItem[] = [];
