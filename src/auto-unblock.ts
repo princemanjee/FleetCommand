@@ -11,7 +11,8 @@
 //   * a Task that is ready for review and that the standing order does not accept goes to the First Mate's wake
 //     queue. No decision is held for it.
 //
-// What is never answered is `autoApproveSkip`'s: real options, outward work, a question a document records.
+// What is never answered is `autoApproveSkip`'s: real options, outward work, a question a document records; and
+// anything on a task `blockedOutside` says is blocked on an outside condition (task P10.SS1.SH1.T86).
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -31,6 +32,7 @@ import {
   landElsewhereAt,
   startLandRun,
 } from "./land.ts";
+import { blockedOutside } from "./outside-block.ts";
 import type { Platform } from "./paths.ts";
 import { readPlan } from "./plan-store.ts";
 import { settleReviews } from "./review-close.ts";
@@ -108,6 +110,7 @@ export async function autoUnblockPass(
     // A task in review is the First Mate's, whatever is held on it.
     if (origin === undefined || origin.status === "review") continue;
     if (!autoApprovable(h, origin.title)) continue;
+    if (blockedOutside(root, origin)) continue;
     await answerHold(root, {
       id: i.id,
       option: recommendedText(h.options),

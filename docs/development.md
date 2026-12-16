@@ -897,6 +897,8 @@ The watcher runs `autoUnblockPass` (`src/auto-unblock.ts`) on every registered r
 - A Task in review that `settleReviews` leaves waiting is queued for the supervisor as a wake (`review-queue-<repo>-<task>`), once. No decision is held for it.
 - The Decisions page applies the same rule while drawing (`routedHold`, `routedTask` in `mods/fleet-view/decisionspec.js`): such holds, blocked tasks with only the fixed options, and Tasks in review are neither listed nor counted. Outward work is.
 
+- A task blocked on something outside the fleet is left alone (task P10.SS1.SH1.T86, `blockedOutside` in `src/outside-block.ts`): no decision is held on it and no fallback decision on it is answered. That is a blocked task whose plan entry has a reason (`fleetctl plan block <id> --reason "..."`), or whose agent's latest report is `blocked` or `paused` with no `resolved` for that report's key.
+
 Check: `bun test test/auto-unblock.test.ts test/decisions-t74-recommended-route.test.ts`.
 
 #### Work that waits for the owner is never accepted automatically (task P4.SS1.SH1.T11)
