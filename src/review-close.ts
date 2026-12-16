@@ -11,8 +11,9 @@
 //   * any other Task in review gets its decision held with the fixed fallback options (Unblock it recommended /
 //     keep it blocked / drop it); when T84's rule approves that decision it is answered at once, the Task is
 //     accepted in the standing order's words, and, when the charter lands accepted work, put on the landing
-//     queue. A Task about outward work (publishing, a pull-request merge, a release, sending) keeps its decision
-//     open for the owner, and an owner's own answer that was not Unblock it stands.
+//     queue. A Task about outward work (publishing, a pull-request merge, a release, sending) is left in review
+//     with no decision held: a ready Task is the First Mate's to review (task P10.SS1.SH1.T74, src/auto-unblock.ts).
+//     An owner's own answer that was not Unblock it stands.
 //   * work that waits for the owner is never accepted (task P4.SS1.SH1.T11, `ownerWait` in src/review-hold-back.ts):
 //     a Task whose desc or ticket asks for the owner's sign-off, play, approval or check-in, one with a decision
 //     open or answered by the owner, one whose branch carries another unfinished Task's commits, and one whose
@@ -25,6 +26,7 @@ import {
   autoApproveOn,
   blockedTaskOptions,
   type DecisionFileOptions,
+  OLD_AUTO_WORDS,
   UNBLOCK_TEXT,
 } from "./decision-files.ts";
 import { runGitHidden } from "./git-run.ts";
@@ -168,8 +170,8 @@ export async function settleReviews(
     if (t.accepted !== undefined) continue;
     const d = reviewDecision(t);
     // (2) Work that waits for the owner (P4.SS1.SH1.T11): their sign-off, a decision open or answered by them,
-    // another Task's unfinished work on its branch, or work that never lands on main. It gets the review
-    // decision held for the owner, unless one is on it already.
+    // another Task's unfinished work on its branch, or work that never lands on main. It is reported as waiting,
+    // for the First Mate's review queue; no decision is held for it (task P10.SS1.SH1.T74).
     const why = ownerWait({
       root,
       plan,
@@ -178,8 +180,6 @@ export async function settleReviews(
       isAutomatic,
     });
     if (why !== undefined) {
-      if (!plan.items.some((i) => i.hold?.origin === t.id))
-        await holdTask(root, { origin: t.id, ...d, noAuto: true }, o);
       out.waiting.push({ task: t.id, why });
       continue;
     }
@@ -187,9 +187,7 @@ export async function settleReviews(
     // The owner answered otherwise (keep it, drop it, own words): that stands.
     if (last !== undefined && last !== UNBLOCK_TEXT) continue;
     if (!autoApprovable(d, t.title)) {
-      // (2) Outward work keeps its decision open for the owner.
-      if (last === undefined)
-        await holdTask(root, { origin: t.id, ...d, noAuto: true }, o);
+      // (2) Outward work is the First Mate's to review; no decision is held for it.
       out.waiting.push({ task: t.id, why: "it is about outward work" });
       continue;
     }
@@ -208,6 +206,9 @@ export async function settleReviews(
 /** The answer words of an automatic approval (so a reader can tell it from the owner's own). */
 export function isAutomatic(words: string | undefined): boolean {
   return (
-    words === AUTO_WORDS || words === REVIEW_WORDS || words === MERGED_WORDS
+    words === AUTO_WORDS ||
+    words === OLD_AUTO_WORDS ||
+    words === REVIEW_WORDS ||
+    words === MERGED_WORDS
   );
 }

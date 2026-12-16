@@ -1,0 +1,192 @@
+// The recommended route never waits on the owner (task P10.SS1.SH1.T74; owner, 7 Dec 07:45: "When this is the
+// recommended route, just approve on that decision and carry on working"). The watcher runs `autoUnblockPass` on
+// every registered spacedock, with no screen open:
+//
+//   * each blocked task with no decision is held with the fixed options and so answered (`holdBlockedTasks`), and
+//     each decision already open whose options are only the fixed fallback ones is answered with its recommended
+//     option, in AUTO_WORDS; the answer reopens the task;
+//   * the reopened task's worker is told to carry on, or dispatched again when its terminal is gone. Only where
+//     the task's berth is, so of two machines that read one answer only the one with the worker acts. This
+//     follows the answer's words, so an answer bearings recorded first is followed too;
+//   * a Task that is ready for review and that the standing order does not accept goes to the First Mate's wake
+//     queue. No decision is held for it.
+//
+// What is never answered is `autoApproveSkip`'s: real options, outward work, a question a document records.
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { BERTH_PREFIX, berthRootOf } from "./berth.ts";
+import {
+  AUTO_WORDS,
+  autoApprovable,
+  autoApproveOn,
+  recommendedText,
+  syncDecisions,
+} from "./decision-files.ts";
+import { answerHold, holdBlockedTasks } from "./hold.ts";
+import { defaultCore, sendInbox, tellAgent } from "./inbox.ts";
+import {
+  autoLandOn,
+  enqueueLanding,
+  landElsewhereAt,
+  startLandRun,
+} from "./land.ts";
+import type { Platform } from "./paths.ts";
+import { readPlan } from "./plan-store.ts";
+import { settleReviews } from "./review-close.ts";
+import { selfCommand } from "./self-command.ts";
+
+/** How the worker was reached: told, none running, or not known (the core did not answer). */
+export type SteerResult = "told" | "none" | "unknown";
+
+export interface AutoUnblockDeps {
+  hasBerth: (root: string, task: string) => boolean;
+  steer: (root: string, task: string, line: string) => Promise<SteerResult>;
+  dispatch: (root: string, task: string) => Promise<void>;
+  /** A Task ready for review that is left for the First Mate, with why. */
+  firstMate: (task: string, title: string, why: string) => void;
+  log?: (line: string) => void;
+}
+
+/** How many times one task's worker is dispatched again before it is left to the supervisor. */
+export const MAX_REDISPATCHES = 3;
+
+export const STEER_LINE = `Your task is unblocked (${AUTO_WORDS}). Carry on with the recommended next step; do not ask for this decision again.`;
+
+interface State {
+  /** Decision ids whose answer was followed up. */
+  done: string[];
+  /** Dispatches made, by task. */
+  dispatched: Record<string, number>;
+}
+
+function stateFile(root: string): string {
+  return join(root, ".fleet", "ledger", "auto-unblock.json");
+}
+
+function readState(root: string): State {
+  try {
+    const v = JSON.parse(readFileSync(stateFile(root), "utf8")) as State;
+    return { done: v.done ?? [], dispatched: v.dispatched ?? {} };
+  } catch {
+    return { done: [], dispatched: {} };
+  }
+}
+
+function writeState(root: string, s: State): void {
+  mkdirSync(join(root, ".fleet", "ledger"), { recursive: true });
+  writeFileSync(stateFile(root), `${JSON.stringify(s, null, 1)}\n`);
+}
+
+/** One pass over the spacedock at `root` (see the top of this file). */
+export async function autoUnblockPass(
+  root: string,
+  d: AutoUnblockDeps,
+): Promise<void> {
+  if (!autoApproveOn()) return;
+  if (readPlan(root) === undefined) return;
+  await syncDecisions(root);
+
+  const settled = await settleReviews(root, {
+    land: async (r, task) => {
+      if (!autoLandOn(r) || landElsewhereAt(r) !== undefined) return;
+      await enqueueLanding(r, task);
+      startLandRun(r);
+    },
+  });
+  for (const w of settled.waiting) {
+    const t = readPlan(root)?.items.find((i) => i.id === w.task);
+    d.firstMate(w.task, t?.title ?? "", w.why);
+  }
+
+  await holdBlockedTasks(root);
+  const open = readPlan(root);
+  for (const i of open?.items ?? []) {
+    const h = i.hold;
+    if (h === undefined || h.state !== "open") continue;
+    const origin = open?.items.find((x) => x.id === h.origin);
+    // A task in review is the First Mate's, whatever is held on it.
+    if (origin === undefined || origin.status === "review") continue;
+    if (!autoApprovable(h, origin.title)) continue;
+    await answerHold(root, {
+      id: i.id,
+      option: recommendedText(h.options),
+      words: AUTO_WORDS,
+    });
+    d.log?.(`${i.id} approved: ${recommendedText(h.options)}`);
+  }
+
+  const plan = readPlan(root);
+  const state = readState(root);
+  let changed = false;
+  for (const i of plan?.items ?? []) {
+    if (i.hold?.answer?.words !== AUTO_WORDS || state.done.includes(i.id))
+      continue;
+    const t = plan?.items.find((x) => x.id === i.hold?.origin);
+    const working =
+      t !== undefined &&
+      (t.status === "doing" || t.status === "todo") &&
+      t.accepted === undefined;
+    if (working && d.hasBerth(root, t.id)) {
+      const told = await d.steer(root, t.id, STEER_LINE);
+      if (told === "unknown") continue;
+      if (told === "none") {
+        const n = state.dispatched[t.id] ?? 0;
+        if (n < MAX_REDISPATCHES) {
+          await d.dispatch(root, t.id);
+          state.dispatched[t.id] = n + 1;
+          d.log?.(`${t.id} dispatched again`);
+        } else
+          d.firstMate(
+            t.id,
+            t.title,
+            `it was unblocked and dispatched again ${n} times and has no worker`,
+          );
+      } else d.log?.(`${t.id}: its worker was told to carry on`);
+    }
+    state.done.push(i.id);
+    changed = true;
+  }
+  if (changed) writeState(root, state);
+}
+
+/** The real hands of the pass: the task's inbox and terminal, `fleetctl dispatch`. */
+export function realDeps(
+  firstMate: AutoUnblockDeps["firstMate"],
+  log?: (line: string) => void,
+): AutoUnblockDeps {
+  return {
+    hasBerth: (root, task) =>
+      existsSync(
+        join(
+          berthRootOf(root, process.platform as Platform),
+          `${BERTH_PREFIX}${task}`,
+        ),
+      ),
+    steer: async (root, task, line) => {
+      const { num } = await sendInbox(root, task, line);
+      const said = await tellAgent(
+        root,
+        task,
+        num,
+        line,
+        defaultCore,
+        process.platform as Platform,
+      );
+      if (said.startsWith("told the agent")) return "told";
+      return said.startsWith("no running agent") ? "none" : "unknown";
+    },
+    dispatch: async (root, task) => {
+      const [cmd, ...pre] = selfCommand() as [string, ...string[]];
+      const child = spawn(
+        cmd,
+        [...pre, "dispatch", task, "--root", root, "--no-window"],
+        { cwd: root, detached: true, stdio: "ignore", windowsHide: true },
+      );
+      child.on("error", (e) => log?.(`dispatch ${task}: ${e.message}`));
+      child.unref();
+    },
+    firstMate,
+    ...(log === undefined ? {} : { log }),
+  };
+}
