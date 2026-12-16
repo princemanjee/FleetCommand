@@ -40,7 +40,7 @@ import { usageCard as actUsageCard, KIND } from "./activityview.js";
 import { markManualStop, resetRestarts, supervisorStatusOf } from "./supervisor.js";
 import { openTaskPanel, taskPanelOpen, closeTaskPanel, isEpic, epicKids, epicPlanLabel } from "./taskpanel.js";
 import { openActions } from "./actions.js";
-import { agentsTab, agentsSummary, agentFacts, agentMachineAccess, saveAgentAccess, flipAccess } from "./agentsview.js";
+import { agentsTab, agentsSummary, agentFacts, agentMachineAccess, saveAgentAccess, flipAccess, takeAccessCommand } from "./agentsview.js";
 import { openAgentPage, tabsOf } from "./toolbar.js";
 import { planTab } from "./planview.js";
 import { activitySection, activityView, pinnedStale, projectRuns, runList, openProjectActivity } from "./projectactivity.js";
@@ -595,10 +595,8 @@ export class Workspace {
       this.agentAccess = agentMachineAccess(p, a, live, this.machines);
     }
     // A scripted switch flip (palette access-flip:<spacedock>/<agent>/<machine>[/sudo]) runs once, as a click does.
-    const ac = shared("mp.accessCmd");
     // cx comes from projectView (render); without it the flip waits for a render that has one.
-    const flipNow = cx && ac && ac.at !== this.acAt && ac.slug === p.slug && ac.agent === name && Date.now() - ac.at < 60000;
-    if (flipNow) this.acAt = ac.at;
+    const ac = cx ? takeAccessCommand(p.slug, name) : null;
     const saveAccess = (cx) => {
       if (!isEngineProject(p)) { toast("Machine access: not available here", engineRefusal(p, p.name), "info"); return; }
       if (demo()) { toast("Machine access changed on screen", "Demo mode: nothing was sent.", "success"); return; }
@@ -621,7 +619,7 @@ export class Workspace {
         this.reload(cx);
       });
     };
-    if (flipNow) {
+    if (ac) {
       if (flipAccess(this.agentAccess, ac.machine, ac.kind)) saveAccess(cx);
       else toast(`No ${ac.machine} on ${name}'s Machine access`, `It lists: ${Object.keys(this.agentAccess ?? {}).join(", ") || "none"}.`, "info");
     }
