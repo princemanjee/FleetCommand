@@ -6,9 +6,11 @@ import { conversationCopies, mergeConversation, CONVERSATION_TAIL } from "./onec
 
 /** Matches src/screen-snapshot.ts SNAPSHOT_OLDER_DAYS: every older message comes whole with the last records. */
 const OLDER_DAYS = 31;
-// Another machine's records read straight from it (`screen events`), kept this long: after a send, or while the chat
-// is open, so a line written there shows here without waiting for the fleet-wide snapshot (every 30 s or more).
-const FRESH_MS = 8000;
+// Another machine's records read straight from it (`screen events`) while the chat is open, kept this long, so a line
+// written there shows here without waiting for the fleet-wide snapshot (every 30 s or more, slower when that read is
+// slow). At most one such read per machine every FRESH_MS: FleetView runs two fleetctl programs at once, and an open
+// chat must not hold them. After a send the kept answer is dropped and read again at once.
+const FRESH_MS = 20000;
 const FRESH = (globalThis.__fvConvFresh ??= new Map());
 
 async function freshEvents(sd) {
