@@ -26,7 +26,13 @@ import {
   scanStale,
   taskIsDone,
 } from "../src/stale.ts";
-import { listPending, pruneWakes, wakeQueuePaths } from "../src/wake-queue.ts";
+import {
+  deliverWakes,
+  enqueueWake,
+  listPending,
+  pruneWakes,
+  wakeQueuePaths,
+} from "../src/wake-queue.ts";
 import { runWatcher } from "../src/watcher.ts";
 import { findHc, type PrivateCore, startPrivateCore } from "./private-core.ts";
 
@@ -180,6 +186,111 @@ describe("the scan", () => {
     );
     expect(taskIsDone("proj", "task-a", o)).toBe(false);
     expect(taskIsDone("proj", "other", o)).toBe(false);
+  });
+  test("a resolved after the done report does not make the task live again (T89)", () => {
+    const home = join(base, "home-rs");
+    const repo = join(base, "repo-rs");
+    mkdirSync(home, { recursive: true });
+    mkdirSync(join(repo, ".fleet", "ledger"), { recursive: true });
+    writeFileSync(
+      join(home, "spacedocks.json"),
+      JSON.stringify([
+        { name: "proj", path: repo, registered_at: "2026-01-01T00:00:00Z" },
+      ]),
+    );
+    const write = (...states: string[]) =>
+      writeFileSync(
+        join(repo, ".fleet", "ledger", "events.jsonl"),
+        [
+          { kind: "ship.dispatch", data: { task: "task-a" } },
+          ...states.map((state) => ({
+            kind: "ship.report",
+            actor: "cmd-task-a",
+            data: { state, line: "x" },
+          })),
+        ]
+          .map(
+            (r, i) =>
+              `${JSON.stringify({ v: 1, id: String(i), ts: "2026-12-16T09:00:00.000Z", ...r })}\n`,
+          )
+          .join(""),
+      );
+    const o = { fleetHome: home };
+    write("done", "resolved");
+    expect(taskIsDone("proj", "task-a", o)).toBe(true);
+    write("blocked", "resolved");
+    expect(taskIsDone("proj", "task-a", o)).toBe(false);
+    write("done", "working", "resolved");
+    expect(taskIsDone("proj", "task-a", o)).toBe(false);
+  });
+  test("a queued stale wake whose terminal is gone is withdrawn by the next scan (T89)", async () => {
+    for (const gone of ["closed", "finished"]) {
+      const paths = wakeQueuePaths(join(base, `u4-${gone}`));
+      const m = scripted("working", { text: "a" });
+      let terminals = [m.term];
+      const client = {
+        call: (async (method: string) =>
+          method === "terminal.list"
+            ? { terminals, hidden_finished: 0, machines: [] }
+            : { complete: true, how: "screen", text: "a" }) as never,
+      };
+      const tr: StaleTracker = new Map();
+      const run = (now: number) =>
+        scanStale(client, tr, paths, { staleMs: 10, now });
+      await run(0);
+      await run(100);
+      enqueueWake(paths, {
+        id: "report-1",
+        ts: "2026-12-16T00:00:00Z",
+        spacedock: "proj",
+        state: "blocked",
+        line: "x",
+        reason: "terminal-verb",
+      });
+      await run(200);
+      expect(listPending(paths)).toHaveLength(2); // still live: kept
+      terminals = gone === "closed" ? [] : [{ ...m.term, state: "finished" }];
+      await run(300);
+      expect(listPending(paths).map((e) => e.id)).toEqual(["report-1"]);
+    }
+  });
+  test("delivery does not tell a stale wake whose terminal is gone (T89)", async () => {
+    const paths = wakeQueuePaths(join(base, "u5"));
+    const e = (id: string, actor: string) => ({
+      id,
+      ts: "2026-12-16T00:00:00Z",
+      spacedock: "proj",
+      actor,
+      state: "stale",
+      line: "its screen has not changed for 10 minute(s) while it reports working",
+      reason: "stale-screen",
+    });
+    enqueueWake(paths, e("stale-t91-1796740354003", "task-gone"));
+    enqueueWake(paths, e("stale-t2-1796740354003", "task-here"));
+    const term = (address: string, labels: object, state: string) => ({
+      address,
+      labels,
+      state: "live",
+      status: { state },
+    });
+    const sent: string[] = [];
+    const client = {
+      call: (async (method: string, p: { text?: string }) => {
+        if (method === "terminal.list")
+          return {
+            terminals: [
+              term("t1", { "fleet.role": "first-mate" }, "idle"),
+              term("t2", { "fleet.role": "commander" }, "working"),
+            ],
+          };
+        if (typeof p.text === "string") sent.push(p.text);
+        return {};
+      }) as never,
+    };
+    expect(await deliverWakes(client, paths)).toEqual({ delivered: 1 });
+    expect(sent.join(" ")).toContain("task-here");
+    expect(sent.join(" ")).not.toContain("task-gone");
+    expect(listPending(paths)).toEqual([]);
   });
   test("the hash tells screens apart", () => {
     expect(hashScreen("a")).not.toBe(hashScreen("b"));
