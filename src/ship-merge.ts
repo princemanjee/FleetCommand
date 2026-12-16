@@ -273,6 +273,113 @@ function commitEnv(root: string): NodeJS.ProcessEnv | undefined {
       };
 }
 
+/** The branch moved while a merge onto it was being prepared; running the merge again is safe. */
+export class MainMovedError extends ShipError {}
+
+export type TookOrigin =
+  | { outcome: "nothing" }
+  | { outcome: "taken"; head: string }
+  | { outcome: "unreachable"; reason: string }
+  | { outcome: "conflict"; files: string[] };
+
+/**
+ * Bring origin's `branch` into the local one before a landing merges or pushes (task
+ * P10.SS1.SH1.T95): a fast-forward where the local branch is behind, a merge commit where both
+ * have moved on, nothing where it already has all of origin's. A conflict changes nothing. An
+ * origin that does not answer is said and not fatal: the push will answer for it.
+ */
+export function takeOrigin(root: string, branch: string): TookOrigin {
+  if (git(root, ["remote", "get-url", "origin"]).status !== 0)
+    return { outcome: "nothing" };
+  const remoteRef = `refs/remotes/origin/${branch}`;
+  const fetch = spawnSync(
+    "git",
+    [
+      "fetch",
+      "--quiet",
+      "--no-tags",
+      "origin",
+      `+refs/heads/${branch}:${remoteRef}`,
+    ],
+    {
+      cwd: root,
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 120_000,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+    },
+  );
+  if (fetch.status !== 0) {
+    const why = (fetch.stderr ?? "").trim() || fetch.error?.message || "";
+    // An origin that does not have the branch yet has nothing to take.
+    if (/couldn't find remote ref/i.test(why)) return { outcome: "nothing" };
+    return {
+      outcome: "unreachable",
+      reason: why.replace(/(:\/\/)[^@/\s'"]+@/g, "$1***@"),
+    };
+  }
+  const ref = `refs/heads/${branch}`;
+  const old = need(root, ["rev-parse", "--verify", `${ref}^{commit}`]);
+  const theirs = need(root, ["rev-parse", "--verify", `${remoteRef}^{commit}`]);
+  const has = (a: string, b: string) =>
+    git(root, ["merge-base", "--is-ancestor", a, b]).status === 0;
+  if (has(theirs, old)) return { outcome: "nothing" };
+  let next = theirs;
+  if (!has(old, theirs)) {
+    const mt = git(root, [
+      "merge-tree",
+      "--write-tree",
+      "--name-only",
+      "--no-messages",
+      old,
+      theirs,
+    ]);
+    if (mt.status === 1) {
+      const lines = mt.out.split(/\r?\n/).slice(1);
+      return {
+        outcome: "conflict",
+        files: [...new Set(lines.filter((l) => l !== ""))],
+      };
+    }
+    if (mt.status !== 0)
+      throw new ShipError(`git merge-tree failed: ${mt.err || mt.out}`);
+    next = need(
+      root,
+      [
+        "commit-tree",
+        mt.out.split(/\r?\n/)[0] as string,
+        "-p",
+        old,
+        "-p",
+        theirs,
+        "-m",
+        `Merge origin/${branch} into ${branch}`,
+      ],
+      commitEnv(root),
+    );
+  }
+  const rebasing = rebasingAt(root, branch);
+  if (rebasing !== undefined)
+    throw new ShipError(
+      `${branch} is being rebased in ${rebasing}; finish or abort the rebase first (nothing was merged)`,
+    );
+  const where = checkedOutAt(root, branch);
+  const moved =
+    where !== undefined
+      ? git(where, ["merge", "--ff-only", "--quiet", next])
+      : git(root, ["update-ref", "-m", "land: take origin", ref, next, old]);
+  if (moved.status !== 0) {
+    if (git(root, ["rev-parse", ref]).out !== old)
+      throw new MainMovedError(
+        `${branch} changed while taking origin's ${branch}; nothing was moved, run the merge again`,
+      );
+    throw new ShipError(
+      `could not move ${where ?? branch} to origin's ${branch}: ${moved.err || moved.out}`,
+    );
+  }
+  return { outcome: "taken", head: next };
+}
+
 /**
  * Merge the branch of `task` into the default branch under the charter's `merge.policy`:
  * `fast-forward` only moves the branch when it has not moved on, `merge-commit` makes a merge
@@ -436,10 +543,15 @@ async function mergeIntoDefault(
     if (where !== undefined) {
       // The owner's copy moves with the branch; `next` descends from its HEAD.
       const ff = git(where, ["merge", "--ff-only", "--quiet", next]);
-      if (ff.status !== 0)
+      if (ff.status !== 0) {
+        if (git(root, ["rev-parse", ref]).out !== old.out)
+          throw new MainMovedError(
+            `${branch} changed while merging; nothing was moved, run the merge again`,
+          );
         throw new ShipError(
           `could not move ${where} to the merge: ${ff.err || ff.out}`,
         );
+      }
     } else {
       const up = git(root, [
         "update-ref",
@@ -450,7 +562,7 @@ async function mergeIntoDefault(
         old.out,
       ]);
       if (up.status !== 0)
-        throw new ShipError(
+        throw new MainMovedError(
           `${branch} changed while merging; nothing was moved, run the merge again`,
         );
     }
