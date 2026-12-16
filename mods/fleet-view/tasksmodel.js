@@ -230,10 +230,11 @@ export async function loadPage(run, { bin = "fleetctl", others = null } = {}) {
     const name = String(d?.name ?? d?.path ?? "");
     const t = await readJson(run, ["task", "list", "--json", "--root", String(d?.path ?? "")], { bin });
     // A spacedock with no plan yet has no tasks and says so (B16); `error` is kept for a read that really failed.
-    const remote = String(d?.remote ?? "");
-    repos.push(t.ok ? { name, path: d.path, remote, tasks: t.json }
-      : t.noPlan ? { name, path: d.path, remote, noPlan: true, tasks: [] }
-      : { name, path: d.path, remote, error: t.message });
+    // The remote makes copies on two machines one project (task P10.SS1.SH1.T92, oneRepoPerProject).
+    const remote = d?.remote ? { remote: String(d.remote) } : {};
+    repos.push(t.ok ? { name, path: d.path, ...remote, tasks: t.json }
+      : t.noPlan ? { name, path: d.path, ...remote, noPlan: true, tasks: [] }
+      : { name, path: d.path, ...remote, error: t.message });
   }
   // The other machines' repos (the PC's, seen from the Mac): `others()` resolves to [{ name, machine, path,
   // tasks?, error? }]. Their tasks come from the screens' shared spacedock snapshots (lib.js store, the one

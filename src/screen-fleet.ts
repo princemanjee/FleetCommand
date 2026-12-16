@@ -343,7 +343,8 @@ export function resolvePlanHome(
   };
   if (mine?.home)
     return { ...mine, fleet: mine.here ? "local" : fleetOf(mine.home) };
-  const me = [mine?.sector, mine?.host].map(canonName).filter(Boolean);
+  // By host name only: Sector names repeat (the PC and the ROG both call themselves `windows`).
+  const me = [mine?.host].map(canonName).filter(Boolean);
   for (const p of peers) {
     const a = p.answer;
     if (!a?.home) continue;
