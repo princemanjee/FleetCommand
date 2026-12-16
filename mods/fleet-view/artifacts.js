@@ -201,7 +201,7 @@ export function itemDetailCard(t, items, id, ns) {
   const path = [];
   for (let cur = x.parent != null ? byId.get(x.parent) : null, hops = 0; cur && hops < 64; hops++) { path.unshift(cur.title); cur = cur.parent != null ? byId.get(cur.parent) : null; }
   const close = (_e, cx) => { delete A.pick[ns]; cx.notify(); };
-  return card(t, `mp-pt-${ns}-detail`).w(400).flex_none().p(T.pad.card).gap(T.sp.sm)
+  return card(t, `mp-pt-${ns}-detail`).w(360).flex_none().p(T.pad.card).gap(T.sp.sm)
     .child(h_flex().gap(T.sp.sm).items_start()
       .child(v_flex().flex_1().min_w(0).gap(2)
         .child(div().text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(path.join(" › ")))
@@ -212,7 +212,15 @@ export function itemDetailCard(t, items, id, ns) {
       .child(h_flex().gap(T.sp.sm).items_center()
         .child(div().flex_none().text_size(T.text.xs).font_medium().text_color(t.muted).child(r.label))
         .when(Boolean(r.source), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(r.source))))
-      .child(div().text_size(T.text.sm).text_color(r.missing ? t.dim : t.foreground).whitespace_normal().child(r.value))));
+      .child(div().text_size(T.text.sm).text_color(r.missing ? t.dim : t.foreground).whitespace_normal().child(cardText(r)))));
+}
+// A description field longer than the card holds is cut at a word, the full text being the item's own (plan detail).
+const CARD_TEXT_MAX = 320;
+export function cardText(r) {
+  const v = String(r?.value ?? "");
+  if (!["requires", "why", "problem", "expected"].includes(r?.key) || v.length <= CARD_TEXT_MAX) return v;
+  const cut = v.slice(0, CARD_TEXT_MAX);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), CARD_TEXT_MAX - 40))}…`;
 }
 
 // Draws items (id, level, parent, title, status) as one tree with branch lines. `ns` keeps each tree's
@@ -277,7 +285,8 @@ export function planTree(t, items, ns, labels = null) {
         .text_color(x.level === "item" ? t.muted : t.foreground).child(x.title))
       // The machine the Task or work item is assigned to (task P10.SS1.SH1.T83).
       .when(Boolean(x.machine) && (x.level === "task" || x.level === "item"), (el) => el.child(machineChip(t, x.machine)))
-      .when(has && x.level !== "task", (el) => el.child(div().flex_none().w(60).child(meter(t, r.n ? (100 * r.d) / r.n : 0, OK))))
+      // With a detail open beside the tree the progress columns give the titles their room (task P10.SS1.SH1.T84).
+      .when(has && x.level !== "task" && !A.pick[ns], (el) => el.child(div().flex_none().w(60).child(meter(t, r.n ? (100 * r.d) / r.n : 0, OK))))
       .when(has && x.level !== "task", (el) => el.child(div().flex_none().w(52).text_size(T.text.xs).text_color(t.dim).child(`${r.d}/${r.n}`)))
       .child(h_flex().flex_none().w(92).gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(stColor)
         .child(div().size(T.dot).rounded_full().bg(stColor)).child(stLabel));
@@ -291,7 +300,7 @@ export function planTree(t, items, ns, labels = null) {
       .child(button(t, `mp-pt-${ns}-exp`, "Expand all", setAll(true), { small: true, ghost: true }))
       .child(button(t, `mp-pt-${ns}-col`, "Collapse all", setAll(false), { small: true, ghost: true })))
     .child(h_flex().gap(T.sp.md).items_start()
-      .child(card(t, `mp-pt-${ns}`).flex_1().min_w(0).py(T.sp.sm).px(T.sp.xs).children(rows.map(row)))
+      .child(card(t, `mp-pt-${ns}`).flex_1().min_w(A.pick[ns] ? 380 : 0).py(T.sp.sm).px(T.sp.xs).children(rows.map(row)))
       .when(Boolean(A.pick[ns]), (el) => { const d = itemDetailCard(t, items, A.pick[ns], ns); return d ? el.child(d) : el; }));
 }
 
