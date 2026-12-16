@@ -138,7 +138,7 @@ bun run upgrade
 
 - puts the new binary in place of the `fleetctl` the screens run and the `fleetctl` on `PATH` (on Windows the old one is kept beside it as `fleetctl.exe.old`, because a running program can be renamed but not overwritten); `--to <path>` names the place instead;
 - runs `fleetctl install ui` from the package beside the new binary, which upgrades the `fleet-view` mod and FleetCommand's layouts and themes as described above and keeps everything else;
-- on Windows, says whether each folder it put the program in is on the Windows path, and adds it to your user path when it is not, so new PowerShell windows find `fleetctl`;
+- on Windows, says whether each folder it put the program in is on the Windows path, and adds it to your user path when it is not, so new PowerShell windows find `fleetctl` (a test install with its own `FLEET_HOME`, or `FLEETCTL_NO_PATH_EDIT=1`, leaves the user path as it is and says so);
 - points the screens at the installed path (never at the build folder), and checks that the installed program answers `--version`.
 
 Herdr reloads a mod when one of its files changes, so the open window picks up the new screens without a restart. A second run reports everything as up to date and writes nothing.
