@@ -16,7 +16,8 @@ const item = (
   id,
   level,
   parent,
-  title: `${id} title`,
+  // Outward work: a blocked task with only the fixed options is listed only then (task P10.SS1.SH1.T74).
+  title: `Release ${id}`,
   status: "doing",
   desc: "",
   ...extra,
