@@ -171,6 +171,27 @@ export function rowStatus(x) {
 }
 // "1 epic", "2 epics": a count of one takes the singular (task 162).
 export const countedLabel = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+// The palette's "plan-open:<id>" and "plan-pick:<id>" (task P10.SS1.SH1.T84): the plans page shows the plan that holds
+// the item on its Breakdown tab, with only the item's branch open down to it, and the item opened to its children;
+// "plan-pick" also shows the item's detail, as a click on its row does. A check drives the real window with them.
+export async function planGo(id, pick) {
+  if (!A.at) await loadArtifacts();
+  const want = String(id ?? "").trim();
+  const a = A.list.find((x) => arr(x.body?.tree).some((y) => y.id === want));
+  if (!a) return false;
+  const items = arr(a.body.tree);
+  const byId = new Map(items.map((x) => [x.id, x]));
+  const ns = `a:${a.key}`;
+  const open = (A.open[ns] = {});
+  for (const x of items) open[x.id] = false;
+  for (let cur = byId.get(want), hops = 0; cur && hops < 64; hops++) { open[cur.id] = true; cur = cur.parent != null ? byId.get(cur.parent) : null; }
+  if (pick) A.pick[ns] = want; else delete A.pick[ns];
+  A.sel = a.key;
+  A.tab = "tree";
+  A.wantPlan = false;
+  return true;
+}
+
 // The detail of the task or work item picked in a tree (task P10.SS1.SH1.T84): every field of planmodel.detailRows,
 // its value or "not recorded", and where the value came from.
 export function itemDetailCard(t, items, id, ns) {
