@@ -75,6 +75,7 @@ import { runPrListCommand } from "./pr-list.ts";
 import { runPrVerifyCommand } from "./pr-verify.ts";
 import { runProjectCommand, runSourceCommand } from "./project-cli.ts";
 import { coreMachines, setupLocalProvider } from "./providers.ts";
+import { REA_RUN_TIMEOUT } from "./rea-run.ts";
 import { makeReaHooks } from "./rea.ts";
 import { ReportError, report } from "./report.ts";
 import { runReportQuery } from "./report-cli.ts";
@@ -422,6 +423,15 @@ export function main(
       out,
       err,
       here: hereMachine().name,
+      // A REA run goes to the machine the Species is on (task P10.SS1.SH1.T89).
+      remote: async (sector, a) => {
+        const r = hcRemote({ timeout: REA_RUN_TIMEOUT + 60 });
+        try {
+          return await r.run(sector, a);
+        } finally {
+          r.close();
+        }
+      },
       sectors: async () => {
         try {
           return (await coreMachines({ out: () => {}, err: () => {} })()).map(

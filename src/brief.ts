@@ -181,8 +181,18 @@ function scanStages(findings: string, program?: string): string[] {
   return [
     "Stages",
     ...(program === undefined ? [] : reaOfferLines(program)),
+    ...reaRunLines(findings),
     `  1. Analysis: the REA analysis, with these sections in this order: ${REA_REPORT_SECTIONS.join(", ")}. File: ${findings}`,
     "  This is a Scan: write the findings report and change nothing else in the project. Grilling, the spec and the tickets are later Tasks.",
+  ];
+}
+
+/** Where `fleetctl assimilation rea` puts its run for this Scan, beside the findings (task P10.SS1.SH1.T89). */
+function reaRunLines(findings: string): string[] {
+  const m = /^(.*)\/findings-([^/]+)\.md$/.exec(findings);
+  if (m === null) return [];
+  return [
+    `  If FleetCommand ran REA on this program for the Scan (fleetctl assimilation rea), its page is ${m[1]}/rea-${m[2]}.md and its Evidence ${m[1]}/rea-${m[2]}.json: read them first and build on them.`,
   ];
 }
 
