@@ -12,8 +12,7 @@
 // any moment, killed included, loses no record; only a kill between the two steps can repeat
 // one. A ledger that shrank (restored from its mirror) is read again from the start.
 // Standard library only.
-import { landPass } from "./land.ts";
-import { REPORT_KIND } from "./report.ts";
+
 import { randomUUID } from "node:crypto";
 import {
   appendFileSync,
@@ -30,6 +29,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
+import { autoUnblockPass, realDeps } from "./auto-unblock.ts";
 import {
   BERTH_PUSH_EVERY_MS,
   berthPushPass,
@@ -37,21 +37,33 @@ import {
 } from "./berth-push.ts";
 import { scanAllSpacedockStrays } from "./clones.ts";
 import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
-import { createHcClient, HcError } from "./herdr/client.ts";
 import { selfCore, syncFleet } from "./fleet-roster.ts";
-import { replicateLines, replicateSecrets } from "./secret-sync.ts";
-import { execSender } from "./sector-members.ts";
+import { createHcClient, HcError } from "./herdr/client.ts";
 import { subscribeEvents } from "./herdr/events.ts";
 import { type ConnectOptions, connectHc } from "./herdr/transport.ts";
+import { keepBrand } from "./insignia-cli.ts";
+import { kernelTick } from "./kernel-watch.ts";
+import { landPass } from "./land.ts";
 import {
   type LedgerRecord,
   ledgerPath,
   parseLedgerLine,
   withLedgerLock,
 } from "./ledger.ts";
+import { memoryTick } from "./memory-remote-cli.ts";
 import { joinPath, type Platform } from "./paths.ts";
-import { getVersion } from "./version.ts";
+import {
+  syncTaskVerifications,
+  VERIFY_KIND,
+  verifySpacedock,
+} from "./pr-verify.ts";
 import { processAlive, processEnd } from "./proc.ts";
+import { probeAll, recordProviderHealth } from "./providers.ts";
+import { REPORT_KIND } from "./report.ts";
+import { routeCheckPass } from "./route-watch.ts";
+import { replicateLines, replicateSecrets } from "./secret-sync.ts";
+import { execSender } from "./sector-members.ts";
+import { resumeExpiredShips } from "./shield.ts";
 import {
   DEFAULT_STALE_MS,
   DEFAULT_STALE_SCAN_MS,
@@ -75,22 +87,12 @@ import {
   type SupervisorThresholds,
   scanChatNudges,
 } from "./supervisor.ts";
-import { keepBrand } from "./insignia-cli.ts";
-import { kernelTick } from "./kernel-watch.ts";
-import { memoryTick } from "./memory-remote-cli.ts";
-import {
-  syncTaskVerifications,
-  VERIFY_KIND,
-  verifySpacedock,
-} from "./pr-verify.ts";
-import { probeAll, recordProviderHealth } from "./providers.ts";
-import { resumeExpiredShips } from "./shield.ts";
+import { getVersion } from "./version.ts";
 import { monitorSpacedock } from "./vice-admiral.ts";
-import { routeCheckPass } from "./route-watch.ts";
 import {
   deliverWakes,
-  type IdleTracker,
   enqueueWake,
+  type IdleTracker,
   pendingCount,
   wakeFromRecord,
   wakeQueuePaths,
@@ -290,6 +292,11 @@ export interface WatchOptions {
    * while FLEETCTL_NO_ICON=1.
    */
   brandMs?: number | null;
+  /**
+   * How often the standing order runs on every spacedock: fallback decisions answered, their workers steered,
+   * ready Tasks queued for the First Mate (task P10.SS1.SH1.T74); `null` never. Default 30 s.
+   */
+  unblockMs?: number | null;
   /** How often held Ships are checked for budget window resets (no model); `null` never. Default 30 s. */
   budgetCheckMs?: number | null;
   /** How often moved `fleet/cmd/*` branches are pushed to origin and berths checked for uncommitted work (P8.SS1.SH1.T67); `null` never. Default 5 min. */
@@ -600,6 +607,8 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastMemory = 0;
   let memoryRun: Promise<void> | undefined;
   let lastBudgetCheck = 0;
+  let lastUnblock = 0;
+  let unblocking: Promise<void> | undefined;
   let lastKernel = 0;
   let lastBrand = 0;
   let verifying: Promise<void> | undefined;
@@ -905,6 +914,45 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
           o.log?.(`icon: ${e instanceof Error ? e.message : String(e)}`);
         }
       }
+      // The recommended route never waits on the owner (task P10.SS1.SH1.T74). In the background: telling a
+      // worker waits on the core.
+      if (
+        o.unblockMs !== null &&
+        unblocking === undefined &&
+        Date.now() - lastUnblock >= (o.unblockMs ?? 30_000)
+      ) {
+        lastUnblock = Date.now();
+        unblocking = (async () => {
+          for (const s of listSpacedocks({ fleetHome: o.fleetHome })) {
+            if (stop.signal.aborted || !s.exists) continue;
+            const log = (l: string) => o.log?.(`${s.name}: ${l}`);
+            await autoUnblockPass(
+              s.path,
+              realDeps((task, title, why) => {
+                const line = `${task} is ready for review${title ? `: ${title}` : ""} (${why})`;
+                if (
+                  enqueueWake(wakes, {
+                    id: `review-queue-${s.name}-${task}`,
+                    ts: new Date().toISOString(),
+                    spacedock: s.name,
+                    state: "done",
+                    line,
+                    reason: "review",
+                  })
+                )
+                  log(`to the First Mate: ${line}`);
+              }, log),
+            ).catch((e) =>
+              log(
+                `auto-unblock: ${e instanceof Error ? e.message : String(e)}`,
+              ),
+            );
+          }
+        })().finally(() => {
+          lastUnblock = Date.now();
+          unblocking = undefined;
+        });
+      }
       // Held Ships whose budget window has reset are resumed automatically with no model.
       if (
         o.budgetCheckMs !== null &&
@@ -947,6 +995,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
     stop.abort();
     await core.catch(() => {});
     await berthPushing?.catch(() => {});
+    await unblocking?.catch(() => {});
     releaseWatcher(paths, token);
   }
   return { ok: true };
