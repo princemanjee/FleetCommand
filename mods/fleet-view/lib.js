@@ -1057,6 +1057,12 @@ export async function spacedockData(sd) {
   const other = snapOf(all, sd);
   return own?.val && own.endAt > ST.snaps.endAt ? own.val : other ?? own?.val ?? null;
 }
+// The listing's name for the plan home ("local" when it is this machine), from the last `screen fleet` answer, or null
+// (task P10.SS1.SH1.T92): the pages that pick one copy of a project pick the home's, so every machine shows the same.
+export function planHomeFleetNow() {
+  const f = ST.fleet?.val?.planHome?.fleet;
+  return f ? (isLocalFleet(f) ? "local" : String(f)) : null;
+}
 // For the status bar's tooltip: what each refresh did last.
 export function storeDebug() {
   const d = (e) => (e ? { age: e.endAt ? Date.now() - e.endAt : null, ms: e.dur, ok: e.ok, busy: Boolean(e.p) } : null);

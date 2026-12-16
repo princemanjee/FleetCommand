@@ -190,7 +190,7 @@ export interface Remote {
   path: string;
 }
 
-async function remoteRun(
+export async function remoteRun(
   client: HcClient,
   name: string,
   argv: string[],
@@ -252,6 +252,12 @@ export function sectorSide(client: HcClient, remote: Remote): OtherSide {
 }
 
 /** Which Sector, its ssh target, its system and where its copy of this repository is. */
+const canonHost = (s: string | undefined): string =>
+  String(s ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/\.local$/, "");
+
 /** True when an ssh target (`ssh://user@host:port`, `user@host:port`, `[::1]:22`) is this machine's loopback. */
 export function onThisMachine(target: string): boolean {
   let host = target.trim().replace(/^ssh:\/\//i, "");
@@ -281,7 +287,14 @@ export async function findRemote(
   let m =
     want.on === undefined
       ? undefined
-      : machines.find((x) => x.name === want.on);
+      : // A Sector named by its host also counts (task P10.SS1.SH1.T92): the plan home is spread to every
+        // machine under the one name they all know it by, which can be the home's host name.
+        (machines.find((x) => x.name === want.on) ??
+        machines.find(
+          (x) =>
+            canonHost((x as { host?: string }).host) === canonHost(want.on) &&
+            canonHost(want.on) !== "",
+        ));
   if (want.on !== undefined && m === undefined)
     throw new SyncStop(
       `no sector named ${want.on} (fleetctl sector ls lists them)`,

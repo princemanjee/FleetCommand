@@ -4,11 +4,15 @@ import { sameFolder } from "./clones.ts";
 import { listSpacedocks, thisSector } from "./fleet-home.ts";
 import {
   findRemote,
+  onThisMachine,
   type Remote,
+  remoteRun,
   type SyncOptions,
   SyncStop,
   sectorSide,
 } from "./fleet-sync.ts";
+import { emptyRoster, writeRoster } from "./fleet-roster.ts";
+import { fleetctlOn, remoteProgram } from "./fleets.ts";
 import type { Platform } from "./paths.ts";
 import {
   clearHomeSyncPending,
@@ -18,7 +22,7 @@ import {
   syncWithHome,
 } from "./plan-home.ts";
 import type { OtherSide } from "./private-share.ts";
-import { withClient } from "./sector.ts";
+import { listSectors, withClient } from "./sector.ts";
 
 export interface HomeCliOptions {
   out: (line: string) => void;
@@ -29,6 +33,159 @@ export interface HomeCliOptions {
   homeSide?: (home: string, dock: string) => Promise<OtherSide>;
   /** Waits `ms` (tests: no wait). */
   sleep?: (ms: number) => Promise<void>;
+  /** Sets the plan home on every other machine (task P10.SS1.SH1.T92); tests pass their own. Default: herdr-core. */
+  spread?: (value: string | undefined) => Promise<string[]>;
+}
+
+const canon = (s: string | undefined) =>
+  String(s ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/\.local$/, "");
+
+/** A Sector as `machine.list` gives it: the fields the plan home needs. */
+export interface SectorEntry {
+  name: string;
+  host?: string | null;
+  target?: string;
+  state?: string;
+  via?: boolean;
+  temporary?: boolean;
+}
+
+/**
+ * The name every machine knows the plan home by (task P10.SS1.SH1.T92). The PC is `windows` to itself (its Sector
+ * name) but `prince-desktop` to the Mac and the ROG, so a home set as `windows` and copied as it is meant nothing on
+ * the Mac: its plans page showed the Mac's own copies and its plan changes never reached the home. This machine as the
+ * home is its host name (what the others call it); another machine is the Sector name this machine knows it by.
+ */
+export function fleetWideHomeName(
+  home: string,
+  here: { sector?: string; host?: string },
+  machines: SectorEntry[],
+): string {
+  if (isPlanHome(home, here)) return canon(here.host ?? hostname());
+  const m =
+    machines.find((x) => canon(x.name) === canon(home)) ??
+    machines.find((x) => canon(x.host ?? "") === canon(home));
+  return m ? m.name : home;
+}
+
+/** The other machines a plan home is spread to: connected peers, never a container or sandbox on a machine. */
+export function homePeers(machines: SectorEntry[]): SectorEntry[] {
+  return machines.filter(
+    (m) =>
+      m.state === "connected" &&
+      !m.via &&
+      !m.temporary &&
+      !onThisMachine(String(m.target ?? "")),
+  );
+}
+
+/**
+ * `fleetctl plan home <sector>` and `--clear` reach every machine (task P10.SS1.SH1.T92): the home is one fleet-wide
+ * fact, but each machine keeps it in its own fleet settings, and only the PC had it. Each connected peer is told
+ * `plan home <name> --here` under the name it knows the home by; a test container is never told, so its copy still
+ * never syncs into the one plan. One line per machine.
+ */
+export async function spreadPlanHome(
+  value: string | undefined,
+  o: HomeCliOptions,
+): Promise<string[]> {
+  const fo = o.fleetHome === undefined ? {} : { fleetHome: o.fleetHome };
+  const lines: string[] = [];
+  const so: SyncOptions = {
+    out: o.out,
+    err: (l) => lines.push(l),
+    ...(o.env === undefined ? {} : { env: o.env }),
+    ...fo,
+  };
+  await withClient(
+    so,
+    false,
+    async (client) => {
+      const machines = ((await listSectors(client)).machines ??
+        []) as unknown as SectorEntry[];
+      const name =
+        value === undefined
+          ? undefined
+          : fleetWideHomeName(
+              value,
+              { sector: thisSector(fo), host: hostname() },
+              machines,
+            );
+      for (const m of homePeers(machines)) {
+        try {
+          const program = await fleetctlOn(
+            client,
+            m.name,
+            remoteProgram(o.env ?? process.env),
+          );
+          const r = await remoteRun(client, m.name, [
+            program,
+            "plan",
+            "home",
+            ...(name === undefined ? ["--clear"] : [name]),
+            "--here",
+          ]);
+          lines.push(
+            r.code === 0
+              ? `${m.name}: ${name === undefined ? "plan home cleared" : `plan home ${name}`}`
+              : `${m.name}: not set (${r.output.trim().split(/\r?\n/)[0] ?? `exit ${r.code}`}; an older fleetctl there: run fleetctl sync)`,
+          );
+        } catch (e) {
+          lines.push(
+            `${m.name}: not set (${e instanceof Error ? e.message : String(e)})`,
+          );
+        }
+      }
+      return 0;
+    },
+    "plan home",
+  );
+  return lines;
+}
+
+/**
+ * `fleetctl plan home ...` with the spread (task P10.SS1.SH1.T92): set or clear here, then on every other machine
+ * unless `--here` is given (which is how the spread itself sets each machine).
+ */
+export async function runPlanHomeEverywhere(
+  positional: string[],
+  flags: { clear: boolean; json: boolean; here: boolean },
+  o: HomeCliOptions,
+): Promise<number> {
+  const code = runPlanHome(positional, flags, o);
+  const changed = flags.clear || positional[0] !== undefined;
+  if (code !== 0 || !changed || flags.here) return code;
+  // The test preload sets FLEETCTL_NO_PLAN_HOME_SPREAD, so no test reaches the real fleet's machines.
+  if (
+    o.spread === undefined &&
+    (o.env ?? process.env).FLEETCTL_NO_PLAN_HOME_SPREAD
+  )
+    return code;
+  const fo = o.fleetHome === undefined ? {} : { fleetHome: o.fleetHome };
+  // Into the fleet's shared list too, so a machine that joins later (or was off) takes it at its next roster sync.
+  const set = planHome(fo);
+  writeRoster(
+    {
+      ...emptyRoster(),
+      plan_home: {
+        name:
+          set === undefined
+            ? ""
+            : isPlanHome(set, {}, fo)
+              ? canon(hostname())
+              : set,
+        changed_ms: Date.now(),
+        changed_by: thisSector(fo),
+      },
+    },
+    o.fleetHome,
+  );
+  const lines = await (o.spread ?? ((v) => spreadPlanHome(v, o)))(planHome(fo));
+  for (const l of lines) (flags.json ? o.err : o.out)(l);
+  return code;
 }
 
 /** `fleetctl plan home [<sector> | --clear] [--json]`: show or set where every project's one plan lives. */
