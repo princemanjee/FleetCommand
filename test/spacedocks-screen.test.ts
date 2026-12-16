@@ -544,7 +544,7 @@ describe("spacedocks screen (plan task 78)", () => {
   );
 
   it(
-    "viewed from Windows: lists Windows fleet first then macOS fleet, and writes tasks & agents to the owning fleet",
+    "viewed from Windows: lists the fleets in one order by name (task P10.SS1.SH1.T93), and writes tasks & agents to the owning fleet",
     async () => {
       wirePerspective({
         localHome: winFleetHome,
@@ -553,13 +553,13 @@ describe("spacedocks screen (plan task 78)", () => {
       });
 
       const groups = await lib.listSpacedockGroups();
-      // From Windows, this fleet (Windows) is first, then macOS.
-      expect(groups.map((g) => g.fleet)).toEqual(["local", "macos"]);
-      expect(groups[0]?.spacedocks.map((s) => s.name)).toEqual([
+      // Task P10.SS1.SH1.T93: one order on every machine, by name (no machine name is given here: "This fleet").
+      expect(groups.map((g) => g.fleet)).toEqual(["macos", "local"]);
+      expect(groups[1]?.spacedocks.map((s) => s.name)).toEqual([
         "shared-repo",
         "win-app",
       ]);
-      expect(groups[1]?.spacedocks.map((s) => s.name)).toEqual([
+      expect(groups[0]?.spacedocks.map((s) => s.name)).toEqual([
         "mac-app",
         "shared-repo",
       ]);
@@ -587,12 +587,12 @@ describe("spacedocks screen (plan task 78)", () => {
           "sector offline-box unreachable: sector is disconnected",
           "offline-box",
         ],
-        [1, "This fleet", "local"],
-        [2, "shared-repo", "local"],
-        [2, "win-app", "local"],
         [1, "macos", "macos"],
         [2, "mac-app", "macos"],
         [2, "shared-repo", "macos"],
+        [1, "This fleet", "local"],
+        [2, "shared-repo", "local"],
+        [2, "win-app", "local"],
       ]);
 
       // Create a task in the macOS spacedock from Windows via the Form.

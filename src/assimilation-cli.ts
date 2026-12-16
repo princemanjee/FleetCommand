@@ -7,6 +7,8 @@
 //   scan-choice <id> <species> continue|retry|drop [--model <m>]
 //   build <id>
 //   stop <id>
+//   rea <id> <species> [--analysis <a>] [--json]   (task P10.SS1.SH1.T89)
+//   rea-run <path> [--analysis <a>] [--json]
 // No filter, refusal or confirmation on the owner's words (docs/adr/0001).
 import {
   AssimilationError,
@@ -22,6 +24,8 @@ import {
   listItemOf,
   locate,
   parseSpecies,
+  reaSpecies,
+  recordReaRun,
   releaseBuild,
   SCAN_CHOICES,
   type ScanChoice,
@@ -32,8 +36,16 @@ import {
 import { listSpacedocks } from "./fleet-home.ts";
 import { PlanError } from "./plan-store.ts";
 import {
+  isReaRunResult,
+  ReaRunError,
+  type ReaRunResult,
+  runReaAnalysis,
+  type Spawn,
+} from "./rea-run.ts";
+import {
   classifyArtifact,
   findReaTool,
+  type ReaTool,
   reaAnalysesFor,
   reaToolLines,
 } from "./rea-tool.ts";
@@ -46,6 +58,8 @@ export const ASSIMILATION_USAGE = [
   "       fleetctl assimilation build <id>",
   "       fleetctl assimilation stop <id>",
   "       fleetctl assimilation tools [--json] [<path>...]",
+  "       fleetctl assimilation rea <id> <species> [--analysis <analysis>] [--json]",
+  "       fleetctl assimilation rea-run <path> [--analysis <analysis>] [--json]",
 ];
 
 export interface StartResult {
@@ -68,6 +82,15 @@ export interface AssimilationIo {
   ) => Promise<StartResult>;
   /** Where a new project is made; default: the fleet's projects folder (fleetctl fleet root). */
   projectsFolder?: string | null;
+  /** Runs fleetctl on another Sector (herdr-core); a REA run goes to the machine the Species is on. */
+  remote?: (
+    sector: string,
+    args: string[],
+  ) => Promise<{ code: number; stdout: string; stderr: string }>;
+  /** The rea-tool clone on this machine; default findReaTool(). Tests pass one. */
+  reaTool?: () => ReaTool | null;
+  /** How REA is started; default the real one. Tests pass a fake REA. */
+  reaSpawn?: Spawn;
 }
 
 interface Parsed {
@@ -103,6 +126,72 @@ const one = (p: Parsed, k: string): string | undefined => {
 
 const isHere = (sector: string, here: string): boolean =>
   sector === here || sector === "local" || sector === "here";
+
+function runLines(r: ReaRunResult): string[] {
+  return [
+    `REA ${r.analysis} on ${r.path} (${r.sector}): ${r.ok ? "Evidence returned" : `failed, exit ${r.exit ?? "none"}`} in ${r.ms} ms`,
+    `  through ${r.runner}`,
+    ...(r.ok || r.stderr === "" ? [] : [`  ${r.stderr.split(/\r?\n/)[0]}`]),
+  ];
+}
+
+/** Run REA on one Species where it lives and put the run into its Scan. */
+async function runRea(args: string[], io: AssimilationIo): Promise<number> {
+  const p = parse(args, ["analysis"], ["json"]);
+  const [id, name] = p.positional;
+  if (p.positional.length !== 2 || id === undefined || name === undefined)
+    throw new AssimilationError("rea needs <id> <species>");
+  const analysis = one(p, "analysis");
+  const loc = locate(id);
+  const sp = reaSpecies(loc, name);
+  let run: ReaRunResult;
+  if (isHere(sp.sector, io.here)) {
+    try {
+      run = runReaAnalysis({
+        path: sp.path,
+        ...(analysis === undefined ? {} : { analysis }),
+        tool: (io.reaTool ?? findReaTool)(),
+        sector: io.here,
+        ...(io.reaSpawn === undefined ? {} : { spawn: io.reaSpawn }),
+      });
+    } catch (e) {
+      if (e instanceof ReaRunError) throw new AssimilationError(e.message);
+      throw e;
+    }
+  } else {
+    if (io.remote === undefined)
+      throw new AssimilationError(
+        `${sp.name} is on ${sp.sector} and this fleetctl cannot reach other machines`,
+      );
+    const r = await io.remote(sp.sector, [
+      "assimilation",
+      "rea-run",
+      sp.path,
+      ...(analysis === undefined ? [] : ["--analysis", analysis]),
+      "--json",
+    ]);
+    let v: unknown = null;
+    try {
+      v = JSON.parse(r.stdout.trim());
+    } catch {
+      v = null;
+    }
+    if (!isReaRunResult(v))
+      throw new AssimilationError(
+        `REA did not run on ${sp.sector}: ${(r.stderr || r.stdout).trim().split(/\r?\n/)[0] || `exit ${r.code}`}`,
+      );
+    run = v;
+  }
+  const rec = await recordReaRun(loc, sp.name, run);
+  if (p.flags.has("json")) io.out(JSON.stringify({ ...rec, ms: run.ms }));
+  else {
+    for (const l of runLines(run)) io.out(l);
+    io.out(
+      `  put into the Scan of ${sp.name}: ${rec.report}${rec.evidence === null ? "" : `, ${rec.evidence}`}`,
+    );
+  }
+  return run.ok ? 0 : 1;
+}
 
 function listLine(i: ListItem): string {
   return `${i.id}  ${i.stage}  ${i.project}  ${i.title}`;
@@ -258,6 +347,32 @@ export async function runAssimilationCommand(
         }
         return 0;
       }
+      case "rea":
+        return await runRea(rest, io);
+      case "rea-run": {
+        // One REA analysis on a path on this machine; `rea` runs it here, or on the Species' machine.
+        const p = parse(rest, ["analysis"], ["json"]);
+        if (p.positional.length !== 1)
+          throw new AssimilationError("rea-run needs one path");
+        const analysis = one(p, "analysis");
+        let r: ReaRunResult;
+        try {
+          r = runReaAnalysis({
+            path: p.positional[0] as string,
+            ...(analysis === undefined ? {} : { analysis }),
+            tool: (io.reaTool ?? findReaTool)(),
+            sector: io.here,
+            ...(io.reaSpawn === undefined ? {} : { spawn: io.reaSpawn }),
+          });
+        } catch (e) {
+          if (e instanceof ReaRunError) throw new AssimilationError(e.message);
+          throw e;
+        }
+        if (p.flags.has("json")) io.out(JSON.stringify(r));
+        else for (const l of runLines(r)) io.out(l);
+        // --json always exits 0 once REA ran, so the caller reads the result rather than a bare failure.
+        return r.ok || p.flags.has("json") ? 0 : 1;
+      }
       case "show": {
         const p = parse(rest, [], ["json"]);
         if (p.positional.length !== 1)
@@ -272,10 +387,16 @@ export async function runAssimilationCommand(
         io.out(listLine(s));
         io.out(`understand: ${s.understand}`);
         io.out(`outcome: ${s.outcome ?? "none (stop after the findings)"}`);
-        for (const sp of s.species)
+        for (const sp of s.species) {
           io.out(
             `  ${sp.name}  ${sp.path}@${sp.sector}  ${sp.scan.task} ${sp.scan.state}`,
           );
+          const rea = s.rea[sp.name];
+          if (rea !== undefined)
+            io.out(
+              `    REA ${rea.analysis} ${rea.ok ? "ran" : "failed"} on ${rea.sector} ${rea.at} (${rea.via}): ${rea.report}`,
+            );
+        }
         for (const x of s.paused)
           io.out(
             `  paused ${x.species}: ${x.reason} (choose: fleetctl assimilation scan-choice ${s.id} ${x.species} ${SCAN_CHOICES.map((c) => c.key).join("|")})`,

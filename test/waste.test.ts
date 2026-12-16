@@ -287,7 +287,7 @@ describe("Dashboard Dollars wasted tile and dialogs (P8.SS1.SH1.T68)", () => {
   it("the tile shows the total, the tally and the newest", () => {
     expect(w.wasteTile({ rep, err: null })).toEqual({
       value: "$1,216.00",
-      sub: "5 failures · newest 2026-11-28 04:05 $1,200.25",
+      sub: "5 failures · newest 2026-11-28 04:05 $1,200.25 · log on PC",
       tone: "bad",
     });
     expect(

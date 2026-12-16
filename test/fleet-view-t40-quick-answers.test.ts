@@ -81,7 +81,8 @@ describe("quick answers only on a question, in its thread (T40)", () => {
       "this.sendTo(cx, e.from, text, e.task, replyThread(e));",
     );
     expect(chat).toContain(
-      "say(p.slug, to, text, task, undefined, undefined, thread)",
+      // Task P10.SS1.SH1.T91: in the copy that holds the message answered (`dest`, onechat.routeSlug).
+      "say(dest, to, text, task, undefined, undefined, thread)",
     );
   });
 });

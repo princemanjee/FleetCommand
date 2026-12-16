@@ -71,7 +71,8 @@ describe("Agent map fixes (P1.SS2.SH1.T16 batch 1)", () => {
     expect(pcFc).toBe("FleetCommand · PC");
     expect(macFc).toBe("FleetCommand · Mac");
     expect(pcFc).not.toBe(macFc);
-    expect(map.chipLabel(fromMac[2], fromMac)).toBe("OmniRoute");
+    // Task P10.SS1.SH1.T93: the viewing machine's own chips name it too, as every other machine does.
+    expect(map.chipLabel(fromMac[2], fromMac)).toBe("OmniRoute · Mac");
     expect(map.chipLabel(fromMac[3], fromMac)).toBe("firstmate · PC");
 
     // From a Windows PC viewing remote Mac and ROG spacedocks alongside local PC ones:
@@ -116,7 +117,7 @@ describe("Agent map fixes (P1.SS2.SH1.T16 batch 1)", () => {
     expect(remoteRog).toBe("FleetCommand · ROG");
     expect(localPc).toBe("FleetCommand · PC");
     expect(new Set([remoteMac, remoteRog, localPc]).size).toBe(3);
-    expect(map.chipLabel(fromPc[3], fromPc)).toBe("OmniRoute");
+    expect(map.chipLabel(fromPc[3], fromPc)).toBe("OmniRoute · PC");
     expect(map.chipLabel(fromPc[4], fromPc)).toBe("firstmate · Mac");
   });
 

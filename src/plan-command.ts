@@ -571,10 +571,10 @@ export async function runPlanCommand(
       (r.code === 0 ? o.out : o.err)(r.line);
       return r.code;
     }
+    // The plan home is a fleet setting, not a project's (tasks P10.SS1.SH1.T91 and T92): it is read and set from any
+    // folder. FleetView's `screen fleet` asks for it from the app's folder, which is no repository; it got null, so
+    // each machine's pages showed its own copies. Setting it also sets it on every other machine (T92) unless --here.
     if (verb === "home")
-      // A fleet setting, not a project's (task P10.SS1.SH1.T92): it answers wherever it runs. FleetView's
-      // `screen fleet` ran it outside any repository and got "not inside a git repository", so the page never knew
-      // the home and each machine showed its own copies.
       return await runPlanHomeEverywhere(
         p.positional,
         {

@@ -108,8 +108,28 @@ export interface ReaAnalysis {
   id: string;
   /** Plain words for what it tells you. */
   what: string;
-  /** REA's own command with the path in place; a hint for the worker, never run by FleetCommand. */
+  /** REA's own command with the path in place: a hint in a Scan's brief, and what `assimilation rea` runs. */
   command: string;
+  /** The same command as arguments after `rea`, for running it without a shell (src/rea-run.ts). */
+  args: string[];
+  /** A word in angle brackets the caller must fill in first (e.g. a new output folder); not run as is. */
+  needs?: string;
+}
+
+/** One analysis: its command line is its arguments after `rea`, with the path as given. */
+function analysis(
+  id: string,
+  what: string,
+  args: string[],
+  needs?: string,
+): ReaAnalysis {
+  return {
+    id,
+    what,
+    command: `rea ${args.join(" ")}`,
+    args,
+    ...(needs === undefined ? {} : { needs }),
+  };
 }
 
 export type ArtifactKind =
@@ -148,67 +168,68 @@ export function classifyArtifact(path: string): ArtifactKind {
 
 export function reaAnalysesFor(path: string): ReaAnalysis[] {
   const p = path.trim();
-  const inspect: ReaAnalysis = {
-    id: "inspect-artifact",
-    what: "REA picks the right lane for the artifact and returns its evidence",
-    command: `rea inspect-artifact ${p} --json`,
-  };
+  const inspect = analysis(
+    "inspect-artifact",
+    "REA picks the right lane for the artifact and returns its evidence",
+    ["inspect-artifact", p, "--json"],
+  );
   switch (classifyArtifact(p)) {
     case "javascript-app":
       return [
-        {
-          id: "analyze-javascript-application",
-          what: "modules, imports and Electron boundaries of an app folder or ASAR",
-          command: `rea analyze-javascript-application ${p} --json`,
-        },
+        analysis(
+          "analyze-javascript-application",
+          "modules, imports and Electron boundaries of an app folder or ASAR",
+          ["analyze-javascript-application", p, "--json"],
+        ),
         inspect,
       ];
     case "js-bundle":
       return [
-        {
-          id: "recover-javascript-sources",
-          what: "readable modules from a minified bundle (REA runs Wakaru for this; the output folder must not exist yet)",
-          command: `rea recover-javascript-sources ${p} <new-output-folder> --json`,
-        },
+        analysis(
+          "recover-javascript-sources",
+          "readable modules from a minified bundle (REA runs Wakaru for this; the output folder must not exist yet)",
+          ["recover-javascript-sources", p, "<new-output-folder>", "--json"],
+          "<new-output-folder>",
+        ),
         inspect,
       ];
     case "android":
       return [
-        {
-          id: "inspect-android",
-          what: "decompiled classes and resources (JADX, apktool)",
-          command: `rea inspect-artifact ${p} --json`,
-        },
+        analysis(
+          "inspect-android",
+          "decompiled classes and resources (JADX, apktool)",
+          ["inspect-artifact", p, "--json"],
+        ),
       ];
     case "firmware":
       return [
-        {
-          id: "inspect-firmware",
-          what: "regions and nested contents of an image (Binwalk to inspect, Unblob to extract)",
-          command: `rea inspect-artifact ${p} --json`,
-        },
+        analysis(
+          "inspect-firmware",
+          "regions and nested contents of an image (Binwalk to inspect, Unblob to extract)",
+          ["inspect-artifact", p, "--json"],
+        ),
       ];
     case "native":
       return [
-        {
-          id: "analyze-native",
-          what: "functions, strings, decompilation and cross-references (Ghidra, Hopper or IDA)",
-          command: `rea analyze ${p} --provider ghidra --json`,
-        },
-        {
-          id: "inspect-managed",
-          what: "for a .NET assembly: types and members",
-          command: `rea inspect-managed-members ${p} --json`,
-        },
+        analysis(
+          "analyze-native",
+          "functions, strings, decompilation and cross-references (Ghidra, Hopper or IDA)",
+          ["analyze", p, "--provider", "ghidra", "--json"],
+        ),
+        analysis("inspect-managed", "for a .NET assembly: types and members", [
+          "inspect-managed-members",
+          p,
+          "--json",
+        ]),
         inspect,
       ];
     case "web":
       return [
-        {
-          id: "analyze-web",
-          what: "a website's bundles and behaviour",
-          command: `rea analyze-web-bundle ${p} --json`,
-        },
+        analysis("analyze-web", "a website's bundles and behaviour", [
+          "analyze-web-bundle",
+          p,
+          "--json",
+        ]),
       ];
     default:
       return [inspect];

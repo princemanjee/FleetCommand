@@ -1005,3 +1005,141 @@ describe("bug B48: every landing puts the insignia back on each machine's Herdr 
     expect(entry?.warnings.join("\n")).toContain("not run on ghost");
   });
 });
+
+// Task P10.SS1.SH1.T95: the First Mate merges by hand and pushes main, so a landing meets a main
+// that has moved: on origin, or under it while the merge's check runs.
+describe("a landing takes origin's main first", () => {
+  const charter =
+    '[merge]\npolicy = "merge-commit"\n[land]\nauto = true\nafter = ["sectors: echo up"]\n';
+
+  /** Commit `files` to origin's main from another clone, or merge `branch` there by hand. */
+  function onOrigin(
+    dir: string,
+    origin: string,
+    change: { files?: Record<string, string>; branch?: string },
+  ): void {
+    const other = join(base, `clone${n++}`);
+    git(base, "clone", "-q", origin, other);
+    if (change.branch !== undefined) {
+      git(other, "fetch", "-q", dir, change.branch);
+      git(other, "merge", "-q", "--no-ff", "-m", "by hand", "FETCH_HEAD");
+    }
+    if (change.files !== undefined) commitOnMain(other, change.files);
+    git(other, "push", "-q", "origin", "main");
+  }
+
+  async function land(dir: string, s: ReturnType<typeof stubs>) {
+    await enqueueLanding(dir, "T1", s);
+    return runLandQueue(dir, s);
+  }
+
+  test("a branch merged by hand and pushed: no second merge, and sectors: still runs", async () => {
+    const { repo: dir, origin } = await repo(charter);
+    onOrigin(dir, origin, { branch: "fleet/cmd/T1" });
+    const byHand = head(origin);
+    const s = stubs();
+    expect((await land(dir, s)).landed).toEqual(["T1"]);
+    expect(head(dir)).toBe(byHand);
+    expect(head(origin)).toBe(byHand);
+    const merge = events(dir, LAND_STEP_EVENT).find(
+      (e) => e.data?.step === "merge",
+    );
+    expect(merge?.data?.detail).toBe("already in main");
+    expect(s.calls).toContain("sectors echo up");
+  });
+
+  test("origin and main have both moved on: origin's main is merged in, then the branch", async () => {
+    const { repo: dir, origin } = await repo(charter);
+    onOrigin(dir, origin, { files: { "theirs.txt": "pushed by hand\n" } });
+    commitOnMain(dir, { "ours.txt": "local\n" });
+    const s = stubs();
+    expect((await land(dir, s)).landed).toEqual(["T1"]);
+    for (const f of ["theirs.txt", "ours.txt", "T1.txt"])
+      expect(existsSync(join(dir, f))).toBe(true);
+    expect(head(origin)).toBe(head(dir));
+    expect(git(dir, "status", "--porcelain", "--untracked-files=no")).toBe("");
+  });
+
+  test("main not checked out anywhere still takes origin's main", async () => {
+    const { repo: dir, origin } = await repo(charter);
+    onOrigin(dir, origin, { files: { "theirs.txt": "pushed by hand\n" } });
+    git(dir, "checkout", "-q", "--detach");
+    const s = stubs();
+    expect((await land(dir, s)).landed).toEqual(["T1"]);
+    expect(git(dir, "show", "main:theirs.txt")).toBe("pushed by hand");
+    expect(head(origin)).toBe(head(dir));
+  });
+
+  test("a real conflict with origin's main stops, naming the file, and moves nothing", async () => {
+    const { repo: dir, origin } = await repo(charter);
+    onOrigin(dir, origin, { files: { "shared.txt": "theirs\n" } });
+    commitOnMain(dir, { "shared.txt": "ours\n" });
+    const before = [head(dir), head(origin)];
+    const s = stubs();
+    const r = await land(dir, s);
+    expect(r.landed).toEqual([]);
+    expect(r.stuck).toEqual([
+      {
+        task: "T1",
+        step: "merge",
+        reason:
+          "main and origin's main conflict in shared.txt; merge origin/main into main by hand, then run fleetctl land retry T1",
+      },
+    ]);
+    expect([head(dir), head(origin)]).toEqual(before);
+    expect(s.calls).toEqual([]);
+  });
+
+  test("push = false never takes origin's main", async () => {
+    const { repo: dir, origin } = await repo(
+      '[merge]\npolicy = "merge-commit"\n[land]\nauto = true\npush = false\n',
+    );
+    onOrigin(dir, origin, { files: { "theirs.txt": "not ours to take\n" } });
+    expect((await land(dir, stubs())).landed).toEqual(["T1"]);
+    expect(existsSync(join(dir, "theirs.txt"))).toBe(false);
+  });
+
+  test("main moves by hand while the merge's check runs: the merge is run again", async () => {
+    const script = join(base, `move${n++}.ts`);
+    const dir0 = join(base, `r${n}`);
+    writeFileSync(
+      script,
+      `import { spawnSync } from "node:child_process";
+import { existsSync, writeFileSync } from "node:fs";
+const dir = ${JSON.stringify(dir0)};
+if (!existsSync(dir + "/hand.txt")) {
+  writeFileSync(dir + "/hand.txt", "by hand\\n");
+  for (const a of [["add", "hand.txt"], ["commit", "-q", "-m", "by hand"]])
+    if (spawnSync("git", a, { cwd: dir }).status !== 0) process.exit(1);
+}
+`,
+    );
+    const { repo: dir, origin } = await repo(
+      `[verify]\ncheck = 'bun ${script.replaceAll("\\", "/")}'\n${charter}`,
+    );
+    expect(dir).toBe(dir0);
+    const s = stubs();
+    const r = await land(dir, s);
+    expect(r.stuck).toEqual([]);
+    expect(r.landed).toEqual(["T1"]);
+    for (const f of ["hand.txt", "T1.txt"])
+      expect(existsSync(join(dir, f))).toBe(true);
+    expect(head(origin)).toBe(head(dir));
+    expect(s.calls).toContain("sectors echo up");
+  });
+
+  test("origin moves between the merge and the push: taken in, then pushed", async () => {
+    const { repo: dir, origin } = await repo(charter);
+    const s = stubs();
+    s.teardown = async () => {
+      onOrigin(dir, origin, { files: { "late.txt": "late\n" } });
+      return "closed 1 terminal(s)";
+    };
+    const r = await land(dir, s);
+    expect(r.stuck).toEqual([]);
+    expect(r.landed).toEqual(["T1"]);
+    expect(existsSync(join(dir, "late.txt"))).toBe(true);
+    expect(head(origin)).toBe(head(dir));
+    expect(s.calls).toContain("sectors echo up");
+  });
+});

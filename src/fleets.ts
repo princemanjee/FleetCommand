@@ -647,6 +647,14 @@ export async function runInFleet(
           o.err(`fleet ${fleet} timed out after ${r.ms} ms`);
           return 124;
         }
+        // Task P10.SS1.SH1.T93: herdr-core cuts an answer at its size limit (8 MiB) and says so. The cut answer was
+        // passed on as a success, so a page drawn with it showed that machine empty instead of saying it was not read.
+        if (r.truncated) {
+          o.err(
+            `fleet ${fleet}: the answer was cut off at herdr-core's size limit after ${r.stdout.length} bytes, so it cannot be used`,
+          );
+          return 1;
+        }
         code = r.code != null ? r.code : r.signal != null ? 128 + r.signal : 1;
         if (code !== 0) return code;
       }
