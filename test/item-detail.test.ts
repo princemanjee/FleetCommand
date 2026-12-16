@@ -34,6 +34,7 @@ import {
 import type { LedgerRecord } from "../src/ledger.ts";
 import { parseTranscriptRoots } from "../src/plan-detail-cli.ts";
 import {
+  acceptItem,
   findItem,
   type Plan,
   type PlanItem,
@@ -592,5 +593,66 @@ describe("Antigravity transcripts (task P10.SS1.SH1.T84)", () => {
     expect(t.detail?.harness).toBe("Antigravity");
     expect(t.detail?.models).toEqual(["gemini-3.8-flash-high"]);
     expect(t.detail?.tokens).toBe(1665);
+  });
+});
+
+describe("work items under done Tasks are closed (task P10.SS1.SH1.T84, supervisor 16 Dec)", () => {
+  const openItem = (dir: string) => {
+    const plan = requirePlan(dir);
+    for (const i of plan.items) if (i.level === "item") i.status = "todo";
+    for (const i of plan.items) if (i.id === TASK) i.status = "done";
+    plan.items.push({
+      id: "P1.SS1.SH1.T2.TG1",
+      level: "item",
+      parent: "P1.SS1.SH1.T2",
+      title: "open item of an open task",
+      status: "backlog",
+      desc: "",
+    });
+    writeFileSync(planPath(dir), `${JSON.stringify(plan, null, 1)}\n`);
+  };
+
+  test("plan close-items closes open work items of done Tasks only; --dry-run writes nothing; a second run closes none", async () => {
+    const dir = spacedock("close-items");
+    openItem(dir);
+    const before = readFileSync(planPath(dir), "utf8");
+    const dry = await run(
+      "plan",
+      "close-items",
+      "--dry-run",
+      "--root",
+      dir,
+      "--json",
+    );
+    expect(JSON.parse(dry.out)).toEqual({
+      dryRun: true,
+      closed: [`${TASK}.TG1`],
+    });
+    expect(readFileSync(planPath(dir), "utf8")).toBe(before);
+    const real = await run("plan", "close-items", "--root", dir);
+    expect(real.code).toBe(0);
+    expect(real.out).toBe(`closed 1 work item under done Tasks: ${TASK}.TG1`);
+    const p = requirePlan(dir);
+    expect(findItem(p, `${TASK}.TG1`).status).toBe("done");
+    expect(findItem(p, `${TASK}.TG1`).completed).toBeDefined();
+    expect(findItem(p, "P1.SS1.SH1.T2.TG1").status).toBe("backlog");
+    const after = readFileSync(planPath(dir), "utf8");
+    const again = await run("plan", "close-items", "--root", dir);
+    expect(again.out).toBe("closed 0 work items under done Tasks");
+    expect(readFileSync(planPath(dir), "utf8")).toBe(after);
+  });
+
+  test("accepting a Task (it is done) closes its open work items; other Tasks' items stay", async () => {
+    const dir = spacedock("task-done");
+    openItem(dir);
+    // The owner's acceptance is what makes a Task done (task accept runs only outside an agent's copy).
+    await acceptItem(dir, "P1.SS1.SH1.T2", "checked", {});
+    const r = await run("plan", "done", "P1.SS1.SH1.T2", "--root", dir);
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    const p = requirePlan(dir);
+    expect(findItem(p, "P1.SS1.SH1.T2.TG1").status).toBe("done");
+    // The earlier done Task's item was not touched by this write (only the newly done Task closes its items).
+    expect(findItem(p, `${TASK}.TG1`).status).toBe("todo");
   });
 });

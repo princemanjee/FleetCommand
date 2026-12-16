@@ -1062,7 +1062,16 @@ export async function updatePlan<T>(
     const inc = incoming(r, local);
     if (inc !== undefined) takeIncoming(r, file, inc);
     const current = inc?.plan ?? local;
-    const { plan, result } = fn(current);
+    const { plan: changed, result } = fn(current);
+    // A Task that becomes done closes its open work items (task P10.SS1.SH1.T84, supervisor 16 Dec).
+    const plan =
+      changed === undefined
+        ? undefined
+        : closeItemsOfNewlyDone(
+            current,
+            changed,
+            (o.planNow?.() ?? new Date()).toISOString(),
+          );
     if (plan === undefined) {
       // Nothing changed here; a plan never shared yet is shared now.
       if (
@@ -1098,6 +1107,60 @@ export async function updatePlan<T>(
 
 // ---------------------------------------------------------------------------
 // Operations
+
+/**
+ * Work items under done Tasks closed (task P10.SS1.SH1.T84): every open work item whose Task is done (or, with
+ * `only`, whose Task id is in it) is set done at `at`. Returns the plan (the same object when nothing changed) and
+ * the ids closed.
+ */
+export function closeItemsUnderDone(
+  plan: Plan,
+  at: string,
+  only?: Set<string>,
+): { plan: Plan; closed: string[] } {
+  const done = new Set(
+    plan.items
+      .filter(
+        (i) =>
+          i.level === "task" &&
+          i.status === "done" &&
+          (only === undefined || only.has(i.id)),
+      )
+      .map((i) => i.id),
+  );
+  const closed: string[] = [];
+  const items = plan.items.map((i) => {
+    if (
+      i.level !== "item" ||
+      i.status === "done" ||
+      i.parent == null ||
+      !done.has(i.parent)
+    )
+      return i;
+    closed.push(i.id);
+    return stampStatus(i, "done", at);
+  });
+  return { plan: closed.length ? { ...plan, items } : plan, closed };
+}
+
+/** The Tasks `next` has done that `before` did not, with their open work items closed. */
+function closeItemsOfNewlyDone(
+  before: Plan | undefined,
+  next: Plan,
+  at: string,
+): Plan {
+  const was = new Map((before?.items ?? []).map((i) => [i.id, i.status]));
+  const newly = new Set(
+    next.items
+      .filter(
+        (i) =>
+          i.level === "task" && i.status === "done" && was.get(i.id) !== "done",
+      )
+      .map((i) => i.id),
+  );
+  if (newly.size === 0) return next;
+  return closeItemsUnderDone(next, at, newly).plan;
+}
 
 /** Replace the stored plan with the one in `text` (a plan file's contents). */
 export async function importPlan(
