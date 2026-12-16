@@ -177,6 +177,36 @@ export function claimPending(paths: WakeQueuePaths): WakeEntry[] {
   );
 }
 
+/** Take queued wakes that no longer hold out of the queue, without telling anyone. */
+export function withdrawWakes(
+  paths: WakeQueuePaths,
+  drop: (entry: WakeEntry) => boolean,
+): void {
+  for (const n of names(paths.pending)) {
+    const from = joinPath(PLAT, paths.pending, n);
+    const e = readEntry(from);
+    if (e === undefined || !drop(e)) continue;
+    try {
+      renameSync(from, joinPath(PLAT, paths.sent, n));
+    } catch {
+      // another caller claimed it
+    }
+  }
+}
+
+/** True for a stale-screen wake (id `stale-<address>-<since>`) whose terminal is not live in `terminals`. */
+export function staleTerminalGone(
+  entry: WakeEntry,
+  terminals: readonly { address: string; state: string }[],
+): boolean {
+  if (entry.reason !== "stale-screen") return false;
+  const address = /^stale-(.+)-\d+$/.exec(entry.id)?.[1];
+  return (
+    address !== undefined &&
+    !terminals.some((t) => t.address === address && t.state !== "finished")
+  );
+}
+
 /** Put claimed wakes back in the queue after a failed send. */
 export function releaseClaimed(
   paths: WakeQueuePaths,
@@ -347,7 +377,10 @@ export async function deliverWakes(
       return { held: "settling" };
   }
   const claimed = claimPending(paths);
-  const got = pruneWakes(claimed, o.closed);
+  const got = pruneWakes(
+    claimed.filter((e) => !staleTerminalGone(e, terminals)),
+    o.closed,
+  );
   if (got.length === 0) return { held: "nothing-queued" };
   try {
     // `if: idle` makes the core refuse the text when the status changed since the check. It matches only the
