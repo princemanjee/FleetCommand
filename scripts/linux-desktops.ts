@@ -200,11 +200,38 @@ export function guacComposeArgs(composeFile: string): string[] {
   return ["compose", "-f", composeFile, "-p", GUAC_PROJECT, "up", "-d"];
 }
 
-/** What a container is asked: open the window if it is not, then say whether Xvnc runs and what the window shows. */
+/**
+ * What a container is asked: read the window's status first; if it does not answer or is not in
+ * FleetView, recycle a hung herdr-app and ask `fleet-desktop window` (bounded so a wedged window
+ * cannot hang the probe for tens of minutes), then say whether the display server runs and print
+ * `herdr-app status`.
+ */
 export const DESKTOP_PROBE =
-  "/usr/local/bin/fleet-desktop window >/dev/null 2>&1; " +
+  "d=$(/usr/local/bin/fleet-desktop display 2>/dev/null || echo :0); " +
+  'out=$(DISPLAY="$d" timeout 45 ~/.local/bin/herdr-app status 2>&1); rc=$?; ' +
+  `if [ "$rc" -ne 0 ] || ! printf '%s' "$out" | grep -q '"layout": *"fleet-view"'; then ` +
+  'if [ "$rc" -ne 0 ] && pgrep -u "$(id -u)" -x herdr-app >/dev/null 2>&1; then ' +
+  'pkill -u "$(id -u)" -x herdr-app >/dev/null 2>&1 || true; sleep 2; fi; ' +
+  "timeout 120 /usr/local/bin/fleet-desktop window >/dev/null 2>&1 || true; " +
+  "d=$(/usr/local/bin/fleet-desktop display 2>/dev/null || echo :0); " +
+  'out=$(DISPLAY="$d" timeout 45 ~/.local/bin/herdr-app status 2>&1); fi; ' +
   'if pgrep -x Xvnc >/dev/null || pgrep -x weston >/dev/null || pgrep -x Xorg >/dev/null; then echo "desktop=up"; else echo "desktop=down"; fi; ' +
-  "DISPLAY=$(/usr/local/bin/fleet-desktop display 2>/dev/null || echo :0) ~/.local/bin/herdr-app status 2>&1";
+  "printf '%s\\n' \"$out\"";
+
+/** How long one desktop probe waits: 4 minutes native, 8 under amd64 emulation (Rosetta). */
+export function probeTimeoutMs(c: Container): number {
+  return c.platform === "linux/amd64" ? 8 * 60_000 : 4 * 60_000;
+}
+
+/** How many attempts a desktop probe gets: 1 native, 2 under amd64 emulation (Rosetta). */
+export function desktopProbeAttempts(c: Container): number {
+  return c.platform === "linux/amd64" ? 2 : 1;
+}
+
+/** Whether `sshLongRun` stopped the probe because its timeout ran out (killed ssh exits 255). */
+export function probeTimedOut(r: LinuxResult): boolean {
+  return /linux:desktops: stopped after\b/.test(r.err);
+}
 
 export type WindowState = {
   /** The desktop's display server (Xvnc or Weston) runs. */
@@ -256,6 +283,15 @@ export function parseWindow(out: string): WindowState {
   }
 }
 
+/**
+ * Whether a `herdr-app status` error is an unreachable peer machine in the layout (for example an
+ * offline laptop: `layout rog: cannot reach ...`). That peer being off is not a fault in this
+ * container's desktop or window; the numbers check with the PC still catches a broken PC link.
+ */
+export function isOfflineMachineError(error: string): boolean {
+  return /^layout\s+[^:\s]+:\s+cannot reach\b/i.test(error.trim());
+}
+
 /** What is wrong with a container's desktop and window, or an empty list. */
 export function windowProblems(w: WindowState): string[] {
   const out: string[] = [];
@@ -271,7 +307,8 @@ export function windowProblems(w: WindowState): string[] {
     );
   if (w.overlays.includes("frame-welcome"))
     out.push("the Herdr app's first-run welcome covers the window");
-  for (const e of w.errors) out.push(`the window reports: ${e}`);
+  for (const e of w.errors)
+    if (!isOfflineMachineError(e)) out.push(`the window reports: ${e}`);
   return out;
 }
 
@@ -493,14 +530,34 @@ export async function checkDesktops(
   }
   await Promise.all(
     rows.map(async (row) => {
-      const r = await d.ssh(row.c, DESKTOP_PROBE, 4 * 60_000);
-      if (r.code === 255) {
-        row.problems.push(
-          `not reached over SSH (start it: bun run linux:containers --only ${row.c.name})`,
-        );
+      const timeoutMs = probeTimeoutMs(row.c);
+      const attempts = desktopProbeAttempts(row.c);
+      for (let attempt = 1; attempt <= attempts; attempt++) {
+        const r = await d.ssh(row.c, DESKTOP_PROBE, timeoutMs);
+        if (probeTimedOut(r)) {
+          if (attempt < attempts) {
+            await d.sleep(2000);
+            continue;
+          }
+          row.problems.push(
+            `desktop probe timed out after ${timeoutMs / 60_000} minutes`,
+          );
+          return;
+        }
+        if (r.code === 255) {
+          row.problems.push(
+            `not reached over SSH (start it: bun run linux:containers --only ${row.c.name})`,
+          );
+          return;
+        }
+        const w = parseWindow(`${r.out}\n${r.err}`);
+        if (w.unread !== undefined && attempt < attempts) {
+          await d.sleep(2000);
+          continue;
+        }
+        row.problems.push(...windowProblems(w));
         return;
       }
-      row.problems.push(...windowProblems(parseWindow(`${r.out}\n${r.err}`)));
     }),
   );
 
