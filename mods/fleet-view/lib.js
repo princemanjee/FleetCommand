@@ -1598,7 +1598,8 @@ export function shipCounts(projects, { tasksKnown = true } = {}) {
 // When firstmate's records (projects, plans, tasks, queue: every home) were last read (every 60 s).
 export const fmDataAt = () => FM.at || 0;
 // [{ machine (null = this PC), at (ms of the last good read), ok, err }], this PC first.
-export function liveSync() { return Object.values(FM.sync ?? {}).sort((a, b) => (a.machine ? 1 : 0) - (b.machine ? 1 : 0) || String(a.machine).localeCompare(String(b.machine))); }
+// Task P10.SS1.SH1.T93: in the one order of machines every window uses, this machine among them (it was first).
+export function liveSync() { return Object.values(FM.sync ?? {}).sort((a, b) => fleetOrder(a.machine ?? "local", b.machine ?? "local")); }
 export const hms = (ms) => { const d = new Date(ms || NaN); return isNaN(d.getTime()) ? "never" : [d.getHours(), d.getMinutes(), d.getSeconds()].map((x) => String(x).padStart(2, "0")).join(":"); };
 // The tool a terminal runs, by name ("claude-code" -> Claude Code).
 export function toolName(app) {

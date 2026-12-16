@@ -315,7 +315,7 @@ function listView(t) {
     .when(S.unreachable.length > 0 && list.length > 0, (e) => e.child(div().text_size(T.text.xs).text_color(WARN).whitespace_normal()
       .child(`Not read: ${S.unreachable.map((u) => `${u.fleet} (${u.err})`).join(" · ")}`)))
     .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
-      .child(div().text_size(T.text.sm).text_color(t.muted).child(`${list.length} Assimilation${list.length === 1 ? "" : "s"} on both machines`))
+      .child(div().text_size(T.text.sm).text_color(t.muted).child(`${list.length} Assimilation${list.length === 1 ? "" : "s"} on every machine`))
       .children(M.STAGES.filter(([k]) => byStage(k)).map(([k, l]) => pill(t, `${l} ${byStage(k)}`, toneColor(t, M.stageTone(k)))))
       .child(div().flex_1())
       .child(button(t, "mp-as-new", "New Assimilation", () => import("./form.js").then((m) => m.openForm("assimilation", {})), { primary: true, small: true, iconName: "plus" })))
@@ -474,5 +474,5 @@ export function assimilationsHeader() {
   const a = v.id ? S.shows[v.id] ?? arr(S.list).find((x) => M.assimKey(x) === v.id) : null;
   const list = arr(S.list);
   const waiting = list.filter((x) => ["grilling", "awaiting-build"].includes(M.stageKey(x.stage))).length;
-  return { title: a?.title ?? null, sub: a ? M.stageLabel(a.stage) : list.length ? `${list.length} on both machines${waiting ? ` · ${waiting} waiting on you` : ""}` : null };
+  return { title: a?.title ?? null, sub: a ? M.stageLabel(a.stage) : list.length ? `${list.length} on every machine${waiting ? ` · ${waiting} waiting on you` : ""}` : null };
 }
