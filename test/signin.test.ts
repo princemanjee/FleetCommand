@@ -147,6 +147,7 @@ describe("fleetctl signin", () => {
     const code = await runSigninCommand(["antigravity", "--check", "--json"], {
       ...a.o,
       findProgram: found("/opt/agy"),
+      keychainAgy: () => [],
       runCheck: (argv, env) => {
         seen.push({ argv, env });
         return { status: 0, output: "OK" };
@@ -163,11 +164,25 @@ describe("fleetctl signin", () => {
     });
   });
 
+  test("--check fails while a Keychain-mode agy runs, naming it, even when agy answers", async () => {
+    const a = capture();
+    const code = await runSigninCommand(["antigravity", "--check"], {
+      ...a.o,
+      findProgram: found("/opt/agy"),
+      keychainAgy: () => [{ pid: 9260, started: "Tue Dec 15 00:33:41 2026" }],
+      runCheck: () => ({ status: 0, output: "OK" }),
+    });
+    expect(code).toBe(1);
+    expect(a.out.join("\n")).toContain("agy process 9260");
+    expect(a.out.join("\n")).toContain("Keychain");
+  });
+
   test("--check that finds no sign-in exits 1 and names the command to run", async () => {
     const a = capture();
     const code = await runSigninCommand(["antigravity", "--check"], {
       ...a.o,
       findProgram: found("/opt/agy"),
+      keychainAgy: () => [],
       runCheck: () => ({ status: 1, output: "Authentication required." }),
     });
     expect(code).toBe(1);
@@ -201,6 +216,7 @@ describe.skipIf(findHc() === undefined)(
         ...c.o,
         connect: () => core.connect(60_000),
         findProgram: found(sh),
+        keychainAgy: () => [],
         waitMs: 10_000,
         sleep: (ms: number) =>
           new Promise<void>((r) => setTimeout(r, Math.min(ms, 200))),
