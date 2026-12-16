@@ -309,6 +309,40 @@ describe("fleetctl inbox (command line)", () => {
     expect(r.out).toEqual(["0002  steer right"]);
   });
 
+  // A repository can track files under `.fleet/` (screenshots), so its berths are checked out
+  // with a `.fleet/` folder that is not a silo.
+  for (const tracked of [false, true])
+    test(`a message sent to a task is listed and ackable from inside its berth${tracked ? ", when the repository tracks files under .fleet/" : ""}`, async () => {
+      const repo = sampleRepo();
+      const file = tracked ? join(".fleet", "shots", "a.txt") : "f.txt";
+      mkdirSync(join(repo, ".fleet", "shots"), { recursive: true });
+      writeFileSync(join(repo, file), "x");
+      git(repo, "add", "-f", file);
+      git(
+        repo,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "-qm",
+        "c",
+      );
+      const berth = join(repo, ".fleet", "spacedock", "cmd-42");
+      git(repo, "worktree", "add", "-q", "-b", "fleet/cmd/42", berth);
+      expect(existsSync(join(berth, ".fleet"))).toBe(tracked);
+      let r = await fleetctl(repo, "send", "42", "steer left");
+      expect(r.code).toBe(0);
+      r = await fleetctl(berth, "list", "42");
+      expect(r).toEqual({ code: 0, out: ["0001  steer left"], err: [] });
+      r = await fleetctl(berth, "ack", "42", "1");
+      expect(r).toEqual({ code: 0, out: ["handled 0001"], err: [] });
+      expect(
+        existsSync(join(inboxPath(repo, "42"), "handled", "0001.msg")),
+      ).toBe(true);
+      expect(existsSync(join(berth, ".fleet", "ledger"))).toBe(false);
+    });
+
   test("an empty inbox lists no messages", async () => {
     const repo = sampleRepo();
     const r = await fleetctl(repo, "list", "7");
