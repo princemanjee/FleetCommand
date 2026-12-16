@@ -3,9 +3,13 @@
 // of git, so the T84/T90 commit-push-pull cannot carry them. `fleetctl sync` does instead, through herdr-core's
 // file calls to the other Sector (the same link it already fetches main over):
 //
-//   * the plan: the other Sector's `.fleet-plan/plan.json` is merged with this one's, three-way against the copy
-//     this machine last wrote or took (src/plan-merge.ts, as the git merge driver does), and the merge is written to
-//     both; each machine's next plan read takes it in (src/plan-share.ts `incoming`);
+//   * the plan: the other Sector's `.fleet-plan/plan.json` is merged with this one's, three-way against the text
+//     this machine and that Sector last agreed (`.fleet/ledger/plan.pair-base-<sector>.json`; none yet: a merge
+//     with no base, which keeps every item of both), and the merge is written to both and becomes that pair's base;
+//     each machine's next plan read takes it in (src/plan-share.ts `incoming`). Task P10.SS1.SH1.T105: the base used
+//     to be `plan.shared-base.json`, the copy this machine last wrote, which every local write keeps equal to this
+//     machine's own copy; so a Task added here that the other side did not hold yet looked removed there and was
+//     dropped from both. With the plan home `fleetctl sync` uses `syncWithHome` and its base instead (fleet-sync.ts);
 //   * the decisions: each `.fleet-decisions/<id>.json` goes to the side that lacks it or holds it at an earlier
 //     state (open < deferred < answered); at one state the machine that held it keeps its content (T84's rule).
 import {
@@ -25,7 +29,6 @@ import {
 } from "./decision-files.ts";
 import { mergePlans } from "./plan-merge.ts";
 import {
-  basePath,
   PLAN_DIR,
   parseShared,
   SHARED_PLAN_FILE,
@@ -111,30 +114,57 @@ function readLocal(file: string): string | undefined {
   }
 }
 
-/** Share the plan and decisions of `root` with the other side, both ways. */
+/**
+ * The plan text this machine and the Sector `other` last agreed on (task P10.SS1.SH1.T105): the base of their next
+ * merge. Never this machine's own last write, which a local write keeps equal to its copy.
+ */
+export function pairBasePath(root: string, other: string): string {
+  const safe = other.toLowerCase().replace(/[^a-z0-9._-]/g, "_") || "other";
+  return join(root, ".fleet", "ledger", `plan.pair-base-${safe}.json`);
+}
+
+/**
+ * Share the plan and decisions of `root` with the other side, both ways. `otherName` names the other Sector, whose
+ * agreed text is the merge's base (none: a merge with no base, which drops nothing). `plan: false` shares the
+ * decisions only (the caller merged the plan another way).
+ */
 export async function shareWithOther(
   root: string,
   other: OtherSide,
-  o: { machine?: string; now?: string } = {},
+  o: {
+    machine?: string;
+    now?: string;
+    otherName?: string;
+    plan?: boolean;
+  } = {},
 ): Promise<ShareResult> {
   const me = o.machine ?? hostname();
   const planRel = `${PLAN_DIR}/${SHARED_PLAN_FILE}`;
   // The plan.
   let plan: ShareResult["plan"] = "none";
-  const hereText = readLocal(sharedPlanPath(root));
-  const thereText = await other.read(planRel);
+  const baseFile =
+    o.otherName === undefined ? undefined : pairBasePath(root, o.otherName);
+  const hereText =
+    o.plan === false ? undefined : readLocal(sharedPlanPath(root));
+  const thereText = o.plan === false ? undefined : await other.read(planRel);
   if (hereText !== undefined || thereText !== undefined) {
     const merged = mergePlanTexts(
-      readLocal(basePath(root)),
+      baseFile === undefined ? undefined : readLocal(baseFile),
       hereText,
       thereText,
       { machine: me, now: o.now },
     );
     if (merged !== undefined) {
       plan = merged === hereText && merged === thereText ? "same" : "merged";
-      if (merged !== hereText && existsSync(join(root, ".fleet")))
+      const silo = existsSync(join(root, ".fleet"));
+      if (merged !== hereText && silo)
         writeFileSync(sharedPlanPath(root), merged);
       if (merged !== thereText) await other.write(planRel, merged);
+      // Both sides now hold `merged`: it is what this pair agreed.
+      if (baseFile !== undefined && silo) {
+        mkdirSync(join(baseFile, ".."), { recursive: true });
+        if (readLocal(baseFile) !== merged) writeFileSync(baseFile, merged);
+      }
     }
   }
   // The decisions.
@@ -171,7 +201,7 @@ export async function shareWithOther(
       toThere.push(id);
     }
   }
-  const line = `plan and decisions shared over ssh (not through the public remote): plan ${plan}, ${toHere.length} decision${toHere.length === 1 ? "" : "s"} taken here, ${toThere.length} sent`;
+  const line = `${o.plan === false ? "decisions" : "plan and decisions"} shared over ssh (not through the public remote): ${o.plan === false ? "" : `plan ${plan}, `}${toHere.length} decision${toHere.length === 1 ? "" : "s"} taken here, ${toThere.length} sent`;
   return { plan, here: toHere, there: toThere, line };
 }
 
