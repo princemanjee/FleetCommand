@@ -177,6 +177,26 @@ describe("running it", () => {
     expect(r.stderr).toBe("Ghidra is not installed");
   });
 
+  test("REA's own failure JSON is no Evidence: its reason is kept, the JSON as text", () => {
+    const fail = {
+      error: "Analysis failed",
+      code: "provider_unavailable",
+      message: "The selected analysis provider is unavailable.",
+    };
+    const r = runReaAnalysis({
+      path: "/x/tool.exe",
+      analysis: "analyze-native",
+      tool: null,
+      sector: "pc",
+      spawn: () => ({ status: 1, stdout: JSON.stringify(fail), stderr: "" }),
+    });
+    expect(r).toMatchObject({ ok: false, exit: 1, evidence: null });
+    expect(r.stderr).toBe(
+      "REA: Analysis failed (provider_unavailable): The selected analysis provider is unavailable.",
+    );
+    expect(JSON.parse(r.text)).toEqual(fail);
+  });
+
   test("output that is not JSON is kept as text and is not ok", () => {
     const r = runReaAnalysis({
       path: "/x/tool.exe",
