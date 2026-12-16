@@ -248,6 +248,11 @@ describe("dispatch --class opencode --model omniroute/local-coder", () => {
     expect(run.argv).not.toContain("--standalone");
     const at = run.argv.indexOf("--model");
     expect(run.argv[at + 1]).toBe("omniroute/local-coder");
+    expect(run.labels).toMatchObject({
+      "fleet.class": "opencode",
+      "fleet.model": "omniroute/local-coder",
+      "fleet.route": "starfleet",
+    });
     const ag = run.argv.indexOf("--agent");
     expect(ag).toBeGreaterThan(0);
     expect(run.argv[ag + 1]).toBe(LOCAL_AGENT_ID);
