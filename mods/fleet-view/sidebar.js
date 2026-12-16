@@ -394,7 +394,7 @@ export class Sidebar {
             const la = liveAgent(p, a.name);
             rows.push({
               key: `a:${p.slug}:${a.name}`, parent: agKey, level: 4, label: a.name, display: shortAgentName(a.name), sec, ref: { kind: "agent", slug: p.slug, name: a.name },
-              icon: () => this.agentIcon(t, a.name, la), exp: null, sel: onAgent && v.agent === a.name,
+              icon: () => this.agentIcon(t, a.name, la, p.slug), exp: null, sel: onAgent && v.agent === a.name,
               open: () => { openAgentPage(p.slug, a.name, "projects"); showCenter("mp-view"); },
               right: { dot: dotOf(la), lead: a.name === leadOf(p), mach: agentMachine(p, a, la), machOn: true, tags: agentTags(a, la), tip: `${a.name} · ${a.name === leadOf(p) ? "Team lead · " : ""}${la?.status ?? "Stopped"} · on ${agentMachine(p, a, la) ?? "this computer"}` },
             });
@@ -463,7 +463,7 @@ export class Sidebar {
           const sel = v.kind === "project" && v.slug === p.slug && (p.loose || (v.tab === "agent" && v.agent === a.name));
           rows.push({ key: `ag:${p.slug}:${a.name}`, parent: key, level: 2, label: a.name, display: shortAgentName(a.name), sec, exp: null, sel,
             ref: p.loose ? { kind: "loose", slug: p.slug, label: a.name } : { kind: "agent", slug: p.slug, name: a.name },
-            icon: () => this.agentIcon(t, a.name, la), open: () => { openAgentPage(p.slug, a.name, "agents"); showCenter("mp-view"); },
+            icon: () => this.agentIcon(t, a.name, la, p.slug), open: () => { openAgentPage(p.slug, a.name, "agents"); showCenter("mp-view"); },
             right: { dot: dotOf(la), lead: !p.loose && a.name === leadOf(p), mach: agentMachine(p, a, la), machOn: true, tags: agentTags(a, la), tip: `${a.name} · ${p.loose ? "loose agent" : p.name}${a.outside ? " · launched outside FleetCommand" : ""}${!p.loose && a.name === leadOf(p) ? " · team lead" : ""} · ${la?.status ?? "stopped"} · on ${agentMachine(p, a, la) ?? "this computer"}` } });
         }
       }
@@ -496,9 +496,9 @@ export class Sidebar {
     return { sec, title: SECTIONS.find(([k]) => k === sec)?.[1] ?? "", count, rows };
   }
 
-  agentIcon(t, name, live) {
+  agentIcon(t, name, live, slug = null) {
     return h_flex().relative().flex_none().size(14).rounded_full().items_center().justify_center().bg(live ? colorFor(`agent:${name}`) : "#3a3f47")
-      .when(isWaiting(name, live), (el) => el.border_1().border_color(WARN))
+      .when(isWaiting(name, live, slug), (el) => el.border_1().border_color(WARN))
       .child(iconEl("bot", "#ffffff", 9));
   }
 
