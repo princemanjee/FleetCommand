@@ -3,6 +3,7 @@ import {
   changelogSection,
   type PublishDeps,
   publishRelease,
+  releaseDraft,
 } from "../scripts/publish-release.ts";
 import {
   artifactFor,
@@ -252,4 +253,62 @@ test("the release notes are this version's CHANGELOG entry", () => {
     "# Changelog\n\n## 0.2.0\n\n- later\n\n## [0.1.0] - 2026-12-01\n\n- first\n";
   expect(changelogSection(log, "0.1.0")).toBe("- first\n");
   expect(changelogSection(log, "0.3.0")).toBeNull();
+});
+
+test("a staged release builds and packs from any branch and never tags, pushes or calls gh", () => {
+  const s = standIn({ branch: "fleet/cmd/P1.T1" });
+  expect(
+    publishRelease({ version: "0.1.0", dryRun: false, stage: true }, s.deps),
+  ).toBe(0);
+  expect(s.calls.map(s.line)).toEqual([
+    "git status --porcelain",
+    "git rev-parse --quiet --verify refs/tags/v0.1.0",
+    "git ls-remote --tags origin refs/tags/v0.1.0",
+    "bun run check",
+    ...STEPS.slice(8, 14),
+  ]);
+  expect(s.calls.some((c) => c.cmd === "gh")).toBe(false);
+  expect(s.calls.some((c) => c.args[0] === "tag" || c.args[0] === "push")).toBe(
+    false,
+  );
+  expect(Object.keys(s.written)).toContain("dist/SHA256SUMS");
+  expect(s.written["dist/release-notes.md"]).toBe("notes");
+  const draft = s.written["dist/release-draft.md"] ?? "";
+  expect(draft).toContain("FleetCommand v0.1.0 (draft, not published)");
+  expect(draft).toContain("notes");
+  expect(draft).toContain("- fleetctl-linux-arm64.tar.gz");
+  expect(draft).toContain("bun run release:publish");
+  expect(s.lines.at(-1)).toContain("nothing was tagged, pushed or published");
+});
+
+test("a staged release still refuses a dirty tree and a version already tagged", () => {
+  const dirty = standIn({ status: " M src/cli.ts\n" });
+  expect(
+    publishRelease(
+      { version: "0.1.0", dryRun: false, stage: true },
+      dirty.deps,
+    ),
+  ).toBe(1);
+  const tagged = standIn({ remoteTag: true });
+  expect(
+    publishRelease(
+      { version: "0.1.0", dryRun: false, stage: true },
+      tagged.deps,
+    ),
+  ).toBe(1);
+  expect(tagged.lines.join("\n")).toContain("already exists on origin");
+  expect(tagged.calls.some((c) => c.args.includes("check"))).toBe(false);
+});
+
+test("the draft release text lists every archive and the checksums", () => {
+  const d = releaseDraft("0.10.2", "- a change\n", ["a.zip", "b.tar.gz"]);
+  expect(d.split("\n")).toEqual(
+    expect.arrayContaining([
+      "Tag: v0.10.2 (pre-release)",
+      "- a.zip",
+      "- b.tar.gz",
+      "- SHA256SUMS",
+      "- a change",
+    ]),
+  );
 });

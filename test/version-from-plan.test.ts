@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import {
   describe,
+  PLAN_LIST_SPAWN,
   planItems,
   releaseChangelog,
   setPackageVersion,
@@ -59,4 +61,14 @@ test("a changelog already at the version is left alone; one with neither is refu
   expect(() =>
     releaseChangelog("# Changelog\n\n## 0.1.0\n", "0.7.3", "2026-12-03"),
   ).toThrow('no "## Unreleased" heading');
+});
+
+test("the plan is read whole even when it prints more than spawnSync's 1 MB default", () => {
+  const r = spawnSync(
+    process.execPath,
+    ["-e", "process.stdout.write('x'.repeat(3 * 1024 * 1024))"],
+    PLAN_LIST_SPAWN,
+  );
+  expect(r.status).toBe(0);
+  expect(r.stdout.length).toBe(3 * 1024 * 1024);
 });
