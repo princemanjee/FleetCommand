@@ -223,6 +223,7 @@ test("list and show print exactly the contract's keys", async () => {
     "understand",
     "outcome",
     "findings",
+    "rea",
     "grilling",
     "spec",
     "tickets",
