@@ -523,6 +523,10 @@ describe("bun run linux:desktops", () => {
           text: "Dashboard: the numbers differ: a",
         },
         {
+          machine: "fc-ubuntu/fc-arch",
+          text: "Dashboard: the numbers differ: container-pair",
+        },
+        {
           kind: "unreachable",
           machine: "fc-arch",
           text: "fc-arch could not be checked: b",
@@ -537,9 +541,11 @@ describe("bun run linux:desktops", () => {
         },
       ],
       machines: [
+        { machine: "fc-ubuntu", fleet: "fc-ubuntu", ok: true, reason: "" },
         { machine: "fc-arch", fleet: "fc-arch", ok: true, reason: "" },
       ],
     };
+    expect(numbersProblems(byName("ubuntu"), s)).toEqual([]);
     expect(numbersProblems(byName("arch"), s)).toEqual([
       "Dashboard: the numbers differ: a",
       "fc-arch could not be checked: b",
