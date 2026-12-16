@@ -260,7 +260,9 @@ describe("two identical answers are one", () => {
     // The Mac follows origin: its branch is origin's, with the PC's file, and nothing is left to commit.
     expect(git(mac, "rev-parse", "HEAD")).toBe(git(pc, "rev-parse", "HEAD"));
     expect(readFileSync(join(mac, file), "utf8")).toBe(pcText);
-    expect(git(mac, "status", "--porcelain", "--", ".fleet-decisions")).toBe("");
+    expect(git(mac, "status", "--porcelain", "--", ".fleet-decisions")).toBe(
+      "",
+    );
     // Origin keeps the PC's file as it was: the Mac's same answer carried nothing.
     git(pc, "pull", "-q", "--ff-only");
     expect(readFileSync(join(pc, file), "utf8")).toBe(pcText);
