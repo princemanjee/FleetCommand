@@ -115,6 +115,13 @@ function codexMcp(s: McpServer): string[] {
   ].flatMap((kv) => ["-c", kv]);
 }
 
+/**
+ * agy's own switch that keeps its sign-in in a file under ~/.gemini/antigravity-cli instead of
+ * the macOS Keychain (task P10.SS1.SH1.T96). Read from agy 1.5's log: "Using file-based token
+ * storage because AGY_CLI_FORCE_FILE_TOKEN_STORAGE is set".
+ */
+export const AGY_FILE_TOKEN_ENV = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE";
+
 /** One harness, as data. */
 export interface ShipClass {
   /** The class name: the label value on its terminals and the CLI argument. */
@@ -150,6 +157,12 @@ export interface ShipClass {
   wrapBrief?: (brief: string) => string;
   /** Screen text that means the program is not signed in: the launch is blocked, never retried or moved to another class. */
   loginPrompts?: string[];
+  /**
+   * The fleetctl command that signs this harness in so its workers can read the sign-in
+   * (src/signin.ts); the not-signed-in message names it. Without it the message says to run
+   * the program by hand.
+   */
+  signinCommand?: string;
   /** Report a program that is not on PATH as a blocker, before anything is started. */
   requireProgram?: boolean;
   /**
@@ -420,6 +433,12 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
       },
     ],
     messageFlag: "-i",
+    // Task P10.SS1.SH1.T96: agy keeps its sign-in in the macOS Keychain unless it believes it
+    // is in an ssh session, when it uses a file. A worker cannot read the Keychain item (it
+    // answers error 36), and a sign-in made in one mode is not found by a worker in the other,
+    // so every launch of agy, and `fleetctl signin antigravity`, forces the file with agy's own
+    // switch. Without it the worker's mode depends on where herdr-core was started from.
+    env: { [AGY_FILE_TOKEN_ENV]: "1" },
     // agy 1.5.22 not signed in (bug B24, read from a core terminal on the Mac): "You are
     // currently not signed in." with "Signing in..." while it tries a silent sign-in, then a
     // "Select login method" menu. Only the menu is a login screen; choosing a method starts the
@@ -431,6 +450,7 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
       "not logged in",
       "select login method",
     ],
+    signinCommand: "fleetctl signin antigravity",
     requireProgram: true,
     maxLive: 5,
     workerName: "Antigravity",
@@ -996,7 +1016,9 @@ export async function launchAgent(
       if (auth || cls.loginPrompts?.some((l) => screen.includes(l)))
         throw new AdapterError(
           "blocked",
-          `${cls.name} is not signed in (${promptNamed(terminal, shown)}); run ${cls.program} in a terminal on this machine, sign in, and launch again (no other class was tried)`,
+          cls.signinCommand === undefined
+            ? `${cls.name} is not signed in (${promptNamed(terminal, shown)}); run ${cls.program} in a terminal on this machine, sign in, and launch again (no other class was tried)`
+            : `${cls.name} is not signed in (${promptNamed(terminal, shown)}); run \`${cls.signinCommand}\` on this machine, sign in, and launch again (no other class was tried)`,
         );
       for (const p of cls.trustPrompts) {
         if (asked.has(p.text) || !screen.includes(p.text.toLowerCase()))
