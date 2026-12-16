@@ -10,6 +10,7 @@ import "./herdr-mod-mock.ts";
 import { runScreenAssimilations } from "../src/assimilations.ts";
 import { extDay, readExtUsage } from "../src/ext-usage.ts";
 import { REA_VERSION, type Runner } from "../src/rea.ts";
+import { topologyAsk } from "../src/topology.ts";
 import { canonRecord, type MachineRender } from "../src/screen-check.ts";
 import { maskClock, type PageRecord } from "../src/screen-check-render.ts";
 
@@ -245,5 +246,18 @@ describe("the screen check compares every page by what it says", () => {
     expect(canonRecord(r, page).rows).toEqual([
       "prince-desktop|FleetCommand|done:d:prince-desktop:FleetCommand:T1",
     ]);
+  });
+});
+
+describe("Topology reads the containers behind the Mac from every machine", () => {
+  it("asks a member reached through another machine through it, and a machine of its own directly", () => {
+    expect(topologyAsk({ name: "fc-arch", via: MAC })).toEqual({
+      on: MAC,
+      args: ["--fleet", "fc-arch", "topology", "--local", "--json"],
+    });
+    expect(topologyAsk({ name: ROG })).toEqual({
+      on: ROG,
+      args: ["topology", "--local", "--json"],
+    });
   });
 });
