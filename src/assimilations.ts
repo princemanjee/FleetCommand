@@ -140,6 +140,8 @@ export async function runScreenAssimilations(
   const st = reaStatus(io.rea ?? makeRunner());
   const items = assimilationsHere(fleet);
   const unreachable: { fleet: string; err: string }[] = [];
+  // Task P10.SS1.SH1.T93: the sector reads the same on every machine: ready once REA is installed on any of them.
+  let readyElsewhere = false;
   if (!here && io.others) {
     const o = await io.others();
     if (o)
@@ -153,7 +155,11 @@ export async function runScreenAssimilations(
         try {
           if (r.code !== 0)
             throw new Error(r.stderr.trim() || "fleetctl failed");
-          const j = JSON.parse(r.stdout) as { assimilations?: Assimilation[] };
+          const j = JSON.parse(r.stdout) as {
+            assimilations?: Assimilation[];
+            rea?: { installed?: boolean };
+          };
+          if (j.rea?.installed) readyElsewhere = true;
           items.push(
             ...(j.assimilations ?? []).map((a) => ({
               ...a,
@@ -174,7 +180,7 @@ export async function runScreenAssimilations(
       rea: { installed, version: st.installed, pinned: st.pinned },
       sector: {
         place: "REA",
-        meaning: installed ? SECTOR_READY : SECTOR_PLANNED,
+        meaning: installed || readyElsewhere ? SECTOR_READY : SECTOR_PLANNED,
       },
       assimilations: items,
       unreachable,

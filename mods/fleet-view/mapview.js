@@ -503,7 +503,8 @@ Click to open it`)
 function reaSector(t, G) {
   const borg = arr(assimState().list);
   if (borg.length) return borgSector(t, G, borg);
-  const list = arr(S.assim?.assimilations);
+  // Task P10.SS1.SH1.T93: the cubes in one order on every machine (by machine, project and id), not this machine's first.
+  const list = [...arr(S.assim?.assimilations)].sort((a, b) => fleetLabel(a.fleet).localeCompare(fleetLabel(b.fleet)) || String(a.project).localeCompare(String(b.project)) || String(a.id).localeCompare(String(b.id)));
   const [x0, y0, x1, y1] = ZONES.rea.rect;
   const w = (x1 - x0) * G.iw, h = (y1 - y0) * G.ih;
   if (list.length) {

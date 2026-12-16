@@ -75,18 +75,25 @@ export function usageDays(report) {
   return out;
 }
 // Sum `fleetctl usage --json` across all selected reachable fleets so Dashboard Tokens today and Tokens per day
-// cover both machines just like Spent today does (P1.SS2.SH1.T18).
+// cover both machines just like Spent today does (P1.SS2.SH1.T18). Task P10.SS1.SH1.T93: each answer's `ext` (Gemini
+// CLI tokens and Antigravity prompts per day, which only the machine that ran them has on disk) is summed too, so the
+// Gemini part of the chart and the Antigravity count are the whole fleet's on every machine.
 export function mergeUsageDays(reports) {
   const out = {};
+  const row = (day) => (out[day] ??= { claude: 0, codex: 0, gemini: 0, agy: 0 });
   for (const rep of reports ?? []) {
-    for (const [day, row] of Object.entries(usageDays(rep))) {
-      const cur = (out[day] ??= { claude: 0, codex: 0 });
-      cur.claude += row.claude;
-      cur.codex += row.codex;
+    for (const [day, r] of Object.entries(usageDays(rep))) {
+      const cur = row(day);
+      cur.claude += r.claude;
+      cur.codex += r.codex;
     }
+    for (const [day, n] of Object.entries(rep?.ext?.gemini ?? {})) row(day).gemini += Number(n) || 0;
+    for (const [day, n] of Object.entries(rep?.ext?.agy ?? {})) row(day).agy += Number(n) || 0;
   }
   return out;
 }
+/** Whether the usage answers carried `ext` (a fleetctl older than task P10.SS1.SH1.T93 sends none). */
+export const usageHasExt = (reports) => (reports ?? []).some((r) => r && typeof r.ext === "object" && r.ext);
 // Whether the token read is due. A read in flight is the time it started: a mod reload strands it while U lives
 // on globalThis, and a plain true flag froze Tokens today and Tokens per day for good (P10.SS1.SH1.T9, bug B7).
 export const USAGE_STALE = 180000;
@@ -107,7 +114,7 @@ function refreshUsage(cx) {
         return r.ok && r.json ? r.json : null;
       }));
       const ok = got.filter(Boolean);
-      if (ok.length) { U.days = mergeUsageDays(ok); U.sel = sel; U.at = Date.now(); SER = { at: -1 }; cx.notify(); }
+      if (ok.length) { U.days = mergeUsageDays(ok); U.ext = usageHasExt(ok); U.sel = sel; U.at = Date.now(); SER = { at: -1 }; cx.notify(); }
       else U.at = Date.now() - USAGE_EVERY + 60000; // failed: try again in a minute
     } finally { U.busy = 0; }
   });
@@ -473,7 +480,10 @@ function series() {
   const tok = actDays(S.projects.map((p) => p.slug), N);
   const claude = tok.map((x) => (U.days ? U.days[x.day]?.claude ?? 0 : x.claude ?? 0)), codex = tok.map((x) => (U.days ? U.days[x.day]?.codex ?? 0 : x.codex ?? 0));
   if (D && !claude.some(Boolean) && !codex.some(Boolean)) for (let i = 0; i < N; i++) { claude[i] = wave(i, 2, 9, 4) * 61000 + (i === N - 1 ? 180000 : 0); codex[i] = wave(i, 4, 5, 3) * 47000; }
-  const ext = D ? { gemini: new Array(N).fill(0), agy: new Array(N).fill(0) } : extDays(tok.map((x) => x.day));
+  // Every machine's Gemini and Antigravity use from the usage answers; this machine's files only when no fleetctl sent it.
+  const ext = D ? { gemini: new Array(N).fill(0), agy: new Array(N).fill(0) }
+    : U.days && U.ext ? { gemini: tok.map((x) => U.days[x.day]?.gemini ?? 0), agy: tok.map((x) => U.days[x.day]?.agy ?? 0) }
+    : extDays(tok.map((x) => x.day));
   SER = { at: S.at, ext: extAt(), demo: D, days, labels: days.map(label), act, done, created, open, openNow, undated, claude, codex, gemini: ext.gemini, agy: ext.agy, tasks };
   return SER;
 }

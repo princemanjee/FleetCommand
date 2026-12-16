@@ -13,7 +13,7 @@ import { setShared, shared, readTextFile } from "herdr";
 import {
   demo, arr, fleetctlFor, listFleets, cachedSpacedock, button, card, empty, iconEl, pill, tabsBar, toast, openPath, showCenter,
   OK, WARN, BAD, INFO, MOD, liveHandle,
- fleetLabel } from "./lib.js";
+ fleetLabel, fleetOrder } from "./lib.js";
 import { relTime, skeleton } from "./ide.js";
 import * as M from "./assimilationmodel.js";
 import { selectable, refLinks } from "./selectable.js";
@@ -55,7 +55,8 @@ export async function loadAssimilations({ force = false } = {}) {
   S.busy = true;
   try {
     const fleets = await listFleets().catch(() => []);
-    const names = ["local", ...arr(fleets).filter((f) => !f.local && f.name !== "local" && f.reachable !== false).map((f) => f.name)];
+    // Task P10.SS1.SH1.T93: every fleet in the one order every machine uses (listFleets), this machine among them.
+    const names = [...new Set(["local", ...arr(fleets).filter((f) => !f.local && f.name !== "local" && f.reachable !== false).map((f) => f.name)])].sort((a, b) => fleetOrder(a, b));
     const parts = await Promise.all(names.map(async (fleet) => ({ fleet, r: await fleetctlFor(fleet, ["assimilation", "list"], { json: true }, 60000) })));
     const ok = parts.filter((p) => p.r.ok);
     S.unreachable = parts.filter((p) => !p.r.ok).map((p) => ({ fleet: p.fleet, err: String(p.r.err ?? "").split("\n")[0] }));
