@@ -1,0 +1,203 @@
+// Fold one machine's plan into a project's one plan (task P10.SS1.SH1.T83). A project has one plan, kept on its
+// plan home (src/plan-home.ts). A copy that grew apart on another machine before it shared with the home (the
+// Mac's FleetCommand plan grew to 262 items while the PC's had 1137, the PC's P1 and the Mac's P1 being different
+// Planets) is folded in once, so every task appears once:
+//
+//   * An item that is the same work as one in the one plan joins it: the same id with the same level and title,
+//     else the same level and title under the parent it maps to, else (a task or work item, never a decision) the
+//     only item of that level and title anywhere in the plan. The one plan's copy is kept as it is; the join is
+//     recorded.
+//   * Any other item is added. It keeps its id when that id is free in the one plan and its parent kept its id;
+//     under a parent that moved or joined, it takes the parent's id as its prefix; an id already taken moves to the
+//     next free one beside it. Every move is recorded with the old and the new id.
+//   * A task or work item added from the other machine carries that machine in `machine` (when it named none), so
+//     the plans page shows where the work was assigned.
+//   * Nothing is dropped: every item of the other plan either joins an item of the one plan or is added.
+//
+// Pure: no files, no git. The records go in the shared plan's `conflicts` list, where `fleetctl plan conflicts`
+// shows them to the supervisor.
+import {
+  freeIdBeside,
+  type PlanConflict,
+  type SharedPlan,
+} from "./plan-merge.ts";
+import type { Plan, PlanItem } from "./plan-store.ts";
+
+export interface FoldOptions {
+  /** The machine the other plan comes from (stamped on added work and in the records). */
+  from: string;
+  /** The machine doing the fold. */
+  machine: string;
+  /** The time stamped on the records (tests). */
+  now?: string;
+}
+
+export interface FoldResult {
+  plan: SharedPlan;
+  /** Other-plan ids that joined an item of the one plan, and the id they joined. */
+  joined: Array<{ from: string; to: string }>;
+  /** Other-plan ids added under a new id. */
+  moved: Array<{ from: string; to: string }>;
+  /** Other-plan ids added under their own id. */
+  kept: string[];
+  /** The records this fold added to `plan.conflicts`. */
+  added: PlanConflict[];
+  /** Every other-plan id and the id it has in the one plan. */
+  map: Map<string, string>;
+}
+
+function norm(title: string): string {
+  return title.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function key(i: PlanItem): string {
+  return `${i.level}\u0000${norm(i.title)}`;
+}
+
+function short(s: string): string {
+  const one = s.replace(/\s+/g, " ");
+  return one.length > 80 ? `${one.slice(0, 77)}...` : one;
+}
+
+const depth = (id: string) => id.split(".").length;
+
+/** True for an item that is a decision (a task carrying a hold). */
+const isDecision = (i: PlanItem) => i.hold !== undefined;
+
+/** `id` with its longest ancestor prefix that moved replaced by where it went; undefined when none moved. */
+function underMoved(id: string, map: Map<string, string>): string | undefined {
+  const parts = id.split(".");
+  for (let n = parts.length - 1; n >= 1; n--) {
+    const head = parts.slice(0, n).join(".");
+    const to = map.get(head);
+    if (to !== undefined && to !== head)
+      return `${to}.${parts.slice(n).join(".")}`;
+  }
+  return undefined;
+}
+
+/** Fold `other` (a plan from machine `o.from`) into `home`, the project's one plan. */
+export function foldPlan(
+  home: SharedPlan,
+  other: Plan,
+  o: FoldOptions,
+): FoldResult {
+  const now = o.now ?? new Date().toISOString();
+  const items: PlanItem[] = home.items.map((i) => ({ ...i }));
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const taken = new Set(items.map((i) => i.id));
+  const byKey = new Map<string, PlanItem[]>();
+  for (const i of items) byKey.set(key(i), [...(byKey.get(key(i)) ?? []), i]);
+  const used = new Set<string>();
+  const map = new Map<string, string>();
+  const joined: FoldResult["joined"] = [];
+  const moved: FoldResult["moved"] = [];
+  const kept: string[] = [];
+  const added: PlanConflict[] = [];
+  const record = (c: Omit<PlanConflict, "at" | "on">) =>
+    added.push({ at: now, on: o.machine, ...c });
+  let ref = Math.max(0, ...items.map((i) => i.ref ?? 0));
+  const order = other.items
+    .map((i, n) => ({ i, n }))
+    .sort((a, b) => depth(a.i.id) - depth(b.i.id) || a.n - b.n)
+    .map((x) => x.i);
+  const fresh: PlanItem[] = [];
+
+  for (const x of order) {
+    const parent = x.parent === null ? null : (map.get(x.parent) ?? x.parent);
+    const origin =
+      x.hold === undefined
+        ? undefined
+        : (map.get(x.hold.origin) ?? x.hold.origin);
+    const free = (h: PlanItem) => !used.has(h.id) && !fresh.includes(h);
+    let match: PlanItem | undefined;
+    const same = byId.get(x.id);
+    if (
+      same !== undefined &&
+      free(same) &&
+      key(same) === key(x) &&
+      same.parent === parent
+    )
+      match = same;
+    if (match === undefined) {
+      const pool = (byKey.get(key(x)) ?? []).filter(free);
+      const sameParent = pool.filter(
+        (h) =>
+          h.parent === parent &&
+          (origin === undefined || h.hold?.origin === origin) &&
+          isDecision(h) === isDecision(x),
+      );
+      if (sameParent.length > 0) match = sameParent[0];
+      else if (
+        !isDecision(x) &&
+        (x.level === "task" || x.level === "item" || x.level === "epic")
+      ) {
+        const anywhere = pool.filter((h) => !isDecision(h));
+        if (anywhere.length === 1) match = anywhere[0];
+      }
+    }
+    if (match !== undefined) {
+      used.add(match.id);
+      map.set(x.id, match.id);
+      joined.push({ from: x.id, to: match.id });
+      record({
+        kind: "duplicate",
+        id: match.id,
+        other: x.id,
+        line: `${o.from}'s ${x.id} "${short(x.title)}" is the same work as ${match.id}; folded into it`,
+      });
+      continue;
+    }
+    let want = underMoved(x.id, map) ?? x.id;
+    if (taken.has(want)) want = freeIdBeside(want, taken);
+    taken.add(want);
+    map.set(x.id, want);
+    const y: PlanItem = { ...x, id: want, parent };
+    if ((x.level === "task" || x.level === "item") && !isDecision(x)) {
+      if (y.machine === undefined) y.machine = o.from;
+    }
+    if (y.level === "task") y.ref = ++ref;
+    fresh.push(y);
+    items.push(y);
+    byId.set(want, y);
+    if (want === x.id) kept.push(x.id);
+    else {
+      moved.push({ from: x.id, to: want });
+      record({
+        kind: "renumbered",
+        id: want,
+        kept: want,
+        other: x.id,
+        line: `${o.from}'s ${x.id} "${short(x.title)}" is now ${want} (its id meant something else here, or its parent moved)`,
+      });
+    }
+  }
+
+  // References inside the added items follow the moves.
+  const have = new Set(items.map((i) => i.id));
+  for (const y of fresh) {
+    if (y.after !== undefined)
+      y.after = y.after
+        .map((a) => map.get(a) ?? a)
+        .filter((a) => have.has(a) && a !== y.id);
+    if (y.hold !== undefined)
+      y.hold = { ...y.hold, origin: map.get(y.hold.origin) ?? y.hold.origin };
+  }
+
+  const plan: SharedPlan = {
+    title: home.title,
+    project: home.project,
+    labels: home.labels,
+    items,
+  };
+  const conflicts = [...(home.conflicts ?? []), ...added];
+  if (conflicts.length > 0) plan.conflicts = conflicts;
+  return { plan, joined, moved, kept, added, map };
+}
+
+/** The open (not done) tasks and work items of a plan. */
+export function openWork(plan: Plan): PlanItem[] {
+  return plan.items.filter(
+    (i) => (i.level === "task" || i.level === "item") && i.status !== "done",
+  );
+}

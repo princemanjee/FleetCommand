@@ -17,11 +17,14 @@
 
 import { spawnSync } from "node:child_process";
 import { mainCheckoutOf, sameFolder } from "./clones.ts";
+import { commitDecisions, SHARED_DIRS } from "./decision-files.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { fleetctlOn, remoteProgram } from "./fleets.ts";
-import { commitDecisions, SHARED_DIRS } from "./decision-files.ts";
 import { runGitHidden } from "./git-run.ts";
+import type { HcClient } from "./herdr/client.ts";
+import type { Platform } from "./paths.ts";
 import { ensureMergeDriver } from "./plan-share.ts";
+import { type OtherSide, shareWithOther } from "./private-share.ts";
 import {
   hasGitHubOrigin,
   keepOutOfGit,
@@ -29,17 +32,14 @@ import {
   publicPushProblem,
   repoVisibility,
 } from "./repo-visibility.ts";
-import { type OtherSide, shareWithOther } from "./private-share.ts";
-import type { HcClient } from "./herdr/client.ts";
-import type { Platform } from "./paths.ts";
 import {
   execOnSector,
   listSectors,
   readSectorFile,
-  writeSectorFile,
   type SectorCommandOptions,
   sectorSshHost,
   withClient,
+  writeSectorFile,
 } from "./sector.ts";
 import { posixQuote } from "./verify-sectors.ts";
 import {
@@ -75,7 +75,7 @@ export interface SyncOptions extends SectorCommandOptions {
   upgradeHere?: (root: string) => StepResult;
 }
 
-class SyncStop extends Error {}
+export class SyncStop extends Error {}
 
 /** How long one fetch or push may take (B42: an ssh that never ends is stopped and said). */
 export const GIT_NETWORK_TIMEOUT_MS = 300_000;
@@ -195,7 +195,7 @@ function remoteFile(dir: string, rel: string): string {
 }
 
 /** The other Sector's checkout through herdr-core: read, write and list its files (T91). */
-function sectorSide(client: HcClient, remote: Remote): OtherSide {
+export function sectorSide(client: HcClient, remote: Remote): OtherSide {
   return {
     read: async (rel) => {
       try {
@@ -248,7 +248,7 @@ export function onThisMachine(target: string): boolean {
   );
 }
 
-async function findRemote(
+export async function findRemote(
   client: HcClient,
   o: SyncOptions,
   want: { on?: string; remotePath?: string; dock: string },
