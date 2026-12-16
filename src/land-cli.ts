@@ -362,9 +362,17 @@ export async function runLandCommand(
       }
       const r = await runLandQueue(root, lo);
       if (r.busy) o.out("another landing is running here; it lands the queue");
-      else if (r.landed.length + r.stuck.length + r.catchingUp.length === 0)
+      else if (
+        r.landed.length +
+          r.stuck.length +
+          r.catchingUp.length +
+          r.passed.length ===
+        0
+      )
         o.out("nothing to land");
       for (const t of r.landed) o.out(`landed ${t}`);
+      for (const x of r.passed)
+        o.out(`not landed here: ${x.task}: ${x.reason}`);
       for (const s of r.stuck)
         o.err(`${s.task} stopped at ${s.step}: ${s.reason}`);
       return r.stuck.length > 0 ? 1 : 0;
@@ -386,6 +394,8 @@ export async function runLandCommand(
           `queued ${task}; another landing is running here and lands it next`,
         );
       for (const t of r.landed) o.out(`landed ${t}`);
+      for (const x of r.passed)
+        o.out(`not landed here: ${x.task}: ${x.reason}`);
       for (const c of r.catchingUp)
         o.out(`${c.task} waits for its catch-up worker: ${c.reason}`);
       for (const s of r.stuck)
