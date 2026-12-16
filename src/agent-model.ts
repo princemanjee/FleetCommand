@@ -20,7 +20,7 @@ const modelArg = (argv: string[] | undefined): string | null => {
 const argvModel = (argv: string[] | undefined): string | null =>
   /(^|[\\/])(claude|agy|codex|opencode|gemini)(\.(exe|cmd))?$/i.test(
     argv?.[0] ?? "",
-  ) || argv?.includes("--model")
+  ) || argv?.some((a) => a === "--model" || a.startsWith("--model="))
     ? modelArg(argv)
     : null;
 
@@ -35,5 +35,13 @@ export function modelOf(
 }
 
 /** "local" (a local model server), "starfleet" (through OmniRoute) or null (the harness's own login). */
-export const routeOf = (t: Pick<Terminal, "labels">): string | null =>
-  t.labels?.["fleet.route"] || null;
+export function routeOf(
+  t: Pick<Terminal, "labels" | "argv" | "foreground">,
+): string | null {
+  if (t.labels?.["fleet.route"]) return t.labels["fleet.route"];
+  const m = modelOf(t);
+  if (m === null) return null;
+  if (/^(starfleet|omniroute)\//i.test(m)) return "starfleet";
+  if (/^fleet_local\//i.test(m)) return "local";
+  return null;
+}
