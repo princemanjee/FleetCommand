@@ -18,14 +18,14 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { listAgents } from "../src/adapters.ts";
 import { standInClass } from "../dev/dev-gate.ts";
-import { selfCommand } from "../src/self-command.ts";
+import { listAgents } from "../src/adapters.ts";
 import { dispatchTask } from "../src/dispatch.ts";
 import { createHcClient } from "../src/herdr/client.ts";
 import { findHerdrApp } from "../src/install.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
 import { scanFiles } from "../src/secrets-check.ts";
+import { selfCommand } from "../src/self-command.ts";
 import { getVersion } from "../src/version.ts";
 import { findHc, startPrivateCore } from "./private-core.ts";
 

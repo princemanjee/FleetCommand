@@ -12,12 +12,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { readFleetSettings } from "../src/fleet-home.ts";
 import type { HcTransport } from "../src/herdr/client.ts";
 import {
   HcCoreNotRunningError,
   type HcSession,
 } from "../src/herdr/transport.ts";
-import { readFleetSettings } from "../src/fleet-home.ts";
 import { runSectorCommand } from "../src/sector.ts";
 import { refusePairedNames, refuseSectorName } from "../src/sector-names.ts";
 

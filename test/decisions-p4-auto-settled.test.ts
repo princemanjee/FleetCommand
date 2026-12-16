@@ -84,7 +84,7 @@ describe("finished work on the Decisions page (P4.SS1.SH1.T1)", () => {
     expect(lib.newerCopy(done, reopened)).toBe(false);
   });
 
-  it("an accepted task in review waits for its landing, not for a click", async () => {
+  it("a task in review is not a click, accepted or not (P10.SS1.SH1.T74)", async () => {
     const mod = await load("decisions.js");
     const groups: Group[] = mod.build([
       {
@@ -107,8 +107,7 @@ describe("finished work on the Decisions page (P4.SS1.SH1.T1)", () => {
       },
     ]);
     const g = groups.find((x) => x.project === "p4-accepted-review");
-    expect(g?.review.map((r) => r.x.id)).toEqual(["T2"]);
-    expect(g?.waiting).toBe(1);
+    expect(g).toBeUndefined();
   });
 
   it("an answer the standing order gave says so", async () => {

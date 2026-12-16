@@ -14,8 +14,8 @@ import {
 import { tmpdir } from "node:os";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
-import { joinPath, type Platform } from "../src/paths.ts";
 import { registerSpacedock } from "../src/fleet-home.ts";
+import { joinPath, type Platform } from "../src/paths.ts";
 import { repoRoot, verbMapPaths } from "../src/verb-map.ts";
 
 const p = { platform: process.platform as Platform };

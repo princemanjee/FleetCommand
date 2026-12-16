@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { getVersion } from "../src/version.ts";
 import {
   restartWatcherTerminal,
   shellWatchLine,
@@ -22,7 +23,6 @@ import {
   runningWatcher,
   watcherPaths,
 } from "../src/watcher.ts";
-import { getVersion } from "../src/version.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-wrestart-")));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -57,8 +57,8 @@ describe("the watcher lock records its build", () => {
 
 describe("shellWatchLine", () => {
   test("quotes for PowerShell and for sh", () => {
-    expect(shellWatchLine(["C:\a b\f.exe", "watch"], "win32")).toBe(
-      "& 'C:\a b\f.exe' 'watch'",
+    expect(shellWatchLine(["C:a b\f.exe", "watch"], "win32")).toBe(
+      "& 'C:a b\f.exe' 'watch'",
     );
     expect(shellWatchLine(["/a b/f", "it's"], "darwin")).toBe(
       "'/a b/f' 'it'\\''s'",

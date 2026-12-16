@@ -23,9 +23,9 @@ import {
   agentOfEntry,
   buildSpendPanel,
   markOutsideGateway,
+  monthStart,
   runSpendPanelCommand,
   type SpendPanel,
-  monthStart,
   weekStart,
 } from "../src/spend-panel.ts";
 

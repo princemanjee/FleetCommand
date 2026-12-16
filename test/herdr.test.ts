@@ -17,19 +17,19 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { main } from "../src/cli.ts";
 import {
+  checkGeneration,
+  createHcClient,
   HcError,
   HcGenerationError,
   HcRpcError,
-  checkGeneration,
-  createHcClient,
   type HcTransport,
 } from "../src/herdr/client.ts";
 import { openHcSession } from "../src/herdr/transport.ts";
 import {
-  HC_METHODS,
   HC_METHOD_NAMES,
-  PROTOCOL_GENERATION,
+  HC_METHODS,
   type HelloResult,
+  PROTOCOL_GENERATION,
   type TerminalKillRequest,
 } from "../src/herdr/types.ts";
 

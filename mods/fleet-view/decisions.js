@@ -18,7 +18,7 @@ import {
 import { skeleton } from "./ide.js";
 import { selectable, refLinks } from "./selectable.js";
 import { grillingSection, grillingHolds } from "./assimilationsview.js";
-import { normalizeOptions, optionLabel, optionReason, decisionFormSpec, fallbackOptions, withFallback, filledDecision, FALLBACK_NOTE } from "./decisionspec.js";
+import { normalizeOptions, optionLabel, optionReason, decisionFormSpec, fallbackOptions, withFallback, filledDecision, FALLBACK_NOTE, routedHold, routedTask } from "./decisionspec.js";
 export { normalizeOptions, optionLabel, optionReason, decisionFormSpec, fallbackOptions, withFallback, filledDecision, FALLBACK_NOTE };
 import { selectedFleet, setSelectedFleet, selectedBearings, mergeBearings, filterByFleet, showsFleet, fleetBar, fleetChoicesNow, ALL as ALL_FLEETS } from "./fleetsel.js";
 
@@ -45,6 +45,7 @@ export function decisionGroups(bearings) {
         state: h.state,
         until: h.until ?? null,
         gates: h.gates ?? null,
+        source: h.source ?? null,
       })),
     }))
     .filter((d) => d.holds.length > 0);
@@ -162,6 +163,8 @@ export function bearingsToRaw(bearings) {
         note,
         why: h.reasons,
         answer: null,
+        // Task P10.SS1.SH1.T74: its recommended route is taken by fleetctl, so build() leaves it out while open.
+        routed: routedHold({ ...h, options: h.details }),
         links: [...new Set([h.gates?.id ? String(h.gates.id) : "", originOf(h)].filter(Boolean))],
       });
     }
@@ -210,7 +213,7 @@ export function publishNote(p) {
 
 // Task P4.SS1.SH1.T1: an answer the standing order gave (fleetctl's AUTO_WORDS, or a review accepted automatically)
 // says so on its row, which never carries a Decide button.
-export const autoAnswer = (a) => /^(Approved|Accepted) automatically\b/.test(String(a?.words ?? a?.text ?? ""));
+export const autoAnswer = (a) => /^((Approved|Accepted) automatically\b|auto-approved:)/.test(String(a?.words ?? a?.text ?? ""));
 
 // ------------------------------------------------------------ state & data (from fleetctl only)
 const G = (globalThis.__fvDec3 ??= { at: 0, busy: 0, raw: [], projects: [], filter: null, lastSlug: undefined, error: null, sel: null });
@@ -362,7 +365,7 @@ export function build(projects, sel = ALL_FLEETS) {
   const groupOf = (key, name, path = "", fleet = "local") => {
     let g = groups.get(key);
     const f = isLocalFleet(fleet) ? "local" : String(fleet);
-    if (!g) { g = { key, fleet: f, project: name, path, items: [], plan: [], review: [], tasks: new Set(), ps: [] }; groups.set(key, g); }
+    if (!g) { g = { key, fleet: f, project: name, path, items: [], plan: [], tasks: new Set(), ps: [] }; groups.set(key, g); }
     else {
       if (!g.path && path) g.path = path;
       // The group is named for its owning fleet (task P10.SS1.SH1.T75: the Mac's FleetCommand read "fleet fc-debian").
@@ -422,6 +425,8 @@ export function build(projects, sel = ALL_FLEETS) {
     // These options are not on the hold's record (it is rewritten by `hold suggest`), so the answer goes as words.
     m.filled = true;
   }
+  // Task P10.SS1.SH1.T74: a decision whose recommended route is the generic fallback never waits on the owner.
+  for (const g of groups.values()) g.items = g.items.filter((m) => m.answer || !m.routed);
   const rank = (x) => (x.answer ? 2 : x.state === "deferred" ? 1 : 0);
   for (const g of groups.values()) g.items.sort((a, b) => rank(a) - rank(b) || Number(Boolean(a.held)) - Number(Boolean(b.held)));
   for (const p of projects ?? []) {
@@ -435,23 +440,12 @@ export function build(projects, sel = ALL_FLEETS) {
     const g = groupOf(key, it.p.fm ? String(it.p.dir ?? it.p.name ?? "").split("/").pop() : spacedockLabel(it.p), it.p.path ?? "", it.p.fleet);
     if (g.tasks.has(it.x.id) || g.items.some((d) => d.held && d.key === it.x.id)) continue;
     const d = coveringDecision(g, it.x);
-    if (d) d.also.push(it); else g.plan.push(it);
+    // Task P10.SS1.SH1.T74: with only the fixed options to offer it is fleetctl's to unblock; outward work is listed.
+    if (d) d.also.push(it); else if (!routedTask(it.x)) g.plan.push(it);
   }
-  // A task in review is done by its Commander and waits for the Fleet Admiral's review and merge word (task 166:
-  // the page showed the blocked tasks only, while the Dashboard and the Mailbox counted these as needing him too).
-  for (const it of taskSets(projects ?? []).review) {
-    const key = projectBase(it.p);
-    const g = groupOf(key, it.p.fm ? String(it.p.dir ?? it.p.name ?? "").split("/").pop() : spacedockLabel(it.p), it.p.path ?? "", it.p.fleet);
-    if (g.tasks.has(it.x.id) || g.items.some((d) => d.held && d.key === it.x.id)) continue;
-    // Task P4.SS1.SH1.T1: accepted already (by the owner, or automatically under the standing order), it waits for
-    // its landing, not for the owner, so it is never offered as a click.
-    if (it.x.accepted) continue;
-    // Decided on this page already (its decision names the task): the row is covered, not offered again
-    // (task P8.SS1.SH1.T70: each Decide on a Review row made one more decision and the row stayed).
-    const d = g.items.find((m) => m.links.includes(String(it.x.id)));
-    if (d) d.also.push(it); else g.review.push(it);
-  }
-  const out = [...groups.values()].filter((g) => g.items.length || g.plan.length || g.review.length);
+  // A task in review (ready for review) is never a decision: it is in the First Mate's review queue (task
+  // P10.SS1.SH1.T74, src/auto-unblock.ts).
+  const out = [...groups.values()].filter((g) => g.items.length || g.plan.length);
   for (const g of out) {
     // Resolve the real owning machine across all copies of the project (task P10.SS1.SH1.T68): never a hosted test
     // container, and shared repos resolve to the same owner on every machine.
@@ -463,7 +457,7 @@ export function build(projects, sel = ALL_FLEETS) {
         if (owner.path) g.path = owner.path;
       }
     }
-    g.waiting = g.items.filter((x) => !x.answer && x.state !== "deferred").length + g.plan.length + g.review.length;
+    g.waiting = g.items.filter((x) => !x.answer && x.state !== "deferred").length + g.plan.length;
   }
   liveLevels(out);
   return out.sort((a, b) => (b.waiting ? 1 : 0) - (a.waiting ? 1 : 0) || a.project.localeCompare(b.project));
@@ -528,7 +522,8 @@ export function hiddenByFleet(projects, sel, choices = []) {
 
 // Bug B46: THE definition of "decisions waiting", used by the activity-bar badge (through publishShared), the
 // page header, the page's rows, the Dashboard tile and the Mailbox header: open holds plus blocked plan tasks no
-// decision covers, plus tasks in review (they carry a Decide button too, task 166), minus answered and deferred
+// decision covers, minus answered and deferred holds, the recommended routes and tasks in review (task
+// P10.SS1.SH1.T74), minus
 // holds, across the fleets the selector shows. `groups` are the page's groups; `n` is the number of rows with a
 // Decide button on the page (every spacedock shown).
 export function decisionsWaiting(projects = G.projects, sel = selectedFleet()) {
@@ -972,7 +967,7 @@ export function decisionsView(ws, t, cx, openForm) {
         .when(Boolean(links), (el) => el.child(links)))
       .when(!a, (el) => el.child(div().flex_none().child(button(t, `mp-dec-b-${rid}`, "Decide", open, { primary: true, small: true }))));
   };
-  const planRow = (g, it, review = false) => {
+  const planRow = (g, it) => {
     const { x, p } = it;
     const sg = G.sug[sugKey(itemFleet(p?.fleet, g), p?.path ?? g.path, x.id)];
     // The suggested options, else the fixed blocked-task fallback (plan task P8.SS1.SH1.T52).
@@ -982,23 +977,23 @@ export function decisionsView(ws, t, cx, openForm) {
     const rid = `p-${safe(g.key)}-${safe(x.id)}`;
     const where = { root: p?.path ?? g.path, fleet: itemFleet(p?.fleet, g) };
     const sel = (part, text, look = {}) => selectable(t, `mp-sel-${rid}-${part}`, text, { ...where, ...look });
-    const bullets = review ? [] : opts.map((o) => `• ${o.text}${o.reason ? `: ${o.reason}` : ""}`);
+    const bullets = opts.map((o) => `• ${o.text}${o.reason ? `: ${o.reason}` : ""}`);
     const links = refLinks(t, `mp-sel-${rid}`, [x.title, why, ...bullets], where);
     return h_flex().id(`mp-dec-p-${safe(g.key)}-${safe(x.id)}`).px(T.pad.card).py(T.sp.md).gap(T.sp.lg).items_start()
       .child(div().flex_none().w(64).pt(T.sp.xxs).text_size(T.text.sm).font_medium().text_color(t.foreground).child(shortPlanId(x.id)))
       .child(v_flex().flex_1().min_w(0).gap(T.sp.xs)
         .child(h_flex().gap(T.sp.md).items_center()
           .child(div().flex_1().min_w(0).child(sel("title", x.title, { size: T.text.base, weight: 500 })))
-          .child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${INFO}22`).text_size(T.text.xs).font_medium().text_color(review ? OK : INFO).child(review ? "Review" : "From the plan")))
+          .child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${INFO}22`).text_size(T.text.xs).font_medium().text_color(INFO).child("From the plan")))
         .when(Boolean(why), (el) => el.child(sel("why", why, { color: t.muted, line: T.lh.sm })))
-        .when(!review, (el) => el.child(h_flex().gap(T.sp.md).items_start()
+        .child(h_flex().gap(T.sp.md).items_start()
           .child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${OK}22`).text_size(T.text.xs).font_medium().text_color(OK).child("Recommended"))
-          .child(div().flex_1().min_w(0).child(sel("rec", opts.filter((o) => o.recommended).map((o) => o.text).join(" · ") || opts[0].text, { size: T.text.base, weight: 500 })))))
-        .when(!review, (el) => el.child(v_flex().gap(T.sp.xxs).children(bullets.map((b, i) => sel(`opt${i}`, b, { color: t.muted, line: T.lh.sm })))))
-        .when(!review && fixed && Boolean(sg), (el) => el.child(sel("fallback", FALLBACK_NOTE, { color: t.muted })))
+          .child(div().flex_1().min_w(0).child(sel("rec", opts.filter((o) => o.recommended).map((o) => o.text).join(" · ") || opts[0].text, { size: T.text.base, weight: 500 }))))
+        .child(v_flex().gap(T.sp.xxs).children(bullets.map((b, i) => sel(`opt${i}`, b, { color: t.muted, line: T.lh.sm }))))
+        .when(fixed && Boolean(sg), (el) => el.child(sel("fallback", FALLBACK_NOTE, { color: t.muted })))
         .when(Boolean(links), (el) => el.child(links))
         .child(div().text_size(T.text.xs).text_color(t.dim).whitespace_normal()
-          .child(review ? `Done in ${p.name}; it waits for your review and your word to merge it.` : `Blocked in ${p.name}; decide here, or open the task.`)))
+          .child(`Blocked in ${p.name}; decide here, or open the task.`)))
       .child(h_flex().flex_none().gap(T.sp.sm).items_center()
         .child(button(t, `mp-dec-pb-${safe(g.key)}-${safe(x.id)}`, "Open task", openTask(it), { small: true }))
         .child(button(t, `mp-dec-pd-${safe(g.key)}-${safe(x.id)}`, "Decide", (_e, cx) => { openForm("decision", { decision: planDecision(g, it, G.sug[sugKey(itemFleet(it.p?.fleet, g), it.p?.path ?? g.path, it.x.id)]) }); cx.stop_propagation(); }, { primary: true, small: true })));
@@ -1007,12 +1002,12 @@ export function decisionsView(ws, t, cx, openForm) {
     const [label, color] = g.level ? ALERT[g.level] : ["All decided", OK];
     const decided = g.items.filter((x) => x.answer).length;
     const held = grillingHolds();
-    const rows = [...g.items.filter((d) => !held.has(String(d.key))).map((d) => row(g, d)), ...g.plan.map((it) => planRow(g, it)), ...g.review.map((it) => planRow(g, it, true))];
+    const rows = [...g.items.filter((d) => !held.has(String(d.key))).map((d) => row(g, d)), ...g.plan.map((it) => planRow(g, it))];
     if (!rows.length) return div();
     return v_flex().gap(T.sp.md)
       .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
         .child(div().text_size(T.text.lg).font_semibold().child(g.project))
-        .child(div().text_size(T.text.xs).text_color(t.dim).child([g.fleet !== "local" ? `fleet ${g.fleet}` : "", `${g.waiting} waiting`, `${decided} decided`, g.plan.length ? `${g.plan.length} from the plan` : "", g.review.length ? `${g.review.length} to review` : ""].filter(Boolean).join(" · ")))
+        .child(div().text_size(T.text.xs).text_color(t.dim).child([g.fleet !== "local" ? `fleet ${g.fleet}` : "", `${g.waiting} waiting`, `${decided} decided`, g.plan.length ? `${g.plan.length} from the plan` : ""].filter(Boolean).join(" · ")))
         .child(h_flex().gap(T.sp.sm).items_center().text_size(T.text.xs).font_medium().text_color(color).child(div().size(T.dot).rounded_full().bg(color)).child(label)))
       .child(card(t, `mp-dec-g-${safe(g.key)}`).children(rows.flatMap((r, i) => (i ? [div().h(1).bg(t.border), r] : [r]))));
   };

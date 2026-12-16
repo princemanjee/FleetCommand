@@ -14,7 +14,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { selfCommand } from "../src/self-command.ts";
 import {
   installHp,
   invokedAsHp,
@@ -23,6 +22,7 @@ import {
   shimFiles,
 } from "../src/hp.ts";
 import { joinPath, type Platform, programInvocation } from "../src/paths.ts";
+import { selfCommand } from "../src/self-command.ts";
 
 const platform = process.platform as Platform;
 

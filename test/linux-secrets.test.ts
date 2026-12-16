@@ -13,6 +13,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { SecretKey } from "../spikes/secret-store/secret-store.ts";
+import {
+  checkEssentials,
+  type EssentialsProbe,
+} from "../src/doctor-essentials.ts";
 import {
   chooseLinuxStore,
   fileValueStore,
@@ -23,11 +28,6 @@ import {
   type ValueStore,
 } from "../src/linux-secrets.ts";
 import { dropSecret, readSecret, storeSecret } from "../src/secret-store.ts";
-import {
-  checkEssentials,
-  type EssentialsProbe,
-} from "../src/doctor-essentials.ts";
-import type { SecretKey } from "../spikes/secret-store/secret-store.ts";
 
 const base = realpathSync(
   mkdtempSync(join(tmpdir(), "fleetctl-linux-secrets-")),

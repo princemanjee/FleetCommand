@@ -8,21 +8,21 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
-  existsSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { commission } from "../src/commission.ts";
-import { selfCommand } from "../src/self-command.ts";
 import { appendEvent } from "../src/ledger.ts";
-import { startWatcherBackground } from "../src/watch-cli.ts";
 import { processAlive, processEnd } from "../src/proc.ts";
+import { selfCommand } from "../src/self-command.ts";
+import { startWatcherBackground } from "../src/watch-cli.ts";
 import { runningWatcher, stopWatcher, watcherPaths } from "../src/watcher.ts";
 import { forgetBackground, trackBackground } from "./track-processes.ts";
 

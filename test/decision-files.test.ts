@@ -25,17 +25,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
-import { fallbackOptions } from "../src/decision-options.ts";
 import {
   AUTO_WORDS,
   autoApprovable,
+  autoApproveSkip,
   commitDecisions,
   DECISIONS_DIR,
   readDecisionFiles,
-  autoApproveSkip,
   syncDecisions,
   UNBLOCK_TEXT,
 } from "../src/decision-files.ts";
+import { fallbackOptions } from "../src/decision-options.ts";
 import {
   addHold,
   answerHold,

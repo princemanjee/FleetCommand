@@ -13,14 +13,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
-import { programInvocation, quoteForCmd } from "../src/paths.ts";
 import {
   detectForge,
   findPullRequestUrl,
-  parseRemoteUrl,
   isLocalPath,
+  parseRemoteUrl,
 } from "../src/forge.ts";
-import { type Plan } from "../src/plan-store.ts";
+import { programInvocation, quoteForCmd } from "../src/paths.ts";
+import type { Plan } from "../src/plan-store.ts";
 
 setDefaultTimeout(60_000);
 

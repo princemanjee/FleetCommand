@@ -4,11 +4,12 @@
 // run it with every cmdlet and program mocked, one test per fallback. Nothing on this machine
 // is changed. The behaviour tests need PowerShell (powershell.exe on a PC, pwsh elsewhere)
 // and pass without running where there is none.
+
+import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, test } from "bun:test";
 import {
   OPENSSH_MANUAL,
   OPENSSH_SERVER_FUNCTION,

@@ -3,7 +3,6 @@
 // zsh: bun test test/sitrep.test.ts
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { createServer } from "node:http";
 import {
   copyFileSync,
   mkdirSync,
@@ -12,13 +11,14 @@ import {
   realpathSync,
   rmSync,
 } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runBriefCommand } from "../src/brief.ts";
 import { commission } from "../src/commission.ts";
+import { defaultFleetSettings, writeFleetSettings } from "../src/fleet-home.ts";
 import { ledgerPath } from "../src/ledger.ts";
 import { planPath } from "../src/plan-store.ts";
-import { writeFleetSettings, defaultFleetSettings } from "../src/fleet-home.ts";
 import {
   estimateTokens,
   insertSitrep,

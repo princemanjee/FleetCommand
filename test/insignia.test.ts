@@ -1,15 +1,16 @@
 // Ticket 34: the Starfleet insignia as the icon of the install. Everything runs on stand-in
 // program files and temporary folders; the real herdr-app is never touched and nothing here
 // opens a window. The Windows cases use a copy of a system program as the stand-in.
-import { spawn } from "node:child_process";
+
 import { afterAll, describe, expect, it } from "bun:test";
+import { spawn } from "node:child_process";
 import {
   copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
-  realpathSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -18,9 +19,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  brandCheck,
   applyInsignia,
   applyWhenClosed,
+  brandCheck,
   buildIcns,
   buildIco,
   bundleOf,

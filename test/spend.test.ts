@@ -22,8 +22,8 @@ import { addItem } from "../src/plan-store.ts";
 import { addProvider } from "../src/providers.ts";
 import { ADMIN_SECRET } from "../src/route-sync.ts";
 import {
-  type SecretBackend,
   dropSecret,
+  type SecretBackend,
   storeSecret,
 } from "../src/secret-store.ts";
 import { launchShip } from "../src/ship.ts";

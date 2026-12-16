@@ -13,19 +13,19 @@ import { createHcClient, type HcTransport } from "../src/herdr/client.ts";
 import {
   connectHc,
   HcCoreNotRunningError,
-  hcProgram,
   type HcSession,
+  hcProgram,
 } from "../src/herdr/transport.ts";
 import {
   editSectorFile,
   execLineOnSector,
   execOnSector,
+  hereMachine,
   listSectors,
+  osLabel,
   readSectorFile,
   runExecCommand,
   runOnSector,
-  hereMachine,
-  osLabel,
   runSectorCommand,
   writeSectorFile,
 } from "../src/sector.ts";

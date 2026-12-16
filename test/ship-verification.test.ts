@@ -37,8 +37,8 @@ import {
   verificationMark,
 } from "../src/topology.ts";
 import type { Exec } from "../src/verify-sectors.ts";
-import { pairThisMachine } from "./sector-pair.ts";
 import { runWatcher } from "../src/watcher.ts";
+import { pairThisMachine } from "./sector-pair.ts";
 import "./herdr-mod-mock.ts";
 
 setDefaultTimeout(120_000);
