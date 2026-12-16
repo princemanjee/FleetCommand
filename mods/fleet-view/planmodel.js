@@ -191,3 +191,73 @@ export function terminalOf(rows, task, berth) {
   const list = arr(rows);
   return (berth?.path ? list.find((t) => sameFolder(t?.cwd, berth.path)) : null) ?? list.find((t) => String(t?.name ?? "") === String(task)) ?? null;
 }
+
+// ------------------------------------------------------------ one plan per project (task P10.SS1.SH1.T83)
+// Each machine that holds a copy of a project (the PC, the Mac, the ROG, the fc-* test containers on the Mac) lists
+// it as a spacedock, but a project has one plan, kept on its plan home (`fleetctl plan home`). The plans page shows
+// one entry per project: the plan home's copy, else this machine's, else the first real machine's. A hosted test
+// container's copy is never an entry of its own, and a project only test containers hold is not listed.
+
+/** What makes copies one project: the remote (`github.com/<owner>/<repo>`), else the name. */
+export function projectKey(sd) {
+  const r = String(sd?.remote ?? "").trim().toLowerCase().replace(/\.git$/, "").replace(/\/+$/, "");
+  return r ? `remote:${r}` : `name:${String(sd?.name ?? "").trim().toLowerCase()}`;
+}
+const canonName = (s) => String(s ?? "").trim().toLowerCase().replace(/\.local$/, "");
+const isLocalCopy = (fleet, choice) => fleet == null || fleet === "" || fleet === "local" || Boolean(choice?.local);
+
+/**
+ * The copies to show, one per project: [{ sd, machines, hidden }]. `choices` are the fleet selector's entries
+ * (`value`, `local`, `via`, `hosted`, `host`); `home` is `fleetctl plan home --json` ({ home, here }) or null.
+ * `machines` names the real machines holding a copy (the chosen one first); `hidden` counts test containers' copies.
+ */
+export function onePlanCopies(sds, { choices = [], home = null } = {}) {
+  const choiceOf = (fleet) => (choices ?? []).find((c) => c?.value === String(fleet));
+  const hosted = (sd) => {
+    const c = choiceOf(sd.fleet);
+    return !isLocalCopy(sd.fleet, c) && Boolean(c?.via || c?.hosted);
+  };
+  const groups = new Map();
+  const list0 = (sds ?? []).filter((sd) => sd && typeof sd === "object");
+  const nameOf = (sd) => String(sd?.name ?? "").trim().toLowerCase();
+  // A copy with no remote (an older fleetctl does not list one) joins the one project of its name.
+  const byName = new Map();
+  for (const sd of list0) if (String(sd.remote ?? "").trim()) {
+    const k = projectKey(sd);
+    const n = nameOf(sd);
+    byName.set(n, byName.has(n) && byName.get(n) !== k ? null : k);
+  }
+  for (const sd of list0) {
+    const k = String(sd.remote ?? "").trim() ? projectKey(sd) : (byName.get(nameOf(sd)) ?? projectKey(sd));
+    (groups.get(k) ?? groups.set(k, []).get(k)).push(sd);
+  }
+  const out = [];
+  for (const list of groups.values()) {
+    const real = list.filter((sd) => !hosted(sd));
+    if (!real.length) continue;
+    const present = real.filter((sd) => !sd.missing);
+    const pool = present.length ? present : real;
+    const want = canonName(home?.home);
+    const atHome = want
+      ? pool.find((sd) => (home?.here ? isLocalCopy(sd.fleet, choiceOf(sd.fleet)) : false))
+        ?? pool.find((sd) => !isLocalCopy(sd.fleet, choiceOf(sd.fleet)) && (canonName(sd.fleet) === want || canonName(choiceOf(sd.fleet)?.host) === want))
+      : undefined;
+    const pick = atHome
+      ?? pool.find((sd) => isLocalCopy(sd.fleet, choiceOf(sd.fleet)))
+      ?? [...pool].sort((a, b) => String(a.fleet).localeCompare(String(b.fleet)))[0];
+    const machines = [pick, ...real.filter((sd) => sd !== pick)].map((sd) => (isLocalCopy(sd.fleet, choiceOf(sd.fleet)) ? "local" : String(sd.fleet)));
+    out.push({ sd: pick, machines: [...new Set(machines)], hidden: list.length - real.length });
+  }
+  return out;
+}
+
+/** The tasks and work items of a plan, counted by the machine assigned to each ("" for none). */
+export function machineCounts(items) {
+  const m = new Map();
+  for (const x of items ?? []) {
+    if (!x || (x.level !== "task" && x.level !== "item") || x.hold) continue;
+    const k = String(x.machine ?? "");
+    m.set(k, (m.get(k) ?? 0) + 1);
+  }
+  return m;
+}

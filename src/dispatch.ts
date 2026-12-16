@@ -60,7 +60,12 @@ import {
   reaStatus,
   type Runner,
 } from "./rea.ts";
-import { FLEET_HOME_ENV, getFleetHome, repoName } from "./fleet-home.ts";
+import {
+  FLEET_HOME_ENV,
+  getFleetHome,
+  repoName,
+  thisSector,
+} from "./fleet-home.ts";
 import {
   type LocalRoute,
   localModelProvider,
@@ -83,6 +88,7 @@ import {
   findItem,
   findRepoRoot,
   moveItem,
+  setItem,
   type Plan,
   PlanError,
   type PlanItem,
@@ -184,6 +190,8 @@ export interface DispatchInput {
 export const REA_DEFAULT_MODEL = "sonnet";
 
 export interface DispatchDeps {
+  /** The machine name stamped on the task as where it runs (task P10.SS1.SH1.T83); default this Sector. */
+  machine?: string;
   /** Test hooks for a local route: the secret store, finding the program, the tunnel. */
   local?: {
     secrets?: SecretOptions;
@@ -748,6 +756,10 @@ export async function dispatchTask(
     const current = findItem(requirePlan(repo, popts), item.id);
     if (current.status !== "done" && current.status !== "doing")
       await moveItem(repo, item.id, "start", popts);
+    // The one plan shows which machine runs the work (task P10.SS1.SH1.T83).
+    const here = deps.machine ?? thisSector();
+    if (current.status !== "done" && current.machine !== here)
+      await setItem(repo, item.id, { machine: here }, popts);
   } catch (e) {
     warnings.push(
       `the plan does not show ${item.id} as working: ${problem(e)}`,
