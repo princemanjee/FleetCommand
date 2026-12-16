@@ -9,7 +9,7 @@ import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, run, shared, setShared, exec, layout, settings, appHome } from "herdr";
 import * as herdrApp from "herdr"; // pickFiles is read from the namespace: a Herdr without it leaves the paperclip saying so
 import {
-  currentSlug, startAgent, loadProject, loadEvents, watchData, liveAgent, agentAvatar, fmtTime, hp, toast, iconButton, icon, iconEl,
+  currentSlug, startAgent, loadProject, watchData, liveAgent, agentAvatar, fmtTime, hp, toast, iconButton, icon, iconEl,
   openTab, showCenter, clear, OK, BAD, colorFor, tile,
   measure, leadOf, mentionsOf, tourSizes, scrollY, listProjects, selectProject, view, say,
   isEngineProject, sendToAgent, logLocalChat, localChat, keepCenter, firstMateMessage, FIRST_MATE, liveFirstMate,
@@ -17,6 +17,8 @@ import {
   sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet,
 } from "./lib.js";
 import * as fs from "./safefs.js";
+import { loadConversation, forgetConversation } from "./conversation.js";
+import { routeSlug } from "./onechat.js";
 import { stageFiles, stagePaste, deliverFiles, splitAttachments, withAttachments, thumbRel, fmtSize, MAX_FILES } from "./attachments.js";
 import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout } from "./toolbar.js";
 
@@ -232,7 +234,12 @@ export class Chat {
       const slug = currentSlug();
       if (!slug) this.pickList = (await listProjects().catch(() => [])).filter((x) => !x.loose);
       const project = slug ? await loadProject(slug) : null;
-      const events = await loadEvents(slug);
+      // One conversation on every machine (task P10.SS1.SH1.T91): every real machine's copy of the project, merged;
+      // `sendSlug` is where a new line goes (the plan home's copy).
+      const conv = await loadConversation(slug, { fresh: !isCollapsed(RIGHT) });
+      const events = conv.events;
+      this.sendSlug = conv.send;
+      this.convMany = conv.many;
       const switched = project?.slug !== this.project?.slug;
       this.project = project;
       if (switched) { this.pick(project?.loose ? null : agentCtxOf()); this.unread = 0; }
@@ -244,7 +251,7 @@ export class Chat {
       const tp = shared("mp.taskPanel");
       if (tp?.slug) {
         this.tpProject = tp.slug === project?.slug ? project : await loadProject(tp.slug);
-        this.tpEvents = tp.slug === project?.slug ? events : await loadEvents(tp.slug);
+        this.tpEvents = tp.slug === project?.slug ? events : (await loadConversation(tp.slug)).events;
       }
       cx.notify();
     });
@@ -506,19 +513,19 @@ export class Chat {
     cx.spawn(async (cx) => { const got = await stagePaste(); this.staging--; this.addStaged(cx, got); });
   }
   // The machine that holds what this message goes to: the First Mate's, or the open spacedock's.
-  fileFleet() {
+  fileFleet(to = null) {
     if (this.fmTo) return this.fmTo.machine || null;
-    const slug = this.project?.slug;
-    if (!slug) return null;
+    if (!this.project?.slug) return null;
+    const slug = this.destSlug(to ?? "all");
     const fleet = cachedSpacedock(slug)?.fleet ?? parseSpacedockSlug(slug).fleet;
     return isLocalFleet(fleet) ? null : fleet;
   }
   // Takes the staged files, carries them to the machine the message goes to, and hands the message's text (the words
   // with one "[attached] name (size): path" line per file) to `go`. A file that does not arrive keeps all of them
   // staged and the words in the composer.
-  sendWithFiles(cx, text, go) {
+  sendWithFiles(cx, text, go, to = null) {
     const files = this.files;
-    const fleet = this.fileFleet();
+    const fleet = this.fileFleet(to);
     this.files = [];
     this.sendingFiles = files.length;
     this.input.set_value(""); this.draft = ""; this.atShut = null;
@@ -578,7 +585,7 @@ export class Chat {
       const to = this.target();
       const task = this.replyTo && this.replyTo.from === to ? this.replyTo.task : null;
       this.replyTo = null;
-      this.sendWithFiles(cx, text, (full, cx) => this.sayNow(cx, to, full, task, undefined, false));
+      this.sendWithFiles(cx, text, (full, cx) => this.sayNow(cx, to, full, task, undefined, false), to);
       return;
     }
     if (text && this.fmTo && scripted == null) { this.sendFirstMate(cx, text); return; }
@@ -602,6 +609,13 @@ export class Chat {
       if (r.ok && p.loose && p.agents[0] && !liveAgent(p, p.agents[0].name)) startAgent(p, p.agents[0], text);
     });
   }
+  // The copy of the project a line to `to` is written in (task P10.SS1.SH1.T91): the one holding the message it
+  // answers, else where that agent last spoke, else the plan home's copy, where the First Mate reads it.
+  destSlug(to, thread = null) {
+    const p = this.project;
+    if (!p) return null;
+    return routeSlug(this.events, to, this.sendSlug ?? p.slug, thread);
+  }
   // One line from the owner to `to`: drawn at once (in this frame), written with `fleetctl say` at once, and the
   // ledger read straight after, without waiting for a new snapshot of the spacedock (task P4.SS1.SH1.T2). A failed
   // send stays on screen marked "Not delivered", with the toast. `inRender`: called while the chat draws (the
@@ -613,13 +627,15 @@ export class Chat {
     this.sent = [...(this.sent ?? []), line].slice(-20);
     this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
     if (!inRender) cx.notify();
+    const dest = this.destSlug(to, thread);
     cx.spawn(async (cx) => {
-      const r = await say(p.slug, to, text, task, undefined, undefined, thread);
+      const r = await say(dest, to, text, task, undefined, undefined, thread);
       traceSaid(tr, r.ok);
       after?.(r);
       if (!r.ok) { line.failed = r.err || "fleetctl say failed"; toast("Message not sent", r.err, "error"); }
       else if (this.project?.slug === p.slug) {
-        const events = await loadEvents(p.slug);
+        forgetConversation();
+        const events = (await loadConversation(p.slug, { fresh: true })).events;
         if (this.project?.slug === p.slug && events.length >= this.events.length) { this.events = events; this.sent = withSent(events, this.sent).left; }
       }
       this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
@@ -757,7 +773,8 @@ export class Chat {
       const p = this.project;
       if (!p) return;
       cx.spawn(async (cx) => {
-        const r = await hp([verb, String(e.approvalId)], { p: p.slug, as: "ty" });
+        // Decided where it was asked: the copy whose ledger holds the request (task P10.SS1.SH1.T91).
+        const r = await hp([verb, String(e.approvalId)], { p: e.src ?? p.slug, as: "ty" });
         if (!r.ok) toast(verb === "approve" ? "Not approved" : "Not rejected", r.err, "error");
         // The buttons go at once; the next read of the ledger brings the decision itself.
         else this.events = [...this.events, { type: "system", from: "ty", to: "all", answers: e.approvalId, ts: new Date().toISOString(), text: `${verb === "approve" ? "Approved" : "Rejected"}: ${e.text}` }];

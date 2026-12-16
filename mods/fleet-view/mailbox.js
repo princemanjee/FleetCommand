@@ -12,13 +12,14 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { readTextFile, writeTextFile, setShared, shared } from "herdr";
 import {
-  fleetHome, primeFleetHome, isLocalFleet, listProjects, loadProject, loadEvents, liveAgent, startAgent, selectProject, showCenter, hp, toast, demo,
+  fleetHome, primeFleetHome, isLocalFleet, listProjects, loadProject, liveAgent, startAgent, selectProject, showCenter, hp, toast, demo,
   agentAvatar, iconEl, iconButton, card, scrollY, clear, OK, BAD, WARN, INFO, TASK_EN, TASK_COLOR,
   say as sayTo, taskCopies, liveHandle,
 } from "./lib.js";
 import { openTaskPanel } from "./taskpanel.js";
 import { relTime, hoverAction, trackHover, hovered, emptyLine, skeleton, kbd, exactTime } from "./ide.js";
 import { selectable } from "./selectable.js";
+import { loadConversation } from "./conversation.js";
 
 const file = () => `${fleetHome()}/mailbox.json`;
 const REPORT = /^daily-/;
@@ -75,12 +76,51 @@ function demoExtras(projects) {
 // Newest timestamp first; undated items sort after dated ones (never as "undefined" above "2026-...").
 export const compareMailboxItems = (a, b) => String(b?.ts ?? "").localeCompare(String(a?.ts ?? ""));
 // Name the machine when an item belongs to another fleet so Mac and PC copies of one project stay distinct.
+// One project held on several machines is one conversation (task P10.SS1.SH1.T91): named once, the same everywhere.
 export function mailboxProjectLabel(proj, slug) {
   const base = proj?.loose ? "loose" : proj?.name ?? slug;
+  if (proj?.conversation) return base;
   const remote = proj && (proj.local === false || (proj.fleet && !isLocalFleet(proj.fleet)))
     ? proj.fleetLabel || proj.fleetName || proj.fleet
     : null;
   return remote ? `${base} · ${remote}` : base;
+}
+
+/**
+ * The Mailbox items of one conversation (task P10.SS1.SH1.T91): `events` as onechat.mergeConversation gives them (each
+ * with `src`, the copy holding it), `key` the conversation's id (the project's key when several machines hold it, else
+ * the slug), `projOf` the projects by slug, `fallback` the project when a record names no copy. Pure.
+ */
+export function conversationItems(events, { key, many = false, fallback = null, projOf = new Map() } = {}) {
+  const items = [];
+  const projAt = (src) => {
+    const x = projOf.get(src) ?? fallback;
+    return many && x ? { ...x, conversation: true } : x;
+  };
+  (events ?? []).forEach((e, i) => {
+    const slug = e.src ?? fallback?.slug;
+    const proj = projAt(slug);
+    const rid = e.id ?? e.ts;
+    const at = { id: `${key ?? slug}:${rid}`, legacy: `${slug}:${rid}`, slug, proj };
+    // Daily report: a direct message from "herdr" in thread daily-<date> (written by the report agent).
+    if (e.from === "herdr" && REPORT.test(String(e.thread ?? "")) && e.type === "message" && (!e.to || e.to === "ty" || e.to === "all")) {
+      items.push({ ...at, kind: "report", thread: e.thread, from: "herdr", text: e.text ?? "", ts: e.ts, auto: false });
+      return;
+    }
+    if (e.to !== "ty" || e.from === "ty" || (e.type !== "message" && e.type !== "task" && e.type !== "approval")) return;
+    // Approval request (hp ask / --ask): answered only by "Approved #N" / "Rejected #N" (hp approve|reject).
+    // A fleetctl request (ledger approval.ask) has no "Approval #N" text: its id is the record's (approvalId),
+    // and its answer is a ledger approval.decide that names it (answers).
+    if (e.type === "approval") {
+      const apId = /^Approval #(\d+)/.exec(e.text ?? "")?.[1] ?? e.approvalId ?? null;
+      items.push({ ...at, kind: "approval", approvalId: apId, from: e.from, text: e.text ?? "", ts: e.ts, task: e.task, thread: replyThread(e), auto: answeredLater(events, i),
+        epicPlan: /^Approval #\d+: Epic plan #/.test(e.text ?? "") });
+      return;
+    }
+    // Already answered: you wrote to that agent afterwards.
+    items.push({ ...at, kind: asksSomething(e) ? "ask" : "msg", from: e.from, text: e.text ?? "", ts: e.ts, task: e.task, thread: replyThread(e), auto: answeredLater(events, i) });
+  });
+  return items;
 }
 
 // All items for every project (loose agents included), newest first.
@@ -94,31 +134,22 @@ export async function loadMailbox() {
   const items = [];
   const projs = [];
   for (const p0 of projects) {
-    const slug = p0.slug;
-    const full = await loadProject(slug);
-    const events = await loadEvents(slug);
-    const proj = { ...p0, tasks: full?.tasks ?? [], planAt: full?.planAt ?? null };
-    projs.push(proj);
-    events.forEach((e, i) => {
-      // Daily report: a direct message from "herdr" in thread daily-<date> (written by the report agent).
-      if (e.from === "herdr" && REPORT.test(String(e.thread ?? "")) && e.type === "message" && (!e.to || e.to === "ty" || e.to === "all")) {
-        items.push({ id: `${slug}:${e.id ?? e.ts}`, slug, proj, kind: "report", thread: e.thread, from: "herdr", text: e.text ?? "", ts: e.ts, auto: false });
-        return;
-      }
-      if (e.to !== "ty" || e.from === "ty" || (e.type !== "message" && e.type !== "task" && e.type !== "approval")) return;
-      // Approval request (hp ask / --ask): answered only by "Approved #N" / "Rejected #N" (hp approve|reject).
-      // A fleetctl request (ledger approval.ask) has no "Approval #N" text: its id is the record's (approvalId),
-      // and its answer is a ledger approval.decide that names it (answers).
-      if (e.type === "approval") {
-        const apId = /^Approval #(\d+)/.exec(e.text ?? "")?.[1] ?? e.approvalId ?? null;
-        items.push({ id: `${slug}:${e.id ?? e.ts}`, slug, proj, kind: "approval", approvalId: apId, from: e.from, text: e.text ?? "", ts: e.ts, task: e.task, thread: replyThread(e), auto: answeredLater(events, i),
-          epicPlan: /^Approval #\d+: Epic plan #/.test(e.text ?? "") });
-        return;
-      }
-      // Already answered: you wrote to that agent afterwards.
-      const answered = answeredLater(events, i);
-      items.push({ id: `${slug}:${e.id ?? e.ts}`, slug, proj, kind: asksSomething(e) ? "ask" : "msg", from: e.from, text: e.text ?? "", ts: e.ts, task: e.task, thread: replyThread(e), auto: answered });
-    });
+    const full = await loadProject(p0.slug);
+    projs.push({ ...p0, tasks: full?.tasks ?? [], planAt: full?.planAt ?? null });
+  }
+  // Task P10.SS1.SH1.T91: a project held on several machines is one conversation, read from every real copy, so every
+  // machine lists the same items under the same ids (the project's key, not the slug this machine calls a copy by).
+  // An item still names the copy that holds its record (`slug`): a reply or a decision is written there, where its
+  // agent reads. `legacy` is the id the item had before, so a mark made then still holds.
+  const projOf = new Map(projs.map((x) => [x.slug, x]));
+  const keyOf = new Map();
+  for (const proj0 of projs) {
+    if (keyOf.has(proj0.slug)) continue;
+    const conv = await loadConversation(proj0.slug);
+    const key = conv.many && conv.key ? conv.key : proj0.slug;
+    for (const s of conv.copies) keyOf.set(s, key);
+    keyOf.set(proj0.slug, key);
+    items.push(...conversationItems(conv.events, { key, many: conv.many, fallback: proj0, projOf }));
   }
   // Plan task 159: a task of one project held by clones on several machines is one item. Bug B19: the copy that
   // counts is the same on every machine (lib.taskCopies), not the first one this machine lists; a task blocked in
@@ -128,11 +159,18 @@ export async function loadMailbox() {
     if (isPlanet(x)) continue; // a Planet is not a task: its blocked Task is the item (plan task 156)
     const slug = proj.slug;
     const last = x.history?.length ? x.history[x.history.length - 1].ts : x.started ?? x.created;
-    items.push({ id: `${slug}:task:${x.id}:${x.status}`, slug, proj, kind: "task", from: x.agent ?? "unassigned", taskId: x.id, status: x.status,
+    const key = keyOf.get(slug) ?? slug;
+    items.push({ id: `${key}:task:${x.id}:${x.status}`, legacy: `${slug}:task:${x.id}:${x.status}`, slug, proj: key === slug ? proj : { ...proj, conversation: true }, kind: "task", from: x.agent ?? "unassigned", taskId: x.id, status: x.status,
       text: `#${x.id} ${x.title}${x.status === "blocked" && x.blocked_reason ? " — " + x.blocked_reason : ""}`, ts: last, auto: false });
   }
   if (demo()) items.push(...demoExtras(projs));
   items.sort(compareMailboxItems);
+  // A mark made under an item's earlier id (the slug this machine used) still holds under its new one.
+  for (const it of items) {
+    if (!it.legacy || it.legacy === it.id) continue;
+    if (doneSet.has(it.legacy)) doneSet.add(it.id);
+    if (snooze[it.legacy] && !snooze[it.id]) snooze[it.id] = snooze[it.legacy];
+  }
   const inactive = new Set([...doneSet, ...Object.keys(snooze)]);
   const openItems = needsYouItems(items, inactive);
   const open = openItems.length;
