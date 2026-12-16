@@ -159,6 +159,12 @@ export interface PlanItem {
    */
   detail?: Record<string, ItemDetailValue>;
   /**
+   * Where each `detail` value came from, by the same key (task P10.SS1.SH1.T84): "recorded" when fleetctl wrote it as
+   * the work ran, or the place it was mined from later, such as an agent's chat transcript and line
+   * (`transcript:<path>#<line>`).
+   */
+  detail_sources?: Record<string, string>;
+  /**
    * REA tasks only: the repository path the findings report is written to. A REA task with it is
    * a Scan of an Assimilation (src/assimilation.ts): it writes that one report and changes nothing.
    */
@@ -279,6 +285,7 @@ const BASE_KEYS = [
   "blocked_reason",
   "machine",
   "detail",
+  "detail_sources",
 ];
 const TASK_KEYS = [
   "ref",
@@ -532,6 +539,16 @@ export function validatePlan(value: unknown): string[] {
       out.push(`${at}.machine: expected a non-empty single-line string`);
     if (it.detail !== undefined)
       for (const p of detailProblems(it.detail)) out.push(`${at}.detail${p}`);
+    if (it.detail_sources !== undefined) {
+      if (!isObject(it.detail_sources))
+        out.push(`${at}.detail_sources: expected an object`);
+      else
+        for (const [k, v] of Object.entries(it.detail_sources))
+          if (!DETAIL_KEY.test(k) || typeof v !== "string" || v === "")
+            out.push(
+              `${at}.detail_sources.${k}: expected a lower-case key and a non-empty string`,
+            );
+    }
     if (it.verification !== undefined)
       for (const p of validateVerification(it.verification))
         out.push(`${at}.verification${p}`);
