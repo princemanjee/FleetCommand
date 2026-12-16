@@ -16,8 +16,8 @@ import { getBerth } from "../src/berth.ts";
 import { readBridgeLog } from "../src/bridge-log.ts";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
-import { ledgerPath, readLedger } from "../src/ledger.ts";
 import { listInbox } from "../src/inbox.ts";
+import { ledgerPath, readLedger } from "../src/ledger.ts";
 import {
   acceptItem,
   addItem,

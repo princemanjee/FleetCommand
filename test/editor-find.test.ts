@@ -6,8 +6,8 @@ import {
   type EditorHost,
   findEditor,
   noEditorMessage,
-  sshHost,
   splitCommand,
+  sshHost,
   windowsProbe,
 } from "../src/editor-find.ts";
 import { joinPath, type Platform } from "../src/paths.ts";

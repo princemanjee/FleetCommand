@@ -50,7 +50,8 @@ const item = (
   id,
   level,
   parent,
-  title: `${id} title`,
+  // Outward work: a blocked task with only the fixed options is listed only then (task P10.SS1.SH1.T74).
+  title: `Release ${id}`,
   status: "doing",
   desc: "",
   ...extra,
@@ -318,24 +319,24 @@ describe("bug B46: one count of decisions waiting, everywhere", () => {
     await load(sel.ALL);
     const n = numbers();
     allEqual(n);
-    // PC: 1 open hold + 3 blocked + 1 review; Mac: 1 + 2 + 1. Deferred and answered holds never count.
-    expect(n.pageRows).toBe(9);
+    // PC: 1 open hold + 3 blocked; Mac: 1 + 2. Deferred and answered holds and tasks in review never count.
+    expect(n.pageRows).toBe(7);
   });
 
   test("one fleet filtered (the Mac): every number is the Mac's, none counts the PC", async () => {
     await load(MAC);
     const n = numbers();
     allEqual(n);
-    expect(n.pageRows).toBe(4);
+    expect(n.pageRows).toBe(3);
     // What the filter hides is said on the page, not added to the badge.
-    expect(mod.hiddenByFleet(G.projects, MAC)?.n).toBe(5);
+    expect(mod.hiddenByFleet(G.projects, MAC)?.n).toBe(4);
   });
 
   test("one fleet filtered (this PC)", async () => {
     await load("local");
     const n = numbers();
     allEqual(n);
-    expect(n.pageRows).toBe(5);
+    expect(n.pageRows).toBe(4);
   });
 
   test("a spacedock chip picked earlier does not outlive a new opening of the page", async () => {

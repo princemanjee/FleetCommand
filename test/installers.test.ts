@@ -1,3 +1,4 @@
+import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -14,7 +15,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join, relative, resolve } from "node:path";
-import { afterAll, describe, expect, test } from "bun:test";
 import {
   archiveName,
   CHECKSUMS,

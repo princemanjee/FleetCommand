@@ -15,6 +15,7 @@ import {
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { SHIP_CLASSES } from "../src/adapters.ts";
 import { parseCharter } from "../src/charter.ts";
 import { commission } from "../src/commission.ts";
 import { dispatchTask } from "../src/dispatch.ts";
@@ -28,11 +29,10 @@ import {
   runLocalCommand,
 } from "../src/local-models.ts";
 import { proveHarness, readProofs, runProofCheck } from "../src/local-proof.ts";
+import { importPlan, type Plan } from "../src/plan-store.ts";
 import { addProvider } from "../src/providers.ts";
 import { type SecretBackend, storeSecret } from "../src/secret-store.ts";
 import { buildSpend, readEntry, runSpendCommand } from "../src/spend.ts";
-import { SHIP_CLASSES } from "../src/adapters.ts";
-import { importPlan, type Plan } from "../src/plan-store.ts";
 
 const OMLX_KEY = "sk-omlx-local-0123456789";
 const SHIP_KEY = "sk-ship-s1-commander-0123456789";

@@ -18,8 +18,8 @@ import { commission } from "../src/commission.ts";
 import { installedHooks, installHooks } from "../src/memory-hooks.ts";
 import { isReservedWindowsName, stripBom } from "../src/paths.ts";
 import { importPlan, readPlan } from "../src/plan-store.ts";
-import { checkAgentName, checkSecretName } from "../src/secret-store.ts";
 import { runScreenCommand, writeTree } from "../src/screen-helpers.ts";
+import { checkAgentName, checkSecretName } from "../src/secret-store.ts";
 
 setDefaultTimeout(60_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-winfiles-")));

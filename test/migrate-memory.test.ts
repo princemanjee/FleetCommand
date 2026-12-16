@@ -32,11 +32,11 @@ import { folderTarget, hashFile, runBackup } from "../src/memory-backup.ts";
 import { runMemoryCommand } from "../src/memory-cli.ts";
 import {
   fileEntry,
+  type OpenTunnel,
   readFilingHold,
   readQueue,
   searchMemory,
   subspaceSitrep,
-  type OpenTunnel,
 } from "../src/memory-remote.ts";
 import {
   type AgentEnv,
@@ -50,15 +50,15 @@ import {
   estimateTransfer,
   inspectArchiveSourcePaths,
   type MemoryAgentEnv,
-  memoryAgentOp,
   type MemoryMigrationState,
+  memoryAgentOp,
   REAL_ARCHIVE_BYTES,
   verifyArchiveOpens,
 } from "../src/migrate-memory.ts";
 import type { Platform } from "../src/paths.ts";
 import {
-  type SecretBackend,
   readSecret,
+  type SecretBackend,
   storeSecret,
 } from "../src/secret-store.ts";
 

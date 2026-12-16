@@ -8,8 +8,8 @@ import {
   appendFileSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -17,22 +17,22 @@ import {
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { readBridgeLog, writeBridgeLog } from "../src/bridge-log.ts";
 import { commission } from "../src/commission.ts";
+import { listInbox } from "../src/inbox.ts";
+import { ledgerPath, readLedger } from "../src/ledger.ts";
 import { addItem } from "../src/plan-store.ts";
 import { runRouteCommand } from "../src/route.ts";
 import { syncRoutes } from "../src/route-sync.ts";
+import type { SecretBackend } from "../src/secret-store.ts";
 import {
   applyShields,
   BUDGET_KIND,
   recordBudgetRefusal,
   splitLimits,
 } from "../src/shield.ts";
-import { readBridgeLog, writeBridgeLog } from "../src/bridge-log.ts";
-import { readLedger, ledgerPath } from "../src/ledger.ts";
-import { listInbox } from "../src/inbox.ts";
-import { listPending, wakeQueuePaths } from "../src/wake-queue.ts";
-import type { SecretBackend } from "../src/secret-store.ts";
 import { launchShip } from "../src/ship.ts";
+import { listPending, wakeQueuePaths } from "../src/wake-queue.ts";
 
 setDefaultTimeout(120_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-shield-")));

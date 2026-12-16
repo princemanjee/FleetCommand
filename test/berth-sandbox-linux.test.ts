@@ -7,8 +7,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   fileRights,
-  LL,
   type LandlockSys,
+  LL,
   landlockAbi,
   linuxReadiness,
   NOT_STARTED,

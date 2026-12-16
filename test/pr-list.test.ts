@@ -10,12 +10,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getBerth } from "../src/berth.ts";
+import { readBridgeLog, writeBridgeLog } from "../src/bridge-log.ts";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { appendEvent } from "../src/ledger.ts";
 import type { Plan } from "../src/plan-store.ts";
 import { listPullRequests } from "../src/pr-list.ts";
-import { readBridgeLog, writeBridgeLog } from "../src/bridge-log.ts";
 import { launchShip } from "../src/ship.ts";
 import { shipReport } from "../src/ship-report.ts";
 import { pairThisMachine } from "./sector-pair.ts";

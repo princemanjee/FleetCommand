@@ -3,7 +3,6 @@
 // The same command in PowerShell and zsh: bun test test/memory-alpha.test.ts
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { createServer, type Server } from "node:http";
 import {
   copyFileSync,
   existsSync,
@@ -14,16 +13,15 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { commission } from "../src/commission.ts";
 import { main } from "../src/cli.ts";
-import { planPath } from "../src/plan-store.ts";
+import { commission } from "../src/commission.ts";
 import {
   HcCoreNotRunningError,
   type HcSession,
 } from "../src/herdr/transport.ts";
-import { runMemoryCommand } from "../src/memory-cli.ts";
 import {
   adopt,
   claimWriter,
@@ -35,6 +33,8 @@ import {
   releaseWriter,
   startHub,
 } from "../src/memory-alpha.ts";
+import { runMemoryCommand } from "../src/memory-cli.ts";
+import { planPath } from "../src/plan-store.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-ma-")));
 afterAll(() => rmSync(base, { recursive: true, force: true }));

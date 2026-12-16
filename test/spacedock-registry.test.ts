@@ -14,8 +14,8 @@ import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { decommission } from "../src/decommission.ts";
 import {
-  readSpacedockRegistry,
   getFleetHome,
+  readSpacedockRegistry,
   spacedockMirrorDir,
 } from "../src/fleet-home.ts";
 

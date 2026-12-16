@@ -9,12 +9,12 @@ import {
   type ExecResult,
   resetReadTextFileHandler,
   resetSharedStore,
-  setReadTextFileHandler,
-  sharedStore,
   resetWindowState,
   setAgentsList,
   setExecHandler,
+  setReadTextFileHandler,
   setTerminalsList,
+  sharedStore,
 } from "./herdr-mod-mock.ts";
 
 const p = { platform: process.platform as Platform };

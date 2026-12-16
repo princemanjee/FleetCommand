@@ -16,11 +16,11 @@ import { BRIEF_TEMPLATES, REA_STAGES, renderBrief } from "../src/brief.ts";
 import { parseCharter } from "../src/charter.ts";
 import type { Plan } from "../src/plan-store.ts";
 import {
+  REA_SKILLS_PLUGIN,
+  type ReaStatus,
   reaLines,
   reaSkillLines,
   reaSkillStatus,
-  REA_SKILLS_PLUGIN,
-  type ReaStatus,
 } from "../src/rea.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-rea-stages-")));

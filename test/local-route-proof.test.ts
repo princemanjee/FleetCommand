@@ -18,9 +18,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
+  lstatSync,
   mkdirSync,
   mkdtempSync,
-  lstatSync,
   readdirSync,
   readFileSync,
   rmSync,

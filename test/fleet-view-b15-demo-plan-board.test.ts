@@ -5,9 +5,9 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
 import {
+  resetHcHandler,
   setExecHandler,
   setHcHandler,
-  resetHcHandler,
   sharedStore,
 } from "./herdr-mod-mock.ts";
 

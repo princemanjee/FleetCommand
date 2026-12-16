@@ -18,11 +18,11 @@ import { appendEvent, type LedgerRecord, makeRecord } from "../src/ledger.ts";
 import {
   claimPending,
   deliverWakes,
-  pendingCount,
   enqueueWake,
   FIRST_MATE_ROLE,
   formatWakeMessage,
   listPending,
+  pendingCount,
   ROLE_LABEL,
   stopHookOutput,
   wakeFromRecord,

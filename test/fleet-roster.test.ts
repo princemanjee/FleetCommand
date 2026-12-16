@@ -17,9 +17,9 @@ import {
   observeCore,
   onlyFromReporter,
   planActions,
+  type Roster,
   readRoster,
   recordChange,
-  type Roster,
   targetHost,
 } from "../src/fleet-roster.ts";
 import { runFleetCommand, runInFleet } from "../src/fleets.ts";

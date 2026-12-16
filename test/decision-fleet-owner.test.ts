@@ -37,7 +37,7 @@ const projects = [
     name: "FleetCommand",
     slug: "fleetcommand",
     path: PC_PATH,
-    tasks: [task("P10.SS1.SH1.T1", "A PC task", "blocked")],
+    tasks: [task("P10.SS1.SH1.T1", "Release a PC task", "blocked")],
   },
   {
     fleet: "mac",
@@ -45,8 +45,8 @@ const projects = [
     slug: "mac/fleetcommand",
     path: MAC_PATH,
     tasks: [
-      task("P1.SS1.SH1.T7", "Install Issue 07: Linux containers", "review"),
-      task("P1.SS1.SH1.T8", "A blocked Mac task", "blocked"),
+      task("P1.SS1.SH1.T7", "Release Issue 07: Linux containers", "blocked"),
+      task("P1.SS1.SH1.T8", "Release a blocked Mac task", "blocked"),
     ],
   },
 ];
@@ -98,9 +98,9 @@ const recorded = () =>
   });
 
 describe("bug B28: a Mac decision on the PC is recorded on the Mac", () => {
-  test("a Mac task ready for you (Review) is held and answered with --fleet mac", async () => {
+  test("a blocked Mac task is held and answered with --fleet mac", async () => {
     const g = groupOf();
-    const it = g.review.find((x: Mod) => x.x.id === "P1.SS1.SH1.T7");
+    const it = g.plan.find((x: Mod) => x.x.id === "P1.SS1.SH1.T7");
     const d = mod.planDecision(g, it, null);
     expect(d.fleet).toBe("mac");
     expect(d.path).toBe(MAC_PATH);
@@ -206,7 +206,7 @@ describe("bug B28: a Mac decision on the PC is recorded on the Mac", () => {
         name: "wipEout",
         slug: "wipeout",
         path: WIP_MAC,
-        tasks: [task("P3.SS1.SH1.T4", "A Mac wipEout task", "blocked")],
+        tasks: [task("P3.SS1.SH1.T4", "Release a Mac wipEout task", "blocked")],
       },
       {
         fleet: "pc",
@@ -245,7 +245,7 @@ describe("bug B28: a Mac decision on the PC is recorded on the Mac", () => {
   // The supervisor's third sighting, on the Mac: answering the PC Task P10.SS1.SH1.T30 showed
   // `not a folder: W:\\Code\\Github\\FleetCommand`. The Mac's own FleetCommand made the shared group, so the PC
   // Task's hold and answer ran on the Mac with the PC's path. It now goes `--fleet pc`.
-  test("on the Mac: a PC Task (ready for you or blocked) is held and answered with --fleet pc", async () => {
+  test("on the Mac: a blocked PC Task is held and answered with --fleet pc", async () => {
     const PC_W = "W:\\Code\\Github\\FleetCommand";
     const onMac = [
       {
@@ -253,7 +253,7 @@ describe("bug B28: a Mac decision on the PC is recorded on the Mac", () => {
         name: "FleetCommand",
         slug: "fleetcommand",
         path: MAC_PATH,
-        tasks: [task("P2.SS1.SH1.T17", "A Mac task", "blocked")],
+        tasks: [task("P2.SS1.SH1.T17", "Release a Mac task", "blocked")],
       },
       {
         fleet: "pc",
@@ -261,8 +261,8 @@ describe("bug B28: a Mac decision on the PC is recorded on the Mac", () => {
         slug: "pc/fleetcommand",
         path: PC_W,
         tasks: [
-          task("P10.SS1.SH1.T30", "Fix bug B25", "review"),
-          task("P10.SS1.SH1.T31", "A blocked PC task", "blocked"),
+          task("P10.SS1.SH1.T30", "Release the B25 fix", "blocked"),
+          task("P10.SS1.SH1.T31", "Release a blocked PC task", "blocked"),
         ],
       },
     ];
@@ -283,7 +283,7 @@ describe("bug B28: a Mac decision on the PC is recorded on the Mac", () => {
     expect(gs[0].fleet).toBe("local");
     const review = mod.planDecision(
       gs[0],
-      gs[0].review.find((x: Mod) => x.x.id === "P10.SS1.SH1.T30"),
+      gs[0].plan.find((x: Mod) => x.x.id === "P10.SS1.SH1.T30"),
       null,
     );
     const blocked = mod.planDecision(

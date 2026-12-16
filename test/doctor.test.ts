@@ -11,22 +11,22 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { SHIP_CLASSES } from "../src/adapters.ts";
 import { getBerth } from "../src/berth.ts";
-import { EXCLUDE_ENTRY, commission } from "../src/commission.ts";
+import { main } from "../src/cli.ts";
+import { commission, EXCLUDE_ENTRY } from "../src/commission.ts";
 import {
   checkGitVersion,
   type EssentialsProbe,
   findDoctorFindings,
+  notSpacedockLine,
   parseGitVersion,
   runDoctor,
-  notSpacedockLine,
   runDoctorCommand,
 } from "../src/doctor.ts";
-import { spacedockMirrorDir } from "../src/fleet-home.ts";
-import { LEDGER_FILE, appendEvent, ledgerPath } from "../src/ledger.ts";
-import { main } from "../src/cli.ts";
-import { SHIP_CLASSES } from "../src/adapters.ts";
 import { coreLifetimeLine } from "../src/doctor-essentials.ts";
+import { spacedockMirrorDir } from "../src/fleet-home.ts";
+import { appendEvent, LEDGER_FILE, ledgerPath } from "../src/ledger.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-doctor-")));
 process.env.FLEET_HOME = join(base, "fleet-home");

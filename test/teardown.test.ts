@@ -33,7 +33,7 @@ import { createHcClient } from "../src/herdr/client.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
 import type { Terminal } from "../src/herdr/types.ts";
 import { type LedgerRecord, readLedger } from "../src/ledger.ts";
-import { type Plan, importPlan } from "../src/plan-store.ts";
+import { importPlan, type Plan } from "../src/plan-store.ts";
 import { report } from "../src/report.ts";
 import {
   lastStatus,

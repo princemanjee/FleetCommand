@@ -491,7 +491,7 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
     for (const f of readdirSync(modDir).filter((x) => x.endsWith(".js"))) {
       const text = readFileSync(joinPath(p, modDir, f), "utf8");
       for (const m of text.matchAll(
-        /\b(?:hp|fleetctl|fleetctlFor|execFleetctl)\((?:[^,()"\[]+, *)?\[\s*"([a-z-]+)"(?:, *"([a-z-]+)")?/g,
+        /\b(?:hp|fleetctl|fleetctlFor|execFleetctl)\((?:[^,()"[]+, *)?\[\s*"([a-z-]+)"(?:, *"([a-z-]+)")?/g,
       )) {
         const words = [m[1], m[2]].filter(Boolean) as string[];
         const two = words.join(" ");

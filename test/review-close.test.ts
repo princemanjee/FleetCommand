@@ -1,6 +1,6 @@
 // Task P4.SS1.SH1.T1: finished work never waits on the owner. `fleetctl bearings` (what the Decisions page reads,
 // on every machine) closes a Task in review whose branch is already on main, and answers the fixed-option decision
-// of any other Task in review under T84's rule, accepting the Task; outward work keeps its decision open. Done and
+// of any other Task in review under T84's rule, accepting the Task; outward work waits for the First Mate. Done and
 // acceptance are written to the shared plan, so the other machine shows them after its pull. A bare origin and
 // two clones stand in for the PC and the Mac.
 import {
@@ -245,18 +245,14 @@ describe("a finished Task not merged yet", () => {
     ).toHaveLength(1);
   });
 
-  test("outward work keeps its decision open for the owner and is not accepted", async () => {
+  test("outward work is not accepted and gets no decision for the owner: it waits for the First Mate", async () => {
     const { pc } = fleet();
     const r = await settleReviews(pc);
     expect(r.waiting.map((w) => w.task)).toEqual([T3]);
     expect(item(pc, T3)?.accepted).toBeUndefined();
     const d = (readPlan(pc) as Plan).items.filter((i) => i.hold?.origin === T3);
-    expect(d).toHaveLength(1);
-    expect(d[0]?.hold?.state).toBe("open");
-    await settleReviews(pc);
-    expect(
-      (readPlan(pc) as Plan).items.filter((i) => i.hold?.origin === T3),
-    ).toHaveLength(1);
+    expect(d).toEqual([]);
+    expect((await settleReviews(pc)).waiting.map((w) => w.task)).toEqual([T3]);
   });
 
   test("the owner's own answer stands: kept back, the Task is not accepted", async () => {
@@ -344,7 +340,7 @@ function branch(root: string, task: string, from: string, msg: string): void {
   git(root, "checkout", "-q", "main");
 }
 
-/** T2 (finished, not merged) is left for the owner: not accepted, not landed, its decision open, never automatic. */
+/** T2 (finished, not merged) is left waiting: not accepted, not landed, no new decision held, never automatic. */
 async function leftForOwner(pc: string, why: RegExp): Promise<void> {
   const landed: string[] = [];
   const r = await settleReviews(pc, {
@@ -365,7 +361,7 @@ async function leftForOwner(pc: string, why: RegExp): Promise<void> {
   expect(again.accepted).not.toContain(T2);
   expect(
     (readPlan(pc) as Plan).items.filter((i) => i.hold?.origin === T2),
-  ).toHaveLength(Math.max(holds.length, 1));
+  ).toHaveLength(holds.length);
 }
 
 describe("work that waits for the owner is never accepted automatically (P4.SS1.SH1.T11)", () => {

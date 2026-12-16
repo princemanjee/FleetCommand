@@ -8,9 +8,9 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { writeFleetSettings } from "../src/fleet-home.ts";
 import { HcRpcError, type HcTransport } from "../src/herdr/client.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
-import { writeFleetSettings } from "../src/fleet-home.ts";
 import { runSectorCommand } from "../src/sector.ts";
 import "./herdr-mod-mock.ts";
 

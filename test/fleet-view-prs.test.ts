@@ -12,12 +12,12 @@ import {
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { getBerth } from "../src/berth.ts";
+import { readBridgeLog, writeBridgeLog } from "../src/bridge-log.ts";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
 import type { Plan } from "../src/plan-store.ts";
-import { readBridgeLog, writeBridgeLog } from "../src/bridge-log.ts";
 import { launchShip } from "../src/ship.ts";
 import { shipReport } from "../src/ship-report.ts";
 import "./herdr-mod-mock.ts";
