@@ -480,6 +480,16 @@ function unreachableFleet(name: string, reason: string): TopologyFleet {
   };
 }
 
+/** Where another fleet's topology is asked, and with what words: through the machine it is reached by, if any. */
+export function topologyAsk(f: { name: string; via?: string }): {
+  on: string;
+  args: string[];
+} {
+  return f.via
+    ? { on: f.via, args: ["--fleet", f.name, "topology", "--local", "--json"] }
+    : { on: f.name, args: ["topology", "--local", "--json"] };
+}
+
 /** Every fleet: this machine's, each Sector's (its own fleetctl answers) and the ones that cannot be reached. */
 export async function gatherTopology(
   client: HcClient,
@@ -501,15 +511,13 @@ export async function gatherTopology(
       continue;
     }
     try {
+      // Task P10.SS1.SH1.T93: a member reached through another machine (the test containers behind the Mac) is
+      // asked through it, as `--fleet` does; asked directly it was "unknown machine" on every machine but the Mac.
+      const ask = topologyAsk(f);
       const r = await execOnSector(
         client,
-        [
-          await fleetctlOn(client, f.name, program),
-          "topology",
-          "--local",
-          "--json",
-        ],
-        { on: f.name, timeout: 60 },
+        [await fleetctlOn(client, ask.on, program), ...ask.args],
+        { on: ask.on, timeout: 60 },
       );
       const text = Buffer.from(r.stdout).toString("utf8");
       if (r.timedOut || r.code !== 0)

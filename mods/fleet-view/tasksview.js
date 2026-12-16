@@ -11,7 +11,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run } from "herdr";
 import { T } from "./tokens.js";
-import { execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo, spacedockLabel, toast, machineChip, harnessTags, tagChips, fleetData } from "./lib.js";
+import { execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo, spacedockLabel, toast, machineChip, harnessTags, tagChips, fleetLabel, fleetData } from "./lib.js";
 import { openTermPeek } from "./termpeek.js";
 import { loadPage, demoPage, taskRows, repoKey, splitFinished, startPlan, taskAgent, oneRepoPerProject } from "./tasksmodel.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
@@ -44,6 +44,11 @@ export async function otherMachineRepos() {
   return out;
 }
 
+// The machine whose copy a repo is: `holder` for a project shown once (task P10.SS1.SH1.T92), else its machine.
+const placeOf = (r) => (r?.holder ? String(r.holder) : r?.machine ? String(r.machine) : "local");
+/** A repo's heading: its name and its machine, named the same on every machine (task P10.SS1.SH1.T93). */
+export const repoTitle = (r) => (demo() ? repoKey(r) : `${r.name} on ${fleetLabel(placeOf(r))}`);
+
 /** Reads fleetctl once and keeps the answer. */
 export async function refreshTasksPage() {
   S.loading = Date.now();
@@ -55,9 +60,11 @@ export async function refreshTasksPage() {
         choices: await loadFleetChoices().catch(() => fleetChoicesNow()),
         home: (await fleetData().catch(() => null))?.planHome ?? null,
       });
+    // Task P10.SS1.SH1.T92: one repo per project, already in name order on every machine. Task P10.SS1.SH1.T93: the
+    // agents in one order on every machine (by machine, then name), never this machine's first.
     S.repos = page.repos;
-    S.tasks = taskRows(page.repos);
-    S.agents = page.agents;
+    S.tasks = taskRows(S.repos);
+    S.agents = demo() ? page.agents : [...page.agents].sort((a, b) => fleetLabel(a.machine ?? "local").localeCompare(fleetLabel(b.machine ?? "local")) || String(a.name).localeCompare(String(b.name)));
     S.error = page.error;
     S.agentsError = page.agentsError;
   } finally {
@@ -135,7 +142,7 @@ export function tasksView(ws, t, cx, now = Date.now()) {
   if (!S.repos.length) root.child(heading(t, "mp-tasks-norepo", "No repos are registered (fleetctl spacedock ls lists none)."));
   for (const r of S.repos) {
     const k = repoKey(r);
-    root.child(heading(t, `mp-tasks-repo-${k}`, `Tasks in ${k}`));
+    root.child(heading(t, `mp-tasks-repo-${k}`, `Tasks in ${repoTitle(r)}`));
     if (r.error) { root.child(line(t, `mp-tasks-repoerr-${k}`, BAD, r.error)); continue; }
     if (r.noPlan) {
       root.child(line(t, `mp-tasks-noplan-${k}`, t.dim, "No plan yet"));

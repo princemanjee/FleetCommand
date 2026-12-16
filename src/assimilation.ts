@@ -38,6 +38,7 @@ import {
   updatePlan,
 } from "./plan-store.ts";
 import { projectsRoot } from "./portable-path.ts";
+import { reaFindingsMarkdown, type ReaRunResult } from "./rea-run.ts";
 import { REPORT_KIND } from "./report.ts";
 import { mergeTask } from "./ship-merge.ts";
 
@@ -89,6 +90,23 @@ export interface SpeciesRecord {
   models: string[];
   /** Set by {@link pauseScan}: why the Scan stopped. */
   paused?: { reason: string; at: string };
+  /** The last REA analysis FleetCommand ran on the Species for its Scan (task P10.SS1.SH1.T89). */
+  rea?: ReaRecord;
+}
+
+/** One REA run on a Species: where its output went in the project, and how it ran. */
+export interface ReaRecord {
+  analysis: string;
+  command: string;
+  via: "rea-tool" | "installed";
+  runner: string;
+  sector: string;
+  ok: boolean;
+  exit: number | null;
+  at: string;
+  /** The REA page and the Evidence, relative to the project. */
+  report: string;
+  evidence: string | null;
 }
 
 export interface GrillingQuestion {
@@ -144,6 +162,11 @@ export const docsDir = (id: string): string => `docs/assimilations/${id}`;
 export const findingsPath = (id: string, species: string): string =>
   `${docsDir(id)}/findings-${species}.md`;
 export const specPath = (id: string): string => `${docsDir(id)}/spec.md`;
+/** Where FleetCommand puts a REA run's page and Evidence for a Scan (task P10.SS1.SH1.T89). */
+export const reaReportPath = (id: string, species: string): string =>
+  `${docsDir(id)}/rea-${species}.md`;
+export const reaEvidencePath = (id: string, species: string): string =>
+  `${docsDir(id)}/rea-${species}.json`;
 export const BUILD_WAIT = (id: string): string =>
   `waits for the owner's Build: fleetctl assimilation build ${id}`;
 
@@ -334,6 +357,8 @@ export interface ShowItem extends ListItem {
   understand: string;
   outcome: string | null;
   findings: Record<string, string>;
+  /** Each Species' last REA run, by name (only those REA has run on). */
+  rea: Record<string, ReaRecord>;
   grilling: { rounds: GrillingRound[] };
   spec: string | null;
   tickets: { task: string; title: string; after: string[]; state: string }[];
@@ -406,6 +431,9 @@ export function showOf(loc: Located): ShowItem {
     understand: a.understand,
     outcome: a.outcome,
     findings,
+    rea: Object.fromEntries(
+      kept.flatMap((s) => (s.rea === undefined ? [] : [[s.name, s.rea]])),
+    ),
     grilling: {
       rounds: a.grilling.rounds.map((r) => {
         const state = holdState(r.hold) ?? r.state;
@@ -1356,4 +1384,71 @@ export async function driveAssimilation(
 
   const updatedShown = showOf(locate(loc.record.id));
   return { stage: updatedShown.stage, actions, dispatched };
+}
+
+// ---------------------------------------------------------------------------
+// REA's own analysis of a Species, put into its Scan (task P10.SS1.SH1.T89)
+
+/** The Species of an Assimilation that REA may run on: by name, not dropped. */
+export function reaSpecies(loc: Located, name: string): SpeciesRecord {
+  const sp = loc.record.species.find((s) => s.name === name);
+  if (sp === undefined)
+    throw new AssimilationError(
+      `${loc.record.id} has no Species ${name} (it has ${loc.record.species.map((s) => s.name).join(", ")})`,
+    );
+  if (sp.state === "dropped")
+    throw new AssimilationError(`${name} was dropped from ${loc.record.id}`);
+  return sp;
+}
+
+/**
+ * Put one REA run into the Scan: its page and Evidence under the Assimilation's docs folder in the
+ * project, and the run on the Species' record, where `show` and the Scan's brief find it.
+ */
+export async function recordReaRun(
+  loc: Located,
+  name: string,
+  run: ReaRunResult,
+  now: () => Date = () => new Date(),
+): Promise<ReaRecord> {
+  const sp = reaSpecies(loc, name);
+  const id = loc.record.id;
+  const report = reaReportPath(id, sp.name);
+  const evidence = run.evidence === null ? null : reaEvidencePath(id, sp.name);
+  mkdirSync(joinPath(P(), loc.root, docsDir(id)), { recursive: true });
+  if (evidence !== null)
+    writeFileSync(
+      joinPath(P(), loc.root, evidence),
+      `${JSON.stringify(run.evidence, null, 1)}\n`,
+    );
+  writeFileSync(
+    joinPath(P(), loc.root, report),
+    reaFindingsMarkdown(run, {
+      assimilation: id,
+      species: sp.name,
+      evidenceFile: evidence ?? "(none: REA gave no Evidence)",
+    }),
+  );
+  const rec: ReaRecord = {
+    analysis: run.analysis,
+    command: run.command,
+    via: run.via,
+    runner: run.runner,
+    sector: run.sector,
+    ok: run.ok,
+    exit: run.exit,
+    at: run.at,
+    report,
+    evidence,
+  };
+  await updateRecord(
+    loc.root,
+    id,
+    (r) => {
+      const s = r.species.find((x) => x.name === sp.name);
+      if (s !== undefined) s.rea = rec;
+    },
+    now,
+  );
+  return rec;
 }

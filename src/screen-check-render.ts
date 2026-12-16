@@ -20,13 +20,34 @@ import {
 } from "./screen-check-host.ts";
 import { joinPath, type Platform } from "./paths.ts";
 
-export const PAGES = ["decisions", "dashboard", "tasks", "machines"] as const;
+// Task P10.SS1.SH1.T93: every page that shows the whole fleet, so the check can say the pages read the same on
+// every machine (the team chat and the plan pages are other tasks' to check: P10.SS1.SH1.T91 and T92).
+export const PAGES = [
+  "decisions",
+  "dashboard",
+  "tasks",
+  "machines",
+  "map",
+  "spacedocks",
+  "shipslog",
+  "topology",
+  "bugs",
+  "assimilations",
+  "spend",
+] as const;
 export type PageName = (typeof PAGES)[number];
 const VIEW_KIND: Record<PageName, string> = {
   decisions: "decisions",
   dashboard: "dashboard",
   tasks: "tasks-page",
   machines: "machines",
+  map: "map",
+  spacedocks: "projects-page",
+  shipslog: "shipslog",
+  topology: "topology",
+  bugs: "bugs",
+  assimilations: "assimilations",
+  spend: "spend",
 };
 
 /** What one page showed for one fleet choice. Fleet names are this machine's ("local" is this machine). */
@@ -307,6 +328,25 @@ function machinesRecord(_m: FleetViewMods, tree: unknown, rec: PageRecord) {
   rec.projects = {};
 }
 
+// The other pages are compared by what they say (their text, read the same on every machine) and by how many
+// lines they draw; they keep no rows of their own.
+function textRecord(_m: FleetViewMods, _tree: unknown, rec: PageRecord) {
+  rec.counts = { lines: rec.text.length };
+  rec.rows = rec.text.map((t) => `text|${maskClock(t)}`);
+}
+
+/** A line with its clock times and ages masked, so two machines drawing a moment apart read the same. */
+export function maskClock(line: string): string {
+  return String(line)
+    .replace(/\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?(\.\d+)?Z?/g, "<time>")
+    .replace(/\b\d{1,2}:\d{2}(:\d{2})?\b/g, "<time>")
+    .replace(
+      /\b\d+\s?(s|sec|secs|seconds?|m|min|mins|minutes?|h|hrs?|hours?|d|days?)\b( ago)?/gi,
+      "<age>",
+    )
+    .replace(/\b(just now|moments? ago)\b/gi, "<age>");
+}
+
 const RECORDERS: Record<
   PageName,
   (m: FleetViewMods, tree: unknown, rec: PageRecord) => void
@@ -315,6 +355,13 @@ const RECORDERS: Record<
   dashboard: dashboardRecord,
   tasks: tasksRecord,
   machines: machinesRecord,
+  map: textRecord,
+  spacedocks: textRecord,
+  shipslog: textRecord,
+  topology: textRecord,
+  bugs: textRecord,
+  assimilations: textRecord,
+  spend: textRecord,
 };
 
 /** Draws one page for the current fleet choice until it stops changing; returns the drawn tree. */

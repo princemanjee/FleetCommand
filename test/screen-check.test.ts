@@ -398,7 +398,8 @@ describe("fleetctl screen check", () => {
 
   test("usage: an unknown page or argument exits 2", async () => {
     expect(parseCheckArgs(["--pages", "nope"])).toEqual({
-      error: "unknown page nope (pages: decisions, dashboard, tasks, machines)",
+      error:
+        "unknown page nope (pages: decisions, dashboard, tasks, machines, map, spacedocks, shipslog, topology, bugs, assimilations, spend)",
     });
     const lines: string[] = [];
     expect(
