@@ -39,6 +39,7 @@ import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
 import { ADMIRAL, say } from "../src/mailbox.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
 import { acceptItem, addItem, type Plan, setItem } from "../src/plan-store.ts";
+import { REPORT_KIND } from "../src/report.ts";
 import { joinAgent, runRosterCommand } from "../src/roster.ts";
 import {
   ASK_FRESH_MS,
@@ -656,6 +657,73 @@ describe("watcher supervisor rules (unit)", () => {
     });
     expect(launched).toHaveLength(4);
   });
+
+  for (const state of ["blocked", "paused"]) {
+    test(`a doing task whose last report is an open ${state} is not restarted until that key is resolved`, async () => {
+      const home = joinPath(PLAT, base, `u-open-${state}`);
+      const repo = await makeSpacedock(`open-${state}`, home, [
+        { id: "T1", title: "Wait for the ROG", status: "doing" },
+      ]);
+      const dockName = readSpacedockRegistry(home)[0]?.name as string;
+      const mirrorDir = spacedockMirrorDir(repo, { fleetHome: home });
+      const report = (data: Record<string, string>) =>
+        appendEvent(
+          repo,
+          { kind: REPORT_KIND, actor: "cmd-T1", data },
+          { mirrorDir },
+        );
+      await appendEvent(
+        repo,
+        {
+          kind: DISPATCH_EVENT,
+          data: {
+            task: "T1",
+            spacedock: dockName,
+            class: "claude-code",
+            kind: "build",
+          },
+        },
+        { mirrorDir },
+      );
+
+      const launched: string[] = [];
+      const core = scriptedCore([]); // no live terminal
+      const rt = createSupervisorRuntime(0);
+      const pass = (now: number) =>
+        runSupervisorPass(core.client, rt, {
+          fleetHome: home,
+          wakes: wakeQueuePaths(home),
+          now,
+          getProviderLeftPct: () => 80,
+          restartLaunch: async (_c, req) => {
+            launched.push(req.agent);
+          },
+        });
+
+      await report({ state, line: "the ROG is offline", key: "rog-offline" });
+      expect((await pass(100_000)).some((a) => a.kind === "restart")).toBe(
+        false,
+      );
+      expect(launched).toEqual([]);
+
+      // Another question closing does not end this wait.
+      await report({ state: "resolved", line: "other", key: "other" });
+      expect((await pass(160_000)).some((a) => a.kind === "restart")).toBe(
+        false,
+      );
+      expect(launched).toEqual([]);
+
+      await report({
+        state: "resolved",
+        line: "ROG is back",
+        key: "rog-offline",
+      });
+      expect((await pass(220_000)).some((a) => a.kind === "restart")).toBe(
+        true,
+      );
+      expect(launched).toEqual(["T1"]);
+    });
+  }
 
   test("unanswered fresh human message wakes a stopped roster agent with autorestart on", async () => {
     const home = joinPath(PLAT, base, "u-human-ask");
