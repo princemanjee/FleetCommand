@@ -143,6 +143,17 @@ export function runCommand(c) {
     import("./mailbox.js").then((m) => { if (!m.openMailboxItem(mo[1])) toast("Not in the Mailbox", mo[1].trim(), "warning"); openMailbox(); showCenter("mp-view"); });
     return;
   }
+  // "plan-open:<id>" opens the plans page at that item, its branch open down to it; "plan-pick:<id>" also shows its
+  // detail, as a click on its row does, so a check can drive the real window (task P10.SS1.SH1.T84).
+  const pg = /^plan-(open|pick)[:=](.+)$/.exec(String(c));
+  if (pg) {
+    import("./artifacts.js").then(async (m) => {
+      if (!(await m.planGo(pg[2], pg[1] === "pick"))) toast("Not in any plan", pg[2].trim(), "warning");
+      setShared("mp.view", { kind: "artifacts", at: Date.now() });
+      showCenter("mp-view");
+    });
+    return;
+  }
   // "peek:<address>" opens the look-only terminal peek for that address, as clicking a remote agent does (task P10.SS1.SH1.T72).
   const pk = /^peek[:=](.+)$/.exec(String(c));
   if (pk) {

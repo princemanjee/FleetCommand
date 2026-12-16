@@ -367,7 +367,20 @@ describe("dispatch against a fake core", () => {
       class: "claude-code",
       terminal: "t9",
       berth: r.berth.path,
+      model: "haiku",
     });
+    // Task P10.SS1.SH1.T84: the run's agent, harness, worktree, branch, model and start are recorded on the task.
+    const done = findItem(requirePlan(repo, { home: base }), TASK);
+    expect(done.detail).toMatchObject({
+      agent: "cmd-p1.ss1.sh2.t1",
+      agent_class: "claude-code",
+      harness: "Claude Code",
+      worktree: r.berth.path,
+      branch: `fleet/cmd/${TASK}`,
+      models: ["haiku"],
+      started: events[0]?.ts,
+    });
+    expect(done.detail_sources?.agent).toBe("recorded");
   });
 
   test("a Task that already has a live Commander is refused before anything is made", async () => {

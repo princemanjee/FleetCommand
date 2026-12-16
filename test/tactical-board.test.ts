@@ -79,7 +79,6 @@ async function build(): Promise<string> {
   await addItem(dir, { level: "task", id: "T2", parent: "SH2", title: "t2" });
   for (const [id, t] of [
     ["TG1", "T1"],
-    ["TG2", "T1"],
     ["TG3", "T2"],
   ] as const)
     await addItem(dir, { level: "item", id, parent: t, title: `Target ${id}` });
@@ -87,6 +86,14 @@ async function build(): Promise<string> {
   // The owner's acceptance comes first (working slice, ticket 10).
   await acceptItem(dir, "T1", "accepted for the test");
   await moveItem(dir, "T1", "done");
+  // TG2 is added after T1 is done: a Task becoming done closes its open Targets (task P10.SS1.SH1.T84), so an
+  // open Target under a done Task is one an older plan left open.
+  await addItem(dir, {
+    level: "item",
+    id: "TG2",
+    parent: "T1",
+    title: "Target TG2",
+  });
   await moveItem(dir, "SH1", "done");
   await appendEvent(dir, {
     kind: "ship.report",

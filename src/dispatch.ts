@@ -82,7 +82,17 @@ import {
   recordSitrep,
   type SitrepFetch,
 } from "./sitrep.ts";
-import { appendEvent, type LedgerOptions } from "./ledger.ts";
+import {
+  asRecorded,
+  fromDispatch,
+  RUN_END_KEYS,
+  recordDetail,
+} from "./item-detail.ts";
+import {
+  appendEvent,
+  type LedgerOptions,
+  type LedgerRecord,
+} from "./ledger.ts";
 import { fsIsFile, joinPath, type Platform, resolveProgram } from "./paths.ts";
 import {
   findItem,
@@ -582,6 +592,8 @@ export async function dispatchTask(
     );
   };
 
+  // The model the run uses, for the item's detail (task P10.SS1.SH1.T84).
+  let runModel = model;
   try {
     const routed =
       deps.routing === undefined || local !== undefined
@@ -593,6 +605,7 @@ export async function dispatchTask(
             task: item.id,
             ...(model === undefined ? {} : { model }),
           });
+    runModel = routed?.model ?? model;
     const sandbox = sandboxOn
       ? (deps.sandbox?.boundary ?? berthBoundary)({
           berth: berth.path,
@@ -703,6 +716,7 @@ export async function dispatchTask(
 
   let event: string;
   let labels: Record<string, string>;
+  let dispatchRecord: LedgerRecord | undefined;
   try {
     // What the core says now, not what was asked for: this is what `hc get` shows.
     const seen = await client.call("terminal.get", {
@@ -725,11 +739,17 @@ export async function dispatchTask(
           branch: berth.branch,
           space,
           tab,
+          ...(runModel === undefined ? {} : { model: runModel }),
+          ...(localModelProvider(runModel) === null
+            ? {}
+            : { route: localModelProvider(runModel) }),
+          machine: deps.machine ?? thisSector(),
         },
       },
       deps.ledger ?? popts,
     );
     event = r.record.id;
+    dispatchRecord = r.record;
     if (input.localRoute !== undefined)
       await appendEvent(
         repo,
@@ -760,6 +780,16 @@ export async function dispatchTask(
     const here = deps.machine ?? thisSector();
     if (current.status !== "done" && current.machine !== here)
       await setItem(repo, item.id, { machine: here }, popts);
+    // The run's agent, harness, worktree, branch, model and start, recorded now (task P10.SS1.SH1.T84).
+    if (dispatchRecord !== undefined)
+      await recordDetail(
+        repo,
+        item.id,
+        asRecorded(fromDispatch(dispatchRecord, here)),
+        popts,
+        true,
+        RUN_END_KEYS,
+      );
   } catch (e) {
     warnings.push(
       `the plan does not show ${item.id} as working: ${problem(e)}`,

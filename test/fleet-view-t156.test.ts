@@ -163,7 +163,8 @@ describe("Plan tab task panel (t156)", () => {
       /function selectTask\(p, s, id\) \{[\s\S]*?InputState\.new\(/,
     );
     expect(pv).not.toContain("s.input ??= InputState.new");
-    expect(pv).toContain("if (isTask) selectTask(p, s, item.id);");
+    // Task P10.SS1.SH1.T84: a work item is selected the same way, to show its detail.
+    expect(pv).toContain("if (isTask || isItem) selectTask(p, s, item.id);");
     expect(pv).toContain("selectTask(p, s, x.id); cx.notify();");
   });
 
