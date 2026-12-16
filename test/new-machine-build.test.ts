@@ -60,6 +60,17 @@ describe("install ui puts FleetView on screen", () => {
     });
   });
 
+  test("a window on Herdr's own layout is switched when the FleetView there is the person's own copy", () => {
+    withHome((home) => {
+      install(home);
+      writeFileSync(join(home, "mods", "fleet-view", "lib.js"), "// mine");
+      shows(home, "main");
+      const r = install(home);
+      expect(r.text).toContain("already present, kept");
+      expect(r.switched).toHaveLength(1);
+    });
+  });
+
   test("a window that cannot be reached is said and never fails the install", () => {
     withHome((home) => {
       const r = install(home, 1);
@@ -173,6 +184,24 @@ describe("doctor lists members on a different build", () => {
       writeFileSync(join(mod, "lib.js"), "b");
       expect(installedUiDigest(home)).not.toBe(first);
     });
+  });
+
+  test("a member on this commit with no FleetView installed is a different build", async () => {
+    const c = core([
+      { name: "bare", here: { version: "0.7.3 (bbbbbbb 2026-12-07)" } },
+    ]);
+    const lines = await memberBuildLines(
+      c.client,
+      { version: "0.7.3 (bbbbbbb 2026-12-07)", ui: "111" },
+      {},
+    );
+    expect(lines).toEqual([
+      {
+        name: "sector bare",
+        ok: false,
+        line: "sector bare: different build: no FleetView installed there, here 111",
+      },
+    ]);
   });
 
   test("same commit, other commit, other FleetView, unreachable", async () => {
