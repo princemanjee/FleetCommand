@@ -67,6 +67,7 @@ import {
   localRunEvent,
   opencodeLocalModel,
   prepareLocalRoute,
+  ROUTE_LABEL,
   type TunnelDeps,
 } from "./local-route.ts";
 import type { SecretOptions } from "./secret-store.ts";
@@ -641,6 +642,14 @@ export async function dispatchTask(
           : { extraArgs: [...(local.options.extraArgs ?? []), ...reaArgs] }),
         labels: {
           ...local?.options.labels,
+          ...(localModel === undefined
+            ? {}
+            : {
+                [ROUTE_LABEL]:
+                  localModelProvider(model) === "omniroute"
+                    ? "starfleet"
+                    : "local",
+              }),
           ...commanderLabels({
             task: item.id,
             ship,

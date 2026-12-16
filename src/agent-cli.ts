@@ -111,13 +111,14 @@ function withTaskStatus(rows: AgentRow[]): ListedAgent[] {
 }
 
 function table(rows: ListedAgent[]): string[] {
-  const head = ["ADDRESS", "NAME", "CLASS", "STATE", "TURN", "CWD"];
+  const head = ["ADDRESS", "NAME", "CLASS", "STATE", "MODEL", "TURN", "CWD"];
   const body = rows.map((r) => [
     r.address,
     r.name ?? "-",
     r.class,
     // A task the agent reported finished waits for the owner, whatever the program is doing.
     r.task_status === "review" ? statusWords(r.task_status) : r.state,
+    r.model ?? "-",
     String(r.turn),
     r.cwd,
   ]);
