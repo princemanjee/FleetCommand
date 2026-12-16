@@ -20,7 +20,8 @@
 //   fleetctl screen check --here [--via <fleet>] [--pages a,b] [--choices a,b] --json
 //       This machine only (what the full check asks each machine for). --via <fleet>: draws the pages here
 //       with that fleet's data (every fleetctl call goes to it), for a machine whose fleetctl has no
-//       `screen check` yet.
+//       `screen check` yet. --mod <folder>: draws with that FleetView folder (a berth's mods/fleet-view) in
+//       place of the one installed for the window, to see a change before it lands.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { getFleetHome } from "./fleet-home.ts";
@@ -36,9 +37,9 @@ import {
 import { selfCommand } from "./self-command.ts";
 
 export const SCREEN_CHECK_USAGE = [
-  'Usage: fleetctl screen check [--json] [--accept "<reason>"] [--pages decisions,dashboard,tasks,machines]',
+  'Usage: fleetctl screen check [--json] [--accept "<reason>"] [--pages decisions,dashboard,tasks,machines,map,...]',
   "                             [--choices all,local,<fleet>] [--machines <name>,...]",
-  "       fleetctl screen check --here [--via <fleet>] [--pages ...] [--choices ...] --json",
+  "       fleetctl screen check --here [--via <fleet>] [--mod <FleetView folder>] [--pages ...] [--choices ...] --json",
 ].join("\n");
 
 /** One machine's answer to `screen check --here`. */
@@ -100,7 +101,14 @@ const canonRow = (r: MachineRender, row: string): string => {
   const at = row.indexOf("|");
   if (at < 0) return row;
   const head = row.slice(0, at);
-  if (head !== "machine") return `${canonFleet(r, head)}${row.slice(at)}`;
+  // A fleet named inside an item's id (done:d:local:FleetCommand:T1) is named as every machine names it too.
+  if (head !== "machine")
+    return `${canonFleet(r, head)}${row
+      .slice(at)
+      .replace(
+        /(^|[:|])local(?=:)/g,
+        (_m, lead) => `${lead}${canonFleet(r, "local")}`,
+      )}`;
   // The machine list names this machine by its Sector name ("windows") and the others by theirs.
   const name = row.slice(
     at + 1,
@@ -133,6 +141,13 @@ const PAGE_WORD: Record<PageName, string> = {
   dashboard: "Dashboard",
   tasks: "Tasks",
   machines: "machine list",
+  map: "Map",
+  spacedocks: "Spacedocks",
+  shipslog: "Ship's Log",
+  topology: "Topology",
+  bugs: "Bugs",
+  assimilations: "Assimilations",
+  spend: "Spend",
 };
 const choiceWord = (c: string) => (c === "all" ? "all fleets" : `fleet ${c}`);
 const few = (xs: string[], n = 8) =>
@@ -530,6 +545,8 @@ interface Args {
   here: boolean;
   json: boolean;
   via?: string;
+  /** A FleetView folder to draw with in place of the installed one (a berth's mods/fleet-view). */
+  mod?: string;
   accept?: string;
   pages?: PageName[];
   choices?: string[];
@@ -554,6 +571,7 @@ export function parseCheckArgs(args: string[]): Args | { error: string } {
       if (a === "--here") o.here = true;
       else if (a === "--json") o.json = true;
       else if (a === "--via") o.via = val();
+      else if (a === "--mod") o.mod = val();
       else if (a === "--accept") o.accept = val();
       else if (a === "--choices") o.choices = list(val());
       else if (a === "--machines") o.machines = list(val());
@@ -571,6 +589,7 @@ export function parseCheckArgs(args: string[]): Args | { error: string } {
     }
   }
   if (o.via && !o.here) return { error: "--via goes with --here" };
+  if (o.mod && !o.here) return { error: "--mod goes with --here" };
   return o;
 }
 
@@ -603,6 +622,7 @@ async function runHere(o: Args, io: CheckIo): Promise<number> {
   const render = await renderPages({
     pages: o.pages,
     choices: o.choices,
+    ...(o.mod ? { modDir: o.mod } : {}),
     // With --via every fleetctl the pages start goes to that fleet.
     ...(via
       ? {
