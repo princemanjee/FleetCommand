@@ -517,7 +517,15 @@ describe("the command line", () => {
       tokens: 1200,
       tests: true,
     };
+    // Mined values say where they came from.
+    (p.items[3] as PlanItem).detail_sources = {
+      tokens: "transcript:~/.claude/projects/x/abc.jsonl#120",
+      agent: "recorded",
+    };
     expect(validatePlan(p)).toEqual([]);
+    (p.items[3] as PlanItem).detail_sources = { tokens: "" };
+    expect(validatePlan(p).length).toBe(1);
+    delete (p.items[3] as PlanItem).detail_sources;
     (p.items[3] as PlanItem).detail = { Bad: { x: 1 } } as never;
     expect(validatePlan(p).length).toBe(2);
   });
