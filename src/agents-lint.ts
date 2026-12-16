@@ -51,6 +51,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   decommission: [],
   secret: ["set", "get", "list", "remove", "share"],
   sector: ["ls", "here", "import", "rm"],
+  signin: ["antigravity"],
   exec: [],
   hc: ["discover", "status"],
   agent: [

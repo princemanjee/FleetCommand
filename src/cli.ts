@@ -82,6 +82,7 @@ import { ReportError, report } from "./report.ts";
 import { runReportQuery } from "./report-cli.ts";
 import { runRosterCommand } from "./roster.ts";
 import { runRouteCommand } from "./route.ts";
+import { runSigninCommand } from "./signin.ts";
 import { runScreenCheck } from "./screen-check.ts";
 import {
   hcRemote,
@@ -141,11 +142,11 @@ export const HELP_LINES: readonly string[] = [
   "  status [--task <id>]        Where every task is, what is open, what was decided",
   "",
   "Frozen: (dev runs from a source checkout only)",
-  "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter,",
-  "  colors, consolidate, decide, decommission, dev, doctor, events, exec, fighter, fleet, gate, git,",
-  "  hc, hold, hp, hq, icon, import, install, land, lint, mailbox, memory, migrate, orchestrator, owner,",
-  "  plan, pr, recall, reject, remember, route, run, sandbox, say, screen, search, secret, sector,",
-  "  source, spend, stats, sync, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch",
+  "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, colors,",
+  "  consolidate, decide, decommission, dev, doctor, events, exec, fighter, fleet, gate, git, hc, hold,",
+  "  hp, hq, icon, import, install, land, lint, mailbox, memory, migrate, orchestrator, owner, plan, pr,",
+  "  recall, reject, remember, route, run, sandbox, say, screen, search, secret, sector, signin, source,",
+  "  spend, stats, sync, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch",
 ];
 
 const REPORT_USAGE = [
@@ -674,6 +675,8 @@ export function main(
     return runMigrate(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "route")
     return runRouteCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "signin")
+    return runSigninCommand(args.slice(1), { out, err });
   if (args[0] === "spend" && args[1] === "panel")
     return runSpendPanelCommand(args.slice(2), {
       out,
