@@ -191,6 +191,11 @@ export interface FleetSettings {
    */
   starfleet_command_ca?: string;
   memory_alpha_sector: string;
+  /**
+   * The machine (Sector) that holds every project's one plan (task P10.SS1.SH1.T83; src/plan-home.ts). Unset: each
+   * machine's copy stands alone, as before.
+   */
+  plan_home_sector?: string;
   /** Memory Alpha's adopted archive, hub and names (`fleetctl memory`); see src/memory-alpha.ts. */
   memory_alpha?: Record<string, unknown>;
   /** Tactical bridge colour palette setting (`fleetctl colors`, decision D11). */
@@ -291,6 +296,9 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
         ? { starfleet_command_ca: parsed.starfleet_command_ca }
         : {}),
       memory_alpha_sector: parsed.memory_alpha_sector ?? "windows",
+      ...(isSectorName(parsed.plan_home_sector)
+        ? { plan_home_sector: parsed.plan_home_sector }
+        : {}),
       ...(parsed.memory_alpha === undefined
         ? {}
         : { memory_alpha: parsed.memory_alpha }),

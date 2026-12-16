@@ -1,17 +1,10 @@
 // `fleetctl plan ...` and `fleetctl task ...` (plan task P2.SS3.SH2.T1): the command line over
 // the plan store. `plan` works on every level; `task` is the same verbs on tasks only.
 
-import type { PlanConflict } from "./plan-merge.ts";
-import {
-  clearedConflicts,
-  finishUnmergedPlan,
-  runMergeDriver,
-  sharingOn,
-} from "./plan-share.ts";
 import { readFileSync, writeFileSync } from "node:fs";
 import { BerthError, listBerths } from "./berth.ts";
 import { LABEL_ROLE } from "./dispatch.ts";
-import { repoName } from "./fleet-home.ts";
+import { repoName, thisSector } from "./fleet-home.ts";
 import { createHcClient } from "./herdr/client.ts";
 import { connectHc } from "./herdr/transport.ts";
 import { InboxError, sendInbox } from "./inbox.ts";
@@ -30,6 +23,15 @@ import {
   normalizePath,
   type Platform,
 } from "./paths.ts";
+import { planFromText } from "./plan-home.ts";
+import { readPlanFrom, runHomeSync, runPlanHome } from "./plan-home-cli.ts";
+import type { PlanConflict } from "./plan-merge.ts";
+import {
+  clearedConflicts,
+  finishUnmergedPlan,
+  runMergeDriver,
+  sharingOn,
+} from "./plan-share.ts";
 import {
   acceptItem,
   addItem,
@@ -38,6 +40,7 @@ import {
   childrenOf,
   findItem,
   findRepoRoot,
+  foldIntoPlan,
   type ItemChanges,
   importPlan,
   LEVELS,
@@ -212,7 +215,16 @@ const VALUE_FLAGS: Record<string, string[]> = {
     "feature",
     "machine",
   ],
-  set: ["title", "desc", "status", "ref", "after", "priority", "assignee"],
+  set: [
+    "title",
+    "desc",
+    "status",
+    "ref",
+    "after",
+    "priority",
+    "assignee",
+    "machine",
+  ],
   list: ["level", "status", "parent"],
   show: [],
   start: [],
@@ -228,9 +240,11 @@ const VALUE_FLAGS: Record<string, string[]> = {
   export: [],
   health: [],
   init: ["title", "project"],
-  sync: [],
+  sync: ["delay"],
   conflicts: ["clear"],
   "merge-driver": [],
+  home: [],
+  fold: ["from"],
 };
 const BOOL_FLAGS: Record<string, string[]> = {
   add: ["adhoc"],
@@ -239,18 +253,20 @@ const BOOL_FLAGS: Record<string, string[]> = {
   list: ["json"],
   init: [],
   assign: ["clear"],
-  sync: ["json"],
+  sync: ["json", "home"],
   conflicts: ["json"],
+  home: ["clear", "json"],
+  fold: ["json"],
 };
 
 export const PLAN_USAGE = [
   "Usage: fleetctl plan import <file> [--replace]",
   "       fleetctl plan init [--title <text>] [--project <name>]",
   "       fleetctl plan export [file]",
-  "       fleetctl plan add --level <epic|feature|sprint|task|item> --title <text> [--parent <id>] [--id <id>] [--desc <text>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>] [--assignee <agent>]",
+  "       fleetctl plan add --level <epic|feature|sprint|task|item> --title <text> [--parent <id>] [--id <id>] [--desc <text>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>] [--assignee <agent>] [--machine <sector>]",
   "       fleetctl plan list|ls [--level <l>] [--status <s>] [--parent <id>] [--json]",
   "       fleetctl plan show|start|done <id>   |   fleetctl plan block <id> [--reason <text>]",
-  "       fleetctl plan set <id> [--title <t>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>] [--assignee <agent>]",
+  "       fleetctl plan set <id> [--title <t>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>] [--assignee <agent>] [--machine <sector|none>]",
   "       fleetctl plan rm <id>   (an item nothing else depends on; a task with a berth stays)",
   "       fleetctl task note <id> <line> [--by <agent>]",
   "       fleetctl task accept <id> <your words>   (the owner or the supervisor accepts the work; never from an agent's isolated copy or terminal)",
@@ -262,6 +278,9 @@ export const PLAN_USAGE = [
   "       fleetctl task add|list|show|set|start|done|block|rm ...   (the same verbs, tasks only; task add takes --parent but no --level, and without --parent puts the task in the default sprint, making the plan if there is none)",
   "       fleetctl plan health [--json] [--record]   (readiness, gate state and drift of every Planet, Space Station and Ship; --record writes the changes to the ledger)",
   "       fleetctl plan sync [--json]   (take in a pulled plan now and share this one: .fleet-plan/plan.json, committed and pushed with the decisions)",
+  "       fleetctl plan home [<sector> | --clear] [--json]   (the machine that holds every project's one plan; another machine's plan changes go there)",
+  "       fleetctl plan sync --home [--json]   (merge this machine's copy of the plan with the plan home's now; the first time, fold it in)",
+  "       fleetctl plan fold [<file>] --from <machine> [--json]   (on the plan home: fold another machine's copy of this project's plan, or a plan file, into the one plan; joins and moves are listed in plan conflicts; running it again changes nothing)",
   "       fleetctl plan conflicts [--json] [--clear <n,n,...|all>]   (what merging two machines' plans settled by rule, for the First Mate; --clear removes the ones dealt with)",
   "       fleetctl plan merge-driver <base> <ours> <theirs>   (git runs it to merge two copies of .fleet-plan/plan.json)",
   "       every command also takes --root <path> (default: the current folder's repository)",
@@ -341,6 +360,19 @@ function assigneeOf(p: Parsed): string | undefined {
   return v;
 }
 
+/**
+ * `--machine <sector>`: the machine a task or work item is assigned to (task P10.SS1.SH1.T83); with `set`,
+ * `none` takes it off.
+ */
+function machineOf(p: Parsed, forSet = false): string | undefined {
+  const v = str(p, "machine");
+  if (v === undefined) return undefined;
+  if (forSet && v === "none") return "";
+  if (v.trim() === "" || /[\r\n]/.test(v))
+    throw new PlanError("--machine must be one non-empty line");
+  return v.trim();
+}
+
 /** The kind, program, feature and machine of `task add --kind rea`; undefined for an ordinary task. */
 function reaInput(
   p: Parsed,
@@ -353,8 +385,8 @@ function reaInput(
   const feature = str(p, "feature");
   const machine = str(p, "machine");
   if (kind === undefined) {
-    if (program !== undefined || feature !== undefined || machine !== undefined)
-      throw new PlanError("--program, --feature and --machine need --kind rea");
+    if (program !== undefined || feature !== undefined)
+      throw new PlanError("--program and --feature need --kind rea");
     return undefined;
   }
   if (group !== "task") throw new PlanError("--kind belongs to task add");
@@ -502,6 +534,8 @@ export async function runPlanCommand(
               "sync",
               "conflicts",
               "merge-driver",
+              "home",
+              "fold",
             ].includes(v),
         );
   if (verb === undefined || !allowed.includes(verb)) {
@@ -556,7 +590,71 @@ export async function runPlanCommand(
         o.out("initialized plan");
         return 0;
       }
+      case "home": {
+        return runPlanHome(
+          p.positional,
+          {
+            clear: p.flags.get("clear") === true,
+            json: p.flags.get("json") === true,
+          },
+          { out: o.out, err: o.err, env: o.env },
+        );
+      }
+      case "fold": {
+        if (p.positional.length > 1)
+          throw new PlanError(
+            "Usage: fleetctl plan fold [<file>] --from <machine>",
+          );
+        const from = str(p, "from");
+        if (from === undefined || from.trim() === "")
+          throw new PlanError(
+            "fold needs --from <machine> (the machine whose plan is folded in)",
+          );
+        // With no file, the plan is read from that machine's copy of this project (one shot, safe to run again).
+        const text =
+          p.positional[0] === undefined
+            ? await readPlanFrom(root, from.trim(), {
+                out: o.out,
+                err: o.err,
+                env: o.env,
+              }).catch((e: Error) => {
+                throw new PlanError(e.message);
+              })
+            : readFileSync(resolve(p.positional[0] as string), "utf8");
+        const r = await foldIntoPlan(root, planFromText(text), from.trim(), {
+          ...so,
+          machine: thisSector(),
+        });
+        if (p.flags.get("json") === true)
+          o.out(
+            JSON.stringify({
+              items: r.plan.items.length,
+              joined: r.joined,
+              moved: r.moved,
+              kept: r.kept,
+            }),
+          );
+        else {
+          o.out(
+            `folded ${from}'s plan: ${r.joined.length} items were already here, ${r.kept.length} added under their own id, ${r.moved.length} added under a new id; ${r.plan.items.length} items now`,
+          );
+          for (const m of r.moved) o.out(`  moved ${m.from} -> ${m.to}`);
+        }
+        return 0;
+      }
       case "sync": {
+        if (p.flags.get("home") === true) {
+          expectPositional(p, verb, 0);
+          const d = int(p, "delay");
+          return runHomeSync(
+            root,
+            {
+              json: p.flags.get("json") === true,
+              ...(d === undefined ? {} : { delay: d }),
+            },
+            { out: o.out, err: o.err, env: o.env },
+          );
+        }
         expectPositional(p, verb, 0);
         const fixed = finishUnmergedPlan(root);
         if (fixed !== undefined) o.out(fixed);
@@ -749,6 +847,7 @@ export async function runPlanCommand(
             after: ids(p, "after"),
             priority: pick(p, "priority", PRIORITIES),
             assignee: assigneeOf(p),
+            machine: machineOf(p),
           },
           // `task add` needs no plan or sprint made first: the plan is made if there is none,
           // and a task without --parent goes into the default sprint.
@@ -776,6 +875,7 @@ export async function runPlanCommand(
           after: ids(p, "after"),
           priority: pick(p, "priority", PRIORITIES) as Priority | undefined,
           assignee: assigneeOf(p),
+          machine: machineOf(p, true),
         };
         if (changes.title !== undefined && changes.title.trim() === "")
           throw new PlanError("--title cannot be empty");

@@ -9,8 +9,9 @@ import { T } from "./tokens.js";
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { settings, setShared } from "herdr";
-import { view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet, spacedockLabel } from "./lib.js";
-import { DEFAULT_LABELS, LEVELS, rollUpStatuses } from "./planmodel.js";
+import { view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet, spacedockLabel, fleetData, machineChip, machineShort } from "./lib.js";
+import { DEFAULT_LABELS, LEVELS, rollUpStatuses, onePlanCopies, machineCounts } from "./planmodel.js";
+import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { DEMO_PROJECT } from "./demo.js";
 
 const A = (globalThis.__fvArt ??= { at: 0, busy: 0, list: [], sel: null, tab: "plan", body: {}, open: {}, converting: null });
@@ -61,24 +62,31 @@ async function listHome(h) {
 }
 // Each commissioned spacedock's own plan (`fleetctl plan list --json`), listed first: its tree and map
 // need no report or conversion. Its body is built here, so loadBody never reads a file for it.
-export function spacedockPlanEntry(sd, items) {
+// Task P10.SS1.SH1.T83: a project has one plan, whichever machines hold a copy (`one`: { machines, hidden } from
+// planmodel.onePlanCopies). The entry is the project's, named once; it says which machine holds the plan, which other
+// machines hold copies and how its Tasks are spread across machines.
+export function spacedockPlanEntry(sd, items, one = null) {
   const tree = rollUpStatuses(arr(items).filter((x) => x && x.id != null && x.title && LEVELS.includes(x.level))
     .map((x) => ({ ...x, id: String(x.id), parent: x.parent == null ? null : String(x.parent), status: x.status ?? "backlog" })));
   const counts = LEVELS.map((l) => [l, tree.filter((x) => x.level === l).length]).filter(([, n]) => n > 0)
     .map(([l, n]) => `${n} ${DEFAULT_LABELS[l]}${n === 1 ? "" : "s"}`).join(" · ");
   const done = tree.filter((x) => x.level === "task" && x.status === "done").length;
   const tasks = tree.filter((x) => x.level === "task").length;
-  const name = spacedockLabel(sd); // with its folder when its fleet holds two of its name (bug B45)
-  const text = `# ${name}\n\nThe plan of the spacedock ${sd.name} (${sd.path}), as \`fleetctl plan list\` gives it.\n\n${counts || "No items yet."}${tasks ? `\n\n${done} of ${tasks} Tasks done.` : ""}`;
+  const name = one ? String(sd.name) : spacedockLabel(sd); // one entry per project; else with its folder when its fleet holds two of its name (bug B45)
+  const held = one ? `\n\nOne plan for the project, held on ${machineShort(one.machines[0])}${one.machines.length > 1 ? `; ${one.machines.slice(1).map((m) => machineShort(m)).join(", ")} ${one.machines.length > 2 ? "hold copies that merge" : "holds a copy that merges"} into it` : ""}.` : "";
+  const spread = [...machineCounts(tree)].filter(([m]) => m).map(([m, n]) => `${n} on ${machineShort(m)}`).join(", ");
+  const text = `# ${name}\n\nThe plan of the spacedock ${sd.name} (${sd.path}), as \`fleetctl plan list\` gives it.${held}\n\n${counts || "No items yet."}${tasks ? `\n\n${done} of ${tasks} Tasks done.` : ""}${spread ? `\n\nTasks and work items by machine: ${spread}.` : ""}`;
   return { key: `sd|${sd.slug}`, id: name, h: { machine: isLocalFleet(sd.fleet) ? null : String(sd.fleet) }, mtime: "", hasTree: tree.length > 0, hasTasks: false,
     title: `${name} plan`, project: name, planOf: name, spacedock: true, body: { text, tree, labels: null, project: name, at: Date.now() } };
 }
 async function spacedockPlans() {
   const out = [];
-  for (const sd of await listProjects().catch(() => [])) {
-    if (!sd || sd.loose || !sd.path) continue;
-    const plan = (await spacedockData(sd).catch(() => null))?.plan; // the spacedock's snapshot (plan task 157)
-    if (Array.isArray(plan)) out.push(spacedockPlanEntry(sd, plan));
+  const sds = (await listProjects().catch(() => [])).filter((sd) => sd && !sd.loose && sd.path);
+  const choices = await loadFleetChoices().catch(() => fleetChoicesNow());
+  const home = (await fleetData().catch(() => null))?.planHome ?? null; // `plan home --json` (task P10.SS1.SH1.T83)
+  for (const one of onePlanCopies(sds, { choices, home })) {
+    const plan = (await spacedockData(one.sd).catch(() => null))?.plan; // the spacedock's snapshot (plan task 157)
+    if (Array.isArray(plan)) out.push(spacedockPlanEntry(one.sd, plan, one));
   }
   return out.sort((a, b) => a.title.localeCompare(b.title));
 }
@@ -215,6 +223,8 @@ export function planTree(t, items, ns, labels = null) {
       .child(div().flex_1().min_w(0).truncate().text_size(x.level === "epic" ? T.text.base : T.text.sm)
         .when(x.level === "epic" || x.level === "feature", (el) => el.font_medium())
         .text_color(x.level === "item" ? t.muted : t.foreground).child(x.title))
+      // The machine the Task or work item is assigned to (task P10.SS1.SH1.T83).
+      .when(Boolean(x.machine) && (x.level === "task" || x.level === "item"), (el) => el.child(machineChip(t, x.machine)))
       .when(has && x.level !== "task", (el) => el.child(div().flex_none().w(60).child(meter(t, r.n ? (100 * r.d) / r.n : 0, OK))))
       .when(has && x.level !== "task", (el) => el.child(div().flex_none().w(52).text_size(T.text.xs).text_color(t.dim).child(`${r.d}/${r.n}`)))
       .child(h_flex().flex_none().w(92).gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(stColor)

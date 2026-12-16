@@ -5,7 +5,6 @@
 // atomic rename, so readers see the old plan or the new one, never half of one. Standard
 // library only.
 
-import { isSectorName } from "./sector-names.ts";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
@@ -26,6 +25,15 @@ import {
   tryWithLedgerLockSync,
   withLedgerLock,
 } from "./ledger.ts";
+import {
+  isAbsolutePath,
+  joinPath,
+  normalizePath,
+  type Platform,
+  stripBom,
+} from "./paths.ts";
+import { type FoldResult, foldPlan } from "./plan-fold.ts";
+import { syncHomeSoon } from "./plan-home.ts";
 import type { PlanConflict } from "./plan-merge.ts";
 import {
   type Incoming,
@@ -37,14 +45,8 @@ import {
   sharingOn,
   writeShared,
 } from "./plan-share.ts";
-import {
-  isAbsolutePath,
-  joinPath,
-  normalizePath,
-  type Platform,
-  stripBom,
-} from "./paths.ts";
 import { fromPortable } from "./portable-path.ts";
+import { isSectorName } from "./sector-names.ts";
 
 export const PLAN_FILE = "plan.json";
 
@@ -146,13 +148,51 @@ export interface PlanItem {
   program?: string;
   /** REA tasks only: the feature to understand. */
   feature?: string;
-  /** REA tasks only: the machine that runs the task. */
+  /**
+   * The machine (Sector) the work is assigned to or runs on (task P10.SS1.SH1.T83): a task or work item of the one
+   * plan a project has, whichever machine holds a copy. A REA task names the machine that runs it here too.
+   */
   machine?: string;
+  /**
+   * What the plans page's detail view shows for the item (task P10.SS1.SH1.T84): agent, tools, branch, tests,
+   * tokens, harness, models, time and the like, as plain values under lower-case keys.
+   */
+  detail?: Record<string, ItemDetailValue>;
+  /**
+   * Where each `detail` value came from, by the same key (task P10.SS1.SH1.T84): "recorded" when fleetctl wrote it as
+   * the work ran, or the place it was mined from later, such as an agent's chat transcript and line
+   * (`transcript:<path>#<line>`).
+   */
+  detail_sources?: Record<string, string>;
   /**
    * REA tasks only: the repository path the findings report is written to. A REA task with it is
    * a Scan of an Assimilation (src/assimilation.ts): it writes that one report and changes nothing.
    */
   findings?: string;
+}
+
+/** One value of an item's `detail`: a string, number, true/false, or a list of strings. */
+export type ItemDetailValue = string | number | boolean | string[];
+
+const DETAIL_KEY = /^[a-z][a-z0-9_]{0,39}$/;
+
+/** What is wrong with an item's `detail` (empty when it is fine). */
+export function detailProblems(v: unknown): string[] {
+  if (!isObject(v)) return [": expected an object"];
+  const out: string[] = [];
+  for (const [k, x] of Object.entries(v)) {
+    if (!DETAIL_KEY.test(k)) out.push(`.${k}: keys are lower-case words`);
+    const ok =
+      typeof x === "string" ||
+      typeof x === "boolean" ||
+      (typeof x === "number" && Number.isFinite(x)) ||
+      (Array.isArray(x) && x.every((e) => typeof e === "string"));
+    if (!ok)
+      out.push(
+        `.${k}: expected a string, number, true/false or list of strings`,
+      );
+  }
+  return out;
 }
 
 /** The owner's acceptance of a task: their own words and when they gave them. */
@@ -243,6 +283,9 @@ const BASE_KEYS = [
   "started",
   "completed",
   "blocked_reason",
+  "machine",
+  "detail",
+  "detail_sources",
 ];
 const TASK_KEYS = [
   "ref",
@@ -255,7 +298,6 @@ const TASK_KEYS = [
   "kind",
   "program",
   "feature",
-  "machine",
   "findings",
 ];
 
@@ -488,6 +530,25 @@ export function validatePlan(value: unknown): string[] {
     for (const k of ["created", "started", "completed", "blocked_reason"])
       if (it[k] !== undefined && (typeof it[k] !== "string" || it[k] === ""))
         out.push(`${at}.${k}: expected a non-empty string`);
+    if (
+      it.machine !== undefined &&
+      (typeof it.machine !== "string" ||
+        it.machine === "" ||
+        /[\r\n]/.test(it.machine))
+    )
+      out.push(`${at}.machine: expected a non-empty single-line string`);
+    if (it.detail !== undefined)
+      for (const p of detailProblems(it.detail)) out.push(`${at}.detail${p}`);
+    if (it.detail_sources !== undefined) {
+      if (!isObject(it.detail_sources))
+        out.push(`${at}.detail_sources: expected an object`);
+      else
+        for (const [k, v] of Object.entries(it.detail_sources))
+          if (!DETAIL_KEY.test(k) || typeof v !== "string" || v === "")
+            out.push(
+              `${at}.detail_sources.${k}: expected a lower-case key and a non-empty string`,
+            );
+    }
     if (it.verification !== undefined)
       for (const p of validateVerification(it.verification))
         out.push(`${at}.verification${p}`);
@@ -506,14 +567,14 @@ export function validatePlan(value: unknown): string[] {
         out.push(`${at}.assignee: expected a non-empty string`);
       if (it.kind !== undefined && !oneOf(TASK_KINDS, it.kind))
         out.push(`${at}.kind: expected one of ${quoted(TASK_KINDS)}`);
-      for (const k of ["program", "feature", "machine", "findings"])
+      for (const k of ["program", "feature", "findings"])
         if (
           it[k] !== undefined &&
           (typeof it[k] !== "string" || it[k] === "" || /[\r\n]/.test(it[k]))
         )
           out.push(`${at}.${k}: expected a non-empty single-line string`);
       if (it.kind === undefined)
-        for (const k of ["program", "feature", "machine", "findings"])
+        for (const k of ["program", "feature", "findings"])
           if (it[k] !== undefined)
             out.push(`${at}.${k}: only a REA task (kind "rea") has this key`);
       if (!Number.isInteger(it.ref)) out.push(`${at}.ref: expected an integer`);
@@ -836,6 +897,45 @@ export async function syncPlan(
   });
 }
 
+/**
+ * Fold another machine's plan into this one, the project's one plan (task P10.SS1.SH1.T83; src/plan-fold.ts): the
+ * same work joins, the rest is added (moved to a free id where its own is taken) and every join and move is listed
+ * in the shared plan's conflicts. Items carried in keep the state they had there, as a pulled plan does, so a done
+ * task from the other machine stays done.
+ */
+export async function foldIntoPlan(
+  root: string,
+  other: Plan,
+  from: string,
+  o: PlanOptions & { machine?: string; now?: string } = {},
+): Promise<FoldResult> {
+  requireSilo(root, o);
+  const file = planPath(root, o);
+  const r = normalizePath(root, { platform: plat(o), home: o.home });
+  return withLedgerLock(file, o, () => {
+    const local = readLocal(file);
+    const inc = incoming(r, local);
+    if (inc !== undefined) takeIncoming(r, file, inc);
+    const current = inc?.plan ?? local;
+    if (current === undefined) throw new PlanError(NO_PLAN);
+    const res = foldPlan(
+      { ...current, conflicts: inc?.conflicts ?? sharedConflicts(r) },
+      other,
+      { from, machine: o.machine ?? from, now: o.now },
+    );
+    const { conflicts, ...plain } = res.plan;
+    const problems = validatePlan(plain);
+    if (problems.length > 0)
+      throw new PlanError("the folded plan would be invalid", problems);
+    // A run that changes nothing (the same plan folded again) writes nothing.
+    if (res.added.length === 0 && plain.items.length === current.items.length)
+      return res;
+    writeAtomic(file, serializePlan(plain));
+    if (sharingOn(r)) writeShared(r, plain, conflicts ?? []);
+    return res;
+  });
+}
+
 /** Like {@link readPlan}, but a missing plan is an error that says how to make one. */
 export function requirePlan(root: string, o: PlanOptions = {}): Plan {
   const plan = readPlan(root, o);
@@ -986,8 +1086,11 @@ export async function updatePlan<T>(
       if (refused.length > 0)
         throw new PlanError(refused[0] as string, refused.slice(1));
       writeAtomic(file, serializePlan(plan));
-      if (sharingOn(r))
+      if (sharingOn(r)) {
         writeShared(r, plan, inc?.conflicts ?? sharedConflicts(r));
+        // Not the plan home: the change goes to the one plan soon (task P10.SS1.SH1.T83).
+        syncHomeSoon(r);
+      }
     }
     return result;
   });
@@ -1368,11 +1471,11 @@ export async function addItem(
       item.after = input.after ?? [];
       item.priority = input.priority ?? "normal";
       if (input.assignee) item.assignee = input.assignee;
+      if (input.machine) item.machine = input.machine;
       if (input.kind === "rea") {
         item.kind = "rea";
         if (input.program) item.program = input.program;
         if (input.feature) item.feature = input.feature;
-        if (input.machine) item.machine = input.machine;
         if (input.findings) item.findings = input.findings;
       }
     } else if (
@@ -1404,6 +1507,8 @@ export interface ItemChanges {
   priority?: Priority;
   /** The agent the task is for; "" takes it off. */
   assignee?: string;
+  /** The machine the task or work item is assigned to (task P10.SS1.SH1.T83); "" takes it off. */
+  machine?: string;
 }
 
 /** Change fields of one item; returns the item and the names of the fields that changed. */
@@ -1434,11 +1539,19 @@ export async function setItem(
     const changed: string[] = [];
     if (changes.assignee !== undefined && before.level !== "task")
       throw new PlanError("assignee belongs to tasks only");
+    if (
+      changes.machine !== undefined &&
+      before.level !== "task" &&
+      before.level !== "item"
+    )
+      throw new PlanError("machine belongs to tasks and work items only");
+    if (changes.machine !== undefined && /[\r\n]/.test(changes.machine))
+      throw new PlanError("the machine must be a single line");
     for (const [k, v] of Object.entries(changes)) {
       if (v === undefined) continue;
-      if (k === "assignee" && v === "") {
-        if (before.assignee !== undefined) changed.push(k);
-        delete next.assignee;
+      if ((k === "assignee" || k === "machine") && v === "") {
+        if (before[k] !== undefined) changed.push(k);
+        delete next[k];
         continue;
       }
       if (

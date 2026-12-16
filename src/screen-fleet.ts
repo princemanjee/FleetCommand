@@ -5,7 +5,8 @@
 //   fleets      what `fleet ls --json` prints ({ fleets, unreachable })
 //   groups      one entry per reachable, compatible fleet: { fleet, ok, err, spacedocks, agents, bearings }
 //               (`spacedock ls --json`, `agent list --json` and `bearings --json` of that fleet)
-//   sectors     `sector ls --json`, here `sector here --json`, home `fleet home --json`
+//   sectors     `sector ls --json`, here `sector here --json`, home `fleet home --json`,
+//               planHome `plan home --json` (task P10.SS1.SH1.T83)
 //   supervisor  `watch supervisor --json`, stats `stats --json --path <path>` (with --stats-path)
 //   secrets     `secret list --json` (names and sharing only, never a value)
 //   snapshots   with --snapshots: { <fleet>: { <spacedock path>: <screen snapshot> } } for every
@@ -412,6 +413,8 @@ export async function runScreenFleet(
       sectors: await local(["sector", "ls", "--json"]),
       here: await local(["sector", "here", "--json"]),
       home: await local(["fleet", "home", "--json"]),
+      // Where every project's one plan lives (task P10.SS1.SH1.T83): the plans page shows that copy.
+      planHome: await local(["plan", "home", "--json"]),
       supervisor: await local(["watch", "supervisor", "--json"]),
       secrets: await local(["secret", "list", "--json"]),
       stats: statsPath
