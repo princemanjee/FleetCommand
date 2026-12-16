@@ -312,3 +312,12 @@ test("the draft release text lists every archive and the checksums", () => {
     ]),
   );
 });
+
+test("the draft release text gives install steps for Windows, macOS and Linux", () => {
+  const d = releaseDraft("0.10.2", "", ["x"]);
+  expect(d).toContain('fleetctl-windows-x64.exe" upgrade --to');
+  expect(d).toContain(
+    "~/fleetctl-release/fleetctl-macos-arm64 upgrade --to ~/.local/bin/fleetctl",
+  );
+  expect(d).toContain("`linux-x64` or `linux-arm64`");
+});
