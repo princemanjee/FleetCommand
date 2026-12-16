@@ -11,7 +11,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared, shared, notify } from "herdr";
 import {
-  demo, arr, fleetctlFor, fleetctlUrgent, isLocalFleet, button, card, empty, iconEl,
+  demo, arr, planHomeFleetNow, fleetctlFor, fleetctlUrgent, isLocalFleet, button, card, empty, iconEl,
   listProjects, loadProject, liveAgent, projectBase, spacedockLabel, taskSets, taskCacheGen, selectProject, showCenter,
   OK, WARN, BAD, INFO,
 } from "./lib.js";
@@ -311,10 +311,14 @@ export function sameDecision(a, b) {
 // or sandbox (2: reached via another machine on peers, or loopback/temporary on its host): the Linux containers clone
 // the Mac's repositories, so they list the Mac's open decisions too. Neither on the PC nor on the Mac may a test
 // container own a project or a decision over a real machine.
-export function fleetRank(fleet, choices = fleetChoicesNow()) {
-  if (isLocalFleet(fleet)) return 0;
+// Task P10.SS1.SH1.T92: with the plan home known, the home's copy ranks first instead of this machine's, so the PC and
+// the Mac show the same row (its history, its answers) and an answer given on the Mac is recorded on the home.
+export function fleetRank(fleet, choices = fleetChoicesNow(), home = planHomeFleetNow()) {
+  const f = fleetName(fleet);
   const c = arr(choices).find((x) => x?.value === String(fleet));
-  return c?.via || c?.hosted ? 2 : 1;
+  if (f !== "local" && (c?.via || c?.hosted)) return 2;
+  if (home) return f === home ? 0 : 1;
+  return f === "local" ? 0 : 1;
 }
 const stampOf = (t) => { const n = t ? new Date(t).getTime() : 0; return Number.isFinite(n) ? n : 0; };
 const choiceOf = (fleet, choices) => arr(choices).find((x) => x?.value === fleetName(fleet));
@@ -335,6 +339,10 @@ export function projectOwner(ps, choices = fleetChoicesNow()) {
   const pool1 = live.length ? live : pool0;
   const present = pool1.filter((p) => !p.missing);
   const pool = present.length ? present : pool1;
+  // The plan home's copy owns the project on every machine (task P10.SS1.SH1.T92).
+  const home = planHomeFleetNow();
+  const atHome = home ? pool.find((p) => fleetName(p.fleet) === home) : undefined;
+  if (atHome) return { copy: atHome, decided: pool.length < list.length || pool.length > 1 };
   const dropped = (real.length > 0 && real.length < list.length)
     || (live.length > 0 && live.length < pool0.length)
     || (present.length > 0 && present.length < pool1.length);
@@ -354,6 +362,21 @@ export function projectOwner(ps, choices = fleetChoicesNow()) {
   for (let i = 1; i < pool.length; i++) if (cmp(pool[i], best) < 0) best = pool[i];
   return { copy: best, decided };
 }
+// Two rows in one order wherever they are read (task P10.SS1.SH1.T92): newest answer first, then the decision ids with
+// their numbers compared as numbers ("T2.D23" before "T2.D20", "T2.D100" before "T2.D99").
+const idParts = (k) => String(k ?? "").split(/(\d+)/).map((x, i) => (i % 2 ? Number(x) : x));
+export function sameOrder(a, b) {
+  const at = String(b.answer?.at ?? "").localeCompare(String(a.answer?.at ?? ""));
+  if (at) return at;
+  const pa = idParts(a.key), pb = idParts(b.key);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i] ?? "", y = pb[i] ?? "";
+    if (x === y) continue;
+    if (typeof x === "number" && typeof y === "number") return y - x;
+    return String(y) < String(x) ? -1 : 1;
+  }
+  return 0;
+}
 // How many times build() ran (task P4.SS1.SH1.T13: test/dashboard-draws.test.ts checks a redraw runs it no more).
 const BUILT = (globalThis.__fvDecBuilt ??= { n: 0 });
 export const buildCount = () => BUILT.n;
@@ -369,7 +392,9 @@ export function build(projects, sel = ALL_FLEETS) {
     else {
       if (!g.path && path) g.path = path;
       // The group is named for its owning fleet (task P10.SS1.SH1.T75: the Mac's FleetCommand read "fleet fc-debian").
-      if (g.fleet !== f && fleetRank(g.fleet, choices) === 2 && fleetRank(f, choices) < 2) { g.fleet = f; if (path) g.path = path; }
+      // With the plan home known, the home's copy names it on every machine (task P10.SS1.SH1.T92).
+      const better = fleetRank(g.fleet, choices) === 2 ? fleetRank(f, choices) < 2 : Boolean(planHomeFleetNow()) && fleetRank(f, choices) < fleetRank(g.fleet, choices);
+      if (g.fleet !== f && better) { g.fleet = f; if (path) g.path = path; }
     }
     return g;
   };
@@ -428,7 +453,9 @@ export function build(projects, sel = ALL_FLEETS) {
   // Task P10.SS1.SH1.T74: a decision whose recommended route is the generic fallback never waits on the owner.
   for (const g of groups.values()) g.items = g.items.filter((m) => m.answer || !m.routed);
   const rank = (x) => (x.answer ? 2 : x.state === "deferred" ? 1 : 0);
-  for (const g of groups.values()) g.items.sort((a, b) => rank(a) - rank(b) || Number(Boolean(a.held)) - Number(Boolean(b.held)));
+  // Then the same order on every machine (task P10.SS1.SH1.T92: each machine listed its own copy's rows first): an
+  // answered one newest answer first, else by its decision number, newest first.
+  for (const g of groups.values()) g.items.sort((a, b) => rank(a) - rank(b) || Number(Boolean(a.held)) - Number(Boolean(b.held)) || sameOrder(a, b));
   for (const p of projects ?? []) {
     if (p.loose) continue;
     const key = projectBase(p);

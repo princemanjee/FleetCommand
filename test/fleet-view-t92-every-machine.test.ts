@@ -347,3 +347,99 @@ describe("the Tasks page: every project once, named plainly, in name order", () 
     expect(kept.machines).toEqual(["prince-desktop", "local"]);
   });
 });
+
+describe("the Decisions page: the plan home's copy owns each row on every machine", () => {
+  // The two open docs decisions of 16 Dec: the PC's copy holds D23, the Mac's copy (folded, older numbering) D20 and
+  // an answer to D19 the PC's copy records as published.
+  const bearings = (pcFleet: string, macFleet: string) => ({
+    decisions: [
+      {
+        fleet: macFleet,
+        spacedock: "FleetCommand",
+        path: macPath("FleetCommand"),
+        holds: [
+          {
+            id: "P3.SS1.SH1.T2.D20",
+            prompt: "Publish the docs update?",
+            options: ["Publish", "Not now"],
+            state: "open",
+          },
+        ],
+      },
+      {
+        fleet: pcFleet,
+        spacedock: "FleetCommand",
+        path: pcPath("FleetCommand"),
+        holds: [
+          {
+            id: "P12.SS1.SH1.T2.D23",
+            prompt: "Publish the docs update?",
+            options: ["Publish", "Not now"],
+            state: "open",
+          },
+        ],
+      },
+    ],
+    answered: [],
+  });
+  const projects = (pcFleet: string, macFleet: string) => [
+    {
+      fleet: macFleet,
+      name: "FleetCommand",
+      slug: `${macFleet}/fc`,
+      path: macPath("FleetCommand"),
+      remote: "github.com/princemanjee/fleetcommand",
+      tasks: [],
+    },
+    {
+      fleet: pcFleet,
+      name: "FleetCommand",
+      slug: `${pcFleet}/fc`,
+      path: pcPath("FleetCommand"),
+      remote: "github.com/princemanjee/fleetcommand",
+      tasks: [],
+    },
+  ];
+  // biome-ignore lint/suspicious/noExplicitAny: shared state of the mod
+  const store = () => (globalThis as any).__fvStore;
+  const view = async (pcFleet: string, macFleet: string, homeFleet: string) => {
+    const mod = await load("decisions.js");
+    // biome-ignore lint/suspicious/noExplicitAny: shared state of the mod
+    const G = (globalThis as any).__fvDec3;
+    const before = store().fleet;
+    store().fleet = { val: { planHome: { fleet: homeFleet } } };
+    try {
+      G.raw = mod.bearingsToRaw(bearings(pcFleet, macFleet));
+      G.sug = {};
+      const [g] = mod.build(projects(pcFleet, macFleet));
+      return {
+        fleet: g.fleet,
+        path: g.path,
+        keys: g.items.map((x: { key: string }) => x.key),
+      };
+    } finally {
+      store().fleet = before;
+    }
+  };
+
+  test("the PC and the Mac name the PC's copy and list the rows in one order", async () => {
+    const pc = await view("local", "macstudios-mac-studio", "local");
+    const mac = await view("prince-desktop", "local", "prince-desktop");
+    expect(pc.path).toBe(pcPath("FleetCommand"));
+    expect(mac.path).toBe(pcPath("FleetCommand"));
+    expect(pc.fleet).toBe("local");
+    expect(mac.fleet).toBe("prince-desktop");
+    expect(mac.keys).toEqual(pc.keys);
+    expect(pc.keys).toEqual(["P12.SS1.SH1.T2.D23", "P3.SS1.SH1.T2.D20"]);
+  });
+
+  test("decision ids sort as numbers, newest first", async () => {
+    const { sameOrder } = await load("decisions.js");
+    const ks = ["T2.D99", "T2.D100", "T2.D20"].map((key) => ({ key }));
+    expect(ks.sort(sameOrder).map((x) => x.key)).toEqual([
+      "T2.D100",
+      "T2.D99",
+      "T2.D20",
+    ]);
+  });
+});
