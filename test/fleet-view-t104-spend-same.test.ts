@@ -66,11 +66,11 @@ const notCountedOn = (
 
 describe("T104: the Spend page names the same fleets on every machine", () => {
   it("each machine tags itself as the others do", () => {
-    const [mac, pc, rog] = machines;
-    expect(lib.machineShort("local", mac.os, mac.here)).toBe("Mac");
-    expect(lib.machineShort("local", pc.os, pc.here)).toBe("PC");
-    expect(lib.machineShort("local", rog.os, rog.here)).toBe("ROG");
-    expect(lib.machineShort(null, rog.os, rog.here)).toBe("ROG");
+    const tags = machines.map((m) => lib.machineShort("local", m.os, m.here));
+    expect(tags).toEqual(["Mac", "PC", "ROG"]);
+    expect(
+      lib.machineShort(null, "windows", ["windows", "LAPTOP-TP0NNL4L"]),
+    ).toBe("ROG");
   });
 
   it("fleet prince-desktop chosen: every machine leaves out the same fleets", () => {
