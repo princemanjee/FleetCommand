@@ -64,20 +64,33 @@ window() {
   if [ "$kind" = xrdp ]; then ensure_session || return 1; fi
   DISPLAY=$(pick_display)
   export DISPLAY
-  if ! window_open; then
+  was_open=0
+  if window_open; then
+    was_open=1
+  else
     welcomed
     say "window: opening the Herdr app"
     nohup "$app" >>"$state/window.log" 2>&1 &
   fi
-  # The app answers its own commands once the window is up.
+  # The app answers its own commands once the window is up. Bound each status call so a hung
+  # window does not wedge the loop; an already-open window that does not answer is restarted once.
   tries=0
-  until "$app" status >/dev/null 2>&1; do
+  until timeout 30 "$app" status >/dev/null 2>&1; do
     tries=$((tries + 1))
+    if [ "$was_open" -eq 1 ]; then
+      was_open=0
+      say "window: the Herdr app did not answer; restarting it"
+      pkill -u "$(id -u)" -x herdr-app >/dev/null 2>&1 || true
+      sleep 2
+      welcomed
+      nohup "$app" >>"$state/window.log" 2>&1 &
+      continue
+    fi
     [ "$tries" -ge 60 ] && { say "window: the Herdr app did not answer in 2 minutes"; return 1; }
     sleep 2
   done
-  if ! "$app" status 2>/dev/null | grep -q '"layout": *"fleet-view"'; then
-    "$app" do layout.switch --name fleet-view >/dev/null 2>&1 && say "window: FleetView layout on"
+  if ! timeout 30 "$app" status 2>/dev/null | grep -q '"layout": *"fleet-view"'; then
+    timeout 30 "$app" do layout.switch --name fleet-view >/dev/null 2>&1 && say "window: FleetView layout on"
   fi
   return 0
 }
