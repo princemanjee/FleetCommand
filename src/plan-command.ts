@@ -24,7 +24,11 @@ import {
   type Platform,
 } from "./paths.ts";
 import { runPlanDetail, runPlanMine } from "./plan-detail-cli.ts";
-import { planFromText } from "./plan-home.ts";
+import {
+  type HomePullResult,
+  planFromText,
+  pullFromHome,
+} from "./plan-home.ts";
 import {
   readPlanFrom,
   runHomeSync,
@@ -101,7 +105,15 @@ export interface PlanCommandOptions {
    * the real steps, unless FLEETCTL_NO_AUTOLAND=1 (the test preload sets it). Tests pass stand-ins.
    */
   land?: LandDeps | false;
+  /**
+   * Merges the project's plan with the plan home's before the command reads it (task P10.SS1.SH1.T97). Default:
+   * pullFromHome (src/plan-home.ts), off in tests. Tests pass a stand-in.
+   */
+  homePull?: (root: string) => Promise<HomePullResult>;
 }
+
+/** Plan verbs that never read the home's plan first: they sync, set the home, or start a plan. */
+const NO_HOME_PULL = ["sync", "home", "merge-driver", "init", "import", "fold"];
 
 /** The roles of agents' terminals; the owner's own terminals carry none of them. */
 const AGENT_ROLES = ["commander", "fighter", "captain"];
@@ -605,6 +617,14 @@ export async function runPlanCommand(
       ? ensureReaProject({ platform, home: o.home })
       : findRepoRoot(str(p, "root") ?? cwd, pathOpts);
     const so = { platform, home: o.home };
+    // Not the plan home: read the home's plan, not a copy that may lag it (task P10.SS1.SH1.T97).
+    if (!NO_HOME_PULL.includes(verb)) {
+      const pulled = await (
+        o.homePull ?? ((r) => pullFromHome(r, { env: o.env ?? process.env }))
+      )(root);
+      if (pulled.state === "timed-out" || pulled.state === "failed")
+        o.err(`fleetctl ${group}: ${pulled.line}`);
+    }
     const resolve = (file: string): string =>
       isAbsolutePath(file, { ...pathOpts, home: o.home ?? "~" })
         ? normalizePath(file, pathOpts)

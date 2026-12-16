@@ -216,6 +216,12 @@ export function planFromText(text: string): Plan {
   return stripConflicts(p);
 }
 
+/** This fleetctl as a command: bun and the source entry in a checkout, the compiled program otherwise. */
+function selfArgv(): string[] {
+  const entry = join(import.meta.dir, "cli.ts");
+  return existsSync(entry) ? [process.execPath, entry] : [process.execPath];
+}
+
 /**
  * After a plan write on a machine that is not the plan home: merge with the home soon, in a detached
  * `fleetctl plan sync --home`, one for a burst of writes. Off in tests (FLEETCTL_NO_SHARED_PLAN) and where no home
@@ -239,10 +245,7 @@ export function syncHomeSoon(root: string, o: FleetHomeOptions = {}): boolean {
     return false;
   }
   try {
-    const entry = join(import.meta.dir, "cli.ts");
-    const [program, ...lead] = existsSync(entry)
-      ? [process.execPath, entry]
-      : [process.execPath];
+    const [program, ...lead] = selfArgv();
     const kid = spawn(
       program as string,
       [...lead, "plan", "sync", "--home", "--delay", "5", "--root", root],
@@ -263,4 +266,155 @@ export function clearHomeSyncPending(root: string): void {
   } catch {
     // no silo
   }
+}
+
+// ---------------------------------------------------------------------------
+// Reads see the home's plan (task P10.SS1.SH1.T97)
+//
+// Writes went to the home, but reads never came from it: on the Mac (home prince-desktop) `fleetctl dispatch
+// P10.SS1.SH1.T96` said "plan: no such item" for a Task the PC had made, until `fleetctl sync --on prince-desktop`.
+// Now dispatch, task and plan commands on a machine that is not the home merge with the home first, under a short
+// time limit; when the home does not answer in time the command goes on with this machine's copy. The watcher does
+// the same on a timer, so the plans page and the standing order see the home's plan too.
+
+/** How long a command waits for the plan home before it reads this machine's copy. */
+export const HOME_PULL_TIMEOUT_MS = 8_000;
+/** A pull this recent is fresh enough: a burst of commands waits on the home once. */
+export const HOME_PULL_FRESH_MS = 15_000;
+/** How often the watcher refreshes each project's plan from the home. */
+export const HOME_PULL_EVERY_MS = 60_000;
+
+export interface HomePullOptions extends FleetHomeOptions {
+  env?: Record<string, string | undefined>;
+  timeoutMs?: number;
+  /** Pull even when the last pull was recent (the watcher's timer). */
+  force?: boolean;
+  /** Runs `argv` (fleetctl's own arguments) with a time limit; tests pass a fake. Default: a child fleetctl. */
+  run?: (
+    argv: string[],
+    timeoutMs: number,
+  ) => Promise<{ code: number | null; timedOut: boolean }>;
+  /** The time now in ms (tests). */
+  now?: () => number;
+}
+
+export interface HomePullResult {
+  /** skipped: nothing to pull (no home, this is the home, off, fresh); pulled; timed-out; failed. */
+  state: "skipped" | "pulled" | "timed-out" | "failed";
+  /** For a skip, why; otherwise what happened, in a line fit to show. */
+  line: string;
+}
+
+/** Where the time of this project's last pull from the home is kept. */
+export function homePullMarkPath(root: string): string {
+  return join(root, ".fleet", "home-pull-at");
+}
+
+function runSelf(
+  argv: string[],
+  timeoutMs: number,
+  env: Record<string, string | undefined>,
+): Promise<{ code: number | null; timedOut: boolean }> {
+  return new Promise((resolve) => {
+    const [program, ...lead] = selfArgv();
+    let timedOut = false;
+    let kid: ReturnType<typeof spawn>;
+    try {
+      kid = spawn(program as string, [...lead, ...argv], {
+        stdio: "ignore",
+        windowsHide: true,
+        env: { ...process.env, ...env, FLEETCTL_NO_HOME_PULL: "1" },
+      });
+    } catch {
+      resolve({ code: null, timedOut: false });
+      return;
+    }
+    const timer = setTimeout(() => {
+      timedOut = true;
+      try {
+        kid.kill();
+      } catch {
+        // gone already
+      }
+    }, timeoutMs);
+    kid.on("error", () => {
+      clearTimeout(timer);
+      resolve({ code: null, timedOut });
+    });
+    kid.on("exit", (code) => {
+      clearTimeout(timer);
+      resolve({ code, timedOut });
+    });
+  });
+}
+
+/**
+ * Before a plan read on a machine that is not the plan home: merge `root`'s plan with the home's
+ * (`fleetctl plan sync --home`), waiting at most `timeoutMs`. Never throws; when the home is away the read goes on
+ * with this machine's copy. Off in tests (FLEETCTL_NO_SHARED_PLAN), inside the sync itself (FLEETCTL_NO_HOME_PULL),
+ * where no home is set, on the home, and for a folder fleetctl has not commissioned.
+ */
+export async function pullFromHome(
+  root: string,
+  o: HomePullOptions = {},
+): Promise<HomePullResult> {
+  const env = o.env ?? process.env;
+  const skip = (line: string): HomePullResult => ({ state: "skipped", line });
+  if (
+    env.FLEETCTL_NO_SHARED_PLAN ||
+    env.FLEETCTL_NO_HOME_SYNC ||
+    env.FLEETCTL_NO_HOME_PULL
+  )
+    return skip("off");
+  const fo = o.fleetHome === undefined ? {} : { fleetHome: o.fleetHome };
+  const home = planHome(fo);
+  if (home === undefined) return skip("no plan home set");
+  if (isPlanHome(home, {}, fo)) return skip("this machine is the plan home");
+  if (!existsSync(join(root, ".fleet"))) return skip("not a fleetctl project");
+  const now = o.now ?? Date.now;
+  const mark = homePullMarkPath(root);
+  if (!o.force) {
+    try {
+      const at = Number(readFileSync(mark, "utf8"));
+      if (now() - at < HOME_PULL_FRESH_MS) return skip("pulled just now");
+    } catch {
+      // never pulled
+    }
+  }
+  try {
+    writeFileSync(mark, String(now()));
+  } catch {
+    // a read-only silo still pulls
+  }
+  const timeoutMs = o.timeoutMs ?? HOME_PULL_TIMEOUT_MS;
+  const argv = ["plan", "sync", "--home", "--root", root];
+  const r = await (o.run ?? ((a, t) => runSelf(a, t, env)))(argv, timeoutMs);
+  if (r.timedOut)
+    return {
+      state: "timed-out",
+      line: `the plan home ${home} did not answer within ${Math.round(timeoutMs / 1000)} s: using this machine's copy of the plan`,
+    };
+  if (r.code !== 0)
+    return {
+      state: "failed",
+      line: `could not reach the plan home ${home} (fleetctl plan sync --home says why): using this machine's copy of the plan`,
+    };
+  return { state: "pulled", line: `merged with ${home}'s plan` };
+}
+
+/**
+ * The Sector `fleetctl sync` uses when none is named and several are connected (task P10.SS1.SH1.T97): the plan
+ * home, when this machine is not it and the home is among them (by Sector name or host). Otherwise undefined, and
+ * sync still asks for --on.
+ */
+export function homeAmong<T extends { name: string; host?: string | null }>(
+  connected: T[],
+  home: string | undefined,
+  isHome: boolean,
+): T | undefined {
+  if (home === undefined || isHome || canon(home) === "") return undefined;
+  return (
+    connected.find((m) => canon(m.name) === canon(home)) ??
+    connected.find((m) => canon(m.host ?? "") === canon(home))
+  );
 }

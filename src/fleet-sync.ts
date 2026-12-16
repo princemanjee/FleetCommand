@@ -26,6 +26,7 @@ import { fleetctlOn, remoteProgram } from "./fleets.ts";
 import { runGitHidden } from "./git-run.ts";
 import type { HcClient } from "./herdr/client.ts";
 import type { Platform } from "./paths.ts";
+import { homeAmong, isPlanHome, planHome } from "./plan-home.ts";
 import { ensureMergeDriver } from "./plan-share.ts";
 import { type OtherSide, shareWithOther } from "./private-share.ts";
 import {
@@ -299,6 +300,16 @@ export async function findRemote(
     throw new SyncStop(
       `no sector named ${want.on} (fleetctl sector ls lists them)`,
     );
+  if (m === undefined && connected.length > 1) {
+    // Several machines: the plan home is the one this machine syncs with (task P10.SS1.SH1.T97).
+    const fo = o.fleetHome === undefined ? {} : { fleetHome: o.fleetHome };
+    const home = planHome(fo);
+    m = homeAmong(
+      connected as { name: string; host?: string | null }[],
+      home,
+      isPlanHome(home, {}, fo),
+    ) as typeof m;
+  }
   if (m === undefined) {
     if (connected.length !== 1)
       throw new SyncStop(
