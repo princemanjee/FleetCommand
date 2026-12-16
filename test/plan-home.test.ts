@@ -450,6 +450,30 @@ describe("the command line", () => {
     return { code, out: out.join("\n"), err: err.join("\n") };
   }
 
+  // Task P10.SS1.SH1.T91: FleetView's `screen fleet` asks for the plan home from the app's folder, which is no
+  // repository. It answered "not inside a git repository", so the screens saw no plan home at all.
+  test("plan home is read and set from a folder that is no repository", async () => {
+    const outside = join(base, "not-a-repo");
+    mkdirSync(outside, { recursive: true });
+    const fh = join(base, "outside-home");
+    const was = { cwd: process.cwd(), fh: process.env.FLEET_HOME };
+    process.chdir(outside);
+    process.env.FLEET_HOME = fh;
+    try {
+      const set = await run("plan", "home", "prince-desktop", "--json");
+      expect(set.err).toBe("");
+      expect(set.code).toBe(0);
+      expect(JSON.parse(set.out).home).toBe("prince-desktop");
+      const read = await run("plan", "home", "--json");
+      expect(read.code).toBe(0);
+      expect(JSON.parse(read.out).home).toBe("prince-desktop");
+    } finally {
+      process.chdir(was.cwd);
+      if (was.fh === undefined) delete process.env.FLEET_HOME;
+      else process.env.FLEET_HOME = was.fh;
+    }
+  });
+
   test("plan fold folds a plan file in; task set --machine names and clears the machine", async () => {
     const dir = gitRepo(join(base, "cli-repo"));
     commission(dir, { fleetHome: join(base, "cli-home2") });
