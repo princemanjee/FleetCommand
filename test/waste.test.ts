@@ -20,7 +20,7 @@ import {
   runWasteCommand,
   splitHeading,
 } from "../src/waste.ts";
-import { resetSharedStore } from "./herdr-mod-mock.ts";
+import { resetSharedStore, setHomes } from "./herdr-mod-mock.ts";
 
 const p = { platform: process.platform as Platform };
 
@@ -279,9 +279,14 @@ describe("Dashboard Dollars wasted tile and dialogs (P8.SS1.SH1.T68)", () => {
   let w: any;
   beforeAll(async () => {
     resetSharedStore();
+    // The tile names the machine that holds the log, this one too (task P10.SS1.SH1.T93). With no fleet name known,
+    // this machine is named by its system, so the test is the PC on every host (task P10.SS1.SH1.T106: it said
+    // "log on Mac" on the Mac).
+    setHomes({ home: "C:\\Users\\p" });
     const dir = joinPath(p, import.meta.dir, "..", "mods", "fleet-view");
     w = await import(pathToFileURL(joinPath(p, dir, "waste.js")).href);
   });
+  afterAll(() => setHomes({ home: null }));
   const rep = { ...parseWaste(SAMPLE), file: "x.md" };
 
   it("the tile shows the total, the tally and the newest", () => {

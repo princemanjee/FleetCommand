@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
+import { thisSector } from "../src/fleet-home.ts";
 import {
   antigravityIndex,
   asRecorded,
@@ -467,7 +468,9 @@ describe("recording and mining into the plan", () => {
     const json = JSON.parse(
       (await run("plan", "detail", TASK, "--root", dir, "--json")).out,
     );
-    expect(json.detail.machine).toBe("windows");
+    // The machine is the ledger's (the better witness): a dispatch with none recorded ran on the machine whose
+    // ledger holds it, this one, not the transcripts' "@windows" (task P10.SS1.SH1.T106: it failed off Windows).
+    expect(json.detail.machine).toBe(thisSector());
     const missing = await run(
       "plan",
       "mine",
