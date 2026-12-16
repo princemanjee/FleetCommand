@@ -378,6 +378,8 @@ export const MAILBOX_USAGE = [
   "       fleetctl mailbox inbox <agent> [--unread] [--json] [--root <path>]",
   "       fleetctl mailbox ack <agent> <message-id>... [--root <path>]",
   "       fleetctl mailbox view [--json] [--root <path>]",
+  "       fleetctl mailbox marks [--json]",
+  "       fleetctl mailbox mark <id>... (--done | --open | --snooze <ISO time> | --unsnooze)",
   "(the sender defaults to the FLEET_AGENT environment variable)",
 ];
 

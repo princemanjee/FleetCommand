@@ -14,19 +14,19 @@ import { readTextFile, writeTextFile, setShared, shared } from "herdr";
 import {
   fleetHome, primeFleetHome, isLocalFleet, listProjects, loadProject, liveAgent, startAgent, selectProject, showCenter, hp, toast, demo,
   agentAvatar, iconEl, iconButton, card, scrollY, clear, OK, BAD, WARN, INFO, TASK_EN, TASK_COLOR,
-  say as sayTo, taskCopies, liveHandle,
+  say as sayTo, taskCopies, liveHandle, fleetctlFor,
 } from "./lib.js";
 import { openTaskPanel } from "./taskpanel.js";
 import { relTime, hoverAction, trackHover, hovered, emptyLine, skeleton, kbd, exactTime } from "./ide.js";
 import { selectable } from "./selectable.js";
-import { loadConversation } from "./conversation.js";
+import { loadConversation, marksFleet } from "./conversation.js";
 
 const file = () => `${fleetHome()}/mailbox.json`;
 const REPORT = /^daily-/;
 const now = () => Date.now();
 const live = (snooze) => Object.fromEntries(Object.entries(snooze ?? {}).filter(([, u]) => new Date(u).getTime() > now()));
 
-async function readState() {
+async function readLocalState() {
   if (!demo()) await primeFleetHome();
   const text = await readTextFile(file()).catch(() => null);
   try {
@@ -34,10 +34,29 @@ async function readState() {
     return { text, done: o.done ?? [], notify: o.notify !== false, snooze: o.snooze && typeof o.snooze === "object" ? o.snooze : {} };
   } catch { return { text, done: [], notify: true, snooze: {} }; }
 }
+// Task P10.SS1.SH1.T91: one set of done and snoozed marks for the fleet, kept in the plan home's mailbox.json. On
+// another machine they are read and written there (`fleetctl --fleet <home> mailbox marks|mark`); the bell stays
+// this machine's. When the home cannot be reached, this machine's own file is used, as before.
+async function readState() {
+  const local = await readLocalState();
+  const home = await marksFleet().catch(() => null);
+  if (!home) return local;
+  const r = await fleetctlFor(home, ["mailbox", "marks"], { json: true }, 20000).catch(() => null);
+  const o = r?.ok && r.json && typeof r.json === "object" ? r.json : null;
+  if (!o) return local;
+  return { ...local, done: Array.isArray(o.done) ? o.done : [], snooze: o.snooze && typeof o.snooze === "object" ? o.snooze : {}, home };
+}
+// A mark made here goes to the plan home's file too (when it is another machine): true when it was kept there.
+async function markAtHome(ids, flag, until) {
+  const home = await marksFleet().catch(() => null);
+  if (!home) return true;
+  const r = await fleetctlFor(home, ["mailbox", "mark", ...ids.map(String), flag, ...(until ? [until] : [])], {}, 20000).catch(() => null);
+  return Boolean(r?.ok);
+}
 // Read-modify-write with the snapshot check writeTextFile gives us (same as clipboard.js).
 async function changeFile(fn) {
   for (let i = 0; i < 3; i++) {
-    const { text, done, notify, snooze } = await readState();
+    const { text, done, notify, snooze } = await readLocalState(); // this machine's file; the home's is marked apart
     const next = fn({ done, notify, snooze });
     const out = { done: [...next.done].slice(-3000), notify: next.notify, snooze: live(next.snooze) }; // expired snoozes dropped
     try { await writeTextFile(file(), JSON.stringify(out, null, 2), text ?? null); return true; } catch {}
@@ -207,7 +226,10 @@ function setDone(cx, it, on) {
   if (S.snoozeId === it.id) S.snoozeId = null;
   publishCount(countOpen());
   cx.notify();
-  cx.spawn(async () => { if (!(await changeDone((set) => { if (on) set.add(it.id); else set.delete(it.id); return set; }))) toast("Could not save", "The mailbox file changed; try again.", "error"); });
+  cx.spawn(async () => {
+    if (!(await changeDone((set) => { if (on) set.add(it.id); else set.delete(it.id); return set; }))) toast("Could not save", "The mailbox file changed; try again.", "error");
+    if (!(await markAtHome([it.id], on ? "--done" : "--open"))) toast("Kept on this machine only", "The plan home could not be reached, so the other machines do not see this mark.", "info");
+  });
 }
 
 // Snooze choices (Linear: an hour, tomorrow, next week; Superhuman: later today, this evening).
@@ -238,7 +260,10 @@ function setSnooze(cx, it, until) {
   publishCount(countOpen());
   if (until) toast("Snoozed", `Back ${whenLabel(until)}`, "info");
   cx.notify();
-  cx.spawn(async () => { if (!(await changeSnooze((m) => { if (until) m[it.id] = until; else delete m[it.id]; return m; }))) toast("Could not save", "The mailbox file changed; try again.", "error"); });
+  cx.spawn(async () => {
+    if (!(await changeSnooze((m) => { if (until) m[it.id] = until; else delete m[it.id]; return m; }))) toast("Could not save", "The mailbox file changed; try again.", "error");
+    if (!(await markAtHome([it.id], until ? "--snooze" : "--unsnooze", until))) toast("Kept on this machine only", "The plan home could not be reached, so the other machines do not see this snooze.", "info");
+  });
 }
 function toggleSnoozeMenu(cx, it) {
   if (isDone(it)) return;

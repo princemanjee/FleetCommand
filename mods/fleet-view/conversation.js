@@ -56,3 +56,18 @@ export async function loadConversation(slug, { fresh = false } = {}) {
   parts.sort((a, b) => (a.slug === one.send.slug ? -1 : b.slug === one.send.slug ? 1 : 0));
   return { events: mergeConversation(parts), send: one.send.slug, copies: one.copies.map((sd) => sd.slug), many: one.many, key: one.key };
 }
+
+/**
+ * The fleet (as this machine names it) whose fleet home keeps the Mailbox's done and snoozed marks: the plan home,
+ * when that is another machine; null when this machine is the home, or no home is set (its own file, as before).
+ */
+export async function marksFleet() {
+  if (demo()) return null;
+  const [f, choices] = await Promise.all([fleetData().catch(() => null), loadFleetChoices().catch(() => fleetChoicesNow())]);
+  const home = f?.planHome;
+  const want = String(home?.home ?? "").trim().toLowerCase().replace(/\.local$/, "");
+  if (!want || home?.here) return null;
+  const canon = (s) => String(s ?? "").trim().toLowerCase().replace(/\.local$/, "");
+  const c = (choices ?? []).find((x) => !x?.local && (canon(x?.value) === want || canon(x?.host) === want));
+  return c ? String(c.value) : null;
+}
