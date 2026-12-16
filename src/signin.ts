@@ -38,12 +38,13 @@ const SIGNIN_CLASSES: Record<string, SigninClass> = {
   antigravity: {
     name: "antigravity",
     steps: [
-      'In that terminal agy shows "Select login method": choose Sign in with Google.',
-      "Finish in this machine's Chrome (already signed in to Google): pick the account and allow.",
-      "When agy shows its prompt the sign-in is saved; type /quit (or close the terminal).",
+      'agy shows "Select login method": choose 1. Continue with Google (keys: hc keys <t> enter).',
+      "agy then shows a Google URL: open it in Chrome signed in as the owner, pick the account, allow.",
+      "The page shows a code: paste it into that terminal (hc send <t> <code>); it is used once.",
+      "When agy shows its prompt the sign-in is saved; type /quit.",
     ],
-    // Print mode with stdin closed: signed in, it answers and ends; not signed in, it ends at
-    // once with "not logged in and no controlling terminal" instead of waiting for a person.
+    // Print mode with stdin closed: signed in, it answers and ends; not signed in, it prints
+    // "Authentication required" and gives up after its own 60 s wait for a pasted code.
     checkArgs: (cls) => [
       "-p",
       "Reply with the single word OK.",
@@ -223,14 +224,14 @@ export async function runSigninCommand(
             address: r.address,
             started: true,
             store: storeOf(cls),
-            steps: sc.steps,
+            steps: sc.steps.map((l) => l.replaceAll("<t>", r.address)),
           }),
         );
       else {
         o.out(
           `started the ${name} sign-in in terminal ${r.address} (${terminalName}); open it in FleetView or herdr`,
         );
-        for (const s of sc.steps) o.out(`  ${s}`);
+        for (const s of sc.steps) o.out(`  ${s.replaceAll("<t>", r.address)}`);
         o.out(`Then check it: fleetctl signin ${name} --check`);
       }
       return 0;
