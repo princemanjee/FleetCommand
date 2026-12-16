@@ -10,11 +10,12 @@ import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { settings, setShared } from "herdr";
 import { view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet, spacedockLabel, fleetData, machineChip, machineShort } from "./lib.js";
-import { DEFAULT_LABELS, LEVELS, rollUpStatuses, onePlanCopies, machineCounts } from "./planmodel.js";
+import { DEFAULT_LABELS, LEVELS, rollUpStatuses, onePlanCopies, machineCounts, detailRows } from "./planmodel.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { DEMO_PROJECT } from "./demo.js";
 
 const A = (globalThis.__fvArt ??= { at: 0, busy: 0, list: [], sel: null, tab: "plan", body: {}, open: {}, converting: null });
+A.pick ??= {}; // the task or work item whose detail each tree shows (task P10.SS1.SH1.T84)
 const EVERY = 60000;
 const safe = (s) => String(s ?? "").replace(/[^A-Za-z0-9._-]/g, "");
 const where = (h) => h.machine ?? "this computer";
@@ -170,8 +171,61 @@ export function rowStatus(x) {
 }
 // "1 epic", "2 epics": a count of one takes the singular (task 162).
 export const countedLabel = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+// The palette's "plan-open:<id>" and "plan-pick:<id>" (task P10.SS1.SH1.T84): the plans page shows the plan that holds
+// the item on its Breakdown tab, with only the item's branch open down to it, and the item opened to its children;
+// "plan-pick" also shows the item's detail, as a click on its row does. A check drives the real window with them.
+export async function planGo(id, pick) {
+  if (!A.at) await loadArtifacts();
+  const want = String(id ?? "").trim();
+  const a = A.list.find((x) => arr(x.body?.tree).some((y) => y.id === want));
+  if (!a) return false;
+  const items = arr(a.body.tree);
+  const byId = new Map(items.map((x) => [x.id, x]));
+  const ns = `a:${a.key}`;
+  const open = (A.open[ns] = {});
+  for (const x of items) open[x.id] = false;
+  for (let cur = byId.get(want), hops = 0; cur && hops < 64; hops++) { open[cur.id] = true; cur = cur.parent != null ? byId.get(cur.parent) : null; }
+  if (pick) A.pick[ns] = want; else delete A.pick[ns];
+  A.sel = a.key;
+  A.tab = "tree";
+  A.wantPlan = false;
+  return true;
+}
+
+// The detail of the task or work item picked in a tree (task P10.SS1.SH1.T84): every field of planmodel.detailRows,
+// its value or "not recorded", and where the value came from.
+export function itemDetailCard(t, items, id, ns) {
+  const byId = new Map(items.map((x) => [x.id, x]));
+  const x = byId.get(id);
+  if (!x) return null;
+  const path = [];
+  for (let cur = x.parent != null ? byId.get(x.parent) : null, hops = 0; cur && hops < 64; hops++) { path.unshift(cur.title); cur = cur.parent != null ? byId.get(cur.parent) : null; }
+  const close = (_e, cx) => { delete A.pick[ns]; cx.notify(); };
+  return card(t, `mp-pt-${ns}-detail`).w(360).flex_none().p(T.pad.card).gap(T.sp.sm)
+    .child(h_flex().gap(T.sp.sm).items_start()
+      .child(v_flex().flex_1().min_w(0).gap(2)
+        .child(div().text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(path.join(" › ")))
+        .child(div().text_size(T.text.base).font_semibold().whitespace_normal().child(x.title))
+        .child(div().text_size(T.text.xs).text_color(t.muted).child(`${x.level === "item" ? "Work item" : "Task"} ${x.id} · ${rowStatus(x)[0]}`)))
+      .child(button(t, `mp-pt-${ns}-detail-close`, "Close", close, { small: true, ghost: true })))
+    .children(detailRows({ byId }, x).map((r) => v_flex().id(`mp-pt-${ns}-d-${r.key}`).gap(1)
+      .child(h_flex().gap(T.sp.sm).items_center()
+        .child(div().flex_none().text_size(T.text.xs).font_medium().text_color(t.muted).child(r.label))
+        .when(Boolean(r.source), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(r.source))))
+      .child(div().text_size(T.text.sm).text_color(r.missing ? t.dim : t.foreground).whitespace_normal().child(cardText(r)))));
+}
+// A description field longer than the card holds is cut at a word, the full text being the item's own (plan detail).
+const CARD_TEXT_MAX = 320;
+export function cardText(r) {
+  const v = String(r?.value ?? "");
+  if (!["requires", "why", "problem", "expected"].includes(r?.key) || v.length <= CARD_TEXT_MAX) return v;
+  const cut = v.slice(0, CARD_TEXT_MAX);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), CARD_TEXT_MAX - 40))}…`;
+}
+
 // Draws items (id, level, parent, title, status) as one tree with branch lines. `ns` keeps each tree's
-// open/closed rows apart. Epics and features start open; click a row to open or close its branch.
+// open/closed rows apart. Epics and features start open; click a row to open or close its branch. A Task opens to its
+// work items; clicking a Task or a work item shows its detail beside the tree (task P10.SS1.SH1.T84).
 export function planTree(t, items, ns, labels = null) {
   items = rollUpStatuses(items);
   const name = (l) => labels?.[l] || LEVEL[l]?.[0] || l;
@@ -215,8 +269,14 @@ export function planTree(t, items, ns, labels = null) {
     const [stLabel, stColor] = rowStatus(x);
     const r = roll.get(x.id) ?? { n: 0, d: 0 };
     const has = c.length > 0;
+    const pickable = x.level === "task" || x.level === "item";
     return h_flex().id(`mp-pt-${ns}-${x.id}`).h(T.h.rowDense).px(T.sp.md).gap(T.sp.sm).items_center().rounded(T.r.ctrl)
-      .hover((s) => s.bg(t.hover)).when(has, (el) => el.cursor_pointer().on_click((_e, cx) => { open[x.id] = !isOpen(x); cx.notify(); }))
+      .when(A.pick[ns] === x.id, (el) => el.bg(t.selected ?? t.hover))
+      .hover((s) => s.bg(t.hover)).when(has || pickable, (el) => el.cursor_pointer().on_click((_e, cx) => {
+        if (has) open[x.id] = !isOpen(x);
+        if (pickable) A.pick[ns] = x.id;
+        cx.notify();
+      }))
       .when(Boolean(lead), (el) => el.child(div().flex_none().font_family("JetBrains Mono").text_size(T.text.sm).text_color(t.dim).child(lead)))
       .child(div().flex_none().w(T.icon.row).child(has ? iconEl(isOpen(x) ? "chevron-down" : "chevron-right", t.muted, T.icon.row) : div()))
       .child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${color}22`).text_size(T.text.xs).font_medium().text_color(color).child(label))
@@ -225,7 +285,8 @@ export function planTree(t, items, ns, labels = null) {
         .text_color(x.level === "item" ? t.muted : t.foreground).child(x.title))
       // The machine the Task or work item is assigned to (task P10.SS1.SH1.T83).
       .when(Boolean(x.machine) && (x.level === "task" || x.level === "item"), (el) => el.child(machineChip(t, x.machine)))
-      .when(has && x.level !== "task", (el) => el.child(div().flex_none().w(60).child(meter(t, r.n ? (100 * r.d) / r.n : 0, OK))))
+      // With a detail open beside the tree the progress columns give the titles their room (task P10.SS1.SH1.T84).
+      .when(has && x.level !== "task" && !A.pick[ns], (el) => el.child(div().flex_none().w(60).child(meter(t, r.n ? (100 * r.d) / r.n : 0, OK))))
       .when(has && x.level !== "task", (el) => el.child(div().flex_none().w(52).text_size(T.text.xs).text_color(t.dim).child(`${r.d}/${r.n}`)))
       .child(h_flex().flex_none().w(92).gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(stColor)
         .child(div().size(T.dot).rounded_full().bg(stColor)).child(stLabel));
@@ -238,7 +299,9 @@ export function planTree(t, items, ns, labels = null) {
       .children(Object.keys(LEVEL).filter((l) => totals[l] && l !== "epic").map((l) => button(t, `mp-pt-${ns}-to-${l}`, `Show ${plural(l)}`, toLevel(l), { small: true, ghost: true })))
       .child(button(t, `mp-pt-${ns}-exp`, "Expand all", setAll(true), { small: true, ghost: true }))
       .child(button(t, `mp-pt-${ns}-col`, "Collapse all", setAll(false), { small: true, ghost: true })))
-    .child(card(t, `mp-pt-${ns}`).py(T.sp.sm).px(T.sp.xs).children(rows.map(row)));
+    .child(h_flex().gap(T.sp.md).items_start()
+      .child(card(t, `mp-pt-${ns}`).flex_1().min_w(A.pick[ns] ? 380 : 0).py(T.sp.sm).px(T.sp.xs).children(rows.map(row)))
+      .when(Boolean(A.pick[ns]), (el) => { const d = itemDetailCard(t, items, A.pick[ns], ns); return d ? el.child(d) : el; }));
 }
 
 // ------------------------------------------------------------ the plan as a map

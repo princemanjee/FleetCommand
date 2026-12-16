@@ -23,6 +23,7 @@ import {
   normalizePath,
   type Platform,
 } from "./paths.ts";
+import { runPlanDetail, runPlanMine } from "./plan-detail-cli.ts";
 import { planFromText } from "./plan-home.ts";
 import { readPlanFrom, runHomeSync, runPlanHome } from "./plan-home-cli.ts";
 import type { PlanConflict } from "./plan-merge.ts";
@@ -38,6 +39,7 @@ import {
   article,
   assignItem,
   childrenOf,
+  closeItemsUnderDone,
   findItem,
   findRepoRoot,
   foldIntoPlan,
@@ -245,6 +247,9 @@ const VALUE_FLAGS: Record<string, string[]> = {
   "merge-driver": [],
   home: [],
   fold: ["from"],
+  detail: [],
+  mine: ["task", "ledger", "transcripts"],
+  "close-items": [],
 };
 const BOOL_FLAGS: Record<string, string[]> = {
   add: ["adhoc"],
@@ -257,6 +262,9 @@ const BOOL_FLAGS: Record<string, string[]> = {
   conflicts: ["json"],
   home: ["clear", "json"],
   fold: ["json"],
+  detail: ["json"],
+  mine: ["json", "dry-run"],
+  "close-items": ["json", "dry-run"],
 };
 
 export const PLAN_USAGE = [
@@ -281,6 +289,9 @@ export const PLAN_USAGE = [
   "       fleetctl plan home [<sector> | --clear] [--json]   (the machine that holds every project's one plan; another machine's plan changes go there)",
   "       fleetctl plan sync --home [--json]   (merge this machine's copy of the plan with the plan home's now; the first time, fold it in)",
   "       fleetctl plan fold [<file>] --from <machine> [--json]   (on the plan home: fold another machine's copy of this project's plan, or a plan file, into the one plan; joins and moves are listed in plan conflicts; running it again changes nothing)",
+  "       fleetctl plan detail <id> [--json]   (what the plans page's detail view shows for a task or work item: machine, agent, inference tool, models, tools, worktree, times, tests, tokens, each with where it came from)",
+  "       fleetctl plan mine [--task <id>] [--ledger <file[@machine],...>] [--transcripts <dir[@machine],...>] [--dry-run] [--json]   (fill the missing detail of work done before recording began from the ledger and the agents' chat transcripts; a recorded value is never replaced)",
+  "       fleetctl plan close-items [--dry-run] [--json]   (one shot, safe to run again: every open work item under a done Task is set done; a Task set done closes its work items itself)",
   "       fleetctl plan conflicts [--json] [--clear <n,n,...|all>]   (what merging two machines' plans settled by rule, for the First Mate; --clear removes the ones dealt with)",
   "       fleetctl plan merge-driver <base> <ours> <theirs>   (git runs it to merge two copies of .fleet-plan/plan.json)",
   "       every command also takes --root <path> (default: the current folder's repository)",
@@ -536,6 +547,8 @@ export async function runPlanCommand(
               "merge-driver",
               "home",
               "fold",
+              "mine",
+              "close-items",
             ].includes(v),
         );
   if (verb === undefined || !allowed.includes(verb)) {
@@ -598,6 +611,51 @@ export async function runPlanCommand(
             json: p.flags.get("json") === true,
           },
           { out: o.out, err: o.err, env: o.env },
+        );
+      }
+      case "detail": {
+        expectPositional(p, verb, 1);
+        return runPlanDetail(
+          root,
+          p.positional[0] as string,
+          p.flags.get("json") === true,
+          so,
+          { out: o.out },
+        );
+      }
+      case "close-items": {
+        expectPositional(p, verb, 0);
+        const dry = p.flags.get("dry-run") === true;
+        const closed = await updatePlan(root, so, (cur) => {
+          if (cur === undefined)
+            throw new PlanError("no plan in this repository yet");
+          const r = closeItemsUnderDone(cur, new Date().toISOString());
+          return {
+            plan: r.closed.length && !dry ? r.plan : undefined,
+            result: r.closed,
+          };
+        });
+        if (p.flags.get("json") === true)
+          o.out(JSON.stringify({ dryRun: dry, closed }));
+        else
+          o.out(
+            `${dry ? "would close" : "closed"} ${closed.length} work item${closed.length === 1 ? "" : "s"} under done Tasks${closed.length ? `: ${closed.slice(0, 20).join(", ")}${closed.length > 20 ? ", …" : ""}` : ""}`,
+          );
+        return 0;
+      }
+      case "mine": {
+        expectPositional(p, verb, 0);
+        return await runPlanMine(
+          root,
+          {
+            task: str(p, "task"),
+            ledger: str(p, "ledger"),
+            transcripts: str(p, "transcripts"),
+            dryRun: p.flags.get("dry-run") === true,
+            json: p.flags.get("json") === true,
+          },
+          so,
+          { out: o.out },
         );
       }
       case "fold": {

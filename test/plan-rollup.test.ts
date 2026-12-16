@@ -62,7 +62,8 @@ const want: Record<string, string> = {
   "P3.SS1": "done",
   "P3.SS1.SH1": "done",
   P4: "blocked",
-  "P1.SS1.SH1.T2.TG1": "backlog",
+  // Task P10.SS1.SH1.T84: a work item under a done Task reads done.
+  "P1.SS1.SH1.T2.TG1": "done",
   "P2.SS1.SH1.T2": "todo",
 };
 
