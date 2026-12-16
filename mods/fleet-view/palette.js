@@ -321,7 +321,7 @@ export class Palette {
       const full = await loadProject(p.slug);
       for (const a of (full?.agents ?? p.agents ?? []).filter((x) => !isWatcher(x))) {
         const live = liveAgent(p, a.name);
-        out.push({ id: `a:${p.slug}:${a.name}`, group: "Agents", title: a.name, sub: on(p.loose ? "loose agent" : p.name), words: a.role ?? "", agent: { name: a.name, live },
+        out.push({ id: `a:${p.slug}:${a.name}`, group: "Agents", title: a.name, sub: on(p.loose ? "loose agent" : p.name), words: a.role ?? "", agent: { name: a.name, slug: p.slug, live },
           ref: p.loose ? { kind: "loose", slug: p.slug, label: a.name } : { kind: "agent", slug: p.slug, name: a.name },
           go: () => { selectProject(p.slug, p.loose ? "overview" : "agents"); if (!p.loose) setShared("mp.openAgent", { slug: p.slug, name: a.name, at: Date.now() }); showCenter("mp-view"); } });
         const own = isEngineProject(p);
@@ -450,7 +450,7 @@ export class Palette {
 
   lead(t, e) {
     if (e.agent) {
-      const waiting = e.agent.live?.status === "blocked" || (shared("mp.waiting") ?? []).some((w) => w.name === e.agent.name);
+      const waiting = e.agent.live?.status === "blocked" || (shared("mp.waiting") ?? []).some((w) => w.name === e.agent.name && (e.agent.slug == null || w.slug == null || w.slug === e.agent.slug));
       return h_flex().relative().flex_none().size(18).rounded_full().items_center().justify_center().bg(e.agent.live ? colorFor(`agent:${e.agent.name}`) : "#3a3f47")
         .map(waitRing(18, waiting)).child(iconEl("bot", "#ffffff", 10));
     }
