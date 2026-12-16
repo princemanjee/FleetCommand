@@ -1086,7 +1086,7 @@ fleetctl bug show B1 --project wipEout
 <p>Run from the repository, with <code>main</code> checked out and nothing uncommitted:</p>
 <pre><code class="language-sh">fleetctl sync
 </code></pre>
-<p><code>fleetctl sync</code> fetches the other machine's <code>main</code> over ssh and origin's <code>main</code>, fast-forwards this <code>main</code> to whichever holds the other two, pushes origin, fast-forwards the other machine's <code>main</code>, and runs <code>bun run upgrade</code> on both. When the three have moved apart it stops before changing anything and names the pair. <code>--on &lt;machine&gt;</code> picks the machine when more than one is connected; <code>--no-upgrade</code> skips the upgrade.</p>
+<p><code>fleetctl sync</code> fetches the other machine's <code>main</code> over ssh and origin's <code>main</code>, fast-forwards this <code>main</code> to whichever holds the other two, pushes origin, fast-forwards the other machine's <code>main</code>, and, in the FleetCommand repository only, runs <code>bun run upgrade</code> on both. When the three have moved apart it stops before changing anything and names the pair. <code>--on &lt;machine&gt;</code> picks the machine when more than one is connected; <code>--no-upgrade</code> skips the upgrade.</p>
 <section class="platform" data-platform="mac">
 <h3 id="on-a-mac-11"><a href="#on-a-mac-11">On a Mac</a></h3>
 <ul>
