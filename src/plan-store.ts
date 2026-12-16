@@ -927,6 +927,9 @@ export async function foldIntoPlan(
     const problems = validatePlan(plain);
     if (problems.length > 0)
       throw new PlanError("the folded plan would be invalid", problems);
+    // A run that changes nothing (the same plan folded again) writes nothing.
+    if (res.added.length === 0 && plain.items.length === current.items.length)
+      return res;
     writeAtomic(file, serializePlan(plain));
     if (sharingOn(r)) writeShared(r, plain, conflicts ?? []);
     return res;
