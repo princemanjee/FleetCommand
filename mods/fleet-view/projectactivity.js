@@ -11,7 +11,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, Popover, v_virtual_list, Scrollbar } from "gpui-base";
 import { cardHead, emptyLine, kbd } from "./ide.js";
 import { setShared } from "herdr";
-import { iconEl, card, clear, fmtTime, colorFor, openTab, agentAvatar, liveAgent, liveIndex, BAD, OK, popFocus, restoreFocus, agentMachine, machineShort } from "./lib.js";
+import { iconEl, card, clear, fmtTime, colorFor, openTab, agentAvatar, liveAgent, liveIndex, BAD, OK, popFocus, restoreFocus, agentMachine, agentTags, machineShort } from "./lib.js";
 import { actItems, dayOf, activityError } from "./activity.js";
 import { KIND, FILTERS, matches, dayLabel, hpItems, fmtDur, buildRuns, runRow } from "./activityview.js";
 import { openTaskPanel } from "./taskpanel.js";
@@ -49,7 +49,7 @@ export function projectRuns(ws, p, agent) {
   for (const [i, x] of (p.agents ?? []).entries()) if (!order.has(x.name)) order.set(x.name, [i, x]);
   const agentOf = (r) => { let best; for (const n of names(r)) { const o = order.get(n); if (o && (!best || o[0] < best[0])) best = o; } return best?.[1]; };
   const liveOf = (r) => names(r).reduce((f, n) => f ?? live(n) ?? null, null);
-  const runs = buildRuns(projectItems(ws, p), p, live).map((r) => { const a = agentOf(r), l = liveOf(r); return { ...r, mach: agentMachine(p, a, l, ix), machOn: r.a && r.a !== "ty" && (Boolean(a) || Boolean(l)) }; });
+  const runs = buildRuns(projectItems(ws, p), p, live).map((r) => { const a = agentOf(r), l = liveOf(r); return { ...r, mach: agentMachine(p, a, l, ix), machOn: r.a && r.a !== "ty" && (Boolean(a) || Boolean(l)), tags: r.a && r.a !== "ty" ? agentTags(a, l) : null }; });
   return agent ? runs.filter((r) => names(r).some((n) => n.toLowerCase() === String(agent).toLowerCase())) : runs;
 }
 // Expanded runs (ids) live on the Workspace.

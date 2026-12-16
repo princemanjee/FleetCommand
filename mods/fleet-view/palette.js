@@ -143,6 +143,13 @@ export function runCommand(c) {
     import("./mailbox.js").then((m) => { if (!m.openMailboxItem(mo[1])) toast("Not in the Mailbox", mo[1].trim(), "warning"); openMailbox(); showCenter("mp-view"); });
     return;
   }
+  // "peek:<address>" opens the look-only terminal peek for that address, as clicking a remote agent does (task P10.SS1.SH1.T72).
+  const pk = /^peek[:=](.+)$/.exec(String(c));
+  if (pk) {
+    const addr = pk[1].trim();
+    import("./termpeek.js").then((m) => m.openTermPeek(addr, null));
+    return;
+  }
   // "chat-pick:<agent>" shows only that agent's conversation in the chat column, as clicking its name there does
   // ("chat-pick:all" shows everyone again), so a check can drive the real window (task P4.SS1.SH1.T15).
   const cp = /^chat-pick[:=](.+)$/.exec(String(c));

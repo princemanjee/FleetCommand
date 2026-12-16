@@ -1576,6 +1576,7 @@ export function toolName(app) {
   if (/claude/.test(a)) return "Claude Code";
   if (/antigravity|^agy$/.test(a)) return "Antigravity";
   if (/codex/.test(a)) return "Codex";
+  if (/opencode/.test(a)) return "OpenCode";
   if (/gemini/.test(a)) return "Gemini";
   if (SHELL_RE.test(a)) return "shell";
   return String(app);
@@ -2682,7 +2683,7 @@ function knownMachine(name) {
 // What this computer calls itself (`sector here`): its set name and its host name.
 const hereNames = () => { const h = HERE.m ?? ST.fleet?.val?.here; return [h?.name, h?.host]; };
 export function machineShort(m, os = hostOs(), here = hereNames()) {
-  if (!m) return here.map(knownMachine).find(Boolean) ?? thisMachineShort(os);
+  if (!m || isLocalFleet(m)) return here.map(knownMachine).find(Boolean) ?? thisMachineShort(os);
   return knownMachine(m) ?? (/mac/i.test(m) ? "Mac" : String(m).split(/[-_.]/)[0]);
 }
 export function machineChip(t, m, size = 10) {
@@ -2695,7 +2696,7 @@ export function machineChip(t, m, size = 10) {
 export function modelName(id) {
   const raw = String(id ?? "").trim();
   if (!raw) return "";
-  if (/(^|\/)(omlx|ollama|lmstudio|local)\//i.test(raw)) return raw.split("/").pop();
+  if (/(^|\/)(omlx|ollama|lmstudio|local|fleet_local|omniroute)\//i.test(raw)) return raw.split("/").pop();
   const s = raw.split("/").pop().replace(/\[[^\]]*\]$/, "").replace(/-\d{8}$/, "").replace(/-(minimal|low|medium|high|xhigh|max|thinking)$/i, "");
   const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
   const claude = /^(?:claude-)?(opus|sonnet|haiku|fable)(?:-(\d+(?:[-.]\d+)?))?$/i.exec(s);
@@ -2712,12 +2713,13 @@ const HARNESS_TAGS = {
 // The harness and model of an agent: { harness, short, color, model, route }; null for a terminal that is no agent
 // harness. `rec` is a terminal record or agent row: { harness | class | app, model, route }.
 export function harnessTags(rec) {
-  const key = [rec?.harness, rec?.class, rec?.app].map((x) => String(x ?? "").toLowerCase()).find((x) => HARNESS_TAGS[x]);
+  const norm = (x) => String(x ?? "").trim().toLowerCase().replace(/^.*[\\/]/, "").replace(/\.(exe|cmd|bat)$/i, "");
+  const key = [rec?.harness, rec?.class, rec?.app].map(norm).find((x) => HARNESS_TAGS[x]);
   if (!key) return null;
   let [harness, short, color] = HARNESS_TAGS[key];
   const id = String(rec?.model ?? "");
-  if (rec?.route === "local") { harness += " · local"; short += " local"; }
-  else if (rec?.route === "starfleet" || /^starfleet\//.test(id)) { harness += " · OmniRoute"; short += " OmniRoute"; }
+  if (rec?.route === "local" || /^fleet_local\//i.test(id)) { harness += " · local"; short += " local"; }
+  else if (rec?.route === "starfleet" || /^(starfleet|omniroute)\//i.test(id)) { harness += " · OmniRoute"; short += " OmniRoute"; }
   return { harness, short, color, model: modelName(id) || "default model", id };
 }
 const BY_ADDRESS = new WeakMap();
@@ -2731,7 +2733,7 @@ function terminalRecord(address) {
 }
 export function agentTags(a, live) {
   const rec = terminalRecord(live?.address ?? a?.address ?? a?.term?.address) ?? a?.term;
-  if (rec) return harnessTags({ harness: rec.harness ?? a?.class ?? rec.app, model: rec.model, route: rec.route });
+  if (rec) return harnessTags({ harness: rec.harness ?? a?.class ?? rec.app, model: rec.model ?? a?.model, route: rec.route ?? a?.route });
   if (a) return harnessTags({ class: a.class, app: a.herdr ? a.app : null, model: a.model, route: a.route });
   return harnessTags({ app: live?.app });
 }

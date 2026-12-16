@@ -4,7 +4,7 @@ import { cardHead as cardHeader } from "./ide.js";
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { iconEl, card, empty, clear, fmtTok, fmtTime, colorFor, BAD, OK, WARN, INFO, machineChip } from "./lib.js";
+import { iconEl, card, empty, clear, fmtTok, fmtTime, colorFor, BAD, OK, WARN, INFO, machineChip, tagChips } from "./lib.js";
 import { actItems, actTokens, actSession, dayOf, activityError } from "./activity.js";
 
 // kind -> [icon, color, name]
@@ -164,7 +164,7 @@ export function runRow(t, r, opts) {
         .child(div().flex_none().w(40).text_right().text_size(T.text.xs).text_color(t.dim).child(fmtTime(r.last))))
       .child(h_flex().min_w(0).gap(T.sp.sm).items_center().text_size(T.text.xs)
         .when(showAgent, (e) => e.child(h_flex().flex_none().gap(T.sp.xs).items_center()
-          .child(div().size(T.dot).rounded_full().bg(colorFor(`agent:${r.a}`))).child(div().text_color(t.muted).child(r.a)).when(Boolean(r.machOn), (e) => e.child(machineChip(t, r.mach)))).child(div().text_color(t.dim).child("·")))
+          .child(div().size(T.dot).rounded_full().bg(colorFor(`agent:${r.a}`))).child(div().text_color(t.muted).child(r.a)).when(Boolean(r.machOn), (e) => e.child(machineChip(t, r.mach))).when(Boolean(r.tags), (e) => e.child(tagChips(t, r.tags, { compact: true })))).child(div().text_color(t.dim).child("·")))
         .child(div().flex_none().text_color(oColor ?? t.muted).child(oLabel))
         .when(Boolean(r.lastMsg), (e) => e.child(div().text_color(t.dim).child("·")).child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(String(r.lastMsg))))))
     .child(div().flex_none().mt(2).child(iconEl(open ? "chevron-down" : "chevron-right", t.dim, 12)));

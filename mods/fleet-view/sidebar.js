@@ -486,10 +486,12 @@ export class Sidebar {
         if (!open) continue;
         for (const a of ag) {
           const name = herdrLabel(a);
+          const mach = agentMachine(null, null, a);
+          const tags = agentTags(null, { ...a, app: a.app ?? a.program?.name });
           rows.push({ key: `agh:${a.address}`, parent: key, level: 2, label: name, sec, exp: null, sel: Boolean(a.focused), ref: null,
             icon: () => this.agentIcon(t, name, a),
             open: () => { run("agent.focus", { terminal: a.address }); showCenter("mp-terms"); },
-            right: { dot: dotOf(a), tip: `${name} · ${s}${a.program?.name ? ` · ${a.program.name}` : ""} · ${a.status ?? "idle"}` } });
+            right: { dot: dotOf(a), mach, machOn: true, tags, tip: `${name} · ${s}${a.program?.name ? ` · ${a.program.name}` : ""} · ${a.status ?? "idle"} · on ${mach ?? "this computer"}` } });
         }
       }
     }
