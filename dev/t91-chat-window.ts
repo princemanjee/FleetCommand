@@ -138,8 +138,13 @@ try {
     JSON.stringify({ state: "windowed", bounds }),
   );
   if (process.platform === "win32") {
+    // PowerShell 7 where it is installed, else the Windows PowerShell every Windows has (the ROG has no pwsh).
+    const shell =
+      spawnSync("pwsh", ["-NoProfile", "-Command", "exit 0"]).status === 0
+        ? "pwsh"
+        : "powershell";
     const r = spawnSync(
-      "pwsh",
+      shell,
       [
         "-NoProfile",
         "-File",
@@ -150,7 +155,8 @@ try {
       ],
       { env, encoding: "utf8", windowsHide: true },
     );
-    if (r.status !== 0) throw new Error(`hidden desktop: ${r.stderr}`);
+    if (r.status !== 0)
+      throw new Error(`hidden desktop: ${r.error?.message ?? r.stderr}`);
     pid = Number(r.stdout.trim());
     say(`window pid ${pid} on the hidden desktop ${desk}`);
   } else if (process.platform === "darwin") {
