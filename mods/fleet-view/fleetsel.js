@@ -11,17 +11,47 @@ import { fleetData, fleetctlFor, isLocalFleet, demo, arr, OK, BAD, sessionFleet,
 
 export const ALL = "all";
 
+// Task P10.SS1.SH1.T68: identify hosted containers (loopback, --via, temporary or relayed) and canonical host
+// names across both `fleet ls` and `sector ls`, so the host machine (the Mac) and every peer agree on which
+// members are test containers and which real machine owns a shared project.
+const canonHost = (s) => String(s ?? "").trim().toLowerCase().replace(/\.local$/, "");
+const targetHost = (target) => {
+  let t = String(target ?? "").trim().replace(/^ssh:\/\//i, "");
+  const at = t.lastIndexOf("@");
+  if (at >= 0) t = t.slice(at + 1);
+  if (t.startsWith("[")) return t.slice(1, t.indexOf("]") < 0 ? undefined : t.indexOf("]")).toLowerCase();
+  const colons = t.split(":").length - 1;
+  if (colons === 1) t = t.slice(0, t.indexOf(":"));
+  return t.toLowerCase();
+};
+export const isLoopbackTarget = (target) => {
+  const h = targetHost(target);
+  return h === "localhost" || h === "::1" || h === "0:0:0:0:0:0:0:1" || /^127\.\d+\.\d+\.\d+$/.test(h);
+};
+const sectorMeta = (name, sectors) => {
+  const k = String(name ?? "");
+  const m = arr(sectors?.machines).find((x) => x?.name === k);
+  const mb = arr(sectors?.members).find((x) => x?.name === k);
+  return {
+    hosted: Boolean(m?.temporary || m?.via || isLoopbackTarget(m?.target) || mb?.how === "through" || isLoopbackTarget(mb?.target)),
+    host: canonHost(m?.host ?? (mb?.how === "this_machine" ? mb.name : "") ?? ""),
+  };
+};
+
 /** The entries of the selector from `fleetctl fleet ls --json`: this fleet, each other fleet, then all fleets. */
-export function fleetChoices(json) {
+export function fleetChoices(json, sectors = null, here = null) {
   const raw = arr(json?.fleets);
   const out = [];
   const seen = new Set();
+  const localHost = canonHost(here?.host ?? here?.name ?? arr(sectors?.members).find((x) => x?.how === "this_machine")?.name ?? "");
+  const hasMeta = Boolean(sectors || here);
   const add = (name, f, reason) => {
     const local = Boolean(f?.local) || name === "local";
     const key = local ? "local" : String(name);
     if (seen.has(key)) return;
     seen.add(key);
     const reachable = reason === undefined && f?.reachable !== false && f?.compatible !== false;
+    const sec = local ? { hosted: false, host: localHost } : sectorMeta(key, sectors);
     out.push({
       value: key,
       label: local ? "This fleet" : String(name),
@@ -29,16 +59,20 @@ export function fleetChoices(json) {
       // The machine this fleet is reached through (`fleet ls` marks a container behind the Mac so; bug B47). Its
       // spacedocks are clones of that machine's, so a decision both list belongs to that machine (task P10.SS1.SH1.T75).
       via: f?.via ? String(f.via) : "",
+      // Hosted container/sandbox (relayed via another machine, or loopback/temporary on its host; task P10.SS1.SH1.T68).
+      hosted: !local && Boolean(f?.hosted || f?.via || sec.hosted),
+      // Canonical host name (lower case, without .local) when known from `here`/`sectors`.
+      host: sec.host || (!local && hasMeta ? canonHost(key) : ""),
       reachable,
       reason: reachable ? "" : String(reason ?? f?.reason ?? f?.error ?? (f?.compatible === false ? "a different fleetctl version" : "no answer")),
     });
   };
   for (const f of raw) if (f && typeof f === "object" && f.name) add(String(f.name), f);
-  for (const u of arr(json?.unreachable)) if (u?.name) add(String(u.name), u.via ? { via: u.via } : null, u.reason ?? "no reason given");
-  if (!seen.has("local")) out.unshift({ value: "local", label: "This fleet", local: true, via: "", reachable: true, reason: "" });
+  for (const u of arr(json?.unreachable)) if (u?.name) add(String(u.name), { ...(u.via ? { via: u.via } : {}), ...(u.hosted ? { hosted: true } : {}) }, u.reason ?? "no reason given");
+  if (!seen.has("local")) out.unshift({ value: "local", label: "This fleet", local: true, via: "", hosted: false, host: localHost, reachable: true, reason: "" });
   const mine = out.filter((c) => c.local);
   const others = out.filter((c) => !c.local).sort((a, b) => a.value.localeCompare(b.value));
-  return [...mine, ...others, { value: ALL, label: "All fleets", local: false, via: "", reachable: true, reason: "", all: true }];
+  return [...mine, ...others, { value: ALL, label: "All fleets", local: false, via: "", hosted: false, host: "", reachable: true, reason: "", all: true }];
 }
 
 /** The fleets a panel reads for the selection: one name, or every reachable fleet for "all" (the default). */
@@ -162,7 +196,7 @@ export async function loadFleetChoices(force = false) {
   L.flight = (async () => {
     try {
       const f = await fleetData(); // the fleet-wide refresh lists the fleets (plan task 157)
-      L.choices = fleetChoices(f?.fleets ?? null);
+      L.choices = fleetChoices(f?.fleets ?? null, f?.sectors ?? null, f?.here ?? null);
     } catch {} finally { L.busy = 0; L.at = Date.now(); }
     return L.choices;
   })();
@@ -182,13 +216,21 @@ export async function readSelected(selection, positional, options = {}, timeout 
 
 /** Each selected fleet's `bearings --json`, from the fleet-wide refresh (plan task 157): [{ fleet, ok, json, err }]. */
 export async function selectedBearings(selection, fresh = false) {
-  const choices = await loadFleetChoices();
+  // Derive choices and groups from the same fleetData answer so a machine that went offline (ROG) is marked
+  // unreachable in lock-step and never raises a spurious "not listed" read error (task P10.SS1.SH1.T68).
+  const data = await fleetData({ fresh });
+  if (data?.fleets) {
+    L.choices = fleetChoices(data.fleets, data.sectors ?? null, data.here ?? null);
+    L.at = Date.now();
+  }
+  const choices = data?.fleets ? L.choices : await loadFleetChoices();
   const names = targetFleets(selection, choices);
-  const groups = arr((await fleetData({ fresh }))?.groups);
+  const groups = arr(data?.groups);
   return names.map((fleet) => {
     const g = groups.find((x) => (isLocalFleet(x?.fleet) ? "local" : String(x?.fleet)) === (isLocalFleet(fleet) ? "local" : String(fleet)));
     const json = g?.bearings ?? null;
-    return { fleet, ok: Boolean(json), json, err: json ? "" : g ? "no answer" : "not listed" };
+    const c = choices.find((x) => x.value === fleet);
+    return { fleet, ok: Boolean(json), json, err: json ? "" : c && !c.reachable ? c.reason || "unreachable" : g ? "no answer" : "not listed" };
   });
 }
 
