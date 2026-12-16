@@ -273,6 +273,7 @@ describe("the landing queue", () => {
       landed: ["T1", "T2", "T3"],
       stuck: [],
       catchingUp: [],
+      passed: [],
     });
     expect(order).toEqual(["T1", "T2", "T3"]);
     for (const t of ["T1", "T2", "T3"]) {
