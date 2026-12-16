@@ -73,7 +73,7 @@ Its checklist also names how to let other machines reach this one (start the SSH
 
 Without `sudo`, have the desktop libraries installed first (or run the line as root): every other step installs into your home folder. `fleetctl` goes to `~/.local/bin/fleetctl`; add `~/.local/bin` to your `PATH`, as the checklist says. To update later, run the same line again: it pulls the clone at `~/Documents/GitHub/FleetCommand`, builds it and installs the new `fleetctl`.
 
-To install a Linux release by hand instead (from 0.10.2): from the Releases page, download `fleetctl-linux-x64.tar.gz` (Intel and AMD machines) or `fleetctl-linux-arm64.tar.gz` (ARM machines; `uname -m` prints `aarch64`) and `SHA256SUMS` into one folder. Have herdr-core installed first (`curl -fsSL https://releases.herdr.dev/core/install.sh | sh`), since `fleetctl` runs on it. Then, with `x64` or `arm64` in place of `<arch>`:
+To install a Linux release by hand instead (from 0.10.2): from the Releases page, download `fleetctl-linux-x64.tar.gz` (Intel and AMD machines) or `fleetctl-linux-arm64.tar.gz` (ARM machines; `uname -m` prints `aarch64`) and `SHA256SUMS` into one folder. Install herdr-core first (`curl -fsSL https://releases.herdr.dev/core/install.sh | sh`), since `fleetctl` runs on it, and the Herdr app with its desktop libraries (`curl -fsSL https://releases.herdr.dev/app/install.sh | sh`; the libraries are listed above), since FleetView runs in it. Without the app, `upgrade` places `fleetctl`, prints `no herdr-app program` and skips FleetView; run `fleetctl install ui` once the app is installed. Then, with `x64` or `arm64` in place of `<arch>`:
 
 ```sh
 grep " fleetctl-linux-<arch>.tar.gz$" SHA256SUMS | sha256sum -c -
