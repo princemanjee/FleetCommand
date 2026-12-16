@@ -4,6 +4,12 @@ What changed in each FleetCommand release. The newest release comes first.
 
 ## Unreleased
 
+## 0.10.2 - 2026-12-16
+
+Builds for Windows x64, macOS arm64 (Apple silicon), Linux x64 and Linux arm64. Each archive holds `fleetctl` and the FleetView package (layouts, mods, themes, insignia); install steps are in the Installation Guide (`docs/manuals/installation/README.md`).
+
+- `bun run release:stage` builds, packs, checksums and writes the release notes and a draft release text (`dist/release-draft.md`) from any branch, and stops before the tag: nothing is tagged, pushed or published (task P10.SS1.SH1.T94). `bun run release:publish` stays the owner's step.
+- `bun run version:plan` reads the whole plan again (task P10.SS1.SH1.T94). On 16 Dec `fleetctl plan list --json` printed 2 MB, past the 1 MB a child's output was cut at, and the count failed; the limit is now 256 MB. Check: `bun test test/version-from-plan.test.ts`.
 - A Commander sees its messages from inside its berth (task P10.SS1.SH1.T88). On 16 Dec `fleetctl inbox list` in a berth said "no messages" while the messages waited in the spacedock's ledger: this repository tracks screenshots under `.fleet/`, so every berth is checked out with a `.fleet/` folder, which was taken for a silo of its own. A folder now counts as its own spacedock only when it holds `.fleet/ledger/`; this also puts `say`, `shipslog` and `status` from such a berth on the spacedock's ledger. Check: `bun test test/inbox.test.ts`.
 - The plans page drills down Epic, Feature, Sprint, Task, work item, and clicking a Task or a work item shows its full detail (task P10.SS1.SH1.T84): what it requires, why, the problem it solves and the expected result, then the machine, agent, inference tool, models, tools used, worktree, branch, start and finish, time taken, test results, tokens spent and landing, each with where it came from, and "not recorded" only where nothing has it. Dispatch, the agent's done report and landing now record these as the work runs; `fleetctl plan mine` fills the history from the ledgers and the agents' Claude Code and Antigravity chat transcripts on every machine, and `fleetctl plan detail <id>` prints an item's detail.
 - A done Task never shows open work items (task P10.SS1.SH1.T84). Setting a Task done now closes its work items, the plans page reads a work item under a done Task as done, and `fleetctl plan close-items` closes the ones older plans left open (safe to run again).

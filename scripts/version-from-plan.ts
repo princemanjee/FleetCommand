@@ -161,14 +161,21 @@ export function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+/**
+ * How `fleetctl plan list --json` is read: a real plan prints megabytes (2 MB on 16 Dec 2026),
+ * past spawnSync's 1 MB default, which cut the output off and failed the count.
+ */
+export const PLAN_LIST_SPAWN = {
+  encoding: "utf8",
+  maxBuffer: 256 * 1024 * 1024,
+} as const;
+
 function readPlan(file: string | undefined): unknown {
   if (file !== undefined) {
     const path = file.startsWith("~/") ? `${homedir()}${file.slice(1)}` : file;
     return JSON.parse(readFileSync(path, "utf8"));
   }
-  const r = spawnSync("fleetctl", ["plan", "list", "--json"], {
-    encoding: "utf8",
-  });
+  const r = spawnSync("fleetctl", ["plan", "list", "--json"], PLAN_LIST_SPAWN);
   if (r.status !== 0)
     throw new Error(
       `fleetctl plan list --json failed: ${(r.stderr || r.stdout || "").trim()}`,
