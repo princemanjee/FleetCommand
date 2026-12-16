@@ -14,7 +14,7 @@ import {
   isEngineProject, engineRefusal, stopAgentTerminal, fmRefresh,
   sendStartRequest,
   agentMachine, machineChip, agentTags, tagChips, toolName, arr, TASK_EN, isLocalFleet,
- fleetLabel } from "./lib.js";
+ hereFleetName } from "./lib.js";
 import { openForm, RISKS, riskOf } from "./form.js";
 import { actItems, actCurrent, actTokens, actSession } from "./activity.js";
 import { KIND } from "./activityview.js";
@@ -28,12 +28,12 @@ const STATUS_RANK = { blocked: 0, working: 1, idle: 2, done: 3 };
 // 159); with no machine recorded it is still on one (P8.SS1.SH1.T48: the PC's workers read "all 0").
 export function agentMachines(a, p) {
   const own = arr(a.machines);
-  if (a.term) return { machines: own.length ? own : [a.machine ?? a.term.machine ?? fleetLabel("local")], allMachines: false };
+  if (a.term) return { machines: own.length ? own : [a.machine ?? a.term.machine ?? hereFleetName() ?? "this machine"], allMachines: false };
   if (own.length) return { machines: own.filter((m) => arr(p.machines).includes(m)), allMachines: false };
   if (arr(p.machines).length) return { machines: arr(p.machines), allMachines: true };
   // No list on the agent or its spacedock: it runs on its fleet's machine (the Mac's workers, seen from the PC,
   // still read "all 0" after the first fix).
-  return { machines: [a.machine ?? fleetLabel(p.fleet)], allMachines: false };
+  return { machines: [a.machine ?? (isLocalFleet(p.fleet) ? hereFleetName() ?? "this machine" : String(p.fleet))], allMachines: false };
 }
 const linkedTask = (p, a) => (a?.task != null ? (p.tasks ?? []).find((x) => String(x.id) === String(a.task)) ?? null : null);
 // One row of data per agent (everything the table shows and sorts by).

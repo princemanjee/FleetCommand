@@ -91,8 +91,8 @@ describe("Dashboard and status bar fixes (P1.SS2.SH1.T18 batch 3)", () => {
       ],
     };
     expect(dash.mergeUsageDays([mac, pc])).toEqual({
-      "2026-11-26": { claude: 1000, codex: 0 },
-      "2026-11-27": { claude: 4050, codex: 60 },
+      "2026-11-26": { claude: 1000, codex: 0, gemini: 0, agy: 0 },
+      "2026-11-27": { claude: 4050, codex: 60, gemini: 0, agy: 0 },
     });
   });
 
