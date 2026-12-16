@@ -261,3 +261,162 @@ export function machineCounts(items) {
   }
   return m;
 }
+
+// ------------------------------------------------------------ the detail view (task P10.SS1.SH1.T84)
+// Clicking a task or work item on the plans page shows what it requires, why it is done, the problem it solves and
+// the expected result (from the item's own words), then the run: machine, agent, inference tool, models, tools,
+// worktree, branch, start, finish, time taken, tests and tokens, as fleetctl recorded them (`detail`) or mined them
+// from the ledger and the agents' chat transcripts (`fleetctl plan mine`). A field with no value says "not recorded".
+
+export const NOT_RECORDED = "not recorded";
+export const DETAIL_FIELDS = [
+  ["requires", "What it requires"],
+  ["why", "Why it is being done"],
+  ["problem", "Problem it solves"],
+  ["expected", "Expected result"],
+  ["machine", "Machine"],
+  ["agent", "Agent"],
+  ["harness", "Inference tool"],
+  ["models", "Models"],
+  ["tools", "Tools used"],
+  ["worktree", "Worktree"],
+  ["branch", "Branch"],
+  ["started", "Started"],
+  ["finished", "Finished"],
+  ["duration", "Time taken"],
+  ["tests", "Test results"],
+  ["tokens", "Tokens spent"],
+  ["landed", "Landed"],
+  ["outcome", "Outcome"],
+];
+const FROM_DESC = "plan description";
+
+/** The owner's words, the problem, the expected result and the rest of an item's description (each may be ""). */
+export function descParts(desc, title = "") {
+  let text = String(desc ?? "").replace(/\s+/g, " ").trim();
+  const owner = /(?:The )?Owner(?:'s words)?[^"]{0,90}?:\s*"[^"]+"\.?/i.exec(text);
+  const why = owner ? owner[0].trim() : "";
+  if (owner) text = (text.slice(0, owner.index) + text.slice(owner.index + owner[0].length)).replace(/\s+/g, " ").trim();
+  const sentences = text.split(/(?<=[.!?])\s+(?=[A-Z])/).filter(Boolean);
+  const acc = /\b(Acceptance|Done when|Definition of done)\s*:\s*(.+)$/i.exec(text);
+  const expected = acc ? acc[2].trim() : sentences.filter((s) => /^(Prove|Report|Show|Screenshots?)\b/.test(s)).join(" ");
+  const probe = /\b(Today|Currently|still|bug|instead of|does not|doesn't|cannot|can't|fails?|broken|missing|only)\b/i;
+  let problem = sentences.find((s) => probe.test(s) && !/^(Prove|Report|Acceptance)/i.test(s)) ?? "";
+  if (!problem && /^fix\b/i.test(String(title))) problem = String(title);
+  const requires = (acc ? text.slice(0, acc.index) : text).trim() || String(title ?? "");
+  return { why, problem, expected, requires };
+}
+
+const pad = (n) => String(n).padStart(2, "0");
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "16 Dec 2026 10:20" in this computer's time; the text itself when it is not a time. */
+export function whenText(iso) {
+  const d = new Date(String(iso ?? ""));
+  if (!iso || Number.isNaN(d.getTime())) return String(iso ?? "");
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+/** "1 h 37 min" between two times; "" when either is missing or the end is before the start. */
+export function durationText(from, to) {
+  const a = Date.parse(String(from ?? "")), b = Date.parse(String(to ?? ""));
+  if (!Number.isFinite(a) || !Number.isFinite(b) || b < a) return "";
+  const min = Math.round((b - a) / 60000);
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60), d = Math.floor(h / 24);
+  if (d >= 1) return `${d} d ${h % 24} h`;
+  return `${h} h ${min % 60} min`;
+}
+const big = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n));
+/** "43,616,165 (input 382 · output 122K · cache read 43.0M · cache write 483K)". */
+export function tokensText(d) {
+  const total = Number(d?.tokens);
+  if (!Number.isFinite(total)) return "";
+  const parts = [["input", d.tokens_input], ["output", d.tokens_output], ["cache read", d.tokens_cache_read], ["cache write", d.tokens_cache_write]]
+    .filter(([, v]) => Number.isFinite(Number(v))).map(([k, v]) => `${k} ${big(Number(v))}`);
+  return `${total.toLocaleString("en-US")}${parts.length ? ` (${parts.join(" · ")})` : ""}`;
+}
+const listText = (v) => (Array.isArray(v) ? v.join(", ") : v == null ? "" : String(v));
+/** Where a value came from, said shortly: "recorded", "ledger", "transcript <file>#<line>", "plan description". */
+export function sourceText(src) {
+  const s = String(src ?? "");
+  if (!s) return "";
+  if (s === "recorded") return "recorded by fleetctl";
+  if (s.startsWith("ledger:")) return "ledger";
+  if (s.startsWith("transcript:")) {
+    const first = s.slice(11).split(",")[0];
+    const name = first.replace(/\\/g, "/").split("/").slice(-2).join("/");
+    return `chat transcript ${name}`;
+  }
+  return s;
+}
+
+/**
+ * The rows of the detail view for one task or work item: [{ key, label, value, source, missing }]. A work item takes
+ * its run (machine, agent, tools, times, tokens…) from its task, said in the source; its words are its own.
+ */
+export function detailRows(model, item) {
+  if (!item) return [];
+  const task = item.level === "item" && item.parent != null ? model?.byId?.get(item.parent) ?? null : null;
+  const own = item.detail ?? {};
+  const ownSrc = item.detail_sources ?? {};
+  const run = task ? (task.detail ?? {}) : own;
+  const runSrc = task ? (task.detail_sources ?? {}) : ownSrc;
+  const runHost = task ?? item;
+  const from = (src) => (task ? `from its task ${task.id}${src ? `, ${sourceText(src)}` : ""}` : sourceText(src));
+  const parts = descParts(item.desc, item.title);
+  const rows = [];
+  const add = (key, label, value, source) => {
+    const v = value == null ? "" : String(value);
+    rows.push({ key, label, value: v || NOT_RECORDED, source: v ? source : "", missing: !v });
+  };
+  for (const [key, label] of DETAIL_FIELDS) {
+    if (key === "requires" || key === "why" || key === "problem" || key === "expected") {
+      if (own[key] != null) add(key, label, listText(own[key]), sourceText(ownSrc[key]));
+      else add(key, label, parts[key], FROM_DESC);
+      continue;
+    }
+    if (key === "machine") {
+      const m = item.machine ?? runHost.machine ?? run.machine;
+      add(key, label, m, item.machine != null ? "plan" : runHost.machine != null ? from("plan") : from(runSrc.machine));
+      continue;
+    }
+    if (key === "agent") {
+      const a = run.agent ? `${run.agent}${run.agent_class ? ` (${run.agent_class})` : ""}` : (runHost.assignee ?? "");
+      add(key, label, a, run.agent ? from(runSrc.agent) : from("plan"));
+      continue;
+    }
+    if (key === "harness") {
+      add(key, label, run.harness ? `${run.harness}${run.harness_version ? ` ${run.harness_version}` : ""}` : "", from(runSrc.harness));
+      continue;
+    }
+    if (key === "started") {
+      const s = run.started ?? runHost.started;
+      add(key, label, s ? whenText(s) : "", run.started ? from(runSrc.started) : from("plan"));
+      continue;
+    }
+    if (key === "finished") {
+      const f = run.finished ?? runHost.completed;
+      add(key, label, f ? whenText(f) : "", run.finished ? from(runSrc.finished) : from("plan"));
+      continue;
+    }
+    if (key === "duration") {
+      const s = run.started ?? runHost.started, f = run.finished ?? runHost.completed;
+      add(key, label, durationText(s, f), from(run.finished ? runSrc.finished : "plan"));
+      continue;
+    }
+    if (key === "tokens") {
+      add(key, label, tokensText(run), from(runSrc.tokens));
+      continue;
+    }
+    if (key === "landed") {
+      add(key, label, run.landed ? `${whenText(run.landed)}${run.merge_commit ? ` · ${String(run.merge_commit).slice(0, 10)}` : ""}` : "", from(runSrc.landed));
+      continue;
+    }
+    if (key === "tests") {
+      const t = [...(Array.isArray(run.tests) ? run.tests : run.tests ? [run.tests] : []), ...(Array.isArray(run.landing_checks) ? run.landing_checks.map((l) => `landing ${l}`) : [])];
+      add(key, label, t.join("\n"), from(runSrc.tests ?? runSrc.landing_checks));
+      continue;
+    }
+    add(key, label, listText(run[key]), from(runSrc[key]));
+  }
+  return rows;
+}
