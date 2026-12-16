@@ -41,10 +41,10 @@ describe("the Projects page draws (P4.SS1.SH1.T16)", () => {
     // Each has an open decision and a Task ready for sign-off: both wait on the Fleet Admiral.
     expect(text).toContain("Waiting on you");
     expect(text).toContain("P9.D1?");
-    expect(text).toContain("P1.SS1.SH1.T4 title is ready for your sign-off");
+    expect(text).toContain("Release P1.SS1.SH1.T4 is ready for your sign-off");
     // The progress as a number, and the Ship in hand.
     expect(text).toMatch(/0 of 4 done · 0%/);
-    expect(text).toContain("P1.SS1.SH1 title");
+    expect(text).toContain("Release P1.SS1.SH1");
     // The deferred decision does not wait on the Fleet Admiral.
     expect(text).not.toContain("P9.D19?");
     expect(r.header).toBe("2 projects: 2 waiting on you");
