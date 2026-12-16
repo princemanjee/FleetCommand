@@ -10,9 +10,10 @@ import { demoPlanItems } from "./demo.js";
 import {
   STATUSES, buildPlanModel, levelNames, labelsFromExport, planListCall, planLabelsCall, treeRows, summaryLine, progressText, boardColumns,
   waitingOn, pathNames, childrenOf, countsOf, chatCall, mergeCall, berthListCall, berthDiffCall, agentListCall, berthOf, terminalOf,
+  detailRows,
 } from "./planmodel.js";
 
-const PANEL_TABS = [["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
+const PANEL_TABS = [["detail", "Detail"], ["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
 const rootOf = (p) => p?.path ?? p?.root ?? p?.repo ?? null;
 // One state per spacedock (plan task 156: one state for every spacedock showed the first one's plan, or its
 // error, on all the others).
@@ -67,15 +68,17 @@ const statusDot = (status) => div().flex_none().size(T.dot).rounded_full().bg(TA
 function treeView(host, t, p, s) {
   const rows = treeRows(s.model, s.open);
   return v_flex().gap(1).children(rows.map(({ item, depth, counts, hasKids, open }) => {
+    // A task opens to its work items and shows its detail; a work item shows its detail (task P10.SS1.SH1.T84).
     const isTask = item.level === "task";
+    const isItem = item.level === "item";
     const click = (_e, cx) => {
-      if (isTask) selectTask(p, s, item.id); else { s.scope = s.scope === item.id ? null : item.id; }
-      if (hasKids && !isTask) { open ? s.open.delete(item.id) : s.open.add(item.id); }
+      if (isTask || isItem) selectTask(p, s, item.id); else { s.scope = s.scope === item.id ? null : item.id; }
+      if (hasKids) { open ? s.open.delete(item.id) : s.open.add(item.id); }
       cx.notify();
     };
     return h_flex().id(`mp-plan-${item.id}`).h(T.h.rowTall).pl(T.sp.md + depth * 16).pr(T.sp.md).gap(T.sp.md).items_center().rounded(T.r.ctrl).cursor_pointer()
       .bg(s.sel === item.id || s.scope === item.id ? t.selected : clear).hover((x) => x.bg(t.hover)).on_click(click)
-      .child(hasKids && !isTask ? iconEl(open ? "chevron-down" : "chevron-right", t.dim, 11) : div().flex_none().w(11))
+      .child(hasKids ? iconEl(open ? "chevron-down" : "chevron-right", t.dim, 11) : div().flex_none().w(11))
       .child(statusDot(item.status))
       .child(div().flex_none().text_size(T.text.xs).font_medium().text_color(t.muted).child(s.model.names[item.level]))
       .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(item.id))
@@ -134,7 +137,7 @@ function sendChat(p, s, cx) {
 }
 function selectTask(p, s, id) {
   s.sel = id;
-  s.tab = "chat";
+  s.tab = "detail";
   if (!s.input) {
     s.input = InputState.new({ placeholder: "Message the Commander on this task…" });
     s.input.on?.("submit", (_e, cx) => sendChat(p, s, cx));
@@ -150,6 +153,7 @@ function panelBody(host, t, p, s, x) {
     if (v.busy) return div().text_size(T.text.sm).text_color(t.dim).child("Working…");
     return div().text_size(T.text.xs).text_color(v.error ? BAD : t.foreground).whitespace_normal().child(v.error ?? v.text);
   };
+  if (s.tab === "detail") return detailView(t, s, x);
   if (s.tab === "chat") {
     const send = (_e, cx) => sendChat(p, s, cx);
     return v_flex().gap(T.sp.md).child(div().text_size(T.text.xs).text_color(t.dim).child("Messages go to the Commander's steering inbox and survive a restart."))
@@ -185,14 +189,25 @@ function panelBody(host, t, p, s, x) {
     .child(out("merge", "Not merged."));
 }
 
+// The detail of a task or work item: each field, its value (or "not recorded") and where the value came from.
+function detailView(t, s, x) {
+  return v_flex().id("mp-plan-detail").gap(T.sp.sm).children(detailRows(s.model, x).map((r) => v_flex().id(`mp-plan-detail-${r.key}`).gap(1)
+    .child(h_flex().gap(T.sp.sm).items_center()
+      .child(div().text_size(T.text.xs).font_medium().text_color(t.muted).child(r.label))
+      .when(Boolean(r.source), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(r.source))))
+    .child(div().text_size(T.text.sm).text_color(r.missing ? t.dim : t.foreground).whitespace_normal().child(r.value))));
+}
+
 function taskPanelView(host, t, p, s, x) {
   const path = pathNames(s.model, x);
+  const tabs = x.level === "task" ? PANEL_TABS : PANEL_TABS.slice(0, 1);
+  if (x.level !== "task") s.tab = "detail";
   return v_flex().id("mp-plan-panel").w(360).flex_none().rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).p(T.sp.lg).gap(T.sp.md)
     .child(div().text_size(T.text.xs).text_color(t.dim).truncate().child(path.map((n) => `${n.name} ${n.title}`).join(" › ")))
     .child(div().text_size(T.text.lg).font_semibold().whitespace_normal().child(x.title))
     .child(h_flex().gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(t.muted).child(statusDot(x.status)).child(TASK_EN[x.status] ?? x.status)
       .child(div().child(x.id)).child(div().text_color((PRIO[x.priority] ?? PRIO.normal)[1]).child((PRIO[x.priority] ?? PRIO.normal)[0])))
-    .child(h_flex().gap(T.sp.lg).children(PANEL_TABS.map(([k, label]) => div().id(`mp-plan-tab-${k}`).cursor_pointer().h(T.h.rowDense)
+    .child(h_flex().gap(T.sp.lg).children(tabs.map(([k, label]) => div().id(`mp-plan-tab-${k}`).cursor_pointer().h(T.h.rowDense)
       .text_size(T.text.sm).font_medium().text_color(s.tab === k ? t.foreground : t.muted)
       .on_click((_e, cx) => { s.tab = k; cx.notify(); }).child(label))))
     .child(scrollY("mp-plan-panel-body", v_flex().gap(T.sp.md).child(panelBody(host, t, p, s, x)), { grow: false }));
@@ -219,5 +234,5 @@ export function planTab(host, t, p, cx) {
       .child(div().text_size(T.text.xs).text_color(t.dim).child(scope ? `Board: ${s.model.names[scope.level]} ${scope.title} (${countsOf(s.model, scope.id).total} tasks)` : "Board: every task"))
       // six fixed-width columns: scroll sideways when the task panel leaves too little room (plan task 156)
       .child(div().id("mp-plan-board").w_full().min_w(0).overflow_x_scrollbar().child(board(host, t, p, s))))
-    .when(Boolean(x) && x.level === "task", (el) => el.child(taskPanelView(host, t, p, s, x)));
+    .when(Boolean(x) && (x.level === "task" || x.level === "item"), (el) => el.child(taskPanelView(host, t, p, s, x)));
 }

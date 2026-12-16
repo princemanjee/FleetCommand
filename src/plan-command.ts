@@ -620,7 +620,7 @@ export async function runPlanCommand(
       }
       case "mine": {
         expectPositional(p, verb, 0);
-        return runPlanMine(
+        return await runPlanMine(
           root,
           {
             task: str(p, "task"),
