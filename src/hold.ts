@@ -71,6 +71,7 @@ import {
 } from "./land.ts";
 import { LedgerError } from "./ledger.ts";
 import { fileDecision } from "./memory-filing.ts";
+import { blockedOutside } from "./outside-block.ts";
 import type { Platform } from "./paths.ts";
 import { finishUnmergedPlan } from "./plan-share.ts";
 import {
@@ -140,16 +141,16 @@ export async function holdTask(
     throw new PlanError("the options must differ");
   // An id another machine already gave a decision (its file came in by git) is not given again.
   const taken = new Set(readDecisionFiles(root).keys());
-  const { item, originTitle } = await updatePlan(root, o, (current) => {
+  const { item, origin } = await updatePlan(root, o, (current) => {
     const { plan, item } = addHold(requirePlanIn(current), input, taken);
-    const originTitle =
-      plan.items.find((i) => i.id === input.origin)?.title ?? "";
-    return { plan, result: { item, originTitle } };
+    const origin = plan.items.find((i) => i.id === input.origin);
+    return { plan, result: { item, origin } };
   });
   if (
     input.noAuto !== true &&
     autoApproveOn() &&
-    autoApprovable(item.hold as Hold, originTitle)
+    autoApprovable(item.hold as Hold, origin?.title ?? "") &&
+    !blockedOutside(root, origin, o)
   )
     return answerHold(
       root,
@@ -388,6 +389,7 @@ export async function holdBlockedTasks(
       .join(". ");
     const options = blockedTaskOptions();
     if (!autoApprovable({ options, prompt }, t.title)) continue;
+    if (blockedOutside(root, t, o)) continue;
     out.push(
       await holdTask(
         root,
