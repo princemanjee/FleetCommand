@@ -303,7 +303,7 @@ function row(ws, t, p, f, cols, on, toggle) {
     switch (c[0]) {
       // Two lines: the name keeps the column's width, its machine, harness and model tags sit under it.
       case "name": return h_flex().gap(T.sp.md).items_center().min_w(0)
-        .child(agentAvatar(t, a.name, f.live, 18))
+        .child(agentAvatar(t, a.name, f.live, 18, p.slug))
         .child(v_flex().flex_1().min_w(0).gap(1)
           .child(h_flex().gap(T.sp.md).items_center().min_w(0)
         .child(div().flex_shrink_1().min_w(0).truncate().text_size(T.text.sm).font_medium().child(a.name))
@@ -375,7 +375,7 @@ export function agentsSummary(ws, t, p) {
           .rounded(T.r.ctrl).border_1().border_color(t.border).cursor_pointer().hover((s) => s.bg(t.hover))
           .tooltip(`${f.status}${f.task ? " · " + f.task : ""}`)
           .on_click((_e, cx) => { openAgentPage(p.slug, f.a.name, "projects"); cx.notify(); })
-          .child(agentAvatar(t, f.a.name, f.live, 16)).child(div().text_size(T.text.sm).child(f.a.name)).child(machineChip(t, agentMachine(p, f.a, f.live))).child(tagChips(t, agentTags(f.a, f.live), { compact: true }))
+          .child(agentAvatar(t, f.a.name, f.live, 16, p.slug)).child(div().text_size(T.text.sm).child(f.a.name)).child(machineChip(t, agentMachine(p, f.a, f.live))).child(tagChips(t, agentTags(f.a, f.live), { compact: true }))
           .when(f.a.name === leadOf(p), (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child("lead"))),
         { key: `a:${f.a.name}`, open: () => openAgentPage(p.slug, f.a.name, "projects"), ref: { kind: "agent", slug: p.slug, name: f.a.name } }))))
       .children(waiting.map((f) => h_flex().id(`mp-ag-wait-${f.a.name}`).h(T.h.rowDense).mx(T.sp.md).px(T.sp.sm).gap(T.sp.md).items_center().rounded(T.r.ctrl)
