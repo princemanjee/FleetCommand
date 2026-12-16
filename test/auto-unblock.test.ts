@@ -24,8 +24,10 @@ import { type AutoUnblockDeps, autoUnblockPass } from "../src/auto-unblock.ts";
 import { commission } from "../src/commission.ts";
 import { autoApproveSkip } from "../src/decision-files.ts";
 import { fallbackOptions } from "../src/decision-options.ts";
-import { addHold } from "../src/hold.ts";
+import { addHold, holdBlockedTasks, holdTask } from "../src/hold.ts";
+import { appendEvent } from "../src/ledger.ts";
 import {
+  moveItem,
   type Plan,
   type PlanItem,
   planPath,
@@ -294,6 +296,116 @@ describe("the watcher's pass", () => {
     const x = deps();
     await autoUnblockPass(root, x.d);
     expect(item(root, T1)?.status).toBe("blocked");
+  });
+});
+
+// Task P10.SS1.SH1.T86: T70 was blocked until the ROG is back online, was reopened by the standing order, and was
+// then dispatched again with nothing its worker could do.
+describe("blocked on something outside the fleet", () => {
+  const WHY = "the ROG is offline; check it when it is back";
+  const blockedTask = () => repo(plan(task(T1, B45, "doing")));
+  const report = (root: string, data: Record<string, unknown>) =>
+    appendEvent(root, { kind: "ship.report", actor: `cmd-${T1}`, data });
+  const stuck = (root: string, state = "blocked") =>
+    report(root, { state, line: WHY, key: "rog-offline", status: "open" });
+
+  test("blocked by the First Mate with a reason: stays blocked through every pass", async () => {
+    const root = blockedTask();
+    await moveItem(root, T1, "block", { reason: WHY });
+    const x = deps({ told: "none" });
+    for (let k = 0; k < 3; k++) await autoUnblockPass(root, x.d);
+    expect(item(root, T1)?.status).toBe("blocked");
+    expect(item(root, T1)?.blocked_reason).toBe(WHY);
+    expect(item(root, `${T1}.D1`)).toBeUndefined();
+    expect([x.steered, x.dispatched]).toEqual([[], []]);
+  });
+
+  test("bearings' own call holds nothing on it either", async () => {
+    const root = blockedTask();
+    await moveItem(root, T1, "block", { reason: WHY });
+    expect(await holdBlockedTasks(root)).toEqual([]);
+  });
+
+  test("an earlier automatic Unblock it does not license the next one", async () => {
+    const root = repo(plan(task(T1, B45, "blocked")));
+    await autoUnblockPass(root, deps().d);
+    expect(item(root, T1)?.status).toBe("doing");
+    await moveItem(root, T1, "block", { reason: WHY });
+    await autoUnblockPass(root, deps().d);
+    expect(item(root, T1)?.status).toBe("blocked");
+    expect(item(root, `${T1}.D2`)).toBeUndefined();
+  });
+
+  test("a fallback decision already open on it is not answered", async () => {
+    const root = blockedTask();
+    await moveItem(root, T1, "block", { reason: WHY });
+    const id = held(root, {});
+    await autoUnblockPass(root, deps().d);
+    expect(item(root, id)?.hold?.state).toBe("open");
+    expect(item(root, T1)?.status).toBe("blocked");
+  });
+
+  test("a fallback decision held on it is not answered as it is held", async () => {
+    const root = blockedTask();
+    await moveItem(root, T1, "block", { reason: WHY });
+    const d = await holdTask(root, {
+      origin: T1,
+      prompt: "Carry on?",
+      options: fallbackOptions("hold"),
+      reasons: "r",
+    });
+    expect(d.hold?.state).toBe("open");
+    expect(item(root, T1)?.status).toBe("blocked");
+  });
+
+  test("no reason in the plan, but its worker reported blocked and that is open (T70)", async () => {
+    const root = repo(plan(task(T1, B45, "blocked")));
+    await stuck(root);
+    const x = deps({ told: "none" });
+    await autoUnblockPass(root, x.d);
+    expect(item(root, T1)?.status).toBe("blocked");
+    expect(x.dispatched).toEqual([]);
+  });
+
+  test("the same for a worker that reported paused", async () => {
+    const root = repo(plan(task(T1, B45, "blocked")));
+    await stuck(root, "paused");
+    await autoUnblockPass(root, deps().d);
+    expect(item(root, T1)?.status).toBe("blocked");
+  });
+
+  test("resolving another question does not release it", async () => {
+    const root = repo(plan(task(T1, B45, "blocked")));
+    await stuck(root);
+    await report(root, {
+      state: "resolved",
+      line: "named",
+      key: "naming",
+      status: "resolved",
+    });
+    await autoUnblockPass(root, deps().d);
+    expect(item(root, T1)?.status).toBe("blocked");
+  });
+
+  test("once the worker's blocked report is resolved, the work can move and is unblocked", async () => {
+    const root = repo(plan(task(T1, B45, "blocked")));
+    await stuck(root);
+    await report(root, {
+      state: "resolved",
+      line: "the ROG is back",
+      key: "rog-offline",
+      status: "resolved",
+    });
+    await autoUnblockPass(root, deps().d);
+    expect(item(root, T1)?.status).toBe("doing");
+  });
+
+  test("a later working report supersedes the blocked one", async () => {
+    const root = repo(plan(task(T1, B45, "blocked")));
+    await stuck(root);
+    await report(root, { state: "working", line: "back at it" });
+    await autoUnblockPass(root, deps().d);
+    expect(item(root, T1)?.status).toBe("doing");
   });
 });
 
