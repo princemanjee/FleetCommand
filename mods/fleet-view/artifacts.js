@@ -18,7 +18,9 @@ const A = (globalThis.__fvArt ??= { at: 0, busy: 0, list: [], sel: null, tab: "p
 A.pick ??= {}; // the task or work item whose detail each tree shows (task P10.SS1.SH1.T84)
 const EVERY = 60000;
 const safe = (s) => String(s ?? "").replace(/[^A-Za-z0-9._-]/g, "");
-const where = (h) => h.machine ?? "this computer";
+// A project's plan names its machine the same way on every machine ("PC", "Mac"; task P10.SS1.SH1.T92), where a report
+// names this computer or the machine it is on.
+const where = (h) => h.where ?? h.machine ?? "this computer";
 
 // ------------------------------------------------------------ data
 async function listHome(h) {
@@ -77,7 +79,8 @@ export function spacedockPlanEntry(sd, items, one = null) {
   const held = one ? `\n\nOne plan for the project, held on ${machineShort(one.machines[0])}${one.machines.length > 1 ? `; ${one.machines.slice(1).map((m) => machineShort(m)).join(", ")} ${one.machines.length > 2 ? "hold copies that merge" : "holds a copy that merges"} into it` : ""}.` : "";
   const spread = [...machineCounts(tree)].filter(([m]) => m).map(([m, n]) => `${n} on ${machineShort(m)}`).join(", ");
   const text = `# ${name}\n\nThe plan of the spacedock ${sd.name} (${sd.path}), as \`fleetctl plan list\` gives it.${held}\n\n${counts || "No items yet."}${tasks ? `\n\n${done} of ${tasks} Tasks done.` : ""}${spread ? `\n\nTasks and work items by machine: ${spread}.` : ""}`;
-  return { key: `sd|${sd.slug}`, id: name, h: { machine: isLocalFleet(sd.fleet) ? null : String(sd.fleet) }, mtime: "", hasTree: tree.length > 0, hasTasks: false,
+  const h = { machine: isLocalFleet(sd.fleet) ? null : String(sd.fleet), ...(one ? { where: machineShort(one.machines[0]) } : {}) };
+  return { key: `sd|${sd.slug}`, id: name, h, mtime: "", hasTree: tree.length > 0, hasTasks: false,
     title: `${name} plan`, project: name, planOf: name, spacedock: true, body: { text, tree, labels: null, project: name, at: Date.now() } };
 }
 async function spacedockPlans() {
@@ -86,8 +89,20 @@ async function spacedockPlans() {
   const choices = await loadFleetChoices().catch(() => fleetChoicesNow());
   const home = (await fleetData().catch(() => null))?.planHome ?? null; // `plan home --json` (task P10.SS1.SH1.T83)
   for (const one of onePlanCopies(sds, { choices, home })) {
-    const plan = (await spacedockData(one.sd).catch(() => null))?.plan; // the spacedock's snapshot (plan task 157)
-    if (Array.isArray(plan)) out.push(spacedockPlanEntry(one.sd, plan, one));
+    let used = one;
+    let plan = (await spacedockData(one.sd).catch(() => null))?.plan; // the spacedock's snapshot (plan task 157)
+    // Task P10.SS1.SH1.T92: every registered project is listed. When the home's copy has no plan (the PC's OmniRoute,
+    // whose plan is the Mac's), the next real copy's plan is shown, in the same order on every machine; a project
+    // with no plan anywhere is listed with none, never left out.
+    if (!Array.isArray(plan))
+      for (const a of one.alt ?? []) {
+        const p2 = (await spacedockData(a.sd).catch(() => null))?.plan;
+        if (!Array.isArray(p2)) continue;
+        plan = p2;
+        used = { ...one, sd: a.sd, machines: [a.machine, ...one.machines.filter((m) => m !== a.machine)] };
+        break;
+      }
+    out.push(spacedockPlanEntry(used.sd, Array.isArray(plan) ? plan : [], used));
   }
   return out.sort((a, b) => a.title.localeCompare(b.title));
 }
