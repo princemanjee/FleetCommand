@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import { fleetctlArgvs, jsonIn, pickCheckout } from "../src/sector-checkout.ts";
+import {
+  findCheckouts,
+  fleetctlArgvs,
+  jsonIn,
+  pickCheckout,
+} from "../src/sector-checkout.ts";
 import type { SectorSettings } from "../src/sector-names.ts";
 import {
   type Config,
@@ -8,12 +13,16 @@ import {
   formatLines,
   main,
   posixQuote,
+  REMOTE_STAGES,
+  readRepoFile,
   remoteArgv,
   resolveConfig,
   sectorOf,
+  TEST_SLICES,
   UNTRACKED_EXIT,
   UNTRACKED_MARK,
   untrackedIn,
+  verifySectors,
 } from "../src/verify-sectors.ts";
 
 const BS = String.fromCharCode(92);
@@ -79,7 +88,10 @@ test("from Windows: both pass prints two lines, exits 0, targets macOS remotely"
 
 test("from macOS: local is macOS, remote is Windows, order stays windows then macos", async () => {
   const r = await run("darwin", 0, 1);
-  expect(r.out).toEqual(["windows: fail", "macos: pass"]);
+  expect(r.out).toEqual([
+    "windows: fail (install or static checks failed)",
+    "macos: pass",
+  ]);
   expect(r.code).toBe(1);
   expect(r.calls.find((c) => c.cmd === "hc")?.args).toContain("powershell");
   expect(r.err.join("")).toContain("windows output");
@@ -100,7 +112,7 @@ test("Linux outside the paired list checks windows and macos remotely, each by i
   expect(r.out).toEqual(["windows: pass", "macos: pass"]);
   expect(r.code).toBe(0);
   const on = r.calls.filter((c) => c.cmd === "hc").map((c) => c.args[2]);
-  expect(on.sort()).toEqual(["macos", "windows"]);
+  expect([...new Set(on)].sort()).toEqual(["macos", "windows"]);
   expect(r.calls.filter((c) => c.cmd === "bun")).toEqual([]);
 });
 
@@ -125,7 +137,7 @@ test("a Linux Sector in paired_sectors runs here and checks macOS remotely (ADR 
   expect(r.out).toEqual(["fc-ubuntu: pass", "macos: pass"]);
   expect(r.code).toBe(0);
   const hc = r.calls.filter((c) => c.cmd === "hc");
-  expect(hc).toHaveLength(1);
+  expect(hc).toHaveLength(REMOTE_STAGES.length);
   expect(hc[0]?.args.slice(0, 3)).toEqual(["exec", "--on", "peer"]);
   expect(hc[0]?.args).toContain("zsh");
   expect(r.calls.filter((c) => c.cmd === "bun").length).toBe(2);
@@ -135,7 +147,10 @@ test("from macOS, a Linux paired Sector runs in sh on its own machine name", asy
   const r = await run("darwin", 0, 1, {
     args: ["--sectors", "macos,fc-fedora", "--remote-path", "/srv/fc"],
   });
-  expect(r.out).toEqual(["macos: pass", "fc-fedora: fail"]);
+  expect(r.out).toEqual([
+    "macos: pass",
+    "fc-fedora: fail (install or static checks failed)",
+  ]);
   expect(r.code).toBe(1);
   const hc = r.calls.find((c) => c.cmd === "hc");
   expect(hc?.args.slice(0, 3)).toEqual(["exec", "--on", "fc-fedora"]);
@@ -276,7 +291,7 @@ function fleetStub(o: {
     const machine = args[2] as string;
     const rest = args.slice(6);
     const text = rest.join(" ");
-    if (text.includes("bun run check"))
+    if (/bun (install|run)/.test(text))
       return { code: o.checkCode ?? 0, output: o.checkOutput ?? "ok\n" };
     if (machine === "fc-ubuntu") return { code: 127, output: "spawn_failed" };
     const viaSh = rest[0] === "sh";
@@ -304,7 +319,7 @@ async function runFleet(platform: string, stub: ReturnType<typeof fleetStub>) {
     () => null,
   );
   const checks = stub.calls.filter(
-    (c) => c.cmd === "hc" && c.args.join(" ").includes("bun run check"),
+    (c) => c.cmd === "hc" && /bun (install|run)/.test(c.args.join(" ")),
   );
   return { code, out, err: err.join(""), checks };
 }
@@ -313,7 +328,7 @@ test("B34: from the Mac with no config file, Windows is found from the fleet", a
   const r = await runFleet("darwin", fleetStub({}));
   expect(r.code).toBe(0);
   expect(r.out).toEqual(["windows: pass", "macos: pass"]);
-  expect(r.checks).toHaveLength(1);
+  expect(r.checks).toHaveLength(REMOTE_STAGES.length);
   const args = r.checks[0]?.args ?? [];
   expect(args.slice(0, 3)).toEqual(["exec", "--on", "prince-desktop"]);
   expect(args).toContain("powershell");
@@ -421,4 +436,120 @@ test("remoteArgv guards untracked files only when asked, in both shells", () => 
   const win = remoteArgv("windows", cfg, undefined, { guardUntracked: true });
   expect(win.args.at(-1)).toContain("git status --porcelain");
   expect(win.args.at(-1)).toContain(`exit ${UNTRACKED_EXIT}`);
+});
+
+// Task P10.SS1.SH1.T101: the PC and the ROG both call themselves `windows`; only the PC has the Spacedock.
+function sharedNameExec(docks: Record<string, unknown>): Exec {
+  return async (_cmd, args) => {
+    if (args[0] === "machine")
+      return {
+        code: 0,
+        output: JSON.stringify({
+          machines: [{ name: "rog" }, { name: "prince-desktop" }],
+        }),
+      };
+    const text = args.join(" ");
+    if (text.includes("sector here"))
+      return {
+        code: 0,
+        output: JSON.stringify({ name: "windows", os: "Windows" }),
+      };
+    return { code: 0, output: JSON.stringify(docks[args[2] as string] ?? []) };
+  };
+}
+
+test("T101: of two machines with one Sector name, the one with the checkout is used", async () => {
+  const exec = sharedNameExec({
+    "prince-desktop": [{ name: "FleetCommand", path: "W:/fc" }],
+  });
+  const map = await findCheckouts(["windows"], { exec, repoRemote: "" });
+  expect(map.get("windows")).toEqual({
+    machine: "prince-desktop",
+    remotePath: "W:/fc",
+    os: "windows",
+  });
+});
+
+test("T101: two machines with one Sector name and no checkout are both named", async () => {
+  const map = await findCheckouts(["windows"], {
+    exec: sharedNameExec({}),
+    repoRemote: "",
+  });
+  expect(map.get("windows")).toContain(
+    "the fleet on rog, prince-desktop has no FleetCommand Spacedock registered",
+  );
+});
+
+// Task P10.SS1.SH1.T101: the check takes longer on Windows than herdr-core's 600 s cap on one exec.
+test("T101: the remote stages run every step of `bun run check`, the tests in slices", () => {
+  const pkg = JSON.parse(readRepoFile("package.json") as string) as {
+    scripts: { check: string };
+  };
+  const steps = REMOTE_STAGES.flat();
+  const slices = steps.filter((s) => s.startsWith("bun run test "));
+  expect(slices).toEqual(
+    Array.from(
+      { length: TEST_SLICES },
+      (_, i) => `bun run test --slice=${i + 1}/${TEST_SLICES}`,
+    ),
+  );
+  const rest = steps.filter((s) => !slices.includes(s));
+  expect(rest.sort()).toEqual(
+    [
+      "bun install",
+      ...pkg.scripts.check.split(" && ").filter((s) => s !== "bun run test"),
+    ].sort(),
+  );
+});
+
+test("T101: a remote check is one exec per stage, untracked files guarded once", async () => {
+  const stub = fleetStub({});
+  const r = await runFleet("darwin", stub);
+  expect(r.code).toBe(0);
+  const all = stub.calls.filter(
+    (c) => c.cmd === "hc" && /bun (install|run)/.test(c.args.join(" ")),
+  );
+  expect(all).toHaveLength(REMOTE_STAGES.length);
+  expect(
+    all.filter((c) => c.args.join(" ").includes("git status")),
+  ).toHaveLength(1);
+  expect(all[0]?.args.join(" ")).toContain("git status");
+});
+
+test("T101: a test slice that fails is named, and the later slices still run", async () => {
+  let execs = 0;
+  const exec: Exec = async (cmd, args) => {
+    if (cmd !== "hc") return { code: 0, output: "" };
+    execs++;
+    return args.join(" ").includes("--slice=2/")
+      ? { code: 124, output: "[hc] timed out after 600098 ms: ended" }
+      : { code: 0, output: "" };
+  };
+  const [res] = await verifySectors({
+    local: "macos",
+    sectors: ["windows"],
+    source: { machine: "pc", remotePath: "C:/fc" },
+    repoRoot: ".",
+    exec,
+  });
+  expect(res?.pass).toBe(false);
+  expect(res?.cause).toBe(`failed: bun run test --slice=2/${TEST_SLICES}`);
+  expect(execs).toBe(REMOTE_STAGES.length);
+});
+
+test("T101: a failing install or static check stops that Sector before the tests", async () => {
+  let execs = 0;
+  const exec: Exec = async () => {
+    execs++;
+    return { code: 1, output: "" };
+  };
+  const [res] = await verifySectors({
+    local: "macos",
+    sectors: ["windows"],
+    source: { machine: "pc", remotePath: "C:/fc" },
+    repoRoot: ".",
+    exec,
+  });
+  expect(res?.cause).toBe("install or static checks failed");
+  expect(execs).toBe(1);
 });

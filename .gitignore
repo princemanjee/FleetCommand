@@ -1,5 +1,7 @@
 node_modules/
 dist/
+# Bun's downloads for the cross-compiled release builds
+.bun-cache/
 coverage/
 *.log
 .env
