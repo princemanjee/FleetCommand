@@ -240,6 +240,8 @@ describe("the desktops in the container definitions", () => {
     const start = readFileSync(join(defs, "kali-start.sh"), "utf8");
     expect(start).toContain("service postgresql start");
     expect(start).toContain("msfdb init");
+    // The kept database volume may carry another build's postgres uid.
+    expect(start).toContain("chown -R postgres:postgres /var/lib/postgresql");
   });
 
   test("no desktop port is published on the Mac; Guacamole joins the containers' network", () => {
