@@ -160,7 +160,7 @@ Each installs Herdr's app and core (through Herdr's own installers), Git when mi
 
 ### Download
 
-Most people want the download: a ready-built `fleetctl` from the [Releases page](https://github.com/princemanjee/FleetCommand/releases), with no Bun and no build. Releases carry a macOS (Apple silicon) and a Windows archive, Linux archives (x64 and arm64, which `install.sh` downloads on Linux) and a `SHA256SUMS` file; the scripts check the archive against it before installing.
+Most people want the download: a ready-built `fleetctl` from the [Releases page](https://github.com/princemanjee/FleetCommand/releases), with no Bun and no build. Releases carry macOS archives (Apple silicon and Intel), Windows archives (x64 and ARM), Linux archives (x64 and arm64, which `install.sh` downloads on Linux) and a `SHA256SUMS` file; the scripts check the archive against it before installing.
 
 On a Mac, in Terminal, as the user who will run the agents, from a copy of `scripts/install.sh`:
 
@@ -168,7 +168,7 @@ On a Mac, in Terminal, as the user who will run the agents, from a copy of `scri
 sh install.sh
 ```
 
-It downloads the newest release when one is published (and clones and builds with Bun when none is, or on an Intel Mac), installs `fleetctl` in `~/.local/bin` and keeps the unpacked release in `~/.local/share/fleetcommand/release`. `--download` and `--clone` pick one way. While the repository is private, sign in to GitHub first (`gh auth login`), or the installer stops and says so.
+It downloads the newest release when one is published (and clones and builds with Bun when none is, or when the release has no archive for this Mac), installs `fleetctl` in `~/.local/bin` and keeps the unpacked release in `~/.local/share/fleetcommand/release`. `--download` and `--clone` pick one way. While the repository is private, sign in to GitHub first (`gh auth login`), or the installer stops and says so.
 
 `zsh new-machine.sh --download` (with `install.sh` beside it) is the same install for a Mac you set up at the keyboard: it first installs Homebrew, the GitHub command line and Node 26, signs you in to GitHub, and asks for your password once to switch on Remote Login (SSH).
 

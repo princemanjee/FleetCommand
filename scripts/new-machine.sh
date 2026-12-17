@@ -2,7 +2,7 @@
 # FleetCommand: set up a new Mac as a fleet, at the keyboard.
 # Run in Terminal as the user who will run the agents:
 #   zsh new-machine.sh [--download | --clone]
-# --download installs the latest published release (no Bun needed; Apple silicon only).
+# --download installs the latest published release (no Bun needed).
 # --clone clones the repository and builds it with Bun (for contributors).
 # With neither, a Mac that already has the clone keeps it; otherwise the release is downloaded
 # when one is published and the repository is cloned when none is.

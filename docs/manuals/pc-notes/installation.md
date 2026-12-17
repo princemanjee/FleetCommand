@@ -22,7 +22,7 @@ Windows-only facts for the Installation manual. Checked on the owner's PC (Windo
 
 ## Install from a release build
 
-The Windows build is `fleetctl-windows-x64.exe`. Keep the folders that come with it (`layouts\`, `mods\`, `themes\`, `assets\`) beside it. `install ui` reads the screens from the folder the program sits in.
+The Windows build is `fleetctl-windows-x64.exe`, or `fleetctl-windows-arm64.exe` on Windows on ARM. Keep the folders that come with it (`layouts\`, `mods\`, `themes\`, `assets\`) beside it. `install ui` reads the screens from the folder the program sits in.
 
 ```powershell
 # in the folder that holds the build, renamed to fleetctl.exe
