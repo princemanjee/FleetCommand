@@ -26,7 +26,12 @@ function world(tag: string) {
   const repo = join(real, "FleetCommand");
   mkdirSync(repo, { recursive: true });
   mkdirSync(join(root, "Documents"), { recursive: true });
-  symlinkSync(real, join(root, "Documents", "GitHub"), "dir");
+  // A junction on Windows: a directory symlink needs a privilege not every account has.
+  symlinkSync(
+    real,
+    join(root, "Documents", "GitHub"),
+    process.platform === "win32" ? "junction" : "dir",
+  );
   const viaLink = join(root, "Documents", "GitHub", "FleetCommand");
   const fh = join(root, "fleet-home");
   mkdirSync(fh, { recursive: true });
