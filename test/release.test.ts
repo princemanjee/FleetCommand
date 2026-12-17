@@ -12,10 +12,12 @@ import {
   RELEASE_TARGETS,
 } from "../scripts/release-targets.ts";
 
-test("release targets cover Windows x64, macOS arm64, Linux x64 and Linux arm64", () => {
+test("release targets cover Windows, macOS and Linux, each on x64 and arm64", () => {
   expect(RELEASE_TARGETS.map((t) => t.target)).toEqual([
     "bun-windows-x64",
+    "bun-windows-arm64",
     "bun-darwin-arm64",
+    "bun-darwin-x64",
     "bun-linux-x64",
     "bun-linux-arm64",
   ]);
@@ -39,8 +41,11 @@ test("release:verify picks the artifact for the system it runs on", () => {
   expect(artifactFor("darwin", "arm64")?.file).toBe("fleetctl-macos-arm64");
   expect(artifactFor("linux", "x64")?.file).toBe("fleetctl-linux-x64");
   expect(artifactFor("linux", "arm64")?.file).toBe("fleetctl-linux-arm64");
-  expect(artifactFor("darwin", "x64")).toBeUndefined();
-  expect(artifactFor("win32", "arm64")).toBeUndefined();
+  expect(artifactFor("darwin", "x64")?.file).toBe("fleetctl-macos-x64");
+  expect(artifactFor("win32", "arm64")?.file).toBe(
+    "fleetctl-windows-arm64.exe",
+  );
+  expect(artifactFor("win32", "ia32")).toBeUndefined();
 });
 
 test("a Linux machine name from uname -m picks its Linux binary", () => {
@@ -181,12 +186,14 @@ const STEPS = [
   "bun run release",
   "bun run release:verify",
   `tar -a -c -f dist/fleetctl-windows-x64.zip -C dist fleetctl-windows-x64.exe ${UI}`,
+  `tar -a -c -f dist/fleetctl-windows-arm64.zip -C dist fleetctl-windows-arm64.exe ${UI}`,
   `tar -a -c -f dist/fleetctl-macos-arm64.tar.gz -C dist @fleetctl-macos-arm64.mtree ${UI}`,
+  `tar -a -c -f dist/fleetctl-macos-x64.tar.gz -C dist @fleetctl-macos-x64.mtree ${UI}`,
   `tar -a -c -f dist/fleetctl-linux-x64.tar.gz -C dist @fleetctl-linux-x64.mtree ${UI}`,
   `tar -a -c -f dist/fleetctl-linux-arm64.tar.gz -C dist @fleetctl-linux-arm64.mtree ${UI}`,
   "git tag -a v0.1.0 -m FleetCommand v0.1.0",
   "git push origin refs/tags/v0.1.0",
-  "gh release create v0.1.0 --verify-tag --prerelease --title FleetCommand v0.1.0 --notes-file dist/release-notes.md dist/fleetctl-windows-x64.zip dist/fleetctl-macos-arm64.tar.gz dist/fleetctl-linux-x64.tar.gz dist/fleetctl-linux-arm64.tar.gz dist/SHA256SUMS",
+  "gh release create v0.1.0 --verify-tag --prerelease --title FleetCommand v0.1.0 --notes-file dist/release-notes.md dist/fleetctl-windows-x64.zip dist/fleetctl-windows-arm64.zip dist/fleetctl-macos-arm64.tar.gz dist/fleetctl-macos-x64.tar.gz dist/fleetctl-linux-x64.tar.gz dist/fleetctl-linux-arm64.tar.gz dist/SHA256SUMS",
 ];
 
 test("publish runs every step in order and packs macOS, Windows and Linux", () => {
@@ -200,7 +207,9 @@ test("publish writes a SHA-256 checksum line for each archive", () => {
   publishRelease({ version: "0.1.0", dryRun: false }, s.deps);
   expect(s.written["dist/SHA256SUMS"]).toBe(
     "hash-of-dist/fleetctl-windows-x64.zip  fleetctl-windows-x64.zip\n" +
+      "hash-of-dist/fleetctl-windows-arm64.zip  fleetctl-windows-arm64.zip\n" +
       "hash-of-dist/fleetctl-macos-arm64.tar.gz  fleetctl-macos-arm64.tar.gz\n" +
+      "hash-of-dist/fleetctl-macos-x64.tar.gz  fleetctl-macos-x64.tar.gz\n" +
       "hash-of-dist/fleetctl-linux-x64.tar.gz  fleetctl-linux-x64.tar.gz\n" +
       "hash-of-dist/fleetctl-linux-arm64.tar.gz  fleetctl-linux-arm64.tar.gz\n",
   );
@@ -218,6 +227,7 @@ test("the macOS and Linux binaries are packed with mode 0755, whatever this mach
   publishRelease({ version: "0.1.0", dryRun: false }, s.deps);
   for (const bin of [
     "fleetctl-macos-arm64",
+    "fleetctl-macos-x64",
     "fleetctl-linux-x64",
     "fleetctl-linux-arm64",
   ]) {
@@ -265,7 +275,7 @@ test("a staged release builds and packs from any branch and never tags, pushes o
     "git rev-parse --quiet --verify refs/tags/v0.1.0",
     "git ls-remote --tags origin refs/tags/v0.1.0",
     "bun run check",
-    ...STEPS.slice(8, 14),
+    ...STEPS.slice(8, 16),
   ]);
   expect(s.calls.some((c) => c.cmd === "gh")).toBe(false);
   expect(s.calls.some((c) => c.args[0] === "tag" || c.args[0] === "push")).toBe(

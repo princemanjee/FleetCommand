@@ -149,7 +149,9 @@ test("the Mac installer downloads the published macOS archive and its checksums"
   expect(mac).toContain("shasum -a 256 -c");
 });
 
-test("install.sh names the macOS and both Linux archives", () => {
+test("install.sh names both macOS and both Linux archives", () => {
+  expect(mac).toContain(published("bun-darwin-arm64"));
+  expect(mac).toContain(published("bun-darwin-x64"));
   expect(mac).toContain(published("bun-linux-x64"));
   expect(mac).toContain(published("bun-linux-arm64"));
   expect(mac).toContain("sha256sum -c");
@@ -162,8 +164,13 @@ test("the Mac installer makes the unpacked binary executable before it runs it",
   expect(chmod).toBeLessThan(mac.indexOf(`run ${binary} upgrade`));
 });
 
-test("the Windows installer downloads the published Windows archive and its checksums", () => {
-  expect(winInstall).toContain(published("bun-windows"));
+test("the Windows installer downloads the published Windows archive for the processor, and its checksums", () => {
+  for (const target of ["bun-windows-x64", "bun-windows-arm64"]) {
+    const build = published(target).replace(/\.zip$/, "");
+    expect(winInstall).toContain(`return '${build}'`);
+  }
+  expect(winInstall).toContain('$archive = "$build.zip"');
+  expect(winInstall).toContain('Join-Path $rel "$build.exe"');
   expect(winInstall).toContain(checksums);
   expect(winInstall).toContain("gh release download");
   expect(winInstall).toContain("Get-FileHash");
@@ -336,7 +343,7 @@ interface Machine {
   /** Linux only: the user id (`0` is root) and whether sudo is there. */
   uid?: string;
   sudo?: boolean;
-  /** The files the release carries, as GitHub lists them (default: all four archives). */
+  /** The files the release carries, as GitHub lists them (default: every Mac, Windows and Linux archive). */
   assets?: string[];
   /** More of the system's tools to lend the made-up machine, for a run that is not a dry run. */
   tools2?: string[];
@@ -359,7 +366,9 @@ function tree(dir: string): string[] {
 
 const ALL_ARCHIVES = [
   "fleetctl-macos-arm64.tar.gz",
+  "fleetctl-macos-x64.tar.gz",
   "fleetctl-windows-x64.zip",
+  "fleetctl-windows-arm64.zip",
   "fleetctl-linux-x64.tar.gz",
   "fleetctl-linux-arm64.tar.gz",
   "SHA256SUMS",
@@ -612,16 +621,44 @@ describe.skipIf(shell === undefined)("the Mac installer's dry run", () => {
     expect(r.homeUnchanged).toBe(true);
   });
 
-  test("an Intel Mac clones and builds, and --download there stops with what to do", () => {
-    const auto = install(["--dry-run"], { arch: "x86_64", tag: "v0.1.0" });
+  test("an Intel Mac downloads the x64 archive when the release carries it", () => {
+    for (const have of [[], ["gh"]]) {
+      const r = install(["--dry-run"], {
+        arch: "x86_64",
+        tag: "v0.10.3",
+        have,
+      });
+      expect(r.err).toBe("");
+      expect(r.code).toBe(0);
+      inOrder(r.out, [
+        "Release v0.10.3 is published, so it is downloaded",
+        "fleetctl-macos-x64.tar.gz",
+        "would run: tar -xzf fleetctl-macos-x64.tar.gz",
+        "fleetctl-macos-x64 upgrade --to",
+      ]);
+      expect(r.out).not.toContain("macos-arm64");
+      expect(r.out).not.toContain("git clone");
+      expect(r.homeUnchanged).toBe(true);
+    }
+  });
+
+  test("an Intel Mac clones and builds from a release with no x64 archive, and --download there stops with what to do", () => {
+    const older = {
+      arch: "x86_64",
+      tag: "v0.10.2",
+      assets: ["fleetctl-macos-arm64.tar.gz", "SHA256SUMS"],
+    };
+    const auto = install(["--dry-run"], older);
     expect(auto.code).toBe(0);
-    expect(auto.out).toContain("for Apple silicon only");
+    expect(auto.out).toContain(
+      "Release v0.10.2 has no fleetctl-macos-x64.tar.gz, so the repository is cloned and built.",
+    );
     expect(auto.out).toContain("would run: git clone");
 
-    const forced = install(["--dry-run", "--download"], {
-      arch: "x86_64",
-      tag: "v0.1.0",
-    });
+    const forced = install(["--dry-run", "--download"], older);
+    expect(forced.err).toContain(
+      "Release v0.10.2 has no fleetctl-macos-x64.tar.gz",
+    );
     expect(forced.code).toBe(1);
     expect(forced.err).toContain("STOPPED at step 4 (fleetctl and FleetView)");
     expect(forced.err).toContain(

@@ -29,7 +29,7 @@ if (registered !== null) {
   );
   process.exit(1);
 }
-// This system's build: Windows x64, Apple silicon, or Linux on x86_64 or arm64.
+// This system's build: Windows, macOS or Linux, on x64 or arm64.
 const target = artifactFor(process.platform, process.arch);
 if (target === undefined) {
   console.error(

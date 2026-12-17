@@ -11,7 +11,7 @@
 # what is left to sign in to. It never signs in for you and never reads or stores a key.
 #
 # --dry-run   print every step and change nothing.
-# --download  install the latest published release (Apple silicon Macs, and Linux on x86_64 or
+# --download  install the latest published release (Apple silicon and Intel Macs, and Linux on x86_64 or
 #             arm64; no Bun needed).
 # --clone     clone the repository and build it with Bun (for contributors).
 # With neither, a machine that already has the clone keeps it; otherwise the published release is
@@ -131,7 +131,7 @@ main() {
     elif [ -z "$archive" ]; then
       mode=clone
       if [ "$os" = mac ]; then
-        say "   The published release is for Apple silicon only, so the repository is cloned and built."
+        say "   No release is built for this Mac ($(uname -m)), so the repository is cloned and built."
       else
         say "   No release is built for this machine ($(uname -m)), so the repository is cloned and built."
       fi
@@ -150,7 +150,7 @@ main() {
   elif [ "$mode" = download ]; then
     if [ -z "$archive" ]; then
       if [ "$os" = mac ]; then
-        fail "The FleetCommand download is for Apple silicon only." \
+        fail "No FleetCommand download is built for this Mac ($(uname -m)); Mac releases are for arm64 and x86_64." \
           "Run this again with --clone to build it from source."
       fi
       fail "No FleetCommand download is built for this machine ($(uname -m)); Linux releases are for x86_64 and arm64." \
@@ -162,7 +162,7 @@ main() {
         "Run this again with --clone. If the repository is still private, sign in first: gh auth login"
     fi
     if ! release_has "$tag"; then
-      fail "Release $tag has no $archive (Linux archives come with 0.10.2 and later)." \
+      fail "Release $tag has no $archive (it is older than this machine's build)." \
         "Run this again with --clone to build it from source."
     fi
   fi
@@ -212,7 +212,7 @@ main() {
 usage() {
   say "Usage: sh install.sh [--dry-run] [--download | --clone]"
   say "  --dry-run   print every step and change nothing"
-  say "  --download  install the latest published release (Apple silicon Mac, or Linux x86_64 or arm64)"
+  say "  --download  install the latest published release (a Mac, or Linux x86_64 or arm64)"
   say "  --clone     clone the repository and build it with Bun"
 }
 
@@ -289,11 +289,12 @@ latest_release() {
   fi
 }
 
-# The archive for this machine, or nothing when no release is built for it: the Mac's for Apple
-# silicon, and on Linux the one `uname -m` names (linuxTargetFor in scripts/release-targets.ts).
+# The archive for this machine, or nothing when no release is built for it: on a Mac the one for
+# Apple silicon or Intel, and on Linux the one `uname -m` names (linuxTargetFor in scripts/release-targets.ts).
 release_archive() {
   case "$os:$(uname -m)" in
     mac:arm64) archive=fleetctl-macos-arm64.tar.gz ;;
+    mac:x86_64) archive=fleetctl-macos-x64.tar.gz ;;
     linux:x86_64 | linux:amd64) archive=fleetctl-linux-x64.tar.gz ;;
     linux:aarch64 | linux:arm64) archive=fleetctl-linux-arm64.tar.gz ;;
     *) archive= ;;
@@ -302,9 +303,10 @@ release_archive() {
 }
 
 # release_has <tag>: true when that release carries this machine's archive. Every release has the
-# Mac's; Linux archives come with 0.10.2, so on Linux the release's files are asked for (read-only).
+# Apple silicon one; the others came later, so for them the release's files are asked for
+# (read-only).
 release_has() {
-  if [ "$os" = mac ] || [ -n "$release_url" ]; then return 0; fi
+  if [ "$archive" = fleetctl-macos-arm64.tar.gz ] || [ -n "$release_url" ]; then return 0; fi
   if [ "$gh_ok" = 1 ]; then
     gh release view "$1" --repo "$repo" --json assets --jq '.assets[].name' 2>/dev/null |
       grep -qx "$archive"

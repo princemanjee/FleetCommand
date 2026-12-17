@@ -6,10 +6,12 @@ export interface ReleaseTarget {
   readonly file: string;
 }
 
-/** The release artifacts, one per supported operating system. */
+/** The release artifacts, one per supported operating system and processor. */
 export const RELEASE_TARGETS: readonly ReleaseTarget[] = [
   { target: "bun-windows-x64", file: "fleetctl-windows-x64.exe" },
+  { target: "bun-windows-arm64", file: "fleetctl-windows-arm64.exe" },
   { target: "bun-darwin-arm64", file: "fleetctl-macos-arm64" },
+  { target: "bun-darwin-x64", file: "fleetctl-macos-x64" },
   { target: "bun-linux-x64", file: "fleetctl-linux-x64" },
   { target: "bun-linux-arm64", file: "fleetctl-linux-arm64" },
 ];
