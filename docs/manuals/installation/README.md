@@ -362,28 +362,12 @@ These steps target 64-bit Windows (`windows-x64`) using **PowerShell 7** (`pwsh`
 
 #### Windows on ARM
 
-Tested on Windows 11 Pro ARM64 in a virtual machine, not yet on a real device. `fleetctl` runs natively. Herdr has no ARM build for Windows, and its x64 build runs under Windows' emulation, so `install.ps1` stops at its first step unless you do this first, in an elevated Windows PowerShell:
+Tested on Windows 11 Pro ARM64 in a virtual machine, not yet on a real device. Run the installer as usual, in an elevated PowerShell; there is nothing to prepare. `fleetctl` runs natively. Herdr has no ARM build for Windows, so on ARM `install.ps1` also:
 
-1. Install the x64 Visual C++ runtime, which the Herdr app needs:
+- installs the x64 Visual C++ runtime with winget (`Microsoft.VCRedist.2015+.x64`, skipped when present), which the Herdr app needs;
+- runs Herdr's app and core installers with `PROCESSOR_ARCHITECTURE` set to `AMD64`, for those two installers only. They install the x64 build, which Windows runs under its emulation.
 
-   ```powershell
-   winget install --id Microsoft.VCRedist.2015+.x64 -e --source winget
-   ```
-
-2. Install Herdr's x64 app and core. Its installers refuse ARM unless this window says `AMD64`:
-
-   ```powershell
-   $env:PROCESSOR_ARCHITECTURE = 'AMD64'
-   irm https://releases.herdr.dev/app/install.ps1 | iex
-   ```
-
-3. On a new Windows 11 24H2, winget may fail with `0x8a15005e : The server certificate did not match any of the expected values`, from its Microsoft Store source. Remove that source while you install; `winget source reset --force` puts it back afterwards:
-
-   ```powershell
-   winget source remove msstore
-   ```
-
-4. Close that window, open a new elevated PowerShell and run the installer as usual. It skips Herdr, and picks `fleetctl-windows-arm64.zip`.
+Every winget call the installer makes, on any PC, names the `winget` source (`--source winget`). A new Windows 11 24H2 can fail on its Microsoft Store source with `0x8a15005e : The server certificate did not match any of the expected values`; the installer never asks that source, so you do not need to remove it. Add `--source winget` to any winget command you type by hand there.
 
 #### Windows Paths and Shell Conventions
 
@@ -442,7 +426,7 @@ New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Programs\fleetctl" | Out-
    - Uses `winget` to install Git (`Git.Git`), GitHub CLI (`GitHub.cli`), Node.js (`OpenJS.NodeJS`), and Bun (`Oven-sh.Bun`), skipping anything already installed and refreshing `Path`.
    - Clones or updates FleetCommand into `$HOME\Code\FleetCommand`, runs `bun install`, runs `bun run upgrade`, and prints `fleetctl --version`.
    - Installs missing agent programs: Claude Code (`https://claude.ai/install.ps1`), OpenAI Codex (`@openai/codex`), OpenCode (`opencode-ai`), and Antigravity (`https://antigravity.google/cli/install.ps1`).
-   - Installs and starts the **OpenSSH Server (`sshd`)** service set to start automatically, and opens port 22 in the firewall when no rule allows it (skipped with a notice if PowerShell is not elevated). It tries `Add-WindowsCapability` first, then `dism.exe`, then `winget install --id Microsoft.OpenSSH.Preview`. If all three fail, it prints the error and the command to run by hand, lists the step as `FAILED` in the closing **Summary**, and finishes every other step.
+   - Installs and starts the **OpenSSH Server (`sshd`)** service set to start automatically, and opens port 22 in the firewall when no rule allows it (skipped with a notice if PowerShell is not elevated). It tries `Add-WindowsCapability` first, then `dism.exe`, then `winget install --id Microsoft.OpenSSH.Preview --source winget`. If all three fail, it prints the error and the command to run by hand, lists the step as `FAILED` in the closing **Summary**, and finishes every other step.
    - Prints a closing sign-in checklist without signing in or storing any keys.
 3. When the script finishes, open a new terminal window and complete the sign-ins you need (`gh auth login`, `claude`, `codex`, `opencode`, `agy`).
 
@@ -451,10 +435,10 @@ New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Programs\fleetctl" | Out-
 1. Install Git, GitHub CLI, Node.js, Bun, and Claude Code in PowerShell:
 
    ```powershell
-   winget install --id Git.Git -e --accept-source-agreements --accept-package-agreements
-   winget install --id GitHub.cli -e --accept-source-agreements --accept-package-agreements
-   winget install --id OpenJS.NodeJS -e --accept-source-agreements --accept-package-agreements
-   winget install --id Oven-sh.Bun -e --accept-source-agreements --accept-package-agreements
+   winget install --id Git.Git -e --source winget --accept-source-agreements --accept-package-agreements
+   winget install --id GitHub.cli -e --source winget --accept-source-agreements --accept-package-agreements
+   winget install --id OpenJS.NodeJS -e --source winget --accept-source-agreements --accept-package-agreements
+   winget install --id Oven-sh.Bun -e --source winget --accept-source-agreements --accept-package-agreements
    Invoke-RestMethod https://claude.ai/install.ps1 | Invoke-Expression
    ```
 
@@ -599,7 +583,7 @@ Install FleetCommand on the second machine first using [Installing FleetCommand]
    }
    ```
 
-   If `dism.exe` fails with `0x800f0954` or `0x800f0950`, Windows cannot download Features on Demand (see [Troubleshooting](#troubleshooting)). Install the OpenSSH release from winget instead: `winget install --id Microsoft.OpenSSH.Preview -e --accept-source-agreements --accept-package-agreements`, then run the last three commands above.
+   If `dism.exe` fails with `0x800f0954` or `0x800f0950`, Windows cannot download Features on Demand (see [Troubleshooting](#troubleshooting)). Install the OpenSSH release from winget instead: `winget install --id Microsoft.OpenSSH.Preview -e --source winget --accept-source-agreements --accept-package-agreements`, then run the last three commands above.
 
 2. Add your other machine's SSH public key:
    - **Standard Windows account:** put the public key in `%USERPROFILE%\.ssh\authorized_keys`.
@@ -1076,7 +1060,7 @@ Run `fleetctl fleet home` and `fleetctl fleet leftovers` first so you know every
 | The Windows installer's **Summary** says `FAILED: SSH server (OpenSSH Server)` | Every route to OpenSSH Server failed: Features on Demand blocked or unreachable (`0x800f0954`, `0x800f0950`: WSUS or group policy, the Windows Update service off, a metered connection), and winget missing or failing. The rest of the install finished | Read the error above the summary; it names each route and why it failed. Turn on the Windows Update service, leave the metered connection, or ask whoever runs group policy to allow Features on Demand from Windows Update. Then run `dism.exe /Online /Add-Capability /CapabilityName:OpenSSH.Server~~~~0.0.1.0` in an elevated Windows PowerShell, or run the installer again |
 | `sshd: OpenSSH Server is installed but sshd would not start` | The service exists but Windows refused to start it | Run `Set-Service sshd -StartupType Automatic; Start-Service sshd` in an elevated PowerShell and read its error; `Get-WinEvent -LogName OpenSSH/Operational -MaxEvents 20` shows why |
 | Windows SSH rejects key login for an admin user | Windows OpenSSH reads admin keys from `ProgramData`, not `%USERPROFILE%\.ssh` | Place the Mac's public key in `C:\ProgramData\ssh\administrators_authorized_keys` and restart `sshd` |
-| REA lines warn about Node version or missing tools in `fleetctl doctor --rea` | Node is missing or not `22.19+`, `24.11+`, or `26+`, or a free tool is absent | Upgrade Node (e.g. `brew upgrade node` on Mac or `winget upgrade OpenJS.NodeJS` on Windows) and re-run `fleetctl upgrade`. REA warnings do not fail `fleetctl doctor` |
+| REA lines warn about Node version or missing tools in `fleetctl doctor --rea` | Node is missing or not `22.19+`, `24.11+`, or `26+`, or a free tool is absent | Upgrade Node (e.g. `brew upgrade node` on Mac or `winget upgrade OpenJS.NodeJS --source winget` on Windows) and re-run `fleetctl upgrade`. REA warnings do not fail `fleetctl doctor` |
 
 ## After Installing: New Screens and Settings
 
