@@ -11,7 +11,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { listSpacedocks } from "./fleet-home.ts";
 import { type PlanItem, readPlan } from "./plan-store.ts";
-import { makeRunner, type Runner, reaStatus } from "./rea.ts";
+import {
+  makeRunner,
+  REA_VERSION,
+  type Runner,
+  reaInstalledVersion,
+} from "./rea.ts";
 
 export type AssimilationState = "running" | "waiting" | "blocked" | "report in";
 
@@ -137,13 +142,17 @@ export async function runScreenAssimilations(
     }
   }
   const fleet = io.fleet ?? "local";
-  const st = reaStatus(io.rea ?? makeRunner());
+  // Task P10.SS1.SH1.T109: the other machines are asked first, so their answers come while this one reads its own;
+  // and only `rea --version` runs here (the page shows whether REA is installed and which version). The full
+  // reaStatus (the toolchain, `rea mcp doctor`) blocked this program for 3 s on the Mac and 8 s on the ROG.
+  const othersAsked = !here && io.others ? io.others() : null;
+  const installedVersion = reaInstalledVersion(io.rea ?? makeRunner());
   const items = assimilationsHere(fleet);
   const unreachable: { fleet: string; err: string }[] = [];
   // Task P10.SS1.SH1.T93: the sector reads the same on every machine: ready once REA is installed on any of them.
   let readyElsewhere = false;
-  if (!here && io.others) {
-    const o = await io.others();
+  if (othersAsked) {
+    const o = await othersAsked;
     if (o)
       for (const name of o.names) {
         const r = await o.run(name, [
@@ -174,10 +183,10 @@ export async function runScreenAssimilations(
         }
       }
   }
-  const installed = st.installed !== null;
+  const installed = installedVersion !== null;
   io.out(
     JSON.stringify({
-      rea: { installed, version: st.installed, pinned: st.pinned },
+      rea: { installed, version: installedVersion, pinned: REA_VERSION },
       sector: {
         place: "REA",
         meaning: installed || readyElsewhere ? SECTOR_READY : SECTOR_PLANNED,
