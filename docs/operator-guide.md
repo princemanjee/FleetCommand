@@ -25,6 +25,8 @@ Install these tools on each Sector (machine) that will run a fleet:
 
 1. Copy the release artifact for your system together with the `layouts/`, `mods/`, and `themes/` folders that sit beside it in `dist/`:
    - **Windows x64:** `dist/fleetctl-windows-x64.exe` → rename to `fleetctl.exe` in a folder on `PATH` (for example `%LOCALAPPDATA%\Programs\fleetctl\`).
+   - **Windows on ARM:** the same with `dist/fleetctl-windows-arm64.exe`.
+   - **Intel Mac:** as below with `dist/fleetctl-macos-x64`.
    - **macOS arm64:** `dist/fleetctl-macos-arm64` → rename to `fleetctl` in a folder on `PATH` (for example `~/.local/bin/`) and mark executable (`chmod +x ~/.local/bin/fleetctl`).
 2. Keep `layouts/`, `mods/`, and `themes/` in the same folder as the binary so `fleetctl install ui` finds them automatically (or pass `--ui-dir <dir>`).
 
@@ -151,7 +153,7 @@ fleetctl hp install
 
 ### Publish a release (owner)
 
-`bun run release:publish --dry-run` prints every command without running any. `bun run release:publish` runs them from your own machine: it checks, builds, and packs the macOS (Apple silicon) and Windows (x64) archives, each with the FleetView layouts, mods, themes and assets. It writes `SHA256SUMS` and the release notes (this version's entry in `CHANGELOG.md`), tags the version and creates the pre-release. It refuses a tag that is already on origin, or a `main` that differs from origin's. If a later step fails, it deletes the local tag it made. Linux builds are not published (decision D22).
+`bun run release:publish --dry-run` prints every command without running any. `bun run release:publish` runs them from your own machine: it checks, builds, and packs the macOS (Apple silicon and Intel), Windows (x64 and ARM) and Linux (x64 and arm64) archives, each with the FleetView layouts, mods, themes and assets. It writes `SHA256SUMS` and the release notes (this version's entry in `CHANGELOG.md`), tags the version and creates the pre-release. It refuses a tag that is already on origin, or a `main` that differs from origin's. If a later step fails, it deletes the local tag it made.
 
 ---
 
