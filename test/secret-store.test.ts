@@ -9,7 +9,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { systemToolView } from "../spikes/secret-store/roundtrip.ts";
 import type { SecretKey } from "../spikes/secret-store/secret-store.ts";
@@ -29,6 +29,7 @@ import {
   shareSecret,
   storeSecret,
 } from "../src/secret-store.ts";
+import { runSecretCli } from "../src/secret-sync.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-secret-")));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -95,6 +96,27 @@ async function fleetctl(...args: string[]): Promise<Run> {
     (l) => out.push(l),
     (l) => err.push(l),
   );
+  return { code, out, err };
+}
+
+/**
+ * `fleetctl secret ...` as main() runs it, but on `backend`. A command that reads or removes a
+ * value goes through here: on the operating system's own store it would wait on the Mac's
+ * keychain, where a busy `security` takes 30 s a call (task P10.SS1.SH1.T115).
+ */
+async function fleetctlOn(
+  backend: SecretBackend,
+  ...args: string[]
+): Promise<Run> {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await runSecretCli(args, {
+    out: (l) => out.push(l),
+    err: (l) => err.push(l),
+    home: homedir(),
+    backend,
+    noSync: true,
+  });
   return { code, out, err };
 }
 
@@ -294,14 +316,17 @@ describe("fleetctl secret (command line)", () => {
     const backend = new FakeBackend();
     const { name, value } = once("cli-get");
     await storeSecret(name, value, { backend });
-    // The value is only in the fake store, so the command line, which talks to
-    // the real one, must report it missing without printing it.
-    const r = await fleetctl("get", name);
+    // The value is only in `backend`, so the command line, on a store that does
+    // not hold it, must report it missing without printing it.
+    const empty = new FakeBackend();
+    const r = await fleetctlOn(empty, "get", name);
     expect(r.code).toBe(1);
     expect(r.err[0]).toContain(`the value for ${name} is missing`);
     expect(r.err[0]).not.toContain(value);
     const unknown = `never-${randomBytes(2).toString("hex")}`;
-    expect((await fleetctl("get", unknown)).err[0]).toContain("no secret");
+    expect((await fleetctlOn(empty, "get", unknown)).err[0]).toContain(
+      "no secret",
+    );
     await dropSecret(name, { backend });
   });
 
@@ -374,10 +399,14 @@ describe("fleetctl secret (command line)", () => {
     const backend = new FakeBackend();
     const { name, value } = once("cli-remove");
     await storeSecret(name, value, { backend });
-    let r = await fleetctl("remove", name);
+    let r = await fleetctlOn(backend, "remove", name);
     expect(r.code).toBe(0);
     expect(r.out).toEqual([`removed ${name}`]);
-    r = await fleetctl("remove", name);
+    expect(backend.values.size).toBe(0);
+    expect(
+      readSecretRegistry(fleetHome).find((x) => x.name === name),
+    ).toBeUndefined();
+    r = await fleetctlOn(backend, "remove", name);
     expect(r.code).toBe(1);
     expect(r.err[0]).toContain("no secret");
   });
