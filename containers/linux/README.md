@@ -108,6 +108,8 @@ Reach one with `ssh -p <port> fleet@10.0.0.214`.
 - `<distribution>.Dockerfile`: one per distribution (`ubuntu.Dockerfile` serves both Ubuntu containers).
 - `entrypoint.sh`: the shared start-up: host key, allowed keys, herdr-core, the keeper, the desktop, then sshd. It runs again at every restart, so each step must work when its files are already there; its check is `bun test test/linux-entrypoint.test.ts`.
 - `fleet-desktop.sh`: the desktop and its FleetCommand window, `/usr/local/bin/fleet-desktop` in each container.
+- `kali-start.sh`: what `fc-kali` starts besides (PostgreSQL, `msfdb init` once), `/usr/local/bin/fleet-start-extra` there; the entrypoint runs that hook in any image that has it.
+- `xrdp-setup.sh`: settles xrdp for the full desktops (session kept, any login, Xfce with sound, `xrdp` in `ssl-cert` so it reads its TLS key).
 - `../guacamole/compose.yaml`: Guacamole on the Mac; `scripts/linux-desktops.ts` is `bun run linux:desktops`, its check `bun test test/linux-desktops.test.ts`.
 - `fleet-install.sh`: the keeper, `/usr/local/bin/fleet-install` in each container; its check is `bun test test/linux-fleet-install.test.ts`.
 - `scripts/linux-test.ts`: `bun run linux:test`; its check is `bun test test/linux-test.test.ts`.
