@@ -68,9 +68,7 @@ export function buildArgs(
     "build",
     "--compile",
     `--target=${t.target}`,
-    ...(windowsIconBuilds(t, icon, host)
-      ? [`--windows-icon=${icon}`]
-      : []),
+    ...(windowsIconBuilds(t, icon, host) ? [`--windows-icon=${icon}`] : []),
     ...(build === undefined
       ? []
       : ["--define", `FLEET_BUILD=${JSON.stringify(build)}`]),
