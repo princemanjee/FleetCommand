@@ -375,6 +375,13 @@ fleetctl install ui
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc"><a href="#on-windows-pc">On Windows (PC)</a></h3>
 <p>These steps target 64-bit Windows (<code>windows-x64</code>) using <strong>PowerShell 7</strong> (<code>pwsh</code>) or <strong>Git Bash</strong>. On Windows on ARM, put <code>windows-arm64</code> wherever a file name says <code>windows-x64</code>; the installer picks it by itself, and uses the x64 build with a release that has no ARM archive (0.10.2 and earlier). Every <code>bun run</code> and <code>fleetctl</code> command in this manual runs the same in both shells.</p>
+<h4 id="windows-on-arm"><a href="#windows-on-arm">Windows on ARM</a></h4>
+<p>Tested on Windows 11 Pro ARM64 in a virtual machine, not yet on a real device. Run the installer as usual, in an elevated PowerShell; there is nothing to prepare. <code>fleetctl</code> runs natively. Herdr has no ARM build for Windows, so on ARM <code>install.ps1</code> also:</p>
+<ul>
+<li>installs the x64 Visual C++ runtime with winget (<code>Microsoft.VCRedist.2015+.x64</code>, skipped when present), which the Herdr app needs;</li>
+<li>runs Herdr's app and core installers with <code>PROCESSOR_ARCHITECTURE</code> set to <code>AMD64</code>, for those two installers only. They install the x64 build, which Windows runs under its emulation.</li>
+</ul>
+<p>Every winget call the installer makes, on any PC, names the <code>winget</code> source (<code>--source winget</code>). A new Windows 11 24H2 can fail on its Microsoft Store source with <code>0x8a15005e : The server certificate did not match any of the expected values</code>; the installer never asks that source, so you do not need to remove it. Add <code>--source winget</code> to any winget command you type by hand there.</p>
 <h4 id="windows-paths-and-shell-conventions"><a href="#windows-paths-and-shell-conventions">Windows Paths and Shell Conventions</a></h4>
 <table>
 <thead>
@@ -434,7 +441,7 @@ New-Item -ItemType Directory -Force &quot;$env:LOCALAPPDATA\Programs\fleetctl&qu
 <li>Uses <code>winget</code> to install Git (<code>Git.Git</code>), GitHub CLI (<code>GitHub.cli</code>), Node.js (<code>OpenJS.NodeJS</code>), and Bun (<code>Oven-sh.Bun</code>), skipping anything already installed and refreshing <code>Path</code>.</li>
 <li>Clones or updates FleetCommand into <code>$HOME\Code\FleetCommand</code>, runs <code>bun install</code>, runs <code>bun run upgrade</code>, and prints <code>fleetctl --version</code>.</li>
 <li>Installs missing agent programs: Claude Code (<code>https://claude.ai/install.ps1</code>), OpenAI Codex (<code>@openai/codex</code>), OpenCode (<code>opencode-ai</code>), and Antigravity (<code>https://antigravity.google/cli/install.ps1</code>).</li>
-<li>Installs and starts the <strong>OpenSSH Server (<code>sshd</code>)</strong> service set to start automatically, and opens port 22 in the firewall when no rule allows it (skipped with a notice if PowerShell is not elevated). It tries <code>Add-WindowsCapability</code> first, then <code>dism.exe</code>, then <code>winget install --id Microsoft.OpenSSH.Preview</code>. If all three fail, it prints the error and the command to run by hand, lists the step as <code>FAILED</code> in the closing <strong>Summary</strong>, and finishes every other step.</li>
+<li>Installs and starts the <strong>OpenSSH Server (<code>sshd</code>)</strong> service set to start automatically, and opens port 22 in the firewall when no rule allows it (skipped with a notice if PowerShell is not elevated). It tries <code>Add-WindowsCapability</code> first, then <code>dism.exe</code>, then <code>winget install --id Microsoft.OpenSSH.Preview --source winget</code>. If all three fail, it prints the error and the command to run by hand, lists the step as <code>FAILED</code> in the closing <strong>Summary</strong>, and finishes every other step.</li>
 <li>Prints a closing sign-in checklist without signing in or storing any keys.</li>
 </ul>
 </li>
@@ -446,10 +453,10 @@ New-Item -ItemType Directory -Force &quot;$env:LOCALAPPDATA\Programs\fleetctl&qu
 <ol>
 <li>
 <p>Install Git, GitHub CLI, Node.js, Bun, and Claude Code in PowerShell:</p>
-<pre><code class="language-powershell">winget install --id Git.Git -e --accept-source-agreements --accept-package-agreements
-winget install --id GitHub.cli -e --accept-source-agreements --accept-package-agreements
-winget install --id OpenJS.NodeJS -e --accept-source-agreements --accept-package-agreements
-winget install --id Oven-sh.Bun -e --accept-source-agreements --accept-package-agreements
+<pre><code class="language-powershell">winget install --id Git.Git -e --source winget --accept-source-agreements --accept-package-agreements
+winget install --id GitHub.cli -e --source winget --accept-source-agreements --accept-package-agreements
+winget install --id OpenJS.NodeJS -e --source winget --accept-source-agreements --accept-package-agreements
+winget install --id Oven-sh.Bun -e --source winget --accept-source-agreements --accept-package-agreements
 Invoke-RestMethod https://claude.ai/install.ps1 | Invoke-Expression
 </code></pre>
 <p>Install <strong>Herdr</strong> from <code>https://herdr.dev</code> and open it once.</p>
@@ -585,7 +592,7 @@ if (-not (Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction Silentl
   New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22
 }
 </code></pre>
-<p>If <code>dism.exe</code> fails with <code>0x800f0954</code> or <code>0x800f0950</code>, Windows cannot download Features on Demand (see <a href="#troubleshooting">Troubleshooting</a>). Install the OpenSSH release from winget instead: <code>winget install --id Microsoft.OpenSSH.Preview -e --accept-source-agreements --accept-package-agreements</code>, then run the last three commands above.</p>
+<p>If <code>dism.exe</code> fails with <code>0x800f0954</code> or <code>0x800f0950</code>, Windows cannot download Features on Demand (see <a href="#troubleshooting">Troubleshooting</a>). Install the OpenSSH release from winget instead: <code>winget install --id Microsoft.OpenSSH.Preview -e --source winget --accept-source-agreements --accept-package-agreements</code>, then run the last three commands above.</p>
 </li>
 <li>
 <p>Add your other machine's SSH public key:</p>
@@ -1011,7 +1018,7 @@ Remove-Item -Recurse -Force `
 <tr><td>The Windows installer's <strong>Summary</strong> says <code>FAILED: SSH server (OpenSSH Server)</code></td><td>Every route to OpenSSH Server failed: Features on Demand blocked or unreachable (<code>0x800f0954</code>, <code>0x800f0950</code>: WSUS or group policy, the Windows Update service off, a metered connection), and winget missing or failing. The rest of the install finished</td><td>Read the error above the summary; it names each route and why it failed. Turn on the Windows Update service, leave the metered connection, or ask whoever runs group policy to allow Features on Demand from Windows Update. Then run <code>dism.exe /Online /Add-Capability /CapabilityName:OpenSSH.Server~~~~0.0.1.0</code> in an elevated Windows PowerShell, or run the installer again</td></tr>
 <tr><td><code>sshd: OpenSSH Server is installed but sshd would not start</code></td><td>The service exists but Windows refused to start it</td><td>Run <code>Set-Service sshd -StartupType Automatic; Start-Service sshd</code> in an elevated PowerShell and read its error; <code>Get-WinEvent -LogName OpenSSH/Operational -MaxEvents 20</code> shows why</td></tr>
 <tr><td>Windows SSH rejects key login for an admin user</td><td>Windows OpenSSH reads admin keys from <code>ProgramData</code>, not <code>%USERPROFILE%\.ssh</code></td><td>Place the Mac's public key in <code>C:\ProgramData\ssh\administrators_authorized_keys</code> and restart <code>sshd</code></td></tr>
-<tr><td>REA lines warn about Node version or missing tools in <code>fleetctl doctor --rea</code></td><td>Node is missing or not <code>22.19+</code>, <code>24.11+</code>, or <code>26+</code>, or a free tool is absent</td><td>Upgrade Node (e.g. <code>brew upgrade node</code> on Mac or <code>winget upgrade OpenJS.NodeJS</code> on Windows) and re-run <code>fleetctl upgrade</code>. REA warnings do not fail <code>fleetctl doctor</code></td></tr>
+<tr><td>REA lines warn about Node version or missing tools in <code>fleetctl doctor --rea</code></td><td>Node is missing or not <code>22.19+</code>, <code>24.11+</code>, or <code>26+</code>, or a free tool is absent</td><td>Upgrade Node (e.g. <code>brew upgrade node</code> on Mac or <code>winget upgrade OpenJS.NodeJS --source winget</code> on Windows) and re-run <code>fleetctl upgrade</code>. REA warnings do not fail <code>fleetctl doctor</code></td></tr>
 </tbody>
 </table>
 <h2 id="after-installing-new-screens-and-settings"><a href="#after-installing-new-screens-and-settings">After Installing: New Screens and Settings</a></h2>
