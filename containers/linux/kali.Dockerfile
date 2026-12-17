@@ -35,6 +35,12 @@ RUN apt-get update \
       firefox-esr mousepad thunar xfce4-terminal gvfs fonts-noto-core \
  && rm -rf /var/lib/apt/lists/* \
  && /usr/local/lib/xrdp-setup.sh
+# No blanking or lock: Kali's Xfce starts xfce4-screensaver and xfce4-power-manager, which blank the screen after five
+# minutes (Guacamole then showed only black) and would lock it with a password `fleet` does not have. The session
+# turns X's own blanking off at sign-in.
+RUN rm -f /etc/xdg/autostart/xfce4-screensaver.desktop /etc/xdg/autostart/xfce4-power-manager.desktop \
+ && printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=No screen blanking' 'Exec=xset s off -dpms' \
+      'NoDisplay=true' >/etc/xdg/autostart/fleet-no-blank.desktop
 # Metasploit with its PostgreSQL database, and Kali's everyday tool set.
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends metasploit-framework postgresql kali-linux-headless \

@@ -228,6 +228,9 @@ describe("the desktops in the container definitions", () => {
     expect(s).toContain("ENV FLEET_DESKTOP_MODE=full");
     expect(s).toContain("COPY fleet-desktop.sh /usr/local/bin/fleet-desktop");
     expect(s).toContain("COPY kali-start.sh /usr/local/bin/fleet-start-extra");
+    // Kali's screensaver blanked the screen after five minutes: Guacamole showed black.
+    expect(s).toContain("rm -f /etc/xdg/autostart/xfce4-screensaver.desktop");
+    expect(s).toContain("xset s off -dpms");
     // Kali's xrdp is not in ssl-cert as Debian's is, so it could not read key.pem: "Log in failed".
     const setup = readFileSync(join(defs, "xrdp-setup.sh"), "utf8");
     expect(setup).toContain("usermod -a -G ssl-cert xrdp");
