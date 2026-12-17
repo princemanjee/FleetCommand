@@ -12,6 +12,7 @@ import {
   desktopProbeAttempts,
   GUAC_SECRET,
   isOfflineMachineError,
+  KALI_CONNECTION_NAME,
   numbersProblems,
   parseDesktopArgs,
   parseWindow,
@@ -264,8 +265,11 @@ describe("bun run linux:desktops", () => {
       expect(x).toContain(`<param name="hostname">fc-${c.name}</param>`);
       expect(x).toContain(`<param name="port">${k.port}</param>`);
     }
-    expect(x.match(/<protocol>rdp<\/protocol>/g)?.length).toBe(1);
+    // Rocky's Weston, and the Kali desktop
+    expect(x.match(/<protocol>rdp<\/protocol>/g)?.length).toBe(2);
     expect(x.match(/<protocol>vnc<\/protocol>/g)?.length).toBe(5);
+    expect(x).toContain(`<connection name="${KALI_CONNECTION_NAME}">`);
+    expect(x).toContain('<param name="hostname">fc-kali</param>');
     expect(() => userMapping("fleet", "plain")).toThrow("not a SHA-256 hash");
   });
 
@@ -293,7 +297,7 @@ describe("bun run linux:desktops", () => {
     expect(x).toContain(
       '<connection name="fc-arch (Arch Linux, full desktop)">',
     );
-    expect(x.match(/<protocol>rdp<\/protocol>/g)?.length).toBe(2);
+    expect(x.match(/<protocol>rdp<\/protocol>/g)?.length).toBe(3);
     expect(x).not.toContain("s3cret");
   });
 

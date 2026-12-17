@@ -1,0 +1,36 @@
+# Kali Linux with Xfce and Metasploit, a desktop in Guacamole beside the Linux containers
+# (containers/kali/README.md). Run on the Mac only:
+#   docker compose -f containers/kali/compose.yaml up -d --build
+# It joins the containers' own network (fc-linux_default), so Guacamole reaches its xrdp on port
+# 3389 by container name; nothing is published on the Mac.
+name: fc-kali
+services:
+  kali:
+    build:
+      context: .
+      dockerfile: kali.Dockerfile
+      additional_contexts:
+        linux: ../linux
+    platform: linux/arm64
+    image: fleetcommand/kali
+    container_name: fc-kali
+    hostname: fc-kali
+    # Raw sockets and interface control for nmap, tcpdump and the like.
+    cap_add: [NET_ADMIN, NET_RAW]
+    volumes:
+      - fc-kali-home:/home/kali
+      - fc-kali-msf:/var/lib/postgresql
+      - fc-kali-msf-config:/usr/share/metasploit-framework/config
+    networks: [fc-linux]
+    restart: unless-stopped
+volumes:
+  fc-kali-home:
+    name: fc-kali-home
+  fc-kali-msf:
+    name: fc-kali-msf
+  fc-kali-msf-config:
+    name: fc-kali-msf-config
+networks:
+  fc-linux:
+    name: fc-linux_default
+    external: true
