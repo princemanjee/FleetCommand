@@ -19,6 +19,10 @@
 # Node.js, Bun (when building from source), FleetCommand (fleetctl and FleetView), and the agent
 # programs Claude Code, Codex, OpenCode and Antigravity. Never signs in or stores a key; ends with
 # a sign-in checklist. Safe to run again: each step skips what is already installed.
+#
+# On Windows on ARM it also installs the x64 Visual C++ runtime and runs Herdr's installers as
+# AMD64 (Herdr has an x64 build only, which Windows runs under emulation). Every winget call names
+# the winget source, so a broken Microsoft Store source (msstore) cannot stop the install.
 param(
   [switch]$DryRun,
   [switch]$Download,
@@ -145,7 +149,7 @@ param(
       Write-Host "${CmdName}: already installed (skipped)"
       return
     }
-    $wingetArgs = @('install', '--id', $PackageId, '-e', '--silent', '--accept-source-agreements', '--accept-package-agreements')
+    $wingetArgs = @('install', '--id', $PackageId, '-e', '--source', 'winget', '--silent', '--accept-source-agreements', '--accept-package-agreements')
     if ($isDryRun) {
       Write-Host "[dry-run] would install $Label via: winget $($wingetArgs -join ' ')"
       return
@@ -161,9 +165,10 @@ param(
     Refresh-Path
   }
 
-  function Invoke-RemoteInstaller([string]$Label, [string]$Url, [string]$NextStep) {
+  function Invoke-RemoteInstaller([string]$Label, [string]$Url, [string]$NextStep, [string]$AsArch = '') {
     if ($isDryRun) {
-      Write-Host "[dry-run] would install $Label via $Url"
+      $asNote = if ($AsArch) { " (with PROCESSOR_ARCHITECTURE=$AsArch)" } else { '' }
+      Write-Host "[dry-run] would install $Label via $Url$asNote"
       return
     }
     $tmpFile = Join-Path ([IO.Path]::GetTempPath()) "fleetcommand-$Label-$([guid]::NewGuid()).ps1"
@@ -182,7 +187,14 @@ param(
         }
       }
       $global:LASTEXITCODE = 0
-      & $psExe -NoProfile -ExecutionPolicy Bypass -File $tmpFile
+      if ($AsArch) {
+        # Set inside the new process: Windows on ARM gives every process it starts its own
+        # PROCESSOR_ARCHITECTURE, so a value set here would not reach the installer.
+        $quoted = $tmpFile.Replace("'", "''")
+        & $psExe -NoProfile -ExecutionPolicy Bypass -Command ('$env:PROCESSOR_ARCHITECTURE = ''' + $AsArch + '''; & ''' + $quoted + '''; if ($?) { exit 0 }; if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1')
+      } else {
+        & $psExe -NoProfile -ExecutionPolicy Bypass -File $tmpFile
+      }
       if ($LASTEXITCODE -ne 0) {
         Fail "The $Label installer from $Url failed (exit code $LASTEXITCODE)." $NextStep
       }
@@ -231,6 +243,40 @@ param(
     return 'fleetctl-windows-arm64'
   }
 
+  # The x64 Visual C++ 2015+ runtime, as its own installer records it.
+  function Test-X64VcRuntime {
+    foreach ($root in 'HKLM:\SOFTWARE', 'HKLM:\SOFTWARE\WOW6432Node') {
+      $key = Get-ItemProperty "$root\Microsoft\VisualStudio\14.0\VC\Runtimes\x64" -ErrorAction SilentlyContinue
+      if ($key -and $key.Installed -eq 1) { return $true }
+    }
+    return $false
+  }
+
+  # Herdr's x64 app imports VCRUNTIME140.dll, which a new Windows on ARM does not have.
+  function Install-X64VcRuntime {
+    if (Test-X64VcRuntime) {
+      Write-Host 'Visual C++ runtime (x64): already installed (skipped)'
+      return
+    }
+    $id = 'Microsoft.VCRedist.2015+.x64'
+    $wingetArgs = @('install', '--id', $id, '-e', '--source', 'winget', '--silent', '--accept-source-agreements', '--accept-package-agreements')
+    if ($isDryRun) {
+      Write-Host "[dry-run] would install the Visual C++ runtime (x64) via: winget $($wingetArgs -join ' ')"
+      return
+    }
+    $byHand = "Run this in an elevated PowerShell, then run this installer again: winget install --id $id -e --source winget"
+    if (-not (Have 'winget')) {
+      Fail "winget is required to install the Visual C++ runtime (x64) ($id), but was not found on PATH." 'Install the x64 runtime from https://aka.ms/vs/17/release/vc_redist.x64.exe, then run this installer again.'
+    }
+    $global:LASTEXITCODE = 0
+    & winget @wingetArgs
+    # winget also exits non-zero for "already installed" and "restart to finish".
+    $code = $LASTEXITCODE
+    if ($code -ne 0 -and -not (Test-X64VcRuntime)) {
+      Fail "Failed to install the Visual C++ runtime (x64) ($id) with winget (exit code $code)." $byHand
+    }
+  }
+
   if ($isDryRun) {
     Write-Host 'FleetCommand PC installer (dry run: printing every step, changing nothing)' -ForegroundColor Yellow
   }
@@ -241,11 +287,17 @@ param(
 
   # 1. Herdr app and core (official Windows installers; skipped when present)
   Step 'Herdr (app and core)'
+  $herdrArch = ''
+  if ((Get-NativeArch) -eq 'ARM64') {
+    Write-Host "Windows on ARM: Herdr has an x64 build only, which runs under Windows' emulation."
+    $herdrArch = 'AMD64'
+    Install-X64VcRuntime
+  }
   $herdrAppExe = if ($env:HERDR_APP_PATH) { $env:HERDR_APP_PATH } else { Join-Path $localAppData 'Programs\herdr-app\herdr-app.exe' }
   if ((Test-Path $herdrAppExe) -or (Have 'herdr-app')) {
     Write-Host 'herdr-app: already installed (skipped)'
   } else {
-    Invoke-RemoteInstaller -Label 'herdr-app' -Url $herdrAppUrl -NextStep 'Check your network connection or install Herdr from https://herdr.dev, then run this installer again.'
+    Invoke-RemoteInstaller -Label 'herdr-app' -Url $herdrAppUrl -AsArch $herdrArch -NextStep 'Check your network connection or install Herdr from https://herdr.dev, then run this installer again.'
   }
 
   $herdrCoreExe = Join-Path $localAppData 'Programs\herdr-core\hc.exe'
@@ -253,7 +305,7 @@ param(
   if ((Test-Path $herdrCoreExe) -or (Test-Path $herdrCoreLocalExe) -or (Have 'hc')) {
     Write-Host 'herdr-core (hc): already installed (skipped)'
   } else {
-    Invoke-RemoteInstaller -Label 'herdr-core' -Url $herdrCoreUrl -NextStep 'Check your network connection or install herdr-core from https://herdr.dev, then run this installer again.'
+    Invoke-RemoteInstaller -Label 'herdr-core' -Url $herdrCoreUrl -AsArch $herdrArch -NextStep 'Check your network connection or install herdr-core from https://herdr.dev, then run this installer again.'
   }
 
   # 2. Required base programs (Git, GitHub CLI, Node.js; skipped when present)
@@ -444,7 +496,7 @@ param(
         Write-Host 'sshd: trying winget install --id Microsoft.OpenSSH.Preview'
         try {
           $global:LASTEXITCODE = 0
-          & winget install --id Microsoft.OpenSSH.Preview -e --accept-source-agreements --accept-package-agreements | Out-Host
+          & winget install --id Microsoft.OpenSSH.Preview -e --source winget --accept-source-agreements --accept-package-agreements | Out-Host
           $code = $LASTEXITCODE
           if ($code -eq 0) {
             $have = Wait-FleetSshd

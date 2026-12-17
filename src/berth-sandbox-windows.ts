@@ -298,7 +298,7 @@ export const OPENSSH_SERVER_FUNCTION: readonly string[] =
       Write-Host 'sshd: trying winget install --id Microsoft.OpenSSH.Preview'
       try {
         $global:LASTEXITCODE = 0
-        & winget install --id Microsoft.OpenSSH.Preview -e --accept-source-agreements --accept-package-agreements | Out-Host
+        & winget install --id Microsoft.OpenSSH.Preview -e --source winget --accept-source-agreements --accept-package-agreements | Out-Host
         $code = $LASTEXITCODE
         if ($code -eq 0) {
           $have = Wait-FleetSshd

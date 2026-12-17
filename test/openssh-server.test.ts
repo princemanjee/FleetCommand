@@ -284,7 +284,7 @@ describe.skipIf(PS === null)(
       });
       expect(r).toMatchObject({ result: "", threw: "" });
       expect(r.log).toContain(
-        "winget install --id Microsoft.OpenSSH.Preview -e --accept-source-agreements --accept-package-agreements",
+        "winget install --id Microsoft.OpenSSH.Preview -e --source winget --accept-source-agreements --accept-package-agreements",
       );
       expect(r.log).toContain("Start-Service sshd exists=True");
     });
