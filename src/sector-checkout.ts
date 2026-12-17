@@ -156,32 +156,35 @@ export async function findCheckouts(
   );
   await Promise.all(
     sectors.map(async (sector) => {
-      const hit = heres.find((h) => h.here?.name === sector);
-      if (!hit) {
+      // Two machines can call themselves one Sector (a second PC is `windows` too): the one
+      // with this repository's checkout is it.
+      const hits = heres.filter((h) => h.here?.name === sector);
+      if (hits.length === 0) {
         found.set(
           sector,
           `no connected machine's fleetctl says it is the ${sector} Sector (fleetctl sector ls, fleetctl sector set-name)`,
         );
         return;
       }
-      const list = await askFleetctl(o.exec, hit.machine, [
-        "spacedock",
-        "ls",
-        "--json",
-      ]);
-      const path = pickCheckout(list, o.repoRemote);
-      if (path === undefined) {
-        found.set(
-          sector,
-          `the fleet on ${hit.machine} has no FleetCommand Spacedock registered (fleetctl spacedock ls there)`,
-        );
+      for (const hit of hits) {
+        const list = await askFleetctl(o.exec, hit.machine, [
+          "spacedock",
+          "ls",
+          "--json",
+        ]);
+        const path = pickCheckout(list, o.repoRemote);
+        if (path === undefined) continue;
+        found.set(sector, {
+          machine: hit.machine,
+          remotePath: path,
+          os: osOfHere(hit.here?.os),
+        });
         return;
       }
-      found.set(sector, {
-        machine: hit.machine,
-        remotePath: path,
-        os: osOfHere(hit.here?.os),
-      });
+      found.set(
+        sector,
+        `the fleet on ${hits.map((h) => h.machine).join(", ")} has no FleetCommand Spacedock registered (fleetctl spacedock ls there)`,
+      );
     }),
   );
   return found;

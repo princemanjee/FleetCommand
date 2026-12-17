@@ -159,7 +159,8 @@ describe("the container definitions", () => {
   });
 
   test("every Dockerfile installs sshd and git, pins Bun to the repository's version and uses the shared start-up", () => {
-    const bunVersion = Bun.version;
+    // The pin is the repository's, not the running Bun's: machines update Bun on their own.
+    const bunVersion = "1.4.2";
     for (const f of readdirSync(defs).filter((n) =>
       n.endsWith(".Dockerfile"),
     )) {

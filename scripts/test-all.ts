@@ -69,6 +69,21 @@ export async function runSplitting(
   };
 }
 
+/**
+ * The files of one slice, `--slice=k/n`: every nth file from the kth, so slow neighbours spread
+ * out. `verify:sectors` runs a remote check's tests in slices that each fit one herdr-core exec.
+ * All files without the flag; throws on a slice that is not k/n with 1 <= k <= n.
+ */
+export function sliceFiles(files: string[], args: string[]): string[] {
+  const flag = args.find((a) => a.startsWith("--slice"));
+  if (flag === undefined) return files;
+  const m = flag.match(/^--slice=(\d+)\/(\d+)$/);
+  const k = Number(m?.[1]);
+  const n = Number(m?.[2]);
+  if (!m || k < 1 || k > n) throw new Error(`${flag}: write --slice=k/n`);
+  return files.filter((_, i) => i % n === k - 1);
+}
+
 /** Split files (already sorted) into at most `n` contiguous groups of near-equal size. */
 export function splitGroups(files: string[], n: number): string[][] {
   const count = Math.max(1, Math.min(n, files.length));
@@ -196,12 +211,13 @@ async function runGroup(files: string[]): Promise<GroupResult> {
 }
 
 if (import.meta.main) {
-  const files = [
+  const all = [
     ...new Glob("**/*.test.{ts,tsx,js,jsx}").scanSync({ cwd: ".", dot: false }),
   ]
     .filter((f) => !f.includes("node_modules"))
     .map((f) => `./${f.replaceAll("\\", "/")}`)
     .sort();
+  const files = sliceFiles(all, process.argv.slice(2));
   if (files.length === 0) {
     console.error("no test files found");
     process.exit(1);

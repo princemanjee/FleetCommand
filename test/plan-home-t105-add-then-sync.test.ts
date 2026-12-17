@@ -46,6 +46,8 @@ import {
 } from "../src/private-share.ts";
 
 setDefaultTimeout(60_000);
+// The other machine and plan home here is `t105-home`, never a real host name: on a machine of that name the
+// code under test takes itself for the plan home (the PC is prince-desktop).
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-t105-")));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
@@ -137,7 +139,7 @@ function machines(agreed: Plan) {
   return { root, mac, pc, text };
 }
 
-/** A fake core whose one Sector, `prince-desktop`, has its checkout at `pc`. */
+/** A fake core whose one Sector, `t105-home`, has its checkout at `pc`. */
 function core(pc: string) {
   const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64");
   const reply = (stdout: string, code = 0) => ({
@@ -156,11 +158,11 @@ function core(pc: string) {
         return {
           machines: [
             {
-              host: "prince-desktop",
-              id: "prince-desktop",
-              name: "prince-desktop",
+              host: "t105-home",
+              id: "t105-home",
+              name: "t105-home",
               state: "connected",
-              target: "prince-desktop",
+              target: "t105-home",
             },
           ],
         };
@@ -169,8 +171,8 @@ function core(pc: string) {
         if (argv[1] === "sector")
           return reply(
             JSON.stringify({
-              name: "prince-desktop",
-              host: "prince-desktop",
+              name: "t105-home",
+              host: "t105-home",
               os: "windows",
             }),
           );
@@ -188,11 +190,11 @@ function core(pc: string) {
   return async () => session;
 }
 
-/** `fleetctl sync --on prince-desktop` from the Mac whose git fetch fails, as it did on 16 Dec. */
+/** `fleetctl sync --on t105-home` from the Mac whose git fetch fails, as it did on 16 Dec. */
 async function syncFromMac(m: ReturnType<typeof machines>, fleetHome: string) {
   const out: string[] = [];
   const err: string[] = [];
-  const code = await runSyncCommand(["--on", "prince-desktop"], {
+  const code = await runSyncCommand(["--on", "t105-home"], {
     out: (l) => out.push(l),
     err: (l) => err.push(l),
     cwd: m.mac,
@@ -231,7 +233,7 @@ describe("T105: add on a machine that is not the plan home, then sync", () => {
   test("the Task added on the Mac reaches the home and stays on the Mac, even when sync's git fetch then fails", async () => {
     const m = machines(planOf([T103]));
     const fleetHome = join(m.root, "fleet-home");
-    setPlanHome("prince-desktop", { fleetHome });
+    setPlanHome("t105-home", { fleetHome });
     writeFileSync(homeBasePath(m.mac), m.text); // the Mac and the home last agreed on T103
     // Meanwhile the home took a Task of its own.
     writeFileSync(
@@ -254,7 +256,7 @@ describe("T105: add on a machine that is not the plan home, then sync", () => {
 
     const r = await syncFromMac(m, fleetHome);
     expect(r.code).toBe(1); // the git fetch failed, as on 16 Dec
-    expect(r.out).toContain("plan: merged with prince-desktop's plan");
+    expect(r.out).toContain("plan: merged with t105-home's plan");
     expect(r.out).toContain("decisions shared over ssh");
     for (const d of [m.mac, m.pc]) {
       expect(ids(sharedPlanPath(d))).toContain("P10.SS1.SH1.T104");
@@ -299,7 +301,7 @@ describe("T105: add on a machine that is not the plan home, then sync", () => {
       expect(ids(sharedPlanPath(d))).toContain("P10.SS1.SH1.T104");
       expect(ids(sharedPlanPath(d))).toContain("P10.SS1.SH1.T105");
     }
-    const pair = pairBasePath(m.mac, "prince-desktop");
+    const pair = pairBasePath(m.mac, "t105-home");
     expect(readFileSync(pair, "utf8")).toBe(
       readFileSync(sharedPlanPath(m.mac), "utf8"),
     );
@@ -329,10 +331,10 @@ describe("T105: shareWithOther never takes this machine's own last write as the 
     writeFileSync(basePath(m2.mac), mine);
     await shareWithOther(m2.mac, folderSide(m2.pc), {
       machine: "macos",
-      otherName: "prince-desktop",
+      otherName: "t105-home",
     });
     expect(ids(sharedPlanPath(m2.pc))).toContain("P10.SS1.SH1.T104");
-    expect(existsSync(pairBasePath(m2.mac, "prince-desktop"))).toBe(true);
+    expect(existsSync(pairBasePath(m2.mac, "t105-home"))).toBe(true);
   });
 
   test("the pair's base file is named after the Sector, safely", () => {

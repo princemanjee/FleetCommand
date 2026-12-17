@@ -190,7 +190,8 @@ describe("fleetctl signin", () => {
   });
 });
 
-describe.skipIf(findHc() === undefined)(
+// Not on Windows: the stand-in for agy is a #!/bin/sh script.
+describe.skipIf(findHc() === undefined || process.platform === "win32")(
   "fleetctl signin in a private core",
   () => {
     let core: PrivateCore;
