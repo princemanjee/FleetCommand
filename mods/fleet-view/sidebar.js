@@ -105,6 +105,11 @@ export const lightBar = (c) => {
 };
 export const railTint = (a, bar) => (a.tint ? RAIL_TINTS[a.tint]?.[lightBar(bar) ? "light" : "dark"] ?? null : null);
 const keyLabel = (k) => String(k ?? "").split("-").map((p) => ({ ctrl: "Ctrl", shift: "Shift", alt: "Alt", "`": "`" }[p] ?? (p.length === 1 ? p.toUpperCase() : p[0].toUpperCase() + p.slice(1)))).join("+");
+// The Decisions cell's badge (task P10.SS1.SH1.T110): the decisions waiting, the number the page header and
+// rows show, whenever any wait; an answer that has not reached origin turns the cell red and is named in the
+// tooltip and the page's banner. It showed "!" in place of the number then, so the badge said nothing of the
+// two decisions the page listed. "!" is left for an unsent answer with nothing waiting.
+export const decBadgeText = (dec) => (Number(dec?.n) > 0 ? String(Math.min(99, Number(dec.n))) : dec?.unsynced ? "!" : "");
 export function keyOf(cmd) {
   try { return keys().find((b) => (b.section === "layout:fleet-view" || b.section === "layout:fleet-view-lcars" || b.section === "global") && b.action === `fleet-view.${cmd}`)?.keys ?? null; } catch { return null; }
 }
@@ -582,7 +587,7 @@ export class Sidebar {
           // A colour picture keeps its own colours; a tinted icon its tint; the other division and plain icons the bar's colour.
           .child(a.img ? image(`mods/${MOD}/icons/${a.img}`).size(32) : iconEl(a.div ?? a.icon, alert ?? railTint(a, t.chrome) ?? (active ? t.foreground : t.dim), a.div ? 30 : 18)))
         .when(Boolean(alert) && (dec.n > 0 || Boolean(dec.unsynced)), (el) => el.child(h_flex().absolute().right(T.sp.sm).top(T.sp.xs).h(14).min_w(14).px(T.sp.xs).rounded(T.r.panel).bg(alert)
-          .items_center().justify_center().text_size(T.text.micro).font_semibold().text_color("#ffffff").child(dec.unsynced ? "!" : String(Math.min(99, dec.n)))))
+          .items_center().justify_center().text_size(T.text.micro).font_semibold().text_color("#ffffff").child(decBadgeText(dec))))
         .when(a.id === "mailbox" && mailN > 0, (el) => el.child(h_flex().absolute().right(T.sp.sm).top(T.sp.xs).h(14).min_w(14).px(T.sp.xs).rounded(T.r.panel).bg(WARN)
           .items_center().justify_center().text_size(T.text.micro).font_semibold().text_color("#ffffff").child(String(Math.min(99, mailN)))));
     };
