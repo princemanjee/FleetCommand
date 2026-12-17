@@ -489,5 +489,5 @@ const trimLine = (l: string) => (l.length > 480 ? `${l.slice(0, 477)}...` : l);
 export const SERVICES_USAGE = [
   "Usage: fleetctl services check [--json] [--post]",
   "       fleetctl services ensure <name>",
-  "       fleetctl services install [--dry-run]",
+  "       fleetctl services install [--dry-run] [--fleetctl <path>]",
 ].join("\n");
