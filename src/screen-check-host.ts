@@ -168,11 +168,20 @@ export interface HostOptions {
    * machine's data here, whose terminal core this one is not).
    */
   hcProgram?: string | null;
+  /**
+   * Keep each read's answer for the rest of the check (default true; task P10.SS1.SH1.T109). false: every read
+   * runs the program again, as the window does once its 4 s cache has passed.
+   */
+  keepReads?: boolean;
 }
 
 /** The shared values the mod set and read while drawing (Herdr's `shared` / `setShared`). */
 export const hostShared = new Map<string, unknown>();
-type HostState = { o: HostOptions; installed: boolean };
+type HostState = {
+  o: HostOptions;
+  installed: boolean;
+  reads?: Map<string, Promise<ExecResult>>;
+};
 const G0 = globalThis as { __fcScreenHost?: HostState };
 if (!G0.__fcScreenHost) G0.__fcScreenHost = { o: {}, installed: false };
 const H: HostState = G0.__fcScreenHost;
@@ -284,6 +293,16 @@ function recordedFleetctl(): { command: string; args: string[] } | null {
     return null;
   }
 }
+/**
+ * Task P10.SS1.SH1.T109: every read the pages make is run once per check and its answer kept, so the second fleet
+ * choice, and every page after the first, draws from the answers the first draw read. The window keeps a read
+ * only 4 s (lib.js READ_TTL) and each page reloads its data when it is shown; the check shows every page for every
+ * fleet choice (110 draws for 10 fleets), so it ran `screen fleet` (15 s on the Mac, more on the ROG) and the
+ * other whole-fleet reads again and again, and the ROG's pages took 14 minutes, past the 600 s `--fleet` limit.
+ * A failed read is not kept (the next draw asks again). Cleared by installHost, so each check starts fresh.
+ */
+H.reads ??= new Map();
+const keptReads: Map<string, Promise<ExecResult>> = H.reads;
 /** The calls refused while drawing (program and its words), for the report. */
 export const refusedCalls: string[] = [];
 const exec = async (
@@ -308,7 +327,24 @@ const exec = async (
       stderr: "the screen check only reads: this call was not made",
     };
   }
-  return (H.o.exec ?? runProgram)(command, a, options ?? {});
+  const run = () => (H.o.exec ?? runProgram)(command, a, options ?? {});
+  if (H.o.keepReads === false) return run();
+  // Task P10.SS1.SH1.T109: one answer per read for the whole check (see keptReads).
+  const key = JSON.stringify([command, a, options?.cwd ?? "", options?.stdin ?? ""]);
+  const kept = keptReads.get(key);
+  if (kept) return kept;
+  const p = run().then(
+    (r) => {
+      if (r.code !== 0) keptReads.delete(key);
+      return r;
+    },
+    (e) => {
+      keptReads.delete(key);
+      throw e;
+    },
+  );
+  keptReads.set(key, p);
+  return p;
 };
 
 /** The herdr-core program `hc ls` goes to: the option, else `hc` on PATH, else ~/.local/bin/hc. */
@@ -475,6 +511,7 @@ const baseModule = () => ({
 /** Gives the FleetView code its three app modules. Called once; `options` may be changed by a later call. */
 export function installHost(options: HostOptions = {}): void {
   H.o = options;
+  keptReads.clear();
   if (H.installed) return;
   H.installed = true;
   Bun.plugin({
