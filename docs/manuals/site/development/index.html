@@ -420,7 +420,8 @@ Then run <code>bun test test/herdr.test.ts</code>.</p>
 </pre>
 <ul>
 <li><code>bun run release</code> builds one single-file program per target into <code>dist/</code> with <code>bun build --compile</code>: macOS arm64, Windows x64, Linux x64 and Linux arm64. It works from any of the three systems. The version comes from <code>package.json</code> and is built in.</li>
-<li><code>bun run release:publish</code> publishes a release from this machine (<code>--dry-run</code> only checks and prints). It runs <code>bun run check</code>, builds, packs the macOS and Windows binaries (the macOS one with mode 0755 inside its archive), writes <code>dist/SHA256SUMS</code>, tags <code>v&lt;version&gt;</code> and creates a GitHub pre-release. It refuses when the tag already exists here or on origin, or when local <code>main</code> differs from origin's <code>main</code>. A failure after the tag removes the local tag. Nothing is built on GitHub. Only the macOS and Windows binaries are published (decision D22).</li>
+<li><code>bun run release:publish</code> publishes a release from this machine (<code>--dry-run</code> only checks and prints). It runs <code>bun run check</code> and <code>bun run verify:sectors</code>, builds, packs the Windows, macOS and both Linux binaries (the macOS and Linux ones with mode 0755 inside their archives), writes <code>dist/SHA256SUMS</code>, tags <code>v&lt;version&gt;</code> and creates a GitHub pre-release. It refuses when the tag already exists here or on origin, or when local <code>main</code> differs from origin's <code>main</code>. A failure after the tag removes the local tag. Nothing is built on GitHub. All four systems are published (decision D27; D22 left Linux out of 0.1.0).</li>
+<li><code>bun run release:stage</code> builds, packs and checksums the same files from any branch and writes the notes and a draft release text (<code>dist/release-draft.md</code>, with install steps), then stops: no tag, no push, no GitHub release. Install and prove the staged archives first; publishing is the owner's call.</li>
 <li><code>bun run release:verify</code> runs this system's build with <code>--version</code> and checks the output.</li>
 <li><code>bun run upgrade</code> builds this system's program, copies the UI package beside it, and runs its <code>upgrade</code>.</li>
 <li><code>fleetctl upgrade</code> replaces the <code>fleetctl</code> the installed mod runs and the one on <code>PATH</code>, then runs <code>fleetctl install ui</code>, then reads the new <code>--version</code>. From a source checkout it upgrades the UI only.</li>
@@ -556,7 +557,7 @@ Then run <code>bun test test/herdr.test.ts</code>.</p>
 </div>
 </main>
 </div>
-<footer>FleetCommand 0.7.3 · <a href="../../../../index.html">FleetCommand home</a> · <a href="../../../index.html">Docs library</a> · <a href="../../../../about.html">About</a></footer>
+<footer>FleetCommand 0.10.2 · <a href="../../../../index.html">FleetCommand home</a> · <a href="../../../index.html">Docs library</a> · <a href="../../../../about.html">About</a></footer>
 <script src="../search-index.js"></script>
 <script src="../assets/mermaid.min.js"></script>
 <script src="../assets/site.js"></script>
