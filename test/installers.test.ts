@@ -1416,3 +1416,112 @@ describe("PC one-line installer dry-run behavior (Windows)", () => {
     }
   });
 });
+
+// Task P10.SS1.SH1.T114. The dry runs use a copy of install.ps1 with the processor and the
+// runtime check pinned, so the ARM path is checked on an x64 PC and the x64 path on an ARM one.
+describe("PC installer on Windows on ARM and the winget source", () => {
+  function dryRun(arch: "ARM64" | "AMD64", hasRuntime: boolean): string {
+    const iso = makeIsolatedWindowsEnv({});
+    try {
+      const script = join(iso.base, "install.ps1");
+      writeFileSync(
+        script,
+        winInstall
+          .replace(
+            "function Get-NativeArch {",
+            `function Get-NativeArch {\n    return '${arch}'`,
+          )
+          .replace(
+            "function Test-X64VcRuntime {",
+            `function Test-X64VcRuntime {\n    return $${hasRuntime}`,
+          ),
+      );
+      const before = snapshotTree(iso.base);
+      const r = spawnSync(
+        "powershell.exe",
+        [
+          "-NoProfile",
+          "-ExecutionPolicy",
+          "Bypass",
+          "-File",
+          script,
+          "--dry-run",
+        ],
+        { encoding: "utf8", windowsHide: true, env: iso.env },
+      );
+      expect(r.status).toBe(0);
+      expect(snapshotTree(iso.base)).toEqual(before);
+      return r.stdout;
+    } finally {
+      iso.cleanup();
+    }
+  }
+  const onWindows = test.skipIf(process.platform !== "win32");
+
+  onWindows(
+    "on ARM it installs the x64 runtime, then runs both Herdr installers as AMD64",
+    () => {
+      const out = dryRun("ARM64", false);
+      expectInOrder(out, [
+        "== Herdr (app and core)",
+        "winget install --id Microsoft.VCRedist.2015+.x64 -e --source winget",
+        "https://releases.herdr.dev/app/install.ps1 (with PROCESSOR_ARCHITECTURE=AMD64)",
+        "https://releases.herdr.dev/core/install.ps1 (with PROCESSOR_ARCHITECTURE=AMD64)",
+        "== Core tools (Git, GitHub CLI, Node.js)",
+      ]);
+      // Only Herdr's installers are told AMD64.
+      expect(out.match(/PROCESSOR_ARCHITECTURE=AMD64/g)).toHaveLength(2);
+    },
+  );
+
+  onWindows("on ARM with the x64 runtime present it is skipped", () => {
+    const out = dryRun("ARM64", true);
+    expect(out).toContain(
+      "Visual C++ runtime (x64): already installed (skipped)",
+    );
+    expect(out).not.toContain("Microsoft.VCRedist");
+  });
+
+  onWindows("on x64 none of the ARM steps run", () => {
+    const out = dryRun("AMD64", false);
+    expect(out).not.toContain("Windows on ARM");
+    expect(out).not.toContain("Visual C++");
+    expect(out).not.toContain("PROCESSOR_ARCHITECTURE");
+  });
+
+  test("only Herdr's two installers are run as AMD64, set inside their own process", () => {
+    expect(winInstall.match(/-AsArch \$herdrArch/g)).toHaveLength(2);
+    // Windows on ARM resets the variable for a new process, so it is part of the command.
+    expect(winInstall).toContain(
+      "-Command ('$env:PROCESSOR_ARCHITECTURE = ''' + $AsArch",
+    );
+    // And never set in the installer's own session.
+    expect(winInstall).not.toMatch(/^\s*\$env:PROCESSOR_ARCHITECTURE\s*=/m);
+  });
+
+  test("every winget install call names the winget source", () => {
+    const read = (...p: string[]) => readFileSync(join(root, ...p), "utf8");
+    const ps = winInstall
+      .split("\n")
+      .filter((l) => /@\('install', '--id'|winget install --id \S+ -e/.test(l));
+    expect(ps.length).toBeGreaterThanOrEqual(4);
+    for (const l of ps) expect(l).toMatch(/--source(', '| )'?winget/);
+
+    const sandbox = read("src", "berth-sandbox-windows.ts")
+      .split("\n")
+      .filter((l) => l.includes("& winget "));
+    expect(sandbox).toHaveLength(1);
+    expect(sandbox[0]).toContain("--source winget");
+
+    const rea = read("src", "rea-programs.ts");
+    const calls = rea.match(/manager: "winget",\s*args: \[[^\]]*\]/g) ?? [];
+    expect(calls).toHaveLength(2);
+    for (const c of calls) expect(c).toMatch(/"--source",\s*"winget"/);
+
+    const editor = read("mods", "fleet-view", "editor.js")
+      .split("\n")
+      .filter((l) => l.includes("winget install"));
+    expect(editor.length).toBeGreaterThanOrEqual(2);
+    for (const l of editor) expect(l).toContain("--source winget");
+  });
+});

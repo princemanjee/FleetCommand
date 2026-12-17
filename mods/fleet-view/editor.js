@@ -34,13 +34,13 @@ export const nvimListenAddress = (os, id) => (os === "windows" ? `\\\\.\\pipe\\f
 export function installCommand(os, what) {
   if (os === "macos") return ["brew", "install", ...(what === "ripgrep" ? ["ripgrep"] : ["neovim", "git", "ripgrep"])];
   if (os !== "windows") return null;
-  const wg = (id) => `winget install -e --id ${id} --accept-source-agreements --accept-package-agreements`;
+  const wg = (id) => `winget install -e --id ${id} --source winget --accept-source-agreements --accept-package-agreements`;
   const w = (id, cmd) => `(where ${cmd} >nul 2>nul || ${wg(id)})`;
   const script = what === "ripgrep" ? `${wg("BurntSushi.ripgrep.MSVC")} & ping -n 3 127.0.0.1 >nul`
     : [wg("Neovim.Neovim"), w("Git.Git", "git"), w("BurntSushi.ripgrep.MSVC", "rg")].join(" & ");
   return ["cmd.exe", "/d", "/c", script];
 }
-const installHint = (os) => (os === "windows" ? "winget install BurntSushi.ripgrep.MSVC" : os === "macos" ? "brew install ripgrep" : "your package manager's ripgrep package");
+const installHint = (os) => (os === "windows" ? "winget install BurntSushi.ripgrep.MSVC --source winget" : os === "macos" ? "brew install ripgrep" : "your package manager's ripgrep package");
 
 // Where each tool lives on this PC (null when it is not found).
 async function locateWindows(names) {
