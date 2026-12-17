@@ -31,8 +31,8 @@ import {
   PAGES,
   type PageName,
   type PageRecord,
-  renderPages,
   type RenderResult,
+  renderPages,
 } from "./screen-check-render.ts";
 import { selfCommand } from "./self-command.ts";
 
@@ -214,10 +214,77 @@ export function shownProblems(p: PageRecord): string[] {
   );
 }
 
+// ------------------------------------------------------------ live spend totals (task P10.SS1.SH1.T110)
+// The Spend page's totals from session logs ("~$85.92 from session logs, outside StarFleet Command ...") rise
+// while agents work, and each machine reads them at its own moment: on 16 Dec the Mac fleet's row read ~$85.92
+// on the Mac, ~$85.96 on the PC and ~$85.99 on the ROG. Two Spend lines that differ only in their dollar
+// amounts are the same line when every amount differs by no more than the fleet can spend between the two
+// reads: LIVE_SPEND_USD_PER_MIN for each minute from the first machine's start to the last one's end, plus
+// SKEW_MS for the machines' clocks, plus the rounding of the amounts as shown. A bigger gap, a line with other
+// words, or a machine that did not say when it drew, stays a difference.
+/** The most the fleet is taken to spend in a minute (16 Dec: about $0.23 a minute over the whole day). */
+export const LIVE_SPEND_USD_PER_MIN = 1;
+/** How far apart two machines' clocks are taken to be. */
+export const SKEW_MS = 60_000;
+const AMOUNT = /\$(\d+(?:\.\d+)?)/g;
+const amountsOf = (line: string) =>
+  [...line.matchAll(AMOUNT)].map((x) => x[1] as string);
+const unitOf = (shown: string) => 10 ** -(shown.split(".")[1]?.length ?? 0);
+/** A machine's drawing window: when it started and finished (its own clock). */
+export interface DrawWindow {
+  start: number;
+  end: number;
+}
+/** The most a live amount can rise between two machines' reads, in dollars; null when a window is unknown. */
+export function liveAllowance(
+  a: DrawWindow | undefined,
+  b: DrawWindow | undefined,
+): number | null {
+  if (!a || !b || ![a.start, a.end, b.start, b.end].every(Number.isFinite))
+    return null;
+  const span = Math.max(a.end, b.end) - Math.min(a.start, b.start);
+  return (LIVE_SPEND_USD_PER_MIN * (Math.max(0, span) + SKEW_MS)) / 60_000;
+}
+/**
+ * The lines of `onlyA` and `onlyB` that are one live total read at two moments, paired off: the same words, and
+ * every dollar amount within `allowance` (plus its rounding). Returns the lines left unpaired on each side.
+ */
+export function pairLiveTotals(
+  onlyA: string[],
+  onlyB: string[],
+  allowance: number | null,
+): { onlyA: string[]; onlyB: string[]; paired: Array<[string, string]> } {
+  if (allowance === null) return { onlyA, onlyB, paired: [] };
+  const key = (x: string) => x.replace(AMOUNT, () => "$<usd>");
+  const restB = [...onlyB];
+  const leftA: string[] = [];
+  const paired: Array<[string, string]> = [];
+  for (const x of onlyA) {
+    const ax = amountsOf(x);
+    const i = ax.length
+      ? restB.findIndex((y) => {
+          if (key(y) !== key(x)) return false;
+          const ay = amountsOf(y);
+          return (
+            ay.length === ax.length &&
+            ax.every((v, k) => {
+              const w = ay[k] as string;
+              const slack = (unitOf(v) + unitOf(w)) / 2;
+              return Math.abs(Number(v) - Number(w)) <= allowance + slack;
+            })
+          );
+        })
+      : -1;
+    if (i < 0) leftA.push(x);
+    else paired.push([x, restB.splice(i, 1)[0] as string]);
+  }
+  return { onlyA: leftA, onlyB: restB, paired };
+}
+
 /** Check 2: two machines showing the same fleet on the same page show the same numbers, rows and projects. */
 export function machineDifferences(
-  a: { machine: string; pages: PageRecord[] },
-  b: { machine: string; pages: PageRecord[] },
+  a: { machine: string; pages: PageRecord[]; window?: DrawWindow },
+  b: { machine: string; pages: PageRecord[]; window?: DrawWindow },
 ): Difference[] {
   const out: Difference[] = [];
   for (const pa of a.pages) {
@@ -247,8 +314,12 @@ export function machineDifferences(
       });
     const ra = new Set(pa.rows);
     const rb = new Set(pb.rows);
-    const onlyA = pa.rows.filter((x) => !rb.has(x));
-    const onlyB = pb.rows.filter((x) => !ra.has(x));
+    const strictA = pa.rows.filter((x) => !rb.has(x));
+    const strictB = pb.rows.filter((x) => !ra.has(x));
+    const { onlyA, onlyB } =
+      pa.page === "spend"
+        ? pairLiveTotals(strictA, strictB, liveAllowance(a.window, b.window))
+        : { onlyA: strictA, onlyB: strictB };
     if (onlyA.length)
       out.push({
         ...base,
@@ -429,12 +500,17 @@ export function compareRun(
       });
   const drawn = machines
     .filter((m) => m.render)
-    .map((m) => ({
-      machine: m.machine,
-      pages: (m.render as MachineRender).pages.map((p) =>
-        canonRecord(m.render as MachineRender, p),
-      ),
-    }));
+    .map((m) => {
+      const r = m.render as MachineRender;
+      return {
+        machine: m.machine,
+        pages: r.pages.map((p) => canonRecord(r, p)),
+        window:
+          r.startedAt !== undefined && r.endedAt !== undefined
+            ? { start: r.startedAt, end: r.endedAt }
+            : undefined,
+      };
+    });
   for (const d of drawn) {
     out.push(...badgeDifferences(d.machine, d.pages));
     out.push(...pageProblems(d.machine, d.pages));
