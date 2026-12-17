@@ -162,6 +162,12 @@ export function toolchainProblems(run: Runner): {
 }
 
 /** Read REA's state: installed version beside the pinned one, and whether the MCP server answers. */
+/** The REA version installed here (`rea --version`), or null; nothing else is run (task P10.SS1.SH1.T109). */
+export function reaInstalledVersion(run: Runner): string | null {
+  const v = run("rea", ["--version"]);
+  return v !== null && v.status === 0 ? semver(v.stdout) : null;
+}
+
 export function reaStatus(
   run: Runner,
   platform: string = process.platform,

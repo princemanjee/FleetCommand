@@ -530,34 +530,38 @@ export async function runScreenFleet(
     if (snapshots) {
       const older = new Set<string>();
       const all: Record<string, Record<string, unknown>> = {};
-      for (const g of groups) {
-        const list = (Array.isArray(g.spacedocks) ? g.spacedocks : []).filter(
-          (s): s is { name: string; path: string } =>
-            Boolean(s) &&
-            typeof s === "object" &&
-            typeof (s as { name?: unknown }).name === "string" &&
-            typeof (s as { path?: unknown }).path === "string",
-        );
-        const mine: Record<string, unknown> = {};
-        all[g.fleet] = mine;
-        if (g.fleet === "local") {
-          // Bug B47: planAt as `screen snapshot` gives it. Without it this machine's copy of a project
-          // held on two machines never counted (lib.js newerCopy reads planAt), so each machine counted
-          // the other's copy and the two windows' numbers differed whenever the copies did.
-          for (const s of list)
-            mine[s.path] = {
-              ...(await assembleSnapshot(local, s.path, s.name)),
-              planAt: planWrittenAt(s.path),
-            };
-        } else {
-          const snaps = await inPool(list, 2, (s) =>
-            remoteSnapshot(remote.run, g.fleet, s.path, s.name, true, older),
+      for (const g of groups) all[g.fleet] = {};
+      // Task P10.SS1.SH1.T109: every fleet at once (each still at most 2 spacedocks at a time), not one fleet after
+      // another: the whole answer took 29 s on the Mac and 38 s on the ROG, most of it waiting on the slowest machines.
+      await Promise.all(
+        groups.map(async (g) => {
+          const list = (Array.isArray(g.spacedocks) ? g.spacedocks : []).filter(
+            (s): s is { name: string; path: string } =>
+              Boolean(s) &&
+              typeof s === "object" &&
+              typeof (s as { name?: unknown }).name === "string" &&
+              typeof (s as { path?: unknown }).path === "string",
           );
-          list.forEach((s, i) => {
-            mine[s.path] = snaps[i] ?? null;
-          });
-        }
-      }
+          const mine = all[g.fleet] as Record<string, unknown>;
+          if (g.fleet === "local") {
+            // Bug B47: planAt as `screen snapshot` gives it. Without it this machine's copy of a project
+            // held on two machines never counted (lib.js newerCopy reads planAt), so each machine counted
+            // the other's copy and the two windows' numbers differed whenever the copies did.
+            for (const s of list)
+              mine[s.path] = {
+                ...(await assembleSnapshot(local, s.path, s.name)),
+                planAt: planWrittenAt(s.path),
+              };
+          } else {
+            const snaps = await inPool(list, 2, (s) =>
+              remoteSnapshot(remote.run, g.fleet, s.path, s.name, true, older),
+            );
+            list.forEach((s, i) => {
+              mine[s.path] = snaps[i] ?? null;
+            });
+          }
+        }),
+      );
       out.snapshots = all;
     }
     io.out(JSON.stringify(out));
