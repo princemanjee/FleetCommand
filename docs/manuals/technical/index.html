@@ -397,8 +397,16 @@ It merges each mod’s <code class="language-plaintext highlighter-rouge">keys.j
       <td>macOS on Apple silicon</td>
     </tr>
     <tr>
+      <td><code class="language-plaintext highlighter-rouge">dist/fleetctl-macos-x64</code></td>
+      <td>macOS on Intel</td>
+    </tr>
+    <tr>
       <td><code class="language-plaintext highlighter-rouge">dist/fleetctl-windows-x64.exe</code></td>
       <td>Windows x64</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">dist/fleetctl-windows-arm64.exe</code></td>
+      <td>Windows on ARM</td>
     </tr>
     <tr>
       <td><code class="language-plaintext highlighter-rouge">dist/fleetctl-linux-x64</code></td>
@@ -415,7 +423,7 @@ It merges each mod’s <code class="language-plaintext highlighter-rouge">keys.j
 A run from source prints <code class="language-plaintext highlighter-rouge">0.10.2 (source checkout)</code>.</p>
 
 <p><code class="language-plaintext highlighter-rouge">bun run release:publish</code> (with <code class="language-plaintext highlighter-rouge">--dry-run</code> to only check) runs the checks, builds the binaries, packs the Windows, macOS and Linux ones (the macOS and Linux ones with the program bit set), tags the commit and creates a GitHub pre-release.
-It refuses a tag that already exists here or on origin, and a local <code class="language-plaintext highlighter-rouge">main</code> that differs from origin’s. All four binaries are published (decision D27). <code class="language-plaintext highlighter-rouge">bun run release:stage</code> builds and packs the same files and writes a draft release text without tagging or publishing anything.
+It refuses a tag that already exists here or on origin, and a local <code class="language-plaintext highlighter-rouge">main</code> that differs from origin’s. All six binaries are published (decision D27). <code class="language-plaintext highlighter-rouge">bun run release:stage</code> builds and packs the same files and writes a draft release text without tagging or publishing anything.
 <code class="language-plaintext highlighter-rouge">bun run release:verify</code> runs this machine’s build and checks its <code class="language-plaintext highlighter-rouge">--version</code> output.</p>
 
 <p>The one-line installers are <code class="language-plaintext highlighter-rouge">scripts/install.sh</code> (Mac), <code class="language-plaintext highlighter-rouge">scripts/install.ps1</code> and <code class="language-plaintext highlighter-rouge">scripts/install.cmd</code> (PC).

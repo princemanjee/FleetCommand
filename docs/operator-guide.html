@@ -202,6 +202,8 @@
   <li>Copy the release artifact for your system together with the <code class="language-plaintext highlighter-rouge">layouts/</code>, <code class="language-plaintext highlighter-rouge">mods/</code>, and <code class="language-plaintext highlighter-rouge">themes/</code> folders that sit beside it in <code class="language-plaintext highlighter-rouge">dist/</code>:
     <ul>
       <li><strong>Windows x64:</strong> <code class="language-plaintext highlighter-rouge">dist/fleetctl-windows-x64.exe</code> → rename to <code class="language-plaintext highlighter-rouge">fleetctl.exe</code> in a folder on <code class="language-plaintext highlighter-rouge">PATH</code> (for example <code class="language-plaintext highlighter-rouge">%LOCALAPPDATA%\Programs\fleetctl\</code>).</li>
+      <li><strong>Windows on ARM:</strong> the same with <code class="language-plaintext highlighter-rouge">dist/fleetctl-windows-arm64.exe</code>.</li>
+      <li><strong>Intel Mac:</strong> as below with <code class="language-plaintext highlighter-rouge">dist/fleetctl-macos-x64</code>.</li>
       <li><strong>macOS arm64:</strong> <code class="language-plaintext highlighter-rouge">dist/fleetctl-macos-arm64</code> → rename to <code class="language-plaintext highlighter-rouge">fleetctl</code> in a folder on <code class="language-plaintext highlighter-rouge">PATH</code> (for example <code class="language-plaintext highlighter-rouge">~/.local/bin/</code>) and mark executable (<code class="language-plaintext highlighter-rouge">chmod +x ~/.local/bin/fleetctl</code>).</li>
     </ul>
   </li>
@@ -352,7 +354,7 @@ bun run upgrade
 
 <h3 id="publish-a-release-owner">Publish a release (owner)</h3>
 
-<p><code class="language-plaintext highlighter-rouge">bun run release:publish --dry-run</code> prints every command without running any. <code class="language-plaintext highlighter-rouge">bun run release:publish</code> runs them from your own machine: it checks, builds, and packs the macOS (Apple silicon) and Windows (x64) archives, each with the FleetView layouts, mods, themes and assets. It writes <code class="language-plaintext highlighter-rouge">SHA256SUMS</code> and the release notes (this version’s entry in <code class="language-plaintext highlighter-rouge">CHANGELOG.md</code>), tags the version and creates the pre-release. It refuses a tag that is already on origin, or a <code class="language-plaintext highlighter-rouge">main</code> that differs from origin’s. If a later step fails, it deletes the local tag it made. Linux builds are not published (decision D22).</p>
+<p><code class="language-plaintext highlighter-rouge">bun run release:publish --dry-run</code> prints every command without running any. <code class="language-plaintext highlighter-rouge">bun run release:publish</code> runs them from your own machine: it checks, builds, and packs the macOS (Apple silicon and Intel), Windows (x64 and ARM) and Linux (x64 and arm64) archives, each with the FleetView layouts, mods, themes and assets. It writes <code class="language-plaintext highlighter-rouge">SHA256SUMS</code> and the release notes (this version’s entry in <code class="language-plaintext highlighter-rouge">CHANGELOG.md</code>), tags the version and creates the pre-release. It refuses a tag that is already on origin, or a <code class="language-plaintext highlighter-rouge">main</code> that differs from origin’s. If a later step fails, it deletes the local tag it made.</p>
 
 <hr />
 
