@@ -204,6 +204,33 @@ param(
     return ([string]($out | Select-Object -First 1)).Trim()
   }
 
+  # The processor Windows itself runs on. PROCESSOR_ARCHITECTURE in an x64 PowerShell on Windows on
+  # ARM says AMD64 (it is emulated), so the machine's own value is read from the registry.
+  function Get-NativeArch {
+    try {
+      $key = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
+      return (Get-ItemProperty $key -Name PROCESSOR_ARCHITECTURE -ErrorAction Stop).PROCESSOR_ARCHITECTURE
+    } catch {
+      return $env:PROCESSOR_ARCHITECTURE
+    }
+  }
+
+  # The release's build for this processor. Releases up to 0.10.2 have no ARM build; Windows on ARM
+  # runs the x64 one under emulation, so that is the fallback.
+  function Select-ReleaseBuild {
+    param([string]$Tag)
+    if ((Get-NativeArch) -ne 'ARM64') { return 'fleetctl-windows-x64' }
+    if (-not $Tag -or -not (Have 'gh')) { return 'fleetctl-windows-arm64' }
+    $ErrorActionPreference = 'Continue'
+    $global:LASTEXITCODE = 0
+    $names = @(& gh release view $Tag --repo $repo --json assets --jq '.assets[].name' 2>$null)
+    if ($LASTEXITCODE -eq 0 -and $names -notcontains 'fleetctl-windows-arm64.zip') {
+      Write-Host "Release $Tag has no fleetctl-windows-arm64.zip; using the x64 build, which Windows on ARM runs under emulation."
+      return 'fleetctl-windows-x64'
+    }
+    return 'fleetctl-windows-arm64'
+  }
+
   if ($isDryRun) {
     Write-Host 'FleetCommand PC installer (dry run: printing every step, changing nothing)' -ForegroundColor Yellow
   }
@@ -286,7 +313,8 @@ param(
     }
   } else {
     Step 'FleetCommand (download release: fleetctl and FleetView)'
-    $archive = 'fleetctl-windows-x64.zip'
+    $build = Select-ReleaseBuild -Tag $releaseTag
+    $archive = "$build.zip"
     $rel = Join-Path $localAppData 'Programs\fleetctl-release'
     $bin = Join-Path $localAppData 'Programs\fleetctl'
     $tagLabel = if ($releaseTag) { $releaseTag } else { '<latest>' }
@@ -295,7 +323,7 @@ param(
       Write-Host "[dry-run] would run: gh release download $tagLabel --repo $repo --pattern $archive --pattern SHA256SUMS"
       Write-Host "[dry-run] would verify SHA-256 checksum of $archive against SHA256SUMS"
       Write-Host "[dry-run] would unpack $archive into $rel"
-      Write-Host "[dry-run] would run: $rel\fleetctl-windows-x64.exe upgrade --to $bin\fleetctl.exe"
+      Write-Host "[dry-run] would run: $rel\$build.exe upgrade --to $bin\fleetctl.exe"
     } else {
       if (-not $releaseTag) {
         Fail 'No FleetCommand release is published yet (or gh is not signed in for a private repository).' "Run 'gh auth login --web --git-protocol https' or run this installer again with -Clone (--clone)."
@@ -318,7 +346,7 @@ param(
         if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
       }
       New-Item -ItemType Directory -Force $bin | Out-Null
-      $unpacked = Join-Path $rel 'fleetctl-windows-x64.exe'
+      $unpacked = Join-Path $rel "$build.exe"
       Run-Cmd -Exe $unpacked -CmdArgs @('upgrade', '--to', (Join-Path $bin 'fleetctl.exe')) -FailMsg 'fleetctl upgrade failed' -NextStep 'Inspect the error above and run this installer again.'
     }
   }

@@ -212,7 +212,9 @@ It merges each mod's <code>keys.json</code>, then runs <code>herdr-app check</co
 </thead>
 <tbody>
 <tr><td><code>dist/fleetctl-macos-arm64</code></td><td>macOS on Apple silicon</td></tr>
+<tr><td><code>dist/fleetctl-macos-x64</code></td><td>macOS on Intel</td></tr>
 <tr><td><code>dist/fleetctl-windows-x64.exe</code></td><td>Windows x64</td></tr>
+<tr><td><code>dist/fleetctl-windows-arm64.exe</code></td><td>Windows on ARM</td></tr>
 <tr><td><code>dist/fleetctl-linux-x64</code></td><td>Linux x64</td></tr>
 <tr><td><code>dist/fleetctl-linux-arm64</code></td><td>Linux arm64</td></tr>
 </tbody>
@@ -220,7 +222,7 @@ It merges each mod's <code>keys.json</code>, then runs <code>herdr-app check</co
 <p><code>fleetctl --version</code> prints the version, the commit and the date, for example <code>0.10.2 (abc1234 2026-12-16)</code>.
 A run from source prints <code>0.10.2 (source checkout)</code>.</p>
 <p><code>bun run release:publish</code> (with <code>--dry-run</code> to only check) runs the checks, builds the binaries, packs the Windows, macOS and Linux ones (the macOS and Linux ones with the program bit set), tags the commit and creates a GitHub pre-release.
-It refuses a tag that already exists here or on origin, and a local <code>main</code> that differs from origin's. All four binaries are published (decision D27). <code>bun run release:stage</code> builds and packs the same files and writes a draft release text without tagging or publishing anything.
+It refuses a tag that already exists here or on origin, and a local <code>main</code> that differs from origin's. All six binaries are published (decision D27). <code>bun run release:stage</code> builds and packs the same files and writes a draft release text without tagging or publishing anything.
 <code>bun run release:verify</code> runs this machine's build and checks its <code>--version</code> output.</p>
 <p>The one-line installers are <code>scripts/install.sh</code> (Mac), <code>scripts/install.ps1</code> and <code>scripts/install.cmd</code> (PC).
 <code>bun run pages:publish</code> copies them to the root of the Pages site and stops if one is missing.

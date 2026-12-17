@@ -199,7 +199,7 @@ tar -xzf fleetctl-linux-&lt;arch&gt;.tar.gz -C ~/fleetctl-release
 <p>The setup scripts are safe to run more than once because each step skips tools that are already installed. Run without an option, a script keeps a FleetCommand clone it finds; otherwise it downloads the release when one is published and clones and builds when none is.</p>
 <section class="platform" data-platform="mac">
 <h3 id="on-a-mac"><a href="#on-a-mac">On a Mac</a></h3>
-<p>These steps target Apple Silicon Macs (<code>macos-arm64</code>) using <code>zsh</code> in Terminal.</p>
+<p>These steps target Apple Silicon Macs (<code>macos-arm64</code>) using <code>zsh</code> in Terminal. On an Intel Mac, put <code>macos-x64</code> wherever a file name says <code>macos-arm64</code>.</p>
 <h4 id="option-1-download-a-release-mac"><a href="#option-1-download-a-release-mac">Option 1: Download a Release (Mac)</a></h4>
 <ol>
 <li>
@@ -213,7 +213,7 @@ tar -xzf fleetctl-linux-&lt;arch&gt;.tar.gz -C ~/fleetctl-release
 <ul>
 <li><strong>Herdr app</strong> and <strong>Herdr core</strong>, through Herdr's own installers (<code>https://releases.herdr.dev/app/install.sh</code> and <code>.../core/install.sh</code>); each is skipped when it is already there.</li>
 <li><strong>Git</strong>, when missing (Apple's Command Line Tools; finish the install window and run the script again).</li>
-<li><strong><code>fleetctl</code> and FleetView.</strong> It finds the newest release (<code>gh release list</code>), downloads <code>fleetctl-macos-arm64.tar.gz</code> and <code>SHA256SUMS</code> (<code>gh release download</code>), and stops without installing anything if the archive does not match its checksum. It unpacks the release into <code>~/.local/share/fleetcommand/release</code> and runs the release's own <code>fleetctl-macos-arm64 upgrade --to ~/.local/bin/fleetctl</code>, which places <code>fleetctl</code> and installs the FleetView UI. The download is for Apple silicon only; on an Intel Mac it clones and builds instead (Option 2).</li>
+<li><strong><code>fleetctl</code> and FleetView.</strong> It finds the newest release (<code>gh release list</code>), downloads <code>fleetctl-macos-arm64.tar.gz</code> and <code>SHA256SUMS</code> (<code>gh release download</code>), and stops without installing anything if the archive does not match its checksum. It unpacks the release into <code>~/.local/share/fleetcommand/release</code> and runs the release's own <code>fleetctl-macos-arm64 upgrade --to ~/.local/bin/fleetctl</code>, which places <code>fleetctl</code> and installs the FleetView UI. On an Intel Mac it downloads <code>fleetctl-macos-x64.tar.gz</code> instead; with a release that has no Intel archive (0.10.2 and earlier) it clones and builds (Option 2).</li>
 <li><strong>The agent programs</strong> Claude Code, Codex, OpenCode and Antigravity, each with its own installer and each skipped when already there.</li>
 <li><strong>A checklist</strong> of what is left to sign in to. The installer never signs in for you and never reads or stores a key.</li>
 </ul>
@@ -374,7 +374,7 @@ fleetctl install ui
 </section>
 <section class="platform" data-platform="pc">
 <h3 id="on-windows-pc"><a href="#on-windows-pc">On Windows (PC)</a></h3>
-<p>These steps target 64-bit Windows (<code>windows-x64</code>) using <strong>PowerShell 7</strong> (<code>pwsh</code>) or <strong>Git Bash</strong>. Every <code>bun run</code> and <code>fleetctl</code> command in this manual runs the same in both shells.</p>
+<p>These steps target 64-bit Windows (<code>windows-x64</code>) using <strong>PowerShell 7</strong> (<code>pwsh</code>) or <strong>Git Bash</strong>. On Windows on ARM, put <code>windows-arm64</code> wherever a file name says <code>windows-x64</code>; the installer picks it by itself, and uses the x64 build with a release that has no ARM archive (0.10.2 and earlier). Every <code>bun run</code> and <code>fleetctl</code> command in this manual runs the same in both shells.</p>
 <h4 id="windows-paths-and-shell-conventions"><a href="#windows-paths-and-shell-conventions">Windows Paths and Shell Conventions</a></h4>
 <table>
 <thead>

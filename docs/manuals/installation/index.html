@@ -419,7 +419,7 @@
 
 <h3 id="on-a-mac">On a Mac</h3>
 
-<p>These steps target Apple Silicon Macs (<code class="language-plaintext highlighter-rouge">macos-arm64</code>) using <code class="language-plaintext highlighter-rouge">zsh</code> in Terminal.</p>
+<p>These steps target Apple Silicon Macs (<code class="language-plaintext highlighter-rouge">macos-arm64</code>) using <code class="language-plaintext highlighter-rouge">zsh</code> in Terminal. On an Intel Mac, put <code class="language-plaintext highlighter-rouge">macos-x64</code> wherever a file name says <code class="language-plaintext highlighter-rouge">macos-arm64</code>.</p>
 
 <h4 id="option-1-download-a-release-mac">Option 1: Download a Release (Mac)</h4>
 
@@ -435,7 +435,7 @@
     <ul>
       <li><strong>Herdr app</strong> and <strong>Herdr core</strong>, through Herdr’s own installers (<code class="language-plaintext highlighter-rouge">https://releases.herdr.dev/app/install.sh</code> and <code class="language-plaintext highlighter-rouge">.../core/install.sh</code>); each is skipped when it is already there.</li>
       <li><strong>Git</strong>, when missing (Apple’s Command Line Tools; finish the install window and run the script again).</li>
-      <li><strong><code class="language-plaintext highlighter-rouge">fleetctl</code> and FleetView.</strong> It finds the newest release (<code class="language-plaintext highlighter-rouge">gh release list</code>), downloads <code class="language-plaintext highlighter-rouge">fleetctl-macos-arm64.tar.gz</code> and <code class="language-plaintext highlighter-rouge">SHA256SUMS</code> (<code class="language-plaintext highlighter-rouge">gh release download</code>), and stops without installing anything if the archive does not match its checksum. It unpacks the release into <code class="language-plaintext highlighter-rouge">~/.local/share/fleetcommand/release</code> and runs the release’s own <code class="language-plaintext highlighter-rouge">fleetctl-macos-arm64 upgrade --to ~/.local/bin/fleetctl</code>, which places <code class="language-plaintext highlighter-rouge">fleetctl</code> and installs the FleetView UI. The download is for Apple silicon only; on an Intel Mac it clones and builds instead (Option 2).</li>
+      <li><strong><code class="language-plaintext highlighter-rouge">fleetctl</code> and FleetView.</strong> It finds the newest release (<code class="language-plaintext highlighter-rouge">gh release list</code>), downloads <code class="language-plaintext highlighter-rouge">fleetctl-macos-arm64.tar.gz</code> and <code class="language-plaintext highlighter-rouge">SHA256SUMS</code> (<code class="language-plaintext highlighter-rouge">gh release download</code>), and stops without installing anything if the archive does not match its checksum. It unpacks the release into <code class="language-plaintext highlighter-rouge">~/.local/share/fleetcommand/release</code> and runs the release’s own <code class="language-plaintext highlighter-rouge">fleetctl-macos-arm64 upgrade --to ~/.local/bin/fleetctl</code>, which places <code class="language-plaintext highlighter-rouge">fleetctl</code> and installs the FleetView UI. On an Intel Mac it downloads <code class="language-plaintext highlighter-rouge">fleetctl-macos-x64.tar.gz</code> instead; with a release that has no Intel archive (0.10.2 and earlier) it clones and builds (Option 2).</li>
       <li><strong>The agent programs</strong> Claude Code, Codex, OpenCode and Antigravity, each with its own installer and each skipped when already there.</li>
       <li><strong>A checklist</strong> of what is left to sign in to. The installer never signs in for you and never reads or stores a key.</li>
     </ul>
@@ -625,7 +625,7 @@ fleetctl <span class="nb">install </span>ui
 
 <h3 id="on-windows-pc">On Windows (PC)</h3>
 
-<p>These steps target 64-bit Windows (<code class="language-plaintext highlighter-rouge">windows-x64</code>) using <strong>PowerShell 7</strong> (<code class="language-plaintext highlighter-rouge">pwsh</code>) or <strong>Git Bash</strong>. Every <code class="language-plaintext highlighter-rouge">bun run</code> and <code class="language-plaintext highlighter-rouge">fleetctl</code> command in this manual runs the same in both shells.</p>
+<p>These steps target 64-bit Windows (<code class="language-plaintext highlighter-rouge">windows-x64</code>) using <strong>PowerShell 7</strong> (<code class="language-plaintext highlighter-rouge">pwsh</code>) or <strong>Git Bash</strong>. On Windows on ARM, put <code class="language-plaintext highlighter-rouge">windows-arm64</code> wherever a file name says <code class="language-plaintext highlighter-rouge">windows-x64</code>; the installer picks it by itself, and uses the x64 build with a release that has no ARM archive (0.10.2 and earlier). Every <code class="language-plaintext highlighter-rouge">bun run</code> and <code class="language-plaintext highlighter-rouge">fleetctl</code> command in this manual runs the same in both shells.</p>
 
 <h4 id="windows-paths-and-shell-conventions">Windows Paths and Shell Conventions</h4>
 
