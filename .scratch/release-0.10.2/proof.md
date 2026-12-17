@@ -140,3 +140,24 @@ No special permission is needed on an Apple silicon Mac.
 2. Get the ESD above (Microsoft's catalog: `https://go.microsoft.com/fwlink/?LinkId=2156292`). With `wimlib-imagex`: apply image 1 to a folder, export images 2 and 3 (`--boot` on 3) to `sources/boot.wim`, export image 6 as LZX and split it at 3500 MB to `sources/install.swm`. Add an `autounattend.xml` and make the folder a FAT32 disk: `hdiutil create -srcfolder <folder> -fs "MS-DOS FAT32" -layout MBRSPUD -format UDTO <name>`. (An ISO from `hdiutil makehybrid` did not boot.)
 3. Boot with `-M virt -accel hvf -cpu host`, the edk2 aarch64 firmware, `-device ramfb`, an NVMe system disk and the media as `usb-storage`.
 4. Windows has no inbox driver for QEMU's network cards. Attach `virtio-net-pci` and the virtio-win ISO, and run `pnputil /add-driver D:\NetKVM\w11\ARM64\netkvm.inf /install` in the guest. The Mac's loopback is then `10.0.2.2`, to serve the zip, `SHA256SUMS` and `install.ps1` from.
+
+## T113: the whole release builds on the Mac (16 Dec)
+
+`bun run release` stopped on the Mac because Bun accepts `--windows-icon` only on Windows. The build now passes that flag only when it runs on Windows (`buildArgs`, `windowsIconBuilds` in `scripts/release-targets.ts`). A Windows binary built on a Mac or Linux has no icon of its own. It gets the insignia on the PC when `install.ps1` places it with `fleetctl upgrade --to`.
+
+`bun run release:stage` on the Mac Studio (macOS, Apple silicon, Bun 1.4.2, commit `ea8f7ac`): `bun run check` passed, all six targets built, `release:verify` printed `0.10.2 (ea8f7ac 2026-12-17)`, and the six archives and `SHA256SUMS` were written. Nothing was tagged, pushed or published.
+
+| Artifact | Bytes |
+| --- | --- |
+| `fleetctl-windows-x64.exe` | 88,536,576 |
+| `fleetctl-windows-arm64.exe` | 80,028,672 |
+| `fleetctl-macos-arm64` | 64,687,218 |
+| `fleetctl-macos-x64` | 71,774,480 |
+| `fleetctl-linux-x64` | 83,756,512 |
+| `fleetctl-linux-arm64` | 83,740,968 |
+| `fleetctl-windows-x64.zip` | 44,585,721 |
+| `fleetctl-windows-arm64.zip` | 41,107,560 |
+| `fleetctl-macos-arm64.tar.gz` | 30,453,305 |
+| `fleetctl-macos-x64.tar.gz` | 33,149,901 |
+| `fleetctl-linux-x64.tar.gz` | 41,361,402 |
+| `fleetctl-linux-arm64.tar.gz` | 41,317,949 |
