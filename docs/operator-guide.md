@@ -138,7 +138,7 @@ bun run upgrade
 
 - puts the new binary in place of the `fleetctl` the screens run and the `fleetctl` on `PATH` (on Windows the old one is kept beside it as `fleetctl.exe.old`, because a running program can be renamed but not overwritten); `--to <path>` names the place instead;
 - runs `fleetctl install ui` from the package beside the new binary, which upgrades the `fleet-view` mod and FleetCommand's layouts and themes as described above and keeps everything else;
-- on Windows, says whether each folder it put the program in is on the Windows path, and adds it to your user path when it is not, so new PowerShell windows find `fleetctl`;
+- on Windows, says whether each folder it put the program in is on the Windows path, and adds it to your user path when it is not, so new PowerShell windows find `fleetctl` (a test install with its own `FLEET_HOME`, or `FLEETCTL_NO_PATH_EDIT=1`, leaves the user path as it is and says so);
 - points the screens at the installed path (never at the build folder), and checks that the installed program answers `--version`.
 
 Herdr reloads a mod when one of its files changes, so the open window picks up the new screens without a restart. A second run reports everything as up to date and writes nothing.
@@ -387,7 +387,7 @@ fleetctl land cancel <task>                  # drop a task from the landing queu
 fleetctl land setup [--dry-run] [--machine SECTOR]  # write the land setting, and the machine that lands, into every registered spacedock's charter
 ```
 
-**One machine lands for each spacedock (bug B36).** The land setting's `machine` names it, for example `land = { auto = true, machine = "windows" }`. `fleetctl land setup` records it: this machine when `git push --dry-run` to origin works, otherwise the other paired machine (or the one you name with `--machine`). On any other machine `fleetctl task accept` still records your words but queues nothing and says which machine lands; `land run` and `land retry` refuse there, and the watcher leaves that queue alone. Run `fleetctl land setup` on each machine once, then `fleetctl land cancel <task>` for anything a machine that cannot push had queued.
+**One machine lands for each spacedock (bug B36).** The land setting's `machine` names it, for example `land = { auto = true, machine = "windows" }`. `fleetctl land setup` records it: this machine when `git push --dry-run` to origin works, otherwise the other paired machine (or the one you name with `--machine`). On any other machine `fleetctl task accept` still records your words but queues nothing and says which machine lands; `land run` and `land retry` refuse there, and the watcher leaves that queue alone. Run `fleetctl land setup` on each machine once, then `fleetctl land cancel <task>` for anything a machine that cannot push had queued. A machine lands a task only when it holds the task's branch (task P10.SS1.SH1.T103): a task whose branch is on another machine, or already in origin's main, leaves this machine's queue with no merge, push or alert, and `land run` says `not landed here: <task>: <why>`.
 
 `fleetctl bearings` and the Dashboard's **Not landed** tile show the same list; the tile turns amber, and the watcher wakes the First Mate, once a Task has waited more than 10 minutes.
 
@@ -783,7 +783,7 @@ Use this checklist on a fresh user account (empty `FLEET_HOME`, empty `HERDR_APP
 
 | # | Step | Command | Expected outcome |
 | --- | --- | --- | --- |
-| 1 | Verify `fleetctl` | `fleetctl --version` | Prints the version and its build (e.g. `0.7.3 (abc1234 2026-12-03)`), exit `0` |
+| 1 | Verify `fleetctl` | `fleetctl --version` | Prints the version and its build (e.g. `0.10.2 (abc1234 2026-12-16)`), exit `0` |
 | 2 | Verify `herdr-core` | `fleetctl hc status` | Prints core version, exit `0` |
 | 3 | Install FleetView UI | `fleetctl install ui` | Installs `fleet-view` layout, mod, themes, merges `keys.json`, `herdr-app check` exits `0` |
 | 4 | Create/enter git repo | `git init` + initial commit | Clean git repository (`git status --porcelain` empty) |

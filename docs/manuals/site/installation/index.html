@@ -100,10 +100,19 @@
 <ul>
 <li>It starts with <strong>Git and base tools</strong>: it installs git, tar, unzip and bash when they are missing, with <code>sudo</code> and the system's package manager (run it as root on a machine without <code>sudo</code>). Herdr's installers need tar, so this step comes first.</li>
 <li>Before the Herdr app, it installs the desktop libraries the app needs (<code>libxcb</code>, <code>fontconfig</code>, <code>libxkbcommon</code>, EGL, Vulkan, Wayland and a font), skipped when they are all installed. The app itself needs a desktop (X11 or Xwayland) to open.</li>
-<li>No Linux release is published, so <code>fleetctl</code> and FleetView are always cloned into <code>~/Documents/GitHub/FleetCommand</code> and built with Bun; <code>--download</code> stops and says so.</li>
+<li>For <code>fleetctl</code> and FleetView it downloads the Linux release for the machine (<code>fleetctl-linux-x64.tar.gz</code> when <code>uname -m</code> prints <code>x86_64</code>, <code>fleetctl-linux-arm64.tar.gz</code> for <code>aarch64</code>), checks it against the release's <code>SHA256SUMS</code> with <code>sha256sum</code>, and installs it with no Bun, as on a Mac. It clones <code>fleetctl</code> and FleetView into <code>~/Documents/GitHub/FleetCommand</code> and builds them with Bun instead when a clone is already there, with <code>--clone</code>, when the latest release has no Linux archive (releases before 0.10.2) or on another kind of machine; <code>--download</code> stops and says so in those last two cases.</li>
+<li>FleetView runs in the Herdr app, so before installing it the installer checks that the app is in place (<code>~/.local/bin/herdr-app</code>). If Herdr's app installer finished without placing it, the install stops and says what to install, rather than leave FleetView out.</li>
 </ul>
 <p>Its checklist also names how to let other machines reach this one (start the SSH server) and, on a systemd machine, <code>sudo loginctl enable-linger &lt;user&gt;</code> so herdr-core keeps agents running after you log out. Afterwards <code>fleetctl doctor</code> checks the install.</p>
-<p>Without <code>sudo</code>, have the desktop libraries installed first (or run the line as root): every other step installs into your home folder. <code>fleetctl</code> goes to <code>~/.local/bin/fleetctl</code>; add <code>~/.local/bin</code> to your <code>PATH</code>, as the checklist says. To update later, run the same line again: it pulls the clone at <code>~/Documents/GitHub/FleetCommand</code>, builds it and installs the new <code>fleetctl</code>.</p>
+<p>Without <code>sudo</code>, have the desktop libraries installed first (or run the line as root): every other step installs into your home folder. <code>fleetctl</code> goes to <code>~/.local/bin/fleetctl</code>; add <code>~/.local/bin</code> to your <code>PATH</code>, as the checklist says. To update later, run the same line again: it downloads a newer release (or pulls the clone at <code>~/Documents/GitHub/FleetCommand</code> and builds it) and installs the new <code>fleetctl</code>.</p>
+<p>To install a Linux release by hand instead of with the line (from 0.10.2): from the Releases page, download <code>fleetctl-linux-x64.tar.gz</code> (Intel and AMD machines) or <code>fleetctl-linux-arm64.tar.gz</code> (ARM machines; <code>uname -m</code> prints <code>aarch64</code>) and <code>SHA256SUMS</code> into one folder. Install herdr-core first (<code>curl -fsSL https://releases.herdr.dev/core/install.sh | sh</code>), since <code>fleetctl</code> runs on it, and the Herdr app with its desktop libraries (<code>curl -fsSL https://releases.herdr.dev/app/install.sh | sh</code>; the libraries are listed above), since FleetView runs in it. Without the app, <code>upgrade</code> places <code>fleetctl</code>, then says FleetView was not installed, how to install the app, and to run <code>fleetctl install ui</code> afterwards, and exits 1. Then, with <code>x64</code> or <code>arm64</code> in place of <code>&lt;arch&gt;</code>:</p>
+<pre><code class="language-sh">grep &quot; fleetctl-linux-&lt;arch&gt;.tar.gz$&quot; SHA256SUMS | sha256sum -c -
+mkdir -p ~/fleetctl-release ~/.local/bin
+tar -xzf fleetctl-linux-&lt;arch&gt;.tar.gz -C ~/fleetctl-release
+~/fleetctl-release/fleetctl-linux-&lt;arch&gt; upgrade --to ~/.local/bin/fleetctl
+~/.local/bin/fleetctl --version
+</code></pre>
+<p>The archive holds <code>fleetctl</code> and the FleetView package; its <code>upgrade</code> places <code>fleetctl</code> and installs FleetView for the Herdr app. Then <code>fleetctl doctor</code> checks the install, and the machine joins the fleet like any other (<a href="#adding-the-second-machine">Adding the Second Machine</a>).</p>
 <p>This Linux line is what FleetCommand's own Linux test machines run. Six containers on the project's Mac (Ubuntu LTS on arm64 and x86_64, Debian stable, Fedora, Rocky Linux and Arch) install FleetCommand with it at first start, as a user <code>fleet</code> without <code>sudo</code>, run it again whenever the project's <code>main</code> moves, and run the test suite on each with <code>bun run linux:test</code>, which prints one pass or fail line per distribution. See <code>containers/linux/README.md</code> in the repository.</p>
 <p>The installer installs Herdr's app and core through Herdr's own installers, Git and Bun when they are missing, <code>fleetctl</code> and the FleetView UI, and the agent programs Claude Code, Codex, OpenCode and Antigravity. It downloads the newest published release when there is one, and otherwise clones the repository and builds it with Bun. Anything already installed is skipped, so running the line again is safe and is how you repair or update a machine. It never signs in for you and never stores a key: it ends with a checklist of what is left to sign in to.</p>
 <p>These are the same files as <code>scripts/install.sh</code>, <code>scripts/install.ps1</code> and <code>scripts/install.cmd</code> in the repository, published to the FleetCommand site. The rest of this manual covers each step and the other ways to install.</p>
@@ -182,7 +191,7 @@
 <h3 id="choosing-an-install-method"><a href="#choosing-an-install-method">Choosing an Install Method</a></h3>
 <p>Pick the method that fits your setup:</p>
 <ol>
-<li><strong>Download (most people; no Bun needed):</strong> Run <code>scripts/install.sh</code> (or <code>scripts/new-machine.sh --download</code>, which runs it) on a Mac or <code>scripts/install.ps1 -Download</code> on Windows (or <code>scripts/install.cmd --download</code> from Command Prompt if security software blocks <code>irm | iex</code>; <code>scripts/new-machine.ps1</code> forwards to <code>install.ps1</code>). Each installer installs Herdr's app and core through Herdr's official installers, missing base tools, <code>fleetctl</code> and the FleetView UI (checked against the release's <code>SHA256SUMS</code>), and the agent programs (<code>claude</code>, <code>codex</code>, <code>opencode</code>, <code>agy</code>), ending with a sign-in checklist without signing in or storing keys. Pass <code>--dry-run</code> (<code>-DryRun</code>) to preview every step without changing anything. Releases carry macOS (Apple silicon) and Windows (x64) archives; what each release changed is in <code>CHANGELOG.md</code>.</li>
+<li><strong>Download (most people; no Bun needed):</strong> Run <code>scripts/install.sh</code> (or <code>scripts/new-machine.sh --download</code>, which runs it) on a Mac or <code>scripts/install.ps1 -Download</code> on Windows (or <code>scripts/install.cmd --download</code> from Command Prompt if security software blocks <code>irm | iex</code>; <code>scripts/new-machine.ps1</code> forwards to <code>install.ps1</code>). Each installer installs Herdr's app and core through Herdr's official installers, missing base tools, <code>fleetctl</code> and the FleetView UI (checked against the release's <code>SHA256SUMS</code>), and the agent programs (<code>claude</code>, <code>codex</code>, <code>opencode</code>, <code>agy</code>), ending with a sign-in checklist without signing in or storing keys. Pass <code>--dry-run</code> (<code>-DryRun</code>) to preview every step without changing anything. Releases carry macOS (Apple silicon), Windows (x64) and Linux (x64 and arm64) archives (Linux from 0.10.2; <code>install.sh</code> downloads the Linux one for the machine's <code>uname -m</code>); what each release changed is in <code>CHANGELOG.md</code>.</li>
 <li><strong>Setup script with a clone (for contributors):</strong> Run <code>scripts/install.sh --clone</code> or <code>scripts/install.ps1 -Clone</code>. The script installs missing tools and Bun, clones FleetCommand, builds the binary, and installs the FleetView UI.</li>
 <li><strong>Manual build from source (recommended if you pull updates with Git):</strong> Clone the repository, run <code>bun install</code>, build with <code>bun run release</code>, place the binary on your <code>PATH</code>, and run <code>fleetctl install ui</code>.</li>
 <li><strong>Prebuilt release folder (no Bun required on the target machine):</strong> Copy the release binary for your operating system together with the <code>layouts/</code>, <code>mods/</code>, <code>themes/</code>, and <code>assets/</code> folders from <code>dist/</code>, add the binary to your <code>PATH</code>, and run <code>fleetctl install ui</code>.</li>
@@ -322,7 +331,7 @@ chmod +x ~/.local/bin/fleetctl
 <pre><code class="language-zsh">which -a fleetctl
 fleetctl --version
 </code></pre>
-<p>You should see one version line such as <code>0.7.3 (abc1234 2026-12-03)</code>.</p>
+<p>You should see one version line such as <code>0.10.2 (abc1234 2026-12-16)</code>.</p>
 </li>
 <li>
 <p>Open <strong>Herdr</strong> (which starts <code>herdr-core</code> automatically) or start the core from Terminal, then confirm <code>fleetctl</code> can reach it:</p>
@@ -493,7 +502,7 @@ Copy-Item dist\fleetctl-windows-x64.exe &quot;$binDir\fleetctl.exe&quot;
 <pre><code class="language-powershell">where.exe fleetctl
 fleetctl --version
 </code></pre>
-<p>You should see one path ending in <code>fleetctl.exe</code> and a version line such as <code>0.7.3 (abc1234 2026-12-03)</code>.</p>
+<p>You should see one path ending in <code>fleetctl.exe</code> and a version line such as <code>0.10.2 (abc1234 2026-12-16)</code>.</p>
 </li>
 <li>
 <p>Open <strong>Herdr</strong> (which starts <code>herdr-core</code> automatically) or start the core from PowerShell, then confirm <code>fleetctl</code> can reach it:</p>
@@ -619,7 +628,7 @@ fleetctl topology             # shows both fleets, First Mates, Spacedocks, Ship
 <p><strong>What you should see:</strong></p>
 <ul>
 <li><code>fleetctl sector ls</code> lists every member of the fleet, the same on every machine: this machine (<code>this machine</code>), each one this machine reaches (<code>connected</code>), and each one reached through another machine (<code>through &lt;machine&gt;</code>).</li>
-<li><code>fleetctl fleet ls</code> lists <code>local</code> and the remote Sector as <code>reachable</code>. Both machines must run the same <code>fleetctl</code> release number (for example <code>0.7.3</code>); if one side is on a different release, <code>fleetctl fleet ls</code> prints <code>(version differs: not commanded)</code> and refuses remote commands until you upgrade it.</li>
+<li><code>fleetctl fleet ls</code> lists <code>local</code> and the remote Sector as <code>reachable</code>. Both machines must run the same <code>fleetctl</code> release number (for example <code>0.10.2</code>); if one side is on a different release, <code>fleetctl fleet ls</code> prints <code>(version differs: not commanded)</code> and refuses remote commands until you upgrade it.</li>
 </ul>
 <p>Test a read-only command against the remote fleet:</p>
 <pre><code class="language-sh">fleetctl --fleet &lt;sector&gt; spacedock ls
@@ -1114,7 +1123,7 @@ fleetctl sandbox off
 </div>
 </main>
 </div>
-<footer>FleetCommand 0.7.3 · <a href="../../../../index.html">FleetCommand home</a> · <a href="../../../index.html">Docs library</a> · <a href="../../../../about.html">About</a></footer>
+<footer>FleetCommand 0.10.2 · <a href="../../../../index.html">FleetCommand home</a> · <a href="../../../index.html">Docs library</a> · <a href="../../../../about.html">About</a></footer>
 <script src="../search-index.js"></script>
 <script src="../assets/mermaid.min.js"></script>
 <script src="../assets/site.js"></script>

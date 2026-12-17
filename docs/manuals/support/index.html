@@ -638,8 +638,8 @@ fleetctl <span class="nb">exec</span> <span class="nt">--on</span> &lt;machine&g
 <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl fleet <span class="nb">ls</span>
 </code></pre></div></div>
 
-<div class="language-text highlighter-rouge"><div class="highlight"><pre class="highlight"><code>local                    0.7.3 (3210c34 2026-12-03)     reachable
-&lt;machine&gt;                0.7.3 (3210c34 2026-12-03)     reachable
+<div class="language-text highlighter-rouge"><div class="highlight"><pre class="highlight"><code>local                    0.10.2 (3210c34 2026-12-16)     reachable
+&lt;machine&gt;                0.10.2 (3210c34 2026-12-16)     reachable
 </code></pre></div></div>
 
 <p>The part in brackets is the build’s commit and date. Two builds of the same release work together, but the same commit on both is the safe state.</p>
@@ -934,7 +934,7 @@ bun run upgrade
 <div class="language-text highlighter-rouge"><div class="highlight"><pre class="highlight"><code>$ fleetctl doctor --rea
 herdr-core: ok, herdr-core 0.1.22 (my-mac): 3 live, 0 finished
 herdr-app: ok, /Applications/Herdr.app/Contents/MacOS/Herdr
-fleetctl: ok, ~/.local/bin/fleetctl 0.7.3 (&lt;build&gt;)
+fleetctl: ok, ~/.local/bin/fleetctl 0.10.2 (&lt;build&gt;)
 git: ok, git version 2.47.1
 ship class claude-code: ok, claude at ~/.local/bin/claude; sign-in: not checked
 ship class codex: codex not on PATH (optional; install it to use this class)
@@ -1204,7 +1204,7 @@ P1.SS2.SH1.T13: running: wait for its report (fleetctl inbox send P1.SS2.SH1.T13
 <footer class="lcars-bottom">
   <div class="elbow"></div>
   <div class="bar">
-    <span>FleetCommand 0.7.3</span>
+    <span>FleetCommand 0.10.2</span>
     <span>macOS and Windows</span>
     <a href="/FleetCommand/about.html">About</a>
     <a href="/FleetCommand/creator.html">Creator</a>

@@ -411,11 +411,11 @@ It merges each mod’s <code class="language-plaintext highlighter-rouge">keys.j
   </tbody>
 </table>
 
-<p><code class="language-plaintext highlighter-rouge">fleetctl --version</code> prints the version, the commit and the date, for example <code class="language-plaintext highlighter-rouge">0.7.3 (abc1234 2026-12-03)</code>.
-A run from source prints <code class="language-plaintext highlighter-rouge">0.7.3 (source checkout)</code>.</p>
+<p><code class="language-plaintext highlighter-rouge">fleetctl --version</code> prints the version, the commit and the date, for example <code class="language-plaintext highlighter-rouge">0.10.2 (abc1234 2026-12-16)</code>.
+A run from source prints <code class="language-plaintext highlighter-rouge">0.10.2 (source checkout)</code>.</p>
 
-<p><code class="language-plaintext highlighter-rouge">bun run release:publish</code> (with <code class="language-plaintext highlighter-rouge">--dry-run</code> to only check) runs the checks, builds the binaries, packs the macOS and Windows ones with the program bit set, tags the commit and creates a GitHub pre-release.
-It refuses a tag that already exists here or on origin, and a local <code class="language-plaintext highlighter-rouge">main</code> that differs from origin’s. The Linux binaries are built by <code class="language-plaintext highlighter-rouge">bun run release</code> but are not published (decision D22).
+<p><code class="language-plaintext highlighter-rouge">bun run release:publish</code> (with <code class="language-plaintext highlighter-rouge">--dry-run</code> to only check) runs the checks, builds the binaries, packs the Windows, macOS and Linux ones (the macOS and Linux ones with the program bit set), tags the commit and creates a GitHub pre-release.
+It refuses a tag that already exists here or on origin, and a local <code class="language-plaintext highlighter-rouge">main</code> that differs from origin’s. All four binaries are published (decision D27). <code class="language-plaintext highlighter-rouge">bun run release:stage</code> builds and packs the same files and writes a draft release text without tagging or publishing anything.
 <code class="language-plaintext highlighter-rouge">bun run release:verify</code> runs this machine’s build and checks its <code class="language-plaintext highlighter-rouge">--version</code> output.</p>
 
 <p>The one-line installers are <code class="language-plaintext highlighter-rouge">scripts/install.sh</code> (Mac), <code class="language-plaintext highlighter-rouge">scripts/install.ps1</code> and <code class="language-plaintext highlighter-rouge">scripts/install.cmd</code> (PC).
@@ -1010,7 +1010,7 @@ Memory Alpha can be designated on this machine’s Sector or on any Sector in th
   <li>The process tree and command lines are read from <code class="language-plaintext highlighter-rouge">/proc</code>, so Linux needs no <code class="language-plaintext highlighter-rouge">ps</code> (<code class="language-plaintext highlighter-rouge">src/process-tree.ts</code>). A few images have no <code class="language-plaintext highlighter-rouge">ps</code> at all.</li>
   <li>Secret values stay in the Secret Service (GNOME Keyring, KWallet and the like) wherever one answers. Where none answers, which is common on a server, the values go to an owner-only file, <code class="language-plaintext highlighter-rouge">$XDG_DATA_HOME/FleetCommand/secret-values.json</code> (default <code class="language-plaintext highlighter-rouge">~/.local/share/FleetCommand</code>), in a folder of mode 700 and a file of mode 600. The value is stored base64-coded, which hides it from a plain search but is not encryption. <code class="language-plaintext highlighter-rouge">FLEETCTL_SECRET_STORE=file</code> or <code class="language-plaintext highlighter-rouge">=secret-service</code> forces one store (<code class="language-plaintext highlighter-rouge">src/linux-secrets.ts</code>).</li>
   <li>herdr-core lives only as long as the process that started it, unless systemd keeps it. <code class="language-plaintext highlighter-rouge">fleetctl doctor</code> says which. Where systemd does not keep it, herdr-core ends at the last logout; to keep agents running on their own, run <code class="language-plaintext highlighter-rouge">sudo loginctl enable-linger &lt;user&gt;</code>.</li>
-  <li>The Linux x64 and arm64 binaries are built by <code class="language-plaintext highlighter-rouge">bun run release</code>. They are not published by <code class="language-plaintext highlighter-rouge">release:publish</code> yet.</li>
+  <li>The Linux x64 and arm64 binaries are built by <code class="language-plaintext highlighter-rouge">bun run release</code> and packed into the release by <code class="language-plaintext highlighter-rouge">release:publish</code> (decision D27). The one-line installer does not download them yet; install a Linux archive by hand as the Installation Guide says.</li>
 </ul>
 
 <h2 id="14-on-a-mac">14. On a Mac</h2>
@@ -1289,7 +1289,7 @@ The ssh settings are in the <a href="../instructions/README.md">Instructions man
 <footer class="lcars-bottom">
   <div class="elbow"></div>
   <div class="bar">
-    <span>FleetCommand 0.7.3</span>
+    <span>FleetCommand 0.10.2</span>
     <span>macOS and Windows</span>
     <a href="/FleetCommand/about.html">About</a>
     <a href="/FleetCommand/creator.html">Creator</a>
