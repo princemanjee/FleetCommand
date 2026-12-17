@@ -5,20 +5,20 @@
 // center view (workspace.js Workspace) draws it, the loads it starts run against the real fleetctl, and it is
 // drawn again until nothing more arrives. Herdr's app modules are given by screen-check-host.ts.
 import { pathToFileURL } from "node:url";
+import { joinPath, type Platform } from "./paths.ts";
 import {
   allText,
   childrenOf,
-  hostShared,
   type HostOptions,
+  hostShared,
   idOf,
-  refusedCalls,
-  installHost,
   installedModDir,
+  installHost,
   ownText,
+  refusedCalls,
   tooltipOf,
   walk,
 } from "./screen-check-host.ts";
-import { joinPath, type Platform } from "./paths.ts";
 
 // Task P10.SS1.SH1.T93: every page that shows the whole fleet, so the check can say the pages read the same on
 // every machine (the team chat and the plan pages are other tasks' to check: P10.SS1.SH1.T91 and T92).
@@ -83,6 +83,13 @@ export interface RenderResult {
   pages: PageRecord[];
   /** Calls the pages tried that change things or are not fleetctl reads: refused, never made. */
   refused: string[];
+  /**
+   * When this machine began and finished drawing (ms since 1970, its own clock; task P10.SS1.SH1.T110). Every
+   * read the pages showed was made between the two, so a live total two machines read apart may differ by what
+   * can be spent in that time, no more.
+   */
+  startedAt?: number;
+  endedAt?: number;
 }
 
 // biome-ignore lint/suspicious/noExplicitAny: the FleetView mod is plain JS
@@ -402,6 +409,7 @@ export interface RenderOptions extends HostOptions {
 export async function renderPages(
   o: RenderOptions = {},
 ): Promise<RenderResult> {
+  const startedAt = Date.now();
   const { modDir, m } = await loadFleetView(o);
   const h = headlessCx();
   const ws = new m.ws.Workspace();
@@ -453,5 +461,12 @@ export async function renderPages(
     }
   }
   m.sel.setSelectedFleet("all");
-  return { modDir, choices, pages, refused: [...new Set(refusedCalls)].sort() };
+  return {
+    modDir,
+    choices,
+    pages,
+    refused: [...new Set(refusedCalls)].sort(),
+    startedAt,
+    endedAt: Date.now(),
+  };
 }
