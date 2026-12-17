@@ -186,14 +186,14 @@ param(
           Fail "Could not download the $Label installer from $Url ($($_.Exception.Message))." $NextStep
         }
       }
-      $savedArch = $env:PROCESSOR_ARCHITECTURE
       $global:LASTEXITCODE = 0
-      try {
-        # Only the installer's own process sees $AsArch; this session gets its value back.
-        if ($AsArch) { $env:PROCESSOR_ARCHITECTURE = $AsArch }
+      if ($AsArch) {
+        # Set inside the new process: Windows on ARM gives every process it starts its own
+        # PROCESSOR_ARCHITECTURE, so a value set here would not reach the installer.
+        $quoted = $tmpFile.Replace("'", "''")
+        & $psExe -NoProfile -ExecutionPolicy Bypass -Command ('$env:PROCESSOR_ARCHITECTURE = ''' + $AsArch + '''; & ''' + $quoted + '''; if ($?) { exit 0 }; if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1')
+      } else {
         & $psExe -NoProfile -ExecutionPolicy Bypass -File $tmpFile
-      } finally {
-        $env:PROCESSOR_ARCHITECTURE = $savedArch
       }
       if ($LASTEXITCODE -ne 0) {
         Fail "The $Label installer from $Url failed (exit code $LASTEXITCODE)." $NextStep
