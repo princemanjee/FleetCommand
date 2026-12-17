@@ -34,6 +34,7 @@ import { dirname, join, resolve } from "node:path";
 import { getFleetHome } from "../src/fleet-home.ts";
 import {
   type Mode,
+  modeOf,
   overrideYaml,
   parseDesktopFlag,
   readModes,
@@ -385,7 +386,11 @@ export function runLinuxContainers(o: Options, d: Deps): number {
     const yaml = overrideYaml(modes);
     if (yaml) {
       override = join(state, "compose.desktops.yaml");
-      d.out(`desktop: full: ${Object.keys(modes).join(", ")} (${override})`);
+      d.out(
+        `desktop: full: ${CONTAINERS.filter((c) => modeOf(modes, c) === "full")
+          .map((c) => c.name)
+          .join(", ")} (${override})`,
+      );
     }
     if (!o.dryRun) {
       if (o.desktops.length) writeModes(state, modes);
