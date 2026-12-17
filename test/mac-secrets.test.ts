@@ -355,3 +355,68 @@ describe("fleetctl secret migrate (B20)", () => {
     }
   });
 });
+
+// Task P10.SS1.SH1.T117: a stuck macOS security dialog makes `security` hang; a get or set fails
+// at once with what is blocking instead of falling through to create-keychain.
+describe("a Mac whose security service does not answer", () => {
+  const stalled = (): SecretRunResult => ({
+    status: null,
+    stdout: "",
+    stderr: "",
+    timedOut: true,
+  });
+
+  test("a timed-out unlock throws the stalled message and never creates a keychain", async () => {
+    const calls: string[] = [];
+    const backend = macSecretBackend({
+      keychain: KEYCHAIN,
+      legacy: null,
+      run: (cmd, args) => {
+        calls.push(`${cmd} ${args[0]}`);
+        return cmd === "security"
+          ? stalled()
+          : { status: 0, stdout: "", stderr: "" };
+      },
+    });
+    const key = secretKey("demo");
+    for (const op of [
+      () => backend.get(key),
+      () => backend.set(key, "v"),
+      () => backend.remove(key),
+    ])
+      await expect(op()).rejects.toThrow(/security dialog.*at the Mac/s);
+    expect(calls.some((c) => c.includes("create-keychain"))).toBe(false);
+    expect(calls.some((c) => c.startsWith("mkdir"))).toBe(false);
+  });
+
+  test("a stall after the unlock (the read, the write) also fails fast", async () => {
+    const fake = fakeSecurity();
+    let stall = false;
+    const backend = macSecretBackend({
+      keychain: KEYCHAIN,
+      legacy: null,
+      run: (cmd, args, input) =>
+        stall && args[0] !== "unlock-keychain"
+          ? stalled()
+          : fake.run(cmd, args, input),
+    });
+    stall = true;
+    await expect(backend.get(secretKey("demo"))).rejects.toThrow(
+      /did not answer within/,
+    );
+    await expect(backend.set(secretKey("demo"), "v")).rejects.toThrow(
+      /did not answer within/,
+    );
+  });
+
+  test("an unlock that fails for another reason still makes the keychain", async () => {
+    const fake = fakeSecurity({ exists: false });
+    const backend = macSecretBackend({
+      keychain: KEYCHAIN,
+      legacy: null,
+      run: fake.run,
+    });
+    await backend.set(secretKey("demo"), "v");
+    expect(await backend.get(secretKey("demo"))).toBe("v");
+  });
+});

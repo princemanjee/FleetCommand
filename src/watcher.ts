@@ -43,6 +43,10 @@ import { subscribeEvents } from "./herdr/events.ts";
 import { type ConnectOptions, connectHc } from "./herdr/transport.ts";
 import { keepBrand } from "./insignia-cli.ts";
 import { kernelTick } from "./kernel-watch.ts";
+import {
+  type MacSecurityState,
+  macSecurityTick,
+} from "./mac-security-watch.ts";
 import { landPass } from "./land.ts";
 import {
   type LedgerRecord,
@@ -291,6 +295,8 @@ export interface WatchOptions {
   memoryMs?: number | null;
   /** How often the Windows kernel handle and pool sizes are sampled (no process starts); `null` never. Default 60 s. */
   kernelMs?: number | null;
+  /** How often the Mac's `security` service is probed, and the owner told when it stops answering (task P10.SS1.SH1.T117); `null` never. Mac only. Default 5 min. */
+  macSecurityMs?: number | null;
   /**
    * How often Herdr's name and icon are checked and, when a Herdr update put its own back, applied
    * again with Herdr open (task P4.SS1.SH1.T2); `null` never. Default 2 min (BRAND_EVERY_MS). Off
@@ -624,6 +630,10 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastUnblock = 0;
   let unblocking: Promise<void> | undefined;
   let lastKernel = 0;
+  // The first probe is one interval after start, so a short run never starts one.
+  let lastMacSecurity = Date.now();
+  let macSecurityRun: Promise<void> | undefined;
+  const macSecurityState: MacSecurityState = { stalled: 0 };
   let lastBrand = 0;
   let verifying: Promise<void> | undefined;
   let lastRoute = 0;
@@ -937,6 +947,30 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
         } catch (e) {
           o.log?.(`kernel: ${e instanceof Error ? e.message : String(e)}`);
         }
+      }
+      // The Mac's security services (task P10.SS1.SH1.T117): when `security` stops answering, a
+      // wake tells the owner chat which service is blocking and what to do.
+      if (
+        o.macSecurityMs !== null &&
+        process.platform === "darwin" &&
+        macSecurityRun === undefined &&
+        Date.now() - lastMacSecurity >= (o.macSecurityMs ?? 300_000)
+      ) {
+        lastMacSecurity = Date.now();
+        macSecurityRun = macSecurityTick({
+          wakes,
+          state: macSecurityState,
+          log: o.log,
+        })
+          .then(() => {})
+          .catch((e) =>
+            o.log?.(
+              `mac security: ${e instanceof Error ? e.message : String(e)}`,
+            ),
+          )
+          .finally(() => {
+            macSecurityRun = undefined;
+          });
       }
       // FleetCommand's name and insignia on Herdr (task P4.SS1.SH1.T2): a few file reads when
       // nothing changed; after a Herdr update put its own back, applied again with Herdr open.
