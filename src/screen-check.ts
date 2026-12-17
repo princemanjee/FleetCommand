@@ -28,6 +28,7 @@ import { getFleetHome } from "./fleet-home.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { type ExecResult, runProgram } from "./screen-check-host.ts";
 import {
+  logStamp,
   PAGES,
   type PageName,
   type PageRecord,
@@ -281,6 +282,42 @@ export function pairLiveTotals(
   return { onlyA: leftA, onlyB: restB, paired };
 }
 
+// ------------------------------------------------------------ Ship's Log lines in flight (task P10.SS1.SH1.T112)
+// A line written to a Ship's Log while the check runs reaches the machines at different moments: on 16 Dec two
+// lines the Mac's page showed, stamped "now", were not yet on the PC's or the ROG's. A row on one machine only
+// that was written after the earlier of the two machines began drawing (less SKEW_MS for their clocks) is in
+// flight, not a difference, and the line counts are compared without such rows. A row written before that, or
+// a machine that did not say when it drew, stays a difference; the next check compares the rows left in flight.
+/** The time from which a Ship's Log row is in flight between two machines; null when a window is unknown. */
+export function inFlightFrom(
+  a: DrawWindow | undefined,
+  b: DrawWindow | undefined,
+): number | null {
+  if (!a || !b || !Number.isFinite(a.start) || !Number.isFinite(b.start))
+    return null;
+  return Math.min(a.start, b.start) - SKEW_MS;
+}
+/** Whether a row is a Ship's Log line written at or after `from`. */
+export const logInFlight = (row: string, from: number | null): boolean => {
+  if (from === null) return false;
+  const t = logStamp(row);
+  return t !== null && t >= from;
+};
+/** A page's counts with its Ship's Log lines in flight left out (other pages: as they are). */
+function settledCounts(
+  p: PageRecord,
+  from: number | null,
+): Record<string, number> {
+  if (p.page !== "shipslog" || from === null || !("logLines" in p.counts))
+    return p.counts;
+  return {
+    ...p.counts,
+    logLines: p.rows.filter(
+      (r) => logStamp(r) !== null && !logInFlight(r, from),
+    ).length,
+  };
+}
+
 /** Check 2: two machines showing the same fleet on the same page show the same numbers, rows and projects. */
 export function machineDifferences(
   a: { machine: string; pages: PageRecord[]; window?: DrawWindow },
@@ -299,14 +336,13 @@ export function machineDifferences(
       page: pa.page,
       choice: pa.choice,
     };
-    const counts = [
-      ...new Set([...Object.keys(pa.counts), ...Object.keys(pb.counts)]),
-    ]
-      .filter((k) => pa.counts[k] !== pb.counts[k])
-      .map(
-        (k) =>
-          `${k} ${a.machine} ${pa.counts[k]}, ${b.machine} ${pb.counts[k]}`,
-      );
+    const from =
+      pa.page === "shipslog" ? inFlightFrom(a.window, b.window) : null;
+    const ca = settledCounts(pa, from);
+    const cb = settledCounts(pb, from);
+    const counts = [...new Set([...Object.keys(ca), ...Object.keys(cb)])]
+      .filter((k) => ca[k] !== cb[k])
+      .map((k) => `${k} ${a.machine} ${ca[k]}, ${b.machine} ${cb[k]}`);
     if (counts.length)
       out.push({
         ...base,
@@ -314,8 +350,8 @@ export function machineDifferences(
       });
     const ra = new Set(pa.rows);
     const rb = new Set(pb.rows);
-    const strictA = pa.rows.filter((x) => !rb.has(x));
-    const strictB = pb.rows.filter((x) => !ra.has(x));
+    const strictA = pa.rows.filter((x) => !rb.has(x) && !logInFlight(x, from));
+    const strictB = pb.rows.filter((x) => !ra.has(x) && !logInFlight(x, from));
     const { onlyA, onlyB } =
       pa.page === "spend"
         ? pairLiveTotals(strictA, strictB, liveAllowance(a.window, b.window))

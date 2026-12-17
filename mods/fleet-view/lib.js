@@ -3267,7 +3267,15 @@ export function newerCopy(a, b) {
   if (plan) return plan > 0;
   const task = taskStamp(a.x) - taskStamp(b.x);
   if (task) return task > 0;
-  return String(a.x?.status ?? "") > String(b.x?.status ?? "");
+  const sa = String(a.x?.status ?? ""), sb = String(b.x?.status ?? "");
+  if (sa !== sb) return sa > sb;
+  // Task P10.SS1.SH1.T112: copies that tie on all of that (the Linux containers, made from one image, carry plan
+  // files written at the same moment) went to the copy listed first, and each machine lists in the order its reads
+  // came back: on 16 Dec the PC showed fc-fedora's FleetCommand and the Mac and the ROG fc-rocky's. The last word is
+  // the fleets' one order (real machines, then hosted containers, by the name every machine gives them), then the path.
+  const order = fleetOrder(a.p?.fleet ?? "local", b.p?.fleet ?? "local");
+  if (order) return order < 0;
+  return String(a.p?.path ?? "") < String(b.p?.path ?? "");
 }
 // Each task once (Planets left out), as { x, p, holders }: the copy that counts, the spacedock that holds it and
 // the fleets holding any copy. In the order the tasks are first met.
