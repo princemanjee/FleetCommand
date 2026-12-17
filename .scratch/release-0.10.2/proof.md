@@ -141,6 +141,78 @@ No special permission is needed on an Apple silicon Mac.
 3. Boot with `-M virt -accel hvf -cpu host`, the edk2 aarch64 firmware, `-device ramfb`, an NVMe system disk and the media as `usb-storage`.
 4. Windows has no inbox driver for QEMU's network cards. Attach `virtio-net-pci` and the virtio-win ISO, and run `pnputil /add-driver D:\NetKVM\w11\ARM64\netkvm.inf /install` in the guest. The Mac's loopback is then `10.0.2.2`, to serve the zip, `SHA256SUMS` and `install.ps1` from.
 
+## T114: `install.ps1` does the ARM steps itself (17 Dec)
+
+**Result.** On a fresh Windows 11 Pro ARM64, `install.ps1` finishes every step on its first run, with nothing prepared and the `msstore` source left in place. On the PC (x64) it takes none of the ARM steps and every winget call names the winget source. Not run on a real ARM device.
+
+### ARM64 QEMU machine
+
+A new machine made as under "To run it again" above: same ESD (same SHA-1), same QEMU 11.1.4. State before the run:
+
+```text
+Microsoft Windows 11 Pro 10.0.26100, ARM 64-bit Processor
+x64 VC++ runtime: not installed (no Runtimes\x64 key, no System32\vcruntime140.dll)
+herdr-app: False   hc: False   git: False   node: False
+winget v1.9.25200, sources: msstore, winget
+```
+
+Control on that machine, the old form of the installer's winget command (on a package it does not use):
+
+```text
+> winget install --id jqlang.jq -e --silent --accept-source-agreements --accept-package-agreements
+Failed when searching source: msstore
+0x8a15005e : The server certificate did not match any of the expected values.
+exit code: -1978335138
+```
+
+Then, once, `$env:FLEET_INSTALL_MODE = 'download'; irm http://10.0.2.2:8787/f/install.ps1 | iex` with this branch's script, elevated. Stand-ins as in T111: `gh` (answering with `fleetctl-windows-arm64.zip` built from this branch) and the four agent programs. Lines picked from the output, in order:
+
+```text
+== Herdr (app and core)
+Windows on ARM: Herdr has an x64 build only, which runs under Windows' emulation.
+Found Microsoft Visual C++ v14 Redistributable (x64) [Microsoft.VCRedist.2015+.x64] Version 14.52.37029.0
+Successfully installed
+Installing Herdr 0.1.21 for windows-x86_64...
+hc 0.1.23 installed into C:\Users\t\AppData\Local\Programs\herdr-core.
+herdr-core (hc): already installed (skipped)
+== Core tools (Git, GitHub CLI, Node.js)
+Found Git [Git.Git] Version 2.56.1.2
+Downloading https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/Git-2.56.1.2-arm64.exe
+Successfully installed
+gh: already installed (skipped)
+Found Node.js [OpenJS.NodeJS] Version 26.12.1
+Downloading https://nodejs.org/dist/v26.12.1/node-v26.12.1-arm64.msi
+Successfully installed
+== FleetCommand (download release: fleetctl and FleetView)
+check passed: C:\Users\t\.config\herdr-app\mods\fleet-view
+REA program JDK (for Ghidra and JADX): installed
+REA program JADX: installed
+fleetctl: C:\Users\t\AppData\Local\Programs\fleetctl\fleetctl.exe answers 0.10.2 (0a56592 2026-12-17)
+== SSH server (OpenSSH Server)
+sshd: installing OpenSSH.Server~~~~0.0.1.0 with Add-WindowsCapability
+sshd: running
+== Summary
+Every step finished.
+```
+
+The session's `PROCESSOR_ARCHITECTURE` was `ARM64` before and after. Then, in a new PowerShell with `PATH` from the registry: `fleetctl --version` answered (PE machine `0xAA64`), `hc --version` answered `0.1.23`, `sshd` was Running and `msstore` was still listed. A second run of the installer skipped the runtime, Herdr, Git and Node.js and ended `Every step finished.` (REA tried JADX again on that run and printed `could not install`; see the task report.)
+
+One thing only the real machine showed: Windows on ARM gives each new process its own `PROCESSOR_ARCHITECTURE`, so setting `AMD64` in the installer's session does not reach Herdr's installer. The script sets it inside that process.
+
+### PC
+
+Windows 11 Pro 10.0.26300 x64, PowerShell 5.1.26100, winget 1.30.320.
+
+- `bun test --timeout 120000 test/installers.test.ts test/openssh-server.test.ts`: 55 pass, 3 skip, 0 fail, including the dry runs of the ARM path with the processor pinned.
+- This branch's `install.ps1 -Clone`, not a dry run, in a temporary folder with `Refresh-Path` turned off and stand-ins for every program, so nothing was installed on the PC. The `winget` stand-in passed each call's id and `--source` to the real winget as `winget show`. Exit 0, `Every step finished.`, no ARM step, and:
+
+  ```text
+  winget install --id Git.Git -e --source winget --silent ...        -> Found Git [Git.Git]
+  winget install --id GitHub.cli -e --source winget --silent ...     -> Found GitHub CLI [GitHub.cli]
+  winget install --id OpenJS.NodeJS -e --source winget --silent ...  -> Found Node.js [OpenJS.NodeJS]
+  winget install --id Oven-sh.Bun -e --source winget --silent ...    -> Found Bun [Oven-sh.Bun]
+  ```
+
 ## T113: the whole release builds on the Mac (16 Dec)
 
 `bun run release` stopped on the Mac because Bun accepts `--windows-icon` only on Windows. The build now passes that flag only when it runs on Windows (`buildArgs`, `windowsIconBuilds` in `scripts/release-targets.ts`). A Windows binary built on a Mac or Linux has no icon of its own. It gets the insignia on the PC when `install.ps1` places it with `fleetctl upgrade --to`.
