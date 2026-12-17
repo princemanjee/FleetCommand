@@ -372,6 +372,11 @@ export function logStamp(row: string): number | null {
   const t = Date.parse(m[1] as string);
   return Number.isFinite(t) ? t : null;
 }
+// A log line's words, cut at LOG_TEXT characters: its time, sender and kind already tell it apart, and the Mac
+// fleet's log alone holds about 6,000 lines.
+const LOG_TEXT = 100;
+const clip = (t: string) =>
+  t.length > LOG_TEXT ? `${t.slice(0, LOG_TEXT - 3)}...` : t;
 function shipslogRecord(m: FleetViewMods, tree: unknown, rec: PageRecord) {
   const S = m.log?.shipslogState?.();
   if (!S?.log || typeof m.log?.conversation !== "function") {
@@ -399,7 +404,7 @@ function shipslogRecord(m: FleetViewMods, tree: unknown, rec: PageRecord) {
     const fleet = fleetOf(m.lib, e?.fleet);
     const words = `${e?.from ?? ""} ${e?.kind ?? ""} ${e?.to ?? ""}${e?.state ? ` (${e.state})` : ""}`;
     rec.rows.push(
-      `${fleet}|${e?.spacedock ?? ""}|log@${e?.ts ?? ""} ${words}: ${String(e?.text ?? "").replace(/\s+/g, " ")}`,
+      `${fleet}|${e?.spacedock ?? ""}|log@${e?.ts ?? ""} ${words}: ${clip(String(e?.text ?? "").replace(/\s+/g, " "))}`,
     );
   }
   rec.counts = { logLines: entries.length };
