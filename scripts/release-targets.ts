@@ -53,20 +53,22 @@ export function linuxTargetFor(machine: string): ReleaseTarget | undefined {
 /**
  * The arguments for `bun build` that compile one target into `dist/`. `build` (the commit
  * and date, see `buildLabel`) is compiled in, so `fleetctl --version` names the build.
+ * `icon` goes into a Windows binary only when `host` (the building system, Node's
+ * `platform()`) is Windows: Bun refuses `--windows-icon` anywhere else. A Windows binary
+ * built elsewhere gets the insignia on the PC, from the `fleetctl upgrade` that installs it.
  */
 export function buildArgs(
   t: ReleaseTarget,
   outDir = "dist",
   build?: string,
   icon?: string,
+  host: string = process.platform,
 ): string[] {
   return [
     "build",
     "--compile",
     `--target=${t.target}`,
-    ...(icon !== undefined && t.target.startsWith("bun-windows")
-      ? [`--windows-icon=${icon}`]
-      : []),
+    ...(windowsIconBuilds(t, icon, host) ? [`--windows-icon=${icon}`] : []),
     ...(build === undefined
       ? []
       : ["--define", `FLEET_BUILD=${JSON.stringify(build)}`]),
@@ -74,6 +76,17 @@ export function buildArgs(
     "--outfile",
     `${outDir}/${t.file}`,
   ];
+}
+
+/** Whether `buildArgs` puts the icon into this target when built on `host`. */
+export function windowsIconBuilds(
+  t: ReleaseTarget,
+  icon: string | undefined,
+  host: string = process.platform,
+): boolean {
+  return (
+    icon !== undefined && host === "win32" && t.target.startsWith("bun-windows")
+  );
 }
 
 /** This checkout's short commit and today's date (UTC), for example `abc1234 2026-11-24`. */
