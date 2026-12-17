@@ -10,6 +10,7 @@ import {
   buildArgs,
   linuxTargetFor,
   RELEASE_TARGETS,
+  windowsIconBuilds,
 } from "../scripts/release-targets.ts";
 
 test("release targets cover Windows, macOS and Linux, each on x64 and arm64", () => {
@@ -66,6 +67,44 @@ test("build args compile one target into dist", () => {
     "--outfile",
     "dist/fleetctl-windows-x64.exe",
   ]);
+});
+
+function target(name: string) {
+  const t = RELEASE_TARGETS.find((x) => x.target === name);
+  if (!t) throw new Error(`no ${name} target`);
+  return t;
+}
+
+test("built on Windows, a Windows binary carries the insignia icon", () => {
+  const args = buildArgs(
+    target("bun-windows-x64"),
+    "dist",
+    undefined,
+    "dist/insignia.ico",
+    "win32",
+  );
+  expect(args).toContain("--windows-icon=dist/insignia.ico");
+});
+
+test("built on the Mac or Linux, no target is given --windows-icon (Bun refuses it there)", () => {
+  for (const host of ["darwin", "linux"]) {
+    for (const t of RELEASE_TARGETS) {
+      const args = buildArgs(t, "dist", "abc 2026-12-16", "dist/x.ico", host);
+      expect(args.some((a) => a.startsWith("--windows-icon"))).toBe(false);
+      expect(windowsIconBuilds(t, "dist/x.ico", host)).toBe(false);
+    }
+  }
+});
+
+test("a non-Windows target never gets the icon, even built on Windows", () => {
+  const args = buildArgs(
+    target("bun-darwin-arm64"),
+    "dist",
+    undefined,
+    "dist/x.ico",
+    "win32",
+  );
+  expect(args.some((a) => a.startsWith("--windows-icon"))).toBe(false);
 });
 
 type Call = { cmd: string; args: readonly string[] };

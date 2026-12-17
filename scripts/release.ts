@@ -1,7 +1,12 @@
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { buildIco, readInsigniaPngs } from "../src/insignia.ts";
-import { buildArgs, buildLabel, RELEASE_TARGETS } from "./release-targets.ts";
+import {
+  buildArgs,
+  buildLabel,
+  RELEASE_TARGETS,
+  windowsIconBuilds,
+} from "./release-targets.ts";
 
 // Build every release artifact into dist/. The Bun executable that runs this
 // script is the one that compiles, so no other toolchain is needed. Every binary carries the
@@ -12,7 +17,13 @@ mkdirSync("dist", { recursive: true });
 const insigniaIco = "dist/insignia.ico";
 writeFileSync(insigniaIco, buildIco(readInsigniaPngs("assets/insignia")));
 for (const t of RELEASE_TARGETS) {
-  console.log(`building ${t.file} (${t.target})`);
+  // Bun puts the icon in only when it runs on Windows; built elsewhere, the Windows binary
+  // gets the insignia from the `fleetctl upgrade` that installs it on the PC.
+  const iconNote =
+    t.target.startsWith("bun-windows") && !windowsIconBuilds(t, insigniaIco)
+      ? ", icon added on install"
+      : "";
+  console.log(`building ${t.file} (${t.target}${iconNote})`);
   const r = spawnSync(
     process.execPath,
     buildArgs(t, "dist", label, insigniaIco),
