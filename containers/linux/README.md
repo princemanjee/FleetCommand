@@ -1,6 +1,6 @@
 # Linux containers (on the Mac only)
 
-Six Linux containers where Linux parity is worked on. They are built and run on the Mac (reached at 10.0.0.214), never on the PC: Docker on the PC caused the 2026-11-29 kernel handle leak.
+Seven Linux containers where Linux parity is worked on. They are built and run on the Mac (reached at 10.0.0.214), never on the PC: Docker on the PC caused the 2026-11-29 kernel handle leak.
 
 | Container | Distribution | Platform | SSH port on the Mac |
 | --- | --- | --- | --- |
@@ -10,15 +10,18 @@ Six Linux containers where Linux parity is worked on. They are built and run on 
 | `fc-rocky` | Rocky Linux (`rockylinux/rockylinux:10`) | arm64, native | 2224 |
 | `fc-arch` | Arch Linux (the official `archlinux:latest`, x86_64 only) | amd64, emulated | 2225 |
 | `fc-ubuntu-x64` | Ubuntu LTS (`ubuntu:26.04`), keeps the x86_64 binary honest | amd64, emulated | 2226 |
+| `fc-kali` | Kali Linux (`kalilinux/kali-rolling`), always the full desktop, with Metasploit | arm64, native | 2227 |
 
 No Alpine (its musl C library would become a side project).
+
+`fc-kali` is a container like the others in every step below. What it has besides: it is always the full desktop (Kali's Xfce over xrdp; `--desktop kali=window` is refused), `fleet` has `sudo` without a password (Kali's tools want root), Metasploit with its PostgreSQL database (started, and `msfdb init` run once, by `kali-start.sh` through the entrypoint's `fleet-start-extra` hook; open a terminal and run `msfconsole`, `db_status` shows it connected), Kali's `kali-linux-headless` tool set, and `NET_ADMIN` and `NET_RAW` so nmap's SYN scan and tcpdump work. Point them only at machines you are allowed to test. Kept across rebuilds: the home (`fc-kali-home`) and Metasploit's database and settings (`fc-kali-msf`, `fc-kali-msf-config`).
 
 ## One command
 
 On the Mac, from a checkout:
 
 ```sh
-bun run linux:containers                 # rebuild and restart all six, then check each over SSH
+bun run linux:containers                 # rebuild and restart all seven, then check each over SSH
 bun run linux:containers -- --check      # only check the running containers
 bun run linux:containers -- --dry-run    # print every step, change nothing
 bun run linux:containers -- --only arch  # one container (repeatable)
@@ -29,7 +32,7 @@ It refuses to run anywhere but macOS. It ends with one `pass` or `FAIL` line per
 
 ## Each container is a Sector
 
-Every container that passes joins the Mac's fleet as a Sector named after it (`fc-ubuntu`, `fc-debian`, `fc-fedora`, `fc-rocky`, `fc-arch`, `fc-ubuntu-x64`):
+Every container that passes joins the Mac's fleet as a Sector named after it (`fc-ubuntu`, `fc-debian`, `fc-fedora`, `fc-rocky`, `fc-arch`, `fc-ubuntu-x64`, `fc-kali`):
 
 1. Its host key (kept in the fleet home's `linux/host-keys/`) goes into the Mac's `~/.ssh/known_hosts` as `[127.0.0.1]:<port>`, because herdr-core's ssh asks nothing. A stale key for that port is replaced; no other line is touched.
 2. `hc machine add fleet@127.0.0.1:<port> --name fc-<name>` adds it to the Mac's herdr-core. One already added and connected is left alone; one that is not connected (a rebuilt container starts a new herdr-core, which the old record refuses as "a different core") is removed with `hc machine rm` and added again.
@@ -43,12 +46,12 @@ Each container runs FleetCommand itself, installed the way a Linux user installs
 
 It stays current: the keeper looks at the Mac's `main` again every five minutes (`FLEET_CATCHUP_EVERY` seconds, set on the container) and at every start, and when `main` has moved (FleetCommand landed on the Mac) it runs the installer again, which pulls the clone and builds again. Nothing is done while `main` stays. When the clone is not part of the Mac's `main` (the Mac's `main` was rewritten, or something was committed in the clone), a pull cannot fast-forward it, so the keeper keeps what the clone had on a branch `fleet-install/kept-<time>` and sets its `main` to the Mac's before installing (task P10.SS1.SH1.T107: all six stayed on 0.7.3 for eight days for want of this). To catch one up at once: `ssh -p <port> fleet@10.0.0.214 fleet-install` (an install already running is waited for, never run twice). Its log is `~/.local/state/fleetcommand/install.log` in the container, one line per install, with the last installer's full output in `last-install.log` beside it.
 
-The installer's one step that needs root, the Herdr app's desktop libraries, is in the image instead (`fleet` has no `sudo`); each Dockerfile installs the list `desktop_libraries()` in `scripts/install.sh` names, and the check `bun test test/linux-containers.test.ts` keeps the two in step. The charter's `sectors:` landing step does not reach the containers: it runs on the paired machines only (`paired_sectors`), which they are not, so they follow the Mac's `main` themselves.
+The installer's one step that needs root, the Herdr app's desktop libraries, is in the image instead (`fleet` has no `sudo`, Kali aside); each Dockerfile installs the list `desktop_libraries()` in `scripts/install.sh` names, and the check `bun test test/linux-containers.test.ts` keeps the two in step. The charter's `sectors:` landing step does not reach the containers: it runs on the paired machines only (`paired_sectors`), which they are not, so they follow the Mac's `main` themselves.
 
 ## The test suite on each distribution
 
 ```sh
-bun run linux:test                    # all six at once, one table
+bun run linux:test                    # all seven at once, one table
 bun run linux:test -- --only fedora   # one container (repeatable)
 ```
 
@@ -72,7 +75,7 @@ Open **http://10.0.0.214:8095/guacamole/** from the home network, or **http://10
 - **The window.** `fleet-desktop` opens the Herdr app the installer put in `~/.local/bin` on display `:0` as soon as it is installed, switches it to the FleetView layout (`herdr-app do layout.switch --name fleet-view`), marks its first-run welcome finished (`frame.welcomed` in the app's `shared.json`, so it never covers the pages), and opens it again within 15 seconds when it closes or crashes. `fleet-desktop window` opens it at once. Its logs are `desktop.log` and `window.log` in `~/.local/state/fleetcommand/`.
 - **After a restart.** `docker restart` (and the Mac's own restart) keeps each container's `/tmp` and `/run`, so the entrypoint first clears what the last run's desktop left there: the X servers' locks and sockets (`/tmp/.X*-lock`, `/tmp/.X11-unix/X*`), Weston's Wayland sockets and xrdp's pid files and session sockets (`/run/xrdp`, Fedora's `/run/xrdp*.pid`). Left there, xrdp would not start, Xvnc would not take display `:0`, Rocky's Xwayland would take `:1` where the window does not look, and an xrdp container's window would wait on a session that is gone. `fleet-desktop` also starts Xvnc or Weston again when it stops (Xvnc can fail as it starts under the Mac's amd64 emulation in `fc-ubuntu-x64`).
 - **The fleet in each desktop.** `bun run linux:containers` joins every container to the whole fleet (the Mac, the PC and the ROG) so its window shows the same Decisions and Dashboard as the PC: one SSH key for the containers alone (`linux/container/key` in the fleet home, mounted read-only), authorized in the Mac's `~/.ssh/authorized_keys` for Docker's addresses only with one forced command, the relay (`~/.ssh/fleet-container-relay.sh`), which runs a line on the Mac, or with the Mac's own ssh on the PC or ROG. The PC's and ROG's `authorized_keys` are not touched. See `scripts/linux-fleet-join.ts`.
-- **Full desktop or FleetCommand only.** `bun run linux:containers -- --desktop <name>=<window|full>` (repeatable) keeps the choice in `linux/desktops.json` and rebuilds just those containers. `window` (the default) is the FleetCommand window alone. `full` is Xfce with Firefox, Thunar and Mousepad over xrdp, with clipboard, sound, resizing, file transfer (Guacamole's `Fleet files` drive) and a home kept across rebuilds (`fc-<name>-home` volume); Fedora has no sound (no PipeWire module for xrdp there), Rocky 10 gets Weston with Firefox, Nautilus and Text Editor (clipboard only) and Arch gets Xfce over VNC (clipboard and resizing, no sound or file transfer). See `docs/development.md`.
+- **Full desktop or FleetCommand only.** `bun run linux:containers -- --desktop <name>=<window|full>` (repeatable) keeps the choice in `linux/desktops.json` and rebuilds just those containers. `window` (the default) is the FleetCommand window alone. `full` is Xfce with Firefox, Thunar and Mousepad over xrdp, with clipboard, sound, resizing, file transfer (Guacamole's `Fleet files` drive) and a home kept across rebuilds (`fc-<name>-home` volume); Kali is always full; Fedora has no sound (no PipeWire module for xrdp there), Rocky 10 gets Weston with Firefox, Nautilus and Text Editor (clipboard only) and Arch gets Xfce over VNC (clipboard and resizing, no sound or file transfer). See `docs/development.md`.
 - **Guacamole.** `containers/guacamole/compose.yaml`: `guacd` and the web app (`guacamole/guacd` and `guacamole/guacamole` 1.6.0, project `fc-guacamole`), the web app published on the Mac's port 8095. Its one sign-in is `user-mapping.xml` in the fleet home's `linux/guacamole/`, written at each run with the password's SHA-256 hash only.
 - **The check**, one `pass` or `FAIL` line per container: the desktop's display server runs; the FleetCommand window is open in the FleetView layout, with no welcome over it, and reports no error (`herdr-app status` in the container; a window that is not open is opened first); Guacamole signs in with the kept password and lists the container's connection; Guacamole reaches its VNC or RDP port; and `fleetctl screen check --machines <pc>,fc-... --pages decisions,dashboard --choices all` draws the Decisions and Dashboard pages on the PC and on each container, with every fleet chosen, and finds no number that differs from the PC's (redrawn up to three times, as agents start and stop between the draws).
 
@@ -101,7 +104,7 @@ Reach one with `ssh -p <port> fleet@10.0.0.214`.
 
 ## Files
 
-- `compose.yaml`: the six services, their platform, image name and port.
+- `compose.yaml`: the seven services, their platform, image name and port.
 - `<distribution>.Dockerfile`: one per distribution (`ubuntu.Dockerfile` serves both Ubuntu containers).
 - `entrypoint.sh`: the shared start-up: host key, allowed keys, herdr-core, the keeper, the desktop, then sshd. It runs again at every restart, so each step must work when its files are already there; its check is `bun test test/linux-entrypoint.test.ts`.
 - `fleet-desktop.sh`: the desktop and its FleetCommand window, `/usr/local/bin/fleet-desktop` in each container.
