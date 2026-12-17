@@ -329,8 +329,13 @@ const exec = async (
   }
   const run = () => (H.o.exec ?? runProgram)(command, a, options ?? {});
   if (H.o.keepReads === false) return run();
-  // Task P10.SS1.SH1.T109: one answer per read for the whole check (see keptReads).
-  const key = JSON.stringify([command, a, options?.cwd ?? "", options?.stdin ?? ""]);
+  // Task P10.SS1.SH1.T109: one answer per read for the whole check (see keptReads). Keyed by fleetctl's words, not
+  // by how the program was named: the pages start it as `fleetctl` and as the recorded full path alike.
+  const key = JSON.stringify([
+    a.slice(lead),
+    options?.cwd ?? "",
+    options?.stdin ?? "",
+  ]);
   const kept = keptReads.get(key);
   if (kept) return kept;
   const p = run().then(
