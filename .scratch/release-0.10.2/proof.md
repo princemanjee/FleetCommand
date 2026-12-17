@@ -27,3 +27,116 @@ Linux archives built from commit `5afee93` on `fleet/cmd/P10.SS1.SH1.T98` (`bun 
 | `ubuntu:26.04`, arm64, no Herdr app, by hand (`tar -xzf`, then `upgrade --to ~/.local/bin/fleetctl`) | `fleetctl` placed; `no herdr-app program ..., so FleetView was not installed`, how to install the app (with its desktop libraries) and `then run: fleetctl install ui`; last line `fleetctl upgrade: /home/t/.local/bin/fleetctl is in place, but FleetView was not installed (see above)`; exit 1. Before this change the same step printed only `no herdr-app program (set HERDR_APP_PATH or put it on PATH)`, and it also exited 1, not 0 as issue 04 says. |
 
 Not proved here: a download from GitHub itself (no release with Linux archives is published yet); the dry runs and stand-in runs in `test/installers.test.ts` cover the GitHub paths. The containers were removed afterwards (`docker run --rm`).
+
+## Windows on ARM (task P10.SS1.SH1.T111, 16 Dec 2026)
+
+**Result.** `fleetctl-windows-arm64.exe` starts and runs natively on Windows on ARM. `scripts/install.ps1`, unchanged, does not finish there on its own; after three preparation steps it finishes every step. Not run on a real ARM device.
+
+**Machine.** Windows 11 Pro 10.0.26100 ARM64, installed fresh from Microsoft's ESD `26100.4349.250607-1500.ge_release_svc_refresh_CLIENTCONSUMER_RET_A64FRE_en-us.esd` (SHA-1 `c78fd344e845d3b17cb91c40bf4a856459da1b6c`, as Microsoft's catalog gives it), in QEMU 11.1.4 with HVF on the Mac Studio. Throwaway VM, local account, not activated, elevated PowerShell 5.1.
+
+**Build.** Commit `fecbc9d`, Bun 1.4.2, `bun build --compile --target=bun-windows-arm64` with the release's `FLEET_BUILD` define and without `--windows-icon` (Bun allows that flag only on Windows), zipped with `layouts`, `mods`, `themes`, `assets` and `ui-history.json`.
+
+### `fleetctl-windows-arm64.exe --version`
+
+```text
+Caption        : Microsoft Windows 11 Pro
+Version        : 10.0.26100
+OSArchitecture : ARM 64-bit Processor
+PROCESSOR_ARCHITECTURE (registry): ARM64
+SHA256SUMS: 1a637da59dde6ea0a56b16fa3507a7132884958bac95a6286dfcc5544bb185bf  fleetctl-windows-arm64.zip
+Get-FileHash: 1a637da59dde6ea0a56b16fa3507a7132884958bac95a6286dfcc5544bb185bf
+PE machine: 0xAA64 (0xAA64 = ARM64, 0x8664 = x64)
+> .\fleetctl-windows-arm64.exe --version
+0.10.2 (fecbc9d 2026-12-17)
+exit code: 0
+```
+
+`--help` printed the command list, exit 0.
+
+### `install.ps1`
+
+Run as `$env:FLEET_INSTALL_MODE = "download"; irm http://10.0.2.2:8787/f/install.ps1 | iex`, the script being this commit's `scripts/install.ps1` served from the Mac. No release with an ARM archive is published, so `gh` was a stand-in that answered from the folder holding the zip and `SHA256SUMS`; `claude`, `codex`, `opencode` and `agy` were stand-ins. Herdr's installers, winget, Git, Node.js, `fleetctl upgrade` and OpenSSH Server were real.
+
+It was run until it finished. Each stop, in order:
+
+1. **Fresh Windows.** Stopped at its first step, in Herdr's own installer (the core installer has the same check):
+
+   ```text
+   == Herdr (app and core)
+   herdr: no build for ARM64 Windows yet (x64 only)
+   ERROR: The herdr-app installer from https://releases.herdr.dev/app/install.ps1 failed (exit code 1).
+   ```
+
+   Done about it: `$env:PROCESSOR_ARCHITECTURE = "AMD64"; irm https://releases.herdr.dev/app/install.ps1 | iex` installed Herdr 0.1.21 and hc 0.1.23 (x64, emulated); `hc --version` answered.
+
+2. **With Herdr in place.** Stopped at Git. winget was v1.9.25200, as shipped:
+
+   ```text
+   Failed when searching source: msstore
+   0x8a15005e : The server certificate did not match any of the expected values.
+   ERROR: Failed to install Git (Git.Git) with winget (exit code -1978335138).
+   ```
+
+   Done about it: `winget source remove msstore`. Nothing in this is particular to ARM.
+
+3. **With that source removed.** winget installed `Git-2.56.1.2-arm64.exe` and `node-v26.12.1-arm64.msi`, the installer picked and verified `fleetctl-windows-arm64.zip` and placed `fleetctl.exe`, then stopped at FleetView:
+
+   ```text
+   fleetctl install ui: mod check failed: fleet-view
+   fleetctl upgrade: C:\Users\t\AppData\Local\Programs\fleetctl\fleetctl.exe is in place, but FleetView was not installed (see above)
+   ```
+
+   `herdr-app check` exited -1073741515 (`0xC0000135`, DLL not found): the x64 `herdr-app.exe` imports `VCRUNTIME140.dll`, which was not on the machine. Done about it: `winget install --id Microsoft.VCRedist.2015+.x64 -e --source winget`.
+
+4. **With the runtime installed.** Finished (lines picked from the output, in order):
+
+   ```text
+   == Herdr (app and core)
+   herdr-app: already installed (skipped)
+   herdr-core (hc): already installed (skipped)
+   == Core tools (Git, GitHub CLI, Node.js)
+   git: already installed (skipped)
+   gh: already installed (skipped)
+   node: already installed (skipped)
+   == FleetCommand (download release: fleetctl and FleetView)
+   fleetctl: C:\Users\t\AppData\Local\Programs\fleetctl\fleetctl.exe is already this build
+   icon: herdr-app: insignia in place (the original is backed up)
+   mod fleet-view: up to date
+   fleetctl: C:\Users\t\AppData\Local\Programs\fleetctl\fleetctl.exe answers 0.10.2 (fecbc9d 2026-12-17)
+   == Agent programs (Claude Code, Codex, OpenCode, Antigravity)
+   == SSH server (OpenSSH Server)
+   sshd: installing OpenSSH.Server~~~~0.0.1.0 with Add-WindowsCapability
+   sshd: running
+   == Summary
+   Every step finished.
+   ```
+
+   Then, in a new PowerShell with `PATH` read from the registry:
+
+   ```text
+   > fleetctl --version
+   0.10.2 (fecbc9d 2026-12-17)
+   exit code: 0
+   C:\Users\t\AppData\Local\Programs\fleetctl\fleetctl.exe
+   PE machine: 0xAA64
+   sshd: Running
+   ```
+
+The fallback for an older release was checked on the same machine, as a dry run with the stand-in's ARM archive taken away:
+
+```text
+== FleetCommand (download release: fleetctl and FleetView)
+Release v0.10.2 has no fleetctl-windows-arm64.zip; using the x64 build, which Windows on ARM runs under emulation.
+[dry-run] would run: gh release download v0.10.2 --repo princemanjee/FleetCommand --pattern fleetctl-windows-x64.zip --pattern SHA256SUMS
+```
+
+**Not proved:** a real ARM device; a download from GitHub itself; the Herdr window on screen with FleetView in it; a run without elevation; the real agent programs' installers on ARM.
+
+### To run it again
+
+No special permission is needed on an Apple silicon Mac.
+
+1. Get QEMU 11 (`brew install qemu wimlib`, or their bottles unpacked in a temporary folder, with `qemu-system-aarch64` signed ad hoc with the `com.apple.security.hypervisor` entitlement).
+2. Get the ESD above (Microsoft's catalog: `https://go.microsoft.com/fwlink/?LinkId=2156292`). With `wimlib-imagex`: apply image 1 to a folder, export images 2 and 3 (`--boot` on 3) to `sources/boot.wim`, export image 6 as LZX and split it at 3500 MB to `sources/install.swm`. Add an `autounattend.xml` and make the folder a FAT32 disk: `hdiutil create -srcfolder <folder> -fs "MS-DOS FAT32" -layout MBRSPUD -format UDTO <name>`. (An ISO from `hdiutil makehybrid` did not boot.)
+3. Boot with `-M virt -accel hvf -cpu host`, the edk2 aarch64 firmware, `-device ramfb`, an NVMe system disk and the media as `usb-storage`.
+4. Windows has no inbox driver for QEMU's network cards. Attach `virtio-net-pci` and the virtio-win ISO, and run `pnputil /add-driver D:\NetKVM\w11\ARM64\netkvm.inf /install` in the guest. The Mac's loopback is then `10.0.2.2`, to serve the zip, `SHA256SUMS` and `install.ps1` from.

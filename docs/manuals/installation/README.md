@@ -360,6 +360,31 @@ If another machine already ran `bun run release`, you do not need Bun on this Ma
 
 These steps target 64-bit Windows (`windows-x64`) using **PowerShell 7** (`pwsh`) or **Git Bash**. On Windows on ARM, put `windows-arm64` wherever a file name says `windows-x64`; the installer picks it by itself, and uses the x64 build with a release that has no ARM archive (0.10.2 and earlier). Every `bun run` and `fleetctl` command in this manual runs the same in both shells.
 
+#### Windows on ARM
+
+Tested on Windows 11 Pro ARM64 in a virtual machine, not yet on a real device. `fleetctl` runs natively. Herdr has no ARM build for Windows, and its x64 build runs under Windows' emulation, so `install.ps1` stops at its first step unless you do this first, in an elevated Windows PowerShell:
+
+1. Install the x64 Visual C++ runtime, which the Herdr app needs:
+
+   ```powershell
+   winget install --id Microsoft.VCRedist.2015+.x64 -e --source winget
+   ```
+
+2. Install Herdr's x64 app and core. Its installers refuse ARM unless this window says `AMD64`:
+
+   ```powershell
+   $env:PROCESSOR_ARCHITECTURE = 'AMD64'
+   irm https://releases.herdr.dev/app/install.ps1 | iex
+   ```
+
+3. On a new Windows 11 24H2, winget may fail with `0x8a15005e : The server certificate did not match any of the expected values`, from its Microsoft Store source. Remove that source while you install; `winget source reset --force` puts it back afterwards:
+
+   ```powershell
+   winget source remove msstore
+   ```
+
+4. Close that window, open a new elevated PowerShell and run the installer as usual. It skips Herdr, and picks `fleetctl-windows-arm64.zip`.
+
 #### Windows Paths and Shell Conventions
 
 | Program or folder | Typical Windows location |
