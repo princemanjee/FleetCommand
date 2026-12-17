@@ -13,6 +13,7 @@
 // one. A ledger that shrank (restored from its mirror) is read again from the start.
 // Standard library only.
 
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
   appendFileSync,
@@ -50,6 +51,14 @@ import {
   parseLedgerLine,
   withLedgerLock,
 } from "./ledger.ts";
+import {
+  type Answer,
+  readServices,
+  SERVICES_EVERY_MS,
+  SERVICES_FIRST_MS,
+  type WatchMemory,
+  watchLines,
+} from "./mac-services.ts";
 import { memoryTick } from "./memory-remote-cli.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import {
@@ -68,6 +77,8 @@ import { REPORT_KIND } from "./report.ts";
 import { routeCheckPass } from "./route-watch.ts";
 import { replicateLines, replicateSecrets } from "./secret-sync.ts";
 import { execSender } from "./sector-members.ts";
+import { selfCommand } from "./self-command.ts";
+import { postToOwner } from "./services-cli.ts";
 import { resumeExpiredShips } from "./shield.ts";
 import {
   DEFAULT_STALE_MS,
@@ -297,6 +308,12 @@ export interface WatchOptions {
    * while FLEETCTL_NO_ICON=1.
    */
   brandMs?: number | null;
+  /**
+   * The Mac's services (task P10.SS1.SH1.T116, src/mac-services.ts): checked first this long after the watcher
+   * starts (at login), then every SERVICES_EVERY_MS; what is down is posted to the owner's team chat. `null`
+   * never. Only on a Mac with `<fleet home>/mac-services.json`. Default 5 min (SERVICES_FIRST_MS).
+   */
+  servicesMs?: number | null;
   /**
    * How often the standing order runs on every spacedock: fallback decisions answered, their workers steered,
    * ready Tasks queued for the First Mate (task P10.SS1.SH1.T74); `null` never. Default 30 s.
@@ -625,6 +642,10 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let unblocking: Promise<void> | undefined;
   let lastKernel = 0;
   let lastBrand = 0;
+  const servicesStart = Date.now();
+  let lastServices = 0;
+  let servicing: Promise<void> | undefined;
+  const servicesMem: WatchMemory = { down: {}, first: false };
   let verifying: Promise<void> | undefined;
   let lastRoute = 0;
   let routing: Promise<void> | undefined;
@@ -961,6 +982,28 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
           o.log?.(`icon: ${e instanceof Error ? e.message : String(e)}`);
         }
       }
+      // The Mac's services after a login and every five minutes (task P10.SS1.SH1.T116).
+      if (
+        o.servicesMs !== null &&
+        process.platform === "darwin" &&
+        servicing === undefined &&
+        Date.now() - servicesStart >= (o.servicesMs ?? SERVICES_FIRST_MS) &&
+        Date.now() - lastServices >= SERVICES_EVERY_MS
+      ) {
+        lastServices = Date.now();
+        servicing = servicesPass(
+          o.fleetHome ?? getFleetHome(),
+          servicesMem,
+          o.log,
+        )
+          .then(() => {})
+          .catch((e) =>
+            o.log?.(`services: ${e instanceof Error ? e.message : String(e)}`),
+          )
+          .finally(() => {
+            servicing = undefined;
+          });
+      }
       // The recommended route never waits on the owner (task P10.SS1.SH1.T74). In the background: telling a
       // worker waits on the core.
       if (
@@ -1078,4 +1121,41 @@ export async function stopWatcher(
   if (existsSync(paths.pid) && readPid(paths.pid)?.token === holder.token)
     releaseWatcher(paths, holder.token);
   return true;
+}
+
+/** One check of the Mac's services; posts what watchLines says to the owner's team chat (task P10.SS1.SH1.T116).
+ * The probes run in a child `fleetctl services check --json`, so a Docker that does not answer never holds the loop. */
+export async function servicesPass(
+  fleetHome: string,
+  mem: WatchMemory,
+  log?: (line: string) => void,
+  check: () => Promise<Answer[]> = () => childCheck(fleetHome),
+): Promise<string[]> {
+  const file = readServices(fleetHome);
+  if (file === undefined) return [];
+  const lines = watchLines(mem, await check());
+  for (const l of lines) {
+    log?.(`services: ${l}`);
+    const why = await postToOwner(file, l, fleetHome);
+    if (why) log?.(`services: ${why}`);
+  }
+  return lines;
+}
+
+function childCheck(fleetHome: string): Promise<Answer[]> {
+  const [cmd, ...args] = selfCommand();
+  return new Promise((res, rej) => {
+    execFile(
+      cmd as string,
+      [...args, "services", "check", "--json"],
+      { env: { ...process.env, FLEET_HOME: fleetHome }, timeout: 180_000 },
+      (_e, stdout) => {
+        try {
+          res((JSON.parse(String(stdout)) as { services: Answer[] }).services);
+        } catch {
+          rej(new Error("fleetctl services check gave no answer"));
+        }
+      },
+    );
+  });
 }
