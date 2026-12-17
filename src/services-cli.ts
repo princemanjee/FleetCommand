@@ -14,7 +14,7 @@ import {
   type ServicesFile,
   servicesPath,
 } from "./mac-services.ts";
-import { say } from "./mailbox.ts";
+import { type MailboxOptions, say } from "./mailbox.ts";
 
 /** The owner's name in the team chat (FleetView's HUMAN_NAME). */
 export const OWNER_CHAT_NAME = "ty";
@@ -31,6 +31,7 @@ export async function postToOwner(
   file: ServicesFile,
   line: string,
   fleetHome: string,
+  o: MailboxOptions = {},
 ): Promise<string | undefined> {
   const name = file.chat ?? "FleetCommand";
   const sd = listSpacedocks({ fleetHome }).find(
@@ -38,7 +39,7 @@ export async function postToOwner(
   );
   if (sd === undefined)
     return `no spacedock named ${name} on this machine: not posted`;
-  await say(sd.path, "watcher", OWNER_CHAT_NAME, line);
+  await say(sd.path, "watcher", OWNER_CHAT_NAME, line, o);
   return undefined;
 }
 
@@ -97,9 +98,16 @@ export async function runServicesCommand(
     );
     return 0;
   }
+  const at = args.indexOf("--fleetctl");
+  const fleetctl = at > 0 ? args[at + 1] : undefined;
+  if (at > 0 && !fleetctl) {
+    o.err(SERVICES_USAGE);
+    return 1;
+  }
   return installAgents(file, {
     run,
     out: o.out,
     dryRun: args.includes("--dry-run"),
+    ...(fleetctl ? { fleetctl } : {}),
   });
 }
