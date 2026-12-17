@@ -35,6 +35,7 @@ const url = (f: string) => pathToFileURL(joinPath(p, modDir, f)).href;
 const mod: Mod = await import(url("decisions.js"));
 const sel: Mod = await import(url("fleetsel.js"));
 const sb: Mod = await import(url("sidebar.js"));
+const lib: Mod = await import(url("lib.js"));
 // biome-ignore lint/suspicious/noExplicitAny: shared state of the mod
 const G = (globalThis as any).__fvDec3;
 
@@ -82,6 +83,8 @@ const hold = (id: string, state: string, extra = {}) => ({
   state,
   ...extra,
 });
+// Task P10.SS1.SH1.T110: an answer recorded on the PC that never reached origin (bearings `unsynced`).
+const UNSYNCED = { on: false };
 // Each fleet: one open hold, one deferred hold, one answered hold, two blocked tasks, one task in review, one
 // task still going. The PC has one more blocked task, so the two fleets' numbers differ.
 const fleetJson = () => ({
@@ -118,6 +121,24 @@ const fleetJson = () => ({
           },
         ],
         work: [],
+        ...(UNSYNCED.on
+          ? {
+              unsynced: [
+                {
+                  spacedock: "Lantern",
+                  path: PC_DOCK,
+                  answers: [
+                    {
+                      id: "P9.D3",
+                      at: "2026-12-16T19:00:00Z",
+                      option: "Yes",
+                      reason: "not committed: index.lock exists",
+                    },
+                  ],
+                },
+              ],
+            }
+          : {}),
       },
     },
     {
@@ -279,6 +300,7 @@ const allEqual = (n: Record<string, number>) =>
 beforeAll(() => setRecordElements(true));
 afterAll(() => setRecordElements(false));
 beforeEach(() => {
+  UNSYNCED.on = false;
   resetSharedStore();
   G.at = 0;
   G.busy = 0;
@@ -337,6 +359,32 @@ describe("bug B46: one count of decisions waiting, everywhere", () => {
     const n = numbers();
     allEqual(n);
     expect(n.pageRows).toBe(4);
+  });
+
+  test("an answer not on origin: the badge still counts the decisions the page lists (T110)", async () => {
+    // The owner's fleet, 16 Dec 2026: GambitFighters' answer could not be committed (index.lock), so the
+    // badge showed "!" while the tooltip, header and page said 2, and the screen check read the badge as 0.
+    UNSYNCED.on = true;
+    await load(sel.ALL);
+    expect(mod.unsyncedRows()).toHaveLength(1);
+    const n = numbers();
+    allEqual(n);
+    expect(n.pageRows).toBe(7);
+    // Still loud: the badge is red and the tooltip names the unsent answer.
+    const view = Object.create(sb.Sidebar.prototype);
+    const bar = sb.Sidebar.prototype.activityBar.call(view, theme, {
+      kind: "decisions",
+    });
+    const cell = walk(bar).find((e) => idOf(e) === "mp-act-decisions");
+    expect(
+      String(ops(cell).find(([o]) => o === "tooltip")?.[1][0] ?? ""),
+    ).toContain("Warning: 1 answer not on origin");
+    const badgeEl = walk(cell).find((e) => textOf(e) === "7");
+    expect(ops(badgeEl).find(([o]) => o === "bg")?.[1][0]).toBe(lib.BAD);
+    // Nothing waiting but an unsent answer: "!" alone says it.
+    expect(sb.decBadgeText({ n: 0, unsynced: 1 })).toBe("!");
+    expect(sb.decBadgeText({ n: 2, unsynced: 1 })).toBe("2");
+    expect(sb.decBadgeText({ n: 0 })).toBe("");
   });
 
   test("a spacedock chip picked earlier does not outlive a new opening of the page", async () => {
