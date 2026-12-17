@@ -29,18 +29,18 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { getFleetHome } from "../src/fleet-home.ts";
 import {
+  CONTAINERS,
+  type Container,
+  linuxStateDir,
+  sectorName,
+} from "./linux-containers.ts";
+import {
   connectionOf,
   type Mode,
   type Modes,
   modeOf,
   readModes,
 } from "./linux-desktop-mode.ts";
-import {
-  CONTAINERS,
-  type Container,
-  linuxStateDir,
-  sectorName,
-} from "./linux-containers.ts";
 import type { LinuxResult } from "./linux-smoke.ts";
 import { sshLongRun } from "./linux-smoke-containers.ts";
 
@@ -135,7 +135,36 @@ export function connectionName(c: Container, mode: Mode = "window"): string {
 /** The sign-in xrdp's login asks; any is accepted (xrdp-setup.sh), so it carries no secret. */
 export const XRDP_LOGIN = { username: "fleet", password: "not-checked" };
 
-/** Guacamole's user-mapping.xml: one user (password by hash only) and one connection per container. */
+/**
+ * The Kali Linux desktop (containers/kali/): not a Sector, so not in CONTAINERS, but served the same
+ * way as a full desktop: Xfce over xrdp on the containers' network, any login accepted.
+ */
+export const KALI_CONNECTION_NAME = "fc-kali (Kali Linux, full desktop)";
+export function kaliConnection(): string {
+  return [
+    `    <connection name="${KALI_CONNECTION_NAME}">`,
+    "      <protocol>rdp</protocol>",
+    '      <param name="hostname">fc-kali</param>',
+    '      <param name="port">3389</param>',
+    '      <param name="color-depth">24</param>',
+    '      <param name="security">tls</param>',
+    '      <param name="ignore-cert">true</param>',
+    '      <param name="disable-gfx">true</param>',
+    '      <param name="width">1600</param>',
+    '      <param name="height">1000</param>',
+    '      <param name="username">kali</param>',
+    `      <param name="password">${XRDP_LOGIN.password}</param>`,
+    '      <param name="resize-method">display-update</param>',
+    '      <param name="enable-audio">true</param>',
+    '      <param name="enable-drive">true</param>',
+    '      <param name="drive-name">Fleet files</param>',
+    '      <param name="drive-path">/var/lib/guacd/drive/fc-kali</param>',
+    '      <param name="create-drive-path">true</param>',
+    "    </connection>",
+  ].join("\n");
+}
+
+/** Guacamole's user-mapping.xml: one user (password by hash only), one connection per container, and Kali. */
 export function userMapping(
   user: string,
   hash: string,
@@ -189,6 +218,7 @@ export function userMapping(
     "<user-mapping>",
     `  <authorize username="${xml(user)}" password="${hash}" encoding="sha256">`,
     ...conns,
+    kaliConnection(),
     "  </authorize>",
     "</user-mapping>",
     "",
