@@ -23,7 +23,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, posix } from "node:path";
 
 export interface ServiceProbe {
   /** An HTTP(S) address that must answer with one of `codes` (default: any status below 500). */
@@ -89,7 +89,7 @@ export const realRun: Runner = (argv, timeoutMs) => {
 const home = () => process.env.HOME || homedir();
 /** `~/` at the start of a path or argument is the home folder. */
 export function expandHome(s: string, h = home()): string {
-  return s === "~" ? h : s.startsWith("~/") ? join(h, s.slice(2)) : s;
+  return s === "~" ? h : s.startsWith("~/") ? posix.join(h, s.slice(2)) : s;
 }
 
 export function servicesPath(fleetHome: string): string {
@@ -364,11 +364,14 @@ export function agentLabel(name: string): string {
   return `${AGENT_PREFIX}${name}`;
 }
 
-/** The launch agent that runs `fleetctl services ensure <name>` at login and every minute. */
+/**
+ * The launch agent that runs `fleetctl services ensure <name>` at login and every minute.
+ * Launchd paths are macOS paths, so they are joined with posix.join on every system.
+ */
 export function agentPlist(name: string, fleetctl: string, h = home()): string {
-  const logs = join(h, "Library", "Logs", "FleetCommand");
+  const logs = posix.join(h, "Library", "Logs", "FleetCommand");
   const path = [
-    join(h, ".local", "bin"),
+    posix.join(h, ".local", "bin"),
     "/opt/homebrew/bin",
     "/usr/local/bin",
     "/usr/bin",
@@ -397,8 +400,8 @@ export function agentPlist(name: string, fleetctl: string, h = home()): string {
   <key>StartInterval</key><integer>60</integer>
   <key>AbandonProcessGroup</key><true/>
   <key>ProcessType</key><string>Background</string>
-  <key>StandardOutPath</key><string>${xml(join(logs, `svc-${name}.log`))}</string>
-  <key>StandardErrorPath</key><string>${xml(join(logs, `svc-${name}.log`))}</string>
+  <key>StandardOutPath</key><string>${xml(posix.join(logs, `svc-${name}.log`))}</string>
+  <key>StandardErrorPath</key><string>${xml(posix.join(logs, `svc-${name}.log`))}</string>
 </dict>
 </plist>
 `;
@@ -416,20 +419,22 @@ export interface InstallDeps {
 export function installAgents(file: ServicesFile, d: InstallDeps): number {
   const run = d.run ?? realRun;
   const h = d.home ?? home();
-  const fleetctl = d.fleetctl ?? join(h, ".local", "bin", "fleetctl");
+  const fleetctl = d.fleetctl ?? posix.join(h, ".local", "bin", "fleetctl");
   const uid = d.uid ?? process.getuid?.() ?? 501;
-  const dir = join(h, "Library", "LaunchAgents");
+  const dir = posix.join(h, "Library", "LaunchAgents");
   let bad = 0;
   for (const s of file.services) {
     if (s.start === undefined && !s.probe.engine) continue;
     const label = agentLabel(s.name);
-    const f = join(dir, `${label}.plist`);
+    const f = posix.join(dir, `${label}.plist`);
     if (d.dryRun) {
       d.out(`would write ${f} and load it`);
       continue;
     }
     mkdirSync(dir, { recursive: true });
-    mkdirSync(join(h, "Library", "Logs", "FleetCommand"), { recursive: true });
+    mkdirSync(posix.join(h, "Library", "Logs", "FleetCommand"), {
+      recursive: true,
+    });
     writeFileSync(f, agentPlist(s.name, fleetctl, h));
     run(["launchctl", "bootout", `gui/${uid}/${label}`], 10_000);
     const r = run(["launchctl", "bootstrap", `gui/${uid}`, f], 10_000);
