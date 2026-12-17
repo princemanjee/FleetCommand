@@ -516,7 +516,7 @@ test("T101: a remote check is one exec per stage, untracked files guarded once",
   expect(all[0]?.args.join(" ")).toContain("git status");
 });
 
-test("T101: a stage that fails stops that Sector and is named", async () => {
+test("T101: a test slice that fails is named, and the later slices still run", async () => {
   let execs = 0;
   const exec: Exec = async (cmd, args) => {
     if (cmd !== "hc") return { code: 0, output: "" };
@@ -533,6 +533,23 @@ test("T101: a stage that fails stops that Sector and is named", async () => {
     exec,
   });
   expect(res?.pass).toBe(false);
-  expect(res?.cause).toBe("bun run test --slice=2/" + TEST_SLICES + " failed");
-  expect(execs).toBe(3); // static checks, slice 1, then the failing slice 2
+  expect(res?.cause).toBe(`failed: bun run test --slice=2/${TEST_SLICES}`);
+  expect(execs).toBe(REMOTE_STAGES.length);
+});
+
+test("T101: a failing install or static check stops that Sector before the tests", async () => {
+  let execs = 0;
+  const exec: Exec = async () => {
+    execs++;
+    return { code: 1, output: "" };
+  };
+  const [res] = await verifySectors({
+    local: "macos",
+    sectors: ["windows"],
+    source: { machine: "pc", remotePath: "C:/fc" },
+    repoRoot: ".",
+    exec,
+  });
+  expect(res?.cause).toBe("install or static checks failed");
+  expect(execs).toBe(1);
 });

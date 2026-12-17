@@ -196,6 +196,8 @@ export async function verifySectors(opts: {
       }
       const cfg = configs[remotes.indexOf(sector)] as Config;
       let output = "";
+      // A failing test slice does not stop the later ones, as a failing group does not stop `bun run test`.
+      const failed: string[] = [];
       for (const [i, stage] of REMOTE_STAGES.entries()) {
         const { cmd, args } = remoteArgv(sector, cfg, stage, {
           guardUntracked: i === 0,
@@ -207,12 +209,21 @@ export async function verifySectors(opts: {
           const cause = `untracked files in ${cfg.remotePath} on ${cfg.machine}: ${untracked.join(", ")}; move or delete them, then run again`;
           return { sector, pass: false, output, cause };
         }
-        if (r.code !== 0) {
-          const cause = `${stage.length === 1 ? stage[0] : "install or static checks"} failed`;
+        if (r.code === 0) continue;
+        if (i === 0) {
+          const cause = "install or static checks failed";
           return { sector, pass: false, output, cause };
         }
+        failed.push(stage.join(" && "));
       }
-      return { sector, pass: true, output };
+      return failed.length === 0
+        ? { sector, pass: true, output }
+        : {
+            sector,
+            pass: false,
+            output,
+            cause: `failed: ${failed.join(", ")}`,
+          };
     }),
   );
 }
