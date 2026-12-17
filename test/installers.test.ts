@@ -1489,9 +1489,14 @@ describe("PC installer on Windows on ARM and the winget source", () => {
     expect(out).not.toContain("PROCESSOR_ARCHITECTURE");
   });
 
-  test("only Herdr's two installers are run as AMD64, and the session gets its value back", () => {
+  test("only Herdr's two installers are run as AMD64, set inside their own process", () => {
     expect(winInstall.match(/-AsArch \$herdrArch/g)).toHaveLength(2);
-    expect(winInstall).toContain("$env:PROCESSOR_ARCHITECTURE = $savedArch");
+    // Windows on ARM resets the variable for a new process, so it is part of the command.
+    expect(winInstall).toContain(
+      "-Command ('$env:PROCESSOR_ARCHITECTURE = ''' + $AsArch",
+    );
+    // And never set in the installer's own session.
+    expect(winInstall).not.toMatch(/^\s*\$env:PROCESSOR_ARCHITECTURE\s*=/m);
   });
 
   test("every winget install call names the winget source", () => {
