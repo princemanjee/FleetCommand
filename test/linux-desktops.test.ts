@@ -5,6 +5,11 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { CONTAINERS, type Container } from "../scripts/linux-containers.ts";
 import {
+  modeOf,
+  overrideYaml,
+  parseDesktopFlag,
+} from "../scripts/linux-desktop-mode.ts";
+import {
   connectionName,
   DESKTOP_PROBE,
   type DesktopDeps,
@@ -12,7 +17,6 @@ import {
   desktopProbeAttempts,
   GUAC_SECRET,
   isOfflineMachineError,
-  KALI_CONNECTION_NAME,
   numbersProblems,
   parseDesktopArgs,
   parseWindow,
@@ -136,7 +140,8 @@ function fake(opts: Opts = {}, platform = "darwin") {
           body: JSON.stringify(
             Object.fromEntries(
               (
-                opts.connections ?? CONTAINERS.map((c) => connectionName(c))
+                opts.connections ??
+                CONTAINERS.map((c) => connectionName(c, modeOf({}, c)))
               ).map((n, i) => [
                 String(i + 1),
                 { name: n, identifier: String(i + 1) },
@@ -203,6 +208,37 @@ describe("the desktops in the container definitions", () => {
     expect(desktopOf(byName("rocky"), "full").xrdp).toBe(false);
   });
 
+  test("Kali is always the full desktop over xrdp, and xrdp can read its TLS key", () => {
+    const kali = byName("kali");
+    expect(modeOf({}, kali)).toBe("full");
+    expect(desktopOf(kali, modeOf({}, kali))).toEqual({
+      protocol: "rdp",
+      port: 3389,
+      xrdp: true,
+      mode: "full",
+    });
+    expect(parseDesktopFlag("kali=full")).toEqual(["kali", "full"]);
+    expect(() => parseDesktopFlag("kali=window")).toThrow(
+      "kali is always the full desktop",
+    );
+    expect(overrideYaml({})).toContain("fc-kali-home:/home/fleet");
+    const s = readFileSync(join(defs, "kali.Dockerfile"), "utf8");
+    expect(s).toContain("FROM kalilinux/kali-rolling");
+    expect(s).toContain("kali-desktop-xfce xrdp xorgxrdp");
+    expect(s).toContain("ENV FLEET_DESKTOP_MODE=full");
+    expect(s).toContain("COPY fleet-desktop.sh /usr/local/bin/fleet-desktop");
+    expect(s).toContain("COPY kali-start.sh /usr/local/bin/fleet-start-extra");
+    // Kali's xrdp is not in ssl-cert as Debian's is, so it could not read key.pem: "Log in failed".
+    const setup = readFileSync(join(defs, "xrdp-setup.sh"), "utf8");
+    expect(setup).toContain("usermod -a -G ssl-cert xrdp");
+    // Metasploit's database starts with the container, through the entrypoint's hook.
+    const entry = readFileSync(join(defs, "entrypoint.sh"), "utf8");
+    expect(entry).toContain("/usr/local/bin/fleet-start-extra ||");
+    const start = readFileSync(join(defs, "kali-start.sh"), "utf8");
+    expect(start).toContain("service postgresql start");
+    expect(start).toContain("msfdb init");
+  });
+
   test("no desktop port is published on the Mac; Guacamole joins the containers' network", () => {
     const compose = readFileSync(join(defs, "compose.yaml"), "utf8");
     expect(compose).not.toMatch(/5900|3389/);
@@ -260,16 +296,24 @@ describe("bun run linux:desktops", () => {
       `password="${passwordHash("s3cret")}" encoding="sha256"`,
     );
     for (const c of CONTAINERS) {
-      const k = desktopOf(c);
-      expect(x).toContain(`<connection name="${connectionName(c)}">`);
+      const mode = modeOf({}, c);
+      const k = desktopOf(c, mode);
+      expect(x).toContain(`<connection name="${connectionName(c, mode)}">`);
       expect(x).toContain(`<param name="hostname">fc-${c.name}</param>`);
       expect(x).toContain(`<param name="port">${k.port}</param>`);
     }
-    // Rocky's Weston, and the Kali desktop
+    // Rocky's Weston, and Kali, always the full desktop over xrdp
     expect(x.match(/<protocol>rdp<\/protocol>/g)?.length).toBe(2);
     expect(x.match(/<protocol>vnc<\/protocol>/g)?.length).toBe(5);
-    expect(x).toContain(`<connection name="${KALI_CONNECTION_NAME}">`);
-    expect(x).toContain('<param name="hostname">fc-kali</param>');
+    expect(x).toContain(
+      '<connection name="fc-kali (Kali Linux, full desktop)">',
+    );
+    const kali = x.slice(x.indexOf("fc-kali (Kali"));
+    expect(kali).toContain('<param name="port">3389</param>');
+    expect(kali).toContain('<param name="username">fleet</param>');
+    expect(kali).toContain(
+      '<param name="drive-path">/var/lib/guacd/drive/fc-kali</param>',
+    );
     expect(() => userMapping("fleet", "plain")).toThrow("not a SHA-256 hash");
   });
 
@@ -361,7 +405,7 @@ describe("bun run linux:desktops", () => {
         ),
       );
     expect(out).toContain("the same as the PC");
-    expect(out).toContain("linux:desktops: all 6 desktops pass");
+    expect(out).toContain("linux:desktops: all 7 desktops pass");
   });
 
   test("an existing password is used, not made again", async () => {
@@ -390,7 +434,7 @@ describe("bun run linux:desktops", () => {
         arch: { code: 255, out: "", err: "Connection refused" },
       },
       connections: CONTAINERS.filter((c) => c.name !== "ubuntu").map((c) =>
-        connectionName(c),
+        connectionName(c, modeOf({}, c)),
       ),
       unreachable: ["rocky"],
       screen: {
@@ -444,10 +488,10 @@ describe("bun run linux:desktops", () => {
     expect(out).toMatch(
       /fc-ubuntu-x64\s+FAIL\s+Decisions \(all fleets\): the numbers differ/,
     );
-    expect(out).toContain("linux:desktops: 6 of 6 desktops failed");
+    expect(out).toContain("linux:desktops: 7 of 7 desktops failed");
     // Only the desktops that passed everything else are compared with the PC.
     const screen = f.runs.find((r) => r.args[1] === "screen");
-    expect(screen?.args).toContain("prince-desktop,fc-ubuntu-x64");
+    expect(screen?.args).toContain("prince-desktop,fc-ubuntu-x64,fc-kali");
   });
 
   test("a PC that cannot be drawn fails the comparison; a wrong password fails the sign-in", async () => {

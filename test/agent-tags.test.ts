@@ -110,6 +110,7 @@ describe("machine tags", () => {
     expect(tag("fc-rocky")).toBe("Rocky");
     expect(tag("fc-ubuntu")).toBe("Ubuntu");
     expect(tag("fc-ubuntu-x64")).toBe("Ubuntu x64");
+    expect(tag("fc-kali")).toBe("Kali");
     const rog = ["LAPTOP-TP0NNL4L", "LAPTOP-TP0NNL4L"];
     expect(lib.machineShort(null, "windows", rog)).toBe("ROG");
     expect(lib.machineShort("local", "windows", rog)).toBe("ROG");

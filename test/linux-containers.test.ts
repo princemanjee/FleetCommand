@@ -127,7 +127,7 @@ function fakeDeps(over: Partial<Deps> = {}) {
 }
 
 describe("the container definitions", () => {
-  test("define the six containers with their platform and port, and no Alpine", () => {
+  test("define the seven containers with their platform and port, and no Alpine", () => {
     expect(CONTAINERS.map((c) => c.name)).toEqual([
       "ubuntu",
       "debian",
@@ -135,6 +135,7 @@ describe("the container definitions", () => {
       "rocky",
       "arch",
       "ubuntu-x64",
+      "kali",
     ]);
     for (const c of CONTAINERS)
       expect(compose).toMatch(
@@ -193,6 +194,7 @@ describe("the container definitions", () => {
       fedora: "dnf",
       rocky: "dnf",
       arch: "pacman",
+      kali: "apt",
     };
     for (const [distro, pm] of Object.entries(pms)) {
       const text = readFileSync(join(defs, `${distro}.Dockerfile`), "utf8");
@@ -275,7 +277,7 @@ describe("bun run linux:containers", () => {
     expect(text).toContain("dry run: nothing was changed");
   });
 
-  test("one command rebuilds all six and checks each over SSH", () => {
+  test("one command rebuilds all seven and checks each over SSH", () => {
     const { deps, calls, lines, work, state } = fakeDeps();
     expect(runLinuxContainers(parseArgs([]), deps)).toBe(0);
     const docker = calls.find((c) => c.cmd === "docker");
@@ -283,6 +285,9 @@ describe("bun run linux:containers", () => {
       "compose",
       "-f",
       join(work, "containers", "linux", "compose.yaml"),
+      // Kali is always the full desktop, so the override that builds it so is always there.
+      "-f",
+      join(state, "compose.desktops.yaml"),
       "-p",
       "fc-linux",
       "up",
@@ -291,6 +296,11 @@ describe("bun run linux:containers", () => {
       "--force-recreate",
       ...CONTAINERS.map((c) => c.name),
     ]);
+    const override = readFileSync(join(state, "compose.desktops.yaml"), "utf8");
+    expect(override).toContain(
+      "  kali:\n    build:\n      args:\n        DESKTOP: full\n    volumes:\n      - fc-kali-home:/home/fleet",
+    );
+    expect(override).not.toContain("ubuntu:");
     expect(docker?.env).toEqual({
       FC_REPO_GIT: "/mac/FleetCommand/.git",
       FC_LINUX_STATE: state,
@@ -302,12 +312,12 @@ describe("bun run linux:containers", () => {
           c.args[0] === "-q" &&
           !c.args.includes("fleet-container-key"),
       ),
-    ).toHaveLength(6);
-    expect(calls.filter((c) => c.cmd === "ssh")).toHaveLength(6);
+    ).toHaveLength(7);
+    expect(calls.filter((c) => c.cmd === "ssh")).toHaveLength(7);
     expect(readFileSync(join(state, "authorized_keys"), "utf8")).toBe(
       "ssh-ed25519 AAAA mac\n",
     );
-    expect(lines.at(-1)).toBe("linux:containers: all 6 pass");
+    expect(lines.at(-1)).toBe("linux:containers: all 7 pass");
   });
 
   test("each container joins this Mac's fleet as a Sector and shows connected in fleetctl sector ls", () => {
@@ -329,7 +339,7 @@ describe("bun run linux:containers", () => {
     );
     // herdr-core's ssh asks nothing, so each container's kept host key is trusted first.
     const trusted = readFileSync(knownHosts, "utf8").trim().split("\n");
-    expect(trusted).toHaveLength(6);
+    expect(trusted).toHaveLength(7);
     expect(trusted[0]).toStartWith("[127.0.0.1]:2221 ssh-ed25519 HOST");
     // The proof is fleetctl's own sector ls, run from this checkout.
     expect(
@@ -354,8 +364,8 @@ describe("bun run linux:containers", () => {
     expect(calls.some((c) => c.cmd === "hc" && c.args[1] === "add")).toBe(
       false,
     );
-    expect(sectors).toHaveLength(6);
-    expect(readFileSync(knownHosts, "utf8").trim().split("\n")).toHaveLength(6);
+    expect(sectors).toHaveLength(7);
+    expect(readFileSync(knownHosts, "utf8").trim().split("\n")).toHaveLength(7);
   });
 
   test("a rebuilt container whose Sector shows unreachable is forgotten and added again", () => {
@@ -427,7 +437,7 @@ describe("bun run linux:containers", () => {
     expect(lines.join("\n")).toContain(
       "fc-fedora       FAIL  not joined: fleetctl sector ls shows it unreachable",
     );
-    expect(lines.at(-1)).toBe("linux:containers: 1 of 6 failed");
+    expect(lines.at(-1)).toBe("linux:containers: 1 of 7 failed");
 
     const other = fakeDeps();
     expect(runLinuxContainers(parseArgs(["--no-join"]), other.deps)).toBe(0);
