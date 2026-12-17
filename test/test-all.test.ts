@@ -5,6 +5,7 @@ import {
   halves,
   parseCounts,
   runSplitting,
+  sliceFiles,
   splitGroups,
   strayProblems,
   summarize,
@@ -142,4 +143,14 @@ test("untrackedFiles lists untracked files only, and null outside git", () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("sliceFiles: the slices together are every file once; a bad slice is refused", () => {
+  const files = Array.from({ length: 21 }, (_, i) => `f${i}`);
+  expect(sliceFiles(files, [])).toEqual(files);
+  const slices = [1, 2, 3, 4].map((k) => sliceFiles(files, [`--slice=${k}/4`]));
+  expect(slices.flat().sort()).toEqual([...files].sort());
+  expect(slices[1]).toEqual(["f1", "f5", "f9", "f13", "f17"]);
+  for (const bad of ["--slice=0/4", "--slice=5/4", "--slice=2", "--slice"])
+    expect(() => sliceFiles(files, [bad])).toThrow("write --slice=k/n");
 });

@@ -67,6 +67,24 @@ export const DEFAULT_CONFIG_FILE = ".verify-sectors.json";
 export const CHECK_STEPS = ["bun install", "bun run check"];
 /** herdr-core caps a single exec at 600 seconds. */
 export const REMOTE_TIMEOUT_SECONDS = 600;
+/**
+ * How many execs a remote Sector's tests are split over. The whole check takes longer than one
+ * exec may run on Windows (task P10.SS1.SH1.T101), so each slice has to fit under the cap.
+ */
+export const TEST_SLICES = 8;
+/** `bun run check` on a remote Sector, as the steps of one exec after another. */
+export const REMOTE_STAGES: readonly string[][] = [
+  [
+    "bun install",
+    "bun run lint",
+    "bun run format:check",
+    "bun run typecheck",
+    "bun run fleetctl --version",
+  ],
+  ...Array.from({ length: TEST_SLICES }, (_, i) => [
+    `bun run test --slice=${i + 1}/${TEST_SLICES}`,
+  ]),
+];
 /** The exit code and first line of a remote checkout that has untracked files (bug B34). */
 export const UNTRACKED_EXIT = 86;
 export const UNTRACKED_MARK = "verify-sectors: untracked files";
@@ -177,16 +195,24 @@ export async function verifySectors(opts: {
         return { sector, pass: l.code === 0, output: l.output };
       }
       const cfg = configs[remotes.indexOf(sector)] as Config;
-      const { cmd, args } = remoteArgv(sector, cfg, CHECK_STEPS, {
-        guardUntracked: true,
-      });
-      const r = await opts.exec(cmd, args);
-      const untracked = untrackedIn(r);
-      if (untracked !== null) {
-        const cause = `untracked files in ${cfg.remotePath} on ${cfg.machine}: ${untracked.join(", ")}; move or delete them, then run again`;
-        return { sector, pass: false, output: r.output, cause };
+      let output = "";
+      for (const [i, stage] of REMOTE_STAGES.entries()) {
+        const { cmd, args } = remoteArgv(sector, cfg, stage, {
+          guardUntracked: i === 0,
+        });
+        const r = await opts.exec(cmd, args);
+        output += r.output;
+        const untracked = untrackedIn(r);
+        if (untracked !== null) {
+          const cause = `untracked files in ${cfg.remotePath} on ${cfg.machine}: ${untracked.join(", ")}; move or delete them, then run again`;
+          return { sector, pass: false, output, cause };
+        }
+        if (r.code !== 0) {
+          const cause = `${stage.length === 1 ? stage[0] : "install or static checks"} failed`;
+          return { sector, pass: false, output, cause };
+        }
       }
-      return { sector, pass: r.code === 0, output: r.output };
+      return { sector, pass: true, output };
     }),
   );
 }
