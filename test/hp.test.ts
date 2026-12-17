@@ -263,6 +263,9 @@ test("B8: shims installed beside release binary fleetctl-windows-x64.exe find an
     expect(cmdText).toContain("fleetctl-windows-x64.exe");
     expect(shText).toContain("fleetctl-windows-x64.exe");
     expect(shText).toContain("fleetctl-macos-arm64");
+    expect(shText).toContain("fleetctl-macos-x64");
+    expect(shText).toContain("fleetctl-windows-arm64.exe");
+    expect(cmdText).toContain("fleetctl-windows-arm64.exe");
 
     // 2. Run the shim with no fleetctl on PATH and only fleetctl-windows-x64.exe in bin/.
     const shimPath =

@@ -158,6 +158,7 @@ export function shimFiles(
         (cmdExe === undefined ? "" : `if exist ${cmdExe} goto :rec\r\n`) +
         'if exist "%~dp0fleetctl.exe" goto :exe\r\n' +
         'if exist "%~dp0fleetctl-windows-x64.exe" goto :win\r\n' +
+        'if exist "%~dp0fleetctl-windows-arm64.exe" goto :winarm\r\n' +
         "fleetctl hp %*\r\n" +
         "exit /b %errorlevel%\r\n" +
         ":exe\r\n" +
@@ -165,6 +166,9 @@ export function shimFiles(
         "exit /b %errorlevel%\r\n" +
         ":win\r\n" +
         '"%~dp0fleetctl-windows-x64.exe" hp %*\r\n' +
+        "exit /b %errorlevel%\r\n" +
+        ":winarm\r\n" +
+        '"%~dp0fleetctl-windows-arm64.exe" hp %*\r\n' +
         "exit /b %errorlevel%\r\n" +
         (cmdExe === undefined
           ? ""
@@ -181,7 +185,9 @@ export function shimFiles(
         'if [ -x "$d/fleetctl" ]; then exec "$d/fleetctl" hp "$@"; fi\n' +
         'if [ -x "$d/fleetctl.exe" ]; then exec "$d/fleetctl.exe" hp "$@"; fi\n' +
         'if [ -x "$d/fleetctl-windows-x64.exe" ]; then exec "$d/fleetctl-windows-x64.exe" hp "$@"; fi\n' +
+        'if [ -x "$d/fleetctl-windows-arm64.exe" ]; then exec "$d/fleetctl-windows-arm64.exe" hp "$@"; fi\n' +
         'if [ -x "$d/fleetctl-macos-arm64" ]; then exec "$d/fleetctl-macos-arm64" hp "$@"; fi\n' +
+        'if [ -x "$d/fleetctl-macos-x64" ]; then exec "$d/fleetctl-macos-x64" hp "$@"; fi\n' +
         'exec fleetctl hp "$@"\n',
     },
   ];
