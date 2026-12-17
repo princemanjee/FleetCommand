@@ -1,5 +1,5 @@
 // `bun run smoke:linux` on the Mac (Issue 09 of .scratch/install-and-linux): the Linux smoke run
-// against the Mac's six Linux containers (containers/linux/, started by `bun run linux:containers`)
+// against the Mac's seven Linux containers (containers/linux/, started by `bun run linux:containers`)
 // over SSH, in place of WSL. In each container it runs the smoke steps (scripts/linux-smoke.ts,
 // the same steps WSL runs) and the test suite (`bun run test`) on this checkout's commit, then
 // prints one pass or FAIL line per distribution and the failing tests by name.
