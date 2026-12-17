@@ -1,9 +1,9 @@
-// `bun run linux:containers`: build and start the six Linux containers on the Mac, then prove each
+// `bun run linux:containers`: build and start the seven Linux containers on the Mac, then prove each
 // one over SSH (Issue 07 of .scratch/install-and-linux). The definitions are containers/linux/
 // (one Dockerfile per distribution and compose.yaml); this script only feeds them their paths and
 // checks the result.
 //
-//   bun run linux:containers                 rebuild and restart all six, then check each over SSH
+//   bun run linux:containers                 rebuild and restart all seven, then check each over SSH
 //   bun run linux:containers -- --check      only check the running containers over SSH
 //   bun run linux:containers -- --dry-run    print every step and change nothing
 //   bun run linux:containers -- --only arch  limit any of the above to one container (repeatable)
@@ -51,9 +51,11 @@ export type Container = {
   distro: string;
   platform: "linux/arm64" | "linux/amd64";
   port: number;
+  /** Always the full desktop, whatever desktops.json says (Kali: Xfce over xrdp is what it is for). */
+  alwaysFull?: true;
 };
 
-/** The six containers, in the order compose.yaml lists them. Keep the two in step. */
+/** The seven containers, in the order compose.yaml lists them. Keep the two in step. */
 export const CONTAINERS: Container[] = [
   { name: "ubuntu", distro: "Ubuntu LTS", platform: "linux/arm64", port: 2221 },
   {
@@ -70,6 +72,13 @@ export const CONTAINERS: Container[] = [
     distro: "Ubuntu LTS (x86_64)",
     platform: "linux/amd64",
     port: 2226,
+  },
+  {
+    name: "kali",
+    distro: "Kali Linux",
+    platform: "linux/arm64",
+    port: 2227,
+    alwaysFull: true,
   },
 ];
 

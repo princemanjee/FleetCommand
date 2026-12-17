@@ -4,6 +4,7 @@
 //           sound, window resizing, file transfer through Guacamole and a home that survives a
 //           rebuild (Rocky has no Xfce or X server: Weston with the programs in it; Arch has no
 //           xrdp in its repositories: Xfce over VNC, without sound or file transfer)
+// Kali is always full (alwaysFull in CONTAINERS), whatever the file says.
 // The choice is kept in the fleet home's linux/desktops.json, set with
 // `bun run linux:containers -- --desktop <name>=<window|full>`, read by linux:containers (it builds
 // the image with DESKTOP=<mode> and keeps the home in a volume) and linux:desktops (it connects the
@@ -39,7 +40,7 @@ export function writeModes(state: string, modes: Modes): void {
 }
 
 export function modeOf(modes: Modes, c: Container): Mode {
-  return modes[c.name] === "full" ? "full" : "window";
+  return c.alwaysFull || modes[c.name] === "full" ? "full" : "window";
 }
 
 /** `ubuntu=full` or `debian=window`: the container and its mode; throws on anything else. */
@@ -49,6 +50,11 @@ export function parseDesktopFlag(v: string | undefined): [string, Mode] {
     throw new Error(
       `--desktop takes <name>=<window|full>, the name one of ${CONTAINERS.map((c) => c.name).join(", ")}`,
     );
+  if (
+    m[2] === "window" &&
+    CONTAINERS.some((c) => c.name === m[1] && c.alwaysFull)
+  )
+    throw new Error(`--desktop: ${m[1]} is always the full desktop`);
   return [m[1] as string, m[2] as Mode];
 }
 

@@ -1,4 +1,4 @@
-# The six FleetCommand Linux containers (containers/linux/README.md). Run on the Mac only, never
+# The seven FleetCommand Linux containers (containers/linux/README.md). Run on the Mac only, never
 # on the PC: `bun run linux:containers` builds and starts them and sets the two paths below.
 #   FC_REPO_GIT     the Mac repository's git folder, mounted read-only and cloned at first start
 #   FC_LINUX_STATE  the folder holding authorized_keys and each container's SSH host key
@@ -101,3 +101,30 @@ services:
       - ${FC_LINUX_STATE:?run bun run linux:containers}/container:/run/fleet/mac:ro
       - ${FC_LINUX_STATE:?run bun run linux:containers}/host-keys/ubuntu-x64:/run/fleet/host-key:ro
     restart: unless-stopped
+  # Kali Linux, always the full desktop (Xfce over xrdp), with Metasploit and Kali's tool set. Its home
+  # (fc-kali-home, the DESKTOP=full override's) and Metasploit's database and config are kept in volumes.
+  kali:
+    build:
+      context: .
+      dockerfile: kali.Dockerfile
+    platform: linux/arm64
+    image: fleetcommand/linux-kali
+    container_name: fc-kali
+    hostname: fc-kali
+    ports:
+      - "2227:22"
+    # Raw sockets and interface control for nmap, tcpdump and the like.
+    cap_add: [NET_ADMIN, NET_RAW]
+    volumes:
+      - ${FC_REPO_GIT:?run bun run linux:containers}:/srv/fleetcommand.git:ro
+      - ${FC_LINUX_STATE:?run bun run linux:containers}/authorized_keys:/run/fleet/authorized_keys:ro
+      - ${FC_LINUX_STATE:?run bun run linux:containers}/container:/run/fleet/mac:ro
+      - ${FC_LINUX_STATE:?run bun run linux:containers}/host-keys/kali:/run/fleet/host-key:ro
+      - fc-kali-msf:/var/lib/postgresql
+      - fc-kali-msf-config:/usr/share/metasploit-framework/config
+    restart: unless-stopped
+volumes:
+  fc-kali-msf:
+    name: fc-kali-msf
+  fc-kali-msf-config:
+    name: fc-kali-msf-config
