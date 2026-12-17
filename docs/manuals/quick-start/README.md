@@ -52,7 +52,7 @@ flowchart LR
 
 | Thing | Why |
 | --- | --- |
-| A Mac (Apple silicon) or a Windows x64 PC | FleetCommand runs on both |
+| A Mac (Apple silicon or Intel) or a Windows PC (x64 or ARM) | FleetCommand runs on both |
 | An administrator password | The setup script turns on the SSH server so your other machines can reach this one |
 | A GitHub account | The setup script signs in to GitHub with `gh` |
 | A Claude account | Agents run in Claude Code (`claude`) |

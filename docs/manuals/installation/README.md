@@ -181,7 +181,7 @@ The setup scripts are safe to run more than once because each step skips tools t
 
 ### On a Mac
 
-These steps target Apple Silicon Macs (`macos-arm64`) using `zsh` in Terminal.
+These steps target Apple Silicon Macs (`macos-arm64`) using `zsh` in Terminal. On an Intel Mac, put `macos-x64` wherever a file name says `macos-arm64`.
 
 #### Option 1: Download a Release (Mac)
 
@@ -195,7 +195,7 @@ These steps target Apple Silicon Macs (`macos-arm64`) using `zsh` in Terminal.
    It installs Homebrew, the GitHub command line and Node 26, turns on Remote Login and signs you in to GitHub. Then it runs `install.sh`, the installer for the whole suite, which does the rest in this order:
    - **Herdr app** and **Herdr core**, through Herdr's own installers (`https://releases.herdr.dev/app/install.sh` and `.../core/install.sh`); each is skipped when it is already there.
    - **Git**, when missing (Apple's Command Line Tools; finish the install window and run the script again).
-   - **`fleetctl` and FleetView.** It finds the newest release (`gh release list`), downloads `fleetctl-macos-arm64.tar.gz` and `SHA256SUMS` (`gh release download`), and stops without installing anything if the archive does not match its checksum. It unpacks the release into `~/.local/share/fleetcommand/release` and runs the release's own `fleetctl-macos-arm64 upgrade --to ~/.local/bin/fleetctl`, which places `fleetctl` and installs the FleetView UI. The download is for Apple silicon only; on an Intel Mac it clones and builds instead (Option 2).
+   - **`fleetctl` and FleetView.** It finds the newest release (`gh release list`), downloads `fleetctl-macos-arm64.tar.gz` and `SHA256SUMS` (`gh release download`), and stops without installing anything if the archive does not match its checksum. It unpacks the release into `~/.local/share/fleetcommand/release` and runs the release's own `fleetctl-macos-arm64 upgrade --to ~/.local/bin/fleetctl`, which places `fleetctl` and installs the FleetView UI. On an Intel Mac it downloads `fleetctl-macos-x64.tar.gz` instead; with a release that has no Intel archive (0.10.2 and earlier) it clones and builds (Option 2).
    - **The agent programs** Claude Code, Codex, OpenCode and Antigravity, each with its own installer and each skipped when already there.
    - **A checklist** of what is left to sign in to. The installer never signs in for you and never reads or stores a key.
 3. Work through the checklist: open Herdr once, then run `claude` (and `codex` and `agy` if you use them) once and complete sign-in.
@@ -358,7 +358,7 @@ If another machine already ran `bun run release`, you do not need Bun on this Ma
 
 ### On Windows (PC)
 
-These steps target 64-bit Windows (`windows-x64`) using **PowerShell 7** (`pwsh`) or **Git Bash**. Every `bun run` and `fleetctl` command in this manual runs the same in both shells.
+These steps target 64-bit Windows (`windows-x64`) using **PowerShell 7** (`pwsh`) or **Git Bash**. On Windows on ARM, put `windows-arm64` wherever a file name says `windows-x64`; the installer picks it by itself, and uses the x64 build with a release that has no ARM archive (0.10.2 and earlier). Every `bun run` and `fleetctl` command in this manual runs the same in both shells.
 
 #### Windows Paths and Shell Conventions
 

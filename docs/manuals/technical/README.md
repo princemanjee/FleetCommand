@@ -209,7 +209,9 @@ A release build is one file with no Bun needed on the machine that runs it.
 | File | System |
 | --- | --- |
 | `dist/fleetctl-macos-arm64` | macOS on Apple silicon |
+| `dist/fleetctl-macos-x64` | macOS on Intel |
 | `dist/fleetctl-windows-x64.exe` | Windows x64 |
+| `dist/fleetctl-windows-arm64.exe` | Windows on ARM |
 | `dist/fleetctl-linux-x64` | Linux x64 |
 | `dist/fleetctl-linux-arm64` | Linux arm64 |
 
@@ -217,7 +219,7 @@ A release build is one file with no Bun needed on the machine that runs it.
 A run from source prints `0.10.2 (source checkout)`.
 
 `bun run release:publish` (with `--dry-run` to only check) runs the checks, builds the binaries, packs the Windows, macOS and Linux ones (the macOS and Linux ones with the program bit set), tags the commit and creates a GitHub pre-release.
-It refuses a tag that already exists here or on origin, and a local `main` that differs from origin's. All four binaries are published (decision D27). `bun run release:stage` builds and packs the same files and writes a draft release text without tagging or publishing anything.
+It refuses a tag that already exists here or on origin, and a local `main` that differs from origin's. All six binaries are published (decision D27). `bun run release:stage` builds and packs the same files and writes a draft release text without tagging or publishing anything.
 `bun run release:verify` runs this machine's build and checks its `--version` output.
 
 The one-line installers are `scripts/install.sh` (Mac), `scripts/install.ps1` and `scripts/install.cmd` (PC).
