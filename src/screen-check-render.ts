@@ -169,6 +169,8 @@ export interface FleetViewMods {
   dash: Mod;
   tasks: Mod;
   lib: Mod;
+  /** shipslog.js; null when the FleetView folder has none (the Ship's Log is then read by its text alone). */
+  log?: Mod;
 }
 
 /** Loads the FleetView code from `modDir` (default: the mod installed for the window on this machine). */
@@ -191,7 +193,8 @@ export async function loadFleetView(
       "lib.js",
     ].map((f) => import(url(f))),
   );
-  return { modDir, m: { ws, sb, sel, dec, dash, tasks, lib } };
+  const log = await import(url("shipslog.js")).catch(() => null);
+  return { modDir, m: { ws, sb, sel, dec, dash, tasks, lib, log } };
 }
 
 const num = (s: string | undefined) =>
@@ -354,6 +357,54 @@ export function maskClock(line: string): string {
     .replace(/\b(just now|moments? ago)\b/gi, "<age>");
 }
 
+// ------------------------------------------------------------ the Ship's Log (task P10.SS1.SH1.T112)
+// The Ship's Log grows while the check runs: on 16 Dec two lines written on the Mac during the run were on the
+// Mac's page and not yet on the PC's and the ROG's, and the per-spacedock counts in its tree moved with them. So
+// the page keeps one row per log line it holds, "<fleet>|<spacedock>|<written at> <from> <kind> <to>: <text>",
+// with the line's own time (written in the log, the same on every machine), and the comparison treats a row
+// written after the run began as in flight (screen-check.ts logInFlight). The rest of the page is compared by its
+// text, less what the lines and their counts make: the lines' own text, the bare counts and "<n> lines".
+/** When a Ship's Log row was written (ms since 1970), or null for a row that is not a log line. */
+export function logStamp(row: string): number | null {
+  const item = row.split("|")[2] ?? "";
+  const m = /^log@(\S+) /.exec(item);
+  if (!m) return null;
+  const t = Date.parse(m[1] as string);
+  return Number.isFinite(t) ? t : null;
+}
+function shipslogRecord(m: FleetViewMods, tree: unknown, rec: PageRecord) {
+  const S = m.log?.shipslogState?.();
+  if (!S?.log || typeof m.log?.conversation !== "function") {
+    textRecord(m, tree, rec);
+    return;
+  }
+  const entries: Mod[] = m.log.conversation(S.log, S.selected) ?? [];
+  // What the drawn lines say (each line's element is mp-sl-l-<i>), taken out of the page's text below.
+  const lineText = new Map<string, number>();
+  for (const e of walk(tree))
+    if (/^mp-sl-l-\d+$/.test(idOf(e)))
+      for (const t of allText(e)) lineText.set(t, (lineText.get(t) ?? 0) + 1);
+  const rest: string[] = [];
+  for (const t of rec.text) {
+    const n = lineText.get(t) ?? 0;
+    if (n > 0) {
+      lineText.set(t, n - 1);
+      continue;
+    }
+    if (/^\d+$/.test(t) || /^\d+ lines?, newest first$/.test(t)) continue;
+    rest.push(t);
+  }
+  rec.rows = rest.map((t) => `text|${maskClock(t)}`);
+  for (const e of entries) {
+    const fleet = fleetOf(m.lib, e?.fleet);
+    const words = `${e?.from ?? ""} ${e?.kind ?? ""} ${e?.to ?? ""}${e?.state ? ` (${e.state})` : ""}`;
+    rec.rows.push(
+      `${fleet}|${e?.spacedock ?? ""}|log@${e?.ts ?? ""} ${words}: ${String(e?.text ?? "").replace(/\s+/g, " ")}`,
+    );
+  }
+  rec.counts = { logLines: entries.length };
+}
+
 const RECORDERS: Record<
   PageName,
   (m: FleetViewMods, tree: unknown, rec: PageRecord) => void
@@ -364,7 +415,7 @@ const RECORDERS: Record<
   machines: machinesRecord,
   map: textRecord,
   spacedocks: textRecord,
-  shipslog: textRecord,
+  shipslog: shipslogRecord,
   topology: textRecord,
   bugs: textRecord,
   assimilations: textRecord,
