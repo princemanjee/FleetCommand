@@ -397,17 +397,13 @@ export function main(
           const names = listing.fleets
             .filter((f) => !f.local && f.compatible)
             .map((f) => f.name);
-          const got = new Map<string, Awaited<ReturnType<typeof remote.run>>>();
-          for (const n of names)
-            got.set(
-              n,
-              await remote.run(n, [
-                "screen",
-                "assimilations",
-                "--here",
-                "--json",
-              ]),
-            );
+          // Task P10.SS1.SH1.T109: every fleet at once, not one after another (17 s on the Mac, 19 s on the ROG).
+          const answers = await Promise.all(
+            names.map((n) =>
+              remote.run(n, ["screen", "assimilations", "--here", "--json"]),
+            ),
+          );
+          const got = new Map(names.map((n, i) => [n, answers[i]]));
           return {
             names,
             run: async (n: string) =>
