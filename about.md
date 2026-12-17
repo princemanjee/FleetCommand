@@ -22,7 +22,7 @@ This site describes FleetCommand **0.10.2**.
 
 | | Mac | PC |
 | --- | --- | --- |
-| System | macOS (Apple silicon) | Windows (x64) |
+| System | macOS (Apple silicon or Intel) | Windows (x64 or ARM) |
 | Program | `fleetctl` | `fleetctl.exe` |
 | Window | FleetView in Herdr | FleetView in Herdr |
 | Install | [Installation: On a Mac](docs/manuals/installation/README.md) | [Installation: On Windows (PC)](docs/manuals/installation/README.md) |
