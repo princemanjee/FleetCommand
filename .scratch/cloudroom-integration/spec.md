@@ -22,7 +22,7 @@ He wants all of it on his own resources (OmniRoute, Hindsight, MemPalace, his sk
 
 ## Solution
 
-Twenty-two features from the review, re-implemented in FleetCommand. The owner's order of 18 Dec 09:43 puts the Director first, then the review's §7 order:
+Twenty-two features from the review, re-implemented in FleetCommand. The owner's order of 18 Dec 09:43 puts the Director first, then the review's §7 order, given below. In the plan they are grouped by theme into five Planets (see Further Notes):
 
 1. **Supervisor** (review #13): the First Mate takes in the Director. A zero-token change check runs before every wake, a supervisor log records every check and nudge, nudge limits stop repeat nudges, and his corrections become lessons it recalls. Lessons are kept in Hindsight, with a copy filed in MemPalace.
 2. **Native session resume** (#1): dispatch records each Commander's native session. `fleetctl recover` reports whether each one can resume, and a lost Commander comes back into its own conversation instead of being dispatched again.
@@ -206,8 +206,19 @@ Modules and interfaces:
   - Sonnet or Gemini Neon for ordinary features with clear tests.
   - Haiku or Gemini Hydrogen for mechanical work and docs.
   - Never more than 10 Claude Code and 5 Antigravity agents at once.
-- **The plan:** Planet P15, "Cloudroom ideas on the owner's own resources". It holds 10 Space Stations (P15.SS1 supervisor to P15.SS10 on need), 12 Ships, 31 Tasks and 76 Targets. Dependencies are set with `--after`. Ticket files are `issues/01-…` to `issues/31-…`, in the same order.
-- **Ready at once:** the Tasks with no blockers. These include the supervisor's change check and log (P15.SS1.SH1.T1, T2), native session recording (P15.SS2.SH1.T1), both guards, inbox receipts, Pi, loops and every small and on-need item. The First Mate fills slots in plan order, Director first, within the caps.
+- **The plan:** five Planets, each with at most 5 Space Stations (owner, 18 Dec 10:58), grouped by theme, Director first. Together they hold 20 Space Stations, 20 Ships, 31 Tasks and 76 Targets. Dependencies are set with `--after`, including the two that cross Planets: search waits on lessons, and sleep and teleport wait on resume.
+
+  | Planet | Theme | Space Stations |
+  | --- | --- | --- |
+  | P15 | Supervisor: the First Mate takes in cloudroom's Director | change check and supervisor log; nudge limits; lessons; keep stopped agents moving (quota continue, silent Fighters) |
+  | P16 | Sessions that survive: resume, sleep and teleport | native session resume; idle sleep; teleport |
+  | P17 | Safety and fleet health | command guard; disk guard; fleet health in doctor (versions, stray CPU); Linux kill order; ledger hardening |
+  | P18 | What reaches a Commander | inbox receipts; Pi Ship Class; local model discovery; skills in Berths; secret requests |
+  | P19 | Scheduled work, search and links between Sectors | loops; search and deep search; links between Sectors (hedged calls, previews, chunked transfer) |
+
+  Ticket files are `issues/01-…` to `issues/31-…`, in plan order.
+- **First regrouping:** the tree was first made as one Planet of 10 Space Stations. That was retired the same day, before anything started, when the owner asked for at most 5 per Planet. Its ids are kept in `plan-ids-p15-removed.json` as the record.
+- **Ready at once:** the Tasks with no blockers. These include the change check and supervisor log (P15.SS1.SH1.T1, T2), native session recording (P16.SS1.SH1.T1), both guards (P17.SS1, P17.SS2), inbox receipts (P18.SS1.SH1.T1), Pi, loops (P19.SS1.SH1.T1) and the small items. The First Mate fills slots in plan order, P15 first, within the caps.
 - **Waits on the owner:** nothing. D3 is answered, and its Target (P15.SS1.SH1.T2.TG4, the supervisor log in the Ship's Log) is released.
 - **Docs before tickets:** `GLOSSARY.md` carries this plan's terms, and ADRs 0004 to 0007 carry its decisions.
 - **Where the assignment lives:** fleetctl keeps a machine on Tasks but not on Targets. Each Target's description and its ticket table name its machine, Ship Class and model.
@@ -215,6 +226,6 @@ Modules and interfaces:
 
   `bun .scratch/cloudroom-integration/make-tickets.ts --root <repo> --mac <sector> --pc <sector> --rog <sector>`
 
-  Sector names are passed in, not committed. Rerunning it rewrites the ticket files and adds only plan entries not yet in `plan-ids.json`. `--files-only` rewrites just the ticket files.
+  Sector names are passed in, not committed. Rerunning it rewrites the ticket files and adds only plan entries not yet in `plan-ids.json`. `--files-only` rewrites just the ticket files, and `--sync` updates entries already made. It refuses a Planet with more than 5 Space Stations. `remove-plan.ts` retires a tree listed in an ids file, children first.
 - Hindsight has no FleetCommand code today. The lesson store is its first integration.
 - Resume replaces today's restart-with-handoff text only when the preflight says ready. The handoff path stays as the fallback.

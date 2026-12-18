@@ -1,8 +1,8 @@
-# 21: A Fighter silent for 10 minutes is reported once to its Commander
+# 07: A Fighter silent for 10 minutes is reported once to its Commander
 
-**Feature:** Small items (review #9, #11, #19, #20, #21, #32, #33, #30, #28). **Sprint:** Small items.
+**Epic:** Supervisor: the First Mate takes in cloudroom's Director. **Feature:** Keep stopped agents moving (review #9, #11). **Sprint:** Quota continue and silent Fighters.
 
-**Plan Task:** P15.SS9.SH1.T2
+**Plan Task:** P15.SS4.SH1.T2
 
 **What to build:** The stale check tells a Fighter's parent Commander, once per silence, when the Fighter's screen has not changed for 10 minutes.
 
@@ -20,4 +20,4 @@
 
 | Plan id | Work item | Machine · Ship Class · Model |
 | --- | --- | --- |
-| P15.SS9.SH1.T2.TG1 | Rule in the stale check with tests | Mac · Claude Code · Haiku |
+| P15.SS4.SH1.T2.TG1 | Rule in the stale check with tests | Mac · Claude Code · Haiku |

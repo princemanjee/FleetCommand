@@ -1,8 +1,8 @@
-# 14: Pi Ship Class through OmniRoute
+# 23: Pi Ship Class through OmniRoute
 
-**Feature:** Pi Ship Class (review #5). **Sprint:** Pi on OmniRoute.
+**Epic:** What reaches a Commander: messages, agent programs, models, skills, secrets. **Feature:** Pi Ship Class (review #5). **Sprint:** Pi on OmniRoute.
 
-**Plan Task:** P15.SS5.SH1.T1
+**Plan Task:** P18.SS2.SH1.T1
 
 **What to build:** A SHIP_CLASSES entry for Pi; its route writes Pi's custom-provider file in the Berth with OmniRoute's OpenAI-compatible endpoint and the Task's OmniRoute key; runs as a TUI in herdr. Check Pi's current options and status reporting first.
 
@@ -22,7 +22,7 @@
 
 | Plan id | Work item | Machine · Ship Class · Model |
 | --- | --- | --- |
-| P15.SS5.SH1.T1.TG1 | Read Pi's current CLI, provider file and status output; write the findings into the ticket | Mac · Antigravity · Gemini Neon |
-| P15.SS5.SH1.T1.TG2 | Ship Class entry and provider-file route with tests | Mac · Claude Code · Sonnet |
-| P15.SS5.SH1.T1.TG3 | Install Pi on the Mac and prove a dispatch to done | Mac · Claude Code · Sonnet |
-| P15.SS5.SH1.T1.TG4 | PC install and proof | PC · Claude Code · Haiku |
+| P18.SS2.SH1.T1.TG1 | Read Pi's current CLI, provider file and status output; write the findings into the ticket | Mac · Antigravity · Gemini Neon |
+| P18.SS2.SH1.T1.TG2 | Ship Class entry and provider-file route with tests | Mac · Claude Code · Sonnet |
+| P18.SS2.SH1.T1.TG3 | Install Pi on the Mac and prove a dispatch to done | Mac · Claude Code · Sonnet |
+| P18.SS2.SH1.T1.TG4 | PC install and proof | PC · Claude Code · Haiku |

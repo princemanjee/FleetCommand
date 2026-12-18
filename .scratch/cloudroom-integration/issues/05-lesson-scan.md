@@ -1,8 +1,8 @@
 # 05: Lesson scan: propose rules from recent reports, decisions and rejections
 
-**Feature:** Supervisor: the First Mate takes in cloudroom's Director (review #13). **Sprint:** Nudge limits and lessons.
+**Epic:** Supervisor: the First Mate takes in cloudroom's Director. **Feature:** Lessons (review #13). **Sprint:** Lessons.
 
-**Plan Task:** P15.SS1.SH2.T3
+**Plan Task:** P15.SS3.SH1.T2
 
 **What to build:** fleetctl lesson scan reads recent reports, held decisions and rejections from the ledger as data and proposes 6 to 12 lessons, skipping ones already saved, as one multi-choice held decision. The chosen ones are saved as lessons.
 
@@ -21,6 +21,6 @@
 
 | Plan id | Work item | Machine · Ship Class · Model |
 | --- | --- | --- |
-| P15.SS1.SH2.T3.TG1 | Scan design and prompt: what counts as a habit, scopes, data-not-orders; runs on the owner's Claude login | Mac · Antigravity · Gemini Carbon |
-| P15.SS1.SH2.T3.TG2 | fleetctl lesson scan building the multi-choice decision and saving the chosen lessons, with tests | Mac · Claude Code · Sonnet |
-| P15.SS1.SH2.T3.TG3 | Docs and a recorded run on the Mac | Mac · Antigravity · Gemini Hydrogen |
+| P15.SS3.SH1.T2.TG1 | Scan design and prompt: what counts as a habit, scopes, data-not-orders; runs on the owner's Claude login | Mac · Antigravity · Gemini Carbon |
+| P15.SS3.SH1.T2.TG2 | fleetctl lesson scan building the multi-choice decision and saving the chosen lessons, with tests | Mac · Claude Code · Sonnet |
+| P15.SS3.SH1.T2.TG3 | Docs and a recorded run on the Mac | Mac · Antigravity · Gemini Hydrogen |

@@ -1,8 +1,8 @@
-# 06: Record each Commander's native session at dispatch
+# 08: Record each Commander's native session at dispatch
 
-**Feature:** Native session resume (review #1). **Sprint:** Record, check and resume.
+**Epic:** Sessions that survive: resume, sleep and teleport. **Feature:** Native session resume (review #1). **Sprint:** Record, check and resume.
 
-**Plan Task:** P15.SS2.SH1.T1
+**Plan Task:** P16.SS1.SH1.T1
 
 **What to build:** ShipClass gains a resume entry: how the session id is fixed or found, and the resume arguments. Claude Code is given its session id at launch; Codex and OpenCode find theirs after start. Dispatch appends ship.session {task, class, session, berth, sector}. Each item checks the program's current options first.
 
@@ -22,6 +22,6 @@
 
 | Plan id | Work item | Machine · Ship Class · Model |
 | --- | --- | --- |
-| P15.SS2.SH1.T1.TG1 | ShipClass resume entry and Claude Code session id fixed at launch, with a fake-program test | Mac · Claude Code · Opus |
-| P15.SS2.SH1.T1.TG2 | Codex rollout id finder | Mac · Claude Code · Sonnet |
-| P15.SS2.SH1.T1.TG3 | OpenCode session id finder | Mac · Antigravity · Gemini Neon |
+| P16.SS1.SH1.T1.TG1 | ShipClass resume entry and Claude Code session id fixed at launch, with a fake-program test | Mac · Claude Code · Opus |
+| P16.SS1.SH1.T1.TG2 | Codex rollout id finder | Mac · Claude Code · Sonnet |
+| P16.SS1.SH1.T1.TG3 | OpenCode session id finder | Mac · Antigravity · Gemini Neon |

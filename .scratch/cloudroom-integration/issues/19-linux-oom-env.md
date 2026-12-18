@@ -1,8 +1,8 @@
-# 29: Linux Sectors: agent commands killed first when memory runs out
+# 19: Linux Sectors: agent commands killed first when memory runs out
 
-**Feature:** On need: Linux kill order, ledger hardening, chunked transfer (review #8, #26, #22). **Sprint:** On need.
+**Epic:** Safety and fleet health. **Feature:** Linux kill order (review #8). **Sprint:** Linux kill order.
 
-**Plan Task:** P15.SS10.SH1.T1
+**Plan Task:** P17.SS4.SH1.T1
 
 **What to build:** On Linux Sectors only, dispatch gives agent commands a higher out-of-memory score than the agent program and trims thread counts to the container's CPU quota.
 
@@ -21,4 +21,4 @@
 
 | Plan id | Work item | Machine · Ship Class · Model |
 | --- | --- | --- |
-| P15.SS10.SH1.T1.TG1 | Launch env for Linux Sectors with tests and a container proof on the Mac | Mac · Antigravity · Gemini Hydrogen |
+| P17.SS4.SH1.T1.TG1 | Launch env for Linux Sectors with tests and a container proof on the Mac | Mac · Antigravity · Gemini Hydrogen |

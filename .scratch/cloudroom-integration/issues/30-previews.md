@@ -1,8 +1,6 @@
-# 24: Previews of dev servers on other Sectors
+# 30: Previews of dev servers on other Sectors
 
-**Feature:** Small items (review #9, #11, #19, #20, #21, #32, #33, #30, #28). **Sprint:** Small items.
-
-**Plan Task:** P15.SS9.SH1.T5
+**Epic:** Scheduled work, search and links between Sectors. **Feature:** Links between Sectors (review #19, #21, #22). **Sprint:** Hedged calls, previews and transfer.
 
 **What to build:** fleetctl preview <task> <port> [--stop] opens an SSH -L forward through the Sector link and prints a localhost URL on the Mac; it opens nothing by itself.
 
@@ -21,4 +19,4 @@
 
 | Plan id | Work item | Machine · Ship Class · Model |
 | --- | --- | --- |
-| P15.SS9.SH1.T5.TG1 | Preview forward with tests and a Mac-to-PC proof | Mac · Claude Code · Sonnet |
+| 1 | Preview forward with tests and a Mac-to-PC proof | Mac · Claude Code · Sonnet |

@@ -1,8 +1,8 @@
-# 25: Agent program versions aligned across Sectors
+# 17: Agent program versions aligned across Sectors
 
-**Feature:** Small items (review #9, #11, #19, #20, #21, #32, #33, #30, #28). **Sprint:** Small items.
+**Epic:** Safety and fleet health. **Feature:** Fleet health in doctor (review #32, #28). **Sprint:** Versions and stray CPU.
 
-**Plan Task:** P15.SS9.SH1.T6
+**Plan Task:** P17.SS3.SH1.T1
 
 **What to build:** fleetctl doctor --fleet all reports each Ship Class's version on every Sector and flags drift from the Mac; --align upgrades the others to the Mac's version.
 
@@ -21,5 +21,5 @@
 
 | Plan id | Work item | Machine · Ship Class · Model |
 | --- | --- | --- |
-| P15.SS9.SH1.T6.TG1 | Version table and drift flag | PC · Antigravity · Gemini Neon |
-| P15.SS9.SH1.T6.TG2 | --align and the PC proof | PC · Claude Code · Sonnet |
+| P17.SS3.SH1.T1.TG1 | Version table and drift flag | PC · Antigravity · Gemini Neon |
+| P17.SS3.SH1.T1.TG2 | --align and the PC proof | PC · Claude Code · Sonnet |

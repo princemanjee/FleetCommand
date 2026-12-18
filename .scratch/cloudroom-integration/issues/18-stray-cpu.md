@@ -1,8 +1,8 @@
-# 28: Stray CPU check in doctor
+# 18: Stray CPU check in doctor
 
-**Feature:** Small items (review #9, #11, #19, #20, #21, #32, #33, #30, #28). **Sprint:** Small items.
+**Epic:** Safety and fleet health. **Feature:** Fleet health in doctor (review #32, #28). **Sprint:** Versions and stray CPU.
 
-**Plan Task:** P15.SS9.SH1.T9
+**Plan Task:** P17.SS3.SH1.T2
 
 **What to build:** fleetctl doctor reads the top CPU processes on each Sector with no active Task and flags ones burning CPU.
 
@@ -20,4 +20,4 @@
 
 | Plan id | Work item | Machine · Ship Class · Model |
 | --- | --- | --- |
-| P15.SS9.SH1.T9.TG1 | Check on Windows, macOS and Linux with tests | ROG · Antigravity · Gemini Neon |
+| P17.SS3.SH1.T2.TG1 | Check on Windows, macOS and Linux with tests | ROG · Antigravity · Gemini Neon |

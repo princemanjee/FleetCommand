@@ -1,7 +1,8 @@
 // Generates the cloudroom integration tickets from tickets.json (the source of truth):
 //   - one ticket file per Task under issues/NN-<slug>.md (rewritten on every run);
-//   - the plan tree (epic, features, sprints, tasks, work items) through `fleetctl plan add`, only for entries
+//   - the plan tree (epics, features, sprints, tasks, work items) through `fleetctl plan add`, only for entries
 //     not yet made; made ids are kept in plan-ids.json beside this script, so a rerun adds nothing twice.
+// An epic holds at most 5 features (owner, 18 Dec 10:58).
 //
 // Usage: bun .scratch/cloudroom-integration/make-tickets.ts --root <repo> --mac <sector> --pc <sector> --rog <sector> [--dry-run] [--files-only] [--limit <n>] [--sync]
 // Sector names are passed in, not kept here: this folder is committed to a public repo.
@@ -22,8 +23,11 @@ type Task = {
 };
 type Sprint = { title: string; tasks: Task[] };
 type Feature = { key: string; title: string; review: string; priority: string; desc: string; sprints: Sprint[] };
-type Tickets = { spec: string; epic: { title: string; priority: string; desc: string }; features: Feature[] };
+type Epic = { key: string; title: string; priority: string; desc: string; features: Feature[] };
+type Tickets = { spec: string; epics: Epic[] };
 type Machine = "mac" | "pc" | "rog";
+
+const MAX_FEATURES_PER_EPIC = 5;
 
 const here = dirname(import.meta.path);
 const args = process.argv.slice(2);
@@ -36,7 +40,9 @@ const filesOnly = args.includes("--files-only");
 const root = flag("root");
 const sectors: Record<Machine, string | undefined> = { mac: flag("mac"), pc: flag("pc"), rog: flag("rog") };
 if (!filesOnly && (!root || !sectors.mac || !sectors.pc || !sectors.rog)) {
-  console.error("usage: make-tickets.ts --root <repo> --mac <sector> --pc <sector> --rog <sector> [--dry-run] [--files-only]");
+  console.error(
+    "usage: make-tickets.ts --root <repo> --mac <sector> --pc <sector> --rog <sector> [--dry-run] [--files-only] [--limit <n>] [--sync]",
+  );
   process.exit(2);
 }
 
@@ -52,12 +58,28 @@ const MODEL_NAME: Record<string, string> = {
   hydrogen: "Gemini Hydrogen",
 };
 
-// Checks: every Task key is unique, every `after` names an earlier Task, every machine, class and model is known.
-const tasks = tickets.features.flatMap((f) => f.sprints.flatMap((s) => s.tasks));
-const seen = new Set<string>();
+// Checks: at most 5 features per epic; every key unique; every `after` names an earlier Task; every machine,
+// class and model known.
+type Placed = { epic: Epic; feature: Feature; sprint: Sprint; task: Task };
+const placed: Placed[] = tickets.epics.flatMap((epic) =>
+  epic.features.flatMap((feature) =>
+    feature.sprints.flatMap((sprint) => sprint.tasks.map((task) => ({ epic, feature, sprint, task }))),
+  ),
+);
+const tasks = placed.map((p) => p.task);
 const problems: string[] = [];
+const keys = new Set<string>();
+for (const e of tickets.epics) {
+  if (e.features.length > MAX_FEATURES_PER_EPIC)
+    problems.push(`${e.key}: ${e.features.length} features, more than ${MAX_FEATURES_PER_EPIC}`);
+  for (const k of [e.key, ...e.features.map((f) => f.key)]) {
+    if (keys.has(k)) problems.push(`${k}: duplicate key`);
+    keys.add(k);
+  }
+}
+const seen = new Set<string>();
 for (const t of tasks) {
-  if (seen.has(t.key)) problems.push(`${t.key}: duplicate key`);
+  if (seen.has(t.key) || keys.has(t.key)) problems.push(`${t.key}: duplicate key`);
   for (const a of t.after) if (!seen.has(a)) problems.push(`${t.key}: after ${a}, which is not an earlier Task`);
   seen.add(t.key);
   for (const it of [{ machine: t.machine, cls: "claude-code", model: "opus" }, ...t.items]) {
@@ -88,47 +110,45 @@ if (!dryRun) {
   rmSync(issues, { recursive: true, force: true });
   mkdirSync(issues, { recursive: true });
 }
-for (const f of tickets.features) {
-  for (const s of f.sprints) {
-    for (const t of s.tasks) {
-      const blockedBy =
-        t.after.length === 0
-          ? "None (can start immediately)"
-          : t.after.map((a) => {
-              const b = tasks.find((x) => x.key === a) as Task;
-              return `${number.get(a)} (${b.title})`;
-            }).join(", ");
-      const body = [
-        `# ${number.get(t.key)}: ${t.title}`,
-        "",
-        `**Feature:** ${f.title} (review ${f.review}). **Sprint:** ${s.title}.`,
-        "",
-        ...(ids[t.key] ? [`**Plan Task:** ${ids[t.key]}`, ""] : []),
-        `**What to build:** ${t.what}`,
-        "",
-        `**Blocked by:** ${blockedBy}`,
-        "",
-        "**Status:** ready-for-agent",
-        "",
-        `**Spec:** ${tickets.spec}`,
-        "",
-        ...t.accept.map((a) => `- [ ] ${a}`),
-        "- [ ] `bun run check` passes",
-        "",
-        "## Work items",
-        "",
-        "| Plan id | Work item | Machine · Ship Class · Model |",
-        "| --- | --- | --- |",
-        ...t.items.map(
-          (it, i) =>
-            `| ${ids[`${t.key}.I${i + 1}`] ?? i + 1} | ${it.title}${it.blocked ? ` (${it.blocked})` : ""} | ${assignment(it)} |`,
-        ),
-        "",
-      ].join("\n");
-      if (dryRun) console.log(`would write ${ticketPath(t)}`);
-      else writeFileSync(join(issues, `${number.get(t.key)}-${t.slug}.md`), body);
-    }
-  }
+for (const { epic, feature: f, sprint: s, task: t } of placed) {
+  const blockedBy =
+    t.after.length === 0
+      ? "None (can start immediately)"
+      : t.after
+          .map((a) => {
+            const b = tasks.find((x) => x.key === a) as Task;
+            return `${number.get(a)} (${b.title})`;
+          })
+          .join(", ");
+  const body = [
+    `# ${number.get(t.key)}: ${t.title}`,
+    "",
+    `**Epic:** ${epic.title}. **Feature:** ${f.title} (review ${f.review}). **Sprint:** ${s.title}.`,
+    "",
+    ...(ids[t.key] ? [`**Plan Task:** ${ids[t.key]}`, ""] : []),
+    `**What to build:** ${t.what}`,
+    "",
+    `**Blocked by:** ${blockedBy}`,
+    "",
+    "**Status:** ready-for-agent",
+    "",
+    `**Spec:** ${tickets.spec}`,
+    "",
+    ...t.accept.map((a) => `- [ ] ${a}`),
+    "- [ ] `bun run check` passes",
+    "",
+    "## Work items",
+    "",
+    "| Plan id | Work item | Machine · Ship Class · Model |",
+    "| --- | --- | --- |",
+    ...t.items.map(
+      (it, i) =>
+        `| ${ids[`${t.key}.I${i + 1}`] ?? i + 1} | ${it.title}${it.blocked ? ` (${it.blocked})` : ""} | ${assignment(it)} |`,
+    ),
+    "",
+  ].join("\n");
+  if (dryRun) console.log(`would write ${ticketPath(t)}`);
+  else writeFileSync(join(issues, `${number.get(t.key)}-${t.slug}.md`), body);
 }
 if (filesOnly) process.exit(0);
 
@@ -165,14 +185,14 @@ const valueOf = (argv: string[], name: string) => {
 };
 
 function add(key: string, argv: string[]): string {
-  if (ids[key]) {
-    const id = ids[key];
+  const existing = ids[key];
+  if (existing) {
     if (sync) {
       const title = valueOf(argv, "--title");
       const desc = valueOf(argv, "--desc");
-      fleetctl(["plan", "set", id, ...(title ? ["--title", title] : []), ...(desc ? ["--desc", desc] : [])]);
+      fleetctl(["plan", "set", existing, ...(title ? ["--title", title] : []), ...(desc ? ["--desc", desc] : [])]);
     }
-    return id;
+    return existing;
   }
   if (made >= limit) {
     save();
@@ -183,50 +203,51 @@ function add(key: string, argv: string[]): string {
   const out = fleetctl(["plan", "add", ...argv]);
   const m = out.match(/added (\S+)/);
   if (!m) throw new Error(`no id in: ${out}`);
-  ids[key] = m[1] as string;
+  const id = m[1] as string;
+  ids[key] = id;
   save();
-  console.log(`${key} -> ${ids[key]}`);
-  return ids[key];
+  console.log(`${key} -> ${id}`);
+  return id;
 }
 
-const epic = add("epic", [
-  "--level", "epic", "--title", tickets.epic.title, "--desc", `Priority: ${tickets.epic.priority}. ${tickets.epic.desc}`,
-]);
-for (const f of tickets.features) {
-  const feature = add(f.key, [
-    "--level", "feature", "--parent", epic, "--title", f.title,
-    "--desc", `Priority: ${f.priority}. Review ${f.review}. ${f.desc}`,
-  ]);
-  f.sprints.forEach((s, si) => {
-    const sprint = add(`${f.key}.S${si + 1}`, [
-      "--level", "sprint", "--parent", feature, "--title", s.title,
+for (const e of tickets.epics) {
+  const epic = add(e.key, ["--level", "epic", "--title", e.title, "--desc", `Priority: ${e.priority}. ${e.desc}`]);
+  for (const f of e.features) {
+    const feature = add(f.key, [
+      "--level", "feature", "--parent", epic, "--title", f.title,
+      "--desc", `Priority: ${f.priority}. Review ${f.review}. ${f.desc}`,
     ]);
-    for (const t of s.tasks) {
-      const after = t.after.map((a) => ids[a]).filter(Boolean).join(",");
-      const desc = [
-        t.what,
-        `Acceptance: ${t.accept.join("; ")}; bun run check passes.`,
-        `Ticket: ${ticketPath(t)}. Spec: ${tickets.spec}.`,
-      ].join(" ");
-      const task = add(t.key, [
-        "--level", "task", "--parent", sprint, "--title", t.title, "--desc", desc,
-        "--priority", f.priority, "--machine", sectors[t.machine] as string,
-        ...(after ? ["--after", after] : []),
-      ]);
-      t.items.forEach((it, ii) => {
-        const key = `${t.key}.I${ii + 1}`;
-        const made = Boolean(ids[key]);
-        const item = add(key, [
-          "--level", "item", "--parent", task, "--title", it.title,
-          "--desc", `Machine: ${MACHINE_NAME[it.machine]} (${sectors[it.machine]}). Ship Class: ${it.cls}. Model: ${it.model}.${it.blocked ? ` ${it.blocked}.` : ""}`,
-          "--machine", sectors[it.machine] as string,
+    f.sprints.forEach((s, si) => {
+      const sprint = add(`${f.key}.S${si + 1}`, ["--level", "sprint", "--parent", feature, "--title", s.title]);
+      for (const t of s.tasks) {
+        const after = t.after
+          .map((a) => ids[a])
+          .filter(Boolean)
+          .join(",");
+        const desc = [
+          t.what,
+          `Acceptance: ${t.accept.join("; ")}; bun run check passes.`,
+          `Ticket: ${ticketPath(t)}. Spec: ${tickets.spec}.`,
+        ].join(" ");
+        const task = add(t.key, [
+          "--level", "task", "--parent", sprint, "--title", t.title, "--desc", desc,
+          "--priority", f.priority, "--machine", sectors[t.machine] as string,
+          ...(after ? ["--after", after] : []),
         ]);
-        if (it.blocked && !made) fleetctl(["plan", "block", item, "--reason", it.blocked]);
-        if (!it.blocked && made && sync && !dryRun && /^status: blocked$/m.test(fleetctl(["plan", "show", item])))
-          fleetctl(["plan", "set", item, "--status", "backlog"]);
-      });
-    }
-  });
+        t.items.forEach((it, ii) => {
+          const key = `${t.key}.I${ii + 1}`;
+          const wasMade = Boolean(ids[key]);
+          const item = add(key, [
+            "--level", "item", "--parent", task, "--title", it.title,
+            "--desc", `Machine: ${MACHINE_NAME[it.machine]} (${sectors[it.machine]}). Ship Class: ${it.cls}. Model: ${it.model}.${it.blocked ? ` ${it.blocked}.` : ""}`,
+          ]);
+          if (it.blocked && !wasMade) fleetctl(["plan", "block", item, "--reason", it.blocked]);
+          if (!it.blocked && wasMade && sync && !dryRun && /^status: blocked$/m.test(fleetctl(["plan", "show", item])))
+            fleetctl(["plan", "set", item, "--status", "backlog"]);
+        });
+      }
+    });
+  }
 }
 save();
 console.log(`done: ${Object.keys(ids).length} plan entries recorded in plan-ids.json`);
