@@ -2340,3 +2340,14 @@ Every place FleetView names an agent or machine shows its machine tag (`machineS
 ## The watcher terminal's own name (task P4.SS1.SH1.T18)
 
 Herdr terminal names are shared across the mesh, so the one name `fleet-watcher` clashed: the ROG's `watch --terminal` saw "a watcher terminal is open but no watcher holds the lock yet" because `prince-desktop` held it, and the Mac's `fleetctl upgrade` hit `name_taken`. The watcher terminal is now named `fleet-watcher-<machine>` (`watcherTerminalName()` in `src/watch-cli.ts`: the host name up to its first dot, lower-case letters, digits and dashes). Every lookup (`watch --terminal`, `--ensure`, `watch restart`, the restart after an upgrade) keeps only terminals on this machine, named with this machine's name or the old `fleet-watcher`; so a terminal still named the old way is found and reused in place, and the next start under the new name never clashes. The login item's wait for herdr-core is 12 hours (`ENSURE_WAIT_MS`; it gave up after 3 minutes on the ROG, so no watcher ran after a reboot until started by hand) and ends as soon as a watcher holds the lock. Check: `bun test test/watch-terminal.test.ts test/watch-restart.test.ts test/watch-autostart.test.ts`.
+
+## Pi Ship Class through OmniRoute (task P18.SS2.SH1.T1)
+
+`fleetctl dispatch --class pi --model omniroute/<model>` runs Pi (`@mariozechner/pi-coding-agent`, program `pi`) as a TUI in herdr on any OmniRoute model (`src/adapters.ts`, `piRouting`; the allowance is `ROUTED_HARNESSES.pi` in `src/launch-route.ts`).
+
+- The route makes a key for the Task (`starfleet-task-<task>` in the secret store) and puts it in the environment only (`FLEET_STARFLEET_KEY`). It never goes in a file, an argument, a label or the brief.
+- Before the launch, dispatch writes Pi's own folder in the Berth, `<Berth>/.fleet/pi-agent/` (already ignored by `/.fleet/`): `models.json` (provider `starfleet`, OmniRoute's `<address>/v1`, `openai-completions`, `apiKey` set to the variable's name) and `extensions/fleet-status.ts`, which reports Pi's status to herdr-core (OSC 7501 `idle`, `working`, `done`) because Pi sends none itself. `PI_CODING_AGENT_DIR` points at that folder; `PI_TELEMETRY=0` and `PI_SKIP_VERSION_CHECK=1` stop its calls to pi.dev.
+- A launch with no model is refused; the model is launched as `starfleet/<model>`.
+- `fleetctl doctor` prints `ship class pi: ok, pi at <path> <version>`.
+
+Check: `bun test test/launch-route.test.ts test/doctor.test.ts test/adapters.test.ts`.
