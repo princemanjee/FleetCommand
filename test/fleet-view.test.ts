@@ -251,10 +251,21 @@ describe("fleet-view layout and mod", () => {
   });
 
   it("engine function builds plain fleetctl arguments with no base64 packing", async () => {
-    const lib = await loadLib();
-    expect(lib.fleetctlBin()).toBe("fleetctl");
-    expect(lib.hpCmd()).toBe("fleetctl");
-    expect(lib.fleetctl).toBe(lib.hp);
+    const lib = (await loadLib()) as LibEngineModule & {
+      resetFleetctl: () => void;
+    };
+    // The program name comes from the machine's recorded fleetctl.json (set by an earlier test or an install),
+    // so start from no recorded program: the test then holds on any machine and any install path.
+    lib.resetFleetctl();
+    setReadTextFileHandler(async () => null);
+    try {
+      expect(lib.fleetctlBin()).toBe("fleetctl");
+      expect(lib.hpCmd()).toBe("fleetctl");
+      expect(lib.fleetctl).toBe(lib.hp);
+    } finally {
+      lib.resetFleetctl();
+      resetReadTextFileHandler();
+    }
 
     const args = lib.buildEngineArgs(["task", "add", 'Fix "quotes" & $var'], {
       p: "demo",

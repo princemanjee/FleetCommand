@@ -1,6 +1,6 @@
 {
   "name": "fleetctl",
-  "version": "0.10.2",
+  "version": "0.10.3",
   "description": "FleetCommand command line tool",
   "type": "module",
   "private": true,
@@ -32,10 +32,11 @@
     "generate:verbs": "bun scripts/generate-verb-map.ts",
     "generate:contract": "bun scripts/generate-supervisor-contract.ts",
     "check:secrets": "bun src/secrets-check.ts",
+    "check:plain-words": "bun test test/agent-contract.test.ts",
     "docs:site": "bun scripts/docs-site.ts",
     "docs:pages": "bun scripts/pages-site.ts",
     "pages:publish": "bun scripts/pages-publish.ts",
-    "check": "bun run lint && bun run format:check && bun run typecheck && bun run test && bun run fleetctl --version"
+    "check": "bun run check:plain-words && bun run lint && bun run format:check && bun run typecheck && bun run test && bun run fleetctl --version"
   },
   "devDependencies": {
     "@biomejs/biome": "2.2.4",

@@ -22,6 +22,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { commitDecisions } from "../src/decision-files.ts";
@@ -44,14 +45,33 @@ const T1 = "P1.SS1.SH1.T1";
 const T2 = "P1.SS1.SH1.T2";
 const D1 = `${T1}.D1`;
 
+// Git reads no global or system config here, and merges the plan with this checkout's fleetctl, run by this Bun:
+// from source the registered driver is `fleetctl`, which needs an installed one on PATH (task P10.SS1.SH1.T118).
+const gitConfig = join(base, "gitconfig");
+writeFileSync(gitConfig, "");
+const posix = (p: string) => p.replaceAll("\\", "/");
+const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+const mergeDriver = `"${posix(process.execPath)}" "${posix(cli)}" plan merge-driver %O %A %B`;
+
 // The shared plan is on here: the plan moving on the other machine is the case that failed.
-let kept: string | undefined;
+const ENV = [
+  "FLEETCTL_NO_SHARED_PLAN",
+  "GIT_CONFIG_GLOBAL",
+  "GIT_CONFIG_NOSYSTEM",
+];
+let kept: (string | undefined)[] = [];
 beforeEach(() => {
-  kept = process.env.FLEETCTL_NO_SHARED_PLAN;
+  kept = ENV.map((k) => process.env[k]);
   delete process.env.FLEETCTL_NO_SHARED_PLAN;
+  process.env.GIT_CONFIG_GLOBAL = gitConfig;
+  process.env.GIT_CONFIG_NOSYSTEM = "1";
 });
 afterEach(() => {
-  if (kept !== undefined) process.env.FLEETCTL_NO_SHARED_PLAN = kept;
+  ENV.forEach((k, i) => {
+    const v = kept[i];
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  });
 });
 
 function git(cwd: string, ...args: string[]): string {
@@ -113,6 +133,7 @@ async function fleet() {
     git(path, "config", "user.name", "t");
     git(path, "config", "user.email", "t@t");
     git(path, "config", "core.autocrlf", "false");
+    git(path, "config", "merge.fleet-plan.driver", mergeDriver);
   };
   clone(mac);
   writeFileSync(join(mac, "README.md"), "r\n");
@@ -228,7 +249,6 @@ describe("every answer reaches origin", () => {
     commitDecisions(mac);
     const flag = join(pc, ".git", "moved-once");
     const hook = join(pc, ".git", "hooks", "pre-push");
-    const posix = (p: string) => p.replaceAll("\\", "/");
     writeFileSync(
       hook,
       `#!/bin/sh\n[ -f "${posix(flag)}" ] && exit 0\ntouch "${posix(flag)}"\nunset GIT_DIR GIT_WORK_TREE\ngit -C "${posix(mac)}" push -q origin main\nexit 0\n`,

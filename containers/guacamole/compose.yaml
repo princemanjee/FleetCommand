@@ -1,4 +1,4 @@
-# Apache Guacamole on the Mac (task P2.SS1.SH1.T69): the owner's remote desktop into each of the six
+# Apache Guacamole on the Mac (task P2.SS1.SH1.T69): the owner's remote desktop into each of the seven
 # Linux containers (containers/linux/), in a web browser. Run on the Mac only, never on the PC:
 # `bun run linux:desktops` writes the sign-in file and starts it (containers/linux/README.md).
 #   FC_GUACAMOLE_HOME  the fleet home's linux/guacamole folder: user-mapping.xml, the one user (its

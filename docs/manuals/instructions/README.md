@@ -266,7 +266,7 @@ flowchart TD
 
 ### How Decisions and Holds Work
 
-1. **Commander needs a decision:** The Commander runs `fleetctl report needs-decision "<question>" --key <slug>` with 2 to 4 `--option` / `--reason` pairs and `--recommend <number>` (plus `--multi` when several options may be chosen).
+1. **Commander needs a decision:** The Commander runs `fleetctl report needs-decision "<question>" --key <slug>` with 2 to 4 `--option` / `--reason` pairs and `--recommend <number>` (plus `--multi` when several options may be chosen). The report is held as a decision on the Commander's Task at once, so it is on the Decisions page with nobody running `fleetctl hold`. Answering it closes the report's key; the Commander's own `fleetctl report resolved --key <slug>` closes the decision.
 2. **First Mate checks authority:**
    - If the choice is routine and inside Task scope, the First Mate answers it directly and notifies the Commander.
    - If the choice needs the owner, the First Mate creates a held decision task (`fleetctl hold <task-id> ...`), sets the Task blocked (`fleetctl task block`), and asks the owner once. It never restates the question in a later report (`fleetctl status` keeps it in view) and carries on with every Task the hold does not block.
@@ -277,6 +277,7 @@ flowchart TD
      fleetctl hold list
      fleetctl hold answer <hold-id> --option 1 --words "Use TOML to match ops.toml"
      ```
+   - Either way, the watcher wakes the First Mate within seconds with the decision id, the project and the owner's words, in any project and from any machine. Automatic approvals do not wake it.
 4. **Resuming work:** Once answered, the First Mate sends the decision via `fleetctl inbox send`, ensures the open key is closed with `fleetctl report resolved`, and reopens the Task with `fleetctl task start`. Completing a Task with an open hold is refused automatically by the plan store.
 
 Two kinds of decision need no hold made by hand:

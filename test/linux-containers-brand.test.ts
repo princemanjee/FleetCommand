@@ -1,6 +1,6 @@
 // Every Linux desktop container shows FleetCommand, with no UI package beside fleetctl and no
 // pictures recorded (task P4.SS1.SH1.T3): fc-ubuntu, fc-ubuntu-x64, fc-debian, fc-fedora, fc-rocky,
-// fc-arch. Stand-in homes and launchers in temporary folders only.
+// fc-arch, fc-kali. Stand-in homes and launchers in temporary folders only.
 import { afterAll, describe, expect, test } from "bun:test";
 import {
   existsSync,
@@ -44,6 +44,7 @@ const DISTROS = [
   "fc-fedora",
   "fc-rocky",
   "fc-arch",
+  "fc-kali",
 ];
 
 function container(name: string) {

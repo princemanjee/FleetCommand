@@ -1,4 +1,4 @@
-// `bun run linux:desktops`: the owner's remote desktops into the six Linux containers, through Apache
+// `bun run linux:desktops`: the owner's remote desktops into the seven Linux containers, through Apache
 // Guacamole on the Mac (task P2.SS1.SH1.T69). Each container serves an Xfce desktop on VNC with the
 // FleetCommand window (the Herdr app in its FleetView layout) kept open in it (containers/linux/
 // fleet-desktop.sh); Guacamole (containers/guacamole/compose.yaml) serves those desktops in a web
