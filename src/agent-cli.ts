@@ -34,6 +34,7 @@ import {
 } from "./herdr/transport.ts";
 
 export const AGENT_USAGE = `Usage: fleetctl agent ls [--all] [--json]
+       fleetctl agent asleep [--json]
        fleetctl agent launch <class> [--name N] [--cwd DIR] [--model M] [--message TEXT] [--json]
        fleetctl agent launch opencode --local [--local-server URL] [--local-model M] [--local-key SECRET (none when the server needs no key)] [--local-on SECTOR] [--local-program PATH]
        fleetctl agent close <terminal>
@@ -200,6 +201,18 @@ export async function runAgentCommand(
   }
   const { positional, flags } = parsed;
   const json = flags.has("json");
+  // `agent asleep`: the asleep Commanders, from the ledgers only (no core needed; FleetView reads it).
+  if (verb === "asleep" && positional.length === 0) {
+    const rows = (o.asleep ?? asleepRows)();
+    if (json) o.out(JSON.stringify(rows, null, 2));
+    else if (rows.length === 0) o.out("no agents asleep");
+    else
+      for (const r of rows)
+        o.out(
+          `${r.spacedock ?? "-"}  ${r.task ?? "-"}  ${r.name ?? "-"}  asleep since ${r.asleep_since ?? "-"}`,
+        );
+    return 0;
+  }
   const arity =
     verb === "ls" ? 0 : verb === "launch" || verb === "close" ? 1 : -1;
   if (arity < 0 || positional.length !== arity) {
