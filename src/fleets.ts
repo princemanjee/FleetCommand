@@ -2,8 +2,10 @@
 // with its own ledger, watcher and First Mate. This machine lists them
 // (`fleetctl fleet ls`) and commands one by having that Sector's own fleetctl run
 // the command through herdr-core's exec (`fleetctl --fleet <sector> <command>`),
-// so the other fleet keeps working while this machine is off. A fleet whose
-// version differs from this one is listed but never commanded. Nothing here
+// so the other fleet keeps working while this machine is off. A fleet of another
+// release is commanded too (task P10.SS1.SH1.T131); only a protocol break
+// (src/fleet-protocol.ts: a different major release) is listed and not commanded,
+// and a member behind the fleet's newest release is marked degraded. Nothing here
 // creates, signals or removes a terminal. Standard library only.
 
 import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
@@ -16,6 +18,12 @@ import {
   readFleetSettings,
   writeFleetSettings,
 } from "./fleet-home.ts";
+import {
+  compareRelease,
+  newestRelease,
+  protocolBreak,
+  releaseOf,
+} from "./fleet-protocol.ts";
 import { onlyFromReporter } from "./fleet-roster.ts";
 import { HcRpcError } from "./herdr/client.ts";
 import { runLeftovers, runMoveHome } from "./move-home.ts";
@@ -32,6 +40,7 @@ import {
 } from "./sector.ts";
 import { isReadOnlyCall } from "./screen-check-host.ts";
 import { membersHere } from "./sector-members.ts";
+import { readUpgradeRecord, type UpgradeRecord } from "./upgrade-record.ts";
 import { getVersion } from "./version.ts";
 import { windowsShellArgv, windowsWhichScript } from "./windows-path.ts";
 
@@ -62,8 +71,18 @@ export interface FleetEntry {
   local: boolean;
   version: string;
   reachable: true;
-  /** Same version as this fleetctl: only a compatible fleet is commanded. */
+  /**
+   * No protocol break with this fleetctl (task P10.SS1.SH1.T131): a fleet of another minor or patch release is
+   * compatible and commanded; only a different major release is not (src/fleet-protocol.ts).
+   */
   compatible: boolean;
+  /** Its release is not this fleetctl's (it is still commanded when compatible). */
+  differs?: boolean;
+  /**
+   * Why it is degraded, when it is: behind the fleet's newest release (an upgrade that has not finished or failed),
+   * or a protocol break. A degraded member stays in the fleet; it is never shown offline.
+   */
+  degraded?: string;
   /** Reached through this machine (its core holds it; this one's cannot reach it itself). */
   via?: string;
   /** A local container or sandbox hosted on a machine (loopback, --via or temporary), not a standalone peer. */
@@ -78,16 +97,59 @@ export interface FleetListing {
     reason: string;
     via?: string;
     hosted?: boolean;
+    /**
+     * Its machine is connected but its fleetctl did not answer (task P10.SS1.SH1.T131: a failed upgrade can leave
+     * it so): degraded, with this reason, not offline.
+     */
+    degraded?: string;
   }[];
 }
 
 /**
  * Whether two `fleetctl --version` answers are the same release. The answer names the build
- * after the version (`0.1.0 (abc1234 2026-11-24)`), and builds of one release command each
- * other, so only the version before the build is compared.
+ * after the version (`0.1.0 (abc1234 2026-11-24)`), so only the version before the build is
+ * compared. Since task P10.SS1.SH1.T131 this no longer decides who is commanded (see
+ * `protocolBreak`); it only says whether the release differs.
  */
 export function sameRelease(a: string, b: string): boolean {
   return a.split(" ")[0] === b.split(" ")[0];
+}
+
+/**
+ * Mark each member that is degraded (task P10.SS1.SH1.T131): behind the newest release any member of the fleet
+ * runs, with the reason the last fleet-wide upgrade recorded for it when there is one; or one with a protocol
+ * break. A reason a relay already gave for its own member is kept.
+ */
+export function markDegraded(
+  listing: FleetListing,
+  record: UpgradeRecord = { members: {} },
+): FleetListing {
+  const newest = newestRelease(listing.fleets.map((f) => f.version));
+  const mine = listing.fleets.find((f) => f.local)?.version;
+  const fleets = listing.fleets.map((f): FleetEntry => {
+    const rec = record.members[f.name];
+    let why: string | undefined;
+    if (newest !== undefined && compareRelease(f.version, newest) < 0) {
+      const behind = `runs fleetctl ${releaseOf(f.version)}, behind the fleet's ${releaseOf(newest)}`;
+      why =
+        rec !== undefined && rec.state === "failed"
+          ? `${behind}: its upgrade failed (${rec.reason ?? "no reason given"})`
+          : rec !== undefined && rec.state === "running"
+            ? `${behind}: upgrading since ${rec.at}`
+            : rec !== undefined && rec.state === "skipped"
+              ? `${behind}: not upgraded (${rec.reason ?? "skipped"})`
+              : (f.degraded ?? `${behind}: its upgrade has not finished`);
+    }
+    if (!f.local && !f.compatible)
+      why =
+        why ??
+        protocolBreak(f.version, mine ?? f.version) ??
+        "it cannot be commanded (protocol break)";
+    const degraded = why;
+    const { degraded: _d, ...rest } = f;
+    return degraded === undefined ? rest : { ...rest, degraded };
+  });
+  return { ...listing, fleets };
 }
 
 /**
@@ -253,20 +315,18 @@ export async function listFleets(
     const hosted =
       onlyFromReporter({ target: m.target, via: m.via }) ||
       m.temporary === true;
-    if ("version" in a)
-      fleets.push({
-        name: m.name,
-        local: false,
-        version: a.version,
-        reachable: true,
-        compatible: sameRelease(a.version, mine),
-        ...(hosted ? { hosted: true } : {}),
-      });
+    if ("version" in a) fleets.push(entryFor(m.name, a.version, mine, hosted));
     else
       unreachable.push({
         name: m.name,
         reason: a.reason,
         ...(hosted ? { hosted: true } : {}),
+        // The machine answers; only its fleetctl does not (T131): degraded, not offline.
+        ...(m.state === "connected"
+          ? {
+              degraded: `its machine is connected but its fleetctl did not answer: ${a.reason}`,
+            }
+          : {}),
       });
   });
   if (o.direct !== true)
@@ -275,7 +335,31 @@ export async function listFleets(
       program,
       fleetHome: o.fleetHome,
     });
-  return { fleets, unreachable };
+  let record: UpgradeRecord = { members: {} };
+  try {
+    record = readUpgradeRecord(o.fleetHome ?? getFleetHome());
+  } catch {}
+  return markDegraded({ fleets, unreachable }, record);
+}
+
+/** A member whose fleetctl answered `version`. */
+function entryFor(
+  name: string,
+  version: string,
+  mine: string,
+  hosted: boolean,
+  via?: string,
+): FleetEntry {
+  return {
+    name,
+    local: false,
+    version,
+    reachable: true,
+    compatible: protocolBreak(version, mine) === null,
+    ...(sameRelease(version, mine) ? {} : { differs: true }),
+    ...(via === undefined ? {} : { via }),
+    ...(hosted ? { hosted: true } : {}),
+  };
 }
 
 /**
@@ -331,13 +415,11 @@ async function addMembersThrough(
           const u = there.unreachable?.find((x) => x.name === name);
           if (f !== undefined)
             fleets.push({
-              name,
-              local: false,
-              version: f.version,
-              reachable: true,
-              compatible: sameRelease(f.version, o.mine),
-              via: relay,
-              hosted: true,
+              ...entryFor(name, f.version, o.mine, true, relay),
+              // Why the relay calls its own member degraded (its last upgrade of it failed), kept.
+              ...(typeof f.degraded === "string"
+                ? { degraded: f.degraded }
+                : {}),
             });
           else
             unreachable.push({
@@ -345,6 +427,9 @@ async function addMembersThrough(
               reason: `through ${relay}: ${u?.reason ?? `${relay} does not list it`}`,
               via: relay,
               hosted: true,
+              ...(typeof u?.degraded === "string"
+                ? { degraded: `through ${relay}: ${u.degraded}` }
+                : {}),
             });
         }
       } catch (e) {
@@ -394,6 +479,68 @@ export async function runFleetCommand(
   if (args[0] === "root") return runFleetRoot(args.slice(1), o);
   if (args[0] === "move-home") return runMoveHome(args.slice(1), o);
   if (args[0] === "leftovers") return runLeftovers(args.slice(1), o);
+  // Task P10.SS1.SH1.T131: one machine's upgrade upgrades the rest of the fleet.
+  if (args[0] === "upgrade-record") {
+    const { runUpgradeRecord } = await import("./fleet-upgrade.ts");
+    return runUpgradeRecord(args.slice(1), {
+      ...o,
+      readStdin:
+        o.readStdin !== undefined
+          ? () =>
+              Buffer.from(o.readStdin?.() ?? new Uint8Array()).toString("utf8")
+          : process.stdin.isTTY
+            ? () => ""
+            : () => readFileSync(0, "utf8"),
+    });
+  }
+  if (args[0] === "upgrade-all") {
+    const rest = args.slice(1);
+    const { spreadUpgrade, spreadableHere, UPGRADE_ALL_USAGE } = await import(
+      "./fleet-upgrade.ts"
+    );
+    if (rest.some((a) => a !== "--json" && a !== "--hosted")) {
+      o.err(UPGRADE_ALL_USAGE);
+      return 1;
+    }
+    const build = o.version ?? getVersion();
+    const hosted = rest.includes("--hosted");
+    // A follower's build was checked on origin's main by the step that built it.
+    const why = hosted ? undefined : spreadableHere(build);
+    if (why !== undefined) {
+      o.err(`fleetctl fleet upgrade-all: ${why}`);
+      return 1;
+    }
+    const { hereMachine } = await import("./sector.ts");
+    return withClient(
+      {
+        ...o,
+        connectOptions: {
+          ...o.connectOptions,
+          timeoutMs: Math.max(o.connectOptions?.timeoutMs ?? 0, 640_000),
+        },
+      },
+      rest.includes("--json"),
+      async (client) => {
+        o.out(
+          `fleetctl fleet upgrade-all: ${new Date().toISOString()} spreading ${build}`,
+        );
+        const record = await spreadUpgrade({
+          client,
+          build,
+          here: hereMachine({ fleetHome: o.fleetHome }).name,
+          hostedOnly: hosted,
+          env: o.env,
+          fleetHome: o.fleetHome,
+          out: rest.includes("--json") ? undefined : o.out,
+        });
+        if (rest.includes("--json")) o.out(JSON.stringify(record));
+        return Object.values(record.members).some((m) => m.state === "failed")
+          ? 1
+          : 0;
+      },
+      "fleet upgrade-all",
+    );
+  }
   if (
     args[0] !== "ls" ||
     args.slice(1).some((a) => a !== "--json" && a !== "--direct")
@@ -416,11 +563,13 @@ export async function runFleetCommand(
       else {
         for (const f of listing.fleets)
           o.out(
-            `${f.name.padEnd(24)} ${f.version.padEnd(30)} reachable${f.via === undefined ? "" : ` through ${f.via}`}${f.compatible ? "" : " (version differs: not commanded)"}`,
+            `${f.name.padEnd(24)} ${f.version.padEnd(30)} reachable${f.via === undefined ? "" : ` through ${f.via}`}${f.compatible ? "" : " (protocol break: not commanded)"}${f.degraded === undefined ? "" : ` DEGRADED: ${f.degraded}`}`,
           );
         for (const u of listing.unreachable)
           o.out(
-            `${u.name.padEnd(24)} ${"-".padEnd(30)} not reachable: ${u.reason}`,
+            u.degraded === undefined
+              ? `${u.name.padEnd(24)} ${"-".padEnd(30)} not reachable: ${u.reason}`
+              : `${u.name.padEnd(24)} ${"-".padEnd(30)} DEGRADED: ${u.degraded}`,
           );
       }
       return 0;
@@ -552,7 +701,8 @@ export function undoMsysPaths(
 /**
  * Run a fleetctl command in another fleet: that Sector's own fleetctl runs it
  * through herdr-core, its output and exit code come back unchanged. Refuses a
- * fleet that does not answer or whose version differs from this one.
+ * fleet that does not answer or that has a protocol break with this one (a
+ * different major release); another minor or patch release is commanded.
  */
 export async function runInFleet(
   fleet: string,
@@ -619,10 +769,9 @@ export async function runInFleet(
         );
         return 1;
       }
-      if (!sameRelease(asked.version, mine)) {
-        o.err(
-          `fleet ${fleet} runs fleetctl ${asked.version}, this is ${mine}: refusing to command it`,
-        );
+      const broken = protocolBreak(asked.version, mine);
+      if (broken !== null) {
+        o.err(`fleet ${fleet}: ${broken}: not commanding it`);
         return 1;
       }
       let code = 0;

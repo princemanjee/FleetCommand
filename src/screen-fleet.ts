@@ -3,7 +3,7 @@
 // `fleetctl screen fleet [--snapshots] [--stats-path <path>] [--json]`: everything fleet-wide one
 // FleetView refresh needs, in one JSON object:
 //   fleets      what `fleet ls --json` prints ({ fleets, unreachable })
-//   groups      one entry per reachable, compatible fleet: { fleet, ok, err, spacedocks, agents, bearings }
+//   groups      one entry per reachable fleet with no protocol break (any release, task P10.SS1.SH1.T131): { fleet, ok, err, spacedocks, agents, bearings }
 //               (`spacedock ls --json`, `agent list --json` and `bearings --json` of that fleet)
 //   sectors     `sector ls --json`, here `sector here --json`, home `fleet home --json`,
 //               planHome `plan home --json` (task P10.SS1.SH1.T83)
@@ -20,15 +20,10 @@
 //
 // Other fleets are reached through herdr-core, one connection per program.
 
+import { protocolBreak } from "./fleet-protocol.ts";
 import { isReadOnlyCall } from "./screen-check-host.ts";
 import type { FleetListing } from "./fleets.ts";
-import {
-  askVersion,
-  listFleets,
-  fleetctlOn,
-  remoteProgram,
-  sameRelease,
-} from "./fleets.ts";
+import { askVersion, fleetctlOn, listFleets, remoteProgram } from "./fleets.ts";
 import { createHcClient, type HcClient } from "./herdr/client.ts";
 import {
   type ConnectOptions,
@@ -164,12 +159,14 @@ export function hcRemote(
             stdout: "",
             stderr: `fleet ${fleet} is not reachable: ${v.reason}`,
           };
-        // Builds of one release command each other, as `fleet ls` and `--fleet` judge it.
-        if (!sameRelease(v, mine))
+        // Fleets of different releases command each other (task P10.SS1.SH1.T131), as `fleet ls` and `--fleet`
+        // judge it; only a protocol break (a different major release) is refused.
+        const broken = protocolBreak(v, mine);
+        if (broken !== null)
           return {
             code: 1,
             stdout: "",
-            stderr: `fleet ${fleet} runs fleetctl ${v}, this is ${mine}: refusing to command it`,
+            stderr: `fleet ${fleet}: ${broken}: not commanding it`,
           };
         const relay = relays.get(fleet);
         const on = relay ?? fleet;

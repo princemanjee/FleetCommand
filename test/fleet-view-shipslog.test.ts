@@ -6,6 +6,7 @@ import { joinPath, type Platform } from "../src/paths.ts";
 import {
   resetSharedStore,
   setExecHandler,
+  setRecordElements,
   sharedStore,
 } from "./herdr-mod-mock.ts";
 
@@ -838,5 +839,163 @@ describe("fleet-view: Ship's Log shows the whole fleet and names every scope hon
         partial: st.partial,
       }),
     ).toBe("Everything in This fleet");
+  });
+
+  it("renders First Mate and watcher supervisor lines with their reasons, sent text and rule, without inflating waitingOnOwner (P15.SS1.SH1.T2, D3)", async () => {
+    setExecHandler(async (_cmd, args = []) => {
+      const a = args.map(String);
+      if (a[0] === "fleet" && a[1] === "ls") {
+        return {
+          code: 0,
+          stdout: JSON.stringify({
+            fleets: [
+              {
+                name: "local",
+                local: true,
+                reachable: true,
+                compatible: true,
+              },
+            ],
+            unreachable: [],
+          }),
+          stderr: "",
+        };
+      }
+      if (a[0] === "spacedock" && a[1] === "ls") {
+        return {
+          code: 0,
+          stdout: JSON.stringify([
+            {
+              name: "FleetCommand",
+              path: "/work/FleetCommand",
+              exists: true,
+            },
+          ]),
+          stderr: "",
+        };
+      }
+      if (a[0] === "shipslog" && a.includes("--all")) {
+        return {
+          code: 0,
+          stdout: JSON.stringify({
+            spacedocks: [
+              {
+                spacedock: "FleetCommand",
+                path: "/work/FleetCommand",
+                nodes: [
+                  node("admiral", "fleet-admiral", null, 0),
+                  node("first-mate", "first-mate", "admiral", 3),
+                  node("P15.SS1.SH1.T2", "commander", "first-mate", 3),
+                ],
+                entries: [
+                  {
+                    id: "s1",
+                    ts: "2026-12-18T10:00:00Z",
+                    kind: "supervisor",
+                    from: "first-mate",
+                    to: "P15.SS1.SH1.T2",
+                    action: "checked",
+                    task: "P15.SS1.SH1.T2",
+                    why: "branch clean and tests passing",
+                    source: "first-mate",
+                    text: "branch clean and tests passing",
+                  },
+                  {
+                    id: "s2",
+                    ts: "2026-12-18T10:05:00Z",
+                    kind: "supervisor",
+                    from: "first-mate",
+                    to: "P15.SS1.SH1.T2",
+                    action: "nudged",
+                    task: "P15.SS1.SH1.T2",
+                    why: "stopped after formatting error",
+                    sent: "run bun run format",
+                    rule: "L-4",
+                    source: "first-mate",
+                    text: 'stopped after formatting error — sent: "run bun run format" (rule L-4)',
+                  },
+                  {
+                    id: "s3",
+                    ts: "2026-12-18T10:10:00Z",
+                    kind: "supervisor",
+                    from: "first-mate",
+                    to: "P15.SS1.SH1.T2",
+                    action: "restart",
+                    task: "P15.SS1.SH1.T2",
+                    why: "open tasks (attempt 1/3)",
+                    source: "watcher",
+                    text: "open tasks (attempt 1/3)",
+                  },
+                ],
+              },
+            ],
+          }),
+          stderr: "",
+        };
+      }
+      return { code: 0, stdout: "[]", stderr: "" };
+    });
+
+    sharedStore.set("mp.view", { kind: "shipslog" });
+    await m.loadShipsLog();
+    const st = m.shipslogState();
+    expect(st.log.entries).toHaveLength(3);
+    expect(m.waitingOnOwner(st.log)).toEqual([]);
+    expect(m.conversation(st.log, "first-mate")).toHaveLength(3);
+    expect(m.conversation(st.log, "P15.SS1.SH1.T2")).toHaveLength(3);
+    expect(m.supervisorActionLabel("left_for_owner")).toBe("left for owner");
+    expect(m.supervisorActionLabel("gave_up")).toBe("gave up on");
+
+    const t = {
+      surface: "#111",
+      border: "#333",
+      foreground: "#fff",
+      muted: "#aaa",
+      dim: "#777",
+      accent: "#4af",
+      hover: "#222",
+      raised: "#1a1a1a",
+      popover: "#1c1c1c",
+      input: "#444",
+      background: "#000",
+    };
+    const cx = {
+      spawn: () => {},
+      notify: () => {},
+      timer: { after: () => {} },
+    };
+    setRecordElements(true);
+    let tree: unknown;
+    try {
+      tree = m.shipslogView({}, t, cx);
+    } finally {
+      setRecordElements(false);
+    }
+    const texts: string[] = [];
+    const collect = (node: unknown) => {
+      if (typeof node === "string") texts.push(node);
+      else if (Array.isArray(node)) for (const x of node) collect(x);
+      else if (
+        node &&
+        (typeof node === "object" || typeof node === "function")
+      ) {
+        const ops = (node as { __ops?: [string, unknown[]][] }).__ops;
+        if (Array.isArray(ops)) {
+          for (const [name, args] of ops) {
+            if (name === "child" || name === "children") collect(args);
+          }
+        }
+      }
+    };
+    collect(tree);
+    expect(texts).toContain("checked");
+    expect(texts).toContain("branch clean and tests passing");
+    expect(texts).toContain("nudged");
+    expect(texts).toContain("stopped after formatting error");
+    expect(texts).toContain("Sent: run bun run format");
+    expect(texts).toContain("rule L-4");
+    expect(texts).toContain("restarted");
+    expect(texts).toContain("open tasks (attempt 1/3)");
+    expect(texts).toContain("auto");
   });
 });

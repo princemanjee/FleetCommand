@@ -217,6 +217,11 @@ export interface UpgradeOptions
   version?: (program: string) => string | undefined;
   /** How a Mac program's code signature is read; tests pass a stand-in. */
   signature?: (program: string) => CodeSignature | undefined;
+  /**
+   * Task P10.SS1.SH1.T131: after the build is in place, start upgrading the rest of the fleet to it; returns the line
+   * to print. The CLI passes src/fleet-upgrade.ts startSpread; left out (tests), nothing else is upgraded.
+   */
+  spread?: (program: string) => string | undefined;
 }
 
 /** True when a Mac program carries the stable fleetctl signature (not ad hoc). */
@@ -563,5 +568,8 @@ export function runUpgradeCommand(
     opts.err(
       `fleetctl upgrade: ${screens} is in place, but FleetView was not installed (see above)`,
     );
+  // The new build is in place: every other machine in the fleet takes it too (T131), FleetView or not.
+  const spread = opts.spread?.(screens);
+  if (spread !== undefined) opts.out(spread);
   return code;
 }
