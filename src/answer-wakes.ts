@@ -25,7 +25,7 @@ import { join } from "node:path";
 import { DECISIONS_DIR } from "./decision-files.ts";
 import { answeredHolds } from "./hold.ts";
 import { sharedPlanPath } from "./plan-share.ts";
-import { planPath } from "./plan-store.ts";
+import { type AnswerBy, planPath } from "./plan-store.ts";
 import { isAutomatic } from "./review-close.ts";
 import { enqueueWake, type WakeEntry, wakeQueuePaths } from "./wake-queue.ts";
 
@@ -38,10 +38,19 @@ export const ANSWER_EVERY_MS = 5_000;
 /** An answer older than this is never told, whatever the state file says. */
 const MAX_AGE_MS = 7 * 24 * 3600_000;
 
-/** True when an answer's words are the owner's own, not an automatic approval's. */
-export function isOwnerAnswer(words: string | undefined): boolean {
+/**
+ * True when an answer is the owner's own: words that are not an automatic approval's, and (task P10.SS1.SH1.T134) not
+ * recorded as the First Mate's. An answer from before `by` was recorded has none and counts as his.
+ */
+export function isOwnerAnswer(
+  words: string | undefined,
+  by?: AnswerBy,
+): boolean {
   return (
-    typeof words === "string" && words.trim() !== "" && !isAutomatic(words)
+    typeof words === "string" &&
+    words.trim() !== "" &&
+    !isAutomatic(words) &&
+    (by === undefined || by === "fleet-admiral")
   );
 }
 
@@ -156,7 +165,8 @@ export function answerWakePass(
     o.seen?.set(s.path, mark);
     for (const a of holds) {
       const at = Date.parse(a.at);
-      if (Number.isNaN(at) || at < floor || !isOwnerAnswer(a.words)) continue;
+      if (Number.isNaN(at) || at < floor || !isOwnerAnswer(a.words, a.by))
+        continue;
       const w = answerWake(s.name, a);
       if (enqueueWake(paths, w)) out.push(w);
     }
