@@ -431,7 +431,7 @@ t16h                cmd-p1.ss2.sh1.t13  claude-code  working  0     &lt;repo&gt;
 
 <h3 id="the-agent-is-working-but-its-screen-has-not-changed">The agent is working but its screen has not changed</h3>
 
-<p><strong>What happens:</strong> every 30 seconds the watcher reads the screen of each agent that reports <code class="language-plaintext highlighter-rouge">working</code>. If the screen has not changed for 10 minutes, it queues one wake for the First Mate. It only reads; it never types into an agent.</p>
+<p><strong>What happens:</strong> every 30 seconds the watcher reads the screen of each agent that reports <code class="language-plaintext highlighter-rouge">working</code>. If the screen has not changed for 10 minutes, it queues one wake for the First Mate. A screen that shows live work (Claude Code’s “1 shell still running” or its spinner line, Codex’s “Working (… esc to interrupt)”, OpenCode’s “esc interrupt”) is an agent waiting on its own running check, so it gets 45 minutes instead. It only reads; it never types into an agent.</p>
 
 <p><strong>What to do:</strong></p>
 
