@@ -1758,6 +1758,10 @@ function collectPendingChatTargets(
         typeof r.data?.from === "string" ? r.data.from : (r.actor ?? "");
       const to = typeof r.data?.to === "string" ? r.data.to : "";
       const text = typeof r.data?.text === "string" ? r.data.text : "";
+      // Typed into the reader's terminal already (FleetView's First Mate conversation, task P10.SS1.SH1.T132):
+      // kept for the history, never nudged, or the First Mate would get the line twice.
+      if (typeof r.data?.delivered === "string" && r.data.delivered !== "")
+        continue;
       if (to !== "" && to !== "all") {
         if (to !== from && !HUMAN_SENDERS.has(to))
           who.set(to, { why: "direct", id: r.id, ts: r.ts });
