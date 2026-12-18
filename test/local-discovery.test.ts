@@ -6,6 +6,7 @@ import { describe, expect, test } from "bun:test";
 import {
   discoverLocalModels,
   KNOWN_LOCAL_SERVERS,
+  type MachineRole,
   machineRole,
   probeTargets,
 } from "../src/local-discovery.ts";
@@ -15,7 +16,7 @@ const models = (...ids: string[]) =>
   JSON.stringify({ object: "list", data: ids.map((id) => ({ id })) });
 
 describe("machineRole", () => {
-  const table: [Parameters<typeof machineRole>[0], string][] = [
+  const table: [Parameters<typeof machineRole>[0], MachineRole][] = [
     [{ name: "macos" }, "mac"],
     [{ name: "mac-studio" }, "mac"],
     [{ name: "studio", host: "Mac-Studio.local" }, "mac"],
