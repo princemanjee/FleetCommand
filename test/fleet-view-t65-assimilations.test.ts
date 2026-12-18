@@ -173,18 +173,25 @@ describe("the page", () => {
     const round = M.openRounds(a())[0];
     expect(round.hold).toBe("H-P3-R2");
     const all = M.roundAnswerArgs(round, M.acceptAll(round), "/r");
-    expect(all.slice(0, 4)).toEqual(["answer", "H-P3-R2", "--root", "/r"]);
-    expect(all[5]).toContain("1. Where do unsaved drafts live");
-    expect(all[5]).toContain("One app folder, like Notes");
+    expect(all.slice(0, 6)).toEqual([
+      "answer",
+      "H-P3-R2",
+      "--by",
+      "fleet-admiral",
+      "--root",
+      "/r",
+    ]);
+    expect(all[7]).toContain("1. Where do unsaved drafts live");
+    expect(all[7]).toContain("One app folder, like Notes");
     const mixed = M.roundAnswerArgs(
       round,
       [{ option: "Both" }, { words: "Ask, but only once a day" }, {}],
       null,
     );
-    expect(mixed[2]).toBe("--words");
-    expect(mixed[3]).toContain("Both");
-    expect(mixed[3]).toContain("Ask, but only once a day");
-    expect(mixed[3]).toContain("The last 10");
+    expect(mixed[4]).toBe("--words");
+    expect(mixed[5]).toContain("Both");
+    expect(mixed[5]).toContain("Ask, but only once a day");
+    expect(mixed[5]).toContain("The last 10");
     expect(M.questionOptions(round.questions[0])[0]).toBe(
       "One app folder, like Notes",
     );

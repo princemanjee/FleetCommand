@@ -253,6 +253,8 @@ export const BEARINGS_SCHEMA = {
                 option: str,
                 words: str,
                 at: str,
+                // Who answered (task P10.SS1.SH1.T134).
+                by: { enum: ["fleet-admiral", "first-mate"] },
                 // The docs update decision: how its publish went (task P2.SS1.SH1.T42).
                 publish: {
                   type: "object",

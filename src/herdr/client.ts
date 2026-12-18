@@ -18,6 +18,15 @@ import {
 /** Every error the client raises. */
 export class HcError extends Error {}
 
+/**
+ * No reply came within the request's time limit. The request may still be running in the
+ * core (a `terminal.send` still waiting for a quiet screen), so a caller must not assume
+ * it did nothing.
+ */
+export class HcTimeoutError extends HcError {
+  readonly kind = "timeout";
+}
+
 /** The core answered with a JSON-RPC error; `kind` is the stable `data.kind`. */
 export class HcRpcError extends HcError {
   readonly code: number;

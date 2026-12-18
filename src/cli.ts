@@ -50,7 +50,12 @@ import { runSyncCommand } from "./fleet-sync.ts";
 import { startSpread } from "./fleet-upgrade.ts";
 import { runFleetDoctor } from "./fleet-versions.ts";
 import { runWaitCommand } from "./fleet-wait.ts";
-import { extractFleetFlag, runFleetCommand, runInFleet } from "./fleets.ts";
+import {
+  extractFleetFlag,
+  remoteProgram,
+  runFleetCommand,
+  runInFleet,
+} from "./fleets.ts";
 import { runPrCommand } from "./forge.ts";
 import { runGateCommand } from "./gate.ts";
 import { runHcCommand } from "./hc-cli.ts";
@@ -68,6 +73,7 @@ import { herdrHomeDir, runInstallCommand } from "./install.ts";
 import { realThrowawayReason } from "./install-scope.ts";
 import { runLandCommand } from "./land-cli.ts";
 import { runLessonCommand } from "./lesson-cli.ts";
+import { runLoopCommand } from "./loop-cli.ts";
 import { LedgerError } from "./ledger.ts";
 import { runMailboxCommand } from "./mailbox.ts";
 import { runMarksCommand } from "./mailbox-marks.ts";
@@ -108,6 +114,7 @@ import {
   runSectorCommand,
   withClient,
 } from "./sector.ts";
+import { runTransferCommand } from "./sector-transfer.ts";
 import { selfCommand } from "./self-command.ts";
 import { runServicesCommand } from "./services-cli.ts";
 import { runShipCommand } from "./ship-cli.ts";
@@ -119,12 +126,15 @@ import { runSpendPanelCommand } from "./spend-panel.ts";
 import { installFleetCa } from "./starfleet-tls.ts";
 import { runStatusCommand, writeStatusFile } from "./status.ts";
 import { runSupervisorCommand } from "./supervisor-log.ts";
+import { readOnlyRefusal } from "./deep-search.ts";
+import { runSearchCommand } from "./search-cli.ts";
 import { MEMORY_COMMANDS, runTeamMemoryCommand } from "./team-memory.ts";
 import { runTeardownCommand } from "./teardown-cli.ts";
 import { runTopologyCommand } from "./topology.ts";
 import { installedFleetctl, runUpgradeCommand } from "./upgrade.ts";
 import { getVersion } from "./version.ts";
 import { runWakeCommand } from "./wake-cli.ts";
+import { runPreviewCommand } from "./preview.ts";
 import { runWasteCommand } from "./waste.ts";
 import {
   ensureWatcher,
@@ -156,9 +166,9 @@ export const HELP_LINES: readonly string[] = [
   "Frozen: (dev runs from a source checkout only)",
   "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, colors,",
   "  consolidate, decide, decommission, dev, doctor, events, exec, fighter, fleet, gate, git, guard, hc, hold,",
-  "  hp, hq, icon, import, install, land, lesson, lint, mailbox, memory, migrate, orchestrator, owner, plan, pr,",
-  "  recall, reject, remember, route, run, sandbox, say, screen, search, secret, sector, services, signin, source,",
-  "  spend, stats, supervisor, sync, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch",
+  "  hp, hq, icon, import, install, land, lesson, lint, loop, mailbox, memory, migrate, orchestrator, owner, plan,",
+  "  pr, preview, recall, reject, remember, route, run, sandbox, say, screen, search, secret, sector, services,",
+  "  signin, source, spend, stats, supervisor, sync, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch",
 ];
 
 const REPORT_USAGE = [
@@ -290,6 +300,12 @@ export function main(
   out: (line: string) => void = console.log,
   err: (line: string) => void = console.error,
 ): number | Promise<number> {
+  // A deep search's model runs fleetctl with FLEETCTL_READ_ONLY=1: only read-only commands (task P19.SS2.SH1.T1).
+  const refusal = readOnlyRefusal(args);
+  if (refusal !== undefined) {
+    err(refusal);
+    return 1;
+  }
   // `--fleet <sector>` runs the command in that other fleet through herdr-core.
   const fleetFlag = extractFleetFlag(args);
   if (fleetFlag.error !== undefined) {
@@ -657,6 +673,19 @@ export function main(
     return runShipCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "hq") return runHqCommand(args.slice(1), { out, err });
   if (args[0] === "hc") return runHcCommand(args.slice(1), { out, err });
+  if (
+    args[0] === "sector" &&
+    (args[1] === "push" ||
+      args[1] === "pull" ||
+      args[1] === "recv" ||
+      args[1] === "send")
+  )
+    return runTransferCommand(args[1], args.slice(2), {
+      out,
+      err,
+      withClient: (json, fn, name) => withClient({ out, err }, json, fn, name),
+      program: remoteProgram(process.env),
+    });
   if (args[0] === "sector")
     return runSectorCommand(args.slice(1), { out, err });
   if (args[0] === "exec") return runExecCommand(args.slice(1), { out, err });
@@ -711,6 +740,10 @@ export function main(
   if (args[0] === "spend")
     return runSpendCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "wake") return runWakeCommand(args.slice(1), { out, err });
+  if (args[0] === "preview")
+    return runPreviewCommand(args.slice(1), { out, err });
+  if (args[0] === "loop")
+    return runLoopCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "land")
     return runLandCommand(args.slice(1), { out, err, home: homedir() });
   if (
@@ -739,6 +772,9 @@ export function main(
     return runFighterCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "captain")
     return runCaptainCommand(args.slice(1), { out, err, home: homedir() });
+  // `search` is the one search across every source (task P19.SS2.SH1.T1); the team memory keeps decide, remember and recall.
+  if (args[0] === "search")
+    return runSearchCommand(args.slice(1), { out, err, home: homedir() });
   if ((MEMORY_COMMANDS as readonly string[]).includes(args[0] as string))
     return runTeamMemoryCommand(
       args[0] as (typeof MEMORY_COMMANDS)[number],

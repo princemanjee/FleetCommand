@@ -694,7 +694,7 @@ describe("fleetctl teardown and recover (fake session)", () => {
     expect(empty.out).toEqual(["nothing to recover"]);
     const table = await run("recover", ["--repo", repo], fakeCore([term()]));
     expect(table.out[0]).toMatch(
-      /^TASK\s+STATE\s+TERMINAL\s+BERTH\s+LAST REPORT/,
+      /^TASK\s+STATE\s+SESSION\s+TERMINAL\s+BERTH\s+LAST REPORT/,
     );
     expect(table.out.join("\n")).toContain(TASK);
     expect(table.out.join("\n")).toContain("left over");

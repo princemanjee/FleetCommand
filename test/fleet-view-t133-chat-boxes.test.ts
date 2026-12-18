@@ -117,11 +117,12 @@ const ids = (root: unknown) =>
 
 describe("main chat: the First Mate and the Director only (P10.SS1.SH1.T133)", () => {
   it("lists the owner's lines and the First Mate's and Director's lines, and no Commander report or line", () => {
+    // Task P10.SS1.SH1.T136: a Commander's line to the First Mate is in its own box only; the owner's own lines stay.
     expect(texts(chatWith().visible())).toEqual([
       "status?",
       "FM",
-      "CMD to FM",
       "DIR",
+      "ADM to CMD",
     ]);
   });
 
@@ -183,5 +184,25 @@ describe("the open and full-width chat keep the agents' icons (P10.SS1.SH1.T133)
     // Past the collapsed rail (the open and full-width panel): the strip is drawn whatever `full` is.
     expect(after).toContain("this.agentStrip(t)");
     expect(after).not.toMatch(/full[^\n]*agentStrip/);
+  });
+
+  it("the proof window's every frame is taken after a throwaway one, and the palette's full width is framed before any box is picked (task P10.SS1.SH1.T137)", async () => {
+    const src = await Bun.file(
+      joinPath(p, "dev", "t133-chat-boxes-window.ts"),
+    ).text();
+    const shot = src.slice(
+      src.indexOf("const shot ="),
+      src.indexOf("const desk ="),
+    );
+    // The throwaway frame comes first, then the kept one.
+    expect(shot.indexOf('".settle.png"')).toBeGreaterThan(-1);
+    expect(shot.indexOf('".settle.png"')).toBeLessThan(
+      shot.indexOf("`${name}.png`"),
+    );
+    // The palette command runs and is framed before the first agent box is picked.
+    const full = src.indexOf('"fleet-view.chat-full"');
+    expect(full).toBeGreaterThan(-1);
+    expect(full).toBeLessThan(src.indexOf("fleet-view.chat-pick:${agent}"));
+    expect(src).toContain('shot("1b-main-chat-full-from-palette")');
   });
 });

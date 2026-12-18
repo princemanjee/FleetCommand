@@ -14,10 +14,15 @@
 // made while the watcher was down is told when it comes back. A wake is named after the project and the decision,
 // so it is queued once, however many passes see it. A spacedock is read again only when its plan or decision files
 // changed (their times), so a pass costs a few stats.
+//
+// Told once, for good (task P10.SS1.SH1.T138): the state file also keeps `told`, each answer queued as `<id>|<at>`. The
+// queue's own check is a file named after the project and the decision, which a cleared queue, a renamed project or a
+// second fleet home defeats; on 18 Dec four answers already acted on came back in four wakes.
 import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -25,7 +30,7 @@ import { join } from "node:path";
 import { DECISIONS_DIR } from "./decision-files.ts";
 import { answeredHolds } from "./hold.ts";
 import { sharedPlanPath } from "./plan-share.ts";
-import { planPath } from "./plan-store.ts";
+import { type AnswerBy, planPath } from "./plan-store.ts";
 import { isAutomatic } from "./review-close.ts";
 import { enqueueWake, type WakeEntry, wakeQueuePaths } from "./wake-queue.ts";
 
@@ -38,10 +43,19 @@ export const ANSWER_EVERY_MS = 5_000;
 /** An answer older than this is never told, whatever the state file says. */
 const MAX_AGE_MS = 7 * 24 * 3600_000;
 
-/** True when an answer's words are the owner's own, not an automatic approval's. */
-export function isOwnerAnswer(words: string | undefined): boolean {
+/**
+ * True when an answer is the owner's own: words that are not an automatic approval's, and (task P10.SS1.SH1.T134) not
+ * recorded as the First Mate's. An answer from before `by` was recorded has none and counts as his.
+ */
+export function isOwnerAnswer(
+  words: string | undefined,
+  by?: AnswerBy,
+): boolean {
   return (
-    typeof words === "string" && words.trim() !== "" && !isAutomatic(words)
+    typeof words === "string" &&
+    words.trim() !== "" &&
+    !isAutomatic(words) &&
+    (by === undefined || by === "fleet-admiral")
   );
 }
 
@@ -50,19 +64,51 @@ export function answerWakesState(fleetHome: string): string {
   return join(fleetHome, "watcher", "answer-wakes.json");
 }
 
-function readSince(fleetHome: string, now: Date): string {
+interface AnswerState {
+  since: string;
+  /** Answers already told, as `answerKey`s: an answer is told once, whatever its project's name or the queue holds. */
+  told: string[];
+}
+
+/** Keeps the told list from growing for ever; an answer older than MAX_AGE_MS is never told anyway. */
+const MAX_TOLD = 2000;
+
+/** What names one answer for good: the decision id and the moment it was given, not the project's name. */
+export function answerKey(a: { id: string; at: string }): string {
+  return `${a.id}|${a.at}`;
+}
+
+function readState(fleetHome: string, now: Date): AnswerState {
   const file = answerWakesState(fleetHome);
   try {
-    const v = JSON.parse(readFileSync(file, "utf8")) as { since?: unknown };
+    const v = JSON.parse(readFileSync(file, "utf8")) as {
+      since?: unknown;
+      told?: unknown;
+    };
     if (typeof v.since === "string" && !Number.isNaN(Date.parse(v.since)))
-      return v.since;
+      return {
+        since: v.since,
+        told: Array.isArray(v.told)
+          ? v.told.filter((x): x is string => typeof x === "string")
+          : [],
+      };
   } catch {
     // first pass on this fleet home
   }
-  const since = now.toISOString();
+  const state = { since: now.toISOString(), told: [] };
+  writeState(fleetHome, state);
+  return state;
+}
+
+function writeState(fleetHome: string, state: AnswerState): void {
   mkdirSync(join(fleetHome, "watcher"), { recursive: true });
-  writeFileSync(file, `${JSON.stringify({ since })}\n`);
-  return since;
+  const file = answerWakesState(fleetHome);
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(
+    tmp,
+    `${JSON.stringify({ since: state.since, told: state.told.slice(-MAX_TOLD) })}\n`,
+  );
+  renameSync(tmp, file);
 }
 
 /** One line, the words kept exact apart from line breaks. */
@@ -136,10 +182,12 @@ export function answerWakePass(
   o: AnswerPassOptions = {},
 ): WakeEntry[] {
   const now = (o.now ?? (() => new Date()))();
-  const since = readSince(fleetHome, now);
-  const floor = Math.max(Date.parse(since), now.getTime() - MAX_AGE_MS);
+  const state = readState(fleetHome, now);
+  const told = new Set(state.told);
+  const floor = Math.max(Date.parse(state.since), now.getTime() - MAX_AGE_MS);
   const paths = wakeQueuePaths(fleetHome);
   const out: WakeEntry[] = [];
+  let changed = false;
   for (const s of spacedocks) {
     if (s.exists === false) continue;
     const mark = stamp(s.path);
@@ -156,10 +204,20 @@ export function answerWakePass(
     o.seen?.set(s.path, mark);
     for (const a of holds) {
       const at = Date.parse(a.at);
-      if (Number.isNaN(at) || at < floor || !isOwnerAnswer(a.words)) continue;
+      if (Number.isNaN(at) || at < floor || !isOwnerAnswer(a.words, a.by))
+        continue;
+      // Task P10.SS1.SH1.T138: told once, for good. The queue's own check (a file named after the project and the
+      // decision) is lost when the queue is cleared, the project is named differently or the answer reaches a second
+      // fleet home, and each time the First Mate was told the same answers again.
+      const key = answerKey(a);
+      if (told.has(key)) continue;
       const w = answerWake(s.name, a);
+      told.add(key);
+      state.told.push(key);
+      changed = true;
       if (enqueueWake(paths, w)) out.push(w);
     }
   }
+  if (changed) writeState(fleetHome, state);
   return out;
 }

@@ -74,6 +74,7 @@ import type { Terminal } from "./herdr/types.ts";
 import { keepBrand } from "./insignia-cli.ts";
 import { kernelTick } from "./kernel-watch.ts";
 import { landPass } from "./land.ts";
+import { type LoopPassDeps, loopPass, realLoopDeps } from "./loops.ts";
 import {
   type LedgerRecord,
   ledgerPath,
@@ -359,6 +360,9 @@ export interface WatchOptions {
    * ready Tasks queued for the First Mate (task P10.SS1.SH1.T74); `null` never. Default 30 s.
    */
   unblockMs?: number | null;
+  /** How often the charters' `[[loops]]` are checked and the due ones run (task P19.SS1.SH1.T1); `null` never. Default 60 s. Tests pass `loopDeps`. */
+  loopsMs?: number | null;
+  loopDeps?: LoopPassDeps;
   /**
    * How often every spacedock's answered decisions are read and each answer the owner gave wakes the First Mate
    * with the decision id, the project and his words (task P10.SS1.SH1.T129, src/answer-wakes.ts); `null` never.
@@ -617,7 +621,7 @@ async function inboxDeliverPass(
   }
 }
 
-/** One screen scan for wedged Commanders; a core that cannot be reached is tried next time. */
+/** One screen scan for wedged Commanders and silent Fighters; a core that cannot be reached is tried next time. */
 async function scanScreens(
   wakes: ReturnType<typeof wakeQueuePaths>,
   tracker: StaleTracker,
@@ -633,9 +637,10 @@ async function scanScreens(
     const woken = await scanStale(client, tracker, wakes, {
       staleMs: o.staleMs ?? DEFAULT_STALE_MS,
       closed: (dock, task) => taskIsDone(dock, task, homeOpt(o)),
+      ...homeOpt(o),
       held: (addr) => isCommanderQuotaHeld(fleetHome, addr) !== undefined,
     });
-    if (woken.length > 0) o.log?.(`stale Commander(s): ${woken.join(", ")}`);
+    if (woken.length > 0) o.log?.(`stale agent(s): ${woken.join(", ")}`);
   } catch (e) {
     o.log?.(`screen scan: ${e instanceof Error ? e.message : String(e)}`);
   } finally {
@@ -884,6 +889,8 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastBudgetCheck = 0;
   let lastQuotaCheck = 0;
   let lastUnblock = 0;
+  let lastLoops = 0;
+  let looping: Promise<void> | undefined;
   let unblocking: Promise<void> | undefined;
   let lastAnswers = 0;
   let lastInbox = 0;
@@ -1381,6 +1388,26 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
         })().finally(() => {
           lastUnblock = Date.now();
           unblocking = undefined;
+        });
+      }
+      // Loops that are due run in the standing Loops Ship (task P19.SS1.SH1.T1); no model is used here.
+      if (
+        o.loopsMs !== null &&
+        looping === undefined &&
+        Date.now() - lastLoops >= (o.loopsMs ?? 60_000)
+      ) {
+        lastLoops = Date.now();
+        looping = (async () => {
+          for (const s of listSpacedocks({ fleetHome: o.fleetHome })) {
+            if (stop.signal.aborted || !s.exists) continue;
+            const log = (l: string) => o.log?.(`${s.name}: ${l}`);
+            await loopPass(s.path, o.loopDeps ?? realLoopDeps(log)).catch((e) =>
+              log(`loops: ${e instanceof Error ? e.message : String(e)}`),
+            );
+          }
+        })().finally(() => {
+          lastLoops = Date.now();
+          looping = undefined;
         });
       }
       // Held Ships whose budget window has reset are resumed automatically with no model.

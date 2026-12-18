@@ -24,6 +24,7 @@ import type { Terminal } from "../src/herdr/types.ts";
 import { appendEvent } from "../src/ledger.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
 import { addItem } from "../src/plan-store.ts";
+import { thisSector } from "../src/fleet-home.ts";
 import { report } from "../src/report.ts";
 import type { TaskRow } from "../src/teardown.ts";
 import { runTeardownCommand } from "../src/teardown-cli.ts";
@@ -309,5 +310,93 @@ describe("recover advice for a task whose agent stopped responding", () => {
     expect(again?.commands.flat()).toContain("merge");
     await follow(repo, core, again?.commands ?? []);
     expect(await recover(repo, core)).toEqual([]);
+  });
+});
+
+// Task P16.SS1.SH1.T2: recover reports each Task's native session as ready, empty, missing or
+// unavailable, and its advice says resume when ready.
+describe("recover preflight of the native session", () => {
+  const ID = "11111111-2222-3333-4444-555555555555";
+
+  async function recorded(
+    repo: string,
+    berth: string,
+    over: Record<string, unknown> = {},
+  ): Promise<void> {
+    await appendEvent(
+      repo,
+      {
+        kind: "ship.session",
+        data: {
+          task: TASK,
+          class: "claude-code",
+          session: ID,
+          berth,
+          sector: thisSector(),
+          ...over,
+        },
+      },
+      LEDGER,
+    );
+  }
+  function fileFor(berth: string): string {
+    const dir = join(
+      base,
+      ".claude",
+      "projects",
+      berth.replace(/[^A-Za-z0-9]/g, "-"),
+    );
+    mkdirSync(dir, { recursive: true });
+    return join(dir, `${ID}.jsonl`);
+  }
+
+  test("a session file with a turn is ready and advised to resume", async () => {
+    const { repo, berth } = await dispatchedRepo();
+    await recorded(repo, berth);
+    writeFileSync(
+      fileFor(berth),
+      `${JSON.stringify({ type: "user" })}\n${JSON.stringify({ type: "assistant", uuid: "a" })}\n`,
+    );
+    const [row] = await recover(repo, restartedCore(berth));
+    expect(row?.session.status).toBe("ready");
+    expect(row?.session.resume).toEqual(["claude", "--resume", ID]);
+    expect(row?.next).toContain(`claude --resume ${ID}`);
+  });
+
+  test("a session file with no turn is empty", async () => {
+    const { repo, berth } = await dispatchedRepo();
+    await recorded(repo, berth);
+    writeFileSync(fileFor(berth), "");
+    const [row] = await recover(repo, restartedCore(berth));
+    expect(row?.session.status).toBe("empty");
+  });
+
+  test("a deleted session file is missing, and the advice is teardown and dispatch", async () => {
+    const { repo, berth } = await dispatchedRepo();
+    await recorded(repo, berth);
+    const file = fileFor(berth);
+    writeFileSync(file, `${JSON.stringify({ type: "assistant" })}\n`);
+    rmSync(file);
+    const [row] = await recover(repo, restartedCore(berth));
+    expect(row?.session.status).toBe("missing");
+    expect(row?.next).toContain("tear it down and dispatch it again");
+    expect(row?.next).toContain("fleetctl teardown");
+  });
+
+  test("no record, another machine, or a class without resume is unavailable", async () => {
+    const a = await dispatchedRepo();
+    expect(
+      (await recover(a.repo, restartedCore(a.berth)))[0]?.session.status,
+    ).toBe("unavailable");
+    const b = await dispatchedRepo();
+    await recorded(b.repo, b.berth, { sector: "some-other-machine" });
+    expect(
+      (await recover(b.repo, restartedCore(b.berth)))[0]?.session.detail,
+    ).toContain("some-other-machine");
+    const c = await dispatchedRepo();
+    await recorded(c.repo, c.berth, { class: "pi" });
+    expect(
+      (await recover(c.repo, restartedCore(c.berth)))[0]?.session.status,
+    ).toBe("unavailable");
   });
 });
