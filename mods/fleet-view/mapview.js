@@ -24,7 +24,7 @@ import {
   colorFor, iconEl, button, iconButton, meter, clear, MOD, OK, WARN, BAD, INFO, TASK_COLOR, TASK_EN,
   say as fleetSay, askFirstmateStart, reqTime,
   agentMachine, machineShort, machineChip, agentTags, tagChips, isLocalFleet,
-  shipState, toolName, liveSync, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher,  fleetLabel } from "./lib.js";
+  shipState, toolName, liveSync, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher,  fleetLabel, fleetDegraded, degradedFleets } from "./lib.js";
 import { openForm } from "./form.js";
 import { assimState, loadAssimilations, openAssimilations } from "./assimilationsview.js";
 import { assimKey, stageKey, stageLabel, scanLabel, scanTone } from "./assimilationmodel.js";
@@ -616,8 +616,18 @@ const MONO = "JetBrains Mono";
 function syncStrip(t, past) {
   const rows = liveSync();
   const days = pastShipsDays();
+  // Task P10.SS1.SH1.T131: a member whose upgrade failed or has not finished is in the fleet, Degraded with why.
+  const seen = new Set(rows.map((r) => r.machine ?? "local"));
+  const degraded = degradedFleets().filter((d) => !seen.has(d.name) && !(d.name === "local" && seen.has("local")));
   return h_flex().id("mp-map-sync").absolute().top(T.sp.lg + T.h.btn + 8).right(T.sp.lg).gap(T.sp.sm).items_center().on_mouse_down("left", stopDown)
-    .children(rows.map((r) => h_flex().h(20).px(T.sp.sm).gap(T.sp.xs).items_center().rounded(T.r.chip).bg(r.ok ? "#0d1410d0" : alpha(BAD, "e6"))
+    .children(degraded.map((d) => h_flex().id(`mp-map-deg-${d.name}`).h(20).px(T.sp.sm).gap(T.sp.xs).items_center().rounded(T.r.chip).bg(alpha(WARN, "e6"))
+      .tooltip(`${d.label} is Degraded: ${d.degraded}. It is still in the fleet.`)
+      .child(div().flex_none().size(6).rounded_full().bg("#ffffff"))
+      .child(div().text_size(T.text.micro).text_color("#1a1300").font_family(MONO).child(`${machineShort(d.label)}: degraded`))))
+    .children(rows.map((r) => fleetDegraded(r.machine ?? "local") ? h_flex().h(20).px(T.sp.sm).gap(T.sp.xs).items_center().rounded(T.r.chip).bg(alpha(WARN, "e6"))
+      .tooltip(`${r.machine ?? "This computer"} is Degraded: ${fleetDegraded(r.machine ?? "local")}. It is still in the fleet; what is running there was read at ${hms(r.at)}.`)
+      .child(div().flex_none().size(6).rounded_full().bg("#ffffff"))
+      .child(div().text_size(T.text.micro).text_color("#1a1300").font_family(MONO).child(`${machineShort(r.machine)}: degraded`)) : h_flex().h(20).px(T.sp.sm).gap(T.sp.xs).items_center().rounded(T.r.chip).bg(r.ok ? "#0d1410d0" : alpha(BAD, "e6"))
       .tooltip(r.ok ? `What is running on ${r.machine ?? "this computer"} was read at ${hms(r.at)} (every 3 s)` : `${r.machine ?? "This computer"} could not be read: ${r.err}. Its ships show the last state read at ${hms(r.at)}, not now.`)
       .child(div().flex_none().size(6).rounded_full().bg(r.ok ? OK : "#ffffff"))
       .child(div().text_size(T.text.micro).text_color("#ffffff").font_family(MONO).child(r.ok ? `${machineShort(r.machine)} ${hms(r.at)}` : `${machineShort(r.machine)}: not read since ${hms(r.at)}`))))
