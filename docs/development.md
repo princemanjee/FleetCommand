@@ -330,6 +330,8 @@ TOML is read by `smol-toml` behind `src/toml.ts`, so it runs the same on Bun and
 
 `src/ledger.ts` appends schema-versioned JSON lines (`v`, `id`, `ts`, `kind`, optional `actor` and `data`) to `.fleet/ledger/events.jsonl` under an exclusive-create lock file with stale-lock recovery, and keeps a byte-identical mirror at `<mirrorDir>/events.jsonl`. The mirror folder is a parameter; its default is the repo's mirror folder in the fleet home (see Fleet home below), so the mirror survives a `git clean` that takes `.fleet/` and `fleetctl doctor --fix` can restore the ledger from it.
 
+Task P17.SS5.SH1.T1 hardens it: every append (ledger and mirror) is `fsync`ed before it counts as done; `recoverLedger(file, mirror?)` cuts a torn last line (bytes after the final newline) so the file ends on the last whole record, in the ledger and its mirror (an append still keeps a torn line apart, as before); and once the ledger passes the `snapshotBytes` setting (default 1 MiB, a `LedgerOptions` field) an append writes `events.jsonl.snapshot` beside it, and `readLedger` parses only the bytes after the snapshot. A snapshot is used only while the byte before its offset is a newline and the hash of the 4 KiB before it still matches; otherwise the whole file is read. Check: `bun test test/ledger.test.ts`.
+
 The check starts 8 separate processes that write 500 records each and requires 4,000 valid lines and an identical mirror. It is the same command in PowerShell and zsh: `bun test test/ledger.test.ts`.
 
 ## Fleet home and repo registry
