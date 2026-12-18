@@ -109,6 +109,30 @@ function findFile(dir: string, suffix: string): string | null {
   return null;
 }
 
+/**
+ * The newest `ship.session` that belongs to the dispatch at `index` of `records`. Dispatch writes
+ * its `ship.session` just before its own `ship.dispatch` record, and a resume writes a new one after
+ * it, so the records after the dispatch are searched first, then the one just before it (found on
+ * the real machines by task P16.SS1.SH1.T4: looking only after the dispatch, recover and resume
+ * found no session for any real dispatch). A record of the same Task that is not a session, met
+ * first going back, means this dispatch wrote none.
+ */
+export function dispatchSession(
+  records: readonly LedgerRecord[],
+  index: number,
+  task: string,
+  same: (a: unknown, b: string) => boolean,
+): ReturnType<typeof recordedSession> {
+  const after = recordedSession(records.slice(index + 1), task, same);
+  if (after !== null) return after;
+  for (let i = index - 1; i >= 0; i--) {
+    const r = records[i] as LedgerRecord;
+    if (!same(r.data?.task, task)) continue;
+    return r.kind === SESSION_EVENT ? recordedSession([r], task, same) : null;
+  }
+  return null;
+}
+
 /** The newest `ship.session` record for a Task, from the ledger's records. */
 export function recordedSession(
   records: readonly LedgerRecord[],
