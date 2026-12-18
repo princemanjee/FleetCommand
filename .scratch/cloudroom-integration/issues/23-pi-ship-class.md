@@ -26,3 +26,14 @@
 | P18.SS2.SH1.T1.TG2 | Ship Class entry and provider-file route with tests | Mac · Claude Code · Sonnet |
 | P18.SS2.SH1.T1.TG3 | Install Pi on the Mac and prove a dispatch to done | Mac · Claude Code · Sonnet |
 | P18.SS2.SH1.T1.TG4 | PC install and proof | PC · Claude Code · Haiku |
+
+## Findings (TG1, read from Pi 0.73.1, 2026-12-18)
+
+- **Program:** npm `@mariozechner/pi-coding-agent`, binary `pi`. `pi --version` prints the bare version (`0.73.1`).
+- **Interactive TUI:** `pi [options] [message]`; the message is the first prompt and Pi stays open. `--model <provider/id>` picks the model. No permission prompts, no folder-trust prompt and no sign-in of its own.
+- **Provider file:** `models.json` in Pi's agent folder (default `~/.pi/agent`, moved with `PI_CODING_AGENT_DIR`). A provider takes `baseUrl`, `api` (`openai-completions`), `apiKey` and `models`; `apiKey` may be the **name of an environment variable**, so the file never holds a key.
+- **Status:** Pi sends no OSC 7501 on its own. An extension in `<agent folder>/extensions/` that emits `state=idle` on `session_start`, `working` on `agent_start` and `done` on `agent_end` gives herdr-core the status (the route writes it).
+- **Quiet start:** `PI_TELEMETRY=0` and `PI_SKIP_VERSION_CHECK=1` stop its two startup calls to pi.dev.
+- **Built:** `pi` Ship Class (`src/adapters.ts`); the route writes `<Berth>/.fleet/pi-agent/models.json` and the status extension, sets `PI_CODING_AGENT_DIR` and the Task's own OmniRoute key in the environment (`FLEET_STARFLEET_KEY`); `/.fleet/` is already ignored in a Berth. Doctor prints Pi's version.
+- **Proved on the PC (stand-in OpenAI server, no model):** `pi --list-models` shows `starfleet/local-coder`; `pi --model starfleet/local-coder -p` sent `POST /v1/chat/completions` with `Bearer <the env key>` and printed `idle`, `working`, `done` status reports in order.
+- **Not yet proved:** the dispatch to done on the Mac against a real OmniRoute model, and the same on the PC.
