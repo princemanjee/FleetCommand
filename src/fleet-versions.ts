@@ -374,8 +374,20 @@ export function alignCommand(
   program: string,
   version: string,
   path: string,
+  /** The version installed now, when known. */
+  from?: string,
 ): { command: string } | { reason: string } {
   const pkg = NPM_PACKAGES[program];
+  // OpenCode 2 is not on npm (`opencode-ai` stops at 1.x), and moving to it removes OpenCode 1
+  // (`opencode upgrade --major`): a change of line the owner makes, not a version alignment.
+  if (
+    program === "opencode" &&
+    from !== undefined &&
+    majorOf(version) > majorOf(from)
+  )
+    return {
+      reason: `OpenCode ${majorOf(version)} is a new line that replaces OpenCode ${majorOf(from)} (not on npm); move to it by hand with opencode upgrade --major`,
+    };
   if (isNpmPath(path) && pkg !== undefined)
     return { command: `npm install -g ${pkg}@${version}` };
   if (program === "claude") {
@@ -462,7 +474,7 @@ export async function alignVersions(
         from: d.here ?? "?",
         to: d.mac,
       };
-      const cmd = alignCommand(d.program, d.mac, p?.path ?? "");
+      const cmd = alignCommand(d.program, d.mac, p?.path ?? "", d.here);
       if ("reason" in cmd) {
         steps.push({ ...base, outcome: "skipped", detail: cmd.reason });
         continue;
@@ -520,7 +532,18 @@ export async function alignVersions(
   return steps;
 }
 
+function majorOf(v: string): number {
+  return Number(v.split(".")[0]);
+}
+
+/** What says why an install failed: npm's first two error lines other than where its log is, else the last line. */
 function lastLine(s: string): string {
+  const said = s
+    .split(/\r?\n/)
+    .map((x) => x.trim())
+    .filter((x) => /error/i.test(x) && !/complete log/i.test(x))
+    .slice(0, 2);
+  if (said.length > 0) return said.join(" | ").slice(0, 300);
   const l = s
     .trim()
     .split(/\r?\n/)
