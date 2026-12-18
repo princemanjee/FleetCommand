@@ -266,7 +266,7 @@ flowchart TD
 
 ### How Decisions and Holds Work
 
-1. **Commander needs a decision:** The Commander runs `fleetctl report needs-decision "<question>" --key <slug>` with 2 to 4 `--option` / `--reason` pairs and `--recommend <number>` (plus `--multi` when several options may be chosen).
+1. **Commander needs a decision:** The Commander runs `fleetctl report needs-decision "<question>" --key <slug>` with 2 to 4 `--option` / `--reason` pairs and `--recommend <number>` (plus `--multi` when several options may be chosen). The report is held as a decision on the Commander's Task at once, so it is on the Decisions page with nobody running `fleetctl hold`. Answering it closes the report's key; the Commander's own `fleetctl report resolved --key <slug>` closes the decision.
 2. **First Mate checks authority:**
    - If the choice is routine and inside Task scope, the First Mate answers it directly and notifies the Commander.
    - If the choice needs the owner, the First Mate creates a held decision task (`fleetctl hold <task-id> ...`), sets the Task blocked (`fleetctl task block`), and asks the owner once. It never restates the question in a later report (`fleetctl status` keeps it in view) and carries on with every Task the hold does not block.
