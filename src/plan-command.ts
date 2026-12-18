@@ -36,6 +36,7 @@ import {
 } from "./plan-home-cli.ts";
 import type { PlanConflict } from "./plan-merge.ts";
 import {
+  acknowledgedConflicts,
   clearedConflicts,
   finishUnmergedPlan,
   runMergeDriver,
@@ -75,6 +76,7 @@ import {
   type StatusVerb,
   serializePlan,
   setItem,
+  settleStatuses,
   statusWords,
   syncPlan,
   updatePlan,
@@ -263,13 +265,14 @@ const VALUE_FLAGS: Record<string, string[]> = {
   health: [],
   init: ["title", "project"],
   sync: ["delay"],
-  conflicts: ["clear"],
+  conflicts: ["clear", "acknowledge"],
   "merge-driver": [],
   home: [],
   fold: ["from"],
   detail: [],
   mine: ["task", "ledger", "transcripts"],
   "close-items": [],
+  settle: [],
 };
 const BOOL_FLAGS: Record<string, string[]> = {
   add: ["adhoc"],
@@ -279,12 +282,13 @@ const BOOL_FLAGS: Record<string, string[]> = {
   init: [],
   assign: ["clear"],
   sync: ["json", "home"],
-  conflicts: ["json"],
+  conflicts: ["json", "all"],
   home: ["clear", "json", "here"],
   fold: ["json"],
   detail: ["json"],
   mine: ["json", "dry-run"],
   "close-items": ["json", "dry-run"],
+  settle: ["json", "dry-run"],
 };
 
 export const PLAN_USAGE = [
@@ -312,7 +316,8 @@ export const PLAN_USAGE = [
   "       fleetctl plan detail <id> [--json]   (what the plans page's detail view shows for a task or work item: machine, agent, inference tool, models, tools, worktree, times, tests, tokens, each with where it came from)",
   "       fleetctl plan mine [--task <id>] [--ledger <file[@machine],...>] [--transcripts <dir[@machine],...>] [--dry-run] [--json]   (fill the missing detail of work done before recording began from the ledger and the agents' chat transcripts; a recorded value is never replaced)",
   "       fleetctl plan close-items [--dry-run] [--json]   (one shot, safe to run again: every open work item under a done Task is set done; a Task set done closes its work items itself)",
-  "       fleetctl plan conflicts [--json] [--clear <n,n,...|all>]   (what merging two machines' plans settled by rule, for the First Mate; --clear removes the ones dealt with)",
+  "       fleetctl plan conflicts [--json] [--all] [--clear <n,n,...|all>] [--acknowledge <n,n,...|all|joins>]   (what merging two machines' plans settled by rule, for the First Mate; --clear removes the ones dealt with; --acknowledge keeps them but hides them and leaves them out of the count, `joins` being every duplicate and renumbered one; --all lists the acknowledged too)",
+  "       fleetctl plan settle [--dry-run] [--json]   (one shot, safe to run again: every Epic, Feature and Sprint is set to the status its Tasks give it; a plan write that changes a Task does the same for what is above it)",
   "       fleetctl plan merge-driver <base> <ours> <theirs>   (git runs it to merge two copies of .fleet-plan/plan.json)",
   "       every command also takes --root <path> (default: the current folder's repository)",
 ];
@@ -569,6 +574,7 @@ export async function runPlanCommand(
               "fold",
               "mine",
               "close-items",
+              "settle",
             ].includes(v),
         );
   if (verb === undefined || !allowed.includes(verb)) {
@@ -681,6 +687,26 @@ export async function runPlanCommand(
           );
         return 0;
       }
+      case "settle": {
+        expectPositional(p, verb, 0);
+        const dry = p.flags.get("dry-run") === true;
+        const changed = await updatePlan(root, so, (cur) => {
+          if (cur === undefined)
+            throw new PlanError("no plan in this repository yet");
+          const r = settleStatuses(cur);
+          return {
+            plan: r.changed.length && !dry ? r.plan : undefined,
+            result: r.changed,
+          };
+        });
+        if (p.flags.get("json") === true)
+          o.out(JSON.stringify({ dryRun: dry, changed }));
+        else
+          o.out(
+            `${dry ? "would set" : "set"} ${changed.length} Epic, Feature or Sprint status${changed.length === 1 ? "" : "es"} to what the Tasks give${changed.length ? `: ${changed.slice(0, 20).join(", ")}${changed.length > 20 ? ", …" : ""}` : ""}`,
+          );
+        return 0;
+      }
       case "mine": {
         expectPositional(p, verb, 0);
         return await runPlanMine(
@@ -755,11 +781,12 @@ export async function runPlanCommand(
         const fixed = finishUnmergedPlan(root);
         if (fixed !== undefined) o.out(fixed);
         const r = await syncPlan(root, so);
+        const open = r.conflicts.filter((c) => c.acknowledged !== true).length;
         if (p.flags.get("json") === true)
           o.out(
             JSON.stringify({
               items: r.plan?.items.length ?? 0,
-              conflicts: r.conflicts.length,
+              conflicts: open,
               shared: sharingOn(root),
             }),
           );
@@ -767,15 +794,42 @@ export async function runPlanCommand(
           o.out(
             r.plan === undefined
               ? "no plan here yet"
-              : `${sharingOn(root) ? "shared" : "not shared"}: ${r.plan.items.length} items, ${r.conflicts.length} conflict${r.conflicts.length === 1 ? "" : "s"} listed`,
+              : `${sharingOn(root) ? "shared" : "not shared"}: ${r.plan.items.length} items, ${open} conflict${open === 1 ? "" : "s"} listed`,
           );
         return 0;
       }
       case "conflicts": {
         expectPositional(p, verb, 0);
         const clear = str(p, "clear");
+        const ack = str(p, "acknowledge");
+        if (clear !== undefined && ack !== undefined)
+          throw new PlanError(
+            "--clear and --acknowledge are two things; give one",
+          );
+        const showAll = p.flags.get("all") === true;
         let list: PlanConflict[];
-        if (clear === undefined) list = planConflicts(root, so);
+        if (ack !== undefined) {
+          const which: number[] | "all" | "joins" =
+            ack === "all" || ack === "joins"
+              ? ack
+              : ack.split(",").map((n) => {
+                  const v = Number(n.trim());
+                  if (!Number.isInteger(v) || v < 1)
+                    throw new PlanError(
+                      `--acknowledge takes conflict numbers (1, 2, ...), all or joins, not ${n}`,
+                    );
+                  return v;
+                });
+          const before = planConflicts(root, so).filter(
+            (c) => c.acknowledged !== true,
+          ).length;
+          list = (
+            await syncPlan(root, so, (c) => acknowledgedConflicts(c, which))
+          ).conflicts;
+          o.out(
+            `acknowledged ${before - list.filter((c) => c.acknowledged !== true).length}`,
+          );
+        } else if (clear === undefined) list = planConflicts(root, so);
         else {
           const which: number[] | "all" =
             clear === "all"
@@ -794,13 +848,33 @@ export async function runPlanCommand(
           o.out(`cleared ${before - list.length}`);
         }
         if (p.flags.get("json") === true) {
-          o.out(JSON.stringify(list, null, 1));
+          o.out(
+            JSON.stringify(
+              showAll ? list : list.filter((c) => c.acknowledged !== true),
+              null,
+              1,
+            ),
+          );
           return 0;
         }
-        if (clear === undefined && list.length === 0) o.out("no conflicts");
-        if (clear === undefined)
-          for (const [i, c] of list.entries())
-            o.out(`${i + 1}. [${c.kind}] ${c.line} (${c.on}, ${c.at})`);
+        if (clear !== undefined || ack !== undefined) return 0;
+        // Numbers stay those of the whole list, so --clear and --acknowledge name the same record either way.
+        const shown = list
+          .map((c, i) => ({ c, n: i + 1 }))
+          .filter((x) => showAll || x.c.acknowledged !== true);
+        const hidden = list.length - shown.length;
+        if (shown.length === 0)
+          o.out(
+            hidden > 0
+              ? `no conflicts (${hidden} acknowledged; --all lists them)`
+              : "no conflicts",
+          );
+        for (const { c, n } of shown)
+          o.out(
+            `${n}. [${c.kind}${c.acknowledged === true ? ", acknowledged" : ""}] ${c.line} (${c.on}, ${c.at})`,
+          );
+        if (shown.length > 0 && hidden > 0)
+          o.out(`(${hidden} acknowledged, not listed; --all lists them)`);
         return 0;
       }
       case "import": {
