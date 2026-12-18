@@ -2068,7 +2068,7 @@ Plan task 111. The Decisions icon in the activity bar shows the alert: yellow wh
 
 | Command | What it does |
 | --- | --- |
-| `fleetctl answer <id> [--option <text\|number>] [--words <words>] [--root <path>]` | Close a decision. An option alone records its text as the words; words alone are a custom decision (option `custom`); both are kept as given. Same rules as `hold answer` (an answered decision cannot be answered again), and the answer is filed in Memory Alpha the same way. |
+| `fleetctl answer <id> [--option <text\|number>] [--words <words>] [--by first-mate|fleet-admiral] [--root <path>]` | Close a decision. `--by` says who answered (task P10.SS1.SH1.T134): the default is `first-mate`, so the supervisor and agents never speak as the owner; the Decisions page and the Assimilation view send `--by fleet-admiral`. Only his answers wake the supervisor as his, the Decisions page says who decided, and the Memory Alpha entry says who answered. An option alone records its text as the words; words alone are a custom decision (option `custom`); both are kept as given. Same rules as `hold answer` (an answered decision cannot be answered again), and the answer is filed in Memory Alpha the same way. |
 
 `fleetctl bearings --json` also prints `answered`: by repo, the last 20 answered decisions (`id`, `prompt`, `option`, `words`, `at`), so a closed decision shows the words it was closed with.
 
