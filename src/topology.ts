@@ -550,7 +550,7 @@ export async function gatherTopology(
       const r = await execOnSector(
         client,
         [await fleetctlOn(client, ask.on, program), ...ask.args],
-        { on: ask.on, timeout: 60 },
+        { on: ask.on, timeout: 60, idempotent: true },
       );
       const text = Buffer.from(r.stdout).toString("utf8");
       if (r.timedOut || r.code !== 0) throw new Error(topologyFailure(r));
