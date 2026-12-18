@@ -1013,7 +1013,7 @@ async function runSync(f: Flags, o: RouteCommandOptions): Promise<number> {
       );
     for (const l of r.local ?? [])
       o.out(
-        `local ${l.kind} on ${l.sector} (${l.server}): ${l.models.join(", ")}; ${l.state} as ${l.prefix}/<model>${l.note === undefined ? "" : ` (${l.note})`}`,
+        `local ${l.kind} on ${l.sector} (${l.server}): ${l.needsKey === true ? "models not listed" : l.models.join(", ")}; ${l.state} as ${l.prefix}/<model>${l.note === undefined ? "" : ` (${l.note})`}`,
       );
     if (r.local !== undefined && r.local.length === 0)
       o.out("local: no model server answers on the Mac or the ROG");

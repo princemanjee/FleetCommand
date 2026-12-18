@@ -1443,6 +1443,17 @@ Plan task 83 (`src/route-sync.ts`). `fleetctl route sync [--dry-run] [--root <pa
 
 The check is `bun test test/route-sync.test.ts`, the same in PowerShell and zsh: a fake service on a local port and a fake value store, two launched Sprints in a scratch repository, a sync, a dry run reporting no changes, repair of drift, and a search of the fleet home for the key value.
 
+### Local model discovery (plan task P18.SS3.SH1.T1)
+
+`src/local-discovery.ts`. `fleetctl route sync` also probes the known local-model ports, oMLX 8000, Ollama 11434, LM Studio 1234 and llama.cpp 8080, each at `http://127.0.0.1:<port>/v1/models`, on the Mac and on the ROG when the fleet has one, and lists what answers: `local <kind> on <machine> (<address>): <models>; <state> as <prefix>/<model>`. The owner's fixed routes hold:
+
+- **No local models on the PC.** Only a machine that is the Mac (a name or host with `mac`, or `macos`) or the ROG (`rog` in its name or host, or `LAPTOP-TP0NNL4L`, checked first because the ROG calls itself `windows` too) is probed; the PC and any other machine are listed as `not probed: <machine> (<why>)`. Another machine is probed by running curl there through herdr-core (`machine.exec`), so no port is opened and nothing is written there.
+- **Registration.** A server on the machine that runs StarFleet Command (`starfleet_command_sector`, or this machine when its address is loopback) is registered as an OpenAI-compatible provider node, `POST /api/provider-nodes` with `prefix` set to the server's kind (`ollama/<model>`), `apiType: "chat"` and `providerIdSuffix: fleet-<kind>`. A server on another machine is listed, not registered, since StarFleet Command reaches only its own loopback servers. A node whose prefix already exists is left exactly as it is, and `--dry-run` registers nothing.
+- **Fixed routes unchanged.** The rank combos and keys come from the charter alone; discovery never changes one. oMLX still runs only through OpenCode (dispatch refuses any other class), and its listing says so.
+- The provider-node fields follow OmniRoute's documentation (`/api/provider-nodes`, `type`, `prefix`, `apiType`, `baseUrl`, `providerIdSuffix`); the list answer is read as `nodes` or a bare array, which has not been checked against an installed OmniRoute.
+
+The check is `bun test test/local-discovery.test.ts test/route-sync.test.ts`: which machines are probed (the PC never, by a scripted herdr-core exec that records every call), what counts as a server (a model list with at least one model), the nodes made, the oMLX node left as it was, and the combos equal to a sync with no discovery.
+
 ### StarFleet Command in any machine (plan task 114)
 
 Decision D17: each fleet names the StarFleet Command it uses, its own on the loopback address or one shared from another machine (`src/route.ts`, `src/route-access.ts`).

@@ -113,7 +113,10 @@ export interface FoundServer {
   port: number;
   /** The server's OpenAI-compatible base address on its own machine. */
   server: string;
+  /** The models it lists; empty when it asks for a key. */
   models: string[];
+  /** It answers as a model server but asks for a key, so its models cannot be listed. */
+  needsKey?: true;
 }
 
 export interface Discovery {
@@ -135,20 +138,29 @@ export interface DiscoverDeps {
   timeoutMs?: number;
 }
 
-/** The models a server lists at `<base>/models`, or null when it does not answer as one. */
+/**
+ * The models a server lists at `<base>/models`; `key` when it answers as an API that asks for a
+ * key (401 or 403 with a JSON body, as oMLX does with its key turned on); null when it does not
+ * answer as a model server.
+ */
 async function listModels(
   base: string,
   f: typeof fetch,
   ms: number,
-): Promise<string[] | null> {
+): Promise<string[] | "key" | null> {
   try {
     const res = await f(`${base}/models`, {
       headers: { accept: "application/json" },
       signal: AbortSignal.timeout(ms),
     });
     if (!res.ok) {
-      await res.text().catch(() => "");
-      return null;
+      const text = await res.text().catch(() => "");
+      if (res.status !== 401 && res.status !== 403) return null;
+      try {
+        return typeof JSON.parse(text) === "object" ? "key" : null;
+      } catch {
+        return null;
+      }
     }
     const body = (await res.json().catch(() => null)) as {
       data?: { id?: unknown }[];
@@ -185,14 +197,17 @@ export async function discoverLocalModels(
     for (const s of KNOWN_LOCAL_SERVERS) {
       const server = `http://127.0.0.1:${s.port}/v1`;
       const models = await listModels(server, f, ms);
-      if (models === null || models.length === 0) continue;
+      if (models === null || (models !== "key" && models.length === 0))
+        continue;
       found.push({
         sector: t.sector,
         role: t.role,
         kind: s.kind,
         port: s.port,
         server,
-        models,
+        ...(models === "key"
+          ? { models: [], needsKey: true as const }
+          : { models }),
       });
     }
   }
