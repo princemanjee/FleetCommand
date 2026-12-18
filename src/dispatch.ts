@@ -24,7 +24,8 @@
 import { providerRouteProblem } from "./provider-routes.ts";
 import type { RoutingResolver } from "./launch-route.ts";
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import {
   closeAgent,
   type Launched,
@@ -632,9 +633,15 @@ export async function dispatchTask(
             rank: "commander",
             ship,
             task: item.id,
+            berth: berth.path,
             ...(model === undefined ? {} : { model }),
           });
     runModel = routed?.model ?? model;
+    // Files the route needs in the Berth (Pi's provider file); none holds a key.
+    for (const f of routed?.files ?? []) {
+      mkdirSync(dirname(f.path), { recursive: true });
+      writeFileSync(f.path, f.content);
+    }
     const sandbox = sandboxOn
       ? (deps.sandbox?.boundary ?? berthBoundary)({
           berth: berth.path,
