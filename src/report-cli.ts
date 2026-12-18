@@ -74,11 +74,14 @@ export async function runReportQuery(
     }
     if (cmd === "usage") {
       const f = parse(args, ["since", "repo", "under"]);
+      const repo = f.get("repo") as string | undefined;
+      // T120: --repo counts only the sessions that ran in that repo and its berths (they sit inside it); an
+      // explicit --under narrows or replaces it. Before, --repo only chose the charter and every session counted.
       const u = buildUsage({
         home,
-        under: f.get("under") as string | undefined,
+        under: (f.get("under") as string | undefined) ?? repo,
         since: checkDay(f.get("since")),
-        repo: f.get("repo") as string | undefined,
+        repo,
       });
       // Task P10.SS1.SH1.T93: Gemini CLI tokens and Antigravity prompts too, so FleetView sums every machine's.
       if (f.has("json"))
