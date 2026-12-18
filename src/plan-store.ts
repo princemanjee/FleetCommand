@@ -242,6 +242,12 @@ export interface Hold {
     chosen?: string[];
     /** The Fleet Admiral's own words, when given. */
     own?: string;
+    /**
+     * Who answered (task P10.SS1.SH1.T134): `fleet-admiral` when he answered on the Decisions page, `first-mate`
+     * when the First Mate, the supervisor or an agent ran `fleetctl answer`. An answer from before this field has
+     * none; it is read as his unless its words are an automatic approval's.
+     */
+    by?: AnswerBy;
   };
   /**
    * The docs update decision only (task P2.SS1.SH1.T42): how the publish its answer started went, so the
@@ -257,6 +263,10 @@ export interface Hold {
     pushed?: string;
   };
 }
+
+/** Who may answer a decision: the owner on the Decisions page, or the First Mate (or an agent) with `fleetctl answer`. */
+export const ANSWER_BY = ["fleet-admiral", "first-mate"] as const;
+export type AnswerBy = (typeof ANSWER_BY)[number];
 
 /** The states of a docs publish kept on its decision (src/docs-publish-run.ts). */
 export const PUBLISH_STATES = ["running", "published", "failed"] as const;
@@ -428,6 +438,11 @@ function validateHold(
       (a.own !== undefined && typeof a.own !== "string")
     )
       out.push(".answer: chosen must be a list of texts and own a string");
+    else if (
+      a.by !== undefined &&
+      !(ANSWER_BY as readonly unknown[]).includes(a.by)
+    )
+      out.push(`.answer: by must be one of ${ANSWER_BY.join(", ")}`);
   } else if (h.answer !== undefined)
     out.push(".answer: only an answered hold has one");
   if (h.publish !== undefined) {
@@ -1487,6 +1502,20 @@ function adhocShip(plan: Plan, made: PlanItem[], now: string): string {
   );
 }
 
+/** The titles of the standing Planet, Space Station and Ship that hold the loops' Tasks (task P19.SS1.SH1.T1). */
+export const LOOPS_TITLE = "Loops";
+
+/** The standing Loops Ship: each run of a loop gets its Task here. */
+function loopsShip(plan: Plan, made: PlanItem[], now: string): string {
+  return standingShip(
+    plan,
+    made,
+    now,
+    LOOPS_TITLE,
+    "The standing Ship for loops: each run of a scheduled loop gets its Task here.",
+  );
+}
+
 /**
  * The id of a standing Ship (Planet, Space Station and Ship all titled `title`), found by its
  * titles. Whatever of it is not there yet is made and appended to `made`, for the caller to write
@@ -1531,6 +1560,8 @@ export interface AddOptions extends PlanOptions {
   defaultSprint?: boolean;
   /** A task without a parent goes into the standing Ad hoc Ship, made when first needed. */
   adhoc?: boolean;
+  /** A task without a parent goes into the standing Loops Ship, made when first needed. */
+  loops?: boolean;
 }
 
 /** Add one item at the end of the plan; returns it. */
@@ -1552,6 +1583,8 @@ export async function addItem(
       throw new PlanError("an epic has no parent");
     if (input.level === "task" && parent === null && o.adhoc)
       parent = adhocShip(start, made, now);
+    else if (input.level === "task" && parent === null && o.loops)
+      parent = loopsShip(start, made, now);
     else if (input.level === "task" && parent === null && o.defaultSprint)
       parent = defaultSprint(start, made, now);
     if (input.level !== "epic") {

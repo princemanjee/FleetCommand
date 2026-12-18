@@ -175,6 +175,9 @@ const ANTIGRAVITY_LIMIT_PATTERNS: readonly RegExp[] = [
   /\b(?:model\s+|daily\s+|api\s+|usage\s+)?quota\s+(?:exhausted|exceeded|reached|depleted|limit\s+(?:reached|exceeded))\b/i,
   /\bcapacity\s+(?:exhausted|limit\s+reached)\b/i,
   /\bquota\s+resets?\s+(?:at|in|after)\b/i,
+  /\bwait\s+until\s+(?:the\s+)?quota\s+resets?\b/i,
+  /\bindividual\s+quota\s+reached\b/i,
+  /\bresource[_\s]*exhausted\b/i,
   /\bresource[_\s]+exhausted\b.*\b(?:quota|limit|reset|try\s+again|retry)\b/i,
 ];
 
@@ -567,6 +570,25 @@ export function detectUsageLimit(
       }
     }
 
+    if (parsed === null) {
+      // Antigravity menus show the reset time on a line above the headline ("Wait until quota
+      // resets 4:47 PM" over "Individual quota reached"); look up to two lines back too.
+      for (let j = i - 1; j >= Math.max(0, i - 2); j--) {
+        const prevRaw = (active[j] as string).trim();
+        if (looksLikeCode(prevRaw)) break;
+        const prevClean = cleanLine(prevRaw);
+        if (prevClean === "" || !RESET_CONTINUATION_RE.test(prevClean))
+          continue;
+        const candidate = `${prevClean} ${combined}`;
+        const prevParsed = parseExplicitResetTime(candidate, now);
+        if (prevParsed !== null) {
+          combined = candidate;
+          parsed = prevParsed;
+          break;
+        }
+      }
+    }
+
     if (parsed !== null) {
       return {
         source,
@@ -724,6 +746,47 @@ export async function resumeQuotaHolds(
     if (!due) {
       remaining.push(hold);
       continue;
+    }
+
+    // Probe before typing: re-read the live screen. Never type into a quota menu whose reset
+    // time is still ahead, or unknown on Antigravity, and never before the time the harness
+    // itself shows has passed.
+    if (o.reason === "reset" && o.skipTerminals?.has(hold.terminal) !== true) {
+      let fresh: string | null = null;
+      try {
+        fresh = (await ops.read(hold.terminal, QUOTA_SCREEN_LINES)).text ?? "";
+      } catch {
+        fresh = null;
+      }
+      if (fresh !== null) {
+        const hit = detectUsageLimit(fresh, {
+          now,
+          shipClass: hold.ship_class,
+        });
+        if (hit !== null) {
+          const agy = hold.ship_class === "antigravity";
+          const sameNotice = hit.line === hold.line;
+          const stillClosed = sameNotice
+            ? agy && !hit.explicit_reset
+            : Date.parse(hit.resets_at) > now.getTime() ||
+              (agy && !hit.explicit_reset);
+          if (stillClosed) {
+            hold.line = hit.line;
+            hold.screen_hash = hashScreen(fresh);
+            hold.resets_at = hit.resets_at;
+            if (!hit.explicit_reset)
+              hold.resets_at = new Date(
+                now.getTime() + DEFAULT_QUOTA_RESET_MS,
+              ).toISOString();
+            remaining.push(hold);
+            changed = true;
+            o.log?.(
+              `quota resume ${hold.task ?? hold.terminal}: limit still shown, held until ${hold.resets_at}`,
+            );
+            continue;
+          }
+        }
+      }
     }
 
     const alreadyMessaged = o.skipTerminals?.has(hold.terminal) === true;

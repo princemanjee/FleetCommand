@@ -160,7 +160,14 @@ describe("a blocked plan task: options in the dialog, answered once", () => {
       expect(hold.filter((a) => a === "--reason")).toHaveLength(2);
       expect(hold).toContain("--recommend");
       const answer = calls.find((c) => c[0] === "answer") as string[];
-      expect(answer.slice(2)).toEqual(["--root", repo, "--option", "1"]);
+      expect(answer.slice(2)).toEqual([
+        "--by",
+        "fleet-admiral",
+        "--root",
+        repo,
+        "--option",
+        "1",
+      ]);
 
       // Refresh: nothing open, recorded once, the task is released.
       const b = JSON.parse(

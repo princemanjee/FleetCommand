@@ -7,6 +7,8 @@
 // A proposal never becomes a rule by itself: the owner (or the First Mate on his word) approves it with
 // `fleetctl lesson approve <id>`. The words are stored as data, never as orders. A proposal that cannot be
 // written never fails the command that caused it.
+
+import { normalizeOptions } from "./decision-options.ts";
 import {
   type Lesson,
   type LessonStoreOptions,
@@ -14,7 +16,6 @@ import {
 } from "./lessons.ts";
 import { spacedockNameOf } from "./memory-filing.ts";
 import type { Hold } from "./plan-store.ts";
-import { normalizeOptions } from "./decision-options.ts";
 
 /** The words a worker's own closing answer starts with (src/reported-decisions.ts): not the owner's. */
 const WORKER_CLOSED_PREFIX = "closed by the worker's resolved report";
@@ -66,6 +67,8 @@ export function answeredAgainstRecommendation(hold: Hold): boolean {
   const a = hold.answer;
   if (hold.state !== "answered" || a === undefined) return false;
   if (a.words.startsWith(WORKER_CLOSED_PREFIX)) return false;
+  // Choosing among a lesson scan's proposals is the scan's own answer, not a correction (P15.SS3.SH1.T2).
+  if (hold.source?.startsWith("lesson-scan:") === true) return false;
   const recommended = normalizeOptions(hold.options)
     .filter((x) => x.recommended)
     .map((x) => x.text);

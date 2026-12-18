@@ -39,6 +39,12 @@ import {
 import { readBridgeLog } from "./bridge-log.ts";
 import { loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
+import {
+  type PreflightDeps,
+  preflightSession,
+  recordedSession,
+  type SessionPreflight,
+} from "./session-preflight.ts";
 import { DISPATCH_EVENT, LABEL_TASK } from "./dispatch.ts";
 import type { HcClient } from "./herdr/client.ts";
 import type { Terminal } from "./herdr/types.ts";
@@ -181,6 +187,8 @@ export interface TaskRow {
   dispatch: { id: string; ts: string; terminal: string | null } | null;
   /** The Commander's latest status report since the dispatch. */
   report: { state: string; line: string; ts: string } | null;
+  /** Whether its native session can be resumed (task P16.SS1.SH1.T2); read-only. */
+  session: SessionPreflight;
   /** What to run next, in words, naming the commands. */
   next: string;
   /**
@@ -207,6 +215,8 @@ export interface TeardownDeps {
   ledger?: LedgerOptions;
   sleep?: (ms: number) => Promise<void>;
   now?: () => Date;
+  /** How the native session is checked; tests pass fakes. */
+  preflight?: Pick<PreflightDeps, "machine" | "run">;
   /**
    * Files the finished Task's reports (Memory Alpha, plan task 89) once it is torn down. A
    * failure is a warning, never a failed teardown.
@@ -354,7 +364,20 @@ export async function rebuildTaskMap(
         status === null
           ? null
           : { state: status.state, line: status.line, ts: status.ts },
-      ...adviceFor(root, task, state, status, p),
+      ...withSessionAdvice(
+        adviceFor(root, task, state, status, p),
+        state,
+        preflightSession(
+          dispatched === null
+            ? null
+            : recordedSession(
+                records.slice(records.indexOf(dispatched) + 1),
+                task,
+                (a, b) => sameTask(a, b, p.platform),
+              ),
+          { home: deps.home, ...deps.preflight },
+        ),
+      ),
     });
   }
   return rows.sort((a, b) => a.task.localeCompare(b.task));
@@ -362,6 +385,26 @@ export async function rebuildTaskMap(
 
 // ---------------------------------------------------------------------------
 // What to do next
+
+/**
+ * Adds the native-session preflight (task P16.SS1.SH1.T2) to a row's advice. A ready session
+ * is resumed (after the steps that protect unmerged work); a missing or empty one cannot be,
+ * so the Task is torn down and dispatched again. The commands are not changed.
+ */
+function withSessionAdvice(
+  advice: { next: string; commands: string[][] },
+  state: TaskState,
+  session: SessionPreflight,
+): { session: SessionPreflight; next: string; commands: string[][] } {
+  if (state !== "stopped responding") return { session, ...advice };
+  let say: string;
+  if (session.status === "ready" && session.resume !== null)
+    say = `its native session is ready: resume it (${commandLine(session.resume)}) in its isolated copy`;
+  else if (session.status === "missing" || session.status === "empty")
+    say = `its native session is ${session.status} (${session.detail}), so it cannot be resumed: tear it down and dispatch it again`;
+  else return { session, ...advice };
+  return { session, ...advice, next: `${say}; ${advice.next}` };
+}
 
 /**
  * A command as the owner types it: a word with a space or a shell sign is put in quotes, and

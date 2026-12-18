@@ -15,6 +15,7 @@ import {
 } from "./bridgecolours.js";
 import { isLcarsFrameOn, setLcarsFrame, lcarsLayoutName } from "./lcars.js";
 import { showSecret, copySecret, hide as hideSecret, shownValue, hasNoValue, problemOf, NO_VALUE_STORED, SHOW_MS, CLIP_MS } from "./secretreveal.js";
+import { requestsCard } from "./secretrequests.js";
 import { editorsCard } from "./editorpick.js";
 import { sandboxCard } from "./sandboxpick.js";
 
@@ -125,6 +126,7 @@ export function secretsView(ws, t) {
   };
 
   return v_flex().gap(16)
+    .when(Boolean(ws.requests?.length), (el) => el.child(requestsCard(ws, t)))
     .child(card(t, "mp-sec-list").overflow_hidden()
       .when(list.length === 0, (el) => el.child(emptyLine(t, "mp-sec-empty", "No secrets yet.", ["Add a secret", () => openForm("secret-add")])))
       .when(list.length > 0, (el) => el.child(colHead(t, COLS, { pl: 12, pr: 12 })))

@@ -193,7 +193,16 @@ describe("decisions: options, answers and the screen's logic", () => {
       mode: "option",
       index: 1,
     }) as string[];
-    expect(args1).toEqual(["answer", id1, "--root", repo, "--option", "2"]);
+    expect(args1).toEqual([
+      "answer",
+      id1,
+      "--by",
+      "fleet-admiral",
+      "--root",
+      repo,
+      "--option",
+      "2",
+    ]);
     expect(
       mod.answerArgs(g, hold as never, { mode: "option", index: 3 }),
     ).toBeNull();
@@ -205,12 +214,28 @@ describe("decisions: options, answers and the screen's logic", () => {
 
     // A custom decision: the words alone.
     const words = "Neither: keep it in the plan file, no store.";
+    const decided = (mod as unknown as { decidedBy: (a: object) => string })
+      .decidedBy;
+    expect(decided({ by: "first-mate" })).toBe("Decided by the First Mate");
+    expect(decided({ by: "fleet-admiral" })).toBe(
+      "Decided by the Fleet Admiral",
+    );
+    expect(decided({})).toBe("Decided");
     const args2 = mod.answerArgs(
       g,
       { id: id2, options: [] },
       { mode: "custom", words },
     ) as string[];
-    expect(args2).toEqual(["answer", id2, "--root", repo, "--words", words]);
+    expect(args2).toEqual([
+      "answer",
+      id2,
+      "--by",
+      "fleet-admiral",
+      "--root",
+      repo,
+      "--words",
+      words,
+    ]);
     const a2 = await run(...args2);
     expect(a2.code).toBe(0);
 
@@ -433,7 +458,16 @@ describe("decisions: options, answers and the screen's logic", () => {
       const answer = calls.find((c) => c[0] === "answer") as string[];
       const id = answer[1] as string;
       expect(id.startsWith(`${T2}.D`)).toBe(true);
-      expect(answer).toEqual(["answer", id, "--root", repo, "--words", words]);
+      expect(answer).toEqual([
+        "answer",
+        id,
+        "--by",
+        "fleet-admiral",
+        "--root",
+        repo,
+        "--words",
+        words,
+      ]);
 
       const after = JSON.parse((await run("bearings", "--json")).out);
       expect(

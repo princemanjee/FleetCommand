@@ -735,3 +735,97 @@ describe("stale and supervisor skip quota-held Commanders", () => {
     expect(core.sent).toEqual([]);
   });
 });
+
+// Task P10.SS1.SH1.T135: never say the limit reset before it has (18 Dec Mac incident: three
+// Antigravity workers told "reset" while agy still showed "Wait until quota resets 4:47 PM").
+const AGY_MENU = (time: string) =>
+  [
+    "Error: ResourceExhausted 429 'Individual quota reached'",
+    "  Individual quota reached",
+    `  Wait until quota resets ${time}`,
+    "  > 1. Wait",
+    "    2. Switch model",
+  ].join("\n");
+
+describe("never say the limit reset before it has", () => {
+  test("reads the reset time from the Antigravity quota menu, not the 15-minute default", () => {
+    const now = new Date(2026, 11, 18, 13, 25);
+    const hit = detectUsageLimit(AGY_MENU("4:47 PM"), {
+      now,
+      shipClass: "antigravity",
+    });
+    expect(hit?.explicit_reset).toBe(true);
+    expect(new Date(hit?.resets_at ?? "").getTime()).toBe(
+      new Date(2026, 11, 18, 16, 47).getTime(),
+    );
+  });
+
+  test("a later reset time shown at the first reset defers the keep-working line until it passes", async () => {
+    const home = join(base, "home-agy-menu");
+    await sampleRepo(home, "repo-agy-menu", { shipClass: "antigravity" });
+    const term = makeTerminal("t-menu", {
+      shipClass: "antigravity",
+      spacedock: "repo-agy-menu",
+      task: "t1",
+    });
+    const screens: Record<string, string> = { "t-menu": AGY_MENU("4:47 PM") };
+    const core = fakeCore([term], screens);
+
+    const p1 = await quotaContinuePass(core.client, {
+      fleetHome: home,
+      now: new Date(2026, 11, 18, 13, 25),
+    });
+    expect(new Date(p1.held[0]?.resets_at ?? "").getTime()).toBe(
+      new Date(2026, 11, 18, 16, 47).getTime(),
+    );
+
+    // Before the time: nothing sent (the old 15-minute default would have fired here).
+    await quotaContinuePass(core.client, {
+      fleetHome: home,
+      now: new Date(2026, 11, 18, 13, 45),
+    });
+    expect(core.sent).toEqual([]);
+
+    // At 4:47 the screen shows a new menu with 6:35 PM: still nothing sent.
+    screens["t-menu"] = AGY_MENU("6:35 PM");
+    const p3 = await quotaContinuePass(core.client, {
+      fleetHome: home,
+      now: new Date(2026, 11, 18, 16, 48),
+    });
+    expect(p3.resumed).toEqual([]);
+    expect(core.sent).toEqual([]);
+    expect(new Date(heldCommandersOf(home)[0]?.resets_at ?? "").getTime()).toBe(
+      new Date(2026, 11, 18, 18, 35).getTime(),
+    );
+
+    // Past 6:35 PM the limit line is lifted from the screen: sent once.
+    screens["t-menu"] = "agy > working on the task";
+    const p4 = await quotaContinuePass(core.client, {
+      fleetHome: home,
+      now: new Date(2026, 11, 18, 18, 36),
+    });
+    expect(p4.resumed).toHaveLength(1);
+    expect(core.sent.map((s) => s.text)).toEqual([QUOTA_RESET_MESSAGE]);
+  });
+
+  test("an Antigravity quota notice with no reset time is never resumed by the clock alone", async () => {
+    const home = join(base, "home-agy-unknown");
+    await sampleRepo(home, "repo-agy-unknown", { shipClass: "antigravity" });
+    const term = makeTerminal("t-unk", {
+      shipClass: "antigravity",
+      spacedock: "repo-agy-unknown",
+      task: "t1",
+    });
+    const core = fakeCore([term], { "t-unk": "Individual quota reached" });
+    await quotaContinuePass(core.client, {
+      fleetHome: home,
+      now: new Date("2026-12-18T14:00:00.000Z"),
+    });
+    await quotaContinuePass(core.client, {
+      fleetHome: home,
+      now: new Date("2026-12-18T14:20:00.000Z"),
+    });
+    expect(core.sent).toEqual([]);
+    expect(heldCommandersOf(home)).toHaveLength(1);
+  });
+});

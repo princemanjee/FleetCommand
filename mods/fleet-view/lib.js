@@ -696,6 +696,7 @@ const READ_ONLY = [
   ["sector", "here"], ["usage"], ["stats"], ["spend", "panel"], ["spend"], ["waste"], ["limits"], ["watch", "supervisor"],
   ["mr", "show"], ["worktree", "diff"], ["berth", "diff"], ["bearings"], ["status"],
   ["mailbox", "marks"], // the Mailbox's marks on the plan home (task P10.SS1.SH1.T91)
+  ["inbox", "list"], // an agent's steering inbox in its chat box (task P10.SS1.SH1.T136)
 ];
 export function isReadCall(positional) {
   const p = (positional ?? []).map(String);
@@ -3549,7 +3550,7 @@ export function startAgent(project, agent, goal, opts = {}) {
   const dispatch = (id) => fleetctlFor(project?.fleet, ["dispatch", id], { root, ...(cls ? { class: cls } : {}) })
     .then((r) => { if (!r?.ok) toast(`Not started: ${who}`, r?.err || `fleetctl dispatch ${id} failed`, "error"); });
   const failed = (e) => toast(`Not started: ${who}`, String(e?.message ?? e), "error");
-  const deliver = (id, text) => fleetctlFor(project?.fleet, ["inbox", "send", id, text], { root })
+  const deliver = (id, text) => fleetctlFor(project?.fleet, ["inbox", "send", id, text, "--from", "admiral"], { root })
     .then((r) => { if (!r?.ok) toast(`Message not sent to ${who}`, r?.err || `fleetctl inbox send ${id} failed`, "error"); })
     .catch((e) => toast(`Message not sent to ${who}`, String(e?.message ?? e), "error"));
   const id = startTaskOf(project, agent, opts?.task);
