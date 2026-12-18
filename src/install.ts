@@ -9,6 +9,7 @@
 // `keys.json`, and a key the person already uses is asked about before it is replaced.
 // `herdr-app check` runs on every mod the call wrote. Standard library only.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
@@ -21,18 +22,9 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { join as hostJoin, posix, win32 } from "node:path";
 import type { IconHooks } from "./insignia-cli.ts";
-import type { ReaHooks } from "./rea.ts";
-import {
-  FLEET_LAYOUT,
-  FLEET_LAYOUTS,
-  SWITCH_COMMAND,
-  type SwitchWindow,
-  shownLayout,
-} from "./window-layout.ts";
 import {
   type FileProbe,
   fsIsFile,
@@ -42,6 +34,14 @@ import {
   programInvocation,
   resolveProgram,
 } from "./paths.ts";
+import type { ReaHooks } from "./rea.ts";
+import {
+  FLEET_LAYOUT,
+  FLEET_LAYOUTS,
+  SWITCH_COMMAND,
+  type SwitchWindow,
+  shownLayout,
+} from "./window-layout.ts";
 
 export const UI_INSTALL_USAGE =
   "Usage: fleetctl install ui [--ui-dir <dir>] [--home <dir>] [--force] [--json]";

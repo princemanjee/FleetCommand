@@ -12,20 +12,14 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { getFleetHome } from "./fleet-home.ts";
 import {
-  FLEETCTL_UI_DIR_ENV,
-  findHerdrApp,
-  fleetctlInvocation,
-  uiPackageRoot,
-} from "./install.ts";
-import {
   type ApplyResult,
   applyInsignia,
   applyWhenClosed,
   brandCheck,
-  INSIGNIA_ASSET_DIR,
-  type InsigniaContext,
   ensureExeIcon,
   herdrIconState,
+  INSIGNIA_ASSET_DIR,
+  type InsigniaContext,
   isIconedCopyOf,
   RECORDED_PICTURES_DIR,
   readInsigniaPngs,
@@ -37,6 +31,12 @@ import {
   sha256,
   waiterAlive,
 } from "./insignia.ts";
+import {
+  FLEETCTL_UI_DIR_ENV,
+  findHerdrApp,
+  fleetctlInvocation,
+  uiPackageRoot,
+} from "./install.ts";
 import type { Platform } from "./paths.ts";
 
 export const ICON_USAGE =

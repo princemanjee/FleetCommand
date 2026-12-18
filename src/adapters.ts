@@ -22,9 +22,9 @@ import type { WindowsLaunchDeps } from "./berth-sandbox-windows.ts";
 import { type HcClient, HcError, HcRpcError } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import type { Terminal } from "./herdr/types.ts";
+import { linuxLaunchEnv } from "./linux-launch-env.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { type FoundProgram, findProgram } from "./program-path.ts";
-import { linuxLaunchEnv } from "./linux-launch-env.ts";
 import { caLaunchEnv } from "./starfleet-tls.ts";
 
 /** Where a harness keeps its session transcripts, and how to tell one turn in them. */

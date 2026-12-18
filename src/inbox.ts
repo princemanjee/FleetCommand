@@ -10,14 +10,16 @@ import {
   existsSync,
   mkdirSync,
   openSync,
-  readFileSync,
   readdirSync,
+  readFileSync,
   renameSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { agentState } from "./adapters.ts";
 import { checkTaskName } from "./berth.ts";
 import { loadCharter } from "./charter.ts";
+import { SILO_DIR } from "./commission.ts";
 import {
   LABEL_ROLE,
   LABEL_SPACEDOCK,
@@ -27,8 +29,6 @@ import {
 import { createHcClient, type HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import { connectHc } from "./herdr/transport.ts";
-import { SILO_DIR } from "./commission.ts";
-import { agentState } from "./adapters.ts";
 import {
   appendEvent,
   LedgerError,

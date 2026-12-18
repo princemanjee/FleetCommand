@@ -1,7 +1,7 @@
 // `fleetctl fighter launch|accept|ls|reservations` (plan task 107) from the command line. They
 // reach the core the way `fleetctl dispatch` does (directly or through `hc connect`, session from
 // HC_SESSION) and never start one. Standard library only.
-import { makeRouting } from "./launch-route.ts";
+
 import {
   AdapterError,
   findShipClass,
@@ -22,6 +22,7 @@ import {
   HcCoreNotRunningError,
   type HcSession,
 } from "./herdr/transport.ts";
+import { makeRouting } from "./launch-route.ts";
 import { findRepoRoot } from "./plan-store.ts";
 import { resolveSpacedock } from "./report.ts";
 import {

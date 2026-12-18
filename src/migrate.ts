@@ -17,6 +17,7 @@
 // deletes anything but what `--finish` is asked to. Standard library only (and bun:sqlite for
 // row counts); every argument list goes to a program without a shell.
 import { Database } from "bun:sqlite";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   closeSync,
@@ -35,25 +36,27 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { createInterface } from "node:readline";
-import { spawnSync } from "node:child_process";
 import {
   type FleetSettings,
   getFleetHome,
   readFleetSettings,
   writeFleetSettings,
 } from "./fleet-home.ts";
+import { fleetctlOn, remoteProgram } from "./fleets.ts";
 import { createHcClient, type HcClient } from "./herdr/client.ts";
 import { connectHc, type HcSession } from "./herdr/transport.ts";
-import { fleetctlOn, remoteProgram } from "./fleets.ts";
-import { execOnSector, listSectors } from "./sector.ts";
-import { joinPath, type Platform, programInvocation } from "./paths.ts";
 import {
-  allOn,
-  checksFromEnv,
-  ENV,
-  envFilePath,
-  readServiceEnv,
-} from "./route-access.ts";
+  checkMemorySources,
+  finishMemoryAlpha,
+  MEMORY_SERVICE,
+  MEMORY_STDIN_OPS,
+  type MemoryAgentEnv,
+  type MemoryMigrationState,
+  memoryAgentOp,
+  moveMemoryAlpha,
+  undoMemoryAlpha,
+} from "./migrate-memory.ts";
+import { joinPath, type Platform, programInvocation } from "./paths.ts";
 import {
   checkHealth,
   DEFAULT_STARFLEET_URL,
@@ -61,20 +64,17 @@ import {
   resolveRoute,
   runRouteCommand,
 } from "./route.ts";
+import {
+  allOn,
+  checksFromEnv,
+  ENV,
+  envFilePath,
+  readServiceEnv,
+} from "./route-access.ts";
 import { holdForMigration, resumeAfterMigration } from "./route-watch.ts";
 import { readSecret, type SecretOptions, storeSecret } from "./secret-store.ts";
+import { execOnSector, listSectors } from "./sector.ts";
 import { localSectorName } from "./sector-names.ts";
-import {
-  checkMemorySources,
-  finishMemoryAlpha,
-  MEMORY_SERVICE,
-  MEMORY_STDIN_OPS,
-  type MemoryAgentEnv,
-  memoryAgentOp,
-  type MemoryMigrationState,
-  moveMemoryAlpha,
-  undoMemoryAlpha,
-} from "./migrate-memory.ts";
 
 export const MIGRATE_USAGE =
   "Usage: fleetctl migrate starfleet-command --to <sector> [--dry-run] [--json] | migrate starfleet-command --copy --to <sector> [--dry-run] | migrate memory-alpha --to <sector> [--dry-run] [--json] | migrate memory-alpha --check-sources [--approve] [--json] | migrate --undo | migrate --finish [--yes]";

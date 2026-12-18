@@ -12,8 +12,8 @@ import {
 import { reportFiler } from "./memory-filing.ts";
 import {
   rebuildTaskMap,
-  TeardownError,
   type TaskRow,
+  TeardownError,
   teardownTask,
 } from "./teardown.ts";
 

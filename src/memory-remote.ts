@@ -16,17 +16,23 @@ import {
   existsSync,
   mkdirSync,
   openSync,
-  statSync,
-  unlinkSync,
-  writeSync,
   readFileSync,
   renameSync,
+  statSync,
+  unlinkSync,
   writeFileSync,
+  writeSync,
 } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { connect, createServer } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
+import {
+  type FleetSettings,
+  getFleetHome,
+  readFleetSettings,
+  writeFleetSettings,
+} from "./fleet-home.ts";
 import { withLedgerLock } from "./ledger.ts";
 import {
   HUB_PORT,
@@ -35,12 +41,6 @@ import {
   type MemoryOptions,
   readRecord,
 } from "./memory-alpha.ts";
-import {
-  type FleetSettings,
-  getFleetHome,
-  readFleetSettings,
-  writeFleetSettings,
-} from "./fleet-home.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { readSecret, type SecretBackend } from "./secret-store.ts";
 
