@@ -1128,6 +1128,50 @@ export async function say(slug, to, text, task, timeout, from, thread) {
   forgetReads(); storeChanged();
   return r;
 }
+// The First Mate conversation kept in the ledger (task P10.SS1.SH1.T132). A line the owner typed into a First Mate's
+// terminal from the chat, and the answer read back from there, were kept only in this window's memory (LOCAL_CHAT):
+// a restart of the window erased them and no other machine ever saw them. Each is now also written to the project's
+// ledger (`fleetctl say ... --delivered terminal`: the watcher does not type it into the terminal a second time), so
+// every machine's chat reads it. A ledger line is one line of at most 500 characters (src/report.ts MAX_LINE): a
+// longer answer is written as several lines of one thread, cut between words; its line breaks become spaces.
+export const CHAT_LINE_MAX = 480;
+export function chatChunks(text, max = CHAT_LINE_MAX) {
+  const flat = String(text ?? "").replace(/\s+/g, " ").trim();
+  const out = [];
+  let rest = flat;
+  while (rest.length > max) {
+    let cut = rest.lastIndexOf(" ", max);
+    if (cut < max / 2) cut = max;
+    out.push(rest.slice(0, cut).trim());
+    rest = rest.slice(cut).trim();
+  }
+  if (rest) out.push(rest);
+  return out;
+}
+// Writes one First Mate conversation line in the spacedock `slug`: { ok, ids (short ids, as `say` prints them), err }.
+export async function recordChatLine(slug, from, to, text) {
+  const parts = chatChunks(text);
+  if (!slug || !parts.length) return { ok: false, ids: [], err: "nothing to record" };
+  const sd = cachedSpacedock(slug);
+  const fleet = sd?.fleet ?? parseSpacedockSlug(slug).fleet;
+  const prefix = isLocalFleet(fleet) ? [] : ["--fleet", String(fleet)];
+  const ids = [];
+  let thread;
+  for (const part of parts) {
+    const r = await runFleetctlNow([...prefix, "say", String(to), part], { from, thread, delivered: "terminal", root: sd?.path || undefined }, URGENT_TIMEOUT, undefined, true);
+    if (!r?.ok) return { ok: false, ids, err: r?.err || "fleetctl say failed" };
+    const m = /said ([0-9a-f]+) in thread ([0-9a-f]+)/.exec(String(r.out ?? ""));
+    if (m) { ids.push(m[1]); thread ??= m[2]; }
+  }
+  forgetReads(); storeChanged();
+  return { ok: true, ids, err: null };
+}
+// The window's own lines that the ledger does not hold yet: a recorded line goes once the ledger read has its ids.
+export function unrecordedLocal(local, events) {
+  const have = arr(events).map((e) => String(e?.id ?? ""));
+  const held = (id) => have.some((x) => x.startsWith(id));
+  return arr(local).filter((l) => !(Array.isArray(l.ids) && l.ids.length && l.ids.every(held)));
+}
 // A line the owner sent in the team chat is drawn at once, in the frame of the press, and kept on the screen until
 // the ledger read shows it (task P4.SS1.SH1.T2: it showed only once `fleetctl say` had queued for a slot and a new
 // snapshot of the spacedock had been read, many seconds later, or for another machine's spacedock its next snapshot).
@@ -2500,6 +2544,36 @@ export function mapLedgerEvent(rec) {
 }
 export const mapLedgerEvents = (records) => arr(records).map(mapLedgerEvent).filter(Boolean);
 
+// A ledger read by the app (task P10.SS1.SH1.T132): its text when it is surely the whole file, else null. The app's
+// readTextFile reads at most 1 MiB and its fs reads only inside the home folder, so a ledger over 1 MiB outside it
+// (every PC spacedock is on W:) came back cut, the newest records missing, or not at all, and the chat showed none
+// of the First Mate's lines although the ledger held all of them. A text near the limit is not trusted.
+export const APP_READ_LIMIT = 1024 * 1024;
+const TRUST_BELOW = APP_READ_LIMIT - 64 * 1024;
+/** `screen events` for a ledger the app cannot read whole: the last this many records, every message whole. */
+export const LEDGER_TAIL = 2000;
+const LEDGER_OLDER_DAYS = 31;
+export function utf8Bytes(s) {
+  let n = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x80) n += 1;
+    else if (c < 0x800) n += 2;
+    else if (c >= 0xd800 && c <= 0xdbff) { n += 4; i++; }
+    else n += 3;
+  }
+  return n;
+}
+export async function readLedgerWhole(path) {
+  if (keptFolder(path)) return readKept(path).catch(() => null); // herdr-core's file read has no 1 MiB limit
+  const t = await readTextFile(path).catch(() => undefined);
+  // Refused: the app's errors read "... exceeds 1 MiB" (its binary's strings); or out of reach.
+  if (t === undefined) return null;
+  // null is "absent" in the app's contract: a copy with no ledger yet (just commissioned) has no records.
+  if (t === null) return "";
+  if (t !== "" && !/\n\s*$/.test(t.slice(-4))) return null;
+  return utf8Bytes(t) < TRUST_BELOW ? t : null;
+}
 // `brief`: also another machine's older records that came as a time and a kind only (bug B19): the Dashboard
 // counts them a day, as that machine counts them from its whole ledger; no list shows them.
 export async function loadEvents(slug, { brief = false } = {}) {
@@ -2508,7 +2582,14 @@ export async function loadEvents(slug, { brief = false } = {}) {
   if (isHerdrSlug(slug)) return [...arr(LOCAL_CHAT[slug])];
   const sd = cachedSpacedock(slug);
   if (!sd || !sd.path) return [];
-  if (isLocalFleet(sd.fleet)) return mapLedgerEvents(jsonl(await readBig(`${slash(sd.path)}/.fleet/ledger/events.jsonl`)));
+  if (isLocalFleet(sd.fleet)) {
+    const whole = await readLedgerWhole(`${slash(sd.path)}/.fleet/ledger/events.jsonl`);
+    if (whole !== null) return mapLedgerEvents(jsonl(whole));
+    // Not read whole (task P10.SS1.SH1.T132): fleetctl reads it, every message whole, as for another machine's copy.
+    const r = await fleetctlFor(sd.fleet, ["screen", "events", "--limit", String(LEDGER_TAIL), "--older-days", String(LEDGER_OLDER_DAYS)], { json: true, root: sd.path }, 60000).catch(() => null);
+    const all = r?.ok && Array.isArray(r.json) ? mapLedgerEvents(r.json) : [];
+    return brief ? all : all.filter((e) => !e.brief);
+  }
   // A spacedock of another fleet: its snapshot carries the last ledger records (plan task 157).
   const S = await spacedockData(sd);
   const all = Array.isArray(S?.events) ? mapLedgerEvents(S.events) : [];
@@ -2549,7 +2630,10 @@ export function sentLineState(e, now = Date.now(), busy = true) {
     const held = e.wait === "queued" || now - new Date(e.ts).getTime() > 3000;
     return { kind: "waiting", text: held ? "Waiting · queued for the First Mate's turn" : "Sending…" };
   }
-  if (e?.delivered) return { kind: "delivered", text: e.queued && busy ? "Delivered · in its queue until the step it is on ends" : "Delivered" };
+  if (e?.delivered) {
+    const said = e.queued && busy ? "Delivered · in its queue until the step it is on ends" : "Delivered";
+    return { kind: "delivered", text: e.unkept ? `${said} · ${e.unkept}` : said };
+  }
   return null;
 }
 // What was sent from here under `key` this session (a Herdr space's slug, or "fm:<name>" for a First Mate).
