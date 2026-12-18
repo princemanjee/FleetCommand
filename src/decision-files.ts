@@ -503,7 +503,15 @@ function planChanges(root: string): string[] {
     const out = new Map<string, string>();
     try {
       const v = JSON.parse(stripBom(text ?? "")) as { items?: PlanItem[] };
-      for (const i of v.items ?? []) out.set(i.id, JSON.stringify(i));
+      for (const i of v.items ?? []) {
+        // An Epic, Feature or Sprint whose status only follows its Tasks is not a change of its own (T123).
+        if (i.level === "task" || i.level === "item")
+          out.set(i.id, JSON.stringify(i));
+        else {
+          const { status: _s, started: _t, completed: _c, ...rest } = i;
+          out.set(i.id, JSON.stringify(rest));
+        }
+      }
     } catch {
       // no plan there
     }
