@@ -37,6 +37,7 @@ import {
 import { fsIsFile, joinPath, type Platform, resolveProgram } from "./paths.ts";
 import {
   coreHostResolver,
+  coreExec,
   type ProbeDeps,
   probeAll,
   runProviderCommand,
@@ -44,6 +45,11 @@ import {
 import { type SectorCommandOptions, withClient } from "./sector.ts";
 import { localSectorName } from "./sector-names.ts";
 import { syncRoutes } from "./route-sync.ts";
+import {
+  coreMachineHosts,
+  type DiscoverDeps,
+  discoverLocalModels,
+} from "./local-discovery.ts";
 import { applyShields, recordBudgetRefusal } from "./shield.ts";
 import { FIRST_MATE_ROUTE, heldShipsOf } from "./route-hold.ts";
 import { heldCommandersOf } from "./quota-continue.ts";
@@ -351,6 +357,8 @@ export interface RouteCommandOptions extends SectorCommandOptions {
   secrets?: SecretOptions;
   /** Where the service's own data folder is, when it is not found by `detect`. */
   dataDir?: string;
+  /** Test hooks for `route sync`'s local model discovery. */
+  discover?: DiscoverDeps;
 }
 
 /** One short connection to the core; the caller's function gets a client. */
@@ -988,6 +996,22 @@ async function runSync(f: Flags, o: RouteCommandOptions): Promise<number> {
     fetch: o.fetch,
     home: o.home,
     env: o.env,
+    // Local model servers on the Mac (and the ROG), never the PC (P18.SS3.SH1.T1).
+    discover: () =>
+      discoverLocalModels(
+        { home: o.home },
+        {
+          exec: coreExec({
+            connect: o.connect,
+            connectOptions: o.connectOptions,
+          }),
+          machines: coreMachineHosts({
+            connect: o.connect,
+            connectOptions: o.connectOptions,
+          }),
+          ...o.discover,
+        },
+      ),
   });
   if (f.json) o.out(JSON.stringify(r));
   else {
@@ -995,6 +1019,14 @@ async function runSync(f: Flags, o: RouteCommandOptions): Promise<number> {
       o.out(
         `${r.applied ? "" : "would "}${c.action} ${c.kind} ${c.name} (${c.detail})`,
       );
+    for (const l of r.local ?? [])
+      o.out(
+        `local ${l.kind} on ${l.sector} (${l.server}): ${l.needsKey === true ? "models not listed" : l.models.join(", ")}; ${l.state} as ${l.prefix}/<model>${l.note === undefined ? "" : ` (${l.note})`}`,
+      );
+    if (r.local !== undefined && r.local.length === 0)
+      o.out("local: no model server answers on the Mac or the ROG");
+    for (const s of r.notProbed ?? [])
+      o.out(`not probed: ${s.sector} (${s.why})`);
     // A problem means the run failed; it does not also report `no changes` (B24r).
     if (r.changes.length === 0 && r.problems.length === 0) o.out("no changes");
     for (const p of r.problems) o.err(p);

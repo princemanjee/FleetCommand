@@ -293,6 +293,7 @@ export function openHcSession(opts: HcSessionOptions = {}): HcStreamSession {
     request: rpc.request,
     onNotification: rpc.onNotification,
     onClose: rpc.onClose,
+    fresh: async () => openHcSession(opts),
     close,
   };
 }
@@ -397,6 +398,7 @@ export function openSocketSession(
         request: rpc.request,
         onNotification: rpc.onNotification,
         onClose: rpc.onClose,
+        fresh: () => openSocketSession(path, { timeoutMs }),
         close: () => {
           if (closed) return;
           closed = true;
@@ -435,17 +437,27 @@ export async function connectHc(
 ): Promise<HcStreamSession> {
   const endpoint = resolveEndpoint(opts);
   const timeoutMs = opts.timeoutMs ?? 10_000;
+  // Each session reconnects through this same function, so a fresh connection takes the same
+  // route and fallback as the first.
+  const withFresh = (session: HcStreamSession): HcStreamSession => ({
+    ...session,
+    fresh: () => connectHc(opts),
+  });
   try {
-    return await (opts.openSocket ?? openSocketSession)(endpoint.path, {
-      timeoutMs,
-    });
+    return withFresh(
+      await (opts.openSocket ?? openSocketSession)(endpoint.path, {
+        timeoutMs,
+      }),
+    );
   } catch (e) {
     if (!(e instanceof HcSocketUnusableError)) throw e;
     // The socket exists but could not be used; `hc connect` may still reach it.
-    return openHcSession({
-      timeoutMs,
-      ...opts.hc,
-      env: { ...endpoint.env, ...opts.hc?.env },
-    });
+    return withFresh(
+      await openHcSession({
+        timeoutMs,
+        ...opts.hc,
+        env: { ...endpoint.env, ...opts.hc?.env },
+      }),
+    );
   }
 }
