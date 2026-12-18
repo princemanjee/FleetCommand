@@ -968,9 +968,9 @@ Auto-approve (the owner's standing order of 7 Dec) runs inside fleetctl, not in 
 
 ### A worker's needs-decision report is a decision (task P10.SS1.SH1.T121)
 
-On 18 Dec a worker in PRMLLMLibrary sent twelve `fleetctl report needs-decision` lines with options and keys, and none reached the Decisions page: the report went into the ledger only, `fleetctl hold sync` wrote 0 files and `hold list` said no open holds, so the First Mate held all twelve by hand. `src/reported-decisions.ts` closes that gap.
+On 18 Dec a worker in PRMLLMLibrary sent twelve `fleetctl report needs-decision` lines with options and keys, and none reached the Decisions page: the report went into the ledger only, `fleetctl hold sync` wrote 0 files and `hold list` said no open holds, so the supervisor held all twelve by hand. `src/reported-decisions.ts` closes that gap.
 
-- `fleetctl report needs-decision` with options holds the decision on the berth's Task at once, the way `fleetctl hold` does: the hold is added to the plan and its file written in `.fleet-decisions/` on the machine whose ledger has the report. The report prints `held <id>`.
+- `fleetctl report needs-decision` with options holds the decision on the agent's own Task at once, the way `fleetctl hold` does: the hold is added to the plan and its file written in `.fleet-decisions/` on the machine whose ledger has the report. The report prints `held <id>`.
 - `fleetctl hold sync` and `fleetctl bearings` (which the page reads) hold every such report already in the ledger. `hold sync` counts them in its `files written` and lists them as `held from workers' reports`.
 - One report is held once. The hold's `source` is `report:<berth>#<key>` (`report:<record id>` with no key), and a decision already held by hand on the same Task with the same question is not held again. A report whose Task is not in the plan, is not a Task or is done is left alone. A key asked again after it closed is a new decision.
 - The report and its decision close together. Answering the decision (the page, `hold answer`, `answer`) appends the `resolved` record for its key to the ledger, line `answered on the Decisions page: <option>`. A worker's own `fleetctl report resolved --key <key>` closes the decision with the worker's words, prefixed `closed by the worker's resolved report:`.
