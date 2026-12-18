@@ -197,6 +197,13 @@ try {
   // The first fleet-wide read with every snapshot, through the other machine's core, takes a while in a new window.
   await sleep(Number(flag("wait") ?? "60") * 1000);
   shot("1-main-chat-open");
+  // Task P10.SS1.SH1.T137: full width from the command palette, before any agent box is picked, draws at once.
+  run(["do", "fleet-view.chat-full"]);
+  await sleep(3000);
+  shot("1b-main-chat-full-from-palette");
+  run(["do", "fleet-view.chat-full"]);
+  await sleep(3000);
+  shot("1c-main-chat-restored");
   run(["do", `fleet-view.chat-pick:${agent}`]);
   await sleep(4000);
   shot("2-agent-box-open");
