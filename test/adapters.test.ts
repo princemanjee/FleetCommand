@@ -171,7 +171,14 @@ const PROMPT =
  * draws, and the first `lostDowns` presses of `down` do nothing. Enter on "No, exit" ends
  * the program; on "Yes" it starts it.
  */
-function trustMenu(o: { redrawAt?: number; lostDowns?: number } = {}) {
+function trustMenu(
+  o: {
+    redrawAt?: number;
+    lostDowns?: number;
+    prompt?: string;
+    yes?: string;
+  } = {},
+) {
   let t = 0;
   let choice = 0;
   let redrawn = false;
@@ -186,9 +193,9 @@ function trustMenu(o: { redrawAt?: number; lostDowns?: number } = {}) {
   };
   const screen = (): string =>
     [
-      PROMPT,
+      o.prompt ?? PROMPT,
       ` ${choice === 0 ? "❯" : " "} No, exit`,
-      ` ${choice === 1 ? "❯" : " "} Yes, I trust this folder`,
+      ` ${choice === 1 ? "❯" : " "} ${o.yes ?? "Yes, I trust this folder"}`,
     ].join("\n");
   const client = {
     // biome-ignore lint/suspicious/noExplicitAny: a test double for the generic client
@@ -262,6 +269,24 @@ describe("the folder-trust menu", () => {
     expect(r.answered).toEqual([
       "Is this a project you created or one you trust",
     ]);
+  });
+
+  test("Claude Code 2.1.353's wording, folder and repository, is answered Yes the same way", async () => {
+    for (const [prompt, yes] of [
+      ["Trust this folder?", "Yes, I trust this folder"],
+      ["Trust this repository?", "Yes, I trust this repository"],
+    ] as const) {
+      const m = trustMenu({ prompt, yes });
+      const r = await launchAgent(
+        m.client,
+        findShipClass("claude-code"),
+        {},
+        m.deps,
+      );
+      expect(m.keys.map((k) => k.key)).toEqual(["down", "enter"]);
+      expect(m.outcome()).toBe("accepted");
+      expect(r.answered).toEqual([prompt]);
+    }
   });
 
   test("a move the harness redrew away is made again, and Enter never lands on 'No, exit'", async () => {
