@@ -31,6 +31,7 @@ import {
   releaseUpgradeCommand,
 } from "./release-install.ts";
 import { installedUiDigest, memberBuildLines } from "./sector-builds.ts";
+import { strayCpuLines, type StrayCpuLine } from "./stray-cpu.ts";
 import { getVersion } from "./version.ts";
 import { runningWatcher, watcherPaths } from "./watcher.ts";
 import { FLEET_LAYOUTS, SWITCH_COMMAND, shownLayout } from "./window-layout.ts";
@@ -116,6 +117,11 @@ export interface EssentialsProbe {
   window?: () => { ok: boolean; line: string } | undefined;
   /** One line per fleet member on its build against this machine's. Information only. */
   members?: () => Promise<{ name: string; ok: boolean; line: string }[]>;
+  /**
+   * Stray CPU check (task P17.SS3.SH1.T2): one line per idle Sector with a process burning CPU,
+   * or whose CPU could not be read. Sectors with an active Task are not flagged. Information only.
+   */
+  strayCpu?: () => Promise<StrayCpuLine[]>;
 }
 
 export interface EssentialLine {
@@ -186,6 +192,16 @@ export function machineProbe(
           },
           env,
         );
+      } finally {
+        session.close();
+      }
+    },
+    strayCpu: async () => {
+      const session = await connectHc({ timeoutMs: 10_000 });
+      try {
+        const client = createHcClient(session);
+        await client.hello();
+        return await strayCpuLines(client, { env });
       } finally {
         session.close();
       }
@@ -389,6 +405,18 @@ export async function checkEssentials(
         name: "sectors",
         ok: false,
         line: `sectors: builds not checked, ${e instanceof Error ? e.message : String(e)}`,
+      });
+    }
+  }
+
+  if (core.running && probe.strayCpu !== undefined) {
+    try {
+      lines.push(...(await probe.strayCpu()));
+    } catch (e) {
+      lines.push({
+        name: "stray CPU",
+        ok: false,
+        line: `stray CPU not checked, ${e instanceof Error ? e.message : String(e)}`,
       });
     }
   }

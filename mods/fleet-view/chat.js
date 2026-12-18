@@ -14,10 +14,10 @@ import {
   measure, leadOf, mentionsOf, tourSizes, scrollY, listProjects, selectProject, view, say,
   isEngineProject, sendToAgent, logLocalChat, localChat, keepCenter, firstMateMessage, FIRST_MATE, liveFirstMate,
   screenContext, showFirstMate, noFirstMate, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
-  sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet,
+  sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, unrecordedLocal,
 } from "./lib.js";
 import * as fs from "./safefs.js";
-import { loadConversation, forgetConversation } from "./conversation.js";
+import { loadConversation, forgetConversation, conversationOf } from "./conversation.js";
 import { routeSlug } from "./onechat.js";
 import { stageFiles, stagePaste, deliverFiles, splitAttachments, withAttachments, thumbRel, fmtSize, MAX_FILES } from "./attachments.js";
 import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout } from "./toolbar.js";
@@ -387,7 +387,8 @@ export class Chat {
     const events = withSent(this.events, this.sent).events;
     if (this.fmTo) {
       const n = this.fmTo.name;
-      const mine = localChat(`fm:${n}`);
+      // Lines kept in the ledger (task P10.SS1.SH1.T132) show from there; the window's copy only until then.
+      const mine = unrecordedLocal(localChat(`fm:${n}`), events);
       // The owner's lines to the team are lines to the First Mate when it is who answers the team (no lead on the
       // roster, src/supervisor.ts teamAnswerer), so they are in this conversation, in order with its answers (task
       // P4.SS1.SH1.T2: on the PC the Fleet Admiral's team lines never showed here while its answers to them did).
@@ -466,16 +467,44 @@ export class Chat {
         line.delivered = new Date().toISOString();
         line.queued = queued;
         toast(`Sent to ${f.label}`, f.context, "success");
+        this.keepFirstMateLine(cx, line, "ty", FIRST_MATE, text);
         // Its answer comes back here too, read from its terminal when its turn is over (P1.SS2.SH1.T6).
         watchFirstMateReply(cx, f, f.context, (answer, cx) => {
           line.queued = false; // it answered, so the line has been read
-          logLocalChat(key, { from: f.name, to: "ty", text: answer, fm: true });
+          const said = logLocalChat(key, { from: f.name, to: "ty", text: answer, fm: true });
+          this.keepFirstMateLine(cx, said, FIRST_MATE, "admiral", answer);
           if (this.fmTo?.name === f.name) this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
           cx.notify();
         });
       }
       this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
       cx.notify();
+    });
+  }
+
+  // Where the First Mate conversation is kept (task P10.SS1.SH1.T132): the open project's plan-home copy, where the
+  // First Mate and every machine's chat read it; with no project open, FleetCommand's, the fleet's own project.
+  async firstMateSlug() {
+    const p = this.project;
+    if (p && !p.loose) return this.destSlug(FIRST_MATE);
+    const sds = (await listProjects().catch(() => [])).filter((sd) => !sd.loose && sd.path && String(sd.name).toLowerCase() === "fleetcommand");
+    const fc = sds.find((sd) => isLocalFleet(sd.fleet)) ?? sds[0];
+    if (!fc) return null;
+    return (await conversationOf(fc.slug).catch(() => null))?.send?.slug ?? fc.slug;
+  }
+  // Writes a First Mate conversation line to the ledger, so a restart or another machine still shows it. The line
+  // stays on screen from the window's copy until the ledger read holds its ids; a line that could not be written
+  // says so under it and stays in the window's copy.
+  keepFirstMateLine(cx, line, from, to, text) {
+    cx.spawn(async (cx) => {
+      const slug = await this.firstMateSlug();
+      if (!slug) { line.unkept = "Not kept in any project's history: no project is open and FleetCommand is not listed."; toast("First Mate line not kept", line.unkept, "error"); cx.notify(); return; }
+      const r = await recordChatLine(slug, from, to, text);
+      if (r.ok) line.ids = r.ids;
+      else { line.unkept = `Not kept in the history: ${r.err}`; toast("First Mate line not kept", r.err, "error"); }
+      forgetConversation();
+      cx.notify();
+      this.reload(cx);
     });
   }
 

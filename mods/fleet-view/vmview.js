@@ -9,7 +9,7 @@ import {
   splitRow, sideCol, lockOf, lockTip, openVm, loadMachines, loadLocks, vmHealth, clear, demo, setLocalAttach, toast,
   hp, loadProject, projectKind,
   agentMachine, machineChip, agentTags, tagChips, machineShort,
-  machineOnline, engineHas, isLocalFleet, machineAddress, isWatcher, isWatcherProject, } from "./lib.js";
+  machineOnline, machineDegraded, engineHas, isLocalFleet, machineAddress, isWatcher, isWatcherProject, } from "./lib.js";
 import { shared } from "herdr";
 import { moneyStrip } from "./spendview.js";
 import { spark, heatGrid, loadColor, legend } from "./charts.js";
@@ -252,7 +252,9 @@ const prefixOf = (name) => String(name).replace(/[-_]?\d+$/, "") || name;
 const HOT = 80;
 const STATUS = [
   ["all", "All", () => true],
-  ["online", "Online", (r) => r.on],
+  ["online", "Online", (r) => r.on && !r.degraded],
+  // Task P10.SS1.SH1.T131: a member whose upgrade failed or has not finished stays in the fleet, Degraded, not Offline.
+  ["degraded", "Degraded", (r) => Boolean(r.degraded)],
   ["offline", "Offline", (r) => r.on === false],
   ["hot", "High CPU", (r) => r.st?.ok && r.st.cpu >= HOT],
   ["locked", "Locked", (r) => Boolean(r.lock)],
@@ -279,7 +281,7 @@ export function machinesOverview(ws, t, cx) {
     // A spacedock lives on its fleet's machine: this fleet's on this machine, another fleet's on that Sector.
     const livesOn = (p) => p.machines.includes(m.name) || (!p.herdr && !p.fm && (m.here ? isLocalFleet(p.fleet) : p.fleet === m.name));
     const projects = (m.demoProjects ?? (ws.projects ?? []).filter((p) => !p.loose && livesOn(p)).map((p) => p.slug)).map((s) => bySlug.get(s) ?? { slug: s, name: s }).filter(Boolean);
-    return { m, st, on: machineOnline(m, stats), health: vmHealth(st), projects, lock: lockOf(m.name) };
+    return { m, st, on: machineOnline(m, stats), degraded: machineDegraded(m) ?? m.degraded ?? null, health: vmHealth(st, m), projects, lock: lockOf(m.name) };
   });
   const counts = Object.fromEntries(STATUS.map(([k, , f]) => [k, rows.filter(f).length]));
   const q = MS.q;
@@ -317,16 +319,16 @@ export function machinesOverview(ws, t, cx) {
   const header = h_flex().w_full().gap(T.sp.lg).items_baseline()
     .child(div().flex_none().text_size(T.text.xl).font_semibold().child("Machines"))
     .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.muted)
-      .child(`${rows.length} machines · ${online} online${counts.hot ? ` · ${counts.hot} high CPU` : ""}${offline ? ` · ${offline} offline` : ""}${counts.locked ? ` · ${counts.locked} locked` : ""}`))
+      .child(`${rows.length} machines · ${online} online${counts.hot ? ` · ${counts.hot} high CPU` : ""}${counts.degraded ? ` · ${counts.degraded} degraded` : ""}${offline ? ` · ${offline} offline` : ""}${counts.locked ? ` · ${counts.locked} locked` : ""}`))
     .when(engineHas("vm", "add"), (el) => el.child(button(t, "mp-mo-add", "Add Machine", () => openForm("vm-add", {}), { small: true, iconName: "plus" })));
 
   // Heat grid: every machine, grouped order, colored by CPU; offline = outlined red.
   const heatRows = G.flatMap(([, rs]) => rs).concat(rows.filter((r) => !shown.includes(r)));
   const cells = heatRows.map((r) => ({
     key: r.m.name,
-    color: !r.st ? t.raised : r.st.ok ? loadColor(r.st.cpu, t) : `${BAD}33`,
-    outline: r.st && !r.st.ok ? BAD : r.lock ? WARN : null,
-    tip: `${r.m.label ?? r.m.name} · ${r.st?.ok ? `CPU ${Math.round(r.st.cpu)}% · RAM ${Math.round(r.st.ram)}% · Disk ${Math.round(r.st.disk)}%` : r.st ? "Offline" : "Checking"}${r.lock ? " · locked" : ""}`,
+    color: r.degraded && !r.st?.ok ? `${WARN}55` : !r.st ? t.raised : r.st.ok ? loadColor(r.st.cpu, t) : `${BAD}33`,
+    outline: r.degraded ? WARN : r.st && !r.st.ok ? BAD : r.lock ? WARN : null,
+    tip: `${r.m.label ?? r.m.name} · ${r.degraded ? `Degraded: ${r.degraded}` : r.st?.ok ? `CPU ${Math.round(r.st.cpu)}% · RAM ${Math.round(r.st.ram)}% · Disk ${Math.round(r.st.disk)}%` : r.st ? "Offline" : "Checking"}${r.lock ? " · locked" : ""}`,
     onClick: () => openVm(r.m.name),
   }));
   const big = (label, value, color) => v_flex().flex_none().w(96).gap(T.sp.xxs)
@@ -381,8 +383,8 @@ export function machinesOverview(ws, t, cx) {
         .child(div().flex_none().max_w("60%").truncate().text_size(T.text.sm).font_medium().child(r.m.label ?? r.m.name))
         .child(machineChip(t, r.m.here ? null : r.m.name))
         .when(Boolean(r.m.here), (e) => e.child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(t.raised).border_1().border_color(t.border).text_size(T.text.xs).text_color(t.muted).child("this machine · you are here")))
-        .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child([r.m.host ?? "", r.m.here || !r.m.herdr ? "" : `core: ${r.m.state ?? "unknown"}`].filter(Boolean).join(" · "))))
-      .child(div().flex_none().w(84).truncate().text_size(T.text.xs).text_color(hl === "Online" ? t.muted : hc).child(hl))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(r.degraded ? WARN : t.dim).child(r.degraded ? `Degraded: ${r.degraded}` : [r.m.host ?? "", r.m.here || !r.m.herdr ? "" : `core: ${r.m.state ?? "unknown"}`].filter(Boolean).join(" · "))))
+      .child(div().id(`mp-mo-s-${r.m.name}`).flex_none().w(84).truncate().text_size(T.text.xs).text_color(hl === "Online" ? t.muted : hc).when(Boolean(r.degraded), (e) => e.tooltip(`Degraded: ${r.degraded}`)).child(hl))
       .child(usage(t, r.st?.ok ? r.st.cpu : NaN, 120))
       .when(showRam, (e) => e.child(usage(t, r.st?.ok ? r.st.ram : NaN, 120)))
       .when(showDisk, (e) => e.child(usage(t, r.st?.ok ? r.st.disk : NaN, 120)))

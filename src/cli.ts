@@ -46,6 +46,7 @@ import { runEventsCommand } from "./events-cli.ts";
 import { runFighterCommand } from "./fighter-cli.ts";
 import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
 import { runSyncCommand } from "./fleet-sync.ts";
+import { startSpread } from "./fleet-upgrade.ts";
 import { runWaitCommand } from "./fleet-wait.ts";
 import { extractFleetFlag, runFleetCommand, runInFleet } from "./fleets.ts";
 import { runPrCommand } from "./forge.ts";
@@ -61,8 +62,8 @@ import { runHqCommand } from "./hq.ts";
 import { runImportCommand } from "./import-firstmate.ts";
 import { runInboxCommand } from "./inbox.ts";
 import { makeIconHooks, runIconCommand } from "./insignia-cli.ts";
-import { runServicesCommand } from "./services-cli.ts";
 import { herdrHomeDir, runInstallCommand } from "./install.ts";
+import { realThrowawayReason } from "./install-scope.ts";
 import { runLandCommand } from "./land-cli.ts";
 import { LedgerError } from "./ledger.ts";
 import { runMailboxCommand } from "./mailbox.ts";
@@ -77,13 +78,12 @@ import { runPrListCommand } from "./pr-list.ts";
 import { runPrVerifyCommand } from "./pr-verify.ts";
 import { runProjectCommand, runSourceCommand } from "./project-cli.ts";
 import { coreMachines, setupLocalProvider } from "./providers.ts";
-import { REA_RUN_TIMEOUT } from "./rea-run.ts";
 import { makeReaHooks } from "./rea.ts";
+import { REA_RUN_TIMEOUT } from "./rea-run.ts";
 import { ReportError, report } from "./report.ts";
 import { runReportQuery } from "./report-cli.ts";
 import { runRosterCommand } from "./roster.ts";
 import { runRouteCommand } from "./route.ts";
-import { runSigninCommand } from "./signin.ts";
 import { runScreenCheck } from "./screen-check.ts";
 import {
   hcRemote,
@@ -101,13 +101,16 @@ import {
 import { runSecretCli } from "./secret-sync.ts";
 import { hereMachine, runExecCommand, runSectorCommand } from "./sector.ts";
 import { selfCommand } from "./self-command.ts";
+import { runServicesCommand } from "./services-cli.ts";
 import { runShipCommand } from "./ship-cli.ts";
 import { runShipsLogCommand } from "./ships-log.ts";
+import { runSigninCommand } from "./signin.ts";
 import { runSkillsLint } from "./skills-lint.ts";
 import { runSpendCommand } from "./spend.ts";
 import { runSpendPanelCommand } from "./spend-panel.ts";
 import { installFleetCa } from "./starfleet-tls.ts";
 import { runStatusCommand, writeStatusFile } from "./status.ts";
+import { runSupervisorCommand } from "./supervisor-log.ts";
 import { MEMORY_COMMANDS, runTeamMemoryCommand } from "./team-memory.ts";
 import { runTeardownCommand } from "./teardown-cli.ts";
 import { runTopologyCommand } from "./topology.ts";
@@ -147,7 +150,7 @@ export const HELP_LINES: readonly string[] = [
   "  consolidate, decide, decommission, dev, doctor, events, exec, fighter, fleet, gate, git, hc, hold,",
   "  hp, hq, icon, import, install, land, lint, mailbox, memory, migrate, orchestrator, owner, plan, pr,",
   "  recall, reject, remember, route, run, sandbox, say, screen, search, secret, sector, services, signin, source,",
-  "  spend, stats, sync, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch",
+  "  spend, stats, supervisor, sync, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch",
 ];
 
 const REPORT_USAGE = [
@@ -619,6 +622,8 @@ export function main(
     });
   if (args[0] === "status")
     return runStatusCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "supervisor")
+    return runSupervisorCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "shipslog")
     return runShipsLogCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "doctor")
@@ -803,6 +808,17 @@ export function main(
       icons: makeIconHooks(iconBase),
       rea: makeReaHooks(),
       window: windowSwitch,
+      // Task P10.SS1.SH1.T131: the rest of the fleet takes this build too.
+      spread: (program) =>
+        startSpread({
+          program,
+          env: process.env,
+          throwaway: () =>
+            realThrowawayReason(
+              process.platform as "win32" | "darwin" | "linux",
+              process.env,
+            ),
+        }),
     });
   if (args[0] === "icon") return runIconCommand(args.slice(1), iconBase);
   if (args[0] === "services")
@@ -868,9 +884,7 @@ if (import.meta.main) {
       try {
         // Task P10.SS1.SH1.T100: the login item belongs to the user account, not the home folder (launchd labels,
         // the Run key and the systemd user manager are per account), so a throwaway install leaves it alone.
-        const { realThrowawayReason, watcherLoginItemStep } = await import(
-          "./install-scope.ts"
-        );
+        const { watcherLoginItemStep } = await import("./install-scope.ts");
         const line = await watcherLoginItemStep({
           throwaway: () =>
             realThrowawayReason(

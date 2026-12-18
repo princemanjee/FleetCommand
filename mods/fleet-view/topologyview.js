@@ -59,7 +59,9 @@ export const countsLine = (c) => `${c.spacedocks} spacedocks · ${c.ships} ships
 export function topologyRows(fleets) {
   const rows = [];
   for (const f of arr(fleets)) {
-    rows.push({ kind: "fleet", depth: 0, key: `f:${f.name}`, text: fleetLabel(f.name), ok: f.reachable, note: f.reachable ? countsLine(f.counts) : `not reachable: ${f.reason ?? "no answer"}` });
+    // Task P10.SS1.SH1.T131: a degraded member (its upgrade failed or has not finished) stays in the tree, marked with why.
+    const degraded = typeof f.degraded === "string" && f.degraded ? f.degraded : null;
+    rows.push({ kind: "fleet", depth: 0, key: `f:${f.name}`, text: fleetLabel(f.name), ok: f.reachable || Boolean(degraded), degraded, note: degraded ? `Degraded: ${degraded}${f.reachable ? ` · ${countsLine(f.counts)}` : ""}` : f.reachable ? countsLine(f.counts) : `not reachable: ${f.reason ?? "no answer"}` });
     // The Orchestrator, at the top of the chain of command, heads the fleet it runs in (decision D18).
     if (f.reachable && f.orchestrator) {
       const o = f.orchestrator;
@@ -138,7 +140,7 @@ export function topologyView(ws, t, cx) {
     if (r.kind === "agent") {
       row.child(div().flex_none().w(8).h(8).rounded_full().bg(r.color));
     } else if (r.kind === "fleet") {
-      row.child(div().flex_none().w(8).h(8).rounded_full().bg(r.ok ? OK : BAD));
+      row.child(div().flex_none().w(8).h(8).rounded_full().bg(r.degraded ? WARN : r.ok ? OK : BAD));
     } else if (r.kind === "ship" && r.verify) {
       row.child(div().flex_none().w(8).h(8).rounded_full().bg(r.verify.color));
     }
@@ -164,7 +166,7 @@ export function topologyView(ws, t, cx) {
           .child(r.verify.label),
       );
     }
-    if (r.note) row.child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(r.kind === "fleet" && !r.ok ? BAD : r.stray ? WARN : t.dim).child(r.note));
+    if (r.note) row.child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(r.kind === "fleet" && r.degraded ? WARN : r.kind === "fleet" && !r.ok ? BAD : r.stray ? WARN : t.dim).child(r.note));
     if (r.kind === "agent") {
       row.cursor_pointer().hover((s) => s.opacity(0.8)).on_click((_e, cx2) => {
         try { openTopologyAgent(r); } catch (_e) { toast("Fleet topology", `Could not open ${r.address}`, "error"); }

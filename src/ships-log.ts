@@ -1,8 +1,10 @@
 // `fleetctl shipslog [--json]` and `fleetctl shipslog send <to> <text>`: the Ship's Log, one
-// place where the conversation between agents can be read and answered by the Fleet Admiral
-// (the owner). It reads what is already recorded and adds nothing of its own: `message.say`
-// (agent to agent, and the owner's words), `ship.report` and `ship.status` (a report climbing to
-// the officer above), and the steering inbox files (orders down). The agents are arranged by the
+// place where the conversation between agents and the supervisor log can be read and answered by
+// the Fleet Admiral (the owner). It reads what is already recorded and adds nothing of its own:
+// `message.say` (agent to agent, and the owner's words), `ship.report` and `ship.status` (a report
+// climbing to the officer above), the steering inbox files (orders down), and `supervisor.*`
+// records (the First Mate's notes and the plain-code watcher supervisor's actions, shown as First
+// Mate lines beside the conversation; ADR 0004, decision D3). The agents are arranged by the
 // ranks that exist today: Fleet Admiral > First Mate > Captain (only a Ship that has one) >
 // Commander (one per Task) > Fighter (one per work item). A rank with nobody in it is left out.
 // The chain-of-command redesign (docs/design/chain-of-command.md) is not approved, so no agent
@@ -33,6 +35,15 @@ import {
 } from "./mailbox.ts";
 import type { Platform } from "./paths.ts";
 import { findSpacedockRoot, PlanError } from "./plan-store.ts";
+import {
+  SUPERVISOR_GAVE_UP_KIND,
+  SUPERVISOR_LEASE_KIND,
+  SUPERVISOR_LIMIT_HOLD_KIND,
+  SUPERVISOR_NUDGE_KIND,
+  SUPERVISOR_RESTART_KIND,
+  SUPERVISOR_STUCK_KIND,
+} from "./supervisor.ts";
+import { SUPERVISOR_NOTE_KINDS } from "./supervisor-log.ts";
 
 export const FIRST_MATE = "first-mate";
 
@@ -80,8 +91,8 @@ export function agentRank(raw: string): Rank {
 export interface LogEntry {
   id: string;
   ts: string;
-  /** What kind of line: a message between agents, a report up, a status of a Ship, an order. */
-  kind: "say" | "report" | "status" | "order";
+  /** What kind of line: a message between agents, a report up, a status of a Ship, an order, or a supervisor log line. */
+  kind: "say" | "report" | "status" | "order" | "supervisor";
   from: string;
   to: string;
   text: string;
@@ -89,6 +100,18 @@ export interface LogEntry {
   state?: string;
   /** For an order: true once the agent acknowledged it. */
   handled?: boolean;
+  /** For a supervisor line: the action verb (`checked`, `nudged`, `retried`, `left_for_owner`, `skipped`, `restart`, `nudge`, `gave_up`, `stuck`, `limit_hold`, `lease`). */
+  action?: string;
+  /** For a supervisor line: the task id, when one applies. */
+  task?: string;
+  /** For a supervisor line: why the supervisor acted (or skipped / left for the owner). */
+  why?: string;
+  /** For a supervisor line: what was sent to the agent, when present. */
+  sent?: string;
+  /** For a supervisor line: the lesson/rule id applied, when present. */
+  rule?: string;
+  /** For a supervisor line: whether the First Mate or the plain-code watcher supervisor wrote it. */
+  source?: "first-mate" | "watcher";
 }
 
 export interface RankNode {
@@ -121,6 +144,165 @@ const shipOf = (task: string): string => task.split(".").slice(0, -1).join(".");
 
 function str(v: unknown): string | undefined {
   return typeof v === "string" && v !== "" ? v : undefined;
+}
+
+function formatSupervisorText(
+  why: string,
+  sent?: string,
+  rule?: string,
+): string {
+  let text = why;
+  if (sent !== undefined) text += ` — sent: "${sent}"`;
+  if (rule !== undefined) text += ` (rule ${rule})`;
+  return text;
+}
+
+/** Turn a `supervisor.*` ledger record (First Mate note or watcher supervisor action) into a Ship's Log entry. */
+function supervisorEntryFromLedger(r: LedgerRecord): LogEntry | null {
+  const d = r.data ?? {};
+  if (SUPERVISOR_NOTE_KINDS.has(r.kind)) {
+    const task = str(d.task);
+    const why = str(d.why);
+    if (task === undefined || why === undefined) return null;
+    const to = nameOf(task);
+    const sent = str(d.sent);
+    const rule = str(d.rule);
+    const action = r.kind.slice("supervisor.".length);
+    return {
+      id: r.id,
+      ts: r.ts,
+      kind: "supervisor",
+      from: FIRST_MATE,
+      to,
+      text: formatSupervisorText(why, sent, rule),
+      action,
+      task: to,
+      why,
+      ...(sent === undefined ? {} : { sent }),
+      ...(rule === undefined ? {} : { rule }),
+      source: "first-mate",
+    };
+  }
+  const actorName = r.actor === undefined ? undefined : nameOf(r.actor);
+  const rawTasks = Array.isArray(d.tasks)
+    ? d.tasks.filter((x): x is string => typeof x === "string" && x !== "")
+    : [];
+  const rawTask = str(d.task) ?? rawTasks[0];
+  const task = rawTask === undefined ? undefined : nameOf(rawTask);
+  const to =
+    actorName !== undefined && actorName !== FIRST_MATE ? actorName : task;
+  if (to === undefined) return null;
+
+  let action: string;
+  let why: string;
+  let sent: string | undefined;
+
+  if (r.kind === SUPERVISOR_NUDGE_KIND) {
+    action = "nudge";
+    const subKind = str(d.kind);
+    if (subKind === "unblocked") {
+      why = task !== undefined ? `${task} is unblocked` : "task is unblocked";
+    } else if (subKind === "new_task") {
+      why =
+        rawTasks.length > 0
+          ? `new task ${rawTasks.join(", ")}`
+          : "new task assigned";
+    } else if (subKind === "ready_work") {
+      why =
+        rawTasks.length > 0
+          ? `idle with ready work ${rawTasks.join(", ")}`
+          : "idle with ready work";
+    } else if (subKind === "owner_nudge") {
+      why =
+        task !== undefined
+          ? `task update on ${task}`
+          : "task update from owner";
+      sent = str(d.text);
+    } else if (subKind === "chat_nudge") {
+      const chatWhy = str(d.why);
+      why =
+        chatWhy !== undefined ? `${chatWhy} chat message` : "new chat message";
+    } else {
+      why = str(d.why) ?? subKind ?? "nudged agent";
+    }
+  } else if (r.kind === SUPERVISOR_RESTART_KIND) {
+    action = "restart";
+    const rawReason = str(d.reason);
+    const reasonLabel =
+      rawReason === "human-message"
+        ? "unanswered human message"
+        : rawReason === "open-tasks"
+          ? "open tasks"
+          : (rawReason ?? "stopped agent");
+    const attempt = typeof d.attempt === "number" ? d.attempt : undefined;
+    const maxRestarts =
+      typeof d.maxRestarts === "number" ? d.maxRestarts : undefined;
+    const attemptPart =
+      attempt !== undefined
+        ? maxRestarts !== undefined
+          ? ` (attempt ${attempt}/${maxRestarts})`
+          : ` (attempt ${attempt})`
+        : "";
+    why = `${reasonLabel}${attemptPart}`;
+  } else if (r.kind === SUPERVISOR_GAVE_UP_KIND) {
+    action = "gave_up";
+    const restarts = typeof d.restarts === "number" ? d.restarts : undefined;
+    why =
+      str(d.line) ??
+      (restarts !== undefined
+        ? `paused auto-restart after ${restarts} restarts`
+        : "paused auto-restart");
+  } else if (r.kind === SUPERVISOR_STUCK_KIND) {
+    action = "stuck";
+    const stage = str(d.stage);
+    const mins =
+      typeof d.quietMinutes === "number" ? d.quietMinutes : undefined;
+    why =
+      stage === "escalated"
+        ? (str(d.line) ??
+          (mins !== undefined
+            ? `escalated as stuck after ${mins} min quiet`
+            : "escalated as stuck"))
+        : mins !== undefined
+          ? `asked if stuck (${mins} min quiet)`
+          : "asked if stuck";
+  } else if (r.kind === SUPERVISOR_LIMIT_HOLD_KIND) {
+    action = "limit_hold";
+    const provider = str(d.provider);
+    const leftPct = typeof d.leftPct === "number" ? d.leftPct : undefined;
+    why =
+      str(d.line) ??
+      (provider !== undefined
+        ? `${provider} limit low${leftPct !== undefined ? ` (${leftPct}% left)` : ""}; auto-restart on hold`
+        : "provider limit low; auto-restart on hold");
+  } else if (r.kind === SUPERVISOR_LEASE_KIND) {
+    action = "lease";
+    const leaseAction = str(d.action);
+    why =
+      leaseAction === "released"
+        ? task !== undefined
+          ? `released expired claim on ${task}`
+          : "released expired claim"
+        : task !== undefined
+          ? `claim on ${task} expired`
+          : "expired claim";
+  } else {
+    return null;
+  }
+
+  return {
+    id: r.id,
+    ts: r.ts,
+    kind: "supervisor",
+    from: FIRST_MATE,
+    to,
+    text: formatSupervisorText(why, sent),
+    action,
+    ...(task === undefined ? {} : { task }),
+    why,
+    ...(sent === undefined ? {} : { sent }),
+    source: "watcher",
+  };
 }
 
 /** The log of one spacedock: every conversation line, oldest first, and the rank tree. */
@@ -205,6 +387,9 @@ export function readShipsLog(root: string, o: MailboxOptions = {}): ShipsLog {
         text: line,
         state: str(d.state),
       });
+    } else if (r.kind.startsWith("supervisor.")) {
+      const sup = supervisorEntryFromLedger(r);
+      if (sup !== null) push(sup);
     }
   }
   // Orders: the steering inbox, pending and handled. The owner's own replies are already a
@@ -351,14 +536,30 @@ export interface ShipsLogCommandOptions {
   core?: () => Promise<InboxCore>;
 }
 
+const SUPERVISOR_ACTION_VERB: Record<string, string> = {
+  checked: "checked",
+  nudged: "nudged",
+  retried: "retried",
+  left_for_owner: "left for owner",
+  skipped: "skipped",
+  restart: "restarted",
+  nudge: "nudged",
+  gave_up: "gave up on",
+  stuck: "flagged stuck",
+  limit_hold: "held on limit",
+  lease: "checked claim on",
+};
+
 function lineOf(e: LogEntry): string {
   const t = e.ts.slice(11, 16);
   const mark =
-    e.kind === "report" || e.kind === "status"
-      ? "reports"
-      : e.kind === "order"
-        ? "orders"
-        : "says";
+    e.kind === "supervisor"
+      ? (SUPERVISOR_ACTION_VERB[e.action ?? ""] ?? "noted")
+      : e.kind === "report" || e.kind === "status"
+        ? "reports"
+        : e.kind === "order"
+          ? "orders"
+          : "says";
   return `${t}  ${e.from} ${mark} ${e.to}: ${e.text}`;
 }
 

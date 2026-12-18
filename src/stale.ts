@@ -137,6 +137,8 @@ export async function scanStale(
     closed?: (spacedock: string, task: string | undefined) => boolean;
     /** Fleet home holding the spacedock registry (used to locate a Fighter's Commander inbox). */
     fleetHome?: string;
+    /** True for a terminal currently held for a usage limit: skipped without waking. */
+    held?: (address: string) => boolean;
   },
 ): Promise<string[]> {
   const now = o.now ?? Date.now();
@@ -165,6 +167,7 @@ export async function scanStale(
       (target !== undefined && o.closed?.(dockName, target))
     )
       continue; // done: not live, so its hash is dropped below
+    if (o.held?.(t.address)) continue; // held for a usage limit: wait for reset without waking
     live.add(t.address);
     let hash: string;
     try {

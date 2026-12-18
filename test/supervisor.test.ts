@@ -986,6 +986,49 @@ describe("watcher supervisor rules (unit)", () => {
     expect(a4).toHaveLength(0);
   });
 
+  test("a First Mate line the chat already typed into its terminal (say --delivered terminal) is kept, never nudged (P10.SS1.SH1.T132)", async () => {
+    const home = joinPath(PLAT, base, "u-chat-t132");
+    const repo = await makeSpacedock("kappa", home, []);
+    process.env.FLEET_HOME = home;
+    const tMate = makeTerminal({
+      address: "tm",
+      name: "first-mate",
+      labels: {
+        "fleet.role": "first-mate",
+        "herdr.space": "fleet-hq",
+        "herdr.tab": "first-mate",
+      },
+      status: { state: "idle" } as never,
+    });
+    const core = scriptedCore([tMate]);
+    const rt = createSupervisorRuntime(0);
+    const mirror = { mirrorDir: spacedockMirrorDir(repo, { fleetHome: home }) };
+    await say(repo, ADMIRAL, "first-mate", "seed", mirror);
+    expect(
+      await scanChatNudges(core.client, rt, { fleetHome: home, now: 1_000 }),
+    ).toHaveLength(0);
+    // Typed into its terminal by the chat, and its answer read back: no nudge for either.
+    await say(repo, "ty", "first-mate", "why are my messages gone?", {
+      ...mirror,
+      delivered: "terminal",
+    });
+    await say(repo, "first-mate", ADMIRAL, "Looking now.", {
+      ...mirror,
+      delivered: "terminal",
+    });
+    expect(
+      await scanChatNudges(core.client, rt, { fleetHome: home, now: 2_000 }),
+    ).toHaveLength(0);
+    expect(core.sent).toHaveLength(0);
+    // A line written in the ledger only still reaches it.
+    await say(repo, ADMIRAL, "first-mate", "are you there?", mirror);
+    const a = await scanChatNudges(core.client, rt, {
+      fleetHome: home,
+      now: 3_000,
+    });
+    expect(a.map((x) => x.agent)).toEqual(["first-mate"]);
+  });
+
   test("a team message with no roster lead goes to the First Mate: typed when idle or busy, a wake only when the type fails (P8.SS1.SH1.T34, T38)", async () => {
     const home = joinPath(PLAT, base, "u-chat-fm");
     const repo = await makeSpacedock("kappa", home, []);
