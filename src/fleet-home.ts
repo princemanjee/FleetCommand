@@ -198,6 +198,13 @@ export interface FleetSettings {
   plan_home_sector?: string;
   /** Memory Alpha's adopted archive, hub and names (`fleetctl memory`); see src/memory-alpha.ts. */
   memory_alpha?: Record<string, unknown>;
+  /** Hindsight service location and bank for fleet lessons (`fleetctl lesson`); see src/hindsight.ts. */
+  hindsight?: {
+    sector?: string;
+    address?: string;
+    bank?: string;
+    token_secret?: string;
+  };
   /** Tactical bridge colour palette setting (`fleetctl colors`, decision D11). */
   bridge_colors?: "none" | "nightdrive" | "lcars";
   /** The text editor the Editor page starts, e.g. "nvim" or "code -w"; unset = $VISUAL, $EDITOR, then what is installed. */
@@ -302,6 +309,29 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       ...(parsed.memory_alpha === undefined
         ? {}
         : { memory_alpha: parsed.memory_alpha }),
+      ...(parsed.hindsight &&
+      typeof parsed.hindsight === "object" &&
+      !Array.isArray(parsed.hindsight)
+        ? {
+            hindsight: {
+              ...(isSectorName(parsed.hindsight.sector)
+                ? { sector: parsed.hindsight.sector }
+                : {}),
+              ...(typeof parsed.hindsight.address === "string" &&
+              parsed.hindsight.address.trim() !== ""
+                ? { address: parsed.hindsight.address.trim() }
+                : {}),
+              ...(typeof parsed.hindsight.bank === "string" &&
+              parsed.hindsight.bank.trim() !== ""
+                ? { bank: parsed.hindsight.bank.trim() }
+                : {}),
+              ...(typeof parsed.hindsight.token_secret === "string" &&
+              parsed.hindsight.token_secret.trim() !== ""
+                ? { token_secret: parsed.hindsight.token_secret.trim() }
+                : {}),
+            },
+          }
+        : {}),
       ...(typeof parsed.editor === "string" && parsed.editor.trim() !== ""
         ? { editor: parsed.editor.trim() }
         : {}),
