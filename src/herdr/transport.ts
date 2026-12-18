@@ -18,7 +18,12 @@ import {
   type Platform,
   resolveProgram,
 } from "../paths.ts";
-import { HcError, HcRpcError, type HcTransport } from "./client.ts";
+import {
+  HcError,
+  HcRpcError,
+  HcTimeoutError,
+  type HcTransport,
+} from "./client.ts";
 import { resolveEndpoint } from "./endpoint.ts";
 
 export interface HcSessionOptions {
@@ -87,12 +92,23 @@ interface RpcMessage {
 export const REPLY_MARGIN_MS = 30_000;
 /** herdr-core's machine.exec ends its program after this many seconds when the request names none. */
 const EXEC_DEFAULT_SECONDS = 60;
+/**
+ * How long a terminal.send may take before its reply, in seconds (task P10.SS1.SH1.T140). The
+ * core pastes only once the screen has been quiet for a moment (it waits out a person's
+ * unfinished draft) and then watches a few seconds for the turn to start. A Claude Code just
+ * started on the PC keeps redrawing while its MCP servers connect: on 18 Dec its brief went in
+ * 12.6 s after the send, so the session's 10 s limit failed 5 dispatches of 7.
+ */
+export const SEND_DEFAULT_SECONDS = 60;
+/** herdr-core's own wait after a send with `wait` and no timeout (its config default). */
+const SEND_WAIT_DEFAULT_SECONDS = 180;
 
 /**
  * How long to wait for the reply to one request (bug B49). machine.exec answers only when its
  * program ends, and a request may name how long it may take (`timeout`, in seconds); such a
- * request waits that long plus a margin. Every other request waits the session's limit, and no
- * request waits less than that.
+ * request waits that long plus a margin. terminal.send waits SEND_DEFAULT_SECONDS plus the
+ * margin, or with `wait` its own timeout (else the core's 180 s) plus the margin. Every other
+ * request waits the session's limit, and no request waits less than that.
  */
 export function replyWaitMs(
   method: string,
@@ -100,12 +116,20 @@ export function replyWaitMs(
   sessionMs: number,
 ): number {
   const t = (params as { timeout?: unknown }).timeout;
+  const wait = (params as { wait?: unknown }).wait === true;
   const seconds =
-    typeof t === "number" && Number.isFinite(t) && t > 0
-      ? t
-      : method === "machine.exec"
-        ? EXEC_DEFAULT_SECONDS
-        : undefined;
+    method === "terminal.send"
+      ? SEND_DEFAULT_SECONDS +
+        (wait
+          ? typeof t === "number" && Number.isFinite(t) && t > 0
+            ? t
+            : SEND_WAIT_DEFAULT_SECONDS
+          : 0)
+      : typeof t === "number" && Number.isFinite(t) && t > 0
+        ? t
+        : method === "machine.exec"
+          ? EXEC_DEFAULT_SECONDS
+          : undefined;
   return seconds === undefined
     ? sessionMs
     : Math.max(sessionMs, seconds * 1000 + REPLY_MARGIN_MS);
@@ -183,7 +207,7 @@ function createRpc(
       const timer = setTimeout(() => {
         pending.delete(id);
         reject(
-          new HcError(
+          new HcTimeoutError(
             `timed out after ${waitMs} ms waiting for a reply to ${method}${where}`,
           ),
         );

@@ -19,7 +19,12 @@ import {
   sandboxedClassArgs,
 } from "./berth-sandbox.ts";
 import type { WindowsLaunchDeps } from "./berth-sandbox-windows.ts";
-import { type HcClient, HcError, HcRpcError } from "./herdr/client.ts";
+import {
+  type HcClient,
+  HcError,
+  HcRpcError,
+  HcTimeoutError,
+} from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import type { Terminal } from "./herdr/types.ts";
 import { joinPath, type Platform } from "./paths.ts";
@@ -875,7 +880,14 @@ export interface Launched {
   /** The terminal as the core reported it when the agent became idle. */
   terminal: Terminal;
   /** Whether the first message was sent, and whether the agent started on it. */
-  message?: { started: boolean | null; resubmitted?: true };
+  message?: {
+    started: boolean | null;
+    resubmitted?: true;
+    /** The send timed out but its turn started a moment later (task P10.SS1.SH1.T140). */
+    landedLate?: true;
+    /** The send timed out and never landed, so it was sent once more. */
+    resent?: true;
+  };
   /** Trust prompts that were answered while starting. */
   answered: string[];
 }
@@ -1205,8 +1217,20 @@ export async function launchAgent(
   if (opts.message !== undefined && cls.messageFlag !== undefined)
     launched.message = { started: true };
   else if (opts.message !== undefined) {
-    const sent = await ops.send(address, opts.message);
-    let started = sent.started ?? null;
+    const delivered = await sendFirstMessage(
+      client,
+      address,
+      opts.message,
+      terminal.turn ?? 0,
+      sleep,
+    );
+    if (delivered.landedLate || delivered.resent)
+      launched.message = {
+        started: delivered.started,
+        ...(delivered.landedLate ? { landedLate: true as const } : {}),
+        ...(delivered.resent ? { resent: true as const } : {}),
+      };
+    let started = delivered.started;
     // Codex 0.172 on Windows shows a long brief as "[Pasted Content N chars]" and the Enter
     // after the paste did not submit it: the Commander sat idle with its brief unsent (plan
     // task P8.SS1.SH1.T50). When no turn starts, press Enter once more, as a person would.
@@ -1224,14 +1248,60 @@ export async function launchAgent(
         await ops.keys(address, ["enter"]);
         if (await working()) {
           started = true;
-          launched.message = { started, resubmitted: true };
+          launched.message = {
+            ...launched.message,
+            started,
+            resubmitted: true,
+          };
           return launched;
         }
       }
     }
-    launched.message = { started };
+    launched.message = { ...launched.message, started };
   }
   return launched;
+}
+
+/** After a send that timed out: how often and how many times to look for its turn. */
+export const SEND_LAND_CHECK_MS = 1000;
+export const SEND_LAND_CHECKS = 10;
+
+/**
+ * Send the first message, once more if the first send timed out and never landed (task
+ * P10.SS1.SH1.T140). The core pastes only into a quiet screen, so a send into a program still
+ * drawing its start-up screen can outlast the reply limit while the core still holds it. Before
+ * sending again, look for the turn that send would start (the turn counter moved past `turn`, or
+ * the program is working): a brief that landed late is not pasted twice. A second timeout, or
+ * any other error, is thrown to the caller.
+ */
+export async function sendFirstMessage(
+  client: Pick<HcClient, "call">,
+  address: string,
+  message: string,
+  turn: number,
+  sleep: (ms: number) => Promise<void>,
+): Promise<{ started: boolean | null; landedLate?: true; resent?: true }> {
+  const ops = createTerminalOps(client);
+  try {
+    const sent = await ops.send(address, message);
+    return { started: sent.started ?? null };
+  } catch (e) {
+    if (!(e instanceof HcTimeoutError)) throw e;
+  }
+  for (let i = 0; i < SEND_LAND_CHECKS; i++) {
+    const t = await client.call("terminal.get", { terminal: address });
+    if ((t.turn ?? 0) > turn || agentState(t) === "working")
+      return { started: true, landedLate: true };
+    const state = agentState(t);
+    if (state === "exited" || state === "error")
+      throw new AdapterError(
+        state,
+        `the first message timed out and the program then ${state === "exited" ? "ended" : "reported an error"}`,
+      );
+    await sleep(SEND_LAND_CHECK_MS);
+  }
+  const again = await ops.send(address, message);
+  return { started: again.started ?? null, resent: true };
 }
 
 /** After a first message that started no turn: how often and how many times to look for one. */
