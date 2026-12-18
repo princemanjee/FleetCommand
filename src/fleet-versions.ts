@@ -396,6 +396,11 @@ export function alignCommand(
     return {
       reason: "installed by Homebrew, which cannot install a set version",
     };
+  if (program === "agy")
+    return {
+      reason:
+        "agy update installs only its newest version, not a set one; upgrade it by hand",
+    };
   if (pkg === undefined)
     return {
       reason: `no installer is known that takes a set version of ${program}; upgrade it by hand`,

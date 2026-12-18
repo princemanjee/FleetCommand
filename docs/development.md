@@ -493,6 +493,14 @@ A repository right after commission has no ledger records yet, so an empty mirro
 
 The check runs against throwaway commissioned repositories in a temporary directory — including the acceptance case, deleting `.fleet/ops.toml` by hand and restoring it with `--fix` — the same command in PowerShell and zsh: `bun test test/doctor.test.ts`.
 
+### Agent program versions on every machine (task P17.SS3.SH1.T1)
+
+`fleetctl doctor --fleet all [--json] [--mac <machine>]` reads the version of each agent class's program (`claude`, which Claude Code and Perplexity share, `codex`, `agy`, `opencode`, `gemini`) on every fleet machine this one reaches: itself (`local`), each machine its herdr-core holds, and each one reached through another machine, such as the Linux containers on the Mac's loopback (through that machine's `fleetctl exec --on <name>`). Each machine is asked in its own login shell with the usual install folders on PATH, or in PowerShell with the registry PATH on Windows, so a core started by the system still finds the programs. Nothing depends on the other machine's fleetctl being new; its `sector here --json` only says which system it runs. It prints one table per machine. The reference is the first machine that runs macOS (`--mac` names another): a program whose version differs from the Mac's is flagged `DRIFT: behind the Mac's <v>` or `DRIFT: ahead of the Mac's <v>`; a program the machine lacks is shown `not installed`, which is not drift. A machine that cannot be read is listed with why. The command exits 1 while any program differs from the Mac.
+
+`--align [--class <agent class>] [--sector <machine>] [--dry-run]` upgrades each program that is behind the Mac to the Mac's version, one at a time, with the installer that takes a set version for how it is installed there: `npm install -g <package>@<v>` for an npm install (`@anthropic-ai/claude-code`, `@openai/codex`, `opencode-ai`, `@google/gemini-cli`), else `claude install <v>` or `opencode upgrade <v>`. It then reads the version again; only a program that now answers the Mac's version counts as aligned. A program ahead of the Mac is never downgraded, a missing one is never installed, and one with no such installer (Antigravity's `agy update` takes only the newest; Homebrew takes no set version) is listed as not aligned with why. `--dry-run` prints the commands and runs none.
+
+The check is `bun test test/fleet-versions.test.ts`, over a stand-in fleet. The PC proof is in `.scratch/cloudroom-integration/proof-17-version-alignment.md`.
+
 `fleetctl decommission [path] [--force]` takes a repo out of service. It removes, and nothing else:
 
 - every isolated copy: the worktree with the Windows long-path fallback, and the git records of folders that are already gone (`git worktree prune`); the `fleet/cmd/<task>` branches stay, as `berth return --discard` keeps them;
