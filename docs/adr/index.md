@@ -12,3 +12,6 @@ Each record gives a decision about how FleetCommand is built, the reasons and wh
 - [How each Ship Class answers approvals, and the Berth is not an operating-system boundary](0002-ship-class-approvals-and-the-berth-boundary.md)
 - [A Sector is named by its herdr-core machine name, and the merge guard's Sectors are a list in the fleet settings](0003-sectors-past-two-machines.md)
 - [One supervisor: the First Mate takes in cloudroom's Director](0004-one-supervisor-first-mate-takes-the-director.md)
+- [Cloudroom's ideas are re-implemented on the owner's own resources, never run on its service](0005-cloudroom-ideas-on-the-owners-own-resources.md)
+- [A lost Commander is resumed through its agent program's native session; sleep and teleport build on it](0006-resume-through-the-native-session.md)
+- [The command guard is an accident net installed in every Berth, not a sandbox](0007-command-guard-is-an-accident-net.md)
