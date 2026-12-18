@@ -739,7 +739,7 @@ Open it with the Ship's Log icon.
 - **Fleet Admiral (all)** shows the whole log.
 - By default the log shows every spacedock across every reachable fleet. The **Fleet** picker narrows it to This fleet, another machine's fleet, or All fleets. The **Spacedock** picker narrows it to one spacedock, or **All spacedocks**.
 - The heading over the conversation says **Everything in the fleet** only when every fleet and spacedock is shown with no errors. Otherwise it names the fleet, spacedock or agent in view.
-- The right side shows the selected agent's lines, newest first: its reports up, its messages and its orders.
+- The right side shows the selected agent's lines, newest first: its reports up, its messages, its orders, and the supervisor log (every check, nudge, retry, hand-off and skip from the First Mate, alongside automatic restarts, nudges and give-ups from the watcher, each with its reason).
 - The **Reply** field sends to the selected agent. On the Fleet Admiral row it sends to whoever wrote to you last. FleetView sends it with `fleetctl shipslog send`, which also types it into the agent's terminal.
 
 ### On Windows (PC)

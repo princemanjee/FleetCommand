@@ -75,6 +75,7 @@ import { ADMIRAL, SAY_KIND } from "./mailbox.ts";
 import { waitsOnOpenReport } from "./outside-block.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { type Plan, type PlanItem, readPlan } from "./plan-store.ts";
+import { isCommanderQuotaHeld } from "./quota-continue.ts";
 import { type RosterAgent, readRoster } from "./roster.ts";
 import { lastStatus, taskHistory } from "./teardown.ts";
 import {
@@ -992,6 +993,7 @@ export async function runSupervisorPass(
       dockStatus[agent] = existingStatus;
 
       if (paused) continue;
+      if (isCommanderQuotaHeld(fleetHome, live.address) !== undefined) continue;
 
       // Cache terminal tail for handoff and stuck detection.
       try {
@@ -1758,6 +1760,10 @@ function collectPendingChatTargets(
         typeof r.data?.from === "string" ? r.data.from : (r.actor ?? "");
       const to = typeof r.data?.to === "string" ? r.data.to : "";
       const text = typeof r.data?.text === "string" ? r.data.text : "";
+      // Typed into the reader's terminal already (FleetView's First Mate conversation, task P10.SS1.SH1.T132):
+      // kept for the history, never nudged, or the First Mate would get the line twice.
+      if (typeof r.data?.delivered === "string" && r.data.delivered !== "")
+        continue;
       if (to !== "" && to !== "all") {
         if (to !== from && !HUMAN_SENDERS.has(to))
           who.set(to, { why: "direct", id: r.id, ts: r.ts });
