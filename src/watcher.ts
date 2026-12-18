@@ -477,7 +477,7 @@ async function deliverQueued(
 const homeOpt = (o: WatchOptions): { fleetHome?: string } =>
   o.fleetHome === undefined ? {} : { fleetHome: o.fleetHome };
 
-/** One screen scan for wedged Commanders; a core that cannot be reached is tried next time. */
+/** One screen scan for wedged Commanders and silent Fighters; a core that cannot be reached is tried next time. */
 async function scanScreens(
   wakes: ReturnType<typeof wakeQueuePaths>,
   tracker: StaleTracker,
@@ -492,8 +492,9 @@ async function scanScreens(
     const woken = await scanStale(client, tracker, wakes, {
       staleMs: o.staleMs ?? DEFAULT_STALE_MS,
       closed: (dock, task) => taskIsDone(dock, task, homeOpt(o)),
+      ...homeOpt(o),
     });
-    if (woken.length > 0) o.log?.(`stale Commander(s): ${woken.join(", ")}`);
+    if (woken.length > 0) o.log?.(`stale agent(s): ${woken.join(", ")}`);
   } catch (e) {
     o.log?.(`screen scan: ${e instanceof Error ? e.message : String(e)}`);
   } finally {
