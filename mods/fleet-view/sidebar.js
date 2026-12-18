@@ -19,7 +19,7 @@ import {
   listAllProjects, listProjects, loadProject, loadMachines, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
   liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
   measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, fleetAgents, mateFirst, isWatcher, isWatcherProject,
-  agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, } from "./lib.js";
+  agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, offWord, } from "./lib.js";
 import { projectCopies, inFlightCount, copyNote, sidebarProjectRight } from "./copies.js";
 import { openForm } from "./form.js";
 import { loadMailbox, publishCount } from "./mailbox.js";
@@ -401,7 +401,7 @@ export class Sidebar {
               key: `a:${p.slug}:${a.name}`, parent: agKey, level: 4, label: a.name, display: shortAgentName(a.name), sec, ref: { kind: "agent", slug: p.slug, name: a.name },
               icon: () => this.agentIcon(t, a.name, la, p.slug), exp: null, sel: onAgent && v.agent === a.name,
               open: () => { openAgentPage(p.slug, a.name, "projects"); showCenter("mp-view"); },
-              right: { dot: dotOf(la), lead: a.name === leadOf(p), mach: agentMachine(p, a, la), machOn: true, tags: agentTags(a, la), tip: `${a.name} · ${a.name === leadOf(p) ? "Team lead · " : ""}${la?.status ?? "Stopped"} · on ${agentMachine(p, a, la) ?? "this computer"}` },
+              right: { dot: dotOf(la), lead: a.name === leadOf(p), mach: agentMachine(p, a, la), machOn: true, tags: agentTags(a, la), tip: `${a.name} · ${a.name === leadOf(p) ? "Team lead · " : ""}${la?.status ?? offWord(a)} · on ${agentMachine(p, a, la) ?? "this computer"}` },
             });
           }
           child("tasks", "Tasks", "check-square", d?.tasks ?? null);
