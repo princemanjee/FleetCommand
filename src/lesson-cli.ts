@@ -225,7 +225,11 @@ export async function runLessonCommand(
         return 0;
       }
       const activeRes = localOnly
-        ? { lessons: local.active, hindsightReachable: false }
+        ? {
+            lessons: local.active,
+            hindsightReachable: false,
+            removedIds: local.removedIds,
+          }
         : await loadActiveLessons({
             ...storeOpts,
             scope,

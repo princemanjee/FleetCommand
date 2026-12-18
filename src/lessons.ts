@@ -735,8 +735,12 @@ export async function loadActiveLessons(
   } = {},
 ): Promise<{
   lessons: Lesson[];
+  /** True when Hindsight was to be read (enabled and asked for). */
+  hindsightExpected: boolean;
   hindsightReachable: boolean;
   hindsightError?: string;
+  /** Ids removed in the local ledgers. */
+  removedIds: Set<string>;
 }> {
   const local = listLocalLessons(o);
   const byId = new Map<string, Lesson>();
@@ -744,7 +748,9 @@ export async function loadActiveLessons(
 
   let hindsightReachable = false;
   let hindsightError: string | undefined;
-  if (o.includeHindsight !== false && isHindsightEnabled(o)) {
+  const hindsightExpected =
+    o.includeHindsight !== false && isHindsightEnabled(o);
+  if (hindsightExpected) {
     const remote = await fetchHindsightLessons(o);
     hindsightReachable = remote.reachable;
     hindsightError = remote.error;
@@ -760,8 +766,10 @@ export async function loadActiveLessons(
   );
   return {
     lessons,
+    hindsightExpected,
     hindsightReachable,
     ...(hindsightError === undefined ? {} : { hindsightError }),
+    removedIds: local.removedIds,
   };
 }
 
