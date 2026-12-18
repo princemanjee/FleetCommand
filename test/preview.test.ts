@@ -22,7 +22,8 @@ const started: number[] = [];
 const servers: Server[] = [];
 
 afterEach(() => {
-  for (const pid of started.splice(0)) if (processAlive(pid)) processTreeEnd(pid);
+  for (const pid of started.splice(0))
+    if (processAlive(pid)) processTreeEnd(pid);
   for (const s of servers.splice(0)) s.close();
 });
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -31,7 +32,9 @@ function devServer(): Promise<number> {
   return new Promise((resolve) => {
     const s = createServer((_req, res) => res.end("hello from the PC"));
     servers.push(s);
-    s.listen(0, "127.0.0.1", () => resolve((s.address() as { port: number }).port));
+    s.listen(0, "127.0.0.1", () =>
+      resolve((s.address() as { port: number }).port),
+    );
   });
 }
 
@@ -49,7 +52,10 @@ function deps(home: string, extra: Partial<PreviewDeps> = {}) {
     // Every process the command starts goes through here; the real ssh is swapped for the stand-in.
     spawnForward: (argv, log) => {
       spawned.push(argv);
-      const child = spawnDetachedForward([process.execPath, FAKE, ...argv.slice(1)], log);
+      const child = spawnDetachedForward(
+        [process.execPath, FAKE, ...argv.slice(1)],
+        log,
+      );
       started.push(child.pid);
       return child;
     },
@@ -110,7 +116,10 @@ test("a dev server on another Sector is reachable at the printed URL; --stop clo
 test("a refused ssh says why, leaves no record and no process", async () => {
   const home = join(tmp, "b");
   const port = await devServer();
-  const { d, err } = deps(home, { sshHost: async () => "refuse", timeoutMs: 5000 });
+  const { d, err } = deps(home, {
+    sshHost: async () => "refuse",
+    timeoutMs: 5000,
+  });
   expect(await runPreviewCommand(["T1", String(port)], d)).toBe(1);
   expect(err.join("\n")).toContain("Permission denied");
   expect(existsSync(previewFile(home, "T1", port))).toBe(false);
@@ -128,7 +137,9 @@ test("--on names the Sector; a task with none recorded is refused", async () => 
   expect(await runPreviewCommand(["T1", "3000"], none.d)).toBe(1);
   expect(none.err[0]).toContain("--on");
   const onHere = deps(join(tmp, "d"), { taskSector: () => undefined });
-  expect(await runPreviewCommand(["T1", "3000", "--on", "mac"], onHere.d)).toBe(0);
+  expect(await runPreviewCommand(["T1", "3000", "--on", "mac"], onHere.d)).toBe(
+    0,
+  );
   expect(onHere.out).toEqual(["http://localhost:3000/"]);
 });
 
@@ -142,7 +153,17 @@ test("bad arguments and a --stop with nothing open", async () => {
 });
 
 test("the command opens nothing by itself: no browser opener in its source", () => {
-  const src = readFileSync(join(import.meta.dir, "..", "src", "preview.ts"), "utf8");
-  for (const opener of ['"open"', '"xdg-open"', '"explorer"', '"start"', '"cmd"', "Bun.openInEditor"])
+  const src = readFileSync(
+    join(import.meta.dir, "..", "src", "preview.ts"),
+    "utf8",
+  );
+  for (const opener of [
+    '"open"',
+    '"xdg-open"',
+    '"explorer"',
+    '"start"',
+    '"cmd"',
+    "Bun.openInEditor",
+  ])
     expect(src).not.toContain(opener);
 });
