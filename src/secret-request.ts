@@ -83,28 +83,39 @@ export function ensureEnvIgnored(berth: string): void {
     "info/exclude",
   ]);
   const file = p.out.trim();
-  if (p.code !== 0 || !file) throw new SecretError("cannot find the Berth's git exclude file");
+  if (p.code !== 0 || !file)
+    throw new SecretError("cannot find the Berth's git exclude file");
   mkdirSync(join(file, ".."), { recursive: true });
   const cur = existsSync(file) ? readFileSync(file, "utf8") : "";
-  writeFileSync(file, `${cur}${cur === "" || cur.endsWith("\n") ? "" : "\n"}.env\n`);
+  writeFileSync(
+    file,
+    `${cur}${cur === "" || cur.endsWith("\n") ? "" : "\n"}.env\n`,
+  );
   if (runGitHidden(berth, ["check-ignore", "-q", ".env"]).code !== 0)
     throw new SecretError(".env is not ignored by git in this Berth");
 }
 
 export function requestSecret(
   name: string,
-  o: SecretOptions & { cwd: string; env?: string },
+  o: SecretOptions & { cwd: string; envName?: string },
 ): SecretRequest {
   checkSecretName(name, o.platform);
-  const env = o.env ?? defaultEnvName(name);
+  const env = o.envName ?? defaultEnvName(name);
   if (!ENV_RE.test(env)) throw new SecretError(`bad variable name ${env}`);
   const top = runGitHidden(o.cwd, ["rev-parse", "--show-toplevel"]);
-  if (top.code !== 0) throw new SecretError("not inside a git repository (run it from your Berth)");
+  if (top.code !== 0)
+    throw new SecretError(
+      "not inside a git repository (run it from your Berth)",
+    );
   const berth = top.out.trim();
   ensureEnvIgnored(berth);
   const now = (o.clock ?? Date.now)();
   const open = listRequests(o).find(
-    (r) => r.state === "open" && r.berth === berth && r.name === name && r.env === env,
+    (r) =>
+      r.state === "open" &&
+      r.berth === berth &&
+      r.name === name &&
+      r.env === env,
   );
   if (open) return open;
   const task = berth.replaceAll("\\", "/").split("/").pop() as string;
@@ -123,7 +134,8 @@ export function requestSecret(
 
 /** `.env` text with `env` set to `value` (replacing an existing line), the value quoted when needed. */
 export function withEnvLine(text: string, env: string, value: string): string {
-  if (/[\r\n]/.test(value)) throw new SecretError("a value with a line break cannot go in .env");
+  if (/[\r\n]/.test(value))
+    throw new SecretError("a value with a line break cannot go in .env");
   const quoted = /^[A-Za-z0-9_@%+=:,./-]*$/.test(value)
     ? value
     : `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
@@ -142,8 +154,10 @@ export async function answerRequest(
 ): Promise<SecretRequest> {
   const r = listRequests(o).find((x) => x.id === id);
   if (!r) throw new SecretError(`no request ${id}`);
-  if (r.state !== "open") throw new SecretError(`request ${id} is already answered`);
-  const value = "use" in source ? await readSecret(source.use, o) : source.value;
+  if (r.state !== "open")
+    throw new SecretError(`request ${id} is already answered`);
+  const value =
+    "use" in source ? await readSecret(source.use, o) : source.value;
   ensureEnvIgnored(r.berth);
   const envFile = join(r.berth, ".env");
   const cur = existsSync(envFile) ? readFileSync(envFile, "utf8") : "";
@@ -187,7 +201,8 @@ export async function runRequestVerb(
   o: RequestCliOptions,
 ): Promise<number | undefined> {
   const verb = args[0];
-  if (verb !== "request" && verb !== "requests" && verb !== "answer") return undefined;
+  if (verb !== "request" && verb !== "requests" && verb !== "answer")
+    return undefined;
   const pos: string[] = [];
   let env: string | undefined;
   let use: string | undefined;
@@ -199,7 +214,8 @@ export async function runRequestVerb(
       const a = rest[i] as string;
       const need = () => {
         const v = rest[++i];
-        if (v === undefined || (v.startsWith("--") && v !== "-")) throw new SecretError(`${a} needs a value`);
+        if (v === undefined || (v.startsWith("--") && v !== "-"))
+          throw new SecretError(`${a} needs a value`);
         return v;
       };
       if (a === "--env") env = need();
@@ -211,26 +227,42 @@ export async function runRequestVerb(
     }
     if (verb === "request") {
       if (pos.length !== 1) throw new SecretError(REQUEST_USAGE[0] as string);
-      const r = requestSecret(pos[0] as string, { ...opts, cwd: o.cwd ?? process.cwd(), env });
-      o.out(`requested ${r.name} as ${r.env} (request ${r.id}); the owner answers it in FleetView, then ${r.env} is in ${join(r.berth, ".env")}`);
+      const r = requestSecret(pos[0] as string, {
+        ...opts,
+        cwd: o.cwd ?? process.cwd(),
+        envName: env,
+      });
+      o.out(
+        `requested ${r.name} as ${r.env} (request ${r.id}); the owner answers it in FleetView, then ${r.env} is in ${join(r.berth, ".env")}`,
+      );
       return 0;
     }
     if (verb === "requests") {
       const all = listRequests(opts);
       if (json) o.out(JSON.stringify(all, null, 2));
       else if (all.length === 0) o.out("no secret requests");
-      else for (const r of all) o.out(`${r.id}  ${r.state}  ${r.name} -> ${r.env}  ${r.task}`);
+      else
+        for (const r of all)
+          o.out(`${r.id}  ${r.state}  ${r.name} -> ${r.env}  ${r.task}`);
       return 0;
     }
     const id = pos[0];
-    const choices = (use ? 1 : 0) + (valueFile ? 1 : 0) + (pos[1] === "-" ? 1 : 0);
-    if (!id || choices !== 1 || pos.length > 2 || (pos.length === 2 && pos[1] !== "-"))
+    const choices =
+      (use ? 1 : 0) + (valueFile ? 1 : 0) + (pos[1] === "-" ? 1 : 0);
+    if (
+      !id ||
+      choices !== 1 ||
+      pos.length > 2 ||
+      (pos.length === 2 && pos[1] !== "-")
+    )
       throw new SecretError(REQUEST_USAGE[2] as string);
     let source: { use: string } | { value: string };
     if (use) source = { use };
     else if (valueFile) {
       try {
-        source = { value: readFileSync(valueFile, "utf8").replace(/\r?\n$/, "") };
+        source = {
+          value: readFileSync(valueFile, "utf8").replace(/\r?\n$/, ""),
+        };
       } catch {
         throw new SecretError(`cannot read --value-file ${valueFile}`);
       } finally {
@@ -238,12 +270,17 @@ export async function runRequestVerb(
           rmSync(valueFile, { force: true });
         } catch {}
       }
-    } else source = { value: (await (o.stdin ?? stdinText)()).replace(/\r?\n$/, "") };
+    } else
+      source = {
+        value: (await (o.stdin ?? stdinText)()).replace(/\r?\n$/, ""),
+      };
     const r = await answerRequest(id, source, opts);
     o.out(`answered ${r.name}: ${r.env} written to ${join(r.berth, ".env")}`);
     return 0;
   } catch (e) {
-    o.err(`fleetctl secret ${verb}: ${e instanceof Error ? e.message : String(e)}`);
+    o.err(
+      `fleetctl secret ${verb}: ${e instanceof Error ? e.message : String(e)}`,
+    );
     return 1;
   }
 }
