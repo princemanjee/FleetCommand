@@ -9,16 +9,21 @@
 //  - It answers again: the held Ships are resumed (`ship.resumed`, Commanders told to go on).
 // A fleet that names no StarFleet Command in its settings is not watched. The pass appends
 // nothing while nothing changes. Standard library only.
+import { agentState } from "./adapters.ts";
+import { LABEL_ROLE, LABEL_SPACEDOCK, LABEL_TASK } from "./dispatch.ts";
 import {
   getFleetHome,
   listSpacedocks,
   readFleetSettings,
 } from "./fleet-home.ts";
-import { createHcClient } from "./herdr/client.ts";
+import { createHcClient, type HcClient } from "./herdr/client.ts";
+import { createTerminalOps } from "./herdr/terminal.ts";
 import { connectHc, type HcSession } from "./herdr/transport.ts";
 import { sendInbox } from "./inbox.ts";
 import { appendEvent } from "./ledger.ts";
+import { ROUTE_RECOVERED_MESSAGE, resumeQuotaHolds } from "./quota-continue.ts";
 import { listShips } from "./ship.ts";
+import { resumeExpiredShips } from "./shield.ts";
 import {
   probeRoute,
   type RouteCause,
@@ -67,11 +72,25 @@ async function tell(
     await sendInbox(root, c, line, { home }).catch(() => {});
 }
 
-/** Tell each Commander of a held Ship to go on, and record that the route answers again. */
+export interface ResumeHeldOptions {
+  connect?: RouteCommandOptions["connect"];
+  connectOptions?: RouteCommandOptions["connectOptions"];
+  /** Existing herdr-core client (tests or callers that already hold one). */
+  client?: Pick<HcClient, "call">;
+  /** When false, skip connecting to herdr-core to type into live terminals. */
+  deliver?: boolean;
+  now?: Date;
+}
+
+/**
+ * Tell each Commander of a held Ship to go on, resume any quota-held Commanders and expired
+ * budget-held Ships, and record that the route answers again.
+ */
 export async function resumeHeld(
   prev: RouteWatchState,
   fleetHome: string,
   home: string | undefined,
+  o: ResumeHeldOptions = {},
 ): Promise<void> {
   const ledgerOpts = { home };
   for (const h of prev.held) {
@@ -102,6 +121,74 @@ export async function resumeHeld(
         },
         ledgerOpts,
       ).catch(() => {});
+
+  if (o.deliver === false) return;
+  let session: HcSession | undefined;
+  try {
+    let client: Pick<HcClient, "call">;
+    if (o.client !== undefined) client = o.client;
+    else {
+      session = await (o.connect ?? connectHc)(o.connectOptions);
+      const c = createHcClient(session);
+      await c.hello();
+      client = c;
+    }
+    const { terminals } = await client.call("terminal.list", {});
+    const ops = createTerminalOps(client);
+    const alreadyTold = new Set<string>();
+
+    // Tell live Commanders of route-held Ships directly in their terminals so they keep working.
+    if (prev.held.length > 0) {
+      for (const t of terminals) {
+        if (t.state === "finished" || t.labels?.[LABEL_ROLE] !== "commander")
+          continue;
+        const dock = t.labels?.[LABEL_SPACEDOCK];
+        const task = t.labels?.[LABEL_TASK];
+        if (dock === undefined || task === undefined) continue;
+        if (
+          prev.held.some(
+            (h) => h.spacedock === dock && h.commanders.includes(task),
+          )
+        ) {
+          try {
+            await ops.send(
+              t.address,
+              ROUTE_RECOVERED_MESSAGE,
+              agentState(t) === "blocked" ? { force: true } : {},
+            );
+            alreadyTold.add(t.address);
+          } catch {
+            // terminal busy or closed; the inbox message above still stands
+          }
+        }
+      }
+    }
+
+    // Drive expired budget-held Ship recovery via `resumeShip`.
+    const budgetResumed = await resumeExpiredShips({
+      fleetHome,
+      home,
+      client,
+      now: o.now,
+    }).catch(() => []);
+    for (const r of budgetResumed)
+      for (const a of r.resumedAgents) alreadyTold.add(a);
+
+    // Resume any quota-held Commanders on OmniRoute recovery, skipping any already messaged.
+    await resumeQuotaHolds(client, {
+      fleetHome,
+      home,
+      now: o.now,
+      reason: "route_recovered",
+      onlyRouteRecoverable: true,
+      skipTerminals: alreadyTold,
+      terminals,
+    }).catch(() => {});
+  } catch {
+    // herdr-core unreachable; inbox messages and ledger events were still written
+  } finally {
+    session?.close();
+  }
 }
 
 export function markRouteOk(fleetHome: string, detail: string): void {
@@ -229,7 +316,11 @@ export async function routeCheckPass(
 
   if (p.health.reachable) {
     if (prev?.state !== "unreachable") return quiet(p.sector_state);
-    await resumeHeld(prev, fleetHome, o.home);
+    await resumeHeld(prev, fleetHome, o.home, {
+      connect: o.connect,
+      connectOptions: o.connectOptions,
+      deliver: o.deliver,
+    });
     markRouteOk(fleetHome, p.health.detail);
     return { ...quiet(p.sector_state), changed: "resumed" };
   }
