@@ -261,7 +261,10 @@ export function autoApproveSkip(
   if (all.some((o) => !FIXED_TEXTS.has(o.text))) return "it has real options";
   if (hold.source?.startsWith("docs-publish:"))
     return "it is the docs update decision";
-  if (hold.source !== undefined) return "a document records it as the owner's";
+  // A worker's own needs-decision report is held as `fleetctl hold` holds it, so the same rule answers it
+  // (task P10.SS1.SH1.T121); any other source is a document that records the question as the owner's.
+  if (hold.source !== undefined && !hold.source.startsWith("report:"))
+    return "a document records it as the owner's";
   if (OUTWARD.test(hold.prompt) || OUTWARD.test(originTitle))
     return "it is about outward work";
   return undefined;
