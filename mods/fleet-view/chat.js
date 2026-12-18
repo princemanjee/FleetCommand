@@ -57,14 +57,19 @@ export function mainVoices(project) {
 // A line the main chat lists.
 export const mainLine = (e, voices) => voices.has(e?.from) || voices.has(e?.to) || adminTeamLine(e);
 // Who gets an icon in the side strip: the project's agents and anyone else who wrote or was written to in its
-// conversation (a watcher's post to the owner too), never the owner, the team or a main-chat voice; roster order first.
+// conversation (a watcher's post to the owner too), never the owner, the team or a main-chat voice. The roster comes
+// first, then the others with the latest line first (a project's ledger holds every Commander that ever reported).
 export function sideAgents(project, events) {
   const voices = mainVoices(project);
   const skip = (n) => !n || n === "ty" || n === "all" || voices.has(n);
   const out = [];
   const add = (n) => { if (!skip(n) && !out.includes(n)) out.push(n); };
   for (const a of project?.agents ?? []) add(a?.name);
-  for (const e of events ?? []) if (e?.type === "message" || e?.type === "task" || e?.type === "approval") { add(e.from); add(e.to); }
+  const list = events ?? [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    const e = list[i];
+    if (e?.type === "message" || e?.type === "task" || e?.type === "approval") { add(e.from); add(e.to); }
+  }
   return out;
 }
 
