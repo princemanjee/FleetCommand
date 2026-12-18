@@ -368,7 +368,11 @@ export async function checkEssentials(
       ok: at !== undefined,
       line:
         at !== undefined
-          ? `ship class ${cls.name}: ok, ${cls.program} at ${at}; sign-in: not checked`
+          ? `ship class ${cls.name}: ok, ${cls.program} at ${at}${
+              cls.reportsVersion === true
+                ? ` ${probe.version(at) ?? "(version unknown)"}`
+                : ""
+            }; sign-in: not checked`
           : `ship class ${cls.name}: ${cls.program} not on PATH (optional; install it to use this class)`,
     });
   }
