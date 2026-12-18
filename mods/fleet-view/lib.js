@@ -1102,6 +1102,50 @@ export async function say(slug, to, text, task, timeout, from, thread) {
   forgetReads(); storeChanged();
   return r;
 }
+// The First Mate conversation kept in the ledger (task P10.SS1.SH1.T132). A line the owner typed into a First Mate's
+// terminal from the chat, and the answer read back from there, were kept only in this window's memory (LOCAL_CHAT):
+// a restart of the window erased them and no other machine ever saw them. Each is now also written to the project's
+// ledger (`fleetctl say ... --delivered terminal`: the watcher does not type it into the terminal a second time), so
+// every machine's chat reads it. A ledger line is one line of at most 500 characters (src/report.ts MAX_LINE): a
+// longer answer is written as several lines of one thread, cut between words; its line breaks become spaces.
+export const CHAT_LINE_MAX = 480;
+export function chatChunks(text, max = CHAT_LINE_MAX) {
+  const flat = String(text ?? "").replace(/\s+/g, " ").trim();
+  const out = [];
+  let rest = flat;
+  while (rest.length > max) {
+    let cut = rest.lastIndexOf(" ", max);
+    if (cut < max / 2) cut = max;
+    out.push(rest.slice(0, cut).trim());
+    rest = rest.slice(cut).trim();
+  }
+  if (rest) out.push(rest);
+  return out;
+}
+// Writes one First Mate conversation line in the spacedock `slug`: { ok, ids (short ids, as `say` prints them), err }.
+export async function recordChatLine(slug, from, to, text) {
+  const parts = chatChunks(text);
+  if (!slug || !parts.length) return { ok: false, ids: [], err: "nothing to record" };
+  const sd = cachedSpacedock(slug);
+  const fleet = sd?.fleet ?? parseSpacedockSlug(slug).fleet;
+  const prefix = isLocalFleet(fleet) ? [] : ["--fleet", String(fleet)];
+  const ids = [];
+  let thread;
+  for (const part of parts) {
+    const r = await runFleetctlNow([...prefix, "say", String(to), part], { from, thread, delivered: "terminal", root: sd?.path || undefined }, URGENT_TIMEOUT, undefined, true);
+    if (!r?.ok) return { ok: false, ids, err: r?.err || "fleetctl say failed" };
+    const m = /said ([0-9a-f]+) in thread ([0-9a-f]+)/.exec(String(r.out ?? ""));
+    if (m) { ids.push(m[1]); thread ??= m[2]; }
+  }
+  forgetReads(); storeChanged();
+  return { ok: true, ids, err: null };
+}
+// The window's own lines that the ledger does not hold yet: a recorded line goes once the ledger read has its ids.
+export function unrecordedLocal(local, events) {
+  const have = arr(events).map((e) => String(e?.id ?? ""));
+  const held = (id) => have.some((x) => x.startsWith(id));
+  return arr(local).filter((l) => !(Array.isArray(l.ids) && l.ids.length && l.ids.every(held)));
+}
 // A line the owner sent in the team chat is drawn at once, in the frame of the press, and kept on the screen until
 // the ledger read shows it (task P4.SS1.SH1.T2: it showed only once `fleetctl say` had queued for a slot and a new
 // snapshot of the spacedock had been read, many seconds later, or for another machine's spacedock its next snapshot).
@@ -2551,7 +2595,10 @@ export function sentLineState(e, now = Date.now(), busy = true) {
     const held = e.wait === "queued" || now - new Date(e.ts).getTime() > 3000;
     return { kind: "waiting", text: held ? "Waiting · queued for the First Mate's turn" : "Sending…" };
   }
-  if (e?.delivered) return { kind: "delivered", text: e.queued && busy ? "Delivered · in its queue until the step it is on ends" : "Delivered" };
+  if (e?.delivered) {
+    const said = e.queued && busy ? "Delivered · in its queue until the step it is on ends" : "Delivered";
+    return { kind: "delivered", text: e.unkept ? `${said} · ${e.unkept}` : said };
+  }
   return null;
 }
 // What was sent from here under `key` this session (a Herdr space's slug, or "fm:<name>" for a First Mate).
