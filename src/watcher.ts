@@ -13,6 +13,7 @@
 // one. A ledger that shrank (restored from its mirror) is read again from the start.
 // Standard library only.
 
+import { lessonsWakeBlock } from "./lesson-wake.ts";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
@@ -505,6 +506,7 @@ async function deliverQueued(
     const r = await deliverWakes(client, wakes, {
       idle,
       closed: (dock, task) => taskIsDone(dock, task, homeOpt(o)),
+      lessons: () => lessonsWakeBlock(homeOpt(o)),
       ...(o.wakeIdleMs === undefined ? {} : { idleMs: o.wakeIdleMs }),
     });
     if ("delivered" in r) {
