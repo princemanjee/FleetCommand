@@ -257,6 +257,15 @@ export async function answerHold(
 ): Promise<PlanItem> {
   const done = await answerInPlan(root, input, o);
   await recordDecision(root, done.id, o);
+  // A lesson scan's decision (P15.SS3.SH1.T2): the lessons chosen are saved, the rest dropped.
+  if (done.hold?.source?.startsWith("lesson-scan:")) {
+    try {
+      const { settleScanAnswer } = await import("./lesson-scan.ts");
+      await settleScanAnswer(root, done.id, o);
+    } catch {
+      // the answer stands; the next `fleetctl lesson scan` saves what it chose
+    }
+  }
   // An answer against the recommendation is a correction: it becomes a proposed lesson (P15.SS3.SH1.T1).
   if (done.hold !== undefined) {
     try {

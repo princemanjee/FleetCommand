@@ -406,7 +406,17 @@ describe("dispatch against a fake core", () => {
       const r = await dispatchTask(
         core.client,
         { task: TASK, repo, kind: "build", shipClass },
-        { home: base, ledger: LEDGER, machine: "mac", ...deps, ...noSleep },
+        {
+          home: base,
+          ledger: LEDGER,
+          machine: "mac",
+          // Stand-in programs: the result must not depend on which agent programs
+          // (claude, codex, opencode, gemini) this machine has installed.
+          local: { which: (p: string) => `/stand-in/${p}` },
+          probe: () => null,
+          ...deps,
+          ...noSleep,
+        },
       );
       const events = readLedger(
         join(repo, ".fleet", "ledger", "events.jsonl"),
