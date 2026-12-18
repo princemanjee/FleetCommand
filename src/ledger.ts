@@ -10,11 +10,13 @@
 // than `staleMs`, and it is then moved aside by an atomic rename. One narrow race remains:
 // two waiters judging the same dead lock stale at the same instant can, rarely, let a third
 // writer's brand-new lock be moved aside; the code checks for that and restores the lock.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,
   existsSync,
   fstatSync,
+  fsyncSync,
+  ftruncateSync,
   linkSync,
   mkdirSync,
   openSync,
@@ -23,6 +25,7 @@ import {
   renameSync,
   statSync,
   unlinkSync,
+  writeFileSync,
   writeSync,
 } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -32,6 +35,10 @@ import { joinPath, normalizePath, type Platform } from "./paths.ts";
 export const LEDGER_SCHEMA_VERSION = 1;
 export const LEDGER_FILE = "events.jsonl";
 export const LEDGER_LOCK_FILE = "events.jsonl.lock";
+
+/** Default size setting for snapshots: 1 MiB. */
+export const DEFAULT_SNAPSHOT_BYTES = 1024 * 1024;
+export const LEDGER_SNAPSHOT_FILE = "events.jsonl.snapshot";
 
 export class LedgerError extends Error {}
 
@@ -64,6 +71,11 @@ export interface LedgerOptions {
   lockTimeoutMs?: number;
   /** A lock older than this is treated as abandoned. Default 30 s. */
   staleMs?: number;
+  /**
+   * Ledger size in bytes past which an append writes a snapshot and reads replay only what
+   * follows it. Default {@link DEFAULT_SNAPSHOT_BYTES}.
+   */
+  snapshotBytes?: number;
 }
 
 export interface AppendResult {
@@ -172,18 +184,223 @@ export interface LedgerReadResult {
   invalid: { line: number; reason: string }[];
 }
 
-/** Read a ledger (or mirror) file; invalid lines are reported, never thrown. */
-export function readLedger(file: string): LedgerReadResult {
-  const out: LedgerReadResult = { records: [], invalid: [] };
-  if (!existsSync(file)) return out;
-  const lines = readFileSync(file, "utf8").split("\n");
+function parseLines(
+  text: string,
+  firstLine: number,
+  out: LedgerReadResult,
+): number {
+  const lines = text.split("\n");
   if (lines[lines.length - 1] === "") lines.pop();
   lines.forEach((l, i) => {
     const r = parseLedgerLine(l);
     if (r.ok) out.records.push(r.record);
-    else out.invalid.push({ line: i + 1, reason: r.reason });
+    else out.invalid.push({ line: firstLine + i, reason: r.reason });
   });
-  return out;
+  return lines.length;
+}
+
+// A snapshot holds the parsed result of the first `offset` bytes (whole lines only). It is
+// trusted only while the ledger still has those bytes: the byte before `offset` is a
+// newline and the hash of the last stretch before `offset` matches.
+interface Snapshot {
+  v: 1;
+  offset: number;
+  lines: number;
+  tailHash: string;
+  records: LedgerRecord[];
+  invalid: { line: number; reason: string }[];
+}
+
+const TAIL_WINDOW = 4096;
+
+function readRange(fd: number, start: number, end: number): Buffer {
+  const buf = Buffer.alloc(Math.max(0, end - start));
+  let got = 0;
+  while (got < buf.length) {
+    const n = readSync(fd, buf, got, buf.length - got, start + got);
+    if (n === 0) break;
+    got += n;
+  }
+  return buf.subarray(0, got);
+}
+
+function tailHashAt(fd: number, offset: number): string {
+  const start = Math.max(0, offset - TAIL_WINDOW);
+  return createHash("sha256")
+    .update(readRange(fd, start, offset))
+    .digest("hex");
+}
+
+function snapshotPath(file: string): string {
+  return joinPath(
+    { platform: process.platform as Platform },
+    file,
+    "..",
+    LEDGER_SNAPSHOT_FILE,
+  );
+}
+
+function loadSnapshot(
+  file: string,
+  fd: number,
+  size: number,
+): Snapshot | undefined {
+  if (!file.endsWith(LEDGER_FILE)) return undefined;
+  try {
+    const s = JSON.parse(readFileSync(snapshotPath(file), "utf8")) as Snapshot;
+    if (
+      s.v !== 1 ||
+      !Number.isInteger(s.offset) ||
+      s.offset <= 0 ||
+      s.offset > size ||
+      !Array.isArray(s.records) ||
+      !Array.isArray(s.invalid)
+    )
+      return undefined;
+    if (readRange(fd, s.offset - 1, s.offset)[0] !== 0x0a) return undefined;
+    if (tailHashAt(fd, s.offset) !== s.tailHash) return undefined;
+    return s;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Read a ledger (or mirror) file; invalid lines are reported, never thrown. When a valid
+ * snapshot sits beside the ledger, only the bytes after it are parsed.
+ */
+export function readLedger(file: string): LedgerReadResult {
+  const out: LedgerReadResult = { records: [], invalid: [] };
+  if (!existsSync(file)) return out;
+  let fd: number;
+  try {
+    fd = openSync(file, "r");
+  } catch {
+    return out;
+  }
+  try {
+    const size = fstatSync(fd).size;
+    const snap = loadSnapshot(file, fd, size);
+    if (snap === undefined) {
+      parseLines(readRange(fd, 0, size).toString("utf8"), 1, out);
+      return out;
+    }
+    out.records.push(...snap.records);
+    out.invalid.push(...snap.invalid);
+    parseLines(
+      readRange(fd, snap.offset, size).toString("utf8"),
+      snap.lines + 1,
+      out,
+    );
+    return out;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Offset just past the last newline of a file (0 when it has none). */
+function wholeLength(fd: number, size: number): number {
+  const CH = 65536;
+  for (let end = size; end > 0; end -= CH) {
+    const start = Math.max(0, end - CH);
+    const i = readRange(fd, start, end).lastIndexOf(0x0a);
+    if (i >= 0) return start + i + 1;
+  }
+  return 0;
+}
+
+/**
+ * Write a snapshot of the ledger's whole lines if it has grown `snapshotBytes` past the last
+ * one. Caller holds the ledger lock. A failure is ignored: the snapshot only speeds reads.
+ */
+function maybeSnapshot(file: string, snapshotBytes: number): void {
+  try {
+    const fd = openSync(file, "r");
+    let snap: Snapshot;
+    try {
+      const size = fstatSync(fd).size;
+      if (size < snapshotBytes) return;
+      const prev = loadSnapshot(file, fd, size);
+      if (size - (prev?.offset ?? 0) < snapshotBytes) return;
+      const offset = wholeLength(fd, size);
+      if (offset === 0) return;
+      const acc: LedgerReadResult = prev
+        ? { records: [...prev.records], invalid: [...prev.invalid] }
+        : { records: [], invalid: [] };
+      const lines =
+        (prev?.lines ?? 0) +
+        parseLines(
+          readRange(fd, prev?.offset ?? 0, offset).toString("utf8"),
+          (prev?.lines ?? 0) + 1,
+          acc,
+        );
+      snap = {
+        v: 1,
+        offset,
+        lines,
+        tailHash: tailHashAt(fd, offset),
+        records: acc.records,
+        invalid: acc.invalid,
+      };
+    } finally {
+      closeSync(fd);
+    }
+    const dest = snapshotPath(file);
+    const tmp = `${dest}.${process.pid}.tmp`;
+    const tfd = openSync(tmp, "w");
+    try {
+      writeFileSync(tfd, JSON.stringify(snap));
+      fsyncSync(tfd);
+    } finally {
+      closeSync(tfd);
+    }
+    renameSync(tmp, dest);
+  } catch {
+    // reads fall back to the full file
+  }
+}
+
+export interface RecoverResult {
+  /** Bytes cut from the end of the ledger (0 when it ended on a whole line). */
+  cutBytes: number;
+  /** Bytes cut from the end of the mirror. */
+  mirrorCutBytes: number;
+}
+
+function cutTornTail(file: string): number {
+  if (!existsSync(file)) return 0;
+  const fd = openSync(file, "r+");
+  try {
+    const size = fstatSync(fd).size;
+    const keep = wholeLength(fd, size);
+    if (keep === size) return 0;
+    ftruncateSync(fd, keep);
+    fsyncSync(fd);
+    return size - keep;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * Recover a ledger after a crash: cut a torn last line (bytes after the final newline) so the
+ * file ends on the last whole record, and do the same for its mirror. The caller should
+ * hold the ledger lock (see {@link recoverLedgerLocked}).
+ */
+export function recoverLedger(file: string, mirror?: string): RecoverResult {
+  return {
+    cutBytes: cutTornTail(file),
+    mirrorCutBytes: mirror === undefined ? 0 : cutTornTail(mirror),
+  };
+}
+
+/** {@link recoverLedger} under the ledger lock. */
+export function recoverLedgerLocked(
+  file: string,
+  mirror?: string,
+  o: Pick<LedgerOptions, "lockTimeoutMs" | "staleMs"> = {},
+): Promise<RecoverResult> {
+  return withLedgerLock(file, o, () => recoverLedger(file, mirror));
 }
 
 // ---------------------------------------------------------------------------
@@ -354,6 +571,7 @@ function appendBytes(file: string, bytes: Buffer): void {
   try {
     let off = 0;
     while (off < bytes.length) off += writeSync(fd, bytes, off);
+    fsyncSync(fd); // on disk before the append counts as done
   } finally {
     closeSync(fd);
   }
@@ -435,6 +653,7 @@ export async function appendEvent(
       ? line
       : Buffer.concat([Buffer.from("\n"), line]);
     appendBytes(file, framed);
+    maybeSnapshot(file, o.snapshotBytes ?? DEFAULT_SNAPSHOT_BYTES);
     if (mirror === undefined) return { record, mirrored: false };
     try {
       syncMirror(file, mirror);

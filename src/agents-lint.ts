@@ -76,8 +76,20 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   status: [],
   answer: [],
   watch: ["stop", "status", "supervisor", "manual-stop", "reset-restarts"],
-  wake: ["ls", "hook", "deliver"],
+  wake: ["ls", "hook", "deliver", "compact"],
   land: ["status", "run", "retry", "setup"],
+  lesson: [
+    "add",
+    "list",
+    "ls",
+    "rm",
+    "remove",
+    "approve",
+    "recall",
+    "queue",
+    "flush",
+    "config",
+  ],
   loop: ["add", "list", "rm"],
   wait: [],
   sync: [],
@@ -108,6 +120,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   mailbox: ["inbox", "ack", "view"],
   spend: [],
   waste: ["show"],
+  supervisor: ["note"],
   ask: [],
   approve: [],
   reject: [],
@@ -122,6 +135,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   colors: [],
   owner: ["wait", "set", "show"],
   sandbox: ["on", "off", "setup"],
+  guard: ["on", "off", "check", "hook"],
 };
 
 export interface LintProblem {

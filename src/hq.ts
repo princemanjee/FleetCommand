@@ -281,11 +281,15 @@ export function excludeOuterClaudeMd(dir: string): void {
  */
 /** The Stop hook the First Mate relies on: it hands queued wakes over when a turn ends. */
 export const WAKE_HOOK_COMMAND = "fleetctl wake hook";
+/** The SessionStart hook: a new or compacted First Mate session gets the full set of lessons with its next wake. */
+export const WAKE_COMPACT_COMMAND = "fleetctl wake compact";
 
 /**
- * Put `fleetctl wake hook` in the First Mate folder's `.claude/settings.json` as a Stop hook,
- * keeping every other setting and hook, and adding nothing a second time. Without it a working
- * Claude Code First Mate is never woken: delivery leaves wakes to this hook.
+ * Put `fleetctl wake hook` in the First Mate folder's `.claude/settings.json` as a Stop hook, and
+ * `fleetctl wake compact` as a SessionStart hook (plan task P15.SS3.SH1.T1: the lessons block is sent in
+ * full again after a new start or a compaction), keeping every other setting and hook, and adding nothing a
+ * second time. Without the Stop hook a working Claude Code First Mate is never woken: delivery leaves wakes
+ * to it.
  */
 export function installFirstMateHook(dir: string): void {
   const p = { platform: process.platform as Platform };
@@ -300,16 +304,25 @@ export function installFirstMateHook(dir: string): void {
       // unreadable settings are replaced
     }
   }
-  const hooks = (settings.hooks ?? {}) as Record<string, unknown>;
-  const stop = Array.isArray(hooks.Stop) ? (hooks.Stop as unknown[]) : [];
-  const has = stop.some((g) =>
-    ((g as { hooks?: { command?: string }[] }).hooks ?? []).some(
-      (h) => h.command === WAKE_HOOK_COMMAND,
-    ),
-  );
-  if (has) return;
-  stop.push({ hooks: [{ type: "command", command: WAKE_HOOK_COMMAND }] });
-  settings.hooks = { ...hooks, Stop: stop };
+  const hooks = { ...((settings.hooks ?? {}) as Record<string, unknown>) };
+  let changed = false;
+  for (const [event, command] of [
+    ["Stop", WAKE_HOOK_COMMAND],
+    ["SessionStart", WAKE_COMPACT_COMMAND],
+  ] as const) {
+    const list = Array.isArray(hooks[event]) ? (hooks[event] as unknown[]) : [];
+    const has = list.some((g) =>
+      ((g as { hooks?: { command?: string }[] }).hooks ?? []).some(
+        (h) => h.command === command,
+      ),
+    );
+    if (has) continue;
+    list.push({ hooks: [{ type: "command", command }] });
+    hooks[event] = list;
+    changed = true;
+  }
+  if (!changed) return;
+  settings.hooks = hooks;
   mkdirSync(folder, { recursive: true });
   writeFileSync(
     file,

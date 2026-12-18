@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
 import {
+  appendFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -18,11 +19,13 @@ import { getFleetHome } from "../src/fleet-home.ts";
 import {
   appendEvent,
   defaultMirrorDir,
+  LEDGER_SNAPSHOT_FILE,
   LedgerError,
   ledgerPath,
   makeRecord,
   parseLedgerLine,
   readLedger,
+  recoverLedger,
 } from "../src/ledger.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
 
@@ -280,5 +283,91 @@ describe("an uncommissioned repository", () => {
       appendEvent(root, { kind: "test.write" }, { mirrorDir: null }),
     ).rejects.toThrow(/not commissioned .*run fleetctl commission first/);
     expect(existsSync(join(root, ".fleet"))).toBe(false);
+  });
+});
+
+describe("hardening (fsync, torn tail, snapshots)", () => {
+  test("recoverLedger cuts a torn last line back to the last whole record, ledger and mirror", async () => {
+    const { root, mirrorDir } = sample();
+    await appendEvent(root, { kind: "one" }, { mirrorDir });
+    await appendEvent(root, { kind: "two" }, { mirrorDir });
+    const file = ledgerPath(root);
+    const mirror = join(mirrorDir, "events.jsonl");
+    const whole = readFileSync(file);
+    appendFileSync(file, '{"v":1,"id":"torn","ts":"2026');
+    appendFileSync(mirror, '{"v":1,"id":"torn"');
+    const r = recoverLedger(file, mirror);
+    expect(r.cutBytes).toBeGreaterThan(0);
+    expect(r.mirrorCutBytes).toBeGreaterThan(0);
+    expect(readFileSync(file).equals(whole)).toBe(true);
+    expect(readFileSync(mirror).equals(whole)).toBe(true);
+    expect(readLedger(file).invalid).toEqual([]);
+    expect(recoverLedger(file, mirror)).toEqual({
+      cutBytes: 0,
+      mirrorCutBytes: 0,
+    });
+    const next = await appendEvent(root, { kind: "three" }, { mirrorDir });
+    expect(next.mirrored).toBe(true);
+    expect(readLedger(file).records.map((x) => x.kind)).toEqual([
+      "one",
+      "two",
+      "three",
+    ]);
+  });
+
+  test("a ledger that is only a torn line recovers to empty", () => {
+    const { root } = sample();
+    const file = ledgerPath(root);
+    mkdirSync(join(root, ".fleet", "ledger"), { recursive: true });
+    writeFileSync(file, '{"v":1,"id":"x"');
+    expect(recoverLedger(file).cutBytes).toBe(15);
+    expect(readFileSync(file).length).toBe(0);
+  });
+
+  test("past the size setting a snapshot is written and reads replay only what follows it", async () => {
+    const { root } = sample();
+    const o = { mirrorDir: null, snapshotBytes: 2000 };
+    for (let i = 0; i < 40; i++) await appendEvent(root, { kind: `k${i}` }, o);
+    const file = ledgerPath(root);
+    const snap = join(root, ".fleet", "ledger", LEDGER_SNAPSHOT_FILE);
+    expect(existsSync(snap)).toBe(true);
+    const offset = JSON.parse(readFileSync(snap, "utf8")).offset as number;
+    expect(offset).toBeGreaterThan(0);
+    const plain = readLedger(file);
+    expect(plain.records.map((r) => r.kind)).toEqual(
+      Array.from({ length: 40 }, (_, i) => `k${i}`),
+    );
+    // Prove the read uses the snapshot: poison a record inside the snapshotted prefix
+    // in the snapshot file only; a snapshot read returns the poisoned value.
+    const s = JSON.parse(readFileSync(snap, "utf8"));
+    s.records[0].kind = "from-snapshot";
+    writeFileSync(snap, JSON.stringify(s));
+    expect(readLedger(file).records[0]?.kind).toBe("from-snapshot");
+    expect(readLedger(file).records).toHaveLength(40);
+  });
+
+  test("a snapshot that no longer matches the ledger is ignored", async () => {
+    const { root } = sample();
+    const o = { mirrorDir: null, snapshotBytes: 2000 };
+    for (let i = 0; i < 40; i++) await appendEvent(root, { kind: `k${i}` }, o);
+    const file = ledgerPath(root);
+    const text = readFileSync(file, "utf8");
+    writeFileSync(file, text.replace(/k1"/, 'kX"'));
+    expect(readLedger(file).records.map((r) => r.kind)).toContain("kX");
+    writeFileSync(file, text.slice(0, 500)); // ledger shorter than the snapshot
+    expect(readLedger(file).records.length).toBeLessThan(40);
+  });
+
+  test("snapshot read numbers invalid lines like a full read", async () => {
+    const { root } = sample();
+    const file = ledgerPath(root);
+    mkdirSync(join(root, ".fleet", "ledger"), { recursive: true });
+    writeFileSync(file, "garbage\n");
+    const o = { mirrorDir: null, snapshotBytes: 1500 };
+    for (let i = 0; i < 30; i++) await appendEvent(root, { kind: `k${i}` }, o);
+    const snapped = readLedger(file);
+    rmSync(join(root, ".fleet", "ledger", LEDGER_SNAPSHOT_FILE));
+    expect(snapped).toEqual(readLedger(file));
+    expect(snapped.invalid).toEqual([{ line: 1, reason: "not valid JSON" }]);
   });
 });
