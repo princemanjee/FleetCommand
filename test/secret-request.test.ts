@@ -23,7 +23,8 @@ const VALUE = "s3cr3t-VALUE-9f2a/with space";
 
 function store(): SecretBackend {
   const m = new Map<string, string>();
-  const k = (key: { service: string; name: string }) => `${key.service}/${key.name}`;
+  const k = (key: { service: string; name: string }) =>
+    `${key.service}/${key.name}`;
   return {
     set: async (key, v) => void m.set(k(key), v),
     get: async (key) => m.get(k(key)) ?? null,
@@ -38,7 +39,10 @@ function berth(): string {
   return dir;
 }
 
-async function cli(args: string[], extra: { cwd?: string; stdin?: string; backend?: SecretBackend; fh: string }) {
+async function cli(
+  args: string[],
+  extra: { cwd?: string; stdin?: string; backend?: SecretBackend; fh: string },
+) {
   const out: string[] = [];
   const err: string[] = [];
   const code = await runSecretCli(args, {
@@ -82,10 +86,13 @@ describe("secret requests", () => {
     expect(readFileSync(join(b, ".env"), "utf8")).toBe(
       `FLEET_SECRET_STRIPE_KEY="${VALUE}"\n`,
     );
-    expect(runGitHidden(b, ["status", "--porcelain"]).out).not.toContain(".env");
+    expect(runGitHidden(b, ["status", "--porcelain"]).out).not.toContain(
+      ".env",
+    );
     // The value is in the .env only: not in the request file, the fleet home, or anything printed.
     expect(ans.out + ans.err + req.out + list.out).not.toContain(VALUE);
-    for (const f of allFiles(fh)) expect(readFileSync(f, "utf8")).not.toContain(VALUE);
+    for (const f of allFiles(fh))
+      expect(readFileSync(f, "utf8")).not.toContain(VALUE);
     const done = JSON.parse((await cli(["requests", "--json"], { fh })).out)[0];
     expect(done.state).toBe("answered");
     expect(done.via).toBe("entered");
@@ -104,7 +111,9 @@ describe("secret requests", () => {
     const [r] = JSON.parse((await cli(["requests", "--json"], { fh })).out);
     const ans = await cli(["answer", r.id, "--use", "gh"], { fh, backend });
     expect(ans.code).toBe(0);
-    expect(readFileSync(join(b, ".env"), "utf8")).toBe(`A=1\nTOKEN="${VALUE}"\n`);
+    expect(readFileSync(join(b, ".env"), "utf8")).toBe(
+      `A=1\nTOKEN="${VALUE}"\n`,
+    );
     expect(ans.out + ans.err).not.toContain(VALUE);
   });
 
@@ -120,7 +129,9 @@ describe("secret requests", () => {
     expect((await cli(["request", "k"], { cwd: nogit, fh })).code).toBe(1);
     const vf = join(base, "val.txt");
     writeFileSync(vf, `${VALUE}\n`);
-    expect((await cli(["answer", list[0].id, "--value-file", vf], { fh })).code).toBe(0);
+    expect(
+      (await cli(["answer", list[0].id, "--value-file", vf], { fh })).code,
+    ).toBe(0);
     expect(existsSync(vf)).toBe(false);
   });
 
@@ -132,7 +143,9 @@ describe("secret requests", () => {
     const [r] = JSON.parse((await cli(["requests", "--json"], { fh })).out);
     await cli(["answer", r.id, "-"], { stdin: VALUE, fh });
     // Everything except the ignored .env, in the berth and the fleet home, is free of the value.
-    for (const f of [...allFiles(b), ...allFiles(fh)].filter((f) => !f.endsWith(`${join(b, ".env")}`)))
+    for (const f of [...allFiles(b), ...allFiles(fh)].filter(
+      (f) => !f.endsWith(`${join(b, ".env")}`),
+    ))
       expect(readFileSync(f, "utf8")).not.toContain(VALUE);
   });
 
