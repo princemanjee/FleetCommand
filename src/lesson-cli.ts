@@ -30,6 +30,7 @@ export const LESSON_USAGE = [
   "       fleetctl lesson rm <id> [--reason <why>] [--root <path>] [--json]",
   "       fleetctl lesson approve <id> [--scope fleet|project|task] [--target <target>] [--meaning <text>] [--root <path>] [--json]",
   "       fleetctl lesson recall <query> [--json]",
+  "       fleetctl lesson scan [--days <n>] [--dry-run] [--root <path>] [--json]",
   "       fleetctl lesson queue [--json]",
   "       fleetctl lesson flush [--json]",
   "       fleetctl lesson config [show | set [--sector <name>] [--address <url>] [--bank <id>] [--token-secret <name>]] [--json]",
@@ -39,6 +40,8 @@ export interface LessonCommandOptions extends LessonStoreOptions {
   out: (line: string) => void;
   err: (line: string) => void;
   cwd?: string;
+  /** Test seam for `lesson scan`: the model call. */
+  scanAsk?: (system: string, user: string) => Promise<string>;
 }
 
 interface ParsedArgs {
@@ -370,6 +373,63 @@ export async function runLessonCommand(
       } else {
         for (const l of res.lessons) o.out(formatLessonLine(l));
       }
+      return 0;
+    }
+
+    if (sub === "scan") {
+      const p = parseArgs(rest, ["--days", "--root"], ["--json", "--dry-run"]);
+      if (p.pos.length > 0) {
+        for (const l of LESSON_USAGE) o.err(l);
+        return 1;
+      }
+      const days = p.flags.has("--days")
+        ? Number(p.flags.get("--days"))
+        : undefined;
+      if (days !== undefined && !(Number.isInteger(days) && days > 0))
+        throw new LessonError("--days needs a whole number of days above 0");
+      const root = resolveOptionalRoot(p.flags.get("--root"), o);
+      if (root === undefined)
+        throw new LessonError(
+          "lesson scan reads a project's ledger: run it in a commissioned repository or give --root",
+        );
+      const { runLessonScan } = await import("./lesson-scan.ts");
+      const res = await runLessonScan(root, {
+        ...o,
+        root,
+        ...(days === undefined ? {} : { days }),
+        ...(o.scanAsk === undefined ? {} : { ask: o.scanAsk }),
+        dryRun: p.bools.has("--dry-run"),
+      });
+      if (p.bools.has("--json")) {
+        o.out(JSON.stringify(res, null, 2));
+        return 0;
+      }
+      for (const id of res.settled) o.out(`saved the lessons chosen in ${id}`);
+      if (res.outcome === "open") {
+        o.out(
+          `a lesson scan decision is already open: ${res.id}; answer it on the Decisions page first`,
+        );
+        return 0;
+      }
+      if (res.outcome === "none" && res.proposals.length === 0) {
+        o.out(
+          res.dropped.length > 0
+            ? `nothing new to propose (${res.dropped.length} dropped)`
+            : "nothing new to propose",
+        );
+        for (const d of res.dropped) o.out(`  dropped: ${d.words} (${d.why})`);
+        return 0;
+      }
+      o.out(
+        res.outcome === "held"
+          ? `held ${res.id}: ${res.proposals.length} proposed lessons on the Decisions page`
+          : `${res.proposals.length} proposed lessons (dry run; nothing held)`,
+      );
+      for (const [i, l] of res.proposals.entries())
+        o.out(
+          `  ${i + 1}. ${l.recommended ? "* " : ""}[${l.scope}/${l.target}] ${l.words}`,
+        );
+      for (const d of res.dropped) o.out(`  dropped: ${d.words} (${d.why})`);
       return 0;
     }
 
