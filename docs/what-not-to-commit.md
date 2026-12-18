@@ -1,6 +1,6 @@
 # What Not to Commit
 
-This repository will eventually be made public (decision D6). Anything committed now will become part of the public git history.
+This repository is public (decision D6 said private; see the fact recorded there). Anything committed becomes part of the public git history.
 To keep the repository clean from the first commit, contributors and automated agents must adhere to the following rules.
 
 ## Prohibited Content

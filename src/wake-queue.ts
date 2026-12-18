@@ -240,17 +240,24 @@ function summariseWakes(entries: WakeEntry[]): string {
     (m, e) => (e.ts < m ? e.ts : m),
     entries[0]?.ts ?? "",
   );
-  return `Fleet wake: ${entries.length} items need you (${by}), the oldest from ${oldest}. Run fleetctl recover and fleetctl events to see where things stand.`;
+  // The owner's answers are never counted away: each is told with his words (task P10.SS1.SH1.T129).
+  const answers = entries.filter((e) => e.reason === "owner-answer");
+  const told =
+    answers.length === 0
+      ? ""
+      : ` The Fleet Admiral's answers: ${answers.map(wakeItem).join(" | ")}.`;
+  return `Fleet wake: ${entries.length} items need you (${by}), the oldest from ${oldest}.${told} Run fleetctl recover and fleetctl events to see where things stand.`;
+}
+
+function wakeItem(e: WakeEntry): string {
+  const who = e.actor === undefined ? e.spacedock : `${e.spacedock}/${e.actor}`;
+  return `${e.ship === undefined ? "" : `Ship ${e.ship} `}${e.state} from ${who}: ${e.line}`;
 }
 
 /** One message for a batch of wakes, on a single line. */
 export function formatWakeMessage(entries: WakeEntry[]): string {
   if (entries.length > SUMMARY_OVER) return summariseWakes(entries);
-  const items = entries.map((e) => {
-    const who =
-      e.actor === undefined ? e.spacedock : `${e.spacedock}/${e.actor}`;
-    return `${e.ship === undefined ? "" : `Ship ${e.ship} `}${e.state} from ${who}: ${e.line}`;
-  });
+  const items = entries.map(wakeItem);
   const head =
     entries.length === 1
       ? "Fleet wake: 1 item needs you."

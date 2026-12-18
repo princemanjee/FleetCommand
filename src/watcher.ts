@@ -13,7 +13,13 @@
 // one. A ledger that shrank (restored from its mirror) is read again from the start.
 // Standard library only.
 
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import {
+  ANSWER_EVERY_MS,
+  type AnswerSeen,
+  answerWakePass,
+} from "./answer-wakes.ts";
 import {
   appendFileSync,
   closeSync,
@@ -43,6 +49,10 @@ import { subscribeEvents } from "./herdr/events.ts";
 import { type ConnectOptions, connectHc } from "./herdr/transport.ts";
 import { keepBrand } from "./insignia-cli.ts";
 import { kernelTick } from "./kernel-watch.ts";
+import {
+  type MacSecurityState,
+  macSecurityTick,
+} from "./mac-security-watch.ts";
 import { landPass } from "./land.ts";
 import {
   type LedgerRecord,
@@ -50,6 +60,14 @@ import {
   parseLedgerLine,
   withLedgerLock,
 } from "./ledger.ts";
+import {
+  type Answer,
+  readServices,
+  SERVICES_EVERY_MS,
+  SERVICES_FIRST_MS,
+  type WatchMemory,
+  watchLines,
+} from "./mac-services.ts";
 import { memoryTick } from "./memory-remote-cli.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import {
@@ -73,6 +91,8 @@ import { REPORT_KIND } from "./report.ts";
 import { routeCheckPass } from "./route-watch.ts";
 import { replicateLines, replicateSecrets } from "./secret-sync.ts";
 import { execSender } from "./sector-members.ts";
+import { selfCommand } from "./self-command.ts";
+import { postToOwner } from "./services-cli.ts";
 import { resumeExpiredShips } from "./shield.ts";
 import {
   DEFAULT_STALE_MS,
@@ -296,6 +316,8 @@ export interface WatchOptions {
   memoryMs?: number | null;
   /** How often the Windows kernel handle and pool sizes are sampled (no process starts); `null` never. Default 60 s. */
   kernelMs?: number | null;
+  /** How often the Mac's `security` service is probed, and the owner told when it stops answering (task P10.SS1.SH1.T117); `null` never. Mac only. Default 5 min. */
+  macSecurityMs?: number | null;
   /**
    * How often Herdr's name and icon are checked and, when a Herdr update put its own back, applied
    * again with Herdr open (task P4.SS1.SH1.T2); `null` never. Default 2 min (BRAND_EVERY_MS). Off
@@ -303,10 +325,22 @@ export interface WatchOptions {
    */
   brandMs?: number | null;
   /**
+   * The Mac's services (task P10.SS1.SH1.T116, src/mac-services.ts): checked first this long after the watcher
+   * starts (at login), then every SERVICES_EVERY_MS; what is down is posted to the owner's team chat. `null`
+   * never. Only on a Mac with `<fleet home>/mac-services.json`. Default 5 min (SERVICES_FIRST_MS).
+   */
+  servicesMs?: number | null;
+  /**
    * How often the standing order runs on every spacedock: fallback decisions answered, their workers steered,
    * ready Tasks queued for the First Mate (task P10.SS1.SH1.T74); `null` never. Default 30 s.
    */
   unblockMs?: number | null;
+  /**
+   * How often every spacedock's answered decisions are read and each answer the owner gave wakes the First Mate
+   * with the decision id, the project and his words (task P10.SS1.SH1.T129, src/answer-wakes.ts); `null` never.
+   * Default 5 s (ANSWER_EVERY_MS).
+   */
+  answerMs?: number | null;
   /**
    * How often each project's plan is refreshed from the plan home on a machine that is not the home (task
    * P10.SS1.SH1.T97); `null` never. Default 60 s (HOME_PULL_EVERY_MS). Off in tests (FLEETCTL_NO_SHARED_PLAN).
@@ -662,8 +696,18 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastQuotaCheck = 0;
   let lastUnblock = 0;
   let unblocking: Promise<void> | undefined;
+  let lastAnswers = 0;
+  const answersSeen: AnswerSeen = new Map();
   let lastKernel = 0;
+  // The first probe is one interval after start, so a short run never starts one.
+  let lastMacSecurity = Date.now();
+  let macSecurityRun: Promise<void> | undefined;
+  const macSecurityState: MacSecurityState = { stalled: 0 };
   let lastBrand = 0;
+  const servicesStart = Date.now();
+  let lastServices = 0;
+  let servicing: Promise<void> | undefined;
+  const servicesMem: WatchMemory = { down: {}, first: false };
   let verifying: Promise<void> | undefined;
   let lastRoute = 0;
   let routing: Promise<void> | undefined;
@@ -708,6 +752,24 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
       ) {
         lastQuotaCheck = Date.now();
         await quotaPass(o);
+      }
+      // An answer the owner gave on the Decisions page, in any project and on any machine, wakes the First Mate
+      // like a done report (task P10.SS1.SH1.T129): queued here, delivered just below. Automatic answers do not.
+      if (
+        o.answerMs !== null &&
+        Date.now() - lastAnswers >= (o.answerMs ?? ANSWER_EVERY_MS)
+      ) {
+        lastAnswers = Date.now();
+        try {
+          for (const w of answerWakePass(
+            o.fleetHome ?? getFleetHome(),
+            listSpacedocks({ fleetHome: o.fleetHome }),
+            { seen: answersSeen, log: o.log },
+          ))
+            o.log?.(`${w.spacedock}: woke the First Mate: ${w.line}`);
+        } catch (e) {
+          o.log?.(`answers: ${e instanceof Error ? e.message : String(e)}`);
+        }
       }
       if (Date.now() - lastDeliver >= 1000) {
         lastDeliver = Date.now();
@@ -985,6 +1047,30 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
           o.log?.(`kernel: ${e instanceof Error ? e.message : String(e)}`);
         }
       }
+      // The Mac's security services (task P10.SS1.SH1.T117): when `security` stops answering, a
+      // wake tells the owner chat which service is blocking and what to do.
+      if (
+        o.macSecurityMs !== null &&
+        process.platform === "darwin" &&
+        macSecurityRun === undefined &&
+        Date.now() - lastMacSecurity >= (o.macSecurityMs ?? 300_000)
+      ) {
+        lastMacSecurity = Date.now();
+        macSecurityRun = macSecurityTick({
+          wakes,
+          state: macSecurityState,
+          log: o.log,
+        })
+          .then(() => {})
+          .catch((e) =>
+            o.log?.(
+              `mac security: ${e instanceof Error ? e.message : String(e)}`,
+            ),
+          )
+          .finally(() => {
+            macSecurityRun = undefined;
+          });
+      }
       // FleetCommand's name and insignia on Herdr (task P4.SS1.SH1.T2): a few file reads when
       // nothing changed; after a Herdr update put its own back, applied again with Herdr open.
       if (
@@ -1007,6 +1093,28 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
         } catch (e) {
           o.log?.(`icon: ${e instanceof Error ? e.message : String(e)}`);
         }
+      }
+      // The Mac's services after a login and every five minutes (task P10.SS1.SH1.T116).
+      if (
+        o.servicesMs !== null &&
+        process.platform === "darwin" &&
+        servicing === undefined &&
+        Date.now() - servicesStart >= (o.servicesMs ?? SERVICES_FIRST_MS) &&
+        Date.now() - lastServices >= SERVICES_EVERY_MS
+      ) {
+        lastServices = Date.now();
+        servicing = servicesPass(
+          o.fleetHome ?? getFleetHome(),
+          servicesMem,
+          o.log,
+        )
+          .then(() => {})
+          .catch((e) =>
+            o.log?.(`services: ${e instanceof Error ? e.message : String(e)}`),
+          )
+          .finally(() => {
+            servicing = undefined;
+          });
       }
       // The recommended route never waits on the owner (task P10.SS1.SH1.T74). In the background: telling a
       // worker waits on the core.
@@ -1125,4 +1233,41 @@ export async function stopWatcher(
   if (existsSync(paths.pid) && readPid(paths.pid)?.token === holder.token)
     releaseWatcher(paths, holder.token);
   return true;
+}
+
+/** One check of the Mac's services; posts what watchLines says to the owner's team chat (task P10.SS1.SH1.T116).
+ * The probes run in a child `fleetctl services check --json`, so a Docker that does not answer never holds the loop. */
+export async function servicesPass(
+  fleetHome: string,
+  mem: WatchMemory,
+  log?: (line: string) => void,
+  check: () => Promise<Answer[]> = () => childCheck(fleetHome),
+): Promise<string[]> {
+  const file = readServices(fleetHome);
+  if (file === undefined) return [];
+  const lines = watchLines(mem, await check());
+  for (const l of lines) {
+    log?.(`services: ${l}`);
+    const why = await postToOwner(file, l, fleetHome);
+    if (why) log?.(`services: ${why}`);
+  }
+  return lines;
+}
+
+function childCheck(fleetHome: string): Promise<Answer[]> {
+  const [cmd, ...args] = selfCommand();
+  return new Promise((res, rej) => {
+    execFile(
+      cmd as string,
+      [...args, "services", "check", "--json"],
+      { env: { ...process.env, FLEET_HOME: fleetHome }, timeout: 180_000 },
+      (_e, stdout) => {
+        try {
+          res((JSON.parse(String(stdout)) as { services: Answer[] }).services);
+        } catch {
+          rej(new Error("fleetctl services check gave no answer"));
+        }
+      },
+    );
+  });
 }

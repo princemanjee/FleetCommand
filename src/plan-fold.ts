@@ -160,12 +160,16 @@ export function foldPlan(
       used.add(match.id);
       map.set(x.id, match.id);
       joined.push({ from: x.id, to: match.id });
-      record({
-        kind: "duplicate",
-        id: match.id,
-        other: x.id,
-        line: `${o.from}'s ${x.id} "${short(x.title)}" is the same work as ${match.id}; folded into it`,
-      });
+      // The same id for the same work needs no word to the First Mate; only a join under another id is news.
+      // (Every such join was listed, and each run of a fold listed the items it had added before: the 1,400-odd
+      // "duplicate" records of the 16 Dec fold, task P10.SS1.SH1.T123.)
+      if (match.id !== x.id)
+        record({
+          kind: "duplicate",
+          id: match.id,
+          other: x.id,
+          line: `${o.from}'s ${x.id} "${short(x.title)}" is the same work as ${match.id}; folded into it`,
+        });
       continue;
     }
     let want = underMoved(x.id, map) ?? x.id;
