@@ -157,7 +157,8 @@ export function readDiskSpace(
     )
       return null;
     const freeBytes = bavail * bsize;
-    const totalBytes = Number.isFinite(blocks) && blocks >= 0 ? blocks * bsize : 0;
+    const totalBytes =
+      Number.isFinite(blocks) && blocks >= 0 ? blocks * bsize : 0;
     return {
       path: at,
       volume: volumeOf(at, { platform, stat: o.stat }),
