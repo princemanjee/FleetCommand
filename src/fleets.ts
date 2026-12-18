@@ -38,6 +38,7 @@ import {
   writeStderr,
   writeStdout,
 } from "./sector.ts";
+import { isReadOnlyCall } from "./screen-check-host.ts";
 import { membersHere } from "./sector-members.ts";
 import { readUpgradeRecord, type UpgradeRecord } from "./upgrade-record.ts";
 import { getVersion } from "./version.ts";
@@ -184,6 +185,7 @@ export async function findInstalledFleetctl(
     const r = await execLineOnSector(client, findFleetctlLine(), {
       on: sector,
       timeout: 20,
+      idempotent: true,
     });
     const path = firstLine(r.stdout);
     if (!r.timedOut && r.code === 0 && path.startsWith("/")) return path;
@@ -194,7 +196,7 @@ export async function findInstalledFleetctl(
     const r = await execOnSector(
       client,
       windowsShellArgv(windowsWhichScript("fleetctl")),
-      { on: sector, timeout: 20 },
+      { on: sector, timeout: 20, idempotent: true },
     );
     const path = firstLine(r.stdout);
     if (!r.timedOut && r.code === 0 && WINDOWS_ABSOLUTE.test(path)) return path;
@@ -213,6 +215,7 @@ async function versionOnce(
   const r = await execOnSector(client, [program, "--version"], {
     on: sector,
     timeout: 20,
+    idempotent: true,
   });
   const text = Buffer.from(r.stdout).toString("utf8").trim();
   if (r.timedOut) return { reason: "timed out" };
@@ -398,7 +401,7 @@ async function addMembersThrough(
         const r = await execOnSector(
           client,
           [program, "fleet", "ls", "--json", "--direct"],
-          { on: relay, timeout: 60 },
+          { on: relay, timeout: 60, idempotent: true },
         );
         if (r.timedOut || r.code !== 0)
           return gone(
@@ -731,6 +734,9 @@ export async function runInFleet(
   const calls = chat?.calls ?? [
     { args: carried.args, input: carried.input ?? relayedPart },
   ];
+  // A read-only fleetctl command on another Sector is idempotent: a stalled one may be sent
+  // once more on a fresh connection. Anything that writes is never marked.
+  const readOnly = isReadOnlyCall(carried.args);
   const mine = o.version ?? getVersion();
   const program = remoteProgram(o.env ?? process.env);
   const seconds = o.commandTimeout ?? 600;
@@ -785,6 +791,7 @@ export async function runInFleet(
           input: call.input ?? null,
           cwd: relay === undefined ? (o.cwd ?? null) : null,
           timeout: seconds,
+          idempotent: readOnly && call.input == null,
         });
         // Only the last part's answer names the whole file; an earlier part's is shown only when it failed.
         const last = k === calls.length - 1;
