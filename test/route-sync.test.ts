@@ -19,6 +19,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commission } from "../src/commission.ts";
 import { addItem } from "../src/plan-store.ts";
+import type { Discovery } from "../src/local-discovery.ts";
+import type { ExecFn } from "../src/providers.ts";
 import { runRouteCommand } from "../src/route.ts";
 import { keySecretName, syncRoutes } from "../src/route-sync.ts";
 import type { SecretBackend } from "../src/secret-store.ts";
@@ -60,10 +62,17 @@ interface Fake {
     { id: string; name: string; key: string; allowedModels: string[] }
   >;
   calls: string[];
+  nodes: Map<string, Record<string, unknown>>;
 }
 
 function fakeService(): Promise<Fake> {
-  const f: Fake = { url: "", combos: new Map(), keys: new Map(), calls: [] };
+  const f: Fake = {
+    url: "",
+    combos: new Map(),
+    keys: new Map(),
+    calls: [],
+    nodes: new Map(),
+  };
   let n = 0;
   const server = createServer((req, res) => {
     let body = "";
@@ -86,6 +95,13 @@ function fakeService(): Promise<Fake> {
         return send(200, {
           keys: [...f.keys.values()].map(({ key: _k, ...rest }) => rest),
         });
+      if (path === "/api/provider-nodes" && req.method === "GET")
+        return send(200, { nodes: [...f.nodes.values()] });
+      if (path === "/api/provider-nodes" && req.method === "POST") {
+        const node = { id: `n${++n}`, ...data };
+        f.nodes.set(node.id, node);
+        return send(201, node);
+      }
       if (path === "/api/combos" && req.method === "POST") {
         const c = { id: `c${++n}`, ...data };
         f.combos.set(c.id, c);
@@ -153,6 +169,12 @@ async function repoWithShips(routes: string[]): Promise<string> {
   }
   return dir;
 }
+
+// Discovery kept off every real machine: this one is the PC (never probed) and no other is known.
+const NO_MACHINES = {
+  here: { sector: "windows", platform: "win32" },
+  machines: async () => [],
+};
 
 const ROUTES = [
   'first_mate = "fm-model"',
@@ -243,7 +265,12 @@ describe("route sync", () => {
     const err: string[] = [];
     const code = await runRouteCommand(
       ["sync", "--dry-run", "--root", repo, "--url", svc.url],
-      { out: (l) => out.push(l), err: (l) => err.push(l), home },
+      {
+        out: (l) => out.push(l),
+        err: (l) => err.push(l),
+        home,
+        discover: NO_MACHINES,
+      },
     );
     expect(code).toBe(1);
     expect(err.join("\n")).toContain("no route for commander");
@@ -255,9 +282,130 @@ describe("route sync", () => {
     const err: string[] = [];
     const code = await runRouteCommand(
       ["sync", "--root", repo, "--url", "http://127.0.0.1:1"],
-      { out: () => {}, err: (l) => err.push(l), home },
+      { out: () => {}, err: (l) => err.push(l), home, discover: NO_MACHINES },
     );
     expect(code).toBe(1);
     expect(err.join("\n")).toContain("route sync");
+  });
+});
+
+// P18.SS3.SH1.T1: what discovery finds on the Mac is listed and registered with StarFleet
+// Command, and the combos (the fixed routes) are what the charter alone makes.
+describe("route sync with local model discovery", () => {
+  const found = (): Discovery => ({
+    probed: ["mac-studio", "rog"],
+    skipped: [{ sector: "windows", why: "the PC serves no local models" }],
+    found: [
+      {
+        sector: "mac-studio",
+        role: "mac",
+        kind: "ollama",
+        port: 11434,
+        server: "http://127.0.0.1:11434/v1",
+        models: ["qwen3-coder:30b", "llama3.2"],
+      },
+      {
+        sector: "mac-studio",
+        role: "mac",
+        kind: "omlx",
+        port: 8000,
+        server: "http://127.0.0.1:8000/v1",
+        models: ["qwen3-coder"],
+      },
+      {
+        sector: "rog",
+        role: "rog",
+        kind: "ollama",
+        port: 11434,
+        server: "http://127.0.0.1:11434/v1",
+        models: ["phi4"],
+      },
+    ],
+  });
+
+  test("lists the Mac's models, registers the new server once and leaves the rest as they are", async () => {
+    const repo = await repoWithShips(ROUTES);
+    await launchShip(repo, "s1");
+    const plain = await fakeService();
+    const svc = await fakeService();
+    // oMLX is already a provider of StarFleet Command (the route OpenCode uses); it is kept.
+    const omlx = { id: "pre", prefix: "omlx", baseUrl: "http://127.0.0.1:8000/v1" };
+    svc.nodes.set("pre", { ...omlx });
+    const backend = new FakeBackend();
+    const o = { root: repo, home, sector: "mac-studio", discover: async () => found() };
+
+    await syncRoutes({ root: repo, home, url: plain.url, backend: new FakeBackend() });
+    const dry = await syncRoutes({ ...o, url: svc.url, backend, dryRun: true });
+    expect(dry.local?.map((l) => [l.sector, l.kind, l.state])).toEqual([
+      ["mac-studio", "ollama", "would register"],
+      ["mac-studio", "omlx", "present"],
+      ["rog", "ollama", "not registered"],
+    ]);
+    expect(svc.nodes.size).toBe(1);
+
+    const r = await syncRoutes({ ...o, url: svc.url, backend });
+    expect(r.problems).toEqual([]);
+    expect(r.local?.[0]?.models).toEqual(["qwen3-coder:30b", "llama3.2"]);
+    expect(r.local?.[0]?.state).toBe("registered");
+    expect(r.local?.[1]?.note).toBe("oMLX runs only through OpenCode");
+    expect(r.local?.[2]?.note).toContain("runs on mac-studio");
+    expect(r.notProbed).toEqual([
+      { sector: "windows", why: "the PC serves no local models" },
+    ]);
+    const made = [...svc.nodes.values()].filter((x) => x.id !== "pre");
+    expect(made).toEqual([
+      {
+        id: expect.any(String),
+        name: "ollama on mac-studio",
+        prefix: "ollama",
+        type: "openai-compatible",
+        apiType: "chat",
+        baseUrl: "http://127.0.0.1:11434/v1",
+        providerIdSuffix: "fleet-ollama",
+      },
+    ]);
+    expect(svc.nodes.get("pre")).toEqual(omlx);
+    expect(svc.calls.filter((c) => c.startsWith("PUT /api/provider-nodes"))).toEqual([]);
+
+    // The fixed routes: the same combos as a sync with no discovery at all.
+    const combos = (f: Fake) =>
+      [...f.combos.values()].map((c) => [c.name, c.models]).sort();
+    expect(combos(svc)).toEqual(combos(plain));
+
+    const again = await syncRoutes({ ...o, url: svc.url, backend, dryRun: true });
+    expect(again.changes).toEqual([]);
+    expect(again.local?.[0]?.state).toBe("present");
+  });
+
+  test("the command prints each server's models and the machines it left out", async () => {
+    const repo = await repoWithShips(ROUTES);
+    const svc = await fakeService();
+    const out: string[] = [];
+    const exec: ExecFn = async (on, argv) => {
+      const url = argv[argv.length - 1] as string;
+      if (on === "mac-studio" && url.includes(":11434/"))
+        return { code: 0, stdout: `${JSON.stringify({ data: [{ id: "llama3.2" }] })}\n200` };
+      return { code: 7, stdout: "" };
+    };
+    const code = await runRouteCommand(
+      ["sync", "--dry-run", "--root", repo, "--url", svc.url, "--sector", "mac-studio"],
+      {
+        out: (l) => out.push(l),
+        err: () => {},
+        home,
+        discover: {
+          here: { sector: "windows", platform: "win32" },
+          machines: async () => [{ name: "mac-studio", host: "Mac-Studio.local" }],
+          exec,
+        },
+      },
+    );
+    expect(code).toBe(0);
+    const text = out.join("\n");
+    expect(text).toContain("would create provider ollama (http://127.0.0.1:11434/v1 on mac-studio: llama3.2)");
+    expect(text).toContain(
+      "local ollama on mac-studio (http://127.0.0.1:11434/v1): llama3.2; would register as ollama/<model>",
+    );
+    expect(text).toContain("not probed: windows (the PC serves no local models)");
   });
 });
