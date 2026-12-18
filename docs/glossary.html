@@ -303,6 +303,96 @@
       <td>One round of questions an Assimilation asks the owner before its spec is written: a held decision, answered on the Assimilation’s Grilling tab or the Decisions page.</td>
     </tr>
     <tr>
+      <td>change check</td>
+      <td>change check</td>
+      <td>The zero-token test the watcher runs before waking the First Mate: when nothing it watches has changed since its last pass, the First Mate is not woken (ADR 0004).</td>
+    </tr>
+    <tr>
+      <td>supervisor log</td>
+      <td>supervisor log</td>
+      <td>The First Mate’s record of every Commander it checked, nudged, retried or left for the owner, and why; read in the Ship’s Log (ADR 0004).</td>
+    </tr>
+    <tr>
+      <td>log of the agents’ conversation</td>
+      <td>Ship’s Log</td>
+      <td>FleetView’s log page (<code class="language-plaintext highlighter-rouge">fleetctl shipslog</code>): what agents said to each other, their reports up the chain, the orders down, and the supervisor log.</td>
+    </tr>
+    <tr>
+      <td>sweep</td>
+      <td>sweep</td>
+      <td>The First Mate’s timed pass over every stopped Commander, every <code class="language-plaintext highlighter-rouge">supervisor_sweep_minutes</code>; skipped by the change check when nothing changed.</td>
+    </tr>
+    <tr>
+      <td>lesson scan</td>
+      <td>lesson scan</td>
+      <td>A pass that reads recent reports, decisions and rejections and proposes lessons to the owner as one choice on the Decisions page.</td>
+    </tr>
+    <tr>
+      <td>recovery preflight</td>
+      <td>recovery preflight</td>
+      <td>The read-only check of whether a Commander’s native session can be resumed: ready, empty, missing or unavailable (ADR 0006).</td>
+    </tr>
+    <tr>
+      <td>inbox receipt</td>
+      <td>inbox receipt</td>
+      <td>The record of one inbox message’s progress: accepted, delivered (typed in while the Commander was idle) and completed (acted on).</td>
+    </tr>
+    <tr>
+      <td>disk guard</td>
+      <td>disk guard</td>
+      <td>The dispatch check that refuses to make a Berth when the Sector’s free disk is under <code class="language-plaintext highlighter-rouge">min_free_disk_gb</code>.</td>
+    </tr>
+    <tr>
+      <td>secret request</td>
+      <td>secret request</td>
+      <td>A Commander asking for a secret by name; the owner answers on a FleetView card and the secret is written to the Berth’s ignored <code class="language-plaintext highlighter-rouge">.env</code>, never into a transcript.</td>
+    </tr>
+    <tr>
+      <td>preview</td>
+      <td>preview</td>
+      <td>A localhost address on the Mac forwarded to a dev server a Commander runs on another Sector (<code class="language-plaintext highlighter-rouge">fleetctl preview</code>).</td>
+    </tr>
+    <tr>
+      <td>nudge</td>
+      <td>nudge</td>
+      <td>One short message the First Mate sends a stopped Commander when the next step is obvious; never an answer to a permission prompt or a real decision (ADR 0004).</td>
+    </tr>
+    <tr>
+      <td>lesson</td>
+      <td>lesson</td>
+      <td>A rule saved from a correction the owner gave the First Mate, recalled into its later passes; a precedent, never permission (ADR 0004).</td>
+    </tr>
+    <tr>
+      <td>native session</td>
+      <td>native session</td>
+      <td>The conversation an agent program keeps itself (Claude Code’s session id, Codex’s rollout), which it can reopen with its own resume option.</td>
+    </tr>
+    <tr>
+      <td>resume</td>
+      <td>resume</td>
+      <td>Starting a Commander’s agent program again into its native session after its terminal, the core or the machine stopped, instead of tearing the Task down and dispatching it again (ADR 0006).</td>
+    </tr>
+    <tr>
+      <td>sleep</td>
+      <td>sleep</td>
+      <td>Closing an idle Commander’s terminal to free memory, keeping its Berth and native session so the next message resumes it.</td>
+    </tr>
+    <tr>
+      <td>teleport</td>
+      <td>teleport</td>
+      <td>Moving a Commander, with its Berth branch and native session, from one Sector to another and resuming it there.</td>
+    </tr>
+    <tr>
+      <td>loop</td>
+      <td>loop</td>
+      <td>A recurring Task template the watcher dispatches on a schedule, reporting only when something needs the owner.</td>
+    </tr>
+    <tr>
+      <td>command guard</td>
+      <td>command guard</td>
+      <td>The hook dispatch installs in each Berth that refuses a few catastrophic shell commands (wiping a disk, deleting a home folder or a hosted repository). An accident net, not a sandbox (ADR 0007).</td>
+    </tr>
+    <tr>
       <td>cost of failures</td>
       <td>Dollars wasted</td>
       <td>The Dashboard tile that sums every <code class="language-plaintext highlighter-rouge">Est. cost</code> line in the owner’s failure log (<code class="language-plaintext highlighter-rouge">fleetctl waste</code>); the fleet setting <code class="language-plaintext highlighter-rouge">failure_log</code> names the file.</td>
