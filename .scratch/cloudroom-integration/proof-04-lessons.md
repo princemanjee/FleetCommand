@@ -70,7 +70,46 @@ removed lesson L-proof-pc3; hindsight: deleted
 ... Lessons (precedents, never permission; the full set, 2): L-proof-pc1 ... | L-proof-pc2 ...
 ```
 
+## The MemPalace drawer, against a scratch hub on the Mac
+
+No Memory Alpha hub is set up on any machine: `fleetctl memory status` on the PC and the Mac says archive not adopted, hub none (the PC's port 8765 is MemPalace's sync server, not the `/mcp` hub). Decision `P15.SS3.SH1.T1.D1`, answered by the First Mate with option 1: keep the Memory Alpha client as the spec says, and prove the drawer against a scratch hub on the Mac.
+
+MemPalace is not installed on the Mac, so its image was built from the Mac's MemPalace repo (`1f0803a3`, `docker build -t p15-mempalace-proof .`) and run as `mempalace serve --port 8771 --palace /data/palace --allow-insecure` on a scratch volume, published on the Mac's loopback only. The owner's palace was not touched. The Mac's scratch fleet home recorded that hub as Memory Alpha's (`memory_alpha_sector: macos`, `hub.address: http://127.0.0.1:8771`).
+
+```
+$ fleetctl memory status
+designated Sector: macos (this one)
+hub: http://127.0.0.1:8771 (answering)
+$ fleetctl lesson add "Containers run on the Mac only" --meaning "Proof lesson P15.SS3.SH1.T1: MemPalace drawer" --id L-proof-mac1 --json
+"hindsight": { "status": "retained", "waiting": 0 }
+"mempalace": { "status": "filed", "wing": "fleet-lessons", "room": "fleet", "waiting": 0 }
+```
+
+Read back from the hub (`mempalace_search`, wing `fleet-lessons`):
+
+```
+wing fleet-lessons, room fleet, source_file lesson:L-proof-mac1
+Lesson: L-proof-mac1 / Log Channel: Lesson / Scope: fleet / Target: fleet / Source: owner / Created: 2026-12-18T20:13:46.180Z / Entry: lesson:L-proof-mac1 / Words: Containers run on the Mac only / Meaning: Proof lesson P15.SS3.SH1.T1: MemPalace drawer
+```
+
+With the hub stopped, the drawer queued, and it was sent when the hub returned:
+
+```
+$ docker stop p15-mempalace-proof
+$ fleetctl lesson add "Ask once" --id L-proof-mac2 --no-hindsight
+added lesson L-proof-mac2 [fleet/fleet]; mempalace: queued (1 waiting)
+$ docker start p15-mempalace-proof
+$ fleetctl memory flush
+sent 1, rejected 0, 0 waiting
+$ fleetctl memory search L-proof-mac2
+fleet-lessons/fleet: Lesson: L-proof-mac2
+```
+
+The container, its volume, the image and the clone were removed afterwards. The Hindsight bank `fleet-lessons-proof` is kept; it now also holds `L-proof-mac1`.
+
+Found on the way, not changed here: this MemPalace's `serve` has no `--idle-timeout`, which `hubArgv` in `src/memory-alpha.ts` passes, so `fleetctl memory hub start` would fail against it.
+
 ## Not proved live
 
-- **The MemPalace drawer.** No Memory Alpha hub is set up on any machine: `fleetctl memory status` on the PC and the Mac says archive not adopted, hub none. The PC's port 8765 answers `/healthz` but is MemPalace's sync server, not the `/mcp` hub. So the drawer, filed through the Memory Alpha client as the spec says (the same path guard refusals and reports use), is skipped in the live fleet. It is covered by `test/lessons.test.ts` through the filing seam. Raised as decision `P15.SS3.SH1.T1.D1` (key `p15-lesson-mempalace`).
+- **The drawer in the live fleet.** It is filed only once Memory Alpha is adopted and its hub started on the designated machine; until then the lesson add says `mempalace: skipped`.
 - **Corrections.** Proved by `test/lessons.test.ts` through the real commands (`hold`, `answer`, `task reject`, `say`) in a scratch repository, not in a live project.
