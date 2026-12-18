@@ -9,7 +9,7 @@ import { emptyLine } from "./ide.js";
 import { demoPlanItems } from "./demo.js";
 import {
   STATUSES, buildPlanModel, levelNames, labelsFromExport, planListCall, planLabelsCall, treeRows, summaryLine, progressText, boardColumns,
-  waitingOn, pathNames, childrenOf, countsOf, chatCall, mergeCall, berthListCall, berthDiffCall, agentListCall, berthOf, terminalOf,
+  waitingOn, pathNames, childrenOf, countsOf, chatCall, inboxListCall, messageStateLines, mergeCall, berthListCall, berthDiffCall, agentListCall, berthOf, terminalOf,
   detailRows,
 } from "./planmodel.js";
 
@@ -131,9 +131,19 @@ function sendChat(p, s, cx) {
   if (!id || !text) return;
   cx.spawn(async (cx) => {
     const r = await fc(p, chatCall(id, text, rootOf(p)));
-    if (r.ok) { s.input.set_value?.(""); toast("Sent", `Message queued for ${id}`, "success"); } else toast("Not sent", r.err, "error");
+    if (r.ok) { s.input.set_value?.(""); toast("Sent", `Message accepted for ${id}`, "success"); } else toast("Not sent", r.err, "error");
+    await loadMessages(p, s);
     cx.notify();
   });
+}
+// Each message's state (accepted, delivered, completed) from `inbox list --json`, shown under the Chat field.
+async function loadMessages(p, s) {
+  const id = s.sel;
+  if (!id) return;
+  const r = await fc(p, inboxListCall(id, rootOf(p)));
+  let rows = null;
+  try { rows = r.ok ? (r.json ?? JSON.parse(r.out)) : null; } catch { rows = null; }
+  s.panel.messages = r.ok ? { rows: messageStateLines(rows) } : { error: r.err };
 }
 function selectTask(p, s, id) {
   s.sel = id;
@@ -142,6 +152,13 @@ function selectTask(p, s, id) {
     s.input = InputState.new({ placeholder: "Message the Commander on this task…" });
     s.input.on?.("submit", (_e, cx) => sendChat(p, s, cx));
   }
+}
+
+function messageStates(t, m) {
+  if (!m) return div().text_size(T.text.xs).text_color(t.dim).child("Not loaded.");
+  if (m.error) return div().text_size(T.text.xs).text_color(BAD).whitespace_normal().child(m.error);
+  if (m.rows.length === 0) return div().text_size(T.text.xs).text_color(t.dim).child("No messages sent to this task.");
+  return v_flex().gap(2).children(m.rows.map((l, i) => div().id(`mp-plan-msg-${i}`).text_size(T.text.xs).text_color(t.foreground).whitespace_normal().child(l)));
 }
 
 function panelBody(host, t, p, s, x) {
@@ -160,7 +177,9 @@ function panelBody(host, t, p, s, x) {
       // on_click (after the view's own mouse-down took focus) gives the keyboard to the field
       .when(Boolean(s.input), (el) => el.child(h_flex().id("mp-plan-msg").on_click(() => { try { s.input.focus(); } catch {} }).w_full().min_w(0).h(T.h.inputLg).px(8).items_center().rounded(T.r.ctrl).border_1().border_color(t.input).bg(t.background)
         .child(Input.new(s.input).flex_1().h(28).text_size(T.text.sm).text_color(t.foreground))))
-      .child(button(t, "mp-plan-send", "Send", send, { primary: true, small: true, iconName: "send" }));
+      .child(button(t, "mp-plan-send", "Send", send, { primary: true, small: true, iconName: "send" }))
+      .child(button(t, "mp-plan-msgs", "Show message states", (_e, cx) => cx.spawn(async (cx) => { await loadMessages(p, s); cx.notify(); }), { small: true, iconName: "inbox" }))
+      .child(messageStates(t, st.messages));
   }
   if (s.tab === "diff") {
     // `fleetctl berth diff` on the spacedock's own machine: git ran here, so a PC task's diff from the Mac asked

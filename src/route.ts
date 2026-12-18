@@ -46,6 +46,7 @@ import { localSectorName } from "./sector-names.ts";
 import { syncRoutes } from "./route-sync.ts";
 import { applyShields, recordBudgetRefusal } from "./shield.ts";
 import { FIRST_MATE_ROUTE, heldShipsOf } from "./route-hold.ts";
+import { heldCommandersOf } from "./quota-continue.ts";
 import { runLocalCommand } from "./local-models.ts";
 import { addressForAgent, taskUsage } from "./launch-route.ts";
 import { probeUsageRead, type UsageReadProbe } from "./spend.ts";
@@ -545,6 +546,9 @@ async function runStatus(f: Flags, o: RouteCommandOptions): Promise<number> {
     cause,
     sector_state,
     held_ships: heldShipsOf(getFleetHome({ home: o.home, env: o.env })),
+    held_commanders: heldCommandersOf(
+      getFleetHome({ home: o.home, env: o.env }),
+    ),
     first_mate: FIRST_MATE_ROUTE,
     source: route.source,
     http_status: health.http_status,
@@ -586,6 +590,10 @@ async function runStatus(f: Flags, o: RouteCommandOptions): Promise<number> {
       );
     for (const h of body.held_ships)
       o.out(`  held: Ship ${h.ship} in ${h.spacedock} since ${h.since}`);
+    for (const h of body.held_commanders)
+      o.out(
+        `  held: Commander ${h.task ?? h.terminal} (${h.ship_class}) in ${h.spacedock} resets ${h.resets_at}`,
+      );
     o.out(`  First Mate: ${FIRST_MATE_ROUTE.detail}`);
     if (probes?.key_accepted != null)
       o.out(

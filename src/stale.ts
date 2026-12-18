@@ -87,6 +87,8 @@ export async function scanStale(
     now?: number;
     /** True for a task that is done: it is never woken for. Default: none is. */
     closed?: (spacedock: string, task: string | undefined) => boolean;
+    /** True for a terminal currently held for a usage limit: skipped without waking. */
+    held?: (address: string) => boolean;
   },
 ): Promise<string[]> {
   const now = o.now ?? Date.now();
@@ -106,6 +108,7 @@ export async function scanStale(
       )
     )
       continue; // done: not live, so its hash is dropped below
+    if (o.held?.(t.address)) continue; // held for a usage limit: wait for reset without waking
     live.add(t.address);
     let hash: string;
     try {
