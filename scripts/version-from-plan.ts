@@ -15,6 +15,8 @@ export interface VersionItem {
   parent: string | null;
   title: string;
   status: string;
+  /** The description; an epic whose description starts with "Duplicate" is a copy folded in from another machine's plan. */
+  desc?: string;
 }
 
 /** Epics that stand open for good and never count toward the version, by title. */
@@ -31,6 +33,8 @@ export interface PlanVersion {
   finishedFeatures: VersionItem[];
   /** The standing epics left out of the count. */
   standingEpics: VersionItem[];
+  /** The duplicate epics (another machine's plan folded in) left out of the count. */
+  duplicateEpics: VersionItem[];
 }
 
 /** The items of a plan export (`{ items: [...] }`) or of `fleetctl plan list --json` (an array). */
@@ -56,6 +60,7 @@ export function planItems(json: unknown): VersionItem[] {
       parent: typeof i.parent === "string" ? i.parent : null,
       title: typeof i.title === "string" ? i.title : "",
       status: typeof i.status === "string" ? i.status : "",
+      desc: typeof i.desc === "string" ? i.desc : "",
     };
   });
 }
@@ -63,6 +68,11 @@ export function planItems(json: unknown): VersionItem[] {
 export function isStanding(epic: VersionItem): boolean {
   const t = epic.title.trim().toLowerCase();
   return STANDING_EPICS.some((s) => s.toLowerCase() === t);
+}
+
+/** A duplicate epic: a copy of another epic that a fold of another machine's plan brought in; its description says "Duplicate of ...". */
+export function isDuplicate(epic: VersionItem): boolean {
+  return /^duplicate\b/i.test((epic.desc ?? "").trim());
 }
 
 /** The plan's version, with the epics and features it counted. */
@@ -97,7 +107,8 @@ export function versionFromPlan(
   };
   const epics = items.filter((i) => i.level === "epic");
   const standingEpics = epics.filter(isStanding);
-  const phase = epics.filter((e) => !isStanding(e));
+  const duplicateEpics = epics.filter((e) => !isStanding(e) && isDuplicate(e));
+  const phase = epics.filter((e) => !isStanding(e) && !isDuplicate(e));
   const finishedEpics = phase.filter(epicDone);
   const openEpics = phase.filter((e) => !epicDone(e));
   const finishedFeatures = openEpics.flatMap((e) =>
@@ -110,6 +121,7 @@ export function versionFromPlan(
     openEpics,
     finishedFeatures,
     standingEpics,
+    duplicateEpics,
   };
 }
 
@@ -123,7 +135,7 @@ export function describe(v: PlanVersion): string[] {
     ...v.finishedEpics.map(row),
     `PATCH ${v.finishedFeatures.length}: finished features in the open epics (${v.openEpics.map((e) => e.id).join(", ") || "none"})`,
     ...v.finishedFeatures.map(row),
-    `not counted: standing epics ${v.standingEpics.map((e) => e.id).join(", ") || "none"}`,
+    `not counted: standing epics ${v.standingEpics.map((e) => e.id).join(", ") || "none"}; duplicate epics ${v.duplicateEpics.map((e) => e.id).join(", ") || "none"}`,
   ];
 }
 
