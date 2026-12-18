@@ -127,6 +127,39 @@ describe("discoverLocalModels", () => {
     for (const c of calls) expect(c.url).toStartWith("http://127.0.0.1:");
   });
 
+  test("a server that asks for a key is found with no models; a 401 that is not an API is not", async () => {
+    const exec: ExecFn = async (_on, argv) => {
+      const url = argv[argv.length - 1] as string;
+      if (url.includes(":8000/"))
+        return {
+          code: 0,
+          stdout: `${JSON.stringify({ error: { message: "API key required" } })}\n401`,
+        };
+      if (url.includes(":8080/"))
+        return { code: 0, stdout: "<html>login</html>\n401" };
+      return { code: 7, stdout: "" };
+    };
+    const r = await discoverLocalModels(
+      {},
+      {
+        here: { sector: "windows", host: "PRINCE-DESKTOP", platform: "win32" },
+        machines: async () => [{ name: "mac-studio" }],
+        exec,
+      },
+    );
+    expect(r.found).toEqual([
+      {
+        sector: "mac-studio",
+        role: "mac",
+        kind: "omlx",
+        port: 8000,
+        server: "http://127.0.0.1:8000/v1",
+        models: [],
+        needsKey: true,
+      },
+    ]);
+  });
+
   test("on the Mac: its own ports with a plain request; a herdr-core that does not answer is no machines", async () => {
     const asked: string[] = [];
     const r = await discoverLocalModels(

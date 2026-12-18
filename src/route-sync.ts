@@ -56,6 +56,8 @@ export interface LocalListing {
   state: "registered" | "present" | "would register" | "not registered";
   /** Why it was not registered, or the fixed route it keeps. */
   note?: string;
+  /** It answers but asks for a key: its models are not listed and it is not registered. */
+  needsKey?: true;
 }
 
 export interface SyncResult {
@@ -155,6 +157,17 @@ async function syncLocal(
       ...(s.kind === "omlx" ? { note: "oMLX runs only through OpenCode" } : {}),
     };
     result.local.push(listing);
+    if (s.needsKey === true) {
+      // No key is given to StarFleet Command by discovery; a node with the prefix is still seen.
+      listing.needsKey = true;
+      listing.note = `asks for a key, so its models are not listed${s.kind === "omlx" ? "; oMLX runs only through OpenCode" : ""}`;
+      if (
+        s.sector === target.sector &&
+        nodes?.some((n) => n.prefix === prefix) === true
+      )
+        listing.state = "present";
+      continue;
+    }
     if (target.sector === null) {
       listing.note =
         "the machine StarFleet Command runs on is not known; set starfleet_command_sector";

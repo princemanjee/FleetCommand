@@ -398,6 +398,57 @@ describe("route sync with local model discovery", () => {
     expect(again.local?.[0]?.state).toBe("present");
   });
 
+  test("a server that asks for a key is listed, never registered, and its node is kept", async () => {
+    const repo = await repoWithShips(ROUTES);
+    const svc = await fakeService();
+    svc.nodes.set("pre", { id: "pre", prefix: "omlx" });
+    const r = await syncRoutes({
+      root: repo,
+      home,
+      url: svc.url,
+      sector: "mac-studio",
+      backend: new FakeBackend(),
+      discover: async () => ({
+        probed: ["mac-studio"],
+        skipped: [],
+        found: [
+          {
+            sector: "mac-studio",
+            role: "mac",
+            kind: "omlx",
+            port: 8000,
+            server: "http://127.0.0.1:8000/v1",
+            models: [],
+            needsKey: true,
+          },
+          {
+            sector: "mac-studio",
+            role: "mac",
+            kind: "lmstudio",
+            port: 1234,
+            server: "http://127.0.0.1:1234/v1",
+            models: [],
+            needsKey: true,
+          },
+        ],
+      }),
+    });
+    expect(r.local?.map((l) => [l.kind, l.state, l.note])).toEqual([
+      [
+        "omlx",
+        "present",
+        "asks for a key, so its models are not listed; oMLX runs only through OpenCode",
+      ],
+      [
+        "lmstudio",
+        "not registered",
+        "asks for a key, so its models are not listed",
+      ],
+    ]);
+    expect(r.changes.filter((c) => c.kind === "provider")).toEqual([]);
+    expect(svc.calls).not.toContain("POST /api/provider-nodes");
+  });
+
   test("the command prints each server's models and the machines it left out", async () => {
     const repo = await repoWithShips(ROUTES);
     const svc = await fakeService();
