@@ -319,7 +319,11 @@ export class Chat {
     else if (want) { const px = this.fullPx(); if (Math.abs(px - (this.px ?? 0)) > 4) to = px; }
     if (to == null) return;
     this.px = to;
-    cx.spawn(async () => { await this.ensureRoom(); run("layout.resize", { id: RIGHT.id, px: to }); });
+    // From a timer, not cx.spawn: syncFull runs inside a draw, and on the Mac a task started from a draw waits for the
+    // next input (picking an agent box) before it runs (task P10.SS1.SH1.T137).
+    cx.timer.after(1, (cx) => {
+      Promise.resolve(this.ensureRoom()).finally(() => { run("layout.resize", { id: RIGHT.id, px: to }); cx.notify(); });
+    });
     this.confirmWidth(cx, to, 0);
   }
   // On the Mac the first resize can land while the layout is still being widened (ensureRoom) and is dropped, so the
