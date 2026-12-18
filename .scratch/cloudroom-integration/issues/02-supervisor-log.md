@@ -1,6 +1,6 @@
 # 02: Supervisor log: every check, nudge, retry and hand-off with its reason
 
-**Feature:** Supervisor: the First Mate takes in cloudroom's Director (review #13). **Sprint:** Change check and supervisor log.
+**Epic:** Supervisor: the First Mate takes in cloudroom's Director. **Feature:** Change check and supervisor log (review #13). **Sprint:** Change check and supervisor log.
 
 **Plan Task:** P15.SS1.SH1.T2
 

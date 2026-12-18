@@ -1,8 +1,8 @@
-# 11: Disk guard: refuse dispatch on a nearly full disk
+# 16: Disk guard: refuse dispatch on a nearly full disk
 
-**Feature:** Safety guards: command guard and disk guard (review #7, #27). **Sprint:** Command guard and disk guard.
+**Epic:** Safety and fleet health. **Feature:** Disk guard (review #27). **Sprint:** Disk guard.
 
-**Plan Task:** P15.SS3.SH1.T2
+**Plan Task:** P17.SS2.SH1.T1
 
 **What to build:** Dispatch preflight reads free space on the Berth's volume; below min_free_disk_gb (default 20) it refuses with ship.dispatch_failed stage disk and a blocked report. fleetctl doctor shows free disk per Sector.
 
@@ -21,5 +21,5 @@
 
 | Plan id | Work item | Machine · Ship Class · Model |
 | --- | --- | --- |
-| P15.SS3.SH1.T2.TG1 | Preflight, setting and doctor line with tests | PC · Antigravity · Gemini Neon |
-| P15.SS3.SH1.T2.TG2 | Proof on the PC and the Mac with a raised floor | PC · Claude Code · Haiku |
+| P17.SS2.SH1.T1.TG1 | Preflight, setting and doctor line with tests | PC · Antigravity · Gemini Neon |
+| P17.SS2.SH1.T1.TG2 | Proof on the PC and the Mac with a raised floor | PC · Claude Code · Haiku |

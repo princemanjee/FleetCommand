@@ -1,8 +1,6 @@
-# 27: Skills named on a Task are copied into its Berth
+# 25: Skills named on a Task are copied into its Berth
 
-**Feature:** Small items (review #9, #11, #19, #20, #21, #32, #33, #30, #28). **Sprint:** Small items.
-
-**Plan Task:** P15.SS9.SH1.T8
+**Epic:** What reaches a Commander: messages, agent programs, models, skills, secrets. **Feature:** Skills in Berths (review #30). **Sprint:** Skills in Berths.
 
 **What to build:** A skills list on Tasks and agent cards; dispatch copies those skills from the owner's skills library into the Berth's skills folder; fleetctl lint skills checks them.
 
@@ -21,4 +19,4 @@
 
 | Plan id | Work item | Machine · Ship Class · Model |
 | --- | --- | --- |
-| P15.SS9.SH1.T8.TG1 | Skills field, dispatch copy and lint with tests | Mac · Claude Code · Sonnet |
+| 1 | Skills field, dispatch copy and lint with tests | Mac · Claude Code · Sonnet |

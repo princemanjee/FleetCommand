@@ -1,8 +1,6 @@
-# 18: Loops: scheduled Tasks run by the watcher
+# 27: Loops: scheduled Tasks run by the watcher
 
-**Feature:** Loops and search (review #15, #18). **Sprint:** Loops.
-
-**Plan Task:** P15.SS8.SH1.T1
+**Epic:** Scheduled work, search and links between Sectors. **Feature:** Loops (review #15). **Sprint:** Loops.
 
 **What to build:** fleetctl loop add|list|rm "<schedule>" with a Task template, Ship Class, model and budget, kept as [[loops]] in the ops settings. The watcher dispatches each run into a standing Loops Ship (loop.run). A loop Task reports done quietly unless it finds something for the owner. Only the owner or the First Mate on his order adds loops.
 
@@ -22,8 +20,8 @@
 
 | Plan id | Work item | Machine · Ship Class · Model |
 | --- | --- | --- |
-| P15.SS8.SH1.T1.TG1 | Schedule parser and loop store with tests | Mac · Claude Code · Sonnet |
-| P15.SS8.SH1.T1.TG2 | Watcher dispatch into the Loops Ship with budget hold | Mac · Claude Code · Sonnet |
-| P15.SS8.SH1.T1.TG3 | Report-only-on-change rule in the loop brief and its check | Mac · Claude Code · Sonnet |
-| P15.SS8.SH1.T1.TG4 | FleetView loop list | Mac · Antigravity · Gemini Neon |
-| P15.SS8.SH1.T1.TG5 | Docs | Mac · Antigravity · Gemini Hydrogen |
+| 1 | Schedule parser and loop store with tests | Mac · Claude Code · Sonnet |
+| 2 | Watcher dispatch into the Loops Ship with budget hold | Mac · Claude Code · Sonnet |
+| 3 | Report-only-on-change rule in the loop brief and its check | Mac · Claude Code · Sonnet |
+| 4 | FleetView loop list | Mac · Antigravity · Gemini Neon |
+| 5 | Docs | Mac · Antigravity · Gemini Hydrogen |

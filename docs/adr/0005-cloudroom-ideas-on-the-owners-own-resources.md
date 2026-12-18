@@ -38,5 +38,5 @@ Several of cloudroom's features also depend on its paid website: cloud sandboxes
 
 ## Consequences
 
-- Every feature in Planet P15 is new FleetCommand code, tested in FleetCommand's own suite.
+- Every feature in Planets P15 to P19 is new FleetCommand code, tested in FleetCommand's own suite.
 - Hindsight gets its first FleetCommand integration (the lesson store, ADR 0004).

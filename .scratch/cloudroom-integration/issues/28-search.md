@@ -1,8 +1,6 @@
-# 19: One search across plan, ledger, decisions, MemPalace and Hindsight, plus deep search
+# 28: One search across plan, ledger, decisions, MemPalace and Hindsight, plus deep search
 
-**Feature:** Loops and search (review #15, #18). **Sprint:** Search and deep search.
-
-**Plan Task:** P15.SS8.SH2.T1
+**Epic:** Scheduled work, search and links between Sectors. **Feature:** Search and deep search (review #18). **Sprint:** Search and deep search.
 
 **What to build:** fleetctl search ranks results from the plan, reports, held decisions, ledger kinds, MemPalace and Hindsight recall, labelled by source. --deep runs claude -p with Haiku on the owner's login whose only tools are read-only fleetctl commands, returning the answer with the record ids it used.
 
@@ -22,7 +20,7 @@
 
 | Plan id | Work item | Machine · Ship Class · Model |
 | --- | --- | --- |
-| P15.SS8.SH2.T1.TG1 | Search across plan, reports, decisions and ledger with ranking | PC · Claude Code · Sonnet |
-| P15.SS8.SH2.T1.TG2 | MemPalace and Hindsight sources | PC · Antigravity · Gemini Neon |
-| P15.SS8.SH2.T1.TG3 | Locked-down deep search (allowed tools, read-only fleetctl, Haiku on the owner's login) | Mac · Claude Code · Opus |
-| P15.SS8.SH2.T1.TG4 | Docs | PC · Claude Code · Haiku |
+| 1 | Search across plan, reports, decisions and ledger with ranking | PC · Claude Code · Sonnet |
+| 2 | MemPalace and Hindsight sources | PC · Antigravity · Gemini Neon |
+| 3 | Locked-down deep search (allowed tools, read-only fleetctl, Haiku on the owner's login) | Mac · Claude Code · Opus |
+| 4 | Docs | PC · Claude Code · Haiku |

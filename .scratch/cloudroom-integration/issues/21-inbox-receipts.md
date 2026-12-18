@@ -1,8 +1,8 @@
-# 12: Inbox receipts and idle-only delivery
+# 21: Inbox receipts and idle-only delivery
 
-**Feature:** Inbox receipts (review #2). **Sprint:** Receipts and queue control.
+**Epic:** What reaches a Commander: messages, agent programs, models, skills, secrets. **Feature:** Inbox receipts (review #2). **Sprint:** Receipts and queue control.
 
-**Plan Task:** P15.SS4.SH1.T1
+**Plan Task:** P18.SS1.SH1.T1
 
 **What to build:** Each message carries a request id; ledger inbox.accepted, inbox.delivered and inbox.completed. Delivery goes through the watcher and waits for idle. The id makes delivery idempotent across watcher restarts. inbox list and FleetView show each message's state.
 
@@ -22,6 +22,6 @@
 
 | Plan id | Work item | Machine · Ship Class · Model |
 | --- | --- | --- |
-| P15.SS4.SH1.T1.TG1 | Receipt model, request ids and ledger kinds | Mac · Claude Code · Opus |
-| P15.SS4.SH1.T1.TG2 | Idle-gated, idempotent delivery in the watcher with restart test | Mac · Claude Code · Sonnet |
-| P15.SS4.SH1.T1.TG3 | inbox list states and the FleetView message state | Mac · Antigravity · Gemini Neon |
+| P18.SS1.SH1.T1.TG1 | Receipt model, request ids and ledger kinds | Mac · Claude Code · Opus |
+| P18.SS1.SH1.T1.TG2 | Idle-gated, idempotent delivery in the watcher with restart test | Mac · Claude Code · Sonnet |
+| P18.SS1.SH1.T1.TG3 | inbox list states and the FleetView message state | Mac · Antigravity · Gemini Neon |

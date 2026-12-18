@@ -1,8 +1,6 @@
 # 31: Chunked, checked file transfer between Sectors
 
-**Feature:** On need: Linux kill order, ledger hardening, chunked transfer (review #8, #26, #22). **Sprint:** On need.
-
-**Plan Task:** P15.SS10.SH1.T3
+**Epic:** Scheduled work, search and links between Sectors. **Feature:** Links between Sectors (review #19, #21, #22). **Sprint:** Hedged calls, previews and transfer.
 
 **What to build:** fleetctl sector push|pull moves large files in checked pieces that resume after a break, reusing the memory-backup chunk-and-hash code.
 
@@ -20,4 +18,4 @@
 
 | Plan id | Work item | Machine · Ship Class · Model |
 | --- | --- | --- |
-| P15.SS10.SH1.T3.TG1 | push and pull with tests and a PC-to-Mac proof | PC · Antigravity · Gemini Neon |
+| 1 | push and pull with tests and a PC-to-Mac proof | PC · Antigravity · Gemini Neon |

@@ -1,12 +1,12 @@
-# 13: Cancel, move and send-now for queued messages
+# 22: Cancel, move and send-now for queued messages
 
-**Feature:** Inbox receipts (review #2). **Sprint:** Receipts and queue control.
+**Epic:** What reaches a Commander: messages, agent programs, models, skills, secrets. **Feature:** Inbox receipts (review #2). **Sprint:** Receipts and queue control.
 
-**Plan Task:** P15.SS4.SH1.T2
+**Plan Task:** P18.SS1.SH1.T2
 
 **What to build:** fleetctl inbox cancel|move|now: cancel an undelivered message, change its place, or interrupt the Commander and deliver it now.
 
-**Blocked by:** 12 (Inbox receipts and idle-only delivery)
+**Blocked by:** 21 (Inbox receipts and idle-only delivery)
 
 **Status:** ready-for-agent
 
@@ -21,4 +21,4 @@
 
 | Plan id | Work item | Machine · Ship Class · Model |
 | --- | --- | --- |
-| P15.SS4.SH1.T2.TG1 | The three commands with tests and docs | Mac · Claude Code · Sonnet |
+| P18.SS1.SH1.T2.TG1 | The three commands with tests and docs | Mac · Claude Code · Sonnet |
