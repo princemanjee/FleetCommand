@@ -98,7 +98,7 @@ const MAC: FakeSector = {
     },
     codex: { path: "/opt/homebrew/bin/codex", raw: "codex-cli 0.172.0" },
     agy: { path: "/opt/u/.local/bin/agy", raw: "1.6.0" },
-    opencode: { path: "/opt/homebrew/bin/opencode", raw: "opencode v2.4.3" },
+    opencode: { path: "/opt/u/.npm-global/bin/opencode", raw: "1.19.6" },
     gemini: { path: "/usr/local/bin/gemini", raw: "0.70.0" },
   },
 };
@@ -123,7 +123,7 @@ function pc(): FakeSector {
       },
       opencode: {
         path: "C:\\Users\\p\\AppData\\Roaming\\npm\\opencode.cmd",
-        raw: "1.19.6",
+        raw: "1.19.4",
       },
       gemini: {
         path: "C:\\Users\\p\\AppData\\Roaming\\npm\\gemini.cmd",
@@ -246,7 +246,7 @@ describe("drift from the Mac", () => {
     expect(text).toContain("fc-arch (Linux, through macstudio)\n");
     expect(text).toContain("rog: not read: sector is unreachable");
     const row = (s: string) => lines.find((l) => l.includes(s)) ?? "";
-    expect(row("opencode  1.19.6")).toContain("DRIFT: behind the Mac's 2.4.3");
+    expect(row("opencode  1.19.4")).toContain("DRIFT: behind the Mac's 1.19.6");
     expect(row("gemini    0.71.1")).toContain(
       "DRIFT: ahead of the Mac's 0.70.0",
     );
@@ -276,8 +276,8 @@ describe("drift from the Mac", () => {
     ).toContainEqual({
       program: "opencode",
       kind: "ahead",
-      here: "2.4.3",
-      mac: "1.19.6",
+      here: "1.19.6",
+      mac: "1.19.4",
     });
   });
 });
@@ -319,6 +319,17 @@ describe("--align", () => {
     expect(
       "reason" in alignCommand("agy", "1.6.0", "/opt/u/.local/bin/agy"),
     ).toBe(true);
+    // OpenCode 2 is not on npm, and moving to it removes OpenCode 1: never done by --align.
+    const major = alignCommand(
+      "opencode",
+      "2.4.3",
+      "C:\\Users\\p\\AppData\\Roaming\\npm\\opencode.cmd",
+      "1.19.6",
+    );
+    expect(major).toEqual({
+      reason:
+        "OpenCode 2 is a new line that replaces OpenCode 1 (not on npm); move to it by hand with opencode upgrade --major",
+    });
   });
 
   test("a drifted program is brought to the Mac's version and read again", async () => {
@@ -329,9 +340,9 @@ describe("--align", () => {
       {
         sector: "local",
         program: "opencode",
-        from: "1.19.6",
-        to: "2.4.3",
-        command: "npm install -g opencode-ai@2.4.3",
+        from: "1.19.4",
+        to: "1.19.6",
+        command: "npm install -g opencode-ai@1.19.6",
         outcome: "aligned",
       },
     ]);
@@ -350,6 +361,20 @@ describe("--align", () => {
     ]);
   });
 
+  test("a failed npm install says npm's own reason", async () => {
+    const s = pc();
+    s.install = () => ({
+      code: 1,
+      stderr:
+        "npm error code ETARGET\nnpm error notarget No matching version found for opencode-ai@1.19.6.\nnpm error A complete log of this run can be found in: x.log\n",
+    });
+    const { reach } = fakeFleet([s, MAC]);
+    const steps = await alignVersions(reach, await readVersions(reach));
+    expect(steps[0]?.detail).toBe(
+      "exited 1: npm error code ETARGET | npm error notarget No matching version found for opencode-ai@1.19.6.",
+    );
+  });
+
   test("an install that does not change the version is a failure, not aligned", async () => {
     const s = pc();
     s.install = () => ({ code: 0 });
@@ -357,7 +382,7 @@ describe("--align", () => {
     const steps = await alignVersions(reach, await readVersions(reach));
     expect(steps[0]?.outcome).toBe("failed");
     expect(steps[0]?.detail).toBe(
-      "the install ran, but opencode now answers 1.19.6",
+      "the install ran, but opencode now answers 1.19.4",
     );
   });
 
@@ -372,7 +397,7 @@ describe("--align", () => {
         },
         opencode: {
           path: "C:\\Users\\r\\AppData\\Roaming\\npm\\opencode.cmd",
-          raw: "1.19.6",
+          raw: "1.19.0",
         },
       },
     };
@@ -403,7 +428,7 @@ describe("--align", () => {
       reach,
     });
     expect(out[0]).toBe(
-      "aligned local: opencode 1.19.6 -> 2.4.3 (npm install -g opencode-ai@2.4.3)",
+      "aligned local: opencode 1.19.4 -> 1.19.6 (npm install -g opencode-ai@1.19.6)",
     );
     // gemini is still ahead of the Mac.
     expect(code).toBe(1);
