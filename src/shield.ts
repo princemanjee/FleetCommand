@@ -12,9 +12,9 @@
 // library only.
 import { agentState } from "./adapters.ts";
 import {
+  BUDGET_WINDOWS,
   type BridgeLog,
   BridgeLogError,
-  BUDGET_WINDOWS,
   type BudgetHold,
   type BudgetWindow,
   readBridgeLog,

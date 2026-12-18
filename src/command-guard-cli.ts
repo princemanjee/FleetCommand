@@ -11,7 +11,7 @@ import {
   runGuardHook,
   writeGuardSetting,
 } from "./command-guard-hook.ts";
-import type { FleetHomeOptions } from "./fleet-home.ts";
+import { type FleetHomeOptions } from "./fleet-home.ts";
 import { fileGuardRefusal } from "./memory-filing.ts";
 
 export interface GuardCommandOptions extends FleetHomeOptions {

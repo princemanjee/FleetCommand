@@ -5,7 +5,6 @@
 // so `git status --porcelain` on the Planetary Surface stays empty.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { BerthError, checkTaskName, defaultBase } from "./berth.ts";
 import {
   type BridgeLog,
   bridgeLogPath,
@@ -15,6 +14,7 @@ import {
   shipBranchOf,
   writeBridgeLog,
 } from "./bridge-log.ts";
+import { BerthError, checkTaskName, defaultBase } from "./berth.ts";
 import {
   CharterError,
   loadCharter,
@@ -23,18 +23,18 @@ import {
 } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
 import { appendEvent, type LedgerOptions } from "./ledger.ts";
+import { heldShipIn } from "./route-hold.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import {
   childrenOf,
   findItem,
   findRepoRoot,
   moveItem,
-  PlanError,
   type PlanItem,
+  PlanError,
   type PlanOptions,
   requirePlan,
 } from "./plan-store.ts";
-import { heldShipIn } from "./route-hold.ts";
 
 export const SHIP_LAUNCH_EVENT = "ship.launch";
 

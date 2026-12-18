@@ -15,8 +15,8 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
+import { readFleetSettings, getFleetHome } from "./fleet-home.ts";
 import { setPublishStatus, writePublished } from "./docs-publish.ts";
-import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
 import { PAGES_BRANCH } from "./pages-source.ts";
 import type { Hold, PlanOptions } from "./plan-store.ts";
 import {

@@ -16,9 +16,9 @@ import { joinPath, type Platform } from "./paths.ts";
 import {
   findItem,
   type ItemDetailValue,
-  PlanError,
   type PlanItem,
   type PlanOptions,
+  PlanError,
   updatePlan,
 } from "./plan-store.ts";
 

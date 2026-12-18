@@ -3,8 +3,8 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { onThisMachine } from "./fleet-sync.ts";
 import { fleetctlOn, remoteProgram } from "./fleets.ts";
+import { onThisMachine } from "./fleet-sync.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { modFiles } from "./install.ts";
 import { execOnSector, listSectors } from "./sector.ts";

@@ -21,12 +21,12 @@ import {
   statSync,
   utimesSync,
 } from "node:fs";
-import { homedir } from "node:os";
 import {
   FLEET_HOME_ENV,
   legacyFleetHome,
   repoFleetHome,
 } from "./fleet-home.ts";
+import { homedir } from "node:os";
 import { joinPath, type Platform } from "./paths.ts";
 
 export const MOVE_HOME_USAGE =

@@ -7,9 +7,9 @@
 // line that the wake rules (src/wake.ts) classify, so only one that needs the Fleet Admiral
 // becomes a wake (see `wakeFromRecord`); the rest is recorded and absorbed. Standard library only.
 import { defaultBase } from "./berth.ts";
-import { SHIP_BRANCH_PREFIX } from "./bridge-log.ts";
 import { branchCommitQuick, defaultBaseQuick } from "./git-refs.ts";
 import { runGitHidden } from "./git-run.ts";
+import { SHIP_BRANCH_PREFIX } from "./bridge-log.ts";
 import {
   appendEvent,
   type LedgerOptions,

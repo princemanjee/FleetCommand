@@ -34,8 +34,8 @@ import {
   ROUTE_RECOVERED_MESSAGE,
 } from "../src/quota-continue.ts";
 import { runRouteCommand } from "../src/route.ts";
-import { BUDGET_RESUMED_KIND } from "../src/shield.ts";
 import { launchShip } from "../src/ship.ts";
+import { BUDGET_RESUMED_KIND } from "../src/shield.ts";
 import { type StaleTracker, scanStale } from "../src/stale.ts";
 import {
   createSupervisorRuntime,

@@ -12,8 +12,8 @@ import { shipOf } from "./dispatch.ts";
 import {
   fsIsFile,
   type Invocation,
-  type Platform,
   programInvocation,
+  type Platform,
   resolveProgram,
 } from "./paths.ts";
 import {

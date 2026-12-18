@@ -2,14 +2,13 @@
 // It reads the plan, the ledger and the git branches (the Vice Admiral monitors) and, when a core is
 // running, the labels and status of its terminals to mark the Targets Fighters hold. It never
 // starts a core: with none running every Target that is not done shows as open. Standard library only.
-
+import { PlanError, findRepoRoot } from "./plan-store.ts";
 import { createHcClient } from "./herdr/client.ts";
 import {
   type ConnectOptions,
   connectHc,
   type HcSession,
 } from "./herdr/transport.ts";
-import { findRepoRoot, PlanError } from "./plan-store.ts";
 import {
   type BoardTerminal,
   buildBoard,

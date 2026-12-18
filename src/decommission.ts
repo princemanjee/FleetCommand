@@ -7,7 +7,7 @@
 // after a `git clean` already took the `.fleet/` folder. Standard library only.
 import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync, rmSync, statSync } from "node:fs";
-import { basename, dirname } from "node:path";
+import { dirname, basename } from "node:path";
 import {
   BERTH_BRANCH_PREFIX,
   berthRootOf,
@@ -17,7 +17,7 @@ import {
   listWorktrees,
   removeWorktree,
 } from "./berth.ts";
-import { EXCLUDE_ENTRY, removeExcludeEntry, SILO_DIR } from "./commission.ts";
+import { EXCLUDE_ENTRY, SILO_DIR, removeExcludeEntry } from "./commission.ts";
 import {
   getFleetHome,
   readSpacedockRegistry,

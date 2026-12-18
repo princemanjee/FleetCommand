@@ -11,11 +11,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type CharterError, parseCharter } from "../src/charter.ts";
+import { CharterError, parseCharter } from "../src/charter.ts";
 import { commission } from "../src/commission.ts";
 import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
-import { runLoopCommand } from "../src/loop-cli.ts";
 import { isDue, parseSchedule, ScheduleError } from "../src/loop-schedule.ts";
+import { runLoopCommand } from "../src/loop-cli.ts";
 import {
   LOOP_HELD_KIND,
   LOOP_RUN_KIND,
@@ -25,8 +25,8 @@ import {
   settleQuietRuns,
 } from "../src/loops.ts";
 import { requirePlan } from "../src/plan-store.ts";
-import { REPORT_KIND } from "../src/report.ts";
 import { reportedDecisions } from "../src/reported-decisions.ts";
+import { REPORT_KIND } from "../src/report.ts";
 import { wakeFromRecord } from "../src/wake-queue.ts";
 
 setDefaultTimeout(60_000);

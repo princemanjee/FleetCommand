@@ -12,9 +12,9 @@ import { runPlanCommand } from "./plan-command.ts";
 import {
   makeRunner,
   type ReaStatus,
-  type Runner,
   reaStartProblems,
   reaStatus,
+  type Runner,
 } from "./rea.ts";
 import { reaProjectPath } from "./rea-project.ts";
 

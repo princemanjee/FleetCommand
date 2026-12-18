@@ -12,6 +12,7 @@
 //   fleet.role=fighter, fleet.rank=lieutenant, fleet.class.
 // The terminal's `parent` is the Commander's terminal.
 
+import type { RoutingResolver } from "./launch-route.ts";
 import { existsSync } from "node:fs";
 import {
   agentState,
@@ -31,7 +32,6 @@ import {
 } from "./dispatch.ts";
 import { repoName } from "./fleet-home.ts";
 import type { HcClient } from "./herdr/client.ts";
-import type { RoutingResolver } from "./launch-route.ts";
 import { appendEvent, type LedgerOptions } from "./ledger.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import {

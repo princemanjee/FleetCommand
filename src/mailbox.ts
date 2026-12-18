@@ -4,9 +4,8 @@
 // is rebuilt from the ledger whenever it is missing (or of another schema version). The
 // index is the `bun:sqlite` module, bundled with the runtime on both systems (its statements
 // can be finalized, which `node:sqlite` cannot; Windows will not delete a file still held open).
-
-import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
+import { Database } from "bun:sqlite";
 import { checkTaskName } from "./berth.ts";
 import { SILO_DIR } from "./commission.ts";
 import {

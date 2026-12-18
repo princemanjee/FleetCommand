@@ -9,32 +9,26 @@
 // commit and an approval for the pull request, then records `pr.merge` and wakes the First Mate.
 // Standard library only; every path goes through ./paths.ts. No model is used anywhere here.
 import { spawnSync } from "node:child_process";
+import { readRefQuick } from "./git-refs.ts";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { BERTH_BRANCH_PREFIX, SHIP_BRANCH_PREFIX } from "./berth.ts";
 import { CharterError, loadCharter, type MergePolicy } from "./charter.ts";
-import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
+import { getFleetHome } from "./fleet-home.ts";
 import { approvePullRequest, ForgeError, runGh } from "./forge.ts";
-import { readRefQuick } from "./git-refs.ts";
 import { appendEvent, ledgerPath, readLedger } from "./ledger.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import {
   article,
   findItem,
   findRepoRoot,
-  PlanError,
   type PlanItem,
-  readPlan,
+  PlanError,
   requirePlan,
+  readPlan,
   type TaskVerification,
   updatePlan,
   VERIFICATION_STATES,
 } from "./plan-store.ts";
-import {
-  DEFAULT_PAIRED_SECTORS,
-  isSectorName,
-  localSectorName,
-  pairedSectors,
-} from "./sector-names.ts";
 import {
   type Config,
   type ConfigSource,
@@ -42,10 +36,17 @@ import {
   type Exec,
   loadConfigSource,
   type RunResult,
+  type Sector,
   remoteArgv,
   runLocal,
-  type Sector,
 } from "./verify-sectors.ts";
+import { readFleetSettings } from "./fleet-home.ts";
+import {
+  DEFAULT_PAIRED_SECTORS,
+  isSectorName,
+  localSectorName,
+  pairedSectors,
+} from "./sector-names.ts";
 import { enqueueWake, wakeQueuePaths } from "./wake-queue.ts";
 
 export const VERIFY_KIND = "pr.verify";

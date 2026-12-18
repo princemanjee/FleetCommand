@@ -4,15 +4,15 @@
 // transport is a parameter, so tests run against a fake and never need a running
 // core (the real one is openHcSession in transport.ts). Standard library only.
 import {
-  HC_METHOD_NAMES,
   HC_METHODS,
-  type HcMethodMeta,
-  type HcMethodName,
-  type HcMethodRequest,
-  type HcMethodResult,
+  HC_METHOD_NAMES,
+  PROTOCOL_GENERATION,
   type HelloRequest,
   type HelloResult,
-  PROTOCOL_GENERATION,
+  type HcMethodMeta,
+  type HcMethodRequest,
+  type HcMethodResult,
+  type HcMethodName,
 } from "./types.ts";
 
 /** Every error the client raises. */
