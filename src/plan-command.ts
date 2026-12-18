@@ -83,6 +83,7 @@ import {
 } from "./plan-store.ts";
 import { ensureReaProject } from "./rea-project.ts";
 import { resolveSpacedock } from "./report.ts";
+import { parseSkillNames, SkillError } from "./skills.ts";
 import { computeHealth, monitorSpacedock } from "./vice-admiral.ts";
 
 export interface PlanCommandOptions {
@@ -239,6 +240,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
     "after",
     "priority",
     "assignee",
+    "skills",
     "kind",
     "program",
     "feature",
@@ -252,6 +254,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
     "after",
     "priority",
     "assignee",
+    "skills",
     "machine",
   ],
   list: ["level", "status", "parent"],
@@ -300,10 +303,10 @@ export const PLAN_USAGE = [
   "Usage: fleetctl plan import <file> [--replace]",
   "       fleetctl plan init [--title <text>] [--project <name>]",
   "       fleetctl plan export [file]",
-  "       fleetctl plan add --level <epic|feature|sprint|task|item> --title <text> [--parent <id>] [--id <id>] [--desc <text>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>] [--assignee <agent>] [--machine <sector>]",
+  "       fleetctl plan add --level <epic|feature|sprint|task|item> --title <text> [--parent <id>] [--id <id>] [--desc <text>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>] [--assignee <agent>] [--skills <names>] [--machine <sector>]",
   "       fleetctl plan list|ls [--level <l>] [--status <s>] [--parent <id>] [--json]",
   "       fleetctl plan show|start|done <id>   |   fleetctl plan block <id> [--reason <text>]",
-  "       fleetctl plan set <id> [--title <t>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>] [--assignee <agent>] [--machine <sector|none>]",
+  "       fleetctl plan set <id> [--title <t>] [--desc <t>] [--status <s>] [--ref <n>] [--after <ids>] [--priority <p>] [--assignee <agent>] [--skills <names|none>] [--machine <sector|none>]",
   "       fleetctl plan rm <id>   (an item nothing else depends on; a task with a berth stays)",
   "       fleetctl task note <id> <line> [--by <agent>]",
   "       fleetctl task accept <id> <your words>   (the owner or the supervisor accepts the work; never from an agent's isolated copy or terminal)",
@@ -399,6 +402,18 @@ function assigneeOf(p: Parsed): string | undefined {
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(v))
     throw new PlanError(`--assignee: not an agent name: "${v}"`);
   return v;
+}
+
+/** `--skills a,b`: comma-separated skill names; with `set`, `none` or empty clears them. */
+function skillsOf(p: Parsed, forSet = false): string[] | undefined {
+  const v = str(p, "skills");
+  if (v === undefined) return undefined;
+  try {
+    return parseSkillNames(v, { allowNone: forSet });
+  } catch (e) {
+    if (e instanceof SkillError) throw new PlanError(`--skills: ${e.message}`);
+    throw e;
+  }
 }
 
 /**
@@ -500,6 +515,8 @@ function showItem(
     lines.push(`priority: ${item.priority}`);
     lines.push(`ref: ${item.ref}`);
     if (item.assignee !== undefined) lines.push(`assignee: ${item.assignee}`);
+    if (item.skills && item.skills.length > 0)
+      lines.push(`skills: ${item.skills.join(", ")}`);
     lines.push(
       `after: ${item.after && item.after.length > 0 ? item.after.join(", ") : "none"}`,
     );
@@ -1022,6 +1039,7 @@ export async function runPlanCommand(
             after: ids(p, "after"),
             priority: pick(p, "priority", PRIORITIES),
             assignee: assigneeOf(p),
+            skills: skillsOf(p),
             machine: machineOf(p),
           },
           // `task add` needs no plan or sprint made first: the plan is made if there is none,
@@ -1050,6 +1068,7 @@ export async function runPlanCommand(
           after: ids(p, "after"),
           priority: pick(p, "priority", PRIORITIES) as Priority | undefined,
           assignee: assigneeOf(p),
+          skills: skillsOf(p, true),
           machine: machineOf(p, true),
         };
         if (changes.title !== undefined && changes.title.trim() === "")

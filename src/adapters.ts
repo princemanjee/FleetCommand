@@ -231,6 +231,11 @@ export interface ShipClass {
     cwd: string;
     platform?: Platform;
   }) => TranscriptLocation;
+  /**
+   * Relative path inside a Berth where dispatch copies skills named on a Task or agent card
+   * (task P18.SS4.SH1.T1). Defaults to `.claude/skills`.
+   */
+  skillsDir?: string;
 }
 
 /** What an agent is doing, in the words `fleetctl agent ls` prints. */
@@ -498,6 +503,7 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
       resumeArgs: (id) => ["--resume", id],
     },
     transcripts: claudeTranscripts,
+    skillsDir: ".claude/skills",
   },
   {
     name: "codex",
@@ -525,6 +531,7 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     mcpServer: codexMcp,
     resume: { find: "codex-rollout", resumeArgs: (id) => ["resume", id] },
     transcripts: codexTranscripts,
+    skillsDir: ".agents/skills",
   },
   {
     // Antigravity's `agy` program (plan task P9.SS1.SH2.T8). The brief is the first message,
@@ -569,6 +576,7 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     requireProgram: true,
     maxLive: 5,
     workerName: "Antigravity",
+    skillsDir: ".agents/skills",
   },
   {
     // OpenCode (plan task P8.SS1.SH1.T50), as `opencode run`: the brief is the last argument,
@@ -597,6 +605,7 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
       find: "opencode-session",
       resumeArgs: (id) => ["run", "--session", id],
     },
+    skillsDir: ".agents/skills",
   },
   {
     // Google's Gemini CLI (plan task P8.SS1.SH1.T50). The brief is the first message, given
@@ -623,6 +632,7 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     requireProgram: true,
     maxLive: 5,
     workerName: "Gemini",
+    skillsDir: ".agents/skills",
   },
   {
     // Perplexity in Chrome (plan task P8.SS1.SH1.T50): no API and no key. Perplexity has no
@@ -640,6 +650,7 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     requireProgram: true,
     maxLive: 5,
     workerName: "Perplexity",
+    skillsDir: ".claude/skills",
   },
   {
     // Pi (task P18.SS2.SH1.T1), `@mariozechner/pi-coding-agent`, as its TUI. The brief is the

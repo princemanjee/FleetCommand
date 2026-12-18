@@ -246,6 +246,12 @@ export interface FleetSettings {
   /** The Sectors the merge guard needs a pass from (ADR 0003). Unset: `windows` and `macos`. */
   paired_sectors?: string[];
   /**
+   * The owner's skills library folder (task P18.SS4.SH1.T1): dispatch copies skills named on a
+   * Task or agent card from here into the Berth's skills folder. Unset: ~/.agents/skills,
+   * ~/.claude/skills and <fleet home>/skills.
+   */
+  skills_dir?: string;
+  /**
    * Minutes between the watcher's timed sweeps (task P15.SS1.SH1.T1; src/change-check.ts). A sweep wakes the First
    * Mate only when what it watches changed since its last wake. Unset: 30. 0 turns the sweep off.
    */
@@ -383,6 +389,10 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       ...(Array.isArray(parsed.paired_sectors) &&
       parsed.paired_sectors.some(isSectorName)
         ? { paired_sectors: parsed.paired_sectors.filter(isSectorName) }
+        : {}),
+      ...(typeof parsed.skills_dir === "string" &&
+      parsed.skills_dir.trim() !== ""
+        ? { skills_dir: parsed.skills_dir }
         : {}),
       ...(typeof parsed.supervisor_sweep_minutes === "number" &&
       Number.isFinite(parsed.supervisor_sweep_minutes) &&
