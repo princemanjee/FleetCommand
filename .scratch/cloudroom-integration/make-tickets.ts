@@ -3,7 +3,7 @@
 //   - the plan tree (epic, features, sprints, tasks, work items) through `fleetctl plan add`, only for entries
 //     not yet made; made ids are kept in plan-ids.json beside this script, so a rerun adds nothing twice.
 //
-// Usage: bun .scratch/cloudroom-integration/make-tickets.ts --root <repo> --mac <sector> --pc <sector> --rog <sector> [--dry-run] [--files-only]
+// Usage: bun .scratch/cloudroom-integration/make-tickets.ts --root <repo> --mac <sector> --pc <sector> --rog <sector> [--dry-run] [--files-only] [--limit <n>] [--sync]
 // Sector names are passed in, not kept here: this folder is committed to a public repo.
 
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -156,8 +156,24 @@ function fleetctl(argv: string[]): string {
 const limit = Number(flag("limit") ?? Number.POSITIVE_INFINITY);
 let made = 0;
 
+// --sync: also bring entries already made in line with tickets.json (title and description; a Target
+// no longer marked blocked there is released if the plan still holds it blocked). Status is otherwise left alone.
+const sync = args.includes("--sync");
+const valueOf = (argv: string[], name: string) => {
+  const i = argv.indexOf(name);
+  return i >= 0 ? argv[i + 1] : undefined;
+};
+
 function add(key: string, argv: string[]): string {
-  if (ids[key]) return ids[key];
+  if (ids[key]) {
+    const id = ids[key];
+    if (sync) {
+      const title = valueOf(argv, "--title");
+      const desc = valueOf(argv, "--desc");
+      fleetctl(["plan", "set", id, ...(title ? ["--title", title] : []), ...(desc ? ["--desc", desc] : [])]);
+    }
+    return id;
+  }
   if (made >= limit) {
     save();
     console.log(`stopped at --limit ${limit}`);
@@ -206,6 +222,8 @@ for (const f of tickets.features) {
           "--machine", sectors[it.machine] as string,
         ]);
         if (it.blocked && !made) fleetctl(["plan", "block", item, "--reason", it.blocked]);
+        if (!it.blocked && made && sync && !dryRun && /^status: blocked$/m.test(fleetctl(["plan", "show", item])))
+          fleetctl(["plan", "set", item, "--status", "backlog"]);
       });
     }
   });

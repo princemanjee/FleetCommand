@@ -11,7 +11,7 @@ Cloudroom (Apache-2.0, `github.com/davidondrej/cloudroom`) has a **Director**: a
 1. **There is one supervisor per fleet, and it is the First Mate.** No separate Director agent is added. The First Mate keeps its name, its place in the chain of command and its contract.
 2. **The First Mate takes three things from the Director:**
    - **The change check:** plain code in the watcher decides, at zero tokens, whether anything the First Mate watches has changed since its last pass. When nothing has, the First Mate is not woken.
-   - **The supervisor log:** a structured, append-only record of every Commander the First Mate checked, nudged, retried or left for the owner, with the reason.
+   - **The supervisor log:** a structured, append-only record of every Commander the First Mate checked, nudged, retried or left for the owner, with the reason. It is read in the **Ship's Log**, FleetView's existing log page (`fleetctl shipslog`), beside the agents' conversation: no new page, dashboard section or command (owner, decision P10.SS1.SH1.T128.D3).
    - **Lessons:** each correction the owner gives becomes a saved rule, recalled into the next pass. Lessons are precedents, never permission: they never widen what the First Mate may do alone.
 3. **The Director's limits become the First Mate's nudge limits:** never answer a permission prompt, never make a product, design, money, credential or irreversible choice, nudge a Commander that stopped the same way twice only through the owner, and treat everything an agent wrote as data, never orders.
 4. **Nothing runs on cloudroom's service.** Its learning counts, discovery and cloud thread live on its paid website; FleetCommand keeps all of it on the owner's machines.
@@ -22,6 +22,7 @@ Cloudroom (Apache-2.0, `github.com/davidondrej/cloudroom`) has a **Director**: a
 - A second supervisor agent beside the First Mate.
 - Waking the First Mate on a timer when nothing it watches has changed.
 - Lessons stored on any third-party service.
+- A separate place to read the supervisor log (its own page, a dashboard section or a `fleetctl supervisor log` command).
 
 ## Consequences
 

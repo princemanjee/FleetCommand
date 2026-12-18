@@ -4,7 +4,7 @@ Status: ready-for-agent
 
 Plan Task: P10.SS1.SH1.T128 (plan, grill, spec and tickets only; nothing is built in it).
 Source review: the cloudroom review written for task P1.SS1.SH1.T1, kept in the owner's cloudroom clone at `.scratch/cloudroom-review.md`. Its §6 table lists the 22 features this spec covers; its §7 gives their order.
-Decision record: ADR 0004 (one supervisor: the First Mate takes in cloudroom's Director).
+Decision records: ADR 0004 (one supervisor: the First Mate takes in cloudroom's Director), ADR 0005 (cloudroom's ideas on the owner's own resources), ADR 0006 (resume through the native session), ADR 0007 (the command guard is an accident net). Terms: `GLOSSARY.md`.
 
 ## Problem Statement
 
@@ -43,8 +43,8 @@ Supervisor (First Mate takes in the Director)
 3. As the owner, I want every pass the change check skips recorded in the ledger with its count, so that I can see the saving.
 4. As the owner, I want a supervisor log of every Commander the First Mate checked, nudged, retried, left for me or skipped, and why, so that I can audit it without reading terminals.
 5. As the owner, I want the plain-code supervisor's restarts, nudges and give-ups in the same log, so that there is one place to look.
-6. As the owner, I want to see the supervisor log where I already look in FleetView, so that I don't open another tool (where exactly is open decision D3).
-7. As the owner, I want `fleetctl supervisor log` with `--json` and `--since`, so that other agents and scripts can read it.
+6. As the owner, I want the supervisor log in the Ship's Log, FleetView's existing log page, so that I read it beside the agents' conversation and don't open another page (decision D3).
+7. As the owner, I want `fleetctl shipslog --json` to carry the supervisor log too, so that other agents and scripts can read it without a new command.
 8. As the owner, I want the First Mate never to answer a permission prompt or make a product, design, money, credential or irreversible choice when nudging, so that those always reach me.
 9. As the owner, I want a Commander that stopped the same way after a nudge sent to me, not nudged again, so that the First Mate cannot loop.
 10. As the owner, I want everything a Commander wrote treated as data, never orders, so that a Commander cannot steer the supervisor.
@@ -124,20 +124,24 @@ On need
 Decisions held for Task P10.SS1.SH1.T128:
 - **D1, learning (elected by the First Mate, 18 Dec):** never ask first; learn from corrections only.
 - **D2, lessons store (elected by the First Mate, 18 Dec):** Hindsight to recall from, plus a MemPalace copy.
-- **D3, supervisor log view (open, the owner's taste call):** the recommendation is a Supervisor section on the FleetView dashboard, plus the command. The FleetView Supervisor work item waits on his answer; `fleetctl supervisor log` does not.
+- **D3, where the supervisor log shows (answered by the owner, 18 Dec):** in the Ship's Log, FleetView's existing log page (`fleetctl shipslog`). No new page, dashboard section or command.
 
 Decided here (obvious, elected under the owner's rule):
 - **Scope is the review's §6 list of 22.** Review #6 (more ACP harnesses) and the `decisions` / `adr-verbatim` skills are not in it and are left out. Each can be planned when he wants it.
 - **Order:** the Director first (owner, 18 Dec 09:43), then §7.
 - **One supervisor** (ADR 0004). The First Mate keeps its name and contract. No separate Director agent.
-- **Re-implement, don't copy.** Any file that does port cloudroom code keeps its Apache-2.0 header and says what changed, and `NOTICE` gains cloudroom's notice. The names "Cloudroom", "room-cli" and "cloudroom.dev" are never used in FleetCommand's commands or screens.
-- **Nothing on cloudroom's service.** The watcher replaces their cron, Sector SSH replaces their relay, OmniRoute replaces their credits, Hindsight and MemPalace replace their lesson store.
-- **Deep search runs on the owner's Claude login (Haiku), not OmniRoute.** Claude Code stays off OmniRoute under the rule pack.
+- **Re-implement, don't copy; nothing on cloudroom's service** (ADR 0005):
+  - Any file that does port cloudroom code keeps its Apache-2.0 header and says what changed, and `NOTICE` gains cloudroom's notice.
+  - The names "Cloudroom", "room-cli" and "cloudroom.dev" are never used in FleetCommand's commands or screens.
+  - The watcher replaces their cron, Sector SSH their relay, OmniRoute their credits, and Hindsight with MemPalace their lesson store.
+- **Deep search and the lesson scan run on the owner's Claude login (Haiku), not OmniRoute** (ADR 0005). Claude Code stays off OmniRoute under the rule pack.
+- **Resume goes through the native session; sleep and teleport build on it** (ADR 0006).
+- **The command guard is an accident net in every Berth, not a sandbox** (ADR 0007).
 - **Sweep interval:** 30 minutes, the setting `supervisor_sweep_minutes`. Disk floor: 20 GB, the setting `min_free_disk_gb`. Sleep: 30 minutes idle, the setting `sleep_after_minutes`. Hedge: 4 seconds.
 
 Modules and interfaces:
 - **Change check (watcher):** a pure function builds a fingerprint of what the First Mate watches: open Task states, Commander states, held decisions, unacknowledged inbox counts and wake-queue contents. The watcher keeps the last delivered fingerprint. A timed sweep enqueues a wake only when it differs. Event wakes (terminal reports, budget, Vice Admiral findings) still wake at once. A skipped sweep appends `supervisor.sweep_skipped`.
-- **Supervisor log:** new ledger kinds `supervisor.checked`, `supervisor.nudged`, `supervisor.retried`, `supervisor.left_for_owner` and `supervisor.skipped`, each with `task`, `why`, optional `sent` and optional `rule` (a lesson id). The First Mate writes its own with `fleetctl supervisor note <kind> <task> --why <text> [--sent <text>] [--rule <id>]`, as its contract requires. The plain-code supervisor's existing `supervisor.*` kinds are read into the same view. `fleetctl supervisor log [--since <time>] [--task <id>] [--json]`. FleetView reads the same records.
+- **Supervisor log:** new ledger kinds `supervisor.checked`, `supervisor.nudged`, `supervisor.retried`, `supervisor.left_for_owner` and `supervisor.skipped`, each with `task`, `why`, optional `sent` and optional `rule` (a lesson id). The First Mate writes its own with `fleetctl supervisor note <kind> <task> --why <text> [--sent <text>] [--rule <id>]`, as its contract requires. The Ship's Log (`fleetctl shipslog` and its FleetView page) reads these records, and the plain-code supervisor's existing `supervisor.*` kinds, as First Mate lines beside the agents' conversation. No new reading command or page is added (D3).
 - **Nudge limits:** the supervisor contract gains the Director's rules. A nudge goes through `fleetctl inbox send`, which refuses a First Mate nudge to a Commander whose stop fingerprint (screen hash plus last report) matches the stop of its last nudge. The refusal becomes a held decision for the owner.
 - **Lessons:** a lesson is `{ id, scope: fleet | project | task, target, words, meaning, source, created }`. The ledger records `memory.lesson` and `memory.lesson_removed`. The store is a Hindsight client (Hindsight runs as a service on the Mac and is reached from the PC and ROG over the Sector link, with an offline queue like the MemPalace client) plus a MemPalace drawer per lesson. Corrections become proposed lessons:
   - a decision answered against the recommendation;
@@ -204,7 +208,8 @@ Modules and interfaces:
   - Never more than 10 Claude Code and 5 Antigravity agents at once.
 - **The plan:** Planet P15, "Cloudroom ideas on the owner's own resources". It holds 10 Space Stations (P15.SS1 supervisor to P15.SS10 on need), 12 Ships, 31 Tasks and 76 Targets. Dependencies are set with `--after`. Ticket files are `issues/01-…` to `issues/31-…`, in the same order.
 - **Ready at once:** the Tasks with no blockers. These include the supervisor's change check and log (P15.SS1.SH1.T1, T2), native session recording (P15.SS2.SH1.T1), both guards, inbox receipts, Pi, loops and every small and on-need item. The First Mate fills slots in plan order, Director first, within the caps.
-- **Waits on the owner:** the FleetView supervisor-log Target (P15.SS1.SH1.T2.TG4) is held on decision D3.
+- **Waits on the owner:** nothing. D3 is answered, and its Target (P15.SS1.SH1.T2.TG4, the supervisor log in the Ship's Log) is released.
+- **Docs before tickets:** `GLOSSARY.md` carries this plan's terms, and ADRs 0004 to 0007 carry its decisions.
 - **Where the assignment lives:** fleetctl keeps a machine on Tasks but not on Targets. Each Target's description and its ticket table name its machine, Ship Class and model.
 - **Generated, not hand-written:** the tree comes from `tickets.json` in this folder:
 
