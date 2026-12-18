@@ -322,7 +322,7 @@ describe("dispatch preflight disk guard", () => {
           err: (l) => err.push(l),
           home: base,
           connect: async () => fakeSession(rpcCalls),
-          homePull: async () => ({ state: "local", line: "" }),
+          homePull: async () => ({ state: "skipped", line: "" }),
         },
       );
       expect(code).toBe(1);
@@ -394,7 +394,11 @@ describe("dispatch preflight disk guard", () => {
           {
             home: base,
             ledger: { home: base, mirrorDir: null },
-            sitrep: async () => ({ skipped: "test", quiet: true }),
+            sitrep: async () => ({
+              skipped: "test",
+              quiet: true,
+              starSector: null,
+            }),
             disk: {
               fleetHome,
               read: () => ({
@@ -427,7 +431,11 @@ describe("dispatch preflight disk guard", () => {
       {
         home: base,
         ledger: { home: base, mirrorDir: null },
-        sitrep: async () => ({ skipped: "test", quiet: true }),
+        sitrep: async () => ({
+          skipped: "test",
+          quiet: true,
+          starSector: null,
+        }),
         disk: {
           fleetHome,
           read: () => ({
@@ -458,7 +466,11 @@ describe("dispatch preflight disk guard", () => {
         {
           home: base,
           ledger: { home: base, mirrorDir: null },
-          sitrep: async () => ({ skipped: "test", quiet: true }),
+          sitrep: async () => ({
+            skipped: "test",
+            quiet: true,
+            starSector: null,
+          }),
           disk: {
             fleetHome,
             read: () => ({
@@ -505,7 +517,7 @@ describe("dispatch preflight disk guard", () => {
         err: (l) => errs.push(l),
         home: base,
         connect: async () => fakeSession(rpcCalls),
-        homePull: async () => ({ state: "local", line: "" }),
+        homePull: async () => ({ state: "skipped", line: "" }),
         disk: {
           fleetHome,
           read: () => ({
@@ -686,7 +698,7 @@ describe("doctor shows free disk per Sector with the floor", () => {
     };
 
     const memberLines = await memberBuildLines(
-      client,
+      client as unknown as HcClient,
       { version: "0.10.2 (abc1234 2026-12-18)", ui: "111" },
       {},
     );
