@@ -9,6 +9,7 @@
 // `starfleet-admin` when the fleet has one. Standard library only.
 import { loadCharter } from "./charter.ts";
 import { listShips } from "./ship.ts";
+import type { Discovery } from "./local-discovery.ts";
 import { resolveTarget, type RouteTarget } from "./route.ts";
 import {
   checkSecretName,
@@ -37,16 +38,36 @@ export function keySecretName(ship: string, rank: SyncRank): string {
 }
 
 export interface Change {
-  kind: "combo" | "key";
+  kind: "combo" | "key" | "provider";
   name: string;
   action: "create" | "update";
   detail: string;
+}
+
+/** A local model server found by discovery, as `route sync` lists it. */
+export interface LocalListing {
+  sector: string;
+  kind: string;
+  server: string;
+  models: string[];
+  /** The provider node's prefix in StarFleet Command: models are called `<prefix>/<model>`. */
+  prefix: string;
+  /** `registered` (made by this run), `present` (a node with the prefix exists and is left as it is), `would register` (dry run) or `not registered`. */
+  state: "registered" | "present" | "would register" | "not registered";
+  /** Why it was not registered, or the fixed route it keeps. */
+  note?: string;
+  /** It answers but asks for a key: its models are not listed and it is not registered. */
+  needsKey?: true;
 }
 
 export interface SyncResult {
   changes: Change[];
   problems: string[];
   applied: boolean;
+  /** Local model servers found on the Mac (and the ROG); absent when discovery was not run. */
+  local?: LocalListing[];
+  /** The machines discovery left out, with why (the PC, always). */
+  notProbed?: { sector: string; why: string }[];
 }
 
 interface Combo {
@@ -82,6 +103,106 @@ export interface SyncOptions extends SecretOptions {
   sector?: string;
   dryRun?: boolean;
   fetch?: typeof fetch;
+  /** Find the local model servers to list and register (`fleetctl route sync` passes the real probe); unset, none. */
+  discover?: () => Promise<Discovery>;
+}
+
+export const PROVIDER_NODES_PATH = "/api/provider-nodes";
+
+interface ProviderNode {
+  id?: string;
+  prefix?: string;
+  name?: string;
+  baseUrl?: string;
+}
+
+/**
+ * List what discovery found and register each server StarFleet Command can reach as an
+ * OpenAI-compatible provider node named by its kind (`ollama/<model>`). Only a server on the
+ * machine that runs StarFleet Command is registered (it reaches its own loopback address);
+ * a node whose prefix exists already is left exactly as it is, so a fixed route never moves.
+ */
+async function syncLocal(
+  d: Discovery,
+  f: typeof fetch,
+  target: RouteTarget,
+  token: string | null,
+  doApply: boolean,
+  result: SyncResult,
+): Promise<void> {
+  result.local = [];
+  result.notProbed = d.skipped;
+  if (d.found.length === 0) return;
+  let nodes: ProviderNode[] | null = null;
+  try {
+    nodes = listOf(
+      await call(f, target.url, PROVIDER_NODES_PATH, token, "GET"),
+      "nodes",
+    ) as ProviderNode[];
+  } catch (e) {
+    result.problems.push(
+      `the provider nodes of StarFleet Command cannot be read: ${(e as Error).message}`,
+    );
+  }
+  const made = new Set<string>();
+  for (const s of d.found) {
+    const prefix = s.kind;
+    const listing: LocalListing = {
+      sector: s.sector,
+      kind: s.kind,
+      server: s.server,
+      models: s.models,
+      prefix,
+      state: "not registered",
+      ...(s.kind === "omlx" ? { note: "oMLX runs only through OpenCode" } : {}),
+    };
+    result.local.push(listing);
+    if (s.needsKey === true) {
+      // No key is given to StarFleet Command by discovery; a node with the prefix is still seen.
+      listing.needsKey = true;
+      listing.note = `asks for a key, so its models are not listed${s.kind === "omlx" ? "; oMLX runs only through OpenCode" : ""}`;
+      if (
+        s.sector === target.sector &&
+        nodes?.some((n) => n.prefix === prefix) === true
+      )
+        listing.state = "present";
+      continue;
+    }
+    if (target.sector === null) {
+      listing.note =
+        "the machine StarFleet Command runs on is not known; set starfleet_command_sector";
+      continue;
+    }
+    if (s.sector !== target.sector) {
+      listing.note = `StarFleet Command runs on ${target.sector} and reaches only that machine's own servers`;
+      continue;
+    }
+    if (nodes === null) continue;
+    if (made.has(prefix) || nodes.some((n) => n.prefix === prefix)) {
+      listing.state = "present";
+      continue;
+    }
+    result.changes.push({
+      kind: "provider",
+      name: prefix,
+      action: "create",
+      detail: `${s.server} on ${s.sector}: ${s.models.join(", ")}`,
+    });
+    made.add(prefix);
+    if (!doApply) {
+      listing.state = "would register";
+      continue;
+    }
+    await call(f, target.url, PROVIDER_NODES_PATH, token, "POST", {
+      name: `${s.kind} on ${s.sector}`,
+      prefix,
+      type: "openai-compatible",
+      apiType: "chat",
+      baseUrl: s.server,
+      providerIdSuffix: `fleet-${s.kind}`,
+    });
+    listing.state = "registered";
+  }
 }
 
 export async function call(
@@ -221,6 +342,10 @@ export async function syncRoutes(o: SyncOptions = {}): Promise<SyncResult> {
       }
     }
   }
+  // Local servers last: the combos and keys above come from the charter alone, so what
+  // discovery finds never changes a rank's route.
+  if (o.discover !== undefined)
+    await syncLocal(await o.discover(), f, target, token, doApply, result);
   result.applied = doApply;
   return result;
 }

@@ -58,6 +58,10 @@ process.env.FLEETCTL_NO_AUTO_APPROVE ??= "1";
 // 5. `fleetctl spend --period history` run through main() never opens the owner's MemPalace (P8.SS1.SH1.T47);
 //    a test that wants one passes its own env.
 process.env.FLEETCTL_NO_PALACE ??= "1";
+// P15.SS3.SH1.T1: no test reaches the real Hindsight service, and corrections become proposed lessons only in
+// a test about them (each clears the variable or passes its own options).
+process.env.FLEETCTL_NO_HINDSIGHT ??= "1";
+process.env.FLEETCTL_NO_LESSON_PROPOSALS ??= "1";
 // P8.SS1.SH1.T81: `fleetctl install` and `upgrade` run through main() never add a login item that starts the watcher.
 process.env.FLEETCTL_NO_AUTOSTART ??= "1";
 // P8.SS1.SH1.T81: Record decision no longer waits for the Decisions page's reload; it runs on after the test. The

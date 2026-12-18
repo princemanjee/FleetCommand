@@ -600,7 +600,7 @@ describe("a Commander launched by dispatch", () => {
     const OPENCODE = SHIP_CLASSES.find(
       (c) => c.name === "opencode",
     ) as ShipClass;
-    expect(Object.keys(ROUTED_HARNESSES)).toEqual(["opencode"]);
+    expect(Object.keys(ROUTED_HARNESSES)).toEqual(["opencode", "pi"]);
     const routing = makeRouting({
       client: fakeCore().client as never,
       home,
@@ -658,6 +658,82 @@ describe("a Commander launched by dispatch", () => {
     expect(JSON.stringify([r.extraArgs, r.labels])).not.toContain(
       "sk-omlx-provider",
     );
+  });
+
+  test("Pi: any OmniRoute model, through the Task's own key, with a provider file in the Berth", async () => {
+    const PI = {
+      ...(SHIP_CLASSES.find((c) => c.name === "pi") as ShipClass),
+      requireProgram: false,
+    };
+    const repo = await sampleRepo("repo-pi");
+    const core = fakeCore();
+    await dispatchTask(
+      core.client,
+      {
+        task: TASK,
+        repo,
+        kind: "build",
+        shipClass: PI,
+        model: "omniroute/local-coder",
+        brief: "do the small thing",
+      } as never,
+      {
+        home,
+        ledger: { home, mirrorDir: null },
+        sleep: async () => {},
+        now: () => 0,
+        routing: makeRouting({
+          client: core.client as never,
+          home,
+          backend,
+          fetch,
+          env: {},
+        }),
+      },
+    );
+    const run = core.runs[0] as {
+      env: Record<string, string>;
+      argv: string[];
+      cwd: string;
+      labels: Record<string, string>;
+    };
+    // The key is the Task's own, in the environment only.
+    const key = run.env[ROUTE_KEY_ENV] as string;
+    expect(key).toMatch(/^sk-task-/);
+    expect(run.labels["fleet.route_key"]).toBe(taskKeySecretName(TASK));
+    expect(run.argv.join(" ")).not.toContain(key);
+    expect(run.argv).toContain("starfleet/local-coder");
+    expect(run.env.PI_CODING_AGENT_DIR).toBe(
+      join(run.cwd, ".fleet", "pi-agent"),
+    );
+    // The provider file names OmniRoute's OpenAI-compatible endpoint and the key's variable.
+    const dir = run.env.PI_CODING_AGENT_DIR as string;
+    const models = JSON.parse(readFileSync(join(dir, "models.json"), "utf8"));
+    expect(models.providers.starfleet.baseUrl).toBe(`${fake.url}/v1`);
+    expect(models.providers.starfleet.api).toBe("openai-completions");
+    expect(models.providers.starfleet.apiKey).toBe(ROUTE_KEY_ENV);
+    expect(models.providers.starfleet.models).toEqual([{ id: "local-coder" }]);
+    expect(
+      readFileSync(join(dir, "extensions", "fleet-status.ts"), "utf8"),
+    ).toContain("7501");
+    // No key in any file the route wrote, and git in the Berth sees none of them.
+    for (const f of ["models.json", join("extensions", "fleet-status.ts")])
+      expect(readFileSync(join(dir, f), "utf8")).not.toContain("sk-");
+    const status = spawnSync("git", ["status", "--porcelain"], {
+      cwd: run.cwd,
+      encoding: "utf8",
+    });
+    expect(status.stdout).not.toContain("pi-agent");
+  });
+
+  test("Pi without a model is refused", async () => {
+    const PI = SHIP_CLASSES.find((c) => c.name === "pi") as ShipClass;
+    await expect(
+      routeLaunch(
+        { cls: PI, rank: "commander", ship: SHIP, task: "pi-nomodel" },
+        opts(fakeCore().client),
+      ),
+    ).rejects.toThrow("OmniRoute model");
   });
 
   test("route usage exits 1 when the task has no request, and wants one of --task or --key", async () => {

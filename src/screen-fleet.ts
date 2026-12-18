@@ -21,6 +21,7 @@
 // Other fleets are reached through herdr-core, one connection per program.
 
 import { protocolBreak } from "./fleet-protocol.ts";
+import { isReadOnlyCall } from "./screen-check-host.ts";
 import type { FleetListing } from "./fleets.ts";
 import { askVersion, fleetctlOn, listFleets, remoteProgram } from "./fleets.ts";
 import { createHcClient, type HcClient } from "./herdr/client.ts";
@@ -52,6 +53,28 @@ export interface Captured {
   code: number;
   stdout: string;
   stderr: string;
+}
+
+/**
+ * Whether a command `hcRemote.run` sends to another fleet only reads, so a stalled call may be
+ * sent once more. `plan home` with just --json and --root reads the setting (a sector or --clear
+ * writes it); every other command is judged by `isReadOnlyCall`.
+ */
+export function isReadOnlyRemoteRun(args: string[]): boolean {
+  return (
+    isReadOnlyCall(args) ||
+    (args[0] === "plan" &&
+      args[1] === "home" &&
+      !args.includes("--clear") &&
+      args
+        .slice(2)
+        .every(
+          (a, i, all) =>
+            a === "--json" ||
+            a === "--root" ||
+            (i > 0 && all[i - 1] === "--root"),
+        ))
+  );
 }
 
 /** Runs a fleetctl command in another fleet and returns what it printed. */
@@ -147,6 +170,9 @@ export function hcRemote(
           };
         const relay = relays.get(fleet);
         const on = relay ?? fleet;
+        // Only a read-only command is idempotent; `hcRemote.run` also carries REA runs and other
+        // commands that write, and those must never be sent twice.
+        const readOnly = isReadOnlyRemoteRun(args);
         const r = await execOnSector(
           c,
           [
@@ -157,6 +183,7 @@ export function hcRemote(
           {
             on,
             timeout: o.timeout ?? 120,
+            idempotent: readOnly,
           },
         );
         const text = (b: Uint8Array) => Buffer.from(b).toString("utf8");
