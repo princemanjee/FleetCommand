@@ -94,10 +94,12 @@ export const REPLY_MARGIN_MS = 30_000;
 const EXEC_DEFAULT_SECONDS = 60;
 /**
  * How long a terminal.send may take before its reply, in seconds (task P10.SS1.SH1.T140). The
- * core pastes only once the screen has been quiet for a moment (it waits out a person's
- * unfinished draft) and then watches a few seconds for the turn to start. A Claude Code just
- * started on the PC keeps redrawing while its MCP servers connect: on 18 Dec its brief went in
- * 12.6 s after the send, so the session's 10 s limit failed 5 dispatches of 7.
+ * core pastes after a person sends or clears their draft (at most 60 s after their last key),
+ * otherwise after ~3 s of quiet, then watches a few seconds for the turn to start. On 18 Dec on
+ * the PC every failed dispatch sent its brief about 1 s after Claude Code started and the core
+ * still held it 10 s later (8 of the day's dispatches failed so, ledger ship.dispatch_failed);
+ * the client gave up at the session's 10 s and closed the terminal. 60 s plus the margin covers
+ * the core's longest hold.
  */
 export const SEND_DEFAULT_SECONDS = 60;
 /** herdr-core's own wait after a send with `wait` and no timeout (its config default). */

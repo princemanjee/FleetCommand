@@ -33,6 +33,7 @@ On Windows, secret values are kept in Windows Credential Manager. One value can 
 - On Windows the local route passes `-c windows.sandbox="unelevated"` to Codex. Without it, Codex stops at its sandbox set-up menu, whose first choice needs Administrator rights.
 - Codex 0.172's unelevated sandbox still could not start any process on the PC ("CreateProcessAsUserW failed: 5"). It then asked a person to approve every command, including `fleetctl report`. So on Windows the Codex local route also passes `--dangerously-bypass-approvals-and-sandbox`. The isolated copy, not Codex's sandbox, is the boundary.
 - Codex 0.172 on Windows showed a long first brief as "[Pasted Content N chars]" and left it unsent. When a first message starts no turn, the adapter sends one more Enter.
+- herdr-core holds a send until a person's draft is sent or cleared (at most 60 s after their last key), or for about 3 s of quiet. Claude Code dispatches on the PC failed when the client gave up after 10 s (task P10.SS1.SH1.T140). A send now waits 60 s plus 30 s, and a first message that still times out is checked for a late turn before one resend.
 - The route also passes `features.shell_snapshot=false`, so Codex does not write its environment into `shell_snapshots/`.
 
 ## Reaching the Mac from the PC
