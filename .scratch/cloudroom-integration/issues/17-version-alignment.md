@@ -12,8 +12,8 @@
 
 **Spec:** .scratch/cloudroom-integration/spec.md
 
-- [ ] doctor --fleet all shows a version table per Sector
-- [ ] Drift from the Mac is flagged
+- [x] doctor --fleet all shows a version table per Sector
+- [x] Drift from the Mac is flagged
 - [ ] --align brings one drifted program to the Mac's version (proof on the PC)
 - [ ] `bun run check` passes
 
