@@ -8,7 +8,7 @@
 // the fleet home as `secrets.json`, never the value, so a search of the fleet home
 // finds names but no value. Each secret is one entry in the OS store under the
 // service `fleetctl`. Standard library only.
-import { hostname } from "node:os";
+
 import {
   existsSync,
   mkdirSync,
@@ -16,13 +16,14 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { hostname } from "node:os";
 import type { SecretKey } from "../spikes/secret-store/secret-store.ts";
 import { type FleetHomeOptions, getFleetHome } from "./fleet-home.ts";
 import { readRoster } from "./fleet-roster.ts";
 import { linuxSecretBackend } from "./linux-secrets.ts";
-import { macSecretBackend, type MigrateOutcome } from "./mac-secrets.ts";
-import { windowsSecretBackend } from "./windows-secrets.ts";
+import { type MigrateOutcome, macSecretBackend } from "./mac-secrets.ts";
 import { isReservedWindowsName, joinPath, type Platform } from "./paths.ts";
+import { windowsSecretBackend } from "./windows-secrets.ts";
 
 /** The service the fleet's entries live under in the operating system's secret store. */
 export const SECRET_SERVICE = "fleetctl";

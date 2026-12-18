@@ -45,11 +45,6 @@ import {
   sandboxUnavailable,
 } from "./berth-sandbox.ts";
 import type { LinuxReadiness } from "./berth-sandbox-linux.ts";
-import {
-  COMMANDER_ENV,
-  installGuard,
-  readGuardSetting,
-} from "./command-guard-hook.ts";
 import type {
   WindowsLaunchDeps,
   WindowsReadiness,
@@ -57,6 +52,11 @@ import type {
 import { readBridgeLog } from "./bridge-log.ts";
 import { type BriefKind, renderBrief, requireBriefTask } from "./brief.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
+import {
+  COMMANDER_ENV,
+  installGuard,
+  readGuardSetting,
+} from "./command-guard-hook.ts";
 import { SILO_DIR } from "./commission.ts";
 import {
   FLEET_HOME_ENV,

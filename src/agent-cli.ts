@@ -11,20 +11,20 @@ import {
   listAgents,
   SHIP_CLASSES,
 } from "./adapters.ts";
-import { launchLocalAgent, routeFromFlags } from "./local-route.ts";
-import {
-  LOCAL_ROUTE_HARNESS,
-  providerRouteProblem,
-} from "./provider-routes.ts";
 import { createHcClient, HcError, HcRpcError } from "./herdr/client.ts";
-import { type Plan, readPlan, type Status, statusWords } from "./plan-store.ts";
-import { resolveSpacedock } from "./report.ts";
 import {
   type ConnectOptions,
   connectHc,
   HcCoreNotRunningError,
   type HcSession,
 } from "./herdr/transport.ts";
+import { launchLocalAgent, routeFromFlags } from "./local-route.ts";
+import { type Plan, readPlan, type Status, statusWords } from "./plan-store.ts";
+import {
+  LOCAL_ROUTE_HARNESS,
+  providerRouteProblem,
+} from "./provider-routes.ts";
+import { resolveSpacedock } from "./report.ts";
 
 export const AGENT_USAGE = `Usage: fleetctl agent ls [--all] [--json]
        fleetctl agent launch <class> [--name N] [--cwd DIR] [--model M] [--message TEXT] [--json]

@@ -13,6 +13,7 @@ import {
   getFleetHome,
   readFleetSettings,
 } from "./fleet-home.ts";
+import { observeCore, readRoster, selfCore } from "./fleet-roster.ts";
 import {
   createHcClient,
   type HcClient,
@@ -25,9 +26,6 @@ import {
   HcCoreNotRunningError,
   type HcSession,
 } from "./herdr/transport.ts";
-import { herdrHomeDir } from "./install.ts";
-import { installedUiDigest } from "./sector-builds.ts";
-import { getVersion } from "./version.ts";
 import type {
   Edit,
   FileReadResult,
@@ -36,7 +34,9 @@ import type {
   MachineListResult,
   RunResult,
 } from "./herdr/types.ts";
+import { herdrHomeDir } from "./install.ts";
 import { runSectorAdd, type SshRunner } from "./sector-add.ts";
+import { installedUiDigest } from "./sector-builds.ts";
 import {
   idFor,
   type MembersOptions,
@@ -47,7 +47,6 @@ import {
   runSectorSync,
   shareChange,
 } from "./sector-members.ts";
-import { observeCore, readRoster, selfCore } from "./fleet-roster.ts";
 import {
   DEFAULT_PAIRED_SECTORS,
   localSectorName,
@@ -57,6 +56,7 @@ import {
 } from "./sector-names.ts";
 import { updateSettingsFile } from "./sector-settings.ts";
 import { defaultSshConfig, readSshConfig, type SshHost } from "./ssh-config.ts";
+import { getVersion } from "./version.ts";
 
 export const SECTOR_USAGE =
   "Usage: fleetctl sector ls [--json] | sector here [--json] | sector add <user@host> [--name <name>] | sector import [--file <ssh-config>] [--dry-run] [--json] | sector rm <machine> [--yes] [--json] | sector rename <machine> <new-name> [--json] | sector sync [--json] | sector set-name [<name>] [--json] | sector pair [<a> <b> [...]] [--json] | sector push <sector> <local> <remote> [--json] | sector pull <sector> <remote> <local> [--json]";

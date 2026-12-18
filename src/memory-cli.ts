@@ -2,31 +2,9 @@
 // Memory Alpha. The logic is in src/memory-alpha.ts.
 import { existsSync, readFileSync } from "node:fs";
 import { SILO_DIR } from "./commission.ts";
+import { createConduit, listConduits, removeConduit } from "./conduit.ts";
 import { HcError } from "./herdr/client.ts";
 import type { ConnectOptions, HcSession } from "./herdr/transport.ts";
-import {
-  fileDecision,
-  type FilingResult,
-  fileTaskReport,
-  searchStarSector,
-} from "./memory-filing.ts";
-import { joinPath, type Platform } from "./paths.ts";
-import { findRepoRoot, PlanError, readPlan } from "./plan-store.ts";
-import { REPORTS_DIR } from "./teardown.ts";
-import { createConduit, listConduits, removeConduit } from "./conduit.ts";
-import {
-  coreRunner,
-  hubToken,
-  MEMORY_REMOTE_USAGE,
-  runMemoryRemoteCommand,
-} from "./memory-remote-cli.ts";
-import { readFilingHold, readQueue, readRoute } from "./memory-remote.ts";
-import {
-  HARNESSES,
-  HookError,
-  type Harness,
-  installHooks,
-} from "./memory-hooks.ts";
 import {
   adopt,
   claimWriter,
@@ -35,10 +13,32 @@ import {
   MemoryError,
   type MemoryOptions,
   memoryStatus,
-  releaseWriter,
   type RunKept,
+  releaseWriter,
   startHub,
 } from "./memory-alpha.ts";
+import {
+  type FilingResult,
+  fileDecision,
+  fileTaskReport,
+  searchStarSector,
+} from "./memory-filing.ts";
+import {
+  HARNESSES,
+  type Harness,
+  HookError,
+  installHooks,
+} from "./memory-hooks.ts";
+import { readFilingHold, readQueue, readRoute } from "./memory-remote.ts";
+import {
+  coreRunner,
+  hubToken,
+  MEMORY_REMOTE_USAGE,
+  runMemoryRemoteCommand,
+} from "./memory-remote-cli.ts";
+import { joinPath, type Platform } from "./paths.ts";
+import { findRepoRoot, PlanError, readPlan } from "./plan-store.ts";
+import { REPORTS_DIR } from "./teardown.ts";
 
 export const MEMORY_USAGE = `Usage: fleetctl memory status [--json]
        fleetctl memory designate <sector>

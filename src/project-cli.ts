@@ -4,14 +4,14 @@
 // spacedock's own repository and its berths. Standard library only.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { flagString, parseArgs } from "./args.ts";
+import { type Berth, listBerths } from "./berth.ts";
 import { DecommissionError, removeMissingSpacedock } from "./decommission.ts";
-import { listBerths, type Berth } from "./berth.ts";
 import {
   getFleetHome,
   listSpacedocks,
   readSpacedockRegistry,
-  writeSpacedockRegistry,
   type SpacedockRecord,
+  writeSpacedockRegistry,
 } from "./fleet-home.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 

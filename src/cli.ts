@@ -9,7 +9,6 @@ import { runAssimilationCommand } from "./assimilation-cli.ts";
 import { runScreenAssimilations } from "./assimilations.ts";
 import { berthMain } from "./berth-cli.ts";
 import { runSandboxCommand } from "./berth-sandbox.ts";
-import { runGuardCommand } from "./command-guard-cli.ts";
 import { runBoardCommand } from "./board-cli.ts";
 import { runBriefCommand } from "./brief.ts";
 import { runBugCommand } from "./bugs-cli.ts";
@@ -32,6 +31,7 @@ import {
   sameFolder,
 } from "./clones.ts";
 import { runColorsCommand } from "./colors.ts";
+import { runGuardCommand } from "./command-guard-cli.ts";
 import { CommissionError, commission } from "./commission.ts";
 import { runConsolidateCommand } from "./consolidate.ts";
 import {
@@ -72,9 +72,9 @@ import { makeIconHooks, runIconCommand } from "./insignia-cli.ts";
 import { herdrHomeDir, runInstallCommand } from "./install.ts";
 import { realThrowawayReason } from "./install-scope.ts";
 import { runLandCommand } from "./land-cli.ts";
+import { LedgerError } from "./ledger.ts";
 import { runLessonCommand } from "./lesson-cli.ts";
 import { runLoopCommand } from "./loop-cli.ts";
-import { LedgerError } from "./ledger.ts";
 import { runMailboxCommand } from "./mailbox.ts";
 import { runMarksCommand } from "./mailbox-marks.ts";
 import { runMemoryCommand } from "./memory-cli.ts";

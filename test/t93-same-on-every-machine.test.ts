@@ -10,9 +10,9 @@ import "./herdr-mod-mock.ts";
 import { runScreenAssimilations } from "../src/assimilations.ts";
 import { extDay, readExtUsage } from "../src/ext-usage.ts";
 import { REA_VERSION, type Runner } from "../src/rea.ts";
-import { topologyAsk } from "../src/topology.ts";
 import { canonRecord, type MachineRender } from "../src/screen-check.ts";
 import { maskClock, type PageRecord } from "../src/screen-check-render.ts";
+import { topologyAsk } from "../src/topology.ts";
 
 const dir = join(import.meta.dir, "..", "mods", "fleet-view");
 // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
