@@ -102,6 +102,7 @@ describe("the class table", () => {
       "opencode",
       "gemini",
       "perplexity",
+      "pi",
     ]);
     for (const c of SHIP_CLASSES) {
       expect(c.program).toBeTruthy();
@@ -787,6 +788,7 @@ describe("the antigravity class (plan task P9.SS1.SH2.T8)", () => {
       "opencode",
       "gemini",
       "perplexity",
+      "pi",
     ]);
     expect(agy().program).toBe("agy");
     expect(agy().cheapModel).toBe("gemini-3.8-flash-medium");
