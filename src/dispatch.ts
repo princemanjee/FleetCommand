@@ -813,6 +813,8 @@ export async function dispatchTask(
             session,
             berth: berth.path,
             sector: deps.machine ?? thisSector(),
+            // The model asked for, so a resume asks the route for the same (task P16.SS1.SH1.T3).
+            ...(model === undefined ? {} : { model }),
           },
         },
         deps.ledger ?? popts,

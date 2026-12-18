@@ -161,6 +161,7 @@ export const HELP_LINES: readonly string[] = [
   "  ship merge <task>           Merge an accepted task branch into the default branch",
   "  teardown <task>             Clean up an agent's terminal and isolated copy",
   "  recover                     Check tasks after a restart and show what to run next",
+  "  resume <task>               Bring a stopped agent back into its own conversation",
   "  status [--task <id>]        Where every task is, what is open, what was decided",
   "",
   "Frozen: (dev runs from a source checkout only)",
@@ -801,7 +802,11 @@ export function main(
   if (args[0] === "topology")
     return runTopologyCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "dev") return runDevEntry(args.slice(1), { out, err });
-  if (args[0] === "teardown" || args[0] === "recover")
+  if (
+    args[0] === "teardown" ||
+    args[0] === "recover" ||
+    args[0] === "resume"
+  )
     return runTeardownCommand(args[0], args.slice(1), {
       out,
       err,
