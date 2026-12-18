@@ -551,6 +551,8 @@ The check runs against throwaway repositories in a temporary directory, the same
 
 The client speaks the generation recorded in the snapshot and refuses, with a clear error naming both, a core that reports another on `hello`. It takes a transport parameter, so tests run against a fake transport and a fake `hc` executable and never need a running core; the real transport (`openHcSession`) runs one `hc connect` child process, resolving `hc` through PATH with `~/.local/bin/hc` as fallback. Every call the client makes is read-only.
 
+Calls marked idempotent get one duplicate on a fresh connection after 4 seconds without an answer (`HEDGE_AFTER_MS` in `src/herdr/client.ts`); the first answer wins and the other is dropped. A method is marked in `IDEMPOTENT_METHODS` when it only reads: `hello`, `server.status`, `templates.list`, `terminal.list`, `terminal.get`, `terminal.read`, `file.read`, `doc.get`, `machine.list` and `rpc.discover`. A call of a method that can write, such as a read-only `machine.exec`, is marked per call with `{ idempotent: true }` (`ExecOptions.idempotent` on `execOnSector`, used for `fleetctl --fleet`, FleetView's remote reads, version probes and the other read-only remote calls). Writing calls are never marked and are never duplicated. A fresh connection comes from `HcTransport.fresh()`: every real session provides it (`connectHc` takes the same route again), and a transport without it is never hedged. A fresh connection that cannot be opened, or whose request fails, leaves the original request to answer. The check is `bun test test/hedged-calls.test.ts`.
+
 | Command | What it does |
 | --- | --- |
 | `fleetctl hc discover [--json]` | Print the method names the client knows, from the generated table: one per line, or a JSON array with `--json`. No core is needed; it lists the same names `hc schema` does. |
@@ -761,7 +763,7 @@ The check is `bun test test/local-route.test.ts`, the same in PowerShell and zsh
 
 `fleetctl dispatch <task> [--kind build|scout] [--class C] [--model M] [--repo DIR] [--ready-timeout SECONDS] [--no-window] [--json]` puts an agent on a Task in one command. It adds no second copy of any step: it composes the isolated copy (`src/berth.ts`), the brief (`src/brief.ts`), the sprint class launch (`src/adapters.ts`) and the event ledger (`src/ledger.ts`); the code is in `src/dispatch.ts` and `src/dispatch-cli.ts`. It reaches the core the way `fleetctl agent` does and never starts one.
 
-In order: read the stored plan and the charter (the harness defaults to the charter's `ship.default_class`); refuse a Task that already has a live terminal labelled `fleet.task=<id>`; take the isolated copy (a sprint that is not launched falls back to the default branch, and the note is printed); render the brief; start the harness in the isolated copy under the name `cmd-<id>` (lower-cased, 32 characters at most) with the labels below, wait until the core reports it idle, answering a trust prompt on the way, and send it the brief as its first message; name the Herdr space and tab; append a `ship.dispatch` event to the ledger. Nothing changes until the plan, the charter and the Task have been read.
+In order: read the stored plan and the charter (the harness defaults to the charter's `ship.default_class`); refuse a Task that already has a live terminal labelled `fleet.task=<id>`; take the isolated copy (a sprint that is not launched falls back to the default branch, and the note is printed); render the brief; start the harness in the isolated copy under the name `cmd-<id>` (lower-cased, 32 characters at most) with the labels below, wait until the core reports it idle, answering a trust prompt on the way, and send it the brief as its first message; name the Herdr space and tab; append a `ship.dispatch` event to the ledger; then append `ship.session {task, class, session, berth, sector}` when the class has a `resume` entry (Claude Code is launched with `--session-id`; Codex's rollout id and OpenCode's session id are found after start, `src/native-session.ts`), else warn that nothing is recorded. Nothing changes until the plan, the charter and the Task have been read.
 
 The terminal carries these labels, which `hc get <terminal> --json` shows:
 
@@ -2066,7 +2068,7 @@ Plan task 111. The Decisions icon in the activity bar shows the alert: yellow wh
 
 | Command | What it does |
 | --- | --- |
-| `fleetctl answer <id> [--option <text\|number>] [--words <words>] [--root <path>]` | Close a decision. An option alone records its text as the words; words alone are a custom decision (option `custom`); both are kept as given. Same rules as `hold answer` (an answered decision cannot be answered again), and the answer is filed in Memory Alpha the same way. |
+| `fleetctl answer <id> [--option <text\|number>] [--words <words>] [--by first-mate|fleet-admiral] [--root <path>]` | Close a decision. `--by` says who answered (task P10.SS1.SH1.T134): the default is `first-mate`, so the supervisor and agents never speak as the owner; the Decisions page and the Assimilation view send `--by fleet-admiral`. Only his answers wake the supervisor as his, the Decisions page says who decided, and the Memory Alpha entry says who answered. An option alone records its text as the words; words alone are a custom decision (option `custom`); both are kept as given. Same rules as `hold answer` (an answered decision cannot be answered again), and the answer is filed in Memory Alpha the same way. |
 
 `fleetctl bearings --json` also prints `answered`: by repo, the last 20 answered decisions (`id`, `prompt`, `option`, `words`, `at`), so a closed decision shows the words it was closed with.
 
@@ -2461,6 +2463,16 @@ Every place FleetView names an agent or machine shows its machine tag (`machineS
 ## The watcher terminal's own name (task P4.SS1.SH1.T18)
 
 Herdr terminal names are shared across the mesh, so the one name `fleet-watcher` clashed: the ROG's `watch --terminal` saw "a watcher terminal is open but no watcher holds the lock yet" because `prince-desktop` held it, and the Mac's `fleetctl upgrade` hit `name_taken`. The watcher terminal is now named `fleet-watcher-<machine>` (`watcherTerminalName()` in `src/watch-cli.ts`: the host name up to its first dot, lower-case letters, digits and dashes). Every lookup (`watch --terminal`, `--ensure`, `watch restart`, the restart after an upgrade) keeps only terminals on this machine, named with this machine's name or the old `fleet-watcher`; so a terminal still named the old way is found and reused in place, and the next start under the new name never clashes. The login item's wait for herdr-core is 12 hours (`ENSURE_WAIT_MS`; it gave up after 3 minutes on the ROG, so no watcher ran after a reboot until started by hand) and ends as soon as a watcher holds the lock. Check: `bun test test/watch-terminal.test.ts test/watch-restart.test.ts test/watch-autostart.test.ts`.
+
+## Chunked file transfer between machines (task P19.SS3.SH1.T3)
+
+`fleetctl sector push <machine> <local-file> <remote-path>` and `fleetctl sector pull <machine> <remote-path> <local-file>` (`--json` for a machine-readable answer) move one large file in pieces of at most 4 MiB (`CHUNK_BYTES`), reusing the memory backup's `hashFile` and `readChunk` (`src/memory-backup.ts`) and its route: the other machine's own fleetctl runs `sector recv` (push) or `sector send` (pull) through herdr-core's machine exec (`src/sector-transfer.ts`).
+
+- The receiver keeps the bytes taken so far in a `.fc-part` file beside the destination, with a `.fc-part.json` note (sha256 and size). Run the same command again after a break: it goes on from the last whole piece. A part that belongs to a different file starts again; a file already there with the same sha256 is not sent.
+- The whole file's sha256 is checked before the part replaces the destination file; a mismatch deletes the part and fails.
+- A lost reply for a piece that landed is retried (up to 3 tries a piece) without doubling the bytes.
+
+Check: `bun test test/sector-transfer.test.ts` (resume, mismatch, and the real `sector recv|send` as a program).
 
 ## Pi through OmniRoute (task P18.SS2.SH1.T1)
 

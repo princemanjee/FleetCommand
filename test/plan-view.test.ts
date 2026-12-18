@@ -170,6 +170,8 @@ describe("plan screen engine calls", () => {
       "send",
       "T1",
       "hello there",
+      "--from",
+      "admiral",
     ]);
     expect(lib.mergeCall("T1")[0]).toEqual(["ship", "merge", "T1"]);
   });

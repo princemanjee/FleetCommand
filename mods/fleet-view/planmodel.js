@@ -173,7 +173,7 @@ export function labelsFromExport(text) {
 
 // ---------------------------------------------------------------- the task panel
 // Chat: the message goes to the Commander's steering inbox (`inbox send`), which survives a restart.
-export const chatCall = (task, text, root) => [["inbox", "send", String(task), String(text)], rootOpt(root)];
+export const chatCall = (task, text, root) => [["inbox", "send", String(task), String(text), "--from", "admiral"], rootOpt(root)];
 // The state of each message sent to the Commander: `inbox list <task> --all --json` (task P18.SS1.SH1.T1).
 export const inboxListCall = (task, root) => [["inbox", "list", String(task)], { all: true, json: true, ...rootOpt(root) }];
 const STATE_WORDS = { accepted: "accepted, waiting for the Commander to go idle", delivered: "delivered", completed: "completed", untracked: "sent before receipts" };

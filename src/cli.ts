@@ -50,7 +50,12 @@ import { runSyncCommand } from "./fleet-sync.ts";
 import { startSpread } from "./fleet-upgrade.ts";
 import { runFleetDoctor } from "./fleet-versions.ts";
 import { runWaitCommand } from "./fleet-wait.ts";
-import { extractFleetFlag, runFleetCommand, runInFleet } from "./fleets.ts";
+import {
+  extractFleetFlag,
+  remoteProgram,
+  runFleetCommand,
+  runInFleet,
+} from "./fleets.ts";
 import { runPrCommand } from "./forge.ts";
 import { runGateCommand } from "./gate.ts";
 import { runHcCommand } from "./hc-cli.ts";
@@ -68,6 +73,7 @@ import { herdrHomeDir, runInstallCommand } from "./install.ts";
 import { realThrowawayReason } from "./install-scope.ts";
 import { runLandCommand } from "./land-cli.ts";
 import { runLessonCommand } from "./lesson-cli.ts";
+import { runLoopCommand } from "./loop-cli.ts";
 import { LedgerError } from "./ledger.ts";
 import { runMailboxCommand } from "./mailbox.ts";
 import { runMarksCommand } from "./mailbox-marks.ts";
@@ -108,6 +114,7 @@ import {
   runSectorCommand,
   withClient,
 } from "./sector.ts";
+import { runTransferCommand } from "./sector-transfer.ts";
 import { selfCommand } from "./self-command.ts";
 import { runServicesCommand } from "./services-cli.ts";
 import { runShipCommand } from "./ship-cli.ts";
@@ -157,7 +164,7 @@ export const HELP_LINES: readonly string[] = [
   "Frozen: (dev runs from a source checkout only)",
   "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, colors,",
   "  consolidate, decide, decommission, dev, doctor, events, exec, fighter, fleet, gate, git, guard, hc, hold,",
-  "  hp, hq, icon, import, install, land, lesson, lint, mailbox, memory, migrate, orchestrator, owner, plan,",
+  "  hp, hq, icon, import, install, land, lesson, lint, loop, mailbox, memory, migrate, orchestrator, owner, plan,",
   "  pr, preview, recall, reject, remember, route, run, sandbox, say, screen, search, secret, sector, services,",
   "  signin, source, spend, stats, supervisor, sync, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch",
 ];
@@ -658,6 +665,19 @@ export function main(
     return runShipCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "hq") return runHqCommand(args.slice(1), { out, err });
   if (args[0] === "hc") return runHcCommand(args.slice(1), { out, err });
+  if (
+    args[0] === "sector" &&
+    (args[1] === "push" ||
+      args[1] === "pull" ||
+      args[1] === "recv" ||
+      args[1] === "send")
+  )
+    return runTransferCommand(args[1], args.slice(2), {
+      out,
+      err,
+      withClient: (json, fn, name) => withClient({ out, err }, json, fn, name),
+      program: remoteProgram(process.env),
+    });
   if (args[0] === "sector")
     return runSectorCommand(args.slice(1), { out, err });
   if (args[0] === "exec") return runExecCommand(args.slice(1), { out, err });
@@ -714,6 +734,8 @@ export function main(
   if (args[0] === "wake") return runWakeCommand(args.slice(1), { out, err });
   if (args[0] === "preview")
     return runPreviewCommand(args.slice(1), { out, err });
+  if (args[0] === "loop")
+    return runLoopCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "land")
     return runLandCommand(args.slice(1), { out, err, home: homedir() });
   if (

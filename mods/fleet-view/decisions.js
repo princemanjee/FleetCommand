@@ -59,7 +59,7 @@ export const openCount = (groups) => groups.reduce((n, g) => n + g.holds.filter(
 // `mode` "option" sends the option (the words are optional extra instructions); "custom" sends the words alone.
 export function answerArgs(group, hold, { mode, index = 0, indexes, words = "" }) {
   const text = String(words ?? "");
-  const args = ["answer", hold.id];
+  const args = ["answer", hold.id, "--by", "fleet-admiral"];
   if (group?.path) args.push("--root", group.path);
   if (mode === "custom") {
     if (text.trim() === "") return null;
@@ -189,7 +189,7 @@ export function bearingsToRaw(bearings) {
         gates: null,
         note: "",
         why: "",
-        answer: { key: String(a.id), choice, text, option: a.option, words: a.words, at: a.at },
+        answer: { key: String(a.id), choice, text, option: a.option, words: a.words, at: a.at, by: a.by },
         // The docs update decision: how the publish its answer started went (task P2.SS1.SH1.T42).
         publish: a.publish ?? null,
         // The task it was asked about, so that task's row is covered by it and not offered again (task
@@ -214,6 +214,9 @@ export function publishNote(p) {
 // Task P4.SS1.SH1.T1: an answer the standing order gave (fleetctl's AUTO_WORDS, or a review accepted automatically)
 // says so on its row, which never carries a Decide button.
 export const autoAnswer = (a) => /^((Approved|Accepted) automatically\b|auto-approved:)/.test(String(a?.words ?? a?.text ?? ""));
+
+// Task P10.SS1.SH1.T134: who answered, as recorded (`first-mate` or `fleet-admiral`); an older answer says only "Decided".
+export const decidedBy = (a) => (a?.by === "first-mate" ? "Decided by the First Mate" : a?.by === "fleet-admiral" ? "Decided by the Fleet Admiral" : "Decided");
 
 // ------------------------------------------------------------ state & data (from fleetctl only)
 const G = (globalThis.__fvDec3 ??= { at: 0, busy: 0, raw: [], projects: [], filter: null, lastSlug: undefined, error: null, sel: null });
@@ -741,7 +744,7 @@ export async function saveDecision(given, choice, text) {
     if (idxs.every((i) => i >= 0)) {
       args = answerArgs({ path }, { id, options: texts }, { mode: "option", indexes: idxs, words });
     } else {
-      args = ["answer", id, ...(path ? ["--root", path] : []), ...picked.flatMap((c) => ["--option", String(c)])];
+      args = ["answer", id, "--by", "fleet-admiral", ...(path ? ["--root", path] : []), ...picked.flatMap((c) => ["--option", String(c)])];
       if (words.trim() !== "") args.push("--words", words);
     }
   }
@@ -960,7 +963,7 @@ export function decisionsView(ws, t, cx, openForm) {
     // Every word of the row can be selected and copied; its paths open from the row's spacedock (P4.SS1.SH1.T8).
     const where = { root: d.path ?? g.path, fleet: itemFleet(d.fleet, g) };
     const sel = (part, text, look = {}) => selectable(t, `mp-sel-${rid}-${part}`, text, { ...where, ...look });
-    const decided = a ? `${autoAnswer(a) ? "Decided automatically" : "Decided"} ${String(a.at).slice(0, 10)}: ${said}` : "";
+    const decided = a ? `${autoAnswer(a) ? "Decided automatically" : decidedBy(a)} ${String(a.at).slice(0, 10)}: ${said}` : "";
     const others = d.options.length > 1 ? (d.recommended ? d.options.filter((x) => !(d.details ?? normalizeOptions(d.options)).some((y) => y.recommended && y.text === x)) : d.options) : [];
     const bullets = others.map((o) => `• ${o}${reasonOf(d, o)}`);
     const links = refLinks(t, `mp-sel-${rid}`, [d.title, d.recommended ? recText(d) : "", d.why, d.note, ...bullets, said, pub?.text], where);
