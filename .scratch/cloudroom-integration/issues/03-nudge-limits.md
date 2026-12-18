@@ -12,11 +12,11 @@
 
 **Spec:** .scratch/cloudroom-integration/spec.md
 
-- [ ] A second First Mate nudge to a Commander that stopped the same way is refused and a held decision appears on the Decisions page
-- [ ] A nudge after the Commander's stop changed goes through
-- [ ] Each refusal appends supervisor.left_for_owner with the reason
-- [ ] The contract lists the limits in plain words
-- [ ] `bun run check` passes
+- [x] A second First Mate nudge to a Commander that stopped the same way is refused and a held decision appears on the Decisions page
+- [x] A nudge after the Commander's stop changed goes through
+- [x] Each refusal appends supervisor.left_for_owner with the reason
+- [x] The contract lists the limits in plain words
+- [x] `bun run check` passes
 
 ## Work items
 

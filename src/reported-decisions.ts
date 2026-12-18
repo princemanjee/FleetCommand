@@ -15,13 +15,14 @@
 //     the decision, recorded as the worker's words, not the owner's.
 //   * A report whose Task is not in the plan, is not a Task, or is done already is left alone: there is nothing
 //     for the decision to gate.
-import { CUSTOM_OPTION, answerHold, holdTask } from "./hold.ts";
+
+import type { DecisionFileOptions } from "./decision-files.ts";
 import {
   type DecisionOption,
   normalizeOptions,
   recommendedReasons,
 } from "./decision-options.ts";
-import type { DecisionFileOptions } from "./decision-files.ts";
+import { answerHold, CUSTOM_OPTION, holdTask } from "./hold.ts";
 import {
   appendEvent,
   type LedgerOptions,
@@ -29,8 +30,8 @@ import {
   ledgerPath,
   readLedger,
 } from "./ledger.ts";
-import { MAX_LINE, REPORT_KIND, RESOLVED } from "./report.ts";
 import { type Hold, type Plan, type PlanItem, readPlan } from "./plan-store.ts";
+import { MAX_LINE, REPORT_KIND, RESOLVED } from "./report.ts";
 
 /** The start of the `source` of a hold made from a worker's report. */
 export const REPORT_SOURCE = "report:";
@@ -213,6 +214,7 @@ async function pass(
           id: had.id,
           option: CUSTOM_OPTION,
           words: short(`${WORKER_CLOSED}: ${d.resolved.line}`),
+          by: "first-mate",
         },
         o,
       );

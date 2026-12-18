@@ -153,7 +153,9 @@ test("rejecting puts the owner's words in the agent's inbox, and the task goes b
   // Inbox list command also shows the words
   const listed = await inbox(["list", "T1", "--root", repo], repo);
   expect(listed.code).toBe(0);
-  expect(listed.out).toEqual(["0001  the readme line is in the wrong place"]);
+  expect(listed.out).toEqual([
+    "0001  [accepted]  the readme line is in the wrong place",
+  ]);
 });
 
 test("rejecting clears any previous acceptance record", async () => {

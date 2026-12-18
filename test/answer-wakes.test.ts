@@ -21,20 +21,21 @@ import {
 } from "../src/answer-wakes.ts";
 import { commission } from "../src/commission.ts";
 import { AUTO_WORDS, writeDecisionFile } from "../src/decision-files.ts";
-import { addHold, answerHold } from "../src/hold.ts";
+import { addHold, answerHold, runAnswerCommand } from "../src/hold.ts";
 import {
   type Plan,
   type PlanItem,
   planPath,
   readPlan,
 } from "../src/plan-store.ts";
-import { runWatcher } from "../src/watcher.ts";
 import {
+  claimPending,
   formatWakeMessage,
   listPending,
   type WakeEntry,
   wakeQueuePaths,
 } from "../src/wake-queue.ts";
+import { runWatcher } from "../src/watcher.ts";
 
 setDefaultTimeout(60_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-answer-wakes-")));
@@ -114,7 +115,13 @@ function hold(root: string): string {
 }
 
 const answered = (root: string, id: string, words: string) =>
-  answerHold(root, { id, option: "2", words, own: words });
+  answerHold(root, {
+    id,
+    option: "2",
+    words,
+    own: words,
+    by: "fleet-admiral",
+  });
 
 const pending = (fleetHome: string): WakeEntry[] =>
   listPending(wakeQueuePaths(fleetHome));
@@ -172,6 +179,104 @@ describe("the owner's answer", () => {
     expect(
       answerWakePass(fleetHome, [{ name: "cloudroom", path: root }]),
     ).toEqual([]);
+    expect(pending(fleetHome)).toEqual([]);
+  });
+
+  // Task P10.SS1.SH1.T134: on 18 Dec the First Mate elected an option with `fleetctl answer --option 1` and the wake
+  // told it the Fleet Admiral had answered, and the record named him as the answerer.
+  test("fleetctl answer records the First Mate by default, and the Fleet Admiral only with --by fleet-admiral", async () => {
+    const { root, fleetHome } = setup();
+    const a = hold(root);
+    const b = hold(root);
+    const run = async (id: string, extra: string[]) => {
+      const errs: string[] = [];
+      const code = await runAnswerCommand(
+        ["--root", root, id, "--option", "1", ...extra],
+        { out: () => {}, err: (l) => errs.push(l), home: fleetHome },
+      );
+      return { code, errs };
+    };
+    expect((await run(a, [])).code).toBe(0);
+    expect((await run(b, ["--by", "fleet-admiral"])).code).toBe(0);
+    const by = (id: string) =>
+      readPlan(root)?.items.find((i) => i.id === id)?.hold?.answer?.by;
+    expect(by(a)).toBe("first-mate");
+    expect(by(b)).toBe("fleet-admiral");
+    expect((await run(hold(root), ["--by", "nobody"])).code).not.toBe(0);
+  });
+
+  test("the First Mate's own answer queues no wake as the Fleet Admiral's; only his does", async () => {
+    const { root, fleetHome } = setup();
+    const id1 = hold(root);
+    const id2 = hold(root);
+    answerWakePass(fleetHome, [{ name: "cloudroom", path: root }], {
+      now: () => new Date("2026-12-18T13:00:00.000Z"),
+    });
+    await answerHold(root, {
+      id: id1,
+      option: "1",
+      words: "The first five",
+      by: "first-mate",
+    });
+    expect(
+      answerWakePass(fleetHome, [{ name: "cloudroom", path: root }]),
+    ).toEqual([]);
+    await answered(root, id2, OWNER);
+    const q = answerWakePass(fleetHome, [{ name: "cloudroom", path: root }]);
+    expect(q.map((w) => w.id)).toEqual([`answer-cloudroom-${id2}`]);
+    expect(isOwnerAnswer(OWNER, "first-mate")).toBe(false);
+    expect(isOwnerAnswer(OWNER, "fleet-admiral")).toBe(true);
+    expect(isOwnerAnswer(OWNER)).toBe(true);
+  });
+
+  // Task P10.SS1.SH1.T138: on 18 Dec four answers, already acted on, came back in at least four wakes. An answer is
+  // told once, however the queue is replayed: cleared, the project named differently, or a second pass after delivery.
+  test("a replayed queue tells an answer once: delivered, cleared or renamed, it never comes back", async () => {
+    const { root, fleetHome } = setup();
+    const id = hold(root);
+    const dock = [{ name: "cloudroom", path: root }];
+    answerWakePass(fleetHome, dock, {
+      now: () => new Date("2026-12-18T13:00:00.000Z"),
+    });
+    await answered(root, id, OWNER);
+    expect(answerWakePass(fleetHome, dock).length).toBe(1);
+    // The First Mate is woken with it: the wake leaves the queue for sent/.
+    const paths = wakeQueuePaths(fleetHome);
+    expect(claimPending(paths).length).toBe(1);
+    expect(answerWakePass(fleetHome, dock)).toEqual([]);
+    // The sent record is lost (queue cleared), and the pass starts cold (nothing seen): still not told again.
+    rmSync(paths.dir, { recursive: true, force: true });
+    expect(answerWakePass(fleetHome, dock, { seen: new Map() })).toEqual([]);
+    // The same project under another name: the wake's own file name would differ, the answer is the same one.
+    expect(
+      answerWakePass(fleetHome, [{ name: "FleetCommand", path: root }], {
+        seen: new Map(),
+      }),
+    ).toEqual([]);
+    expect(pending(fleetHome)).toEqual([]);
+    // A new answer is still told.
+    const id2 = hold(root);
+    await answered(root, id2, OWNER);
+    expect(answerWakePass(fleetHome, dock).map((w) => w.id)).toEqual([
+      `answer-cloudroom-${id2}`,
+    ]);
+  });
+
+  test("an answer the First Mate gave itself is never told, on any later pass", async () => {
+    const { root, fleetHome } = setup();
+    const id = hold(root);
+    const dock = [{ name: "cloudroom", path: root }];
+    answerWakePass(fleetHome, dock, {
+      now: () => new Date("2026-12-18T13:00:00.000Z"),
+    });
+    await answerHold(root, {
+      id,
+      option: "1",
+      words: "The first five",
+      by: "first-mate",
+    });
+    for (let i = 0; i < 3; i++)
+      expect(answerWakePass(fleetHome, dock, { seen: new Map() })).toEqual([]);
     expect(pending(fleetHome)).toEqual([]);
   });
 

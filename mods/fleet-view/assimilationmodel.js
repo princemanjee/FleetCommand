@@ -167,7 +167,7 @@ export function roundAnswerArgs(round, picks, root) {
   if (!round?.hold) return null;
   const qs = arr(round.questions);
   if (!qs.length || qs.some((q, i) => !questionAnswer(q, arr(picks)[i]))) return null;
-  const args = ["answer", str(round.hold)];
+  const args = ["answer", str(round.hold), "--by", "fleet-admiral"];
   if (root) args.push("--root", str(root));
   args.push("--words", roundWords(round, picks));
   return args;

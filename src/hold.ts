@@ -76,6 +76,8 @@ import { blockedOutside } from "./outside-block.ts";
 import type { Platform } from "./paths.ts";
 import { finishUnmergedPlan } from "./plan-share.ts";
 import {
+  ANSWER_BY,
+  type AnswerBy,
   answeringDecision,
   article,
   findItem,
@@ -91,8 +93,8 @@ import {
   updatePlan,
 } from "./plan-store.ts";
 import { holdRecordedDecisions } from "./recorded-decisions.ts";
-import { settleReviews } from "./review-close.ts";
 import { holdReportedDecisions } from "./reported-decisions.ts";
+import { settleReviews } from "./review-close.ts";
 import { listShips } from "./ship.ts";
 
 export interface HoldInput {
@@ -239,6 +241,8 @@ export interface AnswerInput {
   words: string;
   /** The words as their own (not an option's text), kept as the answer's own words. */
   own?: string;
+  /** Who answered (task P10.SS1.SH1.T134); left out for an automatic approval, which no one answered. */
+  by?: AnswerBy;
   now?: Date;
 }
 
@@ -253,6 +257,15 @@ export async function answerHold(
 ): Promise<PlanItem> {
   const done = await answerInPlan(root, input, o);
   await recordDecision(root, done.id, o);
+  // An answer against the recommendation is a correction: it becomes a proposed lesson (P15.SS3.SH1.T1).
+  if (done.hold !== undefined) {
+    try {
+      const { proposeFromDecision } = await import("./lesson-corrections.ts");
+      await proposeFromDecision(root, done.id, done.hold, o);
+    } catch {
+      // the answer stands without the proposal
+    }
+  }
   // A decision made from a worker's needs-decision report closes that report with it (task P10.SS1.SH1.T121).
   if (done.hold?.source?.startsWith("report:")) {
     try {
@@ -311,6 +324,7 @@ function answerInPlan(
           words: input.words,
           at: (input.now ?? new Date()).toISOString(),
           chosen: chosenList,
+          ...(input.by === undefined ? {} : { by: input.by }),
           ...(input.own === undefined || input.own.trim() === ""
             ? {}
             : { own: input.own }),
@@ -448,6 +462,8 @@ export interface AnsweredHold {
   option: string;
   words: string;
   at: string;
+  /** Who answered, when the record says (task P10.SS1.SH1.T134). */
+  by?: AnswerBy;
   /** The docs update decision: how the publish its answer started went (task P2.SS1.SH1.T42). */
   publish?: NonNullable<Hold["publish"]>;
 }
@@ -475,6 +491,7 @@ export function answeredHolds(
         option: r.answer.option,
         words: r.answer.words,
         at: r.answer.at,
+        ...(r.answer.by === undefined ? {} : { by: r.answer.by }),
         ...(r.publish === undefined ? {} : { publish: r.publish }),
       });
   for (const i of plan?.items ?? []) {
@@ -487,6 +504,7 @@ export function answeredHolds(
       option: a.option,
       words: a.words,
       at: a.at,
+      ...(a.by === undefined ? {} : { by: a.by }),
       ...(i.hold.publish === undefined ? {} : { publish: i.hold.publish }),
     });
   }
@@ -703,7 +721,7 @@ export const HOLD_USAGE = [
   "Usage: fleetctl hold <task> --prompt <question> (--option <text> --reason <why>) x 2 to 4 --recommend <number|text> [--recommend ...] [--multi]",
   "       fleetctl hold <task> --prompt <question> [--no-suggest]  (fewer than two options: a warning, then a cheap model suggests 2 to 4, or the fixed fallback is added)",
   "       fleetctl hold answer <id> --option <text|number> --words <the Fleet Admiral's exact words>",
-  "       fleetctl answer <id> [--option <text|number> ...] [--words <words>]  (options, your own words, or both; several --option only on a --multi decision)",
+  "       fleetctl answer <id> [--option <text|number> ...] [--words <words>] [--by first-mate|fleet-admiral]  (options, your own words, or both; several --option only on a --multi decision; --by defaults to first-mate, the Decisions page sends fleet-admiral)",
   "       fleetctl hold defer <id> --until <YYYY-MM-DD>",
   "       fleetctl hold suggest <id|task> [--json]  (2 to 4 options from a cheap model for a decision with none, else the fixed fallback; a model answer is kept)",
   "       fleetctl hold list [--json]",
@@ -714,6 +732,17 @@ export const HOLD_USAGE = [
 ];
 
 /**
+ * Who `--by` says answered (task P10.SS1.SH1.T134). No `--by` is the First Mate: the supervisor and the agents run
+ * `fleetctl answer` without it, and only the Decisions page, which sends `--by fleet-admiral`, speaks for him.
+ */
+function answeredBy(f: Flags): AnswerBy {
+  const v = f.values.get("by")?.[0] ?? "first-mate";
+  if (!(ANSWER_BY as readonly string[]).includes(v))
+    throw new PlanError(`--by must be one of: ${ANSWER_BY.join(", ")}`);
+  return v as AnswerBy;
+}
+
+/**
  * `fleetctl answer <id> [--option <text|number>] [--words <words>]`: an option alone records the
  * option's text as the words; words alone are a custom decision; both are kept as given.
  */
@@ -722,7 +751,7 @@ export async function runAnswerCommand(
   o: HoldCommandOptions,
 ): Promise<number> {
   try {
-    const f = parseFlags(args, ["option", "words", "root"], []);
+    const f = parseFlags(args, ["option", "words", "root", "by"], []);
     if (f.positional.length !== 1)
       throw new PlanError("answer needs one argument: the decision id");
     const id = f.positional[0] as string;
@@ -753,6 +782,7 @@ export async function runAnswerCommand(
         option: useOption,
         more,
         words: useWords,
+        by: answeredBy(f),
         ...(noWords ? {} : { own: useWords }),
       },
       po,
@@ -1001,7 +1031,7 @@ export async function runHoldCommand(
       rest,
       {
         hold: ["prompt", "option", "reason", "recommend", "reasons", "root"],
-        answer: ["option", "words", "root"],
+        answer: ["option", "words", "root", "by"],
         defer: ["until", "root"],
         list: ["root"],
         suggest: ["root"],
@@ -1094,7 +1124,11 @@ export async function runHoldCommand(
       const words = one(f, "words");
       if (option === undefined) throw new PlanError("answer needs --option");
       if (words === undefined) throw new PlanError("answer needs --words");
-      const item = await answerHold(root, { id: target, option, words }, po);
+      const item = await answerHold(
+        root,
+        { id: target, option, words, by: answeredBy(f) },
+        po,
+      );
       o.out(`answered ${item.id}: ${item.hold?.answer?.option}`);
       await docsAfterAnswer(root, item.id, o, po, name);
       // Plan task 89: the answered decision goes to Memory Alpha as an Engineering Spec; a

@@ -31,6 +31,9 @@ export const ADMIRAL = "admiral";
 
 export class MailboxError extends Error {}
 
+/** How a message already reached its reader (`say --delivered`): typed into its terminal. */
+export const DELIVERED_HOW = new Set(["terminal"]);
+
 export interface MailboxOptions extends LedgerOptions {
   platform?: Platform;
   home?: string;
@@ -259,7 +262,11 @@ export async function say(
   from: string,
   to: string,
   text: string,
-  o: MailboxOptions & { thread?: string; task?: string } = {},
+  o: MailboxOptions & {
+    thread?: string;
+    task?: string;
+    delivered?: string;
+  } = {},
 ): Promise<Message> {
   checkAgent(from, "sender");
   checkAgent(to, "recipient");
@@ -273,11 +280,27 @@ export async function say(
   const data: Record<string, unknown> = { from, to, text };
   if (thread !== undefined) data.thread = thread;
   if (o.task !== undefined && o.task !== "") data.task = o.task;
+  // Already in the reader's hands (task P10.SS1.SH1.T132): a line the chat typed into the First Mate's terminal,
+  // or its answer read from there, kept so the chat history holds it. The watcher does not nudge for it.
+  if (o.delivered !== undefined && o.delivered !== "") {
+    if (!DELIVERED_HOW.has(o.delivered))
+      throw new MailboxError(
+        `--delivered takes ${[...DELIVERED_HOW].join(" or ")}, not "${o.delivered}"`,
+      );
+    data.delivered = o.delivered;
+  }
   const { record } = await appendEvent(
     root,
     { kind: SAY_KIND, actor: from, data },
     o,
   );
+  // The owner's correcting words to the First Mate become a proposed lesson (P15.SS3.SH1.T1).
+  try {
+    const { proposeFromOwnerWords } = await import("./lesson-corrections.ts");
+    await proposeFromOwnerWords(root, { id: record.id, from, to, text }, o);
+  } catch {
+    // the message stands without the proposal
+  }
   return {
     id: record.id,
     ts: record.ts,
@@ -373,7 +396,7 @@ export function mailboxView(
 // Command line
 
 export const MAILBOX_USAGE = [
-  "Usage: fleetctl say <to> <text> [--from <agent>] [--thread <id>] [--task <id>] [--root <path>]",
+  "Usage: fleetctl say <to> <text> [--from <agent>] [--thread <id>] [--task <id>] [--delivered terminal] [--root <path>]",
   "       fleetctl thread <id> [--json] [--root <path>]",
   "       fleetctl mailbox inbox <agent> [--unread] [--json] [--root <path>]",
   "       fleetctl mailbox ack <agent> <message-id>... [--root <path>]",
@@ -411,7 +434,9 @@ export async function runMailboxCommand(
     for (let i = 0; i < args.length; i++) {
       const a = args[i] as string;
       if (a === "--unread" || a === "--json") bools.add(a);
-      else if (["--root", "--from", "--thread", "--task"].includes(a)) {
+      else if (
+        ["--root", "--from", "--thread", "--task", "--delivered"].includes(a)
+      ) {
         const v = args[++i];
         if (v === undefined || v.startsWith("--"))
           throw new MailboxError(`${a} needs a value`);
@@ -442,6 +467,7 @@ export async function runMailboxCommand(
         ...opts,
         thread: flags.get("--thread"),
         task: flags.get("--task"),
+        delivered: flags.get("--delivered"),
       });
       o.out(`said ${short(m.id)} in thread ${short(m.thread)}`);
       return 0;

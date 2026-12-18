@@ -79,6 +79,8 @@ describe("decision options: dropdown, check boxes, own words", () => {
     expect(m.answerArgs(g, h, { mode: "option", index: 1 })).toEqual([
       "answer",
       "D1",
+      "--by",
+      "fleet-admiral",
       "--root",
       "/r",
       "--option",
@@ -89,6 +91,8 @@ describe("decision options: dropdown, check boxes, own words", () => {
     ).toEqual([
       "answer",
       "D1",
+      "--by",
+      "fleet-admiral",
       "--root",
       "/r",
       "--option",

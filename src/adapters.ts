@@ -8,9 +8,10 @@
 // core reports for the terminal (`status`, from the program's own OSC 7501
 // report); the screen is read only to answer a trust prompt, which no status
 // word describes. Standard library only.
-import { MODEL_LABEL, modelOf, routeOf } from "./agent-model.ts";
+
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { MODEL_LABEL, modelOf, routeOf } from "./agent-model.ts";
 import {
   type BerthBoundary,
   SANDBOX_LABEL,
@@ -18,12 +19,13 @@ import {
   sandboxedClassArgs,
 } from "./berth-sandbox.ts";
 import type { WindowsLaunchDeps } from "./berth-sandbox-windows.ts";
-import { HcError, type HcClient, HcRpcError } from "./herdr/client.ts";
+import { type HcClient, HcError, HcRpcError } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
+import type { Terminal } from "./herdr/types.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { type FoundProgram, findProgram } from "./program-path.ts";
+import { linuxLaunchEnv } from "./linux-launch-env.ts";
 import { caLaunchEnv } from "./starfleet-tls.ts";
-import type { Terminal } from "./herdr/types.ts";
 
 /** Where a harness keeps its session transcripts, and how to tell one turn in them. */
 export interface TranscriptLocation {
@@ -59,12 +61,22 @@ export interface RoutingInput {
   task?: string;
   /** The model asked for, as StarFleet Command names it (`omlx/<model>`), for a harness that needs it in its settings. */
   model?: string;
+  /** The Berth the harness runs in, for a harness whose settings are files in it (Pi). */
+  berth?: string;
+}
+
+/** A file a route writes before the harness starts (absolute path). It never holds a key. */
+export interface RouteFile {
+  path: string;
+  content: string;
 }
 
 /** The environment and arguments that point a harness at StarFleet Command. */
 export interface RoutingLaunch {
   env: Record<string, string>;
   extraArgs: string[];
+  /** Files to write before the launch (Pi's provider file). */
+  files?: RouteFile[];
   /** The model to launch with in place of the one asked for (OpenCode's `<provider>/<model>`). */
   model?: string;
   /** Whether the harness sends the task id as the session header on every request. */
@@ -78,6 +90,8 @@ export interface LaunchRouting {
   /** The model to launch with in place of the one asked for, when the route names one. */
   model?: string;
   labels: Record<string, string>;
+  /** Files to write before the launch; none holds a key. */
+  files?: RouteFile[];
 }
 
 /** The header StarFleet Command reads as the session of a request; it carries the task id. */
@@ -122,6 +136,20 @@ function codexMcp(s: McpServer): string[] {
  */
 export const AGY_FILE_TOKEN_ENV = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE";
 
+/**
+ * How a class's native session is recorded and resumed (task P16.SS1.SH1.T1). Claude Code is
+ * given its id at launch (`--session-id`, checked in 2.1); Codex and OpenCode make theirs, so
+ * it is found after start (`codex` rollout file, `opencode session list --format json`).
+ */
+export interface ResumeEntry {
+  /** The flag that fixes the session id at launch; the id is made by dispatch. */
+  fixedFlag?: string;
+  /** How the id is found after the program started (src/native-session.ts); used without `fixedFlag`. */
+  find?: "codex-rollout" | "opencode-session";
+  /** The arguments that resume that session (after the program name). */
+  resumeArgs: (session: string) => string[];
+}
+
 /** One harness, as data. */
 export interface ShipClass {
   /** The class name: the label value on its terminals and the CLI argument. */
@@ -165,6 +193,8 @@ export interface ShipClass {
   signinCommand?: string;
   /** Report a program that is not on PATH as a blocker, before anything is started. */
   requireProgram?: boolean;
+  /** Doctor runs `<program> --version` and prints it (only for a program that answers it without side effects). */
+  reportsVersion?: boolean;
   /**
    * Flags in `args` that only some versions of the program take: each is kept only when the
    * installed program's answer to `probe` (its help) names it, so an older version is not
@@ -188,6 +218,8 @@ export interface ShipClass {
    * be given one.
    */
   mcpServer?: (server: McpServer) => string[];
+  /** How the native session is recorded and resumed; a class without it records nothing. */
+  resume?: ResumeEntry;
   /** Locates the transcripts of a session run in `cwd` (plan task 52). */
   transcripts?: (o: {
     home: string;
@@ -343,6 +375,79 @@ function codexRouting(
   };
 }
 
+/** Where Pi's own folder (settings, provider file, extensions, sessions) sits in a Berth; `/.fleet/` is already ignored there. */
+export const PI_AGENT_DIR = ".fleet/pi-agent";
+
+/**
+ * The extension Pi loads from its own folder: Pi sends no status of its own, so this tells
+ * herdr-core what it is doing (OSC 7501: idle, working, done), as Claude Code does.
+ */
+export const PI_STATUS_EXTENSION = `// Written by fleetctl: reports Pi's state to herdr-core (OSC 7501).
+export default function (pi) {
+  const osc = (s) => process.stdout.write("\\x1b]7501;" + s + "\\x07");
+  pi.on("session_start", () => osc("state=idle"));
+  pi.on("agent_start", () => osc("state=working"));
+  pi.on("agent_end", () => osc("state=done"));
+}
+`;
+
+/**
+ * Pi (task P18.SS2.SH1.T1): StarFleet Command (OmniRoute) as an OpenAI-compatible provider in
+ * a models.json inside the Berth, read because PI_CODING_AGENT_DIR points there. The file names
+ * the key's environment variable, never its value; the key reaches Pi in the environment only.
+ * The model is OmniRoute's own name for it, launched as `starfleet/<model>`. Pi has no
+ * permission prompts, so an unattended Commander is never held up by one.
+ */
+function piRouting(o: RoutingInput, platform?: string): RoutingLaunch {
+  const model = (o.model ?? "").replace(/^omniroute\//, "");
+  if (model === "")
+    throw new AdapterError(
+      "blocked",
+      "pi takes an OmniRoute model: name one with --model (for example omniroute/local-coder)",
+    );
+  const p = { platform: (platform ?? process.platform) as Platform };
+  const dir = joinPath(p, o.berth ?? ".", ...PI_AGENT_DIR.split("/"));
+  return {
+    env: {
+      [ROUTE_KEY_ENV]: o.key,
+      PI_CODING_AGENT_DIR: dir,
+      PI_TELEMETRY: "0",
+      PI_SKIP_VERSION_CHECK: "1",
+    },
+    extraArgs: [],
+    model: `${STARFLEET_PROVIDER_ID}/${model}`,
+    // Told apart by a key of its own for the Task, not by a header.
+    taggedByHeader: false,
+    files: [
+      {
+        path: joinPath(p, dir, "models.json"),
+        content: `${JSON.stringify(
+          {
+            providers: {
+              [STARFLEET_PROVIDER_ID]: {
+                baseUrl: `${o.baseUrl}/v1`,
+                api: "openai-completions",
+                apiKey: ROUTE_KEY_ENV,
+                compat: {
+                  supportsDeveloperRole: false,
+                  supportsReasoningEffort: false,
+                },
+                models: [{ id: model }],
+              },
+            },
+          },
+          null,
+          2,
+        )}\n`,
+      },
+      {
+        path: joinPath(p, dir, "extensions", "fleet-status.ts"),
+        content: PI_STATUS_EXTENSION,
+      },
+    ],
+  };
+}
+
 /** The questions Claude Code asks on its first start in a folder, with their safe answers. */
 const CLAUDE_START_PROMPTS: readonly TrustPrompt[] = [
   // The safety check starts on "No, exit": Enter alone would end the program.
@@ -383,6 +488,10 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     trustPrompts: [...CLAUDE_START_PROMPTS],
     routing: claudeRouting,
     mcpServer: claudeMcp,
+    resume: {
+      fixedFlag: "--session-id",
+      resumeArgs: (id) => ["--resume", id],
+    },
     transcripts: claudeTranscripts,
   },
   {
@@ -409,6 +518,7 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     ],
     routing: codexRouting,
     mcpServer: codexMcp,
+    resume: { find: "codex-rollout", resumeArgs: (id) => ["resume", id] },
     transcripts: codexTranscripts,
   },
   {
@@ -478,6 +588,10 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     maxLive: 5,
     workerName: "OpenCode",
     routing: opencodeRouting,
+    resume: {
+      find: "opencode-session",
+      resumeArgs: (id) => ["run", "--session", id],
+    },
   },
   {
     // Google's Gemini CLI (plan task P8.SS1.SH1.T50). The brief is the first message, given
@@ -521,6 +635,25 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     requireProgram: true,
     maxLive: 5,
     workerName: "Perplexity",
+  },
+  {
+    // Pi (task P18.SS2.SH1.T1), `@mariozechner/pi-coding-agent`, as its TUI. The brief is the
+    // last argument, its first message. Its models come from the provider file the route writes
+    // in the Berth, so it takes only OmniRoute models. It has no permission prompts, no trust
+    // prompt and no sign-in; the route's extension reports its status to herdr-core.
+    name: "pi",
+    description: "Pi (on OmniRoute models)",
+    program: "pi",
+    args: [],
+    modelFlag: "--model",
+    cheapModel: "starfleet/local-coder",
+    trustPrompts: [],
+    messageFlag: "",
+    requireProgram: true,
+    reportsVersion: true,
+    maxLive: 5,
+    workerName: "Pi",
+    routing: piRouting,
   },
 ];
 
@@ -681,6 +814,8 @@ export interface LaunchDeps {
   unwrapShim?: (path: string) => string[] | null;
   /** The CA environment every harness gets. Default: the fleet's (`caLaunchEnv`). */
   caEnv?: Record<string, string>;
+  /** The Linux kill-order and thread-count environment. Default: `linuxLaunchEnv` (empty off Linux). */
+  linuxEnv?: Record<string, string>;
   /** Windows Berth sandbox: how the launch file is written and programs are found. */
   sandboxLaunch?: WindowsLaunchDeps;
   /** Runs the program with arguments and returns what it printed, or null. Default: probeProgram. */
@@ -904,7 +1039,14 @@ export async function launchAgent(
       found === null ? null : (deps.unwrapShim ?? unwrapNpmShim)(found);
     if (real !== null) argv.splice(0, 1, ...real);
   }
-  const caEnv = deps.caEnv ?? caLaunchEnv();
+  const caEnv = {
+    ...(deps.caEnv ?? caLaunchEnv()),
+    // Linux Sectors only: kill order and thread counts (task P17.SS4.SH1.T1).
+    ...(deps.linuxEnv ??
+      linuxLaunchEnv(
+        deps.platform === undefined ? {} : { platform: deps.platform },
+      )),
+  };
   // The Berth sandbox wraps the program last, so it bounds whatever the shim ran. On Windows
   // the program starts as the Commander account, which takes the folder and environment with it.
   if (opts.sandbox !== undefined)

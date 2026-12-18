@@ -173,7 +173,15 @@ export function labelsFromExport(text) {
 
 // ---------------------------------------------------------------- the task panel
 // Chat: the message goes to the Commander's steering inbox (`inbox send`), which survives a restart.
-export const chatCall = (task, text, root) => [["inbox", "send", String(task), String(text)], rootOpt(root)];
+export const chatCall = (task, text, root) => [["inbox", "send", String(task), String(text), "--from", "admiral"], rootOpt(root)];
+// The state of each message sent to the Commander: `inbox list <task> --all --json` (task P18.SS1.SH1.T1).
+export const inboxListCall = (task, root) => [["inbox", "list", String(task)], { all: true, json: true, ...rootOpt(root) }];
+const STATE_WORDS = { accepted: "accepted, waiting for the Commander to go idle", delivered: "delivered", completed: "completed", untracked: "sent before receipts" };
+/** One line per message, newest last: `0002 delivered: text`. `rows` is the parsed `inbox list --json`; bad input is none. */
+export function messageStateLines(rows) {
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+  return rows.map((m) => `${String(m.num).padStart(4, "0")} ${STATE_WORDS[m.state] ?? String(m.state)}: ${m.line}${m.handled ? " (read)" : ""}`);
+}
 // Merge: the task's branch into its Ship's branch. It never runs without the Fleet Admiral's click.
 export const mergeCall = (task, root) => [["ship", "merge", String(task)], root ? { repo: root } : {}];
 

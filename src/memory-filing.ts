@@ -124,7 +124,7 @@ export function decisionEntry(
   placement: Placement,
   id: string,
   hold: { prompt: string; reasons: string; options: StoredOption[] },
-  answer: { option: string; words: string; at: string },
+  answer: { option: string; words: string; at: string; by?: string },
 ): Entry {
   return {
     kind: "decision",
@@ -137,7 +137,17 @@ export function decisionEntry(
       `Options: ${optionTexts(hold.options).join("; ")}`,
       `Recommendation: ${hold.reasons}`,
       `Answer: ${answer.option}`,
-      `The Fleet Admiral's words: ${answer.words}`,
+      ...(answer.by === "first-mate"
+        ? [
+            `Answered by: the First Mate`,
+            `The First Mate's words: ${answer.words}`,
+          ]
+        : [
+            ...(answer.by === "fleet-admiral"
+              ? ["Answered by: the Fleet Admiral"]
+              : []),
+            `The Fleet Admiral's words: ${answer.words}`,
+          ]),
       `Answered on: ${answer.at.slice(0, 10)}`,
     ].join("\n"),
   };
@@ -343,4 +353,35 @@ export function reportFiler(
       plan: readPlan(root, { home: o.home }),
     });
   };
+}
+
+/**
+ * File a command-guard refusal (`guard.refused`) as a Captain's Log entry under the Task's
+ * place. Skipped when this fleet has no Memory Alpha hub; the caller turns an error into nothing.
+ */
+export async function fileGuardRefusal(
+  root: string,
+  info: {
+    task: string;
+    id: string;
+    rule: string;
+    reason: string;
+    command: string;
+  },
+  o: FilingOptions & { plan?: Plan } = {},
+): Promise<FilingResult> {
+  if (!hasHub(o)) return "skipped";
+  const sd = spacedockNameOf(root, o);
+  const entry = reportEntry(
+    placeFor(sd, o.plan ?? readPlan(root, { home: o.home }), info.task),
+    info.task,
+    [
+      `guard.refused: ${info.rule}: ${info.reason}`,
+      `command: ${info.command.slice(0, 300)}`,
+    ],
+    new Date().toISOString().slice(0, 10),
+    `Command guard refused a command in ${info.task}`,
+  );
+  entry.key = `guard:${info.task}:${info.id || Date.now()}`;
+  return (await fileEntry(entry, o)) ? "filed" : "already";
 }
