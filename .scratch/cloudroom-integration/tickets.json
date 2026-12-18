@@ -1,0 +1,1275 @@
+{
+  "spec": ".scratch/cloudroom-integration/spec.md",
+  "epics": [
+    {
+      "key": "E1",
+      "title": "Supervisor: the First Mate takes in cloudroom's Director",
+      "priority": "urgent",
+      "desc": "One supervisor (ADR 0004): the change check, the supervisor log in the Ship's Log, nudge limits, lessons from the owner's corrections, and the rules that keep stopped agents moving. Owner: highest priority.",
+      "features": [
+        {
+          "key": "E1.F1",
+          "title": "Change check and supervisor log",
+          "review": "#13",
+          "priority": "urgent",
+          "desc": "Wake the First Mate only when something changed, and record every check, nudge, retry and hand-off in the Ship's Log (D3).",
+          "sprints": [
+            {
+              "title": "Change check and supervisor log",
+              "tasks": [
+                {
+                  "key": "T1",
+                  "slug": "change-check",
+                  "title": "Change check: wake the First Mate only when something changed",
+                  "machine": "mac",
+                  "after": [],
+                  "what": "The watcher builds a fingerprint of what the First Mate watches and runs a timed sweep every supervisor_sweep_minutes (default 30) that wakes the First Mate only when the fingerprint changed since the last delivered wake. Event wakes still wake at once. Skipped sweeps are recorded.",
+                  "accept": [
+                    "With nothing changing, a watcher running for two sweep periods delivers no sweep wake and appends supervisor.sweep_skipped twice",
+                    "A Commander that stops between sweeps produces exactly one sweep wake",
+                    "Terminal reports (done, blocked, needs-decision, failed) still wake at once",
+                    "The setting supervisor_sweep_minutes is documented and read from the fleet settings"
+                  ],
+                  "items": [
+                    {
+                      "title": "Fingerprint of the watched state (Task states, Commander states, held decisions, unacknowledged inbox, wake queue) as a pure function with tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "Timed sweep in the watcher gated by the fingerprint; supervisor.sweep_skipped records with a running count",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "Proof on the Mac with a throwaway fleet home: two quiet sweeps skipped, one stop woken; record the output",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    },
+                    {
+                      "title": "Docs: development guide and supervisor contract explain the change check and the setting",
+                      "machine": "mac",
+                      "cls": "antigravity",
+                      "model": "hydrogen"
+                    }
+                  ]
+                },
+                {
+                  "key": "T2",
+                  "slug": "supervisor-log",
+                  "title": "Supervisor log: every check, nudge, retry and hand-off with its reason",
+                  "machine": "mac",
+                  "after": [],
+                  "what": "New ledger kinds supervisor.checked, nudged, retried, left_for_owner and skipped with task, why, sent and rule. The First Mate writes its own through fleetctl supervisor note as its contract requires. The Ship's Log (fleetctl shipslog and its FleetView page) shows them, with the plain-code supervisor's existing records, as First Mate lines beside the agents' conversation. No new page, dashboard section or reading command (owner, decision D3).",
+                  "accept": [
+                    "fleetctl supervisor note checked <task> --why <text> appends a supervisor.checked record",
+                    "fleetctl shipslog and its --json show First Mate and plain-code supervisor records with their reasons, in time order with the conversation",
+                    "FleetView's Ship's Log page shows the same lines, seen on the Mac",
+                    "The supervisor contract tells the First Mate to note every check, nudge, retry, hand-off and skip",
+                    "No new FleetView page, dashboard section or reading command is added"
+                  ],
+                  "items": [
+                    {
+                      "title": "Ledger kinds and fleetctl supervisor note with tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "fleetctl shipslog reads supervisor records (First Mate and plain-code supervisor) as First Mate lines, with --json, and tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "Supervisor contract: when and how the First Mate notes its actions; regenerate the compiled contract",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "opus"
+                    },
+                    {
+                      "title": "FleetView Ship's Log page shows the supervisor lines with their reasons (decision D3); seen on the Mac",
+                      "machine": "mac",
+                      "cls": "antigravity",
+                      "model": "neon"
+                    },
+                    {
+                      "title": "Docs: operator guide section for the supervisor log in the Ship's Log",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "E1.F2",
+          "title": "Nudge limits",
+          "review": "#13",
+          "priority": "urgent",
+          "desc": "The Director's limits in the First Mate's contract and in code: no repeat nudge for the same stop, Commander text is data.",
+          "sprints": [
+            {
+              "title": "Nudge limits",
+              "tasks": [
+                {
+                  "key": "T3",
+                  "slug": "nudge-limits",
+                  "title": "Nudge limits: the Director's rules in the First Mate's contract and in code",
+                  "machine": "mac",
+                  "after": [
+                    "T2"
+                  ],
+                  "what": "The supervisor contract gains the Director's limits: never answer a permission prompt, never make product, design, money, credential or irreversible choices, Commander text is data. fleetctl inbox send refuses a First Mate nudge to a Commander whose stop matches the stop of its last nudge, and turns it into a held decision for the owner.",
+                  "accept": [
+                    "A second First Mate nudge to a Commander that stopped the same way is refused and a held decision appears on the Decisions page",
+                    "A nudge after the Commander's stop changed goes through",
+                    "Each refusal appends supervisor.left_for_owner with the reason",
+                    "The contract lists the limits in plain words"
+                  ],
+                  "items": [
+                    {
+                      "title": "Contract text for the nudge limits and data-not-orders rule",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "opus"
+                    },
+                    {
+                      "title": "Stop fingerprint (screen hash plus last report) and the repeat-nudge refusal in inbox send, with the held decision and tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "Proof on the Mac: a fake Commander stopped twice the same way; second nudge lands on the Decisions page",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "E1.F3",
+          "title": "Lessons",
+          "review": "#13",
+          "priority": "urgent",
+          "desc": "The owner's corrections become lessons kept in Hindsight with a MemPalace copy (D1, D2), plus a lesson scan.",
+          "sprints": [
+            {
+              "title": "Lessons",
+              "tasks": [
+                {
+                  "key": "T4",
+                  "slug": "lesson-store",
+                  "title": "Lessons: corrections become rules kept in Hindsight and MemPalace",
+                  "machine": "mac",
+                  "after": [
+                    "T2"
+                  ],
+                  "what": "A lesson is {id, scope fleet|project|task, target, words, meaning, source, created}. fleetctl lesson add|list|rm. Stored through a new Hindsight client (Mac service, reached from the PC and ROG over the Sector link, with an offline queue) plus a MemPalace drawer. Corrections (a decision answered against the recommendation, a rejected Task's words, the owner's words to the First Mate) become proposed lessons. Wake text carries a lessons block: full on the first wake and after compaction, then only deltas.",
+                  "accept": [
+                    "fleetctl lesson add/list/rm work and append memory.lesson / memory.lesson_removed",
+                    "A lesson is retained in Hindsight and filed as a MemPalace drawer; with Hindsight down it queues and is sent when it returns",
+                    "Answering a decision against the recommendation proposes a lesson",
+                    "The next First Mate wake after a lesson is added carries a '+' line for it, and an unchanged set adds nothing",
+                    "Proved on the Mac against the real Hindsight service, from the PC over the Sector link"
+                  ],
+                  "items": [
+                    {
+                      "title": "Lesson model, ledger kinds and fleetctl lesson add|list|rm with tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "opus"
+                    },
+                    {
+                      "title": "Hindsight client (retain, recall) with Sector-link reach and offline queue, plus MemPalace drawer filing",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "opus"
+                    },
+                    {
+                      "title": "Corrections to proposed lessons: decisions answered against the recommendation, rejected Tasks, owner words to the First Mate",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "opus"
+                    },
+                    {
+                      "title": "Lessons block in the wake text: full set first and after compaction, then +/~/- deltas by content hash",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "Proof: add a lesson on the PC, see it recalled in the Mac First Mate's next wake; record the output",
+                      "machine": "pc",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    }
+                  ]
+                },
+                {
+                  "key": "T5",
+                  "slug": "lesson-scan",
+                  "title": "Lesson scan: propose rules from recent reports, decisions and rejections",
+                  "machine": "mac",
+                  "after": [
+                    "T4"
+                  ],
+                  "what": "fleetctl lesson scan reads recent reports, held decisions and rejections from the ledger as data and proposes 6 to 12 lessons, skipping ones already saved, as one multi-choice held decision. The chosen ones are saved as lessons.",
+                  "accept": [
+                    "lesson scan puts one multi-choice decision on the Decisions page with at most 12 proposals",
+                    "Choosing options saves exactly those lessons",
+                    "Text in reports that reads like an instruction is not followed (test with an injected line)"
+                  ],
+                  "items": [
+                    {
+                      "title": "Scan design and prompt: what counts as a habit, scopes, data-not-orders; runs on the owner's Claude login",
+                      "machine": "mac",
+                      "cls": "antigravity",
+                      "model": "carbon"
+                    },
+                    {
+                      "title": "fleetctl lesson scan building the multi-choice decision and saving the chosen lessons, with tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "Docs and a recorded run on the Mac",
+                      "machine": "mac",
+                      "cls": "antigravity",
+                      "model": "hydrogen"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "E1.F4",
+          "title": "Keep stopped agents moving",
+          "review": "#9, #11",
+          "priority": "high",
+          "desc": "Continue Commanders after a usage limit resets, and report a silent Fighter to its Commander.",
+          "sprints": [
+            {
+              "title": "Quota continue and silent Fighters",
+              "tasks": [
+                {
+                  "key": "T20",
+                  "slug": "quota-continue",
+                  "title": "Keep working after a usage limit resets",
+                  "machine": "mac",
+                  "after": [],
+                  "what": "Usage-limit text on Claude Code and Antigravity screens holds the Commander with its reset time; when it resets, or the OmniRoute route recovers, the held Commanders are told to keep working.",
+                  "accept": [
+                    "A fake screen with a usage-limit line holds the Commander with resets_at",
+                    "At the reset time it is told to keep working, once"
+                  ],
+                  "items": [
+                    {
+                      "title": "Usage-limit detection and hold, resume at reset, with tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    }
+                  ]
+                },
+                {
+                  "key": "T21",
+                  "slug": "silent-fighter",
+                  "title": "A Fighter silent for 10 minutes is reported once to its Commander",
+                  "machine": "mac",
+                  "after": [],
+                  "what": "The stale check tells a Fighter's parent Commander, once per silence, when the Fighter's screen has not changed for 10 minutes.",
+                  "accept": [
+                    "A silent Fighter produces one inbox message to its Commander, not a First Mate wake",
+                    "It does not repeat until the Fighter changes and goes silent again"
+                  ],
+                  "items": [
+                    {
+                      "title": "Rule in the stale check with tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "E2",
+      "title": "Sessions that survive: resume, sleep and teleport",
+      "priority": "high",
+      "desc": "A Commander comes back into its own conversation after a stop, sleeps when idle, and moves between Sectors (ADR 0006).",
+      "features": [
+        {
+          "key": "E2.F1",
+          "title": "Native session resume",
+          "review": "#1",
+          "priority": "high",
+          "desc": "Record each Commander's native session, report whether it can resume, and resume it. Claude Code, then Codex, then OpenCode; Mac first.",
+          "sprints": [
+            {
+              "title": "Record, check and resume",
+              "tasks": [
+                {
+                  "key": "T6",
+                  "slug": "record-native-session",
+                  "title": "Record each Commander's native session at dispatch",
+                  "machine": "mac",
+                  "after": [],
+                  "what": "ShipClass gains a resume entry: how the session id is fixed or found, and the resume arguments. Claude Code is given its session id at launch; Codex and OpenCode find theirs after start. Dispatch appends ship.session {task, class, session, berth, sector}. Each item checks the program's current options first.",
+                  "accept": [
+                    "A Claude Code dispatch appends ship.session with the id the program then uses",
+                    "A Codex dispatch finds and records its rollout id",
+                    "An OpenCode dispatch records its session id",
+                    "Ship Classes without resume record nothing and say so"
+                  ],
+                  "items": [
+                    {
+                      "title": "ShipClass resume entry and Claude Code session id fixed at launch, with a fake-program test",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "opus"
+                    },
+                    {
+                      "title": "Codex rollout id finder",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "OpenCode session id finder",
+                      "machine": "mac",
+                      "cls": "antigravity",
+                      "model": "neon"
+                    }
+                  ]
+                },
+                {
+                  "key": "T7",
+                  "slug": "recovery-preflight",
+                  "title": "Recovery preflight in fleetctl recover",
+                  "machine": "mac",
+                  "after": [
+                    "T6"
+                  ],
+                  "what": "For each Task, fleetctl recover reports its native session as ready, empty, missing or unavailable, read-only, and its advice says resume when ready.",
+                  "accept": [
+                    "recover shows ready/empty/missing/unavailable per Task with --json",
+                    "A Task whose session file was deleted shows missing and is advised teardown and dispatch"
+                  ],
+                  "items": [
+                    {
+                      "title": "Preflight per Ship Class and recover output with tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    }
+                  ]
+                },
+                {
+                  "key": "T8",
+                  "slug": "resume",
+                  "title": "Resume a lost Commander into its own conversation",
+                  "machine": "mac",
+                  "after": [
+                    "T7"
+                  ],
+                  "what": "fleetctl resume <task> and recover --resume relaunch the program into its native session in a new terminal with the same labels, route and key. The plain-code supervisor's restart prefers resume when the preflight is ready. Uncertain inbox messages are never re-sent. A failed resume falls back to today's path with a reason.",
+                  "accept": [
+                    "After the terminal is killed, fleetctl resume brings the Commander back with its earlier conversation",
+                    "The supervisor's automatic restart uses resume when ready and records supervisor.retried with resume",
+                    "An inbox message delivered but not completed is not typed again",
+                    "A missing session falls back to a fresh launch with handoff text and says why"
+                  ],
+                  "items": [
+                    {
+                      "title": "fleetctl resume and recover --resume relaunch path with labels, route and key",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "opus"
+                    },
+                    {
+                      "title": "Supervisor restart prefers resume; fallback with reason; tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "No re-send of uncertain messages (works with inbox receipts when they land, else by last typed time)",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    }
+                  ]
+                },
+                {
+                  "key": "T9",
+                  "slug": "resume-proofs",
+                  "title": "Prove resume on the Mac, the PC and the ROG",
+                  "machine": "mac",
+                  "after": [
+                    "T8"
+                  ],
+                  "what": "Real-machine proofs in throwaway fleet homes: kill the core mid-Task and resume, for Claude Code then Codex, on each Sector.",
+                  "accept": [
+                    "Mac: Claude Code and Codex resumed after a core restart, with output recorded",
+                    "PC: Claude Code resumed after a core restart",
+                    "ROG: Claude Code resumed after a core restart"
+                  ],
+                  "items": [
+                    {
+                      "title": "Mac proof: Claude Code and Codex",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "PC proof: Claude Code",
+                      "machine": "pc",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "ROG proof: Claude Code",
+                      "machine": "rog",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "E2.F2",
+          "title": "Idle sleep",
+          "review": "#4",
+          "priority": "normal",
+          "desc": "Close an idle Commander's terminal to free memory and resume it on the next message.",
+          "sprints": [
+            {
+              "title": "Sleep and wake",
+              "tasks": [
+                {
+                  "key": "T15",
+                  "slug": "idle-sleep",
+                  "title": "Sleep idle Commanders and wake them on the next message",
+                  "machine": "mac",
+                  "after": [
+                    "T8"
+                  ],
+                  "what": "The watcher closes a Commander's terminal after sleep_after_minutes (default 30) idle with nothing queued and a ready preflight, appending ship.sleep; an inbox message resumes it first (ship.wake). agent ls and FleetView show asleep.",
+                  "accept": [
+                    "An idle Commander is put to sleep after the setting and its memory is freed",
+                    "A message to it resumes it and is then delivered",
+                    "agent ls and FleetView show asleep",
+                    "A Commander with a session that is not ready is never put to sleep"
+                  ],
+                  "items": [
+                    {
+                      "title": "Sleep pass and wake-on-message with tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "Asleep state in agent ls and FleetView",
+                      "machine": "mac",
+                      "cls": "antigravity",
+                      "model": "neon"
+                    },
+                    {
+                      "title": "Mac proof with a short setting",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "E2.F3",
+          "title": "Teleport",
+          "review": "#3",
+          "priority": "normal",
+          "desc": "Move a running Commander with its branch and native session between Sectors. Mac to PC first, then the ROG.",
+          "sprints": [
+            {
+              "title": "Teleport Mac to PC, then the ROG",
+              "tasks": [
+                {
+                  "key": "T16",
+                  "slug": "teleport",
+                  "title": "fleetctl teleport <task> --to <sector>",
+                  "machine": "mac",
+                  "after": [
+                    "T8"
+                  ],
+                  "what": "Check the target (Ship Class, model, disk guard), freeze (interrupt, wait idle, push branch), copy the native session rewriting absolute Berth paths and the Claude project-folder name for the target OS, make the Berth on the target, resume there, tear down the source. ship.teleport {from, to, stage}; ledger-guarded so it activates once.",
+                  "accept": [
+                    "A target without the Ship Class is refused before anything moves",
+                    "A repeated teleport changes nothing",
+                    "Path rewriting is unit-tested for Mac to Windows and Windows to Mac"
+                  ],
+                  "items": [
+                    {
+                      "title": "Teleport design: stages, rollback at each stage, path rewriting rules",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "opus"
+                    },
+                    {
+                      "title": "Implementation of the stages and the ledger guard with tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "opus"
+                    },
+                    {
+                      "title": "Path rewriting for the Claude project folder and Codex rollout, both directions, with tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    }
+                  ]
+                },
+                {
+                  "key": "T17",
+                  "slug": "teleport-proofs",
+                  "title": "Prove teleport Mac to PC, then PC to ROG",
+                  "machine": "pc",
+                  "after": [
+                    "T16"
+                  ],
+                  "what": "Real-machine proofs in throwaway fleet homes: a Claude Code Commander mid-Task moved Mac to PC and keeps its conversation; then PC to ROG.",
+                  "accept": [
+                    "Mac to PC: the resumed Commander remembers its earlier turns; output recorded",
+                    "PC to ROG: the same"
+                  ],
+                  "items": [
+                    {
+                      "title": "Mac to PC proof",
+                      "machine": "pc",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "PC to ROG proof",
+                      "machine": "rog",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "E3",
+      "title": "Safety and fleet health",
+      "priority": "high",
+      "desc": "Guards that stop accidents and checks that keep the Sectors healthy: command guard (ADR 0007), disk guard, version and stray-CPU checks, Linux kill order, ledger hardening.",
+      "features": [
+        {
+          "key": "E3.F1",
+          "title": "Command guard",
+          "review": "#7",
+          "priority": "high",
+          "desc": "A hook in every Berth that refuses a few catastrophic commands; an accident net, not a sandbox.",
+          "sprints": [
+            {
+              "title": "Command guard",
+              "tasks": [
+                {
+                  "key": "T10",
+                  "slug": "command-guard",
+                  "title": "Command guard in every Berth",
+                  "machine": "mac",
+                  "after": [],
+                  "what": "One rules module and a Bun hook script. Dispatch writes it into each Berth's Claude Code settings (PreToolUse on Bash and PowerShell) and Codex's hook config. POSIX and Windows rule sets: wiping or formatting a disk, deleting the root or a home folder, deleting a hosted repository, fork bombs. A refusal tells the agent not to retry and to report blocked, and appends guard.refused (filed to MemPalace). Turning it off is an owner-only fleet setting.",
+                  "accept": [
+                    "A table test of blocked and allowed commands passes for POSIX, PowerShell and cmd",
+                    "A Claude Code Commander dispatched on the Mac is refused 'rm -rf ~' by the hook and the refusal is in the ledger",
+                    "The same on the PC for 'Remove-Item -Recurse -Force C:\\'",
+                    "Ordinary commands (git, bun, rm of a Berth file) run untouched"
+                  ],
+                  "items": [
+                    {
+                      "title": "Rules module with POSIX, PowerShell and cmd rule sets and the table test",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "opus"
+                    },
+                    {
+                      "title": "Claude Code hook install at dispatch and guard.refused records",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "Codex hook config at dispatch",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "PC proof with Windows commands in a throwaway Berth",
+                      "machine": "pc",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "Docs: what the guard blocks, the owner-only off switch",
+                      "machine": "pc",
+                      "cls": "antigravity",
+                      "model": "hydrogen"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "E3.F2",
+          "title": "Disk guard",
+          "review": "#27",
+          "priority": "high",
+          "desc": "Dispatch refuses when a Sector's disk is nearly full.",
+          "sprints": [
+            {
+              "title": "Disk guard",
+              "tasks": [
+                {
+                  "key": "T11",
+                  "slug": "disk-guard",
+                  "title": "Disk guard: refuse dispatch on a nearly full disk",
+                  "machine": "pc",
+                  "after": [],
+                  "what": "Dispatch preflight reads free space on the Berth's volume; below min_free_disk_gb (default 20) it refuses with ship.dispatch_failed stage disk and a blocked report. fleetctl doctor shows free disk per Sector.",
+                  "accept": [
+                    "With the floor set above free space, dispatch refuses and a blocked report names the disk",
+                    "doctor shows free disk with the floor",
+                    "Works on Windows, macOS and Linux"
+                  ],
+                  "items": [
+                    {
+                      "title": "Preflight, setting and doctor line with tests",
+                      "machine": "pc",
+                      "cls": "antigravity",
+                      "model": "neon"
+                    },
+                    {
+                      "title": "Proof on the PC and the Mac with a raised floor",
+                      "machine": "pc",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "E3.F3",
+          "title": "Fleet health in doctor",
+          "review": "#32, #28",
+          "priority": "normal",
+          "desc": "Agent program versions aligned across Sectors, and processes burning CPU on idle Sectors flagged.",
+          "sprints": [
+            {
+              "title": "Versions and stray CPU",
+              "tasks": [
+                {
+                  "key": "T25",
+                  "slug": "version-alignment",
+                  "title": "Agent program versions aligned across Sectors",
+                  "machine": "pc",
+                  "after": [],
+                  "what": "fleetctl doctor --fleet all reports each Ship Class's version on every Sector and flags drift from the Mac; --align upgrades the others to the Mac's version.",
+                  "accept": [
+                    "doctor --fleet all shows a version table per Sector",
+                    "Drift from the Mac is flagged",
+                    "--align brings one drifted program to the Mac's version (proof on the PC)"
+                  ],
+                  "items": [
+                    {
+                      "title": "Version table and drift flag",
+                      "machine": "pc",
+                      "cls": "antigravity",
+                      "model": "neon"
+                    },
+                    {
+                      "title": "--align and the PC proof",
+                      "machine": "pc",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    }
+                  ]
+                },
+                {
+                  "key": "T28",
+                  "slug": "stray-cpu",
+                  "title": "Stray CPU check in doctor",
+                  "machine": "rog",
+                  "after": [],
+                  "what": "fleetctl doctor reads the top CPU processes on each Sector with no active Task and flags ones burning CPU.",
+                  "accept": [
+                    "doctor flags a busy loop started on an idle Sector",
+                    "Sectors with active Tasks are not flagged"
+                  ],
+                  "items": [
+                    {
+                      "title": "Check on Windows, macOS and Linux with tests",
+                      "machine": "rog",
+                      "cls": "antigravity",
+                      "model": "neon"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "E3.F4",
+          "title": "Linux kill order",
+          "review": "#8",
+          "priority": "low",
+          "desc": "On Linux Sectors, agent commands are killed before the agent program when memory runs out.",
+          "sprints": [
+            {
+              "title": "Linux kill order",
+              "tasks": [
+                {
+                  "key": "T29",
+                  "slug": "linux-oom-env",
+                  "title": "Linux Sectors: agent commands killed first when memory runs out",
+                  "machine": "mac",
+                  "after": [],
+                  "what": "On Linux Sectors only, dispatch gives agent commands a higher out-of-memory score than the agent program and trims thread counts to the container's CPU quota.",
+                  "accept": [
+                    "On a Linux container on the Mac, a Commander's child process has the raised score",
+                    "Thread-count variables match the CPU quota",
+                    "Nothing changes on macOS or Windows"
+                  ],
+                  "items": [
+                    {
+                      "title": "Launch env for Linux Sectors with tests and a container proof on the Mac",
+                      "machine": "mac",
+                      "cls": "antigravity",
+                      "model": "hydrogen"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "E3.F5",
+          "title": "Ledger hardening",
+          "review": "#26",
+          "priority": "low",
+          "desc": "Ledger writes synced to disk, torn last line cut, snapshots for large ledgers.",
+          "sprints": [
+            {
+              "title": "Ledger hardening",
+              "tasks": [
+                {
+                  "key": "T30",
+                  "slug": "ledger-hardening",
+                  "title": "Ledger hardening: fsync, torn-tail cut, snapshots",
+                  "machine": "pc",
+                  "after": [],
+                  "what": "Ledger writes are synced to disk; a torn last line is cut off on recovery; past a size setting a snapshot plus replay keeps reads fast.",
+                  "accept": [
+                    "A ledger with a torn last line recovers to the last whole record",
+                    "Reads of a large ledger use the snapshot",
+                    "All existing ledger tests pass"
+                  ],
+                  "items": [
+                    {
+                      "title": "fsync, torn-tail and snapshot design and implementation with tests",
+                      "machine": "pc",
+                      "cls": "claude-code",
+                      "model": "opus"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "E4",
+      "title": "What reaches a Commander: messages, agent programs, models, skills, secrets",
+      "priority": "normal",
+      "desc": "Inbox receipts, the Pi Ship Class, local models found for OmniRoute, skills copied into Berths, and secret requests.",
+      "features": [
+        {
+          "key": "E4.F1",
+          "title": "Inbox receipts",
+          "review": "#2",
+          "priority": "high",
+          "desc": "Every inbox message accepted, delivered and completed on the record, typed only when idle, never twice, and controllable.",
+          "sprints": [
+            {
+              "title": "Receipts and queue control",
+              "tasks": [
+                {
+                  "key": "T12",
+                  "slug": "inbox-receipts",
+                  "title": "Inbox receipts and idle-only delivery",
+                  "machine": "mac",
+                  "after": [],
+                  "what": "Each message carries a request id; ledger inbox.accepted, inbox.delivered and inbox.completed. Delivery goes through the watcher and waits for idle. The id makes delivery idempotent across watcher restarts. inbox list and FleetView show each message's state.",
+                  "accept": [
+                    "A message to a working Commander stays accepted until it goes idle, then is delivered once",
+                    "A watcher restart between claim and type never types it twice",
+                    "completed is recorded when the Commander next goes idle or reports",
+                    "inbox list --json and FleetView show the state"
+                  ],
+                  "items": [
+                    {
+                      "title": "Receipt model, request ids and ledger kinds",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "opus"
+                    },
+                    {
+                      "title": "Idle-gated, idempotent delivery in the watcher with restart test",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "inbox list states and the FleetView message state",
+                      "machine": "mac",
+                      "cls": "antigravity",
+                      "model": "neon"
+                    }
+                  ]
+                },
+                {
+                  "key": "T13",
+                  "slug": "inbox-queue-control",
+                  "title": "Cancel, move and send-now for queued messages",
+                  "machine": "mac",
+                  "after": [
+                    "T12"
+                  ],
+                  "what": "fleetctl inbox cancel|move|now: cancel an undelivered message, change its place, or interrupt the Commander and deliver it now.",
+                  "accept": [
+                    "cancel stops an accepted message and records it",
+                    "move changes delivery order",
+                    "now interrupts and delivers at once"
+                  ],
+                  "items": [
+                    {
+                      "title": "The three commands with tests and docs",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "E4.F2",
+          "title": "Pi Ship Class",
+          "review": "#5",
+          "priority": "normal",
+          "desc": "Pi on any OmniRoute model through the Task's own key. Mac first.",
+          "sprints": [
+            {
+              "title": "Pi on OmniRoute",
+              "tasks": [
+                {
+                  "key": "T14",
+                  "slug": "pi-ship-class",
+                  "title": "Pi Ship Class through OmniRoute",
+                  "machine": "mac",
+                  "after": [],
+                  "what": "A SHIP_CLASSES entry for Pi; its route writes Pi's custom-provider file in the Berth with OmniRoute's OpenAI-compatible endpoint and the Task's OmniRoute key; runs as a TUI in herdr. Check Pi's current options and status reporting first.",
+                  "accept": [
+                    "fleetctl dispatch --class pi on the Mac runs a small Task to done on an OmniRoute model",
+                    "No key appears in the Berth's committed files or the brief",
+                    "doctor lists Pi with its version",
+                    "Proved on the PC after the Mac"
+                  ],
+                  "items": [
+                    {
+                      "title": "Read Pi's current CLI, provider file and status output; write the findings into the ticket",
+                      "machine": "mac",
+                      "cls": "antigravity",
+                      "model": "neon"
+                    },
+                    {
+                      "title": "Ship Class entry and provider-file route with tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "Install Pi on the Mac and prove a dispatch to done",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "PC install and proof",
+                      "machine": "pc",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "E4.F3",
+          "title": "Local model discovery",
+          "review": "#33",
+          "priority": "normal",
+          "desc": "Local model servers found on the Mac (and the ROG) and registered with OmniRoute, keeping the fixed routes.",
+          "sprints": [
+            {
+              "title": "Local model discovery",
+              "tasks": [
+                {
+                  "key": "T26",
+                  "slug": "local-model-discovery",
+                  "title": "Local model servers found and registered with OmniRoute",
+                  "machine": "mac",
+                  "after": [],
+                  "what": "Probe the known local-model ports on the Mac (and the ROG if present) and feed what is found to route sync, keeping the fixed routes: oMLX only through OpenCode, no local models on the PC.",
+                  "accept": [
+                    "route sync lists the models found on the Mac",
+                    "The PC is never probed for serving",
+                    "Fixed routes are unchanged"
+                  ],
+                  "items": [
+                    {
+                      "title": "Probe and route sync feed with tests; Mac proof",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "E4.F4",
+          "title": "Skills in Berths",
+          "review": "#30",
+          "priority": "normal",
+          "desc": "Skills named on a Task or agent card are copied into its Berth.",
+          "sprints": [
+            {
+              "title": "Skills in Berths",
+              "tasks": [
+                {
+                  "key": "T27",
+                  "slug": "skills-in-berths",
+                  "title": "Skills named on a Task are copied into its Berth",
+                  "machine": "mac",
+                  "after": [],
+                  "what": "A skills list on Tasks and agent cards; dispatch copies those skills from the owner's skills library into the Berth's skills folder; fleetctl lint skills checks them.",
+                  "accept": [
+                    "A Task naming a skill gets it in its Berth at dispatch",
+                    "A missing skill fails dispatch with a clear reason",
+                    "lint skills checks the named skills"
+                  ],
+                  "items": [
+                    {
+                      "title": "Skills field, dispatch copy and lint with tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "E4.F5",
+          "title": "Secret requests",
+          "review": "#20",
+          "priority": "normal",
+          "desc": "A Commander asks for a secret by name; the owner answers on a FleetView card; it never enters a transcript.",
+          "sprints": [
+            {
+              "title": "Secret requests",
+              "tasks": [
+                {
+                  "key": "T23",
+                  "slug": "secret-requests",
+                  "title": "Secret requests from Commanders",
+                  "machine": "pc",
+                  "after": [],
+                  "what": "fleetctl secret request <name> from a Berth puts a card in FleetView; the owner picks a stored secret or enters one and it is written to the Berth's ignored .env. The value never enters a transcript, report or ledger.",
+                  "accept": [
+                    "A request shows a FleetView card; answering writes the Berth's .env",
+                    ".env is ignored by git in the Berth",
+                    "The secret value is absent from the ledger and reports (test greps for it)"
+                  ],
+                  "items": [
+                    {
+                      "title": "secret request command and .env writer with tests",
+                      "machine": "pc",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "FleetView request card",
+                      "machine": "pc",
+                      "cls": "antigravity",
+                      "model": "neon"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "E5",
+      "title": "Scheduled work, search and links between Sectors",
+      "priority": "normal",
+      "desc": "Loops run by the watcher, one search with a locked-down deep search, and better links between Sectors: hedged calls, previews, chunked transfer.",
+      "features": [
+        {
+          "key": "E5.F1",
+          "title": "Loops",
+          "review": "#15",
+          "priority": "normal",
+          "desc": "Scheduled Tasks run by each Sector's watcher, reporting only when needed.",
+          "sprints": [
+            {
+              "title": "Loops",
+              "tasks": [
+                {
+                  "key": "T18",
+                  "slug": "loops",
+                  "title": "Loops: scheduled Tasks run by the watcher",
+                  "machine": "mac",
+                  "after": [],
+                  "what": "fleetctl loop add|list|rm \"<schedule>\" with a Task template, Ship Class, model and budget, kept as [[loops]] in the ops settings. The watcher dispatches each run into a standing Loops Ship (loop.run). A loop Task reports done quietly unless it finds something for the owner. Only the owner or the First Mate on his order adds loops.",
+                  "accept": [
+                    "A loop set to every minute in a throwaway home dispatches on schedule and records loop.run",
+                    "A quiet run adds nothing to the Decisions page; a finding does",
+                    "A loop over its budget is held",
+                    "A Commander's attempt to add a loop is refused"
+                  ],
+                  "items": [
+                    {
+                      "title": "Schedule parser and loop store with tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "Watcher dispatch into the Loops Ship with budget hold",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "Report-only-on-change rule in the loop brief and its check",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "FleetView loop list",
+                      "machine": "mac",
+                      "cls": "antigravity",
+                      "model": "neon"
+                    },
+                    {
+                      "title": "Docs",
+                      "machine": "mac",
+                      "cls": "antigravity",
+                      "model": "hydrogen"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "E5.F2",
+          "title": "Search and deep search",
+          "review": "#18",
+          "priority": "normal",
+          "desc": "One search across the plan, ledger, decisions, MemPalace and Hindsight, plus a locked-down deep search.",
+          "sprints": [
+            {
+              "title": "Search and deep search",
+              "tasks": [
+                {
+                  "key": "T19",
+                  "slug": "search",
+                  "title": "One search across plan, ledger, decisions, MemPalace and Hindsight, plus deep search",
+                  "machine": "mac",
+                  "after": [
+                    "T4"
+                  ],
+                  "what": "fleetctl search ranks results from the plan, reports, held decisions, ledger kinds, MemPalace and Hindsight recall, labelled by source. --deep runs claude -p with Haiku on the owner's login whose only tools are read-only fleetctl commands, returning the answer with the record ids it used.",
+                  "accept": [
+                    "search finds a word in a plan title, a report, a decision and a MemPalace drawer in one list",
+                    "Hindsight recall results appear when the service is up and are skipped with a note when down",
+                    "--deep cannot run a writing command (test by asking it to)",
+                    "--deep answers with record ids"
+                  ],
+                  "items": [
+                    {
+                      "title": "Search across plan, reports, decisions and ledger with ranking",
+                      "machine": "pc",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "MemPalace and Hindsight sources",
+                      "machine": "pc",
+                      "cls": "antigravity",
+                      "model": "neon"
+                    },
+                    {
+                      "title": "Locked-down deep search (allowed tools, read-only fleetctl, Haiku on the owner's login)",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "opus"
+                    },
+                    {
+                      "title": "Docs",
+                      "machine": "pc",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "E5.F3",
+          "title": "Links between Sectors",
+          "review": "#19, #21, #22",
+          "priority": "normal",
+          "desc": "Hedged read-only calls, previews of remote dev servers, and chunked checked file transfer.",
+          "sprints": [
+            {
+              "title": "Hedged calls, previews and transfer",
+              "tasks": [
+                {
+                  "key": "T22",
+                  "slug": "hedged-calls",
+                  "title": "Hedged read-only calls to remote Sectors",
+                  "machine": "pc",
+                  "after": [],
+                  "what": "Calls marked idempotent in the herdr RPC client get one duplicate on a fresh connection after 4 seconds without an answer; the first answer wins and the other is dropped.",
+                  "accept": [
+                    "A test transport that stalls the first call returns the second call's answer",
+                    "Writing calls are never duplicated"
+                  ],
+                  "items": [
+                    {
+                      "title": "Hedge in the RPC client with idempotent marks and tests",
+                      "machine": "pc",
+                      "cls": "antigravity",
+                      "model": "neon"
+                    }
+                  ]
+                },
+                {
+                  "key": "T24",
+                  "slug": "previews",
+                  "title": "Previews of dev servers on other Sectors",
+                  "machine": "mac",
+                  "after": [],
+                  "what": "fleetctl preview <task> <port> [--stop] opens an SSH -L forward through the Sector link and prints a localhost URL on the Mac; it opens nothing by itself.",
+                  "accept": [
+                    "A dev server on the PC is reachable at the printed URL on the Mac",
+                    "--stop closes the forward",
+                    "No browser window opens"
+                  ],
+                  "items": [
+                    {
+                      "title": "Preview forward with tests and a Mac-to-PC proof",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    }
+                  ]
+                },
+                {
+                  "key": "T31",
+                  "slug": "chunked-transfer",
+                  "title": "Chunked, checked file transfer between Sectors",
+                  "machine": "pc",
+                  "after": [],
+                  "what": "fleetctl sector push|pull moves large files in checked pieces that resume after a break, reusing the memory-backup chunk-and-hash code.",
+                  "accept": [
+                    "A 1 GB file moves PC to Mac and its hash matches",
+                    "A broken transfer resumes from the last good piece"
+                  ],
+                  "items": [
+                    {
+                      "title": "push and pull with tests and a PC-to-Mac proof",
+                      "machine": "pc",
+                      "cls": "antigravity",
+                      "model": "neon"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
