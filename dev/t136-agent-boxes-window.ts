@@ -200,7 +200,8 @@ try {
   await sleep(Number(flag("wait") ?? "60") * 1000);
   shot("1-main-chat-open");
   run(["do", "fleet-view.chat-full"]);
-  await sleep(4000);
+  // On the Mac a 4 s wait shot the panel before it had redrawn at full width.
+  await sleep(10000);
   shot("2-main-chat-full-width-with-strip");
   // Each box reads its agent's steering inbox with fleetctl when it opens: give it time.
   run(["do", `fleet-view.chat-pick:${agent}`]);
