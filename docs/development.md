@@ -2417,6 +2417,17 @@ The checks are `bun test test/projects-model.test.ts` (the rules and the counts)
 
 Found here, not fixed (not this task's): on the Mac every fleetctl call from the mod runs through `hc exec` (`coreExec`), and the mod's `hc()` takes no timeout, so Herdr stops it after its 30 s default whatever `--timeout` asks. The fleet-wide `screen fleet --snapshots` read takes 26 to 49 s on the Mac with the PC and six containers. In the private window it failed twice at 30.0 and 31.7 s, and the store then waits ten times that before trying again. Until it succeeds, every page that needs a project not on screen has no plan for it.
 
+## Previews of dev servers on other machines (task P19.SS3.SH1.T2)
+
+`fleetctl preview <task> <port> [--on <sector>] [--stop] [--json]` (`src/preview.ts`) reaches a dev server a task runs on another machine from this machine. It never opens a browser or any other window; it prints the URL and returns.
+
+- **Which machine:** the one the plan names for the task (`machine`, task P10.SS1.SH1.T83), or `--on <sector>`. A task on this machine needs no forward, and the command prints `http://localhost:<port>/` as it is.
+- **Which ssh host:** found as fleetctl's other ssh calls find it (`sectorSshHost`): the core's machine list and the ssh config. With no core running, the machine's name goes to ssh as it is.
+- **The forward:** a detached `ssh -N -o ExitOnForwardFailure=yes -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -L 127.0.0.1:<local>:127.0.0.1:<port> <host>`. BatchMode means a refused key fails and never prompts. The local port is the same number as the remote one when it is free, otherwise any free one. The forward outlives the command. Its record (pid, ports, machine, URL) is `<fleet home>/previews/<task>@<port>.json`, and ssh's own messages are in the `.log` beside it. When ssh cannot connect, the command waits up to 15 s, ends it, and prints ssh's last line.
+- **Again and stop:** asking again while the forward is up prints the same URL and starts nothing. A record whose ssh has died is cleared and a new forward is opened. `--stop` ends the ssh process tree and removes the record.
+
+The check is `bun test test/preview.test.ts`: a stand-in ssh (`test/fixtures/fake-ssh-forward.ts`) that honours `-L` runs detached in front of a real HTTP server, and the test fetches the printed URL, stops the forward and sees the URL refuse. No real ssh, core or plan is touched. Proof run on 18 Dec 2026 from the Mac, in a throwaway copy of the branch with a temporary fleet home: `fleetctl preview P19.SS3.SH1.T2 41731 --on prince-desktop` printed `http://localhost:41731/`. `curl` there returned the PC's stand-in dev server's page. The only process started was the `ssh -N ... -L 127.0.0.1:41731:127.0.0.1:41731 princ@10.0.0.12` forward. After `--stop`, `curl` failed to connect (exit 7).
+
 ## Test rules
 
 - Every test run gets a throwaway fleet home, a herdr-core session no real core answers to, and the switches that keep real programs out of the test (`test/preload.ts` lists them at its top). A test that needs a core starts a private one (`test/private-core.ts`).
