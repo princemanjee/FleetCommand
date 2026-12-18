@@ -126,6 +126,8 @@ import { runSpendPanelCommand } from "./spend-panel.ts";
 import { installFleetCa } from "./starfleet-tls.ts";
 import { runStatusCommand, writeStatusFile } from "./status.ts";
 import { runSupervisorCommand } from "./supervisor-log.ts";
+import { readOnlyRefusal } from "./deep-search.ts";
+import { runSearchCommand } from "./search-cli.ts";
 import { MEMORY_COMMANDS, runTeamMemoryCommand } from "./team-memory.ts";
 import { runTeardownCommand } from "./teardown-cli.ts";
 import { runTopologyCommand } from "./topology.ts";
@@ -298,6 +300,12 @@ export function main(
   out: (line: string) => void = console.log,
   err: (line: string) => void = console.error,
 ): number | Promise<number> {
+  // A deep search's model runs fleetctl with FLEETCTL_READ_ONLY=1: only read-only commands (task P19.SS2.SH1.T1).
+  const refusal = readOnlyRefusal(args);
+  if (refusal !== undefined) {
+    err(refusal);
+    return 1;
+  }
   // `--fleet <sector>` runs the command in that other fleet through herdr-core.
   const fleetFlag = extractFleetFlag(args);
   if (fleetFlag.error !== undefined) {
@@ -764,6 +772,9 @@ export function main(
     return runFighterCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "captain")
     return runCaptainCommand(args.slice(1), { out, err, home: homedir() });
+  // `search` is the one search across every source (task P19.SS2.SH1.T1); the team memory keeps decide, remember and recall.
+  if (args[0] === "search")
+    return runSearchCommand(args.slice(1), { out, err, home: homedir() });
   if ((MEMORY_COMMANDS as readonly string[]).includes(args[0] as string))
     return runTeamMemoryCommand(
       args[0] as (typeof MEMORY_COMMANDS)[number],
