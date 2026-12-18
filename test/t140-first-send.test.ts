@@ -1,10 +1,10 @@
-// Task P10.SS1.SH1.T140: on 18 Dec 15:20-15:45 on the PC, `fleetctl dispatch --class claude-code`
-// failed 5 times in 7 with "timed out after 10000 ms waiting for a reply to terminal.send". The core
-// pastes only into a quiet screen, and a Claude Code just started keeps redrawing while its MCP
-// servers connect: terminal t18v reported idle 0.9 s after start, the send went out then, and its
-// turn started 12.6 s later, 2.6 s after the client had given up and closed the terminal.
-// terminal.send now waits SEND_DEFAULT_SECONDS plus the margin, and a send that still times out is
-// checked for a late turn before it is sent once more. No real core or harness is touched.
+// Task P10.SS1.SH1.T140: on 18 Dec 15:20-15:47 on the PC, `fleetctl dispatch --class claude-code`
+// failed 8 times with "timed out after 10000 ms waiting for a reply to terminal.send". The core
+// pastes after a person sends or clears their draft (at most 60 s after their last key), else
+// after ~3 s of quiet. In every failure Claude Code reported idle about 1 s after start, the
+// brief was sent then, and the core still held it when the client gave up at 10 s and closed the
+// terminal. terminal.send now waits SEND_DEFAULT_SECONDS plus the margin, and a send that still
+// times out is checked for a late turn before it is sent once more. No real core is touched.
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import net from "node:net";
