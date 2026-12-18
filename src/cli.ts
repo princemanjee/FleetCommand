@@ -61,6 +61,7 @@ import { runHqCommand } from "./hq.ts";
 import { runImportCommand } from "./import-firstmate.ts";
 import { runInboxCommand } from "./inbox.ts";
 import { makeIconHooks, runIconCommand } from "./insignia-cli.ts";
+import { runServicesCommand } from "./services-cli.ts";
 import { herdrHomeDir, runInstallCommand } from "./install.ts";
 import { runLandCommand } from "./land-cli.ts";
 import { LedgerError } from "./ledger.ts";
@@ -145,7 +146,7 @@ export const HELP_LINES: readonly string[] = [
   "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, colors,",
   "  consolidate, decide, decommission, dev, doctor, events, exec, fighter, fleet, gate, git, hc, hold,",
   "  hp, hq, icon, import, install, land, lint, mailbox, memory, migrate, orchestrator, owner, plan, pr,",
-  "  recall, reject, remember, route, run, sandbox, say, screen, search, secret, sector, signin, source,",
+  "  recall, reject, remember, route, run, sandbox, say, screen, search, secret, sector, services, signin, source,",
   "  spend, stats, sync, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch",
 ];
 
@@ -236,6 +237,12 @@ async function runReport(
     if (r.mirrorError)
       err(`fleetctl report: mirror not updated: ${r.mirrorError}`);
     if (r.ready !== undefined) out(`${r.ready} is ready for review`);
+    for (const id of r.held ?? [])
+      out(`held ${id}: on the Decisions page for the owner`);
+    for (const id of r.closed ?? [])
+      out(`closed ${id}: the decision is closed`);
+    if (r.holdWarning !== undefined)
+      err(`fleetctl report: warning: ${r.holdWarning}`);
     if (r.pushWarning !== undefined)
       err(`fleetctl report: warning: ${r.pushWarning}`);
     if (r.landing === "queued" || r.landing === "landing")
@@ -798,6 +805,8 @@ export function main(
       window: windowSwitch,
     });
   if (args[0] === "icon") return runIconCommand(args.slice(1), iconBase);
+  if (args[0] === "services")
+    return runServicesCommand(args.slice(1), { out, err });
   if (args[0] === "owner") return runOwnerCommand(args.slice(1), { out, err });
   if (args[0] === "colors")
     return runColorsCommand(args.slice(1), { out, err, home: homedir() });

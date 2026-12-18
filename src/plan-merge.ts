@@ -42,6 +42,17 @@ export interface PlanConflict {
   other?: unknown;
   /** One line that says it all. */
   line: string;
+  /**
+   * The First Mate has seen it and nothing needs doing (task P10.SS1.SH1.T123). The record stays, so the same fold
+   * or merge run again does not list it afresh; it is left out of the list and the count.
+   */
+  acknowledged?: true;
+}
+
+/** A conflict record as the merges compare it: acknowledging one does not make it another record. */
+export function conflictKey(c: PlanConflict): string {
+  const { acknowledged: _a, ...rest } = c;
+  return stable(rest);
 }
 
 /** The shared plan file: a plan plus the conflicts listed for the First Mate. */
@@ -426,13 +437,15 @@ function mergeConflicts(
   o: PlanConflict[] = [],
   t: PlanConflict[] = [],
 ): PlanConflict[] {
-  const base = new Set(b.map(stable));
-  const os = new Set(o.map(stable));
-  const ts = new Set(t.map(stable));
+  const base = new Set(b.map(conflictKey));
+  const os = new Set(o.map(conflictKey));
+  const ts = new Set(t.map(conflictKey));
   const out = new Map<string, PlanConflict>();
   for (const c of [...o, ...t]) {
-    const k = stable(c);
+    const k = conflictKey(c);
     if (base.has(k) && (!os.has(k) || !ts.has(k))) continue; // cleared on one side
+    // Acknowledged on either side stays acknowledged.
+    if (out.get(k)?.acknowledged === true) continue;
     out.set(k, c);
   }
   return [...out.values()];

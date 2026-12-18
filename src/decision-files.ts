@@ -261,7 +261,10 @@ export function autoApproveSkip(
   if (all.some((o) => !FIXED_TEXTS.has(o.text))) return "it has real options";
   if (hold.source?.startsWith("docs-publish:"))
     return "it is the docs update decision";
-  if (hold.source !== undefined) return "a document records it as the owner's";
+  // A worker's own needs-decision report is held as `fleetctl hold` holds it, so the same rule answers it
+  // (task P10.SS1.SH1.T121); any other source is a document that records the question as the owner's.
+  if (hold.source !== undefined && !hold.source.startsWith("report:"))
+    return "a document records it as the owner's";
   if (OUTWARD.test(hold.prompt) || OUTWARD.test(originTitle))
     return "it is about outward work";
   return undefined;
@@ -503,7 +506,15 @@ function planChanges(root: string): string[] {
     const out = new Map<string, string>();
     try {
       const v = JSON.parse(stripBom(text ?? "")) as { items?: PlanItem[] };
-      for (const i of v.items ?? []) out.set(i.id, JSON.stringify(i));
+      for (const i of v.items ?? []) {
+        // An Epic, Feature or Sprint whose status only follows its Tasks is not a change of its own (T123).
+        if (i.level === "task" || i.level === "item")
+          out.set(i.id, JSON.stringify(i));
+        else {
+          const { status: _s, started: _t, completed: _c, ...rest } = i;
+          out.set(i.id, JSON.stringify(rest));
+        }
+      }
     } catch {
       // no plan there
     }

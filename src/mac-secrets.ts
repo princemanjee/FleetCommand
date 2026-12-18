@@ -23,6 +23,23 @@ export interface SecretRunResult {
   status: number | null;
   stdout: string;
   stderr: string;
+  /** True when the program was killed for taking longer than the time limit. */
+  timedOut?: boolean;
+}
+
+/**
+ * How long one `security` call may take before FleetCommand gives up (task P10.SS1.SH1.T117).
+ * A call answers in milliseconds; one that has not in this long is waiting on a macOS security
+ * dialog or a stuck `securityd`, and waiting longer only freezes the builds and tests behind it.
+ */
+export const SECURITY_TIMEOUT_MS = 10_000;
+
+/** The secret store could not be reached because the Mac's security services did not answer. */
+export class SecurityStalledError extends Error {}
+
+/** What to tell the owner when `security` did not answer in time. */
+export function stalledMessage(step: string): string {
+  return `the Mac's security service did not answer within ${SECURITY_TIMEOUT_MS / 1000} s (${step}). A macOS security dialog (a password or "Allow" prompt) is probably open and waiting at the Mac's screen, or securityd is stuck. Answer or close the dialog at the Mac, then run the command again; if no dialog is showing, run "security list-keychains" in Terminal and, if that hangs too, log out and back in or restart the Mac.`;
 }
 /** Runs a program from an argument list; `input` becomes its standard input. */
 export type SecretRunner = (
@@ -34,13 +51,17 @@ export type SecretRunner = (
 export const realSecretRunner: SecretRunner = (cmd, args, input) => {
   const r = spawnSync(cmd, args, {
     encoding: "utf8",
-    timeout: 30_000,
+    timeout: SECURITY_TIMEOUT_MS,
+    killSignal: "SIGKILL",
     input: input ?? "",
   });
+  const timedOut =
+    (r.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";
   return {
     status: r.status,
     stdout: r.stdout ?? "",
     stderr: r.stderr ?? (r.error ? String(r.error) : ""),
+    ...(timedOut ? { timedOut: true } : {}),
   };
 };
 
@@ -71,6 +92,11 @@ const NOT_FOUND = 44;
 /** The most bytes of a value kept in one keychain item. */
 export const PART_BYTES = 1024;
 
+/** Throws the stalled error when `r` timed out, so a slow Mac never falls through to a next step. */
+function failIfStalled(r: SecretRunResult, step: string): void {
+  if (r.timedOut === true) throw new SecurityStalledError(stalledMessage(step));
+}
+
 function said(r: SecretRunResult): string {
   return (r.stderr || r.stdout).trim();
 }
@@ -83,10 +109,14 @@ export function openSecretsKeychain(
   keychain: string,
   run: SecretRunner = realSecretRunner,
 ): void {
-  if (run("security", ["unlock-keychain", "-p", "", keychain]).status === 0)
-    return;
+  const unlocked = run("security", ["unlock-keychain", "-p", "", keychain]);
+  if (unlocked.status === 0) return;
+  // A timed-out unlock is not a missing keychain: making one on top of a stuck service would
+  // only hang again (or damage the real one), so stop here with what is wrong.
+  failIfStalled(unlocked, "security unlock-keychain");
   run("mkdir", ["-p", "-m", "700", dirname(keychain)]);
   const made = run("security", ["create-keychain", "-p", "", keychain]);
+  failIfStalled(made, "security create-keychain");
   if (made.status !== 0)
     throw new Error(
       `could not open or make the secrets keychain ${keychain}: ${said(made)}`,
@@ -95,6 +125,7 @@ export function openSecretsKeychain(
   // No password guards it, so only the owner may read it.
   run("chmod", ["600", keychain]);
   const opened = run("security", ["unlock-keychain", "-p", "", keychain]);
+  failIfStalled(opened, "security unlock-keychain");
   if (opened.status !== 0)
     throw new Error(
       `made the secrets keychain ${keychain} but cannot unlock it: ${said(opened)}`,
@@ -155,6 +186,7 @@ export function macSecretBackend(o: MacSecretOptions = {}): MacSecretBackend {
       "-g",
       keychain,
     ]);
+    failIfStalled(r, "security find-generic-password");
     if (r.status === NOT_FOUND) return null;
     // Nothing security said is repeated: its output could hold the value.
     if (r.status !== 0)
@@ -201,6 +233,7 @@ export function macSecretBackend(o: MacSecretOptions = {}): MacSecretBackend {
         part(key, n),
         keychain,
       ]);
+      failIfStalled(r, "security delete-generic-password");
       if (r.status === 0) any = true;
       else if (r.status !== NOT_FOUND)
         throw new Error(
@@ -239,17 +272,24 @@ export function macSecretBackend(o: MacSecretOptions = {}): MacSecretBackend {
       lines.push(
         `add-generic-password -U -s "${key.service}" -a "${part(key, n)}"${n === 1 ? ` -j "parts=${chunks.length}"` : ""} -X ${Buffer.from(chunks[n - 1] as string, "utf8").toString("hex")} "${keychain}"\n`,
       );
-    run("security", ["-i"], lines.join(""));
+    failIfStalled(
+      run("security", ["-i"], lines.join("")),
+      "security add-generic-password",
+    );
     // `security -i` answers with the last command's status only and may repeat a command it
     // could not read, so its status and words are not used: the value is read back instead.
     let back: string | null = null;
     try {
       back = own(key);
-    } catch {}
+    } catch (e) {
+      if (e instanceof SecurityStalledError) throw e;
+    }
     if (back !== value) {
       try {
         drop(key, 1, Math.max(before, chunks.length));
-      } catch {}
+      } catch (e) {
+        if (e instanceof SecurityStalledError) throw e;
+      }
       throw new Error(
         `the secrets keychain ${keychain} did not keep ${key.name}: what it holds is not what was saved`,
       );

@@ -94,10 +94,10 @@ test("every container passing the smoke run and the suite gives one pass line ea
       ),
     );
   }
-  expect(text).toContain("linux smoke: PASS (all 6 distributions)");
+  expect(text).toContain("linux smoke: PASS (all 7 distributions)");
   expect(d.calls.smoke).toEqual(CONTAINERS.map((c) => c.name));
   // The suite runs the checkout's commit in every container.
-  expect(d.calls.sshLong).toHaveLength(6);
+  expect(d.calls.sshLong).toHaveLength(7);
   for (const call of d.calls.sshLong) expect(call).toContain(SHA);
 });
 
@@ -130,7 +130,7 @@ test("a failing distribution is named with its failing tests, and the run exits 
   expect(text).toContain(
     "Failing tests in fc-debian (log: /logs/debian-suite.log):\n- commands > usage --json prices tokens per day\n- a compiled build prints the version with its commit and date\n",
   );
-  expect(text).toContain("linux smoke: FAIL (3 of 6 distributions failed)");
+  expect(text).toContain("linux smoke: FAIL (3 of 7 distributions failed)");
   // An unreachable container gets neither the smoke steps nor the suite.
   expect(d.calls.smoke).not.toContain("arch");
   expect(d.calls.sshLong.some((c) => c.startsWith("arch:"))).toBe(false);
