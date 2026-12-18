@@ -416,7 +416,8 @@ describe("fleetctl dispatch --local", () => {
       ],
       { server: "http://127.0.0.1:8000/v1", model: "other" },
     );
-    expect(r.err).toEqual([]);
+    // OpenCode makes its own session id; this fake run never makes one (task P16.SS1.SH1.T1).
+    expect(r.err.filter((l) => !l.includes("native session"))).toEqual([]);
     expect(r.code).toBe(0);
     const argv = r.core.method("terminal.run")[0]?.params.argv as string[];
     expect(argv).toContain("fleet_local/GLM-4.7-Flash");

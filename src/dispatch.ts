@@ -21,8 +21,7 @@
 // folder of its first terminal, so a best-effort step afterwards renames the space to the
 // spacedock's name and the tab to the Task's title (see WindowNamer).
 // Standard library only.
-import { providerRouteProblem } from "./provider-routes.ts";
-import type { RoutingResolver } from "./launch-route.ts";
+
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -60,18 +59,24 @@ import { type BriefKind, renderBrief, requireBriefTask } from "./brief.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
 import {
-  makeRunner,
-  REA_MCP_SERVER,
-  reaStartProblems,
-  reaStatus,
-  type Runner,
-} from "./rea.ts";
-import {
   FLEET_HOME_ENV,
   getFleetHome,
   repoName,
   thisSector,
 } from "./fleet-home.ts";
+import type { HcClient } from "./herdr/client.ts";
+import {
+  asRecorded,
+  fromDispatch,
+  RUN_END_KEYS,
+  recordDetail,
+} from "./item-detail.ts";
+import type { RoutingResolver } from "./launch-route.ts";
+import {
+  appendEvent,
+  type LedgerOptions,
+  type LedgerRecord,
+} from "./ledger.ts";
 import {
   type LocalRoute,
   localModelProvider,
@@ -81,38 +86,41 @@ import {
   ROUTE_LABEL,
   type TunnelDeps,
 } from "./local-route.ts";
-import type { SecretOptions } from "./secret-store.ts";
-import type { HcClient } from "./herdr/client.ts";
 import {
-  defaultSitrepFetch,
-  recordSitrep,
-  type SitrepFetch,
-} from "./sitrep.ts";
-import {
-  asRecorded,
-  fromDispatch,
-  RUN_END_KEYS,
-  recordDetail,
-} from "./item-detail.ts";
-import {
-  appendEvent,
-  type LedgerOptions,
-  type LedgerRecord,
-} from "./ledger.ts";
+  type FindOptions,
+  planSession,
+  SESSION_EVENT,
+  waitForSession,
+} from "./native-session.ts";
 import { fsIsFile, joinPath, type Platform, resolveProgram } from "./paths.ts";
 import {
   findItem,
   findRepoRoot,
   moveItem,
-  setItem,
   type Plan,
   PlanError,
   type PlanItem,
   requirePlan,
+  setItem,
 } from "./plan-store.ts";
+import { providerRouteProblem } from "./provider-routes.ts";
+import {
+  makeRunner,
+  REA_MCP_SERVER,
+  type Runner,
+  reaStartProblems,
+  reaStatus,
+} from "./rea.ts";
+import type { SecretOptions } from "./secret-store.ts";
+import {
+  defaultSitrepFetch,
+  recordSitrep,
+  type SitrepFetch,
+} from "./sitrep.ts";
 
 export const DISPATCH_EVENT = "ship.dispatch";
 export const DISPATCH_FAILED_EVENT = "ship.dispatch_failed";
+export { SESSION_EVENT };
 
 /** Labels this module puts on a Commander's terminal. */
 /** A repository's spacedock name, as its agents' terminals carry it: the charter's, else the folder's. */
@@ -239,6 +247,17 @@ export interface DispatchDeps {
   platform?: Platform;
   home?: string;
   ledger?: LedgerOptions;
+  /** Finds the native session of a class that makes its own id; default `waitForSession`. */
+  findSession?: (
+    find: "codex-rollout" | "opencode-session",
+    o: FindOptions,
+    opts: {
+      sleep?: (ms: number) => Promise<void>;
+      now?: () => number;
+    },
+  ) => Promise<string | null>;
+  /** Makes the session id of a class that is given one; default a random UUID. */
+  makeSession?: () => string;
   /** Names the window's space and tab; omit to leave the window's own names. */
   window?: WindowNamer;
   sleep?: (ms: number) => Promise<void>;
@@ -622,6 +641,10 @@ export async function dispatchTask(
     );
   };
 
+  const sessionPlan = planSession(input.shipClass, deps.makeSession);
+  const sessionArgs = sessionPlan.kind === "fixed" ? sessionPlan.extraArgs : [];
+  let launchedAt = 0;
+
   // The model the run uses, for the item's detail (task P10.SS1.SH1.T84).
   let runModel = model;
   try {
@@ -654,6 +677,7 @@ export async function dispatchTask(
             : { temp: [process.env.TMPDIR] }),
         })
       : undefined;
+    launchedAt = (deps.now ?? Date.now)();
     launched = await launchAgent(
       client,
       input.shipClass,
@@ -668,10 +692,12 @@ export async function dispatchTask(
         message,
         ...(routed === undefined &&
         localModel === undefined &&
-        reaArgs.length === 0
+        reaArgs.length === 0 &&
+        sessionArgs.length === 0
           ? {}
           : {
               extraArgs: [
+                ...sessionArgs,
                 ...(routed?.extraArgs ?? []),
                 ...(localModel?.extraArgs ?? []),
                 ...reaArgs,
@@ -698,7 +724,13 @@ export async function dispatchTask(
             }),
         ...(local === undefined
           ? {}
-          : { extraArgs: [...(local.options.extraArgs ?? []), ...reaArgs] }),
+          : {
+              extraArgs: [
+                ...sessionArgs,
+                ...(local.options.extraArgs ?? []),
+                ...reaArgs,
+              ],
+            }),
         labels: {
           ...local?.options.labels,
           ...(localModel === undefined
@@ -750,6 +782,43 @@ export async function dispatchTask(
     } catch (e) {
       warnings.push(`window: ${problem(e)}`);
     }
+  }
+
+  // The native session (task P16.SS1.SH1.T1): fixed above for a class that is given its id,
+  // found now for one that makes its own; a class without a resume entry records nothing.
+  try {
+    let session: string | null = null;
+    if (sessionPlan.kind === "none") warnings.push(sessionPlan.say);
+    else if (sessionPlan.kind === "fixed") session = sessionPlan.session;
+    else {
+      const o = { cwd: berth.path, since: launchedAt, home: deps.home };
+      session = await (deps.findSession ?? waitForSession)(
+        sessionPlan.find,
+        o,
+        { sleep: deps.sleep, now: deps.now },
+      );
+      if (session === null)
+        warnings.push(
+          `${input.shipClass.name}'s native session was not found after launch: nothing recorded`,
+        );
+    }
+    if (session !== null)
+      await appendEvent(
+        repo,
+        {
+          kind: SESSION_EVENT,
+          data: {
+            task: item.id,
+            class: input.shipClass.name,
+            session,
+            berth: berth.path,
+            sector: deps.machine ?? thisSector(),
+          },
+        },
+        deps.ledger ?? popts,
+      );
+  } catch (e) {
+    warnings.push(`native session not recorded: ${problem(e)}`);
   }
 
   let event: string;
