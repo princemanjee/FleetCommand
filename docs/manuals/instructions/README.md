@@ -277,6 +277,7 @@ flowchart TD
      fleetctl hold list
      fleetctl hold answer <hold-id> --option 1 --words "Use TOML to match ops.toml"
      ```
+   - Either way, the watcher wakes the First Mate within seconds with the decision id, the project and the owner's words, in any project and from any machine. Automatic approvals do not wake it.
 4. **Resuming work:** Once answered, the First Mate sends the decision via `fleetctl inbox send`, ensures the open key is closed with `fleetctl report resolved`, and reopens the Task with `fleetctl task start`. Completing a Task with an open hold is refused automatically by the plan store.
 
 Two kinds of decision need no hold made by hand:
