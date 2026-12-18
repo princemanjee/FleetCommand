@@ -184,11 +184,15 @@ export async function waitForSession(
   const sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   const now = opts.now ?? Date.now;
   const end = now() + (opts.waitMs ?? 15_000);
-  for (;;) {
+  // A clock that does not move (a test's) must not hold dispatch for ever: count the looks too.
+  const everyMs = opts.everyMs ?? 1000;
+  const looks = Math.ceil((opts.waitMs ?? 15_000) / everyMs) + 1;
+  for (let i = 0; i < looks; i++) {
     const id =
       find === "codex-rollout" ? findCodexRollout(o) : findOpencodeSession(o);
     if (id !== null) return id;
     if (now() >= end) return null;
-    await sleep(opts.everyMs ?? 1000);
+    await sleep(everyMs);
   }
+  return null;
 }
