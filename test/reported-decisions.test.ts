@@ -19,7 +19,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
-import { DECISIONS_DIR } from "../src/decision-files.ts";
+import { autoApproveSkip, DECISIONS_DIR } from "../src/decision-files.ts";
+import { fallbackOptions } from "../src/decision-options.ts";
 import { answerHold, holdTask, openHolds } from "../src/hold.ts";
 import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
 import { type Plan, planPath, readPlan } from "../src/plan-store.ts";
@@ -256,5 +257,19 @@ describe("a needs-decision report is a decision on the page", () => {
     expect(openHolds(root).map((h) => h.prompt)).toEqual([
       "Files: JSON or YAML?",
     ]);
+  });
+
+  test("a report with only the fallback options is approved by the same rule as fleetctl hold", () => {
+    const hold = {
+      options: fallbackOptions("task"),
+      prompt: "Blocked on the build",
+    };
+    expect(autoApproveSkip(hold)).toBeUndefined();
+    expect(
+      autoApproveSkip({ ...hold, source: `report:cmd-${T1}#build` }),
+    ).toBeUndefined();
+    expect(autoApproveSkip({ ...hold, source: "docs/adr/1.md#status" })).toBe(
+      "a document records it as the owner's",
+    );
   });
 });
