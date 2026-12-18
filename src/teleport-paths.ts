@@ -48,7 +48,7 @@ const SEP = String.raw`(?:\\+|/)`;
 // A folder or file name inside a path: no separator, space, quote, angle bracket or pipe.
 const NAME = String.raw`[^\\/\s"'\x60<>|*?]+`;
 // What may not follow the Berth's last name: anything that would make it a longer name.
-const END = String.raw`(?![A-Za-z0-9._-])`;
+const END = "(?![A-Za-z0-9._-])";
 
 /** A pattern for the Berth with its tail: group 1 the Berth, group 2 the tail. */
 function berthPattern(move: BerthMove): RegExp {
