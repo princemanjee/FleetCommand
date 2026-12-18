@@ -124,7 +124,7 @@ export function decisionEntry(
   placement: Placement,
   id: string,
   hold: { prompt: string; reasons: string; options: StoredOption[] },
-  answer: { option: string; words: string; at: string },
+  answer: { option: string; words: string; at: string; by?: string },
 ): Entry {
   return {
     kind: "decision",
@@ -137,7 +137,17 @@ export function decisionEntry(
       `Options: ${optionTexts(hold.options).join("; ")}`,
       `Recommendation: ${hold.reasons}`,
       `Answer: ${answer.option}`,
-      `The Fleet Admiral's words: ${answer.words}`,
+      ...(answer.by === "first-mate"
+        ? [
+            `Answered by: the First Mate`,
+            `The First Mate's words: ${answer.words}`,
+          ]
+        : [
+            ...(answer.by === "fleet-admiral"
+              ? ["Answered by: the Fleet Admiral"]
+              : []),
+            `The Fleet Admiral's words: ${answer.words}`,
+          ]),
       `Answered on: ${answer.at.slice(0, 10)}`,
     ].join("\n"),
   };

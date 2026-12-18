@@ -137,7 +137,18 @@ describe("P10.SS1.SH1.T75: a Mac decision the containers also list is answered o
     expect(d.path).toBe(MAC_PATH);
     expect(await mod.saveDecision(d, "Publish the docs update", "")).toBeNull();
     expect(answers()).toEqual([
-      ["--fleet", MAC, "answer", ID, "--root", MAC_PATH, "--option", "1"],
+      [
+        "--fleet",
+        MAC,
+        "answer",
+        ID,
+        "--by",
+        "fleet-admiral",
+        "--root",
+        MAC_PATH,
+        "--option",
+        "1",
+      ],
     ]);
   });
 
