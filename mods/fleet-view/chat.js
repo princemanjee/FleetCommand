@@ -320,6 +320,20 @@ export class Chat {
     if (to == null) return;
     this.px = to;
     cx.spawn(async () => { await this.ensureRoom(); run("layout.resize", { id: RIGHT.id, px: to }); });
+    this.confirmWidth(cx, to, 0);
+  }
+  // On the Mac the first resize can land while the layout is still being widened (ensureRoom) and is dropped, so the
+  // chat stayed narrow until some other draw (an agent box picked) asked again (task P10.SS1.SH1.T137). Look at the
+  // measured width a moment later and ask again, a few times, until the column is where it was sent.
+  confirmWidth(cx, to, n) {
+    if (n >= 5) return;
+    cx.timer.after(350, (cx) => {
+      if (this.sliding || this.px !== to || isCollapsed(RIGHT)) return;
+      if (Math.abs(this.curPx() - to) <= 8) return;
+      run("layout.resize", { id: RIGHT.id, px: to });
+      cx.notify();
+      this.confirmWidth(cx, to, n + 1);
+    });
   }
 
   // Conversation filter: click an agent's name/avatar in a message (or a rail avatar); a removable
