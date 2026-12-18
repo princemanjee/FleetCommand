@@ -1,7 +1,9 @@
-// `fleetctl teardown <task>` and `fleetctl recover` (plan task 46) from the command line. They
-// reach the core the way `fleetctl dispatch` does (directly or through `hc connect`, session
-// from HC_SESSION) and never start one. Standard library only.
+// `fleetctl teardown <task>`, `fleetctl recover` (plan task 46) and `fleetctl resume <task>` /
+// `fleetctl recover --resume` (task P16.SS1.SH1.T3) from the command line. They reach the core
+// the way `fleetctl dispatch` does (directly or through `hc connect`, session from HC_SESSION)
+// and never start one. Standard library only.
 import { AdapterError } from "./adapters.ts";
+import { getFleetHome } from "./fleet-home.ts";
 import { createHcClient, HcError, HcRpcError } from "./herdr/client.ts";
 import {
   type ConnectOptions,
@@ -9,7 +11,15 @@ import {
   HcCoreNotRunningError,
   type HcSession,
 } from "./herdr/transport.ts";
+import { makeRouting } from "./launch-route.ts";
 import { reportFiler } from "./memory-filing.ts";
+import {
+  type ResumeDeps,
+  ResumeError,
+  type Resumed,
+  resumeTask,
+} from "./resume.ts";
+import { readHandoffText } from "./supervisor.ts";
 import {
   rebuildTaskMap,
   TeardownError,
@@ -18,7 +28,8 @@ import {
 } from "./teardown.ts";
 
 export const TEARDOWN_USAGE = `Usage: fleetctl teardown <task> [--force] [--repo DIR] [--json]
-       fleetctl recover [--repo DIR] [--json]`;
+       fleetctl recover [--resume] [--repo DIR] [--json]
+       fleetctl resume <task> [--repo DIR] [--json]`;
 
 export interface TeardownCommandOptions {
   out: (line: string) => void;
@@ -27,13 +38,16 @@ export interface TeardownCommandOptions {
   /** How to reach the core; tests pass a fake. Default: connectHc. */
   connect?: (opts?: ConnectOptions) => Promise<HcSession>;
   connectOptions?: ConnectOptions;
+  /** What `resume` uses in place of the real launch, route and checks; tests pass fakes. */
+  resume?: ResumeDeps;
 }
 
 const VALUE_FLAGS = new Set(["repo"]);
-const SWITCHES = new Set(["json", "force"]);
+const SWITCHES = new Set(["json", "force", "resume"]);
 
 function failure(e: unknown): { kind: string; message: string } {
   if (e instanceof TeardownError) return { kind: e.kind, message: e.message };
+  if (e instanceof ResumeError) return { kind: e.kind, message: e.message };
   if (e instanceof HcCoreNotRunningError)
     return { kind: "core_not_running", message: e.message };
   if (e instanceof AdapterError) return { kind: e.kind, message: e.message };
@@ -100,9 +114,16 @@ function mapLines(rows: TaskRow[]): string[] {
   return lines;
 }
 
-/** Run `fleetctl teardown ...` or `fleetctl recover`; returns the exit code. */
+/** One line saying how a Task came back. */
+export function resumedLine(r: Resumed): string {
+  return r.how === "resume"
+    ? `resumed ${r.task} into its own conversation (${r.class} session ${r.session}) as ${r.address} in ${r.berth}`
+    : `started ${r.task} again as ${r.address} in ${r.berth} with a fresh conversation and handoff text; not resumed because ${r.reason}`;
+}
+
+/** Run `fleetctl teardown ...`, `fleetctl recover` or `fleetctl resume`; returns the exit code. */
 export async function runTeardownCommand(
-  verb: "teardown" | "recover",
+  verb: "teardown" | "recover" | "resume",
   args: string[],
   o: TeardownCommandOptions,
 ): Promise<number> {
@@ -114,8 +135,9 @@ export async function runTeardownCommand(
   }
   const { positional, flags } = parsed;
   if (
-    positional.length !== (verb === "teardown" ? 1 : 0) ||
-    (verb === "recover" && flags.has("force"))
+    positional.length !== (verb === "recover" ? 0 : 1) ||
+    (verb !== "teardown" && flags.has("force")) ||
+    (verb !== "recover" && flags.has("resume"))
   ) {
     o.err(TEARDOWN_USAGE);
     return 1;
@@ -128,11 +150,80 @@ export async function runTeardownCommand(
     session = await (o.connect ?? connectHc)(o.connectOptions);
     const client = createHcClient(session);
     await client.hello();
-    if (verb === "recover") {
-      const rows = await rebuildTaskMap(client, repo, { home: o.home });
-      if (json) o.out(JSON.stringify(rows, null, 2));
-      else for (const line of mapLines(rows)) o.out(line);
+    const resumeDeps: ResumeDeps = {
+      home: o.home,
+      routing: makeRouting({ client, home: o.home }),
+      ...o.resume,
+    };
+    const handoff = (spacedock: string, task: string): string =>
+      readHandoffText(getFleetHome({ home: o.home }), spacedock, task);
+    if (verb === "resume") {
+      const r = await resumeTask(
+        client,
+        { task: positional[0] as string, repo, handoff, by: "owner" },
+        resumeDeps,
+      );
+      for (const w of r.warnings) o.err(`fleetctl resume: ${w}`);
+      if (json) o.out(JSON.stringify(r, null, 2));
+      else o.out(resumedLine(r));
       return 0;
+    }
+    if (verb === "recover") {
+      const rows = await rebuildTaskMap(client, repo, {
+        home: o.home,
+        ...(o.resume?.preflight === undefined
+          ? {}
+          : { preflight: o.resume.preflight }),
+      });
+      if (!flags.has("resume")) {
+        if (json) o.out(JSON.stringify(rows, null, 2));
+        else for (const line of mapLines(rows)) o.out(line);
+        return 0;
+      }
+      // `recover --resume`: every Task that stopped responding and whose session is ready comes
+      // back into its own conversation; the others keep their advice and are said, not started.
+      const resumed: Resumed[] = [];
+      const skipped: { task: string; why: string }[] = [];
+      const failed: {
+        task: string;
+        error: { kind: string; message: string };
+      }[] = [];
+      for (const row of rows) {
+        if (row.state !== "stopped responding") continue;
+        if (row.session.status !== "ready") {
+          skipped.push({
+            task: row.task,
+            why: `its native session is ${row.session.status} (${row.session.detail}): ${row.next}`,
+          });
+          continue;
+        }
+        try {
+          resumed.push(
+            await resumeTask(
+              client,
+              { task: row.task, repo, handoff, resumeOnly: true, by: "owner" },
+              resumeDeps,
+            ),
+          );
+        } catch (e) {
+          failed.push({ task: row.task, error: failure(e) });
+        }
+      }
+      if (json) o.out(JSON.stringify({ resumed, skipped, failed }, null, 2));
+      else {
+        for (const r of resumed) {
+          for (const w of r.warnings) o.err(`fleetctl recover: ${w}`);
+          o.out(resumedLine(r));
+        }
+        for (const s of skipped) o.out(`${s.task}: not resumed: ${s.why}`);
+        for (const f of failed)
+          o.err(
+            `fleetctl recover: ${f.task}: ${f.error.kind}: ${f.error.message}`,
+          );
+        if (resumed.length + skipped.length + failed.length === 0)
+          o.out("nothing to resume: no Task has stopped responding");
+      }
+      return failed.length === 0 ? 0 : 1;
     }
     const r = await teardownTask(
       client,
