@@ -166,6 +166,8 @@ export interface RouteLaunchInput {
   task: string;
   /** The model asked for, when the launch names one. */
   model?: string;
+  /** The Berth the agent runs in, for a harness whose settings are files in it (Pi). */
+  berth?: string;
 }
 
 /** What a supervisor's launch asks of its routing. */
@@ -190,13 +192,20 @@ export async function routeLaunch(
       );
     const key = await readSecret(allow.keySecret, o);
     const r = i.cls.routing(
-      { baseUrl: url, key, task: i.task, model: i.model },
+      {
+        baseUrl: url,
+        key,
+        task: i.task,
+        model: i.model,
+        ...(i.berth === undefined ? {} : { berth: i.berth }),
+      },
       o.platform,
     );
     return {
       env: { ...caLaunchEnv(o), ...r.env },
       extraArgs: r.extraArgs,
       ...(r.model === undefined ? {} : { model: r.model }),
+      ...(r.files === undefined ? {} : { files: r.files }),
       labels: {
         [LABEL_ROUTE]: "starfleet",
         [LABEL_ROUTE_URL]: url,
@@ -208,7 +217,13 @@ export async function routeLaunch(
   const haveShipKey =
     shipSecret !== null && listSecrets(o).some((s) => s.name === shipSecret);
   const probe: RoutingLaunch = i.cls.routing(
-    { baseUrl: url, key: "-", task: i.task },
+    {
+      baseUrl: url,
+      key: "-",
+      task: i.task,
+      ...(i.model === undefined ? {} : { model: i.model }),
+      ...(i.berth === undefined ? {} : { berth: i.berth }),
+    },
     o.platform,
   );
   // The Ship's key serves a harness that tags by header; any other is told apart by a key of its own.
@@ -222,6 +237,8 @@ export async function routeLaunch(
       baseUrl: url,
       key,
       ...(probe.taggedByHeader ? { task: i.task } : {}),
+      ...(i.model === undefined ? {} : { model: i.model }),
+      ...(i.berth === undefined ? {} : { berth: i.berth }),
     },
     o.platform,
   );
@@ -229,6 +246,8 @@ export async function routeLaunch(
     // The fleet's CA, when StarFleet Command's certificate is signed by one (task P8.SS1.SH1.T80).
     env: { ...caLaunchEnv(o), ...r.env },
     extraArgs: r.extraArgs,
+    ...(r.model === undefined ? {} : { model: r.model }),
+    ...(r.files === undefined ? {} : { files: r.files }),
     labels: {
       [LABEL_ROUTE]: "starfleet",
       [LABEL_ROUTE_URL]: url,
@@ -258,6 +277,8 @@ export interface RouteAllowance {
 }
 export const ROUTED_HARNESSES: Readonly<Record<string, RouteAllowance>> = {
   opencode: { modelPrefix: "omlx/", keySecret: providerKeySecretName("omlx") },
+  // Pi (P18.SS2.SH1.T1): any OmniRoute model, through a key made for the Task (no provider key).
+  pi: { modelPrefix: "", keySecret: "" },
 };
 
 /** The allowance a launch gets, or null when it launches on its own (no route at all). */
