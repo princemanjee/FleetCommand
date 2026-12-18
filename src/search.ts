@@ -11,7 +11,7 @@ import {
   recallFromHindsight,
 } from "./hindsight.ts";
 import { ledgerPath, readLedger } from "./ledger.ts";
-import { searchMemory } from "./memory-remote.ts";
+import { type RemoteOptions, searchMemory } from "./memory-remote.ts";
 import { optionTexts } from "./decision-options.ts";
 import type { Platform } from "./paths.ts";
 import { type Plan, type PlanItem, planPath } from "./plan-store.ts";
@@ -64,6 +64,8 @@ export interface SearchOptions {
     query: string,
   ) => Promise<{ results: HindsightRecallResult[] }>;
   hindsight?: HindsightOptions;
+  /** How to reach MemPalace (Memory Alpha); default: this fleet's route. */
+  memPalace?: RemoteOptions;
 }
 
 const SNIPPET = 160;
@@ -379,8 +381,13 @@ export async function search(
   if (want.has("mempalace")) {
     const run =
       o.memPalaceSearch ??
-      ((q: string, n: number) => searchMemory(q, { limit: n, env, timeoutMs }));
-    if (o.memPalaceSearch === undefined && env.FLEETCTL_NO_PALACE === "1")
+      ((q: string, n: number) =>
+        searchMemory(q, { ...(o.memPalace ?? {}), limit: n, env, timeoutMs }));
+    if (
+      o.memPalaceSearch === undefined &&
+      o.memPalace === undefined &&
+      env.FLEETCTL_NO_PALACE === "1"
+    )
       notes.push("MemPalace skipped: turned off (FLEETCTL_NO_PALACE=1)");
     else
       remote.push(
