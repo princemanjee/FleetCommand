@@ -82,6 +82,8 @@ export function wakeFromRecord(
   const state = record.data?.state;
   const text = record.data?.line;
   if (typeof state !== "string" || typeof text !== "string") return undefined;
+  // A loop run that found nothing reports done as "quiet: ..." and wakes no one (task P19.SS1.SH1.T1).
+  if (state === "done" && /^quiet:/i.test(text.trim())) return undefined;
   const d = classifyWake({ type: "status", line: `${state}: ${text}` });
   if (d.action !== "wake") return undefined;
   return {
