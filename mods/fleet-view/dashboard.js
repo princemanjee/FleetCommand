@@ -11,7 +11,7 @@ import {
   vmStats, agentAvatar, clear, arr, tile, colorFor, OK, WARN, BAD, INFO, TASK_COLOR, PRIO,
   say, taskSets, taskCopies,
   showAgentTerminal, agentMachine, machineChip, agentTags, tagChips, machineShort, shortAgentName,
-  machineOnline, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
+  machineOnline, machineDegraded, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
 } from "./lib.js";
 import { ALL, targetFleets, loadFleetChoices, selectedBearings } from "./fleetsel.js";
 import { sparkLine, columnChart, legend, heatGrid, loadColor, fmtNum } from "./charts.js";
@@ -661,22 +661,25 @@ function boardPanel(t, cw) {
 }
 function machinesPanel(t) {
   const stats = vmStats(), M = S.machines;
-  const rows = M.map((m) => ({ m, st: stats[m.name], on: machineOnline(m, stats) }));
+  // Task P10.SS1.SH1.T131: a member whose upgrade failed or has not finished is Degraded with why, never Offline.
+  const rows = M.map((m) => ({ m, st: stats[m.name], on: machineOnline(m, stats), degraded: machineDegraded(m) ?? m.degraded ?? null }));
   const online = rows.filter((r) => r.on).length;
-  const hot = rows.filter((r) => r.st?.ok).sort((a, b) => b.st.cpu - a.st.cpu).slice(0, 3);
+  const hot = rows.filter((r) => r.st?.ok && !r.degraded).sort((a, b) => b.st.cpu - a.st.cpu).slice(0, 3);
   const off = rows.filter((r) => r.on === false);
-  const cells = rows.map((r) => ({ key: r.m.name, color: r.st?.ok ? loadColor(r.st.cpu, t) : r.on === false ? `${BAD}33` : t.raised, outline: r.on === false ? BAD : null,
-    tip: `${r.m.label ?? r.m.name} · ${r.st?.ok ? `CPU ${Math.round(r.st.cpu)}% · RAM ${Math.round(r.st.ram)}% · Disk ${Math.round(r.st.disk)}%` : r.on ? "online (no stats read)" : r.on === false ? "Offline" : "Checking"}`,
+  const degraded = rows.filter((r) => r.degraded);
+  const cells = rows.map((r) => ({ key: r.m.name, color: r.degraded && !r.st?.ok ? `${WARN}55` : r.st?.ok ? loadColor(r.st.cpu, t) : r.on === false ? `${BAD}33` : t.raised, outline: r.degraded ? WARN : r.on === false ? BAD : null,
+    tip: `${r.m.label ?? r.m.name} · ${r.degraded ? `Degraded: ${r.degraded}` : r.st?.ok ? `CPU ${Math.round(r.st.cpu)}% · RAM ${Math.round(r.st.ram)}% · Disk ${Math.round(r.st.disk)}%` : r.on ? "online (no stats read)" : r.on === false ? "Offline" : "Checking"}`,
     onClick: () => import("./lib.js").then((l) => l.openVm(r.m.name)) }));
   const line = (r, i) => h_flex().id(`mp-dk-mh-${i}`).h(T.h.rowDense - 4).gap(T.sp.sm).items_center().cursor_pointer()
     .on_click(() => import("./lib.js").then((l) => l.openVm(r.m.name)))
-    .child(div().flex_none().size(T.dot).rounded_full().bg(r.st?.ok ? loadColor(Math.max(45, r.st.cpu), t) : r.on ? OK : BAD))
-    .child(txt(T.text.xs, t.muted).flex_1().min_w(0).truncate().hover((s) => s.text_color(t.foreground)).child(r.m.label ?? r.m.name))
-    .child(txt(T.text.xs, r.st?.ok ? (r.st.cpu >= 85 ? BAD : r.st.cpu >= 70 ? WARN : t.dim) : r.on ? t.dim : BAD).flex_none().child(r.st?.ok ? `CPU ${Math.round(r.st.cpu)}%` : r.on ? "online · no stats" : "Offline"));
+    .when(Boolean(r.degraded), (e) => e.tooltip(`Degraded: ${r.degraded}`))
+    .child(div().flex_none().size(T.dot).rounded_full().bg(r.degraded ? WARN : r.st?.ok ? loadColor(Math.max(45, r.st.cpu), t) : r.on ? OK : BAD))
+    .child(txt(T.text.xs, t.muted).flex_1().min_w(0).truncate().hover((s) => s.text_color(t.foreground)).child(r.degraded ? `${r.m.label ?? r.m.name} · ${r.degraded}` : r.m.label ?? r.m.name))
+    .child(txt(T.text.xs, r.degraded ? WARN : r.st?.ok ? (r.st.cpu >= 85 ? BAD : r.st.cpu >= 70 ? WARN : t.dim) : r.on ? t.dim : BAD).flex_none().child(r.degraded ? "Degraded" : r.st?.ok ? `CPU ${Math.round(r.st.cpu)}%` : r.on ? "online · no stats" : "Offline"));
   return v_flex().gap(T.sp.md)
-    .child(head(t, "Machines", M.length ? `${online}/${M.length} online` : "none", link(t, "mp-dk-m-all", "View all", () => setShared("mp.view", { kind: "machines" }))))
+    .child(head(t, "Machines", M.length ? `${online}/${M.length} online${degraded.length ? ` · ${degraded.length} degraded` : ""}` : "none", link(t, "mp-dk-m-all", "View all", () => setShared("mp.view", { kind: "machines" }))))
     .when(M.length > 0, (e) => e.child(heatGrid(t, "mp-dk-heat", cells, { size: M.length > 60 ? 10 : 14, gap: 3 })))
-    .when(M.length > 0, (e) => e.children([...off.slice(0, 2), ...hot].slice(0, 4).map(line)))
+    .when(M.length > 0, (e) => e.children([...degraded, ...off.slice(0, 2), ...hot].slice(0, Math.max(4, degraded.length)).map(line)))
     .when(!M.length, (e) => e.child(txt(T.text.xs, t.dim).child("No machines yet.")));
 }
 function limits(t) {

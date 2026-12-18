@@ -289,6 +289,22 @@ fleetctl wait --sector all   # wait until a report, a task state or an unmerged 
 
 FleetView's Dashboard shows the same at a glance. On its Activity chart, click a project's name to see that project alone on its own scale; click it again or **All projects** to return. The Dollars wasted tile opens the list of failures; the fleet setting `failure_log` names the log (on Windows it defaults to `W:\Code\GitHub\PRMLLMLibrary\wiki\FAILURE-LOG.md`; on a Mac it has no default).
 
+### Supervisor log in the Ship's Log
+
+Every supervision action taken on a Commander is recorded in the spacedock's ledger and read in the **Ship's Log** (`fleetctl shipslog` and FleetView's Ship's Log page) as First Mate lines in time order beside the agents' conversation. There is no separate page, dashboard section or reading command.
+
+- **First Mate notes:** the First Mate records each check, nudge, retry, hand-off to the owner and skip with:
+  ```sh
+  fleetctl supervisor note checked <task> --why "<reason>" [--root <path>]
+  fleetctl supervisor note nudged <task> --why "<reason>" --sent "<words>" [--rule <id>] [--root <path>]
+  fleetctl supervisor note retried <task> --why "<reason>" [--root <path>]
+  fleetctl supervisor note left_for_owner <task> --why "<reason>" [--rule <id>] [--root <path>]
+  fleetctl supervisor note skipped <task> --why "<reason>" [--root <path>]
+  ```
+  These append `supervisor.checked`, `supervisor.nudged`, `supervisor.retried`, `supervisor.left_for_owner` and `supervisor.skipped` ledger records with `task`, `why`, optional `sent` and optional `rule`.
+- **Plain-code watcher supervisor:** automatic restarts, nudges, stuck checks, limit holds, expired claim actions and give-ups (`supervisor.restart`, `supervisor.nudge`, `supervisor.stuck`, `supervisor.limit_hold`, `supervisor.lease`, `supervisor.gave_up`) appear in the same Ship's Log as First Mate lines (labelled `auto` in FleetView).
+- **Reading:** `fleetctl shipslog`, `fleetctl shipslog --all`, `fleetctl shipslog --json` and FleetView's **Ship's Log** page all show the supervisor lines with their reasons in time order alongside reports, messages and orders. Selecting **first-mate** or a Commander in the Chain of Command tree narrows the log to that agent's conversation and supervisor lines.
+
 ### Assimilations and bugs
 
 ```sh
