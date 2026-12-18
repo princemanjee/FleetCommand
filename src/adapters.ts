@@ -8,9 +8,10 @@
 // core reports for the terminal (`status`, from the program's own OSC 7501
 // report); the screen is read only to answer a trust prompt, which no status
 // word describes. Standard library only.
-import { MODEL_LABEL, modelOf, routeOf } from "./agent-model.ts";
+
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { MODEL_LABEL, modelOf, routeOf } from "./agent-model.ts";
 import {
   type BerthBoundary,
   SANDBOX_LABEL,
@@ -18,12 +19,12 @@ import {
   sandboxedClassArgs,
 } from "./berth-sandbox.ts";
 import type { WindowsLaunchDeps } from "./berth-sandbox-windows.ts";
-import { HcError, type HcClient, HcRpcError } from "./herdr/client.ts";
+import { type HcClient, HcError, HcRpcError } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
+import type { Terminal } from "./herdr/types.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { type FoundProgram, findProgram } from "./program-path.ts";
 import { caLaunchEnv } from "./starfleet-tls.ts";
-import type { Terminal } from "./herdr/types.ts";
 
 /** Where a harness keeps its session transcripts, and how to tell one turn in them. */
 export interface TranscriptLocation {
@@ -122,6 +123,20 @@ function codexMcp(s: McpServer): string[] {
  */
 export const AGY_FILE_TOKEN_ENV = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE";
 
+/**
+ * How a class's native session is recorded and resumed (task P16.SS1.SH1.T1). Claude Code is
+ * given its id at launch (`--session-id`, checked in 2.1); Codex and OpenCode make theirs, so
+ * it is found after start (`codex` rollout file, `opencode session list --format json`).
+ */
+export interface ResumeEntry {
+  /** The flag that fixes the session id at launch; the id is made by dispatch. */
+  fixedFlag?: string;
+  /** How the id is found after the program started (src/native-session.ts); used without `fixedFlag`. */
+  find?: "codex-rollout" | "opencode-session";
+  /** The arguments that resume that session (after the program name). */
+  resumeArgs: (session: string) => string[];
+}
+
 /** One harness, as data. */
 export interface ShipClass {
   /** The class name: the label value on its terminals and the CLI argument. */
@@ -188,6 +203,8 @@ export interface ShipClass {
    * be given one.
    */
   mcpServer?: (server: McpServer) => string[];
+  /** How the native session is recorded and resumed; a class without it records nothing. */
+  resume?: ResumeEntry;
   /** Locates the transcripts of a session run in `cwd` (plan task 52). */
   transcripts?: (o: {
     home: string;
@@ -383,6 +400,10 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     trustPrompts: [...CLAUDE_START_PROMPTS],
     routing: claudeRouting,
     mcpServer: claudeMcp,
+    resume: {
+      fixedFlag: "--session-id",
+      resumeArgs: (id) => ["--resume", id],
+    },
     transcripts: claudeTranscripts,
   },
   {
@@ -409,6 +430,7 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     ],
     routing: codexRouting,
     mcpServer: codexMcp,
+    resume: { find: "codex-rollout", resumeArgs: (id) => ["resume", id] },
     transcripts: codexTranscripts,
   },
   {
@@ -478,6 +500,10 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     maxLive: 5,
     workerName: "OpenCode",
     routing: opencodeRouting,
+    resume: {
+      find: "opencode-session",
+      resumeArgs: (id) => ["run", "--session", id],
+    },
   },
   {
     // Google's Gemini CLI (plan task P8.SS1.SH1.T50). The brief is the first message, given
