@@ -42,7 +42,9 @@ test("the printout names the version and what it counted", () => {
   const lines = describe(versionFromPlan(planItems(fixture)));
   expect(lines[0]).toBe("0.2.1");
   expect(lines).toContain("  P3.SS2  On the Mac");
-  expect(lines.at(-1)).toBe("not counted: standing epics P4, P5, P6");
+  expect(lines.at(-1)).toBe(
+    "not counted: standing epics P4, P5, P6; duplicate epics none",
+  );
 });
 
 test("--write sets package.json and turns Unreleased into the version and date", () => {
@@ -71,4 +73,24 @@ test("the plan is read whole even when it prints more than spawnSync's 1 MB defa
   );
   expect(r.status).toBe(0);
   expect(r.stdout.length).toBe(3 * 1024 * 1024);
+});
+
+test("a duplicate epic folded in from another machine's plan is not counted", () => {
+  const items = planItems([
+    { id: "P1", level: "epic", parent: null, title: "A", status: "done" },
+    {
+      id: "P2",
+      level: "epic",
+      parent: null,
+      title: "FleetCommand",
+      status: "done",
+      desc: "Duplicate of the Mac's own plan epic P1, renumbered",
+    },
+  ]);
+  const v = versionFromPlan(items);
+  expect(v.version).toBe("0.1.0");
+  expect(v.duplicateEpics.map((e) => e.id)).toEqual(["P2"]);
+  expect(describe(v).at(-1)).toBe(
+    "not counted: standing epics none; duplicate epics P2",
+  );
 });

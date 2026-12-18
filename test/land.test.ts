@@ -304,6 +304,7 @@ describe("the landing queue", () => {
       "done",
       "teardown",
       "push",
+      "branch-delete",
       "after:0",
       "after:1",
     ]);

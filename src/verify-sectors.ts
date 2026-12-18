@@ -76,6 +76,7 @@ export const TEST_SLICES = 8;
 export const REMOTE_STAGES: readonly string[][] = [
   [
     "bun install",
+    "bun run check:plain-words",
     "bun run lint",
     "bun run format:check",
     "bun run typecheck",

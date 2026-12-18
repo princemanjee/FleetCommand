@@ -1066,14 +1066,12 @@ export async function updatePlan<T>(
     const current = inc?.plan ?? local;
     const { plan: changed, result } = fn(current);
     // A Task that becomes done closes its open work items (task P10.SS1.SH1.T84, supervisor 16 Dec).
+    const at = (o.planNow?.() ?? new Date()).toISOString();
+    // And every Epic, Feature and Sprint takes the status its Tasks give it (task P10.SS1.SH1.T123).
     const plan =
       changed === undefined
         ? undefined
-        : closeItemsOfNewlyDone(
-            current,
-            changed,
-            (o.planNow?.() ?? new Date()).toISOString(),
-          );
+        : settleAbove(current, closeItemsOfNewlyDone(current, changed, at), at);
     if (plan === undefined) {
       // Nothing changed here; a plan never shared yet is shared now.
       if (
@@ -1143,6 +1141,51 @@ export function closeItemsUnderDone(
     return stampStatus(i, "done", at);
   });
   return { plan: closed.length ? { ...plan, items } : plan, closed };
+}
+
+/**
+ * Every Epic, Feature and Sprint carrying the status its Tasks give it, stored (task P10.SS1.SH1.T123). The plan
+ * screens and `plan list` already read the rolled status; this writes it, so an export, the version count and a
+ * machine that reads the file raw agree (P8 stood "doing" and P9, P11, P13, P14 "backlog" with every Task done).
+ * Returns the plan (the same object when nothing changed) and the ids changed.
+ */
+export function settleStatuses(
+  plan: Plan,
+  at: string = new Date().toISOString(),
+  only?: Set<string>,
+): { plan: Plan; changed: string[] } {
+  const rolled = new Map(rolledItems(plan).map((i) => [i.id, i.status]));
+  const changed: string[] = [];
+  const items = plan.items.map((i) => {
+    if (i.level === "task" || i.level === "item") return i;
+    if (only !== undefined && !only.has(i.id)) return i;
+    const status = rolled.get(i.id);
+    if (status === undefined || status === i.status) return i;
+    // Not started reads backlog or todo alike: a todo stays todo.
+    if (status === "backlog" && i.status === "todo") return i;
+    changed.push(i.id);
+    return stampStatus(i, status, at);
+  });
+  return { plan: changed.length ? { ...plan, items } : plan, changed };
+}
+
+/** `next` with the Epics, Features and Sprints above a Task whose status this write changed settled (task P10.SS1.SH1.T123). */
+function settleAbove(before: Plan | undefined, next: Plan, at: string): Plan {
+  if (before === undefined) return next;
+  const was = new Map(before.items.map((i) => [i.id, i.status]));
+  const byId = new Map(next.items.map((i) => [i.id, i]));
+  const above = new Set<string>();
+  for (const i of next.items) {
+    if (i.level !== "task" || !was.has(i.id) || was.get(i.id) === i.status)
+      continue;
+    for (
+      let p = i.parent === null ? undefined : byId.get(i.parent);
+      p !== undefined && !above.has(p.id);
+      p = p.parent === null ? undefined : byId.get(p.parent)
+    )
+      above.add(p.id);
+  }
+  return above.size === 0 ? next : settleStatuses(next, at, above).plan;
 }
 
 /** The Tasks `next` has done that `before` did not, with their open work items closed. */
