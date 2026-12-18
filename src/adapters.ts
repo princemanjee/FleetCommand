@@ -22,6 +22,7 @@ import { HcError, type HcClient, HcRpcError } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { type FoundProgram, findProgram } from "./program-path.ts";
+import { linuxLaunchEnv } from "./linux-launch-env.ts";
 import { caLaunchEnv } from "./starfleet-tls.ts";
 import type { Terminal } from "./herdr/types.ts";
 
@@ -681,6 +682,8 @@ export interface LaunchDeps {
   unwrapShim?: (path: string) => string[] | null;
   /** The CA environment every harness gets. Default: the fleet's (`caLaunchEnv`). */
   caEnv?: Record<string, string>;
+  /** The Linux kill-order and thread-count environment. Default: `linuxLaunchEnv` (empty off Linux). */
+  linuxEnv?: Record<string, string>;
   /** Windows Berth sandbox: how the launch file is written and programs are found. */
   sandboxLaunch?: WindowsLaunchDeps;
   /** Runs the program with arguments and returns what it printed, or null. Default: probeProgram. */
@@ -904,7 +907,14 @@ export async function launchAgent(
       found === null ? null : (deps.unwrapShim ?? unwrapNpmShim)(found);
     if (real !== null) argv.splice(0, 1, ...real);
   }
-  const caEnv = deps.caEnv ?? caLaunchEnv();
+  const caEnv = {
+    ...(deps.caEnv ?? caLaunchEnv()),
+    // Linux Sectors only: kill order and thread counts (task P17.SS4.SH1.T1).
+    ...(deps.linuxEnv ??
+      linuxLaunchEnv(
+        deps.platform === undefined ? {} : { platform: deps.platform },
+      )),
+  };
   // The Berth sandbox wraps the program last, so it bounds whatever the shim ran. On Windows
   // the program starts as the Commander account, which takes the folder and environment with it.
   if (opts.sandbox !== undefined)
