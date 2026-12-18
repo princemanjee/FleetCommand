@@ -13,13 +13,9 @@
 // one. A ledger that shrank (restored from its mirror) is read again from the start.
 // Standard library only.
 
+import { lessonsWakeBlock } from "./lesson-wake.ts";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import {
-  ANSWER_EVERY_MS,
-  type AnswerSeen,
-  answerWakePass,
-} from "./answer-wakes.ts";
 import {
   appendFileSync,
   closeSync,
@@ -35,24 +31,48 @@ import {
   writeFileSync,
 } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
+import {
+  ANSWER_EVERY_MS,
+  type AnswerSeen,
+  answerWakePass,
+} from "./answer-wakes.ts";
 import { autoUnblockPass, realDeps } from "./auto-unblock.ts";
 import {
   BERTH_PUSH_EVERY_MS,
   berthPushPass,
   type DirtyTracker,
 } from "./berth-push.ts";
+import {
+  ensureBaseline,
+  setBaseline,
+  sweepEveryMs,
+  sweepPass,
+  watchedState,
+} from "./change-check.ts";
 import { scanAllSpacedockStrays } from "./clones.ts";
 import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
+import { loadCharter } from "./charter.ts";
+import {
+  LABEL_ROLE,
+  LABEL_SPACEDOCK,
+  LABEL_TASK,
+  spacedockNameOf,
+} from "./dispatch.ts";
+import { createTerminalOps } from "./herdr/terminal.ts";
+import {
+  inboxPass,
+  inboxTasks,
+  inboxView,
+  type InboxTracker,
+  newInboxTracker,
+} from "./inbox.ts";
 import { selfCore, syncFleet } from "./fleet-roster.ts";
 import { createHcClient, HcError } from "./herdr/client.ts";
 import { subscribeEvents } from "./herdr/events.ts";
 import { type ConnectOptions, connectHc } from "./herdr/transport.ts";
+import type { Terminal } from "./herdr/types.ts";
 import { keepBrand } from "./insignia-cli.ts";
 import { kernelTick } from "./kernel-watch.ts";
-import {
-  type MacSecurityState,
-  macSecurityTick,
-} from "./mac-security-watch.ts";
 import { landPass } from "./land.ts";
 import {
   type LedgerRecord,
@@ -60,6 +80,10 @@ import {
   parseLedgerLine,
   withLedgerLock,
 } from "./ledger.ts";
+import {
+  type MacSecurityState,
+  macSecurityTick,
+} from "./mac-security-watch.ts";
 import {
   type Answer,
   readServices,
@@ -82,6 +106,11 @@ import {
 } from "./pr-verify.ts";
 import { processAlive, processEnd } from "./proc.ts";
 import { probeAll, recordProviderHealth } from "./providers.ts";
+import {
+  DEFAULT_QUOTA_SCAN_MS,
+  isCommanderQuotaHeld,
+  quotaContinuePass,
+} from "./quota-continue.ts";
 import { REPORT_KIND } from "./report.ts";
 import { routeCheckPass } from "./route-watch.ts";
 import { replicateLines, replicateSecrets } from "./secret-sync.ts";
@@ -337,6 +366,11 @@ export interface WatchOptions {
    */
   answerMs?: number | null;
   /**
+   * How often the steering inboxes are looked at: an accepted message is typed into its Commander
+   * once it is idle, and a delivered one is completed (task P18.SS1.SH1.T1); `null` never. Default 5 s.
+   */
+  inboxMs?: number | null;
+  /**
    * How often each project's plan is refreshed from the plan home on a machine that is not the home (task
    * P10.SS1.SH1.T97); `null` never. Default 60 s (HOME_PULL_EVERY_MS). Off in tests (FLEETCTL_NO_SHARED_PLAN).
    */
@@ -345,6 +379,8 @@ export interface WatchOptions {
   homePull?: (root: string) => Promise<HomePullResult>;
   /** How often held Ships are checked for budget window resets (no model); `null` never. Default 30 s. */
   budgetCheckMs?: number | null;
+  /** How often Claude Code and Antigravity Commander screens are checked for usage-limit holds and resets; `null` never. Default 30 s. */
+  quotaCheckMs?: number | null;
   /** How often moved `fleet/cmd/*` branches are pushed to origin and berths checked for uncommitted work (P8.SS1.SH1.T67); `null` never. Default 5 min. */
   berthPushMs?: number | null;
   /** How long a berth may hold uncommitted changes before its Commander is told to commit. Default 30 min. */
@@ -359,6 +395,14 @@ export interface WatchOptions {
   nudgeWaitMs?: number;
   /** How often mailbox/chat nudges are checked; `null` never. Default 3 s. */
   chatPollMs?: number | null;
+  /**
+   * How often the timed sweep runs (task P15.SS1.SH1.T1, src/change-check.ts): it wakes the First Mate only when what
+   * it watches changed since its last wake, and otherwise appends `supervisor.sweep_skipped`. `null` never. Default:
+   * the fleet setting `supervisor_sweep_minutes` (30 when unset, 0 off), read again each minute.
+   */
+  sweepMs?: number | null;
+  /** The terminals the sweep reads Commander states from; tests pass a stand-in. Default: the core's terminal.list. */
+  sweepTerminals?: () => Promise<readonly Terminal[]>;
   /** Threshold and resolver overrides for supervisor rules (mainly for tests). */
   supervisor?: Partial<SupervisorThresholds>;
   supervisorDeps?: Pick<
@@ -462,9 +506,28 @@ async function deliverQueued(
     const r = await deliverWakes(client, wakes, {
       idle,
       closed: (dock, task) => taskIsDone(dock, task, homeOpt(o)),
+      lessons: () => lessonsWakeBlock(homeOpt(o)),
       ...(o.wakeIdleMs === undefined ? {} : { idleMs: o.wakeIdleMs }),
     });
-    if ("delivered" in r) o.log?.(`delivered ${r.delivered} wake(s)`);
+    if ("delivered" in r) {
+      o.log?.(`delivered ${r.delivered} wake(s)`);
+      // The First Mate now knows the state: the change check's next sweep compares against this (task P15.SS1.SH1.T1).
+      try {
+        const { terminals } = await client.call("terminal.list", {});
+        setBaseline(
+          o.fleetHome ?? getFleetHome(),
+          watchedState(
+            listSpacedocks({ fleetHome: o.fleetHome }),
+            terminals,
+            wakes,
+          ),
+        );
+      } catch (e) {
+        o.log?.(
+          `sweep baseline: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      }
+    }
   } catch (e) {
     o.log?.(
       `wake delivery: ${e instanceof Error ? e.message : String(e)}; will retry`,
@@ -476,6 +539,83 @@ async function deliverQueued(
 
 const homeOpt = (o: WatchOptions): { fleetHome?: string } =>
   o.fleetHome === undefined ? {} : { fleetHome: o.fleetHome };
+
+const INBOX_EVERY_MS = 5_000;
+
+/** One pass over every registered spacedock's steering inboxes (receipts, idle-only delivery). */
+async function inboxDeliverPass(
+  o: WatchOptions,
+  tracker: InboxTracker,
+): Promise<void> {
+  const work: { root: string; task: string; spacedock: string }[] = [];
+  for (const s of listSpacedocks({ fleetHome: o.fleetHome })) {
+    let tasks: string[];
+    try {
+      tasks = inboxTasks(s.path);
+    } catch {
+      continue;
+    }
+    for (const task of tasks) {
+      try {
+        const open = inboxView(s.path, task).some(
+          (m) => m.state === "accepted" || m.state === "delivered",
+        );
+        if (open) {
+          let name = s.name;
+          try {
+            name = spacedockNameOf(
+              loadCharter(s.path).charter,
+              s.path,
+              process.platform as Platform,
+            );
+          } catch {
+            // the registered name stands
+          }
+          work.push({ root: s.path, task, spacedock: name });
+        }
+      } catch (e) {
+        o.log?.(
+          `inbox ${s.name}/${task}: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      }
+    }
+  }
+  if (work.length === 0 || o.connect === null) return;
+  let session: Awaited<ReturnType<typeof connectHc>> | undefined;
+  try {
+    session = await connectHc({ timeoutMs: 5000, ...o.connect });
+    const client = createHcClient(session);
+    await client.hello();
+    const ops = createTerminalOps(client);
+    for (const w of work) {
+      const { terminals } = await client.call("terminal.list", {
+        labels: {
+          [LABEL_TASK]: w.task,
+          [LABEL_SPACEDOCK]: w.spacedock,
+          [LABEL_ROLE]: "commander",
+        },
+      });
+      const agent = terminals.find((t) => t.state !== "finished");
+      const r = await inboxPass(
+        w.root,
+        w.task,
+        agent,
+        async (address, text, guard) => {
+          await ops.send(address, text, guard ? { if: "idle" } : {});
+        },
+        tracker,
+      );
+      for (const n of r.delivered)
+        o.log?.(`${w.spacedock}/${w.task}: delivered message ${n}`);
+      for (const n of r.completed)
+        o.log?.(`${w.spacedock}/${w.task}: completed message ${n}`);
+    }
+  } catch (e) {
+    o.log?.(`inbox: ${e instanceof Error ? e.message : String(e)}; will retry`);
+  } finally {
+    session?.close();
+  }
+}
 
 /** One screen scan for wedged Commanders; a core that cannot be reached is tried next time. */
 async function scanScreens(
@@ -489,13 +629,44 @@ async function scanScreens(
     session = await connectHc({ timeoutMs: 5000, ...o.connect });
     const client = createHcClient(session);
     await client.hello();
+    const fleetHome = o.fleetHome ?? getFleetHome();
     const woken = await scanStale(client, tracker, wakes, {
       staleMs: o.staleMs ?? DEFAULT_STALE_MS,
       closed: (dock, task) => taskIsDone(dock, task, homeOpt(o)),
+      held: (addr) => isCommanderQuotaHeld(fleetHome, addr) !== undefined,
     });
     if (woken.length > 0) o.log?.(`stale Commander(s): ${woken.join(", ")}`);
   } catch (e) {
     o.log?.(`screen scan: ${e instanceof Error ? e.message : String(e)}`);
+  } finally {
+    session?.close();
+  }
+}
+
+/** One quota-continue pass: hold Commanders showing usage-limit text and resume them at reset. */
+async function quotaPass(o: WatchOptions): Promise<void> {
+  if (o.connect === null) return;
+  let session: Awaited<ReturnType<typeof connectHc>> | undefined;
+  try {
+    session = await connectHc({ timeoutMs: 5000, ...o.connect });
+    const client = createHcClient(session);
+    await client.hello();
+    const r = await quotaContinuePass(client, {
+      fleetHome: o.fleetHome,
+      closed: (dock, task) => taskIsDone(dock, task, homeOpt(o)),
+      checkBudgetResets: false,
+      log: o.log,
+    });
+    for (const h of r.held)
+      o.log?.(
+        `quota hold: ${h.task ?? h.terminal} (${h.ship_class}) resets ${h.resets_at}`,
+      );
+    for (const x of r.resumed)
+      o.log?.(
+        `quota resumed: ${x.task ?? x.terminal} (${x.reason}${x.messaged ? "" : ", already messaged"})`,
+      );
+  } catch (e) {
+    o.log?.(`quota check: ${e instanceof Error ? e.message : String(e)}`);
   } finally {
     session?.close();
   }
@@ -522,6 +693,54 @@ async function rosterPass(o: WatchOptions): Promise<void> {
   } finally {
     session?.close();
   }
+}
+
+/** The terminals the core shows; none when there is no core to reach. */
+async function coreTerminals(o: WatchOptions): Promise<readonly Terminal[]> {
+  if (o.sweepTerminals !== undefined) return o.sweepTerminals();
+  if (o.connect === null) return [];
+  let session: Awaited<ReturnType<typeof connectHc>> | undefined;
+  try {
+    session = await connectHc({ timeoutMs: 5000, ...o.connect });
+    const client = createHcClient(session);
+    await client.hello();
+    return (await client.call("terminal.list", {})).terminals;
+  } finally {
+    session?.close();
+  }
+}
+
+/**
+ * One timed sweep (task P15.SS1.SH1.T1): wakes the First Mate only when what it watches changed since its last wake.
+ * A core that cannot be reached skips the sweep (Commander states unknown) rather than reporting them all gone.
+ */
+async function sweepOnce(
+  wakes: ReturnType<typeof wakeQueuePaths>,
+  everyMs: number,
+  o: WatchOptions,
+): Promise<void> {
+  let terminals: readonly Terminal[];
+  try {
+    terminals = await coreTerminals(o);
+  } catch (e) {
+    o.log?.(
+      `sweep: the core did not answer (${e instanceof Error ? e.message : String(e)}); trying at the next sweep`,
+    );
+    return;
+  }
+  const r = await sweepPass({
+    fleetHome: o.fleetHome ?? getFleetHome(),
+    spacedocks: listSpacedocks({ fleetHome: o.fleetHome }),
+    terminals,
+    wakes,
+    everyMinutes: everyMs / 60_000,
+    log: o.log,
+  });
+  o.log?.(
+    r.woke
+      ? `sweep: woke the First Mate (${r.change})`
+      : `sweep: nothing changed; skipped (${r.skipped} skipped in all)`,
+  );
 }
 
 /** One supervisor pass (auto-restart, task/ready/unblocked nudges, stuck check, leases). */
@@ -639,6 +858,14 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastSupervisor = Date.now() - supEvery + supDelay;
   let lastNudgePoll = 0;
   let lastChatPoll = 0;
+  // The timed sweep (task P15.SS1.SH1.T1): the first runs one interval after start; the interval comes from the
+  // fleet settings, read again each minute, unless `sweepMs` sets it.
+  const sweepHome = o.fleetHome ?? getFleetHome();
+  let sweepEvery: number | null =
+    o.sweepMs === undefined ? sweepEveryMs(sweepHome) : o.sweepMs;
+  let lastSweepSettings = Date.now();
+  let lastSweep = Date.now();
+  let sweepBaselined = false;
   let lastVerify = 0;
   let lastMonitor = 0;
   let lastClones = 0;
@@ -655,9 +882,12 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastMemory = 0;
   let memoryRun: Promise<void> | undefined;
   let lastBudgetCheck = 0;
+  let lastQuotaCheck = 0;
   let lastUnblock = 0;
   let unblocking: Promise<void> | undefined;
   let lastAnswers = 0;
+  let lastInbox = 0;
+  const inboxTracker = newInboxTracker();
   const answersSeen: AnswerSeen = new Map();
   let lastKernel = 0;
   // The first probe is one interval after start, so a short run never starts one.
@@ -706,6 +936,14 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
         lastScan = Date.now();
         await scanScreens(wakes, tracker, o);
       }
+      // Usage-limit screen detection and resume at reset (task P15.SS4.SH1.T1).
+      if (
+        o.quotaCheckMs !== null &&
+        Date.now() - lastQuotaCheck >= (o.quotaCheckMs ?? DEFAULT_QUOTA_SCAN_MS)
+      ) {
+        lastQuotaCheck = Date.now();
+        await quotaPass(o);
+      }
       // An answer the owner gave on the Decisions page, in any project and on any machine, wakes the First Mate
       // like a done report (task P10.SS1.SH1.T129): queued here, delivered just below. Automatic answers do not.
       if (
@@ -724,9 +962,46 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
           o.log?.(`answers: ${e instanceof Error ? e.message : String(e)}`);
         }
       }
+      if (
+        o.inboxMs !== null &&
+        Date.now() - lastInbox >= (o.inboxMs ?? INBOX_EVERY_MS)
+      ) {
+        lastInbox = Date.now();
+        await inboxDeliverPass(o, inboxTracker);
+      }
       if (Date.now() - lastDeliver >= 1000) {
         lastDeliver = Date.now();
         await deliverQueued(wakes, o, wakeIdle);
+      }
+      // The change check (task P15.SS1.SH1.T1). A fleet home with no baseline takes one silently on the first pass,
+      // so a first start tells no backlog; then every sweep interval wakes the First Mate only on a change.
+      if (o.sweepMs === undefined && Date.now() - lastSweepSettings >= 60_000) {
+        lastSweepSettings = Date.now();
+        sweepEvery = sweepEveryMs(sweepHome);
+      }
+      if (sweepEvery !== null && !sweepBaselined) {
+        sweepBaselined = true;
+        try {
+          const terminals = await coreTerminals(o);
+          ensureBaseline(sweepHome, () =>
+            watchedState(
+              listSpacedocks({ fleetHome: o.fleetHome }),
+              terminals,
+              wakes,
+            ),
+          );
+        } catch (e) {
+          // No core yet: the first sweep compares against the baseline on file, or wakes once without one.
+          o.log?.(
+            `sweep baseline: ${e instanceof Error ? e.message : String(e)}`,
+          );
+        }
+      }
+      if (sweepEvery !== null && Date.now() - lastSweep >= sweepEvery) {
+        lastSweep = Date.now();
+        await sweepOnce(wakes, sweepEvery, o).catch((e) =>
+          o.log?.(`sweep: ${e instanceof Error ? e.message : String(e)}`),
+        );
       }
       // Supervisor rules moved from the screens' timers (plan task 80): automatic restart,
       // task/ready/unblocked nudges, quiet-working stuck check, owner task-change nudges

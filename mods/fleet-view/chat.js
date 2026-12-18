@@ -43,6 +43,36 @@ export const adminTeamLine = (e) => e?.type === "message" && e.from === "ty" && 
 // `row`: beside other parts in a row, where it takes the room they leave; in a column it takes the column's width.
 export const wrapText = (row = true) => (row ? div().flex_1() : div()).w_full().min_w(0).whitespace_normal();
 
+// Task P10.SS1.SH1.T133 (the owner, 18 Dec): "i only want to seee reports from first mate or director in the chat box
+// not every subagent". The main chat lists only lines from or to the First Mate or the Director (and the owner's own
+// team lines, which the First Mate answers); every other agent's lines are in that agent's own box, opened from its
+// icon in the side strip, which stays on screen while the chat is open or full width.
+export const DIRECTOR = "director";
+// The names of the main chat's voices: the First Mate, the Director, and any roster agent marked as a First Mate.
+export function mainVoices(project) {
+  const out = new Set([FIRST_MATE, DIRECTOR]);
+  for (const a of project?.agents ?? []) if (a?.firstMate || a?.role === FIRST_MATE || a?.role === DIRECTOR) out.add(a.name);
+  return out;
+}
+// A line the main chat lists.
+export const mainLine = (e, voices) => voices.has(e?.from) || voices.has(e?.to) || adminTeamLine(e);
+// Who gets an icon in the side strip: the project's agents and anyone else who wrote or was written to in its
+// conversation (a watcher's post to the owner too), never the owner, the team or a main-chat voice. The roster comes
+// first, then the others with the latest line first (a project's ledger holds every Commander that ever reported).
+export function sideAgents(project, events) {
+  const voices = mainVoices(project);
+  const skip = (n) => !n || n === "ty" || n === "all" || voices.has(n);
+  const out = [];
+  const add = (n) => { if (!skip(n) && !out.includes(n)) out.push(n); };
+  for (const a of project?.agents ?? []) add(a?.name);
+  const list = events ?? [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    const e = list[i];
+    if (e?.type === "message" || e?.type === "task" || e?.type === "approval") { add(e.from); add(e.to); }
+  }
+  return out;
+}
+
 const GROUP_MS = 5 * 60 * 1000;
 const SHOW = 400;
 const FULL = "mp.chatFull"; // chat covers the main column, from the right edge to the sidebar
@@ -284,6 +314,8 @@ export class Chat {
     // Agent page: its chat (while the conversation is filtered to it).
     const ctx = agentCtxOf();
     if (!ms.length && ctx && this.filter === ctx && !this.pair && p.agents.some((a) => a.name === ctx)) return ctx;
+    // An agent's own box (its side-strip icon, task P10.SS1.SH1.T133): a line written there goes to that agent.
+    if (!ms.length && this.filter && !this.pair && !mainVoices(p).has(this.filter) && p.agents.some((a) => a.name === this.filter)) return this.filter;
     return "all"; // several @: a team message they answer
   }
   // One quiet line under the composer: where the draft goes and who answers.
@@ -405,7 +437,13 @@ export class Chat {
     if (this.pair) { const [a, b] = this.pair; list = list.filter((e) => (e.from === a && e.to === b) || (e.from === b && e.to === a)); }
     // A line the Fleet Admiral wrote to the whole team was written to this agent too, and its answers are listed:
     // it stays (task P4.SS1.SH1.T15: filtered to first-mate, the owner saw its replies and never his own lines).
-    else if (this.filter) list = list.filter((e) => e.from === this.filter || e.to === this.filter || adminTeamLine(e));
+    // In another agent's own box only the answerer of the team keeps them (task P10.SS1.SH1.T133).
+    else if (this.filter) {
+      const f = this.filter, answers = f === (leadOf(this.project) ?? FIRST_MATE) || mainVoices(this.project).has(f);
+      list = list.filter((e) => e.from === f || e.to === f || (answers && adminTeamLine(e)));
+    }
+    // The main chat: the First Mate and the Director only (task P10.SS1.SH1.T133); a loose agent's chat is its own.
+    else if (this.project && !this.project.loose) { const voices = mainVoices(this.project); list = list.filter((e) => mainLine(e, voices)); }
     return list.slice(-SHOW);
   }
 
@@ -843,12 +881,39 @@ export class Chat {
         .when(this.unread > 0, (el) => el.child(h_flex().absolute().right(-6).top(-6).h(16).min_w(16).px(4).rounded(T.r.panel).bg(t.accent).items_center().justify_center()
           .text_size(T.text.micro).font_semibold().text_color(t.accent_foreground).child(String(Math.min(99, this.unread))))))
       .child(div().w(24).h(1).bg(t.border))
-      .children((p?.agents ?? []).map((a) => div().id(`mp-cr-${a.name}`).cursor_pointer().tooltip(a.name)
-        .on_click((_e, cx) => { if (!p.loose) this.pick(a.name); this.unread = 0; rememberLayout("right", "open"); togglePanel(RIGHT, cx); })
-        .child(agentAvatar(t, a.name, liveAgent(p, a.name), 24))))
+      .children((p ? (p.loose ? p.agents.map((a) => a.name) : sideAgents(p, this.events)) : []).map((name) => div().id(`mp-cr-${name}`).cursor_pointer().tooltip(name)
+        .on_click((_e, cx) => { if (!p.loose) this.openBox(name); this.unread = 0; rememberLayout("right", "open"); togglePanel(RIGHT, cx); })
+        .child(agentAvatar(t, name, liveAgent(p, name), 24))))
       .children(projects.map((x) => div().id(`mp-cr-p-${x.slug}`).cursor_pointer().tooltip(`Open ${x.name}`)
         .on_click(() => { selectProject(x.slug, "overview"); showCenter("mp-view"); })
         .child(tile(x.name, { kind: "project", size: 24, color: x.color, radius: 6 }))));
+  }
+
+  // Opens one box: an agent's own (its name) or the main chat (null), leaving a First Mate conversation.
+  openBox(name) {
+    if (this.fmTo) this.leaveFirstMate();
+    this.pick(name ?? null);
+    this.selMsg = null;
+    this.hoverMsg = null;
+    try { this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1)); } catch {}
+  }
+  // The side strip of the open (or full-width) chat (task P10.SS1.SH1.T133: the owner saw "no icons just the chat
+  // window" once it was expanded; the avatars were drawn by the collapsed rail only). The top icon is the main chat
+  // (First Mate and Director), then one icon per other agent; the lit one is the box on show.
+  agentStrip(t) {
+    const p = this.project;
+    const names = sideAgents(p, this.events);
+    const on = this.fmTo || this.pair ? undefined : this.filter ?? null;
+    const ring = (lit, el) => el.p(2).rounded_full().border_2().border_color(lit ? t.accent : clear);
+    const entry = (id, tip, lit, name, face) => div().id(id).flex_none().cursor_pointer().tooltip(tip)
+      .on_click((_e, cx) => { this.openBox(name); cx.notify(); })
+      .child(ring(lit, div().child(face)));
+    return v_flex().id("mp-chat-side").flex_none().w(52).h_full().items_center().pt(12).gap(8).border_l_1().border_color(t.border)
+      .child(entry("mp-cs-main", "First Mate and Director: the main chat", on === null, null,
+        h_flex().size(24).rounded_full().bg(t.raised).items_center().justify_center().child(iconEl("messages", on === null ? t.accent : t.muted, 13))))
+      .child(div().flex_none().w(24).h(1).bg(t.border))
+      .child(scrollY("mp-chat-side-scroll", v_flex().id("mp-chat-side-list").flex_1().min_h(0).w_full().items_center().gap(8).pb(12)
+        .children(names.map((name) => entry(`mp-cs-${name}`, `${name}: its own messages`, on === name, name, agentAvatar(t, name, liveAgent(p, name), 24))))));
   }
 
   render(cx) {
@@ -974,12 +1039,20 @@ export class Chat {
       .child(div().h(40).px(2).pt(13).text_size(T.text.sm).font_medium().text_color(this.tab === k ? t.foreground : t.muted).child(label))
       .child(div().h(2).rounded_full().bg(this.tab === k ? t.accent : clear));
 
-    return v_flex().id("mp-chat").size_full().bg(t.surface).rounded(T.r.dialog).border_1().border_color(t.border).overflow_hidden().text_color(t.foreground)
+    // The side strip stays beside the conversation, open or full width (task P10.SS1.SH1.T133).
+    const strip = Boolean(p) && !p.loose;
+    return h_flex().id("mp-chat").size_full().bg(t.surface).rounded(T.r.dialog).border_1().border_color(t.border).overflow_hidden().text_color(t.foreground)
       .on_size_change((size, cx) => { measure("chat")(size); if (Math.abs((this.w ?? 0) - size.width) > 6) { this.w = size.width; cx.notify(); } })
       // A click anywhere in the panel makes "chat" the last keyboard zone (an overlay closing gives it back).
       .on_mouse_down("left", () => { globalThis.__fvZone = "chat"; })
       // Files dropped anywhere on the chat are attached to the next message (task P4.SS1.SH1.T21).
       .on_drop((ev, cx) => this.attachPaths(cx, ev?.paths))
+      .child(this.conversationBody(t, cx, { p, full, read, list, at, fLabel, pill }))
+      .when(strip, (el) => el.child(this.agentStrip(t)));
+  }
+  // The conversation: header, messages and composer (the side strip is beside it).
+  conversationBody(t, cx, { p, full, read, list, at, fLabel, pill }) {
+    return v_flex().id("mp-chat-body").flex_1().min_w(0).h_full()
       // One simple header: collapse, full width, "Chat", the project.
       .child(h_flex().flex_none().px(12).pt(12).pb(12).gap(8).items_center().border_b_1().border_color(t.border)
         .child(iconButton(t, "mp-chat-collapse", "chevron-right", (_e, cx) => this.collapse(cx), "Collapse panel"))

@@ -3,6 +3,11 @@
 // second Sector (backup). The logic is in src/memory-remote.ts and src/memory-backup.ts; this
 // file is the command line, the real wiring to herdr-core and the periodic tick the watcher runs.
 import { closeAgent } from "./adapters.ts";
+import {
+  flushHindsightQueue,
+  isHindsightEnabled,
+  readHindsightQueue,
+} from "./hindsight.ts";
 import { createHcClient, HcError } from "./herdr/client.ts";
 import {
   type ConnectOptions,
@@ -257,6 +262,14 @@ export async function memoryTick(
     });
     if (r !== undefined && r.sent.length > 0)
       log(`memory queue: sent ${r.sent.length}, ${r.waiting} waiting`);
+  }
+  if (isHindsightEnabled(o) && readHindsightQueue(o).length > 0) {
+    const r = await flushHindsightQueue(o).catch((e) => {
+      log(`hindsight queue: ${e instanceof Error ? e.message : String(e)}`);
+      return undefined;
+    });
+    if (r !== undefined && r.sent.length > 0)
+      log(`hindsight queue: sent ${r.sent.length}, ${r.waiting} waiting`);
   }
   if (isDesignatedHere(o) && backupDue(o)) {
     try {
