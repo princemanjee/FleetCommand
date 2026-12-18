@@ -8,6 +8,7 @@ import {
   sameFolder,
 } from "../src/clones.ts";
 import { buildIco, readInsigniaPngs } from "../src/insignia.ts";
+import { cleanCopyAllowed } from "../src/land-update-guard.ts";
 import { FLEETCTL_IDENTIFIER, signFleetctl } from "../src/mac-signing.ts";
 import { artifactFor, buildArgs, buildLabel } from "./release-targets.ts";
 
@@ -18,7 +19,9 @@ import { artifactFor, buildArgs, buildLabel } from "./release-targets.ts";
 // `fleetctl upgrade`, which replaces the installed fleetctl and the installed FleetView mod.
 const cwd = process.cwd();
 const registered = registeredCopyElsewhere(cwd);
-if (registered !== null) {
+// T142: a landing updates from a clean copy on main (FLEETCTL_CLEAN_COPY=1) when the registered
+// checkout is on another branch or has uncommitted work; only such a copy passes.
+if (registered !== null && !cleanCopyAllowed(mainCheckoutOf(cwd) ?? cwd)) {
   const main = mainCheckoutOf(cwd) ?? cwd;
   const home = homeElsewhere(registered.path, registered.name);
   const isHome = home !== null && sameFolder(home, main);
