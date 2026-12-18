@@ -86,7 +86,7 @@ const shot = (name: string) => {
   const r = run(["shot", f]);
   say(`frame: ${f} ${r.status === 0 ? "" : r.stderr}`);
 };
-const desk = `fc-proof-t91-${process.pid}`;
+const desk = `fc-proof-t133-${process.pid}`;
 let pid: number | undefined;
 let kid: ReturnType<typeof spawn> | undefined;
 try {
