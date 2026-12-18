@@ -19,6 +19,7 @@ import {
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
 import { vmView, machinesOverview, msInput } from "./vmview.js";
+import { loadSecretRequests } from "./secretrequests.js";
 import { secretsView, settingsView, runSecretCommand, takeSecretCommand } from "./secrets.js";
 import { hideAll as hideShownSecrets } from "./secretreveal.js";
 import { clipboardView, loadClips, changeClips, rememberCx } from "./clipboard.js";
@@ -87,6 +88,7 @@ export class Workspace {
     this.machines = [];
     this.secrets = [];
     this.uses = [];
+    this.requests = [];
     this.projects = [];
     this.taskMode = "kanban";
     this.taskFilter = null;
@@ -156,6 +158,7 @@ export class Workspace {
         this.loadUsage(cx, false);
       }
       if (v.kind !== "project") { this.secrets = await loadSecrets(); this.uses = await loadSecretUses(); }
+      if (v.kind === "secrets") this.requests = await loadSecretRequests();
       if (v.kind === "clipboard") this.clips = (await loadClips()).items;
       if (v.kind === "artifacts") await loadArtifacts();
       if (v.kind === "decisions") await loadDecisions();
