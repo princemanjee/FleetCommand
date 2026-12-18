@@ -29,6 +29,7 @@ import {
   readPlan,
 } from "../src/plan-store.ts";
 import {
+  claimPending,
   formatWakeMessage,
   listPending,
   type WakeEntry,
@@ -226,6 +227,57 @@ describe("the owner's answer", () => {
     expect(isOwnerAnswer(OWNER, "first-mate")).toBe(false);
     expect(isOwnerAnswer(OWNER, "fleet-admiral")).toBe(true);
     expect(isOwnerAnswer(OWNER)).toBe(true);
+  });
+
+  // Task P10.SS1.SH1.T138: on 18 Dec four answers, already acted on, came back in at least four wakes. An answer is
+  // told once, however the queue is replayed: cleared, the project named differently, or a second pass after delivery.
+  test("a replayed queue tells an answer once: delivered, cleared or renamed, it never comes back", async () => {
+    const { root, fleetHome } = setup();
+    const id = hold(root);
+    const dock = [{ name: "cloudroom", path: root }];
+    answerWakePass(fleetHome, dock, {
+      now: () => new Date("2026-12-18T13:00:00.000Z"),
+    });
+    await answered(root, id, OWNER);
+    expect(answerWakePass(fleetHome, dock).length).toBe(1);
+    // The First Mate is woken with it: the wake leaves the queue for sent/.
+    const paths = wakeQueuePaths(fleetHome);
+    expect(claimPending(paths).length).toBe(1);
+    expect(answerWakePass(fleetHome, dock)).toEqual([]);
+    // The sent record is lost (queue cleared), and the pass starts cold (nothing seen): still not told again.
+    rmSync(paths.dir, { recursive: true, force: true });
+    expect(answerWakePass(fleetHome, dock, { seen: new Map() })).toEqual([]);
+    // The same project under another name: the wake's own file name would differ, the answer is the same one.
+    expect(
+      answerWakePass(fleetHome, [{ name: "FleetCommand", path: root }], {
+        seen: new Map(),
+      }),
+    ).toEqual([]);
+    expect(pending(fleetHome)).toEqual([]);
+    // A new answer is still told.
+    const id2 = hold(root);
+    await answered(root, id2, OWNER);
+    expect(answerWakePass(fleetHome, dock).map((w) => w.id)).toEqual([
+      `answer-cloudroom-${id2}`,
+    ]);
+  });
+
+  test("an answer the First Mate gave itself is never told, on any later pass", async () => {
+    const { root, fleetHome } = setup();
+    const id = hold(root);
+    const dock = [{ name: "cloudroom", path: root }];
+    answerWakePass(fleetHome, dock, {
+      now: () => new Date("2026-12-18T13:00:00.000Z"),
+    });
+    await answerHold(root, {
+      id,
+      option: "1",
+      words: "The first five",
+      by: "first-mate",
+    });
+    for (let i = 0; i < 3; i++)
+      expect(answerWakePass(fleetHome, dock, { seen: new Map() })).toEqual([]);
+    expect(pending(fleetHome)).toEqual([]);
   });
 
   test("answers made before the first pass ever are not told (no flood on the first start)", async () => {
