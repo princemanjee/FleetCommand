@@ -98,7 +98,12 @@ describe("steering inbox, core", () => {
     expect(text.startsWith("from: supervisor\nsent: ")).toBe(true);
     expect(text.endsWith("\n\nsteer left\n")).toBe(true);
     expect(listInbox(repo, "42")).toEqual([
-      { num: 1, line: "steer left", file: r.file },
+      {
+        num: 1,
+        request: r.request,
+        line: "steer left",
+        file: r.file,
+      },
     ]);
   });
 
@@ -148,7 +153,7 @@ describe("steering inbox, core", () => {
     await sendInbox(repo, "42", "still here");
     const file = join(inboxPath(repo, "42"), "0001.msg");
     expect(listInbox(repo, "42")).toEqual([
-      { num: 1, line: "still here", file },
+      { num: 1, request: expect.any(String), line: "still here", file },
     ]);
     const r = await ackInbox(repo, "42", 1);
     expect(r.moved).toBe(true);
@@ -203,7 +208,11 @@ function standInCore(
                     (params.labels ?? {}) as Record<string, string>,
                   ).every(([k, v]) => t.labels[k] === v),
                 )
-                .map((t) => ({ ...t, state: "running" })),
+                .map((t) => ({
+                  status: { state: "idle" },
+                  ...t,
+                  state: "running",
+                })),
             };
           if (method === "terminal.send") return { started: true };
           throw new Error(`unexpected ${method}`);
@@ -294,19 +303,22 @@ describe("fleetctl inbox (command line)", () => {
     expect(r.out[0]).toStartWith("sent 0002; ");
     r = await fleetctl(repo, "list", "42");
     expect(r.code).toBe(0);
-    expect(r.out).toEqual(["0001  steer left", "0002  steer right"]);
+    expect(r.out).toEqual([
+      "0001  [accepted]  steer left",
+      "0002  [accepted]  steer right",
+    ]);
     r = await fleetctl(repo, "ack", "42", "1");
     expect(r.code).toBe(0);
     expect(r.out).toEqual(["handled 0001"]);
     r = await fleetctl(repo, "list", "42");
     expect(r.code).toBe(0);
-    expect(r.out).toEqual(["0002  steer right"]);
+    expect(r.out).toEqual(["0002  [accepted]  steer right"]);
     r = await fleetctl(repo, "ack", "42", "1");
     expect(r.code).toBe(0);
     expect(r.out).toEqual(["already handled 0001"]);
     r = await fleetctl(repo, "list", "42");
     expect(r.code).toBe(0);
-    expect(r.out).toEqual(["0002  steer right"]);
+    expect(r.out).toEqual(["0002  [accepted]  steer right"]);
   });
 
   // A repository can track files under `.fleet/` (screenshots), so its berths are checked out
@@ -334,7 +346,11 @@ describe("fleetctl inbox (command line)", () => {
       let r = await fleetctl(repo, "send", "42", "steer left");
       expect(r.code).toBe(0);
       r = await fleetctl(berth, "list", "42");
-      expect(r).toEqual({ code: 0, out: ["0001  steer left"], err: [] });
+      expect(r).toEqual({
+        code: 0,
+        out: ["0001  [accepted]  steer left"],
+        err: [],
+      });
       r = await fleetctl(berth, "ack", "42", "1");
       expect(r).toEqual({ code: 0, out: ["handled 0001"], err: [] });
       expect(
