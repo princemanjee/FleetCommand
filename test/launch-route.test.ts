@@ -713,9 +713,9 @@ describe("a Commander launched by dispatch", () => {
     expect(models.providers.starfleet.api).toBe("openai-completions");
     expect(models.providers.starfleet.apiKey).toBe(ROUTE_KEY_ENV);
     expect(models.providers.starfleet.models).toEqual([{ id: "local-coder" }]);
-    expect(readFileSync(join(dir, "extensions", "fleet-status.ts"), "utf8")).toContain(
-      "7501",
-    );
+    expect(
+      readFileSync(join(dir, "extensions", "fleet-status.ts"), "utf8"),
+    ).toContain("7501");
     // No key in any file the route wrote, and git in the Berth sees none of them.
     for (const f of ["models.json", join("extensions", "fleet-status.ts")])
       expect(readFileSync(join(dir, f), "utf8")).not.toContain("sk-");
