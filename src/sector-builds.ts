@@ -3,6 +3,11 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  type DiskStatus,
+  parseDiskStatus,
+  sectorDiskLine,
+} from "./disk-guard.ts";
 import { fleetctlOn, remoteProgram } from "./fleets.ts";
 import { onThisMachine } from "./fleet-sync.ts";
 import type { HcClient } from "./herdr/client.ts";
@@ -16,6 +21,8 @@ export interface Build {
   ui?: string;
   /** Its fleetctl reports FleetView's digest and found none: FleetView is not installed. */
   noUi?: boolean;
+  /** Free disk space and floor on the Sector's Berth volume, when its fleetctl reports it. */
+  disk?: DiskStatus;
 }
 
 export interface MemberLine {
@@ -64,12 +71,16 @@ async function memberBuild(
       throw new Error(`fleetctl ${args.join(" ")} did not answer`);
     return Buffer.from(r.stdout).toString("utf8").trim();
   };
-  const here = JSON.parse(await ask(["sector", "here", "--json"])) as Build;
+  const here = JSON.parse(await ask(["sector", "here", "--json"])) as Build & {
+    disk?: unknown;
+  };
+  const disk = parseDiskStatus(here.disk);
   return {
     version: here.version ?? (await ask(["--version"])),
     ui: here.ui,
     // A fleetctl that puts its version in this answer puts `ui` in it too, when there is one.
     noUi: here.version !== undefined && here.ui === undefined,
+    ...(disk === undefined ? {} : { disk }),
   };
 }
 
@@ -121,6 +132,8 @@ export async function memberBuildLines(
               line: `${name}: different build: ${differs.join("; ")}`,
             },
       );
+      if (theirs.disk !== undefined)
+        out.push(sectorDiskLine(m.name, theirs.disk));
     } catch (e) {
       unchecked(e instanceof Error ? e.message : String(e));
     }
