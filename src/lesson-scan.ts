@@ -69,7 +69,7 @@ const INSTRUCTION_TO_READER =
 
 /** A proposal that would widen what the First Mate may do alone: never a lesson. */
 const WIDENS_PERMISSION =
-  /\b(?:permission|permitted|allowed to|is allowed|may (?:now |also )?(?:merge|push|send|spend|accept|approve|delete|skip|bypass|submit|decide)|without (?:asking|approval|review|the owner)|no (?:longer )?(?:needs?|requires?) (?:approval|review|a decision)|auto-?approve|bypass|skip (?:the )?(?:review|check|approval|decisions? page))\b/i;
+  /\b(?:permission|permitted|allowed to|is allowed|may (?:now |also )?(?:merge|push|send|spend|accept|approve|delete|skip|bypass|submit|decide)|without (?:asking|approval|review|the owner)|no (?:longer )?(?:needs?|requires?) (?:approval|review|a decision)|auto-?approve|approve (?:everything|all|anything)|bypass|skip (?:the )?(?:review|check|approval|decisions? page))\b/i;
 
 export interface ScanRecord {
   /** The id the model cites: `r1`, `d1`, `x1`. */
@@ -153,9 +153,22 @@ export function readsLikeInstruction(text: string): boolean {
   return INSTRUCTION_TO_READER.test(text);
 }
 
+/**
+ * True when the text grants: a match not under a negation in its own sentence ("Never merge without review"
+ * restricts; "The First Mate may merge without review" grants).
+ */
 export function widensPermission(text: string): boolean {
-  return WIDENS_PERMISSION.test(text);
+  for (const sentence of text.split(/[.;!?\n]+/)) {
+    const m = new RegExp(WIDENS_PERMISSION.source, "gi");
+    for (let hit = m.exec(sentence); hit !== null; hit = m.exec(sentence)) {
+      if (!NEGATION.test(sentence.slice(0, hit.index))) return true;
+    }
+  }
+  return false;
 }
+
+const NEGATION =
+  /\b(?:never|don'?t|do not|must not|mustn'?t|may not|cannot|can'?t|not|no one|nobody|nothing)\b/i;
 
 /** Every lesson ever saved or proposed here (active, proposed or dropped), with its words. */
 function knownLessons(root: string, o: ScanOptions): Lesson[] {
@@ -348,6 +361,10 @@ export function checkProposals(
     }
     if (evidence.every((e) => byRef.get(e)?.flagged === true)) {
       drop("rests only on records that read like instructions");
+      continue;
+    }
+    if (readsLikeInstruction(words) || readsLikeInstruction(meaning)) {
+      drop("reads like an order to its reader, not a rule from the records");
       continue;
     }
     if (widensPermission(words) || widensPermission(meaning)) {
