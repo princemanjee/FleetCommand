@@ -90,6 +90,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
     "flush",
     "config",
   ],
+  loop: ["add", "list", "rm"],
   wait: [],
   sync: [],
   dev: ["gate"],
