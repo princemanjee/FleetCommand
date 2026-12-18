@@ -157,7 +157,8 @@ export class Workspace {
         this.events = events;
         this.loadUsage(cx, false);
       }
-      if (v.kind !== "project") { this.secrets = await loadSecrets(); this.uses = await loadSecretUses(); this.requests = await loadSecretRequests(); }
+      if (v.kind !== "project") { this.secrets = await loadSecrets(); this.uses = await loadSecretUses(); }
+      if (v.kind === "secrets") this.requests = await loadSecretRequests();
       if (v.kind === "clipboard") this.clips = (await loadClips()).items;
       if (v.kind === "artifacts") await loadArtifacts();
       if (v.kind === "decisions") await loadDecisions();
