@@ -232,6 +232,12 @@ export interface FleetSettings {
   sector?: string;
   /** The Sectors the merge guard needs a pass from (ADR 0003). Unset: `windows` and `macos`. */
   paired_sectors?: string[];
+  /**
+   * The owner's skills library folder (task P18.SS4.SH1.T1): dispatch copies skills named on a
+   * Task or agent card from here into the Berth's skills folder. Unset: ~/.agents/skills,
+   * ~/.claude/skills and <fleet home>/skills.
+   */
+  skills_dir?: string;
 }
 
 export function defaultFleetSettings(
@@ -339,6 +345,10 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       ...(Array.isArray(parsed.paired_sectors) &&
       parsed.paired_sectors.some(isSectorName)
         ? { paired_sectors: parsed.paired_sectors.filter(isSectorName) }
+        : {}),
+      ...(typeof parsed.skills_dir === "string" &&
+      parsed.skills_dir.trim() !== ""
+        ? { skills_dir: parsed.skills_dir }
         : {}),
     };
   } catch {
