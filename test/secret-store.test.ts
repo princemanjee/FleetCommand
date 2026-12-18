@@ -267,7 +267,7 @@ describe("fleetctl secret (command line)", () => {
     );
     expect(code).toBe(1);
     expect(out).toEqual([]);
-    expect(err).toHaveLength(10);
+    expect(err).toHaveLength(13);
     expect(await main(["secret", "nudge", "42"])).toBe(1);
     expect(await main(["secret", "set", "n"])).toBe(1);
     expect(await main(["secret", "set", "n", "v", "extra"])).toBe(1);
