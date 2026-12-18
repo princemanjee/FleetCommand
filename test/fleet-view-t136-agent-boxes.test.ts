@@ -235,9 +235,13 @@ describe("each side-strip icon says whose it is (P10.SS1.SH1.T136)", () => {
 
   it("a short label and a hover text with the name and Task", () => {
     const events = lib.mapLedgerEvents(LEDGER);
-    expect(chatMod.shortLabel(PROJECT, events, A)).toBe("P16·T1");
-    expect(chatMod.shortLabel(PROJECT, events, B)).toBe("P15·T1");
-    expect(chatMod.shortLabel(PROJECT, events, "watcher")).toBe("watcher");
+    expect(chatMod.shortLabel(PROJECT, events, A)).toEqual(["P16.1.1", "T1"]);
+    expect(chatMod.shortLabel(PROJECT, events, B)).toEqual(["P15.2.1", "T1"]);
+    // Two Commanders of one project with the same Task number in other sectors have different labels.
+    expect(
+      chatMod.shortLabel(PROJECT, events, "cmd-p15.ss3.sh1.t1"),
+    ).not.toEqual(chatMod.shortLabel(PROJECT, events, B));
+    expect(chatMod.shortLabel(PROJECT, events, "watcher")).toEqual(["watcher"]);
     expect(chatMod.agentTip(PROJECT, events, A)).toBe(
       `${A} (Task P16.SS1.SH1.T1)`,
     );
@@ -249,7 +253,7 @@ describe("each side-strip icon says whose it is (P10.SS1.SH1.T136)", () => {
       const strip = chatWith().agentStrip(T);
       const kids = opsOf(strip, "child");
       expect(kids).toEqual(
-        expect.arrayContaining(["P16·T1", "P15·T1", "P1·T2"]),
+        expect.arrayContaining(["P16.1.1", "P15.2.1", "P1.1.1", "T1", "T2"]),
       );
       expect(opsOf(strip, "tooltip")).toEqual(
         expect.arrayContaining([
@@ -269,7 +273,7 @@ describe("each side-strip icon says whose it is (P10.SS1.SH1.T136)", () => {
     try {
       const rail = chatWith().rail(T);
       expect(opsOf(rail, "child")).toEqual(
-        expect.arrayContaining(["P16·T1", "P15·T1"]),
+        expect.arrayContaining(["P16.1.1", "P15.2.1", "T1"]),
       );
     } finally {
       setRecordElements(false);

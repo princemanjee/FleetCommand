@@ -104,14 +104,17 @@ export function inboxLines(rows, task, to) {
     text: m.line, task, num: m.num, state: m.state ?? null,
   }));
 }
-// The short label under an agent's icon: a Commander's Task id cut to its project and Task (`P16·T1`), else the
+// The short label under an agent's icon, two lines that fit the strip: a Commander's Task id as its project,
+// sector and ship numbers, then its Task (`P15.2.1` over `T1`; P15.SS2.SH1.T1 and P15.SS3.SH1.T1 differ), else the
 // first letters of its name.
 export function shortLabel(project, events, name) {
   const task = boxTask(project, events, name);
-  const m = task ? /^(P\d+)\..*\.(T\d+)$/i.exec(task) : null;
-  if (m) return `${m[1].toUpperCase()}·${m[2].toUpperCase()}`;
-  return String(name ?? "").slice(0, 7);
+  const m = task ? /^P(\d+)\.SS(\d+)\.SH(\d+)\.T(\d+)$/i.exec(task) : null;
+  if (m) return [`P${m[1]}.${m[2]}.${m[3]}`, `T${m[4]}`];
+  return [String(name ?? "").slice(0, 7)];
 }
+const labelLines = (t, lit, lines, id) => v_flex().id(id).items_center()
+  .children(lines.map((l, i) => div().id(`${id}-${i}`).max_w(56).truncate().text_size(T.text.xs).text_color(lit ? t.accent : t.muted).child(l)));
 // The hover text of an agent's icon: its name, and its Task when it has one.
 export function agentTip(project, events, name) {
   const task = boxTask(project, events, name);
@@ -988,7 +991,7 @@ export class Chat {
       .children((p ? (p.loose ? p.agents.map((a) => a.name) : sideAgents(p, this.events)) : []).map((name) => div().id(`mp-cr-${name}`).cursor_pointer().tooltip(p.loose ? name : agentTip(p, this.events, name))
         .on_click((_e, cx) => { if (!p.loose) this.openBox(name); this.unread = 0; rememberLayout("right", "open"); togglePanel(RIGHT, cx); })
         .child(v_flex().items_center().gap(2).child(agentAvatar(t, name, liveAgent(p, name), 24))
-          .when(!p.loose, (el) => el.child(div().max_w(52).truncate().text_size(T.text.xs).text_color(t.muted).child(shortLabel(p, this.events, name)))))))
+          .when(!p.loose, (el) => el.child(labelLines(t, false, shortLabel(p, this.events, name), `mp-cr-label-${name}`))))))
       .children(projects.map((x) => div().id(`mp-cr-p-${x.slug}`).cursor_pointer().tooltip(`Open ${x.name}`)
         .on_click(() => { selectProject(x.slug, "overview"); showCenter("mp-view"); })
         .child(tile(x.name, { kind: "project", size: 24, color: x.color, radius: 6 }))));
@@ -1013,7 +1016,7 @@ export class Chat {
     const entry = (id, tip, lit, name, face) => div().id(id).flex_none().cursor_pointer().tooltip(tip)
       .on_click((_e, cx) => { this.openBox(name); cx.notify(); })
       .child(ring(lit, div().child(face)));
-    return v_flex().id("mp-chat-side").flex_none().w(52).h_full().items_center().pt(12).gap(8).border_l_1().border_color(t.border)
+    return v_flex().id("mp-chat-side").flex_none().w(60).h_full().items_center().pt(12).gap(8).border_l_1().border_color(t.border)
       .child(entry("mp-cs-main", "First Mate and Director: the main chat", on === null, null,
         h_flex().size(24).rounded_full().bg(t.raised).items_center().justify_center().child(iconEl("messages", on === null ? t.accent : t.muted, 13))))
       .child(div().flex_none().w(24).h(1).bg(t.border))
@@ -1022,7 +1025,7 @@ export class Chat {
         // Task on hover, and a short label under it.
         .children(names.map((name) => entry(`mp-cs-${name}`, `${agentTip(p, this.events, name)}: its own messages`, on === name, name,
           v_flex().items_center().gap(2).child(agentAvatar(t, name, liveAgent(p, name), 24))
-            .child(div().id(`mp-cs-label-${name}`).max_w(48).truncate().text_size(T.text.xs).text_color(on === name ? t.accent : t.muted).child(shortLabel(p, this.events, name))))))));
+            .child(labelLines(t, on === name, shortLabel(p, this.events, name), `mp-cs-label-${name}`)))))));
   }
 
   render(cx) {
