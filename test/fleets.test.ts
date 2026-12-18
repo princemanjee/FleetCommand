@@ -124,10 +124,13 @@ describe("fleetctl fleet ls", () => {
       reachable: true,
       compatible: true,
     });
+    // Task P10.SS1.SH1.T131: another release of the same major is commanded, and marked degraded for being behind.
     expect(listing.fleets[2]).toMatchObject({
       version: "0.0.1",
-      compatible: false,
+      compatible: true,
+      differs: true,
     });
+    expect(listing.fleets[2].degraded).toContain("behind");
     expect(listing.unreachable.map((u: { name: string }) => u.name)).toEqual([
       "bare",
       "asleep",
@@ -157,11 +160,11 @@ describe("fleetctl fleet ls", () => {
     });
   });
 
-  test("plain output says which fleet is not commanded", async () => {
-    const c = core([{ name: "old-box", version: "0.0.1" }]);
+  test("plain output says which fleet is not commanded (a protocol break only)", async () => {
+    const c = core([{ name: "new-box", version: "1.0.0" }]);
     const cap = capture();
     await runFleetCommand(["ls"], { ...cap.opts, connect: c.connect });
-    expect(cap.out.join("\n")).toContain("version differs");
+    expect(cap.out.join("\n")).toContain("protocol break: not commanded");
   });
 
   test("bad usage exits 1", async () => {
@@ -289,8 +292,8 @@ describe("--fleet", () => {
     ).toEqual(["hq", "status"]);
   });
 
-  test("refuses a fleet whose version differs, without running the command", async () => {
-    const c = core([{ name: "old-box", version: "0.0.1" }]);
+  test("refuses a fleet with a protocol break (another major release), without running the command", async () => {
+    const c = core([{ name: "old-box", version: "1.0.0" }]);
     const cap = capture();
     expect(
       await runInFleet("old-box", ["dispatch", "t1"], {
@@ -298,7 +301,7 @@ describe("--fleet", () => {
         connect: c.connect,
       }),
     ).toBe(1);
-    expect(cap.err[0]).toContain("refusing to command");
+    expect(cap.err[0]).toContain("protocol break");
     expect(c.execs.every((e) => e.argv[1] === "--version")).toBe(true);
   });
 
@@ -434,11 +437,11 @@ describe("the screens' fleet data commands a fleet on the same release (P1.SS2.S
   // The Mac was upgraded to another build than the PC; `screen fleet` refused the PC
   // ("runs fleetctl 0.1.0 (2fc6c4f …), this is 0.1.0 (e8b0c4c …)") while `--fleet` commanded it,
   // so the window listed none of the PC's spacedocks.
-  test("another build of the same release answers; another release is refused", async () => {
+  test("another build of the same release answers; only a protocol break is refused (T131)", async () => {
     const release = V.split(" ")[0] as string;
     const c = core([
       { name: "pc", version: `${release} (abc1234 2026-11-20)`, stdout: "[]" },
-      { name: "old", version: "0.0.1", stdout: "[]" },
+      { name: "old", version: "1.0.0", stdout: "[]" },
     ]);
     const remote = hcRemote({ connect: c.connect, version: V });
     try {
@@ -447,7 +450,7 @@ describe("the screens' fleet data commands a fleet on the same release (P1.SS2.S
       expect(ok.stdout).toBe("[]");
       const old = await remote.run("old", ["spacedock", "ls", "--json"]);
       expect(old.code).toBe(1);
-      expect(old.stderr).toContain("refusing to command");
+      expect(old.stderr).toContain("protocol break");
     } finally {
       remote.close();
     }

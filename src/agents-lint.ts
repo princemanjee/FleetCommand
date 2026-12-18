@@ -107,6 +107,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   mailbox: ["inbox", "ack", "view"],
   spend: [],
   waste: ["show"],
+  supervisor: ["note"],
   ask: [],
   approve: [],
   reject: [],
@@ -121,6 +122,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   colors: [],
   owner: ["wait", "set", "show"],
   sandbox: ["on", "off", "setup"],
+  guard: ["on", "off", "check", "hook"],
 };
 
 export interface LintProblem {
