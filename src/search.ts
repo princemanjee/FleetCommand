@@ -46,6 +46,8 @@ export interface SearchResult {
   hits: SearchHit[];
   /** One line per source that was skipped or failed, e.g. `Hindsight skipped: not reachable (...)`. */
   notes: string[];
+  /** The sources that were searched and answered (a remote one with no match is still listed). */
+  searched: SearchSource[];
 }
 
 export interface SearchOptions {
@@ -353,9 +355,12 @@ export async function search(
   const limit = o.limit ?? 20;
   const timeoutMs = o.remoteTimeoutMs ?? 20_000;
   const notes: string[] = [];
+  const searched = new Set<SearchSource>();
   const hits: SearchHit[] = [];
 
   if (root !== undefined) {
+    for (const s of ["plan", "decision", "report", "ledger"] as const)
+      if (want.has(s)) searched.add(s);
     if (want.has("plan") || want.has("decision")) {
       const plan = readPlanFile(root, o);
       if (plan === undefined) notes.push("plan: this project has no plan yet");
@@ -397,6 +402,7 @@ export async function search(
           "MemPalace",
         )
           .then((a) => {
+            searched.add("mempalace");
             hits.push(...memPalaceHits(a, query));
           })
           .catch((e) => {
@@ -416,6 +422,7 @@ export async function search(
       remote.push(
         inTime(run(query), timeoutMs, "Hindsight")
           .then((a) => {
+            searched.add("hindsight");
             hits.push(...hindsightHits(a.results, query));
           })
           .catch((e) => {
@@ -432,7 +439,12 @@ export async function search(
       (b.ts ?? "").localeCompare(a.ts ?? "") ||
       a.id.localeCompare(b.id),
   );
-  return { query, hits: hits.slice(0, limit), notes };
+  return {
+    query,
+    hits: hits.slice(0, limit),
+    notes,
+    searched: SEARCH_SOURCES.filter((s) => searched.has(s)),
+  };
 }
 
 /** One line per hit: `[source] id  title: text`. */

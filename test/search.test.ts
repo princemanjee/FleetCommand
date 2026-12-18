@@ -243,6 +243,7 @@ describe("fleetctl search", () => {
     });
     expect(r.hits).toHaveLength(1);
     expect(r.hits[0]).toMatchObject({ source: "hindsight", id: "lesson:L-1" });
+    expect(r.searched).toEqual(["hindsight"]);
     expect(r.notes).toEqual([]);
   });
 
@@ -257,6 +258,7 @@ describe("fleetctl search", () => {
     expect(r.hits.some((h) => h.source === "plan")).toBe(true);
     expect(r.notes.some((x) => x.startsWith("Hindsight skipped: "))).toBe(true);
     expect(r.notes.some((x) => x.startsWith("MemPalace skipped: "))).toBe(true);
+    expect(r.searched).toEqual(["plan", "report", "decision", "ledger"]);
   });
 
   test("the command prints one labelled line per hit, then the notes; --json and --source work", async () => {
@@ -483,6 +485,78 @@ describe("deep search locks", () => {
       ["task add x", true],
     ]);
     expect(r.model).toBe("claude-haiku-5-5");
+  });
+
+  test("a run whose tool server failed is an error, not an answer", () => {
+    const r = parseDeepStream(
+      [
+        {
+          type: "system",
+          subtype: "init",
+          mcp_servers: [{ name: "fleet", status: "failed" }],
+        },
+        {
+          type: "result",
+          subtype: "success",
+          is_error: false,
+          result: "Made up [P1].\nIDS: P1",
+        },
+      ].map((x) => JSON.stringify(x)),
+    );
+    expect(r.ok).toBe(false);
+    expect(r.error).toContain("did not start");
+    expect(r.ids).toEqual([]);
+  });
+
+  test("the real MCP server starts under FLEETCTL_READ_ONLY=1, runs a search and refuses a write", async () => {
+    const root = await sampleProject();
+    const msgs = [
+      { jsonrpc: "2.0", id: 1, method: "initialize", params: {} },
+      { jsonrpc: "2.0", method: "notifications/initialized" },
+      {
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: {
+          name: "fleetctl",
+          arguments: { args: ["search", "wombat", "--source", "plan"] },
+        },
+      },
+      {
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: { name: "fleetctl", arguments: { args: ["task", "add", "x"] } },
+      },
+    ];
+    const r = spawnSync(
+      process.execPath,
+      [
+        join(import.meta.dir, "..", "src", "cli.ts"),
+        "search",
+        "mcp",
+        "--root",
+        root,
+      ],
+      {
+        input: `${msgs.map((m) => JSON.stringify(m)).join("\n")}\n`,
+        encoding: "utf8",
+        env: { ...process.env, [READ_ONLY_ENV]: "1" },
+        timeout: 60_000,
+      },
+    );
+    expect(r.stderr).not.toContain("read-only session");
+    const ans = new Map(
+      r.stdout
+        .trim()
+        .split("\n")
+        .map((l) => JSON.parse(l) as { id: number; result: unknown })
+        .map((a) => [a.id, a.result] as const),
+    );
+    const text = (id: number) =>
+      (ans.get(id) as { content: { text: string }[] }).content[0]?.text ?? "";
+    expect(text(2)).toContain("[plan] P1  Wombat burrows");
+    expect(text(3)).toStartWith("refused: fleetctl task add x");
   });
 
   test("--deep prints the answer, the record ids and what it ran", async () => {

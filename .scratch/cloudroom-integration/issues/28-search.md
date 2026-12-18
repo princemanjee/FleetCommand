@@ -6,14 +6,14 @@
 
 **Blocked by:** 04 (Lessons: corrections become rules kept in Hindsight and MemPalace)
 
-**Status:** ready-for-agent
+**Status:** ready-for-review (proof: .scratch/cloudroom-integration/proof-28-search.md; a live MemPalace drawer is proven against a stand-in hub only, since no hub runs on any machine)
 
 **Spec:** .scratch/cloudroom-integration/spec.md
 
-- [ ] search finds a word in a plan title, a report, a decision and a MemPalace drawer in one list
-- [ ] Hindsight recall results appear when the service is up and are skipped with a note when down
-- [ ] --deep cannot run a writing command (test by asking it to)
-- [ ] --deep answers with record ids
+- [x] search finds a word in a plan title, a report, a decision and a MemPalace drawer in one list
+- [x] Hindsight recall results appear when the service is up and are skipped with a note when down
+- [x] --deep cannot run a writing command (test by asking it to)
+- [x] --deep answers with record ids
 - [ ] `bun run check` passes
 
 ## Work items
