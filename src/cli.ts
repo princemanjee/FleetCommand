@@ -801,11 +801,7 @@ export function main(
   if (args[0] === "topology")
     return runTopologyCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "dev") return runDevEntry(args.slice(1), { out, err });
-  if (
-    args[0] === "teardown" ||
-    args[0] === "recover" ||
-    args[0] === "resume"
-  )
+  if (args[0] === "teardown" || args[0] === "recover" || args[0] === "resume")
     return runTeardownCommand(args[0], args.slice(1), {
       out,
       err,
