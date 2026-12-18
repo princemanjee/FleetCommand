@@ -58,6 +58,7 @@ async function memberBuild(
     const r = await execOnSector(client, [program, ...args], {
       on: machine,
       timeout: 30,
+      idempotent: true,
     });
     if (r.timedOut || r.code !== 0)
       throw new Error(`fleetctl ${args.join(" ")} did not answer`);

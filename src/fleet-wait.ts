@@ -286,6 +286,7 @@ export async function remoteSnapshot(
       {
         on: sector,
         timeout: 60,
+        idempotent: true,
       },
     );
     if (r.timedOut) return { reason: "timed out" };
