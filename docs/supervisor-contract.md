@@ -89,6 +89,16 @@ Supervise with the tools, not with memory:
 - Waiting on a healthy Commander is silent. Empty checks and elapsed time are not progress for the Fleet Admiral.
 - You are woken only when something you watch changed (the change check). A Commander's `done`, `blocked`, `needs-decision` or `failed` report, a used-up shield and a Vice Admiral finding wake you at once. Besides those, the watcher sweeps every `supervisor_sweep_minutes` (the fleet setting in the fleet home's `settings.json`; unset 30, `0` off) and wakes you only when Task states, Commander states, held decisions, unacknowledged inbox messages or queued wakes changed since your last wake; the wake says what changed. A sweep with nothing new does not wake you and is recorded as `supervisor.sweep_skipped`. Do not poll in between: no wake means nothing you watch has changed.
 
+### Supervisor log
+
+Note every check, nudge, retry, hand-off and skip on a Commander with `fleetctl supervisor note <kind> <task> --why <text> [--sent <text>] [--rule <id>] [--root <path>]`, so the Fleet Admiral can audit what you did and why in the Ship's Log:
+
+- `checked`: you checked a Commander's state or work and took no other action (say what you found).
+- `nudged`: you sent a steer or nudge to a Commander (pass `--sent` with the words you sent, and `--rule` when a lesson guided it).
+- `retried`: you restarted, re-dispatched or retried a stopped or failed Commander or landing (say why).
+- `left_for_owner`: you handed a decision, blocker or unsafe choice off to the Fleet Admiral instead of acting alone (say why it needs the Fleet Admiral).
+- `skipped`: you deliberately passed over a Commander or Task during a pass (say why, such as waiting on a dependency or healthy in flight).
+
 Decisions:
 
 - You answer a Commander's decision yourself: record it with `fleetctl hold answer` on the decision its report raised (that closes the open key), and send it to the Commander with `fleetctl inbox send`.

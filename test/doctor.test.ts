@@ -581,6 +581,38 @@ describe("doctor essentials", () => {
     expect(line).not.toContain("git: ok");
   }, 30000);
 
+  test("a stray CPU finding is printed and stays information only", async () => {
+    const repo = sampleRepo();
+    commission(repo);
+    const line =
+      "sector fc-ubuntu: stray CPU with no active Task: busy-loop (pid 4242) at 100.0%";
+    const r = await doctor(
+      [repo],
+      probe({
+        strayCpu: async () => [
+          { name: "stray CPU (fc-ubuntu)", ok: false, line },
+        ],
+      }).probe,
+    );
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(line);
+  }, 30000);
+
+  test("a stray CPU check that fails says so and never fails doctor", async () => {
+    const repo = sampleRepo();
+    commission(repo);
+    const r = await doctor(
+      [repo],
+      probe({
+        strayCpu: async () => {
+          throw new Error("core went away");
+        },
+      }).probe,
+    );
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("stray CPU not checked, core went away");
+  }, 30000);
+
   test("--json carries the essentials and the rea object", async () => {
     const repo = sampleRepo();
     commission(repo);
