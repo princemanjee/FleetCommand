@@ -4,6 +4,7 @@
 // Run: bun test test/fleet-versions.test.ts
 
 import { describe, expect, test } from "bun:test";
+import type { ShipClass } from "../src/adapters.ts";
 import { main } from "../src/cli.ts";
 import {
   alignCommand,
@@ -157,15 +158,20 @@ describe("version numbers", () => {
   });
 
   test("Claude Code and Perplexity share one program, asked once", () => {
-    const p = shipPrograms();
-    expect(p.map((x) => x.program)).toEqual([
-      "claude",
-      "codex",
-      "agy",
-      "opencode",
-      "gemini",
+    // A fixed list: the real one grows as Ship Classes are added (Pi, P18).
+    const cls = (name: string, program: string) =>
+      ({ name, program }) as unknown as ShipClass;
+    const p = shipPrograms([
+      cls("claude-code", "claude"),
+      cls("codex", "codex"),
+      cls("opencode", "opencode"),
+      cls("perplexity", "claude"),
     ]);
-    expect(p[0]?.classes).toEqual(["claude-code", "perplexity"]);
+    expect(p).toEqual([
+      { program: "claude", classes: ["claude-code", "perplexity"] },
+      { program: "codex", classes: ["codex"] },
+      { program: "opencode", classes: ["opencode"] },
+    ]);
   });
 });
 
