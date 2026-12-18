@@ -6,8 +6,9 @@
 // turn, checks the dispatch recorded `ship.session`, restarts the private core (the Commander's
 // terminal is lost mid-Task), checks `fleetctl recover --json` says the Task stopped responding with
 // a ready session, runs `fleetctl resume <task> --json`, and then asks the resumed Commander for
-// the code word written backwards in capitals. The answer cannot come from the screen's copy of
-// the earlier conversation (that holds the word forwards), only from the conversation itself.
+// the code word. Only the text after the question is read: the model cannot see the screen's copy
+// of the earlier conversation, so a word it was never told in this terminal can only come from
+// the conversation it was resumed into.
 // Everything it started is torn down and the core stopped, pass or fail.
 //
 // Usage (from a source checkout): bun dev/p16-resume-proof.ts --class claude-code|codex [--model M]
@@ -55,9 +56,10 @@ const started = Date.now();
 const stamp = (): string => `+${Math.round((Date.now() - started) / 1000)}s`;
 const say = (line: string): void => console.log(`${stamp()} ${line}`);
 
-// A word the model cannot guess; asked for backwards, so the screen's copy of the brief cannot answer.
+// A word the model cannot guess.
 const word = `lantern${Math.floor(1000 + Math.random() * 9000)}`;
-const backwards = [...word].reverse().join("").toUpperCase();
+const QUESTION =
+  "What was the code word in your task? Reply with only the code word, nothing else.";
 
 const root = realpathSync(scratchDir("p16resume-"));
 const fleetHome = join(root, "fleet-home");
@@ -153,7 +155,7 @@ let address = "";
 say(
   `p16 resume proof: class ${cls.name}, model ${model}, machine ${hostname()} (${PLATFORM})`,
 );
-say(`code word ${word}; the answer wanted is ${backwards}`);
+say(`code word ${word}`);
 try {
   const hc = resolveProgram("hc", {
     platform: PLATFORM,
@@ -256,17 +258,17 @@ try {
   const turn2 = await waitTurn(address, 0, 300_000);
   say(`the resumed Commander finished the resume message (turn ${turn2})`);
 
-  await createTerminalOps(c).send(
-    address,
-    "What was the code word in your task? Reply with only the code word written backwards in capital letters, nothing else.",
-  );
+  await createTerminalOps(c).send(address, QUESTION);
   await waitTurn(address, turn2, 300_000);
   const screen2 = await createTerminalOps(c).read(address, 60);
   say(`after the question, the screen ends:\n${tail(screen2.text, 12)}`);
-  if (!screen2.text.includes(backwards))
-    throw new Error(`the answer ${backwards} is not on the screen`);
+  const at = screen2.text.lastIndexOf(QUESTION.slice(0, 40));
+  if (at < 0) throw new Error("the question is not on the screen");
+  const answer = screen2.text.slice(at + QUESTION.length);
+  if (!answer.toLowerCase().includes(word))
+    throw new Error(`the answer after the question does not hold ${word}`);
   say(
-    `the resumed Commander answered ${backwards}: it has its earlier conversation`,
+    `the resumed Commander answered ${word}, which this terminal never sent: it has its earlier conversation`,
   );
   ok = true;
 } catch (e) {
@@ -281,7 +283,15 @@ try {
     core.stop();
     say("private core stopped");
   }
-  rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+  for (let i = 0; i < 10; i++) {
+    try {
+      rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+      break;
+    } catch (e) {
+      if (i === 9) say(`could not remove ${root}: ${String(e)}`);
+      else await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
   say(`RESULT ${ok ? "PASS" : "FAIL"}`);
 }
 process.exit(ok ? 0 : 1);
