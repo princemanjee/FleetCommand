@@ -45,6 +45,7 @@ import {
   writeSecretRegistry,
   writeSecretsSync,
 } from "./secret-store.ts";
+import { runRequestVerb } from "./secret-request.ts";
 import { execOnSector, listSectors } from "./sector.ts";
 
 /** One secret as it travels: its record, and its value when this machine holds one. */
@@ -605,6 +606,8 @@ export async function runSecretCli(
       session?.close();
     }
   }
+  const reqCode = await runRequestVerb(args, opts, o);
+  if (reqCode !== undefined) return reqCode;
   const code = await runSecretCommand(args, o);
   if (
     code === 0 &&

@@ -8,6 +8,7 @@ import { TEAMS, COMMON_PROMPT, loadCustomTeams, changeCustomTeams } from "./team
 import { IMPORT_PH, IMPORT_EXAMPLE, parseMachines, pickFile, slugify } from "./vmimport.js";
 import { copyText } from "./clipboard.js";
 import { SecretWizard } from "./secretwizard.js";
+import { answerWithValue } from "./secretrequests.js";
 import { newAssimilationFields } from "./assimilationbox.js";
 import { newAssimilationArgs } from "./assimilationmodel.js";
 import { fixtureOn as assimFixtureOn, openAssimilations, loadAssimilations } from "./assimilationsview.js";
@@ -307,6 +308,10 @@ function spec(p, data) {
         { key: "user", label: "User", value: p.user ?? "" },
         { key: "password", label: "Password", type: "masked" },
       ],
+    };
+    case "secret-answer": return {
+      title: `Secret for ${p.request?.task ?? "a Berth"} · ${p.request?.name ?? ""}`, submit: "Send", icon: "key",
+      fields: [{ key: "value", label: `Value for ${p.request?.env ?? ""} (written to that Berth's .env only)`, type: "masked" }],
     };
     case "vm-password": return {
       title: `SSH Password · ${p.machine}`, submit: "Save", icon: "key",
@@ -843,6 +848,10 @@ export class Form {
       case "vm-sudo": {
         const r = await hp(["vm", "sudo", p.machine], { user: s("user") }, 60000, v.password);
         if (r.ok) toast(`Sudo saved for ${p.machine}`, `Agents: hp sudo ${p.machine} "…"`, "success");
+        return r.ok ? null : r.err;
+      }
+      case "secret-answer": {
+        const r = await answerWithValue(p.request, String(v.value ?? "").replace(/\r?\n$/, ""));
         return r.ok ? null : r.err;
       }
       case "vm-password": {
