@@ -273,7 +273,9 @@ export async function runPreviewCommand(
   const alive = d.alive ?? processAlive;
   const accepts = d.accepts ?? defaultAccepts;
   const say = (r: PreviewRecord | null, line: string) =>
-    json ? d.out(JSON.stringify(r === null ? { stopped: true, task, port } : r)) : d.out(line);
+    json
+      ? d.out(JSON.stringify(r === null ? { stopped: true, task, port } : r))
+      : d.out(line);
 
   if (stop) {
     const r = readPreview(file);
