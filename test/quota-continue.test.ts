@@ -543,9 +543,15 @@ describe("OmniRoute recovery and budget-hold recovery", () => {
     });
     const fm = {
       address: "fm1",
+      argv: [],
+      cols: 80,
+      created_ms: 0,
+      cwd: "/",
       labels: { [ROLE_LABEL]: FIRST_MATE_ROLE },
+      rows: 24,
+      screen: "exact",
       state: "live",
-      status: { state: "idle" },
+      status: { state: "idle" } as never,
     } as Terminal;
     const screens: Record<string, string> = {
       "t-ship": "You've hit your limit · resets 8pm (UTC)",
@@ -564,7 +570,12 @@ describe("OmniRoute recovery and budget-hold recovery", () => {
     const connect = async () =>
       ({
         request: (method: string, params: Record<string, unknown>) =>
-          core.client.call(method as never, params as never),
+          (
+            core.client.call as (
+              m: string,
+              p: Record<string, unknown>,
+            ) => Promise<unknown>
+          )(method, params),
         close() {},
       }) as never;
 
