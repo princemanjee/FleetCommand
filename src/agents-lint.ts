@@ -3,7 +3,7 @@
 // reference (`bin/fm-...`) is left. Standard library only; the file is found with ./paths.ts.
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { joinPath, type Platform } from "./paths.ts";
+import { type Platform, joinPath } from "./paths.ts";
 
 /**
  * Every command fleetctl has, by first word. A list is the subcommands that word takes; an

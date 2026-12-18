@@ -281,7 +281,7 @@ export function parseWaste(text: string): Omit<WasteReport, "file"> {
             hd.text
               .replace(/^\s*(incident\s+)?\d+(\.\d+)*\.?\s+/i, "")
               .replace(
-                new RegExp(`^s*(?:${ISO.source}|${LONG.source})`, "i"),
+                new RegExp(`^\s*(?:${ISO.source}|${LONG.source})`, "i"),
                 "",
               )
               .replace(/^[\s,·—–:.|-]+/, "")

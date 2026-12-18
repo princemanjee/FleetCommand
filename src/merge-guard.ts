@@ -12,9 +12,9 @@ import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { type Platform, resolveProgram } from "./paths.ts";
+import { installFolders } from "./program-path.ts";
 import { processTreeEnd } from "./proc.ts";
 import { sampleParents } from "./process-tree.ts";
-import { installFolders } from "./program-path.ts";
 import { parseToml } from "./toml.ts";
 
 /** Files whose change alters how a branch is checked, in every repository. Matched by name at any depth. */

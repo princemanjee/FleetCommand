@@ -14,18 +14,18 @@
 // is never opened to the network. Standard library only.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { connect, createServer } from "node:net";
+import { createServer, connect } from "node:net";
 import {
   AdapterError,
   closeAgent,
-  type LaunchDeps,
   type Launched,
+  type LaunchDeps,
   type LaunchOptions,
   launchAgent,
   type ShipClass,
   TUNNEL_LABEL,
 } from "./adapters.ts";
-import { type FleetHomeOptions, getFleetHome } from "./fleet-home.ts";
+import { getFleetHome, type FleetHomeOptions } from "./fleet-home.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { appendEvent, type LedgerOptions } from "./ledger.ts";
 import { joinPath, type Platform } from "./paths.ts";

@@ -69,6 +69,6 @@ describe("linuxLaunchEnv", () => {
     expect(linuxLaunchEnv({ ...base, platform: "win32" })).toEqual({});
   });
   test("wrapper quotes the shell path", () => {
-    expect(wrapperScript("/a b/it's")).toContain(`'/a b/it'''s'`);
+    expect(wrapperScript("/a b/it's")).toContain(`'/a b/it'\''s'`);
   });
 });

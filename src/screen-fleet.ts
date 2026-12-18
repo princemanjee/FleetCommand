@@ -21,6 +21,7 @@
 // Other fleets are reached through herdr-core, one connection per program.
 
 import { protocolBreak } from "./fleet-protocol.ts";
+import { isReadOnlyCall } from "./screen-check-host.ts";
 import type { FleetListing } from "./fleets.ts";
 import { askVersion, fleetctlOn, listFleets, remoteProgram } from "./fleets.ts";
 import { createHcClient, type HcClient } from "./herdr/client.ts";
@@ -30,7 +31,6 @@ import {
   type HcSession,
 } from "./herdr/transport.ts";
 import type { Terminal } from "./herdr/types.ts";
-import { isReadOnlyCall } from "./screen-check-host.ts";
 import {
   assembleSnapshot,
   inPool,

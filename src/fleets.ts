@@ -29,7 +29,6 @@ import { HcRpcError } from "./herdr/client.ts";
 import { runLeftovers, runMoveHome } from "./move-home.ts";
 import { normalizePath, type Platform } from "./paths.ts";
 import { projectsRoot } from "./portable-path.ts";
-import { isReadOnlyCall } from "./screen-check-host.ts";
 import {
   execLineOnSector,
   execOnSector,
@@ -39,6 +38,7 @@ import {
   writeStderr,
   writeStdout,
 } from "./sector.ts";
+import { isReadOnlyCall } from "./screen-check-host.ts";
 import { membersHere } from "./sector-members.ts";
 import { readUpgradeRecord, type UpgradeRecord } from "./upgrade-record.ts";
 import { getVersion } from "./version.ts";

@@ -17,20 +17,20 @@
 
 import { existsSync } from "node:fs";
 import {
-  type ShipClass as AdapterClass,
   closeAgent,
   launchAgent,
+  type ShipClass as AdapterClass,
 } from "./adapters.ts";
 import { LABEL_RANK } from "./captain.ts";
 import { admiralInbox, scopedContext } from "./chain.ts";
 import { CharterError, loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
 import {
-  herdrTabOf,
   LABEL_HERDR_SPACE,
   LABEL_HERDR_TAB,
   LABEL_ROLE,
   LABEL_SPACEDOCK,
+  herdrTabOf,
   type WindowNamer,
 } from "./dispatch.ts";
 import { repoName } from "./fleet-home.ts";

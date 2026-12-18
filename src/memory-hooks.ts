@@ -8,8 +8,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
-import { type MemoryOptions, readRecord } from "./memory-alpha.ts";
-import { joinPath, type Platform, stripBom } from "./paths.ts";
+import { readRecord, type MemoryOptions } from "./memory-alpha.ts";
+import { joinPath, stripBom, type Platform } from "./paths.ts";
 
 export class HookError extends Error {}
 

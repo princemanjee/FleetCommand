@@ -16,6 +16,7 @@ import {
 } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { findShipClass } from "./adapters.ts";
+import { scratchDir } from "./scratch.ts";
 import { type FleetHomeOptions, getFleetHome } from "./fleet-home.ts";
 import { codexRouteArgs, LOCAL_KEY_ENV } from "./local-route.ts";
 import {
@@ -24,7 +25,6 @@ import {
   programInvocation,
   resolveProgram,
 } from "./paths.ts";
-import { scratchDir } from "./scratch.ts";
 import { readSecret, type SecretOptions } from "./secret-store.ts";
 
 export const PROOF_FILE = "local-proof.jsonl";

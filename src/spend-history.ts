@@ -19,13 +19,13 @@ import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { type FleetHomeOptions, getFleetHome } from "./fleet-home.ts";
 import { readMemPalaceSettings } from "./memory-alpha.ts";
-import { joinPath, type Platform } from "./paths.ts";
+import { isUnder, buildUsage, priceFor, rowCost } from "./usage.ts";
 import {
   claudeLogDir,
   claudeSessionIds,
   readClaudeLogFile,
 } from "./session-logs.ts";
-import { buildUsage, isUnder, priceFor, rowCost } from "./usage.ts";
+import { joinPath, type Platform } from "./paths.ts";
 
 export const HISTORY_CACHE_VERSION = 1;
 /** The MemPalace part is read again after this long, or with `--refresh`. */

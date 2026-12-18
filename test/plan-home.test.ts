@@ -14,7 +14,6 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -24,11 +23,13 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { foldPlan, openWork } from "../src/plan-fold.ts";
+import { runPlanHome } from "../src/plan-home-cli.ts";
 import {
   homeBasePath,
   isPlanHome,
@@ -36,7 +37,6 @@ import {
   setPlanHome,
   syncWithHome,
 } from "../src/plan-home.ts";
-import { runPlanHome } from "../src/plan-home-cli.ts";
 import type { SharedPlan } from "../src/plan-merge.ts";
 import { sharedPlanPath } from "../src/plan-share.ts";
 import {

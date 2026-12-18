@@ -20,8 +20,9 @@ import {
   readUsage,
   resolveAdminToken,
   resolvePeriod,
-  type ShipShield,
   SPEND_DIMENSIONS,
+  UsageUnauthorizedError,
+  type ShipShield,
   type SpendBucket,
   type SpendCommandOptions,
   type SpendDimension,
@@ -29,7 +30,6 @@ import {
   type SpendTotals,
   totalEntries,
   type UsageEntry,
-  UsageUnauthorizedError,
 } from "./spend.ts";
 import { buildUsage } from "./usage.ts";
 

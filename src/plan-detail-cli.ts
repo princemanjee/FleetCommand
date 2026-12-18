@@ -2,8 +2,8 @@
 // view shows for one task or work item, and fill the detail of work done before recording began from the ledger
 // and the agents' chat transcripts.
 
-import { homedir } from "node:os";
 import { thisSector } from "./fleet-home.ts";
+import { homedir } from "node:os";
 import {
   defaultProjectsDir,
   isAntigravityHome,
@@ -15,8 +15,8 @@ import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import {
   findItem,
-  PlanError,
   type PlanOptions,
+  PlanError,
   requirePlan,
 } from "./plan-store.ts";
 

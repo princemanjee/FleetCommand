@@ -13,6 +13,7 @@
 // one. A ledger that shrank (restored from its mirror) is read again from the start.
 // Standard library only.
 
+import { lessonsWakeBlock } from "./lesson-wake.ts";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
@@ -48,39 +49,38 @@ import {
   sweepPass,
   watchedState,
 } from "./change-check.ts";
-import { loadCharter } from "./charter.ts";
 import { scanAllSpacedockStrays } from "./clones.ts";
+import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
+import { loadCharter } from "./charter.ts";
 import {
   LABEL_ROLE,
   LABEL_SPACEDOCK,
   LABEL_TASK,
   spacedockNameOf,
 } from "./dispatch.ts";
-import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
-import { selfCore, syncFleet } from "./fleet-roster.ts";
-import { createHcClient, HcError } from "./herdr/client.ts";
-import { subscribeEvents } from "./herdr/events.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
-import { type ConnectOptions, connectHc } from "./herdr/transport.ts";
-import type { Terminal } from "./herdr/types.ts";
 import {
-  type InboxTracker,
   inboxPass,
   inboxTasks,
   inboxView,
+  type InboxTracker,
   newInboxTracker,
 } from "./inbox.ts";
+import { selfCore, syncFleet } from "./fleet-roster.ts";
+import { createHcClient, HcError } from "./herdr/client.ts";
+import { subscribeEvents } from "./herdr/events.ts";
+import { type ConnectOptions, connectHc } from "./herdr/transport.ts";
+import type { Terminal } from "./herdr/types.ts";
 import { keepBrand } from "./insignia-cli.ts";
 import { kernelTick } from "./kernel-watch.ts";
 import { landPass } from "./land.ts";
+import { type LoopPassDeps, loopPass, realLoopDeps } from "./loops.ts";
 import {
   type LedgerRecord,
   ledgerPath,
   parseLedgerLine,
   withLedgerLock,
 } from "./ledger.ts";
-import { lessonsWakeBlock } from "./lesson-wake.ts";
-import { type LoopPassDeps, loopPass, realLoopDeps } from "./loops.ts";
 import {
   type MacSecurityState,
   macSecurityTick,

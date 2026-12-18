@@ -12,6 +12,7 @@ import { SILO_DIR } from "./commission.ts";
 import { repoName } from "./fleet-home.ts";
 import type { LedgerOptions } from "./ledger.ts";
 import { joinPath, type Platform, toForwardSlashes } from "./paths.ts";
+import { reaOfferLines } from "./rea-tool.ts";
 import {
   article,
   findItem,
@@ -21,7 +22,6 @@ import {
   type PlanItem,
   requirePlan,
 } from "./plan-store.ts";
-import { reaOfferLines } from "./rea-tool.ts";
 import {
   defaultSitrepFetch,
   insertSitrep,

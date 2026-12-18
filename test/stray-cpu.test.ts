@@ -2,11 +2,10 @@
 // Sector with no active Task and flags ones burning CPU, on Linux, macOS and Windows.
 import { describe, expect, test } from "bun:test";
 import { createHcClient } from "../src/herdr/client.ts";
-import type { HcSession } from "../src/herdr/transport.ts";
 import type { Terminal } from "../src/herdr/types.ts";
+import type { HcSession } from "../src/herdr/transport.ts";
 import {
   activeTaskMachines,
-  type CpuProcess,
   DEFAULT_STRAY_CPU_PERCENT,
   diffPsSnapshots,
   flaggedProcesses,
@@ -19,6 +18,7 @@ import {
   strayCpuFlagLine,
   strayCpuLines,
   windowsCpuProbeScript,
+  type CpuProcess,
 } from "../src/stray-cpu.ts";
 import { windowsShellArgv } from "../src/windows-path.ts";
 

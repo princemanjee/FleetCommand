@@ -31,18 +31,18 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { getFleetHome } from "./fleet-home.ts";
+import { execOnSector } from "./sector.ts";
 import type { HcClient } from "./herdr/client.ts";
+import { getFleetHome } from "./fleet-home.ts";
 import {
-  isDesignatedHere,
-  localSector,
   MemoryError,
   type MemoryOptions,
+  isDesignatedHere,
+  localSector,
   readRecord,
 } from "./memory-alpha.ts";
 import { takeLock } from "./memory-remote.ts";
 import { joinPath, type Platform } from "./paths.ts";
-import { execOnSector } from "./sector.ts";
 
 export const BACKUP_FOLDER = "memory-alpha-backup";
 export const CHUNK_BYTES = 4 * 1024 * 1024;

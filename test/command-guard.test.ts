@@ -26,7 +26,7 @@ import {
   writeGuardSetting,
 } from "../src/command-guard-hook.ts";
 import { commission } from "../src/commission.ts";
-import { ledgerPath, readLedger } from "../src/ledger.ts";
+import { readLedger, ledgerPath } from "../src/ledger.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-guard-")));
 afterAll(() => rmSync(base, { recursive: true, force: true }));

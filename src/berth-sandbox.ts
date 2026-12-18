@@ -17,11 +17,12 @@ import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import {
-  execArgs,
-  type LinuxReadiness,
-  linuxReadiness,
-  runSandboxExec,
-} from "./berth-sandbox-linux.ts";
+  ensureFleetHome,
+  type FleetHomeOptions,
+  getFleetHome,
+  readFleetSettings,
+  writeFleetSettings,
+} from "./fleet-home.ts";
 import {
   COMMANDER_ACCOUNT,
   commanderKeyPath,
@@ -38,13 +39,12 @@ import {
   windowsSandboxedArgv,
 } from "./berth-sandbox-windows.ts";
 import {
-  ensureFleetHome,
-  type FleetHomeOptions,
-  getFleetHome,
-  listSpacedocks,
-  readFleetSettings,
-  writeFleetSettings,
-} from "./fleet-home.ts";
+  execArgs,
+  type LinuxReadiness,
+  linuxReadiness,
+  runSandboxExec,
+} from "./berth-sandbox-linux.ts";
+import { listSpacedocks } from "./fleet-home.ts";
 import type { Platform } from "./paths.ts";
 import { selfCommand } from "./self-command.ts";
 

@@ -2,12 +2,11 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { hostname } from "node:os";
-import { setTimeout as sleep } from "node:timers/promises";
+import { selfCommand } from "./self-command.ts";
 import { handleRecord } from "./alerts.ts";
 import { getFleetHome } from "./fleet-home.ts";
 import { createHcClient, type HcClient } from "./herdr/client.ts";
 import { connectHc } from "./herdr/transport.ts";
-import { selfCommand } from "./self-command.ts";
 import {
   markManualStop,
   readSupervisorState,
@@ -15,19 +14,20 @@ import {
 } from "./supervisor.ts";
 import { getVersion } from "./version.ts";
 import {
-  type AutostartDeps,
-  autostartStatus,
-  disableAutostart,
-  enableAutostart,
-  realAutostartDeps,
-} from "./watch-autostart.ts";
-import {
   type PidBody,
   runningWatcher,
   runWatcher,
   stopWatcher,
   watcherPaths,
 } from "./watcher.ts";
+import { setTimeout as sleep } from "node:timers/promises";
+import {
+  type AutostartDeps,
+  autostartStatus,
+  disableAutostart,
+  enableAutostart,
+  realAutostartDeps,
+} from "./watch-autostart.ts";
 
 /**
  * How long `watch --ensure` waits for herdr-core after a login (task P4.SS1.SH1.T18). The core starts when Herdr is

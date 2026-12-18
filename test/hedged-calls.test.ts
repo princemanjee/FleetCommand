@@ -10,14 +10,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   createHcClient,
-  type HcTransport,
   HEDGE_AFTER_MS,
+  type HcTransport,
   IDEMPOTENT_METHODS,
   isIdempotentMethod,
 } from "../src/herdr/client.ts";
+import { isReadOnlyRemoteRun } from "../src/screen-fleet.ts";
 import { connectHc } from "../src/herdr/transport.ts";
 import { HC_METHOD_NAMES, type HcMethodName } from "../src/herdr/types.ts";
-import { isReadOnlyRemoteRun } from "../src/screen-fleet.ts";
 import { execOnSector } from "../src/sector.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-hedged-")));

@@ -20,19 +20,19 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
+import { realThrowawayReason, type Platform } from "./install-scope.ts";
 import pcInstaller from "../scripts/install.ps1" with { type: "text" };
 // The installers travel inside fleetctl, so the copy sent is the one this fleetctl was built with.
 import macInstaller from "../scripts/install.sh" with { type: "text" };
-import { selfCore } from "./fleet-roster.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { HcRpcError } from "./herdr/client.ts";
-import { type Platform, realThrowawayReason } from "./install-scope.ts";
+import { selfCore } from "./fleet-roster.ts";
+import { type MembersOptions, shareChange } from "./sector-members.ts";
 import {
   listSectors,
   type SectorCommandOptions,
   withClient,
 } from "./sector.ts";
-import { type MembersOptions, shareChange } from "./sector-members.ts";
 import { seconds, withTimeLimit } from "./time-limit.ts";
 import { PATH_REFRESH } from "./windows-path.ts";
 

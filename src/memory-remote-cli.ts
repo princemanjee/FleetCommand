@@ -3,7 +3,11 @@
 // second Sector (backup). The logic is in src/memory-remote.ts and src/memory-backup.ts; this
 // file is the command line, the real wiring to herdr-core and the periodic tick the watcher runs.
 import { closeAgent } from "./adapters.ts";
-import { fleetctlOn, remoteProgram } from "./fleets.ts";
+import {
+  flushHindsightQueue,
+  isHindsightEnabled,
+  readHindsightQueue,
+} from "./hindsight.ts";
 import { createHcClient, HcError } from "./herdr/client.ts";
 import {
   type ConnectOptions,
@@ -11,29 +15,11 @@ import {
   type HcSession,
 } from "./herdr/transport.ts";
 import {
-  flushHindsightQueue,
-  isHindsightEnabled,
-  readHindsightQueue,
-} from "./hindsight.ts";
-import {
-  checkHealth,
-  fleetSectors,
-  isDesignatedHere,
-  localSector,
-  MemoryError,
-  type MemoryOptions,
-  patchRecord,
-  type RunKept,
-  readRecord,
-  releaseWriter,
-  startHub,
-} from "./memory-alpha.ts";
-import {
+  backupDue,
+  copyOf,
   type BackupCopy,
   type BackupTarget,
   backupDest,
-  backupDue,
-  copyOf,
   folderTarget,
   type HubControl,
   readBackupRecord,
@@ -45,18 +31,32 @@ import {
   sectorTarget,
 } from "./memory-backup.ts";
 import {
+  checkHealth,
+  isDesignatedHere,
+  fleetSectors,
+  localSector,
+  MemoryError,
+  type MemoryOptions,
+  patchRecord,
+  readRecord,
+  releaseWriter,
+  type RunKept,
+  startHub,
+} from "./memory-alpha.ts";
+import {
   fileEntry,
   flushQueue,
   HubRefused,
   HubUnreachable,
-  type RemoteOptions,
   readQueue,
   readRoute,
+  type RemoteOptions,
   searchMemory,
   setRoute,
   subspaceSitrep,
 } from "./memory-remote.ts";
 import { readSecret, type SecretBackend } from "./secret-store.ts";
+import { fleetctlOn, remoteProgram } from "./fleets.ts";
 import { otherSector } from "./verify-sectors.ts";
 
 export const MEMORY_REMOTE_USAGE = `       fleetctl memory route [show] [--json] | route set tunnel [--address http://127.0.0.1:<port>] | route set tls --address https://<host>:<port> [--ca <pem>] [--token-secret <name>]

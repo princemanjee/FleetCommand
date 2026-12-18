@@ -22,6 +22,8 @@ import { connectHc, type HcSession } from "./herdr/transport.ts";
 import { sendInbox } from "./inbox.ts";
 import { appendEvent } from "./ledger.ts";
 import { ROUTE_RECOVERED_MESSAGE, resumeQuotaHolds } from "./quota-continue.ts";
+import { listShips } from "./ship.ts";
+import { resumeExpiredShips } from "./shield.ts";
 import {
   probeRoute,
   type RouteCause,
@@ -29,12 +31,10 @@ import {
 } from "./route.ts";
 import {
   type HeldShip,
-  type RouteWatchState,
   readRouteWatch,
+  type RouteWatchState,
   writeRouteWatch,
 } from "./route-hold.ts";
-import { resumeExpiredShips } from "./shield.ts";
-import { listShips } from "./ship.ts";
 import { deliverWakes, enqueueWake, wakeQueuePaths } from "./wake-queue.ts";
 
 export const ROUTE_UNREACHABLE_EVENT = "route.unreachable";

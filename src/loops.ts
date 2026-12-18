@@ -22,7 +22,6 @@ import {
   readLedger,
 } from "./ledger.ts";
 import { isDue, parseSchedule } from "./loop-schedule.ts";
-import { emptyPlan } from "./plan-command.ts";
 import {
   acceptItem,
   addItem,
@@ -32,6 +31,7 @@ import {
   type PlanOptions,
   readPlan,
 } from "./plan-store.ts";
+import { emptyPlan } from "./plan-command.ts";
 import { REPORT_KIND } from "./report.ts";
 
 export const LOOP_RUN_KIND = "loop.run";

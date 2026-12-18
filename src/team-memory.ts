@@ -4,9 +4,8 @@
 // stays the one source of truth, and serves reads from a SQLite index at
 // `.fleet/ledger/memory.sqlite` that is rebuilt from the ledger whenever it is missing (or of
 // another schema version). The index is `bun:sqlite`, bundled with the runtime on both systems.
-
-import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
+import { Database } from "bun:sqlite";
 import { SILO_DIR } from "./commission.ts";
 import {
   appendEvent,

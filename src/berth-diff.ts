@@ -8,8 +8,8 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import {
   BERTH_BRANCH_PREFIX,
-  BerthError,
   type BerthOptions,
+  BerthError,
   checkTaskName,
   defaultBase,
   listBerths,
