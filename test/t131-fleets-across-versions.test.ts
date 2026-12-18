@@ -392,6 +392,7 @@ describe("one machine's upgrade upgrades every other machine", () => {
         throwaway: () => undefined,
         fleetHome,
         spawnIt,
+        isContainer: () => false,
       }),
     ).toContain("upgrading every other machine");
     startSpread({
@@ -400,6 +401,7 @@ describe("one machine's upgrade upgrades every other machine", () => {
       throwaway: () => undefined,
       fleetHome,
       spawnIt,
+      isContainer: () => false,
     });
     expect(started).toEqual([
       ["/bin/fleetctl", "fleet", "upgrade-all"],
@@ -412,6 +414,7 @@ describe("one machine's upgrade upgrades every other machine", () => {
         throwaway: () => "a test fleet home",
         fleetHome,
         spawnIt,
+        isContainer: () => false,
       }),
     ).toContain("not upgraded (a test fleet home)");
     expect(
@@ -421,8 +424,20 @@ describe("one machine's upgrade upgrades every other machine", () => {
         throwaway: () => undefined,
         fleetHome,
         spawnIt,
+        isContainer: () => false,
       }),
     ).toContain("FLEETCTL_NO_SPREAD=1");
+    // A container follows its host's main on its own and never spreads.
+    expect(
+      startSpread({
+        program: "x",
+        env: {},
+        throwaway: () => undefined,
+        fleetHome,
+        spawnIt,
+        isContainer: () => true,
+      }),
+    ).toContain("container kept by fleet-install");
     expect(started.length).toBe(2);
   });
 
