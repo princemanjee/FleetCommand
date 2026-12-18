@@ -54,6 +54,7 @@ import {
   macSecurityTick,
 } from "./mac-security-watch.ts";
 import { landPass } from "./land.ts";
+import { type LoopPassDeps, loopPass, realLoopDeps } from "./loops.ts";
 import {
   type LedgerRecord,
   ledgerPath,
@@ -330,6 +331,9 @@ export interface WatchOptions {
    * ready Tasks queued for the First Mate (task P10.SS1.SH1.T74); `null` never. Default 30 s.
    */
   unblockMs?: number | null;
+  /** How often the charters' `[[loops]]` are checked and the due ones run (task P19.SS1.SH1.T1); `null` never. Default 60 s. Tests pass `loopDeps`. */
+  loopsMs?: number | null;
+  loopDeps?: LoopPassDeps;
   /**
    * How often every spacedock's answered decisions are read and each answer the owner gave wakes the First Mate
    * with the decision id, the project and his words (task P10.SS1.SH1.T129, src/answer-wakes.ts); `null` never.
@@ -656,6 +660,8 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let memoryRun: Promise<void> | undefined;
   let lastBudgetCheck = 0;
   let lastUnblock = 0;
+  let lastLoops = 0;
+  let looping: Promise<void> | undefined;
   let unblocking: Promise<void> | undefined;
   let lastAnswers = 0;
   const answersSeen: AnswerSeen = new Map();
@@ -1106,6 +1112,26 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
         })().finally(() => {
           lastUnblock = Date.now();
           unblocking = undefined;
+        });
+      }
+      // Loops that are due run in the standing Loops Ship (task P19.SS1.SH1.T1); no model is used here.
+      if (
+        o.loopsMs !== null &&
+        looping === undefined &&
+        Date.now() - lastLoops >= (o.loopsMs ?? 60_000)
+      ) {
+        lastLoops = Date.now();
+        looping = (async () => {
+          for (const s of listSpacedocks({ fleetHome: o.fleetHome })) {
+            if (stop.signal.aborted || !s.exists) continue;
+            const log = (l: string) => o.log?.(`${s.name}: ${l}`);
+            await loopPass(s.path, o.loopDeps ?? realLoopDeps(log)).catch((e) =>
+              log(`loops: ${e instanceof Error ? e.message : String(e)}`),
+            );
+          }
+        })().finally(() => {
+          lastLoops = Date.now();
+          looping = undefined;
         });
       }
       // Held Ships whose budget window has reset are resumed automatically with no model.

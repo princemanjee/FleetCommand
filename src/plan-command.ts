@@ -142,24 +142,29 @@ async function terminalRole(
  * (a linked worktree) and in a terminal labelled with its role; where either cannot be told,
  * the command refuses rather than guesses.
  */
-async function assertNotAgent(
-  action: "accept" | "reject",
+export async function assertNotAgent(
+  action: "accept" | "reject" | "add loops",
   cwd: string,
   platform: Platform,
   o: PlanCommandOptions,
 ): Promise<void> {
-  const verb = action === "accept" ? "accepts" : "rejects";
+  const verb =
+    action === "accept"
+      ? "accepts work"
+      : action === "reject"
+        ? "rejects work"
+        : "adds loops";
   let berth: string | undefined;
   try {
     berth = resolveSpacedock(cwd, platform, o.home).berth;
   } catch (e) {
     throw new PlanError(
-      `cannot tell whether this is an agent's isolated copy (${(e as Error).message}); only the owner or the supervisor ${verb} work, so run it from the repository itself`,
+      `cannot tell whether this is an agent's isolated copy (${(e as Error).message}); only the owner or the supervisor ${verb}, so run it from the repository itself`,
     );
   }
   if (berth !== undefined)
     throw new PlanError(
-      `this is an agent's isolated copy (${berth}), and only the owner or the supervisor ${verb} work; run it from the repository itself`,
+      `this is an agent's isolated copy (${berth}), and only the owner or the supervisor ${verb}; run it from the repository itself`,
     );
   let role: string | undefined;
   try {
@@ -170,7 +175,7 @@ async function assertNotAgent(
   }
   if (role !== undefined && AGENT_ROLES.includes(role))
     throw new PlanError(
-      `this runs in an agent's terminal (${role}), and only the owner or the supervisor ${verb} work; run it from your own terminal`,
+      `this runs in an agent's terminal (${role}), and only the owner or the supervisor ${verb}; run it from your own terminal`,
     );
 }
 
