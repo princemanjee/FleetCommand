@@ -198,6 +198,13 @@ export interface FleetSettings {
   plan_home_sector?: string;
   /** Memory Alpha's adopted archive, hub and names (`fleetctl memory`); see src/memory-alpha.ts. */
   memory_alpha?: Record<string, unknown>;
+  /** Hindsight service location and bank for fleet lessons (`fleetctl lesson`); see src/hindsight.ts. */
+  hindsight?: {
+    sector?: string;
+    address?: string;
+    bank?: string;
+    token_secret?: string;
+  };
   /** Tactical bridge colour palette setting (`fleetctl colors`, decision D11). */
   bridge_colors?: "none" | "nightdrive" | "lcars";
   /** The text editor the Editor page starts, e.g. "nvim" or "code -w"; unset = $VISUAL, $EDITOR, then what is installed. */
@@ -226,6 +233,12 @@ export interface FleetSettings {
    */
   berth_sandbox?: "on" | "off";
   /**
+   * The command guard in every Berth (task P17.SS1.SH1.T1; src/command-guard-hook.ts). Unset
+   * or `on` (the default): a hook refuses commands that wipe a disk, delete the root or a home
+   * folder or a hosted repository, and fork bombs. Only the owner turns it `off`.
+   */
+  command_guard?: "on" | "off";
+  /**
    * This machine's Sector name: the name the other machines' herdr-core gives it (ADR 0003;
    * src/sector-names.ts). Unset: `windows` or `macos` on those systems, else `name`, else the host name.
    */
@@ -237,6 +250,11 @@ export interface FleetSettings {
    * task P17.SS2.SH1.T1, src/disk-guard.ts).
    */
   min_free_disk_gb?: number;
+  /**
+   * Minutes between the watcher's timed sweeps (task P15.SS1.SH1.T1; src/change-check.ts). A sweep wakes the First
+   * Mate only when what it watches changed since its last wake. Unset: 30. 0 turns the sweep off.
+   */
+  supervisor_sweep_minutes?: number;
 }
 
 export function defaultFleetSettings(
@@ -307,6 +325,29 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       ...(parsed.memory_alpha === undefined
         ? {}
         : { memory_alpha: parsed.memory_alpha }),
+      ...(parsed.hindsight &&
+      typeof parsed.hindsight === "object" &&
+      !Array.isArray(parsed.hindsight)
+        ? {
+            hindsight: {
+              ...(isSectorName(parsed.hindsight.sector)
+                ? { sector: parsed.hindsight.sector }
+                : {}),
+              ...(typeof parsed.hindsight.address === "string" &&
+              parsed.hindsight.address.trim() !== ""
+                ? { address: parsed.hindsight.address.trim() }
+                : {}),
+              ...(typeof parsed.hindsight.bank === "string" &&
+              parsed.hindsight.bank.trim() !== ""
+                ? { bank: parsed.hindsight.bank.trim() }
+                : {}),
+              ...(typeof parsed.hindsight.token_secret === "string" &&
+              parsed.hindsight.token_secret.trim() !== ""
+                ? { token_secret: parsed.hindsight.token_secret.trim() }
+                : {}),
+            },
+          }
+        : {}),
       ...(typeof parsed.editor === "string" && parsed.editor.trim() !== ""
         ? { editor: parsed.editor.trim() }
         : {}),
@@ -333,6 +374,9 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       parsed.failure_log.trim() !== ""
         ? { failure_log: parsed.failure_log }
         : {}),
+      ...(parsed.command_guard === "on" || parsed.command_guard === "off"
+        ? { command_guard: parsed.command_guard }
+        : {}),
       ...(parsed.berth_sandbox === "on" || parsed.berth_sandbox === "off"
         ? { berth_sandbox: parsed.berth_sandbox }
         : {}),
@@ -349,6 +393,11 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       Number.isFinite(parsed.min_free_disk_gb) &&
       parsed.min_free_disk_gb >= 0
         ? { min_free_disk_gb: parsed.min_free_disk_gb }
+        : {}),
+      ...(typeof parsed.supervisor_sweep_minutes === "number" &&
+      Number.isFinite(parsed.supervisor_sweep_minutes) &&
+      parsed.supervisor_sweep_minutes >= 0
+        ? { supervisor_sweep_minutes: parsed.supervisor_sweep_minutes }
         : {}),
     };
   } catch {
