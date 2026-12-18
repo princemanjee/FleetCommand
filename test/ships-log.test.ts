@@ -62,7 +62,11 @@ function standInCore(terminals: { address: string; task: string }[]) {
           return {
             terminals: terminals
               .filter((t) => t.task === labels["fleet.task"])
-              .map((t) => ({ address: t.address, state: "running" })),
+              .map((t) => ({
+                address: t.address,
+                state: "running",
+                status: { state: "idle" },
+              })),
           };
         }
         if (method === "terminal.send") {
