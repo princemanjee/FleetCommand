@@ -24,6 +24,7 @@ import {
   hashScreen,
   type StaleTracker,
   scanStale,
+  screenShowsWork,
   taskIsDone,
 } from "../src/stale.ts";
 import {
@@ -291,6 +292,49 @@ describe("the scan", () => {
     expect(sent.join(" ")).toContain("task-here");
     expect(sent.join(" ")).not.toContain("task-gone");
     expect(listPending(paths)).toEqual([]);
+  });
+  test("a screen showing a running shell or spinner is raised only after the longer limit (T139)", async () => {
+    const screens = [
+      "● Running bun run check\n\n✻ Billowing… (12m 3s · ↓ 1.2k tokens)\n  ⏵⏵ bypass permissions on · 1 shell still running",
+      "  ⏵⏵ bypass permissions on · 2 shells still running",
+      "• Working (14m 02s • esc to interrupt)",
+      "   ■■⬝⬝  esc interrupt",
+    ];
+    for (const [i, text] of screens.entries()) {
+      expect(screenShowsWork(text)).toBe(true);
+      const paths = wakeQueuePaths(join(base, `busy-${i}`));
+      const m = scripted("working", { text });
+      const tr: StaleTracker = new Map();
+      const run = (now: number) =>
+        scanStale(m.client, tr, paths, { staleMs: 1000, busyMs: 5000, now });
+      await run(0);
+      expect(await run(1000)).toEqual([]); // past staleMs, within busyMs
+      expect(await run(4999)).toEqual([]);
+      expect(await run(5000)).toEqual(["t1"]); // past the longer limit
+      expect(listPending(paths)).toHaveLength(1);
+    }
+    // the default longer limit is 45 minutes
+    const paths = wakeQueuePaths(join(base, "busy-default"));
+    const m = scripted("working", { text: screens[0] as string });
+    const tr: StaleTracker = new Map();
+    const run = (now: number) =>
+      scanStale(m.client, tr, paths, { staleMs: 600_000, now });
+    await run(0);
+    expect(await run(44 * 60_000)).toEqual([]);
+    expect(await run(45 * 60_000)).toEqual(["t1"]);
+  });
+  test("a screen with no sign of work, or only an old one far up, keeps the short limit (T139)", async () => {
+    const idle = "● Done thinking.\n$ ";
+    const old = `✻ Billowing… (1m 3s · ↓ 1k tokens)\n${"line\n".repeat(40)}> waiting`;
+    expect(screenShowsWork(idle)).toBe(false);
+    expect(screenShowsWork(old)).toBe(false);
+    const paths = wakeQueuePaths(join(base, "busy-none"));
+    const m = scripted("working", { text: old });
+    const tr: StaleTracker = new Map();
+    const run = (now: number) =>
+      scanStale(m.client, tr, paths, { staleMs: 1000, busyMs: 5000, now });
+    await run(0);
+    expect(await run(1000)).toEqual(["t1"]);
   });
   test("the hash tells screens apart", () => {
     expect(hashScreen("a")).not.toBe(hashScreen("b"));
