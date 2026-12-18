@@ -346,6 +346,86 @@ describe("the landing queue", () => {
     ]);
   });
 
+  test("T142: the machine update is asked for guarded; a machine it skipped is degraded with why, and the merge lands", async () => {
+    const { repo: dir, origin } = await repo(
+      '[merge]\npolicy = "merge-commit"\n[land]\nauto = true\nafter = ["sectors: echo up"]\n',
+      ["T1"],
+    );
+    const asked: unknown[] = [];
+    const s = stubs({
+      onSectors: async (_root, command, opts) => {
+        asked.push([command, opts]);
+        return [
+          {
+            sector: "macos",
+            code: 0,
+            output:
+              "degraded, not updated: ~/Code/GitHub/FleetCommand is on feat/kali-desktop, not main; ~/fc-release-check is not there; nothing was updated",
+            skipped: true,
+          },
+        ];
+      },
+    });
+    await enqueueLanding(dir, "T1", s);
+    const r = await runLandQueue(dir, s);
+    expect(r.landed).toEqual(["T1"]);
+    expect(r.stuck).toEqual([]);
+    expect(asked).toEqual([["echo up", { guard: true }]]);
+    expect(head(origin)).toBe(head(dir));
+    const [entry] = readLandQueue(dir);
+    expect(entry?.state).toBe("landed");
+    expect(entry?.warnings.join("\n")).toContain(
+      "not run on macos: degraded, not updated: ~/Code/GitHub/FleetCommand is on feat/kali-desktop, not main",
+    );
+  });
+
+  test("T142: a failed update on a machine, even one that printed nothing, is a readable warning and never leaves the merge stuck", async () => {
+    const { repo: dir, origin } = await repo(
+      '[merge]\npolicy = "merge-commit"\n[land]\nauto = true\nafter = ["sectors: echo up"]\n',
+      ["T1"],
+    );
+    const s = stubs({
+      onSectors: async () => [
+        { sector: "macos", code: 1, output: "" },
+        { sector: "rog", code: 2, output: "error: bun not found\n" },
+      ],
+    });
+    await enqueueLanding(dir, "T1", s);
+    const r = await runLandQueue(dir, s);
+    expect(r.landed).toEqual(["T1"]);
+    expect(head(origin)).toBe(head(dir));
+    const step = events(dir, LAND_STEP_EVENT).find(
+      (e) => e.data?.step === "after:0",
+    );
+    expect(step?.data?.ok).toBe(true);
+    expect(String(step?.data?.detail)).toContain(
+      "macos: degraded (exit 1), rog: degraded (exit 2)",
+    );
+    const w = readLandQueue(dir)[0]?.warnings ?? [];
+    const mac = w.find((x) => x.includes("macos is degraded")) ?? "";
+    expect(mac).toContain("(exit 1): it printed nothing (exit 1)");
+    expect(mac.endsWith(": ")).toBe(false);
+    expect(w.join("\n")).toContain(
+      "rog is degraded: echo up failed there (exit 2): error: bun not found",
+    );
+  });
+
+  test("T142: the update failing on this machine marks it degraded; the other machines are still updated", async () => {
+    const { repo: dir } = await repo(
+      '[merge]\npolicy = "merge-commit"\n[land]\nauto = true\npush = false\nafter = ["sectors: exit 4"]\n',
+      ["T1"],
+    );
+    const s = stubs();
+    await enqueueLanding(dir, "T1", s);
+    const r = await runLandQueue(dir, s);
+    expect(r.landed).toEqual(["T1"]);
+    expect(s.calls).toContain("sectors exit 4");
+    const w = readLandQueue(dir)[0]?.warnings ?? [];
+    expect(w.join("\n")).toContain(
+      "this machine is degraded: exit 4 failed here (exit 4): it printed nothing (exit 4)",
+    );
+  });
+
   test("one landing at a time: a second run in this process, or a live holder, finds it busy", async () => {
     const { repo: dir } = await repo("[land]\nauto = true\npush = false\n", [
       "T1",
