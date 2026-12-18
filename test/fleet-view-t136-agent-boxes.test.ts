@@ -191,6 +191,39 @@ describe("the main chat keeps only the owner, the First Mate and the Director (P
   });
 });
 
+describe("the strip's lookups fit a draw (P10.SS1.SH1.T136)", () => {
+  // The first real-window run on the PC showed "This view could not be re-rendered ... interrupted": each icon's
+  // label scanned the whole ledger (2,669 records) again on every draw, past Herdr's ~50 ms per draw.
+  it("the side agents of one event list are worked out once and kept", () => {
+    const events = lib.mapLedgerEvents(LEDGER);
+    const first = chatMod.sideAgents(PROJECT, events);
+    expect(chatMod.sideAgents(PROJECT, events)).toBe(first);
+  });
+
+  it("an icon's Task comes from one pass over the list, not one per icon", () => {
+    const many = Array.from({ length: 3000 }, (_, i) =>
+      rec(i, "ship.report", `cmd-P${i % 60}.SS1.SH1.T1`, {
+        state: "working",
+        line: `R${i}`,
+      }),
+    );
+    const events = lib.mapLedgerEvents(many);
+    let reads = 0;
+    const counted = new Proxy(events, {
+      get(target, key, recv) {
+        if (key === Symbol.iterator) reads++;
+        return Reflect.get(target, key, recv);
+      },
+    });
+    for (let i = 0; i < 60; i++)
+      chatMod.boxTask(PROJECT, counted, `cmd-p${i}.ss1.sh1.t1`);
+    expect(reads).toBe(1);
+    expect(chatMod.boxTask(PROJECT, counted, "cmd-p7.ss1.sh1.t1")).toBe(
+      "P7.SS1.SH1.T1",
+    );
+  });
+});
+
 describe("each side-strip icon says whose it is (P10.SS1.SH1.T136)", () => {
   it("one icon per agent whatever the case of its name in the ledger", () => {
     expect(chatMod.sideAgents(PROJECT, lib.mapLedgerEvents(LEDGER))).toEqual([
