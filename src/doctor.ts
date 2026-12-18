@@ -594,7 +594,7 @@ export function runDoctor(
 // Command line
 
 export const DOCTOR_USAGE =
-  "Usage: fleetctl doctor [path] [--fix] [--json] [--rea]";
+  "Usage: fleetctl doctor [path] [--fix] [--json] [--rea] | doctor --fleet all [--json] [--mac <sector>] [--align [--class <ship class>] [--sector <sector>] [--dry-run]]";
 
 /** True when the Spacedock at `root` holds an Assimilation, so its REA state matters. */
 function holdsAssimilation(root: string): boolean {
