@@ -78,6 +78,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   watch: ["stop", "status", "supervisor", "manual-stop", "reset-restarts"],
   wake: ["ls", "hook", "deliver"],
   land: ["status", "run", "retry", "setup"],
+  loop: ["add", "list", "rm"],
   wait: [],
   sync: [],
   dev: ["gate"],
