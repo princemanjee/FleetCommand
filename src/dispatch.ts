@@ -45,6 +45,11 @@ import {
   sandboxUnavailable,
 } from "./berth-sandbox.ts";
 import type { LinuxReadiness } from "./berth-sandbox-linux.ts";
+import {
+  COMMANDER_ENV,
+  installGuard,
+  readGuardSetting,
+} from "./command-guard-hook.ts";
 import type {
   WindowsLaunchDeps,
   WindowsReadiness,
@@ -524,6 +529,30 @@ export async function dispatchTask(
     throw e;
   }
 
+  // The command guard (task P17.SS1.SH1.T1): the hook that refuses a command that would wreck
+  // the machine goes into the Berth's Claude Code and Codex settings. An accident net, so a
+  // failure to write it is a warning and not a reason to stop the Commander.
+  if (
+    readGuardSetting({
+      platform,
+      ...(deps.home === undefined ? {} : { home: deps.home }),
+      ...(deps.sandbox?.fleetHome === undefined
+        ? {}
+        : { fleetHome: deps.sandbox.fleetHome }),
+    }) === "on"
+  ) {
+    try {
+      installGuard({
+        berth: berth.path,
+        repo,
+        task: item.id,
+        harness: input.shipClass.name,
+      });
+    } catch (e) {
+      warnings.push(`command guard not installed: ${problem(e)}`);
+    }
+  }
+
   let launched: Launched | undefined;
   const undone: string[] = [];
   const undo = async (): Promise<void> => {
@@ -645,6 +674,7 @@ export async function dispatchTask(
         // its PATH finds (task P8.SS1.SH1.T43: an older one would pick the old place on C:).
         env: {
           [FLEET_HOME_ENV]: getFleetHome(),
+          [COMMANDER_ENV]: item.id,
           ...routed?.env,
           ...localModel?.env,
         },
@@ -655,6 +685,7 @@ export async function dispatchTask(
           : {
               env: {
                 [FLEET_HOME_ENV]: getFleetHome(),
+                [COMMANDER_ENV]: item.id,
                 ...local.options.env,
               },
             }),
