@@ -19,6 +19,8 @@
 //
 // Off when FLEETCTL_NO_SHARED_PLAN is set (the test preload sets it); a folder with no `.fleet/` silo (an agent's
 // isolated copy) never reads or writes the shared plan.
+
+import { randomUUID } from "node:crypto";
 import {
   copyFileSync,
   existsSync,
@@ -32,18 +34,19 @@ import {
 } from "node:fs";
 import { hostname } from "node:os";
 import { basename, join } from "node:path";
-import { randomUUID } from "node:crypto";
 import { SILO_DIR } from "./commission.ts";
 import {
+  commitSharedSoon,
   type DecisionRecord,
+  decisionsDir,
   readDecisionFiles,
   recordOf,
   writeDecisionFile,
-  decisionsDir,
-  commitSharedSoon,
 } from "./decision-files.ts";
 import { runGitHidden } from "./git-run.ts";
+import { stripBom } from "./paths.ts";
 import {
+  conflictKey,
   type MergeResult,
   mergePlans,
   type PlanConflict,
@@ -56,7 +59,6 @@ import {
   serializePlan,
   validatePlan,
 } from "./plan-store.ts";
-import { stripBom } from "./paths.ts";
 
 /** The folder of the shared plan at a repository's root; tracked by git, unlike `.fleet/`. */
 export const PLAN_DIR = ".fleet-plan";
@@ -191,9 +193,9 @@ function renamesSince(
   base: SharedPlan | undefined,
   shared: SharedPlan,
 ): MergeResult["renamed"] {
-  const had = new Set((base?.conflicts ?? []).map(stable));
+  const had = new Set((base?.conflicts ?? []).map(conflictKey));
   return (shared.conflicts ?? [])
-    .filter((c) => c.kind === "renumbered" && !had.has(stable(c)))
+    .filter((c) => c.kind === "renumbered" && !had.has(conflictKey(c)))
     .map((c) => ({
       from: String(c.other),
       to: String(c.kept),
@@ -494,6 +496,26 @@ export function finishUnmergedPlan(
       // not empty or gone
     }
   }
+}
+
+/**
+ * Acknowledge conflicts in the shared list (task P10.SS1.SH1.T123): the numbers given (1 is the first listed), `all`,
+ * or `joins` (every "duplicate" and "renumbered" record: the fold kept every item, so there is nothing to do). They
+ * stay in the file, marked, so a fold or merge run again does not list them afresh.
+ */
+export function acknowledgedConflicts(
+  list: PlanConflict[],
+  which: number[] | "all" | "joins",
+): PlanConflict[] {
+  const pick = new Set(Array.isArray(which) ? which.map((n) => n - 1) : []);
+  return list.map((c, i) => {
+    const hit =
+      which === "all" ||
+      (which === "joins" &&
+        (c.kind === "duplicate" || c.kind === "renumbered")) ||
+      pick.has(i);
+    return hit && c.acknowledged !== true ? { ...c, acknowledged: true } : c;
+  });
 }
 
 /** Clear conflicts from the shared list: the numbers given (1 is the first listed), or all. */
