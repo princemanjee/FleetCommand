@@ -3549,7 +3549,7 @@ export function startAgent(project, agent, goal, opts = {}) {
   const dispatch = (id) => fleetctlFor(project?.fleet, ["dispatch", id], { root, ...(cls ? { class: cls } : {}) })
     .then((r) => { if (!r?.ok) toast(`Not started: ${who}`, r?.err || `fleetctl dispatch ${id} failed`, "error"); });
   const failed = (e) => toast(`Not started: ${who}`, String(e?.message ?? e), "error");
-  const deliver = (id, text) => fleetctlFor(project?.fleet, ["inbox", "send", id, text], { root })
+  const deliver = (id, text) => fleetctlFor(project?.fleet, ["inbox", "send", id, text, "--from", "admiral"], { root })
     .then((r) => { if (!r?.ok) toast(`Message not sent to ${who}`, r?.err || `fleetctl inbox send ${id} failed`, "error"); })
     .catch((e) => toast(`Message not sent to ${who}`, String(e?.message ?? e), "error"));
   const id = startTaskOf(project, agent, opts?.task);
