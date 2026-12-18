@@ -9,6 +9,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { posix, win32 } from "node:path";
 import { topLevelQuick } from "./git-disk.ts";
 import { isBranchName } from "./git-refs.ts";
+import { parseSchedule, ScheduleError } from "./loop-schedule.ts";
 import {
   isAbsolutePath,
   joinPath,
@@ -57,6 +58,19 @@ export type ShipClass = (typeof SHIP_CLASSES)[number];
 export type Shell = (typeof SHELLS)[number];
 export type MergePolicy = (typeof MERGE_POLICIES)[number];
 export type RouteRank = (typeof ROUTE_RANKS)[number];
+
+/** One `[[loops]]` entry (task P19.SS1.SH1.T1): a Task the watcher runs on a schedule. */
+export interface LoopDef {
+  id: string;
+  /** `every 5 minutes` or a five-field cron line (src/loop-schedule.ts). */
+  schedule: string;
+  /** The Task template: what each run is told to check. */
+  task: string;
+  ship_class?: ShipClass;
+  model?: string;
+  /** What the loop's runs may spend in a day, US dollars; absent means no limit. */
+  budget_usd?: number;
+}
 
 export interface Charter {
   schema_version: 1;
@@ -119,6 +133,8 @@ export interface Charter {
    * means whichever machine accepts the work lands it, as before.
    */
   land: { auto: boolean; push: boolean; after: string[]; machine?: string };
+  /** `[[loops]]`: scheduled Tasks the watcher dispatches into the standing Loops Ship (task P19.SS1.SH1.T1). */
+  loops: LoopDef[];
 }
 
 /** Applied to every key the charter leaves out. */
@@ -267,6 +283,7 @@ export function validateCharter(data: TomlTable): Charter {
       "verify",
       "owner_orders",
       "land",
+      "loops",
     ],
     "",
   );
@@ -514,6 +531,69 @@ export function validateCharter(data: TomlTable): Charter {
     }
   }
 
+  // [[loops]]: scheduled Tasks (task P19.SS1.SH1.T1)
+  const loops: LoopDef[] = [];
+  if (data.loops !== undefined) {
+    if (!Array.isArray(data.loops) || !data.loops.every(isTable))
+      c.bad("loops", "an array of tables ([[loops]])", data.loops);
+    else
+      (data.loops as TomlTable[]).forEach((lt, i) => {
+        const at = `loops[${i}]`;
+        c.unknownKeys(
+          lt,
+          ["id", "schedule", "task", "ship_class", "model", "budget_usd"],
+          `${at}.`,
+        );
+        const id = c.name(lt, "id", `${at}.id`);
+        if (lt.id === undefined) c.bad(`${at}.id`, "a loop name");
+        const schedule = c.str(lt, "schedule", `${at}.schedule`);
+        if (lt.schedule === undefined)
+          c.bad(`${at}.schedule`, 'a schedule such as "every 5 minutes"');
+        if (schedule !== undefined)
+          try {
+            parseSchedule(schedule);
+          } catch (e) {
+            if (!(e instanceof ScheduleError)) throw e;
+            c.bad(`${at}.schedule`, e.message);
+          }
+        const task = c.str(lt, "task", `${at}.task`);
+        if (lt.task === undefined)
+          c.bad(`${at}.task`, "the Task template text");
+        const cls = c.choice(
+          lt,
+          "ship_class",
+          `${at}.ship_class`,
+          SHIP_CLASSES,
+        );
+        const model = c.str(lt, "model", `${at}.model`);
+        let b: number | undefined;
+        if (lt.budget_usd !== undefined) {
+          if (
+            typeof lt.budget_usd !== "number" ||
+            !Number.isFinite(lt.budget_usd) ||
+            lt.budget_usd <= 0
+          )
+            c.bad(
+              `${at}.budget_usd`,
+              "a positive number of dollars",
+              lt.budget_usd,
+            );
+          else b = lt.budget_usd;
+        }
+        if (id !== undefined && loops.some((x) => x.id === id))
+          c.bad(`${at}.id`, "a name no other loop has", id);
+        if (id !== undefined && schedule !== undefined && task !== undefined)
+          loops.push({
+            id,
+            schedule,
+            task,
+            ...(cls === undefined ? {} : { ship_class: cls }),
+            ...(model === undefined ? {} : { model }),
+            ...(b === undefined ? {} : { budget_usd: b }),
+          });
+      });
+  }
+
   if (c.problems.length > 0) throw new CharterError(c.problems);
 
   const out: Charter = {
@@ -536,6 +616,7 @@ export function validateCharter(data: TomlTable): Charter {
       after: landAfter,
       ...(landMachine === undefined ? {} : { machine: landMachine }),
     },
+    loops,
   };
   if (localDown !== undefined) out.local_down = localDown;
   if (name !== undefined) out.name = name;
