@@ -6,13 +6,13 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-review
 
 **Spec:** .scratch/cloudroom-integration/spec.md
 
-- [ ] A test transport that stalls the first call returns the second call's answer
-- [ ] Writing calls are never duplicated
-- [ ] `bun run check` passes
+- [x] A test transport that stalls the first call returns the second call's answer
+- [x] Writing calls are never duplicated
+- [x] `bun run check` passes
 
 ## Work items
 
