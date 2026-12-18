@@ -47,6 +47,7 @@ import { runFighterCommand } from "./fighter-cli.ts";
 import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
 import { runSyncCommand } from "./fleet-sync.ts";
 import { startSpread } from "./fleet-upgrade.ts";
+import { runFleetDoctor } from "./fleet-versions.ts";
 import { runWaitCommand } from "./fleet-wait.ts";
 import { extractFleetFlag, runFleetCommand, runInFleet } from "./fleets.ts";
 import { runPrCommand } from "./forge.ts";
@@ -99,7 +100,12 @@ import {
   runWithSecrets,
 } from "./secret-run.ts";
 import { runSecretCli } from "./secret-sync.ts";
-import { hereMachine, runExecCommand, runSectorCommand } from "./sector.ts";
+import {
+  hereMachine,
+  runExecCommand,
+  runSectorCommand,
+  withClient,
+} from "./sector.ts";
 import { selfCommand } from "./self-command.ts";
 import { runServicesCommand } from "./services-cli.ts";
 import { runShipCommand } from "./ship-cli.ts";
@@ -296,6 +302,13 @@ export function main(
     return runRemoteSnapshotCommand(fleetFlag.fleet, fleetFlag.rest.slice(2), {
       out,
       err,
+    });
+  // `doctor --fleet all` (task P17.SS3.SH1.T1): the agent program versions on every Sector, not one fleet's doctor.
+  if (fleetFlag.fleet === "all" && fleetFlag.rest[0] === "doctor")
+    return runFleetDoctor(fleetFlag.rest.slice(1), {
+      out,
+      err,
+      withCore: (fn) => withClient({ out, err }, false, fn, "doctor"),
     });
   if (fleetFlag.fleet !== undefined)
     return runInFleet(fleetFlag.fleet, fleetFlag.rest, {
