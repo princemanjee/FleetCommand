@@ -50,7 +50,12 @@ import { runSyncCommand } from "./fleet-sync.ts";
 import { startSpread } from "./fleet-upgrade.ts";
 import { runFleetDoctor } from "./fleet-versions.ts";
 import { runWaitCommand } from "./fleet-wait.ts";
-import { extractFleetFlag, runFleetCommand, runInFleet } from "./fleets.ts";
+import {
+  extractFleetFlag,
+  remoteProgram,
+  runFleetCommand,
+  runInFleet,
+} from "./fleets.ts";
 import { runPrCommand } from "./forge.ts";
 import { runGateCommand } from "./gate.ts";
 import { runHcCommand } from "./hc-cli.ts";
@@ -109,6 +114,7 @@ import {
   runSectorCommand,
   withClient,
 } from "./sector.ts";
+import { runTransferCommand } from "./sector-transfer.ts";
 import { selfCommand } from "./self-command.ts";
 import { runServicesCommand } from "./services-cli.ts";
 import { runShipCommand } from "./ship-cli.ts";
@@ -658,6 +664,19 @@ export function main(
     return runShipCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "hq") return runHqCommand(args.slice(1), { out, err });
   if (args[0] === "hc") return runHcCommand(args.slice(1), { out, err });
+  if (
+    args[0] === "sector" &&
+    (args[1] === "push" ||
+      args[1] === "pull" ||
+      args[1] === "recv" ||
+      args[1] === "send")
+  )
+    return runTransferCommand(args[1], args.slice(2), {
+      out,
+      err,
+      withClient: (json, fn, name) => withClient({ out, err }, json, fn, name),
+      program: remoteProgram(process.env),
+    });
   if (args[0] === "sector")
     return runSectorCommand(args.slice(1), { out, err });
   if (args[0] === "exec") return runExecCommand(args.slice(1), { out, err });

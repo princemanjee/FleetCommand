@@ -59,7 +59,7 @@ import { updateSettingsFile } from "./sector-settings.ts";
 import { defaultSshConfig, readSshConfig, type SshHost } from "./ssh-config.ts";
 
 export const SECTOR_USAGE =
-  "Usage: fleetctl sector ls [--json] | sector here [--json] | sector add <user@host> [--name <name>] | sector import [--file <ssh-config>] [--dry-run] [--json] | sector rm <machine> [--yes] [--json] | sector rename <machine> <new-name> [--json] | sector sync [--json] | sector set-name [<name>] [--json] | sector pair [<a> <b> [...]] [--json]";
+  "Usage: fleetctl sector ls [--json] | sector here [--json] | sector add <user@host> [--name <name>] | sector import [--file <ssh-config>] [--dry-run] [--json] | sector rm <machine> [--yes] [--json] | sector rename <machine> <new-name> [--json] | sector sync [--json] | sector set-name [<name>] [--json] | sector pair [<a> <b> [...]] [--json] | sector push <sector> <local> <remote> [--json] | sector pull <sector> <remote> <local> [--json]";
 export const SET_NAME_USAGE =
   "Usage: fleetctl sector set-name [<name>] [--json]";
 export const PAIR_USAGE =

@@ -2453,6 +2453,16 @@ Every place FleetView names an agent or machine shows its machine tag (`machineS
 
 Herdr terminal names are shared across the mesh, so the one name `fleet-watcher` clashed: the ROG's `watch --terminal` saw "a watcher terminal is open but no watcher holds the lock yet" because `prince-desktop` held it, and the Mac's `fleetctl upgrade` hit `name_taken`. The watcher terminal is now named `fleet-watcher-<machine>` (`watcherTerminalName()` in `src/watch-cli.ts`: the host name up to its first dot, lower-case letters, digits and dashes). Every lookup (`watch --terminal`, `--ensure`, `watch restart`, the restart after an upgrade) keeps only terminals on this machine, named with this machine's name or the old `fleet-watcher`; so a terminal still named the old way is found and reused in place, and the next start under the new name never clashes. The login item's wait for herdr-core is 12 hours (`ENSURE_WAIT_MS`; it gave up after 3 minutes on the ROG, so no watcher ran after a reboot until started by hand) and ends as soon as a watcher holds the lock. Check: `bun test test/watch-terminal.test.ts test/watch-restart.test.ts test/watch-autostart.test.ts`.
 
+## Chunked file transfer between machines (task P19.SS3.SH1.T3)
+
+`fleetctl sector push <machine> <local-file> <remote-path>` and `fleetctl sector pull <machine> <remote-path> <local-file>` (`--json` for a machine-readable answer) move one large file in pieces of at most 4 MiB (`CHUNK_BYTES`), reusing the memory backup's `hashFile` and `readChunk` (`src/memory-backup.ts`) and its route: the other machine's own fleetctl runs `sector recv` (push) or `sector send` (pull) through herdr-core's machine exec (`src/sector-transfer.ts`).
+
+- The receiver keeps the bytes taken so far in a `.fc-part` file beside the destination, with a `.fc-part.json` note (sha256 and size). Run the same command again after a break: it goes on from the last whole piece. A part that belongs to a different file starts again; a file already there with the same sha256 is not sent.
+- The whole file's sha256 is checked before the part replaces the destination file; a mismatch deletes the part and fails.
+- A lost reply for a piece that landed is retried (up to 3 tries a piece) without doubling the bytes.
+
+Check: `bun test test/sector-transfer.test.ts` (resume, mismatch, and the real `sector recv|send` as a program).
+
 ## Pi through OmniRoute (task P18.SS2.SH1.T1)
 
 `fleetctl dispatch --class pi --model omniroute/<model>` runs Pi (`@mariozechner/pi-coding-agent`, program `pi`) as a TUI in herdr on any OmniRoute model (`src/adapters.ts`, `piRouting`; the allowance is `ROUTED_HARNESSES.pi` in `src/launch-route.ts`).
