@@ -26,6 +26,7 @@ import {
   type HcSession,
 } from "./herdr/transport.ts";
 import { herdrHomeDir } from "./install.ts";
+import { readSectorDiskStatus } from "./disk-guard.ts";
 import { installedUiDigest } from "./sector-builds.ts";
 import { getVersion } from "./version.ts";
 import type {
@@ -367,13 +368,15 @@ export async function runSectorCommand(
       return 1;
     }
     const here = hereMachine({ fleetHome: o.fleetHome });
-    // The build travels with the answer, so another machine's doctor can compare it.
+    const disk = readSectorDiskStatus({ fleetHome: o.fleetHome });
+    // The build and disk space travel with the answer, so another machine's doctor can report them.
     if (rest.includes("--json"))
       o.out(
         JSON.stringify({
           ...here,
           version: getVersion(),
           ui: installedUiDigest(herdrHomeDir({})),
+          ...(disk === null ? {} : { disk }),
         }),
       );
     else
