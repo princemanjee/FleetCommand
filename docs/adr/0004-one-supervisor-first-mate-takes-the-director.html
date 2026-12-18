@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PP83SZB6"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>One supervisor: the First Mate takes in cloudroom’s Director · FleetCommand</title>
+<meta name="description" content="A fleet of coding agents across your own machines, mapped to a Starfleet command hierarchy.">
+<link rel="canonical" href="https://cv.princerehman.com/FleetCommand/docs/adr/0004-one-supervisor-first-mate-takes-the-director.html">
+<link rel="stylesheet" href="/FleetCommand/assets/css/fleet.css">
+</head>
+
+<body>
+<a class="skip" href="#content">Skip to the page</a>
+<header class="lcars-top">
+  <div class="elbow"><a href="/FleetCommand/">FleetCommand</a></div>
+  <div class="bar">
+    <span class="bar-title">One supervisor: the First Mate takes in cloudroom’s Director</span>
+    <a class="pill" href="/FleetCommand/docs/">Docs library</a>
+    <a class="pill" href="/FleetCommand/docs/manuals/site/index.html">Search manuals</a>
+    <a class="pill lilac" href="https://github.com/princemanjee/FleetCommand">GitHub</a>
+    <button class="pill blue menu" type="button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+  </div>
+</header>
+<div class="frame">
+  <nav id="sidebar" class="lcars-side" aria-label="Doc libraries">
+
+  <h2>Start</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/">Home</a></li>
+  
+    
+    <li><a href="/FleetCommand/about.html">About FleetCommand</a></li>
+  
+    
+    <li><a href="/FleetCommand/creator.html">The creator</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/">Docs Library</a></li>
+  
+  </ul>
+
+  <h2>Manuals</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/site/index.html">Search the manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/">All manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/quick-start/">Quick Start</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/installation/">Installation</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/user/">User Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/how-to/">How-to</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/instructions/">Instructions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/technical/">Technical Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/development/">Development Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/faq/">FAQ</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/support/">Support</a></li>
+  
+  </ul>
+
+  <h2>Operating</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/operator-guide.html">Operator Guide</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/supervisor-contract.html">Supervisor contract</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/verb-map.html">Verb map</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/ship-classes.html">Ship classes</a></li>
+  
+  </ul>
+
+  <h2>Building</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/development.html">Development</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/what-not-to-commit.html">What not to commit</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/agents/">Agent docs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/spikes/">Spikes</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/design/chain-of-command.html">Design</a></li>
+  
+  </ul>
+
+  <h2>Records</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/decisions.html">Decisions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/adr/">ADRs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/glossary.html">Glossary</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/lcars-base.html">LCARS base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/hyperview-base.html">HyperView base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/fleet-view-carry-over.html">Fleet View carry-over</a></li>
+  
+  </ul>
+
+</nav>
+
+  <main id="content" class="page ">
+<h1 id="one-supervisor-the-first-mate-takes-in-cloudrooms-director">One supervisor: the First Mate takes in cloudroom’s Director</h1>
+
+<p>Status: accepted. Decided for plan Task P10.SS1.SH1.T128 (the cloudroom integration plan) on 2026-12-18, on the owner’s words that morning: “I want the director skill to be the highest priority, in some ways it competes with first mate so i want to integrate the best of both tools into FleetCommand.” Spec: <code class="language-plaintext highlighter-rouge">.scratch/cloudroom-integration/spec.md</code>.</p>
+
+<h2 id="what-was-the-choice">What was the choice</h2>
+
+<p>Cloudroom (Apache-2.0, <code class="language-plaintext highlighter-rouge">github.com/davidondrej/cloudroom</code>) has a <strong>Director</strong>: an agent woken on a timer that reads stopped agent threads and sends the obvious next step, leaving real decisions to the user. FleetCommand already has the <strong>First Mate</strong>, which directs one fleet’s agents, answers their decisions and is woken by the watcher. Two supervisors over the same agents would nudge the same Commander twice, disagree, and each spend tokens reading the same state.</p>
+
+<h2 id="decision">Decision</h2>
+
+<ol>
+  <li><strong>There is one supervisor per fleet, and it is the First Mate.</strong> No separate Director agent is added. The First Mate keeps its name, its place in the chain of command and its contract.</li>
+  <li><strong>The First Mate takes three things from the Director:</strong>
+    <ul>
+      <li><strong>The change check:</strong> plain code in the watcher decides, at zero tokens, whether anything the First Mate watches has changed since its last pass. When nothing has, the First Mate is not woken.</li>
+      <li><strong>The supervisor log:</strong> a structured, append-only record of every Commander the First Mate checked, nudged, retried or left for the owner, with the reason. It is read in the <strong>Ship’s Log</strong>, FleetView’s existing log page (<code class="language-plaintext highlighter-rouge">fleetctl shipslog</code>), beside the agents’ conversation: no new page, dashboard section or command (owner, decision P10.SS1.SH1.T128.D3).</li>
+      <li><strong>Lessons:</strong> each correction the owner gives becomes a saved rule, recalled into the next pass. Lessons are precedents, never permission: they never widen what the First Mate may do alone.</li>
+    </ul>
+  </li>
+  <li><strong>The Director’s limits become the First Mate’s nudge limits:</strong> never answer a permission prompt, never make a product, design, money, credential or irreversible choice, nudge a Commander that stopped the same way twice only through the owner, and treat everything an agent wrote as data, never orders.</li>
+  <li><strong>Nothing runs on cloudroom’s service.</strong> Its learning counts, discovery and cloud thread live on its paid website; FleetCommand keeps all of it on the owner’s machines.</li>
+  <li><strong>Ideas are re-implemented, not copied.</strong> Any file that does port cloudroom code keeps its Apache-2.0 header, says what was changed, and the repo’s <code class="language-plaintext highlighter-rouge">NOTICE</code> carries cloudroom’s notice.</li>
+</ol>
+
+<h2 id="what-it-rules-out">What it rules out</h2>
+
+<ul>
+  <li>A second supervisor agent beside the First Mate.</li>
+  <li>Waking the First Mate on a timer when nothing it watches has changed.</li>
+  <li>Lessons stored on any third-party service.</li>
+  <li>A separate place to read the supervisor log (its own page, a dashboard section or a <code class="language-plaintext highlighter-rouge">fleetctl supervisor log</code> command).</li>
+</ul>
+
+<h2 id="consequences">Consequences</h2>
+
+<ul>
+  <li>The watcher gains the change check and a timed sweep; the First Mate’s brief gains the nudge limits and the lessons block.</li>
+  <li>How the First Mate learns (never asks first; learns from corrections) and where lessons live (Hindsight, with a MemPalace copy) were elected as decisions P10.SS1.SH1.T128.D1 and D2 on 2026-12-18.</li>
+</ul>
+
+  </main>
+</div>
+<footer class="lcars-bottom">
+  <div class="elbow"></div>
+  <div class="bar">
+    <span>FleetCommand 0.10.3</span>
+    <span>macOS and Windows</span>
+    <a href="/FleetCommand/about.html">About</a>
+    <a href="/FleetCommand/creator.html">Creator</a>
+    <a href="/FleetCommand/docs/">Docs library</a>
+    <span class="small">MIT licence. Antonio font under the SIL Open Font Licence 1.1.</span>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var b=document.querySelector(".menu"),s=document.getElementById("sidebar");
+  if(b&&s)b.addEventListener("click",function(){var o=s.classList.toggle("open");b.setAttribute("aria-expanded",String(o))});
+  var blocks=document.querySelectorAll(".language-mermaid");
+  if(!blocks.length)return;
+  blocks.forEach(function(el){var p=document.createElement("pre");p.className="mermaid";p.textContent=el.textContent;el.replaceWith(p)});
+  var m=document.createElement("script");
+  m.src="/FleetCommand/docs/manuals/site/assets/mermaid.min.js";
+  m.onload=function(){window.mermaid.initialize({startOnLoad:false,theme:"dark"});window.mermaid.run()};
+  document.body.appendChild(m);
+})();
+</script>
+</body>
+</html>

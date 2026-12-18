@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PP83SZB6"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cloudroom’s ideas are re-implemented on the owner’s own resources, never run on its service · FleetCommand</title>
+<meta name="description" content="A fleet of coding agents across your own machines, mapped to a Starfleet command hierarchy.">
+<link rel="canonical" href="https://cv.princerehman.com/FleetCommand/docs/adr/0005-cloudroom-ideas-on-the-owners-own-resources.html">
+<link rel="stylesheet" href="/FleetCommand/assets/css/fleet.css">
+</head>
+
+<body>
+<a class="skip" href="#content">Skip to the page</a>
+<header class="lcars-top">
+  <div class="elbow"><a href="/FleetCommand/">FleetCommand</a></div>
+  <div class="bar">
+    <span class="bar-title">Cloudroom’s ideas are re-implemented on the owner’s own resources, never run on its service</span>
+    <a class="pill" href="/FleetCommand/docs/">Docs library</a>
+    <a class="pill" href="/FleetCommand/docs/manuals/site/index.html">Search manuals</a>
+    <a class="pill lilac" href="https://github.com/princemanjee/FleetCommand">GitHub</a>
+    <button class="pill blue menu" type="button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+  </div>
+</header>
+<div class="frame">
+  <nav id="sidebar" class="lcars-side" aria-label="Doc libraries">
+
+  <h2>Start</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/">Home</a></li>
+  
+    
+    <li><a href="/FleetCommand/about.html">About FleetCommand</a></li>
+  
+    
+    <li><a href="/FleetCommand/creator.html">The creator</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/">Docs Library</a></li>
+  
+  </ul>
+
+  <h2>Manuals</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/site/index.html">Search the manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/">All manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/quick-start/">Quick Start</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/installation/">Installation</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/user/">User Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/how-to/">How-to</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/instructions/">Instructions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/technical/">Technical Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/development/">Development Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/faq/">FAQ</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/support/">Support</a></li>
+  
+  </ul>
+
+  <h2>Operating</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/operator-guide.html">Operator Guide</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/supervisor-contract.html">Supervisor contract</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/verb-map.html">Verb map</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/ship-classes.html">Ship classes</a></li>
+  
+  </ul>
+
+  <h2>Building</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/development.html">Development</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/what-not-to-commit.html">What not to commit</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/agents/">Agent docs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/spikes/">Spikes</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/design/chain-of-command.html">Design</a></li>
+  
+  </ul>
+
+  <h2>Records</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/decisions.html">Decisions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/adr/">ADRs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/glossary.html">Glossary</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/lcars-base.html">LCARS base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/hyperview-base.html">HyperView base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/fleet-view-carry-over.html">Fleet View carry-over</a></li>
+  
+  </ul>
+
+</nav>
+
+  <main id="content" class="page ">
+<h1 id="cloudrooms-ideas-are-re-implemented-on-the-owners-own-resources-never-run-on-its-service">Cloudroom’s ideas are re-implemented on the owner’s own resources, never run on its service</h1>
+
+<p>Status: accepted. Decided for plan Task P10.SS1.SH1.T128 on 2026-12-18. The owner’s words that day: implement cloudroom’s ideas in FleetCommand on his own resources (OmniRoute, Hindsight, MemPalace, his skills, his machines), never cloudroom’s paid service; “All 22, in the review’s order”. Spec: <code class="language-plaintext highlighter-rouge">.scratch/cloudroom-integration/spec.md</code>.</p>
+
+<h2 id="what-was-the-choice">What was the choice</h2>
+
+<p>Cloudroom (<code class="language-plaintext highlighter-rouge">github.com/davidondrej/cloudroom</code>) is Apache-2.0. FleetCommand is MIT (decisions D6 to D8). Three choices were open:</p>
+
+<ul>
+  <li>copy cloudroom’s code in, which makes the repo carry two licences;</li>
+  <li>run parts of cloudroom beside FleetCommand;</li>
+  <li>take only the ideas.</li>
+</ul>
+
+<p>Several of cloudroom’s features also depend on its paid website: cloud sandboxes, its cron, its relay, credits, lesson counts and telemetry.</p>
+
+<h2 id="decision">Decision</h2>
+
+<ol>
+  <li><strong>Ideas are re-implemented in FleetCommand’s own code</strong> (TypeScript on Bun, decision D1). No cloudroom process runs in the fleet.</li>
+  <li><strong>When a file does port cloudroom code</strong>, it keeps cloudroom’s Apache-2.0 header and says what was changed, and the repo’s <code class="language-plaintext highlighter-rouge">NOTICE</code> gains cloudroom’s notice. The commit that adds it names the file.</li>
+  <li>
+    <p><strong>Nothing uses cloudroom’s service.</strong> Each of its paid pieces maps to one the owner already runs:</p>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Cloudroom’s paid piece</th>
+          <th>What FleetCommand uses instead</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>sandboxes</td>
+          <td>Sectors and Berths</td>
+        </tr>
+        <tr>
+          <td>cron</td>
+          <td>each Sector’s watcher</td>
+        </tr>
+        <tr>
+          <td>relay</td>
+          <td>Sector SSH</td>
+        </tr>
+        <tr>
+          <td>credits and model plugins</td>
+          <td>OmniRoute routes, keys and budget shields</td>
+        </tr>
+        <tr>
+          <td>lesson store</td>
+          <td>Hindsight and MemPalace</td>
+        </tr>
+        <tr>
+          <td>built-in skills</td>
+          <td>the owner’s skills library</td>
+        </tr>
+      </tbody>
+    </table>
+  </li>
+  <li><strong>The names “Cloudroom”, “room-cli” and “cloudroom.dev”</strong> never appear in FleetCommand’s commands, screens or Ship Class names (Apache-2.0 grants no trademark).</li>
+  <li><strong>The scope is the review’s 22 features</strong> (its section 6), in its section 7 order with the Director first. Review items outside the 22 are planned only when the owner asks for them.</li>
+  <li><strong>Claude Code stays off OmniRoute</strong>, as the rule pack sets. Where cloudroom runs a model for a helper (deep search, the lesson scan), FleetCommand runs Claude Haiku on the owner’s own login.</li>
+</ol>
+
+<h2 id="what-it-rules-out">What it rules out</h2>
+
+<ul>
+  <li>Running cloudroom’s core, GUI server or host daemon in the fleet.</li>
+  <li>Any feature that needs a cloudroom account, its website or its credits.</li>
+  <li>Copying cloudroom code without its licence header and notice.</li>
+</ul>
+
+<h2 id="consequences">Consequences</h2>
+
+<ul>
+  <li>Every feature in Planets P15 to P19 is new FleetCommand code, tested in FleetCommand’s own suite.</li>
+  <li>Hindsight gets its first FleetCommand integration (the lesson store, ADR 0004).</li>
+</ul>
+
+  </main>
+</div>
+<footer class="lcars-bottom">
+  <div class="elbow"></div>
+  <div class="bar">
+    <span>FleetCommand 0.10.3</span>
+    <span>macOS and Windows</span>
+    <a href="/FleetCommand/about.html">About</a>
+    <a href="/FleetCommand/creator.html">Creator</a>
+    <a href="/FleetCommand/docs/">Docs library</a>
+    <span class="small">MIT licence. Antonio font under the SIL Open Font Licence 1.1.</span>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var b=document.querySelector(".menu"),s=document.getElementById("sidebar");
+  if(b&&s)b.addEventListener("click",function(){var o=s.classList.toggle("open");b.setAttribute("aria-expanded",String(o))});
+  var blocks=document.querySelectorAll(".language-mermaid");
+  if(!blocks.length)return;
+  blocks.forEach(function(el){var p=document.createElement("pre");p.className="mermaid";p.textContent=el.textContent;el.replaceWith(p)});
+  var m=document.createElement("script");
+  m.src="/FleetCommand/docs/manuals/site/assets/mermaid.min.js";
+  m.onload=function(){window.mermaid.initialize({startOnLoad:false,theme:"dark"});window.mermaid.run()};
+  document.body.appendChild(m);
+})();
+</script>
+</body>
+</html>
