@@ -40,6 +40,9 @@ fi
 
 bun src/secrets-check.ts "$@"
 
+# The docs plain-word check is the fastest, so it runs first and fails in seconds.
+bun run check:plain-words
+
 # Broken code cannot be committed: lint, formatting and types must pass too.
 bun run lint --diagnostic-level=error
 bun run format:check
