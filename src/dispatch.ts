@@ -83,6 +83,13 @@ import {
   type SitrepFetch,
 } from "./sitrep.ts";
 import {
+  collectTaskSkills,
+  copySkillsToBerth,
+  formatMissingSkills,
+  type ResolvedSkill,
+  resolveSkillsFromLibrary,
+} from "./skills.ts";
+import {
   asRecorded,
   fromDispatch,
   RUN_END_KEYS,
@@ -248,6 +255,10 @@ export interface DispatchDeps {
     ship: string | null;
     charter: Charter;
   }) => Promise<{ hold?: string; note?: string }>;
+  /** Where the owner's skills library lives (tests); defaults to FLEET_SKILLS_DIR, settings.skills_dir, then standard user skills folders. */
+  skillsDir?: string | string[];
+  /** Fleet home used to read agent cards and skills_dir setting; defaults to getFleetHome(). */
+  fleetHome?: string;
 }
 
 export interface Dispatched {
@@ -267,6 +278,10 @@ export interface Dispatched {
   event: string;
   /** Things that went less than perfectly but did not stop the dispatch. */
   warnings: string[];
+  /** Skills copied from the owner's library into the Berth (present when any were copied). */
+  skills?: string[];
+  /** Folder inside the Berth where the skills were copied (present when any were copied). */
+  skillsDir?: string;
 }
 
 /** The Ship of a Task: its nearest ancestor of level `sprint`, or null. */
@@ -405,6 +420,26 @@ export async function dispatchTask(
       );
     reaArgs = input.shipClass.mcpServer(REA_MCP_SERVER);
   }
+  // Skills named on the Task or its assigned agent card must exist in the owner's skills
+  // library before anything is created (task P18.SS4.SH1.T1).
+  const skillsFleetHome = deps.fleetHome ?? deps.sandbox?.fleetHome;
+  const wantedSkills = collectTaskSkills(item, { fleetHome: skillsFleetHome });
+  let resolvedSkills: ResolvedSkill[] = [];
+  if (wantedSkills.length > 0) {
+    const looked = resolveSkillsFromLibrary(wantedSkills, {
+      skillsDir: deps.skillsDir,
+      platform,
+      home: deps.home,
+      fleetHome: skillsFleetHome,
+    });
+    if (looked.missing.length > 0) {
+      throw new DispatchError(
+        "missing_skill",
+        formatMissingSkills(looked.missing),
+      );
+    }
+    resolvedSkills = looked.found;
+  }
   const model =
     input.model ??
     (item.kind === "rea" && input.shipClass.name === "claude-code"
@@ -430,6 +465,9 @@ export async function dispatchTask(
       item,
       charter,
       ...(sitrep.text === undefined ? {} : { sitrep: sitrep.text }),
+      ...(wantedSkills.length > 0
+        ? { skills: wantedSkills.map((s) => s.name) }
+        : {}),
     });
   }
   if (deps.routeGate !== undefined) {
@@ -592,6 +630,21 @@ export async function dispatchTask(
     );
   };
 
+  // Copy skills named on the Task and its assigned agent card into the Berth before launch.
+  let copiedSkillsDir: string | undefined;
+  if (resolvedSkills.length > 0) {
+    try {
+      const copied = copySkillsToBerth(berth.path, resolvedSkills, {
+        skillsDirRel: input.shipClass.skillsDir,
+        platform,
+        home: deps.home,
+      });
+      copiedSkillsDir = copied.dir;
+    } catch (e) {
+      return fail("skills", e);
+    }
+  }
+
   // The model the run uses, for the item's detail (task P10.SS1.SH1.T84).
   let runModel = model;
   try {
@@ -743,6 +796,9 @@ export async function dispatchTask(
           ...(localModelProvider(runModel) === null
             ? {}
             : { route: localModelProvider(runModel) }),
+          ...(resolvedSkills.length === 0
+            ? {}
+            : { skills: resolvedSkills.map((s) => s.name) }),
           machine: deps.machine ?? thisSector(),
         },
       },
@@ -809,6 +865,12 @@ export async function dispatchTask(
     tab,
     event,
     warnings,
+    ...(resolvedSkills.length === 0
+      ? {}
+      : {
+          skills: resolvedSkills.map((s) => s.name),
+          skillsDir: copiedSkillsDir,
+        }),
   };
 }
 

@@ -1,0 +1,349 @@
+// Skills in Berths (task P18.SS4.SH1.T1): resolve skills named on Tasks and agent cards from
+// the owner's skills library and copy them into the Berth's skills folder at dispatch.
+// Standard library only; every path goes through ./paths.ts.
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir } from "node:os";
+import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
+import {
+  isReservedWindowsName,
+  joinPath,
+  normalizePath,
+  type Platform,
+} from "./paths.ts";
+import type { PlanItem } from "./plan-store.ts";
+import { type RosterAgent, readRoster } from "./roster.ts";
+
+/** The required skill descriptor file inside each skill folder. */
+export const SKILL_DESCRIPTOR = "SKILL.md";
+
+/** Environment variable that overrides the owner's skills library folder(s). */
+export const SKILLS_DIR_ENV = "FLEET_SKILLS_DIR";
+
+/** Default relative path inside a Berth for copied skills when a Ship Class names none. */
+export const DEFAULT_BERTH_SKILLS_DIR = ".claude/skills";
+
+/** Safe single-folder skill name: letters, digits, ".", "_" and "-", starting with a letter or digit. */
+const SAFE_SKILL_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+export class SkillError extends Error {}
+
+/** True when `name` is a safe single-folder skill name (no path traversal, slashes or whitespace). */
+export function isValidSkillName(
+  name: unknown,
+  platform: Platform = process.platform as Platform,
+): name is string {
+  return (
+    typeof name === "string" &&
+    name.length > 0 &&
+    name.length <= 128 &&
+    name !== "." &&
+    name !== ".." &&
+    SAFE_SKILL_NAME.test(name) &&
+    !isReservedWindowsName(name, platform)
+  );
+}
+
+/** Validate one skill name, throwing SkillError with a clear reason if invalid. */
+export function checkSkillName(
+  name: string,
+  platform: Platform = process.platform as Platform,
+): string {
+  if (!isValidSkillName(name, platform))
+    throw new SkillError(
+      `invalid skill name "${name}": use letters, digits, "-", "_" and "." with no path separators`,
+    );
+  return name;
+}
+
+/**
+ * Parse a comma-separated `--skills` flag into deduplicated, validated skill names.
+ * When `allowNone` is true, `"none"` clears the list to `[]`.
+ */
+export function parseSkillNames(
+  raw: string,
+  opts: { allowNone?: boolean; platform?: Platform } = {},
+): string[] {
+  const trimmed = raw.trim();
+  if (trimmed === "" || (opts.allowNone && trimmed === "none")) return [];
+  const out: string[] = [];
+  for (const part of raw.split(",")) {
+    const name = part.trim();
+    if (name === "") continue;
+    checkSkillName(name, opts.platform);
+    if (!out.includes(name)) out.push(name);
+  }
+  return out;
+}
+
+export interface SkillsLibraryOptions {
+  /** Explicit skills library folder(s); overrides env, fleet setting and defaults. */
+  skillsDir?: string | string[];
+  platform?: Platform;
+  home?: string;
+  fleetHome?: string;
+  env?: Record<string, string | undefined>;
+}
+
+/**
+ * The owner's skills library folders to search, in priority order:
+ * 1. Explicit `skillsDir` option (if given).
+ * 2. `FLEET_SKILLS_DIR` environment variable (delimited by `;` on Windows, `:` elsewhere).
+ * 3. `skills_dir` in the fleet home's `settings.json`.
+ * 4. Standard user skills folders: `~/.agents/skills`, `~/.claude/skills`, `<fleet home>/skills`.
+ */
+export function skillsLibraryDirs(o: SkillsLibraryOptions = {}): string[] {
+  const platform = o.platform ?? (process.platform as Platform);
+  const home = o.home ?? homedir();
+  const env = o.env ?? process.env;
+  const p = { platform, home };
+  const dedupe = (list: string[]): string[] => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const raw of list) {
+      const t = raw.trim();
+      if (t === "") continue;
+      const n = normalizePath(t, p);
+      const k = platform === "linux" ? n : n.toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(n);
+    }
+    return out;
+  };
+
+  if (o.skillsDir !== undefined) {
+    const list = Array.isArray(o.skillsDir) ? o.skillsDir : [o.skillsDir];
+    return dedupe(list);
+  }
+
+  const fromEnv = env[SKILLS_DIR_ENV];
+  if (fromEnv !== undefined && fromEnv.trim() !== "") {
+    const sep = platform === "win32" ? ";" : ":";
+    return dedupe(fromEnv.split(sep));
+  }
+
+  const fleetHome = o.fleetHome ?? getFleetHome({ platform, home, env });
+  const configured = readFleetSettings(fleetHome)?.skills_dir;
+  if (configured !== undefined && configured.trim() !== "") {
+    return dedupe([configured]);
+  }
+
+  return dedupe([
+    joinPath(p, home, ".agents", "skills"),
+    joinPath(p, home, ".claude", "skills"),
+    joinPath(p, fleetHome, "skills"),
+  ]);
+}
+
+/** One skill requested by one or more sources (e.g. `task P1.SS1.SH1.T1`, `agent card builder`). */
+export interface NamedSkillRef {
+  name: string;
+  sources: string[];
+}
+
+/** Merge skill references by name, preserving first-seen order and deduplicating sources. */
+export function mergeSkillRefs(
+  entries: ReadonlyArray<{ name: string; source: string }>,
+): NamedSkillRef[] {
+  const byName = new Map<string, NamedSkillRef>();
+  for (const e of entries) {
+    const cur = byName.get(e.name);
+    if (cur === undefined)
+      byName.set(e.name, { name: e.name, sources: [e.source] });
+    else if (!cur.sources.includes(e.source)) cur.sources.push(e.source);
+  }
+  return [...byName.values()];
+}
+
+/**
+ * Every skill a Task needs at dispatch: the skills named on the Task itself plus, when the Task
+ * has an `assignee` matching an agent card in the roster, that agent card's skills.
+ */
+export function collectTaskSkills(
+  item: Pick<PlanItem, "id" | "skills" | "assignee">,
+  opts: { fleetHome?: string; roster?: readonly RosterAgent[] } = {},
+): NamedSkillRef[] {
+  const entries: Array<{ name: string; source: string }> = [];
+  for (const name of item.skills ?? []) {
+    entries.push({ name, source: `task ${item.id}` });
+  }
+  if (item.assignee !== undefined && item.assignee !== "") {
+    const roster = opts.roster ?? readRoster(opts.fleetHome);
+    const card = roster.find((a) => a.name === item.assignee);
+    if (card !== undefined) {
+      for (const name of card.skills ?? []) {
+        entries.push({ name, source: `agent card ${card.name}` });
+      }
+    }
+  }
+  return mergeSkillRefs(entries);
+}
+
+/** A skill located in the owner's skills library and ready to copy or lint. */
+export interface ResolvedSkill {
+  name: string;
+  sources: string[];
+  /** Folder in the owner's library (`<library>/<name>`). */
+  sourceDir: string;
+  /** Descriptor file inside `sourceDir` (`<library>/<name>/SKILL.md`). */
+  skillFile: string;
+}
+
+/** A skill that could not be located or validated in the owner's skills library. */
+export interface MissingSkill {
+  name: string;
+  sources: string[];
+  reason: string;
+}
+
+function isDir(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Look up every requested skill in the owner's skills library. Returns the skills found and
+ * clear reasons for any that are missing or incomplete.
+ */
+export function resolveSkillsFromLibrary(
+  refs: readonly NamedSkillRef[],
+  opts: SkillsLibraryOptions = {},
+): { found: ResolvedSkill[]; missing: MissingSkill[]; searched: string[] } {
+  const platform = opts.platform ?? (process.platform as Platform);
+  const home = opts.home ?? homedir();
+  const p = { platform, home };
+  const searched = skillsLibraryDirs(opts);
+  const found: ResolvedSkill[] = [];
+  const missing: MissingSkill[] = [];
+
+  for (const ref of refs) {
+    const who =
+      ref.sources.length > 0 ? ` (named by ${ref.sources.join(", ")})` : "";
+    if (!isValidSkillName(ref.name, platform)) {
+      missing.push({
+        name: ref.name,
+        sources: ref.sources,
+        reason: `invalid skill name "${ref.name}"${who}: use letters, digits, "-", "_" and "." with no path separators`,
+      });
+      continue;
+    }
+    let matched: ResolvedSkill | undefined;
+    let incompleteDir: string | undefined;
+    for (const root of searched) {
+      const dir = joinPath(p, root, ref.name);
+      if (!isDir(dir)) continue;
+      const file = joinPath(p, dir, SKILL_DESCRIPTOR);
+      if (isFile(file)) {
+        matched = {
+          name: ref.name,
+          sources: ref.sources,
+          sourceDir: dir,
+          skillFile: file,
+        };
+        break;
+      }
+      if (incompleteDir === undefined) incompleteDir = dir;
+    }
+    if (matched !== undefined) found.push(matched);
+    else if (incompleteDir !== undefined) {
+      missing.push({
+        name: ref.name,
+        sources: ref.sources,
+        reason: `skill "${ref.name}"${who} in ${incompleteDir} is missing ${SKILL_DESCRIPTOR}`,
+      });
+    } else {
+      const where =
+        searched.length > 0
+          ? searched.join(", ")
+          : "(no skills library folders)";
+      missing.push({
+        name: ref.name,
+        sources: ref.sources,
+        reason: `skill "${ref.name}"${who} not found in skills library (searched: ${where})`,
+      });
+    }
+  }
+  return { found, missing, searched };
+}
+
+/** One clear message describing every missing skill for dispatch refusal. */
+export function formatMissingSkills(missing: readonly MissingSkill[]): string {
+  return missing.map((m) => m.reason).join("; ");
+}
+
+/** Where copied skills live inside a Berth for the given Ship Class. */
+export function berthSkillsDir(
+  berthPath: string,
+  opts: {
+    skillsDirRel?: string;
+    platform?: Platform;
+    home?: string;
+  } = {},
+): string {
+  const platform = opts.platform ?? (process.platform as Platform);
+  const p = { platform, home: opts.home };
+  const rel = opts.skillsDirRel ?? DEFAULT_BERTH_SKILLS_DIR;
+  return joinPath(p, berthPath, rel);
+}
+
+/** Ensure a copied skill folder inside a Berth is ignored by git so the worktree stays clean. */
+function ignoreCopiedSkill(
+  destDir: string,
+  p: { platform: Platform; home?: string },
+): void {
+  const gi = joinPath(p, destDir, ".gitignore");
+  const existing = existsSync(gi) ? readFileSync(gi, "utf8") : "";
+  if (existing.split(/\r?\n/).some((line) => line.trim() === "*")) return;
+  const lead = existing === "" || existing.endsWith("\n") ? "" : "\n";
+  writeFileSync(gi, `${existing}${lead}*\n`);
+}
+
+/**
+ * Copy resolved skills from the owner's skills library into the Berth's skills folder.
+ * Symlinks inside the library are dereferenced so the Berth is self-contained (including
+ * inside a Berth sandbox), and each copied folder carries a local `.gitignore` (`*`) so
+ * git status stays clean and skills are never accidentally committed.
+ */
+export function copySkillsToBerth(
+  berthPath: string,
+  skills: readonly ResolvedSkill[],
+  opts: {
+    skillsDirRel?: string;
+    platform?: Platform;
+    home?: string;
+  } = {},
+): { dir: string; copied: string[] } {
+  const platform = opts.platform ?? (process.platform as Platform);
+  const p = { platform, home: opts.home };
+  const dir = berthSkillsDir(berthPath, opts);
+  if (skills.length === 0) return { dir, copied: [] };
+  mkdirSync(dir, { recursive: true });
+  const copied: string[] = [];
+  for (const s of skills) {
+    const dest = joinPath(p, dir, s.name);
+    if (existsSync(dest)) rmSync(dest, { recursive: true, force: true });
+    cpSync(s.sourceDir, dest, { recursive: true, dereference: true });
+    ignoreCopiedSkill(dest, p);
+    copied.push(s.name);
+  }
+  return { dir, copied };
+}
