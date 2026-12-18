@@ -50,6 +50,8 @@ function chatSelf(name: string) {
     draft: "",
     scroll: { scroll_to_item: () => {} },
     visible: () => [],
+    // Keeping the line in the ledger (task P10.SS1.SH1.T132) is test/fleet-view-t132-first-mate-kept.test.ts's to check.
+    keepFirstMateLine: () => {},
   };
   const inner = {
     notify() {},
