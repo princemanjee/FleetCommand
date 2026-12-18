@@ -161,14 +161,13 @@ export const HELP_LINES: readonly string[] = [
   "  ship merge <task>           Merge an accepted task branch into the default branch",
   "  teardown <task>             Clean up an agent's terminal and isolated copy",
   "  recover                     Check tasks after a restart and show what to run next",
-  "  resume <task>               Bring a stopped agent back into its own conversation",
   "  status [--task <id>]        Where every task is, what is open, what was decided",
   "",
   "Frozen: (dev runs from a source checkout only)",
   "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, colors,",
   "  consolidate, decide, decommission, dev, doctor, events, exec, fighter, fleet, gate, git, guard, hc, hold,",
   "  hp, hq, icon, import, install, land, lesson, lint, loop, mailbox, memory, migrate, orchestrator, owner, plan,",
-  "  pr, preview, recall, reject, remember, route, run, sandbox, say, screen, search, secret, sector, services,",
+  "  pr, preview, recall, reject, remember, resume, route, run, sandbox, say, screen, search, secret, sector, services,",
   "  signin, source, spend, stats, supervisor, sync, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch",
 ];
 
