@@ -60,18 +60,41 @@ export const mainLine = (e, voices) => e?.from === "ty" || voices.has(e?.from);
 // Agent names compare without case (task P10.SS1.SH1.T136): a Commander's terminal is `cmd-p16.ss1.sh1.t1`
 // (src/dispatch.ts terminalNameOf lower-cases it) while its reports are ledgered by `cmd-P16.SS1.SH1.T1`, so its box
 // said "No messages yet" over several reports.
-export const sameName = (a, b) => Boolean(a) && Boolean(b) && String(a).toLowerCase() === String(b).toLowerCase();
+// A draw has about 50 ms of script time (docs/development.md, task P4.SS1.SH1.T10): equal names are the usual case
+// and cost nothing, and a name of another length is never lower-cased.
+export const sameName = (a, b) => {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const x = String(a), y = String(b);
+  return x.length === y.length && x.toLowerCase() === y.toLowerCase();
+};
 // A line in the agent `name`'s own box: from it or to it.
 export const boxLine = (e, name) => sameName(e?.from, name) || sameName(e?.to, name);
+// Every `cmd-` name in an event list, lower-cased, to the spelling its writer used last; one pass per list, kept.
+const CMD_NAMES = new WeakMap();
+function cmdNames(events) {
+  if (!Array.isArray(events)) return new Map();
+  let m = CMD_NAMES.get(events);
+  if (m) return m;
+  m = new Map();
+  for (const e of events) {
+    const f = e?.from;
+    if (typeof f === "string" && f.length > 4 && (f[0] === "c" || f[0] === "C") && /^cmd-/i.test(f)) {
+      const k = f.toLowerCase();
+      if (f !== k || !m.has(k)) m.set(k, f);
+    }
+  }
+  CMD_NAMES.set(events, m);
+  return m;
+}
 // The Task id of the agent `name`, as the ledger and the inbox spell it: its roster entry's task, else the id in a
 // report it wrote (`cmd-<Task>`), else its terminal name without `cmd-`; null for an agent with no Task.
 export function boxTask(project, events, name) {
   const a = (project?.agents ?? []).find((x) => sameName(x?.name, name));
   if (a?.task) return String(a.task);
-  const m = /^cmd-(.+)$/i.exec(String(name ?? ""));
-  if (!m) return null;
-  for (const e of events ?? []) if (sameName(e?.from, name) && /^cmd-/.test(e.from) && e.from !== name) return e.from.slice(4);
-  return m[1];
+  const n = String(name ?? "");
+  if (!/^cmd-./i.test(n)) return null;
+  return (cmdNames(events).get(n.toLowerCase()) ?? n).slice(4);
 }
 // `fleetctl inbox list <task> --all --json` rows as the box's lines: what was sent to the agent's steering inbox.
 export function inboxLines(rows, task, to) {
@@ -97,18 +120,28 @@ export function agentTip(project, events, name) {
 // Who gets an icon in the side strip: the project's agents and anyone else who wrote or was written to in its
 // conversation (a watcher's post to the owner too), never the owner, the team or a main-chat voice. The roster comes
 // first, then the others with the latest line first (a project's ledger holds every Commander that ever reported).
-// One icon per agent whatever the case of its name (the roster's spelling wins).
+// One icon per agent whatever the case of its name (the roster's spelling wins). One pass per event list and
+// project, kept: the rail and the strip ask on every draw.
+const SIDE = new WeakMap();
 export function sideAgents(project, events) {
-  const voices = mainVoices(project);
-  const skip = (n) => !n || n === "ty" || n === "all" || [...voices].some((v) => sameName(v, n));
+  const list = Array.isArray(events) ? events : [];
+  const kept = SIDE.get(list);
+  if (kept && kept.project === project) return kept.out;
+  const seen = new Set(["", "ty", "all"]);
+  for (const v of mainVoices(project)) seen.add(String(v).toLowerCase());
   const out = [];
-  const add = (n) => { if (!skip(n) && !out.some((x) => sameName(x, n))) out.push(n); };
+  const add = (n) => {
+    if (typeof n !== "string" || seen.has(n) || seen.has(n.toLowerCase())) return;
+    seen.add(n);
+    seen.add(n.toLowerCase());
+    out.push(n);
+  };
   for (const a of project?.agents ?? []) add(a?.name);
-  const list = events ?? [];
   for (let i = list.length - 1; i >= 0; i--) {
     const e = list[i];
     if (e?.type === "message" || e?.type === "task" || e?.type === "approval") { add(e.from); add(e.to); }
   }
+  SIDE.set(list, { project, out });
   return out;
 }
 
