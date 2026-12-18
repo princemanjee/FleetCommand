@@ -43,6 +43,21 @@ import {
 } from "./berth-push.ts";
 import { scanAllSpacedockStrays } from "./clones.ts";
 import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
+import { loadCharter } from "./charter.ts";
+import {
+  LABEL_ROLE,
+  LABEL_SPACEDOCK,
+  LABEL_TASK,
+  spacedockNameOf,
+} from "./dispatch.ts";
+import { createTerminalOps } from "./herdr/terminal.ts";
+import {
+  inboxPass,
+  inboxTasks,
+  inboxView,
+  type InboxTracker,
+  newInboxTracker,
+} from "./inbox.ts";
 import { selfCore, syncFleet } from "./fleet-roster.ts";
 import { createHcClient, HcError } from "./herdr/client.ts";
 import { subscribeEvents } from "./herdr/events.ts";
@@ -342,6 +357,11 @@ export interface WatchOptions {
    */
   answerMs?: number | null;
   /**
+   * How often the steering inboxes are looked at: an accepted message is typed into its Commander
+   * once it is idle, and a delivered one is completed (task P18.SS1.SH1.T1); `null` never. Default 5 s.
+   */
+  inboxMs?: number | null;
+  /**
    * How often each project's plan is refreshed from the plan home on a machine that is not the home (task
    * P10.SS1.SH1.T97); `null` never. Default 60 s (HOME_PULL_EVERY_MS). Off in tests (FLEETCTL_NO_SHARED_PLAN).
    */
@@ -483,6 +503,83 @@ async function deliverQueued(
 
 const homeOpt = (o: WatchOptions): { fleetHome?: string } =>
   o.fleetHome === undefined ? {} : { fleetHome: o.fleetHome };
+
+const INBOX_EVERY_MS = 5_000;
+
+/** One pass over every registered spacedock's steering inboxes (receipts, idle-only delivery). */
+async function inboxDeliverPass(
+  o: WatchOptions,
+  tracker: InboxTracker,
+): Promise<void> {
+  const work: { root: string; task: string; spacedock: string }[] = [];
+  for (const s of listSpacedocks({ fleetHome: o.fleetHome })) {
+    let tasks: string[];
+    try {
+      tasks = inboxTasks(s.path);
+    } catch {
+      continue;
+    }
+    for (const task of tasks) {
+      try {
+        const open = inboxView(s.path, task).some(
+          (m) => m.state === "accepted" || m.state === "delivered",
+        );
+        if (open) {
+          let name = s.name;
+          try {
+            name = spacedockNameOf(
+              loadCharter(s.path).charter,
+              s.path,
+              process.platform as Platform,
+            );
+          } catch {
+            // the registered name stands
+          }
+          work.push({ root: s.path, task, spacedock: name });
+        }
+      } catch (e) {
+        o.log?.(
+          `inbox ${s.name}/${task}: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      }
+    }
+  }
+  if (work.length === 0 || o.connect === null) return;
+  let session: Awaited<ReturnType<typeof connectHc>> | undefined;
+  try {
+    session = await connectHc({ timeoutMs: 5000, ...o.connect });
+    const client = createHcClient(session);
+    await client.hello();
+    const ops = createTerminalOps(client);
+    for (const w of work) {
+      const { terminals } = await client.call("terminal.list", {
+        labels: {
+          [LABEL_TASK]: w.task,
+          [LABEL_SPACEDOCK]: w.spacedock,
+          [LABEL_ROLE]: "commander",
+        },
+      });
+      const agent = terminals.find((t) => t.state !== "finished");
+      const r = await inboxPass(
+        w.root,
+        w.task,
+        agent,
+        async (address, text, guard) => {
+          await ops.send(address, text, guard ? { if: "idle" } : {});
+        },
+        tracker,
+      );
+      for (const n of r.delivered)
+        o.log?.(`${w.spacedock}/${w.task}: delivered message ${n}`);
+      for (const n of r.completed)
+        o.log?.(`${w.spacedock}/${w.task}: completed message ${n}`);
+    }
+  } catch (e) {
+    o.log?.(`inbox: ${e instanceof Error ? e.message : String(e)}; will retry`);
+  } finally {
+    session?.close();
+  }
+}
 
 /** One screen scan for wedged Commanders; a core that cannot be reached is tried next time. */
 async function scanScreens(
@@ -697,6 +794,8 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastUnblock = 0;
   let unblocking: Promise<void> | undefined;
   let lastAnswers = 0;
+  let lastInbox = 0;
+  const inboxTracker = newInboxTracker();
   const answersSeen: AnswerSeen = new Map();
   let lastKernel = 0;
   // The first probe is one interval after start, so a short run never starts one.
@@ -770,6 +869,13 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
         } catch (e) {
           o.log?.(`answers: ${e instanceof Error ? e.message : String(e)}`);
         }
+      }
+      if (
+        o.inboxMs !== null &&
+        Date.now() - lastInbox >= (o.inboxMs ?? INBOX_EVERY_MS)
+      ) {
+        lastInbox = Date.now();
+        await inboxDeliverPass(o, inboxTracker);
       }
       if (Date.now() - lastDeliver >= 1000) {
         lastDeliver = Date.now();
