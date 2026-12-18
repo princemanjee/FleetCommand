@@ -806,6 +806,15 @@ export async function teleportTask(
     why: string,
   ): Promise<never> => {
     await record("failed", { failed_stage: stage, reason: why });
+    // An arrival that failed may still have started the Commander on the target (its answer
+    // lost on the way back), so the source stays frozen: running teleport again finishes under
+    // the same id, or the target says it never took it. Before that, nothing runs there yet.
+    if (stage === "arrived")
+      throw new TeleportError(
+        kind,
+        `${task} was not teleported: ${why}. The Commander on ${here} stays stopped so the Task never runs on two Sectors: run fleetctl teleport ${task} --to ${input.to} again to finish`,
+        stage,
+      );
     if (interrupted !== null)
       await ops
         .send(
