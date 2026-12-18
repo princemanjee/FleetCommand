@@ -4,6 +4,8 @@ What changed in each FleetCommand release. The newest release comes first.
 
 ## Unreleased
 
+- The team chat shows only the First Mate and the Director; every other agent has its own box (task P10.SS1.SH1.T133). On 18 Dec the owner asked to see only the First Mate's or the Director's reports in the chat, to read each worker's messages by clicking it in the right-hand bar, and to keep those icons when the chat is expanded. The main chat now lists lines from or to the First Mate or the Director and the owner's own team lines. A strip of icons stays down the right of the open and full-width chat: the top icon is the main chat, then one icon per other agent (the roster first, then anyone with a line, newest first); a click opens that agent's own box with its reports and messages, and a line written there goes to that agent. The collapsed rail lists the same agents. Check: `bun test test/fleet-view-t133-chat-boxes.test.ts`.
+
 - An answer on the Decisions page wakes the First Mate (task P10.SS1.SH1.T129). On 18 Dec the owner answered cloudroom's P1.SS1.SH1.T2.D1 (13:21Z) and PRMLLMLibrary's P1.SS1.SH1.T13.D9 (13:16Z), and the First Mate did not see them for two hours and told him they were still waiting: an answer released its Task, but nothing told the First Mate. The watcher now reads every registered project's answered decisions every 5 seconds and queues one wake per answer the owner gave, in any project and from any machine, with the decision id, the project and his words, the same queue a done report uses. Automatic answers queue none. Check: `bun test test/answer-wakes.test.ts`.
 
 ## 0.10.3 - 2026-12-18
