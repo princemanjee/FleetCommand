@@ -110,6 +110,7 @@ import { runSpendCommand } from "./spend.ts";
 import { runSpendPanelCommand } from "./spend-panel.ts";
 import { installFleetCa } from "./starfleet-tls.ts";
 import { runStatusCommand, writeStatusFile } from "./status.ts";
+import { runSupervisorCommand } from "./supervisor-log.ts";
 import { MEMORY_COMMANDS, runTeamMemoryCommand } from "./team-memory.ts";
 import { runTeardownCommand } from "./teardown-cli.ts";
 import { runTopologyCommand } from "./topology.ts";
@@ -149,7 +150,7 @@ export const HELP_LINES: readonly string[] = [
   "  consolidate, decide, decommission, dev, doctor, events, exec, fighter, fleet, gate, git, hc, hold,",
   "  hp, hq, icon, import, install, land, lint, mailbox, memory, migrate, orchestrator, owner, plan, pr,",
   "  recall, reject, remember, route, run, sandbox, say, screen, search, secret, sector, services, signin, source,",
-  "  spend, stats, sync, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch",
+  "  spend, stats, supervisor, sync, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch",
 ];
 
 const REPORT_USAGE = [
@@ -621,6 +622,8 @@ export function main(
     });
   if (args[0] === "status")
     return runStatusCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "supervisor")
+    return runSupervisorCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "shipslog")
     return runShipsLogCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "doctor")
