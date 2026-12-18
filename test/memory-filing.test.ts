@@ -21,6 +21,7 @@ import { commission } from "../src/commission.ts";
 import { answerHold, holdTask, runHoldCommand } from "../src/hold.ts";
 import { designate, localSector, startHub } from "../src/memory-alpha.ts";
 import {
+  decisionEntry,
   fileDecision,
   fileTaskReport,
   placeFor,
@@ -320,5 +321,36 @@ describe("the commands", () => {
       else process.env.FLEET_HOME = prev;
       hub.server.close();
     }
+  });
+});
+
+describe("a filed decision says who answered (task P10.SS1.SH1.T134)", () => {
+  const place = { sector: "s", deck: "d" } as never;
+  const hold = {
+    prompt: "Q?",
+    reasons: "r",
+    options: [{ text: "A", recommended: true, reason: "r" }] as never,
+  };
+  const at = "2026-12-18T13:00:00.000Z";
+  test("the First Mate's answer is not worded as the Fleet Admiral's", () => {
+    const e = decisionEntry(place, "T1.D1", hold, {
+      option: "A",
+      words: "A",
+      at,
+      by: "first-mate",
+    });
+    expect(e.body).toContain("Answered by: the First Mate");
+    expect(e.body).toContain("The First Mate's words: A");
+    expect(e.body).not.toContain("Fleet Admiral");
+  });
+  test("the Fleet Admiral's answer says so", () => {
+    const e = decisionEntry(place, "T1.D1", hold, {
+      option: "A",
+      words: "A",
+      at,
+      by: "fleet-admiral",
+    });
+    expect(e.body).toContain("Answered by: the Fleet Admiral");
+    expect(e.body).toContain("The Fleet Admiral's words: A");
   });
 });

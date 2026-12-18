@@ -21,12 +21,12 @@ import {
   headCommit,
   readTaskVerifications,
 } from "./pr-verify.ts";
-import { type ShipSummary, listShips } from "./ship.ts";
 import {
   execOnSector,
   type SectorCommandOptions,
   withClient,
 } from "./sector.ts";
+import { listShips, type ShipSummary } from "./ship.ts";
 
 export const TOPOLOGY_USAGE = "Usage: fleetctl topology [--local] [--json]";
 
@@ -118,6 +118,11 @@ export interface TopologyFleet {
   reachable: boolean;
   /** Why the fleet cannot be reached. */
   reason?: string;
+  /**
+   * Why the fleet is degraded (task P10.SS1.SH1.T131: its upgrade failed or has not finished, or its machine answers
+   * but its fleetctl does not): it stays in the fleet and is never shown as not reachable.
+   */
+  degraded?: string;
   /**
    * The fleet's First Mate (decision D18, plan task P1.SS2.SH1.T7): each fleet has its own, and the
    * topology shows every fleet's, so a First Mate on both machines shows twice, once in each fleet.
@@ -467,12 +472,17 @@ export async function gatherLocalFleet(
   );
 }
 
-function unreachableFleet(name: string, reason: string): TopologyFleet {
+function unreachableFleet(
+  name: string,
+  reason: string,
+  degraded?: string,
+): TopologyFleet {
   return {
     name,
     local: false,
     reachable: false,
     reason,
+    ...(degraded === undefined ? {} : { degraded }),
     first_mate: null,
     orchestrator: null,
     spacedocks: [],
@@ -540,7 +550,7 @@ export async function gatherTopology(
       const r = await execOnSector(
         client,
         [await fleetctlOn(client, ask.on, program), ...ask.args],
-        { on: ask.on, timeout: 60 },
+        { on: ask.on, timeout: 60, idempotent: true },
       );
       const text = Buffer.from(r.stdout).toString("utf8");
       if (r.timedOut || r.code !== 0) throw new Error(topologyFailure(r));
@@ -550,21 +560,28 @@ export async function gatherTopology(
         name: f.name,
         local: false,
         reachable: true,
+        ...(f.degraded === undefined ? {} : { degraded: f.degraded }),
       });
     } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      // A member that is reached (it is in the listing) but whose tree could not be read is degraded, not gone.
       fleets.push(
-        unreachableFleet(f.name, e instanceof Error ? e.message : String(e)),
+        unreachableFleet(
+          f.name,
+          why,
+          f.degraded ?? `its topology could not be read: ${why}`,
+        ),
       );
     }
   }
   for (const u of listing.unreachable)
-    fleets.push(unreachableFleet(u.name, u.reason));
+    fleets.push(unreachableFleet(u.name, u.reason, u.degraded));
   return { fleets };
 }
 
 function describe(f: TopologyFleet): string[] {
   const lines = [
-    `${f.name}${f.reachable ? "" : `  NOT REACHABLE: ${f.reason ?? "no answer"}`}`,
+    `${f.name}${f.degraded !== undefined ? `  DEGRADED: ${f.degraded}` : f.reachable ? "" : `  NOT REACHABLE: ${f.reason ?? "no answer"}`}`,
   ];
   if (f.reachable && f.orchestrator)
     lines.push(

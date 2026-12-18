@@ -404,6 +404,23 @@ describe("doctor essentials", () => {
     expect(r.out[0]).toContain("hc server start");
   }, 30000);
 
+  test("Pi is listed with its version; a class that does not ask for it is not run", async () => {
+    const repo = sampleRepo();
+    commission(repo);
+    const { probe: p, ran } = probe({
+      which: (x) => (x === "pi" || x === "claude" ? `/bin/${x}` : undefined),
+      version: (x) => (x === "/bin/pi" ? "0.73.1" : "0.1.0 (test build)"),
+    });
+    const r = await doctor([repo], p);
+    expect(r.out.join("\n")).toContain(
+      "ship class pi: ok, pi at /bin/pi 0.73.1; sign-in: not checked",
+    );
+    expect(r.out.join("\n")).toContain(
+      "ship class claude-code: ok, claude at /bin/claude; sign-in: not checked",
+    );
+    expect(ran).not.toContain("/bin/claude");
+  }, 30000);
+
   test("one line per Ship Class program, found or missing, and sign-in not checked", async () => {
     const repo = sampleRepo();
     commission(repo);
@@ -579,6 +596,38 @@ describe("doctor essentials", () => {
     expect(line).toContain("unsupported git version 2.19");
     expect(line).toContain("upgrade git to 2.20 or newer");
     expect(line).not.toContain("git: ok");
+  }, 30000);
+
+  test("a stray CPU finding is printed and stays information only", async () => {
+    const repo = sampleRepo();
+    commission(repo);
+    const line =
+      "sector fc-ubuntu: stray CPU with no active Task: busy-loop (pid 4242) at 100.0%";
+    const r = await doctor(
+      [repo],
+      probe({
+        strayCpu: async () => [
+          { name: "stray CPU (fc-ubuntu)", ok: false, line },
+        ],
+      }).probe,
+    );
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(line);
+  }, 30000);
+
+  test("a stray CPU check that fails says so and never fails doctor", async () => {
+    const repo = sampleRepo();
+    commission(repo);
+    const r = await doctor(
+      [repo],
+      probe({
+        strayCpu: async () => {
+          throw new Error("core went away");
+        },
+      }).probe,
+    );
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("stray CPU not checked, core went away");
   }, 30000);
 
   test("--json carries the essentials and the rea object", async () => {

@@ -70,10 +70,11 @@ function parse(args: string[]): Parsed | string {
 
 function mapLines(rows: TaskRow[]): string[] {
   if (rows.length === 0) return ["nothing to recover"];
-  const head = ["TASK", "STATE", "TERMINAL", "BERTH", "LAST REPORT"];
+  const head = ["TASK", "STATE", "SESSION", "TERMINAL", "BERTH", "LAST REPORT"];
   const body = rows.map((r) => [
     r.task,
     r.state,
+    r.session.status,
     r.terminals.length === 0
       ? "-"
       : r.terminals

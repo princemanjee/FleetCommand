@@ -3,7 +3,7 @@
 // `fleetctl screen fleet [--snapshots] [--stats-path <path>] [--json]`: everything fleet-wide one
 // FleetView refresh needs, in one JSON object:
 //   fleets      what `fleet ls --json` prints ({ fleets, unreachable })
-//   groups      one entry per reachable, compatible fleet: { fleet, ok, err, spacedocks, agents, bearings }
+//   groups      one entry per reachable fleet with no protocol break (any release, task P10.SS1.SH1.T131): { fleet, ok, err, spacedocks, agents, bearings }
 //               (`spacedock ls --json`, `agent list --json` and `bearings --json` of that fleet)
 //   sectors     `sector ls --json`, here `sector here --json`, home `fleet home --json`,
 //               planHome `plan home --json` (task P10.SS1.SH1.T83)
@@ -20,14 +20,10 @@
 //
 // Other fleets are reached through herdr-core, one connection per program.
 
+import { protocolBreak } from "./fleet-protocol.ts";
+import { isReadOnlyCall } from "./screen-check-host.ts";
 import type { FleetListing } from "./fleets.ts";
-import {
-  askVersion,
-  listFleets,
-  fleetctlOn,
-  remoteProgram,
-  sameRelease,
-} from "./fleets.ts";
+import { askVersion, fleetctlOn, listFleets, remoteProgram } from "./fleets.ts";
 import { createHcClient, type HcClient } from "./herdr/client.ts";
 import {
   type ConnectOptions,
@@ -57,6 +53,28 @@ export interface Captured {
   code: number;
   stdout: string;
   stderr: string;
+}
+
+/**
+ * Whether a command `hcRemote.run` sends to another fleet only reads, so a stalled call may be
+ * sent once more. `plan home` with just --json and --root reads the setting (a sector or --clear
+ * writes it); every other command is judged by `isReadOnlyCall`.
+ */
+export function isReadOnlyRemoteRun(args: string[]): boolean {
+  return (
+    isReadOnlyCall(args) ||
+    (args[0] === "plan" &&
+      args[1] === "home" &&
+      !args.includes("--clear") &&
+      args
+        .slice(2)
+        .every(
+          (a, i, all) =>
+            a === "--json" ||
+            a === "--root" ||
+            (i > 0 && all[i - 1] === "--root"),
+        ))
+  );
 }
 
 /** Runs a fleetctl command in another fleet and returns what it printed. */
@@ -141,15 +159,20 @@ export function hcRemote(
             stdout: "",
             stderr: `fleet ${fleet} is not reachable: ${v.reason}`,
           };
-        // Builds of one release command each other, as `fleet ls` and `--fleet` judge it.
-        if (!sameRelease(v, mine))
+        // Fleets of different releases command each other (task P10.SS1.SH1.T131), as `fleet ls` and `--fleet`
+        // judge it; only a protocol break (a different major release) is refused.
+        const broken = protocolBreak(v, mine);
+        if (broken !== null)
           return {
             code: 1,
             stdout: "",
-            stderr: `fleet ${fleet} runs fleetctl ${v}, this is ${mine}: refusing to command it`,
+            stderr: `fleet ${fleet}: ${broken}: not commanding it`,
           };
         const relay = relays.get(fleet);
         const on = relay ?? fleet;
+        // Only a read-only command is idempotent; `hcRemote.run` also carries REA runs and other
+        // commands that write, and those must never be sent twice.
+        const readOnly = isReadOnlyRemoteRun(args);
         const r = await execOnSector(
           c,
           [
@@ -160,6 +183,7 @@ export function hcRemote(
           {
             on,
             timeout: o.timeout ?? 120,
+            idempotent: readOnly,
           },
         );
         const text = (b: Uint8Array) => Buffer.from(b).toString("utf8");

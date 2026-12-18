@@ -26,6 +26,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   CLASS_LABEL,
+  findShipClass,
   listAgents,
   SHIP_CLASSES,
   type ShipClass,
@@ -299,7 +300,13 @@ describe("dispatch against a fake core", () => {
     const r = await dispatchTask(
       core.client,
       { task: TASK, repo, kind: "build", shipClass: CLASS, model: "haiku" },
-      { home: base, ledger: LEDGER, window, ...noSleep },
+      {
+        home: base,
+        ledger: LEDGER,
+        window,
+        makeSession: () => "11111111-2222-4333-8444-555555555555",
+        ...noSleep,
+      },
     );
     const spacedock = repo.split(/[\\/]/).pop() as string;
     expect(r.task).toBe(TASK);
@@ -323,7 +330,13 @@ describe("dispatch against a fake core", () => {
       string,
       unknown
     >;
-    expect(run.argv).toEqual(["claude", "--model", "haiku"]);
+    expect(run.argv).toEqual([
+      "claude",
+      "--model",
+      "haiku",
+      "--session-id",
+      "11111111-2222-4333-8444-555555555555",
+    ]);
     expect(run.cwd).toBe(r.berth.path);
     expect(run.name).toBe("cmd-p1.ss1.sh2.t1");
     expect(run.line).toBeUndefined();
@@ -381,6 +394,66 @@ describe("dispatch against a fake core", () => {
       started: events[0]?.ts,
     });
     expect(done.detail_sources?.agent).toBe("recorded");
+  });
+
+  test("task P16.SS1.SH1.T1: dispatch appends ship.session with the id the program is given or found", async () => {
+    const sessionOf = async (
+      shipClass: ShipClass,
+      deps: Record<string, unknown> = {},
+    ) => {
+      const repo = await sampleRepo();
+      const core = fakeCore();
+      const r = await dispatchTask(
+        core.client,
+        { task: TASK, repo, kind: "build", shipClass },
+        { home: base, ledger: LEDGER, machine: "mac", ...deps, ...noSleep },
+      );
+      const events = readLedger(
+        join(repo, ".fleet", "ledger", "events.jsonl"),
+      ).records.filter((x) => x.kind === "ship.session");
+      return { r, events, core };
+    };
+    // Claude Code: the id it is launched with is the id recorded.
+    const claude = await sessionOf(CLASS, { makeSession: () => "sess-claude" });
+    const argv = claude.core.method("terminal.run")[0]?.params.argv as string[];
+    expect(argv.slice(argv.indexOf("--session-id"))).toEqual([
+      "--session-id",
+      "sess-claude",
+    ]);
+    expect(claude.events).toHaveLength(1);
+    expect(claude.events[0]?.data).toEqual({
+      task: TASK,
+      class: "claude-code",
+      session: "sess-claude",
+      berth: claude.r.berth.path,
+      sector: "mac",
+    });
+    // Codex and OpenCode: found after the start, in the berth, since the launch.
+    for (const [name, find, id] of [
+      ["codex", "codex-rollout", "rollout-id"],
+      ["opencode", "opencode-session", "ses_x"],
+    ] as const) {
+      let asked: unknown;
+      const f = await sessionOf(findShipClass(name), {
+        findSession: async (kind: string, o: unknown) => {
+          asked = { kind, o };
+          return id;
+        },
+      });
+      expect((asked as { kind: string }).kind).toBe(find);
+      expect((asked as { o: { cwd: string } }).o.cwd).toBe(f.r.berth.path);
+      expect(f.events[0]?.data).toMatchObject({ class: name, session: id });
+    }
+    // A session that never shows is said, not invented.
+    const none = await sessionOf(findShipClass("codex"), {
+      findSession: async () => null,
+    });
+    expect(none.events).toHaveLength(0);
+    expect(none.r.warnings.join(" ")).toContain("not found");
+    // A class without resume records nothing and says so.
+    const gem = await sessionOf(findShipClass("gemini"));
+    expect(gem.events).toHaveLength(0);
+    expect(gem.r.warnings.join(" ")).toContain("no resume entry");
   });
 
   test("a Task that already has a live Commander is refused before anything is made", async () => {

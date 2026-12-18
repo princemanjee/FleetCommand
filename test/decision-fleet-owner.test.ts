@@ -134,7 +134,7 @@ describe("bug B28: a Mac decision on the PC is recorded on the Mac", () => {
       ["--fleet", "mac", "hold"],
       ["--fleet", "mac", "answer"],
       ["hold", "P10.SS1.SH1.T1", "--root"],
-      ["answer", "P10.SS1.SH1.T1.D1", "--root"],
+      ["answer", "P10.SS1.SH1.T1.D1", "--by"],
     ]);
   });
 

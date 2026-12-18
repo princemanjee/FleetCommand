@@ -696,6 +696,7 @@ const READ_ONLY = [
   ["sector", "here"], ["usage"], ["stats"], ["spend", "panel"], ["spend"], ["waste"], ["limits"], ["watch", "supervisor"],
   ["mr", "show"], ["worktree", "diff"], ["berth", "diff"], ["bearings"], ["status"],
   ["mailbox", "marks"], // the Mailbox's marks on the plan home (task P10.SS1.SH1.T91)
+  ["inbox", "list"], // an agent's steering inbox in its chat box (task P10.SS1.SH1.T136)
 ];
 export function isReadCall(positional) {
   const p = (positional ?? []).map(String);
@@ -841,6 +842,32 @@ export function hereFleetName(f = ST.fleet?.val) {
 }
 /** A fleet's name on screen: the same on every machine ("local" becomes this machine's own name). */
 export const fleetLabel = (fleet, f = ST.fleet?.val) => (isLocalFleet(fleet) ? hereFleetName(f) ?? "This fleet" : String(fleet));
+/**
+ * Task P10.SS1.SH1.T131: why a member of the fleet is degraded, or null. `fleet ls` marks a member degraded when it is
+ * reached but behind the fleet's newest release (its upgrade has not finished or failed, with the reason), when its
+ * machine is connected but its fleetctl does not answer, or when it has a protocol break. A degraded member stays in
+ * the fleet and is never shown offline: Offline is only a machine that cannot be reached at all.
+ */
+export function fleetDegraded(fleet, f = ST.fleet?.val) {
+  const n = isLocalFleet(fleet) ? "local" : String(fleet);
+  const here = hereFleetName(f);
+  for (const x of [...arr(f?.fleets?.fleets), ...arr(f?.fleets?.unreachable)]) {
+    if (!x?.name || typeof x.degraded !== "string" || !x.degraded) continue;
+    if (x.name === n || (x.local && here && n === here)) return x.degraded;
+  }
+  return null;
+}
+/** Every degraded member of the fleet, in the one order: [{ name, label, degraded }]. */
+export function degradedFleets(f = ST.fleet?.val) {
+  const out = [];
+  for (const x of [...arr(f?.fleets?.fleets), ...arr(f?.fleets?.unreachable)]) {
+    if (!x?.name || typeof x.degraded !== "string" || !x.degraded || out.some((o) => o.name === x.name)) continue;
+    out.push({ name: x.local ? "local" : String(x.name), label: fleetLabel(x.local ? "local" : x.name, f), degraded: x.degraded });
+  }
+  return out.sort((a, b) => fleetOrder(a.name, b.name, f));
+}
+/** A machine row's degraded reason (this machine's row is the `local` fleet). */
+export const machineDegraded = (m, f = ST.fleet?.val) => (m ? fleetDegraded(typeof m === "string" ? m : m.here || m.local ? "local" : m.name, f) : null);
 /** Whether a fleet is a hosted test container (reached through another machine, or on a loopback address). */
 export function hostedFleet(fleet, f = ST.fleet?.val) {
   if (isLocalFleet(fleet)) return false;
@@ -1102,6 +1129,50 @@ export async function say(slug, to, text, task, timeout, from, thread) {
   forgetReads(); storeChanged();
   return r;
 }
+// The First Mate conversation kept in the ledger (task P10.SS1.SH1.T132). A line the owner typed into a First Mate's
+// terminal from the chat, and the answer read back from there, were kept only in this window's memory (LOCAL_CHAT):
+// a restart of the window erased them and no other machine ever saw them. Each is now also written to the project's
+// ledger (`fleetctl say ... --delivered terminal`: the watcher does not type it into the terminal a second time), so
+// every machine's chat reads it. A ledger line is one line of at most 500 characters (src/report.ts MAX_LINE): a
+// longer answer is written as several lines of one thread, cut between words; its line breaks become spaces.
+export const CHAT_LINE_MAX = 480;
+export function chatChunks(text, max = CHAT_LINE_MAX) {
+  const flat = String(text ?? "").replace(/\s+/g, " ").trim();
+  const out = [];
+  let rest = flat;
+  while (rest.length > max) {
+    let cut = rest.lastIndexOf(" ", max);
+    if (cut < max / 2) cut = max;
+    out.push(rest.slice(0, cut).trim());
+    rest = rest.slice(cut).trim();
+  }
+  if (rest) out.push(rest);
+  return out;
+}
+// Writes one First Mate conversation line in the spacedock `slug`: { ok, ids (short ids, as `say` prints them), err }.
+export async function recordChatLine(slug, from, to, text) {
+  const parts = chatChunks(text);
+  if (!slug || !parts.length) return { ok: false, ids: [], err: "nothing to record" };
+  const sd = cachedSpacedock(slug);
+  const fleet = sd?.fleet ?? parseSpacedockSlug(slug).fleet;
+  const prefix = isLocalFleet(fleet) ? [] : ["--fleet", String(fleet)];
+  const ids = [];
+  let thread;
+  for (const part of parts) {
+    const r = await runFleetctlNow([...prefix, "say", String(to), part], { from, thread, delivered: "terminal", root: sd?.path || undefined }, URGENT_TIMEOUT, undefined, true);
+    if (!r?.ok) return { ok: false, ids, err: r?.err || "fleetctl say failed" };
+    const m = /said ([0-9a-f]+) in thread ([0-9a-f]+)/.exec(String(r.out ?? ""));
+    if (m) { ids.push(m[1]); thread ??= m[2]; }
+  }
+  forgetReads(); storeChanged();
+  return { ok: true, ids, err: null };
+}
+// The window's own lines that the ledger does not hold yet: a recorded line goes once the ledger read has its ids.
+export function unrecordedLocal(local, events) {
+  const have = arr(events).map((e) => String(e?.id ?? ""));
+  const held = (id) => have.some((x) => x.startsWith(id));
+  return arr(local).filter((l) => !(Array.isArray(l.ids) && l.ids.length && l.ids.every(held)));
+}
 // A line the owner sent in the team chat is drawn at once, in the frame of the press, and kept on the screen until
 // the ledger read shows it (task P4.SS1.SH1.T2: it showed only once `fleetctl say` had queued for a slot and a new
 // snapshot of the spacedock had been read, many seconds later, or for another machine's spacedock its next snapshot).
@@ -1199,10 +1270,11 @@ export async function loadMachines() {
 // the PC 3. Each is a row too, online when its relay reaches it.
 export function relayedMachines(listing, have = []) {
   const names = new Set(arr(have).map((m) => m?.name));
-  const row = (name, via, ok, why) => coreRow({ name, via, state: ok ? "connected" : "unreachable", desc: `Reached through ${via}${ok ? "" : ` · ${why}`}` });
+  const row = (name, via, ok, why, degraded) => coreRow({ name, via, state: ok ? "connected" : "unreachable", desc: `Reached through ${via}${degraded ? ` · Degraded: ${degraded}` : ok ? "" : ` · ${why}`}`, ...(degraded ? { degraded } : {}) });
   const out = [];
-  for (const f of arr(listing?.fleets)) if (f?.via && f.name && !names.has(f.name)) { names.add(f.name); out.push(row(f.name, f.via, f.reachable !== false, "")); }
-  for (const u of arr(listing?.unreachable)) if (u?.via && u.name && !names.has(u.name)) { names.add(u.name); out.push(row(u.name, u.via, false, u.reason ?? "not reachable")); }
+  for (const f of arr(listing?.fleets)) if (f?.via && f.name && !names.has(f.name)) { names.add(f.name); out.push(row(f.name, f.via, f.reachable !== false, "", f.degraded)); }
+  // A member whose machine answers but whose fleetctl does not (T131) is degraded and reached, not offline.
+  for (const u of arr(listing?.unreachable)) if (u?.via && u.name && !names.has(u.name)) { names.add(u.name); out.push(row(u.name, u.via, Boolean(u.degraded), u.reason ?? "not reachable", u.degraded)); }
   return out;
 }
 // Herdr's own machines that Fleet-View has no entry for, shaped like machine rows.
@@ -1597,6 +1669,8 @@ export function relayedSync(sync, f, now = Date.now()) {
 // the machine now (its live-sync row). Only a machine Herdr does not know falls back to the stats probe.
 export function machineOnline(m, stats) {
   const name = typeof m === "string" ? m : m?.name;
+  // A degraded member is reached (T131): it is never counted offline.
+  if (machineDegraded(m)) return true;
   const sync = FM.sync ?? {};
   if (m?.local && sync[""]) return sync[""].ok;
   if (sync[name]) return sync[name].ok;
@@ -2238,7 +2312,8 @@ export function parseFleetListing(json, here = null) {
   const raw = Array.isArray(json?.fleets) ? json.fleets : [];
   const unreachable = [];
   const note = (name, reason) => { if (!unreachable.some((u) => u.name === name)) unreachable.push({ name, reason: String(reason ?? "").trim() || "no reason given" }); };
-  for (const u of Array.isArray(json?.unreachable) ? json.unreachable : []) if (u && typeof u === "object" && u.name) note(String(u.name), u.reason);
+  // A member whose machine is connected but whose fleetctl does not answer is degraded, not unreachable (T131).
+  for (const u of Array.isArray(json?.unreachable) ? json.unreachable : []) if (u && typeof u === "object" && u.name && !u.degraded) note(String(u.name), u.reason);
   const out = [];
   let hasLocal = false;
   const mine = here ? String(here) : "";
@@ -2247,6 +2322,7 @@ export function parseFleetListing(json, here = null) {
     const local = Boolean(f.local || f.name === "local");
     if (local) hasLocal = true;
     if (!local && f.reachable === false) { note(String(f.name), f.reason ?? f.error); continue; }
+    // Fleets of every release are read and commanded (T131); only a protocol break is left out (shown degraded).
     if (!local && f.compatible === false) continue;
     const displayName = local && mine ? mine : String(f.name);
     out.push({
@@ -2258,6 +2334,7 @@ export function parseFleetListing(json, here = null) {
       version: f.version ?? null,
       reachable: true,
       compatible: f.compatible !== false,
+      ...(typeof f.degraded === "string" && f.degraded ? { degraded: f.degraded } : {}),
     });
   }
   if (!hasLocal) {
@@ -2468,6 +2545,36 @@ export function mapLedgerEvent(rec) {
 }
 export const mapLedgerEvents = (records) => arr(records).map(mapLedgerEvent).filter(Boolean);
 
+// A ledger read by the app (task P10.SS1.SH1.T132): its text when it is surely the whole file, else null. The app's
+// readTextFile reads at most 1 MiB and its fs reads only inside the home folder, so a ledger over 1 MiB outside it
+// (every PC spacedock is on W:) came back cut, the newest records missing, or not at all, and the chat showed none
+// of the First Mate's lines although the ledger held all of them. A text near the limit is not trusted.
+export const APP_READ_LIMIT = 1024 * 1024;
+const TRUST_BELOW = APP_READ_LIMIT - 64 * 1024;
+/** `screen events` for a ledger the app cannot read whole: the last this many records, every message whole. */
+export const LEDGER_TAIL = 2000;
+const LEDGER_OLDER_DAYS = 31;
+export function utf8Bytes(s) {
+  let n = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x80) n += 1;
+    else if (c < 0x800) n += 2;
+    else if (c >= 0xd800 && c <= 0xdbff) { n += 4; i++; }
+    else n += 3;
+  }
+  return n;
+}
+export async function readLedgerWhole(path) {
+  if (keptFolder(path)) return readKept(path).catch(() => null); // herdr-core's file read has no 1 MiB limit
+  const t = await readTextFile(path).catch(() => undefined);
+  // Refused: the app's errors read "... exceeds 1 MiB" (its binary's strings); or out of reach.
+  if (t === undefined) return null;
+  // null is "absent" in the app's contract: a copy with no ledger yet (just commissioned) has no records.
+  if (t === null) return "";
+  if (t !== "" && !/\n\s*$/.test(t.slice(-4))) return null;
+  return utf8Bytes(t) < TRUST_BELOW ? t : null;
+}
 // `brief`: also another machine's older records that came as a time and a kind only (bug B19): the Dashboard
 // counts them a day, as that machine counts them from its whole ledger; no list shows them.
 export async function loadEvents(slug, { brief = false } = {}) {
@@ -2476,7 +2583,14 @@ export async function loadEvents(slug, { brief = false } = {}) {
   if (isHerdrSlug(slug)) return [...arr(LOCAL_CHAT[slug])];
   const sd = cachedSpacedock(slug);
   if (!sd || !sd.path) return [];
-  if (isLocalFleet(sd.fleet)) return mapLedgerEvents(jsonl(await readBig(`${slash(sd.path)}/.fleet/ledger/events.jsonl`)));
+  if (isLocalFleet(sd.fleet)) {
+    const whole = await readLedgerWhole(`${slash(sd.path)}/.fleet/ledger/events.jsonl`);
+    if (whole !== null) return mapLedgerEvents(jsonl(whole));
+    // Not read whole (task P10.SS1.SH1.T132): fleetctl reads it, every message whole, as for another machine's copy.
+    const r = await fleetctlFor(sd.fleet, ["screen", "events", "--limit", String(LEDGER_TAIL), "--older-days", String(LEDGER_OLDER_DAYS)], { json: true, root: sd.path }, 60000).catch(() => null);
+    const all = r?.ok && Array.isArray(r.json) ? mapLedgerEvents(r.json) : [];
+    return brief ? all : all.filter((e) => !e.brief);
+  }
   // A spacedock of another fleet: its snapshot carries the last ledger records (plan task 157).
   const S = await spacedockData(sd);
   const all = Array.isArray(S?.events) ? mapLedgerEvents(S.events) : [];
@@ -2517,7 +2631,10 @@ export function sentLineState(e, now = Date.now(), busy = true) {
     const held = e.wait === "queued" || now - new Date(e.ts).getTime() > 3000;
     return { kind: "waiting", text: held ? "Waiting · queued for the First Mate's turn" : "Sending…" };
   }
-  if (e?.delivered) return { kind: "delivered", text: e.queued && busy ? "Delivered · in its queue until the step it is on ends" : "Delivered" };
+  if (e?.delivered) {
+    const said = e.queued && busy ? "Delivered · in its queue until the step it is on ends" : "Delivered";
+    return { kind: "delivered", text: e.unkept ? `${said} · ${e.unkept}` : said };
+  }
   return null;
 }
 // What was sent from here under `key` this session (a Herdr space's slug, or "fm:<name>" for a First Mate).
@@ -3433,7 +3550,7 @@ export function startAgent(project, agent, goal, opts = {}) {
   const dispatch = (id) => fleetctlFor(project?.fleet, ["dispatch", id], { root, ...(cls ? { class: cls } : {}) })
     .then((r) => { if (!r?.ok) toast(`Not started: ${who}`, r?.err || `fleetctl dispatch ${id} failed`, "error"); });
   const failed = (e) => toast(`Not started: ${who}`, String(e?.message ?? e), "error");
-  const deliver = (id, text) => fleetctlFor(project?.fleet, ["inbox", "send", id, text], { root })
+  const deliver = (id, text) => fleetctlFor(project?.fleet, ["inbox", "send", id, text, "--from", "admiral"], { root })
     .then((r) => { if (!r?.ok) toast(`Message not sent to ${who}`, r?.err || `fleetctl inbox send ${id} failed`, "error"); })
     .catch((e) => toast(`Message not sent to ${who}`, String(e?.message ?? e), "error"));
   const id = startTaskOf(project, agent, opts?.task);
@@ -3635,7 +3752,9 @@ export function toast(title, body, level = "info", opts = {}) {
   notify({ title, body, level, timeout: TOAST_MS, ...(action ? { action } : {}) });
   return true;
 }
-export function vmHealth(st) {
+export function vmHealth(st, m = null) {
+  // Task P10.SS1.SH1.T131: a degraded member (an upgrade that failed or has not finished) is Degraded, never Offline.
+  if (m && machineDegraded(m)) return ["Degraded", WARN];
   if (!st) return ["Checking", "#9aa3ad"];
   if (!st.ok) return ["Offline", BAD];
   if (st.cpu > 90 || st.ram > 92 || st.disk > 92) return ["Degraded", WARN];
