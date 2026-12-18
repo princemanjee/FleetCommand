@@ -94,7 +94,8 @@ export function posixFollowScript(dir: string, commit: string): string {
     `if [ -e ${wt}/.git ]; then git -C ${wt} checkout --quiet --detach --force ${c} || exit 4; else git worktree prune; git worktree add --quiet --detach ${wt} ${c} || exit 4; fi`,
     // The containers mount this repository and install its main: move main forward, never a checked-out branch.
     `if ! git worktree list --porcelain | grep -qx 'branch refs/heads/main' && git merge-base --is-ancestor main ${c} 2>/dev/null; then git update-ref refs/heads/main "$(git rev-parse ${c})"; fi`,
-    `cd ${wt} && bun install --silent && ${FOLLOW_ENV}=1 bun run upgrade`,
+    // No window on the owner's screens: the follower's `install ui` leaves his window layout alone.
+    `cd ${wt} && bun install --silent && ${FOLLOW_ENV}=1 FLEETCTL_NO_WINDOW_SWITCH=1 bun run upgrade`,
   ].join("\n");
 }
 
@@ -125,6 +126,7 @@ export function windowsFollowScript(dir: string, commit: string): string {
     "Set-Location -LiteralPath $wt",
     step("bun install --silent", 5, "bun install failed in the clean copy"),
     `$env:${FOLLOW_ENV} = '1'`,
+    "$env:FLEETCTL_NO_WINDOW_SWITCH = '1'",
     "bun run upgrade; exit $LASTEXITCODE",
     "} finally { Set-Location -LiteralPath $d; Remove-Item -Recurse -Force -LiteralPath $lock -ErrorAction SilentlyContinue }",
   ].join("\n");
