@@ -294,6 +294,13 @@ export async function say(
     { kind: SAY_KIND, actor: from, data },
     o,
   );
+  // The owner's correcting words to the First Mate become a proposed lesson (P15.SS3.SH1.T1).
+  try {
+    const { proposeFromOwnerWords } = await import("./lesson-corrections.ts");
+    await proposeFromOwnerWords(root, { id: record.id, from, to, text }, o);
+  } catch {
+    // the message stands without the proposal
+  }
   return {
     id: record.id,
     ts: record.ts,
