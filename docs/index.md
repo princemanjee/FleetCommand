@@ -5,7 +5,7 @@ description: "Every FleetCommand doc library: the manuals, the Operator Guide, d
 
 # FleetCommand Docs Library
 
-Every FleetCommand doc library, apart from the [FleetCommand site](../index.md). It describes FleetCommand **0.10.2**, for **macOS, Windows and Linux**. New here? Start with the [Quick Start](manuals/quick-start/README.md), or read [what FleetCommand is](../about.md).
+Every FleetCommand doc library, apart from the [FleetCommand site](../index.md). It describes FleetCommand **0.9.0**, for **macOS, Windows and Linux**. New here? Start with the [Quick Start](manuals/quick-start/README.md), or read [what FleetCommand is](../about.md).
 
 ## Manuals
 
