@@ -117,11 +117,12 @@ const ids = (root: unknown) =>
 
 describe("main chat: the First Mate and the Director only (P10.SS1.SH1.T133)", () => {
   it("lists the owner's lines and the First Mate's and Director's lines, and no Commander report or line", () => {
+    // Task P10.SS1.SH1.T136: a Commander's line to the First Mate is in its own box only; the owner's own lines stay.
     expect(texts(chatWith().visible())).toEqual([
       "status?",
       "FM",
-      "CMD to FM",
       "DIR",
+      "ADM to CMD",
     ]);
   });
 
