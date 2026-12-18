@@ -2,10 +2,12 @@
 import { getFleetHome } from "./fleet-home.ts";
 import { createHcClient } from "./herdr/client.ts";
 import { connectHc } from "./herdr/transport.ts";
+import { lessonsWakeBlock, resetLessonsSent } from "./lesson-wake.ts";
 import { taskIsDone } from "./stale.ts";
 import {
   deliverWakes,
   listPending,
+  pendingCount,
   stopHookOutput,
   wakeQueuePaths,
 } from "./wake-queue.ts";
@@ -13,17 +15,27 @@ import {
 export const WAKE_USAGE = `Usage: fleetctl wake ls [--json]
        fleetctl wake hook
        fleetctl wake deliver
+       fleetctl wake compact
   ls       the wakes queued and not yet delivered
   hook     the Claude Code Stop hook: prints {"decision":"block","reason":...} with the queued
            wakes, or nothing. Set it as a Stop hook command in the First Mate's settings.
-  deliver  one delivery pass to the First Mate's terminal (label fleet.role=first-mate)`;
+  deliver  one delivery pass to the First Mate's terminal (label fleet.role=first-mate)
+  compact  forget which lessons the First Mate was given, so its next wake carries the full set.
+           Set it as a SessionStart hook in the First Mate's settings (a new session or a compaction).`;
 
 export async function runWakeCommand(
   args: string[],
   o: { out: (l: string) => void; err: (l: string) => void },
 ): Promise<number> {
-  const paths = wakeQueuePaths(getFleetHome());
+  const home = getFleetHome();
+  const paths = wakeQueuePaths(home);
   const sub = args[0];
+  if (sub === "compact" && args.length === 1) {
+    // Claude Code passes the hook input on stdin; it is not needed. Nothing is printed, so nothing is added
+    // to the First Mate's context here: the full set comes with its next wake.
+    resetLessonsSent(home);
+    return 0;
+  }
   if (
     sub === "ls" &&
     (args.length === 1 || (args.length === 2 && args[1] === "--json"))
@@ -38,8 +50,16 @@ export async function runWakeCommand(
   }
   if (sub === "hook" && args.length === 1) {
     // Claude Code passes the hook input on stdin; it is not needed, so it is left unread.
-    const text = stopHookOutput(paths, (d, t) => taskIsDone(d, t));
-    if (text !== "") o.out(text);
+    // The lessons are read only when a wake is queued: an empty stop costs no Hindsight call.
+    const block =
+      pendingCount(paths) === 0
+        ? { text: "", commit: () => {} }
+        : await lessonsWakeBlock();
+    const text = stopHookOutput(paths, (d, t) => taskIsDone(d, t), block.text);
+    if (text !== "") {
+      o.out(text);
+      block.commit();
+    }
     return 0;
   }
   if (sub === "deliver" && args.length === 1) {
@@ -50,6 +70,7 @@ export async function runWakeCommand(
       await client.hello();
       const r = await deliverWakes(client, paths, {
         closed: (d, t) => taskIsDone(d, t),
+        lessons: () => lessonsWakeBlock(),
       });
       o.out("delivered" in r ? `delivered ${r.delivered}` : `held: ${r.held}`);
       return 0;
