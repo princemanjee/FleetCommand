@@ -658,6 +658,101 @@ describe("watcher supervisor rules (unit)", () => {
     expect(launched).toHaveLength(4);
   });
 
+  // Task P16.SS1.SH1.T3: the restart resumes a Commander whose native session is ready, and
+  // records supervisor.retried with how; a session that is not ready keeps today's path and says why.
+  test("auto-restart resumes when the session is ready and records supervisor.retried with resume; otherwise fresh with the reason", async () => {
+    const SID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    const setup = async (name: string, transcript: boolean) => {
+      const home = joinPath(PLAT, base, `u-resume-${name}`);
+      const repo = await makeSpacedock(`resume-${name}`, home, [
+        { id: "T1", title: "Come back", status: "doing" },
+      ]);
+      const dockName = readSpacedockRegistry(home)[0]?.name as string;
+      const mirrorDir = spacedockMirrorDir(repo, { fleetHome: home });
+      await appendEvent(
+        repo,
+        {
+          kind: DISPATCH_EVENT,
+          data: {
+            task: "T1",
+            spacedock: dockName,
+            class: "claude-code",
+            kind: "build",
+          },
+        },
+        { mirrorDir },
+      );
+      await appendEvent(
+        repo,
+        {
+          kind: "ship.session",
+          data: {
+            task: "T1",
+            class: "claude-code",
+            session: SID,
+            berth: "/x/berth",
+            sector: "here",
+          },
+        },
+        { mirrorDir },
+      );
+      const projects = joinPath(PLAT, home, ".claude", "projects", "-x-berth");
+      mkdirSync(projects, { recursive: true });
+      if (transcript)
+        writeFileSync(
+          joinPath(PLAT, projects, `${SID}.jsonl`),
+          `${JSON.stringify({ type: "assistant" })}\n`,
+        );
+      const resumed: string[] = [];
+      const fresh: string[] = [];
+      const actions = await runSupervisorPass(
+        scriptedCore([]).client,
+        createSupervisorRuntime(0),
+        {
+          fleetHome: home,
+          wakes: wakeQueuePaths(home),
+          now: 100_000,
+          getProviderLeftPct: () => 80,
+          preflight: { home, machine: "here" },
+          resumeLaunch: async (_c, input) => {
+            resumed.push(`${input.task} ${input.by}`);
+            return { how: "resume", reason: null };
+          },
+          restartLaunch: async (_c, req) => {
+            fresh.push(req.message);
+          },
+        },
+      );
+      const retried = readLedger(ledgerPath(repo)).records.filter(
+        (r) => r.kind === "supervisor.retried",
+      );
+      return { actions, resumed, fresh, retried };
+    };
+
+    const ready = await setup("ready", true);
+    expect(ready.resumed).toEqual(["T1 supervisor"]);
+    expect(ready.fresh).toEqual([]);
+    expect(ready.actions.find((a) => a.kind === "restart")?.detail).toContain(
+      "resumed T1 into its own conversation",
+    );
+    expect(ready.retried).toHaveLength(1);
+    expect(ready.retried[0]?.data).toMatchObject({ task: "T1", how: "resume" });
+
+    const missing = await setup("missing", false);
+    expect(missing.resumed).toEqual([]);
+    expect(missing.fresh).toHaveLength(1);
+    expect(missing.retried[0]?.data).toMatchObject({
+      task: "T1",
+      how: "fresh",
+    });
+    expect(String(missing.retried[0]?.data?.reason)).toContain(
+      "its native session is missing",
+    );
+    expect(missing.actions.find((a) => a.kind === "restart")?.detail).toContain(
+      "not resumed: its native session is missing",
+    );
+  });
+
   for (const state of ["blocked", "paused"]) {
     test(`a doing task whose last report is an open ${state} is not restarted until that key is resolved`, async () => {
       const home = joinPath(PLAT, base, `u-open-${state}`);

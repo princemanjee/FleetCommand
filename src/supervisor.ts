@@ -60,6 +60,7 @@ import {
   getFleetHome,
   listSpacedocks,
   spacedockMirrorDir,
+  thisSector,
 } from "./fleet-home.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
@@ -77,6 +78,18 @@ import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { type Plan, type PlanItem, readPlan } from "./plan-store.ts";
 import { isCommanderQuotaHeld } from "./quota-continue.ts";
 import { type RosterAgent, readRoster } from "./roster.ts";
+import { makeRouting } from "./launch-route.ts";
+import { planSession, SESSION_EVENT } from "./native-session.ts";
+import {
+  type ResumeInput,
+  type Resumed,
+  resumeTask,
+  taskPreflight,
+  uncertainMessages,
+  uncertainNote,
+} from "./resume.ts";
+import type { PreflightDeps } from "./session-preflight.ts";
+import { SUPERVISOR_RETRIED_KIND } from "./supervisor-log.ts";
 import { lastStatus, taskHistory } from "./teardown.ts";
 import {
   enqueueWake,
@@ -290,6 +303,13 @@ export interface SupervisorPassOptions {
       message: string;
     },
   ) => Promise<void>;
+  /** How a Commander's native session is checked before a restart; tests pass fakes. */
+  preflight?: PreflightDeps;
+  /** Optional override for resuming a Commander whose session is ready (for unit tests). */
+  resumeLaunch?: (
+    client: Pick<HcClient, "call">,
+    input: ResumeInput,
+  ) => Promise<Pick<Resumed, "how" | "reason">>;
   log?: (line: string) => void;
 }
 
@@ -348,6 +368,26 @@ function handoffFile(
     safeSegment(spacedock),
     `${safeSegment(agent)}.txt`,
   );
+}
+
+/**
+ * The handoff text the watcher kept for an agent (its terminal's last lines), for a launch made
+ * outside a supervisor pass (`fleetctl resume`, task P16.SS1.SH1.T3); empty when none was kept.
+ */
+export function readHandoffText(
+  fleetHome: string,
+  spacedock: string,
+  agent: string,
+  doingTask?: PlanItem,
+): string {
+  const hf = handoffFile(supervisorPaths(fleetHome), spacedock, agent);
+  let tail = "";
+  try {
+    if (existsSync(hf)) tail = readFileSync(hf, "utf8");
+  } catch {
+    // no tail kept
+  }
+  return buildHandoffText(tail, doingTask);
 }
 
 function writeAtomic(file: string, content: string): void {
@@ -1484,8 +1524,48 @@ export async function runSupervisorPass(
       runtime.restarts.set(key, [...recent, now]);
       if (c.ask !== null) runtime.wokeMessage.set(key, c.ask.id);
 
+      // Resume first (task P16.SS1.SH1.T3): a Commander whose native session the preflight
+      // finds ready comes back into its own conversation. Otherwise, or when resuming cannot
+      // start, today's path runs: a fresh launch with handoff text, and the reason is recorded.
+      let how: "resume" | "fresh" = "fresh";
+      let notResumed: string | null = null;
+      let relaunched = false;
+      if (c.task !== undefined && c.ask === null) {
+        const pre = taskPreflight(records, c.task, { ...o.preflight });
+        if (pre.status === "ready") {
+          try {
+            const r = await (
+              o.resumeLaunch ??
+              ((cl: Pick<HcClient, "call">, input: ResumeInput) =>
+                resumeTask(cl, input, {
+                  routing: makeRouting({ client: cl as HcClient }),
+                  sandbox: { fleetHome },
+                }))
+            )(client, {
+              task: c.task,
+              repo: dock.path,
+              handoff,
+              by: "supervisor",
+            });
+            how = r.how;
+            notResumed = r.reason;
+            relaunched = true;
+          } catch (e) {
+            notResumed = `resuming could not start: ${e instanceof Error ? e.message : String(e)}`;
+          }
+        } else
+          notResumed = `its native session is ${pre.status}: ${pre.detail}`;
+      }
+      // A message typed before the stop and not completed is named, never typed again.
+      const freshText =
+        c.task !== undefined && c.ask === null
+          ? `${message}${uncertainNote(c.task, uncertainMessages(dock.path, c.task))}`
+          : message;
+
       try {
-        if (o.restartLaunch !== undefined) {
+        if (relaunched) {
+          // started above, into its session or (when that failed) fresh with handoff text
+        } else if (o.restartLaunch !== undefined) {
           await o.restartLaunch(client, {
             spacedock: dock.name,
             repo: dock.path,
@@ -1495,7 +1575,7 @@ export async function runSupervisorPass(
             cwd: c.cwd,
             name: termName,
             labels: c.labels,
-            message,
+            message: freshText,
           });
         } else {
           // A restarted Commander keeps the Berth sandbox when it is on (task P9.SS2.SH3.T1).
@@ -1510,13 +1590,31 @@ export async function runSupervisorPass(
               className: shipClass.name,
             });
           }
+          // A Commander of a class that is given its session id gets a new one, recorded, so
+          // the next restart can resume this conversation.
+          const plan = c.task === undefined ? null : planSession(shipClass);
           await launchAgent(client, shipClass, {
             cwd: c.cwd,
             name: termName,
             labels: c.labels,
-            message,
+            message: freshText,
+            ...(plan?.kind === "fixed" ? { extraArgs: plan.extraArgs } : {}),
             ...(sandbox === undefined ? {} : { sandbox }),
           });
+          if (plan?.kind === "fixed" && c.task !== undefined)
+            await recordSupervisorLedger(
+              dock.path,
+              SESSION_EVENT,
+              c.agent,
+              {
+                task: c.task,
+                class: shipClass.name,
+                session: plan.session,
+                berth: c.cwd,
+                sector: thisSector(),
+              },
+              fleetHome,
+            );
         }
         const act: SupervisorAction = {
           ts: isoNow,
@@ -1527,7 +1625,9 @@ export async function runSupervisorPass(
           detail:
             c.ask !== null
               ? `restarted ${c.agent} for human message`
-              : `restarted ${c.agent} (attempt ${recent.length + 1}/${t.maxRestarts})`,
+              : how === "resume"
+                ? `resumed ${c.agent} into its own conversation (attempt ${recent.length + 1}/${t.maxRestarts})`
+                : `restarted ${c.agent} (attempt ${recent.length + 1}/${t.maxRestarts})${notResumed === null ? "" : `; not resumed: ${notResumed}`}`,
         };
         emit(act);
         dockStatus[c.agent] = {
@@ -1547,10 +1647,28 @@ export async function runSupervisorPass(
             attempt: recent.length + 1,
             maxRestarts: t.maxRestarts,
             reason: c.ask !== null ? "human-message" : "open-tasks",
-            ...(c.task === undefined ? {} : { task: c.task }),
+            ...(c.task === undefined ? {} : { task: c.task, how }),
+            ...(notResumed === null ? {} : { not_resumed: notResumed }),
           },
           fleetHome,
         );
+        // The Ship's Log's retry line says whether it was resumed, and why not when it was not.
+        if (c.task !== undefined && c.ask === null)
+          await recordSupervisorLedger(
+            dock.path,
+            SUPERVISOR_RETRIED_KIND,
+            "supervisor",
+            {
+              task: c.task,
+              how,
+              why:
+                how === "resume"
+                  ? `stopped with open task ${c.task}: resumed into its own conversation`
+                  : `stopped with open task ${c.task}: started fresh with handoff text, not resumed because ${notResumed ?? "it cannot be"}`,
+              ...(notResumed === null ? {} : { reason: notResumed }),
+            },
+            fleetHome,
+          );
       } catch (e) {
         o.log?.(
           `supervisor restart ${key} failed: ${e instanceof Error ? e.message : String(e)}`,
