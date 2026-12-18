@@ -404,6 +404,23 @@ describe("doctor essentials", () => {
     expect(r.out[0]).toContain("hc server start");
   }, 30000);
 
+  test("Pi is listed with its version; a class that does not ask for it is not run", async () => {
+    const repo = sampleRepo();
+    commission(repo);
+    const { probe: p, ran } = probe({
+      which: (x) => (x === "pi" || x === "claude" ? `/bin/${x}` : undefined),
+      version: (x) => (x === "/bin/pi" ? "0.73.1" : "0.1.0 (test build)"),
+    });
+    const r = await doctor([repo], p);
+    expect(r.out.join("\n")).toContain(
+      "ship class pi: ok, pi at /bin/pi 0.73.1; sign-in: not checked",
+    );
+    expect(r.out.join("\n")).toContain(
+      "ship class claude-code: ok, claude at /bin/claude; sign-in: not checked",
+    );
+    expect(ran).not.toContain("/bin/claude");
+  }, 30000);
+
   test("one line per Ship Class program, found or missing, and sign-in not checked", async () => {
     const repo = sampleRepo();
     commission(repo);
