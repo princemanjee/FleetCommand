@@ -14,7 +14,7 @@ import {
   measure, leadOf, mentionsOf, tourSizes, scrollY, listProjects, selectProject, view, say,
   isEngineProject, sendToAgent, logLocalChat, localChat, keepCenter, firstMateMessage, FIRST_MATE, liveFirstMate,
   screenContext, showFirstMate, noFirstMate, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
-  sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, unrecordedLocal,
+  sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, unrecordedLocal, fleetctlFor,
 } from "./lib.js";
 import * as fs from "./safefs.js";
 import { loadConversation, forgetConversation, conversationOf } from "./conversation.js";
@@ -54,16 +54,55 @@ export function mainVoices(project) {
   for (const a of project?.agents ?? []) if (a?.firstMate || a?.role === FIRST_MATE || a?.role === DIRECTOR) out.add(a.name);
   return out;
 }
-// A line the main chat lists.
-export const mainLine = (e, voices) => voices.has(e?.from) || voices.has(e?.to) || adminTeamLine(e);
+// A line the main chat lists: the owner's own lines and lines from the First Mate or the Director (task
+// P10.SS1.SH1.T136: a Commander's line to the First Mate showed in the main chat; it is in that Commander's box).
+export const mainLine = (e, voices) => e?.from === "ty" || voices.has(e?.from);
+// Agent names compare without case (task P10.SS1.SH1.T136): a Commander's terminal is `cmd-p16.ss1.sh1.t1`
+// (src/dispatch.ts terminalNameOf lower-cases it) while its reports are ledgered by `cmd-P16.SS1.SH1.T1`, so its box
+// said "No messages yet" over several reports.
+export const sameName = (a, b) => Boolean(a) && Boolean(b) && String(a).toLowerCase() === String(b).toLowerCase();
+// A line in the agent `name`'s own box: from it or to it.
+export const boxLine = (e, name) => sameName(e?.from, name) || sameName(e?.to, name);
+// The Task id of the agent `name`, as the ledger and the inbox spell it: its roster entry's task, else the id in a
+// report it wrote (`cmd-<Task>`), else its terminal name without `cmd-`; null for an agent with no Task.
+export function boxTask(project, events, name) {
+  const a = (project?.agents ?? []).find((x) => sameName(x?.name, name));
+  if (a?.task) return String(a.task);
+  const m = /^cmd-(.+)$/i.exec(String(name ?? ""));
+  if (!m) return null;
+  for (const e of events ?? []) if (sameName(e?.from, name) && /^cmd-/.test(e.from) && e.from !== name) return e.from.slice(4);
+  return m[1];
+}
+// `fleetctl inbox list <task> --all --json` rows as the box's lines: what was sent to the agent's steering inbox.
+export function inboxLines(rows, task, to) {
+  if (!Array.isArray(rows)) return [];
+  return rows.filter((m) => m && typeof m.line === "string").map((m) => ({
+    type: "inbox", id: `inbox:${task}:${m.num}`, ts: m.acceptedAt ?? m.sent ?? "", from: String(m.from ?? "supervisor"), to,
+    text: m.line, task, num: m.num, state: m.state ?? null,
+  }));
+}
+// The short label under an agent's icon: a Commander's Task id cut to its project and Task (`P16·T1`), else the
+// first letters of its name.
+export function shortLabel(project, events, name) {
+  const task = boxTask(project, events, name);
+  const m = task ? /^(P\d+)\..*\.(T\d+)$/i.exec(task) : null;
+  if (m) return `${m[1].toUpperCase()}·${m[2].toUpperCase()}`;
+  return String(name ?? "").slice(0, 7);
+}
+// The hover text of an agent's icon: its name, and its Task when it has one.
+export function agentTip(project, events, name) {
+  const task = boxTask(project, events, name);
+  return task && !sameName(`cmd-${task}`, name) ? `${name} · Task ${task}` : task ? `${name} (Task ${task})` : name;
+}
 // Who gets an icon in the side strip: the project's agents and anyone else who wrote or was written to in its
 // conversation (a watcher's post to the owner too), never the owner, the team or a main-chat voice. The roster comes
 // first, then the others with the latest line first (a project's ledger holds every Commander that ever reported).
+// One icon per agent whatever the case of its name (the roster's spelling wins).
 export function sideAgents(project, events) {
   const voices = mainVoices(project);
-  const skip = (n) => !n || n === "ty" || n === "all" || voices.has(n);
+  const skip = (n) => !n || n === "ty" || n === "all" || [...voices].some((v) => sameName(v, n));
   const out = [];
-  const add = (n) => { if (!skip(n) && !out.includes(n)) out.push(n); };
+  const add = (n) => { if (!skip(n) && !out.some((x) => sameName(x, n))) out.push(n); };
   for (const a of project?.agents ?? []) add(a?.name);
   const list = events ?? [];
   for (let i = list.length - 1; i >= 0; i--) {
@@ -258,6 +297,27 @@ export class Chat {
     this.filter = name ?? null;
     this.pair = null;
   }
+  // The steering inbox of the agent `name` (its Task's `fleetctl inbox list --all --json`, read where the plan
+  // lives), kept in `boxInbox[name]` and read again at most every 20 s (task P10.SS1.SH1.T136).
+  loadBoxInbox(cx, name, { force = false } = {}) {
+    const p = this.project;
+    if (!p || p.loose || !name || mainVoices(p).has(name)) return;
+    const task = boxTask(p, this.events, name);
+    if (!task) return;
+    this.boxInbox ??= {};
+    const kept = this.boxInbox[name];
+    if (kept && (kept.busy || (!force && Date.now() - kept.at < 20000))) return;
+    this.boxInbox[name] = { ...(kept ?? { lines: [] }), busy: true, at: Date.now() };
+    const sd = cachedSpacedock(this.sendSlug ?? p.slug) ?? cachedSpacedock(p.slug);
+    const root = sd?.path;
+    cx?.spawn?.(async (cx) => {
+      const r = await fleetctlFor(sd?.fleet ?? p.fleet, ["inbox", "list", task], { all: true, json: true, ...(root ? { root } : {}) }, 20000).catch(() => null);
+      let rows = null;
+      try { rows = r?.ok ? (r.json ?? JSON.parse(r.out)) : null; } catch { rows = null; }
+      this.boxInbox[name] = { at: Date.now(), busy: false, lines: rows ? inboxLines(rows, task, name) : (kept?.lines ?? []) };
+      if (this.filter === name) { this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1)); cx.notify(); }
+    });
+  }
 
   reload(cx) {
     return cx.spawn(async (cx) => {
@@ -437,10 +497,14 @@ export class Chat {
     if (this.pair) { const [a, b] = this.pair; list = list.filter((e) => (e.from === a && e.to === b) || (e.from === b && e.to === a)); }
     // A line the Fleet Admiral wrote to the whole team was written to this agent too, and its answers are listed:
     // it stays (task P4.SS1.SH1.T15: filtered to first-mate, the owner saw its replies and never his own lines).
-    // In another agent's own box only the answerer of the team keeps them (task P10.SS1.SH1.T133).
+    // In another agent's own box only the answerer of the team keeps them (task P10.SS1.SH1.T133). The box lists the
+    // agent's reports, its say lines and the lines to it, and what was sent to its steering inbox, newest last (task
+    // P10.SS1.SH1.T136; names compare without case).
     else if (this.filter) {
       const f = this.filter, answers = f === (leadOf(this.project) ?? FIRST_MATE) || mainVoices(this.project).has(f);
-      list = list.filter((e) => e.from === f || e.to === f || (answers && adminTeamLine(e)));
+      list = list.filter((e) => boxLine(e, f) || (answers && adminTeamLine(e)));
+      const inbox = this.tab === "commands" ? [] : (this.boxInbox?.[f]?.lines ?? []);
+      if (inbox.length) list = [...list, ...inbox].sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
     }
     // The main chat: the First Mate and the Director only (task P10.SS1.SH1.T133); a loose agent's chat is its own.
     else if (this.project && !this.project.loose) { const voices = mainVoices(this.project); list = list.filter((e) => mainLine(e, voices)); }
@@ -722,6 +786,13 @@ export class Chat {
         .child(wrapText().text_size(T.text.xs).text_color(t.dim).child(e.text))
         .child(div().flex_none().child(relTime(t, `mp-c-ts-${i}`, e.ts, { text: fmtTime(e.ts) })));
     }
+    // A line sent to the agent's steering inbox (its own box, task P10.SS1.SH1.T136): who sent it, and its state.
+    if (e.type === "inbox") {
+      return h_flex().id(`mp-c-${i}`).w_full().pl(TEXT_X - 18).pr(16).py(4).gap(6).items_start()
+        .child(div().flex_none().pt(2).child(iconEl("inbox", t.accent, 12)))
+        .child(wrapText().text_size(T.text.xs).text_color(t.muted).child(`${e.from} → ${e.to}'s inbox${e.state ? ` (${e.state})` : ""} · ${e.text}`))
+        .child(div().flex_none().child(relTime(t, `mp-c-ts-${i}`, e.ts, { text: fmtTime(e.ts) })));
+    }
     if (e.type === "task" || e.type === "tool") {
       const isTask = e.type === "task";
       const canOpen = isTask && Boolean(e.task);
@@ -881,9 +952,10 @@ export class Chat {
         .when(this.unread > 0, (el) => el.child(h_flex().absolute().right(-6).top(-6).h(16).min_w(16).px(4).rounded(T.r.panel).bg(t.accent).items_center().justify_center()
           .text_size(T.text.micro).font_semibold().text_color(t.accent_foreground).child(String(Math.min(99, this.unread))))))
       .child(div().w(24).h(1).bg(t.border))
-      .children((p ? (p.loose ? p.agents.map((a) => a.name) : sideAgents(p, this.events)) : []).map((name) => div().id(`mp-cr-${name}`).cursor_pointer().tooltip(name)
+      .children((p ? (p.loose ? p.agents.map((a) => a.name) : sideAgents(p, this.events)) : []).map((name) => div().id(`mp-cr-${name}`).cursor_pointer().tooltip(p.loose ? name : agentTip(p, this.events, name))
         .on_click((_e, cx) => { if (!p.loose) this.openBox(name); this.unread = 0; rememberLayout("right", "open"); togglePanel(RIGHT, cx); })
-        .child(agentAvatar(t, name, liveAgent(p, name), 24))))
+        .child(v_flex().items_center().gap(2).child(agentAvatar(t, name, liveAgent(p, name), 24))
+          .when(!p.loose, (el) => el.child(div().max_w(52).truncate().text_size(T.text.xs).text_color(t.muted).child(shortLabel(p, this.events, name)))))))
       .children(projects.map((x) => div().id(`mp-cr-p-${x.slug}`).cursor_pointer().tooltip(`Open ${x.name}`)
         .on_click(() => { selectProject(x.slug, "overview"); showCenter("mp-view"); })
         .child(tile(x.name, { kind: "project", size: 24, color: x.color, radius: 6 }))));
@@ -913,7 +985,11 @@ export class Chat {
         h_flex().size(24).rounded_full().bg(t.raised).items_center().justify_center().child(iconEl("messages", on === null ? t.accent : t.muted, 13))))
       .child(div().flex_none().w(24).h(1).bg(t.border))
       .child(scrollY("mp-chat-side-scroll", v_flex().id("mp-chat-side-list").flex_1().min_h(0).w_full().items_center().gap(8).pb(12)
-        .children(names.map((name) => entry(`mp-cs-${name}`, `${name}: its own messages`, on === name, name, agentAvatar(t, name, liveAgent(p, name), 24))))));
+        // Each icon says whose it is (task P10.SS1.SH1.T136: every Commander's icon looked the same): its name and
+        // Task on hover, and a short label under it.
+        .children(names.map((name) => entry(`mp-cs-${name}`, `${agentTip(p, this.events, name)}: its own messages`, on === name, name,
+          v_flex().items_center().gap(2).child(agentAvatar(t, name, liveAgent(p, name), 24))
+            .child(div().id(`mp-cs-label-${name}`).max_w(48).truncate().text_size(T.text.xs).text_color(on === name ? t.accent : t.muted).child(shortLabel(p, this.events, name))))))));
   }
 
   render(cx) {
@@ -925,6 +1001,8 @@ export class Chat {
   }
   draw(cx) {
     this.pickFromTour();
+    // An agent's box on show lists its steering inbox too (read at most every 20 s; task P10.SS1.SH1.T136).
+    if (this.filter && !this.pair && !this.fmTo && !isCollapsed(RIGHT)) this.loadBoxInbox(cx, this.filter);
     // Keyboard zone "chat" (F6 / "c" in the view, shortcuts.js): the task panel's composer when it is open, else the chat's.
     const fz = shared("mp.focus");
     if (fz?.to === "chat" && fz.at !== this.fzAt && Date.now() - fz.at < 3000) {
