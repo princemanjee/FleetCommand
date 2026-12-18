@@ -81,7 +81,12 @@ const run = (a: string[]) =>
     timeout: 30_000,
     windowsHide: true,
   });
+// A window that is hidden or off every screen (the Mac's) is painted only when something asks: a layout change the last
+// command made shows in the frame after the next one (task P10.SS1.SH1.T137, measured on the Mac on 18 Dec 2026: the
+// palette's full width showed in the frame after the next shot, the PC's hidden desktop at once). A first frame is taken
+// and thrown away so the one kept is the settled window.
 const shot = (name: string) => {
+  run(["shot", join(out, ".settle.png")]);
   const f = join(out, `${name}.png`);
   const r = run(["shot", f]);
   say(`frame: ${f} ${r.status === 0 ? "" : r.stderr}`);
@@ -213,6 +218,7 @@ try {
   run(["do", "fleet-view.chat-pick:all"]);
   await sleep(4000);
   shot("4-main-chat-full-width");
+  rmSync(join(out, ".settle.png"), { force: true });
   say(`\nwindow status: ${run(["status"]).stdout.slice(0, 1500)}`);
 } finally {
   run(["do", "app.quit"]);
