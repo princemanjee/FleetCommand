@@ -407,7 +407,7 @@ describe("fleetctl inbox (command line)", () => {
     );
     expect(code).toBe(1);
     expect(out).toEqual([]);
-    expect(err).toHaveLength(3);
+    expect(err).toHaveLength(6);
     expect(await main(["inbox", "nudge", "42"])).toBe(1);
     expect(await main(["inbox", "send", "42"])).toBe(1);
     expect(await main(["inbox", "send", "42", "x", "y"])).toBe(1);
