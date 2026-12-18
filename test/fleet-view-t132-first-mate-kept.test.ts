@@ -99,6 +99,9 @@ describe("T132: the First Mate conversation is kept in the ledger", () => {
     const project = await lib.loadProject(sd.slug);
 
     const name = "first-mate";
+    // Other files in the same run leave lines in the window's memory under this name.
+    const kept = (globalThis as Any).__fvLocalChat as Record<string, unknown>;
+    if (kept) delete kept[`fm:${name}`];
     setTerminalsList([
       {
         address: "t7",

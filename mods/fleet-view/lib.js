@@ -2534,8 +2534,11 @@ export function utf8Bytes(s) {
 }
 export async function readLedgerWhole(path) {
   if (keptFolder(path)) return readKept(path).catch(() => null); // herdr-core's file read has no 1 MiB limit
-  const t = await readTextFile(path).catch(() => null);
-  if (typeof t !== "string") return null;
+  const t = await readTextFile(path).catch(() => undefined);
+  // Refused: the app's errors read "... exceeds 1 MiB" (its binary's strings); or out of reach.
+  if (t === undefined) return null;
+  // null is "absent" in the app's contract: a copy with no ledger yet (just commissioned) has no records.
+  if (t === null) return "";
   if (t !== "" && !/\n\s*$/.test(t.slice(-4))) return null;
   return utf8Bytes(t) < TRUST_BELOW ? t : null;
 }

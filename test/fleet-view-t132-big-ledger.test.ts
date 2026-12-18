@@ -153,14 +153,17 @@ describe("T132: a local ledger over the app's 1 MiB read still shows every messa
     ).toBe(true);
   });
 
-  it("the app answers nothing for a file over its limit: every message still shows", async () => {
+  it("no ledger yet (the app answers null, its word for absent): no records and no fleetctl call", async () => {
     fleet();
     setReadTextFileHandler(async (path) =>
       path.replace(/\\/g, "/") === file.replace(/\\/g, "/")
         ? null
         : readFile(path, "utf8").catch(() => null),
     );
-    expect(texts(await lib.loadEvents(await localSlug()))).toEqual(WANT);
+    expect(texts(await lib.loadEvents(await localSlug()))).toEqual([]);
+    expect(
+      calls.some((a) => a.includes("screen") && a.includes("events")),
+    ).toBe(false);
   });
 
   it("the app refuses the file: every message still shows", async () => {
