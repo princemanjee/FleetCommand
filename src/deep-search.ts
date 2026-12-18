@@ -60,6 +60,10 @@ export function readOnlyRefusal(
 ): string | undefined {
   if (env[READ_ONLY_ENV] !== "1") return undefined;
   if (isReadOnlyCommand(args)) return undefined;
+  // The MCP server itself (started by claude, which carries the variable): it runs only read-only children.
+  // The tool it serves still refuses `search mcp` (isReadOnlyCommand).
+  if (args[0] === "search" && args[1] === "mcp" && !args.includes("--fleet"))
+    return undefined;
   return `fleetctl: this is a read-only session (${READ_ONLY_ENV}=1); refused: fleetctl ${args.join(" ")}. Allowed: ${READ_ONLY_COMMANDS.join(", ")}`;
 }
 
@@ -301,6 +305,8 @@ export function deepEnv(
     out[k] = v;
   }
   out[READ_ONLY_ENV] = "1";
+  // No claude.ai connectors either; --strict-mcp-config already leaves them out.
+  out.ENABLE_CLAUDEAI_MCP_SERVERS = "false";
   return out;
 }
 
@@ -454,7 +460,8 @@ export async function deepSearch(
     let stderr = "";
     const code = await new Promise<number | null>((resolve) => {
       const child = spawn(inv.command, inv.args, {
-        cwd: o.root,
+        // An empty folder: no project CLAUDE.md or settings reach the model; the tool reads `o.root`.
+        cwd: dir,
         env: deepEnv(env),
         stdio: ["pipe", "pipe", "pipe"],
         windowsHide: true,

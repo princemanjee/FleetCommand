@@ -3,7 +3,7 @@
 // Task P19.SS2.SH1.T1, ticket 28.
 import { type DeepResult, deepSearch, serveMcp } from "./deep-search.ts";
 import type { Platform } from "./paths.ts";
-import { findRepoRoot, PlanError } from "./plan-store.ts";
+import { findSpacedockRoot, PlanError } from "./plan-store.ts";
 import {
   renderHit,
   SEARCH_SOURCES,
@@ -78,7 +78,7 @@ export async function runSearchCommand(
     }
     let root: string | undefined;
     try {
-      root = findRepoRoot(rootFlag ?? ".", { platform, home: o.home });
+      root = findSpacedockRoot(rootFlag ?? ".", { platform, home: o.home });
     } catch (e) {
       if (!(e instanceof PlanError)) throw e;
       if (rootFlag !== undefined || isMcp || deep)
