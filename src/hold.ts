@@ -92,6 +92,7 @@ import {
 } from "./plan-store.ts";
 import { holdRecordedDecisions } from "./recorded-decisions.ts";
 import { settleReviews } from "./review-close.ts";
+import { holdReportedDecisions } from "./reported-decisions.ts";
 import { listShips } from "./ship.ts";
 
 export interface HoldInput {
@@ -108,6 +109,8 @@ export interface HoldInput {
    * Decisions page's "From the plan" rows), so the standing order must not answer it first (task P8.SS1.SH1.T84).
    */
   noAuto?: boolean;
+  /** Where the decision came from, kept on the hold: a recorded decision's place, or a worker's report (`report:...`). */
+  source?: string;
 }
 
 function requirePlanIn(plan: import("./plan-store.ts").Plan | undefined) {
@@ -169,7 +172,7 @@ export async function holdTask(
 /** The plan with a decision task held on `input.origin` added (no write); the hold's `source` is kept. */
 export function addHold(
   plan: import("./plan-store.ts").Plan,
-  input: HoldInput & { source?: string },
+  input: HoldInput,
   taken: Set<string> = new Set(),
 ): { plan: import("./plan-store.ts").Plan; item: PlanItem } {
   const origin = findItem(plan, input.origin);
@@ -250,6 +253,14 @@ export async function answerHold(
 ): Promise<PlanItem> {
   const done = await answerInPlan(root, input, o);
   await recordDecision(root, done.id, o);
+  // A decision made from a worker's needs-decision report closes that report with it (task P10.SS1.SH1.T121).
+  if (done.hold?.source?.startsWith("report:")) {
+    try {
+      await holdReportedDecisions(root, o);
+    } catch {
+      // the answer stands; the next hold sync or bearings closes the report
+    }
+  }
   return done;
 }
 
@@ -920,9 +931,24 @@ async function decisionFilesCommand(
       throw new PlanError(`${sub} takes no arguments`);
     if (sub === "sync") {
       const r = await syncDecisions(root, po);
+      // A worker's needs-decision report already in the ledger is held here (task P10.SS1.SH1.T121).
+      const rep = await holdReportedDecisions(root, po);
+      const written = [...r.written, ...rep.held];
       o.out(
-        `synced: ${r.written.length} file${r.written.length === 1 ? "" : "s"} written${r.written.length ? ` (${r.written.join(", ")})` : ""}, ${r.applied.length} taken into the plan${r.applied.length ? ` (${r.applied.join(", ")})` : ""}`,
+        `synced: ${written.length} file${written.length === 1 ? "" : "s"} written${written.length ? ` (${written.join(", ")})` : ""}, ${r.applied.length} taken into the plan${r.applied.length ? ` (${r.applied.join(", ")})` : ""}`,
       );
+      if (rep.held.length > 0)
+        o.out(
+          `held from workers' reports: ${rep.held.length} (${rep.held.join(", ")})`,
+        );
+      if (rep.closed.length > 0)
+        o.out(
+          `closed by the worker's resolved report: ${rep.closed.join(", ")}`,
+        );
+      if (rep.resolved.length > 0)
+        o.out(
+          `reports resolved by their answered decision: ${rep.resolved.join(", ")}`,
+        );
       return 0;
     }
     // A plan change waits a few seconds, so a burst of plan writes makes one commit (task P8.SS1.SH1.T90).
@@ -1178,6 +1204,12 @@ export async function runBearingsCommand(
         await syncDecisions(d.path, po).catch((e: unknown) => {
           o.err(
             `${d.name}: decisions on file not synced: ${(e as Error).message}`,
+          );
+        });
+        // Task P10.SS1.SH1.T121: a worker's needs-decision report is held, so the page shows it.
+        await holdReportedDecisions(d.path, po).catch((e: unknown) => {
+          o.err(
+            `${d.name}: workers' decisions not held: ${(e as Error).message}`,
           );
         });
         await holdBlockedTasks(d.path, po).catch((e: unknown) => {

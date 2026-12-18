@@ -35,4 +35,22 @@ Command names (such as `fleetctl spacedock`, `fleetctl berth`, `fleetctl ship`, 
 | program studied | Species | One program at one path on one Sector that an Assimilation studies (`--species <path>@<sector>`). On the Agent map it is drawn as a Borg sphere. |
 | REA task | Scan | The REA Task that studies one Species with the REA (Reverse Engineer Anything) tools and writes a findings report, changing nothing (`fleetctl task add --kind rea`). An Assimilation's Scan writes it at `docs/assimilations/<assimilation>/findings-<species>.md`. |
 | grilling round | Grilling | One round of questions an Assimilation asks the owner before its spec is written: a held decision, answered on the Assimilation's Grilling tab or the Decisions page. |
+| change check | change check | The zero-token test the watcher runs before waking the First Mate: when nothing it watches has changed since its last pass, the First Mate is not woken (ADR 0004). |
+| supervisor log | supervisor log | The First Mate's record of every Commander it checked, nudged, retried or left for the owner, and why; read in the Ship's Log (ADR 0004). |
+| log of the agents' conversation | Ship's Log | FleetView's log page (`fleetctl shipslog`): what agents said to each other, their reports up the chain, the orders down, and the supervisor log. |
+| sweep | sweep | The First Mate's timed pass over every stopped Commander, every `supervisor_sweep_minutes`; skipped by the change check when nothing changed. |
+| lesson scan | lesson scan | A pass that reads recent reports, decisions and rejections and proposes lessons to the owner as one choice on the Decisions page. |
+| recovery preflight | recovery preflight | The read-only check of whether a Commander's native session can be resumed: ready, empty, missing or unavailable (ADR 0006). |
+| inbox receipt | inbox receipt | The record of one inbox message's progress: accepted, delivered (typed in while the Commander was idle) and completed (acted on). |
+| disk guard | disk guard | The dispatch check that refuses to make a Berth when the Sector's free disk is under `min_free_disk_gb`. |
+| secret request | secret request | A Commander asking for a secret by name; the owner answers on a FleetView card and the secret is written to the Berth's ignored `.env`, never into a transcript. |
+| preview | preview | A localhost address on the Mac forwarded to a dev server a Commander runs on another Sector (`fleetctl preview`). |
+| nudge | nudge | One short message the First Mate sends a stopped Commander when the next step is obvious; never an answer to a permission prompt or a real decision (ADR 0004). |
+| lesson | lesson | A rule saved from a correction the owner gave the First Mate, recalled into its later passes; a precedent, never permission (ADR 0004). |
+| native session | native session | The conversation an agent program keeps itself (Claude Code's session id, Codex's rollout), which it can reopen with its own resume option. |
+| resume | resume | Starting a Commander's agent program again into its native session after its terminal, the core or the machine stopped, instead of tearing the Task down and dispatching it again (ADR 0006). |
+| sleep | sleep | Closing an idle Commander's terminal to free memory, keeping its Berth and native session so the next message resumes it. |
+| teleport | teleport | Moving a Commander, with its Berth branch and native session, from one Sector to another and resuming it there. |
+| loop | loop | A recurring Task template the watcher dispatches on a schedule, reporting only when something needs the owner. |
+| command guard | command guard | The hook dispatch installs in each Berth that refuses a few catastrophic shell commands (wiping a disk, deleting a home folder or a hosted repository). An accident net, not a sandbox (ADR 0007). |
 | cost of failures | Dollars wasted | The Dashboard tile that sums every `Est. cost` line in the owner's failure log (`fleetctl waste`); the fleet setting `failure_log` names the file. |

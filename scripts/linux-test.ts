@@ -1,8 +1,8 @@
-// `bun run linux:test`: FleetCommand's test suite on each of the Mac's six Linux containers
+// `bun run linux:test`: FleetCommand's test suite on each of the Mac's seven Linux containers
 // (containers/linux/, started by `bun run linux:containers`), with one table of pass or FAIL per
 // distribution (task P2.SS1.SH1.T66).
 //
-//   bun run linux:test                   all six at once
+//   bun run linux:test                   all seven at once
 //   bun run linux:test -- --only fedora  one container (repeatable)
 //   bun run linux:test -- --no-desktops  leave out the desktops and Guacamole
 //

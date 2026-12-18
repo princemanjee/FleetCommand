@@ -105,6 +105,12 @@ export interface ReportResult extends AppendResult {
   landing?: string;
   /** Why the landing could not be taken up; the report itself still landed. */
   landingWarning?: string;
+  /** The decisions held from this report, so the Decisions page shows them (task P10.SS1.SH1.T121). */
+  held?: string[];
+  /** The decision a `resolved` report closed. */
+  closed?: string[];
+  /** Why the report's decision could not be held or closed; the report itself still landed. */
+  holdWarning?: string;
 }
 
 /** Check the input; throws {@link ReportError} naming what is wrong. */
@@ -292,6 +298,26 @@ export async function report(
     { kind: REPORT_KIND, actor: berth, data },
     o,
   );
+  // A needs-decision report with options is a decision on the Decisions page, held now on this machine the way
+  // `fleetctl hold` holds one; a `resolved` report closes the decision it raised (task P10.SS1.SH1.T121).
+  const decision: Pick<ReportResult, "held" | "closed" | "holdWarning"> = {};
+  if (
+    (input.state === "needs-decision" && input.options !== undefined) ||
+    input.state === RESOLVED
+  ) {
+    try {
+      const { holdReportedDecisions } = await import("./reported-decisions.ts");
+      const r = await holdReportedDecisions(root, {
+        platform: o.platform,
+        home: o.home,
+        mirrorDir: o.mirrorDir,
+      });
+      if (r.held.length > 0) decision.held = r.held;
+      if (r.closed.length > 0) decision.closed = r.closed;
+    } catch (e) {
+      decision.holdWarning = `the decision was not held: ${(e as Error).message}`;
+    }
+  }
   const berthTask =
     berth !== undefined &&
     berth.startsWith(BERTH_PREFIX) &&
@@ -302,8 +328,14 @@ export async function report(
   // machine (P8.SS1.SH1.T67). A failed push is a warning; the record has already landed.
   const pushed: Pick<
     ReportResult,
-    "pushed" | "pushWarning" | "landing" | "landingWarning"
-  > = {};
+    | "pushed"
+    | "pushWarning"
+    | "landing"
+    | "landingWarning"
+    | "held"
+    | "closed"
+    | "holdWarning"
+  > = { ...decision };
   if (berthTask !== undefined && o.push !== false) {
     try {
       const top = git(

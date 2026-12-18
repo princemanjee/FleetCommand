@@ -44,6 +44,12 @@ fi
 exec dbus-launch --exit-with-session startxfce4
 WM
 chmod 755 /etc/xrdp/startwm.sh
+# xrdp drops to its own user and then reads its TLS key, /etc/xrdp/key.pem, a link to ssl-cert's snakeoil key,
+# which only the ssl-cert group may read. Debian's package puts xrdp in that group; Kali's does not, so every
+# sign-in failed ("Log in failed" in Guacamole; task P10.SS1.SH1.T119). Wherever both exist, xrdp is in it.
+if getent group ssl-cert >/dev/null 2>&1 && id xrdp >/dev/null 2>&1; then
+  usermod -a -G ssl-cert xrdp
+fi
 cat >/etc/pam.d/xrdp-sesman <<'PAM'
 auth     sufficient pam_permit.so
 account  sufficient pam_permit.so

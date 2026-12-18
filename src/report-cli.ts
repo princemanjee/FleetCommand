@@ -1,19 +1,20 @@
 // `fleetctl report daily`, `fleetctl usage` and `fleetctl stats` (plan task 70).
 import { homedir } from "node:os";
+import { join } from "node:path";
 import {
   buildDailyReport,
   type DailyReport,
   formatDaily,
 } from "./daily-report.ts";
+import { readExtUsage } from "./ext-usage.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { collectStats } from "./stats.ts";
 import { buildUsage, checkRealDate } from "./usage.ts";
-import { readExtUsage } from "./ext-usage.ts";
 
 export const DAILY_USAGE =
   "Usage: fleetctl report daily [--date YYYY-MM-DD] [--json] [--repo <path> | --all]";
 export const USAGE_USAGE =
-  "Usage: fleetctl usage [--since YYYY-MM-DD] [--json] [--repo <path>] [--under <folder>]";
+  "Usage: fleetctl usage [--since YYYY-MM-DD] [--json] [--repo <path>] [--under <folder>] [--no-fleet-home]";
 export const STATS_USAGE = "Usage: fleetctl stats [--json] [--path <folder>]";
 
 interface Io {
@@ -28,6 +29,8 @@ function parse(args: string[], values: string[]) {
     const a = args[i] as string;
     if (a === "--json") flags.set("json", true);
     else if (a === "--all" && values.includes("all")) flags.set("all", true);
+    else if (a === "--no-fleet-home" && values.includes("no-fleet-home"))
+      flags.set("no-fleet-home", true);
     else if (a.startsWith("--") && values.includes(a.slice(2))) {
       const v = args[++i];
       if (v === undefined) throw new Error(`${a} needs a value`);
@@ -73,12 +76,20 @@ export async function runReportQuery(
       return 0;
     }
     if (cmd === "usage") {
-      const f = parse(args, ["since", "repo", "under"]);
+      const f = parse(args, ["since", "repo", "under", "no-fleet-home"]);
+      const repo = f.get("repo") as string | undefined;
+      // T120: --repo counts only the sessions that ran in that repo and its berths (they sit inside it); an
+      // explicit --under narrows or replaces it. Before, --repo only chose the charter and every session counted.
       const u = buildUsage({
         home,
-        under: f.get("under") as string | undefined,
+        under: (f.get("under") as string | undefined) ?? repo,
         since: checkDay(f.get("since")),
-        repo: f.get("repo") as string | undefined,
+        repo,
+        // T124: the First Mate supervises from <repo>/.fleet/home, inside the repo; this leaves it out so the
+        // project's own cost can be read.
+        exclude: f.has("no-fleet-home")
+          ? join(repo ?? process.cwd(), ".fleet", "home")
+          : undefined,
       });
       // Task P10.SS1.SH1.T93: Gemini CLI tokens and Antigravity prompts too, so FleetView sums every machine's.
       if (f.has("json"))

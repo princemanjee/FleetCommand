@@ -96,13 +96,22 @@ function run(
 ): { code: number; out: string[]; err: string[] } {
   const out: string[] = [];
   const err: string[] = [];
+  // A fleet home of its own: the real one registers a FleetCommand checkout, and a run from any
+  // other clone of it is refused as a stray (task P10.SS1.SH1.T118).
+  const fleetHome = tempDir("fleet-home-");
   const code = runUpgradeCommand(args, {
+    fleetHome,
     windowsPath: o.windowsPath ?? fakeWindowsPath(o.path),
     out: (l) => out.push(l),
     err: (l) => err.push(l),
     execPath: o.execPath,
     srcDir: o.srcDir ?? compiledSrc,
-    env: { PATH: o.path, PATHEXT: ".EXE;.CMD", ...o.env },
+    env: {
+      FLEET_HOME: fleetHome,
+      PATH: o.path,
+      PATHEXT: ".EXE;.CMD",
+      ...o.env,
+    },
     throwaway: o.throwaway ?? (() => undefined),
     herdrApp: () => "herdr-app",
     check: () => ({ code: 0, lines: ["check passed"] }),
@@ -392,7 +401,11 @@ describe("fleetctl upgrade", () => {
       err: (l) => err.push(l),
       execPath: build,
       srcDir: compiledSrc,
-      env: { PATH: "", PATHEXT: ".EXE;.CMD" },
+      env: {
+        FLEET_HOME: tempDir("fleet-home-"),
+        PATH: "",
+        PATHEXT: ".EXE;.CMD",
+      },
       herdrApp: () => undefined,
       check: () => ({ code: 0, lines: ["check passed"] }),
       ask: () => false,
