@@ -980,7 +980,7 @@ fleetctl topology             <span class="c"># shows both fleets, First Mates, 
 
 <ul>
   <li><code class="language-plaintext highlighter-rouge">fleetctl sector ls</code> lists every member of the fleet, the same on every machine: this machine (<code class="language-plaintext highlighter-rouge">this machine</code>), each one this machine reaches (<code class="language-plaintext highlighter-rouge">connected</code>), and each one reached through another machine (<code class="language-plaintext highlighter-rouge">through &lt;machine&gt;</code>).</li>
-  <li><code class="language-plaintext highlighter-rouge">fleetctl fleet ls</code> lists <code class="language-plaintext highlighter-rouge">local</code> and the remote Sector as <code class="language-plaintext highlighter-rouge">reachable</code>. Both machines must run the same <code class="language-plaintext highlighter-rouge">fleetctl</code> release number (for example <code class="language-plaintext highlighter-rouge">0.10.2</code>); if one side is on a different release, <code class="language-plaintext highlighter-rouge">fleetctl fleet ls</code> prints <code class="language-plaintext highlighter-rouge">(version differs: not commanded)</code> and refuses remote commands until you upgrade it.</li>
+  <li><code class="language-plaintext highlighter-rouge">fleetctl fleet ls</code> lists <code class="language-plaintext highlighter-rouge">local</code> and the remote Sector as <code class="language-plaintext highlighter-rouge">reachable</code>. Machines on different <code class="language-plaintext highlighter-rouge">fleetctl</code> releases still command each other; only a different major release (a protocol break) is listed as <code class="language-plaintext highlighter-rouge">(protocol break: not commanded)</code>. A machine behind the newest release in the fleet is marked <code class="language-plaintext highlighter-rouge">DEGRADED</code> with why. Upgrading one machine (<code class="language-plaintext highlighter-rouge">bun run upgrade</code>, <code class="language-plaintext highlighter-rouge">fleetctl upgrade</code> or a release install) upgrades every other machine and container in the fleet to the same build in the background; <code class="language-plaintext highlighter-rouge">fleetctl fleet ls</code> shows each one’s outcome.</li>
 </ul>
 
 <p>Test a read-only command against the remote fleet:</p>
@@ -1543,9 +1543,14 @@ fleetctl secret remove &lt;secret-name&gt;
       <td>Run <code class="language-plaintext highlighter-rouge">bun run upgrade</code> from the registered path printed in the error, or run <code class="language-plaintext highlighter-rouge">fleetctl consolidate --apply</code></td>
     </tr>
     <tr>
-      <td><code class="language-plaintext highlighter-rouge">version differs: not commanded</code> in <code class="language-plaintext highlighter-rouge">fleetctl fleet ls</code></td>
-      <td>Mac and Windows run different <code class="language-plaintext highlighter-rouge">fleetctl</code> release versions</td>
-      <td>Run <code class="language-plaintext highlighter-rouge">git pull &amp;&amp; bun run upgrade</code> on the older machine, then re-run <code class="language-plaintext highlighter-rouge">fleetctl fleet ls</code></td>
+      <td><code class="language-plaintext highlighter-rouge">DEGRADED: runs fleetctl ..., behind the fleet's ...</code> in <code class="language-plaintext highlighter-rouge">fleetctl fleet ls</code></td>
+      <td>That machine’s upgrade to the fleet’s newest build failed or has not finished; the line says why</td>
+      <td>Fix what the reason names on that machine, then run <code class="language-plaintext highlighter-rouge">fleetctl fleet upgrade-all</code> on an up-to-date machine (or <code class="language-plaintext highlighter-rouge">bun run upgrade</code> on the one behind), and re-run <code class="language-plaintext highlighter-rouge">fleetctl fleet ls</code></td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">protocol break: not commanded</code> in <code class="language-plaintext highlighter-rouge">fleetctl fleet ls</code></td>
+      <td>That machine runs another major release of <code class="language-plaintext highlighter-rouge">fleetctl</code></td>
+      <td>Upgrade the older side; until then it is listed but not commanded</td>
     </tr>
     <tr>
       <td>Starfleet insignia or <strong>FleetCommand</strong> app name did not appear</td>
