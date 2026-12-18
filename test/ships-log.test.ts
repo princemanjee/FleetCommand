@@ -306,3 +306,306 @@ describe("fleet-wide log (--all)", () => {
     expect(badErr.join("\n")).toContain("cannot be used together");
   });
 });
+
+describe("supervisor log in the Ship's Log (P15.SS1.SH1.T2, decision D3)", () => {
+  test("reads First Mate notes and plain-code supervisor records as First Mate lines in time order with --json and plain text", async () => {
+    const root = sampleRepo();
+    await report(root, "cmd-P15.SS1.SH1.T2", "working", "started task");
+    const noteOut: string[] = [];
+    const noteErr: string[] = [];
+    expect(
+      await main(
+        [
+          "supervisor",
+          "note",
+          "checked",
+          "P15.SS1.SH1.T2",
+          "--why",
+          "tests running smoothly",
+          "--root",
+          root,
+        ],
+        (l) => noteOut.push(l),
+        (l) => noteErr.push(l),
+      ),
+    ).toBe(0);
+    expect(noteErr).toEqual([]);
+    expect(
+      await main(
+        [
+          "supervisor",
+          "note",
+          "nudged",
+          "P15.SS1.SH1.T2",
+          "--why",
+          "stopped after lint error",
+          "--sent",
+          "run bun run format and continue",
+          "--rule",
+          "L-5",
+          "--root",
+          root,
+        ],
+        () => {},
+        (l) => noteErr.push(l),
+      ),
+    ).toBe(0);
+    expect(
+      await main(
+        [
+          "supervisor",
+          "note",
+          "retried",
+          "P15.SS1.SH1.T2",
+          "--why",
+          "terminal closed mid-build",
+          "--root",
+          root,
+        ],
+        () => {},
+        (l) => noteErr.push(l),
+      ),
+    ).toBe(0);
+    expect(
+      await main(
+        [
+          "supervisor",
+          "note",
+          "left_for_owner",
+          "P15.SS1.SH1.T2",
+          "--why",
+          "needs production API key",
+          "--root",
+          root,
+        ],
+        () => {},
+        (l) => noteErr.push(l),
+      ),
+    ).toBe(0);
+    expect(
+      await main(
+        [
+          "supervisor",
+          "note",
+          "skipped",
+          "P15.SS1.SH1.T3",
+          "--why",
+          "waiting on P15.SS1.SH1.T2",
+          "--root",
+          root,
+        ],
+        () => {},
+        (l) => noteErr.push(l),
+      ),
+    ).toBe(0);
+
+    // Plain-code watcher supervisor records.
+    await appendEvent(
+      root,
+      {
+        kind: "supervisor.restart",
+        actor: "P15.SS1.SH1.T2",
+        data: {
+          attempt: 1,
+          maxRestarts: 3,
+          reason: "open-tasks",
+          task: "P15.SS1.SH1.T2",
+        },
+      },
+      o,
+    );
+    await appendEvent(
+      root,
+      {
+        kind: "supervisor.nudge",
+        actor: "P15.SS1.SH1.T2",
+        data: {
+          kind: "unblocked",
+          task: "P15.SS1.SH1.T2",
+          terminal: "term-1",
+        },
+      },
+      o,
+    );
+    await appendEvent(
+      root,
+      {
+        kind: "supervisor.nudge",
+        actor: "P15.SS1.SH1.T2",
+        data: {
+          kind: "owner_nudge",
+          task: "P15.SS1.SH1.T2",
+          text: "keep tests fast",
+          terminal: "term-1",
+        },
+      },
+      o,
+    );
+    await appendEvent(
+      root,
+      {
+        kind: "supervisor.gave_up",
+        actor: "P15.SS1.SH1.T2",
+        data: {
+          restarts: 3,
+          windowMs: 900_000,
+          open: 1,
+          task: "P15.SS1.SH1.T2",
+          line: "P15.SS1.SH1.T2 stopped 3 times in 15 min; paused auto-restart",
+        },
+      },
+      o,
+    );
+    await appendEvent(
+      root,
+      {
+        kind: "supervisor.stuck",
+        actor: "P15.SS1.SH1.T2",
+        data: {
+          stage: "asked",
+          quietMinutes: 20,
+          task: "P15.SS1.SH1.T2",
+        },
+      },
+      o,
+    );
+    await appendEvent(
+      root,
+      {
+        kind: "supervisor.limit_hold",
+        actor: "P15.SS1.SH1.T2",
+        data: {
+          provider: "claude",
+          leftPct: 5,
+          line: "Claude has only 5% left in its main window. Auto-restart is on hold.",
+        },
+      },
+      o,
+    );
+    await appendEvent(
+      root,
+      {
+        kind: "supervisor.lease",
+        actor: "P15.SS1.SH1.T2",
+        data: {
+          action: "released",
+          task: "P15.SS1.SH1.T2",
+          expiredAt: "2026-12-18T10:00:00Z",
+        },
+      },
+      o,
+    );
+    // An empty sweep skip record is not a per-Commander supervisor log line.
+    await appendEvent(
+      root,
+      {
+        kind: "supervisor.sweep_skipped",
+        actor: "watcher",
+        data: { count: 4 },
+      },
+      o,
+    );
+    await say(root, "P15.SS1.SH1.T2", "admiral", "ready for check", o);
+
+    const textOut: string[] = [];
+    const textErr: string[] = [];
+    expect(
+      await main(
+        ["shipslog", "--root", root],
+        (l) => textOut.push(l),
+        (l) => textErr.push(l),
+      ),
+    ).toBe(0);
+    expect(textErr).toEqual([]);
+    const joined = textOut.join("\n");
+    expect(joined).toContain(
+      "first-mate checked P15.SS1.SH1.T2: tests running smoothly",
+    );
+    expect(joined).toContain(
+      'first-mate nudged P15.SS1.SH1.T2: stopped after lint error — sent: "run bun run format and continue" (rule L-5)',
+    );
+    expect(joined).toContain(
+      "first-mate retried P15.SS1.SH1.T2: terminal closed mid-build",
+    );
+    expect(joined).toContain(
+      "first-mate left for owner P15.SS1.SH1.T2: needs production API key",
+    );
+    expect(joined).toContain(
+      "first-mate skipped P15.SS1.SH1.T3: waiting on P15.SS1.SH1.T2",
+    );
+    expect(joined).toContain(
+      "first-mate restarted P15.SS1.SH1.T2: open tasks (attempt 1/3)",
+    );
+    expect(joined).toContain(
+      "first-mate nudged P15.SS1.SH1.T2: P15.SS1.SH1.T2 is unblocked",
+    );
+    expect(joined).toContain(
+      'first-mate nudged P15.SS1.SH1.T2: task update on P15.SS1.SH1.T2 — sent: "keep tests fast"',
+    );
+    expect(joined).toContain(
+      "first-mate gave up on P15.SS1.SH1.T2: P15.SS1.SH1.T2 stopped 3 times in 15 min; paused auto-restart",
+    );
+    expect(joined).toContain(
+      "first-mate flagged stuck P15.SS1.SH1.T2: asked if stuck (20 min quiet)",
+    );
+    expect(joined).toContain(
+      "first-mate held on limit P15.SS1.SH1.T2: Claude has only 5% left in its main window. Auto-restart is on hold.",
+    );
+    expect(joined).toContain(
+      "first-mate checked claim on P15.SS1.SH1.T2: released expired claim on P15.SS1.SH1.T2",
+    );
+    expect(joined).not.toContain("sweep_skipped");
+
+    const jsonOut: string[] = [];
+    expect(
+      await main(
+        ["shipslog", "--json", "--root", root],
+        (l) => jsonOut.push(l),
+        () => {},
+      ),
+    ).toBe(0);
+    const parsed = JSON.parse(jsonOut.join("\n"));
+    // 1 report + 5 First Mate notes + 7 plain-code supervisor records + 1 say = 14 entries.
+    expect(parsed.entries).toHaveLength(14);
+    const ts = parsed.entries.map((e: { ts: string }) => e.ts);
+    expect([...ts].sort()).toEqual(ts);
+
+    const supEntries = parsed.entries.filter(
+      (e: { kind: string }) => e.kind === "supervisor",
+    );
+    expect(supEntries).toHaveLength(12);
+    expect(
+      supEntries.every((e: { from: string }) => e.from === "first-mate"),
+    ).toBe(true);
+    const nudged = supEntries.find(
+      (e: { action: string }) => e.action === "nudged",
+    );
+    expect(nudged).toMatchObject({
+      kind: "supervisor",
+      from: "first-mate",
+      to: "P15.SS1.SH1.T2",
+      action: "nudged",
+      task: "P15.SS1.SH1.T2",
+      why: "stopped after lint error",
+      sent: "run bun run format and continue",
+      rule: "L-5",
+      source: "first-mate",
+    });
+    const restarted = supEntries.find(
+      (e: { action: string }) => e.action === "restart",
+    );
+    expect(restarted).toMatchObject({
+      kind: "supervisor",
+      from: "first-mate",
+      to: "P15.SS1.SH1.T2",
+      action: "restart",
+      why: "open tasks (attempt 1/3)",
+      source: "watcher",
+    });
+    // Both P15.SS1.SH1.T2 and skipped-only P15.SS1.SH1.T3 appear in the rank tree under first-mate.
+    const nodeIds = parsed.nodes.map((x: { id: string }) => x.id);
+    expect(nodeIds).toContain("first-mate");
+    expect(nodeIds).toContain("P15.SS1.SH1.T2");
+    expect(nodeIds).toContain("P15.SS1.SH1.T3");
+  });
+});
