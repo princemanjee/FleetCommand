@@ -1114,6 +1114,15 @@ export async function runPlanCommand(
           throw e;
         }
         await rejectItem(root, id, so);
+        // A rejected Task's words are a correction: they become a proposed lesson (P15.SS3.SH1.T1).
+        try {
+          const { proposeFromRejection } = await import(
+            "./lesson-corrections.ts"
+          );
+          await proposeFromRejection(root, id, words, so);
+        } catch {
+          // the rejection stands without the proposal
+        }
         o.out(`rejected ${id}: "${words}"`);
         return 0;
       }

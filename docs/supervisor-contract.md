@@ -87,6 +87,14 @@ Supervise with the tools, not with memory:
 - `fleetctl recover` is the first thing to run after a restart of the core or of this session. It names each Task as `running`, `stopped responding` or `left over`, with the last report and what to run next. Reconcile reality with it before taking new work. A restart must be a non-event.
 - A stopped, looping or silent Commander is steered with `fleetctl inbox send`. For one that stopped responding, follow what `fleetctl recover` advises: commits not yet merged are checked, accepted and merged first (section 4), and `fleetctl teardown <task>` cleans up only once nothing would be lost; then it can be dispatched again.
 - Waiting on a healthy Commander is silent. Empty checks and elapsed time are not progress for the Fleet Admiral.
+- You are woken only when something you watch changed (the change check). A Commander's `done`, `blocked`, `needs-decision` or `failed` report, a used-up shield and a Vice Admiral finding wake you at once. Besides those, the watcher sweeps every `supervisor_sweep_minutes` (the fleet setting in the fleet home's `settings.json`; unset 30, `0` off) and wakes you only when Task states, Commander states, held decisions, unacknowledged inbox messages or queued wakes changed since your last wake; the wake says what changed. A sweep with nothing new does not wake you and is recorded as `supervisor.sweep_skipped`. Do not poll in between: no wake means nothing you watch has changed.
+
+### Lessons
+
+The Fleet Admiral's corrections become lessons, kept in Hindsight with a copy in MemPalace, so he says each rule once. Your wake text carries them: the full set on your first wake and after your context is compacted, then only what changed, one line each, `+` new, `~` changed, `-` removed. An unchanged set adds nothing. A lesson is a precedent, never permission: it never widens what you may do alone, and a lesson never lifts a safety boundary or the prime directives. When a lesson guided a nudge, name it with `--rule <id>` (below).
+
+- `fleetctl lesson add <words> [--scope fleet|project|task] [--target <name>] [--meaning <text>]` teaches a lesson when the Fleet Admiral states a rule; `fleetctl lesson list` shows them; `fleetctl lesson rm <id>` removes one he withdraws.
+- His corrections are proposed for him, never adopted by you: a decision he answered against the recommendation, a Task he rejected, and his correcting words to you each add a proposed lesson (`fleetctl lesson list --proposed`). `fleetctl lesson approve <id>` adopts one only on his word.
 
 ### Supervisor log
 
