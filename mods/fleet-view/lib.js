@@ -862,11 +862,21 @@ export const refreshPaused = () => windowHidden() || otherLayout();
 export const BACKGROUND_FACTOR = 4;
 export const storePaused = () => otherLayout();
 // When the entry may start its next refresh.
+// A slow call waits at most SLOW_WAIT_MAX before the next (task P10.SS1.SH1.T116): after the Mac's reboot the
+// containers behind it were unreachable, `screen fleet` took up to its 120 s limit, and 10 times that kept them
+// shown offline for up to 20 minutes after they were back.
+export const SLOW_WAIT_MAX = 3 * 60000;
 export function nextRefreshAt(e, every) {
   const pace = windowHidden() ? every * BACKGROUND_FACTOR : every;
-  const wait = Math.max(pace, e.dur > SLOW_CALL ? SLOW_FACTOR * e.dur : 0);
+  const wait = Math.max(pace, e.dur > SLOW_CALL ? Math.min(SLOW_FACTOR * e.dur, SLOW_WAIT_MAX) : 0);
   return e.startAt + wait;
 }
+// Task P10.SS1.SH1.T116: a machine herdr-core reads again (it was not connected at the last live read) may be the
+// relay of members that the fleet listing still calls unreachable, so the listing is read again now, not at its pace.
+export function machinesBack(before, after) {
+  return Object.keys(after ?? {}).filter((k) => k && after[k]?.ok && before?.[k] && !before[k].ok);
+}
+export function fleetDue() { if (ST.fleet) ST.fleet.fresh = true; }
 // A refresh still marked running long after any call could have ended belonged to a build that went away.
 const REFRESH_LIMIT = 5 * 60000;
 function dropStale(e) { if (e?.p && Date.now() - e.startAt > REFRESH_LIMIT) e.p = null; }
@@ -1561,6 +1571,7 @@ async function fmLiveSync() {
         sync[m] = ms[m] === "connected" ? { machine: m, at: now, ok: true }
           : { machine: m, at: sync[m]?.at ?? null, ok: false, err: ms[m] ? `herdr-core: ${ms[m]}` : "not connected to this computer" };
       }
+      if (machinesBack(FM.sync, sync).length) fleetDue();
       relayedSync(sync, await fleetData().catch(() => null), now);
     } else {
       sync[""] = { machine: null, at: sync[""]?.at ?? null, ok: false, err: err || "hc ls gave no answer" };

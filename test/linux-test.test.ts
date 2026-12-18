@@ -111,8 +111,8 @@ describe("bun run linux:test", () => {
     expect(out).toMatch(
       /fc-ubuntu-x64\s+Ubuntu LTS \(x86_64\)\s+x86_64\s+0\.7\.3 \(23e0acd 2026-12-03\)\s+3001 pass, 12 skip, 0 fail\s+PASS/,
     );
-    expect(out).toContain("linux:test: PASS (all 6 distributions)");
-    expect(f.results()).toContain("linux:test: PASS (all 6 distributions)");
+    expect(out).toContain("linux:test: PASS (all 7 distributions)");
+    expect(f.results()).toContain("linux:test: PASS (all 7 distributions)");
   });
 
   test("names a failing distribution, its failing tests, and one it could not reach or install", async () => {
@@ -137,7 +137,7 @@ describe("bun run linux:test", () => {
     expect(out).toMatch(
       /fc-rocky\s.*install failed \(STOPPED at step 5 \(Agent programs\): Codex did not install\.\).*FAIL/,
     );
-    expect(out).toContain("linux:test: FAIL (3 of 6 distributions failed)");
+    expect(out).toContain("linux:test: FAIL (3 of 7 distributions failed)");
     // No suite where the install did not finish.
     expect(
       f.commands.some(
@@ -187,14 +187,14 @@ describe("bun run linux:test", () => {
       },
     };
     expect(await runLinuxTest({ only: [], desktops: true }, f.deps)).toBe(1);
-    expect(order).toEqual(["start", "check 6"]);
+    expect(order).toEqual(["start", "check 7"]);
     const out = f.lines.join("\n");
     expect(out).toContain(
       "Desktops (Guacamole at http://<the Mac>:8095/guacamole/):",
     );
     expect(out).toMatch(/fc-ubuntu\s+pass\s+desktop up/);
     expect(out).toMatch(/fc-arch\s+FAIL\s+the window shows layout main/);
-    expect(out).toContain("linux:test: FAIL (1 of 6 desktops failed)");
+    expect(out).toContain("linux:test: FAIL (1 of 7 desktops failed)");
   });
 
   test("a Guacamole that does not start fails every desktop; --no-desktops leaves them out", async () => {

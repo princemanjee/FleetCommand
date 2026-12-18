@@ -55,6 +55,7 @@ import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
 import { runGitHidden } from "./git-run.ts";
 import { asRecorded, fromLedger, recordDetail } from "./item-detail.ts";
 import { type BranchHome, branchHome } from "./land-branch.ts";
+import { deleteLandedBranch } from "./land-branch-delete.ts";
 import { landingPush } from "./land-push.ts";
 import type { SectorRun } from "./land-sectors.ts";
 import {
@@ -76,7 +77,12 @@ import { processAlive } from "./proc.ts";
 import { publicPushProblem } from "./repo-visibility.ts";
 import { localSectorName } from "./sector-names.ts";
 import { selfCommand } from "./self-command.ts";
-import { MainMovedError, type MergeResult, takeOrigin } from "./ship-merge.ts";
+import {
+  MainMovedError,
+  type MergeResult,
+  TASK_BRANCH_PREFIX,
+  takeOrigin,
+} from "./ship-merge.ts";
 import { type KeptReport, lastStatus, taskHistory } from "./teardown.ts";
 import type { WakeEntry } from "./wake-queue.ts";
 
@@ -495,7 +501,7 @@ async function defaultMerge(root: string, task: string): Promise<MergeResult> {
   return mergeTask(root, task, {});
 }
 
-const realRun: NonNullable<LandDeps["run"]> = (cmd, args, o) =>
+export const realRun: NonNullable<LandDeps["run"]> = (cmd, args, o) =>
   new Promise((done) => {
     let output = "";
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -985,6 +991,21 @@ async function landOne(
           return { kind: "stuck", step: "push", reason: m };
         }
         await done("push", `pushed ${branch} to origin`);
+        // T125: the task's own branch leaves origin once it is in the default branch. Its trouble is a warning.
+        if (!has("branch-delete")) {
+          try {
+            const line = await deleteLandedBranch(
+              root,
+              `${TASK_BRANCH_PREFIX}${task}`,
+              branch,
+              run,
+            );
+            await done("branch-delete", line);
+          } catch (e) {
+            warnings.push(`branch-delete: ${problem(e)}`);
+            await done("branch-delete", `left as it is: ${problem(e)}`);
+          }
+        }
       }
     }
   }

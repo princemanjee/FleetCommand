@@ -20,6 +20,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
+import { realThrowawayReason, type Platform } from "./install-scope.ts";
 import pcInstaller from "../scripts/install.ps1" with { type: "text" };
 // The installers travel inside fleetctl, so the copy sent is the one this fleetctl was built with.
 import macInstaller from "../scripts/install.sh" with { type: "text" };
@@ -315,6 +316,20 @@ export async function runSectorAdd(
   if (targets.length !== 1 || target === undefined || target === "") {
     o.err(SECTOR_ADD_USAGE);
     return 1;
+  }
+  // T125: the installer runs on the other machine and rebuilds its live fleetctl; a proof or throwaway
+  // home must never reach a real machine. A stand-in ssh runner (tests) reaches none, so it passes.
+  if (o.ssh === undefined) {
+    const reason = realThrowawayReason(
+      process.platform as Platform,
+      o.env ?? process.env,
+    );
+    if (reason !== undefined) {
+      o.err(
+        `fleetctl sector add: throwaway_home: refused, ${reason}. Adding a machine runs the installer on it and rebuilds its live fleetctl, which a proof or throwaway home must not do. Nothing was installed. Run it from the account's own fleet home.`,
+      );
+      return 1;
+    }
   }
   const ssh = o.ssh ?? runSsh;
   const fail = (kind: string, message: string): number => {

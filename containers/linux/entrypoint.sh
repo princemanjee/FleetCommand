@@ -66,6 +66,11 @@ su -s /bin/sh fleet -c "PATH=$FLEET_PATH; export PATH; exec /usr/local/bin/hc se
 su -s /bin/sh fleet -c "PATH=$FLEET_PATH; export PATH; mkdir -p ~/.local/state/fleetcommand \
   && exec /usr/local/bin/fleet-install --watch ${FLEET_CATCHUP_EVERY:-300} >>~/.local/state/fleetcommand/install.log 2>&1" &
 
+# What one image starts besides, as root (fc-kali's kali-start.sh: PostgreSQL and Metasploit's database).
+if [ -x /usr/local/bin/fleet-start-extra ]; then
+  /usr/local/bin/fleet-start-extra || echo "PROBLEM: fleet-start-extra failed"
+fi
+
 # The desktop (fleet-desktop): Xfce on Xvnc, VNC port 5900 on the containers' own Docker network
 # only, with the FleetCommand window kept open in it; Guacamole on the Mac serves it to the owner.
 # FLEET_DESKTOP=off leaves it out.
