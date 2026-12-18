@@ -47,6 +47,8 @@ export interface DispatchCommandOptions {
   local?: DispatchDeps["local"];
   /** Test hooks for the Berth sandbox: the fleet home read and the boundary. */
   sandbox?: DispatchDeps["sandbox"];
+  /** Test hooks for the disk guard preflight: fleet home, floor or free-space reader. */
+  disk?: DispatchDeps["disk"];
   /** Merges the project's plan with the plan home's first (task P10.SS1.SH1.T97); tests pass a stand-in. */
   homePull?: (root: string) => Promise<HomePullResult>;
   /** Test hook: override the owner's skills library folder(s). */
@@ -212,6 +214,7 @@ export async function runDispatchCommand(
         ...(o.local === undefined ? {} : { local: o.local }),
         ...(o.sandbox === undefined ? {} : { sandbox: o.sandbox }),
         ...(o.skillsDir === undefined ? {} : { skillsDir: o.skillsDir }),
+        ...(o.disk === undefined ? {} : { disk: o.disk }),
       },
     );
     for (const w of r.warnings) o.err(`fleetctl dispatch: ${w}`);
