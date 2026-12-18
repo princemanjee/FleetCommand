@@ -48,6 +48,7 @@ import { runFighterCommand } from "./fighter-cli.ts";
 import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
 import { runSyncCommand } from "./fleet-sync.ts";
 import { startSpread } from "./fleet-upgrade.ts";
+import { runFleetDoctor } from "./fleet-versions.ts";
 import { runWaitCommand } from "./fleet-wait.ts";
 import { extractFleetFlag, runFleetCommand, runInFleet } from "./fleets.ts";
 import { runPrCommand } from "./forge.ts";
@@ -66,6 +67,7 @@ import { makeIconHooks, runIconCommand } from "./insignia-cli.ts";
 import { herdrHomeDir, runInstallCommand } from "./install.ts";
 import { realThrowawayReason } from "./install-scope.ts";
 import { runLandCommand } from "./land-cli.ts";
+import { runLessonCommand } from "./lesson-cli.ts";
 import { LedgerError } from "./ledger.ts";
 import { runMailboxCommand } from "./mailbox.ts";
 import { runMarksCommand } from "./mailbox-marks.ts";
@@ -100,7 +102,12 @@ import {
   runWithSecrets,
 } from "./secret-run.ts";
 import { runSecretCli } from "./secret-sync.ts";
-import { hereMachine, runExecCommand, runSectorCommand } from "./sector.ts";
+import {
+  hereMachine,
+  runExecCommand,
+  runSectorCommand,
+  withClient,
+} from "./sector.ts";
 import { selfCommand } from "./self-command.ts";
 import { runServicesCommand } from "./services-cli.ts";
 import { runShipCommand } from "./ship-cli.ts";
@@ -149,7 +156,7 @@ export const HELP_LINES: readonly string[] = [
   "Frozen: (dev runs from a source checkout only)",
   "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, colors,",
   "  consolidate, decide, decommission, dev, doctor, events, exec, fighter, fleet, gate, git, guard, hc, hold,",
-  "  hp, hq, icon, import, install, land, lint, mailbox, memory, migrate, orchestrator, owner, plan, pr,",
+  "  hp, hq, icon, import, install, land, lesson, lint, mailbox, memory, migrate, orchestrator, owner, plan, pr,",
   "  recall, reject, remember, route, run, sandbox, say, screen, search, secret, sector, services, signin, source,",
   "  spend, stats, supervisor, sync, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch",
 ];
@@ -298,6 +305,13 @@ export function main(
     return runRemoteSnapshotCommand(fleetFlag.fleet, fleetFlag.rest.slice(2), {
       out,
       err,
+    });
+  // `doctor --fleet all` (task P17.SS3.SH1.T1): the agent program versions on every Sector, not one fleet's doctor.
+  if (fleetFlag.fleet === "all" && fleetFlag.rest[0] === "doctor")
+    return runFleetDoctor(fleetFlag.rest.slice(1), {
+      out,
+      err,
+      withCore: (fn) => withClient({ out, err }, false, fn, "doctor"),
     });
   if (fleetFlag.fleet !== undefined)
     return runInFleet(fleetFlag.fleet, fleetFlag.rest, {
@@ -733,6 +747,8 @@ export function main(
     );
   if (args[0] === "memory")
     return runMemoryCommand(args.slice(1), { out, err });
+  if (args[0] === "lesson")
+    return runLessonCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "fleet") return runFleetCommand(args.slice(1), { out, err });
   if (args[0] === "consolidate")
     return runConsolidateCommand(args.slice(1), { out, err });
