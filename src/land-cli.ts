@@ -3,6 +3,7 @@
 //   land run [--root DIR]               run the queue now (catch-up workers that reported done land)
 //   land retry <task> [--root DIR]      put a stuck Task back on the queue and run it
 //   land cancel <task> [--root DIR]     drop a Task's entry from the queue (bug B36)
+//   land clean-branches [--dry-run] [--root DIR]   delete task branches on origin that are merged into main (T125)
 //   land setup [--dry-run] [--machine SECTOR]
 //                                       write `land = { auto = true, machine = "..." }` into every
 //                                       registered spacedock's charter that has no land setting yet,
@@ -29,10 +30,12 @@ import {
   landStatus,
   localLandSector,
   overdueLandings,
+  realRun,
   runLandQueue,
   type Waiting,
   waitingLine,
 } from "./land.ts";
+import { cleanMergedBranches } from "./land-branch-delete.ts";
 import { findRepoRoot } from "./plan-store.ts";
 import { isSectorName, pairedSectors } from "./sector-names.ts";
 
@@ -40,7 +43,8 @@ export const LAND_USAGE = `Usage: fleetctl land status [--root DIR] [--json]
        fleetctl land run [--root DIR]
        fleetctl land retry <task> [--root DIR]
        fleetctl land cancel <task> [--root DIR]
-       fleetctl land setup [--dry-run] [--machine SECTOR]`;
+       fleetctl land setup [--dry-run] [--machine SECTOR]
+       fleetctl land clean-branches [--dry-run] [--root DIR]`;
 
 export interface LandCommandOptions {
   out: (line: string) => void;
@@ -414,6 +418,19 @@ export async function runLandCommand(
         `dropped ${task} from the landing queue (it was ${e.state}${e.steps.length > 0 ? `, done: ${e.steps.join(", ")}` : ""}); nothing was undone`,
       );
       return 0;
+    }
+    if (verb === "clean-branches" && p.positional.length === 0) {
+      const root = findRepoRoot(p.root ?? ".", { home: o.home });
+      const base = defaultBase(root);
+      const r = await cleanMergedBranches(root, base, lo.run ?? realRun, {
+        dryRun: p.dryRun,
+      });
+      o.out(
+        `${p.dryRun ? "would delete" : "deleted"} ${r.deleted.length} merged task branch(es) on origin; kept ${r.kept}`,
+      );
+      for (const b of r.deleted) o.out(`  ${b}`);
+      for (const m of r.problems) o.err(`clean-branches: ${m}`);
+      return r.problems.length > 0 ? 1 : 0;
     }
     if (verb === "setup" && p.positional.length === 0) {
       const local = localLandSector({ sector: lo.sector, home: o.home });
