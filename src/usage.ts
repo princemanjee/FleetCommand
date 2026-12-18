@@ -186,6 +186,8 @@ export interface UsageOptions extends LogOptions {
   repo?: string;
   /** Only sessions that ran in this folder or inside it. */
   under?: string;
+  /** T124: leave out sessions that ran in or under this folder (the fleet home, where the First Mate supervises). */
+  exclude?: string;
 }
 
 export function buildUsage(o: UsageOptions): UsageReport {
@@ -193,7 +195,8 @@ export function buildUsage(o: UsageOptions): UsageReport {
   checkRealDate(o.day);
   const read = readSessionUsage(o);
   const inScope = (cwd: string): boolean =>
-    o.under === undefined || isUnder(cwd, o.under, o.platform);
+    (o.under === undefined || isUnder(cwd, o.under, o.platform)) &&
+    (o.exclude === undefined || !isUnder(cwd, o.exclude, o.platform));
   const rows = read.rows.filter(
     (r) =>
       inScope(r.cwd) &&
