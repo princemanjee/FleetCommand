@@ -549,6 +549,9 @@ export const SECRET_USAGE = [
   "       fleetctl secret sync [--json]  (reconcile the store with every connected machine now)",
   "       fleetctl secret pull <name> [--from <machine>]  (fetch a missing value from a machine that has it)",
   "       fleetctl secret merge --json  (what another machine's sync runs here; reads a store on standard input)",
+  "       fleetctl secret request <name> [--env <VAR>]  (from a Berth: ask the owner for a secret; they answer on a FleetView card)",
+  "       fleetctl secret requests [--json]",
+  "       fleetctl secret answer <id> <--use <stored name>|--value-file <path>|->",
 ];
 
 export interface SecretCommandOptions {
@@ -565,6 +568,8 @@ export interface SecretCommandOptions {
   fleetHome?: string;
   /** The clock, in ms; tests pass their own. */
   now?: () => number;
+  /** The folder `secret request` runs from (default: the process's). */
+  cwd?: string;
 }
 
 async function readProcessStdin(): Promise<string> {

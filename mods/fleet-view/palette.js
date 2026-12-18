@@ -121,6 +121,14 @@ export function runCommand(c) {
   // Tokens & Access without the pointer, so a check can drive the real window (task P10.SS1.SH1.T66).
   const sm = /^secret-(show|copy|hide|edit)[:=](.+)$/.exec(String(c));
   if (sm) { setShared("mp.view", { kind: "secrets" }); showCenter("mp-view"); setShared("mp.secretCmd", { op: sm[1], name: sm[2].trim(), at: Date.now() }); return; }
+  // "secret-request-enter:<name>" opens the form that answers the open secret request for <name>, as the card's
+  // "Enter a value…" button does, so a check can drive the real window (task P18.SS5.SH1.T1).
+  const sr = /^secret-request-enter[:=](.+)$/.exec(String(c));
+  if (sr) {
+    setShared("mp.view", { kind: "secrets" }); showCenter("mp-view");
+    import("./secretrequests.js").then(async (m) => { const r = (await m.loadSecretRequests()).find((x) => x.name === sr[1].trim()); if (r) openForm("secret-answer", { request: r }); else toast("No open request", sr[1].trim(), "warning"); });
+    return;
+  }
   // "map-zoom:<percent>" sets the agent map's zoom (60-260 %, the wheel's and the +/- buttons' range); the page is not changed.
   const mz = /^map-zoom:(\d+(?:\.\d+)?)$/.exec(String(c));
   if (mz) { setShared("mp.mapZoomReq", { zoom: Number(mz[1]) / 100, at: Date.now() }); return; }

@@ -190,6 +190,24 @@
       "note": "the daily summary, composed from the plan, the ledger and the session logs; fleetctl prints it and sends no mailbox message"
     },
     {
+      "hp": "secret answer",
+      "args": "<id>",
+      "hpOutput": "text: ok",
+      "fleetctl": "fleetctl secret answer <id> <--use <stored name>|--value-file <path>>",
+      "output": "text: answered <name>: <VAR> written to <the copy's .env>",
+      "status": "implemented",
+      "note": "the owner's answer to an agent's secret request; the value is written to that agent's git-ignored .env and never printed"
+    },
+    {
+      "hp": "secret requests",
+      "args": "",
+      "hpOutput": "json: the open and answered requests",
+      "fleetctl": "fleetctl secret requests [--json]",
+      "output": "json: one record per request (id, name, env, task, state)",
+      "status": "implemented",
+      "note": "the requests agents made with fleetctl secret request; holds names only, never a value"
+    },
+    {
       "hp": "secret rm",
       "args": "<name>",
       "hpOutput": "text: ok",
