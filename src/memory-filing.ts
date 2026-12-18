@@ -344,3 +344,34 @@ export function reportFiler(
     });
   };
 }
+
+/**
+ * File a command-guard refusal (`guard.refused`) as a Captain's Log entry under the Task's
+ * place. Skipped when this fleet has no Memory Alpha hub; the caller turns an error into nothing.
+ */
+export async function fileGuardRefusal(
+  root: string,
+  info: {
+    task: string;
+    id: string;
+    rule: string;
+    reason: string;
+    command: string;
+  },
+  o: FilingOptions & { plan?: Plan } = {},
+): Promise<FilingResult> {
+  if (!hasHub(o)) return "skipped";
+  const sd = spacedockNameOf(root, o);
+  const entry = reportEntry(
+    placeFor(sd, o.plan ?? readPlan(root, { home: o.home }), info.task),
+    info.task,
+    [
+      `guard.refused: ${info.rule}: ${info.reason}`,
+      `command: ${info.command.slice(0, 300)}`,
+    ],
+    new Date().toISOString().slice(0, 10),
+    `Command guard refused a command in ${info.task}`,
+  );
+  entry.key = `guard:${info.task}:${info.id || Date.now()}`;
+  return (await fileEntry(entry, o)) ? "filed" : "already";
+}

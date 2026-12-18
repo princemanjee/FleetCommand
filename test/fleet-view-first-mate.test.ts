@@ -563,6 +563,8 @@ describe("fleet-view: talk to the First Mate from any screen", () => {
         draft: "",
         scroll: { scroll_to_item: () => {} },
         visible: () => [],
+        // Keeping the line in the ledger (task P10.SS1.SH1.T132) is test/fleet-view-t132-first-mate-kept.test.ts's to check.
+        keepFirstMateLine: () => {},
       };
       let done: Promise<unknown> = Promise.resolve();
       const cx = {
@@ -680,6 +682,8 @@ describe("fleet-view: talk to the First Mate from any screen", () => {
         draft: input,
         scroll: { scroll_to_item: () => {} },
         visible: () => [],
+        // Keeping the line in the ledger (task P10.SS1.SH1.T132) is test/fleet-view-t132-first-mate-kept.test.ts's to check.
+        keepFirstMateLine: () => {},
       };
       let done: Promise<unknown> = Promise.resolve();
       const cx = {

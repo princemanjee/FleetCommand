@@ -100,6 +100,7 @@ describe("install ui puts FleetView on screen", () => {
           members: async () => [
             { name: "sector rog", ok: false, line: "sector rog: different" },
           ],
+          strayCpu: async () => [],
         },
         [],
       );
