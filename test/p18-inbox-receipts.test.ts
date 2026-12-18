@@ -226,3 +226,35 @@ describe("inbox receipts", () => {
     expect(rows[1].deliveredAt).toBeNull();
   });
 });
+
+describe("FleetView shows each message's state", () => {
+  test("the message-state call asks for the JSON list and the lines name each state", async () => {
+    const modelFile = join(
+      import.meta.dir,
+      "..",
+      "mods",
+      "fleet-view",
+      "planmodel.js",
+    );
+    const m = (await import(modelFile)) as {
+      inboxListCall: (
+        t: string,
+        r?: string,
+      ) => [string[], Record<string, unknown>];
+      messageStateLines: (rows: unknown) => string[];
+    };
+    expect(m.inboxListCall("T1", "/r")).toEqual([
+      ["inbox", "list", "T1"],
+      { all: true, json: true, root: "/r" },
+    ]);
+    const lines = m.messageStateLines([
+      { num: 1, state: "completed", line: "one", handled: true },
+      { num: 2, state: "delivered", line: "two", handled: false },
+      { num: 3, state: "accepted", line: "three", handled: false },
+    ]);
+    expect(lines[0]).toBe("0001 completed: one (read)");
+    expect(lines[1]).toBe("0002 delivered: two");
+    expect(lines[2]).toContain("0003 accepted");
+    expect(m.messageStateLines(null)).toEqual([]);
+  });
+});
