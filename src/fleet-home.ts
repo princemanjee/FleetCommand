@@ -226,6 +226,12 @@ export interface FleetSettings {
    */
   berth_sandbox?: "on" | "off";
   /**
+   * The command guard in every Berth (task P17.SS1.SH1.T1; src/command-guard-hook.ts). Unset
+   * or `on` (the default): a hook refuses commands that wipe a disk, delete the root or a home
+   * folder or a hosted repository, and fork bombs. Only the owner turns it `off`.
+   */
+  command_guard?: "on" | "off";
+  /**
    * This machine's Sector name: the name the other machines' herdr-core gives it (ADR 0003;
    * src/sector-names.ts). Unset: `windows` or `macos` on those systems, else `name`, else the host name.
    */
@@ -327,6 +333,9 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       ...(typeof parsed.failure_log === "string" &&
       parsed.failure_log.trim() !== ""
         ? { failure_log: parsed.failure_log }
+        : {}),
+      ...(parsed.command_guard === "on" || parsed.command_guard === "off"
+        ? { command_guard: parsed.command_guard }
         : {}),
       ...(parsed.berth_sandbox === "on" || parsed.berth_sandbox === "off"
         ? { berth_sandbox: parsed.berth_sandbox }

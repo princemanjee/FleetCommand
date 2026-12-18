@@ -119,6 +119,32 @@ The check is `bun test test/sector-add.test.ts`. It drives `runSectorCommand(["a
 
 A real Linux `sector add` is tried on the Mac only, in a throwaway container, never in the six that `bun run linux:containers` keeps: a plain `ubuntu:26.04` with `openssh-server` and `sudo`, a user with a `NOPASSWD` sudoers line and the Mac's public keys, a `git bundle create fc.bundle <branch> HEAD` mounted at `/in`, `SetEnv FLEET_INSTALL_REPO_URL=/in/fc.bundle` in its `sshd_config` (the repository is private, and nothing signs in inside a container), and port 22 published on 2230. Then `fleetctl sector add tester@127.0.0.1:2230 --name fc-try-sector-add`. Bundle a branch, not a bare `HEAD`: a clone of a bare `HEAD` is left detached, and the installer's repeat run then refuses to pull it. On 2026-12-03 this passed (arm64): Linux was detected, every installer step ran, `fleetctl sector ls` showed the new machine `connected`, `fleetctl exec --on fc-try-sector-add -- uname -a` answered, and a second run skipped every step and reported `repaired and reconnected` with one entry. Remove it afterwards: `hc machine rm fc-try-sector-add`, the container and image, and `ssh-keygen -R "[127.0.0.1]:2230"`.
 
+## The command guard (task P17.SS1.SH1.T1; ADR 0007)
+
+The guard is an accident net: it stops the commands an unattended agent gets wrong and that wreck a machine. It is not a sandbox (that is the sandbox above), and an agent set on getting round it can. The rules are one pure function, `checkCommand(command, shell)` in `src/command-guard.ts`, with POSIX, PowerShell and cmd rule sets. `any`, which the hook uses, applies all three, because an agent on Windows runs `cmd /c` from Git Bash and `rm -rf` from PowerShell. A command is split at `; & | ( )` and new lines, wrappers (`sudo`, `env`, `VAR=x`) are looked through, and the text inside `bash -c`, `powershell -Command` (and `-EncodedCommand`), `cmd /c`, `eval`, `iex` and `$( )` is checked again.
+
+What it refuses:
+
+| Rule | Refused |
+| --- | --- |
+| `delete-protected-folder` | `rm -r`, `Remove-Item -Recurse`, `rd /s` and `del /s` (and `find -delete`, `chmod -R`, `chown -R`) on `/`, a drive root, `~`, `$HOME`, `$env:USERPROFILE`, `%USERPROFILE%`, `/home/<user>`, `/Users/<user>`, `C:\Users\<user>` and the system folders (`/etc`, `/usr`, `C:\Windows`, `C:\Program Files`) |
+| `wipe-disk`, `format-disk` | `dd of=/dev/sdX` (and nvme, disk, mmcblk), `> /dev/sdX`, `mkfs`, `wipefs`, `shred /dev/...`, `diskutil erase...`, `Format-Volume`, `Clear-Disk`, `Initialize-Disk`, `Remove-Partition`, `diskpart`, `format D:`, `cipher /w` |
+| `delete-hosted-repo` | `gh repo delete`, `glab repo delete`, and a DELETE call to `repos/<owner>/<repo>` through `gh api`, `curl` or `Invoke-RestMethod` |
+| `fork-bomb` | `:(){ :|:& };:` and its renamed forms, `%0|%0`, `fork while fork`, a PowerShell loop that starts shells |
+| `guard-off` | an agent running `fleetctl guard off` |
+
+Ordinary commands (`git`, `bun`, `rm` of a file in the isolated copy, `rm -rf node_modules`, `rm -rf ~/projects/app/build`) run as before. Quoted text such as `echo "rm -rf /"` is data and is not refused.
+
+The hook is `fleetctl guard hook --repo <repo> --task <id> --harness claude-code|codex`. It reads the harness's JSON from standard input. On a refusal it exits 2 (both harnesses stop the command on exit 2) with a message that says not to retry and to run `fleetctl report blocked ... --key guard-refused`. It appends `guard.refused { task, harness, tool, rule, reason, command }` to the project's ledger and files it to Memory Alpha as a Captain's Log entry (best effort; skipped when the fleet has no hub). It fails open: input it cannot read, a tool with no command, or a ledger it cannot write never stops a command the rules allow.
+
+`fleetctl dispatch` writes the hook into the agent's isolated copy before the harness starts, beside any hooks already in the file (a second dispatch replaces it and never doubles it), and adds the two file names to the repository's exclude file so a commit never takes them. A failure to write it is a dispatch warning. Dispatch also sets `FLEET_COMMANDER_TASK` in the agent's environment.
+
+The off switch is the owner's alone. `fleetctl guard [on|off] [--json]` shows or sets `command_guard` in the fleet home's `settings.json` (unset means on). `fleetctl guard off` refuses when `FLEET_COMMANDER_TASK` is set, so an agent cannot turn it off, and the rules refuse an agent's own `fleetctl guard off`. `fleetctl guard check [--shell posix|powershell|cmd|any] <command...>` answers for one command (exit 2 when refused).
+
+Codex asks to review a hook file it has not seen, and the adapter answers "Continue without trusting" (`src/adapters.ts`), so Codex does not run the guard's hook until that prompt is settled. The file is written; whether the adapter should trust it is open and is reported with this task.
+
+The check is `bun test test/command-guard.test.ts`: a table of blocked and allowed commands for each shell, the hook, the ledger record, the setting and the install.
+
 ## Manuals site
 
 The manuals live in `docs/manuals/<slug>/README.md`, listed in `docs/manuals/README.md`. `bun run docs:site` (`scripts/docs-site.ts`) builds them into one static site in `docs/manuals/site/` (ignored by git) that works from `file://` with no network: full-text search over every manual (the index is `search-index.js`), one combined index of terms built from each manual's `## Index` list, a table of contents for each manual, Mermaid diagrams drawn by a local copy of mermaid, and a Mac / PC filter over the `On a Mac` and `On Windows (PC)` sections. It exits 1 with a `PROBLEM:` line for a link to a missing heading, a missing picture, or a manual with no contents or index. The check is `bun test test/docs-site.test.ts`, which also checks the real manuals.
