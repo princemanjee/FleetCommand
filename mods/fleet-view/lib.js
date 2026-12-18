@@ -841,6 +841,32 @@ export function hereFleetName(f = ST.fleet?.val) {
 }
 /** A fleet's name on screen: the same on every machine ("local" becomes this machine's own name). */
 export const fleetLabel = (fleet, f = ST.fleet?.val) => (isLocalFleet(fleet) ? hereFleetName(f) ?? "This fleet" : String(fleet));
+/**
+ * Task P10.SS1.SH1.T131: why a member of the fleet is degraded, or null. `fleet ls` marks a member degraded when it is
+ * reached but behind the fleet's newest release (its upgrade has not finished or failed, with the reason), when its
+ * machine is connected but its fleetctl does not answer, or when it has a protocol break. A degraded member stays in
+ * the fleet and is never shown offline: Offline is only a machine that cannot be reached at all.
+ */
+export function fleetDegraded(fleet, f = ST.fleet?.val) {
+  const n = isLocalFleet(fleet) ? "local" : String(fleet);
+  const here = hereFleetName(f);
+  for (const x of [...arr(f?.fleets?.fleets), ...arr(f?.fleets?.unreachable)]) {
+    if (!x?.name || typeof x.degraded !== "string" || !x.degraded) continue;
+    if (x.name === n || (x.local && here && n === here)) return x.degraded;
+  }
+  return null;
+}
+/** Every degraded member of the fleet, in the one order: [{ name, label, degraded }]. */
+export function degradedFleets(f = ST.fleet?.val) {
+  const out = [];
+  for (const x of [...arr(f?.fleets?.fleets), ...arr(f?.fleets?.unreachable)]) {
+    if (!x?.name || typeof x.degraded !== "string" || !x.degraded || out.some((o) => o.name === x.name)) continue;
+    out.push({ name: x.local ? "local" : String(x.name), label: fleetLabel(x.local ? "local" : x.name, f), degraded: x.degraded });
+  }
+  return out.sort((a, b) => fleetOrder(a.name, b.name, f));
+}
+/** A machine row's degraded reason (this machine's row is the `local` fleet). */
+export const machineDegraded = (m, f = ST.fleet?.val) => (m ? fleetDegraded(typeof m === "string" ? m : m.here || m.local ? "local" : m.name, f) : null);
 /** Whether a fleet is a hosted test container (reached through another machine, or on a loopback address). */
 export function hostedFleet(fleet, f = ST.fleet?.val) {
   if (isLocalFleet(fleet)) return false;
@@ -1199,10 +1225,11 @@ export async function loadMachines() {
 // the PC 3. Each is a row too, online when its relay reaches it.
 export function relayedMachines(listing, have = []) {
   const names = new Set(arr(have).map((m) => m?.name));
-  const row = (name, via, ok, why) => coreRow({ name, via, state: ok ? "connected" : "unreachable", desc: `Reached through ${via}${ok ? "" : ` · ${why}`}` });
+  const row = (name, via, ok, why, degraded) => coreRow({ name, via, state: ok ? "connected" : "unreachable", desc: `Reached through ${via}${degraded ? ` · Degraded: ${degraded}` : ok ? "" : ` · ${why}`}`, ...(degraded ? { degraded } : {}) });
   const out = [];
-  for (const f of arr(listing?.fleets)) if (f?.via && f.name && !names.has(f.name)) { names.add(f.name); out.push(row(f.name, f.via, f.reachable !== false, "")); }
-  for (const u of arr(listing?.unreachable)) if (u?.via && u.name && !names.has(u.name)) { names.add(u.name); out.push(row(u.name, u.via, false, u.reason ?? "not reachable")); }
+  for (const f of arr(listing?.fleets)) if (f?.via && f.name && !names.has(f.name)) { names.add(f.name); out.push(row(f.name, f.via, f.reachable !== false, "", f.degraded)); }
+  // A member whose machine answers but whose fleetctl does not (T131) is degraded and reached, not offline.
+  for (const u of arr(listing?.unreachable)) if (u?.via && u.name && !names.has(u.name)) { names.add(u.name); out.push(row(u.name, u.via, Boolean(u.degraded), u.reason ?? "not reachable", u.degraded)); }
   return out;
 }
 // Herdr's own machines that Fleet-View has no entry for, shaped like machine rows.
@@ -1597,6 +1624,8 @@ export function relayedSync(sync, f, now = Date.now()) {
 // the machine now (its live-sync row). Only a machine Herdr does not know falls back to the stats probe.
 export function machineOnline(m, stats) {
   const name = typeof m === "string" ? m : m?.name;
+  // A degraded member is reached (T131): it is never counted offline.
+  if (machineDegraded(m)) return true;
   const sync = FM.sync ?? {};
   if (m?.local && sync[""]) return sync[""].ok;
   if (sync[name]) return sync[name].ok;
@@ -2238,7 +2267,8 @@ export function parseFleetListing(json, here = null) {
   const raw = Array.isArray(json?.fleets) ? json.fleets : [];
   const unreachable = [];
   const note = (name, reason) => { if (!unreachable.some((u) => u.name === name)) unreachable.push({ name, reason: String(reason ?? "").trim() || "no reason given" }); };
-  for (const u of Array.isArray(json?.unreachable) ? json.unreachable : []) if (u && typeof u === "object" && u.name) note(String(u.name), u.reason);
+  // A member whose machine is connected but whose fleetctl does not answer is degraded, not unreachable (T131).
+  for (const u of Array.isArray(json?.unreachable) ? json.unreachable : []) if (u && typeof u === "object" && u.name && !u.degraded) note(String(u.name), u.reason);
   const out = [];
   let hasLocal = false;
   const mine = here ? String(here) : "";
@@ -2247,6 +2277,7 @@ export function parseFleetListing(json, here = null) {
     const local = Boolean(f.local || f.name === "local");
     if (local) hasLocal = true;
     if (!local && f.reachable === false) { note(String(f.name), f.reason ?? f.error); continue; }
+    // Fleets of every release are read and commanded (T131); only a protocol break is left out (shown degraded).
     if (!local && f.compatible === false) continue;
     const displayName = local && mine ? mine : String(f.name);
     out.push({
@@ -2258,6 +2289,7 @@ export function parseFleetListing(json, here = null) {
       version: f.version ?? null,
       reachable: true,
       compatible: f.compatible !== false,
+      ...(typeof f.degraded === "string" && f.degraded ? { degraded: f.degraded } : {}),
     });
   }
   if (!hasLocal) {
@@ -3635,7 +3667,9 @@ export function toast(title, body, level = "info", opts = {}) {
   notify({ title, body, level, timeout: TOAST_MS, ...(action ? { action } : {}) });
   return true;
 }
-export function vmHealth(st) {
+export function vmHealth(st, m = null) {
+  // Task P10.SS1.SH1.T131: a degraded member (an upgrade that failed or has not finished) is Degraded, never Offline.
+  if (m && machineDegraded(m)) return ["Degraded", WARN];
   if (!st) return ["Checking", "#9aa3ad"];
   if (!st.ok) return ["Offline", BAD];
   if (st.cpu > 90 || st.ram > 92 || st.disk > 92) return ["Degraded", WARN];
