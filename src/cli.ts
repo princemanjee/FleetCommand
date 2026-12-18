@@ -65,6 +65,7 @@ import { makeIconHooks, runIconCommand } from "./insignia-cli.ts";
 import { herdrHomeDir, runInstallCommand } from "./install.ts";
 import { realThrowawayReason } from "./install-scope.ts";
 import { runLandCommand } from "./land-cli.ts";
+import { runLessonCommand } from "./lesson-cli.ts";
 import { LedgerError } from "./ledger.ts";
 import { runMailboxCommand } from "./mailbox.ts";
 import { runMarksCommand } from "./mailbox-marks.ts";
@@ -148,7 +149,7 @@ export const HELP_LINES: readonly string[] = [
   "Frozen: (dev runs from a source checkout only)",
   "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, colors,",
   "  consolidate, decide, decommission, dev, doctor, events, exec, fighter, fleet, gate, git, hc, hold,",
-  "  hp, hq, icon, import, install, land, lint, mailbox, memory, migrate, orchestrator, owner, plan, pr,",
+  "  hp, hq, icon, import, install, land, lesson, lint, mailbox, memory, migrate, orchestrator, owner, plan, pr,",
   "  recall, reject, remember, route, run, sandbox, say, screen, search, secret, sector, services, signin, source,",
   "  spend, stats, supervisor, sync, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch",
 ];
@@ -732,6 +733,8 @@ export function main(
     );
   if (args[0] === "memory")
     return runMemoryCommand(args.slice(1), { out, err });
+  if (args[0] === "lesson")
+    return runLessonCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "fleet") return runFleetCommand(args.slice(1), { out, err });
   if (args[0] === "consolidate")
     return runConsolidateCommand(args.slice(1), { out, err });
