@@ -662,7 +662,7 @@
 <h3 id="how-decisions-and-holds-work">How Decisions and Holds Work</h3>
 
 <ol>
-  <li><strong>Commander needs a decision:</strong> The Commander runs <code class="language-plaintext highlighter-rouge">fleetctl report needs-decision "&lt;question&gt;" --key &lt;slug&gt;</code> with 2 to 4 <code class="language-plaintext highlighter-rouge">--option</code> / <code class="language-plaintext highlighter-rouge">--reason</code> pairs and <code class="language-plaintext highlighter-rouge">--recommend &lt;number&gt;</code> (plus <code class="language-plaintext highlighter-rouge">--multi</code> when several options may be chosen).</li>
+  <li><strong>Commander needs a decision:</strong> The Commander runs <code class="language-plaintext highlighter-rouge">fleetctl report needs-decision "&lt;question&gt;" --key &lt;slug&gt;</code> with 2 to 4 <code class="language-plaintext highlighter-rouge">--option</code> / <code class="language-plaintext highlighter-rouge">--reason</code> pairs and <code class="language-plaintext highlighter-rouge">--recommend &lt;number&gt;</code> (plus <code class="language-plaintext highlighter-rouge">--multi</code> when several options may be chosen). The report is held as a decision on the Commander’s Task at once, so it is on the Decisions page with nobody running <code class="language-plaintext highlighter-rouge">fleetctl hold</code>. Answering it closes the report’s key; the Commander’s own <code class="language-plaintext highlighter-rouge">fleetctl report resolved --key &lt;slug&gt;</code> closes the decision.</li>
   <li><strong>First Mate checks authority:</strong>
     <ul>
       <li>If the choice is routine and inside Task scope, the First Mate answers it directly and notifies the Commander.</li>
@@ -1040,7 +1040,7 @@ fleetctl hold answer &lt;hold-id&gt; <span class="nt">--option</span> 1 <span cl
 <footer class="lcars-bottom">
   <div class="elbow"></div>
   <div class="bar">
-    <span>FleetCommand 0.10.2</span>
+    <span>FleetCommand 0.10.3</span>
     <span>macOS and Windows</span>
     <a href="/FleetCommand/about.html">About</a>
     <a href="/FleetCommand/creator.html">Creator</a>
