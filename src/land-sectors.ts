@@ -9,6 +9,11 @@
 import { onThisMachine, remoteShell } from "./fleet-sync.ts";
 import { fleetctlOn, remoteProgram } from "./fleets.ts";
 import type { HcClient } from "./herdr/client.ts";
+import {
+  readUpdateRun,
+  sectorOsFromName,
+  updateArgv,
+} from "./land-update-guard.ts";
 import { execOnSector, listSectors } from "./sector.ts";
 import { posixQuote } from "./verify-sectors.ts";
 import {
@@ -95,6 +100,11 @@ export async function runOnOtherMachines(
     env?: Record<string, string | undefined>;
     /** Where this repository is cloned from, for a machine that has no copy of it. */
     cloneUrl?: string;
+    /**
+     * T142: run it as a machine update: only in a checkout on main with nothing uncommitted, else
+     * in the machine's clean copy, else not at all and the machine comes back degraded with why.
+     */
+    guard?: boolean;
   },
 ): Promise<SectorRun[]> {
   const { machines } = await listSectors(client);
@@ -161,7 +171,11 @@ export async function runOnOtherMachines(
         skip(m.name, `no spacedock named ${o.dock} there`);
         continue;
       }
-      const r = await execOnSector(client, remoteShell(os, path, [o.command]), {
+      const argv =
+        o.guard === true
+          ? updateArgv(sectorOsFromName(os), path, o.command)
+          : remoteShell(os, path, [o.command]);
+      const r = await execOnSector(client, argv, {
         on: m.name,
         timeout: REMOTE_TIMEOUT,
       });
@@ -173,7 +187,9 @@ export async function runOnOtherMachines(
               code: 124,
               output: `${output}\ntimed out after ${r.ms} ms`,
             }
-          : { sector: m.name, code: r.code ?? 1, output },
+          : o.guard === true
+            ? readUpdateRun(m.name, r.code ?? 1, output)
+            : { sector: m.name, code: r.code ?? 1, output },
       );
     } catch (e) {
       skip(m.name, e instanceof Error ? e.message : String(e));
