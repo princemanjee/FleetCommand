@@ -82,6 +82,11 @@ import {
 } from "./pr-verify.ts";
 import { processAlive, processEnd } from "./proc.ts";
 import { probeAll, recordProviderHealth } from "./providers.ts";
+import {
+  DEFAULT_QUOTA_SCAN_MS,
+  isCommanderQuotaHeld,
+  quotaContinuePass,
+} from "./quota-continue.ts";
 import { REPORT_KIND } from "./report.ts";
 import { routeCheckPass } from "./route-watch.ts";
 import { replicateLines, replicateSecrets } from "./secret-sync.ts";
@@ -345,6 +350,8 @@ export interface WatchOptions {
   homePull?: (root: string) => Promise<HomePullResult>;
   /** How often held Ships are checked for budget window resets (no model); `null` never. Default 30 s. */
   budgetCheckMs?: number | null;
+  /** How often Claude Code and Antigravity Commander screens are checked for usage-limit holds and resets; `null` never. Default 30 s. */
+  quotaCheckMs?: number | null;
   /** How often moved `fleet/cmd/*` branches are pushed to origin and berths checked for uncommitted work (P8.SS1.SH1.T67); `null` never. Default 5 min. */
   berthPushMs?: number | null;
   /** How long a berth may hold uncommitted changes before its Commander is told to commit. Default 30 min. */
@@ -489,14 +496,45 @@ async function scanScreens(
     session = await connectHc({ timeoutMs: 5000, ...o.connect });
     const client = createHcClient(session);
     await client.hello();
+    const fleetHome = o.fleetHome ?? getFleetHome();
     const woken = await scanStale(client, tracker, wakes, {
       staleMs: o.staleMs ?? DEFAULT_STALE_MS,
       closed: (dock, task) => taskIsDone(dock, task, homeOpt(o)),
       ...homeOpt(o),
+      held: (addr) => isCommanderQuotaHeld(fleetHome, addr) !== undefined,
     });
     if (woken.length > 0) o.log?.(`stale agent(s): ${woken.join(", ")}`);
   } catch (e) {
     o.log?.(`screen scan: ${e instanceof Error ? e.message : String(e)}`);
+  } finally {
+    session?.close();
+  }
+}
+
+/** One quota-continue pass: hold Commanders showing usage-limit text and resume them at reset. */
+async function quotaPass(o: WatchOptions): Promise<void> {
+  if (o.connect === null) return;
+  let session: Awaited<ReturnType<typeof connectHc>> | undefined;
+  try {
+    session = await connectHc({ timeoutMs: 5000, ...o.connect });
+    const client = createHcClient(session);
+    await client.hello();
+    const r = await quotaContinuePass(client, {
+      fleetHome: o.fleetHome,
+      closed: (dock, task) => taskIsDone(dock, task, homeOpt(o)),
+      checkBudgetResets: false,
+      log: o.log,
+    });
+    for (const h of r.held)
+      o.log?.(
+        `quota hold: ${h.task ?? h.terminal} (${h.ship_class}) resets ${h.resets_at}`,
+      );
+    for (const x of r.resumed)
+      o.log?.(
+        `quota resumed: ${x.task ?? x.terminal} (${x.reason}${x.messaged ? "" : ", already messaged"})`,
+      );
+  } catch (e) {
+    o.log?.(`quota check: ${e instanceof Error ? e.message : String(e)}`);
   } finally {
     session?.close();
   }
@@ -656,6 +694,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastMemory = 0;
   let memoryRun: Promise<void> | undefined;
   let lastBudgetCheck = 0;
+  let lastQuotaCheck = 0;
   let lastUnblock = 0;
   let unblocking: Promise<void> | undefined;
   let lastAnswers = 0;
@@ -706,6 +745,14 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
       if (Date.now() - lastScan >= (o.staleScanMs ?? DEFAULT_STALE_SCAN_MS)) {
         lastScan = Date.now();
         await scanScreens(wakes, tracker, o);
+      }
+      // Usage-limit screen detection and resume at reset (task P15.SS4.SH1.T1).
+      if (
+        o.quotaCheckMs !== null &&
+        Date.now() - lastQuotaCheck >= (o.quotaCheckMs ?? DEFAULT_QUOTA_SCAN_MS)
+      ) {
+        lastQuotaCheck = Date.now();
+        await quotaPass(o);
       }
       // An answer the owner gave on the Decisions page, in any project and on any machine, wakes the First Mate
       // like a done report (task P10.SS1.SH1.T129): queued here, delivered just below. Automatic answers do not.
