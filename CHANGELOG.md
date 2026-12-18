@@ -2,11 +2,11 @@
 
 What changed in each FleetCommand release. The newest release comes first.
 
-## 0.9.0 - 2026-12-18
+## 0.10.3 - 2026-12-18
 
 Builds for Windows x64, Windows on ARM, macOS arm64 (Apple silicon), macOS x64 (Intel), Linux x64 and Linux arm64. Each archive holds `fleetctl` and the FleetView package; install steps are in the Installation Guide (`docs/manuals/installation/README.md`).
 
-The number is lower than 0.10.2 on purpose: 0.10.1 and 0.10.2 counted the Mac's own P1 and P2, folded into the plan as P13 and P14, a second time. Counted once, the plan's finished phase epics P1 to P9 give 0.9.0 (decision D27). This release is built from everything in 0.10.2 and after.
+The plan rule gives 0.9.0 now that the duplicates are not counted: 0.10.1 and 0.10.2 counted the Mac's own P1 and P2, folded into the plan as P13 and P14, a second time (decision D27). A release cannot go below the published 0.10.2, since installs and `fleetctl upgrade` would read it as older, so this one follows the published number. It carries everything in 0.10.2 and after.
 
 - The version count leaves out duplicate epics (task P10.SS1.SH1.T127, after T123). P13 and P14 are the Mac's own P1 and P2, renumbered when its plan was folded in on 16 Dec, and `bun run version:plan` counted them as finished phase epics, which gave 0.10.2 and then 0.11.0 where P1 to P9 give 0.9.0. An epic whose description starts "Duplicate of" is now listed under `not counted` and never counted; P13 and P14 are marked so in the live plan, after `plan conflicts --acknowledge joins` and `plan settle` were run on it. Check: `bun test test/version-from-plan.test.ts`.
 - A worker's `needs-decision` report reaches the Decisions page (task P10.SS1.SH1.T121). On 18 Dec twelve such reports from PRMLLMLibrary, each with options and a key, went into the ledger only: `fleetctl hold sync` wrote 0 files, `hold list` said no open holds and the page showed none, so the First Mate held them by hand. Each report with options is now held as a decision on the worker's Task when it is made, with its file in `.fleet-decisions/`, and `hold sync` and `bearings` hold any already in a ledger. A report already held, by hand too, is not held again. Answering the decision closes the report's key, and the worker's own `resolved` closes the decision. On a fresh copy of PRMLLMLibrary's ledger as it was at 10:33Z, `hold sync` held all twelve as P1.SS1.SH1.T13.D1-D12, the ids and options the First Mate gave them by hand. Run again, it held none; on the copy with the hand-held twelve, it also held none. Check: `bun test test/reported-decisions.test.ts`.
