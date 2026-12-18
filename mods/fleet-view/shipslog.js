@@ -194,11 +194,11 @@ export function replyDestination(log, selected, fallbackSd = null) {
   const n = nodeOf(log, selected);
   if (n?.agentId) return { to: n.agentId, sd: n.sd ?? fallbackSd };
   if (n?.rank === "spacedock" && n.sourceKey) {
-    const last = [...entries].reverse().find((e) => e.sourceKey === n.sourceKey && e.to === OWNER && e.from !== OWNER);
+    const last = [...entries].reverse().find((e) => e.kind !== "supervisor" && e.sourceKey === n.sourceKey && e.to === OWNER && e.from !== OWNER);
     return { to: last?.from ?? FIRST_MATE, sd: n.sd ?? fallbackSd };
   }
   if (selected && selected !== OWNER) return { to: selected, sd: n?.sd ?? fallbackSd };
-  const last = [...entries].reverse().find((e) => e.to === OWNER && e.from !== OWNER);
+  const last = [...entries].reverse().find((e) => e.kind !== "supervisor" && e.to === OWNER && e.from !== OWNER);
   if (last) return { to: last.from, sd: last.sd ?? fallbackSd };
   const lastAny = entries.at(-1);
   return { to: FIRST_MATE, sd: lastAny?.sd ?? fallbackSd };
@@ -207,7 +207,7 @@ export function replyDestination(log, selected, fallbackSd = null) {
 // Lines to the owner that the owner has not answered (no later line from the owner to that agent in the same spacedock).
 export function waitingOnOwner(log) {
   const entries = arr(log?.entries);
-  return entries.filter((e, i) => e.to === OWNER && e.from !== OWNER && !entries.slice(i + 1).some((x) => x.from === OWNER && x.to === e.from && sameSource(x, e)));
+  return entries.filter((e, i) => e.kind !== "supervisor" && e.to === OWNER && e.from !== OWNER && !entries.slice(i + 1).some((x) => x.from === OWNER && x.to === e.from && sameSource(x, e)));
 }
 
 // The heading over the conversation column. Says "Everything in the fleet" ONLY when every fleet and every
@@ -492,6 +492,33 @@ function sendReply(cx, input) {
 const RANK_COLOR = { "fleet-admiral": WARN, spacedock: INFO, "first-mate": INFO, captain: INFO, commander: OK, fighter: OK, agent: null };
 const STATE_COLOR = { working: OK, done: OK, blocked: BAD, failed: BAD, "needs-decision": WARN, paused: WARN };
 const KIND_WORD = { say: "says to", report: "reports to", status: "reports to", order: "orders" };
+export const SUPERVISOR_ACTION_WORD = {
+  checked: "checked",
+  nudged: "nudged",
+  retried: "retried",
+  left_for_owner: "left for owner",
+  skipped: "skipped",
+  restart: "restarted",
+  nudge: "nudged",
+  gave_up: "gave up on",
+  stuck: "flagged stuck",
+  limit_hold: "held on limit",
+  lease: "checked claim on",
+};
+const SUPERVISOR_ACTION_COLOR = {
+  checked: INFO,
+  nudged: INFO,
+  retried: WARN,
+  left_for_owner: WARN,
+  skipped: null,
+  restart: WARN,
+  nudge: INFO,
+  gave_up: BAD,
+  stuck: WARN,
+  limit_hold: WARN,
+  lease: INFO,
+};
+export const supervisorActionLabel = (action) => SUPERVISOR_ACTION_WORD[action] ?? "noted";
 
 function spacedockPicker(t) {
   const fleetSel = selectedFleet();
@@ -585,18 +612,28 @@ function treeColumn(t) {
 
 function line(t, e, i, waitingSet, showSource) {
   const mine = e.from === OWNER;
+  const sup = e.kind === "supervisor";
   const waiting = waitingSet.has(entryKey(e));
+  const target = e.to === OWNER ? "you" : e.to;
+  const body = sup ? (e.why || e.text) : e.text;
   return v_flex().id(`mp-sl-l-${i}`).px(16).py(6).gap(2).border_b_1().border_color(t.border)
     .child(h_flex().gap(6).items_center()
       .child(div().text_size(T.text.xs).font_semibold().text_color(mine ? t.accent : t.foreground).child(mine ? "You" : e.from))
-      .child(div().text_size(T.text.xs).text_color(t.dim).child(`${KIND_WORD[e.kind] ?? "to"} ${e.to === OWNER ? "you" : e.to}`))
+      .when(sup, (el) => el
+        .child(div().text_size(T.text.xs).font_medium().text_color(SUPERVISOR_ACTION_COLOR[e.action] ?? t.dim).child(supervisorActionLabel(e.action)))
+        .child(div().text_size(T.text.xs).text_color(t.dim).child(target))
+        .when(e.source === "watcher", (x) => x.child(div().text_size(T.text.xs).text_color(t.dim).child("auto")))
+        .when(Boolean(e.rule), (x) => x.child(div().text_size(T.text.xs).text_color(INFO).child(`rule ${e.rule}`))))
+      .when(!sup, (el) => el
+        .child(div().text_size(T.text.xs).text_color(t.dim).child(`${KIND_WORD[e.kind] ?? "to"} ${target}`)))
       .when(Boolean(e.state), (el) => el.child(div().text_size(T.text.xs).text_color(STATE_COLOR[e.state] ?? t.dim).child(e.state)))
       .when(e.kind === "order" && e.handled, (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child("acknowledged")))
       .when(waiting, (el) => el.child(div().text_size(T.text.xs).text_color(WARN).child("waiting for you")))
       .child(div().flex_1())
       .when(Boolean(showSource && e.spacedock), (el) => el.child(div().flex_none().max_w(220).truncate().text_size(T.text.xs).text_color(t.dim).child(spacedockTitle(e.sd ?? e))))
       .child(relTime(t, `mp-sl-ts-${i}`, e.ts)))
-    .child(div().text_size(T.text.sm).line_height(`${T.lh.base}px`).whitespace_normal().text_color(t.foreground).child(e.text));
+    .child(div().text_size(T.text.sm).line_height(`${T.lh.base}px`).whitespace_normal().text_color(t.foreground).child(body))
+    .when(Boolean(sup && e.sent), (el) => el.child(div().text_size(T.text.xs).line_height(`${T.lh.base}px`).whitespace_normal().text_color(t.muted).child(`Sent: ${e.sent}`)));
 }
 
 function conversationColumn(t, cx, own) {
