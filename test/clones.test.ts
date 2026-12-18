@@ -258,6 +258,40 @@ describe("doctor and upgrade", () => {
     expect(existsSync(join(stray, "dist"))).toBe(false);
   }, 30000);
 
+  // T142: a landing updates a machine from its clean copy when the registered checkout is on the
+  // owner's own branch; FLEETCTL_CLEAN_COPY=1 lets only a copy that is clean on main through.
+  test("scripts/upgrade.ts passes a clean copy on main with FLEETCTL_CLEAN_COPY=1, and nothing else", () => {
+    const area = join(base, "up-clean");
+    const url = `https://example.invalid/owner/${basename(area)}.git`;
+    registered(area, url);
+    const copy = repo(area, url);
+    git(copy, "branch", "-M", "main");
+    const script = join(import.meta.dir, "..", "scripts", "upgrade.ts");
+    const up = (env: Record<string, string>) =>
+      spawnSync(process.execPath, [script], {
+        cwd: copy,
+        encoding: "utf8",
+        env: { ...process.env, FLEET_HOME: fleetHome, ...env },
+      });
+    // Without the permission: refused as a stray.
+    expect(up({ FLEETCTL_CLEAN_COPY: "" }).stderr).toContain("stray clone");
+    // With it, clean on main: past the stray check (this bare copy then has nothing to build).
+    expect(up({ FLEETCTL_CLEAN_COPY: "1" }).stderr).not.toContain(
+      "stray clone",
+    );
+    // With it, but dirty, or on another branch: refused, nothing built.
+    rmSync(join(copy, "dist"), { recursive: true, force: true });
+    writeFileSync(join(copy, "a.txt"), "the owner's work\n");
+    const dirty = up({ FLEETCTL_CLEAN_COPY: "1" });
+    expect(dirty.status).toBe(1);
+    expect(dirty.stderr).toContain("stray clone");
+    git(copy, "checkout", "-q", "--", "a.txt");
+    git(copy, "checkout", "-q", "-b", "feat/x");
+    const branch = up({ FLEETCTL_CLEAN_COPY: "1" });
+    expect(branch.stderr).toContain("stray clone");
+    expect(existsSync(join(copy, "dist"))).toBe(false);
+  }, 60000);
+
   test("doctor on a third stray does not mislabel it as the project's home", () => {
     const area = join(base, "doc3");
     const url = "https://example.invalid/owner/third.git";
