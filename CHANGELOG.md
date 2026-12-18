@@ -135,7 +135,7 @@ The version now comes from the plan (decision D27): 0.7.3 is seven finished phas
 
 ## 0.1.0
 
-The first published release, marked as a pre-release.
+Prepared but never published: GitHub holds only v0.7.3 and v0.10.2. The first release a download can find is 0.7.3, above. The notes below stay as they were prepared.
 
 - Downloads: `fleetctl` for macOS (Apple silicon) and for Windows (x64), each in an archive with the FleetView layouts, mods, themes and assets, plus a `SHA256SUMS` file. There is no Linux download yet.
 - Install on a Mac: `scripts/install.sh` installs the whole suite (Herdr's app and core, Git when missing, `fleetctl` and FleetView, Claude Code, Codex, OpenCode and Antigravity) and ends with a sign-in checklist; `--dry-run` prints every step and changes nothing.
