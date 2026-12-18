@@ -202,6 +202,14 @@ Modules and interfaces:
   - Sonnet or Gemini Neon for ordinary features with clear tests.
   - Haiku or Gemini Hydrogen for mechanical work and docs.
   - Never more than 10 Claude Code and 5 Antigravity agents at once.
-- The tree is generated from `tickets.json` in this folder by `bun .scratch/cloudroom-integration/make-tickets.ts`. Rerunning it rewrites the ticket files and adds only plan entries not yet made.
+- **The plan:** Planet P15, "Cloudroom ideas on the owner's own resources". It holds 10 Space Stations (P15.SS1 supervisor to P15.SS10 on need), 12 Ships, 31 Tasks and 76 Targets. Dependencies are set with `--after`. Ticket files are `issues/01-…` to `issues/31-…`, in the same order.
+- **Ready at once:** the Tasks with no blockers. These include the supervisor's change check and log (P15.SS1.SH1.T1, T2), native session recording (P15.SS2.SH1.T1), both guards, inbox receipts, Pi, loops and every small and on-need item. The First Mate fills slots in plan order, Director first, within the caps.
+- **Waits on the owner:** the FleetView supervisor-log Target (P15.SS1.SH1.T2.TG4) is held on decision D3.
+- **Where the assignment lives:** fleetctl keeps a machine on Tasks but not on Targets. Each Target's description and its ticket table name its machine, Ship Class and model.
+- **Generated, not hand-written:** the tree comes from `tickets.json` in this folder:
+
+  `bun .scratch/cloudroom-integration/make-tickets.ts --root <repo> --mac <sector> --pc <sector> --rog <sector>`
+
+  Sector names are passed in, not committed. Rerunning it rewrites the ticket files and adds only plan entries not yet in `plan-ids.json`. `--files-only` rewrites just the ticket files.
 - Hindsight has no FleetCommand code today. The lesson store is its first integration.
 - Resume replaces today's restart-with-handoff text only when the preflight says ready. The handoff path stays as the fallback.
