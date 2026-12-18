@@ -75,6 +75,7 @@ import { ADMIRAL, SAY_KIND } from "./mailbox.ts";
 import { waitsOnOpenReport } from "./outside-block.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { type Plan, type PlanItem, readPlan } from "./plan-store.ts";
+import { isCommanderQuotaHeld } from "./quota-continue.ts";
 import { type RosterAgent, readRoster } from "./roster.ts";
 import { lastStatus, taskHistory } from "./teardown.ts";
 import {
@@ -992,6 +993,7 @@ export async function runSupervisorPass(
       dockStatus[agent] = existingStatus;
 
       if (paused) continue;
+      if (isCommanderQuotaHeld(fleetHome, live.address) !== undefined) continue;
 
       // Cache terminal tail for handoff and stuck detection.
       try {
