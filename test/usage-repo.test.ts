@@ -69,3 +69,19 @@ test("--under still narrows inside --repo's choice", async () => {
   const r = await run("--repo", join(home, "A"), "--under", join(home, "B"));
   expect(r.j.total.output).toBe(7000);
 });
+
+test("--no-fleet-home leaves out the First Mate's sessions under <repo>/.fleet/home", async () => {
+  const c = join(home, "C");
+  const logs = join(home, ".claude", "projects", "q");
+  mkdirSync(logs, { recursive: true });
+  writeFileSync(join(logs, "3.jsonl"), line(c, "m4", 40));
+  writeFileSync(
+    join(logs, "4.jsonl"),
+    line(join(c, ".fleet", "home"), "m5", 5000),
+  );
+  const withMate = await run("--repo", c);
+  const without = await run("--repo", c, "--no-fleet-home");
+  expect(withMate.j.total.output).toBe(5040);
+  expect(without.j.total.output).toBe(40);
+  expect(without.j.total.sessions).toBe(1);
+});
