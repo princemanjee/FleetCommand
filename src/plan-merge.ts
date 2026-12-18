@@ -248,6 +248,7 @@ const QUIET = new Set([
   "ref",
   "notes",
   "after",
+  "skills",
   "accepted",
   "blocked_reason",
 ]);
@@ -315,6 +316,10 @@ function settle(
       return mergeNotes(vo as TaskNote[], vt as TaskNote[]);
     case "after":
       return mergeSet(vb as string[], vo as string[], vt as string[]);
+    case "skills": {
+      const merged = mergeSet(vb as string[], vo as string[], vt as string[]);
+      return merged.length > 0 ? merged : undefined;
+    }
     case "created":
     case "started":
       return earlier(vo as string, vt as string);

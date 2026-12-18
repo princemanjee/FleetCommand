@@ -51,6 +51,8 @@ export interface DispatchCommandOptions {
   disk?: DispatchDeps["disk"];
   /** Merges the project's plan with the plan home's first (task P10.SS1.SH1.T97); tests pass a stand-in. */
   homePull?: (root: string) => Promise<HomePullResult>;
+  /** Test hook: override the owner's skills library folder(s). */
+  skillsDir?: string | string[];
 }
 
 /** The plan home's plan into this machine's copy before dispatch reads the Task; a timeout or failure is said. */
@@ -211,6 +213,7 @@ export async function runDispatchCommand(
         routing: makeRouting({ client, home: o.home }),
         ...(o.local === undefined ? {} : { local: o.local }),
         ...(o.sandbox === undefined ? {} : { sandbox: o.sandbox }),
+        ...(o.skillsDir === undefined ? {} : { skillsDir: o.skillsDir }),
         ...(o.disk === undefined ? {} : { disk: o.disk }),
       },
     );

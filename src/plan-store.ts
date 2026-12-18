@@ -47,6 +47,7 @@ import {
 } from "./plan-share.ts";
 import { fromPortable } from "./portable-path.ts";
 import { isSectorName } from "./sector-names.ts";
+import { isValidSkillName } from "./skills.ts";
 
 export const PLAN_FILE = "plan.json";
 
@@ -136,6 +137,8 @@ export interface PlanItem {
   priority?: Priority;
   /** Tasks only: the agent the task is for, set by `task add|set --assignee`, `task assign` and `task handoff`; `dispatch` still puts the Commander on it. */
   assignee?: string;
+  /** Tasks only: skill names from the owner's skills library copied into the Berth at dispatch (task P18.SS4.SH1.T1). */
+  skills?: string[];
   /** Tasks only: set when the task is a decision held for the Fleet Admiral. */
   hold?: Hold;
   /** Tasks only: comments on the task, oldest first (`task note`). */
@@ -302,6 +305,7 @@ const TASK_KEYS = [
   "after",
   "priority",
   "assignee",
+  "skills",
   "hold",
   "notes",
   "accepted",
@@ -580,6 +584,15 @@ export function validatePlan(value: unknown): string[] {
         (typeof it.assignee !== "string" || it.assignee === "")
       )
         out.push(`${at}.assignee: expected a non-empty string`);
+      if (it.skills !== undefined) {
+        if (!Array.isArray(it.skills))
+          out.push(`${at}.skills: expected an array of skill names`);
+        else
+          for (const s of it.skills as unknown[]) {
+            if (!isValidSkillName(s))
+              out.push(`${at}.skills: invalid skill name ${JSON.stringify(s)}`);
+          }
+      }
       if (it.kind !== undefined && !oneOf(TASK_KINDS, it.kind))
         out.push(`${at}.kind: expected one of ${quoted(TASK_KINDS)}`);
       for (const k of ["program", "feature", "findings"])
@@ -1431,6 +1444,7 @@ export interface NewItem {
   after?: string[];
   priority?: Priority;
   assignee?: string;
+  skills?: string[];
   kind?: TaskKind;
   program?: string;
   feature?: string;
@@ -1631,6 +1645,15 @@ export async function addItem(
       item.after = input.after ?? [];
       item.priority = input.priority ?? "normal";
       if (input.assignee) item.assignee = input.assignee;
+      if (input.skills !== undefined) {
+        const clean = [...new Set(input.skills)];
+        for (const s of clean)
+          if (!isValidSkillName(s))
+            throw new PlanError(
+              `invalid skill name "${s}": use letters, digits, "-", "_" and "." with no path separators`,
+            );
+        if (clean.length > 0) item.skills = clean;
+      }
       if (input.machine) item.machine = input.machine;
       if (input.kind === "rea") {
         item.kind = "rea";
@@ -1643,10 +1666,11 @@ export async function addItem(
       input.ref !== undefined ||
       input.after !== undefined ||
       input.priority !== undefined ||
-      input.assignee !== undefined
+      input.assignee !== undefined ||
+      input.skills !== undefined
     )
       throw new PlanError(
-        "ref, after, priority and assignee belong to tasks only",
+        "ref, after, priority, assignee and skills belong to tasks only",
       );
     if (current.items.some((i) => i.id === item.id))
       throw new PlanError(`an item with id ${item.id} already exists`);
@@ -1667,6 +1691,8 @@ export interface ItemChanges {
   priority?: Priority;
   /** The agent the task is for; "" takes it off. */
   assignee?: string;
+  /** Skills copied into the Berth at dispatch; `[]` clears them. */
+  skills?: string[];
   /** The machine the task or work item is assigned to (task P10.SS1.SH1.T83); "" takes it off. */
   machine?: string;
 }
@@ -1699,6 +1725,15 @@ export async function setItem(
     const changed: string[] = [];
     if (changes.assignee !== undefined && before.level !== "task")
       throw new PlanError("assignee belongs to tasks only");
+    if (changes.skills !== undefined) {
+      if (before.level !== "task")
+        throw new PlanError("skills belongs to tasks only");
+      for (const s of changes.skills)
+        if (!isValidSkillName(s))
+          throw new PlanError(
+            `invalid skill name "${s}": use letters, digits, "-", "_" and "." with no path separators`,
+          );
+    }
     if (
       changes.machine !== undefined &&
       before.level !== "task" &&
@@ -1712,6 +1747,19 @@ export async function setItem(
       if ((k === "assignee" || k === "machine") && v === "") {
         if (before[k] !== undefined) changed.push(k);
         delete next[k];
+        continue;
+      }
+      if (k === "skills") {
+        const clean = [...new Set(v as string[])];
+        if (clean.length === 0) {
+          if (before.skills !== undefined && before.skills.length > 0)
+            changed.push("skills");
+          delete next.skills;
+          continue;
+        }
+        if (JSON.stringify(before.skills) !== JSON.stringify(clean))
+          changed.push("skills");
+        next.skills = clean;
         continue;
       }
       if (

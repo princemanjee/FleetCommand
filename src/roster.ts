@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { flagString, parseArgs } from "./args.ts";
 import { getFleetHome } from "./fleet-home.ts";
 import { joinPath, type Platform } from "./paths.ts";
+import { parseSkillNames, SkillError } from "./skills.ts";
 
 export const ROSTER_USAGE = `Usage: fleetctl agent join <name> [--role R] [--class C] [--risk LEVEL] [--machines a,b] [--sudo a,b] [--json]
        fleetctl agent set <name> [--risk LEVEL] [--lead on|off] [--autorestart on|off] [--desc TEXT] [--machines a,b] [--sudo a,b] [--json]
@@ -234,11 +235,14 @@ export function runRosterCommand(
         const d = flagString(p.flags, "desc");
         if (name !== undefined && (skills !== undefined || d !== undefined)) {
           const a = need(list, name);
-          if (skills !== undefined)
-            a.skills = skills
-              .split(",")
-              .map((s) => s.trim())
-              .filter((s) => s !== "");
+          if (skills !== undefined) {
+            try {
+              a.skills = parseSkillNames(skills);
+            } catch (e) {
+              if (e instanceof SkillError) throw new RosterError(e.message);
+              throw e;
+            }
+          }
           if (d !== undefined) a.desc = d;
           writeRoster(list);
         }

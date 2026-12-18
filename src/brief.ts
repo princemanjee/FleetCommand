@@ -116,6 +116,8 @@ export interface BriefInput {
   charter: Charter;
   /** The Subspace Sitrep text (src/sitrep.ts); placed as a marked block near the top. */
   sitrep?: string;
+  /** Skills copied into the Berth (Task + agent card); defaults to `item.skills`. */
+  skills?: string[];
 }
 
 /** The item must be a task; otherwise throw naming what it is. */
@@ -265,6 +267,8 @@ export function renderBrief(input: BriefInput): string {
     if (item.program !== undefined) lines.push(`  program: ${item.program}`);
     if (item.feature !== undefined) lines.push(`  feature: ${item.feature}`);
   }
+  const skills = input.skills ?? item.skills ?? [];
+  if (skills.length > 0) lines.push(`  skills: ${skills.join(", ")}`);
   if (item.desc !== "") lines.push(`  ${item.desc}`);
   const scan = rea ? item.findings : undefined;
   const grill = isGrillTask(plan, item);
