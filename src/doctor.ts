@@ -656,11 +656,12 @@ export function runDoctorCommand(
     o.err(DOCTOR_USAGE);
     return 1;
   }
+  const target = rest[0] ?? ".";
   const probe =
     o.essentials ??
     (process.env.FLEETCTL_NO_ESSENTIALS_CHECK === "1"
       ? undefined
-      : machineProbe({ platform: o.platform, home: o.home }));
+      : machineProbe({ platform: o.platform, home: o.home, target }));
   if (probe === undefined)
     return finishDoctor(rest, fix, json, wantRea, o, undefined);
   return checkEssentials(probe).then((e) =>

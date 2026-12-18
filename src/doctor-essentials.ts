@@ -10,7 +10,9 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { SHIP_CLASSES, type ShipClass } from "./adapters.ts";
-import { getFleetHome } from "./fleet-home.ts";
+import { berthRootOf } from "./berth.ts";
+import { readSectorDiskStatus, sectorDiskLine } from "./disk-guard.ts";
+import { getFleetHome, thisSector } from "./fleet-home.ts";
 import { coreStatus, coreStatusLine } from "./hc-cli.ts";
 import {
   chooseLinuxStore,
@@ -25,6 +27,7 @@ import { createHcClient } from "./herdr/client.ts";
 import { connectHc } from "./herdr/transport.ts";
 import { findHerdrApp, herdrHomeDir } from "./install.ts";
 import { fsIsFile, joinPath, type Platform, resolveProgram } from "./paths.ts";
+import { findRepoRoot } from "./plan-store.ts";
 import {
   isReleaseInstall,
   releaseBinFolder,
@@ -114,6 +117,11 @@ export interface EssentialsProbe {
    * FleetView is not installed. Information only.
    */
   window?: () => { ok: boolean; line: string } | undefined;
+  /**
+   * Free disk space on this Sector's Berth volume against `min_free_disk_gb` (task
+   * P17.SS2.SH1.T1). Information only; never fails the run.
+   */
+  disk?: () => EssentialLine | undefined;
   /** One line per fleet member on its build against this machine's. Information only. */
   members?: () => Promise<{ name: string; ok: boolean; line: string }[]>;
 }
@@ -138,6 +146,7 @@ export function machineProbe(
     platform?: Platform;
     home?: string;
     env?: Record<string, string | undefined>;
+    target?: string;
   } = {},
 ): EssentialsProbe {
   const platform = o.platform ?? (process.platform as Platform);
@@ -171,6 +180,24 @@ export function machineProbe(
             ok: false,
             line: `herdr window: on layout ${shown}, not a FleetCommand layout; run: ${SWITCH_COMMAND}`,
           };
+    },
+    disk: () => {
+      const sector = thisSector({ platform, home, env });
+      let target = o.target;
+      if (target !== undefined) {
+        try {
+          const root = findRepoRoot(target, { platform, home });
+          target = berthRootOf(root, platform, home);
+        } catch {
+          // outside a git repository; measure the target folder's volume directly
+        }
+      }
+      const status = readSectorDiskStatus({ platform, home, env, target });
+      return sectorDiskLine(
+        sector,
+        status,
+        status === null ? "could not read free space" : undefined,
+      );
     },
     members: async () => {
       const session = await connectHc({ timeoutMs: 10_000 });
@@ -380,6 +407,9 @@ export async function checkEssentials(
 
   const window = probe.window?.();
   if (window !== undefined) lines.push({ name: "herdr window", ...window });
+
+  const disk = probe.disk?.();
+  if (disk !== undefined) lines.push(disk);
 
   if (core.running && probe.members !== undefined) {
     try {

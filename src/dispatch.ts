@@ -32,11 +32,18 @@ import {
   type ShipClass,
 } from "./adapters.ts";
 import {
+  BERTH_PREFIX,
   type Berth,
   BerthError,
+  berthRootOf,
   getBerth,
   returnBerthWithRetry,
 } from "./berth.ts";
+import {
+  checkDiskGuard,
+  DISK_BLOCKED_KEY,
+  type DiskSpaceReader,
+} from "./disk-guard.ts";
 import {
   type BerthBoundary,
   type BoundaryInput,
@@ -104,6 +111,7 @@ import {
   type PlanItem,
   requirePlan,
 } from "./plan-store.ts";
+import { REPORT_KIND } from "./report.ts";
 
 export const DISPATCH_EVENT = "ship.dispatch";
 export const DISPATCH_FAILED_EVENT = "ship.dispatch_failed";
@@ -152,7 +160,7 @@ const BERTH_RETURN_ATTEMPTS = 5;
 
 export class DispatchError extends Error {
   /**
-   * `not_commissioned`, `not_a_task`, `already_dispatched`, `berth`, `launch`, `ledger` or
+   * `not_commissioned`, `not_a_task`, `already_dispatched`, `disk`, `berth`, `launch`, `ledger` or
    * `plan`. The message says what was undone.
    */
   readonly kind: string;
@@ -225,6 +233,15 @@ export interface DispatchDeps {
     linuxReady?: LinuxReadiness;
     /** Windows: how the launch file is written; default the file system. */
     launch?: WindowsLaunchDeps;
+  };
+  /**
+   * Disk guard preflight (task P17.SS2.SH1.T1): override the fleet home, floor or free-space
+   * reader for tests; defaults read `min_free_disk_gb` (20 GB) and `statfsSync` on the Berth's volume.
+   */
+  disk?: {
+    fleetHome?: string;
+    minFreeGb?: number;
+    read?: DiskSpaceReader;
   };
   /** Routes the Commander through StarFleet Command (plan task 85); omit to leave its model route alone. */
   routing?: RoutingResolver;
@@ -447,6 +464,69 @@ export async function dispatchTask(
       "already_dispatched",
       `${item.id} in ${spacedock} already has a live Commander (${live.terminals.map((t) => t.address).join(", ")}); close it with fleetctl agent close first`,
     );
+  // Disk guard preflight (task P17.SS2.SH1.T1): read free space on the Berth's volume before
+  // creating a berth or launching a terminal; below min_free_disk_gb (default 20) refuse with
+  // ship.dispatch_failed (stage disk) and a blocked report naming the disk.
+  const berthDir = berthRootOf(repo, platform, deps.home);
+  const disk = checkDiskGuard(berthDir, item.id, {
+    platform,
+    ...(deps.home === undefined ? {} : { home: deps.home }),
+    ...(deps.disk?.fleetHome !== undefined
+      ? { fleetHome: deps.disk.fleetHome }
+      : deps.sandbox?.fleetHome !== undefined
+        ? { fleetHome: deps.sandbox.fleetHome }
+        : {}),
+    ...(deps.disk?.minFreeGb === undefined
+      ? {}
+      : { minFreeGb: deps.disk.minFreeGb }),
+    ...(deps.disk?.read === undefined ? {} : { read: deps.disk.read }),
+  });
+  if (!disk.ok) {
+    const ledgerOpts = deps.ledger ?? popts;
+    let recorded = "recorded in the ledger";
+    try {
+      await appendEvent(
+        repo,
+        {
+          kind: DISPATCH_FAILED_EVENT,
+          data: {
+            task: item.id,
+            ...(ship === null ? {} : { ship }),
+            spacedock,
+            class: input.shipClass.name,
+            stage: "disk",
+            error: disk.reason,
+            volume: disk.space.volume,
+            path: disk.space.path,
+            free_gb: Math.floor(disk.space.freeGb * 100) / 100,
+            min_free_disk_gb: disk.minGb,
+            undone: [],
+          },
+        },
+        ledgerOpts,
+      );
+      await appendEvent(
+        repo,
+        {
+          kind: REPORT_KIND,
+          actor: `${BERTH_PREFIX}${item.id}`,
+          data: {
+            state: "blocked",
+            line: disk.blockedLine,
+            key: DISK_BLOCKED_KEY,
+            status: "open",
+          },
+        },
+        ledgerOpts,
+      );
+    } catch (le) {
+      recorded = `not recorded in the ledger (${problem(le)})`;
+    }
+    throw new DispatchError(
+      "disk",
+      `dispatch of ${item.id} refused: ${disk.reason}; ${recorded}`,
+    );
+  }
   // The core's names are unique across projects, so when another project's Task of the same
   // id holds the plain name, this one's Commander carries its spacedock in its name.
   const plainName = terminalNameOf(item.id);
