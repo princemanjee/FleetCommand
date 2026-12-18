@@ -254,6 +254,31 @@ describe("cross-platform volume detection and free disk reading", () => {
     expect(win?.freeGb).toBe(15);
     expect(win?.totalGb).toBe(500);
 
+    const mac = readDiskSpace("/Volumes/Work/repo/.fleet/spacedock", {
+      platform: "darwin",
+      exists: (p) => p === "/Volumes/Work/repo",
+      statfs: () => ({
+        bsize: 4096,
+        bavail: (40 * BYTES_PER_GB) / 4096,
+        blocks: (500 * BYTES_PER_GB) / 4096,
+      }),
+    });
+    expect(mac?.volume).toBe("/Volumes/Work");
+    expect(mac?.freeGb).toBe(40);
+
+    const linux = readDiskSpace("/mnt/work/repo/.fleet/spacedock", {
+      platform: "linux",
+      exists: (p) => p === "/mnt/work/repo",
+      stat: (p) => ({ dev: p.startsWith("/mnt/work") ? 9 : 1 }),
+      statfs: () => ({
+        bsize: 4096,
+        bavail: (25 * BYTES_PER_GB) / 4096,
+        blocks: (200 * BYTES_PER_GB) / 4096,
+      }),
+    });
+    expect(linux?.volume).toBe("/mnt/work");
+    expect(linux?.freeGb).toBe(25);
+
     const real = readDiskSpace(base);
     expect(real).not.toBeNull();
     expect(real?.freeBytes).toBeGreaterThan(0);

@@ -5,7 +5,7 @@
 // Windows, macOS and Linux).
 import { existsSync, statfsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, resolve } from "node:path";
+import { posix } from "node:path";
 import {
   type FleetHomeOptions,
   findFleetRoot,
@@ -120,10 +120,13 @@ export function volumeOf(
   }
   const stat = o.stat ?? statSync;
   try {
-    let cur = resolve(targetPath);
+    let cur = targetPath.startsWith("/")
+      ? posix.normalize(targetPath)
+      : posix.resolve(targetPath);
+    if (cur.length > 1 && cur.endsWith("/")) cur = cur.replace(/\/+$/, "");
     const dev = stat(cur).dev;
     for (;;) {
-      const up = dirname(cur);
+      const up = posix.dirname(cur);
       if (up === cur) return cur;
       try {
         if (stat(up).dev !== dev) return cur;
