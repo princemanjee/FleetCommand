@@ -2468,6 +2468,33 @@ export function mapLedgerEvent(rec) {
 }
 export const mapLedgerEvents = (records) => arr(records).map(mapLedgerEvent).filter(Boolean);
 
+// A ledger read by the app (task P10.SS1.SH1.T132): its text when it is surely the whole file, else null. The app's
+// readTextFile reads at most 1 MiB and its fs reads only inside the home folder, so a ledger over 1 MiB outside it
+// (every PC spacedock is on W:) came back cut, the newest records missing, or not at all, and the chat showed none
+// of the First Mate's lines although the ledger held all of them. A text near the limit is not trusted.
+export const APP_READ_LIMIT = 1024 * 1024;
+const TRUST_BELOW = APP_READ_LIMIT - 64 * 1024;
+/** `screen events` for a ledger the app cannot read whole: the last this many records, every message whole. */
+export const LEDGER_TAIL = 2000;
+const LEDGER_OLDER_DAYS = 31;
+export function utf8Bytes(s) {
+  let n = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x80) n += 1;
+    else if (c < 0x800) n += 2;
+    else if (c >= 0xd800 && c <= 0xdbff) { n += 4; i++; }
+    else n += 3;
+  }
+  return n;
+}
+export async function readLedgerWhole(path) {
+  if (keptFolder(path)) return readKept(path).catch(() => null); // herdr-core's file read has no 1 MiB limit
+  const t = await readTextFile(path).catch(() => null);
+  if (typeof t !== "string") return null;
+  if (t !== "" && !/\n\s*$/.test(t.slice(-4))) return null;
+  return utf8Bytes(t) < TRUST_BELOW ? t : null;
+}
 // `brief`: also another machine's older records that came as a time and a kind only (bug B19): the Dashboard
 // counts them a day, as that machine counts them from its whole ledger; no list shows them.
 export async function loadEvents(slug, { brief = false } = {}) {
@@ -2476,7 +2503,14 @@ export async function loadEvents(slug, { brief = false } = {}) {
   if (isHerdrSlug(slug)) return [...arr(LOCAL_CHAT[slug])];
   const sd = cachedSpacedock(slug);
   if (!sd || !sd.path) return [];
-  if (isLocalFleet(sd.fleet)) return mapLedgerEvents(jsonl(await readBig(`${slash(sd.path)}/.fleet/ledger/events.jsonl`)));
+  if (isLocalFleet(sd.fleet)) {
+    const whole = await readLedgerWhole(`${slash(sd.path)}/.fleet/ledger/events.jsonl`);
+    if (whole !== null) return mapLedgerEvents(jsonl(whole));
+    // Not read whole (task P10.SS1.SH1.T132): fleetctl reads it, every message whole, as for another machine's copy.
+    const r = await fleetctlFor(sd.fleet, ["screen", "events", "--limit", String(LEDGER_TAIL), "--older-days", String(LEDGER_OLDER_DAYS)], { json: true, root: sd.path }, 60000).catch(() => null);
+    const all = r?.ok && Array.isArray(r.json) ? mapLedgerEvents(r.json) : [];
+    return brief ? all : all.filter((e) => !e.brief);
+  }
   // A spacedock of another fleet: its snapshot carries the last ledger records (plan task 157).
   const S = await spacedockData(sd);
   const all = Array.isArray(S?.events) ? mapLedgerEvents(S.events) : [];
