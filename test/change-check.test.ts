@@ -1,7 +1,14 @@
 // Task P15.SS1.SH1.T1: the change check. The watcher's timed sweep wakes the First Mate only when what it watches
 // (open Task states, Commander states, held decisions, unacknowledged inbox, queued wakes) changed since its last
 // wake; a sweep with nothing new appends supervisor.sweep_skipped with a running count. Event wakes still go at once.
-import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -14,6 +21,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { launchAgent, type ShipClass } from "../src/adapters.ts";
 import {
   canonical,
   changedParts,
@@ -31,6 +40,7 @@ import {
 } from "../src/change-check.ts";
 import { commission } from "../src/commission.ts";
 import { readFleetSettings, spacedockMirrorDir } from "../src/fleet-home.ts";
+import { createHcClient } from "../src/herdr/client.ts";
 import type { Terminal } from "../src/herdr/types.ts";
 import { addHold } from "../src/hold.ts";
 import { sendInbox } from "../src/inbox.ts";
@@ -45,6 +55,7 @@ import {
   wakeQueuePaths,
 } from "../src/wake-queue.ts";
 import { runWatcher, type WatchOptions } from "../src/watcher.ts";
+import { findHc, type PrivateCore, startPrivateCore } from "./private-core.ts";
 
 setDefaultTimeout(60_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-change-check-")));
@@ -392,3 +403,86 @@ describe("the setting", () => {
     expect(sweepEveryMs(home)).toBe(30 * 60_000);
   });
 });
+
+const hc = findHc();
+
+describe.skipIf(hc === undefined)(
+  "a real watcher, a First Mate and a Commander in a private core (skipped without hc)",
+  () => {
+    let core: PrivateCore;
+    const fake: ShipClass = {
+      name: "fake",
+      description: "test harness",
+      program: process.execPath,
+      args: [join(import.meta.dir, "fixtures", "fake-harness.mjs")],
+      modelFlag: "--model",
+      cheapModel: "none",
+      trustPrompts: [],
+    };
+    beforeAll(() => {
+      core = startPrivateCore(hc as string);
+    });
+    afterAll(() => core?.stop());
+
+    test("two quiet sweeps give the First Mate no turn; the Commander stopping gives it exactly one", async () => {
+      const { root, fleetHome, name } = setup();
+      const session = await core.connect(60_000);
+      const client = createHcClient(session);
+      await client.hello();
+      const mate = await launchAgent(client, fake, {
+        name: "mate",
+        labels: { "fleet.role": "first-mate" },
+        readyTimeoutMs: 40_000,
+      });
+      const cmd = await launchAgent(client, fake, {
+        name: "cmd",
+        labels: {
+          "fleet.role": "commander",
+          "fleet.task": T,
+          "fleet.spacedock": name,
+        },
+        readyTimeoutMs: 40_000,
+      });
+      const turn = async (): Promise<number> =>
+        (await client.call("terminal.get", { terminal: mate.address })).turn ??
+        0;
+      const stop = new AbortController();
+      const watching = runWatcher({
+        ...quiet(fleetHome),
+        connect: { env: core.env },
+        wakeIdleMs: 0,
+        sweepMs: 2_000,
+        signal: stop.signal,
+      });
+      const untilSkipped = async (k: number) => {
+        const t0 = Date.now();
+        while (skippedRecords(root).length < k && Date.now() - t0 < 60_000)
+          await sleep(100);
+        expect(skippedRecords(root).length).toBeGreaterThanOrEqual(k);
+      };
+      try {
+        await untilSkipped(2);
+        expect(await turn()).toBe(0);
+        expect(sweepWakes(fleetHome)).toEqual([]);
+        // The Commander stops: its terminal ends.
+        await client.call("terminal.kill", { terminal: cmd.address });
+        const t0 = Date.now();
+        while ((await turn()) < 1 && Date.now() - t0 < 60_000) await sleep(100);
+        expect(await turn()).toBe(1);
+        // Two more sweeps: nothing changed since that wake, so no second one.
+        const had = skippedRecords(root).length;
+        await untilSkipped(had + 2);
+        expect(await turn()).toBe(1);
+        expect(listPending(wakeQueuePaths(fleetHome))).toEqual([]);
+        // The baseline no longer holds the Commander as running (a killed terminal leaves the core's list).
+        expect(readSweep(fleetHome)?.state.commanders[`${name}/${T}`]).not.toBe(
+          "idle",
+        );
+      } finally {
+        stop.abort();
+        await watching;
+        session.close();
+      }
+    }, 240_000);
+  },
+);
