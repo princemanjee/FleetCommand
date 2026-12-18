@@ -350,6 +350,26 @@ function handoffFile(
   );
 }
 
+/**
+ * The handoff text the watcher kept for an agent (its terminal's last lines), for a launch made
+ * outside a supervisor pass (`fleetctl resume`, task P16.SS1.SH1.T3); empty when none was kept.
+ */
+export function readHandoffText(
+  fleetHome: string,
+  spacedock: string,
+  agent: string,
+  doingTask?: PlanItem,
+): string {
+  const hf = handoffFile(supervisorPaths(fleetHome), spacedock, agent);
+  let tail = "";
+  try {
+    if (existsSync(hf)) tail = readFileSync(hf, "utf8");
+  } catch {
+    // no tail kept
+  }
+  return buildHandoffText(tail, doingTask);
+}
+
 function writeAtomic(file: string, content: string): void {
   mkdirSync(joinPath(PLAT, file, ".."), { recursive: true });
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
