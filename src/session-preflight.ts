@@ -119,6 +119,8 @@ export function recordedSession(
   session: string;
   berth: string;
   sector: string | null;
+  /** The model asked for at dispatch (task P16.SS1.SH1.T3), when it was recorded. */
+  model?: string;
 } | null {
   for (let i = records.length - 1; i >= 0; i--) {
     const r = records[i] as LedgerRecord;
@@ -134,6 +136,7 @@ export function recordedSession(
         session: d.session,
         berth: d.berth,
         sector: typeof d.sector === "string" ? d.sector : null,
+        ...(typeof d.model === "string" ? { model: d.model } : {}),
       };
   }
   return null;
