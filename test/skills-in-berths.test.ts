@@ -364,7 +364,11 @@ describe("dispatch copies skills into the Berth", () => {
     // Also place a symlinked skill in the library to verify dereferenced copy.
     const external = join(base, `ext-skill-${seq++}`);
     writeSkill(external, "linked-skill");
-    symlinkSync(join(external, "linked-skill"), join(lib, "linked-skill"));
+    symlinkSync(
+      join(external, "linked-skill"),
+      join(lib, "linked-skill"),
+      "junction",
+    );
 
     const set = await runCli(
       "task",
@@ -631,11 +635,13 @@ describe("dispatch copies skills into the Berth", () => {
       fleetHome: fakeFleet,
       env: {},
     });
-    expect(defaults).toEqual([
-      join(fakeHome, ".agents", "skills"),
-      join(fakeHome, ".claude", "skills"),
-      join(fakeFleet, "skills"),
-    ]);
+    expect(defaults.map((d) => d.replaceAll("\\", "/"))).toEqual(
+      [
+        join(fakeHome, ".agents", "skills"),
+        join(fakeHome, ".claude", "skills"),
+        join(fakeFleet, "skills"),
+      ].map((d) => d.replaceAll("\\", "/")),
+    );
 
     // settings.skills_dir overrides defaults and expands ~.
     writeFleetSettings(fakeFleet, {
@@ -648,8 +654,8 @@ describe("dispatch copies skills into the Berth", () => {
         home: fakeHome,
         fleetHome: fakeFleet,
         env: {},
-      }),
-    ).toEqual([join(fakeHome, "my-skills")]);
+      }).map((d) => d.replaceAll("\\", "/")),
+    ).toEqual([join(fakeHome, "my-skills").replaceAll("\\", "/")]);
 
     // FLEET_SKILLS_DIR overrides settings.skills_dir.
     expect(
