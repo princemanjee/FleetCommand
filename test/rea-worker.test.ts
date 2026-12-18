@@ -195,7 +195,12 @@ describe("a worker on a REA task", () => {
     const dir = await repo();
     const core = fakeCore();
     await dispatchTask(core.client, input(PLAIN_TASK, dir), deps(fakeRunner()));
-    expect(core.run()[0]?.params.argv).toEqual(["claude"]);
+    // Dispatch fixes the session id (task P16.SS1.SH1.T1); nothing else is added.
+    expect((core.run()[0]?.params.argv as string[]).slice(0, 2)).toEqual([
+      "claude",
+      "--session-id",
+    ]);
+    expect(core.run()[0]?.params.argv as string[]).toHaveLength(3);
   });
 
   test("Codex may be chosen, and gets REA through its own per-launch -c settings", async () => {

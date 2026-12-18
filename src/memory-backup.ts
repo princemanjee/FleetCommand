@@ -123,7 +123,11 @@ export function hashFile(file: string): string {
   return h.digest("hex");
 }
 
-function readChunk(file: string, offset: number, length: number): Buffer {
+export function readChunk(
+  file: string,
+  offset: number,
+  length: number,
+): Buffer {
   const fd = openSync(file, "r");
   try {
     const buf = Buffer.alloc(length);

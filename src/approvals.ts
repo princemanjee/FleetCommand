@@ -376,6 +376,7 @@ export async function decideApproval(
             id: req.hold,
             option: input.decision === "approved" ? "approve" : "reject",
             words: words.trim() !== "" ? words : input.decision,
+            by: isAdmiral(by) ? "fleet-admiral" : "first-mate",
             now: input.now,
           },
           planOpts(o),

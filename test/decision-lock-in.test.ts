@@ -148,7 +148,7 @@ describe("P2.SS1.SH1.T41: an answer from the Decisions page locks in", () => {
     const { d } = decisionOf("local");
     expect(await mod.saveDecision(d, "Keep both", "")).toBeNull();
     expect(answerCalls()).toEqual([
-      ["answer", ID, "--root", MP, "--option", "1"],
+      ["answer", ID, "--by", "fleet-admiral", "--root", MP, "--option", "1"],
     ]);
   });
 
