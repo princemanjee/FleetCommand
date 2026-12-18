@@ -399,7 +399,7 @@ describe("lesson scan", () => {
       root: r.repo,
     });
     expect(state.active.map((l) => l.words).sort()).toEqual(
-      [texts[0], texts[3]].sort(),
+      [texts[0] as string, texts[3] as string].sort(),
     );
     const docker = state.active.find((l) => l.words === texts[0]);
     expect(docker).toMatchObject({ scope: "project", target: "repo" });
