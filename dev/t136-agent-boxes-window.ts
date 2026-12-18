@@ -199,22 +199,21 @@ try {
   // The first fleet-wide read with every snapshot, through the other machine's core, takes a while in a new window.
   await sleep(Number(flag("wait") ?? "60") * 1000);
   shot("1-main-chat-open");
+  // `chat-full` only sets a shared flag. On the Mac the panel did not redraw at full width within 10 s, nor after
+  // `chat-pick:all` with the main chat already on show; it did once an agent's box was picked (the panel's own button
+  // redraws at once). So the boxes come first and the full-width main chat last.
   run(["do", "fleet-view.chat-full"]);
-  // `chat-full` only sets a shared flag: on the Mac the panel redrew at full width at its next change, not within
-  // 10 s (the panel's own button redraws at once). `chat-pick:all` keeps the main chat and makes that change.
   await sleep(3000);
-  run(["do", "fleet-view.chat-pick:all"]);
-  await sleep(5000);
-  shot("2-main-chat-full-width-with-strip");
   // Each box reads its agent's steering inbox with fleetctl when it opens: give it time.
   run(["do", `fleet-view.chat-pick:${agent}`]);
   await sleep(10000);
-  shot(`3-box-${agent}`);
+  shot(`2-box-${agent}`);
   run(["do", `fleet-view.chat-pick:${agent2}`]);
   await sleep(10000);
-  shot(`4-box-${agent2}`);
+  shot(`3-box-${agent2}`);
   run(["do", "fleet-view.chat-pick:all"]);
-  await sleep(3000);
+  await sleep(5000);
+  shot("4-main-chat-full-width-with-strip");
   say(`\nwindow status: ${run(["status"]).stdout.slice(0, 1500)}`);
 } finally {
   run(["do", "app.quit"]);
