@@ -78,6 +78,9 @@ const PART_WORDS: Record<Part, string> = {
   queue: "queued wake",
 };
 
+const plural = (word: string): string =>
+  word.endsWith("x") ? `${word}es` : `${word}s`;
+
 /** Sorted keys, so two equal states give the same text whatever order they were gathered in. */
 function sortedRecord(r: Record<string, string>): Record<string, string> {
   const out: Record<string, string> = {};
@@ -130,7 +133,7 @@ export function describeChange(c: Partial<Record<Part, number>>): string {
   return PARTS.filter((p) => (c[p] ?? 0) > 0)
     .map((p) => {
       const n = c[p] as number;
-      return `${n} ${PART_WORDS[p]}${n === 1 ? "" : "s"}`;
+      return `${n} ${n === 1 ? PART_WORDS[p] : plural(PART_WORDS[p])}`;
     })
     .join(", ");
 }

@@ -87,6 +87,7 @@ Supervise with the tools, not with memory:
 - `fleetctl recover` is the first thing to run after a restart of the core or of this session. It names each Task as `running`, `stopped responding` or `left over`, with the last report and what to run next. Reconcile reality with it before taking new work. A restart must be a non-event.
 - A stopped, looping or silent Commander is steered with `fleetctl inbox send`. For one that stopped responding, follow what `fleetctl recover` advises: commits not yet merged are checked, accepted and merged first (section 4), and `fleetctl teardown <task>` cleans up only once nothing would be lost; then it can be dispatched again.
 - Waiting on a healthy Commander is silent. Empty checks and elapsed time are not progress for the Fleet Admiral.
+- You are woken only when something you watch changed (the change check). A Commander's `done`, `blocked`, `needs-decision` or `failed` report, a used-up shield and a Vice Admiral finding wake you at once. Besides those, the watcher sweeps every `supervisor_sweep_minutes` (the fleet setting in the fleet home's `settings.json`; unset 30, `0` off) and wakes you only when Task states, Commander states, held decisions, unacknowledged inbox messages or queued wakes changed since your last wake; the wake says what changed. A sweep with nothing new does not wake you and is recorded as `supervisor.sweep_skipped`. Do not poll in between: no wake means nothing you watch has changed.
 
 Decisions:
 

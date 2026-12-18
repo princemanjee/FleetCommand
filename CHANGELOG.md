@@ -4,6 +4,8 @@ What changed in each FleetCommand release. The newest release comes first.
 
 ## Unreleased
 
+- The First Mate is woken only when something it watches changed (task P15.SS1.SH1.T1, the change check). Reports, budget and Vice Admiral findings still wake it at once. Besides those, the watcher now sweeps every `supervisor_sweep_minutes` (a new fleet setting in the fleet home's `settings.json`, default 30, `0` off), so a stuck Commander is never forgotten, but a sweep wakes the First Mate only when Task states, Commander states, held decisions, unacknowledged inbox messages or queued wakes changed since its last wake, and says what changed. A sweep with nothing new costs no tokens and appends `supervisor.sweep_skipped`, with a running count, to each project's ledger. Check: `bun test test/change-check.test.ts`.
+
 - An answer on the Decisions page wakes the First Mate (task P10.SS1.SH1.T129). On 18 Dec the owner answered cloudroom's P1.SS1.SH1.T2.D1 (13:21Z) and PRMLLMLibrary's P1.SS1.SH1.T13.D9 (13:16Z), and the First Mate did not see them for two hours and told him they were still waiting: an answer released its Task, but nothing told the First Mate. The watcher now reads every registered project's answered decisions every 5 seconds and queues one wake per answer the owner gave, in any project and from any machine, with the decision id, the project and his words, the same queue a done report uses. Automatic answers queue none. Check: `bun test test/answer-wakes.test.ts`.
 
 ## 0.10.3 - 2026-12-18
