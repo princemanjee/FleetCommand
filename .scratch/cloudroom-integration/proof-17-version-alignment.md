@@ -61,4 +61,4 @@ Not yet run: the live upgrade (`doctor --fleet all --align --sector rog --class 
 
 ## Check
 
-`bun test test/fleet-versions.test.ts`: 20 pass. `bun run check`: see the done report.
+`bun test test/fleet-versions.test.ts`: 20 pass. `bun run check` on commit 0ed6af3: exit 0, 3746 pass, 59 skip, 0 fail. (An earlier run had 1 fail: the test guard saw the live fleet write `quota-holds.json` in the real fleet home during the run; no file of this Task is in that group, and the rerun passed.)
