@@ -150,6 +150,11 @@ export interface ExecOptions extends SectorTarget {
   env?: Record<string, string>;
   /** Bytes for its standard input. */
   input?: Uint8Array | null;
+  /**
+   * This exec only reads: if it gets no answer in 4 s it is sent once more on a fresh
+   * connection, first answer winning. Never set it on a program that writes.
+   */
+  idempotent?: boolean;
 }
 
 export interface ExecOutcome {
@@ -198,7 +203,11 @@ export async function execOnSector(
 ): Promise<ExecOutcome> {
   if (argv.length === 0) throw new HcError("exec needs a program to run");
   return toOutcome(
-    await client.call("machine.exec", { argv, ...execParams(o) }),
+    await client.call(
+      "machine.exec",
+      { argv, ...execParams(o) },
+      { idempotent: o.idempotent === true },
+    ),
   );
 }
 
@@ -209,7 +218,11 @@ export async function execLineOnSector(
   o: ExecOptions = {},
 ): Promise<ExecOutcome> {
   return toOutcome(
-    await client.call("machine.exec", { line, ...execParams(o) }),
+    await client.call(
+      "machine.exec",
+      { line, ...execParams(o) },
+      { idempotent: o.idempotent === true },
+    ),
   );
 }
 
