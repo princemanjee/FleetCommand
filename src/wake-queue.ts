@@ -277,13 +277,19 @@ export function formatWakeMessage(entries: WakeEntry[]): string {
 export function stopHookOutput(
   paths: WakeQueuePaths,
   closed?: (spacedock: string, task: string | undefined) => boolean,
+  lessons = "",
 ): string {
   const got = pruneWakes(claimPending(paths), closed);
   if (got.length === 0) return "";
   return JSON.stringify({
     decision: "block",
-    reason: formatWakeMessage(got),
+    reason: withLessons(formatWakeMessage(got), lessons),
   });
+}
+
+/** The wake message with the lessons block (src/lesson-wake.ts) after it, when there is one. */
+export function withLessons(message: string, lessons: string): string {
+  return lessons === "" ? message : `${message} ${lessons}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -324,6 +330,8 @@ export interface DeliveryOptions {
   now?: () => number;
   /** True for a task that is done: its queued stale-screen wakes are dropped, not sent. */
   closed?: (spacedock: string, task: string | undefined) => boolean;
+  /** The lessons block to add to the wake (src/lesson-wake.ts); committed only once the wake is sent. */
+  lessons?: () => Promise<{ text: string; commit: () => void }>;
 }
 
 /**
@@ -389,6 +397,10 @@ export async function deliverWakes(
     o.closed,
   );
   if (got.length === 0) return { held: "nothing-queued" };
+  const block =
+    o.lessons === undefined
+      ? { text: "", commit: () => {} }
+      : await o.lessons();
   try {
     // `if: idle` makes the core refuse the text when the status changed since the check. It matches only the
     // core's raw word "idle": a First Mate in "done" (idle to agentState) was refused with status_mismatch on
@@ -396,12 +408,13 @@ export async function deliverWakes(
     // as the supervisor's nudges are (sendNudgeOptions).
     await createTerminalOps(client).send(
       mate.address,
-      formatWakeMessage(got),
+      withLessons(formatWakeMessage(got), block.text),
       mate.status?.state === "idle" ? { if: "idle" } : {},
     );
   } catch (e) {
     releaseClaimed(paths, got);
     throw e;
   }
+  block.commit();
   return { delivered: got.length };
 }

@@ -253,6 +253,15 @@ export async function answerHold(
 ): Promise<PlanItem> {
   const done = await answerInPlan(root, input, o);
   await recordDecision(root, done.id, o);
+  // An answer against the recommendation is a correction: it becomes a proposed lesson (P15.SS3.SH1.T1).
+  if (done.hold !== undefined) {
+    try {
+      const { proposeFromDecision } = await import("./lesson-corrections.ts");
+      await proposeFromDecision(root, done.id, done.hold, o);
+    } catch {
+      // the answer stands without the proposal
+    }
+  }
   // A decision made from a worker's needs-decision report closes that report with it (task P10.SS1.SH1.T121).
   if (done.hold?.source?.startsWith("report:")) {
     try {
