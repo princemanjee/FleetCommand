@@ -23,6 +23,11 @@ import {
 
 /** How long a working Commander's screen may stay unchanged. Default 10 minutes. */
 export const DEFAULT_STALE_MS = 600_000;
+/**
+ * How long a screen that shows live work (a running shell or a spinner) may stay unchanged
+ * before it is raised: 45 minutes. A worker waiting on its own `bun run check` looks still.
+ */
+export const DEFAULT_BUSY_STALE_MS = 2_700_000;
 /** How often the screens are read. Default 30 seconds. */
 export const DEFAULT_STALE_SCAN_MS = 30_000;
 /** Lines of the screen that are hashed. */
@@ -71,6 +76,24 @@ export function taskIsDone(
   return false;
 }
 
+/**
+ * Whether a screen shows its agent waiting on running work: Claude Code's "1 shell still
+ * running" footer or its spinner line ("Billowing… (3m 2s · ↓ 1.2k tokens)"), Codex's
+ * "Working (3m 2s • esc to interrupt)", OpenCode's "esc interrupt". Only the last lines are
+ * looked at, so an old spinner line far up the scrollback does not count.
+ */
+export function screenShowsWork(text: string): boolean {
+  const tail = text.split(/\r?\n/).slice(-25).join("\n");
+  return (
+    /\b\d+ (?:local )?(?:shells?|background (?:tasks?|shells?)|monitors?) still running\b/i.test(
+      tail,
+    ) ||
+    /\besc(?:ape)?\s+(?:to\s+)?interrupt\b/i.test(tail) ||
+    /^\W*\p{L}[\p{L}-]*(?:…|\.\.\.)\s*\((?:\d+[hms]\s*)+/mu.test(tail) ||
+    /\bWorking\s*\((?:\d+[hms]\s*)+/.test(tail)
+  );
+}
+
 export const hashScreen = (text: string): string =>
   createHash("sha256").update(text).digest("hex");
 
@@ -84,6 +107,8 @@ export async function scanStale(
   queue: WakeQueuePaths,
   o: {
     staleMs: number;
+    /** The longer limit for a screen that shows live work. Default 45 minutes. */
+    busyMs?: number;
     now?: number;
     /** True for a task that is done: it is never woken for. Default: none is. */
     closed?: (spacedock: string, task: string | undefined) => boolean;
@@ -111,8 +136,11 @@ export async function scanStale(
     if (o.held?.(t.address)) continue; // held for a usage limit: wait for reset without waking
     live.add(t.address);
     let hash: string;
+    let busy = false;
     try {
-      hash = hashScreen((await ops.read(t.address, SCREEN_LINES)).text);
+      const text = (await ops.read(t.address, SCREEN_LINES)).text;
+      hash = hashScreen(text);
+      busy = screenShowsWork(text);
     } catch {
       continue; // unreadable now: try again next scan
     }
@@ -121,7 +149,10 @@ export async function scanStale(
       tracker.set(t.address, { hash, since: now, escalated: false });
       continue;
     }
-    if (prev.escalated || now - prev.since < o.staleMs) continue;
+    const limit = busy
+      ? Math.max(o.staleMs, o.busyMs ?? DEFAULT_BUSY_STALE_MS)
+      : o.staleMs;
+    if (prev.escalated || now - prev.since < limit) continue;
     prev.escalated = true;
     const task = t.labels?.[LABEL_TASK];
     const minutes = Math.max(1, Math.round((now - prev.since) / 60_000));
