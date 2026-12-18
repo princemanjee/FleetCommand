@@ -1,6 +1,6 @@
 # Decisions
 
-This file records the twenty-nine decisions (D1 to D29) the Fleet Admiral made for FleetCommand. Each entry gives the question, the choice made, the date answered (UTC), and the Fleet Admiral's own words quoted exactly as recorded, typos included, where he wrote any. Lines marked "Plan's reading" are not his words: they come from section 6 of the build plan (for D19 to D23, from the review-fixes spec, `.scratch/review-fixes-d33728a/spec.md`; for D24, from the unsigned-macOS report, `.scratch/review-fixes-d33728a/13-unsigned-macos-report.md`; for D25, from task P9.SS2.SH3.T1; for D26, from task P9.SS2.SH3.T10; for D27, from the supervisor's rule in task P9.SS2.SH3.T11; for D29, from task P2.SS1.SH1.T57) and say how an answer was read or what it changed.
+This file records the thirty decisions (D1 to D30) the Fleet Admiral made for FleetCommand. Each entry gives the question, the choice made, the date answered (UTC), and the Fleet Admiral's own words quoted exactly as recorded, typos included, where he wrote any. Lines marked "Plan's reading" are not his words: they come from section 6 of the build plan (for D19 to D23, from the review-fixes spec, `.scratch/review-fixes-d33728a/spec.md`; for D24, from the unsigned-macOS report, `.scratch/review-fixes-d33728a/13-unsigned-macos-report.md`; for D25, from task P9.SS2.SH3.T1; for D26, from task P9.SS2.SH3.T10; for D27, from the supervisor's rule in task P9.SS2.SH3.T11; for D29, from task P2.SS1.SH1.T57; for D30, from task P2.SS1.SH1.T65) and say how an answer was read or what it changed.
 
 Where a decision was answered more than once, the newest answer is the one recorded here.
 
@@ -46,6 +46,7 @@ Where a decision was answered more than once, the newest answer is the one recor
 - Choice: A private GitHub repository.
 - Answered: 2026-11-18.
 - The Fleet Admiral's words: "It will eventually be opensourced but for now private github repo"
+- Fact since: the repository is public on GitHub (`princemanjee/FleetCommand`, `visibility: PUBLIC`, created 2026-11-19 UTC). GitHub gives its creation date, not the date it went public, and no reason or date for the change is recorded here or in the decision records. This entry stays as answered; the choice above no longer describes the repository.
 - Plan's reading: Recommended option, with an instruction. Because what is committed now becomes public later, a licence, a notices file and a secrets check are needed from the first commit.
 
 ## D7. Licence for FleetCommand

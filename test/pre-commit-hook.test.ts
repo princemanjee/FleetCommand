@@ -93,6 +93,15 @@ beforeAll(() => {
   for (const d of ["src", "spikes/secret-store", "spikes/hc-rpc"]) {
     cpSync(join(repoRoot, d), join(scratch, d), { recursive: true });
   }
+  // The hook runs the docs plain-word check first: it needs the contract test and the docs it reads.
+  mkdirSync(join(scratch, "test"), { recursive: true });
+  cpSync(
+    join(repoRoot, "test", "agent-contract.test.ts"),
+    join(scratch, "test", "agent-contract.test.ts"),
+  );
+  for (const f of ["CLAUDE.md", "AGENTS.md", "GLOSSARY.md"])
+    cpSync(join(repoRoot, f), join(scratch, f));
+  cpSync(join(repoRoot, "docs"), join(scratch, "docs"), { recursive: true });
   // Type declarations and tools are shared, not copied.
   symlinkSync(findNodeModules(), join(scratch, "node_modules"), "junction");
   git(["init", "-q"]);
@@ -158,6 +167,16 @@ describe("pre-commit hook", () => {
       join(repoRoot, "src", "secrets-check.ts"),
       join(sub, "src", "secrets-check.ts"),
     );
+    mkdirSync(join(sub, "test"), { recursive: true });
+    cpSync(
+      join(repoRoot, "test", "agent-contract.test.ts"),
+      join(sub, "test", "agent-contract.test.ts"),
+    );
+    for (const f of ["CLAUDE.md", "AGENTS.md", "GLOSSARY.md"])
+      cpSync(join(repoRoot, f), join(sub, f));
+    cpSync(join(repoRoot, "docs"), join(sub, "docs"), { recursive: true });
+    for (const f of ["agents-lint.ts", "paths.ts"])
+      cpSync(join(repoRoot, "src", f), join(sub, "src", f));
     cpSync(join(repoRoot, "package.json"), join(sub, "package.json"));
     cpSync(join(repoRoot, "biome.json"), join(sub, "biome.json"));
     cpSync(join(repoRoot, "tsconfig.json"), join(sub, "tsconfig.json"));
