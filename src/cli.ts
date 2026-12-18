@@ -116,6 +116,7 @@ import { runTopologyCommand } from "./topology.ts";
 import { installedFleetctl, runUpgradeCommand } from "./upgrade.ts";
 import { getVersion } from "./version.ts";
 import { runWakeCommand } from "./wake-cli.ts";
+import { runPreviewCommand } from "./preview.ts";
 import { runWasteCommand } from "./waste.ts";
 import {
   ensureWatcher,
@@ -147,7 +148,7 @@ export const HELP_LINES: readonly string[] = [
   "Frozen: (dev runs from a source checkout only)",
   "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, colors,",
   "  consolidate, decide, decommission, dev, doctor, events, exec, fighter, fleet, gate, git, hc, hold,",
-  "  hp, hq, icon, import, install, land, lint, mailbox, memory, migrate, orchestrator, owner, plan, pr,",
+  "  hp, hq, icon, import, install, land, lint, mailbox, memory, migrate, orchestrator, owner, plan, pr, preview,",
   "  recall, reject, remember, route, run, sandbox, say, screen, search, secret, sector, services, signin, source,",
   "  spend, stats, sync, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch",
 ];
@@ -693,6 +694,8 @@ export function main(
   if (args[0] === "spend")
     return runSpendCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "wake") return runWakeCommand(args.slice(1), { out, err });
+  if (args[0] === "preview")
+    return runPreviewCommand(args.slice(1), { out, err });
   if (args[0] === "land")
     return runLandCommand(args.slice(1), { out, err, home: homedir() });
   if (
