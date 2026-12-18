@@ -12,9 +12,11 @@ import { join } from "node:path";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { ledgerPath, readLedger } from "../src/ledger.ts";
+import { SUPERVISOR_CONTRACT } from "../src/supervisor-contract.generated.ts";
 import {
   SUPERVISOR_CHECKED_KIND,
   SUPERVISOR_LEFT_FOR_OWNER_KIND,
+  SUPERVISOR_NOTE_VERBS,
   SUPERVISOR_NUDGED_KIND,
   SUPERVISOR_RETRIED_KIND,
   SUPERVISOR_SKIPPED_KIND,
@@ -239,5 +241,13 @@ describe("fleetctl supervisor note", () => {
     ]);
     expect(emptyWhy.code).toBe(1);
     expect(emptyWhy.err.join("\n")).toContain("must not be empty");
+  });
+
+  test("the compiled supervisor contract tells the First Mate to note every check, nudge, retry, hand-off and skip", () => {
+    expect(SUPERVISOR_CONTRACT).toContain("fleetctl supervisor note");
+    for (const verb of SUPERVISOR_NOTE_VERBS) {
+      expect(SUPERVISOR_CONTRACT).toContain(`\`${verb}\``);
+    }
+    expect(SUPERVISOR_CONTRACT).toContain("Ship's Log");
   });
 });
