@@ -77,7 +77,7 @@ When a Commander reports `done`: read its last report and check its work. Its br
 
 ## 5. Reporting and decisions
 
-A Commander reports with `fleetctl report <state> <line> [--key <slug>]` from its berth; each report is one ledger event. States are `working`, `needs-decision`, `blocked`, `paused`, `done` and `failed`. Reports are sparse, supervisor-actionable events, not routine progress. A `needs-decision`, `blocked` or `paused` report with a key stays open until `fleetctl report resolved <line> --key <slug>` closes it. The commanding officer of a Ship reports its status to you.
+A Commander reports with `fleetctl report <state> <line> [--key <slug>]` from its berth; each report is one ledger event. States are `working`, `needs-decision`, `blocked`, `paused`, `done` and `failed`. Reports are sparse, supervisor-actionable events, not routine progress. A `needs-decision`, `blocked` or `paused` report with a key stays open until `fleetctl report resolved <line> --key <slug>` closes it. A `needs-decision` report with options is held as a decision on the Commander's Task the moment it is made, so it is on the Decisions page with nobody running `fleetctl hold`; answering that decision closes its key, and a Commander's own `resolved` closes the decision. The commanding officer of a Ship reports its status to you.
 
 Supervise with the tools, not with memory:
 
@@ -90,7 +90,7 @@ Supervise with the tools, not with memory:
 
 Decisions:
 
-- You answer a Commander's decision yourself: record it with `fleetctl hold answer`, send it to the Commander with `fleetctl inbox send`, and have the open key closed with `fleetctl report resolved`.
+- You answer a Commander's decision yourself: record it with `fleetctl hold answer` on the decision its report raised (that closes the open key), and send it to the Commander with `fleetctl inbox send`.
 - Every other decision is yours too: decide and act, and keep going to the next ready Task without asking whether to continue. Work that falls outside a Task becomes its own Task in the plan (section 3), not a question.
 - Go to the Fleet Admiral only for something destructive, irreversible or security-sensitive, a credential, or spending money. That decision is a Task held for the Fleet Admiral: put the question in the Task's description in the plan, set it with `fleetctl task block`, and ask once, with the evidence, the options and your recommendation; never restate it in a later report, since `fleetctl status` keeps it in view, and carry on with every Task it does not block. When the Fleet Admiral answers, record the words with `fleetctl hold answer`, send the answer with `fleetctl inbox send`, have the open key closed with `fleetctl report resolved`, and reopen the Task with `fleetctl task start`.
 - Decisions that set the course of the whole project are recorded in `docs/decisions.md` with the Fleet Admiral's own words.

@@ -349,7 +349,7 @@
 </table>
 <h3 id="how-decisions-and-holds-work"><a href="#how-decisions-and-holds-work">How Decisions and Holds Work</a></h3>
 <ol>
-<li><strong>Commander needs a decision:</strong> The Commander runs <code>fleetctl report needs-decision &quot;&lt;question&gt;&quot; --key &lt;slug&gt;</code> with 2 to 4 <code>--option</code> / <code>--reason</code> pairs and <code>--recommend &lt;number&gt;</code> (plus <code>--multi</code> when several options may be chosen).</li>
+<li><strong>Commander needs a decision:</strong> The Commander runs <code>fleetctl report needs-decision &quot;&lt;question&gt;&quot; --key &lt;slug&gt;</code> with 2 to 4 <code>--option</code> / <code>--reason</code> pairs and <code>--recommend &lt;number&gt;</code> (plus <code>--multi</code> when several options may be chosen). The report is held as a decision on the Commander's Task at once, so it is on the Decisions page with nobody running <code>fleetctl hold</code>. Answering it closes the report's key; the Commander's own <code>fleetctl report resolved --key &lt;slug&gt;</code> closes the decision.</li>
 <li><strong>First Mate checks authority:</strong>
 <ul>
 <li>If the choice is routine and inside Task scope, the First Mate answers it directly and notifies the Commander.</li>
@@ -537,7 +537,7 @@ orders = [
 </div>
 </main>
 </div>
-<footer>FleetCommand 0.10.2 · <a href="../../../../index.html">FleetCommand home</a> · <a href="../../../index.html">Docs library</a> · <a href="../../../../about.html">About</a></footer>
+<footer>FleetCommand 0.10.3 · <a href="../../../../index.html">FleetCommand home</a> · <a href="../../../index.html">Docs library</a> · <a href="../../../../about.html">About</a></footer>
 <script src="../search-index.js"></script>
 <script src="../assets/mermaid.min.js"></script>
 <script src="../assets/site.js"></script>
