@@ -1650,9 +1650,31 @@ Plan task 69. `fleetctl decide`, `remember`, `recall` and `search` keep and find
 | `fleetctl remember <text> [--tag <tag>]...` | Keep one line. |
 | `fleetctl decide <decision> [--why <reason>] [--tag <tag>]...` | Keep a decision, with its reason. |
 | `fleetctl recall <word>... [--json]` | Entries holding every given word, whole and case-insensitive, newest first (words of the text, the reason and the tags). |
-| `fleetctl search <phrase> [--limit N] [--json]` | Entries matching any term of the phrase (a term matches the start of a word), the ones matching most terms first. |
+
+`fleetctl search` now searches every source (next section); these entries are among its `ledger` hits. `LedgerMemory.search` stays for callers of the backend.
 
 The check is the same command in PowerShell and zsh: `bun test test/team-memory.test.ts` (an entry stored with `remember` is returned by `recall` for one of its words; the index is rebuilt from the ledger after it is deleted). It has run on macOS here; the Windows run is the same command on the Windows Machine.
+
+## Search and deep search (task P19.SS2.SH1.T1)
+
+Ticket `.scratch/cloudroom-integration/issues/28-search.md`, ADR 0005. Code: `src/search.ts`, `src/search-cli.ts`, `src/deep-search.ts`.
+
+| Command | What it does |
+| --- | --- |
+| `fleetctl search <words> [--source <s>]... [--limit N] [--json] [--root <path>]` | One ranked list from every source, each line `[source] <id>  <title>: <text>`, then a `note:` line for each source skipped. Sources: `plan` (item titles, descriptions, notes), `decision` (held decisions: prompt, options, reasons, answer), `report` (`ship.report` lines), `ledger` (every other ledger kind, `memory.decide` and `memory.remember` included), `mempalace` (`mempalace_search` through Memory Alpha's route) and `hindsight` (recall from the `fleet-lessons` bank). `--source` takes one or a comma list. Default 20 hits. |
+| `fleetctl search --deep "<question>" [--json] [--root <path>]` | Claude Haiku answers from read-only fleetctl output, then prints `record ids:` (cited ids that a tool answer really held), any cited id no tool returned, and each command it ran or that was refused. |
+
+- **Where it reads.** Inside a Berth it reads its spacedock's plan and ledger (`findSpacedockRoot`). The plan file is read from disk, not through `readPlan`, so a search never writes. Outside a project only MemPalace and Hindsight are searched, with a note.
+- **Ranking.** Each word of the query is matched against the start of each word of a field; a title counts 3, a decision's text 2, a description or note 1; the whole phrase found as written adds a bonus. MemPalace's `similarity` and Hindsight's own order are blended with the same word match, so all sources sort on one 0-to-1 score.
+- **A source that is down** is skipped with a note (`Hindsight skipped: ...`, `MemPalace skipped: ...`) and never fails the search. Each remote source has 20 s. `FLEETCTL_NO_PALACE=1` and `FLEETCTL_NO_HINDSIGHT=1` turn them off.
+- **Deep search's locks**, each enough on its own:
+  1. `claude -p --model haiku --tools "" --strict-mcp-config --mcp-config <file> --allowedTools mcp__fleet__fleetctl --permission-mode dontAsk --setting-sources "" --disable-slash-commands --no-session-persistence`: no built-in tool (no Bash, no file writes), no other MCP server or claude.ai connector, no settings, hooks or skills, and anything not allowed is denied, never asked. It runs in an empty temporary folder, so no project CLAUDE.md reaches it.
+  2. Its one tool is `fleetctl search mcp --root <project>` (a stdio MCP server in this same fleetctl), which runs only `search` (not `--deep`), `task|plan list|show` and `lesson list|ls|recall`, and refuses anything else, `--fleet` included.
+  3. Every fleetctl it starts carries `FLEETCTL_READ_ONLY=1`, and `main` refuses any command but those while it is set.
+- **The owner's login.** `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_BASE_URL` are removed from claude's environment, so it uses the signed-in Claude account (stream-json `apiKeySource: none`) and never OmniRoute (ADR 0005).
+- **Record ids.** The model is told to cite ids in square brackets and end with `IDS: ...`; an id counts only when some tool answer contained it.
+
+The check is `bun test test/search.test.ts`: a project with a plan, a decision, reports and a team-memory note, a stand-in MemPalace hub and a stand-in Hindsight on loopback speaking their real protocols, the notes when both are down, the command's output, the read-only list, `main` refusing `task add` under `FLEETCTL_READ_ONLY=1`, the MCP tool, claude's arguments and environment, and reading a recorded stream. The real runs against Haiku are in `.scratch/cloudroom-integration/proof-28-search.md`.
 
 ## hp compatibility command
 

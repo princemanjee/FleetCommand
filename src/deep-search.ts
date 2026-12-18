@@ -342,6 +342,7 @@ export function parseDeepStream(lines: readonly string[]): DeepResult {
   let model: string | undefined;
   let costUsd: number | undefined;
   const denied: string[] = [];
+  let toolFailed = false;
   for (const line of lines) {
     let m: Json;
     try {
@@ -350,6 +351,10 @@ export function parseDeepStream(lines: readonly string[]): DeepResult {
       continue;
     }
     if (m.type === "system" && typeof m.model === "string") model = m.model;
+    if (m.type === "system" && Array.isArray(m.mcp_servers))
+      for (const s of m.mcp_servers as Json[])
+        if (s.name === MCP_SERVER_NAME && s.status === "failed")
+          toolFailed = true;
     const content = ((m.message as Json | undefined)?.content ?? []) as Json[];
     if (m.type === "assistant" && Array.isArray(content))
       for (const c of content) {
@@ -392,6 +397,12 @@ export function parseDeepStream(lines: readonly string[]): DeepResult {
     }
   }
   const all = order.map((id) => calls.get(id) as DeepToolCall);
+  // Without its tool the model can only guess: never pass that off as an answer.
+  if (toolFailed && all.every((c) => c.result === "")) {
+    ok = false;
+    error =
+      "the read-only fleetctl tool did not start (claude reported its MCP server failed); nothing was searched";
+  }
   const idLine = /^\s*IDS:\s*(.*)$/im.exec(answer);
   const cited = new Set<string>();
   if (idLine !== null)
