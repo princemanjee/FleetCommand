@@ -2,6 +2,10 @@
 
 What changed in each FleetCommand release. The newest release comes first.
 
+## Unreleased
+
+- An answer on the Decisions page wakes the First Mate (task P10.SS1.SH1.T129). On 18 Dec the owner answered cloudroom's P1.SS1.SH1.T2.D1 (13:21Z) and PRMLLMLibrary's P1.SS1.SH1.T13.D9 (13:16Z), and the First Mate did not see them for two hours and told him they were still waiting: an answer released its Task, but nothing told the First Mate. The watcher now reads every registered project's answered decisions every 5 seconds and queues one wake per answer the owner gave, in any project and from any machine, with the decision id, the project and his words, the same queue a done report uses. Automatic answers queue none. Check: `bun test test/answer-wakes.test.ts`.
+
 ## 0.10.3 - 2026-12-18
 
 Builds for Windows x64, Windows on ARM, macOS arm64 (Apple silicon), macOS x64 (Intel), Linux x64 and Linux arm64. Each archive holds `fleetctl` and the FleetView package; install steps are in the Installation Guide (`docs/manuals/installation/README.md`).

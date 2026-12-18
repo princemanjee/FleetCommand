@@ -16,6 +16,11 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
+  ANSWER_EVERY_MS,
+  type AnswerSeen,
+  answerWakePass,
+} from "./answer-wakes.ts";
+import {
   appendFileSync,
   closeSync,
   existsSync,
@@ -325,6 +330,12 @@ export interface WatchOptions {
    * ready Tasks queued for the First Mate (task P10.SS1.SH1.T74); `null` never. Default 30 s.
    */
   unblockMs?: number | null;
+  /**
+   * How often every spacedock's answered decisions are read and each answer the owner gave wakes the First Mate
+   * with the decision id, the project and his words (task P10.SS1.SH1.T129, src/answer-wakes.ts); `null` never.
+   * Default 5 s (ANSWER_EVERY_MS).
+   */
+  answerMs?: number | null;
   /**
    * How often each project's plan is refreshed from the plan home on a machine that is not the home (task
    * P10.SS1.SH1.T97); `null` never. Default 60 s (HOME_PULL_EVERY_MS). Off in tests (FLEETCTL_NO_SHARED_PLAN).
@@ -646,6 +657,8 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastBudgetCheck = 0;
   let lastUnblock = 0;
   let unblocking: Promise<void> | undefined;
+  let lastAnswers = 0;
+  const answersSeen: AnswerSeen = new Map();
   let lastKernel = 0;
   // The first probe is one interval after start, so a short run never starts one.
   let lastMacSecurity = Date.now();
@@ -692,6 +705,24 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
       if (Date.now() - lastScan >= (o.staleScanMs ?? DEFAULT_STALE_SCAN_MS)) {
         lastScan = Date.now();
         await scanScreens(wakes, tracker, o);
+      }
+      // An answer the owner gave on the Decisions page, in any project and on any machine, wakes the First Mate
+      // like a done report (task P10.SS1.SH1.T129): queued here, delivered just below. Automatic answers do not.
+      if (
+        o.answerMs !== null &&
+        Date.now() - lastAnswers >= (o.answerMs ?? ANSWER_EVERY_MS)
+      ) {
+        lastAnswers = Date.now();
+        try {
+          for (const w of answerWakePass(
+            o.fleetHome ?? getFleetHome(),
+            listSpacedocks({ fleetHome: o.fleetHome }),
+            { seen: answersSeen, log: o.log },
+          ))
+            o.log?.(`${w.spacedock}: woke the First Mate: ${w.line}`);
+        } catch (e) {
+          o.log?.(`answers: ${e instanceof Error ? e.message : String(e)}`);
+        }
       }
       if (Date.now() - lastDeliver >= 1000) {
         lastDeliver = Date.now();
