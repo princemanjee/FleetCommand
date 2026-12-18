@@ -329,12 +329,26 @@ describe("route sync with local model discovery", () => {
     const plain = await fakeService();
     const svc = await fakeService();
     // oMLX is already a provider of StarFleet Command (the route OpenCode uses); it is kept.
-    const omlx = { id: "pre", prefix: "omlx", baseUrl: "http://127.0.0.1:8000/v1" };
+    const omlx = {
+      id: "pre",
+      prefix: "omlx",
+      baseUrl: "http://127.0.0.1:8000/v1",
+    };
     svc.nodes.set("pre", { ...omlx });
     const backend = new FakeBackend();
-    const o = { root: repo, home, sector: "mac-studio", discover: async () => found() };
+    const o = {
+      root: repo,
+      home,
+      sector: "mac-studio",
+      discover: async () => found(),
+    };
 
-    await syncRoutes({ root: repo, home, url: plain.url, backend: new FakeBackend() });
+    await syncRoutes({
+      root: repo,
+      home,
+      url: plain.url,
+      backend: new FakeBackend(),
+    });
     const dry = await syncRoutes({ ...o, url: svc.url, backend, dryRun: true });
     expect(dry.local?.map((l) => [l.sector, l.kind, l.state])).toEqual([
       ["mac-studio", "ollama", "would register"],
@@ -365,14 +379,21 @@ describe("route sync with local model discovery", () => {
       },
     ]);
     expect(svc.nodes.get("pre")).toEqual(omlx);
-    expect(svc.calls.filter((c) => c.startsWith("PUT /api/provider-nodes"))).toEqual([]);
+    expect(
+      svc.calls.filter((c) => c.startsWith("PUT /api/provider-nodes")),
+    ).toEqual([]);
 
     // The fixed routes: the same combos as a sync with no discovery at all.
     const combos = (f: Fake) =>
       [...f.combos.values()].map((c) => [c.name, c.models]).sort();
     expect(combos(svc)).toEqual(combos(plain));
 
-    const again = await syncRoutes({ ...o, url: svc.url, backend, dryRun: true });
+    const again = await syncRoutes({
+      ...o,
+      url: svc.url,
+      backend,
+      dryRun: true,
+    });
     expect(again.changes).toEqual([]);
     expect(again.local?.[0]?.state).toBe("present");
   });
@@ -384,28 +405,46 @@ describe("route sync with local model discovery", () => {
     const exec: ExecFn = async (on, argv) => {
       const url = argv[argv.length - 1] as string;
       if (on === "mac-studio" && url.includes(":11434/"))
-        return { code: 0, stdout: `${JSON.stringify({ data: [{ id: "llama3.2" }] })}\n200` };
+        return {
+          code: 0,
+          stdout: `${JSON.stringify({ data: [{ id: "llama3.2" }] })}\n200`,
+        };
       return { code: 7, stdout: "" };
     };
     const code = await runRouteCommand(
-      ["sync", "--dry-run", "--root", repo, "--url", svc.url, "--sector", "mac-studio"],
+      [
+        "sync",
+        "--dry-run",
+        "--root",
+        repo,
+        "--url",
+        svc.url,
+        "--sector",
+        "mac-studio",
+      ],
       {
         out: (l) => out.push(l),
         err: () => {},
         home,
         discover: {
           here: { sector: "windows", platform: "win32" },
-          machines: async () => [{ name: "mac-studio", host: "Mac-Studio.local" }],
+          machines: async () => [
+            { name: "mac-studio", host: "Mac-Studio.local" },
+          ],
           exec,
         },
       },
     );
     expect(code).toBe(0);
     const text = out.join("\n");
-    expect(text).toContain("would create provider ollama (http://127.0.0.1:11434/v1 on mac-studio: llama3.2)");
+    expect(text).toContain(
+      "would create provider ollama (http://127.0.0.1:11434/v1 on mac-studio: llama3.2)",
+    );
     expect(text).toContain(
       "local ollama on mac-studio (http://127.0.0.1:11434/v1): llama3.2; would register as ollama/<model>",
     );
-    expect(text).toContain("not probed: windows (the PC serves no local models)");
+    expect(text).toContain(
+      "not probed: windows (the PC serves no local models)",
+    );
   });
 });

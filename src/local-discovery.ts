@@ -90,8 +90,7 @@ export function probeTargets(
     local: boolean,
   ): void => {
     if (targets.some((t) => t.sector === sector)) return;
-    if (role === "mac" || role === "rog")
-      targets.push({ sector, role, local });
+    if (role === "mac" || role === "rog") targets.push({ sector, role, local });
     else
       skipped.push({
         sector,

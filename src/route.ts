@@ -993,7 +993,10 @@ async function runSync(f: Flags, o: RouteCommandOptions): Promise<number> {
       discoverLocalModels(
         { home: o.home },
         {
-          exec: coreExec({ connect: o.connect, connectOptions: o.connectOptions }),
+          exec: coreExec({
+            connect: o.connect,
+            connectOptions: o.connectOptions,
+          }),
           machines: coreMachineHosts({
             connect: o.connect,
             connectOptions: o.connectOptions,
