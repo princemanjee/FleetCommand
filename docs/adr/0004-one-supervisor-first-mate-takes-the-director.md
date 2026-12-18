@@ -26,4 +26,4 @@ Cloudroom (Apache-2.0, `github.com/davidondrej/cloudroom`) has a **Director**: a
 ## Consequences
 
 - The watcher gains the change check and a timed sweep; the First Mate's brief gains the nudge limits and the lessons block.
-- How the First Mate learns (ask first or not) and where lessons live are owner decisions P10.SS1.SH1.T128.D1 and D2; the spec builds on the recommended answers until he answers.
+- How the First Mate learns (never asks first; learns from corrections) and where lessons live (Hindsight, with a MemPalace copy) were elected as decisions P10.SS1.SH1.T128.D1 and D2 on 2026-12-18.
