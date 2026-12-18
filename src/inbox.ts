@@ -27,6 +27,14 @@ import { createTerminalOps } from "./herdr/terminal.ts";
 import { connectHc } from "./herdr/transport.ts";
 import { SILO_DIR } from "./commission.ts";
 import { LedgerError, type LedgerOptions, withLedgerLock } from "./ledger.ts";
+import {
+  isFirstMateSender,
+  readLastNudge,
+  readStopFingerprint,
+  refuseRepeatNudge,
+  sameStopFingerprint,
+  writeLastNudge,
+} from "./nudge-limits.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { findSpacedockRoot, PlanError } from "./plan-store.ts";
 import { MAX_LINE } from "./report.ts";
@@ -341,7 +349,7 @@ export async function ackInbox(
 // Command line
 
 export const INBOX_USAGE = [
-  "Usage: fleetctl inbox send <task> <line> [--root <path>]",
+  "Usage: fleetctl inbox send <task> <line> [--from <sender>] [--root <path>]",
   "       fleetctl inbox list <task> [--root <path>]",
   "       fleetctl inbox ack <task> <number> [--root <path>]",
 ];
@@ -360,6 +368,10 @@ export interface InboxCommandOptions {
   platform?: Platform;
   /** How `send` reaches herdr-core to tell the agent; tests pass a stand-in. */
   core?: () => Promise<InboxCore>;
+  /** Mirror folder for ledger appends (tests pass null to skip mirroring). */
+  mirrorDir?: string | null;
+  /** Machine name recorded on held decisions created by repeat-nudge refusals (tests). */
+  machine?: string;
 }
 
 export async function defaultCore(): Promise<InboxCore> {
@@ -433,9 +445,11 @@ export async function tellAgent(
 function parseInboxArgs(rest: string[]): {
   positional: string[];
   root: string;
+  from?: string;
 } {
   const positional: string[] = [];
   let root = ".";
+  let from: string | undefined;
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i] as string;
     if (a === "--root") {
@@ -444,10 +458,24 @@ function parseInboxArgs(rest: string[]): {
         throw new InboxError("--root needs a value");
       root = v;
     } else if (a.startsWith("--root=")) root = a.slice(7);
+    else if (a === "--from") {
+      const v = rest[++i];
+      if (v === undefined || v.startsWith("--"))
+        throw new InboxError("--from needs a value");
+      from = v;
+    } else if (a.startsWith("--from=")) from = a.slice(7);
     else if (a.startsWith("--")) throw new InboxError(`unknown option ${a}`);
     else positional.push(a);
   }
-  return { positional, root };
+  return { positional, root, ...(from === undefined ? {} : { from }) };
+}
+
+function checkInboxFrom(from: string): string {
+  const trimmed = from.trim();
+  if (trimmed === "") throw new InboxError("--from must not be empty");
+  if (/[\r\n]/.test(from))
+    throw new InboxError("--from must be a single line");
+  return trimmed;
 }
 
 function parseMessageNumber(s: string): number {
@@ -469,7 +497,9 @@ export async function runInboxCommand(
     return 1;
   }
   try {
-    const { positional, root } = parseInboxArgs(args.slice(1));
+    const { positional, root, from: rawFrom } = parseInboxArgs(args.slice(1));
+    if (rawFrom !== undefined && verb !== "send")
+      throw new InboxError("--from is only valid for inbox send");
     const want = verb === "list" ? 1 : 2;
     if (positional.length !== want)
       throw new InboxError(INBOX_USAGE[usageIndex] as string);
@@ -479,15 +509,62 @@ export async function runInboxCommand(
     const task = positional[0] as string;
     if (verb === "send") {
       const line = positional[1] as string;
-      const r = await sendInbox(repo, task, line, opts);
-      const told = await tellAgent(
-        repo,
-        task,
-        r.num,
-        line,
-        o.core ?? defaultCore,
-        platform,
-      );
+      const from =
+        rawFrom === undefined ? "supervisor" : checkInboxFrom(rawFrom);
+      checkInboxTask(task);
+      checkInboxLine(line);
+      requireSilo(repo, opts);
+      const core = o.core ?? defaultCore;
+      const firstMate = isFirstMateSender(from);
+      const fingerprint = firstMate
+        ? await readStopFingerprint(repo, task, core, opts)
+        : null;
+      if (firstMate && fingerprint !== null) {
+        const prev = readLastNudge(repo, task, opts);
+        if (prev !== null && sameStopFingerprint(fingerprint, prev.fingerprint)) {
+          const refused = await refuseRepeatNudge(
+            repo,
+            { task, line, prev, fingerprint },
+            {
+              ...opts,
+              ...(o.mirrorDir === undefined ? {} : { mirrorDir: o.mirrorDir }),
+              ...(o.machine === undefined ? {} : { machine: o.machine }),
+            },
+          );
+          if (refused.decisionId !== undefined) {
+            o.err(
+              `fleetctl inbox send: refused repeat nudge for ${task}: Commander stopped the same way as last nudge; held decision ${refused.decisionId} for the owner (recorded supervisor.left_for_owner ${refused.eventId})`,
+            );
+          } else {
+            o.err(
+              `fleetctl inbox send: refused repeat nudge for ${task}: Commander stopped the same way as last nudge (recorded supervisor.left_for_owner ${refused.eventId}; could not hold decision: ${refused.holdError})`,
+            );
+          }
+          if (refused.mirrorError) {
+            o.err(
+              `fleetctl inbox send: mirror not updated: ${refused.mirrorError}`,
+            );
+          }
+          return 1;
+        }
+      }
+      const r = await sendInbox(repo, task, line, { ...opts, from });
+      if (firstMate && fingerprint !== null) {
+        await writeLastNudge(
+          repo,
+          task,
+          {
+            task,
+            at: new Date().toISOString(),
+            num: r.num,
+            line,
+            from,
+            fingerprint,
+          },
+          opts,
+        );
+      }
+      const told = await tellAgent(repo, task, r.num, line, core, platform, from);
       o.out(`sent ${formatNumber(r.num)}; ${told}`);
       return 0;
     }
