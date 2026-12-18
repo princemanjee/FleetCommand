@@ -364,6 +364,7 @@
 fleetctl hold answer &lt;hold-id&gt; --option 1 --words &quot;Use TOML to match ops.toml&quot;
 </code></pre>
 </li>
+<li>Either way, the watcher wakes the First Mate within seconds with the decision id, the project and the owner's words, in any project and from any machine. Automatic approvals do not wake it.</li>
 </ul>
 </li>
 <li><strong>Resuming work:</strong> Once answered, the First Mate sends the decision via <code>fleetctl inbox send</code>, ensures the open key is closed with <code>fleetctl report resolved</code>, and reopens the Task with <code>fleetctl task start</code>. Completing a Task with an open hold is refused automatically by the plan store.</li>
