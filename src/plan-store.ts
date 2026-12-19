@@ -217,6 +217,9 @@ export interface TaskNote {
 export const HOLD_STATES = ["open", "deferred", "answered"] as const;
 export type HoldState = (typeof HOLD_STATES)[number];
 
+export const HOLD_KINDS = ["decision", "permission"] as const;
+export type HoldKind = (typeof HOLD_KINDS)[number];
+
 /** A decision held for the Fleet Admiral; the task that carries it gates `origin`. */
 export interface Hold {
   /** The task whose completion this decision gates. */
@@ -226,6 +229,14 @@ export interface Hold {
   options: StoredOption[];
   /** Whether the answer may choose more than one option. */
   multi?: boolean;
+  /**
+   * What the hold asks (task P21.SS1.SH1.T2): a `decision` for the owner's choice, or a `permission` prompt (an
+   * agent program asking to run a tool, or a `fleetctl ask` approval) answered allow once, allow for the session
+   * or deny. Absent reads as `decision`.
+   */
+  kind?: HoldKind;
+  /** A permission hold only: when it is denied for want of an answer (ISO time). */
+  expires?: string;
   /** Why the recommended options are recommended. */
   reasons: string;
   state: HoldState;
@@ -383,6 +394,8 @@ function validateHold(
     "prompt",
     "options",
     "multi",
+    "kind",
+    "expires",
     "reasons",
     "state",
     "until",
@@ -417,6 +430,13 @@ function validateHold(
     );
   if (h.multi !== undefined && typeof h.multi !== "boolean")
     out.push(".multi: expected true or false");
+  if (h.kind !== undefined && !oneOf(HOLD_KINDS, h.kind))
+    out.push(`.kind: expected one of ${quoted(HOLD_KINDS)}`);
+  if (
+    h.expires !== undefined &&
+    (typeof h.expires !== "string" || Number.isNaN(Date.parse(h.expires)))
+  )
+    out.push(".expires: expected a time");
   if (
     h.source !== undefined &&
     (typeof h.source !== "string" || h.source === "")
