@@ -45,6 +45,7 @@ import {
   withFallback,
 } from "./decision-options.ts";
 import {
+  NOT_CAUGHT_UP,
   pushDecisions,
   recordPush,
   retryUnsynced,
@@ -1024,8 +1025,12 @@ async function decisionFilesCommand(
     if (c.line.startsWith("kept out of git")) return 0; // a public repository: nothing to push (task P8.SS1.SH1.T91)
     // Decision commits waiting to go go at once, so the other machines' next pull has them.
     if (f.noPush) return 0;
-    o.out(pushDecisions(root).line);
+    const p = pushDecisions(root);
+    // A checkout that could not follow origin is said on stderr and fails the command (task P10.SS1.SH1.T145).
+    const stuck = p.line.includes(NOT_CAUGHT_UP);
+    (stuck ? o.err : o.out)(p.line);
     if (c.line.startsWith("skipped")) recordPush(root, false, c.line);
+    if (stuck) return 1;
     const left = unsyncedAnswers(root, { graceMs: 0 });
     if (left.length === 0) return 0;
     o.err(unsyncedLine(root, left));
