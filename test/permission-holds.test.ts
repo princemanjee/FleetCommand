@@ -506,7 +506,9 @@ describe("the ACP host with the fake ACP program", () => {
     typed?.("ask permission\r");
     // The prompt is on the Prompts tab while the program waits.
     await answer?.();
-    for (let i = 0; i < 400 && !screen.includes("permission outcome"); i++)
+    // The program's line comes in pieces; wait for the whole of it.
+    const whole = /permission outcome: (selected \S+|cancelled)/;
+    for (let i = 0; i < 400 && !whole.test(screen); i++)
       await new Promise((r) => setTimeout(r, 25));
     host.stop();
     return screen;
