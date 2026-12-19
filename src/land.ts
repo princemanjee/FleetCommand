@@ -36,6 +36,12 @@
 // push, no catch-up worker and no wake (`land.passed`): marked done when its branch is already in origin's
 // default branch, left to the machine the plan names for it otherwise. A stuck entry of that kind is
 // dropped by the watcher's next landing pass.
+//
+// Task P10.SS1.SH1.T163: on 19 Dec the PC logged `no branch to merge` for a Task built on the ROG whose
+// branch was only on GitHub, marked it done, tore it down and pushed; nothing had been merged. Origin's
+// Task branch is now fetched before deciding: a branch only on origin is taken from there and landed
+// here; a branch that exists nowhere is a stuck landing, never done; and the Task is done only once the
+// branch's tip is in the default branch.
 import { spawn } from "node:child_process";
 import {
   closeSync,
@@ -54,7 +60,12 @@ import { SILO_DIR } from "./commission.ts";
 import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
 import { runGitHidden } from "./git-run.ts";
 import { asRecorded, fromLedger, recordDetail } from "./item-detail.ts";
-import { type BranchHome, branchHome } from "./land-branch.ts";
+import {
+  type BranchHome,
+  branchHome,
+  inBase,
+  takeOriginBranch,
+} from "./land-branch.ts";
 import { deleteLandedBranch } from "./land-branch-delete.ts";
 import { landingPush } from "./land-push.ts";
 import type { SectorRun } from "./land-sectors.ts";
@@ -782,22 +793,22 @@ type Outcome =
   | { kind: "catch-up"; step: string; reason: string };
 
 /**
- * Where `task`'s branch is, for this machine (task P10.SS1.SH1.T103). A default branch or plan that
- * cannot be read says nothing (`none`): the landing goes on as before.
+ * Where `task`'s branch is, for this machine (task P10.SS1.SH1.T103). A default branch that cannot be
+ * read says nothing (`unknown`): the merge itself then says what is wrong.
  */
 function whereBranch(
   root: string,
   task: string,
-  charter: Charter,
+  _charter: Charter,
   o: LandOptions,
-): BranchHome {
+): BranchHome | { kind: "unknown" } {
   let base: string;
   try {
     base = defaultBase(root);
   } catch {
-    return { kind: "none" };
+    return { kind: "unknown" };
   }
-  if (base.startsWith("origin/")) return { kind: "none" };
+  if (base.startsWith("origin/")) return { kind: "unknown" };
   let machine: string | undefined;
   try {
     machine = findItem(requirePlan(root, popts(o)), task).machine;
@@ -808,7 +819,6 @@ function whereBranch(
     base,
     here: localLandSector(o),
     machine,
-    fetch: charter.land.push,
   });
 }
 
@@ -927,6 +937,30 @@ async function landOne(
         reason: home.reason,
         merged: home.kind === "in-origin",
       };
+    if (home.kind === "none") {
+      await record(
+        root,
+        LAND_STEP_EVENT,
+        { task, step: "merge", ok: false, detail: home.reason },
+        o,
+      );
+      return { kind: "stuck", step: "merge", reason: home.reason };
+    }
+    if (home.kind === "origin") {
+      try {
+        takeOriginBranch(root, task, home.tip);
+        o.log?.(`${task}: ${home.reason}`);
+      } catch (e) {
+        const m = problem(e);
+        await record(
+          root,
+          LAND_STEP_EVENT,
+          { task, step: "merge", ok: false, detail: m },
+          o,
+        );
+        return { kind: "stuck", step: "merge", reason: m };
+      }
+    }
     let r: MergeResult | undefined;
     try {
       for (let attempt = 1; ; attempt++) {
@@ -943,21 +977,17 @@ async function landOne(
         }
       }
     } catch (e) {
+      // A branch that does not exist is a stuck landing, never done (task P10.SS1.SH1.T163).
       const m = problem(e);
-      if (/the branch \S+ does not exist/.test(m)) {
-        // Nothing was ever committed for it (a Task done in the plan alone): nothing to merge.
-        await done("merge", `no branch to merge: ${m}`);
-      } else {
-        await record(
-          root,
-          LAND_STEP_EVENT,
-          { task, step: "merge", ok: false, detail: m },
-          o,
-        );
-        return catchable(m)
-          ? { kind: "catch-up", step: "merge", reason: m }
-          : { kind: "stuck", step: "merge", reason: m };
-      }
+      await record(
+        root,
+        LAND_STEP_EVENT,
+        { task, step: "merge", ok: false, detail: m },
+        o,
+      );
+      return catchable(m)
+        ? { kind: "catch-up", step: "merge", reason: m }
+        : { kind: "stuck", step: "merge", reason: m };
     }
     if (r !== undefined) {
       if (r.outcome === "conflict") {
@@ -969,6 +999,23 @@ async function landOne(
           o,
         );
         return { kind: "catch-up", step: "merge", reason: m };
+      }
+      // Done only once the branch's tip is in the default branch (task P10.SS1.SH1.T163).
+      const tip = runGitHidden(root, [
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        `refs/heads/${TASK_BRANCH_PREFIX}${task}^{commit}`,
+      ]).out;
+      if (tip === "" || !inBase(root, tip, r.branch)) {
+        const m = `${TASK_BRANCH_PREFIX}${task} is not in ${r.branch} after the merge (${r.outcome}); the Task is not done`;
+        await record(
+          root,
+          LAND_STEP_EVENT,
+          { task, step: "merge", ok: false, detail: m },
+          o,
+        );
+        return { kind: "stuck", step: "merge", reason: m };
       }
       warnings.push(...r.warnings);
       await done(
