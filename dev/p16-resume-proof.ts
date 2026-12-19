@@ -1,0 +1,312 @@
+// Real-machine proof of native session resume (plan task P16.SS1.SH1.T4, ticket 11).
+//
+// One run, one Ship Class: a private herdr-core (its own session name and state folder, never the
+// default session) and a throwaway fleet home and sample repository in a temporary folder. It
+// dispatches a real Commander on the class's cheapest model with a code word, waits for its first
+// turn, checks the dispatch recorded `ship.session`, restarts the private core (the Commander's
+// terminal is lost mid-Task), checks `fleetctl recover --json` says the Task stopped responding with
+// a ready session, runs `fleetctl resume <task> --json`, and then asks the resumed Commander for
+// the code word. Only the text after the question is read: the model cannot see the screen's copy
+// of the earlier conversation, so a word it was never told in this terminal can only come from
+// the conversation it was resumed into.
+// Everything it started is torn down and the core stopped, pass or fail.
+//
+// Usage (from a source checkout): bun dev/p16-resume-proof.ts --class claude-code|codex [--model M]
+// Prints one line per step and `RESULT PASS` or `RESULT FAIL`; exits 0 only on PASS.
+import { spawnSync } from "node:child_process";
+import {
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { hostname } from "node:os";
+import { join } from "node:path";
+import { findShipClass, listAgents } from "../src/adapters.ts";
+import { dispatchTask } from "../src/dispatch.ts";
+import { createHcClient, type HcClient } from "../src/herdr/client.ts";
+import { createTerminalOps } from "../src/herdr/terminal.ts";
+import { connectHc, type HcSession } from "../src/herdr/transport.ts";
+import { ledgerPath } from "../src/ledger.ts";
+import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
+import { scratchDir } from "../src/scratch.ts";
+import { selfCommand } from "../src/self-command.ts";
+import {
+  type GateCore,
+  SAMPLE_PLAN,
+  SHIP,
+  startCore,
+  TASK,
+} from "./dev-gate.ts";
+
+const PLATFORM = process.platform as Platform;
+const arg = (name: string): string | undefined => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i < 0 ? undefined : process.argv[i + 1];
+};
+const className = arg("class") ?? "claude-code";
+const cls = findShipClass(className);
+if (cls === undefined) {
+  console.log(`no Ship Class ${className}`);
+  process.exit(2);
+}
+const model = arg("model") ?? cls.cheapModel;
+const started = Date.now();
+const stamp = (): string => `+${Math.round((Date.now() - started) / 1000)}s`;
+const say = (line: string): void => console.log(`${stamp()} ${line}`);
+
+// A word the model cannot guess.
+const word = `lantern${Math.floor(1000 + Math.random() * 9000)}`;
+const QUESTION =
+  "What was the code word in your task? Reply with only the code word, nothing else.";
+
+const root = realpathSync(scratchDir("p16resume-"));
+const fleetHome = join(root, "fleet-home");
+const repo = join(root, "dock");
+mkdirSync(fleetHome);
+mkdirSync(repo);
+process.env.FLEET_HOME = fleetHome;
+
+interface Run {
+  code: number;
+  out: string;
+  err: string;
+}
+let core: GateCore | undefined;
+let session: HcSession | undefined;
+let client: HcClient | undefined;
+const run = (program: string, args: string[], cwd = repo): Run => {
+  const r = spawnSync(program, args, {
+    cwd,
+    env: core?.env ?? process.env,
+    encoding: "utf8",
+    windowsHide: true,
+    timeout: 240_000,
+  });
+  return {
+    code: r.status ?? 1,
+    out: (r.stdout ?? "").trim(),
+    err: (r.stderr ?? "").trim(),
+  };
+};
+const fleetctl = (args: string[], cwd = repo): Run => {
+  const [p, ...lead] = selfCommand();
+  return run(p as string, [...lead, ...args], cwd);
+};
+const must = (r: Run, what: string): Run => {
+  if (r.code !== 0)
+    throw new Error(
+      `${what} exited ${r.code}: ${(r.err || r.out).split("\n")[0]}`,
+    );
+  return r;
+};
+const connect = async (): Promise<HcClient> => {
+  session?.close();
+  session = await connectHc({
+    env: core?.env as Record<string, string | undefined>,
+    timeoutMs: 120_000,
+  });
+  const c = createHcClient(session);
+  await c.hello();
+  client = c;
+  return c;
+};
+
+/** Wait until the agent at `address` is idle with a turn past `afterTurn`; Escape any permission prompt. */
+async function waitTurn(
+  address: string,
+  afterTurn: number,
+  ms: number,
+): Promise<number> {
+  const deadline = Date.now() + ms;
+  const seen: string[] = [];
+  for (;;) {
+    const row = (await listAgents(client as HcClient)).find(
+      (x) => x.address === address,
+    );
+    const state = row?.state ?? "gone";
+    if (seen.at(-1) !== state) {
+      seen.push(state);
+      say(
+        `  ${address} is ${state} (status ${row?.status ?? "none"}, turn ${row?.turn ?? 0})`,
+      );
+    }
+    if (state === "idle" && (row?.turn ?? 0) > afterTurn) return row?.turn ?? 0;
+    if (state === "blocked") {
+      say(`  the agent is blocked (a prompt); pressing esc`);
+      await createTerminalOps(client as HcClient).keys(address, ["esc"]);
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    if (state === "exited" || state === "error" || state === "gone")
+      throw new Error(`the agent went ${seen.join(" -> ")}`);
+    if (Date.now() > deadline)
+      throw new Error(
+        `still ${seen.join(" -> ")} after ${ms / 1000} s (the core says ${JSON.stringify(row)})`,
+      );
+    await new Promise((r) => setTimeout(r, 500));
+  }
+}
+
+const tail = (text: string, n: number): string =>
+  text
+    .split(/\r?\n/)
+    .map((l) => l.trimEnd())
+    .filter((l) => l.trim() !== "")
+    .slice(-n)
+    .map((l) => `  | ${l}`)
+    .join("\n");
+
+let ok = false;
+let address = "";
+say(
+  `p16 resume proof: class ${cls.name}, model ${model}, machine ${hostname()} (${PLATFORM})`,
+);
+say(`code word ${word}`);
+try {
+  const hc = resolveProgram("hc", {
+    platform: PLATFORM,
+    pathEnv: process.env.PATH ?? "",
+    isFile: fsIsFile(PLATFORM),
+  });
+  if (hc === undefined) throw new Error("no hc on PATH");
+  core = startCore(hc, fleetHome);
+  say(`private core ${core.env.HC_SESSION} started; fleet home ${fleetHome}`);
+
+  must(run("git", ["init", "-q"]), "git init");
+  run("git", ["config", "user.email", "proof@example.invalid"]);
+  run("git", ["config", "user.name", "proof"]);
+  writeFileSync(join(repo, "a.txt"), "a\n");
+  writeFileSync(join(repo, ".gitignore"), "node_modules/\n.remember/\n");
+  must(run("git", ["add", "a.txt", ".gitignore"]), "git add");
+  must(run("git", ["commit", "-q", "-m", "init"]), "git commit");
+  must(fleetctl(["commission", repo]), "fleetctl commission");
+  const plan = join(root, "plan.json");
+  writeFileSync(plan, JSON.stringify(SAMPLE_PLAN));
+  must(fleetctl(["plan", "import", plan]), "fleetctl plan import");
+  must(
+    fleetctl([
+      "task",
+      "add",
+      "--parent",
+      SHIP,
+      "--id",
+      TASK,
+      "--title",
+      "Remember a code word",
+      "--desc",
+      `This is a resume proof. The code word is ${word}. Remember it: you will be asked for it later. Reply with the single word noted. Do not run any command, read any file or change anything, now or later.`,
+    ]),
+    "fleetctl task add",
+  );
+  say(`sample repository commissioned and task ${TASK} added`);
+
+  let c = await connect();
+  const d = await dispatchTask(
+    c,
+    {
+      task: TASK,
+      repo,
+      kind: "build",
+      shipClass: cls,
+      model,
+      readyTimeoutMs: 180_000,
+    },
+    { home: undefined },
+  );
+  address = d.address;
+  say(`dispatched ${cls.name} at ${address} in ${d.berth.path}`);
+  for (const w of d.warnings) say(`  dispatch warned: ${w}`);
+  const turn1 = await waitTurn(address, 0, 120_000);
+  const screen1 = await createTerminalOps(c).read(address, 40);
+  say(
+    `first turn done (turn ${turn1}); its screen ends:\n${tail(screen1.text, 8)}`,
+  );
+
+  const sessionLine =
+    readFileSync(ledgerPath(repo), "utf8")
+      .split(/\r?\n/)
+      .filter((l) => l.includes('"ship.session"'))
+      .at(-1) ?? "";
+  if (sessionLine === "") throw new Error("dispatch recorded no ship.session");
+  say(`ledger: ${sessionLine}`);
+
+  type Row = { task: string; state: string; next?: string; session?: unknown };
+  const rowsOf = (): Row[] =>
+    JSON.parse(
+      must(fleetctl(["recover", "--json"]), "fleetctl recover").out,
+    ) as Row[];
+  const before = rowsOf().find((r) => r.task === TASK);
+  say(`recover before the restart: ${before?.state}`);
+  session?.close();
+  session = undefined;
+  core.restart();
+  say("private core restarted: the Commander's terminal is gone mid-Task");
+  const after = rowsOf().find((r) => r.task === TASK);
+  say(`recover after the restart: ${JSON.stringify(after)}`);
+  if (after?.state !== "stopped responding")
+    throw new Error(`recover says ${after?.state}, not stopped responding`);
+  if (!JSON.stringify(after).includes("ready"))
+    throw new Error("recover does not call the session ready");
+
+  const resumed = must(fleetctl(["resume", TASK, "--json"]), "fleetctl resume");
+  const r = JSON.parse(resumed.out) as {
+    how: string;
+    reason: string | null;
+    session: string | null;
+    address: string;
+    preflight: { status: string; resume: string[] | null };
+  };
+  say(
+    `fleetctl resume: how ${r.how}, preflight ${r.preflight.status}, session ${r.session}, command ${JSON.stringify(r.preflight.resume)}, terminal ${r.address}${r.reason ? `, reason ${r.reason}` : ""}`,
+  );
+  if (r.how !== "resume") throw new Error(`resume fell back: ${r.reason}`);
+  address = r.address;
+  c = await connect();
+  const turn2 = await waitTurn(address, 0, 120_000);
+  say(`the resumed Commander finished the resume message (turn ${turn2})`);
+
+  await createTerminalOps(c).send(address, QUESTION);
+  await waitTurn(address, turn2, 300_000);
+  const screen2 = await createTerminalOps(c).read(address, 60);
+  say(`after the question, the screen ends:\n${tail(screen2.text, 12)}`);
+  const at = screen2.text.lastIndexOf(QUESTION.slice(0, 40));
+  if (at < 0) throw new Error("the question is not on the screen");
+  const answer = screen2.text.slice(at + QUESTION.length);
+  if (!answer.toLowerCase().includes(word))
+    throw new Error(`the answer after the question does not hold ${word}`);
+  say(
+    `the resumed Commander answered ${word}, which this terminal never sent: it has its earlier conversation`,
+  );
+  ok = true;
+} catch (e) {
+  say(`FAIL: ${e instanceof Error ? e.message : String(e)}`);
+  if (client !== undefined && address !== "") {
+    const screen = await createTerminalOps(client)
+      .read(address, 40)
+      .catch(() => undefined);
+    if (screen !== undefined)
+      say(`the agent's screen ends:\n${tail(screen.text, 20)}`);
+  }
+} finally {
+  if (core !== undefined) {
+    const t = fleetctl(["teardown", TASK, "--force"]);
+    say(
+      `teardown exited ${t.code}: ${(t.out || t.err).split("\n").slice(-1)[0] ?? ""}`,
+    );
+    session?.close();
+    core.stop();
+    say("private core stopped");
+  }
+  for (let i = 0; i < 10; i++) {
+    try {
+      rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+      break;
+    } catch (e) {
+      if (i === 9) say(`could not remove ${root}: ${String(e)}`);
+      else await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
+  say(`RESULT ${ok ? "PASS" : "FAIL"}`);
+}
+process.exit(ok ? 0 : 1);

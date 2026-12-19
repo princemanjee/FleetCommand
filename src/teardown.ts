@@ -42,7 +42,7 @@ import { SILO_DIR } from "./commission.ts";
 import {
   type PreflightDeps,
   preflightSession,
-  recordedSession,
+  dispatchSession,
   type SessionPreflight,
 } from "./session-preflight.ts";
 import { DISPATCH_EVENT, LABEL_TASK } from "./dispatch.ts";
@@ -375,8 +375,9 @@ export async function rebuildTaskMap(
         preflightSession(
           dispatched === null
             ? null
-            : recordedSession(
-                records.slice(records.indexOf(dispatched) + 1),
+            : dispatchSession(
+                records,
+                records.indexOf(dispatched),
                 task,
                 (a, b) => sameTask(a, b, p.platform),
               ),
