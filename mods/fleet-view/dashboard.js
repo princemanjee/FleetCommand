@@ -28,7 +28,7 @@ import { relTime, hoverAction, skeleton, emptyLine } from "./ide.js";
 import { projectsWithStrays, STRAY_REMOVE_NOTE } from "./copies.js";
 
 const DAY = 86400000;
-const CLAUDE = "#c98a6c", CODEX = "#6aa58f", GEMINI = "#8e75b2";
+const CLAUDE = "#c98a6c", CODEX = "#6aa58f", GEMINI = "#8e75b2", OTHER = "#6f93c4";
 const GROUPS = [
   ["needs", "Needs you", WARN, "need you"],
   ["working", "Working", OK, "working"],
@@ -66,10 +66,23 @@ export function usageDays(report) {
   for (const d of Array.isArray(report?.days) ? report.days : []) {
     const day = String(d?.day ?? "");
     if (!day) continue;
-    const row = (out[day] ??= { claude: 0, codex: 0 });
+    const row = (out[day] ??= { claude: 0, codex: 0, other: 0 });
     for (const [engine, u] of Object.entries(d?.agents ?? {})) {
       const n = ["input", "output", "cacheRead", "cacheWrite"].reduce((s, k) => s + (Number(u?.[k]) || 0), 0);
       row[engine === "codex" ? "codex" : "claude"] += n;
+    }
+  }
+  // Task P20.SS2.SH1.T2: the `usage.tokens` records (`report.tokens`: day -> ship class -> tokens) are the feed. Where a
+  // day has records for Claude Code or Codex they replace that day's session-log figure (the log reader stays only for
+  // sessions the records do not cover, such as an agent started outside FleetCommand); every other program (Pi, ACP,
+  // Antigravity) is "other". Gemini CLI is left to `ext`, which already counts it.
+  for (const [day, byClass] of Object.entries(report?.tokens ?? {})) {
+    const row = (out[day] ??= { claude: 0, codex: 0, other: 0 });
+    for (const [cls, n] of Object.entries(byClass ?? {})) {
+      const v = Number(n) || 0;
+      if (cls === "claude-code") row.claude = v;
+      else if (cls === "codex") row.codex = v;
+      else if (cls !== "gemini") row.other += v;
     }
   }
   return out;
@@ -80,12 +93,13 @@ export function usageDays(report) {
 // Gemini part of the chart and the Antigravity count are the whole fleet's on every machine.
 export function mergeUsageDays(reports) {
   const out = {};
-  const row = (day) => (out[day] ??= { claude: 0, codex: 0, gemini: 0, agy: 0 });
+  const row = (day) => (out[day] ??= { claude: 0, codex: 0, other: 0, gemini: 0, agy: 0 });
   for (const rep of reports ?? []) {
     for (const [day, r] of Object.entries(usageDays(rep))) {
       const cur = row(day);
       cur.claude += r.claude;
       cur.codex += r.codex;
+      cur.other += r.other;
     }
     for (const [day, n] of Object.entries(rep?.ext?.gemini ?? {})) row(day).gemini += Number(n) || 0;
     for (const [day, n] of Object.entries(rep?.ext?.agy ?? {})) row(day).agy += Number(n) || 0;
@@ -484,7 +498,8 @@ function series() {
   const ext = D ? { gemini: new Array(N).fill(0), agy: new Array(N).fill(0) }
     : U.days && U.ext ? { gemini: tok.map((x) => U.days[x.day]?.gemini ?? 0), agy: tok.map((x) => U.days[x.day]?.agy ?? 0) }
     : extDays(tok.map((x) => x.day));
-  SER = { at: S.at, ext: extAt(), demo: D, days, labels: days.map(label), act, done, created, open, openNow, undated, claude, codex, gemini: ext.gemini, agy: ext.agy, tasks };
+  const otherTok = tok.map((x) => (!D && U.days ? U.days[x.day]?.other ?? 0 : 0));
+  SER = { at: S.at, ext: extAt(), demo: D, days, labels: days.map(label), act, done, created, open, openNow, undated, claude, codex, other: otherTok, gemini: ext.gemini, agy: ext.agy, tasks };
   return SER;
 }
 const sum = (a, from = 0, to = a.length) => a.slice(from, to).reduce((s, x) => s + x, 0);
@@ -538,7 +553,7 @@ function tiles(t, G, X, cw) {
   const blocked = TSd.blocked.length || mbBlocked, review = TSd.review.length || mbReview;
   const needsMail = G.needs.filter((r) => !r.waiting);
   const needsN = needsMail.length; // same rule as the badge: mailbox items only
-  const tokToday = X.claude[N - 1] + X.codex[N - 1] + X.gemini[N - 1], tokY = X.claude[N - 2] + X.codex[N - 2] + X.gemini[N - 2];
+  const tokToday = X.claude[N - 1] + X.codex[N - 1] + X.other[N - 1] + X.gemini[N - 1], tokY = X.claude[N - 2] + X.codex[N - 2] + X.other[N - 2] + X.gemini[N - 2];
   const pad = (h, v) => (h.length >= 2 && !demo() ? h : demo() ? Array.from({ length: 16 }, (_, i) => Math.max(0, v + Math.round(Math.sin(i / 2) * 1.2 - 0.4))) : [v, v]);
   const T6 = [
     // The value is the agent map's Neutral Zone count (lib.shipCounts: a firstmate worker whose turn ended while its task is in progress is working).
@@ -562,7 +577,7 @@ function tiles(t, G, X, cw) {
     // P2.SS1.SH1.T57: accepted work that has not landed yet (merge, push, post-land steps); amber past 10 minutes.
     ...((L) => [{ label: "Not landed", value: L.n, color: L.overdue ? WARN : null, sub: L.n ? `${L.overdue ? `${L.overdue} over 10 min · ` : ""}${L.lines[0]}` : "all accepted work has landed", values: [L.n, L.n], spark: WARN,
       onClick: () => toast("Accepted work not landed", L.n ? `${L.lines.join("\n")}\nfleetctl land status shows it; fleetctl land retry <task> runs it again.` : "Everything accepted has landed.", "info") }])(S.landing ?? landingSummary([])),
-    { label: "Tokens today", value: fmtNum(tokToday), sub: tokY ? `${tokToday >= tokY ? "+" : ""}${Math.round(((tokToday - tokY) / Math.max(1, tokY)) * 100)}% vs yesterday` : `Claude + Codex + Gemini${X.agy[N - 1] ? ` · ${X.agy[N - 1]} Antigravity prompts` : ""}`, values: X.claude.map((c, i) => c + X.codex[i] + X.gemini[i]), spark: CLAUDE,
+    { label: "Tokens today", value: fmtNum(tokToday), sub: tokY ? `${tokToday >= tokY ? "+" : ""}${Math.round(((tokToday - tokY) / Math.max(1, tokY)) * 100)}% vs yesterday` : `Claude + Codex + Gemini${X.agy[N - 1] ? ` · ${X.agy[N - 1]} Antigravity prompts` : ""}`, values: X.claude.map((c, i) => c + X.codex[i] + X.other[i] + X.gemini[i]), spark: CLAUDE,
       onClick: () => { setShared("mp.view", { kind: "spend" }); showCenter("mp-view"); } },
   ];
   const per = tilesPerRow(cw, T6.length, T.sp.lg);
@@ -609,10 +624,10 @@ function activityPanel(t, X, h) {
     .child(columnChart(t, "mp-dk-actc", cols, { h, max: V.max, onSeg: (_i, k) => setAct(actToggle(V.sel, V.shown[k]?.name)) }));
 }
 function tokensPanel(t, X, h) {
-  const total = sum(X.claude) + sum(X.codex) + sum(X.gemini), agy = sum(X.agy);
-  const cols = X.labels.map((l, i) => ({ label: l, segs: [[X.claude[i], CLAUDE], [X.codex[i], CODEX], [X.gemini[i], GEMINI]], tip: `${l} · ${fmtNum(X.claude[i] + X.codex[i] + X.gemini[i])} tokens\nClaude ${fmtNum(X.claude[i])} · Codex ${fmtNum(X.codex[i])} · Gemini ${fmtNum(X.gemini[i])}${X.agy[i] ? ` · Antigravity ${X.agy[i]} prompts` : ""}` }));
+  const total = sum(X.claude) + sum(X.codex) + sum(X.other) + sum(X.gemini), agy = sum(X.agy);
+  const cols = X.labels.map((l, i) => ({ label: l, segs: [[X.claude[i], CLAUDE], [X.codex[i], CODEX], [X.other[i], OTHER], [X.gemini[i], GEMINI]], tip: `${l} · ${fmtNum(X.claude[i] + X.codex[i] + X.other[i] + X.gemini[i])} tokens\nClaude ${fmtNum(X.claude[i])} · Codex ${fmtNum(X.codex[i])} · Pi, ACP and others ${fmtNum(X.other[i])} · Gemini ${fmtNum(X.gemini[i])}${X.agy[i] ? ` · Antigravity ${X.agy[i]} prompts` : ""}` }));
   return panel(t, "mp-dk-tok").flex_1()
-    .child(chartHead(t, "Tokens per day", `${fmtNum(total)} · 30 days${agy ? ` · Antigravity ${agy} prompts` : ""}`, [["Claude", CLAUDE], ["Codex", CODEX], ["Gemini", GEMINI]]))
+    .child(chartHead(t, "Tokens per day", `${fmtNum(total)} · 30 days${agy ? ` · Antigravity ${agy} prompts` : ""}`, [["Claude", CLAUDE], ["Codex", CODEX], ["Pi, ACP, other", OTHER], ["Gemini", GEMINI]]))
     .child(columnChart(t, "mp-dk-tokc", cols, { h, xEvery: 7 }));
 }
 function throughputPanel(t, X, h) {

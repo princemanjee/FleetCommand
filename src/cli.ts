@@ -146,6 +146,7 @@ import {
   runWatchCommand,
 } from "./watch-cli.ts";
 import { switchWindow } from "./window-layout.ts";
+import { runWorkflowCommand } from "./workflow-cli.ts";
 
 export const HELP_LINES: readonly string[] = [
   "Usage: fleetctl <command> [options]",
@@ -172,7 +173,7 @@ export const HELP_LINES: readonly string[] = [
   "  consolidate, decide, decommission, dev, doctor, events, exec, fighter, fleet, gate, git, guard, hc, hold,",
   "  hp, hq, icon, import, install, land, lesson, lint, loop, mailbox, memory, migrate, orchestrator, owner, plan,",
   "  pr, preview, recall, reject, remember, resume, route, run, sandbox, say, screen, search, secret, sector, services,",
-  "  signin, source, spend, stats, supervisor, sync, teleport, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch",
+  "  signin, source, spend, stats, supervisor, sync, teleport, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch, workflow",
 ];
 
 const REPORT_USAGE = [
@@ -358,6 +359,16 @@ export function main(
       exePath: import.meta.dir.includes("src") ? undefined : process.execPath,
     });
   if (args[0] === "berth") return berthMain(args.slice(1), out, err);
+  // The ask tool (task P21.SS1.SH1.T1): `mcp-ask` is the MCP server dispatch gives each agent program.
+  if (args[0] === "mcp-ask" || args[0] === "ask-owner")
+    return import("./ask-tool.ts").then((m) =>
+      m.runAskCommand(
+        args[0] as "mcp-ask" | "ask-owner",
+        process.stdin,
+        out,
+        err,
+      ),
+    );
   if (args[0] === "commission") {
     if (args.length > 2) {
       err("Usage: fleetctl commission [path]");
@@ -754,6 +765,8 @@ export function main(
     return runTeleportCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "loop")
     return runLoopCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "workflow")
+    return runWorkflowCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "land")
     return runLandCommand(args.slice(1), { out, err, home: homedir() });
   if (

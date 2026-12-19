@@ -14,15 +14,20 @@
 
 **Spec:** .scratch/cloudroom-integration/spec-remaining.md
 
-- [ ] fleetctl workflow run on a two-call sample makes two plan entries, dispatches them and returns their results
-- [ ] fleetctl workflow resume after a stop dispatches only the unfinished call
-- [ ] A run past its budget stops and holds, recorded as budget.exceeded
-- [ ] An agent other than the First Mate is refused
+- [x] fleetctl workflow run on a two-call sample makes two plan entries, dispatches them and returns their results
+- [x] fleetctl workflow resume after a stop dispatches only the unfinished call
+- [x] A run past its budget stops and holds, recorded as budget.exceeded
+- [x] An agent other than the First Mate is refused
 - [ ] `bun run check` passes
 
 ## Try it
 
 1. In a throwaway fleet home on the Mac: fleetctl workflow run samples/two-step.js --budget 1, watch both Tasks on the Plans page, then fleetctl workflow show <run>
+
+## Evidence (19 Dec 2026, PC)
+
+- Tests: `bun test test/workflow-run.test.ts` (15 pass): two-call sample makes two Tasks in the Workflows sprint and dispatches each; stop then resume dispatches only call 2, on its existing Task (no new plan entry); a run over `--budget` ends `held` with one `budget.exceeded` record that wakes the supervisor, and `resume --budget` finishes it; `commander`, `captain`, `fighter` terminals and an isolated copy are refused for run, resume and stop, and `first-mate` is allowed; workflow loops. The resume test was checked to fail when replay is broken.
+- Live, on the PC (not the Mac): throwaway fleet home with a private herdr-core, real `fleetctl workflow run samples/two-step.js --budget 1` from this branch. Two real Claude Code (haiku) agents were dispatched one after the other (P1.SS1.SH1.T1, then P1.SS1.SH1.T2). Each wrote `.fleet/workflow-result.json` and reported done. Result: `{"files":["README.md","notes.txt","small.json"],"largest":{"file":"notes.txt","bytes":5000}}`. `workflow show` listed both calls with their Tasks and results, and `task list` showed both Tasks. Spend read $0 there because the throwaway home reaches no StarFleet Command usage, so the budget hold was proven by the tests only. The core and agents were stopped afterwards.
 
 ## Migration
 

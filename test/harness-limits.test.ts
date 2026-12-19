@@ -29,6 +29,7 @@ import {
   type HarnessLimits,
   type LimitsContext,
   mergeOpencodeConfig,
+  opencodeMajor,
   opencodeUserServers,
 } from "../src/harness-limits.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
@@ -362,6 +363,53 @@ describe("opencode", () => {
     });
   });
 
+  test("OpenCode 2: no --variant, servers under mcp.servers, shell for Bash", () => {
+    // `opencode run --help` of 2.4.3: the variant is part of the model.
+    const help2 =
+      "--model, -m string  Model to use in the format provider/model#variant";
+    const r = limitsOf(
+      "opencode",
+      { ...SEARCH, tools: ["Read", "Bash(bun test:*)"] },
+      ctx({
+        probe: () => help2,
+        given: ["fleet-ask"],
+        readText: (p) =>
+          p.endsWith("opencode.json")
+            ? JSON.stringify({
+                mcp: {
+                  old: { type: "remote", url: "x" },
+                  servers: { hindsight: {} },
+                },
+              })
+            : null,
+      }),
+    );
+    expect(r.extraArgs).toEqual(["--agent", "fleet"]);
+    expect(r.opencodeConfig?.mcp).toEqual({
+      servers: { hindsight: { disabled: true } },
+    });
+    const agents = r.opencodeConfig?.agent as Record<
+      string,
+      Record<string, unknown>
+    >;
+    expect(agents.fleet?.tools).toEqual({
+      "*": false,
+      read: true,
+      shell: true,
+      "fleet-ask_*": true,
+    });
+    expect(r.notSupported).toEqual([
+      "effort low: OpenCode 2 has no --variant, and a model variant differs per model; not set",
+      "command patterns (bun test): OpenCode 2 runs any command once shell is allowed",
+    ]);
+  });
+
+  test("which OpenCode, from its run help", () => {
+    expect(opencodeMajor(null)).toBe(1);
+    expect(opencodeMajor("--variant  model variant")).toBe(1);
+    expect(opencodeMajor("provider/model#variant")).toBe(2);
+  });
+
   test("the server names in an opencode.jsonc", () => {
     expect(opencodeUserServers(OPENCODE_JSONC)).toEqual(["rea", "hindsight"]);
   });
@@ -370,7 +418,7 @@ describe("opencode", () => {
 describe("pi", () => {
   test("--tools; no MCP client; the effort is said, not passed", () => {
     const r = limitsOf("pi", SEARCH);
-    expect(r.extraArgs).toEqual(["--tools", "read,grep,find,ls"]);
+    expect(r.extraArgs).toEqual(["--tools", "read,grep,find,ls,ask_owner"]);
     expect(r.applied).toContain("MCP servers: none (pi has no MCP client)");
     // The route's provider file says supportsReasoningEffort: false; Pi then sends none.
     expect(r.notSupported).toEqual([
@@ -383,7 +431,7 @@ describe("pi", () => {
       tools: ["Read", "Bash(bun test:*)"],
       mcp: ["context7"],
     });
-    expect(r.extraArgs).toEqual(["--tools", "read,bash"]);
+    expect(r.extraArgs).toEqual(["--tools", "read,bash,ask_owner"]);
     expect(r.notSupported).toEqual([
       "command patterns (bun test): pi runs any command once bash is allowed",
       "MCP servers context7: pi has no MCP client; none given",

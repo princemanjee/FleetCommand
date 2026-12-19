@@ -1,5 +1,7 @@
 // `fleetctl loop add|list|rm` (task P19.SS1.SH1.T1). Adding or removing a loop is for the owner, or the
 // First Mate on his order: from a Commander's terminal or isolated copy it is refused.
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import type { LoopDef, ShipClass } from "./charter.ts";
 import { SHIP_CLASSES } from "./charter.ts";
 import { ScheduleError } from "./loop-schedule.ts";
@@ -8,17 +10,20 @@ import { assertNotAgent, type PlanCommandOptions } from "./plan-command.ts";
 import { findRepoRoot } from "./plan-store.ts";
 
 export const LOOP_USAGE = `Usage: fleetctl loop add "<schedule>" "<Task template>" [--id NAME] [--class C] [--model M] [--budget USD] [--root DIR]
+       fleetctl loop add "<schedule>" --workflow FILE [--id NAME] [--budget USD] [--root DIR]
        fleetctl loop list [--json] [--root DIR]
        fleetctl loop rm <id> [--root DIR]
   <schedule> is "every 5 minutes" (also hours, days) or a five-field cron line (UTC). --budget is the most the
-  loop's runs may spend in 24 hours; a loop over it is held. Only the owner, or the First Mate on his order, adds loops.`;
+  loop's runs may spend in 24 hours; a loop over it is held. --workflow names a workflow script (relative to
+  the repository) as the template: each run is a run of that workflow, with --budget as its budget too.
+  Only the owner, or the First Mate on his order, adds loops.`;
 
 export type LoopCommandOptions = Pick<
   PlanCommandOptions,
   "out" | "err" | "home" | "env" | "callerRole" | "cwd" | "platform"
 >;
 
-const VALUE_FLAGS = ["id", "class", "model", "budget", "root"];
+const VALUE_FLAGS = ["id", "class", "model", "budget", "root", "workflow"];
 
 export async function runLoopCommand(
   args: string[],
@@ -56,11 +61,15 @@ export async function runLoopCommand(
       else
         for (const l of loops)
           o.out(
-            `${l.id}  ${l.schedule}  ${l.ship_class ?? "default class"}  ${l.model ?? "default model"}  ${l.budget_usd === undefined ? "no budget" : `$${l.budget_usd}/day`}  ${l.task.split("\n")[0]}`,
+            `${l.id}  ${l.schedule}  ${l.ship_class ?? "default class"}  ${l.model ?? "default model"}  ${l.budget_usd === undefined ? "no budget" : `$${l.budget_usd}/day`}  ${l.workflow === undefined ? l.task.split("\n")[0] : `workflow ${l.workflow}`}`,
           );
       return 0;
     }
-    if (verb === "add" && positional.length === 2) {
+    const workflow = flags.get("workflow");
+    if (
+      verb === "add" &&
+      positional.length === (workflow === undefined ? 2 : 1)
+    ) {
       await assertNotAgent(
         "add loops",
         cwd,
@@ -73,7 +82,14 @@ export async function runLoopCommand(
           callerRole: o.callerRole,
         },
       );
-      const [schedule, task] = positional as [string, string];
+      const [schedule, task = ""] = positional as [string, string?];
+      if (workflow !== undefined) {
+        const file = resolve(root, workflow);
+        if (!existsSync(file))
+          throw new Error(`--workflow: no script at ${file}`);
+        const { readWorkflowMeta } = await import("./workflow-sandbox.ts");
+        await readWorkflowMeta(readFileSync(file, "utf8"));
+      }
       const cls = flags.get("class");
       if (
         cls !== undefined &&
@@ -94,6 +110,7 @@ export async function runLoopCommand(
         id,
         schedule,
         task,
+        ...(workflow === undefined ? {} : { workflow }),
         ...(cls === undefined ? {} : { ship_class: cls as ShipClass }),
         ...(flags.get("model") === undefined
           ? {}
