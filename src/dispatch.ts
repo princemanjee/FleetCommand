@@ -59,6 +59,7 @@ import {
   installGuard,
   readGuardSetting,
 } from "./command-guard-hook.ts";
+import { installPermissionHook } from "./permission-hook.ts";
 import type {
   WindowsLaunchDeps,
   WindowsReadiness,
@@ -723,6 +724,20 @@ export async function dispatchTask(
     } catch (e) {
       warnings.push(`command guard not installed: ${problem(e)}`);
     }
+  }
+
+  // Claude Code's permission hook (task P21.SS1.SH1.T2): its permission dialogs become prompts on the Decisions
+  // page. Not an accident net but a convenience, so a failure to write it is a warning too.
+  try {
+    installPermissionHook({
+      berth: berth.path,
+      repo,
+      task: item.id,
+      harness: input.shipClass.name,
+      ...(deps.home === undefined ? {} : { home: deps.home }),
+    });
+  } catch (e) {
+    warnings.push(`permission hook not installed: ${problem(e)}`);
   }
 
   // The berth's commit-msg hook (task P10.SS1.SH1.T146): Co-Authored-By is always refused, and
