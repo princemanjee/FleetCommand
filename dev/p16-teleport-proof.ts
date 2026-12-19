@@ -25,10 +25,11 @@
 // Everything it started is torn down, every private core stopped and every temporary folder
 // removed, pass or fail. Prints one line per step and `RESULT PASS` or `RESULT FAIL`.
 import { spawn as spawnChild, spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, rmSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
 import { agentState, findShipClass } from "../src/adapters.ts";
 import type { Terminal } from "../src/herdr/types.ts";
-import { claudeProjectFolder } from "../src/teleport-paths.ts";
 import { SAMPLE_PLAN, SHIP, TASK } from "./dev-gate.ts";
 
 type Name = "mac" | "pc" | "rog";
@@ -318,25 +319,44 @@ const sessionId = (): string | null => {
   return id ?? null;
 };
 /** Remove the native session files this run left in the real homes (copied or written). */
-const removeSessionFiles = (m: Name, id: string, berths: string[]): Run => {
+// Claude Code project folders are named after the folder (claudeProjectFolder), so every one
+// this run made holds its unique session name; a Codex rollout's file name holds its id.
+const removeSessionFiles = (m: Name, id: string | null): string => {
+  if (m === "pc") {
+    const removed: string[] = [];
+    const projects = join(homedir(), ".claude", "projects");
+    if (existsSync(projects))
+      for (const n of readdirSync(projects))
+        if (n.includes(session)) {
+          rmSync(join(projects, n), { recursive: true, force: true });
+          removed.push(n);
+        }
+    const walk = (dir: string): void => {
+      if (id === null || !existsSync(dir)) return;
+      for (const e of readdirSync(dir, { withFileTypes: true }))
+        if (e.isDirectory()) walk(join(dir, e.name));
+        else if (e.name.includes(id)) {
+          rmSync(join(dir, e.name), { force: true });
+          removed.push(e.name);
+        }
+    };
+    walk(join(homedir(), ".codex", "sessions"));
+    return `removed ${removed.length}: ${removed.join(", ")}`;
+  }
   const posix = MACHINES[m].os === "posix";
-  const parts: string[] = [];
-  if (cls.name === "claude-code")
-    for (const b of berths)
-      parts.push(
-        posix
-          ? `rm -rf "$HOME/.claude/projects/${claudeProjectFolder(b)}"`
-          : `rmdir /s /q "%USERPROFILE%\\.claude\\projects\\${claudeProjectFolder(b)}"`,
-      );
-  else
+  const parts = posix
+    ? [`rm -rfv "$HOME/.claude/projects/"*${session}* 2>/dev/null`]
+    : [
+        `for /d %d in ("%USERPROFILE%\\.claude\\projects\\*${session}*") do @(rmdir /s /q "%d" && echo removed %d)`,
+      ];
+  if (id !== null)
     parts.push(
       posix
-        ? `find "$HOME/.codex/sessions" -name "*${id}*" -delete`
-        : `del /s /q "%USERPROFILE%\\.codex\\sessions\\*${id}*"`,
+        ? `find "$HOME/.codex/sessions" -name "*${id}*" -print -delete 2>/dev/null`
+        : `del /s /q "%USERPROFILE%\\.codex\\sessions\\*${id}*" 2>nul`,
     );
-  return m === "pc"
-    ? spawn("cmd", ["/c", parts.join(" & ")])
-    : ssh(m, parts.join(posix ? "; " : " & "));
+  const r = ssh(m, parts.join(posix ? "; " : " & "));
+  return `exit ${r.code}: ${r.out.replace(/\s+/g, " ").slice(0, 300)}`;
 };
 
 // Launch questions the installed fleetctl 0.10.3 does not answer yet; task P16.SS1.SH1.T4 adds
@@ -684,17 +704,11 @@ try {
         `teardown on ${m} exited ${td.code}: ${(td.out || td.err).split("\n").at(-1) ?? ""}`,
       );
     }
-  if (nativeId !== null)
-    for (const [m, b] of [
-      [from, sourceBerth],
-      [to, targetBerth],
-    ] as [Name, string][])
-      if (b !== "" || cls.name === "codex") {
-        const rm = removeSessionFiles(m, nativeId, b === "" ? [] : [b]);
-        say(
-          `native session ${nativeId} files removed on ${m} (exit ${rm.code})`,
-        );
-      }
+  for (const m of [from, to])
+    if (coresUp.includes(m))
+      say(
+        `this run's native session files on ${m}: ${removeSessionFiles(m, nativeId)}`,
+      );
   for (const m of coresUp.filter((x) => x !== "pc")) {
     hc(["machine", "rm", m]);
     const stop =

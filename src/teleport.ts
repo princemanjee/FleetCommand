@@ -70,9 +70,9 @@ import { joinPath, type Platform } from "./paths.ts";
 import { findRepoRoot } from "./plan-store.ts";
 import { type ResumeDeps, type Resumed, resumeTask } from "./resume.ts";
 import {
+  dispatchSession,
   type PreflightDeps,
   preflightSession,
-  recordedSession,
 } from "./session-preflight.ts";
 import {
   type BerthMove,
@@ -125,12 +125,12 @@ function lastDispatch(
   records: readonly LedgerRecord[],
   task: string,
   platform: Platform,
-): { dispatch: LedgerRecord; after: LedgerRecord[] } | null {
+): { dispatch: LedgerRecord; index: number; after: LedgerRecord[] } | null {
   const same = sameName(platform);
   for (let i = records.length - 1; i >= 0; i--) {
     const r = records[i] as LedgerRecord;
     if (r.kind === DISPATCH_EVENT && same(r.data?.task, task))
-      return { dispatch: r, after: records.slice(i + 1) };
+      return { dispatch: r, index: i, after: records.slice(i + 1) };
   }
   return null;
 }
@@ -756,7 +756,9 @@ export async function teleportTask(
   const spacedock = str(d.spacedock);
   if (spacedock === undefined)
     return refuse("spacedock", "its dispatch did not record its spacedock");
-  const rec = recordedSession(last.after, task, sameName(platform));
+  // Dispatch writes its session just before its own record (the real-machine proofs, task
+  // P16.SS3.SH1.T2: looking only after it, no real dispatch could be teleported).
+  const rec = dispatchSession(records, last.index, task, sameName(platform));
   const pre = preflightSession(rec, {
     home,
     machine: here,
