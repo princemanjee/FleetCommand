@@ -21,11 +21,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import {
-  probeProgram,
-  SHIP_CLASSES,
-  type ShipClass,
-} from "./adapters.ts";
+import { probeProgram, SHIP_CLASSES, type ShipClass } from "./adapters.ts";
 import { BERTH_BRANCH_PREFIX } from "./berth.ts";
 import {
   type DispatchDeps,
@@ -262,7 +258,9 @@ export function copyCodexRollout(
     fromPlatform: move.platform,
     to: move.to,
     toPlatform: move.platform,
-  }).text.split(session).join(id);
+  })
+    .text.split(session)
+    .join(id);
   const file = join(
     dirname(sourceFile),
     basename(sourceFile).split(session).join(id),
@@ -363,7 +361,10 @@ export async function forkTask(
   const lp = ledgerPath(root, deps.ledger ?? popts);
   const records = existsSync(lp) ? readLedger(lp).records : [];
   const last = lastDispatch(records, input.task, platform);
-  if (last === null || taskHistory(records, input.task, platform).dispatch === null)
+  if (
+    last === null ||
+    taskHistory(records, input.task, platform).dispatch === null
+  )
     throw new ForkError(
       "not_dispatched",
       `${input.task} was never dispatched here, so it has no conversation to fork`,
@@ -399,7 +400,12 @@ export async function forkTask(
   let sourceFile: string | undefined;
   let at: string | null = null;
   if (input.fresh !== true) {
-    const rec = dispatchSession(records, last.index, task, sameTaskOn(platform));
+    const rec = dispatchSession(
+      records,
+      last.index,
+      task,
+      sameTaskOn(platform),
+    );
     const pre = preflightSession(rec, {
       home,
       ...deps.preflight,
