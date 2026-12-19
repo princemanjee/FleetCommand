@@ -28,9 +28,9 @@ import {
 } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import type { Terminal } from "./herdr/types.ts";
+import { linuxLaunchEnv } from "./linux-launch-env.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { type FoundProgram, findProgram } from "./program-path.ts";
-import { linuxLaunchEnv } from "./linux-launch-env.ts";
 import { selfCommand } from "./self-command.ts";
 import { caLaunchEnv } from "./starfleet-tls.ts";
 
@@ -177,6 +177,16 @@ export interface AcpEntry {
   home?: { env: string; dir: string };
   /** How this program differs from plain ACP. */
   flavour?: AcpFlavour;
+  /**
+   * The program that must be installed when `launch` starts something else (Cursor's driver is
+   * this fleetctl; the program is `cursor-agent`). Default: the first word of `launch`.
+   */
+  requires?: string;
+  /**
+   * An environment variable filled at start from the secret store, never from a brief or a
+   * file (Droid's key). The host refuses with a plain reason when the secret is not stored.
+   */
+  secretEnv?: { env: string; secret: string };
 }
 
 /** The quirks of one ACP program; each is off when absent. */
@@ -253,6 +263,10 @@ export interface ShipClass {
    * as it is. Bug B23: OpenCode 1.19 has no `run --standalone`; 2.4 needs it.
    */
   versionFlags?: { probe: string[]; flags: string[] };
+  /** How to install the program, for the "not installed" refusal (ACP classes). */
+  installHint?: string;
+  /** How to sign in to the program, for the "not signed in" refusal (ACP classes). */
+  signinHint?: string;
   /** The most terminals of this class alive at once; a launch over it is refused. */
   maxLive?: number;
   /** What the class is called in the refusal message. */
@@ -552,6 +566,150 @@ const CLAUDE_START_PROMPTS: readonly TrustPrompt[] = [
   { text: "new MCP servers found in this project", keys: ["esc"] },
 ];
 
+/**
+ * One ACP agent program as a Ship Class (task P20.SS1.SH1.T3): data only, run by the ACP host.
+ * `program` is the real program, so doctor's version table and the "not installed" refusal name
+ * it; `launch` is what the host starts on stdio.
+ */
+function acpProgramClass(
+  c: Pick<ShipClass, "name" | "description" | "program" | "versionFlags"> & {
+    workerName: string;
+    installHint: string;
+    signinHint: string;
+    acp: AcpEntry;
+  },
+): ShipClass {
+  return {
+    ...c,
+    args: [],
+    modelFlag: "--model",
+    // The program picks its own model; the host says so when one is asked for.
+    cheapModel: "default",
+    trustPrompts: [],
+    requireProgram: true,
+    reportsVersion: true,
+    maxLive: 5,
+    resume: { find: "acp-host", resumeArgs: (id) => ["--session", id] },
+    skillsDir: ".agents/skills",
+  };
+}
+
+/**
+ * The seven ACP agent programs. Each command and flag was read from the program's own current
+ * documentation (see docs/ship-classes.md, "ACP programs"); `versionFlags` names the flag or
+ * subcommand the ACP launch needs, and dispatch refuses a version whose help does not list it.
+ */
+export const ACP_SHIP_CLASSES: readonly ShipClass[] = [
+  acpProgramClass({
+    name: "hermes",
+    description: "Hermes Agent (over ACP)",
+    program: "hermes",
+    workerName: "Hermes",
+    versionFlags: { probe: ["--help"], flags: ["acp"] },
+    installHint:
+      "install Hermes Agent from https://hermes-agent.nousresearch.com/docs (it needs its ACP extra)",
+    signinHint: "run `hermes` once by hand and set up a model provider",
+    acp: {
+      launch: ["hermes", "acp"],
+      home: { env: "HERMES_HOME", dir: "~/.hermes" },
+    },
+  }),
+  acpProgramClass({
+    name: "droid",
+    description: "Factory Droid (over ACP)",
+    program: "droid",
+    workerName: "Droid",
+    versionFlags: { probe: ["exec", "--help"], flags: ["--output-format"] },
+    installHint: "install the Factory CLI from https://docs.factory.ai",
+    signinHint:
+      "store your Factory key with `fleetctl secret set factory-api-key` (create it at https://app.factory.ai/settings/api-keys)",
+    acp: {
+      launch: ["droid", "exec", "--output-format", "acp"],
+      secretEnv: { env: "FACTORY_API_KEY", secret: "factory-api-key" },
+    },
+  }),
+  acpProgramClass({
+    name: "kimi",
+    description: "Kimi CLI (over ACP)",
+    program: "kimi",
+    workerName: "Kimi",
+    versionFlags: { probe: ["--help"], flags: ["acp"] },
+    installHint: "install it with `uv tool install --python 3.13 kimi-cli`",
+    signinHint: "run `kimi` by hand and send /login",
+    acp: {
+      launch: ["kimi", "acp"],
+      home: { env: "KIMI_SHARE_DIR", dir: "~/.kimi" },
+      flavour: { emptyTurn: true },
+    },
+  }),
+  acpProgramClass({
+    name: "devin",
+    description: "Devin for Terminal (over ACP)",
+    program: "devin",
+    workerName: "Devin",
+    versionFlags: { probe: ["--help"], flags: ["acp"] },
+    installHint:
+      "install it with `curl -fsSL https://cli.devin.ai/install.sh | bash` (Windows: the PowerShell line on https://cli.devin.ai)",
+    signinHint: "run `devin` by hand and sign in",
+    acp: { launch: ["devin", "acp"] },
+  }),
+  acpProgramClass({
+    name: "openclaw",
+    description: "OpenClaw (over ACP, through its gateway)",
+    program: "openclaw",
+    workerName: "OpenClaw",
+    versionFlags: { probe: ["--help"], flags: ["acp"] },
+    installHint: "install it with `npm install -g openclaw`",
+    signinHint:
+      "run `openclaw onboard` by hand; its gateway must be set up and running",
+    acp: {
+      launch: ["openclaw", "acp"],
+      home: { env: "OPENCLAW_STATE_DIR", dir: "~/.openclaw" },
+      flavour: {
+        emptyTurn: true,
+        needsGateway: {
+          name: "the OpenClaw gateway",
+          probe: ["openclaw", "gateway", "status"],
+          start: ["openclaw", "gateway"],
+          waitMs: 30_000,
+        },
+      },
+    },
+  }),
+  acpProgramClass({
+    name: "agent-zero",
+    description: "Agent Zero (over ACP, through the a0 CLI)",
+    program: "a0",
+    workerName: "Agent Zero",
+    versionFlags: { probe: ["--help"], flags: ["acp"] },
+    installHint:
+      "install the A0 CLI with `curl -LsSf https://cli.agent-zero.ai/install.sh | sh` (Windows: `irm https://cli.agent-zero.ai/install.ps1 | iex`); an Agent Zero server must be running",
+    signinHint:
+      "run `a0` by hand once, pick your Agent Zero server and sign in (`a0 acp` uses the server it remembers)",
+    acp: {
+      // `a0 acp` uses the server A0 CLI remembers, or finds a local one in Docker.
+      launch: ["a0", "acp"],
+      flavour: { cumulativeText: true },
+    },
+  }),
+  acpProgramClass({
+    name: "cursor",
+    description: "Cursor Agent (over ACP, through a small driver)",
+    program: "cursor-agent",
+    workerName: "Cursor",
+    versionFlags: { probe: ["--help"], flags: ["--print"] },
+    installHint:
+      "install it with `curl https://cursor.com/install -fsS | bash` (Windows: `irm 'https://cursor.com/install?win32=true' | iex`)",
+    signinHint:
+      "run `cursor-agent login` by hand, or set CURSOR_API_KEY in your own environment",
+    acp: {
+      // `fleetctl cursor-driver` speaks the ACP subset and runs `cursor-agent -p` per prompt.
+      launch: [...selfCommand(), "cursor-driver"],
+      requires: "cursor-agent",
+    },
+  }),
+];
+
 export const SHIP_CLASSES: readonly ShipClass[] = [
   {
     name: "claude-code",
@@ -743,6 +901,7 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     workerName: "Pi",
     routing: piRouting,
   },
+  ...ACP_SHIP_CLASSES,
 ];
 
 /** The fake ACP program (test/fixtures/fake-acp.mjs), present in a source checkout only. */
@@ -858,6 +1017,11 @@ export function findShipClass(
       `unknown ship class "${name}"; known: ${classes.map((c) => c.name).join(", ")}`,
     );
   return found;
+}
+
+/** The refusal for an ACP program that is not installed: what is missing and how to install it. */
+export function acpNotInstalled(cls: ShipClass, program: string): string {
+  return `${program} is not installed (not found on PATH), so ${cls.name} cannot start; to install it, ${cls.installHint ?? "see the program's own install page"}; then ${cls.signinHint ?? "sign in to it"} (nothing was bought, and no other class was tried)`;
 }
 
 /** The argument list that starts the class: program first, no shell involved. */
@@ -1155,12 +1319,42 @@ export async function launchAgent(
   if (cls.wrapBrief !== undefined && opts.message !== undefined)
     opts = { ...opts, message: cls.wrapBrief(opts.message) };
   // An ACP program runs under this fleetctl's ACP host (task P20.SS1.SH1.T1).
+  // The program it runs is still the one that must be installed (task P20.SS1.SH1.T3).
+  const acpProgram =
+    cls.acp === undefined
+      ? undefined
+      : (cls.acp.requires ?? cls.acp.launch[0] ?? cls.program);
+  const acpCls = cls.acp === undefined ? undefined : cls;
   if (cls.acp !== undefined)
     cls = { ...cls, ...acpHostArgv(cls, deps.self ?? selfCommand()) };
   const find =
     deps.findProgram ??
     ((p: string) =>
       findProgram(p, { platform: deps.platform ?? process.platform }));
+  if (acpCls !== undefined && acpProgram !== undefined) {
+    const there =
+      deps.which !== undefined
+        ? deps.which(acpProgram)
+        : (Bun.which(acpProgram) ?? find(acpProgram).path);
+    if (there === null || there === undefined)
+      throw new AdapterError("blocked", acpNotInstalled(acpCls, acpProgram));
+    if (acpCls.versionFlags !== undefined) {
+      const help = (deps.probe ?? probeProgram)([
+        there,
+        ...acpCls.versionFlags.probe,
+      ]);
+      const missing =
+        help === null
+          ? []
+          : acpCls.versionFlags.flags.filter((f) => !help.includes(f));
+      if (missing.length > 0)
+        throw new AdapterError(
+          "blocked",
+          `this version of ${acpProgram} does not list ${missing.join(", ")} in its help, which ${acpCls.name} needs to run over ACP; update ${acpProgram} (${acpCls.installHint ?? "see its install page"}) (no other class was tried)`,
+        );
+    }
+    cls = { ...cls, requireProgram: false, versionFlags: undefined };
+  }
   if (cls.requireProgram) {
     const program = opts.program ?? cls.program;
     // A shell reached over ssh may not have ~/.local/bin on its PATH: without a `which`
