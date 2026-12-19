@@ -141,6 +141,12 @@ export interface Charter {
    * `Co-Authored-By:`, which is always refused. Absent means trailers other than co-authors pass.
    */
   commit?: { trailers: boolean };
+  /**
+   * `[docs] auto_publish` (task P10.SS1.SH1.T153): `true` (the default) publishes the docs update
+   * after a merge that changes the manuals, without a decision; `false` turns it back to asking
+   * ("The manuals changed: publish the docs update?"). Absent means `true`.
+   */
+  docs?: { auto_publish: boolean };
 }
 
 /** Applied to every key the charter leaves out. */
@@ -291,6 +297,7 @@ export function validateCharter(data: TomlTable): Charter {
       "land",
       "loops",
       "commit",
+      "docs",
     ],
     "",
   );
@@ -510,6 +517,14 @@ export function validateCharter(data: TomlTable): Charter {
     commitTrailers = c.bool(cm, "trailers", "commit.trailers");
   }
 
+  // [docs]: publish the docs update after a manuals merge without asking (task P10.SS1.SH1.T153)
+  let docsAuto: boolean | undefined;
+  const dc = c.table(data, "docs", "docs");
+  if (dc) {
+    c.unknownKeys(dc, ["auto_publish"], "docs.");
+    docsAuto = c.bool(dc, "auto_publish", "docs.auto_publish");
+  }
+
   // [land]: landing accepted work automatically (task P2.SS1.SH1.T57)
   let landAuto = false;
   let landPush = true;
@@ -635,6 +650,7 @@ export function validateCharter(data: TomlTable): Charter {
   };
   if (localDown !== undefined) out.local_down = localDown;
   if (commitTrailers !== undefined) out.commit = { trailers: commitTrailers };
+  if (docsAuto !== undefined) out.docs = { auto_publish: docsAuto };
   if (name !== undefined) out.name = name;
   if (sector !== undefined) out.sector = sector;
   if (shell !== undefined) out.ship.default_shell = shell;
