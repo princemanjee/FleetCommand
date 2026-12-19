@@ -23,7 +23,9 @@ import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import type { Terminal } from "./herdr/types.ts";
-import { appendEvent } from "./ledger.ts";
+import { codexUsageLimit } from "./codex-limit.ts";
+import { appendEvent, ledgerPath, readLedger } from "./ledger.ts";
+import { recordedSession } from "./session-preflight.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { type ResumeResult, resumeExpiredShips } from "./shield.ts";
 import { hashScreen, taskIsDone } from "./stale.ts";
@@ -59,7 +61,7 @@ const CONTINUE_MARKER_RE =
   /(?:(?:usage limit has reset|answers again);\s*keep working|budget hold cleared[^;\n]*;\s*continue your task)/i;
 
 export interface UsageLimitHit {
-  source: "claude-code" | "antigravity";
+  source: "claude-code" | "antigravity" | "codex";
   /** The trimmed screen line (or joined two-line notice) that matched. */
   line: string;
   /** UTC ISO 8601 timestamp when the usage limit resets. */
@@ -131,6 +133,8 @@ export interface QuotaContinueOptions {
   defaultResetMs?: number;
   /** Also drive `resumeExpiredShips` (`resumeShip`) for expired Ship budget holds. Default: true. */
   checkBudgetResets?: boolean;
+  /** Codex's home folder, whose log shows a Codex Commander's usage limit. Default: CODEX_HOME, else ~/.codex. */
+  codexHome?: string;
   log?: (line: string) => void;
 }
 
@@ -670,6 +674,43 @@ export function isCommanderQuotaHeld(
 // ---------------------------------------------------------------------------
 // Resume & scan passes
 
+/** A Codex Commander's usage-limit wait, read from Codex's log for the Task's recorded session. */
+function codexHit(
+  root: string | undefined,
+  task: string | undefined,
+  now: Date,
+  o: QuotaContinueOptions,
+): UsageLimitHit | null {
+  if (root === undefined || task === undefined) return null;
+  let thread: string | undefined;
+  try {
+    const file = ledgerPath(root, { home: o.home });
+    if (!existsSync(file)) return null;
+    const s = recordedSession(
+      readLedger(file).records,
+      task,
+      (a, b) => a === b,
+    );
+    if (s?.class === "codex") thread = s.session;
+  } catch {
+    return null;
+  }
+  if (thread === undefined) return null;
+  const hit = codexUsageLimit({
+    thread,
+    now,
+    ...(o.codexHome === undefined ? {} : { codexHome: o.codexHome }),
+  });
+  return hit === null
+    ? null
+    : {
+        source: "codex",
+        line: hit.line,
+        resets_at: hit.resets_at,
+        explicit_reset: true,
+      };
+}
+
 function spacedockRootMap(
   fleetHome: string,
   home: string | undefined,
@@ -906,7 +947,11 @@ export async function quotaContinuePass(
   for (const t of liveByAddr.values()) {
     if (t.labels?.[LABEL_ROLE] !== "commander") continue;
     const cls = t.labels?.[CLASS_LABEL];
-    if (cls === undefined || !QUOTA_WATCHED_CLASSES.has(cls)) continue;
+    if (
+      cls === undefined ||
+      (!QUOTA_WATCHED_CLASSES.has(cls) && cls !== "codex")
+    )
+      continue;
     const spacedock = t.labels?.[LABEL_SPACEDOCK] ?? "unknown";
     const task = t.labels?.[LABEL_TASK];
     if (closed(spacedock, task)) continue;
@@ -919,11 +964,16 @@ export async function quotaContinuePass(
     }
 
     const screenHash = hashScreen(text);
-    const hit = detectUsageLimit(text, {
-      now,
-      shipClass: cls,
-      defaultResetMs: o.defaultResetMs,
-    });
+    // Codex shows nothing on screen at its limit and keeps reporting `working`; its own log
+    // says so (src/codex-limit.ts, task P10.SS1.SH1.T147).
+    const hit =
+      cls === "codex"
+        ? codexHit(roots.get(spacedock), task, now, o)
+        : detectUsageLimit(text, {
+            now,
+            shipClass: cls,
+            defaultResetMs: o.defaultResetMs,
+          });
 
     if (hit === null) {
       // Limit banner is gone from the screen: allow a future limit to hold again.
