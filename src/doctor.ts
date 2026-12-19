@@ -41,6 +41,7 @@ import {
 } from "./commission.ts";
 import { commitDecisions } from "./decision-files.ts";
 import {
+  notCaughtUp,
   pushDecisions,
   unsyncedAnswers,
   unsyncedLine,
@@ -94,6 +95,7 @@ export type DoctorKind =
   | "not-registered-copy"
   | "hooks-path"
   | "unsynced-answers"
+  | "plan-not-caught-up"
   | "adhoc-fleetctl";
 
 export interface DoctorFinding {
@@ -458,6 +460,16 @@ export function findDoctorFindings(
     // needs a working repository; its absence is reported above
   }
 
+  // Plan and decision commits that origin already has, but the checkout could not follow (task P10.SS1.SH1.T145):
+  // every plan write adds another local commit on top until it does.
+  try {
+    const line = notCaughtUp(root);
+    if (line !== undefined)
+      findings.push({ kind: "plan-not-caught-up", line, fixable: true });
+  } catch {
+    // needs a working repository; its absence is reported above
+  }
+
   // An ad-hoc signed fleetctl on a Mac: every upgrade makes the keychain ask again.
   for (const program of o.signing?.programs ?? []) {
     const line = adhocLine(
@@ -562,6 +574,10 @@ export function runDoctor(
       const p = pushDecisions(root);
       if (unsyncedAnswers(root, { graceMs: 0 }).length === 0)
         fixed.push(`sent the answers to origin (${p.line})`);
+    } else if (f.kind === "plan-not-caught-up") {
+      const p = pushDecisions(root);
+      if (notCaughtUp(root) === undefined)
+        fixed.push(`caught the checkout up with origin (${p.line})`);
     } else if (f.kind === "orphan-berths") {
       pruneOrphanBerths(c);
       fixed.push("pruned the orphan worktree records");
