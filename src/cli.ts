@@ -267,6 +267,8 @@ async function runReport(
       err(`fleetctl report: warning: ${r.holdWarning}`);
     if (r.pushWarning !== undefined)
       err(`fleetctl report: warning: ${r.pushWarning}`);
+    for (const w of r.heredocWrites ?? [])
+      err(`fleetctl report: warning: ${w}`);
     if (r.landing === "queued" || r.landing === "landing")
       out("the catch-up worker reported done: the landing queue runs now");
     else if (r.landing === "landed") out("landed");
