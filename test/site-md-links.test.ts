@@ -54,6 +54,19 @@ describe("rewriteMdLinks", () => {
     );
   });
 
+  test("a percent-encoded link finds the page whose name has spaces, and stays encoded", () => {
+    const dir = site({
+      ...built,
+      "docs/qpu/My Notes.html": "<h1>n</h1>",
+      "docs/index.html": `<a href="qpu/My%20Notes.md#a">n</a> <a href="qpu/Gone%20Notes.md">g</a>`,
+    });
+    rewriteMdLinks(dir, opts);
+    expect(read(dir, "docs/index.html")).toBe(
+      `<a href="qpu/My%20Notes.html#a">n</a> <a href="${GH}/docs/qpu/Gone%20Notes.md">g</a>`,
+    );
+    expect(checkBuiltSite(dir, "/Proj")).toEqual([]);
+  });
+
   test("a Markdown source with no built page links to its GitHub source", () => {
     const dir = site({
       ...built,
