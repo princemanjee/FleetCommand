@@ -205,6 +205,65 @@ describe("separate processes", () => {
   });
 });
 
+// Task P10.SS1.SH1.T175: the containers' docs questions (P3.SS1.SH1.T2.D16, D17) have no answered copy to name, so
+// close gets a path of its own: not needed, answered by the First Mate in its own words, nothing chosen.
+describe("fleetctl hold close --not-needed", () => {
+  test("closes a decision that has no copy, choosing nothing", async () => {
+    const { root } = repo();
+    const { holdTask } = await import("../src/hold.ts");
+    const a = await holdTask(
+      root,
+      {
+        origin: T1,
+        prompt: "The manuals changed: publish the docs update?",
+        options: OPTIONS,
+        reasons: "r",
+        noAuto: true,
+      },
+      { mirrorDir: null } as never,
+    );
+    const r = await run(
+      "hold",
+      "close",
+      a.id,
+      "--not-needed",
+      "no publish from a container",
+      "--root",
+      root,
+    );
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(`closed ${a.id} as not needed`);
+    expect(openHolds(root)).toEqual([]);
+    const h = readPlan(root)?.items.find((i) => i.id === a.id)?.hold;
+    expect(h?.answer).toMatchObject({
+      option: "custom",
+      chosen: [],
+      by: "first-mate",
+      words: "closed as not needed: no publish from a container",
+    });
+  });
+
+  test("takes one of --as-copy-of or --not-needed, not both or neither", async () => {
+    const { root } = repo();
+    const neither = await run("hold", "close", "X.D1", "--root", root);
+    expect(neither.code).toBe(1);
+    expect(neither.err).toContain("--not-needed");
+    const both = await run(
+      "hold",
+      "close",
+      "X.D1",
+      "--as-copy-of",
+      "X.D2",
+      "--not-needed",
+      "why",
+      "--root",
+      root,
+    );
+    expect(both.code).toBe(1);
+  });
+});
+
 describe("fleetctl hold close --as-copy-of", () => {
   test("closes a duplicate and copies the answer when it arrives", async () => {
     const { root } = repo();
