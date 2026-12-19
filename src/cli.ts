@@ -75,6 +75,7 @@ import { makeIconHooks, runIconCommand } from "./insignia-cli.ts";
 import { herdrHomeDir, runInstallCommand } from "./install.ts";
 import { realThrowawayReason } from "./install-scope.ts";
 import { runLandCommand } from "./land-cli.ts";
+import { runRepoSyncCommand } from "./repo-sync-cli.ts";
 import { runLessonCommand } from "./lesson-cli.ts";
 import { runLoopCommand } from "./loop-cli.ts";
 import { LedgerError } from "./ledger.ts";
@@ -124,6 +125,7 @@ import { runShipCommand } from "./ship-cli.ts";
 import { runShipsLogCommand } from "./ships-log.ts";
 import { runSigninCommand } from "./signin.ts";
 import { runSkillsLint } from "./skills-lint.ts";
+import { runSkillsWhere } from "./skills.ts";
 import { runSpendCommand } from "./spend.ts";
 import { runSpendPanelCommand } from "./spend-panel.ts";
 import { installFleetCa } from "./starfleet-tls.ts";
@@ -173,7 +175,7 @@ export const HELP_LINES: readonly string[] = [
   "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, colors,",
   "  consolidate, decide, decommission, dev, doctor, events, exec, fighter, fleet, fork, gate, git, guard, hc, hold,",
   "  hp, hq, icon, import, install, land, lesson, lint, loop, mailbox, memory, migrate, orchestrator, owner, plan,",
-  "  pr, preview, recall, reject, remember, resume, route, run, sandbox, say, screen, search, secret, sector, services,",
+  "  pr, preview, recall, reject, remember, reposync, resume, route, run, sandbox, say, screen, search, secret, sector, services,",
   "  signin, source, spend, stats, supervisor, sync, teleport, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch, workflow",
 ];
 
@@ -770,6 +772,8 @@ export function main(
     return runLoopCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "workflow")
     return runWorkflowCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "reposync")
+    return runRepoSyncCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "land")
     return runLandCommand(args.slice(1), { out, err, home: homedir() });
   if (
@@ -790,6 +794,8 @@ export function main(
   if (args[0] === "agent") return runAgentCommand(args.slice(1), { out, err });
   if (args[0] === "dispatch")
     return runDispatchCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "skills" && args[1] === "where")
+    return runSkillsWhere(args.slice(2), { out, err });
   // An ACP agent program in this terminal (task P20.SS1.SH1.T1); dispatch starts it.
   if (args[0] === "acp-host") return runAcpHost(args.slice(1), undefined, err);
   // The small ACP driver around `cursor-agent -p` (task P20.SS1.SH1.T3); the ACP host starts it.

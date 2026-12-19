@@ -21,6 +21,7 @@ import {
   type Platform,
 } from "./paths.ts";
 import type { PlanItem } from "./plan-store.ts";
+import { EMBEDDED_SKILLS } from "./skills-embedded.ts";
 import { type RosterAgent, readRoster } from "./roster.ts";
 
 /** The required skill descriptor file inside each skill folder. */
@@ -110,7 +111,40 @@ export function builtinSkillsDir(
     if (isDir(fromSource)) return fromSource;
   }
   const beside = hostJoin(dirname(o.execPath ?? process.execPath), "skills");
-  return isDir(beside) ? beside : undefined;
+  if (isDir(beside)) return beside;
+  return extractEmbeddedSkills(
+    hostJoin(getFleetHome({ env }), "builtin-skills"),
+  );
+}
+
+/**
+ * Write the built-in skills held inside the program to `dir` (`<dir>/<name>/SKILL.md`), so an
+ * installed binary with no `skills/` folder beside it still has them (task P20.SS4.SH1.T2).
+ * Files that already match are left alone; folders of skills this build no longer ships are
+ * removed. Undefined when the folder cannot be written.
+ */
+export function extractEmbeddedSkills(
+  dir: string,
+  skills: ReadonlyArray<readonly [string, string]> = EMBEDDED_SKILLS,
+): string | undefined {
+  try {
+    mkdirSync(dir, { recursive: true });
+    const keep = new Set(skills.map(([name]) => name));
+    for (const entry of readdirSync(dir)) {
+      if (!keep.has(entry))
+        rmSync(hostJoin(dir, entry), { recursive: true, force: true });
+    }
+    for (const [name, text] of skills) {
+      const file = hostJoin(dir, name, SKILL_DESCRIPTOR);
+      const same = existsSync(file) && readFileSync(file, "utf8") === text;
+      if (same) continue;
+      mkdirSync(hostJoin(dir, name), { recursive: true });
+      writeFileSync(file, text);
+    }
+    return dir;
+  } catch {
+    return undefined;
+  }
 }
 
 export interface SkillsLibraryOptions {
@@ -520,4 +554,72 @@ export function copySkillsToBerth(
     copied.push(s.name);
   }
   return { dir, copied };
+}
+
+/** Where a Task's skill comes from: the folder shipped with fleetctl, the owner's library, or nowhere. */
+export type SkillSource = "built-in" | "library" | "missing";
+
+export interface SkillWhere {
+  name: string;
+  source: SkillSource;
+  /** The skill folder that would be copied; absent when the skill is missing. */
+  dir?: string;
+}
+
+/**
+ * Say where each named skill would come from at dispatch, by the same search a dispatch makes:
+ * the owner's library first, the built-in folder last.
+ */
+export function skillSources(
+  names: readonly string[],
+  opts: SkillsLibraryOptions = {},
+): SkillWhere[] {
+  const platform = opts.platform ?? (process.platform as Platform);
+  const home = opts.home ?? homedir();
+  const builtin =
+    opts.builtinDir === null
+      ? undefined
+      : (opts.builtinDir ?? builtinSkillsDir({ env: opts.env }));
+  const key = (s: string): string => {
+    const n = normalizePath(s, { platform, home });
+    return platform === "linux" ? n : n.toLowerCase();
+  };
+  const builtinKey = builtin === undefined ? undefined : key(builtin);
+  const { found, missing } = resolveSkillsFromLibrary(
+    names.map((name) => ({ name, sources: [] })),
+    opts,
+  );
+  const byName = new Map<string, SkillWhere>();
+  for (const f of found) {
+    byName.set(f.name, {
+      name: f.name,
+      source:
+        builtinKey !== undefined && key(dirname(f.sourceDir)) === builtinKey
+          ? "built-in"
+          : "library",
+      dir: f.sourceDir,
+    });
+  }
+  for (const m of missing)
+    byName.set(m.name, { name: m.name, source: "missing" });
+  return names.map((n) => byName.get(n) ?? { name: n, source: "missing" });
+}
+
+/** `fleetctl skills where <name>... [--json]`: say whether each skill is built-in or from the owner's library. */
+export function runSkillsWhere(
+  args: string[],
+  io: { out: (s: string) => void; err: (s: string) => void },
+): number {
+  const json = args.includes("--json");
+  const names = args.filter((a) => a !== "--json");
+  if (names.length === 0 || names.some((n) => n.startsWith("--"))) {
+    io.err("Usage: fleetctl skills where <name>... [--json]");
+    return 2;
+  }
+  const rows = skillSources(names);
+  if (json) io.out(JSON.stringify(rows));
+  else
+    for (const r of rows)
+      io.out(`${r.name}: ${r.source}${r.dir ? ` (${r.dir})` : ""}`);
+  return 0;
 }

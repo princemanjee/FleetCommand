@@ -77,6 +77,14 @@ export interface LoopDef {
   budget_usd?: number;
 }
 
+/** One `[[repo_sync]]` entry (task P22.SS3.SH1.T2): a repo that follows its main through the lander. */
+export interface RepoSyncDef {
+  /** The repository's folder on this machine. */
+  repo: string;
+  /** The branch the sync lands on. */
+  branch: string;
+}
+
 export interface Charter {
   schema_version: 1;
   /** Name of this spacedock; absent until the Fleet Admiral sets it. */
@@ -140,6 +148,8 @@ export interface Charter {
   land: { auto: boolean; push: boolean; after: string[]; machine?: string };
   /** `[[loops]]`: scheduled Tasks the watcher dispatches into the standing Loops Ship (task P19.SS1.SH1.T1). */
   loops: LoopDef[];
+  /** `[[repo_sync]]`: listed repos committed on a sync branch and landed through the land queue (task P22.SS3.SH1.T2). */
+  repo_sync: RepoSyncDef[];
   /**
    * `[commit] trailers` (task P10.SS1.SH1.T146): `false` makes every berth's commit-msg hook refuse
    * all trailer lines (`Claude-Session:`, `Signed-off-by:`, a final `Key: value` block), not only
@@ -295,6 +305,7 @@ export function validateCharter(data: TomlTable): Charter {
       "owner_orders",
       "land",
       "loops",
+      "repo_sync",
       "commit",
     ],
     "",
@@ -628,6 +639,34 @@ export function validateCharter(data: TomlTable): Charter {
       });
   }
 
+  // [[repo_sync]]: repos that follow main through the lander (task P22.SS3.SH1.T2)
+  const repoSync: RepoSyncDef[] = [];
+  if (data.repo_sync !== undefined) {
+    if (!Array.isArray(data.repo_sync) || !data.repo_sync.every(isTable))
+      c.bad("repo_sync", "an array of tables ([[repo_sync]])", data.repo_sync);
+    else
+      (data.repo_sync as TomlTable[]).forEach((rt, i) => {
+        const at = `repo_sync[${i}]`;
+        c.unknownKeys(rt, ["repo", "branch"], `${at}.`);
+        const repo = c.str(rt, "repo", `${at}.repo`);
+        if (rt.repo === undefined || repo?.trim() === "")
+          c.bad(`${at}.repo`, "the folder of a repository");
+        const branch = c.str(rt, "branch", `${at}.branch`);
+        if (rt.branch === undefined || branch?.trim() === "")
+          c.bad(`${at}.branch`, "the branch to land on, such as main");
+        if (
+          repo !== undefined &&
+          branch !== undefined &&
+          repo.trim() !== "" &&
+          branch.trim() !== ""
+        ) {
+          if (repoSync.some((x) => x.repo === repo))
+            c.bad(`${at}.repo`, "a repository listed once", repo);
+          else repoSync.push({ repo, branch });
+        }
+      });
+  }
+
   if (c.problems.length > 0) throw new CharterError(c.problems);
 
   const out: Charter = {
@@ -651,6 +690,7 @@ export function validateCharter(data: TomlTable): Charter {
       ...(landMachine === undefined ? {} : { machine: landMachine }),
     },
     loops,
+    repo_sync: repoSync,
   };
   if (localDown !== undefined) out.local_down = localDown;
   if (commitTrailers !== undefined) out.commit = { trailers: commitTrailers };

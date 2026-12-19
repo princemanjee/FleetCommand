@@ -11,6 +11,7 @@
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
 import { planPath } from "./plan-store.ts";
+import { skillSources } from "./skills.ts";
 
 export type Run = (
   args: string[],
@@ -105,6 +106,15 @@ export async function assembleSnapshot(
   });
   if (!Array.isArray(out.plan))
     out.plan = await read(["task", "list", "--json", "--root", root]);
+  // Where each skill the plan names comes from on this machine (built-in or the owner's library),
+  // so FleetView can say so beside the Task's skills (task P20.SS4.SH1.T2).
+  const named = new Set<string>();
+  for (const it of Array.isArray(out.plan) ? (out.plan as unknown[]) : []) {
+    const skills = (it as { skills?: unknown } | null)?.skills;
+    if (Array.isArray(skills))
+      for (const s of skills) if (typeof s === "string") named.add(s);
+  }
+  out.skillSources = named.size > 0 ? skillSources([...named]) : [];
   return out;
 }
 
