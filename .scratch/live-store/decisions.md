@@ -17,7 +17,7 @@ D3 ────── D9 reach (how the window on the PC and ROG reaches the Mac
 D3 + D4 ── D10 opening (what the window shows before the store answers)
 ```
 
-Round 1 asked D1 to D7 together: each has a recommendation that does not need another's answer to hold. Round 2 (D8 to D10) asks what the answers to D3 and D4 opened up; D5 to D7 stay open from round 1 and are not asked again.
+Round 1 asked D1 to D7 together: each has a recommendation that does not need another's answer to hold. Round 2 (D8 to D10) asks what the answers to D3 and D4 opened up; D5 to D7 were answered with round 1.
 
 ## D1 [live-store-kind]: what holds the live values?
 
@@ -93,8 +93,11 @@ The owner's words, from the Decisions page (relayed by the First Mate, inbox mes
 - **D2** (19 Dec 20:17 UTC): "A copy: the ledgers and plan.json stay the record"
 - **D3** (19 Dec 20:17 UTC): "The window connects to the store itself over WebSocket"
 - **D4** (19 Dec 20:18 UTC): "Draw the last values only, marked 'as of <time>', until the store is back"
+- **D5** (19 Dec 20:19 UTC): "The watcher on each machine sends each new ledger record and plan change within a second, and replays from where it stopped after an outage"
+- **D6** (19 Dec 20:19 UTC): "On the Mac in Docker, one copy restarted by Docker; the PC and ROG reach it over the network they already use"
+- **D7** (19 Dec 20:20 UTC): "Decisions and Dashboard first, then the rest page by page"
 
-D3 and D4 are not the options recommended in round 1; the spec, ADR 0012 and the tickets now follow them. D4's answer was in the plan but not in the inbox message.
+D3 and D4 are not the options recommended in round 1; the spec, ADR 0012 and the tickets now follow them. D5 to D7 are the recommended options, which the spec already built, so only the record changed. D4 to D7 were answered in the plan but not named in the inbox messages (0001, 0002); message 0002 asked to keep D4 to D7 waiting, but the owner had already answered them.
 
 ### Elected here (obvious under the answers, recorded in the spec)
 
@@ -107,7 +110,7 @@ D3 and D4 are not the options recommended in round 1; the spec, ADR 0012 and the
 
 - D1 to D4 applied: spec, ADR 0012, glossary (view keeper and page view replaced by live connection), `tickets.json` and the 13 ticket files. The plan's P26 entries were synced with `make-tickets.ts --sync`.
 - P26.SS4.SH1.T2's three work items (TG1 to TG3), made on the first run, were no longer in the plan when the sync ran; nothing else in P26 was missing. They were made again under the same ids. Something between the two runs, most likely a merge with the plan home, dropped them; `fleetctl plan conflicts` did not list them.
-- The three Tasks with no predecessor stay blocked, now on D5 to D10.
+- The three Tasks with no predecessor stay blocked, now on D8 to D10 (D5 to D7 answered 20:19-20:20 UTC).
 
 ## Notes for the supervisor (19 Dec)
 

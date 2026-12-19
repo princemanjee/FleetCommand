@@ -10,7 +10,7 @@
 
 **Blocked by:** 09 (Decisions and the Dashboard draw from the live connection)
 
-**Status:** needs-info (D1-D4 answered; waits on the owner's answers to D5-D10 of P10.SS1.SH1.T166)
+**Status:** needs-info (D1-D7 answered; waits on the owner's answers to D8-D10 of P10.SS1.SH1.T166)
 
 **Spec:** .scratch/live-store/spec.md
 
@@ -28,6 +28,6 @@
 
 | Plan id | Work item | Machine · Ship Class · Model |
 | --- | --- | --- |
-| 1 | Tasks page from the live values | Mac · Claude Code · Sonnet |
-| 2 | Map and Spacedocks pages from the live values | Mac · Claude Code · Sonnet |
-| 3 | Measure before/after on Mac, PC, ROG | PC · Claude Code · Haiku |
+| P26.SS4.SH1.T2.TG1 | Tasks page from the live values | Mac · Claude Code · Sonnet |
+| P26.SS4.SH1.T2.TG2 | Map and Spacedocks pages from the live values | Mac · Claude Code · Sonnet |
+| P26.SS4.SH1.T2.TG3 | Measure before/after on Mac, PC, ROG | PC · Claude Code · Haiku |
