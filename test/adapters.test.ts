@@ -360,6 +360,21 @@ describe("launching against a scripted client", () => {
     expect(r.message).toBeUndefined();
   });
 
+  test("Codex's update menu is skipped with Esc, never updated", async () => {
+    const { client, calls } = scripted(
+      [term(), term(), term({ status: { state: "idle" } })],
+      [
+        "Update available · 0.172.0 → 0.179.0\n› 1. Update now (runs `npm install -g @openai/codex`)\n  2. Skip\n  3. Skip until next version",
+      ],
+    );
+    const r = await launchAgent(client, findShipClass("codex"), {}, noSleep);
+    expect(r.answered).toEqual(["Skip until next version"]);
+    const keys = calls.filter((c) => c.method === "terminal.keys");
+    expect(keys.map((k) => k.params)).toEqual([
+      { terminal: "t9", keys: ["esc"] },
+    ]);
+  });
+
   test("a program that ends first fails the launch and its terminal is cleaned up", async () => {
     const { client, calls } = scripted([
       term({ state: "finished", exit_code: 3, reason: "exited" }),
