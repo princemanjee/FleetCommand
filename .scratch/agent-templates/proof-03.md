@@ -98,6 +98,32 @@ TOOLS: glob, grep, read
 MCP: none
 ```
 
+Run again after main's ask tool (task P21.SS1.SH1.T1) was merged in. Every launch now gets the `fleet-ask` server, so the template keeps its tools (`fleet-ask_*: true`) and does not turn it off. Same command and argv:
+
+```
+TOOLS: fleet-ask_ask_owner, glob, grep, read
+MCP: none
+```
+
+## opencode 2.4.3 (Mac, direct launch)
+
+The Mac has OpenCode 2.4.3, not 1.19.6. Its `run --help` has no `--variant` (the variant is part of the model, `provider/model#variant`), and it reads MCP servers from `mcp.servers.<name>`, not `mcp.<name>`. `opencode run --model opencode/big-pickle#low` fails with "Variant unavailable for opencode/big-pickle: low". So `opencodeLimits` reads `opencode run --help`. For 2.x it says effort is not supported, writes servers under `mcp.servers` with `disabled: true`, and maps Bash to `shell`. The run was in a scratch folder under `/tmp`, with a stand-in server `probe` in the launch settings.
+
+```
+opencode run --standalone --auto --model opencode/big-pickle "<the question>"
+> build · big-pickle
+TOOLS: edit, glob, grep, question, read, shell, skill, subagent, webfetch, websearch, write, execute
+MCP: none
+
+OPENCODE_CONFIG_CONTENT='{"mcp":{"servers":{"probe":{...,"disabled":true}}},"agent":{"fleet":{"mode":"primary","tools":{"*":false,"read":true,"grep":true,"glob":true,"list":true}}}}'
+opencode run --standalone --auto --model opencode/big-pickle --agent fleet "<the question>"
+> fleet · big-pickle
+TOOLS: glob, grep, read
+MCP: none
+```
+
+OpenCode 2.4.3 listed no MCP server even in the baseline (`opencode mcp list`: "No MCP servers configured"). The stand-in `probe` server did not come up there either, so on 2.x only the tool list is proven on a real launch. The MCP off settings are covered by the unit test "OpenCode 2".
+
 ## pi (Mac, direct launch with the route's provider file)
 
 Pi has no models of its own on the Mac (`pi --list-models`: "No models available"). Its only models are the route's, and using one needs a StarFleet Command task key. So Pi was pointed, with the provider file FleetCommand's pi route writes, at a stand-in model server on the Mac (`127.0.0.1:18765`). The server records the request Pi sends, and that request holds the exact tool definitions the agent is given. The berth was a scratch folder under `/tmp`, and no key was used.
@@ -118,7 +144,7 @@ tools sent: ['read', 'grep', 'find', 'ls']
 reasoning_effort sent: None
 ```
 
-Pi has no MCP client, so it never has an MCP server. `--thinking low` sent no effort, because the route's provider file says `supportsReasoningEffort: false`. So for pi the effort is said "not supported" and `--thinking` is not passed: what dispatch now gives pi is `--tools read,grep,find,ls`.
+Pi has no MCP client, so it never has an MCP server. `--thinking low` sent no effort, because the route's provider file says `supportsReasoningEffort: false`. So for pi the effort is said "not supported" and `--thinking` is not passed: what dispatch now gives pi is `--tools read,grep,find,ls,ask_owner`. Pi's own help says `--tools` "Applies to built-in, extension, and custom tools", so the ask tool's extension, which dispatch writes for every Pi launch, is always named.
 
 ## gemini, the ACP classes
 
