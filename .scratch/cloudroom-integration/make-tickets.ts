@@ -4,8 +4,12 @@
 //     not yet made; made ids are kept in plan-ids.json beside this script, so a rerun adds nothing twice.
 // An epic holds at most 5 features (owner, 18 Dec 10:58).
 //
-// Usage: bun .scratch/cloudroom-integration/make-tickets.ts --root <repo> --mac <sector> --pc <sector> --rog <sector> [--dry-run] [--files-only] [--limit <n>] [--sync]
+// Usage: bun .scratch/cloudroom-integration/make-tickets.ts --root <repo> --mac <sector> --pc <sector> --rog <sector> [--tickets <file>] [--dry-run] [--files-only] [--limit <n>] [--sync]
 // Sector names are passed in, not kept here: this folder is committed to a public repo.
+// --tickets names another tickets file in this folder (default tickets.json). That file may set "issues" (its ticket
+// folder, default issues) and "ids" (its ids file, default plan-ids.json). A Task may carry "tryIt" (plain steps the
+// owner runs to see it work) and "migration" (what moves from the existing tool it overlaps, what is kept, what is
+// retired and how old records are carried over); both go into its ticket and its plan description.
 
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -19,12 +23,14 @@ type Task = {
   after: string[];
   what: string;
   accept: string[];
+  tryIt?: string[];
+  migration?: string[];
   items: Item[];
 };
 type Sprint = { title: string; tasks: Task[] };
 type Feature = { key: string; title: string; review: string; priority: string; desc: string; sprints: Sprint[] };
 type Epic = { key: string; title: string; priority: string; desc: string; features: Feature[] };
-type Tickets = { spec: string; epics: Epic[] };
+type Tickets = { spec: string; issues?: string; ids?: string; epics: Epic[] };
 type Machine = "mac" | "pc" | "rog";
 
 const MAX_FEATURES_PER_EPIC = 5;
@@ -46,7 +52,8 @@ if (!filesOnly && (!root || !sectors.mac || !sectors.pc || !sectors.rog)) {
   process.exit(2);
 }
 
-const tickets: Tickets = JSON.parse(readFileSync(join(here, "tickets.json"), "utf8"));
+const tickets: Tickets = JSON.parse(readFileSync(join(here, flag("tickets") ?? "tickets.json"), "utf8"));
+const issuesDir = tickets.issues ?? "issues";
 const MACHINE_NAME: Record<Machine, string> = { mac: "Mac", pc: "PC", rog: "ROG" };
 const SHIP_CLASS: Record<string, string> = { "claude-code": "Claude Code", antigravity: "Antigravity" };
 const MODEL_NAME: Record<string, string> = {
@@ -98,14 +105,14 @@ if (problems.length > 0) {
 }
 
 const number = new Map(tasks.map((t, i) => [t.key, String(i + 1).padStart(2, "0")]));
-const ticketPath = (t: Task) => `.scratch/cloudroom-integration/issues/${number.get(t.key)}-${t.slug}.md`;
+const ticketPath = (t: Task) => `.scratch/cloudroom-integration/${issuesDir}/${number.get(t.key)}-${t.slug}.md`;
 const assignment = (it: { machine: Machine; cls: string; model: string }) =>
   `${MACHINE_NAME[it.machine]} · ${SHIP_CLASS[it.cls]} · ${MODEL_NAME[it.model]}`;
 
 // Ticket files (they show the plan ids once the plan entries exist).
-const idsFile = join(here, "plan-ids.json");
+const idsFile = join(here, tickets.ids ?? "plan-ids.json");
 const ids: Record<string, string> = existsSync(idsFile) ? JSON.parse(readFileSync(idsFile, "utf8")) : {};
-const issues = join(here, "issues");
+const issues = join(here, issuesDir);
 if (!dryRun) {
   rmSync(issues, { recursive: true, force: true });
   mkdirSync(issues, { recursive: true });
@@ -137,6 +144,8 @@ for (const { epic, feature: f, sprint: s, task: t } of placed) {
     ...t.accept.map((a) => `- [ ] ${a}`),
     "- [ ] `bun run check` passes",
     "",
+    ...(t.tryIt?.length ? ["## Try it", "", ...t.tryIt.map((s, i) => `${i + 1}. ${s}`), ""] : []),
+    ...(t.migration?.length ? ["## Migration", "", ...t.migration.map((s) => `- ${s}`), ""] : []),
     "## Work items",
     "",
     "| Plan id | Work item | Machine · Ship Class · Model |",
@@ -227,6 +236,8 @@ for (const e of tickets.epics) {
         const desc = [
           t.what,
           `Acceptance: ${t.accept.join("; ")}; bun run check passes.`,
+          ...(t.tryIt?.length ? [`Try it: ${t.tryIt.join(" Then: ")}`] : []),
+          ...(t.migration?.length ? [`Migration: ${t.migration.join(" ")}`] : []),
           `Ticket: ${ticketPath(t)}. Spec: ${tickets.spec}.`,
         ].join(" ");
         const task = add(t.key, [
