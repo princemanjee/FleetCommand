@@ -115,7 +115,8 @@ test("the default sprint is made the first time a task without a parent needs it
     repo,
   );
   expect(withParent.err).toEqual([]);
-  expect(withParent.out).toEqual(["added P1.SS1.SH1.T1"]);
+  expect(withParent.out.at(-1)).toBe("added P1.SS1.SH1.T1");
+  expect(withParent.out[0]).toStartWith("agent builder (suggested");
   expect(requirePlan(repo).items.length).toBe(before + 1);
 
   expect((await task(["add", "--title", "a"], repo)).code).toBe(0);

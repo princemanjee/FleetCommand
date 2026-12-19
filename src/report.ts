@@ -34,6 +34,7 @@ import {
   normalizePath,
   type Platform,
 } from "./paths.ts";
+import { createPaneReporter, type PaneReporter } from "./pane-report.ts";
 import {
   deniedMessage,
   findItem,
@@ -97,6 +98,11 @@ export interface ReportOptions extends LedgerOptions {
    * is null) and Codex `sessions`; `null` skips the check.
    */
   heredocScan?: HeredocScanDirs | null;
+  /**
+   * The herdr pane reporter (task P20.SS3.SH1.T1). Default: made from this process's
+   * environment, which sends nothing outside Herdr; `null` sends nothing.
+   */
+  pane?: PaneReporter | null;
 }
 
 export interface ReportResult extends AppendResult {
@@ -311,6 +317,10 @@ export async function report(
     { kind: REPORT_KIND, actor: berth, data },
     o,
   );
+  // Herdr's pane gets the mapped state and the line as its message, when inside Herdr and
+  // the installed herdr has the command (task P20.SS3.SH1.T1). Never fails the report.
+  const pane = o.pane === undefined ? createPaneReporter(process.env) : o.pane;
+  if (pane !== null) await pane.report(input.state, input.line);
   // A needs-decision report with options is a decision on the Decisions page, held now on this machine the way
   // `fleetctl hold` holds one; a `resolved` report closes the decision it raised (task P10.SS1.SH1.T121).
   const decision: Pick<ReportResult, "held" | "closed" | "holdWarning"> = {};
