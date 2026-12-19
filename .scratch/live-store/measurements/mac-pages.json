@@ -1,0 +1,323 @@
+{
+  "machine": "MacStudios-Mac-Studio.local",
+  "platform": "darwin",
+  "at": "2026-12-19T18:38:34.590Z",
+  "choice": "all",
+  "pages": [
+    {
+      "page": "decisions",
+      "pass": "cold",
+      "ms": 33777,
+      "calls": 12,
+      "remoteCalls": 9,
+      "callMs": 62363,
+      "bytes": 15542045,
+      "slowest": "fleetctl-macos-arm64 screen fleet --json --snapshots --stats-path ~ (33681 ms, 15308034 B)",
+      "problems": []
+    },
+    {
+      "page": "decisions",
+      "pass": "warm",
+      "ms": 22,
+      "calls": 8,
+      "remoteCalls": 7,
+      "callMs": 2916,
+      "bytes": 13162,
+      "slowest": "fleetctl-macos-arm64 --fleet fc-arch assimilation list --json (1260 ms, 3 B)",
+      "problems": []
+    },
+    {
+      "page": "dashboard",
+      "pass": "cold",
+      "ms": 49738,
+      "calls": 83,
+      "remoteCalls": 72,
+      "callMs": 99065,
+      "bytes": 18830780,
+      "slowest": "fleetctl-macos-arm64 screen fleet --json --snapshots --stats-path ~ (33699 ms, 15307845 B)",
+      "problems": []
+    },
+    {
+      "page": "dashboard",
+      "pass": "warm",
+      "ms": 8,
+      "calls": 0,
+      "remoteCalls": 0,
+      "callMs": 0,
+      "bytes": 0,
+      "slowest": "",
+      "problems": []
+    },
+    {
+      "page": "tasks",
+      "pass": "cold",
+      "ms": 32545,
+      "calls": 15,
+      "remoteCalls": 0,
+      "callMs": 58618,
+      "bytes": 20032371,
+      "slowest": "fleetctl-macos-arm64 screen fleet --json --snapshots --stats-path ~ (31334 ms, 15307111 B)",
+      "problems": []
+    },
+    {
+      "page": "tasks",
+      "pass": "warm",
+      "ms": 1599,
+      "calls": 13,
+      "remoteCalls": 0,
+      "callMs": 1587,
+      "bytes": 4486257,
+      "slowest": "fleetctl-macos-arm64 task list --json --root ~/Code/GitHub/ToolManager (617 ms, 5558 B)",
+      "problems": []
+    },
+    {
+      "page": "machines",
+      "pass": "cold",
+      "ms": 6036,
+      "calls": 19,
+      "remoteCalls": 17,
+      "callMs": 33305,
+      "bytes": 269466,
+      "slowest": "fleetctl-macos-arm64 screen fleet --json --stats-path ~ (23540 ms, 225067 B)",
+      "problems": []
+    },
+    {
+      "page": "machines",
+      "pass": "warm",
+      "ms": 3,
+      "calls": 0,
+      "remoteCalls": 0,
+      "callMs": 27,
+      "bytes": 5871,
+      "slowest": "hc ls --all --json (27 ms, 5871 B)",
+      "problems": []
+    },
+    {
+      "page": "map",
+      "pass": "cold",
+      "ms": 43605,
+      "calls": 13,
+      "remoteCalls": 9,
+      "callMs": 68723,
+      "bytes": 15539827,
+      "slowest": "fleetctl-macos-arm64 screen fleet --json --snapshots --stats-path ~ (34284 ms, 15307234 B)",
+      "problems": []
+    },
+    {
+      "page": "map",
+      "pass": "warm",
+      "ms": 3,
+      "calls": 0,
+      "remoteCalls": 0,
+      "callMs": 13,
+      "bytes": 6279,
+      "slowest": "hc ls --all --json (13 ms, 6279 B)",
+      "problems": []
+    },
+    {
+      "page": "spacedocks",
+      "pass": "cold",
+      "ms": 35993,
+      "calls": 12,
+      "remoteCalls": 9,
+      "callMs": 62290,
+      "bytes": 15785821,
+      "slowest": "fleetctl-macos-arm64 screen fleet --json --snapshots --stats-path ~ (33755 ms, 15306885 B)",
+      "problems": []
+    },
+    {
+      "page": "spacedocks",
+      "pass": "warm",
+      "ms": 3,
+      "calls": 0,
+      "remoteCalls": 0,
+      "callMs": 11,
+      "bytes": 6279,
+      "slowest": "hc ls --all --json (11 ms, 6279 B)",
+      "problems": []
+    },
+    {
+      "page": "shipslog",
+      "pass": "cold",
+      "ms": 3021,
+      "calls": 11,
+      "remoteCalls": 9,
+      "callMs": 27948,
+      "bytes": 3984445,
+      "slowest": "fleetctl-macos-arm64 screen fleet --json --stats-path ~ (23234 ms, 226779 B)",
+      "problems": []
+    },
+    {
+      "page": "shipslog",
+      "pass": "warm",
+      "ms": 19,
+      "calls": 0,
+      "remoteCalls": 0,
+      "callMs": 37,
+      "bytes": 6279,
+      "slowest": "hc ls --all --json (37 ms, 6279 B)",
+      "problems": []
+    },
+    {
+      "page": "topology",
+      "pass": "cold",
+      "ms": 5196,
+      "calls": 12,
+      "remoteCalls": 9,
+      "callMs": 34587,
+      "bytes": 3994090,
+      "slowest": "fleetctl-macos-arm64 screen fleet --json --stats-path ~ (24225 ms, 226755 B)",
+      "problems": []
+    },
+    {
+      "page": "topology",
+      "pass": "warm",
+      "ms": 1,
+      "calls": 0,
+      "remoteCalls": 0,
+      "callMs": 13,
+      "bytes": 6276,
+      "slowest": "hc ls --all --json (13 ms, 6276 B)",
+      "problems": []
+    },
+    {
+      "page": "bugs",
+      "pass": "cold",
+      "ms": 2667,
+      "calls": 11,
+      "remoteCalls": 9,
+      "callMs": 29238,
+      "bytes": 263425,
+      "slowest": "fleetctl-macos-arm64 screen fleet --json --stats-path ~ (24937 ms, 226600 B)",
+      "problems": []
+    },
+    {
+      "page": "bugs",
+      "pass": "warm",
+      "ms": 1,
+      "calls": 0,
+      "remoteCalls": 0,
+      "callMs": 0,
+      "bytes": 0,
+      "slowest": "",
+      "problems": []
+    },
+    {
+      "page": "assimilations",
+      "pass": "cold",
+      "ms": 2687,
+      "calls": 14,
+      "remoteCalls": 11,
+      "callMs": 30218,
+      "bytes": 262877,
+      "slowest": "fleetctl-macos-arm64 screen fleet --json --stats-path ~ (24971 ms, 226259 B)",
+      "problems": []
+    },
+    {
+      "page": "assimilations",
+      "pass": "warm",
+      "ms": 0,
+      "calls": 7,
+      "remoteCalls": 7,
+      "callMs": 3436,
+      "bytes": 237,
+      "slowest": "fleetctl-macos-arm64 --fleet fc-arch bug list --json (1230 ms, 32 B)",
+      "problems": []
+    },
+    {
+      "page": "spend",
+      "pass": "cold",
+      "ms": 8174,
+      "calls": 31,
+      "remoteCalls": 27,
+      "callMs": 38794,
+      "bytes": 321966,
+      "slowest": "fleetctl-macos-arm64 screen fleet --json --stats-path ~ (24150 ms, 226223 B)",
+      "problems": []
+    },
+    {
+      "page": "spend",
+      "pass": "warm",
+      "ms": 2,
+      "calls": 0,
+      "remoteCalls": 0,
+      "callMs": 46,
+      "bytes": 6276,
+      "slowest": "hc ls --all --json (46 ms, 6276 B)",
+      "problems": []
+    }
+  ],
+  "screenFleet": [
+    {
+      "ms": 24437,
+      "bytes": 225784,
+      "fleets": 10,
+      "spacedocks": 46,
+      "snapshots": false
+    },
+    {
+      "ms": 32594,
+      "bytes": 15316423,
+      "fleets": 10,
+      "spacedocks": 46,
+      "snapshots": true
+    }
+  ],
+  "ledgers": [
+    {
+      "spacedock": "GambitFighters",
+      "ledgerBytes": 1773192,
+      "planBytes": 1702534
+    },
+    {
+      "spacedock": "FleetCommand",
+      "ledgerBytes": 936558,
+      "planBytes": 2912660
+    },
+    {
+      "spacedock": "wipEout",
+      "ledgerBytes": 94222,
+      "planBytes": 158982
+    },
+    {
+      "spacedock": "MPS-Open",
+      "ledgerBytes": 48865,
+      "planBytes": 44428
+    },
+    {
+      "spacedock": "JobApplyFramework",
+      "ledgerBytes": 36316,
+      "planBytes": 6319
+    },
+    {
+      "spacedock": "REA",
+      "ledgerBytes": 36186,
+      "planBytes": 1494
+    },
+    {
+      "spacedock": "StartupGenerator",
+      "ledgerBytes": 35774,
+      "planBytes": 9568
+    },
+    {
+      "spacedock": "OmniRoute",
+      "ledgerBytes": 35232,
+      "planBytes": 1710
+    },
+    {
+      "spacedock": "ToolManager",
+      "ledgerBytes": 35232,
+      "planBytes": 6845
+    },
+    {
+      "spacedock": "GambitChess",
+      "ledgerBytes": 30447,
+      "planBytes": 14203
+    },
+    {
+      "spacedock": "princerehman.com",
+      "ledgerBytes": 25954,
+      "planBytes": 16926
+    }
+  ]
+}

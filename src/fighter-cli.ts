@@ -10,7 +10,15 @@ import {
 } from "./adapters.ts";
 import { CharterError, loadCharter } from "./charter.ts";
 import {
+  type AgentTemplate,
+  loadTemplates,
+  toAgentTemplate,
+} from "./agent-templates.ts";
+import { DispatchError } from "./dispatch.ts";
+import { loadChosenTemplate, runChoice } from "./dispatch-template.ts";
+import {
   acceptFighter,
+  assertFighterTemplate,
   FighterError,
   LABEL_TARGET,
   launchFighter,
@@ -31,7 +39,7 @@ import {
   release,
 } from "./reservations.ts";
 
-export const FIGHTER_USAGE = `Usage: fleetctl fighter launch --target <id> [--parent <terminal>] [--files <a,b>] [--lease SECONDS] [--shared] [--class C] [--model M] [--repo DIR] [--ready-timeout SECONDS] [--json]
+export const FIGHTER_USAGE = `Usage: fleetctl fighter launch --target <id> [--parent <terminal>] [--files <a,b>] [--lease SECONDS] [--shared] [--agent <template>] [--class C] [--model M] [--repo DIR] [--ready-timeout SECONDS] [--json]
        fleetctl fighter accept --target <id> [--force] [--repo DIR] [--json]
        fleetctl fighter ls [--json]
        fleetctl fighter reservations [--release --target <id>] [--repo DIR] [--json]`;
@@ -55,6 +63,7 @@ const VALUE_FLAGS = new Set([
   "lease",
   "class",
   "model",
+  "agent",
   "repo",
   "ready-timeout",
 ]);
@@ -62,6 +71,7 @@ const SWITCHES = new Set(["json", "shared", "force", "release"]);
 
 function failure(e: unknown): { kind: string; message: string } {
   if (e instanceof FighterError) return { kind: e.kind, message: e.message };
+  if (e instanceof DispatchError) return { kind: e.kind, message: e.message };
   if (e instanceof ReservationError)
     return { kind: e.kind, message: e.message };
   if (e instanceof HcCoreNotRunningError)
@@ -130,6 +140,7 @@ export async function runFighterCommand(
         "shared",
         "class",
         "model",
+        "agent",
         "ready-timeout",
       ].some((k) => flags.has(k))) ||
     (verb !== "accept" && flags.has("force")) ||
@@ -161,6 +172,49 @@ export async function runFighterCommand(
             `r${r.id}  ${r.pattern}  ${r.owner}  ${r.exclusive ? "exclusive" : "shared"}  until ${r.expires}`,
           );
       return 0;
+    } catch (e) {
+      return fail(e);
+    }
+  }
+
+  // A Lieutenant template (task P23.SS1.SH1.T6): any other rank is refused before a session is
+  // opened or anything is made; its class and model are the run's unless --class or --model is
+  // given.
+  const classes = o.classes ?? SHIP_CLASSES;
+  let className = str("class");
+  let template: AgentTemplate | undefined;
+  let model = str("model");
+  const agent = str("agent");
+  if (verb === "launch" && agent !== undefined) {
+    try {
+      const lo = {
+        repoRoot: findRepoRoot(repo, { home: o.home }),
+        ...(o.home === undefined ? {} : { home: o.home }),
+      };
+      // The rank is checked first, so a Commander template is refused for its rank whatever else
+      // is wrong with it.
+      const peek = loadTemplates(lo).find((t) => t.slug === agent);
+      if (peek?.table !== undefined) {
+        let ranked: AgentTemplate | undefined;
+        try {
+          ranked = toAgentTemplate(peek);
+        } catch {
+          ranked = undefined;
+        }
+        if (ranked !== undefined) assertFighterTemplate(ranked);
+      }
+      template = loadChosenTemplate({ slug: agent, source: "flag" }, lo);
+      assertFighterTemplate(template);
+      const run = runChoice(
+        template,
+        {
+          ...(className === undefined ? {} : { class: className }),
+          ...(model === undefined ? {} : { model }),
+        },
+        (n) => findShipClass(n, classes),
+      );
+      className = run.className;
+      model = run.model;
     } catch (e) {
       return fail(e);
     }
@@ -224,8 +278,6 @@ export async function runFighterCommand(
         "usage",
         `--ready-timeout: expected whole seconds, got "${ready}"`,
       );
-    const classes = o.classes ?? SHIP_CLASSES;
-    let className = str("class");
     if (className === undefined)
       className = loadCharter(findRepoRoot(repo, { home: o.home }), {
         home: o.home,
@@ -238,7 +290,8 @@ export async function runFighterCommand(
         repo,
         parent,
         shipClass,
-        model: str("model"),
+        model,
+        ...(template === undefined ? {} : { template }),
         files: str("files")
           ?.split(",")
           .map((s) => s.trim())
@@ -256,7 +309,7 @@ export async function runFighterCommand(
     o.out(
       json
         ? JSON.stringify(r, null, 2)
-        : `launched ${r.rank} for ${r.target} as ${r.address} (${r.class}), child of ${r.parent}, in ${r.berth}; reserved ${r.reservations.map((x) => x.pattern).join(", ")}`,
+        : `launched ${r.rank} for ${r.target}${r.template === undefined ? "" : ` from template ${r.template}`} as ${r.address} (${r.class}), child of ${r.parent}, in ${r.berth}; reserved ${r.reservations.map((x) => x.pattern).join(", ")}`,
     );
     return 0;
   } catch (e) {

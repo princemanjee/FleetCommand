@@ -23,7 +23,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { listAgents, type ShipClass } from "../src/adapters.ts";
+import { findShipClass, listAgents, type ShipClass } from "../src/adapters.ts";
+import { loadTemplates, toAgentTemplate } from "../src/agent-templates.ts";
+import { fighterTemplateLines } from "../src/dispatch-template.ts";
 import { getBerth, listBerths } from "../src/berth.ts";
 import { commission } from "../src/commission.ts";
 import { dispatchTask } from "../src/dispatch.ts";
@@ -448,6 +450,107 @@ describe("launch checks against a scripted core", () => {
     expect(err.kind).toBe("launch");
     expect(readReservations(repo, OPTS)).toEqual([]);
     expect(statusOf(repo, TG1)).toBe("backlog");
+  });
+});
+
+describe("Fighters from Lieutenant templates", () => {
+  const tmpl = (repo: string, slug: string) => {
+    const t = loadTemplates({ repoRoot: repo, home: base }).find(
+      (x) => x.slug === slug,
+    );
+    if (t === undefined) throw new Error(`no template ${slug}`);
+    return toAgentTemplate(t);
+  };
+  const setup = async () => {
+    const repo = await sampleRepo();
+    const core = fakeCore(
+      term({
+        address: "t1",
+        labels: { "fleet.task": TASK, "fleet.role": "commander" },
+      }),
+    );
+    getBerth(repo, TASK, OPTS);
+    return { repo, core };
+  };
+  const deps = { home: base, ledger: LEDGER, probe: () => null, ...noSleep };
+
+  test("a test-runner Fighter gets Haiku, low effort, only its tools, and the template label", async () => {
+    const { repo, core } = await setup();
+    const cls = findShipClass("claude-code");
+    const t = tmpl(repo, "test-runner");
+    const r = await launchFighter(
+      core.client,
+      {
+        target: TG1,
+        repo,
+        parent: "t1",
+        shipClass: cls,
+        model: t.model,
+        template: t,
+        files: ["src/a.ts"],
+      },
+      deps,
+    );
+    const run = core.calls.find((c) => c.method === "terminal.run")
+      ?.params as Record<string, unknown>;
+    const argv = JSON.stringify(run);
+    expect(argv).toContain("haiku");
+    expect(argv).toContain("low");
+    expect(argv).toContain("Bash(bun test:*)");
+    expect(argv).not.toContain("Bash(git");
+    expect(r.template).toBe("test-runner");
+    expect(r.labels["fleet.template"]).toBe("test-runner");
+    const sent = core.calls.find((c) => c.method === "terminal.send")?.params
+      .text as string;
+    expect(sent).toContain("How you are built");
+    expect(sent).toContain("Do not run git");
+  });
+
+  test("a Commander template is refused naming the rank, and nothing starts", async () => {
+    const { repo, core } = await setup();
+    const t = tmpl(repo, "database");
+    const e = await launchFighter(
+      core.client,
+      {
+        target: TG1,
+        repo,
+        parent: "t1",
+        shipClass: findShipClass("claude-code"),
+        template: t,
+        files: ["src/a.ts"],
+      },
+      deps,
+    ).catch((x) => x);
+    expect(e).toBeInstanceOf(FighterError);
+    expect(e.kind).toBe("wrong_rank");
+    expect(e.message).toContain("commander template");
+    expect(core.calls.some((c) => c.method === "terminal.run")).toBe(false);
+    expect(readReservations(repo, OPTS)).toHaveLength(0);
+  });
+
+  test("fleetctl fighter launch --agent database is refused, naming the rank", async () => {
+    const { repo } = await setup();
+    const errs: string[] = [];
+    const code = await runFighterCommand(
+      ["launch", "--target", TG1, "--agent", "database", "--repo", repo],
+      {
+        out: () => {},
+        err: (l) => errs.push(l),
+        home: base,
+        caller: "t1",
+        connect: async () => ({ close: () => {} }) as never,
+      },
+    );
+    expect(code).toBe(1);
+    expect(errs.join("\n")).toContain("commander template");
+  });
+
+  test("the Commander's brief lists the Fighter templates, one line each", () => {
+    const lines = fighterTemplateLines({ repoRoot: base, home: base });
+    const text = lines.join("\n");
+    for (const slug of ["test-runner", "code-search", "data-entry"])
+      expect(text).toContain(`  ${slug}: `);
+    expect(text).not.toContain("  database: ");
   });
 });
 
