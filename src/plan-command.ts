@@ -144,7 +144,7 @@ async function terminalRole(
  * the command refuses rather than guesses.
  */
 export async function assertNotAgent(
-  action: "accept" | "reject" | "add loops",
+  action: "accept" | "reject" | "add loops" | "start workflows",
   cwd: string,
   platform: Platform,
   o: PlanCommandOptions,
@@ -154,7 +154,9 @@ export async function assertNotAgent(
       ? "accepts work"
       : action === "reject"
         ? "rejects work"
-        : "adds loops";
+        : action === "add loops"
+          ? "adds loops"
+          : "starts, resumes or stops workflows";
   let berth: string | undefined;
   try {
     berth = resolveSpacedock(cwd, platform, o.home).berth;
