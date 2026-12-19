@@ -37,13 +37,17 @@
           "key": "F1.T2",
           "slug": "services-move",
           "title": "Services: fleetctl services move <name> --to <machine>, with rollback",
-          "after": ["F1.T1"],
-          "decisions": ["D2"],
+          "after": [
+            "F1.T1"
+          ],
+          "decisions": [
+            "D2"
+          ],
           "agent": "back-end",
           "harness": "claude-code, opus",
-          "what": "Move a movable service to another machine as decision D2 allows (spec section 5, feature 1): check the target is in may_run_on and not locked (or, if D2 allows overriding a lock, ask once and record the rule replaced), stop it on the old host, start it on the new one through its keeper, wait for its probe, point every machine at it (the plan home through fleetctl plan home; OmniRoute's address in every machine's route settings) and record the move in the ledger. If the new host's probe fails within its time, move it back and say why.",
+          "what": "Move a movable service to another machine (spec section 5, feature 1; the owner's D2: OmniRoute, the plan home and the First Mate move; the live store, Docker services and oMLX stay locked to the Mac). Check the target is in may_run_on and the service is not locked (a locked one is always refused, naming its rule), stop it on the old host, start it on the new one through its keeper, wait for its probe, point every machine at it (the plan home through fleetctl plan home; OmniRoute's address in every machine's route settings) and record the move in the ledger. If the new host's probe fails within its time, move it back and say why.",
           "accept": [
-            "a move to a machine outside may_run_on, or of a locked service, is refused with the rule named (unless D2 says otherwise)",
+            "a move to a machine outside may_run_on, or of a locked service (live store, Docker services, oMLX), is refused with the rule named",
             "a move whose new host never answers is rolled back, and the service answers on the old host again",
             "every move is a ledger record with from, to, who and the probe result",
             "--dry-run lists every step and changes nothing"
@@ -58,11 +62,16 @@
           "key": "F1.T3",
           "slug": "services-page",
           "title": "FleetView: Machines > Services and a Services tab on each machine",
-          "after": ["F1.T1"],
-          "decisions": ["D1", "D2"],
+          "after": [
+            "F1.T1"
+          ],
+          "decisions": [
+            "D1",
+            "D2"
+          ],
           "agent": "front-end",
           "harness": "claude-code, sonnet",
-          "what": "Build mock-up 2 where decision D1 places it: one table of every service (service, host, state, can run on, action) from fleetctl services list --json, and a Services tab on each machine's page showing what it hosts with each keeper. The host picker and Move button appear only as D2 allows and run fleetctl services move; a locked row shows a lock and its rule. Values come through fleetctl, never from files read by the page.",
+          "what": "Build mock-up 2 at Machines > Services (the owner's D1): one table of every service (service, host, state, can run on, action) from fleetctl services list --json, and a Services tab on each machine's page showing what it hosts with each keeper. The host picker and Move button appear on OmniRoute, the plan home and the First Mate (the owner's D2) and run fleetctl services move; a locked row (live store, Docker services, oMLX) shows a lock and its rule. Values come through fleetctl, never from files read by the page.",
           "accept": [
             "the table matches fleetctl services list on the same machine, row for row",
             "a locked row cannot be moved from the page and its rule is shown",
@@ -105,7 +114,9 @@
           "key": "F2.T2",
           "slug": "timed-overrides",
           "title": "Agent limits: timed overrides of a cap or a machine limit, which end by themselves",
-          "after": ["F2.T1"],
+          "after": [
+            "F2.T1"
+          ],
           "decisions": [],
           "agent": "back-end",
           "harness": "claude-code, sonnet",
@@ -124,7 +135,9 @@
           "key": "F2.T3",
           "slug": "director-set",
           "title": "Agent limits: fleetctl director set writes the [director] table in place",
-          "after": ["F2.T1"],
+          "after": [
+            "F2.T1"
+          ],
           "decisions": [],
           "agent": "back-end",
           "harness": "claude-code, sonnet",
@@ -144,11 +157,17 @@
           "key": "F2.T4",
           "slug": "limits-pages",
           "title": "FleetView: each machine's agent limits on its Settings tab, and Agents > Limits",
-          "after": ["F2.T2", "F2.T3"],
-          "decisions": ["D1", "D3"],
+          "after": [
+            "F2.T2",
+            "F2.T3"
+          ],
+          "decisions": [
+            "D1",
+            "D3"
+          ],
           "agent": "front-end",
           "harness": "claude-code, sonnet",
-          "what": "Build mock-up 3 where decision D1 places it, with the per-machine fields decision D3 chooses: each machine's Settings tab gets 'Agents on this machine' (spawn order, cloud and local at least and at most, free-memory floor, local allowed, degraded with why, and what runs there now); Agents > Limits gets the fleet caps per class and per model with how many run now, the active overrides with their end time and an Add form, and the main computer. Read from fleetctl director show --json; write through fleetctl director set and override only.",
+          "what": "Build mock-up 3 in the two places of the owner's D1, with the per-machine fields of his D3 (cloud and local, no per-provider counts): each machine's Settings tab gets 'Agents on this machine' (spawn order, cloud and local at least and at most, free-memory floor, local allowed, degraded with why, and what runs there now); Agents > Limits gets the fleet caps per class and per model with how many run now, the active overrides with their end time and an Add form, and the main computer. Read from fleetctl director show --json; write through fleetctl director set and override only.",
           "accept": [
             "a change on the page is the same change fleetctl director show reports straight after",
             "a refused value shows the charter check's reason and changes nothing",
@@ -191,31 +210,41 @@
           "key": "F3.T2",
           "slug": "template-set",
           "title": "Agent settings: fleetctl agent template set, kept where decision D4 says",
-          "after": ["F3.T1"],
-          "decisions": ["D4"],
+          "after": [
+            "F3.T1"
+          ],
+          "decisions": [
+            "D4"
+          ],
           "agent": "back-end",
           "harness": "claude-code, sonnet",
-          "what": "Add fleetctl agent template set <slug> (--model, --class, --effort, --skills, --tools, --mcp, --read-only, --machines, --done, --role) --scope <project|...>, with the scopes decision D4 allows: the project scope writes <repo>/.fleet/agents/<slug>.toml (a full copy of the built-in one, then the change); the fleet-wide scope does what D4 says. The template check runs first and a failing template is not written. A change is a ledger record.",
+          "what": "Add fleetctl agent template set <slug> (--model, --class, --effort, --skills, --tools, --mcp, --read-only, --machines, --done, --role) --scope <project|fleet> (the owner's D4; ADR 0013): project writes <repo>/.fleet/agents/<slug>.toml at once (a full copy of the built-in one, then the change); fleet writes no file and adds a Task to FleetCommand's plan (fleetctl plan add in the FleetCommand spacedock, agent template back-end) whose description holds the whole new template and the reason, so the built-in library is changed, reviewed and shipped with the next upgrade. The template check runs first and a failing template is not written. A change is a ledger record.",
           "accept": [
             "set builder --model opus --scope project writes the project's copy, and dispatch in that project uses opus",
             "a set that fails the check (a model the class lacks, a missing skill) writes nothing",
-            "the fleet-wide scope behaves as D4 says"
+            "--scope fleet writes no template file and adds one FleetCommand Task holding the full template and the reason"
           ],
           "try": [
             "In the berth: bun test test/agent-template-set.test.ts",
             "In a temp spacedock: fleetctl agent template set builder --effort high --scope project; fleetctl agent template show builder says high and its source is the project",
-            "fleetctl agent template set builder --model gpt-9; refused, nothing written"
+            "fleetctl agent template set builder --model gpt-9; refused, nothing written",
+            "fleetctl agent template set builder --effort high --scope fleet --why test --dry-run; it prints the FleetCommand Task it would add and writes nothing"
           ]
         },
         {
           "key": "F3.T3",
           "slug": "templates-page",
           "title": "FleetView: Agents > Templates, every template's settings",
-          "after": ["F3.T2"],
-          "decisions": ["D1", "D4"],
+          "after": [
+            "F3.T2"
+          ],
+          "decisions": [
+            "D1",
+            "D4"
+          ],
           "agent": "front-end",
           "harness": "claude-code, sonnet",
-          "what": "Build mock-up 4 where decision D1 places it: a list of every template the selected project sees (rank, class, model, source) and a detail view with all six fields as controls, the live check result and the per-turn load, from fleetctl agent template show --json. Save runs fleetctl agent template set with the scope choices D4 allows.",
+          "what": "Build mock-up 4 at Agents > Templates (the owner's D1): a list of every template the selected project sees (rank, class, model, source) and a detail view with all six fields as controls, the live check result and the per-turn load, from fleetctl agent template show --json. Save asks 'this project' or 'every project' (the owner's D4, ADR 0013) and runs fleetctl agent template set --scope project|fleet; 'every project' says which FleetCommand Task it opened.",
           "accept": [
             "the list matches fleetctl agent template list for the selected project",
             "a save that fails the check shows the reason and changes nothing",
@@ -258,11 +287,16 @@
           "key": "F4.T2",
           "slug": "template-new",
           "title": "Agent builder: fleetctl agent template new from a template and kits",
-          "after": ["F4.T1", "F3.T2"],
-          "decisions": ["D4"],
+          "after": [
+            "F4.T1",
+            "F3.T2"
+          ],
+          "decisions": [
+            "D4"
+          ],
           "agent": "back-end",
           "harness": "claude-code, sonnet",
-          "what": "Add fleetctl agent template new <slug> [--from <slug>] [--kit <kit> ...] [the field flags of template set] [--scope ...] [--dry-run]: builds a template from a starting template (or blank) and kits, prints it, runs the check, and saves it where decision D4 says (the same writer as F3.T2). --dry-run prints the template and the check and writes nothing. --json for the builder page.",
+          "what": "Add fleetctl agent template new <slug> [--from <slug>] [--kit <kit> ...] [the field flags of template set] [--scope ...] [--dry-run]: builds a template from a starting template (or blank) and kits, prints it, runs the check, and saves it with --scope project|fleet as ADR 0013 says (the same writer as F3.T2). --dry-run prints the template and the check and writes nothing. --json for the builder page.",
           "accept": [
             "new godot-netcode --from back-end --kit godot --model opus --dry-run prints a full template and its check",
             "a new template that fails the check is not saved",
@@ -277,12 +311,18 @@
         {
           "key": "F4.T3",
           "slug": "builder-page",
-          "title": "FleetView: the New agent builder",
-          "after": ["F4.T2", "F3.T3"],
-          "decisions": ["D1", "D5"],
+          "title": "FleetView: the New agent builder, on one page",
+          "after": [
+            "F4.T2",
+            "F3.T3"
+          ],
+          "decisions": [
+            "D1",
+            "D5"
+          ],
           "agent": "front-end",
           "harness": "claude-code, opus",
-          "what": "Build the builder decision D5 chooses (mock-up 5), opened from where D1 places it: start from a template or blank; name, rank, role, class, model, effort; kits, then single skills, tools and MCP servers; machines and done. The agent it makes is shown and checked live through fleetctl agent template new --dry-run --json. Save runs it without --dry-run. 'Use on a Task...' sets a Task's agent field with fleetctl plan set --agent. If D5 chooses the describe box, that is a separate Task, not this one.",
+          "what": "The owner's D5: \"ALl the above.  Make options that allow users to cre3ate agents using various methods in a flexible way.\" This Task builds the builder's frame and its first way, one page (mock-up 5), opened by the New agent button on Agents > Templates (the owner's D1). The frame offers every way to make an agent: one page (this Task), step by step (ticket 15), describe the job (ticket 15, on the draft command of ticket 14), and copy an existing template (Start from). All ways fill the same draft, so a user can switch between them without losing choices. One page: start from a template or blank; name, rank, role, class, model, effort; kits, then single skills, tools and MCP servers; machines and done. The agent it makes is shown and checked live through fleetctl agent template new --dry-run --json. Save asks this project or every project (ADR 0013). 'Use on a Task...' sets a Task's agent field with fleetctl plan set --agent.",
           "accept": [
             "the preview matches what fleetctl agent template new --dry-run prints for the same choices",
             "a choice that fails the check (an unknown MCP server) is shown before saving and blocks the save",
@@ -292,6 +332,57 @@
           "try": [
             "Agents > Templates > New agent; start from back-end, add the Test-first kit, pick Opus; see the preview and checks",
             "Save; see it in the list; Use on a Task... on a test Task; fleetctl plan show <task> shows the agent"
+          ]
+        },
+        {
+          "key": "F4.T4",
+          "slug": "template-draft",
+          "title": "Agent builder: fleetctl agent template draft, a template drafted from a sentence",
+          "after": [
+            "F4.T2"
+          ],
+          "decisions": [
+            "D5"
+          ],
+          "agent": "back-end",
+          "harness": "claude-code, opus",
+          "what": "The owner's D5 (\"ALl the above\") includes the describe-the-job way. Add fleetctl agent template draft \"<the job in words>\" [--from <slug>] [--json]: one short call to a cheap model (claude-code, haiku, effort low, no tools, no MCP; the First Mate's route) with the job, the list of templates, kits, skills (names and one-line descriptions), tools and known MCP servers, asking for a template as JSON. The answer is checked with the same code as fleetctl agent template new --dry-run; names it invents that do not exist are dropped and listed. It never saves; it prints the draft and its check for the user to adjust and save. The call's tokens are recorded like any other run.",
+          "accept": [
+            "a draft names only templates, kits, skills, tools and MCP servers that exist; anything else is dropped and listed",
+            "a draft never writes a template file",
+            "with the model unreachable it says so plainly and exits 1",
+            "the call runs on haiku at low effort with no tools and no MCP servers (shown in --json)"
+          ],
+          "try": [
+            "In the berth: bun test test/agent-template-draft.test.ts (the model call is faked there)",
+            "fleetctl agent template draft \"reviews Godot netcode for desync and proves it in a two-client run\"; read the draft and its check",
+            "fleetctl agent template new from that draft with --dry-run; the same check passes"
+          ]
+        },
+        {
+          "key": "F4.T5",
+          "slug": "builder-wizard-and-describe",
+          "title": "FleetView: the builder's step-by-step and describe-the-job ways",
+          "after": [
+            "F4.T3",
+            "F4.T4"
+          ],
+          "decisions": [
+            "D5"
+          ],
+          "agent": "front-end",
+          "harness": "claude-code, sonnet",
+          "what": "The rest of the owner's D5 (\"ALl the above.  Make options that allow users to cre3ate agents using various methods in a flexible way.\"), in the frame ticket 13 built: (1) Step by step: Start from, Role and model, Kits and tools, Machines and done, Review and save, with Back and Next, each step checked before Next; (2) Describe the job: a box and a Draft it button that runs fleetctl agent template draft and fills the draft for the user to adjust in either way. All ways share one draft, so switching way keeps every choice made so far.",
+          "accept": [
+            "the same choices made step by step and on one page save the same template",
+            "Draft it fills the draft; anything dropped is listed; nothing is saved until Save",
+            "switching between the three ways keeps every choice",
+            "a herdr-app shot on the Mac and the PC shows each way"
+          ],
+          "try": [
+            "Agents > Templates > New agent > Step by step; walk the five steps and save; fleetctl agent template show <slug>",
+            "New agent > Describe the job; type a job; Draft it; adjust the model on the one-page view; save",
+            "Start step by step, switch to one page halfway; nothing chosen is lost"
           ]
         }
       ]

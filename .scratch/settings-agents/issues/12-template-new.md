@@ -8,15 +8,15 @@
 
 **Blocked by:** 11 (Agent builder: kits of skills, tools and MCP servers, and fleetctl agent kit list|show|check), plan P27.SS4.SH1.T1; 09 (Agent settings: fleetctl agent template set, kept where decision D4 says), plan P27.SS3.SH1.T2
 
-**Owner decisions:** D4 (P10.SS1.SH1.T170.D4), waiting for the owner
+**Owner decisions:** D4 answered: "You pick per save: 'this project' writes the project's own copy in its repo now; 'every project' opens a Task that changes FleetCommand's built-in library, reviewed and shipped with the next upgrade"
 
-**Status:** needs-info
+**Status:** ready-for-agent
 
 **Spec:** .scratch/settings-agents/spec.md
 
 ## What to build
 
-Add fleetctl agent template new <slug> [--from <slug>] [--kit <kit> ...] [the field flags of template set] [--scope ...] [--dry-run]: builds a template from a starting template (or blank) and kits, prints it, runs the check, and saves it where decision D4 says (the same writer as F3.T2). --dry-run prints the template and the check and writes nothing. --json for the builder page.
+Add fleetctl agent template new <slug> [--from <slug>] [--kit <kit> ...] [the field flags of template set] [--scope ...] [--dry-run]: builds a template from a starting template (or blank) and kits, prints it, runs the check, and saves it with --scope project|fleet as ADR 0013 says (the same writer as F3.T2). --dry-run prints the template and the check and writes nothing. --json for the builder page.
 
 ## Acceptance
 

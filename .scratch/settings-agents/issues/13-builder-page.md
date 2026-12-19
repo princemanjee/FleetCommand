@@ -1,4 +1,4 @@
-# 13: FleetView: the New agent builder
+# 13: FleetView: the New agent builder, on one page
 
 **Plan Task:** P27.SS4.SH1.T3
 
@@ -8,15 +8,15 @@
 
 **Blocked by:** 12 (Agent builder: fleetctl agent template new from a template and kits), plan P27.SS4.SH1.T2; 10 (FleetView: Agents > Templates, every template's settings), plan P27.SS3.SH1.T3
 
-**Owner decisions:** D1 (P10.SS1.SH1.T170.D1), waiting for the owner; D5 (P10.SS1.SH1.T170.D5), waiting for the owner
+**Owner decisions:** D1 answered: "Four places: Machines > Services; each machine's Settings tab for its own agent limits; Agents > Limits for fleet caps; Agents > Templates with a New agent button for the builder"; D5 answered: "ALl the above.  Make options that allow users to cre3ate agents using various methods in a flexible way."
 
-**Status:** needs-info
+**Status:** ready-for-agent
 
 **Spec:** .scratch/settings-agents/spec.md
 
 ## What to build
 
-Build the builder decision D5 chooses (mock-up 5), opened from where D1 places it: start from a template or blank; name, rank, role, class, model, effort; kits, then single skills, tools and MCP servers; machines and done. The agent it makes is shown and checked live through fleetctl agent template new --dry-run --json. Save runs it without --dry-run. 'Use on a Task...' sets a Task's agent field with fleetctl plan set --agent. If D5 chooses the describe box, that is a separate Task, not this one.
+The owner's D5: "ALl the above.  Make options that allow users to cre3ate agents using various methods in a flexible way." This Task builds the builder's frame and its first way, one page (mock-up 5), opened by the New agent button on Agents > Templates (the owner's D1). The frame offers every way to make an agent: one page (this Task), step by step (ticket 15), describe the job (ticket 15, on the draft command of ticket 14), and copy an existing template (Start from). All ways fill the same draft, so a user can switch between them without losing choices. One page: start from a template or blank; name, rank, role, class, model, effort; kits, then single skills, tools and MCP servers; machines and done. The agent it makes is shown and checked live through fleetctl agent template new --dry-run --json. Save asks this project or every project (ADR 0013). 'Use on a Task...' sets a Task's agent field with fleetctl plan set --agent.
 
 ## Acceptance
 

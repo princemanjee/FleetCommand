@@ -8,15 +8,15 @@
 
 **Blocked by:** 09 (Agent settings: fleetctl agent template set, kept where decision D4 says), plan P27.SS3.SH1.T2
 
-**Owner decisions:** D1 (P10.SS1.SH1.T170.D1), waiting for the owner; D4 (P10.SS1.SH1.T170.D4), waiting for the owner
+**Owner decisions:** D1 answered: "Four places: Machines > Services; each machine's Settings tab for its own agent limits; Agents > Limits for fleet caps; Agents > Templates with a New agent button for the builder"; D4 answered: "You pick per save: 'this project' writes the project's own copy in its repo now; 'every project' opens a Task that changes FleetCommand's built-in library, reviewed and shipped with the next upgrade"
 
-**Status:** needs-info
+**Status:** ready-for-agent
 
 **Spec:** .scratch/settings-agents/spec.md
 
 ## What to build
 
-Build mock-up 4 where decision D1 places it: a list of every template the selected project sees (rank, class, model, source) and a detail view with all six fields as controls, the live check result and the per-turn load, from fleetctl agent template show --json. Save runs fleetctl agent template set with the scope choices D4 allows.
+Build mock-up 4 at Agents > Templates (the owner's D1): a list of every template the selected project sees (rank, class, model, source) and a detail view with all six fields as controls, the live check result and the per-turn load, from fleetctl agent template show --json. Save asks 'this project' or 'every project' (the owner's D4, ADR 0013) and runs fleetctl agent template set --scope project|fleet; 'every project' says which FleetCommand Task it opened.
 
 ## Acceptance
 
