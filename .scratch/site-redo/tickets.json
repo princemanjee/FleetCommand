@@ -84,7 +84,7 @@
                   "machine": "pc",
                   "after": ["T1"],
                   "waits": ["D1", "D2", "D3", "D12"],
-                  "what": "A new _layouts/home.html (with its includes) that draws the page in the way D1 chose, at the hue D2 chose and the light setting D3 chose, with the Prism control panel where D12 says. Static HTML with the systems' classes, readable without JavaScript; one Prism panel per page; the guest system's tokens computed from the same Prism state (spec). Sections are empty placeholders here; ticket 07 fills them.",
+                  "what": "A new _layouts/home.html (with its includes) that draws the page in the way D1 chose, at the hue D2 chose and the light setting D3 chose, with the Prism control panel where D12 says. Static HTML with the systems' classes, readable without JavaScript; one Prism panel per page; the guest system's tokens computed from the same Prism state (spec). Sections are empty placeholders here; the home page Task fills them. The main menu carries Product, Features, Savings, Docs (/docs/), GitHub and the main call to action (spec, Page sections).",
                   "accept": [
                     "The layout matches the chosen option's mockup in .scratch/site-redo/mockups/ in structure",
                     "With JavaScript off the page still shows every section's text",
@@ -127,13 +127,60 @@
                   ]
                 },
                 {
+                  "key": "T11",
+                  "slug": "feature-catalogue",
+                  "title": "Feature catalogue grouped by job function, every entry checked against the manuals and the code",
+                  "machine": "pc",
+                  "after": [],
+                  "waits": ["D14"],
+                  "what": "Write _data/features.yml: one entry per FleetCommand capability as it is today (feature, one plain line, the jobs it helps, the manual section that shows it), starting from the draft table in the spec's 'Features by job function'. Each job group gets an opening line on the guidance that job used to give by hand and who handles it now (spec, Human-in-the-loop language). The grouping D14 chose is a view of this one file. A test in bun run check fails when an entry's manual link does not resolve or an entry has no job. Anything not shipped is removed, never promised.",
+                  "accept": [
+                    "Every job group D14 chose has its entries and its opening line",
+                    "Every entry's manual link resolves (test in bun run check)",
+                    "A fact-check note lists, per entry, the manual section or source file that proves it"
+                  ],
+                  "tryit": [
+                    "Open _data/features.yml and read one job group as that person would",
+                    "Run bun test test/site-features.test.ts and see it pass",
+                    "Pick three entries and open their manual links"
+                  ],
+                  "items": [
+                    { "title": "Catalogue from the manuals with job tags and group openings", "machine": "pc", "cls": "antigravity", "model": "neon" },
+                    { "title": "Link test and fact check against the code", "machine": "pc", "cls": "claude-code", "model": "sonnet" }
+                  ]
+                },
+                {
+                  "key": "T12",
+                  "slug": "savings-estimates",
+                  "title": "Savings and productivity estimates computed from recorded data, each labelled with its basis",
+                  "machine": "mac",
+                  "after": [],
+                  "waits": ["D15"],
+                  "what": "scripts/savings-estimates.ts reads only recorded data (fleetctl usage, spend shields, the ledger's dispatch, report, decision, nudge, merge and change-check skip records, plan timings, the failure log through fleetctl waste) and writes _data/savings.yml at publish: each figure with the label Estimate and a basis line (source, period, sample size, method), in the form D15 chose. A comparison figure is written only when both sides are recorded. Before using the cloudroom cost sheet the owner named, ask the First Mate where it is (not found on 19 Dec); until then it is not a source. With D15 the calculator, the script writes the measured ratios the calculator applies. pages:publish runs it before the build, into the build copy, never into a commit.",
+                  "accept": [
+                    "Every figure in savings.yml has the Estimate label and a basis line naming its source, period, sample size and method",
+                    "A test fails if a figure has no basis or comes from a constant in the script",
+                    "With D15's 'no dollar totals', no money field is written",
+                    "Run twice on the same data, the file is the same"
+                  ],
+                  "tryit": [
+                    "On the Mac run: bun scripts/savings-estimates.ts --print and read each figure with its basis",
+                    "Check one figure by hand against its source (for example fleetctl usage --since <the period's start>)",
+                    "Run the publish dry run and see the figures on the built home page"
+                  ],
+                  "items": [
+                    { "title": "Estimates script with basis lines and tests", "machine": "mac", "cls": "claude-code", "model": "opus" },
+                    { "title": "Hand check of three figures against their sources", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                  ]
+                },
+                {
                   "key": "T5",
                   "slug": "home-copy",
                   "title": "Home page words drafted from the chosen story, wording, sections and call to action, for the owner's approval",
                   "machine": "pc",
-                  "after": [],
-                  "waits": ["D4", "D5", "D6", "D9", "D13"],
-                  "what": "Write the home page's text for the sections D6 chose, telling the story D4 chose in the words D5 chose, with the call to action D9 chose, in .scratch/site-redo/copy.md. Every claim is a fact about FleetCommand as it is (a link to the manual section that shows it is kept beside each one). Then hold the copy for the owner's approval on the Decisions page (his taste: wording) with the draft linked. Plain, short, no hype; sentence case; no emoji or arrows (both design systems' voice rules).",
+                  "after": ["T11", "T12"],
+                  "waits": ["D4", "D5", "D6", "D9", "D13", "D14", "D15"],
+                  "what": "Write the home page's text for the sections D6 chose (Features by job function and Savings and productivity are in every length), telling the story D4 chose in the words D5 chose, with the call to action D9 chose, in .scratch/site-redo/copy.md. Weave the human-in-the-loop language through the story, the job groups and How it works: what used to need a person, who handles it now, what still comes to a person (spec). Savings copy uses only the figures in _data/savings.yml, each with its Estimate label and basis. Every claim is a fact about FleetCommand as it is (a link to the manual section that shows it is kept beside each one). Then hold the copy for the owner's approval on the Decisions page (his taste: wording) with the draft linked. Plain, short, no hype; sentence case; no emoji or arrows (both design systems' voice rules).",
                   "accept": [
                     "copy.md covers every section D6 chose",
                     "Each claim has the manual link that proves it",
@@ -173,12 +220,13 @@
                   "slug": "home-page",
                   "title": "Build the home page: sections, demos, numbers and call to action on the new layout",
                   "machine": "pc",
-                  "after": ["T2", "T3", "T4", "T5", "T6"],
+                  "after": ["T2", "T3", "T4", "T11", "T12", "T5", "T6"],
                   "waits": [],
-                  "what": "Rewrite index.md on _layouts/home.html with the approved copy (ticket 05), the demo material (ticket 04), the numbers (ticket 06, if any) and the installers already served from the site. Keep the site's tag include. Every section links to its manual. Starts only once the owner has approved the copy.",
+                  "what": "Rewrite index.md on _layouts/home.html with the approved copy, the demo material, the feature catalogue (_data/features.yml, grouped as D14 chose), the savings estimates (_data/savings.yml, each with its Estimate label and basis line), the numbers (if any) and the installers already served from the site. Keep the site's tag include. Every section links to its manual. Starts only once the owner has approved the copy.",
                   "accept": [
                     "Every section the owner chose is on the page with the approved words",
-                    "The built-site link check passes (ticket 02)",
+                    "Every savings figure on the page shows the word Estimate and its basis line",
+                    "The built-site link check passes",
                     "Keyboard only: every link and control reachable with visible focus",
                     "At 390 px wide nothing overflows sideways"
                   ],
@@ -207,11 +255,36 @@
               "title": "Existing pages and acceptance",
               "tasks": [
                 {
+                  "key": "T13",
+                  "slug": "docs-subfolder",
+                  "title": "Move the docs site into the /docs/ subfolder with a Docs link in the main menu and redirects from old addresses",
+                  "machine": "pc",
+                  "after": ["T2"],
+                  "waits": [],
+                  "what": "Owner, 19 Dec 02:28: 'move the docs site to a subfolder with a link from the main menu'. Everything documentation (the Docs Library, the manuals site, decisions, ADRs, glossary, guides) lives under /docs/ with its own navigation and a link back to the home page; the site root keeps only the marketing pages. The marketing main menu gets a Docs link to /docs/. Every address that changes gets a redirect page (jekyll-redirect-from is a GitHub Pages plugin; add it to _config.yml and to scripts/pages-site.ts's plugin check). The installers stay at the root. pages-site.ts, check-links.ts and their tests learn the new layout.",
+                  "accept": [
+                    "Every page that moved is reachable at its old address through a redirect",
+                    "The installers are still served at /install.sh, /install.ps1 and /install.cmd",
+                    "The main menu's Docs link opens /docs/, and the docs navigation links back to the home page",
+                    "The built-site link check passes"
+                  ],
+                  "tryit": [
+                    "On the Mac run: bun run pages:publish -- --dry-run and read 0 problems",
+                    "Open .fleet/pages/site/index.html, click Docs in the main menu, and land on the Docs Library",
+                    "Open an old address from the live site's menu (for example the glossary's) in the built site and see it redirect",
+                    "Open .fleet/pages/site/install.sh and see the installer"
+                  ],
+                  "items": [
+                    { "title": "Move, redirects, menu link and check updates", "machine": "pc", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Old-address sweep against the live site's links", "machine": "pc", "cls": "claude-code", "model": "haiku" }
+                  ]
+                },
+                {
                   "key": "T8",
                   "slug": "docs-restyle",
                   "title": "Docs Library and manuals in the new look, keeping search, the term index, the Mac and PC filter and diagrams",
                   "machine": "pc",
-                  "after": ["T1", "T2"],
+                  "after": ["T1", "T2", "T13"],
                   "waits": ["D1", "D11"],
                   "what": "As D11 chose (closed as not needed if D11 kept the docs in LCARS or moved them to a later stage). _layouts/default.html and the manuals site template in scripts/docs-site.ts move to the system D1 gives the docs (Terminal under the recommended answers). The manuals keep client-side search, the combined term index, the Mac and PC filter and Mermaid diagrams, offline from file://.",
                   "accept": [
@@ -253,7 +326,7 @@
                   "slug": "site-acceptance",
                   "title": "Accept the whole site on the Mac and the PC, then hold the publish decision for the owner",
                   "machine": "mac",
-                  "after": ["T7", "T8", "T9"],
+                  "after": ["T7", "T13", "T8", "T9"],
                   "waits": [],
                   "what": "Run bun run check, then bun run pages:publish -- --dry-run on the Mac. View every changed page in Chrome on the Mac and the PC at 1440 and 390 px, in each light setting in use, with reduced motion on and off, keyboard only, and AA in Prism. Record what was viewed, the check output and screenshots in .scratch/site-redo/proof-acceptance.md. Then hold the docs update decision for the owner with the dry run's commit; nothing is pushed to gh-pages from this Task.",
                   "accept": [

@@ -4,7 +4,7 @@
 
 **Plan Task:** P24.SS2.SH1.T1
 
-**What to build:** A new _layouts/home.html (with its includes) that draws the page in the way D1 chose, at the hue D2 chose and the light setting D3 chose, with the Prism control panel where D12 says. Static HTML with the systems' classes, readable without JavaScript; one Prism panel per page; the guest system's tokens computed from the same Prism state (spec). Sections are empty placeholders here; ticket 07 fills them.
+**What to build:** A new _layouts/home.html (with its includes) that draws the page in the way D1 chose, at the hue D2 chose and the light setting D3 chose, with the Prism control panel where D12 says. Static HTML with the systems' classes, readable without JavaScript; one Prism panel per page; the guest system's tokens computed from the same Prism state (spec). Sections are empty placeholders here; the home page Task fills them. The main menu carries Product, Features, Savings, Docs (/docs/), GitHub and the main call to action (spec, Page sections).
 
 **Blocked by:** 01 (Copy the Hyperreal 3D and Terminal design systems into the site by a rerunnable script), the owner's decision P10.SS1.SH1.T159.D1, the owner's decision P10.SS1.SH1.T159.D2, the owner's decision P10.SS1.SH1.T159.D3, the owner's decision P10.SS1.SH1.T159.D12
 
