@@ -1,6 +1,8 @@
 // One team chat and one Mailbox for a project on every machine (task P10.SS1.SH1.T91): reads the records of every
 // real machine's copy of the project and merges them (onechat.js says how, and where a line goes).
-import { listProjects, loadEvents, isLocalFleet, fleetData, fleetctlFor, mapLedgerEvents, demo } from "./lib.js";
+// This machine's copies are read from their chat-only file (lib.js loadChatEvents, task P10.SS1.SH1.T176), never
+// through fleetctl.
+import { listProjects, loadChatEvents as loadEvents, isLocalFleet, fleetData, fleetctlFor, mapLedgerEvents, demo } from "./lib.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { conversationCopies, mergeConversation, CONVERSATION_TAIL } from "./onechat.js";
 

@@ -2664,6 +2664,25 @@ export async function loadEvents(slug, { brief = false } = {}) {
 }
 // The last ledger read that worked, per spacedock (task P10.SS1.SH1.T164).
 const LAST_EVENTS = (globalThis.__fvLastEvents ??= new Map());
+// The chat's records of a spacedock on this machine, read from its chat-only file (task P10.SS1.SH1.T176: the owner,
+// 19 Dec 15:54, "chat window is empty AGAIN.. when are we going to have apermenant fix for this??"). fleetctl writes
+// every message, approval and Ship report to `.fleet/ledger/chat.jsonl` as it writes the ledger, and keeps that file
+// under 512 KiB (src/chat-log.ts), so the window reads it itself in one go: no fleetctl call, however big the ledger
+// and however busy the machine. No such file yet (a fleetctl older than this, or nothing written since): the ledger,
+// as loadEvents reads it. Another machine's copy: loadEvents (its snapshot).
+export const CHAT_FILE = "chat.jsonl";
+/** The records of the chat file of the copy at `path` on this machine, or null when there is none (or no read). */
+export async function readChatFile(path) {
+  if (!path) return null;
+  const text = await readHere(`${slash(path)}/.fleet/ledger/${CHAT_FILE}`).catch(() => null);
+  return typeof text === "string" ? mapLedgerEvents(jsonl(text)) : null;
+}
+export async function loadChatEvents(slug) {
+  if (!slug || demo() || isHerdrSlug(slug)) return loadEvents(slug);
+  const sd = cachedSpacedock(slug);
+  if (!sd?.path || !isLocalFleet(sd.fleet)) return loadEvents(slug);
+  return (await readChatFile(sd.path)) ?? loadEvents(slug);
+}
 // Firstmate projects and Herdr spaces have no team log; a message to one of their agents is typed into
 // its terminal. What was sent from here (and why a send failed) is kept for this session so the chat shows it.
 const LOCAL_CHAT = (globalThis.__fvLocalChat ??= {});

@@ -15,7 +15,9 @@ import {
   isEngineProject, sendToAgent, logLocalChat, localChat, keepCenter, firstMateMessage, FIRST_MATE, liveFirstMate,
   screenContext, showFirstMate, noFirstMate, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
   sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, chatKeptTag, withChatKept, unrecordedLocal, fleetctlFor,
+  readChatFile,
 } from "./lib.js";
+import { readSavedChat, saveChat, asOfText } from "./chatsaved.js";
 import * as fs from "./safefs.js";
 import { loadConversation, forgetConversation, conversationOf } from "./conversation.js";
 import { routeSlug } from "./onechat.js";
@@ -355,21 +357,57 @@ export class Chat {
     });
   }
 
+  // Lines on screen for the open spacedock while its project is not loaded yet (the window just started).
+  openingList() { return !this.project && Boolean(this.eventsSlug) && this.eventsSlug === currentSlug() && this.events.length > 0; }
+  // A list to draw before the project is known (task P10.SS1.SH1.T176): what this window saved last, marked "as of",
+  // then this machine's chat file read straight from the saved folder. Neither needs fleetctl.
+  async opening(slug, cx) {
+    if (!slug || this.events.length || this.openedFor === slug) return;
+    this.openedFor = slug;
+    const saved = await readSavedChat(slug);
+    if (!saved || currentSlug() !== slug || this.events.length) return;
+    this.events = saved.events;
+    this.eventsSlug = slug;
+    this.asOf = saved.at;
+    this.savedVoices = new Set(saved.voices);
+    this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
+    cx.notify();
+    if (saved.fleet && saved.fleet !== "local") return;
+    const fresh = await readChatFile(saved.path);
+    if (!fresh?.length || currentSlug() !== slug || this.project) return;
+    this.events = fresh;
+    this.asOf = null;
+    this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
+    cx.notify();
+  }
+
   reload(cx) {
     return cx.spawn(async (cx) => {
       const slug = currentSlug();
+      await this.opening(slug, cx);
       if (!slug) this.pickList = (await listProjects().catch(() => [])).filter((x) => !x.loose);
       const project = slug ? await loadProject(slug) : null;
       // One conversation on every machine (task P10.SS1.SH1.T91): every real machine's copy of the project, merged;
       // `sendSlug` is where a new line goes (the plan home's copy).
       const conv = await loadConversation(slug, { fresh: !isCollapsed(RIGHT) });
-      const events = conv.events;
+      // A read that came back empty never draws over the lines on screen for the same project (task T176: at the
+      // window's start the project list may not be in yet, and the conversation then reads nothing).
+      const keep = slug && conv.events.length === 0 && this.events.length > 0 && this.eventsSlug === slug;
+      const events = keep ? this.events : conv.events;
+      const wasSaved = Boolean(this.asOf);
+      if (!keep) { this.asOf = null; this.eventsSlug = slug; }
       this.sendSlug = conv.send;
       this.convMany = conv.many;
       const switched = project?.slug !== this.project?.slug;
       this.project = project;
       if (switched) { this.pick(project?.loose ? null : agentCtxOf()); this.unread = 0; }
-      const grew = events.length - this.events.length;
+      if (!keep && slug && project && !project.loose) {
+        const sd = cachedSpacedock(project.slug);
+        saveChat(slug, { path: sd?.path ?? null, fleet: sd?.fleet ?? null, voices: mainVoices(project), events }).catch(() => {});
+      }
+      // Lines that replace a saved list are not new to the owner (no unread count), but the list still scrolls down.
+      const grew = wasSaved ? 0 : events.length - this.events.length;
+      if (wasSaved && !this.asOf) this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
       if (grew > 0 && !switched) { this.lastAt = Date.now(); if (isCollapsed(RIGHT)) this.unread += grew; }
       this.events = events;
       this.sent = withSent(events, this.sent).left;
@@ -544,6 +582,8 @@ export class Chat {
     }
     // The main chat: the First Mate and the Director only (task P10.SS1.SH1.T133); a loose agent's chat is its own.
     else if (this.project && !this.project.loose) { const voices = mainVoices(this.project); list = list.filter((e) => mainLine(e, voices)); }
+    // Before the project is known again after a restart: the names saved with the list (task P10.SS1.SH1.T176).
+    else if (!this.project && this.savedVoices?.size) { const voices = this.savedVoices; list = list.filter((e) => mainLine(e, voices)); }
     return list.slice(-SHOW);
   }
 
@@ -1200,6 +1240,11 @@ export class Chat {
         .child(iconButton(t, "mp-chat-full", full ? "minimize" : "maximize", (_e, cx) => this.toggleFull(cx), full ? "Restore width" : "Expand to full width", { color: full ? t.accent : undefined }))
         .child(div().text_size(T.text.sm).font_semibold().child("Chat"))
         .when(Boolean(p), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.dim).child(`· ${p.loose ? p.agents[0]?.name ?? p.name : p.name}`)))
+        .when(!p && this.openingList(), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.dim).child(`· ${parseSpacedockSlug(this.eventsSlug)?.name ?? this.eventsSlug}`)))
+        // A saved list drawn before a read worked (task P10.SS1.SH1.T176, live store D10).
+        .when(Boolean(this.asOf), (el) => el.child(div().id("mp-chat-asof").flex_none().h(22).px(8).rounded(T.r.ctrl).items_center().flex()
+          .bg(`${t.dim}1f`).text_size(T.text.xs).text_color(t.dim).tooltip("The lines this window saved last; they are replaced as soon as a read works.")
+          .child(asOfText(this.asOf))))
         .when(Boolean(this.fmTo), (el) => el.child(h_flex().id("mp-chat-fm").flex_none().h(22).pl(8).pr(4).gap(4).rounded(T.r.ctrl).items_center().cursor_pointer()
           .bg(`${t.accent}1f`).text_size(T.text.xs).text_color(t.accent).tooltip(`Each message goes with the screen you are on: ${screenContext()} Press × to go back to the team chat.`)
           .on_click((_e, cx) => { this.leaveFirstMate(); cx.notify(); }).child(div().max_w(160).truncate().child(`→ ${this.fmTo.label}`)).child(iconEl("x", t.accent, 11))))
@@ -1213,7 +1258,7 @@ export class Chat {
         .when(list.length === 0 && Boolean(p) && !this.fmTo, (el) => el.child(div().w_full().px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(t.dim).whitespace_normal()
           .child(isEngineProject(p) ? "No messages yet. Write below to brief the team, or @name to ask one agent."
             : `Write @name and a message: it is typed into that agent's terminal.${p.fm ? " firstmate itself listens in its own space; its questions are under Decisions." : ""}`)))
-        .when(!p && !this.fmTo, (el) => el.child(this.picker(t)))
+        .when(!p && !this.fmTo && !this.openingList(), (el) => el.child(this.picker(t)))
         .children(list.map((e, i) => read(this.item(t, e, i, list[i - 1], list))))))
       .when(Boolean(p) || Boolean(this.fmTo), (el) => el.child(h_flex().flex_none().px(12).pb(12).pt(12).justify_center().border_t_1().border_color(t.border).child(read(v_flex().flex_1().min_w(0).gap(8))
         .when(Boolean(this.replyTo), (el) => el.child(h_flex().h(28).pl(8).pr(4).gap(8).items_center().border_l_2().border_color(t.accent)
