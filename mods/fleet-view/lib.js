@@ -2639,19 +2639,31 @@ export async function loadEvents(slug, { brief = false } = {}) {
   if (isHerdrSlug(slug)) return [...arr(LOCAL_CHAT[slug])];
   const sd = cachedSpacedock(slug);
   if (!sd || !sd.path) return [];
+  // A read that failed is not an empty chat (task P10.SS1.SH1.T164: the owner, 19 Dec 12:09 on the PC, "why i smy
+  // chat window empty again?"). The PC's 2.9 MB ledger on W: is read through fleetctl, a call that waits its turn
+  // behind the screens' reads of every machine and can time out, after the window starts most of all; it then gave
+  // [] and the reload drew an empty chat over the lines it had. Now the last read that worked stands until a read
+  // works again.
+  const kept = (all) => { LAST_EVENTS.set(slug, all); return brief ? all : all.filter((e) => !e.brief); };
+  const failed = () => { const all = LAST_EVENTS.get(slug) ?? []; return brief ? all : all.filter((e) => !e.brief); };
   if (isLocalFleet(sd.fleet)) {
     const whole = await readLedgerWhole(`${slash(sd.path)}/.fleet/ledger/events.jsonl`);
-    if (whole !== null) return mapLedgerEvents(jsonl(whole));
+    if (whole !== null) return kept(mapLedgerEvents(jsonl(whole)));
     // Not read whole (task P10.SS1.SH1.T132): fleetctl reads it, every message whole, as for another machine's copy.
-    const r = await fleetctlFor(sd.fleet, ["screen", "events", "--limit", String(LEDGER_TAIL), "--older-days", String(LEDGER_OLDER_DAYS)], { json: true, root: sd.path }, 60000).catch(() => null);
-    const all = r?.ok && Array.isArray(r.json) ? mapLedgerEvents(r.json) : [];
-    return brief ? all : all.filter((e) => !e.brief);
+    // The first read of a spacedock since the window started (nothing to show yet) starts at once, never queued
+    // behind the screens' reads (T164); later ones wait their turn, the last read standing meanwhile.
+    const positional = ["screen", "events", "--limit", String(LEDGER_TAIL), "--older-days", String(LEDGER_OLDER_DAYS)];
+    const r = LAST_EVENTS.has(slug)
+      ? await fleetctlFor(sd.fleet, positional, { json: true, root: sd.path }, 60000).catch(() => null)
+      : await runFleetctlNow(positional, { json: true, root: sd.path }, 60000, undefined, true).catch(() => null);
+    return r?.ok && Array.isArray(r.json) ? kept(mapLedgerEvents(r.json)) : failed();
   }
   // A spacedock of another fleet: its snapshot carries the last ledger records (plan task 157).
   const S = await spacedockData(sd);
-  const all = Array.isArray(S?.events) ? mapLedgerEvents(S.events) : [];
-  return brief ? all : all.filter((e) => !e.brief);
+  return Array.isArray(S?.events) ? kept(mapLedgerEvents(S.events)) : failed();
 }
+// The last ledger read that worked, per spacedock (task P10.SS1.SH1.T164).
+const LAST_EVENTS = (globalThis.__fvLastEvents ??= new Map());
 // Firstmate projects and Herdr spaces have no team log; a message to one of their agents is typed into
 // its terminal. What was sent from here (and why a send failed) is kept for this session so the chat shows it.
 const LOCAL_CHAT = (globalThis.__fvLocalChat ??= {});
