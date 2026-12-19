@@ -272,6 +272,11 @@ export interface FleetSettings {
    * Unset: 30. 0 turns autocommit off and leaves the nudge as the only response.
    */
   autocommit_after_minutes?: number;
+  /**
+   * How far apart, in percent, a Task's token count from the agent program's own usage and OmniRoute's may be before
+   * the Spend page flags it (task P20.SS2.SH1.T2; src/token-views.ts). Unset: 10.
+   */
+  token_drift_percent?: number;
 }
 
 export function defaultFleetSettings(
@@ -429,6 +434,11 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       Number.isFinite(parsed.autocommit_after_minutes) &&
       parsed.autocommit_after_minutes >= 0
         ? { autocommit_after_minutes: parsed.autocommit_after_minutes }
+        : {}),
+      ...(typeof parsed.token_drift_percent === "number" &&
+      Number.isFinite(parsed.token_drift_percent) &&
+      parsed.token_drift_percent >= 0
+        ? { token_drift_percent: parsed.token_drift_percent }
         : {}),
     };
   } catch {
