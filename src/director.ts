@@ -1048,14 +1048,18 @@ export async function runDirectorPass(
           } as const);
     });
   // Each machine's own folder for each project, asked once per pass.
-  const roots = new Map<string, Promise<{ root: string } | { error: string }>>();
+  const roots = new Map<
+    string,
+    Promise<{ root: string } | { error: string }>
+  >();
   const rootOn = (core: string, spacedock: string) => {
     const key = `${core.toLowerCase()}#${spacedock}`;
     let p = roots.get(key);
     if (p === undefined) {
-      p = (
-        deps.rootOn ?? ((c: string, d: string) => spacedockRootOn(c, d))
-      )(core, spacedock);
+      p = (deps.rootOn ?? ((c: string, d: string) => spacedockRootOn(c, d)))(
+        core,
+        spacedock,
+      );
       roots.set(key, p);
     }
     return p;
