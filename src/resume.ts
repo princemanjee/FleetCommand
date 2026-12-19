@@ -69,6 +69,9 @@ import { taskHistory } from "./teardown.ts";
 /** The ledger record of a resume or of its fallback launch. */
 export const RESUME_EVENT = "ship.resume";
 
+/** `ship.teleport` (src/teleport.ts), named here so resume need not import teleport. */
+const TELEPORT_EVENT_KIND = "ship.teleport";
+
 export class ResumeError extends Error {
   constructor(
     readonly kind: string,
@@ -280,6 +283,19 @@ export async function resumeTask(
       `${input.task} was torn down: dispatch it again with fleetctl dispatch ${input.task}`,
     );
   const task = String(last.dispatch.data?.task ?? input.task);
+  // A Task teleported to another Sector runs there: never start it here too (P16.SS3.SH1.T1).
+  for (let i = last.after.length - 1; i >= 0; i--) {
+    const r = last.after[i] as LedgerRecord;
+    if (
+      r.kind === TELEPORT_EVENT_KIND &&
+      r.data?.stage === "done" &&
+      sameTaskOn(platform)(r.data?.task, task)
+    )
+      throw new ResumeError(
+        "teleported",
+        `${task} was teleported to ${String(r.data.to ?? "another Sector")}: resume it there`,
+      );
+  }
   const d = last.dispatch.data ?? {};
   const str = (v: unknown): string | null =>
     typeof v === "string" && v !== "" ? v : null;

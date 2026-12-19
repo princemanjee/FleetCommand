@@ -34,6 +34,7 @@ import {
   uiPackageRoot,
 } from "./install.ts";
 import { realThrowawayReason } from "./install-scope.ts";
+import { cleanCopyAllowed } from "./land-update-guard.ts";
 import {
   type CodeSignature,
   FLEETCTL_IDENTIFIER,
@@ -428,7 +429,11 @@ export function runUpgradeCommand(
   ];
   for (const dir of checkoutCandidates) {
     const stray = registeredCopyElsewhere(dir, copyOpts);
-    if (stray !== null) {
+    // T142: a clean copy on main that a landing updates from (FLEETCTL_CLEAN_COPY=1) passes.
+    if (
+      stray !== null &&
+      !cleanCopyAllowed(mainCheckoutOf(dir, copyOpts) ?? dir, env)
+    ) {
       const main = mainCheckoutOf(dir, copyOpts) ?? dir;
       const home = homeElsewhere(stray.path, stray.name, copyOpts);
       const isHome = home !== null && sameFolder(home, main, platform);
