@@ -1,0 +1,856 @@
+// The live store's keys and values (task P26.SS2.SH1.T1; spec .scratch/live-store/spec.md, "Keys and values").
+//
+// Pure functions only: a ledger record, a plan, or what the watcher read in one pass goes in; the key changes
+// it makes come out. Nothing here reads a file, opens a connection or keeps state of its own. The feed
+// (P26.SS2.SH1.T2) and the rebuild (P26.SS2.SH1.T3) call these and put what they return.
+//
+// - One bucket per kind of thing, one key per thing: `<machine>.<spacedock>.<id>`. A machine-wide thing uses
+//   the spacedock token `_`.
+// - A value is that one thing's fields, never a whole fleet; every value is meant to stay under VALUE_LIMIT
+//   (64 KB), far below the store's 1 MB message limit. `scripts/livestore-measure.ts` measures the largest.
+// - A record sent twice changes nothing: values that count records (spend, activity) remember the last record
+//   they took (its time and the ids at that time) and skip a record at or before it.
+// - A function that updates a value is given the value the store holds now (`Current`); it never searches.
+
+import type { LedgerRecord } from "./ledger.ts";
+
+export const BUCKETS = [
+  "fleet",
+  "agents",
+  "decisions",
+  "tasks",
+  "spacedocks",
+  "spend",
+  "bugs",
+  "assimilations",
+  "log",
+] as const;
+export type Bucket = (typeof BUCKETS)[number];
+
+/** The largest value one key may hold, in bytes of its JSON (the store allows 1 MB per message). */
+export const VALUE_LIMIT = 64 * 1024;
+/** The store's own limit per message (NATS default max_payload). */
+export const STORE_LIMIT = 1024 * 1024;
+/** The spacedock token of a machine-wide key. */
+export const MACHINE_WIDE = "_";
+/** The owner's name in records (`ty`, FleetView's HUMAN_NAME) and the rank word for the owner. */
+export const OWNER_NAMES = ["ty", "fleet-admiral"];
+/** Days of activity a spacedock's activity value keeps (the Dashboard's chart shows 30). */
+export const ACTIVITY_DAYS = 31;
+
+export interface Where {
+  machine: string;
+  spacedock: string;
+}
+
+export type KeyChange =
+  | { bucket: Bucket; key: string; op: "put"; value: unknown }
+  | { bucket: Bucket; key: string; op: "delete" }
+  /** The Ship's Log is a capped stream, not a bucket: each line is appended under its own subject. */
+  | { bucket: "log"; key: string; op: "append"; value: LogLine };
+
+/** The value a key holds in the store now, or undefined. */
+export type Current = (bucket: Bucket, key: string) => unknown;
+export const nothing: Current = () => undefined;
+
+// ------------------------------------------------------------------ keys
+
+/** A machine or spacedock name as one key token: letters, digits, `-` and `_`; anything else becomes `_`. */
+export function nameToken(s: string): string {
+  const t = String(s ?? "").replace(/[^A-Za-z0-9_-]/g, "_");
+  return t === "" ? MACHINE_WIDE : t;
+}
+
+/** An id as the key's tail: dots kept (plan ids are dotted), other characters NATS keys refuse become `_`. */
+export function idToken(s: string): string {
+  const t = String(s ?? "")
+    .replace(/[^A-Za-z0-9_.=/-]/g, "_")
+    .replace(/\.{2,}/g, ".")
+    .replace(/^\.+|\.+$/g, "");
+  return t === "" ? MACHINE_WIDE : t;
+}
+
+export function liveKey(w: Where, id: string): string {
+  return `${nameToken(w.machine)}.${nameToken(w.spacedock)}.${idToken(id)}`;
+}
+
+export function machineKey(machine: string, id: string): string {
+  return liveKey({ machine, spacedock: MACHINE_WIDE }, id);
+}
+
+export function parseLiveKey(
+  key: string,
+): { machine: string; spacedock: string; id: string } | null {
+  const m = /^([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)\.(.+)$/.exec(key);
+  return m
+    ? { machine: m[1] as string, spacedock: m[2] as string, id: m[3] as string }
+    : null;
+}
+
+/** Bytes of a value as the store holds it (its JSON in UTF-8). */
+export function valueBytes(value: unknown): number {
+  return new TextEncoder().encode(JSON.stringify(value)).length;
+}
+
+// ------------------------------------------------------------------ helpers
+
+const str = (x: unknown): string | undefined =>
+  typeof x === "string" ? x : undefined;
+const num = (x: unknown): number => (typeof x === "number" && Number.isFinite(x) ? x : 0);
+const obj = (x: unknown): Record<string, unknown> =>
+  x && typeof x === "object" && !Array.isArray(x)
+    ? (x as Record<string, unknown>)
+    : {};
+const dayOf = (ts: string) => String(ts).slice(0, 10);
+const PLAN_ID = /^P\d+(\.[A-Z]+\d+)*$/i;
+
+/**
+ * The plan Task an agent record is about: `data.task`, else the actor's or name's tail after its rank
+ * (`cmd-P1.SS1.SH1.T1`, `cmd-p1.ss2.sh1.t16`), upper-cased as plan ids are written.
+ */
+export function taskOfRecord(r: LedgerRecord): string | undefined {
+  const d = obj(r.data);
+  const t = str(d.task);
+  if (t) return t;
+  for (const who of [str(d.name), r.actor]) {
+    const tail = who ? /^[a-z]+-(.+)$/i.exec(who)?.[1] : undefined;
+    if (tail && PLAN_ID.test(tail)) return tail.toUpperCase();
+    if (who && PLAN_ID.test(who)) return who.toUpperCase();
+  }
+  return undefined;
+}
+
+/** Whether a record at (ts, id) was already taken by a value that remembers its last record. */
+interface Seen {
+  ts: string;
+  ids: string[];
+}
+function already(seen: Seen | undefined, r: LedgerRecord): boolean {
+  if (!seen) return false;
+  return r.ts < seen.ts || (r.ts === seen.ts && seen.ids.includes(r.id));
+}
+function after(seen: Seen | undefined, r: LedgerRecord): Seen {
+  return seen && seen.ts === r.ts
+    ? { ts: r.ts, ids: [...seen.ids, r.id] }
+    : { ts: r.ts, ids: [r.id] };
+}
+
+// ------------------------------------------------------------------ values
+
+export interface AgentValue {
+  task: string;
+  name?: string;
+  ship?: string;
+  rank?: string;
+  class?: string;
+  model?: string;
+  terminal?: string;
+  branch?: string;
+  session?: string;
+  dispatchedAt?: string;
+  /** The agent's last report: its state and line. */
+  state?: string;
+  line?: string;
+  reportAt?: string;
+  asleep?: boolean;
+  sleptAt?: string;
+  wokeAt?: string;
+  quota?: { held: boolean; resetsAt?: string; line?: string; at: string };
+  pushed?: { sha?: string; at: string };
+  autocommit?: { files: number; at: string };
+  merged?: { to?: string; at: string };
+  failed?: { stage?: string; error?: string; at: string };
+  localModel?: { model?: string; route?: string };
+  /** Set by the watcher's pass, not by a record: the terminal's live status. */
+  live?: { status: string; at: string };
+  at: string;
+}
+
+export interface DockValue {
+  /** Tasks waiting to land, in order, with their last step. */
+  landing: Array<{
+    task: string;
+    queuedAt: string;
+    step?: string;
+    ok?: boolean;
+    stuck?: boolean;
+    at: string;
+  }>;
+  /** Each sector's route as last seen. */
+  routes: Record<string, { reachable: boolean; cause?: string; at: string }>;
+  supervisor?: { kind: string; task?: string; at: string };
+  guardRefused: number;
+  ready: Record<string, boolean>;
+  at: string;
+}
+
+export interface ActivityValue {
+  /** Records per UTC day per kind, the last ACTIVITY_DAYS days. */
+  days: Record<string, Record<string, number>>;
+  seen?: Seen;
+}
+
+export interface SpendTotals {
+  n: number;
+  input: number;
+  cached: number;
+  cacheWrite: number;
+  output: number;
+}
+export interface SpendDayValue {
+  day: string;
+  total: SpendTotals;
+  byTask: Record<string, SpendTotals>;
+  byModel: Record<string, SpendTotals>;
+  byClass: Record<string, SpendTotals>;
+  seen?: Seen;
+}
+
+export interface LogLine {
+  id: string;
+  ts: string;
+  kind: string;
+  from?: string;
+  to?: string;
+  state?: string;
+  task?: string;
+  text?: string;
+}
+
+export interface ApprovalValue {
+  kind: "approval";
+  id: string;
+  ts: string;
+  from?: string;
+  to?: string;
+  prompt?: string;
+  task?: string;
+  cmd?: string;
+  reasons?: string;
+  hold?: string;
+  status: "pending" | "approved" | "rejected";
+  answer?: { decision: string; by?: string; words?: string; at: string };
+}
+
+/** Questions one sender asked the owner that he has not answered yet (the Mailbox's "needs you"). */
+export interface AsksValue {
+  kind: "asks";
+  from: string;
+  open: Array<{ id: string; ts: string; to: string; text?: string; task?: string }>;
+}
+
+const emptyTotals = (): SpendTotals => ({
+  n: 0,
+  input: 0,
+  cached: 0,
+  cacheWrite: 0,
+  output: 0,
+});
+const emptyDock = (at: string): DockValue => ({
+  landing: [],
+  routes: {},
+  guardRefused: 0,
+  ready: {},
+  at,
+});
+
+// ------------------------------------------------------------------ records -> key changes
+
+/** The record kinds each bucket takes, for the spec's table and for the feed to skip the rest cheaply. */
+export const RECORD_KINDS: Record<string, Bucket[]> = {
+  "ship.dispatch": ["agents"],
+  "ship.dispatch_failed": ["agents"],
+  "ship.session": ["agents"],
+  "ship.report": ["agents", "log"],
+  "ship.sleep": ["agents"],
+  "ship.wake": ["agents"],
+  "ship.resume": ["agents"],
+  "ship.teardown": ["agents"],
+  "ship.merge": ["agents", "spacedocks"],
+  "ship.merge-refused": ["spacedocks"],
+  "berth.push": ["agents"],
+  "berth.autocommit": ["agents"],
+  "quota.held": ["agents"],
+  "quota.resumed": ["agents"],
+  "agent.local_model": ["agents"],
+  "approval.ask": ["decisions", "log"],
+  "approval.decide": ["decisions", "log"],
+  "message.say": ["decisions", "log"],
+  "message.ack": ["log"],
+  "usage.tokens": ["spend"],
+  "land.queued": ["spacedocks"],
+  "land.step": ["spacedocks"],
+  "land.stuck": ["spacedocks"],
+  "land.catchup": ["spacedocks"],
+  "land.landed": ["spacedocks"],
+  "land.cancelled": ["spacedocks"],
+  "route.reachable": ["spacedocks"],
+  "route.unreachable": ["spacedocks"],
+  "supervisor.nudge": ["spacedocks", "log"],
+  "supervisor.retried": ["spacedocks", "log"],
+  "supervisor.stuck": ["spacedocks", "log"],
+  "supervisor.gave_up": ["spacedocks", "log"],
+  "supervisor.restart": ["spacedocks", "log"],
+  "guard.refused": ["spacedocks"],
+  "vice.ready": ["spacedocks"],
+  "vice.finding": ["log"],
+  "inbox.delivered": ["log"],
+  "inbox.accepted": ["log"],
+  "inbox.completed": ["log"],
+  "inbox.moved": ["log"],
+};
+
+/** Every record of any kind also counts in its spacedock's activity (the Dashboard's 30-day chart). */
+export const ACTIVITY_ID = "activity";
+export const DOCK_ID = "dock";
+
+/**
+ * The key changes one ledger record of spacedock `w` makes. `current` answers what a key holds now; the
+ * changes returned are put in order. Unknown kinds change only the activity count.
+ */
+export function recordChanges(
+  w: Where,
+  r: LedgerRecord,
+  current: Current = nothing,
+): KeyChange[] {
+  if (!r || typeof r.kind !== "string" || typeof r.ts !== "string") return [];
+  const out: KeyChange[] = [];
+  const kinds = RECORD_KINDS[r.kind] ?? [];
+  if (kinds.includes("agents")) out.push(...agentChange(w, r, current));
+  if (kinds.includes("decisions")) out.push(...decisionChange(w, r, current));
+  if (kinds.includes("spend")) out.push(...spendChange(w, r, current));
+  if (kinds.includes("spacedocks")) out.push(...dockChange(w, r, current));
+  if (kinds.includes("log")) {
+    const line = logLine(r);
+    out.push({ bucket: "log", key: liveKey(w, r.id), op: "append", value: line });
+  }
+  out.push(...activityChange(w, r, current));
+  return out;
+}
+
+/**
+ * Every key a whole ledger makes, applied in order onto `start` (default: an empty store): what the rebuild
+ * puts. Returns the final value of each key (deleted keys left out) and the log lines.
+ */
+export function replayLedger(
+  w: Where,
+  records: LedgerRecord[],
+  start: Map<string, unknown> = new Map(),
+): { values: Map<string, unknown>; log: LogLine[] } {
+  const values = new Map(start);
+  const log: LogLine[] = [];
+  const cur: Current = (b, k) => values.get(`${b}/${k}`);
+  for (const r of records)
+    for (const c of recordChanges(w, r, cur)) applyChange(values, log, c);
+  return { values, log };
+}
+
+/** Applies one change to a map keyed `<bucket>/<key>` (a stand-in store for tests and the rebuild). */
+export function applyChange(
+  values: Map<string, unknown>,
+  log: LogLine[],
+  c: KeyChange,
+): void {
+  if (c.op === "append") log.push(c.value);
+  else if (c.op === "put") values.set(`${c.bucket}/${c.key}`, c.value);
+  else values.delete(`${c.bucket}/${c.key}`);
+}
+
+function agentChange(w: Where, r: LedgerRecord, current: Current): KeyChange[] {
+  const task = taskOfRecord(r);
+  if (!task) return [];
+  const key = liveKey(w, task);
+  if (r.kind === "ship.teardown") return [{ bucket: "agents", key, op: "delete" }];
+  const d = obj(r.data);
+  const was = obj(current("agents", key)) as Partial<AgentValue>;
+  const v: AgentValue = { ...was, task, at: r.ts } as AgentValue;
+  const set = <K extends keyof AgentValue>(k: K, x: AgentValue[K] | undefined) => {
+    if (x !== undefined) v[k] = x;
+  };
+  switch (r.kind) {
+    case "ship.dispatch":
+      set("name", str(d.name));
+      set("ship", str(d.ship));
+      set("rank", str(d.kind));
+      set("class", str(d.class));
+      set("model", str(d.model));
+      set("terminal", str(d.terminal));
+      set("branch", str(d.branch));
+      v.dispatchedAt = r.ts;
+      delete v.failed;
+      break;
+    case "ship.dispatch_failed":
+      set("ship", str(d.ship));
+      set("class", str(d.class));
+      v.failed = { stage: str(d.stage), error: str(d.error), at: r.ts };
+      break;
+    case "ship.session":
+      set("session", str(d.session));
+      set("class", str(d.class));
+      break;
+    case "ship.report":
+      set("state", str(d.state));
+      set("line", str(d.line));
+      v.reportAt = r.ts;
+      break;
+    case "ship.sleep":
+      v.asleep = true;
+      v.sleptAt = r.ts;
+      set("session", str(d.session));
+      set("terminal", str(d.terminal));
+      break;
+    case "ship.wake":
+    case "ship.resume":
+      v.asleep = false;
+      v.wokeAt = r.ts;
+      set("session", str(d.session));
+      set("terminal", str(d.terminal));
+      break;
+    case "berth.push":
+      v.pushed = { sha: str(d.sha), at: r.ts };
+      set("branch", str(d.branch));
+      break;
+    case "berth.autocommit":
+      v.autocommit = { files: Array.isArray(d.files) ? d.files.length : 0, at: r.ts };
+      break;
+    case "ship.merge":
+      v.merged = { to: str(d.to), at: r.ts };
+      break;
+    case "quota.held":
+      v.quota = { held: true, resetsAt: str(d.resets_at), line: str(d.line), at: r.ts };
+      break;
+    case "quota.resumed":
+      v.quota = { held: false, at: r.ts };
+      break;
+    case "agent.local_model":
+      v.localModel = { model: str(d.model), route: str(d.route) };
+      break;
+  }
+  return [{ bucket: "agents", key, op: "put", value: v }];
+}
+
+const isOwner = (who: string | undefined) =>
+  who !== undefined && OWNER_NAMES.includes(who.toLowerCase());
+
+function decisionChange(w: Where, r: LedgerRecord, current: Current): KeyChange[] {
+  const d = obj(r.data);
+  if (r.kind === "approval.ask") {
+    const v: ApprovalValue = {
+      kind: "approval",
+      id: r.id,
+      ts: r.ts,
+      from: str(d.from) ?? r.actor,
+      to: str(d.to),
+      prompt: str(d.prompt),
+      task: str(d.task),
+      cmd: str(d.cmd),
+      reasons: str(d.reasons),
+      hold: str(d.hold),
+      status: "pending",
+    };
+    return [{ bucket: "decisions", key: liveKey(w, `approval-${r.id}`), op: "put", value: v }];
+  }
+  if (r.kind === "approval.decide") {
+    const req = str(d.request);
+    const dec = str(d.decision);
+    if (!req || (dec !== "approved" && dec !== "rejected")) return [];
+    const key = liveKey(w, `approval-${req}`);
+    const was = obj(current("decisions", key)) as Partial<ApprovalValue>;
+    // Only a pending request takes an answer (as `approvalsFrom` in approvals.ts reads them).
+    if (was.status && was.status !== "pending") return [];
+    const v: ApprovalValue = {
+      ...(was as ApprovalValue),
+      kind: "approval",
+      id: req,
+      ts: was.ts ?? r.ts,
+      status: dec,
+      answer: { decision: dec, by: str(d.by) ?? r.actor, words: str(d.words) ?? "", at: r.ts },
+    };
+    return [{ bucket: "decisions", key, op: "put", value: v }];
+  }
+  if (r.kind === "message.say") {
+    const from = str(d.from) ?? r.actor ?? "";
+    const to = str(d.to) ?? "all";
+    if (isOwner(from)) {
+      // The owner's message answers every open question its addressee asked him (counts.js answeredLater).
+      if (to === "all") return [];
+      const key = liveKey(w, `asks-${to}`);
+      const was = current("decisions", key) as AsksValue | undefined;
+      if (!was || was.open.length === 0) return [];
+      return [{ bucket: "decisions", key, op: "delete" }];
+    }
+    if (!isOwner(to)) return [];
+    const key = liveKey(w, `asks-${from}`);
+    const was = (current("decisions", key) as AsksValue | undefined) ?? {
+      kind: "asks",
+      from,
+      open: [],
+    };
+    if (was.open.some((x) => x.id === r.id)) return [];
+    const v: AsksValue = {
+      ...was,
+      open: [...was.open, { id: r.id, ts: r.ts, to, text: str(d.text), task: str(d.task) }],
+    };
+    return [{ bucket: "decisions", key, op: "put", value: v }];
+  }
+  return [];
+}
+
+function addTotals(t: SpendTotals | undefined, d: Record<string, unknown>): SpendTotals {
+  const x = t ?? emptyTotals();
+  return {
+    n: x.n + 1,
+    input: x.input + num(d.input),
+    cached: x.cached + num(d.cached),
+    cacheWrite: x.cacheWrite + num(d.cacheWrite),
+    output: x.output + num(d.output),
+  };
+}
+
+function spendChange(w: Where, r: LedgerRecord, current: Current): KeyChange[] {
+  const d = obj(r.data);
+  const day = dayOf(r.ts);
+  const key = liveKey(w, `day.${day}`);
+  const was = (current("spend", key) as SpendDayValue | undefined) ?? {
+    day,
+    total: emptyTotals(),
+    byTask: {},
+    byModel: {},
+    byClass: {},
+  };
+  if (already(was.seen, r)) return [];
+  const task = str(d.task) ?? "(none)";
+  const model = str(d.model) ?? "(unknown)";
+  const cls = str(d.class) ?? str(d.source) ?? "(unknown)";
+  const v: SpendDayValue = {
+    day,
+    total: addTotals(was.total, d),
+    byTask: { ...was.byTask, [task]: addTotals(was.byTask[task], d) },
+    byModel: { ...was.byModel, [model]: addTotals(was.byModel[model], d) },
+    byClass: { ...was.byClass, [cls]: addTotals(was.byClass[cls], d) },
+    seen: after(was.seen, r),
+  };
+  return [{ bucket: "spend", key, op: "put", value: v }];
+}
+
+function dockChange(w: Where, r: LedgerRecord, current: Current): KeyChange[] {
+  const key = liveKey(w, DOCK_ID);
+  const d = obj(r.data);
+  const was = (current("spacedocks", key) as DockValue | undefined) ?? emptyDock(r.ts);
+  const v: DockValue = {
+    ...was,
+    landing: [...was.landing],
+    routes: { ...was.routes },
+    ready: { ...was.ready },
+    at: r.ts,
+  };
+  const task = str(d.task);
+  const at = (t: string) => v.landing.findIndex((x) => x.task === t);
+  switch (r.kind) {
+    case "land.queued":
+      if (task && at(task) < 0) v.landing.push({ task, queuedAt: r.ts, at: r.ts });
+      break;
+    case "land.step":
+    case "land.stuck":
+    case "land.catchup": {
+      if (!task) break;
+      const i = at(task);
+      const row = i >= 0 ? { ...v.landing[i] } : { task, queuedAt: r.ts, at: r.ts };
+      if (r.kind === "land.step") {
+        row.step = str(d.step);
+        row.ok = d.ok === true;
+      }
+      if (r.kind === "land.stuck") row.stuck = true;
+      row.at = r.ts;
+      if (i >= 0) v.landing[i] = row as DockValue["landing"][number];
+      else v.landing.push(row as DockValue["landing"][number]);
+      break;
+    }
+    case "land.landed":
+    case "land.cancelled":
+      if (task) v.landing = v.landing.filter((x) => x.task !== task);
+      break;
+    case "ship.merge":
+    case "ship.merge-refused":
+      // A merge ends the Task's wait to land; a refused merge leaves it waiting, marked stuck.
+      if (task && r.kind === "ship.merge") v.landing = v.landing.filter((x) => x.task !== task);
+      else if (task && at(task) >= 0)
+        v.landing[at(task)] = { ...(v.landing[at(task)] as DockValue["landing"][number]), stuck: true, at: r.ts };
+      break;
+    case "route.reachable":
+    case "route.unreachable": {
+      const sector = str(d.sector) ?? "(default)";
+      v.routes[sector] = {
+        reachable: r.kind === "route.reachable",
+        cause: str(d.cause),
+        at: r.ts,
+      };
+      break;
+    }
+    case "guard.refused":
+      v.guardRefused = was.guardRefused + 1;
+      break;
+    case "vice.ready": {
+      const id = str(d.id);
+      if (id) v.ready[id] = d.ready === true;
+      break;
+    }
+    default:
+      if (r.kind.startsWith("supervisor."))
+        v.supervisor = {
+          kind: str(d.kind) ?? r.kind.slice("supervisor.".length),
+          task: str(d.task),
+          at: r.ts,
+        };
+  }
+  return [{ bucket: "spacedocks", key, op: "put", value: v }];
+}
+
+function activityChange(w: Where, r: LedgerRecord, current: Current): KeyChange[] {
+  const key = liveKey(w, ACTIVITY_ID);
+  const was = (current("spacedocks", key) as ActivityValue | undefined) ?? { days: {} };
+  if (already(was.seen, r)) return [];
+  const day = dayOf(r.ts);
+  const cut = new Date(Date.parse(`${day}T00:00:00Z`) - (ACTIVITY_DAYS - 1) * 86400000)
+    .toISOString()
+    .slice(0, 10);
+  const days: ActivityValue["days"] = {};
+  for (const [k, v] of Object.entries(was.days)) if (k >= cut) days[k] = v;
+  const today = { ...(days[day] ?? {}) };
+  today[r.kind] = (today[r.kind] ?? 0) + 1;
+  days[day] = today;
+  return [{ bucket: "spacedocks", key, op: "put", value: { days, seen: after(was.seen, r) } }];
+}
+
+/** A record as the Ship's Log shows it: who, what, to whom, and its words. */
+export function logLine(r: LedgerRecord): LogLine {
+  const d = obj(r.data);
+  const line: LogLine = { id: r.id, ts: r.ts, kind: r.kind };
+  const from = str(d.from) ?? r.actor;
+  const to = str(d.to) ?? str(d.agent);
+  const text = str(d.text) ?? str(d.line) ?? str(d.prompt) ?? str(d.words);
+  const state = str(d.state) ?? str(d.decision) ?? str(d.kind);
+  const task = taskOfRecord(r);
+  if (from !== undefined) line.from = from;
+  if (to !== undefined) line.to = to;
+  if (state !== undefined) line.state = state;
+  if (task !== undefined) line.task = task;
+  if (text !== undefined) line.text = text;
+  return line;
+}
+
+// ------------------------------------------------------------------ the plan -> key changes
+
+export interface PlanItem {
+  id: string;
+  level?: string;
+  parent?: string | null;
+  title?: string;
+  status?: string;
+  hold?: Record<string, unknown>;
+  [k: string]: unknown;
+}
+
+/** A plan item's `tasks` value: every field but its hold, which is the `decisions` bucket's. */
+export function taskValue(it: PlanItem): Record<string, unknown> {
+  const { hold, ...rest } = it;
+  return hold ? { ...rest, held: str(obj(hold).state) ?? "open" } : rest;
+}
+
+/** A held plan item's `decisions` value: what the Decisions page shows for it. */
+export function holdValue(it: PlanItem): Record<string, unknown> {
+  return {
+    kind: "hold",
+    id: it.id,
+    title: it.title,
+    status: it.status,
+    priority: it.priority,
+    parent: it.parent,
+    ...obj(it.hold),
+  };
+}
+
+const itemsOf = (plan: unknown): PlanItem[] => {
+  const items = obj(plan).items;
+  return Array.isArray(items)
+    ? items.filter((x): x is PlanItem => Boolean(x) && typeof (x as PlanItem).id === "string")
+    : [];
+};
+
+/**
+ * The key changes between two versions of a spacedock's plan (`before` null: the first put). Only items whose
+ * value differs are put; items gone are deleted; a hold that went away deletes its decision.
+ */
+export function planChanges(w: Where, before: unknown, afterPlan: unknown): KeyChange[] {
+  const old = new Map(itemsOf(before).map((it) => [it.id, it]));
+  const now = itemsOf(afterPlan);
+  const out: KeyChange[] = [];
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const seen = new Set<string>();
+  for (const it of now) {
+    seen.add(it.id);
+    const was = old.get(it.id);
+    const key = liveKey(w, it.id);
+    const tv = taskValue(it);
+    if (!was || !same(taskValue(was), tv)) out.push({ bucket: "tasks", key, op: "put", value: tv });
+    if (it.hold) {
+      const hv = holdValue(it);
+      if (!was?.hold || !same(holdValue(was), hv))
+        out.push({ bucket: "decisions", key, op: "put", value: hv });
+    } else if (was?.hold) out.push({ bucket: "decisions", key, op: "delete" });
+  }
+  for (const [id, was] of old)
+    if (!seen.has(id)) {
+      const key = liveKey(w, id);
+      out.push({ bucket: "tasks", key, op: "delete" });
+      if (was.hold) out.push({ bucket: "decisions", key, op: "delete" });
+    }
+  // The plan's own name and labels: one value per spacedock.
+  const head = obj(afterPlan);
+  const meta = { title: head.title, project: head.project, labels: head.labels ?? [] };
+  if (!before || !same({ title: obj(before).title, project: obj(before).project, labels: obj(before).labels ?? [] }, meta))
+    out.push({ bucket: "tasks", key: liveKey(w, "plan"), op: "put", value: meta });
+  return out;
+}
+
+// ------------------------------------------------------------------ the watcher's pass -> key changes
+
+/** What the watcher reads of one spacedock each pass (no ledger record says these). */
+export interface DockPass {
+  name: string;
+  path: string;
+  label?: string;
+  /** When plan.json was last written (ms since 1970), as `screen snapshot` planAt. */
+  planAt?: number;
+  health?: unknown;
+  berths?: unknown;
+  ships?: unknown;
+  reservations?: unknown;
+  missing?: boolean;
+}
+
+/** The spacedock's listing value (`<machine>.<spacedock>.listing`): put only when it changed. */
+export function dockPassChanges(w: Where, pass: DockPass, current: Current = nothing): KeyChange[] {
+  const key = liveKey(w, "listing");
+  const value = { ...pass };
+  return JSON.stringify(current("spacedocks", key)) === JSON.stringify(value)
+    ? []
+    : [{ bucket: "spacedocks", key, op: "put", value }];
+}
+
+/** One agent's terminal as the watcher's pass sees it. */
+export interface AgentPass {
+  task: string;
+  status: string;
+  terminal?: string;
+}
+
+/** Each agent's live status into its value; only a status that moved is put. */
+export function agentPassChanges(
+  w: Where,
+  pass: AgentPass[],
+  at: string,
+  current: Current = nothing,
+): KeyChange[] {
+  const out: KeyChange[] = [];
+  for (const a of pass) {
+    const key = liveKey(w, a.task);
+    const was = obj(current("agents", key)) as Partial<AgentValue>;
+    if (was.live?.status === a.status && (a.terminal === undefined || was.terminal === a.terminal)) continue;
+    const v = { ...was, task: a.task, live: { status: a.status, at }, at } as AgentValue;
+    if (a.terminal !== undefined) v.terminal = a.terminal;
+    out.push({ bucket: "agents", key, op: "put", value: v });
+  }
+  return out;
+}
+
+/** A machine's state as its watcher reads it each pass. */
+export interface MachinePass {
+  version?: string;
+  os?: string;
+  reachable: boolean;
+  watcher?: { pid?: number; startedAt?: string; lastPassAt?: string };
+  stats?: { cpu?: number; memory?: number; disk?: number };
+  sectors?: unknown;
+  supervisor?: unknown;
+  planHome?: unknown;
+  feed?: { position?: number; lagMs?: number };
+}
+
+/** The machine's value (`<machine>._.machine`); put only when it changed. */
+export function machinePassChanges(
+  machine: string,
+  pass: MachinePass,
+  current: Current = nothing,
+): KeyChange[] {
+  const key = machineKey(machine, "machine");
+  return JSON.stringify(current("fleet", key)) === JSON.stringify(pass)
+    ? []
+    : [{ bucket: "fleet", key, op: "put", value: pass }];
+}
+
+// ------------------------------------------------------------------ files beside the plan
+
+/** Bugs from `.fleet/ledger/bugs.json` (an array of bug records): one key per bug; gone bugs deleted. */
+export function bugChanges(w: Where, before: unknown, afterBugs: unknown): KeyChange[] {
+  const list = (x: unknown) =>
+    (Array.isArray(x) ? x : Array.isArray(obj(x).bugs) ? (obj(x).bugs as unknown[]) : []).filter(
+      (b): b is Record<string, unknown> => typeof obj(b).id === "string",
+    );
+  const old = new Map(list(before).map((b) => [b.id as string, b]));
+  const out: KeyChange[] = [];
+  const seen = new Set<string>();
+  for (const b of list(afterBugs)) {
+    seen.add(b.id as string);
+    if (JSON.stringify(old.get(b.id as string)) !== JSON.stringify(b))
+      out.push({ bucket: "bugs", key: liveKey(w, b.id as string), op: "put", value: b });
+  }
+  for (const id of old.keys()) if (!seen.has(id)) out.push({ bucket: "bugs", key: liveKey(w, id), op: "delete" });
+  return out;
+}
+
+/** Assimilations as `assimilation list --json` gives them for this machine: one key per assimilation. */
+export function assimilationChanges(
+  machine: string,
+  before: unknown[],
+  afterList: unknown[],
+): KeyChange[] {
+  const key = (a: Record<string, unknown>) =>
+    liveKey({ machine, spacedock: String(a.project ?? MACHINE_WIDE) }, String(a.id));
+  const ok = (x: unknown[]) =>
+    (Array.isArray(x) ? x : []).filter((a): a is Record<string, unknown> => typeof obj(a).id === "string");
+  const old = new Map(ok(before).map((a) => [key(a), a]));
+  const out: KeyChange[] = [];
+  const seen = new Set<string>();
+  for (const a of ok(afterList)) {
+    const k = key(a);
+    seen.add(k);
+    if (JSON.stringify(old.get(k)) !== JSON.stringify(a))
+      out.push({ bucket: "assimilations", key: k, op: "put", value: a });
+  }
+  for (const k of old.keys()) if (!seen.has(k)) out.push({ bucket: "assimilations", key: k, op: "delete" });
+  return out;
+}
+
+/** The largest value per bucket in a set of values keyed `<bucket>/<key>` (log lines measured as one bucket). */
+export function largestPerBucket(
+  values: Map<string, unknown>,
+  log: LogLine[] = [],
+): Record<string, { key: string; bytes: number; count: number }> {
+  const out: Record<string, { key: string; bytes: number; count: number }> = {};
+  const note = (bucket: string, key: string, v: unknown) => {
+    const b = valueBytes(v);
+    const o = (out[bucket] ??= { key: "", bytes: 0, count: 0 });
+    o.count++;
+    if (b > o.bytes) {
+      o.bytes = b;
+      o.key = key;
+    }
+  };
+  for (const [k, v] of values) {
+    const i = k.indexOf("/");
+    note(k.slice(0, i), k.slice(i + 1), v);
+  }
+  for (const l of log) note("log", l.id, l);
+  return out;
+}
