@@ -19,3 +19,4 @@ Each record gives a decision about how FleetCommand is built, the reasons and wh
 - [Token counts come from the agent program's own usage; OmniRoute stays the source of dollars](0009-token-counts-come-from-the-agent-programs-own-usage.md)
 - [A new tool takes over the old tool's data; it never keeps a second copy](0010-a-new-tool-takes-over-the-old-tools-data.md)
 - [The site redo keeps the local Pages build and takes the design systems in as copied files](0011-site-redo-keeps-the-local-pages-build-and-copies-the-design-systems.md)
+- [FleetView reads a live store, a copy of the ledgers, not every machine](0012-fleetview-reads-a-live-store-copy-not-every-machine.md)

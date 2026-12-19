@@ -1,0 +1,224 @@
+// Measures what a FleetView page costs to draw today (task P10.SS1.SH1.T166, the live-store plan).
+// Measuring only: it reads, it changes nothing.
+//
+//   bun scripts/measure-screens.ts [--pages a,b] [--choice all] [--mod <FleetView folder>] [--json]
+//
+// For each page it draws, with the same FleetView code the window runs and the screen check's headless host
+// (src/screen-check-render.ts), from live data:
+//   cold  the page opened first, with nothing read yet (the store and the 4 s read cache emptied first), as
+//         when the window opens on that page;
+//   warm  the same page drawn again at once, the store holding the answers just read, as when the owner
+//         clicks back to it.
+// Every program the page starts is timed and counted: the fleetctl calls (and which go to another machine
+// with --fleet), their time and the bytes they print. `screen fleet` itself reaches every machine of the
+// fleet; its fan-out is reported separately (fleets reached and the calls that makes).
+// Last, the ledgers on this machine: each spacedock's .fleet/ledger/events.jsonl and plan.json sizes.
+import { existsSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { type ExecResult, runProgram } from "../src/screen-check-host.ts";
+import {
+  loadFleetView,
+  PAGES,
+  type PageName,
+  renderPages,
+} from "../src/screen-check-render.ts";
+
+interface Call {
+  args: string;
+  ms: number;
+  bytes: number;
+  remote: boolean;
+  ok: boolean;
+}
+interface PageCost {
+  page: PageName;
+  pass: "cold" | "warm";
+  ms: number;
+  calls: number;
+  remoteCalls: number;
+  callMs: number;
+  bytes: number;
+  slowest: string;
+  problems: string[];
+}
+
+const argv = process.argv.slice(2);
+const opt = (name: string): string | undefined => {
+  const i = argv.indexOf(`--${name}`);
+  return i >= 0 ? argv[i + 1] : undefined;
+};
+const pages = (opt("pages")?.split(",") ?? [...PAGES]) as PageName[];
+const choice = opt("choice") ?? "all";
+const modDir = opt("mod");
+const asJson = argv.includes("--json");
+
+let log: Call[] = [];
+const exec = async (
+  command: string,
+  args: string[] = [],
+  options: { timeout?: number; cwd?: string; stdin?: string } = {},
+): Promise<ExecResult> => {
+  const t0 = performance.now();
+  let r: ExecResult = { code: 1, stdout: "", stderr: "" };
+  try {
+    r = await runProgram(command, args, options);
+    return r;
+  } finally {
+    const words = args.map(String);
+    log.push({
+      // The home folder is masked: the report may be committed to a repository that will be public.
+      args: [command.split(/[\\/]/).pop(), ...words]
+        .join(" ")
+        .split(homedir())
+        .join("~")
+        .slice(0, 160),
+      ms: Math.round(performance.now() - t0),
+      bytes: r.stdout.length,
+      remote: words.includes("--fleet"),
+      ok: r.code === 0,
+    });
+  }
+};
+
+function cost(
+  page: PageName,
+  pass: "cold" | "warm",
+  ms: number,
+  problems: string[],
+): PageCost {
+  const fc = log.filter(
+    (c) => /fleetctl|cli\.ts/.test(c.args) || c.args.startsWith("bun "),
+  );
+  const slow = [...log].sort((a, b) => b.ms - a.ms)[0];
+  return {
+    page,
+    pass,
+    ms,
+    calls: fc.length,
+    remoteCalls: fc.filter((c) => c.remote).length,
+    callMs: log.reduce((s, c) => s + c.ms, 0),
+    bytes: log.reduce((s, c) => s + c.bytes, 0),
+    slowest: slow ? `${slow.args} (${slow.ms} ms, ${slow.bytes} B)` : "",
+    problems,
+  };
+}
+
+// biome-ignore lint/suspicious/noExplicitAny: the FleetView mod is plain JS
+type Mod = any;
+async function draw(
+  page: PageName,
+  cold: boolean,
+): Promise<{ ms: number; problems: string[] }> {
+  if (cold) {
+    const { m } = await loadFleetView({ modDir, exec, keepReads: false });
+    m.lib.resetStore?.();
+    m.lib.resetReads?.();
+    log = [];
+  }
+  const r = await renderPages({
+    modDir,
+    pages: [page],
+    choices: [choice],
+    exec,
+    keepReads: false,
+  });
+  const rec = r.pages[0];
+  return { ms: rec?.ms ?? 0, problems: rec?.problems ?? [] };
+}
+
+async function fanOut(): Promise<
+  {
+    ms: number;
+    bytes: number;
+    fleets: number;
+    spacedocks: number;
+    snapshots: boolean;
+  }[]
+> {
+  const out = [];
+  for (const snapshots of [false, true]) {
+    const t0 = performance.now();
+    const r = await runProgram(
+      "fleetctl",
+      ["screen", "fleet", "--json", ...(snapshots ? ["--snapshots"] : [])],
+      { timeout: 300000 },
+    );
+    const ms = Math.round(performance.now() - t0);
+    let fleets = 0;
+    let spacedocks = 0;
+    try {
+      const j = JSON.parse(r.stdout);
+      fleets = (j.groups ?? []).length;
+      spacedocks = (j.groups ?? []).reduce(
+        (s: number, g: Mod) => s + (g.spacedocks ?? []).length,
+        0,
+      );
+    } catch {}
+    out.push({ ms, bytes: r.stdout.length, fleets, spacedocks, snapshots });
+  }
+  return out;
+}
+
+async function ledgers(): Promise<
+  { spacedock: string; ledgerBytes: number; planBytes: number }[]
+> {
+  const r = await runProgram("fleetctl", ["spacedock", "ls", "--json"], {
+    timeout: 60000,
+  });
+  let list: { name: string; path: string }[] = [];
+  try {
+    list = JSON.parse(r.stdout);
+  } catch {}
+  const size = (p: string) => (existsSync(p) ? statSync(p).size : 0);
+  const planBytes = (dir: string) =>
+    size(join(dir, ".fleet", "ledger", "plan.json"));
+  return list
+    .map((s) => ({
+      spacedock: s.name,
+      ledgerBytes: size(join(s.path, ".fleet", "ledger", "events.jsonl")),
+      planBytes: planBytes(s.path),
+    }))
+    .sort((a, b) => b.ledgerBytes - a.ledgerBytes);
+}
+
+const results: PageCost[] = [];
+for (const page of pages) {
+  for (const pass of ["cold", "warm"] as const) {
+    log = [];
+    const d = await draw(page, pass === "cold");
+    results.push(cost(page, pass, d.ms, d.problems));
+  }
+}
+const fan = await fanOut();
+const led = await ledgers();
+const report = {
+  machine: (await runProgram("hostname", [])).stdout.trim(),
+  platform: process.platform,
+  at: new Date().toISOString(),
+  choice,
+  pages: results,
+  screenFleet: fan,
+  ledgers: led,
+};
+if (asJson) console.log(JSON.stringify(report, null, 2));
+else {
+  console.log(
+    `${report.machine} (${report.platform}) ${report.at}, fleet choice ${choice}`,
+  );
+  console.log(
+    "page           pass   draw ms  fleetctl  --fleet  call ms  bytes      slowest",
+  );
+  for (const p of results)
+    console.log(
+      `${p.page.padEnd(14)} ${p.pass.padEnd(6)} ${String(p.ms).padStart(7)}  ${String(p.calls).padStart(8)}  ${String(p.remoteCalls).padStart(7)}  ${String(p.callMs).padStart(7)}  ${String(p.bytes).padStart(9)}  ${p.slowest}${p.problems.length ? `  PROBLEM: ${p.problems[0]}` : ""}`,
+    );
+  for (const f of fan)
+    console.log(
+      `screen fleet${f.snapshots ? " --snapshots" : ""}: ${f.ms} ms, ${f.bytes} B, ${f.fleets} fleets, ${f.spacedocks} spacedocks`,
+    );
+  for (const l of led)
+    console.log(
+      `ledger ${l.spacedock}: ${l.ledgerBytes} B (plan ${l.planBytes} B)`,
+    );
+}
