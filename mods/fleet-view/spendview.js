@@ -12,7 +12,6 @@ import { ring } from "./charts.js";
 import { skeleton } from "./ide.js";
 import { ALL, selectedFleet, targetFleets, loadFleetChoices, mergeSpendPanels, fleetBar } from "./fleetsel.js";
 
-const CLAUDE = "#c98a6c", CODEX = "#6aa58f";
 const DIMS = [["spacedock", "Spacedock"], ["ship", "Ship"], ["rank", "Rank"], ["task", "Task"]];
 const S = (globalThis.__fvSpend ??= { panel: null, err: null, at: 0, loading: false, by: "ship", sel: null, logs: null, logsWeek: null, logsMonth: null, outside: null, outsideWeek: null, outsideMonth: null });
 // P8.SS1.SH1.T47: spend since the first record (`fleetctl spend --period history --json`), read apart from the
@@ -190,6 +189,8 @@ function refresh(cx, S) {
       return r.ok ? r.json : null;
     }));
     S.logs = bad.length ? logSpend(logs.filter(Boolean), day) : null;
+    // Task P20.SS2.SH1.T2: with StarFleet Command unread, Tokens by Task still shows (the records, no OmniRoute side).
+    S.errTokens = bad.length ? { tokens_by_task: logs.filter(Boolean).flatMap((l) => l.tokens_by_task ?? []).sort((a, b) => b.total - a.total), token_drift_percent: logs.find((l) => l?.token_drift_percent)?.token_drift_percent } : null;
     S.logsWeek = bad.length ? logSpend(logs.filter(Boolean), day, wk) : null;
     S.logsMonth = bad.length ? logSpend(logs.filter(Boolean), day, mo) : null;
     // P10.SS1.SH1.T7 (bug B6): and the fleets whose panel was read, for what bypassed their gateway; without it
@@ -243,25 +244,30 @@ function shieldCard(t, ships) {
 // A source's estimate: "$0" when nothing was used, "not priced" when its tokens have no list price (Codex read
 // "~$0.0000" in his window, P8.SS1.SH1.T48).
 export const usageCost = (a) => (a.log_cost_usd >= 0.005 ? `~${usd(a.log_cost_usd)}` : a.log_tokens ? "not priced" : "$0");
-function usageCard(t, agents) {
-  const row = (a) => {
-    const color = a.agent === "codex" ? CODEX : CLAUDE;
-    const name = a.agent === "codex" ? "Codex" : "Claude Code";
-    return v_flex().id(`mp-sp-a-${a.agent}`).gap(T.sp.xs)
+// Task P20.SS2.SH1.T2: "Tokens by Task" replaces the Claude Code and Codex log usage block. One row per Task with
+// `usage.tokens` records today, whatever the program (Claude Code, Codex, Pi, ACP and the rest), beside what OmniRoute
+// spent on the same Task, flagged where the two counts disagree by more than `token_drift_percent`.
+const PROGRAMS = { "claude-code": "Claude Code", codex: "Codex", pi: "Pi", gemini: "Gemini", antigravity: "Antigravity", acp: "ACP" };
+export const programName = (cls) => PROGRAMS[cls] ?? (String(cls).startsWith("acp") ? "ACP" : String(cls));
+// The row's flag text: empty when the counts agree or OmniRoute routed nothing for the Task.
+export const driftNote = (r) =>
+  r?.drift?.flagged ? `differs from OmniRoute by ${r.drift.percent}% (${fmtTok(r.drift.comparable)} here, ${fmtTok(r.drift.omniTokens)} there)` : "";
+export const tokenRows = (panel) => (Array.isArray(panel?.tokens_by_task) ? panel.tokens_by_task : []);
+function tokensCard(t, panel) {
+  const rows = tokenRows(panel);
+  const row = (r) => {
+    const flag = driftNote(r);
+    return v_flex().id(`mp-sp-tk-${r.task}`).gap(T.sp.xs)
       .child(h_flex().gap(T.sp.md).items_center()
-        .child(div().flex_none().size(8).rounded(2).bg(color))
-        .child(div().flex_1().min_w(0).text_size(T.text.sm).font_medium().child(name))
-        // P8.SS1.SH1.T48: "1.8M tokens ~$1487" read as too few tokens for the money: these are input and output
-        // only (what StarFleet Command is compared on); cache reads and writes are priced but not in the count.
-        .child(div().flex_none().text_size(T.text.sm).tooltip("Input and output tokens; cache reads and writes are in the cost, not in this count").child(`${fmtTok(a.log_tokens)} tokens in and out`))
-        .child(div().flex_none().w(72).text_right().text_size(T.text.xs).text_color(t.muted).child(usageCost(a))))
-      .child(div().pl(16).text_size(T.text.xs).text_color(a.outside_gateway ? WARN : t.dim)
-        .child(a.outside_gateway
-          ? `${fmtTok(a.outside_tokens)} tokens did not pass through StarFleet Command`
-          : a.log_tokens ? "All through StarFleet Command" : "Nothing recorded today"));
+        .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).font_medium().child(r.task))
+        .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(r.classes.map(programName).join(", ")))
+        .child(div().flex_none().text_size(T.text.sm).tooltip(`Input ${r.input}, output ${r.output}, cache read ${r.cached}, cache write ${r.cacheWrite}, in ${r.turns} turn${r.turns === 1 ? "" : "s"}`).child(`${fmtTok(r.total)} tokens`))
+        .child(div().flex_none().w(72).text_right().text_size(T.text.xs).text_color(t.muted).child(r.omni_cost_usd == null ? "not routed" : usd(r.omni_cost_usd))))
+      .when(Boolean(flag), (e) => e.child(div().id(`mp-sp-tk-flag-${r.task}`).pl(16).text_size(T.text.xs).text_color(WARN).child(`⚠ ${flag}`)));
   };
-  return card(t, "mp-sp-usage").child(cardHeader(t, "Claude Code and Codex", null, "Session logs, today; cost is an estimate"))
-    .child(v_flex().gap(T.sp.lg).px(T.pad.card).pb(T.pad.card).children(agents.map(row)));
+  return card(t, "mp-sp-tokens").child(cardHeader(t, "Tokens by Task", null, `Each program's own usage, today, beside OmniRoute dollars · flag above ${panel?.token_drift_percent ?? 10}%`))
+    .child(rows.length === 0 ? empty(t, "No token records today.")
+      : v_flex().gap(T.sp.lg).px(T.pad.card).pb(T.pad.card).children(rows.map(row)));
 }
 
 // A read in flight, as the time it started. A reload of the mod strands the read's task (it never settles), and
@@ -500,7 +506,7 @@ export function spendView(ws, t, cx) {
     return v_flex().gap(12).child(bar)
       .child(moneyStrip(t, "mp-sp-money", cx, { whole: false }))
       .child(S.err ? spendBanner(t, S.err) : skeleton(t, 6))
-      .when(Boolean(S.err && L), (e) => e.child(logCard(t, L)).child(usageCard(t, L.agents)))
+      .when(Boolean(S.err && L), (e) => e.child(logCard(t, L)).child(tokensCard(t, S.errTokens ?? {})))
       .child(historyCard(t));
   }
   const chip = (k, label) => h_flex().id(`mp-sp-f-${k}`).h(22).px(T.sp.md).rounded(T.r.chip).items_center().cursor_pointer().text_size(T.text.sm).font_medium()
@@ -523,6 +529,6 @@ export function spendView(ws, t, cx) {
       .child(groups.length ? bars(t, groups) : empty(t, "No requests recorded today.")))
     .child(h_flex().gap(12).items_start()
       .child(v_flex().flex_1().min_w(0).child(shieldCard(t, p.ships)))
-      .child(v_flex().flex_1().min_w(0).child(usageCard(t, p.agents))))
+      .child(v_flex().flex_1().min_w(0).child(tokensCard(t, p))))
     .child(historyCard(t));
 }
