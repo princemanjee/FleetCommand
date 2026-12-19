@@ -156,6 +156,13 @@ template code-search: not supported: tools Read, Grep, Glob: gemini has no tool 
 template code-search: not supported: MCP servers: gemini cannot turn its MCP servers off for one launch
 ```
 
+## For the failure log (the supervisor writes it; the log is outside this berth)
+
+- `biome check --write src/ test/` also sorted imports in 110 files this task never touched, because the repo's own scripts run only `biome lint` and `biome format`. Caught before the commit, and those files were put back. Use `bun run format`.
+- A test's stand-in home path, written in the Linux home style, was refused by the secrets check. Changed to `/stand-in/home`.
+- A shell `python - <<X` with an empty heredoc started an interactive Python, which hung for 120 s until it was stopped.
+- `bun run check` fails on 3 Dashboard token tests in main (fleet-view-t159, t18-dashboard, t93): `mods/fleet-view/dashboard.js` adds an `other` provider (commit 8b78a65) that those tests do not expect. This branch does not touch them.
+
 ## Not proven on a real launch
 
 - perplexity: it gets the same arguments as claude-code but keeps `--chrome`, and it is covered by unit tests only.
