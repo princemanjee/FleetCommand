@@ -234,6 +234,11 @@ export interface Hold {
    * made from a spec, ticket or ADR (P9.SS2.SH2.T2); it is held once per source.
    */
   source?: string;
+  /**
+   * The id of the decision this one was closed as a copy of (`fleetctl hold close --as-copy-of`, task
+   * P10.SS1.SH1.T160): it takes that decision's answer when it arrives.
+   */
+  copyOf?: string;
   /** Deferred holds: the date (YYYY-MM-DD) the question comes back. */
   until?: string;
   /** Answered holds: the option chosen and the Fleet Admiral's exact words. */
@@ -383,6 +388,7 @@ function validateHold(
     "until",
     "answer",
     "source",
+    "copyOf",
     "publish",
   ];
   for (const k of Object.keys(h))
@@ -416,6 +422,11 @@ function validateHold(
     (typeof h.source !== "string" || h.source === "")
   )
     out.push(".source: expected a non-empty string");
+  if (
+    h.copyOf !== undefined &&
+    (typeof h.copyOf !== "string" || h.copyOf === "")
+  )
+    out.push(".copyOf: expected a non-empty string");
   if (typeof h.reasons !== "string") out.push(".reasons: expected a string");
   if (!oneOf(HOLD_STATES, h.state))
     out.push(`.state: expected one of ${quoted(HOLD_STATES)}`);

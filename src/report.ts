@@ -359,7 +359,23 @@ export async function report(
       );
       if (top !== undefined) {
         const p = pushBerthOnReport(top, berthTask);
-        if (p.pushed !== undefined) pushed.pushed = p.pushed;
+        if (p.pushed !== undefined) {
+          pushed.pushed = p.pushed;
+          await appendEvent(
+            root,
+            {
+              kind: "berth.push",
+              actor: berth,
+              data: {
+                task: berthTask,
+                branch: p.pushed,
+                sha: git(top, ["rev-parse", "HEAD"]) ?? "",
+                by: "report",
+              },
+            },
+            o,
+          );
+        }
         if (p.warning !== undefined) pushed.pushWarning = p.warning;
       }
     } catch (e) {
