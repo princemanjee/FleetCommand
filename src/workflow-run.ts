@@ -153,8 +153,13 @@ function records(root: string, deps: WorkflowDeps): LedgerRecord[] {
 
 /** Every run in the ledger, oldest first, each with its latest status. */
 export function listRuns(root: string, deps: WorkflowDeps = {}): RunInfo[] {
+  return runsOf(records(root, deps));
+}
+
+/** The runs in already-read ledger records, oldest first, each with its latest status. */
+export function runsOf(all: readonly LedgerRecord[]): RunInfo[] {
   const runs = new Map<string, RunInfo>();
-  for (const r of records(root, deps)) {
+  for (const r of all) {
     if (r.kind !== WORKFLOW_RUN_KIND) continue;
     const d = r.data ?? {};
     const id = String(d.id ?? "");
@@ -327,6 +332,8 @@ export async function startRun(
         source_hash: sourceHash(input.source),
         args: input.args ?? null,
         status: "running",
+        // The declared phases, so FleetView lists a phase before its first call is made.
+        ...(meta.phases === undefined ? {} : { phases: meta.phases }),
         ...(input.budgetUsd === undefined
           ? {}
           : { budget_usd: input.budgetUsd }),

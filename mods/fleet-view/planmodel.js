@@ -161,6 +161,34 @@ export function pathNames(model, item) {
 const rootOpt = (root) => (root ? { root } : {});
 export const planListCall = (root) => [["plan", "ls"], { json: true, ...rootOpt(root) }];
 export const planLabelsCall = (root) => [["plan", "export"], { ...rootOpt(root) }];
+// Task P21.SS4.SH1.T3: the workflow runs of a project, each with its phases and every call's state (`workflow view`).
+export const workflowViewCall = (root) => [["workflow", "view"], { json: true, ...rootOpt(root) }];
+
+const CALL_STATE = { running: "running", done: "done", failed: "failed" };
+const money = (n) => `$${(Math.round((Number(n) || 0) * 100) / 100).toFixed(2)}`;
+const tokText = (n) => { const v = Number(n) || 0; return v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(1)}k` : String(v); };
+
+// The Plans page's workflow rows, newest run first: a run line, then for each phase a line and for each call a line.
+// `open` is a set of run ids shown in full; a running run is always shown in full. Each row has `kind`
+// ("run" | "phase" | "call"), the `text` to show and the `status` that colours its dot.
+export function workflowRows(runs, open = new Set()) {
+  const rows = [];
+  for (const r of arr(runs)) {
+    const full = open.has(r.id) || r.status === "running";
+    const counts = `${r.done ?? 0}/${r.calls ?? 0} calls done${r.running ? `, ${r.running} running` : ""}${r.failed ? `, ${r.failed} failed` : ""}`;
+    rows.push({ kind: "run", id: r.id, status: r.status, hasKids: arr(r.phases).length > 0, open: full, text: `${r.name} · ${r.status} · ${counts} · ${tokText(r.tokens)} tokens · ${money(r.cost_usd)}` });
+    if (!full) continue;
+    for (const p of arr(r.phases)) {
+      rows.push({ kind: "phase", id: `${r.id}/${p.title}`, status: p.failed ? "failed" : p.running ? "running" : p.calls?.length && p.done === p.calls.length ? "done" : "pending", text: `${p.title} · ${p.done ?? 0}/${arr(p.calls).length} done${p.running ? `, ${p.running} running` : ""}${p.failed ? `, ${p.failed} failed` : ""}` });
+      for (const c of arr(p.calls)) {
+        const what = c.label ?? `call ${Number(c.index) + 1}`;
+        const tail = c.status === "failed" ? `failed${c.error ? `: ${c.error}` : ""}` : `${CALL_STATE[c.status] ?? c.status}${c.replayed ? " (replayed)" : ""}`;
+        rows.push({ kind: "call", id: `${r.id}/${c.index}`, status: c.status, text: `${what} · ${c.task ?? "no Task"} · ${tail} · ${tokText(c.tokens)} tokens${c.cost_usd == null ? "" : ` · ${money(c.cost_usd)}`}` });
+      }
+    }
+  }
+  return rows;
+}
 
 // Parse `plan export` text for the labels; anything unreadable gives the default names.
 export function labelsFromExport(text) {
