@@ -8,6 +8,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { holdApprovals } from "./approvals.ts";
 import { autoApproveHere } from "./auto-approve-home.ts";
 import {
   BEARINGS_SCHEMA,
@@ -95,6 +96,7 @@ import {
   syncPlan,
   updatePlan,
 } from "./plan-store.ts";
+import { expirePermissions } from "./permission.ts";
 import { holdRecordedDecisions } from "./recorded-decisions.ts";
 import { holdReportedDecisions } from "./reported-decisions.ts";
 import { settleReviews } from "./review-close.ts";
@@ -108,6 +110,10 @@ export interface HoldInput {
   options: StoredOption[];
   /** Whether the answer may choose more than one option. */
   multi?: boolean;
+  /** `permission` for a prompt answered allow once, for the session or deny (task P21.SS1.SH1.T2); a decision by default. */
+  kind?: import("./plan-store.ts").HoldKind;
+  /** A permission hold: when it is denied for want of an answer (ISO time). */
+  expires?: string;
   reasons: string;
   /**
    * Never approve it automatically: the hold is made only so the owner's own choice can answer it at once (the
@@ -246,6 +252,10 @@ export function addHold(
       prompt: input.prompt,
       options: input.options,
       ...(input.multi ? { multi: true } : {}),
+      ...(input.kind === undefined || input.kind === "decision"
+        ? {}
+        : { kind: input.kind }),
+      ...(input.expires === undefined ? {} : { expires: input.expires }),
       reasons: input.reasons,
       state: "open",
       ...(input.source === undefined ? {} : { source: input.source }),
@@ -414,7 +424,8 @@ export async function answerHold(
     }
   }
   // An answer against the recommendation is a correction: it becomes a proposed lesson (P15.SS3.SH1.T1).
-  if (done.hold !== undefined) {
+  // A permission prompt's answer is no lesson: allowing a tool is not a correction of a recommendation.
+  if (done.hold !== undefined && done.hold.kind !== "permission") {
     try {
       const { proposeFromDecision } = await import("./lesson-corrections.ts");
       await proposeFromDecision(root, done.id, done.hold, o);
@@ -609,6 +620,10 @@ export interface BearingHold {
   gates: { id: string; title: string; status: string };
   /** Where the decision is recorded as open, for one held from a spec, ticket or ADR. */
   source?: string;
+  /** `permission` for a prompt on the Prompts tab; absent reads as a decision (task P21.SS1.SH1.T2). */
+  kind?: "permission";
+  /** A permission prompt: when it is denied for want of an answer. */
+  expires?: string;
 }
 
 export interface AnsweredHold {
@@ -699,6 +714,8 @@ export function openHolds(
             prompt: r.prompt,
             options: r.options,
             ...(r.multi ? { multi: true } : {}),
+            ...(r.kind === undefined ? {} : { kind: r.kind }),
+            ...(r.expires === undefined ? {} : { expires: r.expires }),
             reasons: r.reasons,
             state: r.state,
             ...(r.until === undefined ? {} : { until: r.until }),
@@ -734,6 +751,8 @@ export function openHolds(
         status: origin?.status ?? "",
       },
       ...(h.source === undefined ? {} : { source: h.source }),
+      ...(h.kind === "permission" ? { kind: "permission" as const } : {}),
+      ...(h.expires === undefined ? {} : { expires: h.expires }),
     });
   }
   return out;
@@ -1121,7 +1140,21 @@ async function decisionFilesCommand(
       const r = await syncDecisions(root, po);
       // A worker's needs-decision report already in the ledger is held here (task P10.SS1.SH1.T121).
       const rep = await holdReportedDecisions(root, po);
-      const written = [...r.written, ...rep.held];
+      // A pending fleetctl ask approval gets its hold, once (task P21.SS1.SH1.T2); an unanswered prompt past its
+      // expiry is denied.
+      const carried = await holdApprovals(root, po);
+      const expired = await expirePermissions(root, po);
+      const written = [...r.written, ...rep.held, ...carried.held];
+      if (carried.held.length > 0)
+        o.out(
+          `held from pending approvals: ${carried.held.length} (${carried.held.join(", ")})`,
+        );
+      if (carried.answered.length > 0)
+        o.out(
+          `answered from their recorded approval: ${carried.answered.join(", ")}`,
+        );
+      if (expired.length > 0)
+        o.out(`denied for want of an answer: ${expired.join(", ")}`);
       o.out(
         `synced: ${written.length} file${written.length === 1 ? "" : "s"} written${written.length ? ` (${written.join(", ")})` : ""}, ${r.applied.length} taken into the plan${r.applied.length ? ` (${r.applied.join(", ")})` : ""}`,
       );
@@ -1437,6 +1470,17 @@ export async function runBearingsCommand(
         await holdReportedDecisions(d.path, po).catch((e: unknown) => {
           o.err(
             `${d.name}: workers' decisions not held: ${(e as Error).message}`,
+          );
+        });
+        // Task P21.SS1.SH1.T2: pending approvals become permission holds, and a prompt past its expiry is denied.
+        await holdApprovals(d.path, po).catch((e: unknown) => {
+          o.err(
+            `${d.name}: pending approvals not held: ${(e as Error).message}`,
+          );
+        });
+        await expirePermissions(d.path, po).catch((e: unknown) => {
+          o.err(
+            `${d.name}: expired prompts not denied: ${(e as Error).message}`,
           );
         });
         await holdBlockedTasks(d.path, po).catch((e: unknown) => {

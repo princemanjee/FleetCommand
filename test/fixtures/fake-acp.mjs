@@ -129,7 +129,10 @@ if (args[0] === "gateway") {
           { optionId: "deny", name: "Deny", kind: "reject_once" },
         ],
       });
-      await sendText(sid, `permission outcome: ${r?.outcome?.outcome}`);
+      await sendText(
+        sid,
+        `permission outcome: ${r?.outcome?.outcome}${r?.outcome?.optionId ? ` ${r.outcome.optionId}` : ""}`,
+      );
       send({ id, result: { stopReason: "end_turn" } });
       return;
     }

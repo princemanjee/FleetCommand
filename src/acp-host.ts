@@ -21,6 +21,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { AcpClient, type AcpError, TurnText } from "./acp-client.ts";
+import { berthHandler, type PermissionHandler } from "./acp-permission.ts";
 import {
   type AcpEntry,
   acpNotInstalled,
@@ -210,6 +211,8 @@ export interface HostOptions {
   /** A recorded session to load in place of a new one. */
   session?: string;
   model?: string;
+  /** Answers the program's permission requests (tests); by default the Task's Prompts tab, when in a Berth. */
+  permission?: PermissionHandler;
 }
 
 /** `~/` at the start of a path is the user's home. */
@@ -252,6 +255,8 @@ export class AcpHost {
   private exitResolve: ((code: number) => void) | undefined;
   readonly done: Promise<number>;
   private exited = false;
+  /** Aborted when the program ends, so a prompt waiting for an answer stops waiting. */
+  private readonly stopped = new AbortController();
 
   constructor(
     private readonly o: HostOptions,
@@ -362,11 +367,23 @@ export class AcpHost {
           this.say(`\n[${u.title}]\n`);
         }
       },
-      onPermission: (req) => {
+      onPermission: async (req) => {
+        // A program in a Task's Berth has its prompt held on the Decisions page's Prompts tab (task
+        // P21.SS1.SH1.T2); one run anywhere else has nobody to ask and is refused as before.
+        const ask =
+          this.o.permission ?? berthHandler(this.o.cwd, this.o.cls.name);
+        if (ask === undefined) {
+          this.say(
+            `\n(${this.o.cls.name} asked permission for "${req.title}"; refused: permission prompts are not answered here yet)\n`,
+          );
+          return null;
+        }
         this.say(
-          `\n(${this.o.cls.name} asked permission for "${req.title}"; refused: permission prompts are not answered here yet)\n`,
+          `\n(${this.o.cls.name} asked permission for "${req.title}"; waiting for an answer on the Decisions page)\n`,
         );
-        return null;
+        const r = await ask(req, this.stopped.signal);
+        this.say(`\n(permission for "${req.title}": ${r.note})\n`);
+        return r.optionId;
       },
       onNoise: (line) => this.say(`${line}\n`),
     });
@@ -376,6 +393,7 @@ export class AcpHost {
     let startError: string | undefined;
     this.program.onExit((code, error) => {
       startError = error;
+      this.stopped.abort();
       client.close(
         error === undefined
           ? `the program ended (exit code ${code ?? "none"})`
