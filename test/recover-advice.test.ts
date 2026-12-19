@@ -363,6 +363,35 @@ describe("recover preflight of the native session", () => {
     expect(row?.next).toContain(`claude --resume ${ID}`);
   });
 
+  test("a Codex 0.172 rollout, whose answer is a response_item message from the assistant, is ready", async () => {
+    // Seen on the Mac, 18 Dec 2026 (task P16.SS1.SH1.T4): Codex 0.172 writes no
+    // event_msg agent_message, so an answered rollout was called empty.
+    const { repo, berth } = await dispatchedRepo();
+    await recorded(repo, berth, { class: "codex" });
+    const dir = join(base, ".codex", "sessions", "2026", "12", "18");
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, `rollout-2026-12-18T18-09-11-${ID}.jsonl`);
+    const user = {
+      type: "response_item",
+      payload: { type: "message", role: "user", content: [] },
+    };
+    writeFileSync(
+      file,
+      `${JSON.stringify({ type: "session_meta", payload: { id: ID } })}\n${JSON.stringify(user)}\n`,
+    );
+    expect((await recover(repo, restartedCore(berth)))[0]?.session.status).toBe(
+      "empty",
+    );
+    const answer = {
+      type: "response_item",
+      payload: { type: "message", role: "assistant", content: [] },
+    };
+    writeFileSync(file, `${JSON.stringify(answer)}\n`, { flag: "a" });
+    const [row] = await recover(repo, restartedCore(berth));
+    expect(row?.session.status).toBe("ready");
+    expect(row?.session.resume).toEqual(["codex", "resume", ID]);
+  });
+
   test("a session file with no turn is empty", async () => {
     const { repo, berth } = await dispatchedRepo();
     await recorded(repo, berth);

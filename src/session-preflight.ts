@@ -74,10 +74,17 @@ function transcriptStatus(file: string): "ready" | "empty" {
     try {
       const l = JSON.parse(line) as {
         type?: unknown;
-        payload?: { type?: unknown };
+        payload?: { type?: unknown; role?: unknown };
       };
       if (l.type === "assistant") return "ready";
       if (l.type === "event_msg" && l.payload?.type === "agent_message")
+        return "ready";
+      // Codex 0.172 writes the answer only as a response item (task P16.SS1.SH1.T4).
+      if (
+        l.type === "response_item" &&
+        l.payload?.type === "message" &&
+        l.payload.role === "assistant"
+      )
         return "ready";
     } catch {
       // a half-written line
