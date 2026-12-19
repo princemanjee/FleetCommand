@@ -48,6 +48,7 @@ import {
 } from "./nudge-limits.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { findSpacedockRoot, PlanError } from "./plan-store.ts";
+import { screenWaitsOnlyOnShell } from "./prompt-idle.ts";
 import { MAX_LINE, REPORT_KIND } from "./report.ts";
 
 export const INBOX_DIR = "inbox";
@@ -549,15 +550,56 @@ async function settleOrphanClaims(
 export interface InboxTracker {
   /** Requests whose Commander was seen not idle after the delivery. */
   working: Set<string>;
+  /**
+   * Terminals last seen at their prompt with only a background shell running (task
+   * P10.SS1.SH1.T162), by address. A message is typed to such a terminal only when the
+   * previous pass saw it this way too, so one screen caught between two steps of a turn is not enough.
+   */
+  shellOnly?: Set<string>;
 }
 
 export function newInboxTracker(): InboxTracker {
-  return { working: new Set() };
+  return { working: new Set(), shellOnly: new Set() };
 }
 
 export interface InboxPassOptions extends InboxOptions {
   now?: () => number;
   settleMs?: number;
+  /**
+   * Reads the Commander's screen (task P10.SS1.SH1.T162). Given, a Commander herdr-core reports
+   * `working` whose screen shows it at an empty prompt with only a background shell running
+   * (`screenWaitsOnlyOnShell`) counts as at its prompt: messages are delivered and completed as if
+   * it were idle. Not given, only herdr-core's `idle` counts, as before.
+   */
+  readScreen?: (address: string) => Promise<string>;
+  /** Trust one screen read instead of two passes in a row (`inbox send --now`). */
+  shellOnlyAtOnce?: boolean;
+}
+
+/**
+ * Whether the Commander at `address` is at its prompt behind a background shell: its screen says
+ * so now and (unless `atOnce`) said so on the previous pass. An unreadable screen is no.
+ */
+async function waitsOnlyOnShell(
+  address: string,
+  readScreen: (address: string) => Promise<string>,
+  tracker: InboxTracker,
+  atOnce: boolean,
+): Promise<{ seen: boolean; confirmed: boolean }> {
+  tracker.shellOnly ??= new Set();
+  let seen = false;
+  try {
+    seen = screenWaitsOnlyOnShell(await readScreen(address));
+  } catch {
+    seen = false;
+  }
+  const before = tracker.shellOnly.has(address);
+  if (!seen) {
+    tracker.shellOnly.delete(address);
+    return { seen, confirmed: false };
+  }
+  tracker.shellOnly.add(address);
+  return { seen, confirmed: atOnce || before };
 }
 
 /**
@@ -582,8 +624,22 @@ export async function inboxPass(
   const receipts = readReceipts(root, o);
   await settleOrphanClaims(root, task, pending, receipts, o);
   const now = (o.now ?? Date.now)();
-  const idle = terminal !== undefined && agentState(terminal) === "idle";
-  const live = terminal !== undefined && agentState(terminal) !== "exited";
+  const state = terminal === undefined ? undefined : agentState(terminal);
+  // At its prompt: herdr-core says idle, or it says working only because a background shell runs
+  // and the screen shows the turn is over (task P10.SS1.SH1.T162).
+  const behind =
+    terminal !== undefined && state === "working" && o.readScreen !== undefined
+      ? await waitsOnlyOnShell(
+          terminal.address,
+          o.readScreen,
+          tracker,
+          o.shellOnlyAtOnce === true,
+        )
+      : { seen: false, confirmed: false };
+  const shellOnly = behind.confirmed;
+  const idle = state === "idle" || shellOnly;
+  // Working means a turn was seen in progress; a prompt behind a shell, confirmed or not, is not one.
+  const live = terminal !== undefined && state !== "exited" && !behind.seen;
   const reports = existsSync(ledgerPath(root, o))
     ? readLedger(ledgerPath(root, o)).records.filter(
         (r) => r.kind === REPORT_KIND && r.actor === `cmd-${task}`,
@@ -630,6 +686,14 @@ export async function inboxPass(
       !completed.includes(m.num),
   );
   if (open) return { delivered, completed };
+  // Behind a background shell, look once more just before typing: the shell ending starts a new turn.
+  if (shellOnly && o.readScreen !== undefined) {
+    const again = await o.readScreen(terminal.address).catch(() => "");
+    if (!screenWaitsOnlyOnShell(again)) {
+      tracker.shellOnly?.delete(terminal.address);
+      return { delivered, completed };
+    }
+  }
   if (!claimMessage(root, task, next.num, next.request, o))
     return { delivered, completed };
   const head = parseMessageHeader(readFileSync(next.file, "utf8"));
@@ -638,7 +702,14 @@ export async function inboxPass(
     messageForAgent(task, next.num, next.line, head.from),
     terminal.status?.state === "idle",
   );
-  await recordReceipt(root, INBOX_DELIVERED, task, next, {}, o);
+  await recordReceipt(
+    root,
+    INBOX_DELIVERED,
+    task,
+    next,
+    shellOnly ? { behindShell: true } : {},
+    o,
+  );
   tracker.working.delete(next.request);
   delivered.push(next.num);
   return { delivered, completed };
@@ -883,7 +954,7 @@ export async function nowInbox(
 // Command line
 
 export const INBOX_USAGE = [
-  "Usage: fleetctl inbox send <task> <line> [--from <sender>] [--root <path>]",
+  "Usage: fleetctl inbox send <task> <line> [--from <sender>] [--now] [--root <path>]",
   "       fleetctl inbox list <task> [--json] [--all] [--root <path>]",
   "       fleetctl inbox ack <task> <number> [--root <path>]",
   "       fleetctl inbox cancel <task> <number> [--root <path>]",
@@ -943,6 +1014,7 @@ export async function tellAgent(
   core: () => Promise<InboxCore>,
   platform: Platform,
   _from = "supervisor",
+  now = false,
 ): Promise<string> {
   const later = "so it reads the message when it next checks its inbox";
   let spacedock: string;
@@ -977,10 +1049,23 @@ export async function tellAgent(
         await ops.send(address, text, guard ? { if: "idle" } : {});
       },
       newInboxTracker(),
-      { platform },
+      {
+        platform,
+        // With --now, one screen showing the agent at its prompt behind a background shell is
+        // enough; without it the watcher waits for two passes in a row (task P10.SS1.SH1.T162).
+        ...(now
+          ? {
+              readScreen: async (address: string) =>
+                (await ops.read(address)).text,
+              shellOnlyAtOnce: true,
+            }
+          : {}),
+      },
     );
     if (r.delivered.includes(num)) return `told the agent in ${agent.address}`;
-    return `the agent is busy, so the watcher delivers it when the agent is idle (accepted)`;
+    return now
+      ? `the agent is mid-turn, so the watcher delivers it at its next prompt, a background shell or not (accepted)`
+      : `the agent is busy, so the watcher delivers it when the agent is idle or at its prompt behind a background shell (accepted)`;
   } catch (e) {
     return `could not tell the agent (${e instanceof Error ? e.message : String(e)}), ${later}`;
   } finally {
@@ -1029,13 +1114,24 @@ async function nowViaCore(
       );
     }
     const ops = createTerminalOps(c.client as HcClient);
+    // An agent at its prompt behind a background shell is not interrupted: the stop key there could
+    // reach the shell, and there is no turn to stop (task P10.SS1.SH1.T162).
+    const state = agentState(agent as never);
+    const behindShell =
+      state === "working" &&
+      screenWaitsOnlyOnShell(
+        await ops
+          .read(agent.address)
+          .then((r) => r.text)
+          .catch(() => ""),
+      );
     return await nowInbox(
       repo,
       task,
       num,
       {
         address: agent.address,
-        idle: agentState(agent as never) === "idle",
+        idle: state === "idle" || behindShell,
         interrupt: () => ops.interrupt(agent.address, 10),
         send: async (text) => {
           await ops.send(agent.address, text);
@@ -1053,12 +1149,14 @@ function parseInboxArgs(rest: string[]): {
   root: string;
   json: boolean;
   all: boolean;
+  now: boolean;
   from?: string;
 } {
   const positional: string[] = [];
   let root = ".";
   let json = false;
   let all = false;
+  let now = false;
   let from: string | undefined;
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i] as string;
@@ -1070,6 +1168,7 @@ function parseInboxArgs(rest: string[]): {
     } else if (a.startsWith("--root=")) root = a.slice(7);
     else if (a === "--json") json = true;
     else if (a === "--all") all = true;
+    else if (a === "--now") now = true;
     else if (a === "--from") {
       const v = rest[++i];
       if (v === undefined || v.startsWith("--"))
@@ -1084,6 +1183,7 @@ function parseInboxArgs(rest: string[]): {
     root,
     json,
     all,
+    now,
     ...(from === undefined ? {} : { from }),
   };
 }
@@ -1120,10 +1220,13 @@ export async function runInboxCommand(
       root,
       json,
       all,
+      now: sendNow,
       from: rawFrom,
     } = parseInboxArgs(args.slice(1));
     if (rawFrom !== undefined && verb !== "send")
       throw new InboxError("--from is only valid for inbox send");
+    if (sendNow && verb !== "send")
+      throw new InboxError("--now is only valid for inbox send");
     const want = verb === "list" ? 1 : verb === "move" ? 3 : 2;
     if (positional.length !== want)
       throw new InboxError(INBOX_USAGE[usageIndex] as string);
@@ -1177,6 +1280,9 @@ export async function runInboxCommand(
         }
       }
       const r = await sendInbox(repo, task, line, { ...opts, from });
+      // --now: this message goes ahead of any still waiting, as `inbox now` does.
+      if (sendNow)
+        await moveInbox(repo, task, r.num, "first", { ...opts, from });
       if (firstMate && fingerprint !== null) {
         await writeLastNudge(
           repo,
@@ -1200,6 +1306,7 @@ export async function runInboxCommand(
         core,
         platform,
         from,
+        sendNow,
       );
       o.out(`sent ${formatNumber(r.num)}; ${told}`);
       return 0;
