@@ -288,7 +288,7 @@ const forkDeps = (classes: ShipClass[]) => ({
   makeId: () => "cccccccc-0000-0000-0000-000000000000",
   dispatchDeps: {
     makeSession: () => NEW,
-    sitrep: async () => ({ skipped: "test", quiet: true }),
+    sitrep: async () => ({ starSector: null, skipped: "test", quiet: true }),
     ...noSleep,
   },
 });
