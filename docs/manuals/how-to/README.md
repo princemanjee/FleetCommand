@@ -221,7 +221,7 @@ Every class below is defined in `src/adapters.ts`:
 | Class name | Program | Default cheap model | Local oMLX (`--local`) | Concurrency limit | Notes |
 | --- | --- | --- | --- | --- | --- |
 | `claude-code` | `claude` | `haiku` | No | None | Supports StarFleet Command routing and MCP; auto-answers folder-trust prompts. |
-| `codex` | `codex` | `gpt-5.1-codex-mini` | No (refused) | None | Supports StarFleet Command routing and MCP. Never runs on oMLX. |
+| `codex` | `codex` | `gpt-6-luna` | No (refused) | None | Supports StarFleet Command routing and MCP. Never runs on oMLX. |
 | `antigravity` | `agy` | `gemini-3.8-flash-medium` | No | 5 live | Starts with `--dangerously-skip-permissions` and `-i <brief>`. |
 | `opencode` | `opencode` | `opencode/big-pickle` | Yes | 5 live | Runs `opencode run --auto <brief>` to completion (with `--standalone` on OpenCode 2.x). OpenCode 1.19 or 2.x. |
 | `perplexity` | `claude --chrome` | `haiku` | No | 5 live | Drives signed-in `perplexity.ai` in Chrome via Claude in Chrome. No API key. |
@@ -255,7 +255,7 @@ The adapter automatically answers Claude Code's folder-trust prompt and external
 2. For a hosted Codex worker:
 
    ```sh
-   fleetctl dispatch P1.SS1.SH1.T1 --class codex --model gpt-5.1-codex-mini
+   fleetctl dispatch P1.SS1.SH1.T1 --class codex --model gpt-6-luna
    ```
 
 3. Codex never runs on oMLX. The owner's provider routes are enforced by `fleetctl dispatch` and `fleetctl agent launch`: `--class codex` with any local flag (`--local`, `--local-server`, `--local-model`, ...) is refused with a `provider_route` error before anything is made. Use OpenCode for oMLX (below).
