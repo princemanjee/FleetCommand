@@ -2528,6 +2528,8 @@ export async function loadProject(slug) {
     machines: arr(sd.machines),
     agents: agentList,
     planItems,
+    // Where each skill the plan names comes from on the spacedock's machine (task P20.SS4.SH1.T2).
+    skillSources: arr(S?.skillSources),
     sprints,
     spaceStations,
     ships,
