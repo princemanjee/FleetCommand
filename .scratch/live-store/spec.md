@@ -135,6 +135,208 @@ Elected under the answers (obvious, not asked): the window's writes still go thr
 - A window opened while the store is up shows live values within 1 s.
 - Measured with `scripts/measure-screens.ts` (extended to draw from the live connection) before and after, on all three machines.
 
+<!-- keys-and-values:start (printed by scripts/livestore-keys-table.ts; do not edit by hand) -->
+## Keys and values
+
+Decided by Task P26.SS2.SH1.T1. Every field each FleetView page shows, the key it is read from, and the ledger records, plan fields, files or watcher reads that set it. A key is `<machine>.<spacedock>.<id>` (`<m>.<sd>.<id>`); a machine-wide key has `_` for its spacedock. Machine and spacedock names become one token (letters, digits, `-`, `_`); ids keep their dots.
+
+The mapping is pure functions in `src/livestore-keys.ts` (record, plan or watcher pass in, key changes out), tested over real ledger samples in `test/fixtures/livestore/` by `test/livestore-keys.test.ts`. A record sent twice changes nothing. The page list is `src/livestore-pages.ts`; this section is printed from it by `bun scripts/livestore-keys-table.ts --write`, and the test fails when the two differ.
+
+Each value is meant to stay under 64.0 KB; the store's limit is 1024.0 KB per message.
+
+### Buckets and the largest value measured
+
+Measured 2026-12-19 by `bun scripts/livestore-measure.ts` over: this Mac's 13 spacedocks: 11256 ledger records (3.30 MB) and their plans and bugs; `fleetctl screen fleet --json` on the Mac: 10 fleets, 48 spacedock listings (with their bearings), each fleet's state with the whole fleet-wide sectors, supervisor and terminals (an upper bound); `fleetctl --fleet prince-desktop bug list --json`: 29 bugs; `fleetctl --fleet rog bug list --json`: 0 bugs.
+
+| Bucket | One key is | Key | Set by | Keys measured | Largest value | Its key |
+| --- | --- | --- | --- | ---: | ---: | --- |
+| `fleet` | a machine's state: version, reachable, watcher, stats, sectors, feed lag, budgets | `<m>._.machine` | the watcher's pass (`machinePassChanges`) | 10 | 15.0 KB | `rog._.machine` |
+| `agents` | an agent: its Task, rank, class, model, last report, asleep, quota, live status; marked gone when torn down | `<m>.<sd>.<task id or agent name>` | `ship.*`, `berth.*`, `quota.*`, `agent.local_model`; the watcher's pass (`agentPassChanges`) | 419 | 1.4 KB | `mac.FleetCommand.P10.SS1.SH1.T165` |
+| `decisions` | a held plan item (its hold), an approval, the open questions of one sender, or a hold's suggested options | `<m>.<sd>.<hold id>`, `…approval-<record id>`, `…asks-<sender>`, `…suggest.<hold id>` | the plan (`planChanges`), `approval.*`, `message.say`, the suggestion cache (`suggestionChanges`) | 685 | 5.2 KB | `mac.FleetCommand.P12.SS1.SH1.T2.D2` |
+| `tasks` | a plan item (every field but its hold), and the plan's own name and labels | `<m>.<sd>.<item id>`, `<m>.<sd>.plan` | the plan (`planChanges`) | 3417 | 8.9 KB | `mac.GambitFighters.P14.SS4.SH1.T1` |
+| `spacedocks` | a spacedock's listing (name, path, plan write time, berths, ships, unsynced answers), its dock (landing queue, routes, supervisor) and its activity (records per day, 31 days) | `<m>.<sd>.listing`, `<m>.<sd>.dock`, `<m>.<sd>.activity` | `land.*`, `route.*`, `supervisor.*`, `guard.refused`, `vice.ready`, `ship.merge*`, every record (activity); the watcher's pass (`dockPassChanges`) | 71 | 10.1 KB | `mac.FleetCommand.listing` |
+| `spend` | one day's usage of a spacedock (totals by Task, model, class), a workflow run, or a day's session-log usage of a machine | `<m>.<sd>.day.<YYYY-MM-DD>`, `<m>.<sd>.workflow.<run id>`, `<m>._.sessions.<YYYY-MM-DD>` | `usage.tokens`, `workflow.*`; session logs (`sessionUsageChanges`) | 2 | 2.1 KB | `mac.FleetCommand.day.2026-12-19` |
+| `bugs` | a bug as recorded (its state is read from its fix Task) | `<m>.<sd>.<bug id>` | `.fleet/ledger/bugs.json` (`bugChanges`) | 29 | 1.3 KB | `prince-desktop.FleetCommand.B27` |
+| `assimilations` | an assimilation as `assimilation list --json` gives it | `<m>.<project>.<assimilation id>` | the watcher's pass (`assimilationChanges`) | not measured | not measured |  |
+| `log` | a Ship's Log line (a capped stream, not a bucket; subject `log.<m>.<sd>.<record id>`) | `log.<m>.<sd>.<record id>` | `message.*`, `ship.report`, `supervisor.*`, `inbox.*`, `approval.*`, `vice.finding` | 2214 | 677 B | `cc8117cb-250e-4d18-83cb-128c877c9f63` |
+
+- No value reached the 64 KB limit.
+- No assimilation exists on the Mac or the PC yet (`assimilation list --json` answered `[]` on both): one `assimilations` value is one `Assimilation` record of `src/assimilations.ts` (names, states and a report path; the report itself stays in its file), a few hundred bytes.
+- `agents` values here come from records only; the watcher's live status adds under 200 bytes to each.
+- The PC's FleetCommand ledger (2.93 MB, the largest) was not replayed here: run this script there to measure it. Spend and activity values are per day and do not grow with the ledger; `agents` grows by one key per Task, not in size.
+
+### Record kinds
+
+Every kind found in the Mac's ledgers. Every record also counts in its spacedock's activity.
+
+| Record kind | Buckets |
+| --- | --- |
+| `agent.local_model` | `agents` |
+| `approval.ask` | `decisions`, `log` |
+| `approval.decide` | `decisions`, `log` |
+| `berth.autocommit` | `agents` |
+| `berth.push` | `agents` |
+| `guard.refused` | `spacedocks` |
+| `inbox.accepted` | `log` |
+| `inbox.completed` | `log` |
+| `inbox.delivered` | `log` |
+| `inbox.moved` | `log` |
+| `land.cancelled` | `spacedocks` |
+| `land.catchup` | `spacedocks` |
+| `land.landed` | `spacedocks` |
+| `land.queued` | `spacedocks` |
+| `land.step` | `spacedocks` |
+| `land.stuck` | `spacedocks` |
+| `message.ack` | `log` |
+| `message.say` | `decisions`, `log` |
+| `quota.held` | `agents` |
+| `quota.resumed` | `agents` |
+| `route.reachable` | `spacedocks` |
+| `route.unreachable` | `spacedocks` |
+| `ship.dispatch` | `agents` |
+| `ship.dispatch_failed` | `agents` |
+| `ship.merge` | `agents`, `spacedocks` |
+| `ship.merge-refused` | `spacedocks` |
+| `ship.report` | `agents`, `log` |
+| `ship.resume` | `agents` |
+| `ship.session` | `agents` |
+| `ship.sleep` | `agents` |
+| `ship.teardown` | `agents` |
+| `ship.wake` | `agents` |
+| `supervisor.gave_up` | `spacedocks`, `log` |
+| `supervisor.nudge` | `spacedocks`, `log` |
+| `supervisor.restart` | `spacedocks`, `log` |
+| `supervisor.retried` | `spacedocks`, `log` |
+| `supervisor.stuck` | `spacedocks`, `log` |
+| `usage.tokens` | `spend` |
+| `vice.finding` | `log` |
+| `vice.ready` | `spacedocks` |
+| `workflow.call` | `spend` |
+| `workflow.run` | `spend` |
+
+Plan fields (`plan:<field>`) come from `.fleet/ledger/plan.json`, put by `planChanges` when the plan is written. `watcher:<what>` is read by the watcher each pass, as it is today.
+
+### Page by page
+
+#### Decisions
+
+| Field | Screen check | Bucket | Key | Set by | Read in |
+| --- | --- | --- | --- | --- | --- |
+| Decisions waiting (count, header, sidebar badge and tooltip) | waiting, header, pageRows, sidebarBadge, sidebarTooltip | `decisions` | `<m>.<sd>.<hold id> and <m>.<sd>.approval-<record id>` | `plan:hold.state`, `plan:status`, `approval.ask`, `approval.decide` | decisions.js decisionsWaiting, decisionsHeader; sidebar.js |
+| An open decision's row: question, options, recommendation, reasons, origin, priority | rows | `decisions` | `<m>.<sd>.<hold id>` | `plan:hold.prompt`, `plan:hold.options`, `plan:hold.reasons`, `plan:hold.origin`, `plan:title`, `plan:priority` | decisions.js build, bearingsToRaw |
+| An answered or deferred decision (left the list, with its reason) | closed | `decisions` | `<m>.<sd>.<hold id>` | `plan:hold.state`, `plan:hold.answer`, `plan:hold.deferred` | decisions.js build |
+| A blocked Task with no decision (a row to unblock) | rows | `tasks` | `<m>.<sd>.<task id>` | `plan:status`, `plan:blocked_reason`, `plan:title` | decisions.js build (g.plan) |
+| A Task waiting for review (a row to accept) | rows | `tasks` | `<m>.<sd>.<task id>` | `plan:status`, `plan:title`, `plan:accepted` | decisions.js build (g.review) |
+| An approval asked of the owner | rows | `decisions` | `<m>.<sd>.approval-<record id>` | `approval.ask`, `approval.decide` | decisions.js, counts.js answeredLater |
+| The project and machine each group is under | projects | `spacedocks` | `<m>.<sd>.listing` | `watcher:spacedock list` | decisions.js loadDecisions (listProjects) |
+| Answers not yet on origin (the red banner) |  | `spacedocks` | `<m>.<sd>.listing` | `watcher:bearings unsynced` | decisions.js unsyncedRows |
+| Suggested options for a decision with fewer than two |  | `decisions` | `<m>.<sd>.suggest.<hold id>` | `file:decision-suggestions.json` | decisions.js ensureSuggestions |
+| Grilling questions of an assimilation |  | `assimilations` | `<m>.<project>.<assimilation id>` | `watcher:assimilation list` | assimilationsview.js loadGrilling |
+
+#### Dashboard
+
+| Field | Screen check | Bucket | Key | Set by | Read in |
+| --- | --- | --- | --- | --- | --- |
+| Needs you: approvals and questions to the owner | needsYou | `decisions` | `<m>.<sd>.approval-<record id> and <m>.<sd>.asks-<sender>` | `approval.ask`, `approval.decide`, `message.say` | dashboard.js dashboardRows (mail), counts.js needsYouItems |
+| Needs you: blocked and review Tasks | needsYou | `tasks` | `<m>.<sd>.<task id>` | `plan:status`, `plan:title` | dashboard.js dashboardRows (mail kind task) |
+| Needs you: an agent waiting in its terminal | rows | `agents` | `<m>.<sd>.<task id or agent name>` | `watcher:agent terminals` | dashboard.js dashboardRows (live.status blocked) |
+| Working: each working agent, what it is doing, its Task and since when | working | `agents` | `<m>.<sd>.<task id or agent name>` | `watcher:agent terminals`, `ship.dispatch`, `ship.report`, `plan:started`, `plan:title` | dashboard.js dashboardRows (working) |
+| Ready: Tasks whose dependencies are done | ready | `tasks` | `<m>.<sd>.<task id>` | `plan:status`, `plan:after`, `plan:priority` | dashboard.js dashboardRows (ready) |
+| Done in the last 7 days | done7Days | `tasks` | `<m>.<sd>.<task id>` | `plan:status`, `plan:completed` | dashboard.js dashboardRows (done) |
+| Decisions tile | decisionsTile | `decisions` | `<m>.<sd>.<hold id> and <m>.<sd>.approval-<record id>` | `plan:hold.state`, `approval.ask`, `approval.decide` | decisions.js decisionsWaiting |
+| Waiting to land (count, longest wait, one line each) |  | `spacedocks` | `<m>.<sd>.dock` | `land.queued`, `land.step`, `land.stuck`, `land.catchup`, `land.landed`, `land.cancelled`, `ship.merge` | dashboard.js landingSummary |
+| Activity chart (records per day, 30 days) |  | `spacedocks` | `<m>.<sd>.activity` | `ship.report`, `ship.dispatch`, `usage.tokens`, `land.step`, `message.say` | dashboard.js (screen events, older records cut down) |
+| Usage and spend tiles |  | `spend` | `<m>.<sd>.day.<YYYY-MM-DD>` | `usage.tokens` | dashboard.js refreshUsage, spendview.js ensureSpend |
+| Machines strip (online, version) |  | `fleet` | `<m>._.machine` | `watcher:machine state` | dashboard.js (loadMachines) |
+| Project name and machine of every row | projects | `spacedocks` | `<m>.<sd>.listing` | `watcher:spacedock list` | dashboard.js load |
+
+#### Tasks
+
+| Field | Screen check | Bucket | Key | Set by | Read in |
+| --- | --- | --- | --- | --- | --- |
+| Projects (one per repo, with the machine holding it) | repos | `spacedocks` | `<m>.<sd>.listing` | `watcher:spacedock list`, `watcher:plan home` | tasksmodel.js tasksPage (repos) |
+| A project that could not be read | reposUnread | `spacedocks` | `<m>.<sd>.listing` | `watcher:plan read error` | tasksmodel.js (repo.error) |
+| Each Task: id, title, status, priority, machine, level | tasks | `tasks` | `<m>.<sd>.<task id>` | `plan:id`, `plan:title`, `plan:status`, `plan:priority`, `plan:machine`, `plan:level`, `plan:parent` | tasksmodel.js tasksPage (tasks) |
+| The plan's name and labels |  | `tasks` | `<m>.<sd>.plan` | `plan:title`, `plan:labels` | tasksview.js |
+| Agents on each Task (class, model, state) | agents | `agents` | `<m>.<sd>.<task id or agent name>` | `ship.dispatch`, `ship.session`, `ship.report`, `agent.local_model`, `watcher:agent terminals` | tasksmodel.js tasksPage (agents) |
+
+#### Machines
+
+| Field | Screen check | Bucket | Key | Set by | Read in |
+| --- | --- | --- | --- | --- | --- |
+| Machines (count) and each machine's name | machines | `fleet` | `<m>._.machine` | `watcher:machine state` | vmview.js machinesOverview |
+| Each machine's CPU, memory, disk, online or offline | rows | `fleet` | `<m>._.machine` | `watcher:machine stats` | vmview.js machinesOverview (heat grid) |
+| Each machine's version, watcher and feed lag |  | `fleet` | `<m>._.machine` | `watcher:machine state`, `watcher:feed position` | vmview.js, lib.js liveSync |
+| Agents running on each machine |  | `agents` | `<m>.<sd>.<task id or agent name>` | `watcher:agent terminals` | vmview.js (agents) |
+
+#### Map
+
+| Field | Screen check | Bucket | Key | Set by | Read in |
+| --- | --- | --- | --- | --- | --- |
+| Each ship: state, zone, current Task, tool, machine | text | `agents` | `<m>.<sd>.<task id or agent name>` | `ship.dispatch`, `ship.report`, `ship.sleep`, `ship.wake`, `ship.resume`, `ship.teardown`, `quota.held`, `quota.resumed`, `watcher:agent terminals` | mapview.js mapShipFacts, factsOf (shipState) |
+| A ship's Task title, status and hold | text | `tasks` | `<m>.<sd>.<task id>` | `plan:title`, `plan:status`, `plan:hold.state`, `plan:machine` | mapview.js factsOf (currentTask, workerTasksOf) |
+| Past ships (torn down in the last days) | text | `agents` | `<m>.<sd>.<task id or agent name>` | `ship.teardown` | mapview.js mapShipFacts (past), lib.js pastShipsDays |
+| Blocked objects and who holds them | text | `tasks` | `<m>.<sd>.<task id>` | `plan:status`, `plan:hold.state`, `plan:blocked_reason` | mapview.js blockedObjects |
+| Assimilation sector (REA, the Borg) | text | `assimilations` | `<m>.<project>.<assimilation id>` | `watcher:assimilation list` | mapview.js reaSector, borgSector |
+| Sync strip (each machine's last read) | text | `fleet` | `<m>._.machine` | `watcher:feed position` | mapview.js syncStrip |
+
+#### Spacedocks
+
+| Field | Screen check | Bucket | Key | Set by | Read in |
+| --- | --- | --- | --- | --- | --- |
+| Each project: name, machine, path | text | `spacedocks` | `<m>.<sd>.listing` | `watcher:spacedock list` | projectsview.js dockOf |
+| Commanders' reports (status) | text | `agents` | `<m>.<sd>.<task id or agent name>` | `ship.report`, `ship.dispatch` | projectsview.js dockOf (fleetctl status) |
+| Plan progress bars (items by status and level) | text | `tasks` | `<m>.<sd>.<task id>` | `plan:status`, `plan:level`, `plan:parent`, `plan:accepted` | projectsmodel.js projectRows |
+| Decisions per project | text | `decisions` | `<m>.<sd>.<hold id>` | `plan:hold.state` | projectsview.js holdsFor |
+| Isolated copies (berth state per Task) | text | `spacedocks` | `<m>.<sd>.listing` | `watcher:berth list` | projectsview.js dockOf (berths) |
+| Live agents per project | text | `agents` | `<m>.<sd>.<task id or agent name>` | `watcher:agent terminals` | projectsview.js liveOn |
+| When the plan was last written | text | `spacedocks` | `<m>.<sd>.listing` | `watcher:plan write time` | projectsview.js dockOf (planAt) |
+
+#### Ship's Log
+
+| Field | Screen check | Bucket | Key | Set by | Read in |
+| --- | --- | --- | --- | --- | --- |
+| Each line: time, from, kind, to, state, words, spacedock | logLines | `log` | `log.<m>.<sd>.<record id>` | `message.say`, `message.ack`, `ship.report`, `supervisor.nudge`, `supervisor.retried`, `supervisor.stuck`, `supervisor.gave_up`, `supervisor.restart`, `inbox.delivered`, `inbox.accepted`, `inbox.completed`, `inbox.moved`, `approval.ask`, `approval.decide`, `vice.finding` | shipslog.js conversation, readFleetLogs |
+| Waiting on the owner (count) |  | `decisions` | `<m>.<sd>.asks-<sender> and <m>.<sd>.approval-<record id>` | `message.say`, `approval.ask`, `approval.decide` | shipslog.js waitingOnOwner |
+| Spacedocks to pick and reply to | text | `spacedocks` | `<m>.<sd>.listing` | `watcher:spacedock list` | shipslog.js readLog (listProjects) |
+
+#### Topology
+
+| Field | Screen check | Bucket | Key | Set by | Read in |
+| --- | --- | --- | --- | --- | --- |
+| Each fleet, reachable or not, and its Sectors | text | `fleet` | `<m>._.machine` | `watcher:machine state`, `watcher:sectors` | topologyview.js topologyRows |
+| Each spacedock's launched Ships and their verification marks | text | `spacedocks` | `<m>.<sd>.listing` | `watcher:ship list` | topologyview.js shipVerification |
+| Each agent's rank and state (First Mate, Captains, Commanders, Fighters) | text | `agents` | `<m>.<sd>.<task id or agent name>` | `ship.dispatch`, `ship.report`, `watcher:agent terminals` | topologyview.js topologyRows |
+| Landing routes per Sector | text | `spacedocks` | `<m>.<sd>.dock` | `route.reachable`, `route.unreachable` | topologyview.js (reachable) |
+
+#### Bugs
+
+| Field | Screen check | Bucket | Key | Set by | Read in |
+| --- | --- | --- | --- | --- | --- |
+| Each bug: id, title, severity, created, its fix Task | text | `bugs` | `<m>.<sd>.<bug id>` | `file:bugs.json` | bugsview.js loadBugs (bug list) |
+| A bug's state (open, fixing, closed) and when it closed | text | `tasks` | `<m>.<sd>.<task id>` | `plan:status`, `plan:completed` | src/bugs.ts BugView (from its Task) |
+| A machine that could not be read | text | `fleet` | `<m>._.machine` | `watcher:machine state` | bugsview.js (reachable) |
+
+#### Assimilations
+
+| Field | Screen check | Bucket | Key | Set by | Read in |
+| --- | --- | --- | --- | --- | --- |
+| Each assimilation: title, program, feature, machine, status, stage, report | text | `assimilations` | `<m>.<project>.<assimilation id>` | `watcher:assimilation list`, `plan:status` | assimilationsview.js loadAssimilations |
+| Fleets that could not be read | text | `fleet` | `<m>._.machine` | `watcher:machine state` | assimilationsview.js (unreachable) |
+
+#### Spend
+
+| Field | Screen check | Bucket | Key | Set by | Read in |
+| --- | --- | --- | --- | --- | --- |
+| Today's spend: total, by spacedock, Ship, rank, Task and model | text | `spend` | `<m>.<sd>.day.<YYYY-MM-DD>` | `usage.tokens` | spendview.js (spend panel) |
+| Rank and Ship of each Task's spend | text | `agents` | `<m>.<sd>.<task id or agent name>` | `ship.dispatch` | src/spend-panel.ts |
+| History (one bar per day) | text | `spend` | `<m>.<sd>.day.<YYYY-MM-DD>` | `usage.tokens` | spendview.js (spend --period history) |
+| Claude Code and Codex usage from session logs | text | `spend` | `<m>._.sessions.<YYYY-MM-DD>` | `watcher:session logs` | spendview.js (usage), src/spend-panel.ts |
+| Workflow runs: name, status, budget, spent, calls | text | `spend` | `<m>.<sd>.workflow.<run id>` | `workflow.run`, `workflow.call` | src/spend-panel.ts workflowBuckets |
+| Each Ship's shield (budget) | text | `fleet` | `<m>._.machine` | `watcher:fleet settings` | src/spend-panel.ts |
+
+<!-- keys-and-values:end -->
+
 ## Testing Decisions
 
 - A good test drives the real code paths with a stand-in store: a temporary NATS server started by the test (no Docker in tests), real ledgers in temporary folders, and the window's live client talking to that server's WebSocket listener.

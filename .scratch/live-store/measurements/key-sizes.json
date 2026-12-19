@@ -1,0 +1,57 @@
+{
+ "measuredAt": "2026-12-19",
+ "sources": [
+  "this Mac's 13 spacedocks: 11256 ledger records (3.30 MB) and their plans and bugs",
+  "`fleetctl screen fleet --json` on the Mac: 10 fleets, 48 spacedock listings (with their bearings), each fleet's state with the whole fleet-wide sectors, supervisor and terminals (an upper bound)",
+  "`fleetctl --fleet prince-desktop bug list --json`: 29 bugs",
+  "`fleetctl --fleet rog bug list --json`: 0 bugs"
+ ],
+ "buckets": {
+  "spacedocks": {
+   "key": "mac.FleetCommand.listing",
+   "bytes": 10316,
+   "count": 71
+  },
+  "tasks": {
+   "key": "mac.GambitFighters.P14.SS4.SH1.T1",
+   "bytes": 9122,
+   "count": 3417
+  },
+  "decisions": {
+   "key": "mac.FleetCommand.P12.SS1.SH1.T2.D2",
+   "bytes": 5374,
+   "count": 685
+  },
+  "agents": {
+   "key": "mac.FleetCommand.P10.SS1.SH1.T165",
+   "bytes": 1482,
+   "count": 419
+  },
+  "spend": {
+   "key": "mac.FleetCommand.day.2026-12-19",
+   "bytes": 2142,
+   "count": 2
+  },
+  "fleet": {
+   "key": "rog._.machine",
+   "bytes": 15339,
+   "count": 10
+  },
+  "bugs": {
+   "key": "prince-desktop.FleetCommand.B27",
+   "bytes": 1332,
+   "count": 29
+  },
+  "log": {
+   "key": "cc8117cb-250e-4d18-83cb-128c877c9f63",
+   "bytes": 677,
+   "count": 2214
+  }
+ },
+ "notes": [
+  "No value reached the 64 KB limit.",
+  "No assimilation exists on the Mac or the PC yet (`assimilation list --json` answered `[]` on both): one `assimilations` value is one `Assimilation` record of `src/assimilations.ts` (names, states and a report path; the report itself stays in its file), a few hundred bytes.",
+  "`agents` values here come from records only; the watcher's live status adds under 200 bytes to each.",
+  "The PC's FleetCommand ledger (2.93 MB, the largest) was not replayed here: run this script there to measure it. Spend and activity values are per day and do not grow with the ledger; `agents` grows by one key per Task, not in size."
+ ]
+}

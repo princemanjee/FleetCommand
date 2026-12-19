@@ -36,18 +36,27 @@ const TEXT = new Set([
   "report",
   "where",
   "label",
+  "chosen",
+  "option",
 ]);
 const PATHISH = /^(\/Users\/|\/home\/|[A-Za-z]:[\\/]|\/private\/|\/tmp\/|~\/)/;
 // A path anywhere inside a longer string (a "where" or a message): the whole string goes.
-const HAS_PATH = /(\/Users\/|\/home\/|[A-Za-z]:\\|\/private\/|Application Support)/;
+const HAS_PATH =
+  /(\/Users\/|\/home\/|[A-Za-z]:\\|\/private\/|Application Support)/;
 
 export function scrub(x: unknown, key = ""): unknown {
   if (TEXT.has(key) && x !== null && x !== undefined)
-    return typeof x === "string" ? "<text>" : Array.isArray(x) ? x.map(() => "<text>") : "<text>";
+    return typeof x === "string"
+      ? "<text>"
+      : Array.isArray(x)
+        ? x.map(() => "<text>")
+        : "<text>";
   if (key === "files" && Array.isArray(x)) return x.map(() => "<file>");
   // A machine's host name names its owner's computer.
-  if ((key === "machine" || key === "host") && typeof x === "string") return "<machine>";
-  if (typeof x === "string") return PATHISH.test(x) ? "<path>" : HAS_PATH.test(x) ? "<text>" : x;
+  if ((key === "machine" || key === "host") && typeof x === "string")
+    return "<machine>";
+  if (typeof x === "string")
+    return PATHISH.test(x) ? "<path>" : HAS_PATH.test(x) ? "<text>" : x;
   if (Array.isArray(x)) return x.map((v) => scrub(v));
   if (x && typeof x === "object") {
     const o: Record<string, unknown> = {};
@@ -73,7 +82,9 @@ const taskOf = (r: Rec): string | undefined => {
 };
 
 export function pickRecords(records: Rec[], tasks: number): Rec[] {
-  const dispatched = records.filter((r) => r.kind === "ship.dispatch").map(taskOf);
+  const dispatched = records
+    .filter((r) => r.kind === "ship.dispatch")
+    .map(taskOf);
   const chosen = new Set(dispatched.filter(Boolean).slice(-tasks) as string[]);
   const perKind = new Map<string, number>();
   const keep = records.map((r, i) => {
@@ -96,7 +107,12 @@ export function pickPlan(plan: { items?: Item[] }, tasks: Set<string>): Item[] {
   const byId = new Map(items.map((it) => [it.id, it]));
   const want = new Set<string>();
   const withParents = (id: string) => {
-    for (let at: string | null | undefined = id; at && !want.has(at); at = byId.get(at)?.parent) want.add(at);
+    for (
+      let at: string | null | undefined = id;
+      at && !want.has(at);
+      at = byId.get(at)?.parent
+    )
+      want.add(at);
   };
   for (const t of tasks) if (byId.has(t)) withParents(t);
   for (const it of items.filter((x) => x.hold).slice(-5)) withParents(it.id);
@@ -112,13 +128,17 @@ export function pickPlan(plan: { items?: Item[] }, tasks: Set<string>): Item[] {
 if (import.meta.main) {
   const [root, name, ...rest] = process.argv.slice(2);
   if (!root || !name) {
-    console.error("Usage: bun scripts/livestore-fixtures.ts <spacedock root> <fixture name> [--tasks <n>]");
+    console.error(
+      "Usage: bun scripts/livestore-fixtures.ts <spacedock root> <fixture name> [--tasks <n>]",
+    );
     process.exit(2);
   }
   const n = rest[0] === "--tasks" ? Number(rest[1]) : 6;
   const ledger = join(root, ".fleet", "ledger");
   const records: Rec[] = [];
-  for (const line of readFileSync(join(ledger, "events.jsonl"), "utf8").split("\n")) {
+  for (const line of readFileSync(join(ledger, "events.jsonl"), "utf8").split(
+    "\n",
+  )) {
     if (!line.trim()) continue;
     try {
       records.push(JSON.parse(line));
@@ -136,7 +156,16 @@ if (import.meta.main) {
   const items = pickPlan(plan, tasks);
   writeFileSync(
     join(out, `${name}.plan.json`),
-    `${JSON.stringify({ title: "<text>", project: name, labels: scrub(plan.labels ?? []), items: scrub(items) }, null, 1)}\n`,
+    `${JSON.stringify({ title: "<text>", project: name, labels: scrub(plan.labels ?? []), items: scrub(items) }, null, 2)}\n`,
   );
-  console.log(`${name}: ${picked.length} of ${records.length} records, ${items.length} of ${(plan.items ?? []).length} plan items`);
+  // Laid out as the repository's formatter lays out JSON, so `bun run format:check` passes.
+  Bun.spawnSync(
+    ["bunx", "biome", "format", "--write", join(out, `${name}.plan.json`)],
+    {
+      cwd: join(import.meta.dir, ".."),
+    },
+  );
+  console.log(
+    `${name}: ${picked.length} of ${records.length} records, ${items.length} of ${(plan.items ?? []).length} plan items`,
+  );
 }
