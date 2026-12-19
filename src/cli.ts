@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 import { runAcpHost } from "./acp-host.ts";
 import { runAdmiralCommand } from "./admiral-cli.ts";
 import { runAgentCommand } from "./agent-cli.ts";
+import { runKitCommand } from "./agent-kits.ts";
 import { runTemplateCommand } from "./agent-templates.ts";
 import { runLintCommand } from "./agents-lint.ts";
 import { runApprovalCommand } from "./approvals.ts";
@@ -592,6 +593,8 @@ export function main(
     return runProjectCommand(args.slice(1), { out, err });
   if (args[0] === "source")
     return runSourceCommand(args.slice(1), { out, err });
+  if (args[0] === "agent" && args[1] === "kit")
+    return runKitCommand(args.slice(2), { out, err });
   if (args[0] === "agent" && args[1] === "template")
     return runTemplateCommand(args.slice(2), { out, err });
   if (
