@@ -266,6 +266,12 @@ export interface FleetSettings {
    * to sleep (task P16.SS2.SH1.T1; src/idle-sleep.ts). Unset: 30. 0 turns sleep off.
    */
   sleep_after_minutes?: number;
+  /**
+   * Minutes a Commander may stay idle with uncommitted work before the watcher commits it as
+   * "WIP: <task> autocommit" on its Task branch and pushes it (task P22.SS3.SH1.T1; src/berth-push.ts).
+   * Unset: 30. 0 turns autocommit off and leaves the nudge as the only response.
+   */
+  autocommit_after_minutes?: number;
 }
 
 export function defaultFleetSettings(
@@ -418,6 +424,11 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       Number.isFinite(parsed.sleep_after_minutes) &&
       parsed.sleep_after_minutes >= 0
         ? { sleep_after_minutes: parsed.sleep_after_minutes }
+        : {}),
+      ...(typeof parsed.autocommit_after_minutes === "number" &&
+      Number.isFinite(parsed.autocommit_after_minutes) &&
+      parsed.autocommit_after_minutes >= 0
+        ? { autocommit_after_minutes: parsed.autocommit_after_minutes }
         : {}),
     };
   } catch {
