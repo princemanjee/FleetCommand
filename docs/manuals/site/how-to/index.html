@@ -235,7 +235,7 @@ fleetctl chain P1.SS1.SH1.T1
 </thead>
 <tbody>
 <tr><td><code>claude-code</code></td><td><code>claude</code></td><td><code>haiku</code></td><td>No</td><td>None</td><td>Supports StarFleet Command routing and MCP; auto-answers folder-trust prompts.</td></tr>
-<tr><td><code>codex</code></td><td><code>codex</code></td><td><code>gpt-5.1-codex-mini</code></td><td>No (refused)</td><td>None</td><td>Supports StarFleet Command routing and MCP. Never runs on oMLX.</td></tr>
+<tr><td><code>codex</code></td><td><code>codex</code></td><td><code>gpt-6-luna</code></td><td>No (refused)</td><td>None</td><td>Supports StarFleet Command routing and MCP. Never runs on oMLX.</td></tr>
 <tr><td><code>antigravity</code></td><td><code>agy</code></td><td><code>gemini-3.8-flash-medium</code></td><td>No</td><td>5 live</td><td>Starts with <code>--dangerously-skip-permissions</code> and <code>-i &lt;brief&gt;</code>.</td></tr>
 <tr><td><code>opencode</code></td><td><code>opencode</code></td><td><code>opencode/big-pickle</code></td><td>Yes</td><td>5 live</td><td>Runs <code>opencode run --auto &lt;brief&gt;</code> to completion (with <code>--standalone</code> on OpenCode 2.x). OpenCode 1.19 or 2.x.</td></tr>
 <tr><td><code>perplexity</code></td><td><code>claude --chrome</code></td><td><code>haiku</code></td><td>No</td><td>5 live</td><td>Drives signed-in <code>perplexity.ai</code> in Chrome via Claude in Chrome. No API key.</td></tr>
@@ -272,7 +272,7 @@ fleetctl dispatch P1.SS1.SH1.T2 --class claude-code --kind scout --model haiku
 </li>
 <li>
 <p>For a hosted Codex worker:</p>
-<pre><code class="language-sh">fleetctl dispatch P1.SS1.SH1.T1 --class codex --model gpt-5.1-codex-mini
+<pre><code class="language-sh">fleetctl dispatch P1.SS1.SH1.T1 --class codex --model gpt-6-luna
 </code></pre>
 </li>
 <li>
@@ -1182,7 +1182,7 @@ fleetctl waste show &lt;id&gt;
 </div>
 </main>
 </div>
-<footer>FleetCommand 0.10.3 · <a href="../../../../index.html">FleetCommand home</a> · <a href="../../../index.html">Docs library</a> · <a href="../../../../about.html">About</a></footer>
+<footer>FleetCommand 0.10.2 · <a href="../../../../index.html">FleetCommand home</a> · <a href="../../../index.html">Docs library</a> · <a href="../../../../about.html">About</a></footer>
 <script src="../search-index.js"></script>
 <script src="../assets/mermaid.min.js"></script>
 <script src="../assets/site.js"></script>
