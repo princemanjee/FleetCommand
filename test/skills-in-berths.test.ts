@@ -2,6 +2,7 @@
 // library into the Berth's skills folder at dispatch, and checked by `fleetctl lint skills`.
 import {
   afterAll,
+  afterEach,
   beforeEach,
   describe,
   expect,
@@ -52,7 +53,19 @@ import { lintSkillText } from "../src/skills-lint.ts";
 setDefaultTimeout(60_000);
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-berth-skills-")));
-afterAll(() => rmSync(base, { recursive: true, force: true }));
+// The tests below set FLEET_HOME and FLEET_SKILLS_DIR on the process; put them back so a test file run
+// after this one in the same process does not see this file's deleted folders.
+const SAVED_ENV = {
+  FLEET_HOME: process.env.FLEET_HOME,
+  FLEET_SKILLS_DIR: process.env.FLEET_SKILLS_DIR,
+};
+afterAll(() => {
+  for (const [k, v] of Object.entries(SAVED_ENV)) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  rmSync(base, { recursive: true, force: true });
+});
 
 const PLAN = JSON.parse(
   readFileSync(join(import.meta.dir, "fixtures", "plan-sample.json"), "utf8"),
@@ -729,6 +742,33 @@ describe("dispatch copies skills into the Berth", () => {
 });
 
 describe("fleetctl lint skills checks named skills", () => {
+  // The built-in agent templates name plugin skills (builder: mattpocock-skills:tdd); `lint skills` looks
+  // them up under the home folder's plugin cache. A fixture home holds one, so these tests do not depend
+  // on which plugins this machine has, and the real home is put back after each test.
+  const HOME_VARS = ["HOME", "USERPROFILE"] as const;
+  let savedHome: Array<string | undefined> = [];
+  beforeEach(() => {
+    const fixture = join(base, `plugin-home-${seq++}`);
+    const skill = join(
+      fixture,
+      ".claude/plugins/cache/market/mattpocock-skills/1.0.0/skills/tdd",
+    );
+    mkdirSync(skill, { recursive: true });
+    writeFileSync(
+      join(skill, "SKILL.md"),
+      "---\nname: tdd\ndescription: fixture\n---\nbody\n",
+    );
+    savedHome = HOME_VARS.map((k) => process.env[k]);
+    for (const k of HOME_VARS) process.env[k] = fixture;
+  });
+  afterEach(() => {
+    HOME_VARS.forEach((k, i) => {
+      const was = savedHome[i];
+      if (was === undefined) delete process.env[k];
+      else process.env[k] = was;
+    });
+  });
+
   test("passes when every skill named on Tasks and agent cards exists and is valid", async () => {
     const repo = await freshRepo(fleetHome);
     const lib = join(base, `lib-${seq++}`);
