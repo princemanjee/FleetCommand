@@ -14,7 +14,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { acpStoreDir, SHIP_CLASSES, type ShipClass } from "./adapters.ts";
+import { acpStoreDir, type ShipClass, shipClassNamed } from "./adapters.ts";
 import { thisSector } from "./fleet-home.ts";
 import type { LedgerRecord } from "./ledger.ts";
 import { readAcpRecord, SESSION_EVENT } from "./native-session.ts";
@@ -256,7 +256,7 @@ export function preflightSession(
       id,
       `recorded on ${rec.sector}, and this is ${here}`,
     );
-  const cls = (deps.classes ?? SHIP_CLASSES).find((c) => c.name === name);
+  const cls = shipClassNamed(name, deps.classes);
   if (cls?.resume === undefined)
     return none(
       "unavailable",

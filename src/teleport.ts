@@ -41,10 +41,9 @@ import {
   agentState,
   closeAgent,
   probeProgram,
-  SHIP_CLASSES,
   type ShipClass,
+  shipClassNamed,
 } from "./adapters.ts";
-import { pushBranches, type PushResult } from "./berth-push.ts";
 import {
   BERTH_BRANCH_PREFIX,
   BERTH_PREFIX,
@@ -54,6 +53,7 @@ import {
   listBerths,
   returnBerth,
 } from "./berth.ts";
+import { type PushResult, pushBranches } from "./berth-push.ts";
 import { checkDiskGuard, type DiskSpaceReader } from "./disk-guard.ts";
 import { DISPATCH_EVENT, LABEL_SPACEDOCK, LABEL_TASK } from "./dispatch.ts";
 import { listSpacedocks, thisSector } from "./fleet-home.ts";
@@ -76,12 +76,12 @@ import {
   type PreflightDeps,
   preflightSession,
 } from "./session-preflight.ts";
+import { taskHistory } from "./teardown.ts";
 import {
   type BerthMove,
   claudeProjectFolder,
   rewriteSessionText,
 } from "./teleport-paths.ts";
-import { taskHistory } from "./teardown.ts";
 
 export const TELEPORT_EVENT = "ship.teleport";
 
@@ -255,9 +255,7 @@ export function checkTarget(
       };
   }
 
-  const cls = (deps.classes ?? SHIP_CLASSES).find(
-    (c) => c.name === input.class,
-  );
+  const cls = shipClassNamed(input.class, deps.classes);
   if (cls === undefined)
     problems.push(`${sector}'s fleetctl has no Ship Class ${input.class}`);
   else if ((deps.probe ?? probeProgram)([cls.program, "--version"]) === null)
@@ -784,7 +782,7 @@ export async function teleportTask(
   const str = (v: unknown): string | undefined =>
     typeof v === "string" && v !== "" ? v : undefined;
   const className = str(d.class) ?? "claude-code";
-  const cls = (deps.classes ?? SHIP_CLASSES).find((c) => c.name === className);
+  const cls = shipClassNamed(className, deps.classes);
   if (cls === undefined)
     return refuse("class", `this build has no Ship Class ${className}`);
   const why = teleportClassRefusal(cls);

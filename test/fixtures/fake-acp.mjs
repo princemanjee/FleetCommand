@@ -16,6 +16,8 @@
 // prompt and an `assistant` line per answer. session/load of an id with no file is an error; of
 // one with a file, its messages come back as updates first. "what came before" is answered with
 // the last prompt before it, so a resumed conversation shows that it continues.
+
+import { randomUUID } from "node:crypto";
 import {
   appendFileSync,
   existsSync,
@@ -23,7 +25,6 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs";
-import { randomUUID } from "node:crypto";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
