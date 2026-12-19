@@ -42,6 +42,7 @@ import {
   type ResumeDeps,
   resumeLaunchArgs,
   resumeTask,
+  taskPreflight,
 } from "../src/resume.ts";
 import { runTeardownCommand } from "../src/teardown-cli.ts";
 
@@ -70,6 +71,8 @@ let n = 0;
 /** A commissioned repo with one task dispatched (as claude-code on haiku) into its isolated copy. */
 async function dispatchedRepo(
   cls = "claude-code",
+  /** Write the native session first, the way the real dispatch does: just before its record. */
+  sessionFirst = false,
 ): Promise<{ repo: string; berth: string }> {
   const repo = join(base, `repo${n++}`);
   mkdirSync(repo);
@@ -89,6 +92,7 @@ async function dispatchedRepo(
   await addItem(repo, { level: "sprint", id: "S1", parent: "F1", title: "S" });
   await addItem(repo, { level: "task", id: TASK, parent: "S1", title: "T" });
   const { berth } = getBerth(repo, TASK, { ship: "S1" });
+  if (sessionFirst) await withSession(repo, berth.path);
   await appendEvent(
     repo,
     {
@@ -491,6 +495,39 @@ describe("fleetctl resume", () => {
       ),
     ).rejects.toThrow("local model route");
     expect(f.runs).toHaveLength(0);
+  });
+});
+
+describe("a session recorded just before its dispatch record, as the real dispatch writes it", () => {
+  test("recover calls it ready and resume starts the program into it", async () => {
+    const { repo, berth } = await dispatchedRepo("claude-code", true);
+    const c = core(berth);
+    const rows = await cli("recover", ["--repo", repo, "--json"], c, {});
+    expect(rows.code).toBe(0);
+    const row = JSON.parse(rows.out.join("\n"))[0];
+    expect(row.session.status).toBe("ready");
+    expect(row.session.id).toBe(ID);
+    expect(taskPreflight(ledgerOf(repo), TASK, { home: base }).status).toBe(
+      "ready",
+    );
+    const f = fakeLaunch(c);
+    const r = await cli("resume", [TASK, "--repo", repo], c, {
+      launch: f.launch,
+    });
+    expect(r.code).toBe(0);
+    expect(f.runs[0]?.argv.slice(0, 3)).toEqual(["claude", "--resume", ID]);
+  });
+
+  test("a session written before an earlier dispatch is not taken for a later one that wrote none", async () => {
+    const { repo, berth } = await dispatchedRepo("claude-code", true);
+    await appendEvent(
+      repo,
+      { kind: DISPATCH_EVENT, data: { task: TASK, terminal: "t2", berth } },
+      LEDGER,
+    );
+    expect(taskPreflight(ledgerOf(repo), TASK, { home: base }).status).toBe(
+      "unavailable",
+    );
   });
 });
 

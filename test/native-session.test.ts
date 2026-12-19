@@ -56,12 +56,18 @@ describe("the resume entry of each class", () => {
   });
 });
 
-function rollout(dir: string, id: string, cwd: string, mtimeMs: number) {
+function rollout(
+  dir: string,
+  id: string,
+  cwd: string,
+  mtimeMs: number,
+  instructions = "",
+) {
   mkdirSync(dir, { recursive: true });
   const f = join(dir, `rollout-2026-12-18T11-00-00-${id}.jsonl`);
   writeFileSync(
     f,
-    `${JSON.stringify({ type: "session_meta", payload: { id, cwd } })}\n{"type":"x"}\n`,
+    `${JSON.stringify({ type: "session_meta", payload: { id, cwd, instructions } })}\n{"type":"x"}\n`,
   );
   utimesSync(f, mtimeMs / 1000, mtimeMs / 1000);
 }
@@ -80,6 +86,19 @@ describe("Codex rollout finder", () => {
     expect(
       findCodexRollout({ cwd: "/nope", since: 0, sessionsDir }),
     ).toBeNull();
+  });
+});
+
+describe("Codex rollout finder, long first line", () => {
+  test("a session_meta line longer than one read (Codex 0.172 puts its instructions there) is found", () => {
+    // On the Mac, 18 Dec 2026 (task P16.SS1.SH1.T4), the first line was 19,323 bytes and the
+    // finder read 16,384, so no Codex dispatch recorded its session.
+    const dir = join(base, "codex-long", "2026", "12", "18");
+    rollout(dir, "long-id", "/work/long", 5_000, "x".repeat(200_000));
+    const sessionsDir = join(base, "codex-long");
+    expect(findCodexRollout({ cwd: "/work/long", since: 0, sessionsDir })).toBe(
+      "long-id",
+    );
   });
 });
 
