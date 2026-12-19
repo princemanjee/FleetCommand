@@ -48,13 +48,13 @@ describe("parseBlockReason", () => {
       machine: "ROG",
       words: "it is offline",
     });
-    expect(parseBlockReason("owner dns-record: the owner adds the record")).toEqual(
-      {
-        kind: "owner",
-        key: "dns-record",
-        words: "the owner adds the record",
-      },
-    );
+    expect(
+      parseBlockReason("owner dns-record: the owner adds the record"),
+    ).toEqual({
+      kind: "owner",
+      key: "dns-record",
+      words: "the owner adds the record",
+    });
     expect(parseBlockReason("report gpu-wait")).toEqual({
       kind: "report",
       key: "gpu-wait",
@@ -186,9 +186,9 @@ describe("reasonGone", () => {
         c,
       ),
     ).toBeUndefined();
-    expect(
-      reasonGone(plan, t1, { kind: "machine", machine: "pc" }, c),
-    ).toMatch(/pc is connected/);
+    expect(reasonGone(plan, t1, { kind: "machine", machine: "pc" }, c)).toMatch(
+      /pc is connected/,
+    );
     expect(
       reasonGone(plan, t1, { kind: "machine", machine: "rog" }, c),
     ).toBeUndefined();
@@ -229,9 +229,9 @@ describe("impliedReason", () => {
       kind: "decision",
       id: "T1.D1",
     });
-    expect(impliedReason(planOf(blocked, task("T2")), blocked, checks())).toEqual(
-      { kind: "after", task: "T2" },
-    );
+    expect(
+      impliedReason(planOf(blocked, task("T2")), blocked, checks()),
+    ).toEqual({ kind: "after", task: "T2" });
     const deps = planOf(blocked, task("T2", { status: "done" }));
     expect(impliedReason(deps, blocked, checks())).toBeUndefined();
     expect(
@@ -322,7 +322,9 @@ describe("the Director pass reviews blocked Tasks", () => {
     );
     expect(notes.map((n) => n.data?.task)).toEqual([...CHECKED_BLOCKS]);
     expect(notes.every((n) => n.actor === "director")).toBe(true);
-    expect(String(notes[0]?.data?.why)).toMatch(/^unblocked: it waited on decision/);
+    expect(String(notes[0]?.data?.why)).toMatch(
+      /^unblocked: it waited on decision/,
+    );
   });
 
   test("a block with no reason is raised to the First Mate once", async () => {

@@ -40,7 +40,9 @@ export function parseBlockReason(text: string): BlockReason | undefined {
   const w = words === "" ? {} : { words };
   switch (kind) {
     case "decision":
-      return args.length === 1 ? { kind, id: args[0] as string, ...w } : undefined;
+      return args.length === 1
+        ? { kind, id: args[0] as string, ...w }
+        : undefined;
     case "after":
       return args.length === 1
         ? { kind, task: args[0] as string, ...w }
@@ -60,7 +62,9 @@ export function parseBlockReason(text: string): BlockReason | undefined {
         : undefined;
     case "owner":
     case "report":
-      return args.length === 1 ? { kind, key: args[0] as string, ...w } : undefined;
+      return args.length === 1
+        ? { kind, key: args[0] as string, ...w }
+        : undefined;
     default:
       return undefined;
   }
