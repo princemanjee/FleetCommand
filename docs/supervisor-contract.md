@@ -65,6 +65,7 @@ Resolve the spacedock (the commissioned repository) for every request on its own
 Put a Commander on a Task only with `fleetctl dispatch <task>`. It takes the berth, renders the brief, launches the Ship Class and sends the brief as the first message, and it undoes its own steps when one fails.
 
 - Choose the harness and model with `--class` and `--model`; otherwise the charter's defaults and routes apply. Never launch a class this build has no adapter for (`fleetctl agent launch` lists what exists), and never pick another route to get round a refusal: a missing program, a failed login or an unsupported class is a blocker to report.
+- The Director (the watcher's supervisor pass) also starts ready, unassigned Tasks itself, within the charter's `[director]` caps and spawn order, and notes each start as `started` in the supervisor log; `fleetctl director plan` shows what it would start next. A Task you want held back gets an assignee or a hold.
 - Choose `--kind scout` for a scout Task. Never put a Commander in the primary checkout: the berth under `.fleet/spacedock/` is the isolation, and a dispatch that cannot make one stops.
 - The brief comes from `fleetctl brief render --task <id>`, never typed by hand. Put the Fleet Admiral's ask and any boundary they set into the Task's description in the plan, in their own words, with no direct address; put your build constraints in the same description, and say what stays out of scope when the ask is narrow. A tidy-up or extra hardening the Fleet Admiral did not ask for is a follow-up Task, not extra scope.
 - A Ship whose shield is used up wakes you (decision D16): hold the Ship and tell the Fleet Admiral.
@@ -105,6 +106,7 @@ Note every check, nudge, retry, hand-off and skip on a Commander with `fleetctl 
 - `retried`: you restarted, re-dispatched or retried a stopped or failed Commander or landing (say why).
 - `left_for_owner`: you handed a decision, blocker or unsafe choice off to the Fleet Admiral instead of acting alone (say why it needs the Fleet Admiral).
 - `skipped`: you deliberately passed over a Commander or Task during a pass (say why, such as waiting on a dependency or healthy in flight).
+- `started`: you started a ready Task yourself (say where, on which route and why); the Director writes these too.
 
 ### Nudge limits
 

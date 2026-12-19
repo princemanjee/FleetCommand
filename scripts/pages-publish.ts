@@ -34,11 +34,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
-import { buildSite, mermaidPath } from "./docs-site.ts";
 import { writePublished } from "../src/docs-publish.ts";
+import { baseurlOf, checkBuiltSite } from "./check-built-site.ts";
 import { checkSiteLinks } from "./check-links.ts";
-import { checkPagesSite, MANUALS_SITE } from "./pages-site.ts";
+import { buildSite, mermaidPath } from "./docs-site.ts";
 import { defaultSources, writeNumbers } from "./fleet-numbers.ts";
+import { checkPagesSite, MANUALS_SITE } from "./pages-site.ts";
 
 // The manuals site is ignored by git (bug B25): branches never carry it, and the publish builds it
 // into its copy of HEAD.
@@ -277,6 +278,15 @@ export function main(argv: string[]): number {
   if (missing.length)
     throw new Error(
       `the built site lacks ${missing.join(", ")} at its root; build again without --no-build`,
+    );
+  // Nothing read the HTML Jekyll wrote until here: every link and asset in it must reach a built
+  // file, and no page may load from another site. Any problem stops the publish before it stages.
+  const builtProblems = checkBuiltSite(dirs.site, baseurlOf(repo));
+  for (const p of builtProblems) console.error(`PROBLEM: ${p}`);
+  log(`built-site link check: ${builtProblems.length} problem(s)`);
+  if (builtProblems.length)
+    throw new Error(
+      `the built site has ${builtProblems.length} problem(s); nothing was pushed`,
     );
   // The files are already built; GitHub Pages must serve them as they are, not run Jekyll again.
   writeFileSync(join(dirs.site, ".nojekyll"), "");

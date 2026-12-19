@@ -54,3 +54,36 @@ orders = [
   "Ask a held decision only once, and never restate it in a later report.",
   "Run up to 5 agents per provider at once.",
 ]
+
+# [director]: the Director starts ready Tasks itself within these caps (task P10.SS1.SH1.T165).
+# Without this table nothing is started. The first registered spacedock with a [director] sets the
+# caps and order for the whole fleet; each spacedock opts its own Tasks in with start = true.
+[director]
+start = true
+classes = ["claude-code", "antigravity"]   # cloud routes, in order, for a Task that names no class
+fallback = "opencode"                      # the next route when every cloud route is signed out or full
+fallback_model = "omniroute/qwen3-coder"   # a local model through OmniRoute
+login_check_minutes = 15                   # real login checks of each machine this often
+
+[director.caps]                            # agents at once, all machines together
+claude-code = 15
+antigravity = 5
+
+[[director.machines]]                      # the spawn order: first listed, first filled
+name = "mac"
+core = "macstudio"                         # its name in the First Mate machine's herdr-core (default: name)
+min_cloud = 5                              # filled to these before any work is deferred
+min_local = 3
+min_free_gb = 16                           # no max: one more a pass while this much memory is free
+
+[[director.machines]]
+name = "rog"
+max_cloud = 3
+max_local = 1
+# degraded = "why"                         # marked degraded: it gets nothing new
+
+[[director.machines]]
+name = "pc"
+core = "prince-desktop"
+max_cloud = 5
+max_local = 1

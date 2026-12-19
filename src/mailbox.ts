@@ -325,6 +325,23 @@ export function thread(
   return msgs;
 }
 
+/**
+ * What `from` already said to `to` in a thread, oldest first (task P10.SS1.SH1.T164): the First Mate's answer to a
+ * chat line is written by its Stop hook and, as a fallback, by FleetView reading its terminal; `say --once` writes
+ * nothing when the thread already holds one, so the chat shows the answer once.
+ */
+export function saidIn(
+  root: string,
+  threadId: string,
+  from: string,
+  to: string,
+  o: MailboxOptions = {},
+): Message[] {
+  return thread(root, threadId, o).filter(
+    (m) => m.from === from && m.to === to,
+  );
+}
+
 /** What an agent has been sent, oldest first, each with its read state. */
 export function inbox(
   root: string,
@@ -396,7 +413,7 @@ export function mailboxView(
 // Command line
 
 export const MAILBOX_USAGE = [
-  "Usage: fleetctl say <to> <text> [--from <agent>] [--thread <id>] [--task <id>] [--delivered terminal] [--root <path>]",
+  "Usage: fleetctl say <to> <text> [--from <agent>] [--thread <id>] [--task <id>] [--delivered terminal] [--once] [--root <path>]",
   "       fleetctl thread <id> [--json] [--root <path>]",
   "       fleetctl mailbox inbox <agent> [--unread] [--json] [--root <path>]",
   "       fleetctl mailbox ack <agent> <message-id>... [--root <path>]",
@@ -433,7 +450,7 @@ export async function runMailboxCommand(
   try {
     for (let i = 0; i < args.length; i++) {
       const a = args[i] as string;
-      if (a === "--unread" || a === "--json") bools.add(a);
+      if (a === "--unread" || a === "--json" || a === "--once") bools.add(a);
       else if (
         ["--root", "--from", "--thread", "--task", "--delivered"].includes(a)
       ) {
@@ -463,6 +480,17 @@ export async function runMailboxCommand(
         throw new MailboxError(
           "who is speaking? give --from or set FLEET_AGENT",
         );
+      const t = flags.get("--thread");
+      if (bools.has("--once")) {
+        if (t === undefined) throw new MailboxError("--once needs --thread");
+        const had = saidIn(repo, t, from, pos[0] as string, opts);
+        if (had.length > 0) {
+          o.out(
+            `already said ${had.map((m) => short(m.id)).join(",")} in thread ${short(had[0]?.thread ?? t)}`,
+          );
+          return 0;
+        }
+      }
       const m = await say(repo, from, pos[0] as string, pos[1] as string, {
         ...opts,
         thread: flags.get("--thread"),
