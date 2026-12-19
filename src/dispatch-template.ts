@@ -8,8 +8,8 @@ import type { ShipClass } from "./adapters.ts";
 import {
   type AgentTemplate,
   CLASS_MODELS,
-  checkTemplate,
   loadTemplates,
+  templateSkills,
   toAgentTemplate,
   validateTemplateTable,
 } from "./agent-templates.ts";
@@ -17,6 +17,12 @@ import { DispatchError } from "./dispatch.ts";
 import type { PlanItem } from "./plan-store.ts";
 import type { RosterAgent } from "./roster.ts";
 import type { SkillsLibraryOptions } from "./skills.ts";
+import {
+  isWellFormedSkillName,
+  type PluginInstaller,
+  settleTemplateSkills,
+  type WantedSkills,
+} from "./template-skills.ts";
 
 /** The template a dispatch falls back to, with a warning, until the backfill (ticket 07) is done. */
 export const FALLBACK_TEMPLATE = "builder";
@@ -69,15 +75,28 @@ export interface LoadedChoice {
   warnings: string[];
 }
 
+/** A chosen template and what its (wanted) skills came to on this machine. */
+export interface ChosenTemplate {
+  template: AgentTemplate;
+  /** Missing skills the run starts without, plugins installed for it, installs that failed. */
+  skills: WantedSkills;
+}
+
 /**
- * Load the template a choice names (the repo's over the built-in one) and check it, skills
- * included, on this machine. An unknown or failing template is refused and the message says
- * what to run.
+ * Load the template a choice names (the repo's over the built-in one) and check it on this
+ * machine. An unknown template, or one whose fields fail the check, is refused and the message
+ * says what to run. Its skills are wanted, not required (task P10.SS1.SH1.T177): a missing
+ * plugin skill is installed when this machine can, else the run starts without it and the
+ * result says which; only a malformed skill name refuses.
  */
 export function loadChosenTemplate(
   choice: TemplateChoice,
-  o: { repoRoot: string; home?: string } & SkillsLibraryOptions,
-): AgentTemplate {
+  o: {
+    repoRoot: string;
+    home?: string;
+    install?: PluginInstaller | false;
+  } & SkillsLibraryOptions,
+): ChosenTemplate {
   const all = loadTemplates({
     repoRoot: o.repoRoot,
     ...(o.home === undefined ? {} : { home: o.home }),
@@ -89,19 +108,25 @@ export function loadChosenTemplate(
       "unknown_template",
       `no agent template "${choice.slug}" (named by ${sourceWords(choice.source)}); known: ${all.map((t) => t.slug).join(", ")}; run fleetctl agent template list`,
     );
-  // The fallback's skills are not looked up: it only warns until the backfill is done.
   const problems =
-    choice.source === "fallback"
-      ? found.table === undefined
-        ? [`not valid TOML: ${found.parseError ?? "unreadable"}`]
-        : validateTemplateTable(found.table, found.slug)
-      : checkTemplate(found, o).map((p) => p.message);
+    found.table === undefined
+      ? [`not valid TOML: ${found.parseError ?? "unreadable"}`]
+      : validateTemplateTable(found.table, found.slug);
+  const names = found.table === undefined ? [] : templateSkills(found.table);
+  for (const name of names)
+    if (!isWellFormedSkillName(name, o.platform))
+      problems.push(`invalid skill name "${name}"`);
   if (problems.length > 0)
     throw new DispatchError(
       "bad_template",
       `agent template ${choice.slug} fails its check: ${problems.join("; ")}; run fleetctl agent template check ${choice.slug}`,
     );
-  return toAgentTemplate(found);
+  // The fallback's skills are not looked up: it only warns until the backfill is done.
+  const skills: WantedSkills =
+    choice.source === "fallback"
+      ? { missing: [], installed: [], installFailed: [] }
+      : settleTemplateSkills(names, found.slug, o);
+  return { template: toAgentTemplate(found), skills };
 }
 
 /** Whether a class can hold a tool list that keeps a worker read-only (spec section 6). */
@@ -233,6 +258,8 @@ export interface BuiltBlock {
   model: string | undefined;
   /** The Task's title: `{task}` in the role. */
   title: string;
+  /** Template skills not on this machine: the run started without them (task P10.SS1.SH1.T177). */
+  missingSkills?: readonly string[];
 }
 
 /**
@@ -267,13 +294,18 @@ export function builtBlockLines(b: BuiltBlock): string[] {
   const role = t.role.replace(/\{task\}/g, b.title);
   const tools = t.tools.allow.length > 0 ? t.tools.allow.join(", ") : "none";
   const mcp = t.tools.mcp.length > 0 ? t.tools.mcp.join(", ") : "none";
+  const missing = b.missingSkills ?? [];
   const lines = [
     "How you are built",
     `  template: ${t.slug}${b.source === "fallback" ? " (the default; no template was named)" : ""}`,
     `  1. rank and role: ${t.rank}. ${role}`,
     `  2. provider and model: ${b.className}, ${b.model ?? "the harness's own model"}`,
     `  3. effort: ${t.effort}`,
-    `  4. skills: ${t.skills.length > 0 ? t.skills.join(", ") : "none"}`,
+    `  4. skills: ${t.skills.length > 0 ? t.skills.join(", ") : "none"}${
+      missing.length > 0
+        ? `; not on this machine, so you start without: ${missing.join(", ")}`
+        : ""
+    }`,
     `  5. tools and MCP: tools ${tools}; MCP servers ${mcp}${t.tools.read_only ? "; read-only" : ""}`,
     `  6. done means: ${t.done.steps}${t.done.checked_by === "" ? "" : ` Accepted by ${t.done.checked_by}.`}`,
   ];

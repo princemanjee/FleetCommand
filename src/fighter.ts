@@ -218,6 +218,8 @@ export interface FighterLaunchInput {
    * lieutenant. Its class and model are `shipClass` and `model`, chosen by the caller.
    */
   template?: AgentTemplate;
+  /** The template's skills not on this machine: the brief says it starts without them. */
+  missingSkills?: string[];
 }
 
 export interface FighterLaunched {
@@ -518,6 +520,9 @@ export async function launchFighter(
                   className: input.shipClass.name,
                   model: limits?.model ?? input.model,
                   title: item.title,
+                  ...(input.missingSkills === undefined
+                    ? {}
+                    : { missingSkills: input.missingSkills }),
                 }),
               }),
         }),
