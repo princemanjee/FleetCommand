@@ -86,14 +86,14 @@ function problem(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-function sameTaskOn(platform: Platform) {
+export function sameTaskOn(platform: Platform) {
   return (a: unknown, b: string): boolean =>
     typeof a === "string" &&
     (platform === "linux" ? a === b : a.toLowerCase() === b.toLowerCase());
 }
 
 /** The Task's latest dispatch and the records after it, or null when it was never dispatched. */
-function lastDispatch(
+export function lastDispatch(
   records: readonly LedgerRecord[],
   task: string,
   platform: Platform,

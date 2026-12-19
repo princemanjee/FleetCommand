@@ -238,6 +238,19 @@ export interface DispatchInput {
    * landing queue's catch-up worker (task P2.SS1.SH1.T57) gets one fixed line.
    */
   brief?: string;
+  /**
+   * A fork (src/fork.ts, task P21.SS3.SH1.T1): the Berth's new branch starts at `base`, the
+   * source's last pushed commit. With `prepare` the program starts on a copied conversation:
+   * `prepare` runs once the Berth exists and before launch, and gives the arguments that start
+   * it there (they go first, before the model); no first message is typed, and the session
+   * record names `session` as the one it was forked from. Without `prepare` (`--fresh`) it is a
+   * normal launch with the brief.
+   */
+  fork?: {
+    base: string;
+    session?: string;
+    prepare?: (berth: string) => string[];
+  };
 }
 
 /** The model a REA task's worker runs on when none is chosen (REA ticket 04). */
@@ -508,9 +521,11 @@ export async function dispatchTask(
   const spacedock = spacedockNameOf(charter, repo, platform);
   const space = spacedock;
   const tab = herdrTabOf(spacedock, item.id);
-  let message: string;
+  let message: string | undefined;
   let sitrep: Awaited<ReturnType<SitrepFetch>> | undefined;
-  if (input.brief !== undefined) message = input.brief;
+  // A fork onto a copied conversation types nothing: the owner speaks to it first.
+  if (input.fork?.prepare !== undefined) message = undefined;
+  else if (input.brief !== undefined) message = input.brief;
   else {
     sitrep = await (deps.sitrep ?? defaultSitrepFetch({ home: deps.home }))(
       plan,
@@ -673,6 +688,7 @@ export async function dispatchTask(
     const got = getBerth(repo, item.id, {
       ...popts,
       ...(ship === null ? {} : { ship }),
+      ...(input.fork === undefined ? {} : { base: input.fork.base }),
     });
     berth = got.berth;
     action = got.action;
@@ -808,6 +824,15 @@ export async function dispatchTask(
     }
   }
 
+  // A fork's arguments, from the conversation copied in for this Berth.
+  let forkArgs: string[] = [];
+  if (input.fork?.prepare !== undefined)
+    try {
+      forkArgs = input.fork.prepare(berth.path);
+    } catch (e) {
+      return fail("fork", e);
+    }
+
   // The model the run uses, for the item's detail (task P10.SS1.SH1.T84).
   let runModel = model;
   try {
@@ -851,17 +876,23 @@ export async function dispatchTask(
         mcpServers: [askMcpServer()],
         ...(sandbox === undefined ? {} : { sandbox }),
         // A route may name the model in its own way (OpenCode's `starfleet/omlx/<model>`).
-        ...((routed?.model ?? model) === undefined
+        // A fork's subcommand (Codex's `fork <id>`) comes before the model, as a resume's does.
+        ...((routed?.model ?? model) === undefined || forkArgs.length > 0
           ? {}
           : { model: routed?.model ?? model }),
-        message,
+        ...(message === undefined ? {} : { message }),
         ...(routed === undefined &&
         localModel === undefined &&
         reaArgs.length === 0 &&
-        sessionArgs.length === 0
+        sessionArgs.length === 0 &&
+        forkArgs.length === 0
           ? {}
           : {
               extraArgs: [
+                ...forkArgs,
+                ...(forkArgs.length === 0 || (routed?.model ?? model) === undefined
+                  ? []
+                  : [input.shipClass.modelFlag, (routed?.model ?? model) as string]),
                 ...sessionArgs,
                 ...(routed?.extraArgs ?? []),
                 ...(localModel?.extraArgs ?? []),
@@ -980,6 +1011,10 @@ export async function dispatchTask(
             sector: deps.machine ?? thisSector(),
             // The model asked for, so a resume asks the route for the same (task P16.SS1.SH1.T3).
             ...(model === undefined ? {} : { model }),
+            // A fork's copied conversation: the token counter's first reading only sets the base.
+            ...(input.fork?.prepare === undefined || input.fork.session === undefined
+              ? {}
+              : { forkOf: input.fork.session }),
           },
         },
         deps.ledger ?? popts,

@@ -278,6 +278,14 @@ export function findTranscript(
     existsSync(file) ? file : undefined;
   if (source === "claude-code") {
     const root = join(o.home, ".claude", "projects");
+    // The Task's own Berth folder first: a fork leaves a copy of its source's session in the
+    // fork's folder (task P21.SS3.SH1.T1), which must not stand in for the source's own file.
+    if (o.berth !== undefined && o.berth !== "") {
+      const own = hit(
+        join(root, o.berth.replace(/[^A-Za-z0-9]/g, "-"), `${session}.jsonl`),
+      );
+      if (own !== undefined) return own;
+    }
     for (const d of listDir(root)) {
       const f = hit(join(root, d, `${session}.jsonl`));
       if (f !== undefined) return f;
