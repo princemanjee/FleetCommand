@@ -56,6 +56,13 @@ import { scanAllSpacedockStrays } from "./clones.ts";
 import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
 import { loadCharter } from "./charter.ts";
 import {
+  createDirectorRuntime,
+  DIRECTOR_EVERY_MS,
+  type DirectorRuntime,
+  passLines,
+  runDirectorPass,
+} from "./director.ts";
+import {
   LABEL_ROLE,
   LABEL_SPACEDOCK,
   LABEL_TASK,
@@ -456,6 +463,11 @@ export interface WatchOptions {
     SupervisorPassOptions,
     "getProviderLeftPct" | "resolveShipClass" | "restartLaunch"
   >;
+  /**
+   * How often the Director starts ready Tasks within the charter's `[director]` caps (task P10.SS1.SH1.T165,
+   * src/director.ts); `null` never. Default 60 s. It runs only on the First Mate's machine.
+   */
+  directorMs?: number | null;
   signal?: AbortSignal;
 }
 
@@ -956,6 +968,40 @@ async function supervisePass(
   }
 }
 
+/**
+ * One Director pass (task P10.SS1.SH1.T165): start ready Tasks within the charter's caps. Only the First
+ * Mate's machine runs it, so two watchers never start the same Task.
+ */
+async function directorOnce(
+  runtime: DirectorRuntime,
+  o: WatchOptions,
+): Promise<void> {
+  if (o.connect === null) return;
+  const r = await runDirectorPass(runtime, {
+    fleetHome: o.fleetHome,
+    log: o.log,
+    list: async () => {
+      const session = await connectHc({ timeoutMs: 10_000, ...o.connect });
+      try {
+        const client = createHcClient(session);
+        await client.hello();
+        const listed = await client.call("terminal.list", { all: true });
+        if (firstMateIsRemote(listed.terminals)) throw new DirectorElsewhere();
+        return { terminals: listed.terminals, machines: listed.machines ?? [] };
+      } finally {
+        session.close();
+      }
+    },
+  }).catch((e) => {
+    if (e instanceof DirectorElsewhere) return undefined;
+    throw e;
+  });
+  if (r !== undefined && (r.started.length > 0 || r.failed.length > 0))
+    for (const l of passLines(r, false)) o.log?.(`director: ${l}`);
+}
+
+class DirectorElsewhere extends Error {}
+
 /** One owner task-change nudge flush pass; only connects to the core when nudges are due. */
 async function ownerNudgePass(
   runtime: SupervisorRuntime,
@@ -1044,6 +1090,10 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastSupervisor = Date.now() - supEvery + supDelay;
   let lastNudgePoll = 0;
   let lastChatPoll = 0;
+  const directorRuntime = createDirectorRuntime();
+  const directorEvery = o.directorMs ?? DIRECTOR_EVERY_MS;
+  let lastDirector = Date.now() - directorEvery + supDelay;
+  let directorRun: Promise<void> | undefined;
   // The timed sweep (task P15.SS1.SH1.T1): the first runs one interval after start; the interval comes from the
   // fleet settings, read again each minute, unless `sweepMs` sets it.
   const sweepHome = o.fleetHome ?? getFleetHome();
@@ -1219,6 +1269,21 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
       if (o.supervisorMs !== null && Date.now() - lastSupervisor >= supEvery) {
         lastSupervisor = Date.now();
         await supervisePass(wakes, supervisorRuntime, o);
+      }
+      // The Director (task P10.SS1.SH1.T165) runs in the background: a start can take a minute.
+      if (
+        o.directorMs !== null &&
+        directorRun === undefined &&
+        Date.now() - lastDirector >= directorEvery
+      ) {
+        lastDirector = Date.now();
+        directorRun = directorOnce(directorRuntime, o)
+          .catch((e) =>
+            o.log?.(`director: ${e instanceof Error ? e.message : String(e)}`),
+          )
+          .finally(() => {
+            directorRun = undefined;
+          });
       }
       if (
         o.nudgePollMs !== null &&

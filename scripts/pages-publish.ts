@@ -34,10 +34,14 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
-import { buildSite, mermaidPath } from "./docs-site.ts";
 import { writePublished } from "../src/docs-publish.ts";
+import { baseurlOf, checkBuiltSite } from "./check-built-site.ts";
 import { checkSiteLinks } from "./check-links.ts";
+import { buildSite, mermaidPath } from "./docs-site.ts";
+import { writeNumbersViaFleetctl } from "./fleet-numbers.ts";
+import { repositoryOf, rewriteMdLinks } from "./site-md-links.ts";
 import { checkPagesSite, MANUALS_SITE } from "./pages-site.ts";
+import { writeSavings } from "./savings-estimates.ts";
 
 // The manuals site is ignored by git (bug B25): branches never carry it, and the publish builds it
 // into its copy of HEAD.
@@ -197,6 +201,16 @@ function build(repo: string, dirs: ReturnType<typeof pagesDirs>, ref = "HEAD") {
   rmSync(archive, { force: true });
   if (tar.status !== 0)
     throw new Error(`tar failed: ${(tar.stderr || tar.stdout).trim()}`);
+  // The savings estimates are computed from this machine's recorded data into the copy's _data/, never
+  // into a commit (task P24.SS2.SH1.T7). A failure leaves the file out; the site builds without figures.
+  try {
+    const s = writeSavings(repo, join(dirs.src, "_data", "savings.yml"));
+    log(
+      `wrote _data/savings.yml (${s.figures.length} figures, ${s.ratios.length} calculator ratios) into the copy`,
+    );
+  } catch (e) {
+    log(`no savings estimates this time: ${(e as Error).message}`);
+  }
   // The site check reads the copy, so a file only in this checkout (committed nowhere) never counts.
   const problems = checkPagesSite(dirs.src);
   if (problems.length) {
@@ -217,6 +231,8 @@ function build(repo: string, dirs: ReturnType<typeof pagesDirs>, ref = "HEAD") {
     );
   }
   log(`built the manuals site into ${MANUALS_SITE} of the copy`);
+  // The fleet's numbers (counts only, D13) go into the copy for the home page, never into a commit.
+  log(`fleet numbers: ${writeNumbersViaFleetctl(dirs.src, repo)}`);
   log(`$ docker ${dockerArgs(dirs.work).join(" ")}`);
   const r = spawnSync("docker", dockerArgs(dirs.work), {
     stdio: "inherit",
@@ -274,6 +290,24 @@ export function main(argv: string[]): number {
   if (missing.length)
     throw new Error(
       `the built site lacks ${missing.join(", ")} at its root; build again without --no-build`,
+    );
+  // Links to Markdown sources Jekyll left as they were become the built page (or the GitHub source).
+  const mdLinks = rewriteMdLinks(dirs.site, {
+    repo: repositoryOf(repo) ?? "",
+    baseurl: baseurlOf(repo),
+  });
+  log(
+    `md links: ${mdLinks.pages} to built pages, ${mdLinks.github} to GitHub source`,
+  );
+  for (const p of mdLinks.problems) console.error(`PROBLEM: ${p}`);
+  // Nothing read the HTML Jekyll wrote until here: every link and asset in it must reach a built
+  // file, and no page may load from another site. Any problem stops the publish before it stages.
+  const builtProblems = checkBuiltSite(dirs.site, baseurlOf(repo));
+  for (const p of builtProblems) console.error(`PROBLEM: ${p}`);
+  log(`built-site link check: ${builtProblems.length} problem(s)`);
+  if (builtProblems.length)
+    throw new Error(
+      `the built site has ${builtProblems.length} problem(s); nothing was pushed`,
     );
   // The files are already built; GitHub Pages must serve them as they are, not run Jekyll again.
   writeFileSync(join(dirs.site, ".nojekyll"), "");

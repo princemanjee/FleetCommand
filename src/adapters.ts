@@ -13,7 +13,15 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { MODEL_LABEL, modelOf, routeOf } from "./agent-model.ts";
-import { ASK_DESCRIPTION, ASK_INPUT_SCHEMA, ASK_TOOL } from "./ask-schema.ts";
+import {
+  ASK_DESCRIPTION,
+  ASK_INPUT_SCHEMA,
+  ASK_TOOL,
+  REPORT_DESCRIPTION,
+  REPORT_INPUT_SCHEMA,
+  REPORT_TOOL,
+  REPORT_TOOL_STATES,
+} from "./ask-schema.ts";
 import {
   type BerthBoundary,
   SANDBOX_LABEL,
@@ -565,6 +573,29 @@ export default function (pi) {
         p.on("error", (e) => resolve("ask_owner could not run fleetctl: " + e.message + ". Go on with your own recommendation and say so in your next report."));
         p.on("close", () => resolve(out.trim()));
         p.stdin.end(JSON.stringify(params));
+      });
+      return { content: [{ type: "text", text }], details: {} };
+    },
+  });
+  // report_status (task P23.SS1.SH1.T10): fleetctl report, for a Pi launch with no bash tool. No shell: argv only.
+  pi.registerTool({
+    name: ${JSON.stringify(REPORT_TOOL)},
+    label: "Report to the supervisor",
+    description: ${JSON.stringify(REPORT_DESCRIPTION)},
+    parameters: ${JSON.stringify(REPORT_INPUT_SCHEMA)},
+    async execute(_id, params, signal) {
+      const states = ${JSON.stringify(REPORT_TOOL_STATES)};
+      if (!states.includes(params.state))
+        return { content: [{ type: "text", text: "report_status refused: state must be one of " + states.join(", ") }], details: {} };
+      const argv = ["report", params.state, String(params.line ?? "")];
+      if (params.key) argv.push("--key", String(params.key));
+      const text = await new Promise((resolve) => {
+        const p = spawn("fleetctl", argv, { stdio: ["ignore", "pipe", "pipe"], signal });
+        let out = "";
+        p.stdout.on("data", (d) => (out += d));
+        p.stderr.on("data", (d) => (out += d));
+        p.on("error", (e) => resolve("report_status could not run fleetctl: " + e.message));
+        p.on("close", (code) => resolve((code === 0 ? "Reported. " : "report_status failed: ") + out.trim()));
       });
       return { content: [{ type: "text", text }], details: {} };
     },
