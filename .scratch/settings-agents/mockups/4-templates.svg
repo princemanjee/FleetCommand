@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" style="white-space:pre" width="980" height="540" viewBox="0 0 980 540" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13">
+  <rect width="980" height="540" fill="#16181d"/>
+  <text x="20" y="30" fill="#e8e8ea" font-size="17" font-weight="600">Mock-up 4: Agents &gt; Templates (feature 3, agent settings)</text>
+  <text x="20" y="50" fill="#9aa3ad">The 15 built-in templates and any project's own. Open one to change how agents of that kind are built.</text>
+  <rect x="20" y="66" width="300" height="456" rx="6" fill="#1f2229" stroke="#2e323b"/>
+  <g fill="#e8e8ea" font-family="Consolas, monospace" font-size="12">
+    <text x="36" y="92" fill="#9aa3ad" font-size="12">TEMPLATE            RANK       MODEL</text>
+    <text x="36" y="120" fill="#ffcc66">builder             commander  sonnet</text>
+    <text x="36" y="144">database            commander  sonnet</text>
+    <text x="36" y="168">front-end           commander  sonnet</text>
+    <text x="36" y="192">back-end            commander  sonnet</text>
+    <text x="36" y="216">iam                 commander  opus</text>
+    <text x="36" y="240">security-review     commander  opus</text>
+    <text x="36" y="264">researcher          commander  gemini</text>
+    <text x="36" y="288">captain             captain    opus</text>
+    <text x="36" y="312">test-runner         lieutenant haiku</text>
+    <text x="36" y="336" fill="#9aa3ad">… 6 more</text>
+    <text x="36" y="372" fill="#7fd1ff">gambit-netcode  (GambitFighters' own)</text>
+  </g>
+  <text x="36" y="500" fill="#7fd1ff" font-weight="600">+ New agent   (feature 4)</text>
+  <rect x="340" y="66" width="620" height="456" rx="6" fill="#1f2229" stroke="#2e323b"/>
+  <text x="356" y="92" fill="#ffcc66" font-weight="600">builder: Builder agent  (built in)</text>
+  <g fill="#e8e8ea">
+    <text x="356" y="124">Role</text><text x="500" y="124">builds {task} test-first in its own copy and proves it works</text>
+    <text x="356" y="152">Program, model</text><text x="500" y="152">[ claude-code ▾ ]  [ sonnet ▾ ]</text>
+    <text x="356" y="180">Effort</text><text x="500" y="180">( low )  (• medium)  ( high )</text>
+    <text x="356" y="208">Skills</text><text x="500" y="208">[ mattpocock-skills:tdd  x ]  + add</text>
+    <text x="356" y="236">Tools</text><text x="500" y="236">Read  Edit  Write  Grep  Glob  Bash   + add</text>
+    <text x="356" y="264">MCP servers</text><text x="500" y="264">none  + add      [ ] read-only</text>
+    <text x="356" y="292">Machines</text><text x="500" y="292">any   + limit</text>
+    <text x="356" y="320">Done means</text><text x="500" y="320">The Task's Try it steps, run in the berth; check passes</text>
+    <text x="356" y="348">Checked by</text><text x="500" y="348">the First Mate</text>
+  </g>
+  <line x1="350" y1="368" x2="950" y2="368" stroke="#2e323b"/>
+  <text x="356" y="394" fill="#5fd38d">✓ check passes: every skill found on this machine, model fits the program</text>
+  <text x="356" y="418" fill="#9aa3ad">Sent each turn: about 1 skill, 6 tools, 0 MCP servers</text>
+  <line x1="350" y1="436" x2="950" y2="436" stroke="#2e323b"/>
+  <text x="356" y="462" fill="#e8e8ea">Save for:  (• this project only)   ( every project )</text>
+  <text x="356" y="486" fill="#9aa3ad">"every project" is the open question D4: where a fleet-wide change is kept.</text>
+  <text x="820" y="506" fill="#7fd1ff">( Save )</text>
+</svg>
