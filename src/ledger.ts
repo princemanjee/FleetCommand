@@ -57,7 +57,10 @@ export interface LedgerRecord {
   data?: Record<string, unknown>;
 }
 
-export type LedgerInput = Pick<LedgerRecord, "kind" | "actor" | "data">;
+export type LedgerInput = Pick<LedgerRecord, "kind" | "actor" | "data"> & {
+  /** The record's id, when the caller needs it before the record is written (an approval's hold names it). */
+  id?: string;
+};
 
 export interface LedgerOptions {
   platform?: Platform;
@@ -139,7 +142,7 @@ export function makeRecord(
     throw new LedgerError("data must be a JSON object");
   const rec: LedgerRecord = {
     v: LEDGER_SCHEMA_VERSION,
-    id: randomUUID(),
+    id: input.id ?? randomUUID(),
     ts: now.toISOString(),
     kind: input.kind,
   };

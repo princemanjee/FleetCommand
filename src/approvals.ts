@@ -12,7 +12,16 @@ import { existsSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { checkTaskName } from "./berth.ts";
 import { SILO_DIR } from "./commission.ts";
-import { answerHold, holdTask } from "./hold.ts";
+import { randomUUID } from "node:crypto";
+import { answerHold } from "./hold.ts";
+import {
+  ALLOW_ONCE,
+  ALLOW_SESSION,
+  DENY,
+  expirePermissions,
+  holdPermission,
+  verdictOf,
+} from "./permission.ts";
 import {
   appendEvent,
   LedgerError,
@@ -87,8 +96,13 @@ export interface DecideInput {
   by?: string;
   /** Exact words used; kept byte-for-byte. */
   words?: string;
+  /** An approval for the whole session (`fleetctl approve --session`) rather than this one request. */
+  session?: boolean;
   now?: Date;
 }
+
+/** The source a hold made for an approval carries (task P21.SS1.SH1.T2); one hold per approval. */
+export const APPROVAL_SOURCE = "approval:";
 
 export interface WaitOptions extends ApprovalOptions {
   /** Maximum time to wait in milliseconds; omit to wait until answered. */
@@ -160,7 +174,7 @@ function applyHoldAnswer(req: Approval, holds: Map<string, Hold>): Approval {
   if (h === undefined || h.state !== "answered" || h.answer === undefined)
     return req;
   const decision: ApprovalDecision =
-    h.answer.option === "reject" ? "rejected" : "approved";
+    verdictOf(h.answer.option) === "deny" ? "rejected" : "approved";
   return {
     ...req,
     status: decision,
@@ -171,6 +185,25 @@ function applyHoldAnswer(req: Approval, holds: Map<string, Hold>): Approval {
       at: h.answer.at,
     },
   };
+}
+
+/**
+ * The id of the hold made for each approval, by `approval:<id>` (task P21.SS1.SH1.T2): an approval finds its hold
+ * whether its record names it (older ones) or the hold names the approval (newer ones, and those hold sync made).
+ */
+function holdIdsBySource(
+  root: string,
+  o: ApprovalOptions,
+): Map<string, string> {
+  const out = new Map<string, string>();
+  try {
+    for (const item of readPlan(root, planOpts(o))?.items ?? [])
+      if (item.hold?.source?.startsWith(APPROVAL_SOURCE))
+        out.set(item.hold.source, item.id);
+  } catch (e) {
+    if (!(e instanceof PlanError)) throw e;
+  }
+  return out;
 }
 
 function readHoldMap(root: string, o: ApprovalOptions): Map<string, Hold> {
@@ -191,6 +224,7 @@ function readHoldMap(root: string, o: ApprovalOptions): Map<string, Hold> {
 function foldRecords(
   records: readonly LedgerRecord[],
   holds: Map<string, Hold>,
+  bySource: Map<string, string> = new Map(),
 ): Approval[] {
   const byId = new Map<string, Approval>();
   const order: string[] = [];
@@ -213,7 +247,7 @@ function foldRecords(
       const task = str(d.task);
       const cmd = str(d.cmd);
       const reasons = str(d.reasons);
-      const hold = str(d.hold);
+      const hold = str(d.hold) ?? bySource.get(`${APPROVAL_SOURCE}${r.id}`);
       if (task !== undefined) item.task = task;
       if (cmd !== undefined) item.cmd = cmd;
       if (reasons !== undefined) item.reasons = reasons;
@@ -252,7 +286,7 @@ export function listApprovals(
   requireCommissioned(root, o);
   const { records } = readLedger(ledgerPath(root, o));
   const holds = readHoldMap(root, o);
-  return foldRecords(records, holds);
+  return foldRecords(records, holds, holdIdsBySource(root, o));
 }
 
 /** Resolve an approval by exact id, linked hold id, or unique id prefix. */
@@ -294,6 +328,8 @@ export async function askApproval(
   if (input.cmd !== undefined && /[\r\n]/.test(input.cmd))
     throw new ApprovalError("--cmd must be a single line");
 
+  // The record's id is chosen first so the hold can name it (`approval:<id>`, task P21.SS1.SH1.T2).
+  const id = randomUUID();
   let holdId: string | undefined;
   if (isAdmiral(to) && input.task !== undefined) {
     const reasons =
@@ -302,13 +338,13 @@ export async function askApproval(
         ? `Requested by ${input.from}: ${input.cmd}`
         : `Requested by ${input.from}`);
     try {
-      const held = await holdTask(
+      const held = await holdPermission(
         root,
         {
           origin: input.task,
           prompt: input.prompt,
-          options: ["approve", "reject"],
           reasons,
+          source: `${APPROVAL_SOURCE}${id}`,
         },
         planOpts(o),
       );
@@ -331,7 +367,7 @@ export async function askApproval(
 
   const { record } = await appendEvent(
     root,
-    { kind: ASK_KIND, actor: input.from, data },
+    { kind: ASK_KIND, actor: input.from, data, id },
     o,
   );
   const approval: Approval = {
@@ -369,12 +405,24 @@ export async function decideApproval(
     const holds = readHoldMap(root, o);
     const h = holds.get(req.hold);
     if (h !== undefined && h.state !== "answered") {
+      // A hold made before permission prompts has the options approve and reject; its answer is one of those.
+      const old = h.kind !== "permission";
+      const option =
+        input.decision === "rejected"
+          ? old
+            ? "reject"
+            : DENY
+          : old
+            ? "approve"
+            : input.session === true
+              ? ALLOW_SESSION
+              : ALLOW_ONCE;
       try {
         await answerHold(
           root,
           {
             id: req.hold,
-            option: input.decision === "approved" ? "approve" : "reject",
+            option,
             words: words.trim() !== "" ? words : input.decision,
             by: isAdmiral(by) ? "fleet-admiral" : "first-mate",
             now: input.now,
@@ -432,6 +480,14 @@ export async function waitForApproval(
   let current = getApproval(root, id, o);
   while (current.status === "pending") {
     if (o.signal?.aborted) return { outcome: "aborted", approval: current };
+    // A prompt nobody answered in time is denied, and this wait reads the denial (task P21.SS1.SH1.T2).
+    if (current.hold !== undefined) {
+      const denied = await expirePermissions(root, planOpts(o));
+      if (denied.includes(current.hold)) {
+        current = getApproval(root, current.id, o);
+        continue;
+      }
+    }
     if (deadline !== undefined && Date.now() >= deadline)
       return { outcome: "timeout", approval: current };
     const remaining =
@@ -447,12 +503,108 @@ export async function waitForApproval(
   return { outcome: "decided", approval: current };
 }
 
+export interface ApprovalCarryOver {
+  /** Approvals given a hold (source `approval:<id>`). */
+  held: string[];
+  /** Holds answered at once because the approval already has its `approval.decide`. */
+  answered: string[];
+}
+
+/**
+ * The carry-over pass of `fleetctl hold sync` (task P21.SS1.SH1.T2): each pending `approval.ask` to the Fleet
+ * Admiral for a task gets a hold of kind permission with the source `approval:<id>` unless it has one, so running
+ * the pass twice makes each hold once; a hold whose approval already has its `approval.decide` is answered at once.
+ * An approval already answered with no hold stays in the ledger only. Nothing in the ledger is rewritten.
+ */
+export async function holdApprovals(
+  root: string,
+  o: ApprovalOptions = {},
+): Promise<ApprovalCarryOver> {
+  const out: ApprovalCarryOver = { held: [], answered: [] };
+  let records: readonly LedgerRecord[];
+  try {
+    records = readLedger(ledgerPath(root, o)).records;
+  } catch {
+    return out;
+  }
+  const plan = readPlan(root, planOpts(o));
+  if (plan === undefined) return out;
+  const decided = new Map<string, LedgerRecord>();
+  for (const r of records)
+    if (r.kind === DECIDE_KIND && str(r.data?.request) !== undefined)
+      decided.set(str(r.data?.request) as string, r);
+  for (const r of records) {
+    if (r.kind !== ASK_KIND) continue;
+    const d = r.data ?? {};
+    const to = str(d.to);
+    const task = str(d.task);
+    const prompt = str(d.prompt);
+    if (to === undefined || !isAdmiral(to) || task === undefined) continue;
+    if (prompt === undefined) continue;
+    const source = `${APPROVAL_SOURCE}${r.id}`;
+    const named = str(d.hold);
+    let hold = plan.items.find(
+      (i) => i.hold !== undefined && (i.id === named || i.hold.source === source),
+    );
+    const answer = decided.get(r.id);
+    if (hold === undefined) {
+      // Already answered with no hold: it stays in the ledger only.
+      if (answer !== undefined) continue;
+      const origin = plan.items.find((i) => i.id === task);
+      if (origin === undefined || origin.level !== "task" || origin.status === "done")
+        continue;
+      const from = str(d.from) ?? r.actor ?? "an agent";
+      const cmd = str(d.cmd);
+      try {
+        hold = await holdPermission(
+          root,
+          {
+            origin: task,
+            prompt,
+            reasons:
+              str(d.reasons) ??
+              (cmd !== undefined
+                ? `Requested by ${from}: ${cmd}`
+                : `Requested by ${from}`),
+            source,
+          },
+          planOpts(o),
+        );
+        out.held.push(hold.id);
+      } catch (e) {
+        if (e instanceof PlanError) continue;
+        throw e;
+      }
+    }
+    if (answer !== undefined && hold.hold?.state !== "answered") {
+      const approved = str(answer.data?.decision) === "approved";
+      const old = hold.hold?.kind !== "permission";
+      try {
+        await answerHold(
+          root,
+          {
+            id: hold.id,
+            option: approved ? (old ? "approve" : ALLOW_ONCE) : old ? "reject" : DENY,
+            words: str(answer.data?.words) || (approved ? "approved" : "rejected"),
+            by: "first-mate",
+          },
+          planOpts(o),
+        );
+        out.answered.push(hold.id);
+      } catch (e) {
+        if (!(e instanceof PlanError)) throw e;
+      }
+    }
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // Command line
 
 export const APPROVAL_USAGE = [
   "Usage: fleetctl ask <prompt> [--to <agent>] [--from <agent>] [--task <id>] [--cmd <command>] [--reasons <text>] [--json] [--root <path>]",
-  "       fleetctl approve <id> [--by <agent>] [--words <text> | --note <text>] [--json] [--root <path>]",
+  "       fleetctl approve <id> [--session] [--by <agent>] [--words <text> | --note <text>] [--json] [--root <path>]",
   "       fleetctl reject <id> [--by <agent>] [--words <text> | --note <text>] [--json] [--root <path>]",
   "       fleetctl wait-approval <id> [--timeout <seconds>] [--poll <ms>] [--json] [--root <path>]",
 ];
@@ -492,6 +644,7 @@ function parseFlags(
     if (boolNames.includes(name)) {
       if (eq !== -1) throw new ApprovalError(`--${name} takes no value`);
       if (name === "json") json = true;
+      else values.set(name, ["true"]);
     } else if (valueNames.includes(name)) {
       let v: string;
       if (eq !== -1) v = a.slice(eq + 1);
@@ -552,7 +705,11 @@ export async function runApprovalCommand(
     "wait-approval": ["timeout", "poll", "root"],
   };
   try {
-    const f = parseFlags(args, valueFlags[cmd], ["json"]);
+    const f = parseFlags(
+      args,
+      valueFlags[cmd],
+      cmd === "approve" ? ["json", "session"] : ["json"],
+    );
     const platform = o.platform ?? (process.platform as Platform);
     const env = o.env ?? process.env;
     const opts: ApprovalOptions = { platform, home: o.home };
@@ -618,6 +775,7 @@ export async function runApprovalCommand(
           decision: cmd === "approve" ? "approved" : "rejected",
           by,
           words,
+          session: one(f, "session") === "true",
         },
         opts,
       );
