@@ -32,7 +32,7 @@ function tailFor(list, voices) {
 export function sharedSaved(slug) {
   try {
     const s = shared(SHARED_KEY);
-    if (!s || s.slug !== slug || !Array.isArray(s.events) || !s.events.length || typeof s.at !== "string") return null;
+    if (!s || savedKey(s.slug) !== savedKey(slug) || !Array.isArray(s.events) || !s.events.length || typeof s.at !== "string") return null;
     return { at: s.at, slug, path: typeof s.path === "string" ? s.path : null, fleet: s.fleet ?? null, voices: Array.isArray(s.voices) ? s.voices : [], events: s.events };
   } catch {
     return null;
@@ -41,7 +41,17 @@ export function sharedSaved(slug) {
 const CHAT_TYPES = new Set(["message", "task", "approval"]);
 
 const genDir = () => `${String(appHome()).replace(/\\/g, "/")}/mods/fleet-view/.gen/chat-last`;
-export const savedFile = (slug) => `${genDir()}/${String(slug).replace(/[^A-Za-z0-9._-]/g, "_")}.json`;
+/**
+ * One name per project however the view spells it: "FleetCommand" and "local:FleetCommand" are the same copy. The
+ * window renames the first to the second once its spacedocks are read, and a restart then looked under the new name
+ * for what the first start saved under the old (the PC, 19 Dec: start 2 of 6 drew nothing saved).
+ */
+export function savedKey(slug) {
+  const s = String(slug ?? "");
+  const i = s.indexOf(":");
+  return i <= 0 ? `local:${s}` : s;
+}
+export const savedFile = (slug) => `${genDir()}/${savedKey(slug).replace(/[^A-Za-z0-9._-]/g, "_")}.json`;
 
 /** The lines worth keeping: the chat's own kinds (an approval's answer too: it closes the ask), the newest SAVED_MAX. */
 export function savedList(events) {
@@ -62,7 +72,7 @@ export async function saveChat(slug, { path = null, fleet = null, voices = [], e
   const list = savedList(events);
   if (!list.length) return false;
   const s = `${path}|${fleet}|${[...voices].join(",")}|${sig(list)}`;
-  if (LAST.get(slug) === s) return false;
+  if (LAST.get(savedKey(slug)) === s) return false;
   // Kept under the app's 1 MiB read (readTextFile): the oldest lines go first.
   let body = "";
   for (let from = 0; from < list.length; from += Math.max(1, Math.ceil((list.length - from) / 4))) {
@@ -78,7 +88,7 @@ export async function saveChat(slug, { path = null, fleet = null, voices = [], e
   try {
     await fs.mkdir(genDir(), { recursive: true }).catch(() => {});
     await fs.writeFile(savedFile(slug), body);
-    LAST.set(slug, s);
+    LAST.set(savedKey(slug), s);
     return true;
   } catch {
     return false;
