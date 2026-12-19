@@ -60,4 +60,9 @@ Command names (such as `fleetctl spacedock`, `fleetctl berth`, `fleetctl ship`, 
 | teleport | teleport | Moving a Commander, with its Berth branch and native session, from one Sector to another and resuming it there. |
 | loop | loop | A recurring Task template the watcher dispatches on a schedule, reporting only when something needs the owner. |
 | command guard | command guard | The hook dispatch installs in each Berth that refuses a few catastrophic shell commands (wiping a disk, deleting a home folder or a hosted repository). An accident net, not a sandbox (ADR 0007). |
+| design system | design system | One of the owner's published visual languages, each a zip of tokens, styles and components; the site uses Hyperreal 3D and Terminal, copied in by a script, never edited here (ADR 0008). |
+| brand hue | brand hue | The one hue, in degrees, that a design system makes every colour from; one number recolours both systems on the site. |
+| theme control | Prism control panel | The round button on a design-system page that opens the panel setting its hue, light setting, colour mixing and contrast; both of the site's systems share it. |
+| home page | home page | The front page of the FleetCommand site (`index.md`), which markets and demonstrates FleetCommand; the docs pages sit behind it at `/docs/`. |
+| replayed run | replayed run | A real `fleetctl` session recorded once and played back line by line in a Terminal window on the home page; every line comes from the recording. |
 | cost of failures | Dollars wasted | The Dashboard tile that sums every `Est. cost` line in the owner's failure log (`fleetctl waste`); the fleet setting `failure_log` names the file. |
