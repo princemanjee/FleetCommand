@@ -15,7 +15,8 @@
 // or `~/.fleet-fake-acp/sessions`. Its first line is `{"type":"session"}`, then a `user` line per
 // prompt and an `assistant` line per answer. session/load of an id with no file is an error; of
 // one with a file, its messages come back as updates first. "what came before" is answered with
-// the last prompt before it, so a resumed conversation shows that it continues.
+// the first lines of the last three prompts before it, so a resumed conversation shows that it
+// continues.
 
 import { randomUUID } from "node:crypto";
 import {
@@ -132,13 +133,18 @@ if (args[0] === "gateway") {
       send({ id, result: { stopReason: "end_turn" } });
       return;
     }
-    const last = before.at(-1)?.text?.split("\n")[0];
+    // The first line of each of the last three prompts before this one, oldest first.
+    const earlier = before.slice(-3).map((l) =>
+      String(l.text ?? "")
+        .split("\n")[0]
+        .slice(0, 60),
+    );
     const answer = said.includes("say hello")
       ? "hello from the fake ACP program"
       : said.includes("what came before")
-        ? last === undefined
+        ? earlier.length === 0
           ? "nothing came before in this session"
-          : `earlier in this session you said: ${last.slice(0, 80)}`
+          : `earlier in this session you said: ${earlier.join(" | ")}`
         : `fake answer: ${first.slice(0, 80)}`;
     remember(sid, { type: "assistant", text: answer });
     update(sid, {
