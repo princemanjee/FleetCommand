@@ -184,6 +184,11 @@ export function addHold(
     );
   if (origin.status === "done")
     throw new PlanError(`${origin.id} is already done; nothing to hold`);
+  // Task P10.SS1.SH1.T143: a decision is the question itself; holding it again asked the owner twice.
+  if (origin.hold !== undefined)
+    throw new PlanError(
+      `${origin.id} is already a decision; answer it instead of holding it again`,
+    );
   const parent = origin.parent as string;
   let n = 0;
   for (const i of [...plan.items, ...[...taken].map((id) => ({ id }))]) {
