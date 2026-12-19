@@ -179,13 +179,25 @@ export function watchedState(
       // an inbox that cannot be read is watched as empty
     }
   }
+  // The core lists its own terminals and each connected machine's (`machine/t7`). A Commander seen from two
+  // Sectors (or listed twice) is one Commander: one entry per spacedock/task, a live one over a finished one,
+  // the lowest address on a tie, so the choice does not depend on list order.
+  const picked = new Map<string, Terminal>();
   for (const t of terminals) {
     if (t.labels?.[LABEL_ROLE] !== "commander") continue;
     const task = t.labels?.[LABEL_TASK];
     if (task === undefined) continue;
-    const dock = t.labels?.[LABEL_SPACEDOCK] ?? "?";
-    s.commanders[`${dock}/${task}`] = agentState(t);
+    const key = `${t.labels?.[LABEL_SPACEDOCK] ?? "?"}/${task}`;
+    const cur = picked.get(key);
+    const live = (x: Terminal) => x.state !== "finished";
+    if (
+      cur === undefined ||
+      (live(t) && !live(cur)) ||
+      (live(t) === live(cur) && t.address < cur.address)
+    )
+      picked.set(key, t);
   }
+  for (const [key, t] of picked) s.commanders[key] = agentState(t);
   s.queue = listPending(wakes)
     .filter((e) => e.reason !== SWEEP_REASON)
     .map((e) => e.id);
@@ -262,6 +274,18 @@ export function ensureBaseline(
     return false;
   setBaseline(fleetHome, state(), now);
   return true;
+}
+
+/**
+ * True when the First Mate runs on another machine than this watcher's core (its address is `machine/t7`). Every
+ * connected machine's watcher sees the same fleet-wide terminal list, so only the watcher beside the First Mate
+ * sweeps; otherwise each machine queues its own wake for the one First Mate and the same change wakes it twice.
+ */
+export function firstMateIsRemote(terminals: readonly Terminal[]): boolean {
+  const mate = terminals.find(
+    (t) => t.labels?.["fleet.role"] === "first-mate" && t.state !== "finished",
+  );
+  return mate !== undefined && mate.address.includes("/");
 }
 
 /** The sweep interval in ms from the fleet settings; `null` when the setting turns the sweep off (0). */
