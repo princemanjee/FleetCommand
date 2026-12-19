@@ -451,6 +451,18 @@ describe("a Director pass in a throwaway home", () => {
     ).toHaveLength(18);
   });
 
+  test("each start shows in the Ship's Log as a supervisor entry that says started and why", async () => {
+    fleet = await makeStandinFleet({ tasks: 1 });
+    await fleet.pass();
+    const { readShipsLog } = await import("../src/ships-log.ts");
+    const log = readShipsLog(fleet.repo);
+    const e = log.entries.find(
+      (x) => x.kind === "supervisor" && x.action === "started",
+    );
+    expect(e?.task).toBe("T1");
+    expect(e?.text).toContain("started on mac as claude-code");
+  });
+
   test("skips a degraded machine and a signed-out class", async () => {
     fleet = await makeStandinFleet({
       degraded: "fan",
