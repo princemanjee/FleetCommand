@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { checkBuiltSite } from "../scripts/check-built-site.ts";
+import { ALLOWED_LOADS, checkBuiltSite } from "../scripts/check-built-site.ts";
 import { scratchDir } from "../src/scratch.ts";
 
 const dirs: string[] = [];
@@ -64,6 +64,25 @@ describe("checkBuiltSite", () => {
         p.startsWith("index.html: loads from another site"),
       ),
     ).toBe(true);
+  });
+
+  test("the owner's tag manager is allowed by an explicit list; no other load from another site is", () => {
+    const gtm = "https://www.googletagmanager.com/gtm.js?id=GTM-PP83SZB6";
+    expect(ALLOWED_LOADS).toEqual([gtm]);
+    const dir = site({
+      ...good,
+      "index.html": `<script async src="${gtm}"></script>`,
+    });
+    expect(checkBuiltSite(dir, "/FleetCommand")).toEqual([]);
+    // Another container, another file of the same host, and another host are still refused.
+    const other = site({
+      ...good,
+      "index.html": `<script src="https://www.googletagmanager.com/gtm.js?id=GTM-OTHER"></script>
+<script src="https://www.googletagmanager.com/gtag/js?id=GTM-PP83SZB6"></script>
+<script src="https://evil.example/gtm.js?id=GTM-PP83SZB6"></script>
+<script src="${gtm}&x=1"></script>`,
+    });
+    expect(checkBuiltSite(other, "/FleetCommand")).toHaveLength(4);
   });
 
   test("a root-relative link outside the base path, or above the site, is a problem", () => {
