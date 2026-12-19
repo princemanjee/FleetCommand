@@ -22,6 +22,17 @@ import {
 } from "./berth-sandbox.ts";
 import type { WindowsLaunchDeps } from "./berth-sandbox-windows.ts";
 import {
+  agyLimits,
+  claudeLimits,
+  codexLimits,
+  type HarnessLimits,
+  type LimitsContext,
+  type LimitsLaunch,
+  opencodeLimits,
+  piLimits,
+  unsupportedLimits,
+} from "./harness-limits.ts";
+import {
   type HcClient,
   HcError,
   HcRpcError,
@@ -335,7 +346,13 @@ export interface ShipClass {
    */
   mcpServer?: (server: McpServer) => string[];
   /**
-   * The same for a program whose per-launch settings travel in the environment (OpenCode): the variables to
+   * The launch arguments for a template's effort, tool allow list and MCP servers (task
+   * P23.SS1.SH1.T3, src/harness-limits.ts). A class without it takes none: each one asked for
+   * is said "not supported" in the dispatch result.
+   */
+  limits?: (l: HarnessLimits, ctx: LimitsContext) => LimitsLaunch;
+  /**
+   * The same as `mcpServer`, for a program whose per-launch settings travel in the environment (OpenCode): the variables to
    * set, given the environment the launch has so far, so a route's own settings are merged, not lost.
    */
   mcpEnv?: (
@@ -815,6 +832,7 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     trustPrompts: [...CLAUDE_START_PROMPTS],
     routing: claudeRouting,
     mcpServer: claudeMcp,
+    limits: (l, ctx) => claudeLimits(l, ctx),
     resume: {
       fixedFlag: "--session-id",
       resumeArgs: (id) => ["--resume", id],
@@ -853,6 +871,7 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     ],
     routing: codexRouting,
     mcpServer: codexMcp,
+    limits: codexLimits,
     resume: { find: "codex-rollout", resumeArgs: (id) => ["resume", id] },
     transcripts: codexTranscripts,
     skillsDir: ".agents/skills",
@@ -897,6 +916,7 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
       "select login method",
     ],
     signinCommand: "fleetctl signin antigravity",
+    limits: agyLimits,
     requireProgram: true,
     maxLive: 5,
     workerName: "Antigravity",
@@ -925,6 +945,7 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     maxLive: 5,
     workerName: "OpenCode",
     routing: opencodeRouting,
+    limits: opencodeLimits,
     mcpEnv: opencodeMcpEnv,
     resume: {
       find: "opencode-session",
@@ -972,6 +993,8 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     cheapModel: "haiku",
     trustPrompts: [...CLAUDE_START_PROMPTS],
     wrapBrief: perplexityBrief,
+    limits: (l, ctx) =>
+      claudeLimits(l, ctx, { chromeInArgs: true, harness: "perplexity" }),
     requireProgram: true,
     maxLive: 5,
     workerName: "Perplexity",
@@ -995,6 +1018,7 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     maxLive: 5,
     workerName: "Pi",
     routing: piRouting,
+    limits: piLimits,
   },
   ...ACP_SHIP_CLASSES,
 ];
@@ -1153,6 +1177,20 @@ export function findShipClass(
       `unknown ship class "${name}"; known: ${classes.map((c) => c.name).join(", ")}`,
     );
   return found;
+}
+
+/**
+ * What one launch of the class gets for a template's effort, tools and MCP servers; a class
+ * that takes none of them (gemini, the ACP programs) says "not supported" for each.
+ */
+export function harnessLimits(
+  cls: ShipClass,
+  l: HarnessLimits,
+  ctx: LimitsContext = {},
+): LimitsLaunch {
+  return cls.limits === undefined
+    ? unsupportedLimits(cls.name, l)
+    : cls.limits(l, ctx);
 }
 
 /** The refusal for an ACP program that is not installed: what is missing and how to install it. */

@@ -10,7 +10,7 @@ import { demoPlanItems } from "./demo.js";
 import {
   STATUSES, buildPlanModel, levelNames, labelsFromExport, planListCall, planLabelsCall, treeRows, summaryLine, progressText, boardColumns,
   waitingOn, pathNames, childrenOf, countsOf, chatCall, inboxListCall, messageStateLines, mergeCall, berthListCall, berthDiffCall, agentListCall, berthOf, terminalOf,
-  detailRows,
+  detailRows, workflowViewCall, workflowRows,
 } from "./planmodel.js";
 
 const PANEL_TABS = [["detail", "Detail"], ["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
@@ -52,6 +52,11 @@ export function reloadPlan(host, p, cx) {
   s.loading = true;
   cx.spawn(async (cx) => {
     const r = await loadPlan(p, s);
+    // Task P21.SS4.SH1.T3: the project's workflow runs, with their phases and calls (none to show in a demo).
+    if (!demo()) {
+      const w = await fc(p, workflowViewCall(rootOf(p)));
+      s.workflows = w.ok && Array.isArray(w.json) ? w.json : [];
+    } else s.workflows = [];
     s.loading = false;
     s.error = r.error;
     s.model = r.model;
@@ -87,6 +92,28 @@ function treeView(host, t, p, s) {
         .child(div().flex_none().w(90).child(meter(t, counts.percent, OK, 3)))
         .child(div().flex_none().w(72).text_size(T.text.xs).text_color(t.muted).child(progressText(counts))));
   }));
+}
+
+// ---------------------------------------------------------------- workflow runs
+// Each run under the Workflows Ship: its phases, and under each phase every call with its state, Task, tokens and
+// dollars. A running run is always open; a finished one opens on a click.
+const CALL_DOT = { running: WARN, done: OK, failed: BAD, pending: "#9aa3ad" };
+function workflowsCard(t, s) {
+  const rows = workflowRows(s.workflows, s.wfOpen ??= new Set());
+  if (rows.length === 0) return null;
+  return v_flex().id("mp-plan-workflows").rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).p(T.sp.xs)
+    .child(div().px(T.sp.md).h(T.h.rowDense).text_size(T.text.xs).font_medium().text_color(t.muted).child("Workflow runs"))
+    .children(rows.map((r) => {
+      const pad = T.sp.md + (r.kind === "run" ? 0 : r.kind === "phase" ? 16 : 32);
+      const row = h_flex().id(`mp-plan-wf-${r.id}`).h(T.h.rowTall).pl(pad).pr(T.sp.md).gap(T.sp.md).items_center().rounded(T.r.ctrl)
+        .child(r.kind === "run" ? iconEl(r.open ? "chevron-down" : "chevron-right", t.dim, 11) : div().flex_none().w(11))
+        .child(div().flex_none().size(T.dot).rounded_full().bg(CALL_DOT[r.status] ?? (r.status === "held" ? WARN : "#9aa3ad")))
+        .child(div().flex_1().min_w(0).truncate().text_size(r.kind === "call" ? T.text.xs : T.text.sm)
+          .text_color(r.kind === "call" ? t.muted : t.foreground).when(r.kind === "run", (e) => e.font_medium()).child(r.text));
+      return r.kind === "run"
+        ? row.cursor_pointer().hover((x) => x.bg(t.hover)).on_click((_e, cx) => { s.wfOpen.has(r.id) ? s.wfOpen.delete(r.id) : s.wfOpen.add(r.id); cx.notify(); })
+        : row;
+    }));
 }
 
 // ---------------------------------------------------------------- board
@@ -170,7 +197,7 @@ function panelBody(host, t, p, s, x) {
     if (v.busy) return div().text_size(T.text.sm).text_color(t.dim).child("Working…");
     return div().text_size(T.text.xs).text_color(v.error ? BAD : t.foreground).whitespace_normal().child(v.error ?? v.text);
   };
-  if (s.tab === "detail") return detailView(t, s, x);
+  if (s.tab === "detail") return detailView(t, s, x, p?.skillSources);
   if (s.tab === "chat") {
     const send = (_e, cx) => sendChat(p, s, cx);
     return v_flex().gap(T.sp.md).child(div().text_size(T.text.xs).text_color(t.dim).child("Messages go to the Commander's steering inbox and survive a restart."))
@@ -209,8 +236,8 @@ function panelBody(host, t, p, s, x) {
 }
 
 // The detail of a task or work item: each field, its value (or "not recorded") and where the value came from.
-function detailView(t, s, x) {
-  return v_flex().id("mp-plan-detail").gap(T.sp.sm).children(detailRows(s.model, x).map((r) => v_flex().id(`mp-plan-detail-${r.key}`).gap(1)
+function detailView(t, s, x, skillSources) {
+  return v_flex().id("mp-plan-detail").gap(T.sp.sm).children(detailRows(s.model, x, skillSources).map((r) => v_flex().id(`mp-plan-detail-${r.key}`).gap(1)
     .child(h_flex().gap(T.sp.sm).items_center()
       .child(div().text_size(T.text.xs).font_medium().text_color(t.muted).child(r.label))
       .when(Boolean(r.source), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(r.source))))
@@ -250,6 +277,7 @@ export function planTab(host, t, p, cx) {
         .child(div().flex_1())
         .child(button(t, "mp-plan-reload", "Refresh", (_e, c) => reloadPlan(host, p, c), { small: true, ghost: true })))
       .child(v_flex().id("mp-plan-tree").rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).p(T.sp.xs).child(treeView(host, t, p, s)))
+      .when(workflowRows(s.workflows).length > 0, (el) => el.child(workflowsCard(t, s)))
       .child(div().text_size(T.text.xs).text_color(t.dim).child(scope ? `Board: ${s.model.names[scope.level]} ${scope.title} (${countsOf(s.model, scope.id).total} tasks)` : "Board: every task"))
       // six fixed-width columns: scroll sideways when the task panel leaves too little room (plan task 156)
       .child(div().id("mp-plan-board").w_full().min_w(0).overflow_x_scrollbar().child(board(host, t, p, s))))
