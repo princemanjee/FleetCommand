@@ -66,6 +66,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
     "remove",
     "lead",
     "card",
+    "template",
   ],
   events: [],
   dispatch: [],
