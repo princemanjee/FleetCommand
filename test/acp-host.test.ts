@@ -628,7 +628,18 @@ describe("the ACP host and the fake ACP program", () => {
 describe("the acp entry on a Ship Class", () => {
   test("test classes are found by name and never listed with the real ones", () => {
     expect(findShipClass("acp-fake").acp?.launch).toContain(FAKE_ACP_PROGRAM);
-    expect(SHIP_CLASSES.some((c) => c.acp !== undefined)).toBe(false);
+    // Only the seven real programs (task P20.SS1.SH1.T3) run over ACP; no test class is listed.
+    expect(
+      SHIP_CLASSES.filter((c) => c.acp !== undefined).map((c) => c.name),
+    ).toEqual([
+      "hermes",
+      "droid",
+      "kimi",
+      "devin",
+      "openclaw",
+      "agent-zero",
+      "cursor",
+    ]);
     expect(TEST_SHIP_CLASSES.map((c) => c.name)).toEqual([
       "acp-fake",
       "acp-fake-empty",
