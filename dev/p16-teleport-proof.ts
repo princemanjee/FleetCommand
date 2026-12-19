@@ -24,7 +24,7 @@
 // teleport must change nothing (activated once), and the source must have no live terminal left.
 // Everything it started is torn down, every private core stopped and every temporary folder
 // removed, pass or fail. Prints one line per step and `RESULT PASS` or `RESULT FAIL`.
-import { spawnSync } from "node:child_process";
+import { spawn as spawnChild, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { findShipClass } from "../src/adapters.ts";
 import { claudeProjectFolder } from "../src/teleport-paths.ts";
@@ -166,6 +166,56 @@ const on = (
     { timeout: o.timeout, input: o.input },
   );
 };
+/** `on`, without blocking this process (so a watcher can run meanwhile). */
+const onAsync = (
+  m: Name,
+  argv: string[],
+  o: { timeout?: number; cwd?: string } = {},
+): Promise<Run> => {
+  const [program, args] =
+    m === "pc"
+      ? [argv[0] as string, argv.slice(1)]
+      : [
+          "hc",
+          [
+            "exec",
+            "--on",
+            m,
+            "--timeout",
+            String(Math.min(o.timeout ?? 120, 600)),
+            ...(o.cwd === undefined ? [] : ["--cwd", o.cwd]),
+            "--",
+            ...argv,
+          ],
+        ];
+  return new Promise((resolve) => {
+    const child = spawnChild(program, args, {
+      env: pcEnv,
+      windowsHide: true,
+      ...(m === "pc" && o.cwd !== undefined ? { cwd: o.cwd } : {}),
+    });
+    let out = "";
+    let err = "";
+    child.stdout?.on("data", (b: Buffer) => {
+      out += b.toString("utf8");
+    });
+    child.stderr?.on("data", (b: Buffer) => {
+      err += b.toString("utf8");
+    });
+    const timer = setTimeout(
+      () => child.kill(),
+      (o.timeout ?? 120) * 1000 + 30_000,
+    );
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolve({ code: code ?? 1, out: out.trim(), err: err.trim() });
+    });
+    child.on("error", (e) => {
+      clearTimeout(timer);
+      resolve({ code: 1, out: "", err: String(e) });
+    });
+  });
+};
 const must = (r: Run, what: string): Run => {
   if (r.code !== 0)
     throw new Error(
@@ -291,6 +341,55 @@ const removeSessionFiles = (m: Name, id: string, berths: string[]): Run => {
     ? spawn("cmd", ["/c", parts.join(" & ")])
     : ssh(m, parts.join(posix ? "; " : " & "));
 };
+
+// Launch questions the installed fleetctl 0.10.3 does not answer yet; task P16.SS1.SH1.T4 adds
+// both, not merged when this ran. Claude Code 2.1.353 asks "Trust this folder?" / "Trust this
+// repository?" with "No, exit" first (answer: down, enter); Codex 0.172 offers an update menu
+// (answer: esc, which skips it). While dispatch or teleport runs, this answers them in this
+// run's terminals only (their folder holds the run's private session name) and says so.
+const PROMPTS: { cls: string; text: RegExp; keys: string[][] }[] = [
+  {
+    cls: "claude-code",
+    text: /Trust this (folder|repository)\?[\s\S]*No, exit/,
+    keys: [["down"], ["enter"]],
+  },
+  { cls: "codex", text: /Skip until next version/, keys: [["esc"]] },
+];
+function watchPrompts(where: Name[]): () => Promise<void> {
+  let going = true;
+  const loop = (async (): Promise<void> => {
+    while (going) {
+      await new Promise((r) => setTimeout(r, 3000));
+      for (const m of where) {
+        const ls = on(m, ["hc", "ls", "--json"]);
+        let terms: { address: string; cwd?: string }[] = [];
+        try {
+          terms = (JSON.parse(ls.out) as { terminals: typeof terms }).terminals;
+        } catch {
+          continue;
+        }
+        for (const t of terms.filter((x) => (x.cwd ?? "").includes(session))) {
+          const a = addr(m, t.address);
+          const text = screen(a).split(/\r?\n/).slice(-40).join("\n");
+          for (const p of PROMPTS.filter((x) => x.cls === cls?.name))
+            if (p.text.test(text)) {
+              say(
+                `  answered a launch question in ${a} (${p.text.source.slice(0, 30)}) with ${p.keys.flat().join(", ")}`,
+              );
+              for (const k of p.keys) {
+                hc(["keys", a, ...k]);
+                await new Promise((r) => setTimeout(r, 600));
+              }
+            }
+        }
+      }
+    }
+  })();
+  return async () => {
+    going = false;
+    await loop;
+  };
+}
 
 let ok = false;
 const coresUp: Name[] = [];
@@ -463,26 +562,27 @@ try {
   );
 
   // 3. A real Commander on the source, first turn done.
+  const stopWatch = watchPrompts([from]);
+  const dispatched = await onAsync(
+    from,
+    [
+      "fleetctl",
+      "dispatch",
+      TASK,
+      "--class",
+      cls.name,
+      "--model",
+      model,
+      "--no-window",
+      "--ready-timeout",
+      "180",
+      "--json",
+    ],
+    { cwd: dock(from), timeout: 300 },
+  );
+  await stopWatch();
   const d = JSON.parse(
-    must(
-      fleetctl(
-        from,
-        [
-          "dispatch",
-          TASK,
-          "--class",
-          cls.name,
-          "--model",
-          model,
-          "--no-window",
-          "--ready-timeout",
-          "180",
-          "--json",
-        ],
-        { timeout: 300 },
-      ),
-      `fleetctl dispatch on ${from}`,
-    )
+    must(dispatched, `fleetctl dispatch on ${from}`)
       .out.split(/\r?\n/)
       .filter((l) => l.trim() !== "")
       .join("\n"),
@@ -503,11 +603,13 @@ try {
   );
 
   // 4. Teleport.
-  const t = on(
+  const stopWatch2 = watchPrompts([from, to]);
+  const t = await onAsync(
     from,
     ["fleetctl", "teleport", TASK, "--to", to, "--repo", dock(from), "--json"],
     { cwd: dock(from), timeout: 600 },
   );
+  await stopWatch2();
   if (t.err !== "") say(`teleport said on stderr:\n${tail(t.err, 12)}`);
   must(t, `fleetctl teleport on ${from}`);
   const r = JSON.parse(t.out) as {
