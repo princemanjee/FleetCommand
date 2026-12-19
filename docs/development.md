@@ -2783,9 +2783,21 @@ Check: `bun test test/agent-templates.test.ts test/skills-in-berths.test.ts`.
 | pi | not supported. The route's provider file says `supportsReasoningEffort: false`, so Pi sends none | `--tools read,grep,find,ls,...`, always with `ask_owner` and `report_status`, since `--tools` also filters extension tools | none: Pi has no MCP client |
 | gemini, the ACP classes | not supported | not supported | not supported |
 
-The harness reads its settings from the account's home, so dispatch does too, never from a stand-in fleet home. The servers dispatch itself gives the launch (the ask tool `fleet-ask`, and a REA task's `rea`) are neither given twice nor turned off, and keep their tools. The live proofs, with what each agent listed, are in `.scratch/agent-templates/proof-03.md`. To run one again: `FLEET_PROOF_CLASS=<class> FLEET_PROOF_TEMPLATE=code-search bun test --timeout 600000 test/class-dispatch-proof.test.ts`. It is opt-in, costs model tokens, and runs in a private core with a throwaway fleet home. Ticket 05 adds the Task's `agent` field, the brief block and the refusals.
+The harness reads its settings from the account's home, so dispatch does too, never from a stand-in fleet home. The servers dispatch itself gives the launch (the ask tool `fleet-ask`, and a REA task's `rea`) are neither given twice nor turned off, and keep their tools. The live proofs, with what each agent listed, are in `.scratch/agent-templates/proof-03.md`. To run one again: `FLEET_PROOF_CLASS=<class> FLEET_PROOF_TEMPLATE=code-search bun test --timeout 600000 test/class-dispatch-proof.test.ts`. It is opt-in, costs model tokens, and runs in a private core with a throwaway fleet home. The Task's `agent` field, the brief block and the refusals are in the next section.
 
 Check: `bun test test/harness-limits.test.ts`.
+
+### Dispatch from a template (task P23.SS1.SH1.T5)
+
+Code: `src/dispatch-template.ts`, with `src/dispatch-cli.ts` and `dispatchTask` in `src/dispatch.ts`.
+
+- **Which template.** In this order: `fleetctl dispatch <task> --agent <slug>`; the Task's `agent` field (`fleetctl plan add|set --agent <slug>`, `--agent none` takes it off, `fleetctl plan show <task>` prints it); the template of the assignee's card (`fleetctl agent card <name> --template <slug>`, `--template none` takes it off). With none of the three, dispatch uses `builder` and says so (`no agent template named for <task>; using builder`) until the backfill (ticket 07) is done. The fallback does not look up the template's skills and only warns when the Task has no try-it steps.
+- **What comes from the template.** Class, model, effort, tool allow list and MCP servers. The skills the template names are checked on this machine and listed in the brief; they are not copied into the agent's working copy yet (ticket 04). `--class` and `--model` change one run only: `--model` must be a model the class has, and a read-only template cannot move to a class that cannot hold a read-only tool list. The fallback keeps the old, unchecked meaning of both flags.
+- **The brief.** A "How you are built" block, before the Rules, with the template's slug and the six fields in section 13's order (rank and role, provider and model, effort, skills, tools and MCP, what done means), then the template's own craft lines.
+- **The run's detail.** `fleetctl plan detail <task>` shows `template: <slug>`, recorded when the agent starts, and the dispatch record in the ledger carries `template` and `template_source`.
+- **What dispatch refuses, before anything is created.** Each message says what to run. `unknown_template` (run `fleetctl agent template list`); `bad_template`, a template that fails its check (run `fleetctl agent template check <slug>`); `wrong_rank`, a sub-agent (lieutenant) template such as `test-runner` (the agent that owns the task starts it with `fleetctl fighter launch --agent <slug>`); `read_only_class`, a read-only template on a class that cannot hold a read-only tool list (gemini and the other classes with no limits); `model_not_allowed`, a `--model` the class does not have; `wrong_machine`, a template whose `machines` leaves out this machine; `no_try_it`, a Task whose description has no "Try it" steps.
+
+Check: `bun test test/dispatch-template.test.ts test/harness-limits.test.ts`.
 
 ## Workflow scripts in a sandbox (task P21.SS4.SH1.T1)
 

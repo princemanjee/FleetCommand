@@ -1,0 +1,704 @@
+// Task P23.SS1.SH1.T5: `fleetctl dispatch --agent`, the Task `agent` field, a card's template, the
+// brief's "How you are built" block, and every refusal of spec section 6 that dispatch makes
+// before anything is created. A fake core stands in for the terminal core; no program runs.
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { findShipClass } from "../src/adapters.ts";
+import {
+  type AgentTemplate,
+  allTemplateSkills,
+  builtinTemplates,
+  toAgentTemplate,
+} from "../src/agent-templates.ts";
+import { main } from "../src/cli.ts";
+import { commission } from "../src/commission.ts";
+import { dispatchTask } from "../src/dispatch.ts";
+import { runDispatchCommand } from "../src/dispatch-cli.ts";
+import {
+  assertDispatchable,
+  builtBlockLines,
+  chooseTemplateSlug,
+  hasTryItSteps,
+  runChoice,
+} from "../src/dispatch-template.ts";
+import type { HcSession } from "../src/herdr/transport.ts";
+import {
+  findItem,
+  importPlan,
+  type Plan,
+  requirePlan,
+} from "../src/plan-store.ts";
+import { joinAgent, readRoster, runRosterCommand } from "../src/roster.ts";
+import { parseToml } from "../src/toml.ts";
+
+setDefaultTimeout(120_000);
+const base = realpathSync(
+  mkdtempSync(join(tmpdir(), "fleetctl-dispatch-tpl-")),
+);
+const fleetHome = join(base, "fleet-home");
+mkdirSync(fleetHome, { recursive: true });
+const SAVED_FLEET_HOME = process.env.FLEET_HOME;
+process.env.FLEET_HOME = fleetHome;
+afterAll(() => {
+  if (SAVED_FLEET_HOME === undefined) delete process.env.FLEET_HOME;
+  else process.env.FLEET_HOME = SAVED_FLEET_HOME;
+  rmSync(base, { recursive: true, force: true });
+});
+
+// ---------------------------------------------------------------- stand-in skills
+
+/** A home holding every skill the built-in templates name, so the template check passes anywhere. */
+function writeSkill(dir: string, name: string): void {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, "SKILL.md"),
+    `---\nname: ${name}\ndescription: Stand-in for ${name}.\n---\n\nBody.\n`,
+  );
+}
+for (const { name } of allTemplateSkills(builtinTemplates())) {
+  const [plugin, skill] = name.includes(":")
+    ? (name.split(":") as [string, string])
+    : [undefined, name];
+  writeSkill(
+    plugin === undefined
+      ? join(base, ".claude", "skills", skill as string)
+      : join(
+          base,
+          ".claude",
+          "plugins",
+          "cache",
+          "market",
+          plugin,
+          "1.0.0",
+          "skills",
+          skill as string,
+        ),
+    name,
+  );
+}
+const SKILLS_LIB = join(base, "skills-lib");
+for (const s of ["stand-in", "tdd", "supabase-postgres-best-practices"])
+  writeSkill(join(SKILLS_LIB, s), s);
+
+// ---------------------------------------------------------------- a repo, a plan, a fake core
+
+const gitEnv = { ...process.env, GIT_CONFIG_COUNT: "0" };
+function git(cwd: string, ...args: string[]): void {
+  const r = spawnSync("git", args, { cwd, encoding: "utf8", env: gitEnv });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+}
+const TASK = "P1.SS1.SH1.T1";
+const WITH_TRY_IT = "build it. Try it: 1. run it and look at the answer.";
+const item = (o: Record<string, unknown>) => ({
+  status: "backlog",
+  desc: "",
+  ...o,
+});
+function planWith(task: Record<string, unknown> = {}): Plan {
+  return {
+    title: "template test plan",
+    project: "T",
+    labels: {
+      epic: "Planet",
+      feature: "Space Station",
+      sprint: "Ship",
+      task: "Task",
+      item: "Target",
+    },
+    items: [
+      item({ id: "P1", level: "epic", title: "E", parent: null }),
+      item({ id: "P1.SS1", level: "feature", title: "F", parent: "P1" }),
+      item({ id: "P1.SS1.SH1", level: "sprint", title: "S", parent: "P1.SS1" }),
+      item({
+        id: TASK,
+        level: "task",
+        title: "Make the schema",
+        parent: "P1.SS1.SH1",
+        desc: WITH_TRY_IT,
+        ref: 1,
+        after: [],
+        priority: "high",
+        ...task,
+      }),
+    ],
+  } as unknown as Plan;
+}
+
+const COMMANDER_TOML = (
+  slug: string,
+  extra = "",
+  tools = "",
+) => `slug = "${slug}"
+title = "${slug}"
+rank = "commander"
+role = "Role of ${slug} for {task}."
+class = "claude-code"
+model = "sonnet"
+effort = "medium"
+skills = ["stand-in"]
+machines = []
+${extra}
+[tools]
+allow = ["Read", "Edit", "Grep"]
+mcp = []
+read_only = false
+${tools}
+[done]
+checked_by = "the First Mate"
+steps = "The Try it steps of ${slug}."
+
+[brief]
+lines = ["A craft line of ${slug}."]
+`;
+
+let n = 0;
+async function repo(
+  task: Record<string, unknown> = {},
+  templates: Record<string, string> = {},
+): Promise<string> {
+  const dir = join(base, `repo${n++}`);
+  mkdirSync(dir);
+  git(dir, "init", "-q", "-b", "main");
+  git(dir, "config", "user.email", "t@example.invalid");
+  git(dir, "config", "user.name", "t");
+  writeFileSync(join(dir, "a.txt"), "a\n");
+  writeFileSync(join(dir, ".gitignore"), ".fleet/\n");
+  git(dir, "add", "a.txt", ".gitignore");
+  git(dir, "commit", "-q", "-m", "init");
+  commission(dir);
+  await importPlan(dir, JSON.stringify(planWith(task)), { home: base });
+  mkdirSync(join(dir, ".fleet", "agents"), { recursive: true });
+  for (const [slug, text] of Object.entries({
+    alpha: COMMANDER_TOML("alpha"),
+    beta: COMMANDER_TOML("beta"),
+    gamma: COMMANDER_TOML("gamma"),
+    ...templates,
+  }))
+    writeFileSync(join(dir, ".fleet", "agents", `${slug}.toml`), text);
+  return dir;
+}
+
+function fakeCore() {
+  const runs: Record<string, unknown>[] = [];
+  const sends: Record<string, unknown>[] = [];
+  let live: Record<string, unknown> | undefined;
+  const client = {
+    call: (async (method: string, params: Record<string, unknown>) => {
+      switch (method) {
+        case "terminal.list":
+          return { terminals: [], hidden_finished: 0, machines: [] };
+        case "terminal.run":
+          runs.push(params);
+          live = {
+            address: "t9",
+            argv: params.argv,
+            cols: 200,
+            created_ms: 0,
+            cwd: params.cwd,
+            labels: params.labels,
+            rows: 120,
+            screen: "exact",
+            state: "live",
+            name: params.name,
+            status: { state: "idle" },
+          };
+          return live;
+        case "terminal.get":
+          return live;
+        case "terminal.read":
+          return { text: "" };
+        case "terminal.send":
+          sends.push(params);
+          return { started: true, turn: 0 };
+        default:
+          return {};
+      }
+    }) as never,
+  };
+  return { client, runs, sends };
+}
+
+function fakeSession(core: ReturnType<typeof fakeCore>): HcSession {
+  return {
+    request: (method: string, params?: object) =>
+      method === "hello"
+        ? Promise.resolve({
+            generation: 1,
+            core: {},
+            features: [],
+            methods: [],
+          })
+        : (
+            core.client.call as unknown as (
+              m: string,
+              p?: object,
+            ) => Promise<unknown>
+          )(method, params),
+    close: () => {},
+  } as unknown as HcSession;
+}
+
+/** `fleetctl dispatch TASK ...` through the command line on a fresh repo. */
+async function cli(
+  args: string[],
+  task: Record<string, unknown> = {},
+  templates: Record<string, string> = {},
+) {
+  const dir = await repo(task, templates);
+  const core = fakeCore();
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await runDispatchCommand(
+    [TASK, "--root", dir, "--no-window", ...args],
+    {
+      out: (l) => out.push(l),
+      err: (l) => err.push(l),
+      home: base,
+      connect: async () => fakeSession(core),
+      homePull: async () => ({ state: "skipped", line: "" }),
+      skillsDir: SKILLS_LIB,
+      sandbox: { fleetHome },
+    },
+  );
+  return {
+    dir,
+    code,
+    out,
+    err,
+    errText: err.join("\n"),
+    core,
+    argv: core.runs[0]?.argv as string[] | undefined,
+    brief: core.sends[0] === undefined ? "" : JSON.stringify(core.sends[0]),
+  };
+}
+
+/** What nothing was created: no terminal started, no berth. */
+function expectNothingCreated(r: Awaited<ReturnType<typeof cli>>): void {
+  expect(r.core.runs.length).toBe(0);
+  expect(r.core.sends.length).toBe(0);
+}
+
+// ---------------------------------------------------------------- precedence
+
+describe("which template a dispatch uses", () => {
+  const roster = [{ name: "dana", template: "gamma" }] as never;
+
+  test("--agent, then the Task's agent field, then the assignee's card", () => {
+    expect(
+      chooseTemplateSlug("alpha", { agent: "beta", assignee: "dana" }, roster),
+    ).toEqual({ slug: "alpha", source: "flag" });
+    expect(
+      chooseTemplateSlug(
+        undefined,
+        { agent: "beta", assignee: "dana" },
+        roster,
+      ),
+    ).toEqual({ slug: "beta", source: "task" });
+    expect(chooseTemplateSlug(undefined, { assignee: "dana" }, roster)).toEqual(
+      { slug: "gamma", source: "card" },
+    );
+    expect(chooseTemplateSlug(undefined, {}, roster)).toBeUndefined();
+    expect(
+      chooseTemplateSlug(undefined, { assignee: "nobody" }, roster),
+    ).toBeUndefined();
+  });
+
+  test("through the command: the flag wins over the Task and the card", async () => {
+    joinAgent("dana");
+    expect(
+      runRosterCommand("card", ["dana", "--template", "gamma"], {
+        out: () => {},
+        err: (l) => {
+          throw new Error(l);
+        },
+      }),
+    ).toBe(0);
+    const flag = await cli(["--agent", "alpha"], {
+      agent: "beta",
+      assignee: "dana",
+    });
+    expect(flag.code).toBe(0);
+    expect(flag.out.join("\n")).toContain("template alpha (--agent)");
+    const task = await cli([], { agent: "beta", assignee: "dana" });
+    expect(task.out.join("\n")).toContain("template beta (the agent field of");
+    const card = await cli([], { assignee: "dana" });
+    expect(card.out.join("\n")).toContain(
+      "template gamma (the assignee's card)",
+    );
+  });
+
+  test("a card's template shows on the card and can be taken off", () => {
+    const out: string[] = [];
+    runRosterCommand("card", ["dana"], {
+      out: (l) => out.push(l),
+      err: () => {},
+    });
+    expect(out.join("\n")).toContain("template gamma");
+    runRosterCommand("card", ["dana", "--template", "none"], {
+      out: () => {},
+      err: () => {},
+    });
+    expect(
+      readRoster().find((a) => a.name === "dana")?.template,
+    ).toBeUndefined();
+  });
+
+  test("a card's template must be a slug", () => {
+    const err: string[] = [];
+    const code = runRosterCommand(
+      "card",
+      ["dana", "--template", "Not A Slug"],
+      {
+        out: () => {},
+        err: (l) => err.push(l),
+      },
+    );
+    expect(code).toBe(1);
+    expect(err.join("\n")).toContain("not an agent template slug");
+  });
+});
+
+// ---------------------------------------------------------------- the Task's agent field
+
+describe("the Task agent field", () => {
+  test("plan add and plan set take --agent; plan show prints it", async () => {
+    const dir = await repo();
+    const run = async (...a: string[]) => {
+      const out: string[] = [];
+      const err: string[] = [];
+      const code = await main(
+        [...a],
+        (l) => out.push(l),
+        (l) => err.push(l),
+      );
+      return { code, out: out.join("\n"), err: err.join("\n") };
+    };
+    const set = await run(
+      "plan",
+      "set",
+      TASK,
+      "--agent",
+      "database",
+      "--root",
+      dir,
+    );
+    expect(set.code).toBe(0);
+    expect(set.out).toContain("updated");
+    const show = await run("plan", "show", TASK, "--root", dir);
+    expect(show.out).toContain("agent: database");
+    const bad = await run(
+      "plan",
+      "set",
+      TASK,
+      "--agent",
+      "Bad Slug",
+      "--root",
+      dir,
+    );
+    expect(bad.code).not.toBe(0);
+    expect(findItem(requirePlan(dir, { home: base }), TASK).agent).toBe(
+      "database",
+    );
+    const off = await run(
+      "plan",
+      "set",
+      TASK,
+      "--agent",
+      "none",
+      "--root",
+      dir,
+    );
+    expect(off.code).toBe(0);
+    expect(
+      findItem(requirePlan(dir, { home: base }), TASK).agent,
+    ).toBeUndefined();
+    const add = await run(
+      "plan",
+      "add",
+      "--level",
+      "task",
+      "--title",
+      "Another",
+      "--parent",
+      "P1.SS1.SH1",
+      "--agent",
+      "builder",
+      "--root",
+      dir,
+    );
+    expect(add.code).toBe(0);
+    expect(
+      requirePlan(dir, { home: base }).items.find((i) => i.title === "Another")
+        ?.agent,
+    ).toBe("builder");
+  });
+});
+
+// ---------------------------------------------------------------- the brief and the detail
+
+describe("a dispatched Commander", () => {
+  test("the brief's How you are built block shows the six fields", async () => {
+    const r = await cli(["--agent", "alpha"]);
+    expect(r.code).toBe(0);
+    const brief = JSON.parse(r.brief).text as string | undefined;
+    const text = brief ?? r.brief;
+    expect(text).toContain("How you are built");
+    expect(text).toContain("template: alpha");
+    expect(text).toContain(
+      "1. rank and role: commander. Role of alpha for Make the schema.",
+    );
+    expect(text).toContain("2. provider and model: claude-code, sonnet");
+    expect(text).toContain("3. effort: medium");
+    expect(text).toContain("4. skills: stand-in");
+    expect(text).toContain(
+      "5. tools and MCP: tools Read, Edit, Grep; MCP servers none",
+    );
+    expect(text).toContain("6. done means: The Try it steps of alpha.");
+    expect(text).toContain("A craft line of alpha.");
+    // The launch takes the template's model and effort.
+    expect(r.argv).toContain("sonnet");
+    expect(r.argv).toContain("--effort");
+  });
+
+  test("the run's detail records the template used", async () => {
+    const r = await cli(["--agent", "beta"]);
+    expect(r.code).toBe(0);
+    const it = findItem(requirePlan(r.dir, { home: base }), TASK);
+    expect(it.detail?.template).toBe("beta");
+  });
+
+  test("--model overrides one run, inside the class's models", async () => {
+    const r = await cli(["--agent", "alpha", "--model", "opus"]);
+    expect(r.code).toBe(0);
+    expect(r.argv).toContain("opus");
+    expect(r.brief).toContain("claude-code, opus");
+    const bad = await cli(["--agent", "alpha", "--model", "Gemini Neon"]);
+    expect(bad.code).toBe(1);
+    expect(bad.errText).toContain("model_not_allowed");
+    expectNothingCreated(bad);
+  });
+
+  test("with no template named it uses builder and warns", async () => {
+    const r = await cli([]);
+    expect(r.code).toBe(0);
+    expect(r.err.join("\n")).toContain("no agent template named");
+    expect(r.err.join("\n")).toContain("using builder");
+    expect(r.out.join("\n")).toContain("template builder (no template named)");
+    expect(r.brief).toContain(
+      "template: builder (the default; no template was named)",
+    );
+    const it = findItem(requirePlan(r.dir, { home: base }), TASK);
+    expect(it.detail?.template).toBe("builder");
+  });
+
+  test("with no template and no try-it steps the fallback only warns", async () => {
+    const r = await cli([], { desc: "no steps here" });
+    expect(r.code).toBe(0);
+    expect(r.err.join("\n")).toContain("no try-it steps");
+  });
+});
+
+// ---------------------------------------------------------------- the refusals
+
+describe("dispatch refuses before anything is created", () => {
+  test("an unknown template: says what to run", async () => {
+    const r = await cli(["--agent", "nope"]);
+    expect(r.code).toBe(1);
+    expect(r.errText).toContain('unknown_template: no agent template "nope"');
+    expect(r.errText).toContain("fleetctl agent template list");
+    expectNothingCreated(r);
+  });
+
+  test("a template that fails its check: says what to run", async () => {
+    const r = await cli(
+      ["--agent", "broken"],
+      {},
+      {
+        broken: COMMANDER_TOML("broken").replace(
+          'effort = "medium"',
+          'effort = "extreme"',
+        ),
+      },
+    );
+    expect(r.code).toBe(1);
+    expect(r.errText).toContain("bad_template");
+    expect(r.errText).toContain("fleetctl agent template check broken");
+    expectNothingCreated(r);
+  });
+
+  test("a template naming a skill this machine lacks fails its check", async () => {
+    const r = await cli(
+      ["--agent", "lacking"],
+      {},
+      {
+        lacking: COMMANDER_TOML("lacking").replace(
+          '["stand-in"]',
+          '["not-installed-anywhere"]',
+        ),
+      },
+    );
+    expect(r.code).toBe(1);
+    expect(r.errText).toContain("bad_template");
+    expect(r.errText).toContain("not-installed-anywhere");
+    expectNothingCreated(r);
+  });
+
+  test("a Fighter template for a Commander (test-runner)", async () => {
+    const r = await cli(["--agent", "test-runner"]);
+    expect(r.code).toBe(1);
+    expect(r.errText).toContain("wrong_rank");
+    expect(r.errText).toContain("Fighter template");
+    expect(r.errText).toContain("fleetctl fighter launch --agent test-runner");
+    expectNothingCreated(r);
+  });
+
+  test("a read-only template on a class that cannot enforce it", async () => {
+    const readOnly = COMMANDER_TOML("reader")
+      .replace("read_only = false", "read_only = true")
+      .replace('allow = ["Read", "Edit", "Grep"]', 'allow = ["Read", "Grep"]');
+    const ok = await cli(["--agent", "reader"], {}, { reader: readOnly });
+    expect(ok.code).toBe(0);
+    const r = await cli(
+      ["--agent", "reader", "--class", "gemini"],
+      {},
+      { reader: readOnly },
+    );
+    expect(r.code).toBe(1);
+    expect(r.errText).toContain("read_only_class");
+    expect(r.errText).toContain("cannot hold a read-only tool list");
+    expectNothingCreated(r);
+  });
+
+  test("a template for another machine", async () => {
+    const dir = await repo();
+    const core = fakeCore();
+    const t = template(
+      COMMANDER_TOML("macs", 'machines = ["mac"]').replace(
+        "machines = []\n",
+        "",
+      ),
+    );
+    await expect(
+      dispatchTask(
+        core.client,
+        {
+          task: TASK,
+          repo: dir,
+          kind: "build",
+          shipClass: findShipClass("claude-code"),
+          template: { template: t, source: "flag", tryIt: true },
+        },
+        { home: base, machine: "pc", ledger: { home: base, mirrorDir: null } },
+      ),
+    ).rejects.toThrow(/runs only on mac and this machine is pc/);
+    expect(core.runs.length).toBe(0);
+  });
+
+  test("a Task with no try-it steps names what is missing", async () => {
+    const r = await cli(["--agent", "alpha"], { desc: "build it, no steps" });
+    expect(r.code).toBe(1);
+    expect(r.errText).toContain("no_try_it");
+    expect(r.errText).toContain("no try-it steps in its description");
+    expect(r.errText).toContain(`fleetctl plan set ${TASK} --desc`);
+    expectNothingCreated(r);
+  });
+
+  test("the Task's own agent field is refused the same way", async () => {
+    const r = await cli([], { agent: "test-runner" });
+    expect(r.code).toBe(1);
+    expect(r.errText).toContain("wrong_rank");
+    expectNothingCreated(r);
+  });
+});
+
+// ---------------------------------------------------------------- the pieces
+
+function template(text: string): AgentTemplate {
+  const table = parseToml(text);
+  return toAgentTemplate({
+    slug: table.slug as string,
+    source: "repo",
+    path: `${table.slug}.toml`,
+    text,
+    overrides: false,
+    table,
+  });
+}
+
+describe("the pieces", () => {
+  test("hasTryItSteps wants steps after the words", () => {
+    expect(hasTryItSteps("Try it: 1. run it")).toBe(true);
+    expect(hasTryItSteps("x\n\nTry it\n1. run it")).toBe(true);
+    expect(hasTryItSteps("Try it:")).toBe(false);
+    expect(hasTryItSteps("nothing")).toBe(false);
+  });
+
+  test("assertDispatchable and runChoice refuse each with a kind", () => {
+    const base_ = template(COMMANDER_TOML("t"));
+    const cls = findShipClass("claude-code");
+    const ctx = {
+      shipClass: cls,
+      machine: "mac",
+      item: { id: TASK, desc: WITH_TRY_IT },
+      tryIt: true,
+    };
+    expect(() => assertDispatchable(base_, ctx)).not.toThrow();
+    expect(() =>
+      assertDispatchable({ ...base_, rank: "lieutenant" }, ctx),
+    ).toThrow(/Fighter template/);
+    expect(() =>
+      assertDispatchable({ ...base_, rank: "captain" }, ctx),
+    ).toThrow(/captain template/);
+    expect(() =>
+      assertDispatchable({ ...base_, machines: ["rog"] }, ctx),
+    ).toThrow(/runs only on rog/);
+    expect(() =>
+      assertDispatchable(
+        { ...base_, tools: { ...base_.tools, read_only: true } },
+        { ...ctx, shipClass: findShipClass("gemini") },
+      ),
+    ).toThrow(/cannot hold a read-only tool list/);
+    expect(() =>
+      assertDispatchable(base_, { ...ctx, item: { id: TASK, desc: "x" } }),
+    ).toThrow(/no try-it steps/);
+    expect(() =>
+      assertDispatchable(base_, {
+        ...ctx,
+        item: { id: TASK, desc: "x" },
+        tryIt: false,
+      }),
+    ).not.toThrow();
+    expect(runChoice(base_, {}, findShipClass)).toEqual({
+      className: "claude-code",
+      model: "sonnet",
+    });
+    expect(runChoice(base_, { model: "opus" }, findShipClass).model).toBe(
+      "opus",
+    );
+    expect(() => runChoice(base_, { model: "gpt-5" }, findShipClass)).toThrow(
+      /no such model/,
+    );
+  });
+
+  test("builtBlockLines puts the six fields in section 13's order", () => {
+    const lines = builtBlockLines({
+      template: template(COMMANDER_TOML("t")),
+      source: "flag",
+      className: "claude-code",
+      model: undefined,
+      title: "Do it",
+    });
+    expect(lines[0]).toBe("How you are built");
+    expect(lines.filter((l) => /^ {2}[1-6]\. /.test(l)).length).toBe(6);
+    expect(lines.join("\n")).toContain("the harness's own model");
+  });
+});
