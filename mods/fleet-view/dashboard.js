@@ -66,7 +66,7 @@ export function usageDays(report) {
   for (const d of Array.isArray(report?.days) ? report.days : []) {
     const day = String(d?.day ?? "");
     if (!day) continue;
-    const row = (out[day] ??= { claude: 0, codex: 0, other: 0 });
+    const row = (out[day] ??= { claude: 0, codex: 0 });
     for (const [engine, u] of Object.entries(d?.agents ?? {})) {
       const n = ["input", "output", "cacheRead", "cacheWrite"].reduce((s, k) => s + (Number(u?.[k]) || 0), 0);
       row[engine === "codex" ? "codex" : "claude"] += n;
@@ -77,12 +77,12 @@ export function usageDays(report) {
   // sessions the records do not cover, such as an agent started outside FleetCommand); every other program (Pi, ACP,
   // Antigravity) is "other". Gemini CLI is left to `ext`, which already counts it.
   for (const [day, byClass] of Object.entries(report?.tokens ?? {})) {
-    const row = (out[day] ??= { claude: 0, codex: 0, other: 0 });
+    const row = (out[day] ??= { claude: 0, codex: 0 });
     for (const [cls, n] of Object.entries(byClass ?? {})) {
       const v = Number(n) || 0;
       if (cls === "claude-code") row.claude = v;
       else if (cls === "codex") row.codex = v;
-      else if (cls !== "gemini") row.other += v;
+      else if (cls !== "gemini") row.other = (row.other || 0) + v;
     }
   }
   return out;
@@ -99,7 +99,7 @@ export function mergeUsageDays(reports) {
       const cur = row(day);
       cur.claude += r.claude;
       cur.codex += r.codex;
-      cur.other += r.other;
+      cur.other += r.other || 0;
     }
     for (const [day, n] of Object.entries(rep?.ext?.gemini ?? {})) row(day).gemini += Number(n) || 0;
     for (const [day, n] of Object.entries(rep?.ext?.agy ?? {})) row(day).agy += Number(n) || 0;
