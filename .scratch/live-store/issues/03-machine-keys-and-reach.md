@@ -10,7 +10,7 @@
 
 **Blocked by:** 02 (Run the live store in Docker on the Mac: fleetctl livestore up, down and status)
 
-**Status:** ready (D1-D7 answered 19 Dec; P26.SS1.SH1.T2 and T3 wait on D9, P26.SS5.SH1.T1 on D8 and D10)
+**Status:** ready (D1-D10 answered by the owner 19 Dec)
 
 **Spec:** .scratch/live-store/spec.md
 

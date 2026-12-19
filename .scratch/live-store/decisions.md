@@ -96,6 +96,9 @@ The owner's words, from the Decisions page (relayed by the First Mate, inbox mes
 - **D5** (19 Dec 20:19 UTC): "The watcher on each machine sends each new ledger record and plan change within a second, and replays from where it stopped after an outage"
 - **D6** (19 Dec 20:19 UTC): "On the Mac in Docker, one copy restarted by Docker; the PC and ROG reach it over the network they already use"
 - **D7** (19 Dec 20:20 UTC): "Decisions and Dashboard first, then the rest page by page"
+- **D8** (19 Dec 20:31 UTC): "Yes: the window shows its own change at once; nothing else moves until the store is back"
+- **D9** (19 Dec 20:31 UTC): "A WebSocket port on the Mac with TLS from the fleet's own CA (the one OmniRoute uses), home network and Tailscale only, a password per machine from fleetctl secret"
+- **D10** (19 Dec 20:32 UTC): "The last values the window saved on disk, marked 'as of', replaced as soon as the store answers"
 
 D3 and D4 are not the options recommended in round 1; the spec, ADR 0012 and the tickets now follow them. D5 to D7 are the recommended options, which the spec already built, so only the record changed. D4 to D7 were answered in the plan but not named in the inbox messages (0001, 0002); message 0002 asked to keep D4 to D7 waiting, but the owner had already answered them.
 
@@ -105,6 +108,10 @@ D3 and D4 are not the options recommended in round 1; the spec, ADR 0012 and the
 - The window reads its store password with `fleetctl secret get` when it starts and keeps it in memory only (the Security tab already reads secrets this way).
 - No per-machine view keeper and no page view files (D3 replaced them).
 - No fallback to today's fleet-wide reads while the store is down (D4).
+
+## Notes for the supervisor, inbox 0005 (19 Dec)
+
+- D8 to D10 answered (20:31-20:32 UTC), all the recommended options; recorded verbatim from the plan's record. P26.SS1.SH1.T2, P26.SS1.SH1.T3 and P26.SS5.SH1.T1 set to todo: no P26 Task is held now.
 
 ## Notes for the supervisor, inbox 0003 (19 Dec)
 

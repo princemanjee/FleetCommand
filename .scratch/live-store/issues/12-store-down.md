@@ -10,7 +10,7 @@
 
 **Blocked by:** 09 (Decisions and the Dashboard draw from the live connection)
 
-**Status:** ready (D1-D7 answered 19 Dec; P26.SS1.SH1.T2 and T3 wait on D9, P26.SS5.SH1.T1 on D8 and D10)
+**Status:** ready (D1-D10 answered by the owner 19 Dec)
 
 **Spec:** .scratch/live-store/spec.md
 
@@ -23,7 +23,7 @@
 ## Try it
 
 1. On the Mac: fleetctl livestore down, then on the PC click through the pages: each draws and says 'as of <time>'
-2. Answer a decision on the PC meanwhile and see what D8 says happens
+2. Answer a decision on the PC meanwhile: it leaves the PC's Decisions page at once, and nothing else on the page moves until the store is back (D8)
 3. fleetctl livestore up: the 'as of' note goes within 10 s
 
 ## Work items
