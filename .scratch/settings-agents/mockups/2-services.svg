@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" style="white-space:pre" width="980" height="520" viewBox="0 0 980 520" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13">
+  <rect width="980" height="520" fill="#16181d"/>
+  <text x="20" y="30" fill="#e8e8ea" font-size="17" font-weight="600">Mock-up 2: Machines &gt; Services (feature 1, option 1 recommended)</text>
+  <text x="20" y="50" fill="#9aa3ad">One row per service. Host is a picker; a service the rules tie to one machine shows a lock and the rule.</text>
+  <rect x="20" y="66" width="940" height="360" rx="6" fill="#1f2229" stroke="#2e323b"/>
+  <g fill="#9aa3ad" font-size="12">
+    <text x="36" y="90">SERVICE</text><text x="250" y="90">HOST</text><text x="420" y="90">STATE</text><text x="540" y="90">CAN RUN ON</text><text x="760" y="90">ACTION</text>
+  </g>
+  <line x1="30" y1="100" x2="950" y2="100" stroke="#2e323b"/>
+  <g fill="#e8e8ea">
+    <text x="36" y="126">Plan home (every plan)</text><text x="250" y="126">pc  ▾</text><text x="420" y="126" fill="#5fd38d">● up</text><text x="540" y="126">mac, pc, rog</text><text x="760" y="126" fill="#7fd1ff">Move…</text>
+    <text x="36" y="160">OmniRoute (local model router)</text><text x="250" y="160">mac  ▾</text><text x="420" y="160" fill="#5fd38d">● up</text><text x="540" y="160">mac, pc, rog</text><text x="760" y="160" fill="#7fd1ff">Move…</text>
+    <text x="36" y="194">Live store (NATS)</text><text x="250" y="194">mac  🔒</text><text x="420" y="194" fill="#9aa3ad">○ not built</text><text x="540" y="194">mac only: ADR 0012 (D6)</text><text x="760" y="194" fill="#9aa3ad">locked</text>
+    <text x="36" y="228">Docker services (14)</text><text x="250" y="228">mac  🔒</text><text x="420" y="228" fill="#5fd38d">● 13 up</text><text x="420" y="244" fill="#ff7a7a">  1 down</text><text x="540" y="228">mac only: rule pack 7</text><text x="760" y="228" fill="#9aa3ad">locked</text>
+    <text x="36" y="268">oMLX (local models)</text><text x="250" y="268">mac  🔒</text><text x="420" y="268" fill="#5fd38d">● up</text><text x="540" y="268">mac (MLX needs Apple)</text><text x="760" y="268" fill="#9aa3ad">locked</text>
+    <text x="36" y="302">First Mate and Director</text><text x="250" y="302">pc  ▾</text><text x="420" y="302" fill="#5fd38d">● up</text><text x="540" y="302">mac, pc, rog</text><text x="760" y="302" fill="#7fd1ff">Move…</text>
+    <text x="36" y="336">Watcher</text><text x="250" y="336">every machine</text><text x="420" y="336" fill="#5fd38d">● 3 of 3</text><text x="540" y="336">one on each machine</text><text x="760" y="336" fill="#9aa3ad">per machine</text>
+  </g>
+  <text x="36" y="384" fill="#9aa3ad">Move… asks once, then fleetctl stops it on the old host, starts it on the new one, checks it answers and</text>
+  <text x="36" y="402" fill="#9aa3ad">points every machine at it. If the new host's probe fails, it moves back and says why.</text>
+  <rect x="20" y="440" width="940" height="64" rx="6" fill="#1b1d22" stroke="#2e323b"/>
+  <text x="36" y="464" fill="#e8e8ea" font-weight="600">Each machine page gets a Services tab</text>
+  <text x="36" y="486" fill="#9aa3ad">mac &gt; Services: the same rows filtered to what the Mac hosts, with each keeper (launch agent, Docker restart).</text>
+</svg>
