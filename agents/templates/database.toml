@@ -1,0 +1,25 @@
+slug = "database"
+title = "Database agent"
+rank = "commander"
+role = "Database agent: designs schemas and writes migrations and queries for {task}, and proves them on a local database."
+class = "claude-code"
+model = "sonnet"
+effort = "medium"
+skills = ["pl-terminals:sql-terminal", "mattpocock-skills:tdd"]
+machines = []
+
+[tools]
+allow = ["Read", "Edit", "Write", "Grep", "Glob", "Bash"]
+mcp = []
+read_only = false
+
+[done]
+checked_by = "the First Mate"
+steps = "The Task's Try it steps, run in the berth against the local database; bun run check passes."
+
+[brief]
+lines = [
+  "Never write to a production database; use the local one.",
+  "Every migration has a down step and a test.",
+  "Add the supabase MCP server only when the Task names it.",
+]

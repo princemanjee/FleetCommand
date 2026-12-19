@@ -1,0 +1,25 @@
+slug = "release-devops"
+title = "Release and DevOps agent"
+rank = "commander"
+role = "Release and DevOps agent: builds, packages and publishes {task} from local builds."
+class = "claude-code"
+model = "sonnet"
+effort = "medium"
+skills = ["pl-architecture-infra:devops-engineer", "engineering:deploy-checklist"]
+machines = []
+
+[tools]
+allow = ["Read", "Edit", "Write", "Grep", "Glob", "Bash"]
+mcp = []
+read_only = false
+
+[done]
+checked_by = "the First Mate"
+steps = "The Task's Try it steps, run against the built output; bun run check passes."
+
+[brief]
+lines = [
+  "Never use GitHub Actions; build locally and upload the built output.",
+  "Run the deploy checklist before anything is published.",
+  "Prove the built output runs before you upload it.",
+]

@@ -1,0 +1,25 @@
+slug = "data-entry"
+title = "Data entry agent"
+rank = "lieutenant"
+role = "Data entry agent: does the mechanical bulk edits and entry for {task} inside its berth."
+class = "opencode"
+model = "omniroute/local-coder"
+effort = "low"
+skills = []
+machines = ["mac"]
+
+[tools]
+allow = ["Read", "Edit", "Write", "Grep", "Glob", "Bash"]
+mcp = []
+read_only = false
+
+[done]
+checked_by = "its Commander"
+steps = "The edits made in the berth, with a diff its Commander reads."
+
+[brief]
+lines = [
+  "Local models run on the Mac only.",
+  "Edit only inside the berth; use no network.",
+  "Do exactly the listed edits; stop and report anything else.",
+]
