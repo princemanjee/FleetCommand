@@ -60,4 +60,19 @@ Command names (such as `fleetctl spacedock`, `fleetctl berth`, `fleetctl ship`, 
 | teleport | teleport | Moving a Commander, with its Berth branch and native session, from one Sector to another and resuming it there. |
 | loop | loop | A recurring Task template the watcher dispatches on a schedule, reporting only when something needs the owner. |
 | command guard | command guard | The hook dispatch installs in each Berth that refuses a few catastrophic shell commands (wiping a disk, deleting a home folder or a hosted repository). An accident net, not a sandbox (ADR 0007). |
+| ACP host | ACP host | The fleetctl process in a herdr terminal that drives an agent program speaking ACP (the Agent Client Protocol): it shows the program's turns as text, takes typed lines as prompts and reports idle and working (ADR 0008). |
+| native token count | native token count | A Task's tokens (input, cached, cache write, output) counted turn by turn from the agent program's own usage and kept as `usage.tokens` records; OmniRoute stays the source of dollars (ADR 0009). |
+| counter-reset guard | counter-reset guard | The token counter's rule that a running total that falls is a restart, counted as zero, and that a conversation copied in by resume, teleport or fork only sets the base (ADR 0009). |
+| reported status | reported status | What an agent last said with `fleetctl report` (working, blocked, waiting on a decision, done), shown beside its program's own idle or working signal in `fleetctl agent ls` and herdr's panes. |
+| built-in skill | built-in skill | A skill shipped with fleetctl in the repo's `skills/` folder, copied into a Berth when a Task or agent card names it; the owner's own library wins over a built-in of the same name. |
+| ask tool | ask tool | The tool every agent program is given to ask the owner a question with 2 to 4 options and a recommendation; the question becomes a held decision (ADR 0010). |
+| pending prompt | pending prompt | A permission prompt from an agent program kept as a held decision of kind `permission` on its own Decisions-page tab, answered allow once, allow for the session or deny, and typed back. |
+| delegate | delegate | Handing a Task on the Plans page board to an agent in one step: assign, dispatch and note "Dispatched to …" (`fleetctl task delegate`). |
+| fork | fork | Starting a new agent from a copy of another agent's conversation up to a chosen message (`fleetctl fork`). |
+| rewind | rewind | Rolling an agent's conversation back to a chosen message, and its Berth too only when asked, keeping the old commits on a backup branch (`fleetctl rewind`). |
+| workflow | workflow | A script that runs agents in a fixed shape (`agent`, `parallel`, `pipeline`, `phase`, `budget`); each agent call is a plan entry, and a rerun replays the finished calls (`fleetctl workflow`). |
+| diff tier | diff tier | How much of a changed file the Changes tab loads: at once (500 changed lines or fewer), on request, named only (over 20,000) or binary. |
+| terminal bridge | terminal bridge | The WebSocket view onto herdr-core terminals that lets FleetView show a live terminal that survives a reconnect (`fleetctl term serve`). |
+| autocommit | autocommit | The watcher committing an idle agent's leftover work as a WIP commit on its Task branch and pushing it; never on main. |
+| repo sync | repo sync | Keeping a listed repo in step with main by committing on a sync branch and landing it through the land queue and merge guard (`fleetctl reposync`). |
 | cost of failures | Dollars wasted | The Dashboard tile that sums every `Est. cost` line in the owner's failure log (`fleetctl waste`); the fleet setting `failure_log` names the file. |
