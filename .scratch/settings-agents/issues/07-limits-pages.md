@@ -8,15 +8,15 @@
 
 **Blocked by:** 05 (Agent limits: timed overrides of a cap or a machine limit, which end by themselves), plan P27.SS2.SH1.T2; 06 (Agent limits: fleetctl director set writes the [director] table in place), plan P27.SS2.SH1.T3
 
-**Owner decisions:** D1 (P10.SS1.SH1.T170.D1), waiting for the owner; D3 (P10.SS1.SH1.T170.D3), waiting for the owner
+**Owner decisions:** D1 answered: "Four places: Machines > Services; each machine's Settings tab for its own agent limits; Agents > Limits for fleet caps; Agents > Templates with a New agent button for the builder"; D3 answered: "Per machine: cloud and local agents (at least, at most), free-memory floor, local allowed, degraded; caps per model stay fleet-wide"
 
-**Status:** needs-info
+**Status:** ready-for-agent
 
 **Spec:** .scratch/settings-agents/spec.md
 
 ## What to build
 
-Build mock-up 3 where decision D1 places it, with the per-machine fields decision D3 chooses: each machine's Settings tab gets 'Agents on this machine' (spawn order, cloud and local at least and at most, free-memory floor, local allowed, degraded with why, and what runs there now); Agents > Limits gets the fleet caps per class and per model with how many run now, the active overrides with their end time and an Add form, and the main computer. Read from fleetctl director show --json; write through fleetctl director set and override only.
+Build mock-up 3 in the two places of the owner's D1, with the per-machine fields of his D3 (cloud and local, no per-provider counts): each machine's Settings tab gets 'Agents on this machine' (spawn order, cloud and local at least and at most, free-memory floor, local allowed, degraded with why, and what runs there now); Agents > Limits gets the fleet caps per class and per model with how many run now, the active overrides with their end time and an Add form, and the main computer. Read from fleetctl director show --json; write through fleetctl director set and override only.
 
 ## Acceptance
 

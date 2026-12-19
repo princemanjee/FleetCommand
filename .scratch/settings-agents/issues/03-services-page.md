@@ -8,15 +8,15 @@
 
 **Blocked by:** 01 (Services: one fleet-wide services list with a host per service, and fleetctl services list), plan P27.SS1.SH1.T1
 
-**Owner decisions:** D1 (P10.SS1.SH1.T170.D1), waiting for the owner; D2 (P10.SS1.SH1.T170.D2), waiting for the owner
+**Owner decisions:** D1 answered: "Four places: Machines > Services; each machine's Settings tab for its own agent limits; Agents > Limits for fleet caps; Agents > Templates with a New agent button for the builder"; D2 answered: "A host picker and a Move button for services that can move (OmniRoute, plan home, First Mate); live store, Docker services and oMLX shown locked to the Mac with the rule that ties them"
 
-**Status:** needs-info
+**Status:** ready-for-agent
 
 **Spec:** .scratch/settings-agents/spec.md
 
 ## What to build
 
-Build mock-up 2 where decision D1 places it: one table of every service (service, host, state, can run on, action) from fleetctl services list --json, and a Services tab on each machine's page showing what it hosts with each keeper. The host picker and Move button appear only as D2 allows and run fleetctl services move; a locked row shows a lock and its rule. Values come through fleetctl, never from files read by the page.
+Build mock-up 2 at Machines > Services (the owner's D1): one table of every service (service, host, state, can run on, action) from fleetctl services list --json, and a Services tab on each machine's page showing what it hosts with each keeper. The host picker and Move button appear on OmniRoute, the plan home and the First Mate (the owner's D2) and run fleetctl services move; a locked row (live store, Docker services, oMLX) shows a lock and its rule. Values come through fleetctl, never from files read by the page.
 
 ## Acceptance
 

@@ -30,7 +30,7 @@ So this is four features, each placed where it fits in FleetView:
 | 3. Agent settings | Agents > **Templates** (list and detail) | A template is the recipe agents are built from |
 | 4. Agent builder | **New agent** button on Agents > Templates | It makes a new template; it is not a page of its own |
 
-The Settings page keeps only how FleetView looks and behaves on this computer. Decision D1 asks the owner to confirm this.
+The Settings page keeps only how FleetView looks and behaves on this computer. The owner confirmed these places in D1 (section 7).
 
 ## 3. What exists today
 
@@ -87,7 +87,7 @@ New words (to go into `GLOSSARY.md` when the first ticket lands):
 - One fleet-wide services list replaces the Mac-only file: `<fleet home>/services.json`, the same shape as `mac-services.json` plus, per service, `host` (a Sector name, or `every` for the watcher), `may_run_on` (Sector names) and `locked` (the rule that ties it, if any). `mac-services.json` is read as the Mac's list until it is migrated (ADR 0010: the new tool takes over the old tool's data).
 - `fleetctl services list [--json]` shows every service, its host, whether it answers (from each host's last watcher check) and its keeper. Each machine's watcher checks only the services it hosts.
 - The plan home is one row of that table. Its host is the existing `plan_home_sector` setting; there is no second copy.
-- Moving a service, how far it goes, and whether locks can be overridden are decision D2.
+- The owner's D2: a host picker and Move for OmniRoute, the plan home and the First Mate. `fleetctl services move <name> --to <machine>` stops it on the old host, starts it on the new one, waits for its probe, points every machine at it, and moves it back if the new host never answers. The live store, the Docker services and oMLX are locked to the Mac and show the rule that ties them; a move of a locked service is always refused.
 
 ### Feature 2: agent limits per machine (mock-up 3)
 
@@ -97,7 +97,7 @@ New words (to go into `GLOSSARY.md` when the first ticket lands):
 - Agents > Limits: the fleet caps per class and per model, the active overrides with their end time, and "your main computer" (whose agents go to the ROG, rule pack section 7).
 - The record stays the charter's `[director]` table. New keys: `[director.model_caps]` (for example `"claude-code.opus" = 5`), `local_allowed` per machine, `primary` (the owner's main computer) and `[[director.overrides]]` (`target`, `value`, `until`, `why`). The Director keeps every one of them.
 - FleetView never edits the file itself. `fleetctl director set ...` and `fleetctl director override ...` write the table in place, keeping its comments and order, and refuse a value the charter check would refuse.
-- How fine the per-machine numbers are is decision D3.
+- The owner's D3: per machine, cloud and local agents (at least, at most), the free-memory floor, local allowed and degraded. No per-provider counts per machine; caps per model stay fleet-wide.
 
 ### Feature 3: agent settings (mock-up 4)
 
@@ -106,7 +106,7 @@ New words (to go into `GLOSSARY.md` when the first ticket lands):
 - Agents > Templates lists every template the selected project sees: built-in, overridden or the project's own, with rank, class and model.
 - Opening one shows all six fields as controls, the check result (skills found, model fits the class, effort allowed) and what the template sends on each turn (count of skills, tools and MCP servers).
 - Saving runs `fleetctl agent template set <slug> ...`, which runs the template check first and refuses a template that fails it.
-- Where a saved change is kept (this project, every project) is decision D4.
+- The owner's D4 (ADR 0013): each save picks its scope. "This project" writes `<repo>/.fleet/agents/<slug>.toml` at once. "Every project" writes no file; it adds a Task to FleetCommand's plan holding the new template and the reason, so the built-in library is changed, reviewed and shipped with the next upgrade.
 
 ### Feature 4: the agent builder (mock-up 5)
 
@@ -114,10 +114,14 @@ New words (to go into `GLOSSARY.md` when the first ticket lands):
 
 - "New agent" on Agents > Templates. Pick a template to start from, or blank. Then the name, rank, role, class, model and effort. Add kits, then single skills, tools or MCP servers. Then machines and what done means.
 - The agent it makes is shown as it is built, checked live: every skill is found on every machine, the model fits the class, every MCP server is known, and a read-only agent has no write tool.
-- Saving makes a template (the same file as feature 3, kept where D4 says), and "Use on a Task..." sets a Task's `agent` field so the Director starts it like any other.
+- Saving makes a template (the same file as feature 3, with the scope of ADR 0013), and "Use on a Task..." sets a Task's `agent` field so the Director starts it like any other.
 - The same is possible without FleetView: `fleetctl agent template new <slug> --from <slug> --kit <kit> ...`.
 - Starter kits, kept in `agents/kits/<slug>.toml` and embedded like the templates: Test-first, Front end, Database, Read-only review, Docker, Research, Writing, Godot. The first eight templates' skills are rewritten as kits where that does not change what they load.
-- How the builder is laid out is decision D5.
+- The owner's D5: "ALl the above.  Make options that allow users to cre3ate agents using various methods in a flexible way." So the builder offers every way, all filling one draft so a user can switch way without losing choices:
+  - **one page** (mock-up 5): choices on the left, the agent and its checks on the right (ticket 13);
+  - **step by step**: Start from, Role and model, Kits and tools, Machines and done, Review and save (ticket 15);
+  - **describe the job**: a sentence, drafted into a template by `fleetctl agent template draft` (one call to Haiku at low effort, no tools), checked and then adjusted in either view; it never saves by itself (tickets 14 and 15);
+  - **copy an existing template** (Start from) and the command line (`fleetctl agent template new`).
 
 ## 6. Checks
 
@@ -139,19 +143,24 @@ Elected (obvious; recorded here, not asked):
 | E5 | The watcher | Per machine, never movable; one row "every machine" | Every machine must run its own |
 | E6 | The plan home | One row of the services table, using the existing `plan_home_sector` setting | One record per value |
 
-Asked on the Decisions page (the owner's answers are recorded here verbatim when they arrive):
+Asked on the Decisions page; the owner answered all five on 19 Dec 2026 (21:31 to 21:35 UTC). His answers, quoted exactly:
 
-- **D1, placement**: confirm the four places of section 2 (mock-up 1). Recommended: the four places as drawn. *Answer: pending.*
-- **D2, moving services**: how far the services page goes (mock-up 2). Recommended: a host picker and Move for movable services; the live store, Docker services and oMLX locked to the Mac with the rule shown. *Answer: pending.*
-- **D3, per-machine numbers**: cloud and local counts per machine, or a count per provider per machine (mock-up 3). Recommended: cloud and local per machine, with the per-model caps fleet-wide. *Answer: pending.*
-- **D4, where a template change is kept** (mock-up 4). Recommended: "this project" writes the project's own copy; "every project" opens a Task that changes FleetCommand's built-in library, reviewed and shipped with the next upgrade. *Answer: pending.*
-- **D5, how the builder looks** (mock-up 5). Recommended: one page with kits and a live preview. *Answer: pending.*
+- **D1, placement** (P10.SS1.SH1.T170.D1, mock-up 1). Recommended: the four places as drawn.
+  Answer: "Four places: Machines > Services; each machine's Settings tab for its own agent limits; Agents > Limits for fleet caps; Agents > Templates with a New agent button for the builder"
+- **D2, moving services** (P10.SS1.SH1.T170.D2, mock-up 2). Recommended: a host picker and Move for movable services; the live store, Docker services and oMLX locked to the Mac with the rule shown.
+  Answer: "A host picker and a Move button for services that can move (OmniRoute, plan home, First Mate); live store, Docker services and oMLX shown locked to the Mac with the rule that ties them"
+- **D3, per-machine numbers** (P10.SS1.SH1.T170.D3, mock-up 3). Recommended: cloud and local per machine, with the per-model caps fleet-wide.
+  Answer: "Per machine: cloud and local agents (at least, at most), free-memory floor, local allowed, degraded; caps per model stay fleet-wide"
+- **D4, where a template change is kept** (P10.SS1.SH1.T170.D4, mock-up 4; ADR 0013). Recommended: "this project" writes the project's own copy; "every project" opens a Task that changes FleetCommand's built-in library, reviewed and shipped with the next upgrade.
+  Answer: "You pick per save: 'this project' writes the project's own copy in its repo now; 'every project' opens a Task that changes FleetCommand's built-in library, reviewed and shipped with the next upgrade"
+- **D5, how the builder looks** (P10.SS1.SH1.T170.D5, mock-up 5). Recommended: one page with kits and a live preview. He wrote his own answer instead of picking one.
+  Answer: "ALl the above.  Make options that allow users to cre3ate agents using various methods in a flexible way."
 
 ## 8. Tickets
 
-In the plan as epic **P27**, "Settings and agents: services per machine, agent limits, agent settings and an agent builder": four features (P27.SS1 to P27.SS4), each with one sprint. Ticket files are in `.scratch/settings-agents/issues/`, each with its try-it steps. They are generated from `tickets.json` by `bun .scratch/settings-agents/make-tickets.ts --root <repo>` (rerunnable; made ids are kept in `plan-ids.json`; `--sync` updates titles, descriptions and statuses). The owner's answers go into `answered.json`; a rerun with `--sync` then sets every Task whose decisions are all answered to todo.
+In the plan as epic **P27**, "Settings and agents: services per machine, agent limits, agent settings and an agent builder": four features (P27.SS1 to P27.SS4), each with one sprint, 15 Tasks. Ticket files are in `.scratch/settings-agents/issues/`, each with its try-it steps. They are generated from `tickets.json` by `bun .scratch/settings-agents/make-tickets.ts --root <repo>` (rerunnable; made ids are kept in `plan-ids.json`; `--sync` updates titles, descriptions and statuses). The owner's answers go into `answered.json`; a rerun with `--sync` then sets every Task whose decisions are all answered to todo.
 
-A Task with no open decision is todo now, so the Director starts it once its `after` is done. A Task waiting on a decision is blocked, with the decision named, until the answer is recorded.
+Every decision is answered, so all 15 Tasks are todo; the Director starts each once its `after` is done. The Decisions column names the answers each Task builds on.
 
 | # | Plan Task | Ticket | After | Decisions | Agent template |
 |---|---|---|---|---|---|
@@ -167,7 +176,9 @@ A Task with no open decision is todo now, so the Director starts it once its `af
 | 10 | P27.SS3.SH1.T3 | FleetView: Agents > Templates, every template's settings | 09 | D1, D4 | front-end (claude-code, sonnet) |
 | 11 | P27.SS4.SH1.T1 | Agent builder: kits of skills, tools and MCP servers, and fleetctl agent kit list\|show\|check | none | none | back-end (claude-code, sonnet) |
 | 12 | P27.SS4.SH1.T2 | Agent builder: fleetctl agent template new from a template and kits | 11, 09 | D4 | back-end (claude-code, sonnet) |
-| 13 | P27.SS4.SH1.T3 | FleetView: the New agent builder | 12, 10 | D1, D5 | front-end (claude-code, opus) |
+| 13 | P27.SS4.SH1.T3 | FleetView: the New agent builder, on one page | 12, 10 | D1, D5 | front-end (claude-code, opus) |
+| 14 | P27.SS4.SH1.T4 | Agent builder: fleetctl agent template draft, a template drafted from a sentence | 12 | D5 | back-end (claude-code, opus) |
+| 15 | P27.SS4.SH1.T5 | FleetView: the builder's step-by-step and describe-the-job ways | 13, 14 | D5 | front-end (claude-code, sonnet) |
 
 ## 9. Found while planning (for the First Mate, not built here)
 
