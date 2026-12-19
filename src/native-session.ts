@@ -65,12 +65,28 @@ function* rolloutFiles(dir: string): Generator<string> {
   }
 }
 
+/** Most of a first line read: Codex's `session_meta` holds its instructions (19 KB in 0.172). */
+const FIRST_LINE_MAX = 4 * 1024 * 1024;
+
+/** The file's first line, read in pieces until its newline (or `FIRST_LINE_MAX`, or the end). */
 function firstLine(file: string): string {
   const fd = openSync(file, "r");
   try {
-    const buf = Buffer.alloc(16384);
-    const n = readSync(fd, buf, 0, buf.length, 0);
-    return buf.toString("utf8", 0, n).split("\n")[0] ?? "";
+    const parts: Buffer[] = [];
+    let at = 0;
+    while (at < FIRST_LINE_MAX) {
+      const buf = Buffer.alloc(65536);
+      const n = readSync(fd, buf, 0, buf.length, at);
+      if (n <= 0) break;
+      const nl = buf.subarray(0, n).indexOf(10);
+      if (nl >= 0) {
+        parts.push(buf.subarray(0, nl));
+        break;
+      }
+      parts.push(buf.subarray(0, n));
+      at += n;
+    }
+    return Buffer.concat(parts).toString("utf8");
   } finally {
     closeSync(fd);
   }
