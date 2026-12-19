@@ -230,6 +230,32 @@ export interface BuiltBlock {
   title: string;
 }
 
+/**
+ * The Fighter templates a Commander may start (rank lieutenant), as brief lines: one line each,
+ * the repo's own templates included (task P23.SS1.SH1.T6).
+ */
+export function fighterTemplateLines(o: {
+  repoRoot: string;
+  home?: string;
+}): string[] {
+  const rows = loadTemplates({
+    repoRoot: o.repoRoot,
+    ...(o.home === undefined ? {} : { home: o.home }),
+  })
+    .filter((t) => t.table !== undefined)
+    .map((t) => toAgentTemplate(t))
+    .filter((t) => t.rank === "lieutenant");
+  if (rows.length === 0) return [];
+  return [
+    "Fighter templates you may use",
+    "  Start one with: fleetctl fighter launch --target <id> --agent <slug>",
+    ...rows.map(
+      (t) =>
+        `  ${t.slug}: ${t.role.replace(/\{task\}/g, "your Task").replace(/\s+/g, " ")}`,
+    ),
+  ];
+}
+
 /** The six fields as lines of the brief, in section 13's order. */
 export function builtBlockLines(b: BuiltBlock): string[] {
   const t = b.template;
