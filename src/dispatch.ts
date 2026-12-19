@@ -51,6 +51,7 @@ import {
   readSandboxSetting,
   sandboxUnavailable,
 } from "./berth-sandbox.ts";
+import { installCommitHook, taskSaysNoTrailers } from "./berth-commit-hook.ts";
 import type { LinuxReadiness } from "./berth-sandbox-linux.ts";
 import {
   COMMANDER_ENV,
@@ -690,6 +691,19 @@ export async function dispatchTask(
     } catch (e) {
       warnings.push(`command guard not installed: ${problem(e)}`);
     }
+  }
+
+  // The berth's commit-msg hook (task P10.SS1.SH1.T146): Co-Authored-By is always refused, and
+  // every trailer when the charter or the Task says no trailers. Written for every harness, in
+  // the berth's own git config only; a failure is a warning, like the command guard's.
+  try {
+    installCommitHook({
+      berth: berth.path,
+      noTrailers:
+        charter.commit?.trailers === false || taskSaysNoTrailers(item.desc),
+    });
+  } catch (e) {
+    warnings.push(`commit-msg hook not installed: ${problem(e)}`);
   }
 
   let launched: Launched | undefined;
