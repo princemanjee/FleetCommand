@@ -16,6 +16,7 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -178,6 +179,36 @@ describe("T176: the chat reads its own small file, never the whole ledger", () =
   it("a line written after is read at once", async () => {
     await say(repo, "first-mate", "admiral", "and a third.");
     expect(texts(await lib.loadChatEvents(slug)).at(-1)).toBe("and a third.");
+  });
+
+  it("the very first start, nothing saved yet: the folder comes from the fleet home's spacedocks.json, no fleetctl", async () => {
+    const h = joinPath(p, tmp, "user-home");
+    setHomes({ home: h });
+    const fh = lib.fleetHome();
+    mkdirSync(fh, { recursive: true });
+    writeFileSync(
+      joinPath(p, fh, "spacedocks.json"),
+      JSON.stringify([{ name: "FleetCommand", path: repo }]),
+    );
+    lib.clearSpacedockCache();
+    hang = true;
+    sharedStore.set("mp.project", slug);
+    const before = calls.length;
+    const c = freshChat();
+    await within(1000, () => c.opening(slug, { notify: () => {} }));
+    expect(c.asOf).toBeNull();
+    expect(texts(c.visible())).toEqual([
+      "chat window is empty AGAIN..",
+      "The chat reads its own file now.",
+      "and a third.",
+    ]);
+    expect(calls.length).toBe(before);
+    expect(
+      await lib.localSpacedockPath("other-machine:FleetCommand"),
+    ).toBeNull();
+    hang = false;
+    setHomes({ home: null });
+    await lib.listSpacedockGroups();
   });
 
   it("the saved list round-trips, kept to the chat's own lines", async () => {

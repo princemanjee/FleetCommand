@@ -15,7 +15,7 @@ import {
   isEngineProject, sendToAgent, logLocalChat, localChat, keepCenter, firstMateMessage, FIRST_MATE, liveFirstMate,
   screenContext, showFirstMate, noFirstMate, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
   sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, chatKeptTag, withChatKept, unrecordedLocal, fleetctlFor,
-  readChatFile,
+  readChatFile, localSpacedockPath,
 } from "./lib.js";
 import { readSavedChat, saveChat, asOfText } from "./chatsaved.js";
 import * as fs from "./safefs.js";
@@ -29,7 +29,7 @@ const agentCtxOf = () => { const v = view(); return v.kind === "project" && v.ta
 import { taskPanel, openTaskPanel } from "./taskpanel.js";
 import { relTime, kbd } from "./ide.js";
 import { answeredLater, asksSomething, replyThread } from "./counts.js";
-import { traceSend, traceSaid, traceShown } from "./chattrace.js";
+import { traceSend, traceSaid, traceShown, traceChatStart, traceFirstLines } from "./chattrace.js";
 
 // Quick answers to a question addressed to you (buttons + keys while the message list has the keyboard,
 // Mailbox-style): [key, label, color (null = muted), text sent].
@@ -228,6 +228,7 @@ export class Chat {
     this.tpSeenAt = shared("mp.taskPanel")?.at;
     this.otSeen = shared("mp.openTask")?.at;
     try { KC(this).fh = cx.focus_handle(); } catch {}
+    traceChatStart();
     watchData(cx, (cx) => this.reload(cx), 3000, "chat", () => !chatHidden());
     cx.spawn(async () => this.ensureRoom());
   }
@@ -365,17 +366,22 @@ export class Chat {
     if (!slug || this.events.length || this.openedFor === slug) return;
     this.openedFor = slug;
     const saved = await readSavedChat(slug);
-    if (!saved || currentSlug() !== slug || this.events.length) return;
-    this.events = saved.events;
-    this.eventsSlug = slug;
-    this.asOf = saved.at;
-    this.savedVoices = new Set(saved.voices);
-    this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
-    cx.notify();
-    if (saved.fleet && saved.fleet !== "local") return;
-    const fresh = await readChatFile(saved.path);
+    if (currentSlug() !== slug || this.events.length) return;
+    if (saved?.events.length) {
+      this.events = saved.events;
+      this.eventsSlug = slug;
+      this.asOf = saved.at;
+      this.savedVoices = new Set(saved.voices);
+      this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
+      cx.notify();
+    }
+    // Nothing saved yet (the first start): the folder from the fleet home's list of spacedocks, read as a file.
+    const path = saved ? (saved.fleet && saved.fleet !== "local" ? null : saved.path) : await localSpacedockPath(slug);
+    const fresh = path ? await readChatFile(path) : null;
     if (!fresh?.length || currentSlug() !== slug || this.project) return;
     this.events = fresh;
+    this.eventsSlug = slug;
+    this.savedVoices ??= mainVoices(null);
     this.asOf = null;
     this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
     cx.notify();
@@ -1100,6 +1106,7 @@ export class Chat {
     const t0 = Date.now();
     const el = this.draw(cx);
     traceShown(this.drawn ?? [], Date.now() - t0);
+    traceFirstLines(this.drawn, this.asOf ? "saved" : this.project ? "conversation" : "chat file");
     return el;
   }
   draw(cx) {
