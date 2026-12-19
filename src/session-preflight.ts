@@ -8,7 +8,9 @@
 //               recorded on another machine, or the program that lists it did not answer
 // Claude Code keeps `<home>/.claude/projects/<folder>/<id>.jsonl`; Codex keeps
 // `<home>/.codex/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`; OpenCode answers
-// `opencode session list --format json`.
+// `opencode session list --format json`. An ACP class (task P20.SS1.SH1.T2) is checked by its
+// program's session store (`acp.sessions`): a file store's file is read; a server store or one not
+// known yet goes by the ACP host's record in the Berth (`.fleet/acp-session.json`, its `turns`).
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
