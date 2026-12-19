@@ -4396,6 +4396,75 @@ A shared project’s copy, the containers and the machines were the only differe
 
 <p>Check: <code class="language-plaintext highlighter-rouge">bun test test/agent-templates.test.ts test/skills-in-berths.test.ts</code>.</p>
 
+<h3 id="effort-tools-and-mcp-servers-on-each-harness-task-p23ss1sh1t3">Effort, tools and MCP servers on each harness (task P23.SS1.SH1.T3)</h3>
+
+<p><code class="language-plaintext highlighter-rouge">fleetctl dispatch &lt;task&gt; --agent &lt;template&gt;</code> starts the agent with the template’s class and model, unless <code class="language-plaintext highlighter-rouge">--class</code> or <code class="language-plaintext highlighter-rouge">--model</code> names others (the template’s model is used only with its own class). It also passes the template’s effort, tool allow list and MCP servers to that one launch. Each harness’s <code class="language-plaintext highlighter-rouge">limits</code> (<code class="language-plaintext highlighter-rouge">src/harness-limits.ts</code>, called through <code class="language-plaintext highlighter-rouge">harnessLimits</code> in <code class="language-plaintext highlighter-rouge">src/adapters.ts</code>) turns them into the program’s own arguments, files and settings. The dispatch result prints one line for each thing it set and one <code class="language-plaintext highlighter-rouge">not supported:</code> line for each thing the program cannot take. Such a line never stops the launch. The <code class="language-plaintext highlighter-rouge">--json</code> result carries the same lines as <code class="language-plaintext highlighter-rouge">limits.applied</code> and <code class="language-plaintext highlighter-rouge">limits.notSupported</code>.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Harness</th>
+      <th>Effort</th>
+      <th>Tools</th>
+      <th>MCP servers</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>claude-code</td>
+      <td><code class="language-plaintext highlighter-rouge">--effort</code></td>
+      <td><code class="language-plaintext highlighter-rouge">--tools=&lt;names&gt;</code> and <code class="language-plaintext highlighter-rouge">--allowedTools=&lt;entries&gt;</code></td>
+      <td><code class="language-plaintext highlighter-rouge">--strict-mcp-config</code> and <code class="language-plaintext highlighter-rouge">--no-chrome</code>. A named server is given with <code class="language-plaintext highlighter-rouge">--mcp-config</code>, and <code class="language-plaintext highlighter-rouge">claude-in-chrome</code> is given with <code class="language-plaintext highlighter-rouge">--chrome</code></td>
+    </tr>
+    <tr>
+      <td>perplexity</td>
+      <td>as claude-code</td>
+      <td>as claude-code</td>
+      <td>as claude-code, keeping its own <code class="language-plaintext highlighter-rouge">--chrome</code></td>
+    </tr>
+    <tr>
+      <td>antigravity</td>
+      <td>the model’s own name (<code class="language-plaintext highlighter-rouge">Gemini Hydrogen (Low)</code>) when <code class="language-plaintext highlighter-rouge">agy models</code> lists it. agy 1.6 refuses <code class="language-plaintext highlighter-rouge">--effort</code> for every model it lists. With no model, <code class="language-plaintext highlighter-rouge">--effort</code></td>
+      <td>a custom agent <code class="language-plaintext highlighter-rouge">&lt;berth&gt;/.agents/agents/fleet-worker.md</code> with <code class="language-plaintext highlighter-rouge">tools:</code>, started with <code class="language-plaintext highlighter-rouge">--agent fleet-worker</code>. agy 1.6 gives such an agent no Grep or Glob tool</td>
+      <td>the same agent, with <code class="language-plaintext highlighter-rouge">inheritMcp: false</code>. A named server is not supported</td>
+    </tr>
+    <tr>
+      <td>codex</td>
+      <td><code class="language-plaintext highlighter-rouge">-c model_reasoning_effort="&lt;level&gt;"</code></td>
+      <td>not supported. A read-only template gets <code class="language-plaintext highlighter-rouge">--sandbox read-only</code></td>
+      <td><code class="language-plaintext highlighter-rouge">-c mcp_servers.&lt;name&gt;.enabled=false</code> for each server in the account’s <code class="language-plaintext highlighter-rouge">config.toml</code> (or <code class="language-plaintext highlighter-rouge">CODEX_HOME</code>), and <code class="language-plaintext highlighter-rouge">--disable apps</code></td>
+    </tr>
+    <tr>
+      <td>opencode 1.x</td>
+      <td><code class="language-plaintext highlighter-rouge">--variant</code></td>
+      <td>an agent <code class="language-plaintext highlighter-rouge">fleet</code> in <code class="language-plaintext highlighter-rouge">OPENCODE_CONFIG_CONTENT</code>: <code class="language-plaintext highlighter-rouge">tools: {"*": false, ...}</code>, a command pattern in <code class="language-plaintext highlighter-rouge">permission.bash</code>, started with <code class="language-plaintext highlighter-rouge">--agent fleet</code></td>
+      <td><code class="language-plaintext highlighter-rouge">enabled: false</code> for each server in the account’s <code class="language-plaintext highlighter-rouge">opencode.json</code>/<code class="language-plaintext highlighter-rouge">.jsonc</code></td>
+    </tr>
+    <tr>
+      <td>opencode 2.x (found from <code class="language-plaintext highlighter-rouge">opencode run --help</code>)</td>
+      <td>not supported: 2.x has no <code class="language-plaintext highlighter-rouge">--variant</code>, and a <code class="language-plaintext highlighter-rouge">model#variant</code> the model lacks fails the launch</td>
+      <td>the same agent, with <code class="language-plaintext highlighter-rouge">shell</code> for Bash. A command pattern is not supported</td>
+      <td><code class="language-plaintext highlighter-rouge">mcp.servers.&lt;name&gt;.disabled</code> for each server under <code class="language-plaintext highlighter-rouge">mcp.servers</code></td>
+    </tr>
+    <tr>
+      <td>pi</td>
+      <td>not supported. The route’s provider file says <code class="language-plaintext highlighter-rouge">supportsReasoningEffort: false</code>, so Pi sends none</td>
+      <td><code class="language-plaintext highlighter-rouge">--tools read,grep,find,ls,...</code>, always with <code class="language-plaintext highlighter-rouge">ask_owner</code>, since <code class="language-plaintext highlighter-rouge">--tools</code> also filters extension tools</td>
+      <td>none: Pi has no MCP client</td>
+    </tr>
+    <tr>
+      <td>gemini, the ACP classes</td>
+      <td>not supported</td>
+      <td>not supported</td>
+      <td>not supported</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>The harness reads its settings from the account’s home, so dispatch does too, never from a stand-in fleet home. The servers dispatch itself gives the launch (the ask tool <code class="language-plaintext highlighter-rouge">fleet-ask</code>, and a REA task’s <code class="language-plaintext highlighter-rouge">rea</code>) are neither given twice nor turned off, and keep their tools. The live proofs, with what each agent listed, are in <code class="language-plaintext highlighter-rouge">.scratch/agent-templates/proof-03.md</code>. To run one again: <code class="language-plaintext highlighter-rouge">FLEET_PROOF_CLASS=&lt;class&gt; FLEET_PROOF_TEMPLATE=code-search bun test --timeout 600000 test/class-dispatch-proof.test.ts</code>. It is opt-in, costs model tokens, and runs in a private core with a throwaway fleet home. Ticket 05 adds the Task’s <code class="language-plaintext highlighter-rouge">agent</code> field, the brief block and the refusals.</p>
+
+<p>Check: <code class="language-plaintext highlighter-rouge">bun test test/harness-limits.test.ts</code>.</p>
+
 <h2 id="workflow-scripts-in-a-sandbox-task-p21ss4sh1t1">Workflow scripts in a sandbox (task P21.SS4.SH1.T1)</h2>
 
 <p><code class="language-plaintext highlighter-rouge">runWorkflow(source, options)</code> in <code class="language-plaintext highlighter-rouge">src/workflow-sandbox.ts</code> runs a workflow script. The script starts with <code class="language-plaintext highlighter-rouge">export const meta = { name, description, phases }</code> and may call <code class="language-plaintext highlighter-rouge">agent(prompt, { label, class, model, schema, phase })</code>, <code class="language-plaintext highlighter-rouge">parallel(fns)</code>, <code class="language-plaintext highlighter-rouge">pipeline(items, ...stages)</code>, <code class="language-plaintext highlighter-rouge">phase(title)</code>, <code class="language-plaintext highlighter-rouge">log(text)</code> and <code class="language-plaintext highlighter-rouge">budget()</code>. Top-level <code class="language-plaintext highlighter-rouge">await</code> and <code class="language-plaintext highlighter-rouge">return</code> work; <code class="language-plaintext highlighter-rouge">args</code> holds the run’s arguments. <code class="language-plaintext highlighter-rouge">readWorkflowMeta(source)</code> reads the meta without running anything after it. This module dispatches nothing: the caller passes the agent function (<code class="language-plaintext highlighter-rouge">(call) =&gt; Promise&lt;{ result, costUsd? }&gt;</code>). The plan-backed runs (task P21.SS4.SH1.T2) pass one that dispatches; the tests and the sample pass the fake in <code class="language-plaintext highlighter-rouge">src/workflow-fake-agent.ts</code>.</p>
@@ -4547,6 +4616,17 @@ session calls the fake program got: ["session/new","session/load fake-session-08
 </code></pre></div></div>
 
 <p>On the same clone, <code class="language-plaintext highlighter-rouge">bun test</code> of <code class="language-plaintext highlighter-rouge">test/acp-resume.test.ts</code>, <code class="language-plaintext highlighter-rouge">test/acp-host.test.ts</code>, <code class="language-plaintext highlighter-rouge">test/acp-programs.test.ts</code>, <code class="language-plaintext highlighter-rouge">test/teleport.test.ts</code>, <code class="language-plaintext highlighter-rouge">test/resume.test.ts</code> and <code class="language-plaintext highlighter-rouge">test/idle-sleep.test.ts</code>: 102 pass, 0 fail.</p>
+
+<h2 id="repo-sync-task-p22ss3sh1t2">Repo sync (task P22.SS3.SH1.T2)</h2>
+
+<p>A repo listed in the ops settings follows its main through the lander, never any other way. <code class="language-plaintext highlighter-rouge">[[repo_sync]]</code> entries in <code class="language-plaintext highlighter-rouge">.fleet/ops.toml</code> (<code class="language-plaintext highlighter-rouge">repo</code>: the folder, <code class="language-plaintext highlighter-rouge">branch</code>: the branch to land on) are managed with <code class="language-plaintext highlighter-rouge">fleetctl reposync add &lt;repo&gt; [--branch NAME] | ls [--json] | rm &lt;repo&gt; | run [&lt;repo&gt;]</code> (<code class="language-plaintext highlighter-rouge">--root DIR</code> names the project whose settings hold the list; default the current one). Code: <code class="language-plaintext highlighter-rouge">src/repo-sync.ts</code> (the list, the sync commit, <code class="language-plaintext highlighter-rouge">landSyncRepo</code>), <code class="language-plaintext highlighter-rouge">src/repo-sync-cli.ts</code> (the command and <code class="language-plaintext highlighter-rouge">runRepoSync</code>), a branch in <code class="language-plaintext highlighter-rouge">landOne</code> of <code class="language-plaintext highlighter-rouge">src/land.ts</code>, and the watcher’s landing pass.</p>
+
+<ul>
+  <li><strong>A run</strong> builds one commit of the repo’s changes (tracked, untracked and deleted; not ignored) on <code class="language-plaintext highlighter-rouge">fleet/sync/&lt;name&gt;</code>, on top of the listed branch’s tip, in a temporary index: the repo’s own checkout, index and HEAD are not touched. Nothing changed means nothing is committed and no entry is queued. The sync branch is never pushed.</li>
+  <li><strong>The queue lands it</strong>: the entry <code class="language-plaintext highlighter-rouge">reposync:&lt;name&gt;</code> goes on the project’s land queue (<code class="language-plaintext highlighter-rouge">fleetctl land status</code> shows it; <code class="language-plaintext highlighter-rouge">land retry</code> and <code class="language-plaintext highlighter-rouge">land cancel</code> work on it). Steps recorded as <code class="language-plaintext highlighter-rouge">land.step</code>: <code class="language-plaintext highlighter-rouge">merge</code> (the merge guard first: a change to <code class="language-plaintext highlighter-rouge">biome.json</code>, <code class="language-plaintext highlighter-rouge">tsconfig.json</code> or the package.json scripts, which nothing names, is refused, then the repo’s own <code class="language-plaintext highlighter-rouge">check</code> must pass on the tree that would be main; then a fast-forward of the listed branch, where the checkout moves with it only if it still holds exactly what was committed), <code class="language-plaintext highlighter-rouge">push</code> (a plain <code class="language-plaintext highlighter-rouge">git push</code> of the branch to origin, never <code class="language-plaintext highlighter-rouge">--force</code>; no origin means not pushed; a public origin is refused by the same rule as every landing) and <code class="language-plaintext highlighter-rouge">done</code>.</li>
+  <li><strong>A refusal</strong> is not a landing: main does not move, the owner’s files stay as they were, the changes stay on the sync branch, the queue entry is <code class="language-plaintext highlighter-rouge">stuck</code> with the guard’s words, <code class="language-plaintext highlighter-rouge">fleetctl reposync run</code> exits 1 and says so, and the watcher raises one wake per refused commit.</li>
+  <li><strong>The ledger</strong> records every run as <code class="language-plaintext highlighter-rouge">reposync.run { repo, branch, outcome: nothing|landed|refused|waiting|error, commit, files, reason }</code>; <code class="language-plaintext highlighter-rouge">reposync ls</code> shows each repo’s last one. The watcher runs each project’s list every 10 minutes (<code class="language-plaintext highlighter-rouge">REPO_SYNC_EVERY_MS</code>) with the landing pass, so <code class="language-plaintext highlighter-rouge">FLEETCTL_NO_AUTOLAND=1</code> turns it off. Tests: <code class="language-plaintext highlighter-rouge">test/repo-sync.test.ts</code>.</li>
+</ul>
 
   </main>
 </div>
