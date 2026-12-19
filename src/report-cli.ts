@@ -10,11 +10,12 @@ import { readExtUsage } from "./ext-usage.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { collectStats } from "./stats.ts";
 import { buildUsage, checkRealDate } from "./usage.ts";
+import { runUsageBackfill } from "./usage-backfill-cli.ts";
 
 export const DAILY_USAGE =
   "Usage: fleetctl report daily [--date YYYY-MM-DD] [--json] [--repo <path> | --all]";
 export const USAGE_USAGE =
-  "Usage: fleetctl usage [--since YYYY-MM-DD] [--json] [--repo <path>] [--under <folder>] [--no-fleet-home]";
+  "Usage: fleetctl usage [--since YYYY-MM-DD] [--json] [--repo <path>] [--under <folder>] [--no-fleet-home]\n       fleetctl usage backfill [--repo <path>] [--json]";
 export const STATS_USAGE = "Usage: fleetctl stats [--json] [--path <folder>]";
 
 interface Io {
@@ -75,6 +76,12 @@ export async function runReportQuery(
       }
       return 0;
     }
+    if (cmd === "usage" && args[0] === "backfill")
+      return await runUsageBackfill(args.slice(1), {
+        out: io.out,
+        err: io.err,
+        home,
+      });
     if (cmd === "usage") {
       const f = parse(args, ["since", "repo", "under", "no-fleet-home"]);
       const repo = f.get("repo") as string | undefined;

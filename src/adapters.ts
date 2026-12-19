@@ -11,6 +11,7 @@
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { MODEL_LABEL, modelOf, routeOf } from "./agent-model.ts";
 import {
   type BerthBoundary,
@@ -31,6 +32,7 @@ import { joinPath, type Platform } from "./paths.ts";
 import { type FoundProgram, findProgram } from "./program-path.ts";
 import { ASK_DESCRIPTION, ASK_INPUT_SCHEMA, ASK_TOOL } from "./ask-schema.ts";
 import { linuxLaunchEnv } from "./linux-launch-env.ts";
+import { selfCommand } from "./self-command.ts";
 import { caLaunchEnv } from "./starfleet-tls.ts";
 
 /** Where a harness keeps its session transcripts, and how to tell one turn in them. */
@@ -174,6 +176,9 @@ function codexMcp(s: McpServer): string[] {
  */
 export const AGY_FILE_TOKEN_ENV = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE";
 
+/** The ways dispatch finds a session a program made itself (src/native-session.ts). */
+export type SessionFind = "codex-rollout" | "opencode-session" | "acp-host";
+
 /**
  * How a class's native session is recorded and resumed (task P16.SS1.SH1.T1). Claude Code is
  * given its id at launch (`--session-id`, checked in 2.1); Codex and OpenCode make theirs, so
@@ -183,9 +188,50 @@ export interface ResumeEntry {
   /** The flag that fixes the session id at launch; the id is made by dispatch. */
   fixedFlag?: string;
   /** How the id is found after the program started (src/native-session.ts); used without `fixedFlag`. */
-  find?: "codex-rollout" | "opencode-session";
+  find?: SessionFind;
   /** The arguments that resume that session (after the program name). */
   resumeArgs: (session: string) => string[];
+}
+
+/**
+ * How an agent program that speaks ACP is run (task P20.SS1.SH1.T1, ADR 0008). Such a class is
+ * launched as `fleetctl acp-host --class <name>` in its herdr terminal; the host starts `launch`
+ * on stdio, speaks ACP to it, prints its turns as text and reports OSC 7501 for it.
+ */
+export interface AcpEntry {
+  /** The program and its arguments, started on stdio (no shell). */
+  launch: string[];
+  /** Environment for the program, over the host's own. */
+  env?: Record<string, string>;
+  /**
+   * The program's own folder (sign-in, sessions), given to it in the environment variable
+   * `env`; `dir` may start with `~/`. Made when missing.
+   */
+  home?: { env: string; dir: string };
+  /** How this program differs from plain ACP. */
+  flavour?: AcpFlavour;
+}
+
+/** The quirks of one ACP program; each is off when absent. */
+export interface AcpFlavour {
+  /**
+   * The program may answer `session/prompt` before it sends the turn's text (Kimi, OpenClaw):
+   * a turn that ended with no text waits this long (ms, default 5000) for text that comes late.
+   */
+  emptyTurn?: boolean | { waitMs: number };
+  /** Each text chunk carries the whole message so far, not just the new part (Agent Zero). */
+  cumulativeText?: boolean;
+  /**
+   * The program needs a server of its own running first (OpenClaw's gateway): `probe` exits 0
+   * when it runs; `start` (left running on its own) starts it; the host waits `waitMs` (default
+   * 20000) for the probe to pass before refusing to start.
+   */
+  needsGateway?: {
+    name: string;
+    probe: string[];
+    start?: string[];
+    waitMs?: number;
+  };
 }
 
 /** One harness, as data. */
@@ -277,6 +323,11 @@ export interface ShipClass {
    * (task P18.SS4.SH1.T1). Defaults to `.claude/skills`.
    */
   skillsDir?: string;
+  /**
+   * An agent program that speaks ACP (task P20.SS1.SH1.T1): the class runs under the ACP host,
+   * and `program` and `args` are not used to start it.
+   */
+  acp?: AcpEntry;
 }
 
 /** What an agent is doing, in the words `fleetctl agent ls` prints. */
@@ -769,6 +820,80 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
   },
 ];
 
+/** The fake ACP program (test/fixtures/fake-acp.mjs), present in a source checkout only. */
+export const FAKE_ACP_PROGRAM = join(
+  import.meta.dir,
+  "..",
+  "test",
+  "fixtures",
+  "fake-acp.mjs",
+);
+
+/** A test class backed by the fake ACP program in one flavour (task P20.SS1.SH1.T1). */
+function fakeAcpClass(
+  name: string,
+  flavour: string,
+  quirks: AcpFlavour,
+): ShipClass {
+  const bun = process.versions.bun === undefined ? "bun" : process.execPath;
+  return {
+    name,
+    description: `Test only: the fake ACP program (${flavour})`,
+    program: "fleetctl",
+    args: [],
+    modelFlag: "--model",
+    cheapModel: "fake",
+    trustPrompts: [],
+    acp: {
+      launch: [bun, FAKE_ACP_PROGRAM, "--flavour", flavour],
+      flavour: quirks,
+    },
+    resume: { find: "acp-host", resumeArgs: (id) => ["--session", id] },
+  };
+}
+
+/**
+ * Ship Classes for tests and proofs: found by name (`--class acp-fake`) but never listed with
+ * the real ones, so doctor, the version table and the class lists leave them out.
+ */
+export const TEST_SHIP_CLASSES: readonly ShipClass[] = [
+  fakeAcpClass("acp-fake", "normal", {}),
+  fakeAcpClass("acp-fake-empty", "empty", { emptyTurn: { waitMs: 3000 } }),
+  fakeAcpClass("acp-fake-cumulative", "cumulative", { cumulativeText: true }),
+  fakeAcpClass("acp-fake-gateway", "gateway", {
+    needsGateway: {
+      name: "the fake gateway",
+      probe: [
+        process.versions.bun === undefined ? "bun" : process.execPath,
+        FAKE_ACP_PROGRAM,
+        "gateway",
+        "status",
+      ],
+      start: [
+        process.versions.bun === undefined ? "bun" : process.execPath,
+        FAKE_ACP_PROGRAM,
+        "gateway",
+        "start",
+      ],
+      waitMs: 10_000,
+    },
+  }),
+];
+
+/**
+ * The argument list that starts an ACP class: this fleetctl running `acp-host` for the class.
+ * The class's model flag and any extra arguments (a resume's `--session`) follow it.
+ */
+export function acpHostArgv(
+  cls: ShipClass,
+  self: string[] = selfCommand(),
+): { program: string; args: string[] } {
+  return {
+    program: self[0] as string,
+    args: [...self.slice(1), "acp-host", "--class", cls.name],
+  };
+}
+
 /**
  * The first message of a Perplexity worker: the route (perplexity.ai in Chrome) before the
  * brief. `perplexity.ai/search?q=<question>` asks at once in the signed-in session.
@@ -799,7 +924,9 @@ export function findShipClass(
   name: string,
   classes: readonly ShipClass[] = SHIP_CLASSES,
 ): ShipClass {
-  const found = classes.find((c) => c.name === name);
+  const found =
+    classes.find((c) => c.name === name) ??
+    TEST_SHIP_CLASSES.find((c) => c.name === name);
   if (found === undefined)
     throw new AdapterError(
       "unknown_class",
@@ -940,6 +1067,8 @@ export interface LaunchDeps {
    * when no `which` is given.
    */
   findProgram?: (program: string) => FoundProgram;
+  /** The command that runs this fleetctl, for an ACP class's host. Default: selfCommand(). */
+  self?: string[];
 }
 
 const probed = new Map<string, string | null>();
@@ -1102,6 +1231,9 @@ export async function launchAgent(
   const ops = createTerminalOps(client);
   if (cls.wrapBrief !== undefined && opts.message !== undefined)
     opts = { ...opts, message: cls.wrapBrief(opts.message) };
+  // An ACP program runs under this fleetctl's ACP host (task P20.SS1.SH1.T1).
+  if (cls.acp !== undefined)
+    cls = { ...cls, ...acpHostArgv(cls, deps.self ?? selfCommand()) };
   const find =
     deps.findProgram ??
     ((p: string) =>
