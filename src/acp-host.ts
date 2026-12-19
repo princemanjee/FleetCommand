@@ -23,6 +23,12 @@ import { join } from "node:path";
 import { AcpClient, type AcpError, TurnText } from "./acp-client.ts";
 import { berthHandler, type PermissionHandler } from "./acp-permission.ts";
 import {
+  AcpUsageCounter,
+  berthUsageSink,
+  type UsageSink,
+  usageReading,
+} from "./acp-usage.ts";
+import {
   type AcpEntry,
   acpNotInstalled,
   findShipClass,
@@ -213,6 +219,8 @@ export interface HostOptions {
   model?: string;
   /** Answers the program's permission requests (tests); by default the Task's Prompts tab, when in a Berth. */
   permission?: PermissionHandler;
+  /** Takes each turn's token change (tests); by default the Task's ledger, when in a Berth. */
+  usage?: UsageSink;
 }
 
 /** `~/` at the start of a path is the user's home. */
@@ -248,6 +256,9 @@ export class AcpHost {
   private history = false;
   /** Turns ended in this session, counting a loaded history as one. */
   private turns = 0;
+  private counter: AcpUsageCounter | undefined;
+  /** Whether `session/load` sent token totals (they carry the loaded history). */
+  private loadedUsage = false;
   private readonly queue: string[] = [];
   private readonly reader = new InputReader();
   private readonly tools = new Set<string>();
@@ -345,6 +356,9 @@ export class AcpHost {
       onUpdate: (_s, u) => {
         if (this.loading) {
           // A loaded session's history is not printed again; that it came is kept.
+          // Token totals sent while loading carry that history: they only set the counter's base.
+          if (u.kind === "usage" && usageReading(u.data) !== null)
+            this.loadedUsage = true;
           if (
             u.kind === "text" ||
             (u.kind === "other" && u.update === "user_message_chunk")
@@ -352,7 +366,9 @@ export class AcpHost {
             this.history = true;
           return;
         }
-        if (u.kind === "text") {
+        if (u.kind === "usage") {
+          this.counter?.usage(u.data);
+        } else if (u.kind === "text") {
           if (this.turn === undefined) this.turn = new TurnText(cumulative);
           const t = this.turn;
           const show = t.add(u.text, u.messageId);
@@ -440,6 +456,7 @@ export class AcpHost {
       this.loading = false;
     }
     if (this.history) this.turns = 1;
+    this.counter = new AcpUsageCounter(this.loadedUsage);
     this.writeRecord();
     const name = init.agent?.name ?? this.o.cls.description;
     this.say(
@@ -543,6 +560,23 @@ export class AcpHost {
         if (!turn.empty && this.io.now() - quietSince >= LATE_TEXT_QUIET_MS)
           break;
         await this.io.sleep(50);
+      }
+    }
+    // Tokens a turn used count even when it was cancelled or failed.
+    const delta = this.counter?.endTurn() ?? null;
+    if (delta !== null) {
+      const sink = this.o.usage ?? berthUsageSink(this.o.cwd, this.o.cls.name);
+      try {
+        await sink?.({
+          session: this.sessionId,
+          turn: this.turns + 1,
+          model: this.o.model ?? "",
+          delta,
+        });
+      } catch (e) {
+        this.say(
+          `\n(the token count was not recorded: ${(e as Error).message})\n`,
+        );
       }
     }
     if (stop === "end_turn") {

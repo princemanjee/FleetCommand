@@ -16,6 +16,8 @@ docs/manuals/site/
 
 # The owner's plan and decisions: FleetCommand is public, so they never go into its git (task P8.SS1.SH1.T91)
 /.fleet-plan/
+# The fleet numbers are written into the publish copy only (P24.SS2.SH1.T4)
+/_data/fleet_numbers.yml
 /.fleet-decisions/
 
 # The savings estimates are written into the publish copy, never committed (task P24.SS2.SH1.T7)

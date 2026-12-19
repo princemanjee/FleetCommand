@@ -35,8 +35,10 @@ import {
 } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { writePublished } from "../src/docs-publish.ts";
+import { baseurlOf, checkBuiltSite } from "./check-built-site.ts";
 import { checkSiteLinks } from "./check-links.ts";
 import { buildSite, mermaidPath } from "./docs-site.ts";
+import { defaultSources, writeNumbers } from "./fleet-numbers.ts";
 import { checkPagesSite, MANUALS_SITE } from "./pages-site.ts";
 import { writeSavings } from "./savings-estimates.ts";
 
@@ -228,6 +230,8 @@ function build(repo: string, dirs: ReturnType<typeof pagesDirs>, ref = "HEAD") {
     );
   }
   log(`built the manuals site into ${MANUALS_SITE} of the copy`);
+  // The fleet's numbers (counts only, D13) go into the copy for the home page, never into a commit.
+  log(`fleet numbers: ${writeNumbers(dirs.src, defaultSources(repo))}`);
   log(`$ docker ${dockerArgs(dirs.work).join(" ")}`);
   const r = spawnSync("docker", dockerArgs(dirs.work), {
     stdio: "inherit",
@@ -285,6 +289,15 @@ export function main(argv: string[]): number {
   if (missing.length)
     throw new Error(
       `the built site lacks ${missing.join(", ")} at its root; build again without --no-build`,
+    );
+  // Nothing read the HTML Jekyll wrote until here: every link and asset in it must reach a built
+  // file, and no page may load from another site. Any problem stops the publish before it stages.
+  const builtProblems = checkBuiltSite(dirs.site, baseurlOf(repo));
+  for (const p of builtProblems) console.error(`PROBLEM: ${p}`);
+  log(`built-site link check: ${builtProblems.length} problem(s)`);
+  if (builtProblems.length)
+    throw new Error(
+      `the built site has ${builtProblems.length} problem(s); nothing was pushed`,
     );
   // The files are already built; GitHub Pages must serve them as they are, not run Jekyll again.
   writeFileSync(join(dirs.site, ".nojekyll"), "");
