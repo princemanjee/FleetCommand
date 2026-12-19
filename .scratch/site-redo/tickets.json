@@ -1,0 +1,282 @@
+{
+  "spec": ".scratch/site-redo/spec.md",
+  "decisions": "P10.SS1.SH1.T159",
+  "epics": [
+    {
+      "key": "E1",
+      "title": "Site redo: a marketing home page in Hyperreal 3D and Terminal",
+      "priority": "high",
+      "desc": "Owner, 19 Dec: re-do the FleetCommand site in the Hyperreal 3D and Terminal design systems, with a home page that markets and demonstrates FleetCommand for coding, devops, bug tracking, agents and orchestration in one tool. Planned in P10.SS1.SH1.T159; ADR 0008.",
+      "features": [
+        {
+          "key": "E1.F1",
+          "title": "Foundations: the design systems copied in, and the site check",
+          "priority": "high",
+          "desc": "What every page needs and no taste choice changes: the two systems copied in by a script, and a publish that refuses a built site with a broken link.",
+          "sprints": [
+            {
+              "title": "Foundations",
+              "tasks": [
+                {
+                  "key": "T1",
+                  "slug": "copy-design-systems",
+                  "title": "Copy the Hyperreal 3D and Terminal design systems into the site by a rerunnable script",
+                  "machine": "pc",
+                  "after": [],
+                  "waits": [],
+                  "what": "scripts/vendor-design-systems.ts reads the two zips from a path given on the command line and copies tokens.css, components/bundle.css and components/bundle.js of each into assets/ds/hyperreal/ and assets/ds/terminal/, React 18 UMD into assets/ds/vendor/, and writes assets/ds/SOURCE.md (zip, date, each file's hash). It also writes a rescoped copy of each system's tokens under a wrapper class (ds-terminal, ds-hyperreal) for pages that hold both (spec, Implementation Decisions). It checks the shipped Hyperreal files against the owner's 225 degree shadow and extrusion angle and 135 degree gradient angle and, on a difference, holds a decision instead of changing anything. The zips are never unzipped into the Design Systems repository.",
+                  "accept": [
+                    "Running the script twice gives the same files and the same SOURCE.md",
+                    "A zip missing an expected file is refused with its name",
+                    "The rescoped tokens set no custom property on :root",
+                    "No file under assets/ds/ names a CDN",
+                    "The angle check's result is recorded in the ticket's comments, with a decision held if it differs"
+                  ],
+                  "tryit": [
+                    "On the PC run: bun scripts/vendor-design-systems.ts --zips \"W:\\Code\\Github\\Design Systems\" and see assets/ds/hyperreal, assets/ds/terminal, assets/ds/vendor and assets/ds/SOURCE.md appear",
+                    "Run it again; git status shows no change",
+                    "Open assets/ds/SOURCE.md and see both zips named with each file's hash"
+                  ],
+                  "items": [
+                    { "title": "Copy script, rescoped tokens and SOURCE.md, with tests", "machine": "pc", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Angle check against the owner's 225 and 135 degree preferences", "machine": "pc", "cls": "claude-code", "model": "haiku" }
+                  ]
+                },
+                {
+                  "key": "T2",
+                  "slug": "built-site-link-check",
+                  "title": "Site check: check every link and asset in the built site before any publish",
+                  "machine": "mac",
+                  "after": [],
+                  "waits": [],
+                  "what": "Today pages:publish checks the source copy and runs the Jekyll build, but nothing reads the HTML Jekyll writes. Add a check over every page in .fleet/pages/site: every href and src inside the site resolves to a built file (anchors included), and no page loads from another site except links a visitor clicks. pages:publish refuses to push on any fault and prints one PROBLEM line each. bun run check gains a test of the checker on a small built-site fixture (rule 4.6).",
+                  "accept": [
+                    "A fixture site with a broken src, a broken href and a missing anchor gives three PROBLEM lines",
+                    "bun run pages:publish -- --dry-run on the Mac builds today's site and reports 0 problems, or lists real ones",
+                    "A publish with a broken link pushes nothing"
+                  ],
+                  "tryit": [
+                    "On the Mac run: bun run pages:publish -- --dry-run and read its last lines: the build, then the built-site link check with its problem count",
+                    "Break one link in a layout on a scratch branch, run the dry run again, and see it refused with a PROBLEM line naming the page and the link"
+                  ],
+                  "items": [
+                    { "title": "Built-site link and asset checker with fixture tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Dry run on the Mac with Docker, results recorded", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "E1.F2",
+          "title": "The home page",
+          "priority": "high",
+          "desc": "The new index.md on its own layout, in the look, story, words, demos and call to action the owner chose on the Decisions page.",
+          "sprints": [
+            {
+              "title": "Home page",
+              "tasks": [
+                {
+                  "key": "T3",
+                  "slug": "home-layout",
+                  "title": "Home page layout and theme in the chosen design systems, hue and light setting",
+                  "machine": "pc",
+                  "after": ["T1"],
+                  "waits": ["D1", "D2", "D3", "D12"],
+                  "what": "A new _layouts/home.html (with its includes) that draws the page in the way D1 chose, at the hue D2 chose and the light setting D3 chose, with the Prism control panel where D12 says. Static HTML with the systems' classes, readable without JavaScript; one Prism panel per page; the guest system's tokens computed from the same Prism state (spec). Sections are empty placeholders here; ticket 07 fills them.",
+                  "accept": [
+                    "The layout matches the chosen option's mockup in .scratch/site-redo/mockups/ in structure",
+                    "With JavaScript off the page still shows every section's text",
+                    "Changing the hue in Prism recolours both systems' parts together (when both are on the page)",
+                    "AA contrast holds in each light setting in use (Prism's AA check)"
+                  ],
+                  "tryit": [
+                    "On the Mac run: bun run pages:publish -- --dry-run, then open .fleet/pages/site/index.html in Chrome",
+                    "Compare it with the chosen mockup picture in .scratch/site-redo/mockups/img/",
+                    "Open the Prism panel (if on the page), move the hue, and see every part recolour"
+                  ],
+                  "items": [
+                    { "title": "home.html layout, includes and theme wiring", "machine": "pc", "cls": "claude-code", "model": "opus" },
+                    { "title": "Chrome check at 1440 and 390 px wide, each light setting in use", "machine": "pc", "cls": "claude-code", "model": "haiku" }
+                  ]
+                },
+                {
+                  "key": "T4",
+                  "slug": "demo-material",
+                  "title": "Demo material: the replayed run recorded from a real session, and the screenshots chosen",
+                  "machine": "mac",
+                  "after": ["T1"],
+                  "waits": ["D8"],
+                  "what": "For what D8 chose. Replayed run: record one real fleetctl session (a bug filed, its fix Task dispatched, a decision answered, the check passing, the merge) on a scratch Spacedock, save it as timed lines in assets/demo/run.json with a small player script that types it into a Terminal window, showing everything at once under reduced motion or without JavaScript. Screenshots: choose four to six from docs/manuals/*/img/, each with alt text; retake or crop any that shows a machine name, a path or a cost. Video or a sample fleet, only if D8 chose them.",
+                  "accept": [
+                    "Every line of run.json comes from the recording; the recording's source is named in assets/demo/SOURCE.md",
+                    "With prefers-reduced-motion the whole session shows at once",
+                    "No chosen picture shows a machine name, a home path, a key or a cost",
+                    "Every picture has alt text"
+                  ],
+                  "tryit": [
+                    "Open assets/demo/player.html (the test page) in Chrome and watch the run type out",
+                    "Turn on reduced motion in the operating system, reload, and see the whole run at once",
+                    "Open each chosen screenshot and look for private details"
+                  ],
+                  "items": [
+                    { "title": "Record a real session on a scratch Spacedock and write run.json", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Replay player with reduced-motion and no-script fallbacks", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Choose, crop and caption the screenshots", "machine": "mac", "cls": "antigravity", "model": "neon" }
+                  ]
+                },
+                {
+                  "key": "T5",
+                  "slug": "home-copy",
+                  "title": "Home page words drafted from the chosen story, wording, sections and call to action, for the owner's approval",
+                  "machine": "pc",
+                  "after": [],
+                  "waits": ["D4", "D5", "D6", "D9", "D13"],
+                  "what": "Write the home page's text for the sections D6 chose, telling the story D4 chose in the words D5 chose, with the call to action D9 chose, in .scratch/site-redo/copy.md. Every claim is a fact about FleetCommand as it is (a link to the manual section that shows it is kept beside each one). Then hold the copy for the owner's approval on the Decisions page (his taste: wording) with the draft linked. Plain, short, no hype; sentence case; no emoji or arrows (both design systems' voice rules).",
+                  "accept": [
+                    "copy.md covers every section D6 chose",
+                    "Each claim has the manual link that proves it",
+                    "The approval decision is on the Decisions page with copy.md linked"
+                  ],
+                  "tryit": [
+                    "Open .scratch/site-redo/copy.md and read it top to bottom as a visitor",
+                    "Open the Decisions page and find the copy approval with the draft linked"
+                  ],
+                  "items": [
+                    { "title": "Draft the copy with a manual link per claim", "machine": "pc", "cls": "antigravity", "model": "neon" },
+                    { "title": "Fact check every claim against the manuals and the code", "machine": "pc", "cls": "claude-code", "model": "sonnet" }
+                  ]
+                },
+                {
+                  "key": "T6",
+                  "slug": "fleet-numbers",
+                  "title": "Fleet numbers at publish: counts from the owner's fleet for the home page",
+                  "machine": "pc",
+                  "after": [],
+                  "waits": ["D13"],
+                  "what": "Only if D13 chose numbers. scripts/fleet-numbers.ts reads the plan and the ledger and writes _data/fleet_numbers.yml with what D13 allows (counts: Tasks done, merges, agents run, machines; costs only if D13 chose them). pages:publish runs it before the build. With D13 'none' this Task is closed as not needed.",
+                  "accept": [
+                    "The file holds only the allowed fields; a test fails if a money field or a machine name appears when D13 chose counts only",
+                    "pages:publish writes it into the build copy, never into a commit"
+                  ],
+                  "tryit": [
+                    "Run bun scripts/fleet-numbers.ts --print and compare its counts with fleetctl plan list --status done",
+                    "Run the publish dry run on the Mac and see the numbers on the built home page"
+                  ],
+                  "items": [
+                    { "title": "Numbers script with tests, wired into pages:publish", "machine": "pc", "cls": "claude-code", "model": "sonnet" }
+                  ]
+                },
+                {
+                  "key": "T7",
+                  "slug": "home-page",
+                  "title": "Build the home page: sections, demos, numbers and call to action on the new layout",
+                  "machine": "pc",
+                  "after": ["T2", "T3", "T4", "T5", "T6"],
+                  "waits": [],
+                  "what": "Rewrite index.md on _layouts/home.html with the approved copy (ticket 05), the demo material (ticket 04), the numbers (ticket 06, if any) and the installers already served from the site. Keep the site's tag include. Every section links to its manual. Starts only once the owner has approved the copy.",
+                  "accept": [
+                    "Every section the owner chose is on the page with the approved words",
+                    "The built-site link check passes (ticket 02)",
+                    "Keyboard only: every link and control reachable with visible focus",
+                    "At 390 px wide nothing overflows sideways"
+                  ],
+                  "tryit": [
+                    "On the Mac run: bun run pages:publish -- --dry-run and read 0 problems",
+                    "Open .fleet/pages/site/index.html in Chrome at full width and at a phone width (390 px)",
+                    "Tab through the page with the keyboard only",
+                    "Click the main call to action and the install line's copy button"
+                  ],
+                  "items": [
+                    { "title": "index.md and section includes on the new layout", "machine": "pc", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Chrome check: widths, keyboard, reduced motion, no-script", "machine": "pc", "cls": "claude-code", "model": "haiku" }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "E1.F3",
+          "title": "The existing pages and acceptance",
+          "priority": "high",
+          "desc": "About, Creator, the Docs Library and the manuals brought into the new look as D11 chose, then the whole site accepted before the owner's publish decision.",
+          "sprints": [
+            {
+              "title": "Existing pages and acceptance",
+              "tasks": [
+                {
+                  "key": "T8",
+                  "slug": "docs-restyle",
+                  "title": "Docs Library and manuals in the new look, keeping search, the term index, the Mac and PC filter and diagrams",
+                  "machine": "pc",
+                  "after": ["T1", "T2"],
+                  "waits": ["D1", "D11"],
+                  "what": "As D11 chose (closed as not needed if D11 kept the docs in LCARS or moved them to a later stage). _layouts/default.html and the manuals site template in scripts/docs-site.ts move to the system D1 gives the docs (Terminal under the recommended answers). The manuals keep client-side search, the combined term index, the Mac and PC filter and Mermaid diagrams, offline from file://.",
+                  "accept": [
+                    "Search, the term index, the Mac and PC filter and a Mermaid diagram all work in the built manuals",
+                    "test/docs-site.test.ts and test/pages-site.test.ts pass, updated where the markup changed",
+                    "The built-site link check passes"
+                  ],
+                  "tryit": [
+                    "On the Mac run: bun run pages:publish -- --dry-run and open .fleet/pages/site/docs/ in Chrome",
+                    "In the manuals search for 'commission', switch the Mac and PC filter, and open a page with a diagram",
+                    "Open docs/manuals/site/index.html from disk (bun run docs:site first) and search there too"
+                  ],
+                  "items": [
+                    { "title": "default.html and the docs library pages", "machine": "pc", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Manuals site template in docs-site.ts", "machine": "pc", "cls": "claude-code", "model": "sonnet" }
+                  ]
+                },
+                {
+                  "key": "T9",
+                  "slug": "about-creator",
+                  "title": "About and Creator pages in the new look, or folded into the home page",
+                  "machine": "pc",
+                  "after": ["T3"],
+                  "waits": ["D11"],
+                  "what": "As D11 chose: restyled on the home page's system, or their content moved into home page sections with redirects from the old addresses (jekyll-redirect-from is allowed on GitHub Pages; it must be added to _config.yml and to the plugin check), or left as they are.",
+                  "accept": [
+                    "Old addresses about.html and creator.html still reach the content",
+                    "The built-site link check passes"
+                  ],
+                  "tryit": [
+                    "Open .fleet/pages/site/about.html and creator.html from the dry run in Chrome"
+                  ],
+                  "items": [
+                    { "title": "About and Creator in the new look or folded in", "machine": "pc", "cls": "claude-code", "model": "sonnet" }
+                  ]
+                },
+                {
+                  "key": "T10",
+                  "slug": "site-acceptance",
+                  "title": "Accept the whole site on the Mac and the PC, then hold the publish decision for the owner",
+                  "machine": "mac",
+                  "after": ["T7", "T8", "T9"],
+                  "waits": [],
+                  "what": "Run bun run check, then bun run pages:publish -- --dry-run on the Mac. View every changed page in Chrome on the Mac and the PC at 1440 and 390 px, in each light setting in use, with reduced motion on and off, keyboard only, and AA in Prism. Record what was viewed, the check output and screenshots in .scratch/site-redo/proof-acceptance.md. Then hold the docs update decision for the owner with the dry run's commit; nothing is pushed to gh-pages from this Task.",
+                  "accept": [
+                    "bun run check passes",
+                    "The dry run reports 0 problems in the built-site link check",
+                    "proof-acceptance.md shows every page at both widths on both machines",
+                    "The publish decision is on the Decisions page"
+                  ],
+                  "tryit": [
+                    "Open .scratch/site-redo/proof-acceptance.md and look at every screenshot",
+                    "On the Mac run: bun run pages:publish -- --dry-run yourself and read 0 problems",
+                    "Answer the publish decision on the Decisions page when you are happy"
+                  ],
+                  "items": [
+                    { "title": "Check and dry run on the Mac", "machine": "mac", "cls": "claude-code", "model": "haiku" },
+                    { "title": "Chrome walk-through on the Mac and the PC with screenshots", "machine": "mac", "cls": "claude-code", "model": "sonnet" }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
