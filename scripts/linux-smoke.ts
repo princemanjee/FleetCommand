@@ -19,8 +19,8 @@ import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import pkg from "../package.json" with { type: "json" };
 import { SAMPLE_PLAN, SHIP, TASK } from "../dev/dev-gate.ts";
+import pkg from "../package.json" with { type: "json" };
 import {
   buildArgs,
   buildLabel,
