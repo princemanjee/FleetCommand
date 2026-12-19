@@ -5,7 +5,7 @@
 // ("fc-debian" before "macstudios-mac-studio"), the first container's copy owned the row, and the answer was
 // recorded in that container. fc-arch still held an answer to D14 from 8 Dec. And a check of the answer that
 // failed counted as recorded. Now the Mac's copy owns the row, and an answer that cannot be confirmed is an error.
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
 import { resetSharedStore, setExecHandler } from "./herdr-mod-mock.ts";
@@ -241,6 +241,95 @@ describe("P10.SS1.SH1.T75: an answer that cannot be confirmed is an error, not r
     expect(G.done.size).toBe(1);
   });
 
+  test("stillOpen says nothing about output that is not the list", () => {
+    expect(mod.stillOpen("[]", ID)).toBe(false);
+  });
+});
+
+// Task P10.SS1.SH1.T157: on 19 Dec answering T2.D16 on fc-fedora said "Not confirmed ... 16 execs are running
+// already" though the answer was recorded: the read again failed only because the Mac's exec limit was full.
+describe("P10.SS1.SH1.T157: a full exec limit on the relay is waited out", () => {
+  const BUSY = `fleet fc-fedora is reached through ${MAC}, which is not reachable: JSON-RPC error -32000 (unavailable): 16 execs are running already`;
+  const fedoraRow = () => {
+    G.raw = mod.bearingsToRaw(
+      fleetsel.mergeBearings([{ fleet: "fc-fedora", json: open(BOX_PATH) }]),
+    );
+    const g = mod.build(docks).find((x: Mod) => x.project === "FleetCommand");
+    return mod.filledDecision(mod.rowDecision(g, g.items[0]));
+  };
+  const reads = () =>
+    calls.filter((c) => {
+      const a = c[0] === "--fleet" ? c.slice(2) : c;
+      return a[0] === "hold" && a[1] === "list";
+    });
+  let busyFor = 0;
+  beforeEach(() => {
+    G.busyWaits = [0, 0, 0, 0];
+    busyFor = 0;
+    setExecHandler(async (_c, args = []) => {
+      calls.push([...args]);
+      const a = args[0] === "--fleet" ? args.slice(2) : args;
+      if (a[0] === "answer")
+        return { code: 0, stdout: `answered ${ID}\n`, stderr: "" };
+      if (a[0] === "hold" && a[1] === "list") {
+        if (busyFor > 0) {
+          busyFor--;
+          return { code: 1, stdout: "", stderr: BUSY };
+        }
+        return listResult;
+      }
+      return { code: 0, stdout: "{}", stderr: "" };
+    });
+  });
+
+  afterAll(() => {
+    delete G.busyWaits;
+  });
+
+  test("execLimitFull knows the relay's exec limit error, and nothing else", () => {
+    expect(mod.execLimitFull(BUSY)).toBe(true);
+    expect(mod.execLimitFull("ssh: connect to host failed")).toBe(false);
+    expect(mod.execLimitFull("")).toBe(false);
+    expect(mod.BUSY_WAITS.reduce((a: number, b: number) => a + b, 0)).toBe(
+      20000,
+    );
+  });
+
+  test("busy twice, then read: recorded", async () => {
+    busyFor = 2;
+    const d = fedoraRow();
+    expect(d.fleet).toBe("fc-fedora");
+    expect(await mod.saveDecision(d, "Publish the docs update", "")).toBeNull();
+    expect(reads()).toHaveLength(3);
+    expect(G.done.size).toBe(1);
+  });
+
+  test("busy on every try: still not confirmed, and the reads stop", async () => {
+    busyFor = 99;
+    const err = await mod.saveDecision(
+      fedoraRow(),
+      "Publish the docs update",
+      "",
+    );
+    expect(err).toContain("Not confirmed");
+    expect(err).toContain("16 execs are running already");
+    expect(reads()).toHaveLength(5);
+    expect(G.done.size).toBe(0);
+  });
+
+  test("another failure is not retried", async () => {
+    listResult = { code: 1, stdout: "", stderr: "ssh: connect to host failed" };
+    const err = await mod.saveDecision(
+      fedoraRow(),
+      "Publish the docs update",
+      "",
+    );
+    expect(err).toContain("Not confirmed");
+    expect(reads()).toHaveLength(1);
+  });
+});
+
+describe("stillOpen", () => {
   test("stillOpen says nothing about output that is not the list", () => {
     expect(mod.stillOpen("[]", ID)).toBe(false);
     expect(mod.stillOpen(JSON.stringify([{ id: ID }]), ID)).toBe(true);

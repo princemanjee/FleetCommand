@@ -3,7 +3,7 @@
 Status: waiting on the owner's choices (Decisions page, P10.SS1.SH1.T159.D1 to D13), then ready-for-agent.
 
 Plan Task: P10.SS1.SH1.T159 (grill, spec and tickets only; nothing is built or published in it).
-Decision record: ADR 0008 (the site redo keeps the local Pages build and takes the design systems in as copied files). Terms: `GLOSSARY.md`.
+Decision record: ADR 0011 (the site redo keeps the local Pages build and takes the design systems in as copied files). Terms: `GLOSSARY.md`.
 Pictures for every choice: `.scratch/site-redo/mockups/img/`, drawn by `bash .scratch/site-redo/mockups/shoot.sh` from the mockup pages beside it. The mockups are decision aids with placeholder words, not the site.
 
 ## Problem Statement
@@ -21,7 +21,7 @@ Today:
 
 A new home page, and (owner's choice D11) the rest of the site brought into the same look:
 
-1. **The two design systems**, copied in from the owner's zips by a rerunnable script, never edited in place (ADR 0008). How they share the page is the owner's choice (D1); the recommended answer is option A: Hyperreal 3D is the stage (navigation, hero, sections, cards, product shots) and Terminal is the screen (every live demo of `fleetctl` is a Terminal window standing in a Hyperreal slab).
+1. **The two design systems**, copied in from the owner's zips by a rerunnable script, never edited in place (ADR 0011). How they share the page is the owner's choice (D1); the recommended answer is option A: Hyperreal 3D is the stage (navigation, hero, sections, cards, product shots) and Terminal is the screen (every live demo of `fleetctl` is a Terminal window standing in a Hyperreal slab).
 2. **One brand hue** (D2) sets both systems at once through their shared Prism engine. Hyperreal opens in the light setting the owner picks (D3); Terminal is always dark.
 3. **A story** (D4) that shows all five areas (coding, devops, bug tracking, agents, orchestration) in one tool, in the words the owner picks (D5).
 4. **Demonstration** (D8) from real material: FleetView screenshots that already exist in the manuals, and a replayed terminal session recorded once from a real run.
@@ -159,7 +159,7 @@ The owner wants "a plan to move the docs site to a subfolder with a link from th
 
 ## Implementation Decisions
 
-- **Build and publish stay as they are**: Jekyll through `bun run pages:publish` where Docker answers, pushed to `gh-pages`. No new site generator, no GitHub Actions (ADR 0008).
+- **Build and publish stay as they are**: Jekyll through `bun run pages:publish` where Docker answers, pushed to `gh-pages`. No new site generator, no GitHub Actions (ADR 0011).
 - **Design systems copied by a script** (`scripts/vendor-design-systems.ts`, new): reads the two zips from a path given on the command line, copies `tokens.css`, `components/bundle.css` and `components/bundle.js` of each into `assets/ds/hyperreal/` and `assets/ds/terminal/`, and writes a `SOURCE.md` naming the zip, its date and each file's hash. React 18 UMD (needed only by Hyperreal's components) is copied into `assets/ds/vendor/`. The site loads nothing from a CDN.
 - **Static first**: content is static HTML and Markdown that uses the systems' material and type classes (`hyp-m-panel`, `hyp-m-card`, `hyp-display`, `t-panel`, `t-titlebar` and so on), so every page reads without JavaScript. Scripts are only for the Prism control panel (D12) and the replayed run.
 - **Two systems on one page** (only with D1 option A or B): both define the same custom-property names on the root element, and each Prism engine writes them there. The page's own system owns the root; the other system's tokens are rescoped to a wrapper class (`ds-terminal` or `ds-hyperreal`) by the copy script, and the guest system's token values are computed from the same Prism state (`Terminal.engine` or `Hyperreal3D.engine.compute`) and written on the wrapper, so one hue colours both. Only one Prism control panel per page.

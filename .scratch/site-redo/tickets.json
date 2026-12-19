@@ -6,7 +6,7 @@
       "key": "E1",
       "title": "Site redo: a marketing home page in Hyperreal 3D and Terminal",
       "priority": "high",
-      "desc": "Owner, 19 Dec: re-do the FleetCommand site in the Hyperreal 3D and Terminal design systems, with a home page that markets and demonstrates FleetCommand for coding, devops, bug tracking, agents and orchestration in one tool. Planned in P10.SS1.SH1.T159; ADR 0008.",
+      "desc": "Owner, 19 Dec: re-do the FleetCommand site in the Hyperreal 3D and Terminal design systems, with a home page that markets and demonstrates FleetCommand for coding, devops, bug tracking, agents and orchestration in one tool. Planned in P10.SS1.SH1.T159; ADR 0011.",
       "features": [
         {
           "key": "E1.F1",
