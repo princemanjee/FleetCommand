@@ -303,9 +303,9 @@ const codexLine = (command: string[]) =>
 
 describe("heredocWritesIn: the commands in an agent's transcript", () => {
   test("reads Claude Code, Antigravity and Codex lines", () => {
-    expect(
-      commandsOfLine(JSON.parse(claudeLine("Bash", "ls"))),
-    ).toEqual(["ls"]);
+    expect(commandsOfLine(JSON.parse(claudeLine("Bash", "ls")))).toEqual([
+      "ls",
+    ]);
     expect(commandsOfLine(JSON.parse(claudeLine("Read", "ls")))).toEqual([]);
     expect(commandsOfLine(JSON.parse(agyLine("pwd")))).toEqual(["pwd"]);
     expect(

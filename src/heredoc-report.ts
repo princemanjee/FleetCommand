@@ -43,7 +43,9 @@ export function commandsOfLine(o: Record<string, unknown>): string[] {
       if (c?.type !== "tool_use") continue;
       const name = str(c.name);
       if (name !== "Bash" && name !== "PowerShell") continue;
-      const cmd = str((c.input as Record<string, unknown> | undefined)?.command);
+      const cmd = str(
+        (c.input as Record<string, unknown> | undefined)?.command,
+      );
       if (cmd !== undefined) out.push(cmd);
     }
   // Antigravity: a step with tool_calls whose args name a CommandLine.
