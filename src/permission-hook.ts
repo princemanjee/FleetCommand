@@ -7,7 +7,11 @@
 // that cannot hold the prompt prints nothing and exits 0, so Claude Code shows its own dialog as it would without it.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { expiryMinutes, holdPermission, waitForPermission } from "./permission.ts";
+import {
+  expiryMinutes,
+  holdPermission,
+  waitForPermission,
+} from "./permission.ts";
 import { selfCommand } from "./self-command.ts";
 
 const OWNED = /\bpermission hook\b/;
@@ -20,7 +24,9 @@ export interface PermissionHookInput {
 }
 
 function word(w: string): string {
-  return /^[A-Za-z0-9_./:\\=@+,-]+$/.test(w) ? w : `"${w.replace(/"/g, '\\"')}"`;
+  return /^[A-Za-z0-9_./:\\=@+,-]+$/.test(w)
+    ? w
+    : `"${w.replace(/"/g, '\\"')}"`;
 }
 
 /** One line saying what the tool asks to do. */
@@ -142,14 +148,15 @@ export function installPermissionHook(o: {
     doc = v as Record<string, unknown>;
   }
   const hooks = (
-    typeof doc.hooks === "object" && doc.hooks !== null && !Array.isArray(doc.hooks)
+    typeof doc.hooks === "object" &&
+    doc.hooks !== null &&
+    !Array.isArray(doc.hooks)
       ? doc.hooks
       : {}
   ) as Record<string, unknown[]>;
   const command = permissionHookCommand(o.repo, o.task, o.program);
-  const kept = (Array.isArray(hooks.PermissionRequest)
-    ? hooks.PermissionRequest
-    : []
+  const kept = (
+    Array.isArray(hooks.PermissionRequest) ? hooks.PermissionRequest : []
   ).filter((g) => {
     const inner = (g as { hooks?: { command?: unknown }[] })?.hooks;
     return !(
