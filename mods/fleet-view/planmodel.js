@@ -320,6 +320,18 @@ export function machineCounts(items) {
 // worktree, branch, start, finish, time taken, tests and tokens, as fleetctl recorded them (`detail`) or mined them
 // from the ledger and the agents' chat transcripts (`fleetctl plan mine`). A field with no value says "not recorded".
 
+// A Task's skills and where each came from (task P20.SS4.SH1.T2). `sources` is the snapshot's `skillSources`:
+// [{ name, source: "built-in" | "library" | "missing" }], read on the spacedock's own machine.
+export const SKILL_SOURCE_WORDS = { "built-in": "built-in", library: "owner's library", missing: "not found" };
+/** [{ name, source }] for a task's skills, in the task's order; source is the words, "" when not yet known. */
+export function skillsOf(item, sources) {
+  const names = Array.isArray(item?.skills) ? item.skills.map(String) : [];
+  const by = new Map((Array.isArray(sources) ? sources : []).map((s) => [String(s?.name), s?.source]));
+  return names.map((name) => ({ name, source: SKILL_SOURCE_WORDS[by.get(name)] ?? "" }));
+}
+/** "decisions (built-in), mine (owner's library)"; "" for a task that names none. */
+export const skillsText = (item, sources) => skillsOf(item, sources).map((s) => (s.source ? `${s.name} (${s.source})` : s.name)).join(", ");
+
 export const NOT_RECORDED = "not recorded";
 export const DETAIL_FIELDS = [
   ["requires", "What it requires"],
@@ -407,7 +419,7 @@ export function sourceText(src) {
  * The rows of the detail view for one task or work item: [{ key, label, value, source, missing }]. A work item takes
  * its run (machine, agent, tools, times, tokens…) from its task, said in the source; its words are its own.
  */
-export function detailRows(model, item) {
+export function detailRows(model, item, skillSources) {
   if (!item) return [];
   const task = item.level === "item" && item.parent != null ? model?.byId?.get(item.parent) ?? null : null;
   const own = item.detail ?? {};
@@ -471,6 +483,10 @@ export function detailRows(model, item) {
       continue;
     }
     add(key, label, listText(run[key]), from(runSrc[key]));
+    // The task's skills sit under the tools; a task that names none has no row.
+    if (key === "tools" && item.level === "task" && skillsOf(item).length > 0) {
+      rows.push({ key: "skills", label: "Skills", value: skillsText(item, skillSources), source: "plan", missing: false });
+    }
   }
   return rows;
 }

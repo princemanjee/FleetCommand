@@ -125,6 +125,7 @@ import { runShipCommand } from "./ship-cli.ts";
 import { runShipsLogCommand } from "./ships-log.ts";
 import { runSigninCommand } from "./signin.ts";
 import { runSkillsLint } from "./skills-lint.ts";
+import { runSkillsWhere } from "./skills.ts";
 import { runSpendCommand } from "./spend.ts";
 import { runSpendPanelCommand } from "./spend-panel.ts";
 import { installFleetCa } from "./starfleet-tls.ts";
@@ -793,6 +794,8 @@ export function main(
   if (args[0] === "agent") return runAgentCommand(args.slice(1), { out, err });
   if (args[0] === "dispatch")
     return runDispatchCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "skills" && args[1] === "where")
+    return runSkillsWhere(args.slice(2), { out, err });
   // An ACP agent program in this terminal (task P20.SS1.SH1.T1); dispatch starts it.
   if (args[0] === "acp-host") return runAcpHost(args.slice(1), undefined, err);
   // The small ACP driver around `cursor-agent -p` (task P20.SS1.SH1.T3); the ACP host starts it.

@@ -197,7 +197,7 @@ function panelBody(host, t, p, s, x) {
     if (v.busy) return div().text_size(T.text.sm).text_color(t.dim).child("Working…");
     return div().text_size(T.text.xs).text_color(v.error ? BAD : t.foreground).whitespace_normal().child(v.error ?? v.text);
   };
-  if (s.tab === "detail") return detailView(t, s, x);
+  if (s.tab === "detail") return detailView(t, s, x, p?.skillSources);
   if (s.tab === "chat") {
     const send = (_e, cx) => sendChat(p, s, cx);
     return v_flex().gap(T.sp.md).child(div().text_size(T.text.xs).text_color(t.dim).child("Messages go to the Commander's steering inbox and survive a restart."))
@@ -236,8 +236,8 @@ function panelBody(host, t, p, s, x) {
 }
 
 // The detail of a task or work item: each field, its value (or "not recorded") and where the value came from.
-function detailView(t, s, x) {
-  return v_flex().id("mp-plan-detail").gap(T.sp.sm).children(detailRows(s.model, x).map((r) => v_flex().id(`mp-plan-detail-${r.key}`).gap(1)
+function detailView(t, s, x, skillSources) {
+  return v_flex().id("mp-plan-detail").gap(T.sp.sm).children(detailRows(s.model, x, skillSources).map((r) => v_flex().id(`mp-plan-detail-${r.key}`).gap(1)
     .child(h_flex().gap(T.sp.sm).items_center()
       .child(div().text_size(T.text.xs).font_medium().text_color(t.muted).child(r.label))
       .when(Boolean(r.source), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(r.source))))
