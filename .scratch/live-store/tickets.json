@@ -1,0 +1,382 @@
+{
+  "spec": ".scratch/live-store/spec.md",
+  "status": "needs-info (waits on the owner's answers to D1-D7 of P10.SS1.SH1.T166)",
+  "issues": "issues",
+  "ids": "plan-ids.json",
+  "epics": [
+    {
+      "key": "LS",
+      "title": "Live store: FleetView's pages read live values from one place",
+      "priority": "urgent",
+      "desc": "Owner, 19 Dec 12:15: a database or messaging server that accepts and stores the values screens show, so a screen change no longer asks every machine. Measured: Decisions 34 s and Dashboard 50 s cold on the Mac; one fleet-wide read is 15 MB from 10 machines; values on screen up to about 3.5 minutes old. One live store on the Mac (NATS JetStream in Docker), fed by each machine's watcher; a view keeper per machine writes page views the window reads. Planned in P10.SS1.SH1.T166 (D1-D7, ADR 0012). Spec: .scratch/live-store/spec.md.",
+      "features": [
+        {
+          "key": "LS.F1",
+          "title": "The live store on the Mac",
+          "review": "D1, D6",
+          "priority": "urgent",
+          "desc": "NATS with JetStream in Docker on the Mac, restarted by Docker; one user per machine with its key in fleetctl secret; fleetctl livestore up/down/status/join; doctor and status report it.",
+          "sprints": [
+            {
+              "title": "Run the store and let every machine reach it",
+              "tasks": [
+                {
+                  "key": "LS1",
+                  "slug": "window-watch-delay",
+                  "title": "Prove the window's folder watch delay on the Mac, PC and ROG before anything depends on it",
+                  "machine": "mac",
+                  "after": [],
+                  "what": "A measuring step only. In the real FleetView window on each machine, time how long a file renamed into the fleet home takes to reach the page through watchFolder and a redraw (a throwaway debug page view, behind a setting that is off by default, removed afterwards or kept off). Record the delay distribution (median, worst of 100) per machine in .scratch/live-store/measurements.md. If any machine cannot meet 2 s, stop and put D3 option 2 (a WebSocket from the window) back on the Decisions page with the numbers.",
+                  "accept": [
+                    "Delay measured 100 times on each of the Mac, the PC and the ROG, median and worst recorded",
+                    "No change left on in FleetView after the measurement",
+                    "If any worst case is over 2 s, a held decision with the numbers exists and the Tasks after this one wait on it"
+                  ],
+                  "tryIt": [
+                    "Open .scratch/live-store/measurements.md and read the 'Window watch delay' table: three machines, median and worst",
+                    "On the Mac, open FleetView and check the Decisions page draws as before (nothing left switched on)"
+                  ],
+                  "items": [
+                    { "title": "Timing harness: a debug page view written by a script, its arrival timed inside the window", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Run it 100 times on the Mac, the PC and the ROG and record the table", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                  ]
+                },
+                {
+                  "key": "LS2",
+                  "slug": "store-in-docker",
+                  "title": "Run the live store in Docker on the Mac: fleetctl livestore up, down and status",
+                  "machine": "mac",
+                  "after": [],
+                  "what": "containers/live-store/ holds a compose file for a NATS server with JetStream (a pinned image, a named volume, restart unless-stopped, a config with one account and per-machine users). fleetctl livestore up starts it on the Mac only (refused on Windows and Linux with a plain reason), down stops it, status prints up/down, version, buckets and their key counts (--json too). Check the current NATS server image, config and JetStream KV interface with Context7 before writing any.",
+                  "accept": [
+                    "fleetctl livestore up on the Mac starts the container; status says up and lists no buckets yet",
+                    "Rebooting Docker Desktop brings it back by itself",
+                    "fleetctl livestore up on the PC refuses: Docker runs on the Mac only",
+                    "Tests use an in-process or temporary nats-server binary, never Docker"
+                  ],
+                  "tryIt": [
+                    "On the Mac: fleetctl livestore up, then fleetctl livestore status: up, with the server version",
+                    "docker ps shows the live-store container with restart policy unless-stopped",
+                    "On the PC: fleetctl livestore up prints that it runs on the Mac only"
+                  ],
+                  "items": [
+                    { "title": "Compose file and server config (JetStream on, account, per-machine users, volume, restart)", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "fleetctl livestore up/down/status with --json, Mac only, and their tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Docs: docs/development.md section and the operator guide", "machine": "mac", "cls": "antigravity", "model": "hydrogen" }
+                  ]
+                },
+                {
+                  "key": "LS3",
+                  "slug": "machine-keys-and-reach",
+                  "title": "Every machine joins the live store with its own key: fleetctl livestore join, doctor and status lines",
+                  "machine": "mac",
+                  "after": ["LS2"],
+                  "what": "fleetctl livestore join on a machine makes its user on the Mac's store (through the existing --fleet path to the Mac), keeps its password in fleetctl secret on that machine only, and checks it can connect, write a key under its own name and read every key. A machine may write only under its own name. fleetctl doctor gains a 'live store:' line (joined or not, reachable, lag); fleetctl status --json gains livestore { up, machines: { name: { joined, lagSeconds } } }.",
+                  "accept": [
+                    "The Mac, the PC, the ROG and one Linux container join; each status line says joined and reachable",
+                    "A machine's attempt to write under another machine's name is refused by the store",
+                    "No password appears in any file, argument, log, report or ledger (grep proves it)"
+                  ],
+                  "tryIt": [
+                    "On the PC: fleetctl livestore join, then fleetctl doctor: 'live store: joined, reachable'",
+                    "On the ROG: the same",
+                    "On the Mac: fleetctl status --json and see livestore.machines list all three"
+                  ],
+                  "items": [
+                    { "title": "join: make the machine's user on the Mac, keep its key in fleetctl secret, connect check", "machine": "mac", "cls": "claude-code", "model": "opus" },
+                    { "title": "Per-machine write permission in the server config and its test", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "doctor line and status --json field, with tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Join the PC and the ROG and check reach on Windows", "machine": "pc", "cls": "claude-code", "model": "haiku" }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "LS.F2",
+          "title": "Feeding the store from the ledgers",
+          "review": "D2, D5",
+          "priority": "urgent",
+          "desc": "Each machine's watcher puts its own ledger records, plan changes and machine and agent state into the store within a second, from a kept position, so a break loses nothing; fleetctl livestore rebuild re-puts everything from the records (ADR 0010: the store is a copy).",
+          "sprints": [
+            {
+              "title": "The feed and the rebuild",
+              "tasks": [
+                {
+                  "key": "LS4",
+                  "slug": "keys-and-values",
+                  "title": "Decide each page's keys and values: one value per thing, from the records",
+                  "machine": "mac",
+                  "after": [],
+                  "what": "For every FleetView page, list the fields its model reads (from the screen check recorders and the page code) and map each to a bucket and key (<machine>.<spacedock>.<id>) and the ledger record kinds or plan fields that set it. Write the table into the spec as 'Keys and values', with the largest expected value size per bucket (each under 64 KB; the store's limit is 1 MB). Pure functions record -> key changes, with tests over real ledger samples copied into test fixtures (no private text).",
+                  "accept": [
+                    "Every field every page shows maps to a key and the records that set it",
+                    "Pure mapping functions with tests over fixture ledgers; the largest value per bucket is measured",
+                    "No page field is left without a source"
+                  ],
+                  "tryIt": [
+                    "Read 'Keys and values' in .scratch/live-store/spec.md: every page is listed",
+                    "bun test test/livestore-keys.test.ts passes"
+                  ],
+                  "items": [
+                    { "title": "Field inventory per page from the recorders and page models", "machine": "mac", "cls": "antigravity", "model": "neon" },
+                    { "title": "Mapping functions record -> key changes, plan task -> key, with fixture tests", "machine": "mac", "cls": "claude-code", "model": "opus" }
+                  ]
+                },
+                {
+                  "key": "LS5",
+                  "slug": "watcher-feed",
+                  "title": "The watcher feeds the store: ledger records, plan changes and machine state within a second, resent after a break",
+                  "machine": "mac",
+                  "after": ["LS3", "LS4"],
+                  "what": "The watcher tails each spacedock's .fleet/ledger/events.jsonl from <fleet home>/live-store/positions.json and puts the key changes LS4 maps; the position moves only after the store confirms. On a plan.json change it puts every task whose hash differs from the last put. It puts machine and agent state it already reads each pass when changed. While the store is unreachable it keeps its position and retries with a back-off; once back it resends from there. A machine not joined does nothing.",
+                  "accept": [
+                    "A record appended to a ledger is in the store within 1 s (test with a temporary nats-server)",
+                    "Store stopped, 50 records appended, store started: all 50 arrive, none twice in effect",
+                    "A plan task changed shows as one key put, not the whole plan",
+                    "fleetctl with no store configured behaves exactly as before (existing watcher tests pass unchanged)"
+                  ],
+                  "tryIt": [
+                    "On the PC: fleetctl task note <a task> \"live store test\" and, on the Mac, fleetctl livestore status --json shows the PC's last put within 2 s",
+                    "On the Mac: fleetctl livestore down, make a change on the ROG, fleetctl livestore up: the change arrives within 10 s"
+                  ],
+                  "migration": [
+                    "Moves: nothing; the ledgers and plan.json stay the record and are only read.",
+                    "Kept: every ledger record kind and file as it is.",
+                    "Retired: nothing. Old records: fed once by the first run from position 0 (that is the rebuild)."
+                  ],
+                  "items": [
+                    { "title": "Ledger tail with kept positions and confirmed puts", "machine": "mac", "cls": "claude-code", "model": "opus" },
+                    { "title": "Plan change diff by task hash; machine and agent state puts", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Outage tests: stop, append, start; twice-sent records; no-store fleet unchanged", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Run the feed on the PC and the ROG for an hour and record lag in measurements.md", "machine": "pc", "cls": "claude-code", "model": "haiku" }
+                  ]
+                },
+                {
+                  "key": "LS6",
+                  "slug": "rebuild",
+                  "title": "fleetctl livestore rebuild: throw the store away and fill it again from the records",
+                  "machine": "mac",
+                  "after": ["LS5"],
+                  "what": "fleetctl livestore rebuild [--machine <name>] [--dry-run] re-puts every key from the ledgers and plans (its own machine's, or every joined machine's through --fleet) and deletes keys no record backs. Run twice in a row, the second run changes nothing. Run once against a copy of a real fleet home with before-and-after key counts recorded in measurements.md (ADR 0010).",
+                  "accept": [
+                    "Rebuild twice in a row: the second reports 0 changes",
+                    "After deleting the store's volume, rebuild brings back the same key counts as before",
+                    "Before-and-after counts from a copy of the Mac's fleet home recorded"
+                  ],
+                  "tryIt": [
+                    "On the Mac: fleetctl livestore rebuild, then again: the second line says 0 keys changed",
+                    "fleetctl livestore status: the key counts match the ones in measurements.md"
+                  ],
+                  "items": [
+                    { "title": "rebuild command, dry run, stale-key removal, with the twice-in-a-row test", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Run against a copy of the Mac's fleet home and record counts", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "LS.F3",
+          "title": "View keepers and page views",
+          "review": "D3",
+          "priority": "urgent",
+          "desc": "On each machine a view keeper follows the store and keeps one small page view file per page in the fleet home (written whole, by rename) plus a status file; FleetView's one source of fleet data reads page views first, in shadow until each page matches.",
+          "sprints": [
+            {
+              "title": "Keeper and shadow reads",
+              "tasks": [
+                {
+                  "key": "LS7",
+                  "slug": "view-keeper",
+                  "title": "The view keeper: follow the store and keep <fleet home>/live/<page>.json and status.json",
+                  "machine": "mac",
+                  "after": ["LS1", "LS5"],
+                  "what": "A fleetctl process the watcher starts on every joined machine. It watches every bucket and, on each change, rewrites only the page views the change touches, each holding what that page's model needs for every fleet choice, written to a temporary file and renamed. status.json says connected or not and the time of the last change. Coalesces bursts (at most one write per page per 200 ms).",
+                  "accept": [
+                    "A key change rewrites only the page views that use it, within 300 ms",
+                    "A reader polling a page view during 1000 writes never reads a partial file",
+                    "status.json flips to disconnected within 5 s of the store stopping"
+                  ],
+                  "tryIt": [
+                    "On the Mac: ls -la \"$HOME/Library/Application Support/FleetCommand/live\" and see one file per page and status.json",
+                    "Answer a held decision on the PC; on the Mac the decisions page view's time changes within 2 s"
+                  ],
+                  "items": [
+                    { "title": "Keeper process: watch buckets, rebuild touched page views, write by rename, status file", "machine": "mac", "cls": "claude-code", "model": "opus" },
+                    { "title": "Page view builders per page (pure: keys -> page view), tests against the screen check recorders", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Watcher starts and restarts the keeper; tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" }
+                  ]
+                },
+                {
+                  "key": "LS8",
+                  "slug": "shadow-reads",
+                  "title": "FleetView reads page views in shadow and a check compares them with today's reads",
+                  "machine": "mac",
+                  "after": ["LS7"],
+                  "what": "mods/fleet-view/lib.js gains a page view reader (local file through readHere, woken by the existing fleet home folder watch). In shadow mode every page still draws from today's reads, and a comparison (fleetctl screen check --here --compare-live) draws each page both ways headless and lists every count or row that differs. Run on the Mac, the PC and the ROG until no difference remains.",
+                  "accept": [
+                    "screen check --here --compare-live on each machine lists 0 differences for every page",
+                    "Pages on screen are unchanged (shadow only)",
+                    "bun test of the fleet-view store layer covers page view present, stale and absent"
+                  ],
+                  "tryIt": [
+                    "On the Mac: fleetctl screen check --here --compare-live --json and see differences: []",
+                    "The same on the PC and the ROG through fleetctl exec --on <machine>"
+                  ],
+                  "items": [
+                    { "title": "Page view reader in lib.js and its tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "screen check --compare-live and its test", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Run the comparison on the three machines, fix differences in the page view builders", "machine": "mac", "cls": "claude-code", "model": "opus" }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "LS.F4",
+          "title": "Pages move to the live store",
+          "review": "D7",
+          "priority": "urgent",
+          "desc": "Pages switch to page views one group at a time, Decisions and the Dashboard first; each switch measured before and after on all three machines; the fan-out refresh then runs only while the store is down.",
+          "sprints": [
+            {
+              "title": "Decisions and Dashboard first, then the rest",
+              "tasks": [
+                {
+                  "key": "LS9",
+                  "slug": "decisions-and-dashboard",
+                  "title": "Decisions and the Dashboard draw from page views",
+                  "machine": "mac",
+                  "after": ["LS8"],
+                  "what": "The Decisions page and the Dashboard read their page views when status.json says connected; a change made from the window (Decide) is applied on screen at once and confirmed when the page view catches up. The sidebar's Decisions badge reads the same page view. Measured with scripts/measure-screens.ts (extended to report page-view draws) before and after on the Mac, the PC and the ROG.",
+                  "accept": [
+                    "Warm click to Decisions or the Dashboard draws in under 200 ms on all three machines, with 0 cross-machine programs",
+                    "A decision answered on the PC leaves the Mac's and the ROG's Decisions page within 2 s",
+                    "The after-landing screen check still passes on all three machines"
+                  ],
+                  "tryIt": [
+                    "On the Mac: open FleetView, click Decisions, then Dashboard: both draw at once",
+                    "Answer a decision in FleetView on the PC; watch it leave the Mac's Decisions page within 2 seconds",
+                    "Read the before/after table in .scratch/live-store/measurements.md"
+                  ],
+                  "items": [
+                    { "title": "Decisions page and badge from the page view; own change applied at once", "machine": "mac", "cls": "claude-code", "model": "opus" },
+                    { "title": "Dashboard from the page view", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "measure-screens.ts reports page-view draws; measure before/after on Mac, PC, ROG", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                  ]
+                },
+                {
+                  "key": "LS10",
+                  "slug": "tasks-map-spacedocks",
+                  "title": "Tasks, Map and Spacedocks draw from page views",
+                  "machine": "mac",
+                  "after": ["LS9"],
+                  "what": "The three pages that read every spacedock's snapshot (today's 15 MB read) switch to their page views; the per-spacedock snapshot is read only for the spacedock open in the center view.",
+                  "accept": [
+                    "Each draws warm in under 200 ms on all three machines with 0 cross-machine programs",
+                    "screen fleet --snapshots is no longer started while the store is up (a counter in the measure script proves it)",
+                    "The after-landing screen check passes on all three machines"
+                  ],
+                  "tryIt": [
+                    "On the PC: click Tasks, Map and Spacedocks in turn: each draws at once",
+                    "Mark a task done on the ROG; it moves on the PC's Tasks page within 2 s"
+                  ],
+                  "items": [
+                    { "title": "Tasks page from its page view", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Map and Spacedocks pages from their page views", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Measure before/after on Mac, PC, ROG", "machine": "pc", "cls": "claude-code", "model": "haiku" }
+                  ]
+                },
+                {
+                  "key": "LS11",
+                  "slug": "remaining-pages",
+                  "title": "Machines, Ship's Log, Topology, Bugs, Assimilations and Spend draw from page views; the fan-out runs only while the store is down",
+                  "machine": "mac",
+                  "after": ["LS10"],
+                  "what": "The remaining pages switch. The store layer's timed screen fleet refresh is started only while status.json says disconnected (or no store is joined). The Dashboard's and the Spend page's own per-machine reads move into page views.",
+                  "accept": [
+                    "Every page draws warm in under 200 ms on all three machines with 0 cross-machine programs",
+                    "With the store up, an hour of FleetView open starts no screen fleet program (counted)",
+                    "With no store joined (a Linux container), FleetView works as before"
+                  ],
+                  "tryIt": [
+                    "On the ROG: click every page in the sidebar; each draws at once",
+                    "On a Linux test container with no store joined: FleetView still shows every page"
+                  ],
+                  "items": [
+                    { "title": "Machines, Ship's Log, Topology from page views", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Bugs, Assimilations, Spend from page views", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Fan-out refresh only while disconnected; no-store fleets unchanged; tests", "machine": "mac", "cls": "claude-code", "model": "opus" }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "LS.F5",
+          "title": "When the store is down, and the proof",
+          "review": "D4",
+          "priority": "urgent",
+          "desc": "Pages never blank when the store is down: last page views with their age, this machine live from its own ledgers, others read the old way until it is back. Then the full before/after measurement on all three machines.",
+          "sprints": [
+            {
+              "title": "Down behaviour and the final measurement",
+              "tasks": [
+                {
+                  "key": "LS12",
+                  "slug": "store-down",
+                  "title": "Pages while the store is down: last values with their age, this machine live, others the old way",
+                  "machine": "mac",
+                  "after": ["LS9"],
+                  "what": "When status.json says disconnected, each page header shows 'as of <time>'. The keeper rewrites this machine's parts of the page views from its own ledgers directly. The store layer reads other machines with today's screen fleet at today's pace. When the store is back the old reads stop and the header note goes.",
+                  "accept": [
+                    "Store stopped: every page still draws, with 'as of' in its header",
+                    "A change made on this machine while the store is down shows on this machine's pages within 2 s",
+                    "Store started again: within 10 s the note goes and no screen fleet program starts after that"
+                  ],
+                  "tryIt": [
+                    "On the Mac: fleetctl livestore down, open FleetView on the PC: pages draw and say 'as of'",
+                    "Answer a decision on the PC meanwhile: it leaves the PC's Decisions page at once",
+                    "fleetctl livestore up: the 'as of' note goes within 10 s"
+                  ],
+                  "items": [
+                    { "title": "Keeper: local-ledger mode while disconnected", "machine": "mac", "cls": "claude-code", "model": "opus" },
+                    { "title": "Store layer: old reads only while disconnected; header 'as of' note", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Down/up test with a temporary nats-server stopped mid-run", "machine": "mac", "cls": "claude-code", "model": "sonnet" }
+                  ]
+                },
+                {
+                  "key": "LS13",
+                  "slug": "final-measurement",
+                  "title": "Measure every page again on the Mac, the PC and the ROG and record before and after",
+                  "machine": "mac",
+                  "after": ["LS11", "LS12"],
+                  "what": "Run scripts/measure-screens.ts on the Mac and its equivalent on the PC and the ROG, cold and warm, store up and store down. Record the table beside the 19 Dec numbers in .scratch/live-store/measurements.md, with every target in the spec marked met or not and why.",
+                  "accept": [
+                    "Before/after table for every page on all three machines, store up and down",
+                    "Every spec target marked met or not met, with the number",
+                    "A target not met has a held decision or a Task, not a note"
+                  ],
+                  "tryIt": [
+                    "Open .scratch/live-store/measurements.md and read the 'After' table",
+                    "On any machine, click through every page: each draws at once"
+                  ],
+                  "items": [
+                    { "title": "Run and record on the Mac", "machine": "mac", "cls": "claude-code", "model": "haiku" },
+                    { "title": "Run and record on the PC and the ROG", "machine": "rog", "cls": "claude-code", "model": "haiku" },
+                    { "title": "Write the result summary for the owner", "machine": "mac", "cls": "antigravity", "model": "hydrogen" }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

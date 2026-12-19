@@ -1,0 +1,160 @@
+{
+  "prince-desktop": [
+    {
+      "page": "decisions",
+      "pageMs": 47781,
+      "openToDrawnMs": 80492,
+      "version": "0.10.3 (4f303fe 2026-12-19)",
+      "problems": 0
+    },
+    {
+      "page": "dashboard",
+      "pageMs": 21532,
+      "openToDrawnMs": 55654,
+      "version": "0.10.3 (4f303fe 2026-12-19)",
+      "problems": 0
+    },
+    {
+      "page": "tasks",
+      "pageMs": 49941,
+      "openToDrawnMs": 84002,
+      "version": "0.10.3 (4f303fe 2026-12-19)",
+      "problems": 0
+    },
+    {
+      "page": "machines",
+      "pageMs": 13179,
+      "openToDrawnMs": 47414,
+      "version": "0.10.3 (4f303fe 2026-12-19)",
+      "problems": 0
+    },
+    {
+      "page": "map",
+      "pageMs": 57683,
+      "openToDrawnMs": 91303,
+      "version": "0.10.3 (4f303fe 2026-12-19)",
+      "problems": 0
+    },
+    {
+      "page": "spacedocks",
+      "pageMs": 45290,
+      "openToDrawnMs": 79757,
+      "version": "0.10.3 (4f303fe 2026-12-19)",
+      "problems": 0
+    },
+    {
+      "page": "shipslog",
+      "pageMs": 4451,
+      "openToDrawnMs": 38712,
+      "version": "0.10.3 (4f303fe 2026-12-19)",
+      "problems": 0
+    },
+    {
+      "page": "topology",
+      "pageMs": 7937,
+      "openToDrawnMs": 42571,
+      "version": "0.10.3 (4f303fe 2026-12-19)",
+      "problems": 0
+    },
+    {
+      "page": "bugs",
+      "pageMs": 4302,
+      "openToDrawnMs": 39101,
+      "version": "0.10.3 (4f303fe 2026-12-19)",
+      "problems": 0
+    },
+    {
+      "page": "assimilations",
+      "pageMs": 4134,
+      "openToDrawnMs": 38679,
+      "version": "0.10.3 (4f303fe 2026-12-19)",
+      "problems": 0
+    },
+    {
+      "page": "spend",
+      "pageMs": 12494,
+      "openToDrawnMs": 46137,
+      "version": "0.10.3 (4f303fe 2026-12-19)",
+      "problems": 0
+    }
+  ],
+  "rog": [
+    {
+      "page": "decisions",
+      "pageMs": 52642,
+      "openToDrawnMs": 86304,
+      "version": "0.10.3 (4f303fe8 2026-12-19)",
+      "problems": 0
+    },
+    {
+      "page": "dashboard",
+      "pageMs": 66212,
+      "openToDrawnMs": 100598,
+      "version": "0.10.3 (4f303fe8 2026-12-19)",
+      "problems": 0
+    },
+    {
+      "page": "tasks",
+      "pageMs": 50770,
+      "openToDrawnMs": 85323,
+      "version": "0.10.3 (4f303fe8 2026-12-19)",
+      "problems": 0
+    },
+    {
+      "page": "machines",
+      "pageMs": 13434,
+      "openToDrawnMs": 47513,
+      "version": "0.10.3 (4f303fe8 2026-12-19)",
+      "problems": 0
+    },
+    {
+      "page": "map",
+      "pageMs": 59924,
+      "openToDrawnMs": 93755,
+      "version": "0.10.3 (4f303fe8 2026-12-19)",
+      "problems": 0
+    },
+    {
+      "page": "spacedocks",
+      "pageMs": 55921,
+      "openToDrawnMs": 89266,
+      "version": "0.10.3 (4f303fe8 2026-12-19)",
+      "problems": 0
+    },
+    {
+      "page": "shipslog",
+      "pageMs": 4686,
+      "openToDrawnMs": 37924,
+      "version": "0.10.3 (4f303fe8 2026-12-19)",
+      "problems": 0
+    },
+    {
+      "page": "topology",
+      "pageMs": 8252,
+      "openToDrawnMs": 41460,
+      "version": "0.10.3 (4f303fe8 2026-12-19)",
+      "problems": 0
+    },
+    {
+      "page": "bugs",
+      "pageMs": 4408,
+      "openToDrawnMs": 38865,
+      "version": "0.10.3 (4f303fe8 2026-12-19)",
+      "problems": 0
+    },
+    {
+      "page": "assimilations",
+      "pageMs": 4288,
+      "openToDrawnMs": 38533,
+      "version": "0.10.3 (4f303fe8 2026-12-19)",
+      "problems": 0
+    },
+    {
+      "page": "spend",
+      "pageMs": 13358,
+      "openToDrawnMs": 48142,
+      "version": "0.10.3 (4f303fe8 2026-12-19)",
+      "problems": 0
+    }
+  ]
+}
