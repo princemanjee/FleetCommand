@@ -13,6 +13,7 @@ Each manual is one folder with one `README.md` and its pictures in `img/`. Steps
 | [Instructions](instructions/README.md) | Follow the rules agents and the owner work by |
 | [Technical Manual](technical/README.md) | Understand how the parts fit together |
 | [Development Guide](development/README.md) | Build, test and change FleetCommand itself |
+| [Agents manual](agents/README.md) | See every built-in agent template and its fields |
 | [FAQ](faq/README.md) | Find a short answer to a common question |
 | [Support Guide](support/README.md) | Fix a problem or find out what went wrong |
 
