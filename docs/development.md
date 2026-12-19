@@ -2775,3 +2775,37 @@ Check: `bun test test/acp-host.test.ts` (the client and input reader with plain 
 - **What was checked, and against what** (read from each program's own current docs on 19 Dec 2026; none of the seven is installed on the PC, so no command was run): `hermes acp` (Hermes docs, ACP editor integration); `droid exec --output-format acp` and `FACTORY_API_KEY` (Factory docs, Zed and JetBrains pages; the CLI reference's own list of `--output-format` values does not name `acp`); `kimi acp` and `/login` first (Kimi CLI package page); `devin acp` (Devin CLI docs, command reference); `openclaw acp` with its gateway (OpenClaw docs, `cli/acp`); `a0 acp` with `--host` and `--login` (Agent Zero docs; its install page does not mention `acp`, and no `--version` is documented). **Not confirmed:** Cursor's `-p`, `--force`, `--output-format`, `--resume` and `create-chat` (the CLI docs would not load; the binary may be `cursor-agent` or `agent`); the OpenClaw gateway probe and start commands; the home variables for Kimi and OpenClaw. The real-program proofs (P20.SS1.SH1.T4) run each against the installed program and must correct whatever differs.
 
 Check: `bun test test/acp-programs.test.ts` (each entry under the ACP host against the fake program in its flavour, the dispatch refusal for each of the seven, doctor's rows, the Cursor driver with a stand-in `cursor-agent`) and `bun test test/adapters.test.ts`.
+
+## Resume, sleep and teleport for ACP programs (task P20.SS1.SH1.T2)
+
+ACP classes are resumed, put to sleep and teleported through the same commands as Claude Code (`fleetctl resume`, `recover --resume`, the sleep pass and `fleetctl teleport`); the ledger kinds are unchanged (`ship.session`, `ship.resume`, `ship.sleep`, `ship.wake`, `ship.teleport`).
+
+- **Resume.** The class's `resume` entry (`find: "acp-host"`, `--session <id>`) starts `fleetctl acp-host --class <name> --session <id>`, and the host opens the recorded session with `session/load`, never `session/new`. A load the program refuses (the session is gone) is a host refusal, so the launch fails and resume falls back to a fresh conversation with handoff text, as for any class. The new terminal says `resumed session <id>` and "(its earlier conversation was loaded with session/load; it is not printed again)".
+- **Session stores (`acp.sessions`).** `{ kind: "file", dir, env?, file }`: one file per session at `<dir>/<file(id)>`; `dir` may start with `~/`, and the variable `env`, when set, names the folder instead. `{ kind: "server", name }`: the program keeps sessions on a server of its own. OpenClaw (`the OpenClaw gateway`) and Agent Zero (`the Agent Zero server`) are server stores. Hermes, Droid, Kimi, Devin and Cursor have no store entry yet: where each keeps its sessions is not confirmed against an installed program, and the real-program proofs (P20.SS1.SH1.T4) add it. The fake program is a file store (`~/.fleet-fake-acp/sessions/<id>.jsonl`, or `FAKE_ACP_STORE`).
+- **The host's record.** `.fleet/acp-session.json` in the isolated copy is now `{ class, session, at, turns }`; `turns` counts turns ended in the session, and a loaded history counts as one. It is rewritten after each turn.
+- **Preflight** (`src/session-preflight.ts`). A file store: no file is `missing`, a file without an assistant line is `empty`, one with is `ready`. A server store, or one not known yet: fleetctl cannot read it, so the host's record decides: `ready` when it names the session and a turn ended in it (session/load checks the session itself on resume), `empty` at no turns, `unavailable` when the record is gone or names another session. A session recorded on another machine is `unavailable`, as before. `fleetctl recover` prints the resume command as `fleetctl acp-host --class <name> --session <id>`.
+- **Sleep and wake.** The sleep pass takes any agent whose preflight is ready, so an idle ACP agent is closed and `ship.sleep` names its session; the next inbox message wakes it with `session/load` into that session (`ship.wake` with `how: "resume"`).
+- **Teleport.** `teleportClassRefusal` (`src/teleport.ts`): Claude Code, Codex and an ACP class with a file store are taken. A file store's session file is copied, its paths rewritten, to the default store folder on the machine it moves to (`dir` under that machine's home; a store variable set on the first machine says nothing about the other). A server store is refused before anything moves, with the reason (the server does not move with the isolated copy, so the conversation cannot be copied to another machine), recorded as `ship.teleport` stage `refused` with that reason; an ACP class with no store entry is refused the same way ("where `<class>` keeps its sessions is not known yet").
+- **Test classes in recovery.** Resume, preflight and teleport find a recorded class with `shipClassNamed`: the real classes, then the test classes, so an agent dispatched to `acp-fake` can be resumed and teleported like any other.
+- **The fake program's sessions.** `test/fixtures/fake-acp.mjs` writes `{"type":"session"}`, then a `user` line per prompt and an `assistant` line per answer. `session/load` of an id with no file is an error ("session `<id>` not found in `<store>`"); of one with a file, its messages come back as updates first. "what came before" is answered with the first lines of the last three prompts, so a resumed conversation shows that it goes on.
+
+Check: `bun test test/acp-resume.test.ts` (the preflight for each kind of store; and, where `hc` is installed, a Task dispatched to `acp-fake` in a private core: its terminal killed, `taskPreflight` ready, `resumeTask` into the same session with `session/load` and no second `session/new`, then the sleep pass closing it and an inbox message waking it into the same session), plus the ACP cases in `test/teleport.test.ts` and the load cases in `test/acp-host.test.ts`. The resume test was made to fail by having the host skip `session/load`.
+
+Proof on the Mac, 19 Dec 2026 (a clone of the branch in `/tmp`, a throwaway fleet home and a private core; the CLI did dispatch, recover and resume, the terminal was killed through the core):
+
+```
+$ fleetctl recover --repo /private/tmp/t2p-BIuCAL/dock  (exit 0)
+TASK           STATE               SESSION  TERMINAL              BERTH ...
+P1.SS1.SH2.T1  stopped responding  ready    t1 finished (killed)  in-use /private/tmp/t2p-BIuCAL/dock/.fleet/spacedock/cmd-P1.SS1.SH2.T1  -
+$ fleetctl resume P1.SS1.SH2.T1 --repo /private/tmp/t2p-BIuCAL/dock  (exit 0)
+resumed P1.SS1.SH2.T1 into its own conversation (acp-fake session fake-session-0888ecd1-f5e7-4c15-b493-106435d9a08d) as t2 in ...
+--- screen of t2 after resume ---
+fake-acp 1.0.0 over ACP, resumed session fake-session-0888ecd1-f5e7-4c15-b493-106435d9a08d
+(its earlier conversation was loaded with session/load; it is not printed again)
+...
+what came before?
+earlier in this session you said: Commander's brief: P1.SS1.SH2.T1 (build) | remember the blue door | Your terminal stopped and you were resumed into your own con
+session calls the fake program got: ["session/new","session/load fake-session-0888ecd1-f5e7-4c15-b493-106435d9a08d"]
+```
+
+On the same clone, `bun test` of `test/acp-resume.test.ts`, `test/acp-host.test.ts`, `test/acp-programs.test.ts`, `test/teleport.test.ts`, `test/resume.test.ts` and `test/idle-sleep.test.ts`: 102 pass, 0 fail.

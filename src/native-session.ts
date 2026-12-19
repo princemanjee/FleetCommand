@@ -186,6 +186,28 @@ export function findAcpSession(o: FindOptions): string | null {
   }
 }
 
+/**
+ * The ACP host's record in a Berth: the session it holds and the turns ended in it (a loaded
+ * history counts as one), or null when there is none. `turns` is absent in a record from a host
+ * older than task P20.SS1.SH1.T2.
+ */
+export function readAcpRecord(
+  berth: string,
+): { session: string; turns: number | null } | null {
+  try {
+    const raw = JSON.parse(
+      readFileSync(join(berth, ...ACP_SESSION_FILE), "utf8"),
+    ) as { session?: unknown; turns?: unknown };
+    if (typeof raw.session !== "string" || raw.session === "") return null;
+    return {
+      session: raw.session,
+      turns: typeof raw.turns === "number" ? raw.turns : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function findSession(find: SessionFind, o: FindOptions): string | null {
   if (find === "codex-rollout") return findCodexRollout(o);
   if (find === "acp-host") return findAcpSession(o);

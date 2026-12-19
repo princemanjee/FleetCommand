@@ -14,10 +14,10 @@
 
 **Spec:** .scratch/cloudroom-integration/spec-remaining.md
 
-- [ ] fleetctl resume <task> on a fake-ACP Commander reopens the same session id (session/load, not session/new)
-- [ ] The preflight reports ready, empty or missing for the fake program's store
-- [ ] Sleep closes an idle fake-ACP Commander and the next inbox message resumes it into the same session
-- [ ] Teleport of a server-held flavour is refused before anything moves, with the reason
+- [x] fleetctl resume <task> on a fake-ACP Commander reopens the same session id (session/load, not session/new)
+- [x] The preflight reports ready, empty or missing for the fake program's store
+- [x] Sleep closes an idle fake-ACP Commander and the next inbox message resumes it into the same session
+- [x] Teleport of a server-held flavour is refused before anything moves, with the reason
 - [ ] `bun run check` passes
 
 ## Try it

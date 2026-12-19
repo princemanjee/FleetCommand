@@ -75,6 +75,8 @@ import { findHc, type PrivateCore, startPrivateCore } from "./private-core.ts";
 setDefaultTimeout(60_000);
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-acp-")));
+// The fake program's sessions go to the temp folder, never the real home.
+process.env.FAKE_ACP_STORE = join(base, "fake-store");
 afterAll(() => {
   try {
     rmSync(base, { recursive: true, force: true });
@@ -557,21 +559,46 @@ describe("the ACP host and the fake ACP program", () => {
     );
   });
 
-  test("session/load with a recorded id: its history is not printed again", async () => {
-    const h = await hostWith(findShipClass("acp-fake"), { session: "old-1" });
+  test("session/load with a recorded id: its history is not printed again, the conversation goes on", async () => {
+    const first = await hostWith(findShipClass("acp-fake"));
+    await first.host.start();
+    await turn(first, "remember the blue door");
+    const id = first.host.session;
+    first.host.stop();
+    await first.host.done;
+
+    const h = await hostWith(findShipClass("acp-fake"), { session: id });
     await h.host.start();
-    expect(h.host.session).toBe("old-1");
-    expect(h.screen()).toContain("resumed session old-1");
-    expect(h.screen()).not.toContain("old text from before the stop");
+    expect(h.host.session).toBe(id);
+    expect(h.screen()).toContain(`resumed session ${id}`);
+    expect(h.screen()).toContain("its earlier conversation was loaded");
+    expect(h.screen()).not.toContain("fake answer: remember the blue door");
     const sent = sentLines(h.log);
     expect(sent.map((m) => m.method)).toEqual(["initialize", "session/load"]);
     expect(sent[1]?.params).toEqual({
-      sessionId: "old-1",
+      sessionId: id,
       cwd: h.cwd,
       mcpServers: [],
     });
-    await turn(h, "go on");
-    expect(h.screen()).toContain("fake answer: go on");
+    // The loaded history counts as a turn in the Berth's record, before any new turn.
+    const rec = () =>
+      JSON.parse(readFileSync(join(h.cwd, ...ACP_SESSION_FILE), "utf8"));
+    expect(rec()).toMatchObject({ session: id, turns: 1 });
+    await turn(h, "what came before?");
+    expect(h.screen()).toContain(
+      "earlier in this session you said: remember the blue door",
+    );
+    expect(rec()).toMatchObject({ session: id, turns: 2 });
+    h.host.stop();
+  });
+
+  test("session/load of a session the program does not have is refused with its reason", async () => {
+    const h = await hostWith(findShipClass("acp-fake"), {
+      session: "fake-session-gone",
+    });
+    await expect(h.host.start()).rejects.toThrow(
+      "acp-fake could not open session fake-session-gone: session/load: session fake-session-gone not found",
+    );
     h.host.stop();
   });
 
@@ -703,7 +730,10 @@ describe.skipIf(hc === undefined)(
     let session: HcSession | undefined;
     const log = join(base, "core-sent.jsonl");
     beforeAll(() => {
-      core = startPrivateCore(hc as string, { FAKE_ACP_LOG: log });
+      core = startPrivateCore(hc as string, {
+        FAKE_ACP_LOG: log,
+        FAKE_ACP_STORE: join(base, "fake-store"),
+      });
     });
     afterAll(() => {
       session?.close();
