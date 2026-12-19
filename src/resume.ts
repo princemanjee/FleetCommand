@@ -11,16 +11,17 @@
 // `inbox.delivered`) is never typed again: the restart message names it by number only, and the inbox
 // pass never types a delivered or claimed message twice (src/inbox.ts).
 
+import { existsSync } from "node:fs";
 import {
   AdapterError,
   closeAgent,
   type LaunchDeps,
-  type LaunchOptions,
   type Launched,
+  type LaunchOptions,
   launchAgent,
   type SessionFind,
-  SHIP_CLASSES,
   type ShipClass,
+  shipClassNamed,
 } from "./adapters.ts";
 import {
   type BerthBoundary,
@@ -56,12 +57,11 @@ import {
   SESSION_EVENT,
   waitForSession,
 } from "./native-session.ts";
-import { existsSync } from "node:fs";
 import type { Platform } from "./paths.ts";
 import { findRepoRoot } from "./plan-store.ts";
 import {
-  type PreflightDeps,
   dispatchSession,
+  type PreflightDeps,
   preflightSession,
   type SessionPreflight,
 } from "./session-preflight.ts";
@@ -86,14 +86,14 @@ function problem(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-function sameTaskOn(platform: Platform) {
+export function sameTaskOn(platform: Platform) {
   return (a: unknown, b: string): boolean =>
     typeof a === "string" &&
     (platform === "linux" ? a === b : a.toLowerCase() === b.toLowerCase());
 }
 
 /** The Task's latest dispatch and the records after it, or null when it was never dispatched. */
-function lastDispatch(
+export function lastDispatch(
   records: readonly LedgerRecord[],
   task: string,
   platform: Platform,
@@ -301,7 +301,7 @@ export async function resumeTask(
   const str = (v: unknown): string | null =>
     typeof v === "string" && v !== "" ? v : null;
   const className = str(d.class) ?? "claude-code";
-  const cls = (deps.classes ?? SHIP_CLASSES).find((c) => c.name === className);
+  const cls = shipClassNamed(className, deps.classes);
   if (cls === undefined)
     throw new ResumeError(
       "class",

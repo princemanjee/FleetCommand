@@ -13,6 +13,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { MODEL_LABEL, modelOf, routeOf } from "./agent-model.ts";
+import { ASK_DESCRIPTION, ASK_INPUT_SCHEMA, ASK_TOOL } from "./ask-schema.ts";
 import {
   type BerthBoundary,
   SANDBOX_LABEL,
@@ -42,7 +43,6 @@ import type { Terminal } from "./herdr/types.ts";
 import { linuxLaunchEnv } from "./linux-launch-env.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { type FoundProgram, findProgram } from "./program-path.ts";
-import { ASK_DESCRIPTION, ASK_INPUT_SCHEMA, ASK_TOOL } from "./ask-schema.ts";
 import { selfCommand } from "./self-command.ts";
 import { caLaunchEnv } from "./starfleet-tls.ts";
 
@@ -231,7 +231,25 @@ export interface AcpEntry {
    * file (Droid's key). The host refuses with a plain reason when the secret is not stored.
    */
   secretEnv?: { env: string; secret: string };
+  /**
+   * Where the program keeps its sessions (task P20.SS1.SH1.T2): read by the recovery preflight
+   * (src/session-preflight.ts) and copied by teleport when it is a file. Absent: not known yet, so
+   * the preflight goes by the ACP host's own record in the Berth and teleport refuses.
+   */
+  sessions?: AcpSessionStore;
 }
+
+/**
+ * An ACP program's session store.
+ *   - `file`: one file per session, `<dir>/<file(id)>`; `dir` may start with `~/`, and the
+ *     environment variable `env`, when set, names the folder in its place. Teleport copies it.
+ *   - `server`: the program keeps sessions on a server of its own (OpenClaw's gateway, Agent
+ *     Zero's server); fleetctl cannot read it, and teleport refuses, since the server does not
+ *     move with the Berth.
+ */
+export type AcpSessionStore =
+  | { kind: "file"; dir: string; env?: string; file: (id: string) => string }
+  | { kind: "server"; name: string };
 
 /** The quirks of one ACP program; each is off when absent. */
 export interface AcpFlavour {
@@ -756,6 +774,7 @@ export const ACP_SHIP_CLASSES: readonly ShipClass[] = [
     acp: {
       launch: ["openclaw", "acp"],
       home: { env: "OPENCLAW_STATE_DIR", dir: "~/.openclaw" },
+      sessions: { kind: "server", name: "the OpenClaw gateway" },
       flavour: {
         emptyTurn: true,
         needsGateway: {
@@ -780,6 +799,7 @@ export const ACP_SHIP_CLASSES: readonly ShipClass[] = [
     acp: {
       // `a0 acp` uses the server A0 CLI remembers, or finds a local one in Docker.
       launch: ["a0", "acp"],
+      sessions: { kind: "server", name: "the Agent Zero server" },
       flavour: { cumulativeText: true },
     },
   }),
@@ -1012,6 +1032,25 @@ export const FAKE_ACP_PROGRAM = join(
   "fake-acp.mjs",
 );
 
+/** The fake ACP program's session folder, and the variable that names another (tests). */
+export const FAKE_ACP_STORE_DIR = "~/.fleet-fake-acp/sessions";
+export const FAKE_ACP_STORE_ENV = "FAKE_ACP_STORE";
+
+/**
+ * The folder an ACP file store is in on this machine: the store's variable when set, else its
+ * `dir` with `~/` read as `home`.
+ */
+export function acpStoreDir(
+  store: Extract<AcpSessionStore, { kind: "file" }>,
+  home: string,
+  env: Record<string, string | undefined> = process.env,
+): string {
+  const set = store.env === undefined ? undefined : env[store.env];
+  if (set !== undefined && set !== "") return set;
+  const d = store.dir;
+  return d === "~" ? home : d.startsWith("~/") ? join(home, d.slice(2)) : d;
+}
+
 /** A test class backed by the fake ACP program in one flavour (task P20.SS1.SH1.T1). */
 function fakeAcpClass(
   name: string,
@@ -1030,6 +1069,13 @@ function fakeAcpClass(
     acp: {
       launch: [bun, FAKE_ACP_PROGRAM, "--flavour", flavour],
       flavour: quirks,
+      // The fake keeps one JSONL file per session, as test/fixtures/fake-acp.mjs says.
+      sessions: {
+        kind: "file",
+        dir: FAKE_ACP_STORE_DIR,
+        env: FAKE_ACP_STORE_ENV,
+        file: (id) => `${id}.jsonl`,
+      },
     },
     resume: { find: "acp-host", resumeArgs: (id) => ["--session", id] },
   };
@@ -1103,6 +1149,21 @@ export class AdapterError extends HcError {
 }
 
 /** A class by name, or an AdapterError listing the known names. */
+/**
+ * A recorded class by name, or undefined: `classes` when given, else the real classes and then
+ * the test ones (a fake-ACP Commander is resumed, put to sleep and teleported like any other).
+ */
+export function shipClassNamed(
+  name: string,
+  classes?: readonly ShipClass[],
+): ShipClass | undefined {
+  if (classes !== undefined) return classes.find((c) => c.name === name);
+  return (
+    SHIP_CLASSES.find((c) => c.name === name) ??
+    TEST_SHIP_CLASSES.find((c) => c.name === name)
+  );
+}
+
 export function findShipClass(
   name: string,
   classes: readonly ShipClass[] = SHIP_CLASSES,

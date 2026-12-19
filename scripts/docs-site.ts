@@ -32,6 +32,7 @@ export const MANUAL_ORDER = [
   "instructions",
   "technical",
   "development",
+  "agents",
   "faq",
   "support",
 ];

@@ -241,6 +241,10 @@ export class AcpHost {
   private turn: TurnText | undefined;
   private running = false;
   private loading = false;
+  /** Whether `session/load` brought back any earlier message. */
+  private history = false;
+  /** Turns ended in this session, counting a loaded history as one. */
+  private turns = 0;
   private readonly queue: string[] = [];
   private readonly reader = new InputReader();
   private readonly tools = new Set<string>();
@@ -334,7 +338,15 @@ export class AcpHost {
     const client = new AcpClient({
       write: (line) => this.program?.write(line),
       onUpdate: (_s, u) => {
-        if (this.loading) return; // a loaded session's history is not printed again
+        if (this.loading) {
+          // A loaded session's history is not printed again; that it came is kept.
+          if (
+            u.kind === "text" ||
+            (u.kind === "other" && u.update === "user_message_chunk")
+          )
+            this.history = true;
+          return;
+        }
         if (u.kind === "text") {
           if (this.turn === undefined) this.turn = new TurnText(cumulative);
           const t = this.turn;
@@ -409,19 +421,37 @@ export class AcpHost {
     } finally {
       this.loading = false;
     }
-    this.io.writeSession(this.o.cwd, {
-      class: this.o.cls.name,
-      session: this.sessionId,
-      at: this.io.now(),
-    });
+    if (this.history) this.turns = 1;
+    this.writeRecord();
     const name = init.agent?.name ?? this.o.cls.description;
     this.say(
-      `${name}${init.agent?.version ? ` ${init.agent.version}` : ""} over ACP, ${this.o.session === undefined ? "new" : "resumed"} session ${this.sessionId}${this.o.model === undefined ? "" : `; model ${this.o.model} asked for, the program picks its own`}\n\n`,
+      `${name}${init.agent?.version ? ` ${init.agent.version}` : ""} over ACP, ${this.o.session === undefined ? "new" : "resumed"} session ${this.sessionId}${this.o.model === undefined ? "" : `; model ${this.o.model} asked for, the program picks its own`}\n`,
     );
+    if (this.o.session !== undefined)
+      this.say(
+        this.history
+          ? "(its earlier conversation was loaded with session/load; it is not printed again)\n"
+          : "(session/load brought back no earlier messages)\n",
+      );
+    this.say("\n");
     // Bracketed paste: a pasted brief of many lines arrives as one prompt.
     this.io.out("\x1b[?2004h");
     this.stopInput = this.io.input((chunk) => this.onInput(chunk));
     this.report("idle");
+  }
+
+  /**
+   * The session file in the Berth: `{ class, session, at, turns }`. `turns` (a loaded history
+   * counts as one) lets the recovery preflight tell ready from empty for a program whose own
+   * store fleetctl cannot read (src/session-preflight.ts).
+   */
+  private writeRecord(): void {
+    this.io.writeSession(this.o.cwd, {
+      class: this.o.cls.name,
+      session: this.sessionId,
+      at: this.io.now(),
+      turns: this.turns,
+    });
   }
 
   private ended(code: number | null, error?: string): void {
@@ -495,6 +525,16 @@ export class AcpHost {
         if (!turn.empty && this.io.now() - quietSince >= LATE_TEXT_QUIET_MS)
           break;
         await this.io.sleep(50);
+      }
+    }
+    if (stop === "end_turn") {
+      this.turns++;
+      try {
+        this.writeRecord();
+      } catch (e) {
+        this.say(
+          `\n(the session file was not updated: ${(e as Error).message})\n`,
+        );
       }
     }
     if (stop === "end_turn" && turn.empty) this.say("(no text in this turn)");

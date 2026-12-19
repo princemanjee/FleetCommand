@@ -60,14 +60,18 @@ export function sessionsOf(records: readonly LedgerRecord[]): SessionRef[] {
       continue;
     const seen = byTask.get(d.task) ?? [];
     if (seen.includes(d.session)) continue;
+    // A fork (task P21.SS3.SH1.T1) is a new Task whose first session carries another Task's
+    // conversation: `forkOf` names that session, so it counts as restored from it.
+    const forkOf =
+      typeof d.forkOf === "string" && d.forkOf !== "" ? [d.forkOf] : [];
     out.push({
       task: d.task,
       class: d.class,
       session: d.session,
       berth: typeof d.berth === "string" ? d.berth : "",
       ts: r.ts,
-      restored: seen.length > 0,
-      earlier: [...seen],
+      restored: seen.length > 0 || forkOf.length > 0,
+      earlier: [...forkOf, ...seen],
     });
     seen.push(d.session);
     byTask.set(d.task, seen);
