@@ -27,7 +27,14 @@
 // Everything it started is torn down, every private core stopped and every temporary folder
 // removed, pass or fail. Prints one line per step and `RESULT PASS` or `RESULT FAIL`.
 import { spawn as spawnChild, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { agentState, findShipClass } from "../src/adapters.ts";
@@ -322,7 +329,8 @@ const sessionId = (): string | null => {
 };
 /** Remove the native session files this run left in the real homes (copied or written). */
 // Claude Code project folders are named after the folder (claudeProjectFolder), so every one
-// this run made holds its unique session name; a Codex rollout's file name holds its id.
+// this run made holds its unique session name. A Codex rollout records its folder, so every one
+// this run made holds the session name in its text (also when dispatch never found its id).
 const removeSessionFiles = (m: Name, id: string | null): string => {
   if (m === "pc") {
     const removed: string[] = [];
@@ -333,30 +341,35 @@ const removeSessionFiles = (m: Name, id: string | null): string => {
           rmSync(join(projects, n), { recursive: true, force: true });
           removed.push(n);
         }
+    const today = Date.now() - 2 * 86_400_000;
     const walk = (dir: string): void => {
-      if (id === null || !existsSync(dir)) return;
-      for (const e of readdirSync(dir, { withFileTypes: true }))
-        if (e.isDirectory()) walk(join(dir, e.name));
-        else if (e.name.includes(id)) {
-          rmSync(join(dir, e.name), { force: true });
+      if (!existsSync(dir)) return;
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const p = join(dir, e.name);
+        if (e.isDirectory()) walk(p);
+        else if (
+          (id !== null && e.name.includes(id)) ||
+          (statSync(p).mtimeMs > today &&
+            readFileSync(p, "utf8").includes(session))
+        ) {
+          rmSync(p, { force: true });
           removed.push(e.name);
         }
+      }
     };
     walk(join(homedir(), ".codex", "sessions"));
     return `removed ${removed.length}: ${removed.join(", ")}`;
   }
   const posix = MACHINES[m].os === "posix";
   const parts = posix
-    ? [`rm -rfv "$HOME/.claude/projects/"*${session}* 2>/dev/null`]
+    ? [
+        `rm -rfv "$HOME/.claude/projects/"*${session}* 2>/dev/null`,
+        `find "$HOME/.codex/sessions" -type f -mtime -2 -exec grep -l "${session}" {} + 2>/dev/null | while read -r f; do rm -f "$f" && echo "removed $f"; done`,
+      ]
     : [
         `for /d %d in ("%USERPROFILE%\\.claude\\projects\\*${session}*") do @(rmdir /s /q "%d" && echo removed %d)`,
+        `for /f "delims=" %f in ('findstr /s /m /c:"${session}" "%USERPROFILE%\\.codex\\sessions\\*.jsonl" 2^>nul') do @(del /q "%f" && echo removed %f)`,
       ];
-  if (id !== null)
-    parts.push(
-      posix
-        ? `find "$HOME/.codex/sessions" -name "*${id}*" -print -delete 2>/dev/null`
-        : `del /s /q "%USERPROFILE%\\.codex\\sessions\\*${id}*" 2>nul`,
-    );
   const r = ssh(m, parts.join(posix ? "; " : " & "));
   return `exit ${r.code}: ${r.out.replace(/\s+/g, " ").slice(0, 300)}`;
 };

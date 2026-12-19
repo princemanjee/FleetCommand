@@ -12,8 +12,8 @@
 
 **Spec:** .scratch/cloudroom-integration/spec.md
 
-- [ ] Mac to PC: the resumed Commander remembers its earlier turns; output recorded
-- [ ] PC to ROG: the same
+- [ ] Mac to PC: the resumed Commander remembers its earlier turns; output recorded (not proven: Claude Code's login on the Mac has expired and the Mac's Codex does not finish a turn; see proof-14-teleport.md)
+- [x] PC to ROG: the same (run 4 PASS, proof-14-teleport.md)
 - [ ] `bun run check` passes
 
 ## Work items
