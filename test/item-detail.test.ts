@@ -23,6 +23,7 @@ import {
   isAntigravityHome,
   finishedRun,
   fromLedger,
+  fromTokenRecords,
   fromTranscripts,
   harnessName,
   mineHistory,
@@ -657,5 +658,88 @@ describe("work items under done Tasks are closed (task P10.SS1.SH1.T84, supervis
     expect(findItem(p, "P1.SS1.SH1.T2.TG1").status).toBe("done");
     // The earlier done Task's item was not touched by this write (only the newly done Task closes its items).
     expect(findItem(p, `${TASK}.TG1`).status).toBe("todo");
+  });
+});
+
+describe("usage.tokens records are read first (task P20.SS2.SH1.T2)", () => {
+  const tok = (
+    n: number,
+    d: { input: number; cached: number; cacheWrite: number; output: number },
+  ) =>
+    rec("usage.tokens", `2026-12-10T10:0${n}:00.000Z`, {
+      task: TASK,
+      session: "s-claude-code",
+      class: "claude-code",
+      model: "m",
+      turn: n,
+      ...d,
+      source: "claude-code",
+    });
+  const records = [
+    tok(1, { input: 10, cached: 1000, cacheWrite: 50, output: 100 }),
+    tok(2, { input: 5, cached: 0, cacheWrite: 0, output: 40 }),
+  ];
+
+  test("fromTokenRecords sources every field ledger:usage.tokens; a Task with no records gets nothing", () => {
+    const f = fromTokenRecords(TASK, records);
+    expect(f.values).toMatchObject({
+      tokens: 1205,
+      tokens_input: 15,
+      tokens_output: 140,
+      tokens_cache_read: 1000,
+      tokens_cache_write: 50,
+      replies: 2,
+    });
+    for (const k of Object.keys(f.values))
+      expect(f.sources[k]).toBe("ledger:usage.tokens");
+    expect(fromTokenRecords("P9.SS9.SH9.T9", records).values).toEqual({});
+  });
+
+  test("finishedRun and asRecorded keep the records' tokens over the transcript's", () => {
+    const done = LEDGER.filter(
+      (r) => r.kind === "ship.report",
+    )[1] as LedgerRecord;
+    const f = asRecorded(finishedRun(done, undefined, records));
+    expect(f.values.tokens).toBe(1205);
+    expect(f.sources.tokens).toBe("ledger:usage.tokens");
+    expect(f.sources.finished).toBe(RECORDED);
+  });
+
+  test("plan detail shows tokens with source ledger:usage.tokens and fleetctl usage --task totals match the records", async () => {
+    const dir = spacedock("tokens");
+    const file = join(dir, ".fleet", "ledger", "events.jsonl");
+    writeFileSync(
+      file,
+      `${[...LEDGER, ...records].map((r) => JSON.stringify(r)).join("\n")}\n`,
+    );
+    const shown = await run("plan", "detail", TASK, "--root", dir);
+    expect(shown.code).toBe(0);
+    expect(shown.out).toContain("tokens: 1205  (ledger:usage.tokens)");
+    const json = JSON.parse(
+      (await run("plan", "detail", TASK, "--root", dir, "--json")).out,
+    );
+    expect(json.detail_sources.tokens).toBe("ledger:usage.tokens");
+    const u = await run("usage", "--task", TASK, "--repo", dir, "--json");
+    expect(u.code).toBe(0);
+    expect(JSON.parse(u.out)).toMatchObject({
+      task: TASK,
+      source: "ledger:usage.tokens",
+      records: 2,
+      input: 15,
+      cached: 1000,
+      cacheWrite: 50,
+      output: 140,
+      tokens: 1205,
+    });
+    const none = await run(
+      "usage",
+      "--task",
+      "P1.SS1.SH1.T2",
+      "--repo",
+      dir,
+      "--json",
+    );
+    expect(none.code).toBe(1);
+    expect(JSON.parse(none.out).tokens).toBe(0);
   });
 });
