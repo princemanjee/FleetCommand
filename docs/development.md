@@ -2672,6 +2672,17 @@ Check: `bun test test/skills-in-berths.test.ts test/skills.test.ts test/dispatch
 
 Check: `bun test test/launch-route.test.ts test/doctor.test.ts test/adapters.test.ts`.
 
+## Token counts from the agent program's own usage (task P20.SS2.SH1.T1)
+
+- `src/token-count.ts` is a pure function from a program's cumulative readings to deltas `{ input, cached, cacheWrite, output }`. Input excludes cache reads (`codexReading` subtracts Codex's cached part). If the output total falls below the last reading the delta is zero and the base moves (the counter-reset guard); with `restored` the first reading only sets the base. Nothing is ever negative or counted twice.
+- `src/token-readings.ts` is the one source of per-turn readings: Claude Code and Codex transcripts, Pi (`<berth>/.fleet/pi-agent/sessions`), Gemini session files and Antigravity `transcript_full.jsonl`. `src/token-ledger.ts` turns each `ship.session` into `usage.tokens { task, session, class, model, turn, input, cached, cacheWrite, output, source }` records, one per turn with a non-zero delta. A later session of the same Task is a resume, teleport or fork: Claude replies it copies in are skipped by id, other programs' first reading sets the base.
+- The watcher writes them every minute (`tokensMs`, `FLEETCTL_NO_TOKENS=1` turns it off) for sessions started in the last day or already holding records; older sessions are left to the backfill.
+- `fleetctl usage backfill [--repo <path>] [--json]` writes records for every past `ship.session` (every registered project without `--repo`), marked `source: "backfill"`, and skips any session that already has records, so a second run writes nothing. It prints, per Task, where the new total differs from the transcript reader (`session-logs.ts`).
+- `fleetctl events --kind <kind> [--task <id>] [--repo <path>] [--json]` lists the project ledger's records of that kind, so `--kind usage.tokens --task <id>` shows one record per turn.
+- The Codex reader in `session-logs.ts` no longer skips a report whose total is unchanged: it takes the difference of the running totals through the same guard (cache version 4). `fleetctl usage` and its flags and JSON fields are unchanged.
+
+Check: `bun test test/token-count.test.ts test/token-backfill.test.ts test/reports.test.ts`.
+
 ## Agent templates
 
 Task P23.SS1.SH1.T1; spec `.scratch/agent-templates/spec.md` sections 4 and 6. A template is one TOML file holding the six section-13 fields of one kind of agent (rank and role, class and model, effort, skills, tools and MCP, what done means). Code: `src/agent-templates.ts`.
