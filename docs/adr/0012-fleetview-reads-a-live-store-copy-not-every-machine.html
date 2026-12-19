@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PP83SZB6"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FleetView reads a live store, a copy of the ledgers, not every machine · FleetCommand</title>
+<meta name="description" content="A fleet of coding agents across your own machines, mapped to a Starfleet command hierarchy.">
+<link rel="canonical" href="https://cv.princerehman.com/FleetCommand/docs/adr/0012-fleetview-reads-a-live-store-copy-not-every-machine.html">
+<link rel="stylesheet" href="/FleetCommand/assets/css/fleet.css">
+</head>
+
+<body>
+<a class="skip" href="#content">Skip to the page</a>
+<header class="lcars-top">
+  <div class="elbow"><a href="/FleetCommand/">FleetCommand</a></div>
+  <div class="bar">
+    <span class="bar-title">FleetView reads a live store, a copy of the ledgers, not every machine</span>
+    <a class="pill" href="/FleetCommand/docs/">Docs library</a>
+    <a class="pill" href="/FleetCommand/docs/manuals/site/index.html">Search manuals</a>
+    <a class="pill lilac" href="https://github.com/princemanjee/FleetCommand">GitHub</a>
+    <button class="pill blue menu" type="button" aria-expanded="false" aria-controls="sidebar">Menu</button>
+  </div>
+</header>
+<div class="frame">
+  <nav id="sidebar" class="lcars-side" aria-label="Doc libraries">
+
+  <h2>Start</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/">Home</a></li>
+  
+    
+    <li><a href="/FleetCommand/about.html">About FleetCommand</a></li>
+  
+    
+    <li><a href="/FleetCommand/creator.html">The creator</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/">Docs Library</a></li>
+  
+  </ul>
+
+  <h2>Manuals</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/site/index.html">Search the manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/">All manuals</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/quick-start/">Quick Start</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/installation/">Installation</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/user/">User Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/how-to/">How-to</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/instructions/">Instructions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/technical/">Technical Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/development/">Development Manual</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/faq/">FAQ</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/manuals/support/">Support</a></li>
+  
+  </ul>
+
+  <h2>Operating</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/operator-guide.html">Operator Guide</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/supervisor-contract.html">Supervisor contract</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/verb-map.html">Verb map</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/ship-classes.html">Ship classes</a></li>
+  
+  </ul>
+
+  <h2>Building</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/development.html">Development</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/what-not-to-commit.html">What not to commit</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/agents/">Agent docs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/spikes/">Spikes</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/design/chain-of-command.html">Design</a></li>
+  
+  </ul>
+
+  <h2>Records</h2>
+  <ul>
+  
+    
+    <li><a href="/FleetCommand/docs/decisions.html">Decisions</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/adr/">ADRs</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/glossary.html">Glossary</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/lcars-base.html">LCARS base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/hyperview-base.html">HyperView base</a></li>
+  
+    
+    <li><a href="/FleetCommand/docs/fleet-view-carry-over.html">Fleet View carry-over</a></li>
+  
+  </ul>
+
+</nav>
+
+  <main id="content" class="page ">
+<h1 id="fleetview-reads-a-live-store-a-copy-of-the-ledgers-not-every-machine">FleetView reads a live store, a copy of the ledgers, not every machine</h1>
+
+<p>Status: proposed. Planned in Task P10.SS1.SH1.T166 on 2026-12-19. The owner answered D1 to D10 that day. Spec: <code class="language-plaintext highlighter-rouge">.scratch/live-store/spec.md</code>.</p>
+
+<p>The owner’s words that day: “if it iwqas in a messaging servewr or a central database repository the information could be real time and easily managed and displayedf cutrting down on rendering times in these windows when a screen change occurs.”</p>
+
+<p>His answers, quoted exactly:</p>
+
+<ul>
+  <li>D1: “NATS with JetStream on the Mac”</li>
+  <li>D2: “A copy: the ledgers and plan.json stay the record”</li>
+  <li>D3: “The window connects to the store itself over WebSocket”</li>
+  <li>D4: “Draw the last values only, marked ‘as of <time>', until the store is back"</time></li>
+  <li>D5: “The watcher on each machine sends each new ledger record and plan change within a second, and replays from where it stopped after an outage”</li>
+  <li>D6: “On the Mac in Docker, one copy restarted by Docker; the PC and ROG reach it over the network they already use”</li>
+  <li>D7: “Decisions and Dashboard first, then the rest page by page”</li>
+  <li>D8: “Yes: the window shows its own change at once; nothing else moves until the store is back”</li>
+  <li>D9: “A WebSocket port on the Mac with TLS from the fleet’s own CA (the one OmniRoute uses), home network and Tailscale only, a password per machine from fleetctl secret”</li>
+  <li>D10: “The last values the window saved on disk, marked ‘as of’, replaced as soon as the store answers”</li>
+  <li>P26.SS1.SH1.T1.D1, which replaces the TLS part of D9: “WebSocket without TLS on the Mac’s Tailscale address only, a password per machine”</li>
+</ul>
+
+<h2 id="what-was-the-choice">What was the choice</h2>
+
+<p>Every FleetView window built every page by asking every machine itself (<code class="language-plaintext highlighter-rouge">fleetctl screen fleet</code>). Measured that day:</p>
+
+<ul>
+  <li>Opening the window on the Decisions page took 34 s on the Mac and 80 to 86 s on the PC and the ROG.</li>
+  <li>The Dashboard took 50 s on the Mac, with 72 programs on other machines, and 101 s on the ROG.</li>
+  <li>The read behind them brought back 15.3 MB from 10 machines.</li>
+  <li>Values on screen were up to about 3.5 minutes old.</li>
+</ul>
+
+<p>The alternatives were:</p>
+
+<ul>
+  <li>a message server that keeps values (NATS with JetStream);</li>
+  <li>a central database (Postgres);</li>
+  <li>a hub we write ourselves (a fleetctl service with SQLite);</li>
+  <li>tuning the polling.</li>
+</ul>
+
+<h2 id="decision">Decision</h2>
+
+<ol>
+  <li><strong>One live store on the Mac</strong>: NATS with JetStream (D1), one key per thing a page shows, and a watch that pushes each change.</li>
+  <li><strong>The store is a copy</strong> (D2). The ledgers and <code class="language-plaintext highlighter-rouge">plan.json</code> stay the record (ADR 0010). The store can be thrown away and rebuilt from them by <code class="language-plaintext highlighter-rouge">fleetctl livestore rebuild</code>.</li>
+  <li><strong>Each machine feeds only its own keys.</strong> Its watcher sends each new ledger record and plan change from a kept position, so a break loses nothing.</li>
+  <li><strong>Each window connects to the store itself over WebSocket</strong> (D3). It holds its pages’ values in memory, and the store pushes each change to it. No per-machine helper process sits in between, and no page data is passed through files.</li>
+  <li>**While the store is down, pages draw their last values only, marked “as of <time>", until it is back** (D4). No page falls back to reading every machine.</time></li>
+</ol>
+
+<h2 id="what-it-rules-out">What it rules out</h2>
+
+<ul>
+  <li>A page draw that starts programs on other machines on a machine that has joined the store.</li>
+  <li>Writing to the store instead of the ledger.</li>
+  <li>A store on the PC or the ROG.</li>
+  <li>Mixing old and live values on one page while the store is down.</li>
+</ul>
+
+<h2 id="consequences">Consequences</h2>
+
+<ul>
+  <li>One new program runs on the Mac and has to be watched. <code class="language-plaintext highlighter-rouge">fleetctl doctor</code>, the Machines page and <code class="language-plaintext highlighter-rouge">fleetctl status</code> say whether each machine feeds it and how far behind it is.</li>
+  <li>FleetView goes on the network for the first time. Two things must be proved on every machine before anything else is built:
+    <ul>
+      <li>the mod can be granted the network capability for the store’s address;</li>
+      <li>its WebSocket can reach the store. (P26.SS1.SH1.T1 proved both; it found the WebSocket refuses the fleet CA, so the store’s WebSocket has no TLS and listens on the Mac’s Tailscale address only.)</li>
+    </ul>
+  </li>
+  <li>FleetView carries a small NATS client of its own, since no npm package runs in the mod runtime. fleetctl gains the NATS JavaScript client for the feeds.</li>
+  <li>Values are designed per thing, never per fleet. The store’s 1 MB message limit is a design rule, not a setting to raise.</li>
+  <li>While the store is down, another machine’s change does not show anywhere until it is back. That is the owner’s choice (D4) over keeping a slow fallback.</li>
+</ul>
+
+  </main>
+</div>
+<footer class="lcars-bottom">
+  <div class="elbow"></div>
+  <div class="bar">
+    <span>FleetCommand 0.10.3</span>
+    <span>macOS and Windows</span>
+    <a href="/FleetCommand/about.html">About</a>
+    <a href="/FleetCommand/creator.html">Creator</a>
+    <a href="/FleetCommand/docs/">Docs library</a>
+    <span class="small">MIT licence. Antonio font under the SIL Open Font Licence 1.1.</span>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var b=document.querySelector(".menu"),s=document.getElementById("sidebar");
+  if(b&&s)b.addEventListener("click",function(){var o=s.classList.toggle("open");b.setAttribute("aria-expanded",String(o))});
+  var blocks=document.querySelectorAll(".language-mermaid");
+  if(!blocks.length)return;
+  blocks.forEach(function(el){var p=document.createElement("pre");p.className="mermaid";p.textContent=el.textContent;el.replaceWith(p)});
+  var m=document.createElement("script");
+  m.src="/FleetCommand/docs/manuals/site/assets/mermaid.min.js";
+  m.onload=function(){window.mermaid.initialize({startOnLoad:false,theme:"dark"});window.mermaid.run()};
+  document.body.appendChild(m);
+})();
+</script>
+</body>
+</html>

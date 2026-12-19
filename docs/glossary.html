@@ -493,6 +493,16 @@
       <td>Keeping a listed repo in step with main by committing on a sync branch and landing it through the land queue and merge guard (<code class="language-plaintext highlighter-rouge">fleetctl reposync</code>).</td>
     </tr>
     <tr>
+      <td>live store</td>
+      <td>live store</td>
+      <td>The one place on the Mac that holds what FleetView’s pages show, one value per thing, and tells every machine when one changes; a copy of the ledgers and plans, never the record (ADR 0012).</td>
+    </tr>
+    <tr>
+      <td>live connection</td>
+      <td>live connection</td>
+      <td>A FleetView window’s own open connection to the live store, over which it reads the values its pages show and is told of each change (ADR 0012).</td>
+    </tr>
+    <tr>
       <td>cost of failures</td>
       <td>Dollars wasted</td>
       <td>The Dashboard tile that sums every <code class="language-plaintext highlighter-rouge">Est. cost</code> line in the owner’s failure log (<code class="language-plaintext highlighter-rouge">fleetctl waste</code>); the fleet setting <code class="language-plaintext highlighter-rouge">failure_log</code> names the file.</td>
