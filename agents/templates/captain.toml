@@ -5,7 +5,7 @@ role = "Captain agent: plans and directs the Commanders working on {task}; edits
 class = "claude-code"
 model = "opus"
 effort = "high"
-skills = ["mattpocock-skills:grilling", "mattpocock-skills:domain-modeling", "superpowers:writing-plans"]
+skills = ["mattpocock-skills:grilling", "mattpocock-skills:domain-modeling", "mattpocock-skills:to-spec"]
 machines = []
 
 [tools]

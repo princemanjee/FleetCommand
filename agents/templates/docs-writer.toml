@@ -5,7 +5,7 @@ role = "Docs writer agent: writes and updates the documentation for {task}."
 class = "antigravity"
 model = "Gemini Neon"
 effort = "medium"
-skills = ["pl-nonfiction-writing:tech-writer", "engineering:documentation", "humanizer"]
+skills = ["pl-nonfiction-writing:tech-writer", "engineering:documentation", "pl-editing-polish:proofreader"]
 machines = []
 
 [tools]

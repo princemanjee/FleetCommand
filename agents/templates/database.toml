@@ -5,7 +5,7 @@ role = "Database agent: designs schemas and writes migrations and queries for {t
 class = "claude-code"
 model = "sonnet"
 effort = "medium"
-skills = ["supabase:supabase-postgres-best-practices", "mattpocock-skills:tdd"]
+skills = ["pl-terminals:sql-terminal", "mattpocock-skills:tdd"]
 machines = []
 
 [tools]

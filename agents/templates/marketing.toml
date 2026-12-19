@@ -5,7 +5,7 @@ role = "Marketing agent: writes the copy, plans and outreach for {task}."
 class = "antigravity"
 model = "Gemini Neon"
 effort = "medium"
-skills = ["pl-marketing-brand:salesperson", "pl-marketing-brand:social-media-manager", "pl-marketing-brand:seo-specialist", "write-as-prm"]
+skills = ["pl-marketing-brand:salesperson", "pl-marketing-brand:social-media-manager", "pl-marketing-brand:seo-specialist"]
 machines = []
 
 [tools]
@@ -20,6 +20,6 @@ steps = "The Task's Try it steps: the finished copy or plan in the named file, i
 [brief]
 lines = [
   "Work in a product's own field only when the Task names that product.",
-  "Write in Prince's voice when the text speaks as him.",
+  "Load write-as-prm when the text speaks as Prince, if it is installed on this machine.",
   "Send nothing: drafts only.",
 ]
