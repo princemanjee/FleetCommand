@@ -18,7 +18,11 @@ import {
 import { isReadOnlyRemoteRun } from "../src/screen-fleet.ts";
 import { connectHc } from "../src/herdr/transport.ts";
 import { HC_METHOD_NAMES, type HcMethodName } from "../src/herdr/types.ts";
-import { execOnSector } from "../src/sector.ts";
+import {
+  execHedged,
+  execOnSector,
+  HEDGED_EXEC_MAX_SECONDS,
+} from "../src/sector.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-hedged-")));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -333,6 +337,7 @@ describe("writing calls are never duplicated", () => {
     const client = createHcClient(t.main, { hedgeAfterMs: 10 });
     const out = await execOnSector(client, ["fleetctl", "--version"], {
       on: "pc",
+      timeout: 20,
       idempotent: true,
     });
     expect(Buffer.from(out.stdout).toString("utf8")).toBe("ok\n");
@@ -363,6 +368,43 @@ describe("writing calls are never duplicated", () => {
       truncated: false,
     });
     await call;
+  });
+
+  // Task P10.SS1.SH1.T157: a whole fleetctl command sent twice held two of the Mac's 16 exec slots until both ended.
+  test("a read-only exec longer than a quick probe is never sent twice", async () => {
+    expect(HEDGED_EXEC_MAX_SECONDS).toBe(20);
+    expect(execHedged({ idempotent: true, timeout: 20 })).toBe(true);
+    expect(execHedged({ idempotent: true, timeout: 21 })).toBe(false);
+    expect(execHedged({ idempotent: true })).toBe(false); // the core's default is 60 s
+    expect(execHedged({ idempotent: false, timeout: 5 })).toBe(false);
+    for (const timeout of [60, 120, 600, undefined]) {
+      const t = stalledMain(() => ({
+        code: 0,
+        ms: 5,
+        stdout: "",
+        stderr: "",
+        timed_out: false,
+        truncated: false,
+      }));
+      const client = createHcClient(t.main, { hedgeAfterMs: 10 });
+      const call = execOnSector(
+        client,
+        ["fleetctl", "--fleet", "fc-fedora", "hold", "list", "--json"],
+        { on: "mac", idempotent: true, timeout },
+      );
+      await sleep(30);
+      expect(t.freshOpened(), String(timeout)).toBe(0);
+      expect(t.requests, String(timeout)).toHaveLength(1);
+      t.pending[0]?.resolve({
+        code: 0,
+        ms: 5,
+        stdout: "",
+        stderr: "",
+        timed_out: false,
+        truncated: false,
+      });
+      await call;
+    }
   });
 });
 

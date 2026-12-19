@@ -762,6 +762,29 @@ export function stillOpen(out, id) {
   if (!Array.isArray(list)) return null;
   return list.some((h) => String(h?.id ?? "") === String(id));
 }
+// Whether a fleetctl error is only the machine's exec limit being full ("JSON-RPC error -32000 (unavailable): 16 execs
+// are running already"): the read was never run, and the same read a moment later is answered.
+export function execLimitFull(err) {
+  return /\d+ execs are running already/i.test(String(err ?? ""));
+}
+// How long the confirming read waits before each new try while the machine's exec limit is full (task
+// P10.SS1.SH1.T157): about 20 s in all. Tests set G.busyWaits to zeros.
+export const BUSY_WAITS = [1000, 2000, 3000, 4000, 5000, 5000];
+// The decision's own spacedock read again after `fleetctl answer`. On 19 Dec the read of fc-fedora (reached through the
+// Mac) failed only because the Mac ran 16 execs already, and the dialog said the decision may still be open though it
+// was recorded; a full exec limit is now waited out briefly and the read tried again.
+async function confirmRead(fleet, path) {
+  const args = ["hold", "list", ...(path ? ["--root", path] : []), "--json"];
+  const waits = G.busyWaits ?? BUSY_WAITS;
+  let check = await fleetctlUrgent(fleet, args, { write: false });
+  for (const ms of waits) {
+    if (check.ok || !execLimitFull(check.err)) break;
+    await new Promise((res) => setTimeout(res, ms));
+    check = await fleetctlUrgent(fleet, args, { write: false });
+  }
+  return check;
+}
+
 // After `fleetctl answer`: an error message for the dialog, or null once the answer is on record. Task
 // P2.SS1.SH1.T41: the dialog closed as saved on fleetctl's exit code alone and the decision could stay open, so
 // the decision's own spacedock is read again and must no longer list it open; then the page shows it decided at
@@ -773,7 +796,7 @@ async function lockIn(fleet, path, id, r, said) {
   if (!r?.ok && /is already answered/i.test(String(r?.err ?? ""))) r = { ...r, ok: true, out: r.err };
   if (!r?.ok) err = r?.err || "Could not record the decision.";
   else {
-    const check = await fleetctlUrgent(fleet, ["hold", "list", ...(path ? ["--root", path] : []), "--json"], { write: false });
+    const check = await confirmRead(fleet, path);
     const open = check.ok ? stillOpen(check.out, id) : null;
     const where = `${path || "its spacedock"}${isLocalFleet(fleet) ? "" : ` on ${fleet}`}`;
     const terminal = `fleetctl ${isLocalFleet(fleet) ? "" : `--fleet ${fleet} `}answer ${id}${path ? ` --root "${path}"` : ""} --words "..."`;
