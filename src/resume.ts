@@ -18,6 +18,7 @@ import {
   type LaunchOptions,
   type Launched,
   launchAgent,
+  type SessionFind,
   SHIP_CLASSES,
   type ShipClass,
 } from "./adapters.ts";
@@ -216,7 +217,7 @@ export interface ResumeDeps {
   sandbox?: { fleetHome?: string; boundary?: typeof berthBoundary };
   makeSession?: () => string;
   findSession?: (
-    find: "codex-rollout" | "opencode-session",
+    find: SessionFind,
     o: FindOptions,
     opts: { sleep?: (ms: number) => Promise<void>; now?: () => number },
   ) => Promise<string | null>;
