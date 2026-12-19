@@ -29,6 +29,7 @@ import {
   closeAgent,
   type Launched,
   launchAgent,
+  type SessionFind,
   type ShipClass,
 } from "./adapters.ts";
 import {
@@ -275,7 +276,7 @@ export interface DispatchDeps {
   ledger?: LedgerOptions;
   /** Finds the native session of a class that makes its own id; default `waitForSession`. */
   findSession?: (
-    find: "codex-rollout" | "opencode-session",
+    find: SessionFind,
     o: FindOptions,
     opts: {
       sleep?: (ms: number) => Promise<void>;
@@ -301,6 +302,8 @@ export interface DispatchDeps {
   }) => Promise<{ hold?: string; note?: string }>;
   /** Where the owner's skills library lives (tests); defaults to FLEET_SKILLS_DIR, settings.skills_dir, then standard user skills folders. */
   skillsDir?: string | string[];
+  /** The built-in skills folder, searched after the owner's library (tests); defaults to the one shipped with fleetctl. */
+  builtinSkillsDir?: string;
   /** Fleet home used to read agent cards and skills_dir setting; defaults to getFleetHome(). */
   fleetHome?: string;
 }
@@ -472,6 +475,7 @@ export async function dispatchTask(
   if (wantedSkills.length > 0) {
     const looked = resolveSkillsFromLibrary(wantedSkills, {
       skillsDir: deps.skillsDir,
+      builtinDir: deps.builtinSkillsDir,
       platform,
       home: deps.home,
       fleetHome: skillsFleetHome,
