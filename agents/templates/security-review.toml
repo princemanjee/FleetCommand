@@ -1,0 +1,25 @@
+slug = "security-review"
+title = "Security review agent"
+rank = "commander"
+role = "Security review agent: reviews {task} for security faults and reports findings; changes nothing."
+class = "claude-code"
+model = "opus"
+effort = "high"
+skills = ["pl-code-review:code-reviewer", "pl-security:cyber-security-specialist", "pl-security:large-language-models-security-specialist"]
+machines = []
+
+[tools]
+allow = ["Read", "Grep", "Glob", "Bash(git diff:*)", "Bash(git log:*)"]
+mcp = []
+read_only = true
+
+[done]
+checked_by = "the First Mate"
+steps = "A findings report ranked by severity, each with file, line and a concrete failure case; no files changed."
+
+[brief]
+lines = [
+  "Report only; never edit a file.",
+  "Each finding names the file and line and how it can be exploited.",
+  "Say plainly when you found nothing, and what you checked.",
+]

@@ -1,0 +1,25 @@
+slug = "docker-compose"
+title = "Docker and Compose agent"
+rank = "commander"
+role = "Docker and Compose agent: builds the images and Compose files for {task} and proves they start."
+class = "claude-code"
+model = "sonnet"
+effort = "medium"
+skills = ["pl-architecture-infra:devops-engineer"]
+machines = ["mac"]
+
+[tools]
+allow = ["Read", "Edit", "Write", "Grep", "Glob", "Bash"]
+mcp = []
+read_only = false
+
+[done]
+checked_by = "the First Mate"
+steps = "The Task's Try it steps, run on the Mac with the stack brought up and torn down; bun run check passes."
+
+[brief]
+lines = [
+  "All Docker work runs on the Mac, never the PC.",
+  "Tear down every container and network you start.",
+  "Pin image versions; no secrets in an image or a Compose file.",
+]
