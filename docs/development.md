@@ -2672,6 +2672,17 @@ Check: `bun test test/skills-in-berths.test.ts test/skills.test.ts test/dispatch
 
 Check: `bun test test/launch-route.test.ts test/doctor.test.ts test/adapters.test.ts`.
 
+## Agent templates
+
+Task P23.SS1.SH1.T1; spec `.scratch/agent-templates/spec.md` sections 4 and 6. A template is one TOML file holding the six section-13 fields of one kind of agent (rank and role, class and model, effort, skills, tools and MCP, what done means). Code: `src/agent-templates.ts`.
+
+- **Where they live.** Built-in templates are `agents/templates/<slug>.toml`, embedded in the program as `src/agent-templates-embedded.ts` by `bun run generate:templates` (`--check` fails when stale; a test runs it). A repo adds or replaces a template in `<repo>/.fleet/agents/<slug>.toml`; the repo copy wins over a built-in one with the same slug.
+- **Commands.** `fleetctl agent template list` (slug, rank, harness, model, effort, and which copy is used), `show <slug>`, `check [slug]` (all templates when no slug; non-zero exit and one line per problem naming the template). `--root <repo>` picks the repo (default: the current folder). `fleetctl lint skills` also checks every template.
+- **What check refuses.** A missing required field (named by path, for example `effort` or `tools.allow`); a model its class does not have; an effort its harness cannot take, or `xhigh`/`max` outside the first-mate rank; empty skills outside a lieutenant; a skill that does not exist on this machine; an MCP server FleetCommand does not know; a `read_only` template with `Edit`, `Write`, `MultiEdit`, `NotebookEdit` or a bare `Bash` on its tool list (a pattern such as `Bash(bun test:*)` is allowed); a slug that differs from its file name.
+- **Plugin skills.** A skill named `plugin:skill` is looked up at any depth under the plugin's `skills/` folder in `~/.claude/plugins/cache/<marketplace>/<plugin>/<version>/` and `~/.claude/plugins/synced/<id>/<plugin>/` (also `<plugin>~gN`). Plain names use the skills library as before (`resolveTemplateSkills` in `src/skills.ts`).
+
+Check: `bun test test/agent-templates.test.ts test/skills-in-berths.test.ts`.
+
 ## Workflow scripts in a sandbox (task P21.SS4.SH1.T1)
 
 `runWorkflow(source, options)` in `src/workflow-sandbox.ts` runs a workflow script. The script starts with `export const meta = { name, description, phases }` and may call `agent(prompt, { label, class, model, schema, phase })`, `parallel(fns)`, `pipeline(items, ...stages)`, `phase(title)`, `log(text)` and `budget()`. Top-level `await` and `return` work; `args` holds the run's arguments. `readWorkflowMeta(source)` reads the meta without running anything after it. This module dispatches nothing: the caller passes the agent function (`(call) => Promise<{ result, costUsd? }>`). The plan-backed runs (task P21.SS4.SH1.T2) pass one that dispatches; the tests and the sample pass the fake in `src/workflow-fake-agent.ts`.
@@ -2684,7 +2695,6 @@ Check: `bun test test/launch-route.test.ts test/doctor.test.ts test/adapters.tes
 - **Same order every time:** answers reach the script in the order it asked for them, one at a time, and the script's reaction runs before the next. So which call comes next depends only on the answers, never on which agent finished first, and a rerun asks the same calls in the same order. Agents still run at the same time; an answer that comes early waits for the ones asked before it.
 
 Try it: `bun scripts/workflow-sample.ts --fresh`, then `bun scripts/workflow-sample.ts`. It runs `examples/workflows/sample.js` (three reviews in parallel, a two-stage pipeline, a summary: 10 calls) against the fake agent. The second run says `ran by the agent: 0, replayed: 10`. The records are kept in the system temporary folder between the two runs. Check: `bun test test/workflow-sandbox.test.ts`.
-
 ## The ACP host (task P20.SS1.SH1.T1)
 
 Agent programs that speak ACP (the Agent Client Protocol: JSON-RPC on standard input and output, no screen of their own) run under `fleetctl acp-host --class <name> [--session <id>]` in an ordinary herdr terminal (ADR 0008). Code: `src/acp-client.ts` (the messages, no process or terminal) and `src/acp-host.ts` (the terminal side).
