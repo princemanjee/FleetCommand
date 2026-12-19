@@ -696,7 +696,9 @@ describe("usage.tokens records are read first (task P20.SS2.SH1.T2)", () => {
   });
 
   test("finishedRun and asRecorded keep the records' tokens over the transcript's", () => {
-    const done = LEDGER.filter((r) => r.kind === "ship.report")[1] as LedgerRecord;
+    const done = LEDGER.filter(
+      (r) => r.kind === "ship.report",
+    )[1] as LedgerRecord;
     const f = asRecorded(finishedRun(done, undefined, records));
     expect(f.values.tokens).toBe(1205);
     expect(f.sources.tokens).toBe("ledger:usage.tokens");
