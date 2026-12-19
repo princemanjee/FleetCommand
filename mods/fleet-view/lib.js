@@ -695,6 +695,8 @@ const READ_ONLY = [
   ["fighter", "reservations"], ["pr", "list"], ["board"], ["topology"], ["secret", "list"],
   ["sector", "here"], ["usage"], ["stats"], ["spend", "panel"], ["spend"], ["waste"], ["limits"], ["watch", "supervisor"],
   ["mr", "show"], ["worktree", "diff"], ["berth", "diff"], ["bearings"], ["status"],
+  ["git", "status"], ["git", "files"], ["git", "diff"], ["git", "show"], ["git", "log"],
+  ["fs", "tree"], ["fs", "read"], ["fs", "stat"],
   ["mailbox", "marks"], // the Mailbox's marks on the plan home (task P10.SS1.SH1.T91)
   ["inbox", "list"], // an agent's steering inbox in its chat box (task P10.SS1.SH1.T136)
 ];
