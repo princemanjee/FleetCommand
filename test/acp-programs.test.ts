@@ -23,6 +23,9 @@ import { reportLines, shipPrograms } from "../src/fleet-versions.ts";
 
 setDefaultTimeout(30_000);
 
+// The fake program's sessions go to the temp folder, never the real home.
+process.env.FAKE_ACP_STORE = mkdtempSync(join(tmpdir(), "fleet-acp-store-"));
+
 const NAMES = [
   "hermes",
   "droid",
