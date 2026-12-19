@@ -14,7 +14,7 @@ import {
   measure, leadOf, mentionsOf, tourSizes, scrollY, listProjects, selectProject, view, say,
   isEngineProject, sendToAgent, logLocalChat, localChat, keepCenter, firstMateMessage, FIRST_MATE, liveFirstMate,
   screenContext, showFirstMate, noFirstMate, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
-  sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, unrecordedLocal, fleetctlFor,
+  sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, chatKeptTag, withChatKept, unrecordedLocal, fleetctlFor,
 } from "./lib.js";
 import * as fs from "./safefs.js";
 import { loadConversation, forgetConversation, conversationOf } from "./conversation.js";
@@ -595,7 +595,11 @@ export class Chat {
     this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
     notify();
     cx.spawn(async (cx) => {
-      const { err, queued } = await sendToFirstMate(f, firstMateMessage(f.context, text));
+      // Where the conversation is kept, named in the screen line, so the First Mate's Stop hook writes its answer
+      // there itself (task P10.SS1.SH1.T164); the answer read back from the terminal is only the fallback.
+      const slug = await this.firstMateSlug().catch(() => null);
+      const context = withChatKept(f.context, chatKeptTag(slug, f.machine));
+      const { err, queued } = await sendToFirstMate(f, firstMateMessage(context, text));
       line.wait = null;
       if (err) {
         line.failed = err;
@@ -605,12 +609,13 @@ export class Chat {
         line.delivered = new Date().toISOString();
         line.queued = queued;
         toast(`Sent to ${f.label}`, f.context, "success");
-        this.keepFirstMateLine(cx, line, "ty", FIRST_MATE, text);
-        // Its answer comes back here too, read from its terminal when its turn is over (P1.SS2.SH1.T6).
-        watchFirstMateReply(cx, f, f.context, (answer, cx) => {
+        const kept = this.keepFirstMateLine(cx, line, "ty", FIRST_MATE, text, { slug });
+        // Its answer comes back here too, read from its terminal when its turn is over (P1.SS2.SH1.T6). It goes in
+        // the thread of the line, written only when the First Mate's Stop hook has not written it already (T164).
+        watchFirstMateReply(cx, f, context, (answer, cx) => {
           line.queued = false; // it answered, so the line has been read
           const said = logLocalChat(key, { from: f.name, to: "ty", text: answer, fm: true });
-          this.keepFirstMateLine(cx, said, FIRST_MATE, "admiral", answer);
+          this.keepFirstMateLine(cx, said, FIRST_MATE, "admiral", answer, { slug, after: kept, once: true });
           if (this.fmTo?.name === f.name) this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
           cx.notify();
         });
@@ -633,17 +638,26 @@ export class Chat {
   // Writes a First Mate conversation line to the ledger, so a restart or another machine still shows it. The line
   // stays on screen from the window's copy until the ledger read holds its ids; a line that could not be written
   // says so under it and stays in the window's copy.
-  keepFirstMateLine(cx, line, from, to, text) {
+  // `o.slug`: the copy chosen at the send; `o.after`: what keeping the line it answers gave (its thread);
+  // `o.once`: written only when that thread holds no answer yet (the First Mate's Stop hook writes it, task T164).
+  // Returns a promise of what recordChatLine gave (null when nothing was written).
+  keepFirstMateLine(cx, line, from, to, text, o = {}) {
+    let done;
+    const result = new Promise((r) => { done = r; });
     cx.spawn(async (cx) => {
-      const slug = await this.firstMateSlug();
-      if (!slug) { line.unkept = "Not kept in any project's history: no project is open and FleetCommand is not listed."; toast("First Mate line not kept", line.unkept, "error"); cx.notify(); return; }
-      const r = await recordChatLine(slug, from, to, text);
+      const slug = o.slug || await this.firstMateSlug();
+      if (!slug) { line.unkept = "Not kept in any project's history: no project is open and FleetCommand is not listed."; toast("First Mate line not kept", line.unkept, "error"); cx.notify(); done(null); return; }
+      const first = o.after ? await o.after : null;
+      const thread = first?.ok ? first.thread : null;
+      const r = await recordChatLine(slug, from, to, text, { thread, once: Boolean(o.once && thread) });
       if (r.ok) line.ids = r.ids;
       else { line.unkept = `Not kept in the history: ${r.err}`; toast("First Mate line not kept", r.err, "error"); }
       forgetConversation();
       cx.notify();
       this.reload(cx);
+      done(r);
     });
+    return result;
   }
 
   // ------------------------------------------------------------ attachments (task P4.SS1.SH1.T21)

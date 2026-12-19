@@ -1149,23 +1149,49 @@ export function chatChunks(text, max = CHAT_LINE_MAX) {
   if (rest) out.push(rest);
   return out;
 }
-// Writes one First Mate conversation line in the spacedock `slug`: { ok, ids (short ids, as `say` prints them), err }.
-export async function recordChatLine(slug, from, to, text) {
+// Writes one First Mate conversation line in the spacedock `slug`: { ok, ids (short ids, as `say` prints them),
+// thread, already, err }. `o.thread`: the thread it goes in (an answer goes in the thread of the line it answers).
+// `o.once` (task P10.SS1.SH1.T164): the First Mate's Stop hook writes its answer itself, so the window's copy read
+// from the terminal is written only when the thread holds no answer from `from` yet (`say --once`); `already` then
+// says so, and `ids` are the answer's lines already there, so the window's copy goes once the ledger read has them.
+export async function recordChatLine(slug, from, to, text, o = {}) {
   const parts = chatChunks(text);
-  if (!slug || !parts.length) return { ok: false, ids: [], err: "nothing to record" };
+  if (!slug || !parts.length) return { ok: false, ids: [], thread: null, already: false, err: "nothing to record" };
   const sd = cachedSpacedock(slug);
   const fleet = sd?.fleet ?? parseSpacedockSlug(slug).fleet;
   const prefix = isLocalFleet(fleet) ? [] : ["--fleet", String(fleet)];
   const ids = [];
-  let thread;
-  for (const part of parts) {
-    const r = await runFleetctlNow([...prefix, "say", String(to), part], { from, thread, delivered: "terminal", root: sd?.path || undefined }, URGENT_TIMEOUT, undefined, true);
-    if (!r?.ok) return { ok: false, ids, err: r?.err || "fleetctl say failed" };
+  let thread = o.thread || undefined;
+  for (const [i, part] of parts.entries()) {
+    const once = Boolean(o.once && thread && i === 0) || undefined;
+    const r = await runFleetctlNow([...prefix, "say", String(to), part], { from, thread, delivered: "terminal", once, root: sd?.path || undefined }, URGENT_TIMEOUT, undefined, true);
+    if (!r?.ok) return { ok: false, ids, thread: thread ?? null, already: false, err: r?.err || "fleetctl say failed" };
+    const had = /already said ([0-9a-f,]+) in thread ([0-9a-f]+)/.exec(String(r.out ?? ""));
+    if (had) { forgetReads(); storeChanged(); return { ok: true, ids: had[1].split(",").filter(Boolean), thread: had[2], already: true, err: null }; }
     const m = /said ([0-9a-f]+) in thread ([0-9a-f]+)/.exec(String(r.out ?? ""));
     if (m) { ids.push(m[1]); thread ??= m[2]; }
   }
   forgetReads(); storeChanged();
-  return { ok: true, ids, err: null };
+  return { ok: true, ids, thread: thread ?? null, already: false, err: null };
+}
+// Where the First Mate's Stop hook writes its answer to a chat line (task P10.SS1.SH1.T164): the screen line the
+// chat puts in front of the owner's words ends with "· chat kept in <folder>", the spacedock folder whose ledger
+// holds the conversation, when that folder is on the First Mate's own machine. `fmMachine`: the First Mate's machine
+// as this window names it (null: this machine). Another machine's folder is left out (the window's copy read from
+// the terminal is written then, as before).
+export function chatKeptTag(slug, fmMachine) {
+  if (!slug) return "";
+  const sd = cachedSpacedock(slug);
+  const path = sd?.path;
+  if (!path) return "";
+  const fleet = sd?.fleet ?? parseSpacedockSlug(slug).fleet;
+  const same = isLocalFleet(fleet) ? !fmMachine : String(fleet) === String(fmMachine ?? "");
+  return same ? ` · chat kept in ${String(path)}` : "";
+}
+export function withChatKept(context, tag) {
+  if (!tag) return context;
+  const c = String(context ?? "");
+  return c.endsWith("]") ? `${c.slice(0, -1)}${tag}]` : `${c}${tag}`;
 }
 // The window's own lines that the ledger does not hold yet: a recorded line goes once the ledger read has its ids.
 export function unrecordedLocal(local, events) {
