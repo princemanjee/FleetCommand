@@ -2897,6 +2897,16 @@ session calls the fake program got: ["session/new","session/load fake-session-08
 
 On the same clone, `bun test` of `test/acp-resume.test.ts`, `test/acp-host.test.ts`, `test/acp-programs.test.ts`, `test/teleport.test.ts`, `test/resume.test.ts` and `test/idle-sleep.test.ts`: 102 pass, 0 fail.
 
+### Fighters from Lieutenant templates (task P23.SS1.SH1.T6)
+
+Code: `launchFighter` and `assertFighterTemplate` in `src/fighter.ts`, `--agent` in `src/fighter-cli.ts`, `fighterTemplateLines` in `src/dispatch-template.ts`.
+
+- **Start one.** `fleetctl fighter launch --target <id> --agent <slug>`. Only a template of rank `lieutenant` is accepted: any other is refused with `wrong_rank`, naming the rank, before a session is opened or a file is reserved. The Fighter gets the template's class and model (`--class` and `--model` may change them within what the template allows, as for dispatch) and its effort, tool allow list and MCP servers through the same `harnessLimits` arguments dispatch uses. The result and `--json` carry `template` and `limits`.
+- **Labels and brief.** The Fighter's terminal carries `fleet.template=<slug>`; its brief has the same "How you are built" block as a Commander's. The ledger's `fighter.launch` record carries `template`.
+- **The Commander's brief** lists, in "Fighter templates you may use", each Lieutenant template (built-in and the repo's own) with one line, so the Commander knows what it may start.
+
+Check: `bun test test/fighter.test.ts`.
+
 ## Repo sync (task P22.SS3.SH1.T2)
 
 A repo listed in the ops settings follows its main through the lander, never any other way. `[[repo_sync]]` entries in `.fleet/ops.toml` (`repo`: the folder, `branch`: the branch to land on) are managed with `fleetctl reposync add <repo> [--branch NAME] | ls [--json] | rm <repo> | run [<repo>]` (`--root DIR` names the project whose settings hold the list; default the current one). Code: `src/repo-sync.ts` (the list, the sync commit, `landSyncRepo`), `src/repo-sync-cli.ts` (the command and `runRepoSync`), a branch in `landOne` of `src/land.ts`, and the watcher's landing pass.
