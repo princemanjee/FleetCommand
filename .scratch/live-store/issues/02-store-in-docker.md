@@ -1,16 +1,16 @@
 # 02: Run the live store in Docker on the Mac: fleetctl livestore up, down and status
 
-**Epic:** Live store: FleetView's pages read live values from one place. **Feature:** The live store on the Mac (decisions D1, D6). **Sprint:** Run the store and let every machine reach it.
+**Epic:** Live store: FleetView's pages read live values from one place. **Feature:** The live store on the Mac (decisions D1, D6, D9). **Sprint:** Run the store and let every machine reach it.
 
 **Plan Task:** P26.SS1.SH1.T2
 
-**What to build:** containers/live-store/ holds a compose file for a NATS server with JetStream (a pinned image, a named volume, restart unless-stopped, a config with one account and per-machine users). fleetctl livestore up starts it on the Mac only (refused on Windows and Linux with a plain reason), down stops it, status prints up/down, version, buckets and their key counts (--json too). Check the current NATS server image, config and JetStream KV interface with Context7 before writing any.
+**What to build:** containers/live-store/ holds a compose file for a NATS server with JetStream (a pinned image, a named volume, restart unless-stopped, a config with one account and per-machine users, a TCP listener for feeds and a WebSocket listener with TLS from the fleet's own CA for windows, using what P26.SS1.SH1.T1 proved). fleetctl livestore up starts it on the Mac only (refused on Windows and Linux with a plain reason), down stops it, status prints up/down, version, buckets and their key counts (--json too). Check the current NATS server image, config and JetStream KV interface with Context7 before writing any.
 
 **Priority:** urgent
 
 **Blocked by:** None (can start immediately)
 
-**Status:** needs-info (waits on the owner's answers to D1-D7 of P10.SS1.SH1.T166)
+**Status:** needs-info (D1-D4 answered; waits on the owner's answers to D5-D10 of P10.SS1.SH1.T166)
 
 **Spec:** .scratch/live-store/spec.md
 
@@ -30,6 +30,6 @@
 
 | Plan id | Work item | Machine · Ship Class · Model |
 | --- | --- | --- |
-| P26.SS1.SH1.T2.TG1 | Compose file and server config (JetStream on, account, per-machine users, volume, restart) | Mac · Claude Code · Sonnet |
+| P26.SS1.SH1.T2.TG1 | Compose file and server config (JetStream on, account, per-machine users, TCP and TLS WebSocket listeners, volume, restart) | Mac · Claude Code · Sonnet |
 | P26.SS1.SH1.T2.TG2 | fleetctl livestore up/down/status with --json, Mac only, and their tests | Mac · Claude Code · Sonnet |
 | P26.SS1.SH1.T2.TG3 | Docs: docs/development.md section and the operator guide | Mac · Antigravity · Gemini Hydrogen |

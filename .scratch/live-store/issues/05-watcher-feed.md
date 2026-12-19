@@ -10,7 +10,7 @@
 
 **Blocked by:** 03 (Every machine joins the live store with its own key: fleetctl livestore join, doctor and status lines), 04 (Decide each page's keys and values: one value per thing, from the records)
 
-**Status:** needs-info (waits on the owner's answers to D1-D7 of P10.SS1.SH1.T166)
+**Status:** needs-info (D1-D4 answered; waits on the owner's answers to D5-D10 of P10.SS1.SH1.T166)
 
 **Spec:** .scratch/live-store/spec.md
 

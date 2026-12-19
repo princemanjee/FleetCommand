@@ -1,16 +1,16 @@
-# 10: Tasks, Map and Spacedocks draw from page views
+# 10: Tasks, Map and Spacedocks draw from the live connection
 
 **Epic:** Live store: FleetView's pages read live values from one place. **Feature:** Pages move to the live store (decisions D7). **Sprint:** Decisions and Dashboard first, then the rest.
 
 **Plan Task:** P26.SS4.SH1.T2
 
-**What to build:** The three pages that read every spacedock's snapshot (today's 15 MB read) switch to their page views; the per-spacedock snapshot is read only for the spacedock open in the center view.
+**What to build:** The three pages that read every spacedock's snapshot (today's 15 MB read) switch to the live values; the per-spacedock snapshot is read only for the spacedock open in the center view.
 
 **Priority:** urgent
 
-**Blocked by:** 09 (Decisions and the Dashboard draw from page views)
+**Blocked by:** 09 (Decisions and the Dashboard draw from the live connection)
 
-**Status:** needs-info (waits on the owner's answers to D1-D7 of P10.SS1.SH1.T166)
+**Status:** needs-info (D1-D4 answered; waits on the owner's answers to D5-D10 of P10.SS1.SH1.T166)
 
 **Spec:** .scratch/live-store/spec.md
 
@@ -28,6 +28,6 @@
 
 | Plan id | Work item | Machine · Ship Class · Model |
 | --- | --- | --- |
-| P26.SS4.SH1.T2.TG1 | Tasks page from its page view | Mac · Claude Code · Sonnet |
-| P26.SS4.SH1.T2.TG2 | Map and Spacedocks pages from their page views | Mac · Claude Code · Sonnet |
-| P26.SS4.SH1.T2.TG3 | Measure before/after on Mac, PC, ROG | PC · Claude Code · Haiku |
+| 1 | Tasks page from the live values | Mac · Claude Code · Sonnet |
+| 2 | Map and Spacedocks pages from the live values | Mac · Claude Code · Sonnet |
+| 3 | Measure before/after on Mac, PC, ROG | PC · Claude Code · Haiku |

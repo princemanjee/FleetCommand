@@ -10,7 +10,7 @@
 
 **Blocked by:** 05 (The watcher feeds the store: ledger records, plan changes and machine state within a second, resent after a break)
 
-**Status:** needs-info (waits on the owner's answers to D1-D7 of P10.SS1.SH1.T166)
+**Status:** needs-info (D1-D4 answered; waits on the owner's answers to D5-D10 of P10.SS1.SH1.T166)
 
 **Spec:** .scratch/live-store/spec.md
 
