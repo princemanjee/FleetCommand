@@ -28,6 +28,16 @@ export function tokenRecordsOf(
   repo?: string,
   cwd?: string,
 ): LedgerRecord[] {
+  return recordsOfKinds(home, [USAGE_TOKENS_RECORD], repo, cwd);
+}
+
+/** The records of the given kinds of one repository, or of this machine's registered spacedocks. */
+export function recordsOfKinds(
+  home: string,
+  kinds: readonly string[],
+  repo?: string,
+  cwd?: string,
+): LedgerRecord[] {
   const roots = new Set<string>();
   if (repo !== undefined) roots.add(findRepoRoot(repo, { home }));
   else {
@@ -43,7 +53,7 @@ export function tokenRecordsOf(
   for (const root of roots)
     try {
       for (const r of readLedger(ledgerPath(root, { home })).records)
-        if (r.kind === USAGE_TOKENS_RECORD) out.push(r);
+        if (kinds.includes(r.kind)) out.push(r);
     } catch {
       // a spacedock with no ledger yet has no records
     }
