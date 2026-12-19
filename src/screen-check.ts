@@ -407,6 +407,36 @@ export function overlapDifferences(
 const PLAN_ID = /\.T\d+$|^P\d+(\.\w+)*\.T\d+$/;
 const WAITING_STATES = new Set(["blocked", "review"]);
 
+// ------------------------------------------------------------ Spend rows that age out by date (task P10.SS1.SH1.T150)
+// The Spend page lists one row per day ("2026-12-16 · from session logs") for a window of dates, and a
+// "No usage in the logs today · ..." line for today. When the day rolls over, the oldest day leaves the window and
+// the "today" line changes: that is the date moving, not a row lost. A day row is excused only when its date is
+// older than every day row shown now (the window slid past it); a day missing from the middle or newer than the
+// oldest one shown, or any other line, stays a difference.
+const SPEND_DAY = /^text\|(\d{4}-\d{2}-\d{2})\b/;
+const SPEND_TODAY = /^text\|No usage in the logs today\b/;
+function spendReason(
+  row: string,
+  now: PageRecord[],
+  choice: string,
+): string | null {
+  const page = now.find((p) => p.page === "spend" && p.choice === choice);
+  if (!page) return null;
+  const days = page.rows
+    .map((r) => SPEND_DAY.exec(r)?.[1])
+    .filter((d): d is string => Boolean(d));
+  const day = SPEND_DAY.exec(row)?.[1];
+  if (day && days.length && days.every((d) => d > day))
+    return "aged out of the dates the page shows";
+  // The "no usage today" line names the machines with no usage today; it changes when the day does.
+  if (
+    SPEND_TODAY.test(row) &&
+    (page.rows.some((r) => SPEND_TODAY.test(r)) || days.length)
+  )
+    return "the no-usage-today line changed with the date";
+  return null;
+}
+
 /** Why a row that was shown before is not shown now, or null when nothing records why. */
 export function vanishReason(
   row: string,
@@ -417,6 +447,7 @@ export function vanishReason(
   const [fleet = "", , id = ""] = row.split("|");
   if (gone.has(fleet)) return `fleet ${fleet} could not be read this time`;
   const item = id.includes(":") ? id.slice(id.indexOf(":") + 1) : id;
+  if (page.page === "spend") return spendReason(row, now, page.choice);
   if (page.page === "decisions" || page.page === "dashboard") {
     const dec = now.find(
       (p) => p.page === "decisions" && p.choice === page.choice,
