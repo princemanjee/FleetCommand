@@ -6,6 +6,7 @@ import type { DirectorDef } from "../src/director-charter.ts";
 import {
   byPriority,
   checkLoginsOn,
+  type LoginCheckError,
   countRunning,
   dispatchArgv,
   type LoginResult,
@@ -797,14 +798,16 @@ describe("a start on another machine uses that machine's registered project fold
   test("a machine on an older build gets nothing, with that as the plain reason", async () => {
     fleet = await makeStandinFleet({ tasks: 20 });
     const ok = { signedIn: true, detail: "x", at: "" };
-    fleet.deps.checkOn = async (core) =>
-      core === "rog"
-        ? {
-            error:
-              "runs an older fleetctl without 'director login-check'; update fleetctl there",
-            olderBuild: true,
-          }
-        : { "claude-code": ok, antigravity: ok };
+    const older: LoginCheckError = {
+      error:
+        "runs an older fleetctl without 'director login-check'; update fleetctl there",
+      olderBuild: true,
+    };
+    const fine: Record<string, LoginResult> = {
+      "claude-code": ok,
+      antigravity: ok,
+    };
+    fleet.deps.checkOn = async (core) => (core === "rog" ? older : fine);
     const r = await fleet.pass();
     expect(fleet.starts.some((s) => s.core === "rog")).toBe(false);
     expect(r.machines.find((m) => m.def.name === "rog")?.unavailable).toBe(
