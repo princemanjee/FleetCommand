@@ -544,6 +544,67 @@ describe("fleetctl teleport", () => {
     expect(w.src.interrupts).toEqual([]);
   });
 
+  for (const [cls, server] of [
+    ["openclaw", "the OpenClaw gateway"],
+    ["agent-zero", "the Agent Zero server"],
+  ] as const)
+    test(`an ACP program that keeps sessions on a server (${cls}) is refused before anything moves, with the reason`, async () => {
+      const w = await world({ cls });
+      await expect(teleport(w)).rejects.toThrow(
+        `T1 was not teleported: ${cls} keeps its sessions on ${server}, a server that does not move with the Berth`,
+      );
+      expect(w.link.calls).toEqual([]);
+      expect(w.src.interrupts).toEqual([]);
+      expect(w.src.left().map((t) => t.state)).toEqual(["live"]);
+      const refused = recordsOf(w.sourceRepo, w.sourceHome).filter(
+        (r) => r.kind === TELEPORT_EVENT,
+      );
+      expect(refused.map((r) => r.data?.stage)).toEqual(["refused"]);
+      expect(String(refused[0]?.data?.reason)).toContain(server);
+    });
+
+  test("an ACP program whose session store is not known yet (hermes) is refused before anything moves", async () => {
+    const w = await world({ cls: "hermes" });
+    await expect(teleport(w)).rejects.toThrow(
+      "where hermes keeps its sessions is not known yet",
+    );
+    expect(w.link.calls).toEqual([]);
+    expect(w.src.interrupts).toEqual([]);
+  });
+
+  test("an ACP program that keeps each session in a file (acp-fake) moves: its session file copied, resumed with session/load on the target", async () => {
+    const saved = process.env.FAKE_ACP_STORE;
+    delete process.env.FAKE_ACP_STORE;
+    try {
+      const w = await world({ cls: "acp-fake" });
+      const store = join(w.sourceHome, ".fleet-fake-acp", "sessions");
+      mkdirSync(store, { recursive: true });
+      writeFileSync(
+        join(store, `${ID}.jsonl`),
+        `${JSON.stringify({ type: "session", id: ID, cwd: w.sourceBerth })}\n${JSON.stringify({ type: "user", text: "remember the word teal" })}\n${JSON.stringify({ type: "assistant", text: "fake answer: remember the word teal" })}\n`,
+      );
+      const r = await teleport(w);
+      expect(r.outcome).toBe("moved");
+      expect(r.how).toBe("resume");
+      const targetBerth = r.berth as string;
+      const copied = readFileSync(
+        join(w.targetHome, ".fleet-fake-acp", "sessions", `${ID}.jsonl`),
+        "utf8",
+      )
+        .trim()
+        .split("\n")
+        .map((l) => JSON.parse(l));
+      expect(copied[0].cwd).toBe(targetBerth);
+      expect(copied[1].text).toBe("remember the word teal");
+      expect(w.launches.runs).toHaveLength(1);
+      expect(w.launches.runs[0]?.opts.extraArgs).toEqual(
+        expect.arrayContaining(["--session", ID]),
+      );
+    } finally {
+      if (saved !== undefined) process.env.FAKE_ACP_STORE = saved;
+    }
+  });
+
   test("an arrival that fails is recorded, the source stays stopped (never two Sectors), and the next run finishes under the same id", async () => {
     const w = await world();
     const real = w.link.arrive;

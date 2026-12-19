@@ -13,6 +13,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { MODEL_LABEL, modelOf, routeOf } from "./agent-model.ts";
+import { ASK_DESCRIPTION, ASK_INPUT_SCHEMA, ASK_TOOL } from "./ask-schema.ts";
 import {
   type BerthBoundary,
   SANDBOX_LABEL,
@@ -31,7 +32,6 @@ import type { Terminal } from "./herdr/types.ts";
 import { linuxLaunchEnv } from "./linux-launch-env.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { type FoundProgram, findProgram } from "./program-path.ts";
-import { ASK_DESCRIPTION, ASK_INPUT_SCHEMA, ASK_TOOL } from "./ask-schema.ts";
 import { selfCommand } from "./self-command.ts";
 import { caLaunchEnv } from "./starfleet-tls.ts";
 
@@ -1125,6 +1125,21 @@ export class AdapterError extends HcError {
 }
 
 /** A class by name, or an AdapterError listing the known names. */
+/**
+ * A recorded class by name, or undefined: `classes` when given, else the real classes and then
+ * the test ones (a fake-ACP Commander is resumed, put to sleep and teleported like any other).
+ */
+export function shipClassNamed(
+  name: string,
+  classes?: readonly ShipClass[],
+): ShipClass | undefined {
+  if (classes !== undefined) return classes.find((c) => c.name === name);
+  return (
+    SHIP_CLASSES.find((c) => c.name === name) ??
+    TEST_SHIP_CLASSES.find((c) => c.name === name)
+  );
+}
+
 export function findShipClass(
   name: string,
   classes: readonly ShipClass[] = SHIP_CLASSES,
