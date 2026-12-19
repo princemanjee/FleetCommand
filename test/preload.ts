@@ -58,6 +58,8 @@ process.env.FLEETCTL_NO_AUTO_APPROVE ??= "1";
 // 5. `fleetctl spend --period history` run through main() never opens the owner's MemPalace (P8.SS1.SH1.T47);
 //    a test that wants one passes its own env.
 process.env.FLEETCTL_NO_PALACE ??= "1";
+// P15.SS3.SH1.T3: lessons never read the owner's real PRM library in a test; a test about it names its own folder.
+process.env.FLEETCTL_NO_LIBRARY ??= "1";
 // P15.SS3.SH1.T1: no test reaches the real Hindsight service, and corrections become proposed lessons only in
 // a test about them (each clears the variable or passes its own options).
 process.env.FLEETCTL_NO_HINDSIGHT ??= "1";
