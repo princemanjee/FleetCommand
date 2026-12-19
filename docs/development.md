@@ -2659,3 +2659,14 @@ Tasks carry an optional `skills` list (`fleetctl task add|set --skills <names|no
 - `fleetctl doctor` prints `ship class pi: ok, pi at <path> <version>`.
 
 Check: `bun test test/launch-route.test.ts test/doctor.test.ts test/adapters.test.ts`.
+
+## Agent templates
+
+Task P23.SS1.SH1.T1; spec `.scratch/agent-templates/spec.md` sections 4 and 6. A template is one TOML file holding the six section-13 fields of one kind of agent (rank and role, class and model, effort, skills, tools and MCP, what done means). Code: `src/agent-templates.ts`.
+
+- **Where they live.** Built-in templates are `agents/templates/<slug>.toml`, embedded in the program as `src/agent-templates-embedded.ts` by `bun run generate:templates` (`--check` fails when stale; a test runs it). A repo adds or replaces a template in `<repo>/.fleet/agents/<slug>.toml`; the repo copy wins over a built-in one with the same slug.
+- **Commands.** `fleetctl agent template list` (slug, rank, harness, model, effort, and which copy is used), `show <slug>`, `check [slug]` (all templates when no slug; non-zero exit and one line per problem naming the template). `--root <repo>` picks the repo (default: the current folder). `fleetctl lint skills` also checks every template.
+- **What check refuses.** A missing required field (named by path, for example `effort` or `tools.allow`); a model its class does not have; an effort its harness cannot take, or `xhigh`/`max` outside the first-mate rank; empty skills outside a lieutenant; a skill that does not exist on this machine; an MCP server FleetCommand does not know; a `read_only` template with `Edit`, `Write`, `MultiEdit`, `NotebookEdit` or a bare `Bash` on its tool list (a pattern such as `Bash(bun test:*)` is allowed); a slug that differs from its file name.
+- **Plugin skills.** A skill named `plugin:skill` is looked up at any depth under the plugin's `skills/` folder in `~/.claude/plugins/cache/<marketplace>/<plugin>/<version>/` and `~/.claude/plugins/synced/<id>/<plugin>/` (also `<plugin>~gN`). Plain names use the skills library as before (`resolveTemplateSkills` in `src/skills.ts`).
+
+Check: `bun test test/agent-templates.test.ts test/skills-in-berths.test.ts`.
