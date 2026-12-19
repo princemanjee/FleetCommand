@@ -23,6 +23,7 @@ import {
   type LoginResult,
   type PassResult,
   runDirectorPass,
+  spacedockRootOn,
   type StartRequest,
 } from "../src/director.ts";
 import { LABEL_ROLE, LABEL_SPACEDOCK, LABEL_TASK } from "../src/dispatch.ts";
@@ -99,6 +100,8 @@ export async function makeStandinFleet(
     charter?: string;
     logins?: Record<string, Record<string, boolean>>;
     freeGb?: number;
+    /** machine -> where it registered the stand-in project, as its `spacedock ls --json` says. */
+    remoteRoots?: Record<string, string>;
   } = {},
 ): Promise<StandinFleet> {
   const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-director-")));
@@ -190,6 +193,13 @@ export async function makeStandinFleet(
     },
     cleanup: () => rmSync(base, { recursive: true, force: true }),
   };
+  // The stand-in ROG and PC are Windows machines with the project on a drive, as the real ROG has it;
+  // the Mac (another machine when the Director runs on the PC) keeps it under the home folder.
+  const remoteRoots = o.remoteRoots ?? {
+    mac: `/Users/standin/Code/${STANDIN_SPACEDOCK}`,
+    rog: `C:\\Code\\GitHub\\${STANDIN_SPACEDOCK}`,
+    pc: `C:\\Code\\GitHub\\${STANDIN_SPACEDOCK}`,
+  };
   let addr = 0;
   const checks = (machine: string): Record<string, LoginResult> => {
     const out: Record<string, LoginResult> = {};
@@ -210,6 +220,21 @@ export async function makeStandinFleet(
     freeGbOn: async () => fleet.freeGb,
     checkHere: async () => checks("mac"),
     checkOn: async (core) => checks(core),
+    // The real reader over a stand-in `fleetctl --fleet <machine> spacedock ls --json` answer.
+    rootOn: (core, spacedock) =>
+      spacedockRootOn(core, spacedock, async () => {
+        const at = remoteRoots[core];
+        return {
+          code: 0,
+          out: JSON.stringify(
+            at === undefined
+              ? []
+              : [{ name: STANDIN_SPACEDOCK, path: at, exists: true }],
+            null,
+            2,
+          ),
+        };
+      }),
     startTask: async (req) => {
       fleet.starts.push(req);
       addr += 1;
