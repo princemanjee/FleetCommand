@@ -1492,7 +1492,7 @@ export async function runBearingsCommand(
         // Task P8.SS1.SH1.T90: the shared plan first (a pulled plan taken in, this plan shared, a merge git left
         // unfinished on it completed), so the decisions below sit under the same tasks on every machine.
         try {
-          const fixed = finishUnmergedPlan(d.path);
+          const fixed = await finishUnmergedPlan(d.path);
           if (fixed !== undefined) o.err(`${d.name}: ${fixed}`);
           await syncPlan(d.path, po);
         } catch (e) {
