@@ -649,6 +649,10 @@ async function inboxDeliverPass(
           await ops.send(address, text, guard ? { if: "idle" } : {});
         },
         tracker,
+        // A Commander at its prompt behind a background shell gets its messages (task P10.SS1.SH1.T162).
+        {
+          readScreen: async (address) => (await ops.read(address)).text,
+        },
       );
       for (const n of r.delivered)
         o.log?.(`${w.spacedock}/${w.task}: delivered message ${n}`);
