@@ -2672,6 +2672,28 @@ Check: `bun test test/skills-in-berths.test.ts test/skills.test.ts test/dispatch
 
 Check: `bun test test/launch-route.test.ts test/doctor.test.ts test/adapters.test.ts`.
 
+## Token counts from the agent program's own usage (task P20.SS2.SH1.T1)
+
+- `src/token-count.ts` is a pure function from a program's cumulative readings to deltas `{ input, cached, cacheWrite, output }`. Input excludes cache reads (`codexReading` subtracts Codex's cached part). If the output total falls below the last reading the delta is zero and the base moves (the counter-reset guard); with `restored` the first reading only sets the base. Nothing is ever negative or counted twice.
+- `src/token-readings.ts` is the one source of per-turn readings: Claude Code and Codex transcripts, Pi (`<berth>/.fleet/pi-agent/sessions`), Gemini session files and Antigravity `transcript_full.jsonl`. `src/token-ledger.ts` turns each `ship.session` into `usage.tokens { task, session, class, model, turn, input, cached, cacheWrite, output, source }` records, one per turn with a non-zero delta. A later session of the same Task is a resume, teleport or fork: Claude replies it copies in are skipped by id, other programs' first reading sets the base.
+- The watcher writes them every minute (`tokensMs`, `FLEETCTL_NO_TOKENS=1` turns it off) for sessions started in the last day or already holding records; older sessions are left to the backfill.
+- `fleetctl usage backfill [--repo <path>] [--json]` writes records for every past `ship.session` (every registered project without `--repo`), marked `source: "backfill"`, and skips any session that already has records, so a second run writes nothing. It prints, per Task, where the new total differs from the transcript reader (`session-logs.ts`).
+- `fleetctl events --kind <kind> [--task <id>] [--repo <path>] [--json]` lists the project ledger's records of that kind, so `--kind usage.tokens --task <id>` shows one record per turn.
+- The Codex reader in `session-logs.ts` no longer skips a report whose total is unchanged: it takes the difference of the running totals through the same guard (cache version 4). `fleetctl usage` and its flags and JSON fields are unchanged.
+
+Check: `bun test test/token-count.test.ts test/token-backfill.test.ts test/reports.test.ts`.
+
+## Agent templates
+
+Task P23.SS1.SH1.T1; spec `.scratch/agent-templates/spec.md` sections 4 and 6. A template is one TOML file holding the six section-13 fields of one kind of agent (rank and role, class and model, effort, skills, tools and MCP, what done means). Code: `src/agent-templates.ts`.
+
+- **Where they live.** Built-in templates are `agents/templates/<slug>.toml`, embedded in the program as `src/agent-templates-embedded.ts` by `bun run generate:templates` (`--check` fails when stale; a test runs it). A repo adds or replaces a template in `<repo>/.fleet/agents/<slug>.toml`; the repo copy wins over a built-in one with the same slug.
+- **Commands.** `fleetctl agent template list` (slug, rank, harness, model, effort, and which copy is used), `show <slug>`, `check [slug]` (all templates when no slug; non-zero exit and one line per problem naming the template). `--root <repo>` picks the repo (default: the current folder). `fleetctl lint skills` also checks every template.
+- **What check refuses.** A missing required field (named by path, for example `effort` or `tools.allow`); a model its class does not have; an effort its harness cannot take, or `xhigh`/`max` outside the first-mate rank; empty skills outside a lieutenant; a skill that does not exist on this machine; an MCP server FleetCommand does not know; a `read_only` template with `Edit`, `Write`, `MultiEdit`, `NotebookEdit` or a bare `Bash` on its tool list (a pattern such as `Bash(bun test:*)` is allowed); a slug that differs from its file name.
+- **Plugin skills.** A skill named `plugin:skill` is looked up at any depth under the plugin's `skills/` folder in `~/.claude/plugins/cache/<marketplace>/<plugin>/<version>/` and `~/.claude/plugins/synced/<id>/<plugin>/` (also `<plugin>~gN`). Plain names use the skills library as before (`resolveTemplateSkills` in `src/skills.ts`).
+
+Check: `bun test test/agent-templates.test.ts test/skills-in-berths.test.ts`.
+
 ## Workflow scripts in a sandbox (task P21.SS4.SH1.T1)
 
 `runWorkflow(source, options)` in `src/workflow-sandbox.ts` runs a workflow script. The script starts with `export const meta = { name, description, phases }` and may call `agent(prompt, { label, class, model, schema, phase })`, `parallel(fns)`, `pipeline(items, ...stages)`, `phase(title)`, `log(text)` and `budget()`. Top-level `await` and `return` work; `args` holds the run's arguments. `readWorkflowMeta(source)` reads the meta without running anything after it. This module dispatches nothing: the caller passes the agent function (`(call) => Promise<{ result, costUsd? }>`). The plan-backed runs (task P21.SS4.SH1.T2) pass one that dispatches; the tests and the sample pass the fake in `src/workflow-fake-agent.ts`.
