@@ -35,7 +35,14 @@ import {
   type QueueEntry as MemoryQueueEntry,
   type RemoteOptions as MemoryRemoteOptions,
 } from "./memory-remote.ts";
+import {
+  isLibraryLessonId,
+  type LibraryLoad,
+  type LibraryOptions,
+  loadLibraryLessons,
+} from "./library-lessons.ts";
 import { joinPath, type Platform } from "./paths.ts";
+import { holdsSecret } from "./secrets-check.ts";
 
 export const LESSON_SCOPES = ["fleet", "project", "task"] as const;
 export type LessonScope = (typeof LESSON_SCOPES)[number];
@@ -197,6 +204,14 @@ export function buildLesson(
   const created =
     input.created ?? (o.now ?? (() => new Date()))().toISOString();
   const id = (input.id?.trim() || newLessonId()).replace(/\s+/g, "-");
+  if (isLibraryLessonId(id))
+    throw new LessonError(
+      `"${id}" is a PRM library lesson id: library lessons are read from the library's pages; change the page in the library instead`,
+    );
+  if (holdsSecret(words) || holdsSecret(meaning))
+    throw new LessonError(
+      "the lesson holds what looks like a secret (a key, token or password); a secret never goes in a lesson",
+    );
   return { id, scope, target, words, meaning, source, created };
 }
 
@@ -501,6 +516,10 @@ export async function removeLesson(
 ): Promise<RemoveLessonResult> {
   const cleanId = id.trim();
   if (cleanId === "") throw new LessonError("a lesson id is required");
+  if (isLibraryLessonId(cleanId))
+    throw new LessonError(
+      `${cleanId} comes from the PRM library and is read-only here: remove or change it on its library page, and the next read follows`,
+    );
   const data: Record<string, unknown> = { id: cleanId };
   if (o.reason !== undefined && o.reason.trim() !== "")
     data.reason = o.reason.trim();
@@ -723,8 +742,10 @@ export async function fetchHindsightLessons(
 }
 
 /**
- * Collect the merged set of active lessons across local ledgers AND Hindsight (when enabled
- * and reachable). Local removals (`memory.lesson_removed`) filter out matching Hindsight ids.
+ * Collect the merged set of active lessons across local ledgers, the PRM library's pages (task
+ * P15.SS3.SH1.T3) AND Hindsight (when enabled and reachable). Local removals
+ * (`memory.lesson_removed`) filter out matching Hindsight ids; a library lesson is never filtered by
+ * them, since it is changed only on its library page.
  */
 export async function loadActiveLessons(
   o: LessonStoreOptions & {
@@ -732,6 +753,11 @@ export async function loadActiveLessons(
     target?: string;
     allSpacedocks?: boolean;
     includeHindsight?: boolean;
+    /** Read the PRM library's lessons too (default true; `FLEETCTL_NO_LIBRARY=1` turns it off). */
+    includeLibrary?: boolean;
+    /** Where the library is, and a test seam for reading it. */
+    library?: LibraryOptions;
+    loadLibrary?: (o: LibraryOptions) => LibraryLoad;
   } = {},
 ): Promise<{
   lessons: Lesson[];
@@ -739,12 +765,32 @@ export async function loadActiveLessons(
   hindsightExpected: boolean;
   hindsightReachable: boolean;
   hindsightError?: string;
+  /** True when the PRM library was to be read (asked for and not turned off). */
+  libraryExpected: boolean;
+  libraryReachable: boolean;
+  libraryRoot?: string;
+  libraryError?: string;
   /** Ids removed in the local ledgers. */
   removedIds: Set<string>;
 }> {
   const local = listLocalLessons(o);
   const byId = new Map<string, Lesson>();
   for (const l of local.active) byId.set(l.id, l);
+
+  let lib: LibraryLoad = { lessons: [], expected: false, reachable: false };
+  if (o.includeLibrary !== false) {
+    lib = (o.loadLibrary ?? loadLibraryLessons)({
+      home: o.home,
+      platform: o.platform,
+      env: o.env,
+      ...(o.library ?? {}),
+    });
+    for (const l of lib.lessons) {
+      if (o.scope !== undefined && l.scope !== o.scope) continue;
+      if (o.target !== undefined && l.target !== o.target) continue;
+      byId.set(l.id, l);
+    }
+  }
 
   let hindsightReachable = false;
   let hindsightError: string | undefined;
@@ -755,7 +801,7 @@ export async function loadActiveLessons(
     hindsightReachable = remote.reachable;
     hindsightError = remote.error;
     for (const l of remote.lessons) {
-      if (local.removedIds.has(l.id)) continue;
+      if (local.removedIds.has(l.id) || isLibraryLessonId(l.id)) continue;
       if (o.scope !== undefined && l.scope !== o.scope) continue;
       if (o.target !== undefined && l.target !== o.target) continue;
       if (!byId.has(l.id)) byId.set(l.id, l);
@@ -769,6 +815,10 @@ export async function loadActiveLessons(
     hindsightExpected,
     hindsightReachable,
     ...(hindsightError === undefined ? {} : { hindsightError }),
+    libraryExpected: lib.expected,
+    libraryReachable: lib.reachable,
+    ...(lib.root === undefined ? {} : { libraryRoot: lib.root }),
+    ...(lib.error === undefined ? {} : { libraryError: lib.error }),
     removedIds: local.removedIds,
   };
 }
