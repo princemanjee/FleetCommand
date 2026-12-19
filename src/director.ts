@@ -37,11 +37,11 @@ import {
   thisSector,
 } from "./fleet-home.ts";
 import type { MachineView, Terminal } from "./herdr/types.ts";
+import { normalizeRemote, remoteOf } from "./clones.ts";
 import { appendEvent } from "./ledger.ts";
 import { ROUTE_LABEL } from "./local-route.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { type PlanItem, readPlan } from "./plan-store.ts";
-import { toPortable } from "./portable-path.ts";
 import { selfCommand } from "./self-command.ts";
 import {
   SUPERVISOR_SKIPPED_KIND,
@@ -629,9 +629,80 @@ export async function checkLoginsOn(
   } catch {
     // fall through
   }
-  return {
-    error: `fleetctl --fleet ${core} director login-check ended with ${r.code ?? "a time-out"}: ${lastLine(r.out)}`,
-  };
+  return { error: remoteAnswerProblem("director login-check", r) };
+}
+
+/**
+ * Why another machine's fleetctl gave no answer, in plain words. A fleetctl from before this command
+ * existed prints its usage list for an unknown command: that machine is on an older build.
+ */
+export function remoteAnswerProblem(
+  command: string,
+  r: { code: number | null; out: string },
+): string {
+  if (/Usage: fleetctl <command>|unknown command/i.test(r.out))
+    return `runs an older fleetctl without \`${command}\`; upgrade it there to give it work`;
+  if (r.code === null) return `did not answer \`fleetctl ${command}\` in time`;
+  return `did not answer \`fleetctl ${command}\` (exit ${r.code}: ${lastLine(r.out) || "no output"})`;
+}
+
+/** A project as another machine registered it (`fleetctl --fleet <machine> spacedock ls --json`). */
+export interface RemoteDock {
+  name: string;
+  path: string;
+  remote?: string;
+  exists?: boolean;
+}
+
+/** The projects another machine registered, with the folders it registered them at. */
+export async function docksOn(
+  core: string,
+  run: RunProgram = runProgram,
+): Promise<RemoteDock[] | { error: string }> {
+  const r = await run(
+    [...selfCommand(), "--fleet", core, "spacedock", "ls", "--json"],
+    60_000,
+  );
+  try {
+    const j = JSON.parse(r.out.slice(r.out.indexOf("[")));
+    if (Array.isArray(j))
+      return j.filter(
+        (d): d is RemoteDock =>
+          d !== null &&
+          typeof d === "object" &&
+          typeof d.name === "string" &&
+          typeof d.path === "string",
+      );
+  } catch {
+    // fall through
+  }
+  return { error: remoteAnswerProblem("spacedock ls", r) };
+}
+
+/**
+ * The folder a project has on another machine: the registered copy with the same git remote, else
+ * the one of the same name. Never a guessed path: undefined when that machine has no such project.
+ */
+export function folderOn(
+  task: Pick<ReadyTask, "spacedock" | "root">,
+  docks: readonly RemoteDock[],
+  localRemote: string,
+): string | undefined {
+  const live = docks.filter((d) => d.exists !== false);
+  if (localRemote !== "") {
+    const same = live.find(
+      (d) =>
+        d.remote !== undefined && normalizeRemote(d.remote) === localRemote,
+    );
+    if (same !== undefined) return same.path;
+  }
+  const base =
+    task.root
+      .split(/[\\/]/)
+      .filter((s) => s !== "")
+      .at(-1) ?? "";
+  const names = [task.spacedock, base].map((n) => n.toLowerCase());
+  return live.find((d) => names.includes(d.name.toLowerCase()))?.path;
 }
 
 /** Free memory on this machine in GB. On macOS free + inactive + speculative pages (vm_stat). */
@@ -678,6 +749,8 @@ export interface DirectorRuntime {
   loginCheckedAt: Map<string, number>;
   /** Login checks under way, by machine. */
   loginRunning: Set<string>;
+  /** Machine -> why its last login check got no answer (an older build, no answer): shown as its skip reason. */
+  loginProblem: Map<string, string>;
 }
 
 export function createDirectorRuntime(): DirectorRuntime {
@@ -686,6 +759,7 @@ export function createDirectorRuntime(): DirectorRuntime {
     skipNoted: new Map(),
     loginCheckedAt: new Map(),
     loginRunning: new Set(),
+    loginProblem: new Map(),
   };
 }
 
@@ -693,6 +767,8 @@ export interface StartRequest {
   start: Start;
   /** herdr-core's name for the machine; undefined when it is this one. */
   core?: string;
+  /** The project's folder as that machine registered it; set for every start on another machine. */
+  root?: string;
 }
 
 export interface DirectorDeps {
@@ -715,6 +791,8 @@ export interface DirectorDeps {
   freeGb?: () => Promise<number | undefined>;
   /** Free memory on another machine, GB, read there by its own fleetctl; undefined when it did not answer. */
   freeGbOn?: (core: string) => Promise<number | undefined>;
+  /** The projects another machine registered (`spacedock ls` there); default `docksOn`. */
+  docksOn?: (core: string) => Promise<RemoteDock[] | { error: string }>;
   /** Wait for login checks before planning (tests and `fleetctl director pass`); the watcher does not. */
   awaitLogins?: boolean;
   log?: (line: string) => void;
@@ -783,12 +861,14 @@ async function note(
 }
 
 /** Default start: `fleetctl [--fleet <machine>] dispatch <task> --root <dir> --class <c> [--model <m>]`. */
-export function dispatchArgv(req: StartRequest, fleetHome: string): string[] {
+export function dispatchArgv(req: StartRequest): string[] {
   const { start } = req;
-  const root =
-    req.core === undefined
-      ? start.task.root
-      : toPortable(start.task.root, { fleetHome });
+  // On another machine, the folder that machine registered; never this machine's path or a guess.
+  const root = req.core === undefined ? start.task.root : req.root;
+  if (root === undefined)
+    throw new Error(
+      `no folder for ${start.task.spacedock} on ${req.core}: ask its spacedock ls first`,
+    );
   return [
     ...selfCommand(),
     ...(req.core === undefined ? [] : ["--fleet", req.core]),
@@ -832,9 +912,11 @@ async function refreshLogins(
               coreName(m.def),
             );
         if ("error" in r) {
+          rt.loginProblem.set(name, String(r.error));
           deps.log?.(`director: login check of ${name} failed: ${r.error}`);
           return;
         }
+        rt.loginProblem.delete(name);
         const book = readLoginBook(fleetHome);
         book.machines[name] = { ...book.machines[name], ...r };
         writeLoginBook(fleetHome, book);
@@ -889,9 +971,14 @@ export async function runDirectorPass(
   const book = readLoginBook(fleetHome);
   // A machine whose logins have never been checked gets nothing yet: otherwise the local route,
   // which has no login check, would jump ahead of the cloud routes in the watcher's first minute.
-  for (const m of machines)
-    if (m.unavailable === undefined && book.machines[m.def.name] === undefined)
+  // A machine whose last check got no answer (an older build, say) gets nothing, with that plain reason.
+  for (const m of machines) {
+    if (m.unavailable !== undefined) continue;
+    const problem = rt.loginProblem.get(m.def.name);
+    if (problem !== undefined) m.unavailable = problem;
+    else if (book.machines[m.def.name] === undefined)
       m.unavailable = "waits for its first login check";
+  }
   const login = (machine: string, cls: string): LoginResult | undefined => {
     const r = book.machines[machine]?.[cls];
     if (r !== undefined) return r;
@@ -965,7 +1052,7 @@ export async function runDirectorPass(
   const startTask =
     deps.startTask ??
     (async (req: StartRequest) => {
-      const r = await runProgram(dispatchArgv(req, fleetHome), 300_000);
+      const r = await runProgram(dispatchArgv(req), 300_000);
       return r.code === 0
         ? ({ ok: true } as const)
         : ({
@@ -975,15 +1062,42 @@ export async function runDirectorPass(
               `dispatch ended with ${r.code ?? "a time-out"}`,
           } as const);
     });
+  const docksByCore = new Map<string, RemoteDock[] | { error: string }>();
   for (const s of starts) {
     const m = def.machines.find(
       (x) => x.name === s.machine,
     ) as DirectorMachineDef;
     const isSelf = isSelfMachine(m, self);
-    const r = await startTask({
-      start: s,
-      ...(isSelf ? {} : { core: coreName(m) }),
-    });
+    // On another machine the project's folder is the one that machine registered, asked once a pass.
+    let root: string | undefined;
+    let r: { ok: true } | { ok: false; error: string };
+    if (!isSelf) {
+      const core = coreName(m);
+      let docks = docksByCore.get(core);
+      if (docks === undefined) {
+        docks = await (deps.docksOn ?? ((c: string) => docksOn(c)))(core);
+        docksByCore.set(core, docks);
+      }
+      if ("error" in docks)
+        r = { ok: false, error: `${s.machine} ${docks.error}` };
+      else {
+        root = folderOn(s.task, docks, remoteOf(s.task.root));
+        r =
+          root === undefined
+            ? {
+                ok: false,
+                error: `${s.task.spacedock} is not a registered project on ${s.machine} (fleetctl --fleet ${core} spacedock ls); register it there to give it work`,
+              }
+            : { ok: true };
+      }
+    } else r = { ok: true };
+    if (r.ok)
+      r = await startTask({
+        start: s,
+        ...(isSelf
+          ? {}
+          : { core: coreName(m), ...(root === undefined ? {} : { root }) }),
+      });
     if (r.ok) {
       result.started.push(s);
       rt.skipNoted.delete(taskKey(s.task));

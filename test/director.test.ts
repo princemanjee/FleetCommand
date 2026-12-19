@@ -5,13 +5,16 @@ import { CharterError, parseCharter } from "../src/charter.ts";
 import type { DirectorDef } from "../src/director-charter.ts";
 import {
   byPriority,
+  checkLoginsOn,
   countRunning,
   dispatchArgv,
+  folderOn,
   type LoginResult,
   type MachineState,
   machineStates,
   planStarts,
   type ReadyTask,
+  remoteAnswerProblem,
   writeLoginBook,
 } from "../src/director.ts";
 import { runDirectorCommand } from "../src/director-cli.ts";
@@ -377,21 +380,19 @@ describe("what runs now", () => {
     expect(ms[2]?.unavailable).toBe("is not in herdr-core's machine list");
   });
 
-  test("a start on another machine runs that machine's fleetctl with a portable root", () => {
-    const argv = dispatchArgv(
-      {
-        core: "rog",
-        start: {
-          task: tasks(1)[0] as ReadyTask,
-          machine: "rog",
-          class: "opencode",
-          model: "omniroute/qwen3-coder",
-          slot: "local",
-          why: "x",
-        },
+  test("a start on another machine runs that machine's fleetctl with the folder it registered", () => {
+    const argv = dispatchArgv({
+      core: "rog",
+      root: "C:\\Code\\GitHub\\FleetCommand",
+      start: {
+        task: tasks(1)[0] as ReadyTask,
+        machine: "rog",
+        class: "opencode",
+        model: "omniroute/qwen3-coder",
+        slot: "local",
+        why: "x",
       },
-      "/nowhere",
-    );
+    });
     const at = argv.indexOf("--fleet");
     expect(argv.slice(at, at + 4)).toEqual([
       "--fleet",
@@ -404,6 +405,60 @@ describe("what runs now", () => {
       "omniroute/qwen3-coder",
     );
     expect(argv).toContain("--no-window");
+    expect(argv.slice(argv.indexOf("--root"))[1]).toBe(
+      "C:\\Code\\GitHub\\FleetCommand",
+    );
+    expect(argv.join(" ")).not.toContain("~/");
+  });
+});
+
+describe("the folder on another machine", () => {
+  const task = {
+    spacedock: "FleetCommand",
+    root: "/srv/code/FleetCommand",
+  };
+  test("the copy with the same git remote wins, wherever it lives", () => {
+    const docks = [
+      {
+        name: "FleetCommand",
+        path: "C:\\old\\FleetCommand",
+        remote: "github.com/someone/fork",
+      },
+      {
+        name: "fc",
+        path: "C:\\Code\\GitHub\\FleetCommand",
+        remote: "git@github.com:princemanjee/FleetCommand.git",
+      },
+    ];
+    expect(folderOn(task, docks, "github.com/princemanjee/fleetcommand")).toBe(
+      "C:\\Code\\GitHub\\FleetCommand",
+    );
+  });
+  test("else the copy of the same name; a gone copy or none is undefined", () => {
+    expect(
+      folderOn(task, [{ name: "fleetcommand", path: "D:\\FleetCommand" }], ""),
+    ).toBe("D:\\FleetCommand");
+    expect(
+      folderOn(
+        task,
+        [{ name: "FleetCommand", path: "D:\\x", exists: false }],
+        "",
+      ),
+    ).toBeUndefined();
+    expect(folderOn(task, [], "github.com/a/b")).toBeUndefined();
+  });
+  test("older builds and silent machines are said plainly", () => {
+    expect(
+      remoteAnswerProblem("spacedock ls", {
+        code: 1,
+        out: "Usage: fleetctl <command> [options]",
+      }),
+    ).toBe(
+      "runs an older fleetctl without `spacedock ls`; upgrade it there to give it work",
+    );
+    expect(
+      remoteAnswerProblem("director memory", { code: null, out: "" }),
+    ).toBe("did not answer `fleetctl director memory` in time");
   });
 });
 
@@ -461,6 +516,71 @@ describe("a Director pass in a throwaway home", () => {
     );
     expect(e?.task).toBe("T1");
     expect(e?.text).toContain("started on mac as claude-code");
+  });
+
+  test("a start on the Windows ROG uses the folder the ROG registered, never ~/<name>", async () => {
+    fleet = await makeStandinFleet();
+    await fleet.pass();
+    const onRog = fleet.starts.filter((s) => s.core === "rog");
+    expect(onRog).toHaveLength(4);
+    for (const s of onRog) {
+      expect(s.root).toBe("C:\\Code\\GitHub\\standin");
+      expect(dispatchArgv(s).join(" ")).not.toContain("~/");
+    }
+    expect(fleet.starts.filter((s) => s.core === "pc")[0]?.root).toBe(
+      "W:\\Code\\GitHub\\standin",
+    );
+  });
+
+  test("a project the target machine has not registered is a plain failed start, not a guessed path", async () => {
+    fleet = await makeStandinFleet();
+    fleet.registered.rog = [
+      {
+        name: "OtherProject",
+        path: "C:\\Code\\GitHub\\OtherProject",
+        exists: true,
+      },
+    ];
+    const r = await fleet.pass();
+    expect(fleet.starts.some((s) => s.core === "rog")).toBe(false);
+    const onRog = r.failed.filter((f) => f.start.machine === "rog");
+    expect(onRog.length).toBeGreaterThan(0);
+    expect(onRog[0]?.error).toBe(
+      "standin is not a registered project on rog (fleetctl --fleet rog spacedock ls); register it there to give it work",
+    );
+    const notes = readLedger(ledgerPath(fleet.repo)).records.filter(
+      (x) => x.kind === SUPERVISOR_SKIPPED_KIND,
+    );
+    expect(
+      notes.some((n) =>
+        String(n.data?.why).includes("not a registered project on rog"),
+      ),
+    ).toBe(true);
+  });
+
+  test("a machine on an older build without director login-check gets a plain skip reason", async () => {
+    fleet = await makeStandinFleet();
+    const stand = fleet.deps.checkOn;
+    // The PC's fleetctl predates the command: it prints its usage list, as an old build does.
+    fleet.deps.checkOn = async (core) =>
+      core === "pc"
+        ? checkLoginsOn(core, async () => ({
+            code: 1,
+            out: "Usage: fleetctl <command> [options]\n\nCommands:\n  dispatch ...",
+          }))
+        : (stand as NonNullable<typeof stand>)(core);
+    const r = await fleet.pass();
+    expect(r.started.some((s) => s.machine === "pc")).toBe(false);
+    const pc = r.machines.find((m) => m.def.name === "pc");
+    expect(pc?.unavailable).toBe(
+      "runs an older fleetctl without `director login-check`; upgrade it there to give it work",
+    );
+    expect(r.skips[0]?.why).toContain(
+      "pc runs an older fleetctl without `director login-check`",
+    );
+    // Mac and ROG still fill.
+    expect(r.started.filter((s) => s.machine === "mac")).toHaveLength(8);
+    expect(r.started.filter((s) => s.machine === "rog")).toHaveLength(4);
   });
 
   test("skips a degraded machine and a signed-out class", async () => {
