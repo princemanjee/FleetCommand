@@ -38,6 +38,9 @@ Runs the class's ACP agent program in this terminal: each line typed is a prompt
 /** How long a turn that ended with no text waits for late text, by default (ms). */
 export const EMPTY_TURN_WAIT_MS = 5000;
 
+/** Late text has all come once none has come for this long (ms). */
+export const LATE_TEXT_QUIET_MS = 400;
+
 /** How long a refusal stays on screen, reported as an error, before the host ends (ms). */
 export const REFUSAL_HOLD_MS = 3000;
 
@@ -450,10 +453,20 @@ export class AcpHost {
     const empty = this.entry().flavour?.emptyTurn;
     if (stop === "end_turn" && turn.empty && empty !== undefined && empty !== false) {
       // Text that comes after the answer (Kimi, OpenClaw) is still this turn's.
+      // It comes in parts: wait for the first, then until none has come for LATE_TEXT_QUIET_MS.
       const wait = typeof empty === "object" ? empty.waitMs : EMPTY_TURN_WAIT_MS;
       const until = this.io.now() + wait;
-      while (turn.empty && this.io.now() < until && !this.exited)
-        await this.io.sleep(100);
+      let seen = turn.all.length;
+      let quietSince = this.io.now();
+      while (this.io.now() < until && !this.exited) {
+        if (turn.all.length !== seen) {
+          seen = turn.all.length;
+          quietSince = this.io.now();
+        }
+        if (!turn.empty && this.io.now() - quietSince >= LATE_TEXT_QUIET_MS)
+          break;
+        await this.io.sleep(50);
+      }
     }
     if (stop === "end_turn" && turn.empty) this.say("(no text in this turn)");
     else if (stop !== "end_turn" && stop !== "error") this.say(`\n(turn ended: ${stop})`);
