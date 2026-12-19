@@ -5,7 +5,7 @@ role = "Front-end agent: builds the screens and components for {task} and checks
 class = "claude-code"
 model = "sonnet"
 effort = "medium"
-skills = ["frontend-design:frontend-design", "design-taste-frontend", "modern-web-guidance:modern-web-guidance", "chrome-devtools-mcp:chrome-devtools"]
+skills = ["pl-frontend-design:ux-ui-developer", "design:design-system", "design:accessibility-review"]
 machines = []
 
 [tools]
