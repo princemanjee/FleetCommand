@@ -1104,6 +1104,7 @@ Plan task 54. A decision is a task held for the owner (`src/hold.ts`). A hold is
 | `fleetctl hold <task> --prompt <q> --option <text> --reason <why> (2 to 4 pairs) --recommend <number\|text> [--recommend ...] [--multi]` | Hold the task for the owner. Each option carries a reason and a recommended flag; fewer than 2 or more than 4 options, an option with no reason, or none recommended is refused. `--multi` lets the answer pick several. The older form (plain `--option`s with one `--reasons`) is kept only for FleetView's own plan-blocked question. A decision from before this shape still reads, its first option recommended. |
 | `fleetctl hold answer <id> --option <text\|number> --words <words>` | Store the option chosen and the owner's exact words (kept byte for byte) and release the hold. `fleetctl answer <id> --option ... [--words ...]` also takes several `--option` on a `--multi` decision and records `chosen` (the option texts) and `own` (the owner's own words). |
 | `fleetctl hold defer <id> --until <YYYY-MM-DD>` | Put the question off to a date. A deferred hold still gates its origin. |
+| `fleetctl hold close <id> --as-copy-of <id>` | Supervisor only. Close a duplicate decision; it takes the other's answer now or when it arrives. See "One report holds one decision" below. |
 | `fleetctl hold list [--json]` | The open holds of the repository. |
 | `fleetctl bearings [--json\|--schema] [--root <path>]` | The open holds under `decisions`, by repo (every registered repo, or the one `--root` names), each with the work it gates. A deferred hold shows as `deferred` with its date until that day, then as `open`. |
 
@@ -1132,6 +1133,15 @@ On 18 Dec a worker in PRMLLMLibrary sent twelve `fleetctl report needs-decision`
 - Auto-approve treats it as `fleetctl hold`: a report whose options are only the fallback ones, with Unblock it or Yes, go ahead recommended, is answered at once and its key closed.
 
 The check is `bun test test/reported-decisions.test.ts`, the same in PowerShell and zsh; every test in it fails on the code before this change.
+
+#### One report holds one decision, and a duplicate can be closed (task P10.SS1.SH1.T160)
+
+On 19 Dec the owner's Decisions page showed two copies each of two questions (P10.SS1.SH1.T159's D6 and D7, D9 and D10): two keyed reports sent back to back, each held twice. The guard above looked at the plan, then made the hold in a second step, outside the plan's lock; a `hold sync` or a `bearings` pass in another process read the plan in between and made its own hold of the same report. Now:
+
+- `holdTask` takes a `reuse` check, asked inside the plan's lock on the plan as it is then. `src/reported-decisions.ts` passes `holdOfReport` as that check, so of two writers the second finds the first one's hold and makes none. This is the cross-process fix: `test/reported-decisions-race.test.ts` starts six `fleetctl hold sync` processes at once on a ledger with two reports and fails on the code before this change with extra holds.
+- Hold passes in one process now run one after another per repository (before, a pass that began while another ran returned at once, so the report written after the first pass read the ledger waited for the next sync). A pass inside a pass, from answering, still returns at once.
+- `fleetctl hold close <id> --as-copy-of <id>` (the supervisor only; refused from a worker's own copy of the repository) closes a duplicate. The duplicate leaves the Decisions page at once, answered by `first-mate` and marked `copyOf` in its plan entry and its decision file. If the decision it copies is answered already, its answer is copied now; if not, the copy takes the answer the moment the other is answered (`answerHold` runs `copyAnswers`). A decision closed as a copy is never taken for its report's hold (`holdOfReport` skips it), so it cannot close the report early. The decision copied may not itself be a copy.
+- Existing duplicates (T159's D7 and D10) are closed with this command by the supervisor; this change does not touch the live plan home.
 
 ### Every answer reaches origin (task P4.SS1.SH1.T9)
 
