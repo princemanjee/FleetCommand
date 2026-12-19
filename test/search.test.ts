@@ -258,7 +258,13 @@ describe("fleetctl search", () => {
     expect(r.hits.some((h) => h.source === "plan")).toBe(true);
     expect(r.notes.some((x) => x.startsWith("Hindsight skipped: "))).toBe(true);
     expect(r.notes.some((x) => x.startsWith("MemPalace skipped: "))).toBe(true);
-    expect(r.searched).toEqual(["plan", "report", "decision", "ledger"]);
+    expect(r.searched).toEqual([
+      "plan",
+      "report",
+      "decision",
+      "ledger",
+      "mailbox",
+    ]);
   });
 
   test("the command prints one labelled line per hit, then the notes; --json and --source work", async () => {

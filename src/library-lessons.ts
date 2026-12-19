@@ -95,7 +95,8 @@ export interface MarkdownItem {
 }
 
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
-const BULLET = /^( {0,3})(?:[-*+]|\d+[.)])\s+(.*)$/;
+// A top-level item starts at the margin (one space allowed); a more indented one belongs to the item above.
+const BULLET = /^( ?)(?:[-*+]|\d+[.)])\s+(.*)$/;
 const LABEL = /^\*\*([^*]+?)\*\*:?\s*$/;
 
 /**
