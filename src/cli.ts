@@ -135,6 +135,7 @@ import { installedFleetctl, runUpgradeCommand } from "./upgrade.ts";
 import { getVersion } from "./version.ts";
 import { runWakeCommand } from "./wake-cli.ts";
 import { runPreviewCommand } from "./preview.ts";
+import { runTeleportCommand } from "./teleport-cli.ts";
 import { runWasteCommand } from "./waste.ts";
 import {
   ensureWatcher,
@@ -168,7 +169,7 @@ export const HELP_LINES: readonly string[] = [
   "  consolidate, decide, decommission, dev, doctor, events, exec, fighter, fleet, gate, git, guard, hc, hold,",
   "  hp, hq, icon, import, install, land, lesson, lint, loop, mailbox, memory, migrate, orchestrator, owner, plan,",
   "  pr, preview, recall, reject, remember, resume, route, run, sandbox, say, screen, search, secret, sector, services,",
-  "  signin, source, spend, stats, supervisor, sync, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch",
+  "  signin, source, spend, stats, supervisor, sync, teleport, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch",
 ];
 
 const REPORT_USAGE = [
@@ -742,6 +743,8 @@ export function main(
   if (args[0] === "wake") return runWakeCommand(args.slice(1), { out, err });
   if (args[0] === "preview")
     return runPreviewCommand(args.slice(1), { out, err });
+  if (args[0] === "teleport")
+    return runTeleportCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "loop")
     return runLoopCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "land")
