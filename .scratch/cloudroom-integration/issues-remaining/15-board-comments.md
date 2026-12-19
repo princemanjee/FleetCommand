@@ -6,6 +6,8 @@
 
 **What to build:** A card's comments are its Task notes. A note by the owner is delivered to the Task's agent through the inbox with receipts. Agent reports and fleetctl task note --by <agent> show as agent comments; dispatch, accept and reject show as system comments.
 
+**Priority:** low
+
 **Blocked by:** 14 (Delegate a card to an agent from the Plans page board)
 
 **Status:** ready-for-agent

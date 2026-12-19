@@ -6,15 +6,15 @@
     {
       "key": "E20",
       "title": "More agent programs, their token counts, status and skills",
-      "priority": "high",
+      "priority": "urgent",
       "desc": "Cloudroom part 2 (owner, 19 Dec 01:19): review #6 ACP programs, #10 token counts from the agent's own usage, #25 reported status in herdr's panes, #31 built-in skills. Spec: .scratch/cloudroom-integration/spec-remaining.md.",
       "features": [
         {
           "key": "E20.F1",
           "title": "ACP host and seven more agent programs",
           "review": "#6",
-          "priority": "high",
-          "desc": "One shared ACP host in a herdr terminal (ADR 0008) and Ship Class entries for Hermes, Droid, Kimi, Devin, OpenClaw, Agent Zero and Cursor (D1).",
+          "priority": "urgent",
+          "desc": "One shared ACP host in a herdr terminal (ADR 0008) and Ship Class entries for Hermes, Droid, Kimi, Devin, OpenClaw, Agent Zero and Cursor (D1). (owner rank 1, 19 Dec 02:14)",
           "sprints": [
             {
               "title": "ACP host and seven more agent programs",
@@ -210,8 +210,8 @@
           "key": "E20.F2",
           "title": "Token counts from the agent program's own usage",
           "review": "#10",
-          "priority": "high",
-          "desc": "Per-turn token deltas from each program's own usage with a counter-reset guard (ADR 0009); OmniRoute stays the source of dollars; past sessions backfilled.",
+          "priority": "low",
+          "desc": "Per-turn token deltas from each program's own usage with a counter-reset guard (ADR 0009); OmniRoute stays the source of dollars; past sessions backfilled. (no owner rank, 19 Dec 02:14)",
           "sprints": [
             {
               "title": "Token counts from the agent program's own usage",
@@ -265,7 +265,8 @@
                       "cls": "claude-code",
                       "model": "haiku"
                     }
-                  ]
+                  ],
+                  "priority": "normal"
                 },
                 {
                   "key": "T6",
@@ -349,8 +350,8 @@
           "key": "E20.F3",
           "title": "Reported status in herdr's panes and agent ls",
           "review": "#25",
-          "priority": "high",
-          "desc": "What an agent last reported shown in herdr's pane list and fleetctl agent ls, beside OSC 7501.",
+          "priority": "low",
+          "desc": "What an agent last reported shown in herdr's pane list and fleetctl agent ls, beside OSC 7501. (no owner rank, 19 Dec 02:14)",
           "sprints": [
             {
               "title": "Reported status in herdr's panes and agent ls",
@@ -438,8 +439,8 @@
           "key": "E20.F4",
           "title": "Built-in skills",
           "review": "#31",
-          "priority": "high",
-          "desc": "The cloudroom skills the owner chooses (D7), rewritten for FleetCommand, shipped in skills/ and copied into Berths when named.",
+          "priority": "urgent",
+          "desc": "The cloudroom skills the owner chooses (D7), rewritten for FleetCommand, shipped in skills/ and copied into Berths when named. (owner rank 1, 19 Dec 02:14)",
           "sprints": [
             {
               "title": "Built-in skills",
@@ -536,8 +537,8 @@
           "key": "E21.F1",
           "title": "Questions and prompts as held decisions",
           "review": "#17",
-          "priority": "high",
-          "desc": "An ask tool in every agent program, answered as a held decision; permission prompts and approvals as pending items on the Decisions page (D4, ADR 0010).",
+          "priority": "normal",
+          "desc": "An ask tool in every agent program, answered as a held decision; permission prompts and approvals as pending items on the Decisions page (D4, ADR 0010). (owner rank 3, 19 Dec 02:14)",
           "sprints": [
             {
               "title": "Questions and prompts as held decisions",
@@ -645,8 +646,8 @@
           "key": "E21.F2",
           "title": "The board hands Tasks to agents",
           "review": "#16",
-          "priority": "high",
-          "desc": "Delegate a card on the Plans page board to an agent and talk to it through the card's comments; plan.json stays the store (ADR 0010).",
+          "priority": "low",
+          "desc": "Delegate a card on the Plans page board to an agent and talk to it through the card's comments; plan.json stays the store (ADR 0010). (no owner rank, 19 Dec 02:14)",
           "sprints": [
             {
               "title": "The board hands Tasks to agents",
@@ -744,8 +745,8 @@
           "key": "E21.F3",
           "title": "Fork and rewind",
           "review": "#12",
-          "priority": "high",
-          "desc": "Fork an agent's conversation at a message into a new agent; rewind a conversation, and its Berth only when asked (D2).",
+          "priority": "normal",
+          "desc": "Fork an agent's conversation at a message into a new agent; rewind a conversation, and its Berth only when asked (D2). (owner rank 3, 19 Dec 02:14)",
           "sprints": [
             {
               "title": "Fork and rewind",
@@ -845,7 +846,7 @@
           "title": "Workflows",
           "review": "#14",
           "priority": "high",
-          "desc": "Scripts that run agents in a fixed shape; each agent call is a plan entry run by normal dispatch, replayed on rerun (D3).",
+          "desc": "Scripts that run agents in a fixed shape; each agent call is a plan entry run by normal dispatch, replayed on rerun (D3). (owner rank 2, 19 Dec 02:14)",
           "sprints": [
             {
               "title": "Workflows",
@@ -897,9 +898,7 @@
                   "title": "Workflows run their agent calls as plan entries",
                   "machine": "mac",
                   "after": [
-                    "T18",
-                    "T5",
-                    "T12"
+                    "T18"
                   ],
                   "what": "Per D3, each agent() call becomes a Task (or Target) in a standing Workflows Ship, dispatched with its Ship Class and model; its result is the done report plus a JSON result file checked against its schema. The ledger records workflow.run and workflow.call. budget() gives calls made, running, the cap and dollars against the run's shield. Commands: fleetctl workflow run <file> [--args <json>] [--budget <usd>], workflow resume|ls|show|stop. Only the owner, or the First Mate on his order, starts one. A loop may name a workflow as its template.",
                   "accept": [
@@ -988,8 +987,8 @@
           "key": "E22.F1",
           "title": "Code views and JSON helpers",
           "review": "#23",
-          "priority": "high",
-          "desc": "Read-only git and file JSON for any Berth, tiered diffs, file tree and view in the Changes tab, and owner-only edit and commit on the Task branch (D5).",
+          "priority": "low",
+          "desc": "Read-only git and file JSON for any Berth, tiered diffs, file tree and view in the Changes tab, and owner-only edit and commit on the Task branch (D5). (owner rank 10, 19 Dec 02:14)",
           "sprints": [
             {
               "title": "Code views and JSON helpers",
@@ -1124,8 +1123,8 @@
           "key": "E22.F2",
           "title": "Live terminals over WebSocket",
           "review": "#24",
-          "priority": "high",
-          "desc": "A WebSocket bridge onto herdr-core terminals that survives reconnects, and plain shells in a Berth (ADR 0010: herdr keeps the terminal).",
+          "priority": "low",
+          "desc": "A WebSocket bridge onto herdr-core terminals that survives reconnects, and plain shells in a Berth (ADR 0010: herdr keeps the terminal). (no owner rank, 19 Dec 02:14)",
           "sprints": [
             {
               "title": "Live terminals over WebSocket",
@@ -1224,7 +1223,7 @@
           "title": "Automatic commit and repo sync",
           "review": "#29",
           "priority": "high",
-          "desc": "WIP commit and push of an idle agent's leftover work on its Task branch; listed repos synced to main through the lander and merge guard (D6).",
+          "desc": "WIP commit and push of an idle agent's leftover work on its Task branch; listed repos synced to main through the lander and merge guard (D6). (owner rank 2, 19 Dec 02:14)",
           "sprints": [
             {
               "title": "Automatic commit and repo sync",

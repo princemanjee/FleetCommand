@@ -6,6 +6,8 @@
 
 **What to build:** A runner for scripts that start with export const meta = { name, description, phases } and call agent, parallel, pipeline, phase, log and budget, in a WebAssembly build of QuickJS with no clock, random or eval, a step deadline and a size cap. The call key chains the previous key, the prompt, class, model and schema, so a rerun reuses calls whose key matches up to the first that does not. Tested with a fake agent function.
 
+**Priority:** high
+
 **Blocked by:** None (can start immediately)
 
 **Status:** ready-for-agent

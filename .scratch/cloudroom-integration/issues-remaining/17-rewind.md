@@ -6,6 +6,8 @@
 
 **What to build:** fleetctl rewind <task> --to <message> [--berth] restarts the agent in its conversation cut at the message. With --berth it first saves fleet/backup/<task>-<time>, then resets the Berth to the commit recorded at that message; never main. The ledger records ship.rewind { task, to, berth, backup }. FleetView's Chat tab gets Fork from here and Rewind to here on a message.
 
+**Priority:** normal
+
 **Blocked by:** 16 (Fork an agent's conversation at a message into a new agent)
 
 **Status:** ready-for-agent

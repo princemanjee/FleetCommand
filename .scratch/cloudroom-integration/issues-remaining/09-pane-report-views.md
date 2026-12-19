@@ -6,6 +6,8 @@
 
 **What to build:** The dashboard and agents view show the reported state and line beside the terminal state; a blocked or waiting report ranks with the needs the dashboard already shows.
 
+**Priority:** low
+
 **Blocked by:** 08 (fleetctl report tells herdr's pane, and agent ls shows a REPORT column)
 
 **Status:** ready-for-agent

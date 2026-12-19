@@ -6,6 +6,8 @@
 
 **What to build:** The Task panel's Terminal tab offers a live shell in the Berth over the bridge that survives FleetView reconnecting. termpeek.js moves from one-second hc read polling to the bridge in look-only mode, never resizing (P1.SS2.SH1.T17 stays fixed).
 
+**Priority:** low
+
 **Blocked by:** 24 (Terminal bridge: WebSocket view onto herdr-core terminals)
 
 **Status:** ready-for-agent

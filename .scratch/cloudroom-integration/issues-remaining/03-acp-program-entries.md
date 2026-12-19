@@ -6,6 +6,8 @@
 
 **What to build:** Seven data entries with an acp entry each: launch command, environment, home folder and quirks (Kimi and OpenClaw empty turn, Agent Zero cumulative text, OpenClaw gateway, Cursor through a small driver that runs cursor-agent -p per prompt behind the ACP subset). Each gets versionFlags for doctor and a sign-in hint. Droid's key comes from the secret store, never a brief. Every command and flag is checked against the program's current version first. A program not installed or not signed in is refused at dispatch with a plain reason (D1: nothing bought).
 
+**Priority:** urgent
+
 **Blocked by:** 01 (ACP host: drive an ACP agent program from a herdr terminal)
 
 **Status:** ready-for-agent

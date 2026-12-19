@@ -6,6 +6,8 @@
 
 **What to build:** A hold gains kind decision or permission (absent reads as decision). Permission prompts from the ACP host (session/request_permission), from Claude Code's permission hook (checked against its current hooks first) and from fleetctl ask approvals become holds of kind permission on a Prompts tab of the Decisions page, answered allow once, allow for the session or deny, and sent back (typed or over ACP). They expire after a setting (default 30 minutes) with a deny. fleetctl approve, reject and wait-approval answer the matching hold.
 
+**Priority:** normal
+
 **Blocked by:** 01 (ACP host: drive an ACP agent program from a herdr terminal), 12 (The ask tool: every agent program can ask the owner a question with options)
 
 **Status:** ready-for-agent

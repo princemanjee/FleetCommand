@@ -6,6 +6,8 @@
 
 **What to build:** The ACP host feeds each usage update to the counter, with the flavour's quirks (totals that restart with the process count as resets).
 
+**Priority:** low
+
 **Blocked by:** 02 (Resume, sleep and teleport for ACP programs through session/load), 05 (Token counter with a counter-reset guard, and usage.tokens records)
 
 **Status:** ready-for-agent

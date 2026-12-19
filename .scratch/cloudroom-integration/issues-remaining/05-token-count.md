@@ -6,6 +6,8 @@
 
 **What to build:** A pure function turns cumulative readings into deltas { input, cached, cacheWrite, output }: input excludes cache reads (Codex input minus cached); if output falls below the last reading the delta is zero and the base moves; after resume, teleport or fork the first reading only sets the base. The watcher appends usage.tokens { task, session, class, model, turn, input, cached, cacheWrite, output, source } per turn with a non-zero delta, from the Claude and Codex transcript readers, Pi, and Gemini and Antigravity files where per-turn readings exist. fleetctl usage backfill writes records for every past ship.session from its transcript, marked source backfill, skipping sessions that already have records.
 
+**Priority:** normal
+
 **Blocked by:** None (can start immediately)
 
 **Status:** ready-for-agent

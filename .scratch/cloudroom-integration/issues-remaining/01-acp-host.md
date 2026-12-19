@@ -6,6 +6,8 @@
 
 **What to build:** fleetctl acp-host runs an ACP program on stdio inside a herdr terminal: initialize (protocol 1, fs and terminal off, loadSession required), session/new with the Berth as cwd or session/load with the recorded id, session/prompt for each typed line or inbox delivery, session/cancel on interrupt. It prints turns as text and reports OSC 7501 idle and working. ShipClass gains an optional acp entry (launch, env, home, flavour). It records ship.session with the ACP session id. Tested with a fake ACP program in every flavour (normal, empty turn, cumulative text, gateway).
 
+**Priority:** urgent
+
 **Blocked by:** None (can start immediately)
 
 **Status:** ready-for-agent

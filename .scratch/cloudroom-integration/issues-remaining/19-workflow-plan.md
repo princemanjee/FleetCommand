@@ -6,7 +6,9 @@
 
 **What to build:** Per D3, each agent() call becomes a Task (or Target) in a standing Workflows Ship, dispatched with its Ship Class and model; its result is the done report plus a JSON result file checked against its schema. The ledger records workflow.run and workflow.call. budget() gives calls made, running, the cap and dollars against the run's shield. Commands: fleetctl workflow run <file> [--args <json>] [--budget <usd>], workflow resume|ls|show|stop. Only the owner, or the First Mate on his order, starts one. A loop may name a workflow as its template.
 
-**Blocked by:** 18 (Workflow script runner in a deterministic sandbox), 05 (Token counter with a counter-reset guard, and usage.tokens records), 12 (The ask tool: every agent program can ask the owner a question with options)
+**Priority:** high
+
+**Blocked by:** 18 (Workflow script runner in a deterministic sandbox)
 
 **Status:** ready-for-agent
 

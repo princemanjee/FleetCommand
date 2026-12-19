@@ -6,6 +6,8 @@
 
 **What to build:** Plan detail's token fields read usage.tokens first (detail_sources ledger:usage.tokens), transcripts only when a Task has none. The Spend page's Claude and Codex log usage block becomes Tokens by Task for every program, beside OmniRoute dollars, with a flag where they disagree by more than token_drift_percent (default 10). The dashboard's per-day tokens panel is fed by the records. fleetctl usage --task <id>. HISTORY_CACHE_VERSION rises so the 7-day cache rebuilds.
 
+**Priority:** low
+
 **Blocked by:** 05 (Token counter with a counter-reset guard, and usage.tokens records)
 
 **Status:** ready-for-agent

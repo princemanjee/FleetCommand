@@ -6,6 +6,8 @@
 
 **What to build:** FleetView's Changes tab loads auto files at once, on-demand files on a click, names too-large and binary files, and adds a file tree and file view of the Berth.
 
+**Priority:** low
+
 **Blocked by:** 21 (fleetctl git and fs JSON helpers, and tiered diffs)
 
 **Status:** ready-for-agent

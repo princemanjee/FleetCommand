@@ -6,6 +6,8 @@
 
 **What to build:** fleetctl term serve runs a WebSocket server on localhost with a per-session token. Frames are a kind byte, a 4-byte length and data: OUTPUT, EXIT, HELLO (offset, folder, shell) and PING to the viewer; INPUT, RESIZE and PING from it. Up to 1 MiB of output is replayed on reconnect. herdr-core keeps the terminal (read, send, keys). fleetctl term open <task> [--shell] makes a shell in the Berth with keep: true and a fleet.role=shell label. A look-only mode never resizes. Other Sectors through the same SSH forward as previews.
 
+**Priority:** low
+
 **Blocked by:** None (can start immediately)
 
 **Status:** ready-for-agent

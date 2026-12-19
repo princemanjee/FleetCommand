@@ -6,6 +6,8 @@
 
 **What to build:** fleetctl git status|files|diff|show|log --task <id> [--file <path>] --json and fleetctl fs tree|read|stat --task <id> [--path <p>] --json, read-only, on any Sector through --fleet. berthDiff becomes a caller of the git module and gives each file a loadMode: auto (500 changed lines or fewer), on_demand, too_large (over 20,000) or binary; patches inline only when there are 10 files or fewer. truncated is still set for older viewers.
 
+**Priority:** low
+
 **Blocked by:** None (can start immediately)
 
 **Status:** ready-for-agent

@@ -6,6 +6,8 @@
 
 **What to build:** ACP classes get a resume entry that reopens the recorded session with session/load; the recovery preflight learns each flavour's session store (ready, empty, missing, unavailable); sleep and teleport accept ACP classes whose preflight is ready. Teleport copies the program's session store where it is a file, and refuses where the program keeps sessions on a server (OpenClaw gateway, Agent Zero).
 
+**Priority:** urgent
+
 **Blocked by:** 01 (ACP host: drive an ACP agent program from a herdr terminal)
 
 **Status:** ready-for-agent

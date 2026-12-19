@@ -250,7 +250,35 @@ Each overlap below says what moves, what is kept, what is retired, and how old r
   | 29 | Autocommit and repo sync | P22.SS3 | P22.SS3.SH1.T1 autocommit (26), T2 repo sync (27) |
 
   Nine Targets were blocked until their decision was answered. They were released once D2 to D7 came in. Only P20.SS1.SH1.T4.TG1 and TG2 stay blocked: the real-program proofs wait on the owner installing and signing in to each ACP program he wants (D1). Nothing is bought.
-- **Blocking work first, and dependencies across Planets:** the ACP host (P20, first Task) comes before the ACP permission prompts (P21); the token counter (P20) comes before fork (which marks a copied conversation) and workflows (whose budget reads it); the ask tool (P21) comes before workflows. Tasks with no blockers can start at once.
+- **Owner's priorities (19 Dec 02:14 CST, 1 = first)**, set on every Task:
+
+  | Owner's rank | Features | Plan priority |
+  | --- | --- | --- |
+  | 1 | #6 more agent programs; #31 built-in skills | urgent |
+  | 2 | #14 workflows; #29 autocommit and repo sync | high |
+  | 3 | #12 fork and rewind; #17 questions and prompts | normal |
+  | not given | #10 token counts; #16 board; #24 terminals; #25 reported status | low |
+  | 10 | #23 code views | low, dispatched last |
+
+  Blocking work takes the priority of the work that waits on it. So the token counter (P20.SS2.SH1.T1, from #10) is normal, because fork (#12, rank 3) needs it to mark a copied conversation. The rest of #10 stays low.
+
+- **Dispatch order:**
+  1. P20.SS1 (ACP host, then resume and the seven entries, then proofs) and P20.SS4 (built-in skills).
+  2. P21.SS4 (workflows) and P22.SS3 (autocommit, then repo sync).
+  3. P20.SS2.SH1.T1 (token counter), then P21.SS3 (fork, then rewind) and P21.SS1 (ask tool, then prompts, which also needs the ACP host).
+  4. The unranked: the rest of P20.SS2, then P20.SS3, P21.SS2 and P22.SS2.
+  5. Last: P22.SS1 (code views).
+
+  Tasks with no blockers can start at once within the caps.
+
+- **Dependencies changed for the priorities:** workflows (rank 2) first waited on the token counter (#10) and the ask tool (#17, rank 3). Neither is needed:
+  - A workflow's budget counts calls and shield dollars, not tokens.
+  - Its agents are ordinary plan Tasks, which can already ask through `fleetctl report needs-decision`, and get the ask tool once #17 lands.
+
+  So P21.SS4.SH1.T2 now waits only on the sandbox (P21.SS4.SH1.T1). The remaining links across features are true:
+  - the ACP prompts wait on the ACP host;
+  - fork waits on the token counter;
+  - ACP token counts wait on ACP resume and the counter.
 - **Machines, Ship Classes and models** are named on every work item, by the same rule as part 1: Mac first, then the PC (at most 5 workers), then the ROG; Opus or Gemini Carbon for design and hard parts, Sonnet or Gemini Neon for ordinary features with clear tests, Haiku or Gemini Hydrogen for mechanical work and docs; never more than 10 Claude Code and 5 Antigravity agents at once.
 - **Generated, not hand-written:** `tickets-remaining.json` in this folder is the source:
 

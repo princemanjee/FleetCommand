@@ -6,6 +6,8 @@
 
 **What to build:** fleetctl serves an MCP tool ask_owner (up to 4 questions, each with 2 to 4 options, a recommendation and a multi flag; own words always allowed). Dispatch adds it to each Ship Class's MCP configuration through the mcpServer field. A call makes the same ship.report needs-decision and hold as fleetctl report needs-decision, waits for the answer or a timeout, and returns the chosen options and words as the tool result; on timeout it tells the agent to go on with its recommendation and say so. Answers are routed by D9 of 18 Dec (First Mate for routine, the owner for taste, money and irreversible steps).
 
+**Priority:** normal
+
 **Blocked by:** None (can start immediately)
 
 **Status:** ready-for-agent
