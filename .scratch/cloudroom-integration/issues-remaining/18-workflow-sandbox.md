@@ -18,7 +18,7 @@
 - [x] A rerun after a stop replays the finished calls and runs only the rest
 - [x] Date, Math.random and eval are not available to a script
 - [x] A failed call becomes null in parallel and pipeline
-- [ ] `bun run check` passes
+- [x] `bun run check` passes (19 Dec 2026 on the PC: 4414 pass, 60 skip, 0 fail)
 
 ## QuickJS package (work item TG1)
 
