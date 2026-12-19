@@ -6,6 +6,8 @@
 
 **What to build:** fleetctl fork <task> [--at <message>] [--fresh] makes, per D2, a new Ad hoc Task with its own Berth from the source's last pushed commit, and starts the source's program with the conversation copied up to the message: Claude Code through its resume, fork-session and new session id options, stopping at the chosen message; Codex through its own fork. Each option is checked against the program's current version first. ACP programs are refused with a reason. The ledger records ship.fork { from, to, at, session } and ship.session for the new Task; the token counter's first reading only sets the base.
 
+**Priority:** normal
+
 **Blocked by:** 05 (Token counter with a counter-reset guard, and usage.tokens records)
 
 **Status:** ready-for-agent

@@ -6,6 +6,8 @@
 
 **What to build:** fleetctl report (and the ACP host) call herdr's pane report-agent command when the installed herdr has it: working to working; needs-decision, blocked and paused to blocked; done and failed to idle; the line as the message. Teardown releases the pane. Without the command nothing is sent and nothing fails. fleetctl agent ls gains a REPORT column (last ship.report state and age) beside STATE (OSC 7501).
 
+**Priority:** low
+
 **Blocked by:** None (can start immediately)
 
 **Status:** ready-for-agent

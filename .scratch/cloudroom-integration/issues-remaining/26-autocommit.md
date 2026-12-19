@@ -6,6 +6,8 @@
 
 **What to build:** After a Commander has been idle with uncommitted work for autocommit_after_minutes (default 30), the watcher commits it as 'WIP: <task> autocommit' through the Berth's commit hook and pushes the Task branch. The ledger records berth.autocommit { task, files, sha }; pushes now record berth.push. Never on main, never in a public repo, never while the agent is working. If the commit fails, today's nudge is sent instead.
 
+**Priority:** high
+
 **Blocked by:** None (can start immediately)
 
 **Status:** ready-for-agent

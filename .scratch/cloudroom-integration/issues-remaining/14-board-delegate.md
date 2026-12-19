@@ -6,6 +6,8 @@
 
 **What to build:** fleetctl task delegate <id> [--agent <card>] [--class <c>] [--model <m>] assigns, dispatches and adds a system note 'Dispatched to <agent>'. The Plans page board's card gains a Delegate button (agent card, Ship Class, model) and an agent chip with live state from the terminal and the last report.
 
+**Priority:** low
+
 **Blocked by:** None (can start immediately)
 
 **Status:** ready-for-agent

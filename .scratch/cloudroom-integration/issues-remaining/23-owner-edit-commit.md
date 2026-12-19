@@ -6,6 +6,8 @@
 
 **What to build:** Per D5, fleetctl fs write and fleetctl git commit --task <id>, allowed only from the owner's FleetView session, refused on main and on public repos, through the Berth's commit hook (no co-author, no trailers where set). The ledger records git.owner_commit. The file view gets Edit and Commit.
 
+**Priority:** low
+
 **Blocked by:** 22 (Changes tab: tiered loading, file tree and file view)
 
 **Status:** ready-for-agent

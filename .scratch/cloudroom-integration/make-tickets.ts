@@ -25,6 +25,7 @@ type Task = {
   accept: string[];
   tryIt?: string[];
   migration?: string[];
+  priority?: string; // overrides the feature's, e.g. blocking work that inherits what waits on it
   items: Item[];
 };
 type Sprint = { title: string; tasks: Task[] };
@@ -135,6 +136,7 @@ for (const { epic, feature: f, sprint: s, task: t } of placed) {
     ...(ids[t.key] ? [`**Plan Task:** ${ids[t.key]}`, ""] : []),
     `**What to build:** ${t.what}`,
     "",
+    ...(t.priority ?? f.priority ? [`**Priority:** ${t.priority ?? f.priority}`, ""] : []),
     `**Blocked by:** ${blockedBy}`,
     "",
     "**Status:** ready-for-agent",
@@ -199,7 +201,16 @@ function add(key: string, argv: string[]): string {
     if (sync) {
       const title = valueOf(argv, "--title");
       const desc = valueOf(argv, "--desc");
-      fleetctl(["plan", "set", existing, ...(title ? ["--title", title] : []), ...(desc ? ["--desc", desc] : [])]);
+      const priority = valueOf(argv, "--priority");
+      const after = valueOf(argv, "--after");
+      const isTask = valueOf(argv, "--level") === "task";
+      fleetctl([
+        "plan", "set", existing,
+        ...(title ? ["--title", title] : []),
+        ...(desc ? ["--desc", desc] : []),
+        ...(priority ? ["--priority", priority] : []),
+        ...(isTask && after ? ["--after", after] : []),
+      ]);
     }
     return existing;
   }
@@ -242,7 +253,7 @@ for (const e of tickets.epics) {
         ].join(" ");
         const task = add(t.key, [
           "--level", "task", "--parent", sprint, "--title", t.title, "--desc", desc,
-          "--priority", f.priority, "--machine", sectors[t.machine] as string,
+          "--priority", t.priority ?? f.priority, "--machine", sectors[t.machine] as string,
           ...(after ? ["--after", after] : []),
         ]);
         t.items.forEach((it, ii) => {

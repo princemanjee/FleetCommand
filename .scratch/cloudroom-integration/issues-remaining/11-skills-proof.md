@@ -6,6 +6,8 @@
 
 **What to build:** The plan detail and Task panel show the Task's skills and where each came from (built-in or the owner's library). Proof: a dispatch naming a built-in on the Mac, the PC and the ROG.
 
+**Priority:** urgent
+
 **Blocked by:** 10 (Write the chosen built-in skills and ship them with fleetctl)
 
 **Status:** ready-for-agent

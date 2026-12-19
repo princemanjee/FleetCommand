@@ -6,6 +6,8 @@
 
 **What to build:** [[repo_sync]] entries in the ops settings (repo, branch). The watcher commits a listed repo's changes on a sync branch and lands it through the land queue and merge guard, never pushing straight to main, never force-pushing. fleetctl reposync add|ls|rm|run. The ledger records reposync.run.
 
+**Priority:** high
+
 **Blocked by:** 26 (Autocommit: the watcher commits an idle agent's leftover work on its Task branch)
 
 **Status:** ready-for-agent

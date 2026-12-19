@@ -6,6 +6,8 @@
 
 **What to build:** The Plans page shows a workflow run's phases and calls under its Ship; the Spend page can group by workflow.
 
+**Priority:** high
+
 **Blocked by:** 19 (Workflows run their agent calls as plan entries)
 
 **Status:** ready-for-agent

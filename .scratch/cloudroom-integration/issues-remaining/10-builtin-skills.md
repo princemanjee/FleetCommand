@@ -6,6 +6,8 @@
 
 **What to build:** The skills chosen in D7 written fresh for FleetCommand under skills/<name>/SKILL.md (recommended: decisions, adr-verbatim, risky-changes, create-loop for fleetctl loop, setup-help, file-tree, self-archive as report done plus sleep). No cloudroom names. skillsLibraryDirs searches the built-in folder last, so the owner's library wins. fleetctl install copies them with the binary. fleetctl lint skills passes.
 
+**Priority:** urgent
+
 **Blocked by:** None (can start immediately)
 
 **Status:** ready-for-agent

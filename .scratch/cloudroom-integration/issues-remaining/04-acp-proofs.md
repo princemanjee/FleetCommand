@@ -6,6 +6,8 @@
 
 **What to build:** For each program the owner chose and installed (D1), a real dispatch, an inbox message, an interrupt, a resume and a sleep and wake on the Mac first, then the PC and ROG where it runs. Results recorded as acceptance evidence. Nothing is bought.
 
+**Priority:** urgent
+
 **Blocked by:** 02 (Resume, sleep and teleport for ACP programs through session/load), 03 (Ship Class entries for Hermes, Droid, Kimi, Devin, OpenClaw, Agent Zero and Cursor)
 
 **Status:** ready-for-agent
