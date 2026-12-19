@@ -127,8 +127,9 @@ const claudeDir = (berth: string) =>
 
 let n = 0;
 /**
- * A commissioned repo with an origin and Task T1 dispatched: a commit at 09:30 (before ALPHA's
- * reply), a commit at 10:30 (after it), both pushed, and uncommitted work.
+ * A commissioned repo with an origin and Task T1 dispatched: commits at 09:30 and 10:30 (before
+ * and after ALPHA's 10:00 reply, both before BETA at 10:59) and at 11:30 (after BETA), all pushed,
+ * and uncommitted work. A Berth rewind to ALPHA's reply goes to the 10:30 commit.
  */
 async function rewindableRepo(
   o: { cls?: string; berthIsRepo?: boolean } = {},
@@ -161,15 +162,17 @@ async function rewindableRepo(
   await addItem(repo, { level: "sprint", id: "S1", parent: "F1", title: "S" });
   await addItem(repo, { level: "task", id: TASK, parent: "S1", title: "Task" });
   const { berth } = getBerth(repo, TASK, { ship: "S1" });
+  commitAt(berth.path, "2026-12-19T09:30:00Z", "work.txt", "early\n");
+  // Made while the agent finished the turn ALPHA's reply is in (before BETA came at 10:59).
   const before = commitAt(
     berth.path,
-    "2026-12-19T09:30:00Z",
+    "2026-12-19T10:30:00Z",
     "work.txt",
     "before\n",
   );
   const after = commitAt(
     berth.path,
-    "2026-12-19T10:30:00Z",
+    "2026-12-19T11:30:00Z",
     "work.txt",
     "after\n",
   );

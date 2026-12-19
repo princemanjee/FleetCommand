@@ -22,8 +22,9 @@ import {
 export const REWIND_USAGE = `Usage: fleetctl rewind <task> --to <message> [--berth] [--repo DIR] [--json]
   Restarts <task>'s agent on its conversation cut at <message> (a reply's id in Claude Code's
   session, its msg_ id, or a time: the last reply at or before it), so it forgets what came after.
-  --berth: also save the Berth on fleet/backup/<task>-<time>, then reset it to the commit it was at
-  when the message was written; only on the Task branch, never main. ACP programs cannot be rewound.`;
+  --berth: also save the Berth on fleet/backup/<task>-<time>, then reset it to its last commit
+  before the next message the agent got; only on the Task branch, never main. ACP programs cannot
+  be rewound.`;
 
 export interface RewindCommandOptions {
   out: (line: string) => void;
