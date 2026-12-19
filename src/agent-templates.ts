@@ -1,0 +1,520 @@
+// Agent templates (task P23.SS1.SH1.T1; spec .scratch/agent-templates/spec.md, sections 4 and 6).
+// One TOML file holds the six section-13 fields of one kind of agent. The built-in library is
+// embedded in fleetctl (src/agent-templates-embedded.ts, made by scripts/embed-agent-templates.ts
+// from agents/templates/*.toml); a repo adds or overrides templates in <repo>/.fleet/agents/<slug>.toml.
+// Standard library plus ./toml.ts; paths go through ./paths.ts.
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { EMBEDDED_AGENT_TEMPLATES } from "./agent-templates-embedded.ts";
+import { flagString, parseArgs } from "./args.ts";
+import { joinPath, type Platform } from "./paths.ts";
+import { resolveTemplateSkills, type SkillsLibraryOptions } from "./skills.ts";
+import { parseToml, type TomlTable } from "./toml.ts";
+
+export const TEMPLATE_RANKS = [
+  "first-mate",
+  "captain",
+  "commander",
+  "lieutenant",
+] as const;
+export type TemplateRank = (typeof TEMPLATE_RANKS)[number];
+
+/** Efforts a template may name; `xhigh` and `max` are for the First Mate only. */
+export const TEMPLATE_EFFORTS = ["low", "medium", "high"] as const;
+export const FIRST_MATE_EFFORTS = ["xhigh", "max"] as const;
+
+/** The effort words each Ship Class's program takes (spec section 3). Gemini and Pi take none. */
+export const CLASS_EFFORTS: Readonly<Record<string, readonly string[] | null>> =
+  {
+    "claude-code": ["low", "medium", "high", "xhigh", "max"],
+    perplexity: ["low", "medium", "high", "xhigh", "max"],
+    antigravity: ["none", "low", "medium", "high", "xhigh", "max"],
+    codex: ["low", "medium", "high", "xhigh"],
+    opencode: ["low", "medium", "high", "xhigh", "max"],
+    // These two say "not supported" when dispatched; any template effort is accepted for them.
+    gemini: null,
+    pi: null,
+  };
+
+/** The models each Ship Class has: a pattern per class. */
+export const CLASS_MODELS: Readonly<Record<string, RegExp>> = {
+  "claude-code": /^(sonnet|opus|haiku|fable|claude-[a-z0-9.-]+)$/,
+  perplexity: /^(sonnet|opus|haiku|fable|claude-[a-z0-9.-]+)$/,
+  antigravity: /^(Gemini [A-Z][a-z]+|gemini-[a-z0-9.-]+)$/,
+  codex: /^gpt-[a-z0-9.-]+$/,
+  opencode: /^[a-z0-9][a-z0-9._-]*\/[A-Za-z0-9._/-]+$/,
+  gemini: /^gemini-[a-z0-9.-]+$/,
+  pi: /^[a-z0-9][a-z0-9._-]*\/[A-Za-z0-9._/-]+$/,
+};
+
+/** MCP servers FleetCommand knows how to give a launch. */
+export const KNOWN_MCP_SERVERS: readonly string[] = [
+  "context7",
+  "chrome-devtools",
+  "claude-in-chrome",
+  "supabase",
+  "rea",
+];
+
+/** Tools that change files or run arbitrary commands: refused on a `read_only` template. */
+export const WRITE_TOOLS: readonly string[] = [
+  "Edit",
+  "Write",
+  "MultiEdit",
+  "NotebookEdit",
+  "Bash",
+];
+
+export const TEMPLATE_MACHINES: readonly string[] = ["pc", "mac", "rog"];
+
+export const REPO_TEMPLATES_DIR = ".fleet/agents";
+
+export class TemplateError extends Error {}
+
+export interface AgentTemplate {
+  slug: string;
+  title: string;
+  rank: TemplateRank;
+  role: string;
+  class: string;
+  model: string;
+  effort: string;
+  skills: string[];
+  machines: string[];
+  tools: { allow: string[]; mcp: string[]; read_only: boolean };
+  done: { checked_by: string; steps: string };
+  brief: { lines: string[] };
+}
+
+export interface LoadedTemplate {
+  slug: string;
+  /** `built-in`, or `repo` for a file in the repo's `.fleet/agents/`. */
+  source: "built-in" | "repo";
+  /** The file for a repo copy; `agents/templates/<slug>.toml` for a built-in one. */
+  path: string;
+  /** The text of the file. */
+  text: string;
+  /** True when this repo copy replaces a built-in template with the same slug. */
+  overrides: boolean;
+  /** Set when the file is not valid TOML. */
+  parseError?: string;
+  table?: TomlTable;
+}
+
+/** The built-in templates, from the embedded copy. */
+export function builtinTemplates(): LoadedTemplate[] {
+  return EMBEDDED_AGENT_TEMPLATES.map(([slug, text]) =>
+    loaded(slug, "built-in", `agents/templates/${slug}.toml`, text, false),
+  );
+}
+
+function loaded(
+  slug: string,
+  source: "built-in" | "repo",
+  path: string,
+  text: string,
+  overrides: boolean,
+): LoadedTemplate {
+  const t: LoadedTemplate = { slug, source, path, text, overrides };
+  try {
+    t.table = parseToml(text);
+  } catch (e) {
+    t.parseError = e instanceof Error ? e.message : String(e);
+  }
+  return t;
+}
+
+/**
+ * The templates in force for a repo: the built-in ones, each replaced by the repo's own file of
+ * the same slug, plus the repo's extra templates. Sorted by slug.
+ */
+export function loadTemplates(
+  opts: {
+    repoRoot?: string;
+    builtin?: readonly LoadedTemplate[];
+    platform?: Platform;
+    home?: string;
+  } = {},
+): LoadedTemplate[] {
+  const platform = opts.platform ?? (process.platform as Platform);
+  const p = { platform, home: opts.home ?? homedir() };
+  const bySlug = new Map<string, LoadedTemplate>();
+  for (const t of opts.builtin ?? builtinTemplates()) bySlug.set(t.slug, t);
+  if (opts.repoRoot !== undefined) {
+    const dir = joinPath(p, opts.repoRoot, ...REPO_TEMPLATES_DIR.split("/"));
+    if (existsSync(dir)) {
+      for (const name of readdirSync(dir).sort()) {
+        if (!name.endsWith(".toml")) continue;
+        const slug = name.slice(0, -".toml".length);
+        const file = joinPath(p, dir, name);
+        bySlug.set(
+          slug,
+          loaded(
+            slug,
+            "repo",
+            file,
+            readFileSync(file, "utf8"),
+            bySlug.has(slug),
+          ),
+        );
+      }
+    }
+  }
+  return [...bySlug.values()].sort((a, b) => a.slug.localeCompare(b.slug));
+}
+
+const SLUG = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+
+function isTable(v: unknown): v is TomlTable {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function strList(v: unknown): string[] | undefined {
+  return Array.isArray(v) && v.every((x) => typeof x === "string")
+    ? (v as string[])
+    : undefined;
+}
+
+/** Whether a tool-list entry is a write tool: `Edit`, or `Bash` with no pattern. A pattern like `Bash(bun test:*)` is not. */
+function writeToolOf(entry: string): string | undefined {
+  const name = entry.split("(")[0]?.trim() ?? entry;
+  if (!WRITE_TOOLS.includes(name)) return undefined;
+  if (name === "Bash" && entry.includes("(")) return undefined;
+  return name;
+}
+
+/**
+ * Every problem with a template's fields (spec sections 4 and 6), without touching the disk:
+ * a missing field is named by its path (`effort`, `tools.allow`), a bad value by what it is.
+ * The skills are checked on disk by `checkTemplate`.
+ */
+export function validateTemplateTable(
+  table: TomlTable,
+  slugOfFile: string,
+): string[] {
+  const out: string[] = [];
+  const str = (key: string): string | undefined => {
+    const v = table[key];
+    if (v === undefined) {
+      out.push(`missing field: ${key}`);
+      return undefined;
+    }
+    if (typeof v !== "string" || v.trim() === "") {
+      out.push(`field ${key} must be a non-empty string`);
+      return undefined;
+    }
+    return v;
+  };
+  const slug = str("slug");
+  if (slug !== undefined) {
+    if (!SLUG.test(slug))
+      out.push(`slug "${slug}" must be lower-case words joined by -`);
+    else if (slug !== slugOfFile)
+      out.push(`slug "${slug}" does not match its file name "${slugOfFile}"`);
+  }
+  const rank = str("rank");
+  if (
+    rank !== undefined &&
+    !(TEMPLATE_RANKS as readonly string[]).includes(rank)
+  )
+    out.push(`rank "${rank}" must be one of ${TEMPLATE_RANKS.join(", ")}`);
+  str("role");
+  if (table.title !== undefined && typeof table.title !== "string")
+    out.push("field title must be a string");
+  const cls = str("class");
+  const knownClass = cls !== undefined && cls in CLASS_MODELS;
+  if (cls !== undefined && !knownClass)
+    out.push(
+      `class "${cls}" is not a Ship Class (${Object.keys(CLASS_MODELS).join(", ")})`,
+    );
+  const model = str("model");
+  if (knownClass && model !== undefined) {
+    const pattern = CLASS_MODELS[cls] as RegExp;
+    if (!pattern.test(model))
+      out.push(`model "${model}" is not a model of class ${cls}`);
+  }
+  const effort = str("effort");
+  if (effort !== undefined) {
+    const firstMate = rank === "first-mate";
+    const allowed: readonly string[] = firstMate
+      ? [...TEMPLATE_EFFORTS, ...FIRST_MATE_EFFORTS]
+      : TEMPLATE_EFFORTS;
+    if (!allowed.includes(effort))
+      out.push(
+        `effort "${effort}" must be one of ${allowed.join(", ")}${firstMate ? "" : " (xhigh and max are for the first-mate rank only)"}`,
+      );
+    else if (knownClass) {
+      const takes = CLASS_EFFORTS[cls];
+      if (takes !== null && takes !== undefined && !takes.includes(effort))
+        out.push(`effort "${effort}" is not taken by class ${cls}`);
+    }
+  }
+  // skills: may be empty only for a lieutenant
+  if (table.skills === undefined) out.push("missing field: skills");
+  else {
+    const skills = strList(table.skills);
+    if (skills === undefined) out.push("field skills must be a list of names");
+    else if (skills.length === 0 && rank !== undefined && rank !== "lieutenant")
+      out.push(
+        "skills is empty: only a lieutenant template may have no skills",
+      );
+  }
+  if (table.machines !== undefined) {
+    const machines = strList(table.machines);
+    if (machines === undefined) out.push("field machines must be a list");
+    else
+      for (const m of machines)
+        if (!TEMPLATE_MACHINES.includes(m))
+          out.push(
+            `machine "${m}" must be one of ${TEMPLATE_MACHINES.join(", ")}`,
+          );
+  }
+  // [tools]
+  const tools = table.tools;
+  if (tools === undefined) {
+    out.push("missing field: tools.allow", "missing field: tools.mcp");
+  } else if (!isTable(tools)) out.push("field tools must be a table");
+  else {
+    const allow = tools.allow === undefined ? undefined : strList(tools.allow);
+    if (tools.allow === undefined) out.push("missing field: tools.allow");
+    else if (allow === undefined)
+      out.push("field tools.allow must be a list of tool names");
+    const mcp = tools.mcp === undefined ? undefined : strList(tools.mcp);
+    if (tools.mcp === undefined) out.push("missing field: tools.mcp");
+    else if (mcp === undefined)
+      out.push("field tools.mcp must be a list of server names");
+    else
+      for (const s of mcp)
+        if (!KNOWN_MCP_SERVERS.includes(s))
+          out.push(
+            `MCP server "${s}" is not one FleetCommand knows (${KNOWN_MCP_SERVERS.join(", ")})`,
+          );
+    if (tools.read_only !== undefined && typeof tools.read_only !== "boolean")
+      out.push("field tools.read_only must be true or false");
+    if (tools.read_only === true && allow !== undefined)
+      for (const entry of allow) {
+        const w = writeToolOf(entry);
+        if (w !== undefined)
+          out.push(
+            `read_only template has the write tool ${w} on its tool list (${entry})`,
+          );
+      }
+  }
+  // [done]
+  const done = table.done;
+  if (done === undefined) out.push("missing field: done.steps");
+  else if (!isTable(done)) out.push("field done must be a table");
+  else if (done.steps === undefined) out.push("missing field: done.steps");
+  else if (typeof done.steps !== "string" || done.steps.trim() === "")
+    out.push("field done.steps must be a non-empty string");
+  if (table.brief !== undefined) {
+    const b = table.brief;
+    if (
+      !isTable(b) ||
+      (b.lines !== undefined && strList(b.lines) === undefined)
+    )
+      out.push("field brief.lines must be a list of lines");
+  }
+  return out;
+}
+
+/** The skill names a (valid enough) template table names. */
+export function templateSkills(table: TomlTable): string[] {
+  return strList(table.skills) ?? [];
+}
+
+export interface TemplateProblem {
+  slug: string;
+  path: string;
+  message: string;
+}
+
+/**
+ * Check one template: its fields, then each skill it names on this machine (plain names in the
+ * skills library, `plugin:skill` names in the plugin cache and the synced plugin folder).
+ */
+export function checkTemplate(
+  t: LoadedTemplate,
+  opts: SkillsLibraryOptions = {},
+): TemplateProblem[] {
+  const at = (message: string): TemplateProblem => ({
+    slug: t.slug,
+    path: t.path,
+    message,
+  });
+  if (t.parseError !== undefined || t.table === undefined)
+    return [at(`not valid TOML: ${t.parseError ?? "unreadable"}`)];
+  const problems = validateTemplateTable(t.table, t.slug).map(at);
+  const names = templateSkills(t.table);
+  if (names.length > 0) {
+    const { missing } = resolveTemplateSkills(
+      names.map((name) => ({ name, sources: [`template ${t.slug}`] })),
+      opts,
+    );
+    for (const m of missing) problems.push(at(m.reason));
+  }
+  return problems;
+}
+
+/** The skill names every template in the list names, with the templates that name each. */
+export function allTemplateSkills(
+  templates: readonly LoadedTemplate[],
+): { name: string; sources: string[] }[] {
+  const by = new Map<string, string[]>();
+  for (const t of templates) {
+    if (t.table === undefined) continue;
+    for (const name of templateSkills(t.table)) {
+      const list = by.get(name) ?? [];
+      list.push(`template ${t.slug}`);
+      by.set(name, list);
+    }
+  }
+  return [...by].map(([name, sources]) => ({ name, sources }));
+}
+
+/** Parse a loaded template into its typed form; throws TemplateError when it does not check. */
+export function toAgentTemplate(t: LoadedTemplate): AgentTemplate {
+  if (t.table === undefined)
+    throw new TemplateError(`template ${t.slug}: not valid TOML`);
+  const bad = validateTemplateTable(t.table, t.slug);
+  if (bad.length > 0)
+    throw new TemplateError(`template ${t.slug}: ${bad.join("; ")}`);
+  const g = t.table;
+  const tools = g.tools as TomlTable;
+  const done = g.done as TomlTable;
+  return {
+    slug: g.slug as string,
+    title: typeof g.title === "string" ? g.title : (g.slug as string),
+    rank: g.rank as TemplateRank,
+    role: g.role as string,
+    class: g.class as string,
+    model: g.model as string,
+    effort: g.effort as string,
+    skills: strList(g.skills) ?? [],
+    machines: strList(g.machines) ?? [],
+    tools: {
+      allow: strList(tools.allow) ?? [],
+      mcp: strList(tools.mcp) ?? [],
+      read_only: tools.read_only === true,
+    },
+    done: {
+      checked_by: typeof done.checked_by === "string" ? done.checked_by : "",
+      steps: done.steps as string,
+    },
+    brief: {
+      lines: strList((g.brief as TomlTable | undefined)?.lines) ?? [],
+    },
+  };
+}
+
+export interface TemplateCommandOptions extends SkillsLibraryOptions {
+  out: (line: string) => void;
+  err: (line: string) => void;
+  cwd?: string;
+  /** Replaces the embedded library (tests). */
+  builtin?: readonly LoadedTemplate[];
+}
+
+export const TEMPLATE_USAGE = `Usage: fleetctl agent template list [--root <repo>]
+       fleetctl agent template show <slug> [--root <repo>]
+       fleetctl agent template check [slug] [--root <repo>] [--skills-dir <dir>]`;
+
+function column(rows: string[][]): string[] {
+  const widths = (rows[0] ?? []).map((_, i) =>
+    Math.max(...rows.map((r) => (r[i] ?? "").length)),
+  );
+  return rows.map((r) =>
+    r
+      .map((c, i) => (i === r.length - 1 ? c : c.padEnd(widths[i] as number)))
+      .join("  "),
+  );
+}
+
+function summary(t: LoadedTemplate): string[] {
+  const g = t.table ?? {};
+  const s = (k: string): string =>
+    typeof g[k] === "string" ? (g[k] as string) : "-";
+  const copy =
+    t.source === "repo"
+      ? t.overrides
+        ? `repo copy (overrides built-in) ${t.path}`
+        : `repo copy ${t.path}`
+      : "built-in";
+  return [t.slug, s("rank"), s("class"), s("model"), s("effort"), copy];
+}
+
+/** Run `fleetctl agent template list|show|check`; returns the exit code. */
+export function runTemplateCommand(
+  args: string[],
+  o: TemplateCommandOptions,
+): number {
+  const parsed = parseArgs(args, ["root", "skills-dir"], []);
+  if (parsed.error !== undefined) {
+    o.err(`fleetctl agent template: ${parsed.error}`);
+    o.err(TEMPLATE_USAGE);
+    return 1;
+  }
+  const [verb, slug, ...extra] = parsed.positional;
+  if (
+    (verb !== "list" && verb !== "show" && verb !== "check") ||
+    extra.length > 0 ||
+    (verb === "list" && slug !== undefined) ||
+    (verb === "show" && slug === undefined)
+  ) {
+    o.err(TEMPLATE_USAGE);
+    return 1;
+  }
+  const repoRoot = flagString(parsed.flags, "root") ?? o.cwd ?? process.cwd();
+  const skillsDir = flagString(parsed.flags, "skills-dir");
+  const all = loadTemplates({
+    repoRoot,
+    builtin: o.builtin,
+    platform: o.platform,
+    home: o.home,
+  });
+  if (verb === "list") {
+    if (all.length === 0) {
+      o.out("no agent templates");
+      return 0;
+    }
+    for (const line of column([
+      ["SLUG", "RANK", "HARNESS", "MODEL", "EFFORT", "COPY"],
+      ...all.map(summary),
+    ]))
+      o.out(line);
+    return 0;
+  }
+  const picked = slug === undefined ? all : all.filter((t) => t.slug === slug);
+  if (slug !== undefined && picked.length === 0) {
+    o.err(
+      `fleetctl agent template: no template named ${slug} (known: ${all.map((t) => t.slug).join(", ") || "none"})`,
+    );
+    return 1;
+  }
+  if (verb === "show") {
+    const t = picked[0] as LoadedTemplate;
+    o.out(
+      `# ${t.slug}: ${t.source === "repo" ? `repo copy${t.overrides ? " (overrides the built-in one)" : ""}` : "built-in"}, ${t.path}`,
+    );
+    for (const line of t.text.replace(/\r\n/g, "\n").trimEnd().split("\n"))
+      o.out(line);
+    return 0;
+  }
+  let bad = 0;
+  for (const t of picked) {
+    const problems = checkTemplate(t, {
+      ...(skillsDir === undefined ? {} : { skillsDir }),
+      platform: o.platform,
+      home: o.home,
+      fleetHome: o.fleetHome,
+      env: o.env,
+    });
+    for (const x of problems)
+      o.err(
+        `fleetctl agent template check: template ${x.slug} (${x.path}): ${x.message}`,
+      );
+    if (problems.length > 0) bad++;
+    else o.out(`template ok: ${t.slug} (${t.source})`);
+  }
+  return bad > 0 ? 1 : 0;
+}
