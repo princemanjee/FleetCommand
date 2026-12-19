@@ -6,13 +6,38 @@
 // copy's chat file (lib.js readChatFile) itself, then the whole conversation as before.
 //
 // Written under the mod's own folder (`<app home>/mods/fleet-view/.gen/chat-last/<slug>.json`): mods write only there.
-import { appHome, readTextFile } from "herdr";
+import { appHome, readTextFile, shared, setShared } from "herdr";
 import * as fs from "./safefs.js";
 
 /** The lines kept per project: the chat lists 300 at most (chat.js SHOW). */
 export const SAVED_MAX = 400;
 /** The saved file stays under this many characters: under the app's 1 MiB read even at 3 bytes a character. */
 export const SAVED_BYTES = 320 * 1024;
+/** The shared-store copy: the newest lines of the main chat only, at most this many and about this many characters. */
+export const SHARED_KEY = "mp.chatLast";
+export const SHARED_MAX = 100;
+const SHARED_CHARS = 48 * 1024;
+
+// The main chat's lines (chat.js mainLine: the owner's and the main voices'), newest SHARED_MAX, about SHARED_CHARS.
+function tailFor(list, voices) {
+  const v = new Set(voices);
+  const main = list.filter((e) => e.from === "ty" || v.has(e.from) || e.answers != null).slice(-SHARED_MAX);
+  let size = 0;
+  let from = main.length;
+  while (from > 0 && size + JSON.stringify(main[from - 1]).length <= SHARED_CHARS) size += JSON.stringify(main[--from]).length;
+  return main.slice(from);
+}
+
+/** The shared-store copy for `slug`, or null: the same shape as readSavedChat's. Read at once, no file read. */
+export function sharedSaved(slug) {
+  try {
+    const s = shared(SHARED_KEY);
+    if (!s || s.slug !== slug || !Array.isArray(s.events) || !s.events.length || typeof s.at !== "string") return null;
+    return { at: s.at, slug, path: typeof s.path === "string" ? s.path : null, fleet: s.fleet ?? null, voices: Array.isArray(s.voices) ? s.voices : [], events: s.events };
+  } catch {
+    return null;
+  }
+}
 const CHAT_TYPES = new Set(["message", "task", "approval"]);
 
 const genDir = () => `${String(appHome()).replace(/\\/g, "/")}/mods/fleet-view/.gen/chat-last`;
@@ -45,6 +70,11 @@ export async function saveChat(slug, { path = null, fleet = null, voices = [], e
     if (body.length < SAVED_BYTES) break;
   }
   if (body.length >= SAVED_BYTES) return false;
+  // The newest lines also go in the window's shared store, which the app reads from disk before the first frame: a
+  // restarted chat draws them in its first frame (a file read at start waits behind every other read of the window).
+  try {
+    setShared(SHARED_KEY, { slug, at: now.toISOString(), path, fleet, voices: [...voices], events: tailFor(list, voices) });
+  } catch {}
   try {
     await fs.mkdir(genDir(), { recursive: true }).catch(() => {});
     await fs.writeFile(savedFile(slug), body);

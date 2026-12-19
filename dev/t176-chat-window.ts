@@ -192,13 +192,17 @@ try {
   );
   for (let n = 1; n <= runs; n++) {
     // The window opens on the project, as the owner's does after a restart.
-    writeFileSync(
-      join(appHome, "shared.json"),
-      JSON.stringify({
-        "frame.welcomed": "finished",
-        "mp.project": "FleetCommand",
-      }),
-    );
+    // The first start opens on the project in FleetView's layout; later starts keep what the window saved (its shared
+    // store, as the owner's window keeps it across restarts).
+    if (n === 1)
+      writeFileSync(
+        join(appHome, "shared.json"),
+        JSON.stringify({
+          "frame.welcomed": "finished",
+          "mp.project": "FleetCommand",
+          layout: "fleet-view",
+        }),
+      );
     const before = firstLines().length;
     const load = cpuLoad();
     const t0 = Date.now();
@@ -242,15 +246,25 @@ try {
       kid = spawn(app, [], { env, stdio: "ignore", detached: true });
       kid.unref();
     }
-    for (let i = 0; run(["status"]).status !== 0; i++) {
-      if (i > 240) throw new Error("no window");
-      await sleep(250);
+    let answering = false;
+    for (let i = 0; i < 480 && !answering; i++) {
+      answering = run(["status"]).status === 0;
+      if (!answering) await sleep(250);
     }
     const ready = Date.now();
-    run(["do", "layout.switch", "--name", "fleet-view"]);
+    if (!answering) {
+      const r = `start ${n}: CPU ${load}% · the window did not answer within 2 minutes`;
+      results.push(r);
+      say(r);
+      await stopWindow();
+      continue;
+    }
     let got: string | undefined;
     for (let i = 0; i < 120 && !got; i++) {
       got = firstLines().slice(before)[0];
+      // The layout is restored from shared.json; a window that started elsewhere is switched (every 5 s).
+      if (!got && i % 20 === 0)
+        run(["do", "layout.switch", "--name", "fleet-view"]);
       if (!got) await sleep(250);
     }
     const seen = Date.now();

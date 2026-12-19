@@ -211,6 +211,57 @@ describe("T176: the chat reads its own small file, never the whole ledger", () =
     await lib.listSpacedockGroups();
   });
 
+  it("the shared store keeps the main chat's newest lines, read with no file read; a restarted chat starts with them", async () => {
+    const lines = [
+      {
+        type: "message",
+        from: "ty",
+        to: "all",
+        text: "mine",
+        id: "a",
+        ts: "1",
+      },
+      {
+        type: "message",
+        from: "cmd-x",
+        to: "first-mate",
+        text: "cmd",
+        id: "b",
+        ts: "2",
+      },
+      {
+        type: "message",
+        from: "first-mate",
+        to: "ty",
+        text: "fm",
+        id: "c",
+        ts: "3",
+      },
+    ];
+    expect(
+      await saved.saveChat("shared-test", {
+        path: repo,
+        fleet: "local",
+        voices: new Set(["first-mate"]),
+        events: lines,
+      }),
+    ).toBe(true);
+    const s = saved.sharedSaved("shared-test");
+    expect(texts(s.events)).toEqual(["mine", "fm"]); // a Commander's line is in its box, not the main chat
+    expect(s.path).toBe(repo);
+    expect(saved.sharedSaved("another-project")).toBeNull();
+    // A chat opened on it: the list is there before any read, then the chat file replaces it.
+    sharedStore.set("mp.project", "shared-test");
+    const c = freshChat();
+    c.showSaved(s, "shared-test");
+    expect(typeof c.asOf).toBe("string");
+    expect(texts(c.visible())).toEqual(["mine", "fm"]);
+    await c.opening("shared-test", { notify: () => {} });
+    expect(c.asOf).toBeNull();
+    expect(texts(c.visible()).at(-1)).toBe("and a third.");
+    sharedStore.delete("mp.chatLast");
+  });
+
   it("the saved list round-trips, kept to the chat's own lines", async () => {
     const events = [
       ...(await lib.loadChatEvents(slug)),

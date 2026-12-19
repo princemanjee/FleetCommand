@@ -17,7 +17,7 @@ import {
   sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, chatKeptTag, withChatKept, unrecordedLocal, fleetctlFor,
   readChatFile, localSpacedockPath,
 } from "./lib.js";
-import { readSavedChat, saveChat, asOfText } from "./chatsaved.js";
+import { readSavedChat, saveChat, asOfText, sharedSaved } from "./chatsaved.js";
 import * as fs from "./safefs.js";
 import { loadConversation, forgetConversation, conversationOf } from "./conversation.js";
 import { routeSlug } from "./onechat.js";
@@ -229,6 +229,8 @@ export class Chat {
     this.otSeen = shared("mp.openTask")?.at;
     try { KC(this).fh = cx.focus_handle(); } catch {}
     traceChatStart();
+    // The last list saved in the shared store, in the first frame (task P10.SS1.SH1.T176).
+    { const slug = currentSlug(), saved = slug ? sharedSaved(slug) : null; if (saved) this.showSaved(saved, slug); }
     watchData(cx, (cx) => this.reload(cx), 3000, "chat", () => !chatHidden());
     cx.spawn(async () => this.ensureRoom());
   }
@@ -360,20 +362,27 @@ export class Chat {
 
   // Lines on screen for the open spacedock while its project is not loaded yet (the window just started).
   openingList() { return !this.project && Boolean(this.eventsSlug) && this.eventsSlug === currentSlug() && this.events.length > 0; }
-  // A list to draw before the project is known (task P10.SS1.SH1.T176): what this window saved last, marked "as of",
-  // then this machine's chat file read straight from the saved folder. Neither needs fleetctl.
+  // The saved list on screen at once, marked "as of" (task P10.SS1.SH1.T176, the live store's D10).
+  showSaved(saved, slug) {
+    this.events = saved.events;
+    this.eventsSlug = slug;
+    this.asOf = saved.at;
+    this.savedFrom = saved;
+    this.savedVoices = new Set(saved.voices);
+    this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
+  }
+  // A list to draw before the project is known (task P10.SS1.SH1.T176): what this window saved last, marked "as of"
+  // (the shared store's copy is drawn in init, the first frame; else the saved file), then this machine's chat file
+  // read straight from the saved folder. None of it needs fleetctl.
   async opening(slug, cx) {
-    if (!slug || this.events.length || this.openedFor === slug) return;
+    if (!slug || this.project || this.openedFor === slug) return;
+    if (this.events.length && !(this.asOf && this.eventsSlug === slug)) return;
     this.openedFor = slug;
-    const saved = await readSavedChat(slug);
-    if (currentSlug() !== slug || this.events.length) return;
-    if (saved?.events.length) {
-      this.events = saved.events;
-      this.eventsSlug = slug;
-      this.asOf = saved.at;
-      this.savedVoices = new Set(saved.voices);
-      this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
-      cx.notify();
+    let saved = this.events.length ? this.savedFrom : null;
+    if (!saved) {
+      saved = await readSavedChat(slug);
+      if (currentSlug() !== slug || this.events.length) return;
+      if (saved?.events.length) { this.showSaved(saved, slug); cx.notify(); }
     }
     // Nothing saved yet (the first start): the folder from the fleet home's list of spacedocks, read as a file.
     const path = saved ? (saved.fleet && saved.fleet !== "local" ? null : saved.path) : await localSpacedockPath(slug);
