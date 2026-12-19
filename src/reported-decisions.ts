@@ -186,6 +186,8 @@ async function pass(
       if (d.resolved !== undefined) continue; // closed before it was ever held: nothing to show
       const origin = plan.items.find((i) => i.id === d.task);
       if (origin?.level !== "task" || origin.status === "done") continue;
+      // Task P10.SS1.SH1.T143: a report on a decision's own id is not held again; the decision is the question.
+      if (origin.hold !== undefined) continue;
       const item = await holdTask(
         root,
         {
