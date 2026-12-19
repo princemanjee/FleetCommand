@@ -85,6 +85,8 @@ export interface ForkPoint {
   messageId: string | null;
   /** The first words of the message's text. */
   text: string;
+  /** When the line was written (ISO), when the line says. */
+  ts: string | null;
 }
 
 function textOf(content: unknown): string {
@@ -112,6 +114,7 @@ export function forkPoints(text: string): ForkPoint[] {
       type?: unknown;
       uuid?: unknown;
       isMeta?: unknown;
+      timestamp?: unknown;
       message?: { id?: unknown; content?: unknown };
     };
     try {
@@ -130,18 +133,48 @@ export function forkPoints(text: string): ForkPoint[] {
       role: l.type,
       messageId: typeof l.message?.id === "string" ? l.message.id : null,
       text: textOf(l.message?.content).replace(/\s+/g, " ").slice(0, 80),
+      ts: typeof l.timestamp === "string" ? l.timestamp : null,
     });
   }
   return out;
 }
 
+/** A time (`2026-12-19T10:04:05Z`, with or without seconds, fraction or zone): what FleetView's Chat tab knows of a message. */
+export const AT_TIME =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/;
+
 /**
- * The line uuid a Claude Code fork stops at, for `at`: an assistant reply's line uuid or its API
- * message id (`msg_...`, the last line of that reply). Claude Code stops only at a reply, so a
- * user message is refused with the reply before it named.
+ * The conversation as it stood at a time: the uuid of the last reply line with text written at or
+ * before it. A reply line that only calls a tool is never chosen, so a cut there never ends on a
+ * tool call left without its answer.
+ */
+export function pointAtTime(points: readonly ForkPoint[], at: string): string {
+  const when = Date.parse(at);
+  if (Number.isNaN(when))
+    throw new ForkError("no_message", `${at} is not a time`);
+  let hit: ForkPoint | undefined;
+  for (const p of points) {
+    if (p.role !== "assistant" || p.text === "" || p.ts === null) continue;
+    const t = Date.parse(p.ts);
+    if (!Number.isNaN(t) && t <= when) hit = p;
+  }
+  if (hit === undefined)
+    throw new ForkError(
+      "no_message",
+      `the conversation has no reply at or before ${at}`,
+    );
+  return hit.uuid;
+}
+
+/**
+ * The line uuid a Claude Code fork stops at, for `at`: an assistant reply's line uuid, its API
+ * message id (`msg_...`, the last line of that reply), or a time (the last reply with text written
+ * at or before it, see `pointAtTime`). Claude Code stops only at a reply, so a user message named
+ * by its uuid is refused with the reply before it named.
  */
 export function resolveForkPoint(text: string, at: string): string {
   const points = forkPoints(text);
+  if (AT_TIME.test(at)) return pointAtTime(points, at);
   const byId = points.filter((p) => p.messageId === at);
   if (byId.length > 0) return (byId[byId.length - 1] as ForkPoint).uuid;
   const i = points.findIndex((p) => p.uuid === at);

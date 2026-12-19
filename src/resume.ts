@@ -192,6 +192,8 @@ export interface ResumeInput {
   by?: string;
   /** The first message when resumed into its own conversation; default `resumeMessage`. */
   message?: (task: string, uncertain: readonly number[]) => string;
+  /** Resumed into its own conversation with no first message: the owner speaks first (a rewind, src/rewind.ts). */
+  quiet?: boolean;
   readyTimeoutMs?: number;
 }
 
@@ -445,14 +447,17 @@ export async function resumeTask(
   let message = "";
 
   if (preflight.status === "ready" && preflight.id !== null) {
-    message = (input.message ?? resumeMessage)(task, uncertain);
+    message =
+      input.quiet === true
+        ? ""
+        : (input.message ?? resumeMessage)(task, uncertain);
     try {
       launched = await launch(
         client,
         cls,
         {
           ...base,
-          message,
+          ...(input.quiet === true ? {} : { message }),
           extraArgs: [
             ...resumeLaunchArgs(cls, preflight.id),
             ...(runModel === undefined ? [] : [cls.modelFlag, runModel]),
