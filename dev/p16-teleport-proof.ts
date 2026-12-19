@@ -11,7 +11,9 @@
 // private session, so `hc exec --on <machine>` runs with that machine's throwaway fleet home.
 // The source's private core has the target added the same way, so the teleport's own calls to
 // the target (`fleetctl teleport check|arrive`, `fleetctl sector push`) land in the target's
-// private core too. The installed fleetctl runs on every machine: the build the owner uses.
+// private core too. fleetctl is this checkout's build, compiled at the start (Windows x64 and,
+// when the Mac takes part, macOS arm64), copied into each machine's temporary folder and put
+// first on its private core's PATH; the installed fleetctl on each machine is not touched.
 //
 // The repository is a throwaway one with a throwaway bare origin in the target's temporary folder;
 // the source reaches it over ssh (on a Windows target, through cmd: `git upload-pack <path> & rem`
@@ -25,9 +27,9 @@
 // Everything it started is torn down, every private core stopped and every temporary folder
 // removed, pass or fail. Prints one line per step and `RESULT PASS` or `RESULT FAIL`.
 import { spawn as spawnChild, spawnSync } from "node:child_process";
-import { existsSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { agentState, findShipClass } from "../src/adapters.ts";
 import type { Terminal } from "../src/herdr/types.ts";
 import { SAMPLE_PLAN, SHIP, TASK } from "./dev-gate.ts";
@@ -359,90 +361,113 @@ const removeSessionFiles = (m: Name, id: string | null): string => {
   return `exit ${r.code}: ${r.out.replace(/\s+/g, " ").slice(0, 300)}`;
 };
 
-// Launch questions the installed fleetctl 0.10.3 does not answer yet; task P16.SS1.SH1.T4 adds
-// both, not merged when this ran. Claude Code 2.1.353 asks "Trust this folder?" / "Trust this
-// repository?" with "No, exit" first (answer: down, enter); Codex 0.172 offers an update menu
-// (answer: esc, which skips it). While dispatch or teleport runs, this answers them in this
-// run's terminals only (their folder holds the run's private session name) and says so.
-const PROMPTS: { cls: string; text: RegExp; keys: string[][] }[] = [
-  {
-    cls: "claude-code",
-    text: /Trust this (folder|repository)\?[\s\S]*No, exit/,
-    keys: [["down"], ["enter"]],
-  },
-  { cls: "codex", text: /Skip until next version/, keys: [["esc"]] },
-];
-function watchPrompts(where: Name[]): () => Promise<void> {
-  let going = true;
-  const loop = (async (): Promise<void> => {
-    while (going) {
-      await new Promise((r) => setTimeout(r, 3000));
-      for (const m of where) {
-        const ls = on(m, ["hc", "ls", "--json"]);
-        let terms: { address: string; cwd?: string }[] = [];
-        try {
-          terms = (JSON.parse(ls.out) as { terminals: typeof terms }).terminals;
-        } catch {
-          continue;
-        }
-        for (const t of terms.filter((x) => (x.cwd ?? "").includes(session))) {
-          const a = addr(m, t.address);
-          const text = screen(a).split(/\r?\n/).slice(-40).join("\n");
-          for (const p of PROMPTS.filter((x) => x.cls === cls?.name))
-            if (p.text.test(text)) {
-              say(
-                `  answered a launch question in ${a} (${p.text.source.slice(0, 30)}) with ${p.keys.flat().join(", ")}`,
-              );
-              for (const k of p.keys) {
-                hc(["keys", a, ...k]);
-                await new Promise((r) => setTimeout(r, 600));
-              }
-            }
-        }
-      }
-    }
-  })();
-  return async () => {
-    going = false;
-    await loop;
-  };
-}
-
 let ok = false;
 const coresUp: Name[] = [];
 let sourceTerm = "";
 let targetTerm = "";
-let sourceBerth = "";
-let targetBerth = "";
 let nativeId: string | null = null;
 say(
   `p16 teleport proof: ${from} -> ${to}, class ${cls.name}, model ${model}, private session ${session}`,
 );
 say(`code word ${word}`);
 try {
-  // 1. Private cores, each with a throwaway fleet home.
+  // 1. This branch's fleetctl, compiled into the run's folder and put first on each private
+  //    core's PATH (so the teleport's own calls on the target run it too); then the private
+  //    cores, each with a throwaway fleet home.
+  mkdirSync(fleetHome("pc"), { recursive: true });
+  coresUp.push("pc");
+  const bin = at("pc", "bin");
+  const label = `${spawn("git", ["rev-parse", "--short", "HEAD"]).out} proof`;
+  const builds: [Name | "win", string, string][] = [
+    ["win", "bun-windows-x64", join(bin, "fleetctl.exe")],
+    ...(machines.includes("mac")
+      ? [
+          ["mac", "bun-darwin-arm64", join(bin, "mac", "fleetctl")] as [
+            Name,
+            string,
+            string,
+          ],
+        ]
+      : []),
+  ];
+  for (const [, target, file] of builds) {
+    mkdirSync(dirname(file), { recursive: true });
+    must(
+      spawn(
+        process.execPath,
+        [
+          "build",
+          "--compile",
+          `--target=${target}`,
+          "--define",
+          `FLEET_BUILD=${JSON.stringify(label)}`,
+          "src/cli.ts",
+          "--outfile",
+          file,
+        ],
+        { cwd: join(import.meta.dir, ".."), timeout: 300 },
+      ),
+      `compile fleetctl for ${target}`,
+    );
+  }
+  pcEnv.PATH = `${bin};${pcEnv.PATH ?? ""}`;
+  say(
+    `compiled this branch's fleetctl (${label}) for ${builds.map((b) => b[1]).join(", ")}`,
+  );
   for (const m of machines) {
     if (m === "pc") {
-      must(spawn("cmd", ["/c", "mkdir", fleetHome("pc")]), "mkdir on pc");
       must(hc(["server", "start"]), "hc server start on pc");
     } else if (MACHINES[m].os === "posix") {
+      coresUp.push(m);
+      const rbin = at(m, "bin");
+      must(ssh(m, `mkdir -p ${fleetHome(m)} ${rbin}`), `mkdir on ${m}`);
+      must(
+        spawn(
+          "scp",
+          [
+            "-q",
+            "-o",
+            "BatchMode=yes",
+            join(bin, "mac", "fleetctl"),
+            `${MACHINES[m].reach}:${rbin}/fleetctl`,
+          ],
+          { timeout: 180 },
+        ),
+        `copy fleetctl to ${m}`,
+      );
       must(
         ssh(
           m,
-          `export PATH="$HOME/.local/bin:$HOME/.bun/bin:/usr/local/bin:/opt/homebrew/bin:$PATH" HC_SESSION=${session} FLEET_HOME=${fleetHome(m)}; unset HC_SOCKET HC_TERMINAL_SOCKET HC_TERMINAL_ID HC_SCOPE; mkdir -p ${fleetHome(m)} && hc server start`,
+          `chmod +x ${rbin}/fleetctl && codesign --force -s - ${rbin}/fleetctl 2>/dev/null; export PATH="${rbin}:$HOME/.local/bin:$HOME/.bun/bin:/usr/local/bin:/opt/homebrew/bin:$PATH" HC_SESSION=${session} FLEET_HOME=${fleetHome(m)}; unset HC_SOCKET HC_TERMINAL_SOCKET HC_TERMINAL_ID HC_SCOPE; hc server start`,
         ),
         `start the private core on ${m}`,
       );
     } else {
+      coresUp.push(m);
+      const rbin = at(m, "bin");
+      must(ssh(m, `mkdir "${fleetHome(m)}" "${rbin}"`), `mkdir on ${m}`);
+      must(
+        spawn(
+          "scp",
+          [
+            "-q",
+            "-o",
+            "BatchMode=yes",
+            join(bin, "fleetctl.exe"),
+            `${MACHINES[m].reach}:/${rbin.replaceAll("\\", "/")}/fleetctl.exe`,
+          ],
+          { timeout: 180 },
+        ),
+        `copy fleetctl to ${m}`,
+      );
       must(
         ssh(
           m,
-          `mkdir "${fleetHome(m)}" && set "HC_SESSION=${session}" && set "FLEET_HOME=${fleetHome(m)}" && hc server start`,
+          `set "PATH=${rbin};%PATH%" && set "HC_SESSION=${session}" && set "FLEET_HOME=${fleetHome(m)}" && hc server start`,
         ),
         `start the private core on ${m}`,
       );
     }
-    coresUp.push(m);
     say(`private core ${session} up on ${m}; fleet home ${fleetHome(m)}`);
   }
   for (const m of machines)
@@ -579,7 +604,6 @@ try {
   );
 
   // 3. A real Commander on the source, first turn done.
-  const stopWatch = watchPrompts([from]);
   const dispatched = await onAsync(
     from,
     [
@@ -597,7 +621,6 @@ try {
     ],
     { cwd: dock(from), timeout: 300 },
   );
-  await stopWatch();
   const d = JSON.parse(
     must(dispatched, `fleetctl dispatch on ${from}`)
       .out.split(/\r?\n/)
@@ -605,7 +628,6 @@ try {
       .join("\n"),
   ) as { address: string; berth?: { path?: string }; warnings?: string[] };
   sourceTerm = addr(from, d.address);
-  sourceBerth = d.berth?.path ?? "";
   nativeId = sessionId();
   say(
     `${from} ledger: ${ledgerLines(from, "ship.session").at(-1) ?? "no ship.session"}`,
@@ -620,13 +642,11 @@ try {
   );
 
   // 4. Teleport.
-  const stopWatch2 = watchPrompts([from, to]);
   const t = await onAsync(
     from,
     ["fleetctl", "teleport", TASK, "--to", to, "--repo", dock(from), "--json"],
     { cwd: dock(from), timeout: 600 },
   );
-  await stopWatch2();
   if (t.err !== "") say(`teleport said on stderr:\n${tail(t.err, 12)}`);
   must(t, `fleetctl teleport on ${from}`);
   const r = JSON.parse(t.out) as {
@@ -645,7 +665,6 @@ try {
       `the target did not resume the conversation (how ${r.how})`,
     );
   targetTerm = addr(to, String(r.terminal).replace(/^.*\//, ""));
-  targetBerth = r.berth ?? "";
   for (const l of teleportLines(from)) say(`${from} ledger: ${l}`);
   for (const l of teleportLines(to)) say(`${to} ledger: ${l}`);
 
@@ -728,15 +747,20 @@ try {
   if (coresUp.includes("pc")) {
     hc(["server", "stop"]);
     await new Promise((r) => setTimeout(r, 2000));
-    spawn("cmd", ["/c", "rmdir", "/s", "/q", root("pc")]);
-    spawn("cmd", [
-      "/c",
-      "rmdir",
-      "/s",
-      "/q",
-      `${process.env.LOCALAPPDATA}\\herdr-core\\${session}`,
-    ]);
-    say("private core on pc stopped, its folders removed");
+    const left: string[] = [];
+    for (const dir of [
+      root("pc"),
+      join(process.env.LOCALAPPDATA ?? "", "herdr-core", session),
+    ]) {
+      try {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+      } catch {
+        left.push(dir);
+      }
+    }
+    say(
+      `private core on pc stopped, its folders removed${left.length > 0 ? `, except ${left.join(", ")}` : ""}`,
+    );
   }
   say(`RESULT ${ok ? "PASS" : "FAIL"}`);
 }
