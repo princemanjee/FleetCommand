@@ -1,8 +1,10 @@
 #!/usr/bin/env bun
 import { homedir } from "node:os";
 import { dirname } from "node:path";
+import { runAcpHost } from "./acp-host.ts";
 import { runAdmiralCommand } from "./admiral-cli.ts";
 import { runAgentCommand } from "./agent-cli.ts";
+import { runTemplateCommand } from "./agent-templates.ts";
 import { runLintCommand } from "./agents-lint.ts";
 import { runApprovalCommand } from "./approvals.ts";
 import { runAssimilationCommand } from "./assimilation-cli.ts";
@@ -569,6 +571,8 @@ export function main(
     return runProjectCommand(args.slice(1), { out, err });
   if (args[0] === "source")
     return runSourceCommand(args.slice(1), { out, err });
+  if (args[0] === "agent" && args[1] === "template")
+    return runTemplateCommand(args.slice(2), { out, err });
   if (
     args[0] === "agent" &&
     ["join", "set", "list", "rm", "remove", "lead", "card"].includes(
@@ -769,6 +773,8 @@ export function main(
   if (args[0] === "agent") return runAgentCommand(args.slice(1), { out, err });
   if (args[0] === "dispatch")
     return runDispatchCommand(args.slice(1), { out, err, home: homedir() });
+  // An ACP agent program in this terminal (task P20.SS1.SH1.T1); dispatch starts it.
+  if (args[0] === "acp-host") return runAcpHost(args.slice(1), undefined, err);
   if (args[0] === "lint")
     return args[1] === "skills"
       ? runSkillsLint(args.slice(2), { out, err })

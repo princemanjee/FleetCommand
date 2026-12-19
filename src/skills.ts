@@ -5,12 +5,14 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
+import { dirname, join as hostJoin } from "node:path";
 import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
 import {
   isReservedWindowsName,
@@ -83,7 +85,37 @@ export function parseSkillNames(
   return out;
 }
 
+/** Environment variable that names the built-in skills folder in place of the one that ships with fleetctl. */
+export const BUILTIN_SKILLS_DIR_ENV = "FLEET_BUILTIN_SKILLS_DIR";
+
+/**
+ * The built-in skills folder shipped with fleetctl: the repo's `skills/` when running from the
+ * source tree, else a `skills/` folder beside the compiled binary. Undefined where there is none.
+ */
+export function builtinSkillsDir(
+  o: {
+    env?: Record<string, string | undefined>;
+    srcDir?: string;
+    execPath?: string;
+  } = {},
+): string | undefined {
+  const env = o.env ?? process.env;
+  const named = env[BUILTIN_SKILLS_DIR_ENV];
+  if (named !== undefined && named.trim() !== "") {
+    return isDir(named.trim()) ? named.trim() : undefined;
+  }
+  const srcDir = o.srcDir ?? import.meta.dir;
+  if (srcDir.includes("src")) {
+    const fromSource = hostJoin(dirname(srcDir), "skills");
+    if (isDir(fromSource)) return fromSource;
+  }
+  const beside = hostJoin(dirname(o.execPath ?? process.execPath), "skills");
+  return isDir(beside) ? beside : undefined;
+}
+
 export interface SkillsLibraryOptions {
+  /** The built-in skills folder, searched last; `null` leaves it out; default: the one shipped with fleetctl. */
+  builtinDir?: string | null;
   /** Explicit skills library folder(s); overrides env, fleet setting and defaults. */
   skillsDir?: string | string[];
   platform?: Platform;
@@ -98,6 +130,8 @@ export interface SkillsLibraryOptions {
  * 2. `FLEET_SKILLS_DIR` environment variable (delimited by `;` on Windows, `:` elsewhere).
  * 3. `skills_dir` in the fleet home's `settings.json`.
  * 4. Standard user skills folders: `~/.agents/skills`, `~/.claude/skills`, `<fleet home>/skills`.
+ * The built-in skills folder that ships with fleetctl is always searched last, so the owner's
+ * own copy of a skill wins over a built-in of the same name.
  */
 export function skillsLibraryDirs(o: SkillsLibraryOptions = {}): string[] {
   const platform = o.platform ?? (process.platform as Platform);
@@ -119,27 +153,34 @@ export function skillsLibraryDirs(o: SkillsLibraryOptions = {}): string[] {
     return out;
   };
 
+  const builtin: string[] = [];
+  if (o.builtinDir !== null) {
+    const b = o.builtinDir ?? builtinSkillsDir({ env });
+    if (b !== undefined) builtin.push(b);
+  }
+
   if (o.skillsDir !== undefined) {
     const list = Array.isArray(o.skillsDir) ? o.skillsDir : [o.skillsDir];
-    return dedupe(list);
+    return dedupe([...list, ...builtin]);
   }
 
   const fromEnv = env[SKILLS_DIR_ENV];
   if (fromEnv !== undefined && fromEnv.trim() !== "") {
     const sep = platform === "win32" ? ";" : ":";
-    return dedupe(fromEnv.split(sep));
+    return dedupe([...fromEnv.split(sep), ...builtin]);
   }
 
   const fleetHome = o.fleetHome ?? getFleetHome({ platform, home, env });
   const configured = readFleetSettings(fleetHome)?.skills_dir;
   if (configured !== undefined && configured.trim() !== "") {
-    return dedupe([configured]);
+    return dedupe([configured, ...builtin]);
   }
 
   return dedupe([
     joinPath(p, home, ".agents", "skills"),
     joinPath(p, home, ".claude", "skills"),
     joinPath(p, fleetHome, "skills"),
+    ...builtin,
   ]);
 }
 
@@ -283,6 +324,139 @@ export function resolveSkillsFromLibrary(
     }
   }
   return { found, missing, searched };
+}
+
+/** A plugin skill name: `plugin:skill`, each half a safe single-folder name. */
+export function parsePluginSkillName(
+  name: string,
+  platform: Platform = process.platform as Platform,
+): { plugin: string; skill: string } | undefined {
+  const i = name.indexOf(":");
+  if (i < 0 || name.indexOf(":", i + 1) >= 0) return undefined;
+  const plugin = name.slice(0, i);
+  const skill = name.slice(i + 1);
+  return isValidSkillName(plugin, platform) && isValidSkillName(skill, platform)
+    ? { plugin, skill }
+    : undefined;
+}
+
+/** How deep under a plugin's `skills/` folder a skill folder is looked for. */
+const PLUGIN_SKILL_DEPTH = 6;
+
+function findSkillFolder(
+  dir: string,
+  skill: string,
+  depth: number,
+  p: { platform: Platform; home: string },
+): string | undefined {
+  if (depth > PLUGIN_SKILL_DEPTH) return undefined;
+  let entries: import("node:fs").Dirent[];
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return undefined;
+  }
+  const subdirs = entries
+    .filter((e) => e.isDirectory())
+    .sort((a, b) => a.name.localeCompare(b.name));
+  for (const e of subdirs) {
+    if (e.name !== skill) continue;
+    const file = joinPath(p, dir, e.name, SKILL_DESCRIPTOR);
+    if (isFile(file)) return file;
+  }
+  for (const e of subdirs) {
+    const found = findSkillFolder(
+      joinPath(p, dir, e.name),
+      skill,
+      depth + 1,
+      p,
+    );
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+function subdirNames(dir: string): string[] {
+  try {
+    return readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.isDirectory())
+      .map((e) => e.name)
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Find a `plugin:skill` skill's SKILL.md at any depth under the plugin's `skills/` folder, in the
+ * plugin cache (`~/.claude/plugins/cache/<marketplace>/<plugin>/<version>/skills/`) or the synced
+ * plugin folder (`~/.claude/plugins/synced/<id>/<plugin>/skills/`; a plugin synced twice sits in
+ * `<plugin>~g2` and so on). Returns the file, or undefined when no plugin folder holds it.
+ */
+export function resolvePluginSkill(
+  name: string,
+  opts: { home?: string; platform?: Platform } = {},
+): { skillFile: string; searched: string[] } | undefined {
+  const platform = opts.platform ?? (process.platform as Platform);
+  const home = opts.home ?? homedir();
+  const p = { platform, home };
+  const parsed = parsePluginSkillName(name, platform);
+  if (parsed === undefined) return undefined;
+  const base = joinPath(p, home, ".claude", "plugins");
+  const roots: string[] = [];
+  const cache = joinPath(p, base, "cache");
+  for (const market of subdirNames(cache)) {
+    const pluginDir = joinPath(p, cache, market, parsed.plugin);
+    for (const version of subdirNames(pluginDir))
+      roots.push(joinPath(p, pluginDir, version, "skills"));
+  }
+  const synced = joinPath(p, base, "synced");
+  for (const id of subdirNames(synced))
+    for (const folder of subdirNames(joinPath(p, synced, id)))
+      if (folder === parsed.plugin || folder.startsWith(`${parsed.plugin}~`))
+        roots.push(joinPath(p, synced, id, folder, "skills"));
+  for (const root of roots) {
+    const file = findSkillFolder(root, parsed.skill, 0, p);
+    if (file !== undefined) return { skillFile: file, searched: roots };
+  }
+  return undefined;
+}
+
+/**
+ * Resolve skills named by an agent template. Like `resolveSkillsFromLibrary`, but a
+ * `plugin:skill` name is found in the plugin cache and the synced plugin folder.
+ */
+export function resolveTemplateSkills(
+  refs: readonly NamedSkillRef[],
+  opts: SkillsLibraryOptions = {},
+): { found: string[]; missing: MissingSkill[] } {
+  const platform = opts.platform ?? (process.platform as Platform);
+  const plain = refs.filter((r) => !r.name.includes(":"));
+  const lib = resolveSkillsFromLibrary(plain, opts);
+  const found = lib.found.map((f) => f.skillFile);
+  const missing = [...lib.missing];
+  for (const ref of refs) {
+    if (!ref.name.includes(":")) continue;
+    const who =
+      ref.sources.length > 0 ? ` (named by ${ref.sources.join(", ")})` : "";
+    if (parsePluginSkillName(ref.name, platform) === undefined) {
+      missing.push({
+        name: ref.name,
+        sources: ref.sources,
+        reason: `invalid plugin skill name "${ref.name}"${who}: use plugin:skill, each half letters, digits, "-", "_" and "."`,
+      });
+      continue;
+    }
+    const hit = resolvePluginSkill(ref.name, opts);
+    if (hit !== undefined) found.push(hit.skillFile);
+    else
+      missing.push({
+        name: ref.name,
+        sources: ref.sources,
+        reason: `skill "${ref.name}"${who} not found in the plugin cache or the synced plugin folder`,
+      });
+  }
+  return { found, missing };
 }
 
 /** One clear message describing every missing skill for dispatch refusal. */

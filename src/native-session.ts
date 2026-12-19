@@ -10,10 +10,17 @@
 
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { closeSync, openSync, readdirSync, readSync, statSync } from "node:fs";
+import {
+  closeSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  statSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { ShipClass } from "./adapters.ts";
+import type { SessionFind, ShipClass } from "./adapters.ts";
 
 export const SESSION_EVENT = "ship.session";
 
@@ -159,11 +166,37 @@ export function findOpencodeSession(o: FindOptions): string | null {
   }
 }
 
+/**
+ * Where the ACP host (src/acp-host.ts) writes the session its program made or loaded, inside
+ * the Berth (`/.fleet/` is ignored there): `{ class, session, at }`, `at` in epoch ms.
+ */
+export const ACP_SESSION_FILE = [".fleet", "acp-session.json"] as const;
+
+/** The ACP session the host in `cwd` wrote since the launch, else null. */
+export function findAcpSession(o: FindOptions): string | null {
+  try {
+    const raw = JSON.parse(
+      readFileSync(join(o.cwd, ...ACP_SESSION_FILE), "utf8"),
+    ) as { session?: unknown; at?: unknown };
+    if (typeof raw.session !== "string" || raw.session === "") return null;
+    if (typeof raw.at === "number" && raw.at < o.since) return null;
+    return raw.session;
+  } catch {
+    return null;
+  }
+}
+
+function findSession(find: SessionFind, o: FindOptions): string | null {
+  if (find === "codex-rollout") return findCodexRollout(o);
+  if (find === "acp-host") return findAcpSession(o);
+  return findOpencodeSession(o);
+}
+
 /** What dispatch does about the session before launch: the id to fix, or how to find it later. */
 export type SessionPlan =
   | { kind: "none"; say: string }
   | { kind: "fixed"; session: string; extraArgs: string[] }
-  | { kind: "find"; find: "codex-rollout" | "opencode-session" };
+  | { kind: "find"; find: SessionFind };
 
 export function planSession(
   cls: ShipClass,
@@ -188,7 +221,7 @@ export function planSession(
 
 /** Looks for the session until `waitMs` has passed; null when it never showed. */
 export async function waitForSession(
-  find: "codex-rollout" | "opencode-session",
+  find: SessionFind,
   o: FindOptions,
   opts: {
     waitMs?: number;
@@ -204,8 +237,7 @@ export async function waitForSession(
   const everyMs = opts.everyMs ?? 1000;
   const looks = Math.ceil((opts.waitMs ?? 15_000) / everyMs) + 1;
   for (let i = 0; i < looks; i++) {
-    const id =
-      find === "codex-rollout" ? findCodexRollout(o) : findOpencodeSession(o);
+    const id = findSession(find, o);
     if (id !== null) return id;
     if (now() >= end) return null;
     await sleep(everyMs);
