@@ -2,9 +2,17 @@
 // the plan store. `plan` works on every level; `task` is the same verbs on tasks only.
 
 import { readFileSync, writeFileSync } from "node:fs";
+import {
+  type BackfillRow,
+  backfillPlan,
+  suggestableTemplates,
+  suggestionLine,
+  suggestTemplate,
+  writeBackfillMarker,
+} from "./agent-suggest.ts";
 import { BerthError, listBerths } from "./berth.ts";
 import { LABEL_ROLE } from "./dispatch.ts";
-import { repoName, thisSector } from "./fleet-home.ts";
+import { listSpacedocks, repoName, thisSector } from "./fleet-home.ts";
 import { createHcClient } from "./herdr/client.ts";
 import { connectHc } from "./herdr/transport.ts";
 import { InboxError, sendInbox } from "./inbox.ts";
@@ -117,6 +125,11 @@ export interface PlanCommandOptions {
    * pullFromHome (src/plan-home.ts), off in tests. Tests pass a stand-in.
    */
   homePull?: (root: string) => Promise<HomePullResult>;
+  /**
+   * The repositories `plan backfill-agents` goes over when no --root is given (task P23.SS1.SH1.T7).
+   * Default: every registered spacedock on this machine that exists. Tests pass a stand-in.
+   */
+  spacedocks?: () => string[];
 }
 
 /** Plan verbs that never read the home's plan first: they sync, set the home, or start a plan. */
@@ -289,6 +302,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
   mine: ["task", "ledger", "transcripts"],
   "close-items": [],
   settle: [],
+  "backfill-agents": [],
 };
 const BOOL_FLAGS: Record<string, string[]> = {
   add: ["adhoc"],
@@ -305,6 +319,7 @@ const BOOL_FLAGS: Record<string, string[]> = {
   mine: ["json", "dry-run"],
   "close-items": ["json", "dry-run"],
   settle: ["json", "dry-run"],
+  "backfill-agents": ["json", "dry-run"],
 };
 
 export const PLAN_USAGE = [
@@ -334,6 +349,7 @@ export const PLAN_USAGE = [
   "       fleetctl plan close-items [--dry-run] [--json]   (one shot, safe to run again: every open work item under a done Task is set done; a Task set done closes its work items itself)",
   "       fleetctl plan conflicts [--json] [--all] [--clear <n,n,...|all>] [--acknowledge <n,n,...|all|joins>]   (what merging two machines' plans settled by rule, for the First Mate; --clear removes the ones dealt with; --acknowledge keeps them but hides them and leaves them out of the count, `joins` being every duplicate and renumbered one; --all lists the acknowledged too)",
   "       fleetctl plan settle [--dry-run] [--json]   (one shot, safe to run again: every Epic, Feature and Sprint is set to the status its Tasks give it; a plan write that changes a Task does the same for what is above it)",
+  "       fleetctl plan backfill-agents [--dry-run] [--json]   (one shot: every open Task of every plan on this machine, or of --root's only, gets an agent template, the suggestion from its title, description and skills where it names none; prints each choice; after it, dispatch refuses a Task with no template)",
   "       fleetctl plan merge-driver <base> <ours> <theirs>   (git runs it to merge two copies of .fleet-plan/plan.json)",
   "       every command also takes --root <path> (default: the current folder's repository)",
 ];
@@ -587,6 +603,108 @@ function requireTask(item: PlanItem, group: Group): void {
     );
 }
 
+/** Every registered spacedock on this machine whose folder exists. */
+function defaultSpacedocks(): string[] {
+  return listSpacedocks()
+    .filter((s) => s.exists)
+    .map((s) => s.path);
+}
+
+/**
+ * `fleetctl plan backfill-agents` (task P23.SS1.SH1.T7): every open Task of each plan gets an agent
+ * template, its own when it names one, otherwise the suggestion. Prints each choice. A real run
+ * records it beside each plan it covered, and from then on dispatch refuses a Task there with no
+ * template. A folder with no plan is skipped (an error only when named with --root).
+ */
+async function runBackfillAgents(
+  roots: readonly string[],
+  f: { dryRun: boolean; json: boolean; explicit: boolean },
+  so: { platform: Platform; home: string | undefined },
+  o: PlanCommandOptions,
+): Promise<number> {
+  const plans: {
+    root: string;
+    rows?: BackfillRow[];
+    skipped?: string;
+    error?: string;
+  }[] = [];
+  for (const root of roots) {
+    try {
+      const pulled = await (
+        o.homePull ?? ((r) => pullFromHome(r, { env: o.env ?? process.env }))
+      )(root);
+      if (pulled.state === "timed-out" || pulled.state === "failed")
+        o.err(`fleetctl plan: ${pulled.line}`);
+      const read = readPlan(root, so);
+      if (read === undefined) {
+        if (f.explicit) throw new PlanError("no plan in this repository yet");
+        plans.push({ root, skipped: "no plan" });
+        continue;
+      }
+      const templates = suggestableTemplates({ repoRoot: root, ...so });
+      // A dry run only reads: the plan write path shares the plan even when nothing changed.
+      if (f.dryRun) {
+        plans.push({ root, rows: backfillPlan(read, templates).rows });
+        continue;
+      }
+      const rows = await updatePlan(root, so, (cur) => {
+        if (cur === undefined)
+          throw new PlanError("no plan in this repository yet");
+        const r = backfillPlan(cur, templates);
+        return { plan: r.plan, result: r.rows };
+      });
+      writeBackfillMarker(
+        root,
+        {
+          at: new Date().toISOString(),
+          set: rows.filter((r) => r.state === "set").length,
+          kept: rows.filter((r) => r.state === "kept").length,
+        },
+        so,
+      );
+      plans.push({ root, rows });
+    } catch (e) {
+      plans.push({ root, error: (e as Error).message });
+    }
+  }
+  const failed = plans.some((p) => p.error !== undefined);
+  if (f.json) {
+    o.out(JSON.stringify({ dryRun: f.dryRun, plans }, null, 2));
+    return failed ? 1 : 0;
+  }
+  let set = 0;
+  let kept = 0;
+  for (const p of plans) {
+    if (p.error !== undefined) {
+      o.err(`fleetctl plan: ${p.root}: ${p.error}`);
+      continue;
+    }
+    if (p.skipped !== undefined) {
+      o.out(`${p.root}: skipped (${p.skipped})`);
+      continue;
+    }
+    const rows = p.rows ?? [];
+    o.out(`${p.root}: ${rows.length} open Task${rows.length === 1 ? "" : "s"}`);
+    for (const l of pad(
+      rows.map((r) => [
+        `  ${r.id}`,
+        r.slug,
+        r.state === "kept"
+          ? "(already set)"
+          : `(${f.dryRun ? "would set" : "set"}${r.words.length ? `; matched ${r.words.join(", ")}` : "; nothing matched"})`,
+        r.title,
+      ]),
+    ))
+      o.out(l);
+    set += rows.filter((r) => r.state === "set").length;
+    kept += rows.filter((r) => r.state === "kept").length;
+  }
+  o.out(
+    `${f.dryRun ? "would set" : "set"} ${set} Task${set === 1 ? "" : "s"}, ${kept} already named a template${f.dryRun ? "; nothing changed (dry run)" : "; dispatch now refuses a Task with no template in these plans"}`,
+  );
+  return failed ? 1 : 0;
+}
+
 /** Run one `plan` or `task` command; returns the exit code. */
 export async function runPlanCommand(
   group: Group,
@@ -616,6 +734,7 @@ export async function runPlanCommand(
               "mine",
               "close-items",
               "settle",
+              "backfill-agents",
             ].includes(v),
         );
   if (verb === undefined || !allowed.includes(verb)) {
@@ -655,6 +774,25 @@ export async function runPlanCommand(
     const platform = o.platform ?? (process.platform as Platform);
     const pathOpts = { platform, home: o.home };
     const cwd = o.cwd ?? ".";
+    // Every plan on this machine, so it needs no repository folder (task P23.SS1.SH1.T7).
+    if (verb === "backfill-agents") {
+      expectPositional(p, verb, 0);
+      const rootArg = str(p, "root");
+      const roots =
+        rootArg !== undefined
+          ? [findRepoRoot(rootArg, pathOpts)]
+          : (o.spacedocks ?? defaultSpacedocks)();
+      return await runBackfillAgents(
+        roots,
+        {
+          dryRun: p.flags.get("dry-run") === true,
+          json: p.flags.get("json") === true,
+          explicit: rootArg !== undefined,
+        },
+        { platform, home: o.home },
+        o,
+      );
+    }
     // A REA task with no project (no --root, no --parent) goes into the standing REA project,
     // made on first use, wherever the command runs.
     const reaHome =
@@ -1044,6 +1182,17 @@ export async function runPlanCommand(
           if (level === undefined) throw new PlanError("add needs --level");
         }
         const rea = reaInput(p, group);
+        // A Task with no --agent gets the suggested template recorded (task P23.SS1.SH1.T7); the
+        // First Mate confirms or changes it with plan set --agent.
+        const named = agentOf(p);
+        const suggestion =
+          level === "task" && !adhoc && named === undefined
+            ? suggestTemplate(suggestableTemplates({ repoRoot: root, ...so }), {
+                title,
+                desc: str(p, "desc"),
+                skills: skillsOf(p),
+              })
+            : undefined;
         const item = await addItem(
           root,
           {
@@ -1059,7 +1208,7 @@ export async function runPlanCommand(
             priority: pick(p, "priority", PRIORITIES),
             assignee: assigneeOf(p),
             skills: skillsOf(p),
-            agent: agentOf(p),
+            agent: named ?? suggestion?.slug,
             machine: machineOf(p),
           },
           // `task add` needs no plan or sprint made first: the plan is made if there is none,
@@ -1074,6 +1223,9 @@ export async function runPlanCommand(
               }
             : { ...so, strictId: true },
         );
+        // The id stays the last line: FleetView reads it from there.
+        if (suggestion !== undefined)
+          o.out(suggestionLine(suggestion, item.id));
         o.out(`added ${item.id}`);
         return 0;
       }

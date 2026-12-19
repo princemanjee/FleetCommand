@@ -1,0 +1,85 @@
+# What FleetView pages cost to draw today
+
+Task P10.SS1.SH1.T166, measured 19 Dec 2026 on fleetctl 0.10.3, with the fleet as it was: 10 fleets (the Mac, the PC, the ROG and seven Linux test containers on the Mac), 46 spacedocks.
+
+## How it was measured
+
+- **Mac:** `bun scripts/measure-screens.ts --json` (this branch). It draws each page with the FleetView code the window runs (the screen check's headless host, `src/screen-check-render.ts`), from live data, fleet choice "All". Each page twice:
+  - **cold**: the store and the 4 s read cache emptied first, as when the window opens on that page or after any change made from the window (every write drops every kept answer, `forgetReads` in `mods/fleet-view/lib.js`);
+  - **warm**: drawn again at once, the store holding what was just read, as when he clicks back within the 30 s refresh pace.
+  Every program the page starts is timed and counted. Raw: `measurements/mac-pages.json`.
+- **PC and ROG:** `fleetctl exec --on <machine> --timeout 600 -- fleetctl screen check --here --pages <page> --choices all --json`, one new program per page, so each page is drawn cold, on that machine, by its installed fleetctl and FleetView. The screen check keeps each read for the whole run, so these are cold draws only. The PC ran first, then the ROG, one page at a time, while the Mac measured nothing. Summary: `measurements/remote-pages.json`.
+- "draw" is the time until the page stopped changing. A page that draws first with what it has can settle before the slowest read ends; the slowest read is listed beside it.
+
+## Mac (Apple silicon, the hub machine)
+
+| Page | Cold draw | fleetctl calls | of them to another machine | Bytes read | Slowest read | Warm draw |
+| --- | ---: | ---: | ---: | ---: | --- | ---: |
+| Decisions | 33.8 s | 12 | 9 | 15.5 MB | `screen fleet --snapshots` 33.7 s, 15.3 MB | 22 ms (8 calls) |
+| Dashboard | 49.7 s | 83 | 72 | 18.8 MB | `screen fleet --snapshots` 33.7 s | 8 ms |
+| Tasks | 32.5 s | 15 | 0 | 20.0 MB | `screen fleet --snapshots` 31.3 s | 1.6 s (13 calls, 4.5 MB) |
+| Machines | 6.0 s | 19 | 17 | 0.3 MB | `screen fleet` 23.5 s | 3 ms |
+| Map | 43.6 s | 13 | 9 | 15.5 MB | `screen fleet --snapshots` 34.3 s | 3 ms |
+| Spacedocks | 36.0 s | 12 | 9 | 15.8 MB | `screen fleet --snapshots` 33.8 s | 3 ms |
+| Ship's Log | 3.0 s | 11 | 9 | 4.0 MB | `screen fleet` 23.2 s | 19 ms |
+| Topology | 5.2 s | 12 | 9 | 4.0 MB | `screen fleet` 24.2 s | 1 ms |
+| Bugs | 2.7 s | 11 | 9 | 0.3 MB | `screen fleet` 24.9 s | 1 ms |
+| Assimilations | 2.7 s | 14 | 11 | 0.3 MB | `screen fleet` 25.0 s | 0 ms (7 calls) |
+| Spend | 8.2 s | 31 | 27 | 0.3 MB | `screen fleet` 24.2 s | 2 ms |
+
+The fleet-wide reads behind every page, timed alone on the Mac:
+
+| Read | Time | Size | Reaches |
+| --- | ---: | ---: | --- |
+| `fleetctl screen fleet --json` | 24.4 s | 0.23 MB | 10 fleets: a version check each, then `spacedock ls`, `agent list`, `bearings`, `agent asleep` each (about 50 cross-machine programs) |
+| `fleetctl screen fleet --json --snapshots` | 32.6 s | 15.3 MB | the same plus a snapshot of each of the 46 spacedocks |
+| the same `screen fleet --json`, run on the ROG | 35.6 s | | |
+
+## PC and ROG
+
+Each page drawn by a new program on that machine (fleetctl 0.10.3, build 4f303fe). Two numbers per page:
+
+- **open to drawn**: from the program starting to the page settled, which is what opening the window on that page costs. It includes the first fleet-wide read the fleet selector makes (about 34 s on both machines).
+- **page**: the page alone, after that first read; what it still has to fetch for itself (the spacedock snapshots, its own per-machine reads).
+
+| Page | PC open to drawn | PC page | ROG open to drawn | ROG page |
+| --- | ---: | ---: | ---: | ---: |
+| Decisions | 80.5 s | 47.8 s | 86.3 s | 52.6 s |
+| Dashboard | 55.7 s | 21.5 s | 100.6 s | 66.2 s |
+| Tasks | 84.0 s | 49.9 s | 85.3 s | 50.8 s |
+| Machines | 47.4 s | 13.2 s | 47.5 s | 13.4 s |
+| Map | 91.3 s | 57.7 s | 93.8 s | 59.9 s |
+| Spacedocks | 79.8 s | 45.3 s | 89.3 s | 55.9 s |
+| Ship's Log | 38.7 s | 4.5 s | 37.9 s | 4.7 s |
+| Topology | 42.6 s | 7.9 s | 41.5 s | 8.3 s |
+| Bugs | 39.1 s | 4.3 s | 38.9 s | 4.4 s |
+| Assimilations | 38.7 s | 4.1 s | 38.5 s | 4.3 s |
+| Spend | 46.1 s | 12.5 s | 48.1 s | 13.4 s |
+
+No page reported a problem. Summary: `measurements/remote-pages.json`; wall times of each remote run (including the `fleetctl exec` hop from the Mac): `measurements/remote-walls.txt`. The raw screen check answers held page text and folder paths and are not kept in the repository.
+
+**On the PC and the ROG, opening the window on Decisions, Tasks, Map or Spacedocks takes 80 to 94 s; the Dashboard on the ROG takes 101 s.** The Mac is faster only because seven of the ten fleets are containers on the Mac itself.
+
+## Ledgers and plans (largest on each machine)
+
+| Machine | Spacedock | `.fleet/ledger/events.jsonl` | `.fleet/ledger/plan.json` |
+| --- | --- | ---: | ---: |
+| PC | FleetCommand | **2.93 MB** | 2.96 MB |
+| PC | GambitFighters | 0.07 MB | 1.70 MB |
+| PC | PRMLLMLibrary | 0.19 MB | 0.11 MB |
+| PC | mempalace | 0.11 MB | 0.06 MB |
+| Mac | GambitFighters | 1.77 MB | 1.70 MB |
+| Mac | FleetCommand | 0.94 MB | 2.91 MB |
+| Mac | wipEout | 0.09 MB | 0.16 MB |
+| ROG | FleetCommand (its only spacedock) | 0.78 MB | 2.96 MB |
+
+The brief's "2.9 MB" is the PC's FleetCommand ledger (2.93 MB); FleetCommand's plan is the same size on every machine. Beside the Mac's plan sit `plan.home-base.json` and `plan.shared-base.json`, 4.2 MB each. The PC holds 27 spacedocks, the Mac 11 here plus the containers', the ROG 1.
+
+Read on the PC and the ROG with `fleetctl exec --on <machine> -- powershell -NoProfile -Command "Get-ChildItem ... events.jsonl,plan.json"`; on the Mac by `scripts/measure-screens.ts`.
+
+## What the numbers say
+
+1. **A page is slow only when its store answer is missing or old.** Warm draws take milliseconds. Cold draws take 30 to 50 s because the first read is `screen fleet --snapshots`: one program that reaches all 10 fleets and brings back 15.3 MB of JSON, which the window then parses.
+2. **Cold is common, not rare, and warm is old.** Every change made from the window (Decide, Assign, Remove) drops every kept answer and makes the next page wait for a new fleet-wide read. Between changes the store refreshes at most every 30 s, but after a slow read it waits 10 times that read's length, capped at 3 minutes (`nextRefreshAt` in `mods/fleet-view/lib.js`). With today's 24 to 34 s reads that cap always applies: **values on screen are up to about 3.5 minutes old**, and a click after any change waits half a minute. That is the owner's "details are not being displayed when needed".
+3. **Every machine pays the whole cost itself.** Each window (Mac, PC, ROG) runs its own fan-out: about 50 cross-machine programs per `screen fleet`, plus the Dashboard's 72 and the Spend page's 27 of its own.
+4. **What changes is small; what is read is large.** A decision answered changes one record of a few hundred bytes; the window reads 15 MB to see it.
