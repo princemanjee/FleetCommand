@@ -330,13 +330,17 @@ describe("dispatch against a fake core", () => {
       string,
       unknown
     >;
-    expect(run.argv).toEqual([
+    // ...then the ask tool's MCP server (task P21.SS1.SH1.T1), nothing else.
+    expect((run.argv as string[]).slice(0, 6)).toEqual([
       "claude",
       "--model",
       "haiku",
       "--session-id",
       "11111111-2222-4333-8444-555555555555",
+      "--mcp-config",
     ]);
+    expect(run.argv as string[]).toHaveLength(7);
+    expect((run.argv as string[])[6]).toContain("fleet-ask");
     expect(run.cwd).toBe(r.berth.path);
     expect(run.name).toBe("cmd-p1.ss1.sh2.t1");
     expect(run.line).toBeUndefined();
@@ -426,10 +430,7 @@ describe("dispatch against a fake core", () => {
     // Claude Code: the id it is launched with is the id recorded.
     const claude = await sessionOf(CLASS, { makeSession: () => "sess-claude" });
     const argv = claude.core.method("terminal.run")[0]?.params.argv as string[];
-    expect(argv.slice(argv.indexOf("--session-id"))).toEqual([
-      "--session-id",
-      "sess-claude",
-    ]);
+    expect(argv.slice(argv.indexOf("--session-id"))[1]).toBe("sess-claude");
     expect(claude.events).toHaveLength(1);
     expect(claude.events[0]?.data).toEqual({
       task: TASK,

@@ -120,6 +120,18 @@ import {
   setItem,
 } from "./plan-store.ts";
 import { REPORT_KIND } from "./report.ts";
+import { selfCommand } from "./self-command.ts";
+import { ASK_SERVER_NAME } from "./ask-schema.ts";
+
+/** The ask tool's MCP server (task P21.SS1.SH1.T1): this same fleetctl, started as `fleetctl mcp-ask`. */
+export function askMcpServer(self: string[] = selfCommand()): {
+  name: string;
+  command: string;
+  args: string[];
+} {
+  const [command, ...rest] = self as [string, ...string[]];
+  return { name: ASK_SERVER_NAME, command, args: [...rest, "mcp-ask"] };
+}
 
 import { providerRouteProblem } from "./provider-routes.ts";
 import {
@@ -835,6 +847,8 @@ export async function dispatchTask(
       {
         cwd: berth.path,
         name,
+        // Every program that can take an MCP server (or Pi's extension, written by its route) gets ask_owner.
+        mcpServers: [askMcpServer()],
         ...(sandbox === undefined ? {} : { sandbox }),
         // A route may name the model in its own way (OpenCode's `starfleet/omlx/<model>`).
         ...((routed?.model ?? model) === undefined
