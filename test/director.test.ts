@@ -125,6 +125,75 @@ max_cloud = 3
     expect(problems.join("\n")).toContain("director.machines[0].max_cloud");
   });
 
+  const problemsOf = (text: string): string => {
+    try {
+      parseCharter(text);
+    } catch (e) {
+      if (e instanceof CharterError) return e.problems.join("\n");
+    }
+    return "";
+  };
+
+  test("model caps, local_allowed and primary parse", () => {
+    const d = parseCharter(
+      `schema_version = 1
+[director]
+primary = "pc"
+[director.caps]
+claude-code = 10
+antigravity = 5
+[director.model_caps]
+"claude-code.opus" = 5
+"antigravity.neon" = 3
+[[director.machines]]
+name = "rog"
+max_cloud = 3
+local_allowed = false
+[[director.machines]]
+name = "pc"
+max_cloud = 5
+`,
+    ).director as DirectorDef;
+    expect(d.model_caps).toEqual({
+      "claude-code.opus": 5,
+      "antigravity.neon": 3,
+    });
+    expect(d.primary).toBe("pc");
+    expect(d.machines.map((m) => m.local_allowed)).toEqual([false, true]);
+  });
+
+  test("a model cap above its class cap is refused with the key named", () => {
+    const text = `schema_version = 1
+[director]
+[director.caps]
+claude-code = 10
+[director.model_caps]
+"claude-code.opus" = 11
+[[director.machines]]
+name = "rog"
+`;
+    expect(problemsOf(text)).toContain("director.model_caps.claude-code.opus");
+    expect(problemsOf(text)).toContain("claude-code cap (10");
+  });
+
+  test("a bad model-cap key, local_allowed or primary is named", () => {
+    const text = `schema_version = 1
+[director]
+primary = "mars"
+[director.caps]
+claude-code = 10
+[director.model_caps]
+"opus" = 2
+[[director.machines]]
+name = "rog"
+local_allowed = "yes"
+`;
+    const p = problemsOf(text);
+    expect(p).toContain("director.model_caps.opus");
+    expect(p).toContain("director.machines[0].local_allowed");
+    expect(p).toContain("director.primary");
+  });
+
   test("caps and machines are required: no numbers come from code", () => {
     expect(() =>
       parseCharter("schema_version = 1\n[director]\nstart = true\n"),
@@ -193,6 +262,113 @@ describe("planStarts", () => {
     expect(claude).toHaveLength(3);
     // Once Claude is at its cap, Antigravity takes the cloud slots up to its own cap.
     expect(r.starts.filter((s) => s.class === "antigravity")).toHaveLength(5);
+  });
+
+  const opusDef = (extra: Partial<DirectorDef> = {}): DirectorDef => ({
+    ...def(),
+    model_caps: { "claude-code.opus": 5 },
+    ...extra,
+  });
+
+  test("with opus capped at 5 and 5 Opus agents running, the next Opus Task is not started and says why", () => {
+    const d = opusDef();
+    const r = planStarts({
+      def: d,
+      machines: machinesOf(d),
+      classTotals: { "claude-code": 5 },
+      modelTotals: { "claude-code.opus": 5 },
+      tasks: tasks(1, { model: "opus", modelClass: "claude-code" }),
+      login: signed(),
+    });
+    expect(r.starts).toHaveLength(0);
+    expect(r.skips[0]?.why).toContain(
+      "claude-code.opus at its model cap (5 of 5)",
+    );
+  });
+
+  test("an Opus Task starts under the cap, and a Sonnet Task is not held by the Opus cap", () => {
+    const d = opusDef();
+    const run = (model: string, opus: number) =>
+      planStarts({
+        def: d,
+        machines: machinesOf(d),
+        classTotals: {},
+        modelTotals: { "claude-code.opus": opus },
+        tasks: tasks(1, { model, modelClass: "claude-code" }),
+        login: signed(),
+      });
+    const ok = run("claude-opus-5-5", 4);
+    expect(ok.starts[0]?.why).toContain("claude-code.opus 5 of 5");
+    expect(ok.starts[0]?.model).toBe("claude-opus-5-5");
+    expect(run("sonnet", 5).starts).toHaveLength(1);
+  });
+
+  test("the cap holds within one pass: the sixth Opus Task waits", () => {
+    const d = opusDef();
+    const r = planStarts({
+      def: d,
+      machines: machinesOf(d),
+      classTotals: {},
+      tasks: tasks(7, { model: "opus", modelClass: "claude-code" }),
+      login: signed(),
+    });
+    expect(r.starts).toHaveLength(5);
+    expect(r.skips).toHaveLength(2);
+  });
+
+  test("a machine with local_allowed = false gets no local agent", () => {
+    const base = def();
+    const d: DirectorDef = {
+      ...base,
+      machines: base.machines.map((m) =>
+        m.name === "mac" ? { ...m, local_allowed: false } : m,
+      ),
+    };
+    const r = planStarts({
+      def: d,
+      machines: machinesOf(d),
+      classTotals: { "claude-code": 15, antigravity: 5 },
+      tasks: tasks(8),
+      login: signed(),
+    });
+    expect(r.starts.some((s) => s.machine === "mac")).toBe(false);
+    expect(r.starts.filter((s) => s.slot === "local")).toHaveLength(2);
+    expect(r.skips[0]?.why).toContain("mac allows no local agent");
+  });
+
+  test("with primary = pc, a Task that would go to the PC goes to the ROG", () => {
+    const base = def();
+    const pc = base.machines.find(
+      (m) => m.name === "pc",
+    ) as DirectorDef["machines"][number];
+    const rog = base.machines.find(
+      (m) => m.name === "rog",
+    ) as DirectorDef["machines"][number];
+    const d: DirectorDef = { ...base, primary: "pc", machines: [pc, rog] };
+    const r = planStarts({
+      def: d,
+      machines: machinesOf(d),
+      classTotals: {},
+      tasks: tasks(5),
+      login: signed(),
+    });
+    expect(r.starts.every((s) => s.machine === "rog")).toBe(true);
+    expect(r.starts.filter((s) => s.slot === "cloud")).toHaveLength(3);
+    expect(r.skips.length).toBeGreaterThan(0);
+    expect(r.skips[0]?.why).toContain("pc is the owner's main computer");
+  });
+
+  test("with primary = rog, its share goes to the PC", () => {
+    const d: DirectorDef = { ...def(), primary: "rog" };
+    const r = planStarts({
+      def: d,
+      machines: machinesOf(d),
+      classTotals: {},
+      tasks: tasks(20),
+      login: signed(),
+    });
+    expect(r.starts.some((s) => s.machine === "rog")).toBe(false);
+    expect(r.starts.some((s) => s.machine === "pc")).toBe(true);
   });
 
   test("a degraded machine gets nothing new", () => {
@@ -334,6 +510,34 @@ describe("what runs now", () => {
     labels: Record<string, string>,
     state = "live",
   ) => ({ address, labels, state }) as unknown as Terminal;
+
+  test("running agents count per model cap, read from the model label or the program's arguments", () => {
+    const d: DirectorDef = { ...def(), model_caps: { "claude-code.opus": 5 } };
+    const ts = [
+      term("t1", {
+        [CLASS_LABEL]: "claude-code",
+        [LABEL_ROLE]: "commander",
+        "fleet.model": "claude-opus-5-5",
+      }),
+      term("rog/t2", {
+        [CLASS_LABEL]: "claude-code",
+        [LABEL_ROLE]: "commander",
+        "fleet.model": "sonnet",
+      }),
+      term(
+        "pc/t3",
+        {
+          [CLASS_LABEL]: "claude-code",
+          [LABEL_ROLE]: "commander",
+          "fleet.model": "opus",
+        },
+        "finished",
+      ),
+    ];
+    expect(countRunning(ts, d, "mac").modelTotals).toEqual({
+      "claude-code.opus": 1,
+    });
+  });
 
   test("terminals count per machine and per class; finished and non-agent ones do not fill slots", () => {
     const d = def();

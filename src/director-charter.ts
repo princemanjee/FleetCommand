@@ -13,6 +13,13 @@
 //   claude-code = 15
 //   antigravity = 5
 //
+//   primary = "pc"                            # the owner's main computer: its agents go to the ROG
+//                                             # (to the PC when the ROG is primary)
+//
+//   [director.model_caps]                     # agents at once per model, all machines together
+//   "claude-code.opus" = 5                    # "<class>.<model>"; never above that class's cap
+//   "claude-code.sonnet" = 7
+//
 //   [[director.machines]]                     # the spawn order: first listed, first filled
 //   name = "mac"
 //   min_cloud = 5                             # filled to these before later machines get work
@@ -25,6 +32,7 @@
 //   max_cloud = 3
 //   max_local = 1
 //   degraded = "fan fault"                    # marked by hand: it gets nothing new
+//   local_allowed = false                     # no local agent here (default true)
 //
 // Standard library only.
 import type { TomlTable } from "./toml.ts";
@@ -44,6 +52,8 @@ export interface DirectorMachineDef {
   min_free_gb?: number;
   /** Marked degraded by hand, with why: it gets nothing new. */
   degraded?: string;
+  /** Whether a local-model agent may run here; default true. The ROG's only if authorized. */
+  local_allowed: boolean;
 }
 
 export interface DirectorDef {
@@ -57,7 +67,29 @@ export interface DirectorDef {
   fallback?: { class: string; model: string };
   /** Minutes between real login checks of each machine; default 15. */
   login_check_minutes: number;
+  /** Agents at once per model, all machines together, keyed "<class>.<model>". */
+  model_caps: Record<string, number>;
+  /** The owner's main computer: it gets no new agents; they go to the ROG (the PC when the ROG is primary). */
+  primary?: string;
   machines: DirectorMachineDef[];
+}
+
+/** The machine that takes the primary machine's agents: the ROG, or the PC when the ROG is primary. */
+export function deferralTarget(
+  def: Pick<DirectorDef, "machines" | "primary">,
+): string | undefined {
+  if (def.primary === undefined) return undefined;
+  const want = def.primary.toLowerCase() === "rog" ? "pc" : "rog";
+  return def.machines.find((m) => m.name.toLowerCase() === want)?.name;
+}
+
+/** Split a model-cap key "<class>.<model>" at its first dot. */
+export function splitModelKey(
+  key: string,
+): { class: string; model: string } | undefined {
+  const i = key.indexOf(".");
+  if (i <= 0 || i === key.length - 1) return undefined;
+  return { class: key.slice(0, i), model: key.slice(i + 1) };
 }
 
 export const DIRECTOR_KEYS = [
@@ -67,6 +99,8 @@ export const DIRECTOR_KEYS = [
   "fallback",
   "fallback_model",
   "login_check_minutes",
+  "model_caps",
+  "primary",
   "machines",
 ] as const;
 const MACHINE_KEYS = [
@@ -78,6 +112,7 @@ const MACHINE_KEYS = [
   "max_local",
   "min_free_gb",
   "degraded",
+  "local_allowed",
 ];
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
@@ -166,6 +201,43 @@ export function parseDirector(
     else loginMinutes = t.login_check_minutes;
   }
 
+  const modelCaps: Record<string, number> = {};
+  if (t.model_caps !== undefined) {
+    if (!isTable(t.model_caps)) bad("model_caps", "a table", t.model_caps);
+    else {
+      // `"claude-code.opus" = 5` is one key; `[director.model_caps.claude-code] opus = 5` reads the same.
+      const flat: [string, unknown][] = [];
+      for (const [k, v] of Object.entries(t.model_caps))
+        if (isTable(v))
+          for (const [m, n] of Object.entries(v)) flat.push([`${k}.${m}`, n]);
+        else flat.push([k, v]);
+      for (const [k, v] of flat) {
+        const parts = splitModelKey(k);
+        if (parts === undefined || !classNames.includes(parts.class)) {
+          bad(
+            `model_caps.${k}`,
+            `a key "<class>.<model>" with a Ship Class (${classNames.join(", ")})`,
+          );
+          continue;
+        }
+        if (!count(v)) {
+          bad(`model_caps.${k}`, "a whole number, 0 or more", v);
+          continue;
+        }
+        const classCap = caps[parts.class];
+        if (classCap !== undefined && v > classCap) {
+          bad(
+            `model_caps.${k}`,
+            `at most the ${parts.class} cap (${classCap}, director.caps.${parts.class})`,
+            v,
+          );
+          continue;
+        }
+        modelCaps[k] = v;
+      }
+    }
+  }
+
   const machines: DirectorMachineDef[] = [];
   if (t.machines === undefined)
     bad(
@@ -191,7 +263,17 @@ export function parseDirector(
         bad(`${at}.name`, "a machine listed once", name);
         return;
       }
-      const def: DirectorMachineDef = { name, min_cloud: 0, min_local: 0 };
+      const def: DirectorMachineDef = {
+        name,
+        min_cloud: 0,
+        min_local: 0,
+        local_allowed: true,
+      };
+      if (m.local_allowed !== undefined) {
+        if (typeof m.local_allowed !== "boolean")
+          bad(`${at}.local_allowed`, "true or false", m.local_allowed);
+        else def.local_allowed = m.local_allowed;
+      }
       if (m.core !== undefined) {
         if (typeof m.core !== "string" || !NAME_RE.test(m.core))
           bad(`${at}.core`, "the machine's name in herdr-core", m.core);
@@ -233,6 +315,20 @@ export function parseDirector(
       machines.push(def);
     });
 
+  let primary: string | undefined;
+  if (t.primary !== undefined) {
+    if (
+      typeof t.primary !== "string" ||
+      !machines.some((m) => m.name === t.primary)
+    )
+      bad(
+        "primary",
+        `the name of a machine in [[director.machines]] (${machines.map((m) => m.name).join(", ")})`,
+        t.primary,
+      );
+    else primary = t.primary;
+  }
+
   if (problems.length > before) return undefined;
   return {
     start,
@@ -240,6 +336,8 @@ export function parseDirector(
     caps,
     ...(fallback === undefined ? {} : { fallback }),
     login_check_minutes: loginMinutes,
+    model_caps: modelCaps,
+    ...(primary === undefined ? {} : { primary }),
     machines,
   };
 }
