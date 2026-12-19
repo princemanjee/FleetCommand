@@ -209,6 +209,7 @@ try {
   );
   address = d.address;
   say(`dispatched ${cls.name} at ${address} in ${d.berth.path}`);
+  for (const w of d.warnings) say(`  dispatch warned: ${w}`);
   const turn1 = await waitTurn(address, 0, 300_000);
   const screen1 = await createTerminalOps(c).read(address, 40);
   say(
