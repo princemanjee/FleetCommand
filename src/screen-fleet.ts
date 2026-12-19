@@ -395,6 +395,8 @@ interface Group {
   err: string;
   spacedocks: unknown;
   agents: unknown;
+  /** The Commanders asleep there (`agent asleep --json`, task P16.SS2.SH1.T1); null when not read. */
+  asleep: unknown;
   bearings: unknown;
 }
 
@@ -459,10 +461,11 @@ export async function runScreenFleet(
     const groups: Group[] = await Promise.all(
       fleets.map(async (f): Promise<Group> => {
         if (f.local) {
-          const [sd, ag, br] = await Promise.all([
+          const [sd, ag, br, zz] = await Promise.all([
             localFull(["spacedock", "ls", "--json"]),
             localFull(["agent", "list", "--json"]),
             localFull(["bearings", "--json"]),
+            localFull(["agent", "asleep", "--json"]),
           ]);
           return {
             fleet: "local",
@@ -470,13 +473,16 @@ export async function runScreenFleet(
             err: sd.code === 0 ? "" : sd.err || "fleetctl failed",
             spacedocks: sd.json,
             agents: ag.json,
+            asleep: zz.json,
             bearings: br.json,
           };
         }
-        const [sd, ag, br] = await Promise.all([
+        const [sd, ag, br, zz] = await Promise.all([
           remote.run(f.name, ["spacedock", "ls", "--json"]),
           remote.run(f.name, ["agent", "list", "--json"]),
           remote.run(f.name, ["bearings", "--json"]),
+          // An older fleetctl there has no `agent asleep`: it fails and nothing is shown asleep.
+          remote.run(f.name, ["agent", "asleep", "--json"]),
         ]);
         return {
           fleet: f.name,
@@ -484,6 +490,7 @@ export async function runScreenFleet(
           err: sd.code === 0 ? "" : sd.stderr.trim() || "fleetctl failed",
           spacedocks: sd.code === 0 ? parse(sd.stdout) : null,
           agents: ag.code === 0 ? parse(ag.stdout) : null,
+          asleep: zz.code === 0 ? parse(zz.stdout) : null,
           bearings: br.code === 0 ? parse(br.stdout) : null,
         };
       }),

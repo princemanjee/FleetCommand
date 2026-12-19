@@ -78,6 +78,7 @@ import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { type Plan, type PlanItem, readPlan } from "./plan-store.ts";
 import { isCommanderQuotaHeld } from "./quota-continue.ts";
 import { type RosterAgent, readRoster } from "./roster.ts";
+import { asleepOf } from "./idle-sleep.ts";
 import { makeRouting } from "./launch-route.ts";
 import { planSession, SESSION_EVENT } from "./native-session.ts";
 import {
@@ -1294,6 +1295,8 @@ export async function runSupervisorPass(
       if (liveTaskIds.has(taskId)) continue;
       const history = taskHistory(records, taskId);
       if (history.dispatch === null || history.tornDown) continue;
+      // Asleep (task P16.SS2.SH1.T1): its terminal was closed on purpose; the next inbox message wakes it.
+      if (asleepOf(records, taskId) !== null) continue;
       const lastRep = lastStatus(history.reports);
       if (lastRep?.state === "done") continue;
       // Its worker said it waits for something: a new one could do nothing until that key is resolved (T87).

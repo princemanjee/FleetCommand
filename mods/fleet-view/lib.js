@@ -1991,6 +1991,34 @@ export function commandersOf(fleet, spacedock, list) {
       commander: true,
     }, fleet));
 }
+// What an agent with no live terminal is called: "Asleep" when the watcher put it to sleep (its next message wakes it).
+export const offWord = (a) => (a?.asleep ? "Asleep" : "Stopped");
+// Whether the named agent of a project is asleep.
+export const isAsleep = (p, name) => Boolean(arr(p?.agents).find((x) => x?.name === name)?.asleep);
+// Task P16.SS2.SH1.T1: the Commanders asleep in a spacedock (`screen fleet` -> groups[].asleep, from `agent asleep`).
+// An asleep Commander has no terminal; it is a row marked `asleep` until a live terminal for its Task is up again.
+export function withAsleep(agentList, asleep, fleet, spacedock) {
+  const out = arr(agentList);
+  for (const z of arr(asleep)) {
+    if (!z || z.spacedock !== spacedock || !z.task) continue;
+    const i = out.findIndex((a) => String(a.task ?? "") === String(z.task) || (z.name && a.name === z.name));
+    if (i >= 0) {
+      if (!out[i].term) out[i] = { ...out[i], asleep: true, asleepSince: z.asleep_since ?? null };
+      continue;
+    }
+    out.push(normalizeAgent({
+      name: String(z.name || `cmd-${z.task}`),
+      role: "commander",
+      class: z.class ?? "claude-code",
+      model: z.model ?? null,
+      task: String(z.task),
+      commander: true,
+      asleep: true,
+      asleepSince: z.asleep_since ?? null,
+    }, fleet));
+  }
+  return out;
+}
 // Roster agents, then the dispatched ones the roster does not already name.
 export function withCommanders(agentList, fleet, spacedock, list) {
   const out = arr(agentList);
@@ -2430,7 +2458,7 @@ export async function listSpacedockGroups() {
           registered_at: s.registered_at ?? null,
           writable: true,
           machines: [],
-          agents: withTerminals(withCommanders(fleetAgents, f.name, String(s.name)), f.name, String(s.name)),
+          agents: withAsleep(withTerminals(withCommanders(fleetAgents, f.name, String(s.name)), f.name, String(s.name)), g?.asleep, f.name, String(s.name)),
         }))
         .sort((a, b) => a.name.localeCompare(b.name) || a.path.localeCompare(b.path));
       return {

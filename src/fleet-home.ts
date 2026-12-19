@@ -261,6 +261,11 @@ export interface FleetSettings {
    * Mate only when what it watches changed since its last wake. Unset: 30. 0 turns the sweep off.
    */
   supervisor_sweep_minutes?: number;
+  /**
+   * Minutes a Commander may stay idle, with nothing queued and a ready native session, before the watcher puts it
+   * to sleep (task P16.SS2.SH1.T1; src/idle-sleep.ts). Unset: 30. 0 turns sleep off.
+   */
+  sleep_after_minutes?: number;
 }
 
 export function defaultFleetSettings(
@@ -408,6 +413,11 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       Number.isFinite(parsed.supervisor_sweep_minutes) &&
       parsed.supervisor_sweep_minutes >= 0
         ? { supervisor_sweep_minutes: parsed.supervisor_sweep_minutes }
+        : {}),
+      ...(typeof parsed.sleep_after_minutes === "number" &&
+      Number.isFinite(parsed.sleep_after_minutes) &&
+      parsed.sleep_after_minutes >= 0
+        ? { sleep_after_minutes: parsed.sleep_after_minutes }
         : {}),
     };
   } catch {

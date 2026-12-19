@@ -48,6 +48,7 @@ import {
 import { DISPATCH_EVENT, LABEL_TASK } from "./dispatch.ts";
 import type { HcClient } from "./herdr/client.ts";
 import type { Terminal } from "./herdr/types.ts";
+import { asleepOf } from "./idle-sleep.ts";
 import {
   appendEvent,
   type LedgerOptions,
@@ -175,6 +176,8 @@ export type TaskState =
   | "running"
   /** Dispatched and not torn down, but no live terminal: the agent stopped responding. */
   | "stopped responding"
+  /** Put to sleep after being idle (task P16.SS2.SH1.T1): no terminal on purpose; the next inbox message wakes it. */
+  | "asleep"
   /** A terminal or isolated copy left over for a Task the ledger has no open dispatch for. */
   | "left over";
 
@@ -335,7 +338,9 @@ export async function rebuildTaskMap(
     const state: TaskState = live
       ? "running"
       : open
-        ? "stopped responding"
+        ? asleepOf(records, task, p.platform) !== null
+          ? "asleep"
+          : "stopped responding"
         : "left over";
     const status = lastStatus(history.reports);
     const dispatched = history.dispatch;
@@ -450,6 +455,11 @@ function adviceFor(
   if (state === "running")
     return {
       next: `running: wait for its report (fleetctl inbox send ${task} <text> steers it); once it has reported done, review and merge its work, then fleetctl teardown ${task}`,
+      commands: [],
+    };
+  if (state === "asleep")
+    return {
+      next: `asleep after being idle: its isolated copy and native session are kept, and the next message (fleetctl inbox send ${task} <text>) wakes it into its own conversation`,
       commands: [],
     };
   const again = "then run fleetctl recover again";
