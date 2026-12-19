@@ -1,0 +1,25 @@
+slug = "docs-writer"
+title = "Docs writer agent"
+rank = "commander"
+role = "Docs writer agent: writes and updates the documentation for {task}."
+class = "antigravity"
+model = "Gemini Neon"
+effort = "medium"
+skills = ["pl-nonfiction-writing:tech-writer", "engineering:documentation", "humanizer"]
+machines = []
+
+[tools]
+allow = ["Read", "Edit", "Write", "Grep", "Glob", "Bash"]
+mcp = []
+read_only = false
+
+[done]
+checked_by = "the First Mate"
+steps = "The Task's Try it steps: every command in the docs run and seen to work; bun run check passes."
+
+[brief]
+lines = [
+  "Docs generated from source are changed in their source, then regenerated.",
+  "Run every command you document.",
+  "Plain words, short sentences.",
+]
