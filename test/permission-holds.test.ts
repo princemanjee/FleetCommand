@@ -20,6 +20,10 @@ import {
   holdApprovals,
   waitForApproval,
 } from "../src/approvals.ts";
+import { permissionHandler } from "../src/acp-permission.ts";
+import { installPermissionHook, runPermissionHook } from "../src/permission-hook.ts";
+import { AcpHost, type HostIo, realHostIo } from "../src/acp-host.ts";
+import { findShipClass } from "../src/adapters.ts";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
 import { readDecisionFiles } from "../src/decision-files.ts";
@@ -307,5 +311,178 @@ describe("fleetctl hold sync carries pending approvals over once", () => {
     expect(r.answered).toEqual([a.hold as string]);
     expect(hold(root, a.hold as string)?.answer).toMatchObject({ option: DENY, words: "no way" });
     expect(await holdApprovals(root, mem)).toEqual({ held: [], answered: [] });
+  });
+});
+
+/** Answers the first open prompt as soon as it shows. */
+async function answerNext(root: string, option: string, words = "ok") {
+  for (let i = 0; i < 200; i++) {
+    const open = openPrompts(root, mem)[0];
+    if (open !== undefined) {
+      await answerHold(root, { id: open.id, option, words }, mem);
+      return open.id;
+    }
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  throw new Error("no prompt appeared");
+}
+
+describe("a program's prompt waits on the Prompts tab and the answer is sent back", () => {
+  const req = {
+    sessionId: "s1",
+    title: "Run the tests",
+    options: [
+      { optionId: "allow", name: "Allow once", kind: "allow_once" },
+      { optionId: "deny", name: "Deny", kind: "reject_once" },
+    ],
+  };
+  const handler = (root: string) =>
+    permissionHandler({ root, task: TASK, program: "acp-fake", options: mem, pollMs: 20 });
+
+  test("allow once picks the program's allow option; deny picks its reject option", async () => {
+    const root = repo();
+    const h = handler(root);
+    const pending = h(req);
+    await answerNext(root, ALLOW_ONCE);
+    expect(await pending).toMatchObject({ optionId: "allow" });
+    const again = h(req);
+    await answerNext(root, DENY, "no");
+    expect(await again).toMatchObject({ optionId: "deny" });
+  });
+
+  test("allow for the session is remembered: the same request is not asked again", async () => {
+    const root = repo();
+    const h = handler(root);
+    const first = h(req);
+    await answerNext(root, ALLOW_SESSION);
+    expect((await first).optionId).toBe("allow");
+    expect((await h(req)).optionId).toBe("allow");
+    expect(openPrompts(root, mem)).toEqual([]);
+  });
+
+  test("an unanswered prompt is denied after the expiry and the program is told", async () => {
+    const root = repo();
+    const h = permissionHandler({
+      root,
+      task: TASK,
+      program: "acp-fake",
+      options: mem,
+      pollMs: 20,
+      expiryMin: 0.0005, // 30 ms
+    });
+    const r = await h(req);
+    expect(r.optionId).toBe("deny");
+    expect(r.note).toContain("no answer within");
+  });
+});
+
+describe("the ACP host with the fake ACP program", () => {
+  process.env.FAKE_ACP_STORE = joinPath(p, base, "fake-store");
+
+  async function runTurn(root: string, answer: (() => Promise<unknown>) | undefined) {
+    const real = realHostIo();
+    let screen = "";
+    let typed: ((c: string) => void) | undefined;
+    const io: HostIo = {
+      ...real,
+      out: (t) => {
+        screen += t;
+      },
+      input: (cb) => {
+        typed = cb;
+        return () => {
+          typed = undefined;
+        };
+      },
+    };
+    const cwd = joinPath(p, base, `acp-berth${n++}`);
+    mkdirSync(cwd, { recursive: true });
+    const host = new AcpHost(
+      {
+        cls: findShipClass("acp-fake"),
+        cwd,
+        permission: permissionHandler({ root, task: TASK, program: "acp-fake", options: mem, pollMs: 20 }),
+      },
+      io,
+    );
+    await host.start();
+    typed?.("ask permission\r");
+    // The prompt is on the Prompts tab while the program waits.
+    await answer?.();
+    for (let i = 0; i < 400 && !screen.includes("permission outcome"); i++)
+      await new Promise((r) => setTimeout(r, 25));
+    host.stop();
+    return screen;
+  }
+
+  test("a fake-ACP permission request appears on the Prompts tab and an allow answer reaches the program", async () => {
+    const root = repo();
+    const screen = await runTurn(root, async () => {
+      const id = await answerNext(root, ALLOW_ONCE);
+      expect(hold(root, id)?.kind).toBe("permission");
+    });
+    expect(screen).toContain("waiting for an answer on the Decisions page");
+    expect(screen).toContain("permission outcome: selected allow");
+  });
+
+  test("a deny answer reaches the program as its reject option", async () => {
+    const root = repo();
+    const screen = await runTurn(root, () => answerNext(root, DENY, "no"));
+    expect(screen).toContain("permission outcome: selected deny");
+  });
+});
+
+describe("Claude Code's permission hook", () => {
+  const stdin = JSON.stringify({
+    session_id: "c1",
+    tool_name: "Bash",
+    tool_input: { command: "rm -rf build" },
+  });
+
+  test("allow, allow for the session and deny come back as Claude Code reads them", async () => {
+    const root = repo();
+    const go = (option: string) =>
+      Promise.all([
+        runPermissionHook(stdin, { repo: root, task: TASK }, { pollMs: 20, home: fleetHome }),
+        answerNext(root, option, "because"),
+      ]).then(([o]) => JSON.parse(o).hookSpecificOutput);
+    expect((await go(ALLOW_ONCE)).decision).toEqual({ behavior: "allow" });
+    const s = await go(ALLOW_SESSION);
+    expect(s.hookEventName).toBe("PermissionRequest");
+    expect(s.decision.updatedPermissions[0]).toMatchObject({
+      type: "addRules",
+      destination: "session",
+      rules: [{ toolName: "Bash", ruleContent: "rm -rf build" }],
+    });
+    const d = await go(DENY);
+    expect(d.decision.behavior).toBe("deny");
+    expect(d.decision.message).toContain("because");
+  });
+
+  test("a call it cannot hold prints nothing, so Claude Code asks as usual", async () => {
+    const root = repo();
+    expect(
+      await runPermissionHook(stdin, { repo: root, task: "NOPE.T9" }, { home: fleetHome }),
+    ).toBe("");
+    expect(await runPermissionHook("not json", { repo: root, task: TASK })).toBe("");
+  });
+
+  test("install writes the PermissionRequest entry once and keeps the other settings", () => {
+    const berth = joinPath(p, base, `berth${n++}`);
+    mkdirSync(joinPath(p, berth, ".claude"), { recursive: true });
+    writeFileSync(
+      joinPath(p, berth, ".claude", "settings.local.json"),
+      JSON.stringify({ model: "x", hooks: { PreToolUse: [{ matcher: "Bash", hooks: [] }] } }),
+    );
+    for (let i = 0; i < 2; i++)
+      installPermissionHook({ berth, repo: "/r", task: TASK, harness: "claude-code", program: ["fleetctl"], home: fleetHome });
+    const doc = JSON.parse(
+      readFileSync(joinPath(p, berth, ".claude", "settings.local.json"), "utf8"),
+    );
+    expect(doc.model).toBe("x");
+    expect(doc.hooks.PreToolUse).toHaveLength(1);
+    expect(doc.hooks.PermissionRequest).toHaveLength(1);
+    expect(doc.hooks.PermissionRequest[0].hooks[0].command).toContain("permission hook");
+    expect(installPermissionHook({ berth, repo: "/r", task: TASK, harness: "codex" })).toBeNull();
   });
 });
