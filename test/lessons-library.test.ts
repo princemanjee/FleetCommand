@@ -652,6 +652,41 @@ describe("past chats", () => {
     expect(deep.unverifiedIds).toEqual(["chat:deadbeef:00000000"]);
   });
 
+  test("in a long message the hit shows the line holding the fact, not the message's opening", async () => {
+    const s = setup();
+    const long = [
+      ...Array.from(
+        { length: 20 },
+        (_, i) =>
+          `Filler line ${i} about the lobby and other services, ${"x".repeat(120)}.`,
+      ),
+      "- Lobby start: `python3 -u server/lobby/lobby.py --config server/lobby/config.public.json`, cwd `~/Code/GitHub/GambitFighters`.",
+      ...Array.from(
+        { length: 10 },
+        (_, i) => `More filler ${i} about the lobby.`,
+      ),
+    ].join("\n");
+    writeFileSync(
+      join(
+        s.projects,
+        `${encodeProjectPath(s.root)}--fleet-home-first-mate`,
+        "10000000-long.jsonl",
+      ),
+      transcriptLine("user", long, "ffff6666-0000", "10000000-long"),
+    );
+    const r = await search(s.root, "lobby start command folder", {
+      home: s.home,
+      env: { FLEET_HOME: s.fleetHome },
+      sources: ["chat"],
+      pastChats: { projectsDir: s.projects },
+    });
+    const hit = r.hits.find((h) => h.id === "chat:10000000:ffff6666");
+    expect(hit?.text).toContain(
+      "python3 -u server/lobby/lobby.py --config server/lobby/config.public.json",
+    );
+    expect(hit?.text).toContain("~/Code/GitHub/GambitFighters");
+  });
+
   test("redactSecrets removes keys, bearer tokens and password assignments", () => {
     const t = redactSecrets(
       "Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123 and password=hunter2hunter2 ok",
