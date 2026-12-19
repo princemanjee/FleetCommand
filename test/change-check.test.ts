@@ -29,6 +29,7 @@ import {
   DEFAULT_SWEEP_MINUTES,
   describeChange,
   fingerprint,
+  firstMateIsRemote,
   readSweep,
   SWEEP_REASON,
   SWEEP_SKIPPED_KIND,
@@ -238,6 +239,45 @@ describe("the fingerprint", () => {
     expect(s.inbox[`${name}/${T}`]).toBe("1");
     expect(s.commanders[`${name}/${T}`]).toBe("working");
     expect(s.queue).toEqual(["r1"]);
+  });
+});
+
+describe("Commanders seen from two Sectors (T152)", () => {
+  test("one Commander listed locally and as machine/t7 is one entry", () => {
+    const { root, fleetHome, name } = setup();
+    const wakes = wakeQueuePaths(fleetHome);
+    const local = commander(name, T, "idle");
+    const remote = { ...commander(name, T, "working"), address: "mac/t7" };
+    const a = watchedState([{ name, path: root }], [remote, local], wakes);
+    const b = watchedState([{ name, path: root }], [local, remote], wakes);
+    expect(Object.keys(a.commanders)).toEqual([`${name}/${T}`]);
+    expect(canonical(a)).toBe(canonical(b));
+  });
+
+  test("a change wakes once; the next sweep with no change does not", async () => {
+    const { root, fleetHome, name } = setup();
+    const wakes = wakeQueuePaths(fleetHome);
+    const docks = [{ name, path: root }];
+    setBaseline(fleetHome, watchedState(docks, [], wakes));
+    const terms = [commander(name, T, "idle")];
+    const pass = () =>
+      sweepPass({ fleetHome, spacedocks: docks, terminals: terms, wakes });
+    expect((await pass()).woke).toBe(true);
+    expect((await pass()).woke).toBe(false);
+    expect((await pass()).woke).toBe(false);
+    expect(sweepWakes(fleetHome).length).toBe(1);
+  });
+
+  test("only the watcher beside the First Mate sweeps", () => {
+    const mate = (address: string): Terminal =>
+      ({
+        ...commander("d", "T", "idle"),
+        address,
+        labels: { "fleet.role": "first-mate" },
+      }) as Terminal;
+    expect(firstMateIsRemote([mate("mac/t1")])).toBe(true);
+    expect(firstMateIsRemote([mate("t1")])).toBe(false);
+    expect(firstMateIsRemote([])).toBe(false);
   });
 });
 
