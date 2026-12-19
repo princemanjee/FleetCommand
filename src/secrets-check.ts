@@ -69,6 +69,39 @@ const HOME_PATH_PATTERNS: Array<{ desc: string; regex: RegExp }> = [
   },
 ];
 
+/** More shapes that only matter when reading free text such as a chat (task P15.SS3.SH1.T3). */
+const TEXT_SECRET_PATTERNS: RegExp[] = [
+  /\bBearer\s+[A-Za-z0-9._~+/-]{20,}=*/gi,
+  /\b(?:password|passwd|pwd|token|secret|api[_-]?key)\s*[:=]\s*['"]?[^\s'"]{8,}['"]?/gi,
+  new RegExp(
+    "-----BEGIN [A-Z0-9 ]*PRIVATE " +
+      "KEY-----[\\s\\S]*?(?:-----END [A-Z0-9 ]*PRIVATE " +
+      "KEY-----|$)",
+    "g",
+  ),
+];
+
+/**
+ * The text with every secret-shaped run replaced by `[secret removed]`: the API key shapes above, a
+ * private key block, a bearer token and a `password=`/`token:` assignment. Used before text read from a
+ * past chat is shown or kept, so a secret is never copied into a search answer or a lesson.
+ */
+export function redactSecrets(text: string): string {
+  let out = text;
+  for (const re of TEXT_SECRET_PATTERNS)
+    out = out.replace(re, "[secret removed]");
+  for (const { regex } of API_KEY_PATTERNS) {
+    const flags = regex.flags.includes("g") ? regex.flags : `${regex.flags}g`;
+    out = out.replace(new RegExp(regex.source, flags), "[secret removed]");
+  }
+  return out;
+}
+
+/** True when the text holds something secret-shaped (see `redactSecrets`). */
+export function holdsSecret(text: string): boolean {
+  return redactSecrets(text) !== text;
+}
+
 export function checkLine(
   line: string,
   fileName: string,
