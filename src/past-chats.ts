@@ -47,6 +47,8 @@ export interface PastChatLine {
   ts?: string;
   /** The words, secrets removed. */
   text: string;
+  /** The line of the message holding the most query words (a long message's fact sits in one line), secrets removed. */
+  best: string;
   file: string;
   line: number;
 }
@@ -205,6 +207,37 @@ export function chatLineText(
   };
 }
 
+/** The most this passage keeps: a line longer than this is cut around its first matched word. */
+const PASSAGE_MAX = 600;
+
+/**
+ * The line (or paragraph) of a message that holds the most distinct query words, the first such on a
+ * tie; cut to `PASSAGE_MAX` characters around its first matched word.
+ */
+export function bestPassage(text: string, terms: readonly string[]): string {
+  let best = "";
+  let bestScore = -1;
+  for (const part of text.split(/\n+/)) {
+    const words = tokenize(part);
+    const score = terms.filter((t) =>
+      words.some((w) => w.startsWith(t)),
+    ).length;
+    if (score > bestScore) {
+      best = part;
+      bestScore = score;
+    }
+  }
+  const flat = best.replace(/\s+/g, " ").trim();
+  if (flat.length <= PASSAGE_MAX) return flat;
+  const low = flat.toLowerCase();
+  const at = Math.min(
+    ...terms.map((t) => low.indexOf(t)).filter((i) => i >= 0),
+    flat.length,
+  );
+  const start = Math.max(0, Math.min(at - 100, flat.length - PASSAGE_MAX));
+  return `${start > 0 ? "..." : ""}${flat.slice(start, start + PASSAGE_MAX)}${start + PASSAGE_MAX < flat.length ? "..." : ""}`;
+}
+
 /**
  * The transcript lines of this project that hold at least one of the query's words (as the start of a
  * word), secrets removed. Newest transcripts are read first, within the byte budget.
@@ -245,6 +278,7 @@ export function findInPastChats(
       // The message's own uuid keeps the id the same as the transcript grows; a line without one is
       // named by its session and line number.
       const uuid = (rec as { uuid?: unknown }).uuid;
+      const clean = redactSecrets(got.text);
       out.push({
         id:
           typeof uuid === "string" && uuid.length >= 8
@@ -253,7 +287,8 @@ export function findInPastChats(
         where: f.where,
         role: got.role,
         ...(got.ts === undefined ? {} : { ts: got.ts }),
-        text: redactSecrets(got.text),
+        text: clean,
+        best: bestPassage(clean, terms),
         file: f.file,
         line,
       });

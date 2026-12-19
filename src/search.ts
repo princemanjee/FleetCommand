@@ -78,14 +78,21 @@ export interface SearchOptions {
   pastChats?: PastChatOptions;
 }
 
-const SNIPPET = 160;
+const SNIPPET_DEFAULT = 160;
 
 function oneLine(s: string): string {
   return s.replace(/\s+/g, " ").trim();
 }
 
+/** A past chat's hit shows more: its one best line is the fact the Director may need. */
+const CHAT_SNIPPET = 400;
+
 /** The part of `text` around the first matched term, cut to one line. */
-export function snippet(text: string, terms: readonly string[]): string {
+export function snippet(
+  text: string,
+  terms: readonly string[],
+  SNIPPET = SNIPPET_DEFAULT,
+): string {
   const flat = oneLine(text);
   if (flat.length <= SNIPPET) return flat;
   const low = flat.toLowerCase();
@@ -449,8 +456,12 @@ export async function search(
         });
         searched.add("chat");
         for (const l of lines) {
+          // The words found together in one line count more than words scattered through a long message.
           const score = scoreFields(
-            [{ text: l.text, weight: 1 }],
+            [
+              { text: l.best, weight: 2 },
+              { text: l.text, weight: 1 },
+            ],
             terms,
             query,
           );
@@ -459,7 +470,7 @@ export async function search(
             source: "chat",
             id: l.id,
             title: `${l.where} ${l.role}${l.ts === undefined ? "" : ` ${l.ts.slice(0, 16)}`}`,
-            text: snippet(l.text, terms),
+            text: snippet(l.best, terms, CHAT_SNIPPET),
             // A chat line ranks just below a record of the same strength.
             score: score * 0.85,
             ...(l.ts === undefined ? {} : { ts: l.ts }),
