@@ -224,7 +224,10 @@ describe("one --agent for OpenCode on a local model", () => {
   test("--local route with a template's tools: one --agent", async () => {
     const repo = await sampleRepo();
     const core = await dispatchOc(repo, {
-      localRoute: { server: "https://10.0.0.214:20128/v1", model: "local-coder" },
+      localRoute: {
+        server: "https://10.0.0.214:20128/v1",
+        model: "local-coder",
+      },
       limits: TEMPLATE_LIMITS,
     });
     expect(agentFlags(core.run().argv)).toHaveLength(1);
