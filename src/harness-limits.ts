@@ -213,7 +213,11 @@ export function claudeLimits(
     }
     if (Object.keys(servers).length > 0)
       r.extraArgs.push("--mcp-config", JSON.stringify({ mcpServers: servers }));
-    if (chrome && o.chromeInArgs !== true) r.extraArgs.push("--chrome");
+    // Claude in Chrome is a built-in server `--strict-mcp-config` keeps, and the user's
+    // settings may turn it on for every session (seen on the PC's first real launch, which
+    // listed its 21 tools): it is turned off unless named.
+    if (o.chromeInArgs !== true)
+      r.extraArgs.push(chrome ? "--chrome" : "--no-chrome");
     const named = unique(l.mcp);
     r.applied.push(
       named.length === 0
@@ -274,9 +278,15 @@ export function agyLimits(l: HarnessLimits, ctx: LimitsContext): LimitsLaunch {
       );
     else {
       const named = `${model} (${word})`;
-      const list = (ctx.probe ?? (() => null))(["agy", "models"]);
-      const has =
-        list?.split(/\r?\n/).some((line) => line.trim() === named) ?? false;
+      // `agy models` prints `<id>\t<name>` per model (agy 1.6); anything else is not a list.
+      const raw = (ctx.probe ?? (() => null))(["agy", "models"]);
+      const names =
+        raw
+          ?.split(/\r?\n/)
+          .filter((line) => line.includes("\t"))
+          .map((line) => (line.split("\t").at(-1) as string).trim()) ?? [];
+      const list = names.length === 0 ? null : names;
+      const has = list?.includes(named) ?? false;
       if (has) {
         r.model = named;
         r.applied.push(`effort ${l.effort} (model ${named})`);
@@ -608,8 +618,6 @@ export function mergeOpencodeConfig(
 
 // ---------------------------------------------------------------- Pi
 
-const PI_EFFORTS = ["off", "minimal", "low", "medium", "high", "xhigh"];
-
 const PI_TOOLS: Readonly<Record<string, readonly string[]>> = {
   Read: ["read"],
   Grep: ["grep"],
@@ -621,21 +629,18 @@ const PI_TOOLS: Readonly<Record<string, readonly string[]>> = {
 };
 
 /**
- * Pi 0.73 (read on the Mac): `--thinking <level>` and `--tools <list>` (an allow list over the
- * built-in, extension and custom tools). Pi has no MCP client, so it never has a server it was
- * not given, and cannot be given one.
+ * Pi 0.73 (read on the Mac): `--tools <list>`, an allow list over the built-in, extension and
+ * custom tools. Pi has `--thinking <level>`, but its only models are the route's, whose provider
+ * file says `supportsReasoningEffort: false`; with it the request Pi sends carries no effort
+ * (read from that request on the Mac), so the effort is said "not supported", not passed. Pi has
+ * no MCP client, so it never has a server it was not given, and cannot be given one.
  */
 export function piLimits(l: HarnessLimits, ctx: LimitsContext): LimitsLaunch {
   const r = empty();
-  if (l.effort !== undefined) {
-    if (PI_EFFORTS.includes(l.effort)) {
-      r.extraArgs.push("--thinking", l.effort);
-      r.applied.push(`effort ${l.effort} (--thinking)`);
-    } else
-      r.notSupported.push(
-        `effort ${l.effort}: pi takes ${PI_EFFORTS.join(", ")}`,
-      );
-  }
+  if (l.effort !== undefined)
+    r.notSupported.push(
+      `effort ${l.effort}: pi's OmniRoute route sends no reasoning effort to the model`,
+    );
   if (l.tools !== undefined) {
     const m = mapTools(l.tools, PI_TOOLS);
     r.extraArgs.push("--tools", m.mapped.join(","));

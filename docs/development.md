@@ -2694,6 +2694,24 @@ Task P23.SS1.SH1.T1; spec `.scratch/agent-templates/spec.md` sections 4 and 6. A
 
 Check: `bun test test/agent-templates.test.ts test/skills-in-berths.test.ts`.
 
+### Effort, tools and MCP servers on each harness (task P23.SS1.SH1.T3)
+
+`fleetctl dispatch <task> --agent <template>` starts the agent with the template's class and model, unless `--class` or `--model` names others (the template's model is used only with its own class). It also passes the template's effort, tool allow list and MCP servers to that one launch. Each harness's `limits` (`src/harness-limits.ts`, called through `harnessLimits` in `src/adapters.ts`) turns them into the program's own arguments, files and settings. The dispatch result prints one line for each thing it set and one `not supported:` line for each thing the program cannot take. Such a line never stops the launch. The `--json` result carries the same lines as `limits.applied` and `limits.notSupported`.
+
+| Harness | Effort | Tools | MCP servers |
+| --- | --- | --- | --- |
+| claude-code | `--effort` | `--tools=<names>` and `--allowedTools=<entries>` | `--strict-mcp-config` and `--no-chrome`. A named server is given with `--mcp-config`, and `claude-in-chrome` is given with `--chrome` |
+| perplexity | as claude-code | as claude-code | as claude-code, keeping its own `--chrome` |
+| antigravity | the model's own name (`Gemini Hydrogen (Low)`) when `agy models` lists it. agy 1.6 refuses `--effort` for every model it lists. With no model, `--effort` | a custom agent `<berth>/.agents/agents/fleet-worker.md` with `tools:`, started with `--agent fleet-worker`. agy 1.6 gives such an agent no Grep or Glob tool | the same agent, with `inheritMcp: false`. A named server is not supported |
+| codex | `-c model_reasoning_effort="<level>"` | not supported. A read-only template gets `--sandbox read-only` | `-c mcp_servers.<name>.enabled=false` for each server in the account's `config.toml` (or `CODEX_HOME`), and `--disable apps` |
+| opencode | `--variant` | an agent `fleet` in `OPENCODE_CONFIG_CONTENT`: `tools: {"*": false, ...}`, a command pattern in `permission.bash`, started with `--agent fleet` | `enabled: false` for each server in the account's `opencode.json`/`.jsonc` |
+| pi | not supported. The route's provider file says `supportsReasoningEffort: false`, so Pi sends none | `--tools read,grep,find,ls,...` | none: Pi has no MCP client |
+| gemini, the ACP classes | not supported | not supported | not supported |
+
+The harness reads its settings from the account's home, so dispatch does too, never from a stand-in fleet home. A REA task's `rea` server, which dispatch already gives the launch, is neither given twice nor turned off. The live proofs, with what each agent listed, are in `.scratch/agent-templates/proof-03.md`. To run one again: `FLEET_PROOF_CLASS=<class> FLEET_PROOF_TEMPLATE=code-search bun test --timeout 600000 test/class-dispatch-proof.test.ts`. It is opt-in, costs model tokens, and runs in a private core with a throwaway fleet home. Ticket 05 adds the Task's `agent` field, the brief block and the refusals.
+
+Check: `bun test test/harness-limits.test.ts`.
+
 ## Workflow scripts in a sandbox (task P21.SS4.SH1.T1)
 
 `runWorkflow(source, options)` in `src/workflow-sandbox.ts` runs a workflow script. The script starts with `export const meta = { name, description, phases }` and may call `agent(prompt, { label, class, model, schema, phase })`, `parallel(fns)`, `pipeline(items, ...stages)`, `phase(title)`, `log(text)` and `budget()`. Top-level `await` and `return` work; `args` holds the run's arguments. `readWorkflowMeta(source)` reads the meta without running anything after it. This module dispatches nothing: the caller passes the agent function (`(call) => Promise<{ result, costUsd? }>`). The plan-backed runs (task P21.SS4.SH1.T2) pass one that dispatches; the tests and the sample pass the fake in `src/workflow-fake-agent.ts`.

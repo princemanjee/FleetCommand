@@ -16,9 +16,9 @@ Give each Ship Class in src/adapters.ts the launch arguments for effort, a tool 
 
 ## Acceptance
 
-- [ ] a launch-argument unit test per Ship Class for effort, tools and MCP
-- [ ] a live proof per harness that runs on the PC (claude-code, antigravity, codex, opencode) and pi on the Mac, kept in .scratch/agent-templates/proof-03.md with the command and what the agent listed
-- [ ] for every flag the program does not have, the dispatch result says not supported instead of failing
+- [x] a launch-argument unit test per Ship Class for effort, tools and MCP
+- [x] a live proof per harness that runs on the PC (claude-code, antigravity, codex, opencode) and pi on the Mac, kept in .scratch/agent-templates/proof-03.md with the command and what the agent listed
+- [x] for every flag the program does not have, the dispatch result says not supported instead of failing
 - [ ] `bun run check` passes
 
 ## Try it
