@@ -92,6 +92,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
     "config",
   ],
   loop: ["add", "list", "rm"],
+  workflow: ["run", "resume", "stop", "ls", "show"],
   wait: [],
   preview: [],
   teleport: ["check", "arrive"],
