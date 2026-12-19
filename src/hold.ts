@@ -55,8 +55,10 @@ import {
 import { suggestedFor } from "./decision-suggest-cache.ts";
 import {
   afterDocsAnswer,
+  DOCS_PROMPT,
   DOCS_SOURCE,
   type DocsPublisher,
+  openDocsQuestion,
   publishTip,
   syncDocsDecision,
 } from "./docs-publish.ts";
@@ -189,6 +191,17 @@ export function addHold(
     throw new PlanError(
       `${origin.id} is already a decision; answer it instead of holding it again`,
     );
+  // Task P10.SS1.SH1.T143: the docs update question is asked once across the plan, not once per task.
+  if (
+    input.prompt === DOCS_PROMPT &&
+    input.source?.startsWith(DOCS_SOURCE) !== true
+  ) {
+    const open = openDocsQuestion(plan);
+    if (open !== undefined)
+      throw new PlanError(
+        `${open.id} already asks the docs update question; answer it instead of asking again`,
+      );
+  }
   const parent = origin.parent as string;
   let n = 0;
   for (const i of [...plan.items, ...[...taken].map((id) => ({ id }))]) {
