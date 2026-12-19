@@ -164,9 +164,28 @@ describe("the suggestion", () => {
           "Agent templates: the First Mate picks a template for every Task",
       }),
     ).toEqual({ slug: "builder", words: [] });
-    // "write" is in three roles (database, docs writer, marketing) and nothing else matches.
-    expect(suggestTemplate(BUILTIN, { title: "Write it" }).slug).toBe(
+    // "design" is in three templates (database, IAM, front-end): a third of a point each, not enough.
+    expect(suggestTemplate(BUILTIN, { title: "Design it" }).slug).toBe(
       "builder",
+    );
+    // A word every description uses decides nothing: "nothing" is not "changes nothing".
+    expect(
+      suggestTemplate(BUILTIN, {
+        title: "Nothing is queued",
+        desc: "Report it.",
+      }).slug,
+    ).toBe("builder");
+  });
+
+  test("one stray description word is not enough; the same word in the title is", () => {
+    // A ticket's "Migration:" heading in the description once made every such Task a database one.
+    const desc =
+      "Migration: moves the diff onto the new tab. Try it: 1. open it.";
+    expect(suggestTemplate(BUILTIN, { title: "Changes tab", desc }).slug).toBe(
+      "builder",
+    );
+    expect(suggestTemplate(BUILTIN, { title: "Lobby migration" }).slug).toBe(
+      "database",
     );
   });
 

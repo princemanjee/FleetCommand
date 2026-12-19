@@ -19,16 +19,21 @@ import type { Plan, PlanItem } from "./plan-store.ts";
 export const DEFAULT_TEMPLATE = "builder";
 
 /**
- * Words that say nothing about the kind of work: articles, joining words, and the words every
- * template's role shares ("agent", "builds", "proves", "its own copy").
+ * Words that say nothing about the kind of work: articles, joining words, the words every
+ * template's role shares ("agent", "builds", "proves", "its own copy"), and words of roles and
+ * skill names that every Task's description uses too ("report", "file", "write", "code", "model":
+ * a dry run over the real plans matched them on Tasks of every kind).
  */
 const STOP_WORDS = new Set(
   (
     "a an the and or of for to in on at by with from into onto as is are be it its this that these those " +
     "what which who when where how all any every each some no not one two three it's them they their " +
+    "nothing something anything everything " +
     "agent agents task tasks build builds built make add new run runs use uses using own copy repo " +
     "prove proves work works first test fleetctl bun check pass passes step steps try then " +
-    "change changes update updates fix fixes set get show plan does do done get via per"
+    "change changes update updates fix fixes set get show plan does do done via per " +
+    "report reports found file files start starts write writes code model models large language " +
+    "specialist expert developer terminal terminals real out"
   ).split(" "),
 );
 
@@ -77,10 +82,17 @@ export interface SuggestInput {
   skills?: readonly string[];
 }
 
+/** How much a word found only in the description counts, against one in the title or skills. */
+export const DESC_WEIGHT = 0.5;
+/** The least score that names a template; below it the suggestion is `builder`. */
+export const MIN_SCORE = 1;
+
 /**
  * The template for a Task: the Commander template whose role and skills share the most of the
- * Task's words, each word weighted by how few templates have it. `builder` when no word matches
- * or two templates tie for the top.
+ * Task's words, each word weighted by how few templates have it (`1 / templates with it`) and
+ * halved when it is only in the description. `builder` when no template reaches `MIN_SCORE` or
+ * two templates tie for the top. A word of the title alone is enough when only one template has
+ * it; a description needs two such words, so one stray word in a long description decides nothing.
  */
 export function suggestTemplate(
   templates: readonly Pick<
@@ -89,13 +101,13 @@ export function suggestTemplate(
   >[],
   input: SuggestInput,
 ): Suggestion {
-  const task = wordsOf(
+  const strong = wordsOf(
     [
       input.title,
-      input.desc ?? "",
       ...(input.skills ?? []).map((s) => s.split(":").pop() ?? s),
     ].join(" "),
   );
+  const task = new Set([...strong, ...wordsOf(input.desc ?? "")]);
   const commanders = templates.filter((t) => t.rank === "commander");
   const words = new Map(commanders.map((t) => [t.slug, templateWords(t)]));
   const df = new Map<string, number>();
@@ -105,10 +117,13 @@ export function suggestTemplate(
     .map((t) => {
       const ws = words.get(t.slug) ?? new Set<string>();
       const hits = [...task].filter((w) => ws.has(w));
-      const score = hits.reduce((s, w) => s + 1 / (df.get(w) ?? 1), 0);
+      const score = hits.reduce(
+        (s, w) => s + (strong.has(w) ? 1 : DESC_WEIGHT) / (df.get(w) ?? 1),
+        0,
+      );
       return { slug: t.slug, hits, score };
     })
-    .filter((s) => s.score > 0)
+    .filter((s) => s.score >= MIN_SCORE - 1e-9)
     .sort((a, b) => b.score - a.score || a.slug.localeCompare(b.slug));
   const top = scored[0];
   const next = scored[1];

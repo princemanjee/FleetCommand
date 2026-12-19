@@ -635,28 +635,33 @@ async function runBackfillAgents(
       )(root);
       if (pulled.state === "timed-out" || pulled.state === "failed")
         o.err(`fleetctl plan: ${pulled.line}`);
-      if (readPlan(root, so) === undefined) {
+      const read = readPlan(root, so);
+      if (read === undefined) {
         if (f.explicit) throw new PlanError("no plan in this repository yet");
         plans.push({ root, skipped: "no plan" });
         continue;
       }
       const templates = suggestableTemplates({ repoRoot: root, ...so });
+      // A dry run only reads: the plan write path shares the plan even when nothing changed.
+      if (f.dryRun) {
+        plans.push({ root, rows: backfillPlan(read, templates).rows });
+        continue;
+      }
       const rows = await updatePlan(root, so, (cur) => {
         if (cur === undefined)
           throw new PlanError("no plan in this repository yet");
         const r = backfillPlan(cur, templates);
-        return { plan: f.dryRun ? undefined : r.plan, result: r.rows };
+        return { plan: r.plan, result: r.rows };
       });
-      if (!f.dryRun)
-        writeBackfillMarker(
-          root,
-          {
-            at: new Date().toISOString(),
-            set: rows.filter((r) => r.state === "set").length,
-            kept: rows.filter((r) => r.state === "kept").length,
-          },
-          so,
-        );
+      writeBackfillMarker(
+        root,
+        {
+          at: new Date().toISOString(),
+          set: rows.filter((r) => r.state === "set").length,
+          kept: rows.filter((r) => r.state === "kept").length,
+        },
+        so,
+      );
       plans.push({ root, rows });
     } catch (e) {
       plans.push({ root, error: (e as Error).message });
