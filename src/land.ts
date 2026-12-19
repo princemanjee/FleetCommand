@@ -1619,6 +1619,33 @@ export function landingWakes(
 }
 
 /**
+ * T167: the First Mate's wakes for machine updates that failed after a landing. The landing keeps
+ * the warning (`<command>: <machine> is degraded: ... (exit N): <error>`); one wake per warning
+ * names the machine and the error, so a machine left on an older build is never silent. A machine
+ * the guard skipped on purpose (`not run on`) is not a failure and raises nothing.
+ */
+export function machineUpdateWakes(
+  spacedock: string,
+  entries: LandEntry[],
+): WakeEntry[] {
+  const out: WakeEntry[] = [];
+  for (const e of entries)
+    for (const w of e.warnings) {
+      if (!w.startsWith(SECTORS_PREFIX) || !/ is degraded: /.test(w)) continue;
+      const text = w.slice(SECTORS_PREFIX.length).trim();
+      out.push({
+        id: `machine-update-${spacedock}-${e.task}-${e.accepted_at}-${Bun.hash(w).toString(36)}`,
+        ts: e.updated_at,
+        spacedock,
+        state: "blocked",
+        line: `machine update failed after landing ${e.task}: ${text}; that machine kept its older build`,
+        reason: "machine-update-failed",
+      });
+    }
+  return out;
+}
+
+/**
  * The watcher's landing pass for one spacedock (every minute): with `[land] auto = true`, run the
  * queue when it has work (a catch-up worker that reported done lands here), then name the overdue
  * Tasks. Never throws.
@@ -1644,7 +1671,10 @@ export async function landPass(
     o.log?.(`${spacedock}: landing: ${problem(e)}`);
   }
   try {
-    return landingWakes(spacedock, landStatus(root, o));
+    return [
+      ...landingWakes(spacedock, landStatus(root, o)),
+      ...machineUpdateWakes(spacedock, readLandQueue(root)),
+    ];
   } catch {
     return [];
   }
