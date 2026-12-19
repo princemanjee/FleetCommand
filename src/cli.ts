@@ -132,6 +132,7 @@ import { runSpendPanelCommand } from "./spend-panel.ts";
 import { installFleetCa } from "./starfleet-tls.ts";
 import { runStatusCommand, writeStatusFile } from "./status.ts";
 import { runSupervisorCommand } from "./supervisor-log.ts";
+import { runDirectorCommand } from "./director-cli.ts";
 import { readOnlyRefusal } from "./deep-search.ts";
 import { runSearchCommand } from "./search-cli.ts";
 import { MEMORY_COMMANDS, runTeamMemoryCommand } from "./team-memory.ts";
@@ -174,7 +175,7 @@ export const HELP_LINES: readonly string[] = [
   "",
   "Frozen: (dev runs from a source checkout only)",
   "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, colors,",
-  "  consolidate, decide, decommission, dev, doctor, events, exec, fighter, fleet, fork, gate, git, guard, hc, hold,",
+  "  consolidate, decide, decommission, dev, director, doctor, events, exec, fighter, fleet, fork, gate, git, guard, hc, hold,",
   "  hp, hq, icon, import, install, land, lesson, lint, loop, mailbox, memory, migrate, orchestrator, owner, plan,",
   "  permission, pr, preview, recall, reject, remember, reposync, resume, route, run, sandbox, say, screen, search, secret, sector, services,",
   "  signin, source, spend, stats, supervisor, sync, teleport, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch, workflow",
@@ -676,6 +677,8 @@ export function main(
     });
   if (args[0] === "status")
     return runStatusCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "director")
+    return runDirectorCommand(args.slice(1), { out, err });
   if (args[0] === "supervisor")
     return runSupervisorCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "shipslog")
