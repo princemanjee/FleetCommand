@@ -1,6 +1,6 @@
 # Site redo: a marketing home page in Hyperreal 3D and Terminal
 
-Status: D9 and D11 to D15 answered by the owner on 19 Dec 2026 (D10, a copy of D9, takes its answer); D1 to D6 and D8 still wait on him (Decisions page, P10.SS1.SH1.T159.Dn). Tickets that wait on nothing else are ready-for-agent.
+Status: ready-for-agent. Every choice, D1 to D15, answered by the owner on 19 Dec 2026 (D7 and D10, copies of D6 and D9, take their answers). The one step still to come to him is the home page's words, for his approval (ticket 08).
 
 Plan Task: P10.SS1.SH1.T159 (grill, spec and tickets only; nothing is built or published in it).
 Decision record: ADR 0011 (the site redo keeps the local Pages build and takes the design systems in as copied files). Terms: `GLOSSARY.md`.
@@ -21,10 +21,10 @@ Today:
 
 A new home page, with About and Creator in the home page's style, and the docs and manuals kept in LCARS (owner's choice D11):
 
-1. **The two design systems**, copied in from the owner's zips by a rerunnable script, never edited in place (ADR 0011). How they share the page is the owner's choice (D1); the recommended answer is option A: Hyperreal 3D is the stage (navigation, hero, sections, cards, product shots) and Terminal is the screen (every live demo of `fleetctl` is a Terminal window standing in a Hyperreal slab).
-2. **One brand hue** (D2) sets both systems at once through their shared Prism engine. Hyperreal opens in the light setting the owner picks (D3); Terminal is always dark.
-3. **A story** (D4) that shows all five areas (coding, devops, bug tracking, agents, orchestration) in one tool, in the words the owner picks (D5).
-4. **Demonstration** (D8) from real material: FleetView screenshots that already exist in the manuals, and a replayed terminal session recorded once from a real run.
+1. **The two design systems**, copied in from the owner's zips by a rerunnable script, never edited in place (ADR 0011). They share the page as option A (D1): Hyperreal 3D is the stage (navigation, hero, sections, cards) and Terminal is the screen (every live demo is a Terminal window standing in a Hyperreal slab).
+2. **One brand hue, 263 blue** (D2), sets both systems at once through their shared Prism engine. Hyperreal opens in Hybrid (dusk) (D3); Terminal is always dark.
+3. **Four stories, each in its own section and told the way that suits its delivery** (D4), all showing the five areas (coding, devops, bug tracking, agents, orchestration) in one tool, in plain words first with the Starfleet names as flavour (D5).
+4. **Demonstration** (D8): a replayed terminal session recorded once from a real run, a recorded FleetView video of the same run, and an interactive sample fleet.
 5. **One main call to action: install**, the one-line installer to copy (D9); GitHub, the Quick Start and a run as smaller links.6. **Real numbers** from the owner's fleet, refreshed at each publish: counts only, no money (D13: "Yes, counts only, no money").
 7. **The Prism control panel** on every page (D12: "Yes, on every page").
 8. **The site check** builds the site and checks every link before any publish (rule 4.6).
@@ -41,6 +41,13 @@ His answers so far (19 Dec 2026, his exact words):
 
 | Decision | His answer |
 | --- | --- |
+| D1 | "A: Hyperreal is the stage, Terminal is the screen" |
+| D2 | "263, blue (both systems' default)" |
+| D3 | "Hybrid (dusk)" |
+| D4 | "Do all the above and seperate so that each tells a version of the story that best suitsa that style of delivery." (all four stories; see "The story") |
+| D5 | "Plain words first, Starfleet names as flavour" |
+| D6 | "Long: one scroll, about nine sections" (D7, its copy, takes the same answer) |
+| D8 | "A replayed terminal session; An interactive sample fleet; A recorded video of FleetView" (FleetView screenshots were not chosen) |
 | D9 | "Install: the one-line installer to copy" (D10, its copy, takes the same answer) |
 | D11 | "Restyle all of them to match the new home / docs and manuals in stay in LCARS, / Home About and Creator in the home page's style (a hybrid of Hyper3d and Terminal); / the manuals keep their search and Mac/PC filter." (line breaks shown as /). Read as: the docs and manuals stay in LCARS with their search and filter; Home, About and Creator take the hybrid style. |
 | D12 | "Yes, on every page" |
@@ -70,21 +77,34 @@ Known preferences that are not reopened: Hyperreal's shadow and extrusion angle 
 
 ## Page sections
 
-The long page, top to bottom. Medium drops "How it works", "Numbers" and "Works with"; short also drops "The story" and "Questions". "Features by job function" and "Savings and productivity" are in every length: the owner asked for both (19 Dec 02:31).
+The long page (D6: "Long: one scroll, about nine sections"), top to bottom:
 
-1. **Hero**: the headline, one sentence, the main call to action with the one-line installer, and a live run (a Terminal window replaying a real `fleetctl` session).
-2. **The story** (D4): with the recommended answer, one bug followed from `fleetctl bug add` to a merged fix, each step a short panel naming which of the five areas it is.
-3. **The five areas**: coding, devops, bug tracking, agents and orchestration, a card each, each linking to its manual section.
+1. **Hero**: the headline, one sentence, the main call to action with the one-line installer (D9), and a live run (a Terminal window replaying a real `fleetctl` session).
+2. **Story one, one bug from report to merge**: one bug followed from `fleetctl bug add` to a merged fix, each step a short panel naming which of the five areas it is, told by the replayed session and the FleetView video (D4, D8).
+3. **Story two, the five areas side by side**: coding, devops, bug tracking, agents and orchestration, a card each with its own small demo, each linking to its manual section.
 4. **Features** (D14): the feature list in three tabs, by job, by the five areas and by team size, so a reader picks their own view; see the next section.
 5. **Savings and productivity** (D15): estimates from recorded data in tokens, hours and percentages (no dollar totals), each with its basis, and the visitor calculator; see "Savings and productivity estimates".
-6. **FleetView tour**: four to six real screenshots (Dashboard, Agent map, Plan, Decisions, Bugs, Ship's Log) in slabs, each with one line.
-7. **How it works**: the chain of command in plain words (owner, supervisor, agents in isolated copies), with the Starfleet names beside them (D5), and what still comes to a person.
+6. **Story three, your machines, your models, your costs**: the interactive sample fleet (D8), a clickable plan and agent map over sample Mac, PC and Linux machines and local and cloud models; costs in tokens and percentages only (D13, D15).
+7. **Story four, the chain of command (How it works)**: the chain of command in plain words (owner, supervisor, agents in isolated copies), with the Starfleet names beside them as flavour (D5), and what still comes to a person.
 8. **Numbers** (D13): counts from the owner's fleet at the last publish; no money.
 9. **Works with**: agent programs (the Ship Classes in `src/adapters.ts`: Claude Code, Codex, Antigravity, OpenCode, Gemini CLI, Perplexity in Chrome and Pi, plus local models) and machines (macOS, Windows, Linux).
 10. **Install**: the three installers (`install.sh`, `install.ps1`, `install.cmd`) already served from the site, and the Quick Start.
 11. **Questions**: five or six short answers (is it free and open source, what does it run on, does it need a cloud service, which models).
 
 The main menu on every marketing page carries: Product (the home page), Features, Savings, Docs (`/docs/`), GitHub, and the main call to action (D9).
+
+## The story
+
+The owner chose all four stories (D4: "Do all the above and seperate so that each tells a version of the story that best suitsa that style of delivery."). Each has its own section and is told by the delivery that suits it:
+
+| Story | Section | Told by |
+| --- | --- | --- |
+| One bug from report to merge | 2 | the replayed terminal session and the FleetView video of the same real run, step panels naming each of the five areas |
+| The five areas side by side | 3 | five cards, each with its own small demo and manual link |
+| Your machines, your models, your costs | 6 | the interactive sample fleet; costs as tokens and percentages, never dollars (D13, D15) |
+| The Starfleet chain of command | 7 (How it works) | plain words with the Starfleet names as flavour (D5), and what still comes to a person |
+
+This pairing of story and delivery is the spec's reading of his words; the copy that tells each story comes to him for approval (ticket 08), where he can move a story to another delivery.
 
 ## Features by job function
 
@@ -154,15 +174,15 @@ The owner wants "a plan to move the docs site to a subfolder with a link from th
 1. As a visitor, I want to know in one sentence what FleetCommand does, so that I can decide in seconds whether to read on.
 2. As a visitor, I want to see it work (a real run and real screens) before I install anything, so that I believe it is a working product.
 3. As a visitor, I want to see coding, devops, bug tracking, agents and orchestration handled by one tool, so that I understand why I would replace several tools with it.
-4. As a visitor, I want plain words before the Starfleet vocabulary, so that I am not lost on the first screen (subject to D5).
+4. As a visitor, I want plain words before the Starfleet vocabulary, so that I am not lost on the first screen (D5).
 5. As a visitor, I want to copy one line to install it, so that trying it costs me a minute.
 6. As a visitor on a phone, I want the page to read well at narrow widths, so that a shared link works anywhere.
-7. As a visitor who uses a keyboard or a screen reader, I want visible focus, real headings and text alternatives for every screenshot and the replayed run, so that I can use the page.
+7. As a visitor who uses a keyboard or a screen reader, I want visible focus, real headings and text alternatives for the replayed run, captions on the video and a keyboard path through the sample fleet, so that I can use the page.
 8. As a visitor who prefers reduced motion, I want the replay and every transition still, so that the page does not move at me.
 9. As a docs reader, I want the manuals to stay in LCARS with their search, Mac and PC filter and diagrams working after the move to `/docs/`, so that the docs lose nothing (D11).
 10. As the owner, I want the page in my own design systems at my chosen hue, so that the site shows my design work too (D1, D2).
 11. As the owner, I want the design systems copied in by a script from my zips, so that a new version of a system is one rerun, and the site never drifts from the system.
-12. As the owner, I want the demo made from real runs and real screenshots, never invented output, so that what the page shows is true.
+12. As the owner, I want the replay and the video made from a real run, never invented output, and the sample fleet plainly labelled as sample data, so that what the page shows is true.
 13. As the owner, I want the site built and every link checked before any publish, so that a broken page never goes live (rule 4.6).
 14. As the owner, I want the site to build on my own machines and publish to `gh-pages` as today, never through GitHub Actions.
 15. As the owner, I want no private detail on the page (no machine names, paths, keys or costs: D13 and D15 keep money off), so that the public site leaks nothing.
@@ -179,9 +199,11 @@ The owner wants "a plan to move the docs site to a subfolder with a link from th
 - **Build and publish stay as they are**: Jekyll through `bun run pages:publish` where Docker answers, pushed to `gh-pages`. No new site generator, no GitHub Actions (ADR 0011).
 - **Design systems copied by a script** (`scripts/vendor-design-systems.ts`, new): reads the two zips from a path given on the command line, copies `tokens.css`, `components/bundle.css` and `components/bundle.js` of each into `assets/ds/hyperreal/` and `assets/ds/terminal/`, and writes a `SOURCE.md` naming the zip, its date and each file's hash. React 18 UMD (needed only by Hyperreal's components) is copied into `assets/ds/vendor/`. The site loads nothing from a CDN.
 - **Static first**: content is static HTML and Markdown that uses the systems' material and type classes (`hyp-m-panel`, `hyp-m-card`, `hyp-display`, `t-panel`, `t-titlebar` and so on), so every page reads without JavaScript. Scripts are only for the Prism control panel (on every page, D12), the replayed run, the feature tabs (D14) and the savings calculator (D15).
-- **Two systems on one page** (only with D1 option A or B): both define the same custom-property names on the root element, and each Prism engine writes them there. The page's own system owns the root; the other system's tokens are rescoped to a wrapper class (`ds-terminal` or `ds-hyperreal`) by the copy script, and the guest system's token values are computed from the same Prism state (`Terminal.engine` or `Hyperreal3D.engine.compute`) and written on the wrapper, so one hue colours both. Only one Prism control panel per page.
+- **Two systems on one page** (D1 option A: Hyperreal owns the page, Terminal is the guest): both define the same custom-property names on the root element, and each Prism engine writes them there. The page's own system owns the root; the other system's tokens are rescoped to a wrapper class (`ds-terminal` or `ds-hyperreal`) by the copy script, and the guest system's token values are computed from the same Prism state (`Terminal.engine` or `Hyperreal3D.engine.compute`) and written on the wrapper, so one hue colours both. Only one Prism control panel per page.
 - **The replayed run** is recorded once from a real `fleetctl` session (its ledger and terminal text), saved as a small JSON file of timed lines in `assets/demo/`, and played by a short script into a Terminal window. With reduced motion, or with no JavaScript, the whole session shows at once. Every line comes from the recording; nothing is typed by hand.
-- **Screenshots** are chosen from `docs/manuals/*/img/`, copied at publish (as the manuals' pictures are today), each with an `alt` text naming what it shows. Any picture that shows a private detail is retaken or cropped before it goes on the home page.
+- **The FleetView video** (D8) is a short, muted, captioned screen recording of FleetView during the same real run as the replay, with a poster image; it never autoplays under reduced motion, and without JavaScript the poster and captions text show. Anything private in it is re-recorded, never blurred over.
+- **The interactive sample fleet** (D8) is a small in-browser plan and agent map over a static sample-data file shaped like FleetCommand's plan and ledger records, every name, path and cost replaced by a sample one and labelled "Sample data" on screen; no network calls; without JavaScript a static picture shows.
+- FleetView screenshots were not chosen for the home page (D8).
 - **Numbers** (D13, counts only, no money): `scripts/fleet-numbers.ts` reads the plan and ledger at publish and writes `_data/fleet_numbers.yml` with counts only (Tasks done, merges, agents run, machines); the home page reads it with Liquid.
 - **Pages** (D11): `index.md` is rewritten on a new `_layouts/home.html`; About and Creator move onto the same layout. `_layouts/default.html` and the manuals site template in `scripts/docs-site.ts` stay in LCARS; the manuals keep search, the term index, the Mac and PC filter and Mermaid. The docs restyle Task (P24.SS3.SH1.T1) is not needed and waits for the First Mate to close it.
 - **The site check** (rule 4.6): `bun run check` gains a site test that checks the new pages the way `scripts/pages-site.ts` checks today's (front matter, layouts, includes, navigation links) and also that every asset a page names exists and no page loads from a CDN. Today `bun run pages:publish` checks the source copy (`checkPagesSite`, and `checkSiteLinks` over the Markdown and the manuals site) and then runs the Jekyll build, but nothing checks the links in the HTML Jekyll writes, so a broken `href` or `src` in a layout, or a missing asset, would publish. A new check reads every page of the built site (`.fleet/pages/site`) and refuses the push when any link or asset inside the site does not resolve. The dry run (`bun run pages:publish -- --dry-run`, on the Mac, where Docker runs) is then the build-and-links check every page ticket runs.

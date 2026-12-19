@@ -1,4 +1,4 @@
-# 06: Savings and productivity estimates and the calculator's ratios, computed from recorded data, each labelled with its basis
+# 07: Savings and productivity estimates and the calculator's ratios, computed from recorded data, each labelled with its basis
 
 **Epic:** Site redo: a marketing home page in Hyperreal 3D and Terminal. **Feature:** The home page. **Sprint:** Home page.
 

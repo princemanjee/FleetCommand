@@ -1,4 +1,4 @@
-# 05: Feature catalogue in three views (by job, by the five areas, by team size), every entry checked against the manuals and the code
+# 06: Feature catalogue in three views (by job, by the five areas, by team size), every entry checked against the manuals and the code
 
 **Epic:** Site redo: a marketing home page in Hyperreal 3D and Terminal. **Feature:** The home page. **Sprint:** Home page.
 

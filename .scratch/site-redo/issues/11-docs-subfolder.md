@@ -1,4 +1,4 @@
-# 10: Move the docs site into the /docs/ subfolder with a Docs link in the main menu and redirects from old addresses
+# 11: Move the docs site into the /docs/ subfolder with a Docs link in the main menu and redirects from old addresses
 
 **Epic:** Site redo: a marketing home page in Hyperreal 3D and Terminal. **Feature:** The existing pages and acceptance. **Sprint:** Existing pages and acceptance.
 

@@ -1,4 +1,4 @@
-# 11: Not needed: the Docs Library and manuals stay in LCARS (owner, D11); close without building
+# 12: Not needed: the Docs Library and manuals stay in LCARS (owner, D11); close without building
 
 **Epic:** Site redo: a marketing home page in Hyperreal 3D and Terminal. **Feature:** The existing pages and acceptance. **Sprint:** Existing pages and acceptance.
 
