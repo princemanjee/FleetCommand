@@ -33,6 +33,7 @@ import {
   recordProposedLesson,
   removeLesson,
 } from "./lessons.ts";
+import { loadLibraryLessons } from "./library-lessons.ts";
 import { spacedockNameOf } from "./memory-filing.ts";
 import {
   type Hold,
@@ -177,6 +178,12 @@ function knownLessons(root: string, o: ScanOptions): Lesson[] {
     const l = lessonFromData(r.data, undefined, r.ts);
     if (l !== undefined) out.push(l);
   }
+  // The PRM library's lessons count as known (task P15.SS3.SH1.T3), so a scan never proposes one
+  // again. The scan only reads them: it never saves, changes or drops a library lesson.
+  out.push(
+    ...loadLibraryLessons({ home: o.home, platform: o.platform, env: o.env })
+      .lessons,
+  );
   return out;
 }
 

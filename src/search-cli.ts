@@ -13,9 +13,9 @@ import {
 } from "./search.ts";
 
 export const SEARCH_USAGE = [
-  "Usage: fleetctl search <words> [--source <plan|report|decision|ledger|mempalace|hindsight>]... [--limit N] [--json] [--root <path>]",
+  "Usage: fleetctl search <words> [--source <plan|report|decision|ledger|mempalace|hindsight|mailbox|chat>]... [--limit N] [--json] [--root <path>]",
   '       fleetctl search --deep "<question>" [--json] [--root <path>]',
-  "Searches the plan, reports, held decisions, the ledger, MemPalace and Hindsight, ranked together.",
+  "Searches the plan, reports, held decisions, the ledger, MemPalace, Hindsight, the team chat and past chats (this project's First Mate and Commander transcripts on this machine), ranked together.",
   "--deep asks Claude Haiku (the owner's login) whose only tool is read-only fleetctl; it answers with the record ids it used.",
 ];
 
