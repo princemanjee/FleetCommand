@@ -3,6 +3,7 @@
 // refused (`assertNotAgent`, the same rule as loops). `ls` and `show` are for anyone.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { ledgerPath, readLedger } from "./ledger.ts";
 import { assertNotAgent, type PlanCommandOptions } from "./plan-command.ts";
 import { findRepoRoot } from "./plan-store.ts";
 import {
@@ -16,12 +17,14 @@ import {
   stopRun,
   type WorkflowDeps,
 } from "./workflow-run.ts";
+import { workflowRunViews } from "./workflow-views.ts";
 
 export const WORKFLOW_USAGE = `Usage: fleetctl workflow run <file> [--args <json>] [--budget <usd>] [--fresh] [--root DIR] [--json]
        fleetctl workflow resume <run> [--budget <usd>] [--root DIR] [--json]
        fleetctl workflow stop <run> [--root DIR]
        fleetctl workflow ls [--json] [--root DIR]
        fleetctl workflow show <run> [--json] [--root DIR]
+       fleetctl workflow view [--json] [--root DIR]   every run with its phases and each call's state, tokens, dollars
   Each agent() call of the script becomes a Task in the standing Workflows Ship and is dispatched with its
   class and model. run waits for the run to end and prints its result. --budget is the run's shield in
   dollars: once its Tasks cost that much the run is held (budget.exceeded) until resume --budget raises it.
@@ -199,6 +202,25 @@ export async function runWorkflowCommand(
           o.out(
             `${r.id}  ${r.status}  ${r.name}  ${money(r.budget_usd)}  started ${r.started}${r.loop ? `  loop ${r.loop}` : ""}`,
           );
+      return 0;
+    }
+    if (verb === "view" && positional.length === 0) {
+      // What FleetView's Plans page reads: every run with its phases and each call's state, tokens and dollars.
+      const views = workflowRunViews(
+        readLedger(ledgerPath(root, deps.ledger ?? {})).records,
+      );
+      if (json) o.out(JSON.stringify(views, null, 2));
+      else if (views.length === 0) o.out("no workflow runs");
+      else
+        for (const r of views) {
+          o.out(
+            `${r.id}  ${r.status}  ${r.name}  ${r.done}/${r.calls} calls done, ${r.running} running, ${r.failed} failed, ${r.tokens} tokens, $${r.cost_usd}`,
+          );
+          for (const p of r.phases)
+            o.out(
+              `  phase ${p.title}: ${p.done} done, ${p.running} running, ${p.failed} failed`,
+            );
+        }
       return 0;
     }
     if (verb === "show" && positional.length === 1) {
