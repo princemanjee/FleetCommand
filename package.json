@@ -48,6 +48,8 @@
     "typescript": "5.9.2"
   },
   "dependencies": {
+    "@jitl/quickjs-singlefile-mjs-release-sync": "0.32.0",
+    "quickjs-emscripten-core": "0.32.0",
     "smol-toml": "^1.9.1"
   }
 }
