@@ -2,6 +2,7 @@
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { runAcpHost } from "./acp-host.ts";
+import { runCursorDriver } from "./cursor-driver.ts";
 import { runAdmiralCommand } from "./admiral-cli.ts";
 import { runAgentCommand } from "./agent-cli.ts";
 import { runTemplateCommand } from "./agent-templates.ts";
@@ -775,6 +776,8 @@ export function main(
     return runDispatchCommand(args.slice(1), { out, err, home: homedir() });
   // An ACP agent program in this terminal (task P20.SS1.SH1.T1); dispatch starts it.
   if (args[0] === "acp-host") return runAcpHost(args.slice(1), undefined, err);
+  // The small ACP driver around `cursor-agent -p` (task P20.SS1.SH1.T3); the ACP host starts it.
+  if (args[0] === "cursor-driver") return runCursorDriver();
   if (args[0] === "lint")
     return args[1] === "skills"
       ? runSkillsLint(args.slice(2), { out, err })

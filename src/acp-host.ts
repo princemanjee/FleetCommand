@@ -23,6 +23,7 @@ import { join } from "node:path";
 import { AcpClient, type AcpError, TurnText } from "./acp-client.ts";
 import {
   type AcpEntry,
+  acpNotInstalled,
   findShipClass,
   type ShipClass,
   unwrapNpmShim,
@@ -30,6 +31,7 @@ import {
 import { flagString, parseArgs } from "./args.ts";
 import { ACP_SESSION_FILE } from "./native-session.ts";
 import { findProgram } from "./program-path.ts";
+import { readSecret } from "./secret-store.ts";
 import { getVersion } from "./version.ts";
 
 export const ACP_HOST_USAGE = `Usage: fleetctl acp-host --class <name> [--session <id>] [--model <m>] [--cwd <dir>]
@@ -73,6 +75,8 @@ export interface HostIo {
   startDetached(argv: string[], env: Record<string, string>): void;
   /** Whether the program can be found (on PATH or as a path). */
   found(program: string): boolean;
+  /** A secret's value from the secret store, or null when it is not stored. */
+  secret?(name: string): Promise<string | null>;
   /** Writes the session file in the Berth. */
   writeSession(cwd: string, data: Record<string, unknown>): void;
   sleep(ms: number): Promise<void>;
@@ -304,11 +308,19 @@ export class AcpHost {
       throw new AcpHostRefusal(
         `${this.o.cls.name}'s acp entry names no program`,
       );
-    if (!this.io.found(program))
-      throw new AcpHostRefusal(
-        `${program} is not installed (not found on PATH), so ${this.o.cls.name} cannot start; install it and sign in`,
-      );
+    const needed = entry.requires ?? program;
+    if (!this.io.found(needed))
+      throw new AcpHostRefusal(acpNotInstalled(this.o.cls, needed));
     const env = programEnv(entry, this.io.env);
+    if (entry.secretEnv !== undefined) {
+      // The key comes from the secret store, never from a brief or a file.
+      const key = await this.io.secret?.(entry.secretEnv.secret);
+      if (key === undefined || key === null || key === "")
+        throw new AcpHostRefusal(
+          `${this.o.cls.name} is not signed in: no secret "${entry.secretEnv.secret}" is stored on this machine; ${this.o.cls.signinHint ?? "store it with fleetctl secret set"}`,
+        );
+      env[entry.secretEnv.env] = key;
+    }
     await this.gateway(env);
     if (entry.home !== undefined) {
       try {
@@ -576,6 +588,13 @@ export function realHostIo(): HostIo {
           child.kill();
         },
       };
+    },
+    secret: async (name) => {
+      try {
+        return await readSecret(name);
+      } catch {
+        return null;
+      }
     },
     probe: (argv, env) =>
       new Promise((resolve) => {

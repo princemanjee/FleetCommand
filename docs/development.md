@@ -2720,3 +2720,24 @@ Agent programs that speak ACP (the Agent Client Protocol: JSON-RPC on standard i
 - **Test classes.** `acp-fake`, `acp-fake-empty`, `acp-fake-cumulative` and `acp-fake-gateway` (`TEST_SHIP_CLASSES`) run `test/fixtures/fake-acp.mjs` from a source checkout. `findShipClass` finds them by name, but they are never in `SHIP_CLASSES`, so doctor, the version table and the class lists leave them out. The fake records every line it is sent in `FAKE_ACP_LOG`; its gateway is the file `FAKE_ACP_GATEWAY`.
 
 Check: `bun test test/acp-host.test.ts` (the client and input reader with plain strings; the host with the fake in every flavour; and, where `hc` is installed, a Task dispatched to `acp-fake` in a private herdr-core, given an inbox message and interrupted). Try it in a throwaway fleet home with a private core: `fleetctl dispatch <task> --class acp-fake --no-window`, then `fleetctl agent ls` shows it idle at turn 1; `fleetctl inbox send <task> "say hello"` shows "hello from the fake ACP program" in the terminal, and with a watcher running the message reaches `inbox.completed`.
+
+## The seven ACP program entries (task P20.SS1.SH1.T3)
+
+`hermes`, `droid`, `kimi`, `devin`, `openclaw`, `agent-zero` and `cursor` are classes (`ACP_SHIP_CLASSES` in `src/adapters.ts`, listed after `pi` in `SHIP_CLASSES`). Each is data: an `acp` entry run by the ACP host, `program` set to the real program (so doctor's table names it), `versionFlags`, an `installHint` and a `signinHint`.
+
+| Class | Program | `acp.launch` | Quirks and extras |
+| --- | --- | --- | --- |
+| `hermes` | `hermes` | `hermes acp` | home `HERMES_HOME` (`~/.hermes`) |
+| `droid` | `droid` | `droid exec --output-format acp` | `secretEnv`: `FACTORY_API_KEY` from the secret `factory-api-key` |
+| `kimi` | `kimi` | `kimi acp` | `emptyTurn`; home `KIMI_SHARE_DIR` (`~/.kimi`) |
+| `devin` | `devin` | `devin acp` | none |
+| `openclaw` | `openclaw` | `openclaw acp` | `emptyTurn`; `needsGateway` (probe `openclaw gateway status`, start `openclaw gateway`); home `OPENCLAW_STATE_DIR` (`~/.openclaw`) |
+| `agent-zero` | `a0` | `a0 acp` | `cumulativeText`; uses the server A0 CLI remembers |
+| `cursor` | `cursor-agent` | `fleetctl cursor-driver` | `requires: "cursor-agent"`; the driver (`src/cursor-driver.ts`) speaks the ACP subset and runs `cursor-agent -p --force --output-format text --resume <chat> <prompt>` per prompt; a session is a Cursor chat made by `cursor-agent create-chat` |
+
+- **Refused at dispatch.** `launchAgent` checks the program the entry really runs (`acp.requires`, else the first word of `launch`). A missing one is refused as `blocked`: "`<program>` is not installed (not found on PATH), so `<class>` cannot start; to install it, `<installHint>`; then `<signinHint>` (nothing was bought, and no other class was tried)". No terminal, isolated copy or model is reached. `versionFlags` for an ACP class are flags the ACP launch needs: when the installed program's help does not list one, the launch is refused, naming it and telling the owner to update.
+- **Not signed in.** The host refuses with the reason the program gives, plus its sign-in methods. Droid is refused before it starts when the secret `factory-api-key` is not stored (`fleetctl secret set factory-api-key`); the value is read in the host at start and put in the program's environment only. It is in no brief, no file and no entry.
+- **Doctor.** `fleetctl doctor --fleet all` lists each program (`hermes`, `droid`, `kimi`, `devin`, `openclaw`, `a0`, `cursor-agent`) with its version, and one that is not installed reads "not installed", never drift.
+- **What was checked, and against what** (read from each program's own current docs on 19 Dec 2026; none of the seven is installed on the PC, so no command was run): `hermes acp` (Hermes docs, ACP editor integration); `droid exec --output-format acp` and `FACTORY_API_KEY` (Factory docs, Zed and JetBrains pages; the CLI reference's own list of `--output-format` values does not name `acp`); `kimi acp` and `/login` first (Kimi CLI package page); `devin acp` (Devin CLI docs, command reference); `openclaw acp` with its gateway (OpenClaw docs, `cli/acp`); `a0 acp` with `--host` and `--login` (Agent Zero docs; its install page does not mention `acp`, and no `--version` is documented). **Not confirmed:** Cursor's `-p`, `--force`, `--output-format`, `--resume` and `create-chat` (the CLI docs would not load; the binary may be `cursor-agent` or `agent`); the OpenClaw gateway probe and start commands; the home variables for Kimi and OpenClaw. The real-program proofs (P20.SS1.SH1.T4) run each against the installed program and must correct whatever differs.
+
+Check: `bun test test/acp-programs.test.ts` (each entry under the ACP host against the fake program in its flavour, the dispatch refusal for each of the seven, doctor's rows, the Cursor driver with a stand-in `cursor-agent`) and `bun test test/adapters.test.ts`.
