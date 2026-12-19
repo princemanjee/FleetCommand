@@ -57,7 +57,8 @@ describe("rewriteMdLinks", () => {
   test("a percent-encoded link finds the page whose name has spaces, and stays encoded", () => {
     const dir = site({
       ...built,
-      "docs/qpu/My Notes.html": "<h1>n</h1>",
+      "index.html": "<h1>home</h1>",
+      "docs/qpu/My Notes.html": '<h1 id="a">n</h1>',
       "docs/index.html": `<a href="qpu/My%20Notes.md#a">n</a> <a href="qpu/Gone%20Notes.md">g</a>`,
     });
     rewriteMdLinks(dir, opts);
