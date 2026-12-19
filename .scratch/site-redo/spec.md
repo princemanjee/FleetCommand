@@ -1,6 +1,6 @@
 # Site redo: a marketing home page in Hyperreal 3D and Terminal
 
-Status: waiting on the owner's choices (Decisions page, P10.SS1.SH1.T159.D1 to D13), then ready-for-agent.
+Status: D12 to D15 answered by the owner on 19 Dec 2026; D1 to D6, D8, D9 and D11 still wait on him (Decisions page, P10.SS1.SH1.T159.Dn). Tickets that wait on nothing else are ready-for-agent.
 
 Plan Task: P10.SS1.SH1.T159 (grill, spec and tickets only; nothing is built or published in it).
 Decision record: ADR 0011 (the site redo keeps the local Pages build and takes the design systems in as copied files). Terms: `GLOSSARY.md`.
@@ -26,17 +26,26 @@ A new home page, and (owner's choice D11) the rest of the site brought into the 
 3. **A story** (D4) that shows all five areas (coding, devops, bug tracking, agents, orchestration) in one tool, in the words the owner picks (D5).
 4. **Demonstration** (D8) from real material: FleetView screenshots that already exist in the manuals, and a replayed terminal session recorded once from a real run.
 5. **One main call to action** (D9), the others as smaller links.
-6. **Real numbers** from the owner's fleet, refreshed at each publish, if he wants them (D13).
-7. **The Prism control panel** on the pages he picks (D12).
+6. **Real numbers** from the owner's fleet, refreshed at each publish: counts only, no money (D13: "Yes, counts only, no money").
+7. **The Prism control panel** on every page (D12: "Yes, on every page").
 8. **The site check** builds the site and checks every link before any publish (rule 4.6).
 9. **The docs move to a subfolder** (`/docs/`) with a link from the home page's main menu (owner, 19 Dec 02:28). The site root holds only the marketing pages.
-10. **A feature list grouped by job function** (grouping: D14), so a client or stakeholder can go straight to how FleetCommand helps their own job (owner, 02:31).
-11. **Savings and productivity estimates** (presentation: D15) built from recorded data only, each labelled as an estimate with its basis (owner, 02:31; never a number from expectation).
+10. **A feature list in three views, separated by tabs**: by job function, by the five areas, and by team size (D14: "ALl the above, use tabs to seperate the views"), so a client or stakeholder can go straight to how FleetCommand helps their own job (owner, 02:31).
+11. **Savings and productivity estimates** built from recorded data only, each labelled as an estimate with its basis (owner, 02:31; never a number from expectation), shown in tokens, hours and percentages with no dollar totals, AND a calculator the visitor fills in, seeded from ratios measured on his fleet (D15).
 12. **Human-in-the-loop language** in the other sections: what work used to need a person's guidance and how FleetCommand handles it now, and what still comes to a person (owner, 02:31).
 
 ## The owner's choices
 
 Each is on the Decisions page with its options, a recommendation and pictures. His taste decides them; nothing here is elected for him. Until a choice is answered, the tickets that depend on it stay blocked with that decision named.
+
+His answers so far (19 Dec 2026, his exact words):
+
+| Decision | His answer |
+| --- | --- |
+| D12 | "Yes, on every page" |
+| D13 | "Yes, counts only, no money" |
+| D14 | "ALl the above, use tabs to seperate the views" (all three groupings: by job, by the five areas tagged with who each feature helps, by team size, each a tab) |
+| D15 | "Tokens, hours and percentages; no dollar totals (recommended) ... AND ... A calculator the visitor fills in, seeded from your ratios: Visitor enters team size and agent hours; the page applies ratios measured on your fleet, each with its basis" |
 
 | Decision | Choice | Recommended | Pictures |
 | --- | --- | --- | --- |
@@ -65,11 +74,11 @@ The long page, top to bottom. Medium drops "How it works", "Numbers" and "Works 
 1. **Hero**: the headline, one sentence, the main call to action with the one-line installer, and a live run (a Terminal window replaying a real `fleetctl` session).
 2. **The story** (D4): with the recommended answer, one bug followed from `fleetctl bug add` to a merged fix, each step a short panel naming which of the five areas it is.
 3. **The five areas**: coding, devops, bug tracking, agents and orchestration, a card each, each linking to its manual section.
-4. **Features by job function** (D14): the feature list, grouped so a reader picks their own job; see the next section.
-5. **Savings and productivity** (D15): estimates from recorded data, each with its basis; see "Savings and productivity estimates".
+4. **Features** (D14): the feature list in three tabs, by job, by the five areas and by team size, so a reader picks their own view; see the next section.
+5. **Savings and productivity** (D15): estimates from recorded data in tokens, hours and percentages (no dollar totals), each with its basis, and the visitor calculator; see "Savings and productivity estimates".
 6. **FleetView tour**: four to six real screenshots (Dashboard, Agent map, Plan, Decisions, Bugs, Ship's Log) in slabs, each with one line.
 7. **How it works**: the chain of command in plain words (owner, supervisor, agents in isolated copies), with the Starfleet names beside them (D5), and what still comes to a person.
-8. **Numbers** (D13): counts from the owner's fleet at the last publish.
+8. **Numbers** (D13): counts from the owner's fleet at the last publish; no money.
 9. **Works with**: agent programs (the Ship Classes in `src/adapters.ts`: Claude Code, Codex, Antigravity, OpenCode, Gemini CLI, Perplexity in Chrome and Pi, plus local models) and machines (macOS, Windows, Linux).
 10. **Install**: the three installers (`install.sh`, `install.ps1`, `install.cmd`) already served from the site, and the Quick Start.
 11. **Questions**: five or six short answers (is it free and open source, what does it run on, does it need a cloud service, which models).
@@ -78,7 +87,13 @@ The main menu on every marketing page carries: Product (the home page), Features
 
 ## Features by job function
 
-The draft grouping for D14's recommended answer. Each feature is one FleetCommand capability as it is today, named in plain words and linked to the manual section that shows it; a feature sits under every job it helps. Each group opens with one line on the guidance that job used to give by hand and now gets from FleetCommand (see "Human-in-the-loop language"). The catalogue is a data file (`_data/features.yml`: feature, one line, jobs, manual link), so a regrouping (D14's other answers) is a different view of the same file, not a rewrite.
+The owner chose all three groupings, separated by tabs (D14: "ALl the above, use tabs to seperate the views"):
+
+- **By job** (the first tab): developers, DevOps, QA and bug triage, leads and project managers, finance and cost owners, executives; the draft table below.
+- **By the five areas**: coding, devops, bug tracking, agents, orchestration as the headings, each feature tagged with the roles it helps.
+- **By team size**: solo developer, small team, organisation.
+
+Each feature is one FleetCommand capability as it is today, named in plain words and linked to the manual section that shows it; a feature sits under every job, area and team size it fits. Each group opens with one line on the guidance that reader used to give by hand and now gets from FleetCommand (see "Human-in-the-loop language"). The catalogue is one data file (`_data/features.yml`: feature, one line, jobs, area, team sizes, manual link); each tab is a view of the same file. The tabs work by keyboard, and without JavaScript all three views show one after another.
 
 | Job | Features (draft) |
 | --- | --- |
@@ -97,7 +112,8 @@ The owner wants the page to show "estimated savings and productivity increases":
 
 - **Only recorded data.** Every figure is computed by a rerunnable script (`scripts/savings-estimates.ts`) from data FleetCommand already records, at publish, into `_data/savings.yml`. No figure is typed by hand or taken from expectation.
 - **Every figure is labelled "Estimate"** and carries its basis in one line beside it: the source, the period, the sample size and the method (the shape, with the counts filled in by the script: "Estimate. Basis: <n> supervisor passes skipped by the change check between <date> and <date>, times the median tokens of a delivered pass in the same period").
-- **How figures are shown is D15** (tokens, hours and percentages; dollars; or a calculator).
+- **Tokens, hours and percentages; no dollar totals** (D15). No money figure is written or shown; the owner's spend stays private (as with D13).
+- **AND a calculator the visitor fills in, seeded from his ratios** (D15): the visitor enters team size and agent hours; the page applies ratios measured on his fleet (for example tokens not spent per skipped supervisor pass, unattended agent hours per Task, share of Tasks merged without a redo), each shown with its basis. The script writes the ratios into `_data/savings.yml` beside the figures; the calculator's results are in tokens, hours and percentages too. Without JavaScript the ratios show as a table with their bases.
 
 Recorded sources, as found on 19 Dec 2026:
 
@@ -148,24 +164,24 @@ The owner wants "a plan to move the docs site to a subfolder with a link from th
 12. As the owner, I want the demo made from real runs and real screenshots, never invented output, so that what the page shows is true.
 13. As the owner, I want the site built and every link checked before any publish, so that a broken page never goes live (rule 4.6).
 14. As the owner, I want the site to build on my own machines and publish to `gh-pages` as today, never through GitHub Actions.
-15. As the owner, I want no private detail on the page (no machine names, paths, keys or, unless D13 says so, costs), so that the public site leaks nothing.
+15. As the owner, I want no private detail on the page (no machine names, paths, keys or costs: D13 and D15 keep money off), so that the public site leaks nothing.
 16. As the owner, I want the home page's text to come to me for approval before it is published, so that the words are mine.
-17. As a client or stakeholder, I want the features grouped by job function, so that I can narrow straight to how FleetCommand helps my job (D14).
-18. As a buyer, I want estimated savings and productivity gains with the data each comes from, so that I can judge them myself (D15).
-19. As the owner, I want every savings or productivity number computed from recorded data and labelled as an estimate with its basis, so that the page never claims what was not measured.
+17. As a client or stakeholder, I want the features in tabs by job function, by area and by team size, so that I can narrow straight to how FleetCommand helps my job (D14).
+18. As a buyer, I want estimated savings and productivity gains with the data each comes from, so that I can judge them myself (D15).19. As the owner, I want every savings or productivity number computed from recorded data and labelled as an estimate with its basis, so that the page never claims what was not measured.
 20. As a manager, I want to read which guidance a person used to give by hand is now handled by FleetCommand, and what still comes to a person, so that I can plan how my team works with it.
 21. As a visitor, I want the docs in their own subfolder with a Docs link in the main menu, so that the marketing pages and the manuals don't mix.
 22. As a docs reader, I want every old docs address to still reach its page after the move, so that saved links and the manuals' install commands keep working.
+23. As a buyer, I want to enter my team size and agent hours and see what the ratios measured on a real fleet would give me, with each ratio's basis, so that I can estimate it for my own team (D15).
 
 ## Implementation Decisions
 
 - **Build and publish stay as they are**: Jekyll through `bun run pages:publish` where Docker answers, pushed to `gh-pages`. No new site generator, no GitHub Actions (ADR 0011).
 - **Design systems copied by a script** (`scripts/vendor-design-systems.ts`, new): reads the two zips from a path given on the command line, copies `tokens.css`, `components/bundle.css` and `components/bundle.js` of each into `assets/ds/hyperreal/` and `assets/ds/terminal/`, and writes a `SOURCE.md` naming the zip, its date and each file's hash. React 18 UMD (needed only by Hyperreal's components) is copied into `assets/ds/vendor/`. The site loads nothing from a CDN.
-- **Static first**: content is static HTML and Markdown that uses the systems' material and type classes (`hyp-m-panel`, `hyp-m-card`, `hyp-display`, `t-panel`, `t-titlebar` and so on), so every page reads without JavaScript. Scripts are only for the Prism control panel (D12) and the replayed run.
+- **Static first**: content is static HTML and Markdown that uses the systems' material and type classes (`hyp-m-panel`, `hyp-m-card`, `hyp-display`, `t-panel`, `t-titlebar` and so on), so every page reads without JavaScript. Scripts are only for the Prism control panel (on every page, D12), the replayed run, the feature tabs (D14) and the savings calculator (D15).
 - **Two systems on one page** (only with D1 option A or B): both define the same custom-property names on the root element, and each Prism engine writes them there. The page's own system owns the root; the other system's tokens are rescoped to a wrapper class (`ds-terminal` or `ds-hyperreal`) by the copy script, and the guest system's token values are computed from the same Prism state (`Terminal.engine` or `Hyperreal3D.engine.compute`) and written on the wrapper, so one hue colours both. Only one Prism control panel per page.
 - **The replayed run** is recorded once from a real `fleetctl` session (its ledger and terminal text), saved as a small JSON file of timed lines in `assets/demo/`, and played by a short script into a Terminal window. With reduced motion, or with no JavaScript, the whole session shows at once. Every line comes from the recording; nothing is typed by hand.
 - **Screenshots** are chosen from `docs/manuals/*/img/`, copied at publish (as the manuals' pictures are today), each with an `alt` text naming what it shows. Any picture that shows a private detail is retaken or cropped before it goes on the home page.
-- **Numbers** (D13): `scripts/fleet-numbers.ts` reads the plan and ledger at publish and writes `_data/fleet_numbers.yml` with counts only (Tasks done, merges, agents run, machines); the home page reads it with Liquid. With "none", no script.
+- **Numbers** (D13, counts only, no money): `scripts/fleet-numbers.ts` reads the plan and ledger at publish and writes `_data/fleet_numbers.yml` with counts only (Tasks done, merges, agents run, machines); the home page reads it with Liquid.
 - **Pages**: `index.md` is rewritten on a new `_layouts/home.html`. With D11 "restyle all", `_layouts/default.html` and the manuals site template in `scripts/docs-site.ts` move to the chosen system; the manuals keep search, the term index, the Mac and PC filter and Mermaid.
 - **The site check** (rule 4.6): `bun run check` gains a site test that checks the new pages the way `scripts/pages-site.ts` checks today's (front matter, layouts, includes, navigation links) and also that every asset a page names exists and no page loads from a CDN. Today `bun run pages:publish` checks the source copy (`checkPagesSite`, and `checkSiteLinks` over the Markdown and the manuals site) and then runs the Jekyll build, but nothing checks the links in the HTML Jekyll writes, so a broken `href` or `src` in a layout, or a missing asset, would publish. A new check reads every page of the built site (`.fleet/pages/site`) and refuses the push when any link or asset inside the site does not resolve. The dry run (`bun run pages:publish -- --dry-run`, on the Mac, where Docker runs) is then the build-and-links check every page ticket runs.
 - **Copy**: the home page's words are drafted from the chosen story and words, then put on the Decisions page for the owner's approval before the page is published (his taste: wording).
