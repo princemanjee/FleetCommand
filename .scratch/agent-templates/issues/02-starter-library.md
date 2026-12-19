@@ -16,10 +16,24 @@ Write the 15 starter templates of spec section 4 (builder, database, front-end, 
 
 ## Acceptance
 
-- [ ] 15 files in agents/templates/
-- [ ] fleetctl agent template check passes for all 15 on the PC and on the Mac
-- [ ] docker-compose and data-entry are Mac only
+- [x] 15 files in agents/templates/
+- [x] fleetctl agent template check passes for all 15 on the PC and on the Mac
+- [x] docker-compose and data-entry are Mac only
 - [ ] `bun run check` passes
+
+## Skills missing on the Mac (found 19 Dec 2026)
+
+The check on the Mac found these spec skills absent there (the Mac has only `mattpocock-skills` and a few synced `pl-*` and `design` plugins). Each was replaced by one that exists on both machines:
+
+| Template | Spec skill | Missing on | Used instead |
+|---|---|---|---|
+| database | supabase:supabase-postgres-best-practices | Mac | pl-terminals:sql-terminal |
+| captain | superpowers:writing-plans | Mac | mattpocock-skills:to-spec |
+| docs-writer | humanizer | Mac | pl-editing-polish:proofreader |
+| front-end | frontend-design:frontend-design, design-taste-frontend, modern-web-guidance:modern-web-guidance, chrome-devtools-mcp:chrome-devtools | Mac | pl-frontend-design:ux-ui-developer, design:design-system, design:accessibility-review |
+| marketing | write-as-prm | Mac | dropped as a skill; a brief line says to load it where installed |
+
+Install the spec skills on the Mac and the templates can go back to them.
 
 ## Try it
 
