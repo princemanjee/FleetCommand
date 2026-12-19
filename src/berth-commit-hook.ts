@@ -129,7 +129,8 @@ export function installCommitHook(o: {
   const dir = join(gitDir, FLEET_HOOKS_DIR);
   const remembered = join(dir, ORIGINAL_FILE);
   let original: string;
-  if (existsSync(remembered)) original = readFileSync(remembered, "utf8").trim();
+  if (existsSync(remembered))
+    original = readFileSync(remembered, "utf8").trim();
   else {
     const raw = git(o.berth, ["rev-parse", "--git-path", "hooks"]);
     original = isAbsolute(raw) ? raw : resolve(o.berth, raw);
@@ -150,7 +151,9 @@ export function installCommitHook(o: {
       });
     }
   }
-  if (tryGit(o.berth, ["config", "--get", "extensions.worktreeConfig"]) !== "true")
+  if (
+    tryGit(o.berth, ["config", "--get", "extensions.worktreeConfig"]) !== "true"
+  )
     git(o.berth, ["config", "extensions.worktreeConfig", "true"]);
   git(o.berth, [
     "config",

@@ -145,6 +145,33 @@ Codex asks to review a hook file it has not seen, and the adapter answers "Conti
 
 The check is `bun test test/command-guard.test.ts`: a table of blocked and allowed commands for each shell, the hook, the ledger record, the setting and the install.
 
+### The edit guard: no file written through a heredoc (task P10.SS1.SH1.T146)
+
+The owner's rule "use the edit tool or a patch file for scripted edits, never a shell heredoc" failed in words again and again, so the same hook now enforces it. After the wrecking rules pass, the hook asks `checkHeredocWrite(command, roots)` (`src/heredoc-guard.ts`). It refuses, as rule `heredoc-file-write`:
+
+- a bash heredoc or here-string whose command redirects into a file or tees into one: `cat > f <<EOF`, `cat <<EOF >> f`, `tee f <<EOF`, `cat <<EOF | tee -a f`, `cat <<< "$x" > f`;
+- a PowerShell here-string (`@' ... '@`, `@" ... "@`) written by `Set-Content`, `Add-Content`, `Out-File`, `Tee-Object`, `New-Item -Value`, `[IO.File]::Write*` or `>`;
+- an interpreter fed its script through either (`python - <<PY`, `node <<JS`, `bun -`, `perl`, `ruby`, `bash <<SH`, `@'...'@ | python -`) when the script writes a file (`open(..., 'w')`, `write_text`, `writeFileSync`, `Bun.write`, `File.write`, `Set-Content`, `sed -i`, a `>` redirect).
+
+A write to a file plainly outside the repository and the working folder (another absolute path, `/tmp`, `$TMPDIR`, `$env:TEMP`, `AppData\Local\Temp`, `/dev/...`) runs; a file it cannot place (a variable) counts as inside. A heredoc that writes no file runs: `git commit -F - <<EOF`, `git commit -m "$(cat <<'EOF' ... )"`, a `python - <<PY` that only reads. `<<` inside quotes and `$((1 << 2))` are not heredocs.
+
+The refusal exits 2 like the others, records `guard.refused` with the rule `heredoc-file-write` in the ledger and files it, but its words differ: "Edit guard: refused. It writes `<target>` through a shell heredoc." followed by the rule, an order to make the change with the edit tool (Edit or Write in Claude Code, `apply_patch` in Codex) or a patch file applied with `git apply`, and not to retry the same write another way through the shell. It does not send the agent to `report blocked`, because the edit tool is the way on. `fleetctl guard check <command...>` answers for it too.
+
+It reaches the harnesses the command guard reaches: Claude Code (PreToolUse on `Bash|PowerShell` in the isolated copy's `.claude/settings.local.json`) and Codex (PreToolUse on `Bash` in `.codex/hooks.json`, still behind Codex's own trust prompt, above). OpenCode and Antigravity have no PreToolUse hook file FleetCommand writes, so they are not covered. It follows the `command_guard` setting. The owner's own global settings are never written.
+
+The check is `bun test test/heredoc-guard.test.ts`: a table of refused and allowed commands, then real hook calls: the hook command dispatch writes into an isolated copy's `settings.local.json` is run through `sh -c` with Claude Code's PreToolUse JSON on standard input, for Bash and PowerShell, and its exit code, words and ledger record are read.
+
+## The isolated copy's commit-msg hook (task P10.SS1.SH1.T146)
+
+`fleetctl dispatch` gives every isolated copy, for every harness, its own commit-msg hook (`src/berth-commit-hook.ts`):
+
+- `Co-Authored-By:` is always refused (the owner's rule: no agent is ever credited as co-author);
+- when the charter says `[commit] trailers = false`, or the Task's description says "No trailers", every trailer is refused too: `Claude-Session:`, `Signed-off-by:`, `Reviewed-by:` and the like anywhere, and any final paragraph made only of `Key: value` lines. That is how "No trailers" in a brief wins over a harness's own attribution.
+
+The refusal names the lines and says to commit again with a plain English message. The hook and the folder it sits in are in the isolated copy's own git folder (`.git/worktrees/<copy>/fleet-hooks/`); dispatch sets `extensions.worktreeConfig = true` on the repository (when it is not already set) and `core.hooksPath` in the copy's per-worktree config only, so the primary checkout and the other copies keep their hooks and nothing lands in the working tree. The repository's own hooks still run in the copy: the hook calls the original `commit-msg` (from the repository's `core.hooksPath`, or `.git/hooks`) after its own check, and every other hook in that folder gets a one-line forwarder. A second dispatch rewrites it with the new setting and keeps the first original. Removing the copy removes it. A folder that is not a linked worktree is never changed, and a failure is a dispatch warning.
+
+The check is `bun test test/berth-commit-hook.test.ts`: a real repository with a real isolated copy (a linked worktree), real `git commit` runs refused and accepted in both settings, the repository's own `commit-msg` and `pre-commit` still running in the copy, and the primary checkout left as it was.
+
 ## Manuals site
 
 The manuals live in `docs/manuals/<slug>/README.md`, listed in `docs/manuals/README.md`. `bun run docs:site` (`scripts/docs-site.ts`) builds them into one static site in `docs/manuals/site/` (ignored by git) that works from `file://` with no network: full-text search over every manual (the index is `search-index.js`), one combined index of terms built from each manual's `## Index` list, a table of contents for each manual, Mermaid diagrams drawn by a local copy of mermaid, and a Mac / PC filter over the `On a Mac` and `On Windows (PC)` sections. It exits 1 with a `PROBLEM:` line for a link to a missing heading, a missing picture, or a manual with no contents or index. The check is `bun test test/docs-site.test.ts`, which also checks the real manuals.
@@ -348,6 +375,7 @@ Only `schema_version = 1` is required, so the charter `fleetctl commission` writ
 | `verify.check` | The repository's check command for pull request verification, one line of commands joined by `&&` (none) |
 | `verify.guarded` | Repository-relative names or globs the merge guard also protects in this repository, on top of its built-in set (none). A leading `./` is dropped and `/` is the separator (see the merge guard below) |
 | `routes.first_mate`, `.captain`, `.commander`, `.lieutenant` | The model route for each rank |
+| `commit.trailers` | `false` makes every isolated copy's commit-msg hook refuse all trailer lines, not only `Co-Authored-By:` (absent: other trailers pass; see "The isolated copy's commit-msg hook") |
 | `owner_orders.orders` | The owner's standing orders for the supervisor, one line each (none). `fleetctl hq` reads them from the charter of the repo that holds the fleet home and writes them as the last section of the supervisor's `AGENTS.md`; a charter that fails the check stops `fleetctl hq` |
 
 TOML is read by `smol-toml` behind `src/toml.ts`, so it runs the same on Bun and Node. The check is one command in PowerShell and zsh: `bun test test/charter.test.ts && bun run fleetctl charter check examples/ops.toml`.
