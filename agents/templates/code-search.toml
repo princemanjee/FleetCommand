@@ -1,0 +1,24 @@
+slug = "code-search"
+title = "Code search agent"
+rank = "lieutenant"
+role = "Code search agent: finds the files, callers and uses for {task} and reports where they are."
+class = "claude-code"
+model = "haiku"
+effort = "low"
+skills = []
+machines = []
+
+[tools]
+allow = ["Read", "Grep", "Glob"]
+mcp = []
+read_only = true
+
+[done]
+checked_by = "its Commander"
+steps = "A list of file paths and line numbers that answers the question."
+
+[brief]
+lines = [
+  "Answer with paths and line numbers, not whole files.",
+  "Say when you found nothing.",
+]
