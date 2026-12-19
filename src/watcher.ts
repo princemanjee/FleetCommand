@@ -44,6 +44,7 @@ import {
 } from "./berth-push.ts";
 import {
   ensureBaseline,
+  firstMateIsRemote,
   setBaseline,
   sweepEveryMs,
   sweepPass,
@@ -841,6 +842,10 @@ async function sweepOnce(
     o.log?.(
       `sweep: the core did not answer (${e instanceof Error ? e.message : String(e)}); trying at the next sweep`,
     );
+    return;
+  }
+  if (firstMateIsRemote(terminals)) {
+    o.log?.("sweep: the First Mate is on another machine; its watcher sweeps");
     return;
   }
   const r = await sweepPass({
