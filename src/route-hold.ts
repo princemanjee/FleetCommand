@@ -27,6 +27,8 @@ export interface RouteWatchState {
   cause: string | null;
   detail: string;
   held: HeldShip[];
+  /** While `ok`: when the health probe first failed in the current run of failures (T151). */
+  failing_since?: string;
 }
 
 /**
