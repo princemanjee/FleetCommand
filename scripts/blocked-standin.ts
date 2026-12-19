@@ -3,7 +3,7 @@
 // blocked with none, and a way to resolve each reason the way it is resolved for real. Used by
 // test/blocked-review.test.ts and `bun scripts/try-blocked-review.ts`. Nothing outside the throwaway folder is
 // touched.
-import { holdTask, answerHold } from "../src/hold.ts";
+import { answerHold, holdTask } from "../src/hold.ts";
 import { appendEvent } from "../src/ledger.ts";
 import {
   acceptItem,

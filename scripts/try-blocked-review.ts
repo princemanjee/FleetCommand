@@ -3,15 +3,28 @@
 // machine, an owner action), one on free words and one with no reason; each reason is resolved in turn and the next
 // pass must unblock exactly that Task. Nothing outside a temporary folder is touched: no core, no agent, no real
 // fleet home.
-import { readShipsLog } from "../src/ships-log.ts";
+import { rmSync } from "node:fs";
 import { passLines } from "../src/director.ts";
 import { readPlan } from "../src/plan-store.ts";
+import { readShipsLog } from "../src/ships-log.ts";
 import {
   blockedStatus,
   CHECKED_BLOCKS,
   makeBlockedFleet,
   resolveBlock,
 } from "./blocked-standin.ts";
+
+// As the test preload does: no background commit, shared-plan spread, option suggest or auto-approve starts in
+// the throwaway repo (each is read when it would run, so setting them here is in time).
+for (const k of [
+  "FLEETCTL_NO_DECISION_COMMIT",
+  "FLEETCTL_NO_SHARED_PLAN",
+  "FLEETCTL_NO_PLAN_HOME_SPREAD",
+  "FLEETCTL_NO_BG_SUGGEST",
+  "FLEETCTL_NO_AUTO_APPROVE",
+  "FLEETCTL_NO_ICON",
+])
+  process.env[k] ??= "1";
 
 const say = (s = "") => console.log(s);
 let wrong = 0;
@@ -77,7 +90,19 @@ try {
   for (const e of readShipsLog(f.repo).entries)
     if (e.kind === "supervisor") say(`   ${e.action} ${e.task}: ${e.text}`);
 } finally {
-  f.cleanup();
+  // Windows can hold a file in the folder a moment longer; the results above stand either way.
+  try {
+    rmSync(f.base, {
+      recursive: true,
+      force: true,
+      maxRetries: 10,
+      retryDelay: 300,
+    });
+  } catch (e) {
+    say(
+      `(the throwaway home ${f.base} was not removed: ${(e as Error).message})`,
+    );
+  }
 }
 say();
 say(wrong === 0 ? "All as expected." : `${wrong} result(s) were WRONG.`);
