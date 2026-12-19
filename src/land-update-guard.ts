@@ -11,6 +11,8 @@
 // The guard only reads the owner's checkout (`git --no-optional-locks status`, no index refresh).
 
 import { spawnSync } from "node:child_process";
+import { homedir } from "node:os";
+import { sameFolder } from "./clones.ts";
 import type { SectorOs } from "./sector-names.ts";
 import { posixQuote } from "./verify-sectors.ts";
 import { psFolder, psQuote, windowsShellArgv } from "./windows-path.ts";
@@ -194,10 +196,24 @@ export function cleanCopyProblem(dir: string): string | null {
   return null;
 }
 
-/** Whether a stray copy may be upgraded from: FLEETCTL_CLEAN_COPY=1 and clean on main. */
+/** Whether `dir` is one of the known clean copies (`~/fc-release-check` on a Mac or Linux machine). */
+export function isKnownCleanCopy(dir: string, home: string = homedir()): boolean {
+  return Object.values(CLEAN_COPIES)
+    .flat()
+    .some((c) => sameFolder(dir, c.replace(/^~(?=[\\/])/, home)));
+}
+
+/**
+ * Whether a stray copy may be upgraded from: clean on main, and either FLEETCTL_CLEAN_COPY=1 or it
+ * is the machine's own clean copy (T167: the Mac's `~/fc-release-check` needs no env var).
+ */
 export function cleanCopyAllowed(
   dir: string,
   env: Record<string, string | undefined> = process.env,
+  home: string = homedir(),
 ): boolean {
-  return env[CLEAN_COPY_ENV] === "1" && cleanCopyProblem(dir) === null;
+  return (
+    (env[CLEAN_COPY_ENV] === "1" || isKnownCleanCopy(dir, home)) &&
+    cleanCopyProblem(dir) === null
+  );
 }
