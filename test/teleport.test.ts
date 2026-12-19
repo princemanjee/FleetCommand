@@ -187,7 +187,11 @@ interface World {
 
 /** Two Sectors: a dispatched Task with a recorded session on the source, a clean clone on the target. */
 async function world(
-  o: { cls?: string; targetDeps?: Partial<TargetDeps> } = {},
+  o: {
+    cls?: string;
+    targetDeps?: Partial<TargetDeps>;
+    sessionAfter?: boolean;
+  } = {},
 ): Promise<World> {
   const root = join(base, `w${n++}`);
   const origin = join(root, "origin.git");
@@ -233,6 +237,25 @@ async function world(
   // Not committed: teleport must commit it before it pushes.
   writeFileSync(join(berth.path, "draft.txt"), "uncommitted work\n");
   const cls = o.cls ?? "claude-code";
+  // A real dispatch writes its `ship.session` just before its `ship.dispatch` (seen on the real
+  // machines, task P16.SS3.SH1.T2); a resume writes a new one after it (`sessionAfter`).
+  const session = () =>
+    appendEvent(
+      sourceRepo,
+      {
+        kind: "ship.session",
+        data: {
+          task: TASK,
+          class: cls,
+          session: ID,
+          berth: berth.path,
+          sector: SOURCE,
+          model: "haiku",
+        },
+      },
+      sourceLedger,
+    );
+  if (o.sessionAfter !== true) await session();
   await appendEvent(
     sourceRepo,
     {
@@ -254,21 +277,7 @@ async function world(
     },
     sourceLedger,
   );
-  await appendEvent(
-    sourceRepo,
-    {
-      kind: "ship.session",
-      data: {
-        task: TASK,
-        class: cls,
-        session: ID,
-        berth: berth.path,
-        sector: SOURCE,
-        model: "haiku",
-      },
-    },
-    sourceLedger,
-  );
+  if (o.sessionAfter === true) await session();
   const dir = join(
     sourceHome,
     ".claude",
@@ -440,6 +449,13 @@ describe("fleetctl teleport", () => {
       "ship.resume",
       TELEPORT_EVENT,
     ]);
+  });
+
+  test("a session recorded after the dispatch (a resumed Task) moves too", async () => {
+    const w = await world({ sessionAfter: true });
+    const r = await teleport(w);
+    expect(r.outcome).toBe("moved");
+    expect(r.how).toBe("resume");
   });
 
   test("a repeated teleport changes nothing", async () => {
