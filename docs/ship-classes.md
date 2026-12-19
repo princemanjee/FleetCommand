@@ -169,3 +169,7 @@ dispatched P2.SS1.SH1.T1 as t17b (claude-code) in .../FleetCommand/.fleet/spaced
 ```
 
 `hc get t17b --json` showed `argv` `["/Users/<owner>/.local/bin/claude"]`, `state` `live` and status `working` on the Task's brief, and the worker's `PATH` held `~/.local/bin`, `~/.bun/bin` and `/opt/homebrew/bin`, so it finds fleetctl and bun. Antigravity and OpenCode take the same path in the code and in `test/program-path.test.ts`; only Claude Code was dispatched for real.
+
+## ACP programs (task P20.SS1.SH1.T3)
+
+Seven more Ship Classes run agent programs that speak ACP: `hermes`, `droid`, `kimi`, `devin`, `openclaw`, `agent-zero` and `cursor`. They are not proven on a real machine yet: none is installed on the PC, and the proofs wait for the owner to install and sign in to the ones he wants (P20.SS1.SH1.T4). What is proven is the entries against the fake ACP program, the refusal when a program is not installed, and doctor's rows. The commands each entry uses are in `docs/development.md`, "The seven ACP program entries".

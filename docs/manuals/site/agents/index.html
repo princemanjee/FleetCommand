@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PP83SZB6"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FleetCommand Agents manual</title>
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body data-root="../">
+<header>
+<a class="home" href="../index.html">FleetCommand manuals</a>
+<a class="docs" href="../../../index.html">Docs library</a>
+<input id="q" type="search" placeholder="Search every manual (press /)" aria-label="Search every manual">
+<div class="filter" role="group" aria-label="Show steps for">
+<button type="button" data-only="all" aria-pressed="true">Mac and PC</button>
+<button type="button" data-only="mac" aria-pressed="false">Mac only</button>
+<button type="button" data-only="pc" aria-pressed="false">PC only</button>
+</div>
+</header>
+<div class="wrap">
+<nav class="side" aria-label="Manuals">
+<h2>Manuals</h2><ul><li><a href="../quick-start/index.html">Quick Start Guide</a></li><li><a href="../installation/index.html">Installing and Managing FleetCommand on Mac and Windows</a></li><li><a href="../user/index.html">FleetCommand User Manual</a></li><li><a href="../how-to/index.html">FleetCommand How-To Manual</a></li><li><a href="../instructions/index.html">FleetCommand Standing Operating Instructions</a></li><li><a href="../technical/index.html">FleetCommand Technical Manual</a></li><li><a href="../development/index.html">FleetCommand Development Manual</a></li><li><a href="../faq/index.html">FleetCommand FAQ</a></li><li><a href="../support/index.html">FleetCommand Support Manual</a></li><li><a href="../agents/index.html" class="here">FleetCommand Agents manual</a></li><li><a href="../terms.html">Index of terms</a></li></ul>
+<h2>On this page</h2><ul><li><a href="#contents">Contents</a></li><li><a href="#what-a-template-is">What a template is</a></li><li><a href="#how-the-first-mate-and-a-commander-use-one">How the First Mate and a Commander use one</a></li><li><a href="#the-15-built-in-templates">The 15 built-in templates</a></li><li><a href="#index">Index</a></li></ul>
+</nav>
+<main>
+<div id="results" aria-live="polite"></div>
+<div id="page">
+<h1 id="fleetcommand-agents-manual"><a href="#fleetcommand-agents-manual">FleetCommand Agents manual</a></h1>
+<!-- Generated from agents/templates/*.toml by `bun run generate:agents`; do not edit. -->
+<p>This page lists the built-in agent templates. It is written by a script from the template files, so it always matches them.</p>
+<h2 id="contents"><a href="#contents">Contents</a></h2>
+<ul>
+<li><a href="#what-a-template-is">What a template is</a></li>
+<li><a href="#how-the-first-mate-and-a-commander-use-one">How the First Mate and a Commander use one</a></li>
+<li><a href="#the-15-built-in-templates">The 15 built-in templates</a></li>
+<li><a href="#index">Index</a></li>
+</ul>
+<h2 id="what-a-template-is"><a href="#what-a-template-is">What a template is</a></h2>
+<p>A template is one small file that describes one kind of agent: its rank, its role, the agent program and model it runs on, how hard it thinks (effort), the skills it is given, the tools and MCP servers it may use, the machines it may run on, and what counts as done. The built-in templates live in <code>agents/templates/</code> and are built into <code>fleetctl</code>. A repo can add its own, or replace a built-in one, with a file named <code>&lt;slug&gt;.toml</code> in the repo's <code>.fleet/agents/</code> folder.</p>
+<h2 id="how-the-first-mate-and-a-commander-use-one"><a href="#how-the-first-mate-and-a-commander-use-one">How the First Mate and a Commander use one</a></h2>
+<ul>
+<li>The First Mate picks the template that fits a Task, and starts the agent from it. The Task's own harness and model, when it names them, win over the template's.</li>
+<li>A Commander is the agent that works one Task in its own copy of the repo. It starts with the template's role, skills, tools and brief, and it ends only when the template's done steps are met.</li>
+<li>The agent's work is checked by the person named in the template's done section, never by the agent itself.</li>
+<li>To see the templates in force for a repo, run <code>fleetctl agent template check</code>.</li>
+</ul>
+<h2 id="the-15-built-in-templates"><a href="#the-15-built-in-templates">The 15 built-in templates</a></h2>
+<table>
+<thead>
+<tr><th>Template</th><th>Rank</th><th>Role</th><th>Harness and model</th><th>Effort</th><th>Skills</th><th>Tools</th><th>MCP servers</th><th>Machines</th><th>Done steps</th></tr>
+</thead>
+<tbody>
+<tr><td><code>captain</code></td><td>captain</td><td>Captain agent: plans and directs the Commanders working on {task}; edits no code.</td><td>claude-code, opus</td><td>high</td><td><code>mattpocock-skills:grilling</code><br><code>mattpocock-skills:domain-modeling</code><br><code>mattpocock-skills:to-spec</code></td><td><code>Read</code><br><code>Grep</code><br><code>Glob</code><br><code>Bash(fleetctl plan:*)</code><br><code>Bash(fleetctl dispatch:*)</code></td><td>none</td><td>any</td><td>The plan written, its Tasks dispatched and their reports read, with each Task's Try it steps stated. Checked by the First Mate.</td></tr>
+<tr><td><code>back-end</code></td><td>commander</td><td>Back-end agent: builds the services, APIs and logic for {task} test-first.</td><td>claude-code, sonnet</td><td>medium</td><td><code>mattpocock-skills:tdd</code><br><code>mattpocock-skills:codebase-design</code></td><td><code>Read</code><br><code>Edit</code><br><code>Write</code><br><code>Grep</code><br><code>Glob</code><br><code>Bash</code></td><td><code>context7</code></td><td>any</td><td>The Task's Try it steps, run in the berth; bun run check passes. Checked by the First Mate.</td></tr>
+<tr><td><code>builder</code></td><td>commander</td><td>Builder agent: builds {task} test-first in its own copy of the repo and proves it works.</td><td>claude-code, sonnet</td><td>medium</td><td><code>mattpocock-skills:tdd</code></td><td><code>Read</code><br><code>Edit</code><br><code>Write</code><br><code>Grep</code><br><code>Glob</code><br><code>Bash</code></td><td>none</td><td>any</td><td>The Task's Try it steps, run in the berth; bun run check passes. Checked by the First Mate.</td></tr>
+<tr><td><code>database</code></td><td>commander</td><td>Database agent: designs schemas and writes migrations and queries for {task}, and proves them on a local database.</td><td>claude-code, sonnet</td><td>medium</td><td><code>pl-terminals:sql-terminal</code><br><code>mattpocock-skills:tdd</code></td><td><code>Read</code><br><code>Edit</code><br><code>Write</code><br><code>Grep</code><br><code>Glob</code><br><code>Bash</code></td><td>none</td><td>any</td><td>The Task's Try it steps, run in the berth against the local database; bun run check passes. Checked by the First Mate.</td></tr>
+<tr><td><code>docker-compose</code></td><td>commander</td><td>Docker and Compose agent: builds the images and Compose files for {task} and proves they start.</td><td>claude-code, sonnet</td><td>medium</td><td><code>pl-architecture-infra:devops-engineer</code></td><td><code>Read</code><br><code>Edit</code><br><code>Write</code><br><code>Grep</code><br><code>Glob</code><br><code>Bash</code></td><td>none</td><td><code>mac</code></td><td>The Task's Try it steps, run on the Mac with the stack brought up and torn down; bun run check passes. Checked by the First Mate.</td></tr>
+<tr><td><code>docs-writer</code></td><td>commander</td><td>Docs writer agent: writes and updates the documentation for {task}.</td><td>antigravity, Gemini Neon</td><td>medium</td><td><code>pl-nonfiction-writing:tech-writer</code><br><code>engineering:documentation</code><br><code>pl-editing-polish:proofreader</code></td><td><code>Read</code><br><code>Edit</code><br><code>Write</code><br><code>Grep</code><br><code>Glob</code><br><code>Bash</code></td><td>none</td><td>any</td><td>The Task's Try it steps: every command in the docs run and seen to work; bun run check passes. Checked by the First Mate.</td></tr>
+<tr><td><code>front-end</code></td><td>commander</td><td>Front-end agent: builds the screens and components for {task} and checks them in a real browser.</td><td>claude-code, sonnet</td><td>medium</td><td><code>pl-frontend-design:ux-ui-developer</code><br><code>design:design-system</code><br><code>design:accessibility-review</code></td><td><code>Read</code><br><code>Edit</code><br><code>Write</code><br><code>Grep</code><br><code>Glob</code><br><code>Bash</code></td><td><code>chrome-devtools</code></td><td>any</td><td>The Task's Try it steps, run in a browser and seen working; bun run check passes. Checked by the First Mate.</td></tr>
+<tr><td><code>iam</code></td><td>commander</td><td>IAM agent: designs and builds the access, roles and sign-in rules for {task}.</td><td>claude-code, opus</td><td>medium</td><td><code>pl-security:cyber-security-specialist</code><br><code>pl-architecture-infra:it-architect</code></td><td><code>Read</code><br><code>Edit</code><br><code>Write</code><br><code>Grep</code><br><code>Glob</code><br><code>Bash</code></td><td>none</td><td>any</td><td>The Task's Try it steps, run in the berth, including a refused-access case for every rule; bun run check passes. Checked by the First Mate.</td></tr>
+<tr><td><code>marketing</code></td><td>commander</td><td>Marketing agent: writes the copy, plans and outreach for {task}.</td><td>antigravity, Gemini Neon</td><td>medium</td><td><code>pl-marketing-brand:salesperson</code><br><code>pl-marketing-brand:social-media-manager</code><br><code>pl-marketing-brand:seo-specialist</code></td><td><code>Read</code><br><code>Edit</code><br><code>Write</code><br><code>Grep</code><br><code>Glob</code><br><code>WebSearch</code><br><code>WebFetch</code></td><td>none</td><td>any</td><td>The Task's Try it steps: the finished copy or plan in the named file, in the owner's voice where it speaks as him. Checked by the First Mate.</td></tr>
+<tr><td><code>release-devops</code></td><td>commander</td><td>Release and DevOps agent: builds, packages and publishes {task} from local builds.</td><td>claude-code, sonnet</td><td>medium</td><td><code>pl-architecture-infra:devops-engineer</code><br><code>engineering:deploy-checklist</code></td><td><code>Read</code><br><code>Edit</code><br><code>Write</code><br><code>Grep</code><br><code>Glob</code><br><code>Bash</code></td><td>none</td><td>any</td><td>The Task's Try it steps, run against the built output; bun run check passes. Checked by the First Mate.</td></tr>
+<tr><td><code>researcher</code></td><td>commander</td><td>Researcher agent: finds out {task} from sources and reports what it found, with links.</td><td>antigravity, Gemini Hydrogen</td><td>medium</td><td><code>mattpocock-skills:research</code></td><td><code>Read</code><br><code>Grep</code><br><code>Glob</code><br><code>WebSearch</code><br><code>WebFetch</code><br>read-only</td><td><code>context7</code></td><td>any</td><td>A written report that answers the question, with a source for every claim. Checked by the First Mate.</td></tr>
+<tr><td><code>security-review</code></td><td>commander</td><td>Security review agent: reviews {task} for security faults and reports findings; changes nothing.</td><td>claude-code, opus</td><td>high</td><td><code>pl-code-review:code-reviewer</code><br><code>pl-security:cyber-security-specialist</code><br><code>pl-security:large-language-models-security-specialist</code></td><td><code>Read</code><br><code>Grep</code><br><code>Glob</code><br><code>Bash(git diff:*)</code><br><code>Bash(git log:*)</code><br>read-only</td><td>none</td><td>any</td><td>A findings report ranked by severity, each with file, line and a concrete failure case; no files changed. Checked by the First Mate.</td></tr>
+<tr><td><code>code-search</code></td><td>lieutenant</td><td>Code search agent: finds the files, callers and uses for {task} and reports where they are.</td><td>claude-code, haiku</td><td>low</td><td>none</td><td><code>Read</code><br><code>Grep</code><br><code>Glob</code><br>read-only</td><td>none</td><td>any</td><td>A list of file paths and line numbers that answers the question. Checked by its Commander.</td></tr>
+<tr><td><code>data-entry</code></td><td>lieutenant</td><td>Data entry agent: does the mechanical bulk edits and entry for {task} inside its berth.</td><td>opencode, omniroute/local-coder</td><td>low</td><td>none</td><td><code>Read</code><br><code>Edit</code><br><code>Write</code><br><code>Grep</code><br><code>Glob</code><br><code>Bash</code></td><td>none</td><td><code>mac</code></td><td>The edits made in the berth, with a diff its Commander reads. Checked by its Commander.</td></tr>
+<tr><td><code>test-runner</code></td><td>lieutenant</td><td>Test runner agent: runs the tests for {task} and reports what failed.</td><td>claude-code, haiku</td><td>low</td><td><code>mattpocock-skills:tdd</code></td><td><code>Read</code><br><code>Grep</code><br><code>Bash(bun test:*)</code><br><code>Bash(bun run check:*)</code><br>read-only</td><td>none</td><td>any</td><td>A report of what passed and failed, with the failing test names and output. Checked by its Commander.</td></tr>
+</tbody>
+</table>
+<p>Machines: <code>any</code> means the template may run on every machine in the fleet. A template marked read-only may not change files.</p>
+<h2 id="index"><a href="#index">Index</a></h2>
+<ul>
+<li><strong>agent template</strong> — <a href="#what-a-template-is">What a template is</a></li>
+<li><strong>Commander</strong> — <a href="#how-the-first-mate-and-a-commander-use-one">How the First Mate and a Commander use one</a></li>
+<li><strong>done steps</strong> — <a href="#the-15-built-in-templates">The 15 built-in templates</a></li>
+<li><strong>effort</strong> — <a href="#the-15-built-in-templates">The 15 built-in templates</a></li>
+<li><strong>First Mate</strong> — <a href="#how-the-first-mate-and-a-commander-use-one">How the First Mate and a Commander use one</a></li>
+<li><strong>MCP servers</strong> — <a href="#the-15-built-in-templates">The 15 built-in templates</a></li>
+<li><strong>repo templates</strong> — <a href="#what-a-template-is">What a template is</a></li>
+<li><strong>skills</strong> — <a href="#the-15-built-in-templates">The 15 built-in templates</a></li>
+</ul>
+
+</div>
+</main>
+</div>
+<footer>FleetCommand 0.10.2 · <a href="../../../../index.html">FleetCommand home</a> · <a href="../../../index.html">Docs library</a> · <a href="../../../../about.html">About</a></footer>
+<script src="../search-index.js"></script>
+<script src="../assets/mermaid.min.js"></script>
+<script src="../assets/site.js"></script>
+</body>
+</html>
