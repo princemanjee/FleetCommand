@@ -1,0 +1,14 @@
++0s p16 teleport proof: pc -> rog, class claude-code, model haiku, private session p16tpmxtoji76
++0s code word harbour4999
++5s private core p16tpmxtoji76 up on pc; fleet home %USERPROFILE%\AppData\Local\Temp\p16tpmxtoji76\fleet-home
++7s private core p16tpmxtoji76 up on rog; fleet home %USERPROFILE%\AppData\Local\Temp\p16tpmxtoji76\fleet-home
++12s rog's fleetctl 0.10.3 (abb4145e 2026-12-19); pc's fleetctl 0.10.3 (abb4145 2026-12-19)
++13s pc's private core reaches rog's private core
++23s throwaway repository on pc, pushed to its origin on rog and cloned there
++25s commissioned on pc and rog; task E1.F1.S1.T1 in both plans (the code word only on pc)
++206s FAIL: fleetctl dispatch on pc exited 1: {"error":{"kind":"launch","message":"dispatch of E1.F1.S1.T1 failed: claude-code was still blocked after 180000 ms (it says \"trust this folder\"; its screen shows \"Trust this repository? / %USERPROFILE%/AppData/Local/Temp/p16tpmxtoji76/dock / Files here can run code without asking. Learn more\"); discarded berth E1.F1.S1.T1; recorded in the ledger"}}
++207s teardown on rog exited 0: nothing to tear down for E1.F1.S1.T1: no terminal and no berth
++207s teardown on pc exited 0: nothing to tear down for E1.F1.S1.T1: no terminal and no berth
++208s private core on rog stopped, its folders removed (exit 0)
++212s private core on pc stopped, its folders removed
++212s RESULT FAIL
