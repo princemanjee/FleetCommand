@@ -29,6 +29,7 @@ import {
   closeAgent,
   type Launched,
   launchAgent,
+  type SessionFind,
   type ShipClass,
 } from "./adapters.ts";
 import {
@@ -275,7 +276,7 @@ export interface DispatchDeps {
   ledger?: LedgerOptions;
   /** Finds the native session of a class that makes its own id; default `waitForSession`. */
   findSession?: (
-    find: "codex-rollout" | "opencode-session",
+    find: SessionFind,
     o: FindOptions,
     opts: {
       sleep?: (ms: number) => Promise<void>;
