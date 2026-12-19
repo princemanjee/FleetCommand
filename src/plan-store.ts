@@ -139,6 +139,8 @@ export interface PlanItem {
   assignee?: string;
   /** Tasks only: skill names from the owner's skills library copied into the Berth at dispatch (task P18.SS4.SH1.T1). */
   skills?: string[];
+  /** Tasks only: the agent template a dispatch builds the Commander from (task P23.SS1.SH1.T5); `--agent` on dispatch wins. */
+  agent?: string;
   /** Tasks only: set when the task is a decision held for the Fleet Admiral. */
   hold?: Hold;
   /** Tasks only: comments on the task, oldest first (`task note`). */
@@ -316,12 +318,23 @@ const BASE_KEYS = [
   "detail",
   "detail_sources",
 ];
+/** An agent template's slug (src/agent-templates.ts): lower-case words joined by "-". */
+const AGENT_SLUG = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+
+function assertAgentSlug(slug: string): void {
+  if (!AGENT_SLUG.test(slug))
+    throw new PlanError(
+      `invalid agent template "${slug}": use lower-case words joined by "-" (fleetctl agent template list)`,
+    );
+}
+
 const TASK_KEYS = [
   "ref",
   "after",
   "priority",
   "assignee",
   "skills",
+  "agent",
   "hold",
   "notes",
   "accepted",
@@ -615,6 +628,11 @@ export function validatePlan(value: unknown): string[] {
         (typeof it.assignee !== "string" || it.assignee === "")
       )
         out.push(`${at}.assignee: expected a non-empty string`);
+      if (
+        it.agent !== undefined &&
+        (typeof it.agent !== "string" || !AGENT_SLUG.test(it.agent))
+      )
+        out.push(`${at}.agent: expected an agent template slug`);
       if (it.skills !== undefined) {
         if (!Array.isArray(it.skills))
           out.push(`${at}.skills: expected an array of skill names`);
@@ -1476,6 +1494,7 @@ export interface NewItem {
   priority?: Priority;
   assignee?: string;
   skills?: string[];
+  agent?: string;
   kind?: TaskKind;
   program?: string;
   feature?: string;
@@ -1694,6 +1713,10 @@ export async function addItem(
       item.after = input.after ?? [];
       item.priority = input.priority ?? "normal";
       if (input.assignee) item.assignee = input.assignee;
+      if (input.agent !== undefined) {
+        assertAgentSlug(input.agent);
+        item.agent = input.agent;
+      }
       if (input.skills !== undefined) {
         const clean = [...new Set(input.skills)];
         for (const s of clean)
@@ -1716,10 +1739,11 @@ export async function addItem(
       input.after !== undefined ||
       input.priority !== undefined ||
       input.assignee !== undefined ||
-      input.skills !== undefined
+      input.skills !== undefined ||
+      input.agent !== undefined
     )
       throw new PlanError(
-        "ref, after, priority, assignee and skills belong to tasks only",
+        "ref, after, priority, assignee, skills and agent belong to tasks only",
       );
     if (current.items.some((i) => i.id === item.id))
       throw new PlanError(`an item with id ${item.id} already exists`);
@@ -1742,6 +1766,8 @@ export interface ItemChanges {
   assignee?: string;
   /** Skills copied into the Berth at dispatch; `[]` clears them. */
   skills?: string[];
+  /** The agent template a dispatch builds the Commander from (task P23.SS1.SH1.T5); "" takes it off. */
+  agent?: string;
   /** The machine the task or work item is assigned to (task P10.SS1.SH1.T83); "" takes it off. */
   machine?: string;
 }
@@ -1774,6 +1800,11 @@ export async function setItem(
     const changed: string[] = [];
     if (changes.assignee !== undefined && before.level !== "task")
       throw new PlanError("assignee belongs to tasks only");
+    if (changes.agent !== undefined) {
+      if (before.level !== "task")
+        throw new PlanError("agent belongs to tasks only");
+      if (changes.agent !== "") assertAgentSlug(changes.agent);
+    }
     if (changes.skills !== undefined) {
       if (before.level !== "task")
         throw new PlanError("skills belongs to tasks only");
@@ -1793,7 +1824,7 @@ export async function setItem(
       throw new PlanError("the machine must be a single line");
     for (const [k, v] of Object.entries(changes)) {
       if (v === undefined) continue;
-      if ((k === "assignee" || k === "machine") && v === "") {
+      if ((k === "assignee" || k === "machine" || k === "agent") && v === "") {
         if (before[k] !== undefined) changed.push(k);
         delete next[k];
         continue;
