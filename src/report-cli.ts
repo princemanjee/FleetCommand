@@ -11,11 +11,16 @@ import { listSpacedocks } from "./fleet-home.ts";
 import { collectStats } from "./stats.ts";
 import { buildUsage, checkRealDate } from "./usage.ts";
 import { runUsageBackfill } from "./usage-backfill-cli.ts";
+import {
+  runUsageTask,
+  tokenDays,
+  tokenRecordsOf,
+} from "./usage-tokens-cli.ts";
 
 export const DAILY_USAGE =
   "Usage: fleetctl report daily [--date YYYY-MM-DD] [--json] [--repo <path> | --all]";
 export const USAGE_USAGE =
-  "Usage: fleetctl usage [--since YYYY-MM-DD] [--json] [--repo <path>] [--under <folder>] [--no-fleet-home]\n       fleetctl usage backfill [--repo <path>] [--json]";
+  "Usage: fleetctl usage [--since YYYY-MM-DD] [--json] [--repo <path>] [--under <folder>] [--no-fleet-home]\n       fleetctl usage --task <id> [--repo <path>] [--json]\n       fleetctl usage backfill [--repo <path>] [--json]";
 export const STATS_USAGE = "Usage: fleetctl stats [--json] [--path <folder>]";
 
 interface Io {
@@ -83,8 +88,15 @@ export async function runReportQuery(
         home,
       });
     if (cmd === "usage") {
-      const f = parse(args, ["since", "repo", "under", "no-fleet-home"]);
+      const f = parse(args, ["since", "repo", "under", "no-fleet-home", "task"]);
       const repo = f.get("repo") as string | undefined;
+      const task = f.get("task");
+      if (task !== undefined)
+        return runUsageTask(
+          task as string,
+          { repo, json: f.has("json"), cwd: process.cwd() },
+          { out: io.out, home },
+        );
       // T120: --repo counts only the sessions that ran in that repo and its berths (they sit inside it); an
       // explicit --under narrows or replaces it. Before, --repo only chose the charter and every session counted.
       const u = buildUsage({
@@ -99,8 +111,18 @@ export async function runReportQuery(
           : undefined,
       });
       // Task P10.SS1.SH1.T93: Gemini CLI tokens and Antigravity prompts too, so FleetView sums every machine's.
-      if (f.has("json"))
-        io.out(JSON.stringify({ ...u, ext: readExtUsage(home) }, null, 2));
+      // Task P20.SS2.SH1.T2: `tokens` is the per-day count from the `usage.tokens` records (the Dashboard's panel).
+      if (f.has("json")) {
+        let tokens: ReturnType<typeof tokenDays> = {};
+        try {
+          tokens = tokenDays(tokenRecordsOf(home, repo));
+        } catch {
+          // no ledger to read: the panel falls back to the session-log days
+        }
+        io.out(
+          JSON.stringify({ ...u, ext: readExtUsage(home), tokens }, null, 2),
+        );
+      }
       else {
         for (const d of u.days)
           io.out(

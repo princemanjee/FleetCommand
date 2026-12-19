@@ -151,6 +151,9 @@ export function mergeSpendPanels(panels) {
     by,
     ships: list.flatMap((p) => arr(p.ships)),
     agents: [...agents.values()],
+    // Tokens by Task (task P20.SS2.SH1.T2): each fleet's rows together, the biggest first.
+    tokens_by_task: list.flatMap((p) => arr(p.tokens_by_task)).sort((a, b) => b.total - a.total),
+    token_drift_percent: first.token_drift_percent,
     // This week (P8.SS1.SH1.T42): added up when every fleet's fleetctl gave one; else none, not a part-total.
     week: list.every((p) => p.week) ? { since: first.week.since, until: first.week.until, total: list.reduce((t, p) => addTotals(t, p.week.total), {}) } : null,
     // This month (P8.SS1.SH1.T47): the same rule.

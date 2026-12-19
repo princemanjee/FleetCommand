@@ -6,6 +6,8 @@ import { thisSector } from "./fleet-home.ts";
 import { homedir } from "node:os";
 import {
   defaultProjectsDir,
+  emptyFound,
+  fromTokenRecords,
   isAntigravityHome,
   isFolder,
   mineHistory,
@@ -32,7 +34,19 @@ export function runPlanDetail(
   o: PlanOptions,
   io: Io,
 ): number {
-  const item = findItem(requirePlan(root, o), id);
+  const stored = findItem(requirePlan(root, o), id);
+  // Token fields read the `usage.tokens` records first (ADR 0009); the recorded ones stay for a Task with none.
+  let tokens = emptyFound();
+  try {
+    tokens = fromTokenRecords(id, readLedger(ledgerPath(root, o)).records);
+  } catch {
+    // no readable ledger: the plan's own detail stands
+  }
+  const item = {
+    ...stored,
+    detail: { ...(stored.detail ?? {}), ...tokens.values },
+    detail_sources: { ...(stored.detail_sources ?? {}), ...tokens.sources },
+  };
   if (json) {
     io.out(
       JSON.stringify({

@@ -25,6 +25,8 @@ import {
   type AppendResult,
   appendEvent,
   type LedgerOptions,
+  ledgerPath,
+  readLedger,
 } from "./ledger.ts";
 import {
   isAbsolutePath,
@@ -467,6 +469,7 @@ export async function report(
                   dir: o.transcripts ?? defaultProjectsDir(),
                   folder: workFolder(o),
                 },
+            readLedger(ledgerPath(root, o)).records,
           ),
         ),
         popts,
