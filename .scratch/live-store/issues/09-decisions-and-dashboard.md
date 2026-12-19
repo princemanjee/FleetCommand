@@ -10,7 +10,7 @@
 
 **Blocked by:** 08 (Shadow: the live connection fills memory while pages still read today's way; a check compares the two)
 
-**Status:** needs-info (D1-D7 answered; waits on the owner's answers to D8-D10 of P10.SS1.SH1.T166)
+**Status:** ready (D1-D7 answered 19 Dec; P26.SS1.SH1.T2 and T3 wait on D9, P26.SS5.SH1.T1 on D8 and D10)
 
 **Spec:** .scratch/live-store/spec.md
 
