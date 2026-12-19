@@ -14,7 +14,9 @@ import {
   type TaskTokenRow,
   tokensByTaskRows,
 } from "./token-views.ts";
-import { tokenRecordsOf } from "./usage-tokens-cli.ts";
+import { recordsOfKinds, tokenRecordsOf } from "./usage-tokens-cli.ts";
+import { WORKFLOW_CALL_KIND, WORKFLOW_RUN_KIND } from "./workflow-run.ts";
+import { workflowBuckets, workflowOfTasks } from "./workflow-views.ts";
 import { readProviders } from "./providers.ts";
 import { resolveTarget } from "./route.ts";
 import type { SecretOptions } from "./secret-store.ts";
@@ -61,7 +63,7 @@ export interface SpendPanel {
   period: SpendPeriod;
   /** Equals `total` of `fleetctl spend --period today --json` for the same day. */
   total: SpendTotals;
-  by: Record<SpendDimension, SpendBucket[]>;
+  by: Record<SpendDimension | "workflow", SpendBucket[]>;
   ships: ShipShield[];
   agents: AgentUsage[];
   /** P8.SS1.SH1.T42: the last 7 UTC days ending with `day` (`week.since` .. `day`), for the dashboards'
@@ -176,13 +178,30 @@ export async function buildSpendPanel(
       catalog.keyToRank.set(k, r);
   }
   const localProviders = readProviders(o).map((p) => p.name);
-  const by = {} as Record<SpendDimension, SpendBucket[]>;
+  const by = {} as Record<SpendDimension | "workflow", SpendBucket[]>;
   for (const d of SPEND_DIMENSIONS)
     by[d] = buildSpendBy(entries, d, {
       localProviders,
       catalog,
       period,
     }).groups;
+  // Task P21.SS4.SH1.T3: the Task buckets summed by the workflow run their Task belongs to.
+  by.workflow = [];
+  try {
+    by.workflow = workflowBuckets(
+      by.task,
+      workflowOfTasks(
+        recordsOfKinds(
+          o.home ?? homedir(),
+          [WORKFLOW_RUN_KIND, WORKFLOW_CALL_KIND],
+          o.repo,
+          o.cwd,
+        ),
+      ),
+    );
+  } catch {
+    // no ledger to read: no workflow group
+  }
   const usage = buildUsage({
     home: o.home ?? "",
     platform: o.platform,
@@ -288,7 +307,7 @@ export async function runSpendPanelCommand(
     o.out(
       `${panel.day}: ${panel.total.requests} request(s), $${panel.total.cost_usd.toFixed(4)}`,
     );
-    for (const d of SPEND_DIMENSIONS)
+    for (const d of [...SPEND_DIMENSIONS, "workflow" as const])
       for (const g of panel.by[d])
         o.out(
           `${d} ${g.id}: $${g.cost_usd.toFixed(4)}, ${g.requests} request(s)`,

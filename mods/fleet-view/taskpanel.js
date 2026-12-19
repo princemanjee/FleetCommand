@@ -15,6 +15,7 @@ import {
 } from "./lib.js";
 const notHere = (what) => toast(`${what}: firstmate's to change`, "This task is in firstmate's plan; the engine cannot change it. Ask firstmate in its space, or answer it under Decisions.", "info");
 import { openForm } from "./form.js";
+import { skillsOf } from "./planmodel.js";
 import { isReviewable, reviewButton, reviewPanel, worktreeDiff, wtLoad, wtState } from "./review.js";
 import { RIGHT, isCollapsed, chatHidden } from "./toolbar.js";
 import { relTime, relShort, skeleton } from "./ide.js";
@@ -312,6 +313,10 @@ function overviewTab(host, t, p, x, w, live, prioDd, act) {
       .when(x.epic != null && x.epic !== "", (el) => el.child(row("Epic", h_flex().py(2).child(chip(x.epic, p.tasks.find((z) => String(z.id) === String(x.epic)))))))
       .child(row("Priority", h_flex().child(prioDd)))
       .child(row("Machine", x.machine ? h_flex().px(6).gap(6).items_center().child(tile(x.machine, { kind: "vm", size: 16 })).child(div().min_w(0).truncate().text_size(T.text.sm).child(x.machine)) : val("—", t.dim)))
+      .when(skillsOf(x).length > 0, (el) => el.child(row("Skills", v_flex().px(6).py(2).gap(2).children(skillsOf(x, p.skillSources).map((s) =>
+        h_flex().id(`mp-tp-skill-${s.name}`).gap(6).items_center()
+          .child(div().min_w(0).truncate().text_size(T.text.sm).child(s.name))
+          .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(s.source || "…")))))))
       .when(Boolean(w), (el) => el.child(row("Branch", worktreeRow(host, t, p, x, act))))
       .child(row("Progress", h_flex().px(6).gap(8).items_center().child(div().flex_1().child(meter(t, x.progress ?? 0, x.status === "done" ? OK : null, 4))).child(div().w(34).text_size(T.text.xs).text_color(t.muted).text_right().child(`${x.progress ?? 0}%`))))
       .when(Boolean(x.created), (el) => el.child(row("Created", relTime(t, "mp-tp-created", x.created, { size: T.text.sm, color: t.muted, text: fmtDate(x.created) }).px(6))))
