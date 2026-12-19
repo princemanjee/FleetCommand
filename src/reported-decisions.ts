@@ -16,6 +16,7 @@
 //   * A report whose Task is not in the plan, is not a Task, or is done already is left alone: there is nothing
 //     for the decision to gate.
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { DecisionFileOptions } from "./decision-files.ts";
 import {
   type DecisionOption,
@@ -123,7 +124,10 @@ export function holdOfReport(
   plan: Plan,
   d: Pick<ReportedDecision, "task" | "line" | "source">,
 ): PlanItem | undefined {
-  const holds = plan.items.filter((i) => i.hold !== undefined);
+  // A decision closed as a copy of another (T160) is not the report's hold: the one it copies is.
+  const holds = plan.items.filter(
+    (i) => i.hold !== undefined && i.hold.copyOf === undefined,
+  );
   return (
     holds.find(
       (i) => i.hold?.source === d.source && i.hold.prompt === d.line,
@@ -159,17 +163,28 @@ export async function holdReportedDecisions(
 ): Promise<ReportedResult> {
   const result: ReportedResult = { held: [], closed: [], resolved: [] };
   // Closing a decision answers it, and an answer runs this pass again: the inner run has nothing to add.
-  if (running.has(root)) return result;
-  running.add(root);
+  if (inPass.getStore()?.has(root) === true) return result;
+  // Task P10.SS1.SH1.T160: passes in one process run one after another, never side by side, so a pass that
+  // started before a later report was written cannot skip it; passes in other processes meet in the plan's lock.
+  const before = queues.get(root) ?? Promise.resolve();
+  const mine = before
+    .catch(() => {})
+    .then(() =>
+      inPass.run(new Set([...(inPass.getStore() ?? []), root]), () =>
+        pass(root, o, result),
+      ),
+    );
+  queues.set(root, mine);
   try {
-    await pass(root, o, result);
+    await mine;
   } finally {
-    running.delete(root);
+    if (queues.get(root) === mine) queues.delete(root);
   }
   return result;
 }
 
-const running = new Set<string>();
+const inPass = new AsyncLocalStorage<Set<string>>();
+const queues = new Map<string, Promise<void>>();
 
 async function pass(
   root: string,
@@ -192,6 +207,9 @@ async function pass(
       // ...and the docs update question already open anywhere in the plan is not asked again.
       if (d.line === DOCS_PROMPT && openDocsQuestion(plan) !== undefined)
         continue;
+      // The check is made again inside the plan's lock: another pass (a report's own hold, a hold sync, bearings)
+      // may have held it since the plan was read above (task P10.SS1.SH1.T160).
+      let reused = false;
       const item = await holdTask(
         root,
         {
@@ -201,9 +219,15 @@ async function pass(
           ...(d.multi ? { multi: true } : {}),
           reasons: recommendedReasons(d.options),
           source: d.source,
+          reuse: (p) => {
+            const h = holdOfReport(p, d);
+            if (h !== undefined) reused = true;
+            return h;
+          },
         },
         o,
       );
+      if (reused) continue;
       result.held.push(item.id);
       // The standing order may have answered it at once (a fallback-only decision): close the report too.
       if (item.hold?.state === "answered" && d.key !== undefined) {

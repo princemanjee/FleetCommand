@@ -99,6 +99,7 @@ export interface DecisionRecord {
   state: HoldState;
   until?: string;
   source?: string;
+  copyOf?: string;
   answer?: Hold["answer"];
   publish?: Hold["publish"];
   /** The machine that held it: the one that keeps writing its content while its state stays the same. */
@@ -180,6 +181,7 @@ export function recordOf(
     state: h.state,
     ...(h.until === undefined ? {} : { until: h.until }),
     ...(h.source === undefined ? {} : { source: h.source }),
+    ...(h.copyOf === undefined ? {} : { copyOf: h.copyOf }),
     ...(h.answer === undefined ? {} : { answer: h.answer }),
     ...(h.publish === undefined ? {} : { publish: h.publish }),
     held_on: heldOn,
@@ -297,6 +299,7 @@ function applyRecord(plan: Plan, r: DecisionRecord, at: string): Plan {
     reasons: r.reasons,
     state: r.state,
     ...(r.source === undefined ? {} : { source: r.source }),
+    ...(r.copyOf === undefined ? {} : { copyOf: r.copyOf }),
     ...(r.until === undefined ? {} : { until: r.until }),
     ...(r.answer === undefined ? {} : { answer: r.answer }),
     ...(r.publish === undefined ? {} : { publish: r.publish }),

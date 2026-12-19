@@ -218,6 +218,109 @@ describe("the watcher pass", () => {
     expect(tracker.size).toBe(0);
   });
 
+  describe("autocommit (P22.SS3.SH1.T1)", () => {
+    const MIN = 60_000;
+    const records: { kind: string; data: Record<string, unknown> }[] = [];
+    const opts = (idle: number | null | undefined, extra = {}) => ({
+      autocommitAfterMs: 30 * MIN,
+      idleMs: async () => idle,
+      record: async (kind: string, data: Record<string, unknown>) => {
+        records.push({ kind, data });
+      },
+      ...extra,
+    });
+
+    test("an idle berth gets one WIP commit and a push, and both are recorded", async () => {
+      records.length = 0;
+      const s = setup();
+      writeFileSync(join(s.berth, "left.txt"), "left over\n");
+      const tracker: DirtyTracker = new Map();
+      const r = await berthPushPass(s.repo, tracker, opts(31 * MIN));
+      expect(r.committed).toEqual(["t1"]);
+      expect(git(s.berth, "log", "-1", "--format=%s")).toBe(
+        "WIP: t1 autocommit",
+      );
+      expect(git(s.berth, "status", "--porcelain")).toBe("");
+      expect(originHas(s.bare, "fleet/cmd/t1")).toBe(
+        git(s.berth, "rev-parse", "HEAD"),
+      );
+      const auto = records.find((x) => x.kind === "berth.autocommit");
+      expect(auto?.data).toEqual({
+        task: "t1",
+        files: ["left.txt"],
+        sha: git(s.berth, "rev-parse", "HEAD"),
+      });
+      expect(records.some((x) => x.kind === "berth.push")).toBe(true);
+      // Clean now: a second pass makes no second commit and sends no nudge.
+      const again = await berthPushPass(s.repo, tracker, opts(31 * MIN));
+      expect(again.committed).toEqual([]);
+      expect(listInbox(s.repo, "t1")).toHaveLength(0);
+    });
+
+    test("a working agent, or one idle too briefly, is not committed or nudged", async () => {
+      const s = setup();
+      writeFileSync(join(s.berth, "busy.txt"), "x\n");
+      const old = new Date(Date.now() - 90 * MIN);
+      utimesSync(join(s.berth, "busy.txt"), old, old);
+      for (const idle of [0, 5 * MIN]) {
+        const r = await berthPushPass(s.repo, new Map(), opts(idle));
+        expect(r.committed).toEqual([]);
+        expect(r.warned).toEqual([]);
+      }
+      expect(git(s.berth, "status", "--porcelain")).toContain("busy.txt");
+    });
+
+    test("a berth on main is never committed; a public repository is never committed", async () => {
+      const s = setup();
+      git(s.repo, "checkout", "-q", "-b", "parked");
+      git(s.berth, "checkout", "-q", "main");
+      writeFileSync(join(s.berth, "m.txt"), "x\n");
+      const r = await berthPushPass(s.repo, new Map(), opts(31 * MIN));
+      expect(r.committed).toEqual([]);
+      expect(git(s.berth, "status", "--porcelain")).toContain("m.txt");
+      const p = setup();
+      writeFileSync(join(p.berth, "p.txt"), "x\n");
+      const r2 = await berthPushPass(
+        p.repo,
+        new Map(),
+        opts(31 * MIN, { visibility: () => "public" }),
+      );
+      expect(r2.committed).toEqual([]);
+      expect(git(p.berth, "status", "--porcelain")).toContain("p.txt");
+    });
+
+    test("a failed commit sends the old nudge instead", async () => {
+      const s = setup();
+      writeFileSync(join(s.berth, "q.txt"), "x\n");
+      const hooks = git(s.berth, "rev-parse", "--git-path", "hooks");
+      const dir = resolve(s.berth, hooks);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "pre-commit"), "#!/bin/sh\nexit 1\n", {
+        mode: 0o755,
+      });
+      git(s.berth, "config", "core.hooksPath", dir);
+      const r = await berthPushPass(s.repo, new Map(), opts(31 * MIN));
+      expect(r.committed).toEqual([]);
+      expect(r.warned).toEqual(["t1"]);
+      expect(listInbox(s.repo, "t1")[0]?.line).toContain("uncommitted changes");
+      expect(git(s.berth, "status", "--porcelain")).toContain("q.txt");
+    });
+
+    test("without a way to tell if the agent works, the nudge stays the only response", async () => {
+      const s = setup();
+      const now = Date.now();
+      writeFileSync(join(s.berth, "u.txt"), "x\n");
+      const old = new Date(now - 31 * MIN);
+      utimesSync(join(s.berth, "u.txt"), old, old);
+      const r = await berthPushPass(s.repo, new Map(), {
+        now,
+        autocommitAfterMs: 30 * MIN,
+      });
+      expect(r.committed).toEqual([]);
+      expect(r.warned).toEqual(["t1"]);
+    });
+  });
+
   test("the running watcher pushes a moved branch and nudges a dirty berth", async () => {
     const s = setup();
     commit(s.berth, "e.txt", "e\n");
