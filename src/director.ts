@@ -247,7 +247,8 @@ export function planStarts(input: PlanInput): {
     for (const round of [1, 2] as const) {
       for (const m of machines) {
         if (placed !== undefined) break;
-        if (task.machine !== undefined && task.machine !== m.def.name) continue;
+        if (task.machine !== undefined && !namesMachine(m.def, task.machine))
+          continue;
         if (m.unavailable !== undefined) {
           note(`${m.def.name} ${m.unavailable}`);
           continue;
@@ -377,10 +378,15 @@ export function countRunning(
   return { perMachine, classTotals };
 }
 
+/** Whether a name (a Sector or core name, any case) is this charter machine's. */
+export function namesMachine(d: DirectorMachineDef, name: string): boolean {
+  const low = name.toLowerCase();
+  return coreName(d).toLowerCase() === low || d.name.toLowerCase() === low;
+}
+
 /** Whether a charter machine is the one this code runs on (its Sector name). */
 export function isSelfMachine(d: DirectorMachineDef, self: string): boolean {
-  const low = self.toLowerCase();
-  return coreName(d).toLowerCase() === low || d.name.toLowerCase() === low;
+  return namesMachine(d, self);
 }
 
 /** Each charter machine's state: degraded by hand, not connected, or free to take work. */
@@ -881,6 +887,11 @@ export async function runDirectorPass(
   if (!o.dryRun)
     await refreshLogins(def, rt, fleetHome, self, now, machines, deps);
   const book = readLoginBook(fleetHome);
+  // A machine whose logins have never been checked gets nothing yet: otherwise the local route,
+  // which has no login check, would jump ahead of the cloud routes in the watcher's first minute.
+  for (const m of machines)
+    if (m.unavailable === undefined && book.machines[m.def.name] === undefined)
+      m.unavailable = "waits for its first login check";
   const login = (machine: string, cls: string): LoginResult | undefined => {
     const r = book.machines[machine]?.[cls];
     if (r !== undefined) return r;

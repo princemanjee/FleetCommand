@@ -12,6 +12,7 @@ import {
   machineStates,
   planStarts,
   type ReadyTask,
+  writeLoginBook,
 } from "../src/director.ts";
 import { runDirectorCommand } from "../src/director-cli.ts";
 import { LABEL_ROLE, LABEL_SPACEDOCK, LABEL_TASK } from "../src/dispatch.ts";
@@ -500,6 +501,31 @@ describe("a Director pass in a throwaway home", () => {
     expect(r.started[18]?.machine).toBe("mac");
   });
 
+  test("a machine whose logins were never checked gets nothing, not even the local route", async () => {
+    fleet = await makeStandinFleet({ tasks: 4 });
+    fleet.deps.checkHere = async () => {
+      throw new Error("no answer");
+    };
+    fleet.deps.checkOn = async () => ({ error: "no answer" });
+    const r = await fleet.pass().catch(() => undefined);
+    expect(r?.started ?? []).toHaveLength(0);
+    expect(fleet.starts).toHaveLength(0);
+  });
+
+  test("a Task naming its machine by Sector name runs there", async () => {
+    const d = parseCharter(
+      ownerCharter().replace('name = "mac"', 'name = "mac"\ncore = "macos"'),
+    ).director as DirectorDef;
+    const r = planStarts({
+      def: d,
+      machines: machinesOf(d),
+      classTotals: {},
+      tasks: tasks(1, { machine: "macos" }),
+      login: signed(),
+    });
+    expect(r.starts[0]?.machine).toBe("mac");
+  });
+
   test("a class whose login has not been checked yet is not started", async () => {
     fleet = await makeStandinFleet({ tasks: 2 });
     fleet.deps.checkHere = async () => ({});
@@ -549,7 +575,25 @@ describe("a Director pass in a throwaway home", () => {
 
   test("fleetctl director plan shows what would start without starting it", async () => {
     fleet = await makeStandinFleet({ tasks: 2 });
-    // The plan reads only the logins already recorded (none here), so only the local route shows.
+    // The plan reads only the logins already recorded: with none, every machine waits.
+    const waiting: string[] = [];
+    await runDirectorCommand(["plan"], {
+      out: (l) => waiting.push(l),
+      err: (l) => waiting.push(l),
+      fleetHome: fleet.fleetHome,
+      deps: { ...fleet.deps },
+    });
+    expect(waiting.join("\n")).toContain("mac waits for its first login check");
+    // The watcher's checks recorded them.
+    const ok = { signedIn: true, detail: "ok", at: "now" };
+    writeLoginBook(fleet.fleetHome, {
+      machines: Object.fromEntries(
+        ["mac", "rog", "pc"].map((m) => [
+          m,
+          { "claude-code": ok, antigravity: ok },
+        ]),
+      ),
+    });
     const out: string[] = [];
     const code = await runDirectorCommand(["plan"], {
       out: (l) => out.push(l),
