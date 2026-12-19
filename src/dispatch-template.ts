@@ -1,0 +1,251 @@
+// Starting a Commander from an agent template (task P23.SS1.SH1.T5; spec
+// .scratch/agent-templates/spec.md, sections 5 and 6). Which template a dispatch uses, in order
+// (`--agent`, the Task's `agent` field, the assignee's card), what `--class` and `--model` may
+// change for one run, every refusal that comes before anything is created, and the "How you are
+// built" block of the brief. Standard library plus the template loader.
+
+import type { ShipClass } from "./adapters.ts";
+import {
+  type AgentTemplate,
+  CLASS_MODELS,
+  checkTemplate,
+  loadTemplates,
+  toAgentTemplate,
+  validateTemplateTable,
+} from "./agent-templates.ts";
+import { DispatchError } from "./dispatch.ts";
+import type { PlanItem } from "./plan-store.ts";
+import type { RosterAgent } from "./roster.ts";
+import type { SkillsLibraryOptions } from "./skills.ts";
+
+/** The template a dispatch falls back to, with a warning, until the backfill (ticket 07) is done. */
+export const FALLBACK_TEMPLATE = "builder";
+
+/** Where the template in force was named. */
+export type TemplateSource = "flag" | "task" | "card" | "fallback";
+
+export interface TemplateChoice {
+  slug: string;
+  source: TemplateSource;
+}
+
+/**
+ * The template slug for a dispatch: `--agent`, else the Task's `agent`, else the template of the
+ * assignee's card. Undefined when none names one (the caller falls back to `builder`).
+ */
+export function chooseTemplateSlug(
+  flag: string | undefined,
+  item: Pick<PlanItem, "agent" | "assignee">,
+  roster: readonly RosterAgent[],
+): TemplateChoice | undefined {
+  if (flag !== undefined) return { slug: flag, source: "flag" };
+  if (item.agent !== undefined) return { slug: item.agent, source: "task" };
+  if (item.assignee !== undefined) {
+    const card = roster.find((a) => a.name === item.assignee);
+    if (card?.template !== undefined && card.template !== "")
+      return { slug: card.template, source: "card" };
+  }
+  return undefined;
+}
+
+/** Plain words for where a template was named. */
+export function sourceWords(source: TemplateSource, task?: string): string {
+  switch (source) {
+    case "flag":
+      return "--agent";
+    case "task":
+      return `the agent field of ${task ?? "the Task"}`;
+    case "card":
+      return "the assignee's card";
+    case "fallback":
+      return "no template named";
+  }
+}
+
+export interface LoadedChoice {
+  template: AgentTemplate;
+  source: TemplateSource;
+  /** What to say to the owner (the fallback's warning). */
+  warnings: string[];
+}
+
+/**
+ * Load the template a choice names (the repo's over the built-in one) and check it, skills
+ * included, on this machine. An unknown or failing template is refused and the message says
+ * what to run.
+ */
+export function loadChosenTemplate(
+  choice: TemplateChoice,
+  o: { repoRoot: string; home?: string } & SkillsLibraryOptions,
+): AgentTemplate {
+  const all = loadTemplates({
+    repoRoot: o.repoRoot,
+    ...(o.home === undefined ? {} : { home: o.home }),
+    ...(o.platform === undefined ? {} : { platform: o.platform }),
+  });
+  const found = all.find((t) => t.slug === choice.slug);
+  if (found === undefined)
+    throw new DispatchError(
+      "unknown_template",
+      `no agent template "${choice.slug}" (named by ${sourceWords(choice.source)}); known: ${all.map((t) => t.slug).join(", ")}; run fleetctl agent template list`,
+    );
+  // The fallback's skills are not looked up: it only warns until the backfill is done.
+  const problems =
+    choice.source === "fallback"
+      ? found.table === undefined
+        ? [`not valid TOML: ${found.parseError ?? "unreadable"}`]
+        : validateTemplateTable(found.table, found.slug)
+      : checkTemplate(found, o).map((p) => p.message);
+  if (problems.length > 0)
+    throw new DispatchError(
+      "bad_template",
+      `agent template ${choice.slug} fails its check: ${problems.join("; ")}; run fleetctl agent template check ${choice.slug}`,
+    );
+  return toAgentTemplate(found);
+}
+
+/** Whether a class can hold a tool list that keeps a worker read-only (spec section 6). */
+export function enforcesReadOnly(cls: Pick<ShipClass, "limits">): boolean {
+  return cls.limits !== undefined;
+}
+
+export interface RunChoice {
+  /** The class the run uses. */
+  className: string;
+  /** The model the run uses; undefined lets the class pick its own. */
+  model: string | undefined;
+}
+
+/**
+ * What one run uses: the template's class and model, unless `--class` or `--model` is given. The
+ * override is allowed only to a model the class has (`CLASS_MODELS`), and a read-only template
+ * only to a class that can enforce read-only. Anything else is refused with what to run.
+ */
+export function runChoice(
+  template: AgentTemplate,
+  flags: { class?: string; model?: string },
+  classOf: (name: string) => Pick<ShipClass, "limits" | "name">,
+  /** The builder fallback: `--class` and `--model` keep their old, unchecked meaning. */
+  lenient = false,
+): RunChoice {
+  if (lenient)
+    return {
+      className: flags.class ?? template.class,
+      model:
+        flags.model ??
+        (flags.class === undefined || flags.class === template.class
+          ? template.model
+          : undefined),
+    };
+  const className = flags.class ?? template.class;
+  let model: string | undefined;
+  if (flags.model !== undefined) model = flags.model;
+  else if (className === template.class) model = template.model;
+  else model = undefined;
+  if (className !== template.class && template.tools.read_only) {
+    if (!enforcesReadOnly(classOf(className)))
+      throw new DispatchError(
+        "read_only_class",
+        `template ${template.slug} is read-only and ${className} cannot hold a read-only tool list; run without --class ${className} (the template's class is ${template.class})`,
+      );
+  }
+  if (model !== undefined) {
+    const allowed = CLASS_MODELS[className];
+    if (allowed !== undefined && !allowed.test(model))
+      throw new DispatchError(
+        "model_not_allowed",
+        `--model ${model}: ${className} has no such model for template ${template.slug}; run with a ${className} model (the template's is ${template.model})`,
+      );
+  }
+  return { className, model };
+}
+
+/** Whether a Task's description has try-it steps: a "Try it" heading or line with something after it. */
+export function hasTryItSteps(desc: string): boolean {
+  const m = /(^|\n|\s)try it\b[:.]?\s*([\s\S]*)/i.exec(desc);
+  if (m === null) return false;
+  return /\S/.test(m[2] ?? "");
+}
+
+export interface Refusals {
+  shipClass: Pick<ShipClass, "name" | "limits">;
+  /** The machine this dispatch starts the Commander on (a Sector name, lower case). */
+  machine: string;
+  item: Pick<PlanItem, "id" | "desc">;
+  /** The template was named (not the builder fallback): then the try-it check is part of it. */
+  tryIt: boolean;
+}
+
+/**
+ * Everything dispatch refuses on a template before anything is created (spec section 6): a
+ * Commander only starts a Commander template, a read-only template needs a class that can enforce
+ * it, `machines` must allow this machine, and the Task needs try-it steps. Throws a DispatchError
+ * that says what to run.
+ */
+export function assertDispatchable(template: AgentTemplate, r: Refusals): void {
+  if (template.rank !== "commander") {
+    const who =
+      template.rank === "lieutenant"
+        ? "a Fighter template; a Commander starts it with fleetctl fighter launch --agent " +
+          template.slug
+        : `a ${template.rank} template, not a Commander template; run fleetctl agent template list and pick a Commander template`;
+    throw new DispatchError(
+      "wrong_rank",
+      `${template.slug} is ${who}; fleetctl dispatch starts Commanders only`,
+    );
+  }
+  if (template.tools.read_only && !enforcesReadOnly(r.shipClass))
+    throw new DispatchError(
+      "read_only_class",
+      `template ${template.slug} is read-only and ${r.shipClass.name} cannot hold a read-only tool list; run fleetctl dispatch ${r.item.id} --agent ${template.slug} --class ${template.class}`,
+    );
+  if (
+    template.machines.length > 0 &&
+    !template.machines.includes(r.machine.toLowerCase())
+  )
+    throw new DispatchError(
+      "wrong_machine",
+      `template ${template.slug} runs only on ${template.machines.join(", ")} and this machine is ${r.machine}; run the dispatch on ${template.machines.join(" or ")}, or pick another template (fleetctl agent template list)`,
+    );
+  if (r.tryIt && !hasTryItSteps(r.item.desc))
+    throw new DispatchError(
+      "no_try_it",
+      `${r.item.id} has no try-it steps in its description, so nobody can check what ${template.slug} builds; add them with fleetctl plan set ${r.item.id} --desc "<what it does>. Try it: 1. <step> 2. <step>"`,
+    );
+}
+
+/** The warning for a dispatch that named no template: it uses `builder` until the backfill is done. */
+export function fallbackWarning(task: string): string {
+  return `no agent template named for ${task}; using ${FALLBACK_TEMPLATE} (set one with fleetctl plan set ${task} --agent <slug>; dispatch will refuse a Task with no template once the backfill is done)`;
+}
+
+/** What the brief's "How you are built" block is made from: the template as this run uses it. */
+export interface BuiltBlock {
+  template: AgentTemplate;
+  source: TemplateSource;
+  /** The class and model this run uses (after `--class` and `--model`). */
+  className: string;
+  model: string | undefined;
+  /** The Task's title: `{task}` in the role. */
+  title: string;
+}
+
+/** The six fields as lines of the brief, in section 13's order. */
+export function builtBlockLines(b: BuiltBlock): string[] {
+  const t = b.template;
+  const role = t.role.replace(/\{task\}/g, b.title);
+  const tools = t.tools.allow.length > 0 ? t.tools.allow.join(", ") : "none";
+  const mcp = t.tools.mcp.length > 0 ? t.tools.mcp.join(", ") : "none";
+  const lines = [
+    "How you are built",
+    `  template: ${t.slug}${b.source === "fallback" ? " (the default; no template was named)" : ""}`,
+    `  1. rank and role: ${t.rank}. ${role}`,
+    `  2. provider and model: ${b.className}, ${b.model ?? "the harness's own model"}`,
+    `  3. effort: ${t.effort}`,
+    `  4. skills: ${t.skills.length > 0 ? t.skills.join(", ") : "none"}`,
+    `  5. tools and MCP: tools ${tools}; MCP servers ${mcp}${t.tools.read_only ? "; read-only" : ""}`,
+    `  6. done means: ${t.done.steps}${t.done.checked_by === "" ? "" : ` Accepted by ${t.done.checked_by}.`}`,
+  ];
+  for (const l of t.brief.lines) lines.push(`  ${l}`);
+  return lines;
+}
