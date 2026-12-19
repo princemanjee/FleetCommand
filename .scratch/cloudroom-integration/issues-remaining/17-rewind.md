@@ -35,3 +35,12 @@
 | P21.SS3.SH1.T2.TG1 | fleetctl rewind with optional Berth reset and backup branch; tests | Mac · Claude Code · Opus |
 | P21.SS3.SH1.T2.TG2 | Chat tab message menu: Fork from here, Rewind to here | Mac · Antigravity · Gemini Neon |
 | P21.SS3.SH1.T2.TG3 | Proof on the Mac; proof note | Mac · Claude Code · Haiku |
+
+## How it was built (19 Dec 2026, on the PC)
+
+- TG1 and TG2 were built in one berth on the PC (Claude Code, Opus); TG3's proof ran on the PC, not yet on the Mac.
+- **Naming the message from the Chat tab.** The Chat tab knows a message's time, not its line id in Claude Code's session file, so `--to` (and fork's `--at`) also take a time: the agent's last reply with text at or before it.
+- **The commit recorded at a message.** Nothing recorded a commit per message, so it is read from git: the Berth's newest first-parent commit before the next message the agent got after the chosen one (what it committed while finishing that turn counts), read in the session file the message was first written in.
+- **Codex** is refused as well as ACP programs: it has no way to stop a conversation at a message.
+- **Origin.** After a Berth reset the backup branch is pushed, then the Task branch with `--force-with-lease` (never main), so report pushes keep working.
+- Evidence: `.scratch/cloudroom-integration/proof-17-rewind.md`.
