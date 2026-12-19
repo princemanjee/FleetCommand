@@ -418,7 +418,10 @@ describe("opencode", () => {
 describe("pi", () => {
   test("--tools; no MCP client; the effort is said, not passed", () => {
     const r = limitsOf("pi", SEARCH);
-    expect(r.extraArgs).toEqual(["--tools", "read,grep,find,ls,ask_owner"]);
+    expect(r.extraArgs).toEqual([
+      "--tools",
+      "read,grep,find,ls,ask_owner,report_status",
+    ]);
     expect(r.applied).toContain("MCP servers: none (pi has no MCP client)");
     // The route's provider file says supportsReasoningEffort: false; Pi then sends none.
     expect(r.notSupported).toEqual([
@@ -431,7 +434,10 @@ describe("pi", () => {
       tools: ["Read", "Bash(bun test:*)"],
       mcp: ["context7"],
     });
-    expect(r.extraArgs).toEqual(["--tools", "read,bash,ask_owner"]);
+    expect(r.extraArgs).toEqual([
+      "--tools",
+      "read,bash,ask_owner,report_status",
+    ]);
     expect(r.notSupported).toEqual([
       "command patterns (bun test): pi runs any command once bash is allowed",
       "MCP servers context7: pi has no MCP client; none given",
