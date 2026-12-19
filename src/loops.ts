@@ -370,7 +370,10 @@ export async function settleQuietRuns(
 // The real steps, for the watcher
 
 /** Dollars the usage service priced the Tasks' requests at since `sinceIso`; 0 when it cannot be asked. */
-async function usageSpent(tasks: string[], sinceIso: string): Promise<number> {
+export async function usageSpent(
+  tasks: string[],
+  sinceIso: string,
+): Promise<number> {
   const { resolveTarget } = await import("./route.ts");
   const { readUsageByTask, resolveAdminToken, resolvePeriod } = await import(
     "./spend.ts"
