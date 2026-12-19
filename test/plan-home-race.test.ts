@@ -15,7 +15,6 @@ import {
 } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -26,6 +25,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commission } from "../src/commission.ts";
+import { withLedgerLock } from "../src/ledger.ts";
 import { syncWithHome } from "../src/plan-home.ts";
 import { sharedPlanPath } from "../src/plan-share.ts";
 import {
@@ -98,8 +98,9 @@ function checkout(name: string, p: Plan | undefined): string {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * A plan home that answers slowly. Every call checks that `here`'s plan lock is free: a lock held across a call to
- * the home would stop every plan command on this machine for as long as the home takes.
+ * A plan home that answers slowly. During every call it takes `here`'s plan lock itself, as a plan command would:
+ * a sync that held the lock across a call to the home would make it wait until it timed out, and the call counts
+ * as locked.
  */
 function slowHome(
   dir: string,
@@ -107,20 +108,24 @@ function slowHome(
   o: { delay?: () => number; beforeRead?: () => Promise<void> } = {},
 ): OtherSide & { lockedCalls: number } {
   const real = folderSide(dir);
-  const lock = `${planPath(here)}.lock`;
+  const lockFree = async () => {
+    try {
+      await withLedgerLock(planPath(here), { lockTimeoutMs: 2_000 }, () => {});
+    } catch {
+      side.lockedCalls++;
+    }
+  };
   const side = {
     lockedCalls: 0,
     read: async (rel: string) => {
-      if (existsSync(lock)) side.lockedCalls++;
+      await lockFree();
       if (o.beforeRead) await o.beforeRead();
       await sleep(o.delay?.() ?? 0);
-      if (existsSync(lock)) side.lockedCalls++;
       return real.read(rel);
     },
     write: async (rel: string, text: string) => {
-      if (existsSync(lock)) side.lockedCalls++;
+      await lockFree();
       await sleep(o.delay?.() ?? 0);
-      if (existsSync(lock)) side.lockedCalls++;
       return real.write(rel, text);
     },
     list: (rel: string) => real.list(rel),
