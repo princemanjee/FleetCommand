@@ -81,7 +81,9 @@ Run 7 (18:10, commit e51e39e) got through dispatch, `ship.session`, the core res
 +319s FAIL: still working after 300 s
 ```
 
-The new terminal never sent `lantern1439`, so Codex had its own conversation back. The script still failed because herdr-core reported the resumed Codex terminal as `working` for 300 s while its screen sat at the idle `› Ask Codex to do anything` prompt, so the question was never typed. The cause is not known. Runs 8 to 10 (18:16 to 18:32) never got past Codex's **first** turn: each stayed at `Working (5m 01s • esc to interrupt)` with no reply and no error in the rollout. Codex's own log (`~/.codex/logs_2.sqlite`) shows connection failures in that window (`http/request send failed ... error_is_connect=true`, `WebSocket protocol error: Connection reset without closing handshake`), so the Mac's Codex could not reach its provider and the run could not be repeated.
+The new terminal never sent `lantern1439`, so Codex had its own conversation back. The script still failed because herdr-core reported the resumed Codex terminal as `working` for 300 s while its screen sat at the idle `› Ask Codex to do anything` prompt, so the question was never typed. Runs 8 to 10 (18:16 to 18:32) never got past Codex's **first** turn: each stayed at `Working (5m 01s • esc to interrupt)` with no reply and no error in the rollout.
+
+**Cause, found by task P10.SS1.SH1.T147 (corrects the earlier reading of connection failures):** the Mac's Codex account was out of quota. Codex's own log (`~/.codex/logs_2.sqlite`, thread `01a28ba3-3eb6-...`) shows the resumed turn ran `fleetctl report done` at 18:11:20, needed one more model reply, and at 18:11:25 logged `retrying response stream ... retries=1 max_retries=5 delay=222756.999737916s error_kind="rate_limit_exceeded"`: a retry 62 hours later. The turn never ended, so Codex really was still working and herdr-core reported it correctly; the composer line Codex draws under its output is there while it works too. Runs 8 to 10, and later turns up to 19:28, logged the same `rate_limit_exceeded` with retries 20 to 62 hours away. On the PC, a Codex 0.172 resumed in a private core with a throwaway Codex home reported `idle`, then `working` and `done` for each of two further turns, and answered the code word, so resume itself is sound. The fix: the watcher's quota pass now reads Codex's log and holds a Codex Commander waiting out a usage limit (`src/codex-limit.ts`, `test/codex-limit.test.ts`).
 
 ## Defects found and fixed on this branch
 
@@ -96,7 +98,7 @@ Each was found by these runs, and each has a test that fails without its fix.
 ## Found, not fixed (for the supervisor)
 
 - **Codex's cheap model is stale.** `cheapModel: "gpt-5.1-codex-mini"` for the `codex` class gets "The model `gpt-5.1-codex-mini` does not exist or you do not have access to it" on the Mac. The Mac's Codex lists `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6-luna` ("Fast and affordable model for easier tasks"), `gpt-5.6-luna` and others. The proof ran with `--model gpt-6-luna`. Choosing the class's default model was left to the supervisor.
-- **A resumed Codex terminal stayed `working` to the core** while its screen was idle (run 7 above). If that is not just the provider outage, the watcher and the inbox would wait for an idle that never comes.
+- **A resumed Codex terminal stayed `working` to the core** while its screen was idle (run 7 above). Found by P10.SS1.SH1.T147: a usage-limit retry 62 hours away, not resume; now held by the watcher's quota pass. The cheap model is now `gpt-6-luna` (same task).
 
 ## Clean-up
 
