@@ -74,6 +74,7 @@ import {
 import {
   assertDispatchable,
   builtBlockLines,
+  fighterTemplateLines,
   hasTryItSteps,
   type TemplateSource,
 } from "./dispatch-template.ts";
@@ -610,6 +611,10 @@ export async function dispatchTask(
               className: input.shipClass.name,
               model,
               title: item.title,
+            }),
+            fighters: fighterTemplateLines({
+              repoRoot: repo,
+              ...(deps.home === undefined ? {} : { home: deps.home }),
             }),
           }),
     });

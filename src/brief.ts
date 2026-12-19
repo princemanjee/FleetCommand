@@ -120,6 +120,8 @@ export interface BriefInput {
   skills?: string[];
   /** The "How you are built" block, made from the agent template (src/dispatch-template.ts); placed before the Rules. */
   built?: string[];
+  /** The Fighter templates this Commander may start with `fleetctl fighter launch --agent` (src/dispatch-template.ts). */
+  fighters?: string[];
 }
 
 /** The item must be a task; otherwise throw naming what it is. */
@@ -279,6 +281,8 @@ export function renderBrief(input: BriefInput): string {
   else if (rea) lines.push("", ...reaStages(item.id));
   if (input.built !== undefined && input.built.length > 0)
     lines.push("", ...input.built);
+  if (input.fighters !== undefined && input.fighters.length > 0)
+    lines.push("", ...input.fighters);
   lines.push(
     "",
     "Rules",
