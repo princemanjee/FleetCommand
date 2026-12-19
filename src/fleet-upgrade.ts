@@ -23,6 +23,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { closeSync, existsSync, openSync } from "node:fs";
 import { join } from "node:path";
+import { CONTAINER_KEEPER } from "./container-self.ts";
 import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
 import { commitOf, releaseOf, sameBuild } from "./fleet-protocol.ts";
 import { onlyFromReporter } from "./fleet-roster.ts";
@@ -53,8 +54,7 @@ export const FOLLOW_ENV = "FLEETCTL_UPGRADE_FOLLOW";
 /** Set to 1 to keep an upgrade from spreading to the rest of the fleet. */
 export const NO_SPREAD_ENV = "FLEETCTL_NO_SPREAD";
 
-/** What a FleetCommand Linux container's image installs (containers/linux/*.Dockerfile). */
-export const CONTAINER_KEEPER = "/usr/local/bin/fleet-install";
+export { CONTAINER_KEEPER };
 /** herdr-core's longest single exec, in seconds: a build there must finish within it. */
 export const FOLLOW_TIMEOUT = 600;
 /** Where the clean copy lives in a checkout. */
