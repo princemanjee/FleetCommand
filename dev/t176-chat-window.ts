@@ -165,7 +165,10 @@ const stopWindow = async () => {
     );
   pid = undefined;
   kid = undefined;
-  await sleep(1500);
+  // The next start only once this window is gone: a window started while the last one was still closing never
+  // answered (the PC, 19 Dec: starts 2 and 4 of 6).
+  for (let i = 0; i < 60 && run(["status"]).status === 0; i++) await sleep(500);
+  await sleep(3000);
 };
 try {
   registerSpacedock({
