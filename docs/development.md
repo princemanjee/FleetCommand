@@ -2902,8 +2902,8 @@ On the same clone, `bun test` of `test/acp-resume.test.ts`, `test/acp-host.test.
 Code: `launchFighter` and `assertFighterTemplate` in `src/fighter.ts`, `--agent` in `src/fighter-cli.ts`, `fighterTemplateLines` in `src/dispatch-template.ts`.
 
 - **Start one.** `fleetctl fighter launch --target <id> --agent <slug>`. Only a template of rank `lieutenant` is accepted: any other is refused with `wrong_rank`, naming the rank, before a session is opened or a file is reserved. The Fighter gets the template's class and model (`--class` and `--model` may change them within what the template allows, as for dispatch) and its effort, tool allow list and MCP servers through the same `harnessLimits` arguments dispatch uses. The result and `--json` carry `template` and `limits`.
-- **Labels and brief.** The Fighter's terminal carries `fleet.template=<slug>`; its brief has the same "How you are built" block as a Commander's. The ledger's `fighter.launch` record carries `template`.
-- **The Commander's brief** lists, in "Fighter templates you may use", each Lieutenant template (built-in and the repo's own) with one line, so the Commander knows what it may start.
+- **Labels and brief.** The Fighter's terminal carries `fleet.template=<slug>`; its brief has the same "How you are built" block as the task agent's. The ledger's `fighter.launch` record carries `template`.
+- **The task agent's brief** lists, in "Fighter templates you may use", each Lieutenant template (built-in and the repo's own) with one line, so the agent knows what it may start.
 
 Check: `bun test test/fighter.test.ts`.
 
