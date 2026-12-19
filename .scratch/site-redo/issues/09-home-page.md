@@ -35,4 +35,4 @@
 | --- | --- | --- |
 | P24.SS2.SH1.T5.TG1 | index.md and section includes on the new layout | PC · Claude Code · Sonnet |
 | P24.SS2.SH1.T5.TG2 | Feature tabs and the savings calculator seeded from savings.yml | PC · Claude Code · Sonnet |
-| 3 | Chrome check: widths, keyboard, reduced motion, no-script | PC · Claude Code · Haiku |
+| P24.SS2.SH1.T5.TG3 | Chrome check: widths, keyboard, reduced motion, no-script | PC · Claude Code · Haiku |

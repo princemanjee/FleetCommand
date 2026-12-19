@@ -181,8 +181,8 @@
                   "title": "Home page words drafted from the chosen story, wording, sections and call to action, for the owner's approval",
                   "machine": "pc",
                   "after": ["T11", "T12"],
-                  "waits": ["D4", "D5", "D6", "D9"],
-                  "what": "Write the home page's text for the sections D6 chose (Features by job function and Savings and productivity are in every length), telling the story D4 chose in the words D5 chose, with the call to action D9 chose, in .scratch/site-redo/copy.md. Weave the human-in-the-loop language through the story, the job groups and How it works: what used to need a person, who handles it now, what still comes to a person (spec). Savings copy uses only the figures in _data/savings.yml, in tokens, hours and percentages with no dollar totals (D15), each with its Estimate label and basis, and introduces the visitor calculator; the numbers section names counts only, no money (D13). The feature section has a line for each of its three tabs: by job, by the five areas, by team size (D14). Every claim is a fact about FleetCommand as it is (a link to the manual section that shows it is kept beside each one). Then hold the copy for the owner's approval on the Decisions page (his taste: wording) with the draft linked. Plain, short, no hype; sentence case; no emoji or arrows (both design systems' voice rules).",
+                  "waits": ["D4", "D5", "D6"],
+                  "what": "Write the home page's text for the sections D6 chose (Features by job function and Savings and productivity are in every length), telling the story D4 chose in the words D5 chose, with the one main call to action the owner chose, the one-line installer to copy (D9: 'Install: the one-line installer to copy'; GitHub, the Quick Start and a run as smaller links), in .scratch/site-redo/copy.md. Weave the human-in-the-loop language through the story, the job groups and How it works: what used to need a person, who handles it now, what still comes to a person (spec). Savings copy uses only the figures in _data/savings.yml, in tokens, hours and percentages with no dollar totals (D15), each with its Estimate label and basis, and introduces the visitor calculator; the numbers section names counts only, no money (D13). The feature section has a line for each of its three tabs: by job, by the five areas, by team size (D14). Every claim is a fact about FleetCommand as it is (a link to the manual section that shows it is kept beside each one). Then hold the copy for the owner's approval on the Decisions page (his taste: wording) with the draft linked. Plain, short, no hype; sentence case; no emoji or arrows (both design systems' voice rules).",
                   "accept": [
                     "copy.md covers every section D6 chose",
                     "Each claim has the manual link that proves it",
@@ -255,7 +255,7 @@
           "key": "E1.F3",
           "title": "The existing pages and acceptance",
           "priority": "high",
-          "desc": "About, Creator, the Docs Library and the manuals brought into the new look as D11 chose, then the whole site accepted before the owner's publish decision.",
+          "desc": "Owner, D11: Home, About and Creator in the home page's style (a hybrid of Hyper3d and Terminal); the docs and manuals stay in LCARS and keep their search and Mac/PC filter. Then the whole site accepted before the owner's publish decision.",
           "sprints": [
             {
               "title": "Existing pages and acceptance",
@@ -272,13 +272,15 @@
                     "Every page that moved is reachable at its old address through a redirect",
                     "The installers are still served at /install.sh, /install.ps1 and /install.cmd",
                     "The main menu's Docs link opens /docs/, and the docs navigation links back to the home page",
+                    "The docs and manuals stay in LCARS (owner, D11), and the manuals' search and Mac/PC filter work at their new address",
                     "The built-site link check passes"
                   ],
                   "tryit": [
                     "On the Mac run: bun run pages:publish -- --dry-run and read 0 problems",
                     "Open .fleet/pages/site/index.html, click Docs in the main menu, and land on the Docs Library",
                     "Open an old address from the live site's menu (for example the glossary's) in the built site and see it redirect",
-                    "Open .fleet/pages/site/install.sh and see the installer"
+                    "Open .fleet/pages/site/install.sh and see the installer",
+                    "In the built manuals under /docs/, search for 'commission' and switch the Mac and PC filter"
                   ],
                   "items": [
                     { "title": "Move, redirects, menu link and check updates", "machine": "pc", "cls": "claude-code", "model": "sonnet" },
@@ -288,43 +290,41 @@
                 {
                   "key": "T8",
                   "slug": "docs-restyle",
-                  "title": "Docs Library and manuals in the new look, keeping search, the term index, the Mac and PC filter and diagrams",
+                  "title": "Not needed: the Docs Library and manuals stay in LCARS (owner, D11); close without building",
                   "machine": "pc",
-                  "after": ["T1", "T2", "T13"],
-                  "waits": ["D1", "D11"],
-                  "what": "As D11 chose (closed as not needed if D11 kept the docs in LCARS or moved them to a later stage). _layouts/default.html and the manuals site template in scripts/docs-site.ts move to the system D1 gives the docs (Terminal under the recommended answers). The manuals keep client-side search, the combined term index, the Mac and PC filter and Mermaid diagrams, offline from file://.",
+                  "after": [],
+                  "waits": [],
+                  "what": "Not needed. Owner, D11: 'docs and manuals in stay in LCARS ... the manuals keep their search and Mac/PC filter.' The docs restyle this Task held is dropped; that the manuals keep their search and Mac/PC filter after the move is checked in the docs subfolder Task and in acceptance. The plan has no 'cancelled' status, so this entry stays blocked with this reason until the First Mate closes it. Nothing is built here.",
                   "accept": [
-                    "Search, the term index, the Mac and PC filter and a Mermaid diagram all work in the built manuals",
-                    "test/docs-site.test.ts and test/pages-site.test.ts pass, updated where the markup changed",
-                    "The built-site link check passes"
+                    "The First Mate closes this entry; no code changes"
                   ],
                   "tryit": [
-                    "On the Mac run: bun run pages:publish -- --dry-run and open .fleet/pages/site/docs/ in Chrome",
-                    "In the manuals search for 'commission', switch the Mac and PC filter, and open a page with a diagram",
-                    "Open docs/manuals/site/index.html from disk (bun run docs:site first) and search there too"
+                    "Read this ticket and the spec's 'The owner's choices' (D11) and see the docs stay in LCARS"
                   ],
                   "items": [
-                    { "title": "default.html and the docs library pages", "machine": "pc", "cls": "claude-code", "model": "sonnet" },
-                    { "title": "Manuals site template in docs-site.ts", "machine": "pc", "cls": "claude-code", "model": "sonnet" }
+                    { "title": "Not needed (D11): docs and manuals stay in LCARS", "machine": "pc", "cls": "claude-code", "model": "haiku" },
+                    { "title": "Not needed (D11): manuals template unchanged", "machine": "pc", "cls": "claude-code", "model": "haiku" }
                   ]
                 },
                 {
                   "key": "T9",
                   "slug": "about-creator",
-                  "title": "About and Creator pages in the new look, or folded into the home page",
+                  "title": "About and Creator pages in the home page's style (the hybrid of Hyperreal 3D and Terminal)",
                   "machine": "pc",
                   "after": ["T3"],
-                  "waits": ["D11"],
-                  "what": "As D11 chose: restyled on the home page's system, or their content moved into home page sections with redirects from the old addresses (jekyll-redirect-from is allowed on GitHub Pages; it must be added to _config.yml and to the plugin check), or left as they are.",
+                  "waits": [],
+                  "what": "Owner, D11: 'Home About and Creator in the home page's style (a hybrid of Hyper3d and Terminal)'. About and Creator stay as their own pages at about.html and creator.html, moved onto the home page's layout and design systems (the main menu, the Prism control panel, the hue and light setting the home page uses), with their content kept. They link to the docs under /docs/, which stay in LCARS.",
                   "accept": [
-                    "Old addresses about.html and creator.html still reach the content",
+                    "about.html and creator.html are drawn on the home page's layout, with the main menu and the Prism control panel",
+                    "Their content is all still there",
                     "The built-site link check passes"
                   ],
                   "tryit": [
-                    "Open .fleet/pages/site/about.html and creator.html from the dry run in Chrome"
+                    "Open .fleet/pages/site/about.html and creator.html from the dry run in Chrome and compare them with the home page",
+                    "Open the Prism panel on each, move the hue, and see the page recolour"
                   ],
                   "items": [
-                    { "title": "About and Creator in the new look or folded in", "machine": "pc", "cls": "claude-code", "model": "sonnet" }
+                    { "title": "About and Creator on the home page's layout", "machine": "pc", "cls": "claude-code", "model": "sonnet" }
                   ]
                 },
                 {
@@ -332,13 +332,14 @@
                   "slug": "site-acceptance",
                   "title": "Accept the whole site on the Mac and the PC, then hold the publish decision for the owner",
                   "machine": "mac",
-                  "after": ["T7", "T13", "T8", "T9"],
+                  "after": ["T7", "T13", "T9"],
                   "waits": [],
                   "what": "Run bun run check, then bun run pages:publish -- --dry-run on the Mac. View every changed page in Chrome on the Mac and the PC at 1440 and 390 px, in each light setting in use, with reduced motion on and off, keyboard only, and AA in Prism. Record what was viewed, the check output and screenshots in .scratch/site-redo/proof-acceptance.md. Then hold the docs update decision for the owner with the dry run's commit; nothing is pushed to gh-pages from this Task.",
                   "accept": [
                     "bun run check passes",
                     "The dry run reports 0 problems in the built-site link check",
                     "proof-acceptance.md shows every page at both widths on both machines",
+                    "Home, About and Creator are in the hybrid style; the docs and manuals are in LCARS with search and the Mac/PC filter working (D11)",
                     "The publish decision is on the Decisions page"
                   ],
                   "tryit": [

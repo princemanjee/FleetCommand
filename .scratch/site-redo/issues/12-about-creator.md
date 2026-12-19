@@ -1,27 +1,29 @@
-# 12: About and Creator pages in the new look, or folded into the home page
+# 12: About and Creator pages in the home page's style (the hybrid of Hyperreal 3D and Terminal)
 
 **Epic:** Site redo: a marketing home page in Hyperreal 3D and Terminal. **Feature:** The existing pages and acceptance. **Sprint:** Existing pages and acceptance.
 
 **Plan Task:** P24.SS3.SH1.T2
 
-**What to build:** As D11 chose: restyled on the home page's system, or their content moved into home page sections with redirects from the old addresses (jekyll-redirect-from is allowed on GitHub Pages; it must be added to _config.yml and to the plugin check), or left as they are.
+**What to build:** Owner, D11: 'Home About and Creator in the home page's style (a hybrid of Hyper3d and Terminal)'. About and Creator stay as their own pages at about.html and creator.html, moved onto the home page's layout and design systems (the main menu, the Prism control panel, the hue and light setting the home page uses), with their content kept. They link to the docs under /docs/, which stay in LCARS.
 
-**Blocked by:** 03 (Home page layout and theme in the chosen design systems, hue and light setting), the owner's decision P10.SS1.SH1.T159.D11
+**Blocked by:** 03 (Home page layout and theme in the chosen design systems, hue and light setting)
 
-**Status:** needs-info (waits on the owner's decisions)
+**Status:** ready-for-agent
 
 **Spec:** .scratch/site-redo/spec.md
 
-- [ ] Old addresses about.html and creator.html still reach the content
+- [ ] about.html and creator.html are drawn on the home page's layout, with the main menu and the Prism control panel
+- [ ] Their content is all still there
 - [ ] The built-site link check passes
 - [ ] `bun run check` passes
 
 ## Try it
 
-1. Open .fleet/pages/site/about.html and creator.html from the dry run in Chrome
+1. Open .fleet/pages/site/about.html and creator.html from the dry run in Chrome and compare them with the home page
+2. Open the Prism panel on each, move the hue, and see the page recolour
 
 ## Work items
 
 | Plan id | Work item | Machine · Ship Class · Model |
 | --- | --- | --- |
-| P24.SS3.SH1.T2.TG1 | About and Creator in the new look or folded in | PC · Claude Code · Sonnet |
+| P24.SS3.SH1.T2.TG1 | About and Creator on the home page's layout | PC · Claude Code · Sonnet |
