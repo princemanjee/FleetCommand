@@ -23,7 +23,14 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { freemem } from "node:os";
 import { CLASS_LABEL } from "./adapters.ts";
 import { type Charter, loadCharter, SHIP_CLASSES } from "./charter.ts";
-import type { DirectorDef, DirectorMachineDef } from "./director-charter.ts";
+import {
+  type DirectorDef,
+  type DirectorMachineDef,
+  deferralTarget,
+  splitModelKey,
+} from "./director-charter.ts";
+import { modelOf } from "./agent-model.ts";
+import { loadTemplates, toAgentTemplate } from "./agent-templates.ts";
 import {
   LABEL_ROLE,
   LABEL_SPACEDOCK,
@@ -84,6 +91,36 @@ export interface ReadyTask {
   namesClass?: string;
   /** The machine the Task names, when it names one: it runs there only. */
   machine?: string;
+  /** The model the Task's agent template names (`opus`, `claude-sonnet-5-5`, ...), when it has one. */
+  model?: string;
+  /** The class that template belongs to; `model` counts against that class's model caps only. */
+  modelClass?: string;
+}
+
+/** One model cap and how many agents run under it now. */
+export interface ModelCapState {
+  /** The charter key, `<class>.<model>`. */
+  key: string;
+  cap: number;
+  running: number;
+}
+
+/** The charter model-cap key whose model a model name is (`claude-opus-5-5` is `claude-code.opus`). */
+export function modelCapKey(
+  def: Pick<DirectorDef, "model_caps">,
+  cls: string,
+  model: string | null | undefined,
+): string | undefined {
+  if (model === null || model === undefined || model === "") return undefined;
+  const low = model.toLowerCase();
+  let best: string | undefined;
+  for (const key of Object.keys(def.model_caps)) {
+    const p = splitModelKey(key);
+    if (p === undefined || p.class !== cls) continue;
+    if (!low.includes(p.model.toLowerCase())) continue;
+    if (best === undefined || key.length > best.length) best = key;
+  }
+  return best;
 }
 
 /** What a real login check found for a class on a machine. Absent: not checked (no check exists). */
@@ -101,6 +138,8 @@ export interface PlanInput {
   machines: MachineState[];
   /** Agents running now per class, all machines together. */
   classTotals: Record<string, number>;
+  /** Agents running now per charter model-cap key (`claude-code.opus`), all machines together. */
+  modelTotals?: Record<string, number>;
   /** Highest priority first. */
   tasks: ReadyTask[];
   login: (machine: string, cls: string) => LoginResult | undefined;
@@ -221,6 +260,8 @@ export function planStarts(input: PlanInput): {
     running: { ...m.running },
   }));
   const totals: Record<string, number> = { ...input.classTotals };
+  const modelTotals: Record<string, number> = { ...input.modelTotals };
+  const target = deferralTarget(def);
   const extraGiven = new Set<string>();
   const starts: Start[] = [];
   const skips: Skip[] = [];
@@ -243,13 +284,20 @@ export function planStarts(input: PlanInput): {
       continue;
     }
     let placed: Start | undefined;
+    let held = false;
     for (const round of [1, 2] as const) {
       for (const m of machines) {
-        if (placed !== undefined) break;
+        if (placed !== undefined || held) break;
         if (task.machine !== undefined && !namesMachine(m.def, task.machine))
           continue;
         if (m.unavailable !== undefined) {
           note(`${m.def.name} ${m.unavailable}`);
+          continue;
+        }
+        if (def.primary === m.def.name) {
+          note(
+            `${m.def.name} is the owner's main computer (primary), so its share goes to ${target ?? "another machine"}`,
+          );
           continue;
         }
         if (round === 2 && extraGiven.has(m.def.name)) continue;
@@ -275,6 +323,27 @@ export function planStarts(input: PlanInput): {
               continue;
             }
           }
+          if (r.slot === "local" && !m.def.local_allowed) {
+            note(`${m.def.name} allows no local agent (local_allowed = false)`);
+            continue;
+          }
+          // A model cap holds the model the Task's template names (or the route's own model).
+          const taskModel =
+            r.model ??
+            (task.model !== undefined &&
+            (task.modelClass === undefined || task.modelClass === r.class)
+              ? task.model
+              : undefined);
+          const modelKey = modelCapKey(def, r.class, taskModel);
+          if (modelKey !== undefined) {
+            const cap = def.model_caps[modelKey] as number;
+            const have = modelTotals[modelKey] ?? 0;
+            if (have >= cap) {
+              note(`${modelKey} at its model cap (${have} of ${cap})`);
+              held = true;
+              break;
+            }
+          }
           const space = room(m, r.slot, round);
           if (!space.ok) {
             note(space.why);
@@ -286,21 +355,29 @@ export function planStarts(input: PlanInput): {
             r.slot === "cloud"
               ? `, ${r.class} ${(totals[r.class] ?? 0) + 1} of ${def.caps[r.class]}`
               : "";
+          const modelText =
+            modelKey === undefined
+              ? ""
+              : `, ${modelKey} ${(modelTotals[modelKey] ?? 0) + 1} of ${def.model_caps[modelKey]}`;
+          const startModel =
+            r.model ?? (r.slot === "cloud" ? taskModel : undefined);
           placed = {
             task,
             machine: m.def.name,
             class: r.class,
-            ...(r.model === undefined ? {} : { model: r.model }),
+            ...(startModel === undefined ? {} : { model: startModel }),
             slot: r.slot,
-            why: `${task.priority} and ready; ${space.why}${capText}; ${r.slot === "local" ? `local route ${r.class} on ${r.model}` : `cloud route ${r.class}`}${passed}`,
+            why: `${task.priority} and ready; ${space.why}${capText}${modelText}; ${r.slot === "local" ? `local route ${r.class} on ${r.model}` : `cloud route ${r.class}`}${passed}`,
           };
           m.running[r.slot] += 1;
           if (r.slot === "cloud") totals[r.class] = (totals[r.class] ?? 0) + 1;
+          if (modelKey !== undefined)
+            modelTotals[modelKey] = (modelTotals[modelKey] ?? 0) + 1;
           if (round === 2) extraGiven.add(m.def.name);
           break;
         }
       }
-      if (placed !== undefined) break;
+      if (placed !== undefined || held) break;
     }
     if (placed !== undefined) starts.push(placed);
     else
@@ -355,15 +432,20 @@ export function countRunning(
 ): {
   perMachine: Map<string, Record<SlotKind, number>>;
   classTotals: Record<string, number>;
+  /** Per charter model-cap key (`claude-code.opus`), all machines together. */
+  modelTotals: Record<string, number>;
 } {
   const perMachine = new Map<string, Record<SlotKind, number>>();
   for (const m of def.machines) perMachine.set(m.name, { cloud: 0, local: 0 });
   const classTotals: Record<string, number> = {};
+  const modelTotals: Record<string, number> = {};
   for (const t of terminals) {
     if (t.state === "finished") continue;
     const cls = t.labels?.[CLASS_LABEL];
     if (cls === undefined || cls === "") continue;
     classTotals[cls] = (classTotals[cls] ?? 0) + 1;
+    const key = modelCapKey(def, cls, modelOf(t));
+    if (key !== undefined) modelTotals[key] = (modelTotals[key] ?? 0) + 1;
     // Machine slots hold the agents that do Tasks; the First Mate and sign-in terminals do not.
     const role = t.labels?.[LABEL_ROLE];
     if (role !== "commander" && role !== "fighter" && role !== "captain")
@@ -374,7 +456,7 @@ export function countRunning(
     const row = perMachine.get(m.name) as Record<SlotKind, number>;
     row[slot] += 1;
   }
-  return { perMachine, classTotals };
+  return { perMachine, classTotals, modelTotals };
 }
 
 /** Whether a name (a Sector or core name, any case) is this charter machine's. */
@@ -439,6 +521,31 @@ export function namedClassOf(item: PlanItem): string | undefined {
   return undefined;
 }
 
+/** A lookup of the class and model of the agent templates in force for a repo, loaded once, on first use. */
+function templateLookup(
+  root: string,
+): (slug: string) => { class: string; model: string } | undefined {
+  let table: Map<string, { class: string; model: string }> | undefined;
+  return (slug) => {
+    if (table === undefined) {
+      table = new Map();
+      try {
+        for (const t of loadTemplates({ repoRoot: root })) {
+          try {
+            const a = toAgentTemplate(t);
+            table.set(a.slug, { class: a.class, model: a.model });
+          } catch {
+            // a template that does not check holds no model
+          }
+        }
+      } catch {
+        // no templates readable: no model, so no model cap applies
+      }
+    }
+    return table.get(slug);
+  };
+}
+
 /**
  * The Director's ready Tasks of one plan: `todo`, dependencies done, nobody assigned, not held, not
  * a REA task, and no live agent on it already.
@@ -448,6 +555,10 @@ export function readyForDirector(
   spacedock: string,
   root: string,
   live: (task: string) => boolean,
+  /** The class and model of an agent template by slug; default: the repo's templates. */
+  templateOf: (
+    slug: string,
+  ) => { class: string; model: string } | undefined = templateLookup(root),
 ): ReadyTask[] {
   return readyTasksFor(plan)
     .filter(
@@ -459,6 +570,13 @@ export function readyForDirector(
     )
     .map((i) => {
       const cls = namedClassOf(i);
+      // The model a model cap holds: the Task's own (`detail.model`), else its agent template's.
+      const tpl = i.agent === undefined ? undefined : templateOf(i.agent);
+      const own = i.detail?.model;
+      const model =
+        typeof own === "string" && own !== ""
+          ? { class: cls ?? tpl?.class, model: own }
+          : tpl;
       return {
         spacedock,
         root,
@@ -466,6 +584,12 @@ export function readyForDirector(
         title: i.title,
         priority: i.priority ?? "normal",
         ...(cls === undefined ? {} : { namesClass: cls }),
+        ...(model === undefined
+          ? {}
+          : {
+              model: model.model,
+              ...(model.class === undefined ? {} : { modelClass: model.class }),
+            }),
         ...(i.machine === undefined ? {} : { machine: i.machine }),
       };
     });
@@ -790,6 +914,8 @@ export interface PassResult {
   failed: { start: Start; error: string }[];
   skips: Skip[];
   machines: MachineState[];
+  /** Each charter model cap and how many agents run under it now. */
+  modelCaps?: ModelCapState[];
   /** Why nothing was planned at all. */
   idle?: string;
 }
@@ -942,7 +1068,14 @@ export async function runDirectorPass(
     };
 
   const listed = await deps.list();
-  const { perMachine, classTotals } = countRunning(listed.terminals, def, self);
+  const { perMachine, classTotals, modelTotals } = countRunning(
+    listed.terminals,
+    def,
+    self,
+  );
+  const modelCaps: ModelCapState[] = Object.entries(def.model_caps).map(
+    ([key, cap]) => ({ key, cap, running: modelTotals[key] ?? 0 }),
+  );
   // Free memory matters only on a machine with no max that says how much must stay free.
   const free = new Map<string, number>();
   for (const d of def.machines) {
@@ -1019,6 +1152,7 @@ export async function runDirectorPass(
     def,
     machines,
     classTotals,
+    modelTotals,
     tasks: byPriority(ready),
     login,
   });
@@ -1028,6 +1162,7 @@ export async function runDirectorPass(
     failed: [],
     skips,
     machines,
+    modelCaps,
   };
   if (o.dryRun) {
     result.started = starts;
@@ -1147,6 +1282,8 @@ export function passLines(r: PassResult, dryRun: boolean): string[] {
     out.push(
       `  ${m.def.name}: ${m.running.cloud} cloud, ${m.running.local} local${m.freeGb === undefined ? "" : `, ${m.freeGb.toFixed(1)} GB free`}${m.unavailable === undefined ? "" : ` — gets nothing new: ${m.unavailable}`}`,
     );
+  for (const c of r.modelCaps ?? [])
+    out.push(`  model cap ${c.key}: ${c.running} of ${c.cap} running`);
   for (const s of r.started)
     out.push(
       `${dryRun ? "would start" : "started"} ${s.task.id} on ${s.machine} as ${s.class}: ${s.why}`,
