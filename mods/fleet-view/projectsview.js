@@ -13,10 +13,10 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared } from "herdr";
 import { T } from "./tokens.js";
-import { demo, listProjects, loadProject, spacedockData, fleetctlFor, liveAgent, liveIndex, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel } from "./lib.js";
+import { demo, listProjects, loadProject, spacedockData, fleetctlFor, liveAgent, liveIndex, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hostedFleet, planHomeFleetNow } from "./lib.js";
 import { skeleton } from "./ide.js";
 import { selectedBearings, ALL } from "./fleetsel.js";
-import { projectRows, pageCounts, statusFor, holdsFor, ago, STATE_WORDS } from "./projectsmodel.js";
+import { projectRows, foldCopies, pageCounts, statusFor, holdsFor, ago, STATE_WORDS } from "./projectsmodel.js";
 
 /** How old the last answer may be before the page reads again while it is on screen (ms). */
 export const REFRESH_MS = 15000;
@@ -59,6 +59,9 @@ function dockOf(p, full, have, sectors, ix, before) {
     slug: p.slug,
     // Task P10.SS1.SH1.T93: every spacedock says its machine, this machine's too, so the page reads the same everywhere.
     machine: fleetLabel(fleet),
+    // Task P10.SS1.SH1.T175: which copy this is, so the copies of one project fold under one card.
+    fleet,
+    hosted: hostedFleet(fleet),
     path: p.path,
     status: statusFor(sectors.statuses.get(fleet), p),
   };
@@ -111,7 +114,8 @@ export async function loadProjectsPage(onPartial) {
     const publish = () => {
       const ix = liveIndex();
       const docks = list.map((p, i) => dockOf(p, fulls[i], have[i], sectors, ix, before.get(keyOf(p))));
-      const rows = projectRows(docks);
+      // One card per project: the copies fold under the plan home's (task P10.SS1.SH1.T175).
+      const rows = projectRows(foldCopies(docks, planHomeFleetNow()));
       const slugs = new Map(docks.map((d) => [`${d.machine ?? "local"}:${d.path || d.name}`, d.slug]));
       for (const r of rows) r.slug = slugs.get(r.key) ?? null;
       P.computes++;
@@ -259,6 +263,8 @@ function projectCard(t, r) {
     ? h_flex().gap(T.sp.md).items_start().child(wrapText(t, r.next.title).flex_1()).when(r.next.priority !== "normal", (e) => e.child(badge(PRIO[r.next.priority]?.[0] ?? r.next.priority, PRIO[r.next.priority]?.[1] ?? INFO)))
     : wrapText(t, r.blockedByOthers ? `Nothing ready: ${r.blockedByOthers} Task${r.blockedByOthers === 1 ? " waits" : "s wait"} for other Tasks to finish` : "Nothing ready to start", { color: t.dim });
   if (!r.noPlan && !r.error && !r.pending) parts.push(group(t, `${id}-next`, "Next", t.muted, [nextLine]));
+  // The copies on other machines and containers, folded under this card (task P10.SS1.SH1.T175).
+  if (r.copies?.length) parts.push(group(t, `${id}-copies`, "Copies", t.muted, [wrapText(t, `Also on ${r.copies.map((c) => c.machine).join(", ")}`, { color: t.dim, size: T.text.xs })]));
 
   return card(t, id).px(T.pad.cardRoomy).py(T.pad.card).gap(T.sp.lg).cursor_pointer()
     .when(asks, (e) => e.border_color(WARN))
