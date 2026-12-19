@@ -160,15 +160,27 @@ describe("bearings schema", () => {
 });
 
 describe("skill lint", () => {
-  test("the three skills pass, with LF and with CRLF line endings", async () => {
+  test("every built-in skill passes, with LF and with CRLF line endings", async () => {
     const r = await run("lint", "skills", skillsDir);
     expect(r.err).toBe("");
     expect(r.code).toBe(0);
-    expect(r.out.split("\n")).toHaveLength(3);
-    for (const name of ["ahoy", "bearings", "stow"]) {
+    expect(r.out.split("\n")).toHaveLength(10);
+    for (const name of [
+      "ahoy",
+      "bearings",
+      "stow",
+      "decisions",
+      "adr-verbatim",
+      "risky-changes",
+      "create-loop",
+      "setup-help",
+      "file-tree",
+      "self-archive",
+    ]) {
       const text = readFileSync(join(skillsDir, name, "SKILL.md"), "utf8");
       expect(lintSkillText(text.replace(/\r?\n/g, "\r\n"), name)).toEqual([]);
-      expect(text).toContain("fleetctl");
+      if (["ahoy", "bearings", "stow"].includes(name))
+        expect(text).toContain("fleetctl");
     }
     for (const name of ["ahoy", "bearings"])
       expect(readFileSync(join(skillsDir, name, "SKILL.md"), "utf8")).toContain(
