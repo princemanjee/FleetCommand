@@ -54,7 +54,7 @@ function repoWithBerth(name: string, ownHooks = false) {
     );
     writeFileSync(
       join(repo, ".githooks", "pre-commit"),
-      "#!/bin/sh\necho ran > \"$(git rev-parse --git-dir)/own-pre-commit-ran\"\nexit 0\n",
+      '#!/bin/sh\necho ran > "$(git rev-parse --git-dir)/own-pre-commit-ran"\nexit 0\n',
       { mode: 0o755 },
     );
     git(repo, "config", "core.hooksPath", ".githooks");
@@ -112,13 +112,16 @@ describe("the berth's commit-msg hook, with real git commits", () => {
     expect(s.out).toContain("Claude-Session");
     expect(s.out).toContain("no trailers");
     expect(commit(berth, "A\n\nSigned-off-by: X <x@y.z>\n").code).not.toBe(0);
-    expect(commit(berth, "A\n\nbody\n\nIssue: 12\nSee-also: 13\n").code).not.toBe(
+    expect(
+      commit(berth, "A\n\nbody\n\nIssue: 12\nSee-also: 13\n").code,
+    ).not.toBe(0);
+    expect(
+      commit(berth, "A\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n")
+        .code,
+    ).not.toBe(0);
+    expect(commit(berth, "Fix: a subject with a colon\n\nBody.\n").code).toBe(
       0,
     );
-    expect(
-      commit(berth, "A\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n").code,
-    ).not.toBe(0);
-    expect(commit(berth, "Fix: a subject with a colon\n\nBody.\n").code).toBe(0);
     expect(
       commit(berth, "A\n\nbody\n\n# Signed-off-by: in a comment\n").code,
     ).toBe(0);
@@ -164,13 +167,19 @@ describe("the berth's commit-msg hook, with real git commits", () => {
 
 describe("what says no trailers", () => {
   test("the Task's description", () => {
-    expect(taskSaysNoTrailers("Tests with real hook calls. Docs. No trailers, no push.")).toBe(true);
+    expect(
+      taskSaysNoTrailers(
+        "Tests with real hook calls. Docs. No trailers, no push.",
+      ),
+    ).toBe(true);
     expect(taskSaysNoTrailers("no commit trailers")).toBe(true);
     expect(taskSaysNoTrailers("Refuse trailers in commits")).toBe(false);
   });
 
   test("the charter's [commit] trailers", () => {
-    const off = parseCharter("schema_version = 1\n[commit]\ntrailers = false\n");
+    const off = parseCharter(
+      "schema_version = 1\n[commit]\ntrailers = false\n",
+    );
     expect(off.commit).toEqual({ trailers: false });
     expect(parseCharter("schema_version = 1\n").commit).toBeUndefined();
     expect(() =>

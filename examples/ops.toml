@@ -41,6 +41,10 @@ antigravity = "login"      # Antigravity uses its existing login
 perplexity = "chrome"      # Perplexity runs in Chrome, never an API key
 # local_down = "fallback"   # when a route's oMLX model (omlx/<model>) does not answer: "fallback" (next model) or "hold" (hold the Ship)
 
+# [commit]
+# trailers = false   # every berth's commit-msg hook refuses all trailers (Claude-Session:, Signed-off-by:, ...);
+#                    # Co-Authored-By: is refused whatever this says (default: other trailers pass)
+
 [owner_orders]
 # The Fleet Admiral's standing orders, one line each in their own words (default: none).
 # `fleetctl hq` writes them into the First Mate's AGENTS.md. They never lift a safety boundary.

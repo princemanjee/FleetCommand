@@ -60,7 +60,9 @@ function redirectTargets(text: string): string[] {
 /** The file arguments of every `tee` (or Tee-Object -FilePath) in this text. */
 function teeTargets(text: string): string[] {
   const out: string[] = [];
-  for (const m of text.matchAll(/(?:^|[\s|;&(])tee(?:\.exe)?((?:\s+[^\s;&|<>()]+)*)/gi)) {
+  for (const m of text.matchAll(
+    /(?:^|[\s|;&(])tee(?:\.exe)?((?:\s+[^\s;&|<>()]+)*)/gi,
+  )) {
     for (const w of (m[1] ?? "").trim().split(/\s+/)) {
       if (w === "" || w.startsWith("-")) continue;
       out.push(w);
@@ -146,7 +148,10 @@ function programBefore(masked: string, at: number): string {
     .trim()
     .split(/\s+/)
     .filter((w) => w !== "" && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w));
-  while (words.length > 0 && /^(sudo|env|command|exec|nohup|time|then|do|!)$/.test(words[0] as string))
+  while (
+    words.length > 0 &&
+    /^(sudo|env|command|exec|nohup|time|then|do|!)$/.test(words[0] as string)
+  )
     words.shift();
   const first = words[0] ?? "";
   return first.replace(/^.*[\\/]/, "");
@@ -168,7 +173,10 @@ function checkPosix(text: string, roots: Roots): HeredocVerdict {
     // Here-strings first: `<<<` never starts a heredoc body.
     for (const m of masked.matchAll(/<<</g)) {
       const at = m.index ?? 0;
-      const hit = firstInside([...redirectTargets(masked), ...teeTargets(line)], roots);
+      const hit = firstInside(
+        [...redirectTargets(masked), ...teeTargets(line)],
+        roots,
+      );
       if (hit !== null) return refuse("a shell here-string (<<<)", hit);
       const prog = programBefore(masked, at);
       if (INTERPRETERS.test(prog) && scriptWrites(line.slice(at + 3), prog))
@@ -198,7 +206,10 @@ function checkPosix(text: string, roots: Roots): HeredocVerdict {
       }
       bodies.push(body.join("\n"));
     }
-    const hit = firstInside([...redirectTargets(masked), ...teeTargets(line)], roots);
+    const hit = firstInside(
+      [...redirectTargets(masked), ...teeTargets(line)],
+      roots,
+    );
     if (hit !== null) return refuse("a shell heredoc", hit);
     for (let k = 0; k < ops.length; k++) {
       const prog = programBefore(masked, (ops[k] as { at: number }).at);
@@ -217,7 +228,8 @@ const PS_WRITERS =
 function psTargets(text: string): string[] | null {
   const out: string[] = [];
   let unreadable = false;
-  const named = /-(Path|LiteralPath|FilePath)\s*[:\s]\s*("[^"]*"|'[^']*'|[^\s;|)]+)/gi;
+  const named =
+    /-(Path|LiteralPath|FilePath)\s*[:\s]\s*("[^"]*"|'[^']*'|[^\s;|)]+)/gi;
   const cmd =
     /\b(Set-Content|Add-Content|Out-File|Tee-Object|New-Item|sc|ac)\b([^\n;|]*)/gi;
   for (const m of text.matchAll(cmd)) {
@@ -255,7 +267,9 @@ function checkPowerShell(text: string, roots: Roots): HeredocVerdict {
     const hit = firstInside(targets, roots);
     if (hit !== null) return refuse("a PowerShell here-string", hit);
   }
-  for (const m of rest.matchAll(/\b(python[0-9.]*|py|node|bun|deno|perl|ruby|php|pwsh|powershell|bash|sh)(\.exe)?\b/gi)) {
+  for (const m of rest.matchAll(
+    /\b(python[0-9.]*|py|node|bun|deno|perl|ruby|php|pwsh|powershell|bash|sh)(\.exe)?\b/gi,
+  )) {
     const prog = m[1] as string;
     if (bodies.some((b) => scriptWrites(b, prog)))
       return refuse(`a here-string script run by ${prog}`);
@@ -279,7 +293,10 @@ export function checkHeredocWrite(
 }
 
 /** The words a refusal tells the agent: use the edit tool, and do not route round it in the shell. */
-export function heredocRefusalMessage(v: HeredocRefusal, task?: string): string {
+export function heredocRefusalMessage(
+  v: HeredocRefusal,
+  task?: string,
+): string {
   return [
     `Edit guard: refused. ${v.reason}.`,
     "The owner's rule: use the edit tool or a patch file for scripted edits, never a shell heredoc or here-string.",

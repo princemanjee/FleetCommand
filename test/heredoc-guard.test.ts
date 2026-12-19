@@ -55,10 +55,7 @@ const TABLE: [string, boolean][] = [
   ],
   ["python3 - <<PY\nopen('x.txt', 'w').write('hi')\nPY", true],
   ['python <<"EOF"\nwith open("f.md", mode="a") as f: f.write("x")\nEOF', true],
-  [
-    "node - <<'JS'\nrequire('fs').writeFileSync('a.json', '{}')\nJS",
-    true,
-  ],
+  ["node - <<'JS'\nrequire('fs').writeFileSync('a.json', '{}')\nJS", true],
   ["bun - <<'TS'\nawait Bun.write('a.ts', 'x')\nTS", true],
   ["perl - <<'PL'\nopen(my $fh, '>', 'a.txt');\nPL", true],
   ["ruby <<'RB'\nFile.write('a.rb', 'x')\nRB", true],
@@ -74,14 +71,11 @@ const TABLE: [string, boolean][] = [
   ["New-Item -Path a.txt -Value @'\nx\n'@ -Force", true],
   ["@'\nx\n'@ > src/a.ts", true],
   ["$c = @'\nx\n'@\nSet-Content $path $c", true], // a target it cannot place counts as inside
-  [
-    "@'\nopen('a.txt','w').write('x')\n'@ | python -",
-    true,
-  ],
+  ["@'\nopen('a.txt','w').write('x')\n'@ | python -", true],
   // ---- let through
   ["git commit -F - <<'EOF'\nAdd the thing\nEOF", false],
   [
-    'git commit -m "$(cat <<\'EOF\'\nAdd the thing\n\nIt works.\nEOF\n)"',
+    "git commit -m \"$(cat <<'EOF'\nAdd the thing\n\nIt works.\nEOF\n)\"",
     false,
   ],
   ["cat <<'EOF'\njust printing\nEOF", false],
