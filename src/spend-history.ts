@@ -27,7 +27,7 @@ import {
 } from "./session-logs.ts";
 import { joinPath, type Platform } from "./paths.ts";
 
-export const HISTORY_CACHE_VERSION = 1;
+export const HISTORY_CACHE_VERSION = 2;
 /** The MemPalace part is read again after this long, or with `--refresh`. */
 export const HISTORY_MAX_AGE_MS = 7 * 86_400_000;
 /** Characters per token for text with no counts (the usual rule of thumb for English). */

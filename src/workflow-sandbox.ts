@@ -69,7 +69,8 @@ export type CallRecord = {
   costUsd?: number;
 };
 
-export type RunStatus = "done" | "failed" | "stopped";
+/** `held`: the run stopped at a call because its budget was spent (only with `holdOnBudget`). */
+export type RunStatus = "done" | "failed" | "stopped" | "held";
 
 export type RunResult = {
   status: RunStatus;
@@ -95,6 +96,13 @@ export type RunOptions = {
   maxCalls?: number;
   /** Dollars this run may spend on calls it runs (no limit when unset). */
   budgetUsd?: number;
+  /** Dollars spent before this run started (an earlier part of the same run); counts against `budgetUsd`. */
+  spentBeforeUsd?: number;
+  /**
+   * With `budgetUsd`: a call asked for once the budget is spent stops the run as `held` instead of
+   * failing that call (task P21.SS4.SH1.T2); the call is not made, so a resume makes it.
+   */
+  holdOnBudget?: boolean;
   /** Repair attempts when a result does not fit its schema (default 2). */
   repairAttempts?: number;
   /** Longest one slice of script work may run, in ms (default 1000). */
@@ -221,6 +229,8 @@ const PRELUDE = `(function () {
 })();`;
 
 class StopError extends Error {}
+
+const round6 = (n: number): number => Math.round(n * 1e6) / 1e6;
 
 function byteLength(text: string): number {
   return Buffer.byteLength(text, "utf8");
@@ -417,7 +427,7 @@ async function execute(source: string, o: Internal): Promise<RunResult> {
   let previousKey = FIRST_KEY;
   let nextIndex = 0;
   let running = 0;
-  let spent = 0;
+  let spent = Math.max(0, Number(o.spentBeforeUsd ?? 0) || 0);
   let replaying = true;
   const earlier = new Map((o.previous ?? []).map((r) => [r.index, r]));
 
@@ -494,6 +504,12 @@ async function execute(source: string, o: Internal): Promise<RunResult> {
     replaying = false;
     if (o.signal?.aborted || finished)
       throw new StopError("the run was stopped");
+    if (o.holdOnBudget && o.budgetUsd !== undefined && spent >= o.budgetUsd) {
+      finish("held", {
+        error: `the run spent $${round6(spent)} of its budget of $${o.budgetUsd}`,
+      });
+      throw new StopError("the run is held for its budget");
+    }
     running++;
     ran++;
     let cost = 0;
@@ -584,7 +600,11 @@ async function execute(source: string, o: Internal): Promise<RunResult> {
       }
       if (nextIndex >= limits.maxCalls)
         return reject(`the run reached its cap of ${limits.maxCalls} calls`);
-      if (o.budgetUsd !== undefined && spent >= o.budgetUsd) {
+      if (
+        !o.holdOnBudget &&
+        o.budgetUsd !== undefined &&
+        spent >= o.budgetUsd
+      ) {
         return reject(`the run spent its budget of $${o.budgetUsd}`);
       }
       const schema = opts.schema as JsonSchema | undefined;

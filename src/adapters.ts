@@ -42,6 +42,7 @@ import type { Terminal } from "./herdr/types.ts";
 import { linuxLaunchEnv } from "./linux-launch-env.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { type FoundProgram, findProgram } from "./program-path.ts";
+import { ASK_DESCRIPTION, ASK_INPUT_SCHEMA, ASK_TOOL } from "./ask-schema.ts";
 import { selfCommand } from "./self-command.ts";
 import { caLaunchEnv } from "./starfleet-tls.ts";
 
@@ -136,6 +137,38 @@ function claudeMcp(s: McpServer): string[] {
       mcpServers: { [s.name]: { command: s.command, args: s.args } },
     }),
   ];
+}
+
+/**
+ * OpenCode (2.x, checked against its current docs for task P21.SS1.SH1.T1): servers sit under `mcp.servers` in
+ * its config, which a launch passes in OPENCODE_CONFIG_CONTENT. A route already sets that variable (its provider),
+ * so the server is merged into what is there, never written over it.
+ */
+function opencodeMcpEnv(
+  s: McpServer,
+  env: Record<string, string>,
+): Record<string, string> {
+  let base: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(env.OPENCODE_CONFIG_CONTENT ?? "{}");
+    if (parsed !== null && typeof parsed === "object")
+      base = parsed as Record<string, unknown>;
+  } catch {
+    // an unreadable value is replaced; the route writes it again next launch
+  }
+  const mcp = (base.mcp ?? {}) as { servers?: Record<string, unknown> };
+  return {
+    OPENCODE_CONFIG_CONTENT: JSON.stringify({
+      ...base,
+      mcp: {
+        ...mcp,
+        servers: {
+          ...mcp.servers,
+          [s.name]: { type: "local", command: [s.command, ...s.args] },
+        },
+      },
+    }),
+  };
 }
 
 /** Codex: `-c` overrides for this launch only. */
@@ -300,6 +333,14 @@ export interface ShipClass {
    * is said "not supported" in the dispatch result.
    */
   limits?: (l: HarnessLimits, ctx: LimitsContext) => LimitsLaunch;
+  /**
+   * The same as `mcpServer`, for a program whose per-launch settings travel in the environment (OpenCode): the variables to
+   * set, given the environment the launch has so far, so a route's own settings are merged, not lost.
+   */
+  mcpEnv?: (
+    server: McpServer,
+    env: Record<string, string>,
+  ) => Record<string, string>;
   /** How the native session is recorded and resumed; a class without it records nothing. */
   resume?: ResumeEntry;
   /** Locates the transcripts of a session run in `cwd` (plan task 52). */
@@ -485,6 +526,35 @@ export default function (pi) {
 `;
 
 /**
+ * The ask tool for Pi (task P21.SS1.SH1.T1). Pi takes no MCP servers, so its own extension registers `ask_owner`
+ * and runs `fleetctl ask-owner` (the same call the MCP tool makes), which holds the question and waits.
+ */
+export const PI_ASK_EXTENSION = `// Written by fleetctl: the ask_owner tool (a question for the owner, held on the Decisions page).
+import { spawn } from "node:child_process";
+const schema = ${JSON.stringify(ASK_INPUT_SCHEMA)};
+export default function (pi) {
+  pi.registerTool({
+    name: ${JSON.stringify(ASK_TOOL)},
+    label: "Ask the owner",
+    description: ${JSON.stringify(ASK_DESCRIPTION)},
+    parameters: schema,
+    async execute(_id, params, signal) {
+      const text = await new Promise((resolve) => {
+        const p = spawn("fleetctl", ["ask-owner"], { stdio: ["pipe", "pipe", "pipe"], signal });
+        let out = "";
+        p.stdout.on("data", (d) => (out += d));
+        p.stderr.on("data", (d) => (out += d));
+        p.on("error", (e) => resolve("ask_owner could not run fleetctl: " + e.message + ". Go on with your own recommendation and say so in your next report."));
+        p.on("close", () => resolve(out.trim()));
+        p.stdin.end(JSON.stringify(params));
+      });
+      return { content: [{ type: "text", text }], details: {} };
+    },
+  });
+}
+`;
+
+/**
  * Pi (task P18.SS2.SH1.T1): StarFleet Command (OmniRoute) as an OpenAI-compatible provider in
  * a models.json inside the Berth, read because PI_CODING_AGENT_DIR points there. The file names
  * the key's environment variable, never its value; the key reaches Pi in the environment only.
@@ -536,6 +606,10 @@ function piRouting(o: RoutingInput, platform?: string): RoutingLaunch {
       {
         path: joinPath(p, dir, "extensions", "fleet-status.ts"),
         content: PI_STATUS_EXTENSION,
+      },
+      {
+        path: joinPath(p, dir, "extensions", "fleet-ask.ts"),
+        content: PI_ASK_EXTENSION,
       },
     ],
   };
@@ -852,6 +926,7 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     workerName: "OpenCode",
     routing: opencodeRouting,
     limits: opencodeLimits,
+    mcpEnv: opencodeMcpEnv,
     resume: {
       find: "opencode-session",
       resumeArgs: (id) => ["run", "--session", id],
@@ -1148,6 +1223,8 @@ export interface LaunchOptions {
   /** Sent once the agent is idle. */
   message?: string;
   extraArgs?: string[];
+  /** MCP servers this one launch is given (the ask tool, task P21.SS1.SH1.T1), by the class's own way of taking one. */
+  mcpServers?: McpServer[];
   /** A program path to use in place of the class's own (a private install). */
   program?: string;
   /** Environment for the program, on top of the class's own. */
@@ -1429,6 +1506,20 @@ export async function launchAgent(
         "limit",
         `at most ${cls.maxLive} ${cls.workerName ?? cls.name} workers may run at once and ${live} ${live === 1 ? "is" : "are"} running; close one or wait for one to finish`,
       );
+  }
+  if (opts.mcpServers !== undefined && opts.mcpServers.length > 0) {
+    const args = [...(opts.extraArgs ?? [])];
+    let env = { ...opts.env };
+    for (const s of opts.mcpServers) {
+      if (cls.mcpServer !== undefined) args.push(...cls.mcpServer(s));
+      if (cls.mcpEnv !== undefined)
+        env = { ...env, ...cls.mcpEnv(s, { ...cls.env, ...env }) };
+    }
+    opts = {
+      ...opts,
+      extraArgs: args,
+      ...(Object.keys(env).length === 0 ? {} : { env }),
+    };
   }
   if (opts.sandbox !== undefined) {
     const own = sandboxedClassArgs(cls.name);

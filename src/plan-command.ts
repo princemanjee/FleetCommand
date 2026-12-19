@@ -23,7 +23,11 @@ import {
   normalizePath,
   type Platform,
 } from "./paths.ts";
-import { runPlanDetail, runPlanMine } from "./plan-detail-cli.ts";
+import {
+  runPlanDetail,
+  runPlanMine,
+  withTokenDetail,
+} from "./plan-detail-cli.ts";
 import {
   type HomePullResult,
   planFromText,
@@ -144,7 +148,7 @@ async function terminalRole(
  * the command refuses rather than guesses.
  */
 export async function assertNotAgent(
-  action: "accept" | "reject" | "add loops",
+  action: "accept" | "reject" | "add loops" | "start workflows",
   cwd: string,
   platform: Platform,
   o: PlanCommandOptions,
@@ -154,7 +158,9 @@ export async function assertNotAgent(
       ? "accepts work"
       : action === "reject"
         ? "rejects work"
-        : "adds loops";
+        : action === "add loops"
+          ? "adds loops"
+          : "starts, resumes or stops workflows";
   let berth: string | undefined;
   try {
     berth = resolveSpacedock(cwd, platform, o.home).berth;
@@ -961,7 +967,7 @@ export async function runPlanCommand(
           parent,
         });
         if (p.flags.get("json") === true) {
-          o.out(JSON.stringify(rows, null, 2));
+          o.out(JSON.stringify(withTokenDetail(rows, root, so), null, 2));
           return 0;
         }
         for (const l of pad(

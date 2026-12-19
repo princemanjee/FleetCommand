@@ -64,8 +64,13 @@ export interface LoopDef {
   id: string;
   /** `every 5 minutes` or a five-field cron line (src/loop-schedule.ts). */
   schedule: string;
-  /** The Task template: what each run is told to check. */
+  /** The Task template: what each run is told to check. Empty for a loop that names a workflow. */
   task: string;
+  /**
+   * A workflow script, relative to the repository (task P21.SS4.SH1.T2): each run of the loop is a run
+   * of that workflow instead of one Task. `budget_usd` is then each workflow run's budget too.
+   */
+  workflow?: string;
   ship_class?: ShipClass;
   model?: string;
   /** What the loop's runs may spend in a day, US dollars; absent means no limit. */
@@ -556,7 +561,15 @@ export function validateCharter(data: TomlTable): Charter {
         const at = `loops[${i}]`;
         c.unknownKeys(
           lt,
-          ["id", "schedule", "task", "ship_class", "model", "budget_usd"],
+          [
+            "id",
+            "schedule",
+            "task",
+            "workflow",
+            "ship_class",
+            "model",
+            "budget_usd",
+          ],
           `${at}.`,
         );
         const id = c.name(lt, "id", `${at}.id`);
@@ -571,9 +584,14 @@ export function validateCharter(data: TomlTable): Charter {
             if (!(e instanceof ScheduleError)) throw e;
             c.bad(`${at}.schedule`, e.message);
           }
-        const task = c.str(lt, "task", `${at}.task`);
-        if (lt.task === undefined)
-          c.bad(`${at}.task`, "the Task template text");
+        const workflow = c.str(lt, "workflow", `${at}.workflow`);
+        if (workflow !== undefined && workflow.trim() === "")
+          c.bad(`${at}.workflow`, "the path of a workflow script", workflow);
+        const task =
+          c.str(lt, "task", `${at}.task`) ??
+          (workflow === undefined ? undefined : "");
+        if (lt.task === undefined && workflow === undefined)
+          c.bad(`${at}.task`, "the Task template text (or a workflow)");
         const cls = c.choice(
           lt,
           "ship_class",
@@ -602,6 +620,7 @@ export function validateCharter(data: TomlTable): Charter {
             id,
             schedule,
             task,
+            ...(workflow === undefined ? {} : { workflow }),
             ...(cls === undefined ? {} : { ship_class: cls }),
             ...(model === undefined ? {} : { model }),
             ...(b === undefined ? {} : { budget_usd: b }),

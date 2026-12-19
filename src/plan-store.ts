@@ -1541,6 +1541,20 @@ function loopsShip(plan: Plan, made: PlanItem[], now: string): string {
   );
 }
 
+/** The titles of the standing Planet, Space Station and Ship that hold workflow calls' Tasks (task P21.SS4.SH1.T2). */
+export const WORKFLOWS_TITLE = "Workflows";
+
+/** The standing Workflows Ship: each agent() call of a workflow run gets its Task here (D3). */
+function workflowsShip(plan: Plan, made: PlanItem[], now: string): string {
+  return standingShip(
+    plan,
+    made,
+    now,
+    WORKFLOWS_TITLE,
+    "The standing Ship for workflows: each agent() call of a workflow run gets its Task here.",
+  );
+}
+
 /**
  * The id of a standing Ship (Planet, Space Station and Ship all titled `title`), found by its
  * titles. Whatever of it is not there yet is made and appended to `made`, for the caller to write
@@ -1587,6 +1601,8 @@ export interface AddOptions extends PlanOptions {
   adhoc?: boolean;
   /** A task without a parent goes into the standing Loops Ship, made when first needed. */
   loops?: boolean;
+  /** A task without a parent goes into the standing Workflows Ship, made when first needed. */
+  workflows?: boolean;
 }
 
 /** Add one item at the end of the plan; returns it. */
@@ -1610,6 +1626,8 @@ export async function addItem(
       parent = adhocShip(start, made, now);
     else if (input.level === "task" && parent === null && o.loops)
       parent = loopsShip(start, made, now);
+    else if (input.level === "task" && parent === null && o.workflows)
+      parent = workflowsShip(start, made, now);
     else if (input.level === "task" && parent === null && o.defaultSprint)
       parent = defaultSprint(start, made, now);
     if (input.level !== "epic") {

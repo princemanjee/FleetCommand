@@ -21,6 +21,7 @@ import {
   PlanError,
   updatePlan,
 } from "./plan-store.ts";
+import { TOKENS_SOURCE, type TaskTokens, taskTokens } from "./token-views.ts";
 
 /** The source of a value written by fleetctl as the work ran. */
 export const RECORDED = "recorded";
@@ -138,6 +139,27 @@ const forTask = (rec: LedgerRecord, task: string): boolean => {
 };
 
 /**
+ * The token fields of a Task that has `usage.tokens` records, each sourced `ledger:usage.tokens` (task
+ * P20.SS2.SH1.T2, ADR 0009). Empty for a Task with none: its tokens then come from the transcripts as before.
+ */
+export function fromTokenRecords(task: string, records: LedgerRecord[]): Found {
+  return fromTaskTokens(taskTokens(records, task));
+}
+
+/** The same fields from a Task's already-summed totals. */
+export function fromTaskTokens(t: TaskTokens | undefined): Found {
+  const f = emptyFound();
+  if (t === undefined || t.total === 0) return f;
+  put(f, "tokens", t.total, TOKENS_SOURCE);
+  put(f, "tokens_input", t.input, TOKENS_SOURCE);
+  put(f, "tokens_output", t.output, TOKENS_SOURCE);
+  put(f, "tokens_cache_read", t.cached, TOKENS_SOURCE);
+  put(f, "tokens_cache_write", t.cacheWrite, TOKENS_SOURCE);
+  put(f, "replies", t.turns, TOKENS_SOURCE);
+  return f;
+}
+
+/**
  * What the ledger says about a task's runs: the first dispatch's start, the last dispatch's agent, harness, worktree
  * and branch, the done report's time and test result, the landing's time, the merge commit and landing checks.
  */
@@ -178,6 +200,7 @@ export function fromLedger(
       put(f, "tests", [`${t} (from the done report)`], `ledger:${done.id}`);
     put(f, "outcome", line, `ledger:${done.id}`);
   }
+  f = overlay(f, fromTokenRecords(task, records));
   const landed = mine
     .filter((r) => r.kind === "land.landed" || r.kind === "ship.merge")
     .pop();
@@ -556,6 +579,8 @@ export const defaultProjectsDir = (): string =>
 export function finishedRun(
   rec: LedgerRecord,
   transcript?: { dir: string; folder: string; machine?: string },
+  /** The ledger's records: a Task with `usage.tokens` records takes its token fields from them, not the transcript. */
+  records?: LedgerRecord[],
 ): Found {
   const f = emptyFound();
   const src = `ledger:${rec.id}`;
@@ -564,7 +589,12 @@ export function finishedRun(
   put(f, "outcome", line, src);
   const t = testResultIn(line);
   if (t) put(f, "tests", [`${t} (from the done report)`], src);
-  if (transcript === undefined) return f;
+  const task = str(rec.data?.task) ?? rec.actor?.replace(/^cmd-/i, "");
+  const tokens =
+    records !== undefined && task !== undefined
+      ? fromTokenRecords(task, records)
+      : emptyFound();
+  if (transcript === undefined) return overlay(f, tokens);
   const tr = transcriptsOf(
     transcript.dir,
     transcript.folder,
@@ -577,7 +607,7 @@ export function finishedRun(
       ...(tr.values.tests as string[]),
       ...(f.values.tests as string[]),
     ];
-  return overlay(f, tr);
+  return overlay(overlay(f, tr), tokens);
 }
 
 // ---------------------------------------------------------------- the plan item
@@ -694,8 +724,12 @@ export const RUN_END_KEYS = [
 export function asRecorded(found: Found): Found {
   return {
     values: found.values,
+    // A value read from the `usage.tokens` records keeps that as its source.
     sources: Object.fromEntries(
-      Object.keys(found.values).map((k) => [k, RECORDED]),
+      Object.keys(found.values).map((k) => [
+        k,
+        found.sources[k] === TOKENS_SOURCE ? TOKENS_SOURCE : RECORDED,
+      ]),
     ),
   };
 }

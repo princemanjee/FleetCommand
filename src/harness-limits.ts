@@ -486,33 +486,71 @@ function stripJsonc(text: string): string {
   return out.replace(/,(\s*[}\]])/g, "$1");
 }
 
-/** The names of the MCP servers in OpenCode's own settings (`mcp` in opencode.json or .jsonc). */
-export function opencodeUserServers(text: string): string[] {
+/** OpenCode 2 calls its shell tool `shell` (read from 2.4.3 on the Mac); 1.x calls it `bash`. */
+const OPENCODE2_TOOLS: Readonly<Record<string, readonly string[]>> = {
+  ...OPENCODE_TOOLS,
+  Bash: ["shell"],
+};
+
+function isObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/**
+ * The names of the MCP servers in OpenCode's own settings (opencode.json or .jsonc): 1.x keeps
+ * them as `mcp.<name>`, 2.x as `mcp.servers.<name>` (and ignores the 1.x shape).
+ */
+export function opencodeUserServers(text: string, major = 1): string[] {
   try {
     const d = JSON.parse(stripJsonc(text)) as { mcp?: unknown };
     const mcp = d.mcp;
-    if (typeof mcp !== "object" || mcp === null || Array.isArray(mcp))
-      return [];
-    return Object.keys(mcp);
+    if (!isObject(mcp)) return [];
+    if (major >= 2)
+      return isObject(mcp.servers) ? Object.keys(mcp.servers) : [];
+    return Object.keys(mcp).filter((k) => k !== "servers");
   } catch {
     return [];
   }
 }
 
 /**
- * OpenCode: `--variant <effort>` (provider-specific reasoning effort), an agent `fleet` in the
- * launch settings whose `tools` turn everything off (`"*": false`) but the allowed tools, with a
- * command pattern held by `permission.bash`, and each of the user's MCP servers set
- * `enabled: false`. The settings are merged into the `OPENCODE_CONFIG_CONTENT` the route writes.
+ * Which OpenCode is installed, from its `run --help`: 1.x has `--variant`, 2.x takes the
+ * variant in the model (`provider/model#variant`). Unread help counts as 1.x, the class's own
+ * fallback for its version flags.
+ */
+export function opencodeMajor(help: string | null): number {
+  if (help === null) return 1;
+  if (help.includes("--variant")) return 1;
+  if (help.includes("#variant")) return 2;
+  return 1;
+}
+
+/**
+ * OpenCode: an agent `fleet` in the launch settings whose `tools` turn everything off
+ * (`"*": false`) but the allowed tools (in 1.x a command pattern is held by `permission.bash`),
+ * started with `--agent fleet`, and each of the user's MCP servers turned off: `enabled: false`
+ * in 1.x, `mcp.servers.<name>.disabled` in 2.x. Effort: 1.x `--variant <effort>`; 2.x has no
+ * such flag, and a `model#variant` that the model lacks fails the launch ("Variant unavailable
+ * for opencode/big-pickle: low", read on the Mac), so it is said "not supported". The settings
+ * are merged into the `OPENCODE_CONFIG_CONTENT` the route writes.
  */
 export function opencodeLimits(
   l: HarnessLimits,
   ctx: LimitsContext,
 ): LimitsLaunch {
   const r = empty();
+  const major = opencodeMajor(
+    (ctx.probe ?? (() => null))(["opencode", "run", "--help"]),
+  );
   if (l.effort !== undefined) {
-    r.extraArgs.push("--variant", l.effort);
-    r.applied.push(`effort ${l.effort} (--variant)`);
+    if (major >= 2)
+      r.notSupported.push(
+        `effort ${l.effort}: OpenCode 2 has no --variant, and a model variant differs per model; not set`,
+      );
+    else {
+      r.extraArgs.push("--variant", l.effort);
+      r.applied.push(`effort ${l.effort} (--variant)`);
+    }
   }
   const config: Record<string, unknown> = {};
   const mcp: Record<string, unknown> = {};
@@ -528,10 +566,12 @@ export function opencodeLimits(
     const user = unique(
       ["opencode.json", "opencode.jsonc"].flatMap((f) => {
         const text = readOr(ctx, joinPath(p, dir, f));
-        return text === null ? [] : opencodeUserServers(text);
+        return text === null ? [] : opencodeUserServers(text, major);
       }),
     ).filter((n) => !keep.has(n));
-    for (const n of user) mcp[n] = { enabled: false };
+    const on = major >= 2 ? {} : { enabled: true };
+    for (const n of user)
+      mcp[n] = major >= 2 ? { disabled: true } : { enabled: false };
     for (const { name, spec } of named) {
       if (spec === undefined || spec.kind === "chrome")
         r.notSupported.push(`MCP server ${name}: opencode cannot be given it`);
@@ -539,23 +579,26 @@ export function opencodeLimits(
         mcp[name] = {
           type: "local",
           command: [spec.command, ...spec.args],
-          enabled: true,
+          ...on,
         };
-      else mcp[name] = { type: "remote", url: spec.url, enabled: true };
+      else mcp[name] = { type: "remote", url: spec.url, ...on };
     }
     const list = unique(l.mcp);
     r.applied.push(
       `MCP servers: ${list.length === 0 ? "none" : `only ${list.join(", ")}`} (${user.length} of the user's turned off)`,
     );
   }
-  if (Object.keys(mcp).length > 0) config.mcp = mcp;
+  if (Object.keys(mcp).length > 0)
+    config.mcp = major >= 2 ? { servers: mcp } : mcp;
   if (l.tools !== undefined) {
-    const m = mapTools(l.tools, OPENCODE_TOOLS);
+    const m = mapTools(l.tools, major >= 2 ? OPENCODE2_TOOLS : OPENCODE_TOOLS);
     const tools: Record<string, boolean> = { "*": false };
     for (const t of m.mapped) tools[t] = true;
     for (const { name, spec } of named)
       if (spec !== undefined && spec.kind !== "chrome")
         tools[`${name}_*`] = true;
+    // A server dispatch itself gives (the ask tool, a REA task's rea) keeps its tools.
+    for (const name of ctx.given ?? []) tools[`${name}_*`] = true;
     const agent: Record<string, unknown> = {
       mode: "primary",
       description: "FleetCommand worker started from an agent template",
@@ -564,9 +607,14 @@ export function opencodeLimits(
     const bashPatterns = l.tools
       .filter((t) => toolName(t) === "Bash")
       .map(toolPattern);
-    if (bashPatterns.length > 0 && bashPatterns.every((p) => p !== null)) {
+    const patterns = bashPatterns.filter((p): p is string => p !== null);
+    if (patterns.length > 0 && major >= 2)
+      r.notSupported.push(
+        `command patterns (${patterns.join(", ")}): OpenCode 2 runs any command once shell is allowed`,
+      );
+    else if (patterns.length > 0 && patterns.length === bashPatterns.length) {
       const bash: Record<string, string> = {};
-      for (const p of bashPatterns) bash[`${p}*`] = "allow";
+      for (const p of patterns) bash[`${p}*`] = "allow";
       bash["*"] = "deny";
       agent.permission = { bash };
     }
@@ -643,7 +691,9 @@ export function piLimits(l: HarnessLimits, ctx: LimitsContext): LimitsLaunch {
     );
   if (l.tools !== undefined) {
     const m = mapTools(l.tools, PI_TOOLS);
-    r.extraArgs.push("--tools", m.mapped.join(","));
+    // Pi's --tools filters extension tools too, so the ask tool's extension (ask_owner, which
+    // dispatch writes for every Pi launch) is named or it would be cut off.
+    r.extraArgs.push("--tools", [...m.mapped, "ask_owner"].join(","));
     r.applied.push(`tools ${m.mapped.join(", ") || "none"} (--tools)`);
     if (m.missing.length > 0)
       r.notSupported.push(`tools ${m.missing.join(", ")}: pi has no such tool`);

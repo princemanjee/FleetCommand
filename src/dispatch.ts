@@ -119,6 +119,20 @@ import {
   requirePlan,
   setItem,
 } from "./plan-store.ts";
+import { REPORT_KIND } from "./report.ts";
+import { selfCommand } from "./self-command.ts";
+import { ASK_SERVER_NAME } from "./ask-schema.ts";
+
+/** The ask tool's MCP server (task P21.SS1.SH1.T1): this same fleetctl, started as `fleetctl mcp-ask`. */
+export function askMcpServer(self: string[] = selfCommand()): {
+  name: string;
+  command: string;
+  args: string[];
+} {
+  const [command, ...rest] = self as [string, ...string[]];
+  return { name: ASK_SERVER_NAME, command, args: [...rest, "mcp-ask"] };
+}
+
 import { providerRouteProblem } from "./provider-routes.ts";
 import {
   makeRunner,
@@ -127,7 +141,6 @@ import {
   reaStartProblems,
   reaStatus,
 } from "./rea.ts";
-import { REPORT_KIND } from "./report.ts";
 import type { SecretOptions } from "./secret-store.ts";
 import {
   defaultSitrepFetch,
@@ -828,7 +841,15 @@ export async function dispatchTask(
         // The harness reads its own settings from the account's home (or CODEX_HOME), never
         // from the fleet's stand-in home, so neither does this.
         probe: deps.probe ?? probeProgram,
-        given: reaArgs.length > 0 ? ["rea"] : [],
+        // Servers this launch gets from dispatch itself: a REA task's `rea`, and the ask tool
+        // every class that can take an MCP server is given (launchAgent's `mcpServers`).
+        given: [
+          ...(reaArgs.length > 0 ? ["rea"] : []),
+          ...(input.shipClass.mcpServer !== undefined ||
+          input.shipClass.mcpEnv !== undefined
+            ? [ASK_SERVER_NAME]
+            : []),
+        ],
       });
       for (const f of limits.files) {
         mkdirSync(dirname(f.path), { recursive: true });
@@ -893,6 +914,8 @@ export async function dispatchTask(
       {
         cwd: berth.path,
         name,
+        // Every program that can take an MCP server (or Pi's extension, written by its route) gets ask_owner.
+        mcpServers: [askMcpServer()],
         ...(sandbox === undefined ? {} : { sandbox }),
         // A route may name the model in its own way (OpenCode's `starfleet/omlx/<model>`).
         ...((routed?.model ?? askModel) === undefined
