@@ -38,7 +38,8 @@ import { writePublished } from "../src/docs-publish.ts";
 import { baseurlOf, checkBuiltSite } from "./check-built-site.ts";
 import { checkSiteLinks } from "./check-links.ts";
 import { buildSite, mermaidPath } from "./docs-site.ts";
-import { defaultSources, writeNumbers } from "./fleet-numbers.ts";
+import { writeNumbersViaFleetctl } from "./fleet-numbers.ts";
+import { repositoryOf, rewriteMdLinks } from "./site-md-links.ts";
 import { checkPagesSite, MANUALS_SITE } from "./pages-site.ts";
 
 // The manuals site is ignored by git (bug B25): branches never carry it, and the publish builds it
@@ -220,7 +221,7 @@ function build(repo: string, dirs: ReturnType<typeof pagesDirs>, ref = "HEAD") {
   }
   log(`built the manuals site into ${MANUALS_SITE} of the copy`);
   // The fleet's numbers (counts only, D13) go into the copy for the home page, never into a commit.
-  log(`fleet numbers: ${writeNumbers(dirs.src, defaultSources(repo))}`);
+  log(`fleet numbers: ${writeNumbersViaFleetctl(dirs.src, repo)}`);
   log(`$ docker ${dockerArgs(dirs.work).join(" ")}`);
   const r = spawnSync("docker", dockerArgs(dirs.work), {
     stdio: "inherit",
@@ -279,6 +280,15 @@ export function main(argv: string[]): number {
     throw new Error(
       `the built site lacks ${missing.join(", ")} at its root; build again without --no-build`,
     );
+  // Links to Markdown sources Jekyll left as they were become the built page (or the GitHub source).
+  const mdLinks = rewriteMdLinks(dirs.site, {
+    repo: repositoryOf(repo) ?? "",
+    baseurl: baseurlOf(repo),
+  });
+  log(
+    `md links: ${mdLinks.pages} to built pages, ${mdLinks.github} to GitHub source`,
+  );
+  for (const p of mdLinks.problems) console.error(`PROBLEM: ${p}`);
   // Nothing read the HTML Jekyll wrote until here: every link and asset in it must reach a built
   // file, and no page may load from another site. Any problem stops the publish before it stages.
   const builtProblems = checkBuiltSite(dirs.site, baseurlOf(repo));
