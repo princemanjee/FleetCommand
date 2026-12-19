@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" style="white-space:pre" width="980" height="560" viewBox="0 0 980 560" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13">
+  <rect width="980" height="560" fill="#16181d"/>
+  <text x="20" y="30" fill="#e8e8ea" font-size="17" font-weight="600">Mock-up 5: the agent builder (feature 4, option 1 recommended)</text>
+  <text x="20" y="50" fill="#9aa3ad">One page: choices on the left, the agent it makes on the right, checked as you go. Option 3 adds the box at the top.</text>
+  <rect x="20" y="66" width="560" height="40" rx="6" fill="#1b1d22" stroke="#2e323b" stroke-dasharray="4 3"/>
+  <text x="36" y="91" fill="#9aa3ad">Option 3 only: "Describe the job" [ reviews Godot netcode for desync … ]  ( Draft it )</text>
+  <rect x="20" y="116" width="560" height="428" rx="6" fill="#1f2229" stroke="#2e323b"/>
+  <g fill="#e8e8ea">
+    <text x="36" y="142">Start from</text><text x="190" y="142">[ back-end ▾ ]   or blank</text>
+    <text x="36" y="172">Name, title</text><text x="190" y="172">[ godot-netcode ]  [ Godot netcode agent ]</text>
+    <text x="36" y="202">Rank</text><text x="190" y="202">(• commander)  ( lieutenant: a Fighter )</text>
+    <text x="36" y="232">Role</text><text x="190" y="232">[ finds and fixes desync in {task}, proves it in a 2-client run ]</text>
+    <text x="36" y="262">Program, model</text><text x="190" y="262">[ claude-code ▾ ] [ opus ▾ ]   effort ( medium ▾ )</text>
+  </g>
+  <text x="36" y="298" fill="#7fd1ff" font-weight="600">Kits (preset skills + tools + MCP)</text>
+  <g fill="#e8e8ea">
+    <text x="36" y="324">[x] Test-first      tdd skill; Bash(bun test)</text>
+    <text x="36" y="348">[x] Godot           godot skill; godot MCP</text>
+    <text x="36" y="372">[ ] Front end       frontend-design, design-taste; chrome-devtools MCP</text>
+    <text x="36" y="396">[ ] Database        postgres best practices; supabase MCP</text>
+    <text x="36" y="420">[ ] Read-only review  Read, Grep, Glob only</text>
+    <text x="36" y="452">+ one skill   + one tool   + one MCP server</text>
+    <text x="36" y="484">Machines [ any ▾ ]    Done means [ Try it steps … ]</text>
+  </g>
+  <text x="420" y="524" fill="#7fd1ff">( Save template )</text>
+  <rect x="600" y="66" width="360" height="478" rx="6" fill="#1b1d22" stroke="#2e323b"/>
+  <text x="616" y="92" fill="#ffcc66" font-weight="600">The agent this makes</text>
+  <g fill="#e8e8ea" font-family="Consolas, monospace" font-size="12">
+    <text x="616" y="120">slug  = "godot-netcode"</text>
+    <text x="616" y="138">rank  = "commander"</text>
+    <text x="616" y="156">class = "claude-code"</text>
+    <text x="616" y="174">model = "opus"   effort = "medium"</text>
+    <text x="616" y="192">skills = [tdd, godot]</text>
+    <text x="616" y="210">tools  = Read Edit Write Grep</text>
+    <text x="616" y="228">         Glob Bash</text>
+    <text x="616" y="246">mcp    = [godot]</text>
+  </g>
+  <line x1="610" y1="266" x2="950" y2="266" stroke="#2e323b"/>
+  <text x="616" y="292" fill="#5fd38d">✓ every skill found on mac, pc, rog</text>
+  <text x="616" y="316" fill="#5fd38d">✓ opus fits claude-code; medium is allowed</text>
+  <text x="616" y="340" fill="#ffcc66">! godot MCP is not one FleetCommand knows</text>
+  <text x="630" y="358" fill="#9aa3ad">  add it first, or drop it</text>
+  <text x="616" y="390" fill="#9aa3ad">Sent each turn: 2 skills, 6 tools, 1 MCP</text>
+  <text x="616" y="408" fill="#9aa3ad">(builder: 1 skill, 6 tools, 0 MCP)</text>
+  <line x1="610" y1="428" x2="950" y2="428" stroke="#2e323b"/>
+  <text x="616" y="454" fill="#e8e8ea">After saving:</text>
+  <text x="616" y="476" fill="#e8e8ea">( Use on a Task… )  sets the Task's agent;</text>
+  <text x="616" y="494" fill="#e8e8ea">the Director starts it like any other.</text>
+</svg>
