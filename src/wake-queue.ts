@@ -19,6 +19,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { agentState, CLASS_LABEL } from "./adapters.ts";
+import { DOCS_PUBLISH_FAILED_EVENT } from "./docs-publish-auto.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import type { LedgerRecord } from "./ledger.ts";
@@ -76,7 +77,8 @@ export function wakeFromRecord(
     record.kind !== REPORT_KIND &&
     record.kind !== SHIP_STATUS_KIND &&
     record.kind !== VICE_FINDING_KIND &&
-    record.kind !== BUDGET_KIND
+    record.kind !== BUDGET_KIND &&
+    record.kind !== DOCS_PUBLISH_FAILED_EVENT
   )
     return undefined;
   const state = record.data?.state;

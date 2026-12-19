@@ -270,21 +270,31 @@ export interface DocsSyncResult {
  * publishes nothing. `start` is where counting begins when nothing was ever published (the commit a
  * merge started from); without it the branch as it is now is the start.
  */
-export async function syncDocsDecision(
+export interface PendingDocs {
+  /** The default branch's tip. */
+  tip: string;
+  found: DocsSince;
+}
+
+/**
+ * The changes to the manuals' sources on the default branch since the last publish, or undefined when
+ * there are none (or the repository publishes no docs, or git could not say). Shared by the decision
+ * and the automatic publish (task P10.SS1.SH1.T153).
+ */
+export function pendingDocsChanges(
   root: string,
   o: PlanOptions & { start?: string } = {},
-): Promise<DocsSyncResult> {
-  const none: DocsSyncResult = { outcome: "none", changes: [] };
-  if (!publishesDocs(root)) return none;
+): PendingDocs | undefined {
+  if (!publishesDocs(root)) return undefined;
   let branch: string;
   try {
     branch = defaultBase(root);
   } catch {
-    return none;
+    return undefined;
   }
-  if (branch.startsWith("origin/")) return none;
+  if (branch.startsWith("origin/")) return undefined;
   const tip = git(root, ["rev-parse", "--verify", `refs/heads/${branch}`]);
-  if (!tip.ok) return none;
+  if (!tip.ok) return undefined;
   let published: { commit: string; at?: unknown } | undefined =
     readPublished(root);
   if (published === undefined) {
@@ -292,8 +302,19 @@ export async function syncDocsDecision(
     writePublished(root, published.commit, o.planNow?.());
   }
   const found = changesSince(root, published, tip.out);
+  if (found.changes.length === 0 && found.lost === undefined) return undefined;
+  return { tip: tip.out, found };
+}
+
+export async function syncDocsDecision(
+  root: string,
+  o: PlanOptions & { start?: string } = {},
+): Promise<DocsSyncResult> {
+  const none: DocsSyncResult = { outcome: "none", changes: [] };
+  const pending = pendingDocsChanges(root, o);
+  if (pending === undefined) return none;
+  const found = pending.found;
   const { changes } = found;
-  if (changes.length === 0 && found.lost === undefined) return none;
   const newest = changes[0]?.commit ?? `unknown:${found.base}`;
   const source = `${DOCS_SOURCE}${newest}`;
   const reasons = docsReasons(found);
