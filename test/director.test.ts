@@ -5,6 +5,8 @@ import { CharterError, parseCharter } from "../src/charter.ts";
 import type { DirectorDef } from "../src/director-charter.ts";
 import {
   byPriority,
+  checkLoginsOn,
+  type LoginCheckError,
   countRunning,
   dispatchArgv,
   type LoginResult,
@@ -12,6 +14,7 @@ import {
   machineStates,
   planStarts,
   type ReadyTask,
+  spacedockRootOn,
   writeLoginBook,
 } from "../src/director.ts";
 import { runDirectorCommand } from "../src/director-cli.ts";
@@ -377,10 +380,26 @@ describe("what runs now", () => {
     expect(ms[2]?.unavailable).toBe("is not in herdr-core's machine list");
   });
 
-  test("a start on another machine runs that machine's fleetctl with a portable root", () => {
+  test("a start on another machine runs that machine's fleetctl with the root it registered", () => {
+    expect(() =>
+      dispatchArgv(
+        {
+          core: "rog",
+          start: {
+            task: tasks(1)[0] as ReadyTask,
+            machine: "rog",
+            class: "opencode",
+            slot: "local",
+            why: "x",
+          },
+        },
+        "/nowhere",
+      ),
+    ).toThrow("a start on rog needs the folder rog registered for s");
     const argv = dispatchArgv(
       {
         core: "rog",
+        root: "C:\\Code\\GitHub\\s",
         start: {
           task: tasks(1)[0] as ReadyTask,
           machine: "rog",
@@ -616,5 +635,183 @@ describe("a Director pass in a throwaway home", () => {
     expect(code).toBe(0);
     expect(out.join("\n")).toContain("would start");
     expect(fleet.starts).toHaveLength(0);
+  });
+});
+
+// Task P10.SS1.SH1.T169: a start on another machine uses the folder that machine registered.
+describe("a start on another machine uses that machine's registered project folder", () => {
+  let fleet: StandinFleet | undefined;
+  afterEach(() => {
+    fleet?.cleanup();
+    fleet = undefined;
+  });
+
+  const lsOut = (entries: Record<string, unknown>[]) =>
+    JSON.stringify(entries, null, 2);
+
+  test("spacedockRootOn reads the path from the machine's own spacedock ls", async () => {
+    const seen: string[][] = [];
+    const r = await spacedockRootOn("rog", "FleetCommand", async (argv) => {
+      seen.push(argv);
+      return {
+        code: 0,
+        out: lsOut([
+          { name: "other", path: "C:\\Code\\other", exists: true },
+          {
+            name: "FleetCommand",
+            path: "C:\\Code\\GitHub\\FleetCommand",
+            portable: "~/Code/GitHub/FleetCommand",
+            exists: true,
+          },
+        ]),
+      };
+    });
+    expect(r).toEqual({ root: "C:\\Code\\GitHub\\FleetCommand" });
+    const argv = seen[0] as string[];
+    const at = argv.indexOf("--fleet");
+    expect(argv.slice(at)).toEqual([
+      "--fleet",
+      "rog",
+      "spacedock",
+      "ls",
+      "--json",
+    ]);
+  });
+
+  test("the name matches whatever its case, and output around the list is ignored", async () => {
+    const r = await spacedockRootOn("rog", "fleetcommand", async () => ({
+      code: 0,
+      out: `a warning line\n${lsOut([{ name: "FleetCommand", path: "C:\\Code\\GitHub\\FleetCommand", exists: true }])}\n`,
+    }));
+    expect(r).toEqual({ root: "C:\\Code\\GitHub\\FleetCommand" });
+  });
+
+  test("a project the machine has not registered is a plain error, never a guessed path", async () => {
+    const r = await spacedockRootOn("rog", "FleetCommand", async () => ({
+      code: 0,
+      out: lsOut([{ name: "other", path: "C:\\Code\\other", exists: true }]),
+    }));
+    expect(r).toEqual({
+      error:
+        "rog has no project named FleetCommand registered (fleetctl --fleet rog spacedock ls)",
+    });
+  });
+
+  test("a registered folder that is missing there is a plain error", async () => {
+    const r = await spacedockRootOn("rog", "FleetCommand", async () => ({
+      code: 0,
+      out: lsOut([{ name: "FleetCommand", path: "C:\\gone", exists: false }]),
+    }));
+    expect(r).toEqual({
+      error:
+        "rog has FleetCommand registered at C:\\gone, but that folder is missing there",
+    });
+  });
+
+  test("no answer from the machine is a plain error", async () => {
+    const r = await spacedockRootOn("rog", "FleetCommand", async () => ({
+      code: null,
+      out: "",
+    }));
+    expect(r).toEqual({
+      error:
+        "could not read rog's projects: fleetctl --fleet rog spacedock ls ended with a time-out",
+    });
+  });
+
+  test("dispatchArgv uses the folder the machine gave, as it gave it", () => {
+    const argv = dispatchArgv(
+      {
+        core: "rog",
+        root: "C:\\Code\\GitHub\\FleetCommand",
+        start: {
+          task: tasks(1)[0] as ReadyTask,
+          machine: "rog",
+          class: "claude-code",
+          slot: "cloud",
+          why: "x",
+        },
+      },
+      "/nowhere",
+    );
+    expect(argv[argv.indexOf("--root") + 1]).toBe(
+      "C:\\Code\\GitHub\\FleetCommand",
+    );
+  });
+
+  test("a pass starts on a stand-in Windows machine with its project on C:", async () => {
+    fleet = await makeStandinFleet({
+      tasks: 20,
+      remoteRoots: {
+        rog: "C:\\Code\\GitHub\\standin",
+        pc: "D:\\work\\standin",
+      },
+    });
+    const r = await fleet.pass();
+    expect(r.failed).toHaveLength(0);
+    const rog = fleet.starts.filter((s) => s.core === "rog");
+    const pc = fleet.starts.filter((s) => s.core === "pc");
+    expect(rog.length).toBeGreaterThan(0);
+    expect(pc.length).toBeGreaterThan(0);
+    for (const s of rog) {
+      expect(s.root).toBe("C:\\Code\\GitHub\\standin");
+      const argv = dispatchArgv(s, fleet.fleetHome);
+      expect(argv[argv.indexOf("--root") + 1]).toBe(
+        "C:\\Code\\GitHub\\standin",
+      );
+      expect(argv.join(" ")).not.toContain("~/");
+    }
+    for (const s of pc) expect(s.root).toBe("D:\\work\\standin");
+    // Starts here keep this machine's folder.
+    for (const s of fleet.starts.filter((x) => x.core === undefined))
+      expect(s.root).toBeUndefined();
+  });
+
+  test("a machine that has not registered the project gets a failed start that says so", async () => {
+    fleet = await makeStandinFleet({
+      tasks: 20,
+      remoteRoots: { pc: "D:\\work\\standin" },
+    });
+    const r = await fleet.pass();
+    const rog = r.failed.filter((f) => f.start.machine === "rog");
+    expect(rog.length).toBeGreaterThan(0);
+    expect(rog[0]?.error).toBe(
+      "rog has no project named standin registered (fleetctl --fleet rog spacedock ls)",
+    );
+    expect(fleet.starts.some((s) => s.core === "rog")).toBe(false);
+  });
+
+  test("checkLoginsOn names an older build without director login-check plainly", async () => {
+    for (const out of [
+      "Usage: fleetctl director plan [--json] | director pass [--json]",
+      "fleetctl: unknown command director\nUsage: fleetctl <command>",
+    ]) {
+      const r = await checkLoginsOn("rog", async () => ({ code: 1, out }));
+      expect(r).toEqual({
+        error:
+          "runs an older fleetctl without 'director login-check'; update fleetctl there",
+        olderBuild: true,
+      });
+    }
+  });
+
+  test("a machine on an older build gets nothing, with that as the plain reason", async () => {
+    fleet = await makeStandinFleet({ tasks: 20 });
+    const ok = { signedIn: true, detail: "x", at: "" };
+    const older: LoginCheckError = {
+      error:
+        "runs an older fleetctl without 'director login-check'; update fleetctl there",
+      olderBuild: true,
+    };
+    const fine: Record<string, LoginResult> = {
+      "claude-code": ok,
+      antigravity: ok,
+    };
+    fleet.deps.checkOn = async (core) => (core === "rog" ? older : fine);
+    const r = await fleet.pass();
+    expect(fleet.starts.some((s) => s.core === "rog")).toBe(false);
+    expect(r.machines.find((m) => m.def.name === "rog")?.unavailable).toBe(
+      "runs an older fleetctl without 'director login-check'; update fleetctl there",
+    );
   });
 });
