@@ -75,7 +75,10 @@ const sameName = (a: unknown, b: string) =>
   (PLAT.platform === "linux" ? a === b : a.toLowerCase() === b.toLowerCase());
 
 /** The checks for one project: the Director's logins and machines, the project's own reports. */
-function checksFor(records: readonly LedgerRecord[], d: UnblockDeps): BlockChecks {
+function checksFor(
+  records: readonly LedgerRecord[],
+  d: UnblockDeps,
+): BlockChecks {
   return {
     signedIn: d.signedIn,
     machineUp: d.machineUp,
@@ -179,8 +182,7 @@ export async function reviewBlockedTasks(
       ),
     );
     for (const k of still) keep.add(k);
-    const same =
-      keep.size === was.size && [...keep].every((k) => was.has(k));
+    const same = keep.size === was.size && [...keep].every((k) => was.has(k));
     if (!same) writeRaised(fleetHome, keep);
   }
   return { unblocked, raised };

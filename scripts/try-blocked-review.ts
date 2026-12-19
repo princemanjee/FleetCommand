@@ -16,7 +16,8 @@ import {
 const say = (s = "") => console.log(s);
 let wrong = 0;
 const expectSame = (what: string, got: string[], want: string[]) => {
-  const ok = JSON.stringify([...got].sort()) === JSON.stringify([...want].sort());
+  const ok =
+    JSON.stringify([...got].sort()) === JSON.stringify([...want].sort());
   if (!ok) wrong += 1;
   say(`   ${ok ? "ok" : "WRONG"}: ${what}: ${got.join(", ") || "(none)"}`);
 };
@@ -33,8 +34,16 @@ try {
   say("2. First pass, every reason still stands:");
   const first = await f.pass();
   for (const l of passLines(first, false)) say(`   | ${l}`);
-  expectSame("unblocked", first.unblocked.map((u) => u.task), []);
-  expectSame("raised to the First Mate", first.raised.map((r) => r.task), ["B-NONE"]);
+  expectSame(
+    "unblocked",
+    first.unblocked.map((u) => u.task),
+    [],
+  );
+  expectSame(
+    "raised to the First Mate",
+    first.raised.map((r) => r.task),
+    ["B-NONE"],
+  );
 
   let n = 3;
   for (const id of CHECKED_BLOCKS) {
@@ -43,8 +52,16 @@ try {
     say(`${n}. Resolve ${id}: ${what}. Next pass:`);
     const r = await f.pass();
     for (const u of r.unblocked) say(`   unblocked ${u.task}: ${u.why}`);
-    expectSame("unblocked", r.unblocked.map((u) => u.task), [id]);
-    expectSame("raised again", r.raised.map((x) => x.task), []);
+    expectSame(
+      "unblocked",
+      r.unblocked.map((u) => u.task),
+      [id],
+    );
+    expectSame(
+      "raised again",
+      r.raised.map((x) => x.task),
+      [],
+    );
     n += 1;
   }
 
@@ -58,8 +75,7 @@ try {
   say();
   say(`${n + 1}. The supervisor log (Ship's Log supervisor entries):`);
   for (const e of readShipsLog(f.repo).entries)
-    if (e.kind === "supervisor")
-      say(`   ${e.action} ${e.task}: ${e.text}`);
+    if (e.kind === "supervisor") say(`   ${e.action} ${e.task}: ${e.text}`);
 } finally {
   f.cleanup();
 }
