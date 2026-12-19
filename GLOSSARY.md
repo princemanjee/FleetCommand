@@ -74,6 +74,5 @@ Command names (such as `fleetctl spacedock`, `fleetctl berth`, `fleetctl ship`, 
 | autocommit | autocommit | The watcher committing an idle agent's leftover work as a WIP commit on its Task branch and pushing it; never on main. |
 | repo sync | repo sync | Keeping a listed repo in step with main by committing on a sync branch and landing it through the land queue and merge guard (`fleetctl reposync`). |
 | live store | live store | The one place on the Mac that holds what FleetView's pages show, one value per thing, and tells every machine when one changes; a copy of the ledgers and plans, never the record (ADR 0012). |
-| view keeper | view keeper | The fleetctl process on each machine that follows the live store and keeps that machine's page views up to date (ADR 0012). |
-| page view | page view | One small file in the fleet home holding everything one FleetView page needs, read when the page is drawn (ADR 0012). |
+| live connection | live connection | A FleetView window's own open connection to the live store, over which it reads the values its pages show and is told of each change (ADR 0012). |
 | cost of failures | Dollars wasted | The Dashboard tile that sums every `Est. cost` line in the owner's failure log (`fleetctl waste`); the fleet setting `failure_log` names the file. |

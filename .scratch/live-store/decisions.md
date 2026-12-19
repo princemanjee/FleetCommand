@@ -10,9 +10,14 @@ D2 record (is it the record or a copy) ─┤
 D3 window (how a page gets the values) ─┼── D7 order (which pages move first)
 D4 down (what pages do when it is down) ┤
 D6 where (where it runs) ───────────────┘
+
+after D3 "over WebSocket" and D4 "last values only":
+D3 + D4 ── D8 own change while down (does the window show its own change)
+D3 ────── D9 reach (how the window on the PC and ROG reaches the Mac's store)
+D3 + D4 ── D10 opening (what the window shows before the store answers)
 ```
 
-Round 1 asks D1 to D7 together: each has a recommendation that does not need another's answer to hold.
+Round 1 asked D1 to D7 together: each has a recommendation that does not need another's answer to hold. Round 2 (D8 to D10) asks what the answers to D3 and D4 opened up; D5 to D7 stay open from round 1 and are not asked again.
 
 ## D1 [live-store-kind]: what holds the live values?
 
@@ -58,9 +63,51 @@ Today every page asks every machine itself, through `fleetctl screen fleet`, and
 2. **Every page at once.** One switch; one big risk.
 3. **The Dashboard first.** The slowest page, measured.
 
+## Round 2
+
+### D8 [live-store-own-change]: while the store is down, does the window show a change made in it?
+
+D4's answer keeps pages on their last values until the store is back. A scenario: the Mac is off; on the PC the owner answers a decision. The write goes to the PC's ledger as always; it reaches the store when the store is back.
+
+1. **The window shows its own change at once; nothing else moves until the store is back (recommended).** The decision leaves the PC's Decisions page when he answers it, as the window already does for a removed agent; other machines' changes wait. Without this, an answered decision stays on screen and invites a second answer.
+2. **Nothing moves, not even his own change, until the store is back.** Exactly "the last values only"; the answered row stays, marked "as of".
+
+### D9 [live-store-reach]: how does the window on the PC and the ROG reach the store on the Mac?
+
+D3's answer has each window open a WebSocket to the store. The store's WebSocket wants TLS unless told not to.
+
+1. **A WebSocket port on the Mac, TLS with the fleet's own CA (the one OmniRoute already uses), reachable on the home network and Tailscale only, each machine with its own password from `fleetctl secret` (recommended).** Nothing readable on the network; nothing new to trust.
+2. **The same port without TLS, home network and Tailscale only.** Simpler; anyone on the network could read the values and the password.
+3. **No open port: each machine's fleetctl forwards a local port to the Mac over SSH, and the window connects to localhost.** Nothing exposed; one more process per machine that has to stay up.
+
+### D10 [live-store-opening]: what does a page show when the window opens, before the store has answered?
+
+1. **The last values the window saved on disk, marked "as of", replaced as soon as the store answers (recommended).** Every page draws at once, also after a restart while the store is down (D4 needs the last values to be on disk anyway).
+2. **Nothing until the store answers (expected under a second).** No old values ever on screen; a blank page whenever the store is slow or down.
+
 ## Answers
 
-(the owner's words, as they arrive)
+The owner's words, from the Decisions page (relayed by the First Mate, inbox message 0001, and read from the plan's held decisions):
+
+- **D1** (19 Dec 20:17 UTC): "NATS with JetStream on the Mac"
+- **D2** (19 Dec 20:17 UTC): "A copy: the ledgers and plan.json stay the record"
+- **D3** (19 Dec 20:17 UTC): "The window connects to the store itself over WebSocket"
+- **D4** (19 Dec 20:18 UTC): "Draw the last values only, marked 'as of <time>', until the store is back"
+
+D3 and D4 are not the options recommended in round 1; the spec, ADR 0012 and the tickets now follow them. D4's answer was in the plan but not in the inbox message.
+
+### Elected here (obvious under the answers, recorded in the spec)
+
+- The window's writes still go through fleetctl to the ledger (follows D2).
+- The window reads its store password with `fleetctl secret get` when it starts and keeps it in memory only (the Security tab already reads secrets this way).
+- No per-machine view keeper and no page view files (D3 replaced them).
+- No fallback to today's fleet-wide reads while the store is down (D4).
+
+## Notes for the supervisor, round 2 (19 Dec)
+
+- D1 to D4 applied: spec, ADR 0012, glossary (view keeper and page view replaced by live connection), `tickets.json` and the 13 ticket files. The plan's P26 entries were synced with `make-tickets.ts --sync`.
+- P26.SS4.SH1.T2's three work items (TG1 to TG3), made on the first run, were no longer in the plan when the sync ran; nothing else in P26 was missing. They were made again under the same ids. Something between the two runs, most likely a merge with the plan home, dropped them; `fleetctl plan conflicts` did not list them.
+- The three Tasks with no predecessor stay blocked, now on D5 to D10.
 
 ## Notes for the supervisor (19 Dec)
 
