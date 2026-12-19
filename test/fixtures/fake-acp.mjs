@@ -99,6 +99,29 @@ if (args[0] === "gateway") {
     }
   };
 
+  // Running token totals of this process (task P20.SS2.SH1.T3): each answered turn adds 100
+  // input, 20 cache read, 5 cache write and 50 output, sent as a usage_update. A prompt holding
+  // "restart totals" starts them again from zero first, as a program that restarts does.
+  // "no usage" sends none. A resumed session starts a new process, so its totals start at zero.
+  let totals = { input: 0, cachedRead: 0, cachedWrite: 0, output: 0 };
+  const sendUsage = (sid) => {
+    totals = {
+      input: totals.input + 100,
+      cachedRead: totals.cachedRead + 20,
+      cachedWrite: totals.cachedWrite + 5,
+      output: totals.output + 50,
+    };
+    update(sid, {
+      sessionUpdate: "usage_update",
+      used: 1000,
+      size: 200000,
+      inputTokens: totals.input,
+      cachedReadTokens: totals.cachedRead,
+      cachedWriteTokens: totals.cachedWrite,
+      outputTokens: totals.output,
+    });
+  };
+
   const prompt = async (id, p) => {
     const sid = p.sessionId;
     const said = (p.prompt ?? [])
@@ -150,6 +173,9 @@ if (args[0] === "gateway") {
           : `earlier in this session you said: ${earlier.join(" | ")}`
         : `fake answer: ${first.slice(0, 80)}`;
     remember(sid, { type: "assistant", text: answer });
+    if (said.includes("restart totals"))
+      totals = { input: 0, cachedRead: 0, cachedWrite: 0, output: 0 };
+    if (!said.includes("no usage")) sendUsage(sid);
     update(sid, {
       sessionUpdate: "tool_call",
       toolCallId: `tc${id}`,
