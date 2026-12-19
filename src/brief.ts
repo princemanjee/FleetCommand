@@ -12,7 +12,6 @@ import { SILO_DIR } from "./commission.ts";
 import { repoName } from "./fleet-home.ts";
 import type { LedgerOptions } from "./ledger.ts";
 import { joinPath, type Platform, toForwardSlashes } from "./paths.ts";
-import { reaOfferLines } from "./rea-tool.ts";
 import {
   article,
   findItem,
@@ -22,6 +21,7 @@ import {
   type PlanItem,
   requirePlan,
 } from "./plan-store.ts";
+import { reaOfferLines } from "./rea-tool.ts";
 import {
   defaultSitrepFetch,
   insertSitrep,
@@ -118,6 +118,8 @@ export interface BriefInput {
   sitrep?: string;
   /** Skills copied into the Berth (Task + agent card); defaults to `item.skills`. */
   skills?: string[];
+  /** The "How you are built" block, made from the agent template (src/dispatch-template.ts); placed before the Rules. */
+  built?: string[];
 }
 
 /** The item must be a task; otherwise throw naming what it is. */
@@ -275,6 +277,8 @@ export function renderBrief(input: BriefInput): string {
   if (scan !== undefined) lines.push("", ...scanStages(scan, item.program));
   else if (grill) lines.push("", ...grillStages());
   else if (rea) lines.push("", ...reaStages(item.id));
+  if (input.built !== undefined && input.built.length > 0)
+    lines.push("", ...input.built);
   lines.push(
     "",
     "Rules",
