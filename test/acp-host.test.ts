@@ -100,9 +100,7 @@ function wire(opts: Partial<ConstructorParameters<typeof AcpClient>[0]> = {}) {
     ...opts,
   });
   const answer = (result: unknown, i = sent.length - 1) =>
-    client.feed(
-      JSON.stringify({ jsonrpc: "2.0", id: sent[i]?.id, result }),
-    );
+    client.feed(JSON.stringify({ jsonrpc: "2.0", id: sent[i]?.id, result }));
   return { client, sent, answer };
 }
 
@@ -155,7 +153,10 @@ describe("the ACP client", () => {
     const pr = w.client.prompt("s1", "hi\nthere");
     expect(w.sent[2]).toMatchObject({
       method: "session/prompt",
-      params: { sessionId: "s1", prompt: [{ type: "text", text: "hi\nthere" }] },
+      params: {
+        sessionId: "s1",
+        prompt: [{ type: "text", text: "hi\nthere" }],
+      },
     });
     w.client.cancel("s1");
     expect(w.sent[3]).toEqual({
@@ -279,9 +280,11 @@ describe("the text of a turn", () => {
 
   test("cumulative text prints only what is new, and a new message whole", () => {
     const t = new TurnText(true);
-    expect([t.add("he", "m1"), t.add("hell", "m1"), t.add("hello", "m1")]).toEqual(
-      ["he", "ll", "o"],
-    );
+    expect([
+      t.add("he", "m1"),
+      t.add("hell", "m1"),
+      t.add("hello", "m1"),
+    ]).toEqual(["he", "ll", "o"]);
     expect(t.add("second", "m2")).toBe("\nsecond");
     expect(t.add("other")).toBe("\nother");
     expect(new TurnText(true).empty).toBe(true);
@@ -367,6 +370,7 @@ function testIo(env: Record<string, string> = {}) {
     screen: () => screen,
     type: (c: string) => typed?.(c),
     states: () =>
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: OSC 7501 starts with Esc
       [...screen.matchAll(/\x1b\]7501;state=(\w+)/g)].map((m) => m[1]),
   };
 }
@@ -492,7 +496,9 @@ describe("the ACP host and the fake ACP program", () => {
     const plain: ShipClass = {
       ...findShipClass("acp-fake-empty"),
       acp: {
-        ...(findShipClass("acp-fake-empty").acp as NonNullable<ShipClass["acp"]>),
+        ...(findShipClass("acp-fake-empty").acp as NonNullable<
+          ShipClass["acp"]
+        >),
         flavour: {},
       },
     };
@@ -600,7 +606,9 @@ describe("the ACP host and the fake ACP program", () => {
       (l) => errs.push(l),
     );
     expect(code).toBe(2);
-    expect(t.screen()).toContain("acp-host: refused: claude-code is not an ACP class");
+    expect(t.screen()).toContain(
+      "acp-host: refused: claude-code is not an ACP class",
+    );
     expect(t.states()).toEqual(["error"]);
     expect(await runAcpHost([], t.io, (l) => errs.push(l))).toBe(2);
     expect(errs[0]).toBe("--class is required");
@@ -632,7 +640,9 @@ describe("the acp entry on a Ship Class", () => {
   test("an ACP class starts as fleetctl acp-host, a resume adds --session", () => {
     const cls = findShipClass("acp-fake");
     const host = { ...cls, ...acpHostArgv(cls, ["/bin/fleetctl"]) };
-    expect(buildArgv(host, { model: "m", extraArgs: ["--session", "s1"] })).toEqual([
+    expect(
+      buildArgv(host, { model: "m", extraArgs: ["--session", "s1"] }),
+    ).toEqual([
       "/bin/fleetctl",
       "acp-host",
       "--class",
@@ -648,7 +658,11 @@ describe("the acp entry on a Ship Class", () => {
   test("the program's own folder and environment", () => {
     expect(
       programEnv(
-        { launch: ["x"], env: { A: "1" }, home: { env: "X_HOME", dir: "~/.x" } },
+        {
+          launch: ["x"],
+          env: { A: "1" },
+          home: { env: "X_HOME", dir: "~/.x" },
+        },
         { PATH: "p" },
         "/home/me",
       ),
@@ -740,8 +754,9 @@ describe.skipIf(hc === undefined)(
       const id = (sess[0]?.data as { session: string }).session;
       expect(id).toMatch(/^fake-session-/);
       expect(
-        JSON.parse(readFileSync(join(r.berth.path, ...ACP_SESSION_FILE), "utf8"))
-          .session,
+        JSON.parse(
+          readFileSync(join(r.berth.path, ...ACP_SESSION_FILE), "utf8"),
+        ).session,
       ).toBe(id);
 
       // An inbox message: delivered as one session/prompt, then completed.

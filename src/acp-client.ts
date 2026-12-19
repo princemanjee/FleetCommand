@@ -119,7 +119,11 @@ export class AcpClient {
   private next = 0;
   private readonly pending = new Map<
     number,
-    { resolve: (v: unknown) => void; reject: (e: Error) => void; method: string }
+    {
+      resolve: (v: unknown) => void;
+      reject: (e: Error) => void;
+      method: string;
+    }
   >();
   private closed: string | null = null;
 
@@ -185,7 +189,10 @@ export class AcpClient {
     const params = rec(msg.params) ?? {};
     if (msg.id === undefined || msg.id === null) {
       if (method === "session/update")
-        this.o.onUpdate?.(str(params.sessionId) ?? "", parseUpdate(params.update));
+        this.o.onUpdate?.(
+          str(params.sessionId) ?? "",
+          parseUpdate(params.update),
+        );
       return;
     }
     void this.answer(msg.id, method, params);
@@ -231,7 +238,10 @@ export class AcpClient {
     // File system and terminal are off in initialize: nothing else is served.
     this.send({
       id,
-      error: { code: METHOD_NOT_FOUND, message: `${method} is not offered by this client` },
+      error: {
+        code: METHOD_NOT_FOUND,
+        message: `${method} is not offered by this client`,
+      },
     });
   }
 
@@ -239,22 +249,24 @@ export class AcpClient {
   close(why: string): void {
     if (this.closed !== null) return;
     this.closed = why;
-    for (const [, p] of this.pending) p.reject(new AcpError(`${p.method}: ${why}`));
+    for (const [, p] of this.pending)
+      p.reject(new AcpError(`${p.method}: ${why}`));
     this.pending.clear();
   }
 
   /** `initialize` with protocol 1 and no file system or terminal. */
   async initialize(clientVersion: string): Promise<AcpInit> {
-    const r = rec(
-      await this.request("initialize", {
-        protocolVersion: ACP_PROTOCOL_VERSION,
-        clientCapabilities: {
-          fs: { readTextFile: false, writeTextFile: false },
-          terminal: false,
-        },
-        clientInfo: { name: "fleetctl", version: clientVersion },
-      }),
-    ) ?? {};
+    const r =
+      rec(
+        await this.request("initialize", {
+          protocolVersion: ACP_PROTOCOL_VERSION,
+          clientCapabilities: {
+            fs: { readTextFile: false, writeTextFile: false },
+            terminal: false,
+          },
+          clientInfo: { name: "fleetctl", version: clientVersion },
+        }),
+      ) ?? {};
     const caps = rec(r.agentCapabilities) ?? {};
     const info = rec(r.agentInfo);
     return {
