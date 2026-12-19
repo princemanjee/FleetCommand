@@ -197,7 +197,10 @@ export function cleanCopyProblem(dir: string): string | null {
 }
 
 /** Whether `dir` is one of the known clean copies (`~/fc-release-check` on a Mac or Linux machine). */
-export function isKnownCleanCopy(dir: string, home: string = homedir()): boolean {
+export function isKnownCleanCopy(
+  dir: string,
+  home: string = homedir(),
+): boolean {
   return Object.values(CLEAN_COPIES)
     .flat()
     .some((c) => sameFolder(dir, c.replace(/^~(?=[\\/])/, home)));
