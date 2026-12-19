@@ -376,7 +376,7 @@ export async function landSyncRepo(
     if (found.length > 0)
       return stuck(
         "merge",
-        `refused by the merge guard: the change touches ${found.join(", ")}; make that change by hand, or take it out of the repo and run fleetctl reposync run again`,
+        `refused by the merge guard: the change ${found.join(", ")}; make that change by hand, or take it out of the repo and run fleetctl reposync run again`,
       );
     // Guard 2: the repo's own check on the tree that would be main.
     const check = await (deps.check ?? runRepoCheck)(
