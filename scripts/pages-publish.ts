@@ -34,10 +34,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
-import { buildSite, mermaidPath } from "./docs-site.ts";
 import { writePublished } from "../src/docs-publish.ts";
 import { checkSiteLinks } from "./check-links.ts";
+import { buildSite, mermaidPath } from "./docs-site.ts";
 import { checkPagesSite, MANUALS_SITE } from "./pages-site.ts";
+import { writeSavings } from "./savings-estimates.ts";
 
 // The manuals site is ignored by git (bug B25): branches never carry it, and the publish builds it
 // into its copy of HEAD.
@@ -197,6 +198,16 @@ function build(repo: string, dirs: ReturnType<typeof pagesDirs>, ref = "HEAD") {
   rmSync(archive, { force: true });
   if (tar.status !== 0)
     throw new Error(`tar failed: ${(tar.stderr || tar.stdout).trim()}`);
+  // The savings estimates are computed from this machine's recorded data into the copy's _data/, never
+  // into a commit (task P24.SS2.SH1.T7). A failure leaves the file out; the site builds without figures.
+  try {
+    const s = writeSavings(repo, join(dirs.src, "_data", "savings.yml"));
+    log(
+      `wrote _data/savings.yml (${s.figures.length} figures, ${s.ratios.length} calculator ratios) into the copy`,
+    );
+  } catch (e) {
+    log(`no savings estimates this time: ${(e as Error).message}`);
+  }
   // The site check reads the copy, so a file only in this checkout (committed nowhere) never counts.
   const problems = checkPagesSite(dirs.src);
   if (problems.length) {
