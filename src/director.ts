@@ -41,7 +41,6 @@ import { appendEvent } from "./ledger.ts";
 import { ROUTE_LABEL } from "./local-route.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { type PlanItem, readPlan } from "./plan-store.ts";
-import { toPortable } from "./portable-path.ts";
 import { selfCommand } from "./self-command.ts";
 import {
   SUPERVISOR_SKIPPED_KIND,
@@ -613,11 +612,20 @@ export async function checkLoginsHere(
   return out;
 }
 
+/** Why a machine's login check gave no result; `olderBuild` when its fleetctl lacks the command. */
+export interface LoginCheckError {
+  error: string;
+  olderBuild?: true;
+}
+
+export const OLDER_BUILD_REASON =
+  "runs an older fleetctl without 'director login-check'; update fleetctl there";
+
 /** The real checks of another machine, run there by its own fleetctl. */
 export async function checkLoginsOn(
   core: string,
   run: RunProgram = runProgram,
-): Promise<Record<string, LoginResult> | { error: string }> {
+): Promise<Record<string, LoginResult> | LoginCheckError> {
   const r = await run(
     [...selfCommand(), "--fleet", core, "director", "login-check", "--json"],
     240_000,
@@ -629,9 +637,54 @@ export async function checkLoginsOn(
   } catch {
     // fall through
   }
+  // A fleetctl that does not know the command answers with its usage and exit code 1
+  // (one without `director` at all, or one whose `director` has no `login-check`).
+  if (r.code === 1 && /usage:|unknown command/i.test(r.out))
+    return { error: OLDER_BUILD_REASON, olderBuild: true };
   return {
     error: `fleetctl --fleet ${core} director login-check ended with ${r.code ?? "a time-out"}: ${lastLine(r.out)}`,
   };
+}
+
+/**
+ * The folder another machine registered for a project, read there: `fleetctl --fleet <core>
+ * spacedock ls --json`. Never guessed from this machine's path: the ROG keeps FleetCommand at
+ * C:\Code\GitHub\FleetCommand, not ~/FleetCommand (task P10.SS1.SH1.T169).
+ */
+export async function spacedockRootOn(
+  core: string,
+  spacedock: string,
+  run: RunProgram = runProgram,
+): Promise<{ root: string } | { error: string }> {
+  const r = await run(
+    [...selfCommand(), "--fleet", core, "spacedock", "ls", "--json"],
+    60_000,
+  );
+  let list: unknown;
+  const from = r.out.indexOf("[");
+  const to = r.out.lastIndexOf("]");
+  try {
+    list = from >= 0 && to > from ? JSON.parse(r.out.slice(from, to + 1)) : [];
+  } catch {
+    list = undefined;
+  }
+  if (r.code !== 0 || !Array.isArray(list))
+    return {
+      error: `could not read ${core}'s projects: fleetctl --fleet ${core} spacedock ls ended with ${r.code ?? "a time-out"}${lastLine(r.out) === "" ? "" : `: ${lastLine(r.out)}`}`,
+    };
+  const want = spacedock.toLowerCase();
+  const hit = (list as { name?: unknown; path?: unknown; exists?: unknown }[])
+    .filter((e) => e && typeof e === "object")
+    .find((e) => String(e.name ?? "").toLowerCase() === want);
+  if (hit === undefined || typeof hit.path !== "string" || hit.path === "")
+    return {
+      error: `${core} has no project named ${spacedock} registered (fleetctl --fleet ${core} spacedock ls)`,
+    };
+  if (hit.exists === false)
+    return {
+      error: `${core} has ${spacedock} registered at ${hit.path}, but that folder is missing there`,
+    };
+  return { root: hit.path };
 }
 
 /** Free memory on this machine in GB. On macOS free + inactive + speculative pages (vm_stat). */
@@ -678,6 +731,8 @@ export interface DirectorRuntime {
   loginCheckedAt: Map<string, number>;
   /** Login checks under way, by machine. */
   loginRunning: Set<string>;
+  /** Machine -> a plain reason its login check cannot run there (an older fleetctl). */
+  loginTrouble: Map<string, string>;
 }
 
 export function createDirectorRuntime(): DirectorRuntime {
@@ -686,6 +741,7 @@ export function createDirectorRuntime(): DirectorRuntime {
     skipNoted: new Map(),
     loginCheckedAt: new Map(),
     loginRunning: new Set(),
+    loginTrouble: new Map(),
   };
 }
 
@@ -693,6 +749,8 @@ export interface StartRequest {
   start: Start;
   /** herdr-core's name for the machine; undefined when it is this one. */
   core?: string;
+  /** The project's folder on that machine, as it registered it; set for a start on another machine. */
+  root?: string;
 }
 
 export interface DirectorDeps {
@@ -710,7 +768,12 @@ export interface DirectorDeps {
   checkHere?: () => Promise<Record<string, LoginResult>>;
   checkOn?: (
     core: string,
-  ) => Promise<Record<string, LoginResult> | { error: string }>;
+  ) => Promise<Record<string, LoginResult> | LoginCheckError>;
+  /** The folder another machine registered for a project; default `spacedockRootOn`. */
+  rootOn?: (
+    core: string,
+    spacedock: string,
+  ) => Promise<{ root: string } | { error: string }>;
   /** Free memory here, GB. */
   freeGb?: () => Promise<number | undefined>;
   /** Free memory on another machine, GB, read there by its own fleetctl; undefined when it did not answer. */
@@ -782,13 +845,17 @@ async function note(
   }
 }
 
-/** Default start: `fleetctl [--fleet <machine>] dispatch <task> --root <dir> --class <c> [--model <m>]`. */
-export function dispatchArgv(req: StartRequest, fleetHome: string): string[] {
+/**
+ * Default start: `fleetctl [--fleet <machine>] dispatch <task> --root <dir> --class <c> [--model <m>]`.
+ * On another machine `<dir>` is the folder that machine registered (`req.root`), never one guessed here.
+ */
+export function dispatchArgv(req: StartRequest, _fleetHome: string): string[] {
   const { start } = req;
-  const root =
-    req.core === undefined
-      ? start.task.root
-      : toPortable(start.task.root, { fleetHome });
+  if (req.core !== undefined && (req.root === undefined || req.root === ""))
+    throw new Error(
+      `a start on ${req.core} needs the folder ${req.core} registered for ${start.task.spacedock}`,
+    );
+  const root = req.core === undefined ? start.task.root : (req.root as string);
   return [
     ...selfCommand(),
     ...(req.core === undefined ? [] : ["--fleet", req.core]),
@@ -832,9 +899,13 @@ async function refreshLogins(
               coreName(m.def),
             );
         if ("error" in r) {
+          if ((r as LoginCheckError).olderBuild === true)
+            rt.loginTrouble.set(name, r.error as string);
+          else rt.loginTrouble.delete(name);
           deps.log?.(`director: login check of ${name} failed: ${r.error}`);
           return;
         }
+        rt.loginTrouble.delete(name);
         const book = readLoginBook(fleetHome);
         book.machines[name] = { ...book.machines[name], ...r };
         writeLoginBook(fleetHome, book);
@@ -891,7 +962,8 @@ export async function runDirectorPass(
   // which has no login check, would jump ahead of the cloud routes in the watcher's first minute.
   for (const m of machines)
     if (m.unavailable === undefined && book.machines[m.def.name] === undefined)
-      m.unavailable = "waits for its first login check";
+      m.unavailable =
+        rt.loginTrouble.get(m.def.name) ?? "waits for its first login check";
   const login = (machine: string, cls: string): LoginResult | undefined => {
     const r = book.machines[machine]?.[cls];
     if (r !== undefined) return r;
@@ -975,15 +1047,38 @@ export async function runDirectorPass(
               `dispatch ended with ${r.code ?? "a time-out"}`,
           } as const);
     });
+  // Each machine's own folder for each project, asked once per pass.
+  const roots = new Map<
+    string,
+    Promise<{ root: string } | { error: string }>
+  >();
+  const rootOn = (core: string, spacedock: string) => {
+    const key = `${core.toLowerCase()}#${spacedock}`;
+    let p = roots.get(key);
+    if (p === undefined) {
+      p = (deps.rootOn ?? ((c: string, d: string) => spacedockRootOn(c, d)))(
+        core,
+        spacedock,
+      );
+      roots.set(key, p);
+    }
+    return p;
+  };
   for (const s of starts) {
     const m = def.machines.find(
       (x) => x.name === s.machine,
     ) as DirectorMachineDef;
     const isSelf = isSelfMachine(m, self);
-    const r = await startTask({
-      start: s,
-      ...(isSelf ? {} : { core: coreName(m) }),
-    });
+    let r: { ok: true } | { ok: false; error: string };
+    if (isSelf) r = await startTask({ start: s });
+    else {
+      const core = coreName(m);
+      const where = await rootOn(core, s.task.spacedock);
+      r =
+        "error" in where
+          ? { ok: false, error: where.error }
+          : await startTask({ start: s, core, root: where.root });
+    }
     if (r.ok) {
       result.started.push(s);
       rt.skipNoted.delete(taskKey(s.task));
