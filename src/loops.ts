@@ -37,6 +37,8 @@ import { REPORT_KIND } from "./report.ts";
 export const LOOP_RUN_KIND = "loop.run";
 export const LOOP_HELD_KIND = "loop.held";
 export const LOOP_FAILED_KIND = "loop.failed";
+/** `WORKFLOW_CALL_KIND` of src/workflow-run.ts, named here so the watcher does not load the sandbox. */
+const WORKFLOW_CALL_KIND = "workflow.call";
 /** The words a loop Task's `done` report starts with when it found nothing for the owner. */
 export const QUIET_PREFIX = "quiet:";
 const QUIET_ACCEPTANCE =
@@ -67,8 +69,11 @@ export function loopBlock(d: LoopDef): string {
     "[[loops]]",
     `id = ${tomlString(d.id)}`,
     `schedule = ${tomlString(d.schedule)}`,
-    `task = ${tomlString(d.task)}`,
   ];
+  if (d.workflow === undefined || d.task !== "")
+    lines.push(`task = ${tomlString(d.task)}`);
+  if (d.workflow !== undefined)
+    lines.push(`workflow = ${tomlString(d.workflow)}`);
   if (d.ship_class !== undefined)
     lines.push(`ship_class = ${tomlString(d.ship_class)}`);
   if (d.model !== undefined) lines.push(`model = ${tomlString(d.model)}`);
@@ -194,7 +199,19 @@ export interface LoopPassDeps {
   spent: (tasks: string[], sinceIso: string) => Promise<number>;
   /** Starts the Task's worker; default runs `fleetctl dispatch`. A throw is a failed run. */
   dispatch: (root: string, task: string, d: LoopDef) => Promise<void>;
+  /** Starts a run of the loop's workflow under the id `runId`; default runs `fleetctl workflow run`. */
+  startWorkflow?: (root: string, runId: string, d: LoopDef) => Promise<void>;
   log?: (line: string) => void;
+}
+
+/** The id of a workflow loop's run: `wf-<loop>-<time>`, in the run id alphabet. */
+export function workflowRunId(loop: string, now: number): string {
+  const t = new Date(now).toISOString().replace(/[-:]/g, "");
+  const name = loop
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, "-")
+    .slice(0, 40);
+  return `wf-${name}-${t.slice(0, 8)}-${t.slice(9, 13)}`;
 }
 
 export interface LoopPassResult {
@@ -244,10 +261,27 @@ export async function loopPass(
         continue;
       if (d.budget_usd !== undefined) {
         const since = new Date(now - BUDGET_WINDOW_MS).toISOString();
-        const tasks = mine
-          .filter((r) => r.kind === LOOP_RUN_KIND && atOf(r) >= since)
-          .map((r) => String(r.data?.task ?? ""))
-          .filter((t) => t !== "");
+        const recent = mine.filter(
+          (r) => r.kind === LOOP_RUN_KIND && atOf(r) >= since,
+        );
+        // A run of a workflow loop spent what its calls' Tasks spent.
+        const runs = new Set(
+          recent.flatMap((r) =>
+            typeof r.data?.workflow_run === "string"
+              ? [r.data.workflow_run]
+              : [],
+          ),
+        );
+        const tasks = [
+          ...recent.map((r) => String(r.data?.task ?? "")),
+          ...records
+            .filter(
+              (r) =>
+                r.kind === WORKFLOW_CALL_KIND &&
+                runs.has(String(r.data?.run ?? "")),
+            )
+            .map((r) => String(r.data?.task ?? "")),
+        ].filter((t, i, all) => t !== "" && all.indexOf(t) === i);
         const spent = tasks.length === 0 ? 0 : await deps.spent(tasks, since);
         if (spent >= d.budget_usd) {
           const heldAlready = mine.at(-1)?.kind === LOOP_HELD_KIND;
@@ -273,6 +307,53 @@ export async function loopPass(
           res.held.push(d.id);
           continue;
         }
+      }
+      if (d.workflow !== undefined) {
+        // A loop that names a workflow: each run is a workflow run, whose calls are the Tasks.
+        const runId = workflowRunId(d.id, now);
+        try {
+          if (deps.startWorkflow === undefined)
+            throw new Error("this watcher cannot start workflows");
+          await deps.startWorkflow(root, runId, d);
+        } catch (e) {
+          await appendEvent(
+            root,
+            {
+              kind: LOOP_FAILED_KIND,
+              actor: "watcher",
+              data: {
+                loop: d.id,
+                at: new Date(now).toISOString(),
+                workflow_run: runId,
+                error: (e as Error).message,
+              },
+            },
+            deps.ledger,
+          );
+          deps.log?.(
+            `loop ${d.id}: workflow start failed: ${(e as Error).message}`,
+          );
+          res.failed.push(d.id);
+          continue;
+        }
+        await appendEvent(
+          root,
+          {
+            kind: LOOP_RUN_KIND,
+            actor: "watcher",
+            data: {
+              loop: d.id,
+              at: new Date(now).toISOString(),
+              workflow: d.workflow,
+              workflow_run: runId,
+              schedule: d.schedule,
+            },
+          },
+          deps.ledger,
+        );
+        deps.log?.(`loop ${d.id}: workflow run ${runId}`);
+        res.ran.push(d.id);
+        continue;
       }
       const item = await addItem(
         root,
@@ -408,6 +489,33 @@ export function realLoopDeps(log?: (line: string) => void): LoopPassDeps {
         windowsHide: true,
       });
       child.on("error", (e) => log?.(`loop dispatch ${task}: ${e.message}`));
+      child.unref();
+    },
+    startWorkflow: async (root, runId, d) => {
+      const { spawn } = await import("node:child_process");
+      const { selfCommand } = await import("./self-command.ts");
+      const [cmd, ...pre] = selfCommand() as [string, ...string[]];
+      const argv = [
+        ...pre,
+        "workflow",
+        "run",
+        d.workflow as string,
+        "--root",
+        root,
+        "--id",
+        runId,
+        "--loop",
+        d.id,
+      ];
+      if (d.budget_usd !== undefined)
+        argv.push("--budget", String(d.budget_usd));
+      const child = spawn(cmd, argv, {
+        cwd: root,
+        detached: true,
+        stdio: "ignore",
+        windowsHide: true,
+      });
+      child.on("error", (e) => log?.(`loop workflow ${runId}: ${e.message}`));
       child.unref();
     },
   };
