@@ -596,10 +596,16 @@ export class Chat {
     notify();
     cx.spawn(async (cx) => {
       // Where the conversation is kept, named in the screen line, so the First Mate's Stop hook writes its answer
-      // there itself (task P10.SS1.SH1.T164); the answer read back from the terminal is only the fallback.
-      const slug = await this.firstMateSlug().catch(() => null);
-      const context = withChatKept(f.context, chatKeptTag(slug, f.machine));
-      const { err, queued } = await sendToFirstMate(f, firstMateMessage(context, text));
+      // there itself (task P10.SS1.SH1.T164); the answer read back from the terminal is only the fallback. Finding
+      // where never stops the line going out: without it the line goes as before. With a project open it is known at
+      // once (P1.SS2.SH1.T19: the line is typed at once); with none, the copy found last time, or at the first send
+      // a lookup of at most 1.5 s.
+      let slug = typeof this.firstMateSlugNow === "function" ? this.firstMateSlugNow() : null;
+      if (!slug && typeof this.firstMateSlug === "function")
+        slug = await Promise.race([this.firstMateSlug().catch(() => null), new Promise((r) => setTimeout(() => r(null), 1500))]);
+      const shown = f.context;
+      f.context = withChatKept(shown, chatKeptTag(slug, f.machine));
+      const { err, queued } = await sendToFirstMate(f, firstMateMessage(f.context, text));
       line.wait = null;
       if (err) {
         line.failed = err;
@@ -608,11 +614,11 @@ export class Chat {
       } else {
         line.delivered = new Date().toISOString();
         line.queued = queued;
-        toast(`Sent to ${f.label}`, f.context, "success");
+        toast(`Sent to ${f.label}`, shown, "success");
         const kept = this.keepFirstMateLine(cx, line, "ty", FIRST_MATE, text, { slug });
         // Its answer comes back here too, read from its terminal when its turn is over (P1.SS2.SH1.T6). It goes in
         // the thread of the line, written only when the First Mate's Stop hook has not written it already (T164).
-        watchFirstMateReply(cx, f, context, (answer, cx) => {
+        watchFirstMateReply(cx, f, f.context, (answer, cx) => {
           line.queued = false; // it answered, so the line has been read
           const said = logLocalChat(key, { from: f.name, to: "ty", text: answer, fm: true });
           this.keepFirstMateLine(cx, said, FIRST_MATE, "admiral", answer, { slug, after: kept, once: true });
@@ -633,7 +639,14 @@ export class Chat {
     const sds = (await listProjects().catch(() => [])).filter((sd) => !sd.loose && sd.path && String(sd.name).toLowerCase() === "fleetcommand");
     const fc = sds.find((sd) => isLocalFleet(sd.fleet)) ?? sds[0];
     if (!fc) return null;
-    return (await conversationOf(fc.slug).catch(() => null))?.send?.slug ?? fc.slug;
+    this.fmSlugSeen = (await conversationOf(fc.slug).catch(() => null))?.send?.slug ?? fc.slug;
+    return this.fmSlugSeen;
+  }
+  // The same without waiting (task P10.SS1.SH1.T164): the open project's copy, else FleetCommand's as found last time.
+  firstMateSlugNow() {
+    const p = this.project;
+    if (p && !p.loose) return this.destSlug(FIRST_MATE);
+    return this.fmSlugSeen ?? null;
   }
   // Writes a First Mate conversation line to the ledger, so a restart or another machine still shows it. The line
   // stays on screen from the window's copy until the ledger read holds its ids; a line that could not be written
