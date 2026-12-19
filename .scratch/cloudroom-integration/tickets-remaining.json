@@ -1,0 +1,891 @@
+{
+  "spec": ".scratch/cloudroom-integration/spec-remaining.md",
+  "issues": "issues-remaining",
+  "ids": "plan-ids-remaining.json",
+  "epics": [
+    {
+      "key": "E20",
+      "title": "More agent programs, their token counts, status and skills",
+      "priority": "high",
+      "desc": "Cloudroom part 2 (owner, 19 Dec 01:19): review #6 ACP programs, #10 token counts from the agent's own usage, #25 reported status in herdr's panes, #31 built-in skills. Spec: .scratch/cloudroom-integration/spec-remaining.md.",
+      "features": [
+        {
+          "key": "E20.F1",
+          "title": "ACP host and seven more agent programs",
+          "review": "#6",
+          "priority": "high",
+          "desc": "One shared ACP host in a herdr terminal (ADR 0008) and Ship Class entries for Hermes, Droid, Kimi, Devin, OpenClaw, Agent Zero and Cursor (D1).",
+          "sprints": [
+            {
+              "title": "ACP host and seven more agent programs",
+              "tasks": [
+                {
+                  "key": "T1",
+                  "slug": "acp-host",
+                  "title": "ACP host: drive an ACP agent program from a herdr terminal",
+                  "machine": "mac",
+                  "after": [],
+                  "what": "fleetctl acp-host runs an ACP program on stdio inside a herdr terminal: initialize (protocol 1, fs and terminal off, loadSession required), session/new with the Berth as cwd or session/load with the recorded id, session/prompt for each typed line or inbox delivery, session/cancel on interrupt. It prints turns as text and reports OSC 7501 idle and working. ShipClass gains an optional acp entry (launch, env, home, flavour). It records ship.session with the ACP session id. Tested with a fake ACP program in every flavour (normal, empty turn, cumulative text, gateway).",
+                  "accept": [
+                    "Dispatching a Task to a test Ship Class backed by the fake ACP program shows the brief's answer as text in the terminal and the terminal reports idle afterwards",
+                    "An inbox message to that Commander is delivered as one session/prompt and gets inbox receipts",
+                    "An interrupt sends session/cancel and the terminal goes idle",
+                    "ship.session holds the ACP session id; a program without loadSession is refused at start with a plain reason"
+                  ],
+                  "tryIt": [
+                    "On the Mac: bun test test/acp-host.test.ts and see every flavour pass",
+                    "fleetctl dispatch <test task> --class acp-fake in a throwaway fleet home, then fleetctl agent ls: the agent shows idle after its first turn",
+                    "fleetctl inbox send <task> \"say hello\" and see the reply in the terminal and an inbox.completed record in fleetctl events"
+                  ],
+                  "migration": [
+                    "Moves: nothing; existing SHIP_CLASSES entries and fields are untouched.",
+                    "Kept: ship.session keeps its shape { task, class, session, berth, sector, model }; for an ACP class session is the ACP session id.",
+                    "Retired: nothing. Old records: none to convert."
+                  ],
+                  "items": [
+                    { "title": "ACP client: JSON-RPC over stdio, initialize, session/new, session/load, session/prompt, session/cancel, updates; pure message handling with tests", "machine": "mac", "cls": "claude-code", "model": "opus" },
+                    { "title": "acp-host command: render turns as text, typed lines and inbox as prompts, OSC 7501 states, ship.session record", "machine": "mac", "cls": "claude-code", "model": "opus" },
+                    { "title": "Fake ACP program fixture with flavours (normal, empty turn, cumulative text, gateway) and the host's tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Docs: development guide section on the ACP host and the acp entry", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                  ]
+                },
+                {
+                  "key": "T2",
+                  "slug": "acp-resume",
+                  "title": "Resume, sleep and teleport for ACP programs through session/load",
+                  "machine": "mac",
+                  "after": ["T1"],
+                  "what": "ACP classes get a resume entry that reopens the recorded session with session/load; the recovery preflight learns each flavour's session store (ready, empty, missing, unavailable); sleep and teleport accept ACP classes whose preflight is ready. Teleport copies the program's session store where it is a file, and refuses where the program keeps sessions on a server (OpenClaw gateway, Agent Zero).",
+                  "accept": [
+                    "fleetctl resume <task> on a fake-ACP Commander reopens the same session id (session/load, not session/new)",
+                    "The preflight reports ready, empty or missing for the fake program's store",
+                    "Sleep closes an idle fake-ACP Commander and the next inbox message resumes it into the same session",
+                    "Teleport of a server-held flavour is refused before anything moves, with the reason"
+                  ],
+                  "tryIt": [
+                    "In a throwaway fleet home on the Mac: dispatch to acp-fake, kill its terminal, run fleetctl resume <task> and see the old conversation continue",
+                    "fleetctl recover shows the Task as ready before resuming"
+                  ],
+                  "migration": [
+                    "Moves: nothing. Kept: fleetctl resume, recover --resume, sleep and teleport and their ledger kinds (ship.resume, ship.sleep, ship.wake, ship.teleport) unchanged.",
+                    "Retired: nothing. Old records: none; ACP Tasks start recording ship.session when T1 lands."
+                  ],
+                  "items": [
+                    { "title": "resume entry for ACP classes and preflight per flavour store, with tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Sleep and teleport accept ACP classes; teleport refusal for server-held sessions; tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Proof on the Mac with the fake program: kill, resume, sleep, wake; record the output", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                  ]
+                },
+                {
+                  "key": "T3",
+                  "slug": "acp-program-entries",
+                  "title": "Ship Class entries for Hermes, Droid, Kimi, Devin, OpenClaw, Agent Zero and Cursor",
+                  "machine": "mac",
+                  "after": ["T1"],
+                  "what": "Seven data entries with an acp entry each: launch command, environment, home folder and quirks (Kimi and OpenClaw empty turn, Agent Zero cumulative text, OpenClaw gateway, Cursor through a small driver that runs cursor-agent -p per prompt behind the ACP subset). Each gets versionFlags for doctor and a sign-in hint. Droid's key comes from the secret store, never a brief. Every command and flag is checked against the program's current version first. A program not installed or not signed in is refused at dispatch with a plain reason (D1: nothing bought).",
+                  "accept": [
+                    "fleetctl dispatch --class <each of the seven> on a machine without the program is refused with 'not installed' and how to install it",
+                    "Each entry starts against the fake ACP program set to its flavour and passes the host's tests",
+                    "fleetctl doctor --fleet all lists each installed ACP program's version, and a missing one as not installed, not as drift",
+                    "The names Cloudroom and room-cli appear nowhere in the entries"
+                  ],
+                  "tryIt": [
+                    "fleetctl dispatch <test task> --class hermes on the PC (not installed) and read the refusal",
+                    "fleetctl doctor --fleet all and find the seven programs in the version table"
+                  ],
+                  "migration": [
+                    "Moves: nothing. Kept: the existing seven Ship Classes and doctor's version table; new rows only.",
+                    "Retired: nothing. Old records: none."
+                  ],
+                  "items": [
+                    { "title": "Check each program's current ACP command, flags, environment and session store from its own docs; write the findings into the ticket", "machine": "mac", "cls": "antigravity", "model": "neon" },
+                    { "title": "Hermes, Droid, Kimi and Devin entries with versionFlags, sign-in hints and tests against the fake program", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "OpenClaw (gateway), Agent Zero (server host) and Cursor (driver around cursor-agent -p) entries with tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Dispatch refusal for a program not installed or not signed in; doctor rows; docs", "machine": "pc", "cls": "claude-code", "model": "haiku" }
+                  ]
+                },
+                {
+                  "key": "T4",
+                  "slug": "acp-proofs",
+                  "title": "Real-program proofs for the ACP programs the owner installs",
+                  "machine": "mac",
+                  "after": ["T2", "T3"],
+                  "what": "For each program the owner chose and installed (D1), a real dispatch, an inbox message, an interrupt, a resume and a sleep and wake on the Mac first, then the PC and ROG where it runs. Results recorded as acceptance evidence. Nothing is bought.",
+                  "accept": [
+                    "Each installed program completes a brief, takes an inbox message, resumes after its terminal is killed, and sleeps and wakes",
+                    "A proof note per program records the commands and output",
+                    "Programs not installed are listed as waiting on the owner, not failed"
+                  ],
+                  "tryIt": [
+                    "fleetctl dispatch <task> --class <program> on the Mac and watch it answer in FleetView",
+                    "Kill its terminal and run fleetctl resume <task>: the conversation continues"
+                  ],
+                  "migration": [
+                    "Moves: nothing. Kept: everything. Retired: nothing. Old records: none."
+                  ],
+                  "items": [
+                    { "title": "Mac proofs for each installed ACP program; proof notes", "machine": "mac", "cls": "claude-code", "model": "sonnet", "blocked": "Waits on decision P10.SS1.SH1.T156.D1 and the owner installing and signing in to each chosen program" },
+                    { "title": "PC and ROG proofs where each program runs; proof notes", "machine": "pc", "cls": "claude-code", "model": "haiku", "blocked": "Waits on decision P10.SS1.SH1.T156.D1 and the owner installing and signing in to each chosen program" }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "E20.F2",
+          "title": "Token counts from the agent program's own usage",
+          "review": "#10",
+          "priority": "high",
+          "desc": "Per-turn token deltas from each program's own usage with a counter-reset guard (ADR 0009); OmniRoute stays the source of dollars; past sessions backfilled.",
+          "sprints": [
+            {
+              "title": "Token counts from the agent program's own usage",
+              "tasks": [
+                {
+                  "key": "T5",
+                  "slug": "token-count",
+                  "title": "Token counter with a counter-reset guard, and usage.tokens records",
+                  "machine": "mac",
+                  "after": [],
+                  "what": "A pure function turns cumulative readings into deltas { input, cached, cacheWrite, output }: input excludes cache reads (Codex input minus cached); if output falls below the last reading the delta is zero and the base moves; after resume, teleport or fork the first reading only sets the base. The watcher appends usage.tokens { task, session, class, model, turn, input, cached, cacheWrite, output, source } per turn with a non-zero delta, from the Claude and Codex transcript readers, Pi, and Gemini and Antigravity files where per-turn readings exist. fleetctl usage backfill writes records for every past ship.session from its transcript, marked source backfill, skipping sessions that already have records.",
+                  "accept": [
+                    "A reading feed with a reset in the middle never yields a negative or doubled count",
+                    "A resumed session's first reading adds nothing",
+                    "fleetctl usage backfill run twice in a row writes records only the first time",
+                    "For each backfilled Task the new total matches what fleetctl plan detail showed before, or the difference is listed"
+                  ],
+                  "tryIt": [
+                    "bun test test/token-count.test.ts",
+                    "On a copy of a real fleet home (never the live one): fleetctl usage backfill, then again, and see the second run write nothing",
+                    "fleetctl events --kind usage.tokens --task <id> shows one record per turn"
+                  ],
+                  "migration": [
+                    "Moves: the per-Task token numbers become ledger records; session-logs.ts readers become one source of readings.",
+                    "Kept: fleetctl usage and its flags and JSON fields; usage-cache.json byte offsets; OmniRoute spend and shields as the source of dollars.",
+                    "Retired: the Codex reader's skip-when-total-unchanged rule, replaced by the reset guard.",
+                    "Old records: fleetctl usage backfill carries every past ship.session over, marked backfill, rerunnable; sessions started outside FleetCommand stay counted by the transcript reader as today. Nothing deleted."
+                  ],
+                  "items": [
+                    { "title": "Pure delta function with the reset guard and restored-history flag, table tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Watcher pass writing usage.tokens from each reader; resume, teleport and fork set the restored flag", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "fleetctl usage backfill (rerunnable) and its before-and-after check against plan detail", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Run the backfill on a copy of a real fleet home and record the before-and-after numbers", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                  ]
+                },
+                {
+                  "key": "T6",
+                  "slug": "token-views",
+                  "title": "Spend page, dashboard and plan detail read the native token counts",
+                  "machine": "mac",
+                  "after": ["T5"],
+                  "what": "Plan detail's token fields read usage.tokens first (detail_sources ledger:usage.tokens), transcripts only when a Task has none. The Spend page's Claude and Codex log usage block becomes Tokens by Task for every program, beside OmniRoute dollars, with a flag where they disagree by more than token_drift_percent (default 10). The dashboard's per-day tokens panel is fed by the records. fleetctl usage --task <id>. HISTORY_CACHE_VERSION rises so the 7-day cache rebuilds.",
+                  "accept": [
+                    "fleetctl plan detail <id> shows tokens with source ledger:usage.tokens for a Task with records",
+                    "The Spend page shows Tokens by Task for Claude, Codex, Pi and ACP Tasks, and flags a seeded disagreement",
+                    "fleetctl usage --task <id> --json totals match the records"
+                  ],
+                  "tryIt": [
+                    "Open FleetView's Spend page and find Tokens by Task beside the dollars",
+                    "fleetctl plan detail <a done task> and read the tokens line and its source"
+                  ],
+                  "migration": [
+                    "Moves: plan detail token fields and the Spend page's log usage numbers onto usage.tokens.",
+                    "Kept: OmniRoute spend panels, Shields ring, dimensions; the dashboard tokens panel (new feed); planmodel 'Tokens spent' text.",
+                    "Retired: the separate Claude and Codex log usage block (its numbers live on in Tokens by Task).",
+                    "Old records: shown from the backfilled records; the spend-history cache rebuilds on its version bump."
+                  ],
+                  "items": [
+                    { "title": "item-detail and fleetctl usage --task read usage.tokens first; tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Spend page Tokens by Task with drift flag; dashboard panel feed; cache version bump", "machine": "mac", "cls": "antigravity", "model": "neon" },
+                    { "title": "Proof: FleetView Spend page and plan detail on the Mac; screenshots in the proof note", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                  ]
+                },
+                {
+                  "key": "T7",
+                  "slug": "acp-token-counts",
+                  "title": "Token counts for ACP programs from their usage updates",
+                  "machine": "mac",
+                  "after": ["T2", "T5"],
+                  "what": "The ACP host feeds each usage update to the counter, with the flavour's quirks (totals that restart with the process count as resets).",
+                  "accept": [
+                    "A fake-ACP Commander's turns produce usage.tokens records",
+                    "A fake program restarting its totals mid-session is counted without a negative or a double"
+                  ],
+                  "tryIt": [
+                    "Dispatch to acp-fake in a throwaway fleet home, send two messages, then fleetctl usage --task <id>"
+                  ],
+                  "migration": [
+                    "Moves: nothing. Kept: everything. Retired: nothing. Old records: none; ACP Tasks are new."
+                  ],
+                  "items": [
+                    { "title": "Usage updates from the ACP host into the counter, with tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "E20.F3",
+          "title": "Reported status in herdr's panes and agent ls",
+          "review": "#25",
+          "priority": "high",
+          "desc": "What an agent last reported shown in herdr's pane list and fleetctl agent ls, beside OSC 7501.",
+          "sprints": [
+            {
+              "title": "Reported status in herdr's panes and agent ls",
+              "tasks": [
+                {
+                  "key": "T8",
+                  "slug": "pane-report",
+                  "title": "fleetctl report tells herdr's pane, and agent ls shows a REPORT column",
+                  "machine": "mac",
+                  "after": [],
+                  "what": "fleetctl report (and the ACP host) call herdr's pane report-agent command when the installed herdr has it: working to working; needs-decision, blocked and paused to blocked; done and failed to idle; the line as the message. Teardown releases the pane. Without the command nothing is sent and nothing fails. fleetctl agent ls gains a REPORT column (last ship.report state and age) beside STATE (OSC 7501).",
+                  "accept": [
+                    "With a herdr that has the command, a blocked report shows blocked in herdr's pane list",
+                    "With a herdr without it, fleetctl report works as before and prints no error",
+                    "fleetctl agent ls shows REPORT beside STATE for running agents, read from existing ship.report records"
+                  ],
+                  "tryIt": [
+                    "fleetctl report blocked \"test\" --key t from a test Berth, then look at herdr's pane list and fleetctl agent ls"
+                  ],
+                  "migration": [
+                    "Moves: nothing; the reported state is a second signal.",
+                    "Kept: OSC 7501 as the source of STATE, AgentTerminal.state and the stale check; ship.report records unchanged.",
+                    "Retired: nothing. Old records: REPORT is read from the latest ship.report already in the ledger, so running agents show it at once."
+                  ],
+                  "items": [
+                    { "title": "Check herdr's current pane report-agent and release-agent commands and flags; write them into the ticket", "machine": "mac", "cls": "claude-code", "model": "haiku" },
+                    { "title": "report.ts and the ACP host call it with the state mapping, de-duplicated, 2 s timeout; release on teardown; tests with a fake herdr", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "agent ls REPORT column from the ledger; tests", "machine": "pc", "cls": "claude-code", "model": "haiku" }
+                  ]
+                },
+                {
+                  "key": "T9",
+                  "slug": "pane-report-views",
+                  "title": "FleetView shows the reported status and its line",
+                  "machine": "mac",
+                  "after": ["T8"],
+                  "what": "The dashboard and agents view show the reported state and line beside the terminal state; a blocked or waiting report ranks with the needs the dashboard already shows.",
+                  "accept": [
+                    "A Commander that reported blocked shows the report and its line on the agents view",
+                    "Proof screenshots on the Mac"
+                  ],
+                  "tryIt": [
+                    "Report blocked from a test Berth and see it on FleetView's agents view within a few seconds"
+                  ],
+                  "migration": [
+                    "Moves: nothing. Kept: the dashboard's needs ranking and agents view fields; a report field is added. Retired: nothing. Old records: read from the ledger."
+                  ],
+                  "items": [
+                    { "title": "Agents view and dashboard show the reported state and line", "machine": "mac", "cls": "antigravity", "model": "neon" },
+                    { "title": "Proof on the Mac; screenshots in the proof note", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "E20.F4",
+          "title": "Built-in skills",
+          "review": "#31",
+          "priority": "high",
+          "desc": "The cloudroom skills the owner chooses (D7), rewritten for FleetCommand, shipped in skills/ and copied into Berths when named.",
+          "sprints": [
+            {
+              "title": "Built-in skills",
+              "tasks": [
+                {
+                  "key": "T10",
+                  "slug": "builtin-skills",
+                  "title": "Write the chosen built-in skills and ship them with fleetctl",
+                  "machine": "mac",
+                  "after": [],
+                  "what": "The skills chosen in D7 written fresh for FleetCommand under skills/<name>/SKILL.md (recommended: decisions, adr-verbatim, risky-changes, create-loop for fleetctl loop, setup-help, file-tree, self-archive as report done plus sleep). No cloudroom names. skillsLibraryDirs searches the built-in folder last, so the owner's library wins. fleetctl install copies them with the binary. fleetctl lint skills passes.",
+                  "accept": [
+                    "fleetctl lint skills skills/ passes for every built-in",
+                    "A Task with --skills decisions dispatched gets the built-in copied into its Berth",
+                    "With a decisions skill in the owner's library, dispatch copies his, not the built-in"
+                  ],
+                  "tryIt": [
+                    "fleetctl plan set <test task> --skills decisions then dispatch it and look in its Berth's .claude/skills/decisions",
+                    "fleetctl lint skills skills/"
+                  ],
+                  "migration": [
+                    "Moves: nothing; the built-in folder is added as the last library place.",
+                    "Kept: the Task skills field, agent cards' skills, the missing_skill refusal, per-class skill folders, and ahoy, bearings and stow.",
+                    "Retired: nothing. Old records: none; Tasks naming a skill in the owner's library keep his copy."
+                  ],
+                  "items": [
+                    { "title": "Write the chosen skills (rewritten, FleetCommand paths, no cloudroom names); lint clean", "machine": "mac", "cls": "claude-code", "model": "sonnet", "blocked": "Waits on decision P10.SS1.SH1.T156.D7 (which skills)" },
+                    { "title": "skillsLibraryDirs searches the built-in folder last; install copies it; tests for the clash order", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Docs: the built-in skills and how to name them on a Task or agent card", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                  ]
+                },
+                {
+                  "key": "T11",
+                  "slug": "skills-proof",
+                  "title": "Show a Task's skills in FleetView and prove built-ins on every machine",
+                  "machine": "mac",
+                  "after": ["T10"],
+                  "what": "The plan detail and Task panel show the Task's skills and where each came from (built-in or the owner's library). Proof: a dispatch naming a built-in on the Mac, the PC and the ROG.",
+                  "accept": [
+                    "The Task panel lists skills with their source",
+                    "Proof notes for the Mac, PC and ROG"
+                  ],
+                  "tryIt": [
+                    "Open a Task with skills in FleetView's Task panel and read the skills and their source"
+                  ],
+                  "migration": [
+                    "Moves: nothing. Kept: plan show's skills line. Retired: nothing. Old records: Tasks that already name skills show them at once."
+                  ],
+                  "items": [
+                    { "title": "Plan detail and Task panel show skills and their source", "machine": "mac", "cls": "antigravity", "model": "hydrogen" },
+                    { "title": "Proof on the Mac, PC and ROG; proof notes", "machine": "pc", "cls": "claude-code", "model": "haiku" }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "E21",
+      "title": "Conversations, questions, the board and workflows",
+      "priority": "high",
+      "desc": "Cloudroom part 2: review #17 questions and prompts as held decisions, #16 the board hands Tasks to agents, #12 fork and rewind, #14 workflows. Spec: .scratch/cloudroom-integration/spec-remaining.md.",
+      "features": [
+        {
+          "key": "E21.F1",
+          "title": "Questions and prompts as held decisions",
+          "review": "#17",
+          "priority": "high",
+          "desc": "An ask tool in every agent program, answered as a held decision; permission prompts and approvals as pending items on the Decisions page (D4, ADR 0010).",
+          "sprints": [
+            {
+              "title": "Questions and prompts as held decisions",
+              "tasks": [
+                {
+                  "key": "T12",
+                  "slug": "ask-tool",
+                  "title": "The ask tool: every agent program can ask the owner a question with options",
+                  "machine": "mac",
+                  "after": [],
+                  "what": "fleetctl serves an MCP tool ask_owner (up to 4 questions, each with 2 to 4 options, a recommendation and a multi flag; own words always allowed). Dispatch adds it to each Ship Class's MCP configuration through the mcpServer field. A call makes the same ship.report needs-decision and hold as fleetctl report needs-decision, waits for the answer or a timeout, and returns the chosen options and words as the tool result; on timeout it tells the agent to go on with its recommendation and say so. Answers are routed by D9 of 18 Dec (First Mate for routine, the owner for taste, money and irreversible steps).",
+                  "accept": [
+                    "A test agent calling ask_owner makes a hold on its Task that shows on the Decisions page",
+                    "fleetctl answer <id> --option 1 returns the chosen option to the waiting tool call",
+                    "A timeout returns the go-on-with-your-recommendation text and the hold stays open",
+                    "Claude Code, Codex, OpenCode and Pi Berths all list the tool after dispatch"
+                  ],
+                  "tryIt": [
+                    "Dispatch a test Task to Claude Code with a brief that says to ask you a question; see it on FleetView's Decisions page; answer it; see the agent continue with your answer"
+                  ],
+                  "migration": [
+                    "Moves: nothing; the tool writes the same ship.report and hold as report needs-decision.",
+                    "Kept: fleetctl report needs-decision, hold, answer, decision files and the Decisions page unchanged.",
+                    "Retired: nothing. Old records: none to convert."
+                  ],
+                  "items": [
+                    { "title": "MCP tool ask_owner in fleetctl: schema, hold creation, wait and timeout; tests through the CLI", "machine": "mac", "cls": "claude-code", "model": "opus" },
+                    { "title": "Dispatch adds the tool to each Ship Class's MCP configuration (check each program's current MCP config format first); tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Proof with Claude Code and Codex on the Mac: ask, answer, continue; proof note", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                  ]
+                },
+                {
+                  "key": "T13",
+                  "slug": "pending-prompts",
+                  "title": "Permission prompts and approvals as pending items on the Decisions page",
+                  "machine": "mac",
+                  "after": ["T1", "T12"],
+                  "what": "A hold gains kind decision or permission (absent reads as decision). Permission prompts from the ACP host (session/request_permission), from Claude Code's permission hook (checked against its current hooks first) and from fleetctl ask approvals become holds of kind permission on a Prompts tab of the Decisions page, answered allow once, allow for the session or deny, and sent back (typed or over ACP). They expire after a setting (default 30 minutes) with a deny. fleetctl approve, reject and wait-approval answer the matching hold.",
+                  "accept": [
+                    "A fake-ACP permission request appears on the Prompts tab and an allow answer reaches the program",
+                    "fleetctl ask makes a permission hold; fleetctl approve <id> answers it and approval.decide is still written",
+                    "An unanswered prompt is denied after the expiry and the agent is told",
+                    "fleetctl hold sync run twice makes a hold for each pending approval.ask only once"
+                  ],
+                  "tryIt": [
+                    "fleetctl ask \"may I delete the test folder?\" --task <id>, then open FleetView's Decisions page, Prompts tab, and answer Allow once",
+                    "fleetctl hold sync twice and see no duplicate"
+                  ],
+                  "migration": [
+                    "Moves: pending fleetctl ask approvals and on-screen permission prompts onto the Decisions page as permission holds.",
+                    "Kept: approve, reject and wait-approval commands; approval.ask and approval.decide records keep being written; decision files and the Decisions page rows.",
+                    "Retired: the separate approval store as a place to look.",
+                    "Old records: a pass in fleetctl hold sync makes a hold (source approval:<id>) for each pending approval.ask without one and answers it at once when approval.decide exists; decision files without kind read as decision; no file is rewritten; answered approvals stay in the ledger only."
+                  ],
+                  "items": [
+                    { "title": "Hold kind field, Prompts tab data in bearings, expiry; tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "ACP host and Claude Code permission hook feed prompts in; answers sent back; tests with fakes", "machine": "mac", "cls": "claude-code", "model": "opus", "blocked": "Waits on decision P10.SS1.SH1.T156.D4 (how prompts are handled)" },
+                    { "title": "Carry-over pass for pending approvals in hold sync; approve and reject answer the hold; twice-run test", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Decisions page Prompts tab with Allow once, Allow for session, Deny", "machine": "mac", "cls": "antigravity", "model": "neon" }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "E21.F2",
+          "title": "The board hands Tasks to agents",
+          "review": "#16",
+          "priority": "high",
+          "desc": "Delegate a card on the Plans page board to an agent and talk to it through the card's comments; plan.json stays the store (ADR 0010).",
+          "sprints": [
+            {
+              "title": "The board hands Tasks to agents",
+              "tasks": [
+                {
+                  "key": "T14",
+                  "slug": "board-delegate",
+                  "title": "Delegate a card to an agent from the Plans page board",
+                  "machine": "mac",
+                  "after": [],
+                  "what": "fleetctl task delegate <id> [--agent <card>] [--class <c>] [--model <m>] assigns, dispatches and adds a system note 'Dispatched to <agent>'. The Plans page board's card gains a Delegate button (agent card, Ship Class, model) and an agent chip with live state from the terminal and the last report.",
+                  "accept": [
+                    "fleetctl task delegate <id> --class claude-code --model sonnet dispatches the Task, sets assignee and adds the note",
+                    "Delegating a Task that is already running is refused with its agent named",
+                    "The board card shows the agent chip and its state"
+                  ],
+                  "tryIt": [
+                    "On FleetView's Plans page board, press Delegate on a test card, pick Claude Code and Sonnet, and see the card's chip turn working"
+                  ],
+                  "migration": [
+                    "Moves: handing out work moves onto the board card.",
+                    "Kept: plan.json as the one store (no SQLite); the six status columns and card fields; the tactical board (boardview.js, fleetctl board) unchanged; assignee and every task verb.",
+                    "Retired: nothing. Old records: assigned Tasks show their agent chip at once from assignee and the ledger."
+                  ],
+                  "items": [
+                    { "title": "fleetctl task delegate (assign, dispatch, system note) with tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Board card Delegate button and agent chip", "machine": "mac", "cls": "antigravity", "model": "neon" },
+                    { "title": "Proof on the Mac; screenshots in the proof note", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                  ]
+                },
+                {
+                  "key": "T15",
+                  "slug": "board-comments",
+                  "title": "Card comments reach the agent; the agent's replies show on the card",
+                  "machine": "mac",
+                  "after": ["T14"],
+                  "what": "A card's comments are its Task notes. A note by the owner is delivered to the Task's agent through the inbox with receipts. Agent reports and fleetctl task note --by <agent> show as agent comments; dispatch, accept and reject show as system comments.",
+                  "accept": [
+                    "A comment typed on a card reaches the running agent and gets inbox receipts",
+                    "The agent's report shows as a comment on the card",
+                    "Existing notes show as comments with the right kind, none rewritten"
+                  ],
+                  "tryIt": [
+                    "Type a comment on a delegated card and see the agent answer it; read the reply on the card"
+                  ],
+                  "migration": [
+                    "Moves: Task notes become the card's comments.",
+                    "Kept: task note CLI, notes in plan.json, Changes-tab line comments (already notes), the Task panel history.",
+                    "Retired: nothing.",
+                    "Old records: existing notes show in place with kind from by (owner, agent, system); past dispatch, accept and reject records show as system comments; no note rewritten."
+                  ],
+                  "items": [
+                    { "title": "Owner notes delivered through the inbox; comment kinds from by and the ledger; tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Card comments view on the board", "machine": "mac", "cls": "antigravity", "model": "neon" },
+                    { "title": "Proof on the Mac with a real agent; proof note", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "E21.F3",
+          "title": "Fork and rewind",
+          "review": "#12",
+          "priority": "high",
+          "desc": "Fork an agent's conversation at a message into a new agent; rewind a conversation, and its Berth only when asked (D2).",
+          "sprints": [
+            {
+              "title": "Fork and rewind",
+              "tasks": [
+                {
+                  "key": "T16",
+                  "slug": "fork",
+                  "title": "Fork an agent's conversation at a message into a new agent",
+                  "machine": "mac",
+                  "after": ["T5"],
+                  "what": "fleetctl fork <task> [--at <message>] [--fresh] makes, per D2, a new Ad hoc Task with its own Berth from the source's last pushed commit, and starts the source's program with the conversation copied up to the message: Claude Code through its resume, fork-session and new session id options, stopping at the chosen message; Codex through its own fork. Each option is checked against the program's current version first. ACP programs are refused with a reason. The ledger records ship.fork { from, to, at, session } and ship.session for the new Task; the token counter's first reading only sets the base.",
+                  "accept": [
+                    "Forking a Claude Code Task at a message starts a new Task whose agent knows the conversation up to that message and nothing after",
+                    "The source Task and its Berth are unchanged",
+                    "Forking an ACP Task is refused with the reason",
+                    "The fork's first usage reading adds no tokens"
+                  ],
+                  "tryIt": [
+                    "In a throwaway fleet home on the Mac: fleetctl fork <task> --at <message id>, then ask the new agent what was said last; it names the chosen message"
+                  ],
+                  "migration": [
+                    "Moves: nothing; fork reuses ship.session, the preflight and teleport's path rewriting.",
+                    "Kept: resume, recover --resume, teleport, task handoff and their ledger kinds.",
+                    "Retired: nothing. Old records: any Task with a ship.session and a ready preflight can be forked, including ones from before."
+                  ],
+                  "items": [
+                    { "title": "Check Claude Code's and Codex's current fork options; write them into the ticket", "machine": "mac", "cls": "claude-code", "model": "haiku" },
+                    { "title": "fleetctl fork for Claude Code and Codex: new Task and Berth, forked session, ship.fork; tests with a stand-in that records its arguments", "machine": "mac", "cls": "claude-code", "model": "opus", "blocked": "Waits on decision P10.SS1.SH1.T156.D2 (what a fork makes)" },
+                    { "title": "Proof with the real Claude Code on the Mac; proof note", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                  ]
+                },
+                {
+                  "key": "T17",
+                  "slug": "rewind",
+                  "title": "Rewind an agent's conversation, and its Berth only when asked",
+                  "machine": "mac",
+                  "after": ["T16"],
+                  "what": "fleetctl rewind <task> --to <message> [--berth] restarts the agent in its conversation cut at the message. With --berth it first saves fleet/backup/<task>-<time>, then resets the Berth to the commit recorded at that message; never main. The ledger records ship.rewind { task, to, berth, backup }. FleetView's Chat tab gets Fork from here and Rewind to here on a message.",
+                  "accept": [
+                    "After a rewind the agent no longer knows what came after the message",
+                    "Without --berth the Berth is unchanged; with it, the backup branch holds the old commits",
+                    "Rewind refuses on main and on ACP programs",
+                    "The Chat tab's message menu forks and rewinds"
+                  ],
+                  "tryIt": [
+                    "In FleetView's Chat tab on a test Task, choose Rewind to here on an earlier message and ask the agent what was said last"
+                  ],
+                  "migration": [
+                    "Moves: nothing. Kept: the Chat tab and its history. Retired: nothing. Old records: none."
+                  ],
+                  "items": [
+                    { "title": "fleetctl rewind with optional Berth reset and backup branch; tests", "machine": "mac", "cls": "claude-code", "model": "opus", "blocked": "Waits on decision P10.SS1.SH1.T156.D2 (whether rewind exists and what it touches)" },
+                    { "title": "Chat tab message menu: Fork from here, Rewind to here", "machine": "mac", "cls": "antigravity", "model": "neon" },
+                    { "title": "Proof on the Mac; proof note", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "E21.F4",
+          "title": "Workflows",
+          "review": "#14",
+          "priority": "high",
+          "desc": "Scripts that run agents in a fixed shape; each agent call is a plan entry run by normal dispatch, replayed on rerun (D3).",
+          "sprints": [
+            {
+              "title": "Workflows",
+              "tasks": [
+                {
+                  "key": "T18",
+                  "slug": "workflow-sandbox",
+                  "title": "Workflow script runner in a deterministic sandbox",
+                  "machine": "mac",
+                  "after": [],
+                  "what": "A runner for scripts that start with export const meta = { name, description, phases } and call agent, parallel, pipeline, phase, log and budget, in a WebAssembly build of QuickJS with no clock, random or eval, a step deadline and a size cap. The call key chains the previous key, the prompt, class, model and schema, so a rerun reuses calls whose key matches up to the first that does not. Tested with a fake agent function.",
+                  "accept": [
+                    "A script with parallel and pipeline runs against the fake agent in the right order",
+                    "A rerun after a stop replays the finished calls and runs only the rest",
+                    "Date, Math.random and eval are not available to a script",
+                    "A failed call becomes null in parallel and pipeline"
+                  ],
+                  "tryIt": [
+                    "bun test test/workflow-sandbox.test.ts",
+                    "Run the sample script twice against the fake agent and see the second run replay every call"
+                  ],
+                  "migration": [
+                    "Moves: nothing. Kept: everything. Retired: nothing. Old records: none."
+                  ],
+                  "items": [
+                    { "title": "Pick the QuickJS WebAssembly package and check its current interface (Context7 or its docs); write the choice into the ticket", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Sandbox, script API and call-key chain with replay; tests with a fake agent", "machine": "mac", "cls": "claude-code", "model": "opus" },
+                    { "title": "Schema checking of call results with repair attempts; tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" }
+                  ]
+                },
+                {
+                  "key": "T19",
+                  "slug": "workflow-plan",
+                  "title": "Workflows run their agent calls as plan entries",
+                  "machine": "mac",
+                  "after": ["T18", "T5", "T12"],
+                  "what": "Per D3, each agent() call becomes a Task (or Target) in a standing Workflows Ship, dispatched with its Ship Class and model; its result is the done report plus a JSON result file checked against its schema. The ledger records workflow.run and workflow.call. budget() gives calls made, running, the cap and dollars against the run's shield. Commands: fleetctl workflow run <file> [--args <json>] [--budget <usd>], workflow resume|ls|show|stop. Only the owner, or the First Mate on his order, starts one. A loop may name a workflow as its template.",
+                  "accept": [
+                    "fleetctl workflow run on a two-call sample makes two plan entries, dispatches them and returns their results",
+                    "fleetctl workflow resume after a stop dispatches only the unfinished call",
+                    "A run past its budget stops and holds, recorded as budget.exceeded",
+                    "An agent other than the First Mate is refused"
+                  ],
+                  "tryIt": [
+                    "In a throwaway fleet home on the Mac: fleetctl workflow run samples/two-step.js --budget 1, watch both Tasks on the Plans page, then fleetctl workflow show <run>"
+                  ],
+                  "migration": [
+                    "Moves: nothing out; a workflow writes into the plan and uses dispatch, caps, shields and landing.",
+                    "Kept: every plan level, --after, Ships and bridge logs, Fighters, [[loops]] entries (a loop may now name a workflow), shields and budget.exceeded.",
+                    "Retired: nothing. Old records: none; hand-made multi-agent plans stay as they are."
+                  ],
+                  "items": [
+                    { "title": "agent() to plan entries in a standing Workflows Ship and dispatch; result files; workflow.run and workflow.call records; tests", "machine": "mac", "cls": "claude-code", "model": "opus", "blocked": "Waits on decision P10.SS1.SH1.T156.D3 (how workflows relate to the plan)" },
+                    { "title": "budget() through call caps and the run's shield; who may start a run; loops naming a workflow; tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "fleetctl workflow run|resume|ls|show|stop; docs", "machine": "mac", "cls": "claude-code", "model": "sonnet" }
+                  ]
+                },
+                {
+                  "key": "T20",
+                  "slug": "workflow-views",
+                  "title": "FleetView shows workflow runs, their phases and calls",
+                  "machine": "mac",
+                  "after": ["T19"],
+                  "what": "The Plans page shows a workflow run's phases and calls under its Ship; the Spend page can group by workflow.",
+                  "accept": [
+                    "A running workflow shows its phases and each call's state on the Plans page",
+                    "The Spend page groups a run's dollars and tokens",
+                    "Proof on the Mac with a real two-call run"
+                  ],
+                  "tryIt": [
+                    "Run a sample workflow and open FleetView's Plans page and Spend page"
+                  ],
+                  "migration": [
+                    "Moves: nothing. Kept: Plans page tree and Spend page dimensions; a workflow grouping is added. Retired: nothing. Old records: none."
+                  ],
+                  "items": [
+                    { "title": "Plans page run view with phases and calls; Spend page grouping", "machine": "mac", "cls": "antigravity", "model": "neon" },
+                    { "title": "Proof on the Mac with a real two-call run; proof note", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "E22",
+      "title": "Code, terminals and repos",
+      "priority": "high",
+      "desc": "Cloudroom part 2: review #23 code views and JSON helpers, #24 live terminals over WebSocket, #29 automatic commit and repo sync. Spec: .scratch/cloudroom-integration/spec-remaining.md.",
+      "features": [
+        {
+          "key": "E22.F1",
+          "title": "Code views and JSON helpers",
+          "review": "#23",
+          "priority": "high",
+          "desc": "Read-only git and file JSON for any Berth, tiered diffs, file tree and view in the Changes tab, and owner-only edit and commit on the Task branch (D5).",
+          "sprints": [
+            {
+              "title": "Code views and JSON helpers",
+              "tasks": [
+                {
+                  "key": "T21",
+                  "slug": "git-fs-json",
+                  "title": "fleetctl git and fs JSON helpers, and tiered diffs",
+                  "machine": "pc",
+                  "after": [],
+                  "what": "fleetctl git status|files|diff|show|log --task <id> [--file <path>] --json and fleetctl fs tree|read|stat --task <id> [--path <p>] --json, read-only, on any Sector through --fleet. berthDiff becomes a caller of the git module and gives each file a loadMode: auto (500 changed lines or fewer), on_demand, too_large (over 20,000) or binary; patches inline only when there are 10 files or fewer. truncated is still set for older viewers.",
+                  "accept": [
+                    "fleetctl git status --task <id> --json and fs tree --task <id> --json answer for a Berth on the Mac from the PC",
+                    "A diff with one 30,000-line file marks it too_large and still returns the rest",
+                    "fleetctl berth diff keeps every JSON field it has today, plus loadMode",
+                    "No command writes to the Berth"
+                  ],
+                  "tryIt": [
+                    "fleetctl git diff --task <a running task> --json | head",
+                    "fleetctl fs tree --task <id> --fleet <the Mac's Sector> --json"
+                  ],
+                  "migration": [
+                    "Moves: berthDiff onto the new git module.",
+                    "Kept: fleetctl berth diff and its JSON fields; hp worktree diff; the truncated flag for older FleetView copies.",
+                    "Retired: the fixed 2,000-line cut-off as the only limit.",
+                    "Old records: none stored; diffs are read live."
+                  ],
+                  "items": [
+                    { "title": "git JSON module and commands (status, files, diff, show, log) with tests", "machine": "pc", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "fs JSON commands (tree, read, stat) with size caps and tests", "machine": "pc", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Diff tiers in berthDiff; berth diff output kept; tests", "machine": "pc", "cls": "claude-code", "model": "sonnet" }
+                  ]
+                },
+                {
+                  "key": "T22",
+                  "slug": "changes-tab-code",
+                  "title": "Changes tab: tiered loading, file tree and file view",
+                  "machine": "mac",
+                  "after": ["T21"],
+                  "what": "FleetView's Changes tab loads auto files at once, on-demand files on a click, names too-large and binary files, and adds a file tree and file view of the Berth.",
+                  "accept": [
+                    "A large diff opens fast and loads big files on click",
+                    "The file tree and file view show any file in the Berth",
+                    "Line comments still work"
+                  ],
+                  "tryIt": [
+                    "Open a Task with a big change in FleetView's Changes tab; click a large file; open the file tree"
+                  ],
+                  "migration": [
+                    "Moves: the Changes tab's diff onto tiered loading.",
+                    "Kept: the scope switch, header counts, line comments and MR review.",
+                    "Retired: the 'Diff truncated (very large file)' note as the only treatment of big files. Old records: none."
+                  ],
+                  "items": [
+                    { "title": "Changes tab tiered loading, file tree and file view", "machine": "mac", "cls": "antigravity", "model": "neon" },
+                    { "title": "Proof on the Mac with a large change; screenshots in the proof note", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                  ]
+                },
+                {
+                  "key": "T23",
+                  "slug": "owner-edit-commit",
+                  "title": "The owner edits and commits a fix from FleetView on the Task branch",
+                  "machine": "mac",
+                  "after": ["T22"],
+                  "what": "Per D5, fleetctl fs write and fleetctl git commit --task <id>, allowed only from the owner's FleetView session, refused on main and on public repos, through the Berth's commit hook (no co-author, no trailers where set). The ledger records git.owner_commit. The file view gets Edit and Commit.",
+                  "accept": [
+                    "The owner edits a line in the file view and commits it on the Task branch; the commit has no co-author line",
+                    "The same commands from an agent's Berth are refused",
+                    "A commit on main is refused"
+                  ],
+                  "tryIt": [
+                    "In FleetView's Changes tab open a file of a test Task, edit a line, press Commit, then git log on the Task branch"
+                  ],
+                  "migration": [
+                    "Moves: nothing. Kept: agents commit as now; the merge guard still decides landing. Retired: nothing. Old records: none."
+                  ],
+                  "items": [
+                    { "title": "fs write and git commit for the owner only, refusals, git.owner_commit; tests", "machine": "mac", "cls": "claude-code", "model": "sonnet", "blocked": "Waits on decision P10.SS1.SH1.T156.D5 (view only or edit too)" },
+                    { "title": "File view Edit and Commit", "machine": "mac", "cls": "antigravity", "model": "neon", "blocked": "Waits on decision P10.SS1.SH1.T156.D5 (view only or edit too)" },
+                    { "title": "Proof on the Mac; proof note", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "E22.F2",
+          "title": "Live terminals over WebSocket",
+          "review": "#24",
+          "priority": "high",
+          "desc": "A WebSocket bridge onto herdr-core terminals that survives reconnects, and plain shells in a Berth (ADR 0010: herdr keeps the terminal).",
+          "sprints": [
+            {
+              "title": "Live terminals over WebSocket",
+              "tasks": [
+                {
+                  "key": "T24",
+                  "slug": "terminal-bridge",
+                  "title": "Terminal bridge: WebSocket view onto herdr-core terminals",
+                  "machine": "mac",
+                  "after": [],
+                  "what": "fleetctl term serve runs a WebSocket server on localhost with a per-session token. Frames are a kind byte, a 4-byte length and data: OUTPUT, EXIT, HELLO (offset, folder, shell) and PING to the viewer; INPUT, RESIZE and PING from it. Up to 1 MiB of output is replayed on reconnect. herdr-core keeps the terminal (read, send, keys). fleetctl term open <task> [--shell] makes a shell in the Berth with keep: true and a fleet.role=shell label. A look-only mode never resizes. Other Sectors through the same SSH forward as previews.",
+                  "accept": [
+                    "A test viewer connects, types a command and reads its output",
+                    "After the viewer drops and reconnects, it receives the output it missed",
+                    "A look-only viewer cannot type or resize",
+                    "A wrong or missing token is refused; the server listens on localhost only"
+                  ],
+                  "tryIt": [
+                    "fleetctl term open <task> --shell, then fleetctl term serve and connect with the test viewer; disconnect and reconnect and see the missed output"
+                  ],
+                  "migration": [
+                    "Moves: nothing yet (T25 moves the peek).",
+                    "Kept: herdr-core as the holder of every terminal; labels; agentTerminals(); sign-in through hc attach.",
+                    "Retired: nothing. Old records: none stored; shell terminals carry fleet.role=shell and stay out of agent lists."
+                  ],
+                  "items": [
+                    { "title": "Framed protocol and WebSocket server with token and replay buffer; tests with a test viewer", "machine": "mac", "cls": "claude-code", "model": "opus" },
+                    { "title": "term open (kept shell in a Berth) and look-only mode; tests with a fake core", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Reach other Sectors through the preview SSH forward; proof Mac to PC; proof note", "machine": "pc", "cls": "claude-code", "model": "sonnet" }
+                  ]
+                },
+                {
+                  "key": "T25",
+                  "slug": "terminal-views",
+                  "title": "FleetView live terminals; the peek moves onto the bridge",
+                  "machine": "mac",
+                  "after": ["T24"],
+                  "what": "The Task panel's Terminal tab offers a live shell in the Berth over the bridge that survives FleetView reconnecting. termpeek.js moves from one-second hc read polling to the bridge in look-only mode, never resizing (P1.SS2.SH1.T17 stays fixed).",
+                  "accept": [
+                    "The owner types in a Berth shell from FleetView, closes FleetView, reopens it, and the shell and its output are still there",
+                    "The peek of another machine's agent shows live output without polling and without resizing it"
+                  ],
+                  "tryIt": [
+                    "Open a Task's Terminal tab in FleetView, start a long command, close and reopen FleetView, and see it still running",
+                    "Peek at an agent on the PC from the Mac and see live output"
+                  ],
+                  "migration": [
+                    "Moves: termpeek.js from polling to the bridge (look-only).",
+                    "Kept: the no-resize rule, a window's own live pane view, the Terminal tab.",
+                    "Retired: the one-second hc read polling loop. Old records: none."
+                  ],
+                  "items": [
+                    { "title": "Terminal tab live shell over the bridge", "machine": "mac", "cls": "antigravity", "model": "neon" },
+                    { "title": "termpeek.js onto the bridge in look-only mode", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Proof on the Mac and from the Mac to the PC; proof note", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "E22.F3",
+          "title": "Automatic commit and repo sync",
+          "review": "#29",
+          "priority": "high",
+          "desc": "WIP commit and push of an idle agent's leftover work on its Task branch; listed repos synced to main through the lander and merge guard (D6).",
+          "sprints": [
+            {
+              "title": "Automatic commit and repo sync",
+              "tasks": [
+                {
+                  "key": "T26",
+                  "slug": "autocommit",
+                  "title": "Autocommit: the watcher commits an idle agent's leftover work on its Task branch",
+                  "machine": "mac",
+                  "after": [],
+                  "what": "After a Commander has been idle with uncommitted work for autocommit_after_minutes (default 30), the watcher commits it as 'WIP: <task> autocommit' through the Berth's commit hook and pushes the Task branch. The ledger records berth.autocommit { task, files, sha }; pushes now record berth.push. Never on main, never in a public repo, never while the agent is working. If the commit fails, today's nudge is sent instead.",
+                  "accept": [
+                    "An idle test Berth with a changed file gets one WIP commit and a push after the setting's time",
+                    "A working agent's Berth is not committed",
+                    "A Berth on main or in a public repo is never committed",
+                    "A failed commit sends the old nudge"
+                  ],
+                  "tryIt": [
+                    "In a throwaway fleet home: leave a changed file in an idle test Berth, set autocommit_after_minutes to 1, wait, then git log on its branch and fleetctl events --kind berth.autocommit"
+                  ],
+                  "migration": [
+                    "Moves: the 30-minute commit nudge (commitNudge, UNCOMMITTED_WARN_MS) becomes the autocommit; the nudge stays as the fallback.",
+                    "Kept: the 5-minute push of moved fleet/cmd/* branches and the push on each report; the public-repo refusal; the commit hook.",
+                    "Retired: the nudge as the first response to uncommitted work.",
+                    "Old records: today's pushes write nothing; from now on berth.push and berth.autocommit are recorded. Nothing older to carry over."
+                  ],
+                  "items": [
+                    { "title": "Watcher autocommit pass with the idle, main and public-repo rules; berth.autocommit and berth.push records; tests", "machine": "mac", "cls": "claude-code", "model": "sonnet", "blocked": "Waits on decision P10.SS1.SH1.T156.D6 (what automatic commit covers)" },
+                    { "title": "Fallback to the nudge on a failed commit; setting docs", "machine": "pc", "cls": "claude-code", "model": "haiku" },
+                    { "title": "Proof on the Mac with a throwaway fleet home; proof note", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                  ]
+                },
+                {
+                  "key": "T27",
+                  "slug": "repo-sync",
+                  "title": "Repo sync: listed repos follow main through the lander",
+                  "machine": "mac",
+                  "after": ["T26"],
+                  "what": "[[repo_sync]] entries in the ops settings (repo, branch). The watcher commits a listed repo's changes on a sync branch and lands it through the land queue and merge guard, never pushing straight to main, never force-pushing. fleetctl reposync add|ls|rm|run. The ledger records reposync.run.",
+                  "accept": [
+                    "A listed test repo's change lands on its main through the land queue",
+                    "A change the merge guard refuses is not landed and is reported",
+                    "fleetctl reposync ls lists the repos and their last run"
+                  ],
+                  "tryIt": [
+                    "fleetctl reposync add <test repo>, change a file there, fleetctl reposync run, then fleetctl land status and git log on its main"
+                  ],
+                  "migration": [
+                    "Moves: nothing. Kept: the land queue, merge guard and land.step records as the only way to main. Retired: nothing. Old records: none."
+                  ],
+                  "items": [
+                    { "title": "[[repo_sync]] settings, sync branch and landing through the queue; reposync commands; tests", "machine": "mac", "cls": "claude-code", "model": "sonnet", "blocked": "Waits on decision P10.SS1.SH1.T156.D6 (whether listed repos sync)" },
+                    { "title": "Proof with a throwaway repo on the Mac; proof note", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -261,4 +261,4 @@ for (const e of tickets.epics) {
   }
 }
 save();
-console.log(`done: ${Object.keys(ids).length} plan entries recorded in plan-ids.json`);
+console.log(`done: ${Object.keys(ids).length} plan entries recorded in ${tickets.ids ?? "plan-ids.json"}`);

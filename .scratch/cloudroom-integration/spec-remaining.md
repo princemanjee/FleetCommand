@@ -233,7 +233,32 @@ Each overlap below says what moves, what is kept, what is retired, and how old r
 
 ## Further Notes
 
-- **The plan:** three Planets after P19 (P20, P21, P22), 11 Space Stations, 11 Ships, 27 Tasks. Ticket files are `issues-remaining/01-…` to `issues-remaining/27-…` in plan order; each carries its try-it steps and its migration steps.
+- **The plan:** three Planets after P19 (P20, P21, P22), with 11 Space Stations, 11 Ships, 27 Tasks and 77 Targets. Ticket files are `issues-remaining/01-…` to `issues-remaining/27-…`, in plan order. Each carries its try-it steps and its migration steps. Every one of the eleven features maps to Tasks:
+
+  | # | Feature | Space Station | Tasks (ticket) |
+  | --- | --- | --- | --- |
+  | 6 | ACP host and seven programs | P20.SS1 | P20.SS1.SH1.T1 ACP host (01), T2 resume, sleep and teleport (02), T3 seven entries (03), T4 real proofs (04) |
+  | 10 | Token counts | P20.SS2 | P20.SS2.SH1.T1 counter, records, backfill (05), T2 Spend page and plan detail (06), T3 ACP counts (07) |
+  | 25 | Reported status | P20.SS3 | P20.SS3.SH1.T1 report to herdr's pane, agent ls column (08), T2 FleetView (09) |
+  | 31 | Built-in skills | P20.SS4 | P20.SS4.SH1.T1 write and ship (10), T2 FleetView and proofs (11) |
+  | 17 | Questions and prompts | P21.SS1 | P21.SS1.SH1.T1 ask tool (12), T2 pending prompts and approvals (13) |
+  | 16 | Board hands Tasks to agents | P21.SS2 | P21.SS2.SH1.T1 delegate (14), T2 card comments (15) |
+  | 12 | Fork and rewind | P21.SS3 | P21.SS3.SH1.T1 fork (16), T2 rewind (17) |
+  | 14 | Workflows | P21.SS4 | P21.SS4.SH1.T1 sandbox (18), T2 plan-backed runs (19), T3 FleetView (20) |
+  | 23 | Code views and JSON helpers | P22.SS1 | P22.SS1.SH1.T1 git and fs JSON, tiers (21), T2 Changes tab (22), T3 owner edit and commit (23) |
+  | 24 | Live terminals | P22.SS2 | P22.SS2.SH1.T1 terminal bridge (24), T2 FleetView terminals and peek (25) |
+  | 29 | Autocommit and repo sync | P22.SS3 | P22.SS3.SH1.T1 autocommit (26), T2 repo sync (27) |
+
+  These Targets are blocked until a decision is answered:
+  - D1: P20.SS1.SH1.T4.TG1 and TG2.
+  - D7: P20.SS4.SH1.T1.TG1.
+  - D4: P21.SS1.SH1.T2.TG2.
+  - D2: P21.SS3.SH1.T1.TG2 and P21.SS3.SH1.T2.TG1.
+  - D3: P21.SS4.SH1.T2.TG1.
+  - D5: P22.SS1.SH1.T3.TG1 and TG2.
+  - D6: P22.SS3.SH1.T1.TG1 and P22.SS3.SH1.T2.TG1.
+
+  Once a decision is answered, release its Targets with `fleetctl plan set <id> --status backlog`.
 - **Blocking work first, and dependencies across Planets:** the ACP host (P20, first Task) comes before the ACP permission prompts (P21); the token counter (P20) comes before fork (which marks a copied conversation) and workflows (whose budget reads it); the ask tool (P21) comes before workflows. Tasks with no blockers can start at once.
 - **Machines, Ship Classes and models** are named on every work item, by the same rule as part 1: Mac first, then the PC (at most 5 workers), then the ROG; Opus or Gemini Carbon for design and hard parts, Sonnet or Gemini Neon for ordinary features with clear tests, Haiku or Gemini Hydrogen for mechanical work and docs; never more than 10 Claude Code and 5 Antigravity agents at once.
 - **Generated, not hand-written:** `tickets-remaining.json` in this folder is the source:
