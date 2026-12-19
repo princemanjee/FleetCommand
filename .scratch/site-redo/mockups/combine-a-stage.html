@@ -1,0 +1,61 @@
+<!doctype html>
+<!-- Decision aid for task P10.SS1.SH1.T159, not the site. Option A for "how the two systems combine":
+     Hyperreal 3D is the stage (page, hero, cards); Terminal is the screen (every live demo of fleetctl).
+     The words are placeholders; the story and sections are their own decisions.
+     Query: ?hue=<deg>&mode=light|dark|hybrid  (both systems take the same hue). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Option A: Hyperreal stage, Terminal screens (mockup)</title>
+<link rel="stylesheet" href="vendor/hyperreal/tokens.css">
+<link rel="stylesheet" href="vendor/hyperreal/bundle.css">
+<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script src="vendor/hyperreal/bundle.js"></script>
+<style>
+  html,body{margin:0;min-height:100%}
+  .wrap{max-width:1240px;margin:0 auto;padding:24px 44px 88px;display:flex;flex-direction:column;gap:64px}
+  .hero{display:grid;grid-template-columns:1fr 1.1fr;gap:44px;align-items:center}
+  .hero p{margin:0}
+  .cta{display:flex;gap:18px;margin-top:24px;align-items:center}
+  .cmd{font-family:var(--font-mono);font-size:14px;color:var(--text-2)}
+  .screen{width:100%;height:330px;border:0;display:block}
+  .pillars{display:grid;grid-template-columns:repeat(5,1fr);gap:24px}
+  .shot{width:100%;display:block;border-radius:8px}
+  .tag{position:fixed;right:16px;top:12px;font:600 13px/1 var(--font-body);color:var(--text-muted);z-index:9}
+</style>
+</head>
+<body class="hyp-env">
+<div class="tag">Option A · Hyperreal stage, Terminal screens</div>
+<div id="root"></div>
+<script>
+  const q = new URLSearchParams(location.search);
+  const N = window.Hyperreal3D, h = React.createElement;
+  const set = {};
+  if (q.get("hue")) set.hue = Number(q.get("hue"));
+  set.mode = q.get("mode") || "light";
+  N.engine.set(set);
+  const screen = `terminal-screen.html${q.get("hue") ? `?hue=${q.get("hue")}` : ""}`;
+  const pillar = (title, body) => h(N.Card, { title, eyebrow: "FleetCommand" }, h("p", { className: "hyp-body", style: { margin: 0, color: "var(--text-2)" } }, body));
+  ReactDOM.createRoot(document.getElementById("root")).render(
+    h("div", { className: "wrap" },
+      h(N.NavBar, { brand: "FleetCommand", items: [{ label: "Product", current: true }, { label: "How it works" }, { label: "Docs" }, { label: "GitHub" }], actions: h(N.Button, { variant: "primary", size: "sm" }, "Install") }),
+      h("div", { className: "hero" },
+        h("div", null,
+          h("h1", { className: "hyp-display", style: { margin: "0 0 18px" } }, "One tool to drive coding, devops, bug tracking and your agents"),
+          h("p", { className: "hyp-body-lg", style: { color: "var(--text-2)" } }, "Plan the work, start agents on your own machines, track every bug and decision, and bring finished work back merged."),
+          h("div", { className: "cta" }, h(N.Button, { variant: "primary" }, "Install FleetCommand"), h(N.Button, null, "Watch a run"), h("span", { className: "cmd" }, "curl -fsSL …/install.sh | sh"))),
+        h(N.Panel, { title: "A real run", actions: h(N.Badge, { tone: "success" }, "live") }, h("iframe", { className: "screen", src: screen, title: "fleetctl session" }))),
+      h("div", { className: "pillars" },
+        pillar("Coding", "Agents work Tasks in isolated copies of your repo."),
+        pillar("DevOps", "Builds, checks and merges run on your own machines."),
+        pillar("Bug tracking", "A bug becomes a fix Task the moment you file it."),
+        pillar("Agents", "Claude Code, Codex, Antigravity and local models."),
+        pillar("Orchestration", "One supervisor plans, dispatches and reviews.")),
+      h(N.Panel, { title: "FleetView, the desktop app" }, h("img", { className: "shot", src: "../../../docs/manuals/user/img/pc-dashboard.png", alt: "FleetView dashboard" })),
+    ),
+  );
+</script>
+</body>
+</html>

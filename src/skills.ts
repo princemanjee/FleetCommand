@@ -11,6 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
+import { dirname, join as hostJoin } from "node:path";
 import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
 import {
   isReservedWindowsName,
@@ -83,7 +84,37 @@ export function parseSkillNames(
   return out;
 }
 
+/** Environment variable that names the built-in skills folder in place of the one that ships with fleetctl. */
+export const BUILTIN_SKILLS_DIR_ENV = "FLEET_BUILTIN_SKILLS_DIR";
+
+/**
+ * The built-in skills folder shipped with fleetctl: the repo's `skills/` when running from the
+ * source tree, else a `skills/` folder beside the compiled binary. Undefined where there is none.
+ */
+export function builtinSkillsDir(
+  o: {
+    env?: Record<string, string | undefined>;
+    srcDir?: string;
+    execPath?: string;
+  } = {},
+): string | undefined {
+  const env = o.env ?? process.env;
+  const named = env[BUILTIN_SKILLS_DIR_ENV];
+  if (named !== undefined && named.trim() !== "") {
+    return isDir(named.trim()) ? named.trim() : undefined;
+  }
+  const srcDir = o.srcDir ?? import.meta.dir;
+  if (srcDir.includes("src")) {
+    const fromSource = hostJoin(dirname(srcDir), "skills");
+    if (isDir(fromSource)) return fromSource;
+  }
+  const beside = hostJoin(dirname(o.execPath ?? process.execPath), "skills");
+  return isDir(beside) ? beside : undefined;
+}
+
 export interface SkillsLibraryOptions {
+  /** The built-in skills folder, searched last; `null` leaves it out; default: the one shipped with fleetctl. */
+  builtinDir?: string | null;
   /** Explicit skills library folder(s); overrides env, fleet setting and defaults. */
   skillsDir?: string | string[];
   platform?: Platform;
@@ -98,6 +129,8 @@ export interface SkillsLibraryOptions {
  * 2. `FLEET_SKILLS_DIR` environment variable (delimited by `;` on Windows, `:` elsewhere).
  * 3. `skills_dir` in the fleet home's `settings.json`.
  * 4. Standard user skills folders: `~/.agents/skills`, `~/.claude/skills`, `<fleet home>/skills`.
+ * The built-in skills folder that ships with fleetctl is always searched last, so the owner's
+ * own copy of a skill wins over a built-in of the same name.
  */
 export function skillsLibraryDirs(o: SkillsLibraryOptions = {}): string[] {
   const platform = o.platform ?? (process.platform as Platform);
@@ -119,27 +152,34 @@ export function skillsLibraryDirs(o: SkillsLibraryOptions = {}): string[] {
     return out;
   };
 
+  const builtin: string[] = [];
+  if (o.builtinDir !== null) {
+    const b = o.builtinDir ?? builtinSkillsDir({ env });
+    if (b !== undefined) builtin.push(b);
+  }
+
   if (o.skillsDir !== undefined) {
     const list = Array.isArray(o.skillsDir) ? o.skillsDir : [o.skillsDir];
-    return dedupe(list);
+    return dedupe([...list, ...builtin]);
   }
 
   const fromEnv = env[SKILLS_DIR_ENV];
   if (fromEnv !== undefined && fromEnv.trim() !== "") {
     const sep = platform === "win32" ? ";" : ":";
-    return dedupe(fromEnv.split(sep));
+    return dedupe([...fromEnv.split(sep), ...builtin]);
   }
 
   const fleetHome = o.fleetHome ?? getFleetHome({ platform, home, env });
   const configured = readFleetSettings(fleetHome)?.skills_dir;
   if (configured !== undefined && configured.trim() !== "") {
-    return dedupe([configured]);
+    return dedupe([configured, ...builtin]);
   }
 
   return dedupe([
     joinPath(p, home, ".agents", "skills"),
     joinPath(p, home, ".claude", "skills"),
     joinPath(p, fleetHome, "skills"),
+    ...builtin,
   ]);
 }
 
