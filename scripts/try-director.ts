@@ -1,6 +1,7 @@
 // Try the Director (task P10.SS1.SH1.T165) in a throwaway home: `bun scripts/try-director.ts`.
 // Stand-in machines (mac, rog, pc) and classes, 20 ready Tasks, the owner's caps and order from the
 // charter. Nothing outside a temporary folder is touched: no core, no agent, no real fleet home.
+import { dispatchArgv, OLDER_BUILD_REASON } from "../src/director.ts";
 import { readLedger, ledgerPath } from "../src/ledger.ts";
 import { SUPERVISOR_STARTED_KIND } from "../src/supervisor-log.ts";
 import { fillLines, makeStandinFleet } from "./director-standin.ts";
@@ -63,4 +64,40 @@ try {
   for (const k of r.skips.slice(0, 2)) say(`   waits ${k.task.id}: ${k.why}`);
 } finally {
   b.cleanup();
+}
+
+say();
+say(
+  "4. The stand-in ROG is a Windows machine with the project at C:\\Code\\GitHub\\standin (task P10.SS1.SH1.T169):",
+);
+const c = await makeStandinFleet({
+  remoteRoots: { rog: "C:\\Code\\GitHub\\standin", pc: "C:\\Code\\GitHub\\standin" },
+});
+try {
+  const r = await c.pass();
+  const rog = c.starts.find((s) => s.core === "rog");
+  if (rog === undefined) throw new Error("nothing started on rog");
+  say(`   ${r.started.filter((s) => s.machine === "rog").length} Tasks started on rog; the first runs:`);
+  say(`     ${(() => { const a = dispatchArgv(rog, c.fleetHome); return `fleetctl ${a.slice(a.indexOf("--fleet")).join(" ")}`; })()}`);
+  for (const f of r.failed) say(`   start failed ${f.start.task.id} on ${f.start.machine}: ${f.error}`);
+} finally {
+  c.cleanup();
+}
+
+say();
+say("5. The ROG has not registered the project; the PC's fleetctl is an older build without login-check:");
+const d = await makeStandinFleet({ remoteRoots: {} });
+const ok = { signedIn: true, detail: "stand-in", at: "" };
+d.deps.checkOn = async (core) =>
+  core === "pc"
+    ? { error: OLDER_BUILD_REASON, olderBuild: true }
+    : { "claude-code": ok, antigravity: ok };
+try {
+  const r = await d.pass();
+  for (const m of r.machines)
+    if (m.unavailable !== undefined) say(`   ${m.def.name} gets nothing new: ${m.unavailable}`);
+  const f = r.failed.find((x) => x.start.machine === "rog");
+  if (f !== undefined) say(`   start failed ${f.start.task.id} on rog: ${f.error}`);
+} finally {
+  d.cleanup();
 }
