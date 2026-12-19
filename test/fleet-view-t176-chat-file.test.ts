@@ -338,4 +338,26 @@ describe("T176: the saved file lives in the mod's own folder", () => {
     setHomes({ appHome: null });
     rmSync(tmp, { recursive: true, force: true });
   });
+
+  it("stays under the app's 1 MiB read however long the lines are; the newest are kept", async () => {
+    const tmp = realpathSync(mkdtempSync(joinPath(p, tmpdir(), "fc-t176c-")));
+    setHomes({ appHome: tmp });
+    const saved = await import(modUrl("chatsaved.js"));
+    const events = Array.from({ length: 400 }, (_, i) => ({
+      type: "message",
+      from: "first-mate",
+      to: "ty",
+      id: `m${i}`,
+      ts: `t${i}`,
+      text: `${i} ${"é".repeat(3000)}`,
+    }));
+    expect(await saved.saveChat("big", { path: "/x", events })).toBe(true);
+    const bytes = statSync(saved.savedFile("big")).size;
+    expect(bytes).toBeLessThan(1024 * 1024);
+    const back = await saved.readSavedChat("big");
+    expect(back.events.at(-1).id).toBe("m399");
+    expect(back.events.length).toBeLessThan(400);
+    setHomes({ appHome: null });
+    rmSync(tmp, { recursive: true, force: true });
+  });
 });

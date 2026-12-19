@@ -6,11 +6,13 @@
 // copy's chat file (lib.js readChatFile) itself, then the whole conversation as before.
 //
 // Written under the mod's own folder (`<app home>/mods/fleet-view/.gen/chat-last/<slug>.json`): mods write only there.
-import { appHome } from "herdr";
+import { appHome, readTextFile } from "herdr";
 import * as fs from "./safefs.js";
 
 /** The lines kept per project: the chat lists 300 at most (chat.js SHOW). */
 export const SAVED_MAX = 400;
+/** The saved file stays under this many characters: under the app's 1 MiB read even at 3 bytes a character. */
+export const SAVED_BYTES = 320 * 1024;
 const CHAT_TYPES = new Set(["message", "task", "approval"]);
 
 const genDir = () => `${String(appHome()).replace(/\\/g, "/")}/mods/fleet-view/.gen/chat-last`;
@@ -36,7 +38,13 @@ export async function saveChat(slug, { path = null, fleet = null, voices = [], e
   if (!list.length) return false;
   const s = `${path}|${fleet}|${[...voices].join(",")}|${sig(list)}`;
   if (LAST.get(slug) === s) return false;
-  const body = JSON.stringify({ v: 1, at: now.toISOString(), slug, path, fleet, voices: [...voices], events: list });
+  // Kept under the app's 1 MiB read (readTextFile): the oldest lines go first.
+  let body = "";
+  for (let from = 0; from < list.length; from += Math.max(1, Math.ceil((list.length - from) / 4))) {
+    body = JSON.stringify({ v: 1, at: now.toISOString(), slug, path, fleet, voices: [...voices], events: list.slice(from) });
+    if (body.length < SAVED_BYTES) break;
+  }
+  if (body.length >= SAVED_BYTES) return false;
   try {
     await fs.mkdir(genDir(), { recursive: true }).catch(() => {});
     await fs.writeFile(savedFile(slug), body);
@@ -51,7 +59,8 @@ export async function saveChat(slug, { path = null, fleet = null, voices = [], e
 export async function readSavedChat(slug) {
   if (!slug) return null;
   try {
-    const o = JSON.parse(await fs.readFile(savedFile(slug), "utf8"));
+    // readTextFile, not fs: the app's fs reads only inside the home folder, and an app home may be outside it.
+    const o = JSON.parse((await readTextFile(savedFile(slug))) ?? "null");
     if (!o || !Array.isArray(o.events) || typeof o.at !== "string") return null;
     return { at: o.at, slug: o.slug ?? slug, path: typeof o.path === "string" ? o.path : null, fleet: o.fleet ?? null, voices: Array.isArray(o.voices) ? o.voices : [], events: o.events };
   } catch {
