@@ -159,9 +159,29 @@ A write to a file plainly outside the repository and the working folder (another
 
 The refusal exits 2 like the others, records `guard.refused` with the rule `heredoc-file-write` in the ledger and files it, but its words differ: "Edit guard: refused. It writes `<target>` through a shell heredoc." followed by the rule, an order to make the change with the edit tool (Edit or Write in Claude Code, `apply_patch` in Codex) or a patch file applied with `git apply`, and not to retry the same write another way through the shell. It does not send the agent to `report blocked`, because the edit tool is the way on. `fleetctl guard check <command...>` answers for it too.
 
-It reaches the harnesses the command guard reaches: Claude Code (PreToolUse on `Bash|PowerShell` in the isolated copy's `.claude/settings.local.json`) and Codex (PreToolUse on `Bash` in `.codex/hooks.json`, still behind Codex's own trust prompt, above). OpenCode and Antigravity have no PreToolUse hook file FleetCommand writes, so they are not covered. It follows the `command_guard` setting. The owner's own global settings are never written.
+It reaches the harnesses the command guard reaches: Claude Code (PreToolUse on `Bash|PowerShell` in the isolated copy's `.claude/settings.local.json`) and Codex (PreToolUse on `Bash` in `.codex/hooks.json`, still behind Codex's own trust prompt, above). Task P10.SS1.SH1.T148 added OpenCode and Antigravity, below. It follows the `command_guard` setting. The owner's own global settings are never written.
 
-The check is `bun test test/heredoc-guard.test.ts`: a table of refused and allowed commands, then real hook calls: the hook command dispatch writes into an isolated copy's `settings.local.json` is run through `sh -c` with Claude Code's PreToolUse JSON on standard input, for Bash and PowerShell, and its exit code, words and ledger record are read.
+#### OpenCode and Antigravity (task P10.SS1.SH1.T148)
+
+Both run the same `fleetctl guard hook`, so the wrecking rules, the heredoc rule, the setting, the ledger record and the filing are one code path. `fleetctl guard hook ... --harness opencode|antigravity` is what dispatch writes.
+
+- **OpenCode**: a plugin, `.opencode/plugins/fleet-command-guard.js` (and the same file in `.opencode/plugin/`, the folder name older OpenCode versions read). Its `tool.execute.before` hook takes each `bash` call, hands `{tool_name, tool_input.command, cwd}` to `fleetctl guard hook` on standard input and, when the hook exits 2, throws the hook's words, which stops the tool. Any other answer, or a hook that cannot start, lets the call run. The hook program and arguments are written into the plugin as one JSON array, so no shell parses them.
+- **Antigravity (`agy`)**: `.agents/hooks.json` in the isolated copy, under the hook name `fleet-command-guard`: a `PreToolUse` group with matcher `run_command` (agy 1.5's tool name for a shell command). agy sends camelCase JSON (`toolCall.args.CommandLine`, `cwd`) and reads the answer from standard output, so with `--harness antigravity` the hook exits 0 and prints `{"decision":"deny","reason":"..."}` on a refusal and `{}` otherwise (an answer with no decision goes on to agy's normal permission checks; the hook never answers `allow`). A second install replaces the entry and keeps the owner's other hooks. agy loads a workspace's hooks only once the folder is trusted; the adapter already answers its folder-trust menu "Yes, I trust this folder".
+
+Both files are added to the isolated copy's git exclude, so a commit never takes them. A failure to write them is a dispatch warning.
+
+What is not proved: OpenCode 1.19 on the PC (the one installed here) hangs before the model call with no model, so a plugin could not be seen loading in a real OpenCode session here. The plugin follows OpenCode's documented plugin API (`.opencode/plugins/`, `tool.execute.before`); the check is a test that imports the written file and calls its hook the way OpenCode does.
+
+#### Harnesses with no enforced hook: the report-time check
+
+Codex's hook file is written but Codex does not trust it yet (above), and Gemini CLI, Pi and Perplexity have no hook mechanism FleetCommand writes to, so for them the guard cannot refuse a heredoc write as it happens. Instead a `done` report from an isolated copy that has no enforced guard hook (`src/heredoc-report.ts`) reads the agent's own chat transcript (Claude Code's `~/.claude/projects` and Codex's `~/.codex/sessions` rollouts for that folder), runs every shell command in it through `checkHeredocWrite`, and flags each heredoc file write:
+
+- `fleetctl report done` prints `fleetctl report: warning: the edit rule (no file written through a shell heredoc): ...` on standard error, one per write, with the command and the transcript line;
+- a `guard.heredoc-flagged { task, count, flags }` record goes to the ledger.
+
+It flags and never stops the report. A copy whose harness enforces the guard (Claude Code, OpenCode, Antigravity) is not scanned: the hook already refused those writes. A harness with no hook and no transcript this program can read (Gemini CLI, Pi, Perplexity) is not checked at all: nothing flags a heredoc write there.
+
+The check for OpenCode, Antigravity and the report-time flag is `bun test test/heredoc-harnesses.test.ts`. The check is `bun test test/heredoc-guard.test.ts`: a table of refused and allowed commands, then real hook calls: the hook command dispatch writes into an isolated copy's `settings.local.json` is run through `sh -c` with Claude Code's PreToolUse JSON on standard input, for Bash and PowerShell, and its exit code, words and ledger record are read.
 
 ## The isolated copy's commit-msg hook (task P10.SS1.SH1.T146)
 
