@@ -239,7 +239,10 @@ export async function recordChatAnswers(
   const now = (o.now ?? Date.now)();
   const file = answeredFile(o.home);
   const done = readAnswered(file);
-  const turns = chatTurns(tailLines(transcript)).filter((t) => {
+  const lines = tailLines(transcript);
+  // The hook runs at every stop: a transcript with no chat line in it costs no parsing.
+  if (!lines.some((l) => l.includes(" chat kept in "))) return notes;
+  const turns = chatTurns(lines).filter((t) => {
     const at = Date.parse(t.ts);
     return (
       !done.includes(t.key) &&
