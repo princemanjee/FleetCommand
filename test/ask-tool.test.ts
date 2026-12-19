@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -15,6 +16,7 @@ import { join } from "node:path";
 import {
   ASK_INPUT_SCHEMA,
   ASK_TOOL,
+  REPORT_TOOL,
   askOwner,
   handleRpc,
   parseAsk,
@@ -260,7 +262,10 @@ describe("the MCP server", () => {
       id: 2,
       method: "tools/list",
     })) as { result: { tools: { name: string }[] } };
-    expect(list.result.tools.map((t) => t.name)).toEqual([ASK_TOOL]);
+    expect(list.result.tools.map((t) => t.name)).toEqual([
+      ASK_TOOL,
+      REPORT_TOOL,
+    ]);
     expect(
       await handleRpc({ jsonrpc: "2.0", method: "notifications/initialized" }),
     ).toBeUndefined();
@@ -294,6 +299,77 @@ describe("the MCP server", () => {
     };
     expect(call.result.isError).toBe(false);
     expect(call.result.content[0]?.text).toContain("Chosen: Database");
+  });
+});
+
+describe("report_status (task P23.SS1.SH1.T10)", () => {
+  const records = (root: string) =>
+    readFileSync(join(root, ".fleet", "ledger", "events.jsonl"), "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map(
+        (l) => JSON.parse(l) as { kind: string; data: Record<string, string> },
+      );
+  const call = (berth: string, args: unknown) =>
+    handleRpc(
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: REPORT_TOOL, arguments: args },
+      },
+      callOpts(berth),
+    ) as Promise<{ result: { content: { text: string }[]; isError: boolean } }>;
+
+  test("a done report lands in the ledger, as fleetctl report done does", async () => {
+    const { root, berth } = repo();
+    const r = await call(berth, { state: "done", line: "read-only work done" });
+    expect(r.result.isError).toBe(false);
+    expect(r.result.content[0]?.text).toContain("Reported done");
+    const done = records(root).filter((x) => x.kind === "ship.report");
+    expect(done.map((x) => x.data)).toEqual([
+      { state: "done", line: "read-only work done" },
+    ]);
+  });
+
+  test("blocked with a key, then resolved, close the same record", async () => {
+    const { root, berth } = repo();
+    await call(berth, { state: "blocked", line: "no access", key: "acc" });
+    await call(berth, { state: "resolved", line: "got it", key: "acc" });
+    expect(
+      records(root)
+        .filter((x) => x.kind === "ship.report")
+        .map((x) => [x.data.state, x.data.key]),
+    ).toEqual([
+      ["blocked", "acc"],
+      ["resolved", "acc"],
+    ]);
+  });
+
+  test("a question state is refused (use ask_owner) and an empty line is refused", async () => {
+    const { berth } = repo();
+    const q = await call(berth, { state: "needs-decision", line: "A or B?" });
+    expect(q.result.isError).toBe(true);
+    expect(q.result.content[0]?.text).toContain("ask_owner");
+    const e = await call(berth, { state: "done", line: "  " });
+    expect(e.result.isError).toBe(true);
+    expect(e.result.content[0]?.text).toContain("empty");
+  });
+
+  test("Pi's extension registers it, with its own tools entry and no shell", () => {
+    const pi = SHIP_CLASSES.find((c) => c.name === "pi");
+    const r = pi?.routing?.(
+      {
+        baseUrl: "http://x",
+        key: "k",
+        model: "omniroute/m",
+        berth: "/b",
+      } as never,
+      "linux",
+    );
+    const ext = r?.files?.find((f) => f.path.endsWith("fleet-ask.ts"));
+    expect(ext?.content).toContain('"report_status"');
+    expect(ext?.content).toContain('spawn("fleetctl", argv');
   });
 });
 

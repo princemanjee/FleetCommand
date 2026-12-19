@@ -79,6 +79,48 @@ export const ASK_INPUT_SCHEMA = {
   required: ["questions"],
 } as const;
 
+/**
+ * The report tool (task P23.SS1.SH1.T10): `fleetctl report` for an agent with no shell (a read-only Codex, a
+ * template without Bash). Served by the same MCP server as ask_owner; a question still goes through ask_owner.
+ */
+export const REPORT_TOOL = "report_status";
+export const REPORT_TOOL_STATES = [
+  "working",
+  "blocked",
+  "paused",
+  "done",
+  "failed",
+  "resolved",
+] as const;
+
+export const REPORT_INPUT_SCHEMA = {
+  type: "object",
+  properties: {
+    state: {
+      type: "string",
+      enum: REPORT_TOOL_STATES,
+      description:
+        "working, blocked, paused, done, failed, or resolved (closes the blocked or paused record with the same key). To ask a question use ask_owner.",
+    },
+    line: {
+      type: "string",
+      description:
+        "One line, at most 500 characters: what you did, or what is stuck.",
+    },
+    key: {
+      type: "string",
+      description:
+        "A short slug (lower-case letters, digits, . _ -). Needed for blocked, paused and resolved; resolved names the record it closes.",
+    },
+  },
+  required: ["state", "line"],
+} as const;
+
+export const REPORT_DESCRIPTION =
+  "Report to the supervisor, the same as `fleetctl report <state> <line> [--key <slug>]`, when you have no shell to run it. " +
+  "Say done when your work is ready for review, failed when it cannot be done, blocked or paused (with a key) when you must wait, " +
+  "and resolved (with the same key) when the wait is over. Reports are sparse: report when the supervisor must act or when you finish.";
+
 export const ASK_DESCRIPTION =
   "Ask the owner a question when you need a decision you cannot make yourself (taste, money, an irreversible step, " +
   "or a choice the brief does not settle). It is held on the Decisions page for your Task and the call waits for " +

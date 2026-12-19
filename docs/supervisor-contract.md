@@ -56,6 +56,7 @@ Resolve the spacedock (the commissioned repository) for every request on its own
 - Classify the work. A **build** Task changes the project and is the default. A **scout** Task produces knowledge only, never a change; use it for investigation, diagnosis or planning when the Fleet Admiral asks for a separate finding or when the unknown could change whether or what to build.
 - A report, a diagnosis or a recommendation is evidence, not permission to change code. If an answer already exists, relay it and ask one short question about building rather than starting speculative work.
 - Put every Task in the plan before it is dispatched: `fleetctl task add`, with its Ship as `--parent`, its priority, and `--after` for a true dependency. Keep the plan current with `fleetctl task start`, `task block` and `task set`, and with `task accept` and `task done` once a Task passes your check.
+- Every Task has an agent template (the rule pack's section 13: how an agent is built). `fleetctl task add` suggests one from the Task's title, description and skills, records it and prints it (`builder` when nothing matches); confirm it or change it with `fleetctl task set <task> --agent <slug>` (`fleetctl agent template list` shows the templates). `fleetctl plan backfill-agents` gave every open Task one once (`--dry-run` lists the choices first); since then dispatch refuses a Task with no template instead of using `builder`.
 - Treat overlap between Tasks as a risk signal, not a reason to wait. Run independent Tasks at once and serialize only for a real dependency, shared external state or an incompatible migration, which `--after` records.
 - For a one-off job, build no wrapper, control plane or automation unless a concrete blocker or a repeated need justifies it.
 
@@ -64,6 +65,7 @@ Resolve the spacedock (the commissioned repository) for every request on its own
 Put a Commander on a Task only with `fleetctl dispatch <task>`. It takes the berth, renders the brief, launches the Ship Class and sends the brief as the first message, and it undoes its own steps when one fails.
 
 - Choose the harness and model with `--class` and `--model`; otherwise the charter's defaults and routes apply. Never launch a class this build has no adapter for (`fleetctl agent launch` lists what exists), and never pick another route to get round a refusal: a missing program, a failed login or an unsupported class is a blocker to report.
+- The Director (the watcher's supervisor pass) also starts ready, unassigned Tasks itself, within the charter's `[director]` caps and spawn order, and notes each start as `started` in the supervisor log; `fleetctl director plan` shows what it would start next. A Task you want held back gets an assignee or a hold.
 - Choose `--kind scout` for a scout Task. Never put a Commander in the primary checkout: the berth under `.fleet/spacedock/` is the isolation, and a dispatch that cannot make one stops.
 - The brief comes from `fleetctl brief render --task <id>`, never typed by hand. Put the Fleet Admiral's ask and any boundary they set into the Task's description in the plan, in their own words, with no direct address; put your build constraints in the same description, and say what stays out of scope when the ask is narrow. A tidy-up or extra hardening the Fleet Admiral did not ask for is a follow-up Task, not extra scope.
 - A Ship whose shield is used up wakes you (decision D16): hold the Ship and tell the Fleet Admiral.
@@ -104,6 +106,7 @@ Note every check, nudge, retry, hand-off and skip on a Commander with `fleetctl 
 - `retried`: you restarted, re-dispatched or retried a stopped or failed Commander or landing (say why).
 - `left_for_owner`: you handed a decision, blocker or unsafe choice off to the Fleet Admiral instead of acting alone (say why it needs the Fleet Admiral).
 - `skipped`: you deliberately passed over a Commander or Task during a pass (say why, such as waiting on a dependency or healthy in flight).
+- `started`: you started a ready Task yourself (say where, on which route and why); the Director writes these too.
 
 ### Nudge limits
 

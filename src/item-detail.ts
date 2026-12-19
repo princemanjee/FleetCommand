@@ -16,12 +16,12 @@ import { joinPath, type Platform } from "./paths.ts";
 import {
   findItem,
   type ItemDetailValue,
+  PlanError,
   type PlanItem,
   type PlanOptions,
-  PlanError,
   updatePlan,
 } from "./plan-store.ts";
-import { TOKENS_SOURCE, type TaskTokens, taskTokens } from "./token-views.ts";
+import { type TaskTokens, TOKENS_SOURCE, taskTokens } from "./token-views.ts";
 
 /** The source of a value written by fleetctl as the work ran. */
 export const RECORDED = "recorded";
@@ -115,6 +115,8 @@ export function fromDispatch(
   put(f, "models", model ? [model] : undefined, source);
   put(f, "machine", str(d.machine) ?? machine, source);
   put(f, "terminal", str(d.terminal), source);
+  // The agent template the Commander was built from (task P23.SS1.SH1.T5).
+  put(f, "template", str(d.template), source);
   return f;
 }
 
@@ -624,6 +626,7 @@ export const RUN_KEYS = [
   "models",
   "machine",
   "terminal",
+  "template",
   "finished",
   "last_activity",
   "tests",
