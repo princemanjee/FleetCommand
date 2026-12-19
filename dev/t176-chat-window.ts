@@ -263,8 +263,16 @@ try {
     for (let i = 0; i < 120 && !got; i++) {
       got = firstLines().slice(before)[0];
       // The layout is restored from shared.json; a window that started elsewhere is switched (every 5 s).
-      if (!got && i % 20 === 0)
-        run(["do", "layout.switch", "--name", "fleet-view"]);
+      if (!got && i % 20 === 0) {
+        const sw = run(["do", "layout.switch", "--name", "fleet-view"]);
+        if (i === 0 || sw.status !== 0)
+          say(
+            `   layout.switch -> ${sw.status} ${String(sw.stdout ?? "").trim()} ${String(sw.stderr ?? "").trim()}`.slice(
+              0,
+              400,
+            ),
+          );
+      }
       if (!got) await sleep(250);
     }
     const seen = Date.now();
