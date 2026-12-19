@@ -12,29 +12,20 @@ import {
   reasonGone,
   reviewBlocked,
 } from "../src/blocked-review.ts";
-import { writeLoginBook } from "../src/director.ts";
-import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
-import {
-  acceptItem,
-  addItem,
-  moveItem,
-  type Plan,
-  type PlanItem,
-  readPlan,
-  setItem,
-} from "../src/plan-store.ts";
-import { REPORT_KIND } from "../src/report.ts";
+import { ledgerPath, readLedger } from "../src/ledger.ts";
+import { type Plan, type PlanItem, readPlan } from "../src/plan-store.ts";
 import {
   SUPERVISOR_RAISED_KIND,
   SUPERVISOR_UNBLOCKED_KIND,
 } from "../src/supervisor-log.ts";
-import { holdTask } from "../src/hold.ts";
 import {
-  makeStandinFleet,
-  ownerCharter,
-  type StandinFleet,
-} from "../scripts/director-standin.ts";
-
+  blockedStatus,
+  CHECKED_BLOCKS,
+  depDone,
+  makeBlockedFleet,
+  resolveBlock,
+} from "../scripts/blocked-standin.ts";
+import type { StandinFleet } from "../scripts/director-standin.ts";
 
 describe("parseBlockReason", () => {
   test("reads each kind of reason, with or without words after a colon", () => {
@@ -298,76 +289,8 @@ afterEach(() => {
   fleet = undefined;
 });
 
-/** A throwaway fleet where nothing starts (every cloud class signed out, no local slot) so only the review acts. */
-async function blockedFleet(): Promise<StandinFleet> {
-  // start = false: the Director starts nothing here, so only the review moves Tasks.
-  const f = await makeStandinFleet({
-    tasks: 0,
-    charter: ownerCharter().replace("start = true", "start = false"),
-  });
-  const add = (id: string, extra: Record<string, unknown> = {}) =>
-    addItem(f.repo, {
-      level: "task",
-      id,
-      parent: "SH1",
-      title: `Task ${id}`,
-      status: "todo",
-      ...extra,
-    });
-  await add("DEP");
-  await add("ASK");
-  await add("B-DECISION");
-  await add("B-AFTER", { after: ["DEP"] });
-  await add("B-LOGIN");
-  await add("B-MACHINE");
-  await add("B-OWNER");
-  await add("B-NONE");
-  await add("B-WORDS");
-  const held = await holdTask(f.repo, {
-    origin: "ASK",
-    prompt: "Which way?",
-    options: [
-      { text: "Left", reason: "short", recommended: true },
-      { text: "Right", reason: "long", recommended: false },
-    ],
-    reasons: "a test",
-  });
-  await moveItem(f.repo, "B-DECISION", "block", {
-    reason: `decision ${held.id}`,
-  });
-  await moveItem(f.repo, "B-AFTER", "block", {}); // its reason is implied
-  await moveItem(f.repo, "B-LOGIN", "block", {
-    reason: "login rog antigravity",
-  });
-  await moveItem(f.repo, "B-MACHINE", "block", { reason: "machine pc" });
-  await moveItem(f.repo, "B-OWNER", "block", {
-    reason: "owner dns: the owner adds the DNS record",
-  });
-  await setItem(f.repo, "B-NONE", { status: "blocked" });
-  await moveItem(f.repo, "B-WORDS", "block", { reason: "Waits on a vendor." });
-  // Nothing starts: every route is signed out, so only the review moves Tasks.
-  f.logins = {
-    mac: { "claude-code": false, antigravity: false },
-    rog: { "claude-code": false, antigravity: false },
-    pc: { "claude-code": false, antigravity: false },
-  };
-  const pc = f.machines.find((m) => m.name === "pc");
-  if (pc !== undefined) pc.state = "disconnected" as never;
-  return f;
-}
-
-/** The dependency is accepted and done, as the owner's acceptance leaves it. */
-async function depDone(f: StandinFleet): Promise<void> {
-  await acceptItem(f.repo, "DEP", "test: accepted");
-  await setItem(f.repo, "DEP", { status: "done" });
-}
-
-const statusOf = (f: StandinFleet) =>
-  Object.fromEntries(
-    (readPlan(f.repo)?.items ?? [])
-      .filter((i) => i.id.startsWith("B-"))
-      .map((i) => [i.id, i.status]),
-  );
+const blockedFleet = () => makeBlockedFleet();
+const statusOf = blockedStatus;
 
 describe("the Director pass reviews blocked Tasks", () => {
   test("a block made with no reason records the one it can see", async () => {
@@ -384,67 +307,8 @@ describe("the Director pass reviews blocked Tasks", () => {
     expect(Object.values(statusOf(f)).every((s) => s === "blocked")).toBe(true);
 
     // Resolve each reason in turn: the next pass unblocks exactly that Task.
-    const steps: [string, () => Promise<void>][] = [
-      [
-        "B-DECISION",
-        async () => {
-          const { answerHold } = await import("../src/hold.ts");
-          const d = readPlan(f.repo)?.items.find(
-            (i) => i.hold?.origin === "ASK",
-          );
-          await answerHold(f.repo, {
-            id: d?.id as string,
-            option: "Left",
-            words: "left",
-          });
-        },
-      ],
-      ["B-AFTER", async () => depDone(f)],
-      [
-        "B-LOGIN",
-        async () => {
-          f.logins.rog = { "claude-code": false, antigravity: true };
-          // The login book is written by the check; the pass reads the book.
-          writeLoginBook(f.fleetHome, {
-            machines: {
-              mac: {},
-              rog: {
-                antigravity: { signedIn: true, detail: "ok", at: "" },
-              },
-              pc: {},
-            },
-          });
-        },
-      ],
-      [
-        "B-MACHINE",
-        async () => {
-          const pc = f.machines.find((m) => m.name === "pc");
-          if (pc !== undefined) pc.state = "connected";
-        },
-      ],
-      [
-        "B-OWNER",
-        async () => {
-          await appendEvent(f.repo, {
-            kind: REPORT_KIND,
-            actor: "cmd-B-OWNER",
-            data: {
-              state: "resolved",
-              line: "the record is in",
-              key: "dns",
-              status: "resolved",
-            },
-          });
-        },
-      ],
-    ];
-    for (const [id, resolve] of steps) {
-      await resolve();
-      // The login step's check result must stay: no new check rewrites the book in this pass.
-      f.runtime.loginCheckedAt.set("rog", Date.now());
-      f.runtime.loginCheckedAt.set("mac", Date.now());
-      f.runtime.loginCheckedAt.set("pc", Date.now());
+    for (const id of CHECKED_BLOCKS) {
+      await resolveBlock(f, id);
       const r = await f.pass();
       expect(r.unblocked.map((u) => u.task)).toEqual([id]);
       expect(statusOf(f)[id]).toBe("todo");
@@ -456,7 +320,7 @@ describe("the Director pass reviews blocked Tasks", () => {
     const notes = readLedger(ledgerPath(f.repo)).records.filter(
       (x) => x.kind === SUPERVISOR_UNBLOCKED_KIND,
     );
-    expect(notes.map((n) => n.data?.task)).toEqual(steps.map(([id]) => id));
+    expect(notes.map((n) => n.data?.task)).toEqual([...CHECKED_BLOCKS]);
     expect(notes.every((n) => n.actor === "director")).toBe(true);
     expect(String(notes[0]?.data?.why)).toMatch(/^unblocked: it waited on decision/);
   });
@@ -512,24 +376,25 @@ describe("the Director pass reviews blocked Tasks", () => {
     expect(statusOf(fleet)["B-AFTER"]).toBe("blocked");
   });
 
+  test("resolving several reasons at once unblocks exactly those in one pass", async () => {
+    fleet = await blockedFleet();
+    await fleet.pass();
+    await resolveBlock(fleet, "B-LOGIN");
+    await resolveBlock(fleet, "B-OWNER");
+    const r = await fleet.pass();
+    expect(r.unblocked.map((u) => u.task).sort()).toEqual([
+      "B-LOGIN",
+      "B-OWNER",
+    ]);
+  });
+
   test("with start = true, a Task unblocked by the pass is started in that same pass", async () => {
-    fleet = await makeStandinFleet({ tasks: 0 });
-    await addItem(fleet.repo, {
-      level: "task",
-      id: "DEP",
-      parent: "SH1",
-      title: "Task DEP",
-      status: "todo",
-    });
-    await addItem(fleet.repo, {
-      level: "task",
-      id: "B-AFTER",
-      parent: "SH1",
-      title: "Task B-AFTER",
-      status: "todo",
-      after: ["DEP"],
-    });
-    await moveItem(fleet.repo, "B-AFTER", "block", {});
+    fleet = await makeBlockedFleet({ start: true });
+    await fleet.pass();
+    expect(fleet.starts.map((s) => s.start.task.id).sort()).toEqual([
+      "ASK",
+      "DEP",
+    ]);
     await depDone(fleet);
     const r = await fleet.pass();
     expect(r.unblocked.map((u) => u.task)).toEqual(["B-AFTER"]);

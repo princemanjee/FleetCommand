@@ -25,19 +25,6 @@ export type BlockReason =
   | { kind: "owner"; key: string; words?: string }
   | { kind: "report"; key: string; words?: string };
 
-export const BLOCK_REASON_KINDS = [
-  "decision",
-  "after",
-  "login",
-  "machine",
-  "owner",
-  "report",
-] as const;
-
-/** How the reasons are written, for usage lines and errors. */
-export const BLOCK_REASON_FORMS =
-  "decision <id> | after <task> | login <machine> <class> | machine <name> | owner <key> | report <key>, each with optional ': <words>'";
-
 const WORD = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 /** The reason a `blocked_reason` line names, or undefined when it is free words. */
