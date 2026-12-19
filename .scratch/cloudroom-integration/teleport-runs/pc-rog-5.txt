@@ -1,0 +1,53 @@
++0s p16 teleport proof: pc -> rog, class claude-code, model haiku, private session p16tpmxtplg55
++0s code word harbour3335
++0s compiled this branch's fleetctl (7c1d613 proof) for bun-windows-x64
++0s private core p16tpmxtplg55 up on pc; fleet home %USERPROFILE%\AppData\Local\Temp\p16tpmxtplg55\fleet-home
++4s private core p16tpmxtplg55 up on rog; fleet home %USERPROFILE%\AppData\Local\Temp\p16tpmxtplg55\fleet-home
++5s rog's fleetctl 0.10.3 (8f4c0b69 2026-12-19); pc's fleetctl 0.10.3 (7c1d613 proof)
++6s pc's private core reaches rog's private core
++8s throwaway repository on pc, pushed to its origin on rog and cloned there
++10s commissioned on pc and rog; task E1.F1.S1.T1 in both plans (the code word only on pc)
++14s pc ledger: {"v":1,"id":"4ee4bb81-7ff4-4ea3-9960-5e204ff7f4bc","ts":"2026-12-19T00:59:11.182Z","kind":"ship.session","data":{"task":"E1.F1.S1.T1","class":"claude-code","session":"03b5cb2f-7217-4c55-a585-9ebf20d6d15d","berth":"%USERPROFILE%\\AppData\\Local\\Temp\\p16tpmxtplg55\\dock\\.fleet\\spacedock\\cmd-E1.F1.S1.T1","sector":"windows","model":"haiku"}}
++14s dispatched claude-code on pc as t1 in %USERPROFILE%\AppData\Local\Temp\p16tpmxtplg55\dock\.fleet\spacedock\cmd-E1.F1.S1.T1
++21s first turn done on pc (turn 1); its screen ends:
+  | ✻ Cogitated for 7s · done 6:59 PM
+  | ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  | ❯
+  | ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  |     ▪  ~  ..  .fleet  spacedock  cmd-E1.F1.S1.T1 ▪  cmd-E1.F1.S1.T1 ▪  88% ▪  73% (22G/31G) ▪  2026-12-18 @  18:59:11                                              73893 tokens
+  |     cmd-E1.F1.S1.T1 ▪  Haiku 5.5 ▪  1000000 ▪ 0% ▪  $0.0000 ▪  0 ▪  0m 2s ▪  5h 0% ▪  7d 0%                                                                 ◐ medium · /effort
+  |   ░▒▓  ready (0%) · 03b5cb2funable to create text based on template                                                                                                                               /rc
+  |   ⏵⏵ auto mode on (shift+tab to cycle) · ← 5 agents
++30s fleetctl teleport: {"task":"E1.F1.S1.T1","id":"56101e0f-a3cf-43f4-adc6-e89f342b8ad5","from":"windows","to":"rog","outcome":"moved","stages":["checked","frozen","copied","arrived","done"],"berth":"%USERPROFILE%\\AppData\\Local\\Temp\\p16tpmxtplg55\\dock\\.fleet\\spacedock\\cmd-E1.F1.S1.T1","terminal":"t1","how":"resume","warnings":[]}
++31s pc ledger: {"v":1,"id":"fac25ebc-6c97-4a31-9abc-caad0db4c052","ts":"2026-12-19T00:59:19.380Z","kind":"ship.teleport","data":{"task":"E1.F1.S1.T1","id":"56101e0f-a3cf-43f4-adc6-e89f342b8ad5","from":"windows","to":"rog","stage":"checked","berth":"%USERPROFILE%\\AppData\\Local\\Temp\\p16tpmxtplg55\\dock\\.fleet\\spacedock\\cmd-E1.F1.S1.T1"}}
++31s pc ledger: {"v":1,"id":"18a8e68d-6818-406d-99d1-08d5cf99db0a","ts":"2026-12-19T00:59:20.194Z","kind":"ship.teleport","data":{"task":"E1.F1.S1.T1","id":"56101e0f-a3cf-43f4-adc6-e89f342b8ad5","from":"windows","to":"rog","stage":"frozen","branch":"fleet/cmd/E1.F1.S1.T1"}}
++31s pc ledger: {"v":1,"id":"6e4d042c-ac9f-4662-b560-9a32b761443e","ts":"2026-12-19T00:59:20.684Z","kind":"ship.teleport","data":{"task":"E1.F1.S1.T1","id":"56101e0f-a3cf-43f4-adc6-e89f342b8ad5","from":"windows","to":"rog","stage":"copied","file":"%USERPROFILE%\\.claude\\projects\\C--Users-Prince-AppData-Local-Temp-p16tpmxtplg55-dock--fleet-spacedock-cmd-E1-F1-S1-T1\\03b5cb2f-7217-4c55-a585-9ebf20d6d15d.jsonl"}}
++31s pc ledger: {"v":1,"id":"0c386a7e-55d9-4829-bac5-3c1e54dd8245","ts":"2026-12-19T00:59:27.286Z","kind":"ship.teleport","data":{"task":"E1.F1.S1.T1","id":"56101e0f-a3cf-43f4-adc6-e89f342b8ad5","from":"windows","to":"rog","stage":"arrived","berth":"%USERPROFILE%\\AppData\\Local\\Temp\\p16tpmxtplg55\\dock\\.fleet\\spacedock\\cmd-E1.F1.S1.T1","terminal":"t1","how":"resume"}}
++31s pc ledger: {"v":1,"id":"72794e19-b8fb-46d6-9c21-581f3f72f70f","ts":"2026-12-19T00:59:27.873Z","kind":"ship.teleport","data":{"task":"E1.F1.S1.T1","id":"56101e0f-a3cf-43f4-adc6-e89f342b8ad5","from":"windows","to":"rog","stage":"done","berth":"%USERPROFILE%\\AppData\\Local\\Temp\\p16tpmxtplg55\\dock\\.fleet\\spacedock\\cmd-E1.F1.S1.T1","terminal":"t1"}}
++31s rog ledger: {"v":1,"id":"d5e38d02-d4ac-4dd8-8f4c-eba1a1bfd812","ts":"2026-12-19T00:59:25.673Z","kind":"ship.teleport","data":{"task":"E1.F1.S1.T1","id":"56101e0f-a3cf-43f4-adc6-e89f342b8ad5","from":"windows","to":"windows","stage":"arrived","berth":"%USERPROFILE%\\AppData\\Local\\Temp\\p16tpmxtplg55\\dock\\.fleet\\spacedock\\cmd-E1.F1.S1.T1","terminal":"t1","how":"resume"}}
++31s pc's old terminal t1: gone
++37s   the agent is blocked (a prompt); pressing esc
++40s the Commander on rog (rog/t1) finished the resume message (turn 1)
++42s after the question, rog's screen ends:
+  |   ⎿  9 skills available
+  |   Did not run 1 call
+  |   ⎿  $ fleetctl report done "Remembered the code word for E1.F1.S1.T1 and replied noted. No files changed, so there was nothing to commit on fleet/cmd/E1.F1.S1.T1."
+  |   ⎿  Interrupted · What should Claude do instead?
+  | ❯ What was the code word in your task? Reply with only the code word, nothing else.
+  | ● harbour3335
+  | ✻ Churned for 0s · done 6:59 PM
+  |                                                                                                                                             Update available · run winget upgrade Anthropic.ClaudeCode
+  | ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  | ❯
+  | ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  |   ⏸ manual mode on · ? for shortcuts
++42s the Commander on rog answered harbour3335, which rog was never sent: it kept its conversation
++42s repeat teleport exited 0: outcome already; E1.F1.S1.T1 was already teleported to rog; nothing changed
++43s teardown on rog exited 0: forced past: the Commander never reported done (it made no report since it was dispatched)
++44s teardown on pc exited 0: forced past: the Commander never reported done (it made no report since it was dispatched)
++44s this run's native session files on pc: removed 2: C--Users-princ-AppData-Local-Temp-p16tpmxtplg55-dock, C--Users-princ-AppData-Local-Temp-p16tpmxtplg55-dock--fleet-spacedock-cmd-E1-F1-S1-T1
++44s this run's native session files on rog: exit 1: removed %USERPROFILE%\.claude\projects\C--Users-Prince-AppData-Local-Temp-p16tpmxtplg55-dock removed %USERPROFILE%\.claude\projects\C--Users-Prince-AppData-Local-Temp-p16tpmxtplg55-dock--fleet-spacedock-cmd-E1-F1-S1-T1
++45s private core on rog stopped, its folders removed (exit 0)
++47s private core on pc stopped, its folders removed
++47s RESULT PASS
+EXIT 0
