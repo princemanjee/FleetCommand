@@ -20,7 +20,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { AcpClient, AcpError, TurnText } from "./acp-client.ts";
+import { AcpClient, type AcpError, TurnText } from "./acp-client.ts";
 import {
   type AcpEntry,
   findShipClass,
@@ -86,7 +86,8 @@ export function osc7501(state: string, msg?: string): string {
   const m =
     msg === undefined
       ? ""
-      : `;msg=${msg.replace(/[;\x00-\x1f\x7f]/g, " ").slice(0, 200)}`;
+      : // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters would end the OSC field
+        `;msg=${msg.replace(/[;\x00-\x1f\x7f]/g, " ").slice(0, 200)}`;
   return `\x1b]7501;state=${state}${m}\x07`;
 }
 
@@ -122,11 +123,9 @@ export class InputReader {
     let rest = chunk;
     // A chunk of several lines without brackets or keys is a paste: one prompt.
     const body = chunk.replace(/[\r\n]+$/, "");
-    if (
-      !this.pasting &&
-      /[\r\n]/.test(body) &&
-      !/[\x1b\x03\x7f\b]/.test(chunk)
-    ) {
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: Esc, Ctrl+C and backspace are keys, not paste
+    const keys = /[\x1b\x03\x7f\b]/;
+    if (!this.pasting && /[\r\n]/.test(body) && !keys.test(chunk)) {
       const text = body.replace(/\r\n?/g, "\n");
       this.line += text;
       events.push({ kind: "echo", text });
@@ -153,6 +152,7 @@ export class InputReader {
       const c = rest[0] as string;
       if (c === "\x1b") {
         // A key's escape sequence (arrows, function keys) is not an interrupt; Esc alone is.
+        // biome-ignore lint/suspicious/noControlCharactersInRegex: an escape sequence starts with Esc
         const seq = /^\x1b(\[[0-9;?]*[ -/]*[@-~]|O.)/.exec(rest);
         if (seq !== null) {
           rest = rest.slice(seq[0].length);
@@ -301,7 +301,9 @@ export class AcpHost {
     const entry = this.entry();
     const [program, ...rest] = entry.launch;
     if (program === undefined)
-      throw new AcpHostRefusal(`${this.o.cls.name}'s acp entry names no program`);
+      throw new AcpHostRefusal(
+        `${this.o.cls.name}'s acp entry names no program`,
+      );
     if (!this.io.found(program))
       throw new AcpHostRefusal(
         `${program} is not installed (not found on PATH), so ${this.o.cls.name} cannot start; install it and sign in`,
@@ -322,10 +324,16 @@ export class AcpHost {
       onUpdate: (_s, u) => {
         if (this.loading) return; // a loaded session's history is not printed again
         if (u.kind === "text") {
-          const t = (this.turn ??= new TurnText(cumulative));
+          if (this.turn === undefined) this.turn = new TurnText(cumulative);
+          const t = this.turn;
           const show = t.add(u.text, u.messageId);
           if (show !== "") this.say(show);
-        } else if (u.kind === "tool" && u.id !== undefined && !this.tools.has(u.id) && u.title !== "") {
+        } else if (
+          u.kind === "tool" &&
+          u.id !== undefined &&
+          !this.tools.has(u.id) &&
+          u.title !== ""
+        ) {
           this.tools.add(u.id);
           this.say(`\n[${u.title}]\n`);
         }
@@ -375,7 +383,10 @@ export class AcpHost {
         this.sessionId = this.o.session;
       } else this.sessionId = await client.newSession(this.o.cwd);
     } catch (e) {
-      const what = this.o.session === undefined ? "a new session" : `session ${this.o.session}`;
+      const what =
+        this.o.session === undefined
+          ? "a new session"
+          : `session ${this.o.session}`;
       const signin =
         init.authMethods.length > 0
           ? ` (it offers sign-in: ${init.authMethods.map((a) => a.name ?? a.id).join(", ")}; sign in to it on this machine)`
@@ -451,10 +462,16 @@ export class AcpHost {
       this.say(`\n(the turn failed: ${(e as Error).message})\n`);
     }
     const empty = this.entry().flavour?.emptyTurn;
-    if (stop === "end_turn" && turn.empty && empty !== undefined && empty !== false) {
+    if (
+      stop === "end_turn" &&
+      turn.empty &&
+      empty !== undefined &&
+      empty !== false
+    ) {
       // Text that comes after the answer (Kimi, OpenClaw) is still this turn's.
       // It comes in parts: wait for the first, then until none has come for LATE_TEXT_QUIET_MS.
-      const wait = typeof empty === "object" ? empty.waitMs : EMPTY_TURN_WAIT_MS;
+      const wait =
+        typeof empty === "object" ? empty.waitMs : EMPTY_TURN_WAIT_MS;
       const until = this.io.now() + wait;
       let seen = turn.all.length;
       let quietSince = this.io.now();
@@ -469,7 +486,8 @@ export class AcpHost {
       }
     }
     if (stop === "end_turn" && turn.empty) this.say("(no text in this turn)");
-    else if (stop !== "end_turn" && stop !== "error") this.say(`\n(turn ended: ${stop})`);
+    else if (stop !== "end_turn" && stop !== "error")
+      this.say(`\n(turn ended: ${stop})`);
     this.say("\n\n");
     this.running = false;
     if (this.exited) return;
@@ -608,8 +626,17 @@ export async function runAcpHost(
     return 0;
   }
   const className = flagString(p.flags, "class");
-  if (p.error !== undefined || className === undefined || p.positional.length > 0) {
-    err(p.error ?? (className === undefined ? "--class is required" : `unexpected ${p.positional[0]}`));
+  if (
+    p.error !== undefined ||
+    className === undefined ||
+    p.positional.length > 0
+  ) {
+    err(
+      p.error ??
+        (className === undefined
+          ? "--class is required"
+          : `unexpected ${p.positional[0]}`),
+    );
     err(ACP_HOST_USAGE);
     return 2;
   }
