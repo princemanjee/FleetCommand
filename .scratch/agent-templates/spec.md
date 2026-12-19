@@ -167,7 +167,7 @@ Elected (obvious; recorded here, not asked):
 
 Asked on the Decisions page:
 
-- **D-AT1: how strictly a worker's skills and settings are limited.** Claude Code loads every user skill, plugin and user setting unless launched with `--setting-sources project`. Turning that off sends the fewest tokens and matches "never load a skill just in case". But it also drops the user-level settings a worker relies on today (no Claude co-author line, the failure-log and remember hooks), so dispatch would have to pass those back with `--settings`. Recommended: strict. Tickets 04 and 09 wait on this answer.
+- **D-AT1 (on the Decisions page as P10.SS1.SH1.T158.D1): how strictly a worker's skills and settings are limited.** Claude Code loads every user skill, plugin and user setting unless launched with `--setting-sources project`. Turning that off sends the fewest tokens and matches "never load a skill just in case". But it also drops the user-level settings a worker relies on today (no Claude co-author line, the failure-log and remember hooks), so dispatch would have to pass those back with `--settings`. Recommended: strict. Tickets 04 and 09 wait on this answer.
 
 ## 8. Tickets
 
