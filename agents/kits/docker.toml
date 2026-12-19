@@ -1,0 +1,7 @@
+slug = "docker"
+title = "Docker"
+what = "Build, run and debug containers and compose files."
+skills = ["pl-architecture-infra:devops-engineer"]
+tools = ["Bash(docker:*)", "Bash(docker compose:*)"]
+mcp = []
+read_only = false
