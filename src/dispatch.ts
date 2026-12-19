@@ -825,7 +825,8 @@ export async function dispatchTask(
         ...(model === undefined ? {} : { model }),
         berth: berth.path,
         platform,
-        ...(deps.home === undefined ? {} : { home: deps.home }),
+        // The harness reads its own settings from the account's home (or CODEX_HOME), never
+        // from the fleet's stand-in home, so neither does this.
         probe: deps.probe ?? probeProgram,
         given: reaArgs.length > 0 ? ["rea"] : [],
       });
