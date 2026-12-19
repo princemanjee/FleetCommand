@@ -1,0 +1,1126 @@
+{
+ "title": "<text>",
+ "project": "gambitfighters",
+ "labels": {
+  "epic": "Planet",
+  "feature": "Space Station",
+  "sprint": "Ship",
+  "task": "Task",
+  "item": "Target"
+ },
+ "items": [
+  {
+   "id": "P1",
+   "level": "epic",
+   "parent": null,
+   "title": "<text>",
+   "status": "backlog",
+   "desc": "<text>",
+   "created": "2026-12-06T13:31:09.547Z"
+  },
+  {
+   "id": "P1.SS1",
+   "level": "feature",
+   "parent": "P1",
+   "title": "<text>",
+   "status": "backlog",
+   "desc": "<text>",
+   "created": "2026-12-06T13:31:09.547Z"
+  },
+  {
+   "id": "P1.SS1.SH1",
+   "level": "sprint",
+   "parent": "P1.SS1",
+   "title": "<text>",
+   "status": "backlog",
+   "desc": "<text>",
+   "created": "2026-12-06T13:31:09.547Z"
+  },
+  {
+   "id": "P1.SS1.SH1.T1",
+   "level": "task",
+   "parent": "P1.SS1.SH1",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-06T13:31:09.547Z",
+   "ref": 1,
+   "after": [],
+   "priority": "normal",
+   "started": "2026-12-06T13:31:31.553Z",
+   "accepted": {
+    "words": "<text>",
+    "at": "2026-12-08T10:25:18.647Z"
+   },
+   "completed": "2026-12-08T10:25:18.747Z",
+   "detail": "<text>",
+   "detail_sources": "<text>"
+  },
+  {
+   "id": "P1.SS1.SH1.T2",
+   "level": "task",
+   "parent": "P1.SS1.SH1",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-06T13:31:15.918Z",
+   "ref": 2,
+   "after": [],
+   "priority": "high",
+   "started": "2026-12-06T13:31:33.863Z",
+   "accepted": {
+    "words": "<text>",
+    "at": "2026-12-07T15:26:15.384Z"
+   },
+   "completed": "2026-12-07T15:26:15.452Z",
+   "detail": "<text>",
+   "detail_sources": "<text>"
+  },
+  {
+   "id": "P1.SS1.SH1.T3",
+   "level": "task",
+   "parent": "P1.SS1.SH1",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-06T13:31:15.960Z",
+   "ref": 3,
+   "after": [],
+   "priority": "high",
+   "started": "2026-12-06T13:31:36.115Z",
+   "accepted": {
+    "words": "<text>",
+    "at": "2026-12-07T15:26:09.220Z"
+   },
+   "completed": "2026-12-07T15:26:12.208Z",
+   "detail": "<text>",
+   "detail_sources": "<text>"
+  },
+  {
+   "id": "P1.SS1.SH1.T4",
+   "level": "task",
+   "parent": "P1.SS1.SH1",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-07T01:47:56.281Z",
+   "ref": 4,
+   "after": [],
+   "priority": "high",
+   "started": "2026-12-07T01:49:38.920Z",
+   "accepted": {
+    "words": "<text>",
+    "at": "2026-12-07T02:08:52.568Z"
+   },
+   "completed": "2026-12-07T02:09:00.558Z",
+   "detail": "<text>",
+   "detail_sources": "<text>"
+  },
+  {
+   "id": "P1.SS1.SH1.T6",
+   "level": "task",
+   "parent": "P1.SS1.SH1",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-07T01:47:56.355Z",
+   "ref": 6,
+   "after": [
+    "P1.SS1.SH1.T4"
+   ],
+   "priority": "high",
+   "started": "2026-12-07T02:08:43.961Z",
+   "accepted": {
+    "words": "<text>",
+    "at": "2026-12-07T15:26:16.720Z"
+   },
+   "completed": "2026-12-07T15:26:16.772Z",
+   "detail": "<text>",
+   "detail_sources": "<text>"
+  },
+  {
+   "id": "P2",
+   "level": "epic",
+   "parent": null,
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-08T12:23:11.650Z",
+   "completed": "2026-12-08T12:23:11.650Z"
+  },
+  {
+   "id": "P2.SS1",
+   "level": "feature",
+   "parent": "P2",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-08T12:23:11.773Z",
+   "completed": "2026-12-08T12:23:11.773Z"
+  },
+  {
+   "id": "P2.SS1.SH1",
+   "level": "sprint",
+   "parent": "P2.SS1",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-08T12:23:11.904Z",
+   "completed": "2026-12-08T12:23:11.904Z"
+  },
+  {
+   "id": "P2.SS1.SH2",
+   "level": "sprint",
+   "parent": "P2.SS1",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-08T12:23:12.035Z",
+   "completed": "2026-12-08T12:23:12.035Z"
+  },
+  {
+   "id": "P2.SS2",
+   "level": "feature",
+   "parent": "P2",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-08T12:23:12.163Z",
+   "completed": "2026-12-08T12:23:12.163Z"
+  },
+  {
+   "id": "P3",
+   "level": "epic",
+   "parent": null,
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-08T12:23:12.545Z",
+   "completed": "2026-12-08T12:23:12.545Z"
+  },
+  {
+   "id": "P2.SS1.SH1.T1",
+   "level": "task",
+   "parent": "P2.SS1.SH1",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-08T12:23:15.447Z",
+   "ref": 34,
+   "after": [],
+   "priority": "high",
+   "accepted": {
+    "words": "<text>",
+    "at": "2026-12-08T12:23:15.512Z"
+   },
+   "completed": "2026-12-08T12:23:15.578Z"
+  },
+  {
+   "id": "P2.SS1.SH1.T1.TG1",
+   "level": "item",
+   "parent": "P2.SS1.SH1.T1",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-08T12:23:15.708Z",
+   "completed": "2026-12-16T17:50:31.732Z"
+  },
+  {
+   "id": "P2.SS1.SH1.T1.TG2",
+   "level": "item",
+   "parent": "P2.SS1.SH1.T1",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-08T12:23:15.837Z",
+   "completed": "2026-12-08T12:23:15.837Z"
+  },
+  {
+   "id": "P2.SS1.SH1.T1.TG3",
+   "level": "item",
+   "parent": "P2.SS1.SH1.T1",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-08T12:23:15.963Z",
+   "completed": "2026-12-08T12:23:15.963Z"
+  },
+  {
+   "id": "P2.SS1.SH2.T1",
+   "level": "task",
+   "parent": "P2.SS1.SH2",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-08T12:23:16.286Z",
+   "ref": 35,
+   "after": [
+    "P2.SS1.SH1.T1"
+   ],
+   "priority": "high",
+   "accepted": {
+    "words": "<text>",
+    "at": "2026-12-08T12:23:16.352Z"
+   },
+   "completed": "2026-12-08T12:23:16.423Z"
+  },
+  {
+   "id": "P14",
+   "level": "epic",
+   "parent": null,
+   "title": "<text>",
+   "status": "backlog",
+   "desc": "<text>",
+   "created": "2026-12-09T10:57:41.185Z"
+  },
+  {
+   "id": "P14.SS4",
+   "level": "feature",
+   "parent": "P14",
+   "title": "<text>",
+   "status": "backlog",
+   "desc": "<text>",
+   "created": "2026-12-09T10:57:41.631Z"
+  },
+  {
+   "id": "P14.SS4.SH1",
+   "level": "sprint",
+   "parent": "P14.SS4",
+   "title": "<text>",
+   "status": "backlog",
+   "desc": "<text>",
+   "created": "2026-12-09T10:57:41.694Z"
+  },
+  {
+   "id": "P15",
+   "level": "epic",
+   "parent": null,
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-09T10:57:41.884Z",
+   "completed": "2026-12-19T00:28:17.937Z"
+  },
+  {
+   "id": "P15.SS2",
+   "level": "feature",
+   "parent": "P15",
+   "title": "<text>",
+   "status": "backlog",
+   "desc": "<text>",
+   "created": "2026-12-09T10:57:42.081Z"
+  },
+  {
+   "id": "P15.SS2.SH1",
+   "level": "sprint",
+   "parent": "P15.SS2",
+   "title": "<text>",
+   "status": "backlog",
+   "desc": "<text>",
+   "created": "2026-12-09T10:57:42.145Z"
+  },
+  {
+   "id": "P14.SS4.SH1.T1",
+   "level": "task",
+   "parent": "P14.SS4.SH1",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-09T10:57:47.848Z",
+   "ref": 76,
+   "after": [
+    "P13.SS2.SH1.T1"
+   ],
+   "priority": "normal",
+   "assignee": "claude.sonnet",
+   "started": "2026-12-10T20:58:33.696Z",
+   "accepted": {
+    "words": "<text>",
+    "at": "2026-12-13T07:12:37.233Z"
+   },
+   "completed": "2026-12-13T07:12:37.336Z",
+   "detail": "<text>",
+   "detail_sources": "<text>"
+  },
+  {
+   "id": "P15.SS2.SH1.T1",
+   "level": "task",
+   "parent": "P15.SS2.SH1",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-09T10:57:49.389Z",
+   "ref": 79,
+   "after": [
+    "P12.SS4.SH1.T1"
+   ],
+   "priority": "normal",
+   "assignee": "claude.sonnet",
+   "started": "2026-12-10T09:30:05.962Z",
+   "accepted": {
+    "words": "<text>",
+    "at": "2026-12-10T20:16:24.813Z"
+   },
+   "completed": "2026-12-10T20:16:24.936Z",
+   "detail": "<text>",
+   "detail_sources": "<text>"
+  },
+  {
+   "id": "P15.SS3",
+   "level": "feature",
+   "parent": "P15",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-09T21:34:32.246Z",
+   "completed": "2026-12-19T00:28:17.937Z"
+  },
+  {
+   "id": "P15.SS3.SH2",
+   "level": "sprint",
+   "parent": "P15.SS3",
+   "title": "<text>",
+   "status": "backlog",
+   "desc": "<text>",
+   "created": "2026-12-09T21:34:32.816Z"
+  },
+  {
+   "id": "P15.SS3.SH2.T1",
+   "level": "task",
+   "parent": "P15.SS3.SH2",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-09T21:34:32.881Z",
+   "ref": 99,
+   "after": [],
+   "priority": "high",
+   "assignee": "claude.opus",
+   "started": "2026-12-09T21:35:04.038Z",
+   "notes": [
+    "<text>"
+   ],
+   "accepted": {
+    "words": "<text>",
+    "at": "2026-12-13T01:26:13.836Z"
+   },
+   "completed": "2026-12-13T01:26:14.682Z",
+   "detail": "<text>",
+   "detail_sources": "<text>"
+  },
+  {
+   "id": "P15.SS3.SH3",
+   "level": "sprint",
+   "parent": "P15.SS3",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-09T21:34:33.399Z",
+   "completed": "2026-12-19T00:28:17.937Z"
+  },
+  {
+   "id": "P15.SS3.SH3.T1",
+   "level": "task",
+   "parent": "P15.SS3.SH3",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-09T21:34:33.463Z",
+   "ref": 100,
+   "after": [],
+   "priority": "high",
+   "assignee": "claude.opus",
+   "started": "2026-12-09T21:35:11.955Z",
+   "accepted": {
+    "words": "<text>",
+    "at": "2026-12-10T06:39:39.880Z"
+   },
+   "completed": "2026-12-10T06:29:07.891Z",
+   "detail": "<text>",
+   "detail_sources": "<text>"
+  },
+  {
+   "id": "P15.SS3.SH3.T2",
+   "level": "task",
+   "parent": "P15.SS3.SH3",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-10T12:32:45.038Z",
+   "ref": 118,
+   "after": [],
+   "priority": "low",
+   "accepted": {
+    "words": "<text>",
+    "at": "2026-12-19T00:28:16.135Z"
+   },
+   "completed": "2026-12-19T00:28:17.937Z"
+  },
+  {
+   "id": "P15.SS4",
+   "level": "feature",
+   "parent": "P15",
+   "title": "<text>",
+   "status": "backlog",
+   "desc": "<text>",
+   "created": "2026-12-10T20:17:16.301Z"
+  },
+  {
+   "id": "P15.SS4.SH2",
+   "level": "sprint",
+   "parent": "P15.SS4",
+   "title": "<text>",
+   "status": "backlog",
+   "desc": "<text>",
+   "created": "2026-12-10T20:17:24.609Z"
+  },
+  {
+   "id": "P15.SS4.SH3",
+   "level": "sprint",
+   "parent": "P15.SS4",
+   "title": "<text>",
+   "status": "backlog",
+   "desc": "<text>",
+   "created": "2026-12-10T20:17:24.677Z"
+  },
+  {
+   "id": "P15.SS4.SH2.T1",
+   "level": "task",
+   "parent": "P15.SS4.SH2",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-10T20:17:24.745Z",
+   "ref": 137,
+   "after": [
+    "P15.SS4.SH1.T3"
+   ],
+   "priority": "high",
+   "started": "2026-12-11T05:09:10.903Z",
+   "accepted": {
+    "words": "<text>",
+    "at": "2026-12-11T13:49:04.246Z"
+   },
+   "completed": "2026-12-11T13:49:04.816Z",
+   "detail": "<text>",
+   "detail_sources": "<text>"
+  },
+  {
+   "id": "P15.SS4.SH2.T2",
+   "level": "task",
+   "parent": "P15.SS4.SH2",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-10T20:17:24.812Z",
+   "ref": 138,
+   "after": [
+    "P15.SS4.SH1.T3"
+   ],
+   "priority": "high",
+   "started": "2026-12-11T05:11:13.111Z",
+   "accepted": {
+    "words": "<text>",
+    "at": "2026-12-11T13:49:04.883Z"
+   },
+   "completed": "2026-12-11T13:49:05.459Z",
+   "detail": "<text>",
+   "detail_sources": "<text>"
+  },
+  {
+   "id": "P15.SS4.SH2.T3",
+   "level": "task",
+   "parent": "P15.SS4.SH2",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-10T20:17:24.881Z",
+   "ref": 139,
+   "after": [
+    "P15.SS4.SH1.T3"
+   ],
+   "priority": "high",
+   "started": "2026-12-11T05:13:15.156Z",
+   "accepted": {
+    "words": "<text>",
+    "at": "2026-12-11T13:49:05.524Z"
+   },
+   "completed": "2026-12-11T13:49:06.121Z",
+   "detail": "<text>",
+   "detail_sources": "<text>"
+  },
+  {
+   "id": "P15.SS4.SH3.T4",
+   "level": "task",
+   "parent": "P15.SS4.SH3",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-10T20:17:25.217Z",
+   "ref": 144,
+   "after": [
+    "P15.SS4.SH3.T1",
+    "P15.SS4.SH3.T2",
+    "P15.SS4.SH3.T3"
+   ],
+   "priority": "high",
+   "started": "2026-12-11T16:04:26.347Z",
+   "accepted": {
+    "words": "<text>",
+    "at": "2026-12-13T00:00:31.506Z"
+   },
+   "completed": "2026-12-13T00:00:32.140Z",
+   "detail": "<text>",
+   "detail_sources": "<text>"
+  },
+  {
+   "id": "P15.SS4.SH3.T5",
+   "level": "task",
+   "parent": "P15.SS4.SH3",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-10T20:17:25.283Z",
+   "ref": 145,
+   "after": [
+    "P15.SS4.SH3.T4"
+   ],
+   "priority": "high",
+   "started": "2026-12-12T15:13:52.302Z",
+   "accepted": {
+    "words": "<text>",
+    "at": "2026-12-13T00:12:20.238Z"
+   },
+   "completed": "2026-12-13T00:12:32.849Z",
+   "detail": "<text>",
+   "detail_sources": "<text>"
+  },
+  {
+   "id": "P17",
+   "level": "epic",
+   "parent": null,
+   "title": "<text>",
+   "status": "backlog",
+   "desc": "<text>",
+   "created": "2026-12-13T22:14:44.949Z"
+  },
+  {
+   "id": "P17.SS1",
+   "level": "feature",
+   "parent": "P17",
+   "title": "<text>",
+   "status": "backlog",
+   "desc": "<text>",
+   "created": "2026-12-13T22:14:45.017Z"
+  },
+  {
+   "id": "P17.SS1.SH1",
+   "level": "sprint",
+   "parent": "P17.SS1",
+   "title": "<text>",
+   "status": "backlog",
+   "desc": "<text>",
+   "created": "2026-12-13T22:14:45.084Z"
+  },
+  {
+   "id": "P17.SS3",
+   "level": "feature",
+   "parent": "P17",
+   "title": "<text>",
+   "status": "backlog",
+   "desc": "<text>",
+   "created": "2026-12-13T22:14:45.642Z"
+  },
+  {
+   "id": "P17.SS3.SH2",
+   "level": "sprint",
+   "parent": "P17.SS3",
+   "title": "<text>",
+   "status": "backlog",
+   "desc": "<text>",
+   "created": "2026-12-13T22:14:45.783Z"
+  },
+  {
+   "id": "P18",
+   "level": "epic",
+   "parent": null,
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-13T22:14:46.057Z",
+   "started": "2026-12-18T20:49:46.868Z",
+   "completed": "2026-12-19T00:21:02.636Z"
+  },
+  {
+   "id": "P18.SS3",
+   "level": "feature",
+   "parent": "P18",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-13T22:14:46.401Z",
+   "completed": "2026-12-19T00:21:02.636Z"
+  },
+  {
+   "id": "P18.SS3.SH1",
+   "level": "sprint",
+   "parent": "P18.SS3",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-13T22:14:46.467Z",
+   "completed": "2026-12-19T00:21:02.636Z"
+  },
+  {
+   "id": "P18.SS4",
+   "level": "feature",
+   "parent": "P18",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-13T22:14:46.536Z",
+   "started": "2026-12-18T20:49:46.868Z",
+   "completed": "2026-12-18T20:49:48.628Z"
+  },
+  {
+   "id": "P18.SS4.SH1",
+   "level": "sprint",
+   "parent": "P18.SS4",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-13T22:14:46.602Z",
+   "started": "2026-12-18T20:49:46.868Z",
+   "completed": "2026-12-18T20:49:48.628Z"
+  },
+  {
+   "id": "P17.SS1.SH1.T2",
+   "level": "task",
+   "parent": "P17.SS1.SH1",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-13T22:14:48.417Z",
+   "ref": 190,
+   "after": [],
+   "priority": "urgent",
+   "started": "2026-12-13T22:18:38.446Z",
+   "accepted": {
+    "words": "<text>",
+    "at": "2026-12-13T23:36:33.090Z"
+   },
+   "notes": [
+    "<text>"
+   ],
+   "completed": "2026-12-13T23:36:33.194Z",
+   "detail": "<text>",
+   "detail_sources": "<text>"
+  },
+  {
+   "id": "P17.SS3.SH2.T1",
+   "level": "task",
+   "parent": "P17.SS3.SH2",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-13T22:14:51.468Z",
+   "ref": 204,
+   "after": [],
+   "priority": "high",
+   "started": "2026-12-13T22:17:36.136Z",
+   "accepted": {
+    "words": "<text>",
+    "at": "2026-12-13T22:31:40.153Z"
+   },
+   "notes": [
+    "<text>"
+   ],
+   "completed": "2026-12-13T23:07:39.835Z",
+   "detail": "<text>",
+   "detail_sources": "<text>"
+  },
+  {
+   "id": "P18.SS3.SH1.T1",
+   "level": "task",
+   "parent": "P18.SS3.SH1",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-13T22:14:53.202Z",
+   "ref": 213,
+   "after": [
+    "P17.SS4.SH1.T3"
+   ],
+   "priority": "high",
+   "assignee": "owner",
+   "accepted": {
+    "words": "<text>",
+    "at": "2026-12-19T00:21:00.746Z"
+   },
+   "completed": "2026-12-19T00:21:02.636Z",
+   "detail": "<text>",
+   "detail_sources": "<text>"
+  },
+  {
+   "id": "P18.SS4.SH1.T13",
+   "level": "task",
+   "parent": "P18.SS4.SH1",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-17T00:50:40.662Z",
+   "ref": 455,
+   "after": [
+    "P18.SS4.SH1.T11"
+   ],
+   "priority": "high",
+   "started": "2026-12-17T02:39:27.797Z",
+   "machine": "<machine>",
+   "detail": "<text>",
+   "detail_sources": "<text>",
+   "accepted": {
+    "words": "<text>",
+    "at": "2026-12-17T03:19:34.444Z"
+   },
+   "completed": "2026-12-17T03:48:05.371Z"
+  },
+  {
+   "id": "P18.SS4.SH1.T15",
+   "level": "task",
+   "parent": "P18.SS4.SH1",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-17T00:50:40.853Z",
+   "ref": 457,
+   "after": [
+    "P18.SS4.SH1.T13"
+   ],
+   "priority": "high",
+   "started": "2026-12-17T04:04:05.239Z",
+   "machine": "<machine>",
+   "detail": "<text>",
+   "detail_sources": "<text>",
+   "accepted": {
+    "words": "<text>",
+    "at": "2026-12-17T05:26:06.622Z"
+   },
+   "completed": "2026-12-17T04:52:54.529Z"
+  },
+  {
+   "id": "P18.SS4.SH1.T16",
+   "level": "task",
+   "parent": "P18.SS4.SH1",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-17T00:50:40.950Z",
+   "ref": 458,
+   "after": [
+    "P18.SS4.SH1.T10"
+   ],
+   "priority": "high",
+   "started": "2026-12-17T03:50:01.904Z",
+   "machine": "<machine>",
+   "detail": "<text>",
+   "detail_sources": "<text>",
+   "accepted": {
+    "words": "<text>",
+    "at": "2026-12-17T06:26:18.944Z"
+   },
+   "completed": "2026-12-17T06:21:04.678Z"
+  },
+  {
+   "id": "P18.SS4.SH1.T17",
+   "level": "task",
+   "parent": "P18.SS4.SH1",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-17T00:50:41.045Z",
+   "ref": 459,
+   "after": [
+    "P18.SS4.SH1.T12"
+   ],
+   "priority": "high",
+   "started": "2026-12-17T03:13:30.762Z",
+   "machine": "<machine>",
+   "detail": "<text>",
+   "detail_sources": "<text>",
+   "accepted": {
+    "words": "<text>",
+    "at": "2026-12-17T05:25:58.775Z"
+   },
+   "completed": "2026-12-17T03:50:22.065Z"
+  },
+  {
+   "id": "P18.SS4.SH1.T19",
+   "level": "task",
+   "parent": "P18.SS4.SH1",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-17T00:50:41.240Z",
+   "ref": 461,
+   "after": [
+    "P18.SS4.SH1.T16"
+   ],
+   "priority": "high",
+   "started": "2026-12-17T15:02:31.588Z",
+   "machine": "<machine>",
+   "detail": "<text>",
+   "detail_sources": "<text>",
+   "accepted": {
+    "words": "<text>",
+    "at": "2026-12-17T15:51:10.758Z"
+   },
+   "completed": "2026-12-17T15:51:11.796Z"
+  },
+  {
+   "id": "P18.SS4.SH1.T15.D1",
+   "level": "task",
+   "parent": "P18.SS4.SH1",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "ref": 471,
+   "after": [],
+   "priority": "high",
+   "hold": {
+    "origin": "P18.SS4.SH1.T15",
+    "prompt": "<text>",
+    "options": [
+     {
+      "text": "<text>",
+      "recommended": true,
+      "reason": "<text>",
+      "fallback": true
+     },
+     {
+      "text": "<text>",
+      "recommended": false,
+      "reason": "<text>",
+      "fallback": true
+     },
+     {
+      "text": "<text>",
+      "recommended": false,
+      "reason": "<text>",
+      "fallback": true
+     }
+    ],
+    "reasons": "<text>",
+    "state": "answered",
+    "answer": {
+     "option": "Unblock it: carry on with the recommended next step",
+     "words": "<text>",
+     "at": "2026-12-17T04:45:13.202Z",
+     "chosen": [
+      "Unblock it: carry on with the recommended next step"
+     ]
+    }
+   }
+  },
+  {
+   "id": "P18.SS4.SH1.T21.D1",
+   "level": "task",
+   "parent": "P18.SS4.SH1",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "ref": 472,
+   "after": [],
+   "priority": "high",
+   "hold": {
+    "origin": "P18.SS4.SH1.T21",
+    "prompt": "<text>",
+    "options": [
+     {
+      "text": "<text>",
+      "recommended": true,
+      "reason": "<text>",
+      "fallback": true
+     },
+     {
+      "text": "<text>",
+      "recommended": false,
+      "reason": "<text>",
+      "fallback": true
+     },
+     {
+      "text": "<text>",
+      "recommended": false,
+      "reason": "<text>",
+      "fallback": true
+     }
+    ],
+    "reasons": "<text>",
+    "state": "answered",
+    "answer": {
+     "option": "Unblock it: carry on with the recommended next step",
+     "words": "<text>",
+     "at": "2026-12-17T04:49:51.457Z",
+     "chosen": [
+      "Unblock it: carry on with the recommended next step"
+     ]
+    }
+   }
+  },
+  {
+   "id": "P18.SS4.SH1.T16.D1",
+   "level": "task",
+   "parent": "P18.SS4.SH1",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "ref": 473,
+   "after": [],
+   "priority": "high",
+   "hold": {
+    "origin": "P18.SS4.SH1.T16",
+    "prompt": "<text>",
+    "options": [
+     {
+      "text": "<text>",
+      "recommended": true,
+      "reason": "<text>",
+      "fallback": true
+     },
+     {
+      "text": "<text>",
+      "recommended": false,
+      "reason": "<text>",
+      "fallback": true
+     },
+     {
+      "text": "<text>",
+      "recommended": false,
+      "reason": "<text>",
+      "fallback": true
+     }
+    ],
+    "reasons": "<text>",
+    "state": "answered",
+    "answer": {
+     "option": "Unblock it: carry on with the recommended next step",
+     "words": "<text>",
+     "at": "2026-12-17T05:20:48.328Z",
+     "chosen": [
+      "Unblock it: carry on with the recommended next step"
+     ]
+    }
+   }
+  },
+  {
+   "id": "P18.SS4.SH1.T19.D1",
+   "level": "task",
+   "parent": "P18.SS4.SH1",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "ref": 474,
+   "after": [],
+   "priority": "high",
+   "hold": {
+    "origin": "P18.SS4.SH1.T19",
+    "prompt": "<text>",
+    "options": [
+     {
+      "text": "<text>",
+      "recommended": true,
+      "reason": "<text>",
+      "fallback": true
+     },
+     {
+      "text": "<text>",
+      "recommended": false,
+      "reason": "<text>",
+      "fallback": true
+     },
+     {
+      "text": "<text>",
+      "recommended": false,
+      "reason": "<text>",
+      "fallback": true
+     }
+    ],
+    "reasons": "<text>",
+    "state": "answered",
+    "answer": {
+     "option": "Unblock it: carry on with the recommended next step",
+     "words": "<text>",
+     "at": "2026-12-17T15:51:11.685Z",
+     "chosen": [
+      "Unblock it: carry on with the recommended next step"
+     ]
+    }
+   }
+  },
+  {
+   "id": "P18.SS4.SH1.T22",
+   "level": "task",
+   "parent": "P18.SS4.SH1",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "created": "2026-12-17T15:47:12.253Z",
+   "ref": 475,
+   "after": [],
+   "priority": "normal",
+   "started": "2026-12-17T21:48:39.758Z",
+   "machine": "<machine>",
+   "detail": "<text>",
+   "detail_sources": "<text>",
+   "accepted": {
+    "words": "<text>",
+    "at": "2026-12-17T22:55:50.503Z"
+   },
+   "completed": "2026-12-17T22:48:23.695Z"
+  },
+  {
+   "id": "P18.SS4.SH1.T22.D1",
+   "level": "task",
+   "parent": "P18.SS4.SH1",
+   "title": "<text>",
+   "status": "done",
+   "desc": "<text>",
+   "ref": 476,
+   "after": [],
+   "priority": "high",
+   "hold": {
+    "origin": "P18.SS4.SH1.T22",
+    "prompt": "<text>",
+    "options": [
+     {
+      "text": "<text>",
+      "recommended": true,
+      "reason": "<text>",
+      "fallback": true
+     },
+     {
+      "text": "<text>",
+      "recommended": false,
+      "reason": "<text>",
+      "fallback": true
+     },
+     {
+      "text": "<text>",
+      "recommended": false,
+      "reason": "<text>",
+      "fallback": true
+     }
+    ],
+    "reasons": "<text>",
+    "state": "answered",
+    "answer": {
+     "option": "Unblock it: carry on with the recommended next step",
+     "words": "<text>",
+     "at": "2026-12-17T22:40:16.152Z",
+     "chosen": [
+      "Unblock it: carry on with the recommended next step"
+     ]
+    }
+   }
+  }
+ ]
+}
