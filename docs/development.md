@@ -14,6 +14,8 @@ FleetCommand's `fleetctl` is TypeScript on Bun (decision D1). Install Bun, then 
 
 `bun run check` runs lint, the format check, the type check, the tests and `fleetctl --version` in one go. It is the same command in PowerShell, Git Bash and zsh.
 
+`bun run test:targeted [test files...]` runs just the tests you name, in seconds, and adds the plain-words test (`bun run check:plain-words`) whenever a document changed on your branch (any `.md` file, found with git; `--changed <file>...` names the files instead), so the banned-words rule for the docs shows up at once and not at the end of the full check. Check: `bun test test/test-targeted.test.ts`.
+
 To install the pre-commit hook that verifies no secrets or home paths are committed:
 ```sh
 git config core.hooksPath .githooks
