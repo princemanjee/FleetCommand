@@ -200,7 +200,12 @@ describe("a worker on a REA task", () => {
       "claude",
       "--session-id",
     ]);
-    expect(core.run()[0]?.params.argv as string[]).toHaveLength(3);
+    // Only the ask tool's MCP server is added (task P21.SS1.SH1.T1), never REA's.
+    const argv = core.run()[0]?.params.argv as string[];
+    expect(argv).toHaveLength(5);
+    expect(argv[3]).toBe("--mcp-config");
+    expect(argv[4]).toContain("fleet-ask");
+    expect(argv[4]).not.toContain('"rea"');
   });
 
   test("Codex may be chosen, and gets REA through its own per-launch -c settings", async () => {
