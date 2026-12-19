@@ -2,6 +2,7 @@
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import { runAcpHost } from "./acp-host.ts";
+import { runCursorDriver } from "./cursor-driver.ts";
 import { runAdmiralCommand } from "./admiral-cli.ts";
 import { runAgentCommand } from "./agent-cli.ts";
 import { runTemplateCommand } from "./agent-templates.ts";
@@ -11,6 +12,7 @@ import { runAssimilationCommand } from "./assimilation-cli.ts";
 import { runScreenAssimilations } from "./assimilations.ts";
 import { berthMain } from "./berth-cli.ts";
 import { runSandboxCommand } from "./berth-sandbox.ts";
+import { runGuardCommand } from "./command-guard-cli.ts";
 import { runBoardCommand } from "./board-cli.ts";
 import { runBriefCommand } from "./brief.ts";
 import { runBugCommand } from "./bugs-cli.ts";
@@ -33,17 +35,14 @@ import {
   sameFolder,
 } from "./clones.ts";
 import { runColorsCommand } from "./colors.ts";
-import { runGuardCommand } from "./command-guard-cli.ts";
 import { CommissionError, commission } from "./commission.ts";
 import { runConsolidateCommand } from "./consolidate.ts";
-import { runCursorDriver } from "./cursor-driver.ts";
 import {
   type DecisionOption,
   optionsFromFlags,
   withFallback,
 } from "./decision-options.ts";
 import { runDecommissionCommand } from "./decommission.ts";
-import { readOnlyRefusal } from "./deep-search.ts";
 import { runDevEntry } from "./dev-entry.ts";
 import { runDispatchCommand } from "./dispatch-cli.ts";
 import { runDoctorCommand } from "./doctor.ts";
@@ -76,9 +75,10 @@ import { makeIconHooks, runIconCommand } from "./insignia-cli.ts";
 import { herdrHomeDir, runInstallCommand } from "./install.ts";
 import { realThrowawayReason } from "./install-scope.ts";
 import { runLandCommand } from "./land-cli.ts";
-import { LedgerError } from "./ledger.ts";
+import { runRepoSyncCommand } from "./repo-sync-cli.ts";
 import { runLessonCommand } from "./lesson-cli.ts";
 import { runLoopCommand } from "./loop-cli.ts";
+import { LedgerError } from "./ledger.ts";
 import { runMailboxCommand } from "./mailbox.ts";
 import { runMarksCommand } from "./mailbox-marks.ts";
 import { runMemoryCommand } from "./memory-cli.ts";
@@ -89,12 +89,10 @@ import { runOwnerCommand } from "./owner-wait.ts";
 import { runPlanCommand } from "./plan-command.ts";
 import { runPrListCommand } from "./pr-list.ts";
 import { runPrVerifyCommand } from "./pr-verify.ts";
-import { runPreviewCommand } from "./preview.ts";
 import { runProjectCommand, runSourceCommand } from "./project-cli.ts";
 import { coreMachines, setupLocalProvider } from "./providers.ts";
 import { makeReaHooks } from "./rea.ts";
 import { REA_RUN_TIMEOUT } from "./rea-run.ts";
-import { runRepoSyncCommand } from "./repo-sync-cli.ts";
 import { ReportError, report } from "./report.ts";
 import { runReportQuery } from "./report-cli.ts";
 import { runRosterCommand } from "./roster.ts";
@@ -108,7 +106,6 @@ import {
 } from "./screen-fleet.ts";
 import { runScreenCommand } from "./screen-helpers.ts";
 import { runScreenSnapshot } from "./screen-snapshot.ts";
-import { runSearchCommand } from "./search-cli.ts";
 import {
   runApiWithSecret,
   runGitWithSecret,
@@ -133,13 +130,16 @@ import { runSpendPanelCommand } from "./spend-panel.ts";
 import { installFleetCa } from "./starfleet-tls.ts";
 import { runStatusCommand, writeStatusFile } from "./status.ts";
 import { runSupervisorCommand } from "./supervisor-log.ts";
+import { readOnlyRefusal } from "./deep-search.ts";
+import { runSearchCommand } from "./search-cli.ts";
 import { MEMORY_COMMANDS, runTeamMemoryCommand } from "./team-memory.ts";
 import { runTeardownCommand } from "./teardown-cli.ts";
-import { runTeleportCommand } from "./teleport-cli.ts";
 import { runTopologyCommand } from "./topology.ts";
 import { installedFleetctl, runUpgradeCommand } from "./upgrade.ts";
 import { getVersion } from "./version.ts";
 import { runWakeCommand } from "./wake-cli.ts";
+import { runPreviewCommand } from "./preview.ts";
+import { runTeleportCommand } from "./teleport-cli.ts";
 import { runWasteCommand } from "./waste.ts";
 import {
   ensureWatcher,
@@ -173,7 +173,7 @@ export const HELP_LINES: readonly string[] = [
   "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, colors,",
   "  consolidate, decide, decommission, dev, doctor, events, exec, fighter, fleet, gate, git, guard, hc, hold,",
   "  hp, hq, icon, import, install, land, lesson, lint, loop, mailbox, memory, migrate, orchestrator, owner, plan,",
-  "  pr, preview, recall, reject, remember, resume, route, run, sandbox, say, screen, search, secret, sector, services,",
+  "  pr, preview, recall, reject, remember, reposync, resume, route, run, sandbox, say, screen, search, secret, sector, services,",
   "  signin, source, spend, stats, supervisor, sync, teleport, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch, workflow",
 ];
 
