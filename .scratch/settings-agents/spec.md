@@ -149,4 +149,27 @@ Asked on the Decisions page (the owner's answers are recorded here verbatim when
 
 ## 8. Tickets
 
-Generated from `tickets.json` by `bun .scratch/settings-agents/make-tickets.ts`. Filled in once the plan entries are made.
+In the plan as epic **P27**, "Settings and agents: services per machine, agent limits, agent settings and an agent builder": four features (P27.SS1 to P27.SS4), each with one sprint. Ticket files are in `.scratch/settings-agents/issues/`, each with its try-it steps. They are generated from `tickets.json` by `bun .scratch/settings-agents/make-tickets.ts --root <repo>` (rerunnable; made ids are kept in `plan-ids.json`; `--sync` updates titles, descriptions and statuses). The owner's answers go into `answered.json`; a rerun with `--sync` then sets every Task whose decisions are all answered to todo.
+
+A Task with no open decision is todo now, so the Director starts it once its `after` is done. A Task waiting on a decision is blocked, with the decision named, until the answer is recorded.
+
+| # | Plan Task | Ticket | After | Decisions | Agent template |
+|---|---|---|---|---|---|
+| 01 | P27.SS1.SH1.T1 | Services: one fleet-wide services list with a host per service, and fleetctl services list | none | none | back-end (claude-code, sonnet) |
+| 02 | P27.SS1.SH1.T2 | Services: fleetctl services move <name> --to <machine>, with rollback | 01 | D2 | back-end (claude-code, opus) |
+| 03 | P27.SS1.SH1.T3 | FleetView: Machines > Services and a Services tab on each machine | 01 | D1, D2 | front-end (claude-code, sonnet) |
+| 04 | P27.SS2.SH1.T1 | Agent limits: per-model caps, local_allowed and the main computer in the charter, kept by the Director | none | none | back-end (claude-code, opus) |
+| 05 | P27.SS2.SH1.T2 | Agent limits: timed overrides of a cap or a machine limit, which end by themselves | 04 | none | back-end (claude-code, sonnet) |
+| 06 | P27.SS2.SH1.T3 | Agent limits: fleetctl director set writes the [director] table in place | 04 | none | back-end (claude-code, sonnet) |
+| 07 | P27.SS2.SH1.T4 | FleetView: each machine's agent limits on its Settings tab, and Agents > Limits | 05, 06 | D1, D3 | front-end (claude-code, sonnet) |
+| 08 | P27.SS3.SH1.T1 | Agent settings: fleetctl agent template show --json with its source, check result and per-turn load | none | none | back-end (claude-code, sonnet) |
+| 09 | P27.SS3.SH1.T2 | Agent settings: fleetctl agent template set, kept where decision D4 says | 08 | D4 | back-end (claude-code, sonnet) |
+| 10 | P27.SS3.SH1.T3 | FleetView: Agents > Templates, every template's settings | 09 | D1, D4 | front-end (claude-code, sonnet) |
+| 11 | P27.SS4.SH1.T1 | Agent builder: kits of skills, tools and MCP servers, and fleetctl agent kit list\|show\|check | none | none | back-end (claude-code, sonnet) |
+| 12 | P27.SS4.SH1.T2 | Agent builder: fleetctl agent template new from a template and kits | 11, 09 | D4 | back-end (claude-code, sonnet) |
+| 13 | P27.SS4.SH1.T3 | FleetView: the New agent builder | 12, 10 | D1, D5 | front-end (claude-code, opus) |
+
+## 9. Found while planning (for the First Mate, not built here)
+
+- The charter example (`examples/ops.toml`) caps `claude-code` at 15; rule pack section 8 says at most 10 Claude Code agents. FleetCommand's own `.fleet/ops.toml` on the PC has no `[director]` table; the live caps come from the first registered spacedock that has one, which was not read here. Ticket 04 adds the per-model caps; the First Mate should check the live total against the rule pack.
+- ADR 0012 (the live store) is on branch `fleet/cmd/P10.SS1.SH1.T166`, not yet on main; ticket 01 names it as the live store's lock.
