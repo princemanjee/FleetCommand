@@ -86,7 +86,7 @@ Read on the PC and the ROG with `fleetctl exec --on <machine> -- powershell -NoP
 
 ## Window WebSocket
 
-Task P26.SS1.SH1.T1, measured 19 Dec 2026 between 20:35 and 20:41 UTC, in the real Herdr window (herdr-app 0.1.21) on each machine. The proof failed at the certificate on all three machines. The round trips below were therefore timed over a plain `ws://` listener, not over TLS. Held decision: `live-store-window-tls`.
+Task P26.SS1.SH1.T1, measured 19 Dec 2026 between 20:35 and 20:41 UTC, in the real Herdr window (herdr-app 0.1.21) on each machine. The proof failed at the certificate on all three machines. The round trips below were therefore timed over a plain `ws://` listener, not over TLS. The finding went to the owner as P26.SS1.SH1.T1.D1 (`live-store-window-tls`), and he answered on 19 Dec: "WebSocket without TLS on the Mac's Tailscale address only, a password per machine". That replaces D9's TLS.
 
 | Machine | Capability | Certificate (fleet CA over `wss://`) | Median | Worst | How the Mac was reached |
 | --- | --- | --- | --- | --- | --- |
