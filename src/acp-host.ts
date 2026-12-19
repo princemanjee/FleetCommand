@@ -31,6 +31,7 @@ import {
 } from "./adapters.ts";
 import { flagString, parseArgs } from "./args.ts";
 import { ACP_SESSION_FILE } from "./native-session.ts";
+import { createPaneReporter, type PaneReporter } from "./pane-report.ts";
 import { findProgram } from "./program-path.ts";
 import { readSecret } from "./secret-store.ts";
 import { getVersion } from "./version.ts";
@@ -255,6 +256,8 @@ export class AcpHost {
   private exitResolve: ((code: number) => void) | undefined;
   readonly done: Promise<number>;
   private exited = false;
+  /** Reports this host's state to herdr's pane when running inside Herdr (P20.SS3.SH1.T1). */
+  private readonly pane: PaneReporter | null;
   /** Aborted when the program ends, so a prompt waiting for an answer stops waiting. */
   private readonly stopped = new AbortController();
 
@@ -262,6 +265,7 @@ export class AcpHost {
     private readonly o: HostOptions,
     private readonly io: HostIo,
   ) {
+    this.pane = createPaneReporter(io.env);
     this.done = new Promise((r) => {
       this.exitResolve = r;
     });
@@ -277,6 +281,7 @@ export class AcpHost {
 
   private report(state: string, msg?: string): void {
     this.io.out(osc7501(state, msg));
+    void this.pane?.report(state, msg);
   }
 
   private entry(): AcpEntry {
@@ -476,6 +481,7 @@ export class AcpHost {
     if (this.exited) return;
     this.exited = true;
     this.stopInput?.();
+    void this.pane?.release();
     this.io.out("\x1b[?2004l");
     this.say(
       `\n${this.o.cls.name} ${error === undefined ? `ended (exit code ${code ?? "none"})` : `could not start: ${error}`}\n`,
@@ -565,8 +571,9 @@ export class AcpHost {
     else this.report("idle");
   }
 
-  /** Ends the program (the terminal is being closed). */
+  /** Ends the program (the terminal is being closed); herdr's pane is released. */
   stop(): void {
+    void this.pane?.release();
     this.program?.kill();
   }
 }

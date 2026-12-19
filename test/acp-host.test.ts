@@ -70,6 +70,7 @@ import {
   planSession,
 } from "../src/native-session.ts";
 import { importPlan, type Plan } from "../src/plan-store.ts";
+import { fakeHerdr } from "./fake-herdr.ts";
 import { findHc, type PrivateCore, startPrivateCore } from "./private-core.ts";
 
 setDefaultTimeout(60_000);
@@ -445,6 +446,43 @@ describe("the ACP host and the fake ACP program", () => {
     h.host.stop();
     expect(await h.host.done).toBeDefined();
   });
+
+  test.skipIf(process.platform === "win32")(
+    "inside herdr, reports idle, working and idle to the pane and releases it on stop",
+    async () => {
+      const hd = fakeHerdr(join(base, `herdr-acp-${n++}`));
+      const h = await hostWith(findShipClass("acp-fake"), { env: hd.env });
+      await h.host.start();
+      await until(() => hd.reports().length >= 1, "the idle pane report");
+      await turn(h, "brief");
+      await until(
+        () => hd.reports().length >= 3,
+        "working and idle pane reports",
+      );
+      expect(hd.reports().map((c) => c[c.indexOf("--state") + 1])).toEqual([
+        "idle",
+        "working",
+        "idle",
+      ]);
+      // The pane id comes first; the source and agent name are ours.
+      const first = hd.reports()[0] as string[];
+      expect(first.slice(0, 3)).toEqual(["pane", "report-agent", "w1:p2"]);
+      expect(first.slice(3, 7)).toEqual([
+        "--source",
+        "fleetcommand",
+        "--agent",
+        "fleetcommand",
+      ]);
+      h.host.stop();
+      await until(() => hd.releases().length === 1, "the release-agent call");
+      expect(hd.releases()[0]?.slice(0, 3)).toEqual([
+        "pane",
+        "release-agent",
+        "w1:p2",
+      ]);
+      await h.host.done;
+    },
+  );
 
   test("a message of many lines (an inbox delivery) is one session/prompt", async () => {
     const h = await hostWith(findShipClass("acp-fake"));
