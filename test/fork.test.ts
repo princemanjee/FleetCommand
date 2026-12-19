@@ -68,7 +68,11 @@ function git(cwd: string, ...args: string[]): string {
 
 /** A stand-in for a class: never looked for on PATH. */
 function standIn(name: string): ShipClass {
-  return { ...findShipClass(name), requireProgram: false, versionFlags: undefined };
+  return {
+    ...findShipClass(name),
+    requireProgram: false,
+    versionFlags: undefined,
+  };
 }
 
 /** Help that names every option a fork needs, as Claude Code 2.1.334 and Codex 0.173 print it. */
@@ -78,7 +82,8 @@ function probe(argv: string[]): string | null {
     return "  --fork-session  When resuming...\n  -r, --resume [value]\n  --session-id <uuid>\n";
   if (a === "--resume-session-at")
     return "error: option '--resume-session-at <message id>' argument missing";
-  if (a === "fork --help") return "Usage: codex fork [OPTIONS] [SESSION_ID] [PROMPT]";
+  if (a === "fork --help")
+    return "Usage: codex fork [OPTIONS] [SESSION_ID] [PROMPT]";
   if (a === "--version") return "2.1.334 (Claude Code)";
   return "";
 }
@@ -99,7 +104,9 @@ function claudeTranscript(berth: string): string {
       message: {
         id: "msg_1",
         usage,
-        content: [{ type: "text", text: `OK, noted in ${join(berth, "notes.txt")}` }],
+        content: [
+          { type: "text", text: `OK, noted in ${join(berth, "notes.txt")}` },
+        ],
       },
     },
     { type: "user", uuid: "u-2", message: { content: "Remember BETA." } },
@@ -268,7 +275,8 @@ function fakeCore() {
     }) as never,
   };
   const argv = (): string[] =>
-    (calls.find((c) => c.method === "terminal.run")?.params.argv as string[]) ?? [];
+    (calls.find((c) => c.method === "terminal.run")?.params.argv as string[]) ??
+    [];
   return { client, calls, argv };
 }
 
@@ -285,8 +293,7 @@ const forkDeps = (classes: ShipClass[]) => ({
   },
 });
 
-const records = (repo: string) =>
-  readLedger(ledgerPath(repo, LEDGER)).records;
+const records = (repo: string) => readLedger(ledgerPath(repo, LEDGER)).records;
 
 describe("pure helpers", () => {
   const text = claudeTranscript("/w/cmd-T1");
@@ -306,7 +313,9 @@ describe("pure helpers", () => {
     expect(() => resolveForkPoint(text, "u-2")).toThrow(/a-1 "OK, noted/);
   });
   test("an unknown message is refused with the last replies listed", () => {
-    expect(() => resolveForkPoint(text, "nope")).toThrow(/no message nope.*a-2/);
+    expect(() => resolveForkPoint(text, "nope")).toThrow(
+      /no message nope.*a-2/,
+    );
   });
   test("each option is checked against the installed program", () => {
     const claude = findShipClass("claude-code");
@@ -319,10 +328,12 @@ describe("pure helpers", () => {
       "--fork-session",
       "--resume-session-at",
     ]);
-    expect(checkForkOptions(findShipClass("codex"), { at: false }, probe)).toEqual([]);
-    expect(checkForkOptions(findShipClass("codex"), { at: false }, () => "")).toEqual([
-      "fork",
-    ]);
+    expect(
+      checkForkOptions(findShipClass("codex"), { at: false }, probe),
+    ).toEqual([]);
+    expect(
+      checkForkOptions(findShipClass("codex"), { at: false }, () => ""),
+    ).toEqual(["fork"]);
   });
   test("the fork's arguments: Claude Code's resume and fork-session, Codex's own fork", () => {
     expect(forkLaunchArgs(findShipClass("claude-code"), SRC, "a-1")).toEqual([
@@ -335,7 +346,9 @@ describe("pure helpers", () => {
     expect(forkLaunchArgs(findShipClass("codex"), SRC)).toEqual(["fork", SRC]);
   });
   test("ACP programs are refused with the reason", () => {
-    expect(forkRefusal(findShipClass("hermes"))).toMatch(/ACP program.*cannot be forked/);
+    expect(forkRefusal(findShipClass("hermes"))).toMatch(
+      /ACP program.*cannot be forked/,
+    );
     expect(forkRefusal(findShipClass("claude-code"))).toBeNull();
   });
 });
@@ -363,14 +376,15 @@ describe("forking a Claude Code Task", () => {
       "--resume-session-at",
       "a-1",
     ]);
-    expect(argv.slice(argv.indexOf("--session-id"), argv.indexOf("--session-id") + 2)).toEqual([
-      "--session-id",
-      NEW,
-    ]);
-    expect(argv.slice(argv.indexOf("--model"), argv.indexOf("--model") + 2)).toEqual([
-      "--model",
-      "haiku",
-    ]);
+    expect(
+      argv.slice(
+        argv.indexOf("--session-id"),
+        argv.indexOf("--session-id") + 2,
+      ),
+    ).toEqual(["--session-id", NEW]);
+    expect(
+      argv.slice(argv.indexOf("--model"), argv.indexOf("--model") + 2),
+    ).toEqual(["--model", "haiku"]);
     // Nothing is typed into it: the owner speaks first.
     expect(core.calls.some((c) => c.method === "terminal.send")).toBe(false);
 
@@ -386,8 +400,13 @@ describe("forking a Claude Code Task", () => {
     expect(r.commit).toBe(pushed);
 
     // The conversation was copied into the new Berth's Claude folder, paths rewritten.
-    const copy = readFileSync(join(claudeDir(newBerth), `${SRC}.jsonl`), "utf8");
-    expect(copy).toContain(JSON.stringify(join(newBerth, "notes.txt")).slice(1, -1));
+    const copy = readFileSync(
+      join(claudeDir(newBerth), `${SRC}.jsonl`),
+      "utf8",
+    );
+    expect(copy).toContain(
+      JSON.stringify(join(newBerth, "notes.txt")).slice(1, -1),
+    );
     expect(copy).not.toContain(JSON.stringify(berth).slice(1, -1));
 
     // The source Task and its Berth are unchanged.
@@ -399,18 +418,33 @@ describe("forking a Claude Code Task", () => {
 
     // The ledger: ship.session for the new Task, marked as a fork, and ship.fork.
     const recs = records(repo);
-    const sess = recs.filter((x) => x.kind === "ship.session" && x.data?.task === r.to);
+    const sess = recs.filter(
+      (x) => x.kind === "ship.session" && x.data?.task === r.to,
+    );
     expect(sess).toHaveLength(1);
-    expect(sess[0]?.data).toMatchObject({ session: NEW, forkOf: SRC, berth: newBerth });
+    expect(sess[0]?.data).toMatchObject({
+      session: NEW,
+      forkOf: SRC,
+      berth: newBerth,
+    });
     const fork = recs.filter((x) => x.kind === FORK_EVENT);
     expect(fork).toHaveLength(1);
-    expect(fork[0]?.data).toMatchObject({ from: TASK, to: r.to, at: "a-1", session: NEW });
+    expect(fork[0]?.data).toMatchObject({
+      from: TASK,
+      to: r.to,
+      at: "a-1",
+      session: NEW,
+    });
   });
 
   test("without --at: the whole conversation", async () => {
     const { repo } = await forkableRepo();
     const core = fakeCore();
-    const r = await forkTask(core.client, { task: TASK, repo }, forkDeps([standIn("claude-code")]));
+    const r = await forkTask(
+      core.client,
+      { task: TASK, repo },
+      forkDeps([standIn("claude-code")]),
+    );
     expect(r.at).toBeNull();
     expect(core.argv()).toContain("--fork-session");
     expect(core.argv()).not.toContain("--resume-session-at");
@@ -427,7 +461,9 @@ describe("forking a Claude Code Task", () => {
     expect(core.argv()).not.toContain("--resume");
     expect(core.calls.some((c) => c.method === "terminal.send")).toBe(true);
     expect(git(r.dispatched.berth.path, "rev-parse", "HEAD")).toBe(pushed);
-    const sess = records(repo).find((x) => x.kind === "ship.session" && x.data?.task === r.to);
+    const sess = records(repo).find(
+      (x) => x.kind === "ship.session" && x.data?.task === r.to,
+    );
     expect(sess?.data?.forkOf).toBeUndefined();
   });
 
@@ -441,21 +477,31 @@ describe("forking a Claude Code Task", () => {
           ? "1.0.0 (Claude Code)"
           : "--resume --fork-session --session-id";
     await expect(
-      forkTask(fakeCore().client, { task: TASK, repo, at: "a-1" }, {
-        ...forkDeps([standIn("claude-code")]),
-        probe: old,
-      }),
-    ).rejects.toThrow(/1\.0\.0 \(Claude Code\)\) does not take --resume-session-at/);
+      forkTask(
+        fakeCore().client,
+        { task: TASK, repo, at: "a-1" },
+        {
+          ...forkDeps([standIn("claude-code")]),
+          probe: old,
+        },
+      ),
+    ).rejects.toThrow(
+      /1\.0\.0 \(Claude Code\)\) does not take --resume-session-at/,
+    );
     expect(requirePlan(repo).items.length).toBe(before);
   });
 
   test("a Task never pushed is refused", async () => {
     const { repo } = await forkableRepo();
     await expect(
-      forkTask(fakeCore().client, { task: TASK, repo }, {
-        ...forkDeps([standIn("claude-code")]),
-        pushed: () => null,
-      }),
+      forkTask(
+        fakeCore().client,
+        { task: TASK, repo },
+        {
+          ...forkDeps([standIn("claude-code")]),
+          pushed: () => null,
+        },
+      ),
     ).rejects.toThrow(/no pushed commit/);
   });
 });
@@ -467,13 +513,19 @@ describe("forking other programs", () => {
     const core = fakeCore();
     let err: unknown;
     try {
-      await forkTask(core.client, { task: TASK, repo }, forkDeps([standIn("hermes")]));
+      await forkTask(
+        core.client,
+        { task: TASK, repo },
+        forkDeps([standIn("hermes")]),
+      );
     } catch (e) {
       err = e;
     }
     expect(err).toBeInstanceOf(ForkError);
     expect((err as ForkError).kind).toBe("not_forkable");
-    expect((err as Error).message).toMatch(/hermes is an ACP program.*cannot be forked/);
+    expect((err as Error).message).toMatch(
+      /hermes is an ACP program.*cannot be forked/,
+    );
     expect(requirePlan(repo).items.length).toBe(before);
     expect(core.calls.some((c) => c.method === "terminal.run")).toBe(false);
   });
@@ -481,7 +533,11 @@ describe("forking other programs", () => {
   test("Codex: its own fork of a copy whose paths name the new Berth; --at is refused", async () => {
     const { repo, berth, transcript } = await forkableRepo("codex");
     await expect(
-      forkTask(fakeCore().client, { task: TASK, repo, at: "x" }, forkDeps([standIn("codex")])),
+      forkTask(
+        fakeCore().client,
+        { task: TASK, repo, at: "x" },
+        forkDeps([standIn("codex")]),
+      ),
     ).rejects.toThrow(/--at works for Claude Code only/);
     const core = fakeCore();
     const r = await forkTask(
@@ -501,10 +557,16 @@ describe("forking other programs", () => {
     expect(argv.slice(1, 5)).toEqual(["fork", copyId, "--model", "gpt-6-luna"]);
     const dir = join(base, ".codex", "sessions", "2026", "12", "19");
     const copy = readdirSync(dir).find((f) => f.includes(copyId)) as string;
-    const meta = JSON.parse(readFileSync(join(dir, copy), "utf8").split("\n")[0] as string);
+    const meta = JSON.parse(
+      readFileSync(join(dir, copy), "utf8").split("\n")[0] as string,
+    );
     expect(meta.payload).toEqual({ id: copyId, cwd: r.dispatched.berth.path });
-    expect(readFileSync(transcript, "utf8")).toContain(JSON.stringify(berth).slice(1, -1));
-    const sess = records(repo).find((x) => x.kind === "ship.session" && x.data?.task === r.to);
+    expect(readFileSync(transcript, "utf8")).toContain(
+      JSON.stringify(berth).slice(1, -1),
+    );
+    const sess = records(repo).find(
+      (x) => x.kind === "ship.session" && x.data?.task === r.to,
+    );
     expect(sess?.data).toMatchObject({ forkOf: SRC });
   });
 });
@@ -516,7 +578,13 @@ describe("the fork's tokens", () => {
         id: "1",
         ts: "2026-12-19T00:00:00Z",
         kind: "ship.session",
-        data: { task: "T2", class: "codex", session: "S2", berth: "/b", forkOf: "S1" },
+        data: {
+          task: "T2",
+          class: "codex",
+          session: "S2",
+          berth: "/b",
+          forkOf: "S1",
+        },
       } as never,
     ]);
     expect(refs[0]).toMatchObject({ restored: true, earlier: ["S1"] });
@@ -528,31 +596,61 @@ describe("the fork's tokens", () => {
         type: "event_msg",
         payload: {
           type: "token_count",
-          info: { total_token_usage: { input_tokens: input, output_tokens: output } },
+          info: {
+            total_token_usage: { input_tokens: input, output_tokens: output },
+          },
         },
       });
     const text = `${tc(1000, 500)}\n${tc(1100, 520)}\n`;
     const turns = turnsOf({ restored: true }, "codex", text);
-    expect(turns[0]?.delta).toEqual({ input: 0, cached: 0, cacheWrite: 0, output: 0 });
-    expect(turns[1]?.delta).toEqual({ input: 100, cached: 0, cacheWrite: 0, output: 20 });
+    expect(turns[0]?.delta).toEqual({
+      input: 0,
+      cached: 0,
+      cacheWrite: 0,
+      output: 0,
+    });
+    expect(turns[1]?.delta).toEqual({
+      input: 100,
+      cached: 0,
+      cacheWrite: 0,
+      output: 20,
+    });
   });
 
   test("Claude Code: the copied replies add no tokens; only the fork's own reply counts", async () => {
     const { repo } = await forkableRepo();
     const core = fakeCore();
-    const r = await forkTask(core.client, { task: TASK, repo, at: "a-1" }, forkDeps([standIn("claude-code")]));
+    const r = await forkTask(
+      core.client,
+      { task: TASK, repo, at: "a-1" },
+      forkDeps([standIn("claude-code")]),
+    );
     // What Claude Code writes for the fork: the copied exchange (same ids), then one new reply.
-    const forked = `${claudeTranscript("/x").split("\n").slice(0, 2).join("\n")}\n${JSON.stringify({
-      type: "assistant",
-      uuid: "a-3",
-      message: {
-        id: "msg_3",
-        usage: { input_tokens: 7, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 3 },
-        content: [{ type: "text", text: "ALPHA" }],
+    const forked = `${claudeTranscript("/x").split("\n").slice(0, 2).join("\n")}\n${JSON.stringify(
+      {
+        type: "assistant",
+        uuid: "a-3",
+        message: {
+          id: "msg_3",
+          usage: {
+            input_tokens: 7,
+            cache_read_input_tokens: 0,
+            cache_creation_input_tokens: 0,
+            output_tokens: 3,
+          },
+          content: [{ type: "text", text: "ALPHA" }],
+        },
       },
-    })}\n`;
-    writeFileSync(join(claudeDir(r.dispatched.berth.path), `${NEW}.jsonl`), forked);
-    await writeTokenRecords(repo, { home: base, ledger: LEDGER, mode: "backfill" });
+    )}\n`;
+    writeFileSync(
+      join(claudeDir(r.dispatched.berth.path), `${NEW}.jsonl`),
+      forked,
+    );
+    await writeTokenRecords(repo, {
+      home: base,
+      ledger: LEDGER,
+      mode: "backfill",
+    });
     const mine = records(repo).filter(
       (x) => x.kind === USAGE_TOKENS_KIND && x.data?.session === NEW,
     );
@@ -568,7 +666,9 @@ describe("the fork's tokens", () => {
 describe("the command", () => {
   test("usage errors say how to call it", async () => {
     const err: string[] = [];
-    expect(await runForkCommand([], { out: () => {}, err: (l) => err.push(l) })).toBe(1);
+    expect(
+      await runForkCommand([], { out: () => {}, err: (l) => err.push(l) }),
+    ).toBe(1);
     expect(err.join("\n")).toContain("Usage: fleetctl fork <task>");
     expect(
       await runForkCommand([TASK, "--bogus"], { out: () => {}, err: () => {} }),
@@ -578,17 +678,25 @@ describe("the command", () => {
   test("--fresh with --at is refused", async () => {
     const { repo } = await forkableRepo();
     const err: string[] = [];
-    const code = await runForkCommand([TASK, "--fresh", "--at", "a-1", "--repo", repo], {
-      out: () => {},
-      err: (l) => err.push(l),
-      home: base,
-      connect: async () =>
-        ({
-          request: async () => ({ generation: 1, core: {}, features: [], methods: [] }),
-          close: () => {},
-        }) as never,
-      fork: forkDeps([standIn("claude-code")]),
-    });
+    const code = await runForkCommand(
+      [TASK, "--fresh", "--at", "a-1", "--repo", repo],
+      {
+        out: () => {},
+        err: (l) => err.push(l),
+        home: base,
+        connect: async () =>
+          ({
+            request: async () => ({
+              generation: 1,
+              core: {},
+              features: [],
+              methods: [],
+            }),
+            close: () => {},
+          }) as never,
+        fork: forkDeps([standIn("claude-code")]),
+      },
+    );
     expect(code).toBe(1);
     expect(err.join("\n")).toContain("--fresh starts a new conversation");
     expect(existsSync(repo)).toBe(true);

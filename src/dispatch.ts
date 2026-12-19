@@ -890,9 +890,13 @@ export async function dispatchTask(
           : {
               extraArgs: [
                 ...forkArgs,
-                ...(forkArgs.length === 0 || (routed?.model ?? model) === undefined
+                ...(forkArgs.length === 0 ||
+                (routed?.model ?? model) === undefined
                   ? []
-                  : [input.shipClass.modelFlag, (routed?.model ?? model) as string]),
+                  : [
+                      input.shipClass.modelFlag,
+                      (routed?.model ?? model) as string,
+                    ]),
                 ...sessionArgs,
                 ...(routed?.extraArgs ?? []),
                 ...(localModel?.extraArgs ?? []),
@@ -1012,7 +1016,8 @@ export async function dispatchTask(
             // The model asked for, so a resume asks the route for the same (task P16.SS1.SH1.T3).
             ...(model === undefined ? {} : { model }),
             // A fork's copied conversation: the token counter's first reading only sets the base.
-            ...(input.fork?.prepare === undefined || input.fork.session === undefined
+            ...(input.fork?.prepare === undefined ||
+            input.fork.session === undefined
               ? {}
               : { forkOf: input.fork.session }),
           },
