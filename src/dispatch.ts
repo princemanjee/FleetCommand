@@ -105,6 +105,8 @@ import {
   type LocalRoute,
   localModelProvider,
   localRunEvent,
+  OPENCODE_NO_MODEL,
+  opencodeCharterModel,
   opencodeLocalModel,
   prepareLocalRoute,
   ROUTE_LABEL,
@@ -571,8 +573,21 @@ export async function dispatchTask(
     }
     resolvedSkills = looked.found;
   }
+  // An OpenCode worker with no model runs on the charter's local model, never on OpenCode's
+  // free cloud model (task P10.SS1.SH1.T168); with none in the charter it is refused here.
+  let ocModel: string | undefined;
+  if (
+    input.model === undefined &&
+    input.localRoute === undefined &&
+    input.shipClass.name === "opencode"
+  ) {
+    ocModel = opencodeCharterModel(charter) ?? undefined;
+    if (ocModel === undefined)
+      throw new DispatchError("no_model", `${item.id}: ${OPENCODE_NO_MODEL}`);
+  }
   const model =
     input.model ??
+    ocModel ??
     (item.kind === "rea" && input.shipClass.name === "claude-code"
       ? REA_DEFAULT_MODEL
       : undefined);
