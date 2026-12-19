@@ -1,0 +1,257 @@
+// A stand-in fleet for the Director (task P10.SS1.SH1.T165): a throwaway fleet home with one
+// commissioned project of ready Tasks, a charter `[director]` table with the owner's caps and
+// order, stand-in machines (mac here, rog and pc through a stand-in core), stand-in logins and a
+// stand-in start that records an agent terminal instead of launching one. Used by
+// test/director.test.ts and `bun scripts/try-director.ts`. Nothing outside the throwaway folder
+// is touched: no core, no harness, no real fleet home.
+import { spawnSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CLASS_LABEL } from "../src/adapters.ts";
+import { commission } from "../src/commission.ts";
+import {
+  createDirectorRuntime,
+  type DirectorDeps,
+  type DirectorRuntime,
+  type LoginResult,
+  type PassResult,
+  runDirectorPass,
+  type StartRequest,
+} from "../src/director.ts";
+import { LABEL_ROLE, LABEL_SPACEDOCK, LABEL_TASK } from "../src/dispatch.ts";
+import type { MachineView, Terminal } from "../src/herdr/types.ts";
+import { ROUTE_LABEL } from "../src/local-route.ts";
+import { acceptItem, addItem, type Plan, setItem } from "../src/plan-store.ts";
+
+export const STANDIN_SPACEDOCK = "standin";
+
+/** The owner's numbers (19 Dec 2026), as a charter carries them. */
+export function ownerCharter(o: { degraded?: string } = {}): string {
+  return `schema_version = 1
+name = "${STANDIN_SPACEDOCK}"
+
+[director]
+start = true
+classes = ["claude-code", "antigravity"]
+fallback = "opencode"
+fallback_model = "omniroute/qwen3-coder"
+login_check_minutes = 15
+
+[director.caps]
+claude-code = 15
+antigravity = 5
+
+[[director.machines]]
+name = "mac"
+min_cloud = 5
+min_local = 3
+min_free_gb = 16
+
+[[director.machines]]
+name = "rog"
+max_cloud = 3
+max_local = 1
+${o.degraded === undefined ? "" : `degraded = "${o.degraded}"\n`}
+[[director.machines]]
+name = "pc"
+max_cloud = 5
+max_local = 1
+`;
+}
+
+function git(cwd: string, ...args: string[]): void {
+  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+}
+
+export interface StandinFleet {
+  base: string;
+  fleetHome: string;
+  repo: string;
+  terminals: Terminal[];
+  machines: MachineView[];
+  /** machine -> class -> signed in? A class not listed has no real check result yet... set by the test. */
+  logins: Record<string, Record<string, boolean>>;
+  freeGb: number;
+  runtime: DirectorRuntime;
+  /** Every start the Director asked for, in order. */
+  starts: StartRequest[];
+  deps: DirectorDeps;
+  pass: () => Promise<PassResult>;
+  /** The agent on a Task finishes: its terminal ends and the Task is done. */
+  finish: (task: string) => Promise<void>;
+  cleanup: () => void;
+}
+
+const PRIORITIES = ["urgent", "high", "normal", "low"] as const;
+
+export async function makeStandinFleet(
+  o: {
+    tasks?: number;
+    degraded?: string;
+    charter?: string;
+    logins?: Record<string, Record<string, boolean>>;
+    freeGb?: number;
+  } = {},
+): Promise<StandinFleet> {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-director-")));
+  const fleetHome = join(base, "fleet-home");
+  mkdirSync(fleetHome, { recursive: true });
+  const repo = join(base, STANDIN_SPACEDOCK);
+  mkdirSync(repo, { recursive: true });
+  git(repo, "init", "-q", "-b", "main");
+  git(repo, "config", "user.email", "director@example.invalid");
+  git(repo, "config", "user.name", "director");
+  writeFileSync(join(repo, "README.md"), "stand-in\n");
+  git(repo, "add", "README.md");
+  git(repo, "commit", "-q", "-m", "init");
+  commission(repo, { fleetHome });
+  writeFileSync(
+    join(repo, ".fleet", "ops.toml"),
+    o.charter ?? ownerCharter({ degraded: o.degraded }),
+  );
+  const plan: Plan = {
+    title: "Stand-in plan",
+    project: STANDIN_SPACEDOCK,
+    labels: {
+      epic: "Planet",
+      feature: "Space Station",
+      sprint: "Ship",
+      task: "Task",
+      item: "Target",
+    },
+    items: [],
+  };
+  writeFileSync(
+    join(repo, ".fleet", "ledger", "plan.json"),
+    `${JSON.stringify(plan, null, 1)}\n`,
+  );
+  await addItem(repo, { level: "epic", id: "P1", title: "Planet" });
+  await addItem(repo, {
+    level: "feature",
+    id: "SS1",
+    parent: "P1",
+    title: "Station",
+  });
+  await addItem(repo, {
+    level: "sprint",
+    id: "SH1",
+    parent: "SS1",
+    title: "Ship",
+  });
+  const n = o.tasks ?? 20;
+  for (let i = 1; i <= n; i++)
+    await addItem(repo, {
+      level: "task",
+      id: `T${i}`,
+      parent: "SH1",
+      title: `Stand-in task ${i}`,
+      status: "todo",
+      // Mixed priorities: the urgent ones start first whatever their number.
+      priority: PRIORITIES[(n - i) % 4 === 0 ? 0 : i % 3 === 0 ? 1 : 2],
+    });
+
+  const terminals: Terminal[] = [];
+  const machines: MachineView[] = ["rog", "pc"].map((name) => ({
+    host: name,
+    id: name,
+    name,
+    state: "connected",
+    target: name,
+    version: "stand-in",
+  }));
+  const all = (v: boolean) => ({ "claude-code": v, antigravity: v });
+  const fleet: StandinFleet = {
+    base,
+    fleetHome,
+    repo,
+    terminals,
+    machines,
+    logins: o.logins ?? { mac: all(true), rog: all(true), pc: all(true) },
+    freeGb: o.freeGb ?? 8,
+    runtime: createDirectorRuntime(),
+    starts: [],
+    deps: undefined as unknown as DirectorDeps,
+    pass: async () => runDirectorPass(fleet.runtime, fleet.deps),
+    finish: async (task) => {
+      const t = terminals.find(
+        (x) => x.labels[LABEL_TASK] === task && x.state !== "finished",
+      );
+      if (t !== undefined) t.state = "finished";
+      await acceptItem(repo, task, "stand-in: accepted");
+      await setItem(repo, task, { status: "done" });
+    },
+    cleanup: () => rmSync(base, { recursive: true, force: true }),
+  };
+  let addr = 0;
+  const checks = (machine: string): Record<string, LoginResult> => {
+    const out: Record<string, LoginResult> = {};
+    for (const [cls, ok] of Object.entries(fleet.logins[machine] ?? {}))
+      out[cls] = {
+        signedIn: ok,
+        detail: ok ? "stand-in: signed in" : "stand-in: the login check failed",
+        at: new Date().toISOString(),
+      };
+    return out;
+  };
+  fleet.deps = {
+    fleetHome,
+    self: "mac",
+    awaitLogins: true,
+    list: async () => ({ terminals: [...terminals], machines: [...machines] }),
+    freeGb: async () => fleet.freeGb,
+    checkHere: async () => checks("mac"),
+    checkOn: async (core) => checks(core),
+    startTask: async (req) => {
+      fleet.starts.push(req);
+      addr += 1;
+      const local = req.start.slot === "local";
+      terminals.push({
+        address: req.core === undefined ? `t${addr}` : `${req.core}/t${addr}`,
+        argv: ["stand-in"],
+        cols: 80,
+        created_ms: Date.now(),
+        cwd: repo,
+        labels: {
+          [CLASS_LABEL]: req.start.class,
+          [LABEL_ROLE]: "commander",
+          [LABEL_SPACEDOCK]: STANDIN_SPACEDOCK,
+          [LABEL_TASK]: req.start.task.id,
+          ...(local ? { [ROUTE_LABEL]: "local" } : {}),
+        },
+        rows: 24,
+        state: "live",
+      } as unknown as Terminal);
+      // What a real dispatch does to the plan: the Task is in progress.
+      await setItem(repo, req.start.task.id, { status: "doing" });
+      return { ok: true };
+    },
+  };
+  return fleet;
+}
+
+/** The fill of each machine, as `mac 5 cloud + 3 local` lines. */
+export function fillLines(fleet: StandinFleet): string[] {
+  const rows = new Map<
+    string,
+    { cloud: number; local: number; classes: Map<string, number> }
+  >();
+  for (const r of fleet.starts) {
+    const m = r.start.machine;
+    const row = rows.get(m) ?? { cloud: 0, local: 0, classes: new Map() };
+    row[r.start.slot] += 1;
+    row.classes.set(r.start.class, (row.classes.get(r.start.class) ?? 0) + 1);
+    rows.set(m, row);
+  }
+  return [...rows].map(
+    ([m, r]) =>
+      `${m}: ${r.cloud} cloud + ${r.local} local (${[...r.classes].map(([c, k]) => `${c} ${k}`).join(", ")})`,
+  );
+}
