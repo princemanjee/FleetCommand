@@ -526,6 +526,10 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     modelFlag: "--model",
     cheapModel: "gpt-5.1-codex-mini",
     trustPrompts: [
+      // A newer Codex is out: the menu offers "Update now", "Skip" and "Skip until next version";
+      // Esc skips. A worker never updates the program (seen on the Mac with 0.172, 18 Dec 2026,
+      // task P16.SS1.SH1.T4: unanswered, dispatch failed as "still starting").
+      { text: "Skip until next version", keys: ["esc"] },
       // The wording of the folder prompt in Codex 0.170; the first option is "Trust and continue".
       { text: "Trust this folder?", keys: ["enter"] },
       {
