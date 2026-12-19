@@ -273,6 +273,13 @@ try {
   ok = true;
 } catch (e) {
   say(`FAIL: ${e instanceof Error ? e.message : String(e)}`);
+  if (client !== undefined && address !== "") {
+    const screen = await createTerminalOps(client)
+      .read(address, 40)
+      .catch(() => undefined);
+    if (screen !== undefined)
+      say(`the agent's screen ends:\n${tail(screen.text, 20)}`);
+  }
 } finally {
   if (core !== undefined) {
     const t = fleetctl(["teardown", TASK, "--force"]);
