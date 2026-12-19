@@ -1,0 +1,245 @@
+// The charter's `[director]` table (task P10.SS1.SH1.T165): the caps and the spawn order the
+// Director (the supervisor pass in the watcher) keeps when it starts ready Tasks itself. The
+// numbers live in the charter, never in code: without a `[director]` table nothing is started.
+//
+//   [director]
+//   start = true                              # this spacedock's ready Tasks are started
+//   classes = ["claude-code", "antigravity"]  # cloud routes, in order, for a Task naming none
+//   fallback = "opencode"                     # the next route: a class run on a local model
+//   fallback_model = "omniroute/qwen3-coder"  # its model
+//   login_check_minutes = 15                  # how often each machine's logins are checked
+//
+//   [director.caps]                           # agents at once, all machines together
+//   claude-code = 15
+//   antigravity = 5
+//
+//   [[director.machines]]                     # the spawn order: first listed, first filled
+//   name = "mac"
+//   min_cloud = 5                             # filled to these before later machines get work
+//   min_local = 3
+//   min_free_gb = 16                          # no max: more only while this much memory is free
+//
+//   [[director.machines]]
+//   name = "rog"
+//   core = "rog"                              # its name in herdr-core (`rog/t7`); default: name
+//   max_cloud = 3
+//   max_local = 1
+//   degraded = "fan fault"                    # marked by hand: it gets nothing new
+//
+// Standard library only.
+import type { TomlTable } from "./toml.ts";
+
+/** One machine of the spawn order. */
+export interface DirectorMachineDef {
+  name: string;
+  /** Its name in herdr-core's machine list; default `name`. This machine matches its own Sector name too. */
+  core?: string;
+  /** Agents it is filled to before later machines get any (the Mac's 5 cloud and 3 local). */
+  min_cloud: number;
+  min_local: number;
+  /** Its ceiling; absent means no max, so its free memory decides. */
+  max_cloud?: number;
+  max_local?: number;
+  /** With no max: start more only while at least this much memory is free there. */
+  min_free_gb?: number;
+  /** Marked degraded by hand, with why: it gets nothing new. */
+  degraded?: string;
+}
+
+export interface DirectorDef {
+  /** Whether this spacedock's ready Tasks are started by the Director. */
+  start: boolean;
+  /** Cloud routes, in order, for a Task that names no class. */
+  classes: string[];
+  /** Agents at once per class, all machines together. A class with no cap is never started. */
+  caps: Record<string, number>;
+  /** The route used when every cloud route is signed out or full: a class run on a local model. */
+  fallback?: { class: string; model: string };
+  /** Minutes between real login checks of each machine; default 15. */
+  login_check_minutes: number;
+  machines: DirectorMachineDef[];
+}
+
+export const DIRECTOR_KEYS = [
+  "start",
+  "classes",
+  "caps",
+  "fallback",
+  "fallback_model",
+  "login_check_minutes",
+  "machines",
+] as const;
+const MACHINE_KEYS = [
+  "name",
+  "core",
+  "min_cloud",
+  "min_local",
+  "max_cloud",
+  "max_local",
+  "min_free_gb",
+  "degraded",
+];
+const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+const isTable = (v: unknown): v is TomlTable =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const count = (v: unknown): v is number =>
+  typeof v === "number" && Number.isInteger(v) && v >= 0;
+
+/**
+ * Check a `[director]` table. Problems are pushed onto `problems` (charter style, `director.<key>: ...`);
+ * returns the definition when there were none.
+ */
+export function parseDirector(
+  t: TomlTable,
+  classNames: readonly string[],
+  problems: string[],
+): DirectorDef | undefined {
+  const before = problems.length;
+  const bad = (key: string, expected: string, got?: unknown) =>
+    problems.push(
+      `director.${key}: expected ${expected}${got === undefined ? "" : `, got ${JSON.stringify(got)}`}`,
+    );
+  for (const k of Object.keys(t))
+    if (!(DIRECTOR_KEYS as readonly string[]).includes(k))
+      problems.push(
+        `director.${k}: unknown key; expected one of ${DIRECTOR_KEYS.join(", ")}`,
+      );
+  const isClass = (v: unknown): v is string =>
+    typeof v === "string" && classNames.includes(v);
+
+  let start = false;
+  if (t.start !== undefined) {
+    if (typeof t.start !== "boolean") bad("start", "true or false", t.start);
+    else start = t.start;
+  }
+
+  const classes: string[] = [];
+  if (t.classes !== undefined) {
+    if (!Array.isArray(t.classes) || !t.classes.every(isClass))
+      bad(
+        "classes",
+        `a list of Ship Classes (${classNames.join(", ")})`,
+        t.classes,
+      );
+    else classes.push(...(t.classes as string[]));
+  }
+
+  const caps: Record<string, number> = {};
+  if (t.caps === undefined) bad("caps", "a table of agents at once per class");
+  else if (!isTable(t.caps)) bad("caps", "a table", t.caps);
+  else
+    for (const [k, v] of Object.entries(t.caps)) {
+      if (!classNames.includes(k))
+        bad(`caps.${k}`, `a Ship Class (${classNames.join(", ")})`);
+      else if (!count(v)) bad(`caps.${k}`, "a whole number, 0 or more", v);
+      else caps[k] = v;
+    }
+  for (const c of classes)
+    if (isTable(t.caps) && caps[c] === undefined && !(c in t.caps))
+      bad(`caps.${c}`, `a cap for ${c}, which classes lists`);
+
+  let fallback: DirectorDef["fallback"];
+  if (t.fallback !== undefined || t.fallback_model !== undefined) {
+    if (!isClass(t.fallback))
+      bad("fallback", `a Ship Class (${classNames.join(", ")})`, t.fallback);
+    else if (
+      typeof t.fallback_model !== "string" ||
+      t.fallback_model.trim() === ""
+    )
+      bad(
+        "fallback_model",
+        "the local model the fallback class runs",
+        t.fallback_model,
+      );
+    else fallback = { class: t.fallback, model: t.fallback_model };
+  }
+
+  let loginMinutes = 15;
+  if (t.login_check_minutes !== undefined) {
+    if (!count(t.login_check_minutes) || t.login_check_minutes === 0)
+      bad(
+        "login_check_minutes",
+        "a whole number of minutes, 1 or more",
+        t.login_check_minutes,
+      );
+    else loginMinutes = t.login_check_minutes;
+  }
+
+  const machines: DirectorMachineDef[] = [];
+  if (t.machines === undefined)
+    bad(
+      "machines",
+      "the spawn order ([[director.machines]], first filled first)",
+    );
+  else if (!Array.isArray(t.machines) || !t.machines.every(isTable))
+    bad("machines", "an array of tables ([[director.machines]])", t.machines);
+  else
+    (t.machines as TomlTable[]).forEach((m, i) => {
+      const at = `machines[${i}]`;
+      for (const k of Object.keys(m))
+        if (!MACHINE_KEYS.includes(k))
+          problems.push(
+            `director.${at}.${k}: unknown key; expected one of ${MACHINE_KEYS.join(", ")}`,
+          );
+      const name = m.name;
+      if (typeof name !== "string" || !NAME_RE.test(name)) {
+        bad(`${at}.name`, "the machine's name", name);
+        return;
+      }
+      if (machines.some((x) => x.name === name)) {
+        bad(`${at}.name`, "a machine listed once", name);
+        return;
+      }
+      const def: DirectorMachineDef = { name, min_cloud: 0, min_local: 0 };
+      if (m.core !== undefined) {
+        if (typeof m.core !== "string" || !NAME_RE.test(m.core))
+          bad(`${at}.core`, "the machine's name in herdr-core", m.core);
+        else def.core = m.core;
+      }
+      for (const k of [
+        "min_cloud",
+        "min_local",
+        "max_cloud",
+        "max_local",
+      ] as const) {
+        const v = m[k];
+        if (v === undefined) continue;
+        if (!count(v)) bad(`${at}.${k}`, "a whole number, 0 or more", v);
+        else def[k] = v;
+      }
+      if (def.max_cloud !== undefined && def.max_cloud < def.min_cloud)
+        bad(
+          `${at}.max_cloud`,
+          `at least min_cloud (${def.min_cloud})`,
+          def.max_cloud,
+        );
+      if (def.max_local !== undefined && def.max_local < def.min_local)
+        bad(
+          `${at}.max_local`,
+          `at least min_local (${def.min_local})`,
+          def.max_local,
+        );
+      if (m.min_free_gb !== undefined) {
+        if (typeof m.min_free_gb !== "number" || !(m.min_free_gb >= 0))
+          bad(`${at}.min_free_gb`, "gigabytes, 0 or more", m.min_free_gb);
+        else def.min_free_gb = m.min_free_gb;
+      }
+      if (m.degraded !== undefined) {
+        if (typeof m.degraded !== "string" || m.degraded.trim() === "")
+          bad(`${at}.degraded`, "why the machine is degraded", m.degraded);
+        else def.degraded = m.degraded.trim();
+      }
+      machines.push(def);
+    });
+
+  if (problems.length > before) return undefined;
+  return {
+    start,
+    classes,
+    caps,
+    ...(fallback === undefined ? {} : { fallback }),
+    login_check_minutes: loginMinutes,
+    machines,
+  };
+}

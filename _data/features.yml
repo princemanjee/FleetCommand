@@ -1,0 +1,320 @@
+# The feature catalogue (P24.SS2.SH1.T6): one entry per FleetCommand capability as it is today.
+# One file, three views the home page shows as tabs: by job, by the five areas, by team size.
+# test/site-features.test.ts fails when an entry has no job, area or team size, when its manual link
+# does not resolve, or when a group has no opening line. Anything not shipped is removed, never promised.
+#
+# Entry: id, title, line (one plain line), area, jobs[], sizes[], manual (the page and heading that show it),
+# proof[] (source files that prove it; the fact-check note lists them, `bun scripts/features-fact-check.ts`).
+
+# Each job group opens with the guidance that job used to give by hand and who handles it now. What still
+# comes to a person is named too, so the claim stays honest: FleetCommand takes the routine guidance off
+# people; it does not remove the person.
+jobs:
+  - id: developers
+    title: Developers
+    opening: Someone used to start each agent, answer its questions and push its work by hand; now agents work in their own copies, ask once on the Decisions page, and every report pushes the branch. Review and acceptance still come to you.
+  - id: devops
+    title: DevOps and platform
+    opening: Someone used to keep each machine set up, guard the merge and restart stopped agents; now the installers, the merge guard and the watcher do it across Mac, Windows and Linux. Anything irreversible still comes to you.
+  - id: qa
+    title: QA and bug triage
+    opening: Someone used to file each bug, make the fix ticket and chase it; now one command files the bug and makes its fix Task, the First Mate dispatches it, and the Ship's Log records every step. Accepting the fix is still yours.
+  - id: leads
+    title: Leads and project managers
+    opening: Someone used to plan the work, dispatch it, nudge stalled agents and collect the open questions; now the First Mate plans, dispatches and nudges, and the Decisions page holds every question with options and a recommendation. Taste, money and direction are still yours.
+  - id: finance
+    title: Finance and cost owners
+    opening: Someone used to watch the spend and stop a runaway; now spend and tokens are counted by day and project, a budget shield holds a sprint that runs out, and a change check skips passes when nothing changed. Raising a budget is still yours.
+  - id: executives
+    title: Executives and stakeholders
+    opening: Someone used to ask for a status round; now one screen shows every project and machine, and decisions are recorded with their answer. Product direction and money are still yours.
+
+areas:
+  - id: coding
+    title: Coding
+    opening: Agents build each Task in an isolated copy of your repository, so work in progress never touches your main branch.
+  - id: devops
+    title: DevOps
+    opening: One fleet across your Mac, Windows and Linux machines, with guards on merges, disks and dangerous commands.
+  - id: bugs
+    title: Bug tracking
+    opening: A bug becomes a fix Task the moment it is filed, and its state is read from that Task.
+  - id: agents
+    title: Agents
+    opening: Run Claude Code, Codex, Antigravity, OpenCode, Gemini CLI, Perplexity in Chrome or a local model, and steer any of them while it works.
+  - id: orchestration
+    title: Orchestration
+    opening: One supervisor plans, dispatches, nudges and reviews, and brings to you only what needs a person.
+
+sizes:
+  - id: solo
+    title: Solo developer
+    opening: One person and a few agents on one or two machines; install in one line, add a Task, and review what comes back.
+  - id: small
+    title: Small team
+    opening: Several people sharing a plan, a few machines and a Decisions page, with the merge guard keeping main working.
+  - id: organisation
+    title: Organisation
+    opening: Many projects and machines on your own hardware, with spend, shields, recorded decisions and one screen over all of it.
+
+features:
+  - id: berths
+    title: Isolated copies for every agent
+    line: Each agent works one Task in its own copy of the repository (a Berth), on its own branch, and never touches main.
+    area: coding
+    jobs: [developers, devops]
+    sizes: [solo, small, organisation]
+    manual: /docs/manuals/technical/#9-berths
+    proof: [src/berth.ts, docs/manuals/technical/README.md]
+
+  - id: push-on-report
+    title: Work is pushed as it moves
+    line: Every report pushes the agent's branch, and the watcher pushes any branch that differs from origin every five minutes.
+    area: coding
+    jobs: [developers]
+    sizes: [solo, small, organisation]
+    manual: /docs/manuals/faq/#can-an-agents-work-be-lost-if-it-stops
+    proof: [src/watcher.ts, src/report.ts, docs/manuals/technical/README.md]
+
+  - id: secret-requests
+    title: Keys that never enter a transcript
+    line: An agent asks for a secret by name; your answer writes it into that agent's git-ignored .env and it is never printed.
+    area: agents
+    jobs: [developers, devops]
+    sizes: [solo, small, organisation]
+    manual: /docs/manuals/faq/#secrets
+    proof: [src/secret-request.ts, src/secret-store.ts, docs/verb-map.md]
+
+  - id: previews
+    title: Preview a dev server on another machine
+    line: A dev server an agent runs on another machine is reached at a localhost address on yours, through an ssh forward.
+    area: coding
+    jobs: [developers]
+    sizes: [small, organisation]
+    manual: /docs/glossary.html
+    proof: [src/preview.ts, GLOSSARY.md]
+
+  - id: sectors
+    title: One fleet across your machines
+    line: Mac, Windows and Linux machines join one fleet (Sectors); run a command, wait for a change or sync main on either.
+    area: devops
+    jobs: [devops, executives]
+    sizes: [small, organisation]
+    manual: /docs/manuals/technical/#sectors
+    proof: [src/sector.ts, docs/manuals/technical/README.md]
+
+  - id: merge-guard
+    title: The merge guard
+    line: A merge is refused, and nothing moves, when the branch changes the checking rules or the repository's check fails on the merged tree.
+    area: devops
+    jobs: [devops, qa]
+    sizes: [small, organisation]
+    manual: /docs/manuals/instructions/#the-merge-guard
+    proof: [src/merge-guard.ts, docs/manuals/development/README.md]
+
+  - id: installers
+    title: One-line installers
+    line: install.sh, install.ps1 and install.cmd install the app, fleetctl and the agent programs, checked against the release's SHA256SUMS.
+    area: devops
+    jobs: [devops, developers]
+    sizes: [solo, small, organisation]
+    manual: /docs/manuals/installation/#install-in-one-line
+    proof: [scripts/install.sh, scripts/install.ps1, scripts/install.cmd]
+
+  - id: resume
+    title: Resume a lost agent
+    line: fleetctl resume starts a stopped agent again in its own copy, in its earlier conversation when the program kept it.
+    area: agents
+    jobs: [devops, developers]
+    sizes: [solo, small, organisation]
+    manual: /docs/manuals/support/#fleetctl-recover
+    proof: [src/resume.ts, docs/manuals/support/README.md]
+
+  - id: teleport
+    title: Move a running agent to another machine
+    line: fleetctl teleport moves an agent, its branch and its conversation to another machine and resumes it there.
+    area: agents
+    jobs: [devops]
+    sizes: [small, organisation]
+    manual: /docs/glossary.html
+    proof: [src/teleport.ts, GLOSSARY.md]
+
+  - id: disk-guard
+    title: Disk guard
+    line: Dispatch refuses to make a new copy when the machine's free disk is under the limit you set.
+    area: devops
+    jobs: [devops]
+    sizes: [small, organisation]
+    manual: /docs/glossary.html
+    proof: [src/disk-guard.ts, GLOSSARY.md]
+
+  - id: command-guard
+    title: Command guard
+    line: A hook in each agent's copy refuses a few catastrophic shell commands, such as wiping a disk or deleting a home folder. It is an accident net, not a sandbox.
+    area: devops
+    jobs: [devops]
+    sizes: [solo, small, organisation]
+    manual: /docs/glossary.html
+    proof: [src/command-guard.ts, GLOSSARY.md]
+
+  - id: berth-sandbox
+    title: Optional Berth sandbox
+    line: An operating-system boundary around each agent's copy of the repository; it is off by default and one command turns it on.
+    area: devops
+    jobs: [devops]
+    sizes: [small, organisation]
+    manual: /docs/manuals/faq/#what-is-the-berth-sandbox
+    proof: [src/berth-sandbox.ts, docs/manuals/faq/README.md]
+
+  - id: loops
+    title: Scheduled loops
+    line: A recurring Task the watcher dispatches on a schedule, with an optional daily budget; it speaks only when it finds something for you.
+    area: orchestration
+    jobs: [devops, leads]
+    sizes: [small, organisation]
+    manual: /docs/glossary.html
+    proof: [src/loops.ts, GLOSSARY.md]
+
+  - id: bug-add
+    title: A bug is a fix Task at once
+    line: fleetctl bug add records the bug and makes its fix Task in the Bugs list in the same step; the bug closes when that Task is done.
+    area: bugs
+    jobs: [qa, leads]
+    sizes: [solo, small, organisation]
+    manual: /docs/manuals/faq/#how-do-i-report-a-bug
+    proof: [src/bugs.ts, docs/manuals/technical/README.md]
+
+  - id: acceptance
+    title: Only you accept the work
+    line: An agent's done means ready for review; only the owner or the First Mate accepts, and fleetctl task accept is refused inside an agent's copy.
+    area: bugs
+    jobs: [qa, leads]
+    sizes: [solo, small, organisation]
+    manual: /docs/manuals/faq/#can-an-agent-accept-its-own-work
+    proof: [docs/manuals/faq/README.md, docs/supervisor-contract.md]
+
+  - id: ships-log
+    title: The Ship's Log
+    line: One screen of the talk between agents by rank, with each agent's reports, messages and orders, and the supervisor's log of every check, nudge and hand-off.
+    area: orchestration
+    jobs: [qa, executives]
+    sizes: [small, organisation]
+    manual: /docs/manuals/user/#20-ships-log
+    proof: [src/ships-log.ts, docs/manuals/user/README.md]
+
+  - id: plan-levels
+    title: A five-level plan with dependencies
+    line: Epic, feature, sprint, task and work item, each Task able to wait on others.
+    area: orchestration
+    jobs: [leads]
+    sizes: [small, organisation]
+    manual: /docs/manuals/user/#8-plan
+    proof: [src/plan-store.ts, docs/manuals/user/README.md]
+
+  - id: first-mate
+    title: One supervisor, the First Mate
+    line: One agent plans, dispatches, nudges stopped agents and reviews their work, and is the only one that talks to you.
+    area: orchestration
+    jobs: [leads, executives]
+    sizes: [solo, small, organisation]
+    manual: /docs/manuals/instructions/#2-chain-of-command
+    proof: [src/supervisor.ts, docs/supervisor-contract.md]
+
+  - id: decisions
+    title: One Decisions page
+    line: Everything that waits on a person shows there once, with options; your answer is recorded and shown beside the question.
+    area: orchestration
+    jobs: [developers, leads, executives]
+    sizes: [solo, small, organisation]
+    manual: /docs/manuals/user/#11-decisions
+    proof: [src/reported-decisions.ts, src/recorded-decisions.ts, docs/manuals/user/README.md]
+
+  - id: plan-health
+    title: Plan health checks
+    line: Automated watcher health checks on the plan (fleetctl plan health), read by the First Mate.
+    area: orchestration
+    jobs: [leads]
+    sizes: [small, organisation]
+    manual: /docs/manuals/instructions/#ranks-and-scoped-context
+    proof: [src/vice-admiral.ts, docs/manuals/instructions/README.md]
+
+  - id: steer
+    title: Steer an agent while it works
+    line: Send a running agent a message through its inbox, and answer its questions from FleetView or the command line.
+    area: agents
+    jobs: [developers, leads]
+    sizes: [solo, small, organisation]
+    manual: /docs/manuals/faq/#how-do-i-tell-a-running-agent-something
+    proof: [src/inbox.ts, docs/manuals/faq/README.md]
+
+  - id: ship-classes
+    title: Your choice of agent program and model
+    line: Claude Code, Codex, Antigravity, OpenCode, Gemini CLI, Perplexity in Chrome, and local models through OpenCode.
+    area: agents
+    jobs: [developers, finance, executives]
+    sizes: [solo, small, organisation]
+    manual: /docs/manuals/how-to/#3-dispatch-a-worker-with-each-ship-class
+    proof: [src/adapters.ts, docs/ship-classes.md]
+
+  - id: local-models
+    title: Local models for cheap work
+    line: A work item can run on a local model (through OpenCode), which counts tokens at zero dollars and never uses a budget shield.
+    area: agents
+    jobs: [finance, developers]
+    sizes: [solo, small, organisation]
+    manual: /docs/manuals/how-to/#opencode-opencode-and-omlx-via-opencode
+    proof: [src/local-route.ts, src/shield.ts, docs/manuals/how-to/README.md]
+
+  - id: usage-spend
+    title: Spend and tokens by day and project
+    line: fleetctl usage and the Spend page show tokens and estimated cost per day, project and agent program.
+    area: orchestration
+    jobs: [finance, executives]
+    sizes: [solo, small, organisation]
+    manual: /docs/manuals/user/#21-spend
+    proof: [src/usage.ts, src/spend-panel.ts, docs/manuals/user/README.md]
+
+  - id: shields
+    title: Budget shields
+    line: Each Ship (sprint) has a dollar shield; when it is used up, hosted requests stop and the supervisor holds the Ship until you raise it.
+    area: orchestration
+    jobs: [finance, leads]
+    sizes: [small, organisation]
+    manual: /docs/manuals/instructions/#core-class-and-budget-guardrails
+    proof: [src/shield.ts, docs/manuals/instructions/README.md]
+
+  - id: change-check
+    title: The change check
+    line: A timed supervisor pass is skipped, at no token cost, when nothing it watches has changed since its last pass.
+    area: orchestration
+    jobs: [finance, leads]
+    sizes: [solo, small, organisation]
+    manual: /docs/glossary.html
+    proof: [src/change-check.ts, GLOSSARY.md]
+
+  - id: dollars-wasted
+    title: The cost of failures
+    line: The Dollars wasted tile on the Dashboard sums the estimated cost of every failure in the failure log.
+    area: orchestration
+    jobs: [finance, executives]
+    sizes: [solo, small, organisation]
+    manual: /docs/manuals/user/#dollars-wasted
+    proof: [src/waste.ts, docs/manuals/user/README.md]
+
+  - id: fleetview
+    title: One screen over everything
+    line: FleetView shows every project and machine, with agents, tasks, decisions, spend and the Agent map.
+    area: orchestration
+    jobs: [executives, leads]
+    sizes: [small, organisation]
+    manual: /docs/manuals/user/#1-the-window-at-a-glance
+    proof: [mods/fleet-view, docs/manuals/user/README.md]
+
+  - id: dashboard
+    title: The Dashboard tiles
+    line: Agents working, what needs you, blocked, tasks done in seven days, machines online, spend and tokens, each with a small chart.
+    area: orchestration
+    jobs: [executives, leads]
+    sizes: [solo, small, organisation]
+    manual: /docs/manuals/user/#5-dashboard
+    proof: [mods/fleet-view, docs/manuals/user/README.md]

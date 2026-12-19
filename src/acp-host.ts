@@ -23,6 +23,12 @@ import { join } from "node:path";
 import { AcpClient, type AcpError, TurnText } from "./acp-client.ts";
 import { berthHandler, type PermissionHandler } from "./acp-permission.ts";
 import {
+  AcpUsageCounter,
+  berthUsageSink,
+  type UsageSink,
+  usageReading,
+} from "./acp-usage.ts";
+import {
   type AcpEntry,
   acpNotInstalled,
   findShipClass,
@@ -31,6 +37,7 @@ import {
 } from "./adapters.ts";
 import { flagString, parseArgs } from "./args.ts";
 import { ACP_SESSION_FILE } from "./native-session.ts";
+import { createPaneReporter, type PaneReporter } from "./pane-report.ts";
 import { findProgram } from "./program-path.ts";
 import { readSecret } from "./secret-store.ts";
 import { getVersion } from "./version.ts";
@@ -213,6 +220,8 @@ export interface HostOptions {
   model?: string;
   /** Answers the program's permission requests (tests); by default the Task's Prompts tab, when in a Berth. */
   permission?: PermissionHandler;
+  /** Takes each turn's token change (tests); by default the Task's ledger, when in a Berth. */
+  usage?: UsageSink;
 }
 
 /** `~/` at the start of a path is the user's home. */
@@ -248,6 +257,9 @@ export class AcpHost {
   private history = false;
   /** Turns ended in this session, counting a loaded history as one. */
   private turns = 0;
+  private counter: AcpUsageCounter | undefined;
+  /** Whether `session/load` sent token totals (they carry the loaded history). */
+  private loadedUsage = false;
   private readonly queue: string[] = [];
   private readonly reader = new InputReader();
   private readonly tools = new Set<string>();
@@ -255,6 +267,8 @@ export class AcpHost {
   private exitResolve: ((code: number) => void) | undefined;
   readonly done: Promise<number>;
   private exited = false;
+  /** Reports this host's state to herdr's pane when running inside Herdr (P20.SS3.SH1.T1). */
+  private readonly pane: PaneReporter | null;
   /** Aborted when the program ends, so a prompt waiting for an answer stops waiting. */
   private readonly stopped = new AbortController();
 
@@ -262,6 +276,7 @@ export class AcpHost {
     private readonly o: HostOptions,
     private readonly io: HostIo,
   ) {
+    this.pane = createPaneReporter(io.env);
     this.done = new Promise((r) => {
       this.exitResolve = r;
     });
@@ -277,6 +292,7 @@ export class AcpHost {
 
   private report(state: string, msg?: string): void {
     this.io.out(osc7501(state, msg));
+    void this.pane?.report(state, msg);
   }
 
   private entry(): AcpEntry {
@@ -345,6 +361,9 @@ export class AcpHost {
       onUpdate: (_s, u) => {
         if (this.loading) {
           // A loaded session's history is not printed again; that it came is kept.
+          // Token totals sent while loading carry that history: they only set the counter's base.
+          if (u.kind === "usage" && usageReading(u.data) !== null)
+            this.loadedUsage = true;
           if (
             u.kind === "text" ||
             (u.kind === "other" && u.update === "user_message_chunk")
@@ -352,7 +371,9 @@ export class AcpHost {
             this.history = true;
           return;
         }
-        if (u.kind === "text") {
+        if (u.kind === "usage") {
+          this.counter?.usage(u.data);
+        } else if (u.kind === "text") {
           if (this.turn === undefined) this.turn = new TurnText(cumulative);
           const t = this.turn;
           const show = t.add(u.text, u.messageId);
@@ -440,6 +461,7 @@ export class AcpHost {
       this.loading = false;
     }
     if (this.history) this.turns = 1;
+    this.counter = new AcpUsageCounter(this.loadedUsage);
     this.writeRecord();
     const name = init.agent?.name ?? this.o.cls.description;
     this.say(
@@ -476,6 +498,7 @@ export class AcpHost {
     if (this.exited) return;
     this.exited = true;
     this.stopInput?.();
+    void this.pane?.release();
     this.io.out("\x1b[?2004l");
     this.say(
       `\n${this.o.cls.name} ${error === undefined ? `ended (exit code ${code ?? "none"})` : `could not start: ${error}`}\n`,
@@ -545,6 +568,23 @@ export class AcpHost {
         await this.io.sleep(50);
       }
     }
+    // Tokens a turn used count even when it was cancelled or failed.
+    const delta = this.counter?.endTurn() ?? null;
+    if (delta !== null) {
+      const sink = this.o.usage ?? berthUsageSink(this.o.cwd, this.o.cls.name);
+      try {
+        await sink?.({
+          session: this.sessionId,
+          turn: this.turns + 1,
+          model: this.o.model ?? "",
+          delta,
+        });
+      } catch (e) {
+        this.say(
+          `\n(the token count was not recorded: ${(e as Error).message})\n`,
+        );
+      }
+    }
     if (stop === "end_turn") {
       this.turns++;
       try {
@@ -565,8 +605,9 @@ export class AcpHost {
     else this.report("idle");
   }
 
-  /** Ends the program (the terminal is being closed). */
+  /** Ends the program (the terminal is being closed); herdr's pane is released. */
   stop(): void {
+    void this.pane?.release();
     this.program?.kill();
   }
 }

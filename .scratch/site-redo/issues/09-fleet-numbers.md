@@ -1,18 +1,18 @@
-# 08: Fleet numbers at publish: counts from the owner's fleet for the home page
+# 09: Fleet numbers at publish: counts only, no money, from the owner's fleet for the home page
 
 **Epic:** Site redo: a marketing home page in Hyperreal 3D and Terminal. **Feature:** The home page. **Sprint:** Home page.
 
 **Plan Task:** P24.SS2.SH1.T4
 
-**What to build:** Only if D13 chose numbers. scripts/fleet-numbers.ts reads the plan and the ledger and writes _data/fleet_numbers.yml with what D13 allows (counts: Tasks done, merges, agents run, machines; costs only if D13 chose them). pages:publish runs it before the build. With D13 'none' this Task is closed as not needed.
+**What to build:** Owner, D13: 'Yes, counts only, no money'. scripts/fleet-numbers.ts reads the plan and the ledger and writes _data/fleet_numbers.yml with counts only (Tasks done, merges, agents run, machines): no cost, no token spend, no machine name. pages:publish runs it before the build.
 
-**Blocked by:** the owner's decision P10.SS1.SH1.T159.D13
+**Blocked by:** None (can start immediately)
 
-**Status:** needs-info (waits on the owner's decisions)
+**Status:** ready-for-agent
 
 **Spec:** .scratch/site-redo/spec.md
 
-- [ ] The file holds only the allowed fields; a test fails if a money field or a machine name appears when D13 chose counts only
+- [ ] The file holds only counts; a test fails if a money field, a token-spend field or a machine name appears
 - [ ] pages:publish writes it into the build copy, never into a commit
 - [ ] `bun run check` passes
 

@@ -1,0 +1,66 @@
+// Try the Director (task P10.SS1.SH1.T165) in a throwaway home: `bun scripts/try-director.ts`.
+// Stand-in machines (mac, rog, pc) and classes, 20 ready Tasks, the owner's caps and order from the
+// charter. Nothing outside a temporary folder is touched: no core, no agent, no real fleet home.
+import { readLedger, ledgerPath } from "../src/ledger.ts";
+import { SUPERVISOR_STARTED_KIND } from "../src/supervisor-log.ts";
+import { fillLines, makeStandinFleet } from "./director-standin.ts";
+
+const say = (s = "") => console.log(s);
+
+say(
+  "1. All machines up, every class signed in, 20 ready Tasks, the Mac at 8 GB free:",
+);
+const a = await makeStandinFleet();
+try {
+  const r = await a.pass();
+  for (const s of r.started)
+    say(
+      `   started ${s.task.id} (${s.task.priority}) on ${s.machine} as ${s.class}`,
+    );
+  say("   fill:");
+  for (const l of fillLines(a)) say(`     ${l}`);
+  for (const k of r.skips) say(`   waits ${k.task.id}: ${k.why}`);
+  const notes = readLedger(ledgerPath(a.repo)).records.filter(
+    (x) => x.kind === SUPERVISOR_STARTED_KIND,
+  );
+  say(`   supervisor notes written: ${notes.length}; the first says:`);
+  say(`     ${String(notes[0]?.data?.why)}`);
+
+  say();
+  say(
+    "2. The agent on one ROG Task finishes; the next pass starts the next Task:",
+  );
+  const onRog = a.starts.find((s) => s.start.machine === "rog");
+  if (onRog === undefined) throw new Error("nothing ran on rog");
+  await a.finish(onRog.start.task.id);
+  say(`   ${onRog.start.task.id} finished on rog`);
+  const r2 = await a.pass();
+  for (const s of r2.started)
+    say(`   started ${s.task.id} on ${s.machine} as ${s.class}: ${s.why}`);
+  if (r2.started.length === 0) say("   (nothing started)");
+} finally {
+  a.cleanup();
+}
+
+say();
+say(
+  "3. ROG marked degraded, Claude signed out on the Mac, Antigravity signed out on the PC and ROG:",
+);
+const b = await makeStandinFleet({
+  degraded: "marked by hand for the try-it",
+  logins: {
+    mac: { "claude-code": false, antigravity: true },
+    rog: { "claude-code": true, antigravity: false },
+    pc: { "claude-code": true, antigravity: false },
+  },
+});
+try {
+  const r = await b.pass();
+  say("   fill:");
+  for (const l of fillLines(b)) say(`     ${l}`);
+  const mac = r.started.find((s) => s.machine === "mac");
+  if (mac !== undefined) say(`   a Mac start's reason: ${mac.why}`);
+  for (const k of r.skips.slice(0, 2)) say(`   waits ${k.task.id}: ${k.why}`);
+} finally {
+  b.cleanup();
+}

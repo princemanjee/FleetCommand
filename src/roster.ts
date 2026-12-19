@@ -12,7 +12,7 @@ export const ROSTER_USAGE = `Usage: fleetctl agent join <name> [--role R] [--cla
        fleetctl agent list [--json]
        fleetctl agent rm <name>
        fleetctl agent lead [<name>] [--json]
-       fleetctl agent card [<name>] [--skills a,b] [--desc TEXT] [--json]`;
+       fleetctl agent card [<name>] [--skills a,b] [--desc TEXT] [--template SLUG|none] [--json]`;
 
 export const RISK_LEVELS = ["low", "medium", "high"] as const;
 
@@ -25,6 +25,8 @@ export interface RosterAgent {
   autorestart: boolean;
   desc: string;
   skills: string[];
+  /** The agent template a Task assigned to this card is built from, unless the Task names its own (task P23.SS1.SH1.T5). */
+  template?: string;
   /** Machines the agent may use; empty means every machine of its spacedock (FleetView's Machine access). */
   machines?: string[];
   /** Machines where it may use sudo. */
@@ -142,6 +144,7 @@ export function runRosterCommand(
       "autorestart",
       "desc",
       "skills",
+      "template",
       "machines",
       "sudo",
     ],
@@ -233,8 +236,20 @@ export function runRosterCommand(
         const list = readRoster();
         const skills = flagString(p.flags, "skills");
         const d = flagString(p.flags, "desc");
-        if (name !== undefined && (skills !== undefined || d !== undefined)) {
+        const tpl = flagString(p.flags, "template");
+        if (
+          name !== undefined &&
+          (skills !== undefined || d !== undefined || tpl !== undefined)
+        ) {
           const a = need(list, name);
+          if (tpl !== undefined) {
+            if (tpl === "none") delete a.template;
+            else if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(tpl))
+              throw new RosterError(
+                `--template: not an agent template slug: "${tpl}" (fleetctl agent template list)`,
+              );
+            else a.template = tpl;
+          }
           if (skills !== undefined) {
             try {
               a.skills = parseSkillNames(skills);
@@ -252,6 +267,7 @@ export function runRosterCommand(
           role: a.role,
           skills: a.skills,
           desc: a.desc,
+          ...(a.template === undefined ? {} : { template: a.template }),
         }));
         if (json)
           out(JSON.stringify(name === undefined ? cards : cards[0], null, 2));
@@ -259,7 +275,7 @@ export function runRosterCommand(
         else
           for (const c of cards)
             out(
-              `${c.name}: skills ${c.skills.length ? c.skills.join(", ") : "(none)"}${c.desc ? ` | ${c.desc}` : ""}`,
+              `${c.name}: skills ${c.skills.length ? c.skills.join(", ") : "(none)"}${"template" in c ? ` | template ${c.template}` : ""}${c.desc ? ` | ${c.desc}` : ""}`,
             );
         return 0;
       }

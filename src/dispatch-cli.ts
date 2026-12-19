@@ -3,11 +3,8 @@
 // and never starts one. Standard library only.
 
 import { AdapterError, findShipClass } from "./adapters.ts";
-import {
-  type AgentTemplate,
-  loadTemplates,
-  toAgentTemplate,
-} from "./agent-templates.ts";
+import { agentsBackfilled } from "./agent-suggest.ts";
+import type { AgentTemplate } from "./agent-templates.ts";
 import { BRIEF_KINDS, type BriefKind } from "./brief.ts";
 import { CharterError, loadCharter } from "./charter.ts";
 import type { DispatchDeps, DispatchedLimits } from "./dispatch.ts";
@@ -17,6 +14,16 @@ import {
   herdrAppWindow,
   type WindowNamer,
 } from "./dispatch.ts";
+import {
+  chooseTemplateSlug,
+  FALLBACK_TEMPLATE,
+  fallbackWarning,
+  loadChosenTemplate,
+  noTemplateRefusal,
+  runChoice,
+  sourceWords,
+  type TemplateSource,
+} from "./dispatch-template.ts";
 import { createHcClient, HcError, HcRpcError } from "./herdr/client.ts";
 import {
   type ConnectOptions,
@@ -28,11 +35,17 @@ import { makeRouting } from "./launch-route.ts";
 import { commanderGate } from "./local-models.ts";
 import { routeFromFlags } from "./local-route.ts";
 import { type HomePullResult, pullFromHome } from "./plan-home.ts";
-import { findRepoRoot, PlanError } from "./plan-store.ts";
+import {
+  findItem,
+  findRepoRoot,
+  PlanError,
+  requirePlan,
+} from "./plan-store.ts";
 import {
   LOCAL_ROUTE_HARNESS,
   providerRouteProblem,
 } from "./provider-routes.ts";
+import { readRoster } from "./roster.ts";
 
 export const DISPATCH_USAGE = `Usage: fleetctl dispatch <task> [--kind build|scout] [--agent TEMPLATE] [--class C] [--model M] [--repo DIR | --root DIR] [--ready-timeout SECONDS] [--no-window] [--json]
        fleetctl dispatch <task> --local [--local-model M] [--local-server URL] [--local-key SECRET] [--local-on SECTOR] [--local-program PATH]`;
@@ -92,32 +105,42 @@ const VALUE_FLAGS = new Set([
 ]);
 const SWITCHES = new Set(["json", "no-window", "local"]);
 
-/** The template named by `--agent`, from the repo's templates over the built-in ones. */
-function loadDispatchTemplate(
-  slug: string | undefined,
+/**
+ * The template a dispatch is built from (task P23.SS1.SH1.T5): `--agent`, else the Task's `agent`
+ * field, else the template of the assignee's card, else `builder` with a warning. A local route
+ * with none named has no template (the route sets the class and model).
+ */
+function pickTemplate(
+  flag: string | undefined,
+  taskId: string,
   repoArg: string,
-  home: string | undefined,
-): AgentTemplate | undefined {
-  if (slug === undefined) return undefined;
-  const repoRoot = findRepoRoot(repoArg, { home });
-  const all = loadTemplates({
+  wantsLocal: boolean,
+  o: DispatchCommandOptions,
+):
+  | { template: AgentTemplate; source: TemplateSource; warnings: string[] }
+  | undefined {
+  const repoRoot = findRepoRoot(repoArg, { home: o.home });
+  const item = findItem(requirePlan(repoRoot, { home: o.home }), taskId);
+  const chosen = chooseTemplateSlug(
+    flag,
+    item,
+    readRoster(o.sandbox?.fleetHome),
+  );
+  if (chosen === undefined && wantsLocal) return undefined;
+  // Once the backfill has run on this plan, a Task with no template is refused (task P23.SS1.SH1.T7).
+  if (chosen === undefined && agentsBackfilled(repoRoot, { home: o.home }))
+    throw new DispatchError("no_template", noTemplateRefusal(item.id));
+  const choice = chosen ?? { slug: FALLBACK_TEMPLATE, source: "fallback" };
+  const template = loadChosenTemplate(choice, {
     repoRoot,
-    ...(home === undefined ? {} : { home }),
+    ...(o.home === undefined ? {} : { home: o.home }),
+    ...(o.skillsDir === undefined ? {} : { skillsDir: o.skillsDir }),
   });
-  const found = all.find((t) => t.slug === slug);
-  if (found === undefined)
-    throw new DispatchError(
-      "unknown_template",
-      `no agent template "${slug}"; known: ${all.map((t) => t.slug).join(", ")} (fleetctl agent template list)`,
-    );
-  try {
-    return toAgentTemplate(found);
-  } catch (e) {
-    throw new DispatchError(
-      "bad_template",
-      `${e instanceof Error ? e.message : String(e)}; run fleetctl agent template check ${slug}`,
-    );
-  }
+  return {
+    template,
+    source: choice.source,
+    warnings: choice.source === "fallback" ? [fallbackWarning(item.id)] : [],
+  };
 }
 
 /** The lines the dispatch result prints for a template's effort, tools and MCP servers. */
@@ -205,13 +228,37 @@ export async function runDispatchCommand(
       );
     // An agent template (task P23.SS1.SH1.T3): its class and model unless named here, and its
     // effort, tool allow list and MCP servers on this launch.
-    const template = loadDispatchTemplate(str("agent"), repoArg, o.home);
-    // The owner's provider routes (P8.SS1.SH1.T57): a local (oMLX) route runs only through
-    // OpenCode, so a class that breaks that is refused before anything else is read or made.
-    const named = str("class") ?? template?.class;
+    // Not the plan home: the Task may have been made there a moment ago (task P10.SS1.SH1.T97);
+    // the Task's `agent` field is read from it, so it is pulled first.
+    // An unknown --class is the first thing said, as before the plan is read.
+    if (str("class") !== undefined) findShipClass(str("class") as string);
+    await pullHome(repoArg, o);
     const wantsLocal = [...flags.keys()].some(
       (k) => k === "local" || k.startsWith("local-"),
     );
+    const picked = pickTemplate(
+      str("agent"),
+      positional[0] as string,
+      repoArg,
+      wantsLocal,
+      o,
+    );
+    const template = picked?.template;
+    const run =
+      picked === undefined
+        ? undefined
+        : runChoice(
+            picked.template,
+            {
+              ...(str("class") === undefined ? {} : { class: str("class") }),
+              ...(str("model") === undefined ? {} : { model: str("model") }),
+            },
+            findShipClass,
+            picked.source === "fallback",
+          );
+    // The owner's provider routes (P8.SS1.SH1.T57): a local (oMLX) route runs only through
+    // OpenCode, so a class that breaks that is refused before anything else is read or made.
+    const named = run?.className ?? str("class");
     if (named !== undefined) {
       const broken = providerRouteProblem(named, wantsLocal);
       if (broken !== null) throw new DispatchError("provider_route", broken);
@@ -227,8 +274,6 @@ export async function runDispatchCommand(
         .default_class;
     }
     const shipClass = findShipClass(className);
-    // Not the plan home: the Task may have been made there a moment ago (task P10.SS1.SH1.T97).
-    await pullHome(repoArg, o);
     session = await (o.connect ?? connectHc)(o.connectOptions);
     const client = createHcClient(session);
     await client.hello();
@@ -247,13 +292,20 @@ export async function runDispatchCommand(
         // On a local route the model is the route's, picked by --local-model.
         model:
           localRoute === null
-            ? (str("model") ??
-              (str("class") === undefined ? template?.model : undefined))
+            ? run === undefined
+              ? str("model")
+              : run.model
             : undefined,
         ...(localRoute === null ? {} : { localRoute }),
-        ...(template === undefined
+        ...(picked === undefined || template === undefined
           ? {}
           : {
+              template: {
+                template,
+                source: picked.source,
+                tryIt: picked.source !== "fallback",
+                warnings: picked.warnings,
+              },
               limits: {
                 template: template.slug,
                 effort: template.effort,
@@ -285,6 +337,10 @@ export async function runDispatchCommand(
       o.out(
         `dispatched ${r.task} as ${r.address} (${r.class}${localRoute === null ? "" : ` on the local model ${localRoute.model}`}) in ${r.berth.path}; space ${r.space}, tab ${r.tab}`,
       );
+      if (r.template !== undefined)
+        o.out(
+          `template ${r.template.slug} (${sourceWords(r.template.source, r.task)})`,
+        );
       for (const line of limitsLines(r.limits)) o.out(line);
     }
     return 0;
