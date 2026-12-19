@@ -6,6 +6,7 @@
 // Windows reads the same.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
+import { checkTemplate, loadTemplates } from "./agent-templates.ts";
 import { type LintProblem, lintFleetctlCommands } from "./agents-lint.ts";
 import { flagString, parseArgs } from "./args.ts";
 import { joinPath, type Platform } from "./paths.ts";
@@ -305,7 +306,34 @@ export function runSkillsLint(args: string[], io: SkillsLintOptions): number {
     }
   }
 
-  if (checkedLocal === 0 && named.refs.length === 0) {
+  // Agent templates (task P23.SS1.SH1.T1): every skill a template names must exist, and every
+  // template must pass its own check. Only when the lint is not narrowed to one Task or agent.
+  let templatesChecked = 0;
+  if (taskId === undefined && agentName === undefined) {
+    const templates = loadTemplates({
+      repoRoot: rootArg ?? cwd,
+      platform,
+      home,
+    });
+    for (const t of templates) {
+      templatesChecked++;
+      const problems = checkTemplate(t, {
+        skillsDir,
+        platform,
+        home,
+        fleetHome: io.fleetHome,
+        env: io.env,
+      });
+      for (const x of problems)
+        io.err(
+          `fleetctl lint skills: template ${x.slug} (${x.path}): ${x.message}`,
+        );
+      if (problems.length > 0) bad++;
+      else io.out(`template ok: ${t.slug} (${t.source})`);
+    }
+  }
+
+  if (checkedLocal === 0 && named.refs.length === 0 && templatesChecked === 0) {
     if (hasScopeFlag) {
       io.out("no skills named");
       return 0;
