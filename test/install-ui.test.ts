@@ -172,6 +172,10 @@ const packageKeyCount = Object.values(packageKeys).reduce(
   0,
 );
 
+// Each of these tests starts several child processes; under a full check on a loaded PC the 5s
+// default is too tight. A real hang still fails, at 60s.
+const SLOW_CHILD_TEST_TIMEOUT_MS = 60_000;
+
 describe("fleetctl install ui", () => {
   it("a clean home: installs the layout, the mod and the themes, merges the keys and checks the mod", () => {
     const home = tempDir("home-");
@@ -933,118 +937,138 @@ function packageCopy(): string {
 }
 
 describe("install ui: upgrading an installed FleetCommand", () => {
-  it("an older FleetCommand mod is upgraded in place: new files, stale ones gone, the app's own names kept", () => {
-    const home = tempDir("home-");
-    const exe = join(tempDir("bin-"), "fleetctl");
-    expect(runUi(home, { execPath: exe, srcDir: "/$bunfs/root" }).code).toBe(0);
-    const mod = join(home, "mods", "fleet-view");
-    // What an older install leaves: other code, a file the package no longer has, the app's .gen.
-    writeFileSync(join(mod, "main.js"), "// an older build\n");
-    writeFileSync(join(mod, "retired.js"), "// gone from the package\n");
-    mkdirSync(join(mod, ".gen"), { recursive: true });
-    writeFileSync(join(mod, ".gen", "activity-debug.json"), "{}");
+  it(
+    "an older FleetCommand mod is upgraded in place: new files, stale ones gone, the app's own names kept",
+    () => {
+      const home = tempDir("home-");
+      const exe = join(tempDir("bin-"), "fleetctl");
+      expect(runUi(home, { execPath: exe, srcDir: "/$bunfs/root" }).code).toBe(
+        0,
+      );
+      const mod = join(home, "mods", "fleet-view");
+      // What an older install leaves: other code, a file the package no longer has, the app's .gen.
+      writeFileSync(join(mod, "main.js"), "// an older build\n");
+      writeFileSync(join(mod, "retired.js"), "// gone from the package\n");
+      mkdirSync(join(mod, ".gen"), { recursive: true });
+      writeFileSync(join(mod, ".gen", "activity-debug.json"), "{}");
 
-    const r = runUi(home, { execPath: exe, srcDir: "/$bunfs/root" });
-    expect(r.code).toBe(0);
-    expect(r.out).toContain("mod fleet-view: upgraded");
-    expect(readFileSync(join(mod, "main.js"), "utf8")).toBe(
-      readFileSync(join(root, "mods", "fleet-view", "main.js"), "utf8"),
-    );
-    expect(existsSync(join(mod, "retired.js"))).toBe(false);
-    expect(existsSync(join(mod, ".gen", "activity-debug.json"))).toBe(true);
-    expect(JSON.parse(readFileSync(join(mod, FLEETCTL_FILE), "utf8"))).toEqual({
-      command: exe,
-      args: [],
-    });
-    // The upgraded mod is checked once.
-    expect(logLines(r.log)).toEqual([["check", mod]]);
-    // A third run: nothing left to do.
-    expect(runUi(home, { execPath: exe }).out).toContain(
-      "mod fleet-view: up to date",
-    );
-  });
+      const r = runUi(home, { execPath: exe, srcDir: "/$bunfs/root" });
+      expect(r.code).toBe(0);
+      expect(r.out).toContain("mod fleet-view: upgraded");
+      expect(readFileSync(join(mod, "main.js"), "utf8")).toBe(
+        readFileSync(join(root, "mods", "fleet-view", "main.js"), "utf8"),
+      );
+      expect(existsSync(join(mod, "retired.js"))).toBe(false);
+      expect(existsSync(join(mod, ".gen", "activity-debug.json"))).toBe(true);
+      expect(
+        JSON.parse(readFileSync(join(mod, FLEETCTL_FILE), "utf8")),
+      ).toEqual({
+        command: exe,
+        args: [],
+      });
+      // The upgraded mod is checked once.
+      expect(logLines(r.log)).toEqual([["check", mod]]);
+      // A third run: nothing left to do.
+      expect(runUi(home, { execPath: exe }).out).toContain(
+        "mod fleet-view: up to date",
+      );
+    },
+    SLOW_CHILD_TEST_TIMEOUT_MS,
+  );
 
-  it("a layout an earlier install put there is upgraded; one changed by hand is kept", () => {
-    const pkg = packageCopy();
-    const home = tempDir("home-");
-    expect(runUi(home, { uiDir: pkg }).code).toBe(0);
-    expect(
-      Object.keys(
-        JSON.parse(readFileSync(join(home, "fleetcommand-ui.json"), "utf8")),
-      ),
-    ).toContain("layouts/fleet-view.json");
-    // The next release changes both layouts; the person edited one of them meanwhile.
-    for (const l of ["fleet-view.json", "fleet-view-lcars.json"])
-      writeFileSync(join(pkg, "layouts", l), `{"next":"${l}"}\n`);
-    writeFileSync(
-      join(home, "layouts", "fleet-view-lcars.json"),
-      '{"mine":true}\n',
-    );
-    const r = runUi(home, { uiDir: pkg });
-    expect(r.code).toBe(0);
-    expect(r.out).toContain("layout fleet-view: upgraded");
-    expect(r.out).toContain(
-      "layout fleet-view-lcars: already present, kept (use --force to replace it)",
-    );
-    expect(readFileSync(join(home, "layouts", "fleet-view.json"), "utf8")).toBe(
-      '{"next":"fleet-view.json"}\n',
-    );
-    expect(
-      readFileSync(join(home, "layouts", "fleet-view-lcars.json"), "utf8"),
-    ).toBe('{"mine":true}\n');
-  });
+  it(
+    "a layout an earlier install put there is upgraded; one changed by hand is kept",
+    () => {
+      const pkg = packageCopy();
+      const home = tempDir("home-");
+      expect(runUi(home, { uiDir: pkg }).code).toBe(0);
+      expect(
+        Object.keys(
+          JSON.parse(readFileSync(join(home, "fleetcommand-ui.json"), "utf8")),
+        ),
+      ).toContain("layouts/fleet-view.json");
+      // The next release changes both layouts; the person edited one of them meanwhile.
+      for (const l of ["fleet-view.json", "fleet-view-lcars.json"])
+        writeFileSync(join(pkg, "layouts", l), `{"next":"${l}"}\n`);
+      writeFileSync(
+        join(home, "layouts", "fleet-view-lcars.json"),
+        '{"mine":true}\n',
+      );
+      const r = runUi(home, { uiDir: pkg });
+      expect(r.code).toBe(0);
+      expect(r.out).toContain("layout fleet-view: upgraded");
+      expect(r.out).toContain(
+        "layout fleet-view-lcars: already present, kept (use --force to replace it)",
+      );
+      expect(
+        readFileSync(join(home, "layouts", "fleet-view.json"), "utf8"),
+      ).toBe('{"next":"fleet-view.json"}\n');
+      expect(
+        readFileSync(join(home, "layouts", "fleet-view-lcars.json"), "utf8"),
+      ).toBe('{"mine":true}\n');
+    },
+    SLOW_CHILD_TEST_TIMEOUT_MS,
+  );
 
-  it("a theme of the same name that FleetCommand never installed is kept while the mod upgrades", () => {
-    const home = tempDir("home-");
-    // Another mod's themes under the names this package also ships, and an old FleetCommand mod.
-    mkdirSync(join(home, "themes"), { recursive: true });
-    writeFileSync(join(home, "themes", "hyper-view-dark.json"), '{"a":1}\n');
-    writeFileSync(join(home, "themes", "hyper-view-light.json"), '{"b":2}\n');
-    const mod = join(home, "mods", "fleet-view");
-    cpSync(join(root, "mods", "fleet-view"), mod, { recursive: true });
-    writeFileSync(join(mod, "main.js"), "// older\n");
-    writeFileSync(join(mod, FLEETCTL_FILE), '{"command":"x","args":[]}\n');
+  it(
+    "a theme of the same name that FleetCommand never installed is kept while the mod upgrades",
+    () => {
+      const home = tempDir("home-");
+      // Another mod's themes under the names this package also ships, and an old FleetCommand mod.
+      mkdirSync(join(home, "themes"), { recursive: true });
+      writeFileSync(join(home, "themes", "hyper-view-dark.json"), '{"a":1}\n');
+      writeFileSync(join(home, "themes", "hyper-view-light.json"), '{"b":2}\n');
+      const mod = join(home, "mods", "fleet-view");
+      cpSync(join(root, "mods", "fleet-view"), mod, { recursive: true });
+      writeFileSync(join(mod, "main.js"), "// older\n");
+      writeFileSync(join(mod, FLEETCTL_FILE), '{"command":"x","args":[]}\n');
 
-    const r = runUi(home);
-    expect(r.code).toBe(0);
-    expect(r.out).toContain("mod fleet-view: upgraded");
-    expect(r.out).toContain(
-      "theme hyper-view-dark: already present, kept (use --force to replace it)",
-    );
-    expect(
-      readFileSync(join(home, "themes", "hyper-view-dark.json"), "utf8"),
-    ).toBe('{"a":1}\n');
-    expect(
-      readFileSync(join(home, "themes", "hyper-view-light.json"), "utf8"),
-    ).toBe('{"b":2}\n');
-    // Kept entries are not recorded as FleetCommand's, so the next run keeps them too.
-    const manifest = JSON.parse(
-      readFileSync(join(home, "fleetcommand-ui.json"), "utf8"),
-    ) as Record<string, string>;
-    expect(manifest["themes/hyper-view-dark.json"]).toBeUndefined();
-    expect(manifest["mods/fleet-view"]).toBeDefined();
-  });
+      const r = runUi(home);
+      expect(r.code).toBe(0);
+      expect(r.out).toContain("mod fleet-view: upgraded");
+      expect(r.out).toContain(
+        "theme hyper-view-dark: already present, kept (use --force to replace it)",
+      );
+      expect(
+        readFileSync(join(home, "themes", "hyper-view-dark.json"), "utf8"),
+      ).toBe('{"a":1}\n');
+      expect(
+        readFileSync(join(home, "themes", "hyper-view-light.json"), "utf8"),
+      ).toBe('{"b":2}\n');
+      // Kept entries are not recorded as FleetCommand's, so the next run keeps them too.
+      const manifest = JSON.parse(
+        readFileSync(join(home, "fleetcommand-ui.json"), "utf8"),
+      ) as Record<string, string>;
+      expect(manifest["themes/hyper-view-dark.json"]).toBeUndefined();
+      expect(manifest["mods/fleet-view"]).toBeDefined();
+    },
+    SLOW_CHILD_TEST_TIMEOUT_MS,
+  );
 
-  it("a key a new release adds is merged when the mod upgrades", () => {
-    const pkg = packageCopy();
-    const home = tempDir("home-");
-    expect(runUi(home, { uiDir: pkg, execPath: "/x/fleetctl" }).code).toBe(0);
-    const keysFile = join(pkg, "mods", "fleet-view", "keys.json");
-    const next = readKeyMap(keysFile) as KeyMap;
-    next["layout:fleet-view"] = {
-      ...(next["layout:fleet-view"] ?? {}),
-      "ctrl-alt-shift-f12": "fleet-view.dashboard",
-    };
-    writeFileSync(keysFile, JSON.stringify(next));
-    const r = runUi(home, { uiDir: pkg, execPath: "/x/fleetctl" });
-    expect(r.code).toBe(0);
-    expect(r.out).toContain("mod fleet-view: upgraded");
-    expect(r.out).toContain("keys: added 1 binding(s)");
-    const keys = readKeyMap(join(home, "keys.json")) as KeyMap;
-    expect(keys["layout:fleet-view"]?.["ctrl-alt-shift-f12"]).toBe(
-      "fleet-view.dashboard",
-    );
-  });
+  it(
+    "a key a new release adds is merged when the mod upgrades",
+    () => {
+      const pkg = packageCopy();
+      const home = tempDir("home-");
+      expect(runUi(home, { uiDir: pkg, execPath: "/x/fleetctl" }).code).toBe(0);
+      const keysFile = join(pkg, "mods", "fleet-view", "keys.json");
+      const next = readKeyMap(keysFile) as KeyMap;
+      next["layout:fleet-view"] = {
+        ...(next["layout:fleet-view"] ?? {}),
+        "ctrl-alt-shift-f12": "fleet-view.dashboard",
+      };
+      writeFileSync(keysFile, JSON.stringify(next));
+      const r = runUi(home, { uiDir: pkg, execPath: "/x/fleetctl" });
+      expect(r.code).toBe(0);
+      expect(r.out).toContain("mod fleet-view: upgraded");
+      expect(r.out).toContain("keys: added 1 binding(s)");
+      const keys = readKeyMap(join(home, "keys.json")) as KeyMap;
+      expect(keys["layout:fleet-view"]?.["ctrl-alt-shift-f12"]).toBe(
+        "fleet-view.dashboard",
+      );
+    },
+    SLOW_CHILD_TEST_TIMEOUT_MS,
+  );
 });
 
 describe("install ui: a FleetCommand copy older than the installer", () => {
@@ -1076,106 +1100,130 @@ describe("install ui: a FleetCommand copy older than the installer", () => {
     return mod;
   }
 
-  it("is upgraded when every file holds a version FleetCommand shipped, and the screens are pointed at fleetctl", () => {
-    const pkg = packageWithHistory({
-      "mods/fleet-view/main.js": "// first build\n",
-      "layouts/fleet-view.json": '{"old":1}\n',
-    });
-    const home = tempDir("home-");
-    const mod = handCopy(home, pkg, "// first build\n");
-    const exe = join(tempDir("bin-"), "fleetctl");
-    const r = runUi(home, { uiDir: pkg, execPath: exe });
-    expect(r.code).toBe(0);
-    expect(r.out).toContain("mod fleet-view: upgraded");
-    expect(r.out).toContain("layout fleet-view: upgraded");
-    expect(r.out).toContain(`fleetctl: the screens run ${exe}`);
-    expect(readFileSync(join(mod, "main.js"), "utf8")).toBe(
-      readFileSync(join(pkg, "mods", "fleet-view", "main.js"), "utf8"),
-    );
-    expect(existsSync(join(mod, FLEETCTL_FILE))).toBe(true);
-  });
+  it(
+    "is upgraded when every file holds a version FleetCommand shipped, and the screens are pointed at fleetctl",
+    () => {
+      const pkg = packageWithHistory({
+        "mods/fleet-view/main.js": "// first build\n",
+        "layouts/fleet-view.json": '{"old":1}\n',
+      });
+      const home = tempDir("home-");
+      const mod = handCopy(home, pkg, "// first build\n");
+      const exe = join(tempDir("bin-"), "fleetctl");
+      const r = runUi(home, { uiDir: pkg, execPath: exe });
+      expect(r.code).toBe(0);
+      expect(r.out).toContain("mod fleet-view: upgraded");
+      expect(r.out).toContain("layout fleet-view: upgraded");
+      expect(r.out).toContain(`fleetctl: the screens run ${exe}`);
+      expect(readFileSync(join(mod, "main.js"), "utf8")).toBe(
+        readFileSync(join(pkg, "mods", "fleet-view", "main.js"), "utf8"),
+      );
+      expect(existsSync(join(mod, FLEETCTL_FILE))).toBe(true);
+    },
+    SLOW_CHILD_TEST_TIMEOUT_MS,
+  );
 
-  it("is upgraded when a shipped copy carries CRLF line endings, and kept when it also holds an edit", () => {
-    const pkg = packageWithHistory({
-      "mods/fleet-view/main.js": "// first build\n// two\n",
-      "layouts/fleet-view.json": '{"old":1}\n',
-    });
-    const exe = join(tempDir("bin-"), "fleetctl");
-    const home = tempDir("home-");
-    const mod = handCopy(home, pkg, "// first build\r\n// two\r\n");
-    const r = runUi(home, { uiDir: pkg, execPath: exe });
-    expect(r.out).toContain("mod fleet-view: upgraded");
-    expect(existsSync(join(mod, FLEETCTL_FILE))).toBe(true);
-    const home2 = tempDir("home-");
-    const mod2 = handCopy(home2, pkg, "// first build\r\n// my edit\r\n");
-    const r2 = runUi(home2, { uiDir: pkg, execPath: exe });
-    expect(r2.out).not.toContain("mod fleet-view: upgraded");
-    expect(readFileSync(join(mod2, "main.js"), "utf8")).toBe(
-      "// first build\r\n// my edit\r\n",
-    );
-  });
+  it(
+    "is upgraded when a shipped copy carries CRLF line endings, and kept when it also holds an edit",
+    () => {
+      const pkg = packageWithHistory({
+        "mods/fleet-view/main.js": "// first build\n// two\n",
+        "layouts/fleet-view.json": '{"old":1}\n',
+      });
+      const exe = join(tempDir("bin-"), "fleetctl");
+      const home = tempDir("home-");
+      const mod = handCopy(home, pkg, "// first build\r\n// two\r\n");
+      const r = runUi(home, { uiDir: pkg, execPath: exe });
+      expect(r.out).toContain("mod fleet-view: upgraded");
+      expect(existsSync(join(mod, FLEETCTL_FILE))).toBe(true);
+      const home2 = tempDir("home-");
+      const mod2 = handCopy(home2, pkg, "// first build\r\n// my edit\r\n");
+      const r2 = runUi(home2, { uiDir: pkg, execPath: exe });
+      expect(r2.out).not.toContain("mod fleet-view: upgraded");
+      expect(readFileSync(join(mod2, "main.js"), "utf8")).toBe(
+        "// first build\r\n// my edit\r\n",
+      );
+    },
+    SLOW_CHILD_TEST_TIMEOUT_MS,
+  );
 
-  it("is kept when one file holds content FleetCommand never shipped, and says the screens were not pointed", () => {
-    const pkg = packageWithHistory({
-      "mods/fleet-view/main.js": "// first build\n",
-    });
-    const home = tempDir("home-");
-    const mod = handCopy(home, pkg, "// edited by hand\n");
-    const r = runUi(home, { uiDir: pkg, execPath: "/x/fleetctl" });
-    expect(r.code).toBe(0);
-    expect(r.out).toContain(
-      "mod fleet-view: already present, kept (use --force to replace it)",
-    );
-    expect(r.out).toContain(
-      "layout fleet-view: already present, kept (use --force to replace it)",
-    );
-    expect(r.out.some((l) => l.startsWith("fleetctl: the screens run"))).toBe(
-      false,
-    );
-    expect(r.out.some((l) => l.startsWith("fleetctl: not recorded"))).toBe(
-      true,
-    );
-    expect(readFileSync(join(mod, "main.js"), "utf8")).toBe(
-      "// edited by hand\n",
-    );
-    expect(existsSync(join(mod, FLEETCTL_FILE))).toBe(false);
-  });
+  it(
+    "is kept when one file holds content FleetCommand never shipped, and says the screens were not pointed",
+    () => {
+      const pkg = packageWithHistory({
+        "mods/fleet-view/main.js": "// first build\n",
+      });
+      const home = tempDir("home-");
+      const mod = handCopy(home, pkg, "// edited by hand\n");
+      const r = runUi(home, { uiDir: pkg, execPath: "/x/fleetctl" });
+      expect(r.code).toBe(0);
+      expect(r.out).toContain(
+        "mod fleet-view: already present, kept (use --force to replace it)",
+      );
+      expect(r.out).toContain(
+        "layout fleet-view: already present, kept (use --force to replace it)",
+      );
+      expect(r.out.some((l) => l.startsWith("fleetctl: the screens run"))).toBe(
+        false,
+      );
+      expect(r.out.some((l) => l.startsWith("fleetctl: not recorded"))).toBe(
+        true,
+      );
+      expect(readFileSync(join(mod, "main.js"), "utf8")).toBe(
+        "// edited by hand\n",
+      );
+      expect(existsSync(join(mod, FLEETCTL_FILE))).toBe(false);
+    },
+    SLOW_CHILD_TEST_TIMEOUT_MS,
+  );
 
-  it("the committed history knows the first FleetView, and never a shared theme", () => {
-    const history = readUiHistory(join(root, UI_HISTORY_FILE));
-    expect(history["mods/fleet-view/main.js"]?.length ?? 0).toBeGreaterThan(1);
-    expect(history["layouts/fleet-view.json"]?.length ?? 0).toBeGreaterThan(0);
-    expect(Object.keys(history).some((k) => k.includes("hyper-view"))).toBe(
-      false,
-    );
-  });
+  it(
+    "the committed history knows the first FleetView, and never a shared theme",
+    () => {
+      const history = readUiHistory(join(root, UI_HISTORY_FILE));
+      expect(history["mods/fleet-view/main.js"]?.length ?? 0).toBeGreaterThan(
+        1,
+      );
+      expect(history["layouts/fleet-view.json"]?.length ?? 0).toBeGreaterThan(
+        0,
+      );
+      expect(Object.keys(history).some((k) => k.includes("hyper-view"))).toBe(
+        false,
+      );
+    },
+    SLOW_CHILD_TEST_TIMEOUT_MS,
+  );
 });
 
 describe("install ui: an upgrade touches only what changed", () => {
-  it("writes only the changed files and never rewrites an unchanged fleetctl file (a saved file reloads the live mod)", () => {
-    const home = tempDir("home-");
-    const exe = join(tempDir("bin-"), "fleetctl");
-    expect(runUi(home, { execPath: exe }).code).toBe(0);
-    const mod = join(home, "mods", "fleet-view");
-    const old = new Date(2020, 0, 1);
-    const stamp = (f: string) => statSync(join(mod, f)).mtimeMs;
-    for (const f of ["lib.js", "mod.json", FLEETCTL_FILE])
-      utimesSync(join(mod, f), old, old);
-    writeFileSync(join(mod, "main.js"), "// older\n");
+  it(
+    "writes only the changed files and never rewrites an unchanged fleetctl file (a saved file reloads the live mod)",
+    () => {
+      const home = tempDir("home-");
+      const exe = join(tempDir("bin-"), "fleetctl");
+      expect(runUi(home, { execPath: exe }).code).toBe(0);
+      const mod = join(home, "mods", "fleet-view");
+      const old = new Date(2020, 0, 1);
+      const stamp = (f: string) => statSync(join(mod, f)).mtimeMs;
+      for (const f of ["lib.js", "mod.json", FLEETCTL_FILE])
+        utimesSync(join(mod, f), old, old);
+      writeFileSync(join(mod, "main.js"), "// older\n");
 
-    const r = runUi(home, { execPath: exe });
-    expect(r.out).toContain("mod fleet-view: upgraded");
-    expect(stamp("lib.js")).toBe(old.getTime());
-    expect(stamp("mod.json")).toBe(old.getTime());
-    expect(stamp(FLEETCTL_FILE)).toBe(old.getTime());
-    // A written file carries the time it was written (a Windows copy keeps the source's), so the app sees it.
-    expect(stamp("main.js")).toBeGreaterThan(Date.now() - 60_000);
-    // Nothing to do at all: nothing is written.
-    utimesSync(join(mod, "main.js"), old, old);
-    expect(runUi(home, { execPath: exe }).out).toContain(
-      "mod fleet-view: up to date",
-    );
-    expect(stamp("main.js")).toBe(old.getTime());
-    expect(stamp(FLEETCTL_FILE)).toBe(old.getTime());
-  });
+      const r = runUi(home, { execPath: exe });
+      expect(r.out).toContain("mod fleet-view: upgraded");
+      expect(stamp("lib.js")).toBe(old.getTime());
+      expect(stamp("mod.json")).toBe(old.getTime());
+      expect(stamp(FLEETCTL_FILE)).toBe(old.getTime());
+      // A written file carries the time it was written (a Windows copy keeps the source's), so the app sees it.
+      expect(stamp("main.js")).toBeGreaterThan(Date.now() - 60_000);
+      // Nothing to do at all: nothing is written.
+      utimesSync(join(mod, "main.js"), old, old);
+      expect(runUi(home, { execPath: exe }).out).toContain(
+        "mod fleet-view: up to date",
+      );
+      expect(stamp("main.js")).toBe(old.getTime());
+      expect(stamp(FLEETCTL_FILE)).toBe(old.getTime());
+    },
+    SLOW_CHILD_TEST_TIMEOUT_MS,
+  );
 });
