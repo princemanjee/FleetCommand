@@ -2671,3 +2671,14 @@ Check: `bun test test/skills-in-berths.test.ts test/skills.test.ts test/dispatch
 - `fleetctl doctor` prints `ship class pi: ok, pi at <path> <version>`.
 
 Check: `bun test test/launch-route.test.ts test/doctor.test.ts test/adapters.test.ts`.
+
+## The ask tool (task P21.SS1.SH1.T1)
+
+`src/ask-tool.ts` (schema in `src/ask-schema.ts`) serves one MCP tool, `ask_owner`, over stdio as `fleetctl mcp-ask`. Its input is `questions` (1 to 4), each with `question`, `options` (2 to 4, each with a `label` and a `reason`), `recommend` (1-based numbers, at least one) and `multi`. The person can always answer in own words, so there is no "other" option.
+
+- **A call is a held decision.** Each question is appended as a keyed `ship.report` needs-decision with its options (the same code as `fleetctl report needs-decision`), which holds it on the agent's own Task (`src/reported-decisions.ts`). It shows on the Decisions page and `fleetctl answer <id> --option 1` answers it. A question already held on the Task with the same words is reused, not held twice. Who answers is unchanged (decision D9 of 18 Dec): routine questions are answered by the supervisor, and the owner takes taste, money and irreversible steps.
+- **The wait.** The call looks for the answer every 2 seconds and returns `Chosen: <options>` and `Words: <own words>` once every question is answered. After 30 minutes (`FLEETCTL_ASK_TIMEOUT_S` seconds) it returns "Go on with your own recommendation (<option>) and say so in your next report"; the hold stays open, and a late answer is still an answer. A bad call (no recommendation, a missing reason, 5 questions) comes back as an error result that says what to fix.
+- **Dispatch adds it to every launch** (`mcpServers` in `LaunchOptions`, `askMcpServer()` in `src/dispatch.ts`). Claude Code gets a second `--mcp-config` and Codex gets `-c mcp_servers.fleet-ask.*` (the class's `mcpServer`). OpenCode 2.x gets `mcp.servers.fleet-ask` merged into `OPENCODE_CONFIG_CONTENT` (the class's `mcpEnv`, so a route's own settings stay). Pi takes no MCP servers, so its route writes an extension, `fleet-ask.ts`, which registers the tool and runs `fleetctl ask-owner` (the same call, JSON on stdin). Classes with no MCP way (Antigravity, Gemini) are left as they were.
+- Proof on the PC: `claude -p --strict-mcp-config --mcp-config` with the server lists `mcp__fleet-ask__ask_owner` with the server `connected`; `codex -c mcp_servers.fleet-ask.* mcp list` lists `fleet-ask` as enabled.
+
+Check: `bun test test/ask-tool.test.ts` (a stand-in agent asks, `fleetctl answer` answers, a timeout, the stdio protocol, each class's configuration).
