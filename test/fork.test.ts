@@ -408,6 +408,8 @@ describe("forking a Claude Code Task", () => {
       JSON.stringify(join(newBerth, "notes.txt")).slice(1, -1),
     );
     expect(copy).not.toContain(JSON.stringify(berth).slice(1, -1));
+    // The copy ends at the chosen reply: an interactive Claude Code ignores --resume-session-at.
+    expect(forkPoints(copy).map((p) => p.uuid)).toEqual(["u-1", "a-1"]);
 
     // The source Task and its Berth are unchanged.
     expect(git(berth, "rev-parse", "HEAD")).toBe(srcHead);

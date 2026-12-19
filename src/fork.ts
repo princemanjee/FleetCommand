@@ -214,13 +214,42 @@ export function forkLaunchArgs(
   throw new ForkError("class", forkRefusal(cls) ?? `${cls.name} has no fork`);
 }
 
+/** A session file's lines up to and including the line whose uuid is `stopAt`; all of it without one. */
+export function cutAt(text: string, stopAt?: string): string {
+  if (stopAt === undefined) return text;
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] as string;
+    if (!line.includes(stopAt)) continue;
+    try {
+      if ((JSON.parse(line) as { uuid?: unknown }).uuid === stopAt)
+        return `${lines.slice(0, i + 1).join("\n")}\n`;
+    } catch {
+      // a half-written line is not the one
+    }
+  }
+  throw new ForkError(
+    "no_message",
+    `the conversation has no message ${stopAt}`,
+  );
+}
+
 /**
  * Copies a Claude Code session file into the folder Claude Code keeps `toBerth`'s sessions in,
  * with the source Berth's paths rewritten; returns the copy. The source file is only read.
+ * With `stopAt` the copy ends at that line (by its uuid): an interactive Claude Code 2.1.334
+ * ignores `--resume-session-at` (seen in the real proof: the fork quoted a later message), so the
+ * conversation it resumes must itself end at the chosen message.
  */
 export function copyClaudeSession(
   sourceFile: string,
-  move: { from: string; to: string; platform: Platform; home: string },
+  move: {
+    from: string;
+    to: string;
+    platform: Platform;
+    home: string;
+    stopAt?: string;
+  },
 ): string {
   const dir = join(
     move.home,
@@ -230,9 +259,10 @@ export function copyClaudeSession(
   );
   mkdirSync(dir, { recursive: true });
   const target = join(dir, basename(sourceFile));
+  const text = readFileSync(sourceFile, "utf8");
   writeFileSync(
     target,
-    rewriteSessionText(readFileSync(sourceFile, "utf8"), {
+    rewriteSessionText(cutAt(text, move.stopAt), {
       from: move.from,
       fromPlatform: move.platform,
       to: move.to,
@@ -499,6 +529,7 @@ export async function forkTask(
               to: berth,
               platform,
               home,
+              ...(at === null ? {} : { stopAt: at }),
             });
             return forkLaunchArgs(cls, sessionFrom, at ?? undefined);
           }
