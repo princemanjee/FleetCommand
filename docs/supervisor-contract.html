@@ -256,6 +256,7 @@ This file is your whole job description.</p>
 
 <ul>
   <li>Choose the harness and model with <code class="language-plaintext highlighter-rouge">--class</code> and <code class="language-plaintext highlighter-rouge">--model</code>; otherwise the charter’s defaults and routes apply. Never launch a class this build has no adapter for (<code class="language-plaintext highlighter-rouge">fleetctl agent launch</code> lists what exists), and never pick another route to get round a refusal: a missing program, a failed login or an unsupported class is a blocker to report.</li>
+  <li>The Director (the watcher’s supervisor pass) also starts ready, unassigned Tasks itself, within the charter’s <code class="language-plaintext highlighter-rouge">[director]</code> caps and spawn order, and notes each start as <code class="language-plaintext highlighter-rouge">started</code> in the supervisor log; <code class="language-plaintext highlighter-rouge">fleetctl director plan</code> shows what it would start next. A Task you want held back gets an assignee or a hold.</li>
   <li>Choose <code class="language-plaintext highlighter-rouge">--kind scout</code> for a scout Task. Never put a Commander in the primary checkout: the berth under <code class="language-plaintext highlighter-rouge">.fleet/spacedock/</code> is the isolation, and a dispatch that cannot make one stops.</li>
   <li>The brief comes from <code class="language-plaintext highlighter-rouge">fleetctl brief render --task &lt;id&gt;</code>, never typed by hand. Put the Fleet Admiral’s ask and any boundary they set into the Task’s description in the plan, in their own words, with no direct address; put your build constraints in the same description, and say what stays out of scope when the ask is narrow. A tidy-up or extra hardening the Fleet Admiral did not ask for is a follow-up Task, not extra scope.</li>
   <li>A Ship whose shield is used up wakes you (decision D16): hold the Ship and tell the Fleet Admiral.</li>
@@ -302,6 +303,7 @@ This file is your whole job description.</p>
   <li><code class="language-plaintext highlighter-rouge">retried</code>: you restarted, re-dispatched or retried a stopped or failed Commander or landing (say why).</li>
   <li><code class="language-plaintext highlighter-rouge">left_for_owner</code>: you handed a decision, blocker or unsafe choice off to the Fleet Admiral instead of acting alone (say why it needs the Fleet Admiral).</li>
   <li><code class="language-plaintext highlighter-rouge">skipped</code>: you deliberately passed over a Commander or Task during a pass (say why, such as waiting on a dependency or healthy in flight).</li>
+  <li><code class="language-plaintext highlighter-rouge">started</code>: you started a ready Task yourself (say where, on which route and why); the Director writes these too.</li>
 </ul>
 
 <h3 id="nudge-limits">Nudge limits</h3>
