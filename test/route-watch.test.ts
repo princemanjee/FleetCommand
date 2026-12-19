@@ -21,6 +21,7 @@ import { listInbox } from "../src/inbox.ts";
 import { ledgerPath, readLedger } from "../src/ledger.ts";
 import { addItem } from "../src/plan-store.ts";
 import { runRouteCommand } from "../src/route.ts";
+import { routeCheckPass } from "../src/route-watch.ts";
 import { launchShip } from "../src/ship.ts";
 import { FIRST_MATE_ROLE, ROLE_LABEL } from "../src/wake-queue.ts";
 
@@ -158,10 +159,26 @@ async function route(
     out: (l) => out.push(l),
     err: () => {},
     home,
-    env: { FLEET_HOME: home, PATH: "" },
+    env: { FLEET_HOME: home, PATH: "", FLEET_ROUTE_GRACE_MS: "0" },
     connect: core.connect,
   });
   return { code, body: JSON.parse(out[0] as string) };
+}
+
+/** One `route check` pass with the real 2-minute grace and a fake clock. */
+function graceCheck(
+  home: string,
+  core: ReturnType<typeof scriptedCore>,
+  at: number,
+) {
+  return routeCheckPass({
+    out: () => {},
+    err: () => {},
+    home,
+    env: { FLEET_HOME: home, PATH: "" },
+    connect: core.connect,
+    clock: () => new Date(at),
+  });
 }
 
 function kinds(repo: string): string[] {
@@ -254,6 +271,43 @@ describe("StarFleet Command goes down and comes back", () => {
       scriptedCore("connected"),
     );
     expect(closed.body.cause).toBe("tunnel-closed");
+  });
+
+  test("one missed probe is not an outage; sustained failure holds and wakes once", async () => {
+    const home = join(base, "home4");
+    const fake = await startFake();
+    settings(home, { starfleet_command: `http://127.0.0.1:${fake.port}` });
+    const repo = await sampleRepo(home, "repo4");
+    const core = scriptedCore("connected");
+    const t0 = Date.now();
+    const port = fake.port;
+
+    // One failed probe, then success: no hold, no wake.
+    await fake.stop();
+    const miss = await graceCheck(home, core, t0);
+    expect(miss.reachable).toBe(true);
+    expect(miss.changed).toBeUndefined();
+    const back = await startFake(port);
+    const ok = await graceCheck(home, core, t0 + 5_000);
+    expect(ok.reachable).toBe(true);
+    expect(ok.changed).toBeUndefined();
+    expect(core.sent).toHaveLength(0);
+    expect(kinds(repo)).not.toContain("ship.held");
+    await back.stop();
+
+    // Failure that lasts: nothing before 2 minutes, then one hold and one wake.
+    const first = await graceCheck(home, core, t0 + 10_000);
+    expect(first.changed).toBeUndefined();
+    const within = await graceCheck(home, core, t0 + 10_000 + 119_000);
+    expect(within.changed).toBeUndefined();
+    expect(core.sent).toHaveLength(0);
+    const down = await graceCheck(home, core, t0 + 10_000 + 120_000);
+    expect(down.reachable).toBe(false);
+    expect(down.changed).toBe("held");
+    expect(core.sent).toHaveLength(1);
+    expect(kinds(repo)).toContain("ship.held");
+    await graceCheck(home, core, t0 + 10_000 + 130_000);
+    expect(core.sent).toHaveLength(1);
   });
 
   test("a fleet that names no StarFleet Command is not watched", async () => {
