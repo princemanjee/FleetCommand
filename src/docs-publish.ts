@@ -22,8 +22,11 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { defaultBase } from "./berth.ts";
+import { isFleetContainer } from "./container-self.ts";
 import type { DecisionOption } from "./decision-options.ts";
+import type { FleetHomeOptions } from "./fleet-home.ts";
 import { addHold } from "./hold.ts";
+import { isPlanHome, planHome } from "./plan-home.ts";
 import {
   type Hold,
   nextId,
@@ -265,6 +268,21 @@ export interface DocsSyncResult {
 }
 
 /**
+ * Whether this machine raises the docs update decision (task P10.SS1.SH1.T157): only the plan home does, as only it
+ * publishes. On 19 Dec each Linux container's FleetCommand copy (a clone of the Mac's) had raised its own
+ * (P3.SS1.SH1.T2.D14, D16 on fc-fedora) at every `fleetctl bearings`, and the Mac its own, though the plan home is the
+ * PC. A container never raises it: it has no plan home of its own (src/fleet-roster.ts never gives it one), which
+ * would make it count as its own home. With no plan home set on a real machine, every machine is its own home, as
+ * before.
+ */
+export function raisesDocsDecision(
+  o: FleetHomeOptions & { isContainer?: () => boolean } = {},
+): boolean {
+  if ((o.isContainer ?? (() => isFleetContainer()))()) return false;
+  return isPlanHome(planHome(o), {}, o);
+}
+
+/**
  * Keep the one docs update decision true to the default branch: list every change to the manuals'
  * sources since the last publish on the open decision, or open it when there is none. Builds and
  * publishes nothing. `start` is where counting begins when nothing was ever published (the commit a
@@ -272,9 +290,14 @@ export interface DocsSyncResult {
  */
 export async function syncDocsDecision(
   root: string,
-  o: PlanOptions & { start?: string } = {},
+  o: PlanOptions & {
+    start?: string;
+    /** Whether this machine raises the decision; by default raisesDocsDecision(). Tests pass it. */
+    raises?: boolean;
+  } = {},
 ): Promise<DocsSyncResult> {
   const none: DocsSyncResult = { outcome: "none", changes: [] };
+  if (!(o.raises ?? raisesDocsDecision())) return none;
   if (!publishesDocs(root)) return none;
   let branch: string;
   try {
