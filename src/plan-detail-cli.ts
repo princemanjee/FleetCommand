@@ -7,6 +7,7 @@ import { homedir } from "node:os";
 import {
   defaultProjectsDir,
   emptyFound,
+  fromTaskTokens,
   fromTokenRecords,
   isAntigravityHome,
   isFolder,
@@ -14,9 +15,11 @@ import {
   type TranscriptRoot,
 } from "./item-detail.ts";
 import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
+import { type TaskTokens, tokensByTask } from "./token-views.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import {
   findItem,
+  type PlanItem,
   type PlanOptions,
   PlanError,
   requirePlan,
@@ -24,6 +27,37 @@ import {
 
 interface Io {
   out: (line: string) => void;
+}
+
+/**
+ * The items with the token fields of every Task that has `usage.tokens` records taken from them (`plan list --json`,
+ * the rows FleetView's plans page shows). An item with no records is returned as it is.
+ */
+export function withTokenDetail(
+  rows: PlanItem[],
+  root: string,
+  o: PlanOptions,
+): PlanItem[] {
+  let byTask: Map<string, TaskTokens>;
+  try {
+    byTask = new Map(
+      tokensByTask(readLedger(ledgerPath(root, o)).records).map((t) => [
+        t.task,
+        t,
+      ]),
+    );
+  } catch {
+    return rows;
+  }
+  return rows.map((i) => {
+    const f = fromTaskTokens(byTask.get(i.id));
+    if (Object.keys(f.values).length === 0) return i;
+    return {
+      ...i,
+      detail: { ...(i.detail ?? {}), ...f.values },
+      detail_sources: { ...(i.detail_sources ?? {}), ...f.sources },
+    };
+  });
 }
 
 /** `fleetctl plan detail <id> [--json]`: the item's recorded and mined detail, each value with its source. */

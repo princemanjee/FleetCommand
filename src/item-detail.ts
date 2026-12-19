@@ -21,7 +21,7 @@ import {
   PlanError,
   updatePlan,
 } from "./plan-store.ts";
-import { TOKENS_SOURCE, taskTokens } from "./token-views.ts";
+import { TOKENS_SOURCE, type TaskTokens, taskTokens } from "./token-views.ts";
 
 /** The source of a value written by fleetctl as the work ran. */
 export const RECORDED = "recorded";
@@ -143,8 +143,12 @@ const forTask = (rec: LedgerRecord, task: string): boolean => {
  * P20.SS2.SH1.T2, ADR 0009). Empty for a Task with none: its tokens then come from the transcripts as before.
  */
 export function fromTokenRecords(task: string, records: LedgerRecord[]): Found {
+  return fromTaskTokens(taskTokens(records, task));
+}
+
+/** The same fields from a Task's already-summed totals. */
+export function fromTaskTokens(t: TaskTokens | undefined): Found {
   const f = emptyFound();
-  const t = taskTokens(records, task);
   if (t === undefined || t.total === 0) return f;
   put(f, "tokens", t.total, TOKENS_SOURCE);
   put(f, "tokens_input", t.input, TOKENS_SOURCE);
