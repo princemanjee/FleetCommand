@@ -193,6 +193,7 @@ try {
     join(appHome, "window.json"),
     JSON.stringify({ state: "windowed", bounds }),
   );
+  const retried = new Set<number>();
   for (let n = 1; n <= runs; n++) {
     // The window opens on the project, as the owner's does after a restart.
     // The first start opens on the project in FleetView's layout; later starts keep what the window saved (its shared
@@ -250,16 +251,21 @@ try {
       kid.unref();
     }
     let answering = false;
-    for (let i = 0; i < 480 && !answering; i++) {
+    for (let i = 0; i < 240 && !answering; i++) {
       answering = run(["status"]).status === 0;
       if (!answering) await sleep(250);
     }
     const ready = Date.now();
     if (!answering) {
-      const r = `start ${n}: CPU ${load}% · the window did not answer within 2 minutes`;
+      // Herdr itself did not start (no window answered; the chat never ran). Logged, and that start is made once more.
+      const r = `start ${n}: CPU ${load}% · the window did not open within 60 s${retried.has(n) ? "" : " (started again)"}`;
       results.push(r);
       say(r);
       await stopWindow();
+      if (!retried.has(n)) {
+        retried.add(n);
+        n--;
+      }
       continue;
     }
     let got: string | undefined;

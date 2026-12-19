@@ -250,6 +250,15 @@ describe("T176: the chat reads its own small file, never the whole ledger", () =
     expect(texts(s.events)).toEqual(["mine", "fm"]); // a Commander's line is in its box, not the main chat
     expect(s.path).toBe(repo);
     expect(saved.sharedSaved("another-project")).toBeNull();
+    // "shared-test" and "local:shared-test" are one copy: the window renames the first to the second.
+    expect(texts(saved.sharedSaved("local:shared-test").events)).toEqual([
+      "mine",
+      "fm",
+    ]);
+    expect(
+      texts((await saved.readSavedChat("local:shared-test")).events),
+    ).toEqual(["mine", "cmd", "fm"]);
+    expect(saved.savedKey("pc:shared-test")).toBe("pc:shared-test");
     // A chat opened on it: the list is there before any read, then the chat file replaces it.
     sharedStore.set("mp.project", "shared-test");
     const c = freshChat();

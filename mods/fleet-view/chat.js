@@ -17,7 +17,7 @@ import {
   sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, chatKeptTag, withChatKept, unrecordedLocal, fleetctlFor,
   readChatFile, localSpacedockPath,
 } from "./lib.js";
-import { readSavedChat, saveChat, asOfText, sharedSaved } from "./chatsaved.js";
+import { readSavedChat, saveChat, asOfText, sharedSaved, savedKey } from "./chatsaved.js";
 import * as fs from "./safefs.js";
 import { loadConversation, forgetConversation, conversationOf } from "./conversation.js";
 import { routeSlug } from "./onechat.js";
@@ -361,7 +361,7 @@ export class Chat {
   }
 
   // Lines on screen for the open spacedock while its project is not loaded yet (the window just started).
-  openingList() { return !this.project && Boolean(this.eventsSlug) && this.eventsSlug === currentSlug() && this.events.length > 0; }
+  openingList() { return !this.project && Boolean(this.eventsSlug) && savedKey(this.eventsSlug) === savedKey(currentSlug()) && this.events.length > 0; }
   // The saved list on screen at once, marked "as of" (task P10.SS1.SH1.T176, the live store's D10).
   showSaved(saved, slug) {
     this.events = saved.events;
@@ -376,7 +376,7 @@ export class Chat {
   // read straight from the saved folder. None of it needs fleetctl.
   async opening(slug, cx) {
     if (!slug || this.project || this.openedFor === slug) return;
-    if (this.events.length && !(this.asOf && this.eventsSlug === slug)) return;
+    if (this.events.length && !(this.asOf && savedKey(this.eventsSlug) === savedKey(slug))) return;
     this.openedFor = slug;
     let saved = this.events.length ? this.savedFrom : null;
     if (!saved) {
@@ -407,7 +407,7 @@ export class Chat {
       const conv = await loadConversation(slug, { fresh: !isCollapsed(RIGHT) });
       // A read that came back empty never draws over the lines on screen for the same project (task T176: at the
       // window's start the project list may not be in yet, and the conversation then reads nothing).
-      const keep = slug && conv.events.length === 0 && this.events.length > 0 && this.eventsSlug === slug;
+      const keep = slug && conv.events.length === 0 && this.events.length > 0 && savedKey(this.eventsSlug) === savedKey(slug);
       const events = keep ? this.events : conv.events;
       const wasSaved = Boolean(this.asOf);
       if (!keep) { this.asOf = null; this.eventsSlug = slug; }
