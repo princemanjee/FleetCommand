@@ -255,9 +255,7 @@ export async function sleepPass(
       });
       // A message may have come in while the checks ran: it is typed after a wake, never lost, but a Commander
       // with one waiting is not closed.
-      if (
-        openMessages(dock.root, task, { platform, home: o.home }).length > 0
-      )
+      if (openMessages(dock.root, task, { platform, home: o.home }).length > 0)
         continue;
       const idleMs = now - (t.status_ms ?? now);
       try {

@@ -670,8 +670,7 @@ async function wakeForInbox(
     const fleetHome = o.fleetHome ?? getFleetHome();
     const r = await (o.wake ?? wakeTask)(client, w.root, w.task, messages, {
       fleetHome,
-      handoff: (spacedock, task) =>
-        readHandoffText(fleetHome, spacedock, task),
+      handoff: (spacedock, task) => readHandoffText(fleetHome, spacedock, task),
     });
     tried.delete(key);
     o.log?.(
