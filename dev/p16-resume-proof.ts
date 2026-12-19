@@ -136,7 +136,9 @@ async function waitTurn(
     if (state === "exited" || state === "error" || state === "gone")
       throw new Error(`the agent went ${seen.join(" -> ")}`);
     if (Date.now() > deadline)
-      throw new Error(`still ${seen.join(" -> ")} after ${ms / 1000} s`);
+      throw new Error(
+        `still ${seen.join(" -> ")} after ${ms / 1000} s (the core says ${JSON.stringify(row)})`,
+      );
     await new Promise((r) => setTimeout(r, 500));
   }
 }
@@ -256,7 +258,7 @@ try {
   if (r.how !== "resume") throw new Error(`resume fell back: ${r.reason}`);
   address = r.address;
   c = await connect();
-  const turn2 = await waitTurn(address, 0, 300_000);
+  const turn2 = await waitTurn(address, 0, 120_000);
   say(`the resumed Commander finished the resume message (turn ${turn2})`);
 
   await createTerminalOps(c).send(address, QUESTION);
