@@ -664,9 +664,9 @@ describe("the acp entry on a Ship Class", () => {
           home: { env: "X_HOME", dir: "~/.x" },
         },
         { PATH: "p" },
-        "/srv/me",
+        "/stand-in/home",
       ),
-    ).toEqual({ PATH: "p", A: "1", X_HOME: join("/srv/me", ".x") });
+    ).toEqual({ PATH: "p", A: "1", X_HOME: join("/stand-in/home", ".x") });
   });
 });
 
