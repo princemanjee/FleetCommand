@@ -44,6 +44,7 @@ import {
   writeDecisionFile,
 } from "./decision-files.ts";
 import { runGitHidden } from "./git-run.ts";
+import { withLedgerLock } from "./ledger.ts";
 import { stripBom } from "./paths.ts";
 import {
   conflictKey,
@@ -160,8 +161,15 @@ function statKey(file: string): string | undefined {
   }
 }
 
-function noteSeen(root: string): void {
-  const key = statKey(sharedPlanPath(root));
+/**
+ * Note the shared file as matching the base. `key` is its size and time taken before its text was read (task
+ * P10.SS1.SH1.T174): a read outside the lock that took them after could mark as seen a file replaced in between,
+ * and that file would never be taken in.
+ */
+function noteSeen(
+  root: string,
+  key: string | undefined = statKey(sharedPlanPath(root)),
+): void {
   if (key === undefined) return;
   try {
     writeFileSync(seenPath(root), key);
@@ -226,7 +234,7 @@ export function incoming(
   if (shared === undefined) return undefined;
   const baseText = readText(basePath(root));
   if (baseText === text && local !== undefined) {
-    noteSeen(root);
+    noteSeen(root, key);
     return undefined;
   }
   const base = parseShared(baseText);
@@ -442,13 +450,39 @@ export function runMergeDriver(
 const SHARED_REL = `${PLAN_DIR}/${SHARED_PLAN_FILE}`;
 
 /**
- * A merge git stopped on the shared plan (a checkout with no merge driver configured, or an older fleetctl): merge
- * the three stages here, stage the result, and finish the merge commit when nothing else is left unmerged.
+ * The merged text to write over the shared file `now` holds: `merged` (git's three stages merged), or, when a plan
+ * write replaced git's half-merged text with a plan of its own meanwhile, that plan's changes since this side's
+ * stage (`ours`) merged in too (task P10.SS1.SH1.T174), so a plan command run during the merge is not lost.
  */
-export function finishUnmergedPlan(
+function withLateWrites(
+  ours: string | undefined,
+  merged: string,
+  now: string | undefined,
+  o: { machine?: string; now?: string },
+): string {
+  const late = parseShared(now);
+  if (late === undefined || now === ours || now === merged) return merged;
+  const r = mergePlans(parseShared(ours), late, parseShared(merged) ?? late, {
+    machine: o.machine ?? thisMachine(),
+    now: o.now,
+    oursName: "this machine",
+    theirsName: "the merge",
+  });
+  const plan = stripConflicts(r.plan);
+  if (validatePlan(plan).length > 0) return merged;
+  return serializeShared(plan, r.plan.conflicts ?? []);
+}
+
+/**
+ * A merge git stopped on the shared plan (a checkout with no merge driver configured, or an older fleetctl): merge
+ * the three stages here, stage the result, and finish the merge commit when nothing else is left unmerged. The
+ * shared file is written under the plan's lock (task P10.SS1.SH1.T174), merged again with any plan write made
+ * since git stopped; the lock is not held while git commits.
+ */
+export async function finishUnmergedPlan(
   root: string,
   o: { machine?: string; now?: string } = {},
-): string | undefined {
+): Promise<string | undefined> {
   const u = runGitHidden(root, ["ls-files", "-u", "--", SHARED_REL]);
   if (u.code !== 0 || u.out === "") return undefined;
   const stage = (n: number) => {
@@ -470,7 +504,12 @@ export function finishUnmergedPlan(
       o,
     );
     if (r.code !== 0) return r.line;
-    writeAtomic(sharedPlanPath(root), readFileSync(files[1] as string, "utf8"));
+    const merged = readFileSync(files[1] as string, "utf8");
+    const ours = stage(2);
+    await withLedgerLock(ledgerFile(root, "plan.json"), {}, () => {
+      const file = sharedPlanPath(root);
+      writeAtomic(file, withLateWrites(ours, merged, readText(file), o));
+    });
     runGitHidden(root, ["add", "--", SHARED_REL]);
     const left = runGitHidden(root, ["diff", "--name-only", "--diff-filter=U"]);
     const inMerge =
