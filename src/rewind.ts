@@ -188,6 +188,34 @@ export function turnEnd(
   return Number.isNaN(t) ? undefined : new Date(t - 1).toISOString();
 }
 
+/**
+ * The sessions an earlier rewind cut `session` from, oldest first, from `ship.session`'s `rewindOf`;
+ * `session` itself last.
+ */
+export function rewoundFrom(
+  records: readonly LedgerRecord[],
+  task: string,
+  session: string,
+  platform: Platform,
+): string[] {
+  const same = sameTaskOn(platform);
+  const chain = [session];
+  for (let guard = 0; guard < 100; guard++) {
+    const cur = chain[0] as string;
+    const rec = records.find(
+      (r) =>
+        r.kind === SESSION_EVENT &&
+        same(r.data?.task, task) &&
+        r.data?.session === cur &&
+        typeof r.data?.rewindOf === "string",
+    );
+    const from = rec?.data?.rewindOf as string | undefined;
+    if (from === undefined || chain.includes(from)) break;
+    chain.unshift(from);
+  }
+  return chain;
+}
+
 /** The newest first-parent commit of the Berth's HEAD at or before `when`, or null. */
 export function commitAt(berth: string, when: string): string | null {
   const r = gitIn(berth)([
@@ -454,7 +482,19 @@ export async function rewindTask(
   let target: string | null = null;
   if (input.berth === true) {
     checkBerthBranch(berthPath, root, task);
-    const end = turnEnd(forkPoints(readFileSync(sourceFile, "utf8")), to);
+    // After an earlier rewind, the messages that follow the cut point in the current session came
+    // later than the Berth's commits of that turn: read the turn in the oldest session file the
+    // message was first written in.
+    const origin =
+      rewoundFrom(records, task, source, platform)
+        .map((s) =>
+          findTranscript("claude-code", s, { home, berth: berthPath }),
+        )
+        .filter((f): f is string => f !== undefined)
+        .find((f) =>
+          forkPoints(readFileSync(f, "utf8")).some((p) => p.uuid === to),
+        ) ?? sourceFile;
+    const end = turnEnd(forkPoints(readFileSync(origin, "utf8")), to);
     if (end === undefined)
       throw new RewindError(
         "no_time",

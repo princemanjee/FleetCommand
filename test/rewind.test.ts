@@ -430,6 +430,31 @@ describe("fleetctl rewind", () => {
     );
   });
 
+  test("after a rewind and more talk, --berth still finds the commit of the original turn", async () => {
+    // Seen in the real proof: the message after the cut point in the rewound session was the
+    // owner's later question, so the turn seemed to end after the commit made after BETA.
+    const { repo, berth, before } = await rewindableRepo();
+    await rewindTask(
+      fakeCore().client,
+      { task: TASK, repo, to: "a-1" },
+      deps(),
+    );
+    const later = join(claudeDir(berth), `${NEW}.jsonl`);
+    writeFileSync(
+      later,
+      `${readFileSync(later, "utf8")}${JSON.stringify({ type: "user", uuid: "u-9", sessionId: NEW, timestamp: "2026-12-19T12:00:00.000Z", message: { content: "What was said last?" } })}\n`,
+    );
+    const third = "33333333-3333-3333-3333-333333333333";
+    const r = await rewindTask(
+      fakeCore().client,
+      { task: TASK, repo, to: "a-1", berth: true },
+      { ...deps(), makeId: () => third },
+    );
+    expect(r.source).toBe(NEW);
+    expect(r.berth?.to).toBe(before);
+    expect(git(berth, "rev-parse", "HEAD")).toBe(before);
+  });
+
   test("--berth refuses a Berth that is the main checkout, before anything changes", async () => {
     const { repo, file } = await rewindableRepo({ berthIsRepo: true });
     const head = git(repo, "rev-parse", "HEAD");
