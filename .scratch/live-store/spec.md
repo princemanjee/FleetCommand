@@ -142,7 +142,7 @@ Decided by Task P26.SS2.SH1.T1. Every field each FleetView page shows, the key i
 
 The mapping is pure functions in `src/livestore-keys.ts` (record, plan or watcher pass in, key changes out), tested over real ledger samples in `test/fixtures/livestore/` by `test/livestore-keys.test.ts`. A record sent twice changes nothing. The page list is `src/livestore-pages.ts`; this section is printed from it by `bun scripts/livestore-keys-table.ts --write`, and the test fails when the two differ.
 
-Each value is meant to stay under 64.0 KB; the store's limit is 1024.0 KB per message.
+Each value is meant to stay under 64 KB; the store's limit is 1 MB per message.
 
 ### Buckets and the largest value measured
 
