@@ -510,18 +510,96 @@ function onlyShared(root: string, onto: string, head: string): boolean {
   });
 }
 
+/** The words a push line carries when the checkout stayed behind origin (task P10.SS1.SH1.T145). */
+export const NOT_CAUGHT_UP = "this checkout did not catch up with origin";
+
+/**
+ * The untracked files in `root` at paths `to` adds over `head`: each with whether git already holds its exact bytes
+ * at that path in `to`'s history (the file as `to` has it, or an earlier version of it), so writing `to`'s copy over
+ * it loses nothing.
+ */
+function untrackedInTheWay(
+  root: string,
+  head: string,
+  to: string,
+): { path: string; held: boolean }[] {
+  const added = lines(root, [
+    "diff",
+    "--name-only",
+    "--no-renames",
+    "--diff-filter=A",
+    head,
+    to,
+  ]);
+  const out: { path: string; held: boolean }[] = [];
+  for (const path of added) {
+    try {
+      if (!statSync(join(root, path)).isFile()) continue;
+    } catch {
+      continue; // not on disk: nothing in the way
+    }
+    if (text(root, ["ls-files", "--", path]) !== undefined) continue; // in the index: git's own check decides
+    const blob = text(root, ["hash-object", "--", path]);
+    const versions = lines(root, [
+      "log",
+      "--no-renames",
+      "--format=",
+      "--raw",
+      "--no-abbrev",
+      to,
+      "--",
+      path,
+    ]).map((l) => l.split(/\s+/)[3]);
+    out.push({ path, held: blob !== undefined && versions.includes(blob) });
+  }
+  return out;
+}
+
 /**
  * Move the checkout from `head` (plan and decision commits only, all now on origin) to origin's `to`, as a checkout
- * would: it stops, changing nothing, when a file it must write has changes of its own.
+ * would: it stops, changing nothing, when a file it must write has changes of its own. An untracked file in the way
+ * whose bytes git already holds at that path in `to`'s history is taken away first, and put back if the move fails
+ * (task P10.SS1.SH1.T145: on 16 Dec an untracked copy of two issue files that origin had since added kept the PC's
+ * GambitFighters checkout from following for two days, and every plan write there made another local commit). An
+ * untracked file git does not hold stops the move. Returns why the checkout did not move, or undefined when it did.
  */
-function follow(root: string, t: Target, head: string, to: string): boolean {
-  if (text(root, ["rev-parse", "-q", "--verify", "MERGE_HEAD"])) return false;
+function follow(
+  root: string,
+  t: Target,
+  head: string,
+  to: string,
+): string | undefined {
+  if (text(root, ["rev-parse", "-q", "--verify", "MERGE_HEAD"]))
+    return "a merge is in progress";
   if (text(root, ["symbolic-ref", "-q", "--short", "HEAD"]) !== t.local)
-    return false;
-  if (text(root, ["rev-parse", "HEAD"]) !== head) return false;
+    return `${t.local} is not checked out`;
+  if (text(root, ["rev-parse", "HEAD"]) !== head)
+    return `${t.local} moved meanwhile`;
   runGitHidden(root, ["update-index", "-q", "--refresh"]);
-  if (runGitHidden(root, ["read-tree", "-m", "-u", head, to]).code !== 0)
-    return false;
+  const inTheWay = untrackedInTheWay(root, head, to);
+  const own = inTheWay.filter((f) => !f.held).map((f) => f.path);
+  if (own.length > 0)
+    return `untracked ${own.length === 1 ? "file" : "files"} ${own.slice(0, 3).join(", ")}${own.length > 3 ? ", ..." : ""} would be overwritten by origin's; move or remove ${own.length === 1 ? "it" : "them"}`;
+  const taken: { path: string; bytes: Buffer }[] = [];
+  for (const f of inTheWay) {
+    const file = join(root, f.path);
+    taken.push({ path: file, bytes: readFileSync(file) });
+    rmSync(file, { force: true });
+  }
+  const restore = () => {
+    for (const f of taken) {
+      try {
+        statSync(f.path);
+      } catch {
+        writeFileSync(f.path, f.bytes);
+      }
+    }
+  };
+  const r = runGitHidden(root, ["read-tree", "-m", "-u", head, to]);
+  if (r.code !== 0) {
+    restore();
+    return lastLines(r);
+  }
   const moved = runGitHidden(root, [
     "update-ref",
     "-m",
@@ -530,9 +608,10 @@ function follow(root: string, t: Target, head: string, to: string): boolean {
     to,
     head,
   ]);
-  if (moved.code === 0) return true;
+  if (moved.code === 0) return undefined;
   runGitHidden(root, ["read-tree", "-m", "-u", to, head]);
-  return false;
+  restore();
+  return lastLines(moved);
 }
 
 /**
@@ -592,7 +671,15 @@ function pushOnce(root: string, t: Target): Step {
     const c = carry(root, since, onto, head);
     if ("problem" in c) return fail(`not pushed: ${c.problem}`);
     if ("done" in c) {
-      if (own) follow(root, t, head, onto);
+      // Origin already holds every change here. A checkout that cannot follow is not "nothing to push": each plan
+      // write would add another local commit on top, unseen (task P10.SS1.SH1.T145).
+      const stuck = own ? follow(root, t, head, onto) : undefined;
+      if (stuck !== undefined)
+        return {
+          committed: false,
+          failed: true,
+          line: `not pushed: origin already has this checkout's plan and decisions, but ${NOT_CAUGHT_UP}: ${stuck}`,
+        };
       return { committed: false, line: "not pushed: nothing to push" };
     }
     send = c.commit;
@@ -614,18 +701,37 @@ function pushOnce(root: string, t: Target): Step {
     );
   const to = `${t.remote}/${t.branch}`;
   if (send === head) return { committed: true, line: `pushed to ${to}` };
-  if (own)
-    return {
-      committed: true,
-      line: follow(root, t, head, send)
-        ? `pushed to ${to} on top of its newer commits`
-        : `pushed to ${to} on top of its newer commits (this checkout catches up at its next pull)`,
-    };
+  if (own) {
+    const stuck = follow(root, t, head, send);
+    return stuck === undefined
+      ? { committed: true, line: `pushed to ${to} on top of its newer commits` }
+      : {
+          committed: true,
+          failed: true,
+          line: `pushed to ${to} on top of its newer commits, but ${NOT_CAUGHT_UP}: ${stuck}`,
+        };
+  }
   if (base === onto) rejoin(root, t, head, send);
   return {
     committed: true,
     line: `pushed the plan and decisions alone to ${to}; ${t.local}'s other work waits for the normal push`,
   };
+}
+
+/**
+ * When the last push left this checkout behind origin and it still is: the line saying so, for doctor
+ * (task P10.SS1.SH1.T145). Undefined when the checkout caught up since, or the last push said nothing of it.
+ */
+export function notCaughtUp(root: string): string | undefined {
+  const last = lastPush(root);
+  if (last === undefined || last.ok || !last.line.includes(NOT_CAUGHT_UP))
+    return undefined;
+  const t = upstreamOf(root);
+  if (t === undefined) return undefined;
+  const ahead = lines(root, ["rev-list", `${t.ref}..HEAD`]).length;
+  const behind = lines(root, ["rev-list", `HEAD..${t.ref}`]).length;
+  if (ahead === 0 || behind === 0) return undefined;
+  return `${t.local} is ${ahead} ahead and ${behind} behind ${t.remote}/${t.branch}; ${last.line.replace(/^not pushed: /, "")}`;
 }
 
 /**
