@@ -161,6 +161,34 @@ export function pathNames(model, item) {
 const rootOpt = (root) => (root ? { root } : {});
 export const planListCall = (root) => [["plan", "ls"], { json: true, ...rootOpt(root) }];
 export const planLabelsCall = (root) => [["plan", "export"], { ...rootOpt(root) }];
+// Task P21.SS4.SH1.T3: the workflow runs of a project, each with its phases and every call's state (`workflow view`).
+export const workflowViewCall = (root) => [["workflow", "view"], { json: true, ...rootOpt(root) }];
+
+const CALL_STATE = { running: "running", done: "done", failed: "failed" };
+const money = (n) => `$${(Math.round((Number(n) || 0) * 100) / 100).toFixed(2)}`;
+const tokText = (n) => { const v = Number(n) || 0; return v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(1)}k` : String(v); };
+
+// The Plans page's workflow rows, newest run first: a run line, then for each phase a line and for each call a line.
+// `open` is a set of run ids shown in full; a running run is always shown in full. Each row has `kind`
+// ("run" | "phase" | "call"), the `text` to show and the `status` that colours its dot.
+export function workflowRows(runs, open = new Set()) {
+  const rows = [];
+  for (const r of arr(runs)) {
+    const full = open.has(r.id) || r.status === "running";
+    const counts = `${r.done ?? 0}/${r.calls ?? 0} calls done${r.running ? `, ${r.running} running` : ""}${r.failed ? `, ${r.failed} failed` : ""}`;
+    rows.push({ kind: "run", id: r.id, status: r.status, hasKids: arr(r.phases).length > 0, open: full, text: `${r.name} · ${r.status} · ${counts} · ${tokText(r.tokens)} tokens · ${money(r.cost_usd)}` });
+    if (!full) continue;
+    for (const p of arr(r.phases)) {
+      rows.push({ kind: "phase", id: `${r.id}/${p.title}`, status: p.failed ? "failed" : p.running ? "running" : p.calls?.length && p.done === p.calls.length ? "done" : "pending", text: `${p.title} · ${p.done ?? 0}/${arr(p.calls).length} done${p.running ? `, ${p.running} running` : ""}${p.failed ? `, ${p.failed} failed` : ""}` });
+      for (const c of arr(p.calls)) {
+        const what = c.label ?? `call ${Number(c.index) + 1}`;
+        const tail = c.status === "failed" ? `failed${c.error ? `: ${c.error}` : ""}` : `${CALL_STATE[c.status] ?? c.status}${c.replayed ? " (replayed)" : ""}`;
+        rows.push({ kind: "call", id: `${r.id}/${c.index}`, status: c.status, text: `${what} · ${c.task ?? "no Task"} · ${tail} · ${tokText(c.tokens)} tokens${c.cost_usd == null ? "" : ` · ${money(c.cost_usd)}`}` });
+      }
+    }
+  }
+  return rows;
+}
 
 // Parse `plan export` text for the labels; anything unreadable gives the default names.
 export function labelsFromExport(text) {
@@ -292,6 +320,18 @@ export function machineCounts(items) {
 // worktree, branch, start, finish, time taken, tests and tokens, as fleetctl recorded them (`detail`) or mined them
 // from the ledger and the agents' chat transcripts (`fleetctl plan mine`). A field with no value says "not recorded".
 
+// A Task's skills and where each came from (task P20.SS4.SH1.T2). `sources` is the snapshot's `skillSources`:
+// [{ name, source: "built-in" | "library" | "missing" }], read on the spacedock's own machine.
+export const SKILL_SOURCE_WORDS = { "built-in": "built-in", library: "owner's library", missing: "not found" };
+/** [{ name, source }] for a task's skills, in the task's order; source is the words, "" when not yet known. */
+export function skillsOf(item, sources) {
+  const names = Array.isArray(item?.skills) ? item.skills.map(String) : [];
+  const by = new Map((Array.isArray(sources) ? sources : []).map((s) => [String(s?.name), s?.source]));
+  return names.map((name) => ({ name, source: SKILL_SOURCE_WORDS[by.get(name)] ?? "" }));
+}
+/** "decisions (built-in), mine (owner's library)"; "" for a task that names none. */
+export const skillsText = (item, sources) => skillsOf(item, sources).map((s) => (s.source ? `${s.name} (${s.source})` : s.name)).join(", ");
+
 export const NOT_RECORDED = "not recorded";
 export const DETAIL_FIELDS = [
   ["requires", "What it requires"],
@@ -379,7 +419,7 @@ export function sourceText(src) {
  * The rows of the detail view for one task or work item: [{ key, label, value, source, missing }]. A work item takes
  * its run (machine, agent, tools, times, tokens…) from its task, said in the source; its words are its own.
  */
-export function detailRows(model, item) {
+export function detailRows(model, item, skillSources) {
   if (!item) return [];
   const task = item.level === "item" && item.parent != null ? model?.byId?.get(item.parent) ?? null : null;
   const own = item.detail ?? {};
@@ -443,6 +483,10 @@ export function detailRows(model, item) {
       continue;
     }
     add(key, label, listText(run[key]), from(runSrc[key]));
+    // The task's skills sit under the tools; a task that names none has no row.
+    if (key === "tools" && item.level === "task" && skillsOf(item).length > 0) {
+      rows.push({ key: "skills", label: "Skills", value: skillsText(item, skillSources), source: "plan", missing: false });
+    }
   }
   return rows;
 }

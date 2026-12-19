@@ -86,6 +86,8 @@ import type { Terminal } from "./herdr/types.ts";
 import { keepBrand } from "./insignia-cli.ts";
 import { kernelTick } from "./kernel-watch.ts";
 import { landPass } from "./land.ts";
+import { listRepoSync, syncName } from "./repo-sync.ts";
+import { runRepoSync } from "./repo-sync-cli.ts";
 import { type LoopPassDeps, loopPass, realLoopDeps } from "./loops.ts";
 import {
   appendEvent,
@@ -174,6 +176,10 @@ const PLAT = { platform: process.platform as Platform };
 export const STALE_MS = 30_000;
 /** How often the Vice Admiral check (the only one that reads git) runs: about once a minute. */
 export const MONITOR_EVERY_MS = 60_000;
+/** How often the watcher runs each spacedock's listed repos (`[[repo_sync]]`, P22.SS3.SH1.T2). */
+export const REPO_SYNC_EVERY_MS = 10 * 60_000;
+/** When each spacedock's listed repos were last synced by the watcher. */
+const lastRepoSync = new Map<string, number>();
 export const TOKENS_EVERY_MS = 60_000;
 /** How often registered spacedocks are scanned for stray clones (reads disk only, no git starts). */
 export const CLONE_SCAN_EVERY_MS = 5 * 60_000;
@@ -1272,6 +1278,34 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
             for (const w of due)
               if (enqueueWake(wakes, w))
                 o.log?.(`${s.name}: woke the First Mate: ${w.line}`);
+            // Listed repos follow their main (P22.SS3.SH1.T2): each run commits on a sync branch
+            // and lands through this same queue and the merge guard; a refusal is a wake.
+            if (
+              Date.now() - (lastRepoSync.get(s.path) ?? 0) >=
+              REPO_SYNC_EVERY_MS
+            ) {
+              lastRepoSync.set(s.path, Date.now());
+              if (listRepoSync(s.path).length > 0) {
+                const results = await runRepoSync(s.path, undefined, {
+                  log: (l) => o.log?.(`${s.name}: ${l}`),
+                });
+                for (const r of results)
+                  if (r.outcome === "refused" || r.outcome === "error") {
+                    const line = `repo sync of ${r.repo} did not land: ${r.reason ?? r.outcome}`;
+                    if (
+                      enqueueWake(wakes, {
+                        id: `reposync-${s.name}-${syncName(r.repo)}-${r.commit ?? r.outcome}`,
+                        ts: new Date().toISOString(),
+                        spacedock: s.name,
+                        state: "blocked",
+                        line,
+                        reason: "reposync",
+                      })
+                    )
+                      o.log?.(`${s.name}: woke the First Mate: ${line}`);
+                  }
+              }
+            }
           }
         })()
           .catch((e) =>
