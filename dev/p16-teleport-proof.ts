@@ -26,7 +26,8 @@
 // removed, pass or fail. Prints one line per step and `RESULT PASS` or `RESULT FAIL`.
 import { spawn as spawnChild, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { findShipClass } from "../src/adapters.ts";
+import { agentState, findShipClass } from "../src/adapters.ts";
+import type { Terminal } from "../src/herdr/types.ts";
 import { claudeProjectFolder } from "../src/teleport-paths.ts";
 import { SAMPLE_PLAN, SHIP, TASK } from "./dev-gate.ts";
 
@@ -264,13 +265,9 @@ const getTerm = (address: string): Term | null => {
     return null;
   }
 };
-const statusOf = (t: Term | null): string => {
-  if (t === null) return "gone";
-  if (t.state !== undefined && t.state !== "live") return t.state;
-  return typeof t.status === "string"
-    ? t.status
-    : (t.status?.state ?? "unknown");
-};
+/** fleetctl's own reading of the terminal: idle, working, blocked, exited, ... */
+const statusOf = (t: Term | null): string =>
+  t === null ? "gone" : agentState(t as unknown as Terminal);
 
 /** Wait until the agent is idle with a turn past `afterTurn`; Escape any prompt. */
 async function waitTurn(
