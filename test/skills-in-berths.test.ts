@@ -22,6 +22,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { findShipClass, type ShipClass } from "../src/adapters.ts";
+import { allTemplateSkills, builtinTemplates } from "../src/agent-templates.ts";
 import { isClean, listBerths, returnBerth } from "../src/berth.ts";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
@@ -47,7 +48,7 @@ import {
   validatePlan,
 } from "../src/plan-store.ts";
 import { SKILLS_DIR_ENV, skillsLibraryDirs } from "../src/skills.ts";
-import { lintSkillText } from "../src/skills-lint.ts";
+import { lintSkillText, runSkillsLint } from "../src/skills-lint.ts";
 
 setDefaultTimeout(60_000);
 
@@ -111,14 +112,58 @@ function writeSkill(
   return dir;
 }
 
+/**
+ * A home folder holding every skill the built-in agent templates name: plain names in its skills
+ * library, `plugin:skill` names in its plugin cache. `fleetctl lint skills` also checks the built-in
+ * templates against the home it runs in, so with the real home these tests passed only on a machine
+ * that has those plugins installed; the ROG has none (task P10.SS1.SH1.T161).
+ */
+function templateSkillsHome(): string {
+  const home = join(base, "template-skills-home");
+  for (const { name } of allTemplateSkills(builtinTemplates())) {
+    const [plugin, skill] = name.includes(":")
+      ? name.split(":")
+      : [undefined, name];
+    const dir =
+      plugin === undefined
+        ? join(home, ".claude", "skills", skill as string)
+        : join(
+            home,
+            ".claude",
+            "plugins",
+            "cache",
+            "market",
+            plugin,
+            "1.0.0",
+            "skills",
+            skill as string,
+          );
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "SKILL.md"),
+      `---\nname: ${skill}\ndescription: Stand-in for ${name}.\n---\n\nBody.\n`,
+    );
+  }
+  return home;
+}
+const lintHome = templateSkillsHome();
+
 async function runCli(...args: string[]) {
   const out: string[] = [];
   const err: string[] = [];
-  const code = await main(
-    args,
-    (l) => out.push(l),
-    (l) => err.push(l),
-  );
+  // `fleetctl lint skills` is what main() runs for "lint skills", with the stand-in home.
+  const code =
+    args[0] === "lint" && args[1] === "skills"
+      ? runSkillsLint(args.slice(2), {
+          out: (l) => out.push(l),
+          err: (l) => err.push(l),
+          home: lintHome,
+        })
+      : await main(
+          args,
+          (l) => out.push(l),
+          (l) => err.push(l),
+        );
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
 
