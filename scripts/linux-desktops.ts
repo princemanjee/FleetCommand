@@ -29,18 +29,18 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { getFleetHome } from "../src/fleet-home.ts";
 import {
-  CONTAINERS,
-  type Container,
-  linuxStateDir,
-  sectorName,
-} from "./linux-containers.ts";
-import {
   connectionOf,
   type Mode,
   type Modes,
   modeOf,
   readModes,
 } from "./linux-desktop-mode.ts";
+import {
+  CONTAINERS,
+  type Container,
+  linuxStateDir,
+  sectorName,
+} from "./linux-containers.ts";
 import type { LinuxResult } from "./linux-smoke.ts";
 import { sshLongRun } from "./linux-smoke-containers.ts";
 

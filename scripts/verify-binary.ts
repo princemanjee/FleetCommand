@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { arch, platform } from "node:os";
-import pkg from "../package.json" with { type: "json" };
 import { artifactFor } from "./release-targets.ts";
+import pkg from "../package.json" with { type: "json" };
 
 // Run the release artifact for this machine and require `--version` to print
 // the package.json version. Works unchanged in PowerShell, Git Bash and zsh.

@@ -2,13 +2,13 @@
 // containers over SSH (scripts/linux-smoke-containers.ts); on Windows, the smoke run through WSL
 // (scripts/linux-smoke.ts), which takes no options.
 import { dirname, resolve } from "node:path";
-import { runLinuxSmoke } from "./linux-smoke.ts";
 import {
   type ContainerSmokeOptions,
   parseSmokeArgs,
   realContainerDeps,
   runContainerSmoke,
 } from "./linux-smoke-containers.ts";
+import { runLinuxSmoke } from "./linux-smoke.ts";
 
 const args = process.argv.slice(2);
 let code: number;
