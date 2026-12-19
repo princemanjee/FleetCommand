@@ -189,6 +189,8 @@ function refresh(cx, S) {
       return r.ok ? r.json : null;
     }));
     S.logs = bad.length ? logSpend(logs.filter(Boolean), day) : null;
+    // Task P20.SS2.SH1.T2: with StarFleet Command unread, Tokens by Task still shows (the records, no OmniRoute side).
+    S.errTokens = bad.length ? { tokens_by_task: logs.filter(Boolean).flatMap((l) => l.tokens_by_task ?? []).sort((a, b) => b.total - a.total), token_drift_percent: logs.find((l) => l?.token_drift_percent)?.token_drift_percent } : null;
     S.logsWeek = bad.length ? logSpend(logs.filter(Boolean), day, wk) : null;
     S.logsMonth = bad.length ? logSpend(logs.filter(Boolean), day, mo) : null;
     // P10.SS1.SH1.T7 (bug B6): and the fleets whose panel was read, for what bypassed their gateway; without it
@@ -504,7 +506,7 @@ export function spendView(ws, t, cx) {
     return v_flex().gap(12).child(bar)
       .child(moneyStrip(t, "mp-sp-money", cx, { whole: false }))
       .child(S.err ? spendBanner(t, S.err) : skeleton(t, 6))
-      .when(Boolean(S.err && L), (e) => e.child(logCard(t, L)))
+      .when(Boolean(S.err && L), (e) => e.child(logCard(t, L)).child(tokensCard(t, S.errTokens ?? {})))
       .child(historyCard(t));
   }
   const chip = (k, label) => h_flex().id(`mp-sp-f-${k}`).h(22).px(T.sp.md).rounded(T.r.chip).items_center().cursor_pointer().text_size(T.text.sm).font_medium()

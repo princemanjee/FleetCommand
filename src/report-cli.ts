@@ -10,6 +10,11 @@ import { readExtUsage } from "./ext-usage.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { collectStats } from "./stats.ts";
 import { buildUsage, checkRealDate } from "./usage.ts";
+import { recordsOfDay } from "./spend-panel.ts";
+import {
+  DEFAULT_TOKEN_DRIFT_PERCENT,
+  tokensByTaskRows,
+} from "./token-views.ts";
 import { runUsageBackfill } from "./usage-backfill-cli.ts";
 import { runUsageTask, tokenDays, tokenRecordsOf } from "./usage-tokens-cli.ts";
 
@@ -116,13 +121,29 @@ export async function runReportQuery(
       // Task P20.SS2.SH1.T2: `tokens` is the per-day count from the `usage.tokens` records (the Dashboard's panel).
       if (f.has("json")) {
         let tokens: ReturnType<typeof tokenDays> = {};
+        let byTask: ReturnType<typeof tokensByTaskRows> = [];
         try {
-          tokens = tokenDays(tokenRecordsOf(home, repo));
+          const records = tokenRecordsOf(home, repo);
+          tokens = tokenDays(records);
+          // Today's Tokens by Task with no OmniRoute side: the Spend page shows them when StarFleet Command is down.
+          byTask = tokensByTaskRows(
+            recordsOfDay(records, new Date().toISOString().slice(0, 10)),
+          );
         } catch {
           // no ledger to read: the panel falls back to the session-log days
         }
         io.out(
-          JSON.stringify({ ...u, ext: readExtUsage(home), tokens }, null, 2),
+          JSON.stringify(
+            {
+              ...u,
+              ext: readExtUsage(home),
+              tokens,
+              tokens_by_task: byTask,
+              token_drift_percent: DEFAULT_TOKEN_DRIFT_PERCENT,
+            },
+            null,
+            2,
+          ),
         );
       } else {
         for (const d of u.days)
