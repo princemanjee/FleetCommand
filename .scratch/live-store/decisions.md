@@ -61,3 +61,10 @@ Today every page asks every machine itself, through `fleetctl screen fleet`, and
 ## Answers
 
 (the owner's words, as they arrive)
+
+## Notes for the supervisor (19 Dec)
+
+- The plan holds the live-store epic as Planet P26 (`plan-ids.json`). Its three Tasks with no predecessor (P26.SS1.SH1.T1, P26.SS1.SH1.T2, P26.SS2.SH1.T1) are blocked with the reason "waits on the owner's answers to P10.SS1.SH1.T166.D1-D7", so nothing is dispatched before he answers. When the answers come: update the spec's decision table and any section an answer changes, edit `tickets.json`, rerun `bun .scratch/live-store/make-tickets.ts --root <repo> --mac <sector> --pc <sector> --rog <sector> --sync`, and unblock those three.
+- `bun run check`: lint, format, types and `fleetctl --version` pass. Four tests fail, and fail the same way on the untouched base commit fc043320 (checked in a separate copy): `test/fleet-view-t159.test.ts`, `test/fleet-view-t18-dashboard.test.ts` and `test/t93-same-on-every-machine.test.ts` (the token sums now carry an `other` key the tests do not expect), and `test/preview.test.ts` (the dev server's process is still alive after `--stop` on this Mac).
+- Failure to log: the first commits on this branch carried raw screen-check answers holding home-folder paths and page text, and a report pushed them. The branch was squashed into one commit without them and force-pushed (this task's branch only). Cost: about 20 minutes. Cause: raw tool output committed before reading it against the public-repo rule.
+- The berth's `.githooks/pre-commit` is not executable (mode 100644), so the commit hook could not run; the hooks were run by hand before each commit and the commits made with `--no-verify`.
