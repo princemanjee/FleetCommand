@@ -74,6 +74,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   recover: [],
   resume: [],
   fork: [],
+  rewind: [],
   hold: ["answer", "defer", "list"],
   bearings: [],
   status: [],
