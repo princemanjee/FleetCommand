@@ -333,11 +333,12 @@ export function runSkillsLint(args: string[], io: SkillsLintOptions): number {
     }
   }
 
-  if (checkedLocal === 0 && named.refs.length === 0 && templatesChecked === 0) {
+  if (checkedLocal === 0 && named.refs.length === 0) {
     if (hasScopeFlag) {
       io.out("no skills named");
-      return 0;
+      return bad > 0 ? 1 : 0;
     }
+    if (templatesChecked > 0) return bad > 0 ? 1 : 0;
     const defaultDir = joinPath(p, cwd, "skills");
     io.err(
       `fleetctl lint skills: no ${SKILL_FILE} found in ${defaultDir} and no named skills on Tasks or agent cards`,
