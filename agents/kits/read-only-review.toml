@@ -1,0 +1,7 @@
+slug = "read-only-review"
+title = "Read-only review"
+what = "Read code and its history and report; change nothing."
+skills = ["pl-code-review:code-reviewer"]
+tools = ["Read", "Grep", "Glob", "Bash(git diff:*)", "Bash(git log:*)"]
+mcp = []
+read_only = true

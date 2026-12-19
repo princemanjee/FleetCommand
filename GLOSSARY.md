@@ -76,3 +76,4 @@ Command names (such as `fleetctl spacedock`, `fleetctl berth`, `fleetctl ship`, 
 | live store | live store | The one place on the Mac that holds what FleetView's pages show, one value per thing, and tells every machine when one changes; a copy of the ledgers and plans, never the record (ADR 0012). |
 | live connection | live connection | A FleetView window's own open connection to the live store, over which it reads the values its pages show and is told of each change (ADR 0012). |
 | cost of failures | Dollars wasted | The Dashboard tile that sums every `Est. cost` line in the owner's failure log (`fleetctl waste`); the fleet setting `failure_log` names the file. |
+| kit | kit | A named preset of skills, tools and MCP servers for one craft (for example Test-first: the tdd skill and `Bash(bun test:*)`); a template may list kits and they are merged into its fields when it is loaded (`fleetctl agent kit list`). |
