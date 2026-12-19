@@ -29,6 +29,10 @@ A new home page, and (owner's choice D11) the rest of the site brought into the 
 6. **Real numbers** from the owner's fleet, refreshed at each publish, if he wants them (D13).
 7. **The Prism control panel** on the pages he picks (D12).
 8. **The site check** builds the site and checks every link before any publish (rule 4.6).
+9. **The docs move to a subfolder** (`/docs/`) with a link from the home page's main menu (owner, 19 Dec 02:28). The site root holds only the marketing pages.
+10. **A feature list grouped by job function** (grouping: D14), so a client or stakeholder can go straight to how FleetCommand helps their own job (owner, 02:31).
+11. **Savings and productivity estimates** (presentation: D15) built from recorded data only, each labelled as an estimate with its basis (owner, 02:31; never a number from expectation).
+12. **Human-in-the-loop language** in the other sections: what work used to need a person's guidance and how FleetCommand handles it now, and what still comes to a person (owner, 02:31).
 
 ## The owner's choices
 
@@ -47,6 +51,8 @@ Each is on the Decisions page with its options, a recommendation and pictures. H
 | D11 | Existing pages: restyle all to match; new home only; new home now, the rest later; fold About and Creator into the home and restyle the docs | Restyle all | `current-home.png`, `current-docs.png`, `docs-terminal.png` |
 | D12 | Prism control panel: every page; docs pages only; nowhere | Every page | the design gallery |
 | D13 | Real numbers from his fleet: counts only; counts and costs; none | Counts only | |
+| D14 | Feature list grouping: by job (developers, DevOps, QA and bug triage, leads and project managers, finance and cost owners, executives); by the five areas tagged with who it helps; by team size | By job | "Features by job function" below |
+| D15 | Savings and productivity estimates: tokens, hours and percentages with no dollar totals; with dollar figures from his recorded spend; a calculator seeded from his ratios | Tokens, hours and percentages | "Savings and productivity estimates" below |
 
 D7 and D10 are copies of D6 and D9, held twice by a race in FleetCommand's decision holding; the First Mate closes the copies (reported with this Task).
 
@@ -54,17 +60,77 @@ Known preferences that are not reopened: Hyperreal's shadow and extrusion angle 
 
 ## Page sections
 
-The long page, top to bottom. Medium drops "How it works", "Numbers" and "Works with"; short also drops "The story" and "Questions".
+The long page, top to bottom. Medium drops "How it works", "Numbers" and "Works with"; short also drops "The story" and "Questions". "Features by job function" and "Savings and productivity" are in every length: the owner asked for both (19 Dec 02:31).
 
 1. **Hero**: the headline, one sentence, the main call to action with the one-line installer, and a live run (a Terminal window replaying a real `fleetctl` session).
 2. **The story** (D4): with the recommended answer, one bug followed from `fleetctl bug add` to a merged fix, each step a short panel naming which of the five areas it is.
 3. **The five areas**: coding, devops, bug tracking, agents and orchestration, a card each, each linking to its manual section.
-4. **FleetView tour**: four to six real screenshots (Dashboard, Agent map, Plan, Decisions, Bugs, Ship's Log) in slabs, each with one line.
-5. **How it works**: the chain of command in plain words (owner, supervisor, agents in isolated copies), with the Starfleet names beside them (D5).
-6. **Numbers** (D13): counts from the owner's fleet at the last publish.
-7. **Works with**: agent programs (the Ship Classes in `src/adapters.ts`: Claude Code, Codex, Antigravity, OpenCode, Gemini CLI, Perplexity in Chrome and Pi, plus local models) and machines (macOS, Windows, Linux).
-8. **Install**: the three installers (`install.sh`, `install.ps1`, `install.cmd`) already served from the site, and the Quick Start.
-9. **Questions**: five or six short answers (is it free and open source, what does it run on, does it need a cloud service, which models).
+4. **Features by job function** (D14): the feature list, grouped so a reader picks their own job; see the next section.
+5. **Savings and productivity** (D15): estimates from recorded data, each with its basis; see "Savings and productivity estimates".
+6. **FleetView tour**: four to six real screenshots (Dashboard, Agent map, Plan, Decisions, Bugs, Ship's Log) in slabs, each with one line.
+7. **How it works**: the chain of command in plain words (owner, supervisor, agents in isolated copies), with the Starfleet names beside them (D5), and what still comes to a person.
+8. **Numbers** (D13): counts from the owner's fleet at the last publish.
+9. **Works with**: agent programs (the Ship Classes in `src/adapters.ts`: Claude Code, Codex, Antigravity, OpenCode, Gemini CLI, Perplexity in Chrome and Pi, plus local models) and machines (macOS, Windows, Linux).
+10. **Install**: the three installers (`install.sh`, `install.ps1`, `install.cmd`) already served from the site, and the Quick Start.
+11. **Questions**: five or six short answers (is it free and open source, what does it run on, does it need a cloud service, which models).
+
+The main menu on every marketing page carries: Product (the home page), Features, Savings, Docs (`/docs/`), GitHub, and the main call to action (D9).
+
+## Features by job function
+
+The draft grouping for D14's recommended answer. Each feature is one FleetCommand capability as it is today, named in plain words and linked to the manual section that shows it; a feature sits under every job it helps. Each group opens with one line on the guidance that job used to give by hand and now gets from FleetCommand (see "Human-in-the-loop language"). The catalogue is a data file (`_data/features.yml`: feature, one line, jobs, manual link), so a regrouping (D14's other answers) is a different view of the same file, not a rewrite.
+
+| Job | Features (draft) |
+| --- | --- |
+| Developers | Agents work Tasks in isolated copies of the repository (Berths); every report pushes the branch, and the watcher pushes any branch that differs every five minutes; agents ask a question once on the Decisions page instead of stopping; secret requests put a key in the copy without it entering a transcript; previews of a dev server running on another machine |
+| DevOps and platform | One fleet across Mac, Windows and Linux machines (Sectors); the merge guard needs a passing check on the paired machines before a merge; one-line installers; resume, sleep and teleport of a running agent between machines; disk guard and command guard; scheduled loops |
+| QA and bug triage | `fleetctl bug add` makes the fix Task at once in the Bugs list; acceptance runs through try-it steps; a Task is accepted only by the owner or the supervisor; the Ship's Log records every report and order |
+| Leads and project managers | The five-level plan (epic, feature, sprint, task, work item) with dependencies; one supervisor (the First Mate) plans, dispatches, nudges stopped agents and reviews; the Decisions page holds everything that waits on a person, with options and a recommendation; plan health and search across the plan, ledger and memory |
+| Finance and cost owners | Spend and token usage per day, project and agent program (`fleetctl usage`, the Spend page); budget shields per sprint; a cheaper model or a local model per work item; the change check skips supervisor passes when nothing changed; the cost of failures tile (Dollars wasted) |
+| Executives and stakeholders | One screen (FleetView) over every project and machine; the Dashboard's tiles; decisions recorded with their answer and who gave it; work runs on the organisation's own machines and models, with no third-party service in the loop |
+
+The feature ticket checks every entry against the manuals and the code; anything not shipped is removed, not promised.
+
+## Savings and productivity estimates
+
+The owner wants the page to show "estimated savings and productivity increases": tokens saved, workflow and productivity metrics, fewer mistakes and costly tokens (19 Dec 02:31). Rules:
+
+- **Only recorded data.** Every figure is computed by a rerunnable script (`scripts/savings-estimates.ts`) from data FleetCommand already records, at publish, into `_data/savings.yml`. No figure is typed by hand or taken from expectation.
+- **Every figure is labelled "Estimate"** and carries its basis in one line beside it: the source, the period, the sample size and the method (the shape, with the counts filled in by the script: "Estimate. Basis: <n> supervisor passes skipped by the change check between <date> and <date>, times the median tokens of a delivered pass in the same period").
+- **How figures are shown is D15** (tokens, hours and percentages; dollars; or a calculator).
+
+Recorded sources, as found on 19 Dec 2026:
+
+| Source | What it records | Example of what it supports |
+| --- | --- | --- |
+| `fleetctl usage` | tokens and an estimated cost per day, per project and agent program (8 days to 19 Dec: about 2.47 billion tokens, about $803) | tokens per Task; share of work on cheaper or local models |
+| The Spend page and budget shields | spend per sprint against its shield | spend kept under a set budget |
+| The ledger (`.fleet/ledger/`) | every dispatch, report, decision, nudge and merge with times; change-check skips with counts | hours agents worked unattended; time from bug report to merge; supervisor passes skipped (tokens not spent); decisions answered without a stop |
+| The plan | Tasks, their status and timings (`fleetctl plan detail`) | Tasks done per week; share accepted without a redo |
+| The failure log (`fleetctl waste`) | each recorded failure with an estimated cost (670 failures, 605 costed, on 19 Dec) | the kinds of mistake FleetCommand's guards now stop (each guard tied to the failures it answers) |
+| The cloudroom cost sheet | named by the owner; not found on 19 Dec (the cloudroom review in his cloudroom clone has no cost figures) | the savings ticket asks the First Mate where it is before using it; until then it is not a source |
+
+A savings figure that needs a comparison (for example "less than doing it by hand") is shown only when both sides are recorded; otherwise the page shows the measured figure alone.
+
+## Human-in-the-loop language
+
+The owner wants "language in other sections that can help them manage internally where they once needed human in the loop guidance" (19 Dec 02:31). In each job group, in "How it works" and in the story, the copy says plainly:
+
+- **what used to need a person**: someone to start each agent, watch it, answer its questions, push its work, review and merge it, file the bug, chase the stalled one, keep the cost in check;
+- **who handles it now**: the First Mate and the watcher (start, nudge, retry, push, check, merge after the guard), the Decisions page (a question asked once, with options and a recommendation), the change check and budget shields (cost);
+- **what still comes to a person**, and why: taste (look, wording, product direction), money, irreversible steps, acceptance of finished work. This keeps the claim honest: FleetCommand takes the routine guidance off people; it does not remove the person.
+
+Words come from FleetCommand's own records (the supervisor contract, ADR 0004, the rule pack's decision rules), never invented capabilities.
+
+## The docs subfolder
+
+The owner wants "a plan to move the docs site to a subfolder with a link from the main menu" (19 Dec 02:28). Today the Docs Library is already served at `/docs/`, but the site root also holds About, Creator and the LCARS navigation that lists every manual, so the docs and the marketing pages are one site. After the move:
+
+- the root holds only marketing pages (the home page, and About and Creator if D11 keeps them as pages);
+- everything documentation lives under `/docs/`: the Docs Library, the manuals site, decisions, ADRs, the glossary and the guides, with its own navigation;
+- the marketing main menu has a Docs link to `/docs/`; the docs navigation has a link back to the home page;
+- every address that changes keeps working through a redirect page, and the built-site link check (rule 4.6) passes;
+- the installers stay at the root (`/install.sh`, `/install.ps1`, `/install.cmd`), because the one-line install commands in the manuals and the README name those addresses.
 
 ## User Stories
 
@@ -84,6 +150,12 @@ The long page, top to bottom. Medium drops "How it works", "Numbers" and "Works 
 14. As the owner, I want the site to build on my own machines and publish to `gh-pages` as today, never through GitHub Actions.
 15. As the owner, I want no private detail on the page (no machine names, paths, keys or, unless D13 says so, costs), so that the public site leaks nothing.
 16. As the owner, I want the home page's text to come to me for approval before it is published, so that the words are mine.
+17. As a client or stakeholder, I want the features grouped by job function, so that I can narrow straight to how FleetCommand helps my job (D14).
+18. As a buyer, I want estimated savings and productivity gains with the data each comes from, so that I can judge them myself (D15).
+19. As the owner, I want every savings or productivity number computed from recorded data and labelled as an estimate with its basis, so that the page never claims what was not measured.
+20. As a manager, I want to read which guidance a person used to give by hand is now handled by FleetCommand, and what still comes to a person, so that I can plan how my team works with it.
+21. As a visitor, I want the docs in their own subfolder with a Docs link in the main menu, so that the marketing pages and the manuals don't mix.
+22. As a docs reader, I want every old docs address to still reach its page after the move, so that saved links and the manuals' install commands keep working.
 
 ## Implementation Decisions
 

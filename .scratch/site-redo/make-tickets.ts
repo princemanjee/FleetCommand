@@ -194,7 +194,13 @@ function add(key: string, argv: string[]): { id: string; isNew: boolean } {
     if (sync) {
       const title = valueOf(argv, "--title");
       const desc = valueOf(argv, "--desc");
-      fleetctl(["plan", "set", existing, ...(title ? ["--title", title] : []), ...(desc ? ["--desc", desc] : [])]);
+      const after = valueOf(argv, "--after");
+      fleetctl([
+        "plan", "set", existing,
+        ...(title ? ["--title", title] : []),
+        ...(desc ? ["--desc", desc] : []),
+        ...(after ? ["--after", after] : []),
+      ]);
     }
     return { id: existing, isNew: false };
   }
@@ -245,7 +251,10 @@ for (const e of tickets.epics) {
             "--desc", `Machine: ${MACHINE_NAME[it.machine]} (${sectors[it.machine]}). Ship Class: ${it.cls}. Model: ${it.model}.`,
           ]);
         });
-        if (t.waits.length > 0 && task.isNew) fleetctl(["plan", "block", task.id, "--reason", waitReason(t)]);
+        // A new Task that waits is blocked; with --sync an existing one is blocked again so its reason names every
+        // decision it now waits on. A Task already started or done is left alone.
+        if (t.waits.length > 0 && (task.isNew || (sync && !dryRun && /^status: (backlog|blocked)$/m.test(fleetctl(["plan", "show", task.id])))))
+          fleetctl(["plan", "block", task.id, "--reason", waitReason(t)]);
       }
     });
   }

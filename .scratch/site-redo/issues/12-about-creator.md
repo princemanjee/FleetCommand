@@ -1,4 +1,4 @@
-# 09: About and Creator pages in the new look, or folded into the home page
+# 12: About and Creator pages in the new look, or folded into the home page
 
 **Epic:** Site redo: a marketing home page in Hyperreal 3D and Terminal. **Feature:** The existing pages and acceptance. **Sprint:** Existing pages and acceptance.
 

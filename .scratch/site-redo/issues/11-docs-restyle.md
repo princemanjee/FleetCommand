@@ -1,4 +1,4 @@
-# 08: Docs Library and manuals in the new look, keeping search, the term index, the Mac and PC filter and diagrams
+# 11: Docs Library and manuals in the new look, keeping search, the term index, the Mac and PC filter and diagrams
 
 **Epic:** Site redo: a marketing home page in Hyperreal 3D and Terminal. **Feature:** The existing pages and acceptance. **Sprint:** Existing pages and acceptance.
 
@@ -6,7 +6,7 @@
 
 **What to build:** As D11 chose (closed as not needed if D11 kept the docs in LCARS or moved them to a later stage). _layouts/default.html and the manuals site template in scripts/docs-site.ts move to the system D1 gives the docs (Terminal under the recommended answers). The manuals keep client-side search, the combined term index, the Mac and PC filter and Mermaid diagrams, offline from file://.
 
-**Blocked by:** 01 (Copy the Hyperreal 3D and Terminal design systems into the site by a rerunnable script), 02 (Site check: check every link and asset in the built site before any publish), the owner's decision P10.SS1.SH1.T159.D1, the owner's decision P10.SS1.SH1.T159.D11
+**Blocked by:** 01 (Copy the Hyperreal 3D and Terminal design systems into the site by a rerunnable script), 02 (Site check: check every link and asset in the built site before any publish), 10 (Move the docs site into the /docs/ subfolder with a Docs link in the main menu and redirects from old addresses), the owner's decision P10.SS1.SH1.T159.D1, the owner's decision P10.SS1.SH1.T159.D11
 
 **Status:** needs-info (waits on the owner's decisions)
 
