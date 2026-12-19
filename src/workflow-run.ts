@@ -171,7 +171,7 @@ export function listRuns(root: string, deps: WorkflowDeps = {}): RunInfo[] {
     };
     const budget = d.budget_usd ?? had?.budget_usd;
     if (typeof budget === "number") info.budget_usd = budget;
-    const loop = d.loop ?? had?.loop;
+    const loop = d.from_loop ?? had?.loop;
     if (typeof loop === "string") info.loop = loop;
     if (d.result !== undefined) info.result = d.result;
     if (typeof d.error === "string") info.error = d.error;
@@ -330,7 +330,8 @@ export async function startRun(
         ...(input.budgetUsd === undefined
           ? {}
           : { budget_usd: input.budgetUsd }),
-        ...(input.loop === undefined ? {} : { loop: input.loop }),
+        // Not `loop`: the loop pass reads every record with `data.loop` as its own.
+        ...(input.loop === undefined ? {} : { from_loop: input.loop }),
       },
     },
     deps.ledger,
