@@ -30,6 +30,7 @@ import {
   readFleetSettings,
   writeFleetSettings,
 } from "./fleet-home.ts";
+import { checkHeredocWrite, heredocRefusalMessage } from "./heredoc-guard.ts";
 import { appendEvent, type LedgerOptions } from "./ledger.ts";
 import { selfCommand } from "./self-command.ts";
 
@@ -240,8 +241,20 @@ export async function runGuardHook(
   const command = commandOf(input);
   if (command === null) return { code: 0 };
   if (readGuardSetting(deps) === "off") return { code: 0 };
-  const verdict = checkCommand(command);
-  if (!verdict.blocked) return { code: 0 };
+  const wrecks = checkCommand(command);
+  // The edit guard (task P10.SS1.SH1.T146): a file written through a heredoc or here-string is
+  // refused with its own words, which send the agent to its edit tool instead of to "blocked".
+  const heredoc = wrecks.blocked
+    ? ({ blocked: false } as const)
+    : checkHeredocWrite(command, {
+        inside: [o.repo, ...(input.cwd === undefined ? [] : [input.cwd])],
+      });
+  const verdict: GuardRefusal | null = wrecks.blocked
+    ? wrecks
+    : heredoc.blocked
+      ? heredoc
+      : null;
+  if (verdict === null) return { code: 0 };
 
   const tool = input.tool_name ?? "Bash";
   let id = "";
@@ -281,7 +294,9 @@ export async function runGuardHook(
   }
   return {
     code: 2,
-    message: refusalMessage(verdict, o.task),
+    message: heredoc.blocked
+      ? heredocRefusalMessage(heredoc, o.task)
+      : refusalMessage(verdict, o.task),
     refusal: verdict,
   };
 }

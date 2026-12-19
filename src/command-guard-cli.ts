@@ -12,6 +12,7 @@ import {
   writeGuardSetting,
 } from "./command-guard-hook.ts";
 import { type FleetHomeOptions } from "./fleet-home.ts";
+import { checkHeredocWrite } from "./heredoc-guard.ts";
 import { fileGuardRefusal } from "./memory-filing.ts";
 
 export interface GuardCommandOptions extends FleetHomeOptions {
@@ -67,7 +68,11 @@ export async function runGuardCommand(
       o.err(GUARD_USAGE);
       return 1;
     }
-    const v = checkCommand(rest.join(" "), shell);
+    const text = rest.join(" ");
+    const wrecks = checkCommand(text, shell);
+    const v = wrecks.blocked
+      ? wrecks
+      : checkHeredocWrite(text, { inside: [process.cwd()] });
     o.out(v.blocked ? `refused: ${v.rule}: ${v.reason}` : "allowed");
     return v.blocked ? 2 : 0;
   }
