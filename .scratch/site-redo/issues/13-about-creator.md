@@ -1,4 +1,4 @@
-# 12: About and Creator pages in the home page's style (the hybrid of Hyperreal 3D and Terminal)
+# 13: About and Creator pages in the home page's style (the hybrid of Hyperreal 3D and Terminal)
 
 **Epic:** Site redo: a marketing home page in Hyperreal 3D and Terminal. **Feature:** The existing pages and acceptance. **Sprint:** Existing pages and acceptance.
 

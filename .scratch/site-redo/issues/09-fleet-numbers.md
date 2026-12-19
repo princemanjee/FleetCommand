@@ -1,4 +1,4 @@
-# 08: Fleet numbers at publish: counts only, no money, from the owner's fleet for the home page
+# 09: Fleet numbers at publish: counts only, no money, from the owner's fleet for the home page
 
 **Epic:** Site redo: a marketing home page in Hyperreal 3D and Terminal. **Feature:** The home page. **Sprint:** Home page.
 
