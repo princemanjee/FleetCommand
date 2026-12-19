@@ -16,6 +16,7 @@ import {
 } from "./agent-templates.ts";
 import { DispatchError } from "./dispatch.ts";
 import { loadChosenTemplate, runChoice } from "./dispatch-template.ts";
+import { missingSkillsWarning } from "./template-skills.ts";
 import {
   acceptFighter,
   assertFighterTemplate,
@@ -183,6 +184,7 @@ export async function runFighterCommand(
   const classes = o.classes ?? SHIP_CLASSES;
   let className = str("class");
   let template: AgentTemplate | undefined;
+  let missingSkills: string[] = [];
   let model = str("model");
   const agent = str("agent");
   if (verb === "launch" && agent !== undefined) {
@@ -203,8 +205,17 @@ export async function runFighterCommand(
         }
         if (ranked !== undefined) assertFighterTemplate(ranked);
       }
-      template = loadChosenTemplate({ slug: agent, source: "flag" }, lo);
+      const chosen = loadChosenTemplate({ slug: agent, source: "flag" }, lo);
+      template = chosen.template;
       assertFighterTemplate(template);
+      // A template's skills are wanted (task P10.SS1.SH1.T177): what is missing is said.
+      for (const p of chosen.skills.installed)
+        o.err(
+          `fleetctl fighter: template ${template.slug}: installed plugin ${p}`,
+        );
+      const w = missingSkillsWarning(template.slug, chosen.skills);
+      if (w !== undefined) o.err(`fleetctl fighter: ${w}`);
+      missingSkills = chosen.skills.missing.map((m) => m.name);
       const run = runChoice(
         template,
         {
@@ -292,6 +303,7 @@ export async function runFighterCommand(
         shipClass,
         model,
         ...(template === undefined ? {} : { template }),
+        ...(missingSkills.length === 0 ? {} : { missingSkills }),
         files: str("files")
           ?.split(",")
           .map((s) => s.trim())

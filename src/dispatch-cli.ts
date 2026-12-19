@@ -26,6 +26,10 @@ import {
 } from "./dispatch-template.ts";
 import { createHcClient, HcError, HcRpcError } from "./herdr/client.ts";
 import {
+  missingSkillsWarning,
+  type PluginInstaller,
+} from "./template-skills.ts";
+import {
   type ConnectOptions,
   connectHc,
   HcCoreNotRunningError,
@@ -71,6 +75,8 @@ export interface DispatchCommandOptions {
   homePull?: (root: string) => Promise<HomePullResult>;
   /** Test hook: override the owner's skills library folder(s). */
   skillsDir?: string | string[];
+  /** Installs a template's missing plugin; false never installs. Default: `claude plugin install`. */
+  installPlugin?: PluginInstaller | false;
 }
 
 /** The plan home's plan into this machine's copy before dispatch reads the Task; a timeout or failure is said. */
@@ -117,7 +123,13 @@ function pickTemplate(
   wantsLocal: boolean,
   o: DispatchCommandOptions,
 ):
-  | { template: AgentTemplate; source: TemplateSource; warnings: string[] }
+  | {
+      template: AgentTemplate;
+      source: TemplateSource;
+      warnings: string[];
+      missingSkills: string[];
+      installedPlugins: string[];
+    }
   | undefined {
   const repoRoot = findRepoRoot(repoArg, { home: o.home });
   const item = findItem(requirePlan(repoRoot, { home: o.home }), taskId);
@@ -131,15 +143,26 @@ function pickTemplate(
   if (chosen === undefined && agentsBackfilled(repoRoot, { home: o.home }))
     throw new DispatchError("no_template", noTemplateRefusal(item.id));
   const choice = chosen ?? { slug: FALLBACK_TEMPLATE, source: "fallback" };
-  const template = loadChosenTemplate(choice, {
+  const { template, skills } = loadChosenTemplate(choice, {
     repoRoot,
     ...(o.home === undefined ? {} : { home: o.home }),
     ...(o.skillsDir === undefined ? {} : { skillsDir: o.skillsDir }),
+    ...(o.installPlugin === undefined ? {} : { install: o.installPlugin }),
   });
+  // A template's skills are wanted (task P10.SS1.SH1.T177): what is missing is said, not refused.
+  const missingWarning = missingSkillsWarning(template.slug, skills);
   return {
     template,
     source: choice.source,
-    warnings: choice.source === "fallback" ? [fallbackWarning(item.id)] : [],
+    warnings: [
+      ...(choice.source === "fallback" ? [fallbackWarning(item.id)] : []),
+      ...skills.installed.map(
+        (p) => `template ${template.slug}: installed plugin ${p}`,
+      ),
+      ...(missingWarning === undefined ? [] : [missingWarning]),
+    ],
+    missingSkills: skills.missing.map((m) => m.name),
+    installedPlugins: skills.installed,
   };
 }
 
@@ -305,6 +328,8 @@ export async function runDispatchCommand(
                 source: picked.source,
                 tryIt: picked.source !== "fallback",
                 warnings: picked.warnings,
+                missingSkills: picked.missingSkills,
+                installedPlugins: picked.installedPlugins,
               },
               limits: {
                 template: template.slug,
