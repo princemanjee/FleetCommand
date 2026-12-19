@@ -13,6 +13,7 @@ import { runScreenAssimilations } from "./assimilations.ts";
 import { berthMain } from "./berth-cli.ts";
 import { runSandboxCommand } from "./berth-sandbox.ts";
 import { runGuardCommand } from "./command-guard-cli.ts";
+import { runPermissionCommand } from "./permission-hook.ts";
 import { runBoardCommand } from "./board-cli.ts";
 import { runBriefCommand } from "./brief.ts";
 import { runBugCommand } from "./bugs-cli.ts";
@@ -175,7 +176,7 @@ export const HELP_LINES: readonly string[] = [
   "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, colors,",
   "  consolidate, decide, decommission, dev, doctor, events, exec, fighter, fleet, fork, gate, git, guard, hc, hold,",
   "  hp, hq, icon, import, install, land, lesson, lint, loop, mailbox, memory, migrate, orchestrator, owner, plan,",
-  "  pr, preview, recall, reject, remember, reposync, resume, route, run, sandbox, say, screen, search, secret, sector, services,",
+  "  permission, pr, preview, recall, reject, remember, reposync, resume, route, run, sandbox, say, screen, search, secret, sector, services,",
   "  signin, source, spend, stats, supervisor, sync, teleport, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch, workflow",
 ];
 
@@ -916,6 +917,8 @@ export function main(
   if (args[0] === "colors")
     return runColorsCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "guard") return runGuardCommand(args.slice(1), { out, err });
+  if (args[0] === "permission")
+    return runPermissionCommand(args.slice(1), { out, err });
   if (args[0] === "sandbox")
     return runSandboxCommand(args.slice(1), { out, err });
   const target = helpRequested ? out : err;

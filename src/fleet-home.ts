@@ -239,6 +239,11 @@ export interface FleetSettings {
    */
   command_guard?: "on" | "off";
   /**
+   * Minutes a permission prompt waits on the Decisions page before it is denied (task P21.SS1.SH1.T2;
+   * default 30).
+   */
+  permission_expiry_minutes?: number;
+  /**
    * This machine's Sector name: the name the other machines' herdr-core gives it (ADR 0003;
    * src/sector-names.ts). Unset: `windows` or `macos` on those systems, else `name`, else the host name.
    */
@@ -398,6 +403,11 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
         : {}),
       ...(parsed.command_guard === "on" || parsed.command_guard === "off"
         ? { command_guard: parsed.command_guard }
+        : {}),
+      ...(typeof parsed.permission_expiry_minutes === "number" &&
+      Number.isFinite(parsed.permission_expiry_minutes) &&
+      parsed.permission_expiry_minutes > 0
+        ? { permission_expiry_minutes: parsed.permission_expiry_minutes }
         : {}),
       ...(parsed.berth_sandbox === "on" || parsed.berth_sandbox === "off"
         ? { berth_sandbox: parsed.berth_sandbox }

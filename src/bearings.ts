@@ -210,6 +210,9 @@ export const BEARINGS_SCHEMA = {
                 },
                 // Where a decision held from a spec, ticket or ADR is recorded (P9.SS2.SH2.T2).
                 source: str,
+                // A permission prompt (task P21.SS1.SH1.T2): the Prompts tab's rows; absent reads as a decision.
+                kind: { enum: ["permission"] },
+                expires: str,
               },
             },
           },

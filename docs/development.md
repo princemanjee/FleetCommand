@@ -1730,11 +1730,25 @@ Plan task 68 (`src/approvals.ts`). Approval requests and answers are append-only
 | Command | What it does |
 | --- | --- |
 | `fleetctl ask <prompt> [--to <agent>] [--from <agent>] [--task <id>] [--cmd <command>] [--reasons <text>] [--json] [--root <path>]` | Open an approval request (`--to` defaults to `admiral`, the owner; `--from` defaults to `FLEET_AGENT`, else the isolated copy name, else `agent`). When addressed to the owner with a task (`--task`, or inferred from the agent's isolated copy), it also opens a hold (`<task>.D<n>`) in the plan store so the task appears under `decisions` in `fleetctl bearings` and cannot complete until answered. |
-| `fleetctl approve <id> [--by <agent>] [--words <text> \| --note <text>] [--json] [--root <path>]` | Approve an open request (by full id, unique id prefix, or linked hold id), recording who answered and the exact words used verbatim. Releases a linked hold. Prints `approved`. |
+| `fleetctl approve <id> [--session] [--by <agent>] [--words <text> \| --note <text>] [--json] [--root <path>]` | Approve an open request (by full id, unique id prefix, or linked hold id), recording who answered and the exact words used verbatim. Releases a linked hold. Prints `approved`. |
 | `fleetctl reject <id> [--by <agent>] [--words <text> \| --note <text>] [--json] [--root <path>]` | Reject an open request, recording who answered and the exact words used verbatim. Releases a linked hold. Prints `rejected`. |
 | `fleetctl wait-approval <id> [--timeout <seconds>] [--poll <ms>] [--json] [--root <path>]` | Block until the request is approved or rejected (through `approve`/`reject`, or by answering a linked hold with `fleetctl hold answer`). Exits 0 on approval, 1 on rejection or error, and 2 on `--timeout`. |
 
 The check is the same command in PowerShell and zsh: `bun test test/approvals.test.ts` (spawns `fleetctl wait-approval` in one process and confirms it stays blocked until `fleetctl approve` — and in another test `fleetctl reject` or `fleetctl hold answer` — runs from a second process).
+
+### Permission prompts on the Prompts tab (task P21.SS1.SH1.T2)
+
+A hold has a kind, `decision` or `permission` (`kind` on the hold and in its decision file; absent reads as `decision`, and no file is rewritten). A permission hold also has `expires`. Its three answers are Allow once, Allow for the session and Deny, and the Decisions page lists them on its Prompts tab (`kind` and `expires` are in `fleetctl bearings --json`). Three things make one (`src/permission.ts`):
+
+- **`fleetctl ask ... --task <id>`** holds the request as a permission hold with the source `approval:<id>`. `fleetctl approve` answers Allow once (`--session` answers Allow for the session) and `reject` answers Deny; `approval.ask` and `approval.decide` are still written, and `wait-approval` reads the answer from either place.
+- **An ACP program's `session/request_permission`** (`src/acp-permission.ts`, used by the ACP host in a Task's isolated copy). The host waits for the answer and picks the program's matching option (`allow_once`, `allow_always`, `reject_once`). When the program offers no "always" option, the host remembers an Allow for the session itself and does not ask again for the same request.
+- **Claude Code's `PermissionRequest` hook** (`src/permission-hook.ts`, `fleetctl permission hook --repo <path> --task <id>`; dispatch writes it into the isolated copy's `.claude/settings.local.json`). It prints the decision Claude Code reads (`allow`, `deny` with a message, or an allow with a session-only rule). A hook that cannot hold the prompt prints nothing, so Claude Code asks as usual.
+
+A prompt nobody answers is denied once `permission_expiry_minutes` (fleet home `settings.json`, default 30) has passed. The denial is an answer ("Denied: no answer within 30 minutes"), so the program waiting is told. It happens in whatever waits, in `fleetctl bearings` and in `fleetctl hold sync`.
+
+`fleetctl hold sync` also carries old approvals over: each pending `approval.ask` to the owner for a task gets a hold with the source `approval:<id>` unless it has one, so running it twice makes each hold once; an approval that already has its `approval.decide` and an open hold has that hold answered at once; an approval already answered with no hold stays in the ledger only.
+
+The check is `bun test test/permission-holds.test.ts test/prompts-tab.test.ts test/approvals.test.ts test/acp-host.test.ts` (the fake ACP program, a fake hook call and a temporary repository; the drawn tab itself needs the app).
 
 ## Lessons
 
