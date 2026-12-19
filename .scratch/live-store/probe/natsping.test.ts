@@ -1,7 +1,8 @@
 // Tests for the window WebSocket proof's NATS ping (task P26.SS1.SH1.T1).
 // Run: bun test ./.scratch/live-store/probe/natsping.test.ts
-// The live part starts a throwaway nats-server in Docker when NATS_PROBE_URL is set
-// (see README.md beside this file); without it only the stand-in socket runs.
+// The live part runs against a nats-server WebSocket listener when NATS_PROBE_URL names
+// one (e.g. wss://127.0.0.1:4443, with NODE_EXTRA_CA_CERTS set to the fleet CA for wss);
+// without it only the stand-in socket runs. How it was used: ../measurements.md.
 import { describe, expect, it } from "bun:test";
 import { pingRounds, summarise } from "./natsping.js";
 
