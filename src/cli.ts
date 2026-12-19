@@ -143,6 +143,7 @@ import { runWakeCommand } from "./wake-cli.ts";
 import { runPreviewCommand } from "./preview.ts";
 import { runTeleportCommand } from "./teleport-cli.ts";
 import { runForkCommand } from "./fork-cli.ts";
+import { runRewindCommand } from "./rewind-cli.ts";
 import { runWasteCommand } from "./waste.ts";
 import {
   ensureWatcher,
@@ -176,7 +177,7 @@ export const HELP_LINES: readonly string[] = [
   "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, colors,",
   "  consolidate, decide, decommission, dev, doctor, events, exec, fighter, fleet, fork, gate, git, guard, hc, hold,",
   "  hp, hq, icon, import, install, land, lesson, lint, loop, mailbox, memory, migrate, orchestrator, owner, plan,",
-  "  permission, pr, preview, recall, reject, remember, reposync, resume, route, run, sandbox, say, screen, search, secret, sector, services,",
+  "  permission, pr, preview, recall, reject, remember, reposync, resume, rewind, route, run, sandbox, say, screen, search, secret, sector, services,",
   "  signin, source, spend, stats, supervisor, sync, teleport, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch, workflow",
 ];
 
@@ -769,6 +770,8 @@ export function main(
     return runTeleportCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "fork")
     return runForkCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "rewind")
+    return runRewindCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "loop")
     return runLoopCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "workflow")

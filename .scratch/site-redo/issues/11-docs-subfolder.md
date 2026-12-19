@@ -1,4 +1,4 @@
-# 10: Move the docs site into the /docs/ subfolder with a Docs link in the main menu and redirects from old addresses
+# 11: Move the docs site into the /docs/ subfolder with a Docs link in the main menu and redirects from old addresses
 
 **Epic:** Site redo: a marketing home page in Hyperreal 3D and Terminal. **Feature:** The existing pages and acceptance. **Sprint:** Existing pages and acceptance.
 
@@ -15,6 +15,7 @@
 - [ ] Every page that moved is reachable at its old address through a redirect
 - [ ] The installers are still served at /install.sh, /install.ps1 and /install.cmd
 - [ ] The main menu's Docs link opens /docs/, and the docs navigation links back to the home page
+- [ ] The docs and manuals stay in LCARS (owner, D11), and the manuals' search and Mac/PC filter work at their new address
 - [ ] The built-site link check passes
 - [ ] `bun run check` passes
 
@@ -24,6 +25,7 @@
 2. Open .fleet/pages/site/index.html, click Docs in the main menu, and land on the Docs Library
 3. Open an old address from the live site's menu (for example the glossary's) in the built site and see it redirect
 4. Open .fleet/pages/site/install.sh and see the installer
+5. In the built manuals under /docs/, search for 'commission' and switch the Mac and PC filter
 
 ## Work items
 
