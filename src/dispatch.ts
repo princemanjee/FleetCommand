@@ -27,8 +27,10 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
   closeAgent,
+  harnessLimits,
   type Launched,
   launchAgent,
+  probeProgram,
   type SessionFind,
   type ShipClass,
 } from "./adapters.ts";
@@ -40,11 +42,7 @@ import {
   getBerth,
   returnBerthWithRetry,
 } from "./berth.ts";
-import {
-  checkDiskGuard,
-  DISK_BLOCKED_KEY,
-  type DiskSpaceReader,
-} from "./disk-guard.ts";
+import { installCommitHook, taskSaysNoTrailers } from "./berth-commit-hook.ts";
 import {
   type BerthBoundary,
   type BoundaryInput,
@@ -52,13 +50,7 @@ import {
   readSandboxSetting,
   sandboxUnavailable,
 } from "./berth-sandbox.ts";
-import { installCommitHook, taskSaysNoTrailers } from "./berth-commit-hook.ts";
 import type { LinuxReadiness } from "./berth-sandbox-linux.ts";
-import {
-  COMMANDER_ENV,
-  installGuard,
-  readGuardSetting,
-} from "./command-guard-hook.ts";
 import type {
   WindowsLaunchDeps,
   WindowsReadiness,
@@ -66,13 +58,28 @@ import type {
 import { readBridgeLog } from "./bridge-log.ts";
 import { type BriefKind, renderBrief, requireBriefTask } from "./brief.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
+import {
+  COMMANDER_ENV,
+  installGuard,
+  readGuardSetting,
+} from "./command-guard-hook.ts";
 import { SILO_DIR } from "./commission.ts";
+import {
+  checkDiskGuard,
+  DISK_BLOCKED_KEY,
+  type DiskSpaceReader,
+} from "./disk-guard.ts";
 import {
   FLEET_HOME_ENV,
   getFleetHome,
   repoName,
   thisSector,
 } from "./fleet-home.ts";
+import {
+  type HarnessLimits,
+  type LimitsLaunch,
+  mergeOpencodeConfig,
+} from "./harness-limits.ts";
 import type { HcClient } from "./herdr/client.ts";
 import {
   asRecorded,
@@ -101,13 +108,6 @@ import {
   SESSION_EVENT,
   waitForSession,
 } from "./native-session.ts";
-import {
-  collectTaskSkills,
-  copySkillsToBerth,
-  formatMissingSkills,
-  type ResolvedSkill,
-  resolveSkillsFromLibrary,
-} from "./skills.ts";
 import { fsIsFile, joinPath, type Platform, resolveProgram } from "./paths.ts";
 import {
   findItem,
@@ -119,8 +119,6 @@ import {
   requirePlan,
   setItem,
 } from "./plan-store.ts";
-import { REPORT_KIND } from "./report.ts";
-
 import { providerRouteProblem } from "./provider-routes.ts";
 import {
   makeRunner,
@@ -129,12 +127,20 @@ import {
   reaStartProblems,
   reaStatus,
 } from "./rea.ts";
+import { REPORT_KIND } from "./report.ts";
 import type { SecretOptions } from "./secret-store.ts";
 import {
   defaultSitrepFetch,
   recordSitrep,
   type SitrepFetch,
 } from "./sitrep.ts";
+import {
+  collectTaskSkills,
+  copySkillsToBerth,
+  formatMissingSkills,
+  type ResolvedSkill,
+  resolveSkillsFromLibrary,
+} from "./skills.ts";
 
 export const DISPATCH_EVENT = "ship.dispatch";
 export const DISPATCH_FAILED_EVENT = "ship.dispatch_failed";
@@ -226,6 +232,18 @@ export interface DispatchInput {
    * landing queue's catch-up worker (task P2.SS1.SH1.T57) gets one fixed line.
    */
   brief?: string;
+  /**
+   * A template's effort, tool allow list and MCP servers for this launch (task P23.SS1.SH1.T3).
+   * What the harness cannot take is said in `Dispatched.limits.notSupported`, never a failure.
+   */
+  limits?: HarnessLimits & { template?: string };
+}
+
+/** What the launch got for a template's limits, and what its program could not take. */
+export interface DispatchedLimits {
+  template?: string;
+  applied: string[];
+  notSupported: string[];
 }
 
 /** The model a REA task's worker runs on when none is chosen (REA ticket 04). */
@@ -329,6 +347,8 @@ export interface Dispatched {
   skills?: string[];
   /** Folder inside the Berth where the skills were copied (present when any were copied). */
   skillsDir?: string;
+  /** The template's effort, tools and MCP servers: what was set and what is not supported. */
+  limits?: DispatchedLimits;
 }
 
 /** The Ship of a Task: its nearest ancestor of level `sprint`, or null. */
@@ -796,8 +816,45 @@ export async function dispatchTask(
     }
   }
 
+  // The template's effort, tools and MCP servers (task P23.SS1.SH1.T3): arguments, files and
+  // settings for this launch only; what the program cannot take is said, never a failure.
+  let limits: LimitsLaunch | undefined;
+  if (input.limits !== undefined) {
+    try {
+      limits = harnessLimits(input.shipClass, input.limits, {
+        ...(model === undefined ? {} : { model }),
+        berth: berth.path,
+        platform,
+        ...(deps.home === undefined ? {} : { home: deps.home }),
+        probe: deps.probe ?? probeProgram,
+        given: reaArgs.length > 0 ? ["rea"] : [],
+      });
+      for (const f of limits.files) {
+        mkdirSync(dirname(f.path), { recursive: true });
+        writeFileSync(f.path, f.content);
+      }
+    } catch (e) {
+      return fail("limits", e);
+    }
+  }
+  const limitsArgs = limits?.extraArgs ?? [];
+  /** The launch environment with the limits' OpenCode settings merged into the route's. */
+  const withLimitsEnv = (
+    env: Record<string, string>,
+  ): Record<string, string> => {
+    const extra = { ...env, ...limits?.env };
+    if (limits?.opencodeConfig !== undefined)
+      extra.OPENCODE_CONFIG_CONTENT = mergeOpencodeConfig(
+        extra.OPENCODE_CONFIG_CONTENT,
+        limits.opencodeConfig,
+      );
+    return extra;
+  };
+
   // The model the run uses, for the item's detail (task P10.SS1.SH1.T84).
-  let runModel = model;
+  // agy keeps the effort in the model's name (`Gemini Hydrogen (Low)`).
+  const askModel = limits?.model ?? model;
+  let runModel = askModel;
   try {
     const routed =
       deps.routing === undefined || local !== undefined
@@ -808,9 +865,9 @@ export async function dispatchTask(
             ship,
             task: item.id,
             berth: berth.path,
-            ...(model === undefined ? {} : { model }),
+            ...(askModel === undefined ? {} : { model: askModel }),
           });
-    runModel = routed?.model ?? model;
+    runModel = routed?.model ?? askModel;
     // Files the route needs in the Berth (Pi's provider file); none holds a key.
     for (const f of routed?.files ?? []) {
       mkdirSync(dirname(f.path), { recursive: true });
@@ -837,14 +894,15 @@ export async function dispatchTask(
         name,
         ...(sandbox === undefined ? {} : { sandbox }),
         // A route may name the model in its own way (OpenCode's `starfleet/omlx/<model>`).
-        ...((routed?.model ?? model) === undefined
+        ...((routed?.model ?? askModel) === undefined
           ? {}
-          : { model: routed?.model ?? model }),
+          : { model: routed?.model ?? askModel }),
         message,
         ...(routed === undefined &&
         localModel === undefined &&
         reaArgs.length === 0 &&
-        sessionArgs.length === 0
+        sessionArgs.length === 0 &&
+        limitsArgs.length === 0
           ? {}
           : {
               extraArgs: [
@@ -852,26 +910,27 @@ export async function dispatchTask(
                 ...(routed?.extraArgs ?? []),
                 ...(localModel?.extraArgs ?? []),
                 ...reaArgs,
+                ...limitsArgs,
               ],
             }),
         // The Commander's own fleetctl reports into this fleet home, whatever copy of fleetctl
         // its PATH finds (task P8.SS1.SH1.T43: an older one would pick the old place on C:).
-        env: {
+        env: withLimitsEnv({
           [FLEET_HOME_ENV]: getFleetHome(),
           [COMMANDER_ENV]: item.id,
           ...routed?.env,
           ...localModel?.env,
-        },
+        }),
         // A local route's model, program, settings, key and labels go over the above.
         ...local?.options,
         ...(local?.options.env === undefined
           ? {}
           : {
-              env: {
+              env: withLimitsEnv({
                 [FLEET_HOME_ENV]: getFleetHome(),
                 [COMMANDER_ENV]: item.id,
                 ...local.options.env,
-              },
+              }),
             }),
         ...(local === undefined
           ? {}
@@ -880,6 +939,7 @@ export async function dispatchTask(
                 ...sessionArgs,
                 ...(local.options.extraArgs ?? []),
                 ...reaArgs,
+                ...limitsArgs,
               ],
             }),
         labels: {
@@ -1077,6 +1137,17 @@ export async function dispatchTask(
       : {
           skills: resolvedSkills.map((s) => s.name),
           skillsDir: copiedSkillsDir,
+        }),
+    ...(limits === undefined
+      ? {}
+      : {
+          limits: {
+            ...(input.limits?.template === undefined
+              ? {}
+              : { template: input.limits.template }),
+            applied: limits.applied,
+            notSupported: limits.notSupported,
+          },
         }),
   };
 }

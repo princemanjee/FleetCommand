@@ -3,9 +3,14 @@
 // and never starts one. Standard library only.
 
 import { AdapterError, findShipClass } from "./adapters.ts";
+import {
+  type AgentTemplate,
+  loadTemplates,
+  toAgentTemplate,
+} from "./agent-templates.ts";
 import { BRIEF_KINDS, type BriefKind } from "./brief.ts";
 import { CharterError, loadCharter } from "./charter.ts";
-import type { DispatchDeps } from "./dispatch.ts";
+import type { DispatchDeps, DispatchedLimits } from "./dispatch.ts";
 import {
   DispatchError,
   dispatchTask,
@@ -29,7 +34,7 @@ import {
   providerRouteProblem,
 } from "./provider-routes.ts";
 
-export const DISPATCH_USAGE = `Usage: fleetctl dispatch <task> [--kind build|scout] [--class C] [--model M] [--repo DIR | --root DIR] [--ready-timeout SECONDS] [--no-window] [--json]
+export const DISPATCH_USAGE = `Usage: fleetctl dispatch <task> [--kind build|scout] [--agent TEMPLATE] [--class C] [--model M] [--repo DIR | --root DIR] [--ready-timeout SECONDS] [--no-window] [--json]
        fleetctl dispatch <task> --local [--local-model M] [--local-server URL] [--local-key SECRET] [--local-on SECTOR] [--local-program PATH]`;
 
 export interface DispatchCommandOptions {
@@ -73,6 +78,7 @@ async function pullHome(
 
 const VALUE_FLAGS = new Set([
   "kind",
+  "agent",
   "class",
   "model",
   "repo",
@@ -85,6 +91,44 @@ const VALUE_FLAGS = new Set([
   "local-program",
 ]);
 const SWITCHES = new Set(["json", "no-window", "local"]);
+
+/** The template named by `--agent`, from the repo's templates over the built-in ones. */
+function loadDispatchTemplate(
+  slug: string | undefined,
+  repoArg: string,
+  home: string | undefined,
+): AgentTemplate | undefined {
+  if (slug === undefined) return undefined;
+  const repoRoot = findRepoRoot(repoArg, { home });
+  const all = loadTemplates({
+    repoRoot,
+    ...(home === undefined ? {} : { home }),
+  });
+  const found = all.find((t) => t.slug === slug);
+  if (found === undefined)
+    throw new DispatchError(
+      "unknown_template",
+      `no agent template "${slug}"; known: ${all.map((t) => t.slug).join(", ")} (fleetctl agent template list)`,
+    );
+  try {
+    return toAgentTemplate(found);
+  } catch (e) {
+    throw new DispatchError(
+      "bad_template",
+      `${e instanceof Error ? e.message : String(e)}; run fleetctl agent template check ${slug}`,
+    );
+  }
+}
+
+/** The lines the dispatch result prints for a template's effort, tools and MCP servers. */
+export function limitsLines(l: DispatchedLimits | undefined): string[] {
+  if (l === undefined) return [];
+  const who = l.template === undefined ? "limits" : `template ${l.template}`;
+  return [
+    ...l.applied.map((a) => `${who}: ${a}`),
+    ...l.notSupported.map((n) => `${who}: not supported: ${n}`),
+  ];
+}
 
 function failure(e: unknown): { kind: string; message: string } {
   if (e instanceof DispatchError) return { kind: e.kind, message: e.message };
@@ -159,9 +203,12 @@ export async function runDispatchCommand(
         "usage",
         `--ready-timeout: expected whole seconds, got "${readySeconds}"`,
       );
+    // An agent template (task P23.SS1.SH1.T3): its class and model unless named here, and its
+    // effort, tool allow list and MCP servers on this launch.
+    const template = loadDispatchTemplate(str("agent"), repoArg, o.home);
     // The owner's provider routes (P8.SS1.SH1.T57): a local (oMLX) route runs only through
     // OpenCode, so a class that breaks that is refused before anything else is read or made.
-    const named = str("class");
+    const named = str("class") ?? template?.class;
     const wantsLocal = [...flags.keys()].some(
       (k) => k === "local" || k.startsWith("local-"),
     );
@@ -198,8 +245,23 @@ export async function runDispatchCommand(
         kind,
         shipClass,
         // On a local route the model is the route's, picked by --local-model.
-        model: localRoute === null ? str("model") : undefined,
+        model:
+          localRoute === null
+            ? (str("model") ??
+              (str("class") === undefined ? template?.model : undefined))
+            : undefined,
         ...(localRoute === null ? {} : { localRoute }),
+        ...(template === undefined
+          ? {}
+          : {
+              limits: {
+                template: template.slug,
+                effort: template.effort,
+                tools: template.tools.allow,
+                mcp: template.tools.mcp,
+                readOnly: template.tools.read_only,
+              },
+            }),
         ...(readySeconds === undefined
           ? {}
           : { readyTimeoutMs: Number(readySeconds) * 1000 }),
@@ -219,10 +281,12 @@ export async function runDispatchCommand(
     );
     for (const w of r.warnings) o.err(`fleetctl dispatch: ${w}`);
     if (json) o.out(JSON.stringify(r, null, 2));
-    else
+    else {
       o.out(
         `dispatched ${r.task} as ${r.address} (${r.class}${localRoute === null ? "" : ` on the local model ${localRoute.model}`}) in ${r.berth.path}; space ${r.space}, tab ${r.tab}`,
       );
+      for (const line of limitsLines(r.limits)) o.out(line);
+    }
     return 0;
   } catch (e) {
     return report(e);
