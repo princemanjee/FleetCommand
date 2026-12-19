@@ -286,8 +286,18 @@ export async function resumeAfterMigration(
   return prev.held;
 }
 
+/** The health probe must keep failing this long before the service is declared unreachable (T151). */
+export const ROUTE_GRACE_MS = 120_000;
+
 export async function routeCheckPass(
-  o: RouteCommandOptions & { fleetHome?: string; deliver?: boolean },
+  o: RouteCommandOptions & {
+    fleetHome?: string;
+    deliver?: boolean;
+    /** How long probes must fail in a row before an outage is declared; default 2 minutes. */
+    graceMs?: number;
+    /** Clock for tests. */
+    clock?: () => Date;
+  },
 ): Promise<RouteCheckResult> {
   const env = { ...(o.env ?? process.env) } as Record<
     string,
@@ -311,11 +321,19 @@ export async function routeCheckPass(
   });
   if (!named) return quiet(null);
   const p = await probeRoute({}, oo);
-  const now = new Date().toISOString();
+  const clockNow = (o.clock ?? (() => new Date()))();
+  const now = clockNow.toISOString();
   const ledgerOpts = { home: o.home };
 
   if (p.health.reachable) {
-    if (prev?.state !== "unreachable") return quiet(p.sector_state);
+    if (prev?.state !== "unreachable") {
+      // A failure run that ended inside the grace window: forget it, no hold, no wake.
+      if (prev?.failing_since !== undefined) {
+        const { failing_since: _gone, ...rest } = prev;
+        writeRouteWatch(fleetHome, rest);
+      }
+      return quiet(p.sector_state);
+    }
     await resumeHeld(prev, fleetHome, o.home, {
       connect: o.connect,
       connectOptions: o.connectOptions,
@@ -323,6 +341,31 @@ export async function routeCheckPass(
     });
     markRouteOk(fleetHome, p.health.detail);
     return { ...quiet(p.sector_state), changed: "resumed" };
+  }
+
+  // A single missed probe is not an outage: only a failure that has lasted the grace window
+  // across consecutive checks is declared (T151).
+  if (prev?.state !== "unreachable") {
+    const envGrace = Number(env.FLEET_ROUTE_GRACE_MS);
+    const grace =
+      o.graceMs ??
+      (env.FLEET_ROUTE_GRACE_MS !== undefined && Number.isFinite(envGrace)
+        ? envGrace
+        : ROUTE_GRACE_MS);
+    const failingSince = prev?.failing_since ?? now;
+    if (clockNow.getTime() - Date.parse(failingSince) < grace) {
+      if (prev?.failing_since === undefined)
+        writeRouteWatch(fleetHome, {
+          schema_version: 1,
+          state: "ok",
+          since: prev?.since ?? now,
+          cause: null,
+          detail: prev?.detail ?? p.health.detail,
+          held: [],
+          failing_since: failingSince,
+        });
+      return quiet(p.sector_state);
+    }
   }
 
   // Unreachable: hold every launched Ship that is not done and is not held yet.
