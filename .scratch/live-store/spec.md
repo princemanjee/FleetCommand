@@ -1,6 +1,6 @@
 # Live store: FleetView's pages read live values from one place
 
-Status: needs-decision. D1 to D4 answered by the owner on 19 Dec (his words below); D5 to D7 and round 2 (D8 to D10) held on the Decisions page. Where a question is still open, this spec follows its recommended option.
+Status: needs-decision. D1 to D7 answered by the owner on 19 Dec (his words below); round 2 (D8 to D10) held on the Decisions page. Where a question is still open, this spec follows its recommended option.
 
 Plan Task: P10.SS1.SH1.T166. This Task only plans: measure, grill, spec and tickets. Nothing is built in it beyond `scripts/measure-screens.ts`.
 Owner's order, 19 Dec 12:15: "we need ot cdreate3 a datrabase or a messaging service/server that acfcepts values and stores values that dashboards and screens need ot look up and display information, awhat ever process is beingf used now sucks and details are not being displayed when needed and its slowing thigns down and everytim i click a screen it has ot make requests across all machines and is slowing things down as it has to parse dataa, if it iwqas in a messaging servewr or a central database repository the information could be real time and easily managed and displayedf cutrting down on rendering times in these windows when a screen change occurs."
@@ -73,9 +73,9 @@ Round 1 asked on 19 Dec, round 2 the same day after D3 and D4 were answered. The
 | D2 | live-store-record | Record or copy | "A copy: the ledgers and plan.json stay the record" |
 | D3 | live-store-window | How a page gets the values | "The window connects to the store itself over WebSocket" |
 | D4 | live-store-down | Pages while the store is down | "Draw the last values only, marked 'as of <time>', until the store is back" |
-| D5 | live-store-feed | How the ledgers feed it | (open) The watcher sends each new record within a second and replays after an outage |
-| D6 | live-store-where | Where it runs | (open) The Mac, Docker, one copy, restarted by Docker |
-| D7 | live-store-order | Which pages first | (open) Decisions and the Dashboard, then the rest page by page |
+| D5 | live-store-feed | How the ledgers feed it | "The watcher on each machine sends each new ledger record and plan change within a second, and replays from where it stopped after an outage" |
+| D6 | live-store-where | Where it runs | "On the Mac in Docker, one copy restarted by Docker; the PC and ROG reach it over the network they already use" |
+| D7 | live-store-order | Which pages first | "Decisions and Dashboard first, then the rest page by page" |
 | D8 | live-store-own-change | While down, does the window show its own change | (open) Yes, its own change at once; nothing else until the store is back |
 | D9 | live-store-reach | How the PC's and ROG's windows reach the store | (open) A WebSocket port on the Mac, TLS with the fleet's own CA, home network and Tailscale only, a password per machine |
 | D10 | live-store-opening | What a page shows before the store answers | (open) The last values saved on disk, marked "as of", replaced when the store answers |

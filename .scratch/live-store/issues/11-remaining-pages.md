@@ -10,7 +10,7 @@
 
 **Blocked by:** 10 (Tasks, Map and Spacedocks draw from the live connection)
 
-**Status:** needs-info (D1-D4 answered; waits on the owner's answers to D5-D10 of P10.SS1.SH1.T166)
+**Status:** needs-info (D1-D7 answered; waits on the owner's answers to D8-D10 of P10.SS1.SH1.T166)
 
 **Spec:** .scratch/live-store/spec.md
 
