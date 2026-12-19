@@ -81,9 +81,16 @@ export function rewriteMdLinks(
         if (SCHEME.test(value) && !value.startsWith("/")) return whole;
         if (value.startsWith("//")) return whole;
         const cut = value.search(/[?#]/);
-        const path = cut < 0 ? value : value.slice(0, cut);
+        const raw = cut < 0 ? value : value.slice(0, cut);
         const tail = cut < 0 ? "" : value.slice(cut);
-        if (!/\.md$/i.test(path)) return whole;
+        if (!/\.md$/i.test(raw)) return whole;
+        // The file is named plainly (spaces, not %20); what is written back is encoded again.
+        let path = raw;
+        try {
+          path = decodeURIComponent(raw);
+        } catch {
+          // a stray %: look it up as written
+        }
         // Where the source is, relative to the site's root.
         let src: string;
         if (path.startsWith("/")) {
@@ -99,11 +106,11 @@ export function rewriteMdLinks(
         let href: string;
         if (target === undefined) {
           result.github++;
-          href = `https://github.com/${opts.repo}/blob/${branch}/${src}${tail}`;
+          href = `https://github.com/${opts.repo}/blob/${branch}/${encodeURI(src)}${tail}`;
         } else {
           result.pages++;
           if (path.startsWith("/"))
-            href = `${base}${target.startsWith("/") ? "" : "/"}${target}${tail}`;
+            href = `${base}${target.startsWith("/") ? "" : "/"}${encodeURI(target)}${tail}`;
           else {
             const isDir = target.endsWith("/");
             let rel = posix.relative(
@@ -111,7 +118,7 @@ export function rewriteMdLinks(
               isDir ? target.slice(0, -1) : target,
             );
             if (isDir) rel = rel === "" ? "./" : `${rel}/`;
-            href = `${rel}${tail}`;
+            href = `${encodeURI(rel)}${tail}`;
           }
         }
         return `${head}${quote}${href}${quote}`;
