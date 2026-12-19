@@ -127,6 +127,29 @@ export function localModelProvider(model: string | undefined): string | null {
 }
 
 /**
+ * The local model an OpenCode dispatch that names none runs on (task P10.SS1.SH1.T168): the
+ * Director's `fallback_model` when its fallback class is OpenCode, else the first local entry
+ * (`omniroute/<model>`) of the commander's `[routes]`; null when the charter names none. Never
+ * OpenCode's own free cloud model, which ran out at "Free usage limit reached".
+ */
+export function opencodeCharterModel(charter: {
+  director?: { fallback?: { class: string; model: string } };
+  routes: Partial<Record<string, string>>;
+}): string | null {
+  const fb = charter.director?.fallback;
+  if (fb !== undefined && fb.class === "opencode") return fb.model.trim();
+  for (const entry of (charter.routes.commander ?? "").split(",")) {
+    const m = entry.trim();
+    if (localModelProvider(m) !== null) return m;
+  }
+  return null;
+}
+
+/** Why an OpenCode dispatch with no model and no local model in the charter is refused. */
+export const OPENCODE_NO_MODEL =
+  "an OpenCode worker needs a local model and none was named: give --model omniroute/<model>, or set the charter's [director] fallback = \"opencode\" with fallback_model, or a [routes] commander entry omniroute/<model>; OpenCode's own free cloud model is never used";
+
+/**
  * How OpenCode is started on a local model of the owner's own settings (`omniroute/<model>`):
  * as the local agent, with the provider's key read from the secret store into the environment
  * variable those settings read. Throws a LocalRouteError naming the secret when it is missing.
