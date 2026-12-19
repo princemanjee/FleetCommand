@@ -298,7 +298,7 @@ export function heredocRefusalMessage(
   task?: string,
 ): string {
   return [
-    `Edit guard: refused. ${v.reason}.`,
+    `Edit guard: refused. ${v.reason.charAt(0).toUpperCase()}${v.reason.slice(1)}.`,
     "The owner's rule: use the edit tool or a patch file for scripted edits, never a shell heredoc or here-string.",
     "Make this change with your edit tool (Edit or Write in Claude Code, apply_patch in Codex), or write a patch file with that tool and apply it with git apply.",
     "Do not retry the same write another way through the shell.",
