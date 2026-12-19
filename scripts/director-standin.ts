@@ -22,6 +22,7 @@ import {
   type DirectorRuntime,
   type LoginResult,
   type PassResult,
+  type RemoteDock,
   runDirectorPass,
   type StartRequest,
 } from "../src/director.ts";
@@ -77,6 +78,8 @@ export interface StandinFleet {
   repo: string;
   terminals: Terminal[];
   machines: MachineView[];
+  /** What each other machine registered, by core name (its `spacedock ls`). */
+  registered: Record<string, RemoteDock[]>;
   /** machine -> class -> signed in? A class not listed has no real check result yet... set by the test. */
   logins: Record<string, Record<string, boolean>>;
   freeGb: number;
@@ -174,6 +177,24 @@ export async function makeStandinFleet(
     repo,
     terminals,
     machines,
+    registered: {
+      // Each machine registered the project at its own folder; never `~/<name>`.
+      rog: [
+        {
+          name: STANDIN_SPACEDOCK,
+          path: `C:\\Code\\GitHub\\${STANDIN_SPACEDOCK}`,
+          exists: true,
+        },
+      ],
+      pc: [
+        {
+          name: STANDIN_SPACEDOCK,
+          path: `W:\\Code\\GitHub\\${STANDIN_SPACEDOCK}`,
+          exists: true,
+        },
+      ],
+      mac: [{ name: STANDIN_SPACEDOCK, path: repo, exists: true }],
+    },
     logins: o.logins ?? { mac: all(true), rog: all(true), pc: all(true) },
     freeGb: o.freeGb ?? 8,
     runtime: createDirectorRuntime(),
@@ -210,7 +231,18 @@ export async function makeStandinFleet(
     freeGbOn: async () => fleet.freeGb,
     checkHere: async () => checks("mac"),
     checkOn: async (core) => checks(core),
+    // What each other machine registered (its own `spacedock ls`): the ROG is a Windows machine.
+    docksOn: async (core) =>
+      fleet.registered[core] ?? {
+        error: "did not answer `fleetctl spacedock ls`",
+      },
     startTask: async (req) => {
+      // A real dispatch there refuses a folder that machine does not have (`not a folder`).
+      if (
+        req.core !== undefined &&
+        !(fleet.registered[req.core] ?? []).some((d) => d.path === req.root)
+      )
+        return { ok: false, error: `not a folder: ${req.root}` };
       fleet.starts.push(req);
       addr += 1;
       const local = req.start.slot === "local";
