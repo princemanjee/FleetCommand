@@ -1,0 +1,174 @@
+{
+  "spec": ".scratch/agent-templates/spec.md",
+  "epic": {
+    "title": "Agents built the section-13 way, from an agent template library",
+    "desc": "Every dispatched agent and Fighter gets the six fields of rule pack section 13 (rank and role, provider and model, effort, skills, a tool allow list with MCP off unless named, and what done means), from a template in agents/templates/. Planned in P10.SS1.SH1.T158."
+  },
+  "feature": {
+    "title": "Agent templates",
+    "desc": "The template format and checks, the starter library, the harness flags, dispatch and Fighters from templates, and the generated Agents manual."
+  },
+  "sprint": { "title": "Agent templates" },
+  "priority": "urgent",
+  "tasks": [
+    {
+      "key": "T1",
+      "slug": "template-format-and-check",
+      "title": "Agent templates: the format, the loader and fleetctl agent template list|show|check",
+      "after": [],
+      "harness": "claude-code, sonnet",
+      "what": "Add the agent template format of spec section 4 (agents/templates/<slug>.toml, required fields, per-repo overrides in <repo>/.fleet/agents/), a loader that reads the built-in copy (embedded into fleetctl by a rerunnable generate script, like the insignia) and the repo's own, and fleetctl agent template list|show|check [slug]. The check refuses everything listed in spec section 6 for templates. Allow plugin skill names (plugin:skill) and resolve them at any depth under the plugin's skills folder in the plugin cache and the synced plugin folder. fleetctl lint skills also checks templates.",
+      "accept": [
+        "fleetctl agent template check on a template missing effort prints which field is missing and exits non-zero",
+        "a template naming a skill that does not exist is refused, with the skill and template named",
+        "a plugin skill such as mattpocock-skills:tdd resolves on the PC",
+        "a read_only template with Edit on its tool list is refused",
+        "a repo template with the same slug as a built-in one wins, and list says which copy is used",
+        "unit tests for every refusal"
+      ],
+      "try": [
+        "Run fleetctl agent template list: it prints each template's slug, rank, harness, model and effort.",
+        "Copy a template into <repo>/.fleet/agents/ and delete its effort line; run fleetctl agent template check <slug>: it names the missing field and fails.",
+        "Change a skill to does-not-exist and check again: it names the skill and fails."
+      ]
+    },
+    {
+      "key": "T2",
+      "slug": "starter-library",
+      "title": "Agent templates: write the starter library of 15 templates",
+      "after": ["T1"],
+      "harness": "antigravity, Gemini Neon",
+      "what": "Write the 15 starter templates of spec section 4 (builder, database, front-end, back-end, iam, security-review, docker-compose, release-devops, researcher, marketing, docs-writer, captain, test-runner, code-search, data-entry) as agents/templates/<slug>.toml, with the rank, harness, model, effort, skills, tools, MCP servers, machines and done steps in the spec's table, and two to four craft lines each for the brief. Every skill named must exist on the PC and the Mac; where one is missing on a machine, say so in the ticket and pick one that exists on both.",
+      "accept": [
+        "15 files in agents/templates/",
+        "fleetctl agent template check passes for all 15 on the PC and on the Mac",
+        "docker-compose and data-entry are Mac only"
+      ],
+      "try": [
+        "Run fleetctl agent template list: 15 templates.",
+        "Run fleetctl agent template show database: the six fields match the spec's table.",
+        "Run fleetctl agent template check on the PC and on the Mac: no problems."
+      ]
+    },
+    {
+      "key": "T3",
+      "slug": "harness-effort-tools-mcp",
+      "title": "Agent templates: effort, tool allow list and MCP off for each harness",
+      "after": ["T1"],
+      "harness": "claude-code, opus",
+      "what": "Give each Ship Class in src/adapters.ts the launch arguments for effort, a tool allow list and MCP off unless named (spec section 3 table). claude-code and perplexity: --effort, --tools and --allowedTools, --strict-mcp-config with --mcp-config per named server. antigravity: --effort; find out from agy 1.6 whether --settings can hold a tool allow list and an MCP list for the session only. codex: confirm the model_reasoning_effort key, --sandbox read-only for read-only templates, and a per-launch override that turns the user's MCP servers off. opencode: --variant, and an agent with tool switches and no MCP in the launch settings the route already writes. gemini and pi: report not supported in the dispatch result. Prove each harness on a real launch in a scratch berth, off the real fleet home: the agent's own tool list shows only the allowed tools and no MCP servers it was not given.",
+      "accept": [
+        "a launch-argument unit test per Ship Class for effort, tools and MCP",
+        "a live proof per harness that runs on the PC (claude-code, antigravity, codex, opencode) and pi on the Mac, kept in .scratch/agent-templates/proof-03.md with the command and what the agent listed",
+        "for every flag the program does not have, the dispatch result says not supported instead of failing"
+      ],
+      "try": [
+        "Dispatch a scratch Task with a template whose tools are Read, Grep and Glob and whose effort is low on claude-code: ask the agent which tools and MCP servers it has; it lists only Read, Grep and Glob and no MCP servers.",
+        "Do the same on antigravity and codex and compare with proof-03.md."
+      ]
+    },
+    {
+      "key": "T4",
+      "slug": "skills-and-settings-isolation",
+      "title": "Agent templates: a worker loads only its template's skills and the settings it needs",
+      "after": ["T3"],
+      "harness": "claude-code, opus",
+      "what": "Carry out the owner's answer to decision D-AT1 (spec section 7). If strict: claude-code and perplexity workers launch with --setting-sources project, only the template's skills in the berth, and the user settings a worker relies on passed back with --settings (no Claude co-author line, the hooks the owner keeps on every session); the same for the other harnesses as far as each allows. If light: keep user settings and plugins, only add the template's skills. Either way, prove that a worker still writes commits with no co-author line.",
+      "accept": [
+        "a strict worker's skill list holds only its template's skills (proof in .scratch/agent-templates/proof-04.md)",
+        "a commit made by such a worker has no co-author line",
+        "the hooks the owner keeps on every session still run in the worker"
+      ],
+      "try": [
+        "Dispatch a scratch Task with the code-search template and ask the agent to list its skills: only the template's (none) are listed.",
+        "Dispatch one with the builder template, let it commit, and read the commit: no co-author line."
+      ]
+    },
+    {
+      "key": "T5",
+      "slug": "dispatch-from-template",
+      "title": "Agent templates: dispatch --agent, the Task agent field, the brief block and the refusals",
+      "after": ["T1", "T3"],
+      "harness": "claude-code, sonnet",
+      "what": "Add fleetctl dispatch <task> --agent <slug>, the Task field agent (fleetctl plan add|set --agent), and a card's template (fleetctl agent card <name> --template <slug>), in that order of precedence after --agent. Dispatch takes class, model, effort, skills, tools and MCP from the template; --class and --model override one run only within what the template allows. The brief gets a How you are built block with the six fields. Dispatch refuses everything in spec section 6 (unknown or failing template, wrong rank, read_only on a harness that cannot enforce it, wrong machine, no try-it steps), before anything is created, saying what to run. With no template it uses builder and warns until the backfill in the next ticket is done. The run's detail records the template.",
+      "accept": [
+        "unit tests for each refusal and for the precedence order",
+        "the brief of a dispatched Commander shows the six fields",
+        "fleetctl plan show <task> shows the agent field; the run's detail shows the template used"
+      ],
+      "try": [
+        "Run fleetctl dispatch <scratch task> --agent database: the brief's How you are built block shows Sonnet, medium, the database skills and tools.",
+        "Run fleetctl dispatch <scratch task> --agent test-runner: refused, because test-runner is a Fighter template.",
+        "Remove the Try it line from a scratch Task and dispatch it: refused, naming the missing steps."
+      ]
+    },
+    {
+      "key": "T6",
+      "slug": "fighters-from-templates",
+      "title": "Agent templates: a Commander starts Fighters from Lieutenant templates",
+      "after": ["T5"],
+      "harness": "claude-code, sonnet",
+      "what": "Add fleetctl fighter launch --target <id> --agent <slug>. Only Lieutenant templates are accepted; the Fighter gets the template's harness, model, effort, skills, tools and MCP through the same launch arguments as dispatch. The Commander's brief lists the Fighter templates it may use (test-runner, code-search, data-entry and any repo ones) with one line each. The Fighter's terminal labels record the template.",
+      "accept": [
+        "a Commander template given to fighter launch is refused",
+        "a test-runner Fighter launches on Haiku at low effort with only its allowed tools (live proof)",
+        "the Commander brief lists the Fighter templates"
+      ],
+      "try": [
+        "From a scratch Commander, run fleetctl fighter launch --target <id> --agent test-runner: the Fighter starts on Haiku, low effort, and can run only the test commands.",
+        "Run it with --agent database: refused, naming the rank."
+      ]
+    },
+    {
+      "key": "T7",
+      "slug": "first-mate-picks-template",
+      "title": "Agent templates: the First Mate picks a template for every Task, with a backfill",
+      "after": ["T2", "T5"],
+      "harness": "claude-code, sonnet",
+      "what": "fleetctl plan add suggests a template from the Task's title, description and skills (a word match against each template's role and skills; builder when nothing matches) and records it, and the First Mate confirms or changes it with plan set --agent. A one-time fleetctl plan backfill-agents [--dry-run] sets agent on every open Task of every plan, printing each choice. Add the rule to the supervisor contract (docs/supervisor-contract.md, then bun run generate:contract). Once the backfill has run, dispatch refuses a Task with no template instead of using builder.",
+      "accept": [
+        "plan add without --agent records a suggested template and prints it",
+        "backfill-agents --dry-run lists a template for every open Task and changes nothing",
+        "the supervisor contract states the rule and fleetctl lint agents passes"
+      ],
+      "try": [
+        "Run fleetctl plan add --level task --title \"Add a Postgres index for the lobby query\" --parent <sprint>: it prints agent database.",
+        "Run fleetctl plan backfill-agents --dry-run: every open Task gets one template."
+      ]
+    },
+    {
+      "key": "T8",
+      "slug": "agents-manual",
+      "title": "Agent templates: a generated Agents manual on the docs site",
+      "after": ["T2"],
+      "harness": "antigravity, Gemini Neon",
+      "what": "Add bun run generate:agents, which writes docs/manuals/agents/README.md from agents/templates/*.toml: what a template is, how the First Mate and a Commander use one, and one table row per template with its rank, role, harness and model, effort, skills, tools and MCP servers, machines and done steps. Add agents to MANUAL_ORDER in scripts/docs-site.ts. A test fails when the page is stale, like the supervisor contract's.",
+      "accept": [
+        "the page lists all 15 templates with every field",
+        "the test fails after a template changes until generate:agents is rerun",
+        "bun run docs:site builds the site with an Agents manual, and the links check passes"
+      ],
+      "try": [
+        "Run bun run docs:site and open docs/manuals/site/ in a browser: an Agents manual lists every template and its fields.",
+        "Change one template's effort and run bun run check: it fails on the stale page; run bun run generate:agents and it passes."
+      ]
+    },
+    {
+      "key": "T9",
+      "slug": "measure-template-savings",
+      "title": "Agent templates: measure tokens and time with and without a template",
+      "after": ["T4", "T5"],
+      "harness": "claude-code, sonnet",
+      "what": "Answer the owner's question \"would it save time and tokens\" with numbers. Dispatch the same three small scratch Tasks (a test run, a code search, a small fix) twice each: once as today (no template, harness defaults) and once from their templates. Compare tokens, cost and minutes from fleetctl usage and the ledger, and record the table and the reading in the spec's section 1, replacing \"no numbers have been measured yet\".",
+      "accept": [
+        "a table of tokens, cost and minutes per Task, with and without a template",
+        "the commands and run ids that produced each number",
+        "the spec's answer updated with the result, good or bad"
+      ],
+      "try": [
+        "Open .scratch/agent-templates/spec.md section 1: the savings answer gives the measured numbers and the run ids.",
+        "Run fleetctl usage for one of the listed runs: the number matches."
+      ]
+    }
+  ]
+}

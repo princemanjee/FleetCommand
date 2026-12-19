@@ -171,16 +171,16 @@ Asked on the Decisions page:
 
 ## 8. Tickets
 
-In the plan as epic P23, "Agents built the section-13 way", feature P23.SS1, sprint P23.SS1.SH1. Ticket files are in `.scratch/agent-templates/issues/`.
+In the plan as epic P23, "Agents built the section-13 way, from an agent template library", feature P23.SS1, sprint P23.SS1.SH1. Ticket files are in `.scratch/agent-templates/issues/`, each with its try-it steps. They are generated from `tickets.json` by `bun .scratch/agent-templates/make-tickets.ts --root <repo> --machine <sector>` (rerunnable; made ids are kept in `plan-ids.json`; `--sync` updates titles and descriptions).
 
-| # | Ticket | After | Harness, model |
-|---|---|---|---|
-| 01 | Template format, loader and `fleetctl agent template list\|show\|check` | none | claude-code, sonnet |
-| 02 | The starter library (15 templates) | 01 | antigravity, Gemini Neon |
-| 03 | Effort, tool allow list and MCP off for each harness | 01 | claude-code, opus |
-| 04 | Skills and settings limited to the template's (per D-AT1) | 03 | claude-code, opus |
-| 05 | `dispatch --agent`, the Task `agent` field, the brief block and the refusals | 01, 03 | claude-code, sonnet |
-| 06 | Fighters from Lieutenant templates | 05 | claude-code, sonnet |
-| 07 | The First Mate picks a template per Task, with a backfill | 02, 05 | claude-code, sonnet |
-| 08 | Generated Agents manual on the docs site | 02 | antigravity, Gemini Neon |
-| 09 | Measure tokens and time with and without a template | 04, 05 | claude-code, sonnet |
+| # | Plan Task | Ticket | After | Harness, model |
+|---|---|---|---|---|
+| 01 | P23.SS1.SH1.T1 | Template format, loader and `fleetctl agent template list\|show\|check` | none | claude-code, sonnet |
+| 02 | P23.SS1.SH1.T2 | The starter library (15 templates) | 01 | antigravity, Gemini Neon |
+| 03 | P23.SS1.SH1.T3 | Effort, tool allow list and MCP off for each harness | 01 | claude-code, opus |
+| 04 | P23.SS1.SH1.T4 | Skills and settings limited to the template's (blocked until D-AT1 is answered) | 03 | claude-code, opus |
+| 05 | P23.SS1.SH1.T5 | `dispatch --agent`, the Task `agent` field, the brief block and the refusals | 01, 03 | claude-code, sonnet |
+| 06 | P23.SS1.SH1.T6 | Fighters from Lieutenant templates | 05 | claude-code, sonnet |
+| 07 | P23.SS1.SH1.T7 | The First Mate picks a template per Task, with a backfill | 02, 05 | claude-code, sonnet |
+| 08 | P23.SS1.SH1.T8 | Generated Agents manual on the docs site | 02 | antigravity, Gemini Neon |
+| 09 | P23.SS1.SH1.T9 | Measure tokens and time with and without a template | 04, 05 | claude-code, sonnet |
