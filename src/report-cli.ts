@@ -11,11 +11,7 @@ import { listSpacedocks } from "./fleet-home.ts";
 import { collectStats } from "./stats.ts";
 import { buildUsage, checkRealDate } from "./usage.ts";
 import { runUsageBackfill } from "./usage-backfill-cli.ts";
-import {
-  runUsageTask,
-  tokenDays,
-  tokenRecordsOf,
-} from "./usage-tokens-cli.ts";
+import { runUsageTask, tokenDays, tokenRecordsOf } from "./usage-tokens-cli.ts";
 
 export const DAILY_USAGE =
   "Usage: fleetctl report daily [--date YYYY-MM-DD] [--json] [--repo <path> | --all]";
@@ -88,7 +84,13 @@ export async function runReportQuery(
         home,
       });
     if (cmd === "usage") {
-      const f = parse(args, ["since", "repo", "under", "no-fleet-home", "task"]);
+      const f = parse(args, [
+        "since",
+        "repo",
+        "under",
+        "no-fleet-home",
+        "task",
+      ]);
       const repo = f.get("repo") as string | undefined;
       const task = f.get("task");
       if (task !== undefined)
@@ -122,8 +124,7 @@ export async function runReportQuery(
         io.out(
           JSON.stringify({ ...u, ext: readExtUsage(home), tokens }, null, 2),
         );
-      }
-      else {
+      } else {
         for (const d of u.days)
           io.out(
             `${d.day}  ${d.tokens} tokens  about $${d.costUsd.toFixed(2)}`,

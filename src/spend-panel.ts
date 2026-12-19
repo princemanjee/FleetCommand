@@ -229,7 +229,10 @@ export async function buildSpendPanel(
   let tokensByTask: TaskTokenRow[] = [];
   try {
     const omni = new Map(
-      by.task.map((b) => [b.id, { tokens: b.input + b.output, cost_usd: b.cost_usd }]),
+      by.task.map((b) => [
+        b.id,
+        { tokens: b.input + b.output, cost_usd: b.cost_usd },
+      ]),
     );
     tokensByTask = tokensByTaskRows(
       recordsOfDay(tokenRecordsOf(o.home ?? homedir(), o.repo, o.cwd), day),

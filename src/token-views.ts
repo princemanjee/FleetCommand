@@ -106,7 +106,8 @@ export function tokensPerDay(
     const day = dayOf(r.ts);
     if (!day) continue;
     const cls = typeof d.class === "string" ? d.class : "unknown";
-    const row = (out[day] ??= {});
+    const row = out[day] ?? {};
+    out[day] = row;
     const sum =
       num(d.input) + num(d.cached) + num(d.cacheWrite) + num(d.output);
     row[cls] = (row[cls] ?? 0) + sum;
@@ -162,10 +163,7 @@ export interface TaskTokenRow extends TaskTokens {
  */
 export function tokensByTaskRows(
   records: readonly LedgerRecord[],
-  omni: ReadonlyMap<
-    string,
-    { tokens: number; cost_usd: number }
-  > = new Map(),
+  omni: ReadonlyMap<string, { tokens: number; cost_usd: number }> = new Map(),
   allowedPercent: number = DEFAULT_TOKEN_DRIFT_PERCENT,
 ): TaskTokenRow[] {
   return tokensByTask(records)
