@@ -41,6 +41,7 @@ import { appendEvent } from "./ledger.ts";
 import { ROUTE_LABEL } from "./local-route.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { type PlanItem, readPlan } from "./plan-store.ts";
+import { findProgram } from "./program-path.ts";
 import { selfCommand } from "./self-command.ts";
 import {
   SUPERVISOR_SKIPPED_KIND,
@@ -512,9 +513,10 @@ export const CHECKED_CLASSES = ["claude-code", "antigravity"] as const;
 export type RunProgram = (
   argv: string[],
   timeoutMs: number,
+  opts?: { env?: Record<string, string> },
 ) => Promise<{ code: number | null; out: string }>;
 
-export const runProgram: RunProgram = (argv, timeoutMs) =>
+export const runProgram: RunProgram = (argv, timeoutMs, opts) =>
   new Promise((resolve) => {
     let out = "";
     let done = false;
@@ -523,6 +525,9 @@ export const runProgram: RunProgram = (argv, timeoutMs) =>
       child = spawn(argv[0] as string, argv.slice(1), {
         stdio: ["ignore", "pipe", "pipe"],
         windowsHide: true,
+        ...(opts?.env === undefined
+          ? {}
+          : { env: { ...process.env, ...opts.env } }),
       });
     } catch (e) {
       resolve({ code: 127, out: e instanceof Error ? e.message : String(e) });
@@ -561,29 +566,54 @@ const lastLine = (s: string): string =>
     .filter((l) => l !== "")
     .at(-1) ?? "";
 
+/** Finds a program: its full path (null when nowhere) and the PATH to run it with. */
+export type FindLoginProgram = (program: string) => {
+  path: string | null;
+  pathEnv: string;
+};
+
+/**
+ * Finds a program as dispatch does (src/adapters.ts): this PATH first, then the login shell's
+ * PATH and the install folders (bug B21: a Mac core started by launchd has only the system PATH).
+ */
+export const findLoginProgram: FindLoginProgram = (program) => {
+  const found = findProgram(program);
+  return { path: Bun.which(program) ?? found.path, pathEnv: found.pathEnv };
+};
+
 /**
  * The real login checks on this machine: `claude auth status --json` must say `loggedIn: true`;
  * `fleetctl signin antigravity --check --json` must say `signedIn: true` (agy answers a prompt).
+ * claude is found the way dispatch finds it, so the check fails only when a real start would
+ * (task P10.SS1.SH1.T173).
  */
 export async function checkLoginsHere(
   run: RunProgram = runProgram,
   now: () => Date = () => new Date(),
+  find: FindLoginProgram = findLoginProgram,
 ): Promise<Record<string, LoginResult>> {
   const out: Record<string, LoginResult> = {};
-  const claude = await run(["claude", "auth", "status", "--json"], 30_000);
+  const where = find("claude");
   let claudeIn = false;
   let claudeWhy = "";
-  try {
-    const j = JSON.parse(claude.out);
-    claudeIn = j?.loggedIn === true;
-    claudeWhy = claudeIn
-      ? `claude auth status: loggedIn (${j.authMethod ?? "?"})`
-      : "claude auth status: loggedIn false";
-  } catch {
-    claudeWhy =
-      claude.code === 127
-        ? "the claude program was not found"
-        : `claude auth status ended with ${claude.code ?? "a time-out"}: ${lastLine(claude.out)}`;
+  if (where.path === null) {
+    claudeWhy = `the claude program was not found (searched ${where.pathEnv})`;
+  } else {
+    const claude = await run([where.path, "auth", "status", "--json"], 30_000, {
+      env: { PATH: where.pathEnv },
+    });
+    try {
+      const j = JSON.parse(claude.out);
+      claudeIn = j?.loggedIn === true;
+      claudeWhy = claudeIn
+        ? `claude auth status: loggedIn (${j.authMethod ?? "?"})`
+        : "claude auth status: loggedIn false";
+    } catch {
+      claudeWhy =
+        claude.code === 127
+          ? `the claude program at ${where.path} could not start`
+          : `claude auth status ended with ${claude.code ?? "a time-out"}: ${lastLine(claude.out)}`;
+    }
   }
   out["claude-code"] = {
     signedIn: claudeIn,
