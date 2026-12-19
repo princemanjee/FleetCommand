@@ -8,9 +8,9 @@
 //   2. The Task's live terminal is closed.
 //   3. With `--berth` only: the Berth must be on its Task branch `fleet/cmd/<task>` (never main). Its
 //      HEAD, and any uncommitted work as one more commit made through a scratch index, is saved as
-//      `fleet/backup/<task>-<time>`; then the Berth is reset to the commit it was at when the message
-//      was written (the newest first-parent commit at or before the message's time) and files git
-//      does not track are cleaned (they are in the backup). The backup branch is pushed to origin,
+//      `fleet/backup/<task>-<time>`; then the Berth is reset to the commit recorded at that message:
+//      the newest first-parent commit made before the next message the agent got (so what it
+//      committed while finishing that turn counts; `turnEnd`), and files git does not track are cleaned (they are in the backup). The backup branch is pushed to origin,
 //      and only then the Task branch with `--force-with-lease`, so later report pushes still work.
 //   4. The session file is copied beside the original under a new id, cut at the message. The
 //      original file is never changed, so the whole conversation is kept.
@@ -34,7 +34,13 @@ import { closeAgent, SHIP_CLASSES, type ShipClass } from "./adapters.ts";
 import { BERTH_BRANCH_PREFIX } from "./berth.ts";
 import { LABEL_SPACEDOCK, LABEL_TASK } from "./dispatch.ts";
 import { thisSector } from "./fleet-home.ts";
-import { cutAt, forkPoints, forkRefusal, resolveForkPoint } from "./fork.ts";
+import {
+  cutAt,
+  type ForkPoint,
+  forkPoints,
+  forkRefusal,
+  resolveForkPoint,
+} from "./fork.ts";
 import type { HcClient } from "./herdr/client.ts";
 import {
   appendEvent,
@@ -160,6 +166,26 @@ export function checkBerthBranch(
       `${task}'s Berth is on ${r.out}, not ${want}; a Berth rewind resets only the Task's own branch, never main`,
     );
   return r.out;
+}
+
+/**
+ * Until when the Berth belongs to the conversation cut at `to`: just before the next message the
+ * agent got with words in it (a tool's answer is part of the same turn), since whatever the agent
+ * committed while finishing that turn is part of it. Null when nothing came after (the Berth as it
+ * is now); undefined when that message carries no time.
+ */
+export function turnEnd(
+  points: readonly ForkPoint[],
+  to: string,
+): string | null | undefined {
+  const i = points.findIndex((p) => p.uuid === to);
+  const next = points
+    .slice(i + 1)
+    .find((p) => p.role === "user" && p.text !== "");
+  if (next === undefined) return null;
+  if (next.ts === null) return undefined;
+  const t = Date.parse(next.ts);
+  return Number.isNaN(t) ? undefined : new Date(t - 1).toISOString();
 }
 
 /** The newest first-parent commit of the Berth's HEAD at or before `when`, or null. */
@@ -428,20 +454,21 @@ export async function rewindTask(
   let target: string | null = null;
   if (input.berth === true) {
     checkBerthBranch(berthPath, root, task);
-    const when = forkPoints(readFileSync(sourceFile, "utf8")).find(
-      (p) => p.uuid === to,
-    )?.ts;
-    if (when === null || when === undefined)
+    const end = turnEnd(forkPoints(readFileSync(sourceFile, "utf8")), to);
+    if (end === undefined)
       throw new RewindError(
         "no_time",
-        `message ${to} carries no time, so the commit at that message cannot be found`,
+        `the message after ${to} carries no time, so the commit at that message cannot be found`,
       );
-    target = commitAt(berthPath, when);
-    if (target === null)
-      throw new RewindError(
-        "no_commit",
-        `the Berth has no commit at or before ${when}, the time of message ${to}`,
-      );
+    if (end === null) target = gitIn(berthPath)(["rev-parse", "HEAD"]).out;
+    else {
+      target = commitAt(berthPath, end);
+      if (target === null)
+        throw new RewindError(
+          "no_commit",
+          `the Berth has no commit before ${end}, when the message after ${to} came`,
+        );
+    }
   }
 
   // --- Act. First the live agent stops, so nothing writes the Berth or the session meanwhile.
