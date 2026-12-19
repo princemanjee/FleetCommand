@@ -5,6 +5,7 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -20,6 +21,7 @@ import {
   type Platform,
 } from "./paths.ts";
 import type { PlanItem } from "./plan-store.ts";
+import { EMBEDDED_SKILLS } from "./skills-embedded.ts";
 import { type RosterAgent, readRoster } from "./roster.ts";
 
 /** The required skill descriptor file inside each skill folder. */
@@ -109,7 +111,40 @@ export function builtinSkillsDir(
     if (isDir(fromSource)) return fromSource;
   }
   const beside = hostJoin(dirname(o.execPath ?? process.execPath), "skills");
-  return isDir(beside) ? beside : undefined;
+  if (isDir(beside)) return beside;
+  return extractEmbeddedSkills(
+    hostJoin(getFleetHome({ env }), "builtin-skills"),
+  );
+}
+
+/**
+ * Write the built-in skills held inside the program to `dir` (`<dir>/<name>/SKILL.md`), so an
+ * installed binary with no `skills/` folder beside it still has them (task P20.SS4.SH1.T2).
+ * Files that already match are left alone; folders of skills this build no longer ships are
+ * removed. Undefined when the folder cannot be written.
+ */
+export function extractEmbeddedSkills(
+  dir: string,
+  skills: ReadonlyArray<readonly [string, string]> = EMBEDDED_SKILLS,
+): string | undefined {
+  try {
+    mkdirSync(dir, { recursive: true });
+    const keep = new Set(skills.map(([name]) => name));
+    for (const entry of readdirSync(dir)) {
+      if (!keep.has(entry))
+        rmSync(hostJoin(dir, entry), { recursive: true, force: true });
+    }
+    for (const [name, text] of skills) {
+      const file = hostJoin(dir, name, SKILL_DESCRIPTOR);
+      const same = existsSync(file) && readFileSync(file, "utf8") === text;
+      if (same) continue;
+      mkdirSync(hostJoin(dir, name), { recursive: true });
+      writeFileSync(file, text);
+    }
+    return dir;
+  } catch {
+    return undefined;
+  }
 }
 
 export interface SkillsLibraryOptions {

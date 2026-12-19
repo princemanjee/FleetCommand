@@ -1,12 +1,21 @@
 // Task P20.SS4.SH1.T2: a Task's skills show in FleetView with where each came from (built-in or the owner's
 // library), read on the spacedock's own machine. The owner's copy of a skill wins over a built-in of the same name.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { main } from "../src/cli.ts";
-import { skillSources } from "../src/skills.ts";
+import { EMBEDDED_SKILLS } from "../src/skills-embedded.ts";
+import { extractEmbeddedSkills, skillSources } from "../src/skills.ts";
 
 const base = mkdtempSync(join(tmpdir(), "fc-skillsrc-"));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -48,6 +57,33 @@ test("fleetctl skills where names the built-ins that ship with fleetctl", async 
   );
   expect(code).toBe(0);
   expect(JSON.parse(out.join("\n"))[0].source).toBe("built-in");
+});
+
+describe("built-in skills inside the program", () => {
+  test("the embedded copy matches skills/ (regenerate with bun scripts/embed-skills.ts)", () => {
+    const names = readdirSync(join(import.meta.dir, "..", "skills")).sort();
+    expect(EMBEDDED_SKILLS.map(([n]) => n)).toEqual(names);
+    for (const [name, text] of EMBEDDED_SKILLS)
+      expect(
+        readFileSync(
+          join(import.meta.dir, "..", "skills", name, "SKILL.md"),
+          "utf8",
+        ).replace(/\r\n/g, "\n"),
+      ).toBe(text);
+  });
+  test("with no folder beside the program the built-ins are written to the fleet home and found there", () => {
+    const home = join(base, "fleet-home");
+    const dir = extractEmbeddedSkills(join(home, "builtin-skills"));
+    expect(dir).toBeDefined();
+    mkdirSync(join(home, "builtin-skills", "stale"), { recursive: true });
+    extractEmbeddedSkills(join(home, "builtin-skills"));
+    const got = skillSources(["decisions", "risky-changes"], {
+      builtinDir: dir,
+      skillsDir: join(base, "empty-library"),
+    });
+    expect(got.map((g) => g.source)).toEqual(["built-in", "built-in"]);
+    expect(existsSync(join(home, "builtin-skills", "stale"))).toBe(false);
+  });
 });
 
 describe("FleetView rows", () => {
