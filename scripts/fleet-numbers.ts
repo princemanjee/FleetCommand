@@ -175,6 +175,115 @@ export function readNumbers(src: Sources): FleetNumbers {
   );
 }
 
+/** Runs `fleetctl <args>` and returns what it printed; throws with its words when it fails. */
+export type Fleetctl = (args: string[]) => string;
+
+/** fleetctl as this repository runs it (`bun src/cli.ts`), so a clean copy needs no installed fleetctl. */
+export function fleetctlIn(repo: string): Fleetctl {
+  return (args) => {
+    const r = spawnSync("bun", [join(repo, "src", "cli.ts"), ...args], {
+      cwd: repo,
+      encoding: "utf8",
+      maxBuffer: 256 * 1024 * 1024,
+    });
+    if (r.status !== 0)
+      throw new Error(
+        `fleetctl ${args.join(" ")} failed: ${(r.stderr || r.stdout || String(r.error)).trim()}`,
+      );
+    return r.stdout;
+  };
+}
+
+/** A git remote as `host/owner/repo`, lower case, so https, ssh and registered forms compare equal. */
+export function normalizeRemote(url: string): string {
+  return url
+    .trim()
+    .replace(/^[a-z+]+:\/\//i, "")
+    .replace(/^[^@/]+@/, "")
+    .replace(/^([^/:]+):(?!\/)/, "$1/")
+    .replace(/\.git$/i, "")
+    .replace(/\/+$/, "")
+    .toLowerCase();
+}
+
+/**
+ * The registered checkout of the project `repo` is a copy of (a berth, or a clean copy such as
+ * ~/fc-release-check): the one `fleetctl spacedock ls` lists with the same remote. Its plan and ledger
+ * are the fleet's, and fleetctl pulls the plan from the plan home before it reads it.
+ */
+export function registeredRoot(repo: string, run: Fleetctl): string {
+  const remote = spawnSync("git", ["remote", "get-url", "origin"], {
+    cwd: repo,
+    encoding: "utf8",
+  });
+  if (remote.status !== 0)
+    throw new Error(`fleet numbers: ${repo} has no origin remote to match`);
+  const want = normalizeRemote(remote.stdout);
+  const list = JSON.parse(run(["spacedock", "ls", "--json"])) as {
+    path?: unknown;
+    remote?: unknown;
+    exists?: unknown;
+  }[];
+  const hit = list.find(
+    (r) =>
+      typeof r.path === "string" &&
+      typeof r.remote === "string" &&
+      r.exists !== false &&
+      normalizeRemote(r.remote) === want,
+  );
+  if (!hit)
+    throw new Error(
+      `fleet numbers: no registered checkout has the remote ${want}; run fleetctl commission there`,
+    );
+  return hit.path as string;
+}
+
+/** The four counts, read through fleetctl: the plan (from the plan home) and the ledger of the registered checkout. */
+export function readNumbersViaFleetctl(
+  repo: string,
+  run: Fleetctl,
+  members: string = join(getFleetHome(), ROSTER_FILE),
+): FleetNumbers {
+  const root = registeredRoot(repo, run);
+  const items = JSON.parse(run(["task", "list", "--json", "--root", root]));
+  if (!Array.isArray(items))
+    throw new Error("fleet numbers: fleetctl task list gave no list of items");
+  const kind = (k: string): CountRecord[] =>
+    run(["events", "--kind", k, "--repo", root, "--json"])
+      .split(/\r?\n/)
+      .flatMap((line) => {
+        try {
+          const r = JSON.parse(line) as unknown;
+          return r !== null && typeof r === "object" ? [r as CountRecord] : [];
+        } catch {
+          return [];
+        }
+      });
+  const roster = existsSync(members)
+    ? (jsonFile(members) as { members?: CountMember[] })
+    : {};
+  return countFleet(
+    items as CountItem[],
+    [...kind("ship.merge"), ...kind("ship.dispatch")],
+    Array.isArray(roster.members) ? roster.members : [],
+  );
+}
+
+/** Write `_data/fleet_numbers.yml` from the numbers fleetctl reads; the publish uses this, never copied plan files. */
+export function writeNumbersViaFleetctl(
+  siteRoot: string,
+  repo: string,
+  run: Fleetctl = fleetctlIn(repo),
+  members?: string,
+): string {
+  const text = renderNumbers(readNumbersViaFleetctl(repo, run, members));
+  assertCountsOnly(text);
+  const file = join(siteRoot, NUMBERS_FILE);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, text);
+  return file;
+}
+
 /** Write `_data/fleet_numbers.yml` under `siteRoot` (the build copy); returns its path. */
 export function writeNumbers(siteRoot: string, src: Sources): string {
   const text = renderNumbers(readNumbers(src));
@@ -187,8 +296,7 @@ export function writeNumbers(siteRoot: string, src: Sources): string {
 
 export function main(argv: string[]): number {
   const repo = resolve(import.meta.dir, "..");
-  const src = defaultSources(repo);
-  const text = renderNumbers(readNumbers(src));
+  const text = renderNumbers(readNumbersViaFleetctl(repo, fleetctlIn(repo)));
   assertCountsOnly(text);
   const outAt = argv.indexOf("--out");
   if (argv.includes("--print") || outAt < 0) {

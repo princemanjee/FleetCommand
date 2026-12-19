@@ -3,6 +3,7 @@
 // and never starts one. Standard library only.
 
 import { AdapterError, findShipClass } from "./adapters.ts";
+import { agentsBackfilled } from "./agent-suggest.ts";
 import type { AgentTemplate } from "./agent-templates.ts";
 import { BRIEF_KINDS, type BriefKind } from "./brief.ts";
 import { CharterError, loadCharter } from "./charter.ts";
@@ -18,6 +19,7 @@ import {
   FALLBACK_TEMPLATE,
   fallbackWarning,
   loadChosenTemplate,
+  noTemplateRefusal,
   runChoice,
   sourceWords,
   type TemplateSource,
@@ -125,6 +127,9 @@ function pickTemplate(
     readRoster(o.sandbox?.fleetHome),
   );
   if (chosen === undefined && wantsLocal) return undefined;
+  // Once the backfill has run on this plan, a Task with no template is refused (task P23.SS1.SH1.T7).
+  if (chosen === undefined && agentsBackfilled(repoRoot, { home: o.home }))
+    throw new DispatchError("no_template", noTemplateRefusal(item.id));
   const choice = chosen ?? { slug: FALLBACK_TEMPLATE, source: "fallback" };
   const template = loadChosenTemplate(choice, {
     repoRoot,

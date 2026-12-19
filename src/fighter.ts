@@ -13,13 +13,19 @@
 // The terminal's `parent` is the Commander's terminal.
 
 import type { RoutingResolver } from "./launch-route.ts";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import {
   agentState,
   closeAgent,
+  harnessLimits,
   launchAgent,
+  probeProgram,
   type ShipClass,
 } from "./adapters.ts";
+import type { AgentTemplate } from "./agent-templates.ts";
+import { builtBlockLines } from "./dispatch-template.ts";
+import { type LimitsLaunch, mergeOpencodeConfig } from "./harness-limits.ts";
 import { listBerths } from "./berth.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
@@ -58,6 +64,8 @@ export const FIGHTER_FAILED_EVENT = "fighter.launch_failed";
 
 export const LABEL_TARGET = "fleet.target";
 export const LABEL_RANK = "fleet.rank";
+/** The agent template a Fighter was built from. */
+export const LABEL_TEMPLATE = "fleet.template";
 export const RANK_LIEUTENANT = "lieutenant";
 export const ROLE_FIGHTER = "fighter";
 
@@ -81,6 +89,22 @@ export interface FighterDeps {
   ledger?: LedgerOptions;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
+  /** Reads the harness's help to learn which flags its version takes; default: probeProgram. */
+  probe?: (argv: string[]) => string | null;
+}
+
+/**
+ * A Fighter is flown from a Lieutenant template only: any other rank is refused, naming the rank
+ * and what to run (task P23.SS1.SH1.T6).
+ */
+export function assertFighterTemplate(
+  t: Pick<AgentTemplate, "slug" | "rank">,
+): void {
+  if (t.rank === "lieutenant") return;
+  throw new FighterError(
+    "wrong_rank",
+    `${t.slug} is a ${t.rank} template, not a Lieutenant template; fleetctl fighter launch starts Fighters from Lieutenant templates only; run fleetctl agent template list and pick one of rank lieutenant${t.rank === "commander" ? `, or start it as a Commander with fleetctl dispatch <task> --agent ${t.slug}` : ""}`,
+  );
 }
 
 function problem(e: unknown): string {
@@ -111,8 +135,10 @@ export function fighterLabels(a: {
   task: string;
   ship: string | null;
   spacedock: string;
+  template?: string;
 }): Record<string, string> {
   return {
+    ...(a.template === undefined ? {} : { [LABEL_TEMPLATE]: a.template }),
     [LABEL_TARGET]: a.target,
     [LABEL_TASK]: a.task,
     ...(a.ship === null ? {} : { [LABEL_SHIP]: a.ship }),
@@ -136,6 +162,8 @@ export function renderLieutenantBrief(a: {
   task: PlanItem;
   files: string[];
   parent: string;
+  /** The "How you are built" lines for a Fighter started from a template. */
+  built?: string[];
 }): string {
   const lines = [
     `Lieutenant's brief: ${a.item.id}`,
@@ -151,6 +179,7 @@ export function renderLieutenantBrief(a: {
     "Files reserved for you",
     ...a.files.map((f) => `  ${f}`),
     "  Edit only these files. Another Fighter may hold the files around them.",
+    ...(a.built === undefined || a.built.length === 0 ? [] : ["", ...a.built]),
     "",
     "Rules",
     "  You are a Lieutenant, flown by the Commander who started you, in the Commander's berth.",
@@ -183,6 +212,12 @@ export interface FighterLaunchInput {
   /** Reserve shared instead of exclusive. */
   shared?: boolean;
   readyTimeoutMs?: number;
+  /**
+   * The Lieutenant template this Fighter is built from (task P23.SS1.SH1.T6). Its effort, tool
+   * allow list and MCP servers go on the launch the way dispatch gives them; its rank must be
+   * lieutenant. Its class and model are `shipClass` and `model`, chosen by the caller.
+   */
+  template?: AgentTemplate;
 }
 
 export interface FighterLaunched {
@@ -200,6 +235,10 @@ export interface FighterLaunched {
   reservations: Reservation[];
   event: string;
   warnings: string[];
+  /** The template the Fighter was built from, when one was named. */
+  template?: string;
+  /** What the template's effort, tools and MCP got on this launch. */
+  limits?: { applied: string[]; notSupported: string[] };
 }
 
 function popts(deps: FighterDeps): { platform: Platform; home?: string } {
@@ -239,6 +278,7 @@ export async function launchFighter(
 ): Promise<FighterLaunched> {
   const p = popts(deps);
   const warnings: string[] = [];
+  if (input.template !== undefined) assertFighterTemplate(input.template);
   const root = rootOf(input.repo, deps);
 
   // --- Read: nothing is changed until this has all succeeded.
@@ -354,6 +394,7 @@ export async function launchFighter(
     task: task.id,
     ship,
     spacedock,
+    ...(input.template === undefined ? {} : { template: input.template.slug }),
   });
   const undone: string[] = [];
   const fail = async (stage: string, e: unknown): Promise<never> => {
@@ -400,7 +441,31 @@ export async function launchFighter(
   };
 
   let address: string;
+  let limits: LimitsLaunch | undefined;
   try {
+    // The template's effort, tools and MCP servers, as dispatch gives them (same arguments).
+    if (input.template !== undefined) {
+      limits = harnessLimits(
+        input.shipClass,
+        {
+          effort: input.template.effort,
+          tools: input.template.tools.allow,
+          mcp: input.template.tools.mcp,
+          readOnly: input.template.tools.read_only,
+        },
+        {
+          ...(input.model === undefined ? {} : { model: input.model }),
+          berth: berth.path,
+          platform: p.platform,
+          probe: deps.probe ?? probeProgram,
+        },
+      );
+      for (const f of limits.files) {
+        mkdirSync(dirname(f.path), { recursive: true });
+        writeFileSync(f.path, f.content);
+      }
+    }
+    const limitsArgs = limits?.extraArgs ?? [];
     const routed =
       deps.routing === undefined
         ? undefined
@@ -417,13 +482,26 @@ export async function launchFighter(
         cwd: berth.path,
         name,
         parent: input.parent,
-        ...(input.model === undefined ? {} : { model: input.model }),
-        ...(routed === undefined ? {} : { extraArgs: routed.extraArgs }),
-        env: {
-          FLEET_TARGET: item.id,
-          FLEET_PARENT: input.parent,
-          ...routed?.env,
-        },
+        ...((limits?.model ?? input.model) === undefined
+          ? {}
+          : { model: (limits?.model ?? input.model) as string }),
+        ...(routed === undefined && limitsArgs.length === 0
+          ? {}
+          : { extraArgs: [...(routed?.extraArgs ?? []), ...limitsArgs] }),
+        env: (() => {
+          const env: Record<string, string> = {
+            FLEET_TARGET: item.id,
+            FLEET_PARENT: input.parent,
+            ...routed?.env,
+            ...limits?.env,
+          };
+          if (limits?.opencodeConfig !== undefined)
+            env.OPENCODE_CONFIG_CONTENT = mergeOpencodeConfig(
+              env.OPENCODE_CONFIG_CONTENT,
+              limits.opencodeConfig,
+            );
+          return env;
+        })(),
         labels: { ...labels, ...routed?.labels },
         message: renderLieutenantBrief({
           plan,
@@ -431,6 +509,17 @@ export async function launchFighter(
           task,
           files: patterns,
           parent: input.parent,
+          ...(input.template === undefined
+            ? {}
+            : {
+                built: builtBlockLines({
+                  template: input.template,
+                  source: "flag",
+                  className: input.shipClass.name,
+                  model: limits?.model ?? input.model,
+                  title: item.title,
+                }),
+              }),
         }),
         ...(input.readyTimeoutMs === undefined
           ? {}
@@ -464,6 +553,9 @@ export async function launchFighter(
           parent: input.parent,
           berth: berth.path,
           files: patterns,
+          ...(input.template === undefined
+            ? {}
+            : { template: input.template.slug }),
         },
       },
       deps.ledger ?? p,
@@ -489,7 +581,21 @@ export async function launchFighter(
     labels: seenLabels,
     reservations,
     event,
-    warnings,
+    warnings: [
+      ...warnings,
+      ...(limits?.notSupported ?? []).map(
+        (n) => `template ${input.template?.slug}: ${n}`,
+      ),
+    ],
+    ...(input.template === undefined
+      ? {}
+      : {
+          template: input.template.slug,
+          limits: {
+            applied: limits?.applied ?? [],
+            notSupported: limits?.notSupported ?? [],
+          },
+        }),
   };
 }
 

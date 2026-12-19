@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { findShipClass } from "../src/adapters.ts";
+import { writeBackfillMarker } from "../src/agent-suggest.ts";
 import {
   type AgentTemplate,
   allTemplateSkills,
@@ -252,8 +253,11 @@ async function cli(
   args: string[],
   task: Record<string, unknown> = {},
   templates: Record<string, string> = {},
+  /** Runs on the repo before the dispatch (task P23.SS1.SH1.T7: the backfill's mark). */
+  before?: (dir: string) => void,
 ) {
   const dir = await repo(task, templates);
+  before?.(dir);
   const core = fakeCore();
   const out: string[] = [];
   const err: string[] = [];
@@ -498,6 +502,23 @@ describe("a dispatched Commander", () => {
     );
     const it = findItem(requirePlan(r.dir, { home: base }), TASK);
     expect(it.detail?.template).toBe("builder");
+  });
+
+  test("once the backfill has run, a Task with no template is refused instead of using builder (task P23.SS1.SH1.T7)", async () => {
+    const mark = (dir: string) =>
+      writeBackfillMarker(dir, { at: "2026-12-19T00:00:00Z", set: 0, kept: 1 });
+    const r = await cli([], {}, {}, mark);
+    expect(r.code).toBe(1);
+    expect(r.errText).toContain("no_template");
+    expect(r.errText).toContain("the backfill has run on this plan");
+    expect(r.errText).toContain(`fleetctl plan set ${TASK} --agent <slug>`);
+    expectNothingCreated(r);
+    // A named template still dispatches after the backfill.
+    const named = await cli([], { agent: "alpha" }, {}, mark);
+    expect(named.code).toBe(0);
+    expect(named.errText).not.toContain("using builder");
+    const flag = await cli(["--agent", "beta"], {}, {}, mark);
+    expect(flag.code).toBe(0);
   });
 
   test("with no template and no try-it steps the fallback only warns", async () => {
