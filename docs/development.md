@@ -1123,6 +1123,7 @@ Plan task 54. A decision is a task held for the owner (`src/hold.ts`). A hold is
 | `fleetctl hold answer <id> --option <text\|number> --words <words>` | Store the option chosen and the owner's exact words (kept byte for byte) and release the hold. `fleetctl answer <id> --option ... [--words ...]` also takes several `--option` on a `--multi` decision and records `chosen` (the option texts) and `own` (the owner's own words). |
 | `fleetctl hold defer <id> --until <YYYY-MM-DD>` | Put the question off to a date. A deferred hold still gates its origin. |
 | `fleetctl hold close <id> --as-copy-of <id>` | Supervisor only. Close a duplicate decision; it takes the other's answer now or when it arrives. See "One report holds one decision" below. |
+| `fleetctl hold close <id> --not-needed <why>` | Supervisor only. Close a decision that needs no answer and has no copy to name (a Linux container's docs question). It is answered by `first-mate` with "closed as not needed: <why>", choosing no option, so nothing runs after it (no docs publish). |
 | `fleetctl hold list [--json]` | The open holds of the repository. |
 | `fleetctl bearings [--json\|--schema] [--root <path>]` | The open holds under `decisions`, by repo (every registered repo, or the one `--root` names), each with the work it gates. A deferred hold shows as `deferred` with its date until that day, then as `open`. |
 

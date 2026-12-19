@@ -342,6 +342,36 @@ export async function closeAsCopy(
   return done;
 }
 
+/** The words a decision closed as not needed is answered with, before the reason given. */
+export const NOT_NEEDED = "closed as not needed:";
+
+/**
+ * Close a decision that needs no answer and has no copy to name (task P10.SS1.SH1.T175: the docs questions the
+ * Linux containers raised, which only the plan home may publish). It leaves the Decisions page answered by the
+ * First Mate in its own words, choosing none of the options, so nothing an option would start (a docs publish) runs.
+ */
+export async function closeNotNeeded(
+  root: string,
+  id: string,
+  why: string,
+  o: DecisionFileOptions = {},
+): Promise<PlanItem> {
+  if (why.trim() === "")
+    throw new PlanError("--not-needed needs the reason, in plain words");
+  const done = await answerInPlan(
+    root,
+    {
+      id,
+      option: CUSTOM_OPTION,
+      words: `${NOT_NEEDED} ${why.trim()}`,
+      by: "first-mate",
+    },
+    o,
+  );
+  await recordDecision(root, done.id, o);
+  return done;
+}
+
 /**
  * After a decision is answered, the decisions closed as copies of it take its answer (task P10.SS1.SH1.T160).
  * Returns the ids that took it.
@@ -900,6 +930,7 @@ export const HOLD_USAGE = [
   "       fleetctl answer <id> [--option <text|number> ...] [--words <words>] [--by first-mate|fleet-admiral]  (options, your own words, or both; several --option only on a --multi decision; --by defaults to first-mate, the Decisions page sends fleet-admiral)",
   "       fleetctl hold defer <id> --until <YYYY-MM-DD>",
   "       fleetctl hold close <id> --as-copy-of <id>  (First Mate only: close a duplicate decision; it takes the other's answer when it arrives)",
+  "       fleetctl hold close <id> --not-needed <why>  (First Mate only: close a decision that needs no answer; nothing is chosen, nothing runs)",
   "       fleetctl hold suggest <id|task> [--json]  (2 to 4 options from a cheap model for a decision with none, else the fixed fallback; a model answer is kept)",
   "       fleetctl hold list [--json]",
   "       fleetctl hold publish-docs <id> [--commit <sha>]  (the docs update decision: publish where Docker answers and keep the outcome on it)",
@@ -1234,7 +1265,7 @@ export async function runHoldCommand(
         defer: ["until", "root"],
         list: ["root"],
         suggest: ["root"],
-        close: ["as-copy-of", "root"],
+        close: ["as-copy-of", "not-needed", "root"],
       }[verb] as string[],
       verb === "list" || verb === "suggest"
         ? ["json"]
@@ -1321,8 +1352,11 @@ export async function runHoldCommand(
       }
     } else if (verb === "close") {
       const of = one(f, "as-copy-of");
-      if (of === undefined)
-        throw new PlanError("close needs --as-copy-of <id>");
+      const notNeeded = one(f, "not-needed");
+      if ((of === undefined) === (notNeeded === undefined))
+        throw new PlanError(
+          "close needs one of --as-copy-of <id> or --not-needed <why>",
+        );
       // First Mate only: a worker's berth never closes a decision (task P10.SS1.SH1.T160).
       const { resolveSpacedock } = await import("./report.ts");
       let berth: string | undefined;
@@ -1339,7 +1373,13 @@ export async function runHoldCommand(
         throw new PlanError(
           "only the First Mate closes a decision; run it from the repository, not a berth",
         );
-      const item = await closeAsCopy(root, target, of, po);
+      if (notNeeded !== undefined) {
+        // Nothing is chosen, so nothing runs after it (no docs publish): task P10.SS1.SH1.T175.
+        const item = await closeNotNeeded(root, target, notNeeded, po);
+        o.out(`closed ${item.id} as not needed: ${notNeeded.trim()}`);
+        return 0;
+      }
+      const item = await closeAsCopy(root, target, of as string, po);
       o.out(
         item.hold?.answer?.words.startsWith(COPY_WAITING)
           ? `closed ${item.id} as a copy of ${of}; it takes ${of}'s answer when it arrives`
