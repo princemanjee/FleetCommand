@@ -9,7 +9,9 @@
 // Each start is read from the window's own `.gen/chat-first.log` (mods/fleet-view/chattrace.js traceFirstLines): the
 // time from the chat panel's start to the first frame listing lines, and where they came from. A frame of each start
 // is saved. The machine's CPU load is logged at each start.
+// With `--view mailbox` the window opens on the Mailbox page instead and each start's first Mailbox items are timed.
 //   bun dev/t176-chat-window.ts <out folder> --ledger <real events.jsonl> [--dir <folder for the copy>] [--runs 6]
+//       [--view project|mailbox]
 import { spawn, spawnSync } from "node:child_process";
 import {
   copyFileSync,
@@ -36,6 +38,8 @@ const out = resolve(args[0] ?? "t176-shots");
 const realLedger = flag("ledger");
 if (!realLedger) throw new Error("--ledger <the real events.jsonl> is needed");
 const runs = Number(flag("runs") ?? "6");
+// The page the window opens on: the project (its chat) or the Mailbox (task P10.SS1.SH1.T176, the supervisor's 0001).
+const mailbox = flag("view") === "mailbox";
 mkdirSync(out, { recursive: true });
 const root = mkdtempSync(join(tmpdir(), "ft176-"));
 const fleetHome = join(root, "fh");
@@ -204,6 +208,7 @@ try {
         JSON.stringify({
           "frame.welcomed": "finished",
           "mp.project": "FleetCommand",
+          ...(mailbox ? { "mp.view": { kind: "mailbox" } } : {}),
           layout: "fleet-view",
         }),
       );
@@ -268,11 +273,19 @@ try {
       }
       continue;
     }
+    // The page's first lines: the chat's (`--view project`) or the Mailbox's (`--view mailbox`, a page without the chat).
     let got: string | undefined;
-    for (let i = 0; i < 120 && !got; i++) {
-      got = firstLines().slice(before)[0];
+    let mail: string | undefined;
+    let seen = 0;
+    const done = () => (mailbox ? Boolean(mail) : Boolean(got));
+    const waitTicks = n === 1 ? 360 : 120; // the first start has nothing saved: it waits for the full load
+    for (let i = 0; i < waitTicks && !done(); i++) {
+      const fresh = firstLines().slice(before);
+      got ??= fresh.find((l) => l.includes(" first lines "));
+      mail ??= fresh.find((l) => l.includes(" first mailbox items "));
+      if (done() && !seen) seen = Date.now();
       // The layout is restored from shared.json; a window that started elsewhere is switched (every 5 s).
-      if (!got && i % 20 === 0) {
+      if (!done() && i % 20 === 0) {
         const sw = run(["do", "layout.switch", "--name", "fleet-view"]);
         if (i === 0 || sw.status !== 0)
           say(
@@ -282,15 +295,26 @@ try {
             ),
           );
       }
-      if (!got) await sleep(250);
+      if (!done()) await sleep(250);
     }
-    const seen = Date.now();
     shot(`run-${n}`);
-    const ms = got ? Number(/\+(\d+) ms/.exec(got)?.[1]) : Number.NaN;
-    const r = `start ${n}: CPU ${load}${process.platform === "win32" ? "%" : ""} · window answering after ${ready - t0} ms · ${got ? `chat lines ${ms} ms after the chat started (${got.replace(/^.* from /, "from ")}) · seen by this script ${seen - t0} ms after launch` : "NO LINES within 30 s"}`;
+    const ms = (l?: string) =>
+      l ? Number(/\+(\d+) ms/.exec(l)?.[1]) : Number.NaN;
+    const from = (l: string) => l.replace(/^.* from /, "from ");
+    const seenBy = seen
+      ? ` · seen by this script ${seen - t0} ms after launch`
+      : "";
+    const what = mailbox
+      ? mail
+        ? `Mailbox items ${ms(mail)} ms after FleetView loaded (${from(mail)})${seenBy}`
+        : "NO MAILBOX ITEMS"
+      : got
+        ? `chat lines ${ms(got)} ms after the chat started (${from(got)})${seenBy}`
+        : "NO CHAT LINES";
+    const r = `start ${n}: CPU ${load}${process.platform === "win32" ? "%" : ""} · window answering after ${ready - t0} ms · ${what}`;
     results.push(r);
     say(r);
-    say(`   ${got ?? ""}`);
+    say(`   ${(mailbox ? mail : got) ?? ""}`);
     await stopWindow();
   }
   say("\nResults:");
