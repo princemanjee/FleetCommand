@@ -75,6 +75,7 @@ import {
   requirePlan,
 } from "./plan-store.ts";
 import { processAlive } from "./proc.ts";
+import { entryOfTask, isSyncTask, landSyncRepo } from "./repo-sync.ts";
 import { publicPushProblem } from "./repo-visibility.ts";
 import { localSectorName } from "./sector-names.ts";
 import { selfCommand } from "./self-command.ts";
@@ -861,7 +862,7 @@ export async function passStuckElsewhere(
   }
   const passed: string[] = [];
   for (const e of stuck) {
-    if (e.steps.includes("merge")) continue;
+    if (e.steps.includes("merge") || isSyncTask(e.task)) continue;
     const home = whereBranch(root, e.task, charter, o);
     if (home.kind !== "in-origin" && home.kind !== "elsewhere") continue;
     await passLanding(root, e.task, home.reason, home.kind === "in-origin", o);
@@ -893,6 +894,30 @@ async function landOne(
     );
   };
   const has = (s: string) => steps.includes(s);
+
+  // A listed repo's sync (task P22.SS3.SH1.T2): merge guard, fast-forward and push of its own
+  // repository; no plan Task, branch, berth or catch-up worker is involved.
+  if (isSyncTask(task)) {
+    const def = entryOfTask(charter, task);
+    if (def === undefined)
+      return {
+        kind: "stuck",
+        step: "merge",
+        reason: `${task} is no longer listed under [[repo_sync]]; fleetctl land cancel ${task} drops it`,
+      };
+    const r = await landSyncRepo(def, {
+      run,
+      push: (repo, branch) => landingPush(repo, branch, { run }),
+      done,
+      has,
+      warnings,
+      platform: popts(o).platform,
+      home: o.home,
+    });
+    if (r.kind === "stuck") return r;
+    await done("done", `${def.repo} follows ${def.branch}`);
+    return { kind: "landed" };
+  }
 
   if (!has("merge")) {
     const home = whereBranch(root, task, charter, o);
