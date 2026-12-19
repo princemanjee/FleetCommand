@@ -246,6 +246,7 @@ export type AgentState =
   | "blocked" // waiting for a person: permission, a question or sign-in
   | "error"
   | "exited" // the program ended
+  | "asleep" // closed after being idle, keeping its Berth and session; its next message wakes it (task P16.SS2.SH1.T1)
   | "unknown"; // a status word this build does not know
 
 /** The label that marks a terminal as an agent and names its class. */

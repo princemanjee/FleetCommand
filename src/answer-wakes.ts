@@ -15,6 +15,12 @@
 // so it is queued once, however many passes see it. A spacedock is read again only when its plan or decision files
 // changed (their times), so a pass costs a few stats.
 //
+// Told on the plan home only (task P10.SS1.SH1.T144): the state above is per fleet home, so the watcher on each machine read
+// the same answer (it reaches every machine through git) and told its own First Mate: on 18 Dec the PC queued the
+// D37 answers at 17:47 and 17:51 and the Mac queued the same two nine and twenty-seven seconds later, and the owner saw
+// each reach the First Mate twice. Like the automatic approvals (src/auto-approve-home.ts), only the plan home tells; with
+// no plan home set every machine is its own home, as before.
+//
 // Told once, for good (task P10.SS1.SH1.T138): the state file also keeps `told`, each answer queued as `<id>|<at>`. The
 // queue's own check is a file named after the project and the decision, which a cleared queue, a renamed project or a
 // second fleet home defeats; on 18 Dec four answers already acted on came back in four wakes.
@@ -29,6 +35,7 @@ import {
 import { join } from "node:path";
 import { DECISIONS_DIR } from "./decision-files.ts";
 import { answeredHolds } from "./hold.ts";
+import { isPlanHome, planHome } from "./plan-home.ts";
 import { sharedPlanPath } from "./plan-share.ts";
 import { type AnswerBy, planPath } from "./plan-store.ts";
 import { isAutomatic } from "./review-close.ts";
@@ -167,6 +174,8 @@ function stamp(root: string): string {
 
 export interface AnswerPassOptions {
   now?: () => Date;
+  /** Whether this machine is the plan home; by default read from the fleet settings (`fleetctl plan home`). */
+  isHome?: boolean;
   /** File times per spacedock from the last pass (the watcher keeps one). */
   seen?: AnswerSeen;
   log?: (line: string) => void;
@@ -181,6 +190,9 @@ export function answerWakePass(
   spacedocks: readonly { name: string; path: string; exists?: boolean }[],
   o: AnswerPassOptions = {},
 ): WakeEntry[] {
+  const home =
+    o.isHome ?? isPlanHome(planHome({ fleetHome }), {}, { fleetHome });
+  if (!home) return [];
   const now = (o.now ?? (() => new Date()))();
   const state = readState(fleetHome, now);
   const told = new Set(state.told);

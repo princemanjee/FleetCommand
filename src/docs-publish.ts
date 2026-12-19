@@ -240,7 +240,20 @@ export function docsOptions(): DecisionOption[] {
 }
 
 function isDocsHold(i: PlanItem): boolean {
-  return i.hold?.source?.startsWith(DOCS_SOURCE) === true;
+  return (
+    i.hold?.source?.startsWith(DOCS_SOURCE) === true ||
+    i.hold?.prompt === DOCS_PROMPT
+  );
+}
+
+/**
+ * The open docs update question anywhere in the plan (task P10.SS1.SH1.T143): it is asked once across the plan,
+ * not once per task, so another path asking it again (a report, a hand-made hold) finds this one instead.
+ */
+export function openDocsQuestion(plan: {
+  items: PlanItem[];
+}): PlanItem | undefined {
+  return plan.items.find((i) => isDocsHold(i) && i.hold?.state !== "answered");
 }
 
 export interface DocsSyncResult {

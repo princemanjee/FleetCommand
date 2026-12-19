@@ -22,6 +22,7 @@ import {
 import { commission } from "../src/commission.ts";
 import { AUTO_WORDS, writeDecisionFile } from "../src/decision-files.ts";
 import { addHold, answerHold, runAnswerCommand } from "../src/hold.ts";
+import { setPlanHome } from "../src/plan-home.ts";
 import {
   type Plan,
   type PlanItem,
@@ -389,5 +390,40 @@ describe("the watcher runs it", () => {
     const got = pending(fleetHome);
     expect(got.length).toBe(1);
     expect(got[0]?.line).toContain(OWNER);
+  });
+
+  // Task P10.SS1.SH1.T144: on 18 Dec the PC and the Mac each queued the same two answers (the Mac 9 and 27 seconds after
+  // the PC) and each told its own First Mate. Only the plan home tells; another machine queues nothing and keeps no state.
+  test("a machine that is not the plan home tells no answer, even one already sent on the home", async () => {
+    const { root, fleetHome } = setup();
+    const id = hold(root);
+    const dock = [{ name: "cloudroom", path: root }];
+    answerWakePass(fleetHome, dock, {
+      now: () => new Date("2026-12-18T13:00:00.000Z"),
+    });
+    await answered(root, id, OWNER);
+    setPlanHome("some-other-sector", { fleetHome });
+    expect(answerWakePass(fleetHome, dock)).toEqual([]);
+    expect(pending(fleetHome)).toEqual([]);
+    // The home itself tells it once, and a wake already sent is not told again by either machine.
+    setPlanHome(undefined, { fleetHome });
+    expect(answerWakePass(fleetHome, dock).length).toBe(1);
+    expect(claimPending(wakeQueuePaths(fleetHome)).length).toBe(1);
+    expect(answerWakePass(fleetHome, dock, { seen: new Map() })).toEqual([]);
+    setPlanHome("some-other-sector", { fleetHome });
+    expect(answerWakePass(fleetHome, dock, { seen: new Map() })).toEqual([]);
+    expect(pending(fleetHome)).toEqual([]);
+  });
+
+  test("the plan home tells an answer when its own sector is the home", async () => {
+    const { root, fleetHome } = setup();
+    const id = hold(root);
+    const dock = [{ name: "cloudroom", path: root }];
+    answerWakePass(fleetHome, dock, {
+      now: () => new Date("2026-12-18T13:00:00.000Z"),
+    });
+    await answered(root, id, OWNER);
+    expect(answerWakePass(fleetHome, dock, { isHome: false })).toEqual([]);
+    expect(answerWakePass(fleetHome, dock, { isHome: true }).length).toBe(1);
   });
 });
