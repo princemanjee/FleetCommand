@@ -93,13 +93,13 @@ export function usageDays(report) {
 // Gemini part of the chart and the Antigravity count are the whole fleet's on every machine.
 export function mergeUsageDays(reports) {
   const out = {};
-  const row = (day) => (out[day] ??= { claude: 0, codex: 0, other: 0, gemini: 0, agy: 0 });
+  const row = (day) => (out[day] ??= { claude: 0, codex: 0, gemini: 0, agy: 0 });
   for (const rep of reports ?? []) {
     for (const [day, r] of Object.entries(usageDays(rep))) {
       const cur = row(day);
       cur.claude += r.claude;
       cur.codex += r.codex;
-      cur.other += r.other || 0;
+      if (r.other) cur.other = (cur.other || 0) + r.other;
     }
     for (const [day, n] of Object.entries(rep?.ext?.gemini ?? {})) row(day).gemini += Number(n) || 0;
     for (const [day, n] of Object.entries(rep?.ext?.agy ?? {})) row(day).agy += Number(n) || 0;
