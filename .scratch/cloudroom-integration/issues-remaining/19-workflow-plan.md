@@ -32,6 +32,6 @@
 
 | Plan id | Work item | Machine · Ship Class · Model |
 | --- | --- | --- |
-| P21.SS4.SH1.T2.TG1 | agent() to plan entries in a standing Workflows Ship and dispatch; result files; workflow.run and workflow.call records; tests (Waits on decision P10.SS1.SH1.T156.D3 (how workflows relate to the plan)) | Mac · Claude Code · Opus |
+| P21.SS4.SH1.T2.TG1 | agent() to plan entries in a standing Workflows Ship and dispatch; result files; workflow.run and workflow.call records; tests | Mac · Claude Code · Opus |
 | P21.SS4.SH1.T2.TG2 | budget() through call caps and the run's shield; who may start a run; loops naming a workflow; tests | Mac · Claude Code · Sonnet |
 | P21.SS4.SH1.T2.TG3 | fleetctl workflow run|resume|ls|show|stop; docs | Mac · Claude Code · Sonnet |

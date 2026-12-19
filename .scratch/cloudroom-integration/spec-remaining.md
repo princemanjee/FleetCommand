@@ -1,6 +1,6 @@
 # Cloudroom integration, part 2: the 11 features not yet built
 
-Status: ready-for-agent (seven held decisions open; see Implementation Decisions)
+Status: ready-for-agent (D1 to D7 answered on 19 Dec with the recommended options)
 
 Plan Task: P10.SS1.SH1.T156. This Task only plans: grill, spec and tickets. Nothing is built in it.
 Owner's order, 19 Dec 01:19 CST: "In the 35 features of cloudroom we did 22 i want to do the remaining … the following were marked as no for implementation: 6 10 12 14 16 17 23 24 25 29 31. If there is an overlapping tool, plan a migration of features and data from the existing displays and fields in the existing display, view, tool, function etc, to the new version of the tool."
@@ -91,11 +91,11 @@ Automatic commit and repo sync (#29)
 
 ## Implementation Decisions
 
-### Held for the owner (Decisions page, Task P10.SS1.SH1.T156)
+### Held on the Decisions page (Task P10.SS1.SH1.T156), answered 19 Dec
 
-Each has a recommendation; the tickets are written to the recommendation, and the work items that depend on the answer are marked blocked until it comes.
+All seven were answered by the First Mate with the recommended option. For D7 that means options 1, 2 and 3, not 4. The tickets follow these answers.
 
-| Id | Choice | Recommended |
+| Id | Choice | Answer (the recommended option) |
 | --- | --- | --- |
 | D1 | Which of the seven ACP programs to add | Build the shared host and all seven entries; each switches on once installed and signed in with an account he already has; nothing bought. None of the seven is installed on the PC today. |
 | D2 | What fork and rewind do | Fork makes a new Ad hoc Task with its own Berth from the source's last push and the conversation up to the chosen message; rewind rolls the conversation back, and the Berth only when ticked, old commits kept on a backup branch. |
@@ -249,16 +249,7 @@ Each overlap below says what moves, what is kept, what is retired, and how old r
   | 24 | Live terminals | P22.SS2 | P22.SS2.SH1.T1 terminal bridge (24), T2 FleetView terminals and peek (25) |
   | 29 | Autocommit and repo sync | P22.SS3 | P22.SS3.SH1.T1 autocommit (26), T2 repo sync (27) |
 
-  These Targets are blocked until a decision is answered:
-  - D1: P20.SS1.SH1.T4.TG1 and TG2.
-  - D7: P20.SS4.SH1.T1.TG1.
-  - D4: P21.SS1.SH1.T2.TG2.
-  - D2: P21.SS3.SH1.T1.TG2 and P21.SS3.SH1.T2.TG1.
-  - D3: P21.SS4.SH1.T2.TG1.
-  - D5: P22.SS1.SH1.T3.TG1 and TG2.
-  - D6: P22.SS3.SH1.T1.TG1 and P22.SS3.SH1.T2.TG1.
-
-  Once a decision is answered, release its Targets with `fleetctl plan set <id> --status backlog`.
+  Nine Targets were blocked until their decision was answered. They were released once D2 to D7 came in. Only P20.SS1.SH1.T4.TG1 and TG2 stay blocked: the real-program proofs wait on the owner installing and signing in to each ACP program he wants (D1). Nothing is bought.
 - **Blocking work first, and dependencies across Planets:** the ACP host (P20, first Task) comes before the ACP permission prompts (P21); the token counter (P20) comes before fork (which marks a copied conversation) and workflows (whose budget reads it); the ask tool (P21) comes before workflows. Tasks with no blockers can start at once.
 - **Machines, Ship Classes and models** are named on every work item, by the same rule as part 1: Mac first, then the PC (at most 5 workers), then the ROG; Opus or Gemini Carbon for design and hard parts, Sonnet or Gemini Neon for ordinary features with clear tests, Haiku or Gemini Hydrogen for mechanical work and docs; never more than 10 Claude Code and 5 Antigravity agents at once.
 - **Generated, not hand-written:** `tickets-remaining.json` in this folder is the source:
@@ -266,4 +257,4 @@ Each overlap below says what moves, what is kept, what is retired, and how old r
   `bun .scratch/cloudroom-integration/make-tickets.ts --tickets tickets-remaining.json --root <repo> --mac <sector> --pc <sector> --rog <sector>`
 
   It writes `issues-remaining/` and records plan ids in `plan-ids-remaining.json`. Never run the generator on `tickets.json` again: part 1's ticket files carry acceptance ticks added after they were made, and a rerun would clear them.
-- **Waits on the owner:** D1 to D7 above. The work items that need an answer are marked blocked; the rest can start on the recommendation.
+- **Waits on the owner:** only installing and signing in to the ACP programs he wants, for their real proofs. Everything else is ready to dispatch in plan order, blocking work first.

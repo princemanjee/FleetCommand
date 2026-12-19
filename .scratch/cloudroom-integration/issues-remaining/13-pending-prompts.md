@@ -35,6 +35,6 @@
 | Plan id | Work item | Machine · Ship Class · Model |
 | --- | --- | --- |
 | P21.SS1.SH1.T2.TG1 | Hold kind field, Prompts tab data in bearings, expiry; tests | Mac · Claude Code · Sonnet |
-| P21.SS1.SH1.T2.TG2 | ACP host and Claude Code permission hook feed prompts in; answers sent back; tests with fakes (Waits on decision P10.SS1.SH1.T156.D4 (how prompts are handled)) | Mac · Claude Code · Opus |
+| P21.SS1.SH1.T2.TG2 | ACP host and Claude Code permission hook feed prompts in; answers sent back; tests with fakes | Mac · Claude Code · Opus |
 | P21.SS1.SH1.T2.TG3 | Carry-over pass for pending approvals in hold sync; approve and reject answer the hold; twice-run test | Mac · Claude Code · Sonnet |
 | P21.SS1.SH1.T2.TG4 | Decisions page Prompts tab with Allow once, Allow for session, Deny | Mac · Antigravity · Gemini Neon |

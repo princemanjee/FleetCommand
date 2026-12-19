@@ -29,5 +29,5 @@
 
 | Plan id | Work item | Machine · Ship Class · Model |
 | --- | --- | --- |
-| P22.SS3.SH1.T2.TG1 | [[repo_sync]] settings, sync branch and landing through the queue; reposync commands; tests (Waits on decision P10.SS1.SH1.T156.D6 (whether listed repos sync)) | Mac · Claude Code · Sonnet |
+| P22.SS3.SH1.T2.TG1 | [[repo_sync]] settings, sync branch and landing through the queue; reposync commands; tests | Mac · Claude Code · Sonnet |
 | P22.SS3.SH1.T2.TG2 | Proof with a throwaway repo on the Mac; proof note | Mac · Claude Code · Haiku |

@@ -30,6 +30,6 @@
 
 | Plan id | Work item | Machine · Ship Class · Model |
 | --- | --- | --- |
-| P21.SS3.SH1.T2.TG1 | fleetctl rewind with optional Berth reset and backup branch; tests (Waits on decision P10.SS1.SH1.T156.D2 (whether rewind exists and what it touches)) | Mac · Claude Code · Opus |
+| P21.SS3.SH1.T2.TG1 | fleetctl rewind with optional Berth reset and backup branch; tests | Mac · Claude Code · Opus |
 | P21.SS3.SH1.T2.TG2 | Chat tab message menu: Fork from here, Rewind to here | Mac · Antigravity · Gemini Neon |
 | P21.SS3.SH1.T2.TG3 | Proof on the Mac; proof note | Mac · Claude Code · Haiku |

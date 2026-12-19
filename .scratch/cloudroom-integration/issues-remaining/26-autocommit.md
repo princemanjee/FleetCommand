@@ -33,6 +33,6 @@
 
 | Plan id | Work item | Machine · Ship Class · Model |
 | --- | --- | --- |
-| P22.SS3.SH1.T1.TG1 | Watcher autocommit pass with the idle, main and public-repo rules; berth.autocommit and berth.push records; tests (Waits on decision P10.SS1.SH1.T156.D6 (what automatic commit covers)) | Mac · Claude Code · Sonnet |
+| P22.SS3.SH1.T1.TG1 | Watcher autocommit pass with the idle, main and public-repo rules; berth.autocommit and berth.push records; tests | Mac · Claude Code · Sonnet |
 | P22.SS3.SH1.T1.TG2 | Fallback to the nudge on a failed commit; setting docs | PC · Claude Code · Haiku |
 | P22.SS3.SH1.T1.TG3 | Proof on the Mac with a throwaway fleet home; proof note | Mac · Claude Code · Haiku |
