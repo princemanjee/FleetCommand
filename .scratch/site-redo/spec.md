@@ -1,6 +1,6 @@
 # Site redo: a marketing home page in Hyperreal 3D and Terminal
 
-Status: D12 to D15 answered by the owner on 19 Dec 2026; D1 to D6, D8, D9 and D11 still wait on him (Decisions page, P10.SS1.SH1.T159.Dn). Tickets that wait on nothing else are ready-for-agent.
+Status: D9 and D11 to D15 answered by the owner on 19 Dec 2026 (D10, a copy of D9, takes its answer); D1 to D6 and D8 still wait on him (Decisions page, P10.SS1.SH1.T159.Dn). Tickets that wait on nothing else are ready-for-agent.
 
 Plan Task: P10.SS1.SH1.T159 (grill, spec and tickets only; nothing is built or published in it).
 Decision record: ADR 0011 (the site redo keeps the local Pages build and takes the design systems in as copied files). Terms: `GLOSSARY.md`.
@@ -19,14 +19,13 @@ Today:
 
 ## Solution
 
-A new home page, and (owner's choice D11) the rest of the site brought into the same look:
+A new home page, with About and Creator in the home page's style, and the docs and manuals kept in LCARS (owner's choice D11):
 
 1. **The two design systems**, copied in from the owner's zips by a rerunnable script, never edited in place (ADR 0011). How they share the page is the owner's choice (D1); the recommended answer is option A: Hyperreal 3D is the stage (navigation, hero, sections, cards, product shots) and Terminal is the screen (every live demo of `fleetctl` is a Terminal window standing in a Hyperreal slab).
 2. **One brand hue** (D2) sets both systems at once through their shared Prism engine. Hyperreal opens in the light setting the owner picks (D3); Terminal is always dark.
 3. **A story** (D4) that shows all five areas (coding, devops, bug tracking, agents, orchestration) in one tool, in the words the owner picks (D5).
 4. **Demonstration** (D8) from real material: FleetView screenshots that already exist in the manuals, and a replayed terminal session recorded once from a real run.
-5. **One main call to action** (D9), the others as smaller links.
-6. **Real numbers** from the owner's fleet, refreshed at each publish: counts only, no money (D13: "Yes, counts only, no money").
+5. **One main call to action: install**, the one-line installer to copy (D9); GitHub, the Quick Start and a run as smaller links.6. **Real numbers** from the owner's fleet, refreshed at each publish: counts only, no money (D13: "Yes, counts only, no money").
 7. **The Prism control panel** on every page (D12: "Yes, on every page").
 8. **The site check** builds the site and checks every link before any publish (rule 4.6).
 9. **The docs move to a subfolder** (`/docs/`) with a link from the home page's main menu (owner, 19 Dec 02:28). The site root holds only the marketing pages.
@@ -42,6 +41,8 @@ His answers so far (19 Dec 2026, his exact words):
 
 | Decision | His answer |
 | --- | --- |
+| D9 | "Install: the one-line installer to copy" (D10, its copy, takes the same answer) |
+| D11 | "Restyle all of them to match the new home / docs and manuals in stay in LCARS, / Home About and Creator in the home page's style (a hybrid of Hyper3d and Terminal); / the manuals keep their search and Mac/PC filter." (line breaks shown as /). Read as: the docs and manuals stay in LCARS with their search and filter; Home, About and Creator take the hybrid style. |
 | D12 | "Yes, on every page" |
 | D13 | "Yes, counts only, no money" |
 | D14 | "ALl the above, use tabs to seperate the views" (all three groupings: by job, by the five areas tagged with who each feature helps, by team size, each a tab) |
@@ -142,8 +143,8 @@ Words come from FleetCommand's own records (the supervisor contract, ADR 0004, t
 
 The owner wants "a plan to move the docs site to a subfolder with a link from the main menu" (19 Dec 02:28). Today the Docs Library is already served at `/docs/`, but the site root also holds About, Creator and the LCARS navigation that lists every manual, so the docs and the marketing pages are one site. After the move:
 
-- the root holds only marketing pages (the home page, and About and Creator if D11 keeps them as pages);
-- everything documentation lives under `/docs/`: the Docs Library, the manuals site, decisions, ADRs, the glossary and the guides, with its own navigation;
+- the root holds only marketing pages: the home page, About and Creator, all in the home page's hybrid style (D11);
+- everything documentation lives under `/docs/`: the Docs Library, the manuals site, decisions, ADRs, the glossary and the guides, with its own navigation, still in LCARS (D11), the manuals keeping their search and Mac/PC filter;
 - the marketing main menu has a Docs link to `/docs/`; the docs navigation has a link back to the home page;
 - every address that changes keeps working through a redirect page, and the built-site link check (rule 4.6) passes;
 - the installers stay at the root (`/install.sh`, `/install.ps1`, `/install.cmd`), because the one-line install commands in the manuals and the README name those addresses.
@@ -158,7 +159,7 @@ The owner wants "a plan to move the docs site to a subfolder with a link from th
 6. As a visitor on a phone, I want the page to read well at narrow widths, so that a shared link works anywhere.
 7. As a visitor who uses a keyboard or a screen reader, I want visible focus, real headings and text alternatives for every screenshot and the replayed run, so that I can use the page.
 8. As a visitor who prefers reduced motion, I want the replay and every transition still, so that the page does not move at me.
-9. As a docs reader, I want the manuals' search, Mac and PC filter and diagrams to keep working after the restyle, so that the docs lose nothing (D11).
+9. As a docs reader, I want the manuals to stay in LCARS with their search, Mac and PC filter and diagrams working after the move to `/docs/`, so that the docs lose nothing (D11).
 10. As the owner, I want the page in my own design systems at my chosen hue, so that the site shows my design work too (D1, D2).
 11. As the owner, I want the design systems copied in by a script from my zips, so that a new version of a system is one rerun, and the site never drifts from the system.
 12. As the owner, I want the demo made from real runs and real screenshots, never invented output, so that what the page shows is true.
@@ -182,7 +183,7 @@ The owner wants "a plan to move the docs site to a subfolder with a link from th
 - **The replayed run** is recorded once from a real `fleetctl` session (its ledger and terminal text), saved as a small JSON file of timed lines in `assets/demo/`, and played by a short script into a Terminal window. With reduced motion, or with no JavaScript, the whole session shows at once. Every line comes from the recording; nothing is typed by hand.
 - **Screenshots** are chosen from `docs/manuals/*/img/`, copied at publish (as the manuals' pictures are today), each with an `alt` text naming what it shows. Any picture that shows a private detail is retaken or cropped before it goes on the home page.
 - **Numbers** (D13, counts only, no money): `scripts/fleet-numbers.ts` reads the plan and ledger at publish and writes `_data/fleet_numbers.yml` with counts only (Tasks done, merges, agents run, machines); the home page reads it with Liquid.
-- **Pages**: `index.md` is rewritten on a new `_layouts/home.html`. With D11 "restyle all", `_layouts/default.html` and the manuals site template in `scripts/docs-site.ts` move to the chosen system; the manuals keep search, the term index, the Mac and PC filter and Mermaid.
+- **Pages** (D11): `index.md` is rewritten on a new `_layouts/home.html`; About and Creator move onto the same layout. `_layouts/default.html` and the manuals site template in `scripts/docs-site.ts` stay in LCARS; the manuals keep search, the term index, the Mac and PC filter and Mermaid. The docs restyle Task (P24.SS3.SH1.T1) is not needed and waits for the First Mate to close it.
 - **The site check** (rule 4.6): `bun run check` gains a site test that checks the new pages the way `scripts/pages-site.ts` checks today's (front matter, layouts, includes, navigation links) and also that every asset a page names exists and no page loads from a CDN. Today `bun run pages:publish` checks the source copy (`checkPagesSite`, and `checkSiteLinks` over the Markdown and the manuals site) and then runs the Jekyll build, but nothing checks the links in the HTML Jekyll writes, so a broken `href` or `src` in a layout, or a missing asset, would publish. A new check reads every page of the built site (`.fleet/pages/site`) and refuses the push when any link or asset inside the site does not resolve. The dry run (`bun run pages:publish -- --dry-run`, on the Mac, where Docker runs) is then the build-and-links check every page ticket runs.
 - **Copy**: the home page's words are drafted from the chosen story and words, then put on the Decisions page for the owner's approval before the page is published (his taste: wording).
 
