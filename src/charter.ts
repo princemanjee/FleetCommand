@@ -7,6 +7,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { posix, win32 } from "node:path";
+import { type DirectorDef, parseDirector } from "./director-charter.ts";
 import { topLevelQuick } from "./git-disk.ts";
 import { isBranchName } from "./git-refs.ts";
 import { parseSchedule, ScheduleError } from "./loop-schedule.ts";
@@ -156,6 +157,11 @@ export interface Charter {
    * `Co-Authored-By:`, which is always refused. Absent means trailers other than co-authors pass.
    */
   commit?: { trailers: boolean };
+  /**
+   * `[director]` (task P10.SS1.SH1.T165): the caps and spawn order the Director keeps when it starts
+   * ready Tasks itself (src/director-charter.ts). Absent means the Director starts nothing.
+   */
+  director?: DirectorDef;
 }
 
 /** Applied to every key the charter leaves out. */
@@ -307,6 +313,7 @@ export function validateCharter(data: TomlTable): Charter {
       "loops",
       "repo_sync",
       "commit",
+      "director",
     ],
     "",
   );
@@ -526,6 +533,11 @@ export function validateCharter(data: TomlTable): Charter {
     commitTrailers = c.bool(cm, "trailers", "commit.trailers");
   }
 
+  // [director]: caps and spawn order for the Director's starts (task P10.SS1.SH1.T165)
+  let director: DirectorDef | undefined;
+  const dr = c.table(data, "director", "director");
+  if (dr) director = parseDirector(dr, SHIP_CLASSES, c.problems);
+
   // [land]: landing accepted work automatically (task P2.SS1.SH1.T57)
   let landAuto = false;
   let landPush = true;
@@ -694,6 +706,7 @@ export function validateCharter(data: TomlTable): Charter {
   };
   if (localDown !== undefined) out.local_down = localDown;
   if (commitTrailers !== undefined) out.commit = { trailers: commitTrailers };
+  if (director !== undefined) out.director = director;
   if (name !== undefined) out.name = name;
   if (sector !== undefined) out.sector = sector;
   if (shell !== undefined) out.ship.default_shell = shell;

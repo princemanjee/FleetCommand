@@ -7,6 +7,7 @@ import {
   registeredCopyElsewhere,
   sameFolder,
 } from "../src/clones.ts";
+import { installDependencies } from "../src/dependency-install.ts";
 import { buildIco, readInsigniaPngs } from "../src/insignia.ts";
 import { cleanCopyAllowed } from "../src/land-update-guard.ts";
 import { FLEETCTL_IDENTIFIER, signFleetctl } from "../src/mac-signing.ts";
@@ -30,6 +31,13 @@ if (registered !== null && !cleanCopyAllowed(mainCheckoutOf(cwd) ?? cwd)) {
       ? `fleetctl upgrade: ${main} is the home of ${registered.name}, but the registered copy is ${registered.path}. Run fleetctl consolidate to move the registration to its home, or upgrade from ${registered.path} (nothing was changed or removed)`
       : `fleetctl upgrade: ${cwd} is a stray clone of ${registered.name}; the registered one is ${registered.path}. Run the upgrade from there (nothing was changed or removed)`,
   );
+  process.exit(1);
+}
+// T167: a branch that added a dependency broke the build ("Could not resolve") on machines that had
+// not run `bun install`. Install from the lockfile first; a failure stops here with its reason.
+const installed = installDependencies(cwd);
+if (!installed.ok) {
+  console.error(`upgrade: ${installed.reason}`);
   process.exit(1);
 }
 // This system's build: Windows, macOS or Linux, on x64 or arm64.

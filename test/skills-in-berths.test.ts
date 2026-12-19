@@ -298,7 +298,10 @@ describe("skills field on Tasks and agent cards", () => {
       "tdd, code-review, tdd",
     );
     expect(added.code).toBe(0);
-    const tid = added.out.replace("added ", "").trim();
+    // The last line is `added <id>`; a suggested agent template comes before it (P23.SS1.SH1.T7).
+    const tid = (added.out.trim().split("\n").at(-1) ?? "")
+      .replace("added ", "")
+      .trim();
     expect(readPlan(repo)?.items.find((i) => i.id === tid)?.skills).toEqual([
       "tdd",
       "code-review",

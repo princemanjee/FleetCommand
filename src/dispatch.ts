@@ -34,6 +34,8 @@ import {
   type SessionFind,
   type ShipClass,
 } from "./adapters.ts";
+import type { AgentTemplate } from "./agent-templates.ts";
+import { ASK_SERVER_NAME } from "./ask-schema.ts";
 import {
   BERTH_PREFIX,
   type Berth,
@@ -51,7 +53,6 @@ import {
   sandboxUnavailable,
 } from "./berth-sandbox.ts";
 import type { LinuxReadiness } from "./berth-sandbox-linux.ts";
-import { installPermissionHook } from "./permission-hook.ts";
 import type {
   WindowsLaunchDeps,
   WindowsReadiness,
@@ -70,6 +71,13 @@ import {
   DISK_BLOCKED_KEY,
   type DiskSpaceReader,
 } from "./disk-guard.ts";
+import {
+  assertDispatchable,
+  builtBlockLines,
+  fighterTemplateLines,
+  hasTryItSteps,
+  type TemplateSource,
+} from "./dispatch-template.ts";
 import {
   FLEET_HOME_ENV,
   getFleetHome,
@@ -110,6 +118,7 @@ import {
   waitForSession,
 } from "./native-session.ts";
 import { fsIsFile, joinPath, type Platform, resolveProgram } from "./paths.ts";
+import { installPermissionHook } from "./permission-hook.ts";
 import {
   findItem,
   findRepoRoot,
@@ -122,7 +131,6 @@ import {
 } from "./plan-store.ts";
 import { REPORT_KIND } from "./report.ts";
 import { selfCommand } from "./self-command.ts";
-import { ASK_SERVER_NAME } from "./ask-schema.ts";
 
 /** The ask tool's MCP server (task P21.SS1.SH1.T1): this same fleetctl, started as `fleetctl mcp-ask`. */
 export function askMcpServer(self: string[] = selfCommand()): {
@@ -252,6 +260,19 @@ export interface DispatchInput {
    */
   limits?: HarnessLimits & { template?: string };
   /**
+   * The agent template this Commander is built from (task P23.SS1.SH1.T5): dispatch refuses a
+   * template that does not fit (wrong rank, read-only on a harness that cannot enforce it, wrong
+   * machine, a Task with no try-it steps) before anything is created, and the brief gets the
+   * "How you are built" block. `tryIt` is false for the `builder` fallback, which only warns.
+   */
+  template?: {
+    template: AgentTemplate;
+    source: TemplateSource;
+    tryIt: boolean;
+    /** Said in the result: the fallback's warning. */
+    warnings?: string[];
+  };
+  /**
    * A fork (src/fork.ts, task P21.SS3.SH1.T1): the Berth's new branch starts at `base`, the
    * source's last pushed commit. With `prepare` the program starts on a copied conversation:
    * `prepare` runs once the Berth exists and before launch, and gives the arguments that start
@@ -376,6 +397,8 @@ export interface Dispatched {
   skillsDir?: string;
   /** The template's effort, tools and MCP servers: what was set and what is not supported. */
   limits?: DispatchedLimits;
+  /** The agent template the Commander was built from, and where it was named (task P23.SS1.SH1.T5). */
+  template?: { slug: string; source: TemplateSource };
 }
 
 /** The Ship of a Task: its nearest ancestor of level `sprint`, or null. */
@@ -466,6 +489,20 @@ export async function dispatchTask(
     requireBriefTask(item);
   } catch (e) {
     throw new DispatchError("not_a_task", problem(e));
+  }
+  // The agent template's refusals come before anything is made (task P23.SS1.SH1.T5).
+  if (input.template !== undefined) {
+    assertDispatchable(input.template.template, {
+      shipClass: input.shipClass,
+      machine: deps.machine ?? thisSector(),
+      item,
+      tryIt: input.template.tryIt,
+    });
+    warnings.push(...(input.template.warnings ?? []));
+    if (!input.template.tryIt && !hasTryItSteps(item.desc))
+      warnings.push(
+        `${item.id} has no try-it steps in its description; a Task started from a named template is refused without them`,
+      );
   }
   // The Berth sandbox, when it is on, or no dispatch: a Commander never starts unbounded
   // because this system has no boundary (task P9.SS2.SH3.T1).
@@ -565,6 +602,21 @@ export async function dispatchTask(
       ...(wantedSkills.length > 0
         ? { skills: wantedSkills.map((s) => s.name) }
         : {}),
+      ...(input.template === undefined
+        ? {}
+        : {
+            built: builtBlockLines({
+              template: input.template.template,
+              source: input.template.source,
+              className: input.shipClass.name,
+              model,
+              title: item.title,
+            }),
+            fighters: fighterTemplateLines({
+              repoRoot: repo,
+              ...(deps.home === undefined ? {} : { home: deps.home }),
+            }),
+          }),
     });
   }
   if (deps.routeGate !== undefined) {
@@ -1145,6 +1197,12 @@ export async function dispatchTask(
           ...(resolvedSkills.length === 0
             ? {}
             : { skills: resolvedSkills.map((s) => s.name) }),
+          ...(input.template === undefined
+            ? {}
+            : {
+                template: input.template.template.slug,
+                template_source: input.template.source,
+              }),
           machine: deps.machine ?? thisSector(),
         },
       },
@@ -1211,6 +1269,14 @@ export async function dispatchTask(
     tab,
     event,
     warnings,
+    ...(input.template === undefined
+      ? {}
+      : {
+          template: {
+            slug: input.template.template.slug,
+            source: input.template.source,
+          },
+        }),
     ...(resolvedSkills.length === 0
       ? {}
       : {

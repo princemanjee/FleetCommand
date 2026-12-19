@@ -138,6 +138,7 @@ import { runSpendPanelCommand } from "./spend-panel.ts";
 import { installFleetCa } from "./starfleet-tls.ts";
 import { runStatusCommand, writeStatusFile } from "./status.ts";
 import { runSupervisorCommand } from "./supervisor-log.ts";
+import { runDirectorCommand } from "./director-cli.ts";
 import { MEMORY_COMMANDS, runTeamMemoryCommand } from "./team-memory.ts";
 import { runTeardownCommand } from "./teardown-cli.ts";
 import { runTeleportCommand } from "./teleport-cli.ts";
@@ -145,6 +146,7 @@ import { runTopologyCommand } from "./topology.ts";
 import { installedFleetctl, runUpgradeCommand } from "./upgrade.ts";
 import { getVersion } from "./version.ts";
 import { runWakeCommand } from "./wake-cli.ts";
+import { runRewindCommand } from "./rewind-cli.ts";
 import { runWasteCommand } from "./waste.ts";
 import {
   ensureWatcher,
@@ -177,8 +179,9 @@ export const HELP_LINES: readonly string[] = [
   "Frozen: (dev runs from a source checkout only)",
   "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, colors,",
   "  consolidate, decide, decommission, dev, doctor, events, exec, fighter, fleet, fork, fs, gate, git, guard, hc, hold,",
+  "  consolidate, decide, decommission, dev, director, doctor, events, exec, fighter, fleet, fork, gate, git, guard, hc, hold,",
   "  hp, hq, icon, import, install, land, lesson, lint, loop, mailbox, memory, migrate, orchestrator, owner, plan,",
-  "  permission, pr, preview, recall, reject, remember, reposync, resume, route, run, sandbox, say, screen, search, secret, sector, services,",
+  "  permission, pr, preview, recall, reject, remember, reposync, resume, rewind, route, run, sandbox, say, screen, search, secret, sector, services,",
   "  signin, source, spend, stats, supervisor, sync, teleport, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch, workflow",
 ];
 
@@ -678,6 +681,8 @@ export function main(
     });
   if (args[0] === "status")
     return runStatusCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "director")
+    return runDirectorCommand(args.slice(1), { out, err });
   if (args[0] === "supervisor")
     return runSupervisorCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "shipslog")
@@ -775,6 +780,8 @@ export function main(
     return runTeleportCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "fork")
     return runForkCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "rewind")
+    return runRewindCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "loop")
     return runLoopCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "workflow")

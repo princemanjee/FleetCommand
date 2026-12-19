@@ -418,7 +418,10 @@ describe("opencode", () => {
 describe("pi", () => {
   test("--tools; no MCP client; the effort is said, not passed", () => {
     const r = limitsOf("pi", SEARCH);
-    expect(r.extraArgs).toEqual(["--tools", "read,grep,find,ls,ask_owner"]);
+    expect(r.extraArgs).toEqual([
+      "--tools",
+      "read,grep,find,ls,ask_owner,report_status",
+    ]);
     expect(r.applied).toContain("MCP servers: none (pi has no MCP client)");
     // The route's provider file says supportsReasoningEffort: false; Pi then sends none.
     expect(r.notSupported).toEqual([
@@ -431,7 +434,10 @@ describe("pi", () => {
       tools: ["Read", "Bash(bun test:*)"],
       mcp: ["context7"],
     });
-    expect(r.extraArgs).toEqual(["--tools", "read,bash,ask_owner"]);
+    expect(r.extraArgs).toEqual([
+      "--tools",
+      "read,bash,ask_owner,report_status",
+    ]);
     expect(r.notSupported).toEqual([
       "command patterns (bun test): pi runs any command once bash is allowed",
       "MCP servers context7: pi has no MCP client; none given",
@@ -506,7 +512,7 @@ const PLAN = {
       level: "task",
       title: "Search",
       parent: "P1.SS1.SH1",
-      desc: "find it",
+      desc: "find it. Try it: 1. run the search and read the answer.",
       ref: 1,
       after: [],
       priority: "high",
@@ -527,8 +533,46 @@ async function repo(): Promise<string> {
   git(dir, "commit", "-q", "-m", "init");
   commission(dir);
   await importPlan(dir, JSON.stringify(PLAN), { home: base });
+  // A Commander template of the repo's own with the limits of try-it step 1 (the built-in
+  // `code-search` is a Fighter template, which dispatch refuses).
+  mkdirSync(join(dir, ".fleet", "agents"), { recursive: true });
+  writeFileSync(join(dir, ".fleet", "agents", "searcher.toml"), SEARCHER_TOML);
+  writeFileSync(
+    join(dir, ".fleet", "agents", "editor.toml"),
+    SEARCHER_TOML.replace('slug = "searcher"', 'slug = "editor"').replace(
+      "read_only = true",
+      "read_only = false",
+    ),
+  );
   return dir;
 }
+
+const SKILLS_LIB = join(base, "skills-lib");
+mkdirSync(join(SKILLS_LIB, "stand-in"), { recursive: true });
+writeFileSync(
+  join(SKILLS_LIB, "stand-in", "SKILL.md"),
+  "---\nname: stand-in\ndescription: A stand-in skill.\n---\n\nBody.\n",
+);
+
+const SEARCHER_TOML = `slug = "searcher"
+title = "Searcher"
+rank = "commander"
+role = "Searches for {task}."
+class = "claude-code"
+model = "haiku"
+effort = "low"
+skills = ["stand-in"]
+machines = []
+
+[tools]
+allow = ["Read", "Grep", "Glob"]
+mcp = []
+read_only = true
+
+[done]
+checked_by = "the First Mate"
+steps = "The Task's Try it steps."
+`;
 
 function fakeCore() {
   const runs: Record<string, unknown>[] = [];
@@ -610,6 +654,7 @@ async function cli(args: string[]) {
       home: base,
       connect: async () => fakeSession(core),
       homePull: async () => ({ state: "skipped", line: "" }),
+      skillsDir: SKILLS_LIB,
     },
   );
   return { code, out, err, argv: core.runs[0]?.argv as string[] | undefined };
@@ -617,25 +662,25 @@ async function cli(args: string[]) {
 
 describe("fleetctl dispatch --agent", () => {
   test("the template's class, model and limits; the result names each", async () => {
-    const r = await cli(["--agent", "code-search"]);
+    const r = await cli(["--agent", "searcher"]);
     expect(r.code).toBe(0);
     expect(r.argv?.slice(0, 3)).toEqual(["claude", "--model", "haiku"]);
     expect(r.argv).toContain("--tools=Read,Grep,Glob");
-    expect(r.out).toContain("template code-search: effort low (--effort)");
+    expect(r.out).toContain("template searcher: effort low (--effort)");
     expect(r.out).toContain(
-      "template code-search: MCP servers: none (--strict-mcp-config)",
+      "template searcher: MCP servers: none (--strict-mcp-config)",
     );
   });
 
   test("another class: what it cannot take is said, and the dispatch goes on", async () => {
-    const r = await cli(["--agent", "code-search", "--class", "gemini"]);
+    const r = await cli(["--agent", "editor", "--class", "gemini"]);
     expect(r.code).toBe(0);
     // (Windows starts the npm shim's node, so the program is not checked by name.)
     expect(r.argv).not.toContain("--effort");
     // The template's model belongs to its own class, so the other class picks its own.
     expect(r.argv).not.toContain("haiku");
     expect(r.out).toContain(
-      "template code-search: not supported: effort low: gemini has no effort setting",
+      "template editor: not supported: effort low: gemini has no effort setting",
     );
   });
 

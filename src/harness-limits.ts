@@ -693,7 +693,10 @@ export function piLimits(l: HarnessLimits, ctx: LimitsContext): LimitsLaunch {
     const m = mapTools(l.tools, PI_TOOLS);
     // Pi's --tools filters extension tools too, so the ask tool's extension (ask_owner, which
     // dispatch writes for every Pi launch) is named or it would be cut off.
-    r.extraArgs.push("--tools", [...m.mapped, "ask_owner"].join(","));
+    r.extraArgs.push(
+      "--tools",
+      [...m.mapped, "ask_owner", "report_status"].join(","),
+    );
     r.applied.push(`tools ${m.mapped.join(", ") || "none"} (--tools)`);
     if (m.missing.length > 0)
       r.notSupported.push(`tools ${m.missing.join(", ")}: pi has no such tool`);

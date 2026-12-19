@@ -311,7 +311,10 @@ describe("commands", () => {
         "--desc",
         "Do it.",
       ),
-    ).toEqual(["added P1.SS1.SH2.T3"]);
+    ).toEqual([
+      "agent builder (suggested: no template's role or skills matched, so builder; change it with fleetctl plan set P1.SS1.SH2.T3 --agent <slug>)",
+      "added P1.SS1.SH2.T3",
+    ]);
     const plan = readPlan(repo) as Plan;
     expect(validatePlan(plan)).toEqual([]);
     const added = plan.items.at(-1) as { created?: string };
@@ -327,6 +330,7 @@ describe("commands", () => {
       ref: 4,
       after: ["P1.SS1.SH2.T1", "P1.SS1.SH2.T2"],
       priority: "low",
+      agent: "builder",
     });
     expect(
       await ok(
@@ -705,7 +709,7 @@ describe("task assignee (plan task 164)", () => {
       "--assignee",
       "ty",
     );
-    const tid = (added[0] as string).replace("added ", "");
+    const tid = (added.at(-1) as string).replace("added ", "");
     expect(readPlan(repo)?.items.find((i) => i.id === tid)?.assignee).toBe(
       "ty",
     );

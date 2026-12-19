@@ -12,6 +12,8 @@
 // Who answers is decided by the existing flow, not here: decision D9 of 18 Dec (the First Mate answers routine
 // questions; taste, money, irreversible steps and anything outside the ask go to the owner).
 //
+// The same server also serves `report_status` (task P23.SS1.SH1.T10): `fleetctl report` for an agent with no shell.
+//
 // Also `fleetctl ask-owner` (JSON of the same shape on stdin, the result on stdout), which Pi's extension runs,
 // because Pi has no MCP of its own.
 import {
@@ -23,6 +25,10 @@ import {
   DEFAULT_TIMEOUT_S,
   MAX_QUESTIONS,
   POLL_MS,
+  REPORT_DESCRIPTION,
+  REPORT_INPUT_SCHEMA,
+  REPORT_TOOL,
+  REPORT_TOOL_STATES,
 } from "./ask-schema.ts";
 import { type DecisionOption, optionsFromFlags } from "./decision-options.ts";
 import { answeredHolds } from "./hold.ts";
@@ -34,6 +40,7 @@ import {
 } from "./reported-decisions.ts";
 import {
   MAX_LINE,
+  ReportError,
   type ReportOptions,
   report,
   resolveSpacedock,
@@ -258,6 +265,45 @@ export async function runAsk(
   }
 }
 
+/**
+ * `report_status` (task P23.SS1.SH1.T10): the same record `fleetctl report <state> <line> [--key]` makes, for an
+ * agent with no shell. A question is not one of its states; that is ask_owner.
+ */
+export async function runReportStatus(
+  input: unknown,
+  d: ReportOptions = {},
+): Promise<{ text: string; isError: boolean }> {
+  const a = (input ?? {}) as Record<string, unknown>;
+  const state = typeof a.state === "string" ? a.state.trim() : "";
+  const line =
+    typeof a.line === "string" ? a.line.replace(/\s+/g, " ").trim() : "";
+  const key =
+    typeof a.key === "string" && a.key.trim() !== "" ? a.key.trim() : undefined;
+  if (!(REPORT_TOOL_STATES as readonly string[]).includes(state))
+    return {
+      text: `report_status refused: state must be one of ${REPORT_TOOL_STATES.join(", ")} (to ask a question use ask_owner)`,
+      isError: true,
+    };
+  try {
+    const r = await report(
+      { state, line, ...(key === undefined ? {} : { key }) },
+      d,
+    );
+    const extra =
+      r.pushWarning === undefined
+        ? ""
+        : ` Push to origin failed: ${r.pushWarning}.`;
+    return { text: `Reported ${state}: ${line}.${extra}`, isError: false };
+  } catch (e) {
+    if (e instanceof ReportError)
+      return { text: `report_status refused: ${e.message}`, isError: true };
+    return {
+      text: `report_status could not report: ${(e as Error).message}`,
+      isError: true,
+    };
+  }
+}
+
 // ---- the MCP server (JSON-RPC, one message a line, over stdio) ----
 
 export const MCP_VERSION = "2024-11-05";
@@ -301,12 +347,20 @@ export async function handleRpc(
             description: ASK_DESCRIPTION,
             inputSchema: ASK_INPUT_SCHEMA,
           },
+          {
+            name: REPORT_TOOL,
+            description: REPORT_DESCRIPTION,
+            inputSchema: REPORT_INPUT_SCHEMA,
+          },
         ],
       });
     case "tools/call": {
-      if (msg.params?.name !== ASK_TOOL)
+      if (msg.params?.name !== ASK_TOOL && msg.params?.name !== REPORT_TOOL)
         return fail(-32602, `unknown tool ${String(msg.params?.name)}`);
-      const r = await runAsk(msg.params?.arguments, d);
+      const r =
+        msg.params?.name === REPORT_TOOL
+          ? await runReportStatus(msg.params?.arguments, d)
+          : await runAsk(msg.params?.arguments, d);
       return reply({
         content: [{ type: "text", text: r.text }],
         isError: r.isError,
