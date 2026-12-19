@@ -67,7 +67,16 @@ import {
   newInboxTracker,
 } from "./inbox.ts";
 import { selfCore, syncFleet } from "./fleet-roster.ts";
-import { createHcClient, HcError } from "./herdr/client.ts";
+import { createHcClient, type HcClient, HcError } from "./herdr/client.ts";
+import {
+  asleepOf,
+  openMessages,
+  type SleepPassOptions,
+  type SleepSpacedock,
+  sleepAfterMs,
+  sleepPass,
+  wakeTask,
+} from "./idle-sleep.ts";
 import { subscribeEvents } from "./herdr/events.ts";
 import { type ConnectOptions, connectHc } from "./herdr/transport.ts";
 import type { Terminal } from "./herdr/types.ts";
@@ -79,6 +88,7 @@ import {
   type LedgerRecord,
   ledgerPath,
   parseLedgerLine,
+  readLedger,
   withLedgerLock,
 } from "./ledger.ts";
 import {
@@ -134,6 +144,7 @@ import {
   hasPendingChatMessages,
   NUDGE_POLL_MS,
   NUDGE_WAIT_MS,
+  readHandoffText,
   runSupervisorPass,
   SUPERVISOR_EVERY_MS,
   SUPERVISOR_INITIAL_DELAY_MS,
@@ -375,6 +386,18 @@ export interface WatchOptions {
    */
   inboxMs?: number | null;
   /**
+   * How long a Commander may stay idle (nothing queued, native session ready) before its terminal is closed and it
+   * is asleep (task P16.SS2.SH1.T1, src/idle-sleep.ts); `null` never. Default: the fleet setting
+   * `sleep_after_minutes` (30 when unset, 0 off), read again each minute. The pass runs every minute (`sleepScanMs`).
+   */
+  sleepAfterMs?: number | null;
+  /** How often the sleep pass runs. Default 60 s. */
+  sleepScanMs?: number;
+  /** Overrides for the sleep pass (tests): the preflight's machine and program runner, the clock, the close. */
+  sleepDeps?: Partial<Omit<SleepPassOptions, "afterMs">>;
+  /** Wakes an asleep Task for its inbox; default `wakeTask` (tests pass a fake). */
+  wake?: typeof wakeTask;
+  /**
    * How often each project's plan is refreshed from the plan home on a machine that is not the home (task
    * P10.SS1.SH1.T97); `null` never. Default 60 s (HOME_PULL_EVERY_MS). Off in tests (FLEETCTL_NO_SHARED_PLAN).
    */
@@ -550,6 +573,7 @@ const INBOX_EVERY_MS = 5_000;
 async function inboxDeliverPass(
   o: WatchOptions,
   tracker: InboxTracker,
+  wakeTried: Map<string, number> = new Map(),
 ): Promise<void> {
   const work: { root: string; task: string; spacedock: string }[] = [];
   for (const s of listSpacedocks({ fleetHome: o.fleetHome })) {
@@ -600,6 +624,9 @@ async function inboxDeliverPass(
         },
       });
       const agent = terminals.find((t) => t.state !== "finished");
+      // A message to an asleep Commander resumes it first (task P16.SS2.SH1.T1); the message is typed on a later
+      // pass, once the woken Commander is idle.
+      if (agent === undefined) await wakeForInbox(client, w, o, wakeTried);
       const r = await inboxPass(
         w.root,
         w.task,
@@ -616,6 +643,89 @@ async function inboxDeliverPass(
     }
   } catch (e) {
     o.log?.(`inbox: ${e instanceof Error ? e.message : String(e)}; will retry`);
+  } finally {
+    session?.close();
+  }
+}
+
+/** How long a wake that failed waits before it is tried again. */
+const WAKE_RETRY_MS = 60_000;
+
+/** Wake an asleep Task that has open inbox messages and no live Commander (task P16.SS2.SH1.T1). */
+async function wakeForInbox(
+  client: Pick<HcClient, "call">,
+  w: { root: string; task: string; spacedock: string },
+  o: WatchOptions,
+  tried: Map<string, number>,
+): Promise<void> {
+  const ledger = ledgerPath(w.root);
+  if (!existsSync(ledger)) return;
+  if (asleepOf(readLedger(ledger).records, w.task) === null) return;
+  const key = `${w.root}|${w.task}`;
+  const last = tried.get(key);
+  if (last !== undefined && Date.now() - last < WAKE_RETRY_MS) return;
+  tried.set(key, Date.now());
+  const messages = openMessages(w.root, w.task);
+  try {
+    const fleetHome = o.fleetHome ?? getFleetHome();
+    const r = await (o.wake ?? wakeTask)(client, w.root, w.task, messages, {
+      fleetHome,
+      handoff: (spacedock, task) => readHandoffText(fleetHome, spacedock, task),
+    });
+    tried.delete(key);
+    o.log?.(
+      `${w.spacedock}/${w.task}: woke from sleep (${r.how}) as ${r.address} for message${messages.length === 1 ? "" : "s"} ${messages.join(", ")}`,
+    );
+  } catch (e) {
+    o.log?.(
+      `${w.spacedock}/${w.task}: wake failed: ${e instanceof Error ? e.message : String(e)}; will retry`,
+    );
+  }
+}
+
+/** How often the sleep pass runs. */
+const SLEEP_EVERY_MS = 60_000;
+
+/** One sleep pass over every registered spacedock (task P16.SS2.SH1.T1). */
+async function idleSleepPass(o: WatchOptions, afterMs: number): Promise<void> {
+  if (o.connect === null) return;
+  const docks: SleepSpacedock[] = [];
+  for (const s of listSpacedocks({ fleetHome: o.fleetHome })) {
+    try {
+      const ledger = ledgerPath(s.path);
+      if (!existsSync(ledger)) continue;
+      docks.push({
+        root: s.path,
+        name: spacedockNameOf(
+          loadCharter(s.path).charter,
+          s.path,
+          process.platform as Platform,
+        ),
+        records: readLedger(ledger).records,
+      });
+    } catch {
+      // a spacedock without a charter or ledger has no Commanders to sleep
+    }
+  }
+  if (docks.length === 0) return;
+  let session: Awaited<ReturnType<typeof connectHc>> | undefined;
+  try {
+    session = await connectHc({ timeoutMs: 5000, ...o.connect });
+    const client = createHcClient(session);
+    await client.hello();
+    const fleetHome = o.fleetHome ?? getFleetHome();
+    const slept = await sleepPass(client, docks, {
+      afterMs,
+      held: (addr) => isCommanderQuotaHeld(fleetHome, addr) !== undefined,
+      log: o.log,
+      ...o.sleepDeps,
+    });
+    for (const s of slept)
+      o.log?.(
+        `${s.spacedock}/${s.task}: asleep after ${Math.round(s.idleMs / 60_000)} min idle (closed ${s.address}; session ${s.session} kept)`,
+      );
+  } catch (e) {
+    o.log?.(`sleep: ${e instanceof Error ? e.message : String(e)}`);
   } finally {
     session?.close();
   }
@@ -895,6 +1005,12 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastAnswers = 0;
   let lastInbox = 0;
   const inboxTracker = newInboxTracker();
+  const wakeTried = new Map<string, number>();
+  const sleepHome = o.fleetHome ?? getFleetHome();
+  let sleepAfter: number | null =
+    o.sleepAfterMs === undefined ? sleepAfterMs(sleepHome) : o.sleepAfterMs;
+  let lastSleepSettings = Date.now();
+  let lastSleep = 0;
   const answersSeen: AnswerSeen = new Map();
   let lastKernel = 0;
   // The first probe is one interval after start, so a short run never starts one.
@@ -974,7 +1090,22 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
         Date.now() - lastInbox >= (o.inboxMs ?? INBOX_EVERY_MS)
       ) {
         lastInbox = Date.now();
-        await inboxDeliverPass(o, inboxTracker);
+        await inboxDeliverPass(o, inboxTracker, wakeTried);
+      }
+      // Idle sleep (task P16.SS2.SH1.T1): the setting is read again each minute unless `sleepAfterMs` sets it.
+      if (
+        o.sleepAfterMs === undefined &&
+        Date.now() - lastSleepSettings >= 60_000
+      ) {
+        lastSleepSettings = Date.now();
+        sleepAfter = sleepAfterMs(sleepHome);
+      }
+      if (
+        sleepAfter !== null &&
+        Date.now() - lastSleep >= (o.sleepScanMs ?? SLEEP_EVERY_MS)
+      ) {
+        lastSleep = Date.now();
+        await idleSleepPass(o, sleepAfter);
       }
       if (Date.now() - lastDeliver >= 1000) {
         lastDeliver = Date.now();

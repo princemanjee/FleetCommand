@@ -753,6 +753,43 @@ describe("watcher supervisor rules (unit)", () => {
     );
   });
 
+  // Task P16.SS2.SH1.T1: an asleep Commander's terminal was closed on purpose; only a message wakes it.
+  test("an asleep Commander is not auto-restarted; once woken (ship.wake) it is supervised again", async () => {
+    const home = joinPath(PLAT, base, "u-asleep");
+    const repo = await makeSpacedock("asleep", home, [
+      { id: "T1", title: "Sleep", status: "doing" },
+    ]);
+    const dockName = readSpacedockRegistry(home)[0]?.name as string;
+    const mirrorDir = spacedockMirrorDir(repo, { fleetHome: home });
+    const add = (kind: string, data: Record<string, unknown>) =>
+      appendEvent(repo, { kind, data }, { mirrorDir });
+    await add(DISPATCH_EVENT, {
+      task: "T1",
+      spacedock: dockName,
+      class: "claude-code",
+      kind: "build",
+    });
+    await add("ship.sleep", { task: "T1", terminal: "t1", session: "s" });
+    const fresh: string[] = [];
+    const run = () =>
+      runSupervisorPass(scriptedCore([]).client, createSupervisorRuntime(0), {
+        fleetHome: home,
+        wakes: wakeQueuePaths(home),
+        now: 100_000,
+        getProviderLeftPct: () => 80,
+        preflight: { home, machine: "here" },
+        restartLaunch: async (_c, req) => {
+          fresh.push(req.message);
+        },
+      });
+    const asleep = await run();
+    expect(asleep.some((a) => a.kind === "restart")).toBe(false);
+    expect(fresh).toEqual([]);
+    await add("ship.wake", { task: "T1", terminal: "t2" });
+    const woken = await run();
+    expect(woken.some((a) => a.kind === "restart")).toBe(true);
+  });
+
   for (const state of ["blocked", "paused"]) {
     test(`a doing task whose last report is an open ${state} is not restarted until that key is resolved`, async () => {
       const home = joinPath(PLAT, base, `u-open-${state}`);

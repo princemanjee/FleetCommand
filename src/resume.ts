@@ -187,8 +187,10 @@ export interface ResumeInput {
   handoff?: string | ((spacedock: string, task: string) => string);
   /** Never fall back to a fresh launch: refuse instead (`recover --resume` on a session not ready). */
   resumeOnly?: boolean;
-  /** Who asked, for the ledger record: `owner` (the command) or `supervisor`. */
+  /** Who asked, for the ledger record: `owner` (the command), `supervisor` or `wake` (a message to an asleep Task). */
   by?: string;
+  /** The first message when resumed into its own conversation; default `resumeMessage`. */
+  message?: (task: string, uncertain: readonly number[]) => string;
   readyTimeoutMs?: number;
 }
 
@@ -442,7 +444,7 @@ export async function resumeTask(
   let message = "";
 
   if (preflight.status === "ready" && preflight.id !== null) {
-    message = resumeMessage(task, uncertain);
+    message = (input.message ?? resumeMessage)(task, uncertain);
     try {
       launched = await launch(
         client,
