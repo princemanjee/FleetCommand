@@ -4,10 +4,24 @@
 // "panic(main thread): Segmentation fault" and no test named (ticket 33). Smaller processes have
 // never crashed. Nothing is skipped: every file runs, with the same flags and the same preload
 // (bunfig.toml) as `bun test <file>`. Same command on macOS and Windows.
+//
+// A group never waits forever (task P10.SS1.SH1.T161: on the ROG the fourth group "never finished").
+// The runner waits for a group's output only until a few seconds after its Bun process ends, so a
+// process a test left running with the output still open cannot hold the run; a group that runs past
+// its time limit is ended with its whole process tree and named as failed; and a line each minute
+// shows a long group is still running, because Bun prints nothing for passing files when its output
+// is not a terminal.
 import { Glob } from "bun";
+import { processTreeEnd } from "../src/proc.ts";
 
 export const GROUP_COUNT = 4;
 export const TIMEOUT_MS = "120000";
+/** A group's time limit; FLEET_TEST_GROUP_MINUTES changes it. The ROG's slowest group took 12.5 minutes. */
+export const GROUP_LIMIT_MINUTES = 40;
+/** How long to read a group's output after its Bun process ended. */
+export const DRAIN_MS = 10_000;
+/** How often a running group says it is still running. */
+export const HEARTBEAT_MS = 60_000;
 export type Counts = { pass: number; fail: number; skip: number };
 export type GroupResult = {
   files: string[];
@@ -17,7 +31,41 @@ export type GroupResult = {
   splits?: number;
   /** Single files that crashed Bun when run on their own. */
   crashedFiles?: string[];
+  /** The group ran past its time limit and was ended; it is not run again. */
+  timedOut?: boolean;
+  /** Bun ended but a process it started still held the output open; reading stopped. */
+  heldOpen?: boolean;
 };
+
+/** The group time limit in milliseconds: FLEET_TEST_GROUP_MINUTES when it is a positive number. */
+export function groupLimitMs(env: Record<string, string | undefined>): number {
+  const n = Number(env.FLEET_TEST_GROUP_MINUTES);
+  return (Number.isFinite(n) && n > 0 ? n : GROUP_LIMIT_MINUTES) * 60_000;
+}
+
+/**
+ * Read `stream` into `onText` until it ends or `stop` settles, whichever is first; then let it go.
+ * True when the stream ended by itself, false when reading stopped at `stop`.
+ */
+export async function readUntil(
+  stream: ReadableStream<Uint8Array>,
+  onText: (text: string) => void,
+  stop: Promise<unknown>,
+): Promise<boolean> {
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  const stopped = stop.then(() => "stop" as const);
+  try {
+    for (;;) {
+      const next = await Promise.race([reader.read(), stopped]);
+      if (next === "stop") return false;
+      if (next.done) return true;
+      onText(decoder.decode(next.value, { stream: true }));
+    }
+  } finally {
+    reader.cancel().catch(() => {});
+  }
+}
 
 /** Two contiguous halves of a crashed group; null for one file, which cannot be split. */
 export function halves(files: string[]): [string[], string[]] | null {
@@ -37,7 +85,8 @@ export async function runSplitting(
   onSplit: (files: string[], exitCode: number | null) => void = () => {},
 ): Promise<GroupResult> {
   const r = await run(files);
-  if (r.counts !== null) return { ...r, splits: 0, crashedFiles: [] };
+  if (r.counts !== null || r.timedOut)
+    return { ...r, splits: 0, crashedFiles: [] };
   const parts = halves(files);
   if (parts === null) {
     return {
@@ -66,6 +115,8 @@ export async function runSplitting(
     counts,
     splits: 1 + sub.reduce((n, x) => n + (x.splits ?? 0), 0),
     crashedFiles,
+    timedOut: sub.some((x) => x.timedOut),
+    heldOpen: sub.some((x) => x.heldOpen),
   };
 }
 
@@ -136,6 +187,17 @@ export function summarize(results: GroupResult[]): {
         `${f} crashed Bun on its own (run alone, no totals printed)`,
       );
     }
+    if (r.heldOpen) {
+      notes.push(
+        `group ${i + 1}: Bun ended but a process a test started still held its output open; the runner stopped reading after ${DRAIN_MS / 1000} s`,
+      );
+    }
+    if (r.timedOut) {
+      problems.push(
+        `${name} ran past its time limit and was ended with its processes (FLEET_TEST_GROUP_MINUTES sets the limit)`,
+      );
+      return;
+    }
     if (r.counts === null) {
       if (r.crashedFiles?.length) return;
       problems.push(
@@ -185,29 +247,77 @@ export function strayProblems(before: string[], after: string[]): string[] {
     );
 }
 
-async function runGroup(files: string[]): Promise<GroupResult> {
-  const proc = Bun.spawn(
-    [process.execPath, "test", "--timeout", TIMEOUT_MS, ...files],
-    { stdout: "pipe", stderr: "pipe", stdin: "ignore" },
+/**
+ * Run `argv` as one group: copy its output through, stop reading `drainMs` after it ends, and end
+ * it with its process tree after `limitMs`. `heartbeat` is called every `heartbeatMs` with the
+ * minutes it has run.
+ */
+export async function runCommandGroup(
+  argv: string[],
+  files: string[],
+  opts: {
+    limitMs: number;
+    drainMs?: number;
+    heartbeatMs?: number;
+    heartbeat?: (minutes: number) => void;
+    stdout?: (s: string) => void;
+    stderr?: (s: string) => void;
+  },
+): Promise<GroupResult> {
+  const proc = Bun.spawn(argv, {
+    stdout: "pipe",
+    stderr: "pipe",
+    stdin: "ignore",
+  });
+  const started = Date.now();
+  let timedOut = false;
+  const limit = setTimeout(() => {
+    timedOut = true;
+    processTreeEnd(proc.pid);
+  }, opts.limitMs);
+  const beat = setInterval(
+    () => opts.heartbeat?.(Math.round((Date.now() - started) / 60_000)),
+    opts.heartbeatMs ?? HEARTBEAT_MS,
+  );
+  const drained = proc.exited.then(
+    () => new Promise((r) => setTimeout(r, opts.drainMs ?? DRAIN_MS)),
   );
   let text = "";
-  const pump = async (
-    stream: ReadableStream<Uint8Array>,
-    out: NodeJS.WriteStream,
-  ) => {
-    const decoder = new TextDecoder();
-    for await (const chunk of stream) {
-      const s = decoder.decode(chunk, { stream: true });
-      text += s;
-      out.write(s);
-    }
+  const sink = (write?: (s: string) => void) => (s: string) => {
+    text += s;
+    write?.(s);
   };
-  await Promise.all([
-    pump(proc.stdout, process.stdout),
-    pump(proc.stderr, process.stderr),
-  ]);
-  const exitCode = await proc.exited;
-  return { files, exitCode, counts: parseCounts(text) };
+  try {
+    const ended = await Promise.all([
+      readUntil(proc.stdout, sink(opts.stdout), drained),
+      readUntil(proc.stderr, sink(opts.stderr), drained),
+    ]);
+    const exitCode = await proc.exited;
+    return {
+      files,
+      exitCode,
+      counts: timedOut ? null : parseCounts(text),
+      timedOut,
+      heldOpen: ended.includes(false),
+    };
+  } finally {
+    clearTimeout(limit);
+    clearInterval(beat);
+  }
+}
+
+async function runGroup(files: string[]): Promise<GroupResult> {
+  return runCommandGroup(
+    [process.execPath, "test", "--timeout", TIMEOUT_MS, ...files],
+    files,
+    {
+      limitMs: groupLimitMs(process.env),
+      heartbeat: (m) =>
+        console.log(`... ${files.length} files still running, ${m} min`),
+      stdout: (s) => process.stdout.write(s),
+      stderr: (s) => process.stderr.write(s),
+    },
+  );
 }
 
 if (import.meta.main) {

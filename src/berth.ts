@@ -567,6 +567,8 @@ export function listBerths(repo: string, opts: BerthOptions = {}): Berth[] {
 export interface GetOptions extends BerthOptions {
   /** The Ship's sprint id; its branch is `fleet/ship/sprint-<id>`. */
   ship?: string;
+  /** Where a new branch starts, in place of the Ship's or the default branch (a fork: the source's last pushed commit). */
+  base?: string;
 }
 
 /**
@@ -609,7 +611,8 @@ function takeBerth(repo: string, task: string, opts: GetOptions): GetResult {
   let base: string | undefined;
   let note: string | undefined;
   if (!branchExists(c.root, branch)) {
-    if (opts.ship !== undefined) {
+    if (opts.base !== undefined) base = opts.base;
+    else if (opts.ship !== undefined) {
       const shipBranch = `${SHIP_BRANCH_PREFIX}${opts.ship}`;
       if (branchExists(c.root, shipBranch)) base = shipBranch;
       else
