@@ -29,6 +29,14 @@ export function traceSend(text, to) {
 export function traceSaid(s, ok) {
   if (s) traceChat(`said ${ok ? "ok" : "FAILED"} +${Date.now() - s.at} ms "${s.text.slice(0, 60)}"`);
 }
+// The first frame that lists any line after the chat panel starts, once per window (task P10.SS1.SH1.T176): how long
+// the owner looked at an empty chat, and where the lines came from ("saved", "chat file" or "conversation").
+export function traceChatStart() { CT.start ??= Date.now(); }
+export function traceFirstLines(list, from) {
+  if (CT.start == null || CT.first || !Array.isArray(list) || list.length === 0) return;
+  CT.first = Date.now();
+  traceChat(`first lines n=${list.length} +${CT.first - CT.start} ms from ${from}`);
+}
 // Called with each frame's list: notes the first frame that shows each send (`pending`: only as the line kept on the
 // screen until the ledger has it) and the first that shows it from the ledger.
 export function traceShown(list, drawMs) {

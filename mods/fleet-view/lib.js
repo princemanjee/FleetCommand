@@ -2677,6 +2677,18 @@ export async function readChatFile(path) {
   const text = await readHere(`${slash(path)}/.fleet/ledger/${CHAT_FILE}`).catch(() => null);
   return typeof text === "string" ? mapLedgerEvents(jsonl(text)) : null;
 }
+/**
+ * The folder of this machine's spacedock `slug`, read from the fleet home's `spacedocks.json` (src/fleet-home.ts) with
+ * no fleetctl call: a window just started knows no spacedock yet (task P10.SS1.SH1.T176). null for another machine's
+ * slug, or when it is not listed there.
+ */
+export async function localSpacedockPath(slug) {
+  const { fleet, name } = parseSpacedockSlug(slug);
+  if (!name || !isLocalFleet(fleet)) return null;
+  const list = parse(await readHere(`${fleetHome()}/spacedocks.json`).catch(() => null), []);
+  const hit = arr(list).find((e) => e && e.name === name && typeof e.path === "string");
+  return hit ? slash(hit.path) : null;
+}
 export async function loadChatEvents(slug) {
   if (!slug || demo() || isHerdrSlug(slug)) return loadEvents(slug);
   const sd = cachedSpacedock(slug);
