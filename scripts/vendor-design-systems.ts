@@ -4,7 +4,7 @@
 // files byte for byte. The zips are read in memory and never unzipped onto disk. The site loads nothing from a CDN.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { gunzipSync, inflateRawSync } from "node:zlib";
 
 export interface SystemSpec {
@@ -412,7 +412,8 @@ export function parseArgs(argv: string[]): { zips: string; out: string } {
     throw new Error(
       'usage: bun scripts/vendor-design-systems.ts --zips "<folder with the two zips>"',
     );
-  return { zips: resolve(zips), out: resolve(out) };
+  // Returned as given: no resolve, so a Windows path stays the path the user typed.
+  return { zips, out };
 }
 
 if (import.meta.main) {

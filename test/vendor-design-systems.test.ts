@@ -98,7 +98,8 @@ function tree(dir: string, base = dir): Record<string, string> {
   for (const n of readdirSync(dir)) {
     const p = join(dir, n);
     if (statSync(p).isDirectory()) Object.assign(out, tree(p, base));
-    else out[p.slice(base.length)] = readFileSync(p, "utf8");
+    else
+      out[p.slice(base.length).replaceAll("\\", "/")] = readFileSync(p, "utf8");
   }
   return out;
 }
