@@ -38,6 +38,7 @@ import { buildSite, mermaidPath } from "./docs-site.ts";
 import { writePublished } from "../src/docs-publish.ts";
 import { checkSiteLinks } from "./check-links.ts";
 import { checkPagesSite, MANUALS_SITE } from "./pages-site.ts";
+import { defaultSources, writeNumbers } from "./fleet-numbers.ts";
 
 // The manuals site is ignored by git (bug B25): branches never carry it, and the publish builds it
 // into its copy of HEAD.
@@ -217,6 +218,8 @@ function build(repo: string, dirs: ReturnType<typeof pagesDirs>, ref = "HEAD") {
     );
   }
   log(`built the manuals site into ${MANUALS_SITE} of the copy`);
+  // The fleet's numbers (counts only, D13) go into the copy for the home page, never into a commit.
+  log(`fleet numbers: ${writeNumbers(dirs.src, defaultSources(repo))}`);
   log(`$ docker ${dockerArgs(dirs.work).join(" ")}`);
   const r = spawnSync("docker", dockerArgs(dirs.work), {
     stdio: "inherit",
