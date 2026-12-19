@@ -126,7 +126,12 @@ async function waitTurn(
       (x) => x.address === address,
     );
     const state = row?.state ?? "gone";
-    if (seen.at(-1) !== state) seen.push(state);
+    if (seen.at(-1) !== state) {
+      seen.push(state);
+      say(
+        `  ${address} is ${state} (status ${row?.status ?? "none"}, turn ${row?.turn ?? 0})`,
+      );
+    }
     if (state === "idle" && (row?.turn ?? 0) > afterTurn) return row?.turn ?? 0;
     if (state === "blocked") {
       say(`  the agent is blocked (a prompt); pressing esc`);
@@ -212,7 +217,7 @@ try {
   address = d.address;
   say(`dispatched ${cls.name} at ${address} in ${d.berth.path}`);
   for (const w of d.warnings) say(`  dispatch warned: ${w}`);
-  const turn1 = await waitTurn(address, 0, 300_000);
+  const turn1 = await waitTurn(address, 0, 120_000);
   const screen1 = await createTerminalOps(c).read(address, 40);
   say(
     `first turn done (turn ${turn1}); its screen ends:\n${tail(screen1.text, 8)}`,
