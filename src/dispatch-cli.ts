@@ -225,6 +225,8 @@ export async function runDispatchCommand(
     // effort, tool allow list and MCP servers on this launch.
     // Not the plan home: the Task may have been made there a moment ago (task P10.SS1.SH1.T97);
     // the Task's `agent` field is read from it, so it is pulled first.
+    // An unknown --class is the first thing said, as before the plan is read.
+    if (str("class") !== undefined) findShipClass(str("class") as string);
     await pullHome(repoArg, o);
     const wantsLocal = [...flags.keys()].some(
       (k) => k === "local" || k.startsWith("local-"),

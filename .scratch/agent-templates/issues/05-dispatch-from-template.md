@@ -16,9 +16,9 @@ Add fleetctl dispatch <task> --agent <slug>, the Task field agent (fleetctl plan
 
 ## Acceptance
 
-- [ ] unit tests for each refusal and for the precedence order
-- [ ] the brief of a dispatched Commander shows the six fields
-- [ ] fleetctl plan show <task> shows the agent field; the run's detail shows the template used
+- [x] unit tests for each refusal and for the precedence order
+- [x] the brief of a dispatched Commander shows the six fields
+- [x] fleetctl plan show <task> shows the agent field; the run's detail shows the template used
 - [ ] `bun run check` passes
 
 ## Try it
