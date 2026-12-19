@@ -216,7 +216,12 @@ export function assertDispatchable(template: AgentTemplate, r: Refusals): void {
 
 /** The warning for a dispatch that named no template: it uses `builder` until the backfill is done. */
 export function fallbackWarning(task: string): string {
-  return `no agent template named for ${task}; using ${FALLBACK_TEMPLATE} (set one with fleetctl plan set ${task} --agent <slug>; dispatch will refuse a Task with no template once the backfill is done)`;
+  return `no agent template named for ${task}; using ${FALLBACK_TEMPLATE} (set one with fleetctl plan set ${task} --agent <slug>; dispatch will refuse a Task with no template once fleetctl plan backfill-agents has run)`;
+}
+
+/** The refusal for a Task with no template once the backfill has run on its plan (task P23.SS1.SH1.T7). */
+export function noTemplateRefusal(task: string): string {
+  return `${task} names no agent template, and the backfill has run on this plan, so dispatch no longer falls back to ${FALLBACK_TEMPLATE}; set one with fleetctl plan set ${task} --agent <slug> (fleetctl agent template list), or run fleetctl dispatch ${task} --agent <slug>`;
 }
 
 /** What the brief's "How you are built" block is made from: the template as this run uses it. */
