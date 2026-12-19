@@ -630,6 +630,7 @@ describe("dispatch copies skills into the Berth", () => {
 
     // Default user folders when nothing is configured.
     const defaults = skillsLibraryDirs({
+      builtinDir: null,
       platform: "darwin",
       home: fakeHome,
       fleetHome: fakeFleet,
@@ -650,6 +651,7 @@ describe("dispatch copies skills into the Berth", () => {
     });
     expect(
       skillsLibraryDirs({
+        builtinDir: null,
         platform: "darwin",
         home: fakeHome,
         fleetHome: fakeFleet,
@@ -660,12 +662,69 @@ describe("dispatch copies skills into the Berth", () => {
     // FLEET_SKILLS_DIR overrides settings.skills_dir.
     expect(
       skillsLibraryDirs({
+        builtinDir: null,
         platform: "darwin",
         home: fakeHome,
         fleetHome: fakeFleet,
         env: { [SKILLS_DIR_ENV]: "/lib/one:/lib/two" },
       }),
     ).toEqual(["/lib/one", "/lib/two"]);
+
+    // The built-in folder is searched last, after every other place.
+    expect(
+      skillsLibraryDirs({
+        builtinDir: "/builtin",
+        platform: "darwin",
+        home: fakeHome,
+        fleetHome: fakeFleet,
+        env: { [SKILLS_DIR_ENV]: "/lib/one" },
+      }),
+    ).toEqual(["/lib/one", "/builtin"]);
+  });
+
+  test("a built-in skill is copied into the Berth, and the owner's library copy wins over it", async () => {
+    const repo = await freshRepo(fleetHome);
+    const lib = join(base, `lib-${seq++}`);
+    mkdirSync(lib, { recursive: true });
+    const builtin = join(base, `builtin-${seq++}`);
+    const body = (who: string) =>
+      `---\nname: decisions\ndescription: ${who}.\n---\n\n${who} copy\n`;
+    writeSkill(builtin, "decisions", { content: body("builtin") });
+    const set = await runCli(
+      "task",
+      "set",
+      "--root",
+      repo,
+      TASK,
+      "--skills",
+      "decisions",
+    );
+    expect(set.code).toBe(0);
+
+    const dispatchOnce = async (): Promise<string> => {
+      const res = await dispatchTask(
+        fakeCore().client,
+        { task: TASK, repo, kind: "build", shipClass: CLAUDE },
+        {
+          home: base,
+          fleetHome,
+          skillsDir: lib,
+          builtinSkillsDir: builtin,
+          ledger: LEDGER,
+          ...NO_SLEEP,
+        },
+      );
+      return readFileSync(
+        join(res.berth.path, ".claude", "skills", "decisions", "SKILL.md"),
+        "utf8",
+      );
+    };
+    expect(await dispatchOnce()).toContain("builtin copy");
+
+    writeSkill(lib, "decisions", { content: body("owner") });
+    const second = await dispatchOnce();
+    expect(second).toContain("owner copy");
+    expect(second).not.toContain("builtin copy");
   });
 });
 
