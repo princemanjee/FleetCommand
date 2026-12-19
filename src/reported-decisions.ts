@@ -22,6 +22,7 @@ import {
   normalizeOptions,
   recommendedReasons,
 } from "./decision-options.ts";
+import { DOCS_PROMPT, openDocsQuestion } from "./docs-publish.ts";
 import { answerHold, CUSTOM_OPTION, holdTask } from "./hold.ts";
 import {
   appendEvent,
@@ -188,6 +189,9 @@ async function pass(
       if (origin?.level !== "task" || origin.status === "done") continue;
       // Task P10.SS1.SH1.T143: a report on a decision's own id is not held again; the decision is the question.
       if (origin.hold !== undefined) continue;
+      // ...and the docs update question already open anywhere in the plan is not asked again.
+      if (d.line === DOCS_PROMPT && openDocsQuestion(plan) !== undefined)
+        continue;
       const item = await holdTask(
         root,
         {
