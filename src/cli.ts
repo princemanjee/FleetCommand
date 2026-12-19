@@ -76,6 +76,7 @@ import { makeIconHooks, runIconCommand } from "./insignia-cli.ts";
 import { herdrHomeDir, runInstallCommand } from "./install.ts";
 import { realThrowawayReason } from "./install-scope.ts";
 import { runLandCommand } from "./land-cli.ts";
+import { runRepoSyncCommand } from "./repo-sync-cli.ts";
 import { runLessonCommand } from "./lesson-cli.ts";
 import { runLoopCommand } from "./loop-cli.ts";
 import { LedgerError } from "./ledger.ts";
@@ -174,7 +175,7 @@ export const HELP_LINES: readonly string[] = [
   "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, colors,",
   "  consolidate, decide, decommission, dev, doctor, events, exec, fighter, fleet, fork, gate, git, guard, hc, hold,",
   "  hp, hq, icon, import, install, land, lesson, lint, loop, mailbox, memory, migrate, orchestrator, owner, plan,",
-  "  permission, pr, preview, recall, reject, remember, resume, route, run, sandbox, say, screen, search, secret, sector, services,",
+  "  permission, pr, preview, recall, reject, remember, reposync, resume, route, run, sandbox, say, screen, search, secret, sector, services,",
   "  signin, source, spend, stats, supervisor, sync, teleport, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch, workflow",
 ];
 
@@ -771,6 +772,8 @@ export function main(
     return runLoopCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "workflow")
     return runWorkflowCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "reposync")
+    return runRepoSyncCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "land")
     return runLandCommand(args.slice(1), { out, err, home: homedir() });
   if (

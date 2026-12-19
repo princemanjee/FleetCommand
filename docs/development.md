@@ -2750,6 +2750,25 @@ Task P23.SS1.SH1.T1; spec `.scratch/agent-templates/spec.md` sections 4 and 6. A
 
 Check: `bun test test/agent-templates.test.ts test/skills-in-berths.test.ts`.
 
+### Effort, tools and MCP servers on each harness (task P23.SS1.SH1.T3)
+
+`fleetctl dispatch <task> --agent <template>` starts the agent with the template's class and model, unless `--class` or `--model` names others (the template's model is used only with its own class). It also passes the template's effort, tool allow list and MCP servers to that one launch. Each harness's `limits` (`src/harness-limits.ts`, called through `harnessLimits` in `src/adapters.ts`) turns them into the program's own arguments, files and settings. The dispatch result prints one line for each thing it set and one `not supported:` line for each thing the program cannot take. Such a line never stops the launch. The `--json` result carries the same lines as `limits.applied` and `limits.notSupported`.
+
+| Harness | Effort | Tools | MCP servers |
+| --- | --- | --- | --- |
+| claude-code | `--effort` | `--tools=<names>` and `--allowedTools=<entries>` | `--strict-mcp-config` and `--no-chrome`. A named server is given with `--mcp-config`, and `claude-in-chrome` is given with `--chrome` |
+| perplexity | as claude-code | as claude-code | as claude-code, keeping its own `--chrome` |
+| antigravity | the model's own name (`Gemini Hydrogen (Low)`) when `agy models` lists it. agy 1.6 refuses `--effort` for every model it lists. With no model, `--effort` | a custom agent `<berth>/.agents/agents/fleet-worker.md` with `tools:`, started with `--agent fleet-worker`. agy 1.6 gives such an agent no Grep or Glob tool | the same agent, with `inheritMcp: false`. A named server is not supported |
+| codex | `-c model_reasoning_effort="<level>"` | not supported. A read-only template gets `--sandbox read-only` | `-c mcp_servers.<name>.enabled=false` for each server in the account's `config.toml` (or `CODEX_HOME`), and `--disable apps` |
+| opencode 1.x | `--variant` | an agent `fleet` in `OPENCODE_CONFIG_CONTENT`: `tools: {"*": false, ...}`, a command pattern in `permission.bash`, started with `--agent fleet` | `enabled: false` for each server in the account's `opencode.json`/`.jsonc` |
+| opencode 2.x (found from `opencode run --help`) | not supported: 2.x has no `--variant`, and a `model#variant` the model lacks fails the launch | the same agent, with `shell` for Bash. A command pattern is not supported | `mcp.servers.<name>.disabled` for each server under `mcp.servers` |
+| pi | not supported. The route's provider file says `supportsReasoningEffort: false`, so Pi sends none | `--tools read,grep,find,ls,...`, always with `ask_owner`, since `--tools` also filters extension tools | none: Pi has no MCP client |
+| gemini, the ACP classes | not supported | not supported | not supported |
+
+The harness reads its settings from the account's home, so dispatch does too, never from a stand-in fleet home. The servers dispatch itself gives the launch (the ask tool `fleet-ask`, and a REA task's `rea`) are neither given twice nor turned off, and keep their tools. The live proofs, with what each agent listed, are in `.scratch/agent-templates/proof-03.md`. To run one again: `FLEET_PROOF_CLASS=<class> FLEET_PROOF_TEMPLATE=code-search bun test --timeout 600000 test/class-dispatch-proof.test.ts`. It is opt-in, costs model tokens, and runs in a private core with a throwaway fleet home. Ticket 05 adds the Task's `agent` field, the brief block and the refusals.
+
+Check: `bun test test/harness-limits.test.ts`.
+
 ## Workflow scripts in a sandbox (task P21.SS4.SH1.T1)
 
 `runWorkflow(source, options)` in `src/workflow-sandbox.ts` runs a workflow script. The script starts with `export const meta = { name, description, phases }` and may call `agent(prompt, { label, class, model, schema, phase })`, `parallel(fns)`, `pipeline(items, ...stages)`, `phase(title)`, `log(text)` and `budget()`. Top-level `await` and `return` work; `args` holds the run's arguments. `readWorkflowMeta(source)` reads the meta without running anything after it. This module dispatches nothing: the caller passes the agent function (`(call) => Promise<{ result, costUsd? }>`). The plan-backed runs (task P21.SS4.SH1.T2) pass one that dispatches; the tests and the sample pass the fake in `src/workflow-fake-agent.ts`.
@@ -2847,3 +2866,12 @@ session calls the fake program got: ["session/new","session/load fake-session-08
 ```
 
 On the same clone, `bun test` of `test/acp-resume.test.ts`, `test/acp-host.test.ts`, `test/acp-programs.test.ts`, `test/teleport.test.ts`, `test/resume.test.ts` and `test/idle-sleep.test.ts`: 102 pass, 0 fail.
+
+## Repo sync (task P22.SS3.SH1.T2)
+
+A repo listed in the ops settings follows its main through the lander, never any other way. `[[repo_sync]]` entries in `.fleet/ops.toml` (`repo`: the folder, `branch`: the branch to land on) are managed with `fleetctl reposync add <repo> [--branch NAME] | ls [--json] | rm <repo> | run [<repo>]` (`--root DIR` names the project whose settings hold the list; default the current one). Code: `src/repo-sync.ts` (the list, the sync commit, `landSyncRepo`), `src/repo-sync-cli.ts` (the command and `runRepoSync`), a branch in `landOne` of `src/land.ts`, and the watcher's landing pass.
+
+- **A run** builds one commit of the repo's changes (tracked, untracked and deleted; not ignored) on `fleet/sync/<name>`, on top of the listed branch's tip, in a temporary index: the repo's own checkout, index and HEAD are not touched. Nothing changed means nothing is committed and no entry is queued. The sync branch is never pushed.
+- **The queue lands it**: the entry `reposync:<name>` goes on the project's land queue (`fleetctl land status` shows it; `land retry` and `land cancel` work on it). Steps recorded as `land.step`: `merge` (the merge guard first: a change to `biome.json`, `tsconfig.json` or the package.json scripts, which nothing names, is refused, then the repo's own `check` must pass on the tree that would be main; then a fast-forward of the listed branch, where the checkout moves with it only if it still holds exactly what was committed), `push` (a plain `git push` of the branch to origin, never `--force`; no origin means not pushed; a public origin is refused by the same rule as every landing) and `done`.
+- **A refusal** is not a landing: main does not move, the owner's files stay as they were, the changes stay on the sync branch, the queue entry is `stuck` with the guard's words, `fleetctl reposync run` exits 1 and says so, and the watcher raises one wake per refused commit.
+- **The ledger** records every run as `reposync.run { repo, branch, outcome: nothing|landed|refused|waiting|error, commit, files, reason }`; `reposync ls` shows each repo's last one. The watcher runs each project's list every 10 minutes (`REPO_SYNC_EVERY_MS`) with the landing pass, so `FLEETCTL_NO_AUTOLAND=1` turns it off. Tests: `test/repo-sync.test.ts`.

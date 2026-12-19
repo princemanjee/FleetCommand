@@ -12,7 +12,7 @@ import { ring } from "./charts.js";
 import { skeleton } from "./ide.js";
 import { ALL, selectedFleet, targetFleets, loadFleetChoices, mergeSpendPanels, fleetBar } from "./fleetsel.js";
 
-const DIMS = [["spacedock", "Spacedock"], ["ship", "Ship"], ["rank", "Rank"], ["task", "Task"]];
+const DIMS = [["spacedock", "Spacedock"], ["ship", "Ship"], ["rank", "Rank"], ["task", "Task"], ["workflow", "Workflow"]];
 const S = (globalThis.__fvSpend ??= { panel: null, err: null, at: 0, loading: false, by: "ship", sel: null, logs: null, logsWeek: null, logsMonth: null, outside: null, outsideWeek: null, outsideMonth: null });
 // P8.SS1.SH1.T47: spend since the first record (`fleetctl spend --period history --json`), read apart from the
 // panel and kept 10 minutes: fleetctl keeps its MemPalace read for days, so this never searches MemPalace.
@@ -526,7 +526,7 @@ export function spendView(ws, t, cx) {
         .child(div().text_size(T.text.sm).text_color(t.dim).child(`${p.total.requests} request${p.total.requests === 1 ? "" : "s"} · ${fmtTok(p.total.input)} in · ${fmtTok(p.total.output)} out`
           + (p.total.local_requests ? ` · ${p.total.local_requests} local, not priced` : "")))))
     .child(card(t, "mp-sp-by").child(cardHeader(t, "Spend by", h_flex().p(2).gap(2).rounded(T.r.ctrl).bg(t.raised).children(DIMS.map(([k, l]) => chip(k, l)))))
-      .child(groups.length ? bars(t, groups) : empty(t, "No requests recorded today.")))
+      .child(groups.length ? bars(t, groups) : empty(t, S.by === "workflow" ? "No workflow run spent anything today." : "No requests recorded today.")))
     .child(h_flex().gap(12).items_start()
       .child(v_flex().flex_1().min_w(0).child(shieldCard(t, p.ships)))
       .child(v_flex().flex_1().min_w(0).child(tokensCard(t, p))))
