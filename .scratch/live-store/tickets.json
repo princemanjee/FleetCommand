@@ -15,7 +15,7 @@
           "title": "The live store on the Mac",
           "review": "D1, D6, D9",
           "priority": "urgent",
-          "desc": "NATS with JetStream in Docker on the Mac, restarted by Docker, with a TCP listener for feeds and a TLS WebSocket listener for windows; a feed user and a read-only window user per machine, keys in fleetctl secret; fleetctl livestore up/down/status/join; doctor and status report it.",
+          "desc": "NATS with JetStream in Docker on the Mac, restarted by Docker, with a TCP listener for feeds and a WebSocket listener without TLS on the Mac's Tailscale address for windows (P26.SS1.SH1.T1.D1); a feed user and a read-only window user per machine, keys in fleetctl secret; fleetctl livestore up/down/status/join; doctor and status report it.",
           "sprints": [
             {
               "title": "Run the store and let every machine reach it",
@@ -48,7 +48,7 @@
                   "title": "Run the live store in Docker on the Mac: fleetctl livestore up, down and status",
                   "machine": "mac",
                   "after": [],
-                  "what": "containers/live-store/ holds a compose file for a NATS server with JetStream (a pinned image, a named volume, restart unless-stopped, a config with one account and per-machine users, a TCP listener for feeds and a WebSocket listener with TLS from the fleet's own CA for windows, using what P26.SS1.SH1.T1 proved). fleetctl livestore up starts it on the Mac only (refused on Windows and Linux with a plain reason), down stops it, status prints up/down, version, buckets and their key counts (--json too). Check the current NATS server image, config and JetStream KV interface with Context7 before writing any.",
+                  "what": "containers/live-store/ holds a compose file for a NATS server with JetStream (a pinned image, a named volume, restart unless-stopped, a config with one account and per-machine users, a TCP listener for feeds and a WebSocket listener for windows with no TLS (no_tls) bound to the Mac's Tailscale address only (owner, P26.SS1.SH1.T1.D1: \"WebSocket without TLS on the Mac's Tailscale address only, a password per machine\")). fleetctl livestore up starts it on the Mac only (refused on Windows and Linux with a plain reason), down stops it, status prints up/down, version, buckets and their key counts (--json too). Check the current NATS server image, config and JetStream KV interface with Context7 before writing any.",
                   "accept": [
                     "fleetctl livestore up on the Mac starts the container; status says up and lists no buckets yet",
                     "Rebooting Docker Desktop brings it back by itself",
@@ -61,7 +61,7 @@
                     "On the PC: fleetctl livestore up prints that it runs on the Mac only"
                   ],
                   "items": [
-                    { "title": "Compose file and server config (JetStream on, account, per-machine users, TCP and TLS WebSocket listeners, volume, restart)", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Compose file and server config (JetStream on, account, per-machine users, TCP listener and the WebSocket listener on the Tailscale address without TLS, volume, restart)", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
                     { "title": "fleetctl livestore up/down/status with --json, Mac only, and their tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
                     { "title": "Docs: docs/development.md section and the operator guide", "machine": "mac", "cls": "antigravity", "model": "hydrogen" }
                   ]
@@ -72,7 +72,7 @@
                   "title": "Every machine joins the live store with its own key: fleetctl livestore join, doctor and status lines",
                   "machine": "mac",
                   "after": ["LS2"],
-                  "what": "fleetctl livestore join on a machine makes its two users on the Mac's store (through the existing --fleet path to the Mac): a feed user that may write only keys under its own name, and a window user that may only read and watch. It keeps both passwords in fleetctl secret on that machine only, and checks the feed user can write and read over TCP and the window user can read over the TLS WebSocket. fleetctl doctor gains a 'live store:' line (joined or not, reachable, lag); fleetctl status --json gains livestore { up, machines: { name: { joined, lagSeconds } } }.",
+                  "what": "fleetctl livestore join on a machine makes its two users on the Mac's store (through the existing --fleet path to the Mac): a feed user that may write only keys under its own name, and a window user that may only read and watch. It keeps both passwords in fleetctl secret on that machine only, and checks the feed user can write and read over TCP and the window user can read over the WebSocket on the Mac's Tailscale address. fleetctl doctor gains a 'live store:' line (joined or not, reachable, lag); fleetctl status --json gains livestore { up, machines: { name: { joined, lagSeconds } } }.",
                   "accept": [
                     "The Mac, the PC, the ROG and one Linux container join; each status line says joined and reachable",
                     "A machine's attempt to write under another machine's name is refused by the store, and a window user's attempt to write anything is refused",
@@ -198,7 +198,7 @@
                   "what": "mods/fleet-view/livestore.js speaks the NATS client protocol over the mod runtime's websocket module (no npm package runs there): CONNECT with the machine's window user (password from fleetctl secret get at start, kept in memory only), read every key of the buckets the pages use, subscribe to their change subjects, and hand each change to FleetView's one source of fleet data in lib.js, which redraws the page on screen. On a break it retries with a back-off (1 s doubling to 30 s) and reads every key again on reconnect. It saves the values it holds to <fleet home>/live/last.json (whole file, by rename) at most every 5 s. Used only on a machine where fleetctl livestore join has run.",
                   "accept": [
                     "Against a temporary NATS server: every key read, a put reaches the window's memory within 300 ms, a dropped connection is retried and every key read again",
-                    "A wrong password or a refused certificate gives one plain sentence on screen, never the password",
+                    "A wrong password or an unreachable store gives one plain sentence on screen, never the password",
                     "live/last.json is never read half-written (1000 saves while a reader polls)",
                     "A machine with no store joined starts no live connection"
                   ],
@@ -210,7 +210,7 @@
                   "items": [
                     { "title": "livestore.js: NATS protocol over the websocket module (CONNECT, SUB, MSG, PING/PONG, reads of every key), with tests against a temporary nats-server", "machine": "mac", "cls": "claude-code", "model": "opus" },
                     { "title": "lib.js store layer holds the live values and redraws on change; last.json save by rename; password read at start", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
-                    { "title": "Reconnect with back-off, plain errors for password and certificate, no-store machines unchanged; tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" }
+                    { "title": "Reconnect with back-off, plain errors for a wrong password and an unreachable store, no-store machines unchanged; tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" }
                   ]
                 },
                 {

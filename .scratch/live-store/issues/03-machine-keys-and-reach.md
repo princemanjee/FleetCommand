@@ -4,7 +4,7 @@
 
 **Plan Task:** P26.SS1.SH1.T3
 
-**What to build:** fleetctl livestore join on a machine makes its two users on the Mac's store (through the existing --fleet path to the Mac): a feed user that may write only keys under its own name, and a window user that may only read and watch. It keeps both passwords in fleetctl secret on that machine only, and checks the feed user can write and read over TCP and the window user can read over the TLS WebSocket. fleetctl doctor gains a 'live store:' line (joined or not, reachable, lag); fleetctl status --json gains livestore { up, machines: { name: { joined, lagSeconds } } }.
+**What to build:** fleetctl livestore join on a machine makes its two users on the Mac's store (through the existing --fleet path to the Mac): a feed user that may write only keys under its own name, and a window user that may only read and watch. It keeps both passwords in fleetctl secret on that machine only, and checks the feed user can write and read over TCP and the window user can read over the WebSocket on the Mac's Tailscale address. fleetctl doctor gains a 'live store:' line (joined or not, reachable, lag); fleetctl status --json gains livestore { up, machines: { name: { joined, lagSeconds } } }.
 
 **Priority:** urgent
 

@@ -15,7 +15,7 @@
 **Spec:** .scratch/live-store/spec.md
 
 - [ ] Against a temporary NATS server: every key read, a put reaches the window's memory within 300 ms, a dropped connection is retried and every key read again
-- [ ] A wrong password or a refused certificate gives one plain sentence on screen, never the password
+- [ ] A wrong password or an unreachable store gives one plain sentence on screen, never the password
 - [ ] live/last.json is never read half-written (1000 saves while a reader polls)
 - [ ] A machine with no store joined starts no live connection
 - [ ] `bun run check` passes
@@ -32,4 +32,4 @@
 | --- | --- | --- |
 | P26.SS3.SH1.T1.TG1 | livestore.js: NATS protocol over the websocket module (CONNECT, SUB, MSG, PING/PONG, reads of every key), with tests against a temporary nats-server | Mac · Claude Code · Opus |
 | P26.SS3.SH1.T1.TG2 | lib.js store layer holds the live values and redraws on change; last.json save by rename; password read at start | Mac · Claude Code · Sonnet |
-| P26.SS3.SH1.T1.TG3 | Reconnect with back-off, plain errors for password and certificate, no-store machines unchanged; tests | Mac · Claude Code · Sonnet |
+| P26.SS3.SH1.T1.TG3 | Reconnect with back-off, plain errors for a wrong password and an unreachable store, no-store machines unchanged; tests | Mac · Claude Code · Sonnet |

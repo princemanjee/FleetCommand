@@ -1,6 +1,6 @@
 # Live store: FleetView's pages read live values from one place
 
-Status: ready. D1 to D10 answered by the owner on 19 Dec (his words below); the P26 Tasks are set to todo.
+Status: ready. D1 to D10 and P26.SS1.SH1.T1.D1 answered by the owner on 19 Dec (his words below); the P26 Tasks are set to todo.
 
 Plan Task: P10.SS1.SH1.T166. This Task only plans: measure, grill, spec and tickets. Nothing is built in it beyond `scripts/measure-screens.ts`.
 Owner's order, 19 Dec 12:15: "we need ot cdreate3 a datrabase or a messaging service/server that acfcepts values and stores values that dashboards and screens need ot look up and display information, awhat ever process is beingf used now sucks and details are not being displayed when needed and its slowing thigns down and everytim i click a screen it has ot make requests across all machines and is slowing things down as it has to parse dataa, if it iwqas in a messaging servewr or a central database repository the information could be real time and easily managed and displayedf cutrting down on rendering times in these windows when a screen change occurs."
@@ -77,8 +77,9 @@ Round 1 asked on 19 Dec, round 2 the same day after D3 and D4 were answered. The
 | D6 | live-store-where | Where it runs | "On the Mac in Docker, one copy restarted by Docker; the PC and ROG reach it over the network they already use" |
 | D7 | live-store-order | Which pages first | "Decisions and Dashboard first, then the rest page by page" |
 | D8 | live-store-own-change | While down, does the window show its own change | "Yes: the window shows its own change at once; nothing else moves until the store is back" |
-| D9 | live-store-reach | How the PC's and ROG's windows reach the store | "A WebSocket port on the Mac with TLS from the fleet's own CA (the one OmniRoute uses), home network and Tailscale only, a password per machine from fleetctl secret" |
+| D9 | live-store-reach | How the PC's and ROG's windows reach the store | "A WebSocket port on the Mac with TLS from the fleet's own CA (the one OmniRoute uses), home network and Tailscale only, a password per machine from fleetctl secret" (its TLS part replaced by P26.SS1.SH1.T1.D1) |
 | D10 | live-store-opening | What a page shows before the store answers | "The last values the window saved on disk, marked 'as of', replaced as soon as the store answers" |
+| P26.SS1.SH1.T1.D1 | live-store-window-tls | How the window reaches the store, after its WebSocket refused the fleet CA (replaces D9's TLS) | "WebSocket without TLS on the Mac's Tailscale address only, a password per machine" |
 
 D3 and D4 were not the options recommended in round 1 (a view keeper writing page view files; this machine kept live from its own ledgers). The sections below follow the owner's answers; the view keeper and page view files are gone from the design.
 
@@ -89,7 +90,7 @@ Elected under the answers (obvious, not asked): the window's writes still go thr
 - A NATS server with JetStream, in Docker on the Mac (`containers/live-store/`, `restart: unless-stopped`), its data in a Docker volume. It listens on the Mac's address the other machines already reach; nothing listens on the PC or the ROG.
 - Buckets, one per kind of thing: `fleet` (each machine's state: version, reachable, watcher, stats), `agents`, `decisions` (held decisions and approvals), `tasks` (one key per task, the fields the pages show), `spacedocks`, `spend`, `log` (Ship's Log lines, a stream with a cap, not a bucket). Keys are `<machine>.<spacedock>.<id>`.
 - A value is the one thing's fields, never a whole fleet; the 1 MB message limit is never approached.
-- Two listeners: plain NATS (TCP) for the watchers' feeds, and a WebSocket listener for the windows (D3). The WebSocket listener uses TLS with the fleet's own CA, the one `starfleet_command_ca` already names for OmniRoute, and is reached on the home network and Tailscale only (D9).
+- Two listeners: plain NATS (TCP) for the watchers' feeds, and a WebSocket listener for the windows (D3). The WebSocket listener has no TLS and listens on the Mac's Tailscale address only; Tailscale encrypts every packet (P26.SS1.SH1.T1.D1, which replaces D9's TLS: Herdr's WebSocket trusts only public CAs and refused the fleet CA on all three machines).
 - Two users per machine, each password kept in `fleetctl secret` on that machine: a feed user that may write only keys under its own machine's name, and a window user that may only read and watch.
 - `fleetctl livestore up|down|status` on the Mac; `fleetctl livestore join` on another machine makes its two users, stores their passwords and checks it can reach both listeners.
 
@@ -108,7 +109,7 @@ Elected under the answers (obvious, not asked): the window's writes still go thr
 - The window saves the values it holds to `<fleet home>/live/last.json` (written whole, by rename) at most every 5 s, so a restart can show them at once (D10).
 - A change made from the window still runs its fleetctl write; the write goes to the ledger, the watcher puts it, the store pushes it back. While the store is up the window also applies its own change at once (as it does today for a removed agent), so the owner never waits for the round trip.
 - The connection drops and comes back on its own: on a break it tries again with a back-off (1 s, doubling, at most 30 s) and on reconnect reads every key once more.
-- Two facts are proved first, by the first Task, on the Mac, the PC and the ROG, before anything depends on them: that FleetView can be granted the network capability for the store's address (the mod declares no capability today; `fetch`, `net` and `websocket` are capability-gated), and that its WebSocket accepts the store's certificate from the fleet's own CA. If either fails, the finding goes back to the owner as a held decision before more is built.
+- Two facts are proved first, by the first Task, on the Mac, the PC and the ROG, before anything depends on them: that FleetView can be granted the network capability for the store's address (the mod declares no capability today; `fetch`, `net` and `websocket` are capability-gated), and that its WebSocket can reach the store. If either fails, the finding goes back to the owner as a held decision before more is built.
 
 ### When the store is down (D4)
 
@@ -140,7 +141,7 @@ Elected under the answers (obvious, not asked): the window's writes still go thr
 - A good test drives the real code paths with a stand-in store: a temporary NATS server started by the test (no Docker in tests), real ledgers in temporary folders, and the window's live client talking to that server's WebSocket listener.
 - The feed: records appended, the store stopped and started, records appended while it is down; every key arrives once the store is back, and a record sent twice changes nothing.
 - Rebuild run twice in a row changes nothing the second time; run against a copy of a real fleet home with before-and-after counts recorded (ADR 0010).
-- The live client: connect, read every key, follow changes, a dropped connection retried with back-off, every key read again on reconnect; a wrong password and a refused certificate each give a plain sentence.
+- The live client: connect, read every key, follow changes, a dropped connection retried with back-off, every key read again on reconnect; a wrong password or an unreachable store each give a plain sentence.
 - FleetView: the store layer with values from the live connection, from `live/last.json`, and with neither; each page draws the same from the live connection as from today's reads (the screen check's recorders compare counts and rows).
 - Down: the store stopped mid-run; pages keep their last values with "as of", no fleet-wide read starts, this window's own change shows (D8), and the note goes when the store is back.
 - Prior art: `test/t109-rog-draws-fast.test.ts` (pages drawn headless from a fixed fleet), `test/fleet-view-*` (store layer), `test/ledger*.test.ts`.
@@ -158,5 +159,5 @@ Elected under the answers (obvious, not asked): the window's writes still go thr
 
 - Today's design is the result of tasks 152, 157, 159 and P10.SS1.SH1.T109/T116: a read cache, one fleet-wide refresh, a slow-read back-off. Each cut cost; none changed that every window reads everything from everywhere.
 - The FleetView mod runtime has `watchFolder`, file reads, `fetch`, `net` and a `websocket` module; network use is governed by the mod's `capabilities.network` policy, which FleetView does not declare today. D3's answer puts the window on the network, so proving that capability on all three machines is the first Task.
-- NATS's WebSocket listener wants TLS unless `no_tls` is set; the fleet already has its own CA for OmniRoute on the Mac (`src/starfleet-tls.ts`).
+- NATS's WebSocket listener wants TLS unless `no_tls` is set; the store sets `no_tls` and binds the Mac's Tailscale address. P26.SS1.SH1.T1 found Herdr's WebSocket refuses the fleet CA (UnknownIssuer) even where the system trusts it; plain WebSocket worked on all three machines, median 52 to 59 ms.
 - `screen fleet --snapshots` on the ROG was over 8 MiB already on 16 Dec (task P10.SS1.SH1.T109); it grows with every spacedock and ledger.
