@@ -1,0 +1,44 @@
+<!doctype html>
+<!-- Decision aid for task P10.SS1.SH1.T159, not the site. A fleetctl session drawn in the Terminal design system,
+     framed by the other mockups. The lines are illustrative, written from real fleetctl verbs. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Terminal screen (mockup)</title>
+<link rel="stylesheet" href="vendor/terminal/tokens.css">
+<link rel="stylesheet" href="vendor/terminal/bundle.css">
+<script src="vendor/terminal/bundle.js"></script>
+<style>
+  html,body{margin:0;height:100%}
+  body{padding:16px;box-sizing:border-box;font-family:var(--font-mono)}
+  .log{margin:0;white-space:pre-wrap;font:inherit;font-size:14px;line-height:1.35;color:var(--text)}
+  .p{color:var(--primary-strong)} .m{color:var(--text-muted)} .ok{color:var(--success)} .w{color:var(--warning)}
+  .t-panel{height:calc(100% - 4px)}
+</style>
+</head>
+<body>
+<section class="t-panel">
+  <div class="t-titlebar"><strong>fleetctl · first mate</strong><span class="t-tb-meta">live</span></div>
+  <div class="t-panel__body">
+<pre class="log"><span class="p">$ fleetctl bug add "login page 500s on empty email"</span>
+<span class="m">bug B61 recorded · fix Task P3.SS2.SH1.T4 made in the Bugs Ship</span>
+<span class="p">$ fleetctl plan list --status ready</span>
+<span class="m">P3.SS2.SH1.T4  fix: login page 500s        mac     ready</span>
+<span class="m">P2.SS1.SH3.T9  deploy: staging pipeline    pc      ready</span>
+<span class="m">P2.SS1.SH3.T10 docs: install on Linux      rog     ready</span>
+<span class="p">$ fleetctl dispatch P3.SS2.SH1.T4 --model sonnet</span>
+<span class="m">berth cmd-P3.SS2.SH1.T4 · claude-code · mac</span>
+<span class="ok">working</span>  Commander P3.SS2.SH1.T4: reproducing with an empty email
+<span class="w">needs-decision</span>  P2.SS1.SH3.T9: deploy to staging on merge? (2 options)
+<span class="ok">done</span>  P3.SS2.SH1.T4: guard added, 3 tests, check passes
+<span class="m">merge guard: windows pass · macos pass · merged</span></pre>
+  </div>
+</section>
+<script>
+  // ?hue=<deg> recolours the phosphor (Prism).
+  const hue = Number(new URLSearchParams(location.search).get("hue"));
+  if (hue && window.Terminal?.Prism?.set) window.Terminal.Prism.set({ hue });
+</script>
+</body>
+</html>

@@ -37,7 +37,9 @@ import {
   answerWakePass,
 } from "./answer-wakes.ts";
 import { autoUnblockPass, realDeps } from "./auto-unblock.ts";
+import { agentState } from "./adapters.ts";
 import {
+  autocommitAfterMs,
   BERTH_PUSH_EVERY_MS,
   berthPushPass,
   type DirtyTracker,
@@ -86,6 +88,7 @@ import { kernelTick } from "./kernel-watch.ts";
 import { landPass } from "./land.ts";
 import { type LoopPassDeps, loopPass, realLoopDeps } from "./loops.ts";
 import {
+  appendEvent,
   type LedgerRecord,
   ledgerPath,
   parseLedgerLine,
@@ -155,6 +158,8 @@ import {
   scanChatNudges,
 } from "./supervisor.ts";
 import { getVersion } from "./version.ts";
+import { homedir } from "node:os";
+import { writeTokenRecords } from "./token-ledger.ts";
 import { monitorSpacedock } from "./vice-admiral.ts";
 import {
   deliverWakes,
@@ -169,6 +174,7 @@ const PLAT = { platform: process.platform as Platform };
 export const STALE_MS = 30_000;
 /** How often the Vice Admiral check (the only one that reads git) runs: about once a minute. */
 export const MONITOR_EVERY_MS = 60_000;
+export const TOKENS_EVERY_MS = 60_000;
 /** How often registered spacedocks are scanned for stray clones (reads disk only, no git starts). */
 export const CLONE_SCAN_EVERY_MS = 5 * 60_000;
 /** How often the fleet's member list is shared with every reachable machine (task P2.SS1.SH1.T65). */
@@ -338,6 +344,11 @@ export interface WatchOptions {
   /** How often the Vice Admiral monitors run (no model); `null` never. Default 60 s (MONITOR_EVERY_MS). */
   monitorMs?: number | null;
   /**
+   * How often each spacedock's sessions are read for new turns and `usage.tokens` records written
+   * (task P20.SS2.SH1.T1); `null` never. Default 60 s (TOKENS_EVERY_MS). Off while FLEETCTL_NO_TOKENS=1.
+   */
+  tokensMs?: number | null;
+  /**
    * How often the fleet's member list is applied here and shared with every reachable machine, so a
    * machine that was offline catches up (task P2.SS1.SH1.T65); `null` never. Default 5 min
    * (ROSTER_SYNC_EVERY_MS). Off while FLEETCTL_NO_ROSTER_SYNC=1.
@@ -413,6 +424,8 @@ export interface WatchOptions {
   berthPushMs?: number | null;
   /** How long a berth may hold uncommitted changes before its Commander is told to commit. Default 30 min. */
   uncommittedWarnMs?: number;
+  /** Idle time before a Commander's leftover work is committed for it (P22.SS3.SH1.T1); `null` off. Default: the fleet setting `autocommit_after_minutes` (30). */
+  autocommitAfterMs?: number | null;
   /** How often the supervisor rules run (restart, nudges, stuck check); `null` never. Default 30 s. */
   supervisorMs?: number | null;
   /** Delay before the first supervisor pass. Default 8 s (or `supervisorMs` when shorter). */
@@ -732,6 +745,49 @@ async function idleSleepPass(o: WatchOptions, afterMs: number): Promise<void> {
   }
 }
 
+/**
+ * How long each Task's Commander has been idle, for the autocommit (P22.SS3.SH1.T1): 0 while it works, the time since
+ * it went idle otherwise, null when it has no live terminal. Returns undefined (so nothing is committed) when the core
+ * cannot be reached or the watcher has no core.
+ */
+async function commanderIdleLookup(
+  o: WatchOptions,
+  spacedockName: string,
+): Promise<
+  { lookup: (task: string) => number | null; close: () => void } | undefined
+> {
+  if (o.connect === null) return undefined;
+  let session: Awaited<ReturnType<typeof connectHc>> | undefined;
+  try {
+    session = await connectHc({ timeoutMs: 5000, ...o.connect });
+    const client = createHcClient(session);
+    await client.hello();
+    const { terminals } = await client.call("terminal.list", {
+      labels: { [LABEL_ROLE]: "commander" },
+    });
+    const now = Date.now();
+    const idle = new Map<string, number>();
+    for (const t of terminals) {
+      if (t.state === "finished") continue;
+      if (t.labels?.[LABEL_SPACEDOCK] !== spacedockName) continue;
+      const task = t.labels?.[LABEL_TASK];
+      if (typeof task !== "string" || task === "") continue;
+      const since = t.status_ms ?? null;
+      idle.set(
+        task,
+        agentState(t) === "idle" && since !== null
+          ? Math.max(0, now - since)
+          : 0,
+      );
+    }
+    const s = session;
+    return { lookup: (task) => idle.get(task) ?? null, close: () => s.close() };
+  } catch {
+    session?.close();
+    return undefined;
+  }
+}
+
 /** One screen scan for wedged Commanders and silent Fighters; a core that cannot be reached is tried next time. */
 async function scanScreens(
   wakes: ReturnType<typeof wakeQueuePaths>,
@@ -988,6 +1044,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let sweepBaselined = false;
   let lastVerify = 0;
   let lastMonitor = 0;
+  let lastTokens = 0;
   let lastClones = 0;
   let lastRoster = 0;
   let rosterRun: Promise<void> | undefined;
@@ -1235,6 +1292,25 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
             ),
           );
       }
+      // Token counts (task P20.SS2.SH1.T1): each live session's new turns become `usage.tokens` records.
+      // Reads transcripts and appends to the ledger; a session already counted writes nothing.
+      if (
+        o.tokensMs !== null &&
+        process.env.FLEETCTL_NO_TOKENS !== "1" &&
+        Date.now() - lastTokens >= (o.tokensMs ?? TOKENS_EVERY_MS)
+      ) {
+        lastTokens = Date.now();
+        for (const s of listSpacedocks({ fleetHome: o.fleetHome }))
+          if (s.exists)
+            await writeTokenRecords(s.path, {
+              home: homedir(),
+              mode: "watch",
+            }).catch((e) =>
+              o.log?.(
+                `tokens ${s.name}: ${e instanceof Error ? e.message : String(e)}`,
+              ),
+            );
+      }
       // Stray clones: refresh strays.json in the fleet home so the screens always see duplicate
       // clones on this machine without running a scan on every spacedock listing. Reads .git/config
       // from disk (no git starts) and never removes a clone.
@@ -1301,16 +1377,49 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
             if (stop.signal.aborted || !s.exists) continue;
             const tracker = dirty.get(s.path) ?? new Map();
             dirty.set(s.path, tracker);
-            const r = await berthPushPass(s.path, tracker, {
-              ...(o.uncommittedWarnMs === undefined
-                ? {}
-                : { warnMs: o.uncommittedWarnMs }),
-              log: (l) => o.log?.(`${s.name}: ${l}`),
-            });
-            if (r.pushed.length > 0)
-              o.log?.(`${s.name}: pushed ${r.pushed.join(", ")} to origin`);
-            for (const t of r.warned)
-              o.log?.(`${s.name}: told ${t} to commit its uncommitted work`);
+            const home = o.fleetHome ?? getFleetHome();
+            const afterMs =
+              o.autocommitAfterMs === undefined
+                ? autocommitAfterMs(home)
+                : o.autocommitAfterMs;
+            let idle: Awaited<ReturnType<typeof commanderIdleLookup>>;
+            if (afterMs !== null) {
+              try {
+                idle = await commanderIdleLookup(
+                  o,
+                  spacedockNameOf(
+                    loadCharter(s.path).charter,
+                    s.path,
+                    process.platform as Platform,
+                  ),
+                );
+              } catch {
+                idle = undefined;
+              }
+            }
+            try {
+              const r = await berthPushPass(s.path, tracker, {
+                ...(o.uncommittedWarnMs === undefined
+                  ? {}
+                  : { warnMs: o.uncommittedWarnMs }),
+                autocommitAfterMs: afterMs,
+                ...(idle === undefined
+                  ? {}
+                  : { idleMs: async (task: string) => idle?.lookup(task) }),
+                record: async (kind, data) => {
+                  await appendEvent(s.path, { kind, actor: "watcher", data });
+                },
+                log: (l) => o.log?.(`${s.name}: ${l}`),
+              });
+              if (r.pushed.length > 0)
+                o.log?.(`${s.name}: pushed ${r.pushed.join(", ")} to origin`);
+              for (const t of r.committed)
+                o.log?.(`${s.name}: committed ${t}'s idle work (autocommit)`);
+              for (const t of r.warned)
+                o.log?.(`${s.name}: told ${t} to commit its uncommitted work`);
+            } finally {
+              idle?.close();
+            }
           }
         })()
           .catch((e) =>
