@@ -194,6 +194,8 @@ To keep the repository clean from the first commit, contributors and automated a
 
 <p>A git commit-msg hook in <code class="language-plaintext highlighter-rouge">.githooks/commit-msg</code> refuses a commit whose message ends in trailer lines (<code class="language-plaintext highlighter-rouge">Claude-Session:</code>, <code class="language-plaintext highlighter-rouge">Co-Authored-By:</code>, <code class="language-plaintext highlighter-rouge">Signed-off-by:</code> or any other <code class="language-plaintext highlighter-rouge">Key: value</code> block). Remove them and write the message as plain English.</p>
 
+<p>In an agent’s isolated copy, <code class="language-plaintext highlighter-rouge">fleetctl dispatch</code> also installs its own commit-msg hook: <code class="language-plaintext highlighter-rouge">Co-Authored-By:</code> is always refused, and every trailer is refused when the charter says <code class="language-plaintext highlighter-rouge">[commit] trailers = false</code> or the Task says “No trailers” (<code class="language-plaintext highlighter-rouge">docs/development.md</code>, “The isolated copy’s commit-msg hook”).</p>
+
 <h3 id="setup">Setup</h3>
 <p>Configure git to use the repository hooks path:</p>
 

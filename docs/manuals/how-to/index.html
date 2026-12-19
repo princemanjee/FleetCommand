@@ -419,7 +419,7 @@ fleetctl ship <span class="nb">ls
     <tr>
       <td><code class="language-plaintext highlighter-rouge">codex</code></td>
       <td><code class="language-plaintext highlighter-rouge">codex</code></td>
-      <td><code class="language-plaintext highlighter-rouge">gpt-5.1-codex-mini</code></td>
+      <td><code class="language-plaintext highlighter-rouge">gpt-6-luna</code></td>
       <td>No (refused)</td>
       <td>None</td>
       <td>Supports StarFleet Command routing and MCP. Never runs on oMLX.</td>
@@ -493,7 +493,7 @@ fleetctl dispatch P1.SS1.SH1.T2 <span class="nt">--class</span> claude-code <spa
   <li>
     <p>For a hosted Codex worker:</p>
 
-    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl dispatch P1.SS1.SH1.T1 <span class="nt">--class</span> codex <span class="nt">--model</span> gpt-5.1-codex-mini
+    <div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl dispatch P1.SS1.SH1.T1 <span class="nt">--class</span> codex <span class="nt">--model</span> gpt-6-luna
 </code></pre></div>    </div>
   </li>
   <li>Codex never runs on oMLX. The owner’s provider routes are enforced by <code class="language-plaintext highlighter-rouge">fleetctl dispatch</code> and <code class="language-plaintext highlighter-rouge">fleetctl agent launch</code>: <code class="language-plaintext highlighter-rouge">--class codex</code> with any local flag (<code class="language-plaintext highlighter-rouge">--local</code>, <code class="language-plaintext highlighter-rouge">--local-server</code>, <code class="language-plaintext highlighter-rouge">--local-model</code>, …) is refused with a <code class="language-plaintext highlighter-rouge">provider_route</code> error before anything is made. Use OpenCode for oMLX (below).</li>

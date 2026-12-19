@@ -38,6 +38,8 @@ A git pre-commit hook is provided in `.githooks/pre-commit`. It scans staged cha
 
 A git commit-msg hook in `.githooks/commit-msg` refuses a commit whose message ends in trailer lines (`Claude-Session:`, `Co-Authored-By:`, `Signed-off-by:` or any other `Key: value` block). Remove them and write the message as plain English.
 
+In an agent's isolated copy, `fleetctl dispatch` also installs its own commit-msg hook: `Co-Authored-By:` is always refused, and every trailer is refused when the charter says `[commit] trailers = false` or the Task says "No trailers" (`docs/development.md`, "The isolated copy's commit-msg hook").
+
 ### Setup
 Configure git to use the repository hooks path:
 
