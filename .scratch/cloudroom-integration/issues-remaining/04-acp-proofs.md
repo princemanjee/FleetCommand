@@ -30,5 +30,5 @@
 
 | Plan id | Work item | Machine · Ship Class · Model |
 | --- | --- | --- |
-| P20.SS1.SH1.T4.TG1 | Mac proofs for each installed ACP program; proof notes (Waits on decision P10.SS1.SH1.T156.D1 and the owner installing and signing in to each chosen program) | Mac · Claude Code · Sonnet |
-| P20.SS1.SH1.T4.TG2 | PC and ROG proofs where each program runs; proof notes (Waits on decision P10.SS1.SH1.T156.D1 and the owner installing and signing in to each chosen program) | PC · Claude Code · Haiku |
+| P20.SS1.SH1.T4.TG1 | Mac proofs for each installed ACP program; proof notes (Waits on the owner installing and signing in to each ACP program he wants (decision P10.SS1.SH1.T156.D1); nothing is bought) | Mac · Claude Code · Sonnet |
+| P20.SS1.SH1.T4.TG2 | PC and ROG proofs where each program runs; proof notes (Waits on the owner installing and signing in to each ACP program he wants (decision P10.SS1.SH1.T156.D1); nothing is bought) | PC · Claude Code · Haiku |

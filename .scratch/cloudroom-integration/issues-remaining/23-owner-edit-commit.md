@@ -29,6 +29,6 @@
 
 | Plan id | Work item | Machine · Ship Class · Model |
 | --- | --- | --- |
-| P22.SS1.SH1.T3.TG1 | fs write and git commit for the owner only, refusals, git.owner_commit; tests (Waits on decision P10.SS1.SH1.T156.D5 (view only or edit too)) | Mac · Claude Code · Sonnet |
-| P22.SS1.SH1.T3.TG2 | File view Edit and Commit (Waits on decision P10.SS1.SH1.T156.D5 (view only or edit too)) | Mac · Antigravity · Gemini Neon |
+| P22.SS1.SH1.T3.TG1 | fs write and git commit for the owner only, refusals, git.owner_commit; tests | Mac · Claude Code · Sonnet |
+| P22.SS1.SH1.T3.TG2 | File view Edit and Commit | Mac · Antigravity · Gemini Neon |
 | P22.SS1.SH1.T3.TG3 | Proof on the Mac; proof note | Mac · Claude Code · Haiku |

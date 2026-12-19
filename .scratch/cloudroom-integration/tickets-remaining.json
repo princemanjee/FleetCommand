@@ -43,10 +43,30 @@
                     "Retired: nothing. Old records: none to convert."
                   ],
                   "items": [
-                    { "title": "ACP client: JSON-RPC over stdio, initialize, session/new, session/load, session/prompt, session/cancel, updates; pure message handling with tests", "machine": "mac", "cls": "claude-code", "model": "opus" },
-                    { "title": "acp-host command: render turns as text, typed lines and inbox as prompts, OSC 7501 states, ship.session record", "machine": "mac", "cls": "claude-code", "model": "opus" },
-                    { "title": "Fake ACP program fixture with flavours (normal, empty turn, cumulative text, gateway) and the host's tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
-                    { "title": "Docs: development guide section on the ACP host and the acp entry", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                    {
+                      "title": "ACP client: JSON-RPC over stdio, initialize, session/new, session/load, session/prompt, session/cancel, updates; pure message handling with tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "opus"
+                    },
+                    {
+                      "title": "acp-host command: render turns as text, typed lines and inbox as prompts, OSC 7501 states, ship.session record",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "opus"
+                    },
+                    {
+                      "title": "Fake ACP program fixture with flavours (normal, empty turn, cumulative text, gateway) and the host's tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "Docs: development guide section on the ACP host and the acp entry",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    }
                   ]
                 },
                 {
@@ -54,7 +74,9 @@
                   "slug": "acp-resume",
                   "title": "Resume, sleep and teleport for ACP programs through session/load",
                   "machine": "mac",
-                  "after": ["T1"],
+                  "after": [
+                    "T1"
+                  ],
                   "what": "ACP classes get a resume entry that reopens the recorded session with session/load; the recovery preflight learns each flavour's session store (ready, empty, missing, unavailable); sleep and teleport accept ACP classes whose preflight is ready. Teleport copies the program's session store where it is a file, and refuses where the program keeps sessions on a server (OpenClaw gateway, Agent Zero).",
                   "accept": [
                     "fleetctl resume <task> on a fake-ACP Commander reopens the same session id (session/load, not session/new)",
@@ -71,9 +93,24 @@
                     "Retired: nothing. Old records: none; ACP Tasks start recording ship.session when T1 lands."
                   ],
                   "items": [
-                    { "title": "resume entry for ACP classes and preflight per flavour store, with tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
-                    { "title": "Sleep and teleport accept ACP classes; teleport refusal for server-held sessions; tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
-                    { "title": "Proof on the Mac with the fake program: kill, resume, sleep, wake; record the output", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                    {
+                      "title": "resume entry for ACP classes and preflight per flavour store, with tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "Sleep and teleport accept ACP classes; teleport refusal for server-held sessions; tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "Proof on the Mac with the fake program: kill, resume, sleep, wake; record the output",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    }
                   ]
                 },
                 {
@@ -81,7 +118,9 @@
                   "slug": "acp-program-entries",
                   "title": "Ship Class entries for Hermes, Droid, Kimi, Devin, OpenClaw, Agent Zero and Cursor",
                   "machine": "mac",
-                  "after": ["T1"],
+                  "after": [
+                    "T1"
+                  ],
                   "what": "Seven data entries with an acp entry each: launch command, environment, home folder and quirks (Kimi and OpenClaw empty turn, Agent Zero cumulative text, OpenClaw gateway, Cursor through a small driver that runs cursor-agent -p per prompt behind the ACP subset). Each gets versionFlags for doctor and a sign-in hint. Droid's key comes from the secret store, never a brief. Every command and flag is checked against the program's current version first. A program not installed or not signed in is refused at dispatch with a plain reason (D1: nothing bought).",
                   "accept": [
                     "fleetctl dispatch --class <each of the seven> on a machine without the program is refused with 'not installed' and how to install it",
@@ -98,10 +137,30 @@
                     "Retired: nothing. Old records: none."
                   ],
                   "items": [
-                    { "title": "Check each program's current ACP command, flags, environment and session store from its own docs; write the findings into the ticket", "machine": "mac", "cls": "antigravity", "model": "neon" },
-                    { "title": "Hermes, Droid, Kimi and Devin entries with versionFlags, sign-in hints and tests against the fake program", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
-                    { "title": "OpenClaw (gateway), Agent Zero (server host) and Cursor (driver around cursor-agent -p) entries with tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
-                    { "title": "Dispatch refusal for a program not installed or not signed in; doctor rows; docs", "machine": "pc", "cls": "claude-code", "model": "haiku" }
+                    {
+                      "title": "Check each program's current ACP command, flags, environment and session store from its own docs; write the findings into the ticket",
+                      "machine": "mac",
+                      "cls": "antigravity",
+                      "model": "neon"
+                    },
+                    {
+                      "title": "Hermes, Droid, Kimi and Devin entries with versionFlags, sign-in hints and tests against the fake program",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "OpenClaw (gateway), Agent Zero (server host) and Cursor (driver around cursor-agent -p) entries with tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "Dispatch refusal for a program not installed or not signed in; doctor rows; docs",
+                      "machine": "pc",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    }
                   ]
                 },
                 {
@@ -109,7 +168,10 @@
                   "slug": "acp-proofs",
                   "title": "Real-program proofs for the ACP programs the owner installs",
                   "machine": "mac",
-                  "after": ["T2", "T3"],
+                  "after": [
+                    "T2",
+                    "T3"
+                  ],
                   "what": "For each program the owner chose and installed (D1), a real dispatch, an inbox message, an interrupt, a resume and a sleep and wake on the Mac first, then the PC and ROG where it runs. Results recorded as acceptance evidence. Nothing is bought.",
                   "accept": [
                     "Each installed program completes a brief, takes an inbox message, resumes after its terminal is killed, and sleeps and wakes",
@@ -124,8 +186,20 @@
                     "Moves: nothing. Kept: everything. Retired: nothing. Old records: none."
                   ],
                   "items": [
-                    { "title": "Mac proofs for each installed ACP program; proof notes", "machine": "mac", "cls": "claude-code", "model": "sonnet", "blocked": "Waits on decision P10.SS1.SH1.T156.D1 and the owner installing and signing in to each chosen program" },
-                    { "title": "PC and ROG proofs where each program runs; proof notes", "machine": "pc", "cls": "claude-code", "model": "haiku", "blocked": "Waits on decision P10.SS1.SH1.T156.D1 and the owner installing and signing in to each chosen program" }
+                    {
+                      "title": "Mac proofs for each installed ACP program; proof notes",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet",
+                      "blocked": "Waits on the owner installing and signing in to each ACP program he wants (decision P10.SS1.SH1.T156.D1); nothing is bought"
+                    },
+                    {
+                      "title": "PC and ROG proofs where each program runs; proof notes",
+                      "machine": "pc",
+                      "cls": "claude-code",
+                      "model": "haiku",
+                      "blocked": "Waits on the owner installing and signing in to each ACP program he wants (decision P10.SS1.SH1.T156.D1); nothing is bought"
+                    }
                   ]
                 }
               ]
@@ -167,10 +241,30 @@
                     "Old records: fleetctl usage backfill carries every past ship.session over, marked backfill, rerunnable; sessions started outside FleetCommand stay counted by the transcript reader as today. Nothing deleted."
                   ],
                   "items": [
-                    { "title": "Pure delta function with the reset guard and restored-history flag, table tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
-                    { "title": "Watcher pass writing usage.tokens from each reader; resume, teleport and fork set the restored flag", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
-                    { "title": "fleetctl usage backfill (rerunnable) and its before-and-after check against plan detail", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
-                    { "title": "Run the backfill on a copy of a real fleet home and record the before-and-after numbers", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                    {
+                      "title": "Pure delta function with the reset guard and restored-history flag, table tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "Watcher pass writing usage.tokens from each reader; resume, teleport and fork set the restored flag",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "fleetctl usage backfill (rerunnable) and its before-and-after check against plan detail",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "Run the backfill on a copy of a real fleet home and record the before-and-after numbers",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    }
                   ]
                 },
                 {
@@ -178,7 +272,9 @@
                   "slug": "token-views",
                   "title": "Spend page, dashboard and plan detail read the native token counts",
                   "machine": "mac",
-                  "after": ["T5"],
+                  "after": [
+                    "T5"
+                  ],
                   "what": "Plan detail's token fields read usage.tokens first (detail_sources ledger:usage.tokens), transcripts only when a Task has none. The Spend page's Claude and Codex log usage block becomes Tokens by Task for every program, beside OmniRoute dollars, with a flag where they disagree by more than token_drift_percent (default 10). The dashboard's per-day tokens panel is fed by the records. fleetctl usage --task <id>. HISTORY_CACHE_VERSION rises so the 7-day cache rebuilds.",
                   "accept": [
                     "fleetctl plan detail <id> shows tokens with source ledger:usage.tokens for a Task with records",
@@ -196,9 +292,24 @@
                     "Old records: shown from the backfilled records; the spend-history cache rebuilds on its version bump."
                   ],
                   "items": [
-                    { "title": "item-detail and fleetctl usage --task read usage.tokens first; tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
-                    { "title": "Spend page Tokens by Task with drift flag; dashboard panel feed; cache version bump", "machine": "mac", "cls": "antigravity", "model": "neon" },
-                    { "title": "Proof: FleetView Spend page and plan detail on the Mac; screenshots in the proof note", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                    {
+                      "title": "item-detail and fleetctl usage --task read usage.tokens first; tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "Spend page Tokens by Task with drift flag; dashboard panel feed; cache version bump",
+                      "machine": "mac",
+                      "cls": "antigravity",
+                      "model": "neon"
+                    },
+                    {
+                      "title": "Proof: FleetView Spend page and plan detail on the Mac; screenshots in the proof note",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    }
                   ]
                 },
                 {
@@ -206,7 +317,10 @@
                   "slug": "acp-token-counts",
                   "title": "Token counts for ACP programs from their usage updates",
                   "machine": "mac",
-                  "after": ["T2", "T5"],
+                  "after": [
+                    "T2",
+                    "T5"
+                  ],
                   "what": "The ACP host feeds each usage update to the counter, with the flavour's quirks (totals that restart with the process count as resets).",
                   "accept": [
                     "A fake-ACP Commander's turns produce usage.tokens records",
@@ -219,7 +333,12 @@
                     "Moves: nothing. Kept: everything. Retired: nothing. Old records: none; ACP Tasks are new."
                   ],
                   "items": [
-                    { "title": "Usage updates from the ACP host into the counter, with tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" }
+                    {
+                      "title": "Usage updates from the ACP host into the counter, with tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    }
                   ]
                 }
               ]
@@ -257,9 +376,24 @@
                     "Retired: nothing. Old records: REPORT is read from the latest ship.report already in the ledger, so running agents show it at once."
                   ],
                   "items": [
-                    { "title": "Check herdr's current pane report-agent and release-agent commands and flags; write them into the ticket", "machine": "mac", "cls": "claude-code", "model": "haiku" },
-                    { "title": "report.ts and the ACP host call it with the state mapping, de-duplicated, 2 s timeout; release on teardown; tests with a fake herdr", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
-                    { "title": "agent ls REPORT column from the ledger; tests", "machine": "pc", "cls": "claude-code", "model": "haiku" }
+                    {
+                      "title": "Check herdr's current pane report-agent and release-agent commands and flags; write them into the ticket",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    },
+                    {
+                      "title": "report.ts and the ACP host call it with the state mapping, de-duplicated, 2 s timeout; release on teardown; tests with a fake herdr",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "agent ls REPORT column from the ledger; tests",
+                      "machine": "pc",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    }
                   ]
                 },
                 {
@@ -267,7 +401,9 @@
                   "slug": "pane-report-views",
                   "title": "FleetView shows the reported status and its line",
                   "machine": "mac",
-                  "after": ["T8"],
+                  "after": [
+                    "T8"
+                  ],
                   "what": "The dashboard and agents view show the reported state and line beside the terminal state; a blocked or waiting report ranks with the needs the dashboard already shows.",
                   "accept": [
                     "A Commander that reported blocked shows the report and its line on the agents view",
@@ -280,8 +416,18 @@
                     "Moves: nothing. Kept: the dashboard's needs ranking and agents view fields; a report field is added. Retired: nothing. Old records: read from the ledger."
                   ],
                   "items": [
-                    { "title": "Agents view and dashboard show the reported state and line", "machine": "mac", "cls": "antigravity", "model": "neon" },
-                    { "title": "Proof on the Mac; screenshots in the proof note", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                    {
+                      "title": "Agents view and dashboard show the reported state and line",
+                      "machine": "mac",
+                      "cls": "antigravity",
+                      "model": "neon"
+                    },
+                    {
+                      "title": "Proof on the Mac; screenshots in the proof note",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    }
                   ]
                 }
               ]
@@ -320,9 +466,24 @@
                     "Retired: nothing. Old records: none; Tasks naming a skill in the owner's library keep his copy."
                   ],
                   "items": [
-                    { "title": "Write the chosen skills (rewritten, FleetCommand paths, no cloudroom names); lint clean", "machine": "mac", "cls": "claude-code", "model": "sonnet", "blocked": "Waits on decision P10.SS1.SH1.T156.D7 (which skills)" },
-                    { "title": "skillsLibraryDirs searches the built-in folder last; install copies it; tests for the clash order", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
-                    { "title": "Docs: the built-in skills and how to name them on a Task or agent card", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                    {
+                      "title": "Write decisions, adr-verbatim, risky-changes, create-loop, setup-help, file-tree and self-archive (D7: options 1-3), rewritten with FleetCommand paths and no cloudroom names; lint clean",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "skillsLibraryDirs searches the built-in folder last; install copies it; tests for the clash order",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "Docs: the built-in skills and how to name them on a Task or agent card",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    }
                   ]
                 },
                 {
@@ -330,7 +491,9 @@
                   "slug": "skills-proof",
                   "title": "Show a Task's skills in FleetView and prove built-ins on every machine",
                   "machine": "mac",
-                  "after": ["T10"],
+                  "after": [
+                    "T10"
+                  ],
                   "what": "The plan detail and Task panel show the Task's skills and where each came from (built-in or the owner's library). Proof: a dispatch naming a built-in on the Mac, the PC and the ROG.",
                   "accept": [
                     "The Task panel lists skills with their source",
@@ -343,8 +506,18 @@
                     "Moves: nothing. Kept: plan show's skills line. Retired: nothing. Old records: Tasks that already name skills show them at once."
                   ],
                   "items": [
-                    { "title": "Plan detail and Task panel show skills and their source", "machine": "mac", "cls": "antigravity", "model": "hydrogen" },
-                    { "title": "Proof on the Mac, PC and ROG; proof notes", "machine": "pc", "cls": "claude-code", "model": "haiku" }
+                    {
+                      "title": "Plan detail and Task panel show skills and their source",
+                      "machine": "mac",
+                      "cls": "antigravity",
+                      "model": "hydrogen"
+                    },
+                    {
+                      "title": "Proof on the Mac, PC and ROG; proof notes",
+                      "machine": "pc",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    }
                   ]
                 }
               ]
@@ -391,9 +564,24 @@
                     "Retired: nothing. Old records: none to convert."
                   ],
                   "items": [
-                    { "title": "MCP tool ask_owner in fleetctl: schema, hold creation, wait and timeout; tests through the CLI", "machine": "mac", "cls": "claude-code", "model": "opus" },
-                    { "title": "Dispatch adds the tool to each Ship Class's MCP configuration (check each program's current MCP config format first); tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
-                    { "title": "Proof with Claude Code and Codex on the Mac: ask, answer, continue; proof note", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                    {
+                      "title": "MCP tool ask_owner in fleetctl: schema, hold creation, wait and timeout; tests through the CLI",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "opus"
+                    },
+                    {
+                      "title": "Dispatch adds the tool to each Ship Class's MCP configuration (check each program's current MCP config format first); tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "Proof with Claude Code and Codex on the Mac: ask, answer, continue; proof note",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    }
                   ]
                 },
                 {
@@ -401,7 +589,10 @@
                   "slug": "pending-prompts",
                   "title": "Permission prompts and approvals as pending items on the Decisions page",
                   "machine": "mac",
-                  "after": ["T1", "T12"],
+                  "after": [
+                    "T1",
+                    "T12"
+                  ],
                   "what": "A hold gains kind decision or permission (absent reads as decision). Permission prompts from the ACP host (session/request_permission), from Claude Code's permission hook (checked against its current hooks first) and from fleetctl ask approvals become holds of kind permission on a Prompts tab of the Decisions page, answered allow once, allow for the session or deny, and sent back (typed or over ACP). They expire after a setting (default 30 minutes) with a deny. fleetctl approve, reject and wait-approval answer the matching hold.",
                   "accept": [
                     "A fake-ACP permission request appears on the Prompts tab and an allow answer reaches the program",
@@ -420,10 +611,30 @@
                     "Old records: a pass in fleetctl hold sync makes a hold (source approval:<id>) for each pending approval.ask without one and answers it at once when approval.decide exists; decision files without kind read as decision; no file is rewritten; answered approvals stay in the ledger only."
                   ],
                   "items": [
-                    { "title": "Hold kind field, Prompts tab data in bearings, expiry; tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
-                    { "title": "ACP host and Claude Code permission hook feed prompts in; answers sent back; tests with fakes", "machine": "mac", "cls": "claude-code", "model": "opus", "blocked": "Waits on decision P10.SS1.SH1.T156.D4 (how prompts are handled)" },
-                    { "title": "Carry-over pass for pending approvals in hold sync; approve and reject answer the hold; twice-run test", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
-                    { "title": "Decisions page Prompts tab with Allow once, Allow for session, Deny", "machine": "mac", "cls": "antigravity", "model": "neon" }
+                    {
+                      "title": "Hold kind field, Prompts tab data in bearings, expiry; tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "ACP host and Claude Code permission hook feed prompts in; answers sent back; tests with fakes",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "opus"
+                    },
+                    {
+                      "title": "Carry-over pass for pending approvals in hold sync; approve and reject answer the hold; twice-run test",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "Decisions page Prompts tab with Allow once, Allow for session, Deny",
+                      "machine": "mac",
+                      "cls": "antigravity",
+                      "model": "neon"
+                    }
                   ]
                 }
               ]
@@ -461,9 +672,24 @@
                     "Retired: nothing. Old records: assigned Tasks show their agent chip at once from assignee and the ledger."
                   ],
                   "items": [
-                    { "title": "fleetctl task delegate (assign, dispatch, system note) with tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
-                    { "title": "Board card Delegate button and agent chip", "machine": "mac", "cls": "antigravity", "model": "neon" },
-                    { "title": "Proof on the Mac; screenshots in the proof note", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                    {
+                      "title": "fleetctl task delegate (assign, dispatch, system note) with tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "Board card Delegate button and agent chip",
+                      "machine": "mac",
+                      "cls": "antigravity",
+                      "model": "neon"
+                    },
+                    {
+                      "title": "Proof on the Mac; screenshots in the proof note",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    }
                   ]
                 },
                 {
@@ -471,7 +697,9 @@
                   "slug": "board-comments",
                   "title": "Card comments reach the agent; the agent's replies show on the card",
                   "machine": "mac",
-                  "after": ["T14"],
+                  "after": [
+                    "T14"
+                  ],
                   "what": "A card's comments are its Task notes. A note by the owner is delivered to the Task's agent through the inbox with receipts. Agent reports and fleetctl task note --by <agent> show as agent comments; dispatch, accept and reject show as system comments.",
                   "accept": [
                     "A comment typed on a card reaches the running agent and gets inbox receipts",
@@ -488,9 +716,24 @@
                     "Old records: existing notes show in place with kind from by (owner, agent, system); past dispatch, accept and reject records show as system comments; no note rewritten."
                   ],
                   "items": [
-                    { "title": "Owner notes delivered through the inbox; comment kinds from by and the ledger; tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
-                    { "title": "Card comments view on the board", "machine": "mac", "cls": "antigravity", "model": "neon" },
-                    { "title": "Proof on the Mac with a real agent; proof note", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                    {
+                      "title": "Owner notes delivered through the inbox; comment kinds from by and the ledger; tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "Card comments view on the board",
+                      "machine": "mac",
+                      "cls": "antigravity",
+                      "model": "neon"
+                    },
+                    {
+                      "title": "Proof on the Mac with a real agent; proof note",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    }
                   ]
                 }
               ]
@@ -512,7 +755,9 @@
                   "slug": "fork",
                   "title": "Fork an agent's conversation at a message into a new agent",
                   "machine": "mac",
-                  "after": ["T5"],
+                  "after": [
+                    "T5"
+                  ],
                   "what": "fleetctl fork <task> [--at <message>] [--fresh] makes, per D2, a new Ad hoc Task with its own Berth from the source's last pushed commit, and starts the source's program with the conversation copied up to the message: Claude Code through its resume, fork-session and new session id options, stopping at the chosen message; Codex through its own fork. Each option is checked against the program's current version first. ACP programs are refused with a reason. The ledger records ship.fork { from, to, at, session } and ship.session for the new Task; the token counter's first reading only sets the base.",
                   "accept": [
                     "Forking a Claude Code Task at a message starts a new Task whose agent knows the conversation up to that message and nothing after",
@@ -529,9 +774,24 @@
                     "Retired: nothing. Old records: any Task with a ship.session and a ready preflight can be forked, including ones from before."
                   ],
                   "items": [
-                    { "title": "Check Claude Code's and Codex's current fork options; write them into the ticket", "machine": "mac", "cls": "claude-code", "model": "haiku" },
-                    { "title": "fleetctl fork for Claude Code and Codex: new Task and Berth, forked session, ship.fork; tests with a stand-in that records its arguments", "machine": "mac", "cls": "claude-code", "model": "opus", "blocked": "Waits on decision P10.SS1.SH1.T156.D2 (what a fork makes)" },
-                    { "title": "Proof with the real Claude Code on the Mac; proof note", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                    {
+                      "title": "Check Claude Code's and Codex's current fork options; write them into the ticket",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    },
+                    {
+                      "title": "fleetctl fork for Claude Code and Codex: new Task and Berth, forked session, ship.fork; tests with a stand-in that records its arguments",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "opus"
+                    },
+                    {
+                      "title": "Proof with the real Claude Code on the Mac; proof note",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    }
                   ]
                 },
                 {
@@ -539,7 +799,9 @@
                   "slug": "rewind",
                   "title": "Rewind an agent's conversation, and its Berth only when asked",
                   "machine": "mac",
-                  "after": ["T16"],
+                  "after": [
+                    "T16"
+                  ],
                   "what": "fleetctl rewind <task> --to <message> [--berth] restarts the agent in its conversation cut at the message. With --berth it first saves fleet/backup/<task>-<time>, then resets the Berth to the commit recorded at that message; never main. The ledger records ship.rewind { task, to, berth, backup }. FleetView's Chat tab gets Fork from here and Rewind to here on a message.",
                   "accept": [
                     "After a rewind the agent no longer knows what came after the message",
@@ -554,9 +816,24 @@
                     "Moves: nothing. Kept: the Chat tab and its history. Retired: nothing. Old records: none."
                   ],
                   "items": [
-                    { "title": "fleetctl rewind with optional Berth reset and backup branch; tests", "machine": "mac", "cls": "claude-code", "model": "opus", "blocked": "Waits on decision P10.SS1.SH1.T156.D2 (whether rewind exists and what it touches)" },
-                    { "title": "Chat tab message menu: Fork from here, Rewind to here", "machine": "mac", "cls": "antigravity", "model": "neon" },
-                    { "title": "Proof on the Mac; proof note", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                    {
+                      "title": "fleetctl rewind with optional Berth reset and backup branch; tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "opus"
+                    },
+                    {
+                      "title": "Chat tab message menu: Fork from here, Rewind to here",
+                      "machine": "mac",
+                      "cls": "antigravity",
+                      "model": "neon"
+                    },
+                    {
+                      "title": "Proof on the Mac; proof note",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    }
                   ]
                 }
               ]
@@ -594,9 +871,24 @@
                     "Moves: nothing. Kept: everything. Retired: nothing. Old records: none."
                   ],
                   "items": [
-                    { "title": "Pick the QuickJS WebAssembly package and check its current interface (Context7 or its docs); write the choice into the ticket", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
-                    { "title": "Sandbox, script API and call-key chain with replay; tests with a fake agent", "machine": "mac", "cls": "claude-code", "model": "opus" },
-                    { "title": "Schema checking of call results with repair attempts; tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" }
+                    {
+                      "title": "Pick the QuickJS WebAssembly package and check its current interface (Context7 or its docs); write the choice into the ticket",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "Sandbox, script API and call-key chain with replay; tests with a fake agent",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "opus"
+                    },
+                    {
+                      "title": "Schema checking of call results with repair attempts; tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    }
                   ]
                 },
                 {
@@ -604,7 +896,11 @@
                   "slug": "workflow-plan",
                   "title": "Workflows run their agent calls as plan entries",
                   "machine": "mac",
-                  "after": ["T18", "T5", "T12"],
+                  "after": [
+                    "T18",
+                    "T5",
+                    "T12"
+                  ],
                   "what": "Per D3, each agent() call becomes a Task (or Target) in a standing Workflows Ship, dispatched with its Ship Class and model; its result is the done report plus a JSON result file checked against its schema. The ledger records workflow.run and workflow.call. budget() gives calls made, running, the cap and dollars against the run's shield. Commands: fleetctl workflow run <file> [--args <json>] [--budget <usd>], workflow resume|ls|show|stop. Only the owner, or the First Mate on his order, starts one. A loop may name a workflow as its template.",
                   "accept": [
                     "fleetctl workflow run on a two-call sample makes two plan entries, dispatches them and returns their results",
@@ -621,9 +917,24 @@
                     "Retired: nothing. Old records: none; hand-made multi-agent plans stay as they are."
                   ],
                   "items": [
-                    { "title": "agent() to plan entries in a standing Workflows Ship and dispatch; result files; workflow.run and workflow.call records; tests", "machine": "mac", "cls": "claude-code", "model": "opus", "blocked": "Waits on decision P10.SS1.SH1.T156.D3 (how workflows relate to the plan)" },
-                    { "title": "budget() through call caps and the run's shield; who may start a run; loops naming a workflow; tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
-                    { "title": "fleetctl workflow run|resume|ls|show|stop; docs", "machine": "mac", "cls": "claude-code", "model": "sonnet" }
+                    {
+                      "title": "agent() to plan entries in a standing Workflows Ship and dispatch; result files; workflow.run and workflow.call records; tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "opus"
+                    },
+                    {
+                      "title": "budget() through call caps and the run's shield; who may start a run; loops naming a workflow; tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "fleetctl workflow run|resume|ls|show|stop; docs",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    }
                   ]
                 },
                 {
@@ -631,7 +942,9 @@
                   "slug": "workflow-views",
                   "title": "FleetView shows workflow runs, their phases and calls",
                   "machine": "mac",
-                  "after": ["T19"],
+                  "after": [
+                    "T19"
+                  ],
                   "what": "The Plans page shows a workflow run's phases and calls under its Ship; the Spend page can group by workflow.",
                   "accept": [
                     "A running workflow shows its phases and each call's state on the Plans page",
@@ -645,8 +958,18 @@
                     "Moves: nothing. Kept: Plans page tree and Spend page dimensions; a workflow grouping is added. Retired: nothing. Old records: none."
                   ],
                   "items": [
-                    { "title": "Plans page run view with phases and calls; Spend page grouping", "machine": "mac", "cls": "antigravity", "model": "neon" },
-                    { "title": "Proof on the Mac with a real two-call run; proof note", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                    {
+                      "title": "Plans page run view with phases and calls; Spend page grouping",
+                      "machine": "mac",
+                      "cls": "antigravity",
+                      "model": "neon"
+                    },
+                    {
+                      "title": "Proof on the Mac with a real two-call run; proof note",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    }
                   ]
                 }
               ]
@@ -695,9 +1018,24 @@
                     "Old records: none stored; diffs are read live."
                   ],
                   "items": [
-                    { "title": "git JSON module and commands (status, files, diff, show, log) with tests", "machine": "pc", "cls": "claude-code", "model": "sonnet" },
-                    { "title": "fs JSON commands (tree, read, stat) with size caps and tests", "machine": "pc", "cls": "claude-code", "model": "sonnet" },
-                    { "title": "Diff tiers in berthDiff; berth diff output kept; tests", "machine": "pc", "cls": "claude-code", "model": "sonnet" }
+                    {
+                      "title": "git JSON module and commands (status, files, diff, show, log) with tests",
+                      "machine": "pc",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "fs JSON commands (tree, read, stat) with size caps and tests",
+                      "machine": "pc",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "Diff tiers in berthDiff; berth diff output kept; tests",
+                      "machine": "pc",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    }
                   ]
                 },
                 {
@@ -705,7 +1043,9 @@
                   "slug": "changes-tab-code",
                   "title": "Changes tab: tiered loading, file tree and file view",
                   "machine": "mac",
-                  "after": ["T21"],
+                  "after": [
+                    "T21"
+                  ],
                   "what": "FleetView's Changes tab loads auto files at once, on-demand files on a click, names too-large and binary files, and adds a file tree and file view of the Berth.",
                   "accept": [
                     "A large diff opens fast and loads big files on click",
@@ -721,8 +1061,18 @@
                     "Retired: the 'Diff truncated (very large file)' note as the only treatment of big files. Old records: none."
                   ],
                   "items": [
-                    { "title": "Changes tab tiered loading, file tree and file view", "machine": "mac", "cls": "antigravity", "model": "neon" },
-                    { "title": "Proof on the Mac with a large change; screenshots in the proof note", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                    {
+                      "title": "Changes tab tiered loading, file tree and file view",
+                      "machine": "mac",
+                      "cls": "antigravity",
+                      "model": "neon"
+                    },
+                    {
+                      "title": "Proof on the Mac with a large change; screenshots in the proof note",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    }
                   ]
                 },
                 {
@@ -730,7 +1080,9 @@
                   "slug": "owner-edit-commit",
                   "title": "The owner edits and commits a fix from FleetView on the Task branch",
                   "machine": "mac",
-                  "after": ["T22"],
+                  "after": [
+                    "T22"
+                  ],
                   "what": "Per D5, fleetctl fs write and fleetctl git commit --task <id>, allowed only from the owner's FleetView session, refused on main and on public repos, through the Berth's commit hook (no co-author, no trailers where set). The ledger records git.owner_commit. The file view gets Edit and Commit.",
                   "accept": [
                     "The owner edits a line in the file view and commits it on the Task branch; the commit has no co-author line",
@@ -744,9 +1096,24 @@
                     "Moves: nothing. Kept: agents commit as now; the merge guard still decides landing. Retired: nothing. Old records: none."
                   ],
                   "items": [
-                    { "title": "fs write and git commit for the owner only, refusals, git.owner_commit; tests", "machine": "mac", "cls": "claude-code", "model": "sonnet", "blocked": "Waits on decision P10.SS1.SH1.T156.D5 (view only or edit too)" },
-                    { "title": "File view Edit and Commit", "machine": "mac", "cls": "antigravity", "model": "neon", "blocked": "Waits on decision P10.SS1.SH1.T156.D5 (view only or edit too)" },
-                    { "title": "Proof on the Mac; proof note", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                    {
+                      "title": "fs write and git commit for the owner only, refusals, git.owner_commit; tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "File view Edit and Commit",
+                      "machine": "mac",
+                      "cls": "antigravity",
+                      "model": "neon"
+                    },
+                    {
+                      "title": "Proof on the Mac; proof note",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    }
                   ]
                 }
               ]
@@ -785,9 +1152,24 @@
                     "Retired: nothing. Old records: none stored; shell terminals carry fleet.role=shell and stay out of agent lists."
                   ],
                   "items": [
-                    { "title": "Framed protocol and WebSocket server with token and replay buffer; tests with a test viewer", "machine": "mac", "cls": "claude-code", "model": "opus" },
-                    { "title": "term open (kept shell in a Berth) and look-only mode; tests with a fake core", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
-                    { "title": "Reach other Sectors through the preview SSH forward; proof Mac to PC; proof note", "machine": "pc", "cls": "claude-code", "model": "sonnet" }
+                    {
+                      "title": "Framed protocol and WebSocket server with token and replay buffer; tests with a test viewer",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "opus"
+                    },
+                    {
+                      "title": "term open (kept shell in a Berth) and look-only mode; tests with a fake core",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "Reach other Sectors through the preview SSH forward; proof Mac to PC; proof note",
+                      "machine": "pc",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    }
                   ]
                 },
                 {
@@ -795,7 +1177,9 @@
                   "slug": "terminal-views",
                   "title": "FleetView live terminals; the peek moves onto the bridge",
                   "machine": "mac",
-                  "after": ["T24"],
+                  "after": [
+                    "T24"
+                  ],
                   "what": "The Task panel's Terminal tab offers a live shell in the Berth over the bridge that survives FleetView reconnecting. termpeek.js moves from one-second hc read polling to the bridge in look-only mode, never resizing (P1.SS2.SH1.T17 stays fixed).",
                   "accept": [
                     "The owner types in a Berth shell from FleetView, closes FleetView, reopens it, and the shell and its output are still there",
@@ -811,9 +1195,24 @@
                     "Retired: the one-second hc read polling loop. Old records: none."
                   ],
                   "items": [
-                    { "title": "Terminal tab live shell over the bridge", "machine": "mac", "cls": "antigravity", "model": "neon" },
-                    { "title": "termpeek.js onto the bridge in look-only mode", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
-                    { "title": "Proof on the Mac and from the Mac to the PC; proof note", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                    {
+                      "title": "Terminal tab live shell over the bridge",
+                      "machine": "mac",
+                      "cls": "antigravity",
+                      "model": "neon"
+                    },
+                    {
+                      "title": "termpeek.js onto the bridge in look-only mode",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "Proof on the Mac and from the Mac to the PC; proof note",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    }
                   ]
                 }
               ]
@@ -853,9 +1252,24 @@
                     "Old records: today's pushes write nothing; from now on berth.push and berth.autocommit are recorded. Nothing older to carry over."
                   ],
                   "items": [
-                    { "title": "Watcher autocommit pass with the idle, main and public-repo rules; berth.autocommit and berth.push records; tests", "machine": "mac", "cls": "claude-code", "model": "sonnet", "blocked": "Waits on decision P10.SS1.SH1.T156.D6 (what automatic commit covers)" },
-                    { "title": "Fallback to the nudge on a failed commit; setting docs", "machine": "pc", "cls": "claude-code", "model": "haiku" },
-                    { "title": "Proof on the Mac with a throwaway fleet home; proof note", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                    {
+                      "title": "Watcher autocommit pass with the idle, main and public-repo rules; berth.autocommit and berth.push records; tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "Fallback to the nudge on a failed commit; setting docs",
+                      "machine": "pc",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    },
+                    {
+                      "title": "Proof on the Mac with a throwaway fleet home; proof note",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    }
                   ]
                 },
                 {
@@ -863,7 +1277,9 @@
                   "slug": "repo-sync",
                   "title": "Repo sync: listed repos follow main through the lander",
                   "machine": "mac",
-                  "after": ["T26"],
+                  "after": [
+                    "T26"
+                  ],
                   "what": "[[repo_sync]] entries in the ops settings (repo, branch). The watcher commits a listed repo's changes on a sync branch and lands it through the land queue and merge guard, never pushing straight to main, never force-pushing. fleetctl reposync add|ls|rm|run. The ledger records reposync.run.",
                   "accept": [
                     "A listed test repo's change lands on its main through the land queue",
@@ -877,8 +1293,18 @@
                     "Moves: nothing. Kept: the land queue, merge guard and land.step records as the only way to main. Retired: nothing. Old records: none."
                   ],
                   "items": [
-                    { "title": "[[repo_sync]] settings, sync branch and landing through the queue; reposync commands; tests", "machine": "mac", "cls": "claude-code", "model": "sonnet", "blocked": "Waits on decision P10.SS1.SH1.T156.D6 (whether listed repos sync)" },
-                    { "title": "Proof with a throwaway repo on the Mac; proof note", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                    {
+                      "title": "[[repo_sync]] settings, sync branch and landing through the queue; reposync commands; tests",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "sonnet"
+                    },
+                    {
+                      "title": "Proof with a throwaway repo on the Mac; proof note",
+                      "machine": "mac",
+                      "cls": "claude-code",
+                      "model": "haiku"
+                    }
                   ]
                 }
               ]

@@ -32,6 +32,6 @@
 
 | Plan id | Work item | Machine · Ship Class · Model |
 | --- | --- | --- |
-| P20.SS4.SH1.T1.TG1 | Write the chosen skills (rewritten, FleetCommand paths, no cloudroom names); lint clean (Waits on decision P10.SS1.SH1.T156.D7 (which skills)) | Mac · Claude Code · Sonnet |
+| P20.SS4.SH1.T1.TG1 | Write decisions, adr-verbatim, risky-changes, create-loop, setup-help, file-tree and self-archive (D7: options 1-3), rewritten with FleetCommand paths and no cloudroom names; lint clean | Mac · Claude Code · Sonnet |
 | P20.SS4.SH1.T1.TG2 | skillsLibraryDirs searches the built-in folder last; install copies it; tests for the clash order | Mac · Claude Code · Sonnet |
 | P20.SS4.SH1.T1.TG3 | Docs: the built-in skills and how to name them on a Task or agent card | Mac · Claude Code · Haiku |

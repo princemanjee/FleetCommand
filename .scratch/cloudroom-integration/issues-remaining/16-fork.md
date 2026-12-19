@@ -33,5 +33,5 @@
 | Plan id | Work item | Machine · Ship Class · Model |
 | --- | --- | --- |
 | P21.SS3.SH1.T1.TG1 | Check Claude Code's and Codex's current fork options; write them into the ticket | Mac · Claude Code · Haiku |
-| P21.SS3.SH1.T1.TG2 | fleetctl fork for Claude Code and Codex: new Task and Berth, forked session, ship.fork; tests with a stand-in that records its arguments (Waits on decision P10.SS1.SH1.T156.D2 (what a fork makes)) | Mac · Claude Code · Opus |
+| P21.SS3.SH1.T1.TG2 | fleetctl fork for Claude Code and Codex: new Task and Berth, forked session, ship.fork; tests with a stand-in that records its arguments | Mac · Claude Code · Opus |
 | P21.SS3.SH1.T1.TG3 | Proof with the real Claude Code on the Mac; proof note | Mac · Claude Code · Haiku |
