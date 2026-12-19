@@ -19,3 +19,6 @@ docs/manuals/site/
 # The fleet numbers are written into the publish copy only (P24.SS2.SH1.T4)
 /_data/fleet_numbers.yml
 /.fleet-decisions/
+
+# The savings estimates are written into the publish copy, never committed (task P24.SS2.SH1.T7)
+/_data/savings.yml
