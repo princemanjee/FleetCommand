@@ -207,6 +207,7 @@ export async function makeStandinFleet(
     awaitLogins: true,
     list: async () => ({ terminals: [...terminals], machines: [...machines] }),
     freeGb: async () => fleet.freeGb,
+    freeGbOn: async () => fleet.freeGb,
     checkHere: async () => checks("mac"),
     checkOn: async (core) => checks(core),
     startTask: async (req) => {

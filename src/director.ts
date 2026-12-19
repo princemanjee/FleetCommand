@@ -92,6 +92,8 @@ export interface LoginResult {
   signedIn: boolean;
   detail: string;
   at: string;
+  /** The class has a real check that has not run on this machine yet: it waits, it is not signed out. */
+  unchecked?: true;
 }
 
 export interface PlanInput {
@@ -254,7 +256,11 @@ export function planStarts(input: PlanInput): {
         for (const r of routes) {
           const login = input.login(m.def.name, r.class);
           if (login !== undefined && !login.signedIn) {
-            note(`${r.class} signed out on ${m.def.name} (${login.detail})`);
+            note(
+              login.unchecked === true
+                ? `${r.class} on ${m.def.name} waits for its first login check`
+                : `${r.class} signed out on ${m.def.name} (${login.detail})`,
+            );
             continue;
           }
           if (r.slot === "cloud") {
@@ -371,23 +377,29 @@ export function countRunning(
   return { perMachine, classTotals };
 }
 
+/** Whether a charter machine is the one this code runs on (its Sector name). */
+export function isSelfMachine(d: DirectorMachineDef, self: string): boolean {
+  const low = self.toLowerCase();
+  return coreName(d).toLowerCase() === low || d.name.toLowerCase() === low;
+}
+
 /** Each charter machine's state: degraded by hand, not connected, or free to take work. */
 export function machineStates(
   def: DirectorDef,
   coreMachines: readonly MachineView[],
   perMachine: Map<string, Record<SlotKind, number>>,
   self: string,
-  freeGbHere: number | undefined,
+  /** Free memory in GB by charter machine name, where it was read. */
+  freeGb: ReadonlyMap<string, number>,
 ): MachineState[] {
   return def.machines.map((d) => {
     const running = perMachine.get(d.name) ?? { cloud: 0, local: 0 };
-    const isSelf =
-      coreName(d).toLowerCase() === self.toLowerCase() ||
-      d.name.toLowerCase() === self.toLowerCase();
+    const isSelf = isSelfMachine(d, self);
+    const free = freeGb.get(d.name);
     const base: MachineState = {
       def: d,
       running,
-      ...(isSelf && freeGbHere !== undefined ? { freeGb: freeGbHere } : {}),
+      ...(free === undefined ? {} : { freeGb: free }),
     };
     if (d.degraded !== undefined)
       return { ...base, unavailable: `is marked degraded: ${d.degraded}` };
@@ -560,7 +572,7 @@ export async function checkLoginsHere(
     const j = JSON.parse(claude.out);
     claudeIn = j?.loggedIn === true;
     claudeWhy = claudeIn
-      ? `signed in (${j.authMethod ?? "?"})`
+      ? `claude auth status: loggedIn (${j.authMethod ?? "?"})`
       : "claude auth status: loggedIn false";
   } catch {
     claudeWhy =
@@ -631,6 +643,23 @@ export async function freeGbHere(
   return freemem() / 1024 ** 3;
 }
 
+/** Free memory on another machine, read there: `fleetctl --fleet <core> director memory --json`. */
+export async function freeGbOn(
+  core: string,
+  run: RunProgram = runProgram,
+): Promise<number | undefined> {
+  const r = await run(
+    [...selfCommand(), "--fleet", core, "director", "memory", "--json"],
+    60_000,
+  );
+  try {
+    const gb = JSON.parse(lastLine(r.out))?.freeGb;
+    return typeof gb === "number" && Number.isFinite(gb) ? gb : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // One pass
 
@@ -678,6 +707,8 @@ export interface DirectorDeps {
   ) => Promise<Record<string, LoginResult> | { error: string }>;
   /** Free memory here, GB. */
   freeGb?: () => Promise<number | undefined>;
+  /** Free memory on another machine, GB, read there by its own fleetctl; undefined when it did not answer. */
+  freeGbOn?: (core: string) => Promise<number | undefined>;
   /** Wait for login checks before planning (tests and `fleetctl director pass`); the watcher does not. */
   awaitLogins?: boolean;
   log?: (line: string) => void;
@@ -784,9 +815,7 @@ async function refreshLogins(
     if (rt.loginRunning.has(name)) continue;
     const last = rt.loginCheckedAt.get(name);
     if (last !== undefined && now - last < every) continue;
-    const isSelf =
-      coreName(m.def).toLowerCase() === self.toLowerCase() ||
-      name.toLowerCase() === self.toLowerCase();
+    const isSelf = isSelfMachine(m.def, self);
     rt.loginRunning.add(name);
     rt.loginCheckedAt.set(name, now);
     const job = (async () => {
@@ -837,7 +866,16 @@ export async function runDirectorPass(
 
   const listed = await deps.list();
   const { perMachine, classTotals } = countRunning(listed.terminals, def, self);
-  const free = await (deps.freeGb ?? (() => freeGbHere()))();
+  // Free memory matters only on a machine with no max that says how much must stay free.
+  const free = new Map<string, number>();
+  for (const d of def.machines) {
+    if (d.min_free_gb === undefined || d.degraded !== undefined) continue;
+    if (d.max_cloud !== undefined && d.max_local !== undefined) continue;
+    const gb = isSelfMachine(d, self)
+      ? await (deps.freeGb ?? (() => freeGbHere()))()
+      : await (deps.freeGbOn ?? ((c: string) => freeGbOn(c)))(coreName(d));
+    if (gb !== undefined) free.set(d.name, gb);
+  }
   const machines = machineStates(def, listed.machines, perMachine, self, free);
 
   if (!o.dryRun)
@@ -852,6 +890,7 @@ export async function runDirectorPass(
         signedIn: false,
         detail: "its login has not been checked yet",
         at: "",
+        unchecked: true,
       };
     return undefined;
   };
@@ -929,9 +968,7 @@ export async function runDirectorPass(
     const m = def.machines.find(
       (x) => x.name === s.machine,
     ) as DirectorMachineDef;
-    const isSelf =
-      coreName(m).toLowerCase() === self.toLowerCase() ||
-      m.name.toLowerCase() === self.toLowerCase();
+    const isSelf = isSelfMachine(m, self);
     const r = await startTask({
       start: s,
       ...(isSelf ? {} : { core: coreName(m) }),

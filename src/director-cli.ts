@@ -1,5 +1,5 @@
 // `fleetctl director` (task P10.SS1.SH1.T165): see what the Director would start now, run one pass
-// by hand, or run this machine's real login checks (what another machine's Director asks for).
+// by hand, or run this machine's real login checks and free memory reading (what another machine's Director asks for).
 // The watcher runs the pass on its own every minute. Standard library only.
 import { connectHc } from "./herdr/transport.ts";
 import { createHcClient } from "./herdr/client.ts";
@@ -7,13 +7,14 @@ import {
   checkLoginsHere,
   createDirectorRuntime,
   type DirectorDeps,
+  freeGbHere,
   passLines,
   runDirectorPass,
 } from "./director.ts";
 import { getFleetHome } from "./fleet-home.ts";
 
 export const DIRECTOR_USAGE =
-  "Usage: fleetctl director plan [--json] | director pass [--json] | director login-check [--json]";
+  "Usage: fleetctl director plan [--json] | director pass [--json] | director login-check [--json] | director memory [--json]";
 
 export interface DirectorCommandOptions {
   out: (line: string) => void;
@@ -56,6 +57,17 @@ export async function runDirectorCommand(
         o.out(
           `${cls}: ${r.signedIn ? "signed in" : "signed out"} (${r.detail})`,
         );
+    return 0;
+  }
+  if (sub === "memory") {
+    const gb = await (o.deps?.freeGb ?? (() => freeGbHere()))();
+    if (json) o.out(JSON.stringify({ freeGb: gb ?? null }));
+    else
+      o.out(
+        gb === undefined
+          ? "free memory: not known"
+          : `free memory: ${gb.toFixed(1)} GB`,
+      );
     return 0;
   }
   if (sub !== "plan" && sub !== "pass") {
