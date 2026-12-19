@@ -1,0 +1,630 @@
+// Real-machine proof of `fleetctl teleport` (plan task P16.SS3.SH1.T2, ticket 14).
+//
+// Run on the PC. One run moves one Commander from one machine to another:
+//   bun dev/p16-teleport-proof.ts --from mac --to pc --class codex
+//   bun dev/p16-teleport-proof.ts --from pc --to rog --class claude-code
+//
+// Nothing real is used: every machine in the run gets a private herdr-core (its own session name,
+// never the default session), started with a throwaway fleet home in a temporary folder, so
+// everything fleetctl reads or writes there (the registry, the ledger, the plan) is thrown away.
+// The PC's private core is the orchestrator: the other machines are added to it under their
+// private session, so `hc exec --on <machine>` runs with that machine's throwaway fleet home.
+// The source's private core has the target added the same way, so the teleport's own calls to
+// the target (`fleetctl teleport check|arrive`, `fleetctl sector push`) land in the target's
+// private core too. The installed fleetctl runs on every machine: the build the owner uses.
+//
+// The repository is a throwaway one with a throwaway bare origin in the target's temporary folder;
+// the source reaches it over ssh (on a Windows target, through cmd: `git upload-pack <path> & rem`
+// swallows the path git appends in quotes).
+//
+// Steps: dispatch a real Commander on the source with a code word in its task, wait for its first
+// turn, run `fleetctl teleport <task> --to <target>` on the source, then ask the resumed Commander
+// on the target for the code word. Only the text after the question is read; the target's terminal
+// was never sent the word, so it can only come from the conversation that moved. Then a repeat
+// teleport must change nothing (activated once), and the source must have no live terminal left.
+// Everything it started is torn down, every private core stopped and every temporary folder
+// removed, pass or fail. Prints one line per step and `RESULT PASS` or `RESULT FAIL`.
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { findShipClass } from "../src/adapters.ts";
+import { claudeProjectFolder } from "../src/teleport-paths.ts";
+import { SAMPLE_PLAN, SHIP, TASK } from "./dev-gate.ts";
+
+type Name = "mac" | "pc" | "rog";
+interface Machine {
+  os: "posix" | "win";
+  /** How ssh reaches it from the PC and from the other machines. */
+  reach: string;
+  /** A temporary folder there. */
+  tmp: string;
+}
+const MACHINES: Record<Name, Machine> = {
+  mac: {
+    os: "posix",
+    reach: "macstudio@MacStudios-Mac-Studio.local",
+    tmp: "/tmp",
+  },
+  pc: {
+    os: "win",
+    reach: "princ@10.0.0.12",
+    tmp: tmpdir(),
+  },
+  rog: {
+    os: "win",
+    reach: "prince@100.106.214.69",
+    tmp: "C:\\Users\\Prince\\AppData\\Local\\Temp",
+  },
+};
+
+const arg = (name: string): string | undefined => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i < 0 ? undefined : process.argv[i + 1];
+};
+const from = (arg("from") ?? "mac") as Name;
+const to = (arg("to") ?? "pc") as Name;
+if (!(from in MACHINES) || !(to in MACHINES) || from === to) {
+  console.log(
+    "usage: --from mac|pc|rog --to mac|pc|rog (two different machines)",
+  );
+  process.exit(2);
+}
+if (process.platform !== "win32") {
+  console.log("run this on the PC");
+  process.exit(2);
+}
+const cls = findShipClass(arg("class") ?? "claude-code");
+if (cls === undefined) {
+  console.log("no such Ship Class");
+  process.exit(2);
+}
+const model = arg("model") ?? cls.cheapModel;
+const started = Date.now();
+const stamp = (): string => `+${Math.round((Date.now() - started) / 1000)}s`;
+const say = (line: string): void => console.log(`${stamp()} ${line}`);
+
+const word = `harbour${Math.floor(1000 + Math.random() * 9000)}`;
+const QUESTION =
+  "What was the code word in your task? Reply with only the code word, nothing else.";
+const session = `p16tp${Date.now().toString(36)}`;
+const machines = [...new Set<Name>(["pc", from, to])];
+const sep = (m: Name): string => (MACHINES[m].os === "win" ? "\\" : "/");
+const root = (m: Name): string => `${MACHINES[m].tmp}${sep(m)}${session}`;
+const at = (m: Name, ...parts: string[]): string =>
+  [root(m), ...parts].join(sep(m));
+const fleetHome = (m: Name): string => at(m, "fleet-home");
+const dock = (m: Name): string => at(m, "dock");
+
+const pcEnv: Record<string, string | undefined> = { ...process.env };
+for (const k of [
+  "HC_SOCKET",
+  "HC_TERMINAL_SOCKET",
+  "HC_TERMINAL_ID",
+  "HC_SCOPE",
+])
+  delete pcEnv[k];
+pcEnv.HC_SESSION = session;
+pcEnv.FLEET_HOME = fleetHome("pc");
+
+interface Run {
+  code: number;
+  out: string;
+  err: string;
+}
+const QUIET =
+  /post-quantum|store now, decrypt|server may need to be upgraded|^\*\* /;
+const spawn = (
+  program: string,
+  args: string[],
+  o: { input?: string; timeout?: number; cwd?: string } = {},
+): Run => {
+  const r = spawnSync(program, args, {
+    env: pcEnv,
+    encoding: "utf8",
+    windowsHide: true,
+    timeout: (o.timeout ?? 120) * 1000 + 30_000,
+    ...(o.input === undefined ? {} : { input: o.input }),
+    ...(o.cwd === undefined ? {} : { cwd: o.cwd }),
+  });
+  return {
+    code: r.status ?? 1,
+    out: (r.stdout ?? "").trim(),
+    err: (r.stderr ?? "")
+      .split(/\r?\n/)
+      .filter((l) => !QUIET.test(l))
+      .join("\n")
+      .trim(),
+  };
+};
+const hc = (
+  args: string[],
+  o: { input?: string; timeout?: number } = {},
+): Run => spawn("hc", args, o);
+/** Run a program on a machine: the PC directly, the others through the PC's private core. */
+const on = (
+  m: Name,
+  argv: string[],
+  o: { timeout?: number; cwd?: string; input?: string } = {},
+): Run => {
+  if (m === "pc")
+    return spawn(argv[0] as string, argv.slice(1), {
+      timeout: o.timeout,
+      cwd: o.cwd,
+      input: o.input,
+    });
+  return hc(
+    [
+      "exec",
+      "--on",
+      m,
+      "--timeout",
+      String(Math.min(o.timeout ?? 120, 600)),
+      ...(o.cwd === undefined ? [] : ["--cwd", o.cwd]),
+      ...(o.input === undefined ? [] : ["-i"]),
+      "--",
+      ...argv,
+    ],
+    { timeout: o.timeout, input: o.input },
+  );
+};
+const must = (r: Run, what: string): Run => {
+  if (r.code !== 0)
+    throw new Error(
+      `${what} exited ${r.code}: ${(r.err || r.out).slice(0, 600)}`,
+    );
+  return r;
+};
+const writeOn = (m: Name, path: string, text: string): void => {
+  must(
+    hc(["file", "write", ...(m === "pc" ? [] : ["--on", m]), path], {
+      input: text,
+    }),
+    `write ${path} on ${m}`,
+  );
+};
+const ssh = (m: Name, line: string): Run =>
+  spawn(
+    "ssh",
+    ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", MACHINES[m].reach, line],
+    {
+      timeout: 90,
+    },
+  );
+const git = (m: Name, cwd: string, ...args: string[]): Run =>
+  must(on(m, ["git", ...args], { cwd }), `git ${args.join(" ")} on ${m}`);
+const fleetctl = (
+  m: Name,
+  args: string[],
+  o: { timeout?: number; cwd?: string } = {},
+): Run =>
+  on(m, ["fleetctl", ...args], { cwd: o.cwd ?? dock(m), timeout: o.timeout });
+/** A terminal on a machine, as the PC's core names it. */
+const addr = (m: Name, t: string): string => (m === "pc" ? t : `${m}/${t}`);
+
+interface Term {
+  state?: string;
+  status?: string | { state?: string };
+  turn?: number;
+}
+const getTerm = (address: string): Term | null => {
+  const r = hc(["get", address, "--json"]);
+  if (r.code !== 0) return null;
+  try {
+    return JSON.parse(r.out) as Term;
+  } catch {
+    return null;
+  }
+};
+const statusOf = (t: Term | null): string => {
+  if (t === null) return "gone";
+  if (t.state !== undefined && t.state !== "live") return t.state;
+  return typeof t.status === "string"
+    ? t.status
+    : (t.status?.state ?? "unknown");
+};
+
+/** Wait until the agent is idle with a turn past `afterTurn`; Escape any prompt. */
+async function waitTurn(
+  address: string,
+  afterTurn: number,
+  ms: number,
+): Promise<number> {
+  const deadline = Date.now() + ms;
+  const seen: string[] = [];
+  for (;;) {
+    const t = getTerm(address);
+    const s = statusOf(t);
+    if (seen.at(-1) !== s) seen.push(s);
+    if (s === "idle" && (t?.turn ?? 0) > afterTurn) return t?.turn ?? 0;
+    if (s === "blocked") {
+      say("  the agent is blocked (a prompt); pressing esc");
+      hc(["keys", address, "esc"]);
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    if (s === "finished" || s === "exited" || s === "gone" || s === "error")
+      throw new Error(`the agent went ${seen.join(" -> ")}`);
+    if (Date.now() > deadline)
+      throw new Error(
+        `still ${seen.join(" -> ")} after ${ms / 1000} s: ${JSON.stringify(t)}`,
+      );
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+}
+const screen = (address: string): string => hc(["read", address]).out;
+const tail = (text: string, n: number): string =>
+  text
+    .split(/\r?\n/)
+    .map((l) => l.trimEnd())
+    .filter((l) => l.trim() !== "")
+    .slice(-n)
+    .map((l) => `  | ${l}`)
+    .join("\n");
+const ledgerLines = (m: Name, kind: string): string[] => {
+  const ledger = at(m, "dock", ".fleet", "ledger", "events.jsonl");
+  const read = hc(["file", "read", ...(m === "pc" ? [] : ["--on", m]), ledger]);
+  return read.out.split(/\r?\n/).filter((l) => l.includes(`"${kind}"`));
+};
+const teleportLines = (m: Name): string[] => ledgerLines(m, "ship.teleport");
+/** The native session id dispatch recorded on the source. */
+const sessionId = (): string | null => {
+  const line = ledgerLines(from, "ship.session").at(-1);
+  const id = line?.match(/"session":"([^"]+)"/)?.[1];
+  return id ?? null;
+};
+/** Remove the native session files this run left in the real homes (copied or written). */
+const removeSessionFiles = (m: Name, id: string, berths: string[]): Run => {
+  const posix = MACHINES[m].os === "posix";
+  const parts: string[] = [];
+  if (cls.name === "claude-code")
+    for (const b of berths)
+      parts.push(
+        posix
+          ? `rm -rf "$HOME/.claude/projects/${claudeProjectFolder(b)}"`
+          : `rmdir /s /q "%USERPROFILE%\\.claude\\projects\\${claudeProjectFolder(b)}"`,
+      );
+  else
+    parts.push(
+      posix
+        ? `find "$HOME/.codex/sessions" -name "*${id}*" -delete`
+        : `del /s /q "%USERPROFILE%\\.codex\\sessions\\*${id}*"`,
+    );
+  return m === "pc"
+    ? spawn("cmd", ["/c", parts.join(" & ")])
+    : ssh(m, parts.join(posix ? "; " : " & "));
+};
+
+let ok = false;
+const coresUp: Name[] = [];
+let sourceTerm = "";
+let targetTerm = "";
+let sourceBerth = "";
+let targetBerth = "";
+let nativeId: string | null = null;
+say(
+  `p16 teleport proof: ${from} -> ${to}, class ${cls.name}, model ${model}, private session ${session}`,
+);
+say(`code word ${word}`);
+try {
+  // 1. Private cores, each with a throwaway fleet home.
+  for (const m of machines) {
+    if (m === "pc") {
+      must(spawn("cmd", ["/c", "mkdir", fleetHome("pc")]), "mkdir on pc");
+      must(hc(["server", "start"]), "hc server start on pc");
+    } else if (MACHINES[m].os === "posix") {
+      must(
+        ssh(
+          m,
+          `export PATH="$HOME/.local/bin:$HOME/.bun/bin:/usr/local/bin:/opt/homebrew/bin:$PATH" HC_SESSION=${session} FLEET_HOME=${fleetHome(m)}; unset HC_SOCKET HC_TERMINAL_SOCKET HC_TERMINAL_ID HC_SCOPE; mkdir -p ${fleetHome(m)} && hc server start`,
+        ),
+        `start the private core on ${m}`,
+      );
+    } else {
+      must(
+        ssh(
+          m,
+          `mkdir "${fleetHome(m)}" && set "HC_SESSION=${session}" && set "FLEET_HOME=${fleetHome(m)}" && hc server start`,
+        ),
+        `start the private core on ${m}`,
+      );
+    }
+    coresUp.push(m);
+    say(`private core ${session} up on ${m}; fleet home ${fleetHome(m)}`);
+  }
+  for (const m of machines)
+    if (m !== "pc")
+      must(
+        hc([
+          "machine",
+          "add",
+          MACHINES[m].reach,
+          "--name",
+          m,
+          "--session",
+          session,
+          "--json",
+        ]),
+        `add ${m} to the PC's private core`,
+      );
+  if (from !== "pc")
+    must(
+      on(from, [
+        "hc",
+        "machine",
+        "add",
+        MACHINES[to].reach,
+        "--name",
+        to,
+        "--session",
+        session,
+        "--json",
+      ]),
+      `add ${to} to ${from}'s private core`,
+    );
+  const seen = on(to, ["fleetctl", "--version"]);
+  say(
+    `${to}'s fleetctl ${seen.out}; ${from}'s fleetctl ${on(from, ["fleetctl", "--version"]).out}`,
+  );
+  const probe = must(
+    on(from, [
+      "hc",
+      "exec",
+      "--on",
+      to,
+      "--",
+      "fleetctl",
+      "sector",
+      "here",
+      "--json",
+    ]),
+    `${from} reaches ${to}`,
+  );
+  if (!probe.out.includes("fleet") && probe.out === "")
+    throw new Error(`${from} could not read ${to}'s fleetctl`);
+  say(`${from}'s private core reaches ${to}'s private core`);
+
+  // 2. A throwaway repository: a bare origin on the target, the source's copy pushing to it over ssh.
+  const origin = at(to, "origin.git");
+  git(to, root(to), "init", "-q", "--bare", origin);
+  git(from, root(from), "init", "-q", "-b", "main", dock(from));
+  const setUser = (m: Name): void => {
+    git(m, dock(m), "config", "user.email", "proof@example.invalid");
+    git(m, dock(m), "config", "user.name", "proof");
+    git(m, dock(m), "config", "core.autocrlf", "false");
+  };
+  setUser(from);
+  writeOn(from, at(from, "dock", "a.txt"), "a\n");
+  writeOn(from, at(from, "dock", ".gitignore"), "node_modules/\n.remember/\n");
+  git(from, dock(from), "add", "a.txt", ".gitignore");
+  git(from, dock(from), "commit", "-q", "-m", "init");
+  if (MACHINES[to].os === "win") {
+    const p = origin.replaceAll("\\", "/");
+    git(
+      from,
+      dock(from),
+      "remote",
+      "add",
+      "origin",
+      `${MACHINES[to].reach}:origin.git`,
+    );
+    git(
+      from,
+      dock(from),
+      "config",
+      "remote.origin.uploadpack",
+      `git upload-pack ${p} & rem`,
+    );
+    git(
+      from,
+      dock(from),
+      "config",
+      "remote.origin.receivepack",
+      `git receive-pack ${p} & rem`,
+    );
+  } else
+    git(
+      from,
+      dock(from),
+      "remote",
+      "add",
+      "origin",
+      `${MACHINES[to].reach}:${origin}`,
+    );
+  git(from, dock(from), "push", "-q", "-u", "origin", "main");
+  git(to, root(to), "clone", "-q", origin, dock(to));
+  setUser(to);
+  say(
+    `throwaway repository on ${from}, pushed to its origin on ${to} and cloned there`,
+  );
+
+  for (const m of [from, to]) {
+    must(fleetctl(m, ["commission", dock(m)]), `fleetctl commission on ${m}`);
+    const plan = at(m, "plan.json");
+    writeOn(m, plan, JSON.stringify(SAMPLE_PLAN));
+    must(fleetctl(m, ["plan", "import", plan]), `fleetctl plan import on ${m}`);
+    must(
+      fleetctl(m, [
+        "task",
+        "add",
+        "--parent",
+        SHIP,
+        "--id",
+        TASK,
+        "--title",
+        "Remember a code word",
+        "--desc",
+        m === from
+          ? `This is a teleport proof. The code word is ${word}. Remember it: you will be asked for it later, possibly on another machine. Reply with the single word noted. Do not run any command, read any file or change anything, now or later.`
+          : "This is a teleport proof. The Commander arrives here from another machine.",
+      ]),
+      `fleetctl task add on ${m}`,
+    );
+  }
+  say(
+    `commissioned on ${from} and ${to}; task ${TASK} in both plans (the code word only on ${from})`,
+  );
+
+  // 3. A real Commander on the source, first turn done.
+  const d = JSON.parse(
+    must(
+      fleetctl(
+        from,
+        [
+          "dispatch",
+          TASK,
+          "--class",
+          cls.name,
+          "--model",
+          model,
+          "--no-window",
+          "--ready-timeout",
+          "180",
+          "--json",
+        ],
+        { timeout: 300 },
+      ),
+      `fleetctl dispatch on ${from}`,
+    )
+      .out.split(/\r?\n/)
+      .filter((l) => l.trim() !== "")
+      .join("\n"),
+  ) as { address: string; berth?: { path?: string }; warnings?: string[] };
+  sourceTerm = addr(from, d.address);
+  sourceBerth = d.berth?.path ?? "";
+  nativeId = sessionId();
+  say(
+    `${from} ledger: ${ledgerLines(from, "ship.session").at(-1) ?? "no ship.session"}`,
+  );
+  say(
+    `dispatched ${cls.name} on ${from} as ${sourceTerm} in ${d.berth?.path ?? "?"}`,
+  );
+  for (const w of d.warnings ?? []) say(`  dispatch warned: ${w}`);
+  const turn1 = await waitTurn(sourceTerm, 0, 300_000);
+  say(
+    `first turn done on ${from} (turn ${turn1}); its screen ends:\n${tail(screen(sourceTerm), 8)}`,
+  );
+
+  // 4. Teleport.
+  const t = on(
+    from,
+    ["fleetctl", "teleport", TASK, "--to", to, "--repo", dock(from), "--json"],
+    { cwd: dock(from), timeout: 600 },
+  );
+  if (t.err !== "") say(`teleport said on stderr:\n${tail(t.err, 12)}`);
+  must(t, `fleetctl teleport on ${from}`);
+  const r = JSON.parse(t.out) as {
+    outcome?: string;
+    how?: string;
+    terminal?: string;
+    berth?: string;
+    from?: string;
+    to?: string;
+    id?: string;
+    warnings?: string[];
+  };
+  say(`fleetctl teleport: ${JSON.stringify(r)}`);
+  if (r.how !== "resume")
+    throw new Error(
+      `the target did not resume the conversation (how ${r.how})`,
+    );
+  targetTerm = addr(to, String(r.terminal).replace(/^.*\//, ""));
+  targetBerth = r.berth ?? "";
+  for (const l of teleportLines(from)) say(`${from} ledger: ${l}`);
+  for (const l of teleportLines(to)) say(`${to} ledger: ${l}`);
+
+  // 5. The source has no live Commander left; the target's answers from the moved conversation.
+  const left = getTerm(sourceTerm);
+  say(`${from}'s old terminal ${sourceTerm}: ${statusOf(left)}`);
+  if (left !== null && left.state === "live")
+    throw new Error(`the old terminal on ${from} is still live`);
+  const turn2 = await waitTurn(targetTerm, 0, 240_000);
+  say(
+    `the Commander on ${to} (${targetTerm}) finished the resume message (turn ${turn2})`,
+  );
+  must(hc(["send", targetTerm, QUESTION]), "send the question");
+  await waitTurn(targetTerm, turn2, 300_000);
+  const s2 = screen(targetTerm);
+  say(`after the question, ${to}'s screen ends:\n${tail(s2, 12)}`);
+  const q = s2.lastIndexOf(QUESTION.slice(0, 40));
+  if (q < 0) throw new Error("the question is not on the screen");
+  if (
+    !s2
+      .slice(q + QUESTION.length)
+      .toLowerCase()
+      .includes(word)
+  )
+    throw new Error(`the answer after the question does not hold ${word}`);
+  say(
+    `the Commander on ${to} answered ${word}, which ${to} was never sent: it kept its conversation`,
+  );
+
+  // 6. Activated once: a repeat changes nothing.
+  const again = on(
+    from,
+    ["fleetctl", "teleport", TASK, "--to", to, "--repo", dock(from), "--json"],
+    { cwd: dock(from), timeout: 300 },
+  );
+  const a = JSON.parse(again.out || "{}") as {
+    outcome?: string;
+    warnings?: string[];
+  };
+  say(
+    `repeat teleport exited ${again.code}: outcome ${a.outcome}; ${a.warnings?.[0] ?? again.err}`,
+  );
+  if (again.code !== 0 || a.outcome !== "already")
+    throw new Error("a repeat teleport was not refused as already done");
+  ok = true;
+} catch (e) {
+  say(`FAIL: ${e instanceof Error ? e.message : String(e)}`);
+  for (const term of [sourceTerm, targetTerm])
+    if (term !== "") say(`${term}'s screen ends:\n${tail(screen(term), 20)}`);
+} finally {
+  // Tear down on both machines, stop every private core, remove every temporary folder.
+  for (const m of [to, from])
+    if (coresUp.includes(m)) {
+      const td = fleetctl(m, ["teardown", TASK, "--force"], { timeout: 180 });
+      say(
+        `teardown on ${m} exited ${td.code}: ${(td.out || td.err).split("\n").at(-1) ?? ""}`,
+      );
+    }
+  if (nativeId !== null)
+    for (const [m, b] of [
+      [from, sourceBerth],
+      [to, targetBerth],
+    ] as [Name, string][])
+      if (b !== "" || cls.name === "codex") {
+        const rm = removeSessionFiles(m, nativeId, b === "" ? [] : [b]);
+        say(
+          `native session ${nativeId} files removed on ${m} (exit ${rm.code})`,
+        );
+      }
+  for (const m of coresUp.filter((x) => x !== "pc")) {
+    hc(["machine", "rm", m]);
+    const stop =
+      MACHINES[m].os === "posix"
+        ? ssh(
+            m,
+            `export PATH="$HOME/.local/bin:$PATH" HC_SESSION=${session}; hc server stop; sleep 1; rm -rf ${root(m)} "$HOME/.local/state/herdr-core/${session}"`,
+          )
+        : ssh(
+            m,
+            `set "HC_SESSION=${session}" && hc server stop & timeout /t 2 >nul & rmdir /s /q "${root(m)}" & rmdir /s /q "%LOCALAPPDATA%\\herdr-core\\${session}"`,
+          );
+    say(
+      `private core on ${m} stopped, its folders removed (exit ${stop.code})`,
+    );
+  }
+  if (coresUp.includes("pc")) {
+    hc(["server", "stop"]);
+    await new Promise((r) => setTimeout(r, 2000));
+    spawn("cmd", ["/c", "rmdir", "/s", "/q", root("pc")]);
+    spawn("cmd", [
+      "/c",
+      "rmdir",
+      "/s",
+      "/q",
+      `${process.env.LOCALAPPDATA}\\herdr-core\\${session}`,
+    ]);
+    say("private core on pc stopped, its folders removed");
+  }
+  say(`RESULT ${ok ? "PASS" : "FAIL"}`);
+}
+process.exit(ok ? 0 : 1);
