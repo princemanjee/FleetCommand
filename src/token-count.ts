@@ -66,7 +66,9 @@ export interface DeltaOptions {
 }
 
 export function isZero(t: Tokens): boolean {
-  return t.input === 0 && t.cached === 0 && t.cacheWrite === 0 && t.output === 0;
+  return (
+    t.input === 0 && t.cached === 0 && t.cacheWrite === 0 && t.output === 0
+  );
 }
 
 export function sum(a: Tokens, b: Tokens): Tokens {

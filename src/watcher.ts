@@ -155,6 +155,8 @@ import {
   scanChatNudges,
 } from "./supervisor.ts";
 import { getVersion } from "./version.ts";
+import { homedir } from "node:os";
+import { writeTokenRecords } from "./token-ledger.ts";
 import { monitorSpacedock } from "./vice-admiral.ts";
 import {
   deliverWakes,
@@ -169,6 +171,7 @@ const PLAT = { platform: process.platform as Platform };
 export const STALE_MS = 30_000;
 /** How often the Vice Admiral check (the only one that reads git) runs: about once a minute. */
 export const MONITOR_EVERY_MS = 60_000;
+export const TOKENS_EVERY_MS = 60_000;
 /** How often registered spacedocks are scanned for stray clones (reads disk only, no git starts). */
 export const CLONE_SCAN_EVERY_MS = 5 * 60_000;
 /** How often the fleet's member list is shared with every reachable machine (task P2.SS1.SH1.T65). */
@@ -337,6 +340,11 @@ export interface WatchOptions {
   landMs?: number | null;
   /** How often the Vice Admiral monitors run (no model); `null` never. Default 60 s (MONITOR_EVERY_MS). */
   monitorMs?: number | null;
+  /**
+   * How often each spacedock's sessions are read for new turns and `usage.tokens` records written
+   * (task P20.SS2.SH1.T1); `null` never. Default 60 s (TOKENS_EVERY_MS). Off while FLEETCTL_NO_TOKENS=1.
+   */
+  tokensMs?: number | null;
   /**
    * How often the fleet's member list is applied here and shared with every reachable machine, so a
    * machine that was offline catches up (task P2.SS1.SH1.T65); `null` never. Default 5 min
@@ -988,6 +996,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let sweepBaselined = false;
   let lastVerify = 0;
   let lastMonitor = 0;
+  let lastTokens = 0;
   let lastClones = 0;
   let lastRoster = 0;
   let rosterRun: Promise<void> | undefined;
@@ -1234,6 +1243,25 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
               `vice admiral ${s.name}: ${e instanceof Error ? e.message : String(e)}`,
             ),
           );
+      }
+      // Token counts (task P20.SS2.SH1.T1): each live session's new turns become `usage.tokens` records.
+      // Reads transcripts and appends to the ledger; a session already counted writes nothing.
+      if (
+        o.tokensMs !== null &&
+        process.env.FLEETCTL_NO_TOKENS !== "1" &&
+        Date.now() - lastTokens >= (o.tokensMs ?? TOKENS_EVERY_MS)
+      ) {
+        lastTokens = Date.now();
+        for (const s of listSpacedocks({ fleetHome: o.fleetHome }))
+          if (s.exists)
+            await writeTokenRecords(s.path, {
+              home: homedir(),
+              mode: "watch",
+            }).catch((e) =>
+              o.log?.(
+                `tokens ${s.name}: ${e instanceof Error ? e.message : String(e)}`,
+              ),
+            );
       }
       // Stray clones: refresh strays.json in the fleet home so the screens always see duplicate
       // clones on this machine without running a scan on every spacedock listing. Reads .git/config

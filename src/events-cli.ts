@@ -5,6 +5,8 @@
 // `fleetctl hc status` reaches it (HC_SESSION picks the session) and is never
 // started. Standard library only.
 import { HcError, HcRpcError } from "./herdr/client.ts";
+import { ledgerPath, readLedger } from "./ledger.ts";
+import { findRepoRoot } from "./plan-store.ts";
 import { type HcEventItem, subscribeEvents } from "./herdr/events.ts";
 import {
   type ConnectOptions,
@@ -19,6 +21,8 @@ export const EVENTS_USAGE = `Usage: fleetctl events [--terminal T] [--children-o
   --count N     stop with exit code 0 after N changes (the snapshot is not one)
   --timeout S   stop after S seconds: exit code 0 when no --count was given,
                 1 when fewer than N changes arrived
+  fleetctl events --kind <kind> [--task <id>] [--repo <path>] [--json]
+                prints the spacedock ledger's records of that kind (or Task) instead, then ends
   exit codes: 0 stopped as asked, 1 failed or timed out short of --count, 2 bad usage`;
 
 export interface EventsCommandOptions {
@@ -102,11 +106,67 @@ function failure(e: unknown): { kind: string; message: string } {
   return { kind: "error", message: e instanceof Error ? e.message : String(e) };
 }
 
+interface LedgerArgs {
+  kind?: string;
+  task?: string;
+  repo?: string;
+  json: boolean;
+}
+
+/** The ledger form of the command, or null when no `--kind` or `--task` is given. */
+function takeLedgerArgs(args: string[]): LedgerArgs | null {
+  if (!args.includes("--kind") && !args.includes("--task")) return null;
+  const out: LedgerArgs = { json: false };
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as string;
+    if (a === "--json") out.json = true;
+    else if (a === "--kind" || a === "--task" || a === "--repo") {
+      const v = args[++i];
+      if (v === undefined) return { ...out, kind: "\u0000needs-value" };
+      out[a.slice(2) as "kind" | "task" | "repo"] = v;
+    } else return { ...out, kind: `\u0000unknown:${a}` };
+  }
+  return out;
+}
+
+function runLedgerEvents(a: LedgerArgs, o: EventsCommandOptions): number {
+  if (a.kind?.startsWith("\u0000") === true) {
+    o.err(
+      a.kind === "\u0000needs-value"
+        ? "an option needs a value"
+        : `unknown option ${a.kind.slice(9)}`,
+    );
+    o.err(EVENTS_USAGE);
+    return 2;
+  }
+  let root: string;
+  try {
+    root = findRepoRoot(a.repo ?? process.cwd());
+  } catch (e) {
+    o.err(`fleetctl events: ${e instanceof Error ? e.message : String(e)}`);
+    return 1;
+  }
+  for (const r of readLedger(ledgerPath(root)).records) {
+    if (a.kind !== undefined && r.kind !== a.kind) continue;
+    if (a.task !== undefined && r.data?.task !== a.task) continue;
+    o.out(
+      a.json
+        ? JSON.stringify(r)
+        : `${r.ts} ${r.kind} ${JSON.stringify(r.data ?? {})}`,
+    );
+  }
+  return 0;
+}
+
 /** Run `fleetctl events`; returns the exit code. */
 export async function runEventsCommand(
   args: string[],
   o: EventsCommandOptions,
 ): Promise<number> {
+  // `--kind` and `--task` read the spacedock's ledger instead of the core's events (P20.SS2.SH1.T1):
+  // `fleetctl events --kind usage.tokens --task <id>` lists that Task's per-turn token records.
+  const ledgerArgs = takeLedgerArgs(args);
+  if (ledgerArgs !== null) return runLedgerEvents(ledgerArgs, o);
   const parsed = parse(args);
   if (typeof parsed === "string") {
     o.err(parsed);
