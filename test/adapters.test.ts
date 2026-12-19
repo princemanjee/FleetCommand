@@ -171,7 +171,14 @@ const PROMPT =
  * draws, and the first `lostDowns` presses of `down` do nothing. Enter on "No, exit" ends
  * the program; on "Yes" it starts it.
  */
-function trustMenu(o: { redrawAt?: number; lostDowns?: number } = {}) {
+function trustMenu(
+  o: {
+    redrawAt?: number;
+    lostDowns?: number;
+    prompt?: string;
+    yes?: string;
+  } = {},
+) {
   let t = 0;
   let choice = 0;
   let redrawn = false;
@@ -186,9 +193,9 @@ function trustMenu(o: { redrawAt?: number; lostDowns?: number } = {}) {
   };
   const screen = (): string =>
     [
-      PROMPT,
+      o.prompt ?? PROMPT,
       ` ${choice === 0 ? "❯" : " "} No, exit`,
-      ` ${choice === 1 ? "❯" : " "} Yes, I trust this folder`,
+      ` ${choice === 1 ? "❯" : " "} ${o.yes ?? "Yes, I trust this folder"}`,
     ].join("\n");
   const client = {
     // biome-ignore lint/suspicious/noExplicitAny: a test double for the generic client
@@ -264,6 +271,24 @@ describe("the folder-trust menu", () => {
     ]);
   });
 
+  test("Claude Code 2.1.353's wording, folder and repository, is answered Yes the same way", async () => {
+    for (const [prompt, yes] of [
+      ["Trust this folder?", "Yes, I trust this folder"],
+      ["Trust this repository?", "Yes, I trust this repository"],
+    ] as const) {
+      const m = trustMenu({ prompt, yes });
+      const r = await launchAgent(
+        m.client,
+        findShipClass("claude-code"),
+        {},
+        m.deps,
+      );
+      expect(m.keys.map((k) => k.key)).toEqual(["down", "enter"]);
+      expect(m.outcome()).toBe("accepted");
+      expect(r.answered).toEqual([prompt]);
+    }
+  });
+
   test("a move the harness redrew away is made again, and Enter never lands on 'No, exit'", async () => {
     // The redraw comes after the first `down`: the old answer (down, enter) exited here.
     const m = trustMenu({ redrawAt: PROMPT_SETTLE_MS + 200 });
@@ -333,6 +358,21 @@ describe("launching against a scripted client", () => {
       { terminal: "t9", keys: ["enter"] },
     ]);
     expect(r.message).toBeUndefined();
+  });
+
+  test("Codex's update menu is skipped with Esc, never updated", async () => {
+    const { client, calls } = scripted(
+      [term(), term(), term({ status: { state: "idle" } })],
+      [
+        "Update available · 0.172.0 → 0.179.0\n› 1. Update now (runs `npm install -g @openai/codex`)\n  2. Skip\n  3. Skip until next version",
+      ],
+    );
+    const r = await launchAgent(client, findShipClass("codex"), {}, noSleep);
+    expect(r.answered).toEqual(["Skip until next version"]);
+    const keys = calls.filter((c) => c.method === "terminal.keys");
+    expect(keys.map((k) => k.params)).toEqual([
+      { terminal: "t9", keys: ["esc"] },
+    ]);
   });
 
   test("a program that ends first fails the launch and its terminal is cleaned up", async () => {

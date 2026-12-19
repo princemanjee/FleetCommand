@@ -12,9 +12,9 @@
 
 **Spec:** .scratch/cloudroom-integration/spec.md
 
-- [ ] Mac: Claude Code and Codex resumed after a core restart, with output recorded
-- [ ] PC: Claude Code resumed after a core restart
-- [ ] ROG: Claude Code resumed after a core restart
+- [ ] Mac: Claude Code and Codex resumed after a core restart, with output recorded (Codex resumed into its own conversation with output recorded, scripted question step unfinished; Claude Code waits on the owner's login: see proof-11-resume.md)
+- [x] PC: Claude Code resumed after a core restart
+- [x] ROG: Claude Code resumed after a core restart
 - [ ] `bun run check` passes
 
 ## Work items

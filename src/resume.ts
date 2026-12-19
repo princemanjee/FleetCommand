@@ -60,8 +60,8 @@ import type { Platform } from "./paths.ts";
 import { findRepoRoot } from "./plan-store.ts";
 import {
   type PreflightDeps,
+  dispatchSession,
   preflightSession,
-  recordedSession,
   type SessionPreflight,
 } from "./session-preflight.ts";
 import { taskHistory } from "./teardown.ts";
@@ -96,12 +96,12 @@ function lastDispatch(
   records: readonly LedgerRecord[],
   task: string,
   platform: Platform,
-): { dispatch: LedgerRecord; after: LedgerRecord[] } | null {
+): { dispatch: LedgerRecord; index: number; after: LedgerRecord[] } | null {
   const same = sameTaskOn(platform);
   for (let i = records.length - 1; i >= 0; i--) {
     const r = records[i] as LedgerRecord;
     if (r.kind === DISPATCH_EVENT && same(r.data?.task, task))
-      return { dispatch: r, after: records.slice(i + 1) };
+      return { dispatch: r, index: i, after: records.slice(i + 1) };
   }
   return null;
 }
@@ -120,7 +120,7 @@ export function taskPreflight(
   return preflightSession(
     last === null
       ? null
-      : recordedSession(last.after, task, sameTaskOn(platform)),
+      : dispatchSession(records, last.index, task, sameTaskOn(platform)),
     deps,
   );
 }
@@ -347,7 +347,7 @@ export async function resumeTask(
         .remove(t.address)
         .catch(() => undefined);
 
-  const rec = recordedSession(last.after, task, sameTaskOn(platform));
+  const rec = dispatchSession(records, last.index, task, sameTaskOn(platform));
   const preflight = preflightSession(rec, {
     home: deps.home,
     ...deps.preflight,

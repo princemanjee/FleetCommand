@@ -466,6 +466,19 @@ const CLAUDE_START_PROMPTS: readonly TrustPrompt[] = [
     keys: ["enter"],
     select: { choice: "Yes, I trust this folder", key: "down" },
   },
+  // Claude Code 2.1.353 (seen 18 Dec 2026, task P16.SS1.SH1.T4) asks "Trust this folder?", or
+  // "Trust this repository?" in a git repository, with "No, exit" first and "Yes, I trust this
+  // folder" (or "repository") second; unanswered, a dispatch into a new folder failed as blocked.
+  {
+    text: "Trust this folder?",
+    keys: ["enter"],
+    select: { choice: "Yes, I trust this", key: "down" },
+  },
+  {
+    text: "Trust this repository?",
+    keys: ["enter"],
+    select: { choice: "Yes, I trust this", key: "down" },
+  },
   // A berth inside a folder whose CLAUDE.md imports files from outside it (plan task 156: a
   // scratch spacedock under the First Mate's own folder pulled in its contract): the safe answer is
   // the default, "No", so a Commander loads only its own project's files. Unanswered, the launch
@@ -513,6 +526,10 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     modelFlag: "--model",
     cheapModel: "gpt-5.1-codex-mini",
     trustPrompts: [
+      // A newer Codex is out: the menu offers "Update now", "Skip" and "Skip until next version";
+      // Esc skips. A worker never updates the program (seen on the Mac with 0.172, 18 Dec 2026,
+      // task P16.SS1.SH1.T4: unanswered, dispatch failed as "still starting").
+      { text: "Skip until next version", keys: ["esc"] },
       // The wording of the folder prompt in Codex 0.170; the first option is "Trust and continue".
       { text: "Trust this folder?", keys: ["enter"] },
       {
