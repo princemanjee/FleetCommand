@@ -106,6 +106,13 @@ D3 and D4 are not the options recommended in round 1; the spec, ADR 0012 and the
 - No per-machine view keeper and no page view files (D3 replaced them).
 - No fallback to today's fleet-wide reads while the store is down (D4).
 
+## Notes for the supervisor, inbox 0003 (19 Dec)
+
+- D1 to D7 were already verbatim in the spec and ADR 0012. P26 was set from the answers:
+  - todo: P26.SS1.SH1.T1 (the WebSocket proof; its finding is evidence for D9), P26.SS2.SH1.T1 to T3, P26.SS3.SH1.T1 and T2, P26.SS4.SH1.T1 to T3, P26.SS5.SH1.T2. Each still starts only when its predecessors are done, so the first two the Director can start are P26.SS1.SH1.T1 and P26.SS2.SH1.T1.
+  - held: P26.SS1.SH1.T2 and T3 on D9, because they build the WebSocket listener, its TLS and the window users that D9 decides; P26.SS5.SH1.T1 on D8 and D10, because they decide what it builds.
+- So P26.SS2.SH1.T2 (the feed) and everything after it wait behind T3, and so behind D9.
+
 ## Notes for the supervisor, round 2 (19 Dec)
 
 - D1 to D4 applied: spec, ADR 0012, glossary (view keeper and page view replaced by live connection), `tickets.json` and the 13 ticket files. The plan's P26 entries were synced with `make-tickets.ts --sync`.
