@@ -957,7 +957,7 @@ export async function runPlanCommand(
           );
         }
         expectPositional(p, verb, 0);
-        const fixed = finishUnmergedPlan(root);
+        const fixed = await finishUnmergedPlan(root);
         if (fixed !== undefined) o.out(fixed);
         const r = await syncPlan(root, so);
         const open = r.conflicts.filter((c) => c.acknowledged !== true).length;
