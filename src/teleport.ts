@@ -36,6 +36,8 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import {
+  type AcpSessionStore,
+  acpStoreDir,
   agentState,
   closeAgent,
   probeProgram,
@@ -567,6 +569,36 @@ export interface Teleported {
   warnings: string[];
 }
 
+/**
+ * Why a class cannot be teleported, or null when it can: Claude Code and Codex, and an ACP class
+ * whose program keeps each session in a file (task P20.SS1.SH1.T2). An ACP program that keeps its
+ * sessions on a server (OpenClaw's gateway, Agent Zero) is refused, since the server does not
+ * move with the Berth; one whose store is not known yet is refused too.
+ */
+export function teleportClassRefusal(cls: ShipClass): string | null {
+  if (TELEPORT_CLASSES.includes(cls.name)) return null;
+  const store = cls.acp?.sessions;
+  if (cls.acp !== undefined) {
+    if (store?.kind === "file") return null;
+    if (store?.kind === "server")
+      return `${cls.name} keeps its sessions on ${store.name}, a server that does not move with the Berth, so its conversation cannot be copied to another Sector`;
+    return `where ${cls.name} keeps its sessions is not known yet, so its conversation cannot be copied to another Sector`;
+  }
+  return `${cls.name}'s native session is not one file that can be copied (teleport takes ${TELEPORT_CLASSES.join(", ")} and ACP programs that keep sessions in files)`;
+}
+
+/** The part of an ACP file store's folder under the home folder, or null when it is elsewhere. */
+function acpStoreUnderHome(
+  store: Extract<AcpSessionStore, { kind: "file" }>,
+): string[] | null {
+  return store.dir.startsWith("~/")
+    ? store.dir
+        .slice(2)
+        .split(/[\\/]+/)
+        .filter((s) => s !== "")
+    : null;
+}
+
 /** Where the source's native session file is: claude-code by its project folder, codex by id. */
 export function sourceSessionFile(
   cls: ShipClass,
@@ -574,7 +606,13 @@ export function sourceSessionFile(
   berth: string,
   home: string,
   platform: Platform,
+  env: Record<string, string | undefined> = process.env,
 ): string | null {
+  const store = cls.acp?.sessions;
+  if (store?.kind === "file") {
+    const f = join(acpStoreDir(store, home, env), store.file(session));
+    return existsSync(f) ? f : null;
+  }
   if (cls.name === "claude-code") {
     const loc = cls.transcripts?.({ home, cwd: berth, platform });
     if (loc === undefined) return null;
@@ -618,6 +656,15 @@ export function targetSessionFile(
   target: { home: string; berth: string; platform: Platform },
 ): string {
   const p = { platform: target.platform };
+  const store = cls.acp?.sessions;
+  if (store?.kind === "file") {
+    // The target's own store: its default folder there (a variable set on this Sector says
+    // nothing about the target's).
+    const under = acpStoreUnderHome(store);
+    return under === null
+      ? joinPath(p, store.dir, store.file(session))
+      : joinPath(p, target.home, ...under, store.file(session));
+  }
   if (cls.name === "claude-code")
     return joinPath(
       p,
@@ -740,11 +787,8 @@ export async function teleportTask(
   const cls = (deps.classes ?? SHIP_CLASSES).find((c) => c.name === className);
   if (cls === undefined)
     return refuse("class", `this build has no Ship Class ${className}`);
-  if (!TELEPORT_CLASSES.includes(cls.name))
-    return refuse(
-      "class",
-      `${cls.name}'s native session is not one file that can be copied (teleport takes ${TELEPORT_CLASSES.join(" and ")})`,
-    );
+  const why = teleportClassRefusal(cls);
+  if (why !== null) return refuse("class", why);
   if (str(d.route) !== undefined)
     return refuse("local_route", "it runs on a local model route");
   const berth = str(d.berth);

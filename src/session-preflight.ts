@@ -11,13 +11,13 @@
 // `opencode session list --format json`.
 
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { SHIP_CLASSES, type ShipClass } from "./adapters.ts";
+import { acpStoreDir, SHIP_CLASSES, type ShipClass } from "./adapters.ts";
 import { thisSector } from "./fleet-home.ts";
 import type { LedgerRecord } from "./ledger.ts";
-import { SESSION_EVENT } from "./native-session.ts";
+import { readAcpRecord, SESSION_EVENT } from "./native-session.ts";
 
 export type SessionStatus = "ready" | "empty" | "missing" | "unavailable";
 
@@ -40,6 +40,8 @@ export interface PreflightDeps {
   /** Runs `opencode ...`; returns stdout or null. Tests pass a fake. */
   run?: (argv: string[]) => string | null;
   classes?: readonly ShipClass[];
+  /** The environment an ACP file store's variable is read from; default `process.env`. */
+  env?: Record<string, string | undefined>;
 }
 
 function runProgram(argv: string[]): string | null {
@@ -173,6 +175,71 @@ export function recordedSession(
   return null;
 }
 
+/**
+ * An ACP class's session (task P20.SS1.SH1.T2), by where its program keeps sessions:
+ *   - a file store: the session's file is read as any transcript (missing, empty, ready);
+ *   - a server store (OpenClaw's gateway, Agent Zero) or one not known yet: fleetctl cannot read
+ *     it, so the ACP host's own record in the Berth says whether a turn ended in that session;
+ *     `session/load` checks the session itself when it is resumed, and a load that fails falls
+ *     back to a fresh launch.
+ */
+function acpPreflight(
+  cls: ShipClass,
+  rec: NonNullable<ReturnType<typeof recordedSession>>,
+  deps: PreflightDeps,
+): SessionPreflight {
+  const { class: name, session: id } = rec;
+  const resume = ["fleetctl", "acp-host", "--class", name, "--session", id];
+  const ready = (detail: string): SessionPreflight => ({
+    status: "ready",
+    class: name,
+    id,
+    detail,
+    resume,
+  });
+  const store = cls.acp?.sessions;
+  if (store?.kind === "file") {
+    const file = join(
+      acpStoreDir(store, deps.home ?? homedir(), deps.env ?? process.env),
+      store.file(id),
+    );
+    if (!existsSync(file))
+      return none("missing", name, id, `no session file ${file}`);
+    return transcriptStatus(file) === "ready"
+      ? ready(`session file ${file}`)
+      : none("empty", name, id, `session file ${file} holds no turn yet`);
+  }
+  const where =
+    store === undefined
+      ? `${name} keeps its sessions where fleetctl does not read them`
+      : `${name} keeps its sessions on ${store.name}`;
+  const host = readAcpRecord(rec.berth);
+  if (host === null)
+    return none(
+      "unavailable",
+      name,
+      id,
+      `${where}, and the ACP host's record in ${rec.berth} is gone`,
+    );
+  if (host.session !== id)
+    return none(
+      "unavailable",
+      name,
+      id,
+      `${where}, and the ACP host's record in the Berth names session ${host.session}`,
+    );
+  if (host.turns === 0)
+    return none(
+      "empty",
+      name,
+      id,
+      `${where}; no turn has ended in it yet (the ACP host's record)`,
+    );
+  return ready(
+    `${where}; the ACP host recorded ${host.turns === null ? "it" : `${host.turns} turn${host.turns === 1 ? "" : "s"}`} in it, and session/load checks it on resume`,
+  );
+}
+
 /** Checks one recorded session. Reads only. */
 export function preflightSession(
   rec: ReturnType<typeof recordedSession>,
@@ -233,6 +300,8 @@ export function preflightSession(
       ? ready(`session file ${file}`)
       : none("empty", name, id, `session file ${file} holds no turn yet`);
   }
+
+  if (cls.resume.find === "acp-host") return acpPreflight(cls, rec, deps);
 
   if (cls.resume.find === "opencode-session") {
     const out = (deps.run ?? runProgram)([
