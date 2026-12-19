@@ -387,3 +387,71 @@ export function copySkillsToBerth(
   }
   return { dir, copied };
 }
+
+/** Where a Task's skill comes from: the folder shipped with fleetctl, the owner's library, or nowhere. */
+export type SkillSource = "built-in" | "library" | "missing";
+
+export interface SkillWhere {
+  name: string;
+  source: SkillSource;
+  /** The skill folder that would be copied; absent when the skill is missing. */
+  dir?: string;
+}
+
+/**
+ * Say where each named skill would come from at dispatch, by the same search a dispatch makes:
+ * the owner's library first, the built-in folder last.
+ */
+export function skillSources(
+  names: readonly string[],
+  opts: SkillsLibraryOptions = {},
+): SkillWhere[] {
+  const platform = opts.platform ?? (process.platform as Platform);
+  const home = opts.home ?? homedir();
+  const builtin =
+    opts.builtinDir === null
+      ? undefined
+      : (opts.builtinDir ?? builtinSkillsDir({ env: opts.env }));
+  const key = (s: string): string => {
+    const n = normalizePath(s, { platform, home });
+    return platform === "linux" ? n : n.toLowerCase();
+  };
+  const builtinKey = builtin === undefined ? undefined : key(builtin);
+  const { found, missing } = resolveSkillsFromLibrary(
+    names.map((name) => ({ name, sources: [] })),
+    opts,
+  );
+  const byName = new Map<string, SkillWhere>();
+  for (const f of found) {
+    byName.set(f.name, {
+      name: f.name,
+      source:
+        builtinKey !== undefined && key(dirname(f.sourceDir)) === builtinKey
+          ? "built-in"
+          : "library",
+      dir: f.sourceDir,
+    });
+  }
+  for (const m of missing)
+    byName.set(m.name, { name: m.name, source: "missing" });
+  return names.map((n) => byName.get(n) ?? { name: n, source: "missing" });
+}
+
+/** `fleetctl skills where <name>... [--json]`: say whether each skill is built-in or from the owner's library. */
+export function runSkillsWhere(
+  args: string[],
+  io: { out: (s: string) => void; err: (s: string) => void },
+): number {
+  const json = args.includes("--json");
+  const names = args.filter((a) => a !== "--json");
+  if (names.length === 0 || names.some((n) => n.startsWith("--"))) {
+    io.err("Usage: fleetctl skills where <name>... [--json]");
+    return 2;
+  }
+  const rows = skillSources(names);
+  if (json) io.out(JSON.stringify(rows));
+  else
+    for (const r of rows)
+      io.out(`${r.name}: ${r.source}${r.dir ? ` (${r.dir})` : ""}`);
+  return 0;
+}

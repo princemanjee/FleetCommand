@@ -121,6 +121,7 @@ import { runShipCommand } from "./ship-cli.ts";
 import { runShipsLogCommand } from "./ships-log.ts";
 import { runSigninCommand } from "./signin.ts";
 import { runSkillsLint } from "./skills-lint.ts";
+import { runSkillsWhere } from "./skills.ts";
 import { runSpendCommand } from "./spend.ts";
 import { runSpendPanelCommand } from "./spend-panel.ts";
 import { installFleetCa } from "./starfleet-tls.ts";
@@ -769,6 +770,8 @@ export function main(
   if (args[0] === "agent") return runAgentCommand(args.slice(1), { out, err });
   if (args[0] === "dispatch")
     return runDispatchCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "skills" && args[1] === "where")
+    return runSkillsWhere(args.slice(2), { out, err });
   if (args[0] === "lint")
     return args[1] === "skills"
       ? runSkillsLint(args.slice(2), { out, err })
