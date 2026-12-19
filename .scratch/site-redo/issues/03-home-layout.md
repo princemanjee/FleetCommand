@@ -4,9 +4,9 @@
 
 **Plan Task:** P24.SS2.SH1.T1
 
-**What to build:** A new _layouts/home.html (with its includes) that draws the page in the way D1 chose, at the hue D2 chose and the light setting D3 chose, with the Prism control panel where D12 says. Static HTML with the systems' classes, readable without JavaScript; one Prism panel per page; the guest system's tokens computed from the same Prism state (spec). Sections are empty placeholders here; the home page Task fills them. The main menu carries Product, Features, Savings, Docs (/docs/), GitHub and the main call to action (spec, Page sections).
+**What to build:** A new _layouts/home.html (with its includes) that draws the page in the way D1 chose, at the hue D2 chose and the light setting D3 chose, with the Prism control panel on every page (owner, D12: 'Yes, on every page'). Static HTML with the systems' classes, readable without JavaScript; one Prism panel per page; the guest system's tokens computed from the same Prism state (spec). Sections are empty placeholders here; the home page Task fills them. The main menu carries Product, Features, Savings, Docs (/docs/), GitHub and the main call to action (spec, Page sections).
 
-**Blocked by:** 01 (Copy the Hyperreal 3D and Terminal design systems into the site by a rerunnable script), the owner's decision P10.SS1.SH1.T159.D1, the owner's decision P10.SS1.SH1.T159.D2, the owner's decision P10.SS1.SH1.T159.D3, the owner's decision P10.SS1.SH1.T159.D12
+**Blocked by:** 01 (Copy the Hyperreal 3D and Terminal design systems into the site by a rerunnable script), the owner's decision P10.SS1.SH1.T159.D1, the owner's decision P10.SS1.SH1.T159.D2, the owner's decision P10.SS1.SH1.T159.D3
 
 **Status:** needs-info (waits on the owner's decisions)
 
@@ -16,13 +16,14 @@
 - [ ] With JavaScript off the page still shows every section's text
 - [ ] Changing the hue in Prism recolours both systems' parts together (when both are on the page)
 - [ ] AA contrast holds in each light setting in use (Prism's AA check)
+- [ ] The Prism control panel is on the page, one per page (D12)
 - [ ] `bun run check` passes
 
 ## Try it
 
 1. On the Mac run: bun run pages:publish -- --dry-run, then open .fleet/pages/site/index.html in Chrome
 2. Compare it with the chosen mockup picture in .scratch/site-redo/mockups/img/
-3. Open the Prism panel (if on the page), move the hue, and see every part recolour
+3. Open the Prism panel, move the hue, and see every part recolour
 
 ## Work items
 

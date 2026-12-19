@@ -83,18 +83,19 @@
                   "title": "Home page layout and theme in the chosen design systems, hue and light setting",
                   "machine": "pc",
                   "after": ["T1"],
-                  "waits": ["D1", "D2", "D3", "D12"],
-                  "what": "A new _layouts/home.html (with its includes) that draws the page in the way D1 chose, at the hue D2 chose and the light setting D3 chose, with the Prism control panel where D12 says. Static HTML with the systems' classes, readable without JavaScript; one Prism panel per page; the guest system's tokens computed from the same Prism state (spec). Sections are empty placeholders here; the home page Task fills them. The main menu carries Product, Features, Savings, Docs (/docs/), GitHub and the main call to action (spec, Page sections).",
+                  "waits": ["D1", "D2", "D3"],
+                  "what": "A new _layouts/home.html (with its includes) that draws the page in the way D1 chose, at the hue D2 chose and the light setting D3 chose, with the Prism control panel on every page (owner, D12: 'Yes, on every page'). Static HTML with the systems' classes, readable without JavaScript; one Prism panel per page; the guest system's tokens computed from the same Prism state (spec). Sections are empty placeholders here; the home page Task fills them. The main menu carries Product, Features, Savings, Docs (/docs/), GitHub and the main call to action (spec, Page sections).",
                   "accept": [
                     "The layout matches the chosen option's mockup in .scratch/site-redo/mockups/ in structure",
                     "With JavaScript off the page still shows every section's text",
                     "Changing the hue in Prism recolours both systems' parts together (when both are on the page)",
-                    "AA contrast holds in each light setting in use (Prism's AA check)"
+                    "AA contrast holds in each light setting in use (Prism's AA check)",
+                    "The Prism control panel is on the page, one per page (D12)"
                   ],
                   "tryit": [
                     "On the Mac run: bun run pages:publish -- --dry-run, then open .fleet/pages/site/index.html in Chrome",
                     "Compare it with the chosen mockup picture in .scratch/site-redo/mockups/img/",
-                    "Open the Prism panel (if on the page), move the hue, and see every part recolour"
+                    "Open the Prism panel, move the hue, and see every part recolour"
                   ],
                   "items": [
                     { "title": "home.html layout, includes and theme wiring", "machine": "pc", "cls": "claude-code", "model": "opus" },
@@ -129,47 +130,48 @@
                 {
                   "key": "T11",
                   "slug": "feature-catalogue",
-                  "title": "Feature catalogue grouped by job function, every entry checked against the manuals and the code",
+                  "title": "Feature catalogue in three views (by job, by the five areas, by team size), every entry checked against the manuals and the code",
                   "machine": "pc",
                   "after": [],
-                  "waits": ["D14"],
-                  "what": "Write _data/features.yml: one entry per FleetCommand capability as it is today (feature, one plain line, the jobs it helps, the manual section that shows it), starting from the draft table in the spec's 'Features by job function'. Each job group gets an opening line on the guidance that job used to give by hand and who handles it now (spec, Human-in-the-loop language). The grouping D14 chose is a view of this one file. A test in bun run check fails when an entry's manual link does not resolve or an entry has no job. Anything not shipped is removed, never promised.",
+                  "waits": [],
+                  "what": "Owner, D14: 'ALl the above, use tabs to seperate the views'. Write _data/features.yml: one entry per FleetCommand capability as it is today (feature, one plain line, the jobs it helps, which of the five areas it belongs to, the team sizes it suits, the manual section that shows it), starting from the draft table in the spec's 'Features by job function'. The one file feeds the three views the home page shows as tabs: by job (developers, DevOps, QA and bug triage, leads and project managers, finance and cost owners, executives), by the five areas (coding, devops, bug tracking, agents, orchestration) with role tags on each feature, and by team size (solo developer, small team, organisation). Each job group gets an opening line on the guidance that job used to give by hand and who handles it now (spec, Human-in-the-loop language); each area and team size gets one line too. A test in bun run check fails when an entry's manual link does not resolve or an entry has no job, no area or no team size. Anything not shipped is removed, never promised.",
                   "accept": [
-                    "Every job group D14 chose has its entries and its opening line",
-                    "Every entry's manual link resolves (test in bun run check)",
+                    "Every entry has its jobs, its area and its team sizes, so each of the three views lists it",
+                    "Every job group, area and team size has its opening line",
+                    "Every entry's manual link resolves, and an entry with no job, area or team size fails (test in bun run check)",
                     "A fact-check note lists, per entry, the manual section or source file that proves it"
                   ],
                   "tryit": [
-                    "Open _data/features.yml and read one job group as that person would",
+                    "Open _data/features.yml and read one job group, one area and one team size as that reader would",
                     "Run bun test test/site-features.test.ts and see it pass",
                     "Pick three entries and open their manual links"
                   ],
                   "items": [
-                    { "title": "Catalogue from the manuals with job tags and group openings", "machine": "pc", "cls": "antigravity", "model": "neon" },
+                    { "title": "Catalogue from the manuals with job, area and team-size tags and group openings", "machine": "pc", "cls": "antigravity", "model": "neon" },
                     { "title": "Link test and fact check against the code", "machine": "pc", "cls": "claude-code", "model": "sonnet" }
                   ]
                 },
                 {
                   "key": "T12",
                   "slug": "savings-estimates",
-                  "title": "Savings and productivity estimates computed from recorded data, each labelled with its basis",
+                  "title": "Savings and productivity estimates and the calculator's ratios, computed from recorded data, each labelled with its basis",
                   "machine": "mac",
                   "after": [],
-                  "waits": ["D15"],
-                  "what": "scripts/savings-estimates.ts reads only recorded data (fleetctl usage, spend shields, the ledger's dispatch, report, decision, nudge, merge and change-check skip records, plan timings, the failure log through fleetctl waste) and writes _data/savings.yml at publish: each figure with the label Estimate and a basis line (source, period, sample size, method), in the form D15 chose. A comparison figure is written only when both sides are recorded. Before using the cloudroom cost sheet the owner named, ask the First Mate where it is (not found on 19 Dec); until then it is not a source. With D15 the calculator, the script writes the measured ratios the calculator applies. pages:publish runs it before the build, into the build copy, never into a commit.",
+                  "waits": [],
+                  "what": "Owner, D15: 'Tokens, hours and percentages; no dollar totals' AND 'A calculator the visitor fills in, seeded from your ratios'. scripts/savings-estimates.ts reads only recorded data (fleetctl usage, spend shields, the ledger's dispatch, report, decision, nudge, merge and change-check skip records, plan timings, the failure log through fleetctl waste) and writes _data/savings.yml at publish: (1) the figures, in tokens, hours and percentages only, never a dollar total, each with the label Estimate and a basis line (source, period, sample size, method); (2) the ratios measured on the owner's fleet that the visitor calculator applies (for example tokens not spent per supervisor pass skipped, unattended agent hours per Task, share of Tasks merged without a redo), each with its basis line. A comparison figure is written only when both sides are recorded. Before using the cloudroom cost sheet the owner named, ask the First Mate where it is (not found on 19 Dec); until then it is not a source. pages:publish runs it before the build, into the build copy, never into a commit.",
                   "accept": [
-                    "Every figure in savings.yml has the Estimate label and a basis line naming its source, period, sample size and method",
-                    "A test fails if a figure has no basis or comes from a constant in the script",
-                    "With D15's 'no dollar totals', no money field is written",
+                    "Every figure and every calculator ratio in savings.yml has the Estimate label and a basis line naming its source, period, sample size and method",
+                    "A test fails if a figure or ratio has no basis or comes from a constant in the script",
+                    "No money field and no dollar figure is written (D15: no dollar totals)",
                     "Run twice on the same data, the file is the same"
                   ],
                   "tryit": [
-                    "On the Mac run: bun scripts/savings-estimates.ts --print and read each figure with its basis",
+                    "On the Mac run: bun scripts/savings-estimates.ts --print and read each figure and each calculator ratio with its basis",
                     "Check one figure by hand against its source (for example fleetctl usage --since <the period's start>)",
                     "Run the publish dry run and see the figures on the built home page"
                   ],
                   "items": [
-                    { "title": "Estimates script with basis lines and tests", "machine": "mac", "cls": "claude-code", "model": "opus" },
+                    { "title": "Estimates and calculator-ratio script with basis lines and tests", "machine": "mac", "cls": "claude-code", "model": "opus" },
                     { "title": "Hand check of three figures against their sources", "machine": "mac", "cls": "claude-code", "model": "haiku" }
                   ]
                 },
@@ -179,8 +181,8 @@
                   "title": "Home page words drafted from the chosen story, wording, sections and call to action, for the owner's approval",
                   "machine": "pc",
                   "after": ["T11", "T12"],
-                  "waits": ["D4", "D5", "D6", "D9", "D13", "D14", "D15"],
-                  "what": "Write the home page's text for the sections D6 chose (Features by job function and Savings and productivity are in every length), telling the story D4 chose in the words D5 chose, with the call to action D9 chose, in .scratch/site-redo/copy.md. Weave the human-in-the-loop language through the story, the job groups and How it works: what used to need a person, who handles it now, what still comes to a person (spec). Savings copy uses only the figures in _data/savings.yml, each with its Estimate label and basis. Every claim is a fact about FleetCommand as it is (a link to the manual section that shows it is kept beside each one). Then hold the copy for the owner's approval on the Decisions page (his taste: wording) with the draft linked. Plain, short, no hype; sentence case; no emoji or arrows (both design systems' voice rules).",
+                  "waits": ["D4", "D5", "D6", "D9"],
+                  "what": "Write the home page's text for the sections D6 chose (Features by job function and Savings and productivity are in every length), telling the story D4 chose in the words D5 chose, with the call to action D9 chose, in .scratch/site-redo/copy.md. Weave the human-in-the-loop language through the story, the job groups and How it works: what used to need a person, who handles it now, what still comes to a person (spec). Savings copy uses only the figures in _data/savings.yml, in tokens, hours and percentages with no dollar totals (D15), each with its Estimate label and basis, and introduces the visitor calculator; the numbers section names counts only, no money (D13). The feature section has a line for each of its three tabs: by job, by the five areas, by team size (D14). Every claim is a fact about FleetCommand as it is (a link to the manual section that shows it is kept beside each one). Then hold the copy for the owner's approval on the Decisions page (his taste: wording) with the draft linked. Plain, short, no hype; sentence case; no emoji or arrows (both design systems' voice rules).",
                   "accept": [
                     "copy.md covers every section D6 chose",
                     "Each claim has the manual link that proves it",
@@ -198,13 +200,13 @@
                 {
                   "key": "T6",
                   "slug": "fleet-numbers",
-                  "title": "Fleet numbers at publish: counts from the owner's fleet for the home page",
+                  "title": "Fleet numbers at publish: counts only, no money, from the owner's fleet for the home page",
                   "machine": "pc",
                   "after": [],
-                  "waits": ["D13"],
-                  "what": "Only if D13 chose numbers. scripts/fleet-numbers.ts reads the plan and the ledger and writes _data/fleet_numbers.yml with what D13 allows (counts: Tasks done, merges, agents run, machines; costs only if D13 chose them). pages:publish runs it before the build. With D13 'none' this Task is closed as not needed.",
+                  "waits": [],
+                  "what": "Owner, D13: 'Yes, counts only, no money'. scripts/fleet-numbers.ts reads the plan and the ledger and writes _data/fleet_numbers.yml with counts only (Tasks done, merges, agents run, machines): no cost, no token spend, no machine name. pages:publish runs it before the build.",
                   "accept": [
-                    "The file holds only the allowed fields; a test fails if a money field or a machine name appears when D13 chose counts only",
+                    "The file holds only counts; a test fails if a money field, a token-spend field or a machine name appears",
                     "pages:publish writes it into the build copy, never into a commit"
                   ],
                   "tryit": [
@@ -222,10 +224,12 @@
                   "machine": "pc",
                   "after": ["T2", "T3", "T4", "T11", "T12", "T5", "T6"],
                   "waits": [],
-                  "what": "Rewrite index.md on _layouts/home.html with the approved copy, the demo material, the feature catalogue (_data/features.yml, grouped as D14 chose), the savings estimates (_data/savings.yml, each with its Estimate label and basis line), the numbers (if any) and the installers already served from the site. Keep the site's tag include. Every section links to its manual. Starts only once the owner has approved the copy.",
+                  "what": "Rewrite index.md on _layouts/home.html with the approved copy, the demo material, the feature catalogue (_data/features.yml) in three tabs, by job, by the five areas and by team size (owner, D14: 'ALl the above, use tabs to seperate the views'), the savings estimates (_data/savings.yml, tokens, hours and percentages with no dollar totals, each with its Estimate label and basis line), a savings calculator the visitor fills in (team size and agent hours) that applies the ratios measured on the owner's fleet from _data/savings.yml and shows each ratio's basis (owner, D15), the counts-only numbers (D13) and the installers already served from the site. The tabs and the calculator work by keyboard, and without JavaScript all three feature views show and the calculator's ratios show as a table. Keep the site's tag include. Every section links to its manual. Starts only once the owner has approved the copy.",
                   "accept": [
                     "Every section the owner chose is on the page with the approved words",
                     "Every savings figure on the page shows the word Estimate and its basis line",
+                    "The feature section has three tabs (by job, by area, by team size), each listing its features; with JavaScript off all three views show",
+                    "The calculator takes team size and agent hours, shows results in tokens, hours and percentages with no dollars, and names the basis of every ratio it applies",
                     "The built-site link check passes",
                     "Keyboard only: every link and control reachable with visible focus",
                     "At 390 px wide nothing overflows sideways"
@@ -234,10 +238,12 @@
                     "On the Mac run: bun run pages:publish -- --dry-run and read 0 problems",
                     "Open .fleet/pages/site/index.html in Chrome at full width and at a phone width (390 px)",
                     "Tab through the page with the keyboard only",
-                    "Click the main call to action and the install line's copy button"
+                    "Click the main call to action and the install line's copy button",
+                    "Switch the feature tabs, then fill in the savings calculator and read each result's basis"
                   ],
                   "items": [
                     { "title": "index.md and section includes on the new layout", "machine": "pc", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Feature tabs and the savings calculator seeded from savings.yml", "machine": "pc", "cls": "claude-code", "model": "sonnet" },
                     { "title": "Chrome check: widths, keyboard, reduced motion, no-script", "machine": "pc", "cls": "claude-code", "model": "haiku" }
                   ]
                 }
