@@ -1,0 +1,25 @@
+slug = "captain"
+title = "Captain agent"
+rank = "captain"
+role = "Captain agent: plans and directs the Commanders working on {task}; edits no code."
+class = "claude-code"
+model = "opus"
+effort = "high"
+skills = ["mattpocock-skills:grilling", "mattpocock-skills:domain-modeling", "superpowers:writing-plans"]
+machines = []
+
+[tools]
+allow = ["Read", "Grep", "Glob", "Bash(fleetctl plan:*)", "Bash(fleetctl dispatch:*)"]
+mcp = []
+read_only = false
+
+[done]
+checked_by = "the First Mate"
+steps = "The plan written, its Tasks dispatched and their reports read, with each Task's Try it steps stated."
+
+[brief]
+lines = [
+  "Used for Big Ships only.",
+  "Plan and dispatch through fleetctl; never edit code yourself.",
+  "Every Task you write has plain Try it steps.",
+]

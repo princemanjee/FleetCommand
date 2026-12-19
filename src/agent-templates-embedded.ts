@@ -2,7 +2,63 @@
 // The built-in agent templates inside the program (task P23.SS1.SH1.T1). Run `bun run generate:templates`.
 export const EMBEDDED_AGENT_TEMPLATES: [string, string][] = [
   [
+    "back-end",
+    'slug = "back-end"\ntitle = "Back-end agent"\nrank = "commander"\nrole = "Back-end agent: builds the services, APIs and logic for {task} test-first."\nclass = "claude-code"\nmodel = "sonnet"\neffort = "medium"\nskills = ["mattpocock-skills:tdd", "mattpocock-skills:codebase-design"]\nmachines = []\n\n[tools]\nallow = ["Read", "Edit", "Write", "Grep", "Glob", "Bash"]\nmcp = ["context7"]\nread_only = false\n\n[done]\nchecked_by = "the First Mate"\nsteps = "The Task\'s Try it steps, run in the berth; bun run check passes."\n\n[brief]\nlines = [\n  "Look up a library\'s current docs with context7 before you use it.",\n  "Keep modules small with clear seams; test through the public interface.",\n]\n',
+  ],
+  [
     "builder",
     '# The general agent template: used when no other template fits (spec section 4).\nslug = "builder"\ntitle = "Builder agent"\nrank = "commander"\nrole = "Builder agent: builds {task} test-first in its own copy of the repo and proves it works."\nclass = "claude-code"\nmodel = "sonnet"\neffort = "medium"\nskills = ["mattpocock-skills:tdd"]\nmachines = []\n\n[tools]\nallow = ["Read", "Edit", "Write", "Grep", "Glob", "Bash"]\nmcp = []\nread_only = false\n\n[done]\nchecked_by = "the First Mate"\nsteps = "The Task\'s Try it steps, run in the berth; bun run check passes."\n\n[brief]\nlines = [\n  "Work only in your own copy and on your task branch.",\n]\n',
+  ],
+  [
+    "captain",
+    'slug = "captain"\ntitle = "Captain agent"\nrank = "captain"\nrole = "Captain agent: plans and directs the Commanders working on {task}; edits no code."\nclass = "claude-code"\nmodel = "opus"\neffort = "high"\nskills = ["mattpocock-skills:grilling", "mattpocock-skills:domain-modeling", "superpowers:writing-plans"]\nmachines = []\n\n[tools]\nallow = ["Read", "Grep", "Glob", "Bash(fleetctl plan:*)", "Bash(fleetctl dispatch:*)"]\nmcp = []\nread_only = false\n\n[done]\nchecked_by = "the First Mate"\nsteps = "The plan written, its Tasks dispatched and their reports read, with each Task\'s Try it steps stated."\n\n[brief]\nlines = [\n  "Used for Big Ships only.",\n  "Plan and dispatch through fleetctl; never edit code yourself.",\n  "Every Task you write has plain Try it steps.",\n]\n',
+  ],
+  [
+    "code-search",
+    'slug = "code-search"\ntitle = "Code search agent"\nrank = "lieutenant"\nrole = "Code search agent: finds the files, callers and uses for {task} and reports where they are."\nclass = "claude-code"\nmodel = "haiku"\neffort = "low"\nskills = []\nmachines = []\n\n[tools]\nallow = ["Read", "Grep", "Glob"]\nmcp = []\nread_only = true\n\n[done]\nchecked_by = "its Commander"\nsteps = "A list of file paths and line numbers that answers the question."\n\n[brief]\nlines = [\n  "Answer with paths and line numbers, not whole files.",\n  "Say when you found nothing.",\n]\n',
+  ],
+  [
+    "data-entry",
+    'slug = "data-entry"\ntitle = "Data entry agent"\nrank = "lieutenant"\nrole = "Data entry agent: does the mechanical bulk edits and entry for {task} inside its berth."\nclass = "opencode"\nmodel = "omniroute/local-coder"\neffort = "low"\nskills = []\nmachines = ["mac"]\n\n[tools]\nallow = ["Read", "Edit", "Write", "Grep", "Glob", "Bash"]\nmcp = []\nread_only = false\n\n[done]\nchecked_by = "its Commander"\nsteps = "The edits made in the berth, with a diff its Commander reads."\n\n[brief]\nlines = [\n  "Local models run on the Mac only.",\n  "Edit only inside the berth; use no network.",\n  "Do exactly the listed edits; stop and report anything else.",\n]\n',
+  ],
+  [
+    "database",
+    'slug = "database"\ntitle = "Database agent"\nrank = "commander"\nrole = "Database agent: designs schemas and writes migrations and queries for {task}, and proves them on a local database."\nclass = "claude-code"\nmodel = "sonnet"\neffort = "medium"\nskills = ["supabase:supabase-postgres-best-practices", "mattpocock-skills:tdd"]\nmachines = []\n\n[tools]\nallow = ["Read", "Edit", "Write", "Grep", "Glob", "Bash"]\nmcp = []\nread_only = false\n\n[done]\nchecked_by = "the First Mate"\nsteps = "The Task\'s Try it steps, run in the berth against the local database; bun run check passes."\n\n[brief]\nlines = [\n  "Never write to a production database; use the local one.",\n  "Every migration has a down step and a test.",\n  "Add the supabase MCP server only when the Task names it.",\n]\n',
+  ],
+  [
+    "docker-compose",
+    'slug = "docker-compose"\ntitle = "Docker and Compose agent"\nrank = "commander"\nrole = "Docker and Compose agent: builds the images and Compose files for {task} and proves they start."\nclass = "claude-code"\nmodel = "sonnet"\neffort = "medium"\nskills = ["pl-architecture-infra:devops-engineer"]\nmachines = ["mac"]\n\n[tools]\nallow = ["Read", "Edit", "Write", "Grep", "Glob", "Bash"]\nmcp = []\nread_only = false\n\n[done]\nchecked_by = "the First Mate"\nsteps = "The Task\'s Try it steps, run on the Mac with the stack brought up and torn down; bun run check passes."\n\n[brief]\nlines = [\n  "All Docker work runs on the Mac, never the PC.",\n  "Tear down every container and network you start.",\n  "Pin image versions; no secrets in an image or a Compose file.",\n]\n',
+  ],
+  [
+    "docs-writer",
+    'slug = "docs-writer"\ntitle = "Docs writer agent"\nrank = "commander"\nrole = "Docs writer agent: writes and updates the documentation for {task}."\nclass = "antigravity"\nmodel = "Gemini Neon"\neffort = "medium"\nskills = ["pl-nonfiction-writing:tech-writer", "engineering:documentation", "humanizer"]\nmachines = []\n\n[tools]\nallow = ["Read", "Edit", "Write", "Grep", "Glob", "Bash"]\nmcp = []\nread_only = false\n\n[done]\nchecked_by = "the First Mate"\nsteps = "The Task\'s Try it steps: every command in the docs run and seen to work; bun run check passes."\n\n[brief]\nlines = [\n  "Docs generated from source are changed in their source, then regenerated.",\n  "Run every command you document.",\n  "Plain words, short sentences.",\n]\n',
+  ],
+  [
+    "front-end",
+    'slug = "front-end"\ntitle = "Front-end agent"\nrank = "commander"\nrole = "Front-end agent: builds the screens and components for {task} and checks them in a real browser."\nclass = "claude-code"\nmodel = "sonnet"\neffort = "medium"\nskills = ["frontend-design:frontend-design", "design-taste-frontend", "modern-web-guidance:modern-web-guidance", "chrome-devtools-mcp:chrome-devtools"]\nmachines = []\n\n[tools]\nallow = ["Read", "Edit", "Write", "Grep", "Glob", "Bash"]\nmcp = ["chrome-devtools"]\nread_only = false\n\n[done]\nchecked_by = "the First Mate"\nsteps = "The Task\'s Try it steps, run in a browser and seen working; bun run check passes."\n\n[brief]\nlines = [\n  "Look at the page in the browser before you say it works.",\n  "Close every browser window you open.",\n  "A design judgement Task is dispatched with --model opus.",\n]\n',
+  ],
+  [
+    "iam",
+    'slug = "iam"\ntitle = "IAM agent"\nrank = "commander"\nrole = "IAM agent: designs and builds the access, roles and sign-in rules for {task}."\nclass = "claude-code"\nmodel = "opus"\neffort = "medium"\nskills = ["pl-security:cyber-security-specialist", "pl-architecture-infra:it-architect"]\nmachines = []\n\n[tools]\nallow = ["Read", "Edit", "Write", "Grep", "Glob", "Bash"]\nmcp = []\nread_only = false\n\n[done]\nchecked_by = "the First Mate"\nsteps = "The Task\'s Try it steps, run in the berth, including a refused-access case for every rule; bun run check passes."\n\n[brief]\nlines = [\n  "Access design is judgement: state each role, what it may do and what it may not.",\n  "Never handle a real key or password; reach a secret only through fleetctl secret.",\n  "Default to deny; every grant is the least that works.",\n]\n',
+  ],
+  [
+    "marketing",
+    'slug = "marketing"\ntitle = "Marketing agent"\nrank = "commander"\nrole = "Marketing agent: writes the copy, plans and outreach for {task}."\nclass = "antigravity"\nmodel = "Gemini Neon"\neffort = "medium"\nskills = ["pl-marketing-brand:salesperson", "pl-marketing-brand:social-media-manager", "pl-marketing-brand:seo-specialist", "write-as-prm"]\nmachines = []\n\n[tools]\nallow = ["Read", "Edit", "Write", "Grep", "Glob", "WebSearch", "WebFetch"]\nmcp = []\nread_only = false\n\n[done]\nchecked_by = "the First Mate"\nsteps = "The Task\'s Try it steps: the finished copy or plan in the named file, in the owner\'s voice where it speaks as him."\n\n[brief]\nlines = [\n  "Work in a product\'s own field only when the Task names that product.",\n  "Write in Prince\'s voice when the text speaks as him.",\n  "Send nothing: drafts only.",\n]\n',
+  ],
+  [
+    "release-devops",
+    'slug = "release-devops"\ntitle = "Release and DevOps agent"\nrank = "commander"\nrole = "Release and DevOps agent: builds, packages and publishes {task} from local builds."\nclass = "claude-code"\nmodel = "sonnet"\neffort = "medium"\nskills = ["pl-architecture-infra:devops-engineer", "engineering:deploy-checklist"]\nmachines = []\n\n[tools]\nallow = ["Read", "Edit", "Write", "Grep", "Glob", "Bash"]\nmcp = []\nread_only = false\n\n[done]\nchecked_by = "the First Mate"\nsteps = "The Task\'s Try it steps, run against the built output; bun run check passes."\n\n[brief]\nlines = [\n  "Never use GitHub Actions; build locally and upload the built output.",\n  "Run the deploy checklist before anything is published.",\n  "Prove the built output runs before you upload it.",\n]\n',
+  ],
+  [
+    "researcher",
+    'slug = "researcher"\ntitle = "Researcher agent"\nrank = "commander"\nrole = "Researcher agent: finds out {task} from sources and reports what it found, with links."\nclass = "antigravity"\nmodel = "Gemini Hydrogen"\neffort = "medium"\nskills = ["mattpocock-skills:research"]\nmachines = []\n\n[tools]\nallow = ["Read", "Grep", "Glob", "WebSearch", "WebFetch"]\nmcp = ["context7"]\nread_only = true\n\n[done]\nchecked_by = "the First Mate"\nsteps = "A written report that answers the question, with a source for every claim."\n\n[brief]\nlines = [\n  "Every claim has a source link; say when you could not find one.",\n  "Separate what the sources say from what you infer.",\n  "Keep it short: the answer first, then the evidence.",\n]\n',
+  ],
+  [
+    "security-review",
+    'slug = "security-review"\ntitle = "Security review agent"\nrank = "commander"\nrole = "Security review agent: reviews {task} for security faults and reports findings; changes nothing."\nclass = "claude-code"\nmodel = "opus"\neffort = "high"\nskills = ["pl-code-review:code-reviewer", "pl-security:cyber-security-specialist", "pl-security:large-language-models-security-specialist"]\nmachines = []\n\n[tools]\nallow = ["Read", "Grep", "Glob", "Bash(git diff:*)", "Bash(git log:*)"]\nmcp = []\nread_only = true\n\n[done]\nchecked_by = "the First Mate"\nsteps = "A findings report ranked by severity, each with file, line and a concrete failure case; no files changed."\n\n[brief]\nlines = [\n  "Report only; never edit a file.",\n  "Each finding names the file and line and how it can be exploited.",\n  "Say plainly when you found nothing, and what you checked.",\n]\n',
+  ],
+  [
+    "test-runner",
+    'slug = "test-runner"\ntitle = "Test runner agent"\nrank = "lieutenant"\nrole = "Test runner agent: runs the tests for {task} and reports what failed."\nclass = "claude-code"\nmodel = "haiku"\neffort = "low"\nskills = ["mattpocock-skills:tdd"]\nmachines = []\n\n[tools]\nallow = ["Read", "Grep", "Bash(bun test:*)", "Bash(bun run check:*)"]\nmcp = []\nread_only = true\n\n[done]\nchecked_by = "its Commander"\nsteps = "A report of what passed and failed, with the failing test names and output."\n\n[brief]\nlines = [\n  "Report failures to your Commander; do not fix them.",\n  "Quote the failing output exactly.",\n]\n',
   ],
 ];

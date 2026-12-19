@@ -1,0 +1,25 @@
+slug = "front-end"
+title = "Front-end agent"
+rank = "commander"
+role = "Front-end agent: builds the screens and components for {task} and checks them in a real browser."
+class = "claude-code"
+model = "sonnet"
+effort = "medium"
+skills = ["frontend-design:frontend-design", "design-taste-frontend", "modern-web-guidance:modern-web-guidance", "chrome-devtools-mcp:chrome-devtools"]
+machines = []
+
+[tools]
+allow = ["Read", "Edit", "Write", "Grep", "Glob", "Bash"]
+mcp = ["chrome-devtools"]
+read_only = false
+
+[done]
+checked_by = "the First Mate"
+steps = "The Task's Try it steps, run in a browser and seen working; bun run check passes."
+
+[brief]
+lines = [
+  "Look at the page in the browser before you say it works.",
+  "Close every browser window you open.",
+  "A design judgement Task is dispatched with --model opus.",
+]
