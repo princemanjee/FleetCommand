@@ -135,6 +135,12 @@ export interface Charter {
   land: { auto: boolean; push: boolean; after: string[]; machine?: string };
   /** `[[loops]]`: scheduled Tasks the watcher dispatches into the standing Loops Ship (task P19.SS1.SH1.T1). */
   loops: LoopDef[];
+  /**
+   * `[commit] trailers` (task P10.SS1.SH1.T146): `false` makes every berth's commit-msg hook refuse
+   * all trailer lines (`Claude-Session:`, `Signed-off-by:`, a final `Key: value` block), not only
+   * `Co-Authored-By:`, which is always refused. Absent means trailers other than co-authors pass.
+   */
+  commit?: { trailers: boolean };
 }
 
 /** Applied to every key the charter leaves out. */
@@ -284,6 +290,7 @@ export function validateCharter(data: TomlTable): Charter {
       "owner_orders",
       "land",
       "loops",
+      "commit",
     ],
     "",
   );
@@ -495,6 +502,14 @@ export function validateCharter(data: TomlTable): Charter {
     }
   }
 
+  // [commit]: what a berth's commit-msg hook refuses (task P10.SS1.SH1.T146)
+  let commitTrailers: boolean | undefined;
+  const cm = c.table(data, "commit", "commit");
+  if (cm) {
+    c.unknownKeys(cm, ["trailers"], "commit.");
+    commitTrailers = c.bool(cm, "trailers", "commit.trailers");
+  }
+
   // [land]: landing accepted work automatically (task P2.SS1.SH1.T57)
   let landAuto = false;
   let landPush = true;
@@ -619,6 +634,7 @@ export function validateCharter(data: TomlTable): Charter {
     loops,
   };
   if (localDown !== undefined) out.local_down = localDown;
+  if (commitTrailers !== undefined) out.commit = { trailers: commitTrailers };
   if (name !== undefined) out.name = name;
   if (sector !== undefined) out.sector = sector;
   if (shell !== undefined) out.ship.default_shell = shell;
