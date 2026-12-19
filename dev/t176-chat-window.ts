@@ -249,14 +249,14 @@ try {
     const ready = Date.now();
     run(["do", "layout.switch", "--name", "fleet-view"]);
     let got: string | undefined;
-    for (let i = 0; i < 240 && !got; i++) {
+    for (let i = 0; i < 120 && !got; i++) {
       got = firstLines().slice(before)[0];
       if (!got) await sleep(250);
     }
     const seen = Date.now();
     shot(`run-${n}`);
     const ms = got ? Number(/\+(\d+) ms/.exec(got)?.[1]) : Number.NaN;
-    const r = `start ${n}: CPU ${load}${process.platform === "win32" ? "%" : ""} · window answering after ${ready - t0} ms · ${got ? `chat lines ${ms} ms after the chat started (${got.replace(/^.* from /, "from ")}) · seen by this script ${seen - t0} ms after launch` : "NO LINES within 60 s"}`;
+    const r = `start ${n}: CPU ${load}${process.platform === "win32" ? "%" : ""} · window answering after ${ready - t0} ms · ${got ? `chat lines ${ms} ms after the chat started (${got.replace(/^.* from /, "from ")}) · seen by this script ${seen - t0} ms after launch` : "NO LINES within 30 s"}`;
     results.push(r);
     say(r);
     say(`   ${got ?? ""}`);
