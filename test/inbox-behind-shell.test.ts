@@ -69,6 +69,19 @@ describe("screenWaitsOnlyOnShell", () => {
         `${RULE}\n❯ \n${RULE}\n  ⏵⏵ bypass permissions on · 2 shells, 1 monitor`,
       ),
     ).toBe(true);
+    // rog/t2b, 19 Dec 2026 06:14: a ROG agent at its prompt behind a hung check and a monitor
+    expect(
+      screenWaitsOnlyOnShell(
+        [
+          "● Noted (77 s). Waiting.",
+          "✻ Cooked for 1s · done 6:14 AM · 1 shell, 1 monitor still running",
+          RULE,
+          "❯ ",
+          RULE,
+          "  ⏵⏵ auto mode on · 1 shell, 1 monitor · ↓ to manage",
+        ].join("\n"),
+      ),
+    ).toBe(true);
     expect(screenWaitsOnlyOnShell(MID_TURN)).toBe(false);
     // the spinner alone, the esc hint alone, Codex's working line: each is a turn
     for (const sign of [
@@ -287,6 +300,20 @@ describe("fleetctl inbox send --now", () => {
     expect(r.code).toBe(0);
     expect(r.out[0]).toContain("behind a background shell");
     expect(c.calls.some((x) => x.method === "terminal.send")).toBe(false);
+  });
+
+  test("--now types its own message ahead of one still waiting", async () => {
+    const repo = sampleRepo();
+    await sendInbox(repo, "42", "older one");
+    const c = standInCore(repo, () => BEHIND_SHELL);
+    const r = await cli(repo, c.core, "send", "42", "urgent one", "--now");
+    expect(r.out).toEqual(["sent 0002; told the agent in t9"]);
+    const sends = c.calls.filter((x) => x.method === "terminal.send");
+    expect(sends).toHaveLength(1);
+    expect(String(sends[0]?.params.text)).toContain("Message 0002");
+    expect(inboxView(repo, "42").find((m) => m.num === 1)?.state).toBe(
+      "accepted",
+    );
   });
 
   test("--now belongs to send only", async () => {

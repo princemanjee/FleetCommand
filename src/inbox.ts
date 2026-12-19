@@ -1280,6 +1280,9 @@ export async function runInboxCommand(
         }
       }
       const r = await sendInbox(repo, task, line, { ...opts, from });
+      // --now: this message goes ahead of any still waiting, as `inbox now` does.
+      if (sendNow)
+        await moveInbox(repo, task, r.num, "first", { ...opts, from });
       if (firstMate && fingerprint !== null) {
         await writeLastNudge(
           repo,
