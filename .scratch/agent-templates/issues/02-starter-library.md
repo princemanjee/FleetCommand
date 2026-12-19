@@ -19,7 +19,7 @@ Write the 15 starter templates of spec section 4 (builder, database, front-end, 
 - [x] 15 files in agents/templates/
 - [x] fleetctl agent template check passes for all 15 on the PC and on the Mac
 - [x] docker-compose and data-entry are Mac only
-- [ ] `bun run check` passes
+- [x] `bun run check` passes
 
 ## Skills missing on the Mac (found 19 Dec 2026)
 
