@@ -58,6 +58,7 @@ import { type BranchHome, branchHome } from "./land-branch.ts";
 import { deleteLandedBranch } from "./land-branch-delete.ts";
 import { landingPush } from "./land-push.ts";
 import type { SectorRun } from "./land-sectors.ts";
+import { failureText } from "./land-update-guard.ts";
 import {
   appendEvent,
   type LedgerOptions,
@@ -191,7 +192,11 @@ export interface LandDeps {
   ) => Promise<{ code: number; output: string }>;
   /** Runs one `sectors:` command on every other paired Sector and every other machine herdr-core
    *  knows (B41); one result per Sector, `skipped` with why for one it could not run on. */
-  onSectors?: (root: string, command: string) => Promise<SectorRun[]>;
+  onSectors?: (
+    root: string,
+    command: string,
+    opts?: { guard?: boolean },
+  ) => Promise<SectorRun[]>;
   /** Dispatches the catch-up worker on the Task's branch; resolves with one line saying where. */
   dispatchCatchup?: (root: string, task: string) => Promise<string>;
   now?: () => Date;
@@ -606,11 +611,19 @@ async function defaultOnSectors(
   root: string,
   command: string,
   run: NonNullable<LandDeps["run"]>,
+  opts: { guard?: boolean } = {},
 ): Promise<SectorRun[]> {
   const { getFleetHome, readFleetSettings } = await import("./fleet-home.ts");
   const { localSectorName, pairedSectors } = await import("./sector-names.ts");
-  const { configFor, DEFAULT_CONFIG_FILE, loadConfigSource, remoteArgv } =
-    await import("./verify-sectors.ts");
+  const {
+    configFor,
+    DEFAULT_CONFIG_FILE,
+    loadConfigSource,
+    REMOTE_TIMEOUT_SECONDS,
+    remoteArgv,
+  } = await import("./verify-sectors.ts");
+  const { readUpdateRun, updateArgv } = await import("./land-update-guard.ts");
+  const { sectorOsOf } = await import("./sector-names.ts");
   let settings = null;
   try {
     settings = readFleetSettings(getFleetHome());
@@ -629,12 +642,32 @@ async function defaultOnSectors(
     try {
       const cfg = configFor(source, s, remotes);
       covered.push(cfg.machine);
-      const { cmd, args } = remoteArgv(s, cfg, [command]);
+      // T142: a machine update runs only in a checkout on main with nothing uncommitted, else in
+      // the machine's clean copy, else not at all (degraded, with why).
+      const { cmd, args } =
+        opts.guard === true
+          ? {
+              cmd: "hc",
+              args: [
+                "exec",
+                "--on",
+                cfg.machine,
+                "--timeout",
+                String(REMOTE_TIMEOUT_SECONDS),
+                "--",
+                ...updateArgv(sectorOsOf(s, cfg.os), cfg.remotePath, command),
+              ],
+            }
+          : remoteArgv(s, cfg, [command]);
       const r = await run(cmd, args, {
         cwd: root,
         timeoutMs: AFTER_TIMEOUT_MS,
       });
-      out.push({ sector: s, ...r });
+      out.push(
+        opts.guard === true
+          ? readUpdateRun(s, r.code, r.output)
+          : { sector: s, ...r },
+      );
     } catch (e) {
       out.push({ sector: s, code: 1, output: problem(e) });
     }
@@ -672,6 +705,7 @@ async function defaultOnSectors(
           dock,
           covered,
           cloneUrl,
+          guard: opts.guard,
         })),
       );
     } finally {
@@ -986,7 +1020,7 @@ async function landOne(
           if (t.moved) p = await landingPush(root, branch, { run });
         }
         if (p.code !== 0) {
-          const m = `git push origin ${branch} failed: ${tail(p.output)}`;
+          const m = `git push origin ${branch} failed: ${failureText(p.output, p.code)}`;
           await done("push", m, false);
           return { kind: "stuck", step: "push", reason: m };
         }
@@ -1021,25 +1055,49 @@ async function landOne(
       timeoutMs: AFTER_TIMEOUT_MS,
     });
     const lines = [`here: exit ${here.code}`];
-    let failed =
-      here.code !== 0
-        ? `${cmd} failed here (exit ${here.code}): ${tail(here.output)}`
-        : "";
-    if (sectors && failed === "") {
-      const remote = await (
-        o.onSectors ?? ((r, c) => defaultOnSectors(r, c, run))
-      )(root, cmd);
+    let failed = "";
+    if (here.code !== 0) {
+      const m = `${cmd} failed here (exit ${here.code}): ${failureText(here.output, here.code)}`;
+      // T142: a machine update never leaves a landed merge stuck; this machine is degraded.
+      if (sectors) {
+        lines[0] = `here: degraded (exit ${here.code})`;
+        warnings.push(`${command}: this machine is degraded: ${m}`);
+      } else failed = m;
+    }
+    if (sectors) {
+      let remote: SectorRun[];
+      try {
+        remote = await (
+          o.onSectors ?? ((r, c, x) => defaultOnSectors(r, c, run, x))
+        )(root, cmd, { guard: true });
+      } catch (e) {
+        remote = [
+          {
+            sector: "other machines",
+            code: 0,
+            output: problem(e),
+            skipped: true,
+          },
+        ];
+      }
       for (const r of remote) {
         if (r.skipped === true) {
           // Not run there (B41): said in the step and the warnings, never passed over in silence.
-          const why = tail(r.output);
+          const why = failureText(r.output, r.code);
           lines.push(`${r.sector}: not run (${why})`);
           warnings.push(`${command}: not run on ${r.sector}: ${why}`);
           continue;
         }
-        lines.push(`${r.sector}: exit ${r.code}`);
-        if (r.code !== 0 && failed === "")
-          failed = `${cmd} failed on ${r.sector} (exit ${r.code}): ${tail(r.output)}`;
+        if (r.code === 0) {
+          lines.push(`${r.sector}: exit 0`);
+          continue;
+        }
+        // T142: a failed update on another machine marks it degraded with a readable reason; the
+        // merge is landed and stays landed.
+        lines.push(`${r.sector}: degraded (exit ${r.code})`);
+        warnings.push(
+          `${command}: ${r.sector} is degraded: ${cmd} failed there (exit ${r.code}): ${failureText(r.output, r.code)}`,
+        );
       }
     }
     if (failed !== "") {
@@ -1062,7 +1120,7 @@ async function landOne(
     const lines = [`here: exit ${here.code}`];
     if (here.code !== 0)
       warnings.push(
-        `${LAND_ICON_COMMAND} failed here (exit ${here.code}): ${tail(here.output)}`,
+        `${LAND_ICON_COMMAND} failed here (exit ${here.code}): ${failureText(here.output, here.code)}`,
       );
     let remote: SectorRun[] = [];
     try {
@@ -1084,7 +1142,7 @@ async function landOne(
       lines.push(`${r.sector}: exit ${r.code}`);
       if (r.code !== 0)
         warnings.push(
-          `${LAND_ICON_COMMAND} failed on ${r.sector} (exit ${r.code}): ${tail(r.output)}`,
+          `${LAND_ICON_COMMAND} failed on ${r.sector} (exit ${r.code}): ${failureText(r.output, r.code)}`,
         );
     }
     await done("icon", `${LAND_ICON_COMMAND}: ${lines.join(", ")}`);
