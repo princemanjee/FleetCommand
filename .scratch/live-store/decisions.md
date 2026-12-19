@@ -109,6 +109,10 @@ D3 and D4 are not the options recommended in round 1; the spec, ADR 0012 and the
 - No per-machine view keeper and no page view files (D3 replaced them).
 - No fallback to today's fleet-wide reads while the store is down (D4).
 
+## Notes for the supervisor, inbox 0006 (19 Dec)
+
+- P26.SS1.SH1.T1 found Herdr's WebSocket refuses the fleet CA on all three machines. The owner answered its held decision P26.SS1.SH1.T1.D1 (20:47 UTC): "WebSocket without TLS on the Mac's Tailscale address only, a password per machine". It replaces D9's TLS; the home network goes too (Tailscale only). Recorded verbatim in the spec and ADR 0012; P26.SS1.SH1.T2, T3 and P26.SS3.SH1.T1 changed to match. P26.SS1.SH1.T1's own text was left as it is, since it is in progress and its proof is what led here.
+
 ## Notes for the supervisor, inbox 0005 (19 Dec)
 
 - D8 to D10 answered (20:31-20:32 UTC), all the recommended options; recorded verbatim from the plan's record. P26.SS1.SH1.T2, P26.SS1.SH1.T3 and P26.SS5.SH1.T1 set to todo: no P26 Task is held now.

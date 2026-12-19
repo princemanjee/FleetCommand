@@ -16,6 +16,7 @@ His answers, quoted exactly:
 - D8: "Yes: the window shows its own change at once; nothing else moves until the store is back"
 - D9: "A WebSocket port on the Mac with TLS from the fleet's own CA (the one OmniRoute uses), home network and Tailscale only, a password per machine from fleetctl secret"
 - D10: "The last values the window saved on disk, marked 'as of', replaced as soon as the store answers"
+- P26.SS1.SH1.T1.D1, which replaces the TLS part of D9: "WebSocket without TLS on the Mac's Tailscale address only, a password per machine"
 
 ## What was the choice
 
@@ -53,7 +54,7 @@ The alternatives were:
 - One new program runs on the Mac and has to be watched. `fleetctl doctor`, the Machines page and `fleetctl status` say whether each machine feeds it and how far behind it is.
 - FleetView goes on the network for the first time. Two things must be proved on every machine before anything else is built:
   - the mod can be granted the network capability for the store's address;
-  - its WebSocket accepts the store's TLS certificate.
+  - its WebSocket can reach the store. (P26.SS1.SH1.T1 proved both; it found the WebSocket refuses the fleet CA, so the store's WebSocket has no TLS and listens on the Mac's Tailscale address only.)
 - FleetView carries a small NATS client of its own, since no npm package runs in the mod runtime. fleetctl gains the NATS JavaScript client for the feeds.
 - Values are designed per thing, never per fleet. The store's 1 MB message limit is a design rule, not a setting to raise.
 - While the store is down, another machine's change does not show anywhere until it is back. That is the owner's choice (D4) over keeping a slow fallback.
