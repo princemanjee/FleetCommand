@@ -11,7 +11,14 @@ import {
   listAgents,
   SHIP_CLASSES,
 } from "./adapters.ts";
+import { existsSync } from "node:fs";
+import { loadCharter } from "./charter.ts";
+import { spacedockNameOf } from "./dispatch.ts";
+import { listSpacedocks } from "./fleet-home.ts";
+import { asleepTasks } from "./idle-sleep.ts";
+import { ledgerPath, readLedger } from "./ledger.ts";
 import { launchLocalAgent, routeFromFlags } from "./local-route.ts";
+import type { Platform } from "./paths.ts";
 import {
   LOCAL_ROUTE_HARNESS,
   providerRouteProblem,
@@ -27,6 +34,7 @@ import {
 } from "./herdr/transport.ts";
 
 export const AGENT_USAGE = `Usage: fleetctl agent ls [--all] [--json]
+       fleetctl agent asleep [--json]
        fleetctl agent launch <class> [--name N] [--cwd DIR] [--model M] [--message TEXT] [--json]
        fleetctl agent launch opencode --local [--local-server URL] [--local-model M] [--local-key SECRET (none when the server needs no key)] [--local-on SECTOR] [--local-program PATH]
        fleetctl agent close <terminal>
@@ -38,6 +46,8 @@ export interface AgentCommandOptions {
   /** How to reach the core; tests pass a fake. Default: connectHc. */
   connect?: (opts?: ConnectOptions) => Promise<HcSession>;
   connectOptions?: ConnectOptions;
+  /** The asleep Commanders `ls` adds; default read from every registered spacedock's ledger. */
+  asleep?: () => ListedAgent[];
 }
 
 function failure(e: unknown): { kind: string; message: string } {
@@ -89,7 +99,47 @@ function parse(args: string[]): Parsed | string {
 }
 
 /** An agent row with its task's status in the plan, when the plan has the task. */
-type ListedAgent = AgentRow & { task_status?: Status };
+type ListedAgent = AgentRow & { task_status?: Status; asleep_since?: string };
+
+/**
+ * The Commanders asleep in every registered spacedock (task P16.SS2.SH1.T1): no terminal, so the core does not
+ * list them; each is read from its spacedock's ledger. A spacedock that cannot be read is skipped.
+ */
+export function asleepRows(fleetHome?: string): ListedAgent[] {
+  const rows: ListedAgent[] = [];
+  for (const s of listSpacedocks(fleetHome === undefined ? {} : { fleetHome }))
+    try {
+      const file = ledgerPath(s.path);
+      if (!existsSync(file)) continue;
+      let name = s.name;
+      try {
+        name = spacedockNameOf(
+          loadCharter(s.path).charter,
+          s.path,
+          process.platform as Platform,
+        );
+      } catch {
+        // the registered name stands
+      }
+      for (const a of asleepTasks(readLedger(file).records))
+        rows.push({
+          address: "-",
+          name: a.name,
+          class: a.class ?? "claude-code",
+          state: "asleep",
+          status: null,
+          turn: 0,
+          cwd: a.berth ?? s.path,
+          ...(a.model === null ? {} : { model: a.model }),
+          task: a.task,
+          spacedock: name,
+          asleep_since: a.since,
+        });
+    } catch {
+      // an unreadable ledger lists nothing
+    }
+  return rows;
+}
 
 /**
  * The plan status of each agent's task, read from the plan of the repository its folder (its
@@ -117,7 +167,10 @@ function table(rows: ListedAgent[]): string[] {
     r.name ?? "-",
     r.class,
     // A task the agent reported finished waits for the owner, whatever the program is doing.
-    r.task_status === "review" ? statusWords(r.task_status) : r.state,
+    // An asleep Commander says so whatever its task's status (task P16.SS2.SH1.T1).
+    r.state !== "asleep" && r.task_status === "review"
+      ? statusWords(r.task_status)
+      : r.state,
     r.model ?? "-",
     String(r.turn),
     r.cwd,
@@ -148,6 +201,18 @@ export async function runAgentCommand(
   }
   const { positional, flags } = parsed;
   const json = flags.has("json");
+  // `agent asleep`: the asleep Commanders, from the ledgers only (no core needed; FleetView reads it).
+  if (verb === "asleep" && positional.length === 0) {
+    const rows = (o.asleep ?? asleepRows)();
+    if (json) o.out(JSON.stringify(rows, null, 2));
+    else if (rows.length === 0) o.out("no agents asleep");
+    else
+      for (const r of rows)
+        o.out(
+          `${r.spacedock ?? "-"}  ${r.task ?? "-"}  ${r.name ?? "-"}  asleep since ${r.asleep_since ?? "-"}`,
+        );
+    return 0;
+  }
   const arity =
     verb === "ls" ? 0 : verb === "launch" || verb === "close" ? 1 : -1;
   if (arity < 0 || positional.length !== arity) {
@@ -177,9 +242,18 @@ export async function runAgentCommand(
     const client = createHcClient(session);
     await client.hello();
     if (verb === "ls") {
-      const rows = withTaskStatus(
-        await listAgents(client, { all: flags.has("all") }),
+      const live = await listAgents(client, { all: flags.has("all") });
+      // An asleep Commander has no terminal: it is listed from its ledger, unless a terminal for it is up again.
+      const asleep = (o.asleep ?? asleepRows)().filter(
+        (a) =>
+          !live.some(
+            (l) =>
+              l.state !== "exited" &&
+              l.task === a.task &&
+              (l.spacedock === undefined || l.spacedock === a.spacedock),
+          ),
       );
+      const rows = [...withTaskStatus(live), ...withTaskStatus(asleep)];
       if (json) o.out(JSON.stringify(rows, null, 2));
       else if (rows.length === 0) o.out("no agents");
       else for (const line of table(rows)) o.out(line);
