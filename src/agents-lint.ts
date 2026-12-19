@@ -142,6 +142,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   owner: ["wait", "set", "show"],
   sandbox: ["on", "off", "setup"],
   guard: ["on", "off", "check", "hook"],
+  permission: ["hook"],
 };
 
 export interface LintProblem {

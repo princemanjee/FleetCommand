@@ -544,14 +544,19 @@ export async function holdApprovals(
     const source = `${APPROVAL_SOURCE}${r.id}`;
     const named = str(d.hold);
     let hold = plan.items.find(
-      (i) => i.hold !== undefined && (i.id === named || i.hold.source === source),
+      (i) =>
+        i.hold !== undefined && (i.id === named || i.hold.source === source),
     );
     const answer = decided.get(r.id);
     if (hold === undefined) {
       // Already answered with no hold: it stays in the ledger only.
       if (answer !== undefined) continue;
       const origin = plan.items.find((i) => i.id === task);
-      if (origin === undefined || origin.level !== "task" || origin.status === "done")
+      if (
+        origin === undefined ||
+        origin.level !== "task" ||
+        origin.status === "done"
+      )
         continue;
       const from = str(d.from) ?? r.actor ?? "an agent";
       const cmd = str(d.cmd);
@@ -584,8 +589,15 @@ export async function holdApprovals(
           root,
           {
             id: hold.id,
-            option: approved ? (old ? "approve" : ALLOW_ONCE) : old ? "reject" : DENY,
-            words: str(answer.data?.words) || (approved ? "approved" : "rejected"),
+            option: approved
+              ? old
+                ? "approve"
+                : ALLOW_ONCE
+              : old
+                ? "reject"
+                : DENY,
+            words:
+              str(answer.data?.words) || (approved ? "approved" : "rejected"),
             by: "first-mate",
           },
           planOpts(o),

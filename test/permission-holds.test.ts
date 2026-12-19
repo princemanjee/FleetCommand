@@ -21,7 +21,10 @@ import {
   waitForApproval,
 } from "../src/approvals.ts";
 import { permissionHandler } from "../src/acp-permission.ts";
-import { installPermissionHook, runPermissionHook } from "../src/permission-hook.ts";
+import {
+  installPermissionHook,
+  runPermissionHook,
+} from "../src/permission-hook.ts";
 import { AcpHost, type HostIo, realHostIo } from "../src/acp-host.ts";
 import { findShipClass } from "../src/adapters.ts";
 import { main } from "../src/cli.ts";
@@ -121,17 +124,21 @@ describe("a hold has a kind", () => {
     const expires = new Date(now.getTime() + 30 * 60_000).toISOString();
     const item = await holdPermission(
       root,
-      { origin: TASK, prompt: "run rm?", reasons: "by agent", source: "acp:x", now },
+      {
+        origin: TASK,
+        prompt: "run rm?",
+        reasons: "by agent",
+        source: "acp:x",
+        now,
+      },
       mem,
     );
     const h = hold(root, item.id);
     expect(h?.kind).toBe("permission");
     expect(h?.expires).toBe(expires);
-    expect(h?.options.map((o) => (typeof o === "string" ? o : o.text))).toEqual([
-      ALLOW_ONCE,
-      ALLOW_SESSION,
-      DENY,
-    ]);
+    expect(h?.options.map((o) => (typeof o === "string" ? o : o.text))).toEqual(
+      [ALLOW_ONCE, ALLOW_SESSION, DENY],
+    );
     // The decision file carries the kind; a file without one reads as a decision.
     const f = readDecisionFiles(root).get(item.id);
     expect(f?.kind).toBe("permission");
@@ -185,7 +192,14 @@ describe("fleetctl ask makes a permission hold and approve answers it", () => {
       kind: "permission",
       source: `approval:${req.id}`,
     });
-    const ok = await cli("approve", req.id, "--words", "go ahead", "--root", root);
+    const ok = await cli(
+      "approve",
+      req.id,
+      "--words",
+      "go ahead",
+      "--root",
+      root,
+    );
     expect(ok.code).toBe(0);
     expect(hold(root, req.hold)?.answer?.option).toBe(ALLOW_ONCE);
     const kinds = readLedger(ledgerPath(root, mem)).records.map((r) => r.kind);
@@ -196,13 +210,31 @@ describe("fleetctl ask makes a permission hold and approve answers it", () => {
 
   test("answering the hold directly allows for the session; reject answers Deny", async () => {
     const root = repo();
-    const a = await askApproval(root, { from: "w", prompt: "one?", task: TASK }, mem);
-    await answerHold(root, { id: a.hold as string, option: ALLOW_SESSION, words: "ok" }, mem);
+    const a = await askApproval(
+      root,
+      { from: "w", prompt: "one?", task: TASK },
+      mem,
+    );
+    await answerHold(
+      root,
+      { id: a.hold as string, option: ALLOW_SESSION, words: "ok" },
+      mem,
+    );
     expect(getApproval(root, a.id, mem).status).toBe("approved");
-    expect(answerOfPermission(root, a.hold as string, mem)?.verdict).toBe("session");
+    expect(answerOfPermission(root, a.hold as string, mem)?.verdict).toBe(
+      "session",
+    );
     const root2 = repo();
-    const b = await askApproval(root2, { from: "w", prompt: "two?", task: TASK }, mem);
-    await decideApproval(root2, { id: b.id, decision: "rejected", words: "no" }, mem);
+    const b = await askApproval(
+      root2,
+      { from: "w", prompt: "two?", task: TASK },
+      mem,
+    );
+    await decideApproval(
+      root2,
+      { id: b.id, decision: "rejected", words: "no" },
+      mem,
+    );
     expect(hold(root2, b.hold as string)?.answer?.option).toBe(DENY);
   });
 });
@@ -210,15 +242,25 @@ describe("fleetctl ask makes a permission hold and approve answers it", () => {
 describe("an unanswered prompt is denied after the expiry", () => {
   test("expirePermissions denies a prompt past its time and wait-approval is told", async () => {
     const root = repo();
-    const a = await askApproval(root, { from: "w", prompt: "late?", task: TASK }, mem);
+    const a = await askApproval(
+      root,
+      { from: "w", prompt: "late?", task: TASK },
+      mem,
+    );
     // Not yet: nothing is denied before the time.
     expect(await expirePermissions(root, mem, new Date())).toEqual([]);
     const later = new Date(Date.now() + 31 * 60_000);
-    expect(await expirePermissions(root, mem, later)).toEqual([a.hold as string]);
+    expect(await expirePermissions(root, mem, later)).toEqual([
+      a.hold as string,
+    ]);
     const h = hold(root, a.hold as string);
     expect(h?.answer?.option).toBe(DENY);
     expect(h?.answer?.words).toContain("Denied: no answer within 30 minutes");
-    const w = await waitForApproval(root, a.id, { ...mem, timeoutMs: 2000, pollMs: 20 });
+    const w = await waitForApproval(root, a.id, {
+      ...mem,
+      timeoutMs: 2000,
+      pollMs: 20,
+    });
     expect(w.outcome).toBe("decided");
     expect(w.approval.status).toBe("rejected");
     expect(w.approval.answer?.words).toContain("no answer within");
@@ -240,18 +282,27 @@ describe("an unanswered prompt is denied after the expiry", () => {
     );
     expect(hold(root, item.id)?.expires).toBeDefined();
     const mins =
-      (Date.parse(hold(root, item.id)?.expires as string) - Date.now()) / 60_000;
+      (Date.parse(hold(root, item.id)?.expires as string) - Date.now()) /
+      60_000;
     expect(mins).toBeGreaterThan(4);
     expect(mins).toBeLessThanOrEqual(5);
     rmSync(joinPath(p, fleetHome, "settings.json"));
     // A prompt whose time has gone is denied by a waiter.
     const root2 = repo();
-    const a = await askApproval(root2, { from: "w", prompt: "x?", task: TASK }, mem);
+    const a = await askApproval(
+      root2,
+      { from: "w", prompt: "x?", task: TASK },
+      mem,
+    );
     const plan = JSON.parse(readFileSync(planPath(root2), "utf8")) as Plan;
     const it = plan.items.find((i) => i.id === a.hold);
     if (it?.hold) it.hold.expires = new Date(Date.now() - 1000).toISOString();
     writeFileSync(planPath(root2), `${JSON.stringify(plan, null, 1)}\n`);
-    const w = await waitForApproval(root2, a.id, { ...mem, timeoutMs: 3000, pollMs: 20 });
+    const w = await waitForApproval(root2, a.id, {
+      ...mem,
+      timeoutMs: 3000,
+      pollMs: 20,
+    });
     expect(w.approval.status).toBe("rejected");
   });
 });
@@ -264,7 +315,11 @@ describe("fleetctl hold sync carries pending approvals over once", () => {
       (
         await appendEvent(
           root,
-          { kind: ASK_KIND, actor: "w", data: { from: "w", to: "admiral", prompt, task: TASK, ...data } },
+          {
+            kind: ASK_KIND,
+            actor: "w",
+            data: { from: "w", to: "admiral", prompt, task: TASK, ...data },
+          },
           mem,
         )
       ).record;
@@ -272,7 +327,16 @@ describe("fleetctl hold sync carries pending approvals over once", () => {
     const answered = await ask("answered one?");
     await appendEvent(
       root,
-      { kind: "approval.decide", actor: "admiral", data: { request: answered.id, decision: "approved", by: "admiral", words: "yes" } },
+      {
+        kind: "approval.decide",
+        actor: "admiral",
+        data: {
+          request: answered.id,
+          decision: "approved",
+          by: "admiral",
+          words: "yes",
+        },
+      },
       mem,
     );
     const first = await cli("hold", "sync", "--root", root);
@@ -293,23 +357,41 @@ describe("fleetctl hold sync carries pending approvals over once", () => {
       ),
     ).toHaveLength(0);
     // And it shows on the Prompts tab.
-    expect(openPrompts(root, mem).map((h) => h.prompt)).toEqual(["pending one?"]);
+    expect(openPrompts(root, mem).map((h) => h.prompt)).toEqual([
+      "pending one?",
+    ]);
     // The pass itself, run again, holds nothing new.
     expect(await holdApprovals(root, mem)).toEqual({ held: [], answered: [] });
   });
 
   test("a hold open for an approval that has its decide is answered at once", async () => {
     const root = repo();
-    const a = await askApproval(root, { from: "w", prompt: "q?", task: TASK }, mem);
+    const a = await askApproval(
+      root,
+      { from: "w", prompt: "q?", task: TASK },
+      mem,
+    );
     // The decide is in the ledger but the hold was never answered (a crash between the two writes).
     await appendEvent(
       root,
-      { kind: "approval.decide", actor: "admiral", data: { request: a.id, decision: "rejected", by: "admiral", words: "no way" } },
+      {
+        kind: "approval.decide",
+        actor: "admiral",
+        data: {
+          request: a.id,
+          decision: "rejected",
+          by: "admiral",
+          words: "no way",
+        },
+      },
       mem,
     );
     const r = await holdApprovals(root, mem);
     expect(r.answered).toEqual([a.hold as string]);
-    expect(hold(root, a.hold as string)?.answer).toMatchObject({ option: DENY, words: "no way" });
+    expect(hold(root, a.hold as string)?.answer).toMatchObject({
+      option: DENY,
+      words: "no way",
+    });
     expect(await holdApprovals(root, mem)).toEqual({ held: [], answered: [] });
   });
 });
@@ -337,7 +419,13 @@ describe("a program's prompt waits on the Prompts tab and the answer is sent bac
     ],
   };
   const handler = (root: string) =>
-    permissionHandler({ root, task: TASK, program: "acp-fake", options: mem, pollMs: 20 });
+    permissionHandler({
+      root,
+      task: TASK,
+      program: "acp-fake",
+      options: mem,
+      pollMs: 20,
+    });
 
   test("allow once picks the program's allow option; deny picks its reject option", async () => {
     const root = repo();
@@ -379,7 +467,10 @@ describe("a program's prompt waits on the Prompts tab and the answer is sent bac
 describe("the ACP host with the fake ACP program", () => {
   process.env.FAKE_ACP_STORE = joinPath(p, base, "fake-store");
 
-  async function runTurn(root: string, answer: (() => Promise<unknown>) | undefined) {
+  async function runTurn(
+    root: string,
+    answer: (() => Promise<unknown>) | undefined,
+  ) {
     const real = realHostIo();
     let screen = "";
     let typed: ((c: string) => void) | undefined;
@@ -401,7 +492,13 @@ describe("the ACP host with the fake ACP program", () => {
       {
         cls: findShipClass("acp-fake"),
         cwd,
-        permission: permissionHandler({ root, task: TASK, program: "acp-fake", options: mem, pollMs: 20 }),
+        permission: permissionHandler({
+          root,
+          task: TASK,
+          program: "acp-fake",
+          options: mem,
+          pollMs: 20,
+        }),
       },
       io,
     );
@@ -443,7 +540,11 @@ describe("Claude Code's permission hook", () => {
     const root = repo();
     const go = (option: string) =>
       Promise.all([
-        runPermissionHook(stdin, { repo: root, task: TASK }, { pollMs: 20, home: fleetHome }),
+        runPermissionHook(
+          stdin,
+          { repo: root, task: TASK },
+          { pollMs: 20, home: fleetHome },
+        ),
         answerNext(root, option, "because"),
       ]).then(([o]) => JSON.parse(o).hookSpecificOutput);
     expect((await go(ALLOW_ONCE)).decision).toEqual({ behavior: "allow" });
@@ -462,9 +563,15 @@ describe("Claude Code's permission hook", () => {
   test("a call it cannot hold prints nothing, so Claude Code asks as usual", async () => {
     const root = repo();
     expect(
-      await runPermissionHook(stdin, { repo: root, task: "NOPE.T9" }, { home: fleetHome }),
+      await runPermissionHook(
+        stdin,
+        { repo: root, task: "NOPE.T9" },
+        { home: fleetHome },
+      ),
     ).toBe("");
-    expect(await runPermissionHook("not json", { repo: root, task: TASK })).toBe("");
+    expect(
+      await runPermissionHook("not json", { repo: root, task: TASK }),
+    ).toBe("");
   });
 
   test("install writes the PermissionRequest entry once and keeps the other settings", () => {
@@ -472,17 +579,39 @@ describe("Claude Code's permission hook", () => {
     mkdirSync(joinPath(p, berth, ".claude"), { recursive: true });
     writeFileSync(
       joinPath(p, berth, ".claude", "settings.local.json"),
-      JSON.stringify({ model: "x", hooks: { PreToolUse: [{ matcher: "Bash", hooks: [] }] } }),
+      JSON.stringify({
+        model: "x",
+        hooks: { PreToolUse: [{ matcher: "Bash", hooks: [] }] },
+      }),
     );
     for (let i = 0; i < 2; i++)
-      installPermissionHook({ berth, repo: "/r", task: TASK, harness: "claude-code", program: ["fleetctl"], home: fleetHome });
+      installPermissionHook({
+        berth,
+        repo: "/r",
+        task: TASK,
+        harness: "claude-code",
+        program: ["fleetctl"],
+        home: fleetHome,
+      });
     const doc = JSON.parse(
-      readFileSync(joinPath(p, berth, ".claude", "settings.local.json"), "utf8"),
+      readFileSync(
+        joinPath(p, berth, ".claude", "settings.local.json"),
+        "utf8",
+      ),
     );
     expect(doc.model).toBe("x");
     expect(doc.hooks.PreToolUse).toHaveLength(1);
     expect(doc.hooks.PermissionRequest).toHaveLength(1);
-    expect(doc.hooks.PermissionRequest[0].hooks[0].command).toContain("permission hook");
-    expect(installPermissionHook({ berth, repo: "/r", task: TASK, harness: "codex" })).toBeNull();
+    expect(doc.hooks.PermissionRequest[0].hooks[0].command).toContain(
+      "permission hook",
+    );
+    expect(
+      installPermissionHook({
+        berth,
+        repo: "/r",
+        task: TASK,
+        harness: "codex",
+      }),
+    ).toBeNull();
   });
 });

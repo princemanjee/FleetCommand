@@ -9,12 +9,7 @@ import {
   getFleetHome,
   readFleetSettings,
 } from "./fleet-home.ts";
-import {
-  answerHold,
-  type BearingHold,
-  holdTask,
-  openHolds,
-} from "./hold.ts";
+import { answerHold, type BearingHold, holdTask, openHolds } from "./hold.ts";
 import type { DecisionFileOptions } from "./decision-files.ts";
 import type { DecisionOption } from "./decision-options.ts";
 import { type Hold, type PlanItem, readPlan } from "./plan-store.ts";
@@ -38,7 +33,8 @@ export function permissionOptions(): DecisionOption[] {
     {
       text: ALLOW_SESSION,
       recommended: false,
-      reason: "Let this and the same kind of request through until the session ends.",
+      reason:
+        "Let this and the same kind of request through until the session ends.",
     },
     {
       text: DENY,
@@ -102,8 +98,7 @@ export async function holdPermission(
       reasons: input.reasons,
       source: input.source,
       noAuto: true,
-      reuse: (plan) =>
-        plan.items.find((i) => i.hold?.source === input.source),
+      reuse: (plan) => plan.items.find((i) => i.hold?.source === input.source),
     },
     o,
   );

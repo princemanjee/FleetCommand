@@ -5,12 +5,13 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import "./herdr-mod-mock.ts";
 
+// biome-ignore lint/suspicious/noExplicitAny: testing a plain JS mod
+type Mod = any;
 const mod = (await import(
-  pathToFileURL(join(import.meta.dir, "..", "mods", "fleet-view", "decisions.js"))
-    .href
-)) as Record<string, (...a: unknown[]) => unknown> & {
-  PROMPT_ANSWERS: string[];
-};
+  pathToFileURL(
+    join(import.meta.dir, "..", "mods", "fleet-view", "decisions.js"),
+  ).href
+)) as Mod;
 
 const choices = [
   { text: "Allow once", recommended: false, reason: "once" },
@@ -62,17 +63,30 @@ describe("the Prompts tab's data", () => {
     }[];
     const prompts = raw?.items.filter((d) => mod.promptOpen(d));
     expect(prompts?.map((d) => d.key)).toEqual(["T1.D1"]);
-    expect(raw?.items.filter((d) => !mod.isPrompt(d)).map((d) => d.key)).toEqual([
-      "T1.D2",
-    ]);
+    expect(
+      raw?.items.filter((d) => !mod.isPrompt(d)).map((d) => d.key),
+    ).toEqual(["T1.D2"]);
   });
 
   test("the three buttons send the matching option to fleetctl answer", () => {
     expect(mod.PROMPT_ANSWERS).toEqual(choices.map((c) => c.text));
     const hold = { id: "T1.D1", options: choices.map((c) => c.text) };
     const args = (i: number) =>
-      mod.answerArgs({ path: "/s" }, hold, { mode: "option", index: i, words: "" });
-    expect(args(0)).toEqual(["answer", "T1.D1", "--by", "fleet-admiral", "--root", "/s", "--option", "1"]);
+      mod.answerArgs({ path: "/s" }, hold, {
+        mode: "option",
+        index: i,
+        words: "",
+      });
+    expect(args(0)).toEqual([
+      "answer",
+      "T1.D1",
+      "--by",
+      "fleet-admiral",
+      "--root",
+      "/s",
+      "--option",
+      "1",
+    ]);
     expect(args(1)).toContain("2");
     expect(args(2)).toContain("3");
   });
@@ -82,8 +96,12 @@ describe("the Prompts tab's data", () => {
     expect(mod.expiresNote("2026-12-19T10:12:30Z", now)).toBe(
       "Denied automatically in 13 minutes if nobody answers",
     );
-    expect(mod.expiresNote("2026-12-19T10:00:30Z", now)).toContain("in 1 minute ");
-    expect(mod.expiresNote("2026-12-19T09:00:00Z", now)).toContain("time has passed");
+    expect(mod.expiresNote("2026-12-19T10:00:30Z", now)).toContain(
+      "in 1 minute ",
+    );
+    expect(mod.expiresNote("2026-12-19T09:00:00Z", now)).toContain(
+      "time has passed",
+    );
     expect(mod.expiresNote(undefined, now)).toBe("");
   });
 });
