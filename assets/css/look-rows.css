@@ -13,6 +13,8 @@
   --look-rows-icon-ink: var(--on-primary-soft);
   --look-rows-radius: var(--radius-control);
   --look-rows-phone-ratio: 16 / 9;
+  --look-rows-art-align: stretch; /* start: the picture stays square at the top of a tall row */
+  --look-rows-text-align: center; /* start: long words begin at the top */
 
   display: flex;
   flex-direction: column;
@@ -36,6 +38,7 @@
 .look-rows-art {
   min-width: 0;
   display: flex;
+  align-items: var(--look-rows-art-align);
 }
 .look-rows-art .home-art {
   flex: 1 1 auto;
@@ -49,7 +52,7 @@
 .look-rows-text {
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: var(--look-rows-text-align);
   gap: var(--look-rows-text-gap);
   padding: var(--look-rows-pad);
   min-width: 0;

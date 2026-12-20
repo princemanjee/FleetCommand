@@ -857,7 +857,7 @@ body.hyp-env.home {
   color: var(--text);
 }
 .home-col-day {
-  min-height: 2.8em;
+  height: 3.6em;
   padding-top: var(--space-1);
   border-top: 1px solid var(--border);
   align-self: stretch;
