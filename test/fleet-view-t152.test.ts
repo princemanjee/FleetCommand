@@ -476,6 +476,8 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
       "mr comment",
       // The Mailbox's done and snoozed marks on the plan home (task P10.SS1.SH1.T91).
       "mailbox mark",
+      // The owner opens a headless agent: it gets its tab in this window (task P10.SS1.SH1.T171).
+      "agent show",
     ]);
     // Not run through the cached path on purpose: a program that waits, a write or a one-off the screens start by hand.
     const DIRECT = new Set([
