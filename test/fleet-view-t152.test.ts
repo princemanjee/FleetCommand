@@ -428,6 +428,8 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
 
   it("every fleetctl call the mod makes is a classified read or a known change", () => {
     const WRITES = new Set([
+      // Agents > Templates (task P27.SS3.SH1.T3): `set` is the change; `list` and `show` are read calls, named by three words in READ_ONLY.
+      "agent template",
       "project rm",
       "project attach",
       "project detach",

@@ -42,6 +42,7 @@ export const AGENT_USAGE = `Usage: fleetctl agent ls [--all] [--json]
        fleetctl agent template list|show|check [slug] [--root <repo>]
        fleetctl agent template from-stories <file> [--root <repo>] [--slug S] [--title T] [--save] [--force] [--json]
        fleetctl agent template new <slug> [--from <slug>] [--kit <kit> ...] [field flags of template set] [--scope project|fleet] [--dry-run] [--json]
+       fleetctl agent template draft "<the job in words>" [--from <slug>] [--root <repo>] [--json]
        fleetctl agent kit list|show|check [slug] [--root <repo>]
 classes: ${SHIP_CLASSES.map((c) => c.name).join(", ")}`;
 

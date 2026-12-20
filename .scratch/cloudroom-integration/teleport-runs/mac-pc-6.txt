@@ -1,0 +1,13 @@
++0s p16 teleport proof: mac -> pc, class claude-code, model haiku, private session p16tpmxv5nzs7
++0s code word harbour5035
++1s compiled this branch's fleetctl (16315580 proof) for bun-windows-x64, bun-darwin-arm64
++1s private core p16tpmxv5nzs7 up on pc; fleet home <temp>\p16tpmxv5nzs7\fleet-home
++9s private core p16tpmxv5nzs7 up on mac; fleet home /tmp/p16tpmxv5nzs7/fleet-home
++10s FAIL: add pc to mac's private core exited 1: {"error":{"hint":"check that `ssh princ@10.0.0.12` logs in without a password prompt (keys or an agent)","kind":"unreachable","message":"cannot reach princ@10.0.0.12: operable program or batch file."}}
++10s teardown on pc exited 1: 
++10s teardown on mac exited 1: {"error":{"hint":"","kind":"spawn_failed","message":"cannot start folder /tmp/p16tpmxv5nzs7/dock: No such file or directory (os error 2)"}}
++11s this run's native session files on mac: exit 0: 
++11s this run's native session files on pc: removed 0: 
++12s private core on mac stopped, its folders removed (exit 0)
++14s private core on pc stopped, its folders removed
++14s RESULT FAIL

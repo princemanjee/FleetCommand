@@ -148,6 +148,7 @@ describe("fleetctl signin", () => {
       ...a.o,
       findProgram: found("/opt/agy"),
       keychainAgy: () => [],
+      signedOutHere: () => false,
       runCheck: (argv, env) => {
         seen.push({ argv, env });
         return { status: 0, output: "OK" };
@@ -170,11 +171,29 @@ describe("fleetctl signin", () => {
       ...a.o,
       findProgram: found("/opt/agy"),
       keychainAgy: () => [{ pid: 9260, started: "Tue Dec 15 00:33:41 2026" }],
+      signedOutHere: () => false,
       runCheck: () => ({ status: 0, output: "OK" }),
     });
     expect(code).toBe(1);
     expect(a.out.join("\n")).toContain("agy process 9260");
     expect(a.out.join("\n")).toContain("Keychain");
+  });
+
+  test("--check with no worker sign-in file never starts agy (no hidden sign-in) and says signed out", async () => {
+    const a = capture();
+    const code = await runSigninCommand(["antigravity", "--check", "--json"], {
+      ...a.o,
+      findProgram: found("/opt/agy"),
+      keychainAgy: () => [],
+      signedOutHere: () => true,
+      runCheck: () => {
+        throw new Error("agy must not start while signed out");
+      },
+    });
+    expect(code).toBe(1);
+    expect(JSON.parse(a.out[0] as string)).toMatchObject({
+      signedIn: false,
+    });
   });
 
   test("--check that finds no sign-in exits 1 and names the command to run", async () => {
@@ -183,6 +202,7 @@ describe("fleetctl signin", () => {
       ...a.o,
       findProgram: found("/opt/agy"),
       keychainAgy: () => [],
+      signedOutHere: () => false,
       runCheck: () => ({ status: 1, output: "Authentication required." }),
     });
     expect(code).toBe(1);

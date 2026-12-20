@@ -221,8 +221,10 @@ async function readMachine(fleet, onPartial) {
   await Promise.all([
     // The reports (under a second): the machine's row says so as soon as they are in.
     fleetctlNow(fleet, ["status"], { json: true }, STATUS_MS).then((r) => {
-      if (r?.ok && Array.isArray(r.json)) {
-        D.statuses.set(fleet, r.json);
+      // A whole-fleet answer is `{ spacedocks, livestore }` (P26.SS1.SH1.T3); an older fleetctl answers the list itself.
+      const list = Array.isArray(r?.json) ? r.json : r?.json?.spacedocks;
+      if (r?.ok && Array.isArray(list)) {
+        D.statuses.set(fleet, list);
         D.errors.delete(`status:${fleet}`);
         D.reach.set(fleet, { reach: "in" });
       } else {
