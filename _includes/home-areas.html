@@ -1,32 +1,37 @@
-<!-- Section 3, Story two: the five areas side by side, a card each (spec, Page sections). Placeholder until the
-     home page Task adds each card's words, small demo and manual link. -->
+<!-- Section 3, Story two: the five areas side by side (approved copy, section 3). Five cards, each with its own
+     small demo and its manual link. Each card's line is the area's opening in _data/features.yml, so the cards and
+     the Features tab say the same thing. Each small demo is lines of the same real run the hero replays
+     (assets/demo/run.json), copied exactly; test/home-page.test.ts checks every line against the recording. -->
+{%- assign home_area_more = "coding|/docs/manuals/technical/#9-berths|Berths;devops|/docs/manuals/technical/#sectors|Sectors;bugs|/docs/manuals/faq/#how-do-i-report-a-bug|Reporting a bug;agents|/docs/manuals/how-to/#3-dispatch-a-worker-with-each-ship-class|Agent programs;orchestration|/docs/manuals/instructions/#2-chain-of-command|How the supervisor works" | split: ";" -%}
 <section id="areas" class="home-section" aria-labelledby="areas-title">
-  <h2 id="areas-title" class="hyp-sr">The five areas</h2>
+  <h2 id="areas-title" class="hyp-title-1 home-section-title">Five jobs that usually take five tools</h2>
   <div class="home-areas">
-    <article class="hyp-card hyp-m-card">
-      <p class="hyp-card-eyebrow hyp-small">FleetCommand</p>
-      <h3 class="hyp-card-title hyp-title-3">Coding</h3>
-      <div class="hyp-card-body hyp-body"><p class="home-placeholder">Coming with the home page.</p></div>
+{%- for area in site.data.features.areas %}
+    {%- assign more = "" -%}
+    {%- for m in home_area_more -%}{%- assign mp = m | split: "|" -%}{%- if mp[0] == area.id -%}{%- assign more = mp -%}{%- endif -%}{%- endfor %}
+    <article class="hyp-card hyp-m-card home-area" aria-labelledby="area-{{ area.id }}">
+      <h3 id="area-{{ area.id }}" class="hyp-card-title hyp-title-3">{{ area.title }}</h3>
+      <div class="hyp-card-body hyp-body">
+        <p>{{ area.opening }}</p>
+      </div>
+      <div class="ds-terminal home-snip" data-theme="dark">
+<pre class="home-demo-snip" aria-label="From the real run: {{ area.title }}">
+{%- case area.id -%}
+{%- when "coding" %}<span class="t-bright">$ fleetctl berth diff P1.SS1.SH1.T1</span>
+P1.SS1.SH1.T1: fleet/cmd/P1.SS1.SH1.T1 against main (23b95c5), 2 ahead, 0 behind, 0 uncommitted
+{%- when "devops" %}<span class="t-bright">$ fleetctl ship merge P1.SS1.SH1.T1</span>
+merged P1.SS1.SH1.T1 into main (28156dbc772a92a6d96527c8323c654142429915)
+{%- when "bugs" %}reported B1 in shop: fix Task P1.SS1.SH1.T1 in the Bugs Ship P1.SS1.SH1
+state: closed (closed 2026-12-20T11:37:49.520Z)
+{%- when "agents" %}<span class="t-bright">$ fleetctl dispatch P1.SS1.SH1.T1 --class claude-code --model haiku</span>
+template builder: effort medium (--effort)
+{%- when "orchestration" %}<span class="t-bright">$ fleetctl answer P1.SS1.SH1.T1.D1 --option 1 --words "Count it as 1."</span>
+answered P1.SS1.SH1.T1.D1: Count as 1 (price once)
+{%- endcase -%}
+</pre>
+      </div>
+      <p class="hyp-small home-card-more"><a href="{% include home-doc.html to=more[1] %}">Read more: {{ more[2] }}</a></p>
     </article>
-    <article class="hyp-card hyp-m-card">
-      <p class="hyp-card-eyebrow hyp-small">FleetCommand</p>
-      <h3 class="hyp-card-title hyp-title-3">DevOps</h3>
-      <div class="hyp-card-body hyp-body"><p class="home-placeholder">Coming with the home page.</p></div>
-    </article>
-    <article class="hyp-card hyp-m-card">
-      <p class="hyp-card-eyebrow hyp-small">FleetCommand</p>
-      <h3 class="hyp-card-title hyp-title-3">Bug tracking</h3>
-      <div class="hyp-card-body hyp-body"><p class="home-placeholder">Coming with the home page.</p></div>
-    </article>
-    <article class="hyp-card hyp-m-card">
-      <p class="hyp-card-eyebrow hyp-small">FleetCommand</p>
-      <h3 class="hyp-card-title hyp-title-3">Agents</h3>
-      <div class="hyp-card-body hyp-body"><p class="home-placeholder">Coming with the home page.</p></div>
-    </article>
-    <article class="hyp-card hyp-m-card">
-      <p class="hyp-card-eyebrow hyp-small">FleetCommand</p>
-      <h3 class="hyp-card-title hyp-title-3">Orchestration</h3>
-      <div class="hyp-card-body hyp-body"><p class="home-placeholder">Coming with the home page.</p></div>
-    </article>
+{%- endfor %}
   </div>
 </section>

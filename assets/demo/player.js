@@ -91,8 +91,10 @@
         );
       }
     };
-    fetch(url)
-      .then((r) => r.json())
+    // run.data.js (written by scripts/demo-static.ts from run.json) sets the same session as a script, so the
+    // replay plays from a page opened from disk too, where fetch is refused.
+    const given = window.FleetCommandDemoRun;
+    (given ? Promise.resolve(given) : fetch(url).then((r) => r.json()))
       .then((j) => {
         run = j;
         if (reduced()) return; // the whole session stays on show

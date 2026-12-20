@@ -1,10 +1,33 @@
-<!-- Section 10, Install (D9): the three installers already served from the site, and the Quick Start.
-     Placeholder until the home page Task fills it; the menu's call to action lands here. -->
+<!-- Section 10, Install (approved copy, section 10; D9). The three installers already served from the site's
+     root, each with a Copy button, and the Quick Start. The main menu's Install button lands here. -->
 <section id="install" class="hyp-panel hyp-m-panel home-section" aria-labelledby="install-title">
   <header class="hyp-titlebar hyp-m-titlebar">
-    <h2 id="install-title" class="hyp-titlebar-title hyp-title-3">Install</h2>
+    <h2 id="install-title" class="hyp-titlebar-title hyp-title-3">Install in one line</h2>
   </header>
   <div class="hyp-panel-body">
-    <p class="hyp-body home-placeholder">Coming with the home page: the one-line installers for macOS, Linux and Windows.</p>
+    <p class="hyp-body-lg home-intro">Open a terminal as the user who will run your agents, and run the line for your system.</p>
+    <div class="home-installers">
+      <div class="home-installer">
+        <h3 class="hyp-label home-install-title" id="install-sh-title">Mac and Linux</h3>
+        {% include home-copy-line.html id="install-sh" cmd=home_install_sh label="Copy the Mac and Linux install line" %}
+      </div>
+      <div class="home-installer">
+        <h3 class="hyp-label home-install-title" id="install-ps1-title">Windows, in PowerShell</h3>
+        {% include home-copy-line.html id="install-ps1" cmd=home_install_ps1 label="Copy the Windows PowerShell install line" %}
+      </div>
+      <div class="home-installer">
+        <h3 class="hyp-label home-install-title" id="install-cmd-title">Windows, in Command Prompt <span class="hyp-small home-flavour">(if security software blocks the PowerShell line)</span></h3>
+        {% include home-copy-line.html id="install-cmd" cmd=home_install_cmd label="Copy the Windows Command Prompt install line" %}
+      </div>
+    </div>
+    <p class="hyp-body">It installs FleetCommand, FleetView and the agent programs, skips anything already there, and checks the download against the release's checksums. It never signs in for you and never stores a key: it ends with a list of what is left to sign in to. Running it again is how you update or repair a machine.</p>
+    <ul class="home-links hyp-body" aria-label="Next">
+      <li><a href="{% include home-doc.html to="/docs/manuals/quick-start/" %}">Next: Read the Quick Start</a></li>
+      <li><a href="https://github.com/{{ site.repository }}">See it on GitHub</a></li>
+      <li><a href="#story-bug">Watch a run</a></li>
+    </ul>
+    <ul class="home-more hyp-small" aria-label="Read more about installing">
+      <li><a href="{% include home-doc.html to="/docs/manuals/installation/#install-in-one-line" %}">Read more: Install in one line</a></li>
+    </ul>
   </div>
 </section>

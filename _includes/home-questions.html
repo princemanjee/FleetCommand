@@ -1,9 +1,34 @@
-<!-- Section 11, Questions: five or six short answers. Placeholder until the home page Task fills it. -->
+<!-- Section 11, Questions (approved copy, section 11): six short answers, each with its manual link. -->
 <section id="questions" class="hyp-panel hyp-m-panel home-section" aria-labelledby="questions-title">
   <header class="hyp-titlebar hyp-m-titlebar">
     <h2 id="questions-title" class="hyp-titlebar-title hyp-title-3">Questions</h2>
   </header>
   <div class="hyp-panel-body">
-    <p class="hyp-body home-placeholder">Coming with the home page: short answers to the usual questions.</p>
+    <dl class="home-faq">
+      <div class="hyp-card hyp-m-card">
+        <dt class="hyp-title-3">Is it free?</dt>
+        <dd class="hyp-body">Yes. FleetCommand is under the MIT licence. <a class="hyp-small" href="https://github.com/{{ site.repository }}/blob/main/LICENSE">Read the licence</a></dd>
+      </div>
+      <div class="hyp-card hyp-m-card">
+        <dt class="hyp-title-3">What does it run on?</dt>
+        <dd class="hyp-body">macOS, Windows and Linux. Your machines work together: run a command, start an agent or check the tests on another one from where you sit. <a class="hyp-small" href="{% include home-doc.html to="/docs/manuals/quick-start/#what-you-need" %}">Read more: What you need</a></dd>
+      </div>
+      <div class="hyp-card hyp-m-card">
+        <dt class="hyp-title-3">Does it need a cloud service?</dt>
+        <dd class="hyp-body">Not one of ours. FleetCommand, its checks and its builds run on your own machines. The agent programs use your own accounts with their makers, and local models need no account at all. <a class="hyp-small" href="{% include home-doc.html to="/docs/manuals/faq/#is-anything-built-or-tested-on-github" %}">Read more: Is anything built or tested on GitHub?</a></dd>
+      </div>
+      <div class="hyp-card hyp-m-card">
+        <dt class="hyp-title-3">Which models can I use?</dt>
+        <dd class="hyp-body">The models your agent programs offer, chosen per task, and local models through OpenCode. <a class="hyp-small" href="{% include home-doc.html to="/docs/manuals/how-to/#3-dispatch-a-worker-with-each-ship-class" %}">Read more: Dispatch a worker with each Ship Class</a></dd>
+      </div>
+      <div class="hyp-card hyp-m-card">
+        <dt class="hyp-title-3">Will an agent change my main branch?</dt>
+        <dd class="hyp-body">No. Each agent works in its own copy on its own branch, and work reaches main only through the merge guard. <a class="hyp-small" href="{% include home-doc.html to="/docs/manuals/faq/#does-an-agent-ever-touch-my-main-checkout" %}">Read more: Does an agent ever touch my main checkout?</a></dd>
+      </div>
+      <div class="hyp-card hyp-m-card">
+        <dt class="hyp-title-3">Can an agent accept its own work?</dt>
+        <dd class="hyp-body">No. Only you or the supervisor can accept a task, and the accept command is refused from inside an agent's copy. <a class="hyp-small" href="{% include home-doc.html to="/docs/manuals/faq/#can-an-agent-accept-its-own-work" %}">Read more: Can an agent accept its own work?</a></dd>
+      </div>
+    </dl>
   </div>
 </section>
