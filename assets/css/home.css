@@ -237,6 +237,34 @@ body.hyp-env.home {
   margin: var(--space-6) 0 var(--space-3);
   color: var(--text);
 }
+/* The ranks diagram (P10.SS1.SH1.T215): shown whole; on a narrow screen it keeps a readable width and scrolls. */
+.home-ranks-figure {
+  margin: 0;
+  min-width: 0;
+}
+.home-ranks-scroll {
+  overflow-x: auto;
+  border-radius: var(--radius-card);
+  background: var(--surface-2);
+}
+.home-ranks-scroll img {
+  display: block;
+  width: 100%;
+  min-width: 720px;
+  height: auto;
+}
+.home-ranks-caption {
+  margin-top: var(--space-2);
+  color: var(--text-2);
+}
+/* The ranks infographic is tall (4:5), so it stands centred at a readable width under the diagram. */
+.home-ranks-art {
+  margin: var(--space-5) auto 0;
+  max-width: 560px;
+}
+.home-ranks-art .home-art {
+  border-radius: var(--radius-card);
+}
 .home-note {
   color: var(--text);
   margin: var(--space-3) 0 0;
