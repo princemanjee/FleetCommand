@@ -318,6 +318,7 @@ export function plainError(e, { host, user, pass } = {}) {
   else if (e?.noPassword) s = `This machine has no live store password; run fleetctl livestore join.`;
   else if (e instanceof StaleError) s = `The live store${where} stopped answering; connecting again.`;
   else if (e?.unreachable) s = `The live store${where} cannot be reached; trying again.`;
+  else if (/closed|reset|eof|broken pipe/i.test(String(e?.message ?? e))) s = `The live store${where} closed the connection; connecting again.`;
   else s = `The live connection${where} broke (${String(e?.message ?? e).split(/\r?\n/)[0]}); connecting again.`;
   return pass ? s.split(pass).join("***") : s;
 }
