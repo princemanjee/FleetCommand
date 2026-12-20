@@ -22,6 +22,17 @@ body {
   min-height: 100%;
 }
 
+/* Hyperreal paints its room (a lit wall, a horizon, a floor) fixed to the window. On a long page that keeps the
+   wall's light top band under whatever scrolls past it, and white text there falls below AA in Hybrid (measured
+   2.7:1). Here the room is painted once, one window tall, at the top of the page and scrolls with it; below it the
+   floor colour continues. The light band then only ever sits behind the main menu, which has its own surface. */
+body.hyp-env.home {
+  background-attachment: scroll;
+  background-repeat: no-repeat;
+  background-size: 100% max(100vh, 760px);
+  background-color: var(--env-4);
+}
+
 .home-wrap {
   max-width: 1240px;
   margin: 0 auto;
