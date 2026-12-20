@@ -65,7 +65,7 @@ interface Machine {
 const MACHINES: Record<Name, Machine> = {
   mac: {
     os: "posix",
-    reach: "macstudio@MacStudios-Mac-Studio.local",
+    reach: "macstudio@10.0.0.214",
     tmp: "/tmp",
   },
   pc: {
