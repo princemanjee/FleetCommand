@@ -231,19 +231,12 @@ export class LiveValues {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Saving: whole file, by rename, at most every 5 s.
+// Saving at most every 5 s. The file itself is written whole by rename: livestart.js writes a new file and
+// `fleetctl screen live-save` (src/screen-helpers.ts) renames it over live/last.json.
 
-/** The command that moves `from` over `to` in one step on this platform. */
-export function renameCommand(platform, from, to) {
-  if (platform === "win32") return ["cmd.exe", ["/d", "/c", "move", "/y", String(from).replace(/\//g, "\\"), String(to).replace(/\//g, "\\")]];
-  return ["mv", ["-f", String(from), String(to)]];
-}
-
-/** Write `text` to a new file beside `path`, then rename it over `path`, so a reader sees the old file or the new one. */
-export async function writeWhole(path, text, { writeNew, rename, remove, now = Date.now }) {
-  const tmp = `${path}.${now()}-${Math.random().toString(36).slice(2, 8)}.tmp`;
-  await writeNew(tmp, text);
-  try { await rename(tmp, path); } catch (e) { try { await remove?.(tmp); } catch {} throw e; }
+/** The name of one save's new file in the fleet home, before `fleetctl screen live-save` renames it. */
+export function liveTmpName(now = Date.now()) {
+  return `live-last.${Math.floor(now).toString(36)}-${Math.random().toString(36).slice(2, 8)}.tmp`;
 }
 
 /**
@@ -550,11 +543,12 @@ export function createLiveClient(o) {
         await session();
       } catch (e) {
         if (stopped) break;
+        const said = plainError(e, { host, user, pass });
         if (e instanceof AuthError) pass = null; // a join made since may have changed it: read it again next time
         const wait = backoffMs(attempt);
         // A session that was live starts the back-off again at 1 s.
         attempt = state.phase === "live" ? 1 : attempt + 1;
-        setState({ phase: "down", error: plainError(e, { host, user, pass }), attempt, nextTryAt: now() + (state.phase === "live" ? BACKOFF_FIRST_MS : wait) });
+        setState({ phase: "down", error: said, attempt, nextTryAt: now() + (state.phase === "live" ? BACKOFF_FIRST_MS : wait) });
         await sleep(state.nextTryAt - now());
         continue;
       }

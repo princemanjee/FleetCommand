@@ -7,15 +7,14 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
 import {
   closeSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   openSync,
   writeSync,
   readFileSync,
   readdirSync,
-  renameSync,
   rmSync,
-  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
@@ -23,6 +22,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 // @ts-expect-error plain JS module of the FleetView mod
 import * as live from "../mods/fleet-view/livestore.js";
+import { liveSave } from "../src/screen-helpers.ts";
 
 const {
   BACKOFF_MAX_MS,
@@ -30,15 +30,14 @@ const {
   createLiveClient,
   createSaver,
   LiveValues,
+  liveTmpName,
   NatsParser,
   parseJoin,
   pendingOf,
   plainError,
-  renameCommand,
   startLive,
   utf8Decode,
   utf8Encode,
-  writeWhole,
 } = live;
 
 const dirs: string[] = [];
@@ -276,43 +275,49 @@ describe("live/last.json", () => {
     await sleep(200);
     const big = "x".repeat(200_000);
     // Written in pieces, as a slow writer would: written in place like this, the reader sees half files (608 of
-    // 14319 reads on the Mac, 20 Dec); through writeWhole it must see none.
+    // 14319 reads on the Mac, 20 Dec). The window's way, a new file then `fleetctl screen live-save` (liveSave),
+    // must show it none.
     const inPieces = (p: string, text: string) => {
       const fd = openSync(p, "w");
       for (let i = 0; i < text.length; i += 50_000)
         writeSync(fd, text.slice(i, i + 50_000));
       closeSync(fd);
     };
-    for (let n = 0; n < 1000; n++)
-      await writeWhole(path, JSON.stringify({ n, big }), {
-        writeNew: async (p: string, text: string) => inPieces(p, text),
-        rename: async (a: string, b: string) => renameSync(a, b),
-        remove: async (p: string) => unlinkSync(p),
-      });
+    for (let n = 0; n < 1000; n++) {
+      const t = join(home, liveTmpName());
+      inPieces(t, JSON.stringify({ n, big }));
+      liveSave(t, home);
+    }
     await new Promise((r) => reader.on("close", r));
     const r = JSON.parse(out);
     expect(r.bad).toBe(0);
     expect(r.reads).toBeGreaterThan(100);
     expect(r.last).toBe(999);
-    expect(readdirSync(join(home, "live"))).toEqual(["last.json"]); // no temp file left
+    expect(readdirSync(join(home, "live"))).toEqual(["last.json"]);
+    expect(readdirSync(home).filter((f) => f.endsWith(".tmp"))).toEqual([]); // no new file left
   }, 60_000);
 
-  test.skipIf(process.platform === "win32")(
-    "the window's rename command (mv) moves the new file over the old in one step",
-    () => {
-      const home = tmp("ls-mv-");
-      const path = join(home, "last.json");
-      writeFileSync(path, "old");
-      writeFileSync(`${path}.1.tmp`, "new");
-      const [cmd, args] = renameCommand("darwin", `${path}.1.tmp`, path);
-      expect(spawnSync(cmd, args).status).toBe(0);
-      expect(readFileSync(path, "utf8")).toBe("new");
-      expect(renameCommand("win32", "C:/a/b.tmp", "C:/a/b")).toEqual([
-        "cmd.exe",
-        ["/d", "/c", "move", "/y", "C:\\a\\b.tmp", "C:\\a\\b"],
-      ]);
-    },
-  );
+  test("fleetctl screen live-save takes only the window's own new file in the fleet home", () => {
+    const home = tmp("ls-save-");
+    // a first save makes the folder
+    writeFileSync(join(home, "live-last.a1.tmp"), "one");
+    liveSave(join(home, "live-last.a1.tmp"), home);
+    expect(readFileSync(join(home, "live", "last.json"), "utf8")).toBe("one");
+    // anything else is refused and left alone
+    writeFileSync(join(home, "settings.json"), "{}");
+    expect(() => liveSave(join(home, "settings.json"), home)).toThrow();
+    mkdirSync(join(home, "x"));
+    writeFileSync(join(home, "x", "live-last.b2.tmp"), "two");
+    expect(() => liveSave(join(home, "x", "live-last.b2.tmp"), home)).toThrow();
+    expect(readFileSync(join(home, "live", "last.json"), "utf8")).toBe("one");
+    // a leftover of a save that never finished goes once it is a minute old
+    writeFileSync(join(home, "live-last.old.tmp"), "old");
+    writeFileSync(join(home, "live-last.c3.tmp"), "three");
+    liveSave(join(home, "live-last.c3.tmp"), home, Date.now() + 120_000);
+    expect(existsSync(join(home, "live-last.old.tmp"))).toBe(false);
+    expect(readFileSync(join(home, "live", "last.json"), "utf8")).toBe("three");
+    expect(liveTmpName()).toMatch(/^live-last\.[a-z0-9]+-[a-z0-9]+\.tmp$/);
+  });
 
   test("saved at most every 5 s, and the last change is always saved", async () => {
     let t = 0;
@@ -469,11 +474,11 @@ describe.skipIf(!useDocker)("against a temporary nats-server", () => {
         values,
         sleep,
         onState: (s: { phase: string; error: string | null }) => states.push(s),
-        saveFile: (text: string) =>
-          writeWhole(lastPath, text, {
-            writeNew: async (p: string, t: string) => writeFileSync(p, t),
-            rename: async (a: string, b: string) => renameSync(a, b),
-          }),
+        saveFile: async (text: string) => {
+          const t = join(fileHome, liveTmpName());
+          writeFileSync(t, text);
+          liveSave(t, fileHome);
+        },
         saveEvery: 200,
         missingMs: 300,
         pingMs: 1000,
