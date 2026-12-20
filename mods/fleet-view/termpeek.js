@@ -66,7 +66,7 @@ export function pathTone(path) {
   if (path === PATH_READ) return BAD;
   return null;
 }
-function pathChip(t, path, exited) {
+export function pathChip(t, path, exited) {
   const tone = exited ? t.dim : (pathTone(path) ?? t.dim);
   const words = exited ? "finished" : pathText(path);
   return h_flex().id("fv-tp-path").flex_none().gap(6).items_center().px(8).h(22).rounded(T.r.ctrl)
