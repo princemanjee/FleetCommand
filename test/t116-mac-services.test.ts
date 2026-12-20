@@ -21,6 +21,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import "./herdr-mod-mock.ts";
 import { commission } from "../src/commission.ts";
+import { defaultFleetSettings, writeFleetSettings } from "../src/fleet-home.ts";
 import {
   type Answer,
   agentPlist,
@@ -38,7 +39,15 @@ import { inbox } from "../src/mailbox.ts";
 import { postToOwner, runServicesCommand } from "../src/services-cli.ts";
 import { servicesPass } from "../src/watcher.ts";
 
-const tmp = () => mkdtempSync(join(tmpdir(), "t116-"));
+/** A fleet home whose machine is the Mac (this list is the Mac's), on any system the tests run on. */
+const tmp = () => {
+  const home = mkdtempSync(join(tmpdir(), "t116-"));
+  writeFleetSettings(home, {
+    ...defaultFleetSettings("darwin"),
+    sector: "macos",
+  });
+  return home;
+};
 /** A runner answering by the program's first words; records every call. */
 function fake(answers: Record<string, { code?: number; stdout?: string }>) {
   const calls: string[][] = [];

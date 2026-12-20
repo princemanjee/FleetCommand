@@ -13,6 +13,10 @@
 //   claude-code = 15
 //   antigravity = 5
 //
+//   [director.model_caps]                     # agents at once per model, all machines together
+//   "claude-code.opus" = 5                    # "<class>.<model>"; never above that class's cap
+//   "antigravity.carbon" = 1
+//
 //   [[director.machines]]                     # the spawn order: first listed, first filled
 //   name = "mac"
 //   min_cloud = 5                             # filled to these before later machines get work
@@ -24,7 +28,11 @@
 //   core = "rog"                              # its name in herdr-core (`rog/t7`); default: name
 //   max_cloud = 3
 //   max_local = 1
+//   local_allowed = false                     # no local agent here (default true)
 //   degraded = "fan fault"                    # marked by hand: it gets nothing new
+//
+//   primary = "pc"                            # a [director] key: the owner's main computer; its
+//                                             # agents go to the ROG (to the PC when the ROG is primary)
 //
 // Standard library only.
 import type { TomlTable } from "./toml.ts";
@@ -44,6 +52,8 @@ export interface DirectorMachineDef {
   min_free_gb?: number;
   /** Marked degraded by hand, with why: it gets nothing new. */
   degraded?: string;
+  /** False: no local agent runs here (the ROG's local agent only if authorized). Default true. */
+  local_allowed: boolean;
 }
 
 export interface DirectorDef {
@@ -53,6 +63,10 @@ export interface DirectorDef {
   classes: string[];
   /** Agents at once per class, all machines together. A class with no cap is never started. */
   caps: Record<string, number>;
+  /** Agents at once per model, all machines together, keyed "<class>.<model>"; never above the class cap. */
+  model_caps: Record<string, number>;
+  /** The owner's main computer: it gets nothing new; its agents go to the ROG (to the PC when it is the ROG). */
+  primary?: string;
   /** The route used when every cloud route is signed out or full: a class run on a local model. */
   fallback?: { class: string; model: string };
   /** Minutes between real login checks of each machine; default 15. */
@@ -64,6 +78,8 @@ export const DIRECTOR_KEYS = [
   "start",
   "classes",
   "caps",
+  "model_caps",
+  "primary",
   "fallback",
   "fallback_model",
   "login_check_minutes",
@@ -78,6 +94,7 @@ const MACHINE_KEYS = [
   "max_local",
   "min_free_gb",
   "degraded",
+  "local_allowed",
 ];
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
@@ -139,6 +156,45 @@ export function parseDirector(
     if (isTable(t.caps) && caps[c] === undefined && !(c in t.caps))
       bad(`caps.${c}`, `a cap for ${c}, which classes lists`);
 
+  const modelCaps: Record<string, number> = {};
+  if (t.model_caps !== undefined) {
+    if (!isTable(t.model_caps)) bad("model_caps", "a table", t.model_caps);
+    else
+      for (const [k, v] of Object.entries(t.model_caps)) {
+        const dot = k.indexOf(".");
+        const cls = dot > 0 ? k.slice(0, dot) : "";
+        const model = dot > 0 ? k.slice(dot + 1) : "";
+        if (!classNames.includes(cls) || model === "") {
+          bad(
+            `model_caps."${k}"`,
+            `a key "<class>.<model>" with a Ship Class (${classNames.join(", ")})`,
+          );
+          continue;
+        }
+        if (!count(v)) {
+          bad(`model_caps."${k}"`, "a whole number, 0 or more", v);
+          continue;
+        }
+        const classCap = caps[cls];
+        if (classCap !== undefined && v > classCap) {
+          bad(
+            `model_caps."${k}"`,
+            `at most the ${cls} cap in director.caps (${classCap})`,
+            v,
+          );
+          continue;
+        }
+        modelCaps[k] = v;
+      }
+  }
+
+  let primary: string | undefined;
+  if (t.primary !== undefined) {
+    if (typeof t.primary !== "string" || !NAME_RE.test(t.primary))
+      bad("primary", "the name of a machine in director.machines", t.primary);
+    else primary = t.primary;
+  }
+
   let fallback: DirectorDef["fallback"];
   if (t.fallback !== undefined || t.fallback_model !== undefined) {
     if (!isClass(t.fallback))
@@ -191,7 +247,17 @@ export function parseDirector(
         bad(`${at}.name`, "a machine listed once", name);
         return;
       }
-      const def: DirectorMachineDef = { name, min_cloud: 0, min_local: 0 };
+      const def: DirectorMachineDef = {
+        name,
+        min_cloud: 0,
+        min_local: 0,
+        local_allowed: true,
+      };
+      if (m.local_allowed !== undefined) {
+        if (typeof m.local_allowed !== "boolean")
+          bad(`${at}.local_allowed`, "true or false", m.local_allowed);
+        else def.local_allowed = m.local_allowed;
+      }
       if (m.core !== undefined) {
         if (typeof m.core !== "string" || !NAME_RE.test(m.core))
           bad(`${at}.core`, "the machine's name in herdr-core", m.core);
@@ -233,11 +299,20 @@ export function parseDirector(
       machines.push(def);
     });
 
+  if (
+    primary !== undefined &&
+    t.machines !== undefined &&
+    !machines.some((x) => x.name.toLowerCase() === primary?.toLowerCase())
+  )
+    bad("primary", "the name of a machine in director.machines", primary);
+
   if (problems.length > before) return undefined;
   return {
     start,
     classes,
     caps,
+    model_caps: modelCaps,
+    ...(primary === undefined ? {} : { primary }),
     ...(fallback === undefined ? {} : { fallback }),
     login_check_minutes: loginMinutes,
     machines,

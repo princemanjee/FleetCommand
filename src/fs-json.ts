@@ -88,25 +88,28 @@ export function fsTree(task: string, root: string, rel: string): FsTree {
     );
   const entries: FsEntry[] = [];
   let truncated = false;
-  const walk = (dir: string, depth: number): void => {
-    if (truncated) return;
+  // Folders are read level by level, so the cap cuts the deepest levels first and every top-level folder is
+  // listed even when a huge one (node_modules) fills the rest; the result is then put in folder-by-folder order.
+  const queue: { dir: string; depth: number }[] = [{ dir: start, depth: 0 }];
+  for (let at = 0; at < queue.length && !truncated; at++) {
+    const { dir, depth } = queue[at] as { dir: string; depth: number };
     if (depth > FS_TREE_MAX_DEPTH) {
       truncated = true;
-      return;
+      break;
     }
     let names: string[];
     try {
       names = readdirSorted(dir);
     } catch {
       truncated = true;
-      return;
+      break;
     }
     for (const name of names) {
       // A berth's `.git` is a pointer file, not code; a tree view never lists it.
       if (name === ".git") continue;
       if (entries.length >= FS_TREE_LIMIT) {
         truncated = true;
-        return;
+        break;
       }
       const full = join(dir, name);
       const kind = kindOf(full);
@@ -118,7 +121,7 @@ export function fsTree(task: string, root: string, rel: string): FsTree {
       }
       if (kind === "dir") {
         entries.push({ path: relPath, name, type: "dir" });
-        walk(full, depth + 1);
+        queue.push({ dir: full, depth: depth + 1 });
         continue;
       }
       let size: number | undefined;
@@ -134,24 +137,33 @@ export function fsTree(task: string, root: string, rel: string): FsTree {
         ...(size === undefined ? {} : { size }),
       });
     }
-  };
-  walk(start, 0);
+  }
+  entries.sort((a, b) => {
+    const pa = a.path.split("/");
+    const pb = b.path.split("/");
+    for (let i = 0; i < Math.min(pa.length, pb.length); i++) {
+      const c = compareNames(pa[i] as string, pb[i] as string);
+      if (c !== 0) return c;
+    }
+    return pa.length - pb.length;
+  });
   return { task, root, path: rel, entries, truncated };
 }
 
+function compareNames(a: string, b: string): number {
+  return a.toLowerCase() === b.toLowerCase()
+    ? a < b
+      ? -1
+      : a > b
+        ? 1
+        : 0
+    : a.toLowerCase() < b.toLowerCase()
+      ? -1
+      : 1;
+}
+
 function readdirSorted(dir: string): string[] {
-  const list = readdirSync(dir);
-  return [...list].sort((a, b) => {
-    return a.toLowerCase() === b.toLowerCase()
-      ? a < b
-        ? -1
-        : a > b
-          ? 1
-          : 0
-      : a.toLowerCase() < b.toLowerCase()
-        ? -1
-        : 1;
-  });
+  return [...readdirSync(dir)].sort(compareNames);
 }
 
 /** Read a file in a berth, up to FS_READ_LIMIT bytes; binary files return no content. */

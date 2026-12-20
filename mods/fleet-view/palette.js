@@ -163,6 +163,17 @@ export function runCommand(c) {
     });
     return;
   }
+  // "changes:<spacedock>|<task id>|<op>|<arg>" drives a Task's Changes tab (open, files, diff, pick, load, dir, file), so a
+  // check can show the real window (task P22.SS1.SH1.T2).
+  const ch = /^changes[:=]([^|]+)\|([^|]+)\|([a-z]+)(?:\|(.*))?$/.exec(String(c));
+  if (ch) {
+    const slug = cachedSpacedock(ch[1].trim())?.slug ?? ch[1].trim();
+    selectProject(slug, "tasks");
+    import("./taskpanel.js").then((tpm) => { tpm.openTaskPanel(slug, ch[2].trim(), "changes"); return import("./review.js"); })
+      .then((m) => m.devChanges(slug, ch[2].trim(), ch[3], ch[4] ?? "")).catch(() => {});
+    showCenter("mp-view");
+    return;
+  }
   // "peek:<address>" opens the look-only terminal peek for that address, as clicking a remote agent does (task P10.SS1.SH1.T72).
   const pk = /^peek[:=](.+)$/.exec(String(c));
   if (pk) {

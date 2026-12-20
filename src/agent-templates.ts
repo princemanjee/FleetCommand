@@ -3,14 +3,24 @@
 // embedded in fleetctl (src/agent-templates-embedded.ts, made by scripts/embed-agent-templates.ts
 // from agents/templates/*.toml); a repo adds or overrides templates in <repo>/.fleet/agents/<slug>.toml.
 // Standard library plus ./toml.ts; paths go through ./paths.ts.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+  mkdirSync,
+} from "node:fs";
+import { homedir, hostname } from "node:os";
+import { dirname } from "node:path";
 import { applyKits, type LoadedKit, loadKits } from "./agent-kits.ts";
 import { EMBEDDED_AGENT_TEMPLATES } from "./agent-templates-embedded.ts";
 import { flagString, parseArgs } from "./args.ts";
+import { fleetCommandRepo, repoName } from "./fleet-home.ts";
 import { joinPath, type Platform } from "./paths.ts";
+import { emptyPlan } from "./plan-command.ts";
+import { addItem } from "./plan-store.ts";
 import { resolveTemplateSkills, type SkillsLibraryOptions } from "./skills.ts";
-import { parseToml, type TomlTable } from "./toml.ts";
+import { parseToml, stringifyToml, type TomlTable } from "./toml.ts";
 
 export const TEMPLATE_RANKS = [
   "first-mate",
@@ -69,6 +79,20 @@ export const WRITE_TOOLS: readonly string[] = [
 export const TEMPLATE_MACHINES: readonly string[] = ["pc", "mac", "rog"];
 
 export const REPO_TEMPLATES_DIR = ".fleet/agents";
+
+/** Where a saved template goes: `<repo>/.fleet/agents/<slug>.toml`. */
+export function savedTemplatePath(
+  repoRoot: string,
+  slug: string,
+  o: { platform?: Platform; home?: string } = {},
+): string {
+  return joinPath(
+    { platform: o.platform ?? (process.platform as Platform), home: o.home },
+    repoRoot,
+    ...REPO_TEMPLATES_DIR.split("/"),
+    `${slug}.toml`,
+  );
+}
 
 export class TemplateError extends Error {}
 
@@ -196,7 +220,7 @@ function strList(v: unknown): string[] | undefined {
 }
 
 /** Whether a tool-list entry is a write tool: `Edit`, or `Bash` with no pattern. A pattern like `Bash(bun test:*)` is not. */
-function writeToolOf(entry: string): string | undefined {
+export function writeToolOf(entry: string): string | undefined {
   const name = entry.split("(")[0]?.trim() ?? entry;
   if (!WRITE_TOOLS.includes(name)) return undefined;
   if (name === "Bash" && entry.includes("(")) return undefined;
@@ -442,13 +466,111 @@ export interface TemplateCommandOptions extends SkillsLibraryOptions {
   cwd?: string;
   /** Replaces the embedded library (tests). */
   builtin?: readonly LoadedTemplate[];
+  /**
+   * The connected machines whose skills are checked, each with the skills library it has. Default: this
+   * machine only (there is no remote skill lookup yet); a caller that can reach others passes them.
+   */
+  machines?: readonly TemplateMachine[];
 }
 
-export const TEMPLATE_USAGE = `Usage: fleetctl agent template list [--root <repo>]
-       fleetctl agent template show <slug> [--root <repo>]
+/** One connected machine and the skills library options that find its skills. */
+export interface TemplateMachine {
+  name: string;
+  skills?: SkillsLibraryOptions;
+}
+
+/** Where a template came from: the built-in library, the project's copy of one, or the project's own. */
+export type TemplateSource = "built-in" | "project-override" | "project";
+
+export function templateSource(t: LoadedTemplate): TemplateSource {
+  if (t.source === "built-in") return "built-in";
+  return t.overrides ? "project-override" : "project";
+}
+
+export interface TemplateProblemJson {
+  kind: "file" | "field" | "missing-skill";
+  message: string;
+  /** The skill, for a missing-skill problem. */
+  skill?: string;
+  /** The machine that lacks it, for a missing-skill problem. */
+  machine?: string;
+}
+
+export interface TemplateJson {
+  slug: string;
+  title: string;
+  source: TemplateSource;
+  path: string;
+  /** Every field the file sets (null when the file is not valid TOML). */
+  fields: TomlTable | null;
+  check: { ok: boolean; problems: TemplateProblemJson[] };
+  /** For each skill the template names: found or not on each machine. */
+  skills: { name: string; machines: { machine: string; found: boolean }[] }[];
+  /** What the template sends on each turn: counts of its skills, tools and MCP servers. */
+  load: { skills: number; tools: number; mcp_servers: number };
+}
+
+/** The JSON view of one template (`agent template list|show --json`). */
+export function templateJson(
+  t: LoadedTemplate,
+  machines: readonly TemplateMachine[],
+): TemplateJson {
+  const g = t.table;
+  const problems: TemplateProblemJson[] = [];
+  if (g === undefined)
+    problems.push({
+      kind: "file",
+      message: `not valid TOML: ${t.parseError ?? "unreadable"}`,
+    });
+  else
+    for (const message of validateTemplateTable(g, t.slug))
+      problems.push({ kind: "field", message });
+  const names = g === undefined ? [] : templateSkills(g);
+  const seen = new Map<string, { machine: string; found: boolean }[]>(
+    names.map((n) => [n, []]),
+  );
+  for (const m of machines) {
+    const { missing } =
+      names.length === 0
+        ? { missing: [] }
+        : resolveTemplateSkills(
+            names.map((name) => ({ name, sources: [`template ${t.slug}`] })),
+            m.skills ?? {},
+          );
+    const gone = new Map(missing.map((x) => [x.name, x.reason]));
+    for (const name of names) {
+      const reason = gone.get(name);
+      seen.get(name)?.push({ machine: m.name, found: reason === undefined });
+      if (reason !== undefined)
+        problems.push({
+          kind: "missing-skill",
+          message: `${reason} on machine ${m.name}`,
+          skill: name,
+          machine: m.name,
+        });
+    }
+  }
+  const tools = isTable(g?.tools) ? g.tools : undefined;
+  return {
+    slug: t.slug,
+    title: typeof g?.title === "string" ? g.title : t.slug,
+    source: templateSource(t),
+    path: t.path,
+    fields: g ?? null,
+    check: { ok: problems.length === 0, problems },
+    skills: names.map((name) => ({ name, machines: seen.get(name) ?? [] })),
+    load: {
+      skills: names.length,
+      tools: strList(tools?.allow)?.length ?? 0,
+      mcp_servers: strList(tools?.mcp)?.length ?? 0,
+    },
+  };
+}
+
+export const TEMPLATE_USAGE = `Usage: fleetctl agent template list [--root <repo>] [--json]
+       fleetctl agent template show <slug> [--root <repo>] [--json]
        fleetctl agent template check [slug] [--root <repo>] [--skills-dir <dir>]
-       fleetctl agent template from-stories <file> [--root <repo>] [--slug <slug>] [--title <text>] [--save] [--force] [--json]
-       (a template may list kits = [...]; see fleetctl agent kit list)`;
+       fleetctl agent template set <slug> [--model <model>] [--class <class>] [--effort <effort>] [--skills <skills>] [--tools <tools>] [--mcp <mcp>] [--machines <machines>] [--done <steps>] [--role <role>] [--scope <project|fleet>] [--why <reason>] [--read-only] [--dry-run]`;
 
 function column(rows: string[][]): string[] {
   const widths = (rows[0] ?? []).map((_, i) =>
@@ -474,12 +596,50 @@ function summary(t: LoadedTemplate): string[] {
   return [t.slug, s("rank"), s("class"), s("model"), s("effort"), copy];
 }
 
-/** Run `fleetctl agent template list|show|check`; returns the exit code. */
-export function runTemplateCommand(
+/**
+ * The Task description a fleet-scope template change opens with: the whole new template, then the
+ * reason, so the reviewer sees what ships and why without reading the flags.
+ */
+function templateTaskDesc(
+  slug: string,
+  newText: string,
+  reason: string,
+): string {
+  const text = newText.trimEnd();
+  const lines = [
+    `Fleet-wide change to agent template ${slug}.`,
+    ``,
+    `New template:`,
+    text,
+  ];
+  if (reason !== "") lines.push(``, `Why: ${reason}`);
+  return lines.join("\n");
+}
+
+/** Run `fleetctl agent template list|show|check|set`; returns the exit code. */
+export async function runTemplateCommand(
   args: string[],
   o: TemplateCommandOptions,
-): number {
-  const parsed = parseArgs(args, ["root", "skills-dir"], []);
+): Promise<number> {
+  const parsed = parseArgs(
+    args,
+    [
+      "root",
+      "skills-dir",
+      "model",
+      "class",
+      "effort",
+      "skills",
+      "tools",
+      "mcp",
+      "machines",
+      "done",
+      "role",
+      "scope",
+      "why",
+    ],
+    ["json", "read-only", "dry-run"],
+  );
   if (parsed.error !== undefined) {
     o.err(`fleetctl agent template: ${parsed.error}`);
     o.err(TEMPLATE_USAGE);
@@ -487,10 +647,14 @@ export function runTemplateCommand(
   }
   const [verb, slug, ...extra] = parsed.positional;
   if (
-    (verb !== "list" && verb !== "show" && verb !== "check") ||
+    (verb !== "list" &&
+      verb !== "show" &&
+      verb !== "check" &&
+      verb !== "set") ||
     extra.length > 0 ||
     (verb === "list" && slug !== undefined) ||
-    (verb === "show" && slug === undefined)
+    (verb === "show" && slug === undefined) ||
+    (verb === "set" && slug === undefined)
   ) {
     o.err(TEMPLATE_USAGE);
     return 1;
@@ -503,6 +667,46 @@ export function runTemplateCommand(
     platform: o.platform,
     home: o.home,
   });
+  const json = parsed.flags.get("json") === true;
+  if (json && verb === "check") {
+    o.err(TEMPLATE_USAGE);
+    return 1;
+  }
+  const machines: readonly TemplateMachine[] = o.machines ?? [
+    {
+      name: hostname(),
+      skills: {
+        ...(skillsDir === undefined ? {} : { skillsDir }),
+        platform: o.platform,
+        home: o.home,
+        fleetHome: o.fleetHome,
+        env: o.env,
+        ...(o.builtinDir === undefined ? {} : { builtinDir: o.builtinDir }),
+      },
+    },
+  ];
+  if (verb === "list" && json) {
+    const rows = all.map((t) => {
+      const j = templateJson(t, machines);
+      const g = t.table ?? {};
+      const s = (k: string): string | null =>
+        typeof g[k] === "string" ? (g[k] as string) : null;
+      return {
+        slug: j.slug,
+        title: j.title,
+        rank: s("rank"),
+        class: s("class"),
+        model: s("model"),
+        effort: s("effort"),
+        source: j.source,
+        path: j.path,
+        check: { ok: j.check.ok, problems: j.check.problems.length },
+        load: j.load,
+      };
+    });
+    o.out(JSON.stringify({ templates: rows }, null, 2));
+    return 0;
+  }
   if (verb === "list") {
     if (all.length === 0) {
       o.out("no agent templates");
@@ -515,15 +719,27 @@ export function runTemplateCommand(
       o.out(line);
     return 0;
   }
-  const picked = slug === undefined ? all : all.filter((t) => t.slug === slug);
-  if (slug !== undefined && picked.length === 0) {
-    o.err(
-      `fleetctl agent template: no template named ${slug} (known: ${all.map((t) => t.slug).join(", ") || "none"})`,
+  if (verb === "show" && json) {
+    o.out(
+      JSON.stringify(
+        templateJson(
+          all.find((t) => t.slug === slug) as LoadedTemplate,
+          machines,
+        ),
+        null,
+        2,
+      ),
     );
-    return 1;
+    return 0;
   }
   if (verb === "show") {
-    const t = picked[0] as LoadedTemplate;
+    const t = all.find((t) => t.slug === slug);
+    if (!t) {
+      o.err(
+        `fleetctl agent template: no template named ${slug} (known: ${all.map((t) => t.slug).join(", ") || "none"})`,
+      );
+      return 1;
+    }
     o.out(
       `# ${t.slug}: ${t.source === "repo" ? `repo copy${t.overrides ? " (overrides the built-in one)" : ""}` : "built-in"}, ${t.path}`,
     );
@@ -531,21 +747,242 @@ export function runTemplateCommand(
       o.out(line);
     return 0;
   }
-  let bad = 0;
-  for (const t of picked) {
-    const problems = checkTemplate(t, {
-      ...(skillsDir === undefined ? {} : { skillsDir }),
+
+  // Handle check verb - but exclude set from it
+  if (verb === "check") {
+    const picked =
+      slug === undefined ? all : all.filter((t) => t.slug === slug);
+    if (slug !== undefined && picked.length === 0) {
+      o.err(
+        `fleetctl agent template: no template named ${slug} (known: ${all.map((t) => t.slug).join(", ") || "none"})`,
+      );
+      return 1;
+    }
+    let bad = 0;
+    for (const t of picked) {
+      const problems = checkTemplate(t, {
+        ...(skillsDir === undefined ? {} : { skillsDir }),
+        platform: o.platform,
+        home: o.home,
+        fleetHome: o.fleetHome,
+        env: o.env,
+      });
+      for (const x of problems)
+        o.err(
+          `fleetctl agent template check: template ${x.slug} (${x.path}): ${x.message}`,
+        );
+      if (problems.length > 0) bad++;
+      else o.out(`template ok: ${t.slug} (${t.source})`);
+    }
+    return bad > 0 ? 1 : 0;
+  }
+
+  // Handle the set verb
+  if (verb === "set") {
+    const scope = flagString(parsed.flags, "scope");
+    const why = flagString(parsed.flags, "why");
+    const dryRun = parsed.flags.has("dry-run");
+
+    // Validate scope
+    if (scope !== undefined && scope !== "project" && scope !== "fleet") {
+      o.err(
+        `fleetctl agent template set: scope must be 'project' or 'fleet', got '${scope}'`,
+      );
+      return 1;
+    }
+
+    const sl = slug as string;
+
+    // Find the existing template to modify
+    const existingTemplate = all.find((t) => t.slug === sl);
+    if (!existingTemplate) {
+      o.err(`fleetctl agent template set: no template named ${sl}`);
+      return 1;
+    }
+
+    // Create a deep copy of the template table to make changes
+    const table: TomlTable = existingTemplate.table
+      ? JSON.parse(JSON.stringify(existingTemplate.table))
+      : {};
+
+    applyFieldFlags(table, parsed.flags);
+
+    // Validate the updated template
+    const problems = validateTemplateTable(table, sl);
+    if (problems.length > 0) {
+      o.err(`fleetctl agent template set: invalid changes to ${sl}:`);
+      for (const problem of problems) {
+        o.err(`  ${problem}`);
+      }
+      return 1;
+    }
+
+    // Check skills on disk
+    const checkProblems = checkTemplate(
+      { ...existingTemplate, table },
+      {
+        ...(skillsDir === undefined ? {} : { skillsDir }),
+        platform: o.platform,
+        home: o.home,
+        fleetHome: o.fleetHome,
+        env: o.env,
+      },
+    );
+
+    if (checkProblems.length > 0) {
+      o.err(`fleetctl agent template set: template ${sl} has problems:`);
+      for (const problem of checkProblems) {
+        o.err(`  ${problem.message}`);
+      }
+      return 1;
+    }
+
+    const newText = `${stringifyToml(table)}\n`;
+    const reason = why ?? "";
+
+    // If --dry-run, just print what would be done
+    if (dryRun) {
+      o.out(`Template would be updated with the following content:`);
+      o.out(newText);
+      if (scope === "fleet") {
+        o.out(
+          `This would create a FleetCommand Task for the change with reason: ${reason || "(no reason provided)"}`,
+        );
+      }
+      return 0;
+    }
+
+    const saved = await saveTemplate({
+      slug: sl,
+      text: newText,
+      scope: scope ?? "project",
+      reason,
+      repoRoot,
+      o,
+    });
+    if (!saved.ok) {
+      o.err(`fleetctl agent template set: ${saved.error}`);
+      return 1;
+    }
+    o.out(
+      saved.scope === "project"
+        ? `Template ${sl} updated in ${saved.path}`
+        : `Task ${saved.taskId} created in FleetCommand's plan for the ${sl} change`,
+    );
+    return 0;
+  }
+
+  return 0;
+}
+
+function csv(value: string): string[] {
+  return value
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+}
+
+/**
+ * Apply the field flags `template set` and `template new` share onto a template table, in place:
+ * --model, --class, --effort, --role, --title, --skills, --tools, --mcp, --machines, --done and
+ * --read-only. A list flag replaces the list (comma separated); a flag that is absent changes nothing.
+ */
+export function applyFieldFlags(
+  table: TomlTable,
+  flags: ReadonlyMap<string, string | true>,
+): void {
+  const text = (name: string): string | undefined => {
+    const v = flags.get(name);
+    return typeof v === "string" ? v : undefined;
+  };
+  for (const key of ["model", "class", "effort", "role", "title"]) {
+    const v = text(key);
+    if (v !== undefined) table[key] = v;
+  }
+  const skills = text("skills");
+  if (skills !== undefined) table.skills = csv(skills);
+  const machines = text("machines");
+  if (machines !== undefined) table.machines = csv(machines);
+  const tools = text("tools");
+  const mcp = text("mcp");
+  const toolsTable = (): TomlTable => {
+    if (!isTable(table.tools)) table.tools = {};
+    return table.tools as TomlTable;
+  };
+  if (tools !== undefined) toolsTable().allow = csv(tools);
+  if (mcp !== undefined) toolsTable().mcp = csv(mcp);
+  if (flags.get("read-only") === true) toolsTable().read_only = true;
+  const done = text("done");
+  if (done !== undefined) {
+    if (!isTable(table.done)) table.done = {};
+    (table.done as TomlTable).steps = done;
+  }
+}
+
+export type SaveScope = "project" | "fleet";
+
+export type SaveResult =
+  | { ok: true; scope: "project"; path: string }
+  | { ok: true; scope: "fleet"; taskId: string }
+  | { ok: false; error: string };
+
+/**
+ * The one writer for a template that has passed its check (ADR 0013 / D4), used by `template set` and
+ * `template new`. `project` writes <repo>/.fleet/agents/<slug>.toml at once. `fleet` writes no file:
+ * it adds a Task to FleetCommand's plan whose description holds the whole template and the reason.
+ * It prints nothing; the caller says what happened.
+ */
+export async function saveTemplate(a: {
+  slug: string;
+  text: string;
+  scope: SaveScope;
+  reason: string;
+  repoRoot: string;
+  o: Pick<TemplateCommandOptions, "platform" | "home" | "env" | "fleetHome">;
+}): Promise<SaveResult> {
+  const { slug, text, scope, reason, repoRoot, o } = a;
+  if (scope === "project") {
+    const file = savedTemplatePath(repoRoot, slug, {
       platform: o.platform,
       home: o.home,
-      fleetHome: o.fleetHome,
-      env: o.env,
     });
-    for (const x of problems)
-      o.err(
-        `fleetctl agent template check: template ${x.slug} (${x.path}): ${x.message}`,
-      );
-    if (problems.length > 0) bad++;
-    else o.out(`template ok: ${t.slug} (${t.source})`);
+    try {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, text, "utf8");
+    } catch (e) {
+      return { ok: false, error: `failed to write template file: ${e}` };
+    }
+    return { ok: true, scope, path: file };
   }
-  return bad > 0 ? 1 : 0;
+  const fleetHome = o.home ?? homedir();
+  const fleetRepo = fleetCommandRepo(fleetHome, {
+    env: o.env,
+    fleetHome: o.fleetHome,
+  });
+  if (fleetRepo === null)
+    return {
+      ok: false,
+      error:
+        "no FleetCommand repository found; a fleet-scope change needs one (run this inside a FleetCommand checkout, or set FLEET_HOME)",
+    };
+  try {
+    const item = await addItem(
+      fleetRepo,
+      {
+        level: "task",
+        title: `Agent template ${slug}: fleet-wide change`,
+        desc: templateTaskDesc(slug, text, reason),
+        status: "todo",
+      },
+      {
+        platform: o.platform,
+        home: fleetHome,
+        newPlan: emptyPlan(repoName(fleetRepo, o.platform)),
+        adhoc: true,
+      },
+    );
+    return { ok: true, scope, taskId: item.id };
+  } catch (e) {
+    return { ok: false, error: `failed to create FleetCommand Task: ${e}` };
+  }
 }
