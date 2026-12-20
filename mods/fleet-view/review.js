@@ -546,6 +546,37 @@ function trOpenFile(cx, p, x, s, path, size) {
     cx.notify();
   });
 }
+// Owner edit (plan task P22.SS1.SH1.T3, D5): Edit opens the file in a text box, Commit writes it (`fleetctl fs write --owner`)
+// and commits it on the Task branch (`fleetctl git commit --owner`). fleetctl refuses main, public repositories and agents' Berths.
+// fv.edit: { area, msg, busy, err }.
+export function trEdit(p, x, s) {
+  const fv = s.tr?.file;
+  if (!fv || fv.loading || fv.err || fv.binary || fv.truncated || fv.edit) return;
+  const area = TextareaState.new({ value: String(fv.content ?? ""), rows: 12 });
+  try { area.set_auto_grow(8, 24); } catch {}
+  const msg = InputState.new({ value: `Fix ${fv.path}`, placeholder: "Commit message" });
+  fv.edit = { area, msg, busy: false, err: "" };
+}
+export function trCommit(cx, p, x, s) {
+  const fv = s.tr?.file, ed = fv?.edit;
+  if (!ed || ed.busy) return;
+  const text = String(ed.area.value() ?? "");
+  const message = String(ed.msg.value() ?? "").trim() || `Fix ${fv.path}`;
+  if (text === String(fv.content ?? "")) { ed.err = "Nothing changed: edit the file first."; cx.notify(); return; }
+  ed.busy = true; ed.err = "";
+  cx.spawn(async (cx) => {
+    if (demo()) { ed.busy = false; toast("Not committed", "Demo mode: nothing was written.", "success"); cx.notify(); return; }
+    const opts = { p: p.slug, as: "ty", tid: String(x.id), owner: true };
+    const w = await hp(["fs", "write"], { ...opts, path: fv.path }, 60000, text);
+    if (!w.ok) { ed.busy = false; ed.err = w.err || "Could not write the file."; cx.notify(); return; }
+    const c = await hp(["git", "commit"], { ...opts, file: fv.path, message }, 60000);
+    if (!c.ok) { ed.busy = false; ed.err = `Saved in the berth, but not committed: ${c.err || "git commit failed"}`; fv.content = text; cx.notify(); return; }
+    fv.content = text; fv.size = text.length; fv.edit = null;
+    toast("Committed", `${fv.path} on ${x.worktree?.branch ?? "the Task branch"}${c.json?.sha ? ` · ${String(c.json.sha).slice(0, 8)}` : ""}`, "success");
+    wtLoad(cx, p, x);
+    cx.notify();
+  });
+}
 // The rows of the tree that show: a folder's children only while it and every folder above it is open.
 // `entries` come from sortEntries (a folder before the files beside it, its children right after it), so one pass is enough:
 // a row shows when its folder shows and is open. A berth can hold thousands of files, and this runs on every draw.
@@ -610,16 +641,27 @@ function filesView(host, t, p, x, s, changed) {
   const lines = fv && !fv.loading && !fv.err && !fv.binary ? String(fv.content ?? "").replace(/\n$/, "").split("\n") : [];
   const shown = lines.slice(0, fv?.limit ?? STEP);
   const inDiff = fv ? changed.findIndex((f) => f.path === fv.path) : -1;
+  // Edit: a text file read whole, in a berth that is still there and not merged (fleetctl enforces main and public repositories).
+  const w = x.worktree;
+  const canEdit = Boolean(fv && !fv.loading && !fv.err && !fv.binary && !fv.truncated && engineHas("fs", "write") && w && !w.pruned && !w.merged);
   const view = !fv ? div().px(12).py(8).text_size(T.text.xs).text_color(t.dim).child("Pick a file to read it.")
     : v_flex().border_t_1().border_color(t.border)
       .child(h_flex().h(T.h.rowDense).px(12).gap(8).items_center().text_size(T.text.xs).text_color(t.muted)
         .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(fv.path))
         .when(fv.size != null, (el) => el.child(div().flex_none().text_color(t.dim).child(fmtSize(fv.size))))
-        .when(inDiff >= 0, (el) => el.child(button(t, "mp-wt-fv-diff", "Show its diff", (_e, cx) => { s.mode = "diff"; pickFile(s, inDiff, cx, null); cx.notify(); }, { small: true, ghost: true }))))
+        .when(inDiff >= 0 && !fv.edit, (el) => el.child(button(t, "mp-wt-fv-diff", "Show its diff", (_e, cx) => { s.mode = "diff"; pickFile(s, inDiff, cx, null); cx.notify(); }, { small: true, ghost: true })))
+        .when(canEdit && !fv.edit, (el) => el.child(button(t, "mp-wt-fv-edit", "Edit", (_e, cx) => { trEdit(p, x, s); cx.notify(); }, { small: true, iconName: "pencil" })))
+        .when(Boolean(fv.edit), (el) => el.child(button(t, "mp-wt-fv-cancel", "Cancel", (_e, cx) => { if (!fv.edit.busy) { fv.edit = null; cx.notify(); } }, { small: true, ghost: true })))
+        .when(Boolean(fv.edit), (el) => el.child(button(t, "mp-wt-fv-commit", fv.edit?.busy ? "Committing…" : "Commit", (_e, cx) => trCommit(cx, p, x, s), { small: true, primary: true, iconName: "check" }))))
+      .when(Boolean(fv.edit), (el) => el.child(v_flex().px(12).pb(8).gap(6)
+        .child(div().text_size(T.text.xs).text_color(t.dim).child(`Committed on ${x.worktree?.branch ?? "the Task branch"}, never main. The agent keeps working on the same branch.`))
+        .child(Textarea.new(fv.edit.area).w_full().px(8).py(6).rounded(T.r.ctrl).border_1().border_color(t.accent).bg(t.background).font_family("JetBrains Mono").text_size(T.text.xs))
+        .child(Input.new(fv.edit.msg).w_full().px(8).rounded(T.r.ctrl).border_1().border_color(t.border).bg(t.background))
+        .when(Boolean(fv.edit.err), (e2) => e2.child(div().text_size(T.text.xs).text_color(BAD).whitespace_normal().child(fv.edit.err)))))
       .when(fv.loading, (el) => el.child(div().pb(T.sp.sm).child(skeleton(t, 4, { avatar: false, h: T.h.rowDense }))))
       .when(Boolean(fv.err), (el) => el.child(div().px(12).pb(12).text_size(T.text.xs).text_color(BAD).whitespace_normal().child(fv.err)))
       .when(Boolean(fv.binary), (el) => el.child(div().px(12).pb(12).text_size(T.text.xs).text_color(t.dim).child("Binary file: not shown.")))
-      .when(lines.length > 0, (el) => el.child(v_flex().id("mp-wt-fv-body").w_full().max_h(560).overflow_y_scrollbar().pb(6).font_family("JetBrains Mono").text_size(T.text.xs).line_height(1.45)
+      .when(lines.length > 0 && !fv.edit, (el) => el.child(v_flex().id("mp-wt-fv-body").w_full().max_h(560).overflow_y_scrollbar().pb(6).font_family("JetBrains Mono").text_size(T.text.xs).line_height(1.45)
         .child(v_flex().min_w_full().w_full()   // the diff's own wrapper: wrapped lines need it to take their height
           .children(shown.map((ln, i) => h_flex().id(`mp-wt-fv-${i}`).items_start().min_h(17)
             .child(div().flex_none().w(44).pr(6).text_right().text_color(t.dim).child(String(i + 1)))

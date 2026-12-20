@@ -482,6 +482,9 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
       "mailbox mark",
       // The Move button on a movable service (task P27.SS1.SH1.T3); a locked row has no button.
       "services move",
+      // The file view's Commit button (task P22.SS1.SH1.T3): the owner's edit, then its commit on the Task branch.
+      "fs write",
+      "git commit",
     ]);
     // Not run through the cached path on purpose: a program that waits, a write or a one-off the screens start by hand.
     const DIRECT = new Set([
