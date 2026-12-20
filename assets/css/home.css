@@ -214,7 +214,11 @@ body.hyp-env.home {
   outline-color: var(--primary-strong);
 }
 
-.home-panel-body-links a,
+/* Bold lead-ins must not read as links (Hyperreal colours strong with the brand hue). */
+.home-section strong,
+.home-hero strong {
+  color: var(--text);
+}
 .home-section a:not(.hyp-btn),
 .home-hero a:not(.hyp-btn) {
   color: var(--primary-strong);
@@ -322,7 +326,7 @@ body.hyp-env.home {
   font-size: 14px;
 }
 .home-copy-line::before {
-  content: "$ ";
+  content: attr(data-prompt) " ";
   color: var(--text-muted);
 }
 .home-copy-done {
@@ -708,6 +712,26 @@ body.hyp-env.home {
     align-self: stretch;
     flex-wrap: wrap;
   }
+  /* A phone has no room for a panel's and a card's full padding one inside the other. */
+  .home-section > .hyp-panel-body {
+    padding: var(--space-4) var(--space-3);
+  }
+  .home-section .hyp-titlebar {
+    padding: var(--space-3) var(--space-4);
+  }
+  .home-section .hyp-card,
+  .home-install-box {
+    padding: var(--space-4);
+    gap: var(--space-3);
+  }
+}
+/* Cards that hold one short paragraph need less than the card's full padding and gap. */
+.home-ranks .hyp-card,
+.home-step {
+  gap: var(--space-2);
+}
+.home-ranks .hyp-card {
+  padding: var(--space-4) var(--space-5);
 }
 @media (max-width: 900px) {
   .home-hero,
