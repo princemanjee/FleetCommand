@@ -90,6 +90,8 @@ export interface RenderResult {
    */
   startedAt?: number;
   endedAt?: number;
+  /** Task P26.SS3.SH1.T2: the comparison with the live store's values (only with compareLive). */
+  liveCompare?: LiveComparison;
 }
 
 // biome-ignore lint/suspicious/noExplicitAny: the FleetView mod is plain JS
@@ -459,6 +461,87 @@ export interface RenderOptions extends HostOptions {
   choices?: string[];
   /** Time each page may take to arrive, ms. */
   pageLimitMs?: number;
+  /**
+   * Task P26.SS3.SH1.T2: also draw each page from the live store's values and list what differs. `liveSocket` (the
+   * host's WebSocket stand-in) must be given; `join` is join.json's text, `password` the window user's password.
+   */
+  compareLive?: {
+    join: string | null;
+    password: () => Promise<{ ok: boolean; value?: string; err?: string }>;
+    /** How long to wait for the store's first full read, ms. */
+    waitMs?: number;
+  };
+}
+
+/** One difference between today's read of a page and its live values. */
+export interface LiveDifference {
+  page: string;
+  choice: string;
+  what: string;
+  row?: string;
+  today?: number;
+  live?: number;
+}
+
+/** What the live comparison found. */
+export interface LiveComparison {
+  /** "live" when the store answered; "none" when it did not (then nothing was compared). */
+  source: "live" | "last" | "none";
+  phase: string | null;
+  error: string | null;
+  keys: number;
+  /** Pages drawn from live values and compared. */
+  compared: string[];
+  /** Pages this layer cannot draw from live values yet: named, not counted as equal. */
+  unshadowed: string[];
+  differences: LiveDifference[];
+}
+
+async function startCompare(
+  m: FleetViewMods,
+  modDir: string,
+  o: NonNullable<RenderOptions["compareLive"]>,
+  socket: (url: string) => Promise<unknown>,
+) {
+  const url = (f: string) =>
+    pathToFileURL(
+      joinPath({ platform: process.platform as Platform }, modDir, f),
+    ).href;
+  const store = await import(url("livestore.js"));
+  const read = await import(url("livestore-read.js"));
+  const values = new store.LiveValues();
+  const state: { phase: string | null; error: string | null } = {
+    phase: null,
+    error: null,
+  };
+  const join = store.parseJoin(o.join);
+  let client: Mod = null;
+  if (join) {
+    client = store.createLiveClient({
+      join,
+      connect: socket,
+      password: o.password,
+      values,
+      sleep: (ms: number) =>
+        new Promise((r) => setTimeout(r, Math.min(ms, 2000))),
+      now: Date.now,
+      onState: (s: { phase: string; error: string | null }) => {
+        state.phase = s.phase;
+        state.error = s.error;
+      },
+    });
+    client.run();
+    const end = Date.now() + (o.waitMs ?? 20000);
+    while (state.phase !== "live" && Date.now() < end)
+      await new Promise((r) => setTimeout(r, 100));
+  } else state.phase = "off";
+  return {
+    values,
+    state,
+    read,
+    here: join?.machine as string | undefined,
+    stop: () => client?.stop?.(),
+  };
 }
 
 /** Draws every page for every fleet choice on this machine. */
@@ -485,6 +568,13 @@ export async function renderPages(
   const wanted =
     o.choices ?? choices.filter((c) => c.reachable).map((c) => c.value);
   const pages: PageRecord[] = [];
+  const cmp =
+    o.compareLive && o.liveSocket
+      ? await startCompare(m, modDir, o.compareLive, o.liveSocket)
+      : null;
+  const differences: LiveDifference[] = [];
+  const compared = new Set<string>();
+  const unshadowed = new Set<string>();
   for (const choice of wanted) {
     m.sel.setSelectedFleet(choice);
     for (const page of o.pages ?? PAGES) {
@@ -505,6 +595,26 @@ export async function renderPages(
         rec.text = allText(tree);
         RECORDERS[page](m, tree, rec);
         rec.rows.sort();
+        if (cmp) {
+          // Shadow: the page above was drawn from today's reads; draw it again from the live values and compare.
+          const seen = cmp.read.readStore({
+            live: cmp.values,
+            connected: cmp.state.phase === "live",
+          });
+          const all = cmp.read.shadowPage(page, seen.values, cmp.here);
+          if (!all) unshadowed.add(page);
+          else {
+            compared.add(page);
+            // A choice other than "all" shows one fleet: only that fleet's keys are drawn.
+            const mine = (r: string) =>
+              choice === "all" || r.split("|")[0] === choice;
+            const live = { counts: all.counts, rows: all.rows.filter(mine) };
+            if (choice !== "all")
+              for (const k of Object.keys(live.counts))
+                live.counts[k] = live.rows.length;
+            differences.push(...cmp.read.diffPage(page, choice, rec, live));
+          }
+        }
         const problem = m.lib.fleetctlProblemText?.();
         if (problem) rec.problems.push(String(problem));
       } catch (e) {
@@ -517,10 +627,28 @@ export async function renderPages(
     }
   }
   m.sel.setSelectedFleet("all");
+  let liveCompare: LiveComparison | undefined;
+  if (cmp) {
+    const seen = cmp.read.readStore({
+      live: cmp.values,
+      connected: cmp.state.phase === "live",
+    });
+    liveCompare = {
+      source: seen.source,
+      phase: cmp.state.phase,
+      error: cmp.state.error,
+      keys: cmp.values.size(),
+      compared: [...compared].sort(),
+      unshadowed: [...unshadowed].sort(),
+      differences,
+    };
+    cmp.stop();
+  }
   return {
     modDir,
     choices,
     pages,
+    ...(liveCompare ? { liveCompare } : {}),
     refused: [...new Set(refusedCalls)].sort(),
     startedAt,
     endedAt: Date.now(),

@@ -25,6 +25,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { getFleetHome } from "./fleet-home.ts";
+import { bunSocket } from "./live-socket.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { type ExecResult, runProgram } from "./screen-check-host.ts";
 import {
@@ -41,6 +42,7 @@ export const SCREEN_CHECK_USAGE = [
   'Usage: fleetctl screen check [--json] [--accept "<reason>"] [--pages decisions,dashboard,tasks,machines,map,...]',
   "                             [--choices all,local,<fleet>] [--machines <name>,...]",
   "       fleetctl screen check --here [--via <fleet>] [--mod <FleetView folder>] [--pages ...] [--choices ...] --json",
+  "       fleetctl screen check --here --compare-live [--mod <FleetView folder>] [--pages ...] [--choices ...] [--json]",
 ].join("\n");
 
 /** One machine's answer to `screen check --here`. */
@@ -687,6 +689,8 @@ const parse = <T>(s: string): T | null => {
 interface Args {
   here: boolean;
   json: boolean;
+  /** Task P26.SS3.SH1.T2: draw each page from the live store too and list what differs (shadow only). */
+  compareLive?: boolean;
   via?: string;
   /** A FleetView folder to draw with in place of the installed one (a berth's mods/fleet-view). */
   mod?: string;
@@ -713,6 +717,7 @@ export function parseCheckArgs(args: string[]): Args | { error: string } {
     try {
       if (a === "--here") o.here = true;
       else if (a === "--json") o.json = true;
+      else if (a === "--compare-live") o.compareLive = true;
       else if (a === "--via") o.via = val();
       else if (a === "--mod") o.mod = val();
       else if (a === "--accept") o.accept = val();
@@ -733,7 +738,28 @@ export function parseCheckArgs(args: string[]): Args | { error: string } {
   }
   if (o.via && !o.here) return { error: "--via goes with --here" };
   if (o.mod && !o.here) return { error: "--mod goes with --here" };
+  if (o.compareLive && !o.here)
+    return { error: "--compare-live goes with --here" };
+  if (o.compareLive && o.via)
+    return { error: "--compare-live reads this machine's store, not --via" };
   return o;
+}
+
+/** join.json's text from the fleet home (null when this machine never joined the store). */
+function readJoinText(home: string): string | null {
+  try {
+    return readFileSync(
+      joinPath(
+        { platform: process.platform as Platform },
+        home,
+        "live-store",
+        "join.json",
+      ),
+      "utf8",
+    );
+  } catch {
+    return null;
+  }
 }
 
 const isFleetctl = (command: string) =>
@@ -767,7 +793,30 @@ async function runHere(o: Args, io: CheckIo): Promise<number> {
     if (m?.name)
       sectors[m.name] ??=
         m.how === "this_machine" ? (here?.host ?? m.name) : m.name;
+  // Task P26.SS3.SH1.T2: the window's WebSocket stand-in reaches the real store; the password is read here, kept
+  // in memory and never printed.
+  const live = o.compareLive
+    ? {
+        compareLive: {
+          join: readJoinText(io.fleetHome ?? getFleetHome()),
+          password: async () => {
+            const r = await (io.fleetctl ?? runSelf)(
+              ["secret", "get", "livestore-window"],
+              30000,
+            ).catch(() => null);
+            return r && r.code === 0
+              ? { ok: true, value: r.stdout.replace(/\r?\n$/, "") }
+              : {
+                  ok: false,
+                  err: "no live store password: run fleetctl livestore join",
+                };
+          },
+        },
+        liveSocket: bunSocket,
+      }
+    : {};
   const render = await renderPages({
+    ...live,
     pages: o.pages,
     choices: o.choices,
     ...(o.mod ? { modDir: o.mod } : {}),
@@ -785,6 +834,35 @@ async function runHere(o: Args, io: CheckIo): Promise<number> {
         }
       : {}),
   });
+  if (o.compareLive) {
+    const c = render.liveCompare;
+    const out = {
+      ok: Boolean(c && c.phase === "live" && c.differences.length === 0),
+      source: c?.source ?? "none",
+      phase: c?.phase ?? null,
+      error: c?.error ?? null,
+      keys: c?.keys ?? 0,
+      compared: c?.compared ?? [],
+      unshadowed: c?.unshadowed ?? [],
+      differences: c?.differences ?? [],
+    };
+    if (o.json) io.out(JSON.stringify(out));
+    else {
+      io.out(
+        `live store: ${out.phase ?? "not started"} (${out.keys} keys, source ${out.source})`,
+      );
+      if (out.error) io.out(out.error);
+      io.out(`compared: ${out.compared.join(", ") || "nothing"}`);
+      if (out.unshadowed.length)
+        io.out(`not drawn from live values yet: ${out.unshadowed.join(", ")}`);
+      io.out(`${out.differences.length} difference(s)`);
+      for (const d of out.differences)
+        io.out(
+          `- ${d.page} (${d.choice}): ${d.what}${d.row ? ` ${d.row}` : ` today ${d.today}, live ${d.live}`}`,
+        );
+    }
+    return out.ok ? 0 : 1;
+  }
   const { getVersion } = await import("./version.ts");
   const result: MachineRender = {
     ...render,
