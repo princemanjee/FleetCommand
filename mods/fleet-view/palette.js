@@ -51,6 +51,7 @@ export const ACTIONS = [
   { cmd: "explorer-agents", title: "Explorer: Agents", icon: "bot", words: "focus sidebar tree loose", go: () => runNav("explorer-agents") },
   { cmd: "toggle-sidebar", title: "Show / hide explorer", icon: "sidebar", words: "sidebar collapse panel", go: () => runNav("toggle-sidebar") },
   { cmd: "toggle-terminals", title: "Workspace ↔ Terminals", icon: "terminal", words: "terminal shell center", go: () => runNav("toggle-terminals") },
+  { cmd: "term-api-toggle", title: "Live terminals: turn the herdr API path off / on", icon: "terminal", words: "bridge fallback hc degraded live terminal peek", go: () => import("./termbridge.js").then((m) => { const off = !m.apiOff(); m.setApiOff(off); toast(off ? "Live terminals: herdr API path off" : "Live terminals: herdr API path on", off ? "The next live terminal opens through the hc fallback." : "Live terminals find their bridge through the herdr API first.", "info"); }) },
   { cmd: "zone-next", title: "Focus next zone", icon: "compass", words: "f6 focus part region", go: () => runNav("zone-next") },
   // The header's First Mate button, by name (the column opens at once: a command has no view to animate in).
   { cmd: "first-mate", title: "Talk to the First Mate", icon: "bot", words: "first mate fm talk ask supervisor", go: () => import("./toolbar.js").then((m) => m.talkFromHeader(null, { timer: { after: (_ms, f) => f() } })) },
@@ -167,6 +168,17 @@ export function runCommand(c) {
   if (pk) {
     const addr = pk[1].trim();
     import("./termpeek.js").then((m) => m.openTermPeek(addr, null));
+    return;
+  }
+  // "term-api:off" stops live terminals from using the herdr API path, so the next one opens through the hc
+  // fallback; "term-api:on" puts the default back (task P22.SS2.SH1.T3).
+  const ta = /^term-api[:=](on|off)$/.exec(String(c).trim());
+  if (ta) {
+    import("./termbridge.js").then((m) => {
+      m.setApiOff(ta[1] === "off");
+      toast(ta[1] === "off" ? "Live terminals: herdr API path off" : "Live terminals: herdr API path on",
+        ta[1] === "off" ? "The next live terminal opens through the hc fallback." : "Live terminals find their bridge through the herdr API first.", "info");
+    });
     return;
   }
   // "chat-pick:<agent>" shows only that agent's conversation in the chat column, as clicking its name there does

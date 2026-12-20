@@ -462,6 +462,35 @@ function throughCoreFakes(args: string[]): Promise<ExecResult> | null {
   return null;
 }
 
+// Herdr's capability-gated `websocket` module (task P22.SS2.SH1.T3): a test sets what connect does; by
+// default it refuses, so a view that would open a socket falls back as it would with no bridge.
+export interface FakeWebSocket {
+  read(): Promise<string | Uint8Array>;
+  write(data: string | Uint8Array): Promise<void>;
+  close(): Promise<void>;
+}
+type WsConnect = (url: string) => Promise<FakeWebSocket>;
+const refuseWs: WsConnect = async (url) => {
+  throw new Error(`no WebSocket in tests (${url})`);
+};
+let currentWsConnect: WsConnect = refuseWs;
+export const wsUrls: string[] = [];
+export function setWebSocketConnect(fn: WsConnect): void {
+  currentWsConnect = fn;
+}
+export function resetWebSocketConnect(): void {
+  currentWsConnect = refuseWs;
+  wsUrls.length = 0;
+}
+mock.module("websocket", () => ({
+  WebSocket: {
+    connect: (url: string) => {
+      wsUrls.push(url);
+      return currentWsConnect(url);
+    },
+  },
+}));
+
 mock.module("herdr", () => ({
   exec: (command: string, args?: string[], options?: { timeout?: number }) =>
     currentExecHandler(command, args, options),
