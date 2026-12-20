@@ -211,24 +211,28 @@ async function readPlan(key, copies) {
 // Each machine's reports and decisions, one machine at a time as each answers. An offline machine is asked nothing.
 async function readMachine(fleet, onPartial) {
   if (offlineFleet(fleet)) { D.reach.delete(fleet); publish(onPartial); return; }
-  D.reach.set(fleet, { reach: "reading" });
+  // "reading" only the first time: a later read keeps what the last one said until it answers.
+  if (!D.reach.has(fleet) || D.reach.get(fleet)?.reach === "offline") D.reach.set(fleet, { reach: "reading" });
   publish(onPartial);
   const where = fleet === "local" ? "This machine" : fleetLabel(fleet);
-  const [st, br] = await Promise.all([
+  await Promise.all([
+    // The reports (under a second): the machine's row says so as soon as they are in.
     fleetctlNow(fleet, ["status"], { json: true }, STATUS_MS).then((r) => {
-      if (r?.ok && Array.isArray(r.json)) { D.statuses.set(fleet, r.json); D.errors.delete(`status:${fleet}`); }
-      else D.errors.set(`status:${fleet}`, `${where}: its Commanders' reports could not be read (${String(r?.err ?? "no answer").split(/\r?\n/)[0]})`);
+      if (r?.ok && Array.isArray(r.json)) {
+        D.statuses.set(fleet, r.json);
+        D.errors.delete(`status:${fleet}`);
+        D.reach.set(fleet, { reach: "in" });
+      } else {
+        D.errors.set(`status:${fleet}`, `${where}: its Commanders' reports could not be read (${String(r?.err ?? "no answer").split(/\r?\n/)[0]})`);
+        D.reach.set(fleet, { reach: "failed", why: String(r?.err ?? "").split(/\r?\n/)[0] });
+      }
       publish(onPartial);
-      return r;
     }),
+    // The decisions (about 9 s on the PC): added to the cards when they come.
     fleetctlNow(fleet, ["bearings"], { json: true }, BEARINGS_MS).then((r) => {
-      if (r?.ok && r.json && typeof r.json === "object") D.bearings.set(fleet, r.json);
-      return r;
+      if (r?.ok && r.json && typeof r.json === "object") { D.bearings.set(fleet, r.json); publish(onPartial); }
     }),
   ]);
-  D.reach.set(fleet, st?.ok ? { reach: "in" } : { reach: "failed", why: String(st?.err ?? "").split(/\r?\n/)[0] });
-  publish(onPartial);
-  void br;
 }
 
 /**
