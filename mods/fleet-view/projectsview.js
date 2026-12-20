@@ -130,7 +130,9 @@ export async function loadProjectsPage(onPartial) {
       // Every Sector's reports (`fleetctl status`) and decisions (its bearings: the ones the Decisions page counts).
       ...(demo() ? [] : fleets.map(async (f) => {
         const r = await fleetctlFor(f, ["status"], { json: true }, 20000).catch((e) => ({ ok: false, err: String(e?.message ?? e) }));
-        if (r?.ok && Array.isArray(r.json)) sectors.statuses.set(f, r.json);
+        // A whole-fleet answer is `{ spacedocks, livestore }` (P26.SS1.SH1.T3); an older fleetctl answers the list itself.
+        const list = Array.isArray(r?.json) ? r.json : r?.json?.spacedocks;
+        if (r?.ok && Array.isArray(list)) sectors.statuses.set(f, list);
         else errors.push(`${f === "local" ? "This machine" : f}: its Commanders' reports could not be read (${String(r?.err ?? "no answer").split(/\r?\n/)[0]})`);
         publish();
       })),
