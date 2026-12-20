@@ -21,10 +21,14 @@ import {
   writeCapacity,
 } from "./local-capacity.ts";
 import { getFleetHome } from "./fleet-home.ts";
-import { runDirectorSet, runDirectorShow } from "./director-set-cli.ts";
+import {
+  runDirectorRoute,
+  runDirectorSet,
+  runDirectorShow,
+} from "./director-set-cli.ts";
 
 export const DIRECTOR_USAGE =
-  "Usage: fleetctl director plan [--json] | director pass [--json] | director login-check [--json] | director memory [--json] | director measure --machine <name> --on <server>=<model> [--on ...] [--chars <n>] [--json] | director set cap|machine|order|primary ... | director show [--json]";
+  "Usage: fleetctl director plan [--json] | director pass [--json] | director login-check [--json] | director memory [--json] | director measure --machine <name> --on <server>=<model> [--on ...] [--chars <n>] [--json] | director set cap|machine|order|primary ... | director show [--json] | director route on <route>";
 
 export interface DirectorCommandOptions {
   out: (line: string) => void;
@@ -123,6 +127,7 @@ export async function runDirectorCommand(
   if (sub === "measure") return runMeasure(rest, o);
   if (sub === "set") return runDirectorSet(rest, o);
   if (sub === "show") return runDirectorShow(rest, o);
+  if (sub === "route") return runDirectorRoute(rest, o);
   const json = rest.includes("--json");
   const unknown = rest.find((a) => a !== "--json");
   if (unknown !== undefined) {
