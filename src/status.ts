@@ -13,10 +13,16 @@
 import { existsSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { SILO_DIR } from "./commission.ts";
-import { listSpacedocks } from "./fleet-home.ts";
+import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
 import { answeredHolds, type BearingHold, openHolds } from "./hold.ts";
 import { inboxHistory } from "./inbox.ts";
 import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
+import {
+  type LiveStoreSummary,
+  liveStoreSummary,
+  monitorUp,
+  type SummaryOptions,
+} from "./livestore-health.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import {
   findSpacedockRoot,
@@ -471,6 +477,18 @@ export interface StatusCommandOptions {
   platform?: Platform;
   fleetHome?: string;
   now?: Date;
+  /**
+   * The live store's state for `--json` (task P26.SS1.SH1.T3); tests pass stand-ins. Defaults to the real check
+   * unless FLEETCTL_NO_LIVESTORE_CHECK=1 (the test preload sets it), and then the answer has no `livestore`.
+   */
+  liveStore?: () => Promise<LiveStoreSummary>;
+}
+
+function summaryOptions(o: StatusCommandOptions, home: string): SummaryOptions {
+  return {
+    fleetHome: o.fleetHome ?? getFleetHome({ home }),
+    monitorUp,
+  };
 }
 
 /** Run `fleetctl status`; returns the exit code. */
@@ -559,8 +577,23 @@ export async function runStatusCommand(
         throw e;
       }
     }
-    if (json) o.out(JSON.stringify(all, null, 2));
-    else if (all.length === 0) o.out("nothing in flight, queued or waiting");
+    if (json) {
+      // A whole-fleet read is `{ spacedocks, livestore }` (P26.SS1.SH1.T3); `--root` stays the list of one.
+      const ls =
+        root !== undefined
+          ? undefined
+          : (o.liveStore ??
+            (process.env.FLEETCTL_NO_LIVESTORE_CHECK === "1"
+              ? undefined
+              : () => liveStoreSummary(summaryOptions(o, home))));
+      o.out(
+        JSON.stringify(
+          ls === undefined ? all : { spacedocks: all, livestore: await ls() },
+          null,
+          2,
+        ),
+      );
+    } else if (all.length === 0) o.out("nothing in flight, queued or waiting");
     else
       for (const s of all) for (const l of renderStatus(s, now, full)) o.out(l);
     return 0;
