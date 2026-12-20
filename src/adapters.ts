@@ -13,6 +13,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { MODEL_LABEL, modelOf, routeOf } from "./agent-model.ts";
+import { headlessPlaced } from "./agent-window.ts";
 import {
   ASK_DESCRIPTION,
   ASK_INPUT_SCHEMA,
@@ -1668,6 +1669,9 @@ export async function launchAgent(
       ...(opts.model === undefined ? {} : { [MODEL_LABEL]: opts.model }),
       ...(opts.sandbox === undefined ? {} : { [SANDBOX_LABEL]: "on" }),
     },
+    // A headless agent (task P10.SS1.SH1.T171: placed by fleet.space, no window label) is kept
+    // by the core itself, as the window's adoption kept a shown one.
+    ...(headlessPlaced(opts.labels) ? { keep: true } : {}),
     ...(opts.parent === undefined
       ? { no_parent: true }
       : { parent: opts.parent }),

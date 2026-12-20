@@ -3,6 +3,7 @@
 // and never starts one. Standard library only.
 
 import { AdapterError, findShipClass } from "./adapters.ts";
+import { agentsInWindow } from "./agent-window.ts";
 import type { AgentTemplate } from "./agent-templates.ts";
 import { BRIEF_KINDS, type BriefKind } from "./brief.ts";
 import { CharterError, loadCharter } from "./charter.ts";
@@ -45,7 +46,7 @@ import {
 } from "./provider-routes.ts";
 import { readRoster } from "./roster.ts";
 
-export const DISPATCH_USAGE = `Usage: fleetctl dispatch <task> [--kind build|scout] [--agent TEMPLATE] [--class C] [--model M] [--repo DIR | --root DIR] [--ready-timeout SECONDS] [--no-window] [--json]
+export const DISPATCH_USAGE = `Usage: fleetctl dispatch <task> [--kind build|scout] [--agent TEMPLATE] [--class C] [--model M] [--repo DIR | --root DIR] [--ready-timeout SECONDS] [--show | --headless] [--no-window] [--json]
        fleetctl dispatch <task> --local [--local-model M] [--local-server URL] [--local-key SECRET] [--local-on SECTOR] [--local-program PATH]`;
 
 export interface DispatchCommandOptions {
@@ -101,7 +102,7 @@ const VALUE_FLAGS = new Set([
   "local-on",
   "local-program",
 ]);
-const SWITCHES = new Set(["json", "no-window", "local"]);
+const SWITCHES = new Set(["json", "no-window", "local", "show", "headless"]);
 
 /**
  * The template a dispatch is built from (task P23.SS1.SH1.T5): `--agent`, else the Task's `agent`
@@ -272,11 +273,21 @@ export async function runDispatchCommand(
     session = await (o.connect ?? connectHc)(o.connectOptions);
     const client = createHcClient(session);
     await client.hello();
-    const window = flags.has("no-window")
-      ? undefined
-      : o.window === null
+    // Headless unless asked (task P10.SS1.SH1.T171): `--show`, or the fleet setting
+    // `agents_in_window: "on"`, gives the Commander a tab in the Herdr window.
+    const show = agentsInWindow(
+      flags.has("show")
+        ? { show: true }
+        : flags.has("headless")
+          ? { show: false }
+          : {},
+    );
+    const window =
+      !show || flags.has("no-window")
         ? undefined
-        : (o.window ?? herdrAppWindow());
+        : o.window === null
+          ? undefined
+          : (o.window ?? herdrAppWindow());
     const r = await dispatchTask(
       client,
       {
@@ -312,6 +323,7 @@ export async function runDispatchCommand(
         ...(readySeconds === undefined
           ? {}
           : { readyTimeoutMs: Number(readySeconds) * 1000 }),
+        show,
       },
       {
         home: o.home,
