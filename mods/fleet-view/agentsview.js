@@ -14,7 +14,7 @@ import {
   isEngineProject, engineRefusal, stopAgentTerminal, fmRefresh,
   sendStartRequest, offWord,
   agentMachine, machineChip, agentTags, tagChips, toolName, arr, TASK_EN, isLocalFleet,
- hereFleetName } from "./lib.js";
+ hereFleetName, agentReport } from "./lib.js";
 import { openForm, RISKS, riskOf } from "./form.js";
 import { actItems, actCurrent, actTokens, actSession } from "./activity.js";
 import { KIND } from "./activityview.js";
@@ -61,6 +61,7 @@ export function agentFacts(ws, p, a) {
     tok7: sum4(tk.d7), machines, allMachines,
     // A dispatched Commander's Task is the one its terminal names (fleet.task), whatever its status (plan task 156).
     task: cur ? `#${cur.id} ${cur.title}` : linkedTask(p, a) ? `#${linkedTask(p, a).id} ${linkedTask(p, a).title} · ${TASK_EN[linkedTask(p, a).status] ?? linkedTask(p, a).status}` : nextTask(p, a.name) ? `Next: #${nextTask(p, a.name).id} ${nextTask(p, a.name).title}` : "",
+    report: agentReport(a),
   };
 }
 
@@ -121,9 +122,13 @@ export function agentMachineAccess(p, a, live, allMachines = []) {
 }
 
 // [key, label, width ("grow" = flexible), right-aligned, sort value, minimum view width to show]
+// The Report column (task P20.SS3.SH1.T2): what the Task's Commander last reported, worst first when sorted.
+const REPORT_RANK = { blocked: 0, failed: 1, "needs-decision": 2, paused: 3, working: 4, done: 5 };
+const REPORT_COLOR = { blocked: BAD, failed: BAD, "needs-decision": WARN, paused: WARN, working: INFO, done: OK };
 const COLS = [
   ["name", "Name", 230, false, (f) => f.a.name.toLowerCase(), 0],
   ["status", "Status", 124, false, (f) => f.statusRank, 0],
+  ["report", "Report", 300, false, (f) => f.report ? (REPORT_RANK[f.report.state] ?? 4) : 6, 900],
   ["engine", "Engine / model", 150, false, (f) => `${f.engine} ${f.model}`.toLowerCase(), 1020],
   ["risk", "Risk", 84, false, (f) => RISKS.findIndex((r) => r[0] === f.risk), 760],
   ["task", "Current task", "grow", false, (f) => (f.cur ? `0${f.task}` : f.task ? `1${f.task}` : "2").toLowerCase(), 0],
@@ -318,6 +323,13 @@ function row(ws, t, p, f, cols, on, toggle) {
       case "status": return h_flex().gap(T.sp.sm).items_center().min_w(0)
         .child(div().flex_none().size(T.dot).rounded_full().bg(f.live ? statusColor(t, f.live.status) : t.dim))
         .child(div().min_w(0).truncate().text_size(T.text.sm).text_color(f.live ? t.foreground : t.muted).child(f.status));
+      case "report": {
+        const rp = f.report, hot = rp && (rp.state === "blocked" || rp.state === "failed" || rp.state === "needs-decision");
+        return h_flex().gap(T.sp.sm).items_center().min_w(0)
+          .child(div().flex_none().size(T.dot).rounded_full().bg(rp ? REPORT_COLOR[rp.state] ?? INFO : t.dim))
+          .child(div().min_w(0).truncate().text_size(T.text.sm).text_color(hot ? t.foreground : t.muted)
+            .child(rp ? `${rp.state}${rp.line ? ` · ${rp.line}` : ""}` : "—"));
+      }
       case "engine": return div().min_w(0).truncate().text_size(T.text.sm).text_color(t.muted).child(f.model ? `${f.engine} · ${f.model}` : f.engine);
       case "risk": return div().min_w(0).truncate().text_size(T.text.sm).text_color(f.risk === "balanced" ? t.muted : r[3]).child(r[1]);
       case "task": {
