@@ -138,6 +138,8 @@ const machines = {
     },
     // Another real machine: it alone holds Quay.
     { name: "mac2", state: "connected", target: "me@10.0.0.20" },
+    // A machine still connecting whose fleetctl never answers (the ROG on a core just started): it holds nothing up.
+    { name: "slowbox", state: "connecting", target: "me@10.0.0.30" },
   ],
 };
 const hc = async (args: string[]) => {
@@ -174,7 +176,7 @@ const exec = async (_c: unknown, args: unknown[] = []) => {
   const verb = a.filter(
     (x, i) => !x.startsWith("--") && a[i - 1] !== "--fleet",
   )[0];
-  if (fleet === "rog") return never; // an offline machine never answers
+  if (fleet === "rog" || fleet === "slowbox") return never; // an offline or stuck machine never answers
   if (verb === "screen") return never;
   if (verb === "fleet") return never;
   if (verb === "spacedock" && fleet === "mac2")
