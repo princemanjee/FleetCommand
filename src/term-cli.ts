@@ -3,9 +3,15 @@
 // `terminal.run` (`keep: true`, `fleet.role=shell`), and `serve` runs the localhost-only
 // WebSocket terminal bridge from `src/term-bridge.ts`. Another Sector's bridge is reached
 // through the same ssh forward previews use (`src/preview.ts`).
-import { mkdirSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { connect, createServer } from "node:net";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type Berth, BerthError, getBerth } from "./berth.ts";
 import { shipOf } from "./dispatch.ts";
@@ -32,6 +38,7 @@ import {
 } from "./preview.ts";
 import { processAlive, processTreeEnd } from "./proc.ts";
 import { listSectors, sectorSshHost } from "./sector.ts";
+import { selfCommand } from "./self-command.ts";
 import {
   type BridgeTerminalInfo,
   generateBridgeToken,
@@ -42,11 +49,19 @@ import {
 export const TERM_USAGE = `Usage: fleetctl term open <task> [--shell] [--repo DIR] [--json]
        fleetctl term serve [<terminal|task>] [--terminal <address|name>] [--look-only] [--port <n>] [--token <token>] [--json]
        fleetctl term serve --on <sector> --remote-port <n> --token <token> [--port <n>] [--json]
+       fleetctl term serve ... --detach     start it in the background once; a second start reuses it
+       fleetctl term serve ... --stop       stop the one --detach started
   open   Start a kept shell (keep: true, fleet.role=shell) in the Task's Berth.
   serve  Serve a terminal (default: the newest live fleet.role=shell terminal) on a localhost-only
          WebSocket with a per-session token. --look-only refuses typing and resizing.
          --on <sector> forwards a localhost port to a bridge running on that Sector through the
-         same ssh forward preview uses; name its port and token with --remote-port and --token.`;
+         same ssh forward preview uses; name its port and token with --remote-port and --token.
+         --detach starts the bridge (or the forward) in the background, records its port, token and
+         pid under <fleet home>/term-bridges/, prints them and returns; while that one still answers,
+         the same command prints it again (reused) and starts nothing. A detached bridge publishes
+         its address and state on the terminal as the herdr label fleet.bridge (fleet.bridge.look
+         when look-only), which FleetView reads through the herdr API, and ends once the terminal
+         has finished.`;
 
 /** A refusal or bad input from the term commands. */
 export class TermError extends Error {
@@ -87,6 +102,92 @@ export interface TermDeps {
   sshProgram?: string;
   /** Stops a serve or forward (tests abort it; default: SIGINT/SIGTERM). */
   signal?: AbortSignal;
+  /** For --detach: starts this program again in the background (default: selfCommand(), detached). */
+  spawnSelf?: (argv: string[], logFile: string) => SpawnedForward;
+  /** For --detach: the command that runs this program (default: selfCommand()). */
+  self?: string[];
+  /** For a recorded (detached) bridge: how often it checks the terminal is still there; 0 never. */
+  watchEveryMs?: number;
+  /** For a recorded bridge: how long it keeps serving after the terminal finished. */
+  finishedGraceMs?: number;
+}
+
+/** What a detached bridge or forward leaves in `<fleet home>/term-bridges/`. */
+export interface BridgeRecord {
+  kind: "bridge" | "forward";
+  /** The terminal served (a bridge), or empty (a forward). */
+  terminal: string;
+  hostname: string;
+  port: number;
+  url: string;
+  token: string;
+  lookOnly: boolean;
+  pid: number;
+  started: string;
+  state: "live";
+  sector?: string;
+  remotePort?: number;
+}
+
+/** The herdr label a detached bridge sets on its terminal (`.look` when look-only). */
+export const BRIDGE_LABEL = "fleet.bridge";
+export function bridgeLabelKey(lookOnly: boolean): string {
+  return lookOnly ? `${BRIDGE_LABEL}.look` : BRIDGE_LABEL;
+}
+
+/** The label's value: what a viewer needs to connect, and the bridge's state. */
+export function bridgeLabelValue(r: BridgeRecord): string {
+  return JSON.stringify({
+    port: r.port,
+    token: r.token,
+    pid: r.pid,
+    state: r.state,
+    lookOnly: r.lookOnly,
+  });
+}
+
+export function bridgeDir(fleetHome: string): string {
+  return join(fleetHome, "term-bridges");
+}
+
+export function bridgeRecordFile(
+  fleetHome: string,
+  terminal: string,
+  lookOnly: boolean,
+): string {
+  return join(
+    bridgeDir(fleetHome),
+    `${safeName(terminal)}${lookOnly ? ".look" : ""}.json`,
+  );
+}
+
+export function forwardRecordFile(
+  fleetHome: string,
+  sector: string,
+  remotePort: number,
+): string {
+  return join(
+    bridgeDir(fleetHome),
+    `fwd-${safeName(sector)}@${remotePort}.json`,
+  );
+}
+
+export function readBridgeRecord(file: string): BridgeRecord | undefined {
+  try {
+    const r = JSON.parse(readFileSync(file, "utf8")) as BridgeRecord;
+    return typeof r.pid === "number" &&
+      typeof r.port === "number" &&
+      typeof r.token === "string"
+      ? r
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeBridgeRecord(file: string, r: BridgeRecord): void {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, `${JSON.stringify(r, null, 2)}\n`, { mode: 0o600 });
 }
 
 function failureKind(e: unknown): string {
@@ -263,10 +364,19 @@ interface ServeArgs {
   on?: string;
   remotePort?: number;
   json: boolean;
+  detach: boolean;
+  stop: boolean;
+  /** Internal: the record file a detached bridge writes once listening (set by --detach). */
+  record?: string;
 }
 
 function parseServeArgs(args: string[], o: TermDeps): ServeArgs | number {
-  const parsed: ServeArgs = { lookOnly: false, json: false };
+  const parsed: ServeArgs = {
+    lookOnly: false,
+    json: false,
+    detach: false,
+    stop: false,
+  };
   const positional: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as string;
@@ -277,10 +387,13 @@ function parseServeArgs(args: string[], o: TermDeps): ServeArgs | number {
     const [flag, inline] = splitFlag(a);
     if (flag === "--look-only" && inline === undefined) parsed.lookOnly = true;
     else if (flag === "--json" && inline === undefined) parsed.json = true;
+    else if (flag === "--detach" && inline === undefined) parsed.detach = true;
+    else if (flag === "--stop" && inline === undefined) parsed.stop = true;
     else if (flag === "--help" || flag === "-h") {
       o.out(TERM_USAGE);
       return 0;
     } else if (
+      flag === "--record" ||
       flag === "--terminal" ||
       flag === "--port" ||
       flag === "--token" ||
@@ -294,7 +407,8 @@ function parseServeArgs(args: string[], o: TermDeps): ServeArgs | number {
         return 2;
       }
       i = got.next;
-      if (flag === "--terminal") parsed.terminal = got.value;
+      if (flag === "--record") parsed.record = got.value;
+      else if (flag === "--terminal") parsed.terminal = got.value;
       else if (flag === "--token") parsed.token = got.value;
       else if (flag === "--on") parsed.on = got.value;
       else if (flag === "--port") {
@@ -334,7 +448,27 @@ function parseServeArgs(args: string[], o: TermDeps): ServeArgs | number {
     );
     return 2;
   }
-  if (parsed.on !== undefined) {
+  if (parsed.detach && parsed.stop) {
+    o.err(
+      "fleetctl term serve: --detach starts a bridge and --stop ends one; give one",
+    );
+    return 2;
+  }
+  if (
+    parsed.record !== undefined &&
+    (parsed.detach || parsed.stop || parsed.on !== undefined)
+  ) {
+    o.err(
+      "fleetctl term serve: --record is set by --detach for the bridge it starts",
+    );
+    return 2;
+  }
+  if (parsed.on !== undefined && parsed.stop) {
+    if (parsed.remotePort === undefined) {
+      o.err("fleetctl term serve --on <sector> --stop needs --remote-port <n>");
+      return 2;
+    }
+  } else if (parsed.on !== undefined) {
     if (parsed.remotePort === undefined || parsed.token === undefined) {
       o.err(
         "fleetctl term serve --on <sector> needs --remote-port <n> and the token of the bridge running there\n" +
@@ -487,6 +621,25 @@ async function runServeForward(a: ServeArgs, o: TermDeps): Promise<number> {
   const fleetHome = o.fleetHome ?? getFleetHome();
   const alive = o.alive ?? processAlive;
   const accepts = o.accepts ?? defaultAccepts;
+  const file = forwardRecordFile(fleetHome, sector, remotePort);
+  if (a.stop)
+    return stopRecorded(
+      o,
+      a.json,
+      file,
+      `the forward to ${sector} port ${remotePort}`,
+    );
+  if (a.detach) {
+    const before = readBridgeRecord(file);
+    if (before !== undefined) {
+      if (alive(before.pid) && (await accepts(before.port))) {
+        printDetached(o, a.json, before, true);
+        return 0;
+      }
+      if (alive(before.pid)) (o.end ?? processTreeEnd)(before.pid);
+      rmSync(file, { force: true });
+    }
+  }
   let target: string;
   try {
     target = await (o.sshHost ?? defaultSshHost)(sector);
@@ -544,6 +697,25 @@ async function runServeForward(a: ServeArgs, o: TermDeps): Promise<number> {
     );
   }
   const url = `ws://127.0.0.1:${localPort}/`;
+  if (a.detach) {
+    const r: BridgeRecord = {
+      kind: "forward",
+      terminal: "",
+      hostname: "127.0.0.1",
+      port: localPort,
+      url,
+      token,
+      lookOnly: false,
+      pid: child.pid,
+      started: new Date().toISOString(),
+      state: "live",
+      sector,
+      remotePort,
+    };
+    writeBridgeRecord(file, r);
+    printDetached(o, a.json, r, false);
+    return 0;
+  }
   if (a.json)
     o.out(
       JSON.stringify({
@@ -574,6 +746,7 @@ async function runServeLocal(a: ServeArgs, o: TermDeps): Promise<number> {
     a.token ?? (o.token !== undefined ? o.token : generateBridgeToken());
   let session: HcSession | undefined;
   let bridge: TermBridge | undefined;
+  let record: BridgeRecord | undefined;
   try {
     session = await (o.connect ?? connectHc)(o.connectOptions);
     const client = createHcClient(session);
@@ -598,6 +771,31 @@ async function runServeLocal(a: ServeArgs, o: TermDeps): Promise<number> {
         >,
     });
     const url = `ws://127.0.0.1:${bridge.port}/`;
+    if (a.record !== undefined) {
+      record = {
+        kind: "bridge",
+        terminal: address,
+        hostname: bridge.hostname,
+        port: bridge.port,
+        url,
+        token: bridge.token,
+        lookOnly: bridge.lookOnly,
+        pid: process.pid,
+        started: new Date().toISOString(),
+        state: "live",
+      };
+      writeBridgeRecord(a.record, record);
+      // The herdr API path: FleetView reads this label through terminals(). Only this machine's
+      // terminals carry it, so the port it names is always on the terminal's own machine.
+      if (!address.includes("/"))
+        await setBridgeLabel(
+          client,
+          address,
+          bridgeLabelKey(a.lookOnly),
+          bridgeLabelValue(record),
+          o,
+        );
+    }
     if (a.json)
       o.out(
         JSON.stringify({
@@ -618,14 +816,240 @@ async function runServeLocal(a: ServeArgs, o: TermDeps): Promise<number> {
       o.out(`url: ${url}?token=${encodeURIComponent(bridge.token)}`);
       o.out(`token: ${bridge.token}`);
     }
-    await waitForStop(o.signal);
+    if (a.record === undefined) await waitForStop(o.signal);
+    else {
+      const watched = watchTerminal(client, address, o);
+      await Promise.race([waitForStop(o.signal), watched.done]);
+      watched.cancel();
+    }
     return 0;
   } catch (e) {
     return reportFailure(o, a.json, e, "term serve");
   } finally {
     if (bridge !== undefined) await bridge.stop();
+    if (a.record !== undefined && record !== undefined) {
+      if (readBridgeRecord(a.record)?.pid === process.pid)
+        rmSync(a.record, { force: true });
+      if (session !== undefined && !record.terminal.includes("/"))
+        await setBridgeLabel(
+          createHcClient(session),
+          record.terminal,
+          bridgeLabelKey(record.lookOnly),
+          "",
+          o,
+        );
+    }
     session?.close();
   }
+}
+
+async function setBridgeLabel(
+  client: HcClient,
+  terminal: string,
+  key: string,
+  value: string,
+  o: TermDeps,
+): Promise<void> {
+  try {
+    await client.call("terminal.label", { terminal, labels: { [key]: value } });
+  } catch (e) {
+    // A label that cannot be set leaves only the hc fallback to find this bridge; say so, go on.
+    o.err(
+      `fleetctl term serve: could not set the ${key} label on ${terminal}: ${failureMessage(e)}`,
+    );
+  }
+}
+
+/**
+ * A recorded (detached) bridge ends by itself once its terminal is gone or has finished (after a
+ * grace so a viewer still gets EXIT), so stale bridges do not pile up polling the core.
+ */
+function watchTerminal(
+  client: HcClient,
+  address: string,
+  o: TermDeps,
+): { done: Promise<void>; cancel: () => void } {
+  const every = o.watchEveryMs ?? 5000;
+  const grace = o.finishedGraceMs ?? 10_000;
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let finishedAt: number | undefined;
+  let busy = false;
+  const done = new Promise<void>((resolve) => {
+    if (every <= 0) return;
+    timer = setInterval(async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const t = (await client.call("terminal.get", { terminal: address })) as
+          | { state?: string }
+          | undefined;
+        if (t?.state === "finished") {
+          finishedAt ??= Date.now();
+          if (Date.now() - finishedAt >= grace) resolve();
+        }
+      } catch (e) {
+        if (e instanceof HcRpcError && e.kind === "not_found") resolve();
+      } finally {
+        busy = false;
+      }
+    }, every);
+  });
+  return {
+    done,
+    cancel: () => {
+      if (timer !== undefined) clearInterval(timer);
+    },
+  };
+}
+
+function printDetached(
+  o: TermDeps,
+  json: boolean,
+  r: BridgeRecord,
+  reused: boolean,
+): void {
+  if (json) {
+    o.out(JSON.stringify({ ...r, reused }));
+    return;
+  }
+  const what =
+    r.kind === "forward"
+      ? `forward 127.0.0.1:${r.port} to ${r.sector}'s bridge on 127.0.0.1:${r.remotePort}`
+      : `bridge for ${r.terminal} on ${r.hostname}:${r.port}${r.lookOnly ? " (look-only)" : ""}`;
+  o.out(`${reused ? "reusing" : "started"} ${what} (pid ${r.pid})`);
+  o.out(`url: ${r.url}?token=${encodeURIComponent(r.token)}`);
+  o.out(`token: ${r.token}`);
+}
+
+function stopRecorded(
+  o: TermDeps,
+  json: boolean,
+  file: string,
+  what: string,
+): number {
+  const r = readBridgeRecord(file);
+  if (r === undefined) {
+    if (json) o.out(JSON.stringify({ stopped: false, reason: "none running" }));
+    else o.err(`fleetctl term serve: no detached ${what} is running`);
+    return json ? 0 : 1;
+  }
+  if (r.pid > 0 && (o.alive ?? processAlive)(r.pid))
+    (o.end ?? processTreeEnd)(r.pid);
+  rmSync(file, { force: true });
+  if (json) o.out(JSON.stringify({ stopped: true, ...r }));
+  else o.out(`stopped ${what} (pid ${r.pid}, port ${r.port})`);
+  return 0;
+}
+
+function defaultSpawnSelf(argv: string[], logFile: string): SpawnedForward {
+  return spawnDetachedForward(argv, logFile);
+}
+
+/** `fleetctl term serve [terminal] [--look-only] --detach | --stop`: a bridge in the background. */
+async function runServeDetached(a: ServeArgs, o: TermDeps): Promise<number> {
+  const fleetHome = o.fleetHome ?? getFleetHome();
+  const alive = o.alive ?? processAlive;
+  const accepts = o.accepts ?? defaultAccepts;
+  const wanted = a.terminal ?? a.positional;
+  let address: string;
+  let session: HcSession | undefined;
+  try {
+    session = await (o.connect ?? connectHc)(o.connectOptions);
+    const client = createHcClient(session);
+    await client.hello();
+    address = await resolveServedTerminal(
+      client,
+      wanted,
+      a.terminal !== undefined,
+    );
+    if (a.stop) {
+      const file = bridgeRecordFile(fleetHome, address, a.lookOnly);
+      const code = stopRecorded(o, a.json, file, `bridge for ${address}`);
+      if (!address.includes("/"))
+        await setBridgeLabel(
+          client,
+          address,
+          bridgeLabelKey(a.lookOnly),
+          "",
+          o,
+        );
+      return code;
+    }
+  } catch (e) {
+    // No core: --stop still ends a bridge named exactly as it was started.
+    if (a.stop && wanted !== undefined)
+      return stopRecorded(
+        o,
+        a.json,
+        bridgeRecordFile(fleetHome, wanted, a.lookOnly),
+        `bridge for ${wanted}`,
+      );
+    return reportFailure(o, a.json, e, "term serve");
+  } finally {
+    session?.close();
+  }
+  const file = bridgeRecordFile(fleetHome, address, a.lookOnly);
+  const before = readBridgeRecord(file);
+  if (before !== undefined) {
+    if (alive(before.pid) && (await accepts(before.port))) {
+      printDetached(o, a.json, before, true);
+      return 0;
+    }
+    if (alive(before.pid)) (o.end ?? processTreeEnd)(before.pid);
+    rmSync(file, { force: true });
+  }
+  // The token is the child's own (a fresh one) unless one was named: never on a command line by default.
+  const token = a.token ?? o.token;
+  const argv = [
+    ...(o.self ?? selfCommand()),
+    "term",
+    "serve",
+    "--terminal",
+    address,
+    "--record",
+    file,
+    "--json",
+    ...(a.lookOnly ? ["--look-only"] : []),
+    ...(a.port !== undefined ? ["--port", String(a.port)] : []),
+    ...(token !== undefined ? ["--token", token] : []),
+  ];
+  const logFile = file.replace(/\.json$/, ".log");
+  mkdirSync(dirname(logFile), { recursive: true });
+  let child: SpawnedForward;
+  try {
+    child = (o.spawnSelf ?? defaultSpawnSelf)(argv, logFile);
+  } catch (e) {
+    return reportFailure(
+      o,
+      a.json,
+      e instanceof Error ? e : new Error(String(e)),
+      "term serve",
+    );
+  }
+  const until = Date.now() + (o.timeoutMs ?? 15_000);
+  while (Date.now() < until) {
+    const r = existsSync(file) ? readBridgeRecord(file) : undefined;
+    if (r !== undefined && r.pid === child.pid && (await accepts(r.port))) {
+      printDetached(o, a.json, r, false);
+      return 0;
+    }
+    if (!alive(child.pid)) break;
+    await sleep(100);
+  }
+  const running = alive(child.pid);
+  if (running) (o.end ?? processTreeEnd)(child.pid);
+  const why = lastLine(logFile);
+  return reportFailure(
+    o,
+    a.json,
+    new TermError(
+      `the detached bridge for ${address} did not start: ${running ? "timed out" : "it exited"}${
+        why === "" ? "" : ` (${why})`
+      }`,
+      "detach",
+    ),
+    "term serve",
+  );
 }
 
 /** Run `fleetctl term serve ...`; returns the exit code. */
@@ -635,9 +1059,9 @@ export async function runTermServeCommand(
 ): Promise<number> {
   const parsed = parseServeArgs(args, o);
   if (typeof parsed === "number") return parsed;
-  return parsed.on !== undefined
-    ? runServeForward(parsed, o)
-    : runServeLocal(parsed, o);
+  if (parsed.on !== undefined) return runServeForward(parsed, o);
+  if (parsed.detach || parsed.stop) return runServeDetached(parsed, o);
+  return runServeLocal(parsed, o);
 }
 
 /** Run `fleetctl term ...`; returns the exit code. */
