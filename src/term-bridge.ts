@@ -436,6 +436,13 @@ export async function startTermBridge(
           if (code !== undefined) i += 2;
           if (key !== undefined && data.line === "") keys([key]);
         } else if (data.line === "") keys(["esc"]);
+      } else if (ch < " ") {
+        // Another Ctrl key (Ctrl+D, Ctrl+Z, Ctrl+L...): pressed at once, the line kept (task P10.SS1.SH1.T213).
+        // It went into the line as a control character before, and was pasted with the next Enter.
+        data.lastWasCr = false;
+        const code = ch.charCodeAt(0);
+        if (code >= 1 && code <= 26)
+          keys([`ctrl+${String.fromCharCode(code + 96)}`]);
       } else {
         data.lastWasCr = false;
         data.line += ch;
