@@ -20,7 +20,7 @@ import {
 import { flagString, parseArgs } from "./args.ts";
 import { parseToml, stringifyToml, type TomlTable } from "./toml.ts";
 
-export const TEMPLATE_NEW_USAGE = `Usage: fleetctl agent template new <slug> [--from <template>] [--kit <kit> ...] [--title <text>] [--model <model>] [--class <class>] [--effort <effort>] [--role <role>] [--skills <skills>] [--tools <tools>] [--mcp <mcp>] [--machines <machines>] [--done <steps>] [--read-only] [--scope <project|fleet>] [--why <reason>] [--root <repo>] [--skills-dir <dir>] [--dry-run] [--json]
+export const TEMPLATE_NEW_USAGE = `Usage: fleetctl agent template new <slug> [--from <template>] [--kit <kit> ...] [--title <text>] [--rank <rank>] [--model <model>] [--class <class>] [--effort <effort>] [--role <role>] [--skills <skills>] [--tools <tools>] [--mcp <mcp>] [--machines <machines>] [--done <steps>] [--read-only] [--scope <project|fleet>] [--why <reason>] [--root <repo>] [--skills-dir <dir>] [--dry-run] [--json]
        (--kit may repeat or be a comma list; see fleetctl agent kit list)`;
 
 const SLUG = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
@@ -79,6 +79,7 @@ export async function runTemplateNew(
       "skills-dir",
       "from",
       "title",
+      "rank",
       "model",
       "class",
       "effort",
