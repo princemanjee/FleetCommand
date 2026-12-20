@@ -1,0 +1,116 @@
+/* Look B, bento (_includes/look-bento.html, task P24.SS2.SH1.T9). The first item is a large feature tile, its picture
+   on top; the others are small tiles, a square thumbnail beside the words. Everything to tune is a custom property on
+   .look-bento, set here, by a breakpoint below, or per use with the include's vars=. Colours come from the Hyperreal
+   tokens; a picture of another shape sits on its own fill (--art-fill, from _data/home_art.yml). */
+.look-bento {
+  --look-bento-columns: 4;
+  --look-bento-feature-span: 2;
+  --look-bento-feature-rows: 2;
+  --look-bento-small-span: 1;
+  --look-bento-gap: var(--space-5);
+  --look-bento-pad: var(--space-4) var(--space-5) var(--space-5);
+  --look-bento-feature-ratio: 16 / 9;
+  --look-bento-thumb: 72px;
+  --look-bento-feature-title: 26px;
+  --look-bento-title: 18px;
+  --look-bento-kicker-ink: var(--text);
+  --look-bento-text-ink: var(--text-2);
+  --look-bento-icon-size: 32px;
+  --look-bento-icon-bg: var(--primary-soft);
+  --look-bento-icon-ink: var(--on-primary-soft);
+  --look-bento-radius: var(--radius-control);
+
+  display: grid;
+  grid-template-columns: repeat(var(--look-bento-columns), minmax(0, 1fr));
+  grid-auto-flow: dense;
+  gap: var(--look-bento-gap);
+}
+.look-bento-item {
+  grid-column: span var(--look-bento-small-span);
+  display: grid;
+  grid-template-columns: var(--look-bento-thumb) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--look-bento-pad);
+  overflow: hidden;
+}
+.look-bento-item--feature {
+  grid-column: span var(--look-bento-feature-span);
+  grid-row: span var(--look-bento-feature-rows);
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+  gap: 0;
+}
+.look-bento-art {
+  min-width: 0;
+}
+.look-bento-item:not(.look-bento-item--feature) .home-art {
+  border-radius: var(--look-bento-radius);
+}
+.look-bento-item:not(.look-bento-item--feature) .home-art-name,
+.look-bento-item:not(.look-bento-item--feature) .home-art-ph .home-icon {
+  display: none;
+}
+.look-bento-item--feature .home-art {
+  aspect-ratio: var(--look-bento-feature-ratio);
+  background: var(--art-fill, var(--surface-2));
+}
+.look-bento-item--feature .home-art img {
+  object-fit: contain;
+}
+.look-bento-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.look-bento-item--feature .look-bento-text {
+  padding: var(--look-bento-pad);
+}
+.look-bento-text > * {
+  margin: 0;
+}
+.look-bento .look-kicker {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--look-bento-kicker-ink);
+  font-size: var(--look-bento-title);
+}
+.look-bento-item--feature .look-kicker {
+  font-size: var(--look-bento-feature-title);
+}
+.look-bento .look-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--look-bento-icon-size);
+  height: var(--look-bento-icon-size);
+  border-radius: var(--look-bento-radius);
+  background: var(--look-bento-icon-bg);
+  color: var(--look-bento-icon-ink);
+}
+.look-bento .look-icon .home-icon {
+  width: 56%;
+  height: 56%;
+}
+.look-bento .look-text {
+  color: var(--look-bento-text-ink);
+}
+@media (max-width: 900px) {
+  .look-bento {
+    --look-bento-columns: 1;
+    --look-bento-feature-span: 1;
+    --look-bento-feature-rows: 1;
+    --look-bento-small-span: 1;
+    --look-bento-feature-title: 20px;
+  }
+}
+@media (max-width: 640px) {
+  .look-bento {
+    --look-bento-gap: var(--space-4);
+    --look-bento-pad: var(--space-3) var(--space-4) var(--space-4);
+    --look-bento-thumb: 56px;
+  }
+}

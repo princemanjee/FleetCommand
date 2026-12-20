@@ -47,6 +47,31 @@
       <p class="hyp-small home-basis">Basis: {{ hv.measured_by }}; {{ hv.price_basis }}. Tasks differ in size from day to day, so this is what the fleet spent, not a controlled test.</p>
     </figure>
 {%- endif %}
+
+{%- comment -%} Velocity: merged tasks per day, drawn in code from the counts in _data/home_value.yml (no picture). {%- endcomment -%}
+{%- assign days = hv.merged_per_day -%}
+{%- if days and days.size > 0 %}
+{%- assign day_max = 0 -%}{%- assign day_total = 0 -%}
+{%- for d in days -%}{%- if d.tasks > day_max -%}{%- assign day_max = d.tasks -%}{%- endif -%}{%- assign day_total = day_total | plus: d.tasks -%}{%- endfor -%}
+{%- assign day_first = days | first -%}{%- assign day_last = days | last %}
+    <figure class="hyp-card hyp-m-card home-chart home-velocity" aria-labelledby="velocity-title">
+      <figcaption class="home-chart-head">
+        <h3 id="velocity-title" class="hyp-label home-chart-title">Finished tasks per day</h3>
+        <p class="home-chart-headline"><span class="hyp-display home-chart-big">{{ day_total }} merged</span> <span class="hyp-body home-chart-span">from {{ day_first.short }} to {{ day_last.short }}{% if day_last.note %} ({{ day_last.note }}){% endif %}</span> <span class="hyp-badge hyp-badge--success hyp-small">Measured</span></p>
+      </figcaption>
+      <ol class="home-cols" aria-label="Merged tasks per day">
+{%- for d in days %}
+{%- assign h = d.tasks | times: 100.0 | divided_by: day_max | round: 1 %}
+        <li class="home-col{% if d.note %} is-partial{% endif %}" style="--h: {{ h }}%">
+          <span class="hyp-label home-col-value">{{ d.tasks }}<span class="hyp-sr"> merged tasks on</span></span>
+          <span class="home-col-bar" aria-hidden="true"></span>
+          <span class="hyp-small home-col-day">{{ d.short }}{% if d.note %}<span class="home-col-note"> {{ d.note }}</span>{% endif %}</span>
+        </li>
+{%- endfor %}
+      </ol>
+      <p class="hyp-small home-basis">Basis: {{ hv.merged_basis }} {{ day_last.short }} counts only to {{ day_last.note | default: "the end of the day" }}. Task sizes vary, so this counts finished work, not effort.</p>
+    </figure>
+{%- endif %}
     <div class="home-shot-aside">
       {% include home-art.html slot="shot-spend" caption="Where spend is counted: FleetView's Spend page, estimated spend today, this week and this month. The figures in this picture are sample ones, not the measured figures above." %}
     </div>
@@ -88,16 +113,7 @@
       <h3 id="time-title" class="hyp-title-2 home-sub">Time back for what matters</h3>
       <p class="hyp-body home-view-line"><span class="hyp-badge hyp-badge--warning hyp-small">Our expectation</span> What we expect these functions to give you, from how the software works. Not a measurement.</p>
       <div class="home-timeback-art">{% include home-art.html slot="value-timeback-16x9" icon="heart" %}</div>
-      <ul class="home-time">
-{%- for t in hv.time_back %}
-        {%- capture time_art %}value-{{ t.id }}-1x1{% endcapture -%}{%- assign time_icon = t.icon %}
-        <li class="hyp-card hyp-m-card home-time-card">
-          {% include home-art.html slot=time_art icon=time_icon %}
-          <p class="hyp-title-3 home-time-title"><span class="home-area-icon">{% include home-icon.html name=time_icon %}</span>{{ t.title }}</p>
-          <p class="hyp-body home-time-line">{{ t.line }}</p>
-        </li>
-{%- endfor %}
-      </ul>
+      {% include look-bento.html items=hv.time_back card="home-card-time.html" art="value-" id="time-" vars="--look-bento-small-span: 2" %}
       <div class="home-shot-aside">
         {% include home-art.html slot="shot-decisions" caption="Every question waits on one page, with options and a recommendation: FleetView's Decisions page." %}
       </div>

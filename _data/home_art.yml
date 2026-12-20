@@ -22,7 +22,7 @@ slots:
   - id: hero-16x9
     ratio: 16x9
     brief: A calm person at a desk, one screen showing a fleet of agents at work across a Mac, a PC and a Linux box.
-    alt: "Chart: same work, a fraction of the cost. About $52 per finished task before, about $4 after, 92% lower. Below it: 85 tasks merged in a day, 99% of tokens served from cache, 93% lower cost with agent templates."
+    alt: "Chart titled Same work. A fraction of the cost. A tall bar, $52, Before: about $52 per finished task; a short bar, $4, After: about $4 per finished task; an arrow marked -92%. Three tiles: 85 tasks merged in a day; 99% of tokens served from cache; 93% lower cost with agent templates. Footer: Measured on a real fleet, Dec 2026."
     pivot: vs-tools
     alt_brief: Left, a cluttered desk with five separate tool windows; right, the same desk with one FleetCommand window.
     alt_alt: Five separate tool windows on one side, a single FleetCommand window on the other.
@@ -47,7 +47,7 @@ slots:
   - id: areas-coding-1x1
     ratio: 1x1
     brief: An agent at work in its own copy of a repository, with the main branch untouched beside it.
-    alt: "Every agent works in its own copy: five agents in glass boxes, each joined to the main line through a check gate. Nothing touches main until it passes the checks."
+    alt: "Every agent works in its own copy. Five agents at desks in glass boxes, numbered 01 to 05, each joined through a check gate to a track labelled MAIN. Nothing touches main until it passes the checks."
     pivot: style
     alt_brief: The same idea as a clean isometric line drawing; parallel branches, each with its own small agent.
     alt_alt: Isometric drawing of parallel branches, each worked by its own agent, away from the main line.
@@ -129,7 +129,7 @@ slots:
   - id: areas-orchestration-1x1
     ratio: 1x1
     brief: One supervisor directing a fleet of agents and handing a single decision to a person.
-    alt: "One supervisor, only the real decisions reach you: a Director above agents on a Mac, a Windows PC and a Linux machine, each line marked handled, and one line going up to the person as one decision for you today."
+    alt: "One supervisor. Only the real decisions reach you. A Director above agents in three groups, Mac, Windows and Linux; the lines down are marked handled, and one line goes up to a person with the note 1 decision for you today."
     pivot: style
     alt_brief: The same scene as a starship bridge in flat colour, the person in the captain's chair with one card in hand.
     alt_alt: A starship bridge drawn in flat colour, a person in the captain's chair holding a single decision card.
@@ -142,14 +142,16 @@ slots:
   # Value section: at the head of the section.
   - id: value-16x9
     ratio: 16x9
-    brief: A stack of five layers (cache, templates, local models, lessons, the Director) filtering a large pile of coins down to a few.
-    alt: Five layers filtering a large pile of cost down to a small one, the way the savings stack.
+    brief: "A typical week without orchestration beside the same week with FleetCommand: hours, context time, task counts and token meters as examples."
+    alt: "Illustrative comparison. Left, Typical week, no orchestration: a clock at 60 hrs, a pile of sticky notes, a token meter near full, 6 tasks shipped, 20% of time re-explaining context, late Friday deploy. Right, With FleetCommand: a clock at 40 hrs, a board of ticked tasks, a token meter 1/3 full, 40+ tasks shipped, memory carries context forward, done by Thursday. Footer: Illustrative week, based on measured fleet results."
     pivot: metric
     alt_brief: A simple bar falling from tall to short, labelled "Cost per finished task, about 94% lower, 13-15 Dec to 20 Dec 2026, measured".
     alt_alt: A bar chart showing cost per finished task about 94% lower from 13 to 15 December to 20 December 2026, measured.
     use: main
-    file:
+    file: typical-week-vs-fleet.webp
     alt_file:
+    label: Illustrative
+    basis: "Illustrative week. The hours, context time, task counts and token meters are examples, not measurements. Measured figures are in the value section."
 
   # Time back: one square picture per tile.
   - id: value-family-1x1
@@ -195,11 +197,73 @@ slots:
     file:
     alt_file:
 
+  # Features, by job: a square picture per role, in the rows look (_includes/look-rows.html).
+  - id: features-job-developers-1x1
+    ratio: 1x1
+    brief: A developer reviewing one finished branch while several agents keep building in their own copies.
+    alt: A developer reviewing one finished piece of work while agents keep building in their own copies.
+    pivot: vs-tools
+    alt_brief: Left, a developer juggling an editor, five terminals and a branch script; right, one review queue.
+    alt_alt: An editor, five terminals and a branch script on one side, one review queue on the other.
+    use: main
+    file:
+    alt_file:
+  - id: features-job-devops-1x1
+    ratio: 1x1
+    brief: A Mac, a Windows PC and a Linux box joined as one fleet, a guard at the merge gate.
+    alt: A Mac, a Windows PC and a Linux machine joined as one fleet, with a guard at the merge.
+    pivot: vs-tools
+    alt_brief: A remote-access window per machine and a build service on one side; one fleet map on the other.
+    alt_alt: A remote-access window for each machine on one side, one fleet map on the other.
+    use: main
+    file:
+    alt_file:
+  - id: features-job-qa-1x1
+    ratio: 1x1
+    brief: A bug report turning into a fix task, then a ticked, merged fix, along one line.
+    alt: A bug report becoming a fix task and then a merged fix, along one line.
+    pivot: style
+    alt_brief: The same path as a flat three-step comic strip, the bug, the fix at work, the tick.
+    alt_alt: A three-step comic strip, a bug, the fix at work, and a tick.
+    use: main
+    file:
+    alt_file:
+  - id: features-job-leads-1x1
+    ratio: 1x1
+    brief: A plan board with tasks moving on their own, and one question card held for the lead.
+    alt: A plan board with tasks moving on their own, and one question card held for the lead.
+    pivot: style
+    alt_brief: The same board drawn as a ship's chart table, the lead holding a single card.
+    alt_alt: A ship's chart table with the plan on it, the lead holding a single question card.
+    use: main
+    file:
+    alt_file:
+  - id: features-job-finance-1x1
+    ratio: 1x1
+    brief: A spend gauge by day and project, with a shield holding back a sprint that ran out of budget.
+    alt: A spend gauge by day and project, with a shield holding a sprint that ran out of budget.
+    pivot: metric
+    alt_brief: "Measured: cost per finished task down 94%, 13 to 15 Dec against 20 Dec 2026 (fleetctl usage, API list price)."
+    alt_alt: Cost per finished task falling 94%, measured between 13 to 15 December and 20 December 2026.
+    use: main
+    file:
+    alt_file:
+  - id: features-job-executives-1x1
+    ratio: 1x1
+    brief: One calm screen showing every project and machine, and a short list of decisions with their answers.
+    alt: One screen showing every project and machine, and a short list of decisions with their answers.
+    pivot: vs-tools
+    alt_brief: A stack of status emails and meeting invites on one side, one screen on the other.
+    alt_alt: A stack of status emails and meeting invites on one side, one dashboard screen on the other.
+    use: main
+    file:
+    alt_file:
+
   # Pictures the supervisor made in Gemini, 20 Dec 2026, placed beside the parts of the page they explain.
   - id: compare-16x9
     ratio: 16x9
     brief: One tool instead of eight; the kinds of single-purpose tool tangled on one side, one FleetCommand list on the other.
-    alt: "One tool instead of eight: an issue tracker, a CI/CD pipeline, an agent framework, team chat, a docs wiki, a cost dashboard, remote desktop and a secrets vault tangled together on one side, and the same eight ticked off in one FleetCommand panel on the other."
+    alt: "One tool instead of eight. Left, eight tangled boxes: Issue tracker, CI/CD pipeline, Agent framework, Team chat, Docs wiki, Cost dashboard, Remote desktop, Secrets vault. Right, one FleetCommand panel with the same eight ticked. Plan, build, review, merge, track, spend and secrets in one place."
     pivot: vs-tools
     alt_brief: The same eight kinds of tool as eight separate monthly bills folded into one.
     alt_alt: Eight separate bills, one for each kind of tool, folded into one.
@@ -209,7 +273,7 @@ slots:
   - id: value-stack-4x5
     ratio: 4x5
     brief: The five savings layers as stacked glass plates, with the cost per finished task falling beside them.
-    alt: "How the savings stack: five glass layers, the Director, lessons and retrospectives, local models, agent templates (93% lower cost) and the prompt cache (97 to 99% of tokens at the lowest price), with cost per finished task falling from $52 to about $4 beside them."
+    alt: "How the savings stack. Five glass layers, top to bottom: Director: only real decisions reach you. Lessons and retrospectives: fewer repeated mistakes. Local models on your machines: no per-token cost for routine work. Agent templates: right model, right effort, -93% cost. Prompt cache: 97-99% of tokens at the lowest price. Beside them an arrow down: Cost per finished task: $52 to about $4."
     fill: "#0c111d"
     label: Measured
     basis: "$52 to about $4 is 13 to 15 Dec 2026 ($472 for 9 tasks) against 18 Dec 2026 ($331 for 85). 93% is agent templates, one measured comparison (n=1). 97 to 99% is the daily cache share. Local models, lessons and the Director have no figure yet."
@@ -222,7 +286,7 @@ slots:
   - id: value-timeback-16x9
     ratio: 16x9
     brief: Four warm scenes joined by one dotted line, a laptop with the fleet working, a family dinner, an airport, a porch at sunset.
-    alt: "Your fleet ships, you get your evenings back: a laptop showing the fleet working, then a family dinner, an airport window and a quiet porch at sunset, joined by one dotted line."
+    alt: "Your fleet ships. You get your evenings back. Agents plan, build and check while you live your life. Four scenes joined by a dotted line: a laptop on a desk showing Fleet working, a family dinner, an airport window with a suitcase, and a person resting on a porch at sunset."
     pivot: style
     alt_brief: The same four moments as a flat paper-cut collage in the page's dusk colours.
     alt_alt: A paper-cut collage of a laptop, a family dinner, an airport and a porch at sunset.

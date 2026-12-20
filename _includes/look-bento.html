@@ -1,0 +1,28 @@
+{%- comment -%}
+  Look B, bento (task P24.SS2.SH1.T9): the first item as a large feature tile with its picture on top, the others as
+  small tiles with a square thumbnail beside the words. Its styles are assets/css/look-bento.css, set by custom
+  properties (with three items, vars="--look-bento-small-span: 2" stacks the two small tiles beside the large one).
+    {% include look-bento.html items=hv.time_back card="home-card-time.html" art="value-" id="time-" %}
+  items  a list of hashes, each with an `id` (and an `icon`, or the id names the icon)
+  card   the include that draws one item's words; it gets item=, id= (its heading's id), icon= and feature= (true on
+         the large tile)
+  art    picture slot prefix: the slot is <art><id>-1x1 in _data/home_art.yml (left out: no pictures)
+  id     prefix of each tile's heading id
+  vars   optional inline custom properties
+{%- endcomment -%}
+<div class="look-bento"{% if include.vars %} style="{{ include.vars }}"{% endif %}>
+{%- for look_item in include.items %}
+  {%- capture look_id %}{{ include.id }}{{ look_item.id }}{% endcapture -%}
+  {%- capture look_art %}{{ include.art }}{{ look_item.id }}-1x1{% endcapture -%}
+  {%- assign look_icon = look_item.icon | default: look_item.id -%}
+  {%- assign look_feature = forloop.first %}
+  <article class="hyp-card hyp-m-card look-bento-item{% if look_feature %} look-bento-item--feature{% endif %}" aria-labelledby="{{ look_id }}">
+{%- if include.art %}
+    <div class="look-bento-art">{% include home-art.html slot=look_art icon=look_icon %}</div>
+{%- endif %}
+    <div class="look-bento-text">
+      {% include {{ include.card }} item=look_item id=look_id icon=look_icon feature=look_feature %}
+    </div>
+  </article>
+{%- endfor %}
+</div>

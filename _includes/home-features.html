@@ -19,20 +19,8 @@
       <div class="hyp-tabpanel home-tabpanel" id="features-jobs" aria-labelledby="features-jobs-title">
         <h3 id="features-jobs-title" class="hyp-title-2 home-view-title">By job</h3>
         <p class="hyp-body home-view-line">What each role used to do by hand, what FleetCommand does now, and what is still yours.</p>
-        <div class="home-groups">
-{%- for g in site.data.features.jobs %}
-          {%- assign list = home_features | where_exp: "f", "f.jobs contains g.id" %}
-          <section class="hyp-card hyp-m-card home-group" aria-labelledby="features-job-{{ g.id }}">
-            <h4 id="features-job-{{ g.id }}" class="hyp-card-title hyp-title-3">{{ g.title }}</h4>
-            <p class="hyp-body home-group-opening">{{ g.opening }}</p>
-            <ul class="home-feature-list">
-{%- for f in list %}
-              <li><a class="hyp-label" href="{% include home-doc.html to=f.manual %}">{{ f.title }}</a> <span class="hyp-small">{{ f.line }}</span></li>
-{%- endfor %}
-            </ul>
-          </section>
-{%- endfor %}
-        </div>
+        <!-- for g in site.data.features.jobs: one row per job, in the rows look (_includes/look-rows.html). -->
+        {% include look-rows.html items=site.data.features.jobs card="home-card-group.html" art="features-job-" id="features-job-" %}
       </div>
 
       <div class="hyp-tabpanel home-tabpanel" id="features-areas" aria-labelledby="features-areas-title">
