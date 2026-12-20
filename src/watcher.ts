@@ -996,7 +996,13 @@ async function directorOnce(
     if (e instanceof DirectorElsewhere) return undefined;
     throw e;
   });
-  if (r !== undefined && (r.started.length > 0 || r.failed.length > 0))
+  if (
+    r !== undefined &&
+    (r.started.length > 0 ||
+      r.failed.length > 0 ||
+      r.unblocked.length > 0 ||
+      r.raised.length > 0)
+  )
     for (const l of passLines(r, false)) o.log?.(`director: ${l}`);
 }
 
