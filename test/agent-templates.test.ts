@@ -466,3 +466,84 @@ describe("the embedded built-in copy", () => {
     ).toContain('slug = "builder"');
   });
 });
+
+describe("agent template --json (P27.SS3.SH1.T1)", () => {
+  const run = (args: string[], machines?: { name: string; home: string }[]) => {
+    const out: string[] = [];
+    const code = runTemplateCommand(args, {
+      out: (l) => out.push(l),
+      err: () => {},
+      builtinDir: null,
+      ...(machines === undefined
+        ? {}
+        : {
+            machines: machines.map((m) => ({
+              name: m.name,
+              skills: { home: m.home, builtinDir: null, env: {} },
+            })),
+          }),
+    });
+    return { code, json: JSON.parse(out.join("\n")) };
+  };
+
+  test("list --json gives all built-in templates plus the project's own, each with its source", () => {
+    const root = join(base, "json-list");
+    mkdirSync(join(root, ".fleet", "agents"), { recursive: true });
+    writeFileSync(join(root, ".fleet", "agents", "demo.toml"), GOOD);
+    writeFileSync(
+      join(root, ".fleet", "agents", "builder.toml"),
+      GOOD.replace('slug = "demo"', 'slug = "builder"'),
+    );
+    const { code, json } = run(["list", "--json", "--root", root]);
+    expect(code).toBe(0);
+    const rows = json.templates as { slug: string; source: string }[];
+    const builtin = builtinTemplates().length;
+    expect(builtin).toBe(15);
+    expect(rows).toHaveLength(builtin + 1);
+    expect(rows.find((r) => r.slug === "demo")?.source).toBe("project");
+    expect(rows.find((r) => r.slug === "builder")?.source).toBe(
+      "project-override",
+    );
+    expect(rows.filter((r) => r.source === "built-in")).toHaveLength(
+      builtin - 1,
+    );
+  });
+
+  test("show --json names the missing skill and the machine, and counts the per-turn load", () => {
+    const root = join(base, "json-show");
+    mkdirSync(join(root, ".fleet", "agents"), { recursive: true });
+    writeFileSync(
+      join(root, ".fleet", "agents", "demo.toml"),
+      GOOD.replace(
+        'skills = ["plain-skill"]',
+        'skills = ["plain-skill", "a", "b"]',
+      ).replace("mcp = []", 'mcp = ["context7"]'),
+    );
+    const has = fakeHome("json-has");
+    const lacks = join(base, "json-lacks");
+    mkdirSync(lacks, { recursive: true });
+    const { json } = run(
+      ["show", "demo", "--json", "--root", root],
+      [
+        { name: "mac", home: has },
+        { name: "rog", home: lacks },
+      ],
+    );
+    expect(json.source).toBe("project");
+    expect(json.check.ok).toBe(false);
+    const miss = json.check.problems.find(
+      (p: { skill?: string; machine?: string }) =>
+        p.skill === "plain-skill" && p.machine === "rog",
+    );
+    expect(miss.kind).toBe("missing-skill");
+    expect(
+      json.skills.find((s: { name: string }) => s.name === "plain-skill")
+        .machines,
+    ).toEqual([
+      { machine: "mac", found: true },
+      { machine: "rog", found: false },
+    ]);
+    expect(json.load).toEqual({ skills: 3, tools: 3, mcp_servers: 1 });
+    expect(json.fields.role).toContain("Demo agent");
+  });
+});
