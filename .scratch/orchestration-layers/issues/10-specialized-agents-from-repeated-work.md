@@ -6,7 +6,7 @@
 
 **Blocked by:** 06
 
-**Status:** needs-info (draft on D6's recommended option)
+**Status:** needs-triage (built on D6; waits for the owner's go)
 
 **Spec:** .scratch/orchestration-layers/spec.md, section 7
 

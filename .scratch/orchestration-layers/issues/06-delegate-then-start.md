@@ -6,7 +6,7 @@
 
 **Blocked by:** 05
 
-**Status:** needs-info (delegation is D31; who starts is a draft on D4's recommended option; S2 is settled)
+**Status:** needs-triage (built on D31 and D4; S2 is settled; waits for the owner's go)
 
 **Spec:** .scratch/orchestration-layers/spec.md, section 4
 
