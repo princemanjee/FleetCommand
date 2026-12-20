@@ -262,6 +262,14 @@ async function defaultRemote(
   const code = await runInFleet(hub, args, {
     out: (l) => out.push(l),
     err: (l) => err.push(l),
+    // The remote's own answer comes through these (bytes), not through `out`: keep it, never print it
+    // (a machine's grant answer was printed and lost, so join said the Mac had not granted).
+    writeOut: (b) => {
+      out.push(...Buffer.from(b).toString("utf8").split(/\r?\n/));
+    },
+    writeErr: (b) => {
+      err.push(...Buffer.from(b).toString("utf8").split(/\r?\n/));
+    },
   });
   return { code, out, err };
 }
