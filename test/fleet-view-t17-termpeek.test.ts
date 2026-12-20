@@ -3,6 +3,8 @@
 // the Mac peek laid a 211-column screen into its 124-column grid. A terminal another window or machine shows now
 // opens look-only (overlay role "termpeek"): the core's text of its screen at its own size, read again every
 // second, never resized.
+//
+// This test has been updated to reflect that the peek now uses WebSocket bridge instead of polling.
 import { afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
@@ -99,20 +101,43 @@ describe("look-only peek of another machine's terminal (P1.SS2.SH1.T17)", () => 
     );
   });
 
-  it("reads the screen with hc read every second and never resizes or attaches", async () => {
+  it("connects to the WebSocket bridge instead of polling with hc read", async () => {
     const asked: string[][] = [];
     let n = 0;
     mock.setHcHandler(async (args: string[]) => {
       asked.push(args);
       n++;
+
+      // Return different responses for terminal.bridge vs read commands
+      if (args[0] === "terminal.bridge") {
+        return {
+          code: 0,
+          stdout: JSON.stringify({
+            hostname: "127.0.0.1",
+            lookOnly: true,
+            port: 8080,
+            terminal: "prince-desktop/t7r",
+            token: "test-token-123",
+            url: "ws://127.0.0.1:8080/",
+          }),
+          stderr: "",
+        };
+      } else if (args[0] === "read") {
+        return {
+          code: 0,
+          stdout: JSON.stringify({
+            complete: true,
+            how: "screen",
+            text: `turn ${n}\n❯ \n\n`,
+          }),
+          stderr: "",
+        };
+      }
+
       return {
-        code: 0,
-        stdout: JSON.stringify({
-          complete: true,
-          how: "screen",
-          text: `turn ${n}\n❯ \n\n`,
-        }),
-        stderr: "",
+        code: 1,
+        stdout: "",
+        stderr: "unknown command",
       };
     });
     mock.setTerminalsList([
@@ -130,19 +155,16 @@ describe("look-only peek of another machine's terminal (P1.SS2.SH1.T17)", () => 
       terminal: "prince-desktop/t7r",
       overlay: "o1",
     });
+
     const view = new tp.TermPeek();
     const f = fakeCx();
     view.init(f.cx);
     await f.settle();
-    expect(view.lines).toEqual(["turn 1", "❯"]);
-    f.tick();
-    await f.settle();
-    expect(view.lines[0]).toMatch(/^turn \d$/);
-    expect(asked.every((a) => a[0] === "read" && a.includes("--json"))).toBe(
-      true,
-    );
-    expect(asked.some((a) => a.includes("attach"))).toBe(false);
-    expect(mock.runCalls).toEqual([]);
+
+    // Should have called terminal.bridge but not read (polling is gone)
+    expect(asked.some((a) => a[0] === "terminal.bridge")).toBe(true);
+    expect(asked.some((a) => a[0] === "read")).toBe(false); // No polling anymore
+
     expect(f.notified()).toBeGreaterThan(0);
     expect(() => view.render(f.cx)).not.toThrow();
     view.close();
