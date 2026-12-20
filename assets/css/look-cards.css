@@ -21,7 +21,7 @@
   gap: var(--look-cards-gap);
   align-items: start;
 }
-.look-cards-item {
+.look-cards > .look-cards-item {
   grid-column: span var(--look-cards-span);
   display: flex;
   flex-direction: column;

@@ -25,7 +25,7 @@
   grid-auto-flow: dense;
   gap: var(--look-bento-gap);
 }
-.look-bento-item {
+.look-bento > .look-bento-item {
   grid-column: span var(--look-bento-small-span);
   display: grid;
   grid-template-columns: var(--look-bento-thumb) minmax(0, 1fr);
@@ -35,7 +35,7 @@
   padding: var(--look-bento-pad);
   overflow: hidden;
 }
-.look-bento-item--feature {
+.look-bento > .look-bento-item--feature {
   grid-column: span var(--look-bento-feature-span);
   grid-row: span var(--look-bento-feature-rows);
   grid-template-columns: minmax(0, 1fr);

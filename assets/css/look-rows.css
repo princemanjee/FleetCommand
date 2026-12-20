@@ -20,7 +20,7 @@
   flex-direction: column;
   gap: var(--look-rows-gap);
 }
-.look-rows-item {
+.look-rows > .look-rows-item {
   display: grid;
   grid-template-columns: var(--look-rows-art) minmax(0, 1fr);
   align-items: stretch;
@@ -84,7 +84,7 @@
   color: var(--look-rows-text-ink);
 }
 @media (max-width: 760px) {
-  .look-rows-item,
+  .look-rows > .look-rows-item,
   .look-rows-item:nth-child(even) {
     grid-template-columns: minmax(0, 1fr);
   }
