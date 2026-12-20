@@ -158,16 +158,11 @@ export interface Charter {
    */
   commit?: { trailers: boolean };
   /**
-   * `[docs] auto_publish` (task P10.SS1.SH1.T153): `true` (the default) publishes the docs update by itself after
-   * a merge to the default branch changes the manuals' sources; `false` turns it back to asking the owner
-   * ("The manuals changed: publish the docs update?").
+   * `[docs] auto_publish` (task P10.SS1.SH1.T153): `true` (the default) publishes the docs update
+   * after a merge that changes the manuals, without a decision; `false` turns it back to asking
+   * ("The manuals changed: publish the docs update?"). Absent means `true`.
    */
-  docs: { auto_publish: boolean };
-  /**
-   * `[director]` (task P10.SS1.SH1.T165): the caps and spawn order the Director keeps when it starts
-   * ready Tasks itself (src/director-charter.ts). Absent means the Director starts nothing.
-   */
-  director?: DirectorDef;
+  docs?: { auto_publish: boolean };
 }
 
 /** Applied to every key the charter leaves out. */
@@ -319,7 +314,6 @@ export function validateCharter(data: TomlTable): Charter {
       "loops",
       "repo_sync",
       "commit",
-      "director",
       "docs",
     ],
     "",
@@ -540,18 +534,13 @@ export function validateCharter(data: TomlTable): Charter {
     commitTrailers = c.bool(cm, "trailers", "commit.trailers");
   }
 
-  // [docs]: whether a manuals change publishes by itself (task P10.SS1.SH1.T153)
-  let docsAuto = true;
+  // [docs]: publish the docs update after a manuals merge without asking (task P10.SS1.SH1.T153)
+  let docsAuto: boolean | undefined;
   const dc = c.table(data, "docs", "docs");
   if (dc) {
     c.unknownKeys(dc, ["auto_publish"], "docs.");
-    docsAuto = c.bool(dc, "auto_publish", "docs.auto_publish") ?? docsAuto;
+    docsAuto = c.bool(dc, "auto_publish", "docs.auto_publish");
   }
-
-  // [director]: caps and spawn order for the Director's starts (task P10.SS1.SH1.T165)
-  let director: DirectorDef | undefined;
-  const dr = c.table(data, "director", "director");
-  if (dr) director = parseDirector(dr, SHIP_CLASSES, c.problems);
 
   // [land]: landing accepted work automatically (task P2.SS1.SH1.T57)
   let landAuto = false;
@@ -722,7 +711,7 @@ export function validateCharter(data: TomlTable): Charter {
   };
   if (localDown !== undefined) out.local_down = localDown;
   if (commitTrailers !== undefined) out.commit = { trailers: commitTrailers };
-  if (director !== undefined) out.director = director;
+  if (docsAuto !== undefined) out.docs = { auto_publish: docsAuto };
   if (name !== undefined) out.name = name;
   if (sector !== undefined) out.sector = sector;
   if (shell !== undefined) out.ship.default_shell = shell;
