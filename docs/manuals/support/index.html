@@ -152,7 +152,7 @@
 
 <p>Troubleshooting by symptom. Find what you see, then follow the steps. Each section names the real cause from past faults and the command that shows it.</p>
 
-<p>Steps for one system sit under <strong>On a Mac</strong> or <strong>On Windows (PC)</strong>. Everything else is the same on both. For short answers to common questions, see the <a href="../faq/README.md">FAQ</a>.</p>
+<p>Steps for one system sit under <strong>On a Mac</strong> or <strong>On Windows (PC)</strong>. Everything else is the same on both. For short answers to common questions, see the <a href="../faq/">FAQ</a>.</p>
 
 <h2 id="contents">Contents</h2>
 
@@ -395,7 +395,7 @@ herdr-app status       <span class="c"># what the window shows, and any errors</
 
 <p><strong>Why:</strong> the browser marks the download. The Mac release is ad hoc signed and not notarized (decision D24), so macOS stops it once.</p>
 
-<p><strong>What to do:</strong> click <strong>Open Anyway</strong> next to the blocked <code class="language-plaintext highlighter-rouge">fleetctl</code> in <strong>System Settings &gt; Privacy &amp; Security</strong>. Or, in Terminal, run <code class="language-plaintext highlighter-rouge">xattr -d com.apple.quarantine ~/.local/bin/fleetctl</code> (<code class="language-plaintext highlighter-rouge">No such xattr</code> means the mark is already gone). The <a href="../installation/README.md#if-macos-stops-a-browser-downloaded-fleetctl-gatekeeper">Installation Guide</a> explains both.</p>
+<p><strong>What to do:</strong> click <strong>Open Anyway</strong> next to the blocked <code class="language-plaintext highlighter-rouge">fleetctl</code> in <strong>System Settings &gt; Privacy &amp; Security</strong>. Or, in Terminal, run <code class="language-plaintext highlighter-rouge">xattr -d com.apple.quarantine ~/.local/bin/fleetctl</code> (<code class="language-plaintext highlighter-rouge">No such xattr</code> means the mark is already gone). The <a href="../installation/#if-macos-stops-a-browser-downloaded-fleetctl-gatekeeper">Installation Guide</a> explains both.</p>
 
 <h2 id="a-stuck-or-silent-worker">A stuck or silent worker</h2>
 
@@ -768,7 +768,7 @@ bun run upgrade
 
 <p><strong>Why:</strong> the Berth sandbox setting is on, but this system cannot give the boundary yet. On Windows the boundary is the <code class="language-plaintext highlighter-rouge">FleetCommander</code> account, which an administrator sets up once. Linux has no sandbox.</p>
 
-<p><strong>What to do:</strong> on Windows, open PowerShell as administrator and run <code class="language-plaintext highlighter-rouge">fleetctl sandbox setup --apply</code> once; the <a href="../installation/README.md#the-berth-sandbox">Installation Guide</a> has the steps. To dispatch without the boundary instead, run <code class="language-plaintext highlighter-rouge">fleetctl sandbox off</code>, and know the agent then runs without it.</p>
+<p><strong>What to do:</strong> on Windows, open PowerShell as administrator and run <code class="language-plaintext highlighter-rouge">fleetctl sandbox setup --apply</code> once; the <a href="../installation/#the-berth-sandbox">Installation Guide</a> has the steps. To dispatch without the boundary instead, run <code class="language-plaintext highlighter-rouge">fleetctl sandbox off</code>, and know the agent then runs without it.</p>
 
 <h2 id="a-report-warns-that-the-push-failed">A report warns that the push failed</h2>
 
