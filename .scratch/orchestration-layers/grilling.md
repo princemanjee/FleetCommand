@@ -34,7 +34,7 @@ Admiral and Captain code exists, but neither has ever started on this Mac. The D
 2. **An agent at every layer, always** (D18 as written). Reason: the purest form of your vision, at the highest token cost.
 3. **Code only between the First Mate and the Commanders.** The Director and fleetctl do all the middle work. Reason: the cheapest, but nobody in the middle can judge.
 
-Answer: open on the page, but D31 settles it in substance: "Every layer beloew me is an orchestrator of that level" is option 2. The spec follows option 2, and the First Mate is asked to close D3 as covered by D1.
+Answer (20 Dec 2026): option 2, "An agent at every layer, always (D18 as written)". This agrees with D31.
 
 ## Q4. Who starts a Commander, and who prepares its work? [q4-who-starts]
 
@@ -44,7 +44,7 @@ Today the Director picks ready Tasks and dispatches them itself, and a template 
 2. **The Captain dispatches its own Ship.** The Director only tells it how many slots it may use. Reason: one owner per Ship, but the Captain spends tokens on timing and capacity.
 3. **Keep the Director as is.** Reason: no change, but briefs stay as good as the word match.
 
-Answer: (open)
+Answer (20 Dec 2026): option 1, the orchestrator prepares and the Director starts.
 
 ## Q5. Who answers an agent's decision? [q5-decision-routing]
 
@@ -63,7 +63,7 @@ Today templates, kits, `fleetctl agent template draft` and workflows exist, but 
 2. **Orchestrators make and use templates freely.** Reason: the fastest, but an unchecked template can repeat a mistake across many Tasks.
 3. **Only you make templates, as today.** Reason: full control, but you become the expert on every tool.
 
-Answer: (open)
+Answer (20 Dec 2026): option 1. He also added these words to option 2's text, quoted exactly: "so a retro should run on every finished agent or finished epic so that mistakes are caught and eliminated." The spec reads this as: option 1 is the rule for specialized agents, and a retro runs on every finished agent and every finished epic (spec section 7, tickets 13 and 14).
 
 ## Q7. How does repetitive work get cheaper? [q7-cheap-routes]
 

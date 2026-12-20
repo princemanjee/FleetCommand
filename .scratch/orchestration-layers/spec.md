@@ -3,7 +3,7 @@
 Task: P10.SS1.SH1.T214. This spec is a plan only; nothing in it is built yet.
 Evidence: `gap-report.md`. Questions and answers: `grilling.md` (decisions P10.SS1.SH1.T214.D1 to D10). Picture: `layers-today-vs-vision.svg`. Tickets: `issues/`. Recorded decisions: D31 and D32 in `docs/decisions.md`.
 
-**Status, 20 Dec 2026.** The owner has answered D1 (recorded as D31) and D2 (recorded as D32). Sections 2 to 5 are built on those answers. D1 also answers D5 and most of D3. Sections 6 to 9 and the Director in section 2 still rest on recommended options while D4 and D6 to D10 are open. A section marked **(draft: Dn)** is rewritten if that answer differs. No ticket is added to the plan until the open decisions are answered.
+**Status, 20 Dec 2026.** The owner has answered D1 (recorded as D31), D2 (recorded as D32), D3 (an agent at every layer, always), D4 (the orchestrator prepares, the Director starts) and D6 (specialized agents on repeated work, plus a retro on every finished agent and every finished epic). D1 also answers D5. Sections 2 to 5 and 7 are built on those answers. Sections 6, 8 and 9 and the Director in section 2 still rest on recommended options while D7 to D10 are open. A section marked **(draft: Dn)** is rewritten if that answer differs. No ticket is added to the plan until the open decisions are answered.
 
 ## 1. What the owner gets
 
@@ -33,7 +33,7 @@ The owner's words (D31): "From top down i state my goals, and required deliverab
 - **Names.** The owner said "i dont care what name it uses". The table keeps every screen name in use today. It adds **Commodore** for the new feature layer, the naval rank between Admiral and Captain, and calls the machine agent the "First Mate of that machine", which is what each machine's First Mate is today. Plain words in `GLOSSARY.md` follow the owner's: machine agent, epic agent, feature agent, sprint agent, task agent, work item agent.
 - **What changes from D18:** a Space Station gets its own layer, and the Director becomes a layer of the chain (`src/chain.ts`, `rankForLevel`). Every other rank stays.
 - **The Director (draft: D10).** It stays code at zero tokens, as today (`src/director.ts`). Its "orders" from the Orchestrator are the priorities, the caps and the per-machine placement in the charter, which the Orchestrator sets with `fleetctl director set`. It hands each machine agent the work placed on that machine. A placement it cannot make (no machine signed in, every cap full past a time limit) goes up to the Orchestrator as a question. If the owner answers D10 with option 2, the Director becomes an agent with a template, and a ticket is added.
-- **Every layer stands as an agent** for each item that is not done and has work under it in flight (D31: "Every layer beloew me is an orchestrator of that level"). An orchestrator stops when its item is done. The watcher starts nothing itself: it wakes the layer above to start or stop one, at zero tokens.
+- **Every layer stands as an agent** for each item that is not done and has work under it in flight (D31: "Every layer beloew me is an orchestrator of that level"; D3: "An agent at every layer, always"). An orchestrator stops when its item is done. The watcher starts nothing itself: it wakes the layer above to start or stop one, at zero tokens.
 - **Each layer delegates.** It reads its item's scope, plans the items below it (with try-it steps for each), sends each child orchestrator its orders, and reports one line up. It edits no code (levels 1 to 6). Only task agents and work item agents change files.
 - **Cost.** Each agent is built from a template (section 13 of the rule pack). Levels 1 to 4 run on Opus at high effort, levels 5 and 6 on Sonnet at medium effort, and levels 7 and 8 on whatever their template names (the route ladder, section 8). An orchestrator is woken only by the change check, never on a timer with nothing new (ADR 0004).
 - **Rule pack.** Section 13 says the owner talks only to the First Mate, the Director is the First Mate's engine, and a small Ship has no Captain. D31 is newer and is his explicit word, so it wins (rule pack section 0). Section 13 is brought into line by a PRMLLMLibrary Task, which the First Mate opens.
@@ -48,7 +48,7 @@ The owner's words (D31): "From top down i state my goals, and required deliverab
 - **D20 changes.** D20 gave an agent started from FleetView without a Task its own Task in the Ad hoc Ship, dispatched at once. D32 ("Everything") is newer, so that start becomes an ask: it gets an Intake Ship like any other.
 - A bug report (`fleetctl bug add`) follows the same path. Its Intake Task is short, because a bug usually has nothing to grill.
 
-## 4. Delegate, then start (D31; who starts is draft: D4)
+## 4. Delegate, then start (D31, D4)
 
 - Each layer prepares the items below it before they start: `fleetctl task prepare <task> --agent <slug> [--model M] [--target "<text>"]... [--read <path>]... --try "<step>"...`. It sets the Task's template, model, Targets, read list and try-it steps, and marks it `prepared`. The Captain prepares its Ship's Tasks, the Commodore its Space Station's Ships, and the Admiral its Planet's Space Stations.
 - The Director starts only Tasks that are ready, unblocked, unassigned **and prepared**, and places them on machines within the caps. A ready Task left unprepared for longer than `prepare_wait_minutes` (charter, default 10) wakes its Captain once.
@@ -69,11 +69,15 @@ The owner's words (D31): "From top down i state my goals, and required deliverab
 - Before it accepts, `fleetctl task accept` runs the proof's commands again in the Berth and compares exit codes. A mismatch refuses the accept and rejects the Task, showing both outputs. `fleetctl proof check <task>` runs the same comparison on its own.
 - Every brief carries the line: "If you cannot establish something, say so with `fleetctl report unknown`; a guess reported as fact is a failure."
 
-## 7. Specialized agents from repeated work (draft: D6)
+## 7. Specialized agents from repeated work, and retros (D6)
 
 - The watcher counts accepted Tasks by kind (the template plus the top title words, using `agent-suggest`'s word match). When three Tasks of one kind were done by `builder`, it wakes the Captain holding the next such Task with a proposal.
-- The Captain runs `fleetctl agent template draft --from <three tasks>`, saves the draft with `--scope project` (ADR 0013) as a `trial` template, and proves it on one Task. The level above checks the result before the template is used again.
+- The Captain runs `fleetctl agent template draft --from <three tasks>` on the cheapest route, saves the draft with `--scope project` (ADR 0013) as a `trial` template, and proves it on one Task. The First Mate of that machine checks the result before the template is used again.
 - A fleet-wide copy is still made only through a Task (ADR 0013).
+- **Retros.** The owner added, answering D6: "a retro should run on every finished agent or finished epic so that mistakes are caught and eliminated." So:
+  - **Every finished agent.** When an agent at any level reports done, or is closed after failing, a retro runs before its item is accepted. It is a short pass on a cheap route that reads the item's reports, the decisions it raised, the rejections, the proof (section 6) and its diff. It writes `.fleet/retros/<item>.md` with what went wrong, why, and a proposed fix. A fix is one of: a lesson (ADR 0004), a change to the agent's template (ADR 0013, project scope, as a `trial`), or a follow-up Task. The level above reads the retro with the work, and a retro that names a real defect blocks the accept until the defect is fixed or recorded as a follow-up.
+  - **Every finished epic.** When a Planet's last Space Station is done, its Admiral runs an epic retro over every agent retro of that Planet. It finds mistakes that repeated, proposes fixes, and reports them up the chain. Fixes that need the owner (his rules, the rule pack) reach him as one choice on the Decisions page, like the lesson scan.
+  - The REA brief's Retro stage (`src/brief.ts`) and the library's retrospective pages (`src/library-lessons.ts`) are the existing pieces this reuses. An agent retro's lessons go into the fleet's lessons, and the library stays read-only.
 
 ## 8. Cheaper routes by proof (draft: D7)
 
@@ -105,6 +109,6 @@ The owner's words (D31): "From top down i state my goals, and required deliverab
 | | A5. Questions go up one level at a time | 07 |
 | B. Every ask through grill, spec and tickets; honest, cheaper agents | B1. Intake: every ask through grill, spec and tickets (D32) | 08 |
 | | B2. "I don't know" and proof on done (D8) | 09 |
-| | B3. Specialized agents from repeated work (D6) | 10 |
+| | B3. Specialized agents from repeated work, and retros (D6) | 10, 13, 14 |
 | | B4. Cheaper routes by proof (D7) | 11 |
 | | B5. Rule cards per level (D9) | 12 |
