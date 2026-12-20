@@ -542,6 +542,17 @@ export function installHost(options: HostOptions = {}): void {
         exports: baseModule(),
         loader: "object",
       }));
+      // The live terminal's bridge socket (task P22.SS2.SH1.T3): the check opens no sockets.
+      build.module("websocket", () => ({
+        exports: {
+          WebSocket: {
+            connect: async () => {
+              throw new Error("the screen check opens no sockets");
+            },
+          },
+        },
+        loader: "object",
+      }));
     },
   });
 }

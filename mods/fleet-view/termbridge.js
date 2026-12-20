@@ -14,7 +14,6 @@
 // Whichever path connected is shown on the live terminal, so the owner sees when the default has failed.
 import { terminals, exec, hc, shared, setShared } from "herdr";
 import { WebSocket } from "websocket";
-import { Buffer } from "buffer";
 import { fleetctlBin, fleetctlArgv, coreExecArgs, execFleetctl } from "./lib.js";
 
 export const PATH_API = "api";
@@ -156,8 +155,48 @@ export function applyOutput(screen, chunk, max = SCREEN_BYTES) {
   }
   return all;
 }
-export const utf8 = (bytes) => Buffer.from(bytes).toString("utf8");
-export const asBytes = (data) => (typeof data === "string" ? Buffer.from(data, "utf8") : data instanceof Uint8Array ? data : new Uint8Array(0));
+// UTF-8 by hand: herdr-app gives mods no global Buffer or TextDecoder (test/fleet-view.test.ts keeps it so).
+// A sequence that is broken or cut short becomes U+FFFD.
+export function utf8(bytes) {
+  let out = "";
+  const n = bytes.length;
+  for (let i = 0; i < n; ) {
+    const b = bytes[i];
+    let cp = 0xfffd;
+    let len = 1;
+    if (b < 0x80) cp = b;
+    else if (b >= 0xc2 && b < 0xe0) len = 2;
+    else if (b >= 0xe0 && b < 0xf0) len = 3;
+    else if (b >= 0xf0 && b < 0xf5) len = 4;
+    if (len > 1) {
+      let ok = i + len <= n;
+      let v = len === 2 ? b & 0x1f : len === 3 ? b & 0x0f : b & 0x07;
+      for (let k = 1; ok && k < len; k++) {
+        const c = bytes[i + k];
+        if ((c & 0xc0) !== 0x80) ok = false;
+        else v = (v << 6) | (c & 0x3f);
+      }
+      if (ok && v >= [0, 0, 0x80, 0x800, 0x10000][len] && v <= 0x10ffff && !(v >= 0xd800 && v <= 0xdfff)) cp = v;
+      else len = 1;
+    }
+    out += String.fromCodePoint(cp);
+    i += len;
+  }
+  return out;
+}
+export function asBytes(data) {
+  if (data instanceof Uint8Array) return data;
+  if (typeof data !== "string") return new Uint8Array(0);
+  const out = [];
+  for (const ch of data) {
+    const c = ch.codePointAt(0);
+    if (c < 0x80) out.push(c);
+    else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+    else if (c < 0x10000) out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+    else out.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 0x3f), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+  }
+  return new Uint8Array(out);
+}
 
 // Frames off the wire: kind byte, 4-byte big-endian length, data. Returns { frames, rest }.
 export function takeFrames(buf) {
