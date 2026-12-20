@@ -6,7 +6,7 @@
 //   MODE=fresh   nothing saved: the page from the plan files
 //   MODE=saved   a saved page in the shared store and plan files that never answer: drawn at once, "as of"
 //   MODE=offline the saved copies include the ROG's (offline) and a test container's: one card, the ROG's row offline
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -235,9 +235,11 @@ if (MODE === "offline")
     ],
     rows: [],
   });
+const appHome = mkdtempSync(join(tmpdir(), "t183-app-"));
+process.on("exit", () => rmSync(appHome, { recursive: true, force: true }));
 const { m } = await loadFleetView({
   modDir,
-  appHome: mkdtempSync(join(tmpdir(), "t183-app-")),
+  appHome,
   exec,
   hcProgram: null,
   hc,
