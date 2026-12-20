@@ -17,9 +17,10 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared, shared } from "herdr";
 import { T } from "./tokens.js";
-import { demo, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, liveAgent, liveIndex, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow } from "./lib.js";
+import { demo, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, liveAgent, liveIndex, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow, fleetHome } from "./lib.js";
 import { skeleton } from "./ide.js";
 import { asOfText } from "./chatsaved.js";
+import { traceProjects } from "./chattrace.js";
 import { projectRows, foldCopies, pageCounts, statusFor, holdsFor, ago, STATE_WORDS } from "./projectsmodel.js";
 import { planFileOf, planItemsOf, machineStates, homeFleet, mergeCopies, planSources, projectKey, savedPage, readSavedPage, SAVED_KEY, REACH_WORDS } from "./projectsplan.js";
 
@@ -110,7 +111,8 @@ function dockOf(c, ix) {
   const tasks = Array.isArray(full?.tasks) ? full.tasks : [];
   const snapPlan = Array.isArray(full?.planItems) && full.planItems.length ? full.planItems : tasks.length ? tasks : null;
   // The plan file read (one plan per project), else the copy's snapshot.
-  const items = plan?.items ?? snapPlan;
+  // No plan file anywhere: the copy's snapshot, when it has a plan, still counts.
+  const items = (plan?.missing ? snapPlan : null) ?? plan?.items ?? snapPlan;
   const unread = !items;
   return {
     ...base,
@@ -131,6 +133,20 @@ function copiesNow() {
   return mergeCopies({ listed: D.listed, homeList: D.homeList, home: D.home, localList: D.localList, saved: savedNow()?.copies })
     // The live-test scratch copies a fleetctl test leaves registered are not projects.
     .filter((c) => !/[\\/]fc-live-[^\\/]+[\\/]/.test(c.path));
+}
+
+// The try-it's trace (dev/t183-projects-window.ts): the page's first cards in this window, and the first moment every
+// card shows a count read in this window (none still reading, none drawn only from what was saved).
+const TR = (P.trace ??= { t0: 0, first: false, counted: 0 });
+const cardsLine = (rows) => rows.map((r) => `${r.name} ${r.pending ? "?" : `${r.progress.done}/${r.progress.total}`}${r.asOf ? " (saved)" : ""}`).join(", ");
+function traceCounted(rows) {
+  if (!TR.t0 || !rows.length) return;
+  // A card that says why it has no count (no plan file) is settled too.
+  const fresh = rows.every((r) => !r.pending && !r.asOf);
+  if (fresh && rows.length > TR.counted) {
+    TR.counted = rows.length;
+    traceProjects(`every card counted n=${rows.length} +${Date.now() - TR.t0} ms after the page's first draw: ${cardsLine(rows)}`);
+  }
 }
 
 /** Works the cards out from what is read so far (never in a draw); `save`: keep them for the next start. */
@@ -156,9 +172,14 @@ function publish(onPartial, save = false) {
   P.counts = pageCounts(rows);
   P.errors = [...D.errors.values()];
   P.planHome = home;
+  traceCounted(rows);
   if (save && !demo() && rows.length) {
     const keep = rows.filter((r) => !r.pending && (!r.error || r.asOf)).map((r) => (r.asOf ? { ...r, error: null } : r));
     try { setShared(SAVED_KEY, savedPage(keep, copies, home, new Date(), hereFleetName() ?? savedNow()?.here ?? null)); } catch {}
+    if (TR.t0 && keep.length !== TR.savedN) {
+      TR.savedN = keep.length;
+      traceProjects(`saved n=${keep.length} +${Date.now() - TR.t0} ms (home ${home}): ${keep.map((r) => `${r.name}@${r.machine}${(r.copies ?? []).length ? `+${r.copies.length}` : ""}`).join(", ")}`);
+    }
   }
   try { onPartial?.(); } catch {}
 }
@@ -177,6 +198,11 @@ async function readPlan(key, copies) {
     }
     if (r.offline) D.machines.set(String(c.fleet), { ...(D.machines.get(String(c.fleet)) ?? {}), reach: "offline", why: r.err });
     tried.push(`${labelOf(c.fleet)}: ${r.ok ? "not a plan" : r.missing ? "no plan file" : r.err}`);
+  }
+  // Every machine reached answered that it has no plan file: a project with no plan yet ("No plan yet: nothing to count").
+  if (tried.length && tried.every((t) => t.endsWith(": no plan file")) && !D.plans.get(key)?.items?.length) {
+    D.plans.set(key, { items: [], missing: true, from: sources[0]?.fleet ?? null, at: new Date().toISOString() });
+    return;
   }
   // Read once already: the last answer stands. Never read: say why, instead of "reading its plan" for ever.
   if (!D.plans.get(key)?.items) D.plans.set(key, { err: sources.length ? `Its plan file could not be read (${tried.join("; ")}).` : copies.length ? "No machine holding a copy can be reached now." : "" });
@@ -222,12 +248,20 @@ export async function loadProjectsPage(onPartial) {
     const [ml, settings, localList] = await Promise.all([hcMachineList(), localFleetSettings(), localRegistry()]);
     if (ml) D.machines = machineStates(ml);
     D.localList = localList;
-    D.home = homeFleet(settings?.plan_home_sector, D.machines, planHomeFleetNow());
+    D.home = homeFleet(settings?.plan_home_sector, ml ? D.machines : null, planHomeFleetNow());
+    if (TR.t0 && !TR.fast) {
+      TR.fast = true;
+      traceProjects(`fast reads +${Date.now() - TR.t0} ms: machines ${ml ? [...D.machines].map(([n, m]) => `${n} ${m.reach}${m.hosted ? " (container)" : ""}`).join(", ") : "NOT READ"} · plan home ${D.home ?? "none"} (setting ${settings ? settings.plan_home_sector ?? "unset" : "NOT READ"}) · this machine's registry ${localList.length} · fleet home ${fleetHome()}`);
+    }
     publish(onPartial);
     // The plan home's registry: every project, though this machine holds no copy of it (under a second).
     const homeRead = D.home && D.home !== "local" && !offlineFleet(D.home)
       ? fleetctlNow(D.home, ["spacedock", "ls"], { json: true }, 8000).then((r) => {
         if (r?.ok && Array.isArray(r.json)) D.homeList = r.json.filter((s) => s && s.name && s.path);
+        if (TR.t0 && !TR.homeRead) {
+          TR.homeRead = true;
+          traceProjects(`plan home's registry +${Date.now() - TR.t0} ms: ${r?.ok ? `${D.homeList.length} projects` : `NOT READ (${String(r?.err ?? "").split(/\r?\n/)[0]})`}`);
+        }
       })
       : Promise.resolve();
     // Each project's plan as soon as its copies are known (this machine's copy is read at once; the mod runtime has
@@ -459,6 +493,7 @@ function countsStrip(t, c) {
 }
 
 export function projectsView(ws, t, cx) {
+  TR.t0 ||= Date.now();
   // Read again when the answer is old; the summaries are worked out in that task, never here.
   if (Date.now() - P.at > REFRESH_MS && !(P.busy && Date.now() - P.busy < BUSY_STALE)) {
     cx.spawn(async (cx) => {
@@ -473,6 +508,10 @@ export function projectsView(ws, t, cx) {
   if (!P.rows && savedNow()?.rows?.length) {
     P.rows = savedNow().rows;
     P.counts = pageCounts(P.rows);
+  }
+  if (P.rows && !TR.first) {
+    TR.first = true;
+    traceProjects(`first cards n=${P.rows.length} +${Date.now() - TR.t0} ms after the page's first draw: ${cardsLine(P.rows)}`);
   }
   if (!P.rows) {
     return v_flex().id("mp-pj").gap(T.sp.xl)
