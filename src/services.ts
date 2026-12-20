@@ -1,0 +1,211 @@
+// The fleet-wide services list (task P27.SS1.SH1.T1): which machine hosts which service, each host's last
+// check, and the one-shot move from the Mac-only mac-services.json (ADR 0010).
+//
+// `<fleet home>/services.json` has the shape of the old mac-services.json plus, per service, `host` (a Sector, or
+// `every` for a per-machine service such as the watcher), `may_run_on` and `locked` (the rule that ties it). The
+// plan home's host is not stored: the row names the setting (`host_setting`) and the host is whatever
+// `fleetctl plan home` set, so there is no second copy. Each machine checks only the services it hosts; what
+// another host answered is read from that host's last check, never probed from here.
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { type FleetHomeOptions, thisSector } from "./fleet-home.ts";
+import {
+  type Answer,
+  EVERY,
+  MAC_SECTOR,
+  planHomeOf,
+  type ServiceDef,
+  type ServicesFile,
+} from "./mac-services.ts";
+import { isPlanHome } from "./plan-home.ts";
+
+const canon = (s: string) =>
+  s
+    .trim()
+    .toLowerCase()
+    .replace(/\.local$/, "");
+
+/** The Sector that hosts `def`, `every`, or undefined when its host setting is not set. */
+export function hostOf(def: ServiceDef, fleetHome: string): string | undefined {
+  if (def.host_setting === "plan_home_sector") return planHomeOf(fleetHome);
+  if (def.host_setting !== undefined) return undefined;
+  return def.host ?? MAC_SECTOR;
+}
+
+/** Whether this machine hosts `def`: a per-machine service everywhere, any other one only on its host. */
+export function hostedHere(
+  def: ServiceDef,
+  fleetHome: string,
+  o: FleetHomeOptions = {},
+): boolean {
+  const host = hostOf(def, fleetHome);
+  if (host === undefined) return false;
+  if (host === EVERY) return true;
+  if (def.host_setting === "plan_home_sector")
+    return isPlanHome(host, {}, { ...o, fleetHome });
+  return canon(host) === canon(thisSector({ ...o, fleetHome }));
+}
+
+/** The services this machine hosts: the only ones its check, ensure, install and watcher touch. */
+export function localServices(
+  file: ServicesFile,
+  fleetHome: string,
+  o: FleetHomeOptions = {},
+): ServicesFile {
+  return {
+    ...file,
+    services: file.services.filter((s) => hostedHere(s, fleetHome, o)),
+  };
+}
+
+// ------------------------------------------------------------ each host's last check
+
+export interface LastCheck {
+  /** The Sector that ran the check. */
+  host: string;
+  /** ISO time of the check. */
+  at: string;
+  answers: Answer[];
+}
+
+export function checkPath(fleetHome: string, host: string): string {
+  return join(fleetHome, "services", "checks", `${canon(host)}.json`);
+}
+
+/** Record this machine's check, for `fleetctl services list` here and wherever this file is copied to. */
+export function recordCheck(
+  fleetHome: string,
+  answers: Answer[],
+  o: FleetHomeOptions = {},
+  now: () => Date = () => new Date(),
+): void {
+  const host = thisSector({ ...o, fleetHome });
+  const f = checkPath(fleetHome, host);
+  mkdirSync(dirname(f), { recursive: true });
+  const tmp = `${f}.${process.pid}.tmp`;
+  const v: LastCheck = { host, at: now().toISOString(), answers };
+  writeFileSync(tmp, JSON.stringify(v));
+  renameSync(tmp, f);
+}
+
+export function readCheck(
+  fleetHome: string,
+  host: string,
+): LastCheck | undefined {
+  try {
+    const v = JSON.parse(
+      readFileSync(checkPath(fleetHome, host), "utf8"),
+    ) as LastCheck;
+    return Array.isArray(v.answers) ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// ------------------------------------------------------------ list
+
+export type ServiceState = "up" | "down" | "planned" | "unknown";
+
+export interface ServiceRow {
+  name: string;
+  what: string;
+  /** The host Sector, `every`, or null when the host setting is not set. */
+  host: string | null;
+  may_run_on: string[];
+  /** The rule that locks it to its Sectors (a locked service is not movable). */
+  locked: string | null;
+  movable: boolean;
+  state: ServiceState;
+  /** What the host's last check saw, or why there is no state. */
+  saw: string;
+  /** When that check ran (ISO), or null. */
+  checked_at: string | null;
+  keeper: string | null;
+}
+
+/** Every service with its host, its host's last check and its keeper. Probes nothing. */
+export function listRows(
+  file: ServicesFile,
+  fleetHome: string,
+  o: FleetHomeOptions = {},
+): ServiceRow[] {
+  const me = thisSector({ ...o, fleetHome });
+  const cache = new Map<string, LastCheck | undefined>();
+  const checkOf = (host: string) => {
+    if (!cache.has(host)) cache.set(host, readCheck(fleetHome, host));
+    return cache.get(host);
+  };
+  return file.services.map((s): ServiceRow => {
+    const host = hostOf(s, fleetHome) ?? null;
+    const may = s.may_run_on ?? (host === null ? [] : [host]);
+    const base = {
+      name: s.name,
+      what: s.what,
+      host,
+      may_run_on: may,
+      locked: s.locked ?? null,
+      movable: s.locked === undefined && may.length > 1,
+      keeper: s.keeper ?? null,
+    };
+    if (s.planned !== undefined)
+      return {
+        ...base,
+        state: "planned",
+        saw: `planned: ${s.planned}`,
+        checked_at: null,
+      };
+    if (host === null)
+      return {
+        ...base,
+        state: "unknown",
+        saw: "no host set (fleetctl plan home <sector>)",
+        checked_at: null,
+      };
+    // A per-machine service is shown with this machine's own check.
+    const from = host === EVERY ? me : host;
+    const last = checkOf(from);
+    const a = last?.answers.find((x) => x.name === s.name);
+    if (!last || !a)
+      return {
+        ...base,
+        state: "unknown",
+        saw: `no check from ${from} yet`,
+        checked_at: null,
+      };
+    return {
+      ...base,
+      state: a.ok ? "up" : "down",
+      saw: a.saw,
+      checked_at: last.at,
+    };
+  });
+}
+
+export function formatList(rows: ServiceRow[]): string[] {
+  const w = (k: (r: ServiceRow) => string, min: number) =>
+    Math.max(min, ...rows.map((r) => k(r).length));
+  const wn = w((r) => r.name, 7);
+  const wh = w((r) => r.host ?? "(unset)", 4);
+  const lines = [
+    `${"STATE".padEnd(9)}${"SERVICE".padEnd(wn + 2)}${"HOST".padEnd(wh + 2)}KEEPER`,
+  ];
+  for (const r of rows) {
+    const mark = r.locked !== null ? " [locked]" : "";
+    const state =
+      r.state === "up"
+        ? "up"
+        : r.state === "down"
+          ? "DOWN"
+          : r.state === "planned"
+            ? "planned"
+            : "?";
+    lines.push(
+      `${state.padEnd(9)}${r.name.padEnd(wn + 2)}${(r.host ?? "(unset)").padEnd(wh + 2)}${r.keeper ?? "-"}${mark}${r.state === "down" || r.state === "unknown" ? `  (${r.saw})` : ""}`,
+    );
+  }
+  const n = (s: ServiceState) => rows.filter((r) => r.state === s).length;
+  lines.push(
+    `${rows.length} services: ${n("up")} up, ${n("down")} down, ${n("planned")} planned, ${n("unknown")} not checked yet`,
+  );
+  return lines;
+}
