@@ -12,6 +12,7 @@ import {
   runDirectorPass,
 } from "./director.ts";
 import { workerOps } from "./director-workers.ts";
+import { OVERRIDE_USAGE, runOverride } from "./director-override-cli.ts";
 import {
   LOCAL_REQUEST_TIMEOUT_MS,
   localSlots,
@@ -23,7 +24,7 @@ import {
 import { getFleetHome } from "./fleet-home.ts";
 
 export const DIRECTOR_USAGE =
-  "Usage: fleetctl director plan [--json] | director pass [--json] | director login-check [--json] | director memory [--json] | director measure --machine <name> --on <server>=<model> [--on ...] [--chars <n>] [--json]";
+  "Usage: fleetctl director plan [--json] | director pass [--json] | director login-check [--json] | director memory [--json] | director measure --machine <name> --on <server>=<model> [--on ...] [--chars <n>] [--json] | director override <target> <n|none> --until <time> --why <text> | director override --list | director override --end <n>";
 
 export interface DirectorCommandOptions {
   out: (line: string) => void;
@@ -120,6 +121,17 @@ export async function runDirectorCommand(
   const sub = args[0];
   const rest = args.slice(1);
   if (sub === "measure") return runMeasure(rest, o);
+  if (sub === "override") {
+    if (rest.length === 0) {
+      o.err(OVERRIDE_USAGE);
+      return 1;
+    }
+    return runOverride(rest, {
+      out: o.out,
+      err: o.err,
+      ...(o.fleetHome === undefined ? {} : { fleetHome: o.fleetHome }),
+    });
+  }
   const json = rest.includes("--json");
   const unknown = rest.find((a) => a !== "--json");
   if (unknown !== undefined) {
