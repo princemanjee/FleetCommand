@@ -1,16 +1,14 @@
 // Starts the window's live connection (task P26.SS3.SH1.T1) with what the Herdr window gives: its websocket module,
-// its timers, fleetctl for the password, and its file calls for live/last.json. The protocol is in livestore.js;
+// its timers, fleetctl for the password and the rename of live/last.json, and its file calls. The protocol is in livestore.js;
 // the values it fills are lib.js's liveValues(). Started once, by the status role (main.js).
 // Only where `fleetctl livestore join` has run (<fleet home>/live-store/join.json): elsewhere nothing connects.
 import { WebSocket } from "websocket";
-import { exec, readTextFile, writeTextFile, setShared } from "herdr";
-import { fleetHome, fleetctlNow, readSecretValue, claimJob, hostOs, liveValues, liveState, setLiveState, demo } from "./lib.js";
-import { startLive, writeWhole, renameCommand } from "./livestore.js";
+import { readTextFile, writeTextFile, setShared } from "herdr";
+import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, demo } from "./lib.js";
+import { startLive, liveTmpName } from "./livestore.js";
 
 export const SECRET_WINDOW = "livestore-window";
 const REDRAW_MS = 250;
-
-const platformOf = () => ({ windows: "win32", macos: "darwin" })[hostOs()] ?? "linux";
 
 // The fleet home as fleetctl names it (a FLEET_HOME override included), asked once at start: the window's own
 // fleetHome() only knows it after the first fleet-wide read, which can take half a minute.
@@ -47,24 +45,13 @@ export function startLiveStore(cx) {
     queued = true;
     cx.timer.after(left, () => go());
   };
-  const plat = platformOf();
-  let madeDir = false;
+  // Whole file, by rename: a new file in the fleet home, then `fleetctl screen live-save` renames it over
+  // live/last.json (the same on every platform; it also makes the folder and clears leftovers).
   const saveFile = async (text) => {
-    const path = lastJsonPath();
-    if (!madeDir) {
-      const dir = path.slice(0, path.lastIndexOf("/"));
-      await (plat === "win32" ? exec("cmd.exe", ["/d", "/c", "mkdir", dir.replace(/\//g, "\\")]) : exec("mkdir", ["-p", dir])).catch(() => null);
-      madeDir = true;
-    }
-    await writeWhole(path, text, {
-      writeNew: (p, t) => writeTextFile(p, t, null),
-      rename: async (a, b) => {
-        const [cmd, args] = renameCommand(plat, a, b);
-        const r = await exec(cmd, args, { timeout: 15000 });
-        if (r?.code !== 0) throw new Error(`could not rename ${a}: ${String(r?.stderr ?? "").trim()}`);
-      },
-      remove: (p) => exec(plat === "win32" ? "cmd.exe" : "rm", plat === "win32" ? ["/d", "/c", "del", "/f", "/q", p.replace(/\//g, "\\")] : ["-f", p]),
-    });
+    const tmp = `${await liveHome()}/${liveTmpName()}`;
+    await writeTextFile(tmp, text, null);
+    const r = await fleetctlNow("local", ["screen", "live-save", tmp], {}, 20000);
+    if (!r?.ok) throw new Error(`could not save live/last.json: ${r?.err ?? "fleetctl did not answer"}`);
   };
   cx.spawn(async () => {
     try {
