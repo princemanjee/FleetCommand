@@ -22,6 +22,24 @@ export function encodeFrame(kind, data) {
   return out;
 }
 
+// Typing goes out one write at a time (task P10.SS1.SH1.T213): in the proof window the app's socket kept the first
+// 8 writes of a quick burst and lost the rest ("echo hi-t213" arrived as "echo hi-"). Text typed while a write is
+// out waits and goes in the next frame, together. `write(text)` returns at once.
+export function inputWriter(ws) {
+  let pending = "";
+  let busy = false;
+  const flush = async () => {
+    busy = true;
+    while (pending !== "") {
+      const chunk = pending;
+      pending = "";
+      try { await ws.write(encodeFrame(FRAME.INPUT, chunk)); } catch {}
+    }
+    busy = false;
+  };
+  return { write(text) { pending += String(text ?? ""); if (!busy) flush(); }, pending: () => pending };
+}
+
 // Frames can split or join across WebSocket messages; push bytes in, take whole frames out.
 export class FrameReader {
   constructor() { this.buf = new Uint8Array(0); }
@@ -33,6 +51,65 @@ export class FrameReader {
 }
 
 const parseJson = (s) => { try { return JSON.parse(s); } catch { return null; } };
+
+// Task P10.SS1.SH1.T213: herdr-core has no call that types raw bytes (only `terminal.send`, a pasted line with
+// Enter, and `terminal.keys`, named keys), so the bridge keeps the line being typed and sends it on Enter
+// (src/term-bridge.ts handleInput). Nothing reached the screen until Enter, so typing looked dead. A view keeps
+// the same line here, by the same rules, and draws it at the prompt. Returns the line after `text` is typed.
+export function draftAfter(draft, text) {
+  let line = String(draft ?? "");
+  const s = String(text ?? "");
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === "\r" || ch === "\n" || ch === "\u0003") line = "";
+    else if (ch === "\u007f" || ch === "\b") line = line.slice(0, -1);
+    else if (ch === "\t") { if (line !== "") line += "\t"; }
+    else if (ch === "\u001b") { if (s[i + 1] === "[" && s[i + 2] !== undefined) i += 2; }
+    else if (ch < " ") { /* another Ctrl key: pressed at once, the line stays */ }
+    else line += ch;
+  }
+  return line;
+}
+
+// Pasted text as the bridge takes it: line breaks become Enter (\r\n and \n alike), other control characters go.
+export function pasteText(text) {
+  return String(text ?? "").replace(/\r\n?|\n/g, "\r").replace(/[\u0000-\u0008\u000b-\u000c\u000e-\u001f\u007f]/g, "");
+}
+const ARROWS = { up: "\u001b[A", down: "\u001b[B", right: "\u001b[C", left: "\u001b[D", home: "\u001b[H", end: "\u001b[F" };
+// What a key press types into a terminal, or null when it types nothing (the Task panel's shell and the peek).
+export function keyText(e) {
+  const k = String(e?.key ?? ""), m = e?.modifiers ?? {};
+  if (m.platform) return null;
+  if (m.control && /^[a-z]$/.test(k)) return String.fromCharCode(k.charCodeAt(0) - 96);
+  if (k === "enter") return "\r";
+  if (k === "backspace") return "\u007f";
+  if (k === "tab") return m.shift ? "\u001b[Z" : "\t";
+  if (k === "escape") return "\u001b";
+  if (k === "space") return " ";
+  if (k === "delete") return "\u001b[3~";
+  if (ARROWS[k]) return ARROWS[k];
+  const ch = e?.key_char ?? (k.length === 1 ? (m.shift ? k.toUpperCase() : k) : null);
+  return ch && !m.alt ? String(ch) : null;
+}
+
+// The screen's rows with the typed line drawn after the last one (where the prompt is) and a cursor, so what is
+// typed shows before Enter sends it. `cursor` false leaves the cursor off (not focused, not live).
+export const CURSOR = "\u258f";
+export function typedRows(lines, draft, cursor = true) {
+  const rows = [...(lines ?? [])];
+  const tail = `${String(draft ?? "").replace(/\t/g, "  ")}${cursor ? CURSOR : ""}`;
+  if (tail === "") return rows;
+  if (rows.length === 0) rows.push("");
+  const last = rows[rows.length - 1];
+  rows[rows.length - 1] = `${last}${last === "" || /\s$/.test(last) ? "" : " "}${tail}`;
+  return rows;
+}
+
+// Ctrl+V, Cmd+V or Ctrl+Shift+V: paste the clipboard.
+export const isPasteKey = (e) => {
+  const k = String(e?.key ?? "").toLowerCase(), m = e?.modifiers ?? {};
+  return k === "v" && Boolean(m.control || m.platform) && !m.alt;
+};
 
 // How a view reaches the bridge for `addr`: each connect goes through connectBridge (herdr API, then hc).
 export function ensureBridge(addr, { lookOnly, deps } = {}) {
@@ -47,6 +124,7 @@ export class BridgeView {
     this.screen = new Uint8Array(0); this.text = ""; this.offset = 0;
     this.exit = null; this.err = null; this.closed = false; this.sock = null;
     this.live = false; this.path = null; this.failed = null;
+    this.draft = ""; // the line typed and not yet sent (the bridge sends it on Enter)
   }
   async open() {
     const i = this.info;
@@ -60,7 +138,10 @@ export class BridgeView {
     while (!this.closed && !this.exit && failures < 5) {
       try {
         this.sock = await this.open();
+        this.writer = inputWriter(this.sock);
         this.live = true; this.err = null; failures = 0;
+        this.draft = ""; // a new connection is a new line on the bridge
+
         this.onChange?.();
         const reader = new FrameReader();
         while (!this.closed) {
@@ -98,9 +179,11 @@ export class BridgeView {
   // Typing: refused here too when look-only, as the bridge refuses it.
   send(text) {
     if (this.lookOnly || !this.sock || !this.live) return false;
-    this.sock.write(encodeFrame(FRAME.INPUT, text)).catch(() => {});
+    (this.writer ??= inputWriter(this.sock)).write(text);
+    this.draft = draftAfter(this.draft, text);
     return true;
   }
+  paste(text) { const t = pasteText(text); return t === "" ? false : this.send(t); }
   close() { this.closed = true; try { this.sock?.close(); } catch {} }
 }
 
