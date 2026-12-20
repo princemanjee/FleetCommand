@@ -40,6 +40,11 @@ titles_from_headings:
   enabled: true
   strip_title: false
 
+# Whether the live home page (index.html) has the #features, #savings and #install sections the main menu
+# jumps to. About and Creator link to those anchors only when this is true; the home page Task
+# (P24.SS2.SH1.T5) sets it true when it moves index.md onto the home layout.
+home_has_sections: false
+
 # Every page uses the FleetCommand layout unless its front matter names another.
 defaults:
   - scope:

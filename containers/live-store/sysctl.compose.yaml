@@ -1,0 +1,19 @@
+# Applies net.ipv4.ip_nonlocal_bind=1 in the Docker Desktop VM every time Docker starts.
+# fleet-live-store binds the Tailscale address (100.x), which the VM only allows with this
+# set. The setting lives in the VM and is lost on each Docker restart, so this container
+# (restart: always) re-applies it on every start, then idles. fleet-live-store has
+# restart: unless-stopped, so if it tries first and fails it is retried once this is set.
+# Start once:  docker compose -p docker-sysctl -f containers/live-store/sysctl.compose.yaml up -d
+name: docker-sysctl
+services:
+  nonlocal-bind:
+    image: alpine:latest
+    container_name: docker-sysctl-nonlocal-bind
+    privileged: true
+    pid: host
+    network_mode: none
+    restart: always
+    command:
+      - sh
+      - -c
+      - nsenter -t 1 -n sysctl -w net.ipv4.ip_nonlocal_bind=1 && exec sleep infinity
