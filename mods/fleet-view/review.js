@@ -223,10 +223,31 @@ const toggleChip = (t, id, label, on, fn, key, tip) => h_flex().id(id).flex_none
   .on_click((_e, cx) => { cx.stop_propagation(); fn(cx); cx.notify(); })
   .child(label).child(kbd(t, key));
 
+// Tiers (fleetctl git diff, `loadMode`): auto files are read at once, on_demand ones on a click, too_large and binary ones are named only.
+const MODE_TAG = { on_demand: "large", too_large: "too large", binary: "binary" };
+// What the diff pane says for a file with no inline patch.
+function noPatch(t, idp, f, tier, s) {
+  const st = tier.state(f), n = (Number(f.additions) || 0) + (Number(f.deletions) || 0);
+  const note = (text, color = t.dim) => div().px(12).pb(12).text_size(T.text.xs).line_height(1.45).whitespace_normal().text_color(color).child(text);
+  if (!f.loadMode) return note(f.status === "untracked" ? "New file, not added to git yet (no diff until the agent stages or commits it)." : "No text diff (binary, renamed only, or too large)."); // an older fleetctl names no tier
+  if (f.loadMode === "binary") return note("Binary file: there is no text diff. Open it in Files to see its size.");
+  if (f.loadMode === "too_large") return note(`Too large to show here (${n.toLocaleString("en-US")} changed lines). Open it in Files to read the file itself.`, WARN);
+  if (st.loading) return div().pb(T.sp.sm).child(skeleton(t, 3, { avatar: false, h: T.h.rowDense }));
+  if (st.err) return v_flex().px(12).pb(12).gap(6).child(div().text_size(T.text.xs).text_color(BAD).whitespace_normal().child(st.err))
+    .child(h_flex().child(button(t, `${idp}-lf-retry`, "Try again", (_e, cx) => { tier.load(f, cx); cx.notify(); }, { small: true })));
+  if (st.done) return note(f.status === "untracked" ? "New file, not added to git yet (no diff until the agent stages or commits it)." : "No text diff (renamed or mode change only).");
+  if (f.loadMode === "on_demand") return v_flex().px(12).pb(12).gap(6)
+    .child(div().text_size(T.text.xs).text_color(t.dim).child(`Large change: ${n.toLocaleString("en-US")} changed lines, not loaded yet.`))
+    .child(h_flex().child(button(t, `${idp}-lf-load`, `Load diff (${n.toLocaleString("en-US")} lines)`, (_e, cx) => { tier.load(f, cx); cx.notify(); }, { small: true, primary: true })));
+  return div().pb(T.sp.sm).child(skeleton(t, 3, { avatar: false, h: T.h.rowDense })); // an auto file: its patch is on its way
+}
+
 // File list (+/−) and the diff of the selected file. Shared by the MR review and the worktree diff.
 // s: { sel, limit, hunk, peek, showViewed, fh, sh }. vk: key the "viewed" marks are kept under.
 // ix (optional, worktree only): inline comments { comments, at, input, pick, send, cancel }.
-function diffView(t, s, files, idp, ix, vk) {
+// tier (optional, worktree only): { state(f) -> { loading, err, done }, load(f, cx) } for a file whose patch
+// is not inline: auto files load at once, on-demand files on a click, too-large and binary files are only named.
+function diffView(t, s, files, idp, ix, vk, tier) {
   const sel = Math.min(s.sel, files.length - 1);
   const f = files[sel];
   const wrap = PREF.wrap;
@@ -257,9 +278,10 @@ function diffView(t, s, files, idp, ix, vk) {
     const y = files[j], on = j === sel, v = isViewed(vk, y);
     return h_flex().id(`${idp}-f-${j}`).h(T.h.rowDense).mx(4).px(8).gap(8).items_center().rounded(T.r.ctrl).cursor_pointer()
       .bg(on ? t.hover : clear).hover((st) => st.bg(t.hover))
-      .on_click((_e, cx) => { grab(s, cx); pickFile(s, j, cx, ix); cx.notify(); })
+      .on_click((_e, cx) => { grab(s, cx); pickFile(s, j, cx, ix); tier?.ensure(y, cx); cx.notify(); })
       .child(checkBox(t, `${idp}-fv-${j}`, v, act((cx) => toggleViewed(s, files, vk, j, cx, ix)), v ? "Viewed (V to unmark)" : "Mark as viewed (V)"))
       .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(on ? t.foreground : v ? t.dim : t.muted).child(y.path))
+      .when(Boolean(MODE_TAG[y.loadMode]), (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(y.loadMode === "on_demand" ? t.dim : WARN).child(MODE_TAG[y.loadMode])))
       .when(Boolean(y.status) && y.status !== "modified", (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(y.status === "untracked" ? WARN : t.dim).child(y.status)))
       .child(div().flex_none().text_size(T.text.xs).text_color(v ? t.dim : OK).child(`+${y.additions ?? 0}`))
       .child(div().flex_none().w(34).text_right().text_size(T.text.xs).text_color(v ? t.dim : BAD).child(`−${y.deletions ?? 0}`));
@@ -336,8 +358,9 @@ function diffView(t, s, files, idp, ix, vk) {
         .when(Boolean(liveHandle(s.sh)), (e) => e.track_scroll(s.sh))
         .font_family("JetBrains Mono").text_size(T.text.xs).line_height(1.45)
         .children(out.map((b, bi) => (b.thread ? thread(b) : codeBlock(b, bi))))
+      : tier ? noPatch(t, idp, f, tier, s)
       : div().px(12).pb(12).text_size(T.text.xs).text_color(t.dim).child(f.status === "untracked" ? "New file, not added to git yet (no diff until the agent stages or commits it)." : "No text diff (binary, renamed only, or too large).")))
-    .when(Boolean(f.truncated) && !collapsed, (el) => el.child(div().px(12).pb(6).text_size(T.text.xs).text_color(WARN).child("Diff truncated (very large file).")))
+    .when(Boolean(f.truncated) && !collapsed && !tier, (el) => el.child(div().px(12).pb(6).text_size(T.text.xs).text_color(WARN).child("Diff truncated (very large file).")))
     .when(lines.length > shown.length && !collapsed, (el) => el.child(h_flex().id(`${idp}-more`).h(T.h.rowDense).px(12).items_center().cursor_pointer()
       .border_t_1().border_color(t.border).text_size(T.text.xs).text_color(t.accent)
       .on_click((_e, cx) => { s.limit += STEP; cx.notify(); })
@@ -406,26 +429,34 @@ function demoDiff(x, scope) {
   const slug = String(x.worktree?.branch ?? `task/${x.id}`).split("/").pop().replace(/^\d+-/, "") || "change";
   const file = (path, status, diff) => {
     const ls = diff.split("\n");
-    return { path, status, diff, additions: ls.filter((l) => l.startsWith("+")).length, deletions: ls.filter((l) => l.startsWith("-")).length };
+    return { path, status, diff, loadMode: "auto", additions: ls.filter((l) => l.startsWith("+")).length, deletions: ls.filter((l) => l.startsWith("-")).length };
   };
+  // Tiered files: named with their counts, the patch read on a click (large) or never (too large, binary).
+  const big = (path, status, additions, loadMode) => ({ path, status, diff: "", loadMode, additions, deletions: 0 });
   const files = [
     file(`src/${slug}.ts`, "added", `@@ -0,0 +1,9 @@\n+// Task #${x.id}: ${slug.replace(/-/g, " ")}\n+import { config } from "./config";\n+\n+export async function run(env = config.env) {\n+  const started = Date.now();\n+  await config.client.ping();\n+  console.log(\`${slug} ok in \${Date.now() - started} ms\`);\n+  return true;\n+}`),
     file("src/config.ts", "modified", "@@ -4,9 +4,11 @@ export const config = {\n   env: process.env.NODE_ENV ?? \"development\",\n-  timeoutMs: 5000,\n+  timeoutMs: 15000,\n+  retries: 3,\n   client: createClient({\n     url: process.env.API_URL,\n-    pool: 4,\n+    pool: 8,\n+    keepAlive: true,\n   }),\n };"),
     file("tests/smoke.spec.ts", "modified", `@@ -12,4 +12,9 @@ describe("smoke", () => {\n   it("starts", async () => {\n     expect(await boot()).toBe(true);\n   });\n+\n+  it("${slug} runs", async () => {\n+    const { run } = await import("../src/${slug}");\n+    expect(await run("test")).toBe(true);\n+  });\n });`),
     file("notes/scratch.md", "untracked", ""),
+    big("data/fixtures.json", "added", 1200, "on_demand"),
+    big("data/dump.sql", "added", 30000, "too_large"),
+    { path: "assets/logo.png", status: "added", diff: "", loadMode: "binary", additions: 0, deletions: 0 },
   ];
   const pruned = Boolean(x.worktree?.pruned);
   return {
     branch: x.worktree?.branch ?? "", target: "main", base: "4e1c0a7", ahead: 3, behind: 0, dirty: pruned ? 0 : 2,
     pruned, merged: x.worktree?.merged ?? "", scope,
-    files: scope === "uncommitted" ? (pruned ? [] : files.slice(1, 2).concat(files.slice(3))) : pruned ? files.slice(0, 3) : files,
+    files: scope === "uncommitted" ? (pruned ? [] : files.slice(1, 2).concat(files.slice(3, 4))) : pruned ? files.slice(0, 3) : files,
   };
 }
+const demoBigDiff = (n) => `@@ -0,0 +1,${n} @@\n${Array.from({ length: n }, (_, i) => `+  { "id": ${i + 1}, "name": "fixture-${i + 1}", "ok": true },`).join("\n")}`;
+const DEMO_TREE = ["src", "src/config.ts", "tests", "tests/smoke.spec.ts", "data", "data/fixtures.json", "data/dump.sql", "assets", "assets/logo.png", "README.md", "package.json"]
+  .map((path) => ({ path, name: path.split("/").pop(), type: /\.[a-z]+$/.test(path) ? "file" : "dir", ...(/\.[a-z]+$/.test(path) ? { size: 1200 } : {}) }));
 
 export function wtLoad(cx, p, x, scope) {
   const k = wkey(p, x), old = W[k];
-  const s = (W[k] = { loading: true, data: null, err: "", sel: 0, limit: STEP, scope: scope ?? old?.scope ?? "all", at: null, input: WI[k] ?? null, ctx: null, local: old?.local ?? [], busy: false, fh: old?.fh ?? null, sh: old?.sh ?? null, showViewed: old?.showViewed ?? false });
-  if (demo()) { s.loading = false; s.data = demoDiff(x, s.scope); return s; }
+  const s = (W[k] = { loading: true, data: null, err: "", sel: 0, limit: STEP, scope: scope ?? old?.scope ?? "all", at: null, input: WI[k] ?? null, ctx: null, local: old?.local ?? [], busy: false, fh: old?.fh ?? null, sh: old?.sh ?? null, showViewed: old?.showViewed ?? false, mode: old?.mode ?? "diff", xd: {}, tr: old?.tr ?? null });
+  if (demo()) { s.loading = false; s.data = demoDiff(x, s.scope); if (s.mode === "files") trLoad(null, p, x, s); return s; }
   if (!engineHas("worktree", "diff")) { s.loading = false; s.err = "fleetctl cannot show a task's diff yet."; return s; }
   cx.spawn(async (cx) => {
     const r = await hp(["worktree", "diff", String(x.id)], { p: p.slug, as: "ty", json: true, scope: s.scope === "uncommitted" ? "uncommitted" : undefined }, 90000);
@@ -433,8 +464,136 @@ export function wtLoad(cx, p, x, scope) {
     else s.err = r.err || "Could not load the worktree diff.";
     s.loading = false;
     cx.notify();
+    if (!s.err) { if (s.mode === "files") trLoad(cx, p, x, s); await autoLoad(cx, p, x, s); }
   });
   return s;
+}
+
+// ------------------------------------------------------------ tiered loading
+// A file's whole patch, read with `fleetctl git diff --task <id> --file <path>`; kept in s.xd[path] = { loading, err, diff, done }.
+const AUTO_PREFETCH = 40; // auto files read at once after the list shows (the rest load when picked)
+export const patchState = (s, f) => s.xd?.[f.path] ?? {};
+export const needsPatch = (s, f) => f.loadMode === "auto" && !f.diff && f.status !== "untracked" && !patchState(s, f).done && !patchState(s, f).loading && !patchState(s, f).err;
+export function loadPatch(cx, p, x, s, f) {
+  const e = (s.xd[f.path] ??= {});
+  if (e.loading || e.done) return Promise.resolve();
+  e.loading = true; e.err = "";
+  const finish = (diff, err) => { e.loading = false; if (err) e.err = err; else { e.diff = diff; e.done = true; } };
+  if (demo()) { finish(f.loadMode === "on_demand" ? demoBigDiff(f.additions) : "", ""); return Promise.resolve(); }
+  return (async () => {
+    const r = await hp(["git", "diff"], { p: p.slug, as: "ty", tid: String(x.id), file: f.path, scope: s.scope === "uncommitted" ? "uncommitted" : undefined }, 120000);
+    let d = null;
+    if (r.ok) { try { d = r.json ?? JSON.parse(r.out); } catch { /* reported below */ } }
+    const hit = arr(d?.files).find((y) => y.path === f.path);
+    if (!r.ok) finish("", r.err || "Could not load this file's diff.");
+    else if (!d) finish("", "fleetctl git diff returned something unexpected.");
+    else finish(String(hit?.diff ?? ""), "");
+    cx?.notify();
+  })();
+}
+// Auto files are read one after another (the picked one first), so a big change opens at once and fills in.
+async function autoLoad(cx, p, x, s) {
+  const files = arr(s.data?.files);
+  for (let n = 0; n < AUTO_PREFETCH; n++) {
+    const pick = [files[Math.min(s.sel, files.length - 1)], ...files].find((f) => f && needsPatch(s, f));
+    if (!pick || W[wkey(p, x)] !== s) return;
+    await loadPatch(cx, p, x, s, pick);
+  }
+}
+
+// ------------------------------------------------------------ file tree and file view
+// `fleetctl fs tree` lists every file of the berth; `fs read` reads one (up to 1 MB). s.tr: { loading, err, entries, truncated, open, file }.
+function trLoad(cx, p, x, s) {
+  const tr = (s.tr ??= { open: new Set([""]), file: null });
+  tr.loading = true; tr.err = "";
+  if (demo()) { tr.loading = false; tr.entries = DEMO_TREE; tr.truncated = false; return; }
+  cx.spawn(async (cx) => {
+    const r = await hp(["fs", "tree"], { p: p.slug, as: "ty", tid: String(x.id) }, 90000);
+    let d = null;
+    if (r.ok) { try { d = r.json ?? JSON.parse(r.out); } catch { /* reported below */ } }
+    if (d) { tr.entries = arr(d.entries); tr.truncated = Boolean(d.truncated); } else tr.err = r.ok ? "fleetctl fs tree returned something unexpected." : (r.err || "Could not list the files.");
+    tr.loading = false;
+    cx.notify();
+  });
+}
+function trOpenFile(cx, p, x, s, path, size) {
+  const tr = s.tr;
+  const fv = (tr.file = { path, size, loading: true, err: "", limit: STEP });
+  if (demo()) { fv.loading = false; fv.binary = /\.(png|jpg)$/.test(path); fv.content = fv.binary ? "" : Array.from({ length: 900 }, (_, i) => `line ${i + 1} of ${path}`).join("\n"); fv.truncated = false; return; }
+  cx.spawn(async (cx) => {
+    const r = await hp(["fs", "read"], { p: p.slug, as: "ty", tid: String(x.id), path }, 60000);
+    let d = null;
+    if (r.ok) { try { d = r.json ?? JSON.parse(r.out); } catch { /* reported below */ } }
+    if (tr.file !== fv) return; // another file was picked meanwhile
+    if (d) Object.assign(fv, { binary: Boolean(d.binary), truncated: Boolean(d.truncated), content: String(d.content ?? ""), size: d.size ?? size });
+    else fv.err = r.ok ? "fleetctl fs read returned something unexpected." : (r.err || "Could not read this file.");
+    fv.loading = false;
+    cx.notify();
+  });
+}
+// The rows of the tree that show: a folder's children only while it and every folder above it is open.
+export function treeRows(entries, open) {
+  const rows = [];
+  // Folders before files at every level, then by name.
+  const key = (e) => e.path.split("/").map((seg, i, all) => `${i < all.length - 1 || e.type === "dir" ? "0" : "1"}${seg.toLowerCase()}`).join("\0");
+  for (const e of [...arr(entries)].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0))) {
+    const parts = e.path.split("/");
+    let shown = true;
+    for (let i = 1; i < parts.length; i++) if (!open.has(parts.slice(0, i).join("/"))) { shown = false; break; }
+    if (shown) rows.push({ e, depth: parts.length - 1 });
+  }
+  return rows;
+}
+const fmtSize = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`);
+
+function filesView(host, t, p, x, s, changed) {
+  const tr = s.tr;
+  if (!tr || tr.loading) return div().pb(T.sp.sm).child(skeleton(t, 5, { avatar: false, h: T.h.rowDense }));
+  if (tr.err) return v_flex().px(12).pb(12).gap(8).child(div().text_size(T.text.xs).text_color(BAD).whitespace_normal().child(tr.err))
+    .child(h_flex().child(button(t, "mp-wt-tr-retry", "Try again", (_e, cx) => { trLoad(cx, p, x, s); cx.notify(); }, { small: true })));
+  const rows = treeRows(tr.entries, tr.open);
+  const byPath = new Map(changed.map((f) => [f.path, f]));
+  const row = ({ e, depth }, j) => {
+    const dir = e.type === "dir", on = tr.file?.path === e.path, c = byPath.get(e.path), open = tr.open.has(e.path);
+    return h_flex().id(`mp-wt-tr-${j}`).h(T.h.rowDense).mx(4).pl(8 + depth * 14).pr(8).gap(6).items_center().rounded(T.r.ctrl).cursor_pointer()
+      .bg(on ? t.hover : clear).hover((st) => st.bg(t.hover))
+      .on_click((_e, cx) => {
+        if (dir) { if (open) tr.open.delete(e.path); else tr.open.add(e.path); }
+        else trOpenFile(cx, p, x, s, e.path, e.size);
+        cx.notify();
+      })
+      .child(iconEl(dir ? (open ? "chevron-down" : "chevron-right") : "file-text", t.dim, 11))
+      .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(on || dir ? t.foreground : t.muted).child(e.name))
+      .when(Boolean(c), (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(c.status === "untracked" ? WARN : OK).child(c.status === "added" || c.status === "untracked" ? "new" : c.status === "deleted" ? "deleted" : "changed")))
+      .when(!dir && e.size != null, (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(fmtSize(e.size))));
+  };
+  const list = v_flex().id("mp-wt-tree").py(4).max_h(240).overflow_y_scrollbar().border_t_1().border_color(t.border)
+    .when(rows.length === 0, (el) => el.child(div().px(12).py(6).text_size(T.text.xs).text_color(t.dim).child("This berth holds no files.")))
+    .children(rows.map(row))
+    .when(tr.truncated, (el) => el.child(div().px(12).py(4).text_size(T.text.xs).text_color(WARN).child("The list is cut short (very many files).")));
+  const fv = tr.file;
+  const lines = fv && !fv.loading && !fv.err && !fv.binary ? String(fv.content ?? "").replace(/\n$/, "").split("\n") : [];
+  const shown = lines.slice(0, fv?.limit ?? STEP);
+  const inDiff = fv ? changed.findIndex((f) => f.path === fv.path) : -1;
+  const view = !fv ? div().px(12).py(8).text_size(T.text.xs).text_color(t.dim).child("Pick a file to read it.")
+    : v_flex().border_t_1().border_color(t.border)
+      .child(h_flex().h(T.h.rowDense).px(12).gap(8).items_center().text_size(T.text.xs).text_color(t.muted)
+        .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(fv.path))
+        .when(fv.size != null, (el) => el.child(div().flex_none().text_color(t.dim).child(fmtSize(fv.size))))
+        .when(inDiff >= 0, (el) => el.child(button(t, "mp-wt-fv-diff", "Show its diff", (_e, cx) => { s.mode = "diff"; pickFile(s, inDiff, cx, null); cx.notify(); }, { small: true, ghost: true }))))
+      .when(fv.loading, (el) => el.child(div().pb(T.sp.sm).child(skeleton(t, 4, { avatar: false, h: T.h.rowDense }))))
+      .when(Boolean(fv.err), (el) => el.child(div().px(12).pb(12).text_size(T.text.xs).text_color(BAD).whitespace_normal().child(fv.err)))
+      .when(Boolean(fv.binary), (el) => el.child(div().px(12).pb(12).text_size(T.text.xs).text_color(t.dim).child("Binary file: not shown.")))
+      .when(lines.length > 0, (el) => el.child(v_flex().id("mp-wt-fv-body").w_full().max_h(560).overflow_y_scrollbar().pb(6).font_family("JetBrains Mono").text_size(T.text.xs).line_height(1.45)
+        .children(shown.map((ln, i) => h_flex().id(`mp-wt-fv-${i}`).items_start().min_h(17)
+          .child(div().flex_none().w(44).pr(6).text_right().text_color(t.dim).child(String(i + 1)))
+          .child(div().flex_1().min_w(0).whitespace_normal().pr(12).text_color(t.foreground).child(ln.length ? ln : " "))))))
+      .when(Boolean(fv.truncated), (el) => el.child(div().px(12).pb(6).text_size(T.text.xs).text_color(WARN).child("Showing the first 1 MB of this file.")))
+      .when(lines.length > shown.length, (el) => el.child(h_flex().id("mp-wt-fv-more").h(T.h.rowDense).px(12).items_center().cursor_pointer()
+        .border_t_1().border_color(t.border).text_size(T.text.xs).text_color(t.accent)
+        .on_click((_e, cx) => { fv.limit += STEP; cx.notify(); })
+        .child(`Show more (${lines.length - shown.length} more lines)`)));
+  return v_flex().child(list).child(view);
 }
 
 // One comment input per task, bound once; it sends with the task's current state (s.ctx is set on pick).
@@ -499,8 +658,21 @@ export function worktreeDiff(host, t, p, x) {
       .tooltip(k === "all" ? `Everything on ${w.branch} since it left the default branch, uncommitted work included` : "Only what is not committed yet: the agent's current turn")
       .on_click((_e, cx) => { if ((s?.scope ?? "all") !== k) wtLoad(cx, p, x, k); cx.notify(); })
       .child(label)));
-  const files = arr(d?.files);
+  // A file read on demand carries its patch from s.xd; the counts stay the list's own.
+  const files = arr(d?.files).map((f) => (s?.xd?.[f.path]?.diff != null ? { ...f, diff: s.xd[f.path].diff } : f));
   const sum = (key) => files.reduce((a, y) => a + (Number(y[key]) || 0), 0);
+  const mode = s?.mode ?? "diff";
+  const modeSeg = h_flex().flex_none().h(24).p(2).gap(2).rounded(T.r.ctrl).bg(t.raised)
+    .children([["diff", "Diff"], ["files", "Files"]].map(([k, label]) => h_flex().id(`mp-wt-mode-${k}`).h(20).px(6).items_center().rounded(T.r.chip).cursor_pointer()
+      .bg(mode === k ? t.surface : clear).text_size(T.text.xs).text_color(mode === k ? t.foreground : t.muted)
+      .tooltip(k === "diff" ? "What changed, file by file" : "Every file in the berth, changed or not")
+      .on_click((_e, cx) => {
+        if (!s || s.mode === k) return;
+        s.mode = k;
+        if (k === "files" && (!s.tr || s.tr.err || !s.tr.entries)) trLoad(cx, p, x, s);
+        cx.notify();
+      })
+      .child(label)));
   const facts = d ? [
     `${d.ahead ?? 0} commit${d.ahead === 1 ? "" : "s"} ahead`,
     d.behind ? `${d.behind} behind` : "",
@@ -510,7 +682,8 @@ export function worktreeDiff(host, t, p, x) {
     .child(h_flex().gap(6).items_center()
       .child(iconEl("git-branch", t.muted, 12))
       .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).font_medium().child(`${w.branch} → ${d?.target ?? "main"}`))
-      .child(scopeSeg)
+      .child(modeSeg)
+      .when(mode === "diff", (el) => el.child(scopeSeg))
       .child(iconButton(t, "mp-wt-refresh", "loop", (_e, cx) => { wtLoad(cx, p, x); cx.notify(); }, "Refresh", { size: 24 })))
     .child(h_flex().gap(8).items_center().text_size(T.text.xs)
       .child(div().flex_1().min_w(0).truncate().text_color(d?.dirty ? WARN : t.dim)
@@ -535,6 +708,8 @@ export function worktreeDiff(host, t, p, x) {
     send: (cx) => wtSend(host, cx, s, p, x),
     cancel: (cx) => { s.at = null; cx.notify(); },
   };
-  return box.child(head).child(diffView(t, s, files, "mp-wt", ix, wkey(p, x)))
+  if (mode === "files") return box.child(head).child(filesView(host, t, p, x, s, files));
+  const tier = { state: (f) => patchState(s, f), load: (f, cx) => loadPatch(cx, p, x, s, f), ensure: (f, cx) => { if (needsPatch(s, f)) loadPatch(cx, p, x, s, f); } };
+  return box.child(head).child(diffView(t, s, files, "mp-wt", ix, wkey(p, x), tier))
     .when(files.length === 0 && s.scope === "uncommitted", (el) => el.child(div().px(12).pb(8).text_size(T.text.xs).text_color(t.dim).child("Nothing uncommitted: the last turn was committed.")));
 }
