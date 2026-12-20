@@ -67,7 +67,13 @@ test("the Chain of Command docs and the home page show the diagram and the infog
   expect(
     Bun.file(join(root, "assets", "img", "home", slot?.file as string)).size,
   ).toBeGreaterThan(0);
-  expect(docs).toContain(
-    `![${slot?.alt}](../../../assets/img/home/${slot?.file})`,
+  // The manuals site reaches only a manual's own img/ folder, so the docs keep a copy, byte for byte the same.
+  expect(docs).toContain(`![${slot?.alt}](img/${slot?.file})`);
+  const inDocs = readFileSync(
+    join(root, "docs", "manuals", "instructions", "img", slot?.file as string),
   );
+  const onSite = readFileSync(
+    join(root, "assets", "img", "home", slot?.file as string),
+  );
+  expect(inDocs.equals(onSite)).toBe(true);
 });
