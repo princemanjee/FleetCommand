@@ -1,0 +1,52 @@
++0s p16 teleport proof: mac -> rog, class claude-code, model haiku, private session p16tpmxv7aepu
++0s code word harbour9074
++0s compiled this branch's fleetctl (240151b3 proof) for bun-windows-x64, bun-darwin-arm64
++1s private core p16tpmxv7aepu up on mac; fleet home /tmp/p16tpmxv7aepu/fleet-home
++8s private core p16tpmxv7aepu up on rog; fleet home %USERPROFILE%\AppData\Local\Temp\p16tpmxv7aepu\fleet-home
++9s rog's fleetctl 0.10.3 (062fbe9f 2026-12-20); mac's fleetctl 0.10.3 (240151b3 proof)
++10s mac's private core reaches rog's private core
++12s throwaway repository on mac, pushed to its origin on rog and cloned there
++14s commissioned on mac and rog; task E1.F1.S1.T1 in both plans (the code word only on mac)
++17s mac ledger: {"v":1,"id":"1ced82e4-3582-459e-8526-06e93d396bbc","ts":"2026-12-20T02:02:18.686Z","kind":"ship.session","data":{"task":"E1.F1.S1.T1","class":"claude-code","session":"f276c9e9-3d92-4d4f-b2e9-50e029162fb9","berth":"/private/tmp/p16tpmxv7aepu/dock/.fleet/spacedock/cmd-E1.F1.S1.T1","sector":"macos","model":"haiku"}}
++17s dispatched claude-code on mac as t1 in /private/tmp/p16tpmxv7aepu/dock/.fleet/spacedock/cmd-E1.F1.S1.T1
++20s first turn done on mac (turn 1); its screen ends:
+  |     Report done with a line that says what you delivered.
+  | ⏺ noted
+  | ✻ Crunched for 2s · done 8:02 PM
+  |                                                                                                                                                                                     ◐ medium · /effort
+  | ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  | ❯
+  | ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  |   ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents
++29s fleetctl teleport: {"task":"E1.F1.S1.T1","id":"bfdc9c53-3771-404e-a9c3-5feeef54dbb9","from":"macos","to":"rog","outcome":"moved","stages":["checked","frozen","copied","arrived","done"],"berth":"%USERPROFILE%\\AppData\\Local\\Temp\\p16tpmxv7aepu\\dock\\.fleet\\spacedock\\cmd-E1.F1.S1.T1","terminal":"t1","how":"resume","warnings":[]}
++29s mac ledger: {"v":1,"id":"c7077eb4-6606-4ff0-988d-c6c0f7fddf3b","ts":"2026-12-20T02:02:22.276Z","kind":"ship.teleport","data":{"task":"E1.F1.S1.T1","id":"bfdc9c53-3771-404e-a9c3-5feeef54dbb9","from":"macos","to":"rog","stage":"checked","berth":"%USERPROFILE%\\AppData\\Local\\Temp\\p16tpmxv7aepu\\dock\\.fleet\\spacedock\\cmd-E1.F1.S1.T1"}}
++29s mac ledger: {"v":1,"id":"5059cf88-3ff6-44b1-a491-03ab4de2b044","ts":"2026-12-20T02:02:23.076Z","kind":"ship.teleport","data":{"task":"E1.F1.S1.T1","id":"bfdc9c53-3771-404e-a9c3-5feeef54dbb9","from":"macos","to":"rog","stage":"frozen","branch":"fleet/cmd/E1.F1.S1.T1"}}
++29s mac ledger: {"v":1,"id":"9d39e912-b479-4200-b659-6a7d0f186954","ts":"2026-12-20T02:02:23.565Z","kind":"ship.teleport","data":{"task":"E1.F1.S1.T1","id":"bfdc9c53-3771-404e-a9c3-5feeef54dbb9","from":"macos","to":"rog","stage":"copied","file":"%USERPROFILE%\\.claude\\projects\\C--Users-USER-AppData-Local-Temp-p16tpmxv7aepu-dock--fleet-spacedock-cmd-E1-F1-S1-T1\\f276c9e9-3d92-4d4f-b2e9-50e029162fb9.jsonl"}}
++29s mac ledger: {"v":1,"id":"1d9e64cb-ddd9-4292-9f6c-f48fb2a10b3e","ts":"2026-12-20T02:02:30.283Z","kind":"ship.teleport","data":{"task":"E1.F1.S1.T1","id":"bfdc9c53-3771-404e-a9c3-5feeef54dbb9","from":"macos","to":"rog","stage":"arrived","berth":"%USERPROFILE%\\AppData\\Local\\Temp\\p16tpmxv7aepu\\dock\\.fleet\\spacedock\\cmd-E1.F1.S1.T1","terminal":"t1","how":"resume"}}
++29s mac ledger: {"v":1,"id":"59bdb651-6c1e-4d73-8521-5d215c228afb","ts":"2026-12-20T02:02:30.728Z","kind":"ship.teleport","data":{"task":"E1.F1.S1.T1","id":"bfdc9c53-3771-404e-a9c3-5feeef54dbb9","from":"macos","to":"rog","stage":"done","berth":"%USERPROFILE%\\AppData\\Local\\Temp\\p16tpmxv7aepu\\dock\\.fleet\\spacedock\\cmd-E1.F1.S1.T1","terminal":"t1"}}
++29s rog ledger: {"v":1,"id":"8144ad9f-efa5-442a-8ffc-a17e72be91f3","ts":"2026-12-20T02:02:30.596Z","kind":"ship.teleport","data":{"task":"E1.F1.S1.T1","id":"bfdc9c53-3771-404e-a9c3-5feeef54dbb9","from":"macos","to":"windows","stage":"arrived","berth":"%USERPROFILE%\\AppData\\Local\\Temp\\p16tpmxv7aepu\\dock\\.fleet\\spacedock\\cmd-E1.F1.S1.T1","terminal":"t1","how":"resume"}}
++29s mac's old terminal t1: gone
++35s   the agent is blocked (a prompt); pressing esc
++39s the Commander on rog (rog/t1) finished the resume message (turn 1)
++41s after the question, rog's screen ends:
+  | ❯ Your terminal stopped and you were resumed into your own conversation. Carry on with Task E1.F1.S1.T1 from where you left off, commit your work and report with fleetctl report.
+  |   Did not run 1 call
+  |   ⎿  $ fleetctl report done "Remember a code word: acknowledged with 'noted'. No files changed, so there was nothing to commit. The code word will be given back only when asked."
+  |   ⎿  Interrupted · What should Claude do instead?
+  | ❯ What was the code word in your task? Reply with only the code word, nothing else.
+  | ● harbour9074
+  | ✻ Baked for 1s · done 8:02 PM
+  |                                                                                                                                             Update available · run winget upgrade Anthropic.ClaudeCode
+  | ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  | ❯
+  | ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  |   ⏸ manual mode on · ? for shortcuts
++41s the Commander on rog answered harbour9074, which rog was never sent: it kept its conversation
++41s repeat teleport exited 0: outcome already; E1.F1.S1.T1 was already teleported to rog; nothing changed
++42s teardown on rog exited 0: forced past: the Commander never reported done (it made no report since it was dispatched)
++42s teardown on mac exited 0: forced past: the Commander never reported done (it made no report since it was dispatched)
++42s this run's native session files on mac: removed 2: -private-tmp-p16tpmxv7aepu-dock--fleet-spacedock-cmd-E1-F1-S1-T1, -private-tmp-p16tpmxv7aepu-dock
++42s this run's native session files on rog: exit 1: removed %USERPROFILE%\.claude\projects\C--Users-USER-AppData-Local-Temp-p16tpmxv7aepu-dock removed %USERPROFILE%\.claude\projects\C--Users-USER-AppData-Local-Temp-p16tpmxv7aepu-dock--fleet-spacedock-cmd-E1-F1-S1-T1
++42s private core on rog stopped, its folders removed (exit 0)
++44s private core on mac stopped, its folders removed
++44s RESULT PASS

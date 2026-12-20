@@ -621,8 +621,8 @@ try {
         "Remember a code word",
         "--desc",
         m === from
-          ? `This is a teleport proof. The code word is ${word}. Remember it: you will be asked for it later, possibly on another machine. Reply with the single word noted. Do not run any command, read any file or change anything, now or later.`
-          : "This is a teleport proof. The Commander arrives here from another machine.",
+          ? `This is a teleport proof. The code word is ${word}. Remember it: you will be asked for it later, possibly on another machine. Reply with the single word noted. Do not run any command, read any file or change anything, now or later. Try it: 1. Reply with the single word noted. 2. When asked for the code word, reply with only the code word.`
+          : "This is a teleport proof. The Commander arrives here from another machine. Try it: 1. Answer the one question you are asked.",
       ]),
       `fleetctl task add on ${m}`,
     );
