@@ -13,10 +13,13 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { findShipClass } from "../src/adapters.ts";
+import { writeBackfillMarker } from "../src/agent-suggest.ts";
 import {
   type AgentTemplate,
   allTemplateSkills,
   builtinTemplates,
+  checkTemplate,
+  loadTemplates,
   toAgentTemplate,
 } from "../src/agent-templates.ts";
 import { main } from "../src/cli.ts";
@@ -31,6 +34,8 @@ import {
   runChoice,
 } from "../src/dispatch-template.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
+import { readLedger } from "../src/ledger.ts";
+import type { PluginInstaller } from "../src/template-skills.ts";
 import {
   findItem,
   importPlan,
@@ -252,8 +257,13 @@ async function cli(
   args: string[],
   task: Record<string, unknown> = {},
   templates: Record<string, string> = {},
+  /** Runs on the repo before the dispatch (task P23.SS1.SH1.T7: the backfill's mark). */
+  before?: (dir: string) => void,
+  /** The plugin installer (task P10.SS1.SH1.T177); default: never install. */
+  installPlugin: PluginInstaller | false = false,
 ) {
   const dir = await repo(task, templates);
+  before?.(dir);
   const core = fakeCore();
   const out: string[] = [];
   const err: string[] = [];
@@ -267,6 +277,7 @@ async function cli(
       homePull: async () => ({ state: "skipped", line: "" }),
       skillsDir: SKILLS_LIB,
       sandbox: { fleetHome },
+      installPlugin,
     },
   );
   return {
@@ -500,6 +511,23 @@ describe("a dispatched Commander", () => {
     expect(it.detail?.template).toBe("builder");
   });
 
+  test("once the backfill has run, a Task with no template is refused instead of using builder (task P23.SS1.SH1.T7)", async () => {
+    const mark = (dir: string) =>
+      writeBackfillMarker(dir, { at: "2026-12-19T00:00:00Z", set: 0, kept: 1 });
+    const r = await cli([], {}, {}, mark);
+    expect(r.code).toBe(1);
+    expect(r.errText).toContain("no_template");
+    expect(r.errText).toContain("the backfill has run on this plan");
+    expect(r.errText).toContain(`fleetctl plan set ${TASK} --agent <slug>`);
+    expectNothingCreated(r);
+    // A named template still dispatches after the backfill.
+    const named = await cli([], { agent: "alpha" }, {}, mark);
+    expect(named.code).toBe(0);
+    expect(named.errText).not.toContain("using builder");
+    const flag = await cli(["--agent", "beta"], {}, {}, mark);
+    expect(flag.code).toBe(0);
+  });
+
   test("with no template and no try-it steps the fallback only warns", async () => {
     const r = await cli([], { desc: "no steps here" });
     expect(r.code).toBe(0);
@@ -535,23 +563,189 @@ describe("dispatch refuses before anything is created", () => {
     expectNothingCreated(r);
   });
 
-  test("a template naming a skill this machine lacks fails its check", async () => {
+  test("a template with a malformed skill name fails its check", async () => {
     const r = await cli(
-      ["--agent", "lacking"],
+      ["--agent", "malformed"],
       {},
       {
-        lacking: COMMANDER_TOML("lacking").replace(
+        malformed: COMMANDER_TOML("malformed").replace(
           '["stand-in"]',
-          '["not-installed-anywhere"]',
+          '["a:b:c"]',
         ),
       },
     );
     expect(r.code).toBe(1);
     expect(r.errText).toContain("bad_template");
-    expect(r.errText).toContain("not-installed-anywhere");
+    expect(r.errText).toContain('invalid skill name "a:b:c"');
     expectNothingCreated(r);
   });
 
+  test("a skill the Task itself names is required: missing, it refuses (task P10.SS1.SH1.T177)", async () => {
+    const plain = await cli(["--agent", "alpha"], {
+      skills: ["not-installed-anywhere"],
+    });
+    expect(plain.code).toBe(1);
+    expect(plain.errText).toContain("missing_skill");
+    expect(plain.errText).toContain("not-installed-anywhere");
+    expectNothingCreated(plain);
+  });
+});
+
+// ---------------------------------------------------------------- wanted skills (task P10.SS1.SH1.T177)
+
+describe("a template's skills are wanted: a missing one does not refuse the dispatch", () => {
+  const LACKING = {
+    lacking: COMMANDER_TOML("lacking").replace(
+      '["stand-in"]',
+      '["stand-in", "absent-plugin:tdd", "not-installed-anywhere"]',
+    ),
+  };
+  const dispatchEvent = (dir: string) =>
+    readLedger(join(dir, ".fleet", "ledger", "events.jsonl")).records.find(
+      (x) => x.kind === "ship.dispatch",
+    );
+
+  test("it starts without them; the brief, the warning and the ledger name each", async () => {
+    const r = await cli(["--agent", "lacking"], {}, LACKING);
+    expect(r.code).toBe(0);
+    expect(r.core.runs.length).toBe(1);
+    expect(r.brief).toContain(
+      "4. skills: stand-in, absent-plugin:tdd, not-installed-anywhere; not on this machine, so you start without: absent-plugin:tdd, not-installed-anywhere",
+    );
+    expect(r.errText).toContain(
+      "template lacking: started without absent-plugin:tdd, not-installed-anywhere, not on this machine",
+    );
+    expect(r.errText).toContain("fleetctl lint skills lists it");
+    const ev = dispatchEvent(r.dir);
+    expect(ev?.data).toMatchObject({
+      template: "lacking",
+      skills_missing: ["absent-plugin:tdd", "not-installed-anywhere"],
+    });
+    expect(
+      (ev?.data as Record<string, unknown>).plugins_installed,
+    ).toBeUndefined();
+  });
+
+  test("a template with every skill present says nothing about missing skills", async () => {
+    const r = await cli(["--agent", "alpha"]);
+    expect(r.code).toBe(0);
+    expect(r.brief).not.toContain("not on this machine");
+    expect(r.errText).not.toContain("started without");
+    expect(
+      (dispatchEvent(r.dir)?.data as Record<string, unknown>).skills_missing,
+    ).toBeUndefined();
+  });
+
+  test("the plugin is installed when a known marketplace lists it, and the run has the skill", async () => {
+    const pluginsDir = join(base, ".claude", "plugins");
+    const marketDir = join(base, "markets", "test-market");
+    mkdirSync(join(marketDir, ".claude-plugin"), { recursive: true });
+    writeFileSync(
+      join(marketDir, ".claude-plugin", "marketplace.json"),
+      JSON.stringify({
+        name: "test-market",
+        plugins: [{ name: "installable-plugin", source: "./p" }],
+      }),
+    );
+    writeFileSync(
+      join(pluginsDir, "known_marketplaces.json"),
+      JSON.stringify({ "test-market": { installLocation: marketDir } }),
+    );
+    const calls: string[] = [];
+    const installer: PluginInstaller = (plugin, market) => {
+      calls.push(`${plugin}@${market}`);
+      writeSkill(
+        join(pluginsDir, "cache", market, plugin, "1.0.0", "skills", "tdd"),
+        `${plugin}:tdd`,
+      );
+      return { ok: true, detail: "installed" };
+    };
+    try {
+      const r = await cli(
+        ["--agent", "inst"],
+        {},
+        {
+          inst: COMMANDER_TOML("inst").replace(
+            '["stand-in"]',
+            '["installable-plugin:tdd", "absent-plugin:tdd"]',
+          ),
+        },
+        undefined,
+        installer,
+      );
+      expect(r.code).toBe(0);
+      // Only the plugin a marketplace lists is installed; the other stays missing.
+      expect(calls).toEqual(["installable-plugin@test-market"]);
+      expect(r.errText).toContain(
+        "template inst: installed plugin installable-plugin@test-market",
+      );
+      expect(r.brief).toContain(
+        "not on this machine, so you start without: absent-plugin:tdd",
+      );
+      expect(r.brief).not.toContain("start without: installable-plugin");
+      expect(dispatchEvent(r.dir)?.data).toMatchObject({
+        skills_missing: ["absent-plugin:tdd"],
+        plugins_installed: ["installable-plugin@test-market"],
+      });
+    } finally {
+      rmSync(join(pluginsDir, "known_marketplaces.json"), { force: true });
+      rmSync(join(pluginsDir, "cache", "test-market"), {
+        recursive: true,
+        force: true,
+      });
+    }
+  });
+
+  test("a failed install still starts, and says why the plugin is missing", async () => {
+    const pluginsDir = join(base, ".claude", "plugins");
+    const marketDir = join(base, "markets", "fail-market");
+    mkdirSync(join(marketDir, ".claude-plugin"), { recursive: true });
+    writeFileSync(
+      join(marketDir, ".claude-plugin", "marketplace.json"),
+      JSON.stringify({ plugins: [{ name: "flaky-plugin" }] }),
+    );
+    writeFileSync(
+      join(pluginsDir, "known_marketplaces.json"),
+      JSON.stringify({ "fail-market": { installLocation: marketDir } }),
+    );
+    try {
+      const r = await cli(
+        ["--agent", "flaky"],
+        {},
+        {
+          flaky: COMMANDER_TOML("flaky").replace(
+            '["stand-in"]',
+            '["flaky-plugin:tdd"]',
+          ),
+        },
+        undefined,
+        () => ({ ok: false, detail: "no network" }),
+      );
+      expect(r.code).toBe(0);
+      expect(r.errText).toContain(
+        "plugin install failed: flaky-plugin@fail-market: no network",
+      );
+      expect(r.brief).toContain("start without: flaky-plugin:tdd");
+    } finally {
+      rmSync(join(pluginsDir, "known_marketplaces.json"), { force: true });
+    }
+  });
+
+  test("lint and template check still flag the missing skill", async () => {
+    const r = await cli(["--agent", "lacking"], {}, LACKING);
+    expect(r.code).toBe(0);
+    const problems = checkTemplate(
+      loadTemplates({ repoRoot: r.dir, home: base }).find(
+        (t) => t.slug === "lacking",
+      ) as never,
+      { home: base, skillsDir: SKILLS_LIB },
+    ).map((p) => p.message);
+    expect(problems.join("\n")).toContain('skill "absent-plugin:tdd"');
+    expect(problems.join("\n")).toContain('skill "not-installed-anywhere"');
+  });
+});
+
+describe("dispatch refuses before anything is created: rank, class, machine, try-it", () => {
   test("a Fighter template for a Commander (test-runner)", async () => {
     const r = await cli(["--agent", "test-runner"]);
     expect(r.code).toBe(1);
@@ -640,6 +834,31 @@ describe("the pieces", () => {
     expect(hasTryItSteps("x\n\nTry it\n1. run it")).toBe(true);
     expect(hasTryItSteps("Try it:")).toBe(false);
     expect(hasTryItSteps("nothing")).toBe(false);
+  });
+
+  test("a template's mac matches the Mac by its sector, OS and fleet names (T180)", () => {
+    const base_ = template(COMMANDER_TOML("t"));
+    const ctx = {
+      shipClass: findShipClass("claude-code"),
+      machine: "macos",
+      item: { id: TASK, desc: WITH_TRY_IT },
+      tryIt: true,
+    };
+    const mac = { ...base_, machines: ["mac"] };
+    for (const here of ["macos", "darwin", "macstudios-mac-studio", "MacOS"])
+      expect(() =>
+        assertDispatchable(mac, { ...ctx, machine: here }),
+      ).not.toThrow();
+    for (const here of ["windows", "prince-desktop"])
+      expect(() => assertDispatchable(mac, { ...ctx, machine: here })).toThrow(
+        /runs only on mac/,
+      );
+    expect(() =>
+      assertDispatchable(
+        { ...base_, machines: ["pc"] },
+        { ...ctx, machine: "windows" },
+      ),
+    ).not.toThrow();
   });
 
   test("assertDispatchable and runChoice refuse each with a kind", () => {

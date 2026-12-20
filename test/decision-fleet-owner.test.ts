@@ -1,5 +1,5 @@
 // Bug B28 (task P10.SS1.SH1.T33 on the PC, P2.SS1.SH1.T17 on the Mac): on the PC, a Mac task's decision could
-// not be recorded ("not a folder: /Users/macstudio/..."). This PC's FleetCommand and the Mac's are one group on
+// not be recorded ("not a folder: /Users/me/..."). This PC's FleetCommand and the Mac's are one group on
 // the Decisions page (both are `sd:fleetcommand`), and the group took the fleet of whichever came first, so the
 // Mac task's hold and answer ran on the PC with the Mac's path. Each task and decision now keeps the fleet that
 // owns it, and its answer goes there: `fleetctl --fleet mac ...`.
@@ -20,7 +20,7 @@ const mod: Mod = await import(
 const G = (globalThis as any).__fvDec3;
 
 const PC_PATH = "C:\\Users\\owner\\Documents\\GitHub\\FleetCommand";
-const MAC_PATH = "/Users/macstudio/Documents/GitHub/FleetCommand";
+const MAC_PATH = "/Users/me/Documents/GitHub/FleetCommand";
 const task = (id: string, title: string, status: string) => ({
   id,
   level: "task",
@@ -175,11 +175,11 @@ describe("bug B28: a Mac decision on the PC is recorded on the Mac", () => {
     expect(ans).toContain(MAC_PATH);
   });
 
-  // The supervisor's second sighting: on the Mac itself, `not a folder: /Users/macstudio/Documents/GitHub/wipEout`.
+  // The supervisor's second sighting: on the Mac itself, `not a folder: /Users/me/Documents/GitHub/wipEout`.
   // The PC's wipEout reached the shared group first (a PC decision on record is read before the plans), so the
-  // Mac's own task went `--fleet pc ... --root /Users/macstudio/...`, a folder the PC does not have.
+  // Mac's own task went `--fleet pc ... --root /Users/me/...`, a folder the PC does not have.
   test("on the Mac: its own task stays local when the PC's copy made the group", async () => {
-    const WIP_MAC = "/Users/macstudio/Documents/GitHub/wipEout";
+    const WIP_MAC = "/Users/me/Documents/GitHub/wipEout";
     const WIP_PC = "C:\\Users\\owner\\Documents\\GitHub\\wipEout";
     G.raw = mod.bearingsToRaw({
       decisions: [

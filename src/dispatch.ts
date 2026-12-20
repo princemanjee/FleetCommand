@@ -74,6 +74,7 @@ import {
 import {
   assertDispatchable,
   builtBlockLines,
+  fighterTemplateLines,
   hasTryItSteps,
   type TemplateSource,
 } from "./dispatch-template.ts";
@@ -105,6 +106,8 @@ import {
   type LocalRoute,
   localModelProvider,
   localRunEvent,
+  OPENCODE_NO_MODEL,
+  opencodeCharterModel,
   opencodeLocalModel,
   prepareLocalRoute,
   ROUTE_LABEL,
@@ -270,6 +273,13 @@ export interface DispatchInput {
     tryIt: boolean;
     /** Said in the result: the fallback's warning. */
     warnings?: string[];
+    /**
+     * Template skills not on this machine (task P10.SS1.SH1.T177): the Commander starts without
+     * them, and the brief and the ledger say which.
+     */
+    missingSkills?: string[];
+    /** Plugins installed for this run (`plugin@marketplace`), recorded in the ledger. */
+    installedPlugins?: string[];
   };
   /**
    * A fork (src/fork.ts, task P21.SS3.SH1.T1): the Berth's new branch starts at `base`, the
@@ -571,8 +581,21 @@ export async function dispatchTask(
     }
     resolvedSkills = looked.found;
   }
+  // An OpenCode worker with no model runs on the charter's local model, never on OpenCode's
+  // free cloud model (task P10.SS1.SH1.T168); with none in the charter it is refused here.
+  let ocModel: string | undefined;
+  if (
+    input.model === undefined &&
+    input.localRoute === undefined &&
+    input.shipClass.name === "opencode"
+  ) {
+    ocModel = opencodeCharterModel(charter) ?? undefined;
+    if (ocModel === undefined)
+      throw new DispatchError("no_model", `${item.id}: ${OPENCODE_NO_MODEL}`);
+  }
   const model =
     input.model ??
+    ocModel ??
     (item.kind === "rea" && input.shipClass.name === "claude-code"
       ? REA_DEFAULT_MODEL
       : undefined);
@@ -610,6 +633,13 @@ export async function dispatchTask(
               className: input.shipClass.name,
               model,
               title: item.title,
+              ...(input.template.missingSkills === undefined
+                ? {}
+                : { missingSkills: input.template.missingSkills }),
+            }),
+            fighters: fighterTemplateLines({
+              repoRoot: repo,
+              ...(deps.home === undefined ? {} : { home: deps.home }),
             }),
           }),
     });
@@ -916,6 +946,7 @@ export async function dispatchTask(
         ...(model === undefined ? {} : { model }),
         berth: berth.path,
         platform,
+        skills: resolvedSkills.map((s) => s.name),
         // The harness reads its own settings from the account's home (or CODEX_HOME), never
         // from the fleet's stand-in home, so neither does this.
         probe: deps.probe ?? probeProgram,
@@ -1197,6 +1228,12 @@ export async function dispatchTask(
             : {
                 template: input.template.template.slug,
                 template_source: input.template.source,
+                ...((input.template.missingSkills ?? []).length === 0
+                  ? {}
+                  : { skills_missing: input.template.missingSkills }),
+                ...((input.template.installedPlugins ?? []).length === 0
+                  ? {}
+                  : { plugins_installed: input.template.installedPlugins }),
               }),
           machine: deps.machine ?? thisSector(),
         },

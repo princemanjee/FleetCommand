@@ -1,0 +1,7 @@
+slug = "godot"
+title = "Godot"
+what = "Build and test a Godot game from the command line."
+skills = []
+tools = ["Bash(godot:*)"]
+mcp = []
+read_only = false

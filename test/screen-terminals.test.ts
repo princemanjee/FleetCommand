@@ -96,6 +96,25 @@ describe("agent terminals (plan task 159)", () => {
         }),
       ),
     ).toBe(false);
+    // A shell opened by `fleetctl term open` carries fleet.role=shell and is not an agent either.
+    expect(
+      isAgentTerminal(
+        term({
+          address: "t7",
+          name: "shell-worker",
+          labels: { "fleet.role": "shell", "fleet.task": "T1" },
+        }),
+      ),
+    ).toBe(false);
+    expect(
+      isAgentTerminal(
+        term({
+          address: "t8",
+          labels: { "fleet.role": "shell" },
+          status: { app: "zsh", state: "working" } as never,
+        }),
+      ),
+    ).toBe(false);
   });
 
   it("places each agent in its fleet's spacedock by folder or label, else loose", () => {

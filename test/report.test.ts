@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { main } from "../src/cli.ts";
 import { parseLedgerLine } from "../src/ledger.ts";
+import { createPaneReporter } from "../src/pane-report.ts";
 import {
   REPORT_KIND,
   REPORT_STATES,
@@ -20,6 +21,7 @@ import {
   report,
   validateReport,
 } from "../src/report.ts";
+import { fakeHerdr } from "./fake-herdr.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-report-")));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -148,18 +150,74 @@ describe("report", () => {
     for (const state of REPORT_STATES)
       expect(() => validateReport({ state, line: "x" })).not.toThrow();
   });
+
+  test.skipIf(process.platform === "win32")(
+    "tells herdr's pane the mapped state and line; a pane reporter that fails never fails the report",
+    async () => {
+      const s = sample();
+      const h = fakeHerdr(join(base, `herdr-${n++}`));
+      const pane = createPaneReporter(h.env);
+      const r = await report(
+        { state: "needs-decision", line: "A or B?" },
+        { cwd: s.berth, mirrorDir: s.mirror, pane },
+      );
+      expect(r.record.data).toEqual({
+        state: "needs-decision",
+        line: "A or B?",
+      });
+      const reports = h.reports();
+      expect(reports).toHaveLength(1);
+      const c = reports[0] as string[];
+      expect(c.slice(0, 3)).toEqual(["pane", "report-agent", "w1:p2"]);
+      expect(c[c.indexOf("--state") + 1]).toBe("blocked");
+      expect(c[c.indexOf("--message") + 1]).toBe("A or B?");
+      // resolved has no pane state and sends nothing.
+      await report(
+        { state: "resolved", line: "A", key: "pick" },
+        { cwd: s.berth, mirrorDir: s.mirror, pane },
+      );
+      expect(h.reports()).toHaveLength(1);
+      // A herdr without the command: the record still lands, nothing is sent.
+      const s2 = sample();
+      const h2 = fakeHerdr(join(base, `herdr-${n++}`));
+      const pane2 = createPaneReporter({
+        ...h2.env,
+        FAKE_HERDR_NO_COMMAND: "1",
+      });
+      const r2 = await report(
+        { state: "working", line: "on it" },
+        { cwd: s2.berth, mirrorDir: s2.mirror, pane: pane2 },
+      );
+      expect(r2.record.data).toEqual({ state: "working", line: "on it" });
+      expect(ledger(s2.root)).toHaveLength(1);
+      expect(h2.reports()).toEqual([]);
+    },
+  );
 });
 
 describe("fleetctl report (command line)", () => {
   const cli = join(import.meta.dir, "..", "src", "cli.ts");
-  function run(cwd: string, ...args: string[]) {
+  function runWith(
+    cwd: string,
+    env: Record<string, string>,
+    ...args: string[]
+  ) {
     const home = join(base, "home");
     mkdirSync(home, { recursive: true });
     return spawnSync(process.execPath, [cli, ...args], {
       cwd,
       encoding: "utf8",
-      env: { ...process.env, HOME: home, USERPROFILE: home, FLEET_HOME: home },
+      env: {
+        ...process.env,
+        HOME: home,
+        USERPROFILE: home,
+        FLEET_HOME: home,
+        ...env,
+      },
     });
+  }
+  function run(cwd: string, ...args: string[]) {
+    return runWith(cwd, {}, ...args);
   }
 
   test("reports from a berth and exits 0", () => {
@@ -186,4 +244,42 @@ describe("fleetctl report (command line)", () => {
     expect(run(s.berth, "report", "working", "a", "b").status).not.toBe(0);
     expect(main(["report"])).toBeInstanceOf(Promise);
   });
+
+  test.skipIf(process.platform === "win32")(
+    "inside herdr the CLI tells its pane; a herdr without the command prints no error",
+    () => {
+      const s = sample();
+      const h = fakeHerdr(join(base, `herdr-cli-${n++}`));
+      const r = runWith(
+        s.berth,
+        h.env,
+        "report",
+        "blocked",
+        "waiting on the tests",
+      );
+      expect(r.status).toBe(0);
+      expect(r.stderr).toBe("");
+      expect(ledger(s.root)).toHaveLength(1);
+      const reports = h.reports();
+      expect(reports).toHaveLength(1);
+      const c = reports[0] as string[];
+      expect(c.slice(0, 3)).toEqual(["pane", "report-agent", "w1:p2"]);
+      expect(c[c.indexOf("--state") + 1]).toBe("blocked");
+      expect(c[c.indexOf("--message") + 1]).toBe("waiting on the tests");
+
+      const s2 = sample();
+      const h2 = fakeHerdr(join(base, `herdr-cli-${n++}`));
+      const r2 = runWith(
+        s2.berth,
+        { ...h2.env, FAKE_HERDR_NO_COMMAND: "1" },
+        "report",
+        "working",
+        "still going",
+      );
+      expect(r2.status).toBe(0);
+      expect(r2.stderr).toBe("");
+      expect(ledger(s2.root)).toHaveLength(1);
+      expect(h2.reports()).toEqual([]);
+    },
+  );
 });

@@ -28,7 +28,21 @@ function cell(s: string): string {
   return s.replace(/\r?\n/g, " ").replace(/\|/g, "\\|");
 }
 
-export function renderAgentsManual(templatesDir = TEMPLATES_DIR): string {
+export const KITS_DIR = join(root, "agents", "kits");
+
+export function renderAgentsManual(
+  templatesDir = TEMPLATES_DIR,
+  kitsDir = KITS_DIR,
+): string {
+  const kits = readdirSync(kitsDir)
+    .filter((n) => n.endsWith(".toml"))
+    .sort()
+    .map((n) => ({
+      slug: n.slice(0, -5),
+      t: parseToml(
+        readFileSync(join(kitsDir, n), "utf8").replace(/\r\n/g, "\n"),
+      ) as TomlTable,
+    }));
   const rows = readdirSync(templatesDir)
     .filter((n) => n.endsWith(".toml"))
     .sort()
@@ -58,6 +72,7 @@ export function renderAgentsManual(templatesDir = TEMPLATES_DIR): string {
     "- [What a template is](#what-a-template-is)",
     "- [How the First Mate and a Commander use one](#how-the-first-mate-and-a-commander-use-one)",
     `- [The ${rows.length} built-in templates](#the-${rows.length}-built-in-templates)`,
+    `- [The ${kits.length} starter kits](#the-${kits.length}-starter-kits)`,
     "- [Index](#index)",
     "",
     "## What a template is",
@@ -90,6 +105,19 @@ export function renderAgentsManual(templatesDir = TEMPLATES_DIR): string {
     "",
     "Machines: `any` means the template may run on every machine in the fleet. A template marked read-only may not change files.",
     "",
+    `## The ${kits.length} starter kits`,
+    "",
+    "A kit is a named preset of skills, tools and MCP servers for one craft. A template may list `kits = [...]`; when the template is loaded they are merged into its skills, tools and MCP servers (the template's own entries first, no duplicates, and a read-only kit makes the template read-only), and `fleetctl agent template check` checks the result. The built-in kits live in `agents/kits/` and are built into `fleetctl`; a repo can add its own, or replace a built-in one, with a file named `<slug>.toml` in the repo's `.fleet/kits/` folder. See them with `fleetctl agent kit list` and check them with `fleetctl agent kit check`.",
+    "",
+    "| Kit | What it is for | Skills | Tools | MCP servers |",
+    "| --- | --- | --- | --- | --- |",
+  );
+  for (const { slug, t } of kits)
+    lines.push(
+      `| \`${slug}\` | ${cell(String(t.what ?? ""))} | ${list(strs(t.skills))} | ${list(strs(t.tools))}${t.read_only === true ? "<br>read-only" : ""} | ${list(strs(t.mcp))} |`,
+    );
+  lines.push(
+    "",
     "## Index",
     "",
     "- **agent template** — [What a template is](#what-a-template-is)",
@@ -97,6 +125,7 @@ export function renderAgentsManual(templatesDir = TEMPLATES_DIR): string {
     `- **done steps** — [The ${rows.length} built-in templates](#the-${rows.length}-built-in-templates)`,
     `- **effort** — [The ${rows.length} built-in templates](#the-${rows.length}-built-in-templates)`,
     "- **First Mate** — [How the First Mate and a Commander use one](#how-the-first-mate-and-a-commander-use-one)",
+    `- **kit** — [The ${kits.length} starter kits](#the-${kits.length}-starter-kits)`,
     `- **MCP servers** — [The ${rows.length} built-in templates](#the-${rows.length}-built-in-templates)`,
     "- **repo templates** — [What a template is](#what-a-template-is)",
     `- **skills** — [The ${rows.length} built-in templates](#the-${rows.length}-built-in-templates)`,
