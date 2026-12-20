@@ -6,6 +6,7 @@ import { runAdmiralCommand } from "./admiral-cli.ts";
 import { runAgentCommand } from "./agent-cli.ts";
 import { runKitCommand } from "./agent-kits.ts";
 import { runFromStories } from "./agent-stories.ts";
+import { runTemplateNew } from "./agent-template-new.ts";
 import { runTemplateCommand } from "./agent-templates.ts";
 import { runLintCommand } from "./agents-lint.ts";
 import { runApprovalCommand } from "./approvals.ts";
@@ -603,6 +604,8 @@ export function main(
     args[2] === "from-stories"
   )
     return runFromStories(args.slice(3), { out, err });
+  if (args[0] === "agent" && args[1] === "template" && args[2] === "new")
+    return runTemplateNew(args.slice(3), { out, err });
   if (args[0] === "agent" && args[1] === "template")
     return runTemplateCommand(args.slice(2), { out, err });
   if (

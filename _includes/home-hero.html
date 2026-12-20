@@ -1,0 +1,33 @@
+<!-- Section 1, Hero (spec, Page sections): headline, one sentence, the main call to action with the one-line
+     installer (D9) and a live run in a Terminal window standing in a Hyperreal panel. Placeholder until the
+     home page Task (P24.SS2.SH1.T5) fills it with the approved words and the replayed run. -->
+<section id="product" class="home-hero" aria-labelledby="hero-title">
+  <div class="home-hero-text">
+    <h1 id="hero-title" class="hyp-display">{{ page.headline | default: site.description }}</h1>
+    <div class="hyp-body-lg home-lead">
+{{ content }}
+    </div>
+    <div class="home-cta">
+      <a class="hyp-btn hyp-btn--primary hyp-m-control hyp-label" href="#install">Install FleetCommand</a>
+      <a class="hyp-btn hyp-btn--secondary hyp-m-control hyp-label" href="#story-bug">Watch a run</a>
+      <code class="home-cmd hyp-mono">curl -fsSL {{ site.url }}{{ site.baseurl }}/install.sh | sh</code>
+    </div>
+  </div>
+  <section class="hyp-panel hyp-m-panel home-screen-panel" aria-labelledby="hero-run-title">
+    <header class="hyp-titlebar hyp-m-titlebar">
+      <h2 id="hero-run-title" class="hyp-titlebar-title hyp-title-3">A real run</h2>
+      <div class="hyp-titlebar-actions"><span class="hyp-badge hyp-badge--success hyp-small">live</span></div>
+    </header>
+    <div class="hyp-panel-body">
+      <div class="ds-terminal home-screen" data-theme="dark">
+        <section class="t-panel">
+          <div class="t-titlebar"><strong>fleetctl · first mate</strong><span class="t-tb-meta">live</span></div>
+          <div class="t-panel__body">
+<pre class="home-log"><span class="t-bright">$ curl -fsSL {{ site.url }}{{ site.baseurl }}/install.sh | sh</span>
+<span class="t-muted">The replayed run of a real fleetctl session plays here.</span></pre>
+          </div>
+        </section>
+      </div>
+    </div>
+  </section>
+</section>
