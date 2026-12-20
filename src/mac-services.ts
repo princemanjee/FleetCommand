@@ -566,4 +566,5 @@ export const SERVICES_USAGE = [
   "       fleetctl services check [--json] [--post]",
   "       fleetctl services ensure <name>",
   "       fleetctl services install [--dry-run] [--fleetctl <path>]",
+  "       fleetctl services move <name> --to <machine> [--dry-run]",
 ].join("\n");

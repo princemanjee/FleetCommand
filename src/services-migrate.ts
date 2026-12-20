@@ -32,6 +32,9 @@ export const RULE_LOCAL_MODELS =
 export const RULE_LIVE_STORE =
   "ADR 0012 (D6): the live store runs on the Mac in Docker";
 
+/** Services the owner's D2 says may move off the Mac (task P27.SS1.SH1.T2). */
+const MOVABLE_ROWS = new Set(["omniroute"]);
+
 /** What the Mac's legacy list becomes: every row on the Mac, the locked ones named, plus the fleet-wide rows. */
 export function migrateFile(legacy: ServicesFile): ServicesFile {
   const rows: ServiceDef[] = [];
@@ -46,10 +49,11 @@ export function migrateFile(legacy: ServicesFile): ServicesFile {
         : s.name === "omlx"
           ? RULE_LOCAL_MODELS
           : undefined;
+    const may = MOVABLE_ROWS.has(s.name) ? [MAC_SECTOR, "pc"] : [MAC_SECTOR];
     rows.push({
       ...s,
       host: MAC_SECTOR,
-      may_run_on: [MAC_SECTOR],
+      may_run_on: may,
       ...(lock ? { locked: lock } : {}),
     });
   }
