@@ -1917,7 +1917,11 @@ function childCheck(fleetHome: string): Promise<Answer[]> {
     execFile(
       cmd as string,
       [...args, "services", "check", "--json"],
-      { env: { ...process.env, FLEET_HOME: fleetHome }, timeout: 180_000 },
+      {
+        env: { ...process.env, FLEET_HOME: fleetHome },
+        timeout: 180_000,
+        windowsHide: true,
+      },
       (_e, stdout) => {
         try {
           res((JSON.parse(String(stdout)) as { services: Answer[] }).services);

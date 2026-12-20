@@ -4,17 +4,16 @@
 // owner's window and core are never touched. On the Mac it is placed off every screen; frames come from `herdr-app shot`.
 //   bun dev/p22-changes-window.ts <out folder> --spacedock <name> --task <id> --big <path> --huge <path> --binary <path> --read <path> [--wait <s>]
 // The three paths name files in the Task's berth (its large, too-large and binary change); --read is any file there.
-import { spawn, spawnSync } from "node:child_process";
-import {
-  mkdirSync,
-  mkdtempSync,
-  openSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import {
+  openProofWindow,
+  type ProofWindow,
+  showWindowFlag,
+} from "./proof-window.ts";
 
 const args = process.argv.slice(2);
 const flag = (n: string): string => {
@@ -55,7 +54,7 @@ const shot = (name: string) => {
 };
 const go = (op: string, arg = "") =>
   run(["do", `fleet-view.changes:${sd}|${task}|${op}${arg ? `|${arg}` : ""}`]);
-let kid: ReturnType<typeof spawn> | undefined;
+let win: ProofWindow | undefined;
 try {
   const il: string[] = [];
   const ic = runInstallCommand(["ui"], {
@@ -72,14 +71,14 @@ try {
     join(appHome, "shared.json"),
     JSON.stringify({ "frame.welcomed": "finished" }),
   );
-  writeFileSync(
-    join(appHome, "window.json"),
-    JSON.stringify({ state: "windowed", bounds: [30000, 30000, 1900, 1300] }),
-  );
-  // The window's own log goes beside the frames: a draw that threw is named there.
-  const log = openSync(join(out, "window.log"), "w");
-  kid = spawn(app, [], { env, stdio: ["ignore", log, log], detached: true });
-  kid.unref();
+  // Hidden, never on the owner's desktop (dev/proof-window.ts, task P10.SS1.SH1.T171).
+  win = openProofWindow({
+    app,
+    env,
+    appHome,
+    name: `fc-proof-p22-${process.pid}`,
+    show: showWindowFlag(),
+  });
   for (let i = 0; run(["status"]).status !== 0; i++) {
     if (i > 120) throw new Error("no window");
     await sleep(500);
@@ -111,11 +110,7 @@ try {
   await sleep(wait / 2);
   shot("7-file-view");
 } finally {
-  run(["do", "app.quit"]);
-  await sleep(1500);
-  try {
-    if (kid?.pid) process.kill(kid.pid);
-  } catch {}
+  win?.close();
   core.stop();
   rmSync(appHome, { recursive: true, force: true, maxRetries: 5 });
 }

@@ -86,8 +86,10 @@ export function berthDiff(
   const tip = live ? "HEAD" : `refs/heads/${own}`;
   if (
     !live &&
-    spawnSync("git", ["show-ref", "--verify", "--quiet", tip], { cwd: root })
-      .status !== 0
+    spawnSync("git", ["show-ref", "--verify", "--quiet", tip], {
+      cwd: root,
+      windowsHide: true,
+    }).status !== 0
   )
     throw new BerthError(
       `There is no branch for ${task} yet (no berth and no branch ${own}), so there is nothing to review; fleetctl dispatch ${task} gives it one`,

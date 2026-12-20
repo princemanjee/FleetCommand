@@ -23,6 +23,7 @@ import {
   type ShipClass,
   shipClassNamed,
 } from "./adapters.ts";
+import { agentsInWindow } from "./agent-window.ts";
 import {
   type BerthBoundary,
   berthBoundary,
@@ -411,7 +412,16 @@ export async function resumeTask(
       ...routed?.env,
     },
     labels: {
-      ...commanderLabels({ task, ship, spacedock, kind, space, tab }),
+      ...commanderLabels({
+        task,
+        ship,
+        spacedock,
+        kind,
+        space,
+        tab,
+        // Headless unless the owner set agents_in_window (task P10.SS1.SH1.T171).
+        show: agentsInWindow(),
+      }),
       ...routed?.labels,
     },
     ...(sandbox === undefined ? {} : { sandbox }),

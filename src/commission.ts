@@ -67,7 +67,11 @@ export interface CommissionResult {
 }
 
 function git(cwd: string, args: string[]): string | undefined {
-  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+  const r = spawnSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    windowsHide: true,
+  });
   if (r.error || r.status !== 0) return undefined;
   return r.stdout.trim();
 }

@@ -95,6 +95,7 @@ export const realRun: Runner = (argv, timeoutMs) => {
     encoding: "utf8",
     timeout: timeoutMs,
     stdio: ["ignore", "pipe", "ignore"],
+    windowsHide: true,
   });
   return { code: r.status ?? 1, stdout: r.stdout ?? "" };
 };

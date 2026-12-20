@@ -21,7 +21,11 @@ export const realSecurityProbe: SecurityProbe = () =>
     execFile(
       "security",
       ["list-keychains"],
-      { timeout: SECURITY_TIMEOUT_MS, killSignal: "SIGKILL" },
+      {
+        timeout: SECURITY_TIMEOUT_MS,
+        killSignal: "SIGKILL",
+        windowsHide: true,
+      },
       (err) => {
         const e = err as (NodeJS.ErrnoException & { killed?: boolean }) | null;
         // A missing program or a non-zero exit still means the service answered.
