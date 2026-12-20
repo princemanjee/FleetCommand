@@ -140,11 +140,6 @@ body.hyp-env.home {
   color: var(--text-2);
   margin: 0;
 }
-.home-areas {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: var(--space-4);
-}
 .home-split {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
@@ -426,34 +421,571 @@ body.hyp-env.home {
   font-weight: 700;
 }
 
-/* Story two: the five area cards, each with a few lines of the real run. */
-.home-area {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
+/* Story two: the five jobs. The card layout is the art-cards look (assets/css/look-cards.css); here are the icon
+   chip (also used by the comparison table) and the small line of the real run inside each card. */
+.home-area-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-control);
+  background: var(--primary-soft);
+  color: var(--on-primary-soft);
 }
-.home-area .hyp-card-body p {
-  margin: 0;
+.home-area-icon .home-icon {
+  width: 18px;
+  height: 18px;
 }
 .ds-terminal.home-snip {
-  margin-top: var(--space-3);
+  margin-top: var(--space-2);
   padding: var(--space-2) var(--space-3);
   background: var(--background);
   color: var(--text);
   font-family: var(--font-mono);
+  border-radius: 6px;
   min-width: 0;
+  opacity: 0.92;
 }
 .home-demo-snip {
   margin: 0;
   font: inherit;
-  font-size: 12px;
-  line-height: 1.4;
+  font-size: 11px;
+  line-height: 1.45;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.home-area .home-card-more {
-  margin-top: auto;
-  padding-top: var(--space-3);
+
+/* A picture slot: the picture when its file is in, otherwise a plain placeholder with the slot's icon and name. */
+.home-art {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  position: relative;
+  background: var(--surface-2);
+}
+.home-art--16x9 {
+  aspect-ratio: 16 / 9;
+}
+.home-art--1x1 {
+  aspect-ratio: 1 / 1;
+}
+.home-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.home-art--4x5 {
+  aspect-ratio: 4 / 5;
+}
+/* A picture of another shape than its slot, or a stand-in, is shown whole on its own background colour. */
+.home-art--fit {
+  background: var(--art-fill, var(--surface-3));
+}
+.home-art--fit img {
+  object-fit: contain;
+}
+.home-art-open {
+  display: block;
+  height: 100%;
+  cursor: zoom-in;
+}
+.home-art-open:focus-visible {
+  outline-offset: -3px;
+}
+.home-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* A picture with figures in it, and the basis of every figure under it. */
+.home-art-figure {
+  margin: 0;
+  min-width: 0;
+}
+.home-art-figure .home-art {
+  border-radius: var(--radius-card);
+}
+.home-art-basis {
+  margin-top: var(--space-2);
+  color: var(--text-2);
+  line-height: 1.5;
+}
+.home-art-basis .hyp-badge {
+  margin-right: var(--space-1);
+}
+.home-compare-art {
+  margin: var(--space-4) auto var(--space-5);
+  max-width: 760px;
+}
+.home-compare-art .home-art,
+.home-timeback-art .home-art {
+  border-radius: var(--radius-card);
+}
+.home-stack-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 340px);
+  gap: var(--space-5);
+  align-items: start;
+}
+.home-stack-art {
+  position: sticky;
+  top: var(--space-6);
+}
+.home-timeback-art {
+  margin-bottom: var(--space-5);
+}
+@media (max-width: 900px) {
+  .home-stack-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .home-stack-art {
+    position: static;
+    max-width: 420px;
+    margin-inline: auto;
+  }
+}
+.home-art-ph {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--primary-strong);
+  background:
+    radial-gradient(circle at 30% 20%, color-mix(in oklab, var(--primary) 28%, transparent), transparent 60%),
+    radial-gradient(circle at 80% 90%, color-mix(in oklab, var(--accent) 22%, transparent), transparent 55%),
+    linear-gradient(160deg, var(--surface-2), var(--surface-3));
+}
+.home-art-ph .home-icon {
+  width: 34%;
+  max-width: 120px;
+  height: auto;
+  opacity: 0.45;
+  stroke-width: 1.1;
+}
+.home-art-name {
+  position: absolute;
+  left: var(--space-2);
+  bottom: var(--space-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* Product shots: real FleetView screens framed as a window, with a caption and the Sample data label. */
+.home-shot {
+  margin: 0;
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.home-shot-frame {
+  border-radius: 10px;
+  overflow: hidden;
+  background: #0b0d12;
+  border: 1px solid color-mix(in oklab, var(--border-strong) 70%, transparent);
+  box-shadow:
+    0 24px 48px -20px rgb(0 0 0 / 0.55),
+    0 2px 0 color-mix(in oklab, white 8%, transparent) inset;
+}
+.home-shot-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  background: #1a1d26;
+  font: 12px var(--font-body);
+  color: #a9b0c2;
+}
+.home-shot-bar span {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #3a3f4d;
+}
+.home-shot-bar b {
+  margin-left: var(--space-2);
+  font-weight: 600;
+}
+.home-shot-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.home-shot-open {
+  display: block;
+  cursor: zoom-in;
+}
+.home-shot-open:focus-visible {
+  outline-offset: -3px;
+}
+.home-shot-ph {
+  position: relative;
+  aspect-ratio: 1760 / 986;
+}
+.home-shot-caption {
+  margin: 0;
+  color: var(--text-2);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+.home-hero-shots {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+.home-hero-shots .home-art {
+  border-radius: var(--radius-card);
+}
+.home-shots-row {
+  margin-top: var(--space-6);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-5);
+}
+.home-shot-aside {
+  margin-top: var(--space-5);
+  max-width: 880px;
+  margin-inline: auto;
+}
+.home-value-head,
+.home-install-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: center;
+  margin-bottom: var(--space-5);
+}
+.home-value-head .home-intro,
+.home-install-head .home-intro {
+  margin: 0;
+}
+.home-value-head .home-art,
+.home-install-head .home-art {
+  border-radius: var(--radius-card);
+}
+@media (max-width: 900px) {
+  .home-hero-shots,
+  .home-value-head,
+  .home-install-head,
+  .home-shots-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* All-in-one against many tools: one row per job, the usual tool types as plain text. */
+.home-compare {
+  margin-top: var(--space-6);
+  min-width: 0;
+}
+.home-compare-title {
+  margin: 0;
+  color: var(--text);
+}
+.home-compare-table {
+  width: 100%;
+}
+.home-compare-table th,
+.home-compare-table td {
+  vertical-align: top;
+  text-align: left;
+}
+.home-compare-job {
+  white-space: nowrap;
+  color: var(--text);
+}
+.home-compare-job .home-area-icon {
+  margin-right: var(--space-2);
+  vertical-align: middle;
+}
+.home-compare-usual ul {
+  margin: 0;
+  padding-left: var(--space-4);
+  color: var(--text-2);
+}
+.home-compare-here {
+  color: var(--text);
+}
+@media (max-width: 760px) {
+  .home-compare-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .home-compare-table,
+  .home-compare-table tbody,
+  .home-compare-table tr,
+  .home-compare-table th,
+  .home-compare-table td {
+    display: block;
+  }
+  .home-compare-table tr {
+    padding: var(--space-3) 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .home-compare-usual::before,
+  .home-compare-here::before {
+    display: block;
+    margin-top: var(--space-2);
+    font-size: 13px;
+    color: var(--text-muted);
+  }
+  .home-compare-usual::before {
+    content: "Usually takes";
+  }
+  .home-compare-here::before {
+    content: "In FleetCommand";
+  }
+}
+
+/* The value section: cost per finished task, how the savings stack, time back. */
+.home-chart {
+  margin: 0;
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.home-chart-head {
+  display: grid;
+  gap: var(--space-2);
+}
+.home-chart-head p,
+.home-chart > p {
+  margin: 0;
+}
+.home-chart-title {
+  margin: 0;
+  color: var(--text-2);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.home-chart-headline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-3);
+}
+.home-chart-big {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.home-chart-span {
+  color: var(--text-2);
+}
+.home-bars {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0 var(--space-2);
+}
+.home-bars th,
+.home-bars td {
+  padding: 0;
+  vertical-align: middle;
+  text-align: left;
+}
+.home-bar-period {
+  width: 9.5rem;
+  padding-right: var(--space-3) !important;
+  color: var(--text);
+  white-space: nowrap;
+}
+.home-bar-cell {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.home-bar {
+  display: block;
+  flex: 0 0 auto;
+  width: calc(var(--w) * 0.78);
+  height: 28px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--primary), var(--primary-strong));
+  box-shadow: inset 0 1px 0 color-mix(in oklab, white 25%, transparent);
+}
+/* Velocity: merged tasks per day as columns, drawn from the counts (the height is the share of the busiest day). */
+.home-velocity {
+  margin-top: var(--space-5);
+}
+.home-cols {
+  list-style: none;
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: end;
+  height: 260px;
+}
+.home-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  height: 100%;
+  min-width: 0;
+}
+.home-col-bar {
+  display: block;
+  width: min(100%, 56px);
+  height: calc(var(--h) * 0.66);
+  min-height: 2px;
+  border-radius: 6px 6px 0 0;
+  background: linear-gradient(180deg, color-mix(in oklab, var(--success) 70%, white), var(--success));
+}
+.home-col.is-partial .home-col-bar {
+  background: repeating-linear-gradient(
+    135deg,
+    color-mix(in oklab, var(--success) 75%, transparent) 0 6px,
+    color-mix(in oklab, var(--success) 40%, transparent) 6px 12px
+  );
+}
+.home-col-value {
+  color: var(--text);
+}
+.home-col-day {
+  height: 3.6em;
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--border);
+  align-self: stretch;
+  color: var(--text-2);
+  text-align: center;
+  white-space: nowrap;
+}
+.home-col-note {
+  display: block;
+  color: var(--text-muted);
+}
+@media (max-width: 640px) {
+  .home-cols {
+    gap: var(--space-1);
+    height: 220px;
+  }
+  .home-col-day {
+    font-size: 11px;
+    white-space: normal;
+    line-height: 1.25;
+  }
+  /* The partial day still shows hatched, and the basis says to 1 pm; screen readers keep the note. */
+  .home-col-note {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+.home-bar-row:not(:first-child) .home-bar {
+  background: linear-gradient(90deg, var(--success), color-mix(in oklab, var(--success) 70%, white));
+}
+.home-bar-value {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.home-bar-basis {
+  width: 17rem;
+  padding-left: var(--space-3) !important;
+  color: var(--text-2);
+}
+.home-stackup,
+.home-timeback {
+  margin-top: var(--space-6);
+}
+.home-stack-flow {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+}
+.home-stack-end {
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  background: var(--surface-1);
+}
+.home-stack-end--bottom {
+  background: var(--success-soft);
+  color: var(--success-ink);
+  border-color: transparent;
+}
+.home-layers {
+  list-style: none;
+  display: grid;
+  gap: var(--space-4);
+  width: 100%;
+  justify-items: center;
+}
+.home-layer {
+  position: relative;
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) minmax(0, 17rem);
+  gap: var(--space-4);
+  align-items: center;
+  width: 100%;
+  padding: var(--space-4) var(--space-5);
+}
+/* Illustrative taper: each layer a little narrower than the one above. Not to scale; the page says so. */
+.home-layer:nth-child(2) {
+  width: 96%;
+}
+.home-layer:nth-child(3) {
+  width: 92%;
+}
+.home-layer:nth-child(4) {
+  width: 88%;
+}
+.home-layer:nth-child(5) {
+  width: 84%;
+}
+.home-layer-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-control);
+  background: var(--primary-soft);
+  color: var(--on-primary-soft);
+}
+.home-layer.is-measured .home-layer-icon {
+  background: var(--success-soft);
+  color: var(--success-ink);
+}
+.home-layer-text,
+.home-layer-figure {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.home-layer-figure {
+  justify-items: start;
+  border-left: 1px solid var(--border);
+  padding-left: var(--space-4);
+}
+.home-layer p {
+  margin: 0;
+}
+.home-layer-title,
+.home-layer-value {
+  color: var(--text);
+}
+.home-layer-does,
+.home-layer-says {
+  color: var(--text-2);
 }
 
 /* Features: three views as tabs (with script) or one after another (without). */
@@ -695,8 +1227,42 @@ body.hyp-env.home {
 }
 
 @media (max-width: 1100px) {
-  .home-areas {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .home-bar-basis {
+    width: 12rem;
+  }
+}
+@media (max-width: 900px) {
+  .home-layer {
+    grid-template-columns: 40px minmax(0, 1fr);
+  }
+  .home-layer-figure {
+    grid-column: 1 / -1;
+    border-left: 0;
+    border-top: 1px solid var(--border);
+    padding: var(--space-3) 0 0;
+  }
+  .home-layer:nth-child(n) {
+    width: 100%;
+  }
+}
+@media (max-width: 640px) {
+  .home-bars,
+  .home-bars tbody,
+  .home-bar-row,
+  .home-bars th,
+  .home-bars td {
+    display: block;
+    width: auto !important;
+  }
+  .home-bar-row {
+    margin-bottom: var(--space-3);
+  }
+  .home-bars td.home-bar-cell {
+    display: flex;
+    margin-top: var(--space-1);
+  }
+  .home-bar-basis {
+    padding: var(--space-1) 0 0 !important;
   }
 }
 @media (max-width: 900px) {
@@ -754,9 +1320,6 @@ body.hyp-env.home {
   }
   .home-hero .hyp-display {
     font-size: 36px;
-  }
-  .home-areas {
-    grid-template-columns: minmax(0, 1fr);
   }
   .home-footer-note {
     margin-left: 0 !important;

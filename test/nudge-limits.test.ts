@@ -204,7 +204,7 @@ describe("fleetctl inbox send refuses a repeat nudge", () => {
     expect(first.out[0]).toStartWith("sent 0001; ");
     expect(readLastNudge(repo, T)?.num).toBe(1);
 
-    const second = await nudge(repo, "please run the check again", c.core);
+    const second = await nudge(repo, "run the check and fix the test", c.core);
     expect(second.code).toBe(1);
     expect(second.out).toEqual([]);
     expect(second.err.join("\n")).toContain("refused repeat nudge");
@@ -225,10 +225,23 @@ describe("fleetctl inbox send refuses a repeat nudge", () => {
     expect(held[0]?.hold?.state).toBe("open");
 
     // A third try is refused too, reuses the same decision, and logs again.
-    const third = await nudge(repo, "go on", c.core);
+    const third = await nudge(repo, "Run the check  and fix the test", c.core);
     expect(third.code).toBe(1);
     expect(heldDecisions(repo)).toHaveLength(1);
     expect(leftForOwner(repo)).toHaveLength(2);
+  });
+
+  test("a First Mate message with new content is delivered at the same stop, no held decision", async () => {
+    const repo = await sampleRepo();
+    const c = fakeCommander(repo, { text: "idle after answer" });
+    await commanderReports(repo, "paused", "waiting on answer");
+    expect((await nudge(repo, "answer is option 2", c.core)).code).toBe(0);
+    const fix = await nudge(repo, "correction: use option 3", c.core, "--now");
+    expect(fix.code).toBe(0);
+    expect((await nudge(repo, "also rebase first", c.core)).code).toBe(0);
+    expect(listInbox(repo, T)).toHaveLength(3);
+    expect(leftForOwner(repo)).toHaveLength(0);
+    expect(heldDecisions(repo)).toHaveLength(0);
   });
 
   test("a nudge after the Commander's stop changed goes through", async () => {
@@ -267,7 +280,7 @@ describe("fleetctl inbox send refuses a repeat nudge", () => {
     const c = fakeCommander(repo, { text: "stuck on the same screen" });
     await commanderReports(repo, "paused", "stuck");
     expect((await nudge(repo, "keep going", c.core)).code).toBe(0);
-    expect((await nudge(repo, "keep going please", c.core)).code).toBe(1);
+    expect((await nudge(repo, "keep going", c.core)).code).toBe(1);
     const id = heldDecisions(repo)[0]?.id as string;
     await answerHold(repo, {
       id,
@@ -277,6 +290,8 @@ describe("fleetctl inbox send refuses a repeat nudge", () => {
     const relay = await nudge(repo, "Owner says: drop the flaky test", c.core);
     expect(relay.code).toBe(0);
     // The stop still has not changed, so the next First Mate nudge is refused again.
-    expect((await nudge(repo, "and again", c.core)).code).toBe(1);
+    expect(
+      (await nudge(repo, "Owner says: drop the flaky test", c.core)).code,
+    ).toBe(1);
   });
 });
