@@ -52,9 +52,15 @@ export function showWindowFlag(argv: string[] = process.argv): boolean {
   return argv.includes("--show-window");
 }
 
-/** Where window.json puts the window: off every screen on a Mac, the hidden desktop's corner on Windows. */
-export function offScreenBounds(platform: NodeJS.Platform): number[] {
-  return platform === "win32" ? [0, 0, 2000, 1300] : [-4000, -3000, 2000, 1300];
+/**
+ * Where window.json puts the window: off every screen on a Mac, the hidden desktop's corner on Windows. The size is
+ * the one the proof chose (its own window.json), else 2000 by 1300.
+ */
+export function offScreenBounds(
+  platform: NodeJS.Platform,
+  size: [number, number] = [2000, 1300],
+): number[] {
+  return platform === "win32" ? [0, 0, ...size] : [-6000, -4000, ...size];
 }
 
 /** The .app bundle around a macOS program inside it (`.../Herdr.app/Contents/MacOS/herdr-app`), else undefined. */
@@ -111,12 +117,17 @@ function placeOffScreen(appHome: string, platform: NodeJS.Platform): void {
       ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>)
       : {};
   } catch {}
+  const b = saved.bounds;
+  const size: [number, number] | undefined =
+    Array.isArray(b) && typeof b[2] === "number" && typeof b[3] === "number"
+      ? [b[2], b[3]]
+      : undefined;
   writeFileSync(
     file,
     JSON.stringify({
       ...saved,
       state: "windowed",
-      bounds: offScreenBounds(platform),
+      bounds: offScreenBounds(platform, size),
     }),
   );
 }
