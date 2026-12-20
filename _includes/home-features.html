@@ -20,7 +20,7 @@
         <h3 id="features-jobs-title" class="hyp-title-2 home-view-title">By job</h3>
         <p class="hyp-body home-view-line">What each role used to do by hand, what FleetCommand does now, and what is still yours.</p>
         <!-- for g in site.data.features.jobs: one row per job, in the rows look (_includes/look-rows.html). -->
-        {% include look-rows.html items=site.data.features.jobs card="home-card-group.html" art="features-job-" id="features-job-" %}
+        {% include look-rows.html items=site.data.features.jobs card="home-card-group.html" art="features-job-" id="features-job-" vars="--look-rows-art-align: start; --look-rows-text-align: start" %}
       </div>
 
       <div class="hyp-tabpanel home-tabpanel" id="features-areas" aria-labelledby="features-areas-title">

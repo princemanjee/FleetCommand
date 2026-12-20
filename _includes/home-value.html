@@ -69,7 +69,7 @@
         </li>
 {%- endfor %}
       </ol>
-      <p class="hyp-small home-basis">Basis: {{ hv.merged_basis }} {{ day_last.short }} counts only to {{ day_last.note | default: "the end of the day" }}. Task sizes vary, so this counts finished work, not effort.</p>
+      <p class="hyp-small home-basis">Basis: {{ hv.merged_basis }} {{ day_last.short }} counts only {{ day_last.note | default: "to the end of the day" }}. Task sizes vary, so this counts finished work, not effort.</p>
     </figure>
 {%- endif %}
     <div class="home-shot-aside">
