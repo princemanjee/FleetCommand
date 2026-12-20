@@ -55,6 +55,33 @@
       "note": "the screen's bridge colour setting (none, nightdrive or lcars), kept in the fleet home's settings.json; the screen sets the layout theme itself"
     },
     {
+      "hp": "fs read",
+      "args": "",
+      "hpOutput": "json: { task, path, size, binary, truncated, content }",
+      "fleetctl": "fleetctl fs read --task <id> --path <p> [--repo <path>] --json",
+      "output": "json: the same shape; content is empty for a binary file and cut at 1 MB (truncated)",
+      "status": "implemented",
+      "note": "the Changes tab's file view; the screen names the Task with tid and the spacedock with p"
+    },
+    {
+      "hp": "fs tree",
+      "args": "",
+      "hpOutput": "json: { task, root, path, entries: [{ path, name, type, size }], truncated }",
+      "fleetctl": "fleetctl fs tree --task <id> [--path <p>] [--repo <path>] --json",
+      "output": "json: the same shape; every file of the berth, cut at 5000 entries (truncated)",
+      "status": "implemented",
+      "note": "the Changes tab's file tree"
+    },
+    {
+      "hp": "git diff",
+      "args": "",
+      "hpOutput": "json: { task, branch, target, scope, base, ahead, behind, dirty, files: [{ path, status, additions, deletions, truncated, diff, loadMode }] }",
+      "fleetctl": "fleetctl git diff --task <id> --file <path> [--scope all|uncommitted] [--repo <path>] --json",
+      "output": "json: the same shape; with --file, that file's whole diff however large",
+      "status": "implemented",
+      "note": "the Changes tab reads a large file's patch on a click (loadMode on_demand) and the auto files that came without one"
+    },
+    {
       "hp": "hq",
       "args": "",
       "hpOutput": "text: what it did",

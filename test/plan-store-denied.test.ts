@@ -48,7 +48,7 @@ describe("a folder this program may not read (task P1.SS2.SH1.T14)", () => {
     }
   });
 
-  // Bug B28: FleetView on the Mac read `not a folder: /Users/macstudio/Documents/GitHub/wipEout`, a folder that is
+  // Bug B28: FleetView on the Mac read `not a folder: /Users/me/Documents/GitHub/wipEout`, a folder that is
   // there. macOS refused the look-up itself (EPERM), not only the listing, so the first check said "not a folder".
   // A folder under one this program may not enter is refused the same way (EACCES) on any POSIX system.
   it.skipIf(!canDeny)(
