@@ -8,8 +8,8 @@ import type { ShipClass } from "./adapters.ts";
 import {
   type AgentTemplate,
   CLASS_MODELS,
-  checkTemplate,
   loadTemplates,
+  templateSkills,
   toAgentTemplate,
   validateTemplateTable,
 } from "./agent-templates.ts";
@@ -17,6 +17,12 @@ import { DispatchError } from "./dispatch.ts";
 import type { PlanItem } from "./plan-store.ts";
 import type { RosterAgent } from "./roster.ts";
 import type { SkillsLibraryOptions } from "./skills.ts";
+import {
+  isWellFormedSkillName,
+  type PluginInstaller,
+  settleTemplateSkills,
+  type WantedSkills,
+} from "./template-skills.ts";
 
 /** The template a dispatch falls back to, with a warning, until the backfill (ticket 07) is done. */
 export const FALLBACK_TEMPLATE = "builder";
@@ -69,15 +75,28 @@ export interface LoadedChoice {
   warnings: string[];
 }
 
+/** A chosen template and what its (wanted) skills came to on this machine. */
+export interface ChosenTemplate {
+  template: AgentTemplate;
+  /** Missing skills the run starts without, plugins installed for it, installs that failed. */
+  skills: WantedSkills;
+}
+
 /**
- * Load the template a choice names (the repo's over the built-in one) and check it, skills
- * included, on this machine. An unknown or failing template is refused and the message says
- * what to run.
+ * Load the template a choice names (the repo's over the built-in one) and check it on this
+ * machine. An unknown template, or one whose fields fail the check, is refused and the message
+ * says what to run. Its skills are wanted, not required (task P10.SS1.SH1.T177): a missing
+ * plugin skill is installed when this machine can, else the run starts without it and the
+ * result says which; only a malformed skill name refuses.
  */
 export function loadChosenTemplate(
   choice: TemplateChoice,
-  o: { repoRoot: string; home?: string } & SkillsLibraryOptions,
-): AgentTemplate {
+  o: {
+    repoRoot: string;
+    home?: string;
+    install?: PluginInstaller | false;
+  } & SkillsLibraryOptions,
+): ChosenTemplate {
   const all = loadTemplates({
     repoRoot: o.repoRoot,
     ...(o.home === undefined ? {} : { home: o.home }),
@@ -89,19 +108,25 @@ export function loadChosenTemplate(
       "unknown_template",
       `no agent template "${choice.slug}" (named by ${sourceWords(choice.source)}); known: ${all.map((t) => t.slug).join(", ")}; run fleetctl agent template list`,
     );
-  // The fallback's skills are not looked up: it only warns until the backfill is done.
   const problems =
-    choice.source === "fallback"
-      ? found.table === undefined
-        ? [`not valid TOML: ${found.parseError ?? "unreadable"}`]
-        : validateTemplateTable(found.table, found.slug)
-      : checkTemplate(found, o).map((p) => p.message);
+    found.table === undefined
+      ? [`not valid TOML: ${found.parseError ?? "unreadable"}`]
+      : validateTemplateTable(found.table, found.slug);
+  const names = found.table === undefined ? [] : templateSkills(found.table);
+  for (const name of names)
+    if (!isWellFormedSkillName(name, o.platform))
+      problems.push(`invalid skill name "${name}"`);
   if (problems.length > 0)
     throw new DispatchError(
       "bad_template",
       `agent template ${choice.slug} fails its check: ${problems.join("; ")}; run fleetctl agent template check ${choice.slug}`,
     );
-  return toAgentTemplate(found);
+  // The fallback's skills are not looked up: it only warns until the backfill is done.
+  const skills: WantedSkills =
+    choice.source === "fallback"
+      ? { missing: [], installed: [], installFailed: [] }
+      : settleTemplateSkills(names, found.slug, o);
+  return { template: toAgentTemplate(found), skills };
 }
 
 /** Whether a class can hold a tool list that keeps a worker read-only (spec section 6). */
@@ -167,6 +192,20 @@ export function hasTryItSteps(desc: string): boolean {
   return /\S/.test(m[2] ?? "");
 }
 
+/** The fleet's machine names and aliases, as the charter names them (task P10.SS1.SH1.T180). */
+const MACHINE_ALIASES: Record<string, readonly string[]> = {
+  mac: ["mac", "macos", "darwin", "macstudios-mac-studio"],
+  pc: ["pc", "windows", "win32", "prince-desktop"],
+  rog: ["rog", "linux"],
+};
+
+/** Whether a template's machine (mac, pc, rog) names `here`, a Sector or OS name, by any alias. */
+export function machineMatches(templateMachine: string, here: string): boolean {
+  const want = templateMachine.toLowerCase();
+  const got = here.toLowerCase();
+  return want === got || (MACHINE_ALIASES[want] ?? []).includes(got);
+}
+
 export interface Refusals {
   shipClass: Pick<ShipClass, "name" | "limits">;
   /** The machine this dispatch starts the Commander on (a Sector name, lower case). */
@@ -201,7 +240,7 @@ export function assertDispatchable(template: AgentTemplate, r: Refusals): void {
     );
   if (
     template.machines.length > 0 &&
-    !template.machines.includes(r.machine.toLowerCase())
+    !template.machines.some((m) => machineMatches(m, r.machine))
   )
     throw new DispatchError(
       "wrong_machine",
@@ -216,7 +255,12 @@ export function assertDispatchable(template: AgentTemplate, r: Refusals): void {
 
 /** The warning for a dispatch that named no template: it uses `builder` until the backfill is done. */
 export function fallbackWarning(task: string): string {
-  return `no agent template named for ${task}; using ${FALLBACK_TEMPLATE} (set one with fleetctl plan set ${task} --agent <slug>; dispatch will refuse a Task with no template once the backfill is done)`;
+  return `no agent template named for ${task}; using ${FALLBACK_TEMPLATE} (set one with fleetctl plan set ${task} --agent <slug>; dispatch will refuse a Task with no template once fleetctl plan backfill-agents has run)`;
+}
+
+/** The refusal for a Task with no template once the backfill has run on its plan (task P23.SS1.SH1.T7). */
+export function noTemplateRefusal(task: string): string {
+  return `${task} names no agent template, and the backfill has run on this plan, so dispatch no longer falls back to ${FALLBACK_TEMPLATE}; set one with fleetctl plan set ${task} --agent <slug> (fleetctl agent template list), or run fleetctl dispatch ${task} --agent <slug>`;
 }
 
 /** What the brief's "How you are built" block is made from: the template as this run uses it. */
@@ -228,6 +272,34 @@ export interface BuiltBlock {
   model: string | undefined;
   /** The Task's title: `{task}` in the role. */
   title: string;
+  /** Template skills not on this machine: the run started without them (task P10.SS1.SH1.T177). */
+  missingSkills?: readonly string[];
+}
+
+/**
+ * The Fighter templates a Commander may start (rank lieutenant), as brief lines: one line each,
+ * the repo's own templates included (task P23.SS1.SH1.T6).
+ */
+export function fighterTemplateLines(o: {
+  repoRoot: string;
+  home?: string;
+}): string[] {
+  const rows = loadTemplates({
+    repoRoot: o.repoRoot,
+    ...(o.home === undefined ? {} : { home: o.home }),
+  })
+    .filter((t) => t.table !== undefined)
+    .map((t) => toAgentTemplate(t))
+    .filter((t) => t.rank === "lieutenant");
+  if (rows.length === 0) return [];
+  return [
+    "Fighter templates you may use",
+    "  Start one with: fleetctl fighter launch --target <id> --agent <slug>",
+    ...rows.map(
+      (t) =>
+        `  ${t.slug}: ${t.role.replace(/\{task\}/g, "your Task").replace(/\s+/g, " ")}`,
+    ),
+  ];
 }
 
 /** The six fields as lines of the brief, in section 13's order. */
@@ -236,13 +308,18 @@ export function builtBlockLines(b: BuiltBlock): string[] {
   const role = t.role.replace(/\{task\}/g, b.title);
   const tools = t.tools.allow.length > 0 ? t.tools.allow.join(", ") : "none";
   const mcp = t.tools.mcp.length > 0 ? t.tools.mcp.join(", ") : "none";
+  const missing = b.missingSkills ?? [];
   const lines = [
     "How you are built",
     `  template: ${t.slug}${b.source === "fallback" ? " (the default; no template was named)" : ""}`,
     `  1. rank and role: ${t.rank}. ${role}`,
     `  2. provider and model: ${b.className}, ${b.model ?? "the harness's own model"}`,
     `  3. effort: ${t.effort}`,
-    `  4. skills: ${t.skills.length > 0 ? t.skills.join(", ") : "none"}`,
+    `  4. skills: ${t.skills.length > 0 ? t.skills.join(", ") : "none"}${
+      missing.length > 0
+        ? `; not on this machine, so you start without: ${missing.join(", ")}`
+        : ""
+    }`,
     `  5. tools and MCP: tools ${tools}; MCP servers ${mcp}${t.tools.read_only ? "; read-only" : ""}`,
     `  6. done means: ${t.done.steps}${t.done.checked_by === "" ? "" : ` Accepted by ${t.done.checked_by}.`}`,
   ];

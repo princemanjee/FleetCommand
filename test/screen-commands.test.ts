@@ -434,6 +434,7 @@ describe("screen commands that were planned (plan task P1.SS2.SH1.T2)", () => {
         "deletions",
         "truncated",
         "diff",
+        "loadMode",
       ]);
     expect(
       files.map((f) => [f.path, f.status, f.additions, f.deletions]),
@@ -660,6 +661,8 @@ describe("screen commands that were planned (plan task P1.SS2.SH1.T2)", () => {
       {},
     );
     expect(any.ok).toBe(true);
-    expect(task(any.id as string).agent).toBeUndefined();
+    expect(task(any.id as string).assignee).toBeUndefined();
+    // The form names no template, so the suggested one is recorded (task P23.SS1.SH1.T7).
+    expect(task(any.id as string).agent).toBe("builder");
   });
 });

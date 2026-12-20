@@ -1,0 +1,7 @@
+slug = "writing"
+title = "Writing"
+what = "Write and proofread plain documents."
+skills = ["pl-nonfiction-writing:tech-writer", "pl-editing-polish:proofreader"]
+tools = ["Read", "Edit", "Write"]
+mcp = []
+read_only = false
