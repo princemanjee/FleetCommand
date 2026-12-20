@@ -10,12 +10,11 @@
 //   4. the real live store on this Mac (read-only window user): `fleetctl livestore status --json` lists the window.
 // Frames come from `herdr-app shot`; the window sits off every screen.
 //   bun dev/p26-live-window.ts <out folder> [--skip-real]
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  openSync,
   readFileSync,
   rmSync,
   statSync,
@@ -25,6 +24,11 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import {
+  openProofWindow,
+  type ProofWindow,
+  showWindowFlag,
+} from "./proof-window.ts";
 
 const args = process.argv.slice(2);
 const out = resolve(args[0] ?? "p26-shots");
@@ -123,7 +127,7 @@ const conf = resolve(
   "nats.conf",
 );
 
-let kid: ReturnType<typeof spawn> | undefined;
+let kid: ProofWindow | undefined;
 let core: ReturnType<typeof startCore> | undefined;
 let appHome = "";
 let env: Record<string, string | undefined> = {};
@@ -167,9 +171,14 @@ async function openWindow(tag: string) {
     join(appHome, "window.json"),
     JSON.stringify({ state: "windowed", bounds: [30000, 30000, 1900, 1100] }),
   );
-  const wlog = openSync(join(out, `window-${tag}.log`), "w");
-  kid = spawn(app, [], { env, stdio: ["ignore", wlog, wlog], detached: true });
-  kid.unref();
+  // Hidden, never on the owner's desktop (dev/proof-window.ts, task P10.SS1.SH1.T171).
+  kid = openProofWindow({
+    app,
+    env,
+    appHome,
+    name: `fc-proof-p26-${tag}-${process.pid}`,
+    show: showWindowFlag(),
+  });
   for (let i = 0; run(["status"]).status !== 0; i++) {
     if (i > 120) throw new Error("no window");
     await sleep(500);
@@ -178,11 +187,10 @@ async function openWindow(tag: string) {
 }
 
 async function closeWindow() {
-  run(["do", "app.quit"]);
-  await sleep(1500);
   try {
-    if (kid?.pid) process.kill(kid.pid);
+    kid?.close();
   } catch {}
+  await sleep(1500);
   core?.stop();
   kid = undefined;
   core = undefined;
