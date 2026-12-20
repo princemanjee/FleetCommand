@@ -4,7 +4,9 @@
 import { getFleetHome, listSpacedocks, thisSector } from "./fleet-home.ts";
 import {
   type Answer,
+  agentLabel,
   checkAll,
+  probe,
   ensureService,
   formatCheck,
   installAgents,
@@ -23,8 +25,11 @@ import {
   recordCheck,
 } from "./services.ts";
 
+import { createHcClient } from "./herdr/client.ts";
+import { connectHc, type HcSession } from "./herdr/transport.ts";
+import { execOnSector } from "./sector.ts";
 import { migrate } from "./services-migrate.ts";
-import { moveService } from "./services-move.ts";
+import { type ExecOn, moveService } from "./services-move.ts";
 /** The owner's name in the team chat (FleetView's HUMAN_NAME). */
 export const OWNER_CHAT_NAME = "ty";
 
@@ -33,6 +38,8 @@ export interface ServicesCliOptions {
   err: (line: string) => void;
   fleetHome?: string;
   run?: Runner;
+  /** Runs a program on a machine, for `services move`; tests pass a fake. */
+  exec?: ExecOn;
 }
 
 /** Post one line to the owner in the team chat of the file's spacedock (default FleetCommand). */
@@ -65,7 +72,10 @@ export async function runServicesCommand(
     sub !== "check" &&
     sub !== "ensure" &&
     sub !== "install" &&
-    sub !== "move"
+    sub !== "move" &&
+    sub !== "stop" &&
+    sub !== "start" &&
+    sub !== "probe"
   ) {
     o.err(SERVICES_USAGE);
     return 1;
@@ -102,15 +112,41 @@ export async function runServicesCommand(
 
     const dryRun = args.includes("--dry-run");
 
-    const success = await moveService(serviceName, targetHost, {
-      out: o.out,
-      err: o.err,
-      fleetHome,
-      run,
-      dryRun,
-    });
-
-    return success ? 0 : 1;
+    let session: HcSession | undefined;
+    const here = thisSector({ fleetHome });
+    const exec: ExecOn = async (host, argv, timeoutMs) => {
+      if (host.toLowerCase() === here.toLowerCase())
+        return run(argv, timeoutMs);
+      try {
+        session ??= await connectHc();
+        const r = await execOnSector(createHcClient(session), argv, {
+          on: host,
+          timeout: Math.ceil(timeoutMs / 1000),
+        });
+        return {
+          code: r.timedOut ? 124 : (r.code ?? 1),
+          stdout: Buffer.from(r.stdout).toString("utf8"),
+        };
+      } catch (e) {
+        return {
+          code: 1,
+          stdout: `cannot reach ${host}: ${e instanceof Error ? e.message : e}`,
+        };
+      }
+    };
+    try {
+      const success = await moveService(serviceName, targetHost, {
+        out: o.out,
+        err: o.err,
+        fleetHome,
+        run,
+        exec: o.exec ?? exec,
+        dryRun,
+      });
+      return success ? 0 : 1;
+    } finally {
+      session?.close();
+    }
   }
   let all: ServicesFile | undefined;
   try {
@@ -159,6 +195,44 @@ export async function runServicesCommand(
       if (why) o.err(why);
     }
     return down.length ? 1 : 0;
+  }
+  if (sub === "stop" || sub === "start" || sub === "probe") {
+    // What `services move` runs on the machine that hosts (or will host) the service: any service in the list.
+    const def = all.services.find((s) => s.name === args[1]);
+    if (def === undefined) {
+      o.err(
+        `no service named ${args[1] ?? "(none)"} in ${servicesPath(fleetHome)}`,
+      );
+      return 1;
+    }
+    if (sub === "probe") {
+      const a = probe(def, run);
+      o.out(a.saw);
+      return a.ok ? 0 : 1;
+    }
+    if (sub === "start") {
+      o.out(ensureService(def, fleetHome, { run }));
+      return 0;
+    }
+    if (def.start === undefined) {
+      o.err(`${def.name} has no start command, so no launch agent to stop`);
+      return 1;
+    }
+    const r = run(
+      [
+        "launchctl",
+        "bootout",
+        `gui/${process.getuid?.() ?? 501}/${agentLabel(def.name)}`,
+      ],
+      30_000,
+    );
+    // 3 and 113: the agent was not loaded, which is already stopped.
+    if (r.code !== 0 && r.code !== 3 && r.code !== 113) {
+      o.err(`launchctl bootout failed (exit ${r.code}): ${r.stdout.trim()}`);
+      return 1;
+    }
+    o.out(`${def.name}: stopped`);
+    return 0;
   }
   if (sub === "ensure") {
     const def = file.services.find((s) => s.name === args[1]);
