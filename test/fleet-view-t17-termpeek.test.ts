@@ -29,7 +29,11 @@ function fakeCx() {
           },
         };
       },
-      after: () => ({ cancel: () => {} }),
+      // A wait (the bridge's retry pause) passes at once.
+      after: (_ms: number, fn: (cx: unknown) => void) => {
+        fn(cx);
+        return { cancel: () => {} };
+      },
     },
     spawn: (fn: (cx: unknown) => Promise<unknown>) => {
       work.push(fn(cx));
@@ -61,6 +65,7 @@ describe("look-only peek of another machine's terminal (P1.SS2.SH1.T17)", () => 
   });
   afterEach(() => {
     mock.resetHcHandler();
+    mock.setExecHandler(async () => ({ code: 0, stdout: "", stderr: "" }));
     mock.setTerminalsList([]);
     mock.setAgentsList([]);
     mock.runCalls.length = 0;
@@ -99,10 +104,18 @@ describe("look-only peek of another machine's terminal (P1.SS2.SH1.T17)", () => 
     );
   });
 
-  it("reads the screen with hc read every second and never resizes or attaches", async () => {
+  it("with no bridge on either path it limps along on hc read every second, never resizing or attaching", async () => {
+    // P22.SS2.SH1.T3: the bridge comes first; here the herdr API path and the hc fallback both fail to start it.
+    mock.setExecHandler(async () => ({
+      code: 1,
+      stdout: "",
+      stderr: "no fleetctl here",
+    }));
     const asked: string[][] = [];
     let n = 0;
     mock.setHcHandler(async (args: string[]) => {
+      if (args[0] === "exec")
+        return { code: 1, stdout: "", stderr: "hc: no fleetctl" };
       asked.push(args);
       n++;
       return {
@@ -134,6 +147,8 @@ describe("look-only peek of another machine's terminal (P1.SS2.SH1.T17)", () => 
     const f = fakeCx();
     view.init(f.cx);
     await f.settle();
+    await f.settle();
+    expect(view.path).toBe("read");
     expect(view.lines).toEqual(["turn 1", "❯"]);
     f.tick();
     await f.settle();
