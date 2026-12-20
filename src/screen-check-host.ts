@@ -570,6 +570,17 @@ export function installHost(options: HostOptions = {}): void {
         exports: baseModule(),
         loader: "object",
       }));
+      // The terminal views (termpeek.js, termshell.js) import the window's socket module; a screen check
+      // opens no terminal, so a connect here is refused.
+      build.module("websocket", () => ({
+        exports: {
+          WebSocket: {
+            connect: () =>
+              Promise.reject(new Error("no sockets in a screen check")),
+          },
+        },
+        loader: "object",
+      }));
     },
   });
 }
