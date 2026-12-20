@@ -261,24 +261,6 @@ export async function loadProjectsPage(onPartial) {
       traceProjects(`fast reads +${Date.now() - TR.t0} ms: machines ${ml ? [...D.machines].map(([n, m]) => `${n} ${m.reach}${m.hosted ? " (container)" : ""}`).join(", ") : "NOT READ"} · plan home ${D.home ?? "none"} (setting ${settings ? settings.plan_home_sector ?? "unset" : "NOT READ"}) · this machine's registry ${localList.length} · fleet home ${fh}`);
     }
     publish(onPartial);
-    // The plan home's registry: every project, though this machine holds no copy of it (under a second).
-    const homeRead = D.home && D.home !== "local" && !offlineFleet(D.home)
-      ? fleetctlNow(D.home, ["spacedock", "ls"], { json: true }, 8000).then((r) => {
-        if (r?.ok && Array.isArray(r.json)) D.homeList = r.json.filter((s) => s && s.name && s.path);
-        if (TR.t0 && !TR.homeRead) {
-          TR.homeRead = true;
-          traceProjects(`plan home's registry +${Date.now() - TR.t0} ms: ${r?.ok ? `${D.homeList.length} projects` : `NOT READ (${String(r?.err ?? "").split(/\r?\n/)[0]})`}`);
-        }
-      })
-      : Promise.resolve();
-    // Every other real machine's registry herdr-core reaches (each under a second): a project only another machine
-    // holds (the Mac's own, seen from the PC) is on the page without waiting for the full listing. Test containers
-    // and offline machines are not asked.
-    const others = [...D.machines].filter(([n, m]) => n !== D.home && m.reach !== "offline" && !m.hosted).map(([n]) => n);
-    const othersRead = Promise.all(others.map((f) => fleetctlNow(f, ["spacedock", "ls"], { json: true }, 8000).then((r) => {
-      if (r?.ok && Array.isArray(r.json)) D.remoteLists.set(f, r.json.filter((s) => s && s.name && s.path));
-    })));
-    const registries = Promise.all([homeRead, othersRead]);
     // Each project's plan as soon as its copies are known (this machine's copy is read at once; the mod runtime has
     // no timers to wait on the home with). A project read from another copy is read again from the plan home's once
     // the home's registry names it (under a second), so the card ends on the one plan, not an older copy.
@@ -304,8 +286,35 @@ export async function loadProjectsPage(onPartial) {
     };
     const plans = readPlans();
     const reports = readMachines();
-    await registries;
-    await Promise.all([...plans, ...readPlans()]);
+    // Each registry as it answers, and at once the plans and reports of the projects it adds: one machine that is
+    // slow or still connecting (the ROG on a core just started) never holds up another's projects.
+    const more = [];
+    const added = () => {
+      const ps = [...readPlans(), ...readMachines()];
+      more.push(...ps);
+      return Promise.all(ps).then(() => publish(onPartial, true));
+    };
+    // The plan home's registry: every project, though this machine holds no copy of it (under a second).
+    const homeRead = D.home && D.home !== "local" && !offlineFleet(D.home)
+      ? fleetctlNow(D.home, ["spacedock", "ls"], { json: true }, 8000).then((r) => {
+        if (r?.ok && Array.isArray(r.json)) D.homeList = r.json.filter((s) => s && s.name && s.path);
+        if (TR.t0 && !TR.homeRead) {
+          TR.homeRead = true;
+          traceProjects(`plan home's registry +${Date.now() - TR.t0} ms: ${r?.ok ? `${D.homeList.length} projects` : `NOT READ (${String(r?.err ?? "").split(/\r?\n/)[0]})`}`);
+        }
+        return added();
+      })
+      : Promise.resolve();
+    // Every other real machine's registry herdr-core reaches (each under a second): a project only another machine
+    // holds (the Mac's own, seen from the PC) is on the page without waiting for the full listing. Test containers
+    // and offline machines are not asked.
+    const others = [...D.machines].filter(([n, m]) => n !== D.home && m.reach !== "offline" && !m.hosted).map(([n]) => n);
+    const othersRead = others.map((f) => fleetctlNow(f, ["spacedock", "ls"], { json: true }, 8000).then((r) => {
+      if (r?.ok && Array.isArray(r.json)) D.remoteLists.set(f, r.json.filter((s) => s && s.name && s.path));
+      return added();
+    }));
+    await Promise.all([...plans, homeRead, ...othersRead]);
+    await Promise.all(more);
     publish(onPartial, true);
     // A project or machine the full listing adds (another machine's only) is read when the listing is in; the
     // listing never holds up the rest.
