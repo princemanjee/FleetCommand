@@ -1,0 +1,5 @@
+{% comment %}
+  A link to a docs page from a marketing page: include.to is the page's site path as _data/features.yml writes it
+  ("/docs/manuals/technical/#9-berths"). Prints it relative to this page (home_root), naming a folder's index.html,
+  so the link works opened from disk (.fleet/pages/site/index.html) as well as served under /FleetCommand/.
+{% endcomment %}{%- assign doc_parts = include.to | split: "#" -%}{%- assign doc_path = doc_parts[0] | remove_first: "/" -%}{%- assign doc_last = doc_path | slice: -1, 1 -%}{%- if doc_path == "" or doc_last == "/" -%}{%- assign doc_path = doc_path | append: "index.html" -%}{%- endif -%}{{ home_root }}{{ doc_path }}{% if doc_parts[1] %}#{{ doc_parts[1] }}{% endif %}

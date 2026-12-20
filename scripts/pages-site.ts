@@ -142,8 +142,6 @@ export const SITE_ROOT = new Set([
   "creator.md",
   "assets",
   "docs",
-  // The new home layout's preview (P24.SS2.SH1.T1), until the home page Task (P24.SS2.SH1.T5) moves it to the root.
-  "home-preview",
 ]);
 
 /**
@@ -296,9 +294,24 @@ export function checkPagesSite(repo: string): string[] {
       "_config.yml: README.md must be excluded; it is GitHub's readme, not the site's home",
     );
   const home = join(site, "index.md");
+  // A page on the marketing layout gets its Docs link from the layout's main menu and names the version in
+  // its footer (site.fleet_version, checked against package.json below) (P24.SS2.SH1.T5).
+  const onHomeLayout = (f: string) =>
+    /^---\r?\n[\s\S]*?^layout: home\r?$[\s\S]*?^---/m.test(
+      readFileSync(f, "utf8"),
+    );
   if (!existsSync(home))
     problems.push("index.md is missing: it is the site's home page");
-  else if (!/href="docs\/"/.test(readFileSync(home, "utf8")))
+  else if (onHomeLayout(home)) {
+    if (
+      !/>Docs</.test(
+        readFileSync(join(site, "_includes", "home-nav.html"), "utf8"),
+      )
+    )
+      problems.push(
+        "_includes/home-nav.html: the home page's main menu does not link to the docs library",
+      );
+  } else if (!/href="docs\/"/.test(readFileSync(home, "utf8")))
     problems.push("index.md: does not link to the docs library at docs/");
   if (!existsSync(join(docs, "index.md")))
     problems.push(
@@ -336,6 +349,7 @@ export function checkPagesSite(repo: string): string[] {
     const f = join(site, page);
     if (
       existsSync(f) &&
+      !(page === "index.md" && onHomeLayout(f)) &&
       !readFileSync(f, "utf8").includes(`FleetCommand **${pkg.version}**`)
     )
       problems.push(
