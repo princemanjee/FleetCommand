@@ -1,59 +1,210 @@
-# Named picture slots on the home page (_includes/home-art.html, task P24.SS2.SH1.T9). The First Mate makes the
-# pictures; to fill a slot, put the file in assets/img/home/ and set its `file` (for example areas-coding-16x9.webp).
-# A slot with no file shows a plain placeholder that names the slot. `alt` is the picture's text for screen readers
-# and is used as it stands once the file is in, so write it for the picture that is made.
+# Named picture slots on the home page (_includes/home-art.html, task P24.SS2.SH1.T9). The supervisor makes the
+# pictures in Gemini and puts them in assets/img/home/.
+#
+# Each art slot has a main picture and an alternate (owner, 20 Dec 2026: "an alternate per image"). The alternate pivots
+# on one theme, named in `pivot`:
+#   style      the same subject in a different visual style;
+#   metric     a measured figure (only ones in _data/home_value.yml, with their label), a KPI, a saving or the value;
+#   vs-tools   this tool against the many single-purpose tools (kinds of tool only, never a product or logo).
+# `brief` and `alt_brief` say what to draw. To fill a slot set `file` (and `alt_file`); `use: alt` shows the alternate.
+# `alt` and `alt_alt` are the pictures' text for screen readers, used as they stand, so write them for what is made.
+# A slot with no file shows a plain placeholder naming the slot.
+#
+# Product shots (`ratio: window`) are real FleetView screens from a hidden proof window on the sample fleet
+# (dev/p24-product-shots-window.ts); they have no alternate and are never drawn or edited by hand.
 slots:
+  # Hero: beside the product shot under the headline.
+  - id: hero-16x9
+    ratio: 16x9
+    brief: A calm person at a desk, one screen showing a fleet of agents at work across a Mac, a PC and a Linux box.
+    alt: One person at a desk running a fleet of AI agents across several machines from one screen.
+    pivot: vs-tools
+    alt_brief: Left, a cluttered desk with five separate tool windows; right, the same desk with one FleetCommand window.
+    alt_alt: Five separate tool windows on one side, a single FleetCommand window on the other.
+    use: main
+    file:
+    alt_file:
+
   # The five jobs: a wide (16:9) and a square (1:1) picture each; the chosen look uses one of the two.
   - id: areas-coding-16x9
     ratio: 16x9
+    brief: An agent at work in its own copy of a repository, with the main branch untouched beside it.
     alt: An agent at work in its own copy of a repository, separate from the main branch.
+    pivot: style
+    alt_brief: The same idea as a clean isometric line drawing; parallel branches, each with its own small agent.
+    alt_alt: Isometric drawing of parallel branches, each worked by its own agent, away from the main line.
+    use: main
     file:
+    alt_file:
   - id: areas-coding-1x1
     ratio: 1x1
+    brief: An agent at work in its own copy of a repository, with the main branch untouched beside it.
     alt: An agent at work in its own copy of a repository, separate from the main branch.
+    pivot: style
+    alt_brief: The same idea as a clean isometric line drawing; parallel branches, each with its own small agent.
+    alt_alt: Isometric drawing of parallel branches, each worked by its own agent, away from the main line.
+    use: main
     file:
+    alt_file:
   - id: areas-devops-16x9
     ratio: 16x9
+    brief: A Mac, a Windows PC and a Linux machine linked as one fleet.
     alt: A Mac, a Windows PC and a Linux machine linked as one fleet.
+    pivot: vs-tools
+    alt_brief: Three machines each with its own remote-access tool, build service and restart script, against the same three machines joined by one fleet.
+    alt_alt: Three machines with a separate tool each, against the same machines joined as one fleet.
+    use: main
     file:
+    alt_file:
   - id: areas-devops-1x1
     ratio: 1x1
+    brief: A Mac, a Windows PC and a Linux machine linked as one fleet.
     alt: A Mac, a Windows PC and a Linux machine linked as one fleet.
+    pivot: vs-tools
+    alt_brief: Three machines each with its own remote-access tool, build service and restart script, against the same three machines joined by one fleet.
+    alt_alt: Three machines with a separate tool each, against the same machines joined as one fleet.
+    use: main
     file:
+    alt_file:
   - id: areas-bugs-16x9
     ratio: 16x9
+    brief: A bug report turning into a fix task on a board.
     alt: A bug report turning into a fix task on a board.
+    pivot: vs-tools
+    alt_brief: An issue tracker and a separate task board with a person copying between them, against one bug that is already its fix task.
+    alt_alt: A person copying a bug between two tools, against one bug that is already its own fix task.
+    use: main
     file:
+    alt_file:
   - id: areas-bugs-1x1
     ratio: 1x1
+    brief: A bug report turning into a fix task on a board.
     alt: A bug report turning into a fix task on a board.
+    pivot: vs-tools
+    alt_brief: An issue tracker and a separate task board with a person copying between them, against one bug that is already its fix task.
+    alt_alt: A person copying a bug between two tools, against one bug that is already its own fix task.
+    use: main
     file:
+    alt_file:
   - id: areas-agents-16x9
     ratio: 16x9
+    brief: Several different AI agents working side by side, each on its own task.
     alt: Several different AI agents working side by side, each on its own task.
+    pivot: metric
+    alt_brief: The same agents, with one large label reading "Agent templates, 93.1% lower cost, measured on one task (n=1)".
+    alt_alt: AI agents at work, labelled with the measured saving from agent templates, 93.1% lower cost on one task.
+    use: main
     file:
+    alt_file:
   - id: areas-agents-1x1
     ratio: 1x1
+    brief: Several different AI agents working side by side, each on its own task.
     alt: Several different AI agents working side by side, each on its own task.
+    pivot: metric
+    alt_brief: The same agents, with one large label reading "Agent templates, 93.1% lower cost, measured on one task (n=1)".
+    alt_alt: AI agents at work, labelled with the measured saving from agent templates, 93.1% lower cost on one task.
+    use: main
     file:
+    alt_file:
   - id: areas-orchestration-16x9
     ratio: 16x9
+    brief: One supervisor directing a fleet of agents and handing a single decision to a person.
     alt: One supervisor directing a fleet of agents and handing a single decision to a person.
+    pivot: style
+    alt_brief: The same scene as a starship bridge in flat colour, the person in the captain's chair with one card in hand.
+    alt_alt: A starship bridge drawn in flat colour, a person in the captain's chair holding a single decision card.
+    use: main
     file:
+    alt_file:
   - id: areas-orchestration-1x1
     ratio: 1x1
+    brief: One supervisor directing a fleet of agents and handing a single decision to a person.
     alt: One supervisor directing a fleet of agents and handing a single decision to a person.
+    pivot: style
+    alt_brief: The same scene as a starship bridge in flat colour, the person in the captain's chair with one card in hand.
+    alt_alt: A starship bridge drawn in flat colour, a person in the captain's chair holding a single decision card.
+    use: main
     file:
+    alt_file:
+
+  # Value section: at the head of the section.
+  - id: value-16x9
+    ratio: 16x9
+    brief: A stack of five layers (cache, templates, local models, lessons, the Director) filtering a large pile of coins down to a few.
+    alt: Five layers filtering a large pile of cost down to a small one, the way the savings stack.
+    pivot: metric
+    alt_brief: A simple bar falling from tall to short, labelled "Cost per finished task, about 94% lower, 13-15 Dec to 20 Dec 2026, measured".
+    alt_alt: A bar chart showing cost per finished task about 94% lower from 13 to 15 December to 20 December 2026, measured.
+    use: main
+    file:
+    alt_file:
+
   # Time back: one square picture per tile.
   - id: value-family-1x1
     ratio: 1x1
+    brief: A family at dinner in the evening, a closed laptop on the side table.
     alt: A family at dinner in the evening, a closed laptop on the side table.
+    pivot: style
+    alt_brief: The same evening as a warm watercolour.
+    alt_alt: Watercolour of a family at dinner, a closed laptop set aside.
+    use: main
     file:
+    alt_file:
   - id: value-travel-1x1
     ratio: 1x1
+    brief: A traveller looking out over a city from a hillside, phone in pocket.
     alt: A traveller looking out over a city from a hillside, phone in pocket.
+    pivot: vs-tools
+    alt_brief: A traveller checking five different tool apps on a phone, against the same traveller with one Decisions page and the phone put away.
+    alt_alt: A traveller juggling five tool apps, against the same traveller with one page to check and the phone put away.
+    use: main
     file:
+    alt_file:
   - id: value-on-time-1x1
     ratio: 1x1
+    brief: A delivery handed over on the planned day, a calendar date ticked off.
     alt: A delivery handed over on the planned day, a calendar date ticked off.
+    pivot: metric
+    alt_brief: A calendar with the day ticked off and a tag reading "3.06 dollars a finished task, 20 Dec 2026, measured at API list prices".
+    alt_alt: A ticked-off calendar day with a tag showing 3.06 dollars a finished task on 20 December 2026, measured at API list prices.
+    use: main
+    file:
+    alt_file:
+
+  # Install: beside the install lines.
+  - id: install-16x9
+    ratio: 16x9
+    brief: One line typed into a terminal, and a whole fleet of machines and agents lighting up in response.
+    alt: One install line in a terminal bringing a fleet of machines and agents online.
+    pivot: vs-tools
+    alt_brief: A long shopping list of separate tools crossed out, beside one install line.
+    alt_alt: A long list of separate tools crossed out beside a single install line.
+    use: main
+    file:
+    alt_file:
+
+  # Product shots: real FleetView screens on the sample fleet, framed as product shots.
+  - id: shot-dashboard
+    ratio: window
+    alt: FleetView's dashboard on the sample fleet, showing projects, machines and agents at a glance.
+    file:
+  - id: shot-plans
+    ratio: window
+    alt: FleetView's Plans board on the sample fleet, the plan's tasks grouped by status.
+    file:
+  - id: shot-decisions
+    ratio: window
+    alt: FleetView's Decisions page on the sample fleet, an open question with its options and a recommendation.
+    file:
+  - id: shot-spend
+    ratio: window
+    alt: FleetView's Spend page on the sample fleet, tokens and estimated cost by day.
+    file:
+  - id: shot-agents
+    ratio: window
+    alt: FleetView with agent terminals open on the sample fleet.
+    file:
+  - id: shot-map
+    ratio: window
+    alt: FleetView's Map on the sample fleet, the machines and the agents running on each.
     file:

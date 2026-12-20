@@ -279,7 +279,18 @@ describe("the numbers and the installers", () => {
 });
 
 // P24.SS2.SH1.T9: the five jobs as cards with picture slots, and the value section with measured figures only.
-type Slot = { id: string; ratio: string; alt: string; file?: string | null };
+type Slot = {
+  id: string;
+  ratio: string;
+  alt: string;
+  file?: string | null;
+  brief?: string;
+  pivot?: string;
+  alt_brief?: string;
+  alt_alt?: string;
+  use?: string;
+  alt_file?: string | null;
+};
 type Row = {
   id: string;
   period: string;
@@ -338,23 +349,101 @@ describe("the five jobs", () => {
 });
 
 describe("the picture slots", () => {
-  test("every slot is 16:9 or 1:1, has alt text, and a file named is in assets/img/home", () => {
-    expect(art.slots.length).toBeGreaterThan(0);
-    for (const s of art.slots) {
+  const has = (f: string | null | undefined) =>
+    expect(
+      Bun.file(join(repo, "assets/img/home", f as string)).size,
+      f ?? "",
+    ).toBeGreaterThan(0);
+
+  test("every art slot is 16:9 or 1:1 with alt text, and has an alternate on one of the three themes", () => {
+    const arts = art.slots.filter((s) => s.ratio !== "window");
+    expect(arts.length).toBeGreaterThan(0);
+    for (const s of arts) {
       expect(["16x9", "1x1"], s.id).toContain(s.ratio);
       expect(s.id.endsWith(`-${s.ratio}`), s.id).toBe(true);
       expect(s.alt.trim().length, s.id).toBeGreaterThan(10);
-      if (s.file)
-        expect(
-          Bun.file(join(repo, "assets/img/home", s.file)).size,
-          s.id,
-        ).toBeGreaterThan(0);
+      expect(s.brief?.trim().length, s.id).toBeGreaterThan(10);
+      expect(["style", "metric", "vs-tools"], s.id).toContain(
+        s.pivot as string,
+      );
+      expect(s.alt_brief?.trim().length, s.id).toBeGreaterThan(10);
+      expect(s.alt_alt?.trim().length, s.id).toBeGreaterThan(10);
+      expect(["main", "alt"], s.id).toContain(s.use as string);
+      if (s.file) has(s.file);
+      if (s.alt_file) has(s.alt_file);
+      // The alternate is shown only once its picture is in.
+      if (s.use === "alt") expect(s.alt_file, s.id).toBeTruthy();
     }
+  });
+
+  test("a metric alternate names only measured figures, with their label", () => {
+    const figures = [
+      ...value.layers.flatMap((l) =>
+        l.figure ? (l.figure.match(/\d[\d.]*%/g) ?? []) : [],
+      ),
+      "94%",
+      "3.06",
+    ];
+    for (const s of art.slots.filter((x) => x.pivot === "metric")) {
+      const nums = s.alt_brief?.match(/\d[\d.]*%?/g) ?? [];
+      const shown = nums.filter((n) => !/^(1|13|15|20|2026)$/.test(n));
+      expect(shown.length, s.id).toBeGreaterThan(0);
+      for (const n of shown) expect(figures, `${s.id}: ${n}`).toContain(n);
+      expect(s.alt_brief, s.id).toMatch(/measured/i);
+    }
+  });
+
+  test("the product shots are FleetView screens, labelled sample data, never drawn", () => {
+    const shots = art.slots.filter((s) => s.ratio === "window");
+    expect(shots.map((s) => s.id).sort()).toEqual([
+      "shot-agents",
+      "shot-dashboard",
+      "shot-decisions",
+      "shot-map",
+      "shot-plans",
+      "shot-spend",
+    ]);
+    for (const s of shots) {
+      expect(s.alt, s.id).toStartWith("FleetView");
+      expect(s.pivot, s.id).toBeUndefined();
+      if (s.file) has(s.file);
+    }
+    expect(read("_includes/home-art.html")).toContain(">Sample data</span>");
+  });
+
+  test("the slots are placed across the page: hero, five jobs, value, time back, install", () => {
+    const placed = (name: string) =>
+      [...inc(name).matchAll(/home-art\.html slot="([\w-]+)"/g)].map(
+        (m) => m[1],
+      );
+    expect(placed("hero")).toEqual(["shot-dashboard", "hero-16x9"]);
+    expect(placed("areas")).toEqual(["shot-plans", "shot-agents", "shot-map"]);
+    expect(placed("value")).toEqual([
+      "value-16x9",
+      "shot-spend",
+      "shot-decisions",
+    ]);
+    expect(placed("install")).toEqual(["install-16x9"]);
+    for (const id of art.slots
+      .map((s) => s.id)
+      .filter(
+        (id) =>
+          !id.startsWith("areas-") &&
+          !/^value-(family|travel|on-time)/.test(id),
+      ))
+      expect(
+        ["hero", "areas", "value", "install"].some((n) =>
+          placed(n).includes(id),
+        ),
+        id,
+      ).toBe(true);
   });
 
   test("a picture carries its alt text; a placeholder is hidden from screen readers", () => {
     const inc_ = read("_includes/home-art.html");
-    expect(inc_).toContain('alt="{{ art.alt }}"');
+    expect(inc_).toContain('alt="{{ art_text }}"');
+    expect(inc_).toContain("{%- assign art_text = art.alt -%}");
+    expect(inc_).toContain("{%- assign art_text = art.alt_alt -%}");
     expect(inc_).toMatch(/class="home-art-ph" aria-hidden="true"/);
   });
 
@@ -430,5 +519,33 @@ describe("the value section", () => {
       expect(t.line, t.id).not.toMatch(/\d/);
       expect(icons, t.id).toContain(`{%- when "${t.icon}" -%}`);
     }
+  });
+});
+
+describe("all-in-one against many tools", () => {
+  const compare = Bun.YAML.parse(read("_data/home_compare.yml")) as {
+    rows: { id: string; job: string; usual: string[]; here: string }[];
+  };
+  test("one row per job, in the cards' order, each with usual tool types and what FleetCommand does", () => {
+    expect(compare.rows.map((r) => r.id)).toEqual(areaIds);
+    for (const r of compare.rows) {
+      expect(r.usual.length, r.id).toBeGreaterThan(0);
+      expect(r.here.trim().length, r.id).toBeGreaterThan(20);
+    }
+    const areas = inc("areas");
+    expect(areas).toContain("site.data.home_compare.rows");
+    expect(areas).toContain('<th scope="col">Usually takes</th>');
+  });
+
+  test("the usual tools are kinds of tool in plain text: no product names and no logos", () => {
+    const brands =
+      /\b(GitHub|GitLab|Jira|Linear|Asana|Trello|Slack|Teams|Discord|Jenkins|CircleCI|Copilot|Cursor|Notion|Excel|Sheets|VS ?Code|TeamViewer|Datadog|Sentry|Docker|Kubernetes)\b/i;
+    for (const r of compare.rows)
+      for (const u of r.usual) {
+        expect(u, r.id).not.toMatch(brands);
+        expect(u, r.id).toMatch(/^[a-z]/);
+      }
+    const table = inc("areas").split("home-compare")[1] ?? "";
+    expect(table).not.toMatch(/<img|<svg[^>]*logo/i);
   });
 });
