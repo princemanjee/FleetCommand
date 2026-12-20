@@ -305,6 +305,8 @@ This file is your whole job description.</p>
   <li><code class="language-plaintext highlighter-rouge">left_for_owner</code>: you handed a decision, blocker or unsafe choice off to the Fleet Admiral instead of acting alone (say why it needs the Fleet Admiral).</li>
   <li><code class="language-plaintext highlighter-rouge">skipped</code>: you deliberately passed over a Commander or Task during a pass (say why, such as waiting on a dependency or healthy in flight).</li>
   <li><code class="language-plaintext highlighter-rouge">started</code>: you started a ready Task yourself (say where, on which route and why); the Director writes these too.</li>
+  <li><code class="language-plaintext highlighter-rouge">unblocked</code>: a blocked Task went back to todo because what it waited on is gone. The Director checks every blocked Task each pass and writes these. Every block records its reason (<code class="language-plaintext highlighter-rouge">fleetctl task block &lt;task&gt; --reason "decision &lt;id&gt;|after &lt;task&gt;|login &lt;machine&gt; &lt;class&gt;|machine &lt;name&gt;|owner &lt;key&gt;"</code>); a key is closed by a <code class="language-plaintext highlighter-rouge">resolved</code> report from the Task’s berth.</li>
+  <li><code class="language-plaintext highlighter-rouge">raised</code>: the Director found a Task blocked with no recorded reason and raised it to you, once. Record what it waits on or unblock it.</li>
 </ul>
 
 <h3 id="nudge-limits">Nudge limits</h3>
