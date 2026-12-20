@@ -74,11 +74,11 @@ const home = fakeHome("home");
 const lib = { home, platform: process.platform as "win32" };
 
 describe("validateTemplateTable", () => {
-  test("a complete template has no problems", () => {
+  test("a complete template has no problems", async () => {
     expect(validateTemplateTable(table(GOOD), "demo")).toEqual([]);
   });
 
-  test("a missing effort is named", () => {
+  test("a missing effort is named", async () => {
     const p = validateTemplateTable(
       table(without(GOOD, 'effort = "medium"')),
       "demo",
@@ -101,7 +101,7 @@ describe("validateTemplateTable", () => {
     expect(p).toContain(`missing field: ${field}`);
   });
 
-  test("a model the class does not have is refused", () => {
+  test("a model the class does not have is refused", async () => {
     const p = validateTemplateTable(
       table(GOOD.replace('model = "sonnet"', 'model = "gpt-6-luna"')),
       "demo",
@@ -111,7 +111,7 @@ describe("validateTemplateTable", () => {
     ]);
   });
 
-  test("an unknown class is refused", () => {
+  test("an unknown class is refused", async () => {
     const p = validateTemplateTable(
       table(GOOD.replace('class = "claude-code"', 'class = "nope"')),
       "demo",
@@ -119,7 +119,7 @@ describe("validateTemplateTable", () => {
     expect(p.join("\n")).toContain('class "nope" is not a Ship Class');
   });
 
-  test("xhigh effort is for the first-mate rank only", () => {
+  test("xhigh effort is for the first-mate rank only", async () => {
     const p = validateTemplateTable(
       table(GOOD.replace('effort = "medium"', 'effort = "xhigh"')),
       "demo",
@@ -137,7 +137,7 @@ describe("validateTemplateTable", () => {
     expect(ok).toEqual([]);
   });
 
-  test("an effort the harness cannot take is refused", () => {
+  test("an effort the harness cannot take is refused", async () => {
     const codex = GOOD.replace('class = "claude-code"', 'class = "codex"')
       .replace('model = "sonnet"', 'model = "gpt-6-luna"')
       .replace('effort = "medium"', 'effort = "max"')
@@ -147,7 +147,7 @@ describe("validateTemplateTable", () => {
     ]);
   });
 
-  test("empty skills are allowed for a lieutenant only", () => {
+  test("empty skills are allowed for a lieutenant only", async () => {
     const empty = GOOD.replace('skills = ["plain-skill"]', "skills = []");
     expect(validateTemplateTable(table(empty), "demo").join("\n")).toContain(
       "only a lieutenant template may have no skills",
@@ -160,7 +160,7 @@ describe("validateTemplateTable", () => {
     ).toEqual([]);
   });
 
-  test("an unknown MCP server is refused", () => {
+  test("an unknown MCP server is refused", async () => {
     const p = validateTemplateTable(
       table(GOOD.replace("mcp = []", 'mcp = ["mystery"]')),
       "demo",
@@ -170,7 +170,7 @@ describe("validateTemplateTable", () => {
     );
   });
 
-  test("a read_only template with Edit on its tool list is refused", () => {
+  test("a read_only template with Edit on its tool list is refused", async () => {
     const p = validateTemplateTable(
       table(GOOD.replace("read_only = false", "read_only = true")),
       "demo",
@@ -181,7 +181,7 @@ describe("validateTemplateTable", () => {
     expect(p.join("\n")).toContain("write tool Bash");
   });
 
-  test("a read_only template may run a Bash pattern", () => {
+  test("a read_only template may run a Bash pattern", async () => {
     const text = GOOD.replace("read_only = false", "read_only = true").replace(
       'allow = ["Read", "Edit", "Bash"]',
       'allow = ["Read", "Grep", "Bash(bun test:*)"]',
@@ -189,13 +189,13 @@ describe("validateTemplateTable", () => {
     expect(validateTemplateTable(table(text), "demo")).toEqual([]);
   });
 
-  test("a slug that differs from the file name is refused", () => {
+  test("a slug that differs from the file name is refused", async () => {
     expect(validateTemplateTable(table(GOOD), "other")).toEqual([
       'slug "demo" does not match its file name "other"',
     ]);
   });
 
-  test("a machine that is not pc, mac or rog is refused", () => {
+  test("a machine that is not pc, mac or rog is refused", async () => {
     const p = validateTemplateTable(
       table(GOOD.replace("machines = []", 'machines = ["vax"]')),
       "demo",
@@ -216,13 +216,13 @@ describe("checkTemplate and skills", () => {
     return loadTemplates({ builtin: [], repoRoot: root });
   }
 
-  test("a template whose skills exist passes", () => {
+  test("a template whose skills exist passes", async () => {
     const t = load(GOOD);
     expect(t).toBeDefined();
     expect(checkTemplate(t as never, lib)).toEqual([]);
   });
 
-  test("a missing skill is refused with the skill and the template named", () => {
+  test("a missing skill is refused with the skill and the template named", async () => {
     const t = load(GOOD.replace("plain-skill", "does-not-exist"));
     const p = checkTemplate(t as never, lib);
     expect(p).toHaveLength(1);
@@ -231,38 +231,38 @@ describe("checkTemplate and skills", () => {
     expect(p[0]?.message).toContain("template demo");
   });
 
-  test("a plugin skill resolves at any depth in the plugin cache", () => {
+  test("a plugin skill resolves at any depth in the plugin cache", async () => {
     const t = load(GOOD.replace("plain-skill", "plug:tdd"));
     expect(checkTemplate(t as never, lib)).toEqual([]);
   });
 
-  test("a plugin skill resolves in the synced plugin folder (a ~g2 copy too)", () => {
+  test("a plugin skill resolves in the synced plugin folder (a ~g2 copy too)", async () => {
     const t = load(GOOD.replace("plain-skill", "other:syn-skill"));
     expect(checkTemplate(t as never, lib)).toEqual([]);
   });
 
-  test("a plugin skill that is not there is refused", () => {
+  test("a plugin skill that is not there is refused", async () => {
     const t = load(GOOD.replace("plain-skill", "plug:nothing-here"));
     const p = checkTemplate(t as never, lib);
     expect(p[0]?.message).toContain('skill "plug:nothing-here"');
     expect(p[0]?.message).toContain("template demo");
   });
 
-  test("an invalid plugin skill name is refused", () => {
+  test("an invalid plugin skill name is refused", async () => {
     const t = load(GOOD.replace("plain-skill", "a:b:c"));
     expect(checkTemplate(t as never, lib)[0]?.message).toContain(
       "invalid plugin skill name",
     );
   });
 
-  test("a file that is not TOML is refused", () => {
+  test("a file that is not TOML is refused", async () => {
     const t = load("slug = = broken");
     expect(checkTemplate(t as never, lib)[0]?.message).toContain(
       "not valid TOML",
     );
   });
 
-  test("resolvePluginSkill finds mattpocock-style nested skills", () => {
+  test("resolvePluginSkill finds mattpocock-style nested skills", async () => {
     expect(resolvePluginSkill("plug:tdd", { home })?.skillFile).toContain(
       join("plug", "1.0.0", "skills", "deep", "er", "tdd", "SKILL.md"),
     );

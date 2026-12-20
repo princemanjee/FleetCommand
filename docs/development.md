@@ -3014,6 +3014,18 @@ A repo listed in the ops settings follows its main through the lander, never any
 - **A refusal** is not a landing: main does not move, the owner's files stay as they were, the changes stay on the sync branch, the queue entry is `stuck` with the guard's words, `fleetctl reposync run` exits 1 and says so, and the watcher raises one wake per refused commit.
 - **The ledger** records every run as `reposync.run { repo, branch, outcome: nothing|landed|refused|waiting|error, commit, files, reason }`; `reposync ls` shows each repo's last one. The watcher runs each project's list every 10 minutes (`REPO_SYNC_EVERY_MS`) with the landing pass, so `FLEETCTL_NO_AUTOLAND=1` turns it off. Tests: `test/repo-sync.test.ts`.
 
+## Agents > Templates (task P27.SS3.SH1.T3)
+
+`mods/fleet-view/templatesview.js` (the page) and `templatesmodel.js` (the pure part: rows, draft, the `set` call) show every agent template the selected project sees (the owner's D1: Agents > Templates; mock-up 4). Open it from the Agents explorer's Templates row, the palette's "Agents: Templates", or `herdr-app do fleet-view.templates:<spacedock>|open`.
+
+- **List**: `fleetctl agent template list --json --root <project>`, in fleetctl's order, with rank, class, model, effort and source (built in, this project's copy, this project's own), and "check fails" when a template's check does not pass.
+- **Detail**: `agent template show <slug> --json --root <project>`. The six fields are controls: role, program (class) and model, effort, skills, tools, MCP servers and read-only, machines, done means. Under them are the live check result (each problem in words) and what a turn sends (skills, tools, MCP servers). The model box takes any name, so a model the class does not have can be tried and refused.
+- **Save** asks "This project" or "Every project" (the owner's D4, ADR 0013) and runs `agent template set <slug> <changed fields> --scope project|fleet --root <project>`. Only changed fields are sent. "This project" says the file it wrote; "Every project" takes a reason (`--why`) and says which FleetCommand Task it opened. A save the check refuses shows fleetctl's reasons, keeps the draft and changes nothing (fleetctl checks before it writes). FleetView never writes a template file itself.
+- **Known limit**: `set` can turn read-only on but not off, so the switch is locked for a template that is already read-only.
+- **Fleet scope and FLEET_HOME**: `set --scope fleet` finds FleetCommand's repo from the fleet home (`getFleetHome`), so it also works with `FLEET_HOME` set.
+- **Proof**: `bun dev/p27-templates-window.ts <out> [--wait <s>]` opens the real window on a throwaway fleet (a temporary FleetCommand repo, a fleet home of its own, a private core) and saves a frame of the list, one template open, a save for this project, a refused save and a save for every project, checking `template show` after each. On Windows it runs on a hidden desktop and needs the signed-in session (a scheduled task with `/it`); over plain ssh the window never starts. Use `--wait 40` there. Frames: `.fleet/shots/P27.SS3.SH1.T3/` (Mac) and `.../pc/` (PC).
+
+The check is `bun test test/fleet-view-p27-templates.test.ts test/agent-template-set.test.ts test/agent-templates.test.ts`.
 ## Live terminals: a detached bridge, found two ways (task P22.SS2.SH1.T3)
 
 The owner, 20 Dec, answering P22.SS2.SH1.T2's questions: a detached-start mode for `fleetctl term serve` (D2), and both ways for FleetView to find the bridge, "if teh default mechanism fails there is a back up plan for degraded systems. Bertter to limp along while fixes are built than to fall over entirely" (D1).
