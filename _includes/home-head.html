@@ -1,0 +1,25 @@
+<head>
+{% include tag.html %}
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% if page.title and page.title != site.title %}{{ page.title | escape }} · {% endif %}{{ site.title | escape }}</title>
+<meta name="description" content="{{ page.description | default: site.description | escape }}">
+<link rel="canonical" href="{{ page.url | absolute_url }}">
+<!-- Hyperreal 3D owns the page root; Terminal is the guest, its tokens scoped to .ds-terminal (spec, D1 option A).
+     Without JavaScript the page reads in Hybrid (dusk) at hue 263 from these files alone (D2, D3). -->
+<link rel="stylesheet" href="{{ '/assets/ds/hyperreal/tokens.css' | relative_url }}">
+<link rel="stylesheet" href="{{ '/assets/ds/hyperreal/bundle.css' | relative_url }}">
+<link rel="stylesheet" href="{{ '/assets/ds/terminal/tokens.scoped.css' | relative_url }}">
+<link rel="stylesheet" href="{{ '/assets/ds/terminal/bundle.css' | relative_url }}">
+<link rel="stylesheet" href="{{ '/assets/css/home.css' | relative_url }}">
+<script>
+  // Terminal's own Prism state is never used here: the guest tokens come from Hyperreal's Prism state
+  // (assets/js/home-theme.js). A saved Terminal state would make Terminal's script paint the page root.
+  try { localStorage.removeItem("prism:terminal"); } catch (e) {}
+</script>
+<script defer src="{{ '/assets/ds/vendor/react.production.min.js' | relative_url }}"></script>
+<script defer src="{{ '/assets/ds/vendor/react-dom.production.min.js' | relative_url }}"></script>
+<script defer src="{{ '/assets/ds/hyperreal/bundle.js' | relative_url }}"></script>
+<script defer src="{{ '/assets/ds/terminal/bundle.js' | relative_url }}"></script>
+<script defer src="{{ '/assets/js/home-theme.js' | relative_url }}"></script>
+</head>
