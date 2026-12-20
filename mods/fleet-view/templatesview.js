@@ -13,6 +13,7 @@ import { demo, hp, button, card, cardHeader, empty, iconEl, cachedSpacedock, cur
 import { segmented, switchEl } from "./form.js";
 import { skeleton } from "./ide.js";
 import * as M from "./templatesmodel.js";
+import { builderView, builderOpen, openBuilder, closeBuilder, devBuilder } from "./builderview.js";
 
 const S = (globalThis.__fvTemplates ??= {
   slug: null, root: "", rows: [], listErr: "", listAt: 0, busy: false,
@@ -113,8 +114,11 @@ export async function devTemplates(slug, op, arg = "") {
   const note = (w) => { S.dev = `${op}${arg ? ` ${arg}` : ""} ${w}; sel ${S.sel ?? "-"}, draft ${S.draft ? "yes" : "no"}`; };
   note("heard");
   // A slow machine reads a template after the next command arrives: each op waits for what it needs.
-  if (op === "open" || op === "") { S.listAt = 0; await until(() => !S.busy, 5000); await loadTemplates({ force: true }); return; }
+  if (op === "open" || op === "") { S.listAt = 0; closeBuilder(); await until(() => !S.busy, 5000); await loadTemplates({ force: true }); return; }
   await until(() => !S.busy && !S.showBusy && S.listAt > 0);
+  // The New agent builder (task P27.SS4.SH1.T3): `new` opens it, then from, kit, name, bset, badd, bsave and use drive it.
+  if (op === "new") { openBuilder({ root: S.root, rows: S.rows }); await devBuilder("new"); return; }
+  if (builderOpen() && ["from", "kit", "name", "bset", "badd", "bdel", "bsave", "use"].includes(op)) { await devBuilder(op, arg); S.dev = ""; return; }
   if (op === "pick" && arg) { await pickTemplate(arg, cx); await until(() => S.draft && S.sel === arg); }
   else if (op === "set" && (await until(() => S.draft))) {
     const [k, ...rest] = arg.split("="); const v = rest.join("=");
@@ -156,9 +160,12 @@ export function templatesView(ws, t, cx) {
 
   if (!slug && !demo()) return card(t, "mp-tpl-none").child(empty(t, "Pick a project first: the list shows the templates that project sees (its own copies and the built-in ones)."));
   const sd = slug ? cachedSpacedock(slug) : null;
+  if (builderOpen()) return builderView(t, sd, cx, { rows: S.rows, onBack: (cx2) => { closeBuilder(); S.listAt = 0; cx2.notify(); } });
 
+  // New agent (the owner's D1: a New agent button on Agents > Templates opens the builder).
+  const newBtn = button(t, "mp-tpl-new", "New agent", (_e, cx2) => { openBuilder({ root: S.root, rows: S.rows }); cx2.notify(); }, { small: true, primary: true, iconName: "plus" });
   const list = card(t, "mp-tpl-list").w(340).flex_none()
-    .child(cardHeader(t, "Templates", null, S.listAt ? `${M.plural(S.rows.length, "template")} for ${sd?.name ?? slug ?? "this project"}${S.dev ? ` · ${S.dev}` : ""}` : "Reading…"))
+    .child(cardHeader(t, "Templates", newBtn,S.listAt ? `${M.plural(S.rows.length, "template")} for ${sd?.name ?? slug ?? "this project"}${S.dev ? ` · ${S.dev}` : ""}` : "Reading…"))
     .child(S.listErr ? div().px(T.pad.card).pb(T.pad.card).text_size(T.text.sm).text_color(BAD).whitespace_normal().child(`Could not read the templates: ${S.listErr}`)
       : !S.listAt ? div().px(T.pad.card).pb(T.pad.card).child(skeleton(t, 4))
       : S.rows.length ? v_flex().id("mp-tpl-rows").children(S.rows.map((r) => {
