@@ -20,6 +20,7 @@ const S = (globalThis.__fvTemplates ??= {
   scope: "project", saving: false, result: null, refusal: null, inputs: {}, ask: 0,
 });
 
+const RELOAD_MS = 30000; // the list is read again this often while the page is open (a change from this page reads it at once)
 const SAMPLE = [
   { slug: "builder", title: "Builder agent", rank: "commander", class: "claude-code", model: "sonnet", effort: "medium", source: "built-in", check: { ok: true, problems: 0 }, load: { skills: 1, tools: 6, mcp_servers: 0 } },
   { slug: "test-runner", title: "Test runner agent", rank: "lieutenant", class: "claude-code", model: "haiku", effort: "low", source: "built-in", check: { ok: true, problems: 0 }, load: { skills: 0, tools: 3, mcp_servers: 0 } },
@@ -62,7 +63,7 @@ function fillInputs() {
 export async function loadTemplates({ force = false } = {}) {
   const slug = templatesProject();
   if (S.busy) return;
-  if (!force && S.slug === slug && S.listAt && Date.now() - S.listAt < 8000) return;
+  if (!force && S.slug === slug && S.listAt && Date.now() - S.listAt < RELOAD_MS) return;
   S.busy = true;
   try {
     await ensureInputs();
@@ -149,7 +150,7 @@ const SOURCE_COLOR = { "built-in": INFO, "project-override": WARN, project: OK }
 
 export function templatesView(ws, t, cx) {
   const slug = templatesProject();
-  const stale = S.slug !== slug || !S.listAt || Date.now() - S.listAt > 8000;
+  const stale = S.slug !== slug || !S.listAt || Date.now() - S.listAt > RELOAD_MS;
   if (stale && !S.busy) cx.spawn(async (cx) => { await loadTemplates(); cx.notify(); });
   syncDraft();
 
