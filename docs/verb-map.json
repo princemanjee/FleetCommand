@@ -469,6 +469,15 @@
       "note": "the task branch against the default branch, uncommitted and untracked work included; the berth is that worktree, and a berth that is gone is read from its branch (pruned)"
     },
     {
+      "hp": "term open",
+      "args": "<id> --shell",
+      "hpOutput": "-",
+      "fleetctl": "fleetctl term open <task> --shell",
+      "output": "text: opened kept shell <address> in berth <path> for <task>",
+      "status": "implemented",
+      "note": "the Terminal tab's live shell: starts a kept shell in the Task's Berth the first time, then finds it again; FleetView views it over the terminal bridge"
+    },
+    {
       "hp": "worktree merge",
       "args": "<id>",
       "hpOutput": "text: ok: merged <branch> into <default> (<sha>, <n> commit(s))",
