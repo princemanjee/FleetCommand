@@ -1,0 +1,29 @@
+WEBVTT
+
+1
+00:00:01.540 --> 00:00:06.941
+A bug is filed; its fix Task is made at once
+
+2
+00:00:06.991 --> 00:00:14.570
+The fix Task is dispatched to an agent
+
+3
+00:00:14.620 --> 00:00:53.688
+The agent stops to ask a question
+
+4
+00:00:53.738 --> 00:00:55.639
+The agent reports done
+
+5
+00:00:55.689 --> 00:00:59.458
+The check passes
+
+6
+00:00:59.508 --> 00:01:05.704
+The work is accepted and merged
+
+7
+00:01:05.754 --> 00:01:13.101
+The bug is closed
