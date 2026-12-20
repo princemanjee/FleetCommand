@@ -190,7 +190,12 @@ export function claudeKeptSettings(
   };
   const text = readOr(
     ctx,
-    joinPath({ platform: platformOf(ctx) }, homeOf(ctx), ".claude", "settings.json"),
+    joinPath(
+      { platform: platformOf(ctx) },
+      homeOf(ctx),
+      ".claude",
+      "settings.json",
+    ),
   );
   if (text !== null) {
     try {
