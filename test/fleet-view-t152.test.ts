@@ -478,6 +478,8 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
       "mr comment",
       // The Mailbox's done and snoozed marks on the plan home (task P10.SS1.SH1.T91).
       "mailbox mark",
+      // The Move button on a movable service (task P27.SS1.SH1.T3); a locked row has no button.
+      "services move",
     ]);
     // Not run through the cached path on purpose: a program that waits, a write or a one-off the screens start by hand.
     const DIRECT = new Set([
