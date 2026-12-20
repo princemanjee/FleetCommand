@@ -219,6 +219,11 @@ body.hyp-env.home {
 .home-hero strong {
   color: var(--text);
 }
+/* Inside a Terminal window, bold keeps Terminal's own colours (the titlebar's label sits on its light bar). */
+.home-section .ds-terminal strong,
+.home-hero .ds-terminal strong {
+  color: inherit;
+}
 .home-section a:not(.hyp-btn),
 .home-hero a:not(.hyp-btn) {
   color: var(--primary-strong);
