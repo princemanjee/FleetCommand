@@ -142,6 +142,8 @@ export const SITE_ROOT = new Set([
   "creator.md",
   "assets",
   "docs",
+  // The new home layout's preview (P24.SS2.SH1.T1), until the home page Task (P24.SS2.SH1.T5) moves it to the root.
+  "home-preview",
 ]);
 
 /**
