@@ -34,7 +34,9 @@ const { m } = await loadFleetView({
         }
       : null,
   readTextFile: async (p: string) => {
-    if (/\/fleetcommand\/[^/]+\.json$/i.test(norm(p))) return null;
+    // No fleet home of this machine's, old or in a repository, is ever read.
+    if (/\/fleetcommand\/(\.fleet\/home\/)?[^/]+\.json$/i.test(norm(p)))
+      return null;
     try {
       return readFileSync(p, "utf8");
     } catch {

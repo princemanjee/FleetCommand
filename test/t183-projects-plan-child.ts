@@ -81,15 +81,23 @@ const fleetHome = (() => {
     return `${h}/Library/Application Support/FleetCommand`;
   return `${h}/.local/share/fleetcommand`;
 })();
+// MODE=repohome: the fleet home is in the FleetCommand repository under the projects root (as on the PC); the old
+// place names only that root, with no plan home and no spacedocks.
+const repoHome = `${norm(homedir())}/Documents/GitHub/FleetCommand/.fleet/home`;
+const where = MODE === "repohome" ? repoHome : fleetHome;
 const files: Record<string, string> = {
-  [`${fleetHome}/settings.json`]: JSON.stringify({ plan_home_sector: "pc" }),
-  [`${fleetHome}/spacedocks.json`]: JSON.stringify(
+  [`${where}/settings.json`]: JSON.stringify({ plan_home_sector: "pc" }),
+  [`${where}/spacedocks.json`]: JSON.stringify(
     [...Object.keys(homeProjects), ...Object.keys(localOnly)].map((n) => ({
       name: n,
       path: `${HERE}/${n}`,
     })),
   ),
 };
+if (MODE === "repohome")
+  files[`${fleetHome}/settings.json`] = JSON.stringify({
+    projects_root: `${norm(homedir())}/Documents/GitHub`,
+  });
 // This machine's plan files hold an older count than the plan home's: the home's must win.
 for (const n of Object.keys(homeProjects))
   files[`${HERE}/${n}/.fleet/ledger/plan.json`] = planOf(0, 1);
@@ -134,7 +142,9 @@ const hc = async (args: string[]) => {
   hcCalls.push(args);
   if (args[0] === "machine" && args[1] === "ls") return ok(machines);
   if (args[0] === "file" && args[1] === "read") {
-    if (saved) return never; // the plan files never answer: only the saved page can be drawn
+    // The plan files never answer: only the saved page can be drawn.
+    if (saved && /\/\.fleet\/ledger\/plan\.json$/.test(norm(args.at(-1) ?? "")))
+      return never;
     const on = args.indexOf("--on");
     const path = norm(args[args.length - 1] ?? "");
     if (on > 0) {
@@ -224,7 +234,9 @@ const { m } = await loadFleetView({
   hc,
   readTextFile: async (p: string) => {
     if (files[norm(p)] !== undefined) return files[norm(p)] ?? null;
-    if (/\/fleetcommand\/[^/]+\.json$/i.test(norm(p))) return null;
+    // No fleet home of this machine's, old or in a repository, is ever read.
+    if (/\/fleetcommand\/(\.fleet\/home\/)?[^/]+\.json$/i.test(norm(p)))
+      return null;
     try {
       return readFileSync(p, "utf8");
     } catch {

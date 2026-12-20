@@ -17,7 +17,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared, shared } from "herdr";
 import { T } from "./tokens.js";
-import { demo, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, liveAgent, liveIndex, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow, fleetHome } from "./lib.js";
+import { demo, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, liveAgent, liveIndex, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow, findFleetHome } from "./lib.js";
 import { skeleton } from "./ide.js";
 import { asOfText } from "./chatsaved.js";
 import { traceProjects } from "./chattrace.js";
@@ -249,13 +249,13 @@ export async function loadProjectsPage(onPartial) {
     const slow = loadSlow(onPartial);
     if (demo()) { await slow; return P; }
     // Fast, no fleetctl: which machines herdr-core reaches, the plan home, this machine's registry.
-    const [ml, settings, localList] = await Promise.all([hcMachineList(), localFleetSettings(), localRegistry()]);
+    const [ml, settings, localList, fh] = await Promise.all([hcMachineList(), localFleetSettings(), localRegistry(), findFleetHome()]);
     if (ml) D.machines = machineStates(ml);
     D.localList = localList;
     D.home = homeFleet(settings?.plan_home_sector, ml ? D.machines : null, planHomeFleetNow());
     if (TR.t0 && !TR.fast) {
       TR.fast = true;
-      traceProjects(`fast reads +${Date.now() - TR.t0} ms: machines ${ml ? [...D.machines].map(([n, m]) => `${n} ${m.reach}${m.hosted ? " (container)" : ""}`).join(", ") : "NOT READ"} · plan home ${D.home ?? "none"} (setting ${settings ? settings.plan_home_sector ?? "unset" : "NOT READ"}) · this machine's registry ${localList.length} · fleet home ${fleetHome()}`);
+      traceProjects(`fast reads +${Date.now() - TR.t0} ms: machines ${ml ? [...D.machines].map(([n, m]) => `${n} ${m.reach}${m.hosted ? " (container)" : ""}`).join(", ") : "NOT READ"} · plan home ${D.home ?? "none"} (setting ${settings ? settings.plan_home_sector ?? "unset" : "NOT READ"}) · this machine's registry ${localList.length} · fleet home ${fh}`);
     }
     publish(onPartial);
     // The plan home's registry: every project, though this machine holds no copy of it (under a second).

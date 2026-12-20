@@ -841,15 +841,41 @@ export async function hcMachineList() {
     return null;
   }
 }
-// A file in the fleet home, read with no fleetctl call. The window's own read fails there on the Mac (the real window,
-// 20 Dec: `~/Library/Application Support/FleetCommand` read nothing, as `~/Documents` reads nothing, P1.SS2.SH1.T10),
-// so herdr-core reads it when the window cannot.
-async function readFleetHomeFile(name) {
-  const path = `${fleetHome()}/${name}`;
+// A file on this machine, read with no fleetctl call: the window's own read, else herdr-core's (the window's own read
+// found nothing in `~/Library/Application Support/FleetCommand` on the Mac, 20 Dec, as in `~/Documents`, P1.SS2.SH1.T10).
+async function readLocalText(path) {
   const here = await readHere(path).catch(() => null);
   if (typeof here === "string") return here;
   const r = await readFileOn(null, path);
   return r.ok ? r.text : null;
+}
+/**
+ * The fleet home found with no fleetctl call, as fleetctl finds it (src/fleet-home.ts getFleetHome; task
+ * P10.SS1.SH1.T183): the fleet home in the FleetCommand repository, `<projects root>/FleetCommand/.fleet/home`, when it
+ * holds the settings, the projects root being the PC's W:\Code\Github, ~/Documents/GitHub or the old fleet home's
+ * `projects_root`; else the old fleet home (defaultFleetHome). The PC's fleet home is in the repository, so the window
+ * read the old one (no plan home set, 4 projects of 27) until fleetctl's answer came. A FLEET_HOME override is only
+ * known from that answer (primeFleetHome).
+ */
+export async function findFleetHome() {
+  if (FH.dir) return FH.dir;
+  FH.early ??= (async () => {
+    const legacy = defaultFleetHome();
+    const roots = [];
+    if (hostOs() === "windows") roots.push("W:/Code/Github");
+    roots.push(`${slash(home())}/Documents/GitHub`);
+    const s = parse(await readLocalText(`${legacy}/settings.json`), null);
+    if (typeof s?.projects_root === "string" && s.projects_root.trim()) roots.push(slash(s.projects_root));
+    for (const root of [...new Set(roots)]) {
+      const inRepo = `${root}/FleetCommand/.fleet/home`;
+      if ((await readLocalText(`${inRepo}/settings.json`)) != null) return inRepo;
+    }
+    return legacy;
+  })();
+  return FH.dir ?? (await FH.early);
+}
+async function readFleetHomeFile(name) {
+  return readLocalText(`${await findFleetHome()}/${name}`);
 }
 /** This machine's spacedock registry (`spacedocks.json` in the fleet home), read with no fleetctl call: [{ name, path }]. */
 export async function localRegistry() {
@@ -939,7 +965,7 @@ export function hostedFleet(fleet, f = ST.fleet?.val) {
 /** The one order of fleets on every machine: real machines by name, then hosted containers by name. */
 export const fleetOrder = (a, b, f = ST.fleet?.val) =>
   Number(hostedFleet(a, f)) - Number(hostedFleet(b, f)) || fleetLabel(a, f).localeCompare(fleetLabel(b, f));
-export function resetStore() { ST.fleet = entry(); ST.snaps = entry(); ST.sd = new Map(); ST.wantSnaps = 0; ST.built = new WeakMap(); HERE.m = null; FH.p = null; FH.dir = null; }
+export function resetStore() { ST.fleet = entry(); ST.snaps = entry(); ST.sd = new Map(); ST.wantSnaps = 0; ST.built = new WeakMap(); HERE.m = null; FH.p = null; FH.dir = null; FH.early = null; }
 globalThis.__fvStoreReset = resetStore; // tests: a new fake fleetctl starts from nothing
 // The layout shown is not one of FleetView's (shared("layout") names it; unknown = ours).
 export function otherLayout() { try { const n = shared("layout"); return typeof n === "string" && n !== "" && !n.startsWith("fleet-view"); } catch { return false; } }
