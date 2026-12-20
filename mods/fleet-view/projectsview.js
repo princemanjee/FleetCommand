@@ -290,8 +290,9 @@ export async function loadProjectsPage(onPartial) {
     // slow or still connecting (the ROG on a core just started) never holds up another's projects.
     const more = [];
     const added = () => {
-      const ps = [...readPlans(), ...readMachines()];
-      more.push(...ps);
+      const ps = readPlans();
+      more.push(...ps, ...readMachines());
+      // Saved once the plans are in: a machine's decisions (about 9 s on the PC) are not waited for.
       return Promise.all(ps).then(() => publish(onPartial, true));
     };
     // The plan home's registry: every project, though this machine holds no copy of it (under a second).

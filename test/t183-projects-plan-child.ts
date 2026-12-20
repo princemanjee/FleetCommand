@@ -189,7 +189,8 @@ const exec = async (_c: unknown, args: unknown[] = []) => {
       })),
     );
   if (verb === "status") return ok([]);
-  if (verb === "bearings") return ok({ decisions: [] });
+  // No machine's decisions answer here (about 9 s on the real PC): nothing may wait on them.
+  if (verb === "bearings") return never;
   return { code: 0, stdout: "null", stderr: "" };
 };
 remote[`${PCDIR}/Lighthouse/.fleet/ledger/plan.json`] = planOf(1, 3);
