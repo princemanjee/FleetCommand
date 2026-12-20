@@ -142,6 +142,8 @@ export const SITE_ROOT = new Set([
   "creator.md",
   "assets",
   "docs",
+  // The new home layout's preview (P24.SS2.SH1.T1), until the home page Task (P24.SS2.SH1.T5) moves it to the root.
+  "home-preview",
 ]);
 
 /**
@@ -303,6 +305,11 @@ export function checkPagesSite(repo: string): string[] {
       "docs/index.md is missing: it is the docs library's index page",
     );
 
+  // The docs' old addresses redirect to /docs/ through this plugin (P24.SS3.SH1.T4).
+  if (!(config.plugins ?? []).includes("jekyll-redirect-from"))
+    problems.push(
+      "_config.yml: plugins must include jekyll-redirect-from; the docs' old addresses redirect through it",
+    );
   for (const p of config.plugins ?? [])
     if (!PAGES_PLUGINS.has(p))
       problems.push(`_config.yml: plugin ${p} is not one GitHub Pages runs`);
@@ -412,6 +419,11 @@ export function checkPagesSite(repo: string): string[] {
     : [];
   if (nav.length === 0) problems.push("_data/nav.yml has no groups");
   const urls = siteUrls(site, config);
+  // The docs navigation links back to the home page (P24.SS3.SH1.T4).
+  if (!nav.some((g) => (g.links ?? []).some((l) => l.url === "/")))
+    problems.push(
+      "_data/nav.yml: the docs navigation must link back to the home page (url: /)",
+    );
   for (const g of nav)
     for (const l of g.links ?? []) {
       if (/^[a-z]+:/i.test(l.url)) continue;

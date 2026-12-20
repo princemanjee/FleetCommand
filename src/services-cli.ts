@@ -1,9 +1,12 @@
-// `fleetctl services` (task P10.SS1.SH1.T116): the Mac's services, whether each answers, and the launch agents
-// that bring them back. The work is in src/mac-services.ts.
-import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
+// `fleetctl services` (tasks P10.SS1.SH1.T116 and P27.SS1.SH1.T1): the fleet's services, which machine hosts each,
+// whether each answers, and the launch agents that bring the Mac's back. The probes are in src/mac-services.ts,
+// the hosts and the list in src/services.ts.
+import { getFleetHome, listSpacedocks, thisSector } from "./fleet-home.ts";
 import {
   type Answer,
+  agentLabel,
   checkAll,
+  probe,
   ensureService,
   formatCheck,
   installAgents,
@@ -15,7 +18,18 @@ import {
   servicesPath,
 } from "./mac-services.ts";
 import { type MailboxOptions, say } from "./mailbox.ts";
+import {
+  formatList,
+  listRows,
+  localServices,
+  recordCheck,
+} from "./services.ts";
 
+import { createHcClient } from "./herdr/client.ts";
+import { connectHc, type HcSession } from "./herdr/transport.ts";
+import { execOnSector } from "./sector.ts";
+import { migrate } from "./services-migrate.ts";
+import { type ExecOn, moveService } from "./services-move.ts";
 /** The owner's name in the team chat (FleetView's HUMAN_NAME). */
 export const OWNER_CHAT_NAME = "ty";
 
@@ -24,6 +38,8 @@ export interface ServicesCliOptions {
   err: (line: string) => void;
   fleetHome?: string;
   run?: Runner;
+  /** Runs a program on a machine, for `services move`; tests pass a fake. */
+  exec?: ExecOn;
 }
 
 /** Post one line to the owner in the team chat of the file's spacedock (default FleetCommand). */
@@ -50,32 +66,127 @@ export async function runServicesCommand(
   const fleetHome = o.fleetHome ?? getFleetHome();
   const run = o.run ?? realRun;
   const sub = args[0];
-  let file: ServicesFile | undefined;
+  if (
+    sub !== "list" &&
+    sub !== "migrate" &&
+    sub !== "check" &&
+    sub !== "ensure" &&
+    sub !== "install" &&
+    sub !== "move" &&
+    sub !== "stop" &&
+    sub !== "start" &&
+    sub !== "probe"
+  ) {
+    o.err(SERVICES_USAGE);
+    return 1;
+  }
+  if (sub === "migrate") {
+    try {
+      o.out(migrate(fleetHome).line);
+      return 0;
+    } catch (e) {
+      o.err(e instanceof Error ? e.message : String(e));
+      return 1;
+    }
+  }
+
+  if (sub === "move") {
+    // Parse arguments: services move <name> --to <machine> [--dry-run]
+    const serviceName = args[1];
+    if (!serviceName) {
+      o.err("Usage: fleetctl services move <name> --to <machine>");
+      return 1;
+    }
+
+    const toIndex = args.indexOf("--to");
+    if (toIndex === -1) {
+      o.err("Usage: fleetctl services move <name> --to <machine>");
+      return 1;
+    }
+
+    const targetHost = args[toIndex + 1];
+    if (!targetHost) {
+      o.err("Usage: fleetctl services move <name> --to <machine>");
+      return 1;
+    }
+
+    const dryRun = args.includes("--dry-run");
+
+    let session: HcSession | undefined;
+    const here = thisSector({ fleetHome });
+    const exec: ExecOn = async (host, argv, timeoutMs) => {
+      if (host.toLowerCase() === here.toLowerCase())
+        return run(argv, timeoutMs);
+      try {
+        session ??= await connectHc();
+        const r = await execOnSector(createHcClient(session), argv, {
+          on: host,
+          timeout: Math.ceil(timeoutMs / 1000),
+        });
+        return {
+          code: r.timedOut ? 124 : (r.code ?? 1),
+          stdout: Buffer.from(r.stdout).toString("utf8"),
+        };
+      } catch (e) {
+        return {
+          code: 1,
+          stdout: `cannot reach ${host}: ${e instanceof Error ? e.message : e}`,
+        };
+      }
+    };
+    try {
+      const success = await moveService(serviceName, targetHost, {
+        out: o.out,
+        err: o.err,
+        fleetHome,
+        run,
+        exec: o.exec ?? exec,
+        dryRun,
+      });
+      return success ? 0 : 1;
+    } finally {
+      session?.close();
+    }
+  }
+  let all: ServicesFile | undefined;
   try {
-    file = readServices(fleetHome);
+    all = readServices(fleetHome);
   } catch (e) {
     o.err(e instanceof Error ? e.message : String(e));
     return 1;
   }
-  if (sub !== "check" && sub !== "ensure" && sub !== "install") {
-    o.err(SERVICES_USAGE);
-    return 1;
-  }
-  if (file === undefined) {
+  if (all === undefined) {
     o.err(
-      `no ${servicesPath(fleetHome)}: copy examples/mac-services.json there (docs/development.md, "The Mac after a reboot")`,
+      `no ${servicesPath(fleetHome)}: copy examples/services.json there (docs/development.md, "The Mac after a reboot")`,
     );
     return 1;
   }
+  // Every command but list works on the services this machine hosts, and no others.
+  const file = localServices(all, fleetHome);
+  if (sub === "list") {
+    if (args.includes("--check")) recordCheck(fleetHome, checkAll(file, run));
+    const rows = listRows(all, fleetHome);
+    if (args.includes("--json"))
+      o.out(
+        JSON.stringify({
+          this_host: thisSector({ fleetHome }),
+          services: rows,
+        }),
+      );
+    else for (const l of formatList(rows)) o.out(l);
+    return 0;
+  }
   if (sub === "check") {
     const answers: Answer[] = checkAll(file, run);
+    recordCheck(fleetHome, answers);
     if (args.includes("--json")) o.out(JSON.stringify({ services: answers }));
     else for (const l of formatCheck(file, answers)) o.out(l);
     const down = answers.filter((a) => !a.ok);
     if (args.includes("--post") && down.length) {
+      const who = thisSector({ fleetHome });
       const why = await postToOwner(
         file,
-        `On the Mac, ${down.length} service${down.length === 1 ? " does" : "s do"} not answer: ${down.map((a) => `${a.name} (${a.saw})`).join(", ")}`.slice(
+        `On ${who === "macos" ? "the Mac" : who}, ${down.length} service${down.length === 1 ? " does" : "s do"} not answer: ${down.map((a) => `${a.name} (${a.saw})`).join(", ")}`.slice(
           0,
           480,
         ),
@@ -85,11 +196,52 @@ export async function runServicesCommand(
     }
     return down.length ? 1 : 0;
   }
-  if (sub === "ensure") {
-    const def = file.services.find((s) => s.name === args[1]);
+  if (sub === "stop" || sub === "start" || sub === "probe") {
+    // What `services move` runs on the machine that hosts (or will host) the service: any service in the list.
+    const def = all.services.find((s) => s.name === args[1]);
     if (def === undefined) {
       o.err(
         `no service named ${args[1] ?? "(none)"} in ${servicesPath(fleetHome)}`,
+      );
+      return 1;
+    }
+    if (sub === "probe") {
+      const a = probe(def, run);
+      o.out(a.saw);
+      return a.ok ? 0 : 1;
+    }
+    if (sub === "start") {
+      o.out(ensureService(def, fleetHome, { run }));
+      return 0;
+    }
+    if (def.start === undefined) {
+      o.err(`${def.name} has no start command, so no launch agent to stop`);
+      return 1;
+    }
+    const r = run(
+      [
+        "launchctl",
+        "bootout",
+        `gui/${process.getuid?.() ?? 501}/${agentLabel(def.name)}`,
+      ],
+      30_000,
+    );
+    // 3 and 113: the agent was not loaded, which is already stopped.
+    if (r.code !== 0 && r.code !== 3 && r.code !== 113) {
+      o.err(`launchctl bootout failed (exit ${r.code}): ${r.stdout.trim()}`);
+      return 1;
+    }
+    o.out(`${def.name}: stopped`);
+    return 0;
+  }
+  if (sub === "ensure") {
+    const def = file.services.find((s) => s.name === args[1]);
+    if (def === undefined) {
+      const elsewhere = all.services.some((s) => s.name === args[1]);
+      o.err(
+        elsewhere
+          ? `${args[1]} is not hosted on this machine (${thisSector({ fleetHome })}); see fleetctl services list`
+          : `no service named ${args[1] ?? "(none)"} in ${servicesPath(fleetHome)}`,
       );
       return 1;
     }

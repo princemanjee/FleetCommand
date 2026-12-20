@@ -1,0 +1,339 @@
+{
+  "chat": "FleetCommand",
+  "services": [
+    {
+      "name": "docker-desktop",
+      "what": "Docker Desktop's engine (every container below runs in it)",
+      "probe": {
+        "engine": true
+      },
+      "keeper": "login item; local.fleetcommand.svc.docker-desktop opens it, restarts it after 8 min silent",
+      "restartAfterMs": 480000,
+      "host": "macos",
+      "may_run_on": [
+        "macos"
+      ],
+      "locked": "rule pack section 7: Docker and containers run on the Mac only"
+    },
+    {
+      "name": "omlx",
+      "what": "oMLX, the local model server on port 8000",
+      "probe": {
+        "http": "http://127.0.0.1:8000/health",
+        "codes": [
+          200
+        ]
+      },
+      "keeper": "local.fleetcommand.svc.omlx",
+      "start": [
+        "~/.omlx/bin/omlx",
+        "start",
+        "--timeout",
+        "120"
+      ],
+      "host": "macos",
+      "may_run_on": [
+        "macos"
+      ],
+      "locked": "rule pack section 7: local models run on the Mac first"
+    },
+    {
+      "name": "gambit-lobby",
+      "what": "Gambit Fighters' public lobby and relay (secrets from fleetctl secret)",
+      "probe": {
+        "http": "http://127.0.0.1:8060/api/health",
+        "codes": [
+          200
+        ]
+      },
+      "keeper": "local.fleetcommand.svc.gambit-lobby",
+      "start": [
+        "/bin/sh",
+        "~/Code/GitHub/GambitFighters/tools/online/start_lobby.sh"
+      ],
+      "host": "macos",
+      "may_run_on": [
+        "macos"
+      ]
+    },
+    {
+      "name": "apexnull-lobby",
+      "what": "APEX NULL's Activity lobby on port 8040",
+      "probe": {
+        "http": "http://127.0.0.1:8040/health",
+        "codes": [
+          200
+        ]
+      },
+      "keeper": "local.apexnull.lobby (KeepAlive)",
+      "host": "macos",
+      "may_run_on": [
+        "macos"
+      ]
+    },
+    {
+      "name": "omniroute",
+      "what": "OmniRoute on port 20128",
+      "probe": {
+        "http": "https://127.0.0.1:20128/api/health",
+        "codes": [
+          200
+        ]
+      },
+      "keeper": "local.omniroute.server (KeepAlive)",
+      "host": "macos",
+      "may_run_on": [
+        "macos",
+        "pc"
+      ]
+    },
+    {
+      "name": "fleet-watcher",
+      "what": "the fleet watcher (fleetctl watch)",
+      "probe": {
+        "pidfile": "<fleet home>/watcher/watch.pid"
+      },
+      "keeper": "com.fleetcommand.watcher (every 5 min: watch --ensure)",
+      "host": "every",
+      "may_run_on": [
+        "every"
+      ]
+    },
+    {
+      "name": "apex-site",
+      "what": "the front door (Caddy) serving apexnull.port0.org",
+      "probe": {
+        "http": "https://apexnull.port0.org/",
+        "resolve": "127.0.0.1",
+        "codes": [
+          200
+        ]
+      },
+      "keeper": "apex-caddy-1: docker restart unless-stopped",
+      "host": "macos",
+      "may_run_on": [
+        "macos"
+      ],
+      "locked": "rule pack section 7: Docker and containers run on the Mac only"
+    },
+    {
+      "name": "gambit-site",
+      "what": "gambit.port0.org through the same Caddy, to the Gambit lobby",
+      "probe": {
+        "http": "https://gambit.port0.org/api/health",
+        "resolve": "127.0.0.1",
+        "codes": [
+          200
+        ]
+      },
+      "keeper": "apex-caddy-1 and gambit-lobby",
+      "host": "macos",
+      "may_run_on": [
+        "macos"
+      ],
+      "locked": "rule pack section 7: Docker and containers run on the Mac only"
+    },
+    {
+      "name": "apex-supabase",
+      "what": "APEX NULL's Supabase (Kong on 54321)",
+      "probe": {
+        "http": "http://127.0.0.1:54321/"
+      },
+      "keeper": "apex-supabase-*: docker restart unless-stopped",
+      "host": "macos",
+      "may_run_on": [
+        "macos"
+      ],
+      "locked": "rule pack section 7: Docker and containers run on the Mac only"
+    },
+    {
+      "name": "gambit-supabase",
+      "what": "Gambit's Supabase (Kong on 55321)",
+      "probe": {
+        "http": "http://127.0.0.1:55321/"
+      },
+      "keeper": "gambit-supabase-*: docker restart unless-stopped",
+      "host": "macos",
+      "may_run_on": [
+        "macos"
+      ],
+      "locked": "rule pack section 7: Docker and containers run on the Mac only"
+    },
+    {
+      "name": "hindsight",
+      "what": "the hindsight memory service (API 8888)",
+      "probe": {
+        "http": "http://127.0.0.1:8888/health",
+        "codes": [
+          200
+        ]
+      },
+      "keeper": "hindsight: docker restart unless-stopped",
+      "host": "macos",
+      "may_run_on": [
+        "macos"
+      ],
+      "locked": "rule pack section 7: Docker and containers run on the Mac only"
+    },
+    {
+      "name": "open-webui",
+      "what": "Open WebUI on port 3100",
+      "probe": {
+        "http": "http://127.0.0.1:3100/health",
+        "codes": [
+          200
+        ]
+      },
+      "keeper": "open-webui1: docker restart always",
+      "host": "macos",
+      "may_run_on": [
+        "macos"
+      ],
+      "locked": "rule pack section 7: Docker and containers run on the Mac only"
+    },
+    {
+      "name": "guacamole",
+      "what": "Guacamole, the containers' desktops on port 8095",
+      "probe": {
+        "http": "http://127.0.0.1:8095/guacamole/",
+        "codes": [
+          200
+        ]
+      },
+      "keeper": "fc-guacamole: docker restart unless-stopped",
+      "host": "macos",
+      "may_run_on": [
+        "macos"
+      ],
+      "locked": "rule pack section 7: Docker and containers run on the Mac only"
+    },
+    {
+      "name": "guacd",
+      "what": "guacd, Guacamole's desktop proxy",
+      "probe": {
+        "docker": "fc-guacd"
+      },
+      "keeper": "docker restart unless-stopped",
+      "host": "macos",
+      "may_run_on": [
+        "macos"
+      ],
+      "locked": "rule pack section 7: Docker and containers run on the Mac only"
+    },
+    {
+      "name": "guacd-drive",
+      "what": "makes guacd's drive folder, then exits 0 (runs once, at compose up)",
+      "probe": {
+        "docker": "fc-guacd-drive",
+        "oneshot": true
+      },
+      "keeper": "restart no: a one-shot step",
+      "host": "macos",
+      "may_run_on": [
+        "macos"
+      ],
+      "locked": "rule pack section 7: Docker and containers run on the Mac only"
+    },
+    {
+      "name": "fc-ubuntu",
+      "what": "Linux container, in the fleet",
+      "probe": {
+        "machine": "fc-ubuntu"
+      },
+      "keeper": "docker restart unless-stopped; herdr-core reconnects",
+      "host": "macos",
+      "may_run_on": [
+        "macos"
+      ],
+      "locked": "rule pack section 7: Docker and containers run on the Mac only"
+    },
+    {
+      "name": "fc-debian",
+      "what": "Linux container, in the fleet",
+      "probe": {
+        "machine": "fc-debian"
+      },
+      "keeper": "docker restart unless-stopped; herdr-core reconnects",
+      "host": "macos",
+      "may_run_on": [
+        "macos"
+      ],
+      "locked": "rule pack section 7: Docker and containers run on the Mac only"
+    },
+    {
+      "name": "fc-fedora",
+      "what": "Linux container, in the fleet",
+      "probe": {
+        "machine": "fc-fedora"
+      },
+      "keeper": "docker restart unless-stopped; herdr-core reconnects",
+      "host": "macos",
+      "may_run_on": [
+        "macos"
+      ],
+      "locked": "rule pack section 7: Docker and containers run on the Mac only"
+    },
+    {
+      "name": "fc-rocky",
+      "what": "Linux container, in the fleet",
+      "probe": {
+        "machine": "fc-rocky"
+      },
+      "keeper": "docker restart unless-stopped; herdr-core reconnects",
+      "host": "macos",
+      "may_run_on": [
+        "macos"
+      ],
+      "locked": "rule pack section 7: Docker and containers run on the Mac only"
+    },
+    {
+      "name": "fc-arch",
+      "what": "Linux container, in the fleet",
+      "probe": {
+        "machine": "fc-arch"
+      },
+      "keeper": "docker restart unless-stopped; herdr-core reconnects",
+      "host": "macos",
+      "may_run_on": [
+        "macos"
+      ],
+      "locked": "rule pack section 7: Docker and containers run on the Mac only"
+    },
+    {
+      "name": "fc-ubuntu-x64",
+      "what": "Linux container (x86-64), in the fleet",
+      "probe": {
+        "machine": "fc-ubuntu-x64"
+      },
+      "keeper": "docker restart unless-stopped; herdr-core reconnects",
+      "host": "macos",
+      "may_run_on": [
+        "macos"
+      ],
+      "locked": "rule pack section 7: Docker and containers run on the Mac only"
+    },
+    {
+      "name": "plan-home",
+      "what": "the plan home: the machine that holds the one plan (fleetctl plan home <sector>)",
+      "probe": {
+        "planHome": true
+      },
+      "keeper": "the fleet setting plan_home_sector",
+      "host_setting": "plan_home_sector"
+    },
+    {
+      "name": "live-store",
+      "what": "the live store FleetView reads (epic P26)",
+      "probe": {
+        "docker": "fc-live-store"
+      },
+      "keeper": "docker restart unless-stopped",
+      "host": "macos",
+      "may_run_on": [
+        "macos"
+      ],
+      "locked": "ADR 0012 (D6): the live store runs on the Mac in Docker",
+      "planned": "epic P26 has not built it yet"
+    }
+  ]
+}

@@ -42,6 +42,8 @@ const STATUSES: readonly VerbStatus[] = ["implemented", "planned", "dropped"];
 const GROUPS = [
   "agent",
   "epic",
+  "fs",
+  "git",
   "mr",
   "nudges",
   "project",

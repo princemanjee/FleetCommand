@@ -69,6 +69,18 @@ login_check_minutes = 15                   # real login checks of each machine t
 claude-code = 15
 antigravity = 5
 
+[director.model_caps]                      # agents at once per model, all machines together ("<class>.<model>")
+"claude-code.fable" = 3                    # the charter check refuses one above its class cap
+"claude-code.opus" = 5                     # a Task whose template runs a full model waits, it is not moved
+"claude-code.sonnet" = 7
+"claude-code.haiku" = 9
+"antigravity.carbon" = 1
+"antigravity.neon" = 3
+"antigravity.hydrogen" = 5
+
+# primary = "pc"                           # in [director]: the owner's main computer gets nothing new; its
+#                                          # agents go to the ROG (to the PC when the ROG is primary)
+
 [[director.machines]]                      # the spawn order: first listed, first filled
 name = "mac"
 core = "macstudio"                         # its name in the First Mate machine's herdr-core (default: name)
@@ -80,7 +92,8 @@ min_free_gb = 16                           # no max: one more a pass while this 
 name = "rog"
 max_cloud = 3
 max_local = 1
-# degraded = "why"                         # marked degraded: it gets nothing new
+local_allowed = false                      # the ROG's local agent only if authorized (default true)
+# degraded = "why"                       # marked degraded: it gets nothing new
 
 [[director.machines]]
 name = "pc"

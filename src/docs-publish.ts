@@ -69,6 +69,7 @@ export const DOCS_SOURCES = [
   "scripts/docs-site.ts",
   "scripts/pages-site.ts",
   "scripts/pages-publish.ts",
+  "scripts/site-redirects.ts",
   ":(exclude)docs/manuals/site",
 ];
 

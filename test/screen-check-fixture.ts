@@ -125,11 +125,16 @@ export function fixtureExec(calls: string[][]) {
       return ok(plan(PC_TASKS).filter((x) => x.level === "task"));
     if (a[0] === "agent") return ok([]);
     // `fleetctl [--fleet <f>] status --json` (the Projects page, P4.SS1.SH1.T16): no reports on file.
-    if (
-      a.filter((x, i) => !x.startsWith("--") && a[i - 1] !== "--fleet")[0] ===
-      "status"
-    )
-      return ok([]);
+    const verb = a.filter(
+      (x, i) => !x.startsWith("--") && a[i - 1] !== "--fleet",
+    )[0];
+    if (verb === "status") return ok([]);
+    // `fleetctl [--fleet <f>] bearings --json` (the Projects page, P10.SS1.SH1.T183): that fleet's decisions.
+    if (verb === "bearings") {
+      const at = a.indexOf("--fleet");
+      const fleet = at >= 0 ? a[at + 1] : "local";
+      return ok(fleetJson.groups.find((g) => g.fleet === fleet)?.bearings);
+    }
     if (a.includes("snapshot")) return ok(snap(PC_TASKS));
     return { code: 0, stdout: "null", stderr: "" };
   };
