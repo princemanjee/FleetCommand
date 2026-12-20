@@ -22,18 +22,19 @@ import { startMaintenance } from "./maintenance.js";
 import { applyWindowTitle } from "./windowtitle.js";
 import { HvToast, isToastProps } from "./toast.js"; // the layout's notifications (root "toast": "fleet-view")
 import { TermPeek } from "./termpeek.js";
+import { TermShell } from "./termshell.js";
 import { WasteDialog } from "./waste.js";
 import { LcarsTop, LcarsSide, LcarsTabs, LcarsBottom, LcarsMachines } from "./lcars.js";
 
 const ROLES = {
   toast: HvToast, pmenu: ProjectMenu, lights: Lights, header: Header, tabs: Tabs, "vmterm-empty": VmTermEmpty,
   "editor-bar": EditorBar, splash: Splash, tour: Tour, sidebar: Sidebar, view: Workspace, chat: Chat, status: Status,
-  form: Form, palette: Palette, termpeek: TermPeek, waste: WasteDialog,
+  form: Form, palette: Palette, termpeek: TermPeek, termshell: TermShell, waste: WasteDialog,
   "lcars-top": LcarsTop, "lcars-side": LcarsSide, "lcars-tabs": LcarsTabs, "lcars-bottom": LcarsBottom, "lcars-machines": LcarsMachines,
 };
 
 // Overlay roles: they take the keyboard; their close() gives it back to the zone that had it (lib.js focus manager).
-const OVERLAY_ROLES = new Set(["form", "palette", "pmenu", "tour", "termpeek", "waste"]);
+const OVERLAY_ROLES = new Set(["form", "palette", "pmenu", "tour", "termpeek", "termshell", "waste"]);
 
 export default class MacProjects extends View {
   init(p, cx) {

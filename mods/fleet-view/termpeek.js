@@ -9,14 +9,17 @@
 // terminal really has, read again every second. It never resizes the terminal, so neither window garbles, and the
 // other machine's own view of it is left at its size. A terminal this window owns (a pane here) keeps Herdr's
 // live view (agent.focus); this one is for every terminal another window or machine shows.
+// P22.SS2.SH1.T2: the one-second `hc read` polling is retired. The peek connects to the terminal bridge
+// (bridgeclient.js, `fleetctl term serve --look-only`), which pushes the output; look-only means the view sends
+// no input and no resize, so the no-resize rule above still holds.
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
-import { theme, props, closeOverlay, hc, terminals, openOverlay } from "herdr";
+import { theme, props, closeOverlay, terminals, openOverlay } from "herdr";
 import { iconEl, rememberFocus, machineChip, agentTags, tagChips } from "./lib.js";
+import { BridgeView, ensureBridge } from "./bridgeclient.js";
 
 const MOD = "fleet-view";
-export const POLL_MS = 1000;
 
 // The screen's rows as `hc read` gives them: trailing spaces off each row and the blank rows under the last
 // written one dropped, so the view ends at the prompt. Tabs are already cells in the core's text.
@@ -70,33 +73,40 @@ export class TermPeek {
     this.closed = false;
     this.atEnd = false; // scrolled to the last row once the first screen came in
     try { this.scroll = ScrollHandle.new(); } catch { this.scroll = null; }
-    this.read(cx);
-    const task = cx.timer.every(POLL_MS, (cx) => {
-      if (this.closed) { try { task.cancel(); } catch {} return; }
-      this.read(cx);
-    });
+    this.view = null;
+    this.start(cx);
   }
 
-  read(cx) {
-    if (this.busy || !this.addr) return;
-    this.busy = true;
+  // Look-only over the bridge: no polling, no resize, nothing typed. The bridge pushes output as it comes.
+  start(cx) {
+    if (!this.addr) return;
     cx.spawn(async (cx) => {
       try {
-        const r = await hc(["read", "--json", this.addr]);
-        if (r.code === 0) {
-          const j = JSON.parse(r.stdout || "{}");
-          this.lines = screenLines(j.text);
-          this.how = j.how ?? null;
-          this.err = null;
-          if (!this.atEnd && this.lines.length > 0 && this.scroll) { this.atEnd = true; try { this.scroll.scroll_to_item(this.lines.length - 1); } catch {} }
-        } else this.err = (r.stderr || r.stdout || `hc read exited ${r.code}`).trim().split("\n")[0];
+        const info = await ensureBridge(this.addr, { lookOnly: true });
+        if (this.closed) return;
+        this.view = new BridgeView(info, {
+          lookOnly: true,
+          onChange: () => {
+            const v = this.view;
+            this.lines = screenLines(v.text);
+            this.how = "bridge";
+            this.err = v.exit ? `Terminal exited${v.exit.code == null ? "" : ` with code ${v.exit.code}`}` : v.err;
+            if (!this.atEnd && this.lines.length > 0 && this.scroll) { this.atEnd = true; try { this.scroll.scroll_to_item(this.lines.length - 1); } catch {} }
+            try { cx.notify(); } catch {}
+          },
+        });
+        await this.view.run();
       } catch (e) { this.err = String(e?.message ?? e); }
-      this.busy = false;
       try { cx.notify(); } catch {}
     });
   }
 
-  close() { this.closed = true; try { this.scroll?.release(); } catch {} try { closeOverlay(this.p.overlay); } catch {} }
+  close() {
+    this.closed = true;
+    try { this.view?.close(); } catch {}
+    try { this.scroll?.release(); } catch {}
+    try { closeOverlay(this.p.overlay); } catch {}
+  }
 
   render(_cx) {
     const t = theme();
