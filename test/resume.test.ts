@@ -296,8 +296,9 @@ describe("fleetctl resume", () => {
       "fleet.spacedock": SPACEDOCK,
       "fleet.role": "commander",
       "fleet.kind": "build",
-      "herdr.space": SPACEDOCK,
-      "herdr.tab": "dock-T1",
+      // Headless (task P10.SS1.SH1.T171): FleetCommand's own copy of the place, no window label.
+      "fleet.space": SPACEDOCK,
+      "fleet.tab": "dock-T1",
       "fleet.route": "starfleet",
       "fleet.route_key": "S1-cmd",
     });

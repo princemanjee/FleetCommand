@@ -36,6 +36,12 @@ import {
   launchAgent,
   type ShipClass,
 } from "./adapters.ts";
+import {
+  agentsInWindow,
+  placementLabels,
+  spaceLabel,
+  tabLabel,
+} from "./agent-window.ts";
 import { getBerth, listBerths } from "./berth.ts";
 import {
   type BerthBoundary,
@@ -49,8 +55,6 @@ import {
   commanderLabels,
   herdrTabName,
   herdrTabOf,
-  LABEL_HERDR_SPACE,
-  LABEL_HERDR_TAB,
   LABEL_ROLE,
   LABEL_SPACEDOCK,
   LABEL_TASK,
@@ -667,12 +671,15 @@ function isSupervisedTerminal(t: Terminal): boolean {
 }
 
 function terminalSpacedock(t: Terminal): string | undefined {
-  return t.labels?.[LABEL_SPACEDOCK] ?? t.labels?.[LABEL_HERDR_SPACE];
+  return t.labels?.[LABEL_SPACEDOCK] ?? spaceLabel(t.labels);
 }
 
-/** The terminal's `herdr.tab` without the spacedock it carries since task P2.SS1.SH1.T74. */
+/**
+ * The terminal's tab (`herdr.tab`, or `fleet.tab` for a headless agent, task P10.SS1.SH1.T171)
+ * without the spacedock it carries since task P2.SS1.SH1.T74.
+ */
 function terminalTab(t: Terminal): string | undefined {
-  const tab = t.labels?.[LABEL_HERDR_TAB];
+  const tab = tabLabel(t.labels);
   return tab === undefined
     ? undefined
     : herdrTabName(tab, terminalSpacedock(t));
@@ -723,7 +730,7 @@ export function findFirstMateTerminal(
       (agent === FIRST_MATE_ROLE ||
         t.name === agent ||
         t.labels?.[LABEL_AGENT] === agent ||
-        t.labels?.[LABEL_HERDR_TAB] === agent),
+        tabLabel(t.labels) === agent),
   );
 }
 
@@ -1343,6 +1350,7 @@ export async function runSupervisorPass(
           kind,
           space: dock.name,
           tab: herdrTabOf(dock.name, taskId),
+          show: agentsInWindow(),
         }),
         openTasks: [item],
         ask: null,
@@ -1379,8 +1387,11 @@ export async function runSupervisorPass(
         labels: {
           [LABEL_AGENT]: ra.name,
           [LABEL_SPACEDOCK]: dock.name,
-          [LABEL_HERDR_SPACE]: dock.name,
-          [LABEL_HERDR_TAB]: herdrTabOf(dock.name, ra.name),
+          ...placementLabels(
+            dock.name,
+            herdrTabOf(dock.name, ra.name),
+            agentsInWindow(),
+          ),
         },
         openTasks: [],
         ask,

@@ -1,0 +1,5 @@
+{% comment %}
+  A savings value as words: include.v (a number) in include.unit (tokens, hours or percent), as
+  _data/savings.yml writes them. Never money (D15). assets/js/home-page.js formats the calculator's results the
+  same way.
+{% endcomment %}{%- assign nv = include.v | plus: 0 -%}{%- if include.unit == "percent" -%}{{ nv }}%{%- elsif include.unit == "hours" -%}{{ nv }} hours{%- elsif nv >= 1000000000 -%}{{ nv | divided_by: 1000000000.0 | round: 1 }} billion tokens{%- elsif nv >= 1000000 -%}{{ nv | divided_by: 1000000.0 | round: 1 }} million tokens{%- elsif nv >= 1000 -%}{{ nv | divided_by: 1000.0 | round: 1 }} thousand tokens{%- else -%}{{ nv }} tokens{%- endif -%}

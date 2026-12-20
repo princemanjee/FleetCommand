@@ -417,6 +417,8 @@ export class Sidebar {
       // The fleet overview (vmview.js machinesOverview) above the machines.
       if (!q && this.machines.length) rows.push({ key: "m:*", level: 1, label: "All machines", sec, exp: null, sel: v.kind === "machines",
         icon: () => iconEl("layout", t.muted, 13), open: () => { setShared("mp.view", { kind: "machines" }); showCenter("mp-view"); } });
+      if (!q && this.machines.length) rows.push({ key: "m:svc", level: 1, label: "Services", sec, exp: null, sel: v.kind === "services",
+        icon: () => iconEl("server", t.muted, 13), open: () => { setShared("mp.view", { kind: "services" }); showCenter("mp-view"); } });
       for (const m of this.machines) {
         const st = stats[m.name];
         if (q && !hit(`${m.name} ${m.host} ${m.os ?? ""} ${st?.os ?? ""}`)) continue;
@@ -435,6 +437,7 @@ export class Sidebar {
           sel: here && (v.tab ?? "overview") === k,
           open: () => { if (k === "editor") { openVm(m.name, "editor"); import("./editor.js").then((e) => e.openEditor(m.name)); } else { openVm(m.name, k); showCenter("mp-view"); } } });
         child("overview", "Overview", "activity");
+        child("services", "Services", "server");
         child("editor", "Editor", "file-text");
         child("access", "Access", "key");
       }

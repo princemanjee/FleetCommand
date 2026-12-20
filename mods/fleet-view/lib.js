@@ -701,7 +701,7 @@ const READ_ONLY = [
   ["fleet", "ls"], ["fleet", "home"], ["sector", "ls"], ["agent", "ls"], ["agent", "list"], ["plan", "ls"], ["plan", "list"],
   ["plan", "health"], ["plan", "export"], ["task", "list"], ["ship", "ls"], ["berth", "ls"], ["hold", "list"],
   ["fighter", "reservations"], ["pr", "list"], ["board"], ["topology"], ["secret", "list"],
-  ["sector", "here"], ["usage"], ["stats"], ["spend", "panel"], ["spend"], ["waste"], ["limits"], ["watch", "supervisor"],
+  ["services", "list"], ["sector", "here"], ["usage"], ["stats"], ["spend", "panel"], ["spend"], ["waste"], ["limits"], ["watch", "supervisor"],
   ["mr", "show"], ["worktree", "diff"], ["berth", "diff"], ["bearings"], ["status"],
   ["git", "status"], ["git", "files"], ["git", "diff"], ["git", "show"], ["git", "log"],
   ["fs", "tree"], ["fs", "read"], ["fs", "stat"],
@@ -3205,9 +3205,24 @@ export function showAgentTerminal(project, name, live) {
     toast(`Cannot show ${name}'s terminal`, `${addr} is not reachable now (${mach ? `${mach} is offline or restarting, or ` : ""}the terminal has ended). Nothing else was opened.`, "error");
     return false;
   }
+  // Task P10.SS1.SH1.T171: agents run headless (no herdr.space label, so no tab in any window). The owner asked
+  // for this one: give it its tab here (`fleetctl agent show`) and focus it; a peek only if that fails.
+  if (!mach && !live.remote) { showHeadlessAgent(addr, name); return true; }
   // P1.SS2.SH1.T17: not a pane of this window, so another window or machine shows it: a look-only view at its
   // own size (Herdr's peek resized it, and both windows garbled while they took the size in turn).
   openTermPeek(addr, name);
+  return true;
+}
+const inThisWindow = (addr) => { try { return (agents() ?? []).some((a) => String(a.address) === addr && a.space); } catch { return false; } };
+export async function showHeadlessAgent(addr, name) {
+  let r = null;
+  try { r = await execFleetctl(["agent", "show", addr, "--json"], { timeout: 30000, urgent: true }); } catch (e) { r = { code: 1, stderr: String(e?.message ?? e) }; }
+  if (r?.code !== 0) { openTermPeek(addr, name); return false; }
+  // The window adopts a newly labelled terminal on its next read of the core; wait for it, then focus it.
+  for (let i = 0; i < 20 && !inThisWindow(addr); i++) await sleepMs(250);
+  if (!inThisWindow(addr)) { openTermPeek(addr, name); return false; }
+  run("agent.focus", { terminal: addr });
+  showCenter("mp-terms");
   return true;
 }
 // The header's Terminals control and Ctrl+` on an agent's page mean that agent's terminal.

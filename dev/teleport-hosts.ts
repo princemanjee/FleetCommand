@@ -48,6 +48,29 @@ export function coreStateDir(
   return `${env.XDG_STATE_HOME ?? `${home}/.local/state`}/herdr-core/${session}`;
 }
 
+/**
+ * One shell line (sh on Unix, cmd on Windows) that removes the native session files a run left
+ * in a machine's real home: Claude Code project folders named after the run's folders, Codex
+ * rollouts that mention the run's session name, and the agents' `remember` plugin cache files
+ * in the temporary folder (`remember-env-<project folder>`, task P10.SS1.SH1.T188). Each one
+ * holds the run's unique session name, so nothing else matches.
+ */
+export function sessionCleanup(os: Os, session: string): string {
+  if (os === "posix")
+    return [
+      `rm -rfv "$HOME/.claude/projects/"*${session}* 2>/dev/null`,
+      `find "$HOME/.codex/sessions" -type f -mtime -2 -exec grep -l "${session}" {} + 2>/dev/null | while read -r f; do rm -f "$f" && echo "removed $f"; done`,
+      `rm -fv "\${TMPDIR:-/tmp}/"remember-*${session}* 2>/dev/null`,
+    ].join("; ");
+  return [
+    `for /d %d in ("%USERPROFILE%\\.claude\\projects\\*${session}*") do @(rmdir /s /q "%d" && echo removed %d)`,
+    `for /f "delims=" %f in ('findstr /s /m /c:"${session}" "%USERPROFILE%\\.codex\\sessions\\*.jsonl" 2^>nul') do @(del /q "%f" && echo removed %f)`,
+    `for %f in ("%TEMP%\\remember-*${session}*") do @(del /q "%f" && echo removed %f)`,
+  ]
+    .map((loop) => `(${loop})`)
+    .join(" & ");
+}
+
 /** The fleetctl builds a run needs: Windows when a Windows machine takes part, macOS when the Mac does. */
 export function buildsFor(machines: Name[]): ("win" | "mac")[] {
   const out: ("win" | "mac")[] = [];
