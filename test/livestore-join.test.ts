@@ -194,6 +194,23 @@ test("the users file gives each machine a feed user held to its own name and a w
   ).toThrow(/bcrypt/);
 });
 
+test("join names the machine by its fleet name, not its sector name (task P26.SS3.SH1.T2)", async () => {
+  const r = rig({ machineName: undefined, fleetName: () => "prince-desktop" });
+  expect(await runLiveStoreCommand(["join"], r.o)).toBe(0);
+  expect(r.remoteCalls[0]?.args.slice(0, 3)).toEqual([
+    "livestore",
+    "grant",
+    "prince-desktop",
+  ]);
+  // --name still wins
+  const named = rig({
+    machineName: undefined,
+    fleetName: () => "prince-desktop",
+  });
+  expect(await runLiveStoreCommand(["join", "--name", "pc"], named.o)).toBe(0);
+  expect(named.remoteCalls[0]?.args[2]).toBe("pc");
+});
+
 test("join from the PC asks the Mac for its two users, keeps both passwords in fleetctl secret and checks reach", async () => {
   const r = rig();
   expect(await runLiveStoreCommand(["join"], r.o)).toBe(0);
