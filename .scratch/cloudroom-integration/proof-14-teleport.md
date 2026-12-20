@@ -5,7 +5,7 @@ Run from the PC (prince-desktop), 18 Dec 2026, from the berth `.fleet/spacedock/
 | Leg | Agent | Result |
 | --- | --- | --- |
 | PC to ROG | Claude Code 2.1.353 on the PC, 2.1.334 on the ROG, model `haiku` | **PASS** (run 4): the resumed agent on the ROG gave the code word |
-| Mac to PC | Codex 0.172 on the Mac (Claude Code's login on the Mac has expired) | **Not proven**: the Mac's Codex cannot finish a turn (below) |
+| Mac to PC | Claude Code on the Mac (login renewed, valid to 17 Jan 2027) | **Not proven** (19 Dec): `hc` 0.1.23 on the Mac cannot add the PC to a private session (section "Mac to PC, 19 Dec") |
 
 Every run log is in `.scratch/cloudroom-integration/teleport-runs/`, failures included.
 
@@ -50,7 +50,18 @@ Run 5, on the final script (its clean-up also finds Codex rollouts by the run's 
 
 The ROG's half (`teleport check`, `sector push`, `teleport arrive`) ran the ROG's **installed** fleetctl (main at 8f4c0b6), not this branch's build. herdr-core on Windows builds the PATH of the programs it starts from the registry, so the copied build put first on the private core's PATH was not used there. The PC's half ran this branch's build.
 
-## Mac to PC: not proven
+## Mac to PC, 19 Dec: blocked by hc, not by Claude or Codex
+
+The Mac's Claude Code login is valid again (`claude auth status`: loggedIn, expires 2027-01-17), and main now has the Codex model fix (P10.SS1.SH1.T147). Runs: `teleport-runs/mac-pc-5.txt`, `mac-pc-6.txt`.
+
+1. Run 5: `mkdir on mac exited 255: Host key verification failed`. The script reached the Mac as `macstudio@MacStudios-Mac-Studio.local`, which has no known host key. Fixed: the script now uses `macstudio@10.0.0.214`, the target the fleet already registers.
+2. Run 6: both private cores came up (PC and Mac). Then `hc machine add princ@10.0.0.12 --name pc --session <private>`, run on the Mac, failed: `cannot reach princ@10.0.0.12: operable program or batch file.` ssh from the Mac to the PC works by hand, and the same `hc machine add` **without** `--session` works. `--via` with a wrapper that sets `HC_SESSION` on the PC fails the same way (hc probes with an sh line, which the PC's cmd cannot run). So `hc` 0.1.23 run from a Unix machine cannot reach a Windows machine's private session. PC to ROG worked because both ends are Windows.
+
+Without that, the Mac's teleport reaches the PC only through the PC's default herdr-core, which this task's rules forbid, so I did not. Both cores and temporary folders were removed; checked clean on the Mac and PC.
+
+Needs: an `hc` that can add a Windows machine with `--session` from a Mac, or a decision to allow the PC's default core for the Mac leg.
+
+## Earlier Mac to PC attempts (18 Dec): not proven
 
 - Claude Code: the Mac's login has expired (First Mate note, 18 Dec); only the owner can renew it.
 - Codex (the brief's fallback), three runs:
