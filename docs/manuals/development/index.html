@@ -152,11 +152,11 @@
 
 <p>This manual is for anyone who changes FleetCommand’s code: people and agents.
 It says where the code is, how to check it, how to write tests that are safe, and how to add the common things.
-For how the parts fit together, read the <a href="../technical/">Technical Manual</a> first.</p>
+For how the parts fit together, read the <a href="../technical/README.md">Technical Manual</a> first.</p>
 
-<p>This manual gathers the working rules from <a href="../../development.html"><code class="language-plaintext highlighter-rouge">docs/development.md</code></a>, which stays in place.
+<p>This manual gathers the working rules from <a href="../../development.md"><code class="language-plaintext highlighter-rouge">docs/development.md</code></a>, which stays in place.
 That file has one section per feature with its exact check command. Look there for a feature’s full detail.
-Words such as berth, spacedock and Ship Class are defined in <a href="../../glossary.html">the Glossary</a>.</p>
+Words such as berth, spacedock and Ship Class are defined in <a href="../../glossary.md">the Glossary</a>.</p>
 
 <h2 id="contents">Contents</h2>
 
@@ -600,7 +600,7 @@ Then <code class="language-plaintext highlighter-rouge">fleetctl dispatch &lt;ta
 <p>Status words come from the harness (an OSC 7501 report to herdr-core), not from reading the screen.
 A harness that does not report status needs <code class="language-plaintext highlighter-rouge">runsToEnd</code>.</p>
 
-<p>A launch argument that skips approvals or turns off a harness’s sandbox changes <a href="../../adr/0002-ship-class-approvals-and-the-berth-boundary.html">ADR 0002</a> in the same change.</p>
+<p>A launch argument that skips approvals or turns off a harness’s sandbox changes <a href="../../adr/0002-ship-class-approvals-and-the-berth-boundary.md">ADR 0002</a> in the same change.</p>
 
 <h2 id="10-adding-a-screen-to-fleetview">10. Adding a screen to FleetView</h2>
 
@@ -705,7 +705,7 @@ Run <code class="language-plaintext highlighter-rouge">bun run docs:site</code> 
 FleetCommand keeps one open decision, “The manuals changed: publish the docs update?”, listing every change since the last publish; later changes join that same decision.
 Choosing <strong>Publish the docs update</strong> runs <code class="language-plaintext highlighter-rouge">bun run pages:publish</code> once for all of them, on a machine where Docker answers: this one, else the Mac named in <code class="language-plaintext highlighter-rouge">.verify-sectors.json</code>. The decision then shows on the Decisions page whether it is publishing, published, or why it failed; <code class="language-plaintext highlighter-rouge">fleetctl hold publish-docs &lt;id&gt;</code> tries again. <strong>Not now</strong> publishes nothing.
 When the build machine cannot push, the machine that took the answer brings the staged <code class="language-plaintext highlighter-rouge">gh-pages</code> commit back over ssh and pushes it, and the decision says where it pushed.
-Details: <a href="../../development.html#the-docs-update-decision-task-p2ss1sh1t20">the docs update decision</a>.</p>
+Details: <a href="../../development.md#the-docs-update-decision-task-p2ss1sh1t20">the docs update decision</a>.</p>
 
 <h3 id="the-supervisor-contract">The supervisor contract</h3>
 
@@ -762,7 +762,7 @@ Then run <code class="language-plaintext highlighter-rouge">bun test test/herdr.
 
 <h2 id="14-what-never-to-commit">14. What never to commit</h2>
 
-<p>The repository will be public later (decision D6). The full rules are in <a href="../../what-not-to-commit.html"><code class="language-plaintext highlighter-rouge">docs/what-not-to-commit.md</code></a>.</p>
+<p>The repository will be public later (decision D6). The full rules are in <a href="../../what-not-to-commit.md"><code class="language-plaintext highlighter-rouge">docs/what-not-to-commit.md</code></a>.</p>
 
 <ul>
   <li>No secrets, keys or tokens. Reach a secret with <code class="language-plaintext highlighter-rouge">fleetctl secret</code>. Build sample keys at run time in tests.</li>
