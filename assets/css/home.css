@@ -876,6 +876,16 @@ body.hyp-env.home {
   }
   .home-col-day {
     font-size: 11px;
+    white-space: normal;
+    line-height: 1.25;
+  }
+  /* The partial day still shows hatched, and the basis says to 1 pm; screen readers keep the note. */
+  .home-col-note {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }
 .home-bar-row:not(:first-child) .home-bar {
