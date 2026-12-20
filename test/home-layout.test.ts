@@ -78,8 +78,17 @@ describe("home layout", () => {
       "questions",
     ])
       expect(drawn).toContain(`id="${id}"`);
-    expect(read("index.md")).toMatch(/^layout: home$/m);
-    expect(read("index.md")).toMatch(/^home_sections: true$/m);
+    const preview = read("home-preview/index.md");
+    expect(preview).toMatch(/^layout: home$/m);
+    expect(preview).toMatch(/^home_sections: true$/m);
+  });
+
+  test("the live home page keeps its own layout until the home page Task switches it (no placeholders at the root)", () => {
+    expect(read("index.md")).not.toMatch(/^layout: home$/m);
+    expect(read("home-preview/index.md")).toMatch(/^preview: true$/m);
+    expect(read("_includes/home-head.html")).toContain(
+      '{% if page.preview %}<meta name="robots" content="noindex">',
+    );
   });
 
   test("loads nothing from another site but the site's tag", () => {
