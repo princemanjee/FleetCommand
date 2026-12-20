@@ -215,8 +215,8 @@ function detail(t, sd, cx) {
     .child(rowOf("Done means", inputEl("done"), div().text_size(T.text.xs).text_color(t.dim).child(`Checked by ${shw.fields?.done?.checked_by ?? "the First Mate"}`)));
 
   const checkBox = v_flex().px(T.pad.card).py(T.sp.lg).gap(T.sp.xs).border_t_1().border_color(t.border).id("mp-tpl-check")
-    .child(h_flex().gap(T.sp.md).items_center().child(iconEl(check.ok ? "check" : "alert", check.ok ? OK : BAD, 14))
-      .child(div().text_size(T.text.sm).font_medium().text_color(check.ok ? OK : BAD).child(check.ok ? "Check passes: every skill found, the model fits the program, the effort is allowed" : "Check fails")))
+    .child(h_flex().gap(T.sp.md).items_start().child(div().flex_none().pt(2).child(iconEl(check.ok ? "check" : "alert", check.ok ? OK : BAD, 14)))
+      .child(div().flex_1().min_w(0).whitespace_normal().text_size(T.text.sm).font_medium().text_color(check.ok ? OK : BAD).child(check.ok ? "Check passes: every skill found, the model fits the program, the effort is allowed" : "Check fails")))
     .children(check.lines.map((l) => div().pl(22).text_size(T.text.sm).text_color(BAD).whitespace_normal().child(l)))
     .child(div().pl(22).text_size(T.text.sm).text_color(t.muted).child(`Sent each turn: ${M.loadLine(shw.load)}`));
 
