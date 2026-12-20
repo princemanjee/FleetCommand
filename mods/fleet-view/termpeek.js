@@ -9,17 +9,18 @@
 // terminal really has, read again every second. It never resizes the terminal, so neither window garbles, and the
 // other machine's own view of it is left at its size. A terminal this window owns (a pane here) keeps Herdr's
 // live view (agent.focus); this one is for every terminal another window or machine shows.
-// P22.SS2.SH1.T2: the one-second `hc read` polling is retired. The peek connects to the terminal bridge
-// (bridgeclient.js, `fleetctl term serve --look-only`), which pushes the output; look-only means the view sends
-// no input and no resize, so the no-resize rule above still holds.
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
-import { theme, props, closeOverlay, terminals, openOverlay } from "herdr";
-import { iconEl, rememberFocus, machineChip, agentTags, tagChips } from "./lib.js";
-import { BridgeView, ensureBridge } from "./bridgeclient.js";
+import { theme, props, closeOverlay, hc, terminals, openOverlay } from "herdr";
+import { iconEl, rememberFocus, machineChip, agentTags, tagChips, OK, WARN, BAD } from "./lib.js";
+import { connectBridge, takeFrames, concatBytes, asBytes, applyOutput, utf8, pathText, PATH_API, PATH_HC, PATH_READ } from "./termbridge.js";
 
 const MOD = "fleet-view";
+const FRAME_OUTPUT = 1;
+const FRAME_EXIT = 2;
+const FRAME_HELLO = 3;
+export const POLL_MS = 1000;
 
 // The screen's rows as `hc read` gives them: trailing spaces off each row and the blank rows under the last
 // written one dropped, so the view ends at the prompt. Tabs are already cells in the core's text.
@@ -57,6 +58,33 @@ export function peekNote(addr, info) {
   return `On ${mach}${size}. Look only: it is not resized, so it reads the same here as in ${mach}'s window.`;
 }
 
+// Which path is feeding the view: green for the herdr API (the default), amber for the hc fallback, red when
+// there is no bridge and the screen is read every second. The words say it too, so colour is never the only cue.
+export function pathTone(path) {
+  if (path === PATH_API) return OK;
+  if (path === PATH_HC) return WARN;
+  if (path === PATH_READ) return BAD;
+  return null;
+}
+export function pathChip(t, path, exited) {
+  const tone = exited ? t.dim : (pathTone(path) ?? t.dim);
+  const words = exited ? "finished" : pathText(path);
+  return h_flex().id("fv-tp-path").flex_none().gap(6).items_center().px(8).h(22).rounded(T.r.ctrl)
+    .border_1().border_color(tone).text_size(T.text.xs).text_color(t.foreground)
+    .child(div().size(7).rounded(4).bg(tone))
+    .child(words);
+}
+
+// The line under the title: why it fell back (when it did), then where it runs and that it is look-only.
+export function liveNote(v, info) {
+  if (v.exited) return `The terminal finished${v.exited.code != null ? ` (exit ${v.exited.code})` : ""}. ${peekNote(v.addr, info)}`;
+  if ((v.path === PATH_API || v.path === PATH_HC) && v.err) return `Connected (${pathText(v.path)}), but ${v.err}.`;
+  if (v.path === PATH_HC) return `herdr API failed (${v.failed ?? "no reason given"}); connected through hc instead. ${peekNote(v.addr, info)}`;
+  if (v.path === PATH_READ) return `No bridge (${v.bridgeErr ?? v.err ?? "unknown"}). Showing hc read every second. ${peekNote(v.addr, info)}`;
+  if (v.err) return `Cannot read ${v.addr}: ${v.err}`;
+  return peekNote(v.addr, info);
+}
+
 export function openTermPeek(addr, name) {
   rememberFocus();
   return openOverlay({ mod: MOD, props: { role: "termpeek", terminal: addr, name: name ?? null }, kind: "dialog", width: 0.86, height: 0.86 });
@@ -73,38 +101,115 @@ export class TermPeek {
     this.closed = false;
     this.atEnd = false; // scrolled to the last row once the first screen came in
     try { this.scroll = ScrollHandle.new(); } catch { this.scroll = null; }
-    this.view = null;
-    this.start(cx);
+    // Task P22.SS2.SH1.T3: the screen comes from the terminal bridge in look-only mode (never resized), found
+    // through the herdr API first and hc second (termbridge.js). `path` says which one connected; `failed` why
+    // the herdr API did not. Only when neither can connect does the view fall back to reading the screen with
+    // `hc read` every second, as before, so it limps along rather than going blank.
+    this.path = null;
+    this.failed = null;
+    this.exited = null;
+    this.ws = null;
+    this.screen = new Uint8Array(0);
+    this.offset = 0;
+    cx.spawn((cx) => this.live(cx));
   }
 
-  // Look-only over the bridge: no polling, no resize, nothing typed. The bridge pushes output as it comes.
-  start(cx) {
-    if (!this.addr) return;
+  async live(cx) {
+    const sleep = (ms) => new Promise((go) => { try { cx.timer.after(ms, () => go()); } catch { go(); } });
+    let misses = 0;
+    while (!this.closed && !this.exited) {
+      try {
+        const c = await connectBridge(this.addr, true, { sleep, offset: this.offset });
+        if (this.closed) { try { await c.ws.close(); } catch {} return; }
+        this.ws = c.ws;
+        this.path = c.path;
+        this.failed = c.failed;
+        this.err = null;
+        misses = 0;
+        try { cx.notify(); } catch {}
+        await this.pump(cx, c.ws);
+      } catch (e) {
+        misses++;
+        this.err = String(e?.message ?? e);
+        try { cx.notify(); } catch {}
+        // A bridge that connected once and dropped is tried again; one that never connected (twice) is not.
+        if (misses >= 2 && this.path !== PATH_API && this.path !== PATH_HC) { this.bridgeErr = this.err; return this.limp(cx); }
+      }
+      this.ws = null;
+      if (!this.closed && !this.exited) await sleep(1000);
+    }
+  }
+
+  // Reads frames until the socket drops or the terminal finishes.
+  async pump(cx, ws) {
+    let rest = new Uint8Array(0);
+    while (!this.closed) {
+      const data = await ws.read();
+      const bytes = asBytes(data);
+      if (bytes === null) {
+        // Say what came, so a build that hands messages over differently shows why the screen stays empty.
+        this.err = `a bridge message FleetView cannot read (${typeof data}${data?.constructor?.name ? ` ${data.constructor.name}` : ""})`;
+        try { cx.notify(); } catch {}
+        continue;
+      }
+      const got = takeFrames(concatBytes(rest, bytes));
+      rest = got.rest;
+      for (const f of got.frames) {
+        if (f.kind === FRAME_OUTPUT) {
+          this.screen = applyOutput(this.screen, f.data);
+          this.offset += f.data.length;
+          this.lines = screenLines(utf8(this.screen));
+          if (!this.atEnd && this.lines.length > 0 && this.scroll) { this.atEnd = true; try { this.scroll.scroll_to_item(this.lines.length - 1); } catch {} }
+        } else if (f.kind === FRAME_HELLO) {
+          try { const h = JSON.parse(utf8(f.data)); if (Number.isInteger(h?.offset)) this.offset = h.offset; } catch {}
+        } else if (f.kind === FRAME_EXIT) {
+          try { this.exited = JSON.parse(utf8(f.data)) ?? {}; } catch { this.exited = {}; }
+        }
+      }
+      try { cx.notify(); } catch {}
+      if (this.exited) { try { await ws.close(); } catch {} return; }
+    }
+  }
+
+  // Neither path connected: the screen as `hc read` gives it, every second (the view before the bridge).
+  limp(cx) {
+    this.path = PATH_READ;
+    this.read(cx);
+    const task = cx.timer.every(POLL_MS, (cx) => {
+      if (this.closed) { try { task.cancel(); } catch {} return; }
+      this.read(cx);
+    });
+  }
+
+  read(cx) {
+    if (this.busy || !this.addr) return;
+    this.busy = true;
     cx.spawn(async (cx) => {
       try {
-        const info = await ensureBridge(this.addr, { lookOnly: true });
-        if (this.closed) return;
-        this.view = new BridgeView(info, {
-          lookOnly: true,
-          onChange: () => {
-            const v = this.view;
-            this.lines = screenLines(v.text);
-            this.how = "bridge";
-            this.err = v.exit ? `Terminal exited${v.exit.code == null ? "" : ` with code ${v.exit.code}`}` : v.err;
-            if (!this.atEnd && this.lines.length > 0 && this.scroll) { this.atEnd = true; try { this.scroll.scroll_to_item(this.lines.length - 1); } catch {} }
-            try { cx.notify(); } catch {}
-          },
-        });
-        await this.view.run();
+        const r = await hc(["read", "--json", this.addr]);
+        if (r.code === 0) {
+          const j = JSON.parse(r.stdout || "{}");
+          this.lines = screenLines(j.text);
+          this.how = j.how ?? null;
+          this.err = null;
+          if (!this.atEnd && this.lines.length > 0 && this.scroll) { this.atEnd = true; try { this.scroll.scroll_to_item(this.lines.length - 1); } catch {} }
+        } else this.err = (r.stderr || r.stdout || `hc read exited ${r.code}`).trim().split("\n")[0];
       } catch (e) { this.err = String(e?.message ?? e); }
+      this.busy = false;
       try { cx.notify(); } catch {}
     });
   }
 
-  close() {
+  // The overlay went, however it was closed (main.js calls this): stop reading and drop the socket.
+  gone() {
+    if (this.closed) return;
     this.closed = true;
-    try { this.view?.close(); } catch {}
+    try { this.ws?.close(); } catch {}
     try { this.scroll?.release(); } catch {}
+  }
+
+  close() {
+    this.gone();
     try { closeOverlay(this.p.overlay); } catch {}
   }
 
@@ -126,9 +231,10 @@ export class TermPeek {
         .child(tagChips(t, agentTags(null, { address: this.addr, app: info?.agent })))
         .child(div().text_size(T.text.sm).text_color(t.dim).child(String(state)))
         .child(div().flex_1())
+        .child(pathChip(t, this.path, this.exited))
         .child(btn("fv-tp-close", "Close", "x", () => this.close())))
-      .child(div().flex_none().px(12).py(4).text_size(T.text.xs).text_color(t.dim).truncate()
-        .child(this.err ? `Cannot read ${this.addr}: ${this.err}` : peekNote(this.addr, info)))
+      .child(div().flex_none().px(12).py(4).text_size(T.text.xs).text_color(t.dim)
+        .child(liveNote(this, info)))
       .child(v_flex().id("fv-tp-screen").flex_1().min_h(0).overflow_x_scroll().overflow_y_scroll().px(12).py(8)
         .font_family("JetBrains Mono").text_size(13)
         .when(Boolean(this.scroll), (el) => el.track_scroll(this.scroll))

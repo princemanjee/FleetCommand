@@ -570,13 +570,13 @@ export function installHost(options: HostOptions = {}): void {
         exports: baseModule(),
         loader: "object",
       }));
-      // The terminal views (termpeek.js, termshell.js) import the window's socket module; a screen check
-      // opens no terminal, so a connect here is refused.
+      // The live terminal's bridge socket (task P22.SS2.SH1.T3): the check opens no sockets.
       build.module("websocket", () => ({
         exports: {
           WebSocket: {
-            connect: () =>
-              Promise.reject(new Error("no sockets in a screen check")),
+            connect: async () => {
+              throw new Error("the screen check opens no sockets");
+            },
           },
         },
         loader: "object",
