@@ -713,6 +713,13 @@ body.hyp-env.home {
   width: 100%;
   height: auto;
 }
+.home-shot-open {
+  display: block;
+  cursor: zoom-in;
+}
+.home-shot-open:focus-visible {
+  outline-offset: -3px;
+}
 .home-shot-ph {
   position: relative;
   aspect-ratio: 1760 / 986;
