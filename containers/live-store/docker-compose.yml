@@ -1,6 +1,6 @@
 # The live store: one NATS server with JetStream, run by `fleetctl livestore up` on the Mac only.
-# Needs LIVESTORE_TS_IP (the Mac's Tailscale address) and the per-machine passwords in the
-# environment; fleetctl sets them. Nothing here holds a secret.
+# Needs LIVESTORE_TS_IP (the Mac's Tailscale address) and LIVESTORE_USERS_DIR (the folder holding
+# users.conf, the machines' users as bcrypt hashes); fleetctl sets both. Nothing here holds a secret.
 name: fleet-live-store
 
 services:
@@ -9,11 +9,10 @@ services:
     container_name: fleet-live-store
     restart: unless-stopped
     command: ["--config", "/etc/nats/nats.conf"]
-    environment:
-      - LIVESTORE_PW_MAC
-      - LIVESTORE_PW_PC
     volumes:
       - ./nats.conf:/etc/nats/nats.conf:ro
+      # The folder, not the file: the server re-reads users.conf after fleetctl replaces it.
+      - "${LIVESTORE_USERS_DIR:?set by fleetctl livestore up}:/etc/nats/users:ro"
       - live-store-data:/data
     ports:
       # TCP for feeds: this Mac and the Tailscale network.

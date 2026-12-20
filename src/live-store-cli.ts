@@ -1,16 +1,49 @@
-// fleetctl livestore up | down | status: the live store (NATS with JetStream) in Docker on the Mac.
-// The files it runs are in containers/live-store/. Passwords for the two machines are made on the
-// first `up`, kept in the OS secret store and handed to Docker through the environment only.
+// fleetctl livestore up | down | status | join: the live store (NATS with JetStream) in Docker on the Mac.
+// The files it runs are in containers/live-store/. `join` (P26.SS1.SH1.T3) makes a machine's two users on the
+// store: it makes the two passwords on that machine, keeps them in `fleetctl secret` there and sends the Mac
+// only their bcrypt hashes. A password is never in a file, an argument, a log or a report.
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { getFleetHome, thisSector } from "./fleet-home.ts";
+import {
+  type Connect,
+  FLEET_BUCKET,
+  feedUser,
+  readJoin,
+  SECRET_FEED,
+  SECRET_WINDOW,
+  TCP_PORT,
+  tcpUrl,
+  WS_PORT,
+  windowUser,
+  wsUrl,
+  writeJoin,
+  type JoinRecord,
+} from "./livestore-health.ts";
+import { nameToken } from "./livestore-keys.ts";
+import {
+  connectNats,
+  ensureBucket,
+  kvGet,
+  kvPut,
+  NatsError,
+  type NatsConn,
+} from "./livestore-nats.ts";
+import {
+  ensureUsersFile,
+  grantMachine,
+  isBcrypt,
+  MACHINE_NAME,
+  usersDir,
+} from "./livestore-users.ts";
 import {
   listSecrets,
   readSecret,
-  storeSecret,
   type SecretOptions,
+  storeSecret,
 } from "./secret-store.ts";
 
 export interface LiveStoreCommandOptions {
@@ -31,13 +64,27 @@ export interface LiveStoreCommandOptions {
   /** Read JSON from the server's monitoring port; throws when it does not answer. */
   getJson?: (path: string) => Promise<unknown>;
   secrets?: SecretOptions;
+  /** `join`: this machine's name in the store (default: its sector name, as one key token). */
+  machineName?: string;
+  /** `join`: run a fleetctl command on the Mac's sector (default: `fleetctl --fleet <hub> ...`). */
+  remote?: (
+    hub: string,
+    args: string[],
+  ) => Promise<{ code: number; out: string[]; err: string[] }>;
+  /** Sign in to the store (default: the real connection). */
+  connect?: Connect;
+  /** The bcrypt hash of a password (default: Bun's). */
+  hash?: (password: string) => Promise<string>;
+  /** Milliseconds to wait between sign-in tries while the store reloads its users (default 250). */
+  retryMs?: number;
 }
 
 export const CONTAINER_NAME = "fleet-live-store";
 export const MONITOR_URL = "http://127.0.0.1:8222";
-const SECRET_MAC = "livestore-mac";
-const SECRET_PC = "livestore-pc";
-const USAGE = "Usage: fleetctl livestore <up|down|status> [--json]";
+/** The sector the Mac answers to from the other machines, unless `--hub` says otherwise. */
+export const DEFAULT_HUB = "macos";
+const USAGE =
+  "Usage: fleetctl livestore <up|down|status [--json]|join [--hub <sector>] [--name <machine>]>";
 
 function defaultDir(): string {
   return join(
@@ -86,20 +133,278 @@ async function defaultGetJson(path: string): Promise<unknown> {
   return res.json();
 }
 
-/** The passwords for the two machines, made on first use and kept in the OS secret store. */
-async function machinePasswords(
-  so: SecretOptions,
-): Promise<{ mac: string; pc: string }> {
+/** This machine's password for one of its two users: made on first use and kept in `fleetctl secret` here only. */
+async function ownPassword(name: string, so: SecretOptions): Promise<string> {
   const known = new Set(listSecrets(so).map((r) => r.name));
-  const get = async (name: string): Promise<string> => {
-    if (!known.has(name))
-      await storeSecret(name, randomBytes(24).toString("base64url"), {
-        ...so,
-        kind: "password",
-      });
-    return readSecret(name, so);
+  if (!known.has(name))
+    await storeSecret(name, randomBytes(24).toString("base64url"), {
+      ...so,
+      kind: "password",
+    });
+  return readSecret(name, so);
+}
+
+const defaultHash = (password: string): Promise<string> =>
+  Bun.password.hash(password, { algorithm: "bcrypt", cost: 10 });
+
+/** What the Mac says back to a grant: where the store is. */
+interface GrantAnswer {
+  ok: boolean;
+  host?: string;
+  tcpPort?: number;
+  wsPort?: number;
+  reloaded?: boolean;
+  error?: string;
+}
+
+/**
+ * Mac only: add a machine's two users to the store (their bcrypt hashes go in users.conf), then tell the running
+ * server to re-read its users. `join` calls this on the Mac itself, or through `--fleet` from another machine.
+ */
+function grant(
+  args: string[],
+  o: LiveStoreCommandOptions,
+  fleetHome: string,
+): GrantAnswer {
+  const machine = args[0] ?? "";
+  const flag = (n: string): string => {
+    const i = args.indexOf(n);
+    return i < 0 ? "" : (args[i + 1] ?? "");
   };
-  return { mac: await get(SECRET_MAC), pc: await get(SECRET_PC) };
+  const feedHash = flag("--feed-hash");
+  const windowHash = flag("--window-hash");
+  if (!MACHINE_NAME.test(machine))
+    return { ok: false, error: `${machine || "(none)"} is not a machine name` };
+  if (!isBcrypt(feedHash) || !isBcrypt(windowHash))
+    return { ok: false, error: "the password hashes must be bcrypt hashes" };
+  const ip = (o.tailscaleIp ?? defaultTailscaleIp(o.run ?? defaultRun))();
+  if (ip === null)
+    return { ok: false, error: "the Mac has no Tailscale address" };
+  grantMachine(fleetHome, { machine, feedHash, windowHash });
+  const r = (o.run ?? defaultRun)("docker", [
+    "kill",
+    "--signal=HUP",
+    CONTAINER_NAME,
+  ]);
+  return {
+    ok: true,
+    host: ip,
+    tcpPort: TCP_PORT,
+    wsPort: WS_PORT,
+    reloaded: r.code === 0,
+  };
+}
+
+async function defaultRemote(
+  hub: string,
+  args: string[],
+): Promise<{ code: number; out: string[]; err: string[] }> {
+  const { runInFleet } = await import("./fleets.ts");
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await runInFleet(hub, args, {
+    out: (l) => out.push(l),
+    err: (l) => err.push(l),
+  });
+  return { code, out, err };
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Sign in, trying again while the store is still loading the new users (it re-reads them a moment after a join). */
+async function signIn(
+  connect: Connect,
+  url: string,
+  user: string,
+  pass: string,
+  waitMs: number,
+): Promise<NatsConn> {
+  let last: unknown;
+  for (let i = 0; i < 12; i++) {
+    try {
+      return await connect(url, { user, pass });
+    } catch (e) {
+      last = e;
+      await sleep(waitMs);
+    }
+  }
+  throw last instanceof Error ? last : new Error(String(last));
+}
+
+/** Whether an attempt was refused by the store for this user (not a failure of the network). */
+async function refused(attempt: () => Promise<unknown>): Promise<boolean> {
+  try {
+    await attempt();
+    return false;
+  } catch (e) {
+    return e instanceof NatsError && e.refused;
+  }
+}
+
+/** `fleetctl livestore join [--hub <sector>] [--name <machine>]` */
+async function runJoin(
+  args: string[],
+  o: LiveStoreCommandOptions,
+): Promise<number> {
+  const value = (n: string): string | undefined => {
+    const i = args.indexOf(n);
+    return i < 0 ? undefined : args[i + 1];
+  };
+  if (args.some((a) => a.startsWith("--") && a !== "--hub" && a !== "--name")) {
+    o.err(USAGE);
+    return 2;
+  }
+  const so = o.secrets ?? {};
+  const fleetHome = getFleetHome(so);
+  const platform = o.platform ?? process.platform;
+  const hubFlag = value("--hub");
+  if (
+    args.includes("--hub") &&
+    (hubFlag === undefined || hubFlag.startsWith("--"))
+  ) {
+    o.err("fleetctl livestore join: --hub needs a sector name");
+    return 2;
+  }
+  const machine = nameToken(
+    o.machineName ?? value("--name") ?? thisSector({ ...so, fleetHome }),
+  );
+  if (!MACHINE_NAME.test(machine)) {
+    o.err(
+      `fleetctl livestore join: ${machine} is not a usable machine name; pass --name`,
+    );
+    return 2;
+  }
+  // The Mac grants itself; any other machine asks the Mac through --fleet.
+  const own = nameToken(thisSector({ ...so, fleetHome }));
+  const onMac =
+    hubFlag === "local" ||
+    hubFlag === own ||
+    (hubFlag === undefined && platform === "darwin");
+  const hub = onMac ? "local" : (hubFlag ?? DEFAULT_HUB);
+
+  let feedPw: string;
+  let windowPw: string;
+  try {
+    feedPw = await ownPassword(SECRET_FEED, so);
+    windowPw = await ownPassword(SECRET_WINDOW, so);
+  } catch (e) {
+    o.err(
+      `fleetctl livestore join: could not keep the passwords in fleetctl secret: ${e instanceof Error ? e.message : String(e)}`,
+    );
+    return 1;
+  }
+  const hash = o.hash ?? defaultHash;
+  const feedHash = await hash(feedPw);
+  const windowHash = await hash(windowPw);
+  const grantArgs = [
+    "grant",
+    machine,
+    "--feed-hash",
+    feedHash,
+    "--window-hash",
+    windowHash,
+  ];
+
+  let answer: GrantAnswer;
+  if (onMac) {
+    if (refuseOffMac(o, "join")) return 1;
+    answer = grant(grantArgs.slice(1), o, fleetHome);
+  } else {
+    const r = await (o.remote ?? defaultRemote)(hub, [
+      "livestore",
+      ...grantArgs,
+    ]);
+    const line = [...r.out].reverse().find((l) => l.trim().startsWith("{"));
+    if (r.code !== 0 || line === undefined) {
+      o.err(
+        `fleetctl livestore join: the Mac (${hub}) did not grant the users: ${(r.err[0] ?? r.out[0] ?? `exit ${r.code}`).replaceAll(feedPw, "***").replaceAll(windowPw, "***")}`,
+      );
+      return 1;
+    }
+    answer = JSON.parse(line) as GrantAnswer;
+  }
+  if (!answer.ok || answer.host === undefined) {
+    o.err(`fleetctl livestore join: ${answer.error ?? "the Mac refused"}`);
+    return 1;
+  }
+  const rec: JoinRecord = {
+    machine,
+    hub,
+    host: answer.host,
+    tcpPort: answer.tcpPort ?? TCP_PORT,
+    wsPort: answer.wsPort ?? WS_PORT,
+    joinedAt: new Date().toISOString(),
+  };
+  writeJoin(fleetHome, rec);
+  o.out(
+    `live store: joined as ${machine} (users ${feedUser(machine)} and ${windowUser(machine)})`,
+  );
+  if (answer.reloaded === false)
+    o.out(
+      "  the store is not running yet; the users load when it starts (fleetctl livestore up on the Mac)",
+    );
+
+  // The checks: each says what it did, so a failure names itself.
+  const connect = o.connect ?? connectNats;
+  const wait = o.retryMs ?? 250;
+  let bad = 0;
+  const check = (ok: boolean, text: string): void => {
+    o.out(`  ${ok ? "ok" : "FAILED"}: ${text}`);
+    if (!ok) bad++;
+  };
+  const probe = `${machine}._.joined`;
+  const stamp = JSON.stringify({ machine, at: rec.joinedAt });
+  let feed: NatsConn | undefined;
+  try {
+    feed = await signIn(connect, tcpUrl(rec), feedUser(machine), feedPw, wait);
+    await ensureBucket(feed, FLEET_BUCKET);
+    await kvPut(feed, FLEET_BUCKET, probe, stamp);
+    const back = await kvGet(feed, FLEET_BUCKET, probe);
+    check(
+      back?.value === stamp,
+      `${feedUser(machine)} wrote and read its own key over TCP (${rec.host}:${rec.tcpPort})`,
+    );
+    check(
+      await refused(() =>
+        kvPut(feed as NatsConn, FLEET_BUCKET, `not-${machine}._.probe`, "x"),
+      ),
+      `${feedUser(machine)} was refused a key under another machine's name`,
+    );
+  } catch (e) {
+    check(
+      false,
+      `${feedUser(machine)} over TCP (${rec.host}:${rec.tcpPort}): ${e instanceof Error ? e.message : String(e)}`,
+    );
+  } finally {
+    feed?.close();
+  }
+  let win: NatsConn | undefined;
+  try {
+    win = await signIn(
+      connect,
+      wsUrl(rec),
+      windowUser(machine),
+      windowPw,
+      wait,
+    );
+    const seen = await kvGet(win, FLEET_BUCKET, probe);
+    check(
+      seen?.value === stamp,
+      `${windowUser(machine)} read it over the WebSocket (${rec.host}:${rec.wsPort})`,
+    );
+    check(
+      await refused(() => kvPut(win as NatsConn, FLEET_BUCKET, probe, "x")),
+      `${windowUser(machine)} was refused a write`,
+    );
+  } catch (e) {
+    check(
+      false,
+      `${windowUser(machine)} over the WebSocket (${rec.host}:${rec.wsPort}): ${e instanceof Error ? e.message : String(e)}`,
+    );
+  } finally {
+    win?.close();
+  }
+  return bad === 0 ? 0 : 1;
 }
 
 export interface BucketInfo {
@@ -166,6 +471,14 @@ export async function runLiveStoreCommand(
   o: LiveStoreCommandOptions,
 ): Promise<number> {
   const sub = args[0];
+  if (sub === "join") return runJoin(args.slice(1), o);
+  if (sub === "grant") {
+    // Plumbing for `join`, run on the Mac through --fleet. Prints one JSON line.
+    if (refuseOffMac(o, sub)) return 1;
+    const a = grant(args.slice(1), o, getFleetHome(o.secrets ?? {}));
+    o.out(JSON.stringify(a));
+    return a.ok ? 0 : 1;
+  }
   if (sub !== "up" && sub !== "down" && sub !== "status") {
     o.err(USAGE);
     return 2;
@@ -175,6 +488,7 @@ export async function runLiveStoreCommand(
   const run = o.run ?? defaultRun;
   const dir = o.dir ?? defaultDir();
   const compose = join(dir, "docker-compose.yml");
+  const fleetHome = getFleetHome(o.secrets ?? {});
 
   if (sub === "status") {
     const s = await readLiveStoreStatus(o.getJson ?? defaultGetJson);
@@ -206,8 +520,10 @@ export async function runLiveStoreCommand(
   }
 
   if (sub === "down") {
+    ensureUsersFile(fleetHome);
     const r = run("docker", ["compose", "-f", compose, "down"], {
       LIVESTORE_TS_IP: "127.0.0.1",
+      LIVESTORE_USERS_DIR: usersDir(fleetHome),
     });
     if (r.code !== 0) {
       o.err(
@@ -219,6 +535,7 @@ export async function runLiveStoreCommand(
     return 0;
   }
 
+  ensureUsersFile(fleetHome);
   const ip = (o.tailscaleIp ?? defaultTailscaleIp(run))();
   if (ip === null) {
     o.err(
@@ -226,24 +543,12 @@ export async function runLiveStoreCommand(
     );
     return 1;
   }
-  let pw: { mac: string; pc: string };
-  try {
-    pw = await machinePasswords(o.secrets ?? {});
-  } catch (e) {
-    o.err(
-      `fleetctl livestore up: could not get the machine passwords: ${e instanceof Error ? e.message : String(e)}`,
-    );
-    return 1;
-  }
   const r = run("docker", ["compose", "-f", compose, "up", "-d"], {
     LIVESTORE_TS_IP: ip,
-    LIVESTORE_PW_MAC: pw.mac,
-    LIVESTORE_PW_PC: pw.pc,
+    LIVESTORE_USERS_DIR: usersDir(fleetHome),
   });
   if (r.code !== 0) {
-    o.err(
-      `fleetctl livestore up: docker compose failed: ${r.stderr.trim().replaceAll(pw.mac, "***").replaceAll(pw.pc, "***")}`,
-    );
+    o.err(`fleetctl livestore up: docker compose failed: ${r.stderr.trim()}`);
     return 1;
   }
   o.out(`live store: started (TCP and WebSocket on ${ip})`);
