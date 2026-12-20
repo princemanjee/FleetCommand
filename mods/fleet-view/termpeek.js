@@ -79,7 +79,7 @@ function pathChip(t, path, exited) {
 export function liveNote(v, info) {
   if (v.exited) return `The terminal finished${v.exited.code != null ? ` (exit ${v.exited.code})` : ""}. ${peekNote(v.addr, info)}`;
   if (v.path === PATH_HC) return `herdr API failed (${v.failed ?? "no reason given"}); connected through hc instead. ${peekNote(v.addr, info)}`;
-  if (v.path === PATH_READ) return `No bridge (${v.err ?? "unknown"}). Showing hc read every second. ${peekNote(v.addr, info)}`;
+  if (v.path === PATH_READ) return `No bridge (${v.bridgeErr ?? v.err ?? "unknown"}). Showing hc read every second. ${peekNote(v.addr, info)}`;
   if (v.err) return `Cannot read ${v.addr}: ${v.err}`;
   return peekNote(v.addr, info);
 }
@@ -132,7 +132,7 @@ export class TermPeek {
         this.err = String(e?.message ?? e);
         try { cx.notify(); } catch {}
         // A bridge that connected once and dropped is tried again; one that never connected (twice) is not.
-        if (misses >= 2 && this.path !== PATH_API && this.path !== PATH_HC) return this.limp(cx);
+        if (misses >= 2 && this.path !== PATH_API && this.path !== PATH_HC) { this.bridgeErr = this.err; return this.limp(cx); }
       }
       this.ws = null;
       if (!this.closed && !this.exited) await sleep(1000);
@@ -192,10 +192,16 @@ export class TermPeek {
     });
   }
 
-  close() {
+  // The overlay went, however it was closed (main.js calls this): stop reading and drop the socket.
+  gone() {
+    if (this.closed) return;
     this.closed = true;
     try { this.ws?.close(); } catch {}
     try { this.scroll?.release(); } catch {}
+  }
+
+  close() {
+    this.gone();
     try { closeOverlay(this.p.overlay); } catch {}
   }
 
@@ -219,7 +225,7 @@ export class TermPeek {
         .child(div().flex_1())
         .child(pathChip(t, this.path, this.exited))
         .child(btn("fv-tp-close", "Close", "x", () => this.close())))
-      .child(div().flex_none().px(12).py(4).text_size(T.text.xs).text_color(t.dim).truncate()
+      .child(div().flex_none().px(12).py(4).text_size(T.text.xs).text_color(t.dim)
         .child(liveNote(this, info)))
       .child(v_flex().id("fv-tp-screen").flex_1().min_h(0).overflow_x_scroll().overflow_y_scroll().px(12).py(8)
         .font_family("JetBrains Mono").text_size(13)
