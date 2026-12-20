@@ -509,9 +509,17 @@ export function checkLiquid(
       continue;
     }
     if (tag === "include") {
-      const name = (m[2] ?? "").trim().split(/\s+/)[0] ?? "";
-      if (!includes.has(name))
+      const args = (m[2] ?? "").trim();
+      // An include whose name is one of its own parameters ({% include {{ include.card }} %}, the look includes)
+      // cannot be checked here; its callers' card="<file>" is checked instead, just below.
+      const name = /^\{\{\s*include\.\w+\s*\}\}/.test(args)
+        ? ""
+        : (args.split(/\s+/)[0] ?? "");
+      if (name !== "" && !includes.has(name))
         problems.push(`${rel}: includes ${name}, which _includes lacks`);
+      for (const c of args.matchAll(/\bcard="([^"]+)"/g))
+        if (!includes.has(c[1] as string))
+          problems.push(`${rel}: passes card ${c[1]}, which _includes lacks`);
     }
     const open = PAIRS.find(([o]) => o === tag);
     const close = PAIRS.find(([, c]) => c === tag);
