@@ -118,6 +118,12 @@ export function buildStopFingerprint(input: {
   return { hash, screenHash, lastReport, dispatchId };
 }
 
+/** Compare nudge text ignoring case and whitespace differences. */
+export function sameNudgeText(a: string, b: string): boolean {
+  const norm = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+  return norm(a) === norm(b);
+}
+
 /** True when two stop fingerprints are both present and identical. */
 export function sameStopFingerprint(
   a: StopFingerprint | null | undefined,
