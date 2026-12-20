@@ -271,7 +271,7 @@ describe("checkTemplate and skills", () => {
 });
 
 describe("loader", () => {
-  test("a repo template with the same slug as a built-in one wins, and list says so", () => {
+  test("a repo template with the same slug as a built-in one wins, and list says so", async () => {
     const root = join(base, "repo-override");
     mkdirSync(join(root, ".fleet", "agents"), { recursive: true });
     writeFileSync(
@@ -285,7 +285,7 @@ describe("loader", () => {
     expect(builder[0]?.overrides).toBe(true);
 
     const out: string[] = [];
-    const code = runTemplateCommand(["list", "--root", root], {
+    const code = await runTemplateCommand(["list", "--root", root], {
       out: (l) => out.push(l),
       err: () => {},
     });
@@ -295,9 +295,9 @@ describe("loader", () => {
     );
   });
 
-  test("list prints slug, rank, harness, model and effort of the built-in library", () => {
+  test("list prints slug, rank, harness, model and effort of the built-in library", async () => {
     const out: string[] = [];
-    runTemplateCommand(["list", "--root", join(base, "no-such-repo")], {
+    await runTemplateCommand(["list", "--root", join(base, "no-such-repo")], {
       out: (l) => out.push(l),
       err: () => {},
     });
@@ -307,12 +307,12 @@ describe("loader", () => {
     );
   });
 
-  test("a repo-only template is listed as a repo copy", () => {
+  test("a repo-only template is listed as a repo copy", async () => {
     const root = join(base, "repo-extra");
     mkdirSync(join(root, ".fleet", "agents"), { recursive: true });
     writeFileSync(join(root, ".fleet", "agents", "demo.toml"), GOOD);
     const out: string[] = [];
-    runTemplateCommand(["list", "--root", root], {
+    await runTemplateCommand(["list", "--root", root], {
       out: (l) => out.push(l),
       err: () => {},
     });
@@ -320,7 +320,7 @@ describe("loader", () => {
     expect(out.join("\n")).not.toContain("overrides");
   });
 
-  test("toAgentTemplate gives the typed fields", () => {
+  test("toAgentTemplate gives the typed fields", async () => {
     const b = builtinTemplates().find((t) => t.slug === "builder");
     const t = toAgentTemplate(b as never);
     expect(t.rank).toBe("commander");
@@ -336,10 +336,10 @@ describe("fleetctl agent template check", () => {
     writeFileSync(join(root, ".fleet", "agents", `${name}.toml`), text);
     return root;
   }
-  function check(root: string, slug: string) {
+  async function check(root: string, slug: string) {
     const out: string[] = [];
     const err: string[] = [];
-    const code = runTemplateCommand(["check", slug, "--root", root], {
+    const code = await runTemplateCommand(["check", slug, "--root", root], {
       out: (l) => out.push(l),
       err: (l) => err.push(l),
       ...lib,
@@ -347,15 +347,15 @@ describe("fleetctl agent template check", () => {
     return { code, out: out.join("\n"), err: err.join("\n") };
   }
 
-  test("a template missing effort prints the field and exits non-zero", () => {
-    const r = check(repoWith(without(GOOD, 'effort = "medium"')), "demo");
+  test("a template missing effort prints the field and exits non-zero", async () => {
+    const r = await check(repoWith(without(GOOD, 'effort = "medium"')), "demo");
     expect(r.code).toBe(1);
     expect(r.err).toContain("missing field: effort");
     expect(r.err).toContain("template demo");
   });
 
-  test("a missing skill prints the skill and the template and exits non-zero", () => {
-    const r = check(
+  test("a missing skill prints the skill and the template and exits non-zero", async () => {
+    const r = await check(
       repoWith(GOOD.replace("plain-skill", "does-not-exist")),
       "demo",
     );
@@ -364,8 +364,8 @@ describe("fleetctl agent template check", () => {
     expect(r.err).toContain("template demo");
   });
 
-  test("a read_only template with Edit is refused", () => {
-    const r = check(
+  test("a read_only template with Edit is refused", async () => {
+    const r = await check(
       repoWith(GOOD.replace("read_only = false", "read_only = true")),
       "demo",
     );
@@ -373,31 +373,31 @@ describe("fleetctl agent template check", () => {
     expect(r.err).toContain("write tool Edit");
   });
 
-  test("a good template passes", () => {
-    const r = check(repoWith(GOOD), "demo");
+  test("a good template passes", async () => {
+    const r = await check(repoWith(GOOD), "demo");
     expect(r.code).toBe(0);
     expect(r.out).toContain("template ok: demo (repo)");
   });
 
-  test("an unknown slug is refused", () => {
-    const r = check(repoWith(GOOD), "ghost");
+  test("an unknown slug is refused", async () => {
+    const r = await check(repoWith(GOOD), "ghost");
     expect(r.code).toBe(1);
     expect(r.err).toContain("no template named ghost");
   });
 
-  test("show prints the file and bad usage prints the usage", () => {
+  test("show prints the file and bad usage prints the usage", async () => {
     const root = repoWith(GOOD);
     const out: string[] = [];
     const err: string[] = [];
     expect(
-      runTemplateCommand(["show", "demo", "--root", root], {
+      await runTemplateCommand(["show", "demo", "--root", root], {
         out: (l) => out.push(l),
         err: (l) => err.push(l),
       }),
     ).toBe(0);
     expect(out.join("\n")).toContain('slug = "demo"');
     expect(
-      runTemplateCommand(["show"], {
+      await runTemplateCommand(["show"], {
         out: () => {},
         err: (l) => err.push(l),
       }),
@@ -418,7 +418,7 @@ describe("fleetctl agent template check", () => {
 });
 
 describe("fleetctl lint skills checks templates", () => {
-  test("a repo template naming a missing skill fails the lint", () => {
+  test("a repo template naming a missing skill fails the lint", async () => {
     const root = join(base, "lint-repo");
     mkdirSync(join(root, ".fleet", "agents"), { recursive: true });
     writeFileSync(
@@ -442,7 +442,7 @@ describe("fleetctl lint skills checks templates", () => {
 });
 
 describe("the embedded built-in copy", () => {
-  test("is up to date with agents/templates/*.toml", () => {
+  test("is up to date with agents/templates/*.toml", async () => {
     const r = spawnSync(
       process.execPath,
       ["scripts/embed-agent-templates.ts", "--check"],
@@ -452,7 +452,7 @@ describe("the embedded built-in copy", () => {
     expect(r.status).toBe(0);
   });
 
-  test("every built-in template passes the field checks", () => {
+  test("every built-in template passes the field checks", async () => {
     for (const t of builtinTemplates())
       expect(
         validateTemplateTable(t.table ?? {}, t.slug),
@@ -468,9 +468,12 @@ describe("the embedded built-in copy", () => {
 });
 
 describe("agent template --json (P27.SS3.SH1.T1)", () => {
-  const run = (args: string[], machines?: { name: string; home: string }[]) => {
+  const run = async (
+    args: string[],
+    machines?: { name: string; home: string }[],
+  ) => {
     const out: string[] = [];
-    const code = runTemplateCommand(args, {
+    const code = await runTemplateCommand(args, {
       out: (l) => out.push(l),
       err: () => {},
       builtinDir: null,
@@ -486,7 +489,7 @@ describe("agent template --json (P27.SS3.SH1.T1)", () => {
     return { code, json: JSON.parse(out.join("\n")) };
   };
 
-  test("list --json gives all built-in templates plus the project's own, each with its source", () => {
+  test("list --json gives all built-in templates plus the project's own, each with its source", async () => {
     const root = join(base, "json-list");
     mkdirSync(join(root, ".fleet", "agents"), { recursive: true });
     writeFileSync(join(root, ".fleet", "agents", "demo.toml"), GOOD);
@@ -494,7 +497,7 @@ describe("agent template --json (P27.SS3.SH1.T1)", () => {
       join(root, ".fleet", "agents", "builder.toml"),
       GOOD.replace('slug = "demo"', 'slug = "builder"'),
     );
-    const { code, json } = run(["list", "--json", "--root", root]);
+    const { code, json } = await run(["list", "--json", "--root", root]);
     expect(code).toBe(0);
     const rows = json.templates as { slug: string; source: string }[];
     const builtin = builtinTemplates().length;
@@ -509,7 +512,7 @@ describe("agent template --json (P27.SS3.SH1.T1)", () => {
     );
   });
 
-  test("show --json names the missing skill and the machine, and counts the per-turn load", () => {
+  test("show --json names the missing skill and the machine, and counts the per-turn load", async () => {
     const root = join(base, "json-show");
     mkdirSync(join(root, ".fleet", "agents"), { recursive: true });
     writeFileSync(
@@ -522,7 +525,7 @@ describe("agent template --json (P27.SS3.SH1.T1)", () => {
     const has = fakeHome("json-has");
     const lacks = join(base, "json-lacks");
     mkdirSync(lacks, { recursive: true });
-    const { json } = run(
+    const { json } = await run(
       ["show", "demo", "--json", "--root", root],
       [
         { name: "mac", home: has },
