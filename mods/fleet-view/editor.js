@@ -353,6 +353,12 @@ export async function toggleTerminal(vm) {
   else if (ed) run("pane.focus", { terminal: ed.address });
 }
 
+// The palette's "machine-term:<machine>": the machine's Editor page with its Terminal shown (never hidden).
+export async function showTerminal(vm) {
+  await openEditor(vm);
+  if (!termOpen(vm)) await toggleTerminal(vm);
+}
+
 async function sendKeys(vm, keys) {
   const c = ctxFor(vm);
   const tools = await findTools();
