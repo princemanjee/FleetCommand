@@ -1184,6 +1184,10 @@ body.hyp-env.home {
   .home-bar-row {
     margin-bottom: var(--space-3);
   }
+  .home-bars td.home-bar-cell {
+    display: flex;
+    margin-top: var(--space-1);
+  }
   .home-bar-basis {
     padding: var(--space-1) 0 0 !important;
   }
