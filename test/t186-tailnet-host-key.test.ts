@@ -13,18 +13,17 @@ import { join } from "node:path";
 import { applyRoster, type RosterMember } from "../src/fleet-roster.ts";
 import { type HcClient, HcRpcError } from "../src/herdr/client.ts";
 import type { MachineView } from "../src/herdr/types.ts";
-import {
-  acceptHostKey,
-  hostKeyRefused,
-  hostKeyArgs,
-} from "../src/host-key.ts";
+import { acceptHostKey, hostKeyRefused, hostKeyArgs } from "../src/host-key.ts";
 import type { SshResult } from "../src/run-captured.ts";
 
 const tmp = mkdtempSync(join(tmpdir(), "fc-t186-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
 const rog = { id: "ROG", name: "rog" };
-const ROG_TS = { name: "laptop-tp0nnl4l.tail3f217.ts.net", ip: "100.106.214.69" };
+const ROG_TS = {
+  name: "laptop-tp0nnl4l.tail3f217.ts.net",
+  ip: "100.106.214.69",
+};
 const MAC_IP = "100.66.11.52";
 const MAC_TS = "macstudios-mac-studio.tail3f217.ts.net";
 
@@ -35,7 +34,9 @@ function mac(): RosterMember {
     removed: false,
     changed_ms: 0,
     changed_by: "prince-desktop",
-    reach: { PC: { target: "macstudio@MacStudios-Mac-Studio.local", at_ms: 5 } },
+    reach: {
+      PC: { target: "macstudio@MacStudios-Mac-Studio.local", at_ms: 5 },
+    },
     addresses: { list: ["10.0.0.214", MAC_IP], at_ms: 6 },
     tailscale: { name: MAC_TS, ip: MAC_IP, at_ms: 7 },
   };
@@ -109,7 +110,9 @@ describe("T186: a member reached only through Tailscale is added although ssh ne
     });
     expect(learned).toEqual([`macstudio@${MAC_IP}`]);
     expect(r.failed).toEqual([]);
-    expect(r.done).toEqual([`added macstudios-mac-studio (macstudio@${MAC_IP})`]);
+    expect(r.done).toEqual([
+      `added macstudios-mac-studio (macstudio@${MAC_IP})`,
+    ]);
     expect(r.machines.map((m) => m.target)).toEqual([`macstudio@${MAC_IP}`]);
   });
 
@@ -247,12 +250,19 @@ describe("T186: recording a host key", () => {
       ),
     ).toBe(true);
     expect(
-      await acceptHostKey("a@100.1.1.1", answer({ code: 255, stderr: REFUSED })),
+      await acceptHostKey(
+        "a@100.1.1.1",
+        answer({ code: 255, stderr: REFUSED }),
+      ),
     ).toBe(false);
     expect(
       await acceptHostKey(
         "a@100.1.1.1",
-        answer({ code: 255, stderr: "ssh: connect to host 100.1.1.1 port 22: Connection timed out" }),
+        answer({
+          code: 255,
+          stderr:
+            "ssh: connect to host 100.1.1.1 port 22: Connection timed out",
+        }),
       ),
     ).toBe(false);
     expect(
