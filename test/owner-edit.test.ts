@@ -172,6 +172,21 @@ describe("owner edit and commit", () => {
     expect(notOwnerSession(true, owner)).toBeNull();
   });
 
+  test("a Berth is recognised from a Windows-style working folder, on any platform", () => {
+    for (const cwd of [
+      "C:\\Code\\GitHub\\FleetCommand\\.fleet\\spacedock\\cmd-P22.SS1.SH1.T3",
+      "C:\\Code\\GitHub\\FleetCommand\\.fleet\\spacedock\\cmd-P22.SS1.SH1.T3\\src",
+      "W:/Code/GitHub/FleetCommand/.fleet/spacedock/cmd-P1.T1/test",
+    ])
+      expect(notOwnerSession(true, { env: {}, cwd })).toContain("refused");
+    expect(
+      notOwnerSession(true, {
+        env: {},
+        cwd: "C:\\Users\\princ\\AppData\\Local\\Temp\\fleetctl-owner-edit-x",
+      }),
+    ).toBeNull();
+  });
+
   test("a berth on main is refused", async () => {
     const { repo, berth, task } = setup();
     // Point the berth's HEAD at main without a checkout (main is already checked out in the repository).
