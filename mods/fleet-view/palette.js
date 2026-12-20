@@ -186,6 +186,15 @@ export function runCommand(c) {
     showCenter("mp-view");
     return;
   }
+  // "machine-term:<machine>" opens that machine's Editor tab with its Terminal shown, as the Terminal button does, so
+  // a check can type into the real window's machine terminal (task P10.SS1.SH1.T213).
+  const mt = /^machine-term[:=](.+)$/.exec(String(c));
+  if (mt) {
+    const who = mt[1].trim();
+    openVm(who, "editor");
+    import("./editor.js").then((m) => m.showTerminal(who)).catch(() => {});
+    return;
+  }
   // "limits:<op>|<arg>" shows Agents > Limits and drives it (cap <key>=<n>, override <target>|<n|none>|<minutes>|<why>, end <n>);
   // "machine-limits:<machine>|<field>=<value>,..." shows that machine's Settings tab and saves (task P27.SS2.SH1.T4).
   const lp = /^limits[:=]([a-z]*)(?:\|(.*))?$/.exec(String(c));
