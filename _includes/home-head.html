@@ -12,7 +12,9 @@
 <link rel="stylesheet" href="{{ home_root }}assets/ds/hyperreal/bundle.css">
 <link rel="stylesheet" href="{{ home_root }}assets/ds/terminal/tokens.scoped.css">
 <link rel="stylesheet" href="{{ home_root }}assets/ds/terminal/bundle.css">
-<link rel="stylesheet" href="{{ home_root }}assets/css/home.css">
+{% if page.home_sections %}<link rel="stylesheet" href="{{ home_root }}assets/demo/demo.css">
+<link rel="stylesheet" href="{{ home_root }}assets/demo/sample-fleet.css">
+{% endif %}<link rel="stylesheet" href="{{ home_root }}assets/css/home.css">
 <script>
   // Terminal's own Prism state is never used here: the guest tokens come from Hyperreal's Prism state
   // (assets/js/home-theme.js). A saved Terminal state would make Terminal's script paint the page root.
