@@ -23,6 +23,10 @@ Command names (such as `fleetctl spacedock`, `fleetctl berth`, `fleetctl ship`, 
 | agent | Commander | The worker agent running in an isolated copy to complete a single task. |
 | sub agent | Fighter | A worker its Commander starts for one Target (a single work item). |
 | machine | Sector | A machine (a computer, a virtual machine or a container) that runs a fleet instance and herdr-core, named by its herdr-core machine name (ADR 0003). |
+| service | Service | A long-running program the fleet relies on (OmniRoute, the live store, a Docker service, the plan home, the watcher). Each has a probe, a keeper and a host; the list is `<fleet home>/services.json` (`fleetctl services list`). |
+| host | Host | The Sector a service runs on, or `every` for a per-machine service such as the watcher. A machine checks only the services it hosts; the plan home service's host is the `plan_home_sector` setting. |
+| movable | Movable | A service whose host may be changed: it is not locked and its `may_run_on` names more than one Sector. |
+| locked | Locked | A service a rule ties to its `may_run_on` Sectors (Docker and oMLX on the Mac, rule pack section 7; the live store, ADR 0012); the lock names the rule, and a file whose locked service names a host outside `may_run_on` is refused. |
 | paired Sectors | paired Sectors | The Sectors the merge guard needs a pass from before a merge: the fleet setting `paired_sectors`, default `windows` and `macos`, set with `fleetctl sector pair` (ADR 0003). |
 | plan home | plan home | The one machine that holds every project's one plan, named by the fleet setting `plan_home_sector` (`fleetctl plan home`); other machines' plan changes merge into it (task P10.SS1.SH1.T83). |
 | repo | Spacedock | A git repository commissioned for FleetCommand. |

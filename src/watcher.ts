@@ -53,7 +53,7 @@ import {
   watchedState,
 } from "./change-check.ts";
 import { scanAllSpacedockStrays } from "./clones.ts";
-import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
+import { getFleetHome, listSpacedocks, thisSector } from "./fleet-home.ts";
 import { loadCharter } from "./charter.ts";
 import {
   createDirectorRuntime,
@@ -141,6 +141,7 @@ import { replicateLines, replicateSecrets } from "./secret-sync.ts";
 import { execSender } from "./sector-members.ts";
 import { selfCommand } from "./self-command.ts";
 import { postToOwner } from "./services-cli.ts";
+import { localServices } from "./services.ts";
 import { resumeExpiredShips } from "./shield.ts";
 import {
   DEFAULT_STALE_MS,
@@ -1677,10 +1678,9 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
           o.log?.(`icon: ${e instanceof Error ? e.message : String(e)}`);
         }
       }
-      // The Mac's services after a login and every five minutes (task P10.SS1.SH1.T116).
+      // This machine's services (the ones services.json says it hosts) after a login and every five minutes (tasks T116, P27.SS1.SH1.T1).
       if (
         o.servicesMs !== null &&
-        process.platform === "darwin" &&
         servicing === undefined &&
         Date.now() - servicesStart >= (o.servicesMs ?? SERVICES_FIRST_MS) &&
         Date.now() - lastServices >= SERVICES_EVERY_MS
@@ -1846,9 +1846,17 @@ export async function servicesPass(
   log?: (line: string) => void,
   check: () => Promise<Answer[]> = () => childCheck(fleetHome),
 ): Promise<string[]> {
-  const file = readServices(fleetHome);
-  if (file === undefined) return [];
-  const lines = watchLines(mem, await check());
+  const all = readServices(fleetHome);
+  if (all === undefined) return [];
+  // Only the services this machine hosts: a PC's watcher never probes the Mac's.
+  const file = localServices(all, fleetHome);
+  if (file.services.length === 0) return [];
+  const sector = thisSector({ fleetHome });
+  const lines = watchLines(
+    mem,
+    await check(),
+    sector === "macos" ? "Mac" : sector,
+  );
   for (const l of lines) {
     log?.(`services: ${l}`);
     const why = await postToOwner(file, l, fleetHome);
