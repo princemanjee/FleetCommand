@@ -462,6 +462,37 @@ function throughCoreFakes(args: string[]): Promise<ExecResult> | null {
   return null;
 }
 
+// The window's `websocket` module: a connect hands out the messages queued by setWebSocketMessages, then waits
+// forever. Every connect URL and every message the mod writes is kept for the test to look at.
+export const webSocketUrls: string[] = [];
+export const webSocketWrites: Array<string | Uint8Array> = [];
+let webSocketMessages: Array<string | Uint8Array> = [];
+export function setWebSocketMessages(messages: Array<string | Uint8Array>) {
+  webSocketMessages = [...messages];
+}
+export function resetWebSocket() {
+  webSocketUrls.length = 0;
+  webSocketWrites.length = 0;
+  webSocketMessages = [];
+}
+mock.module("websocket", () => ({
+  WebSocket: {
+    connect: async (url: string) => {
+      webSocketUrls.push(url);
+      return {
+        read: () =>
+          webSocketMessages.length > 0
+            ? Promise.resolve(webSocketMessages.shift())
+            : new Promise(() => {}),
+        write: async (data: string | Uint8Array) => {
+          webSocketWrites.push(data);
+        },
+        close: async () => {},
+      };
+    },
+  },
+}));
+
 mock.module("herdr", () => ({
   exec: (command: string, args?: string[], options?: { timeout?: number }) =>
     currentExecHandler(command, args, options),

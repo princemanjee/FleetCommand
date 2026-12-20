@@ -68,7 +68,7 @@ describe("PC re-walk: Tasks, Plan, Epics, Activity, Ship's Log, Settings, Tokens
         {
           name: "FleetCommand",
           machine: "macstudios-mac-studio",
-          path: "/Users/macstudio/Documents/GitHub/FleetCommand",
+          path: "/Users/me/Documents/GitHub/FleetCommand",
           tasks: [
             { id: "T14", title: "Mac re-walk", status: "done", level: "task" },
           ],
