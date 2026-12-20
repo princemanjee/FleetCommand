@@ -480,6 +480,9 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
       "mr comment",
       // The Mailbox's done and snoozed marks on the plan home (task P10.SS1.SH1.T91).
       "mailbox mark",
+      // The file view's Commit button (task P22.SS1.SH1.T3): the owner's edit, then its commit on the Task branch.
+      "fs write",
+      "git commit",
     ]);
     // Not run through the cached path on purpose: a program that waits, a write or a one-off the screens start by hand.
     const DIRECT = new Set([
