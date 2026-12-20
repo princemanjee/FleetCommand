@@ -45,6 +45,11 @@ import {
   thisSector,
 } from "./fleet-home.ts";
 import type { MachineView, Terminal } from "./herdr/types.ts";
+import {
+  type RefusedRoute,
+  readRefusedRoutes,
+  refusedFor,
+} from "./empty-done.ts";
 import { appendEvent } from "./ledger.ts";
 import {
   countFetchTimeouts,
@@ -152,6 +157,11 @@ export interface PlanInput {
   /** Highest priority first. */
   tasks: ReadyTask[];
   login: (machine: string, cls: string) => LoginResult | undefined;
+  /**
+   * Routes turned off for build work after an empty done report (task P10.SS1.SH1.T189). Every Task the Director
+   * starts is build work, so an off route gets none of them until the owner turns it back on.
+   */
+  refusedRoutes?: readonly RefusedRoute[];
 }
 
 export interface Start {
@@ -366,6 +376,17 @@ export function planStarts(input: PlanInput): {
         }
         if (round === 2 && extraGiven.has(m.def.name)) continue;
         for (const r of routes) {
+          const refused = refusedFor(
+            input.refusedRoutes ?? [],
+            r.class,
+            r.model ?? (task.modelClass === r.class ? task.model : undefined),
+          );
+          if (refused !== undefined) {
+            note(
+              `route ${refused.key} is off for build work after ${refused.refusals} empty done report${refused.refusals === 1 ? "" : "s"} (fleetctl director route on ${refused.key})`,
+            );
+            continue;
+          }
           const login = input.login(m.def.name, r.class);
           if (login !== undefined && !login.signedIn) {
             note(
@@ -1362,6 +1383,7 @@ export async function runDirectorPass(
     modelTotals,
     tasks: byPriority(ready),
     login,
+    refusedRoutes: readRefusedRoutes(fleetHome),
   });
   const result: PassResult = {
     ...(from === undefined ? {} : { from }),
