@@ -15,6 +15,7 @@ import {
 } from "./lib.js";
 const notHere = (what) => toast(`${what}: firstmate's to change`, "This task is in firstmate's plan; the engine cannot change it. Ask firstmate in its space, or answer it under Decisions.", "info");
 import { openForm } from "./form.js";
+import { openTermShell } from "./termshell.js";
 import { skillsOf } from "./planmodel.js";
 import { isReviewable, reviewButton, reviewPanel, worktreeDiff, wtLoad, wtState } from "./review.js";
 import { RIGHT, isCollapsed, chatHidden } from "./toolbar.js";
@@ -568,6 +569,7 @@ function terminalTab(host, t, p, x, w, live, events) {
         .child(h_flex().gap(6).items_center().text_size(T.text.xs).text_color(statusColor(t, st))
           .child(div().size(T.dot).rounded_full().bg(statusColor(t, st))).child(st ? STATUS_EN[st] ?? st : "Not running")))
       .when(Boolean(live), (el) => el.child(button(t, "mp-tp-term-open", "Open agent terminal", () => { if (showAgentTerminal(p, who, live) && !live.remote) showCenter("mp-terms"); }, { small: true, primary: true, iconName: "terminal" })))
+      .when(Boolean(w) && !w.pruned && Boolean(w.path) && !w.machine && isEngineProject(p), (el) => el.child(button(t, "mp-tp-term-shell", "Open live shell", () => { openTermShell(x.id, `Shell · #${x.id}`); }, { small: true, iconName: "terminal" })))
       .when(!live && Boolean(agent) && isEngineProject(p), (el) => el.child(button(t, "mp-tp-term-start", "Start agent", () => {
         if (startAgent(p, agent, `Continue task #${x.id}: ${x.title}`, { task: x.id })) toast(`Starting ${agent.name}`, `On task #${x.id}`, "info");
       }, { small: true, iconName: "play" })))

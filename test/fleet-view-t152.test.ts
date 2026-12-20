@@ -438,6 +438,8 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
       "agent set",
       "worktree merge",
       "worktree prune",
+      "term open", // the Terminal tab's live shell: starts a kept shell in the Berth, only on the owner's click
+      "term serve", // the bridge (bridgeclient.js), started in a kept Herdr terminal when a view opens
       "watch reset-restarts",
       "watch manual-stop",
       "vm sudo",

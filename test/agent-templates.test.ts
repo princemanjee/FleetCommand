@@ -320,7 +320,7 @@ describe("loader", () => {
     expect(out.join("\n")).not.toContain("overrides");
   });
 
-  test("toAgentTemplate gives the typed fields", () => {
+  test("toAgentTemplate gives the typed fields", async () => {
     const b = builtinTemplates().find((t) => t.slug === "builder");
     const t = toAgentTemplate(b as never);
     expect(t.rank).toBe("commander");
@@ -336,14 +336,15 @@ describe("fleetctl agent template check", () => {
     writeFileSync(join(root, ".fleet", "agents", `${name}.toml`), text);
     return root;
   }
-  function check(root: string, slug: string) {
+  async function check(root: string, slug: string) {
     const out: string[] = [];
     const err: string[] = [];
-    return runTemplateCommand(["check", slug, "--root", root], {
+    const code = await runTemplateCommand(["check", slug, "--root", root], {
       out: (l) => out.push(l),
       err: (l) => err.push(l),
       ...lib,
-    }).then((code) => ({ code, out: out.join("\n"), err: err.join("\n") }));
+    });
+    return { code, out: out.join("\n"), err: err.join("\n") };
   }
 
   test("a template missing effort prints the field and exits non-zero", async () => {
@@ -417,7 +418,7 @@ describe("fleetctl agent template check", () => {
 });
 
 describe("fleetctl lint skills checks templates", () => {
-  test("a repo template naming a missing skill fails the lint", () => {
+  test("a repo template naming a missing skill fails the lint", async () => {
     const root = join(base, "lint-repo");
     mkdirSync(join(root, ".fleet", "agents"), { recursive: true });
     writeFileSync(
@@ -441,7 +442,7 @@ describe("fleetctl lint skills checks templates", () => {
 });
 
 describe("the embedded built-in copy", () => {
-  test("is up to date with agents/templates/*.toml", () => {
+  test("is up to date with agents/templates/*.toml", async () => {
     const r = spawnSync(
       process.execPath,
       ["scripts/embed-agent-templates.ts", "--check"],
@@ -451,7 +452,7 @@ describe("the embedded built-in copy", () => {
     expect(r.status).toBe(0);
   });
 
-  test("every built-in template passes the field checks", () => {
+  test("every built-in template passes the field checks", async () => {
     for (const t of builtinTemplates())
       expect(
         validateTemplateTable(t.table ?? {}, t.slug),
