@@ -192,6 +192,20 @@ export function hasTryItSteps(desc: string): boolean {
   return /\S/.test(m[2] ?? "");
 }
 
+/** The fleet's machine names and aliases, as the charter names them (task P10.SS1.SH1.T180). */
+const MACHINE_ALIASES: Record<string, readonly string[]> = {
+  mac: ["mac", "macos", "darwin", "macstudios-mac-studio"],
+  pc: ["pc", "windows", "win32", "prince-desktop"],
+  rog: ["rog", "linux"],
+};
+
+/** Whether a template's machine (mac, pc, rog) names `here`, a Sector or OS name, by any alias. */
+export function machineMatches(templateMachine: string, here: string): boolean {
+  const want = templateMachine.toLowerCase();
+  const got = here.toLowerCase();
+  return want === got || (MACHINE_ALIASES[want] ?? []).includes(got);
+}
+
 export interface Refusals {
   shipClass: Pick<ShipClass, "name" | "limits">;
   /** The machine this dispatch starts the Commander on (a Sector name, lower case). */
@@ -226,7 +240,7 @@ export function assertDispatchable(template: AgentTemplate, r: Refusals): void {
     );
   if (
     template.machines.length > 0 &&
-    !template.machines.includes(r.machine.toLowerCase())
+    !template.machines.some((m) => machineMatches(m, r.machine))
   )
     throw new DispatchError(
       "wrong_machine",
