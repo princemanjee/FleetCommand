@@ -15,6 +15,7 @@ const model: any = await import(
 );
 const {
   ago,
+  foldCopies,
   headline,
   holdsFor,
   isOpenHold,
@@ -497,5 +498,104 @@ describe("the page", () => {
         working: [{ title: "A" }, { title: "B" }, { title: "C" }],
       }),
     ).toBe("Working on A and 2 more Tasks");
+  });
+});
+
+// Task P10.SS1.SH1.T175: the Fleet Admiral, 19 Dec: "the proijects pagee keeps showinjg this shit when there are NO
+// DECISAONS to be made". Four "FleetCommand on fc-debian / fc-fedora / fc-rocky / fc-ubuntu" cards each said
+// "Waiting on you: The manuals changed: publish the docs update?". A project is listed once, by its plan home's
+// copy; the containers' copies fold under it and their decisions are not counted.
+describe("one card per project: copies fold under the plan home", () => {
+  const docsHold = {
+    id: "P3.SS1.SH1.T2.D51",
+    origin: "P3.SS1.SH1.T2",
+    prompt: "The manuals changed: publish the docs update?",
+    state: "open",
+  };
+  const fc = (fleet: string, extra: Any = {}) =>
+    dock({
+      name: "FleetCommand",
+      path: `/r/${fleet}/FleetCommand`,
+      fleet,
+      machine: fleet === "local" ? "macstudios-mac-studio" : fleet,
+      ...extra,
+    });
+  const boxes = ["fc-debian", "fc-fedora", "fc-rocky", "fc-ubuntu"].map((f) =>
+    fc(f, { hosted: true, holds: [docsHold] }),
+  );
+
+  test("the containers' copies fold under the plan home's card; their docs questions are not counted", () => {
+    const docks = foldCopies(
+      [...boxes, fc("local"), fc("prince-desktop")],
+      "prince-desktop",
+    );
+    const rows = projectRows(docks, NOW);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].machine).toBe("prince-desktop");
+    expect(rows[0].state).not.toBe("admiral");
+    expect(rows[0].admiral).toEqual([]);
+    expect(rows[0].copies.map((c: Any) => c.machine).sort()).toEqual([
+      "fc-debian",
+      "fc-fedora",
+      "fc-rocky",
+      "fc-ubuntu",
+      "macstudios-mac-studio",
+    ]);
+    expect(pageCounts(rows)).toMatchObject({ admiral: 0, total: 1, asks: 0 });
+  });
+
+  test("with no plan home known, containers still fold under a real machine; real machines keep their own cards", () => {
+    const rows = projectRows(
+      foldCopies([...boxes, fc("local"), fc("prince-desktop")], null),
+      NOW,
+    );
+    expect(rows.map((r: Any) => r.machine).sort()).toEqual([
+      "macstudios-mac-studio",
+      "prince-desktop",
+    ]);
+    expect(rows.every((r: Any) => r.admiral.length === 0)).toBe(true);
+    const local = rows.find((r: Any) => r.machine === "macstudios-mac-studio");
+    expect(local.copies).toHaveLength(4);
+  });
+
+  test("a Commander working in a folded real machine's copy still shows on the plan home's card", () => {
+    const p = plan(task("P1.SS1.SH1.T1", "doing"));
+    const rows = projectRows(
+      foldCopies(
+        [
+          fc("prince-desktop", { plan: p }),
+          fc("local", {
+            plan: p,
+            live: [{ task: "P1.SS1.SH1.T1", name: "c" }],
+          }),
+        ],
+        "prince-desktop",
+      ),
+      NOW,
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].state).toBe("working");
+    expect(rows[0].working.map((w: Any) => w.who)).toEqual(["c"]);
+  });
+
+  test("the plan home's own open decision still shows", () => {
+    const rows = projectRows(
+      foldCopies(
+        [...boxes, fc("prince-desktop", { holds: [docsHold] })],
+        "prince-desktop",
+      ),
+      NOW,
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].state).toBe("admiral");
+    expect(rows[0].admiral).toHaveLength(1);
+  });
+
+  test("different projects are not folded together", () => {
+    const rows = projectRows(
+      foldCopies([fc("local"), dock({ fleet: "local" })], "local"),
+      NOW,
+    );
+    expect(rows).toHaveLength(2);
   });
 });

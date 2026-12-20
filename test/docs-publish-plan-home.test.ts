@@ -20,12 +20,14 @@ import {
   NO_CONTAINER_CHECK_ENV,
 } from "../src/container-self.ts";
 import {
+  afterDocsAnswer,
+  PUBLISH_OPTION,
   raisesDocsDecision,
   syncDocsDecision,
   writePublished,
 } from "../src/docs-publish.ts";
 import { thisSector } from "../src/fleet-home.ts";
-import { runBearingsCommand } from "../src/hold.ts";
+import { answerHold, runBearingsCommand } from "../src/hold.ts";
 import { setPlanHome } from "../src/plan-home.ts";
 import { requirePlan } from "../src/plan-store.ts";
 
@@ -141,5 +143,65 @@ describe("only the plan home raises the docs update decision", () => {
     await bearings(home);
     expect(docsHolds(home)).toHaveLength(1);
     setPlanHome(undefined, { fleetHome });
+  });
+});
+
+// Task P10.SS1.SH1.T175: on 19 Dec the Projects page still showed four container cards (fc-debian, fc-fedora,
+// fc-rocky, fc-ubuntu), each "Waiting on you: The manuals changed: publish the docs update?": questions raised
+// before T157 stayed open in the containers' own plans. A container now closes its open docs question as a copy of
+// the plan home's at every bearings, and an answer on a copy that is not the plan home never publishes.
+describe("a container closes the docs questions it raised before", () => {
+  test("syncDocsDecision on a container closes its open docs question; it does not come back", async () => {
+    const dir = repo();
+    const opened = await syncDocsDecision(dir, { raises: true });
+    expect(opened.outcome).toBe("opened");
+    const r = await syncDocsDecision(dir, { raises: false, container: true });
+    expect(r.outcome).toBe("closed");
+    expect(r.closed).toEqual([opened.id as string]);
+    const [h] = docsHolds(dir);
+    expect(h?.status).toBe("done");
+    expect(h?.hold?.state).toBe("answered");
+    expect(h?.hold?.answer?.by).toBe("first-mate");
+    expect(h?.hold?.answer?.chosen).toEqual([]);
+    expect(h?.hold?.answer?.words).toContain("closed as a copy");
+    expect(h?.hold?.answer?.words).toContain("plan home");
+    // Its standing Task waits in the backlog, not blocked on the owner.
+    const origin = requirePlan(dir).items.find((i) => i.id === h?.hold?.origin);
+    expect(origin?.status).toBe("backlog");
+    // Again: nothing to close, nothing raised, though the change is still unpublished.
+    const again = await syncDocsDecision(dir, {
+      raises: false,
+      container: true,
+    });
+    expect(again.outcome).toBe("none");
+    expect(docsHolds(dir).filter((i) => i.hold?.state !== "answered")).toEqual(
+      [],
+    );
+  });
+
+  test("a real machine that is not the plan home leaves the open question alone: it may be the home's own, synced in", async () => {
+    const dir = repo();
+    await syncDocsDecision(dir, { raises: true });
+    const r = await syncDocsDecision(dir, { raises: false, container: false });
+    expect(r.outcome).toBe("none");
+    expect(docsHolds(dir)[0]?.hold?.state).toBe("open");
+  });
+
+  test("an answer to publish on a copy that is not the plan home publishes nothing", async () => {
+    const dir = repo();
+    const opened = await syncDocsDecision(dir, { raises: true });
+    const id = opened.id as string;
+    await answerHold(dir, { id, option: PUBLISH_OPTION, words: "publish" });
+    let started = 0;
+    const publish = () => {
+      started++;
+      return { log: "x" };
+    };
+    const line = await afterDocsAnswer(dir, id, { publish, raises: false });
+    expect(started).toBe(0);
+    expect(line).toContain("only the plan home publishes");
+    // On the plan home the same answer starts the one publish.
+    await afterDocsAnswer(dir, id, { publish, raises: true });
+    expect(started).toBe(1);
   });
 });

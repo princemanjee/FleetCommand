@@ -20,6 +20,8 @@ import { openTaskPanel } from "./taskpanel.js";
 import { relTime, hoverAction, trackHover, hovered, emptyLine, skeleton, kbd, exactTime } from "./ide.js";
 import { selectable } from "./selectable.js";
 import { loadConversation, marksFleet } from "./conversation.js";
+import { asOfText } from "./chatsaved.js";
+import { traceFirstMailbox } from "./chattrace.js";
 
 const file = () => `${fleetHome()}/mailbox.json`;
 const REPORT = /^daily-/;
@@ -212,10 +214,57 @@ const GROUPS = [
 ];
 const groupOf = (it) => (it.kind === "task" ? it.status : it.kind);
 
+// The Mailbox's last list, saved (task P10.SS1.SH1.T176; the supervisor's message 0001, the owner 19 Dec 16:21:
+// "mailbox is not working"). The full load reads every project through fleetctl, which on the busy PC never finished,
+// so the page stayed on its loading placeholder. Now each load that worked is kept in the shared store (written to
+// disk by the app, read before the first frame) and a window just started draws it at once, marked "as of <time>",
+// until a load works again. Kept small: the newest SAVED_ITEMS items, texts cut, each project named only.
+export const MAILBOX_SAVED_KEY = "mp.mailboxLast";
+const SAVED_ITEMS = 200;
+const SAVED_TEXT = 2000;
+const slimProj = (p) => p && {
+  slug: p.slug, name: p.name, loose: Boolean(p.loose), fleet: p.fleet ?? null, local: p.local, fleetLabel: p.fleetLabel, fleetName: p.fleetName,
+  conversation: Boolean(p.conversation), agents: p.loose ? (p.agents ?? []).map((a) => ({ name: a?.name })) : [],
+};
+/** The saved form of a load's result (pure): { at, items, done, snooze }. */
+export function compactMailbox(r, at = new Date()) {
+  const items = (r?.items ?? []).slice(0, SAVED_ITEMS).map((it) => ({ ...it, text: String(it.text ?? "").slice(0, SAVED_TEXT), proj: slimProj(it.proj) }));
+  const ids = new Set(items.map((it) => it.id));
+  return { at: at.toISOString(), items, done: [...(r?.doneIds ?? [])].filter((id) => ids.has(id)), snooze: r?.snooze ?? {} };
+}
+/** The saved list as the page's state, or null. */
+export function savedMailbox(saved = shared(MAILBOX_SAVED_KEY)) {
+  if (!saved || !Array.isArray(saved.items) || typeof saved.at !== "string") return null;
+  return { items: saved.items, doneIds: new Set(Array.isArray(saved.done) ? saved.done : []), snooze: saved.snooze && typeof saved.snooze === "object" ? saved.snooze : {}, at: saved.at };
+}
+const savedSig = (c) => JSON.stringify([c.items.map((it) => [it.id, it.ts, it.auto]), c.done, c.snooze]);
+function saveMailbox(r) {
+  try {
+    const c = compactMailbox(r);
+    const sig = savedSig(c);
+    if (sig === S.savedSig) return;
+    S.savedSig = sig;
+    setShared(MAILBOX_SAVED_KEY, c);
+  } catch {}
+}
+// Before the first load of this window: the saved list, at once (no file read, no fleetctl call).
+export function restoreMailbox(st = S) {
+  if (st.restored || st.at || st.items.length) return false;
+  st.restored = true;
+  const s = savedMailbox();
+  if (!s || !s.items.length) return false;
+  st.items = s.items; st.done = s.doneIds; st.snooze = s.snooze; st.asOf = s.at;
+  return true;
+}
+
 function refresh(cx) {
   S.loading = true;
   cx.spawn(async (cx) => {
-    try { const r = await loadMailbox(); S.items = r.items; S.done = r.doneIds; S.snooze = r.snooze; publishCount(r.open); S.failed = false; } catch { S.failed = true; }
+    try {
+      const r = await loadMailbox();
+      S.items = r.items; S.done = r.doneIds; S.snooze = r.snooze; publishCount(r.open); S.failed = false; S.asOf = null;
+      saveMailbox(r);
+    } catch { S.failed = true; }
     S.at = now(); S.loading = false;
     cx.notify();
   });
@@ -463,6 +512,7 @@ export function takeTab(v, st = S) {
 }
 export function mailboxView(ws, t, cx) {
   takeTab(shared("mp.view"));
+  restoreMailbox();
   if (!S.loading && now() - S.at > 3000) refresh(cx);
   const openN = countOpen();
   // The header and the sidebar badge say what this list says: one count, from the list that is shown.
@@ -472,6 +522,7 @@ export function mailboxView(ws, t, cx) {
   const match = (x) => (S.filter === "open" ? isOpen(x) : S.filter === "snoozed" ? !isDone(x) && Boolean(snoozedUntil(x)) : isDone(x));
   const shown = S.items.filter(match).slice(0, S.filter === "done" ? 150 : 1000);
   const groups = GROUPS.map(([g, label, color]) => ({ g, label, color, items: shown.filter((it) => groupOf(it) === g) })).filter((x) => x.items.length);
+  if (groups.length) traceFirstMailbox(shown.length, S.asOf ? "saved" : "load");
   const chip = (k, label, n) => h_flex().id(`mp-mb-f-${k}`).h(22).px(T.sp.md).gap(6).rounded(T.r.chip).items_center().cursor_pointer().text_size(T.text.sm).font_medium()
     .bg(S.filter === k ? t.surface : clear).text_color(S.filter === k ? t.foreground : t.muted)
     .on_click((_e, cx) => { S.filter = k; S.replyId = null; S.snoozeId = null; cx.notify(); })
@@ -483,6 +534,10 @@ export function mailboxView(ws, t, cx) {
       .child(div().id("mp-mb-keys").flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim)
         .tooltip("j/k move · Enter open · A approve · X reject · R reply · E done · S snooze (1-4 picks the time)")
         .child("A approve · X reject · R reply · E done · S snooze"))
+      // The saved list, until a load works (task P10.SS1.SH1.T176).
+      .when(Boolean(S.asOf), (el) => el.child(div().id("mp-mb-asof").flex_none().h(22).px(8).rounded(T.r.ctrl).flex().items_center()
+        .bg(`${t.dim}1f`).text_size(T.text.xs).text_color(t.dim).tooltip("The list this window saved last; it is replaced as soon as a read works.")
+        .child(asOfText(S.asOf))))
       .child(iconButton(t, "mp-mb-bell", notifyOn() ? "bell" : "bell-off", () => setNotify(!notifyOn()),
         notifyOn() ? "Notifications on: new questions, blocked agents and tasks. Click to mute." : "Notifications off. Click to turn on.",
         { size: T.h.btnSm, color: notifyOn() ? t.accent : t.dim })))

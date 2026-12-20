@@ -5,6 +5,7 @@ import { CharterError, parseCharter } from "../src/charter.ts";
 import type { DirectorDef } from "../src/director-charter.ts";
 import {
   byPriority,
+  checkLoginsHere,
   checkLoginsOn,
   type LoginCheckError,
   countRunning,
@@ -1009,5 +1010,60 @@ describe("a start on another machine uses that machine's registered project fold
     expect(r.machines.find((m) => m.def.name === "rog")?.unavailable).toBe(
       "runs an older fleetctl without 'director login-check'; update fleetctl there",
     );
+  });
+});
+
+// Task P10.SS1.SH1.T173: the login check finds claude where dispatch finds it (bug B21). A Mac
+// core started by launchd has PATH /usr/bin:/bin:/usr/sbin:/sbin, so a bare `claude` is missed.
+describe("checkLoginsHere finds claude the way dispatch does", () => {
+  const at = () => new Date("2026-12-19T15:40:00Z");
+  const loginPath = "/opt/login/bin:/opt/homebrew/bin:/usr/bin:/bin";
+
+  test("runs the resolved claude, with the owner's PATH, and reads it signed in", async () => {
+    const calls: { argv: string[]; env?: Record<string, string> }[] = [];
+    const run = async (
+      argv: string[],
+      _t: number,
+      opts?: { env?: Record<string, string> },
+    ) => {
+      calls.push({ argv, ...(opts?.env ? { env: opts.env } : {}) });
+      if (argv[0] === "/opt/login/bin/claude")
+        return { code: 0, out: '{"loggedIn":true,"authMethod":"claude.ai"}' };
+      if (argv.includes("antigravity"))
+        return { code: 0, out: '{"signedIn":true,"detail":"ok"}' };
+      return { code: 127, out: "spawn claude ENOENT" };
+    };
+    const find = (p: string) => ({
+      path: p === "claude" ? "/opt/login/bin/claude" : null,
+      pathEnv: loginPath,
+    });
+    const r = await checkLoginsHere(run, at, find);
+    expect(r["claude-code"]?.signedIn).toBe(true);
+    const c = calls.find((x) => x.argv.includes("auth"));
+    expect(c?.argv).toEqual([
+      "/opt/login/bin/claude",
+      "auth",
+      "status",
+      "--json",
+    ]);
+    expect(c?.env?.PATH).toBe(loginPath);
+  });
+
+  test("says signed out only when dispatch would not find claude either", async () => {
+    const calls: string[][] = [];
+    const run = async (argv: string[]) => {
+      calls.push(argv);
+      if (argv.includes("antigravity"))
+        return { code: 0, out: '{"signedIn":false,"detail":"no"}' };
+      return { code: 127, out: "spawn claude ENOENT" };
+    };
+    const find = () => ({ path: null, pathEnv: loginPath });
+    const r = await checkLoginsHere(run, at, find);
+    expect(r["claude-code"]?.signedIn).toBe(false);
+    expect(r["claude-code"]?.detail).toContain(
+      "the claude program was not found",
+    );
+    expect(r["claude-code"]?.detail).toContain("/opt/login/bin");
+    expect(calls.some((a) => a.includes("auth"))).toBe(false);
   });
 });

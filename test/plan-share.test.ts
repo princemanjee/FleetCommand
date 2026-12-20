@@ -562,7 +562,7 @@ describe("one plan on every machine", () => {
       "main",
     );
     expect(pull.status, pull.stdout + pull.stderr).not.toBe(0); // git's own text merge stops on the file
-    const line = finishUnmergedPlan(mac);
+    const line = await finishUnmergedPlan(mac);
     expect(line).toContain("the merge is committed");
     const p = readPlan(mac) as Plan;
     expect(byId(p, T1)?.title).toBe("PC title");
@@ -572,6 +572,49 @@ describe("one plan on every machine", () => {
     expect(titles).toContain("Mac's task");
     expect(git(mac, "status", "--porcelain", "--", ".fleet-plan")).toBe("");
     expect(git(mac, "log", "-1", "--format=%P").split(" ")).toHaveLength(2);
+  });
+
+  test("a plan write made while git's merge is unfinished is kept when plan sync finishes it (P10.SS1.SH1.T174)", async () => {
+    const { pc, mac } = fleet(startPlan(), undefined);
+    await syncPlan(pc);
+    commitAndPush(pc);
+    git(mac, "pull", "-q", "--no-rebase", "origin", "main");
+    readPlan(mac);
+    for (const d of [pc, mac])
+      gitTry(d, "config", "--remove-section", `merge.${MERGE_DRIVER}`);
+    await setItem(pc, T1, { title: "PC title" });
+    await addItem(pc, { level: "task", parent: "P1.SS1.SH1", title: "PC's" });
+    await setItem(mac, T2, { title: "Mac title" });
+    await addItem(mac, { level: "task", parent: "P1.SS1.SH1", title: "Mac's" });
+    for (const d of [pc, mac])
+      gitTry(d, "config", "--remove-section", `merge.${MERGE_DRIVER}`);
+    commitAndPush(pc);
+    expect(commitDecisions(mac).committed).toBe(true);
+    const pull = gitTry(
+      mac,
+      "pull",
+      "--no-rebase",
+      "--no-edit",
+      "origin",
+      "main",
+    );
+    expect(pull.status, pull.stdout + pull.stderr).not.toBe(0);
+    // A plan command runs before the merge is finished: it writes the shared file over git's half-merged text.
+    const late = await addItem(mac, {
+      level: "task",
+      parent: "P1.SS1.SH1",
+      title: "Made during the merge",
+    });
+    const line = await finishUnmergedPlan(mac);
+    expect(line).toContain("the merge is committed");
+    const p = readPlan(mac) as Plan;
+    const titles = p.items.map((i) => i.title);
+    expect(titles).toContain("Made during the merge");
+    expect(titles).toContain("PC's");
+    expect(titles).toContain("Mac's");
+    expect(byId(p, T1)?.title).toBe("PC title");
+    expect(byId(p, T2)?.title).toBe("Mac title");
+    expect(late.id).toBeDefined();
   });
 
   test("a decision whose task moved in the merge moves its decision file too", async () => {

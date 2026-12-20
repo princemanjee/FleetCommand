@@ -273,6 +273,13 @@ export interface DispatchInput {
     tryIt: boolean;
     /** Said in the result: the fallback's warning. */
     warnings?: string[];
+    /**
+     * Template skills not on this machine (task P10.SS1.SH1.T177): the Commander starts without
+     * them, and the brief and the ledger say which.
+     */
+    missingSkills?: string[];
+    /** Plugins installed for this run (`plugin@marketplace`), recorded in the ledger. */
+    installedPlugins?: string[];
   };
   /**
    * A fork (src/fork.ts, task P21.SS3.SH1.T1): the Berth's new branch starts at `base`, the
@@ -626,6 +633,9 @@ export async function dispatchTask(
               className: input.shipClass.name,
               model,
               title: item.title,
+              ...(input.template.missingSkills === undefined
+                ? {}
+                : { missingSkills: input.template.missingSkills }),
             }),
             fighters: fighterTemplateLines({
               repoRoot: repo,
@@ -1217,6 +1227,12 @@ export async function dispatchTask(
             : {
                 template: input.template.template.slug,
                 template_source: input.template.source,
+                ...((input.template.missingSkills ?? []).length === 0
+                  ? {}
+                  : { skills_missing: input.template.missingSkills }),
+                ...((input.template.installedPlugins ?? []).length === 0
+                  ? {}
+                  : { plugins_installed: input.template.installedPlugins }),
               }),
           machine: deps.machine ?? thisSector(),
         },
