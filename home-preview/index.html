@@ -1,0 +1,262 @@
+<!doctype html>
+<!-- The marketing layout (P24.SS2.SH1.T1): Hyperreal 3D is the stage, Terminal is the screen (D1, option A),
+     hue 263 (D2), Hyperreal opening in Hybrid (dusk) and Terminal always dark (D3), the Prism control panel
+     on every page, one per page (D12). Static HTML in the systems' classes: every word reads without JavaScript.
+     A page with home_sections: true gets the home page's sections (_includes/home-*.html); any other page on
+     this layout gets its content in one panel. -->
+<html lang="en" data-theme="hybrid" data-prism-mode="hybrid">
+
+<head>
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-PP83SZB6"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
+
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FleetCommand (home page preview) · FleetCommand</title>
+<meta name="description" content="A preview of the new FleetCommand home page layout. The live home page is at the site root.">
+<link rel="canonical" href="https://cv.princerehman.com/FleetCommand/home-preview/">
+<meta name="robots" content="noindex">
+<!-- Hyperreal 3D owns the page root; Terminal is the guest, its tokens scoped to .ds-terminal (spec, D1 option A).
+     Without JavaScript the page reads in Hybrid (dusk) at hue 263 from these files alone (D2, D3). -->
+<link rel="stylesheet" href="../assets/ds/hyperreal/tokens.css">
+<link rel="stylesheet" href="../assets/ds/hyperreal/bundle.css">
+<link rel="stylesheet" href="../assets/ds/terminal/tokens.scoped.css">
+<link rel="stylesheet" href="../assets/ds/terminal/bundle.css">
+<link rel="stylesheet" href="../assets/css/home.css">
+<script>
+  // Terminal's own Prism state is never used here: the guest tokens come from Hyperreal's Prism state
+  // (assets/js/home-theme.js). A saved Terminal state would make Terminal's script paint the page root.
+  try { localStorage.removeItem("prism:terminal"); } catch (e) {}
+</script>
+<script defer src="../assets/ds/vendor/react.production.min.js"></script>
+<script defer src="../assets/ds/vendor/react-dom.production.min.js"></script>
+<script defer src="../assets/ds/hyperreal/bundle.js"></script>
+<script defer src="../assets/ds/terminal/bundle.js"></script>
+<script defer src="../assets/js/home-theme.js"></script>
+</head>
+
+<body class="hyp-env home">
+<a class="home-skip hyp-btn hyp-btn--primary hyp-m-control hyp-label" href="#content">Skip to the page</a>
+<div class="home-wrap">
+
+<nav class="hyp-nav hyp-m-panel home-nav" aria-label="Main">
+  <a class="hyp-nav-brand hyp-title-3" href="../index.html">FleetCommand</a>
+  <ul class="hyp-nav-list">
+    <li><a class="hyp-nav-link hyp-label is-selected" href="../index.html" aria-current="page">Product</a></li>
+    <li><a class="hyp-nav-link hyp-label" href="#features">Features</a></li>
+    <li><a class="hyp-nav-link hyp-label" href="#savings">Savings</a></li>
+    <li><a class="hyp-nav-link hyp-label" href="../docs/index.html">Docs</a></li>
+    <li><a class="hyp-nav-link hyp-label" href="https://github.com/princemanjee/FleetCommand">GitHub</a></li>
+  </ul>
+  <div class="hyp-nav-actions">
+    <a class="hyp-btn hyp-btn--primary hyp-btn--sm hyp-m-control hyp-label" href="#install">Install</a>
+  </div>
+</nav>
+
+<main id="content" class="home-main">
+
+<!-- Section 1, Hero (spec, Page sections): headline, one sentence, the main call to action with the one-line
+     installer (D9) and a live run in a Terminal window standing in a Hyperreal panel. Placeholder until the
+     home page Task (P24.SS2.SH1.T5) fills it with the approved words and the replayed run. -->
+<section id="product" class="home-hero" aria-labelledby="hero-title">
+  <div class="home-hero-text">
+    <h1 id="hero-title" class="hyp-display">A fleet of coding agents across your own machines, mapped to a Starfleet command hierarchy.</h1>
+    <div class="hyp-body-lg home-lead">
+<!-- A preview of the marketing layout (_layouts/home.html, P24.SS2.SH1.T1), kept off the site root so a docs
+     publish never puts placeholder sections on the live home page. The home page Task (P24.SS2.SH1.T5) moves
+     the layout to index.md with the approved words and removes this folder. This text is the hero's sentence.
+     Markdown pages here hold no Liquid. -->
+
+<p>This site describes FleetCommand <strong>0.10.3</strong>, for macOS, Windows and Linux. New here? Start with the <a href="../docs/manuals/quick-start/">Quick Start</a>, or open the <a href="../docs/">Docs Library</a>.</p>
+
+    </div>
+    <div class="home-cta">
+      <a class="hyp-btn hyp-btn--primary hyp-m-control hyp-label" href="#install">Install FleetCommand</a>
+      <a class="hyp-btn hyp-btn--secondary hyp-m-control hyp-label" href="#story-bug">Watch a run</a>
+      <code class="home-cmd hyp-mono">curl -fsSL https://cv.princerehman.com/FleetCommand/install.sh | sh</code>
+    </div>
+  </div>
+  <section class="hyp-panel hyp-m-panel home-screen-panel" aria-labelledby="hero-run-title">
+    <header class="hyp-titlebar hyp-m-titlebar">
+      <h2 id="hero-run-title" class="hyp-titlebar-title hyp-title-3">A real run</h2>
+      <div class="hyp-titlebar-actions"><span class="hyp-badge hyp-badge--success hyp-small">live</span></div>
+    </header>
+    <div class="hyp-panel-body">
+      <div class="ds-terminal home-screen" data-theme="dark">
+        <section class="t-panel">
+          <div class="t-titlebar"><strong>fleetctl · first mate</strong><span class="t-tb-meta">live</span></div>
+          <div class="t-panel__body">
+<pre class="home-log"><span class="t-bright">$ curl -fsSL https://cv.princerehman.com/FleetCommand/install.sh | sh</span>
+<span class="t-muted">The replayed run of a real fleetctl session plays here.</span></pre>
+          </div>
+        </section>
+      </div>
+    </div>
+  </section>
+</section>
+
+<!-- Section 2, Story one: one bug from report to merge, told by the replayed session and the FleetView video
+     (spec, Page sections; D4, D8). Placeholder until the home page Task fills it. -->
+<section id="story-bug" class="hyp-panel hyp-m-panel home-section" aria-labelledby="story-bug-title">
+  <header class="hyp-titlebar hyp-m-titlebar">
+    <h2 id="story-bug-title" class="hyp-titlebar-title hyp-title-3">One bug from report to merge</h2>
+  </header>
+  <div class="hyp-panel-body home-split">
+    <p class="hyp-body home-placeholder">Coming with the home page: each step of one real bug, from report to merged fix.</p>
+    <div class="ds-terminal home-screen" data-theme="dark">
+      <section class="t-panel">
+        <div class="t-titlebar"><strong>fleetctl · bug to merge</strong><span class="t-tb-meta">replay</span></div>
+        <div class="t-panel__body">
+<pre class="home-log"><span class="t-bright">$ fleetctl bug add</span>
+<span class="t-muted">The recorded session plays here.</span></pre>
+        </div>
+      </section>
+    </div>
+  </div>
+</section>
+
+<!-- Section 3, Story two: the five areas side by side, a card each (spec, Page sections). Placeholder until the
+     home page Task adds each card's words, small demo and manual link. -->
+<section id="areas" class="home-section" aria-labelledby="areas-title">
+  <h2 id="areas-title" class="hyp-sr">The five areas</h2>
+  <div class="home-areas">
+    <article class="hyp-card hyp-m-card">
+      <p class="hyp-card-eyebrow hyp-small">FleetCommand</p>
+      <h3 class="hyp-card-title hyp-title-3">Coding</h3>
+      <div class="hyp-card-body hyp-body"><p class="home-placeholder">Coming with the home page.</p></div>
+    </article>
+    <article class="hyp-card hyp-m-card">
+      <p class="hyp-card-eyebrow hyp-small">FleetCommand</p>
+      <h3 class="hyp-card-title hyp-title-3">DevOps</h3>
+      <div class="hyp-card-body hyp-body"><p class="home-placeholder">Coming with the home page.</p></div>
+    </article>
+    <article class="hyp-card hyp-m-card">
+      <p class="hyp-card-eyebrow hyp-small">FleetCommand</p>
+      <h3 class="hyp-card-title hyp-title-3">Bug tracking</h3>
+      <div class="hyp-card-body hyp-body"><p class="home-placeholder">Coming with the home page.</p></div>
+    </article>
+    <article class="hyp-card hyp-m-card">
+      <p class="hyp-card-eyebrow hyp-small">FleetCommand</p>
+      <h3 class="hyp-card-title hyp-title-3">Agents</h3>
+      <div class="hyp-card-body hyp-body"><p class="home-placeholder">Coming with the home page.</p></div>
+    </article>
+    <article class="hyp-card hyp-m-card">
+      <p class="hyp-card-eyebrow hyp-small">FleetCommand</p>
+      <h3 class="hyp-card-title hyp-title-3">Orchestration</h3>
+      <div class="hyp-card-body hyp-body"><p class="home-placeholder">Coming with the home page.</p></div>
+    </article>
+  </div>
+</section>
+
+<!-- Section 4, Features (D14): three tabs, by job, by the five areas and by team size, from _data/features.yml.
+     Placeholder until the home page Task fills it; without JavaScript all three views show one after another. -->
+<section id="features" class="hyp-panel hyp-m-panel home-section" aria-labelledby="features-title">
+  <header class="hyp-titlebar hyp-m-titlebar">
+    <h2 id="features-title" class="hyp-titlebar-title hyp-title-3">Features</h2>
+  </header>
+  <div class="hyp-panel-body">
+    <p class="hyp-body home-placeholder">Coming with the home page: every feature by job, by area and by team size.</p>
+  </div>
+</section>
+
+<!-- Section 5, Savings and productivity (D15): estimates from recorded data, each with its basis, and the
+     visitor calculator. Placeholder until the home page Task fills it from _data/savings.yml. -->
+<section id="savings" class="hyp-panel hyp-m-panel home-section" aria-labelledby="savings-title">
+  <header class="hyp-titlebar hyp-m-titlebar">
+    <h2 id="savings-title" class="hyp-titlebar-title hyp-title-3">Savings and productivity</h2>
+  </header>
+  <div class="hyp-panel-body">
+    <p class="hyp-body home-placeholder">Coming with the home page: estimates from recorded data, each with its basis, and a calculator.</p>
+  </div>
+</section>
+
+<!-- Section 6, Story three: your machines, your models, your costs, told by the interactive sample fleet (D8).
+     Placeholder until the home page Task fills it. -->
+<section id="your-fleet" class="hyp-panel hyp-m-panel home-section" aria-labelledby="your-fleet-title">
+  <header class="hyp-titlebar hyp-m-titlebar">
+    <h2 id="your-fleet-title" class="hyp-titlebar-title hyp-title-3">Your machines, your models, your costs</h2>
+  </header>
+  <div class="hyp-panel-body">
+    <p class="hyp-body home-placeholder">Coming with the home page: a sample fleet to click through.</p>
+  </div>
+</section>
+
+<!-- Section 7, Story four: the chain of command (How it works), plain words first with the Starfleet names as
+     flavour (D5), and what still comes to a person. Placeholder until the home page Task fills it. -->
+<section id="how-it-works" class="hyp-panel hyp-m-panel home-section" aria-labelledby="how-title">
+  <header class="hyp-titlebar hyp-m-titlebar">
+    <h2 id="how-title" class="hyp-titlebar-title hyp-title-3">How it works</h2>
+  </header>
+  <div class="hyp-panel-body">
+    <p class="hyp-body home-placeholder">Coming with the home page: who does what, and what still comes to a person.</p>
+  </div>
+</section>
+
+<!-- Section 8, Numbers (D13): counts only, no money, from _data/fleet_numbers.yml at the last publish.
+     Placeholder until the home page Task fills it. -->
+<section id="numbers" class="hyp-panel hyp-m-panel home-section" aria-labelledby="numbers-title">
+  <header class="hyp-titlebar hyp-m-titlebar">
+    <h2 id="numbers-title" class="hyp-titlebar-title hyp-title-3">In numbers</h2>
+  </header>
+  <div class="hyp-panel-body">
+    <p class="hyp-body home-placeholder">Coming with the home page: counts from a working fleet.</p>
+  </div>
+</section>
+
+<!-- Section 9, Works with: the agent programs and the machines. Placeholder until the home page Task fills it. -->
+<section id="works-with" class="hyp-panel hyp-m-panel home-section" aria-labelledby="works-with-title">
+  <header class="hyp-titlebar hyp-m-titlebar">
+    <h2 id="works-with-title" class="hyp-titlebar-title hyp-title-3">Works with</h2>
+  </header>
+  <div class="hyp-panel-body">
+    <p class="hyp-body home-placeholder">Coming with the home page: the agent programs and machines FleetCommand drives.</p>
+  </div>
+</section>
+
+<!-- Section 10, Install (D9): the three installers already served from the site, and the Quick Start.
+     Placeholder until the home page Task fills it; the menu's call to action lands here. -->
+<section id="install" class="hyp-panel hyp-m-panel home-section" aria-labelledby="install-title">
+  <header class="hyp-titlebar hyp-m-titlebar">
+    <h2 id="install-title" class="hyp-titlebar-title hyp-title-3">Install</h2>
+  </header>
+  <div class="hyp-panel-body">
+    <p class="hyp-body home-placeholder">Coming with the home page: the one-line installers for macOS, Linux and Windows.</p>
+  </div>
+</section>
+
+<!-- Section 11, Questions: five or six short answers. Placeholder until the home page Task fills it. -->
+<section id="questions" class="hyp-panel hyp-m-panel home-section" aria-labelledby="questions-title">
+  <header class="hyp-titlebar hyp-m-titlebar">
+    <h2 id="questions-title" class="hyp-titlebar-title hyp-title-3">Questions</h2>
+  </header>
+  <div class="hyp-panel-body">
+    <p class="hyp-body home-placeholder">Coming with the home page: short answers to the usual questions.</p>
+  </div>
+</section>
+
+
+</main>
+<footer class="home-footer hyp-panel hyp-m-panel">
+  <div class="hyp-panel-body home-footer-body">
+    <p class="hyp-label">FleetCommand 0.10.3</p>
+    <ul class="home-footer-links hyp-body">
+      <li><a href="../about.html">About</a></li>
+      <li><a href="../creator.html">Creator</a></li>
+      <li><a href="../docs/index.html">Docs</a></li>
+      <li><a href="https://github.com/princemanjee/FleetCommand">GitHub</a></li>
+    </ul>
+    <p class="hyp-small home-footer-note">macOS, Windows and Linux. MIT licence.</p>
+  </div>
+</footer>
+
+</div>
+<!-- The one Prism control panel on this page (D12). assets/js/home-theme.js mounts Hyperreal 3D's PrismPanel here;
+     its state colours the page and, through Terminal's engine, every Terminal window (.ds-terminal). -->
+<div id="prism-root" class="home-prism" data-prism-panel></div>
+
+</body>
+</html>
