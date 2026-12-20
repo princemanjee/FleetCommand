@@ -1,7 +1,9 @@
-<!-- One of the five jobs as a card's words (task P24.SS2.SH1.T9), for a look include (_includes/look-*.html):
-     {% include home-card-job.html item=area id="area-coding" icon="coding" %}. The item is an area of
-     _data/features.yml. Its small demo is lines of the real run the hero replays (assets/demo/run.json), copied
-     exactly; test/home-page.test.ts checks every line against the recording. -->
+{%- comment -%}
+  One of the five jobs as a card's words (task P24.SS2.SH1.T9), for a look include (_includes/look-*.html), which
+  calls it with item= (an area of _data/features.yml), id= (the heading's id) and icon=. Its small demo is lines of
+  the real run the hero replays (assets/demo/run.json), copied exactly; test/home-page.test.ts checks every line
+  against the recording.
+{%- endcomment -%}
 {%- assign home_area_more = "coding|/docs/manuals/technical/#9-berths|Berths;devops|/docs/manuals/technical/#sectors|Sectors;bugs|/docs/manuals/faq/#how-do-i-report-a-bug|Reporting a bug;agents|/docs/manuals/how-to/#3-dispatch-a-worker-with-each-ship-class|Agent programs;orchestration|/docs/manuals/instructions/#2-chain-of-command|How the supervisor works" | split: ";" -%}
 {%- assign home_area_benefit = "coding|Main stays working while agents build.;devops|Every machine you own works as one fleet.;bugs|A filed bug is already a fix in progress.;agents|The right agent for each job, all in one place.;orchestration|You decide. The supervisor does the chasing." | split: ";" -%}
 {%- assign job = include.item -%}
