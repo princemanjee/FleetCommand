@@ -77,6 +77,8 @@ export interface LiveStoreCommandOptions {
   hash?: (password: string) => Promise<string>;
   /** Milliseconds to wait between sign-in tries while the store reloads its users (default 250). */
   retryMs?: number;
+  /** `rebuild`: the spacedocks whose records are read (default: this machine's list). */
+  spacedocks?: () => { name: string; path: string }[];
 }
 
 export const CONTAINER_NAME = "fleet-live-store";
@@ -84,7 +86,56 @@ export const MONITOR_URL = "http://127.0.0.1:8222";
 /** The sector the Mac answers to from the other machines, unless `--hub` says otherwise. */
 export const DEFAULT_HUB = "macos";
 const USAGE =
-  "Usage: fleetctl livestore <up|down|status [--json]|join [--hub <sector>] [--name <machine>]>";
+  "Usage: fleetctl livestore <up|down|status [--json]|join [--hub <sector>] [--name <machine>]|rebuild [--machine <name>] [--dry-run]>";
+
+/** `fleetctl livestore rebuild [--machine <name>] [--dry-run]`: this machine's keys from its records, or another's through --fleet. */
+async function runRebuild(
+  args: string[],
+  o: LiveStoreCommandOptions,
+): Promise<number> {
+  const at = args.indexOf("--machine");
+  const named = at < 0 ? undefined : args[at + 1];
+  const rest = at < 0 ? args : args.filter((_a, i) => i !== at && i !== at + 1);
+  if (
+    rest.some((a) => a !== "--dry-run") ||
+    (at >= 0 && (named === undefined || named.startsWith("--")))
+  ) {
+    o.err(USAGE);
+    return 2;
+  }
+  const dryRun = rest.includes("--dry-run");
+  const so = o.secrets ?? {};
+  const fleetHome = getFleetHome(so);
+  const own = readJoin(fleetHome)?.machine;
+  if (named !== undefined && nameToken(named) !== own) {
+    // Another machine's keys are written by that machine's own feed user: run it there.
+    const r = await (o.remote ?? defaultRemote)(named, [
+      "livestore",
+      "rebuild",
+      ...(dryRun ? ["--dry-run"] : []),
+    ]);
+    for (const l of r.out) o.out(l);
+    for (const l of r.err) o.err(l);
+    return r.code;
+  }
+  const { rebuild, rebuildLines } = await import("./livestore-rebuild.ts");
+  try {
+    const res = await rebuild({
+      fleetHome,
+      dryRun,
+      secrets: so,
+      ...(o.connect !== undefined ? { connect: o.connect } : {}),
+      ...(o.spacedocks !== undefined ? { spacedocks: o.spacedocks } : {}),
+    });
+    for (const l of rebuildLines(res)) o.out(l);
+    return 0;
+  } catch (e) {
+    o.err(
+      `fleetctl livestore rebuild: ${e instanceof Error ? e.message : String(e)}`,
+    );
+    return 1;
+  }
+}
 
 function defaultDir(): string {
   return join(
@@ -472,6 +523,7 @@ export async function runLiveStoreCommand(
 ): Promise<number> {
   const sub = args[0];
   if (sub === "join") return runJoin(args.slice(1), o);
+  if (sub === "rebuild") return runRebuild(args.slice(1), o);
   if (sub === "grant") {
     // Plumbing for `join`, run on the Mac through --fleet. Prints one JSON line.
     if (refuseOffMac(o, sub)) return 1;
