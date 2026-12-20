@@ -6,6 +6,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
+  appendFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -76,6 +77,11 @@ async function setup() {
   git(repo, "add", ".");
   git(repo, "commit", "-q", "-m", "init");
   commission(repo);
+  // These tests are about the question; the charter switch turns the automatic publish off (task P10.SS1.SH1.T153).
+  appendFileSync(
+    join(repo, ".fleet", "ops.toml"),
+    "\n[docs]\nauto_publish = false\n",
+  );
   put(
     repo,
     ".fleet/ledger/plan.json",

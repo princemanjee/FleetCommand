@@ -62,8 +62,8 @@ import {
   type DocsPublisher,
   openDocsQuestion,
   publishTip,
-  syncDocsDecision,
 } from "./docs-publish.ts";
+import { runAutoPublishJob, syncDocs } from "./docs-auto-publish.ts";
 import { runPublishJob } from "./docs-publish-run.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import {
@@ -934,6 +934,7 @@ export const HOLD_USAGE = [
   "       fleetctl hold suggest <id|task> [--json]  (2 to 4 options from a cheap model for a decision with none, else the fixed fallback; a model answer is kept)",
   "       fleetctl hold list [--json]",
   "       fleetctl hold publish-docs <id> [--commit <sha>]  (the docs update decision: publish where Docker answers and keep the outcome on it)",
+  "       fleetctl hold publish-docs --auto [--commit <sha>]  (the publish a manuals change starts by itself, no decision)",
   "       fleetctl hold sync  (bring the decisions on file in .fleet-decisions/ and the plan together; bearings does it too)",
   "       fleetctl hold commit [--no-push]  (commit the changed decision files on the checkout's branch, then push when only decisions wait to go; hold and answer start it)",
   "       every command also takes --root <path> (default: the current folder's repository)",
@@ -1126,11 +1127,31 @@ async function publishDocsCommand(
 ): Promise<number> {
   const name = "fleetctl hold publish-docs";
   try {
-    const f = parseFlags(args, ["root", "commit"], []);
+    // The publish a merge starts by itself, with no decision (task P10.SS1.SH1.T153).
+    const auto = args.includes("--auto");
+    const f = parseFlags(
+      args.filter((a) => a !== "--auto"),
+      ["root", "commit"],
+      [],
+    );
+    const po = pathOpts(o);
+    if (auto) {
+      if (f.positional.length !== 0)
+        throw new PlanError("publish-docs --auto takes no decision id");
+      const root = findRepoRoot(one(f, "root") ?? o.cwd ?? ".", po);
+      const commit = one(f, "commit") ?? publishTip(root);
+      if (commit === undefined)
+        throw new PlanError("the default branch could not be read");
+      const r = await runAutoPublishJob(root, commit, {
+        ...po,
+        note: (l) => o.out(`[publish] ${l}`),
+      });
+      (r.ok ? o.out : o.err)(r.line);
+      return r.ok ? 0 : 1;
+    }
     if (f.positional.length !== 1)
       throw new PlanError("publish-docs needs one argument");
     const id = f.positional[0] as string;
-    const po = pathOpts(o);
     const root = findRepoRoot(one(f, "root") ?? o.cwd ?? ".", po);
     const plan = readPlan(root, po);
     const item = plan === undefined ? undefined : findItem(plan, id);
@@ -1563,7 +1584,7 @@ export async function runBearingsCommand(
         });
         // Merged changes to the manuals keep one docs update decision open; nothing is published
         // until the owner chooses to (P2.SS1.SH1.T20).
-        await syncDocsDecision(d.path, po).catch((e: unknown) => {
+        await syncDocs(d.path, po).catch((e: unknown) => {
           o.err(
             `${d.name}: docs update decision not kept: ${(e as Error).message}`,
           );
