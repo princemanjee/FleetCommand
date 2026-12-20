@@ -204,7 +204,17 @@ try {
     // The Editor's shell there is vm-<machine>; a live one of that name would be reused, so the proof stops here
     // rather than type into a shell it did not start.
     const had = hcRun(["get", `${remoteName}/${slug(remoteName)}`, "--json"]);
-    remoteShellFree = had.status !== 0;
+    const live = (() => {
+      try {
+        return JSON.parse(had.stdout).state === "live";
+      } catch {
+        return false;
+      }
+    })();
+    // A finished one of that name (an earlier run's) is removed; a live one is not touched.
+    if (had.status === 0 && !live)
+      hcRun(["rm", `${remoteName}/${slug(remoteName)}`]);
+    remoteShellFree = !live;
     if (remoteAdded && !remoteShellFree)
       throw new Error(
         `${remoteName} already has a terminal named ${slug(remoteName)}; not typing into it`,
@@ -302,15 +312,19 @@ try {
     await sleep(1000);
   }
 } finally {
-  for (const a of started) hcRun(["kill", a]);
+  // What this proof started is killed and removed (a killed terminal stays listed as finished until removed).
+  const gone = (a: string) => {
+    hcRun(["kill", a]);
+    hcRun(["rm", a]);
+  };
+  for (const a of started) gone(a);
   if (remoteAdded) {
-    // Only what this proof started there goes: the Editor's shell (its name was checked free before) and the shells.
-    if (remoteShellFree) hcRun(["kill", `${remoteName}/${slug(remoteName)}`]);
-    // A private session there ends with the proof; the machine's own core (--remote-session default) is never
-    // stopped.
+    // There, only the Editor's shell (its name was checked free before) and the proof's shells go.
+    if (remoteShellFree) gone(`${remoteName}/${slug(remoteName)}`);
+    // A private session there (a Unix machine) is stopped by its name; the machine's own core is never stopped.
     if (privateRemote)
       console.log(
-        `remote server stop: ${hcRun(["exec", "--on", remoteName, "--", "hc", "server", "stop"]).stdout.trim()}`,
+        `remote session stop: ${hcRun(["exec", "--on", remoteName, "--", "sh", "-c", `HC_SESSION=${remoteSession} hc server stop`]).stdout.trim()}`,
       );
     hcRun(["machine", "rm", remoteName]);
   }
