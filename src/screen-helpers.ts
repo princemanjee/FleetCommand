@@ -337,6 +337,35 @@ export function writeTree(
 export const LIVE_LAST = join("live", "last.json");
 const LIVE_TMP = /^live-last\.[A-Za-z0-9_-]+\.tmp$/;
 
+/** Errors Windows gives for a rename over a file another process has open at that moment. */
+const BUSY = new Set(["EPERM", "EBUSY", "EACCES"]);
+export const RENAME_TRIES_MS = 2000;
+
+/**
+ * Rename `from` over `to`. On Windows a reader holding `to` open makes the rename fail (EPERM, EBUSY or EACCES) for as
+ * long as it reads; this tries again every few milliseconds for up to two seconds, then gives up with the error.
+ */
+export function renameOver(
+  from: string,
+  to: string,
+  rename: (a: string, b: string) => void = renameSync,
+  limitMs = RENAME_TRIES_MS,
+): void {
+  const until = Date.now() + limitMs;
+  let wait = 1;
+  for (;;) {
+    try {
+      rename(from, to);
+      return;
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code ?? "";
+      if (!BUSY.has(code) || Date.now() >= until) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait);
+      wait = Math.min(wait * 2, 50);
+    }
+  }
+}
+
 /**
  * `screen live-save <tmp>`: FleetView wrote its live values to `<fleet home>/live-last.<id>.tmp`; move that file over
  * `<fleet home>/live/last.json` in one rename, so a reader sees the old file or the new one, never half of either.
@@ -355,7 +384,7 @@ export function liveSave(
     );
   mkdirSync(join(home, "live"), { recursive: true });
   try {
-    renameSync(from, join(home, LIVE_LAST));
+    renameOver(from, join(home, LIVE_LAST));
   } catch (e) {
     rmSync(from, { force: true });
     throw e;

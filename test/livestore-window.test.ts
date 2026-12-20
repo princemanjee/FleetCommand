@@ -22,7 +22,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 // @ts-expect-error plain JS module of the FleetView mod
 import * as live from "../mods/fleet-view/livestore.js";
-import { liveSave } from "../src/screen-helpers.ts";
+import { liveSave, renameOver } from "../src/screen-helpers.ts";
 
 const {
   BACKOFF_MAX_MS,
@@ -262,9 +262,12 @@ describe("live/last.json", () => {
       process.execPath,
       [
         "-e",
-        `const fs=require("fs");let reads=0,bad=0,last=-1;const t0=Date.now();
-         while(last<999&&Date.now()-t0<50000){try{const j=JSON.parse(fs.readFileSync(${JSON.stringify(path)},"utf8"));reads++;if(j.n<last)bad++;last=j.n}catch(e){bad++}}
-         process.stdout.write(JSON.stringify({reads,bad,last}))`,
+        // A read that fails to open or read (Windows: the file is being renamed over that moment) is tried again and
+        // counted apart; only text that was read but does not parse, or goes backwards, is a half-written file.
+        `const fs=require("fs");let reads=0,bad=0,retried=0,last=-1;const t0=Date.now();
+         while(last<999&&Date.now()-t0<50000){let t;try{t=fs.readFileSync(${JSON.stringify(path)},"utf8")}catch(e){retried++;continue}
+         try{const j=JSON.parse(t);reads++;if(j.n<last)bad++;last=j.n}catch(e){bad++}}
+         process.stdout.write(JSON.stringify({reads,bad,retried,last}))`,
       ],
       { stdio: ["ignore", "pipe", "inherit"] },
     );
@@ -296,6 +299,29 @@ describe("live/last.json", () => {
     expect(readdirSync(join(home, "live"))).toEqual(["last.json"]);
     expect(readdirSync(home).filter((f) => f.endsWith(".tmp"))).toEqual([]); // no new file left
   }, 60_000);
+
+  test("a rename refused because a reader holds the file (Windows) is tried again, briefly", () => {
+    let calls = 0;
+    const busy = (code: string, times: number) => () => {
+      if (++calls <= times) throw Object.assign(new Error(code), { code });
+    };
+    renameOver("a", "b", busy("EPERM", 3));
+    expect(calls).toBe(4);
+    calls = 0;
+    renameOver("a", "b", busy("EBUSY", 1));
+    expect(calls).toBe(2);
+    // another error is not tried again
+    calls = 0;
+    expect(() => renameOver("a", "b", busy("ENOENT", 5))).toThrow("ENOENT");
+    expect(calls).toBe(1);
+    // and a file held for good gives up after the limit
+    calls = 0;
+    const t0 = Date.now();
+    expect(() => renameOver("a", "b", busy("EACCES", 1e9), 100)).toThrow(
+      "EACCES",
+    );
+    expect(Date.now() - t0).toBeLessThan(1000);
+  });
 
   test("fleetctl screen live-save takes only the window's own new file in the fleet home", () => {
     const home = tmp("ls-save-");
