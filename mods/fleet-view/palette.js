@@ -77,6 +77,7 @@ export const VIEWS = [
   { cmd: "assimilations", title: "Assimilations", icon: "box", words: "borg rea reverse engineer species scan findings grilling spec tickets build cube", go: goView(() => setShared("mp.view", { kind: "assimilations" })) },
   { cmd: "assim-fixture-on", title: "Assimilations: sample data on", icon: "box", words: "borg sample fixture demo", go: goView(() => { setShared("mp.assimFixture", true); setShared("mp.view", { kind: "assimilations", at: Date.now() }); }) },
   { cmd: "assim-fixture-off", title: "Assimilations: sample data off", icon: "box", words: "borg sample fixture demo real", go: goView(() => { setShared("mp.assimFixture", false); setShared("mp.view", { kind: "assimilations", at: Date.now() }); }) },
+  { cmd: "templates", title: "Agents: Templates", icon: "layers", words: "agent templates settings model effort skills tools builder recipe", go: goView(() => import("./templatesview.js").then((m) => m.openTemplates())) },
   { cmd: "bugs", title: "Bugs", icon: "alert", words: "bug report defect broken fix issue problem", go: goView(() => setShared("mp.view", { kind: "bugs" })) },
   { cmd: "report-bug", title: "Report a bug", icon: "plus", words: "bug new defect broken fix issue problem", go: () => openForm("bug-report", {}) },
   { cmd: "map", title: "Agent map", icon: "map", words: "ghosts village agents where", go: goView(() => setShared("mp.view", { kind: "map" })) },
@@ -170,6 +171,16 @@ export function runCommand(c) {
     selectProject(slug, "tasks");
     import("./taskpanel.js").then((tpm) => { tpm.openTaskPanel(slug, ch[2].trim(), "changes"); return import("./review.js"); })
       .then((m) => m.devChanges(slug, ch[2].trim(), ch[3], ch[4] ?? "")).catch(() => {});
+    showCenter("mp-view");
+    return;
+  }
+  // "templates:<spacedock>|<op>|<arg>" shows Agents > Templates for that project and drives it (pick <slug>, set <field>=<value>, save),
+  // so a check can show the real window (task P27.SS3.SH1.T3).
+  const tp = /^templates[:=]([^|]*)\|?([a-z]*)(?:\|(.*))?$/.exec(String(c));
+  if (tp) {
+    const slug = tp[1].trim() ? cachedSpacedock(tp[1].trim())?.slug ?? tp[1].trim() : null;
+    if (slug) selectProject(slug, "overview");
+    import("./templatesview.js").then((m) => { m.openTemplates(slug); return m.devTemplates(slug, tp[2], tp[3] ?? ""); }).catch(() => {});
     showCenter("mp-view");
     return;
   }
