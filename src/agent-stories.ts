@@ -76,9 +76,9 @@ export interface Story {
   action: string;
   object: string;
   benefit: string;
-  given: string[];
-  when: string[];
-  then: string[];
+  givens: string[];
+  whens: string[];
+  thens: string[];
   outcome: string;
 }
 
@@ -117,9 +117,9 @@ export function formatStories(stories: readonly Story[]): string {
           lines.push(`${i === 0 ? word : "And"} ${x}`);
         });
       };
-      crit("Given", s.given);
-      crit("When", s.when);
-      crit("Then", s.then);
+      crit("Given", s.givens);
+      crit("When", s.whens);
+      crit("Then", s.thens);
       lines.push(`Outcome: ${s.outcome}`);
       return lines.join("\n");
     })
@@ -139,7 +139,7 @@ export function parseStories(text: string): {
 } {
   const stories: Story[] = [];
   let cur: Story | undefined;
-  let section: "given" | "when" | "then" | undefined;
+  let section: "givens" | "whens" | "thens" | undefined;
   for (const raw of text.replace(/\r\n/g, "\n").split("\n")) {
     const line = raw.trim().replace(/^[-*]\s+/, "");
     if (line === "") continue;
@@ -159,9 +159,9 @@ export function parseStories(text: string): {
         action,
         object,
         benefit,
-        given: [],
-        when: [],
-        then: [],
+        givens: [],
+        whens: [],
+        thens: [],
         outcome: "",
       };
       stories.push(cur);
@@ -182,7 +182,7 @@ export function parseStories(text: string): {
     } else if (word === "and" || word === "but") {
       if (section !== undefined && rest !== "") cur[section].push(rest);
     } else {
-      section = word as "given" | "when" | "then";
+      section = `${word}s` as "givens" | "whens" | "thens";
       if (rest !== "") cur[section].push(rest);
     }
   }
@@ -196,7 +196,7 @@ export function parseStories(text: string): {
   for (const s of stories) {
     if (s.role === "") problems.push({ story: s.n, message: "no role" });
     if (s.action === "") problems.push({ story: s.n, message: "no action" });
-    if (s.then.length === 0)
+    if (s.thens.length === 0)
       problems.push({
         story: s.n,
         message: "no Then line (the acceptance criteria say what must be true)",
@@ -310,9 +310,9 @@ function storyText(s: Story): string {
     s.action,
     s.object,
     s.benefit,
-    ...s.given,
-    ...s.when,
-    ...s.then,
+    ...s.givens,
+    ...s.whens,
+    ...s.thens,
     s.outcome,
   ].join(" ");
 }
@@ -460,9 +460,9 @@ export function analyseStories(
   const outcomes = stories.map((s) => `S${s.n}: ${s.outcome}`);
   const brief = stories.flatMap((s) => [
     `S${s.n}: ${composeStory(s)}`,
-    ...s.given.map((x) => `  Given ${x}`),
-    ...s.when.map((x) => `  When ${x}`),
-    ...s.then.map((x) => `  Then ${x}`),
+    ...s.givens.map((x) => `  Given ${x}`),
+    ...s.whens.map((x) => `  When ${x}`),
+    ...s.thens.map((x) => `  Then ${x}`),
     `  Expected outcome: ${s.outcome}`,
   ]);
   return {
