@@ -348,14 +348,14 @@ function handOver(fleetHome: string, want: Desired): void {
   writeJson(hf, { ...readJson<Hashes>(hf, {}), ...want.plans });
 }
 
-/** The two lines the command prints. */
+/** The lines the command prints: what was read, what changed (the second line), what is held. */
 export function rebuildLines(r: RebuildResult): string[] {
   const n = (x: number) => x.toLocaleString("en-US");
   const held = REBUILT_BUCKETS.map((b) => `${b} ${n(r.held[b] ?? 0)}`).join(
     ", ",
   );
   return [
-    `live store: rebuilt ${r.machine} from ${n(r.spacedocks)} spacedock${r.spacedocks === 1 ? "" : "s"} (${n(r.records)} records, ${n(r.plans)} plan${r.plans === 1 ? "" : "s"})`,
+    `live store: ${r.dryRun ? "compared" : "rebuilt"} ${r.machine} from ${n(r.spacedocks)} spacedock${r.spacedocks === 1 ? "" : "s"} (${n(r.records)} records, ${n(r.plans)} plan${r.plans === 1 ? "" : "s"})`,
     `${r.dryRun ? "dry run: " : ""}${n(r.changed)} keys ${r.dryRun ? "would change" : "changed"} (${n(r.put)} put, ${n(r.deleted)} deleted, ${n(r.logAdded)} log lines added)`,
     `keys held: ${held}, log ${n(r.held.log ?? 0)}${r.logUnbacked > 0 ? ` (${n(r.logUnbacked)} log lines no record backs, left for the stream to drop)` : ""}`,
   ];

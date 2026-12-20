@@ -522,6 +522,7 @@ test("fleetctl livestore rebuild --dry-run says would change", async () => {
   const store = fakeStore();
   const a = cliRun(r, store);
   expect(await runLiveStoreCommand(["rebuild", "--dry-run"], a.o)).toBe(0);
+  expect(a.out[0]).toMatch(/^live store: compared pc from 1 spacedock/);
   expect(a.out[1]).toMatch(/^dry run: \d+ keys would change/);
   expect(store.writes).toHaveLength(0);
 });
