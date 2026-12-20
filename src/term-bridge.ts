@@ -9,6 +9,8 @@
 // HELLO data is JSON `{ offset, folder, shell }`: `offset` is the absolute byte offset of the
 // first byte the viewer will receive (the replay starts there), `folder` is where the terminal
 // works, and `shell` is its argument list. EXIT data is JSON `{ code, signal, reason }`.
+// A screen that does not extend the last one (a redraw, a clear) is sent whole after RIS (ESC c,
+// `RESET`), so a viewer drops what it had (task P22.SS2.SH1.T3).
 // Up to 1 MiB of output is kept and replayed: a viewer reconnecting with `?offset=<n>` gets the
 // bytes it missed from that offset (or from the oldest kept byte when it fell behind the window).
 //
@@ -27,6 +29,8 @@ export const MAX_REPLAY_BYTES = 1024 * 1024;
 /** Incoming frames larger than this are refused before buffering. */
 export const MAX_FRAME_BYTES = 8 * 1024 * 1024;
 const OUTPUT_CHUNK_BYTES = 64 * 1024;
+/** RIS (ESC c): sent before a whole screen that replaces the one before it. */
+export const RESET = "\x1bc";
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
 
 /** Frame kinds on the wire; see the module header. */
@@ -341,9 +345,11 @@ export async function startTermBridge(
       const read = await options.ops.read(options.terminal);
       const text = typeof read?.text === "string" ? read.text : "";
       if (text !== previous) {
+        // A screen that is not the last one plus more (a redraw, a clear) goes out whole after
+        // RIS (ESC c, reset to initial state), so a viewer drops what it had and shows only this.
         const delta = text.startsWith(previous)
           ? text.slice(previous.length)
-          : text;
+          : `${RESET}${text}`;
         previous = text;
         if (delta !== "") {
           const bytes = Buffer.from(delta, "utf8");
