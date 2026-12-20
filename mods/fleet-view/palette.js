@@ -220,7 +220,15 @@ export function runCommand(c) {
     showCenter("mp-view");
     return;
   }
-  // "peek:<address>" opens the look-only terminal peek for that address, as clicking a remote agent does (task P10.SS1.SH1.T72).
+  // "peek-type:<keys>" types into the open peek through its own key handler, as keys pressed in it do: text as it
+  // is, {enter}, {ctrl-c}, {esc}, {backspace}, {tab}, {paste:<text>} (task P10.SS1.SH1.T213, for the proof window).
+  const pt = /^peek-type[:=]([\s\S]*)$/.exec(String(c));
+  if (pt) {
+    import("./termpeek.js").then((m) => { if (!m.devType(pt[1])) toast("No terminal peek is open", "Open one first (peek:<address>).", "warning"); });
+    return;
+  }
+  // "peek:<address>" opens the terminal peek for that address, as clicking a remote agent does (task P10.SS1.SH1.T72);
+  // it types since task P10.SS1.SH1.T213.
   const pk = /^peek[:=](.+)$/.exec(String(c));
   if (pk) {
     const addr = pk[1].trim();

@@ -1,10 +1,18 @@
-// Task P10.SS1.SH1.T213 proof: a machine page's Terminal (Machines > <machine> > Editor > Terminal) takes typing.
-// The real Herdr window with this checkout's FleetView, on a Herdr home, a herdr-core and a fleet home of its own,
-// hidden (dev/proof-window.ts). It opens the machine's terminal the way the Terminal button does (palette
-// "machine-term:<machine>"), then types into whatever has the keyboard (terminal.send_key with no terminal named,
-// the same connection as a person's typing): `echo hi` and Enter, then `sleep 30`, Enter and Ctrl+C. It reads the
-// shell's screen with hc after each and saves a frame.
-//   bun dev/t213-machine-terminal-window.ts <out folder> [--machine <name>] [--wait <s>] [--show-window]
+// Task P10.SS1.SH1.T213 proof: a machine's terminal in FleetView takes typing, here and on another machine.
+// The real Herdr window with this checkout's FleetView and fleetctl, on a Herdr home, a herdr-core and a fleet home
+// of its own, hidden (dev/proof-window.ts). Two places show a machine's terminal:
+//   A. Machines > <machine> > Editor > Terminal (palette "machine-term:<machine>", as the Terminal button does):
+//      a Herdr terminal in the page. Typed into with terminal.send_key and no terminal named: whatever has the
+//      keyboard gets the key, over the same connection as a person's typing.
+//   B. The terminal view FleetView opens for a terminal this window has no pane for (another machine's, a headless
+//      agent's: overlay role "termpeek", palette "peek:<address>"). Typed into with "peek-type:<keys>", which goes
+//      through the view's own key handler, as keys pressed in it do.
+// Each step types `echo hi-t213` and Enter, then `sleep 30`, Enter and Ctrl+C, then pastes a line, reads the
+// terminal's screen with hc after each and saves a frame. With --remote <ssh target> the other machine is added to
+// the private core under its own hc session (--remote-session, default t213p), so its real core is never used; A
+// and B run there too, and everything started there is removed at the end.
+//   bun dev/t213-machine-terminal-window.ts <out folder> [--machine <name>] [--remote <user@host>]
+//     [--remote-name <name>] [--remote-session <s>] [--layout fleet-view-lcars] [--wait <s>] [--show-window]
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
@@ -50,13 +58,8 @@ const run = (a: string[]) =>
     timeout: 30_000,
     windowsHide: true,
   });
-const hcRun = (a: string[]) =>
-  spawnSync(hc, a, {
-    env,
-    encoding: "utf8",
-    timeout: 30_000,
-    windowsHide: true,
-  });
+const hcRun = (a: string[], timeout = 30_000) =>
+  spawnSync(hc, a, { env, encoding: "utf8", timeout, windowsHide: true });
 const shot = async (name: string) => {
   run(["shot", join(out, `.${name}-warm.png`)]);
   await sleep(400);
@@ -71,10 +74,11 @@ const key = (k: string) => {
   if (r.status !== 0) console.log(`send_key ${k}: ${r.stdout}${r.stderr}`);
   return r.status === 0;
 };
-const type = (s: string) => {
+const sendKeys = (s: string) => {
   for (const ch of s) if (!key(ch === " " ? "space" : ch)) return false;
   return true;
 };
+const peekType = (s: string) => run(["do", `fleet-view.peek-type:${s}`]);
 // This machine's key in the private fleet, as the Machines page names it (`fleetctl sector here`).
 const hereName = (): string => {
   const r = spawnSync(
@@ -94,14 +98,64 @@ const hereName = (): string => {
   }
 };
 const machine = flag("machine") ?? hereName();
-console.log(`machine: ${machine}`);
-const shellName =
-  `vm-${machine.toLowerCase().replace(/[^a-z0-9_-]/g, "-")}`.slice(0, 32);
-const screen = () => hcRun(["read", shellName, "--lines", "12"]).stdout;
+const remote = flag("remote");
+const remoteName = flag("remote-name") ?? "t213-remote";
+const remoteSession = flag("remote-session") ?? "t213p";
+const slug = (m: string) =>
+  `vm-${m.toLowerCase().replace(/[^a-z0-9_-]/g, "-")}`.slice(0, 32);
+const read = (addr: string) => hcRun(["read", addr, "--lines", "14"]).stdout;
+const lineIs = (text: string, s: string) =>
+  new RegExp(`^${s}\\s*$`, "m").test(text);
+const results: Array<[string, boolean]> = [];
+const check = (name: string, ok: boolean) => {
+  results.push([name, ok]);
+  console.log(`${ok ? "ok  " : "FAIL"} ${name}`);
+};
+
+// The three checks every terminal gets: echo, Ctrl+C on a sleep, a pasted line (B only: send_key has no paste).
+async function typeChecks(
+  tag: string,
+  where: string,
+  addr: string,
+  typeText: (s: string) => void,
+  enter: () => void,
+  ctrlC: () => void,
+  paste: ((s: string) => void) | null,
+) {
+  typeText("echo hi-t213");
+  await sleep(800);
+  await shot(`${tag}-2-typed-before-enter`);
+  enter();
+  await sleep(3000);
+  await shot(`${tag}-3-echo-hi`);
+  const s1 = read(addr);
+  console.log(`${where} screen after echo:\n${s1}`);
+  check(`${where}: echo hi reached the shell`, lineIs(s1, "hi-t213"));
+  typeText("sleep 30");
+  enter();
+  await sleep(2000);
+  ctrlC();
+  await sleep(1500);
+  typeText("echo after-ctrl-c");
+  enter();
+  await sleep(3000);
+  await shot(`${tag}-4-ctrl-c`);
+  const s2 = read(addr);
+  console.log(`${where} screen after Ctrl+C:\n${s2}`);
+  check(`${where}: Ctrl+C stopped sleep`, lineIs(s2, "after-ctrl-c"));
+  if (paste) {
+    paste("echo pasted-t213\n");
+    await sleep(3000);
+    await shot(`${tag}-5-paste`);
+    const s3 = read(addr);
+    check(`${where}: a pasted line ran`, lineIs(s3, "pasted-t213"));
+  }
+}
 
 const desk = `fc-proof-t213-${process.pid}`;
 let win: ProofWindow | undefined;
-let failed = false;
+const started: string[] = [];
+let remoteAdded = false;
 try {
   const il: string[] = [];
   const ic = runInstallCommand(["ui"], {
@@ -128,6 +182,24 @@ try {
           : [30000, 30000, 1600, 1000],
     }),
   );
+  if (remote) {
+    const r = hcRun(
+      [
+        "machine",
+        "add",
+        remote,
+        "--name",
+        remoteName,
+        "--session",
+        remoteSession,
+        "--json",
+      ],
+      120_000,
+    );
+    console.log(`machine add ${remoteName}: ${r.stdout}${r.stderr}`);
+    remoteAdded = r.status === 0;
+  }
+  console.log(`machine: ${machine}${remote ? `, remote: ${remoteName}` : ""}`);
   win = openProofWindow({
     app,
     env,
@@ -145,36 +217,90 @@ try {
   // The machine list (this machine's row comes with the fleet-wide refresh) is read before the page opens.
   await sleep(15000);
 
-  run(["do", `fleet-view.machine-term:${machine}`]);
-  await sleep(wait);
-  await shot("1-terminal-open");
-  console.log(`status: ${run(["status"]).stdout}`);
-  console.log(`terminals: ${hcRun(["ls"]).stdout}`);
+  // A. Machines > <machine> > Editor > Terminal, here and on the other machine.
+  for (const [tag, m] of [
+    ["a-here", machine],
+    ...(remoteAdded ? [["a-remote", remoteName]] : []),
+  ] as Array<[string, string]>) {
+    run(["do", `fleet-view.machine-term:${m}`]);
+    await sleep(wait);
+    await shot(`${tag}-1-open`);
+    const st = JSON.parse(run(["status"]).stdout || "{}");
+    console.log(`${m}: focused pane ${st.focused_pane}`);
+    check(
+      `${m} Editor > Terminal: the keyboard is on its shell`,
+      st.focused_pane === "mp-ed-term",
+    );
+    // The shell under the editor is named vm-<machine>; on the other machine it is read there.
+    const addr = m === machine ? slug(m) : `${remoteName}/${slug(m)}`;
+    console.log(
+      `${m}: shell ${addr}: ${hcRun(["get", addr, "--json"]).stdout}`,
+    );
+    await typeChecks(
+      tag,
+      `${m} Editor > Terminal`,
+      addr,
+      (s) => sendKeys(s),
+      () => key("enter"),
+      () => key("ctrl-c"),
+      null,
+    );
+  }
+  run(["do", "layout.select", "--stack", "mp-center", "--child", "mp-view"]);
 
-  type("echo hi-t213");
-  key("enter");
-  await sleep(1500);
-  await shot("2-echo-hi");
-  const s1 = screen();
-  console.log(`screen after echo:\n${s1}`);
-  const echoed = /^hi-t213\s*$/m.test(s1);
-  console.log(`echo reached the shell: ${echoed}`);
-
-  type("sleep 30");
-  key("enter");
-  await sleep(1000);
-  key("ctrl-c");
-  await sleep(800);
-  type("echo after-ctrl-c");
-  key("enter");
-  await sleep(1500);
-  await shot("3-ctrl-c");
-  const s2 = screen();
-  console.log(`screen after Ctrl+C:\n${s2}`);
-  const stopped = /^after-ctrl-c\s*$/m.test(s2);
-  console.log(`Ctrl+C stopped sleep: ${stopped}`);
-  failed = !(echoed && stopped);
+  // B. The terminal view for a terminal this window has no pane for, here and on the other machine.
+  const shellArgv =
+    process.platform === "win32" ? ["--", "powershell", "-NoLogo"] : [];
+  for (const [tag, on] of [
+    ["b-here", null],
+    ...(remoteAdded ? [["b-remote", remoteName]] : []),
+  ] as Array<[string, string | null]>) {
+    const made = hcRun([
+      "run",
+      "--bg",
+      "--json",
+      "--no-parent",
+      "--outlive-parent",
+      "--name",
+      `t213-${tag}`,
+      ...(on ? ["--on", on] : shellArgv),
+    ]);
+    const local = JSON.parse(made.stdout || "{}").address as string;
+    if (!local) {
+      check(`${tag}: a shell to type into started`, false);
+      console.log(made.stderr);
+      continue;
+    }
+    const addr = on && !local.includes("/") ? `${on}/${local}` : local;
+    started.push(addr);
+    console.log(`${tag}: shell ${addr}`);
+    await sleep(2000);
+    run(["do", `fleet-view.peek:${addr}`]);
+    await sleep(wait);
+    await shot(`${tag}-1-open`);
+    await typeChecks(
+      tag,
+      `terminal view of ${addr}`,
+      addr,
+      (s) => peekType(s),
+      () => peekType("{enter}"),
+      () => peekType("{ctrl-c}"),
+      (s) => peekType(`{paste:${s.replace(/\n/g, "")}}{enter}`),
+    );
+    run(["do", "overlay.close"]);
+    await sleep(1000);
+  }
 } finally {
+  for (const a of started) hcRun(["kill", a]);
+  if (remoteAdded) {
+    hcRun(["kill", `${remoteName}/${slug(remoteName)}`]);
+    hcRun(["kill", `${remoteName}/ed-${remoteName}`]);
+    // The other machine's private session ends with this proof; its real core was never used.
+    console.log(
+      `remote server stop: ${hcRun(["exec", "--on", remoteName, "--", "hc", "server", "stop"]).stdout.trim()}`,
+    );
+    hcRun(["machine", "rm", remoteName]);
+  }
   run(["do", "app.quit"]);
   await sleep(1500);
   win?.close();
@@ -182,5 +308,6 @@ try {
   rmSync(appHome, { recursive: true, force: true, maxRetries: 5 });
   rmSync(fleetHome, { recursive: true, force: true, maxRetries: 5 });
 }
+const failed = results.length === 0 || results.some(([, ok]) => !ok);
 console.log(failed ? "FAIL" : "PASS");
 process.exit(failed ? 1 : 0);
