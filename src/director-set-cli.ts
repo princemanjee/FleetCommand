@@ -14,6 +14,7 @@ import {
   editCharterFile,
   type MachineSet,
 } from "./director-set.ts";
+import { readRefusedRoutes, turnRouteOn } from "./empty-done.ts";
 import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
 import { parseToml } from "./toml.ts";
 
@@ -175,6 +176,27 @@ export async function runDirectorSet(args: string[], o: Io): Promise<number> {
   }
 }
 
+/**
+ * `fleetctl director route on <route>` (task P10.SS1.SH1.T189): the owner turns a route that was turned off after
+ * an empty done report back on for build work. The route is the key `director show` prints.
+ */
+export function runDirectorRoute(args: string[], o: Io): number {
+  if (args[0] !== "on" || args.length !== 2) {
+    o.err("Usage: fleetctl director route on <route>");
+    return 1;
+  }
+  try {
+    const r = turnRouteOn(o.fleetHome ?? getFleetHome(), args[1] as string);
+    o.out(
+      `route ${r.key}: on for build work again (${r.refusals} empty done report${r.refusals === 1 ? "" : "s"} so far)`,
+    );
+    return 0;
+  } catch (e) {
+    o.err(`fleetctl director route: ${(e as Error).message}`);
+    return 1;
+  }
+}
+
 export async function runDirectorShow(args: string[], o: Io): Promise<number> {
   try {
     const { file, rest } = takeFile(args);
@@ -200,6 +222,8 @@ export async function runDirectorShow(args: string[], o: Io): Promise<number> {
       login_check_minutes: d.login_check_minutes,
       machines: d.machines,
       overrides: Array.isArray(raw) ? raw : [],
+      // Routes with empty done reports (task P10.SS1.SH1.T189); an off one gets no new build Task.
+      refused_routes: readRefusedRoutes(o.fleetHome ?? getFleetHome()),
     };
     if (json) o.out(JSON.stringify(view, null, 2));
     else {
@@ -216,6 +240,16 @@ export async function runDirectorShow(args: string[], o: Io): Promise<number> {
             .join(" ")}`,
         );
       o.out(`overrides: ${view.overrides.length}`);
+      for (const r of view.refused_routes) {
+        const count = `${r.refusals} empty done report${r.refusals === 1 ? "" : "s"}`;
+        const last =
+          r.last === undefined ? "" : `, last ${r.last.task} at ${r.last.at}`;
+        o.out(
+          r.off
+            ? `route ${r.key}: off for build work (${count}${last}); turn it back on with fleetctl director route on ${r.key}`
+            : `route ${r.key}: on (${count}${last}; turned back on ${r.turned_on_at ?? ""})`,
+        );
+      }
     }
     return 0;
   } catch (e) {

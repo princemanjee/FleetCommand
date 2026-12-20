@@ -33,6 +33,7 @@ import {
   standInClass,
   startCore,
 } from "./dev-gate.ts";
+import { commitGateWork } from "./gate-work.ts";
 import { selfCommand } from "../src/self-command.ts";
 import { dispatchTask } from "../src/dispatch.ts";
 import { launchFighter } from "../src/fighter.ts";
@@ -507,6 +508,7 @@ export async function runGate2(o: Gate2Options): Promise<number> {
           "fleetctl report resolved",
         );
         for (const [task, c] of commanders) {
+          commitGateWork(c.berth, task);
           must(
             fleetctl(["report", "done", "gate run finished"], c.berth),
             `report done from ${task}`,
