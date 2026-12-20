@@ -14,7 +14,7 @@
   <div class="home-shot-frame">
     <div class="home-shot-bar" aria-hidden="true"><span></span><span></span><span></span><b>FleetView</b></div>
 {%- if art_file and art_file != "" %}
-    <img src="{{ home_root }}assets/img/home/{{ art_file }}" alt="{{ art_text }}" loading="lazy" decoding="async">
+    <img src="{{ home_root }}assets/img/home/{{ art_file }}" alt="{{ art_text }}" width="1760" height="986" loading="lazy" decoding="async">
 {%- else %}
     <div class="home-art-ph home-shot-ph" aria-hidden="true" title="{{ art_text }}">{% include home-icon.html name="compass" %}<span class="home-art-name">{{ art.id }}</span></div>
 {%- endif %}

@@ -183,28 +183,29 @@ slots:
     file:
     alt_file:
 
-  # Product shots: real FleetView screens on the sample fleet, framed as product shots.
+  # Product shots: real FleetView screens on the sample fleet, framed as product shots. Taken 20 Dec 2026 with
+  # `bun dev/p24-product-shots-window.ts .fleet/shots/P24.SS2.SH1.T9/product`, then `cwebp -q 82` into assets/img/home.
   - id: shot-dashboard
     ratio: window
-    alt: FleetView's dashboard on the sample fleet, showing projects, machines and agents at a glance.
-    file:
+    alt: FleetView's dashboard on the sample fleet, with estimated spend, agents working, one decision that needs you, and tokens per day.
+    file: shot-dashboard.webp
   - id: shot-plans
     ratio: window
-    alt: FleetView's Plans board on the sample fleet, the plan's tasks grouped by status.
-    file:
+    alt: FleetView's Plans board on the sample fleet, the sample shop's plan with each sprint's targets done or open.
+    file: shot-plans.webp
   - id: shot-decisions
     ratio: window
-    alt: FleetView's Decisions page on the sample fleet, an open question with its options and a recommendation.
-    file:
+    alt: FleetView's Decisions page on the sample fleet, one open question with the recommended answer, the reason and the other options.
+    file: shot-decisions.webp
   - id: shot-spend
     ratio: window
-    alt: FleetView's Spend page on the sample fleet, tokens and estimated cost by day.
-    file:
+    alt: FleetView's Spend page on the sample fleet, estimated spend today, this week and this month from the session logs.
+    file: shot-spend.webp
   - id: shot-agents
     ratio: window
-    alt: FleetView with agent terminals open on the sample fleet.
-    file:
+    alt: FleetView with one agent's live terminal open over the Map, on the sample fleet.
+    file: shot-agents.webp
   - id: shot-map
     ratio: window
-    alt: FleetView's Map on the sample fleet, the machines and the agents running on each.
-    file:
+    alt: FleetView's Map on the sample fleet, the agents at work in their zones and one held for a decision.
+    file: shot-map.webp
