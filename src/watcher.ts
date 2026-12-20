@@ -62,6 +62,7 @@ import {
   passLines,
   runDirectorPass,
 } from "./director.ts";
+import { workerOps } from "./director-workers.ts";
 import {
   LABEL_ROLE,
   LABEL_SPACEDOCK,
@@ -981,6 +982,7 @@ async function directorOnce(
   const r = await runDirectorPass(runtime, {
     fleetHome: o.fleetHome,
     log: o.log,
+    ...workerOps(o.connect),
     list: async () => {
       const session = await connectHc({ timeoutMs: 10_000, ...o.connect });
       try {

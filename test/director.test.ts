@@ -821,7 +821,7 @@ describe("a start on another machine uses that machine's registered project fold
 // core started by launchd has PATH /usr/bin:/bin:/usr/sbin:/sbin, so a bare `claude` is missed.
 describe("checkLoginsHere finds claude the way dispatch does", () => {
   const at = () => new Date("2026-12-19T15:40:00Z");
-  const loginPath = "/Users/prm/.local/bin:/opt/homebrew/bin:/usr/bin:/bin";
+  const loginPath = "/opt/owner/.local/bin:/opt/homebrew/bin:/usr/bin:/bin";
 
   test("runs the resolved claude, with the owner's PATH, and reads it signed in", async () => {
     const calls: { argv: string[]; env?: Record<string, string> }[] = [];
@@ -831,21 +831,21 @@ describe("checkLoginsHere finds claude the way dispatch does", () => {
       opts?: { env?: Record<string, string> },
     ) => {
       calls.push({ argv, ...(opts?.env ? { env: opts.env } : {}) });
-      if (argv[0] === "/Users/prm/.local/bin/claude")
+      if (argv[0] === "/opt/owner/.local/bin/claude")
         return { code: 0, out: '{"loggedIn":true,"authMethod":"claude.ai"}' };
       if (argv.includes("antigravity"))
         return { code: 0, out: '{"signedIn":true,"detail":"ok"}' };
       return { code: 127, out: "spawn claude ENOENT" };
     };
     const find = (p: string) => ({
-      path: p === "claude" ? "/Users/prm/.local/bin/claude" : null,
+      path: p === "claude" ? "/opt/owner/.local/bin/claude" : null,
       pathEnv: loginPath,
     });
     const r = await checkLoginsHere(run, at, find);
     expect(r["claude-code"]?.signedIn).toBe(true);
     const c = calls.find((x) => x.argv.includes("auth"));
     expect(c?.argv).toEqual([
-      "/Users/prm/.local/bin/claude",
+      "/opt/owner/.local/bin/claude",
       "auth",
       "status",
       "--json",
@@ -867,7 +867,7 @@ describe("checkLoginsHere finds claude the way dispatch does", () => {
     expect(r["claude-code"]?.detail).toContain(
       "the claude program was not found",
     );
-    expect(r["claude-code"]?.detail).toContain("/Users/prm/.local/bin");
+    expect(r["claude-code"]?.detail).toContain("/opt/owner/.local/bin");
     expect(calls.some((a) => a.includes("auth"))).toBe(false);
   });
 });
