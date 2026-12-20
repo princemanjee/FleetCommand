@@ -132,9 +132,20 @@ describe("look-only peek of another machine's terminal (P1.SS2.SH1.T17)", () => 
       frame(1, "turn 1\n❯ \n\n"),
     ]);
     mock.setTerminalsList([
-      { address: "prince-desktop/t7r", name: "first-mate", cols: 211, rows: 65, state: "live", status: "working" },
+      {
+        address: "prince-desktop/t7r",
+        name: "first-mate",
+        cols: 211,
+        rows: 65,
+        state: "live",
+        status: "working",
+      },
     ]);
-    mock.setProps({ role: "termpeek", terminal: "prince-desktop/t7r", overlay: "o1" });
+    mock.setProps({
+      role: "termpeek",
+      terminal: "prince-desktop/t7r",
+      overlay: "o1",
+    });
 
     const view = new tp.TermPeek();
     const f = fakeCx();
@@ -145,9 +156,15 @@ describe("look-only peek of another machine's terminal (P1.SS2.SH1.T17)", () => 
     expect(run).toBeDefined();
     expect(run).toContain("--look-only");
     expect(run).toContain("serve");
-    expect(mock.webSocketUrls[0]).toBe("ws://127.0.0.1:8080/?token=tok&offset=0");
+    expect(mock.webSocketUrls[0]).toBe(
+      "ws://127.0.0.1:8080/?token=tok&offset=0",
+    );
     expect(view.lines).toEqual(["turn 1", "❯"]);
-    expect(asked.filter((a) => a[0] === "read").every((a) => !a.includes("prince-desktop/t7r"))).toBe(true);
+    expect(
+      asked
+        .filter((a) => a[0] === "read")
+        .every((a) => !a.includes("prince-desktop/t7r")),
+    ).toBe(true);
     expect(mock.webSocketWrites).toEqual([]); // look-only: no input, no resize
     expect(mock.runCalls).toEqual([]);
     expect(f.notified()).toBeGreaterThan(0);
@@ -156,12 +173,22 @@ describe("look-only peek of another machine's terminal (P1.SS2.SH1.T17)", () => 
   });
 
   it("types into a shell only when it is not look-only, as INPUT frames", async () => {
-    const bc = await import(pathToFileURL(joinPath(p, dir, "bridgeclient.js")).href);
-    const sh = await import(pathToFileURL(joinPath(p, dir, "termshell.js")).href);
+    const bc = await import(
+      pathToFileURL(joinPath(p, dir, "bridgeclient.js")).href
+    );
+    const sh = await import(
+      pathToFileURL(joinPath(p, dir, "termshell.js")).href
+    );
     mock.resetWebSocket();
     mock.setWebSocketMessages([frame(1, "$ ")]);
-    const live = new bc.BridgeView({ url: "ws://127.0.0.1:1/", token: "t" }, { lookOnly: false });
-    const watch = new bc.BridgeView({ url: "ws://127.0.0.1:1/", token: "t" }, { lookOnly: true });
+    const live = new bc.BridgeView(
+      { url: "ws://127.0.0.1:1/", token: "t" },
+      { lookOnly: false },
+    );
+    const watch = new bc.BridgeView(
+      { url: "ws://127.0.0.1:1/", token: "t" },
+      { lookOnly: true },
+    );
     const done = live.run();
     await new Promise((r) => setTimeout(r, 30));
     expect(live.send("ls\r")).toBe(true);
@@ -172,7 +199,9 @@ describe("look-only peek of another machine's terminal (P1.SS2.SH1.T17)", () => 
     expect(w[0]).toBe(5);
     expect(new TextDecoder().decode(w.slice(5))).toBe("ls\r");
     expect(sh.keyText({ key: "enter" })).toBe("\r");
-    expect(sh.keyText({ key: "c", modifiers: { control: true } })).toBe("\u0003");
+    expect(sh.keyText({ key: "c", modifiers: { control: true } })).toBe(
+      "\u0003",
+    );
     expect(sh.keyText({ key: "a" })).toBe("a");
     live.close();
     void done;
