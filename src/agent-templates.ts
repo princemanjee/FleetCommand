@@ -447,6 +447,7 @@ export interface TemplateCommandOptions extends SkillsLibraryOptions {
 export const TEMPLATE_USAGE = `Usage: fleetctl agent template list [--root <repo>]
        fleetctl agent template show <slug> [--root <repo>]
        fleetctl agent template check [slug] [--root <repo>] [--skills-dir <dir>]
+       fleetctl agent template from-stories <file> [--root <repo>] [--slug <slug>] [--title <text>] [--save] [--force] [--json]
        (a template may list kits = [...]; see fleetctl agent kit list)`;
 
 function column(rows: string[][]): string[] {
