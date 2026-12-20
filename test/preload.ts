@@ -43,6 +43,8 @@ process.env.FLEETCTL_NO_ESSENTIALS_CHECK ??= "1";
 process.env.FLEETCTL_NO_REA_TOOL ??= "1";
 // `fleetctl doctor` never asks GitHub where Pages serves from in a test (task P2.SS1.SH1.T42).
 process.env.FLEETCTL_NO_PAGES_CHECK ??= "1";
+// A test never signs in to the live store (task P26.SS1.SH1.T3).
+process.env.FLEETCTL_NO_LIVESTORE_CHECK ??= "1";
 // P2.SS1.SH1.T57: `fleetctl task accept` never lands (merge, push, teardown) unless a test passes its own steps.
 process.env.FLEETCTL_NO_AUTOLAND ??= "1";
 // P8.SS1.SH1.T52: `fleetctl hold` and `plan block` ask a model in a detached fleetctl; never from a test.

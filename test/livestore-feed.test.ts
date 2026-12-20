@@ -1,0 +1,622 @@
+// The watcher's feed into the live store (P26.SS2.SH1.T2).
+// Most tests run against a fake store held in memory. The last group runs against a real NATS server with
+// JetStream when one is asked for: `FLEET_LIVESTORE_TEST_DOCKER=1 bun test test/livestore-feed.test.ts` starts a
+// throwaway container on a random port (never the live store), stops it and starts it again.
+import { afterEach, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { commission } from "../src/commission.ts";
+import { appendEvent } from "../src/ledger.ts";
+import { coalesce, createFeed, POSITIONS_FILE } from "../src/livestore-feed.ts";
+import { runWatcher } from "../src/watcher.ts";
+import { type JoinRecord, writeJoin } from "../src/livestore-health.ts";
+import {
+  connectNats,
+  kvGet,
+  type NatsConn,
+  NatsError,
+  type NatsMessage,
+} from "../src/livestore-nats.ts";
+import { storeDir } from "../src/livestore-users.ts";
+import { storeSecret, type SecretBackend } from "../src/secret-store.ts";
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+function memBackend(): SecretBackend {
+  const m = new Map<string, string>();
+  return {
+    set: async (k: unknown, v: string) => void m.set(JSON.stringify(k), v),
+    get: async (k: unknown) => m.get(JSON.stringify(k)) ?? null,
+    remove: async (k: unknown) => m.delete(JSON.stringify(k)),
+  } as unknown as SecretBackend;
+}
+
+interface Rig {
+  home: string;
+  dock: string;
+  secrets: { backend: SecretBackend; fleetHome: string; platform: "linux" };
+  join: (port?: number) => void;
+}
+
+async function rig(): Promise<Rig> {
+  const root = mkdtempSync(join(tmpdir(), "livestore-feed-"));
+  dirs.push(root);
+  const home = join(root, "home");
+  const dock = join(root, "dock");
+  mkdirSync(join(dock, ".fleet", "ledger"), { recursive: true });
+  mkdirSync(home, { recursive: true });
+  const secrets = {
+    backend: memBackend(),
+    fleetHome: home,
+    platform: "linux" as const,
+  };
+  await storeSecret("livestore-feed", "pw", { ...secrets, kind: "password" });
+  return {
+    home,
+    dock,
+    secrets,
+    join: (port = 4222) => {
+      const j: JoinRecord = {
+        machine: "pc",
+        hub: "mac",
+        host: "127.0.0.1",
+        tcpPort: port,
+        wsPort: 8080,
+        joinedAt: new Date().toISOString(),
+      };
+      writeJoin(home, j);
+    },
+  };
+}
+
+let seq = 0;
+function record(kind: string, data: Record<string, unknown> = {}): string {
+  seq += 1;
+  return `${JSON.stringify({
+    v: 1,
+    id: `rec-${seq}`,
+    ts: new Date().toISOString(),
+    kind,
+    actor: "cmd-P1.T1",
+    data,
+  })}\n`;
+}
+
+function appendRecords(r: Rig, n: number, kind = "message.say"): void {
+  for (let i = 0; i < n; i++)
+    appendFileSync(
+      join(r.dock, ".fleet", "ledger", "events.jsonl"),
+      record(kind, { from: "a", to: "b", text: `hello ${i}` }),
+    );
+}
+
+/** A store in memory that answers like the real one for the calls the feed makes. */
+function fakeStore() {
+  const kv = new Map<string, string>();
+  const logs = new Map<string, string>();
+  const deleted: string[] = [];
+  let up = true;
+  let putCount = 0;
+  const connect = async (): Promise<NatsConn> => {
+    if (!up) throw new NatsError("cannot reach the store");
+    const conn: NatsConn = {
+      errors: [],
+      close() {},
+      async request(subject, payload): Promise<NatsMessage> {
+        if (!up) throw new NatsError("the store went away");
+        const ok = (j: unknown): NatsMessage => ({
+          subject: "r",
+          data: JSON.stringify(j),
+        });
+        if (subject.startsWith("$JS.API.STREAM.CREATE")) return ok({});
+        if (subject.startsWith("$JS.API.STREAM.MSG.GET.KV_")) {
+          const bucket = subject.slice("$JS.API.STREAM.MSG.GET.KV_".length);
+          const want = (JSON.parse(payload) as { last_by_subj: string })
+            .last_by_subj;
+          const v = kv.get(want);
+          void bucket;
+          return v === undefined
+            ? ok({ error: { code: 404, err_code: 10037 } })
+            : ok({
+                message: {
+                  data: Buffer.from(v).toString("base64"),
+                  time: new Date().toISOString(),
+                },
+              });
+        }
+        if (subject.startsWith("$KV.")) {
+          putCount += 1;
+          if (payload === "") {
+            kv.delete(subject);
+            deleted.push(subject);
+          } else kv.set(subject, payload);
+          return ok({ seq: putCount });
+        }
+        if (subject.startsWith("log.")) {
+          putCount += 1;
+          logs.set(subject, payload);
+          return ok({ seq: putCount });
+        }
+        throw new NatsError(`unexpected ${subject}`);
+      },
+    };
+    return conn;
+  };
+  return {
+    connect,
+    kv,
+    logs,
+    deleted,
+    setUp: (v: boolean) => {
+      up = v;
+    },
+    puts: () => putCount,
+  };
+}
+
+test("a machine that has not joined does nothing: no feed, no files", async () => {
+  const r = await rig();
+  appendRecords(r, 3);
+  const feed = createFeed({
+    fleetHome: r.home,
+    secrets: r.secrets,
+    spacedocks: () => [{ name: "dock", path: r.dock }],
+    connect: async () => {
+      throw new Error("must not connect");
+    },
+  });
+  expect(feed).toBeNull();
+  expect(existsSync(storeDir(r.home))).toBe(false);
+});
+
+test("a ledger record is put, and the position moves only after the put is confirmed", async () => {
+  const r = await rig();
+  r.join();
+  const store = fakeStore();
+  const feed = createFeed({
+    fleetHome: r.home,
+    secrets: r.secrets,
+    connect: store.connect,
+    spacedocks: () => [{ name: "dock", path: r.dock }],
+  });
+  expect(feed).not.toBeNull();
+  appendRecords(r, 1);
+  await feed?.pass();
+  // the record is in the log and counted in the dock's activity
+  expect([...store.logs.keys()].some((k) => k.startsWith("log.pc.dock."))).toBe(
+    true,
+  );
+  expect(store.kv.has("$KV.spacedocks.pc.dock.activity")).toBe(true);
+  const pos = JSON.parse(
+    readFileSync(join(storeDir(r.home), POSITIONS_FILE), "utf8"),
+  ) as Record<string, number>;
+  const size = readFileSync(
+    join(r.dock, ".fleet", "ledger", "events.jsonl"),
+  ).length;
+  expect(Object.values(pos)).toEqual([size]);
+});
+
+test("store down: the position stays, the feed backs off, and once back every record arrives once in effect", async () => {
+  const r = await rig();
+  r.join();
+  const store = fakeStore();
+  let clock = 1_000_000;
+  const feed = createFeed({
+    fleetHome: r.home,
+    secrets: r.secrets,
+    connect: store.connect,
+    now: () => clock,
+    backoffMs: 1000,
+    backoffMaxMs: 8000,
+    spacedocks: () => [{ name: "dock", path: r.dock }],
+  });
+  appendRecords(r, 5);
+  await feed?.pass();
+  expect(store.logs.size).toBe(5);
+
+  store.setUp(false);
+  appendRecords(r, 50);
+  await feed?.pass();
+  expect(feed?.status().failures).toBe(1);
+  // inside the back-off nothing is tried
+  clock += 500;
+  await feed?.pass();
+  expect(feed?.status().failures).toBe(1);
+  // the wait doubles: 1 s, 2 s, 4 s, then stays at the longest
+  clock += 600;
+  await feed?.pass();
+  expect(feed?.status().failures).toBe(2);
+  clock += 1500;
+  await feed?.pass();
+  expect(feed?.status().failures).toBe(2);
+  clock += 600;
+  await feed?.pass();
+  expect(feed?.status().failures).toBe(3);
+  expect(store.logs.size).toBe(5);
+
+  store.setUp(true);
+  clock += 10_000;
+  await feed?.pass();
+  expect(feed?.status().failures).toBe(0);
+  expect(store.logs.size).toBe(55);
+  // counted once each in the activity value
+  const act = JSON.parse(
+    store.kv.get("$KV.spacedocks.pc.dock.activity") as string,
+  ) as { days: Record<string, Record<string, number>> };
+  const total = Object.values(act.days).reduce(
+    (n, d) => n + Object.values(d).reduce((a, b) => a + b, 0),
+    0,
+  );
+  expect(total).toBe(55);
+});
+
+test("a break in the middle of a batch resends the whole batch and nothing counts twice", async () => {
+  const r = await rig();
+  r.join();
+  const store = fakeStore();
+  let clock = 0;
+  let failAfter = 3;
+  const feed = createFeed({
+    fleetHome: r.home,
+    secrets: r.secrets,
+    now: () => clock,
+    backoffMs: 1,
+    spacedocks: () => [{ name: "dock", path: r.dock }],
+    connect: async () => {
+      const c = await store.connect();
+      const inner = c.request.bind(c);
+      c.request = async (s, p, ms, h) => {
+        if (s.startsWith("$KV.") || s.startsWith("log.")) {
+          if (failAfter-- === 0) throw new NatsError("broken");
+        }
+        return inner(s, p, ms, h);
+      };
+      return c;
+    },
+  });
+  appendRecords(r, 10, "usage.tokens");
+  await feed?.pass();
+  expect(feed?.status().failures).toBe(1);
+  clock += 10;
+  await feed?.pass();
+  expect(feed?.status().failures).toBe(0);
+  const day = [...store.kv.keys()].filter((k) => k.includes(".day."));
+  expect(day.length).toBe(1);
+  // positions say everything was sent
+  const pos = JSON.parse(
+    readFileSync(join(storeDir(r.home), POSITIONS_FILE), "utf8"),
+  ) as Record<string, number>;
+  expect(Object.values(pos)[0]).toBe(
+    readFileSync(join(r.dock, ".fleet", "ledger", "events.jsonl")).length,
+  );
+});
+
+test("a plan task that changed is one put, not the whole plan; a task gone is deleted", async () => {
+  const r = await rig();
+  r.join();
+  const store = fakeStore();
+  const plan = join(r.dock, ".fleet", "ledger", "plan.json");
+  const items = (title: string) => [
+    { id: "P1.T1", level: "task", title, status: "todo" },
+    { id: "P1.T2", level: "task", title: "two", status: "todo" },
+    { id: "P1.T3", level: "task", title: "three", status: "todo" },
+  ];
+  const write = (its: unknown[]) =>
+    writeFileSync(plan, JSON.stringify({ title: "plan", items: its }));
+  mkdirSync(join(r.dock, ".fleet"), { recursive: true });
+  write(items("one"));
+  const feed = createFeed({
+    fleetHome: r.home,
+    secrets: r.secrets,
+    connect: store.connect,
+    spacedocks: () => [{ name: "dock", path: r.dock }],
+  });
+  await feed?.pass();
+  expect(store.kv.has("$KV.tasks.pc.dock.P1.T2")).toBe(true);
+  const before = store.puts();
+  await Bun.sleep(20); // a new write time
+  write(items("one, changed"));
+  await feed?.pass();
+  const taskPuts = store.puts() - before;
+  // the changed task, and the machine's own beat at most; never the three tasks
+  expect(
+    JSON.parse(store.kv.get("$KV.tasks.pc.dock.P1.T1") as string).title,
+  ).toBe("one, changed");
+  expect(taskPuts).toBeLessThanOrEqual(2);
+  const before2 = store.puts();
+  await Bun.sleep(20);
+  write(items("one, changed").slice(0, 2));
+  await feed?.pass();
+  expect(store.deleted).toContain("$KV.tasks.pc.dock.P1.T3");
+  expect(store.puts() - before2).toBeLessThanOrEqual(2);
+});
+
+test("a feed started again on the same positions does not resend, and reads values it needs from the store", async () => {
+  const r = await rig();
+  r.join();
+  const store = fakeStore();
+  const make = () =>
+    createFeed({
+      fleetHome: r.home,
+      secrets: r.secrets,
+      connect: store.connect,
+      spacedocks: () => [{ name: "dock", path: r.dock }],
+    });
+  appendRecords(r, 4, "usage.tokens");
+  await make()?.pass();
+  const after = store.puts();
+  appendRecords(r, 1, "usage.tokens");
+  const second = make();
+  await second?.pass();
+  const day = [...store.kv.entries()].find(([k]) => k.includes(".day."));
+  const v = JSON.parse((day as [string, string])[1]) as { seen?: unknown };
+  expect(v.seen).toBeDefined();
+  expect(store.puts()).toBeGreaterThan(after);
+  // five records counted: the new one added to what the store held, not to nothing
+  const act = JSON.parse(
+    store.kv.get("$KV.spacedocks.pc.dock.activity") as string,
+  ) as { days: Record<string, Record<string, number>> };
+  expect(
+    Object.values(act.days).reduce(
+      (n, d) => n + Object.values(d).reduce((a, b) => a + b, 0),
+      0,
+    ),
+  ).toBe(5);
+});
+
+test("coalesce keeps the last put of a key and every log line", () => {
+  const out = coalesce([
+    { bucket: "tasks", key: "a", op: "put", value: 1 },
+    { bucket: "tasks", key: "a", op: "put", value: 2 },
+    { bucket: "tasks", key: "b", op: "delete" },
+  ]);
+  expect(out).toEqual([
+    { bucket: "tasks", key: "a", op: "put", value: 2 },
+    { bucket: "tasks", key: "b", op: "delete" },
+  ]);
+});
+
+// ------------------------------------------------------------------ inside the watcher
+
+async function watcherRig(joined: boolean) {
+  const root = mkdtempSync(join(tmpdir(), "livestore-feed-w-"));
+  dirs.push(root);
+  const repo = join(root, "repo");
+  const home = join(root, "home");
+  mkdirSync(repo, { recursive: true });
+  mkdirSync(home, { recursive: true });
+  spawnSync("git", ["init", "-q"], { cwd: repo });
+  process.env.FLEET_HOME = home;
+  commission(repo);
+  const secrets = {
+    backend: memBackend(),
+    fleetHome: home,
+    platform: "linux" as const,
+  };
+  await storeSecret("livestore-feed", "pw", { ...secrets, kind: "password" });
+  if (joined)
+    writeJoin(home, {
+      machine: "pc",
+      hub: "mac",
+      host: "127.0.0.1",
+      tcpPort: 4222,
+      wsPort: 8080,
+      joinedAt: new Date().toISOString(),
+    });
+  return { repo, home, secrets };
+}
+
+const quiet = {
+  connect: null,
+  pollMs: 50,
+  verifyMs: null,
+  monitorMs: null,
+  providerMs: null,
+  routeMs: null,
+  memoryMs: null,
+  budgetCheckMs: null,
+} as const;
+
+test("the watcher feeds a record into the store within a second of its being written", async () => {
+  const w = await watcherRig(true);
+  const store = fakeStore();
+  const stop = new AbortController();
+  const done = runWatcher({
+    ...quiet,
+    fleetHome: w.home,
+    signal: stop.signal,
+    liveFeed: { connect: store.connect, secrets: w.secrets },
+  });
+  try {
+    await Bun.sleep(300);
+    const t0 = Date.now();
+    await appendEvent(w.repo, {
+      kind: "message.say",
+      actor: "a",
+      data: { from: "a", to: "b", text: "live store test" },
+    });
+    await waitFor(async () => store.logs.size > 0, 1000);
+    expect(Date.now() - t0).toBeLessThan(1000);
+  } finally {
+    stop.abort();
+    await done;
+  }
+});
+
+test("the watcher on a machine that has not joined writes nothing for the store and never connects", async () => {
+  const w = await watcherRig(false);
+  const stop = new AbortController();
+  let passes = 0;
+  const done = runWatcher({
+    ...quiet,
+    fleetHome: w.home,
+    signal: stop.signal,
+    onPass: () => {
+      passes++;
+    },
+    liveFeed: {
+      connect: async () => {
+        throw new Error("must not connect");
+      },
+    },
+  });
+  await appendEvent(w.repo, { kind: "message.say", actor: "a", data: {} });
+  while (passes < 5) await Bun.sleep(20);
+  stop.abort();
+  await done;
+  expect(existsSync(join(w.home, "live-store"))).toBe(false);
+});
+
+// ------------------------------------------------------------------ a real server
+
+const useDocker = process.env.FLEET_LIVESTORE_TEST_DOCKER === "1";
+
+async function freePort(): Promise<number> {
+  return new Promise((resolve) => {
+    const s = createServer();
+    s.listen(0, "127.0.0.1", () => {
+      const p = (s.address() as { port: number }).port;
+      s.close(() => resolve(p));
+    });
+  });
+}
+
+async function waitFor<T>(
+  f: () => Promise<T | null | undefined | false>,
+  ms: number,
+): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    try {
+      const v = await f();
+      if (v) return v;
+    } catch {
+      /* not yet */
+    }
+    if (Date.now() > end) throw new Error("timed out");
+    await Bun.sleep(25);
+  }
+}
+
+test.skipIf(!useDocker)(
+  "a real server: a record is in the store within 1 s; 50 records appended while it is stopped all arrive, once each",
+  async () => {
+    const port = await freePort();
+    const name = `fleet-live-store-feed-test-${port}`;
+    const started = spawnSync(
+      "docker",
+      [
+        "run",
+        "-d",
+        "--name",
+        name,
+        "-p",
+        `127.0.0.1:${port}:4222`,
+        "nats:2.15.4-alpine",
+        "-js",
+      ],
+      { encoding: "utf8" },
+    );
+    expect(started.status).toBe(0);
+    const r = await rig();
+    r.join(port);
+    try {
+      let probe: NatsConn | undefined;
+      await waitFor(async () => {
+        probe = await connectNats(`nats://127.0.0.1:${port}`, {
+          user: "pc-feed",
+          pass: "pw",
+        });
+        return true;
+      }, 15_000);
+      const feed = createFeed({
+        fleetHome: r.home,
+        secrets: r.secrets,
+        spacedocks: () => [{ name: "dock", path: r.dock }],
+        backoffMs: 200,
+        backoffMaxMs: 500,
+      });
+      let stop = false;
+      const loop = (async () => {
+        while (!stop) {
+          await feed?.pass();
+          await Bun.sleep(100);
+        }
+      })();
+      try {
+        // one record, in the store within 1 s
+        const t0 = Date.now();
+        appendRecords(r, 1);
+        const got = await waitFor(
+          async () =>
+            probe !== undefined &&
+            (await kvGet(probe, "spacedocks", "pc.dock.activity")),
+          3000,
+        );
+        expect(got).toBeTruthy();
+        expect(Date.now() - t0).toBeLessThan(1000);
+
+        // stop the store, append 50, start it again
+        spawnSync("docker", ["stop", name]);
+        probe?.close();
+        appendRecords(r, 50);
+        await Bun.sleep(1200);
+        spawnSync("docker", ["start", name]);
+        await waitFor(async () => {
+          probe = await connectNats(`nats://127.0.0.1:${port}`, {
+            user: "pc-feed",
+            pass: "pw",
+          });
+          return true;
+        }, 15_000);
+        const total = async (): Promise<number> => {
+          const v = await kvGet(
+            probe as NatsConn,
+            "spacedocks",
+            "pc.dock.activity",
+          );
+          if (v === null) return 0;
+          const a = JSON.parse(v.value) as {
+            days: Record<string, Record<string, number>>;
+          };
+          return Object.values(a.days).reduce(
+            (n, d) => n + Object.values(d).reduce((x, y) => x + y, 0),
+            0,
+          );
+        };
+        await waitFor(async () => (await total()) === 51, 20_000);
+        expect(await total()).toBe(51);
+        const info = await (probe as NatsConn).request(
+          "$JS.API.STREAM.INFO.LOG",
+          "",
+        );
+        expect(
+          (JSON.parse(info.data) as { state: { messages: number } }).state
+            .messages,
+        ).toBe(51);
+      } finally {
+        stop = true;
+        await loop;
+        probe?.close();
+        feed?.close();
+      }
+    } finally {
+      spawnSync("docker", ["rm", "-f", name]);
+    }
+  },
+  120_000,
+);

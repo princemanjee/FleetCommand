@@ -74,6 +74,7 @@ export function modeOf(v) {
     case "map": return "map";
     case "assimilations": return "assimilations";
     case "bugs": return "bugs";
+    case "templates": return "agents";
     case "topology": return "topology";
     case "tasks-page": return "tasks-page";
     case "projects-page": return "projects-page";
@@ -492,6 +493,7 @@ export class Header {
     if (v.kind === "machines") return this.frame(t, crumbs([["Machines", reveal("vms")], "All machines"]), (engineHas("vm", "add") ? act("mp-h-vadd", "plus", "Add machine", () => openForm("vm-add", {})) : null), seg, `${this.machines.length} machine${this.machines.length === 1 ? "" : "s"}`);
     if (v.kind === "services") return this.frame(t, crumbs([["Machines", reveal("vms")], "Services"]), null, seg, "Which machine hosts which service");
     if (v.kind === "settings") return this.frame(t, crumbs(["Settings"]), null, seg, null);
+    if (v.kind === "templates") return this.frame(t, crumbs([["Agents", reveal("agents")], "Templates"]), null, seg, "How each kind of agent is built");
     if (v.kind === "topology") return this.frame(t, crumbs(["Topology"]), null, seg, null);
     if (v.kind === "tasks-page") return this.frame(t, crumbs(["Tasks"]), null, seg, null);
     if (v.kind === "projects-page") return this.frame(t, crumbs(["Projects"]), null, seg, projectsHeader());

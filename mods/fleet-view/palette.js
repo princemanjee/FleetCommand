@@ -51,6 +51,7 @@ export const ACTIONS = [
   { cmd: "explorer-agents", title: "Explorer: Agents", icon: "bot", words: "focus sidebar tree loose", go: () => runNav("explorer-agents") },
   { cmd: "toggle-sidebar", title: "Show / hide explorer", icon: "sidebar", words: "sidebar collapse panel", go: () => runNav("toggle-sidebar") },
   { cmd: "toggle-terminals", title: "Workspace ↔ Terminals", icon: "terminal", words: "terminal shell center", go: () => runNav("toggle-terminals") },
+  { cmd: "term-api-toggle", title: "Live terminals: turn the herdr API path off / on", icon: "terminal", words: "bridge fallback hc degraded live terminal peek", go: () => import("./termbridge.js").then((m) => { const off = !m.apiOff(); m.setApiOff(off); toast(off ? "Live terminals: herdr API path off" : "Live terminals: herdr API path on", off ? "The next live terminal opens through the hc fallback." : "Live terminals find their bridge through the herdr API first.", "info"); }) },
   { cmd: "zone-next", title: "Focus next zone", icon: "compass", words: "f6 focus part region", go: () => runNav("zone-next") },
   // The header's First Mate button, by name (the column opens at once: a command has no view to animate in).
   { cmd: "first-mate", title: "Talk to the First Mate", icon: "bot", words: "first mate fm talk ask supervisor", go: () => import("./toolbar.js").then((m) => m.talkFromHeader(null, { timer: { after: (_ms, f) => f() } })) },
@@ -77,6 +78,7 @@ export const VIEWS = [
   { cmd: "assimilations", title: "Assimilations", icon: "box", words: "borg rea reverse engineer species scan findings grilling spec tickets build cube", go: goView(() => setShared("mp.view", { kind: "assimilations" })) },
   { cmd: "assim-fixture-on", title: "Assimilations: sample data on", icon: "box", words: "borg sample fixture demo", go: goView(() => { setShared("mp.assimFixture", true); setShared("mp.view", { kind: "assimilations", at: Date.now() }); }) },
   { cmd: "assim-fixture-off", title: "Assimilations: sample data off", icon: "box", words: "borg sample fixture demo real", go: goView(() => { setShared("mp.assimFixture", false); setShared("mp.view", { kind: "assimilations", at: Date.now() }); }) },
+  { cmd: "templates", title: "Agents: Templates", icon: "layers", words: "agent templates settings model effort skills tools builder recipe", go: goView(() => import("./templatesview.js").then((m) => m.openTemplates())) },
   { cmd: "bugs", title: "Bugs", icon: "alert", words: "bug report defect broken fix issue problem", go: goView(() => setShared("mp.view", { kind: "bugs" })) },
   { cmd: "report-bug", title: "Report a bug", icon: "plus", words: "bug new defect broken fix issue problem", go: () => openForm("bug-report", {}) },
   { cmd: "map", title: "Agent map", icon: "map", words: "ghosts village agents where", go: goView(() => setShared("mp.view", { kind: "map" })) },
@@ -183,11 +185,40 @@ export function runCommand(c) {
     showCenter("mp-view");
     return;
   }
+  // "templates:<spacedock>|<op>|<arg>" shows Agents > Templates for that project and drives it (pick <slug>, set <field>=<value>, save),
+  // so a check can show the real window (task P27.SS3.SH1.T3).
+  const tp = /^templates[:=]([^|]*)\|?([a-z]*)(?:\|(.*))?$/.exec(String(c));
+  if (tp) {
+    const slug = tp[1].trim() ? cachedSpacedock(tp[1].trim())?.slug ?? tp[1].trim() : null;
+    if (slug) selectProject(slug, "overview");
+    import("./templatesview.js").then((m) => { m.openTemplates(slug); return m.devTemplates(slug, tp[2], tp[3] ?? ""); }).catch(() => {});
+    showCenter("mp-view");
+    return;
+  }
   // "peek:<address>" opens the look-only terminal peek for that address, as clicking a remote agent does (task P10.SS1.SH1.T72).
   const pk = /^peek[:=](.+)$/.exec(String(c));
   if (pk) {
     const addr = pk[1].trim();
     import("./termpeek.js").then((m) => m.openTermPeek(addr, null));
+    return;
+  }
+  // "shell:<task>" opens the Task panel's live shell for that Task, as its "Open live shell" button does
+  // (task P22.SS2.SH1.T3, for the proof window).
+  const shl = /^shell[:=](.+)$/.exec(String(c));
+  if (shl) {
+    const task = shl[1].trim();
+    import("./termshell.js").then((m) => m.openTermShell(task, `Shell · #${task}`));
+    return;
+  }
+  // "term-api:off" stops live terminals from using the herdr API path, so the next one opens through the hc
+  // fallback; "term-api:on" puts the default back (task P22.SS2.SH1.T3).
+  const ta = /^term-api[:=](on|off)$/.exec(String(c).trim());
+  if (ta) {
+    import("./termbridge.js").then((m) => {
+      m.setApiOff(ta[1] === "off");
+      toast(ta[1] === "off" ? "Live terminals: herdr API path off" : "Live terminals: herdr API path on",
+        ta[1] === "off" ? "The next live terminal opens through the hc fallback." : "Live terminals find their bridge through the herdr API first.", "info");
+    });
     return;
   }
   // "chat-pick:<agent>" shows only that agent's conversation in the chat column, as clicking its name there does

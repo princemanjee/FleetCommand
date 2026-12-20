@@ -37,9 +37,19 @@ export interface MoveOptions {
   /** How long the new host has to answer its probe (default 60 s). */
   probeWithinMs?: number;
   sleep?: (ms: number) => Promise<void>;
+  /** Every machine whose route setting a move of OmniRoute changes (default: the old host, the new host and this one). */
+  machines?: () => Promise<string[]>;
 }
 
 const FLEETCTL = "fleetctl";
+/** The service whose address each machine keeps in its settings (`starfleet_command_sector`, set by `route use`). */
+const ROUTE_SERVICE = "omniroute";
+const ROUTE_SETTING = "starfleet_command_sector";
+
+/** What `route use` is given on `machine` when the service runs on `host`: its own address there, else the host. */
+export function routeChoice(machine: string, host: string): string {
+  return machine.toLowerCase() === host.toLowerCase() ? "own" : host;
+}
 
 function localExec(sector: string, run: Runner | undefined): ExecOn {
   return async (host, argv, timeoutMs) => {
@@ -72,6 +82,7 @@ export function moveSteps(
   from: string,
   to: string,
   isPlanHome: boolean,
+  routeMachines: string[] = [],
 ): string[] {
   return [
     `stop ${name} on ${from} (fleetctl services stop ${name})`,
@@ -80,6 +91,10 @@ export function moveSteps(
     isPlanHome
       ? `point every machine at ${to} (fleetctl plan home ${to})`
       : `record ${to} as ${name}'s host in services.json`,
+    ...routeMachines.map(
+      (m) =>
+        `${m}: route use ${routeChoice(m, to)} (sets ${ROUTE_SETTING} in ${m}'s settings.json; back to ${routeChoice(m, from)} on rollback)`,
+    ),
     `if the probe never answers: start ${name} on ${from} again and say why`,
     `write a ledger record (service.move: from ${from}, to ${to}, who, probe result)`,
   ];
@@ -138,7 +153,27 @@ export async function moveService(
   }
 
   const isPlanHome = def.host_setting === "plan_home_sector";
-  const steps = moveSteps(serviceName, from, targetHost, isPlanHome);
+  const setsRoute = serviceName === ROUTE_SERVICE;
+  let routeMachines: string[] = [];
+  if (setsRoute) {
+    const listed = o.machines
+      ? await o.machines().catch(() => [])
+      : [here, from, targetHost];
+    const seen = new Set<string>();
+    routeMachines = [...listed, from, targetHost].filter((m) => {
+      const k = m.toLowerCase();
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  }
+  const steps = moveSteps(
+    serviceName,
+    from,
+    targetHost,
+    isPlanHome,
+    routeMachines,
+  );
   if (o.dryRun) {
     out(
       `dry run: move ${serviceName} from ${from} to ${targetHost}; nothing changed`,
@@ -205,8 +240,7 @@ export async function moveService(
     } while (Date.now() - t0 < within);
   }
 
-  if (!answered) {
-    const why = `${serviceName} did not answer on ${targetHost} within ${Math.round(within / 1000)} s (${saw || "no answer"})`;
+  const rollBack = async (why: string) => {
     err(`${why}; moving it back to ${from}`);
     await exec(targetHost, [...svc, "stop", serviceName], 60_000);
     const back = await exec(from, [...svc, "start", serviceName], 120_000);
@@ -216,10 +250,48 @@ export async function moveService(
       );
     else out(`${serviceName} is running on ${from} again`);
     await ledger(false, saw || "no answer", why);
+  };
+
+  if (!answered) {
+    await rollBack(
+      `${serviceName} did not answer on ${targetHost} within ${Math.round(within / 1000)} s (${saw || "no answer"})`,
+    );
     return false;
   }
 
   out(`${serviceName} answers on ${targetHost}`);
+  if (setsRoute) {
+    // Each machine keeps the address in its own settings (`route use`); a machine that cannot be set puts the
+    // ones already set back and the service goes back too, so no machine is left pointing at a dead address.
+    const done: string[] = [];
+    for (const m of routeMachines) {
+      const r = await exec(
+        m,
+        [FLEETCTL, "route", "use", routeChoice(m, targetHost)],
+        60_000,
+      );
+      if (r.code === 0) {
+        done.push(m);
+        out(`${m}: route set to ${routeChoice(m, targetHost)}`);
+        continue;
+      }
+      for (const d of done) {
+        const b = await exec(
+          d,
+          [FLEETCTL, "route", "use", routeChoice(d, from)],
+          60_000,
+        );
+        if (b.code !== 0)
+          err(
+            `${d}: route not put back to ${routeChoice(d, from)}: ${b.stdout.trim()}`,
+          );
+      }
+      await rollBack(
+        `the route on ${m} could not be set to ${routeChoice(m, targetHost)} (${r.stdout.trim() || `exit ${r.code}`})`,
+      );
+      return false;
+    }
+  }
   if (isPlanHome) {
     // `fleetctl plan home` sets it on every machine (task P10.SS1.SH1.T92).
     const r = await exec(here, [FLEETCTL, "plan", "home", targetHost], 120_000);
@@ -234,10 +306,6 @@ export async function moveService(
       );
     }
   }
-  if (serviceName === "omniroute")
-    err(
-      "note: OmniRoute's address in each machine's route settings is not changed by this command; check them",
-    );
   await ledger(true, saw || "answered");
   out(`moved ${serviceName} from ${from} to ${targetHost}`);
   return true;

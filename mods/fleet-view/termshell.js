@@ -8,7 +8,17 @@ import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { theme, props, closeOverlay, terminals, openOverlay } from "herdr";
 import { iconEl, rememberFocus, hp } from "./lib.js";
 import { BridgeView, ensureBridge } from "./bridgeclient.js";
-import { screenLines, rowRuns, ICON_FONT } from "./termpeek.js";
+import { screenLines, rowRuns, ICON_FONT, pathChip } from "./termpeek.js";
+import { PATH_HC } from "./termbridge.js";
+
+// The status line: live (and how it was reached, with the herdr API's failure when it fell back), reconnecting
+// or ended (task P22.SS2.SH1.T3).
+export function shellStatus(v) {
+  if (v.exit) return `The shell ended${v.exit.code == null ? "" : ` (code ${v.exit.code})`}`;
+  if (!v.live) return "Reconnecting…";
+  const why = v.path === PATH_HC ? ` herdr API failed (${v.failed ?? "no reason given"}); connected through hc instead.` : "";
+  return `Live.${why} Closing this window leaves the shell running.`;
+}
 
 const MOD = "fleet-view";
 
@@ -76,7 +86,7 @@ export class TermShell {
           onChange: () => {
             const v = this.view;
             this.lines = screenLines(v.text);
-            this.status = v.exit ? `The shell ended${v.exit.code == null ? "" : ` (code ${v.exit.code})`}` : v.live ? "Live. Closing this window leaves the shell running." : "Reconnecting…";
+            this.status = shellStatus(v);
             this.err = v.exit ? null : v.err;
             if (this.scroll && this.lines.length > 0) { try { this.scroll.scroll_to_item(this.lines.length - 1); } catch {} }
             try { cx.notify(); } catch {}
@@ -95,10 +105,17 @@ export class TermShell {
     try { cx.stop_propagation?.(); } catch {}
   }
 
-  close() {
-    this.closed = true; // the shell itself stays; only this view and its socket go
+  // The overlay went (Close, Esc, an outside click): main.js calls this. The shell itself stays; only this view
+  // and its socket go.
+  gone() {
+    if (this.closed) return;
+    this.closed = true;
     try { this.view?.close(); } catch {}
     try { this.scroll?.release(); } catch {}
+  }
+
+  close() {
+    this.gone();
     try { closeOverlay(this.p.overlay); } catch {}
   }
 
@@ -115,6 +132,7 @@ export class TermShell {
         .child(iconEl("terminal", t.muted, 14))
         .child(div().text_size(T.text.base).font_semibold().child(this.p.name ?? `Shell · task ${this.task}`))
         .child(div().flex_1())
+        .when(Boolean(this.view?.path), (el) => el.child(pathChip(t, this.view.path, Boolean(this.view.exit))))
         .child(h_flex().id("fv-ts-close").flex_none().gap(4).items_center().px(8).h(T.h.btnSm).rounded(T.r.ctrl)
           .cursor_pointer().text_size(T.text.sm).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => this.close())

@@ -22,6 +22,7 @@ import {
   agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, offWord, } from "./lib.js";
 import { projectCopies, inFlightCount, copyNote, sidebarProjectRight } from "./copies.js";
 import { openForm } from "./form.js";
+import { openTemplates } from "./templatesview.js";
 import { loadMailbox, publishCount } from "./mailbox.js";
 import { LEFT, isCollapsed, MODES, modeOf, applyMode, forceMode, layoutKey, userToggleLeft, setChat, chatState, wantedLayout, openAgentPage, strayPanels } from "./toolbar.js";
 
@@ -446,6 +447,9 @@ export class Sidebar {
       // group last. No per-row project badge (they truncated); the project is the group.
       const all = allAgents(this.projects);
       count = all.length;
+      // Agents > Templates (task P27.SS3.SH1.T3): the recipes agents are built from, above the agents themselves.
+      if (!q || hit("templates recipes models")) rows.push({ key: "agt:templates", level: 1, label: "Templates", sec, exp: null, sel: v.kind === "templates",
+        icon: () => iconEl("layers", t.muted, 13), open: () => openTemplates(), right: { tip: "Every agent template and its settings" } });
       const groups = agentGroups(this.projects, all);
       // The First Mate is pinned at the top of the tree: its group comes first, and it is first in it (allAgents).
       const hasMate = (g) => g.ag.some(({ a }) => a.firstMate);
