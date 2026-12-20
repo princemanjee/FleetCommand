@@ -20,6 +20,10 @@ export const SUPERVISOR_LEFT_FOR_OWNER_KIND = "supervisor.left_for_owner";
 export const SUPERVISOR_SKIPPED_KIND = "supervisor.skipped";
 /** The Director started a ready Task (task P10.SS1.SH1.T165): the machine, the class and why. */
 export const SUPERVISOR_STARTED_KIND = "supervisor.started";
+/** The Director set a blocked Task back to todo because what it waited on is gone (task P10.SS1.SH1.T172). */
+export const SUPERVISOR_UNBLOCKED_KIND = "supervisor.unblocked";
+/** The Director raised a Task blocked with no recorded reason to the First Mate, once (task P10.SS1.SH1.T172). */
+export const SUPERVISOR_RAISED_KIND = "supervisor.raised";
 
 /** The supervision verbs the First Mate (and the Director) can note with `fleetctl supervisor note`. */
 export const SUPERVISOR_NOTE_VERBS = [
@@ -29,6 +33,8 @@ export const SUPERVISOR_NOTE_VERBS = [
   "left_for_owner",
   "skipped",
   "started",
+  "unblocked",
+  "raised",
 ] as const;
 export type SupervisorNoteVerb = (typeof SUPERVISOR_NOTE_VERBS)[number];
 
@@ -41,6 +47,8 @@ export const SUPERVISOR_NOTE_KIND_MAP: Readonly<
   left_for_owner: SUPERVISOR_LEFT_FOR_OWNER_KIND,
   skipped: SUPERVISOR_SKIPPED_KIND,
   started: SUPERVISOR_STARTED_KIND,
+  unblocked: SUPERVISOR_UNBLOCKED_KIND,
+  raised: SUPERVISOR_RAISED_KIND,
 };
 
 export const SUPERVISOR_NOTE_KINDS: ReadonlySet<string> = new Set(
@@ -75,7 +83,7 @@ export interface SupervisorCommandOptions {
 }
 
 export const SUPERVISOR_USAGE = [
-  "Usage: fleetctl supervisor note <checked|nudged|retried|left_for_owner|skipped|started> <task> --why <text> [--sent <text>] [--rule <id>] [--root <path>] [--json]",
+  "Usage: fleetctl supervisor note <checked|nudged|retried|left_for_owner|skipped|started|unblocked|raised> <task> --why <text> [--sent <text>] [--rule <id>] [--root <path>] [--json]",
 ];
 
 /** Normalize and validate the verb (accepts `left-for-owner` as a convenience for `left_for_owner`). */

@@ -947,6 +947,9 @@ describe("fleet-view: Ship's Log shows the whole fleet and names every scope hon
     expect(m.supervisorActionLabel("gave_up")).toBe("gave up on");
     // The Director's starts (task P10.SS1.SH1.T165).
     expect(m.supervisorActionLabel("started")).toBe("started");
+    // The Director's review of blocked Tasks (task P10.SS1.SH1.T172).
+    expect(m.supervisorActionLabel("unblocked")).toBe("unblocked");
+    expect(m.supervisorActionLabel("raised")).toBe("raised to the First Mate");
 
     const t = {
       surface: "#111",
