@@ -169,6 +169,7 @@ import {
   scanChatNudges,
 } from "./supervisor.ts";
 import { getVersion } from "./version.ts";
+import { createFeed, type Feed, type FeedOptions } from "./livestore-feed.ts";
 import { homedir } from "node:os";
 import { writeTokenRecords } from "./token-ledger.ts";
 import { monitorSpacedock } from "./vice-admiral.ts";
@@ -398,6 +399,11 @@ export interface WatchOptions {
    * ready Tasks queued for the First Mate (task P10.SS1.SH1.T74); `null` never. Default 30 s.
    */
   unblockMs?: number | null;
+  /**
+   * The live store feed (P26.SS2.SH1.T2): ledger records, plan changes and machine state put into the store
+   * from where they were. Runs only on a machine that joined (`fleetctl livestore join`); `null` never.
+   */
+  liveFeed?: Partial<FeedOptions> | null;
   /** How often the charters' `[[loops]]` are checked and the due ones run (task P19.SS1.SH1.T1); `null` never. Default 60 s. Tests pass `loopDeps`. */
   loopsMs?: number | null;
   loopDeps?: LoopPassDeps;
@@ -1157,8 +1163,38 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastRoute = 0;
   let routing: Promise<void> | undefined;
   const verifySyncPaths = new Set<string>();
+  // The live store feed: none unless this machine joined the store. It runs beside the loop, so an unreachable
+  // store never holds up the watcher's other work.
+  const feedHome = o.fleetHome ?? getFleetHome();
+  const watcherStartedAt = new Date().toISOString();
+  let liveFeed: Feed | null = null;
+  try {
+    liveFeed =
+      o.liveFeed === null
+        ? null
+        : createFeed({
+            fleetHome: feedHome,
+            log: o.log,
+            machinePass: () => ({
+              version: getVersion(),
+              os: process.platform,
+              reachable: true,
+              watcher: { pid: process.pid, startedAt: watcherStartedAt },
+            }),
+            ...o.liveFeed,
+          });
+  } catch (e) {
+    o.log?.(
+      `live store: feed not started: ${e instanceof Error ? e.message : String(e)}`,
+    );
+  }
+  let feeding: Promise<void> | undefined;
   try {
     while (!stop.signal.aborted) {
+      if (liveFeed !== null && feeding === undefined)
+        feeding = liveFeed.pass().finally(() => {
+          feeding = undefined;
+        });
       pollLedgers(paths, {
         ...o,
         onRecord: sink,
@@ -1807,6 +1843,8 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   } finally {
     stop.abort();
     await core.catch(() => {});
+    await feeding?.catch(() => {});
+    liveFeed?.close();
     await berthPushing?.catch(() => {});
     await unblocking?.catch(() => {});
     releaseWatcher(paths, token);

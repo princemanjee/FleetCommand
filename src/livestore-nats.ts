@@ -19,7 +19,13 @@ export interface NatsConn {
   /** Errors the server sent (`-ERR`), oldest first. */
   errors: string[];
   /** Send one message and wait for the first answer. Rejects early on a permission refusal. */
-  request(subject: string, payload: string, ms?: number): Promise<NatsMessage>;
+  request(
+    subject: string,
+    payload: string,
+    ms?: number,
+    /** Header lines such as `KV-Operation: DEL`; sent as a header message. */
+    headers?: string[],
+  ): Promise<NatsMessage>;
   close(): void;
 }
 
@@ -170,7 +176,7 @@ export function connectNats(
     };
     const conn: NatsConn = {
       errors,
-      request(subject, payload, wait = 3000) {
+      request(subject, payload, wait = 3000, headers) {
         const reply = `${inbox}.${++seq}`;
         return new Promise<NatsMessage>((res, rej) => {
           const t = setTimeout(() => {
@@ -188,7 +194,14 @@ export function connectNats(
             },
           });
           const bytes = Buffer.byteLength(payload);
-          wire?.send(`PUB ${subject} ${reply} ${bytes}\r\n${payload}\r\n`);
+          if (headers !== undefined && headers.length > 0) {
+            const head = `NATS/1.0\r\n${headers.join("\r\n")}\r\n\r\n`;
+            const hb = Buffer.byteLength(head);
+            wire?.send(
+              `HPUB ${subject} ${reply} ${hb} ${hb + bytes}\r\n${head}${payload}\r\n`,
+            );
+          } else
+            wire?.send(`PUB ${subject} ${reply} ${bytes}\r\n${payload}\r\n`);
         });
       },
       close: done,
@@ -326,4 +339,72 @@ export async function kvGet(
     value: Buffer.from(msg.data ?? "", "base64").toString("utf8"),
     time: msg.time ?? "",
   };
+}
+
+/** Delete one key: the same delete marker a key-value client leaves, so a watcher sees the key go. */
+export async function kvDelete(
+  c: NatsConn,
+  bucket: string,
+  key: string,
+): Promise<void> {
+  const m = await c.request(`$KV.${bucket}.${key}`, "", 3000, [
+    "KV-Operation: DEL",
+  ]);
+  if (m.status === 503) throw new NatsError(`bucket ${bucket} does not exist`);
+  const e = apiError(api(m));
+  if (e !== null)
+    throw new NatsError(`delete ${key} failed: error ${e.err || e.code}`);
+}
+
+/** The most Ship's Log lines the store keeps; the oldest go first. */
+export const LOG_STREAM = "LOG";
+export const LOG_MAX_MSGS = 50_000;
+
+/**
+ * Make the Ship's Log stream if it is not there: one line per subject (`log.<key>`), so a line sent twice is
+ * still one line, and capped, the oldest dropped.
+ */
+export async function ensureLogStream(c: NatsConn): Promise<void> {
+  const cfg = {
+    name: LOG_STREAM,
+    subjects: ["log.>"],
+    retention: "limits",
+    max_consumers: -1,
+    max_msgs: LOG_MAX_MSGS,
+    max_bytes: -1,
+    max_age: 0,
+    max_msgs_per_subject: 1,
+    max_msg_size: -1,
+    storage: "file",
+    discard: "old",
+    num_replicas: 1,
+    allow_direct: true,
+  };
+  const e = apiError(
+    api(
+      await c.request(
+        `$JS.API.STREAM.CREATE.${LOG_STREAM}`,
+        JSON.stringify(cfg),
+      ),
+    ),
+  );
+  if (e !== null && e.err !== 10058)
+    throw new NatsError(
+      `could not make the log stream: error ${e.err || e.code}`,
+    );
+}
+
+/** Append one Ship's Log line under `log.<key>`; resolves with the stream sequence. */
+export async function logAppend(
+  c: NatsConn,
+  key: string,
+  value: string,
+): Promise<number> {
+  const m = await c.request(`log.${key}`, value);
+  if (m.status === 503) throw new NatsError("the log stream does not exist");
+  const j = api(m);
+  const e = apiError(j);
+  if (e !== null)
+    throw new NatsError(`log ${key} failed: error ${e.err || e.code}`);
+  return Number(j.seq ?? 0);
 }
