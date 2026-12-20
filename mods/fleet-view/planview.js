@@ -10,7 +10,7 @@ import { demoPlanItems } from "./demo.js";
 import {
   STATUSES, buildPlanModel, levelNames, labelsFromExport, planListCall, planLabelsCall, treeRows, summaryLine, progressText, boardColumns,
   waitingOn, pathNames, childrenOf, countsOf, chatCall, inboxListCall, messageStateLines, mergeCall, berthListCall, berthDiffCall, agentListCall, berthOf, terminalOf,
-  detailRows, workflowViewCall, workflowRows,
+  detailRows, workflowViewCall, workflowRows, DELEGATE_CLASSES, delegateCall, agentChip,
 } from "./planmodel.js";
 
 const PANEL_TABS = [["detail", "Detail"], ["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
@@ -57,6 +57,7 @@ export function reloadPlan(host, p, cx) {
       const w = await fc(p, workflowViewCall(rootOf(p)));
       s.workflows = w.ok && Array.isArray(w.json) ? w.json : [];
     } else s.workflows = [];
+    await loadTerminals(p, s);
     s.loading = false;
     s.error = r.error;
     s.model = r.model;
@@ -67,6 +68,14 @@ export function reloadPlan(host, p, cx) {
   });
 }
 
+// The live terminals (`agent ls --json`) the board cards' agent chips read their state from (task P21.SS2.SH1.T1).
+async function loadTerminals(p, s) {
+  if (demo()) { s.terminals = []; return; }
+  const a = await fc(p, agentListCall());
+  s.terminals = a.ok && Array.isArray(a.json) ? a.json : [];
+}
+
+const stop = (_e, cx) => cx.stop_propagation();
 const statusDot = (status) => div().flex_none().size(T.dot).rounded_full().bg(TASK_COLOR[status] ?? "#9aa3ad");
 
 // ---------------------------------------------------------------- tree
@@ -131,8 +140,52 @@ function board(host, t, p, s) {
         .child(h_flex().gap(T.sp.sm).items_center().text_size(T.text.xs).text_color(t.dim)
           .child(div().child(x.ref != null ? `#${x.ref}` : x.id))
           .child(div().text_color(pcolor).child(plabel))
-          .when(wait.length > 0, (el) => el.child(div().text_color(WARN).child(`after ${wait.join(", ")}`))));
+          .when(wait.length > 0, (el) => el.child(div().text_color(WARN).child(`after ${wait.join(", ")}`))))
+        .child(delegateRow(host, t, p, s, x));
     }))));
+}
+
+// ---------------------------------------------------------------- delegate (task P21.SS2.SH1.T1)
+const CHIP_COLOR = { working: OK, idle: "#9aa3ad", assigned: "#9aa3ad", review: "#6f9fd0", blocked: BAD, done: OK, exited: BAD, asleep: WARN };
+// Hands the card to an agent: `fleetctl task delegate`, then the plan and the terminals are read again so the chip turns.
+function delegate(host, p, s, id, cx) {
+  const d = s.delegate;
+  if (!d?.cls || d.busy) return;
+  d.busy = true; d.error = null; cx.notify();
+  cx.spawn(async (cx) => {
+    const r = await fc(p, delegateCall(id, d.cls, d.model, rootOf(p)), 120000);
+    if (r.ok) {
+      s.delegate = null;
+      toast("Delegated", `${id} handed to ${d.cls}${d.model ? ` (${d.model})` : ""}`, "success");
+      s.loading = false;
+      reloadPlan(host, p, cx);
+    } else { d.busy = false; d.error = String(r.err ?? "not delegated").replace(/^fleetctl task delegate: /, ""); }
+    cx.notify();
+  });
+}
+// The agent chip (agent · live state) and, until the card is running, the Delegate button with its picker.
+function delegateRow(host, t, p, s, x) {
+  const chip = agentChip(x, terminalOf(s.terminals, x.id, null));
+  const d = s.delegate?.task === x.id ? s.delegate : null;
+  const open = (_e, cx) => { s.delegate = { task: x.id, cls: null, model: null, busy: false, error: null }; cx.notify(); };
+  const pick = (id, label, on, click) => h_flex().id(id).h(22).px(T.sp.md).rounded(T.r.chip).items_center().text_size(T.text.xs).font_medium().cursor_pointer()
+    .bg(on ? t.accent : t.raised).text_color(on ? t.accent_foreground : t.foreground).on_mouse_down("left", stop).on_click(click).child(label);
+  const cls = d ? DELEGATE_CLASSES.find((c) => c.id === d.cls) : null;
+  return v_flex().gap(T.sp.sm).id(`mp-plan-agent-${x.id}`)
+    .when(Boolean(chip), (el) => el.child(h_flex().id(`mp-plan-chip-${x.id}`).gap(T.sp.sm).items_center().h(20).px(T.sp.md).rounded(T.r.chip).bg(t.raised).self_start()
+      .child(div().flex_none().size(T.dot).rounded_full().bg(CHIP_COLOR[chip.state] ?? "#9aa3ad"))
+      .child(div().text_size(T.text.xs).text_color(t.foreground).child(chip.text))))
+    .when(Boolean(chip?.report), (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(chip.report)))
+    .when(!d && (!chip || chip.state === "assigned") && x.status !== "done", (el) => el.child(button(t, `mp-plan-delegate-${x.id}`, "Delegate", open, { small: true, iconName: "send" })))
+    .when(Boolean(d), (el) => el.child(v_flex().gap(T.sp.sm)
+      .child(div().text_size(T.text.xs).text_color(t.muted).child("Ship Class"))
+      .child(h_flex().gap(T.sp.xs).flex_wrap().children(DELEGATE_CLASSES.map((c) => pick(`mp-plan-dc-${x.id}-${c.id}`, c.label, d.cls === c.id, (_e, cx) => { d.cls = c.id; d.model = c.models[0] ?? null; cx.notify(); }))))
+      .when(Boolean(cls?.models.length), (el) => el.child(div().text_size(T.text.xs).text_color(t.muted).child("Model"))
+        .child(h_flex().gap(T.sp.xs).flex_wrap().children(cls.models.map((m) => pick(`mp-plan-dm-${x.id}-${m}`, m[0].toUpperCase() + m.slice(1), d.model === m, (_e, cx) => { d.model = m; cx.notify(); })))))
+      .when(Boolean(d.error), (el) => el.child(div().text_size(T.text.xs).text_color(BAD).whitespace_normal().child(d.error)))
+      .child(h_flex().gap(T.sp.sm)
+        .child(button(t, `mp-plan-dgo-${x.id}`, d.busy ? "Delegating…" : "Delegate", (_e, cx) => delegate(host, p, s, x.id, cx), { small: true, primary: true }))
+        .child(button(t, `mp-plan-dno-${x.id}`, "Cancel", (_e, cx) => { s.delegate = null; cx.notify(); }, { small: true, ghost: true })))));
 }
 
 // ---------------------------------------------------------------- task panel
