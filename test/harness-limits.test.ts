@@ -64,6 +64,30 @@ const OPENCODE_JSONC = `{
   "agent": { "local": {} }
 }`;
 
+/** The owner's `~/.claude/settings.json`, stood in: a hook he keeps, and things that stay off. */
+const CLAUDE_USER_SETTINGS = JSON.stringify({
+  includeCoAuthoredBy: true,
+  model: "opus",
+  enabledPlugins: { "x@y": true },
+  permissions: { allow: ["Bash(*)"] },
+  hooks: {
+    Stop: [{ hooks: [{ type: "command", command: "echo failure-log" }] }],
+  },
+});
+
+/** The strict arguments (task P23.SS1.SH1.T4) every claude-code launch ends with: no skills. */
+const STRICT_TAIL = [
+  "--setting-sources",
+  "project,local",
+  "--settings",
+  JSON.stringify({
+    attribution: { commit: "", pr: "" },
+    includeCoAuthoredBy: false,
+    hooks: JSON.parse(CLAUDE_USER_SETTINGS).hooks,
+  }),
+  "--disable-slash-commands",
+];
+
 /** A context whose settings files are the stand-ins above, keyed by file name. */
 function ctx(o: Partial<LimitsContext> = {}): LimitsContext {
   return {
@@ -75,7 +99,9 @@ function ctx(o: Partial<LimitsContext> = {}): LimitsContext {
         ? CODEX_TOML
         : p.endsWith("opencode.jsonc")
           ? OPENCODE_JSONC
-          : null,
+          : p.endsWith(".claude/settings.json")
+            ? CLAUDE_USER_SETTINGS
+            : null,
     probe: () => null,
     ...o,
   };
@@ -95,6 +121,7 @@ describe("claude-code", () => {
       "--strict-mcp-config",
       // The built-in Chrome server survives --strict-mcp-config; it is turned off.
       "--no-chrome",
+      ...STRICT_TAIL,
     ]);
     expect(r.notSupported).toEqual([]);
   });
@@ -106,6 +133,7 @@ describe("claude-code", () => {
     expect(r.extraArgs).toEqual([
       "--tools=Read,Bash",
       "--allowedTools=Read,Bash(bun test:*),Bash(bun run check:*)",
+      ...STRICT_TAIL,
     ]);
   });
 
@@ -140,12 +168,20 @@ describe("claude-code", () => {
       { mcp: ["rea"] },
       ctx({ given: ["rea"] }),
     );
-    expect(r.extraArgs).toEqual(["--strict-mcp-config", "--no-chrome"]);
+    expect(r.extraArgs).toEqual([
+      "--strict-mcp-config",
+      "--no-chrome",
+      ...STRICT_TAIL,
+    ]);
   });
 
   test("an unknown server and an unknown effort are said, not set", () => {
     const r = limitsOf("claude-code", { effort: "huge", mcp: ["nope"] });
-    expect(r.extraArgs).toEqual(["--strict-mcp-config", "--no-chrome"]);
+    expect(r.extraArgs).toEqual([
+      "--strict-mcp-config",
+      "--no-chrome",
+      ...STRICT_TAIL,
+    ]);
     expect(r.notSupported).toEqual([
       "effort huge: claude-code takes low, medium, high, xhigh, max",
       "MCP server nope: FleetCommand cannot start it",
@@ -165,7 +201,50 @@ describe("claude-code", () => {
       "--allowedTools=Read,Grep,Glob",
       "--strict-mcp-config",
       "--no-chrome",
+      ...STRICT_TAIL,
     ]);
+  });
+
+  test("strict: only project and local settings; the owner's hooks come back, the user's model, plugins and permissions do not; no co-author line", () => {
+    const r = limitsOf("claude-code", SEARCH);
+    expect(r.extraArgs).toContain("--setting-sources");
+    expect(r.extraArgs[r.extraArgs.indexOf("--setting-sources") + 1]).toBe(
+      "project,local",
+    );
+    const kept = JSON.parse(
+      r.extraArgs[r.extraArgs.indexOf("--settings") + 1] as string,
+    );
+    expect(Object.keys(kept).sort()).toEqual([
+      "attribution",
+      "hooks",
+      "includeCoAuthoredBy",
+    ]);
+    // The owner's file said true; a worker never credits a co-author.
+    expect(kept.includeCoAuthoredBy).toBe(false);
+    expect(kept.attribution).toEqual({ commit: "", pr: "" });
+  });
+
+  test("a template with skills keeps slash commands on; one with none turns them off", () => {
+    const none = limitsOf("claude-code", SEARCH);
+    expect(none.extraArgs).toContain("--disable-slash-commands");
+    const some = limitsOf("claude-code", SEARCH, ctx({ skills: ["tdd"] }));
+    expect(some.extraArgs).not.toContain("--disable-slash-commands");
+    expect(some.applied.join("\n")).toContain("skills: only tdd");
+  });
+
+  test("an unreadable or missing user settings file still gives the no-co-author lines", () => {
+    const r = limitsOf(
+      "claude-code",
+      SEARCH,
+      ctx({ readText: () => "{ not json" }),
+    );
+    const kept = JSON.parse(
+      r.extraArgs[r.extraArgs.indexOf("--settings") + 1] as string,
+    );
+    expect(kept).toEqual({
+      attribution: { commit: "", pr: "" },
+      includeCoAuthoredBy: false,
+    });
   });
 });
 
@@ -178,6 +257,7 @@ describe("perplexity", () => {
       "--tools=Read,Grep,Glob",
       "--allowedTools=Read,Grep,Glob",
       "--strict-mcp-config",
+      ...STRICT_TAIL,
     ]);
     expect(findShipClass("perplexity").args).toContain("--chrome");
   });

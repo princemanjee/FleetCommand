@@ -18,9 +18,17 @@
 // A test container (a Linux box reached through the Mac) has no plan home set, so its copy never syncs into the one
 // plan, and the plans page never lists a hosted container's copy.
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { hostname } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   defaultFleetSettings,
   type FleetHomeOptions,
@@ -29,6 +37,7 @@ import {
   thisSector,
   writeFleetSettings,
 } from "./fleet-home.ts";
+import { withLedgerLock } from "./ledger.ts";
 import { stripBom } from "./paths.ts";
 import { foldPlan } from "./plan-fold.ts";
 import {
@@ -111,8 +120,11 @@ function readText(file: string): string | undefined {
 }
 
 export interface HomeSyncResult {
-  /** none: no plan on either side; same: nothing to do; sent: the home had none; folded: first meeting; merged. */
-  plan: "none" | "same" | "sent" | "folded" | "merged";
+  /**
+   * none: no plan on either side; same: nothing to do; sent: the home had none; folded: first meeting; merged;
+   * busy: this machine's plan changed during every try, so nothing was written here (the next sync takes it).
+   */
+  plan: "none" | "same" | "sent" | "folded" | "merged" | "busy";
   /** On a fold: how many items joined the home's, were added under a new id, kept their id. */
   joined?: number;
   moved?: number;
@@ -120,26 +132,100 @@ export interface HomeSyncResult {
   line: string;
 }
 
+/** How many times a sync starts again when this machine's plan changed while the home was being reached. */
+export const HOME_SYNC_TRIES = 5;
+
+/** This machine's plan as a sync sees it: the shared file (or the local plan when none), and a key of both files. */
+interface HereSnapshot {
+  text: string | undefined;
+  key: string;
+}
+
+function snapshotHere(root: string): HereSnapshot {
+  const local = readText(join(root, ".fleet", "ledger", "plan.json"));
+  const shared = readText(sharedPlanPath(root));
+  return {
+    text: shared ?? local,
+    key: JSON.stringify([shared ?? null, local ?? null]),
+  };
+}
+
+function writeAtomic(file: string, text: string): void {
+  mkdirSync(dirname(file), { recursive: true });
+  const tmp = `${file}.tmp-${process.pid}-${randomUUID()}`;
+  try {
+    writeFileSync(tmp, text);
+    renameSync(tmp, file);
+  } catch (e) {
+    try {
+      unlinkSync(tmp);
+    } catch {
+      // nothing to clean up
+    }
+    throw e;
+  }
+}
+
+/**
+ * Write `text` here as the shared plan and the new base with the home, under the plan's lock, only when this
+ * machine's plan is still `seen` (task P10.SS1.SH1.T174). False when a plan write landed while the home was being
+ * reached: nothing is written, so that write is kept, and the sync starts again. The lock is taken only here, after
+ * the calls to the home, never across one.
+ */
+async function writeHereIfUnchanged(
+  root: string,
+  seen: HereSnapshot,
+  text: string,
+): Promise<boolean> {
+  // A folder fleetctl has not commissioned keeps no copy (and taking the lock would make a silo there).
+  if (!existsSync(join(root, ".fleet"))) return true;
+  return withLedgerLock(join(root, ".fleet", "ledger", "plan.json"), {}, () => {
+    if (snapshotHere(root).key !== seen.key) return false;
+    if (readText(sharedPlanPath(root)) !== text)
+      writeAtomic(sharedPlanPath(root), text);
+    if (readText(homeBasePath(root)) !== text)
+      writeAtomic(homeBasePath(root), text);
+    return true;
+  });
+}
+
 /**
  * Bring this machine's copy of `root`'s plan and the plan home's copy together (`home` reads and writes the home's
  * checkout). Both end up with the same text, and it becomes the base of the next merge.
+ *
+ * Task P10.SS1.SH1.T174: the calls to the home take time, and a plan write here may land meanwhile. This machine's
+ * copy is written only under the plan's lock and only when it is still the copy the merge used; otherwise the sync
+ * starts again from the new copy (the home already holds the earlier merge, which the next try takes as the home's
+ * side, against the same base). The lock is never held across a call to the home.
  */
 export async function syncWithHome(
   root: string,
   home: OtherSide,
   o: { machine: string; homeName: string; now?: string },
 ): Promise<HomeSyncResult> {
-  const rel = `${PLAN_DIR}/${SHARED_PLAN_FILE}`;
-  const localPlan = readText(join(root, ".fleet", "ledger", "plan.json"));
-  const hereText = readText(sharedPlanPath(root)) ?? localPlan;
-  const thereText = await home.read(rel);
-  const writeHere = (text: string) => {
-    if (existsSync(join(root, ".fleet"))) {
-      if (readText(sharedPlanPath(root)) !== text)
-        writeFileSync(sharedPlanPath(root), text);
-      writeFileSync(homeBasePath(root), text);
-    }
+  for (let i = 1; i <= HOME_SYNC_TRIES; i++) {
+    const r = await syncWithHomeOnce(root, home, o);
+    if (r !== undefined) return r;
+  }
+  return {
+    plan: "busy",
+    line: `this machine's plan changed during each of ${HOME_SYNC_TRIES} tries; nothing was written here, and the next sync with ${o.homeName} takes the changes`,
   };
+}
+
+/** One try; undefined when this machine's plan changed while the home was being reached. */
+async function syncWithHomeOnce(
+  root: string,
+  home: OtherSide,
+  o: { machine: string; homeName: string; now?: string },
+): Promise<HomeSyncResult | undefined> {
+  const rel = `${PLAN_DIR}/${SHARED_PLAN_FILE}`;
+  const seen = snapshotHere(root);
+  const hereText = seen.text;
+  // The base changes only in a sync's locked write, which checks `seen` first.
+  const base = readText(homeBasePath(root));
+  const thereText = await home.read(rel);
+  const writeHere = (text: string) => writeHereIfUnchanged(root, seen, text);
   if (hereText === undefined && thereText === undefined)
     return { plan: "none", line: "no plan on this machine or the plan home" };
   if (thereText === undefined) {
@@ -148,17 +234,16 @@ export async function syncWithHome(
       return { plan: "none", line: "this machine's plan could not be read" };
     const text = serializeShared(stripConflicts(p), p.conflicts ?? []);
     await home.write(rel, text);
-    writeHere(text);
+    if (!(await writeHere(text))) return undefined;
     return {
       plan: "sent",
       line: `the plan home ${o.homeName} had no plan: this machine's was sent`,
     };
   }
   if (hereText === undefined) {
-    writeHere(thereText);
+    if (!(await writeHere(thereText))) return undefined;
     return { plan: "same", line: `took the plan from ${o.homeName}` };
   }
-  const base = readText(homeBasePath(root));
   if (base === undefined) {
     // The first meeting: fold this machine's copy into the one plan.
     const one = parseShared(thereText);
@@ -182,7 +267,7 @@ export async function syncWithHome(
       };
     const text = serializeShared(plain, r.plan.conflicts ?? []);
     if (text !== thereText) await home.write(rel, text);
-    writeHere(text);
+    if (!(await writeHere(text))) return undefined;
     return {
       plan: "folded",
       joined: r.joined.length,
@@ -202,11 +287,11 @@ export async function syncWithHome(
       line: "the two plans could not be merged; nothing changed",
     };
   if (merged === thereText && merged === hereText) {
-    writeHere(merged);
+    if (!(await writeHere(merged))) return undefined;
     return { plan: "same", line: `the plan matches ${o.homeName}'s` };
   }
   if (merged !== thereText) await home.write(rel, merged);
-  writeHere(merged);
+  if (!(await writeHere(merged))) return undefined;
   return { plan: "merged", line: `merged with ${o.homeName}'s plan` };
 }
 

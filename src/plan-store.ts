@@ -16,6 +16,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { formatBlockReason, impliedReason } from "./blocked-review.ts";
 import { SILO_DIR } from "./commission.ts";
 import type { StoredOption } from "./decision-options.ts";
 import { topLevelQuick } from "./git-disk.ts";
@@ -809,7 +810,7 @@ export function findRepoRoot(start: string, o: PlanOptions = {}): string {
  * Bug B28: what `dir` is to this process: a "folder", "missing" (absent or not a folder), or the error code
  * (EPERM, EACCES) when it may not even look the path up. macOS privacy refuses the look-up itself for a GUI
  * app not allowed into Documents, so `existsSync` said false and FleetView on the Mac read
- * `not a folder: /Users/macstudio/Documents/GitHub/wipEout` for a repository that is there.
+ * `not a folder: /Users/me/Documents/GitHub/wipEout` for a repository that is there.
  */
 export function folderKind(dir: string): "folder" | "missing" | string {
   try {
@@ -1873,6 +1874,14 @@ export function stampStatus(
   return next;
 }
 
+/** The plan alone, for a reason recorded at block time: nothing outside it is known. */
+const NO_OUTSIDE_CHECKS = {
+  signedIn: () => undefined,
+  machineUp: () => undefined,
+  reportResolved: () => false,
+  openReportKey: () => undefined,
+};
+
 /** start, done or block: set the status the verb names. */
 export const VERB_STATUS = {
   start: "doing",
@@ -1937,6 +1946,13 @@ export async function moveItem(
     );
     if (verb === "block" && o.reason !== undefined)
       next.blocked_reason = o.reason;
+    // Every block records what it waits on (task P10.SS1.SH1.T172): with no reason given, the one the plan
+    // shows (an open decision on the Task, a dependency not done) is recorded, so the Director can check it.
+    if (verb === "block" && o.reason === undefined && next.level === "task") {
+      const implied = impliedReason(current, next, NO_OUTSIDE_CHECKS);
+      if (implied !== undefined)
+        next.blocked_reason = formatBlockReason(implied);
+    }
     return {
       plan: {
         ...current,

@@ -585,6 +585,7 @@ export function parseEngineResult(r, { json: expectJson = false, command } = {})
 //   approve|reject <id>        --root <path>; the revise note stays (--note)
 //   worktree diff <id>         berth diff <id> --repo <path>
 //   worktree merge <id>        berth merge <id> --repo <path>
+//   git|fs <verb> (tid)        --repo <path> --task <tid> --json
 //   project attach|detach <m>  spacedock attach|detach <m> --spacedock <path>
 //   agent set|rm|join          the roster is fleet-wide: no spacedock option
 //   secret share|unshare       --with <agent>: one call for each agent of the spacedock
@@ -618,9 +619,11 @@ export function toFleetctlCalls(positional, options = {}, resolve = cachedSpaced
     || a === "usage"
     || decision
     || (a === "worktree" && (b === "diff" || b === "merge"))
+    || ((a === "git" || a === "fs") && "p" in opts)
     || (a === "project" && ["set", "rm", "attach", "detach"].includes(b));
   if (!scoped || !("p" in opts || "as" in opts)) return [{ positional: pos, options: opts }];
-  const { p, as, to, note } = opts;
+  const { p, as, to, note, tid } = opts;
+  delete opts.tid;
   // `task block` takes the reason (fleetctl stores it); no other verb here has one.
   const keepReason = a === "task" && b === "block";
   for (const k of ["p", "as", "reason", "note", "to", "task"]) if (!(k === "reason" && keepReason)) delete opts[k];
@@ -643,6 +646,8 @@ export function toFleetctlCalls(positional, options = {}, resolve = cachedSpaced
   if (a === "task") return [call(pos, { root: sd.path }, sd)];
   if (decision) return [call(pos, { root: sd.path, ...(note ? { note: String(note) } : {}) }, sd)];
   if (a === "worktree") return [call(["berth", b, ...pos.slice(2)], { repo: sd.path }, sd)];
+  // `git diff|files|show` and `fs tree|read|stat` (the Changes tab's tiered loading, file tree and file view) name the Task with `tid`.
+  if (a === "git" || a === "fs") return [call(pos, { repo: sd.path, task: String(tid), json: true }, sd)];
   // The spacedock is named by its folder: two fleets may hold one of the same name.
   if (a === "project" && (b === "attach" || b === "detach")) return [call(["spacedock", b, ...pos.slice(2)], { spacedock: sd.path }, sd)];
   if (a === "usage") return [call(pos, { repo: sd.path }, sd)];
@@ -695,6 +700,8 @@ const READ_ONLY = [
   ["fighter", "reservations"], ["pr", "list"], ["board"], ["topology"], ["secret", "list"],
   ["sector", "here"], ["usage"], ["stats"], ["spend", "panel"], ["spend"], ["waste"], ["limits"], ["watch", "supervisor"],
   ["mr", "show"], ["worktree", "diff"], ["berth", "diff"], ["bearings"], ["status"],
+  ["git", "status"], ["git", "files"], ["git", "diff"], ["git", "show"], ["git", "log"],
+  ["fs", "tree"], ["fs", "read"], ["fs", "stat"],
   ["mailbox", "marks"], // the Mailbox's marks on the plan home (task P10.SS1.SH1.T91)
   ["inbox", "list"], // an agent's steering inbox in its chat box (task P10.SS1.SH1.T136)
 ];
@@ -2664,6 +2671,37 @@ export async function loadEvents(slug, { brief = false } = {}) {
 }
 // The last ledger read that worked, per spacedock (task P10.SS1.SH1.T164).
 const LAST_EVENTS = (globalThis.__fvLastEvents ??= new Map());
+// The chat's records of a spacedock on this machine, read from its chat-only file (task P10.SS1.SH1.T176: the owner,
+// 19 Dec 15:54, "chat window is empty AGAIN.. when are we going to have apermenant fix for this??"). fleetctl writes
+// every message, approval and Ship report to `.fleet/ledger/chat.jsonl` as it writes the ledger, and keeps that file
+// under 512 KiB (src/chat-log.ts), so the window reads it itself in one go: no fleetctl call, however big the ledger
+// and however busy the machine. No such file yet (a fleetctl older than this, or nothing written since): the ledger,
+// as loadEvents reads it. Another machine's copy: loadEvents (its snapshot).
+export const CHAT_FILE = "chat.jsonl";
+/** The records of the chat file of the copy at `path` on this machine, or null when there is none (or no read). */
+export async function readChatFile(path) {
+  if (!path) return null;
+  const text = await readHere(`${slash(path)}/.fleet/ledger/${CHAT_FILE}`).catch(() => null);
+  return typeof text === "string" ? mapLedgerEvents(jsonl(text)) : null;
+}
+/**
+ * The folder of this machine's spacedock `slug`, read from the fleet home's `spacedocks.json` (src/fleet-home.ts) with
+ * no fleetctl call: a window just started knows no spacedock yet (task P10.SS1.SH1.T176). null for another machine's
+ * slug, or when it is not listed there.
+ */
+export async function localSpacedockPath(slug) {
+  const { fleet, name } = parseSpacedockSlug(slug);
+  if (!name || !isLocalFleet(fleet)) return null;
+  const list = parse(await readHere(`${fleetHome()}/spacedocks.json`).catch(() => null), []);
+  const hit = arr(list).find((e) => e && e.name === name && typeof e.path === "string");
+  return hit ? slash(hit.path) : null;
+}
+export async function loadChatEvents(slug) {
+  if (!slug || demo() || isHerdrSlug(slug)) return loadEvents(slug);
+  const sd = cachedSpacedock(slug);
+  if (!sd?.path || !isLocalFleet(sd.fleet)) return loadEvents(slug);
+  return (await readChatFile(sd.path)) ?? loadEvents(slug);
+}
 // Firstmate projects and Herdr spaces have no team log; a message to one of their agents is typed into
 // its terminal. What was sent from here (and why a send failed) is kept for this session so the chat shows it.
 const LOCAL_CHAT = (globalThis.__fvLocalChat ??= {});

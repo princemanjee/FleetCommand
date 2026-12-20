@@ -958,8 +958,9 @@ describe("fleet-view: talk to the First Mate from any screen", () => {
     ]);
     const { readFileSync } = await import("node:fs");
     const chat = readFileSync(joinPath(p, modDir, "chat.js"), "utf8");
+    // Also not while a saved list shows before the project is loaded (task P10.SS1.SH1.T176).
     expect(chat).toContain(
-      ".when(!p && !this.fmTo, (el) => el.child(this.picker(t)))",
+      ".when(!p && !this.fmTo && !this.openingList(), (el) => el.child(this.picker(t)))",
     );
   });
 

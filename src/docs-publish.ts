@@ -28,6 +28,7 @@ import type { FleetHomeOptions } from "./fleet-home.ts";
 import { addHold } from "./hold.ts";
 import { isPlanHome, planHome } from "./plan-home.ts";
 import {
+  answeringDecision,
   type Hold,
   nextId,
   type Plan,
@@ -68,6 +69,7 @@ export const DOCS_SOURCES = [
   "scripts/docs-site.ts",
   "scripts/pages-site.ts",
   "scripts/pages-publish.ts",
+  "scripts/site-redirects.ts",
   ":(exclude)docs/manuals/site",
 ];
 
@@ -261,11 +263,66 @@ export function openDocsQuestion(plan: {
 }
 
 export interface DocsSyncResult {
-  /** `opened` a new decision, `updated` the open one, or `none`. */
-  outcome: "opened" | "updated" | "none";
+  /** `opened` a new decision, `updated` the open one, `closed` a container's own (task P10.SS1.SH1.T175), or `none`. */
+  outcome: "opened" | "updated" | "closed" | "none";
   /** The decision's id, when one is open. */
   id?: string;
+  /** The decisions closed as copies, for `closed`. */
+  closed?: string[];
   changes: DocsChange[];
+}
+
+/** The words a container's docs question is closed with (task P10.SS1.SH1.T175). */
+export const DOCS_COPY_WORDS =
+  "closed as a copy: only the plan home asks to publish the docs update, and only it publishes; this copy (a Linux test container) never does";
+
+/**
+ * Close every open docs update question in a container's plan as a copy of the plan home's (task P10.SS1.SH1.T175).
+ * Questions a container raised before T157 stayed open in its own plan, so the Projects page showed each container
+ * "Waiting on you". The answer is the First Mate's, in its own words, choosing neither option, so nothing publishes;
+ * the standing Task goes back to the backlog as after any answer. Returns the ids closed.
+ */
+async function closeCopyDocsQuestions(
+  root: string,
+  o: PlanOptions,
+): Promise<string[]> {
+  return updatePlan(root, answeringDecision(o), (current) => {
+    if (current === undefined) return { plan: undefined, result: [] };
+    const open = current.items.filter(
+      (i) =>
+        isDocsHold(i) && i.hold !== undefined && i.hold.state !== "answered",
+    );
+    if (open.length === 0) return { plan: undefined, result: [] };
+    const at = (o.planNow?.() ?? new Date()).toISOString();
+    const ids = new Set(open.map((i) => i.id));
+    const origins = new Set(open.map((i) => i.hold?.origin));
+    const items = current.items.map((i): PlanItem => {
+      if (ids.has(i.id)) {
+        const h = i.hold as Hold;
+        const { until: _until, ...rest } = h;
+        return {
+          ...stampStatus(i, "done", at),
+          hold: {
+            ...rest,
+            state: "answered",
+            answer: {
+              option: "custom",
+              words: DOCS_COPY_WORDS,
+              at,
+              chosen: [],
+              by: "first-mate",
+            },
+          },
+        };
+      }
+      if (origins.has(i.id) && i.status !== "backlog") {
+        const { blocked_reason: _b, ...back } = stampStatus(i, "backlog", at);
+        return back;
+      }
+      return i;
+    });
+    return { plan: { ...current, items }, result: [...ids] };
+  });
 }
 
 /**
@@ -295,10 +352,20 @@ export async function syncDocsDecision(
     start?: string;
     /** Whether this machine raises the decision; by default raisesDocsDecision(). Tests pass it. */
     raises?: boolean;
+    /** Whether this is a Linux test container; by default isFleetContainer(). Tests pass it. */
+    container?: boolean;
   } = {},
 ): Promise<DocsSyncResult> {
   const none: DocsSyncResult = { outcome: "none", changes: [] };
-  if (!(o.raises ?? raisesDocsDecision())) return none;
+  if (!(o.raises ?? raisesDocsDecision())) {
+    // A container closes the questions it raised before T157 (task P10.SS1.SH1.T175). A real machine that is not
+    // the plan home does not: its plan is merged with the home's, so an open question there may be the home's own.
+    if (!(o.container ?? isFleetContainer())) return none;
+    const closed = await closeCopyDocsQuestions(root, o);
+    return closed.length === 0
+      ? none
+      : { outcome: "closed", closed, changes: [] };
+  }
   if (!publishesDocs(root)) return none;
   let branch: string;
   try {
@@ -508,7 +575,11 @@ export function publishTip(root: string): string | undefined {
 export async function afterDocsAnswer(
   root: string,
   id: string,
-  o: PlanOptions & { publish?: DocsPublisher } = {},
+  o: PlanOptions & {
+    publish?: DocsPublisher;
+    /** Whether this machine publishes; by default raisesDocsDecision() (task P10.SS1.SH1.T175). Tests pass it. */
+    raises?: boolean;
+  } = {},
 ): Promise<string | undefined> {
   const found = await updatePlan<PlanItem | undefined>(root, o, (current) => {
     const item = current?.items.find((i) => i.id === id);
@@ -531,6 +602,9 @@ export async function afterDocsAnswer(
   if (found === undefined) return undefined;
   if (found.hold?.answer?.chosen?.includes(PUBLISH_OPTION) !== true)
     return "docs update not published; the next manuals change asks again, listing every change since the last publish";
+  // Only the plan home publishes (task P10.SS1.SH1.T175): a container or another machine's copy never does.
+  if (!(o.raises ?? raisesDocsDecision()))
+    return "docs update not published here: only the plan home publishes; answer the plan home's question";
   const at = (o.planNow?.() ?? new Date()).toISOString();
   const fail = async (line: string) => {
     await setPublishStatus(root, id, { state: "failed", line, at }, o);

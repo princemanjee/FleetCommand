@@ -58,6 +58,20 @@ describe("secrets-check", () => {
       expect(violations[0]?.type).toBe("home_path");
     });
 
+    it("lets a stand-in user name through but still refuses a real one (T182)", () => {
+      const stand = buildHomePath("", "Users", "me", "work");
+      expect(checkLine(`const p = "${stand}";`, "t.ts", 1)).toEqual([]);
+      const real = buildHomePath("", "Users", "alice", "work");
+      expect(checkLine(`const p = "${real}";`, "t.ts", 1).length).toBe(1);
+    });
+
+    it("lets a made-up key value through but refuses a real-looking one (T182)", () => {
+      const fake = "sk-" + "omlx-test-value";
+      expect(checkLine(`const k = "${fake}";`, "t.ts", 1)).toEqual([]);
+      const real = "sk-" + "Zq8wLm3Tn7Rb5Vc2Xd9Hf";
+      expect(checkLine(`const k = "${real}";`, "t.ts", 1).length).toBe(1);
+    });
+
     it("detects runtime-generated macOS user home path", () => {
       const macPath = buildHomePath("", "Users", "bob", "work");
       const line = `export HOME_DIR="${macPath}"`;

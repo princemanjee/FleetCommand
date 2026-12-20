@@ -465,7 +465,16 @@ describe("dispatch against a fake core", () => {
       const core = fakeCore();
       const r = await dispatchTask(
         core.client,
-        { task: TASK, repo, kind: "build", shipClass },
+        {
+          task: TASK,
+          repo,
+          kind: "build",
+          shipClass,
+          // An OpenCode worker needs a model (task P10.SS1.SH1.T168); this charter names none.
+          ...(shipClass.name === "opencode"
+            ? { model: "opencode/big-pickle" }
+            : {}),
+        },
         {
           home: base,
           ledger: LEDGER,

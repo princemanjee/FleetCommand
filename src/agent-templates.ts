@@ -5,6 +5,7 @@
 // Standard library plus ./toml.ts; paths go through ./paths.ts.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { applyKits, type LoadedKit, loadKits } from "./agent-kits.ts";
 import { EMBEDDED_AGENT_TEMPLATES } from "./agent-templates-embedded.ts";
 import { flagString, parseArgs } from "./args.ts";
 import { joinPath, type Platform } from "./paths.ts";
@@ -84,6 +85,8 @@ export interface AgentTemplate {
   tools: { allow: string[]; mcp: string[]; read_only: boolean };
   done: { checked_by: string; steps: string };
   brief: { lines: string[] };
+  /** The kits the template lists, already merged into the fields above; absent when it lists none. */
+  kits?: string[];
 }
 
 export interface LoadedTemplate {
@@ -99,6 +102,8 @@ export interface LoadedTemplate {
   /** Set when the file is not valid TOML. */
   parseError?: string;
   table?: TomlTable;
+  /** Set when a listed kit is unknown or invalid (task P27.SS4.SH1.T1). */
+  kitProblems?: string[];
 }
 
 /** The built-in templates, from the embedded copy. */
@@ -134,6 +139,8 @@ export function loadTemplates(
     builtin?: readonly LoadedTemplate[];
     platform?: Platform;
     home?: string;
+    /** Replaces the kit library (tests). */
+    kits?: readonly LoadedKit[];
   } = {},
 ): LoadedTemplate[] {
   const platform = opts.platform ?? (process.platform as Platform);
@@ -160,7 +167,20 @@ export function loadTemplates(
       }
     }
   }
-  return [...bySlug.values()].sort((a, b) => a.slug.localeCompare(b.slug));
+  const out = [...bySlug.values()].sort((a, b) => a.slug.localeCompare(b.slug));
+  // A template that lists kits has them merged into its fields (task P27.SS4.SH1.T1).
+  if (!out.some((t) => t.table?.kits !== undefined)) return out;
+  const kits =
+    opts.kits ?? loadKits({ repoRoot: opts.repoRoot, platform, home: p.home });
+  return out.map((t) => {
+    if (t.table === undefined || t.table.kits === undefined) return t;
+    const r = applyKits(t.table, kits);
+    return {
+      ...t,
+      table: r.table,
+      ...(r.problems.length > 0 ? { kitProblems: r.problems } : {}),
+    };
+  });
 }
 
 const SLUG = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
@@ -219,6 +239,8 @@ export function validateTemplateTable(
   )
     out.push(`rank "${rank}" must be one of ${TEMPLATE_RANKS.join(", ")}`);
   str("role");
+  if (table.kits !== undefined && strList(table.kits) === undefined)
+    out.push("field kits must be a list of kit names");
   if (table.title !== undefined && typeof table.title !== "string")
     out.push("field title must be a string");
   const cls = str("class");
@@ -344,7 +366,10 @@ export function checkTemplate(
   });
   if (t.parseError !== undefined || t.table === undefined)
     return [at(`not valid TOML: ${t.parseError ?? "unreadable"}`)];
-  const problems = validateTemplateTable(t.table, t.slug).map(at);
+  const problems = [
+    ...(t.kitProblems ?? []),
+    ...validateTemplateTable(t.table, t.slug),
+  ].map(at);
   const names = templateSkills(t.table);
   if (names.length > 0) {
     const { missing } = resolveTemplateSkills(
@@ -376,7 +401,10 @@ export function allTemplateSkills(
 export function toAgentTemplate(t: LoadedTemplate): AgentTemplate {
   if (t.table === undefined)
     throw new TemplateError(`template ${t.slug}: not valid TOML`);
-  const bad = validateTemplateTable(t.table, t.slug);
+  const bad = [
+    ...(t.kitProblems ?? []),
+    ...validateTemplateTable(t.table, t.slug),
+  ];
   if (bad.length > 0)
     throw new TemplateError(`template ${t.slug}: ${bad.join("; ")}`);
   const g = t.table;
@@ -404,7 +432,8 @@ export function toAgentTemplate(t: LoadedTemplate): AgentTemplate {
     brief: {
       lines: strList((g.brief as TomlTable | undefined)?.lines) ?? [],
     },
-  };
+    ...(strList(g.kits) === undefined ? {} : { kits: strList(g.kits) }),
+  } as AgentTemplate;
 }
 
 export interface TemplateCommandOptions extends SkillsLibraryOptions {
@@ -417,7 +446,9 @@ export interface TemplateCommandOptions extends SkillsLibraryOptions {
 
 export const TEMPLATE_USAGE = `Usage: fleetctl agent template list [--root <repo>]
        fleetctl agent template show <slug> [--root <repo>]
-       fleetctl agent template check [slug] [--root <repo>] [--skills-dir <dir>]`;
+       fleetctl agent template check [slug] [--root <repo>] [--skills-dir <dir>]
+       fleetctl agent template from-stories <file> [--root <repo>] [--slug <slug>] [--title <text>] [--save] [--force] [--json]
+       (a template may list kits = [...]; see fleetctl agent kit list)`;
 
 function column(rows: string[][]): string[] {
   const widths = (rows[0] ?? []).map((_, i) =>
