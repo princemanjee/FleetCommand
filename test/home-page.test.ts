@@ -64,8 +64,17 @@ describe("the sections", () => {
   });
 
   test("every section links to its manual", () => {
+    // A section drawn by a look include carries its links in its card include (card="home-card-<x>.html").
+    const withCards = (name: string) =>
+      [inc(name)]
+        .concat(
+          [...inc(name).matchAll(/card="home-(card-[\w-]+)\.html"/g)].map((m) =>
+            inc(m[1] as string),
+          ),
+        )
+        .join("\n");
     for (const [name] of SECTIONS)
-      expect(inc(name), name).toMatch(
+      expect(withCards(name), name).toMatch(
         /\{% include home-doc\.html to="?[\w/#.-]*"? %\}|include home-doc\.html to=\w+/,
       );
   });
@@ -113,7 +122,7 @@ describe("the demos", () => {
       run.lines.map((l) => (l.k === "cmd" ? `$ ${l.s}` : l.s)),
     );
     const snips = [
-      ...inc("areas").matchAll(
+      ...inc("card-job").matchAll(
         /<pre class="home-demo-snip"[^>]*>([\s\S]*?)<\/pre>/g,
       ),
     ];
@@ -168,7 +177,11 @@ describe("the features", () => {
     ]) {
       expect(features).toContain(`>${tab}</button>`);
       expect(features).toContain(`>${tab}</h3>`);
-      expect(features).toContain(`for g in ${group}`);
+      expect(
+        features.includes(`for g in ${group}`) ||
+          features.includes(`items=${group} `),
+        group,
+      ).toBe(true);
     }
   });
 
@@ -320,6 +333,13 @@ const value = Bun.YAML.parse(read("_data/home_value.yml")) as {
   cost_per_task: Row[];
   layers: Layer[];
   time_back: { id: string; icon: string; title: string; line: string }[];
+  merged_basis: string;
+  merged_per_day: {
+    date: string;
+    short: string;
+    tasks: number;
+    note?: string;
+  }[];
 };
 const areaIds = ["coding", "devops", "bugs", "agents", "orchestration"];
 const icons = read("_includes/home-icon.html");
@@ -328,11 +348,9 @@ describe("the five jobs", () => {
   const areas = inc("areas");
   test("each card has a wide and a square picture slot, an icon and a benefit line", () => {
     expect(areas).toContain(
-      "{% include home-art.html slot=art_wide icon=area_icon %}",
+      '{% include look-cards.html items=site.data.features.areas card="home-card-job.html" art="areas-" id="area-" %}',
     );
-    expect(areas).toContain(
-      "{% include home-art.html slot=art_square icon=area_icon %}",
-    );
+    const card = inc("card-job");
     for (const id of areaIds) {
       for (const r of ["16x9", "1x1"])
         expect(
@@ -340,16 +358,44 @@ describe("the five jobs", () => {
           `${id} ${r}`,
         ).toBe(true);
       expect(icons, id).toContain(`{%- when "${id}" -%}`);
-      expect(areas, id).toMatch(new RegExp(`${id}\\|[A-Z][^;|]+\\.`));
+      expect(card, id).toMatch(new RegExp(`${id}\\|[A-Z][^;|]+\\.`));
     }
   });
 
-  test("the look is the page's areas_look (a, b or c), and the preview switch accepts only those", () => {
-    expect(read("index.md")).toMatch(/^areas_look: [abc]$/m);
-    expect(areas).toContain('data-look="{{ home_areas_look }}"');
-    for (const l of ["a", "b", "c"])
-      expect(read("assets/css/home.css")).toContain(`[data-look="${l}"]`);
-    expect(read("assets/js/home-page.js")).toContain("/^[abc]$/.test(look)");
+  test("all three looks are reusable includes with their own stylesheet of custom properties, one per section", () => {
+    const head = read("_includes/home-head.html");
+    const uses: Record<string, string> = {
+      cards: "areas",
+      bento: "value",
+      rows: "features",
+    };
+    for (const [look, section] of Object.entries(uses)) {
+      const look_ = read(`_includes/look-${look}.html`);
+      expect(look_, look).toContain(
+        `<div class="look-${look}"{% if include.vars %} style="{{ include.vars }}"{% endif %}>`,
+      );
+      expect(look_, look).toContain(
+        "{% include {{ include.card }} item=look_item id=look_id icon=look_icon",
+      );
+      expect(look_, look).toContain('aria-labelledby="{{ look_id }}"');
+      const css = read(`assets/css/look-${look}.css`);
+      expect(css, look).toMatch(
+        new RegExp(
+          `\\.look-${look} \\{\\n(  --look-${look}-[\\w-]+: [^;]+;\\n)+`,
+        ),
+      );
+      expect(head, look).toContain(`assets/css/look-${look}.css`);
+      expect(inc(section), look).toContain(
+        `{% include look-${look}.html items=`,
+      );
+    }
+    for (const f of [
+      "assets/css/home.css",
+      "assets/js/home-page.js",
+      "_includes/home-areas.html",
+      "index.md",
+    ])
+      expect(read(f), f).not.toMatch(/data-look|areas_look|previewLook/);
   });
 });
 
@@ -441,6 +487,7 @@ describe("the picture slots", () => {
       .filter(
         (id) =>
           !id.startsWith("areas-") &&
+          !id.startsWith("features-job-") &&
           !/^value-(family|travel|on-time)/.test(id),
       ))
       expect(
@@ -465,7 +512,8 @@ describe("the picture slots", () => {
         expect(s.basis?.trim().length, s.id).toBeGreaterThan(20);
       if (s.basis) {
         expect(["Measured", "Illustrative"], s.id).toContain(s.label as string);
-        expect(s.basis, s.id).toMatch(/2026/);
+        if (s.label === "Measured") expect(s.basis, s.id).toMatch(/2026/);
+        else expect(s.basis, s.id).toMatch(/not measurements?\b/);
       }
     }
     const inc_ = read("_includes/home-art.html");
@@ -515,6 +563,30 @@ describe("the picture slots", () => {
 
 describe("the value section", () => {
   const section = inc("value");
+  test("the velocity chart is drawn in code from the real merged-task counts, 13 to 20 Dec 2026", () => {
+    const days = value.merged_per_day;
+    expect(days.map((d) => d.tasks)).toEqual([4, 0, 5, 41, 6, 85, 86, 54]);
+    expect(days.map((d) => d.date)).toEqual(
+      [13, 14, 15, 16, 17, 18, 19, 20].map((n) => `2026-12-${n}`),
+    );
+    expect(days.at(-1)?.note).toBe("to 1 pm");
+    // The same counts as the cost chart: 13 to 15 Dec add up to its 9 tasks, and 18, 19 and 20 Dec match.
+    const per = (id: string) =>
+      value.cost_per_task.find((r) => r.id === id)?.tasks as number;
+    expect(days.slice(0, 3).reduce((n, d) => n + d.tasks, 0)).toBe(
+      per("dec-13-15") as number,
+    );
+    expect(days.slice(5).map((d) => d.tasks)).toEqual([
+      per("dec-18"),
+      per("dec-19"),
+      per("dec-20"),
+    ]);
+    expect(value.merged_basis).toMatch(/fleetctl usage[\s\S]*2026/);
+    expect(section).toContain("{%- assign days = hv.merged_per_day -%}");
+    expect(section).toContain('style="--h: {{ h }}%"');
+    expect(art.slots.some((s) => /velocity/.test(s.id))).toBe(false);
+  });
+
   test("no figure is typed into the section: every number is read from _data/home_value.yml", () => {
     expect(section).toContain("site.data.home_value");
     const plain = section

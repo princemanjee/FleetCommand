@@ -12,21 +12,27 @@
 jobs:
   - id: developers
     title: Developers
+    icon: coding
     opening: Someone used to start each agent, answer its questions and push its work by hand. Now agents work in their own copies, ask once on the Decisions page, and every report pushes the branch. Review and acceptance still come to you.
   - id: devops
     title: DevOps and platform
+    icon: devops
     opening: Someone used to keep each machine set up, guard the merge and restart stopped agents. Now the installers, the merge guard and the watcher do it across Mac, Windows and Linux. Anything irreversible still comes to you.
   - id: qa
     title: QA and bug triage
+    icon: bugs
     opening: Someone used to file each bug, make the fix ticket and chase it. Now one command files the bug and makes its fix task, the supervisor dispatches it, and the Ship's Log records every step. Accepting the fix is still yours.
   - id: leads
     title: Leads and project managers
+    icon: orchestration
     opening: Someone used to plan the work, dispatch it, nudge stalled agents and collect the open questions. Now the supervisor plans, dispatches and nudges, and the Decisions page holds every question with options and a recommendation. Money, risk and direction are still yours.
   - id: finance
     title: Finance and cost owners
+    icon: coin
     opening: Someone used to watch the spend and stop a runaway. Now spend and tokens are counted by day and project, a budget shield holds a sprint that runs out, and a change check skips passes when nothing changed. Raising a budget is still yours.
   - id: executives
     title: Executives and stakeholders
+    icon: briefcase
     opening: Someone used to ask for a status round. Now one screen shows every project and machine, and decisions are recorded with their answer. Product direction and money are still yours.
 
 areas:
@@ -35,6 +41,7 @@ areas:
     opening: Agents build each task in an isolated copy of your repository, so work in progress never touches your main branch.
   - id: devops
     title: DevOps
+    icon: devops
     opening: Your Mac, Windows and Linux machines working together, with guards on merges, disks and dangerous commands.
   - id: bugs
     title: Bug tracking

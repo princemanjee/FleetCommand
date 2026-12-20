@@ -1,0 +1,30 @@
+<!-- One of the five jobs as a card's words (task P24.SS2.SH1.T9), for a look include (_includes/look-*.html):
+     {% include home-card-job.html item=area id="area-coding" icon="coding" %}. The item is an area of
+     _data/features.yml. Its small demo is lines of the real run the hero replays (assets/demo/run.json), copied
+     exactly; test/home-page.test.ts checks every line against the recording. -->
+{%- assign home_area_more = "coding|/docs/manuals/technical/#9-berths|Berths;devops|/docs/manuals/technical/#sectors|Sectors;bugs|/docs/manuals/faq/#how-do-i-report-a-bug|Reporting a bug;agents|/docs/manuals/how-to/#3-dispatch-a-worker-with-each-ship-class|Agent programs;orchestration|/docs/manuals/instructions/#2-chain-of-command|How the supervisor works" | split: ";" -%}
+{%- assign home_area_benefit = "coding|Main stays working while agents build.;devops|Every machine you own works as one fleet.;bugs|A filed bug is already a fix in progress.;agents|The right agent for each job, all in one place.;orchestration|You decide. The supervisor does the chasing." | split: ";" -%}
+{%- assign job = include.item -%}
+{%- assign more_to = "/docs/" -%}{%- assign more_label = "the Docs Library" -%}{%- assign benefit = "" -%}
+{%- for m in home_area_more -%}{%- assign mp = m | split: "|" -%}{%- if mp[0] == job.id -%}{%- assign more_to = mp[1] -%}{%- assign more_label = mp[2] -%}{%- endif -%}{%- endfor -%}
+{%- for b in home_area_benefit -%}{%- assign bp = b | split: "|" -%}{%- if bp[0] == job.id -%}{%- assign benefit = bp[1] -%}{%- endif -%}{%- endfor %}
+<h3 id="{{ include.id }}" class="hyp-label look-kicker"><span class="look-icon">{% include home-icon.html name=include.icon %}</span>{{ job.title }}</h3>
+<p class="hyp-title-3 look-title">{{ benefit }}</p>
+<p class="hyp-body look-text">{{ job.opening }}</p>
+<div class="ds-terminal home-snip" data-theme="dark">
+<pre class="home-demo-snip" aria-label="From the real run: {{ job.title }}">
+{%- case job.id -%}
+{%- when "coding" %}<span class="t-bright">$ fleetctl berth diff P1.SS1.SH1.T1</span>
+P1.SS1.SH1.T1: fleet/cmd/P1.SS1.SH1.T1 against main (23b95c5), 2 ahead, 0 behind, 0 uncommitted
+{%- when "devops" %}<span class="t-bright">$ fleetctl ship merge P1.SS1.SH1.T1</span>
+merged P1.SS1.SH1.T1 into main (28156dbc772a92a6d96527c8323c654142429915)
+{%- when "bugs" %}reported B1 in shop: fix Task P1.SS1.SH1.T1 in the Bugs Ship P1.SS1.SH1
+state: closed (closed 2026-12-20T11:37:49.520Z)
+{%- when "agents" %}<span class="t-bright">$ fleetctl dispatch P1.SS1.SH1.T1 --class claude-code --model haiku</span>
+template builder: effort medium (--effort)
+{%- when "orchestration" %}<span class="t-bright">$ fleetctl answer P1.SS1.SH1.T1.D1 --option 1 --words "Count it as 1."</span>
+answered P1.SS1.SH1.T1.D1: Count as 1 (price once)
+{%- endcase -%}
+</pre>
+</div>
+<p class="hyp-small look-more"><a href="{% include home-doc.html to=more_to %}">Read more: {{ more_label }}</a></p>

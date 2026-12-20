@@ -2,52 +2,12 @@
      a picture slot (_data/home_art.yml, a 16:9 and a 1:1 one; the look in use shows one), an icon, a short benefit
      line, the area's opening from _data/features.yml (so the cards and the Features tab say the same thing), a small
      demo and its manual link. Each small demo is lines of the same real run the hero replays (assets/demo/run.json),
-     copied exactly; test/home-page.test.ts checks every line against the recording. The look (a: art cards, b: bento,
-     c: rows) is the page's areas_look; ?areas=a|b|c shows another for the design preview (assets/js/home-page.js). -->
-{%- assign home_area_more = "coding|/docs/manuals/technical/#9-berths|Berths;devops|/docs/manuals/technical/#sectors|Sectors;bugs|/docs/manuals/faq/#how-do-i-report-a-bug|Reporting a bug;agents|/docs/manuals/how-to/#3-dispatch-a-worker-with-each-ship-class|Agent programs;orchestration|/docs/manuals/instructions/#2-chain-of-command|How the supervisor works" | split: ";" -%}
-{%- assign home_area_benefit = "coding|Main stays working while agents build.;devops|Every machine you own works as one fleet.;bugs|A filed bug is already a fix in progress.;agents|The right agent for each job, all in one place.;orchestration|You decide. The supervisor does the chasing." | split: ";" -%}
-{%- assign home_areas_look = page.areas_look | default: "a" -%}
-<section id="areas" class="home-section home-areas-section" data-look="{{ home_areas_look }}" aria-labelledby="areas-title">
+     copied exactly; test/home-page.test.ts checks every line against the recording. The cards are the art-cards look
+     (_includes/look-cards.html); each card's words are _includes/home-card-job.html. -->
+<section id="areas" class="home-section home-areas-section" aria-labelledby="areas-title">
   <h2 id="areas-title" class="hyp-title-1 home-section-title">Five jobs that usually take five tools</h2>
   <p class="hyp-body-lg home-intro">One install covers all five. Each card ends with a line from a real recorded run.</p>
-  <div class="home-areas">
-{%- for area in site.data.features.areas %}
-    {%- assign more_to = "/docs/" -%}{%- assign more_label = "the Docs Library" -%}{%- assign benefit = "" -%}
-    {%- for m in home_area_more -%}{%- assign mp = m | split: "|" -%}{%- if mp[0] == area.id -%}{%- assign more_to = mp[1] -%}{%- assign more_label = mp[2] -%}{%- endif -%}{%- endfor -%}
-    {%- for b in home_area_benefit -%}{%- assign bp = b | split: "|" -%}{%- if bp[0] == area.id -%}{%- assign benefit = bp[1] -%}{%- endif -%}{%- endfor -%}
-    {%- capture art_wide %}areas-{{ area.id }}-16x9{% endcapture -%}
-    {%- capture art_square %}areas-{{ area.id }}-1x1{% endcapture -%}
-    {%- assign area_icon = area.id %}
-    <article class="hyp-card hyp-m-card home-area home-area--{{ area.id }}" aria-labelledby="area-{{ area.id }}">
-      <div class="home-area-art">
-        {% include home-art.html slot=art_wide icon=area_icon %}
-        {% include home-art.html slot=art_square icon=area_icon %}
-      </div>
-      <div class="home-area-text">
-        <h3 id="area-{{ area.id }}" class="hyp-label home-area-title"><span class="home-area-icon">{% include home-icon.html name=area_icon %}</span>{{ area.title }}</h3>
-        <p class="hyp-title-3 home-area-benefit">{{ benefit }}</p>
-        <p class="hyp-body home-area-opening">{{ area.opening }}</p>
-        <div class="ds-terminal home-snip" data-theme="dark">
-<pre class="home-demo-snip" aria-label="From the real run: {{ area.title }}">
-{%- case area.id -%}
-{%- when "coding" %}<span class="t-bright">$ fleetctl berth diff P1.SS1.SH1.T1</span>
-P1.SS1.SH1.T1: fleet/cmd/P1.SS1.SH1.T1 against main (23b95c5), 2 ahead, 0 behind, 0 uncommitted
-{%- when "devops" %}<span class="t-bright">$ fleetctl ship merge P1.SS1.SH1.T1</span>
-merged P1.SS1.SH1.T1 into main (28156dbc772a92a6d96527c8323c654142429915)
-{%- when "bugs" %}reported B1 in shop: fix Task P1.SS1.SH1.T1 in the Bugs Ship P1.SS1.SH1
-state: closed (closed 2026-12-20T11:37:49.520Z)
-{%- when "agents" %}<span class="t-bright">$ fleetctl dispatch P1.SS1.SH1.T1 --class claude-code --model haiku</span>
-template builder: effort medium (--effort)
-{%- when "orchestration" %}<span class="t-bright">$ fleetctl answer P1.SS1.SH1.T1.D1 --option 1 --words "Count it as 1."</span>
-answered P1.SS1.SH1.T1.D1: Count as 1 (price once)
-{%- endcase -%}
-</pre>
-        </div>
-        <p class="hyp-small home-card-more"><a href="{% include home-doc.html to=more_to %}">Read more: {{ more_label }}</a></p>
-      </div>
-    </article>
-{%- endfor %}
-  </div>
+  {% include look-cards.html items=site.data.features.areas card="home-card-job.html" art="areas-" id="area-" %}
 {%- assign home_compare = site.data.home_compare.rows -%}
 {%- if home_compare and home_compare.size > 0 %}
   <div class="hyp-card hyp-m-card home-compare">
