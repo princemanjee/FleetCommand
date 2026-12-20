@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { type Config, siteUrls } from "../scripts/pages-site.ts";
 import {
+  addFallbackRedirects,
   addRedirects,
   builtDocsUrls,
   checkRedirects,
@@ -137,6 +138,22 @@ describe("reading the built redirects back", () => {
     expect(problems).toEqual([
       "redirect: /manuals/ sends to /FleetCommand/docs/gone/, not to /docs/manuals/",
       "redirect: old address /missing.html was not built",
+    ]);
+  });
+
+  test("writes a plain page where Jekyll skipped an excluded name, and the check passes it", () => {
+    put("docs/agents/index.html", "agents");
+    put("docs/qpu/A B.html", "a b");
+    const base = "/FleetCommand";
+    const docs = builtDocsUrls(tmp);
+    const written = addFallbackRedirects(tmp, docs, base);
+    expect(written).toEqual(["/agents/", "/qpu/A B.html"].sort());
+    expect(readFileSync(join(tmp, "qpu", "A B.html"), "utf8")).toContain(
+      'content="0; url=/FleetCommand/docs/qpu/A%20B.html"',
+    );
+    // Only the address the earlier test left wrong still fails.
+    expect(checkRedirects(tmp, docs, base)).toEqual([
+      "redirect: /manuals/ sends to /FleetCommand/docs/gone/, not to /docs/manuals/",
     ]);
   });
 });

@@ -47,6 +47,7 @@ import {
   siteUrls,
 } from "./pages-site.ts";
 import {
+  addFallbackRedirects,
   addRedirects,
   builtDocsUrls,
   checkRedirects,
@@ -314,6 +315,11 @@ export function main(argv: string[]): number {
       `the built site lacks ${missing.join(", ")} at its root; build again without --no-build`,
     );
   // Links to Markdown sources Jekyll left as they were become the built page (or the GitHub source).
+  const docsUrls = builtDocsUrls(dirs.site);
+  const fallbacks = addFallbackRedirects(dirs.site, docsUrls, baseurlOf(repo));
+  log(
+    `redirects: ${fallbacks.length} written by hand where Jekyll skips an excluded name`,
+  );
   const mdLinks = rewriteMdLinks(dirs.site, {
     repo: repositoryOf(repo) ?? "",
     baseurl: baseurlOf(repo),
@@ -327,7 +333,7 @@ export function main(argv: string[]): number {
   const builtProblems = [
     ...checkBuiltSite(dirs.site, baseurlOf(repo)),
     // Every old docs address must be a built redirect to a built page (P24.SS3.SH1.T4).
-    ...checkRedirects(dirs.site, builtDocsUrls(dirs.site), baseurlOf(repo)),
+    ...checkRedirects(dirs.site, docsUrls, baseurlOf(repo)),
   ];
   for (const p of builtProblems) console.error(`PROBLEM: ${p}`);
   log(`built-site link check: ${builtProblems.length} problem(s)`);

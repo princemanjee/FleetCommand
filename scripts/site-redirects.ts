@@ -66,6 +66,32 @@ export function addRedirects(src: string, urls: Iterable<string>): string[] {
   return written;
 }
 
+/** A plain redirect page, the shape the plugin writes, for an address it could not build. */
+export function fallbackPage(to: string): string {
+  return `<!DOCTYPE html>\n<html lang="en-US">\n  <meta charset="utf-8">\n  <title>Redirecting&hellip;</title>\n  <link rel="canonical" href="${to}">\n  <script>location="${to}"</script>\n  <meta http-equiv="refresh" content="0; url=${to}">\n  <meta name="robots" content="noindex">\n  <h1>Redirecting&hellip;</h1>\n  <a href="${to}">Click here if you are not redirected.</a>\n</html>\n`;
+}
+
+/**
+ * Write a plain redirect page into the built `site` for each old address Jekyll left out. The
+ * plugin cannot build a page under a folder `_config.yml` excludes (agents/, spikes/), or one whose
+ * name starts with an excluded name (development.html, for dev). Returns the addresses written.
+ */
+export function addFallbackRedirects(
+  site: string,
+  urls: Iterable<string>,
+  baseurl: string,
+): string[] {
+  const written: string[] = [];
+  for (const [old, target] of oldAddresses(urls)) {
+    const file = join(site, stubPath(old));
+    if (existsSync(file)) continue;
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, fallbackPage(encodeURI(`${baseurl}${target}`)));
+    written.push(old);
+  }
+  return written;
+}
+
 /** The addresses of the built pages under /docs/, read from the built site's files. */
 export function builtDocsUrls(site: string): string[] {
   const out: string[] = [];
@@ -119,6 +145,8 @@ export function checkRedirects(
     let path = to.replace(/^https?:\/\/[^/]+/, "");
     if (baseurl && path.startsWith(`${baseurl}/`))
       path = path.slice(baseurl.length);
+    // The plugin writes a space as %20; the file name has the space.
+    path = decodeURI(path);
     if (path !== target || !exists(path))
       problems.push(`redirect: ${old} sends to ${to}, not to ${target}`);
   }
