@@ -15,7 +15,7 @@ import { dirname } from "node:path";
 import { applyKits, type LoadedKit, loadKits } from "./agent-kits.ts";
 import { EMBEDDED_AGENT_TEMPLATES } from "./agent-templates-embedded.ts";
 import { flagString, parseArgs } from "./args.ts";
-import { fleetCommandRepo, repoName } from "./fleet-home.ts";
+import { fleetCommandRepo, getFleetHome, repoName } from "./fleet-home.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { emptyPlan } from "./plan-command.ts";
 import { addItem } from "./plan-store.ts";
@@ -943,10 +943,17 @@ export async function runTemplateCommand(
     } else if (scope === "fleet") {
       // Fleet scope - add a Task to FleetCommand's plan whose description holds the new template.
       const fleetHome = o.home ?? homedir();
-      const fleetRepo = fleetCommandRepo(fleetHome, {
-        env: o.env,
-        fleetHome: o.fleetHome,
-      });
+      // The fleet home is where FLEET_HOME or the repo layout says, not the user's home folder: with FLEET_HOME
+      // set, the home folder never names a FleetCommand repo and the Task could not be opened.
+      const fleetRepo = fleetCommandRepo(
+        getFleetHome({
+          env: o.env,
+          fleetHome: o.fleetHome,
+          home: o.home,
+          platform: o.platform,
+        }),
+        { env: o.env, fleetHome: o.fleetHome, home: o.home },
+      );
       if (fleetRepo === null) {
         o.err(
           "fleetctl agent template set: no FleetCommand repository found; a fleet-scope change needs one (run this inside a FleetCommand checkout, or set FLEET_HOME)",
