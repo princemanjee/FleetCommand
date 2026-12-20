@@ -98,7 +98,11 @@ describe("services move", () => {
       t.calls.push(`${h}: ${a.slice(2).join(" ")}`);
       return { code: 0, stdout: "answers" };
     };
-    const ok = await moveService("omniroute", "pc", { ...t.base, exec });
+    const ok = await moveService("omniroute", "pc", {
+      ...t.base,
+      exec,
+      machines: async () => ["macos", "pc"],
+    });
     expect(ok).toBe(true);
     expect(t.calls).toEqual([
       "macos: stop omniroute",
