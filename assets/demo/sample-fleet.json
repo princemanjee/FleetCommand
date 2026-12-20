@@ -1,0 +1,89 @@
+{
+  "sample": true,
+  "label": "Sample data",
+  "about": "A sample fleet for the FleetCommand home page. Shaped like FleetCommand's plan records (plan.json) and ledger records (events.jsonl) from a real run; every name, path, time and figure is a sample one. Costs are tokens and shares of the sample fleet's total, never money.",
+  "plan": {
+    "title": "Sample Shop plan",
+    "project": "sample-shop",
+    "labels": { "epic": "Planet", "feature": "Space Station", "sprint": "Ship", "task": "Task", "item": "Target" },
+    "items": [
+      { "id": "P1", "level": "epic", "parent": null, "title": "Sample Shop: launch the new checkout", "status": "doing", "desc": "Customers can pay, track and receive an order without a phone call." },
+      { "id": "P1.SS1", "level": "feature", "parent": "P1", "title": "Checkout", "status": "doing", "desc": "The cart, the payment page and the order page." },
+      { "id": "P1.SS1.SH1", "level": "sprint", "parent": "P1.SS1", "title": "Checkout sprint 1", "status": "doing", "desc": "" },
+      { "id": "P1.SS1.SH1.T1", "level": "task", "parent": "P1.SS1.SH1", "title": "Add a cart summary to the payment page", "status": "done", "priority": "high", "machine": "sample-mac", "agent": "cmd-p1.ss1.sh1.t1", "desc": "Show the items, the delivery charge and the total before the customer pays." },
+      { "id": "P1.SS1.SH1.T1.TG1", "level": "item", "parent": "P1.SS1.SH1.T1", "title": "Cart summary component", "status": "done", "desc": "" },
+      { "id": "P1.SS1.SH1.T1.TG2", "level": "item", "parent": "P1.SS1.SH1.T1", "title": "Tests for the totals", "status": "done", "desc": "" },
+      { "id": "P1.SS1.SH1.T2", "level": "task", "parent": "P1.SS1.SH1", "title": "Fix: the payment page fails on an empty email", "status": "done", "priority": "high", "machine": "sample-mac", "agent": "cmd-p1.ss1.sh1.t2", "desc": "Bug B7: submitting the payment form with no email shows a server error instead of asking for the email." },
+      { "id": "P1.SS1.SH1.T2.TG1", "level": "item", "parent": "P1.SS1.SH1.T2", "title": "Reproduce the error with an empty email", "status": "done", "desc": "" },
+      { "id": "P1.SS1.SH1.T2.TG2", "level": "item", "parent": "P1.SS1.SH1.T2", "title": "Check the email in the form and on the server", "status": "done", "desc": "" },
+      { "id": "P1.SS1.SH1.T2.TG3", "level": "item", "parent": "P1.SS1.SH1.T2", "title": "Tests for an empty and a malformed email", "status": "done", "desc": "" },
+      {
+        "id": "P1.SS1.SH1.T2.D1",
+        "level": "task",
+        "parent": "P1.SS1.SH1",
+        "title": "Decision: where should the empty email be caught?",
+        "status": "done",
+        "priority": "high",
+        "desc": "",
+        "hold": {
+          "origin": "P1.SS1.SH1.T2",
+          "prompt": "Where should the empty email be caught?",
+          "options": [
+            { "text": "In the form and on the server", "recommended": true, "reason": "The customer sees the message at once, and a request that skips the form is still refused." },
+            { "text": "On the server only", "recommended": false, "reason": "One place to change, but the customer waits for a round trip to learn the email is missing." },
+            { "text": "In the form only", "recommended": false, "reason": "Quickest to build, but a request that skips the form still reaches the server and fails." }
+          ],
+          "reasons": "Catching it in both places is the usual answer and costs one extra test.",
+          "state": "answered",
+          "answer": { "option": "In the form and on the server", "words": "In the form and on the server", "at": "2026-03-14T10:21:40.000Z", "chosen": ["In the form and on the server"], "by": "first-mate" }
+        }
+      },
+      { "id": "P1.SS1.SH1.T3", "level": "task", "parent": "P1.SS1.SH1", "title": "Show the delivery date on the order page", "status": "doing", "priority": "normal", "machine": "sample-pc", "agent": "cmd-p1.ss1.sh1.t3", "desc": "Read the date from the courier's reply and show it under the order number." },
+      { "id": "P1.SS1.SH1.T3.TG1", "level": "item", "parent": "P1.SS1.SH1.T3", "title": "Read the courier's date", "status": "done", "desc": "" },
+      { "id": "P1.SS1.SH1.T3.TG2", "level": "item", "parent": "P1.SS1.SH1.T3", "title": "Show it on the order page", "status": "doing", "desc": "" },
+      { "id": "P1.SS2", "level": "feature", "parent": "P1", "title": "Operations", "status": "doing", "desc": "Builds, deploys and the notes that keep them running." },
+      { "id": "P1.SS2.SH1", "level": "sprint", "parent": "P1.SS2", "title": "Release pipeline", "status": "doing", "desc": "" },
+      { "id": "P1.SS2.SH1.T1", "level": "task", "parent": "P1.SS2.SH1", "title": "Deploy to staging on every merge", "status": "doing", "priority": "high", "machine": "sample-linux", "agent": "cmd-p1.ss2.sh1.t1", "desc": "A merge to main builds the shop and deploys it to the staging server." },
+      { "id": "P1.SS2.SH1.T1.TG1", "level": "item", "parent": "P1.SS2.SH1.T1", "title": "Build script for staging", "status": "done", "desc": "" },
+      { "id": "P1.SS2.SH1.T1.TG2", "level": "item", "parent": "P1.SS2.SH1.T1", "title": "Deploy step and its check", "status": "doing", "desc": "" },
+      { "id": "P1.SS2.SH1.T2", "level": "task", "parent": "P1.SS2.SH1", "title": "Write the install notes for Linux", "status": "doing", "priority": "normal", "machine": "sample-linux", "agent": "cmd-p1.ss2.sh1.t2", "desc": "Plain steps to install and run the shop on a fresh Linux server." },
+      { "id": "P1.SS2.SH1.T2.TG1", "level": "item", "parent": "P1.SS2.SH1.T2", "title": "Draft the steps", "status": "doing", "desc": "" },
+      { "id": "P1.SS2.SH1.T3", "level": "task", "parent": "P1.SS2.SH1", "title": "Check for outdated packages every night", "status": "todo", "priority": "low", "desc": "List outdated packages each night and open a Task when one has a security fix." },
+      { "id": "P1.SS2.SH1.T3.TG1", "level": "item", "parent": "P1.SS2.SH1.T3", "title": "Nightly package report", "status": "todo", "desc": "" }
+    ]
+  },
+  "machines": [
+    { "id": "sample-mac", "name": "Sample Mac", "kind": "Mac", "os": "macos", "role": "Runs the supervisor today; any machine can command the others.", "models": ["claude-code · opus (cloud)", "claude-code · sonnet (cloud)"] },
+    { "id": "sample-pc", "name": "Sample PC", "kind": "PC", "os": "windows", "role": "Works Tasks and runs the Windows half of the merge check.", "models": ["codex · gpt-5 (cloud)", "claude-code · sonnet (cloud)"] },
+    { "id": "sample-linux", "name": "Sample Linux box", "kind": "Linux", "os": "linux", "role": "Works Tasks in containers; one agent uses a local model.", "models": ["claude-code · opus (cloud)", "opencode · qwen3-coder (local)"] }
+  ],
+  "agents": [
+    { "name": "cmd-p1.ss1.sh1.t1", "rank": "Commander", "task": "P1.SS1.SH1.T1", "class": "claude-code", "model": "sonnet", "where": "cloud", "machine": "sample-mac", "state": "done", "tokens": 1840000 },
+    { "name": "cmd-p1.ss1.sh1.t2", "rank": "Commander", "task": "P1.SS1.SH1.T2", "class": "claude-code", "model": "opus", "where": "cloud", "machine": "sample-mac", "state": "done", "tokens": 3120000 },
+    { "name": "ftr-test-runner-t2", "rank": "Lieutenant", "task": "P1.SS1.SH1.T2", "class": "claude-code", "model": "haiku", "where": "cloud", "machine": "sample-mac", "state": "done", "tokens": 260000 },
+    { "name": "cmd-p1.ss1.sh1.t3", "rank": "Commander", "task": "P1.SS1.SH1.T3", "class": "codex", "model": "gpt-5", "where": "cloud", "machine": "sample-pc", "state": "working", "tokens": 1410000 },
+    { "name": "cmd-p1.ss2.sh1.t1", "rank": "Commander", "task": "P1.SS2.SH1.T1", "class": "claude-code", "model": "opus", "where": "cloud", "machine": "sample-linux", "state": "needs-decision", "tokens": 2270000 },
+    { "name": "cmd-p1.ss2.sh1.t2", "rank": "Commander", "task": "P1.SS2.SH1.T2", "class": "opencode", "model": "qwen3-coder", "where": "local", "machine": "sample-linux", "state": "working", "tokens": 980000 }
+  ],
+  "ledger": [
+    { "v": 1, "id": "sample-0001", "ts": "2026-03-14T09:02:11.000Z", "kind": "ship.dispatch", "data": { "task": "P1.SS1.SH1.T1", "ship": "P1.SS1.SH1", "spacedock": "sample-shop", "class": "claude-code", "kind": "build", "name": "cmd-p1.ss1.sh1.t1", "berth": ".fleet/spacedock/cmd-P1.SS1.SH1.T1", "branch": "fleet/cmd/P1.SS1.SH1.T1", "model": "sonnet", "template": "front-end", "machine": "sample-mac" } },
+    { "v": 1, "id": "sample-0002", "ts": "2026-03-14T09:40:05.000Z", "kind": "ship.dispatch", "data": { "task": "P1.SS1.SH1.T2", "ship": "P1.SS1.SH1", "spacedock": "sample-shop", "class": "claude-code", "kind": "build", "name": "cmd-p1.ss1.sh1.t2", "berth": ".fleet/spacedock/cmd-P1.SS1.SH1.T2", "branch": "fleet/cmd/P1.SS1.SH1.T2", "model": "opus", "template": "bug-fix", "machine": "sample-mac" } },
+    { "v": 1, "id": "sample-0003", "ts": "2026-03-14T09:58:30.000Z", "kind": "ship.report", "actor": "cmd-P1.SS1.SH1.T2", "data": { "state": "working", "line": "Reproduced: an empty email reaches the order service unchecked and it throws." } },
+    { "v": 1, "id": "sample-0004", "ts": "2026-03-14T10:12:48.000Z", "kind": "ship.report", "actor": "cmd-P1.SS1.SH1.T2", "data": { "state": "needs-decision", "line": "Where should the empty email be caught?", "key": "where-to-check", "decision": "P1.SS1.SH1.T2.D1" } },
+    { "v": 1, "id": "sample-0005", "ts": "2026-03-14T10:21:40.000Z", "kind": "ship.report", "actor": "cmd-P1.SS1.SH1.T2", "data": { "state": "resolved", "line": "Answered: in the form and on the server.", "key": "where-to-check" } },
+    { "v": 1, "id": "sample-0006", "ts": "2026-03-14T10:24:02.000Z", "kind": "fighter.launch", "actor": "cmd-P1.SS1.SH1.T2", "data": { "target": "P1.SS1.SH1.T2.TG3", "task": "P1.SS1.SH1.T2", "ship": "P1.SS1.SH1", "class": "claude-code", "rank": "Lieutenant", "parent": "cmd-p1.ss1.sh1.t2", "name": "ftr-test-runner-t2", "template": "test-runner", "model": "haiku", "berth": ".fleet/spacedock/cmd-P1.SS1.SH1.T2" } },
+    { "v": 1, "id": "sample-0007", "ts": "2026-03-14T10:37:15.000Z", "kind": "ship.report", "actor": "cmd-P1.SS1.SH1.T2", "data": { "state": "working", "line": "Guard added in the form and in the order service; 3 new tests." } },
+    { "v": 1, "id": "sample-0008", "ts": "2026-03-14T10:52:09.000Z", "kind": "ship.report", "actor": "cmd-P1.SS1.SH1.T2", "data": { "state": "done", "line": "An empty email now asks for the email; the server refuses it too. 3 tests added, the check passes." } },
+    { "v": 1, "id": "sample-0009", "ts": "2026-03-14T11:01:12.000Z", "kind": "land.step", "actor": "fleetctl", "data": { "task": "P1.SS1.SH1.T2", "step": "check:sample-mac", "ok": true, "detail": "bun run check passed on sample-mac" } },
+    { "v": 1, "id": "sample-0019", "ts": "2026-03-14T11:03:44.000Z", "kind": "land.step", "actor": "fleetctl", "data": { "task": "P1.SS1.SH1.T2", "step": "check:sample-pc", "ok": true, "detail": "bun run check passed on sample-pc" } },
+    { "v": 1, "id": "sample-0010", "ts": "2026-03-14T11:04:20.000Z", "kind": "ship.merge", "actor": "fleetctl", "data": { "ship": "P1.SS1.SH1", "task": "P1.SS1.SH1.T2", "branch": "main", "from": "4e1a9c2", "to": "b73d05f", "policy": "fast-forward", "accepted_by": "first-mate" } },
+    { "v": 1, "id": "sample-0011", "ts": "2026-03-14T11:10:31.000Z", "kind": "ship.report", "actor": "cmd-P1.SS1.SH1.T1", "data": { "state": "done", "line": "Cart summary shows items, delivery and total; 6 tests, the check passes." } },
+    { "v": 1, "id": "sample-0012", "ts": "2026-03-14T11:20:00.000Z", "kind": "ship.merge", "actor": "fleetctl", "data": { "ship": "P1.SS1.SH1", "task": "P1.SS1.SH1.T1", "branch": "main", "from": "b73d05f", "to": "c19e7a4", "policy": "fast-forward", "accepted_by": "first-mate" } },
+    { "v": 1, "id": "sample-0013", "ts": "2026-03-14T11:31:12.000Z", "kind": "ship.dispatch", "data": { "task": "P1.SS1.SH1.T3", "ship": "P1.SS1.SH1", "spacedock": "sample-shop", "class": "codex", "kind": "build", "name": "cmd-p1.ss1.sh1.t3", "berth": ".fleet/spacedock/cmd-P1.SS1.SH1.T3", "branch": "fleet/cmd/P1.SS1.SH1.T3", "model": "gpt-5", "template": "front-end", "machine": "sample-pc" } },
+    { "v": 1, "id": "sample-0014", "ts": "2026-03-14T11:48:57.000Z", "kind": "ship.report", "actor": "cmd-P1.SS1.SH1.T3", "data": { "state": "working", "line": "The courier's date is read; adding it to the order page." } },
+    { "v": 1, "id": "sample-0015", "ts": "2026-03-14T11:35:40.000Z", "kind": "ship.dispatch", "data": { "task": "P1.SS2.SH1.T1", "ship": "P1.SS2.SH1", "spacedock": "sample-shop", "class": "claude-code", "kind": "build", "name": "cmd-p1.ss2.sh1.t1", "berth": ".fleet/spacedock/cmd-P1.SS2.SH1.T1", "branch": "fleet/cmd/P1.SS2.SH1.T1", "model": "opus", "template": "devops", "machine": "sample-linux" } },
+    { "v": 1, "id": "sample-0016", "ts": "2026-03-14T12:02:26.000Z", "kind": "ship.report", "actor": "cmd-P1.SS2.SH1.T1", "data": { "state": "needs-decision", "line": "Deploy to staging on every merge, or once an hour?", "key": "deploy-when" } },
+    { "v": 1, "id": "sample-0017", "ts": "2026-03-14T11:52:03.000Z", "kind": "ship.dispatch", "data": { "task": "P1.SS2.SH1.T2", "ship": "P1.SS2.SH1", "spacedock": "sample-shop", "class": "opencode", "kind": "build", "name": "cmd-p1.ss2.sh1.t2", "berth": ".fleet/spacedock/cmd-P1.SS2.SH1.T2", "branch": "fleet/cmd/P1.SS2.SH1.T2", "model": "qwen3-coder", "template": "docs", "machine": "sample-linux" } },
+    { "v": 1, "id": "sample-0018", "ts": "2026-03-14T12:15:44.000Z", "kind": "ship.report", "actor": "cmd-P1.SS2.SH1.T2", "data": { "state": "working", "line": "First draft of the install steps; trying them on a fresh container." } }
+  ]
+}
