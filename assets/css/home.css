@@ -715,7 +715,7 @@ body.hyp-env.home {
 }
 .home-shot-ph {
   position: relative;
-  aspect-ratio: 19 / 13;
+  aspect-ratio: 1760 / 986;
 }
 .home-shot-caption {
   margin: 0;
@@ -800,8 +800,6 @@ body.hyp-env.home {
   margin: 0;
   padding-left: var(--space-4);
   color: var(--text-2);
-  text-decoration: line-through;
-  text-decoration-color: color-mix(in oklab, var(--text-2) 45%, transparent);
 }
 .home-compare-here {
   color: var(--text);
