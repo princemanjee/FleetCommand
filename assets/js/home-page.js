@@ -96,7 +96,10 @@
       const li = h("li", "hyp-card hyp-m-card home-result");
       li.append(h("p", "hyp-label home-result-title", title));
       const v = h("p", "hyp-title-2 home-result-value", `${value} `);
-      v.append(h("span", "hyp-badge hyp-badge--warning hyp-small", "Estimate"));
+      // Only a result that applies a measured ratio is an estimate; one that only divides the visitor's own numbers
+      // is not labelled as one.
+      if (applied.length)
+        v.append(h("span", "hyp-badge hyp-badge--warning hyp-small", "Estimate"));
       li.append(v);
       li.append(h("p", "hyp-small home-result-working", working));
       if (applied.length) {

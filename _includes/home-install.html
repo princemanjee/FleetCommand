@@ -13,11 +13,11 @@
       </div>
       <div class="home-installer">
         <h3 class="hyp-label home-install-title" id="install-ps1-title">Windows, in PowerShell</h3>
-        {% include home-copy-line.html id="install-ps1" cmd=home_install_ps1 label="Copy the Windows PowerShell install line" %}
+        {% include home-copy-line.html id="install-ps1" cmd=home_install_ps1 prompt="PS>" label="Copy the Windows PowerShell install line" %}
       </div>
       <div class="home-installer">
         <h3 class="hyp-label home-install-title" id="install-cmd-title">Windows, in Command Prompt <span class="hyp-small home-flavour">(if security software blocks the PowerShell line)</span></h3>
-        {% include home-copy-line.html id="install-cmd" cmd=home_install_cmd label="Copy the Windows Command Prompt install line" %}
+        {% include home-copy-line.html id="install-cmd" cmd=home_install_cmd prompt=">" label="Copy the Windows Command Prompt install line" %}
       </div>
     </div>
     <p class="hyp-body">It installs FleetCommand, FleetView and the agent programs, skips anything already there, and checks the download against the release's checksums. It never signs in for you and never stores a key: it ends with a list of what is left to sign in to. Running it again is how you update or repair a machine.</p>
