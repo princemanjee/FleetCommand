@@ -137,6 +137,30 @@ for (const d of local.filter((x) => !scratch(x.path)))
       d.name,
       countOf(readOn(null, `${d.path}/.fleet/ledger/plan.json`)),
     );
+// Every other real machine's own projects (not a test container's, not an offline machine's): the Mac's, seen from the PC.
+const loop = /(^|@|\/\/)(127\.|localhost)/i;
+for (const m of machines.filter(
+  (x) => x.name !== home && x.state === "connected" && !loop.test(x.target),
+)) {
+  const list = (json(fleetctl, [
+    "--fleet",
+    m.name,
+    "spacedock",
+    "ls",
+    "--json",
+  ]) ?? []) as Dock[];
+  for (const d of list.filter((x) => !scratch(x.path)))
+    if (!expected.has(d.name))
+      expected.set(
+        d.name,
+        countOf(
+          readOn(
+            m.name,
+            `${d.path.replace(/\\/g, "/")}/.fleet/ledger/plan.json`,
+          ),
+        ),
+      );
+}
 say(
   `registered projects (${expected.size}): ${[...expected].map(([n, c]) => `${n} ${c ?? "no plan"}`).join(", ")}`,
 );

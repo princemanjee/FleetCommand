@@ -36,7 +36,7 @@ const cardOf = (d: Any, name: string, names: string[]) => {
   const end = t.findIndex((x, i) => i > at && names.includes(x));
   return t.slice(at, end < 0 ? undefined : end).join("\n");
 };
-const NAMES = ["Lantern", "Orchard", "Beacon", "Harbor", "Lighthouse"];
+const NAMES = ["Lantern", "Orchard", "Beacon", "Harbor", "Lighthouse", "Quay"];
 
 describe("the Projects page reads each plan file (P10.SS1.SH1.T183)", () => {
   test("every project's done/total from its plan home's plan file, in well under 3 s, with the fleet listing never answering", async () => {
@@ -50,6 +50,13 @@ describe("the Projects page reads each plan file (P10.SS1.SH1.T183)", () => {
     // A project only this machine holds: its own copy. One only the plan home holds: the home's registry names it.
     expect(cardOf(r.last, "Harbor", NAMES)).toContain("5 of 5 done · 100%");
     expect(cardOf(r.last, "Lighthouse", NAMES)).toContain("1 of 3 done · 33%");
+    // One only another real machine holds: that machine's registry names it, its plan file read there.
+    expect(cardOf(r.last, "Quay", NAMES)).toContain("2 of 6 done · 33%");
+    expect(r.calls).toContain("--fleet mac2 spacedock ls --json");
+    // A test container's registry is never asked; nor an offline machine's.
+    expect(
+      r.calls.filter((c: string) => /--fleet (box-ubuntu|rog)/.test(c)),
+    ).toEqual([]);
     // One card per project.
     for (const n of NAMES)
       expect((r.last.text as string[]).filter((x) => x === n).length).toBe(1);
@@ -73,6 +80,7 @@ describe("the Projects page reads each plan file (P10.SS1.SH1.T183)", () => {
       "Lantern 3/4",
       "Lighthouse 1/3",
       "Orchard 7/10",
+      "Quay 2/6",
     ]);
     // A redraw works nothing out.
     expect(r.redraw.computes).toBe(0);

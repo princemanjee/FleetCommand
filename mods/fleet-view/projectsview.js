@@ -51,6 +51,7 @@ const D = (P.data ??= {
   home: null, // the plan home as the page names fleets ("local" or a machine's name), or null
   localList: [], // this machine's registry
   homeList: [], // the plan home's registry
+  remoteLists: new Map(), // fleet -> the other machines' registries
   listed: [], // the full fleet listing (lib.js listProjects), when it came
   plans: new Map(), // project key -> { items, from, at } or { err }
   fulls: new Map(), // slug -> { full, have } (each copy's snapshot)
@@ -59,6 +60,7 @@ const D = (P.data ??= {
   reach: new Map(), // fleet -> { reach: "offline" | "reading" | "in" | "failed", why }
   errors: new Map(), // where -> sentence
 });
+D.remoteLists ??= new Map(); // a page state kept from before this build
 
 // The page saved last (shared store, read before the first frame), once per window.
 function savedNow() {
@@ -130,7 +132,8 @@ function dockOf(c, ix) {
 /** The copies the page shows now: every source merged, each once. */
 function copiesNow() {
   if (demo()) return D.listed.map((p) => ({ name: String(p.label ?? p.name), fleet: String(p.fleet ?? "local"), path: String(p.path ?? ""), slug: p.slug }));
-  return mergeCopies({ listed: D.listed, homeList: D.homeList, home: D.home, localList: D.localList, saved: savedNow()?.copies })
+  const remotes = [...D.remoteLists].map(([fleet, list]) => ({ fleet, list }));
+  return mergeCopies({ listed: D.listed, homeList: D.homeList, home: D.home, remotes, localList: D.localList, saved: savedNow()?.copies })
     // The live-test scratch copies a fleetctl test leaves registered are not projects.
     .filter((c) => !/[\\/]fc-live-[^\\/]+[\\/]/.test(c.path));
 }
@@ -268,6 +271,14 @@ export async function loadProjectsPage(onPartial) {
         }
       })
       : Promise.resolve();
+    // Every other real machine's registry herdr-core reaches (each under a second): a project only another machine
+    // holds (the Mac's own, seen from the PC) is on the page without waiting for the full listing. Test containers
+    // and offline machines are not asked.
+    const others = [...D.machines].filter(([n, m]) => n !== D.home && m.reach !== "offline" && !m.hosted).map(([n]) => n);
+    const othersRead = Promise.all(others.map((f) => fleetctlNow(f, ["spacedock", "ls"], { json: true }, 8000).then((r) => {
+      if (r?.ok && Array.isArray(r.json)) D.remoteLists.set(f, r.json.filter((s) => s && s.name && s.path));
+    })));
+    const registries = Promise.all([homeRead, othersRead]);
     // Each project's plan as soon as its copies are known (this machine's copy is read at once; the mod runtime has
     // no timers to wait on the home with). A project read from another copy is read again from the plan home's once
     // the home's registry names it (under a second), so the card ends on the one plan, not an older copy.
@@ -293,7 +304,7 @@ export async function loadProjectsPage(onPartial) {
     };
     const plans = readPlans();
     const reports = readMachines();
-    await homeRead;
+    await registries;
     await Promise.all([...plans, ...readPlans()]);
     publish(onPartial, true);
     // A project or machine the full listing adds (another machine's only) is read when the listing is in; the
