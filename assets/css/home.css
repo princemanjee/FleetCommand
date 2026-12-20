@@ -673,6 +673,104 @@ body.hyp-env.home {
   max-width: 62ch;
 }
 
+/* Product shots: real FleetView screens framed as a window, with a caption and the Sample data label. */
+.home-shot {
+  margin: 0;
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.home-shot-frame {
+  border-radius: 10px;
+  overflow: hidden;
+  background: #0b0d12;
+  border: 1px solid color-mix(in oklab, var(--border-strong) 70%, transparent);
+  box-shadow:
+    0 24px 48px -20px rgb(0 0 0 / 0.55),
+    0 2px 0 color-mix(in oklab, white 8%, transparent) inset;
+}
+.home-shot-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  background: #1a1d26;
+  font: 12px var(--font-body);
+  color: #a9b0c2;
+}
+.home-shot-bar span {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #3a3f4d;
+}
+.home-shot-bar b {
+  margin-left: var(--space-2);
+  font-weight: 600;
+}
+.home-shot-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.home-shot-ph {
+  position: relative;
+  aspect-ratio: 19 / 13;
+}
+.home-shot-caption {
+  margin: 0;
+  color: var(--text-2);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+.home-hero-shots {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+.home-hero-shots .home-art {
+  border-radius: var(--radius-card);
+}
+.home-shots-row {
+  margin-top: var(--space-6);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-5);
+}
+.home-shot-aside {
+  margin-top: var(--space-5);
+  max-width: 880px;
+  margin-inline: auto;
+}
+.home-value-head,
+.home-install-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: center;
+  margin-bottom: var(--space-5);
+}
+.home-value-head .home-intro,
+.home-install-head .home-intro {
+  margin: 0;
+}
+.home-value-head .home-art,
+.home-install-head .home-art {
+  border-radius: var(--radius-card);
+}
+@media (max-width: 900px) {
+  .home-hero-shots,
+  .home-value-head,
+  .home-install-head,
+  .home-shots-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* All-in-one against many tools: one row per job, the usual tool types as plain text. */
 .home-compare {
   margin-top: var(--space-6);

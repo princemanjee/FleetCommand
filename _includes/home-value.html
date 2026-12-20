@@ -10,7 +10,10 @@
     <h2 id="value-title" class="hyp-titlebar-title hyp-title-3">Less spent per finished task, more time back</h2>
   </header>
   <div class="hyp-panel-body">
-    <p class="hyp-body-lg home-intro">Real numbers from one working fleet, from the last 30 days. Measured by {{ hv.measured_by }}, priced at {{ hv.price_basis }}. Every figure shows its date and basis and says whether it was measured.</p>
+    <div class="home-value-head">
+      <p class="hyp-body-lg home-intro">Real numbers from one working fleet, from the last 30 days. Measured by {{ hv.measured_by }}, priced at {{ hv.price_basis }}. Every figure shows its date and basis and says whether it was measured.</p>
+      {% include home-art.html slot="value-16x9" icon="cache" %}
+    </div>
 
 {%- assign rows = hv.cost_per_task -%}
 {%- if rows and rows.size > 0 %}
@@ -44,6 +47,9 @@
       <p class="hyp-small home-basis">Basis: {{ hv.measured_by }}; {{ hv.price_basis }}. Tasks differ in size from day to day, so this is what the fleet spent, not a controlled test.</p>
     </figure>
 {%- endif %}
+    <div class="home-shot-aside">
+      {% include home-art.html slot="shot-spend" caption="Where spend is counted: FleetView's Spend page, tokens and estimated cost by day." %}
+    </div>
 
     <section class="home-stackup" aria-labelledby="stack-title">
       <h3 id="stack-title" class="hyp-title-2 home-sub">How the savings stack</h3>
@@ -88,6 +94,9 @@
         </li>
 {%- endfor %}
       </ul>
+      <div class="home-shot-aside">
+        {% include home-art.html slot="shot-decisions" caption="Every question waits on one page, with options and a recommendation: FleetView's Decisions page." %}
+      </div>
     </section>
 
     <ul class="home-more hyp-small" aria-label="Read more about the value figures">
