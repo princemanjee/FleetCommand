@@ -5,6 +5,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
+  appendFileSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
@@ -66,6 +67,11 @@ function repo(): string {
     "init",
   );
   commission(dir);
+  // These tests are about the question; the charter switch turns the automatic publish off (task P10.SS1.SH1.T153).
+  appendFileSync(
+    join(dir, ".fleet", "ops.toml"),
+    "\n[docs]\nauto_publish = false\n",
+  );
   mkdirSync(join(dir, ".fleet", "ledger"), { recursive: true });
   writeFileSync(
     join(dir, ".fleet", "ledger", "plan.json"),

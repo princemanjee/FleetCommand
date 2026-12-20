@@ -248,6 +248,17 @@ FleetCommand never rebuilds or publishes the manuals site on its own, and never 
 
 The check is `bun test test/docs-publish-decision.test.ts`: three tasks merge (two change manuals, one does not) into one decision, nothing is built or published, answering it starts the stand-in publish once, and a later change opens a fresh decision with only the unpublished change.
 
+### The docs update publishes by itself (task P10.SS1.SH1.T153)
+
+The owner answered the question above "Publish the docs update" about 42 times (P12.SS1.SH1.T2.D1-D41, P3.SS1.SH1.T2.D19-D22), and his rule is that an approved outward action is not held for his authorization a second time. So by default the question is not asked: when a merge to the default branch changes what the site build reads (`DOCS_SOURCES`), `fleetctl ship merge` (and `fleetctl bearings`, for any other way main moved) starts the existing publish at once, with no decision (`syncDocs` in `src/docs-auto-publish.ts`; the publish is the same `pages:publish` path, built where Docker answers).
+
+- **One publish per merge.** The job is a detached `fleetctl hold publish-docs --auto --commit <sha>` (output in `.fleet/pages/publish.log`). Its state is `.fleet/pages/auto-publish.json`: the commit running (and its process) and one queued slot. A merge that lands while a publish runs queues once (the newest tip; further merges only move the slot), and the running job publishes that tip when it finishes. A job that shows no life for 3 hours is taken as dead.
+- **Recorded on the `Ship's Log`** (the ledger) as one `docs.publish` line with the commit: `Docs published: <sha7> (<where>)`. Nothing wakes anyone for it.
+- **Told to `the First Mate` only on failure**: one `ship.report` record from actor `docs-publish`, state `failed`, which the wake queue turns into one wake. A failure drops the queue (one wake, not a run of them); the next merge tries again.
+- **No change to the manuals' sources, no publish.** Only the plan home publishes, as before (`raisesDocsDecision`).
+- **The charter switch** turns it back to asking: in `.fleet/ops.toml`, `[docs]` with `auto_publish = false` keeps the one decision "The manuals changed: publish the docs update?" described above. It is on by default; a repository with no readable charter keeps asking. An open decision stays until answered.
+- The check is `bun test test/docs-auto-publish.test.ts`: a manuals change starts one publish with no decision; no change starts none; a second merge while one runs queues once and the job publishes the queued tip; a success is one `Ship's Log` line with the commit and wakes no one; a failure wakes once; with the switch off the decision opens and nothing publishes.
+
 ## Changelog merges (task P2.SS1.SH1.T61)
 
 `.gitattributes` sets `CHANGELOG.md merge=union`, so git merges the changelog with the union driver: when two branches each add a line under `## Unreleased`, both lines are kept and nothing conflicts. Without it, nearly every landing conflicted only in `CHANGELOG.md`. The merge command and the land queue both merge through `git merge-tree --write-tree` (`src/ship-merge.ts`), which reads `.gitattributes` from the checkout where fleetctl runs, so the rule must be on the default branch (`main`). It then applies to every branch merged there, including branches cut before the rule landed. The check is the changelog test in the merge tests: run `bun test -t changelog`.

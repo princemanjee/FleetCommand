@@ -158,6 +158,12 @@ export interface Charter {
    */
   commit?: { trailers: boolean };
   /**
+   * `[docs] auto_publish` (task P10.SS1.SH1.T153): `true` (the default) publishes the docs update by itself after
+   * a merge to the default branch changes the manuals' sources; `false` turns it back to asking the owner
+   * ("The manuals changed: publish the docs update?").
+   */
+  docs: { auto_publish: boolean };
+  /**
    * `[director]` (task P10.SS1.SH1.T165): the caps and spawn order the Director keeps when it starts
    * ready Tasks itself (src/director-charter.ts). Absent means the Director starts nothing.
    */
@@ -314,6 +320,7 @@ export function validateCharter(data: TomlTable): Charter {
       "repo_sync",
       "commit",
       "director",
+      "docs",
     ],
     "",
   );
@@ -533,6 +540,14 @@ export function validateCharter(data: TomlTable): Charter {
     commitTrailers = c.bool(cm, "trailers", "commit.trailers");
   }
 
+  // [docs]: whether a manuals change publishes by itself (task P10.SS1.SH1.T153)
+  let docsAuto = true;
+  const dc = c.table(data, "docs", "docs");
+  if (dc) {
+    c.unknownKeys(dc, ["auto_publish"], "docs.");
+    docsAuto = c.bool(dc, "auto_publish", "docs.auto_publish") ?? docsAuto;
+  }
+
   // [director]: caps and spawn order for the Director's starts (task P10.SS1.SH1.T165)
   let director: DirectorDef | undefined;
   const dr = c.table(data, "director", "director");
@@ -703,6 +718,7 @@ export function validateCharter(data: TomlTable): Charter {
     },
     loops,
     repo_sync: repoSync,
+    docs: { auto_publish: docsAuto },
   };
   if (localDown !== undefined) out.local_down = localDown;
   if (commitTrailers !== undefined) out.commit = { trailers: commitTrailers };
