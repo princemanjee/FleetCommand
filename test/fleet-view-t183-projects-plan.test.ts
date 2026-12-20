@@ -95,6 +95,16 @@ describe("the Projects page reads each plan file (P10.SS1.SH1.T183)", () => {
     expect(beacon).not.toContain("0 of 0 done");
   });
 
+  test("a fleet home in the FleetCommand repository (the PC's) is found with no fleetctl call: the plan home and every project", async () => {
+    const r = await run("repohome");
+    expect(r.countedAfterMs).toBeGreaterThanOrEqual(0);
+    expect(r.countedAfterMs).toBeLessThan(3000);
+    expect(cardOf(r.last, "Lantern", NAMES)).toContain("3 of 4 done · 75%");
+    expect(cardOf(r.last, "Harbor", NAMES)).toContain("5 of 5 done · 100%");
+    expect(cardOf(r.last, "Lighthouse", NAMES)).toContain("1 of 3 done · 33%");
+    expect(r.calls).toContain("--fleet pc spacedock ls --json");
+  });
+
   test("an offline machine shows offline on its row and is asked nothing; a test container folds under the card", async () => {
     const r = await run("offline");
     expect(r.countedAfterMs).toBeLessThan(3000);
