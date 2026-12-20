@@ -9,4 +9,4 @@ home_sections: true
      (_includes/home-*.html) until the home page Task (P24.SS2.SH1.T5) fills them with the approved words.
      This text is the hero's sentence. Markdown pages here hold no Liquid. -->
 
-This site describes FleetCommand **0.10.3**, for macOS, Windows and Linux. New here? Start with the [Quick Start](docs/manuals/quick-start/README.md), or open the [Docs Library](docs/).
+This site describes FleetCommand **0.10.3**, for macOS, Windows and Linux. New here? Start with the [Quick Start](docs/manuals/quick-start/README.md), or open the <a href="docs/">Docs Library</a>.
