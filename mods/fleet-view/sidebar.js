@@ -23,6 +23,7 @@ import {
 import { projectCopies, inFlightCount, copyNote, sidebarProjectRight } from "./copies.js";
 import { openForm } from "./form.js";
 import { openTemplates } from "./templatesview.js";
+import { openLimits } from "./limitsview.js";
 import { loadMailbox, publishCount } from "./mailbox.js";
 import { LEFT, isCollapsed, MODES, modeOf, applyMode, forceMode, layoutKey, userToggleLeft, setChat, chatState, wantedLayout, openAgentPage, strayPanels } from "./toolbar.js";
 
@@ -450,6 +451,9 @@ export class Sidebar {
       // Agents > Templates (task P27.SS3.SH1.T3): the recipes agents are built from, above the agents themselves.
       if (!q || hit("templates recipes models")) rows.push({ key: "agt:templates", level: 1, label: "Templates", sec, exp: null, sel: v.kind === "templates",
         icon: () => iconEl("layers", t.muted, 13), open: () => openTemplates(), right: { tip: "Every agent template and its settings" } });
+      // Agents > Limits (task P27.SS2.SH1.T4): fleet caps per class and model, timed overrides, the main computer.
+      if (!q || hit("limits caps overrides main computer")) rows.push({ key: "agt:limits", level: 1, label: "Limits", sec, exp: null, sel: v.kind === "limits",
+        icon: () => iconEl("cpu", t.muted, 13), open: () => openLimits(), right: { tip: "How many agents run at once, and timed overrides" } });
       const groups = agentGroups(this.projects, all);
       // The First Mate is pinned at the top of the tree: its group comes first, and it is first in it (allAgents).
       const hasMate = (g) => g.ag.some(({ a }) => a.firstMate);

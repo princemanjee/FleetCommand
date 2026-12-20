@@ -1011,6 +1011,8 @@ export interface PassResult {
   machines: MachineState[];
   /** Each model cap of the charter and how many agents of that model run now. */
   modelCaps?: { key: string; cap: number; running: number }[];
+  /** Each class cap of the charter and how many agents of that class run now, all machines together (task P27.SS2.SH1.T4). */
+  classCaps?: { class: string; cap: number; running: number }[];
   /** The owner's main computer, when the charter names one. */
   primary?: string;
   /** Why nothing was planned at all. */
@@ -1289,6 +1291,11 @@ export async function runDirectorPass(
     cap,
     running: modelTotals[key] ?? 0,
   }));
+  const classCaps = Object.entries(def.caps).map(([cls, cap]) => ({
+    class: cls,
+    cap,
+    running: classTotals[cls] ?? 0,
+  }));
   // Free memory matters only on a machine with no max that says how much must stay free.
   const free = new Map<string, number>();
   for (const d of def.machines) {
@@ -1435,6 +1442,7 @@ export async function runDirectorPass(
     skips,
     machines,
     modelCaps,
+    classCaps,
     ...(def.primary === undefined ? {} : { primary: def.primary }),
     unblocked,
     raised,

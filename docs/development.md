@@ -58,6 +58,17 @@ The check is `bun test test/insignia.test.ts test/branding.test.ts test/b48-herd
 
 The check is `bun test test/fleet-view-p22-changes-tiers.test.ts test/git-fs-json.test.ts test/verb-map.test.ts`.
 
+## Agent limits: each machine's Settings tab and Agents > Limits (task P27.SS2.SH1.T4)
+
+`mods/fleet-view/limitsview.js` draws both places; `limitsmodel.js` holds the rows and the calls, with no screen code. A machine's page has a **Settings** tab with "Agents on this machine": its place in the spawn order (Earlier and Later), cloud and local at least and at most, the free-memory floor, whether local agents are allowed, degraded with the reason, and how many cloud and local agents run there now. **Agents > Limits** shows the fleet caps per class and per model with how many run now (each with a Set button), the active overrides with their end time (End now, and an Add form), and the main computer.
+
+- **Read:** `fleetctl director show --json` for the numbers and `fleetctl director plan --json` (a dry run, it starts nothing) for what runs now. The dry run now also reports `classCaps`, each class cap with its running count, beside `modelCaps` and each machine's `running`. These are the counts the Director itself limits by.
+- **Write:** only `fleetctl director set cap|machine|order|primary` and `fleetctl director override` (with `--root` set to the charter's folder, which `director show` names in `file`). FleetView never writes the charter. A value the charter check refuses shows fleetctl's reason in a red box and changes nothing; the boxes keep what was typed.
+- **Timed overrides:** an override that has ended is left out of the list at once (the Director removes it from the file on its next pass). The page reads again every 5 seconds while open.
+- **Driving it in a check.** Palette commands `limits:open`, `limits:cap|<key>=<n>`, `limits:override|<target>|<n or none>|<minutes>|<why>`, `limits:end|<n>` and `machine-limits:<machine>|<field>=<value>,...` show the page without the pointer. `bun dev/p27-limits-window.ts <out>` opens a private Herdr window on a throwaway charter, saves a frame of each step and prints what `fleetctl director show --json` says after each. Frames: `.fleet/shots/P27.SS2.SH1.T4/`.
+
+The check is `bun test test/fleet-view-p27-limits.test.ts` (the calls run for real against a charter in a temporary folder).
+
 ## Security tab: show and copy a secret (task P10.SS1.SH1.T66)
 
 `mods/fleet-view/secretreveal.js` holds what the Security tab shows. `readSecretValue(name, fleet)` in `mods/fleet-view/lib.js` runs `fleetctl [--fleet <machine>] secret get <name>` straight through `execFleetctl`, not through `hp`, so the answer is never cached or shared with another caller. On a failure it returns a fixed sentence or fleetctl's own stderr and drops standard output. A store with no value answers `no value stored`.
