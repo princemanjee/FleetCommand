@@ -102,6 +102,13 @@ const EXEC_DEFAULT_SECONDS = 60;
  * the core's longest hold.
  */
 export const SEND_DEFAULT_SECONDS = 60;
+/**
+ * machine.add answers only after herdr-core has dialled the machine over ssh, which over Tailscale
+ * from Windows takes longer than a session's 5 or 10 s (task P10.SS1.SH1.T191: the ROG recorded
+ * every add as failed). Its reply is waited for this long plus the margin; the roster's own limit
+ * (ADD_TIMEOUT_MS, 60 s) ends first and names the address.
+ */
+export const MACHINE_ADD_SECONDS = 60;
 /** herdr-core's own wait after a send with `wait` and no timeout (its config default). */
 const SEND_WAIT_DEFAULT_SECONDS = 180;
 
@@ -131,7 +138,9 @@ export function replyWaitMs(
         ? t
         : method === "machine.exec"
           ? EXEC_DEFAULT_SECONDS
-          : undefined;
+          : method === "machine.add"
+            ? MACHINE_ADD_SECONDS
+            : undefined;
   return seconds === undefined
     ? sessionMs
     : Math.max(sessionMs, seconds * 1000 + REPLY_MARGIN_MS);
