@@ -46,6 +46,15 @@
       "note": "the Agents > Templates page: list and show are reads; set runs the template check first and refuses a failing change, and writes the project's copy or opens a FleetCommand Task by scope"
     },
     {
+      "hp": "director",
+      "args": "<show|plan|set|override>",
+      "hpOutput": "none: new in fleetctl (agent limits, task P27.SS2.SH1.T4)",
+      "fleetctl": "fleetctl director show --json; fleetctl director plan --json; fleetctl director set cap <class|class.model> <n>; fleetctl director set machine <name> [--min-cloud <n>] [--max-cloud <n>] [--min-local <n>] [--max-local <n>] [--min-free-gb <n>] [--local-allowed true|false] [--degraded <why> | --not-degraded]; fleetctl director set order <names>; fleetctl director set primary <name>; fleetctl director override <target> <n|none> --until <time> --why <text> --root <dir>; fleetctl director override --end <n> --root <dir>",
+      "output": "json: { file, caps, model_caps, primary, machines, overrides } for show; { machines, classCaps, modelCaps } for plan; text for set and override",
+      "status": "implemented",
+      "note": "each machine's Settings tab and Agents > Limits: show and plan are reads (plan is a dry run); set and override are the only writes, and a value the charter check refuses changes nothing and shows its reason"
+    },
+    {
       "hp": "approve",
       "args": "<id>",
       "hpOutput": "text: approved; a message to the agent goes to the project chat",

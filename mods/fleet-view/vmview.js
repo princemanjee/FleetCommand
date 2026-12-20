@@ -15,6 +15,7 @@ import { moneyStrip } from "./spendview.js";
 import { spark, heatGrid, loadColor, legend } from "./charts.js";
 import { openForm, switchEl } from "./form.js";
 import { machineServices } from "./servicesview.js";
+import { machineLimitsCard } from "./limitsview.js";
 
 const arr = (x) => (Array.isArray(x) ? x : x == null ? [] : [x]);
 function uptime(s) {
@@ -145,6 +146,9 @@ export function vmView(ws, t, v, cx) {
   }
 
   if (tab === "services") return machineServices(ws, t, m, cx);
+
+  // Settings (task P27.SS2.SH1.T4): this machine's own agent limits, read from and written through `fleetctl director`.
+  if (tab === "settings") return v_flex().gap(16).child(machineLimitsCard(t, m.name, cx));
 
   if (tab === "access") {
     const herdrOnly = Boolean(m.herdr);

@@ -78,7 +78,7 @@ export const SHORTCUTS = [
 ];
 
 const PROJECT_TABS = ["overview", "agents", "tasks", "epics", "machines", "activity", "plan", "board", "prs"];
-const VM_TABS = ["overview", "services", "editor", "access"];
+const VM_TABS = ["overview", "services", "editor", "access", "settings"];
 
 // Asks a part to take the keyboard: "activity", "sidebar" (explorer), "header" (tab bar), "view", "chat",
 // "status", or "find" (the view's search, else the explorer filter). extra: { reveal: section }.
