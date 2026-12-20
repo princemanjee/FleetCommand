@@ -104,6 +104,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   sync: [],
   dev: ["gate"],
   lint: ["agents", "skills"],
+  livestore: ["up", "down", "status"],
   ship: ["launch", "ls", "show", "resume", "merge"],
   fighter: ["launch", "accept", "ls", "reservations"],
   fleet: ["ls", "home", "root", "move-home", "leftovers"],
