@@ -52,6 +52,7 @@ import {
   OS_OF,
   pathListSep,
   sepOf,
+  sessionCleanup,
   terminalAddress,
 } from "./teleport-hosts.ts";
 
@@ -376,19 +377,15 @@ const removeSessionFiles = (m: Name, id: string | null): string => {
       }
     };
     walk(join(homedir(), ".codex", "sessions"));
+    // The agents' `remember` plugin cache, named after the project folder (task P10.SS1.SH1.T188).
+    for (const n of readdirSync(tmpdir()))
+      if (n.startsWith("remember-") && n.includes(session)) {
+        rmSync(join(tmpdir(), n), { recursive: true, force: true });
+        removed.push(n);
+      }
     return `removed ${removed.length}: ${removed.join(", ")}`;
   }
-  const posix = MACHINES[m].os === "posix";
-  const parts = posix
-    ? [
-        `rm -rfv "$HOME/.claude/projects/"*${session}* 2>/dev/null`,
-        `find "$HOME/.codex/sessions" -type f -mtime -2 -exec grep -l "${session}" {} + 2>/dev/null | while read -r f; do rm -f "$f" && echo "removed $f"; done`,
-      ]
-    : [
-        `for /d %d in ("%USERPROFILE%\\.claude\\projects\\*${session}*") do @(rmdir /s /q "%d" && echo removed %d)`,
-        `for /f "delims=" %f in ('findstr /s /m /c:"${session}" "%USERPROFILE%\\.codex\\sessions\\*.jsonl" 2^>nul') do @(del /q "%f" && echo removed %f)`,
-      ];
-  const r = ssh(m, parts.join(posix ? "; " : " & "));
+  const r = ssh(m, sessionCleanup(MACHINES[m].os, session));
   return `exit ${r.code}: ${r.out.replace(/\s+/g, " ").slice(0, 300)}`;
 };
 
