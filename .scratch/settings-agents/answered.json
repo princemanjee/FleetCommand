@@ -1,0 +1,7 @@
+{
+  "D1": "Four places: Machines > Services; each machine's Settings tab for its own agent limits; Agents > Limits for fleet caps; Agents > Templates with a New agent button for the builder",
+  "D2": "A host picker and a Move button for services that can move (OmniRoute, plan home, First Mate); live store, Docker services and oMLX shown locked to the Mac with the rule that ties them",
+  "D3": "Per machine: cloud and local agents (at least, at most), free-memory floor, local allowed, degraded; caps per model stay fleet-wide",
+  "D4": "You pick per save: 'this project' writes the project's own copy in its repo now; 'every project' opens a Task that changes FleetCommand's built-in library, reviewed and shipped with the next upgrade",
+  "D5": "ALl the above.  Make options that allow users to cre3ate agents using various methods in a flexible way."
+}

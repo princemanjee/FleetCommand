@@ -40,7 +40,7 @@ for (const t of RELEASE_TARGETS) {
 // Ship the UI package (layouts, mods, themes) beside the binaries, so
 // `fleetctl install ui` finds it next to the executable it runs from.
 mkdirSync("dist", { recursive: true });
-for (const category of ["layouts", "mods", "themes", "assets"]) {
+for (const category of ["layouts", "mods", "themes", "assets", "skills"]) {
   if (!existsSync(category)) continue;
   rmSync(`dist/${category}`, { recursive: true, force: true });
   cpSync(category, `dist/${category}`, { recursive: true });

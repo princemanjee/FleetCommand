@@ -434,10 +434,12 @@ describe("the landing queue", () => {
     let live = 0;
     let most = 0;
     const s = stubs({
-      merge: async (_root, task): Promise<MergeResult> => {
+      merge: async (root, task): Promise<MergeResult> => {
         live++;
         most = Math.max(most, live);
         await new Promise((r) => setTimeout(r, 150));
+        // Really merged: since T163 a landing is done only once the branch is in main.
+        git(root, "merge", "-q", "--no-ff", "-m", "m", `fleet/cmd/${task}`);
         live--;
         return {
           outcome: "up-to-date",
@@ -1117,19 +1119,20 @@ describe("a landing takes origin's main first", () => {
     return runLandQueue(dir, s);
   }
 
-  test("a branch merged by hand and pushed: no second merge, and sectors: still runs", async () => {
+  // Task P10.SS1.SH1.T179: a branch merged by hand and pushed leaves the queue quietly: done in the
+  // plan, no merge, no teardown, no after steps, nothing pushed.
+  test("a branch merged by hand and pushed: marked done, the queue is left, nothing else runs", async () => {
     const { repo: dir, origin } = await repo(charter);
     onOrigin(dir, origin, { branch: "fleet/cmd/T1" });
     const byHand = head(origin);
     const s = stubs();
-    expect((await land(dir, s)).landed).toEqual(["T1"]);
-    expect(head(dir)).toBe(byHand);
+    const r = await land(dir, s);
+    expect(r.landed).toEqual([]);
+    expect(r.passed.map((p) => p.task)).toEqual(["T1"]);
     expect(head(origin)).toBe(byHand);
-    const merge = events(dir, LAND_STEP_EVENT).find(
-      (e) => e.data?.step === "merge",
-    );
-    expect(merge?.data?.detail).toBe("already in main");
-    expect(s.calls).toContain("sectors echo up");
+    expect(findItem(requirePlan(dir), "T1").status).toBe("done");
+    expect(readLandQueue(dir)).toEqual([]);
+    expect(s.calls).toEqual([]);
   });
 
   test("origin and main have both moved on: origin's main is merged in, then the branch", async () => {
@@ -1376,5 +1379,203 @@ describe("a Task is landed only on the machine that holds its branch", () => {
     expect(r.passed).toEqual([]);
     expect(head(origin)).toBe(head(dir));
     expect(s.calls).toContain("sectors echo up");
+  });
+});
+
+// Task P10.SS1.SH1.T163: on 19 Dec the PC landed P21.SS3.SH1.T2, built on the ROG with its branch pushed
+// only to GitHub. It logged `no branch to merge`, marked the Task done, tore it down and pushed, and the
+// branch, 7 commits ahead of origin's main, was never merged. Origin's Task branch is fetched before
+// deciding: a branch only on origin lands here; a branch that exists nowhere is stuck, never done.
+describe("a Task whose branch is only on origin lands; one whose branch is nowhere stays stuck", () => {
+  const ff = '[land]\nauto = true\nafter = ["sectors: echo up"]\n';
+  const pc = (extra: LandOptions = {}) => stubs({ sector: "pc", ...extra });
+
+  /** The ROG pushed `fleet/cmd/T1` to origin; this machine has neither the branch nor its commits. */
+  function onlyOnOrigin(dir: string, origin: string): string {
+    const rog = join(base, `rog${n++}`);
+    git(base, "clone", "-q", origin, rog);
+    git(rog, "fetch", "-q", dir, "fleet/cmd/T1:fleet/cmd/T1");
+    git(rog, "push", "-q", "origin", "fleet/cmd/T1");
+    const tip = head(rog, "fleet/cmd/T1");
+    forgetBranch(dir);
+    return tip;
+  }
+
+  /** Delete `fleet/cmd/T1` here and drop its commits, as on a machine that never had them. */
+  function forgetBranch(dir: string) {
+    git(dir, "branch", "-D", "fleet/cmd/T1");
+    git(dir, "reflog", "expire", "--expire=now", "--all");
+    git(dir, "gc", "-q", "--prune=now");
+  }
+
+  for (const machine of [undefined, "pc"])
+    test(`a branch only on origin (plan machine ${machine ?? "not set"}): the PC takes it, merges, marks done and pushes`, async () => {
+      const { repo: dir, origin } = await repo(ff);
+      if (machine !== undefined) await setItem(dir, "T1", { machine });
+      const tip = onlyOnOrigin(dir, origin);
+      expect(
+        spawnSync("git", ["cat-file", "-e", `${tip}^{commit}`], { cwd: dir })
+          .status,
+      ).not.toBe(0);
+      const s = pc();
+      await enqueueLanding(dir, "T1", s);
+      const r = await runLandQueue(dir, s);
+      expect(r.stuck).toEqual([]);
+      expect(r.passed).toEqual([]);
+      expect(r.landed).toEqual(["T1"]);
+      expect(git(dir, "merge-base", "--is-ancestor", tip, "main")).toBe("");
+      expect(existsSync(join(dir, "T1.txt"))).toBe(true);
+      expect(head(origin)).toBe(head(dir));
+      expect(findItem(requirePlan(dir), "T1").status).toBe("done");
+      const merge = events(dir, LAND_STEP_EVENT).find(
+        (e) => e.data?.step === "merge",
+      );
+      expect(String(merge?.data?.detail)).toMatch(/^merged into main/);
+      expect(s.calls).toEqual(["teardown T1", "sectors echo up"]);
+    });
+
+  test("a branch only on origin and [land] push = false: origin's branch is still fetched and landed", async () => {
+    const { repo: dir, origin } = await repo(
+      "[land]\nauto = true\npush = false\n",
+    );
+    const tip = onlyOnOrigin(dir, origin);
+    const s = pc();
+    await enqueueLanding(dir, "T1", s);
+    const r = await runLandQueue(dir, s);
+    expect(r.landed).toEqual(["T1"]);
+    expect(git(dir, "merge-base", "--is-ancestor", tip, "main")).toBe("");
+    expect(findItem(requirePlan(dir), "T1").status).toBe("done");
+  });
+
+  // Task P10.SS1.SH1.T179: a branch that exists nowhere is dropped with one line, never retried.
+  test("a branch that exists nowhere: dropped from the queue with one line, not done, not torn down, nothing pushed", async () => {
+    const { repo: dir, origin } = await repo(ff);
+    forgetBranch(dir);
+    const before = [head(dir), head(origin)];
+    const lines: string[] = [];
+    const s = pc({ log: (l) => lines.push(l) });
+    await enqueueLanding(dir, "T1", s);
+    const r = await runLandQueue(dir, s);
+    expect(r.landed).toEqual([]);
+    expect(r.stuck).toEqual([]);
+    expect(r.passed).toEqual([
+      {
+        task: "T1",
+        reason:
+          "fleet/cmd/T1 exists nowhere: not on this machine (pc) and not on origin; nothing was merged, so the Task is not done",
+      },
+    ]);
+    expect(findItem(requirePlan(dir), "T1").status).not.toBe("done");
+    expect([head(dir), head(origin)]).toEqual(before);
+    expect(s.calls).toEqual([]);
+    expect(readLandQueue(dir)).toEqual([]);
+    expect(lines.filter((l) => l.includes("exists nowhere"))).toHaveLength(1);
+  });
+
+  test("a merge that says it is done but leaves the branch out of main is stuck, never done", async () => {
+    const { repo: dir } = await repo("[land]\nauto = true\npush = false\n");
+    const s = pc({
+      merge: async (_root, task): Promise<MergeResult> => ({
+        outcome: "up-to-date",
+        ship: "S1",
+        branch: "main",
+        task,
+        head: "",
+        files: [],
+        warnings: [],
+      }),
+    });
+    await enqueueLanding(dir, "T1", s);
+    const r = await runLandQueue(dir, s);
+    expect(r.landed).toEqual([]);
+    expect(r.stuck[0]?.reason).toBe(
+      "fleet/cmd/T1 is not in main after the merge (up-to-date); the Task is not done",
+    );
+    expect(findItem(requirePlan(dir), "T1").status).not.toBe("done");
+    expect(s.calls).toEqual([]);
+  });
+});
+
+// Task P10.SS1.SH1.T179: on 19 Dec the PC's queue held Tasks the First Mate had merged by hand; the
+// worker had merged main into its branch afterwards, so the branch tip was no ancestor of main and
+// repair workers re-ran the check for hours. Changes already in main leave the queue quietly.
+describe("a Task whose changes are already in main leaves the queue; no repair worker on a degraded machine", () => {
+  const ff = "[land]\nauto = true\npush = false\n";
+
+  /** Merge T1 into main by hand, push, move main on, then merge main back into T1's branch. */
+  function mergedByHandThenMainIntoBranch(dir: string) {
+    git(dir, "merge", "--no-ff", "-q", "-m", "hand merge", "fleet/cmd/T1");
+    commitOnMain(dir, { "other.txt": "x\n" });
+    git(dir, "push", "-q", "origin", "main");
+    const wt = join(base, `wt${n++}`);
+    git(dir, "worktree", "add", "-q", wt, "fleet/cmd/T1");
+    git(wt, "merge", "-q", "-m", "merge main", "main");
+    git(dir, "worktree", "remove", "--force", wt);
+  }
+
+  test("merged by hand, then main merged into the branch: nothing runs, the Task is done and off the queue", async () => {
+    const { repo: dir } = await repo(ff);
+    mergedByHandThenMainIntoBranch(dir);
+    // the branch tip is an ancestor of main only if main merged it: here it is not
+    commitOnMain(dir, { "later.txt": "y\n" });
+    git(dir, "push", "-q", "origin", "main");
+    const mainBefore = head(dir);
+    const s = stubs({
+      sector: "pc",
+      merge: async () => {
+        throw new Error("the merge must not run");
+      },
+    });
+    await enqueueLanding(dir, "T1", s);
+    const r = await runLandQueue(dir, s);
+    expect(r.landed).toEqual([]);
+    expect(r.stuck).toEqual([]);
+    expect(r.catchingUp).toEqual([]);
+    expect(r.passed.map((p) => p.task)).toEqual(["T1"]);
+    expect(findItem(requirePlan(dir), "T1").status).toBe("done");
+    expect(readLandQueue(dir)).toEqual([]);
+    expect(head(dir)).toBe(mainBefore);
+    expect(s.calls).toEqual([]);
+  });
+
+  test("a branch with changes main lacks still lands", async () => {
+    const { repo: dir } = await repo(ff);
+    const s = stubs({ sector: "pc" });
+    await enqueueLanding(dir, "T1", s);
+    const r = await runLandQueue(dir, s);
+    expect(r.landed).toEqual(["T1"]);
+    expect(existsSync(join(dir, "T1.txt"))).toBe(true);
+  });
+
+  test("a conflicting landing on a machine marked degraded is stuck: no repair worker is sent", async () => {
+    const { repo: dir } = await repo(ff);
+    writeFileSync(
+      join(dir, ".fleet", "ops.toml"),
+      `${[
+        "schema_version = 1",
+        "[land]",
+        "auto = true",
+        "push = false",
+        "[director]",
+        "start = true",
+        "[director.caps]",
+        "claude-code = 1",
+        "[[director.machines]]",
+        'name = "pc"',
+        "min_cloud = 1",
+        "min_local = 1",
+        'degraded = "disk is full"',
+      ].join("\n")}\n`,
+    );
+    commitOn(dir, "T1", { "shared.txt": "branch side\n" });
+    commitOnMain(dir, { "shared.txt": "main side\n" });
+    const s = stubs({ sector: "pc" });
+    await enqueueLanding(dir, "T1", s);
+    const r = await runLandQueue(dir, s);
+    expect(r.catchingUp).toEqual([]);
+    expect(r.stuck.map((x) => x.task)).toEqual(["T1"]);
+    expect(r.stuck[0]?.reason).toContain("marked degraded: disk is full");
+    expect(s.calls).not.toContain("catch-up T1");
+    expect(readLandQueue(dir)[0]?.state).toBe("stuck");
   });
 });

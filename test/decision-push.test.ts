@@ -324,6 +324,91 @@ describe("every answer reaches origin", () => {
     expect(unsyncedAnswers(pc, { graceMs: 0 })).toEqual([]);
   });
 
+  // Task P10.SS1.SH1.T145: on 16 Dec the PC's GambitFighters checkout held an untracked copy of two issue files that
+  // origin then added (one the same bytes, one an earlier version). `read-tree -m -u` refused to write over them, the
+  // checkout never followed origin, the push said "nothing to push", and every plan write added a local commit: 31
+  // ahead and 161 behind two days later.
+  /** The Mac adds `a.md` and `b.md` (b in two versions) and moves the plan; origin is then past the PC. */
+  async function macAddsFiles(mac: string) {
+    mkdirSync(join(mac, "issues"), { recursive: true });
+    writeFileSync(join(mac, "issues", "a.md"), "a\n");
+    writeFileSync(join(mac, "issues", "b.md"), "b, first\n");
+    git(mac, "add", "issues");
+    git(mac, "commit", "-q", "-m", "issues");
+    writeFileSync(join(mac, "issues", "b.md"), "b, first\nb, handled\n");
+    git(mac, "commit", "-q", "-am", "b handled");
+    git(mac, "push", "-q", "origin", "main");
+    await macMoves(mac);
+  }
+  const untracked = (pc: string, b: string) => {
+    mkdirSync(join(pc, "issues"), { recursive: true });
+    writeFileSync(join(pc, "issues", "a.md"), "a\n");
+    writeFileSync(join(pc, "issues", "b.md"), b);
+  };
+
+  test("an untracked copy of files origin holds does not keep the checkout behind", async () => {
+    const { origin, mac, pc } = await fleet();
+    await macAddsFiles(mac);
+    untracked(pc, "b, first\n"); // a: origin's bytes; b: an earlier version origin also holds
+    await answer(pc);
+    const r = await run("hold", "commit", "--root", pc);
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(
+      "pushed to origin/main on top of its newer commits",
+    );
+    expect(stateOnOrigin(origin)).toBe("answered");
+    expect(git(pc, "rev-parse", "HEAD")).toBe(
+      git(pc, "rev-parse", "origin/main"),
+    );
+    expect(git(pc, "status", "--porcelain")).toBe("");
+    expect(readFileSync(join(pc, "issues", "b.md"), "utf8")).toBe(
+      "b, first\nb, handled\n",
+    );
+  });
+
+  test("an untracked file git does not hold: the answer still goes, the stuck checkout is loud, doctor --fix catches it up", async () => {
+    const { origin, mac, pc } = await fleet();
+    await macAddsFiles(mac);
+    untracked(pc, "b, the PC's own words\n");
+    await answer(pc);
+    const r = await run("hold", "commit", "--root", pc);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("this checkout did not catch up with origin");
+    expect(r.err).toContain("issues/b.md would be overwritten");
+    expect(stateOnOrigin(origin)).toBe("answered");
+    // Nothing of the PC's was touched.
+    expect(readFileSync(join(pc, "issues", "b.md"), "utf8")).toBe(
+      "b, the PC's own words\n",
+    );
+    expect(readFileSync(join(pc, "issues", "a.md"), "utf8")).toBe("a\n");
+    // The next push finds origin already has it all: that is said, not "nothing to push".
+    const again = pushDecisions(pc);
+    expect(again.line).toContain(
+      "origin already has this checkout's plan and decisions, but this checkout did not catch up with origin",
+    );
+    const found = runDoctor(pc, { fleetHome }).findings.find(
+      (f) => f.kind === "plan-not-caught-up",
+    );
+    expect(found?.line).toMatch(
+      /main is \d+ ahead and \d+ behind origin\/main/,
+    );
+    // Once the owner moves the file aside, doctor --fix catches the checkout up.
+    rmSync(join(pc, "issues", "b.md"));
+    const fixed = runDoctor(pc, { fleetHome, fix: true });
+    expect(fixed.fixed.join("\n")).toContain(
+      "caught the checkout up with origin",
+    );
+    expect(git(pc, "rev-parse", "HEAD")).toBe(
+      git(pc, "rev-parse", "origin/main"),
+    );
+    expect(
+      runDoctor(pc, { fleetHome }).findings.some(
+        (f) => f.kind === "plan-not-caught-up",
+      ),
+    ).toBe(false);
+  });
+
   test("an answer just given is not warned about yet; one committed and left is", async () => {
     const { pc } = await fleet();
     await answer(pc);

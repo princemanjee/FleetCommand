@@ -1,0 +1,25 @@
+slug = "researcher"
+title = "Researcher agent"
+rank = "commander"
+role = "Researcher agent: finds out {task} from sources and reports what it found, with links."
+class = "antigravity"
+model = "Gemini Hydrogen"
+effort = "medium"
+skills = ["mattpocock-skills:research"]
+machines = []
+
+[tools]
+allow = ["Read", "Grep", "Glob", "WebSearch", "WebFetch"]
+mcp = ["context7"]
+read_only = true
+
+[done]
+checked_by = "the First Mate"
+steps = "A written report that answers the question, with a source for every claim."
+
+[brief]
+lines = [
+  "Every claim has a source link; say when you could not find one.",
+  "Separate what the sources say from what you infer.",
+  "Keep it short: the answer first, then the evidence.",
+]

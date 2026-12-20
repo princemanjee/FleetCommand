@@ -27,10 +27,15 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
   closeAgent,
+  harnessLimits,
   type Launched,
   launchAgent,
+  probeProgram,
+  type SessionFind,
   type ShipClass,
 } from "./adapters.ts";
+import type { AgentTemplate } from "./agent-templates.ts";
+import { ASK_SERVER_NAME } from "./ask-schema.ts";
 import {
   BERTH_PREFIX,
   type Berth,
@@ -39,11 +44,7 @@ import {
   getBerth,
   returnBerthWithRetry,
 } from "./berth.ts";
-import {
-  checkDiskGuard,
-  DISK_BLOCKED_KEY,
-  type DiskSpaceReader,
-} from "./disk-guard.ts";
+import { installCommitHook, taskSaysNoTrailers } from "./berth-commit-hook.ts";
 import {
   type BerthBoundary,
   type BoundaryInput,
@@ -52,11 +53,6 @@ import {
   sandboxUnavailable,
 } from "./berth-sandbox.ts";
 import type { LinuxReadiness } from "./berth-sandbox-linux.ts";
-import {
-  COMMANDER_ENV,
-  installGuard,
-  readGuardSetting,
-} from "./command-guard-hook.ts";
 import type {
   WindowsLaunchDeps,
   WindowsReadiness,
@@ -64,13 +60,35 @@ import type {
 import { readBridgeLog } from "./bridge-log.ts";
 import { type BriefKind, renderBrief, requireBriefTask } from "./brief.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
+import {
+  COMMANDER_ENV,
+  installGuard,
+  readGuardSetting,
+} from "./command-guard-hook.ts";
 import { SILO_DIR } from "./commission.ts";
+import {
+  checkDiskGuard,
+  DISK_BLOCKED_KEY,
+  type DiskSpaceReader,
+} from "./disk-guard.ts";
+import {
+  assertDispatchable,
+  builtBlockLines,
+  fighterTemplateLines,
+  hasTryItSteps,
+  type TemplateSource,
+} from "./dispatch-template.ts";
 import {
   FLEET_HOME_ENV,
   getFleetHome,
   repoName,
   thisSector,
 } from "./fleet-home.ts";
+import {
+  type HarnessLimits,
+  type LimitsLaunch,
+  mergeOpencodeConfig,
+} from "./harness-limits.ts";
 import type { HcClient } from "./herdr/client.ts";
 import {
   asRecorded,
@@ -88,6 +106,8 @@ import {
   type LocalRoute,
   localModelProvider,
   localRunEvent,
+  OPENCODE_NO_MODEL,
+  opencodeCharterModel,
   opencodeLocalModel,
   prepareLocalRoute,
   ROUTE_LABEL,
@@ -99,14 +119,8 @@ import {
   SESSION_EVENT,
   waitForSession,
 } from "./native-session.ts";
-import {
-  collectTaskSkills,
-  copySkillsToBerth,
-  formatMissingSkills,
-  type ResolvedSkill,
-  resolveSkillsFromLibrary,
-} from "./skills.ts";
 import { fsIsFile, joinPath, type Platform, resolveProgram } from "./paths.ts";
+import { installPermissionHook } from "./permission-hook.ts";
 import {
   findItem,
   findRepoRoot,
@@ -118,6 +132,17 @@ import {
   setItem,
 } from "./plan-store.ts";
 import { REPORT_KIND } from "./report.ts";
+import { selfCommand } from "./self-command.ts";
+
+/** The ask tool's MCP server (task P21.SS1.SH1.T1): this same fleetctl, started as `fleetctl mcp-ask`. */
+export function askMcpServer(self: string[] = selfCommand()): {
+  name: string;
+  command: string;
+  args: string[];
+} {
+  const [command, ...rest] = self as [string, ...string[]];
+  return { name: ASK_SERVER_NAME, command, args: [...rest, "mcp-ask"] };
+}
 
 import { providerRouteProblem } from "./provider-routes.ts";
 import {
@@ -133,6 +158,13 @@ import {
   recordSitrep,
   type SitrepFetch,
 } from "./sitrep.ts";
+import {
+  collectTaskSkills,
+  copySkillsToBerth,
+  formatMissingSkills,
+  type ResolvedSkill,
+  resolveSkillsFromLibrary,
+} from "./skills.ts";
 
 export const DISPATCH_EVENT = "ship.dispatch";
 export const DISPATCH_FAILED_EVENT = "ship.dispatch_failed";
@@ -224,6 +256,51 @@ export interface DispatchInput {
    * landing queue's catch-up worker (task P2.SS1.SH1.T57) gets one fixed line.
    */
   brief?: string;
+  /**
+   * A template's effort, tool allow list and MCP servers for this launch (task P23.SS1.SH1.T3).
+   * What the harness cannot take is said in `Dispatched.limits.notSupported`, never a failure.
+   */
+  limits?: HarnessLimits & { template?: string };
+  /**
+   * The agent template this Commander is built from (task P23.SS1.SH1.T5): dispatch refuses a
+   * template that does not fit (wrong rank, read-only on a harness that cannot enforce it, wrong
+   * machine, a Task with no try-it steps) before anything is created, and the brief gets the
+   * "How you are built" block. `tryIt` is false for the `builder` fallback, which only warns.
+   */
+  template?: {
+    template: AgentTemplate;
+    source: TemplateSource;
+    tryIt: boolean;
+    /** Said in the result: the fallback's warning. */
+    warnings?: string[];
+    /**
+     * Template skills not on this machine (task P10.SS1.SH1.T177): the Commander starts without
+     * them, and the brief and the ledger say which.
+     */
+    missingSkills?: string[];
+    /** Plugins installed for this run (`plugin@marketplace`), recorded in the ledger. */
+    installedPlugins?: string[];
+  };
+  /**
+   * A fork (src/fork.ts, task P21.SS3.SH1.T1): the Berth's new branch starts at `base`, the
+   * source's last pushed commit. With `prepare` the program starts on a copied conversation:
+   * `prepare` runs once the Berth exists and before launch, and gives the arguments that start
+   * it there (they go first, before the model); no first message is typed, and the session
+   * record names `session` as the one it was forked from. Without `prepare` (`--fresh`) it is a
+   * normal launch with the brief.
+   */
+  fork?: {
+    base: string;
+    session?: string;
+    prepare?: (berth: string) => string[];
+  };
+}
+
+/** What the launch got for a template's limits, and what its program could not take. */
+export interface DispatchedLimits {
+  template?: string;
+  applied: string[];
+  notSupported: string[];
 }
 
 /** The model a REA task's worker runs on when none is chosen (REA ticket 04). */
@@ -274,7 +351,7 @@ export interface DispatchDeps {
   ledger?: LedgerOptions;
   /** Finds the native session of a class that makes its own id; default `waitForSession`. */
   findSession?: (
-    find: "codex-rollout" | "opencode-session",
+    find: SessionFind,
     o: FindOptions,
     opts: {
       sleep?: (ms: number) => Promise<void>;
@@ -300,6 +377,8 @@ export interface DispatchDeps {
   }) => Promise<{ hold?: string; note?: string }>;
   /** Where the owner's skills library lives (tests); defaults to FLEET_SKILLS_DIR, settings.skills_dir, then standard user skills folders. */
   skillsDir?: string | string[];
+  /** The built-in skills folder, searched after the owner's library (tests); defaults to the one shipped with fleetctl. */
+  builtinSkillsDir?: string;
   /** Fleet home used to read agent cards and skills_dir setting; defaults to getFleetHome(). */
   fleetHome?: string;
 }
@@ -325,6 +404,10 @@ export interface Dispatched {
   skills?: string[];
   /** Folder inside the Berth where the skills were copied (present when any were copied). */
   skillsDir?: string;
+  /** The template's effort, tools and MCP servers: what was set and what is not supported. */
+  limits?: DispatchedLimits;
+  /** The agent template the Commander was built from, and where it was named (task P23.SS1.SH1.T5). */
+  template?: { slug: string; source: TemplateSource };
 }
 
 /** The Ship of a Task: its nearest ancestor of level `sprint`, or null. */
@@ -416,6 +499,20 @@ export async function dispatchTask(
   } catch (e) {
     throw new DispatchError("not_a_task", problem(e));
   }
+  // The agent template's refusals come before anything is made (task P23.SS1.SH1.T5).
+  if (input.template !== undefined) {
+    assertDispatchable(input.template.template, {
+      shipClass: input.shipClass,
+      machine: deps.machine ?? thisSector(),
+      item,
+      tryIt: input.template.tryIt,
+    });
+    warnings.push(...(input.template.warnings ?? []));
+    if (!input.template.tryIt && !hasTryItSteps(item.desc))
+      warnings.push(
+        `${item.id} has no try-it steps in its description; a Task started from a named template is refused without them`,
+      );
+  }
   // The Berth sandbox, when it is on, or no dispatch: a Commander never starts unbounded
   // because this system has no boundary (task P9.SS2.SH3.T1).
   const sandboxPlatform = deps.sandbox?.platform ?? platform;
@@ -471,6 +568,7 @@ export async function dispatchTask(
   if (wantedSkills.length > 0) {
     const looked = resolveSkillsFromLibrary(wantedSkills, {
       skillsDir: deps.skillsDir,
+      builtinDir: deps.builtinSkillsDir,
       platform,
       home: deps.home,
       fleetHome: skillsFleetHome,
@@ -483,17 +581,32 @@ export async function dispatchTask(
     }
     resolvedSkills = looked.found;
   }
+  // An OpenCode worker with no model runs on the charter's local model, never on OpenCode's
+  // free cloud model (task P10.SS1.SH1.T168); with none in the charter it is refused here.
+  let ocModel: string | undefined;
+  if (
+    input.model === undefined &&
+    input.localRoute === undefined &&
+    input.shipClass.name === "opencode"
+  ) {
+    ocModel = opencodeCharterModel(charter) ?? undefined;
+    if (ocModel === undefined)
+      throw new DispatchError("no_model", `${item.id}: ${OPENCODE_NO_MODEL}`);
+  }
   const model =
     input.model ??
+    ocModel ??
     (item.kind === "rea" && input.shipClass.name === "claude-code"
       ? REA_DEFAULT_MODEL
       : undefined);
   const spacedock = spacedockNameOf(charter, repo, platform);
   const space = spacedock;
   const tab = herdrTabOf(spacedock, item.id);
-  let message: string;
+  let message: string | undefined;
   let sitrep: Awaited<ReturnType<SitrepFetch>> | undefined;
-  if (input.brief !== undefined) message = input.brief;
+  // A fork onto a copied conversation types nothing: the owner speaks to it first.
+  if (input.fork?.prepare !== undefined) message = undefined;
+  else if (input.brief !== undefined) message = input.brief;
   else {
     sitrep = await (deps.sitrep ?? defaultSitrepFetch({ home: deps.home }))(
       plan,
@@ -511,6 +624,24 @@ export async function dispatchTask(
       ...(wantedSkills.length > 0
         ? { skills: wantedSkills.map((s) => s.name) }
         : {}),
+      ...(input.template === undefined
+        ? {}
+        : {
+            built: builtBlockLines({
+              template: input.template.template,
+              source: input.template.source,
+              className: input.shipClass.name,
+              model,
+              title: item.title,
+              ...(input.template.missingSkills === undefined
+                ? {}
+                : { missingSkills: input.template.missingSkills }),
+            }),
+            fighters: fighterTemplateLines({
+              repoRoot: repo,
+              ...(deps.home === undefined ? {} : { home: deps.home }),
+            }),
+          }),
     });
   }
   if (deps.routeGate !== undefined) {
@@ -656,6 +787,7 @@ export async function dispatchTask(
     const got = getBerth(repo, item.id, {
       ...popts,
       ...(ship === null ? {} : { ship }),
+      ...(input.fork === undefined ? {} : { base: input.fork.base }),
     });
     berth = got.berth;
     action = got.action;
@@ -690,6 +822,33 @@ export async function dispatchTask(
     } catch (e) {
       warnings.push(`command guard not installed: ${problem(e)}`);
     }
+  }
+
+  // Claude Code's permission hook (task P21.SS1.SH1.T2): its permission dialogs become prompts on the Decisions
+  // page. Not an accident net but a convenience, so a failure to write it is a warning too.
+  try {
+    installPermissionHook({
+      berth: berth.path,
+      repo,
+      task: item.id,
+      harness: input.shipClass.name,
+      ...(deps.home === undefined ? {} : { home: deps.home }),
+    });
+  } catch (e) {
+    warnings.push(`permission hook not installed: ${problem(e)}`);
+  }
+
+  // The berth's commit-msg hook (task P10.SS1.SH1.T146): Co-Authored-By is always refused, and
+  // every trailer when the charter or the Task says no trailers. Written for every harness, in
+  // the berth's own git config only; a failure is a warning, like the command guard's.
+  try {
+    installCommitHook({
+      berth: berth.path,
+      noTrailers:
+        charter.commit?.trailers === false || taskSaysNoTrailers(item.desc),
+    });
+  } catch (e) {
+    warnings.push(`commit-msg hook not installed: ${problem(e)}`);
   }
 
   let launched: Launched | undefined;
@@ -778,8 +937,64 @@ export async function dispatchTask(
     }
   }
 
+  // The template's effort, tools and MCP servers (task P23.SS1.SH1.T3): arguments, files and
+  // settings for this launch only; what the program cannot take is said, never a failure.
+  let limits: LimitsLaunch | undefined;
+  if (input.limits !== undefined) {
+    try {
+      limits = harnessLimits(input.shipClass, input.limits, {
+        ...(model === undefined ? {} : { model }),
+        berth: berth.path,
+        platform,
+        skills: resolvedSkills.map((s) => s.name),
+        // The harness reads its own settings from the account's home (or CODEX_HOME), never
+        // from the fleet's stand-in home, so neither does this.
+        probe: deps.probe ?? probeProgram,
+        // Servers this launch gets from dispatch itself: a REA task's `rea`, and the ask tool
+        // every class that can take an MCP server is given (launchAgent's `mcpServers`).
+        given: [
+          ...(reaArgs.length > 0 ? ["rea"] : []),
+          ...(input.shipClass.mcpServer !== undefined ||
+          input.shipClass.mcpEnv !== undefined
+            ? [ASK_SERVER_NAME]
+            : []),
+        ],
+      });
+      for (const f of limits.files) {
+        mkdirSync(dirname(f.path), { recursive: true });
+        writeFileSync(f.path, f.content);
+      }
+    } catch (e) {
+      return fail("limits", e);
+    }
+  }
+  const limitsArgs = limits?.extraArgs ?? [];
+  /** The launch environment with the limits' OpenCode settings merged into the route's. */
+  const withLimitsEnv = (
+    env: Record<string, string>,
+  ): Record<string, string> => {
+    const extra = { ...env, ...limits?.env };
+    if (limits?.opencodeConfig !== undefined)
+      extra.OPENCODE_CONFIG_CONTENT = mergeOpencodeConfig(
+        extra.OPENCODE_CONFIG_CONTENT,
+        limits.opencodeConfig,
+      );
+    return extra;
+  };
+
+  // A fork's arguments, from the conversation copied in for this Berth.
+  let forkArgs: string[] = [];
+  if (input.fork?.prepare !== undefined)
+    try {
+      forkArgs = input.fork.prepare(berth.path);
+    } catch (e) {
+      return fail("fork", e);
+    }
+
   // The model the run uses, for the item's detail (task P10.SS1.SH1.T84).
-  let runModel = model;
+  // agy keeps the effort in the model's name (`Gemini Hydrogen (Low)`).
+  const askModel = limits?.model ?? model;
+  let runModel = askModel;
   try {
     const routed =
       deps.routing === undefined || local !== undefined
@@ -790,9 +1005,9 @@ export async function dispatchTask(
             ship,
             task: item.id,
             berth: berth.path,
-            ...(model === undefined ? {} : { model }),
+            ...(askModel === undefined ? {} : { model: askModel }),
           });
-    runModel = routed?.model ?? model;
+    runModel = routed?.model ?? askModel;
     // Files the route needs in the Berth (Pi's provider file); none holds a key.
     for (const f of routed?.files ?? []) {
       mkdirSync(dirname(f.path), { recursive: true });
@@ -817,43 +1032,57 @@ export async function dispatchTask(
       {
         cwd: berth.path,
         name,
+        // Every program that can take an MCP server (or Pi's extension, written by its route) gets ask_owner.
+        mcpServers: [askMcpServer()],
         ...(sandbox === undefined ? {} : { sandbox }),
         // A route may name the model in its own way (OpenCode's `starfleet/omlx/<model>`).
-        ...((routed?.model ?? model) === undefined
+        // A fork's subcommand (Codex's `fork <id>`) comes before the model, as a resume's does.
+        ...((routed?.model ?? askModel) === undefined || forkArgs.length > 0
           ? {}
-          : { model: routed?.model ?? model }),
-        message,
+          : { model: routed?.model ?? askModel }),
+        ...(message === undefined ? {} : { message }),
         ...(routed === undefined &&
         localModel === undefined &&
         reaArgs.length === 0 &&
-        sessionArgs.length === 0
+        sessionArgs.length === 0 &&
+        forkArgs.length === 0 &&
+        limitsArgs.length === 0
           ? {}
           : {
               extraArgs: [
+                ...forkArgs,
+                ...(forkArgs.length === 0 ||
+                (routed?.model ?? askModel) === undefined
+                  ? []
+                  : [
+                      input.shipClass.modelFlag,
+                      (routed?.model ?? askModel) as string,
+                    ]),
                 ...sessionArgs,
                 ...(routed?.extraArgs ?? []),
                 ...(localModel?.extraArgs ?? []),
                 ...reaArgs,
+                ...limitsArgs,
               ],
             }),
         // The Commander's own fleetctl reports into this fleet home, whatever copy of fleetctl
         // its PATH finds (task P8.SS1.SH1.T43: an older one would pick the old place on C:).
-        env: {
+        env: withLimitsEnv({
           [FLEET_HOME_ENV]: getFleetHome(),
           [COMMANDER_ENV]: item.id,
           ...routed?.env,
           ...localModel?.env,
-        },
+        }),
         // A local route's model, program, settings, key and labels go over the above.
         ...local?.options,
         ...(local?.options.env === undefined
           ? {}
           : {
-              env: {
+              env: withLimitsEnv({
                 [FLEET_HOME_ENV]: getFleetHome(),
                 [COMMANDER_ENV]: item.id,
                 ...local.options.env,
-              },
+              }),
             }),
         ...(local === undefined
           ? {}
@@ -862,6 +1091,7 @@ export async function dispatchTask(
                 ...sessionArgs,
                 ...(local.options.extraArgs ?? []),
                 ...reaArgs,
+                ...limitsArgs,
               ],
             }),
         labels: {
@@ -948,6 +1178,11 @@ export async function dispatchTask(
             sector: deps.machine ?? thisSector(),
             // The model asked for, so a resume asks the route for the same (task P16.SS1.SH1.T3).
             ...(model === undefined ? {} : { model }),
+            // A fork's copied conversation: the token counter's first reading only sets the base.
+            ...(input.fork?.prepare === undefined ||
+            input.fork.session === undefined
+              ? {}
+              : { forkOf: input.fork.session }),
           },
         },
         deps.ledger ?? popts,
@@ -988,6 +1223,18 @@ export async function dispatchTask(
           ...(resolvedSkills.length === 0
             ? {}
             : { skills: resolvedSkills.map((s) => s.name) }),
+          ...(input.template === undefined
+            ? {}
+            : {
+                template: input.template.template.slug,
+                template_source: input.template.source,
+                ...((input.template.missingSkills ?? []).length === 0
+                  ? {}
+                  : { skills_missing: input.template.missingSkills }),
+                ...((input.template.installedPlugins ?? []).length === 0
+                  ? {}
+                  : { plugins_installed: input.template.installedPlugins }),
+              }),
           machine: deps.machine ?? thisSector(),
         },
       },
@@ -1054,11 +1301,30 @@ export async function dispatchTask(
     tab,
     event,
     warnings,
+    ...(input.template === undefined
+      ? {}
+      : {
+          template: {
+            slug: input.template.template.slug,
+            source: input.template.source,
+          },
+        }),
     ...(resolvedSkills.length === 0
       ? {}
       : {
           skills: resolvedSkills.map((s) => s.name),
           skillsDir: copiedSkillsDir,
+        }),
+    ...(limits === undefined
+      ? {}
+      : {
+          limits: {
+            ...(input.limits?.template === undefined
+              ? {}
+              : { template: input.limits.template }),
+            applied: limits.applied,
+            notSupported: limits.notSupported,
+          },
         }),
   };
 }

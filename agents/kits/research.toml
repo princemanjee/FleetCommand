@@ -1,0 +1,7 @@
+slug = "research"
+title = "Research"
+what = "Look things up on the web and in library docs, then report what was found."
+skills = ["mattpocock-skills:research"]
+tools = ["WebSearch", "WebFetch"]
+mcp = ["context7"]
+read_only = false

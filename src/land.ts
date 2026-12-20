@@ -36,6 +36,12 @@
 // push, no catch-up worker and no wake (`land.passed`): marked done when its branch is already in origin's
 // default branch, left to the machine the plan names for it otherwise. A stuck entry of that kind is
 // dropped by the watcher's next landing pass.
+//
+// Task P10.SS1.SH1.T163: on 19 Dec the PC logged `no branch to merge` for a Task built on the ROG whose
+// branch was only on GitHub, marked it done, tore it down and pushed; nothing had been merged. Origin's
+// Task branch is now fetched before deciding: a branch only on origin is taken from there and landed
+// here; a branch that exists nowhere is a stuck landing, never done; and the Task is done only once the
+// branch's tip is in the default branch.
 import { spawn } from "node:child_process";
 import {
   closeSync,
@@ -49,12 +55,18 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { defaultBase } from "./berth.ts";
+import { isSelfMachine } from "./director.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
 import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
 import { runGitHidden } from "./git-run.ts";
 import { asRecorded, fromLedger, recordDetail } from "./item-detail.ts";
-import { type BranchHome, branchHome } from "./land-branch.ts";
+import {
+  type BranchHome,
+  branchHome,
+  inBase,
+  takeOriginBranch,
+} from "./land-branch.ts";
 import { deleteLandedBranch } from "./land-branch-delete.ts";
 import { landingPush } from "./land-push.ts";
 import type { SectorRun } from "./land-sectors.ts";
@@ -75,6 +87,7 @@ import {
   requirePlan,
 } from "./plan-store.ts";
 import { processAlive } from "./proc.ts";
+import { entryOfTask, isSyncTask, landSyncRepo } from "./repo-sync.ts";
 import { publicPushProblem } from "./repo-visibility.ts";
 import { localSectorName } from "./sector-names.ts";
 import { selfCommand } from "./self-command.ts";
@@ -781,22 +794,22 @@ type Outcome =
   | { kind: "catch-up"; step: string; reason: string };
 
 /**
- * Where `task`'s branch is, for this machine (task P10.SS1.SH1.T103). A default branch or plan that
- * cannot be read says nothing (`none`): the landing goes on as before.
+ * Where `task`'s branch is, for this machine (task P10.SS1.SH1.T103). A default branch that cannot be
+ * read says nothing (`unknown`): the merge itself then says what is wrong.
  */
 function whereBranch(
   root: string,
   task: string,
-  charter: Charter,
+  _charter: Charter,
   o: LandOptions,
-): BranchHome {
+): BranchHome | { kind: "unknown" } {
   let base: string;
   try {
     base = defaultBase(root);
   } catch {
-    return { kind: "none" };
+    return { kind: "unknown" };
   }
-  if (base.startsWith("origin/")) return { kind: "none" };
+  if (base.startsWith("origin/")) return { kind: "unknown" };
   let machine: string | undefined;
   try {
     machine = findItem(requirePlan(root, popts(o)), task).machine;
@@ -807,7 +820,6 @@ function whereBranch(
     base,
     here: localLandSector(o),
     machine,
-    fetch: charter.land.push,
   });
 }
 
@@ -861,9 +873,14 @@ export async function passStuckElsewhere(
   }
   const passed: string[] = [];
   for (const e of stuck) {
-    if (e.steps.includes("merge")) continue;
+    if (e.steps.includes("merge") || isSyncTask(e.task)) continue;
     const home = whereBranch(root, e.task, charter, o);
-    if (home.kind !== "in-origin" && home.kind !== "elsewhere") continue;
+    if (
+      home.kind !== "in-origin" &&
+      home.kind !== "elsewhere" &&
+      home.kind !== "none"
+    )
+      continue;
     await passLanding(root, e.task, home.reason, home.kind === "in-origin", o);
     passed.push(e.task);
   }
@@ -894,14 +911,59 @@ async function landOne(
   };
   const has = (s: string) => steps.includes(s);
 
+  // A listed repo's sync (task P22.SS3.SH1.T2): merge guard, fast-forward and push of its own
+  // repository; no plan Task, branch, berth or catch-up worker is involved.
+  if (isSyncTask(task)) {
+    const def = entryOfTask(charter, task);
+    if (def === undefined)
+      return {
+        kind: "stuck",
+        step: "merge",
+        reason: `${task} is no longer listed under [[repo_sync]]; fleetctl land cancel ${task} drops it`,
+      };
+    const r = await landSyncRepo(def, {
+      run,
+      push: (repo, branch) => landingPush(repo, branch, { run }),
+      done,
+      has,
+      warnings,
+      platform: popts(o).platform,
+      home: o.home,
+    });
+    if (r.kind === "stuck") return r;
+    await done("done", `${def.repo} follows ${def.branch}`);
+    return { kind: "landed" };
+  }
+
   if (!has("merge")) {
     const home = whereBranch(root, task, charter, o);
-    if (home.kind === "in-origin" || home.kind === "elsewhere")
+    // Task P10.SS1.SH1.T179: a branch whose changes are already in main, or that exists nowhere,
+    // leaves the queue quietly: no check, no merge, no repair worker, no retry.
+    if (
+      home.kind === "in-origin" ||
+      home.kind === "elsewhere" ||
+      home.kind === "none"
+    )
       return {
         kind: "passed",
         reason: home.reason,
         merged: home.kind === "in-origin",
       };
+    if (home.kind === "origin") {
+      try {
+        takeOriginBranch(root, task, home.tip);
+        o.log?.(`${task}: ${home.reason}`);
+      } catch (e) {
+        const m = problem(e);
+        await record(
+          root,
+          LAND_STEP_EVENT,
+          { task, step: "merge", ok: false, detail: m },
+          o,
+        );
+        return { kind: "stuck", step: "merge", reason: m };
+      }
+    }
     let r: MergeResult | undefined;
     try {
       for (let attempt = 1; ; attempt++) {
@@ -918,21 +980,17 @@ async function landOne(
         }
       }
     } catch (e) {
+      // A branch that does not exist is a stuck landing, never done (task P10.SS1.SH1.T163).
       const m = problem(e);
-      if (/the branch \S+ does not exist/.test(m)) {
-        // Nothing was ever committed for it (a Task done in the plan alone): nothing to merge.
-        await done("merge", `no branch to merge: ${m}`);
-      } else {
-        await record(
-          root,
-          LAND_STEP_EVENT,
-          { task, step: "merge", ok: false, detail: m },
-          o,
-        );
-        return catchable(m)
-          ? { kind: "catch-up", step: "merge", reason: m }
-          : { kind: "stuck", step: "merge", reason: m };
-      }
+      await record(
+        root,
+        LAND_STEP_EVENT,
+        { task, step: "merge", ok: false, detail: m },
+        o,
+      );
+      return catchable(m)
+        ? { kind: "catch-up", step: "merge", reason: m }
+        : { kind: "stuck", step: "merge", reason: m };
     }
     if (r !== undefined) {
       if (r.outcome === "conflict") {
@@ -944,6 +1002,23 @@ async function landOne(
           o,
         );
         return { kind: "catch-up", step: "merge", reason: m };
+      }
+      // Done only once the branch's tip is in the default branch (task P10.SS1.SH1.T163).
+      const tip = runGitHidden(root, [
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        `refs/heads/${TASK_BRANCH_PREFIX}${task}^{commit}`,
+      ]).out;
+      if (tip === "" || !inBase(root, tip, r.branch)) {
+        const m = `${TASK_BRANCH_PREFIX}${task} is not in ${r.branch} after the merge (${r.outcome}); the Task is not done`;
+        await record(
+          root,
+          LAND_STEP_EVENT,
+          { task, step: "merge", ok: false, detail: m },
+          o,
+        );
+        return { kind: "stuck", step: "merge", reason: m };
       }
       warnings.push(...r.warnings);
       await done(
@@ -1150,14 +1225,44 @@ async function landOne(
   return { kind: "landed" };
 }
 
+/** Why this machine is marked degraded in the charter's `[director]` machines, or undefined. */
+function degradedHere(
+  charter: Charter | undefined,
+  o: LandOptions,
+): string | undefined {
+  const self = localLandSector(o);
+  return charter?.director?.machines.find(
+    (d) => d.degraded !== undefined && isSelfMachine(d, self),
+  )?.degraded;
+}
+
 /** Send a catch-up worker, or leave the landing stuck when enough have been sent or none can go. */
 async function catchUp(
   root: string,
   entry: LandEntry,
   out: Extract<Outcome, { kind: "catch-up" }>,
   o: LandOptions,
+  charter?: Charter,
 ): Promise<void> {
   const now = (o.now ?? (() => new Date()))();
+  // Task P10.SS1.SH1.T179: a machine marked degraded starts no repair worker; the landing waits stuck.
+  const down = degradedHere(charter, o);
+  if (down !== undefined) {
+    const reason = `${out.reason}; no catch-up worker was sent: this machine is marked degraded: ${down}`;
+    await patchEntry(
+      root,
+      entry.task,
+      { state: "stuck", step: out.step, reason },
+      now,
+    );
+    await record(
+      root,
+      LAND_STUCK_EVENT,
+      { task: entry.task, step: out.step, reason },
+      o,
+    );
+    return;
+  }
   if (entry.catchups >= MAX_CATCHUPS) {
     const reason = `${MAX_CATCHUPS} catch-up workers did not make it land; last: ${out.reason}`;
     await patchEntry(
@@ -1437,7 +1542,7 @@ export async function runLandQueue(
           const fresh = readLandQueue(root).find(
             (e) => e.task === next.task && e.state !== "landed",
           );
-          await catchUp(root, fresh ?? next, out, o);
+          await catchUp(root, fresh ?? next, out, o, charter);
           const now2 = readLandQueue(root).find(
             (e) => e.task === next.task && e.state !== "landed",
           );
@@ -1547,6 +1652,33 @@ export function landingWakes(
 }
 
 /**
+ * T167: the First Mate's wakes for machine updates that failed after a landing. The landing keeps
+ * the warning (`<command>: <machine> is degraded: ... (exit N): <error>`); one wake per warning
+ * names the machine and the error, so a machine left on an older build is never silent. A machine
+ * the guard skipped on purpose (`not run on`) is not a failure and raises nothing.
+ */
+export function machineUpdateWakes(
+  spacedock: string,
+  entries: LandEntry[],
+): WakeEntry[] {
+  const out: WakeEntry[] = [];
+  for (const e of entries)
+    for (const w of e.warnings) {
+      if (!w.startsWith(SECTORS_PREFIX) || !/ is degraded: /.test(w)) continue;
+      const text = w.slice(SECTORS_PREFIX.length).trim();
+      out.push({
+        id: `machine-update-${spacedock}-${e.task}-${e.accepted_at}-${Bun.hash(w).toString(36)}`,
+        ts: e.updated_at,
+        spacedock,
+        state: "blocked",
+        line: `machine update failed after landing ${e.task}: ${text}; that machine kept its older build`,
+        reason: "machine-update-failed",
+      });
+    }
+  return out;
+}
+
+/**
  * The watcher's landing pass for one spacedock (every minute): with `[land] auto = true`, run the
  * queue when it has work (a catch-up worker that reported done lands here), then name the overdue
  * Tasks. Never throws.
@@ -1572,7 +1704,10 @@ export async function landPass(
     o.log?.(`${spacedock}: landing: ${problem(e)}`);
   }
   try {
-    return landingWakes(spacedock, landStatus(root, o));
+    return [
+      ...landingWakes(spacedock, landStatus(root, o)),
+      ...machineUpdateWakes(spacedock, readLandQueue(root)),
+    ];
   } catch {
     return [];
   }

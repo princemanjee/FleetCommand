@@ -37,21 +37,32 @@ import {
   answerWakePass,
 } from "./answer-wakes.ts";
 import { autoUnblockPass, realDeps } from "./auto-unblock.ts";
+import { agentState } from "./adapters.ts";
 import {
+  autocommitAfterMs,
   BERTH_PUSH_EVERY_MS,
   berthPushPass,
   type DirtyTracker,
 } from "./berth-push.ts";
 import {
   ensureBaseline,
+  firstMateIsRemote,
   setBaseline,
   sweepEveryMs,
   sweepPass,
   watchedState,
 } from "./change-check.ts";
 import { scanAllSpacedockStrays } from "./clones.ts";
-import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
+import { getFleetHome, listSpacedocks, thisSector } from "./fleet-home.ts";
 import { loadCharter } from "./charter.ts";
+import {
+  createDirectorRuntime,
+  DIRECTOR_EVERY_MS,
+  type DirectorRuntime,
+  passLines,
+  runDirectorPass,
+} from "./director.ts";
+import { workerOps } from "./director-workers.ts";
 import {
   LABEL_ROLE,
   LABEL_SPACEDOCK,
@@ -83,8 +94,11 @@ import type { Terminal } from "./herdr/types.ts";
 import { keepBrand } from "./insignia-cli.ts";
 import { kernelTick } from "./kernel-watch.ts";
 import { landPass } from "./land.ts";
+import { listRepoSync, syncName } from "./repo-sync.ts";
+import { runRepoSync } from "./repo-sync-cli.ts";
 import { type LoopPassDeps, loopPass, realLoopDeps } from "./loops.ts";
 import {
+  appendEvent,
   type LedgerRecord,
   ledgerPath,
   parseLedgerLine,
@@ -128,6 +142,7 @@ import { replicateLines, replicateSecrets } from "./secret-sync.ts";
 import { execSender } from "./sector-members.ts";
 import { selfCommand } from "./self-command.ts";
 import { postToOwner } from "./services-cli.ts";
+import { localServices } from "./services.ts";
 import { resumeExpiredShips } from "./shield.ts";
 import {
   DEFAULT_STALE_MS,
@@ -154,6 +169,8 @@ import {
   scanChatNudges,
 } from "./supervisor.ts";
 import { getVersion } from "./version.ts";
+import { homedir } from "node:os";
+import { writeTokenRecords } from "./token-ledger.ts";
 import { monitorSpacedock } from "./vice-admiral.ts";
 import {
   deliverWakes,
@@ -168,6 +185,11 @@ const PLAT = { platform: process.platform as Platform };
 export const STALE_MS = 30_000;
 /** How often the Vice Admiral check (the only one that reads git) runs: about once a minute. */
 export const MONITOR_EVERY_MS = 60_000;
+/** How often the watcher runs each spacedock's listed repos (`[[repo_sync]]`, P22.SS3.SH1.T2). */
+export const REPO_SYNC_EVERY_MS = 10 * 60_000;
+/** When each spacedock's listed repos were last synced by the watcher. */
+const lastRepoSync = new Map<string, number>();
+export const TOKENS_EVERY_MS = 60_000;
 /** How often registered spacedocks are scanned for stray clones (reads disk only, no git starts). */
 export const CLONE_SCAN_EVERY_MS = 5 * 60_000;
 /** How often the fleet's member list is shared with every reachable machine (task P2.SS1.SH1.T65). */
@@ -337,6 +359,11 @@ export interface WatchOptions {
   /** How often the Vice Admiral monitors run (no model); `null` never. Default 60 s (MONITOR_EVERY_MS). */
   monitorMs?: number | null;
   /**
+   * How often each spacedock's sessions are read for new turns and `usage.tokens` records written
+   * (task P20.SS2.SH1.T1); `null` never. Default 60 s (TOKENS_EVERY_MS). Off while FLEETCTL_NO_TOKENS=1.
+   */
+  tokensMs?: number | null;
+  /**
    * How often the fleet's member list is applied here and shared with every reachable machine, so a
    * machine that was offline catches up (task P2.SS1.SH1.T65); `null` never. Default 5 min
    * (ROSTER_SYNC_EVERY_MS). Off while FLEETCTL_NO_ROSTER_SYNC=1.
@@ -412,6 +439,8 @@ export interface WatchOptions {
   berthPushMs?: number | null;
   /** How long a berth may hold uncommitted changes before its Commander is told to commit. Default 30 min. */
   uncommittedWarnMs?: number;
+  /** Idle time before a Commander's leftover work is committed for it (P22.SS3.SH1.T1); `null` off. Default: the fleet setting `autocommit_after_minutes` (30). */
+  autocommitAfterMs?: number | null;
   /** How often the supervisor rules run (restart, nudges, stuck check); `null` never. Default 30 s. */
   supervisorMs?: number | null;
   /** Delay before the first supervisor pass. Default 8 s (or `supervisorMs` when shorter). */
@@ -436,6 +465,11 @@ export interface WatchOptions {
     SupervisorPassOptions,
     "getProviderLeftPct" | "resolveShipClass" | "restartLaunch"
   >;
+  /**
+   * How often the Director starts ready Tasks within the charter's `[director]` caps (task P10.SS1.SH1.T165,
+   * src/director.ts); `null` never. Default 60 s. It runs only on the First Mate's machine.
+   */
+  directorMs?: number | null;
   signal?: AbortSignal;
 }
 
@@ -635,6 +669,10 @@ async function inboxDeliverPass(
           await ops.send(address, text, guard ? { if: "idle" } : {});
         },
         tracker,
+        // A Commander at its prompt behind a background shell gets its messages (task P10.SS1.SH1.T162).
+        {
+          readScreen: async (address) => (await ops.read(address)).text,
+        },
       );
       for (const n of r.delivered)
         o.log?.(`${w.spacedock}/${w.task}: delivered message ${n}`);
@@ -728,6 +766,49 @@ async function idleSleepPass(o: WatchOptions, afterMs: number): Promise<void> {
     o.log?.(`sleep: ${e instanceof Error ? e.message : String(e)}`);
   } finally {
     session?.close();
+  }
+}
+
+/**
+ * How long each Task's Commander has been idle, for the autocommit (P22.SS3.SH1.T1): 0 while it works, the time since
+ * it went idle otherwise, null when it has no live terminal. Returns undefined (so nothing is committed) when the core
+ * cannot be reached or the watcher has no core.
+ */
+async function commanderIdleLookup(
+  o: WatchOptions,
+  spacedockName: string,
+): Promise<
+  { lookup: (task: string) => number | null; close: () => void } | undefined
+> {
+  if (o.connect === null) return undefined;
+  let session: Awaited<ReturnType<typeof connectHc>> | undefined;
+  try {
+    session = await connectHc({ timeoutMs: 5000, ...o.connect });
+    const client = createHcClient(session);
+    await client.hello();
+    const { terminals } = await client.call("terminal.list", {
+      labels: { [LABEL_ROLE]: "commander" },
+    });
+    const now = Date.now();
+    const idle = new Map<string, number>();
+    for (const t of terminals) {
+      if (t.state === "finished") continue;
+      if (t.labels?.[LABEL_SPACEDOCK] !== spacedockName) continue;
+      const task = t.labels?.[LABEL_TASK];
+      if (typeof task !== "string" || task === "") continue;
+      const since = t.status_ms ?? null;
+      idle.set(
+        task,
+        agentState(t) === "idle" && since !== null
+          ? Math.max(0, now - since)
+          : 0,
+      );
+    }
+    const s = session;
+    return { lookup: (task) => idle.get(task) ?? null, close: () => s.close() };
+  } catch {
+    session?.close();
+    return undefined;
   }
 }
 
@@ -843,6 +924,10 @@ async function sweepOnce(
     );
     return;
   }
+  if (firstMateIsRemote(terminals)) {
+    o.log?.("sweep: the First Mate is on another machine; its watcher sweeps");
+    return;
+  }
   const r = await sweepPass({
     fleetHome: o.fleetHome ?? getFleetHome(),
     spacedocks: listSpacedocks({ fleetHome: o.fleetHome }),
@@ -884,6 +969,47 @@ async function supervisePass(
     session?.close();
   }
 }
+
+/**
+ * One Director pass (task P10.SS1.SH1.T165): start ready Tasks within the charter's caps. Only the First
+ * Mate's machine runs it, so two watchers never start the same Task.
+ */
+async function directorOnce(
+  runtime: DirectorRuntime,
+  o: WatchOptions,
+): Promise<void> {
+  if (o.connect === null) return;
+  const r = await runDirectorPass(runtime, {
+    fleetHome: o.fleetHome,
+    log: o.log,
+    ...workerOps(o.connect),
+    list: async () => {
+      const session = await connectHc({ timeoutMs: 10_000, ...o.connect });
+      try {
+        const client = createHcClient(session);
+        await client.hello();
+        const listed = await client.call("terminal.list", { all: true });
+        if (firstMateIsRemote(listed.terminals)) throw new DirectorElsewhere();
+        return { terminals: listed.terminals, machines: listed.machines ?? [] };
+      } finally {
+        session.close();
+      }
+    },
+  }).catch((e) => {
+    if (e instanceof DirectorElsewhere) return undefined;
+    throw e;
+  });
+  if (
+    r !== undefined &&
+    (r.started.length > 0 ||
+      r.failed.length > 0 ||
+      r.unblocked.length > 0 ||
+      r.raised.length > 0)
+  )
+    for (const l of passLines(r, false)) o.log?.(`director: ${l}`);
+}
+
+class DirectorElsewhere extends Error {}
 
 /** One owner task-change nudge flush pass; only connects to the core when nudges are due. */
 async function ownerNudgePass(
@@ -973,6 +1099,10 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastSupervisor = Date.now() - supEvery + supDelay;
   let lastNudgePoll = 0;
   let lastChatPoll = 0;
+  const directorRuntime = createDirectorRuntime();
+  const directorEvery = o.directorMs ?? DIRECTOR_EVERY_MS;
+  let lastDirector = Date.now() - directorEvery + supDelay;
+  let directorRun: Promise<void> | undefined;
   // The timed sweep (task P15.SS1.SH1.T1): the first runs one interval after start; the interval comes from the
   // fleet settings, read again each minute, unless `sweepMs` sets it.
   const sweepHome = o.fleetHome ?? getFleetHome();
@@ -983,6 +1113,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let sweepBaselined = false;
   let lastVerify = 0;
   let lastMonitor = 0;
+  let lastTokens = 0;
   let lastClones = 0;
   let lastRoster = 0;
   let rosterRun: Promise<void> | undefined;
@@ -1148,6 +1279,21 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
         lastSupervisor = Date.now();
         await supervisePass(wakes, supervisorRuntime, o);
       }
+      // The Director (task P10.SS1.SH1.T165) runs in the background: a start can take a minute.
+      if (
+        o.directorMs !== null &&
+        directorRun === undefined &&
+        Date.now() - lastDirector >= directorEvery
+      ) {
+        lastDirector = Date.now();
+        directorRun = directorOnce(directorRuntime, o)
+          .catch((e) =>
+            o.log?.(`director: ${e instanceof Error ? e.message : String(e)}`),
+          )
+          .finally(() => {
+            directorRun = undefined;
+          });
+      }
       if (
         o.nudgePollMs !== null &&
         Date.now() - lastNudgePoll >= (o.nudgePollMs ?? NUDGE_POLL_MS)
@@ -1206,6 +1352,34 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
             for (const w of due)
               if (enqueueWake(wakes, w))
                 o.log?.(`${s.name}: woke the First Mate: ${w.line}`);
+            // Listed repos follow their main (P22.SS3.SH1.T2): each run commits on a sync branch
+            // and lands through this same queue and the merge guard; a refusal is a wake.
+            if (
+              Date.now() - (lastRepoSync.get(s.path) ?? 0) >=
+              REPO_SYNC_EVERY_MS
+            ) {
+              lastRepoSync.set(s.path, Date.now());
+              if (listRepoSync(s.path).length > 0) {
+                const results = await runRepoSync(s.path, undefined, {
+                  log: (l) => o.log?.(`${s.name}: ${l}`),
+                });
+                for (const r of results)
+                  if (r.outcome === "refused" || r.outcome === "error") {
+                    const line = `repo sync of ${r.repo} did not land: ${r.reason ?? r.outcome}`;
+                    if (
+                      enqueueWake(wakes, {
+                        id: `reposync-${s.name}-${syncName(r.repo)}-${r.commit ?? r.outcome}`,
+                        ts: new Date().toISOString(),
+                        spacedock: s.name,
+                        state: "blocked",
+                        line,
+                        reason: "reposync",
+                      })
+                    )
+                      o.log?.(`${s.name}: woke the First Mate: ${line}`);
+                  }
+              }
+            }
           }
         })()
           .catch((e) =>
@@ -1229,6 +1403,25 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
               `vice admiral ${s.name}: ${e instanceof Error ? e.message : String(e)}`,
             ),
           );
+      }
+      // Token counts (task P20.SS2.SH1.T1): each live session's new turns become `usage.tokens` records.
+      // Reads transcripts and appends to the ledger; a session already counted writes nothing.
+      if (
+        o.tokensMs !== null &&
+        process.env.FLEETCTL_NO_TOKENS !== "1" &&
+        Date.now() - lastTokens >= (o.tokensMs ?? TOKENS_EVERY_MS)
+      ) {
+        lastTokens = Date.now();
+        for (const s of listSpacedocks({ fleetHome: o.fleetHome }))
+          if (s.exists)
+            await writeTokenRecords(s.path, {
+              home: homedir(),
+              mode: "watch",
+            }).catch((e) =>
+              o.log?.(
+                `tokens ${s.name}: ${e instanceof Error ? e.message : String(e)}`,
+              ),
+            );
       }
       // Stray clones: refresh strays.json in the fleet home so the screens always see duplicate
       // clones on this machine without running a scan on every spacedock listing. Reads .git/config
@@ -1296,16 +1489,49 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
             if (stop.signal.aborted || !s.exists) continue;
             const tracker = dirty.get(s.path) ?? new Map();
             dirty.set(s.path, tracker);
-            const r = await berthPushPass(s.path, tracker, {
-              ...(o.uncommittedWarnMs === undefined
-                ? {}
-                : { warnMs: o.uncommittedWarnMs }),
-              log: (l) => o.log?.(`${s.name}: ${l}`),
-            });
-            if (r.pushed.length > 0)
-              o.log?.(`${s.name}: pushed ${r.pushed.join(", ")} to origin`);
-            for (const t of r.warned)
-              o.log?.(`${s.name}: told ${t} to commit its uncommitted work`);
+            const home = o.fleetHome ?? getFleetHome();
+            const afterMs =
+              o.autocommitAfterMs === undefined
+                ? autocommitAfterMs(home)
+                : o.autocommitAfterMs;
+            let idle: Awaited<ReturnType<typeof commanderIdleLookup>>;
+            if (afterMs !== null) {
+              try {
+                idle = await commanderIdleLookup(
+                  o,
+                  spacedockNameOf(
+                    loadCharter(s.path).charter,
+                    s.path,
+                    process.platform as Platform,
+                  ),
+                );
+              } catch {
+                idle = undefined;
+              }
+            }
+            try {
+              const r = await berthPushPass(s.path, tracker, {
+                ...(o.uncommittedWarnMs === undefined
+                  ? {}
+                  : { warnMs: o.uncommittedWarnMs }),
+                autocommitAfterMs: afterMs,
+                ...(idle === undefined
+                  ? {}
+                  : { idleMs: async (task: string) => idle?.lookup(task) }),
+                record: async (kind, data) => {
+                  await appendEvent(s.path, { kind, actor: "watcher", data });
+                },
+                log: (l) => o.log?.(`${s.name}: ${l}`),
+              });
+              if (r.pushed.length > 0)
+                o.log?.(`${s.name}: pushed ${r.pushed.join(", ")} to origin`);
+              for (const t of r.committed)
+                o.log?.(`${s.name}: committed ${t}'s idle work (autocommit)`);
+              for (const t of r.warned)
+                o.log?.(`${s.name}: told ${t} to commit its uncommitted work`);
+            } finally {
+              idle?.close();
+            }
           }
         })()
           .catch((e) =>
@@ -1460,10 +1686,9 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
           o.log?.(`icon: ${e instanceof Error ? e.message : String(e)}`);
         }
       }
-      // The Mac's services after a login and every five minutes (task P10.SS1.SH1.T116).
+      // This machine's services (the ones services.json says it hosts) after a login and every five minutes (tasks T116, P27.SS1.SH1.T1).
       if (
         o.servicesMs !== null &&
-        process.platform === "darwin" &&
         servicing === undefined &&
         Date.now() - servicesStart >= (o.servicesMs ?? SERVICES_FIRST_MS) &&
         Date.now() - lastServices >= SERVICES_EVERY_MS
@@ -1629,9 +1854,17 @@ export async function servicesPass(
   log?: (line: string) => void,
   check: () => Promise<Answer[]> = () => childCheck(fleetHome),
 ): Promise<string[]> {
-  const file = readServices(fleetHome);
-  if (file === undefined) return [];
-  const lines = watchLines(mem, await check());
+  const all = readServices(fleetHome);
+  if (all === undefined) return [];
+  // Only the services this machine hosts: a PC's watcher never probes the Mac's.
+  const file = localServices(all, fleetHome);
+  if (file.services.length === 0) return [];
+  const sector = thisSector({ fleetHome });
+  const lines = watchLines(
+    mem,
+    await check(),
+    sector === "macos" ? "Mac" : sector,
+  );
   for (const l of lines) {
     log?.(`services: ${l}`);
     const why = await postToOwner(file, l, fleetHome);

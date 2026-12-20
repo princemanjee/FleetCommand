@@ -2,7 +2,7 @@
 # Each url is relative to the site root. A test checks that every url is a page this site builds.
 - title: Start
   links:
-    - { title: Home, url: / }
+    - { title: Back to the home page, url: / }
     - { title: About FleetCommand, url: /about.html }
     - { title: The creator, url: /creator.html }
     - { title: Docs Library, url: /docs/ }

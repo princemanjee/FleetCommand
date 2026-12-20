@@ -1,15 +1,18 @@
 #!/usr/bin/env bun
 import { homedir } from "node:os";
 import { dirname } from "node:path";
+import { runAcpHost } from "./acp-host.ts";
 import { runAdmiralCommand } from "./admiral-cli.ts";
 import { runAgentCommand } from "./agent-cli.ts";
+import { runKitCommand } from "./agent-kits.ts";
+import { runFromStories } from "./agent-stories.ts";
+import { runTemplateCommand } from "./agent-templates.ts";
 import { runLintCommand } from "./agents-lint.ts";
 import { runApprovalCommand } from "./approvals.ts";
 import { runAssimilationCommand } from "./assimilation-cli.ts";
 import { runScreenAssimilations } from "./assimilations.ts";
 import { berthMain } from "./berth-cli.ts";
 import { runSandboxCommand } from "./berth-sandbox.ts";
-import { runGuardCommand } from "./command-guard-cli.ts";
 import { runBoardCommand } from "./board-cli.ts";
 import { runBriefCommand } from "./brief.ts";
 import { runBugCommand } from "./bugs-cli.ts";
@@ -32,14 +35,17 @@ import {
   sameFolder,
 } from "./clones.ts";
 import { runColorsCommand } from "./colors.ts";
+import { runGuardCommand } from "./command-guard-cli.ts";
 import { CommissionError, commission } from "./commission.ts";
 import { runConsolidateCommand } from "./consolidate.ts";
+import { runCursorDriver } from "./cursor-driver.ts";
 import {
   type DecisionOption,
   optionsFromFlags,
   withFallback,
 } from "./decision-options.ts";
 import { runDecommissionCommand } from "./decommission.ts";
+import { readOnlyRefusal } from "./deep-search.ts";
 import { runDevEntry } from "./dev-entry.ts";
 import { runDispatchCommand } from "./dispatch-cli.ts";
 import { runDoctorCommand } from "./doctor.ts";
@@ -57,7 +63,10 @@ import {
   runInFleet,
 } from "./fleets.ts";
 import { runPrCommand } from "./forge.ts";
+import { runForkCommand } from "./fork-cli.ts";
+import { runFsJsonCommand } from "./fs-json.ts";
 import { runGateCommand } from "./gate.ts";
+import { isGitJsonVerb, runGitJsonCommand } from "./git-json-cli.ts";
 import { runHcCommand } from "./hc-cli.ts";
 import {
   runAnswerCommand,
@@ -72,9 +81,9 @@ import { makeIconHooks, runIconCommand } from "./insignia-cli.ts";
 import { herdrHomeDir, runInstallCommand } from "./install.ts";
 import { realThrowawayReason } from "./install-scope.ts";
 import { runLandCommand } from "./land-cli.ts";
+import { LedgerError } from "./ledger.ts";
 import { runLessonCommand } from "./lesson-cli.ts";
 import { runLoopCommand } from "./loop-cli.ts";
-import { LedgerError } from "./ledger.ts";
 import { runMailboxCommand } from "./mailbox.ts";
 import { runMarksCommand } from "./mailbox-marks.ts";
 import { runMemoryCommand } from "./memory-cli.ts";
@@ -82,13 +91,16 @@ import { runMigrate } from "./migrate.ts";
 import { runAssimilate, runScreenNewAssimilation } from "./new-assimilation.ts";
 import { runOrchestratorCommand } from "./orchestrator-cli.ts";
 import { runOwnerCommand } from "./owner-wait.ts";
+import { runPermissionCommand } from "./permission-hook.ts";
 import { runPlanCommand } from "./plan-command.ts";
 import { runPrListCommand } from "./pr-list.ts";
 import { runPrVerifyCommand } from "./pr-verify.ts";
+import { runPreviewCommand } from "./preview.ts";
 import { runProjectCommand, runSourceCommand } from "./project-cli.ts";
 import { coreMachines, setupLocalProvider } from "./providers.ts";
 import { makeReaHooks } from "./rea.ts";
 import { REA_RUN_TIMEOUT } from "./rea-run.ts";
+import { runRepoSyncCommand } from "./repo-sync-cli.ts";
 import { ReportError, report } from "./report.ts";
 import { runReportQuery } from "./report-cli.ts";
 import { runRosterCommand } from "./roster.ts";
@@ -102,6 +114,7 @@ import {
 } from "./screen-fleet.ts";
 import { runScreenCommand } from "./screen-helpers.ts";
 import { runScreenSnapshot } from "./screen-snapshot.ts";
+import { runSearchCommand } from "./search-cli.ts";
 import {
   runApiWithSecret,
   runGitWithSecret,
@@ -120,22 +133,23 @@ import { runServicesCommand } from "./services-cli.ts";
 import { runShipCommand } from "./ship-cli.ts";
 import { runShipsLogCommand } from "./ships-log.ts";
 import { runSigninCommand } from "./signin.ts";
+import { runSkillsWhere } from "./skills.ts";
 import { runSkillsLint } from "./skills-lint.ts";
 import { runSpendCommand } from "./spend.ts";
 import { runSpendPanelCommand } from "./spend-panel.ts";
 import { installFleetCa } from "./starfleet-tls.ts";
 import { runStatusCommand, writeStatusFile } from "./status.ts";
 import { runSupervisorCommand } from "./supervisor-log.ts";
-import { readOnlyRefusal } from "./deep-search.ts";
-import { runSearchCommand } from "./search-cli.ts";
+import { runDirectorCommand } from "./director-cli.ts";
 import { MEMORY_COMMANDS, runTeamMemoryCommand } from "./team-memory.ts";
 import { runTeardownCommand } from "./teardown-cli.ts";
+import { runTeleportCommand } from "./teleport-cli.ts";
+import { runTermCommand } from "./term-cli.ts";
 import { runTopologyCommand } from "./topology.ts";
 import { installedFleetctl, runUpgradeCommand } from "./upgrade.ts";
 import { getVersion } from "./version.ts";
 import { runWakeCommand } from "./wake-cli.ts";
-import { runPreviewCommand } from "./preview.ts";
-import { runTeleportCommand } from "./teleport-cli.ts";
+import { runRewindCommand } from "./rewind-cli.ts";
 import { runWasteCommand } from "./waste.ts";
 import {
   ensureWatcher,
@@ -143,6 +157,8 @@ import {
   runWatchCommand,
 } from "./watch-cli.ts";
 import { switchWindow } from "./window-layout.ts";
+import { runWorkflowCommand } from "./workflow-cli.ts";
+import { runLiveStoreCommand } from "./live-store-cli.ts";
 
 export const HELP_LINES: readonly string[] = [
   "Usage: fleetctl <command> [options]",
@@ -166,10 +182,10 @@ export const HELP_LINES: readonly string[] = [
   "",
   "Frozen: (dev runs from a source checkout only)",
   "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, colors,",
-  "  consolidate, decide, decommission, dev, doctor, events, exec, fighter, fleet, gate, git, guard, hc, hold,",
-  "  hp, hq, icon, import, install, land, lesson, lint, loop, mailbox, memory, migrate, orchestrator, owner, plan,",
-  "  pr, preview, recall, reject, remember, resume, route, run, sandbox, say, screen, search, secret, sector, services,",
-  "  signin, source, spend, stats, supervisor, sync, teleport, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch",
+  "  consolidate, decide, decommission, dev, director, doctor, events, exec, fighter, fleet, fork, fs, gate, git, guard, hc, hold,",
+  "  hp, hq, icon, import, install, land, lesson, lint, livestore, loop, mailbox, memory, migrate, orchestrator, owner, plan,",
+  "  permission, pr, preview, recall, reject, remember, reposync, resume, rewind, route, run, sandbox, say, screen, search, secret, sector, services,",
+  "  signin, source, spend, stats, supervisor, sync, teleport, term, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch, workflow",
 ];
 
 const REPORT_USAGE = [
@@ -267,6 +283,8 @@ async function runReport(
       err(`fleetctl report: warning: ${r.holdWarning}`);
     if (r.pushWarning !== undefined)
       err(`fleetctl report: warning: ${r.pushWarning}`);
+    for (const w of r.heredocWrites ?? [])
+      err(`fleetctl report: warning: ${w}`);
     if (r.landing === "queued" || r.landing === "landing")
       out("the catch-up worker reported done: the landing queue runs now");
     else if (r.landing === "landed") out("landed");
@@ -353,6 +371,16 @@ export function main(
       exePath: import.meta.dir.includes("src") ? undefined : process.execPath,
     });
   if (args[0] === "berth") return berthMain(args.slice(1), out, err);
+  // The ask tool (task P21.SS1.SH1.T1): `mcp-ask` is the MCP server dispatch gives each agent program.
+  if (args[0] === "mcp-ask" || args[0] === "ask-owner")
+    return import("./ask-tool.ts").then((m) =>
+      m.runAskCommand(
+        args[0] as "mcp-ask" | "ask-owner",
+        process.stdin,
+        out,
+        err,
+      ),
+    );
   if (args[0] === "commission") {
     if (args.length > 2) {
       err("Usage: fleetctl commission [path]");
@@ -567,6 +595,16 @@ export function main(
     return runProjectCommand(args.slice(1), { out, err });
   if (args[0] === "source")
     return runSourceCommand(args.slice(1), { out, err });
+  if (args[0] === "agent" && args[1] === "kit")
+    return runKitCommand(args.slice(2), { out, err });
+  if (
+    args[0] === "agent" &&
+    args[1] === "template" &&
+    args[2] === "from-stories"
+  )
+    return runFromStories(args.slice(3), { out, err });
+  if (args[0] === "agent" && args[1] === "template")
+    return runTemplateCommand(args.slice(2), { out, err });
   if (
     args[0] === "agent" &&
     ["join", "set", "list", "rm", "remove", "lead", "card"].includes(
@@ -654,6 +692,8 @@ export function main(
     });
   if (args[0] === "status")
     return runStatusCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "director")
+    return runDirectorCommand(args.slice(1), { out, err });
   if (args[0] === "supervisor")
     return runSupervisorCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "shipslog")
@@ -668,6 +708,10 @@ export function main(
     return runWithSecrets(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "api")
     return runApiWithSecret(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "git" && isGitJsonVerb(args[1]))
+    return runGitJsonCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "fs")
+    return runFsJsonCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "git")
     return runGitWithSecret(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "ship")
@@ -743,12 +787,24 @@ export function main(
   if (args[0] === "wake") return runWakeCommand(args.slice(1), { out, err });
   if (args[0] === "preview")
     return runPreviewCommand(args.slice(1), { out, err });
+  if (args[0] === "term")
+    return runTermCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "teleport")
     return runTeleportCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "fork")
+    return runForkCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "rewind")
+    return runRewindCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "loop")
     return runLoopCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "workflow")
+    return runWorkflowCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "reposync")
+    return runRepoSyncCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "land")
     return runLandCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "livestore")
+    return runLiveStoreCommand(args.slice(1), { out, err });
   if (
     args[0] === "pr" &&
     (args[1] === "verify" || args[1] === "approve" || args[1] === "merge")
@@ -767,6 +823,12 @@ export function main(
   if (args[0] === "agent") return runAgentCommand(args.slice(1), { out, err });
   if (args[0] === "dispatch")
     return runDispatchCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "skills" && args[1] === "where")
+    return runSkillsWhere(args.slice(2), { out, err });
+  // An ACP agent program in this terminal (task P20.SS1.SH1.T1); dispatch starts it.
+  if (args[0] === "acp-host") return runAcpHost(args.slice(1), undefined, err);
+  // The small ACP driver around `cursor-agent -p` (task P20.SS1.SH1.T3); the ACP host starts it.
+  if (args[0] === "cursor-driver") return runCursorDriver();
   if (args[0] === "lint")
     return args[1] === "skills"
       ? runSkillsLint(args.slice(2), { out, err })
@@ -883,6 +945,8 @@ export function main(
   if (args[0] === "colors")
     return runColorsCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "guard") return runGuardCommand(args.slice(1), { out, err });
+  if (args[0] === "permission")
+    return runPermissionCommand(args.slice(1), { out, err });
   if (args[0] === "sandbox")
     return runSandboxCommand(args.slice(1), { out, err });
   const target = helpRequested ? out : err;

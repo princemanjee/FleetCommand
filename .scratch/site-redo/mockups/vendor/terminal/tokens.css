@@ -1,0 +1,120 @@
+/* Terminal — generated from tokens.json */
+:root, [data-theme="dark"] {
+  --background: oklch(0.1 0.03 263); /* The one black: L 0.10 with chroma 0.03 of the brand hue. Page ground, panel interiors and the text on every phosphor fill. */
+  --surface-1: oklch(0.13 0.035 263); /* Hover tint for cards and table rows. Text tokens read on it. */
+  --surface-2: oklch(0.16 0.04 263); /* Hover state of controls, list rows and segments. */
+  --surface-3: oklch(0.2 0.045 263); /* Deepest step; reserved for large blocks (cover, empty states). */
+  --border: oklch(0.5 0.144 263); /* Dim phosphor edge of controls and dashed cards; holds 3:1 on the ground (4.5:1 at AAA). */
+  --border-strong: oklch(0.72 0.145 263); /* Bright phosphor edge of panels, the nav and primary buttons. */
+  --text: oklch(0.85 0.073 263); /* Primary phosphor, about L 0.85: body copy and values on background, surface-1 and surface-2. */
+  --text-secondary: oklch(0.66 0.18 263); /* Secondary phosphor, about L 0.66: labels, descriptions, unselected tabs. Same grounds as text. */
+  --text-muted: oklch(0.59 0.153 263); /* Dim phosphor, about L 0.59, never grey: help text, captions, metadata. Same grounds as text. */
+  --primary: oklch(0.85 0.073 263); /* The phosphor itself (equal to text). Inverted fills: focused and selected controls, the title bar, solid badges. */
+  --primary-strong: oklch(0.92 0.038 263); /* Brightest phosphor: headings, titles, emphasised values. */
+  --primary-soft: oklch(0.25 0.072 263); /* Dim phosphor wash for pressed states. */
+  --accent: oklch(0.85 0.073 263); /* Equal to the phosphor by default. A second hue enters only when a mixing model is chosen in Prism (hue + 30, 150 or 180). */
+  --success: oklch(0.8 0.17 157); /* Success phosphor (hue 145 leaning toward the brand); text and outline on the ground. */
+  --warning: oklch(0.8 0.145 63); /* Warning phosphor (hue 75 leaning toward the brand). */
+  --danger: oklch(0.8 0.115 15); /* Danger phosphor (hue 27 leaning toward the brand): destructive buttons and failed states. */
+  --on-primary: oklch(0.1 0.03 263); /* Black text on a phosphor fill. */
+  --on-primary-strong: oklch(0.1 0.03 263); /* Black text on primary-strong. */
+  --on-primary-soft: oklch(0.85 0.073 263); /* Text on primary-soft. */
+  --on-accent: oklch(0.1 0.03 263); /* Black text on an accent fill. */
+  --on-success: oklch(0.1 0.03 263); /* Text on a success fill. */
+  --on-warning: oklch(0.1 0.03 263); /* Text on a warning fill. */
+  --on-danger: oklch(0.1 0.03 263); /* Text on a danger fill. */
+  --focus: oklch(0.92 0.038 263); /* Focus outline: 2px solid, 2px offset, brightest phosphor; at least 3:1 on every ground. */
+  --scrim: oklch(0.1 0.03 263 / 0.86); /* Overlay behind dialogs. */
+  --shadow-ink: oklch(0.1 0.03 263); /* Kept for the family contract; Terminal casts no shadows. */
+  --env-line: oklch(0.85 0.073 263 / 0.08); /* Scanline: the phosphor at 8% alpha, 1px every 3px across the whole page. */
+  --env-dot: oklch(0.85 0.073 263 / 0.22); /* Phosphor dots on the 24px layout pitch. */
+  --segment-bright: oklch(0.575 0.18 263); /* Prism only: first stop of the selected-segment gradient; white text holds 4.5:1 (7:1 at AAA). */
+  --segment: oklch(0.505 0.18 263); /* Prism only: middle stop of the selected-segment gradient. */
+  --segment-deep: oklch(0.435 0.18 263); /* Prism only: last stop of the selected-segment gradient. */
+  --panel-fill: oklch(0.1 0.03 263 / 0); /* Panel material fill: transparent, so the scanlines run through. Panels are the ground itself. */
+  --panel-edge: var(--border-strong); /* Panel material edge: 1px solid bright phosphor. */
+  --panel-highlight: var(--surface-1); /* Panel material highlight: hover and active tint inside a panel. */
+  --card-fill: oklch(0.1 0.03 263 / 0); /* Card material fill: none. */
+  --card-edge: var(--border); /* Card material edge: 1px dashed phosphor. */
+  --card-highlight: var(--surface-1); /* Card hover tint. */
+  --control-fill: oklch(0.1 0.03 263 / 0); /* Control material fill: none at rest; the phosphor when focused or selected. */
+  --control-edge: var(--border); /* Control material edge: 1px solid dim phosphor. */
+  --control-highlight: var(--primary); /* Control highlight: the inverted fill. */
+  --titlebar-fill: var(--primary); /* Title bar material fill: the phosphor, the one inverted strip of a panel. */
+  --titlebar-edge: var(--primary); /* Title bar material edge. */
+  --titlebar-text: var(--on-primary); /* Title bar text: black. */
+  --titlebar-highlight: var(--primary-strong); /* Title bar highlight for an active window. */
+  --panel-shadow: none; /* None: Terminal casts no shadows. */
+  --card-shadow: none; /* None. */
+  --control-shadow: none; /* None. */
+  --titlebar-shadow: none; /* None. */
+}
+:root {
+  --space-1: 4px; /* Hairline gaps, badge padding. */
+  --space-2: 8px; /* Gap inside controls. */
+  --space-3: 12px; /* Gap between related fields. */
+  --space-4: 16px; /* Panel and card padding. */
+  --space-6: 24px; /* Layout pitch: the phosphor dot grid and section gaps. */
+  --space-8: 32px; /* Gap between groups. */
+  --space-12: 48px; /* Gap between page sections. */
+  --space-16: 64px; /* Page margins on wide screens. */
+  --radius-0: 0px; /* Every panel, card, control, segment track and the Prism panel body. */
+  --radius-round: 9999px; /* Only the Prism trigger and swatch chips: the one constant mark of the family. */
+  --font-mono: "Cascadia Mono", Consolas, "Courier New", monospace;
+  --text-display: 400 37.32px/1.2 var(--font-mono); /* Hero numbers and page titles. Weight 400; hierarchy is brightness. */
+  --text-h1: 400 31.1px/1.2 var(--font-mono); /* Page title. Weight 400; hierarchy is brightness. */
+  --text-h2: 400 25.92px/1.2 var(--font-mono); /* Section title. Weight 400; hierarchy is brightness. */
+  --text-h3: 400 21.6px/1.2 var(--font-mono); /* Panel and group titles. Weight 400; hierarchy is brightness. */
+  --text-lead: 400 18px/1.2 var(--font-mono); /* Card titles and lead lines. Weight 400; hierarchy is brightness. */
+  --text-body: 400 15px/1.2 var(--font-mono); /* All body copy, controls and tables. Weight 400; hierarchy is brightness. */
+  --text-small: 400 12.5px/1.2 var(--font-mono); /* Captions, badges, help text. Weight 400; hierarchy is brightness. */
+}
+.display {
+  font-family: var(--font-mono);
+  font-size: 37.32px;
+  line-height: 1.2;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.h1 {
+  font-family: var(--font-mono);
+  font-size: 31.1px;
+  line-height: 1.2;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.h2 {
+  font-family: var(--font-mono);
+  font-size: 25.92px;
+  line-height: 1.2;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.h3 {
+  font-family: var(--font-mono);
+  font-size: 21.6px;
+  line-height: 1.2;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.lead {
+  font-family: var(--font-mono);
+  font-size: 18px;
+  line-height: 1.2;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.body {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  line-height: 1.2;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.small {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.2;
+  font-weight: 400;
+  letter-spacing: 0;
+}

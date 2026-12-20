@@ -5,6 +5,9 @@
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import type { HeredocScanDirs } from "./heredoc-report.ts";
 import { BERTH_PREFIX } from "./berth.ts";
 import { pushBerthOnReport } from "./berth-push.ts";
 import { isGrillTask, REA_REPORT_DIR } from "./brief.ts";
@@ -22,6 +25,8 @@ import {
   type AppendResult,
   appendEvent,
   type LedgerOptions,
+  ledgerPath,
+  readLedger,
 } from "./ledger.ts";
 import {
   isAbsolutePath,
@@ -29,6 +34,7 @@ import {
   normalizePath,
   type Platform,
 } from "./paths.ts";
+import { createPaneReporter, type PaneReporter } from "./pane-report.ts";
 import {
   deniedMessage,
   findItem,
@@ -86,6 +92,17 @@ export interface ReportOptions extends LedgerOptions {
    * detail (task P10.SS1.SH1.T84). Default: this machine's `~/.claude/projects`; `null` reads none.
    */
   transcripts?: string | null;
+  /**
+   * Where a `done` report looks for heredoc-written files (task P10.SS1.SH1.T148): the agent's
+   * transcript folders. Default: this machine's Claude Code `projects` (or none when `transcripts`
+   * is null) and Codex `sessions`; `null` skips the check.
+   */
+  heredocScan?: HeredocScanDirs | null;
+  /**
+   * The herdr pane reporter (task P20.SS3.SH1.T1). Default: made from this process's
+   * environment, which sends nothing outside Herdr; `null` sends nothing.
+   */
+  pane?: PaneReporter | null;
 }
 
 export interface ReportResult extends AppendResult {
@@ -105,6 +122,8 @@ export interface ReportResult extends AppendResult {
   landing?: string;
   /** Why the landing could not be taken up; the report itself still landed. */
   landingWarning?: string;
+  /** Heredoc-written files a `done` report found in the agent's transcript, one warning each (task P10.SS1.SH1.T148). */
+  heredocWrites?: string[];
   /** The decisions held from this report, so the Decisions page shows them (task P10.SS1.SH1.T121). */
   held?: string[];
   /** The decision a `resolved` report closed. */
@@ -298,6 +317,10 @@ export async function report(
     { kind: REPORT_KIND, actor: berth, data },
     o,
   );
+  // Herdr's pane gets the mapped state and the line as its message, when inside Herdr and
+  // the installed herdr has the command (task P20.SS3.SH1.T1). Never fails the report.
+  const pane = o.pane === undefined ? createPaneReporter(process.env) : o.pane;
+  if (pane !== null) await pane.report(input.state, input.line);
   // A needs-decision report with options is a decision on the Decisions page, held now on this machine the way
   // `fleetctl hold` holds one; a `resolved` report closes the decision it raised (task P10.SS1.SH1.T121).
   const decision: Pick<ReportResult, "held" | "closed" | "holdWarning"> = {};
@@ -335,6 +358,7 @@ export async function report(
     | "held"
     | "closed"
     | "holdWarning"
+    | "heredocWrites"
   > = { ...decision };
   if (berthTask !== undefined && o.push !== false) {
     try {
@@ -347,11 +371,70 @@ export async function report(
       );
       if (top !== undefined) {
         const p = pushBerthOnReport(top, berthTask);
-        if (p.pushed !== undefined) pushed.pushed = p.pushed;
+        if (p.pushed !== undefined) {
+          pushed.pushed = p.pushed;
+          await appendEvent(
+            root,
+            {
+              kind: "berth.push",
+              actor: berth,
+              data: {
+                task: berthTask,
+                branch: p.pushed,
+                sha: git(top, ["rev-parse", "HEAD"]) ?? "",
+                by: "report",
+              },
+            },
+            o,
+          );
+        }
         if (p.warning !== undefined) pushed.pushWarning = p.warning;
       }
     } catch (e) {
       pushed.pushWarning = `could not push to origin: ${(e as Error).message}`;
+    }
+  }
+  // The edit check (task P10.SS1.SH1.T148): a finished berth with no enforced guard hook has its
+  // transcript read for files written through a heredoc. Flags, never fails the report.
+  if (input.state === "done" && berthTask !== undefined) {
+    try {
+      const { scanBerthForHeredocWrites, HEREDOC_FLAGGED_EVENT } = await import(
+        "./heredoc-report.ts"
+      );
+      const dirs: HeredocScanDirs | null =
+        o.heredocScan !== undefined
+          ? o.heredocScan
+          : {
+              ...(o.transcripts === null
+                ? {}
+                : { claudeProjects: o.transcripts ?? defaultProjectsDir() }),
+              ...(o.transcripts === null
+                ? {}
+                : { codexSessions: join(homedir(), ".codex", "sessions") }),
+            };
+      const flags =
+        dirs === null ? [] : scanBerthForHeredocWrites(workFolder(o), dirs);
+      if (flags.length > 0) {
+        pushed.heredocWrites = flags.map(
+          (f) =>
+            `the edit rule (no file written through a shell heredoc): ${f.reason}: ${f.command.replace(/\s+/g, " ")} (${f.source})`,
+        );
+        await appendEvent(
+          root,
+          {
+            kind: HEREDOC_FLAGGED_EVENT,
+            actor: berth,
+            data: {
+              task: berthTask,
+              count: flags.length,
+              flags: flags.slice(0, 5),
+            },
+          },
+          o,
+        );
+      }
+    } catch {
+      // the check is a flag on the report, not a reason to fail it
     }
   }
   // A catch-up worker's done, failed or blocked is taken up by the landing queue now, not at the
@@ -396,6 +479,7 @@ export async function report(
                   dir: o.transcripts ?? defaultProjectsDir(),
                   folder: workFolder(o),
                 },
+            readLedger(ledgerPath(root, o)).records,
           ),
         ),
         popts,

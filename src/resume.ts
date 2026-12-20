@@ -11,15 +11,17 @@
 // `inbox.delivered`) is never typed again: the restart message names it by number only, and the inbox
 // pass never types a delivered or claimed message twice (src/inbox.ts).
 
+import { existsSync } from "node:fs";
 import {
   AdapterError,
   closeAgent,
   type LaunchDeps,
-  type LaunchOptions,
   type Launched,
+  type LaunchOptions,
   launchAgent,
-  SHIP_CLASSES,
+  type SessionFind,
   type ShipClass,
+  shipClassNamed,
 } from "./adapters.ts";
 import {
   type BerthBoundary,
@@ -55,12 +57,11 @@ import {
   SESSION_EVENT,
   waitForSession,
 } from "./native-session.ts";
-import { existsSync } from "node:fs";
 import type { Platform } from "./paths.ts";
 import { findRepoRoot } from "./plan-store.ts";
 import {
-  type PreflightDeps,
   dispatchSession,
+  type PreflightDeps,
   preflightSession,
   type SessionPreflight,
 } from "./session-preflight.ts";
@@ -85,14 +86,14 @@ function problem(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-function sameTaskOn(platform: Platform) {
+export function sameTaskOn(platform: Platform) {
   return (a: unknown, b: string): boolean =>
     typeof a === "string" &&
     (platform === "linux" ? a === b : a.toLowerCase() === b.toLowerCase());
 }
 
 /** The Task's latest dispatch and the records after it, or null when it was never dispatched. */
-function lastDispatch(
+export function lastDispatch(
   records: readonly LedgerRecord[],
   task: string,
   platform: Platform,
@@ -191,6 +192,8 @@ export interface ResumeInput {
   by?: string;
   /** The first message when resumed into its own conversation; default `resumeMessage`. */
   message?: (task: string, uncertain: readonly number[]) => string;
+  /** Resumed into its own conversation with no first message: the owner speaks first (a rewind, src/rewind.ts). */
+  quiet?: boolean;
   readyTimeoutMs?: number;
 }
 
@@ -216,7 +219,7 @@ export interface ResumeDeps {
   sandbox?: { fleetHome?: string; boundary?: typeof berthBoundary };
   makeSession?: () => string;
   findSession?: (
-    find: "codex-rollout" | "opencode-session",
+    find: SessionFind,
     o: FindOptions,
     opts: { sleep?: (ms: number) => Promise<void>; now?: () => number },
   ) => Promise<string | null>;
@@ -300,7 +303,7 @@ export async function resumeTask(
   const str = (v: unknown): string | null =>
     typeof v === "string" && v !== "" ? v : null;
   const className = str(d.class) ?? "claude-code";
-  const cls = (deps.classes ?? SHIP_CLASSES).find((c) => c.name === className);
+  const cls = shipClassNamed(className, deps.classes);
   if (cls === undefined)
     throw new ResumeError(
       "class",
@@ -444,14 +447,17 @@ export async function resumeTask(
   let message = "";
 
   if (preflight.status === "ready" && preflight.id !== null) {
-    message = (input.message ?? resumeMessage)(task, uncertain);
+    message =
+      input.quiet === true
+        ? ""
+        : (input.message ?? resumeMessage)(task, uncertain);
     try {
       launched = await launch(
         client,
         cls,
         {
           ...base,
-          message,
+          ...(input.quiet === true ? {} : { message }),
           extraArgs: [
             ...resumeLaunchArgs(cls, preflight.id),
             ...(runModel === undefined ? [] : [cls.modelFlag, runModel]),

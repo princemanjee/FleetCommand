@@ -520,7 +520,7 @@ describe("the install into a Berth", () => {
         berth,
         repo: "/r/p",
         task: "T1",
-        harness: "opencode",
+        harness: "gemini",
         program,
       }),
     ).toBeNull();

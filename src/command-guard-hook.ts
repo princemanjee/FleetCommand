@@ -30,6 +30,7 @@ import {
   readFleetSettings,
   writeFleetSettings,
 } from "./fleet-home.ts";
+import { checkHeredocWrite, heredocRefusalMessage } from "./heredoc-guard.ts";
 import { appendEvent, type LedgerOptions } from "./ledger.ts";
 import { selfCommand } from "./self-command.ts";
 
@@ -37,7 +38,7 @@ export const GUARD_REFUSED_EVENT = "guard.refused";
 /** Set in every Commander's environment: a Commander may not change the guard setting. */
 export const COMMANDER_ENV = "FLEET_COMMANDER_TASK";
 export const GUARD_USAGE =
-  "Usage: fleetctl guard [on|off] [--json] | fleetctl guard check <command...> | fleetctl guard hook --repo <path> --task <id> [--harness claude-code|codex]";
+  "Usage: fleetctl guard [on|off] [--json] | fleetctl guard check <command...> | fleetctl guard hook --repo <path> --task <id> [--harness claude-code|codex|antigravity|opencode]";
 
 export type GuardSetting = "on" | "off";
 
@@ -75,13 +76,16 @@ function word(w: string): string {
   return /[\s"'$`&|;()<>]/.test(s) ? `"${s.replace(/"/g, '\\"')}"` : s;
 }
 
-/** The command a harness runs for the hook. */
-export function hookCommandLine(
+/** The harnesses a guard hook is written for (task P10.SS1.SH1.T148 added the last two). */
+export type GuardHarness = "claude-code" | "codex" | "antigravity" | "opencode";
+
+/** The program and arguments that run the hook, as separate words (no shell involved). */
+export function hookArgv(
   repo: string,
   task: string,
-  harness: "claude-code" | "codex",
+  harness: GuardHarness,
   program: string[] = selfCommand(),
-): string {
+): string[] {
   return [
     ...program,
     "guard",
@@ -92,9 +96,17 @@ export function hookCommandLine(
     task,
     "--harness",
     harness,
-  ]
-    .map(word)
-    .join(" ");
+  ];
+}
+
+/** The command a harness runs for the hook. */
+export function hookCommandLine(
+  repo: string,
+  task: string,
+  harness: GuardHarness,
+  program: string[] = selfCommand(),
+): string {
+  return hookArgv(repo, task, harness, program).map(word).join(" ");
 }
 
 /** What marks a hook entry as this guard's, so a second install replaces it and never doubles it. */
@@ -159,10 +171,75 @@ export interface InstalledGuard {
   command: string;
 }
 
+/** The name Antigravity's hooks.json keeps this guard under, so a second install replaces it. */
+export const AGY_HOOK_NAME = "fleet-command-guard";
+/** The OpenCode plugin file this guard writes (in both plugin folder spellings OpenCode has used). */
+export const OPENCODE_PLUGIN_FILE = "fleet-command-guard.js";
+export const OPENCODE_PLUGIN_DIRS = [
+  join(".opencode", "plugins"),
+  join(".opencode", "plugin"),
+];
+
+/**
+ * The OpenCode plugin (task P10.SS1.SH1.T148): a `tool.execute.before` hook that hands each
+ * `bash` call to the same `fleetctl guard hook` the other harnesses run, in Claude Code's JSON
+ * shape, and throws the hook's words when it exits 2 (OpenCode stops the tool when a plugin
+ * throws). It fails open: a hook that cannot start or answers anything but 2 lets the call run.
+ */
+export function opencodePluginSource(argv: string[]): string {
+  return [
+    "// Written by `fleetctl dispatch` (the command guard). Do not edit; a dispatch replaces it.",
+    'import { spawnSync } from "node:child_process";',
+    `const HOOK = ${JSON.stringify(argv)};`,
+    "export const FleetCommandGuard = async ({ directory }) => ({",
+    '  "tool.execute.before": async (input, output) => {',
+    '    if (input?.tool !== "bash") return;',
+    "    const command = output?.args?.command;",
+    '    if (typeof command !== "string") return;',
+    "    let r;",
+    "    try {",
+    "      r = spawnSync(HOOK[0], HOOK.slice(1), {",
+    "        input: JSON.stringify({",
+    '          tool_name: "Bash",',
+    "          tool_input: { command },",
+    "          cwd: directory,",
+    "        }),",
+    '        encoding: "utf8",',
+    "        timeout: 20000,",
+    "        windowsHide: true,",
+    "      });",
+    "    } catch {",
+    "      return;",
+    "    }",
+    "    if (r && r.status === 2)",
+    '      throw new Error((r.stderr || "refused by the command guard").trim());',
+    "  },",
+    "});",
+    "",
+  ].join("\n");
+}
+
+/** Antigravity's hooks.json with this guard's entry set, every other hook kept. */
+function withAgyHook(doc: Json, command: string): Json {
+  return {
+    ...doc,
+    [AGY_HOOK_NAME]: {
+      PreToolUse: [
+        {
+          matcher: "run_command",
+          hooks: [{ type: "command", command, timeout: 30 }],
+        },
+      ],
+    },
+  };
+}
+
 /**
  * Write the guard hook into a Berth for a harness: Claude Code's `.claude/settings.local.json`
- * (PreToolUse on Bash and PowerShell) or Codex's `.codex/hooks.json` (PreToolUse on Bash).
- * Other harnesses have no hook to write; null is returned. What was in the file stays.
+ * (PreToolUse on Bash and PowerShell), Codex's `.codex/hooks.json` (PreToolUse on Bash),
+ * Antigravity's `.agents/hooks.json` (PreToolUse on `run_command`) or an OpenCode plugin under
+ * `.opencode/plugins/` (`tool.execute.before` on `bash`). Other harnesses have no hook to
+ * write; null is returned. What was in the file stays.
  */
 export function installGuard(o: {
   berth: string;
@@ -171,6 +248,35 @@ export function installGuard(o: {
   harness: string;
   program?: string[];
 }): InstalledGuard | null {
+  if (o.harness === "antigravity") {
+    const file = join(o.berth, ".agents", "hooks.json");
+    const command = hookCommandLine(o.repo, o.task, "antigravity", o.program);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(
+      file,
+      `${JSON.stringify(withAgyHook(readJson(file), command), null, 2)}\n`,
+    );
+    exclude(o.berth, [".agents/hooks.json"]);
+    return { file, command };
+  }
+  if (o.harness === "opencode") {
+    const argv = hookArgv(o.repo, o.task, "opencode", o.program);
+    const source = opencodePluginSource(argv);
+    let first = "";
+    for (const d of OPENCODE_PLUGIN_DIRS) {
+      const file = join(o.berth, d, OPENCODE_PLUGIN_FILE);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, source);
+      if (first === "") first = file;
+    }
+    exclude(
+      o.berth,
+      OPENCODE_PLUGIN_DIRS.map(
+        (d) => `${d.replace(/\\/g, "/")}/${OPENCODE_PLUGIN_FILE}`,
+      ),
+    );
+    return { file: first, command: argv.map(word).join(" ") };
+  }
   if (o.harness !== "claude-code" && o.harness !== "codex") return null;
   const file =
     o.harness === "claude-code"
@@ -197,6 +303,8 @@ export function installGuard(o: {
 export interface HookInput {
   tool_name?: string;
   tool_input?: { command?: unknown };
+  /** Antigravity's spelling of the same call (camelCase JSON): `run_command` with `CommandLine`. */
+  toolCall?: { name?: unknown; args?: { CommandLine?: unknown } };
   cwd?: string;
 }
 
@@ -216,7 +324,7 @@ export interface HookDeps extends FleetHomeOptions {
 
 /** The command text in what a harness sent, or null when there is none. */
 export function commandOf(input: HookInput): string | null {
-  const c = input.tool_input?.command;
+  const c = input.tool_input?.command ?? input.toolCall?.args?.CommandLine;
   return typeof c === "string" ? c : null;
 }
 
@@ -240,10 +348,24 @@ export async function runGuardHook(
   const command = commandOf(input);
   if (command === null) return { code: 0 };
   if (readGuardSetting(deps) === "off") return { code: 0 };
-  const verdict = checkCommand(command);
-  if (!verdict.blocked) return { code: 0 };
+  const wrecks = checkCommand(command);
+  // The edit guard (task P10.SS1.SH1.T146): a file written through a heredoc or here-string is
+  // refused with its own words, which send the agent to its edit tool instead of to "blocked".
+  const heredoc = wrecks.blocked
+    ? ({ blocked: false } as const)
+    : checkHeredocWrite(command, {
+        inside: [o.repo, ...(input.cwd === undefined ? [] : [input.cwd])],
+      });
+  const verdict: GuardRefusal | null = wrecks.blocked
+    ? wrecks
+    : heredoc.blocked
+      ? heredoc
+      : null;
+  if (verdict === null) return { code: 0 };
 
-  const tool = input.tool_name ?? "Bash";
+  const tool =
+    input.tool_name ??
+    (typeof input.toolCall?.name === "string" ? input.toolCall.name : "Bash");
   let id = "";
   try {
     const r = await appendEvent(
@@ -281,7 +403,9 @@ export async function runGuardHook(
   }
   return {
     code: 2,
-    message: refusalMessage(verdict, o.task),
+    message: heredoc.blocked
+      ? heredocRefusalMessage(heredoc, o.task)
+      : refusalMessage(verdict, o.task),
     refusal: verdict,
   };
 }

@@ -25,6 +25,11 @@ import {
 // run only as a dry run, in a throwaway home, with stand-in tools in place of every program.
 
 const root = join(import.meta.dir, "..");
+
+// Each of these tests starts powershell.exe (and install.cmd tests start it twice). A cold start
+// plus antivirus scanning takes 1.5-2s a run on the PC, and more under a full check, so the 5s
+// default is too tight. A real hang still fails, at 60s.
+const POWERSHELL_TEST_TIMEOUT_MS = 60_000;
 const installSh = join(root, "scripts", "install.sh");
 const mac = readFileSync(installSh, "utf8");
 const macWrapper = readFileSync(
@@ -1119,302 +1124,328 @@ describe.skipIf(shell === undefined)("the Linux installer", () => {
 describe("PC one-line installer dry-run behavior (Windows)", () => {
   const isWin = process.platform === "win32";
 
-  test("bare machine dry run prints every step in order and changes nothing", () => {
-    if (!isWin) return;
-    const iso = makeIsolatedWindowsEnv({});
-    try {
-      const before = snapshotTree(iso.base);
-      const r = spawnSync(
-        "powershell.exe",
-        [
-          "-NoProfile",
-          "-ExecutionPolicy",
-          "Bypass",
-          "-File",
-          join(root, "scripts", "install.ps1"),
-          "--dry-run",
-        ],
-        { encoding: "utf8", windowsHide: true, env: iso.env },
-      );
-      expect(r.status).toBe(0);
-      expectInOrder(r.stdout, [
-        "== Herdr (app and core)",
-        "https://releases.herdr.dev/app/install.ps1",
-        "https://releases.herdr.dev/core/install.ps1",
-        "== Core tools (Git, GitHub CLI, Node.js)",
-        "Git.Git",
-        "GitHub.cli",
-        "OpenJS.NodeJS",
-        "== Bun (needed to build from source)",
-        "Oven-sh.Bun",
-        "== FleetCommand (clone and build: fleetctl and FleetView)",
-        "git clone https://github.com/princemanjee/FleetCommand.git",
-        "bun install",
-        "bun run upgrade",
-        "fleetctl --version",
-        "== Agent programs (Claude Code, Codex, OpenCode, Antigravity)",
-        "https://claude.ai/install.ps1",
-        "npm install -g @openai/codex",
-        "npm install -g opencode-ai",
-        "https://antigravity.google/cli/install.ps1",
-        "== SSH server (OpenSSH Server)",
-        "== Summary",
-        "Every step finished.",
-        "== Sign-in checklist",
-        "No accounts were signed in and no keys or credentials were stored.",
-        "claude",
-        "codex",
-        "opencode",
-        "agy",
-      ]);
-      expect(snapshotTree(iso.base)).toEqual(before);
-    } finally {
-      iso.cleanup();
-    }
-  });
-
-  test("when a release exists, dry run chooses release download and skips Bun", () => {
-    if (!isWin) return;
-    const iso = makeIsolatedWindowsEnv({
-      tools: {
-        gh: "echo v0.1.0",
-      },
-    });
-    try {
-      const before = snapshotTree(iso.base);
-      const r = spawnSync(
-        "powershell.exe",
-        [
-          "-NoProfile",
-          "-ExecutionPolicy",
-          "Bypass",
-          "-File",
-          join(root, "scripts", "install.ps1"),
-          "--dry-run",
-        ],
-        { encoding: "utf8", windowsHide: true, env: iso.env },
-      );
-      expect(r.status).toBe(0);
-      expectInOrder(r.stdout, [
-        "== Herdr (app and core)",
-        "== Core tools (Git, GitHub CLI, Node.js)",
-        "gh: already installed (skipped)",
-        "== FleetCommand (download release: fleetctl and FleetView)",
-        "gh release download v0.1.0",
-        "fleetctl-windows-x64.zip",
-        "SHA256SUMS",
-        "SHA-256 checksum",
-        "fleetctl-release",
-        "fleetctl-windows-x64.exe upgrade --to",
-        "== Agent programs (Claude Code, Codex, OpenCode, Antigravity)",
-        "== Sign-in checklist",
-      ]);
-      expect(r.stdout).not.toContain("Oven-sh.Bun");
-      expect(snapshotTree(iso.base)).toEqual(before);
-    } finally {
-      iso.cleanup();
-    }
-  });
-
-  test("re-running skips Herdr, tools and agents already present and updates an existing clone", () => {
-    if (!isWin) return;
-    const iso = makeIsolatedWindowsEnv({
-      tools: {
-        git: "exit /b 0",
-        gh: "exit /b 0",
-        node: "exit /b 0",
-        bun: "exit /b 0",
-        claude: "exit /b 0",
-        codex: "exit /b 0",
-        opencode: "exit /b 0",
-        agy: "exit /b 0",
-        fleetctl: "exit /b 0",
-      },
-      files: [
-        "local/Programs/herdr-app/herdr-app.exe",
-        "local/Programs/herdr-core/hc.exe",
-      ],
-      dirs: ["home/Code/FleetCommand/.git"],
-    });
-    try {
-      const before = snapshotTree(iso.base);
-      const r = spawnSync(
-        "powershell.exe",
-        [
-          "-NoProfile",
-          "-ExecutionPolicy",
-          "Bypass",
-          "-File",
-          join(root, "scripts", "install.ps1"),
-          "-DryRun",
-        ],
-        { encoding: "utf8", windowsHide: true, env: iso.env },
-      );
-      expect(r.status).toBe(0);
-      for (const line of [
-        "herdr-app: already installed (skipped)",
-        "herdr-core (hc): already installed (skipped)",
-        "git: already installed (skipped)",
-        "gh: already installed (skipped)",
-        "node: already installed (skipped)",
-        "bun: already installed (skipped)",
-        "claude: already installed (skipped)",
-        "codex: already installed (skipped)",
-        "opencode: already installed (skipped)",
-        "agy: already installed (skipped)",
-        "pull --ff-only",
-      ]) {
-        expect(r.stdout).toContain(line);
+  test(
+    "bare machine dry run prints every step in order and changes nothing",
+    () => {
+      if (!isWin) return;
+      const iso = makeIsolatedWindowsEnv({});
+      try {
+        const before = snapshotTree(iso.base);
+        const r = spawnSync(
+          "powershell.exe",
+          [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            join(root, "scripts", "install.ps1"),
+            "--dry-run",
+          ],
+          { encoding: "utf8", windowsHide: true, env: iso.env },
+        );
+        expect(r.status).toBe(0);
+        expectInOrder(r.stdout, [
+          "== Herdr (app and core)",
+          "https://releases.herdr.dev/app/install.ps1",
+          "https://releases.herdr.dev/core/install.ps1",
+          "== Core tools (Git, GitHub CLI, Node.js)",
+          "Git.Git",
+          "GitHub.cli",
+          "OpenJS.NodeJS",
+          "== Bun (needed to build from source)",
+          "Oven-sh.Bun",
+          "== FleetCommand (clone and build: fleetctl and FleetView)",
+          "git clone https://github.com/princemanjee/FleetCommand.git",
+          "bun install",
+          "bun run upgrade",
+          "fleetctl --version",
+          "== Agent programs (Claude Code, Codex, OpenCode, Antigravity)",
+          "https://claude.ai/install.ps1",
+          "npm install -g @openai/codex",
+          "npm install -g opencode-ai",
+          "https://antigravity.google/cli/install.ps1",
+          "== SSH server (OpenSSH Server)",
+          "== Summary",
+          "Every step finished.",
+          "== Sign-in checklist",
+          "No accounts were signed in and no keys or credentials were stored.",
+          "claude",
+          "codex",
+          "opencode",
+          "agy",
+        ]);
+        expect(snapshotTree(iso.base)).toEqual(before);
+      } finally {
+        iso.cleanup();
       }
-      expect(r.stdout).not.toContain("git clone");
-      expect(r.stdout).not.toContain("releases.herdr.dev");
-      expect(snapshotTree(iso.base)).toEqual(before);
-    } finally {
-      iso.cleanup();
-    }
-  });
+    },
+    POWERSHELL_TEST_TIMEOUT_MS,
+  );
 
-  test("install.cmd runs the same dry-run install locally and via HTTP download without irm|iex", async () => {
-    if (!isWin) return;
-    const iso = makeIsolatedWindowsEnv({});
-    let requests = 0;
-    const server = Bun.serve({
-      port: 0,
-      hostname: "127.0.0.1",
-      fetch() {
-        requests += 1;
-        return new Response(winInstall, {
-          headers: { "content-type": "text/plain; charset=utf-8" },
-        });
-      },
-    });
-    try {
-      // 1. Local side-by-side run
-      const localProc = Bun.spawn(
-        ["cmd.exe", "/c", join(root, "scripts", "install.cmd"), "--dry-run"],
-        {
-          stdout: "pipe",
-          stderr: "pipe",
-          env: iso.env,
+  test(
+    "when a release exists, dry run chooses release download and skips Bun",
+    () => {
+      if (!isWin) return;
+      const iso = makeIsolatedWindowsEnv({
+        tools: {
+          gh: "echo v0.1.0",
         },
-      );
-      const [localOut, localCode] = await Promise.all([
-        new Response(localProc.stdout).text(),
-        localProc.exited,
-      ]);
-      expect(localCode).toBe(0);
-      expect(localOut).toContain("== Herdr (app and core)");
-      expect(localOut).toContain("== Sign-in checklist");
+      });
+      try {
+        const before = snapshotTree(iso.base);
+        const r = spawnSync(
+          "powershell.exe",
+          [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            join(root, "scripts", "install.ps1"),
+            "--dry-run",
+          ],
+          { encoding: "utf8", windowsHide: true, env: iso.env },
+        );
+        expect(r.status).toBe(0);
+        expectInOrder(r.stdout, [
+          "== Herdr (app and core)",
+          "== Core tools (Git, GitHub CLI, Node.js)",
+          "gh: already installed (skipped)",
+          "== FleetCommand (download release: fleetctl and FleetView)",
+          "gh release download v0.1.0",
+          "fleetctl-windows-x64.zip",
+          "SHA256SUMS",
+          "SHA-256 checksum",
+          "fleetctl-release",
+          "fleetctl-windows-x64.exe upgrade --to",
+          "== Agent programs (Claude Code, Codex, OpenCode, Antigravity)",
+          "== Sign-in checklist",
+        ]);
+        expect(r.stdout).not.toContain("Oven-sh.Bun");
+        expect(snapshotTree(iso.base)).toEqual(before);
+      } finally {
+        iso.cleanup();
+      }
+    },
+    POWERSHELL_TEST_TIMEOUT_MS,
+  );
 
-      // 2. Standalone install.cmd downloading install.ps1 via curl.exe
-      const standaloneDir = join(iso.base, "standalone");
-      mkdirSync(standaloneDir, { recursive: true });
-      const standaloneCmd = join(standaloneDir, "install.cmd");
-      copyFileSync(join(root, "scripts", "install.cmd"), standaloneCmd);
+  test(
+    "re-running skips Herdr, tools and agents already present and updates an existing clone",
+    () => {
+      if (!isWin) return;
+      const iso = makeIsolatedWindowsEnv({
+        tools: {
+          git: "exit /b 0",
+          gh: "exit /b 0",
+          node: "exit /b 0",
+          bun: "exit /b 0",
+          claude: "exit /b 0",
+          codex: "exit /b 0",
+          opencode: "exit /b 0",
+          agy: "exit /b 0",
+          fleetctl: "exit /b 0",
+        },
+        files: [
+          "local/Programs/herdr-app/herdr-app.exe",
+          "local/Programs/herdr-core/hc.exe",
+        ],
+        dirs: ["home/Code/FleetCommand/.git"],
+      });
+      try {
+        const before = snapshotTree(iso.base);
+        const r = spawnSync(
+          "powershell.exe",
+          [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            join(root, "scripts", "install.ps1"),
+            "-DryRun",
+          ],
+          { encoding: "utf8", windowsHide: true, env: iso.env },
+        );
+        expect(r.status).toBe(0);
+        for (const line of [
+          "herdr-app: already installed (skipped)",
+          "herdr-core (hc): already installed (skipped)",
+          "git: already installed (skipped)",
+          "gh: already installed (skipped)",
+          "node: already installed (skipped)",
+          "bun: already installed (skipped)",
+          "claude: already installed (skipped)",
+          "codex: already installed (skipped)",
+          "opencode: already installed (skipped)",
+          "agy: already installed (skipped)",
+          "pull --ff-only",
+        ]) {
+          expect(r.stdout).toContain(line);
+        }
+        expect(r.stdout).not.toContain("git clone");
+        expect(r.stdout).not.toContain("releases.herdr.dev");
+        expect(snapshotTree(iso.base)).toEqual(before);
+      } finally {
+        iso.cleanup();
+      }
+    },
+    POWERSHELL_TEST_TIMEOUT_MS,
+  );
 
-      const remoteProc = Bun.spawn(
-        ["cmd.exe", "/c", standaloneCmd, "--dry-run"],
-        {
-          stdout: "pipe",
-          stderr: "pipe",
-          env: {
-            ...iso.env,
-            FLEET_INSTALLER_URL: `http://127.0.0.1:${server.port}/install.ps1`,
+  test(
+    "install.cmd runs the same dry-run install locally and via HTTP download without irm|iex",
+    async () => {
+      if (!isWin) return;
+      const iso = makeIsolatedWindowsEnv({});
+      let requests = 0;
+      const server = Bun.serve({
+        port: 0,
+        hostname: "127.0.0.1",
+        fetch() {
+          requests += 1;
+          return new Response(winInstall, {
+            headers: { "content-type": "text/plain; charset=utf-8" },
+          });
+        },
+      });
+      try {
+        // 1. Local side-by-side run
+        const localProc = Bun.spawn(
+          ["cmd.exe", "/c", join(root, "scripts", "install.cmd"), "--dry-run"],
+          {
+            stdout: "pipe",
+            stderr: "pipe",
+            env: iso.env,
           },
+        );
+        const [localOut, localCode] = await Promise.all([
+          new Response(localProc.stdout).text(),
+          localProc.exited,
+        ]);
+        expect(localCode).toBe(0);
+        expect(localOut).toContain("== Herdr (app and core)");
+        expect(localOut).toContain("== Sign-in checklist");
+
+        // 2. Standalone install.cmd downloading install.ps1 via curl.exe
+        const standaloneDir = join(iso.base, "standalone");
+        mkdirSync(standaloneDir, { recursive: true });
+        const standaloneCmd = join(standaloneDir, "install.cmd");
+        copyFileSync(join(root, "scripts", "install.cmd"), standaloneCmd);
+
+        const remoteProc = Bun.spawn(
+          ["cmd.exe", "/c", standaloneCmd, "--dry-run"],
+          {
+            stdout: "pipe",
+            stderr: "pipe",
+            env: {
+              ...iso.env,
+              FLEET_INSTALLER_URL: `http://127.0.0.1:${server.port}/install.ps1`,
+            },
+          },
+        );
+        const [remoteOut, remoteCode] = await Promise.all([
+          new Response(remoteProc.stdout).text(),
+          remoteProc.exited,
+        ]);
+        expect(remoteCode).toBe(0);
+        expect(requests).toBe(1);
+        expect(remoteOut).toContain(
+          "https://releases.herdr.dev/app/install.ps1",
+        );
+        expect(remoteOut).toContain("== Sign-in checklist");
+        // Temp downloaded ps1 must be cleaned up.
+        expect(readdirSync(iso.temp)).toEqual([]);
+      } finally {
+        server.stop(true);
+        iso.cleanup();
+      }
+    },
+    POWERSHELL_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "irm | iex simulation works in its own scope without leaking helper functions",
+    () => {
+      if (!isWin) return;
+      const iso = makeIsolatedWindowsEnv({
+        extraEnv: {
+          FLEET_DRY_RUN: "1",
+          INSTALLER_PATH: join(root, "scripts", "install.ps1"),
         },
-      );
-      const [remoteOut, remoteCode] = await Promise.all([
-        new Response(remoteProc.stdout).text(),
-        remoteProc.exited,
-      ]);
-      expect(remoteCode).toBe(0);
-      expect(requests).toBe(1);
-      expect(remoteOut).toContain("https://releases.herdr.dev/app/install.ps1");
-      expect(remoteOut).toContain("== Sign-in checklist");
-      // Temp downloaded ps1 must be cleaned up.
-      expect(readdirSync(iso.temp)).toEqual([]);
-    } finally {
-      server.stop(true);
-      iso.cleanup();
-    }
-  });
+      });
+      try {
+        const r = spawnSync(
+          "powershell.exe",
+          [
+            "-NoProfile",
+            "-Command",
+            "(Get-Content -Raw $env:INSTALLER_PATH) | Invoke-Expression; if (Get-Command Invoke-RemoteInstaller -ErrorAction SilentlyContinue) { Write-Output 'LEAKED'; exit 9 }",
+          ],
+          { encoding: "utf8", windowsHide: true, env: iso.env },
+        );
+        expect(r.status).toBe(0);
+        expect(r.stdout).toContain("== Herdr (app and core)");
+        expect(r.stdout).toContain("== Sign-in checklist");
+        expect(r.stdout).not.toContain("LEAKED");
+      } finally {
+        iso.cleanup();
+      }
+    },
+    POWERSHELL_TEST_TIMEOUT_MS,
+  );
 
-  test("irm | iex simulation works in its own scope without leaking helper functions", () => {
-    if (!isWin) return;
-    const iso = makeIsolatedWindowsEnv({
-      extraEnv: {
-        FLEET_DRY_RUN: "1",
-        INSTALLER_PATH: join(root, "scripts", "install.ps1"),
-      },
-    });
-    try {
-      const r = spawnSync(
-        "powershell.exe",
-        [
-          "-NoProfile",
-          "-Command",
-          "(Get-Content -Raw $env:INSTALLER_PATH) | Invoke-Expression; if (Get-Command Invoke-RemoteInstaller -ErrorAction SilentlyContinue) { Write-Output 'LEAKED'; exit 9 }",
-        ],
-        { encoding: "utf8", windowsHide: true, env: iso.env },
-      );
-      expect(r.status).toBe(0);
-      expect(r.stdout).toContain("== Herdr (app and core)");
-      expect(r.stdout).toContain("== Sign-in checklist");
-      expect(r.stdout).not.toContain("LEAKED");
-    } finally {
-      iso.cleanup();
-    }
-  });
+  test(
+    "new-machine.ps1 wrapper delegates to install.ps1 and bad options fail with exit 2",
+    () => {
+      if (!isWin) return;
+      const iso = makeIsolatedWindowsEnv({});
+      try {
+        const wrapped = spawnSync(
+          "powershell.exe",
+          [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            join(root, "scripts", "new-machine.ps1"),
+            "-Download",
+            "-DryRun",
+          ],
+          { encoding: "utf8", windowsHide: true, env: iso.env },
+        );
+        expect(wrapped.status).toBe(0);
+        expect(wrapped.stdout).toContain(
+          "== FleetCommand (download release: fleetctl and FleetView)",
+        );
 
-  test("new-machine.ps1 wrapper delegates to install.ps1 and bad options fail with exit 2", () => {
-    if (!isWin) return;
-    const iso = makeIsolatedWindowsEnv({});
-    try {
-      const wrapped = spawnSync(
-        "powershell.exe",
-        [
-          "-NoProfile",
-          "-ExecutionPolicy",
-          "Bypass",
-          "-File",
-          join(root, "scripts", "new-machine.ps1"),
-          "-Download",
-          "-DryRun",
-        ],
-        { encoding: "utf8", windowsHide: true, env: iso.env },
-      );
-      expect(wrapped.status).toBe(0);
-      expect(wrapped.stdout).toContain(
-        "== FleetCommand (download release: fleetctl and FleetView)",
-      );
+        const conflict = spawnSync(
+          "powershell.exe",
+          [
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            join(root, "scripts", "install.ps1"),
+            "-Download",
+            "-Clone",
+          ],
+          { encoding: "utf8", windowsHide: true, env: iso.env },
+        );
+        expect(conflict.status).toBe(2);
+        expect(conflict.stdout).toContain("ERROR:");
 
-      const conflict = spawnSync(
-        "powershell.exe",
-        [
-          "-NoProfile",
-          "-ExecutionPolicy",
-          "Bypass",
-          "-File",
-          join(root, "scripts", "install.ps1"),
-          "-Download",
-          "-Clone",
-        ],
-        { encoding: "utf8", windowsHide: true, env: iso.env },
-      );
-      expect(conflict.status).toBe(2);
-      expect(conflict.stdout).toContain("ERROR:");
-
-      const badCmd = spawnSync(
-        "cmd.exe",
-        ["/c", join(root, "scripts", "install.cmd"), "--unknown-flag"],
-        { encoding: "utf8", windowsHide: true, env: iso.env },
-      );
-      expect(badCmd.status).toBe(2);
-      expect(badCmd.stdout).toContain("Unknown option");
-    } finally {
-      iso.cleanup();
-    }
-  });
+        const badCmd = spawnSync(
+          "cmd.exe",
+          ["/c", join(root, "scripts", "install.cmd"), "--unknown-flag"],
+          { encoding: "utf8", windowsHide: true, env: iso.env },
+        );
+        expect(badCmd.status).toBe(2);
+        expect(badCmd.stdout).toContain("Unknown option");
+      } finally {
+        iso.cleanup();
+      }
+    },
+    POWERSHELL_TEST_TIMEOUT_MS,
+  );
 });
 
 // Task P10.SS1.SH1.T114. The dry runs use a copy of install.ps1 with the processor and the
@@ -1472,22 +1503,31 @@ describe("PC installer on Windows on ARM and the winget source", () => {
       // Only Herdr's installers are told AMD64.
       expect(out.match(/PROCESSOR_ARCHITECTURE=AMD64/g)).toHaveLength(2);
     },
+    POWERSHELL_TEST_TIMEOUT_MS,
   );
 
-  onWindows("on ARM with the x64 runtime present it is skipped", () => {
-    const out = dryRun("ARM64", true);
-    expect(out).toContain(
-      "Visual C++ runtime (x64): already installed (skipped)",
-    );
-    expect(out).not.toContain("Microsoft.VCRedist");
-  });
+  onWindows(
+    "on ARM with the x64 runtime present it is skipped",
+    () => {
+      const out = dryRun("ARM64", true);
+      expect(out).toContain(
+        "Visual C++ runtime (x64): already installed (skipped)",
+      );
+      expect(out).not.toContain("Microsoft.VCRedist");
+    },
+    POWERSHELL_TEST_TIMEOUT_MS,
+  );
 
-  onWindows("on x64 none of the ARM steps run", () => {
-    const out = dryRun("AMD64", false);
-    expect(out).not.toContain("Windows on ARM");
-    expect(out).not.toContain("Visual C++");
-    expect(out).not.toContain("PROCESSOR_ARCHITECTURE");
-  });
+  onWindows(
+    "on x64 none of the ARM steps run",
+    () => {
+      const out = dryRun("AMD64", false);
+      expect(out).not.toContain("Windows on ARM");
+      expect(out).not.toContain("Visual C++");
+      expect(out).not.toContain("PROCESSOR_ARCHITECTURE");
+    },
+    POWERSHELL_TEST_TIMEOUT_MS,
+  );
 
   test("only Herdr's two installers are run as AMD64, set inside their own process", () => {
     expect(winInstall.match(/-AsArch \$herdrArch/g)).toHaveLength(2);

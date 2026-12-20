@@ -19,6 +19,7 @@ import {
   lessonContentHash,
   loadActiveLessons,
 } from "./lessons.ts";
+import { isLibraryLessonId } from "./library-lessons.ts";
 import { joinPath, type Platform } from "./paths.ts";
 
 export const LESSONS_SENT_FILE = "lessons-sent.json";
@@ -95,7 +96,10 @@ export interface LessonsDelta {
 export function lessonsDelta(
   lessons: readonly Lesson[],
   sent: Record<string, string> | undefined,
-  o: { keepUnseen?: boolean; removedIds?: ReadonlySet<string> } = {},
+  o: {
+    keepUnseen?: boolean | ((id: string) => boolean);
+    removedIds?: ReadonlySet<string>;
+  } = {},
 ): LessonsDelta {
   const next: Record<string, string> = {};
   for (const l of lessons) next[l.id] = lessonContentHash(l);
@@ -111,7 +115,11 @@ export function lessonsDelta(
   const removed: string[] = [];
   for (const [id, hash] of Object.entries(sent)) {
     if (next[id] !== undefined) continue;
-    if (o.keepUnseen === true && o.removedIds?.has(id) !== true) {
+    const keep =
+      typeof o.keepUnseen === "function"
+        ? o.keepUnseen(id)
+        : o.keepUnseen === true;
+    if (keep && o.removedIds?.has(id) !== true) {
       next[id] = hash;
       continue;
     }
@@ -162,8 +170,14 @@ export async function lessonsWakeBlock(
       ...o,
       allSpacedocks: true,
     });
+    // A source that could not be read this time keeps what it last gave: a lesson known only to
+    // Hindsight, or a PRM library lesson while the library folder is out of reach, is not reported gone.
+    const hindsightDown =
+      got.hindsightExpected === true && !got.hindsightReachable;
+    const libraryDown =
+      got.libraryExpected === true && got.libraryReachable !== true;
     const delta = lessonsDelta(got.lessons, readLessonsSent(home), {
-      keepUnseen: got.hindsightExpected === true && !got.hindsightReachable,
+      keepUnseen: (id) => (isLibraryLessonId(id) ? libraryDown : hindsightDown),
       removedIds: got.removedIds,
     });
     return {

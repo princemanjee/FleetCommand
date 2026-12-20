@@ -2,7 +2,14 @@
 // now have a fleetctl command. Each is checked twice: the fleetctl command against the shape the
 // verb map gives, and the screens' own call (hp() in mods/fleet-view/lib.js) against the real CLI.
 // Everything runs in a throwaway repository and fleet home; no herdr-core is started or reached.
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+} from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -28,6 +35,10 @@ import {
   resetSharedStore,
   setExecHandler,
 } from "./herdr-mod-mock.ts";
+
+// Most tests here start the real CLI several times; on a loaded PC "report daily --all" took more
+// than Bun's 5 s default when the file ran alone (task P10.SS1.SH1.T161). Same limit as `bun run test`.
+setDefaultTimeout(120_000);
 
 interface EngineResult {
   ok: boolean;
@@ -423,6 +434,7 @@ describe("screen commands that were planned (plan task P1.SS2.SH1.T2)", () => {
         "deletions",
         "truncated",
         "diff",
+        "loadMode",
       ]);
     expect(
       files.map((f) => [f.path, f.status, f.additions, f.deletions]),
@@ -649,6 +661,8 @@ describe("screen commands that were planned (plan task P1.SS2.SH1.T2)", () => {
       {},
     );
     expect(any.ok).toBe(true);
-    expect(task(any.id as string).agent).toBeUndefined();
+    expect(task(any.id as string).assignee).toBeUndefined();
+    // The form names no template, so the suggested one is recorded (task P23.SS1.SH1.T7).
+    expect(task(any.id as string).agent).toBe("builder");
   });
 });

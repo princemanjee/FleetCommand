@@ -2,7 +2,7 @@
 // against the rules, and the hook the harnesses run before each shell command.
 //   fleetctl guard [on|off] [--json]
 //   fleetctl guard check [--shell posix|powershell|cmd|any] <command...>
-//   fleetctl guard hook --repo <path> --task <id> [--harness claude-code|codex]
+//   fleetctl guard hook --repo <path> --task <id> [--harness claude-code|codex|antigravity|opencode]
 import { checkCommand, type GuardShell } from "./command-guard.ts";
 import {
   GUARD_USAGE,
@@ -12,6 +12,7 @@ import {
   writeGuardSetting,
 } from "./command-guard-hook.ts";
 import { type FleetHomeOptions } from "./fleet-home.ts";
+import { checkHeredocWrite } from "./heredoc-guard.ts";
 import { fileGuardRefusal } from "./memory-filing.ts";
 
 export interface GuardCommandOptions extends FleetHomeOptions {
@@ -55,6 +56,16 @@ export async function runGuardCommand(
         },
       },
     );
+    // Antigravity reads its answer from standard output: a gate exits 0 with {"decision":"deny"};
+    // `{}` (no decision) lets the call go on to its normal permission checks.
+    if (harness === "antigravity") {
+      o.out(
+        JSON.stringify(
+          r.code === 2 ? { decision: "deny", reason: r.message } : {},
+        ),
+      );
+      return 0;
+    }
     if (r.message !== undefined) o.err(r.message);
     return r.code;
   }
@@ -67,7 +78,11 @@ export async function runGuardCommand(
       o.err(GUARD_USAGE);
       return 1;
     }
-    const v = checkCommand(rest.join(" "), shell);
+    const text = rest.join(" ");
+    const wrecks = checkCommand(text, shell);
+    const v = wrecks.blocked
+      ? wrecks
+      : checkHeredocWrite(text, { inside: [process.cwd()] });
     o.out(v.blocked ? `refused: ${v.rule}: ${v.reason}` : "allowed");
     return v.blocked ? 2 : 0;
   }

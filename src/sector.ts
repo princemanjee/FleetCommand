@@ -152,10 +152,30 @@ export interface ExecOptions extends SectorTarget {
   /** Bytes for its standard input. */
   input?: Uint8Array | null;
   /**
-   * This exec only reads: if it gets no answer in 4 s it is sent once more on a fresh
-   * connection, first answer winning. Never set it on a program that writes.
+   * This exec only reads: a quick one (a timeout of at most HEDGED_EXEC_MAX_SECONDS) that gets no
+   * answer in 4 s is sent once more on a fresh connection, first answer winning. A longer one is
+   * never sent twice (see execHedged). Never set it on a program that writes.
    */
   idempotent?: boolean;
+}
+
+/**
+ * The longest timeout, in seconds, of an exec that may be sent a second time (task P10.SS1.SH1.T157). A machine runs
+ * at most 16 execs at once ("16 execs are running already"), and a duplicate cannot end its twin, so each exec sent
+ * twice held a second slot until both had run to the end. A whole fleetctl command run on the Mac for a container
+ * (`fleetctl --fleet fc-fedora hold list`, the Decisions page's reads of every container) takes longer than 4 s; it
+ * was sent twice by the PC and each copy sent its container exec twice again, so one read held up to six of the
+ * Mac's slots. Only a quick probe (`fleetctl --version`, finding fleetctl) is still sent twice.
+ */
+export const HEDGED_EXEC_MAX_SECONDS = 20;
+
+/** Whether an exec may be sent a second time on a stalled connection: marked read-only, and a quick probe. */
+export function execHedged(o: ExecOptions): boolean {
+  return (
+    o.idempotent === true &&
+    typeof o.timeout === "number" &&
+    o.timeout <= HEDGED_EXEC_MAX_SECONDS
+  );
 }
 
 export interface ExecOutcome {
@@ -207,7 +227,7 @@ export async function execOnSector(
     await client.call(
       "machine.exec",
       { argv, ...execParams(o) },
-      { idempotent: o.idempotent === true },
+      { idempotent: execHedged(o) },
     ),
   );
 }
@@ -222,7 +242,7 @@ export async function execLineOnSector(
     await client.call(
       "machine.exec",
       { line, ...execParams(o) },
-      { idempotent: o.idempotent === true },
+      { idempotent: execHedged(o) },
     ),
   );
 }

@@ -16,6 +16,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { formatBlockReason, impliedReason } from "./blocked-review.ts";
 import { SILO_DIR } from "./commission.ts";
 import type { StoredOption } from "./decision-options.ts";
 import { topLevelQuick } from "./git-disk.ts";
@@ -139,6 +140,8 @@ export interface PlanItem {
   assignee?: string;
   /** Tasks only: skill names from the owner's skills library copied into the Berth at dispatch (task P18.SS4.SH1.T1). */
   skills?: string[];
+  /** Tasks only: the agent template a dispatch builds the Commander from (task P23.SS1.SH1.T5); `--agent` on dispatch wins. */
+  agent?: string;
   /** Tasks only: set when the task is a decision held for the Fleet Admiral. */
   hold?: Hold;
   /** Tasks only: comments on the task, oldest first (`task note`). */
@@ -217,6 +220,9 @@ export interface TaskNote {
 export const HOLD_STATES = ["open", "deferred", "answered"] as const;
 export type HoldState = (typeof HOLD_STATES)[number];
 
+export const HOLD_KINDS = ["decision", "permission"] as const;
+export type HoldKind = (typeof HOLD_KINDS)[number];
+
 /** A decision held for the Fleet Admiral; the task that carries it gates `origin`. */
 export interface Hold {
   /** The task whose completion this decision gates. */
@@ -226,6 +232,14 @@ export interface Hold {
   options: StoredOption[];
   /** Whether the answer may choose more than one option. */
   multi?: boolean;
+  /**
+   * What the hold asks (task P21.SS1.SH1.T2): a `decision` for the owner's choice, or a `permission` prompt (an
+   * agent program asking to run a tool, or a `fleetctl ask` approval) answered allow once, allow for the session
+   * or deny. Absent reads as `decision`.
+   */
+  kind?: HoldKind;
+  /** A permission hold only: when it is denied for want of an answer (ISO time). */
+  expires?: string;
   /** Why the recommended options are recommended. */
   reasons: string;
   state: HoldState;
@@ -234,6 +248,11 @@ export interface Hold {
    * made from a spec, ticket or ADR (P9.SS2.SH2.T2); it is held once per source.
    */
   source?: string;
+  /**
+   * The id of the decision this one was closed as a copy of (`fleetctl hold close --as-copy-of`, task
+   * P10.SS1.SH1.T160): it takes that decision's answer when it arrives.
+   */
+  copyOf?: string;
   /** Deferred holds: the date (YYYY-MM-DD) the question comes back. */
   until?: string;
   /** Answered holds: the option chosen and the Fleet Admiral's exact words. */
@@ -300,12 +319,23 @@ const BASE_KEYS = [
   "detail",
   "detail_sources",
 ];
+/** An agent template's slug (src/agent-templates.ts): lower-case words joined by "-". */
+const AGENT_SLUG = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+
+function assertAgentSlug(slug: string): void {
+  if (!AGENT_SLUG.test(slug))
+    throw new PlanError(
+      `invalid agent template "${slug}": use lower-case words joined by "-" (fleetctl agent template list)`,
+    );
+}
+
 const TASK_KEYS = [
   "ref",
   "after",
   "priority",
   "assignee",
   "skills",
+  "agent",
   "hold",
   "notes",
   "accepted",
@@ -378,11 +408,14 @@ function validateHold(
     "prompt",
     "options",
     "multi",
+    "kind",
+    "expires",
     "reasons",
     "state",
     "until",
     "answer",
     "source",
+    "copyOf",
     "publish",
   ];
   for (const k of Object.keys(h))
@@ -411,11 +444,23 @@ function validateHold(
     );
   if (h.multi !== undefined && typeof h.multi !== "boolean")
     out.push(".multi: expected true or false");
+  if (h.kind !== undefined && !oneOf(HOLD_KINDS, h.kind))
+    out.push(`.kind: expected one of ${quoted(HOLD_KINDS)}`);
+  if (
+    h.expires !== undefined &&
+    (typeof h.expires !== "string" || Number.isNaN(Date.parse(h.expires)))
+  )
+    out.push(".expires: expected a time");
   if (
     h.source !== undefined &&
     (typeof h.source !== "string" || h.source === "")
   )
     out.push(".source: expected a non-empty string");
+  if (
+    h.copyOf !== undefined &&
+    (typeof h.copyOf !== "string" || h.copyOf === "")
+  )
+    out.push(".copyOf: expected a non-empty string");
   if (typeof h.reasons !== "string") out.push(".reasons: expected a string");
   if (!oneOf(HOLD_STATES, h.state))
     out.push(`.state: expected one of ${quoted(HOLD_STATES)}`);
@@ -584,6 +629,11 @@ export function validatePlan(value: unknown): string[] {
         (typeof it.assignee !== "string" || it.assignee === "")
       )
         out.push(`${at}.assignee: expected a non-empty string`);
+      if (
+        it.agent !== undefined &&
+        (typeof it.agent !== "string" || !AGENT_SLUG.test(it.agent))
+      )
+        out.push(`${at}.agent: expected an agent template slug`);
       if (it.skills !== undefined) {
         if (!Array.isArray(it.skills))
           out.push(`${at}.skills: expected an array of skill names`);
@@ -760,7 +810,7 @@ export function findRepoRoot(start: string, o: PlanOptions = {}): string {
  * Bug B28: what `dir` is to this process: a "folder", "missing" (absent or not a folder), or the error code
  * (EPERM, EACCES) when it may not even look the path up. macOS privacy refuses the look-up itself for a GUI
  * app not allowed into Documents, so `existsSync` said false and FleetView on the Mac read
- * `not a folder: /Users/macstudio/Documents/GitHub/wipEout` for a repository that is there.
+ * `not a folder: /Users/me/Documents/GitHub/wipEout` for a repository that is there.
  */
 export function folderKind(dir: string): "folder" | "missing" | string {
   try {
@@ -1445,6 +1495,7 @@ export interface NewItem {
   priority?: Priority;
   assignee?: string;
   skills?: string[];
+  agent?: string;
   kind?: TaskKind;
   program?: string;
   feature?: string;
@@ -1530,6 +1581,20 @@ function loopsShip(plan: Plan, made: PlanItem[], now: string): string {
   );
 }
 
+/** The titles of the standing Planet, Space Station and Ship that hold workflow calls' Tasks (task P21.SS4.SH1.T2). */
+export const WORKFLOWS_TITLE = "Workflows";
+
+/** The standing Workflows Ship: each agent() call of a workflow run gets its Task here (D3). */
+function workflowsShip(plan: Plan, made: PlanItem[], now: string): string {
+  return standingShip(
+    plan,
+    made,
+    now,
+    WORKFLOWS_TITLE,
+    "The standing Ship for workflows: each agent() call of a workflow run gets its Task here.",
+  );
+}
+
 /**
  * The id of a standing Ship (Planet, Space Station and Ship all titled `title`), found by its
  * titles. Whatever of it is not there yet is made and appended to `made`, for the caller to write
@@ -1576,6 +1641,8 @@ export interface AddOptions extends PlanOptions {
   adhoc?: boolean;
   /** A task without a parent goes into the standing Loops Ship, made when first needed. */
   loops?: boolean;
+  /** A task without a parent goes into the standing Workflows Ship, made when first needed. */
+  workflows?: boolean;
 }
 
 /** Add one item at the end of the plan; returns it. */
@@ -1599,6 +1666,8 @@ export async function addItem(
       parent = adhocShip(start, made, now);
     else if (input.level === "task" && parent === null && o.loops)
       parent = loopsShip(start, made, now);
+    else if (input.level === "task" && parent === null && o.workflows)
+      parent = workflowsShip(start, made, now);
     else if (input.level === "task" && parent === null && o.defaultSprint)
       parent = defaultSprint(start, made, now);
     if (input.level !== "epic") {
@@ -1645,6 +1714,10 @@ export async function addItem(
       item.after = input.after ?? [];
       item.priority = input.priority ?? "normal";
       if (input.assignee) item.assignee = input.assignee;
+      if (input.agent !== undefined) {
+        assertAgentSlug(input.agent);
+        item.agent = input.agent;
+      }
       if (input.skills !== undefined) {
         const clean = [...new Set(input.skills)];
         for (const s of clean)
@@ -1667,10 +1740,11 @@ export async function addItem(
       input.after !== undefined ||
       input.priority !== undefined ||
       input.assignee !== undefined ||
-      input.skills !== undefined
+      input.skills !== undefined ||
+      input.agent !== undefined
     )
       throw new PlanError(
-        "ref, after, priority, assignee and skills belong to tasks only",
+        "ref, after, priority, assignee, skills and agent belong to tasks only",
       );
     if (current.items.some((i) => i.id === item.id))
       throw new PlanError(`an item with id ${item.id} already exists`);
@@ -1693,6 +1767,8 @@ export interface ItemChanges {
   assignee?: string;
   /** Skills copied into the Berth at dispatch; `[]` clears them. */
   skills?: string[];
+  /** The agent template a dispatch builds the Commander from (task P23.SS1.SH1.T5); "" takes it off. */
+  agent?: string;
   /** The machine the task or work item is assigned to (task P10.SS1.SH1.T83); "" takes it off. */
   machine?: string;
 }
@@ -1725,6 +1801,11 @@ export async function setItem(
     const changed: string[] = [];
     if (changes.assignee !== undefined && before.level !== "task")
       throw new PlanError("assignee belongs to tasks only");
+    if (changes.agent !== undefined) {
+      if (before.level !== "task")
+        throw new PlanError("agent belongs to tasks only");
+      if (changes.agent !== "") assertAgentSlug(changes.agent);
+    }
     if (changes.skills !== undefined) {
       if (before.level !== "task")
         throw new PlanError("skills belongs to tasks only");
@@ -1744,7 +1825,7 @@ export async function setItem(
       throw new PlanError("the machine must be a single line");
     for (const [k, v] of Object.entries(changes)) {
       if (v === undefined) continue;
-      if ((k === "assignee" || k === "machine") && v === "") {
+      if ((k === "assignee" || k === "machine" || k === "agent") && v === "") {
         if (before[k] !== undefined) changed.push(k);
         delete next[k];
         continue;
@@ -1792,6 +1873,14 @@ export function stampStatus(
   if (before.status === "done" && status !== "done") delete next.accepted;
   return next;
 }
+
+/** The plan alone, for a reason recorded at block time: nothing outside it is known. */
+const NO_OUTSIDE_CHECKS = {
+  signedIn: () => undefined,
+  machineUp: () => undefined,
+  reportResolved: () => false,
+  openReportKey: () => undefined,
+};
 
 /** start, done or block: set the status the verb names. */
 export const VERB_STATUS = {
@@ -1857,6 +1946,13 @@ export async function moveItem(
     );
     if (verb === "block" && o.reason !== undefined)
       next.blocked_reason = o.reason;
+    // Every block records what it waits on (task P10.SS1.SH1.T172): with no reason given, the one the plan
+    // shows (an open decision on the Task, a dependency not done) is recorded, so the Director can check it.
+    if (verb === "block" && o.reason === undefined && next.level === "task") {
+      const implied = impliedReason(current, next, NO_OUTSIDE_CHECKS);
+      if (implied !== undefined)
+        next.blocked_reason = formatBlockReason(implied);
+    }
     return {
       plan: {
         ...current,

@@ -269,7 +269,9 @@ describe("concurrency across processes", () => {
     expect(
       readFileSync(file).equals(readFileSync(join(mirrorDir, "events.jsonl"))),
     ).toBe(true);
+    // No lock or temporary file left; the chat-only copy (task P10.SS1.SH1.T176) beside the ledger.
     expect(readdirSync(join(root, ".fleet", "ledger")).sort()).toEqual([
+      "chat.jsonl",
       "events.jsonl",
     ]);
   }, 300_000);

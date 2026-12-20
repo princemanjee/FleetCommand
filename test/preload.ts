@@ -34,6 +34,8 @@ process.env.FLEET_GATE_SLACK ??= "6";
 process.env.FLEETCTL_NO_ICON ??= "1";
 // `install ui` through main() never switches a real Herdr window.
 process.env.FLEETCTL_NO_WINDOW_SWITCH ??= "1";
+// A test behaves the same in a Linux test container as anywhere else (task P10.SS1.SH1.T157: the docs update decision).
+process.env.FLEETCTL_NO_CONTAINER_CHECK ??= "1";
 // The Mac doctor never reads the signature of the real installed fleetctl in a test.
 process.env.FLEETCTL_NO_SIGNING_CHECK ??= "1";
 // `fleetctl doctor` run through main() never looks at the real core, PATH, Herdr app or watcher (review fix 08).
@@ -58,6 +60,10 @@ process.env.FLEETCTL_NO_AUTO_APPROVE ??= "1";
 // 5. `fleetctl spend --period history` run through main() never opens the owner's MemPalace (P8.SS1.SH1.T47);
 //    a test that wants one passes its own env.
 process.env.FLEETCTL_NO_PALACE ??= "1";
+// P15.SS3.SH1.T3: lessons never read the owner's real PRM library in a test; a test about it names its own folder.
+process.env.FLEETCTL_NO_LIBRARY ??= "1";
+// P15.SS3.SH1.T3: `fleetctl search` never reads the owner's real Claude Code transcripts in a test.
+process.env.FLEETCTL_NO_PAST_CHATS ??= "1";
 // P15.SS3.SH1.T1: no test reaches the real Hindsight service, and corrections become proposed lessons only in
 // a test about them (each clears the variable or passes its own options).
 process.env.FLEETCTL_NO_HINDSIGHT ??= "1";

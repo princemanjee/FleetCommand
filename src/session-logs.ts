@@ -19,6 +19,13 @@ import {
 import { dirname } from "node:path";
 import { getFleetHome } from "./fleet-home.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
+import {
+  codexReading,
+  isZero,
+  nextDelta,
+  type Reading,
+  type Tokens,
+} from "./token-count.ts";
 
 export type AgentKind = "claude" | "codex";
 
@@ -57,9 +64,9 @@ interface FileState {
   agent: AgentKind;
   /** The folder the session ran in, from the first line that names one. */
   cwd?: string;
-  /** Codex: the model last named and the last running total, to skip repeated reports. */
+  /** Codex: the model last named and the last running total (the counter-reset guard's base). */
   model?: string;
-  lastTotal?: number;
+  last?: Reading;
   /** Claude: the message ids this log counted. A reply is logged once per content block, and a resumed
    * session copies the replies it carries into its own new log (P10.SS1.SH1.T9, bug B7), so an id counts once
    * across every log: the log that counted it first owns it. */
@@ -74,7 +81,7 @@ interface Cache {
   files: Record<string, FileState>;
 }
 
-const CACHE_VERSION = 3;
+const CACHE_VERSION = 4;
 
 function plat(o: LogOptions): Platform {
   return o.platform ?? (process.platform as Platform);
@@ -225,13 +232,33 @@ function applyCodexLine(st: FileState, rec: Record<string, unknown>): void {
     return;
   const day = localDay(rec.timestamp);
   if (day === undefined) return;
-  const total = isObj(p.info.total_token_usage)
-    ? num(p.info.total_token_usage.total_tokens)
-    : undefined;
-  // The same running total is reported again after some events; count it once.
-  if (total !== undefined && total === st.lastTotal) return;
-  if (total !== undefined) st.lastTotal = total;
+  const tu = p.info.total_token_usage;
   const u = p.info.last_token_usage;
+  // The program's running total, when it gives one (P20.SS2.SH1.T1): the counter-reset guard in token-count.ts
+  // takes the difference from the last reading, so a total reported again adds nothing (the old skip-when-
+  // unchanged rule) and a total that went back to zero never counts twice. The first reading of a log is its
+  // own last report, so a resumed rollout that carries history in its total does not count it again.
+  if (isObj(tu) && (num(tu.input_tokens) > 0 || num(tu.output_tokens) > 0)) {
+    const now = codexReading(tu);
+    let d: Tokens;
+    if (st.last === undefined) {
+      d = isObj(u) ? codexReading(u) : now;
+      st.last = now;
+    } else {
+      const n = nextDelta({ last: st.last }, now);
+      d = n.delta;
+      st.last = n.state.last ?? now;
+    }
+    if (isZero(d)) return;
+    addRow(st, day, st.model ?? "unknown", {
+      input: d.input,
+      output: d.output,
+      cacheRead: d.cached,
+      cacheWrite: 0,
+      cacheWrite1h: 0,
+    });
+    return;
+  }
   if (!isObj(u)) return;
   const cached = num(u.cached_input_tokens);
   addRow(st, day, st.model ?? "unknown", {
@@ -421,6 +448,27 @@ export function readClaudeLogFile(file: string): UsageRow[] {
     try {
       const rec: unknown = JSON.parse(line);
       if (isObj(rec)) applyClaudeLine(st, rec, owners, file);
+    } catch {
+      // A damaged line is skipped, as in the cached read.
+    }
+  }
+  return Object.values(st.rows);
+}
+
+/** Usage rows of one Codex rollout read whole, outside the cache (the backfill's before-and-after check, P20.SS2.SH1.T1). */
+export function readCodexLogFile(file: string): UsageRow[] {
+  const st: FileState = { offset: 0, agent: "codex", rows: {} };
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch {
+    return [];
+  }
+  for (const line of text.split("\n")) {
+    if (line.trim() === "") continue;
+    try {
+      const rec: unknown = JSON.parse(line);
+      if (isObj(rec)) applyCodexLine(st, rec);
     } catch {
       // A damaged line is skipped, as in the cached read.
     }

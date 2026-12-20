@@ -585,7 +585,7 @@ describe("OmniRoute recovery and budget-hold recovery", () => {
         out: (l) => out.push(l),
         err: () => {},
         home,
-        env: { FLEET_HOME: home, PATH: "" },
+        env: { FLEET_HOME: home, PATH: "", FLEET_ROUTE_GRACE_MS: "0" },
         connect,
       });
       return { code, body: JSON.parse(out[0] as string) };

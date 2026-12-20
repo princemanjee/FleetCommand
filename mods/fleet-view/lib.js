@@ -585,6 +585,7 @@ export function parseEngineResult(r, { json: expectJson = false, command } = {})
 //   approve|reject <id>        --root <path>; the revise note stays (--note)
 //   worktree diff <id>         berth diff <id> --repo <path>
 //   worktree merge <id>        berth merge <id> --repo <path>
+//   git|fs <verb> (tid)        --repo <path> --task <tid> --json
 //   project attach|detach <m>  spacedock attach|detach <m> --spacedock <path>
 //   agent set|rm|join          the roster is fleet-wide: no spacedock option
 //   secret share|unshare       --with <agent>: one call for each agent of the spacedock
@@ -618,9 +619,11 @@ export function toFleetctlCalls(positional, options = {}, resolve = cachedSpaced
     || a === "usage"
     || decision
     || (a === "worktree" && (b === "diff" || b === "merge"))
+    || ((a === "git" || a === "fs") && "p" in opts)
     || (a === "project" && ["set", "rm", "attach", "detach"].includes(b));
   if (!scoped || !("p" in opts || "as" in opts)) return [{ positional: pos, options: opts }];
-  const { p, as, to, note } = opts;
+  const { p, as, to, note, tid } = opts;
+  delete opts.tid;
   // `task block` takes the reason (fleetctl stores it); no other verb here has one.
   const keepReason = a === "task" && b === "block";
   for (const k of ["p", "as", "reason", "note", "to", "task"]) if (!(k === "reason" && keepReason)) delete opts[k];
@@ -643,6 +646,8 @@ export function toFleetctlCalls(positional, options = {}, resolve = cachedSpaced
   if (a === "task") return [call(pos, { root: sd.path }, sd)];
   if (decision) return [call(pos, { root: sd.path, ...(note ? { note: String(note) } : {}) }, sd)];
   if (a === "worktree") return [call(["berth", b, ...pos.slice(2)], { repo: sd.path }, sd)];
+  // `git diff|files|show` and `fs tree|read|stat` (the Changes tab's tiered loading, file tree and file view) name the Task with `tid`.
+  if (a === "git" || a === "fs") return [call(pos, { repo: sd.path, task: String(tid), json: true }, sd)];
   // The spacedock is named by its folder: two fleets may hold one of the same name.
   if (a === "project" && (b === "attach" || b === "detach")) return [call(["spacedock", b, ...pos.slice(2)], { spacedock: sd.path }, sd)];
   if (a === "usage") return [call(pos, { repo: sd.path }, sd)];
@@ -695,6 +700,8 @@ const READ_ONLY = [
   ["fighter", "reservations"], ["pr", "list"], ["board"], ["topology"], ["secret", "list"],
   ["sector", "here"], ["usage"], ["stats"], ["spend", "panel"], ["spend"], ["waste"], ["limits"], ["watch", "supervisor"],
   ["mr", "show"], ["worktree", "diff"], ["berth", "diff"], ["bearings"], ["status"],
+  ["git", "status"], ["git", "files"], ["git", "diff"], ["git", "show"], ["git", "log"],
+  ["fs", "tree"], ["fs", "read"], ["fs", "stat"],
   ["mailbox", "marks"], // the Mailbox's marks on the plan home (task P10.SS1.SH1.T91)
   ["inbox", "list"], // an agent's steering inbox in its chat box (task P10.SS1.SH1.T136)
 ];
@@ -1149,23 +1156,49 @@ export function chatChunks(text, max = CHAT_LINE_MAX) {
   if (rest) out.push(rest);
   return out;
 }
-// Writes one First Mate conversation line in the spacedock `slug`: { ok, ids (short ids, as `say` prints them), err }.
-export async function recordChatLine(slug, from, to, text) {
+// Writes one First Mate conversation line in the spacedock `slug`: { ok, ids (short ids, as `say` prints them),
+// thread, already, err }. `o.thread`: the thread it goes in (an answer goes in the thread of the line it answers).
+// `o.once` (task P10.SS1.SH1.T164): the First Mate's Stop hook writes its answer itself, so the window's copy read
+// from the terminal is written only when the thread holds no answer from `from` yet (`say --once`); `already` then
+// says so, and `ids` are the answer's lines already there, so the window's copy goes once the ledger read has them.
+export async function recordChatLine(slug, from, to, text, o = {}) {
   const parts = chatChunks(text);
-  if (!slug || !parts.length) return { ok: false, ids: [], err: "nothing to record" };
+  if (!slug || !parts.length) return { ok: false, ids: [], thread: null, already: false, err: "nothing to record" };
   const sd = cachedSpacedock(slug);
   const fleet = sd?.fleet ?? parseSpacedockSlug(slug).fleet;
   const prefix = isLocalFleet(fleet) ? [] : ["--fleet", String(fleet)];
   const ids = [];
-  let thread;
-  for (const part of parts) {
-    const r = await runFleetctlNow([...prefix, "say", String(to), part], { from, thread, delivered: "terminal", root: sd?.path || undefined }, URGENT_TIMEOUT, undefined, true);
-    if (!r?.ok) return { ok: false, ids, err: r?.err || "fleetctl say failed" };
+  let thread = o.thread || undefined;
+  for (const [i, part] of parts.entries()) {
+    const once = Boolean(o.once && thread && i === 0) || undefined;
+    const r = await runFleetctlNow([...prefix, "say", String(to), part], { from, thread, delivered: "terminal", once, root: sd?.path || undefined }, URGENT_TIMEOUT, undefined, true);
+    if (!r?.ok) return { ok: false, ids, thread: thread ?? null, already: false, err: r?.err || "fleetctl say failed" };
+    const had = /already said ([0-9a-f,]+) in thread ([0-9a-f]+)/.exec(String(r.out ?? ""));
+    if (had) { forgetReads(); storeChanged(); return { ok: true, ids: had[1].split(",").filter(Boolean), thread: had[2], already: true, err: null }; }
     const m = /said ([0-9a-f]+) in thread ([0-9a-f]+)/.exec(String(r.out ?? ""));
     if (m) { ids.push(m[1]); thread ??= m[2]; }
   }
   forgetReads(); storeChanged();
-  return { ok: true, ids, err: null };
+  return { ok: true, ids, thread: thread ?? null, already: false, err: null };
+}
+// Where the First Mate's Stop hook writes its answer to a chat line (task P10.SS1.SH1.T164): the screen line the
+// chat puts in front of the owner's words ends with "· chat kept in <folder>", the spacedock folder whose ledger
+// holds the conversation, when that folder is on the First Mate's own machine. `fmMachine`: the First Mate's machine
+// as this window names it (null: this machine). Another machine's folder is left out (the window's copy read from
+// the terminal is written then, as before).
+export function chatKeptTag(slug, fmMachine) {
+  if (!slug) return "";
+  const sd = cachedSpacedock(slug);
+  const path = sd?.path;
+  if (!path) return "";
+  const fleet = sd?.fleet ?? parseSpacedockSlug(slug).fleet;
+  const same = isLocalFleet(fleet) ? !fmMachine : String(fleet) === String(fmMachine ?? "");
+  return same ? ` · chat kept in ${String(path)}` : "";
+}
+export function withChatKept(context, tag) {
+  if (!tag) return context;
+  const c = String(context ?? "");
+  return c.endsWith("]") ? `${c.slice(0, -1)}${tag}]` : `${c}${tag}`;
 }
 // The window's own lines that the ledger does not hold yet: a recorded line goes once the ledger read has its ids.
 export function unrecordedLocal(local, events) {
@@ -2528,6 +2561,8 @@ export async function loadProject(slug) {
     machines: arr(sd.machines),
     agents: agentList,
     planItems,
+    // Where each skill the plan names comes from on the spacedock's machine (task P20.SS4.SH1.T2).
+    skillSources: arr(S?.skillSources),
     sprints,
     spaceStations,
     ships,
@@ -2611,18 +2646,61 @@ export async function loadEvents(slug, { brief = false } = {}) {
   if (isHerdrSlug(slug)) return [...arr(LOCAL_CHAT[slug])];
   const sd = cachedSpacedock(slug);
   if (!sd || !sd.path) return [];
+  // A read that failed is not an empty chat (task P10.SS1.SH1.T164: the owner, 19 Dec 12:09 on the PC, "why i smy
+  // chat window empty again?"). The PC's 2.9 MB ledger on W: is read through fleetctl, a call that waits its turn
+  // behind the screens' reads of every machine and can time out, after the window starts most of all; it then gave
+  // [] and the reload drew an empty chat over the lines it had. Now the last read that worked stands until a read
+  // works again.
+  const kept = (all) => { LAST_EVENTS.set(slug, all); return brief ? all : all.filter((e) => !e.brief); };
+  const failed = () => { const all = LAST_EVENTS.get(slug) ?? []; return brief ? all : all.filter((e) => !e.brief); };
   if (isLocalFleet(sd.fleet)) {
     const whole = await readLedgerWhole(`${slash(sd.path)}/.fleet/ledger/events.jsonl`);
-    if (whole !== null) return mapLedgerEvents(jsonl(whole));
+    if (whole !== null) return kept(mapLedgerEvents(jsonl(whole)));
     // Not read whole (task P10.SS1.SH1.T132): fleetctl reads it, every message whole, as for another machine's copy.
-    const r = await fleetctlFor(sd.fleet, ["screen", "events", "--limit", String(LEDGER_TAIL), "--older-days", String(LEDGER_OLDER_DAYS)], { json: true, root: sd.path }, 60000).catch(() => null);
-    const all = r?.ok && Array.isArray(r.json) ? mapLedgerEvents(r.json) : [];
-    return brief ? all : all.filter((e) => !e.brief);
+    // The first read of a spacedock since the window started (nothing to show yet) starts at once, never queued
+    // behind the screens' reads (T164); later ones wait their turn, the last read standing meanwhile.
+    const positional = ["screen", "events", "--limit", String(LEDGER_TAIL), "--older-days", String(LEDGER_OLDER_DAYS)];
+    const r = LAST_EVENTS.has(slug)
+      ? await fleetctlFor(sd.fleet, positional, { json: true, root: sd.path }, 60000).catch(() => null)
+      : await runFleetctlNow(positional, { json: true, root: sd.path }, 60000, undefined, true).catch(() => null);
+    return r?.ok && Array.isArray(r.json) ? kept(mapLedgerEvents(r.json)) : failed();
   }
   // A spacedock of another fleet: its snapshot carries the last ledger records (plan task 157).
   const S = await spacedockData(sd);
-  const all = Array.isArray(S?.events) ? mapLedgerEvents(S.events) : [];
-  return brief ? all : all.filter((e) => !e.brief);
+  return Array.isArray(S?.events) ? kept(mapLedgerEvents(S.events)) : failed();
+}
+// The last ledger read that worked, per spacedock (task P10.SS1.SH1.T164).
+const LAST_EVENTS = (globalThis.__fvLastEvents ??= new Map());
+// The chat's records of a spacedock on this machine, read from its chat-only file (task P10.SS1.SH1.T176: the owner,
+// 19 Dec 15:54, "chat window is empty AGAIN.. when are we going to have apermenant fix for this??"). fleetctl writes
+// every message, approval and Ship report to `.fleet/ledger/chat.jsonl` as it writes the ledger, and keeps that file
+// under 512 KiB (src/chat-log.ts), so the window reads it itself in one go: no fleetctl call, however big the ledger
+// and however busy the machine. No such file yet (a fleetctl older than this, or nothing written since): the ledger,
+// as loadEvents reads it. Another machine's copy: loadEvents (its snapshot).
+export const CHAT_FILE = "chat.jsonl";
+/** The records of the chat file of the copy at `path` on this machine, or null when there is none (or no read). */
+export async function readChatFile(path) {
+  if (!path) return null;
+  const text = await readHere(`${slash(path)}/.fleet/ledger/${CHAT_FILE}`).catch(() => null);
+  return typeof text === "string" ? mapLedgerEvents(jsonl(text)) : null;
+}
+/**
+ * The folder of this machine's spacedock `slug`, read from the fleet home's `spacedocks.json` (src/fleet-home.ts) with
+ * no fleetctl call: a window just started knows no spacedock yet (task P10.SS1.SH1.T176). null for another machine's
+ * slug, or when it is not listed there.
+ */
+export async function localSpacedockPath(slug) {
+  const { fleet, name } = parseSpacedockSlug(slug);
+  if (!name || !isLocalFleet(fleet)) return null;
+  const list = parse(await readHere(`${fleetHome()}/spacedocks.json`).catch(() => null), []);
+  const hit = arr(list).find((e) => e && e.name === name && typeof e.path === "string");
+  return hit ? slash(hit.path) : null;
+}
+export async function loadChatEvents(slug) {
+  if (!slug || demo() || isHerdrSlug(slug)) return loadEvents(slug);
+  const sd = cachedSpacedock(slug);
+  if (!sd?.path || !isLocalFleet(sd.fleet)) return loadEvents(slug);
+  return (await readChatFile(sd.path)) ?? loadEvents(slug);
 }
 // Firstmate projects and Herdr spaces have no team log; a message to one of their agents is typed into
 // its terminal. What was sent from here (and why a send failed) is kept for this session so the chat shows it.

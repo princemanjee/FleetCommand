@@ -11,8 +11,27 @@ import { spawnSync } from "node:child_process";
 import { statSync } from "node:fs";
 import { join } from "node:path";
 import { BERTH_BRANCH_PREFIX, listBerths } from "./berth.ts";
+import { readFleetSettings } from "./fleet-home.ts";
 import { sendInbox } from "./inbox.ts";
-import { publicPushProblem } from "./repo-visibility.ts";
+import {
+  publicPushProblem,
+  repoVisibility,
+  type Visibility,
+} from "./repo-visibility.ts";
+
+/** Ledger kinds: a push of a Task branch, and a commit the watcher made for an idle Commander (P22.SS3.SH1.T1). */
+export const PUSH_EVENT = "berth.push";
+export const AUTOCOMMIT_EVENT = "berth.autocommit";
+/** The default idle time before the watcher commits a Commander's leftover work (fleet setting `autocommit_after_minutes`). */
+export const DEFAULT_AUTOCOMMIT_MINUTES = 30;
+
+/** The idle time before an autocommit, in ms, from the fleet settings; `null` when the setting turns it off (0). */
+export function autocommitAfterMs(fleetHome: string): number | null {
+  const m =
+    readFleetSettings(fleetHome)?.autocommit_after_minutes ??
+    DEFAULT_AUTOCOMMIT_MINUTES;
+  return m <= 0 ? null : m * 60_000;
+}
 
 /** How long one push may take before it is given up as a warning. */
 export const PUSH_TIMEOUT_MS = 60_000;
@@ -186,11 +205,71 @@ export interface BerthPushPassOptions {
   warnMs?: number;
   timeoutMs?: number;
   log?: (line: string) => void;
+  /**
+   * Idle time before the watcher commits a berth's leftover work; null or unset leaves today's nudge as the only
+   * response. Needs `idleMs`: with no way to tell whether the agent is working, nothing is committed.
+   */
+  autocommitAfterMs?: number | null;
+  /**
+   * How long a Task's Commander has been idle, in ms: 0 when it is working, null when it has no live terminal
+   * (the time the berth has been dirty counts instead), undefined when that cannot be known.
+   */
+  idleMs?: (task: string) => Promise<number | null | undefined>;
+  /** Writes one ledger record (berth.push, berth.autocommit); a failure is logged, never thrown. */
+  record?: (kind: string, data: Record<string, unknown>) => Promise<void>;
+  /** The repository's visibility; default `repoVisibility`. */
+  visibility?: (root: string) => Visibility;
 }
 
 export interface BerthPushPassResult {
   pushed: string[];
   warned: string[];
+  committed: string[];
+}
+
+/**
+ * Commit everything a berth holds as "WIP: <task> autocommit", through its own commit hook (never `--no-verify`).
+ * Refused on any branch but the Task's own, on main, and in a public repository. A failed commit leaves the index as
+ * it was and returns why.
+ */
+export function autocommitBerth(
+  berthPath: string,
+  task: string,
+  visibility: (root: string) => Visibility = repoVisibility,
+): { sha: string; files: string[]; branch: string } | { error: string } {
+  const branch = currentBranch(berthPath);
+  if (branch === undefined) return { error: "HEAD is detached" };
+  if (branch === "main" || branch === "master")
+    return { error: `on ${branch}, never committed` };
+  if (branch !== `${BERTH_BRANCH_PREFIX}${task}`)
+    return { error: `on ${branch}, not its Task branch` };
+  if (visibility(berthPath) === "public")
+    return { error: "the repository is public" };
+  const add = git(berthPath, ["add", "-A"]);
+  if (add.code !== 0) return { error: `git add: ${add.err}` };
+  const staged = git(berthPath, ["diff", "--cached", "--name-only", "-z"]);
+  const files = staged.out.split("\0").filter((f) => f !== "");
+  if (files.length === 0) {
+    git(berthPath, ["reset", "-q"]);
+    return { error: "nothing to commit" };
+  }
+  const c = git(
+    berthPath,
+    ["commit", "-q", "-m", `WIP: ${task} autocommit`],
+    PUSH_TIMEOUT_MS,
+  );
+  if (c.code !== 0) {
+    git(berthPath, ["reset", "-q"]);
+    const why = `${c.err}\n${c.out}`.split(/\r?\n/).filter((l) => l.trim());
+    return { error: why.slice(-2).join("; ") || `git commit exited ${c.code}` };
+  }
+  return { sha: git(berthPath, ["rev-parse", "HEAD"]).out, files, branch };
+}
+
+/** The tip of a local branch, or "" when git cannot say. */
+export function branchSha(cwd: string, branch: string): string {
+  return git(cwd, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])
+    .out;
 }
 
 /** The line a Commander is sent when its berth has held uncommitted work too long. */
@@ -210,13 +289,31 @@ export async function berthPushPass(
 ): Promise<BerthPushPassResult> {
   const now = o.now ?? Date.now();
   const warnMs = o.warnMs ?? UNCOMMITTED_WARN_MS;
-  const result: BerthPushPassResult = { pushed: [], warned: [] };
+  const result: BerthPushPassResult = { pushed: [], warned: [], committed: [] };
+  const record = async (kind: string, data: Record<string, unknown>) => {
+    try {
+      await o.record?.(kind, data);
+    } catch (e) {
+      o.log?.(`${kind}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+  const recordPushes = async (branches: string[], by: string) => {
+    for (const branch of branches)
+      await record(PUSH_EVENT, {
+        task: branch.slice(BERTH_BRANCH_PREFIX.length),
+        branch,
+        sha: branchSha(root, branch),
+        by,
+      });
+  };
   try {
     const moved = movedBerthBranches(root);
     if (moved.length > 0) {
       const r = pushBranches(root, moved, o.timeoutMs);
-      if ("pushed" in r) result.pushed = r.pushed;
-      else if ("error" in r)
+      if ("pushed" in r) {
+        result.pushed = r.pushed;
+        await recordPushes(r.pushed, "watcher");
+      } else if ("error" in r)
         o.log?.(`push ${moved.join(", ")} to origin: ${r.error}`);
     }
   } catch (e) {
@@ -241,7 +338,43 @@ export async function berthPushPass(
     const entry = tracker.get(b.path) ?? { seen: now };
     tracker.set(b.path, entry);
     const since = dirtySince(b.path, paths, entry.seen);
-    if (now - since < warnMs) continue;
+    const afterMs = o.autocommitAfterMs;
+    let commitFailed = false;
+    if (afterMs != null && o.idleMs !== undefined) {
+      let idle: number | null | undefined;
+      try {
+        idle = await o.idleMs(b.task);
+      } catch {
+        idle = undefined;
+      }
+      if (idle !== undefined) {
+        // A working agent, or one idle for less than the setting, is left alone: no commit and no nudge.
+        const quiet = idle === null ? now - since : idle;
+        if (quiet < afterMs) continue;
+        // A refused or failed commit is tried again only once the nudge interval has passed.
+        if (entry.warned !== undefined && now - entry.warned < warnMs) continue;
+        const c = autocommitBerth(b.path, b.task, o.visibility);
+        if ("sha" in c) {
+          result.committed.push(b.task);
+          tracker.delete(b.path);
+          await record(AUTOCOMMIT_EVENT, {
+            task: b.task,
+            files: c.files,
+            sha: c.sha,
+          });
+          const p = pushBranches(root, [c.branch], o.timeoutMs);
+          if ("pushed" in p) {
+            result.pushed.push(c.branch);
+            await recordPushes([c.branch], "autocommit");
+          } else if ("error" in p)
+            o.log?.(`push ${c.branch} to origin: ${p.error}`);
+          continue;
+        }
+        commitFailed = true;
+        o.log?.(`autocommit ${b.task}: ${c.error}`);
+      }
+    }
+    if (!commitFailed && now - since < warnMs) continue;
     if (entry.warned !== undefined && now - entry.warned < warnMs) continue;
     try {
       await sendInbox(

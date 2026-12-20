@@ -40,7 +40,7 @@ export function withAttachments(text, files) {
 }
 
 // A message's words and its files. A path runs to the next " [attached] " or the end, so it may hold spaces
-// (C:\Users\Prince Manjee\...). Kept per text (bounded), so a draw of 400 lines parses none it has seen.
+// (C:\Users\someone\...). Kept per text (bounded), so a draw of 400 lines parses none it has seen.
 const START_RX = /(^| )\[attached\] /;
 const FILE_RX = /\[attached\] (.+?) \((\d+(?:\.\d+)? (?:B|KB|MB|GB))\): (.+?)(?= \[attached\] |$)/g;
 const PARSED = new Map();
