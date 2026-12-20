@@ -21,7 +21,8 @@
   <div class="elbow"><a href="/FleetCommand/">FleetCommand</a></div>
   <div class="bar">
     <span class="bar-title">Glossary</span>
-    <a class="pill" href="/FleetCommand/docs/">Docs library</a>
+    <a class="pill" href="/FleetCommand/">Home</a>
+    <a class="pill" href="/FleetCommand/docs/">Docs</a>
     <a class="pill" href="/FleetCommand/docs/manuals/site/index.html">Search manuals</a>
     <a class="pill lilac" href="https://github.com/princemanjee/FleetCommand">GitHub</a>
     <button class="pill blue menu" type="button" aria-expanded="false" aria-controls="sidebar">Menu</button>
@@ -34,7 +35,7 @@
   <ul>
   
     
-    <li><a href="/FleetCommand/">Home</a></li>
+    <li><a href="/FleetCommand/">Back to the home page</a></li>
   
     
     <li><a href="/FleetCommand/about.html">About FleetCommand</a></li>
@@ -206,6 +207,26 @@
       <td>machine</td>
       <td>Sector</td>
       <td>A machine (a computer, a virtual machine or a container) that runs a fleet instance and herdr-core, named by its herdr-core machine name (ADR 0003).</td>
+    </tr>
+    <tr>
+      <td>service</td>
+      <td>Service</td>
+      <td>A long-running program the fleet relies on (OmniRoute, the live store, a Docker service, the plan home, the watcher). Each has a probe, a keeper and a host; the list is <code class="language-plaintext highlighter-rouge">&lt;fleet home&gt;/services.json</code> (<code class="language-plaintext highlighter-rouge">fleetctl services list</code>).</td>
+    </tr>
+    <tr>
+      <td>host</td>
+      <td>Host</td>
+      <td>The Sector a service runs on, or <code class="language-plaintext highlighter-rouge">every</code> for a per-machine service such as the watcher. A machine checks only the services it hosts; the plan home service’s host is the <code class="language-plaintext highlighter-rouge">plan_home_sector</code> setting.</td>
+    </tr>
+    <tr>
+      <td>movable</td>
+      <td>Movable</td>
+      <td>A service whose host may be changed: it is not locked and its <code class="language-plaintext highlighter-rouge">may_run_on</code> names more than one Sector.</td>
+    </tr>
+    <tr>
+      <td>locked</td>
+      <td>Locked</td>
+      <td>A service a rule ties to its <code class="language-plaintext highlighter-rouge">may_run_on</code> Sectors (Docker and oMLX on the Mac, rule pack section 7; the live store, ADR 0012); the lock names the rule, and a file whose locked service names a host outside <code class="language-plaintext highlighter-rouge">may_run_on</code> is refused.</td>
     </tr>
     <tr>
       <td>paired Sectors</td>
