@@ -42,6 +42,9 @@ function setup(): { repo: string; berth: string; task: string } {
   git(repo, "init", "-q", "-b", "main");
   git(repo, "config", "user.email", "t@example.invalid");
   git(repo, "config", "user.name", "t");
+  // Git for Windows defaults to autocrlf=true, which checks a.txt out into the berth with CRLF line ends;
+  // the tests compare its bytes, so line ends stay as written on every platform.
+  git(repo, "config", "core.autocrlf", "false");
   writeFileSync(join(repo, "a.txt"), "one\ntwo\nthree\n");
   git(repo, "add", "a.txt");
   git(repo, "commit", "-q", "-m", "init");
