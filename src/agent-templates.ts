@@ -15,7 +15,7 @@ import { dirname } from "node:path";
 import { applyKits, type LoadedKit, loadKits } from "./agent-kits.ts";
 import { EMBEDDED_AGENT_TEMPLATES } from "./agent-templates-embedded.ts";
 import { flagString, parseArgs } from "./args.ts";
-import { fleetCommandRepo, repoName } from "./fleet-home.ts";
+import { fleetCommandRepo, getFleetHome, repoName } from "./fleet-home.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { emptyPlan } from "./plan-command.ts";
 import { addItem } from "./plan-store.ts";
@@ -719,13 +719,17 @@ export async function runTemplateCommand(
       o.out(line);
     return 0;
   }
+  const picked = slug === undefined ? all : all.filter((t) => t.slug === slug);
+  if (verb === "show" && slug !== undefined && picked.length === 0) {
+    o.err(
+      `fleetctl agent template: no template named ${slug} (known: ${all.map((t) => t.slug).join(", ") || "none"})`,
+    );
+    return 1;
+  }
   if (verb === "show" && json) {
     o.out(
       JSON.stringify(
-        templateJson(
-          all.find((t) => t.slug === slug) as LoadedTemplate,
-          machines,
-        ),
+        templateJson(picked[0] as LoadedTemplate, machines),
         null,
         2,
       ),
@@ -955,10 +959,19 @@ export async function saveTemplate(a: {
     return { ok: true, scope, path: file };
   }
   const fleetHome = o.home ?? homedir();
-  const fleetRepo = fleetCommandRepo(fleetHome, {
-    env: o.env,
-    fleetHome: o.fleetHome,
-  });
+  // The fleet home is where FLEET_HOME or the repo layout says, not the user's home folder: with FLEET_HOME
+  // set, the home folder never names a FleetCommand repo and the Task could not be opened.
+  const fleetRepo =
+    fleetCommandRepo(fleetHome, { env: o.env, fleetHome: o.fleetHome }) ??
+    fleetCommandRepo(
+      getFleetHome({
+        env: o.env,
+        fleetHome: o.fleetHome,
+        home: o.home,
+        platform: o.platform,
+      }),
+      { env: o.env, fleetHome: o.fleetHome, home: o.home },
+    );
   if (fleetRepo === null)
     return {
       ok: false,
