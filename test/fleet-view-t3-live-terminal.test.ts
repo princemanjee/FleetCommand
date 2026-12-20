@@ -450,4 +450,66 @@ describe("live terminals find the bridge two ways (P22.SS2.SH1.T3)", () => {
     expect(tb.pathText("read")).toBe("no bridge: hc read every second");
     expect(tb.pathText(null)).toBe("connecting…");
   });
+
+  it("the Task panel's live shell (P22.SS2.SH1.T2) finds its full bridge the same two ways and says which", async () => {
+    const bc = await import(
+      pathToFileURL(joinPath(p, dir, "bridgeclient.js")).href
+    );
+    const sh = await import(
+      pathToFileURL(joinPath(p, dir, "termshell.js")).href
+    );
+    const asked: Array<[string, boolean]> = [];
+    const connect = async () =>
+      fakeSocket([encodeFrame(FRAME.OUTPUT, "$ ")]).ws;
+    const hcFind = async (addr: string, lookOnly: boolean) => {
+      asked.push([addr, lookOnly]);
+      return { port: 5002, token: "h", path: "hc" };
+    };
+    const api = async (addr: string, lookOnly: boolean) => {
+      asked.push([addr, lookOnly]);
+      return { port: 5001, token: "a", path: "api" };
+    };
+
+    const viaApi = new bc.BridgeView(
+      bc.ensureBridge("t9", {
+        lookOnly: false,
+        deps: { connect, api, hcFind },
+      }),
+      { lookOnly: false },
+    );
+    void viaApi.run();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(asked).toEqual([["t9", false]]); // the full bridge, not the look-only one
+    expect(viaApi.path).toBe("api");
+    expect(viaApi.text).toBe("$ ");
+    expect(sh.shellStatus(viaApi)).toBe(
+      "Live. Closing this window leaves the shell running.",
+    );
+    viaApi.close();
+
+    const viaHc = new bc.BridgeView(
+      bc.ensureBridge("t9", {
+        lookOnly: false,
+        deps: {
+          connect,
+          api: async () => {
+            throw new Error("the herdr API path is turned off");
+          },
+          hcFind,
+        },
+      }),
+      { lookOnly: false },
+    );
+    void viaHc.run();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(viaHc.path).toBe("hc");
+    expect(viaHc.send("ls\r")).toBe(true);
+    expect(sh.shellStatus(viaHc)).toBe(
+      "Live. herdr API failed (the herdr API path is turned off); connected through hc instead. Closing this window leaves the shell running.",
+    );
+    viaHc.close();
+    expect(sh.shellStatus({ exit: { code: 0 } })).toBe(
+      "The shell ended (code 0)",
+    );
+  });
 });

@@ -211,4 +211,51 @@ describe("look-only peek of another machine's terminal (P1.SS2.SH1.T17)", () => 
     expect(own[0]).toEqual(["agent.focus", { terminal: "t19" }]);
     expect(opened).toEqual(["prince-desktop/t7r"]);
   });
+
+  // P22.SS2.SH1.T2's shell view (kept through the P22.SS2.SH1.T3 merge).
+  const frame = (kind: number, data: string) => {
+    const body = new TextEncoder().encode(data);
+    const out = new Uint8Array(5 + body.length);
+    out[0] = kind;
+    new DataView(out.buffer).setUint32(1, body.length);
+    out.set(body, 5);
+    return out;
+  };
+
+  it("types into a shell only when it is not look-only, as INPUT frames", async () => {
+    const bc = await import(
+      pathToFileURL(joinPath(p, dir, "bridgeclient.js")).href
+    );
+    const sh = await import(
+      pathToFileURL(joinPath(p, dir, "termshell.js")).href
+    );
+    mock.resetWebSocket();
+    mock.setWebSocketMessages([frame(1, "$ ")]);
+    const live = new bc.BridgeView(
+      { url: "ws://127.0.0.1:1/", token: "t" },
+      { lookOnly: false },
+    );
+    const watch = new bc.BridgeView(
+      { url: "ws://127.0.0.1:1/", token: "t" },
+      { lookOnly: true },
+    );
+    const done = live.run();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(live.text).toBe("$ ");
+    expect(live.send("ls\r")).toBe(true);
+    expect(watch.send("ls\r")).toBe(false);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(mock.webSocketWrites).toHaveLength(1);
+    const w = mock.webSocketWrites[0] as Uint8Array;
+    expect(w[0]).toBe(5);
+    expect(new TextDecoder().decode(w.slice(5))).toBe("ls\r");
+    expect(sh.keyText({ key: "enter" })).toBe("\r");
+    expect(sh.keyText({ key: "c", modifiers: { control: true } })).toBe(
+      "\u0003",
+    );
+    expect(sh.keyText({ key: "a" })).toBe("a");
+    live.close();
+    void done;
+    mock.resetWebSocket();
+  });
 });

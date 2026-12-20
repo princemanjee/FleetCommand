@@ -475,13 +475,34 @@ const refuseWs: WsConnect = async (url) => {
 };
 let currentWsConnect: WsConnect = refuseWs;
 export const wsUrls: string[] = [];
+export const webSocketUrls = wsUrls; // P22.SS2.SH1.T2's name for the same list
 export function setWebSocketConnect(fn: WsConnect): void {
   currentWsConnect = fn;
+}
+// P22.SS2.SH1.T2: a connect that hands out the queued messages, then waits forever; every message the mod
+// writes is kept in webSocketWrites.
+export const webSocketWrites: Array<string | Uint8Array> = [];
+export function setWebSocketMessages(
+  messages: Array<string | Uint8Array>,
+): void {
+  const queue = [...messages];
+  currentWsConnect = async () => ({
+    read: () =>
+      queue.length > 0
+        ? Promise.resolve(queue.shift() as string | Uint8Array)
+        : new Promise(() => {}),
+    write: async (data: string | Uint8Array) => {
+      webSocketWrites.push(data);
+    },
+    close: async () => {},
+  });
 }
 export function resetWebSocketConnect(): void {
   currentWsConnect = refuseWs;
   wsUrls.length = 0;
+  webSocketWrites.length = 0;
 }
+export const resetWebSocket = resetWebSocketConnect;
 mock.module("websocket", () => ({
   WebSocket: {
     connect: (url: string) => {
