@@ -43,11 +43,19 @@ import {
   type Unblocked,
 } from "./director-unblock.ts";
 import { appendEvent } from "./ledger.ts";
-import { enqueueWake, wakeQueuePaths } from "./wake-queue.ts";
+import {
+  countFetchTimeouts,
+  measuredSlots,
+  readCapacity,
+  readCloudOnly,
+  shouldMoveToCloud,
+  writeCloudOnly,
+} from "./local-capacity.ts";
 import { ROUTE_LABEL } from "./local-route.ts";
 import { joinPath, type Platform } from "./paths.ts";
-import { type PlanItem, readPlan } from "./plan-store.ts";
+import { type PlanItem, readPlan, setItem } from "./plan-store.ts";
 import { findProgram } from "./program-path.ts";
+import { enqueueWake, wakeQueuePaths } from "./wake-queue.ts";
 import { selfCommand } from "./self-command.ts";
 import {
   SUPERVISOR_SKIPPED_KIND,
@@ -77,6 +85,8 @@ export interface MachineState {
   running: Record<SlotKind, number>;
   /** Free memory there in GB, when known. */
   freeGb?: number;
+  /** Local workers its servers were measured able to answer in time (task P10.SS1.SH1.T178); absent: not measured. */
+  localCap?: number;
 }
 
 /** A ready Task. */
@@ -91,6 +101,8 @@ export interface ReadyTask {
   namesClass?: string;
   /** The machine the Task names, when it names one: it runs there only. */
   machine?: string;
+  /** A worker's model timed out twice: the Task runs on a cloud route only (task P10.SS1.SH1.T178). */
+  avoidLocal?: boolean;
 }
 
 /** What a real login check found for a class on a machine. Absent: not checked (no check exists). */
@@ -156,14 +168,18 @@ export function byPriority(tasks: readonly ReadyTask[]): ReadyTask[] {
 
 function routesFor(def: DirectorDef, task: ReadyTask): Route[] {
   if (task.namesClass !== undefined) {
-    if (def.fallback !== undefined && task.namesClass === def.fallback.class)
+    if (
+      def.fallback !== undefined &&
+      task.namesClass === def.fallback.class &&
+      task.avoidLocal !== true
+    )
       return [
         { class: def.fallback.class, slot: "local", model: def.fallback.model },
       ];
     return [{ class: task.namesClass, slot: "cloud" }];
   }
   const out: Route[] = def.classes.map((c) => ({ class: c, slot: "cloud" }));
-  if (def.fallback !== undefined)
+  if (def.fallback !== undefined && task.avoidLocal !== true)
     out.push({
       class: def.fallback.class,
       slot: "local",
@@ -182,6 +198,12 @@ function room(
   const max = slot === "cloud" ? d.max_cloud : d.max_local;
   const min = slot === "cloud" ? d.min_cloud : d.min_local;
   const n = m.running[slot];
+  // Measured: no more local workers than the servers can answer inside the request timeout.
+  if (slot === "local" && m.localCap !== undefined && n >= m.localCap)
+    return {
+      ok: false,
+      why: `${d.name} local full (${n} of ${m.localCap} its servers were measured able to answer in time)`,
+    };
   if (round === 1) {
     const limit = max ?? min;
     if (n < limit)
@@ -816,6 +838,12 @@ export interface DirectorDeps {
   freeGbOn?: (core: string) => Promise<number | undefined>;
   /** Wait for login checks before planning (tests and `fleetctl director pass`); the watcher does not. */
   awaitLogins?: boolean;
+  /** A worker's screen text (task P10.SS1.SH1.T178); unset, no worker is checked for time-outs. */
+  readScreen?: (address: string) => Promise<string>;
+  /** Close a worker and its terminal; unset, a timed-out worker is only noted, not moved. */
+  closeWorker?: (address: string) => Promise<void>;
+  /** Put a Task back to `todo` with nobody on it, so it can start again on a cloud route. */
+  releaseTask?: (root: string, id: string) => Promise<void>;
   /** Tells the First Mate about a Task blocked with no recorded reason; default: a wake in the fleet home's queue. */
   raise?: (spacedock: string, task: string, line: string) => void;
   log?: (line: string) => void;
@@ -967,6 +995,64 @@ async function refreshLogins(
 }
 
 /**
+ * A local worker whose model timed out twice is moved to a cloud route (task P10.SS1.SH1.T178):
+ * its terminal is closed, its Task goes back to `todo`, the Task is remembered as cloud-only and a
+ * note says why. Needs `readScreen` and `closeWorker`; without them nothing is checked.
+ */
+async function moveTimedOutWorkers(
+  terminals: readonly Terminal[],
+  docks: readonly { name: string; root: string }[],
+  cloudOnly: Set<string>,
+  fleetHome: string,
+  deps: DirectorDeps,
+): Promise<void> {
+  if (deps.readScreen === undefined || deps.closeWorker === undefined) return;
+  let changed = false;
+  for (const t of terminals) {
+    if (t.state === "finished" || t.labels?.[ROUTE_LABEL] !== "local") continue;
+    const id = t.labels?.[LABEL_TASK];
+    const dock = docks.find((d) => d.name === t.labels?.[LABEL_SPACEDOCK]);
+    if (id === undefined || dock === undefined) continue;
+    let count = 0;
+    try {
+      count = countFetchTimeouts(await deps.readScreen(t.address));
+    } catch {
+      continue;
+    }
+    if (!shouldMoveToCloud(count)) continue;
+    const key = `${dock.name}#${id}`;
+    try {
+      await deps.closeWorker(t.address);
+      await (deps.releaseTask ?? releaseTaskDefault)(dock.root, id);
+    } catch (e) {
+      deps.log?.(
+        `director: moving ${id} off the local route failed: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      continue;
+    }
+    cloudOnly.add(key);
+    changed = true;
+    await note(
+      dock.root,
+      SUPERVISOR_SKIPPED_KIND,
+      {
+        task: id,
+        why: `its local model timed out ${count} times (fetch time-out), so it was moved to a cloud route`,
+      },
+      fleetHome,
+    );
+    deps.log?.(
+      `director: ${id} moved to a cloud route after ${count} local time-outs`,
+    );
+  }
+  if (changed) writeCloudOnly(fleetHome, cloudOnly);
+}
+
+async function releaseTaskDefault(root: string, id: string): Promise<void> {
+  await setItem(root, id, { status: "todo", assignee: "" });
+}
+
+/**
  * One Director pass: read what runs, refresh logins when due, plan, start and note each start.
  * A Task whose start failed is noted skipped and left alone for START_RETRY_MS.
  */
@@ -1003,6 +1089,21 @@ export async function runDirectorPass(
     if (gb !== undefined) free.set(d.name, gb);
   }
   const machines = machineStates(def, listed.machines, perMachine, self, free);
+  // No more local workers than the servers were measured able to answer in time.
+  const capacity = readCapacity(fleetHome);
+  for (const m of machines) {
+    const c = measuredSlots(capacity, m.def.name);
+    if (c !== undefined) m.localCap = c;
+  }
+  const cloudOnly = readCloudOnly(fleetHome);
+  if (!o.dryRun)
+    await moveTimedOutWorkers(
+      listed.terminals,
+      docks,
+      cloudOnly,
+      fleetHome,
+      deps,
+    );
 
   if (!o.dryRun)
     await refreshLogins(def, rt, fleetHome, self, now, machines, deps);
@@ -1103,7 +1204,7 @@ export async function runDirectorPass(
     )) {
       const failed = rt.failedAt.get(taskKey(t));
       if (failed !== undefined && now - failed < START_RETRY_MS) continue;
-      ready.push(t);
+      ready.push(cloudOnly.has(taskKey(t)) ? { ...t, avoidLocal: true } : t);
     }
   }
 
