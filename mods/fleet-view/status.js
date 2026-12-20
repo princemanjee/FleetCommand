@@ -252,6 +252,16 @@ export class Status {
     const live = everyone.filter(({ p: q, a }) => liveAgent(q, a.name)).length;
     out.push({ id: "fleet", side: "l", icon: "users", dot: busy ? OK : t.dim, text: `${live} agent${live === 1 ? "" : "s"} · ${busy} working`, tip: `Every agent running on every machine: ${live} live, ${busy} working · Enter: Agents`,
       go: () => import("./sidebar.js").then((m) => m.openMode("agents")) });
+    // Task P26.SS3.SH1.T1: the live connection, only where this machine joined the live store. A problem is one
+    // plain sentence (livestore.js plainError), never the password.
+    const lv = shared("mp.live");
+    if (lv && lv.phase && lv.phase !== "off" && lv.phase !== "stopped") {
+      const ok = lv.phase === "live";
+      const asOf = lv.asOf ? ` · last change ${fmtTime(new Date(lv.asOf).toISOString())}` : "";
+      const text = ok ? `Live · ${lv.keys} values` : lv.error && lv.phase === "down" ? lv.error : lv.phase === "loading" ? "Live store: reading every value…" : "Live store: connecting…";
+      out.push({ id: "live", side: "l", dot: ok ? OK : lv.phase === "down" ? BAD : WARN, color: ok ? undefined : lv.phase === "down" ? BAD : undefined, text,
+        tip: ok ? `Connected to the live store; ${lv.keys} values held and followed as they change${asOf}.\nSaved to live/last.json at most every 5 s.` : `${lv.error ?? "Connecting to the live store."}${asOf}`, go: () => {} });
+    }
     out.push({ id: "wait", side: "r", dot: waiting ? WARN : null, color: waiting ? WARN : t.dim, text: waiting ? `${waiting} waiting for orders` : "0 waiting for orders", tip: "Ships waiting for your orders (the map's Federation Space) · Enter: jump to one stopped at a prompt (Ctrl+J)",
       go: () => import("./attention.js").then((m) => m.jumpNextWaiting()) });
     const meterItem = (id, label, v, color, tip) => ({ id, side: "r", text: `${label} ${pct(v)}`, bars: [this.local[id], color], tip, go: () => {} });

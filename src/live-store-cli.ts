@@ -417,6 +417,8 @@ export interface LiveStoreStatus {
   state: "up" | "down";
   version: string | null;
   buckets: BucketInfo[];
+  /** FleetView windows connected now (task P26.SS3.SH1.T1). */
+  windows: WindowConn[];
 }
 
 interface JszStream {
@@ -441,19 +443,61 @@ export function bucketsFromJsz(jsz: unknown): BucketInfo[] {
   return out.sort((x, y) => x.bucket.localeCompare(y.bucket));
 }
 
+/** A FleetView window connected to the store (task P26.SS3.SH1.T1): its machine's window user. */
+export interface WindowConn {
+  machine: string;
+  user: string;
+  ip: string | null;
+  since: string | null;
+}
+
+interface ConnzConn {
+  authorized_user?: string;
+  ip?: string;
+  start?: string;
+}
+
+/** The windows in a /connz?auth=true answer: every connection signed in as a `<machine>-window` user. */
+export function windowsFromConnz(connz: unknown): WindowConn[] {
+  const list = (connz as { connections?: ConnzConn[] })?.connections ?? [];
+  const out: WindowConn[] = [];
+  for (const c of list) {
+    const user = c.authorized_user ?? "";
+    if (!user.endsWith("-window")) continue;
+    out.push({
+      machine: user.slice(0, -"-window".length),
+      user,
+      ip: c.ip ?? null,
+      since: c.start ?? null,
+    });
+  }
+  return out.sort(
+    (x, y) =>
+      x.machine.localeCompare(y.machine) ||
+      String(x.since).localeCompare(String(y.since)),
+  );
+}
+
 export async function readLiveStoreStatus(
   getJson: (path: string) => Promise<unknown>,
 ): Promise<LiveStoreStatus> {
   try {
     const varz = (await getJson("/varz")) as { version?: string };
     const jsz = await getJson("/jsz?accounts=true&streams=true");
+    let windows: WindowConn[] = [];
+    try {
+      windows = windowsFromConnz(await getJson("/connz?auth=true&limit=1024"));
+    } catch {
+      /* a store without the connections page still says it is up */
+    }
     return {
       state: "up",
       version: varz.version ?? null,
       buckets: bucketsFromJsz(jsz),
+      windows,
     };
   } catch {
-    return { state: "down", version: null, buckets: [] };
+    return { state: "down", version: null, buckets: [], windows: [] };
   }
 }
 
@@ -502,6 +546,14 @@ export async function runLiveStoreCommand(
         else {
           o.out("buckets:");
           for (const b of s.buckets) o.out(`  ${b.bucket}: ${b.keys} keys`);
+        }
+        if (s.windows.length === 0) o.out("windows: none connected");
+        else {
+          o.out("windows connected:");
+          for (const w of s.windows)
+            o.out(
+              `  ${w.machine} (${w.ip ?? "?"}, since ${w.since ?? "unknown"})`,
+            );
         }
       }
     }
