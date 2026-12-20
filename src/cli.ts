@@ -67,6 +67,7 @@ import {
 import { runPrCommand } from "./forge.ts";
 import { runForkCommand } from "./fork-cli.ts";
 import { runFsJsonCommand } from "./fs-json.ts";
+import { runOwnerEditCommand } from "./owner-edit.ts";
 import { runGateCommand } from "./gate.ts";
 import { isGitJsonVerb, runGitJsonCommand } from "./git-json-cli.ts";
 import { runHcCommand } from "./hc-cli.ts";
@@ -716,6 +717,18 @@ export function main(
     return runApiWithSecret(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "git" && isGitJsonVerb(args[1]))
     return runGitJsonCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "fs" && args[1] === "write")
+    return runOwnerEditCommand("fs-write", args.slice(2), {
+      out,
+      err,
+      home: homedir(),
+    });
+  if (args[0] === "git" && args[1] === "commit")
+    return runOwnerEditCommand("git-commit", args.slice(2), {
+      out,
+      err,
+      home: homedir(),
+    });
   if (args[0] === "fs")
     return runFsJsonCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "git")

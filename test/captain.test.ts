@@ -311,19 +311,23 @@ describe("start, stop and messages against a scripted core", () => {
       captainLabels({ ship: "big", spacedock: r.spacedock }),
     );
     expect(r.labels["fleet.rank"]).toBe("captain");
-    // Placed for the Herdr window the way a Commander is: the spacedock's space, a tab of
-    // its own, and kept by the core.
-    expect(r.labels["herdr.space"]).toBe(r.spacedock);
-    expect(r.labels["herdr.tab"]).toBe(
+    // Headless the way a Commander is (task P10.SS1.SH1.T171): the spacedock's space and a tab
+    // of its own as FleetCommand's labels, no window label, and kept by the core.
+    expect(r.labels["fleet.space"]).toBe(r.spacedock);
+    expect(r.labels["fleet.tab"]).toBe(
       `${r.spacedock}:${captainNameOf("big")}`,
     );
+    expect(r.labels["herdr.space"]).toBeUndefined();
     const run = core.calls.find((c) => c.method === "terminal.run")
       ?.params as Record<string, unknown>;
     expect(run.no_parent).toBe(true);
     expect(run.labels).toMatchObject({
-      "herdr.space": r.spacedock,
-      "herdr.tab": `${r.spacedock}:cpt-big`,
+      "fleet.space": r.spacedock,
+      "fleet.tab": `${r.spacedock}:cpt-big`,
     });
+    expect(
+      captainLabels({ ship: "big", spacedock: "d", show: true }),
+    ).toMatchObject({ "herdr.space": "d", "herdr.tab": "d:cpt-big" });
     expect(
       core.calls.find((c) => c.method === "terminal.keep")?.params,
     ).toEqual({ terminal: r.address, keep: true });
@@ -619,9 +623,10 @@ describe.skipIf(findHc() === undefined)(
         "fleet.ship": "big",
         "fleet.role": "captain",
         "fleet.rank": "captain",
-        "herdr.tab": `${info.spacedock}:cpt-big`,
+        "fleet.tab": `${info.spacedock}:cpt-big`,
       });
-      expect(found[0]?.labels["herdr.space"]).toBe(info.spacedock);
+      expect(found[0]?.labels["fleet.space"]).toBe(info.spacedock);
+      expect(found[0]?.labels["herdr.space"]).toBeUndefined();
       expect(found[0]?.keep).toBe(true);
       expect(readBridgeLog(repo, "big", OPTS)?.captain).toMatchObject({
         terminal: info.address,

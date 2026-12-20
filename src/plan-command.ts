@@ -113,6 +113,8 @@ export interface PlanCommandOptions {
    * HC_TERMINAL_ID. Tests pass a stand-in.
    */
   callerRole?: () => Promise<string | undefined>;
+  /** `task delegate` starts the agent through the dispatch command; tests pass its stand-ins. */
+  dispatch?: (args: string[]) => Promise<{ code: number; err: string[] }>;
   /** `plan home <sector>` sets the home on every other machine this way (task P10.SS1.SH1.T92); tests pass a stand-in. */
   planHomeSpread?: (value: string | undefined) => Promise<string[]>;
   /**
@@ -287,6 +289,7 @@ const VALUE_FLAGS: Record<string, string[]> = {
   accept: [],
   reject: [],
   assign: ["for"],
+  delegate: ["agent", "class", "model"],
   handoff: ["to", "note", "by"],
   rm: [],
   import: [],
@@ -336,6 +339,7 @@ export const PLAN_USAGE = [
   "       fleetctl task accept <id> <your words>   (the owner or the supervisor accepts the work; never from an agent's isolated copy or terminal)",
   "       fleetctl task reject <id> <your words>   (the owner or the supervisor rejects the work; puts the words in the agent's inbox and returns the task to working; never from an agent's isolated copy or terminal)",
   "       fleetctl task assign <id> (--for <agent> | --clear)",
+  "       fleetctl task delegate <id> [--agent <card>] [--class <c>] [--model <m>]   (assign, dispatch and add the system note 'Dispatched to <agent>'; a Task that is already running is refused with its agent named)",
   "       fleetctl task handoff <id> --to <agent> [--note <text>] [--by <agent>]",
   "       fleetctl task add --kind rea --program <program> --feature <feature> [--machine <machine>] [--root <project>] <title...>   (a REA task, screen name Assimilation; with no --root and no --parent it goes into the standing REA project, made on first use)",
   "       fleetctl task add --adhoc --desc <message> [--title <text>]   (a Task for an agent started from FleetView without one: it goes into the standing Ad hoc Ship, made on first use; the title is the message's first line unless given)",
@@ -716,7 +720,14 @@ export async function runPlanCommand(
   const verb =
     args[0] === "ls" ? "list" : args[0] === "remove" ? "rm" : args[0];
   // note, assign, handoff, accept and reject are about a task's owner and comments: `task` only.
-  const TASK_ONLY = ["note", "assign", "handoff", "accept", "reject"];
+  const TASK_ONLY = [
+    "note",
+    "assign",
+    "delegate",
+    "handoff",
+    "accept",
+    "reject",
+  ];
   const allowed =
     group === "plan"
       ? Object.keys(VALUE_FLAGS).filter((v) => !TASK_ONLY.includes(v))
@@ -1325,6 +1336,50 @@ export async function runPlanCommand(
           throw new PlanError("assign needs --for <agent> or --clear");
         await assignItem(root, p.positional[0] as string, agent ?? null, so);
         o.out("ok");
+        return 0;
+      }
+      case "delegate": {
+        expectPositional(p, verb, 1);
+        const id = p.positional[0] as string;
+        const item = findItem(requirePlan(root, so), id);
+        requireTask(item, group);
+        const card = str(p, "agent");
+        const cls = str(p, "class");
+        const model = str(p, "model");
+        // The name the card shows: the template's slug, else the Ship Class.
+        const who = card ?? cls;
+        if (who === undefined)
+          throw new PlanError("delegate needs --agent <card> or --class <c>");
+        if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(who))
+          throw new PlanError(`not an agent name: "${who}"`);
+        const dargs = [id, "--root", root];
+        if (card !== undefined) dargs.push("--agent", card);
+        if (cls !== undefined) dargs.push("--class", cls);
+        if (model !== undefined) dargs.push("--model", model);
+        const run =
+          o.dispatch ??
+          (async (a: string[]) => {
+            const { runDispatchCommand } = await import("./dispatch-cli.ts");
+            const err: string[] = [];
+            const code = await runDispatchCommand(a, {
+              out: () => {},
+              err: (l) => err.push(l),
+              ...(o.home === undefined ? {} : { home: o.home }),
+            });
+            return { code, err };
+          });
+        const { code, err: errs } = await run(dargs);
+        if (code !== 0) {
+          const text = errs.join("; ");
+          if (text.includes("already_dispatched"))
+            throw new PlanError(
+              `${id} is already running${item.assignee !== undefined ? ` with ${item.assignee}` : ""}: ${text.replace(/^fleetctl dispatch: already_dispatched: /, "")}`,
+            );
+          throw new PlanError(text.replace(/^fleetctl dispatch: /, ""));
+        }
+        await assignItem(root, id, who, so);
+        await noteItem(root, id, `Dispatched to ${who}`, "system", so);
+        o.out(`delegated ${id} to ${who}`);
         return 0;
       }
       case "handoff": {

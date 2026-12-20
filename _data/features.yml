@@ -12,36 +12,36 @@
 jobs:
   - id: developers
     title: Developers
-    opening: Someone used to start each agent, answer its questions and push its work by hand; now agents work in their own copies, ask once on the Decisions page, and every report pushes the branch. Review and acceptance still come to you.
+    opening: Someone used to start each agent, answer its questions and push its work by hand. Now agents work in their own copies, ask once on the Decisions page, and every report pushes the branch. Review and acceptance still come to you.
   - id: devops
     title: DevOps and platform
-    opening: Someone used to keep each machine set up, guard the merge and restart stopped agents; now the installers, the merge guard and the watcher do it across Mac, Windows and Linux. Anything irreversible still comes to you.
+    opening: Someone used to keep each machine set up, guard the merge and restart stopped agents. Now the installers, the merge guard and the watcher do it across Mac, Windows and Linux. Anything irreversible still comes to you.
   - id: qa
     title: QA and bug triage
-    opening: Someone used to file each bug, make the fix ticket and chase it; now one command files the bug and makes its fix Task, the supervisor dispatches it, and the Ship's Log records every step. Accepting the fix is still yours.
+    opening: Someone used to file each bug, make the fix ticket and chase it. Now one command files the bug and makes its fix task, the supervisor dispatches it, and the Ship's Log records every step. Accepting the fix is still yours.
   - id: leads
     title: Leads and project managers
-    opening: Someone used to plan the work, dispatch it, nudge stalled agents and collect the open questions; now the supervisor plans, dispatches and nudges, and the Decisions page holds every question with options and a recommendation. Money, risk and direction are still yours.
+    opening: Someone used to plan the work, dispatch it, nudge stalled agents and collect the open questions. Now the supervisor plans, dispatches and nudges, and the Decisions page holds every question with options and a recommendation. Money, risk and direction are still yours.
   - id: finance
     title: Finance and cost owners
-    opening: Someone used to watch the spend and stop a runaway; now spend and tokens are counted by day and project, a budget shield holds a sprint that runs out, and a change check skips passes when nothing changed. Raising a budget is still yours.
+    opening: Someone used to watch the spend and stop a runaway. Now spend and tokens are counted by day and project, a budget shield holds a sprint that runs out, and a change check skips passes when nothing changed. Raising a budget is still yours.
   - id: executives
     title: Executives and stakeholders
-    opening: Someone used to ask for a status round; now one screen shows every project and machine, and decisions are recorded with their answer. Product direction and money are still yours.
+    opening: Someone used to ask for a status round. Now one screen shows every project and machine, and decisions are recorded with their answer. Product direction and money are still yours.
 
 areas:
   - id: coding
     title: Coding
-    opening: Agents build each Task in an isolated copy of your repository, so work in progress never touches your main branch.
+    opening: Agents build each task in an isolated copy of your repository, so work in progress never touches your main branch.
   - id: devops
     title: DevOps
     opening: Your Mac, Windows and Linux machines working together, with guards on merges, disks and dangerous commands.
   - id: bugs
     title: Bug tracking
-    opening: A bug becomes a fix Task the moment it is filed, and its state is read from that Task.
+    opening: A bug becomes a fix task the moment it is filed, and its state is read from that task.
   - id: agents
     title: Agents
-    opening: Run Claude Code, Codex, Antigravity, OpenCode, Perplexity in Chrome or a local model, and steer any of them while it works.
+    opening: Run Claude Code, Codex, Antigravity, OpenCode, Perplexity in Chrome or a local model, and send any of them a message while it works.
   - id: orchestration
     title: Orchestration
     opening: One supervisor plans, dispatches, nudges and reviews, and brings to you only what needs a person.
@@ -49,7 +49,7 @@ areas:
 sizes:
   - id: solo
     title: Solo developer
-    opening: One person and a few agents on one or two machines; install in one line, add a Task, and review what comes back.
+    opening: One person and a few agents on one or two machines. Install in one line, add a task, and review what comes back.
   - id: small
     title: Small team
     opening: Several people sharing a plan, a few machines and a Decisions page, with the merge guard keeping main working.

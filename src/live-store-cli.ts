@@ -103,6 +103,7 @@ function defaultRun(
   const r = spawnSync(cmd, args, {
     encoding: "utf8",
     env: { ...process.env, ...env },
+    windowsHide: true,
   });
   return {
     code: r.status ?? 1,

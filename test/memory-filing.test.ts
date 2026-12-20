@@ -31,6 +31,7 @@ import {
 import { importPlan, type Plan, readPlan } from "../src/plan-store.ts";
 import { report } from "../src/report.ts";
 import { teardownTask } from "../src/teardown.ts";
+import { commitGateWork } from "../dev/gate-work.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-fil-")));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -146,6 +147,7 @@ describe("filing", () => {
         port: Number(hub.url.split(":")[2]),
       });
       const { berth } = getBerth(repo, TASK, { home });
+      commitGateWork(berth.path, TASK);
       await report(
         { state: "done", line: "the zebra crossing now answers" },
         { cwd: berth.path, home, mirrorDir: null },

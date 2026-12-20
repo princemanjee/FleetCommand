@@ -26,6 +26,56 @@ describe("Changes tab: tiered loading, file tree and file view (P22.SS1.SH1.T2)"
 
   const sd = { name: "app", path: joinPath(p, "work", "app"), fleet: "local" };
 
+  it("the owner's edit (P22.SS1.SH1.T3): fs write and git commit name the Task, the repo and --owner", () => {
+    const w = lib.toFleetctlCalls(
+      ["fs", "write"],
+      { p: "local:app", as: "ty", tid: "P1.T2", path: "a.txt", owner: true },
+      () => sd,
+    );
+    expect(lib.buildEngineArgs(w[0].positional, w[0].options)).toEqual([
+      "fs",
+      "write",
+      "--path",
+      "a.txt",
+      "--owner",
+      "--repo",
+      sd.path,
+      "--task",
+      "P1.T2",
+      "--json",
+    ]);
+    const c = lib.toFleetctlCalls(
+      ["git", "commit"],
+      {
+        p: "local:app",
+        as: "ty",
+        tid: "P1.T2",
+        file: "a.txt",
+        message: "Fix a",
+        owner: true,
+      },
+      () => sd,
+    );
+    expect(lib.buildEngineArgs(c[0].positional, c[0].options)).toEqual([
+      "git",
+      "commit",
+      "--file",
+      "a.txt",
+      "--message",
+      "Fix a",
+      "--owner",
+      "--repo",
+      sd.path,
+      "--task",
+      "P1.T2",
+      "--json",
+    ]);
+    expect(lib.isReadCall(["fs", "write"])).toBe(false);
+    expect(lib.isReadCall(["git", "commit"])).toBe(false);
+    expect(typeof review.trEdit).toBe("function");
+    expect(typeof review.trCommit).toBe("function");
+  });
+
   it("git diff for one file goes to `fleetctl git diff --task --file --json` with the spacedock's repo", () => {
     const calls = lib.toFleetctlCalls(
       ["git", "diff"],
