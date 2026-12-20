@@ -26,6 +26,7 @@ import {
   pendingDocsChanges,
   publishesDocs,
   publishTip,
+  raisesDocsDecision,
   syncDocsDecision,
   writePublished,
 } from "./docs-publish.ts";
@@ -146,6 +147,10 @@ export interface AutoResult {
 
 export type SyncOptions = PlanOptions & {
   start?: string;
+  /** Whether this machine publishes; by default raisesDocsDecision(). Tests pass it. */
+  raises?: boolean;
+  /** Whether this is a Linux test container; by default isFleetContainer(). Tests pass it. */
+  container?: boolean;
   /** Starts the publish job (tests); the detached `fleetctl hold auto-publish-docs` by default. */
   autoStart?: AutoStarter;
 };
@@ -175,7 +180,13 @@ export async function syncDocs(
   root: string,
   o: SyncOptions = {},
 ): Promise<DocsSyncResult | AutoResult> {
-  if (!publishesDocs(root) || !autoPublishOn(root, o))
+  // Only the plan home publishes (tasks P10.SS1.SH1.T157, T175); other machines and containers take the decision path,
+  // which does nothing there (or closes a container's own).
+  if (
+    !publishesDocs(root) ||
+    !autoPublishOn(root, o) ||
+    !(o.raises ?? raisesDocsDecision())
+  )
     return syncDocsDecision(root, o);
   const pending = pendingDocsChanges(root, o);
   if (pending === undefined) return { outcome: "none" };

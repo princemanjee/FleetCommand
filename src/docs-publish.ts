@@ -339,12 +339,6 @@ export function raisesDocsDecision(
   return isPlanHome(planHome(o), {}, o);
 }
 
-/**
- * Keep the one docs update decision true to the default branch: list every change to the manuals'
- * sources since the last publish on the open decision, or open it when there is none. Builds and
- * publishes nothing. `start` is where counting begins when nothing was ever published (the commit a
- * merge started from); without it the branch as it is now is the start.
- */
 export interface PendingDocs {
   /** The default branch's tip. */
   tip: string;
@@ -381,11 +375,32 @@ export function pendingDocsChanges(
   return { tip: tip.out, found };
 }
 
+/**
+ * Keep the one docs update decision true to the default branch: list every change to the manuals'
+ * sources since the last publish on the open decision, or open it when there is none. Builds and
+ * publishes nothing. `start` is where counting begins when nothing was ever published (the commit a
+ * merge started from); without it the branch as it is now is the start.
+ */
 export async function syncDocsDecision(
   root: string,
-  o: PlanOptions & { start?: string } = {},
+  o: PlanOptions & {
+    start?: string;
+    /** Whether this machine raises the decision; by default raisesDocsDecision(). Tests pass it. */
+    raises?: boolean;
+    /** Whether this is a Linux test container; by default isFleetContainer(). Tests pass it. */
+    container?: boolean;
+  } = {},
 ): Promise<DocsSyncResult> {
   const none: DocsSyncResult = { outcome: "none", changes: [] };
+  if (!(o.raises ?? raisesDocsDecision())) {
+    // A container closes the questions it raised before T157 (task P10.SS1.SH1.T175). A real machine that is not
+    // the plan home does not: its plan is merged with the home's, so an open question there may be the home's own.
+    if (!(o.container ?? isFleetContainer())) return none;
+    const closed = await closeCopyDocsQuestions(root, o);
+    return closed.length === 0
+      ? none
+      : { outcome: "closed", closed, changes: [] };
+  }
   const pending = pendingDocsChanges(root, o);
   if (pending === undefined) return none;
   const found = pending.found;

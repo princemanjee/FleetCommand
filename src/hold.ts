@@ -1127,28 +1127,8 @@ async function publishDocsCommand(
 ): Promise<number> {
   const name = "fleetctl hold publish-docs";
   try {
-    // The publish a merge starts by itself, with no decision (task P10.SS1.SH1.T153).
-    const auto = args.includes("--auto");
-    const f = parseFlags(
-      args.filter((a) => a !== "--auto"),
-      ["root", "commit"],
-      [],
-    );
+    const f = parseFlags(args, ["root", "commit"], []);
     const po = pathOpts(o);
-    if (auto) {
-      if (f.positional.length !== 0)
-        throw new PlanError("publish-docs --auto takes no decision id");
-      const root = findRepoRoot(one(f, "root") ?? o.cwd ?? ".", po);
-      const commit = one(f, "commit") ?? publishTip(root);
-      if (commit === undefined)
-        throw new PlanError("the default branch could not be read");
-      const r = await runAutoPublishJob(root, commit, {
-        ...po,
-        note: (l) => o.out(`[publish] ${l}`),
-      });
-      (r.ok ? o.out : o.err)(r.line);
-      return r.ok ? 0 : 1;
-    }
     if (f.positional.length !== 1)
       throw new PlanError("publish-docs needs one argument");
     const id = f.positional[0] as string;
