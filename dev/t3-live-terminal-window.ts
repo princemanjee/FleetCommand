@@ -27,7 +27,9 @@ const flag = (n: string): string | undefined => {
 };
 const out = resolve(args[0] ?? "t3-shots");
 mkdirSync(out, { recursive: true });
-const wait = Number(flag("wait") ?? "8") * 1000;
+// Windows starts bun (and the bridge in its terminal) more slowly: the first peek took over 8 s on the PC.
+const wait =
+  Number(flag("wait") ?? (process.platform === "win32" ? "20" : "8")) * 1000;
 
 const { startCore } = await import("./dev-gate.ts");
 const { findHerdrApp, runInstallCommand } = await import("../src/install.ts");
@@ -119,7 +121,7 @@ try {
   // The live terminal: a shell in the private core that prints a line a second.
   const loop =
     process.platform === "win32"
-      ? 'powershell -NoProfile -Command "$i=0; while ($true) { $i++; Write-Output (\\"tick $i  \\" + (Get-Date -Format HH:mm:ss)); Start-Sleep 1 }"'
+      ? "powershell -NoProfile -Command \"$i=0; while ($true) { $i++; Write-Output ('tick ' + $i + '  ' + (Get-Date -Format HH:mm:ss)); Start-Sleep 1 }\""
       : "sh -c 'i=0; while true; do i=$((i+1)); echo \"tick $i  $(date +%H:%M:%S)\"; sleep 1; done'";
   const made = hcRun(["run", "--bg", loop]);
   const addr = JSON.parse(made.stdout).address as string;
