@@ -78,6 +78,7 @@ function pathChip(t, path, exited) {
 // The line under the title: why it fell back (when it did), then where it runs and that it is look-only.
 export function liveNote(v, info) {
   if (v.exited) return `The terminal finished${v.exited.code != null ? ` (exit ${v.exited.code})` : ""}. ${peekNote(v.addr, info)}`;
+  if ((v.path === PATH_API || v.path === PATH_HC) && v.err) return `Connected (${pathText(v.path)}), but ${v.err}.`;
   if (v.path === PATH_HC) return `herdr API failed (${v.failed ?? "no reason given"}); connected through hc instead. ${peekNote(v.addr, info)}`;
   if (v.path === PATH_READ) return `No bridge (${v.bridgeErr ?? v.err ?? "unknown"}). Showing hc read every second. ${peekNote(v.addr, info)}`;
   if (v.err) return `Cannot read ${v.addr}: ${v.err}`;
@@ -144,7 +145,14 @@ export class TermPeek {
     let rest = new Uint8Array(0);
     while (!this.closed) {
       const data = await ws.read();
-      const got = takeFrames(concatBytes(rest, asBytes(data)));
+      const bytes = asBytes(data);
+      if (bytes === null) {
+        // Say what came, so a build that hands messages over differently shows why the screen stays empty.
+        this.err = `a bridge message FleetView cannot read (${typeof data}${data?.constructor?.name ? ` ${data.constructor.name}` : ""})`;
+        try { cx.notify(); } catch {}
+        continue;
+      }
+      const got = takeFrames(concatBytes(rest, bytes));
       rest = got.rest;
       for (const f of got.frames) {
         if (f.kind === FRAME_OUTPUT) {
