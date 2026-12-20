@@ -1,0 +1,12 @@
++0s p16 teleport proof: mac -> pc, class claude-code, model haiku, private session p16tpmxv5nn0a
++0s code word harbour3123
++1s compiled this branch's fleetctl (16315580 proof) for bun-windows-x64, bun-darwin-arm64
++1s private core p16tpmxv5nn0a up on pc; fleet home C:\Users\Prince\AppData\Local\Temp\p16tpmxv5nn0a\fleet-home
++1s FAIL: mkdir on mac exited 255: Host key verification failed.
++1s teardown on pc exited 1: 
++1s teardown on mac exited 4: {"error":{"hint":"no machines yet: hc machine add <ssh-target>","kind":"machine_unknown","message":"unknown machine \"mac\""}}
++2s this run's native session files on mac: exit 255: 
++2s this run's native session files on pc: removed 0: 
++2s private core on mac stopped, its folders removed (exit 255)
++4s private core on pc stopped, its folders removed
++4s RESULT FAIL

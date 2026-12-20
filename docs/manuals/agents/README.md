@@ -49,6 +49,8 @@ Machines: `any` means the template may run on every machine in the fleet. A temp
 
 A kit is a named preset of skills, tools and MCP servers for one craft. A template may list `kits = [...]`; when the template is loaded they are merged into its skills, tools and MCP servers (the template's own entries first, no duplicates, and a read-only kit makes the template read-only), and `fleetctl agent template check` checks the result. The built-in kits live in `agents/kits/` and are built into `fleetctl`; a repo can add its own, or replace a built-in one, with a file named `<slug>.toml` in the repo's `.fleet/kits/` folder. See them with `fleetctl agent kit list` and check them with `fleetctl agent kit check`.
 
+To build a new template from a starting template and kits, run `fleetctl agent template new <slug> --from <template> --kit <kit> [--model ...] [--dry-run]`. It prints the template and its check; a template that fails the check is not saved. A read-only kit drops the write tools the starting template had. `--scope project` (the default) writes `<repo>/.fleet/agents/<slug>.toml` at once; `--scope fleet` adds a FleetCommand Task so the built-in library is changed through review. Then dispatch it with `fleetctl dispatch <task> --agent <slug>`.
+
 | Kit | What it is for | Skills | Tools | MCP servers |
 | --- | --- | --- | --- | --- |
 | `database` | Design schemas and write and run SQL. | `pl-terminals:sql-terminal` | `Bash(psql:*)`<br>`Bash(sqlite3:*)` | none |

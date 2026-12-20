@@ -169,6 +169,11 @@ export interface HostOptions {
    */
   hcProgram?: string | null;
   /**
+   * Answers a herdr-core call before anything else (tests: `hc machine ls`, `hc file read --on`); null or undefined
+   * passes it on (task P10.SS1.SH1.T183).
+   */
+  hc?: (args: string[]) => Promise<ExecResult | null | undefined>;
+  /**
    * Keep each read's answer for the rest of the check (default true; task P10.SS1.SH1.T109). false: every read
    * runs the program again, as the window does once its 4 s cache has passed.
    */
@@ -406,6 +411,8 @@ function herdrModule(): Record<string, unknown> {
     watchFolder: never,
     // herdr-core: its program runner and file reader are the plain ones here; nothing else is answered.
     hc: async (args: string[]): Promise<ExecResult> => {
+      const own = H.o.hc ? await H.o.hc(args.map(String)) : null;
+      if (own) return own;
       if (args[0] === "exec") {
         const cut = args.indexOf("--");
         const secs = Number(args[args.indexOf("--timeout") + 1]) || 60;
@@ -417,12 +424,33 @@ function herdrModule(): Record<string, unknown> {
         });
       }
       if (args[0] === "file" && args[1] === "read") {
-        const t = await readFile(args[2] ?? "");
+        // `hc file read [--on <machine>] <path>` (the Projects page reads plan files so, task P10.SS1.SH1.T183).
+        // Another machine's file is only a read: the real core answers it, as `hc ls`; with no core, it is unreachable.
+        const on = args.indexOf("--on");
+        const path = String(args[args.length - 1] ?? "");
+        if (on > 0) {
+          const hcp = hcProgramFor(H.o);
+          if (hcp)
+            return (H.o.exec ?? runProgram)(hcp, args.map(String), {
+              timeout: 15000,
+            });
+          return {
+            code: 3,
+            stdout: JSON.stringify({
+              error: {
+                kind: "unavailable",
+                message: `${args[on + 1]} is unreachable: no herdr-core here`,
+              },
+            }),
+            stderr: "",
+          };
+        }
+        const t = await readFile(path);
         return t === null
           ? {
               code: 3,
               stdout: JSON.stringify({
-                error: { kind: "not_found", message: `no file ${args[2]}` },
+                error: { kind: "not_found", message: `no file ${path}` },
               }),
               stderr: "",
             }
@@ -540,6 +568,17 @@ export function installHost(options: HostOptions = {}): void {
       }));
       build.module("gpui-base", () => ({
         exports: baseModule(),
+        loader: "object",
+      }));
+      // The live terminal's bridge socket (task P22.SS2.SH1.T3): the check opens no sockets.
+      build.module("websocket", () => ({
+        exports: {
+          WebSocket: {
+            connect: async () => {
+              throw new Error("the screen check opens no sockets");
+            },
+          },
+        },
         loader: "object",
       }));
     },

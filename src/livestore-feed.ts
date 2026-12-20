@@ -1,0 +1,489 @@
+// The watcher's feed into the live store (P26.SS2.SH1.T2, decisions D2 and D5).
+//
+// Each pass the feed tails every spacedock's `.fleet/ledger/events.jsonl` from a kept position
+// (`<fleet home>/live-store/positions.json`), turns the new records into the key changes
+// `src/livestore-keys.ts` maps, and puts them. The position moves only after the store confirmed every put of
+// the batch, so a break resends from there; a record sent twice changes nothing (puts are by key, the Ship's Log
+// is one line per subject, counters carry the ids they have seen). On a change to `plan.json` it puts every
+// task whose hash differs from the last put. It puts the machine's own state when it changed.
+//
+// The ledgers and plans stay the record and are only read. A machine that has not joined (`livestore join`)
+// does nothing: no connection, no files.
+import { createHash } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { listSpacedocks } from "./fleet-home.ts";
+import { type LedgerRecord, ledgerPath, parseLedgerLine } from "./ledger.ts";
+import { openSync, readSync, closeSync } from "node:fs";
+import {
+  type AgentPass,
+  agentPassChanges,
+  BUCKETS,
+  type Bucket,
+  type Current,
+  dockPassChanges,
+  type KeyChange,
+  type MachinePass,
+  machinePassChanges,
+  nameToken,
+  planChanges,
+  recordChanges,
+} from "./livestore-keys.ts";
+import {
+  type Connect,
+  feedUser,
+  type JoinRecord,
+  readJoin,
+  SECRET_FEED,
+  tcpUrl,
+} from "./livestore-health.ts";
+import {
+  connectNats,
+  ensureBucket,
+  ensureLogStream,
+  kvDelete,
+  kvGet,
+  kvPut,
+  logAppend,
+  type NatsConn,
+} from "./livestore-nats.ts";
+import { storeDir } from "./livestore-users.ts";
+import { planPath } from "./plan-store.ts";
+import { readSecret, type SecretOptions } from "./secret-store.ts";
+
+export const POSITIONS_FILE = "positions.json";
+export const PLAN_HASHES_FILE = "plan-hashes.json";
+
+/** Records read and put in one round; a longer backlog is taken in several rounds of one pass. */
+export const FEED_BATCH = 200;
+/** Puts in flight at once (each is to a different key). */
+const PUT_PARALLEL = 32;
+
+export interface FeedOptions {
+  fleetHome: string;
+  /** Test seams; the defaults are the real machine. */
+  connect?: Connect;
+  secrets?: SecretOptions;
+  now?: () => number;
+  log?: (line: string) => void;
+  spacedocks?: () => { name: string; path: string }[];
+  /** This machine's state as the watcher reads it each pass; the feed adds the watcher's own beat. */
+  machinePass?: () => MachinePass;
+  /** The live status of each agent the watcher can see, by spacedock name. Default: none. */
+  agentPass?: () => Promise<{ spacedock: string; agents: AgentPass[] }[]>;
+  /** Records per round. */
+  batch?: number;
+  /** First wait after a failure and the longest wait, in ms; each failure doubles the wait. */
+  backoffMs?: number;
+  backoffMaxMs?: number;
+  /** The machine's state is put at least this often so its lag can be read. Default 5 s. */
+  heartbeatMs?: number;
+}
+
+export interface FeedStatus {
+  joined: boolean;
+  connected: boolean;
+  /** Puts confirmed since the feed started. */
+  puts: number;
+  failures: number;
+  lastError?: string;
+  /** Milliseconds from the oldest record of the last confirmed batch being written to its being confirmed. */
+  lagMs: number;
+}
+
+type Positions = Record<string, number>;
+type Hashes = Record<string, { mtimeMs: number; keys: Record<string, string> }>;
+
+function readJson<T>(file: string, fallback: T): T {
+  try {
+    const v = JSON.parse(readFileSync(file, "utf8")) as unknown;
+    return v !== null && typeof v === "object" && !Array.isArray(v)
+      ? (v as T)
+      : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJson(file: string, v: unknown): void {
+  mkdirSync(join(file, ".."), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(v, null, 1));
+  renameSync(tmp, file);
+}
+
+function readRange(file: string, from: number, to: number): Buffer {
+  const buf = Buffer.alloc(to - from);
+  const fd = openSync(file, "r");
+  try {
+    let got = 0;
+    while (got < buf.length) {
+      const n = readSync(fd, buf, got, buf.length - got, from + got);
+      if (n === 0) break;
+      got += n;
+    }
+    return buf.subarray(0, got);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+const hash = (v: unknown): string =>
+  createHash("sha1").update(JSON.stringify(v)).digest("hex");
+
+const idOf = (b: string, k: string): string => `${b}/${k}`;
+
+/** Coalesce a round's changes: the last put or delete of a key wins; log lines all stay. */
+export function coalesce(changes: KeyChange[]): KeyChange[] {
+  const last = new Map<string, KeyChange>();
+  const out: KeyChange[] = [];
+  for (const c of changes) {
+    if (c.op === "append") out.push(c);
+    else last.set(idOf(c.bucket, c.key), c);
+  }
+  return [...last.values(), ...out];
+}
+
+export interface Feed {
+  /** One pass: send what is new. Never throws; a failure is kept and retried with a back-off. */
+  pass(): Promise<void>;
+  status(): FeedStatus;
+  close(): void;
+}
+
+/** The feed for this machine, or null when it has not joined the live store. */
+export function createFeed(o: FeedOptions): Feed | null {
+  const join0 = readJoin(o.fleetHome);
+  if (join0 === null) return null;
+  return new LiveFeed(o, join0);
+}
+
+class LiveFeed implements Feed {
+  private conn: NatsConn | undefined;
+  private busy: Promise<void> | undefined;
+  private failures = 0;
+  private retryAt = 0;
+  private lastError: string | undefined;
+  private puts = 0;
+  private lagMs = 0;
+  private lastMachinePut = 0;
+  /** What the store holds for the keys this feed has seen: a value, or null when the key is not there. */
+  private readonly cache = new Map<string, unknown>();
+  private readonly dir: string;
+  private readonly machine: string;
+  private readonly now: () => number;
+
+  constructor(
+    private readonly o: FeedOptions,
+    private readonly joined: JoinRecord,
+  ) {
+    this.dir = storeDir(o.fleetHome);
+    this.machine = nameToken(joined.machine);
+    this.now = o.now ?? Date.now;
+  }
+
+  status(): FeedStatus {
+    return {
+      joined: true,
+      connected: this.conn !== undefined,
+      puts: this.puts,
+      failures: this.failures,
+      ...(this.lastError !== undefined ? { lastError: this.lastError } : {}),
+      lagMs: this.lagMs,
+    };
+  }
+
+  close(): void {
+    this.conn?.close();
+    this.conn = undefined;
+  }
+
+  pass(): Promise<void> {
+    if (this.busy !== undefined) return this.busy;
+    if (this.now() < this.retryAt) return Promise.resolve();
+    this.busy = this.run().finally(() => {
+      this.busy = undefined;
+    });
+    return this.busy;
+  }
+
+  private async run(): Promise<void> {
+    try {
+      const c = await this.connection();
+      await this.tail(c);
+      await this.plans(c);
+      await this.state(c);
+      if (this.failures > 0) this.o.log?.("live store: feed is back");
+      this.failures = 0;
+      this.lastError = undefined;
+    } catch (e) {
+      this.conn?.close();
+      this.conn = undefined;
+      const msg = e instanceof Error ? e.message : String(e);
+      if (this.failures === 0 || msg !== this.lastError)
+        this.o.log?.(`live store: feed stopped (${msg}); will retry`);
+      this.lastError = msg;
+      this.failures += 1;
+      const first = this.o.backoffMs ?? 1000;
+      const max = this.o.backoffMaxMs ?? 30_000;
+      this.retryAt =
+        this.now() +
+        Math.min(max, first * 2 ** Math.min(this.failures - 1, 16));
+    }
+  }
+
+  private async connection(): Promise<NatsConn> {
+    if (this.conn !== undefined) return this.conn;
+    const pass = await readSecret(SECRET_FEED, this.o.secrets ?? {});
+    const c = await (this.o.connect ?? connectNats)(tcpUrl(this.joined), {
+      user: feedUser(this.joined.machine),
+      pass,
+    });
+    // The buckets and the log stream are made if they are not there; a refusal here shows at the first put.
+    try {
+      for (const b of BUCKETS) if (b !== "log") await ensureBucket(c, b);
+      await ensureLogStream(c);
+    } catch (e) {
+      this.o.log?.(
+        `live store: could not check the buckets (${e instanceof Error ? e.message : String(e)})`,
+      );
+    }
+    this.conn = c;
+    // Values the store holds may have changed while this feed was away.
+    this.cache.clear();
+    return c;
+  }
+
+  // ---------------------------------------------------------------- puts
+
+  /** Put every change and wait for every confirmation; throws on the first that fails. */
+  private async send(c: NatsConn, changes: KeyChange[]): Promise<void> {
+    const list = coalesce(changes);
+    for (let i = 0; i < list.length; i += PUT_PARALLEL)
+      await Promise.all(
+        list.slice(i, i + PUT_PARALLEL).map(async (ch) => {
+          if (ch.op === "put")
+            await kvPut(c, ch.bucket, ch.key, JSON.stringify(ch.value));
+          else if (ch.op === "delete") await kvDelete(c, ch.bucket, ch.key);
+          else await logAppend(c, ch.key, JSON.stringify(ch.value));
+          this.puts += 1;
+        }),
+      );
+    for (const ch of list)
+      if (ch.op === "put") this.cache.set(idOf(ch.bucket, ch.key), ch.value);
+      else if (ch.op === "delete")
+        this.cache.set(idOf(ch.bucket, ch.key), null);
+  }
+
+  private async fetch(c: NatsConn, ids: string[]): Promise<void> {
+    await Promise.all(
+      ids.map(async (id) => {
+        const at = id.indexOf("/");
+        const got = await kvGet(c, id.slice(0, at), id.slice(at + 1));
+        this.cache.set(id, got === null ? null : JSON.parse(got.value));
+      }),
+    );
+  }
+
+  /** The key changes of `records`, each seeing the ones before it; values not yet known are read from the store. */
+  private async changesOf(
+    c: NatsConn,
+    where: { machine: string; spacedock: string },
+    records: LedgerRecord[],
+  ): Promise<KeyChange[]> {
+    for (let round = 0; round < 50; round++) {
+      const overlay = new Map<string, unknown>();
+      const missing = new Set<string>();
+      const current: Current = (b: Bucket, k: string) => {
+        const id = idOf(b, k);
+        const v = overlay.has(id)
+          ? overlay.get(id)
+          : this.cache.has(id)
+            ? this.cache.get(id)
+            : (missing.add(id), undefined);
+        return v === null ? undefined : v;
+      };
+      const out: KeyChange[] = [];
+      for (const r of records)
+        for (const ch of recordChanges(where, r, current)) {
+          out.push(ch);
+          if (ch.op === "put") overlay.set(idOf(ch.bucket, ch.key), ch.value);
+          else if (ch.op === "delete")
+            overlay.set(idOf(ch.bucket, ch.key), null);
+        }
+      if (missing.size === 0) return out;
+      await this.fetch(c, [...missing]);
+    }
+    throw new Error("could not settle the keys a batch reads");
+  }
+
+  // ---------------------------------------------------------------- the ledgers
+
+  private async tail(c: NatsConn): Promise<void> {
+    const file = join(this.dir, POSITIONS_FILE);
+    const docks = (
+      this.o.spacedocks ??
+      (() => listSpacedocks({ fleetHome: this.o.fleetHome }))
+    )();
+    const batch = this.o.batch ?? FEED_BATCH;
+    for (const s of docks) {
+      const ledger = ledgerPath(s.path);
+      const where = { machine: this.machine, spacedock: nameToken(s.name) };
+      for (;;) {
+        const positions = readJson<Positions>(file, {});
+        let size: number;
+        try {
+          size = statSync(ledger).size;
+        } catch {
+          break;
+        }
+        let offset = positions[ledger] ?? 0;
+        if (size < offset) offset = 0;
+        if (size === offset) break;
+        const chunk = readRange(ledger, offset, size);
+        const end = chunk.lastIndexOf(0x0a) + 1;
+        if (end === 0) break;
+        const records: LedgerRecord[] = [];
+        let at = 0;
+        while (at < end && records.length < batch) {
+          const nl = chunk.indexOf(0x0a, at);
+          const line = chunk.subarray(at, nl).toString("utf8");
+          at = nl + 1;
+          if (line.trim() === "") continue;
+          const r = parseLedgerLine(line);
+          if (r.ok) records.push(r.record);
+          else this.o.log?.(`live store: skipped an invalid line in ${ledger}`);
+        }
+        const changes = await this.changesOf(c, where, records);
+        await this.send(c, changes);
+        // Only now, with every put confirmed, does the position move.
+        writeJson(file, { ...positions, [ledger]: offset + at });
+        const first = records[0];
+        this.lagMs = first ? Math.max(0, this.now() - Date.parse(first.ts)) : 0;
+        if (offset + at >= size) break;
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- the plans
+
+  private async plans(c: NatsConn): Promise<void> {
+    const file = join(this.dir, PLAN_HASHES_FILE);
+    const docks = (
+      this.o.spacedocks ??
+      (() => listSpacedocks({ fleetHome: this.o.fleetHome }))
+    )();
+    for (const s of docks) {
+      const pf = planPath(s.path);
+      let mtimeMs: number;
+      try {
+        mtimeMs = statSync(pf).mtimeMs;
+      } catch {
+        continue;
+      }
+      const all = readJson<Hashes>(file, {});
+      const kept = all[pf];
+      if (kept !== undefined && kept.mtimeMs === mtimeMs) continue;
+      let plan: unknown;
+      try {
+        plan = JSON.parse(readFileSync(pf, "utf8"));
+      } catch {
+        continue; // half written: read again when it changes
+      }
+      const where = { machine: this.machine, spacedock: nameToken(s.name) };
+      const before = kept?.keys ?? {};
+      const now: Record<string, string> = {};
+      const changes: KeyChange[] = [];
+      for (const ch of planChanges(where, null, plan))
+        if (ch.op === "put") {
+          const id = idOf(ch.bucket, ch.key);
+          now[id] = hash(ch.value);
+          if (before[id] !== now[id]) changes.push(ch);
+        }
+      for (const id of Object.keys(before))
+        if (!(id in now)) {
+          const at = id.indexOf("/");
+          changes.push({
+            bucket: id.slice(0, at) as Bucket,
+            key: id.slice(at + 1),
+            op: "delete",
+          });
+        }
+      await this.send(c, changes);
+      writeJson(file, { ...all, [pf]: { mtimeMs, keys: now } });
+    }
+  }
+
+  // ---------------------------------------------------------------- machine and agent state
+
+  private async state(c: NatsConn): Promise<void> {
+    const at = new Date(this.now()).toISOString();
+    const docks = (
+      this.o.spacedocks ??
+      (() => listSpacedocks({ fleetHome: this.o.fleetHome }))
+    )();
+    const current: Current = (b, k) => {
+      const v = this.cache.get(idOf(b, k));
+      return v === null ? undefined : v;
+    };
+    const changes: KeyChange[] = [];
+    for (const s of docks) {
+      let planAt: number | undefined;
+      try {
+        const p = planPath(s.path);
+        if (existsSync(p)) planAt = statSync(p).mtimeMs;
+      } catch {
+        /* no plan yet */
+      }
+      changes.push(
+        ...dockPassChanges(
+          { machine: this.machine, spacedock: nameToken(s.name) },
+          {
+            name: s.name,
+            path: s.path,
+            ...(planAt !== undefined ? { planAt } : {}),
+          },
+          current,
+        ),
+      );
+    }
+    if (this.o.agentPass !== undefined)
+      for (const a of await this.o.agentPass())
+        changes.push(
+          ...agentPassChanges(
+            { machine: this.machine, spacedock: nameToken(a.spacedock) },
+            a.agents,
+            at,
+            current,
+          ),
+        );
+    const base = this.o.machinePass?.() ?? { reachable: true };
+    const mine: MachinePass = {
+      ...base,
+      feed: { lagMs: this.lagMs },
+    };
+    const beat = this.o.heartbeatMs ?? 5000;
+    const prev = current("fleet", `${this.machine}._.machine`) as
+      | MachinePass
+      | undefined;
+    const stripped = (m: MachinePass | undefined) =>
+      JSON.stringify({ ...m, watcher: { ...m?.watcher, lastPassAt: 0 } });
+    if (
+      prev === undefined ||
+      stripped(prev) !== stripped(mine) ||
+      this.now() - this.lastMachinePut >= beat
+    ) {
+      mine.watcher = { ...mine.watcher, lastPassAt: at };
+      changes.push(...machinePassChanges(this.machine, mine, () => undefined));
+      this.lastMachinePut = this.now();
+    }
+    await this.send(c, changes);
+  }
+}

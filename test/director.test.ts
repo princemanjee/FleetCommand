@@ -1,15 +1,19 @@
 // The Director (task P10.SS1.SH1.T165): starts ready Tasks within the charter's caps, Mac first.
 import { afterEach, describe, expect, test } from "bun:test";
+import {
+  makeStandinFleet,
+  ownerCharter,
+  type StandinFleet,
+} from "../scripts/director-standin.ts";
 import { CLASS_LABEL } from "../src/adapters.ts";
 import { CharterError, parseCharter } from "../src/charter.ts";
-import type { DirectorDef } from "../src/director-charter.ts";
 import {
   byPriority,
   checkLoginsHere,
   checkLoginsOn,
-  type LoginCheckError,
   countRunning,
   dispatchArgv,
+  type LoginCheckError,
   type LoginResult,
   type MachineState,
   machineStates,
@@ -18,6 +22,7 @@ import {
   spacedockRootOn,
   writeLoginBook,
 } from "../src/director.ts";
+import type { DirectorDef } from "../src/director-charter.ts";
 import { runDirectorCommand } from "../src/director-cli.ts";
 import { LABEL_ROLE, LABEL_SPACEDOCK, LABEL_TASK } from "../src/dispatch.ts";
 import type { MachineView, Terminal } from "../src/herdr/types.ts";
@@ -28,11 +33,6 @@ import {
   SUPERVISOR_SKIPPED_KIND,
   SUPERVISOR_STARTED_KIND,
 } from "../src/supervisor-log.ts";
-import {
-  makeStandinFleet,
-  ownerCharter,
-  type StandinFleet,
-} from "../scripts/director-standin.ts";
 
 const def = (): DirectorDef => {
   const d = parseCharter(ownerCharter()).director;
@@ -130,6 +130,202 @@ max_cloud = 3
     expect(() =>
       parseCharter("schema_version = 1\n[director]\nstart = true\n"),
     ).toThrow(/director.caps.*\n?.*|director.machines/);
+  });
+});
+
+/** The owner's charter with extra lines: model caps (after the caps), a primary, machine keys. */
+const charterWith = (o: {
+  modelCaps?: string;
+  primary?: string;
+  rogLocalAllowed?: boolean;
+}): DirectorDef => {
+  let text = ownerCharter();
+  if (o.primary !== undefined)
+    text = text.replace(
+      "login_check_minutes = 15",
+      `login_check_minutes = 15\nprimary = "${o.primary}"`,
+    );
+  if (o.modelCaps !== undefined)
+    text = text.replace(
+      "antigravity = 5\n",
+      `antigravity = 5\n[director.model_caps]\n${o.modelCaps}\n`,
+    );
+  if (o.rogLocalAllowed !== undefined)
+    text = text.replace(
+      'max_local = 1\n\n[[director.machines]]\nname = "pc"',
+      `max_local = 1\nlocal_allowed = ${o.rogLocalAllowed}\n\n[[director.machines]]\nname = "pc"`,
+    );
+  const d = parseCharter(text).director;
+  if (d === undefined) throw new Error("no [director]");
+  return d;
+};
+
+describe("model caps, local_allowed and the main computer", () => {
+  const opus = { model: "opus", modelClass: "claude-code" };
+
+  test("the owner's model caps parse", () => {
+    const d = charterWith({
+      modelCaps: `"claude-code.fable" = 3
+"claude-code.opus" = 5
+"claude-code.sonnet" = 7
+"claude-code.haiku" = 9
+"antigravity.carbon" = 1
+"antigravity.neon" = 3
+"antigravity.hydrogen" = 5`,
+    });
+    expect(d.model_caps["claude-code.opus"]).toBe(5);
+    expect(d.model_caps["antigravity.hydrogen"]).toBe(5);
+  });
+
+  test("a model cap above its class cap is refused, with the key named", () => {
+    let problems: string[] = [];
+    try {
+      charterWith({ modelCaps: '"claude-code.opus" = 16' });
+    } catch (e) {
+      if (e instanceof CharterError) problems = e.problems;
+    }
+    expect(problems.join("\n")).toContain(
+      'director.model_caps."claude-code.opus"',
+    );
+    expect(problems.join("\n")).toContain("claude-code cap");
+  });
+
+  test("a model cap key with no class is refused", () => {
+    let problems: string[] = [];
+    try {
+      charterWith({ modelCaps: "opus = 2" });
+    } catch (e) {
+      if (e instanceof CharterError) problems = e.problems;
+    }
+    expect(problems.join("\n")).toContain('director.model_caps."opus"');
+  });
+
+  test("a primary that is not a listed machine is refused", () => {
+    expect(() => charterWith({ primary: "laptop" })).toThrow(
+      /director.primary/,
+    );
+  });
+
+  test("with opus capped at 5 and 5 Opus agents running, the next Opus Task is not started, and says why", () => {
+    const d = charterWith({ modelCaps: '"claude-code.opus" = 5' });
+    const r = planStarts({
+      def: d,
+      machines: machinesOf(d),
+      classTotals: { "claude-code": 5 },
+      modelTotals: { "claude-code.opus": 5 },
+      tasks: [
+        ...tasks(1, opus),
+        ...tasks(1, { id: "S1", model: "sonnet", modelClass: "claude-code" }),
+      ],
+      login: signed(),
+    });
+    expect(r.skips.map((s) => s.task.id)).toEqual(["T1"]);
+    expect(r.skips[0]?.why).toContain(
+      "claude-code.opus is at its model cap (5 of 5)",
+    );
+    // Sonnet has no cap here, so it still starts.
+    expect(r.starts.map((s) => s.task.id)).toEqual(["S1"]);
+  });
+
+  test("starts count toward the model cap inside one pass", () => {
+    const d = charterWith({ modelCaps: '"claude-code.opus" = 2' });
+    const r = planStarts({
+      def: d,
+      machines: machinesOf(d),
+      classTotals: {},
+      tasks: tasks(4, opus),
+      login: signed(),
+    });
+    // Two Opus start; the other two wait (they are not moved to Antigravity).
+    expect(r.starts).toHaveLength(2);
+    expect(r.starts.every((s) => s.class === "claude-code")).toBe(true);
+    expect(r.skips.map((s) => s.task.id)).toEqual(["T3", "T4"]);
+  });
+
+  test("countRunning counts agents per model cap, by the model label or a full model name", () => {
+    const d = charterWith({ modelCaps: '"claude-code.opus" = 5' });
+    const term = (i: number, model: string): Terminal =>
+      ({
+        address: `t${i}`,
+        state: "working",
+        labels: {
+          [CLASS_LABEL]: "claude-code",
+          [LABEL_ROLE]: "commander",
+          "fleet.model": model,
+        },
+      }) as unknown as Terminal;
+    const r = countRunning(
+      [term(1, "opus"), term(2, "claude-opus-4-1"), term(3, "sonnet")],
+      d,
+      "mac",
+    );
+    expect(r.modelTotals).toEqual({ "claude-code.opus": 2 });
+  });
+
+  test("a machine with local_allowed = false gets no local agent", () => {
+    const d = charterWith({ rogLocalAllowed: false });
+    const r = planStarts({
+      def: d,
+      machines: machinesOf(d),
+      classTotals: {},
+      tasks: tasks(20),
+      login: signed(),
+    });
+    expect(fill(r.starts)["rog local"]).toBeUndefined();
+    expect(fill(r.starts)["rog cloud"]).toBe("3");
+    expect(fill(r.starts)["pc local"]).toBe("1");
+    expect(r.skips.at(-1)?.why).toContain("rog has local_allowed = false");
+  });
+
+  test("with primary = pc, a Task that would go to the PC goes to the ROG", () => {
+    const d = charterWith({ primary: "pc" });
+    // The Mac is full: the next Task would go to the ROG, and the PC (main computer) gets none.
+    const ms = machinesOf(d, {
+      mac: { running: { cloud: 5, local: 3 } },
+      rog: { running: { cloud: 3, local: 1 } },
+    });
+    const r = planStarts({
+      def: d,
+      machines: ms,
+      classTotals: {},
+      tasks: tasks(2),
+      login: signed(),
+    });
+    expect(r.starts).toHaveLength(0);
+    expect(r.skips[0]?.why).toContain(
+      "pc is the owner's main computer; its share goes to rog",
+    );
+    // The ROG has room again: the PC's Task goes there.
+    const r2 = planStarts({
+      def: d,
+      machines: machinesOf(d, { mac: { running: { cloud: 5, local: 3 } } }),
+      classTotals: {},
+      tasks: tasks(6),
+      login: signed(),
+    });
+    expect(r2.starts.every((s) => s.machine === "rog")).toBe(true);
+    expect(r2.starts).toHaveLength(4);
+  });
+
+  test("with primary = rog, its share goes to the PC; with primary = mac, the Mac gets none", () => {
+    const d = charterWith({ primary: "rog" });
+    const r = planStarts({
+      def: d,
+      machines: machinesOf(d, { mac: { running: { cloud: 5, local: 3 } } }),
+      classTotals: {},
+      tasks: tasks(8),
+      login: signed(),
+    });
+    expect(r.starts.every((s) => s.machine === "pc")).toBe(true);
+    const m = planStarts({
+      def: charterWith({ primary: "mac" }),
+      machines: machinesOf(charterWith({ primary: "mac" })),
+      classTotals: {},
+      tasks: tasks(2),
+      login: signed(),
+    });
+    expect(m.starts.every((s) => s.machine !== "mac")).toBe(true);
+    expect(m.starts[0]?.machine).toBe("rog");
   });
 });
 
@@ -542,6 +738,31 @@ describe("a Director pass in a throwaway home", () => {
     const r = await fleet.pass().catch(() => undefined);
     expect(r?.started ?? []).toHaveLength(0);
     expect(fleet.starts).toHaveLength(0);
+  });
+
+  test("a machine signed out of antigravity gets one chat line a day and no AGY work (T185)", async () => {
+    fleet = await makeStandinFleet({ tasks: 2 });
+    const lines: string[] = [];
+    fleet.deps.postOwner = async (l: string) => {
+      lines.push(l);
+    };
+    fleet.deps.checkHere = async () => ({
+      "claude-code": { signedIn: true, detail: "ok", at: "" },
+      antigravity: { signedIn: false, detail: "not signed in", at: "" },
+    });
+    fleet.deps.checkOn = async () => ({
+      "claude-code": { signedIn: true, detail: "ok", at: "" },
+      antigravity: { signedIn: false, detail: "not signed in", at: "" },
+    });
+    const r = await fleet.pass();
+    expect(r.started.some((s) => s.class === "antigravity")).toBe(false);
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.every((l) => l.includes("fleetctl signin antigravity"))).toBe(
+      true,
+    );
+    const first = lines.length;
+    await fleet.pass();
+    expect(lines.length).toBe(first);
   });
 
   test("a Task naming its machine by Sector name runs there", async () => {

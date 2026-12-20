@@ -15,6 +15,13 @@ import { join } from "node:path";
 import { MODEL_LABEL, modelOf, routeOf } from "./agent-model.ts";
 import { headlessPlaced } from "./agent-window.ts";
 import {
+  AGY_PROBE_TIMEOUT_MS,
+  agyMaySignIn,
+  agyProbeEnv,
+  agySignedOutHere,
+  isAgyProgram,
+} from "./agy-guard.ts";
+import {
   ASK_DESCRIPTION,
   ASK_INPUT_SCHEMA,
   ASK_TOOL,
@@ -1412,11 +1419,21 @@ const probed = new Map<string, string | null>();
 export function probeProgram(argv: string[]): string | null {
   const key = argv.join("\u0000");
   if (probed.has(key)) return probed.get(key) ?? null;
+  const isAgy = isAgyProgram(argv[0] as string);
+  // agy signed out opens a browser page and waits for a code nobody sees (task P10.SS1.SH1.T185):
+  // never start it for anything but help or a version while the worker sign-in is missing.
+  if (isAgy && agyMaySignIn(argv) && agySignedOutHere()) {
+    probed.set(key, null);
+    return null;
+  }
   const real = unwrapNpmShim(argv[0] as string) ?? [argv[0] as string];
   const r = spawnSync(real[0] as string, [...real.slice(1), ...argv.slice(1)], {
     encoding: "utf8",
     windowsHide: true,
-    timeout: 20_000,
+    // No standard input: a probe must never wait for a person.
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: isAgy ? AGY_PROBE_TIMEOUT_MS : 20_000,
+    ...(isAgy ? { env: agyProbeEnv() } : {}),
   });
   const text = `${r.stdout ?? ""}${r.stderr ?? ""}`;
   // A program that could not be started is help that cannot be read. Usually that is r.error
