@@ -326,6 +326,123 @@ describe("a terminal outside this window takes typing (P10.SS1.SH1.T213)", () =>
   });
 });
 
+// From the PC, a Mac terminal's bridge never started: the Mac's launchd core has no fleetctl on its PATH.
+describe("a bridge on a machine whose core PATH has no fleetctl (P10.SS1.SH1.T213)", () => {
+  let tb: Mod;
+  beforeAll(async () => {
+    tb = await import(pathToFileURL(joinPath(p, dir, "termbridge.js")).href);
+  });
+  afterEach(() => tb.forgetFleetctlPaths());
+
+  it("keeps the install paths fleetctl's own Sector calls use", async () => {
+    const fleets = await import("../src/fleets.ts");
+    expect(tb.FLEETCTL_INSTALL_PATHS).toEqual(fleets.FLEETCTL_INSTALL_PATHS);
+    expect(tb.FIND_FLEETCTL_LINE).toBe(fleets.findFleetctlLine());
+  });
+
+  it("the herdr API path finds fleetctl where an install puts it, starts the bridge with it, and remembers it", async () => {
+    let labelled = false;
+    const calls: Array<[string, string[], unknown]> = [];
+    const exec = async (bin: string, a: string[], o: unknown) => {
+      calls.push([bin, a, o]);
+      if (bin === "fleetctl")
+        throw new Error(
+          "`herdr.exec`: cannot start fleetctl: No such file or directory (os error 2)",
+        );
+      if (bin === "sh")
+        return { code: 0, stdout: "/Users/m/.local/bin/fleetctl", stderr: "" };
+      labelled = true;
+      return { code: 0, stdout: "{}", stderr: "" };
+    };
+    const deps = {
+      terminals: () => [
+        {
+          address: "mac/t2",
+          labels: labelled ? { "fleet.bridge": label(7001, "mt", false) } : {},
+        },
+      ],
+      exec,
+      fleetctl: async () => ({
+        code: 0,
+        stdout: JSON.stringify({ port: 7101, token: "mt" }),
+        stderr: "",
+      }),
+      apiOff: () => false,
+    };
+    const b = await tb.findViaApi("mac/t2", false, deps);
+    expect(b).toEqual({ port: 7101, token: "mt", path: "api" });
+    expect(calls.map((c) => c[0])).toEqual([
+      "fleetctl",
+      "sh",
+      "/Users/m/.local/bin/fleetctl",
+    ]);
+    expect(calls[1]?.[1]).toEqual(["-c", tb.FIND_FLEETCTL_LINE]);
+    expect(calls[2]?.[1]).toEqual([
+      "term",
+      "serve",
+      "t2",
+      "--detach",
+      "--json",
+    ]);
+    expect((calls[2]?.[2] as { on: string }).on).toBe("mac");
+    // The next start on that machine goes straight to the found path.
+    labelled = false;
+    calls.length = 0;
+    await tb.findViaApi("mac/t2", false, deps);
+    expect(calls.map((c) => c[0])).toEqual(["/Users/m/.local/bin/fleetctl"]);
+  });
+
+  it("the hc fallback does the same through hc exec on that machine", async () => {
+    const asked: string[][] = [];
+    const hcFn = async (a: string[]) => {
+      asked.push(a);
+      const prog = a[a.indexOf("--") + 1];
+      // Only the other machine's core lacks fleetctl; the forward runs here.
+      if (prog === "fleetctl" && a[1] === "--on")
+        return {
+          code: 1,
+          stdout: JSON.stringify({
+            error: {
+              kind: "spawn_failed",
+              message: "cannot start fleetctl: No such file or directory",
+            },
+          }),
+          stderr: "",
+        };
+      if (prog === "sh")
+        return { code: 0, stdout: "/opt/homebrew/bin/fleetctl", stderr: "" };
+      return {
+        code: 0,
+        stdout: JSON.stringify({ port: 7201, token: "hk" }),
+        stderr: "",
+      };
+    };
+    const b = await tb.findViaHc("mac/t3", false, { hc: hcFn });
+    expect(b.path).toBe("hc");
+    const progs = asked.map((a) => a[a.indexOf("--") + 1]);
+    expect(progs.slice(0, 3)).toEqual([
+      "fleetctl",
+      "sh",
+      "/opt/homebrew/bin/fleetctl",
+    ]);
+    expect(asked.slice(0, 3).every((a) => a[1] === "--on")).toBe(true);
+  });
+
+  it("says where it looked when fleetctl is nowhere on that machine", async () => {
+    const deps = {
+      terminals: () => [{ address: "mac/t2", labels: {} }],
+      exec: async (bin: string) => {
+        if (bin === "fleetctl") throw new Error("cannot start fleetctl");
+        return { code: 1, stdout: "", stderr: "" };
+      },
+      apiOff: () => false,
+    };
+    await expect(tb.findViaApi("mac/t2", false, deps)).rejects.toThrow(
+      "fleetctl is not on mac's core PATH",
+    );
+  });
+});
+
 // The line the view draws is the line the real bridge sends: the same keys through the real bridge server.
 describe("the view's typed line is the bridge's line (P10.SS1.SH1.T213)", () => {
   const bridges: TermBridge[] = [];
