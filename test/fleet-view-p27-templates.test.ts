@@ -126,6 +126,11 @@ describe("Agents > Templates (P27.SS3.SH1.T3)", () => {
     expect(M.refusalOf(err)).toEqual([
       'model "gpt-5" is not a model of class claude-code',
     ]);
+    expect(
+      M.refusalOf(
+        'invalid changes to builder:\n  model "gpt-5" is not a model of class claude-code',
+      ),
+    ).toEqual(['model "gpt-5" is not a model of class claude-code']);
     expect(M.refusalOf("")).toEqual(["fleetctl gave no reason"]);
   });
 
