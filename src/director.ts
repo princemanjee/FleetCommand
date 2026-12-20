@@ -24,6 +24,7 @@ import { freemem } from "node:os";
 import { CLASS_LABEL } from "./adapters.ts";
 import { modelOf } from "./agent-model.ts";
 import { loadTemplates, toAgentTemplate } from "./agent-templates.ts";
+import { noticeAgySignedOut, postOwnerLine } from "./agy-notice.ts";
 import {
   type Charter,
   charterFile,
@@ -38,6 +39,11 @@ import {
   valueWords,
 } from "./director-overrides.ts";
 import {
+  type Raised,
+  reviewBlockedTasks,
+  type Unblocked,
+} from "./director-unblock.ts";
+import {
   LABEL_ROLE,
   LABEL_SPACEDOCK,
   LABEL_TASK,
@@ -50,11 +56,6 @@ import {
   thisSector,
 } from "./fleet-home.ts";
 import type { MachineView, Terminal } from "./herdr/types.ts";
-import {
-  type Raised,
-  reviewBlockedTasks,
-  type Unblocked,
-} from "./director-unblock.ts";
 import { appendEvent } from "./ledger.ts";
 import {
   countFetchTimeouts,
@@ -68,14 +69,14 @@ import { ROUTE_LABEL } from "./local-route.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { type PlanItem, readPlan, setItem } from "./plan-store.ts";
 import { findProgram } from "./program-path.ts";
-import { enqueueWake, wakeQueuePaths } from "./wake-queue.ts";
 import { selfCommand } from "./self-command.ts";
+import { readyTasksFor } from "./supervisor.ts";
 import {
   SUPERVISOR_OVERRIDE_ENDED_KIND,
   SUPERVISOR_SKIPPED_KIND,
   SUPERVISOR_STARTED_KIND,
 } from "./supervisor-log.ts";
-import { readyTasksFor } from "./supervisor.ts";
+import { enqueueWake, wakeQueuePaths } from "./wake-queue.ts";
 
 const PLAT = { platform: process.platform as Platform };
 
@@ -976,6 +977,8 @@ export interface DirectorDeps {
   /** Tells the First Mate about a Task blocked with no recorded reason; default: a wake in the fleet home's queue. */
   raise?: (spacedock: string, task: string, line: string) => void;
   log?: (line: string) => void;
+  /** Puts one line in the owner's chat (task P10.SS1.SH1.T185); default: the FleetCommand spacedock's chat. */
+  postOwner?: (line: string) => Promise<void>;
 }
 
 export interface PassResult {
@@ -1131,6 +1134,20 @@ async function refreshLogins(
         const book = readLoginBook(fleetHome);
         book.machines[name] = { ...book.machines[name], ...r };
         writeLoginBook(fleetHome, book);
+        if (r.antigravity !== undefined && !r.antigravity.signedIn) {
+          try {
+            await noticeAgySignedOut(
+              fleetHome,
+              name,
+              new Date(now),
+              deps.postOwner ?? ((line) => postOwnerLine(fleetHome, line)),
+            );
+          } catch (e) {
+            deps.log?.(
+              `director: could not tell the owner ${name} is signed out of antigravity: ${e instanceof Error ? e.message : e}`,
+            );
+          }
+        }
       } finally {
         rt.loginRunning.delete(name);
       }

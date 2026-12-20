@@ -1,4 +1,5 @@
 ---
+layout: home
 title: The creator
 description: Prince Rehman Manjee, who designed and built FleetCommand.
 status: draft for owner review

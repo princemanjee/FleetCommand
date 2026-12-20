@@ -37,6 +37,15 @@
       "note": "the same roster fields (risk, lead, autorestart, desc); the machines of a spacedock are set with spacedock attach"
     },
     {
+      "hp": "agent template",
+      "args": "<slug>",
+      "hpOutput": "none: new in fleetctl (Agents > Templates, task P27.SS3.SH1.T3)",
+      "fleetctl": "fleetctl agent template list|show <slug> --json --root <project>; fleetctl agent template set <slug> [--model <m>] [--class <c>] [--effort <e>] [--skills <list>] [--tools <list>] [--mcp <list>] [--machines <list>] [--done <text>] [--role <text>] [--read-only] --scope project|fleet [--why <reason>] --root <project>",
+      "output": "json: { templates: [{ slug, rank, class, model, effort, source, check, load }] } for list; { fields, check, skills, load } for show; text for set",
+      "status": "implemented",
+      "note": "the Agents > Templates page: list and show are reads; set runs the template check first and refuses a failing change, and writes the project's copy or opens a FleetCommand Task by scope"
+    },
+    {
       "hp": "approve",
       "args": "<id>",
       "hpOutput": "text: approved; a message to the agent goes to the project chat",
@@ -62,6 +71,24 @@
       "output": "json: the same shape; content is empty for a binary file and cut at 1 MB (truncated)",
       "status": "implemented",
       "note": "the Changes tab's file view; the screen names the Task with tid and the spacedock with p"
+    },
+    {
+      "hp": "fs write",
+      "args": "",
+      "hpOutput": "json: { task, branch, path, size }",
+      "fleetctl": "fleetctl fs write --task <id> --path <p> --owner [--repo <path>] --json",
+      "output": "json: the same shape; the new content is read from standard input; refused from an agent's Berth, on main and in a public repository",
+      "status": "implemented",
+      "note": "the file view's Commit button, step one (the owner's edit, D5); the screen names the Task with tid and the spacedock with p"
+    },
+    {
+      "hp": "git commit",
+      "args": "",
+      "hpOutput": "json: { task, branch, sha, files, ledger }",
+      "fleetctl": "fleetctl git commit --task <id> --file <path> [-m <message>] --owner [--repo <path>] --json",
+      "output": "json: the same shape; commits on the Task branch through the Berth's commit hook (no co-author) and records git.owner_commit in the ledger",
+      "status": "implemented",
+      "note": "the file view's Commit button, step two (the owner's edit, D5); refused from an agent's Berth, on main and in a public repository"
     },
     {
       "hp": "fs tree",
@@ -352,6 +379,24 @@
       "note": "assigns the task, sends the new owner a mailbox message about it and keeps the same line as a task note"
     },
     {
+      "hp": "services list",
+      "args": "",
+      "hpOutput": "json: { this_host, services: [{ name, what, host, may_run_on, locked, movable, state, saw, checked_at, keeper }] }",
+      "fleetctl": "fleetctl services list --json",
+      "output": "json: the same shape",
+      "status": "implemented",
+      "note": "Machines > Services and each machine's Services tab; the page reads no file, only this answer"
+    },
+    {
+      "hp": "services move",
+      "args": "<name>",
+      "hpOutput": "text: the move's steps",
+      "fleetctl": "fleetctl services move <name> --to <machine>",
+      "output": "text: the move's steps; a locked service is always refused",
+      "status": "implemented",
+      "note": "the host picker and Move button on a movable service (OmniRoute, the plan home, the First Mate); a locked row shows no button"
+    },
+    {
       "hp": "task note",
       "args": "<id> <text>",
       "hpOutput": "text: ok",
@@ -458,6 +503,15 @@
       "output": "json: the same shape; source and machine are empty (a berth is in the spacedock's own repository on this machine), merged is true or false, a file is added, modified, deleted or untracked",
       "status": "implemented",
       "note": "the task branch against the default branch, uncommitted and untracked work included; the berth is that worktree, and a berth that is gone is read from its branch (pruned)"
+    },
+    {
+      "hp": "term open",
+      "args": "<id> --shell",
+      "hpOutput": "-",
+      "fleetctl": "fleetctl term open <task> --shell",
+      "output": "text: opened kept shell <address> in berth <path> for <task>",
+      "status": "implemented",
+      "note": "the Terminal tab's live shell: starts a kept shell in the Task's Berth the first time, then finds it again; FleetView views it over the terminal bridge"
     },
     {
       "hp": "worktree merge",

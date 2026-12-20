@@ -4,7 +4,7 @@
 // opened (`secret-request-enter:<name>`), the request is answered with a throwaway value through `fleetctl secret
 // answer`, and the page is shown again. Frames go to <out>; the scratch Berth's .env is read at the end.
 //   bun dev/p18-secret-request-window.ts <out folder>
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -16,6 +16,11 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import {
+  openProofWindow,
+  type ProofWindow,
+  showWindowFlag,
+} from "./proof-window.ts";
 
 const out = resolve(process.argv[2] ?? "p18-shots");
 mkdirSync(out, { recursive: true });
@@ -73,7 +78,8 @@ const shot = (name: string) => {
   run(["shot", f]);
   console.log(`frame: ${f}`);
 };
-let kid: ReturnType<typeof spawn> | undefined;
+// Task P10.SS1.SH1.T171: the window never shows on the owner's desktop (dev/proof-window.ts).
+let win: ProofWindow | undefined;
 try {
   const lines: string[] = [];
   const code = runInstallCommand(["ui"], {
@@ -90,8 +96,13 @@ try {
     join(appHome, "shared.json"),
     JSON.stringify({ "frame.welcomed": "finished" }),
   );
-  kid = spawn(app, [], { env, stdio: "ignore", detached: true });
-  kid.unref();
+  win = openProofWindow({
+    app,
+    env,
+    appHome,
+    name: `fc-proof-p18-${process.pid}`,
+    show: showWindowFlag(),
+  });
   for (let i = 0; run(["status"]).status !== 0; i++) {
     if (i > 120) throw new Error("no window");
     await sleep(500);
@@ -124,10 +135,7 @@ try {
   shot("3-after-answer");
   console.log(`\nwindow status: ${run(["status"]).stdout.slice(0, 1500)}`);
 } finally {
-  run(["do", "app.quit"]);
-  try {
-    if (kid?.pid) process.kill(kid.pid);
-  } catch {}
+  win?.close();
   core.stop();
   rmSync(appHome, { recursive: true, force: true, maxRetries: 5 });
   console.log(`scratch kept: ${root}`);

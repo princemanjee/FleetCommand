@@ -95,6 +95,7 @@ export const realRun: Runner = (argv, timeoutMs) => {
     encoding: "utf8",
     timeout: timeoutMs,
     stdio: ["ignore", "pipe", "ignore"],
+    windowsHide: true,
   });
   return { code: r.status ?? 1, stdout: r.stdout ?? "" };
 };
@@ -565,4 +566,5 @@ export const SERVICES_USAGE = [
   "       fleetctl services check [--json] [--post]",
   "       fleetctl services ensure <name>",
   "       fleetctl services install [--dry-run] [--fleetctl <path>]",
+  "       fleetctl services move <name> --to <machine> [--dry-run]",
 ].join("\n");

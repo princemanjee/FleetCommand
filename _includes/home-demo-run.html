@@ -1,0 +1,88 @@
+{% comment %}
+  The replayed run (D8): one real fleetctl session, assets/demo/run.json, played by assets/demo/player.js from
+  assets/demo/run.data.js (so it plays opened from disk too). The whole session is written in below by
+  `bun scripts/demo-static.ts` from run.json, never by hand: without JavaScript, and under reduced motion, it is
+  all there is.
+{% endcomment %}{% raw %}<div class="t-panel demo-term" data-demo-run="assets/demo/run.json">
+  <div class="t-titlebar"><strong>fleetctl</strong><span class="t-tb-meta">a real run, replayed</span></div>
+  <div class="demo-screen">
+    <pre class="demo-static" tabindex="0" role="region" aria-label="The whole fleetctl session, as text"><!-- demo:transcript:start --><span class="demo-cmd"><span class="demo-prompt">$ </span>fleetctl bug add --project shop --title "Cart total ignores quantity" --happens "Two of a 5.00 item add up to 5.00" --should "Two of a 5.00 item add up to 10.00" --steps "Old carts hold items with no qty. Ask the owner first whether such an item counts as 1 or 0." --severity high</span>
+reported B1 in shop: fix Task P1.SS1.SH1.T1 in the Bugs Ship P1.SS1.SH1
+<span class="demo-cmd"><span class="demo-prompt">$ </span>fleetctl dispatch P1.SS1.SH1.T1 --class claude-code --model haiku</span>
+fleetctl dispatch: no agent template named for P1.SS1.SH1.T1; using builder (set one with fleetctl plan set P1.SS1.SH1.T1 --agent &lt;slug&gt;; dispatch will refuse a Task with no template once fleetctl plan backfill-agents has run)
+fleetctl dispatch: P1.SS1.SH1.T1 has no try-it steps in its description; a Task started from a named template is refused without them
+dispatched P1.SS1.SH1.T1 as t1 (claude-code) in /private/tmp/fleet-demo/shop/.fleet/spacedock/cmd-P1.SS1.SH1.T1; space shop, tab shop:P1.SS1.SH1.T1
+template builder (no template named)
+template builder: effort medium (--effort)
+template builder: tools Read, Edit, Write, Grep, Glob, Bash (--tools, --allowedTools)
+template builder: MCP servers: none (--strict-mcp-config)
+template builder: settings: project and local only; the owner's hooks and the no-co-author lines passed back (--setting-sources, --settings)
+template builder: skills: none (--disable-slash-commands)
+<span class="demo-cmd"><span class="demo-prompt">$ </span>fleetctl status</span>
+shop: 1 in flight, 0 queued, 1 waiting on you, 1 open in tasks
+  WAITING ON YOU P1.SS1.SH1.T1.D1 (gates P1.SS1.SH1.T1): Bug B1 (cart total ignores quantity): old cart items have no qty field. How should an item with no qty count toward the total: as 1 or as 0? [recommended: Count as 1 (price once)]
+  P1.SS1.SH1.T1 [doing] needs-decision just now: Bug B1 (cart total ignores quantity): old cart items have no qty field. How should an item with no qty count toward the total: as 1 or as 0?
+    OPEN needs-decision ask-mxvrtkn9-1-1 (just now): Bug B1 (cart total ignores quantity): old cart items have no qty field. How should an item with no qty count toward the total: as 1 or as 0?
+<span class="demo-cmd"><span class="demo-prompt">$ </span>fleetctl answer P1.SS1.SH1.T1.D1 --option 1 --words "Count it as 1."</span>
+answered P1.SS1.SH1.T1.D1: Count as 1 (price once)
+<span class="demo-cmd"><span class="demo-prompt">$ </span>fleetctl status</span>
+shop: 1 in flight, 0 queued
+  P1.SS1.SH1.T1 [review] done just now: Fixed B1: cart total now multiplies price by qty; items with no qty count as 1 (owner's answer). Added red-then-green tests; bun run check passes (3 pass). Com…
+  decided (last 24h):
+    11:37 P1.SS1.SH1.T1 resolved: answered on the Decisions page: Count as 1 (price once)
+    11:37 P1.SS1.SH1.T1.D1 you decided: Bug B1 (cart total ignores quantity): old cart items have no qty field. How should an item with no qty count toward the total: as 1 or as 0? -&gt; Count as 1 (pri…
+  finished (last 24h):
+    11:37 P1.SS1.SH1.T1 done: Fixed B1: cart total now multiplies price by qty; items with no qty count as 1 (owner's answer). Added red-then-green tests; bun run check passes (3 pass). Com…
+<span class="demo-cmd"><span class="demo-prompt">$ </span>fleetctl berth diff P1.SS1.SH1.T1</span>
+P1.SS1.SH1.T1: fleet/cmd/P1.SS1.SH1.T1 against main (23b95c5), 2 ahead, 0 behind, 0 uncommitted
+
+Commits (2):
+  6507c1a Add tests for quantity in cart total, including old items with no qty (B1)
+  28156db Multiply cart item price by qty; old items with no qty count as 1 (B1)
+
+Changes (2 files):
+modified	+2	-1	cart.js
+@@ -1,3 +1,4 @@
+ export function total(items) {
+-  return items.reduce((sum, item) =&gt; sum + item.price, 0);
++  // Old cart items have no qty; they count as 1.
++  return items.reduce((sum, item) =&gt; sum + item.price * (item.qty ?? 1), 0);
+ }
+modified	+4	-0	cart.test.js
+@@ -8,3 +8,7 @@ test("an empty cart totals 0", () =&gt; {
+ test("two of a 5.00 item add up to 10.00", () =&gt; {
+   expect(total([{ price: 5, qty: 2 }])).toBe(10);
+ });
++
++test("an old item with no qty counts as 1", () =&gt; {
++  expect(total([{ price: 5 }])).toBe(5);
++});
+<span class="demo-cmd"><span class="demo-prompt">$ </span>cd .fleet/spacedock/cmd-P1.SS1.SH1.T1 &amp;&amp; bun test</span>
+bun test v1.5.0 (9749a871a)
+
+ 3 pass
+ 0 fail
+ 3 expect() calls
+Ran 3 tests across 1 file. [3.00ms]
+<span class="demo-cmd"><span class="demo-prompt">$ </span>fleetctl task accept P1.SS1.SH1.T1 "bun test passes"</span>
+accepted P1.SS1.SH1.T1: "bun test passes"
+<span class="demo-cmd"><span class="demo-prompt">$ </span>fleetctl ship merge P1.SS1.SH1.T1</span>
+merged P1.SS1.SH1.T1 into main (28156dbc772a92a6d96527c8323c654142429915)
+<span class="demo-cmd"><span class="demo-prompt">$ </span>fleetctl bug show B1 --project shop</span>
+B1  Cart total ignores quantity
+project: shop
+state: closed (closed 2026-12-20T11:37:49.520Z)
+severity: high
+fix Task: P1.SS1.SH1.T1 (done) in Ship P1.SS1.SH1
+reported: 2026-12-20T11:36:25.598Z
+what happens: Two of a 5.00 item add up to 5.00
+what should happen: Two of a 5.00 item add up to 10.00
+steps: Old carts hold items with no qty. Ask the owner first whether such an item counts as 1 or 0.
+<!-- demo:transcript:end --></pre>
+    <pre class="demo-live" aria-hidden="true"></pre>
+  </div>
+  <div class="demo-controls" hidden>
+    <button type="button" class="t-btn t-btn--secondary t-btn--sm" data-demo-replay>Replay</button>
+    <button type="button" class="t-btn t-btn--ghost t-btn--sm" data-demo-all>Show all</button>
+  </div>
+</div>{% endraw %}

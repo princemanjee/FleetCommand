@@ -428,6 +428,8 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
 
   it("every fleetctl call the mod makes is a classified read or a known change", () => {
     const WRITES = new Set([
+      // Agents > Templates (task P27.SS3.SH1.T3): `set` is the change; `list` and `show` are read calls, named by three words in READ_ONLY.
+      "agent template",
       "project rm",
       "project attach",
       "project detach",
@@ -438,6 +440,8 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
       "agent set",
       "worktree merge",
       "worktree prune",
+      "term open", // the Terminal tab's live shell: starts a kept shell in the Berth, only on the owner's click
+      "term serve", // the bridge (bridgeclient.js), started in a kept Herdr terminal when a view opens
       "watch reset-restarts",
       "watch manual-stop",
       "vm sudo",
@@ -476,6 +480,13 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
       "mr comment",
       // The Mailbox's done and snoozed marks on the plan home (task P10.SS1.SH1.T91).
       "mailbox mark",
+      // The Move button on a movable service (task P27.SS1.SH1.T3); a locked row has no button.
+      "services move",
+      // The file view's Commit button (task P22.SS1.SH1.T3): the owner's edit, then its commit on the Task branch.
+      "fs write",
+      "git commit",
+      // The owner opens a headless agent: it gets its tab in this window (task P10.SS1.SH1.T171).
+      "agent show",
     ]);
     // Not run through the cached path on purpose: a program that waits, a write or a one-off the screens start by hand.
     const DIRECT = new Set([

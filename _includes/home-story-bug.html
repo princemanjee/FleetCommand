@@ -1,0 +1,71 @@
+<!-- Section 2, Story one: one bug from report to merge (approved copy, section 2; D4, D8). Told by the step
+     panels, each tagged with its area, beside the FleetView video of the same real run the hero replays. The
+     copy's step 4 (the work is saved as it moves) is not shown by the recorded run, so it is cut, as the copy's
+     note 6 asks; the push on every report is in the Features section. The caption list is written in by
+     `bun scripts/demo-static.ts` from assets/demo/captions.vtt. -->
+<section id="story-bug" class="hyp-panel hyp-m-panel home-section" aria-labelledby="story-bug-title">
+  <header class="hyp-titlebar hyp-m-titlebar">
+    <h2 id="story-bug-title" class="hyp-titlebar-title hyp-title-3">One bug, followed from the report to the merged fix</h2>
+  </header>
+  <div class="hyp-panel-body">
+    <p class="hyp-body-lg home-intro">Someone used to file the bug, open a ticket, find a free person, watch the work, push it, review it and merge it. Here is the same bug with FleetCommand. You file it, and you accept the fix. The steps in between run on their own.</p>
+    <div class="home-split">
+      <ol class="home-steps">
+        <li class="hyp-card hyp-m-card home-step">
+          <p class="home-step-head"><strong class="hyp-label">Step 1. The bug is filed.</strong> <span class="hyp-badge hyp-badge--primary hyp-small">Bug tracking</span></p>
+          <p class="hyp-body">One command, or the Report a bug button, records the bug and makes its fix task in the same step.</p>
+        </li>
+        <li class="hyp-card hyp-m-card home-step">
+          <p class="home-step-head"><strong class="hyp-label">Step 2. The supervisor starts an agent.</strong> <span class="hyp-badge hyp-badge--primary hyp-small">Orchestration</span></p>
+          <p class="hyp-body">The supervisor (the First Mate) dispatches the fix task. Nobody has to pick it up by hand.</p>
+        </li>
+        <li class="hyp-card hyp-m-card home-step">
+          <p class="home-step-head"><strong class="hyp-label">Step 3. The agent works in its own copy.</strong> <span class="hyp-badge hyp-badge--primary hyp-small">Agents and coding</span></p>
+          <p class="hyp-body">The agent gets the task and a copy of the repository on its own branch (a Berth). Your main branch is not touched.</p>
+        </li>
+        <li class="hyp-card hyp-m-card home-step">
+          <p class="home-step-head"><strong class="hyp-label">Step 4. The check runs before the merge.</strong> <span class="hyp-badge hyp-badge--primary hyp-small">DevOps</span></p>
+          <p class="hyp-body">The merge guard runs the repository's check on the merged result. If it fails, nothing is merged and the message says why.</p>
+        </li>
+        <li class="hyp-card hyp-m-card home-step">
+          <p class="home-step-head"><strong class="hyp-label">Step 5. The fix is accepted, merged and the bug closes.</strong> <span class="hyp-badge hyp-badge--primary hyp-small">Bug tracking</span></p>
+          <p class="hyp-body">An agent cannot accept its own work. You, or the supervisor for checked work, accept it; it merges, and the bug closes when its fix task is done.</p>
+        </li>
+      </ol>
+      <div class="home-stack">
+        <figure class="home-figure home-video demo-video">
+          <div class="ds-terminal home-screen home-screen--flush" data-theme="dark">
+            <section class="t-panel">
+              <div class="t-titlebar"><strong>FleetView</strong><span class="t-tb-meta">the same run</span></div>
+              <video controls muted playsinline preload="none" poster="{{ home_root }}assets/demo/poster.jpg" width="1280" height="360" aria-describedby="video-captions">
+                <source src="{{ home_root }}assets/demo/fleetview.mp4" type="video/mp4">
+                <track kind="captions" src="{{ home_root }}assets/demo/captions.vtt" srclang="en" label="English" default>
+                Your browser does not play video. The captions below tell what it shows.
+              </video>
+            </section>
+          </div>
+          <figcaption class="hyp-small home-caption">
+            <span>FleetView during the same run. Muted, with captions.</span>
+            <ol class="demo-captions home-captions" id="video-captions"><!-- demo:captions:start -->
+<li data-cue-start="1.54" data-cue-end="6.94"><time>0:01</time> A bug is filed; its fix Task is made at once</li>
+<li data-cue-start="6.99" data-cue-end="14.57"><time>0:06</time> The fix Task is dispatched to an agent</li>
+<li data-cue-start="14.62" data-cue-end="53.69"><time>0:14</time> The agent stops to ask a question</li>
+<li data-cue-start="53.74" data-cue-end="55.64"><time>0:53</time> The agent reports done</li>
+<li data-cue-start="55.69" data-cue-end="59.46"><time>0:55</time> The check passes</li>
+<li data-cue-start="59.51" data-cue-end="65.70"><time>0:59</time> The work is accepted and merged</li>
+<li data-cue-start="65.75" data-cue-end="73.10"><time>1:05</time> The bug is closed</li>
+<!-- demo:captions:end --></ol>
+          </figcaption>
+        </figure>
+        <p class="hyp-body home-note"><strong>Every step is on the record.</strong> The Ship's Log keeps each report, message and order, so you can read back exactly what happened.</p>
+        <p class="hyp-body home-note">What still came to a person in this story: filing the bug, and accepting the fix.</p>
+      </div>
+    </div>
+    <ul class="home-more hyp-small" aria-label="Read more about this story">
+      <li><a href="{% include home-doc.html to="/docs/manuals/faq/#how-does-a-task-go-from-idea-to-merged" %}">Read more: How does a task go from idea to merged?</a></li>
+      <li><a href="{% include home-doc.html to="/docs/manuals/faq/#how-do-i-report-a-bug" %}">How do I report a bug?</a></li>
+      <li><a href="{% include home-doc.html to="/docs/manuals/instructions/#the-merge-guard" %}">The merge guard</a></li>
+      <li><a href="{% include home-doc.html to="/docs/manuals/user/#20-ships-log" %}">Ship's Log</a></li>
+    </ul>
+  </div>
+</section>

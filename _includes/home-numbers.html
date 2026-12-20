@@ -1,0 +1,24 @@
+<!-- Section 8, Numbers (approved copy, section 8; D13: "Yes, counts only, no money"). Four counts from
+     _data/fleet_numbers.yml, which scripts/fleet-numbers.ts writes at publish; a count it did not write is left off. -->
+{%- assign home_numbers = site.data.fleet_numbers -%}
+<section id="numbers" class="hyp-panel hyp-m-panel home-section" aria-labelledby="numbers-title">
+  <header class="hyp-titlebar hyp-m-titlebar">
+    <h2 id="numbers-title" class="hyp-titlebar-title hyp-title-3">From one working fleet</h2>
+  </header>
+  <div class="hyp-panel-body">
+    <p class="hyp-body home-intro">Counted at the last publish. Counts only.</p>
+{%- if home_numbers %}
+    <ul class="home-numbers">
+      {%- if home_numbers.tasks_done != nil %}<li class="hyp-card hyp-m-card"><span class="hyp-display home-count">{{ home_numbers.tasks_done }}</span> <span class="hyp-label">tasks done</span></li>{% endif %}
+      {%- if home_numbers.merges != nil %}<li class="hyp-card hyp-m-card"><span class="hyp-display home-count">{{ home_numbers.merges }}</span> <span class="hyp-label">merges</span></li>{% endif %}
+      {%- if home_numbers.agents_run != nil %}<li class="hyp-card hyp-m-card"><span class="hyp-display home-count">{{ home_numbers.agents_run }}</span> <span class="hyp-label">agents run</span></li>{% endif %}
+      {%- if home_numbers.machines != nil %}<li class="hyp-card hyp-m-card"><span class="hyp-display home-count">{{ home_numbers.machines }}</span> <span class="hyp-label">machines</span></li>{% endif %}
+    </ul>
+{%- else %}
+    <p class="hyp-body home-empty">No counts were recorded at this publish.</p>
+{%- endif %}
+    <ul class="home-more hyp-small" aria-label="Read more about the numbers">
+      <li><a href="{% include home-doc.html to="/docs/manuals/user/#20-ships-log" %}">Read more: Ship's Log</a></li>
+    </ul>
+  </div>
+</section>

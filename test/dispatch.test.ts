@@ -217,6 +217,23 @@ describe("pure helpers", () => {
       "fleet.spacedock": "dock",
       "fleet.role": "commander",
       "fleet.kind": "build",
+      "fleet.space": "dock",
+      "fleet.tab": TASK,
+    });
+    // Task P10.SS1.SH1.T171: the window's labels only when the agent is to be shown.
+    expect(
+      commanderLabels({
+        task: TASK,
+        ship: SHIP,
+        spacedock: "dock",
+        kind: "build",
+        space: "dock",
+        tab: TASK,
+        show: true,
+      }),
+    ).toMatchObject({
+      "fleet.space": "dock",
+      "fleet.tab": TASK,
       "herdr.space": "dock",
       "herdr.tab": TASK,
     });
@@ -246,12 +263,12 @@ describe("dispatch against a fake core", () => {
     };
     const a = await dispatchTask(
       fakeCore().client,
-      { task: TASK, repo: one, kind: "build", shipClass: CLASS },
+      { task: TASK, repo: one, kind: "build", shipClass: CLASS, show: true },
       { home: base, ledger: LEDGER, window, ...noSleep },
     );
     const b = await dispatchTask(
       fakeCore().client,
-      { task: TASK, repo: two, kind: "build", shipClass: CLASS },
+      { task: TASK, repo: two, kind: "build", shipClass: CLASS, show: true },
       { home: base, ledger: LEDGER, window, ...noSleep },
     );
     expect(a.spacedock).not.toBe(b.spacedock);
@@ -289,6 +306,38 @@ describe("dispatch against a fake core", () => {
     );
   });
 
+  // Task P10.SS1.SH1.T171: by default the Commander is headless: no window label, so no tab and
+  // no window; the core keeps it; the window is never asked to name anything.
+  test("a Commander runs headless by default: no window labels, kept by the core, the window untouched", async () => {
+    const repo = await sampleRepo();
+    const core = fakeCore();
+    const seenByWindow: unknown[] = [];
+    const window: WindowNamer = async (req) => {
+      seenByWindow.push(req);
+      return [];
+    };
+    const r = await dispatchTask(
+      core.client,
+      { task: TASK, repo, kind: "build", shipClass: CLASS },
+      { home: base, ledger: LEDGER, window, ...noSleep },
+    );
+    const spacedock = repo.split(/[\\/]/).pop() as string;
+    expect(r.labels["herdr.space"]).toBeUndefined();
+    expect(r.labels["herdr.tab"]).toBeUndefined();
+    expect(r.labels).toMatchObject({
+      "fleet.space": spacedock,
+      "fleet.tab": `${spacedock}:${TASK}`,
+    });
+    const run = core.method("terminal.run")[0]?.params as Record<
+      string,
+      unknown
+    >;
+    expect(run.keep).toBe(true);
+    expect(seenByWindow).toEqual([]);
+    expect(r.space).toBe(spacedock);
+    expect(r.tab).toBe(`${spacedock}:${TASK}`);
+  });
+
   test("takes a berth, starts the harness there with the brief, labels it, records it", async () => {
     const repo = await sampleRepo();
     const core = fakeCore();
@@ -299,7 +348,14 @@ describe("dispatch against a fake core", () => {
     };
     const r = await dispatchTask(
       core.client,
-      { task: TASK, repo, kind: "build", shipClass: CLASS, model: "haiku" },
+      {
+        task: TASK,
+        repo,
+        kind: "build",
+        shipClass: CLASS,
+        model: "haiku",
+        show: true,
+      },
       {
         home: base,
         ledger: LEDGER,
@@ -799,10 +855,21 @@ describe("fleetctl dispatch (fake session)", () => {
     const body = JSON.parse(r.out.join("\n"));
     expect(body.task).toBe(TASK);
     expect(body.class).toBe("claude-code");
-    expect(body.labels["herdr.tab"]).toBe(`${body.spacedock}:${TASK}`);
+    // Headless by default (task P10.SS1.SH1.T171).
+    expect(body.labels["fleet.tab"]).toBe(`${body.spacedock}:${TASK}`);
+    expect(body.labels["herdr.tab"]).toBeUndefined();
     const text = await run([TASK, "--repo", repo], core);
     expect(text.code).toBe(1);
     expect(text.err.join(" ")).toContain("already_dispatched");
+  });
+
+  test("--show puts the Commander in the Herdr window (task P10.SS1.SH1.T171)", async () => {
+    const repo = await sampleRepo();
+    const r = await run([TASK, "--repo", repo, "--show", "--json"]);
+    expect(r.code).toBe(0);
+    const body = JSON.parse(r.out.join("\n"));
+    expect(body.labels["herdr.space"]).toBe(body.spacedock);
+    expect(body.labels["herdr.tab"]).toBe(`${body.spacedock}:${TASK}`);
   });
 
   test("bug B1: dispatch from outside the repository accepts --root", async () => {
@@ -873,9 +940,28 @@ describe.skipIf(findHc() === undefined)(
           "fleet.task": TASK,
           "fleet.ship": SHIP,
           "fleet.spacedock": spacedock,
+          "fleet.space": spacedock,
+          "fleet.tab": `${spacedock}:${TASK}`,
+        });
+        // Task P10.SS1.SH1.T171: headless, and kept by the core itself.
+        expect(got.labels?.["herdr.space"]).toBeUndefined();
+        expect(got.keep).toBe(true);
+        // `fleetctl agent show` gives it the window's labels on request, nothing restarted.
+        const { showAgent } = await import("../src/agent-window.ts");
+        const shown = await showAgent(client, r.address);
+        expect(shown).toEqual({
+          address: r.address,
+          outcome: "shown",
+          space: spacedock,
+          tab: `${spacedock}:${TASK}`,
+        });
+        const after = hcJson(["get", r.address]) as Terminal;
+        expect(after.labels).toMatchObject({
           "herdr.space": spacedock,
           "herdr.tab": `${spacedock}:${TASK}`,
         });
+        expect(after.created_ms).toBe(got.created_ms);
+        expect((await showAgent(client, r.address)).outcome).toBe("already");
         expect(got.name).toBe("cmd-p1.ss1.sh2.t1");
         expect(realpathSync(got.cwd)).toBe(realpathSync(r.berth.path));
         expect((await listAgents(client)).map((a) => a.address)).toEqual([

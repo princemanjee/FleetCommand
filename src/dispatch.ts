@@ -11,7 +11,11 @@
 //
 // Labels on the terminal (what `hc get <terminal> --json` shows):
 //   fleet.task, fleet.ship (when the Task has a Ship), fleet.spacedock, fleet.role,
-//   fleet.kind, fleet.class (from the adapter), herdr.space and herdr.tab.
+//   fleet.kind, fleet.class (from the adapter), fleet.space and fleet.tab, and herdr.space
+//   and herdr.tab only when the agent is shown in the window (`--show` or the fleet setting
+//   `agents_in_window: "on"`; task P10.SS1.SH1.T171, src/agent-window.ts). By default the
+//   Commander runs headless: no tab, no window, the core asked to keep it, and FleetView shows
+//   it only when the owner opens it.
 // `herdr.space` and `herdr.tab` are the labels the Herdr window reads: a terminal that
 // carries `herdr.space` is shown in that space, an id the window does not know becomes a
 // new space, and `herdr.tab` picks (or makes) its tab. Both ids are chosen here: the space
@@ -25,6 +29,11 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import {
+  LABEL_HERDR_SPACE,
+  LABEL_HERDR_TAB,
+  placementLabels,
+} from "./agent-window.ts";
 import {
   closeAgent,
   harnessLimits,
@@ -185,9 +194,8 @@ export const LABEL_SHIP = "fleet.ship";
 export const LABEL_SPACEDOCK = "fleet.spacedock";
 export const LABEL_ROLE = "fleet.role";
 export const LABEL_KIND = "fleet.kind";
-/** The labels the Herdr window reads to place a terminal. */
-export const LABEL_HERDR_SPACE = "herdr.space";
-export const LABEL_HERDR_TAB = "herdr.tab";
+/** The labels the Herdr window reads to place a terminal (src/agent-window.ts). */
+export { LABEL_HERDR_SPACE, LABEL_HERDR_TAB };
 
 /**
  * The Herdr tab id of a terminal of `spacedock`: `<spacedock>:<name>`. The window's tab ids
@@ -251,6 +259,11 @@ export interface DispatchInput {
   localRoute?: LocalRoute;
   /** How long to wait for the harness to be idle. */
   readyTimeoutMs?: number;
+  /**
+   * Give the Commander a tab in the Herdr window (task P10.SS1.SH1.T171). Default false: it runs
+   * headless in herdr-core and FleetView shows it only when the owner opens it.
+   */
+  show?: boolean;
   /**
    * A fixed brief sent instead of the one rendered from the plan (and no Subspace Sitrep): the
    * landing queue's catch-up worker (task P2.SS1.SH1.T57) gets one fixed line.
@@ -442,6 +455,8 @@ export function commanderLabels(a: {
   kind: BriefKind;
   space: string;
   tab: string;
+  /** Also carry the Herdr window's labels, so the window opens a tab for it (task P10.SS1.SH1.T171). Default false: headless. */
+  show?: boolean;
 }): Record<string, string> {
   return {
     [LABEL_TASK]: a.task,
@@ -449,8 +464,7 @@ export function commanderLabels(a: {
     [LABEL_SPACEDOCK]: a.spacedock,
     [LABEL_ROLE]: "commander",
     [LABEL_KIND]: a.kind,
-    [LABEL_HERDR_SPACE]: a.space,
-    [LABEL_HERDR_TAB]: a.tab,
+    ...placementLabels(a.space, a.tab, a.show === true),
   };
 }
 
@@ -1111,6 +1125,7 @@ export async function dispatchTask(
             kind: input.kind,
             space,
             tab,
+            show: input.show === true,
           }),
           ...routed?.labels,
         },
@@ -1133,7 +1148,9 @@ export async function dispatchTask(
     return fail("launch", e);
   }
 
-  if (deps.window !== undefined) {
+  // Headless (task P10.SS1.SH1.T171): the window is not asked to name anything, since it shows
+  // nothing; launchAgent asked the core to keep the terminal, as the window's adoption did.
+  if (input.show === true && deps.window !== undefined) {
     try {
       warnings.push(
         ...(await deps.window({

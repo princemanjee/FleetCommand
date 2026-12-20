@@ -83,7 +83,8 @@
       "keeper": "local.omniroute.server (KeepAlive)",
       "host": "macos",
       "may_run_on": [
-        "macos"
+        "macos",
+        "pc"
       ]
     },
     {

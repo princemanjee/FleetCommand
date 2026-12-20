@@ -27,7 +27,8 @@ export const chain: any = new Proxy(function chainStub() {}, {
 
 export function importedNames(): Record<string, string[]> {
   const out: Record<string, Set<string>> = {};
-  const re = /import\s*\{([^}]*)\}\s*from\s*"(gpui-kit|gpui-base|herdr)"/g;
+  const re =
+    /import\s*\{([^}]*)\}\s*from\s*"(gpui-kit|gpui-base|herdr|websocket)"/g;
   for (const f of readdirSync(modDir).filter((n) => n.endsWith(".js"))) {
     const src = readFileSync(joinPath(platform, modDir, f), "utf8");
     for (const m of src.matchAll(re)) {
@@ -45,11 +46,14 @@ export function importedNames(): Record<string, string[]> {
 
 export function installStubs(
   overrides: Partial<
-    Record<"gpui-kit" | "gpui-base" | "herdr", Record<string, unknown>>
+    Record<
+      "gpui-kit" | "gpui-base" | "herdr" | "websocket",
+      Record<string, unknown>
+    >
   > = {},
 ): void {
   const names = importedNames();
-  for (const spec of ["gpui-kit", "gpui-base", "herdr"] as const) {
+  for (const spec of ["gpui-kit", "gpui-base", "herdr", "websocket"] as const) {
     const base: Record<string, unknown> = {};
     for (const n of names[spec] ?? []) base[n] = chain;
     const exports = { ...base, ...(overrides[spec] ?? {}) };
