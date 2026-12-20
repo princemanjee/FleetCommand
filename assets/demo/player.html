@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en" class="ds-terminal" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FleetCommand demo material: the replayed run and the FleetView video</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="../ds/terminal/tokens.scoped.css">
+<link rel="stylesheet" href="../ds/terminal/bundle.css">
+<link rel="stylesheet" href="demo.css">
+<style>
+  body { margin: 0; padding: 24px; background: var(--background); color: var(--text); font-family: var(--font-mono); line-height: 1.5; }
+  main { max-width: 62rem; margin: 0 auto; display: grid; gap: 32px; }
+  h1, h2 { color: var(--primary-strong); font-weight: 700; margin: 0 0 8px; }
+  h1 { font-size: 1.5rem; } h2 { font-size: 1.125rem; }
+  p { margin: 0 0 12px; color: var(--text-secondary); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>One real run, two ways to watch it</h1>
+    <p>A bug is filed, its fix Task is dispatched to an agent, the agent asks a question and gets an answer, the check passes and the work is merged. Both the typed session and the video are from the same run on a scratch Spacedock (see <a href="SOURCE.html">SOURCE.md</a>).</p>
+  </header>
+
+  <section aria-labelledby="run-h">
+    <h2 id="run-h">The session, replayed</h2>
+    <!-- Without JavaScript, or with prefers-reduced-motion, the whole session below is all there is. -->
+    <div class="t-panel demo-term" data-demo-run="run.json">
+      <div class="t-titlebar"><strong>fleetctl</strong><span class="t-tb-meta">a real run, replayed</span></div>
+      <div class="demo-screen">
+        <pre class="demo-static" tabindex="0" role="region" aria-label="The whole fleetctl session, as text"><!-- demo:transcript:start --><span class="demo-cmd"><span class="demo-prompt">$ </span>fleetctl bug add --project shop --title "Cart total ignores quantity" --happens "Two of a 5.00 item add up to 5.00" --should "Two of a 5.00 item add up to 10.00" --steps "Old carts hold items with no qty. Ask the owner first whether such an item counts as 1 or 0." --severity high</span>
+reported B1 in shop: fix Task P1.SS1.SH1.T1 in the Bugs Ship P1.SS1.SH1
+<span class="demo-cmd"><span class="demo-prompt">$ </span>fleetctl dispatch P1.SS1.SH1.T1 --class claude-code --model haiku</span>
+fleetctl dispatch: no agent template named for P1.SS1.SH1.T1; using builder (set one with fleetctl plan set P1.SS1.SH1.T1 --agent &lt;slug&gt;; dispatch will refuse a Task with no template once fleetctl plan backfill-agents has run)
+fleetctl dispatch: P1.SS1.SH1.T1 has no try-it steps in its description; a Task started from a named template is refused without them
+dispatched P1.SS1.SH1.T1 as t1 (claude-code) in /private/tmp/fleet-demo/shop/.fleet/spacedock/cmd-P1.SS1.SH1.T1; space shop, tab shop:P1.SS1.SH1.T1
+template builder (no template named)
+template builder: effort medium (--effort)
+template builder: tools Read, Edit, Write, Grep, Glob, Bash (--tools, --allowedTools)
+template builder: MCP servers: none (--strict-mcp-config)
+template builder: settings: project and local only; the owner's hooks and the no-co-author lines passed back (--setting-sources, --settings)
+template builder: skills: none (--disable-slash-commands)
+<span class="demo-cmd"><span class="demo-prompt">$ </span>fleetctl status</span>
+shop: 1 in flight, 0 queued, 1 waiting on you, 1 open in tasks
+  WAITING ON YOU P1.SS1.SH1.T1.D1 (gates P1.SS1.SH1.T1): Bug B1 (cart total ignores quantity): old cart items have no qty field. How should an item with no qty count toward the total: as 1 or as 0? [recommended: Count as 1 (price once)]
+  P1.SS1.SH1.T1 [doing] needs-decision just now: Bug B1 (cart total ignores quantity): old cart items have no qty field. How should an item with no qty count toward the total: as 1 or as 0?
+    OPEN needs-decision ask-mxvrtkn9-1-1 (just now): Bug B1 (cart total ignores quantity): old cart items have no qty field. How should an item with no qty count toward the total: as 1 or as 0?
+<span class="demo-cmd"><span class="demo-prompt">$ </span>fleetctl answer P1.SS1.SH1.T1.D1 --option 1 --words "Count it as 1."</span>
+answered P1.SS1.SH1.T1.D1: Count as 1 (price once)
+<span class="demo-cmd"><span class="demo-prompt">$ </span>fleetctl status</span>
+shop: 1 in flight, 0 queued
+  P1.SS1.SH1.T1 [review] done just now: Fixed B1: cart total now multiplies price by qty; items with no qty count as 1 (owner's answer). Added red-then-green tests; bun run check passes (3 pass). Com…
+  decided (last 24h):
+    11:37 P1.SS1.SH1.T1 resolved: answered on the Decisions page: Count as 1 (price once)
+    11:37 P1.SS1.SH1.T1.D1 you decided: Bug B1 (cart total ignores quantity): old cart items have no qty field. How should an item with no qty count toward the total: as 1 or as 0? -&gt; Count as 1 (pri…
+  finished (last 24h):
+    11:37 P1.SS1.SH1.T1 done: Fixed B1: cart total now multiplies price by qty; items with no qty count as 1 (owner's answer). Added red-then-green tests; bun run check passes (3 pass). Com…
+<span class="demo-cmd"><span class="demo-prompt">$ </span>fleetctl berth diff P1.SS1.SH1.T1</span>
+P1.SS1.SH1.T1: fleet/cmd/P1.SS1.SH1.T1 against main (23b95c5), 2 ahead, 0 behind, 0 uncommitted
+
+Commits (2):
+  6507c1a Add tests for quantity in cart total, including old items with no qty (B1)
+  28156db Multiply cart item price by qty; old items with no qty count as 1 (B1)
+
+Changes (2 files):
+modified	+2	-1	cart.js
+@@ -1,3 +1,4 @@
+ export function total(items) {
+-  return items.reduce((sum, item) =&gt; sum + item.price, 0);
++  // Old cart items have no qty; they count as 1.
++  return items.reduce((sum, item) =&gt; sum + item.price * (item.qty ?? 1), 0);
+ }
+modified	+4	-0	cart.test.js
+@@ -8,3 +8,7 @@ test("an empty cart totals 0", () =&gt; {
+ test("two of a 5.00 item add up to 10.00", () =&gt; {
+   expect(total([{ price: 5, qty: 2 }])).toBe(10);
+ });
++
++test("an old item with no qty counts as 1", () =&gt; {
++  expect(total([{ price: 5 }])).toBe(5);
++});
+<span class="demo-cmd"><span class="demo-prompt">$ </span>cd .fleet/spacedock/cmd-P1.SS1.SH1.T1 &amp;&amp; bun test</span>
+bun test v1.5.0 (9749a871a)
+
+ 3 pass
+ 0 fail
+ 3 expect() calls
+Ran 3 tests across 1 file. [3.00ms]
+<span class="demo-cmd"><span class="demo-prompt">$ </span>fleetctl task accept P1.SS1.SH1.T1 "bun test passes"</span>
+accepted P1.SS1.SH1.T1: "bun test passes"
+<span class="demo-cmd"><span class="demo-prompt">$ </span>fleetctl ship merge P1.SS1.SH1.T1</span>
+merged P1.SS1.SH1.T1 into main (28156dbc772a92a6d96527c8323c654142429915)
+<span class="demo-cmd"><span class="demo-prompt">$ </span>fleetctl bug show B1 --project shop</span>
+B1  Cart total ignores quantity
+project: shop
+state: closed (closed 2026-12-20T11:37:49.520Z)
+severity: high
+fix Task: P1.SS1.SH1.T1 (done) in Ship P1.SS1.SH1
+reported: 2026-12-20T11:36:25.598Z
+what happens: Two of a 5.00 item add up to 5.00
+what should happen: Two of a 5.00 item add up to 10.00
+steps: Old carts hold items with no qty. Ask the owner first whether such an item counts as 1 or 0.
+<!-- demo:transcript:end --></pre>
+        <pre class="demo-live" aria-hidden="true"></pre>
+      </div>
+      <div class="demo-controls" hidden>
+        <button type="button" class="t-btn t-btn--secondary t-btn--sm" data-demo-replay>Replay</button>
+        <button type="button" class="t-btn t-btn--ghost t-btn--sm" data-demo-all>Show all</button>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="video-h">
+    <h2 id="video-h">FleetView, from the same run</h2>
+    <figure class="demo-video">
+      <!-- No autoplay, ever. Muted. Captions are on by default; the poster and the list below show without JavaScript. -->
+      <video controls muted playsinline preload="none" poster="poster.jpg" width="1280" height="360" aria-describedby="video-captions">
+        <source src="fleetview.mp4" type="video/mp4">
+        <track kind="captions" src="captions.vtt" srclang="en" label="English" default>
+        Your browser does not play video. The captions below tell what it shows.
+      </video>
+      <figcaption>
+        <strong>What the video shows</strong>
+        <ol class="demo-captions" id="video-captions"><!-- demo:captions:start -->
+<li data-cue-start="1.54" data-cue-end="6.94"><time>0:01</time> A bug is filed; its fix Task is made at once</li>
+<li data-cue-start="6.99" data-cue-end="14.57"><time>0:06</time> The fix Task is dispatched to an agent</li>
+<li data-cue-start="14.62" data-cue-end="53.69"><time>0:14</time> The agent stops to ask a question</li>
+<li data-cue-start="53.74" data-cue-end="55.64"><time>0:53</time> The agent reports done</li>
+<li data-cue-start="55.69" data-cue-end="59.46"><time>0:55</time> The check passes</li>
+<li data-cue-start="59.51" data-cue-end="65.70"><time>0:59</time> The work is accepted and merged</li>
+<li data-cue-start="65.75" data-cue-end="73.10"><time>1:05</time> The bug is closed</li>
+<!-- demo:captions:end --></ol>
+      </figcaption>
+    </figure>
+  </section>
+</main>
+<script src="player.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,101 @@
+/* Look C, rows (_includes/look-rows.html, task P24.SS2.SH1.T9). One item per row, its square picture beside the words
+   and filling the row's height, sides alternating. Everything to tune is a custom property on .look-rows, set here, by
+   a breakpoint below, or per use with the include's vars=. Colours come from the Hyperreal tokens. */
+.look-rows {
+  --look-rows-art: 260px;
+  --look-rows-gap: var(--space-5);
+  --look-rows-pad: var(--space-5) var(--space-6);
+  --look-rows-text-gap: var(--space-2);
+  --look-rows-kicker-ink: var(--text);
+  --look-rows-text-ink: var(--text-2);
+  --look-rows-icon-size: 36px;
+  --look-rows-icon-bg: var(--primary-soft);
+  --look-rows-icon-ink: var(--on-primary-soft);
+  --look-rows-radius: var(--radius-control);
+  --look-rows-phone-ratio: 16 / 9;
+  --look-rows-art-align: stretch; /* start: the picture stays square at the top of a tall row */
+  --look-rows-text-align: center; /* start: long words begin at the top */
+
+  display: flex;
+  flex-direction: column;
+  gap: var(--look-rows-gap);
+}
+.look-rows > .look-rows-item {
+  display: grid;
+  grid-template-columns: var(--look-rows-art) minmax(0, 1fr);
+  align-items: stretch;
+  min-width: 0;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+.look-rows-item:nth-child(even) {
+  grid-template-columns: minmax(0, 1fr) var(--look-rows-art);
+}
+.look-rows-item:nth-child(even) .look-rows-art {
+  order: 2;
+}
+.look-rows-art {
+  min-width: 0;
+  display: flex;
+  align-items: var(--look-rows-art-align);
+}
+.look-rows-art .home-art {
+  flex: 1 1 auto;
+  aspect-ratio: auto;
+  min-height: var(--look-rows-art);
+  background: var(--art-fill, var(--surface-2));
+}
+.look-rows-art .home-art img {
+  object-fit: contain;
+}
+.look-rows-text {
+  display: flex;
+  flex-direction: column;
+  justify-content: var(--look-rows-text-align);
+  gap: var(--look-rows-text-gap);
+  padding: var(--look-rows-pad);
+  min-width: 0;
+}
+.look-rows-text > * {
+  margin: 0;
+}
+.look-rows .look-kicker {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--look-rows-kicker-ink);
+}
+.look-rows .look-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--look-rows-icon-size);
+  height: var(--look-rows-icon-size);
+  border-radius: var(--look-rows-radius);
+  background: var(--look-rows-icon-bg);
+  color: var(--look-rows-icon-ink);
+}
+.look-rows .look-icon .home-icon {
+  width: 56%;
+  height: 56%;
+}
+.look-rows .look-text {
+  color: var(--look-rows-text-ink);
+}
+@media (max-width: 760px) {
+  .look-rows > .look-rows-item,
+  .look-rows-item:nth-child(even) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .look-rows-item:nth-child(even) .look-rows-art {
+    order: 0;
+  }
+  .look-rows-art .home-art {
+    min-height: 0;
+    aspect-ratio: var(--look-rows-phone-ratio);
+  }
+  .look-rows {
+    --look-rows-pad: var(--space-4);
+  }
+}
