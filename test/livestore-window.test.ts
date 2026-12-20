@@ -242,6 +242,9 @@ describe("starting, back-off, sentences", () => {
     const pass = "hunter2-very-secret";
     const e = new Error(`bad thing ${pass}`);
     expect(plainError(e, { host: "h:1", user: "u", pass })).not.toContain(pass);
+    expect(
+      plainError(new Error("WebSocket closed by peer"), { host: "h:1" }),
+    ).toBe("The live store at h:1 closed the connection; connecting again.");
     const np = Object.assign(new Error("x"), { noPassword: true });
     expect(plainError(np, {})).toBe(
       "This machine has no live store password; run fleetctl livestore join.",
