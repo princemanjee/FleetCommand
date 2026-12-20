@@ -1,0 +1,96 @@
+/* Look A, art cards (_includes/look-cards.html, task P24.SS2.SH1.T9). A grid of cards, a wide picture on top of each;
+   the first two cards take half a row and the rest a third. Everything to tune is a custom property on .look-cards,
+   set here, by a breakpoint below, or per use with the include's vars=. Colours come from the Hyperreal tokens. */
+.look-cards {
+  --look-cards-columns: 6;
+  --look-cards-span: 2;
+  --look-cards-lead-span: 3;
+  --look-cards-gap: var(--space-5);
+  --look-cards-pad: var(--space-4) var(--space-5) var(--space-5);
+  --look-cards-text-gap: var(--space-2);
+  --look-cards-kicker-ink: var(--text-2);
+  --look-cards-title-ink: var(--text);
+  --look-cards-text-ink: var(--text-2);
+  --look-cards-icon-size: 32px;
+  --look-cards-icon-bg: var(--primary-soft);
+  --look-cards-icon-ink: var(--on-primary-soft);
+  --look-cards-radius: var(--radius-control);
+
+  display: grid;
+  grid-template-columns: repeat(var(--look-cards-columns), minmax(0, 1fr));
+  gap: var(--look-cards-gap);
+  align-items: start;
+}
+.look-cards > .look-cards-item {
+  grid-column: span var(--look-cards-span);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+.look-cards-item:nth-child(-n + 2) {
+  grid-column: span var(--look-cards-lead-span);
+}
+.look-cards-art {
+  min-width: 0;
+}
+.look-cards-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--look-cards-text-gap);
+  padding: var(--look-cards-pad);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.look-cards-text > * {
+  margin: 0;
+}
+.look-cards .look-kicker {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--look-cards-kicker-ink);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.look-cards .look-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--look-cards-icon-size);
+  height: var(--look-cards-icon-size);
+  border-radius: var(--look-cards-radius);
+  background: var(--look-cards-icon-bg);
+  color: var(--look-cards-icon-ink);
+}
+.look-cards .look-icon .home-icon {
+  width: 56%;
+  height: 56%;
+}
+.look-cards .look-title {
+  color: var(--look-cards-title-ink);
+  text-wrap: balance;
+}
+.look-cards .look-text {
+  color: var(--look-cards-text-ink);
+}
+.look-cards .look-more {
+  margin-top: auto;
+  padding-top: var(--space-2);
+}
+@media (max-width: 1100px) {
+  .look-cards {
+    --look-cards-columns: 2;
+    --look-cards-span: 1;
+    --look-cards-lead-span: 1;
+  }
+}
+@media (max-width: 640px) {
+  .look-cards {
+    --look-cards-columns: 1;
+    --look-cards-gap: var(--space-4);
+    --look-cards-pad: var(--space-3) var(--space-4) var(--space-4);
+  }
+}
