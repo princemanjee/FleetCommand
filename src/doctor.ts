@@ -53,7 +53,11 @@ import {
   type EssentialsProbe,
   machineProbe,
 } from "./doctor-essentials.ts";
-import { listSpacedocks, spacedockMirrorDir } from "./fleet-home.ts";
+import {
+  getFleetHome,
+  listSpacedocks,
+  spacedockMirrorDir,
+} from "./fleet-home.ts";
 import { charterBaseBranch } from "./git-refs.ts";
 import { herdrHomeDir } from "./install.ts";
 import { forgetChat } from "./chat-log.ts";
@@ -64,6 +68,7 @@ import {
   ghPagesProbe,
   type PagesProbe,
 } from "./pages-source.ts";
+import { doctorLine, type SelfHealth, selfHealth } from "./livestore-health.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { makeRunner, type Runner, reaLines, reaStatus } from "./rea.ts";
 import { isReleaseInstall } from "./release-install.ts";
@@ -648,6 +653,12 @@ export interface DoctorCommandOptions {
    * Its line is a warning: it never changes the exit code.
    */
   pages?: PagesProbe;
+  /**
+   * This machine's place in the live store (task P26.SS1.SH1.T3); tests pass stand-ins. Defaults to the real
+   * check unless FLEETCTL_NO_LIVESTORE_CHECK=1 (the test preload sets it). Its line is information: it never
+   * changes the exit code, because fleetctl works the same with no store.
+   */
+  liveStore?: () => Promise<SelfHealth>;
 }
 
 /** The line doctor prints for a folder that holds no Spacedock. */
@@ -675,6 +686,24 @@ export function runDoctorCommand(
     return 1;
   }
   const target = rest[0] ?? ".";
+  const lsProbe =
+    o.liveStore ??
+    (process.env.FLEETCTL_NO_LIVESTORE_CHECK === "1"
+      ? undefined
+      : () => selfHealth({ fleetHome: getFleetHome({ home: o.home }) }));
+  if (lsProbe !== undefined)
+    return lsProbe().then((ls) => {
+      const probe =
+        o.essentials ??
+        (process.env.FLEETCTL_NO_ESSENTIALS_CHECK === "1"
+          ? undefined
+          : machineProbe({ platform: o.platform, home: o.home, target }));
+      if (probe === undefined)
+        return finishDoctor(rest, fix, json, wantRea, o, undefined, ls);
+      return checkEssentials(probe).then((e) =>
+        finishDoctor(rest, fix, json, wantRea, o, e, ls),
+      );
+    });
   const probe =
     o.essentials ??
     (process.env.FLEETCTL_NO_ESSENTIALS_CHECK === "1"
@@ -694,6 +723,7 @@ function finishDoctor(
   wantRea: boolean,
   o: DoctorCommandOptions,
   essentials: Essentials | undefined,
+  liveStore?: SelfHealth,
 ): number {
   const target = rest[0] ?? ".";
   let res: DoctorResult | undefined;
@@ -749,6 +779,7 @@ function finishDoctor(
           fixed: res?.fixed ?? [],
           base: res?.base ?? null,
           pages: pages ?? null,
+          liveStore: liveStore ?? null,
           rea,
         },
         null,
@@ -777,6 +808,7 @@ function finishDoctor(
   }
   if (res !== undefined) o.out(baseLine(res.base));
   if (pages !== undefined) o.out(pages.line);
+  if (liveStore !== undefined) o.out(doctorLine(liveStore));
   if (rea !== undefined) for (const line of reaLines(rea)) o.out(line);
   return code;
 }
