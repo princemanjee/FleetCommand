@@ -48,4 +48,25 @@ answered P1.SS1.SH1.T1.D1: Count as 1 (price once)
     </article>
 {%- endfor %}
   </div>
+{%- assign home_compare = site.data.home_compare.rows -%}
+{%- if home_compare and home_compare.size > 0 %}
+  <div class="hyp-card hyp-m-card home-compare">
+    <h3 id="compare-title" class="hyp-title-2 home-compare-title">One tool instead of many</h3>
+    <p class="hyp-body home-view-line">The kinds of single-purpose tool each job usually needs, and what FleetCommand does instead.</p>
+    <table class="hyp-table home-compare-table" aria-labelledby="compare-title">
+      <thead>
+        <tr><th scope="col">Job</th><th scope="col">Usually takes</th><th scope="col">In FleetCommand</th></tr>
+      </thead>
+      <tbody>
+{%- for row in home_compare %}
+        <tr>
+          <th scope="row" class="home-compare-job"><span class="home-area-icon">{% include home-icon.html name=row.id %}</span>{{ row.job }}</th>
+          <td class="home-compare-usual"><ul>{% for u in row.usual %}<li>{{ u }}</li>{% endfor %}</ul></td>
+          <td class="home-compare-here">{{ row.here }}</td>
+        </tr>
+{%- endfor %}
+      </tbody>
+    </table>
+  </div>
+{%- endif %}
 </section>

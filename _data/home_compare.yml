@@ -1,0 +1,37 @@
+# All-in-one against many tools (_includes/home-areas.html, task P24.SS2.SH1.T9; owner, 20 Dec 2026: one row per job,
+# the usual tool types as plain text, no logos). `usual` names kinds of single-purpose tool, never a product or brand;
+# `here` says what FleetCommand does instead, and only names what ships today (see _data/features.yml).
+rows:
+  - id: coding
+    job: Coding
+    usual:
+      - an AI coding assistant in your editor
+      - a terminal window per agent
+      - a script for branches and working copies
+    here: Each task is built in its own copy of your repository by the agent you pick, and never touches main until it is checked.
+  - id: devops
+    job: DevOps
+    usual:
+      - a remote-access tool per machine
+      - a hosted build-and-check service
+      - a process watcher to restart what stopped
+    here: Your Mac, Windows and Linux machines work as one fleet; the merge guard runs the check before any merge, and the watcher restarts stopped agents.
+  - id: bugs
+    job: Bug tracking
+    usual:
+      - an issue tracker
+      - copying each bug into a task by hand
+    here: Filing a bug makes its fix task, the supervisor dispatches it, and the bug's state is read from that task.
+  - id: agents
+    job: Agents
+    usual:
+      - a separate app or terminal for each agent vendor
+      - a usage dashboard per vendor
+    here: Claude Code, Codex, Antigravity, OpenCode, Perplexity in Chrome or a local model, started from one place, with tokens and spend counted together by day and project.
+  - id: orchestration
+    job: Orchestration
+    usual:
+      - a project board
+      - a chat channel for status rounds
+      - a spreadsheet for spend
+    here: One supervisor plans, dispatches and nudges; the Decisions page holds every question with options and a recommendation.
