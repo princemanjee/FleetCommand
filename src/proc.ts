@@ -53,6 +53,7 @@ function isZombie(pid: number): boolean {
   const r = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], {
     encoding: "utf8",
     timeout: 5_000,
+    windowsHide: true,
   });
   return (r.stdout ?? "").trim().startsWith("Z");
 }
