@@ -466,7 +466,7 @@ describe("the picture slots", () => {
     expect(read("_includes/home-art.html")).toContain(">Sample data</span>");
   });
 
-  test("the slots are placed across the page: hero, five jobs, value, time back, install", () => {
+  test("the slots are placed across the page: hero, five jobs, value, time back, install, how it works", () => {
     const placed = (name: string) =>
       [...inc(name).matchAll(/home-art\.html slot="([\w-]+)"/g)].map(
         (m) => m[1],
@@ -486,6 +486,7 @@ describe("the picture slots", () => {
       "shot-decisions",
     ]);
     expect(placed("install")).toEqual(["install-16x9"]);
+    expect(placed("how")).toEqual(["ranks-infographic-16x9"]);
     for (const id of art.slots
       .map((s) => s.id)
       .filter(
@@ -495,7 +496,7 @@ describe("the picture slots", () => {
           !/^value-(family|travel|on-time)/.test(id),
       ))
       expect(
-        ["hero", "areas", "value", "install"].some((n) =>
+        ["hero", "areas", "value", "install", "how"].some((n) =>
           placed(n).includes(id),
         ),
         id,

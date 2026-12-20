@@ -148,6 +148,14 @@ flowchart TD
     Cmd --> Fgt["Fighter / Lieutenant (1 per Target, on request)"]
 ```
 
+The diagram below sets each rank beside its plan level (Epic > Feature > Sprint > Task > Work item) and the machines (Sectors) that give the agents compute, memory and models. It also shows what each rank gets (context, skills and tools) and what it hands down. `bun scripts/ranks-diagram.ts` draws it from `src/chain.ts`, so it follows the code. Run it again after a rank changes.
+
+![The chain of command: each rank from the Fleet Admiral down to a Fighter, beside its plan level and the Sectors, with what it gets and what it hands down](img/chain-of-command.svg)
+
+The ranks infographic tells the same story as a picture. Until it is made, a placeholder stands here.
+
+![Placeholder for the ranks infographic, which is not made yet](img/ranks-infographic.svg)
+
 ### Ranks and Scoped Context
 
 Run `fleetctl chain` to print the full rank table, or `fleetctl chain <item-id>` to see the chain above a specific item and the exact context its holder receives.
