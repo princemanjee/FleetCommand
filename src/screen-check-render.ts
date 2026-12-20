@@ -608,18 +608,12 @@ export async function renderPages(
             seen.values,
             cmp.here,
             o.compareLive?.home ?? null,
+            choice,
           );
           if (!all) unshadowed.add(page);
           else {
             compared.add(page);
-            // A choice other than "all" shows one fleet: only that fleet's keys are drawn.
-            const mine = (r: string) =>
-              choice === "all" || r.split("|")[0] === choice;
-            const live = { counts: all.counts, rows: all.rows.filter(mine) };
-            if (choice !== "all")
-              for (const k of Object.keys(live.counts))
-                live.counts[k] = live.rows.length;
-            differences.push(...cmp.read.diffPage(page, choice, rec, live));
+            differences.push(...cmp.read.diffPage(page, choice, rec, all));
           }
         }
         const problem = m.lib.fleetctlProblemText?.();
