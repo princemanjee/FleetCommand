@@ -51,6 +51,7 @@ const GROUPS = [
   "secret",
   "source",
   "task",
+  "term",
   "vm",
   "worktree",
 ];

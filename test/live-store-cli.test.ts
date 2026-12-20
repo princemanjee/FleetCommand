@@ -2,7 +2,14 @@
 // monitoring answer comes from an in-process server, and the one real-server test runs only when a
 // nats-server binary is on the PATH (or named by FLEET_NATS_SERVER).
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
@@ -67,7 +74,7 @@ test("up and down are refused on Windows and Linux with a plain reason, and run 
     }
 });
 
-test("up on the Mac runs compose with the Tailscale address and passwords in the environment only", async () => {
+test("up on the Mac runs compose with the Tailscale address and the users folder, and makes no password", async () => {
   const r = rig();
   expect(await runLiveStoreCommand(["up"], r.o)).toBe(0);
   const up = r.calls.find((c) => c.args.includes("up"));
@@ -80,19 +87,12 @@ test("up on the Mac runs compose with the Tailscale address and passwords in the
     "-d",
   ]);
   expect(up?.env?.LIVESTORE_TS_IP).toBe("100.64.0.9");
-  expect(up?.env?.LIVESTORE_PW_MAC?.length).toBeGreaterThan(20);
-  expect(up?.env?.LIVESTORE_PW_PC).not.toBe(up?.env?.LIVESTORE_PW_MAC);
-  // the passwords are in no argument and no output line
-  const shown = [...r.out, ...r.err, ...r.calls.flatMap((c) => c.args)].join(
-    " ",
-  );
-  expect(shown).not.toContain(up?.env?.LIVESTORE_PW_MAC as string);
-  // a second up keeps the same passwords
-  const again = rig({ secrets: r.o.secrets });
-  await runLiveStoreCommand(["up"], again.o);
+  // the users come from the file `join` writes (bcrypt hashes), never from passwords in the environment
+  expect(up?.env?.LIVESTORE_USERS_DIR).toMatch(/live-store[\\/]users$/);
+  expect(Object.keys(up?.env ?? {}).some((k) => k.includes("PW"))).toBe(false);
   expect(
-    again.calls.find((c) => c.args.includes("up"))?.env?.LIVESTORE_PW_MAC,
-  ).toBe(up?.env?.LIVESTORE_PW_MAC);
+    existsSync(join(up?.env?.LIVESTORE_USERS_DIR as string, "users.conf")),
+  ).toBe(true);
 });
 
 test("up refuses when Docker is not running or there is no Tailscale address", async () => {
@@ -198,8 +198,8 @@ test("the compose file pins the image, keeps a volume, restarts, and binds the w
     expect(p).toMatch(/^(127\.0\.0\.1|\$\{LIVESTORE_TS_IP[^}]*\}):/);
   const conf = readFileSync(join(root, "nats.conf"), "utf8");
   expect(conf).toContain("no_tls: true");
-  expect(conf).toContain("$LIVESTORE_PW_MAC");
-  expect(conf).not.toMatch(/password: "/);
+  expect(conf).toContain('include "users/users.conf"');
+  expect(conf).not.toMatch(/password\s*:/);
 });
 
 // A real server, when one is installed. Never Docker.
@@ -217,10 +217,12 @@ test.skipIf(!haveNats)(
       .replace(/^port: 4222/m, `port: ${port}`)
       .replace(/^http: 8222/m, `http: 127.0.0.1:${port + 1}`)
       .replace(/(websocket \{\s+)port: 8080/, `$1port: ${port + 2}`);
+    mkdirSync(join(dir, "users"));
+    writeFileSync(join(dir, "users", "users.conf"), "users: []\n");
     const confPath = join(dir, "nats.conf");
     await Bun.write(confPath, conf);
     const proc = spawn(natsBin, ["-c", confPath], {
-      env: { ...process.env, LIVESTORE_PW_MAC: "a", LIVESTORE_PW_PC: "b" },
+      env: { ...process.env },
       stdio: "ignore",
     });
     try {
