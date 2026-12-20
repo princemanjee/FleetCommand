@@ -51,6 +51,9 @@ export default class MacProjects extends View {
   // overlay.close): the keyboard goes back to the main window's zone.
   async close(cx) {
     if (this.overlayId) { try { overlayClosed(this.overlayId, this.role); } catch {} }
+    // The part stops its own work (task P22.SS2.SH1.T3: a peek closed by Esc or overlay.close kept its bridge
+    // socket and reconnect loop running, and the one before it its hc read timer).
+    try { this.part?.gone?.(cx); } catch {}
   }
 
   render(cx) {

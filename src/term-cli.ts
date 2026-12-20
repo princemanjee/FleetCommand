@@ -4,6 +4,7 @@
 // WebSocket terminal bridge from `src/term-bridge.ts`. Another Sector's bridge is reached
 // through the same ssh forward previews use (`src/preview.ts`).
 import {
+  appendFileSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -741,7 +742,24 @@ async function runServeForward(a: ServeArgs, o: TermDeps): Promise<number> {
   return 0;
 }
 
-async function runServeLocal(a: ServeArgs, o: TermDeps): Promise<number> {
+async function runServeLocal(a: ServeArgs, given: TermDeps): Promise<number> {
+  // A detached bridge runs in a terminal the core removes once it exits: what it says on stderr also goes to
+  // the log beside its record, which `--detach` quotes when the bridge does not start.
+  const log = a.record?.replace(/\.json$/, ".log");
+  const o: TermDeps =
+    log === undefined
+      ? given
+      : {
+          ...given,
+          err: (l) => {
+            given.err(l);
+            try {
+              appendFileSync(log, `${l}\n`);
+            } catch {
+              // the log is a help, never a reason to stop
+            }
+          },
+        };
   const token =
     a.token ?? (o.token !== undefined ? o.token : generateBridgeToken());
   let session: HcSession | undefined;
@@ -941,8 +959,83 @@ function stopRecorded(
   return 0;
 }
 
-function defaultSpawnSelf(argv: string[], logFile: string): SpawnedForward {
-  return spawnDetachedForward(argv, logFile);
+/** A detached bridge being started: whether it still runs, how to end it, and whether a record is its own. */
+interface Launched {
+  owns: (r: BridgeRecord) => boolean;
+  alive: () => Promise<boolean>;
+  end: () => Promise<void>;
+  /** Called once the wait is over (closes the core session the launcher used). */
+  done: () => void;
+}
+
+/** A child started by `TermDeps.spawnSelf` (tests): a plain process with a pid. */
+function spawnedLauncher(child: SpawnedForward, o: TermDeps): Launched {
+  const alive = o.alive ?? processAlive;
+  return {
+    owns: (r) => r.pid === child.pid,
+    alive: async () => alive(child.pid),
+    end: async () => (o.end ?? processTreeEnd)(child.pid),
+    done: () => {},
+  };
+}
+
+/** The name of a detached bridge's own terminal: unique among live terminals, at most 32 of a-z 0-9 - _ . */
+export function bridgeTerminalName(
+  terminal: string,
+  lookOnly: boolean,
+): string {
+  const base = terminal.toLowerCase().replace(/[^a-z0-9_.-]/g, "-");
+  return `bridge-${base}${lookOnly ? "-look" : ""}`.slice(0, 32);
+}
+
+/**
+ * The default: the bridge runs in a terminal of its own that herdr-core keeps (`outlive_parent`, no parent,
+ * removed once it exits). A plain detached child is not enough: `hc exec` (FleetView's way to run fleetctl on
+ * the Mac, and its hc fallback) ends every process its command started once that command returns, so a bridge
+ * started under it was killed before FleetView could connect. The core keeps its terminals whoever asked.
+ */
+async function coreLauncher(
+  argv: string[],
+  terminal: string,
+  lookOnly: boolean,
+  fleetHome: string,
+  o: TermDeps,
+): Promise<Launched> {
+  const session = await (o.connect ?? connectHc)(o.connectOptions);
+  const client = createHcClient(session);
+  await client.hello();
+  const run = await client.call("terminal.run", {
+    argv,
+    env: { FLEET_HOME: fleetHome },
+    labels: { "fleet.role": "bridge", "fleet.bridge.for": terminal },
+    name: bridgeTerminalName(terminal, lookOnly),
+    no_parent: true,
+    outlive_parent: true,
+    no_notify: true,
+    rm: true,
+  });
+  const at = run.address;
+  return {
+    owns: () => true,
+    alive: async () => {
+      try {
+        const t = (await client.call("terminal.get", { terminal: at })) as
+          | { state?: string }
+          | undefined;
+        return t?.state !== "finished";
+      } catch {
+        return false;
+      }
+    },
+    end: async () => {
+      try {
+        await client.call("terminal.kill", { terminal: at });
+      } catch {
+        // already gone
+      }
+    },
+    done: () => session.close(),
+  };
 }
 
 /** `fleetctl term serve [terminal] [--look-only] --detach | --stop`: a bridge in the background. */
@@ -1015,9 +1108,13 @@ async function runServeDetached(a: ServeArgs, o: TermDeps): Promise<number> {
   ];
   const logFile = file.replace(/\.json$/, ".log");
   mkdirSync(dirname(logFile), { recursive: true });
-  let child: SpawnedForward;
+  rmSync(logFile, { force: true });
+  let child: Launched;
   try {
-    child = (o.spawnSelf ?? defaultSpawnSelf)(argv, logFile);
+    child =
+      o.spawnSelf !== undefined
+        ? spawnedLauncher(o.spawnSelf(argv, logFile), o)
+        : await coreLauncher(argv, address, a.lookOnly, fleetHome, o);
   } catch (e) {
     return reportFailure(
       o,
@@ -1026,18 +1123,22 @@ async function runServeDetached(a: ServeArgs, o: TermDeps): Promise<number> {
       "term serve",
     );
   }
-  const until = Date.now() + (o.timeoutMs ?? 15_000);
-  while (Date.now() < until) {
-    const r = existsSync(file) ? readBridgeRecord(file) : undefined;
-    if (r !== undefined && r.pid === child.pid && (await accepts(r.port))) {
-      printDetached(o, a.json, r, false);
-      return 0;
+  try {
+    const until = Date.now() + (o.timeoutMs ?? 15_000);
+    while (Date.now() < until) {
+      const r = existsSync(file) ? readBridgeRecord(file) : undefined;
+      if (r !== undefined && child.owns(r) && (await accepts(r.port))) {
+        printDetached(o, a.json, r, false);
+        return 0;
+      }
+      if (!(await child.alive())) break;
+      await sleep(100);
     }
-    if (!alive(child.pid)) break;
-    await sleep(100);
+  } finally {
+    child.done();
   }
-  const running = alive(child.pid);
-  if (running) (o.end ?? processTreeEnd)(child.pid);
+  const running = await child.alive();
+  if (running) await child.end();
   const why = lastLine(logFile);
   return reportFailure(
     o,

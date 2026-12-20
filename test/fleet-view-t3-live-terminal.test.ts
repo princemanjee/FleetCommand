@@ -399,6 +399,35 @@ describe("live terminals find the bridge two ways (P22.SS2.SH1.T3)", () => {
     await done;
   });
 
+  it("closing the overlay any way (Esc, overlay.close) stops the peek's socket and reconnects", async () => {
+    // The proof window showed it: a peek closed by overlay.close kept reconnecting and restarted the bridge.
+    const Main = (await import(pathToFileURL(joinPath(p, dir, "main.js")).href))
+      .default;
+    mock.setTerminalsList([
+      {
+        address: "t7",
+        state: "live",
+        labels: { "fleet.bridge.look": label(5301, "mk") },
+      },
+    ]);
+    const sock = fakeSocket([encodeFrame(FRAME.OUTPUT, "x\n")]);
+    mock.setWebSocketConnect(async () => sock.ws);
+    const props = { role: "termpeek", terminal: "t7", overlay: "o9" };
+    mock.setProps(props);
+    const view = new Main();
+    const f = fakeCx();
+    view.init(props, f.cx);
+    const done = f.settle();
+    for (let i = 0; i < 20 && view.part.lines.length < 1; i++)
+      await Bun.sleep(5);
+    expect(view.part.path).toBe("api");
+    await view.close(f.cx);
+    await done;
+    expect(view.part.closed).toBe(true);
+    expect(sock.closed()).toBe(true);
+    expect(mock.wsUrls).toHaveLength(1);
+  });
+
   it("the path chip has a colour per path and the words say it too", () => {
     expect(tp.pathTone("api")).not.toBe(tp.pathTone("hc"));
     expect(tp.pathTone("hc")).not.toBe(tp.pathTone("read"));
