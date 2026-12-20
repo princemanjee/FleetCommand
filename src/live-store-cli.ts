@@ -37,6 +37,8 @@ import {
   ensureUsersFile,
   grantMachine,
   isBcrypt,
+  readGrants,
+  writeUsers,
   MACHINE_NAME,
   usersDir,
 } from "./livestore-users.ts";
@@ -668,7 +670,8 @@ export async function runLiveStoreCommand(
     return 0;
   }
 
-  ensureUsersFile(fleetHome);
+  // Rewritten from the grants every time: a change to what a user may do (feedPublish) reaches a running store at its next up.
+  writeUsers(fleetHome, readGrants(fleetHome));
   const ip = (o.tailscaleIp ?? defaultTailscaleIp(run))();
   if (ip === null) {
     o.err(
