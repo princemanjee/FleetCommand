@@ -72,6 +72,20 @@ export function parseRecord(r, what) {
   throw new Error(`${what}: ${why}`);
 }
 
+// Task P10.SS1.SH1.T213: from the PC, every Mac terminal stayed look-only. The Mac's herdr-core is started by the
+// system (launchd), so its PATH is /usr/bin:/bin:/usr/sbin:/sbin and the bare name "fleetctl" cannot start there
+// ("cannot start fleetctl: No such file or directory"); no bridge started, and the view fell back to reading the
+// screen. fleetctl's own calls to a Sector look for it where an install puts it (src/fleets.ts
+// FLEETCTL_INSTALL_PATHS, kept equal to this list by test/fleet-view-t213-terminal-typing.test.ts); so does this.
+export const FLEETCTL_INSTALL_PATHS = ['"$HOME/.local/bin/fleetctl"', "/opt/homebrew/bin/fleetctl", "/usr/local/bin/fleetctl"];
+export const FIND_FLEETCTL_LINE = `for p in ${FLEETCTL_INSTALL_PATHS.join(" ")}; do if [ -x "$p" ]; then printf '%s' "$p"; exit 0; fi; done; exit 1`;
+// Whether a run failed because the program could not be started (herdr's exec throws it; hc prints it as JSON).
+export const cannotStart = (x) => /cannot start fleetctl|spawn_failed/.test(String(x?.message ?? x?.stdout ?? x ?? "") + String(x?.stderr ?? ""));
+const firstPath = (r) => { const p = String(r?.stdout ?? "").trim().split(/\r?\n/)[0] ?? ""; return r?.code === 0 && p.startsWith("/") ? p : null; };
+// The fleetctl found on each machine, so the lookup runs once per machine.
+const FOUND = (globalThis.__fvFleetctlOn ??= new Map());
+export function forgetFleetctlPaths() { FOUND.clear(); }
+
 const serveArgs = (local, lookOnly) => ["term", "serve", local, "--detach", "--json", ...(lookOnly ? ["--look-only"] : [])];
 const forwardArgs = (machine, b) => ["term", "serve", "--on", machine, "--remote-port", String(b.port), "--token", b.token, "--detach", "--json"];
 const listed = (addr, list) => (list ?? []).find((t) => t.address === addr) ?? null;
@@ -92,9 +106,17 @@ export async function findViaApi(addr, lookOnly, deps = {}) {
   if (!b) {
     // Started on the terminal's machine: herdr's exec there ("fleetctl" on that machine's PATH), or here through
     // FleetView's own fleetctl route (on the Mac that goes through herdr-core, which may read ~/Documents).
-    const r = machine
-      ? await run("fleetctl", serveArgs(local, lookOnly), { on: machine, timeout: START_TIMEOUT_MS })
-      : await fleetctl(serveArgs(local, lookOnly), { timeout: START_TIMEOUT_MS });
+    const startOn = (bin) => run(bin, serveArgs(local, lookOnly), { on: machine, timeout: START_TIMEOUT_MS });
+    let r;
+    if (machine) {
+      try { r = await startOn(FOUND.get(machine) ?? "fleetctl"); } catch (e) {
+        if (!cannotStart(e)) throw e;
+        const found = firstPath(await run("sh", ["-c", FIND_FLEETCTL_LINE], { on: machine, timeout: 20000 }).catch(() => null));
+        if (!found) throw new Error(`fleetctl is not on ${machine}'s core PATH or in ${FLEETCTL_INSTALL_PATHS.join(", ")}`);
+        FOUND.set(machine, found);
+        r = await startOn(found);
+      }
+    } else r = await fleetctl(serveArgs(local, lookOnly), { timeout: START_TIMEOUT_MS });
     if (r.code !== 0) parseRecord(r, "the bridge did not start");
     const until = now() + LABEL_WAIT_MS;
     while (!b && now() < until) {
@@ -114,9 +136,15 @@ export async function findViaHc(addr, lookOnly, deps = {}) {
   const run = deps.hc ?? hc;
   const { machine, local } = splitAddr(addr);
   const onArgs = (argv) => (machine ? [argv[0], "--on", machine, ...argv.slice(1)] : argv);
-  const bin = machine ? "fleetctl" : fleetctlBin();
+  const bin = machine ? FOUND.get(machine) ?? "fleetctl" : fleetctlBin();
   const lead = machine ? serveArgs(local, lookOnly) : fleetctlArgv(serveArgs(local, lookOnly));
-  const b = parseRecord(await run(onArgs(coreExecArgs(bin, lead, { timeout: START_TIMEOUT_MS }))), "hc could not start the bridge");
+  let started = await run(onArgs(coreExecArgs(bin, lead, { timeout: START_TIMEOUT_MS })));
+  // Not on that machine's core PATH (a Mac's launchd core): found where an install puts it, as findViaApi does.
+  if (machine && started?.code !== 0 && cannotStart(started)) {
+    const found = firstPath(await run(onArgs(coreExecArgs("sh", ["-c", FIND_FLEETCTL_LINE], { timeout: 20000 }))));
+    if (found) { FOUND.set(machine, found); started = await run(onArgs(coreExecArgs(found, lead, { timeout: START_TIMEOUT_MS }))); }
+  }
+  const b = parseRecord(started, "hc could not start the bridge");
   if (!machine) return { port: b.port, token: b.token, path: PATH_HC };
   const f = parseRecord(await run(coreExecArgs(fleetctlBin(), fleetctlArgv(forwardArgs(machine, b)), { timeout: START_TIMEOUT_MS })), `no forward to ${machine}`);
   return { port: f.port, token: b.token, path: PATH_HC };
