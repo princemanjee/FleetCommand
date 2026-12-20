@@ -15,18 +15,25 @@ type Mod = any;
 const calls: string[][] = [];
 const modDir = join(import.meta.dir, "..", "mods", "fleet-view");
 // The fleet home's files (the spacedock registry, the plan home setting) are the fixture's, never this machine's: the
-// page reads them itself (task P10.SS1.SH1.T183). `PROJECTS_FILES` gives the test a fleet home and plan files.
-const files: Record<string, string> = JSON.parse(
-  process.env.PROJECTS_FILES ?? "{}",
-);
+// page reads them itself (task P10.SS1.SH1.T183), and here there are none. Another machine's plan file: none either
+// (the machine is reached; its copy is the fixture's snapshot).
 const norm = (p: string) => p.replace(/\\/g, "/");
 const { m } = await loadFleetView({
   modDir,
   appHome: mkdtempSync(join(tmpdir(), "t16-app-")),
   exec: fixtureExec(calls),
   hcProgram: null,
+  hc: async (a: string[]) =>
+    a[0] === "file" && a.includes("--on")
+      ? {
+          code: 3,
+          stdout: JSON.stringify({
+            error: { kind: "not_found", message: `no file ${a.at(-1)}` },
+          }),
+          stderr: "",
+        }
+      : null,
   readTextFile: async (p: string) => {
-    if (files[norm(p)] !== undefined) return files[norm(p)] ?? null;
     if (/\/fleetcommand\/[^/]+\.json$/i.test(norm(p))) return null;
     try {
       return readFileSync(p, "utf8");

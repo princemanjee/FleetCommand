@@ -70,7 +70,9 @@ export function machineStates(json) {
 export function homeFleet(setting, machines, listed = null) {
   if (listed) return fleetKey(listed);
   if (!setting) return null;
-  return machines?.has(str(setting)) ? str(setting) : "local";
+  // herdr-core's list not read: the setting's name as it is (a copy there is read if the listing names one).
+  if (!machines) return str(setting);
+  return machines.has(str(setting)) ? str(setting) : "local";
 }
 
 /**

@@ -244,10 +244,12 @@ export const readHere = (path) => (keptFolder(path) ? readKept(path) : readTextF
 // The fleet home (settings, secrets, the screens' own files): `fleetctl fleet home` says where it is, so a
 // FLEET_HOME override is honoured. Until that answer is in (primeFleetHome), the platform default is used.
 const FH = (globalThis.__fvFleetHome ??= { dir: null, p: null });
-export function defaultFleetHome(platform = (typeof process !== "undefined" ? process.platform : "")) {
+export function defaultFleetHome(platform) {
   const h = slash(home());
-  // The Herdr mod runtime has no `process` global, so derive the OS from the home folder when platform is empty.
-  const p = platform || ({ windows: "win32", macos: "darwin" })[hostOs(h)] || "";
+  // The OS comes from the home folder's form first: the Herdr window's runtime gives a `process` whose platform is not
+  // the machine's (the real window on the Mac, 20 Dec, task P10.SS1.SH1.T183: it read ~/.local/share/fleetcommand and
+  // found no settings and no spacedocks). `process.platform` only when the home folder says nothing (Linux).
+  const p = platform || ({ windows: "win32", macos: "darwin" })[hostOs(h)] || (typeof process !== "undefined" ? process.platform : "") || "";
   if (p === "win32") return `${h}/AppData/Local/FleetCommand`;
   if (p === "darwin") return `${h}/Library/Application Support/FleetCommand`;
   return `${h}/.local/share/fleetcommand`;
@@ -839,14 +841,24 @@ export async function hcMachineList() {
     return null;
   }
 }
+// A file in the fleet home, read with no fleetctl call. The window's own read fails there on the Mac (the real window,
+// 20 Dec: `~/Library/Application Support/FleetCommand` read nothing, as `~/Documents` reads nothing, P1.SS2.SH1.T10),
+// so herdr-core reads it when the window cannot.
+async function readFleetHomeFile(name) {
+  const path = `${fleetHome()}/${name}`;
+  const here = await readHere(path).catch(() => null);
+  if (typeof here === "string") return here;
+  const r = await readFileOn(null, path);
+  return r.ok ? r.text : null;
+}
 /** This machine's spacedock registry (`spacedocks.json` in the fleet home), read with no fleetctl call: [{ name, path }]. */
 export async function localRegistry() {
-  const list = parse(await readHere(`${fleetHome()}/spacedocks.json`).catch(() => null), []);
+  const list = parse(await readFleetHomeFile("spacedocks.json"), []);
   return arr(list).filter((e) => e && typeof e.name === "string" && typeof e.path === "string");
 }
 /** This machine's fleet settings (`settings.json` in the fleet home), read with no fleetctl call, or null. */
 export async function localFleetSettings() {
-  const s = parse(await readHere(`${fleetHome()}/settings.json`).catch(() => null), null);
+  const s = parse(await readFleetHomeFile("settings.json"), null);
   return s && typeof s === "object" ? s : null;
 }
 /** Whether the fleet listing calls a fleet unreachable (from the last `screen fleet` answer). */
