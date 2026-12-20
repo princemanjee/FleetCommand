@@ -585,6 +585,7 @@ export function parseEngineResult(r, { json: expectJson = false, command } = {})
 //   approve|reject <id>        --root <path>; the revise note stays (--note)
 //   worktree diff <id>         berth diff <id> --repo <path>
 //   worktree merge <id>        berth merge <id> --repo <path>
+//   git|fs <verb> (tid)        --repo <path> --task <tid> --json
 //   project attach|detach <m>  spacedock attach|detach <m> --spacedock <path>
 //   agent set|rm|join          the roster is fleet-wide: no spacedock option
 //   secret share|unshare       --with <agent>: one call for each agent of the spacedock
@@ -618,9 +619,11 @@ export function toFleetctlCalls(positional, options = {}, resolve = cachedSpaced
     || a === "usage"
     || decision
     || (a === "worktree" && (b === "diff" || b === "merge"))
+    || ((a === "git" || a === "fs") && "p" in opts)
     || (a === "project" && ["set", "rm", "attach", "detach"].includes(b));
   if (!scoped || !("p" in opts || "as" in opts)) return [{ positional: pos, options: opts }];
-  const { p, as, to, note } = opts;
+  const { p, as, to, note, tid } = opts;
+  delete opts.tid;
   // `task block` takes the reason (fleetctl stores it); no other verb here has one.
   const keepReason = a === "task" && b === "block";
   for (const k of ["p", "as", "reason", "note", "to", "task"]) if (!(k === "reason" && keepReason)) delete opts[k];
@@ -643,6 +646,8 @@ export function toFleetctlCalls(positional, options = {}, resolve = cachedSpaced
   if (a === "task") return [call(pos, { root: sd.path }, sd)];
   if (decision) return [call(pos, { root: sd.path, ...(note ? { note: String(note) } : {}) }, sd)];
   if (a === "worktree") return [call(["berth", b, ...pos.slice(2)], { repo: sd.path }, sd)];
+  // `git diff|files|show` and `fs tree|read|stat` (the Changes tab's tiered loading, file tree and file view) name the Task with `tid`.
+  if (a === "git" || a === "fs") return [call(pos, { repo: sd.path, task: String(tid), json: true }, sd)];
   // The spacedock is named by its folder: two fleets may hold one of the same name.
   if (a === "project" && (b === "attach" || b === "detach")) return [call(["spacedock", b, ...pos.slice(2)], { spacedock: sd.path }, sd)];
   if (a === "usage") return [call(pos, { repo: sd.path }, sd)];
