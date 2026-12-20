@@ -807,6 +807,53 @@ export function fleetctlFor(fleet, positional, options = {}, timeout = 60000, in
   const prefix = isLocalFleet(fleet) ? [] : ["--fleet", String(fleet)];
   return fleetctl([...prefix, ...(positional ?? [])], options, timeout, input);
 }
+// Task P10.SS1.SH1.T183: one read the owner is looking at, started at once and never queued behind the screens' long
+// reads (`screen fleet --snapshots` held both slots for 20 s and more, and the Projects page's cards waited behind it).
+// Nothing is changed, so no kept answer is dropped.
+export function fleetctlNow(fleet, positional, options = {}, timeout = 20000) {
+  const prefix = isLocalFleet(fleet) ? [] : ["--fleet", String(fleet)];
+  return runFleetctlNow([...prefix, ...(positional ?? []).map(String)], options, timeout, undefined, true);
+}
+/**
+ * A text file on this machine (`machine` null) or on another one herdr-core reaches (`hc file read --on`), with no
+ * size cap (the app's own read stops at 1 MiB, and a plan file is several). { ok, text } or { ok: false, offline, err }:
+ * `offline` when herdr-core cannot reach that machine, which it says at once.
+ */
+export async function readFileOn(machine, path) {
+  let r;
+  try {
+    r = await hc(["file", "read", ...(machine ? ["--on", String(machine)] : []), String(path)]);
+  } catch (e) {
+    return { ok: false, offline: false, err: String(e?.message ?? e).split(/\r?\n/)[0] };
+  }
+  if (r?.code === 0) return { ok: true, text: r.stdout ?? "" };
+  const e = coreError(r);
+  return { ok: false, offline: e?.kind === "unavailable", missing: e?.kind === "not_found", err: String(e?.message || r?.stderr || `exit code ${r?.code}`).split(/\r?\n/)[0] };
+}
+/** `hc machine ls --json`: the machines herdr-core knows and whether each is reached, or null. */
+export async function hcMachineList() {
+  try {
+    const r = await hc(["machine", "ls", "--json"]);
+    return r?.code === 0 ? JSON.parse(r.stdout || "null") : null;
+  } catch {
+    return null;
+  }
+}
+/** This machine's spacedock registry (`spacedocks.json` in the fleet home), read with no fleetctl call: [{ name, path }]. */
+export async function localRegistry() {
+  const list = parse(await readHere(`${fleetHome()}/spacedocks.json`).catch(() => null), []);
+  return arr(list).filter((e) => e && typeof e.name === "string" && typeof e.path === "string");
+}
+/** This machine's fleet settings (`settings.json` in the fleet home), read with no fleetctl call, or null. */
+export async function localFleetSettings() {
+  const s = parse(await readHere(`${fleetHome()}/settings.json`).catch(() => null), null);
+  return s && typeof s === "object" ? s : null;
+}
+/** Whether the fleet listing calls a fleet unreachable (from the last `screen fleet` answer). */
+export function fleetUnreachable(fleet, f = ST.fleet?.val) {
+  if (isLocalFleet(fleet)) return false;
+  return arr(f?.fleets?.unreachable).some((x) => x?.name === String(fleet) && !x.degraded);
+}
 
 // ------------------------------------------------------------ the screens' one source of fleet data (plan task 157)
 // Every screen reads fleet data from here, never from its own fleetctl calls. Three refreshes exist, each

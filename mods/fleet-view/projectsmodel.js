@@ -157,13 +157,21 @@ export function projectSummary(dock, now = Date.now()) {
     blockedByOthers,
     changedAt,
     // The copies on other machines folded under this card (task P10.SS1.SH1.T175).
-    copies: arr(dock?.copies).map((c) => ({ machine: str(c?.machine), hosted: Boolean(c?.hosted) })),
+    copies: arr(dock?.copies).map(machineRow),
+    // Each machine holding a copy, this card's first, with whether its reports are in or it is offline (task
+    // P10.SS1.SH1.T183): a machine that cannot be reached says so on its row and never holds the card up.
+    machines: [machineRow({ machine: machine ?? "", hosted: dock?.hosted, reach: dock?.reach, why: dock?.why }), ...arr(dock?.copies).map(machineRow)],
+    // Where its plan was read from (the plan home's plan file, else another copy's).
+    planFrom: dock?.planFrom ? str(dock.planFrom) : null,
     error: dock?.error ? str(dock.error) : null,
     // Its snapshot is not in yet (a window just opened): nothing about its plan is known.
     pending: Boolean(dock?.pending),
     noPlan: !dock?.pending && (Boolean(dock?.noPlan) || (!items.length && !dock?.error)),
   };
 }
+
+// One machine's row on a card: its name, whether it is a test container, and whether its reports are in.
+const machineRow = (c) => ({ machine: str(c?.machine), hosted: Boolean(c?.hosted), reach: c?.reach ? str(c.reach) : null, why: str(c?.why) });
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -199,7 +207,8 @@ export function lastChange(dock, tasks = arr(dock?.plan).filter(isTask)) {
  * always folds and nothing of it counts: it never asks the Fleet Admiral anything (the docs question it once raised
  * stays its own). With the plan home known every other copy folds under the home's, since every machine's plan is
  * merged with the home's; the Commanders live on a folded real machine's copy and their reports still show on the
- * card. With no home known, real machines keep their own cards. The card's dock gains `copies`: [{ machine, hosted }].
+ * card. With no home known, real machines keep their own cards. The card's dock gains `copies`: [{ machine, hosted,
+ * reach, why }] (`reach`: whether that machine's reports are in or it is offline, task P10.SS1.SH1.T183).
  */
 export function foldCopies(docks, home = null) {
   const list = arr(docks);
@@ -231,7 +240,7 @@ export function foldCopies(docks, home = null) {
       live: [...arr(owner.live), ...real.flatMap((x) => arr(x.live))],
       berths: [...arr(owner.berths), ...real.flatMap((x) => arr(x.berths))],
       status: owner.status || real.some((x) => x.status) ? { ...(owner.status ?? {}), inFlight } : owner.status,
-      copies: folded.map((x) => ({ machine: x.machine ? str(x.machine) : fleetOf(x), hosted: Boolean(x.hosted) })),
+      copies: folded.map((x) => ({ machine: x.machine ? str(x.machine) : fleetOf(x), hosted: Boolean(x.hosted), reach: x.reach ?? null, why: x.why ?? "" })),
     });
   }
   return out;
