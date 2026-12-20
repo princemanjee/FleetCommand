@@ -170,6 +170,14 @@ export function runCommand(c) {
     import("./termpeek.js").then((m) => m.openTermPeek(addr, null));
     return;
   }
+  // "shell:<task>" opens the Task panel's live shell for that Task, as its "Open live shell" button does
+  // (task P22.SS2.SH1.T3, for the proof window).
+  const shl = /^shell[:=](.+)$/.exec(String(c));
+  if (shl) {
+    const task = shl[1].trim();
+    import("./termshell.js").then((m) => m.openTermShell(task, `Shell · #${task}`));
+    return;
+  }
   // "term-api:off" stops live terminals from using the herdr API path, so the next one opens through the hc
   // fallback; "term-api:on" puts the default back (task P22.SS2.SH1.T3).
   const ta = /^term-api[:=](on|off)$/.exec(String(c).trim());
