@@ -104,6 +104,8 @@ describe("services move", () => {
       "macos: stop omniroute",
       "pc: start omniroute",
       "pc: probe omniroute",
+      "macos: use pc",
+      "pc: use own",
     ]);
     const svc = JSON.parse(
       readFileSync(join(t.fleetHome, "services.json"), "utf8"),
@@ -148,6 +150,97 @@ describe("services move", () => {
       to: "pc",
       who: "tester",
       moved: false,
+    });
+  });
+
+  describe("OmniRoute's route address on every machine", () => {
+    const machines = async () => ["macos", "pc", "ubuntu"];
+    const recorder =
+      (t: ReturnType<typeof setup>, failOn?: string): ExecOn =>
+      async (h, a) => {
+        t.calls.push(`${h}: ${a.slice(1).join(" ")}`);
+        if (a[1] === "route" && h === failOn)
+          return { code: 1, stdout: "cannot set" };
+        return { code: 0, stdout: "answers" };
+      };
+
+    it("--dry-run names the setting it changes on every machine", async () => {
+      const t = setup();
+      const ok = await moveService("omniroute", "pc", {
+        ...t.base,
+        exec: recorder(t),
+        machines,
+        dryRun: true,
+      });
+      expect(ok).toBe(true);
+      expect(t.calls).toEqual([]);
+      const text = t.out.join("\n");
+      expect(text).toContain("macos: route use pc");
+      expect(text).toContain("pc: route use own");
+      expect(text).toContain("ubuntu: route use pc");
+      expect(text).toContain("starfleet_command_sector");
+    });
+
+    it("points every machine at the new host after the probe answers", async () => {
+      const t = setup();
+      const ok = await moveService("omniroute", "pc", {
+        ...t.base,
+        exec: recorder(t),
+        machines,
+      });
+      expect(ok).toBe(true);
+      expect(t.calls.filter((c) => c.includes(": route "))).toEqual([
+        "macos: route use pc",
+        "pc: route use own",
+        "ubuntu: route use pc",
+      ]);
+      expect(t.calls.indexOf("pc: services probe omniroute")).toBeLessThan(
+        t.calls.indexOf("macos: route use pc"),
+      );
+      expect(t.err.join("\n")).not.toContain("not changed by this command");
+    });
+
+    it("puts the settings and the service back when one machine cannot be set", async () => {
+      const t = setup();
+      const ok = await moveService("omniroute", "pc", {
+        ...t.base,
+        exec: recorder(t, "ubuntu"),
+        machines,
+      });
+      expect(ok).toBe(false);
+      expect(t.calls.filter((c) => c.includes(": route "))).toEqual([
+        "macos: route use pc",
+        "pc: route use own",
+        "ubuntu: route use pc",
+        "macos: route use own",
+        "pc: route use macos",
+      ]);
+      expect(t.calls.at(-1)).toBe("macos: services start omniroute");
+      const svc = JSON.parse(
+        readFileSync(join(t.fleetHome, "services.json"), "utf8"),
+      );
+      expect(svc.services[0].host).toBe("macos");
+      expect(records(t.ledgerRoot).at(-1).data.moved).toBe(false);
+    });
+
+    it("leaves route settings alone for any other service", async () => {
+      const t = setup();
+      const f = join(t.fleetHome, "services.json");
+      const v = JSON.parse(readFileSync(f, "utf8"));
+      v.services.push({
+        name: "thing",
+        what: "thing",
+        probe: { http: "http://x", codes: [200] },
+        host: "macos",
+        may_run_on: ["macos", "pc"],
+      });
+      writeFileSync(f, JSON.stringify(v));
+      await moveService("thing", "pc", {
+        ...t.base,
+        exec: recorder(t),
+        machines,
+      });
+      expect(t.calls.some((c) => c.includes(": route "))).toBe(false);
     });
   });
 });
