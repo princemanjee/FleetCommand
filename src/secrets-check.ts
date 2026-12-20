@@ -102,6 +102,39 @@ export function holdsSecret(text: string): boolean {
   return redactSecrets(text) !== text;
 }
 
+/**
+ * User names that are plainly stand-ins, not a person: a test or doc may write `/Users/me/x`. A real
+ * account name (anything not in this list) is still refused. Task P10.SS1.SH1.T182.
+ */
+const PLACEHOLDER_USERS = new Set([
+  "a",
+  "captain",
+  "dev",
+  "fleet",
+  "m",
+  "me",
+  "owner",
+  "p",
+  "someone",
+  "standin",
+  "t",
+  "test",
+  "u",
+  "user",
+  "x",
+]);
+
+/** True when the home path match names a stand-in user (see `PLACEHOLDER_USERS`). */
+function isPlaceholderHome(matched: string): boolean {
+  const name = matched.split(/[/\\]/).pop() ?? "";
+  return PLACEHOLDER_USERS.has(name.toLowerCase());
+}
+
+/** A key-shaped test value that says it is made up (the word fake or example, key-of-, or the sk-omlx-/sk-ship- test keys). */
+function isMadeUpKey(matched: string): boolean {
+  return /fake|example|key-of-|sk-(?:omlx|ship)-/i.test(matched);
+}
+
 export function checkLine(
   line: string,
   fileName: string,
@@ -131,7 +164,7 @@ export function checkLine(
   // Check API keys
   for (const { desc, regex } of API_KEY_PATTERNS) {
     const match = line.match(regex);
-    if (match) {
+    if (match && !isMadeUpKey(match[0])) {
       violations.push({
         file: fileName,
         line: lineNumber,
@@ -146,7 +179,7 @@ export function checkLine(
   // Check home paths
   for (const { desc, regex } of HOME_PATH_PATTERNS) {
     const match = line.match(regex);
-    if (match) {
+    if (match && !isPlaceholderHome(match[1] || match[0])) {
       violations.push({
         file: fileName,
         line: lineNumber,

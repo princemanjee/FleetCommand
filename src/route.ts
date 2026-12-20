@@ -25,7 +25,7 @@ import {
   probeAccess,
   readServiceEnv,
 } from "./route-access.ts";
-import { readSecret, type SecretOptions } from "./secret-store.ts";
+import { listSecrets, readSecret, type SecretOptions } from "./secret-store.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import {
   ensureFleetHome,
@@ -44,7 +44,8 @@ import {
 } from "./providers.ts";
 import { type SectorCommandOptions, withClient } from "./sector.ts";
 import { localSectorName } from "./sector-names.ts";
-import { syncRoutes } from "./route-sync.ts";
+import { syncLocalCoder } from "./local-coder-sync.ts";
+import { ADMIN_SECRET, syncRoutes } from "./route-sync.ts";
 import {
   coreMachineHosts,
   type DiscoverDeps,
@@ -66,7 +67,7 @@ import {
 import { isAbsolute, resolve as resolvePath } from "node:path";
 
 export const ROUTE_USAGE =
-  "Usage: fleetctl route status [--url <address>] [--sector <name>] [--key <secret>] [--json] | route detect [--json] | route start [--on <sector>] [--shared] [--program <path>] [-- <args...>] | route stop [--on <sector>] | route sync [--dry-run] [--root <path>] [--url <address>] [--json] | route use own|<sector> [--transport ssh|listen] [--url <address>] [--ca <pem file>|--no-ca] [--json] | route harden [--data-dir <path>] [--listen <host>] [--rotate] [--json] | route tunnel [stop] [--json] | route provider add|ls|rm | route complete [--provider <name>] [--model <id>] [--prompt <text>] [--url <address>] [--gateway-key <secret-name>] [--json] | route usage --task <id>|--key <key name> [--url <address>] [--json] | route shield [--dry-run] [--root <path>] [--url <address>] [--json] | route refused --ship <sprint-id> --rank captain|commander|lieutenant [--limit daily|weekly|monthly] [--root <path>] [--json] -- <failure text> | route check [--json] | route resolve <rank> | route prove";
+  "Usage: fleetctl route status [--url <address>] [--sector <name>] [--key <secret>] [--json] | route detect [--json] | route start [--on <sector>] [--shared] [--program <path>] [-- <args...>] | route stop [--on <sector>] | route sync [--dry-run] [--root <path>] [--url <address>] [--json] | route local-coder [--dry-run] [--url <address>] [--json] | route use own|<sector> [--transport ssh|listen] [--url <address>] [--ca <pem file>|--no-ca] [--json] | route harden [--data-dir <path>] [--listen <host>] [--rotate] [--json] | route tunnel [stop] [--json] | route provider add|ls|rm | route complete [--provider <name>] [--model <id>] [--prompt <text>] [--url <address>] [--gateway-key <secret-name>] [--json] | route usage --task <id>|--key <key name> [--url <address>] [--json] | route shield [--dry-run] [--root <path>] [--url <address>] [--json] | route refused --ship <sprint-id> --rank captain|commander|lieutenant [--limit daily|weekly|monthly] [--root <path>] [--json] -- <failure text> | route check [--json] | route resolve <rank> | route prove";
 
 /** OmniRoute's own default address. */
 export const DEFAULT_STARFLEET_URL = "http://127.0.0.1:20128";
@@ -1034,6 +1035,57 @@ async function runSync(f: Flags, o: RouteCommandOptions): Promise<number> {
   return r.problems.length > 0 ? 1 : 0;
 }
 
+/** `route local-coder` (task P10.SS1.SH1.T178): spread the local-coder combo and give local connections a 64k-sized timeout. */
+async function runLocalCoder(
+  f: Flags,
+  o: RouteCommandOptions,
+): Promise<number> {
+  const target = resolveTarget({
+    url: f.url,
+    sector: f.sector,
+    home: o.home,
+    env: o.env,
+  });
+  const secrets = { home: o.home, env: o.env };
+  const token = listSecrets(secrets).some((s) => s.name === ADMIN_SECRET)
+    ? await readSecret(ADMIN_SECRET, secrets)
+    : null;
+  const omlxKey = listSecrets(secrets).some(
+    (s) => s.name === "OMLX_API_KEY_OWNER",
+  )
+    ? await readSecret("OMLX_API_KEY_OWNER", secrets)
+    : null;
+  const r = await syncLocalCoder({
+    url: target.url,
+    token,
+    fetch: o.fetch,
+    dryRun: f.dryRun === true,
+    // oMLX asks for a key; Ollama does not.
+    listModels: async (base, prefix) => {
+      const res = await fetch(`${base.replace(/\/+$/, "")}/models`, {
+        headers:
+          prefix === "omlx" && omlxKey !== null
+            ? { authorization: `Bearer ${omlxKey}` }
+            : {},
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!res.ok) throw new Error(`${base}/models answered ${res.status}`);
+      const j = (await res.json()) as { data?: { id?: string }[] };
+      return (j.data ?? []).map((x) => x.id ?? "").filter((x) => x !== "");
+    },
+  });
+  if (f.json) o.out(JSON.stringify(r));
+  else {
+    for (const c of r.changes)
+      o.out(
+        `${r.applied ? "" : "would "}change ${c.kind} ${c.name} (${c.detail})`,
+      );
+    if (r.changes.length === 0 && r.problems.length === 0) o.out("no changes");
+    for (const p of r.problems) o.err(p);
+  }
+  return r.problems.length > 0 ? 1 : 0;
+}
+
 async function runShield(f: Flags, o: RouteCommandOptions): Promise<number> {
   const r = await applyShields({
     root: f.root,
@@ -1133,6 +1185,14 @@ export async function runRouteCommand(
         return await runSync(f, o);
       } catch (e) {
         o.err(`fleetctl route sync: ${(e as Error).message}`);
+        return 1;
+      }
+    }
+    if (verb === "local-coder") {
+      try {
+        return await runLocalCoder(f, o);
+      } catch (e) {
+        o.err(`fleetctl route local-coder: ${(e as Error).message}`);
         return 1;
       }
     }

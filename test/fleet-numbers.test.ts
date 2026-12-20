@@ -4,6 +4,11 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
+  type Fleetctl,
+  normalizeRemote,
+  readNumbersViaFleetctl,
+  registeredRoot,
+  writeNumbersViaFleetctl,
   assertCountsOnly,
   countFleet,
   countMachines,
@@ -156,8 +161,113 @@ describe("fleet numbers", () => {
 
   test("pages:publish writes it into the build copy before the Jekyll build", () => {
     const src = readFileSync(join(repo, "scripts", "pages-publish.ts"), "utf8");
-    const write = src.indexOf("writeNumbers(dirs.src");
+    const write = src.indexOf("writeNumbersViaFleetctl(dirs.src");
     expect(write).toBeGreaterThan(0);
     expect(write).toBeLessThan(src.indexOf('spawnSync("docker"'));
+  });
+});
+
+describe("fleet numbers read through fleetctl (P24.SS1.SH1.T9)", () => {
+  /** A throwaway repo with an origin remote, and a stand-in fleetctl that records what it was asked. */
+  function fixture() {
+    const dir = scratchDir("fleet-numbers-fleetctl");
+    const copy = join(dir, "copy");
+    mkdirSync(copy);
+    spawnSync("git", ["init", "-q"], { cwd: copy });
+    spawnSync(
+      "git",
+      ["remote", "add", "origin", "https://github.com/Some-Owner/Proj.git"],
+      { cwd: copy },
+    );
+    const calls: string[][] = [];
+    const run: Fleetctl = (args) => {
+      calls.push(args);
+      if (args[0] === "spacedock")
+        return JSON.stringify([
+          { name: "Other", path: "/x/other", remote: "github.com/a/b" },
+          {
+            name: "Proj",
+            path: "/reg/Proj",
+            remote: "github.com/some-owner/proj",
+            exists: true,
+          },
+        ]);
+      if (args[0] === "task") return JSON.stringify(items);
+      const kind = args[args.indexOf("--kind") + 1];
+      return `${records
+        .filter((r) => r.kind === kind)
+        .map((r) => JSON.stringify(r))
+        .join("\n")}\nnoise\n`;
+    };
+    const roster = join(dir, "members.json");
+    writeFileSync(roster, JSON.stringify({ members }));
+    return { dir, copy, calls, run, roster };
+  }
+
+  test("remotes in https, ssh and registered forms compare equal", () => {
+    for (const u of [
+      "https://github.com/Some-Owner/Proj.git",
+      "git@github.com:some-owner/proj.git",
+      "ssh://git@github.com/some-owner/proj",
+      "github.com/some-owner/proj",
+    ])
+      expect(normalizeRemote(u)).toBe("github.com/some-owner/proj");
+  });
+
+  test("the registered checkout is the one with this copy's remote", () => {
+    const f = fixture();
+    try {
+      expect(registeredRoot(f.copy, f.run)).toBe("/reg/Proj");
+    } finally {
+      rmSync(f.dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a copy nobody registered is an error, not a made-up number", () => {
+    const f = fixture();
+    try {
+      expect(() => registeredRoot(f.copy, () => "[]")).toThrow(
+        "no registered checkout",
+      );
+    } finally {
+      rmSync(f.dir, { recursive: true, force: true });
+    }
+  });
+
+  test("counts come from fleetctl's task list and events, with no plan or ledger file in the copy", () => {
+    const f = fixture();
+    try {
+      expect(readNumbersViaFleetctl(f.copy, f.run, f.roster)).toEqual({
+        tasks_done: 2,
+        merges: 1,
+        agents_run: 2,
+        machines: 2,
+      });
+      expect(f.calls).toContainEqual([
+        "task",
+        "list",
+        "--json",
+        "--root",
+        "/reg/Proj",
+      ]);
+      expect(f.calls).toContainEqual([
+        "events",
+        "--kind",
+        "ship.merge",
+        "--repo",
+        "/reg/Proj",
+        "--json",
+      ]);
+      const file = writeNumbersViaFleetctl(f.copy, f.copy, f.run, f.roster);
+      expect(readFileSync(file, "utf8")).toContain("agents_run: 2");
+    } finally {
+      rmSync(f.dir, { recursive: true, force: true });
+    }
+  });
+
+  test("pages:publish reads the numbers through fleetctl, not from the checkout's files", () => {
+    const src = readFileSync(join(repo, "scripts", "pages-publish.ts"), "utf8");
+    expect(src).toContain("writeNumbersViaFleetctl(dirs.src");
+    expect(src).not.toContain("defaultSources");
   });
 });

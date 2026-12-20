@@ -16,9 +16,9 @@ fleetctl plan add suggests a template from the Task's title, description and ski
 
 ## Acceptance
 
-- [ ] plan add without --agent records a suggested template and prints it
-- [ ] backfill-agents --dry-run lists a template for every open Task and changes nothing
-- [ ] the supervisor contract states the rule and fleetctl lint agents passes
+- [x] plan add without --agent records a suggested template and prints it
+- [x] backfill-agents --dry-run lists a template for every open Task and changes nothing
+- [x] the supervisor contract states the rule and fleetctl lint agents passes
 - [ ] `bun run check` passes
 
 ## Try it

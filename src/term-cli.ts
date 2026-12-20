@@ -1,0 +1,662 @@
+// `fleetctl term open <task> [--shell]` and `fleetctl term serve` (task P22.SS2.SH1.T1,
+// ticket 24). `open` makes a kept shell in the Task's Berth through herdr-core's
+// `terminal.run` (`keep: true`, `fleet.role=shell`), and `serve` runs the localhost-only
+// WebSocket terminal bridge from `src/term-bridge.ts`. Another Sector's bridge is reached
+// through the same ssh forward previews use (`src/preview.ts`).
+import { mkdirSync, readFileSync } from "node:fs";
+import { connect, createServer } from "node:net";
+import { dirname } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { type Berth, BerthError, getBerth } from "./berth.ts";
+import { shipOf } from "./dispatch.ts";
+import { getFleetHome } from "./fleet-home.ts";
+import {
+  createHcClient,
+  type HcClient,
+  HcError,
+  HcRpcError,
+} from "./herdr/client.ts";
+import { createTerminalOps } from "./herdr/terminal.ts";
+import {
+  type ConnectOptions,
+  connectHc,
+  HcCoreNotRunningError,
+  type HcSession,
+} from "./herdr/transport.ts";
+import { findItem, findRepoRoot, PlanError, readPlan } from "./plan-store.ts";
+import {
+  previewDir,
+  previewSshArgv,
+  type SpawnedForward,
+  spawnDetachedForward,
+} from "./preview.ts";
+import { processAlive, processTreeEnd } from "./proc.ts";
+import { listSectors, sectorSshHost } from "./sector.ts";
+import {
+  type BridgeTerminalInfo,
+  generateBridgeToken,
+  startTermBridge,
+  type TermBridge,
+} from "./term-bridge.ts";
+
+export const TERM_USAGE = `Usage: fleetctl term open <task> [--shell] [--repo DIR] [--json]
+       fleetctl term serve [<terminal|task>] [--terminal <address|name>] [--look-only] [--port <n>] [--token <token>] [--json]
+       fleetctl term serve --on <sector> --remote-port <n> --token <token> [--port <n>] [--json]
+  open   Start a kept shell (keep: true, fleet.role=shell) in the Task's Berth.
+  serve  Serve a terminal (default: the newest live fleet.role=shell terminal) on a localhost-only
+         WebSocket with a per-session token. --look-only refuses typing and resizing.
+         --on <sector> forwards a localhost port to a bridge running on that Sector through the
+         same ssh forward preview uses; name its port and token with --remote-port and --token.`;
+
+/** A refusal or bad input from the term commands. */
+export class TermError extends Error {
+  readonly kind: string;
+  constructor(message: string, kind = "term") {
+    super(message);
+    this.kind = kind;
+  }
+}
+
+export interface TermDeps {
+  out: (line: string) => void;
+  err: (line: string) => void;
+  home?: string;
+  fleetHome?: string;
+  /** How to reach herdr-core; tests pass a fake. Default: connectHc. */
+  connect?: (opts?: ConnectOptions) => Promise<HcSession>;
+  connectOptions?: ConnectOptions;
+  /** For `term open`: resolves the Task's Berth (tests pass a stand-in). */
+  berth?: (repo: string, task: string) => Pick<Berth, "task" | "path">;
+  /** Bridge poll interval in ms; tests make it small. */
+  pollMs?: number;
+  /** How often the bridge re-reads terminal facts for EXIT; tests may pass 0. */
+  infoEveryMs?: number;
+  /** Token override for a scripted serve (default: a fresh per-session token). */
+  token?: string;
+  /** The ssh host for a Sector (default: the core's machine list and the ssh config). */
+  sshHost?: (sector: string) => Promise<string>;
+  /** Starts the forward detached and returns its pid (default: the real ssh). */
+  spawnForward?: (argv: string[], logFile: string) => SpawnedForward;
+  /** Whether something accepts connections on this loopback port. */
+  accepts?: (port: number) => Promise<boolean>;
+  /** Whether this loopback port is free to listen on. */
+  portFree?: (port: number) => Promise<boolean>;
+  alive?: (pid: number) => boolean;
+  end?: (pid: number) => void;
+  timeoutMs?: number;
+  sshProgram?: string;
+  /** Stops a serve or forward (tests abort it; default: SIGINT/SIGTERM). */
+  signal?: AbortSignal;
+}
+
+function failureKind(e: unknown): string {
+  if (e instanceof TermError) return e.kind;
+  if (e instanceof BerthError) return "berth";
+  if (e instanceof PlanError) return "plan";
+  if (e instanceof HcCoreNotRunningError) return "core_not_running";
+  if (e instanceof HcRpcError) return e.kind ?? "rpc_error";
+  if (e instanceof HcError) return "hc_error";
+  return "error";
+}
+
+function failureMessage(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+function reportFailure(
+  o: TermDeps,
+  json: boolean,
+  e: unknown,
+  command = "term",
+): number {
+  const kind = failureKind(e);
+  const message = failureMessage(e);
+  if (json) o.err(JSON.stringify({ error: { kind, message } }));
+  else for (const l of message.split("\n")) o.err(`fleetctl ${command}: ${l}`);
+  return 1;
+}
+
+function shipFromPlan(repo: string, task: string): string | undefined {
+  try {
+    const plan = readPlan(findRepoRoot(repo));
+    if (plan === undefined) return undefined;
+    return shipOf(plan, findItem(plan, task)) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function defaultBerth(
+  repo: string,
+  task: string,
+): Pick<Berth, "task" | "path"> {
+  const r = getBerth(repo, task, { ship: shipFromPlan(repo, task) });
+  return { task: r.berth.task, path: r.berth.path };
+}
+
+/** Whether `--key=value` or `--key value` supplies a flag's value. */
+function optionValue(
+  args: string[],
+  i: number,
+  inline: string | undefined,
+): { value: string | undefined; next: number } {
+  if (inline !== undefined) return { value: inline, next: i };
+  const value = args[i + 1];
+  if (value === undefined || value === "" || value.startsWith("--"))
+    return { value: undefined, next: i };
+  return { value, next: i + 1 };
+}
+
+function splitFlag(arg: string): [string, string | undefined] {
+  const eq = arg.indexOf("=");
+  if (eq < 0) return [arg, undefined];
+  return [arg.slice(0, eq), arg.slice(eq + 1)];
+}
+
+function parsePort(
+  text: string | undefined,
+  allowZero = false,
+): number | undefined {
+  if (text === undefined || !/^\d+$/.test(text)) return undefined;
+  const n = Number(text);
+  if (!Number.isInteger(n)) return undefined;
+  if (allowZero ? n < 0 || n > 65535 : n < 1 || n > 65535) return undefined;
+  return n;
+}
+
+interface OpenArgs {
+  task?: string;
+  shell: boolean;
+  repo: string;
+  json: boolean;
+}
+
+function parseOpenArgs(args: string[], o: TermDeps): OpenArgs | number {
+  const parsed: OpenArgs = { shell: false, repo: ".", json: false };
+  const positional: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as string;
+    if (!a.startsWith("--") && a !== "-h") {
+      positional.push(a);
+      continue;
+    }
+    const [flag, inline] = splitFlag(a);
+    if (flag === "--shell" && inline === undefined) parsed.shell = true;
+    else if (flag === "--json" && inline === undefined) parsed.json = true;
+    else if (flag === "--help" || flag === "-h") {
+      o.out(TERM_USAGE);
+      return 0;
+    } else if (flag === "--repo") {
+      const got = optionValue(args, i, inline);
+      if (got.value === undefined) {
+        o.err(`fleetctl term open: --repo needs a folder`);
+        o.err(TERM_USAGE);
+        return 2;
+      }
+      parsed.repo = got.value;
+      i = got.next;
+    } else {
+      o.err(`fleetctl term open: unknown option ${a}`);
+      o.err(TERM_USAGE);
+      return 2;
+    }
+  }
+  if (positional.length !== 1) {
+    o.err(TERM_USAGE);
+    return 2;
+  }
+  parsed.task = positional[0] as string;
+  return parsed;
+}
+
+/** Run `fleetctl term open <task> [--shell]`; returns the exit code. */
+export async function runTermOpenCommand(
+  args: string[],
+  o: TermDeps,
+): Promise<number> {
+  const parsed = parseOpenArgs(args, o);
+  if (typeof parsed === "number") return parsed;
+  const task = parsed.task as string;
+  let session: HcSession | undefined;
+  try {
+    const berth = (o.berth ?? defaultBerth)(parsed.repo, task);
+    session = await (o.connect ?? connectHc)(o.connectOptions);
+    const client = createHcClient(session);
+    await client.hello();
+    const run = await client.call("terminal.run", {
+      cwd: berth.path,
+      keep: true,
+      labels: { "fleet.role": "shell", "fleet.task": task },
+      no_parent: true,
+      outlive_parent: true,
+      no_notify: true,
+    });
+    if (parsed.json)
+      o.out(
+        JSON.stringify({
+          task,
+          berth: berth.path,
+          terminal: run.address,
+          argv: run.argv,
+          labels: run.labels,
+          keep: true,
+        }),
+      );
+    else
+      o.out(
+        `opened kept shell ${run.address} in berth ${berth.path} for ${task} (fleet.role=shell)`,
+      );
+    return 0;
+  } catch (e) {
+    return reportFailure(o, parsed.json, e, "term open");
+  } finally {
+    session?.close();
+  }
+}
+
+interface ServeArgs {
+  positional?: string;
+  terminal?: string;
+  lookOnly: boolean;
+  port?: number;
+  token?: string;
+  on?: string;
+  remotePort?: number;
+  json: boolean;
+}
+
+function parseServeArgs(args: string[], o: TermDeps): ServeArgs | number {
+  const parsed: ServeArgs = { lookOnly: false, json: false };
+  const positional: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as string;
+    if (!a.startsWith("--") && a !== "-h") {
+      positional.push(a);
+      continue;
+    }
+    const [flag, inline] = splitFlag(a);
+    if (flag === "--look-only" && inline === undefined) parsed.lookOnly = true;
+    else if (flag === "--json" && inline === undefined) parsed.json = true;
+    else if (flag === "--help" || flag === "-h") {
+      o.out(TERM_USAGE);
+      return 0;
+    } else if (
+      flag === "--terminal" ||
+      flag === "--port" ||
+      flag === "--token" ||
+      flag === "--on" ||
+      flag === "--remote-port"
+    ) {
+      const got = optionValue(args, i, inline);
+      if (got.value === undefined) {
+        o.err(`fleetctl term serve: ${flag} needs a value`);
+        o.err(TERM_USAGE);
+        return 2;
+      }
+      i = got.next;
+      if (flag === "--terminal") parsed.terminal = got.value;
+      else if (flag === "--token") parsed.token = got.value;
+      else if (flag === "--on") parsed.on = got.value;
+      else if (flag === "--port") {
+        const port = parsePort(got.value, true);
+        if (port === undefined) {
+          o.err(
+            `fleetctl term serve: --port takes a port 0 to 65535, got ${got.value}`,
+          );
+          return 2;
+        }
+        parsed.port = port;
+      } else {
+        const port = parsePort(got.value);
+        if (port === undefined) {
+          o.err(
+            `fleetctl term serve: --remote-port takes a port 1 to 65535, got ${got.value}`,
+          );
+          return 2;
+        }
+        parsed.remotePort = port;
+      }
+    } else {
+      o.err(`fleetctl term serve: unknown option ${a}`);
+      o.err(TERM_USAGE);
+      return 2;
+    }
+  }
+  if (positional.length > 1) {
+    o.err(TERM_USAGE);
+    return 2;
+  }
+  parsed.positional = positional[0];
+  if (parsed.positional !== undefined && parsed.terminal !== undefined) {
+    o.err(
+      "fleetctl term serve: name a terminal once, not both as an argument and --terminal\n" +
+        TERM_USAGE,
+    );
+    return 2;
+  }
+  if (parsed.on !== undefined) {
+    if (parsed.remotePort === undefined || parsed.token === undefined) {
+      o.err(
+        "fleetctl term serve --on <sector> needs --remote-port <n> and the token of the bridge running there\n" +
+          TERM_USAGE,
+      );
+      return 2;
+    }
+    if (parsed.positional !== undefined || parsed.terminal !== undefined) {
+      o.err(
+        "fleetctl term serve --on <sector> forwards to that Sector's bridge; choose the terminal there, not here\n" +
+          TERM_USAGE,
+      );
+      return 2;
+    }
+  } else {
+    if (parsed.remotePort !== undefined) {
+      o.err("fleetctl term serve: --remote-port goes with --on <sector>");
+      return 2;
+    }
+    if (o.token !== undefined && parsed.token === undefined)
+      parsed.token = o.token;
+  }
+  return parsed;
+}
+
+function newestFirst(
+  a: { address: string; created_ms?: number },
+  b: { address: string; created_ms?: number },
+): number {
+  const d = (b.created_ms ?? 0) - (a.created_ms ?? 0);
+  return d !== 0 ? d : a.address.localeCompare(b.address);
+}
+
+async function resolveServedTerminal(
+  client: HcClient,
+  wanted: string | undefined,
+  explicit: boolean,
+): Promise<string> {
+  if (explicit && wanted !== undefined) return wanted;
+  if (wanted !== undefined) {
+    const all = await client.call("terminal.list", {});
+    const exact = all.terminals.find(
+      (t) => t.address === wanted || t.name === wanted,
+    );
+    if (exact !== undefined) return exact.address;
+  }
+  const labels: Record<string, string> = { "fleet.role": "shell" };
+  if (wanted !== undefined) labels["fleet.task"] = wanted;
+  const listed = await client.call("terminal.list", { labels });
+  const live = listed.terminals
+    .filter((t) => t.state === "live")
+    .sort(newestFirst);
+  if (live[0] !== undefined) return live[0].address;
+  throw new TermError(
+    wanted === undefined
+      ? "no live shell terminal to serve; run fleetctl term open <task> --shell or name a terminal"
+      : `no terminal or shell for ${wanted}`,
+    "not_found",
+  );
+}
+
+function defaultAccepts(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const c = connect({ host: "127.0.0.1", port });
+    c.once("connect", () => {
+      c.destroy();
+      resolve(true);
+    });
+    c.once("error", () => resolve(false));
+  });
+}
+
+function defaultPortFree(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const s = createServer();
+    s.once("error", () => resolve(false));
+    s.listen(port, "127.0.0.1", () => s.close(() => resolve(true)));
+  });
+}
+
+function anyFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const s = createServer();
+    s.once("error", reject);
+    s.listen(0, "127.0.0.1", () => {
+      const port = (s.address() as { port: number }).port;
+      s.close(() => resolve(port));
+    });
+  });
+}
+
+async function defaultSshHost(sector: string): Promise<string> {
+  let session: Awaited<ReturnType<typeof connectHc>> | undefined;
+  try {
+    session = await connectHc();
+    const client = createHcClient(session);
+    await client.hello();
+    const { machines } = await listSectors(client);
+    const m = machines.find(
+      (x) => x.name.toLowerCase() === sector.toLowerCase(),
+    );
+    return m === undefined ? sector : sectorSshHost(m);
+  } catch {
+    // No core here: the ssh config's Host block of the Sector's name, as fleetctl's other ssh calls.
+    return sector;
+  } finally {
+    session?.close();
+  }
+}
+
+function safeName(name: string): string {
+  return name.replace(/[^A-Za-z0-9._-]/g, "_");
+}
+
+function lastLine(file: string): string {
+  try {
+    const lines = readFileSync(file, "utf8")
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l !== "");
+    return lines[lines.length - 1] ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/** Resolve when the signal aborts (or SIGINT/SIGTERM arrives when no signal was given). */
+function waitForStop(signal?: AbortSignal): Promise<void> {
+  if (signal !== undefined) {
+    if (signal.aborted) return Promise.resolve();
+    return new Promise((resolve) => {
+      signal.addEventListener("abort", () => resolve(), { once: true });
+    });
+  }
+  return new Promise((resolve) => {
+    const stop = () => {
+      process.off("SIGINT", stop);
+      process.off("SIGTERM", stop);
+      resolve();
+    };
+    process.once("SIGINT", stop);
+    process.once("SIGTERM", stop);
+  });
+}
+
+async function runServeForward(a: ServeArgs, o: TermDeps): Promise<number> {
+  const sector = a.on as string;
+  const remotePort = a.remotePort as number;
+  const token = a.token as string;
+  const fleetHome = o.fleetHome ?? getFleetHome();
+  const alive = o.alive ?? processAlive;
+  const accepts = o.accepts ?? defaultAccepts;
+  let target: string;
+  try {
+    target = await (o.sshHost ?? defaultSshHost)(sector);
+  } catch (e) {
+    return reportFailure(o, a.json, e, "term serve");
+  }
+  const localPort =
+    a.port !== undefined
+      ? a.port
+      : (await (o.portFree ?? defaultPortFree)(remotePort))
+        ? remotePort
+        : await anyFreePort();
+  const logFile = `${previewDir(fleetHome)}/term-${safeName(sector)}@${remotePort}.log`;
+  mkdirSync(dirname(logFile), { recursive: true });
+  const argv = previewSshArgv(
+    target,
+    localPort,
+    remotePort,
+    o.sshProgram ?? "ssh",
+  );
+  let child: SpawnedForward;
+  try {
+    child = (o.spawnForward ?? spawnDetachedForward)(argv, logFile);
+  } catch (e) {
+    return reportFailure(
+      o,
+      a.json,
+      e instanceof Error ? e : new Error(String(e)),
+      "term serve",
+    );
+  }
+  const until = Date.now() + (o.timeoutMs ?? 15_000);
+  let up = false;
+  while (Date.now() < until) {
+    if (await accepts(localPort)) {
+      up = true;
+      break;
+    }
+    if (!alive(child.pid)) break;
+    await sleep(100);
+  }
+  if (!up) {
+    if (alive(child.pid)) (o.end ?? processTreeEnd)(child.pid);
+    const why = lastLine(logFile);
+    return reportFailure(
+      o,
+      a.json,
+      new TermError(
+        `no forward to ${sector} (${target}): ${
+          alive(child.pid) ? "timed out" : "ssh exited"
+        }${why === "" ? "" : ` (${why})`}`,
+        "forward",
+      ),
+      "term serve",
+    );
+  }
+  const url = `ws://127.0.0.1:${localPort}/`;
+  if (a.json)
+    o.out(
+      JSON.stringify({
+        sector,
+        target,
+        hostname: "127.0.0.1",
+        localPort,
+        remotePort,
+        url,
+        token,
+        pid: child.pid,
+      }),
+    );
+  else {
+    o.out(
+      `forwarding 127.0.0.1:${localPort} to ${sector}'s bridge on 127.0.0.1:${remotePort}`,
+    );
+    o.out(`url: ${url}?token=${encodeURIComponent(token)}`);
+    o.out(`token: ${token}`);
+  }
+  await waitForStop(o.signal);
+  if (alive(child.pid)) (o.end ?? processTreeEnd)(child.pid);
+  return 0;
+}
+
+async function runServeLocal(a: ServeArgs, o: TermDeps): Promise<number> {
+  const token =
+    a.token ?? (o.token !== undefined ? o.token : generateBridgeToken());
+  let session: HcSession | undefined;
+  let bridge: TermBridge | undefined;
+  try {
+    session = await (o.connect ?? connectHc)(o.connectOptions);
+    const client = createHcClient(session);
+    await client.hello();
+    const address = await resolveServedTerminal(
+      client,
+      a.terminal ?? a.positional,
+      a.terminal !== undefined,
+    );
+    const ops = createTerminalOps(client);
+    bridge = await startTermBridge({
+      terminal: address,
+      ops,
+      token,
+      lookOnly: a.lookOnly,
+      port: a.port ?? 0,
+      pollMs: o.pollMs ?? 120,
+      infoEveryMs: o.infoEveryMs ?? 1500,
+      info: () =>
+        client.call("terminal.get", { terminal: address }) as Promise<
+          BridgeTerminalInfo | undefined
+        >,
+    });
+    const url = `ws://127.0.0.1:${bridge.port}/`;
+    if (a.json)
+      o.out(
+        JSON.stringify({
+          terminal: bridge.terminal,
+          hostname: bridge.hostname,
+          port: bridge.port,
+          url,
+          token: bridge.token,
+          lookOnly: bridge.lookOnly,
+        }),
+      );
+    else {
+      o.out(
+        `serving ${bridge.terminal} on ${bridge.hostname}:${bridge.port}${
+          bridge.lookOnly ? " (look-only)" : ""
+        }`,
+      );
+      o.out(`url: ${url}?token=${encodeURIComponent(bridge.token)}`);
+      o.out(`token: ${bridge.token}`);
+    }
+    await waitForStop(o.signal);
+    return 0;
+  } catch (e) {
+    return reportFailure(o, a.json, e, "term serve");
+  } finally {
+    if (bridge !== undefined) await bridge.stop();
+    session?.close();
+  }
+}
+
+/** Run `fleetctl term serve ...`; returns the exit code. */
+export async function runTermServeCommand(
+  args: string[],
+  o: TermDeps,
+): Promise<number> {
+  const parsed = parseServeArgs(args, o);
+  if (typeof parsed === "number") return parsed;
+  return parsed.on !== undefined
+    ? runServeForward(parsed, o)
+    : runServeLocal(parsed, o);
+}
+
+/** Run `fleetctl term ...`; returns the exit code. */
+export async function runTermCommand(
+  args: string[],
+  o: TermDeps,
+): Promise<number> {
+  const [sub, ...rest] = args;
+  if (sub === "open") return runTermOpenCommand(rest, o);
+  if (sub === "serve") return runTermServeCommand(rest, o);
+  if (sub === "--help" || sub === "-h" || sub === "help") {
+    o.out(TERM_USAGE);
+    return 0;
+  }
+  if (sub === undefined) {
+    o.err(TERM_USAGE);
+    return 2;
+  }
+  o.err(`fleetctl term: unknown command ${sub}`);
+  o.err(TERM_USAGE);
+  return 2;
+}

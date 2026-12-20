@@ -35,6 +35,11 @@ export interface LimitsContext {
   probe?: (argv: string[]) => string | null;
   /** MCP servers other launch arguments already give this launch (a REA task's `rea`). */
   given?: readonly string[];
+  /**
+   * The skills copied into the Berth for the template. Empty or absent: a claude-code or
+   * perplexity worker is launched with skills turned off, so it lists none.
+   */
+  skills?: readonly string[];
 }
 
 /** A file written before the launch (absolute path). It never holds a key. */
@@ -168,6 +173,42 @@ function namedServers(
 
 // ---------------------------------------------------------------- Claude Code (and Perplexity)
 
+/**
+ * What a strict worker takes back from the owner's user settings (`~/.claude/settings.json`)
+ * when `--setting-sources project,local` leaves that file out (decision D-AT1, strict): the
+ * hooks, and the commit and pull request lines. Nothing else comes back: the user's
+ * permissions, plugins, MCP servers and model stay off.
+ */
+export function claudeKeptSettings(
+  ctx: LimitsContext,
+): Record<string, unknown> {
+  const kept: Record<string, unknown> = {
+    // Never a Claude co-author line, on any machine (rule pack section 3), whether or not the
+    // owner's file says so.
+    attribution: { commit: "", pr: "" },
+    includeCoAuthoredBy: false,
+  };
+  const text = readOr(
+    ctx,
+    joinPath(
+      { platform: platformOf(ctx) },
+      homeOf(ctx),
+      ".claude",
+      "settings.json",
+    ),
+  );
+  if (text !== null) {
+    try {
+      const user = JSON.parse(text) as Record<string, unknown>;
+      if (user.hooks !== undefined && typeof user.hooks === "object")
+        kept.hooks = user.hooks;
+    } catch {
+      // An unreadable settings file gives back the co-author lines only.
+    }
+  }
+  return kept;
+}
+
 const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 
 /**
@@ -225,6 +266,21 @@ export function claudeLimits(
         : `MCP servers: only ${named.join(", ")} (--strict-mcp-config)`,
     );
   }
+  // Strict (D-AT1): the user's settings, plugins and skills are left out. `local` stays: the
+  // Berth's guard and permission hooks are in `.claude/settings.local.json`. What the owner
+  // keeps on every session comes back through `--settings`.
+  r.extraArgs.push("--setting-sources", "project,local");
+  r.extraArgs.push("--settings", JSON.stringify(claudeKeptSettings(ctx)));
+  r.applied.push(
+    "settings: project and local only; the owner's hooks and the no-co-author lines passed back (--setting-sources, --settings)",
+  );
+  if ((ctx.skills ?? []).length === 0) {
+    r.extraArgs.push("--disable-slash-commands");
+    r.applied.push("skills: none (--disable-slash-commands)");
+  } else
+    r.applied.push(
+      `skills: only ${(ctx.skills ?? []).join(", ")} (Claude Code's own bundled skills stay)`,
+    );
   return r;
 }
 

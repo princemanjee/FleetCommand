@@ -16,7 +16,7 @@ import { loadCharter } from "./charter.ts";
 import { spacedockNameOf } from "./dispatch.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { asleepTasks } from "./idle-sleep.ts";
-import { ledgerPath, readLedger } from "./ledger.ts";
+import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
 import { launchLocalAgent, routeFromFlags } from "./local-route.ts";
 import type { Platform } from "./paths.ts";
 import {
@@ -26,6 +26,7 @@ import {
 import { createHcClient, HcError, HcRpcError } from "./herdr/client.ts";
 import { type Plan, readPlan, type Status, statusWords } from "./plan-store.ts";
 import { resolveSpacedock } from "./report.ts";
+import { ago, taskOfActor } from "./status.ts";
 import {
   type ConnectOptions,
   connectHc,
@@ -39,6 +40,8 @@ export const AGENT_USAGE = `Usage: fleetctl agent ls [--all] [--json]
        fleetctl agent launch opencode --local [--local-server URL] [--local-model M] [--local-key SECRET (none when the server needs no key)] [--local-on SECTOR] [--local-program PATH]
        fleetctl agent close <terminal>
        fleetctl agent template list|show|check [slug] [--root <repo>]
+       fleetctl agent template from-stories <file> [--root <repo>] [--slug S] [--title T] [--save] [--force] [--json]
+       fleetctl agent kit list|show|check [slug] [--root <repo>]
 classes: ${SHIP_CLASSES.map((c) => c.name).join(", ")}`;
 
 export interface AgentCommandOptions {
@@ -49,6 +52,8 @@ export interface AgentCommandOptions {
   connectOptions?: ConnectOptions;
   /** The asleep Commanders `ls` adds; default read from every registered spacedock's ledger. */
   asleep?: () => ListedAgent[];
+  /** The clock the REPORT column's age is read at; default now. */
+  now?: () => Date;
 }
 
 function failure(e: unknown): { kind: string; message: string } {
@@ -99,8 +104,26 @@ function parse(args: string[]): Parsed | string {
   return { positional, flags };
 }
 
-/** An agent row with its task's status in the plan, when the plan has the task. */
-type ListedAgent = AgentRow & { task_status?: Status; asleep_since?: string };
+/** The Task's latest `ship.report` record (from a berth named `cmd-<task>`), if any. */
+function latestReport(
+  records: readonly LedgerRecord[],
+  task: string,
+): LedgerRecord | undefined {
+  for (let i = records.length - 1; i >= 0; i--) {
+    const r = records[i] as LedgerRecord;
+    if (r.kind !== "ship.report") continue;
+    if (taskOfActor(r.actor, [task]) === undefined) continue;
+    return r;
+  }
+  return undefined;
+}
+
+/** An agent row with its task's plan status and latest report, when it has them (P20.SS3.SH1.T1). */
+type ListedAgent = AgentRow & {
+  task_status?: Status;
+  asleep_since?: string;
+  report?: { state: string; line: string; at: string; age: string };
+};
 
 /**
  * The Commanders asleep in every registered spacedock (task P16.SS2.SH1.T1): no terminal, so the core does not
@@ -143,18 +166,40 @@ export function asleepRows(fleetHome?: string): ListedAgent[] {
 }
 
 /**
- * The plan status of each agent's task, read from the plan of the repository its folder (its
- * berth) belongs to. An agent whose folder or plan cannot be read keeps its row as it is.
+ * The plan status and latest reported state of each agent's task, read from the plan and
+ * ledger of the repository its folder (its berth) belongs to. An agent whose folder, plan or
+ * ledger cannot be read keeps its row as it is.
  */
-function withTaskStatus(rows: AgentRow[]): ListedAgent[] {
+function withTaskStatus(
+  rows: AgentRow[],
+  now: Date = new Date(),
+): ListedAgent[] {
   const plans = new Map<string, Plan | undefined>();
+  const ledgers = new Map<string, readonly LedgerRecord[]>();
   return rows.map((r) => {
     if (r.task === undefined) return r;
     try {
       const { root } = resolveSpacedock(r.cwd);
       if (!plans.has(root)) plans.set(root, readPlan(root));
+      let records = ledgers.get(root);
+      if (records === undefined) {
+        const file = ledgerPath(root);
+        records = existsSync(file) ? readLedger(file).records : [];
+        ledgers.set(root, records);
+      }
+      const out: ListedAgent = { ...r };
       const item = plans.get(root)?.items.find((i) => i.id === r.task);
-      return item === undefined ? r : { ...r, task_status: item.status };
+      if (item !== undefined) out.task_status = item.status;
+      const report = latestReport(records, r.task);
+      if (report !== undefined)
+        out.report = {
+          state:
+            typeof report.data?.state === "string" ? report.data.state : "",
+          line: typeof report.data?.line === "string" ? report.data.line : "",
+          at: report.ts,
+          age: ago(report.ts, now),
+        };
+      return out;
     } catch {
       return r;
     }
@@ -162,7 +207,16 @@ function withTaskStatus(rows: AgentRow[]): ListedAgent[] {
 }
 
 function table(rows: ListedAgent[]): string[] {
-  const head = ["ADDRESS", "NAME", "CLASS", "STATE", "MODEL", "TURN", "CWD"];
+  const head = [
+    "ADDRESS",
+    "NAME",
+    "CLASS",
+    "STATE",
+    "REPORT",
+    "MODEL",
+    "TURN",
+    "CWD",
+  ];
   const body = rows.map((r) => [
     r.address,
     r.name ?? "-",
@@ -172,6 +226,7 @@ function table(rows: ListedAgent[]): string[] {
     r.state !== "asleep" && r.task_status === "review"
       ? statusWords(r.task_status)
       : r.state,
+    r.report === undefined ? "-" : `${r.report.state} ${r.report.age}`,
     r.model ?? "-",
     String(r.turn),
     r.cwd,
@@ -254,7 +309,11 @@ export async function runAgentCommand(
               (l.spacedock === undefined || l.spacedock === a.spacedock),
           ),
       );
-      const rows = [...withTaskStatus(live), ...withTaskStatus(asleep)];
+      const now = (o.now ?? (() => new Date()))();
+      const rows = [
+        ...withTaskStatus(live, now),
+        ...withTaskStatus(asleep, now),
+      ];
       if (json) o.out(JSON.stringify(rows, null, 2));
       else if (rows.length === 0) o.out("no agents");
       else for (const line of table(rows)) o.out(line);

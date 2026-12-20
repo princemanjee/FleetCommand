@@ -156,6 +156,8 @@ export function projectSummary(dock, now = Date.now()) {
     next,
     blockedByOthers,
     changedAt,
+    // The copies on other machines folded under this card (task P10.SS1.SH1.T175).
+    copies: arr(dock?.copies).map((c) => ({ machine: str(c?.machine), hosted: Boolean(c?.hosted) })),
     error: dock?.error ? str(dock.error) : null,
     // Its snapshot is not in yet (a window just opened): nothing about its plan is known.
     pending: Boolean(dock?.pending),
@@ -187,6 +189,52 @@ export function lastChange(dock, tasks = arr(dock?.plan).filter(isTask)) {
   for (const r of arr(dock?.status?.inFlight)) { see(r.last?.at); for (const o of arr(r.open)) see(o.at); }
   for (const h of arr(dock?.holds)) { see(h.at); see(h.created); }
   return best ? new Date(best).toISOString() : null;
+}
+
+/**
+ * One card per project (task P10.SS1.SH1.T175): the copies of a project (same name, case aside) on several machines
+ * fold under one. Each dock may say its `fleet` (the listing's name, "local" for this machine) and whether it is
+ * `hosted` (a Linux test container reached through another machine). `home` is the plan home's fleet name, or null.
+ * The card's copy is the plan home's, else a real machine's (this machine first), else the first. A container's copy
+ * always folds and nothing of it counts: it never asks the Fleet Admiral anything (the docs question it once raised
+ * stays its own). With the plan home known every other copy folds under the home's, since every machine's plan is
+ * merged with the home's; the Commanders live on a folded real machine's copy and their reports still show on the
+ * card. With no home known, real machines keep their own cards. The card's dock gains `copies`: [{ machine, hosted }].
+ */
+export function foldCopies(docks, home = null) {
+  const list = arr(docks);
+  const fleetOf = (d) => str(d?.fleet ?? "local") || "local";
+  const rank = (d) => (d?.hosted ? 2 : home ? (fleetOf(d) === str(home) ? 0 : 1) : fleetOf(d) === "local" ? 0 : 1);
+  const groups = new Map();
+  for (const d of list) {
+    const k = str(d?.name).toLowerCase();
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(d);
+  }
+  const out = [];
+  for (const d of list) {
+    const g = groups.get(str(d?.name).toLowerCase());
+    if (!g || g.length < 2) { out.push(d); continue; }
+    if (g.done) continue;
+    g.done = true;
+    const owner = g.reduce((best, x) => (rank(x) < rank(best) ? x : best), g[0]);
+    const homeOwns = Boolean(home) && rank(owner) === 0;
+    const folded = g.filter((x) => x !== owner && (x.hosted || homeOwns));
+    // Real machines that do not fold keep their own cards.
+    for (const x of g) if (x !== owner && !folded.includes(x)) out.push(x);
+    const real = folded.filter((x) => !x.hosted);
+    const seen = new Set(arr(owner.status?.inFlight).map((r) => str(r?.id)));
+    const inFlight = [...arr(owner.status?.inFlight)];
+    for (const x of real) for (const r of arr(x.status?.inFlight)) if (!seen.has(str(r?.id))) { seen.add(str(r?.id)); inFlight.push(r); }
+    out.push({
+      ...owner,
+      live: [...arr(owner.live), ...real.flatMap((x) => arr(x.live))],
+      berths: [...arr(owner.berths), ...real.flatMap((x) => arr(x.berths))],
+      status: owner.status || real.some((x) => x.status) ? { ...(owner.status ?? {}), inFlight } : owner.status,
+      copies: folded.map((x) => ({ machine: x.machine ? str(x.machine) : fleetOf(x), hosted: Boolean(x.hosted) })),
+    });
+  }
+  return out;
 }
 
 /** Every project's summary, what waits on the Fleet Admiral first, then working, waiting, idle; each by last change. */
