@@ -2,7 +2,7 @@
 // FleetView, drawn by the center view (workspace.js Workspace) as the window draws it, from the screen check's fixed
 // fleet, and prints as JSON what the draws showed, how long each took and whether any worked the summaries out.
 // Run in its own process: the screen check's host gives the mod its "herdr" module (see dashboard-draws-child.ts).
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -14,10 +14,26 @@ import { fixtureExec } from "./screen-check-fixture.ts";
 type Mod = any;
 const calls: string[][] = [];
 const modDir = join(import.meta.dir, "..", "mods", "fleet-view");
+// The fleet home's files (the spacedock registry, the plan home setting) are the fixture's, never this machine's: the
+// page reads them itself (task P10.SS1.SH1.T183). `PROJECTS_FILES` gives the test a fleet home and plan files.
+const files: Record<string, string> = JSON.parse(
+  process.env.PROJECTS_FILES ?? "{}",
+);
+const norm = (p: string) => p.replace(/\\/g, "/");
 const { m } = await loadFleetView({
   modDir,
   appHome: mkdtempSync(join(tmpdir(), "t16-app-")),
   exec: fixtureExec(calls),
+  hcProgram: null,
+  readTextFile: async (p: string) => {
+    if (files[norm(p)] !== undefined) return files[norm(p)] ?? null;
+    if (/\/fleetcommand\/[^/]+\.json$/i.test(norm(p))) return null;
+    try {
+      return readFileSync(p, "utf8");
+    } catch {
+      return null;
+    }
+  },
 });
 const pv: Mod = await import(
   pathToFileURL(join(modDir, "projectsview.js")).href
