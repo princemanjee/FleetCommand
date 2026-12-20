@@ -20,6 +20,7 @@ const SECTIONS: [string, string][] = [
   ["hero", "Install on a Mac or Linux"],
   ["story-bug", "One bug, followed from the report to the merged fix"],
   ["areas", "Five jobs that usually take five tools"],
+  ["value", "Less spent per finished task, more time back"],
   ["features", "Find what FleetCommand does for you"],
   ["savings", "What it saved on a real fleet"],
   ["story-fleet", "Your machines, your models, your costs"],
@@ -63,8 +64,17 @@ describe("the sections", () => {
   });
 
   test("every section links to its manual", () => {
+    // A section drawn by a look include carries its links in its card include (card="home-card-<x>.html").
+    const withCards = (name: string) =>
+      [inc(name)]
+        .concat(
+          [...inc(name).matchAll(/card="home-(card-[\w-]+)\.html"/g)].map((m) =>
+            inc(m[1] as string),
+          ),
+        )
+        .join("\n");
     for (const [name] of SECTIONS)
-      expect(inc(name), name).toMatch(
+      expect(withCards(name), name).toMatch(
         /\{% include home-doc\.html to="?[\w/#.-]*"? %\}|include home-doc\.html to=\w+/,
       );
   });
@@ -112,7 +122,7 @@ describe("the demos", () => {
       run.lines.map((l) => (l.k === "cmd" ? `$ ${l.s}` : l.s)),
     );
     const snips = [
-      ...inc("areas").matchAll(
+      ...inc("card-job").matchAll(
         /<pre class="home-demo-snip"[^>]*>([\s\S]*?)<\/pre>/g,
       ),
     ];
@@ -167,7 +177,11 @@ describe("the features", () => {
     ]) {
       expect(features).toContain(`>${tab}</button>`);
       expect(features).toContain(`>${tab}</h3>`);
-      expect(features).toContain(`for g in ${group}`);
+      expect(
+        features.includes(`for g in ${group}`) ||
+          features.includes(`items=${group} `),
+        group,
+      ).toBe(true);
     }
   });
 
@@ -274,5 +288,397 @@ describe("the numbers and the installers", () => {
     expect(read("_includes/home-copy-line.html")).toMatch(
       /<button type="button"[^>]*data-copy="\{\{ include\.id \}\}"[^>]*hidden>Copy<\/button>/,
     );
+  });
+});
+
+// P24.SS2.SH1.T9: the five jobs as cards with picture slots, and the value section with measured figures only.
+type Slot = {
+  id: string;
+  ratio: string;
+  alt: string;
+  file?: string | null;
+  brief?: string;
+  pivot?: string;
+  alt_brief?: string;
+  alt_alt?: string;
+  use?: string;
+  alt_file?: string | null;
+  file_ratio?: string;
+  fill?: string;
+  stand_in?: string;
+  label?: string;
+  basis?: string;
+};
+type Row = {
+  id: string;
+  period: string;
+  short: string;
+  tasks: number;
+  usd: number;
+};
+type Layer = {
+  id: string;
+  icon: string;
+  title: string;
+  does: string;
+  figure?: string;
+  figure_says?: string;
+  label: string;
+  basis: string;
+};
+const art = Bun.YAML.parse(read("_data/home_art.yml")) as { slots: Slot[] };
+const value = Bun.YAML.parse(read("_data/home_value.yml")) as {
+  measured_by: string;
+  price_basis: string;
+  cost_per_task: Row[];
+  layers: Layer[];
+  time_back: { id: string; icon: string; title: string; line: string }[];
+  merged_basis: string;
+  merged_per_day: {
+    date: string;
+    short: string;
+    tasks: number;
+    note?: string;
+  }[];
+};
+const areaIds = ["coding", "devops", "bugs", "agents", "orchestration"];
+const icons = read("_includes/home-icon.html");
+
+describe("the five jobs", () => {
+  const areas = inc("areas");
+  test("each card has a wide and a square picture slot, an icon and a benefit line", () => {
+    expect(areas).toContain(
+      '{% include look-cards.html items=site.data.features.areas card="home-card-job.html" art="areas-" id="area-" %}',
+    );
+    const card = inc("card-job");
+    for (const id of areaIds) {
+      for (const r of ["16x9", "1x1"])
+        expect(
+          art.slots.some((s) => s.id === `areas-${id}-${r}`),
+          `${id} ${r}`,
+        ).toBe(true);
+      expect(icons, id).toContain(`{%- when "${id}" -%}`);
+      expect(card, id).toMatch(new RegExp(`${id}\\|[A-Z][^;|]+\\.`));
+    }
+  });
+
+  test("all three looks are reusable includes with their own stylesheet of custom properties, one per section", () => {
+    const head = read("_includes/home-head.html");
+    const uses: Record<string, string> = {
+      cards: "areas",
+      bento: "value",
+      rows: "features",
+    };
+    for (const [look, section] of Object.entries(uses)) {
+      const look_ = read(`_includes/look-${look}.html`);
+      expect(look_, look).toContain(
+        `<div class="look-${look}"{% if include.vars %} style="{{ include.vars }}"{% endif %}>`,
+      );
+      expect(look_, look).toContain(
+        "{% include {{ include.card }} item=look_item id=look_id icon=look_icon",
+      );
+      expect(look_, look).toContain('aria-labelledby="{{ look_id }}"');
+      const css = read(`assets/css/look-${look}.css`);
+      expect(css, look).toMatch(
+        new RegExp(
+          `\\.look-${look} \\{\\n(  --look-${look}-[\\w-]+: [^;]+;\\n)+`,
+        ),
+      );
+      expect(head, look).toContain(`assets/css/look-${look}.css`);
+      expect(inc(section), look).toContain(
+        `{% include look-${look}.html items=`,
+      );
+    }
+    for (const f of [
+      "assets/css/home.css",
+      "assets/js/home-page.js",
+      "_includes/home-areas.html",
+      "index.md",
+    ])
+      expect(read(f), f).not.toMatch(/data-look|areas_look|previewLook/);
+    // Liquid runs inside an HTML comment: a usage example there would include itself (Jekyll's "Nesting too deep").
+    for (const f of new Bun.Glob("_includes/{home,look}-*.html").scanSync(repo))
+      for (const c of read(f).matchAll(/<!--([\s\S]*?)-->/g))
+        expect(c[1], f).not.toMatch(/\{%-?\s*include\b/);
+  });
+});
+
+describe("the picture slots", () => {
+  const has = (f: string | null | undefined) =>
+    expect(
+      Bun.file(join(repo, "assets/img/home", f as string)).size,
+      f ?? "",
+    ).toBeGreaterThan(0);
+
+  test("every art slot is 16:9, 1:1 or 4:5 with alt text, and has an alternate on one of the three themes", () => {
+    const arts = art.slots.filter((s) => s.ratio !== "window");
+    expect(arts.length).toBeGreaterThan(0);
+    for (const s of arts) {
+      expect(["16x9", "1x1", "4x5"], s.id).toContain(s.ratio);
+      expect(s.id.endsWith(`-${s.ratio}`), s.id).toBe(true);
+      expect(s.alt.trim().length, s.id).toBeGreaterThan(10);
+      expect(s.brief?.trim().length, s.id).toBeGreaterThan(10);
+      expect(["style", "metric", "vs-tools"], s.id).toContain(
+        s.pivot as string,
+      );
+      expect(s.alt_brief?.trim().length, s.id).toBeGreaterThan(10);
+      expect(s.alt_alt?.trim().length, s.id).toBeGreaterThan(10);
+      expect(["main", "alt"], s.id).toContain(s.use as string);
+      if (s.file) has(s.file);
+      if (s.alt_file) has(s.alt_file);
+      // The alternate is shown only once its picture is in.
+      if (s.use === "alt") expect(s.alt_file, s.id).toBeTruthy();
+    }
+  });
+
+  test("a metric alternate names only measured figures, with their label", () => {
+    const figures = [
+      ...value.layers.flatMap((l) =>
+        l.figure ? (l.figure.match(/\d[\d.]*%/g) ?? []) : [],
+      ),
+      "94%",
+      "3.06",
+    ];
+    for (const s of art.slots.filter((x) => x.pivot === "metric")) {
+      const nums = s.alt_brief?.match(/\d[\d.]*%?/g) ?? [];
+      const shown = nums.filter((n) => !/^(1|13|15|20|2026)$/.test(n));
+      expect(shown.length, s.id).toBeGreaterThan(0);
+      for (const n of shown) expect(figures, `${s.id}: ${n}`).toContain(n);
+      expect(s.alt_brief, s.id).toMatch(/measured/i);
+    }
+  });
+
+  test("the product shots are FleetView screens, labelled sample data, never drawn", () => {
+    const shots = art.slots.filter((s) => s.ratio === "window");
+    expect(shots.map((s) => s.id).sort()).toEqual([
+      "shot-agents",
+      "shot-dashboard",
+      "shot-decisions",
+      "shot-map",
+      "shot-plans",
+      "shot-spend",
+    ]);
+    for (const s of shots) {
+      expect(s.alt, s.id).toStartWith("FleetView");
+      expect(s.pivot, s.id).toBeUndefined();
+      if (s.file) has(s.file);
+    }
+    expect(read("_includes/home-art.html")).toContain(">Sample data</span>");
+  });
+
+  test("the slots are placed across the page: hero, five jobs, value, time back, install", () => {
+    const placed = (name: string) =>
+      [...inc(name).matchAll(/home-art\.html slot="([\w-]+)"/g)].map(
+        (m) => m[1],
+      );
+    expect(placed("hero")).toEqual(["shot-dashboard", "hero-16x9"]);
+    expect(placed("areas")).toEqual([
+      "compare-16x9",
+      "shot-plans",
+      "shot-agents",
+      "shot-map",
+    ]);
+    expect(placed("value")).toEqual([
+      "value-16x9",
+      "shot-spend",
+      "value-stack-4x5",
+      "value-timeback-16x9",
+      "shot-decisions",
+    ]);
+    expect(placed("install")).toEqual(["install-16x9"]);
+    for (const id of art.slots
+      .map((s) => s.id)
+      .filter(
+        (id) =>
+          !id.startsWith("areas-") &&
+          !id.startsWith("features-job-") &&
+          !/^value-(family|travel|on-time)/.test(id),
+      ))
+      expect(
+        ["hero", "areas", "value", "install"].some((n) =>
+          placed(n).includes(id),
+        ),
+        id,
+      ).toBe(true);
+  });
+
+  test("a picture carries its alt text; a placeholder is hidden from screen readers", () => {
+    const inc_ = read("_includes/home-art.html");
+    expect(inc_).toContain('alt="{{ art_text }}"');
+    expect(inc_).toContain("{%- assign art_text = art.alt -%}");
+    expect(inc_).toContain("{%- assign art_text = art.alt_alt -%}");
+    expect(inc_).toMatch(/class="home-art-ph" aria-hidden="true"/);
+  });
+
+  test("a picture with a figure drawn in it shows its label and the basis of every figure", () => {
+    for (const s of art.slots.filter((x) => x.ratio !== "window")) {
+      if (s.file && /\$\s?\d|\d\s?%/.test(s.alt))
+        expect(s.basis?.trim().length, s.id).toBeGreaterThan(20);
+      if (s.basis) {
+        expect(["Measured", "Illustrative"], s.id).toContain(s.label as string);
+        if (s.label === "Measured") expect(s.basis, s.id).toMatch(/2026/);
+        else expect(s.basis, s.id).toMatch(/not measurements?\b/);
+      }
+    }
+    const inc_ = read("_includes/home-art.html");
+    expect(inc_).toContain(
+      "{{ art_label }}</span> {{ art_basis }}</figcaption>",
+    );
+  });
+
+  test("a picture of another shape, or a stand-in, is shown whole on its own colour", () => {
+    const ids = art.slots.map((s) => s.id);
+    for (const s of art.slots) {
+      if (s.file_ratio)
+        expect(["16x9", "1x1", "4x5"], s.id).toContain(s.file_ratio);
+      if (s.fill) expect(s.fill, s.id).toMatch(/^#[0-9a-f]{6}$/i);
+      if (s.stand_in) {
+        expect(ids, s.id).toContain(s.stand_in);
+        expect(s.stand_in, s.id).not.toBe(s.id);
+      }
+    }
+    expect(read("assets/css/home.css")).toContain(
+      ".home-art--fit img {\n  object-fit: contain;",
+    );
+  });
+
+  test("the home page's link preview card is the social card picture", () => {
+    const front = read("index.md");
+    const img = front.match(/^og_image: (.+)$/m)?.[1] as string;
+    expect(Bun.file(join(repo, img)).size).toBeGreaterThan(0);
+    expect(front).toMatch(/^og_image_alt: .{20,}$/m);
+    const head = read("_includes/home-head.html");
+    expect(head).toContain(
+      '<meta property="og:image" content="{{ page.og_image | absolute_url }}">',
+    );
+    expect(head).toContain(
+      '<meta property="og:image:alt" content="{{ page.og_image_alt | escape }}">',
+    );
+  });
+
+  test("the time-back tiles each have a square slot", () => {
+    for (const t of value.time_back)
+      expect(
+        art.slots.some((s) => s.id === `value-${t.id}-1x1`),
+        t.id,
+      ).toBe(true);
+  });
+});
+
+describe("the value section", () => {
+  const section = inc("value");
+  test("the velocity chart is drawn in code from the real merged-task counts, 13 to 20 Dec 2026", () => {
+    const days = value.merged_per_day;
+    expect(days.map((d) => d.tasks)).toEqual([4, 0, 5, 41, 6, 85, 86, 54]);
+    expect(days.map((d) => d.date)).toEqual(
+      [13, 14, 15, 16, 17, 18, 19, 20].map((n) => `2026-12-${n}`),
+    );
+    expect(days.at(-1)?.note).toBe("to 1 pm");
+    // The same counts as the cost chart: 13 to 15 Dec add up to its 9 tasks, and 18, 19 and 20 Dec match.
+    const per = (id: string) =>
+      value.cost_per_task.find((r) => r.id === id)?.tasks as number;
+    expect(days.slice(0, 3).reduce((n, d) => n + d.tasks, 0)).toBe(
+      per("dec-13-15") as number,
+    );
+    expect(days.slice(5).map((d) => d.tasks)).toEqual([
+      per("dec-18"),
+      per("dec-19"),
+      per("dec-20"),
+    ]);
+    expect(value.merged_basis).toMatch(/fleetctl usage[\s\S]*2026/);
+    expect(section).toContain("{%- assign days = hv.merged_per_day -%}");
+    expect(section).toContain('style="--h: {{ h }}%"');
+    expect(art.slots.some((s) => /velocity/.test(s.id))).toBe(false);
+  });
+
+  test("no figure is typed into the section: every number is read from _data/home_value.yml", () => {
+    expect(section).toContain("site.data.home_value");
+    const plain = section
+      .replace(/<!--[\s\S]*?-->/g, "")
+      .replace(/\{[{%][\s\S]*?[}%]\}/g, "");
+    expect(plain).not.toMatch(
+      /\$\s?\d|\d\s?%|\b\d+(\.\d+)?\s*(tokens|tasks)\b/,
+    );
+  });
+
+  test("the money is labelled list-price equivalents, with who measured it, beside the chart", () => {
+    expect(value.price_basis).toContain("API list-price equivalents");
+    expect(value.price_basis).toContain("not the subscription bill");
+    expect(value.measured_by).toContain("fleetctl usage");
+    expect(section.match(/\{\{ hv\.price_basis \}\}/g)?.length).toBe(2);
+  });
+
+  test("the cost rows are the measured ones the owner was given (20 Dec 2026)", () => {
+    expect(value.cost_per_task.map((r) => [r.short, r.tasks, r.usd])).toEqual([
+      ["13-15 Dec", 9, 472],
+      ["18 Dec", 85, 331],
+      ["19 Dec", 86, 402],
+      ["20 Dec (to 1 pm)", 54, 165],
+    ]);
+    for (const r of value.cost_per_task)
+      expect(r.period, r.id).toMatch(/Dec 2026/);
+    expect(section).toContain(
+      "{{ r.tasks }} merged tasks for ${{ r.usd }}, {{ r.period }}",
+    );
+  });
+
+  test("each savings layer shows Measured with a figure, or says Not measured yet; every one has a basis", () => {
+    expect(value.layers.map((l) => l.id)).toEqual([
+      "cache",
+      "templates",
+      "local",
+      "lessons",
+      "director",
+    ]);
+    for (const l of value.layers) {
+      expect(l.basis.trim().length, l.id).toBeGreaterThan(0);
+      expect(icons, l.id).toContain(`{%- when "${l.icon}" -%}`);
+      if (l.figure) expect(l.label, l.id).toMatch(/^Measured/);
+      else expect(l.label, l.id).toBe("Not measured yet");
+    }
+    expect(value.layers[0]?.figure).toBe("97 to 99%");
+    expect(value.layers[1]?.figure).toBe(
+      "82.7% fewer tokens, 93.1% lower cost",
+    );
+    expect(value.layers[1]?.label).toContain("n=1");
+    expect(section).toContain("{{ l.basis }}");
+    expect(section).toContain("not drawn to scale");
+  });
+
+  test("the time-back band says it is our expectation, not a measurement, and holds no number", () => {
+    expect(section).toContain(">Our expectation</span>");
+    expect(section).toContain("Not a measurement.");
+    for (const t of value.time_back) {
+      expect(t.line, t.id).not.toMatch(/\d/);
+      expect(icons, t.id).toContain(`{%- when "${t.icon}" -%}`);
+    }
+  });
+});
+
+describe("all-in-one against many tools", () => {
+  const compare = Bun.YAML.parse(read("_data/home_compare.yml")) as {
+    rows: { id: string; job: string; usual: string[]; here: string }[];
+  };
+  test("one row per job, in the cards' order, each with usual tool types and what FleetCommand does", () => {
+    expect(compare.rows.map((r) => r.id)).toEqual(areaIds);
+    for (const r of compare.rows) {
+      expect(r.usual.length, r.id).toBeGreaterThan(0);
+      expect(r.here.trim().length, r.id).toBeGreaterThan(20);
+    }
+    const areas = inc("areas");
+    expect(areas).toContain("site.data.home_compare.rows");
+    expect(areas).toContain('<th scope="col">Usually takes</th>');
+  });
+
+  test("the usual tools are kinds of tool in plain text: no product names and no logos", () => {
+    const brands =
+      /\b(GitHub|GitLab|Jira|Linear|Asana|Trello|Slack|Teams|Discord|Jenkins|CircleCI|Copilot|Cursor|Notion|Excel|Sheets|VS ?Code|TeamViewer|Datadog|Sentry|Docker|Kubernetes)\b/i;
+    for (const r of compare.rows)
+      for (const u of r.usual) {
+        expect(u, r.id).not.toMatch(brands);
+        expect(u, r.id).toMatch(/^[a-z]/);
+      }
+    const table = inc("areas").split("home-compare")[1] ?? "";
+    expect(table).not.toMatch(/<img|<svg[^>]*logo/i);
   });
 });
