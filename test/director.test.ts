@@ -1,15 +1,19 @@
 // The Director (task P10.SS1.SH1.T165): starts ready Tasks within the charter's caps, Mac first.
 import { afterEach, describe, expect, test } from "bun:test";
+import {
+  makeStandinFleet,
+  ownerCharter,
+  type StandinFleet,
+} from "../scripts/director-standin.ts";
 import { CLASS_LABEL } from "../src/adapters.ts";
 import { CharterError, parseCharter } from "../src/charter.ts";
-import type { DirectorDef } from "../src/director-charter.ts";
 import {
   byPriority,
   checkLoginsHere,
   checkLoginsOn,
-  type LoginCheckError,
   countRunning,
   dispatchArgv,
+  type LoginCheckError,
   type LoginResult,
   type MachineState,
   machineStates,
@@ -18,6 +22,7 @@ import {
   spacedockRootOn,
   writeLoginBook,
 } from "../src/director.ts";
+import type { DirectorDef } from "../src/director-charter.ts";
 import { runDirectorCommand } from "../src/director-cli.ts";
 import { LABEL_ROLE, LABEL_SPACEDOCK, LABEL_TASK } from "../src/dispatch.ts";
 import type { MachineView, Terminal } from "../src/herdr/types.ts";
@@ -28,11 +33,6 @@ import {
   SUPERVISOR_SKIPPED_KIND,
   SUPERVISOR_STARTED_KIND,
 } from "../src/supervisor-log.ts";
-import {
-  makeStandinFleet,
-  ownerCharter,
-  type StandinFleet,
-} from "../scripts/director-standin.ts";
 
 const def = (): DirectorDef => {
   const d = parseCharter(ownerCharter()).director;
@@ -738,6 +738,31 @@ describe("a Director pass in a throwaway home", () => {
     const r = await fleet.pass().catch(() => undefined);
     expect(r?.started ?? []).toHaveLength(0);
     expect(fleet.starts).toHaveLength(0);
+  });
+
+  test("a machine signed out of antigravity gets one chat line a day and no AGY work (T185)", async () => {
+    fleet = await makeStandinFleet({ tasks: 2 });
+    const lines: string[] = [];
+    fleet.deps.postOwner = async (l: string) => {
+      lines.push(l);
+    };
+    fleet.deps.checkHere = async () => ({
+      "claude-code": { signedIn: true, detail: "ok", at: "" },
+      antigravity: { signedIn: false, detail: "not signed in", at: "" },
+    });
+    fleet.deps.checkOn = async () => ({
+      "claude-code": { signedIn: true, detail: "ok", at: "" },
+      antigravity: { signedIn: false, detail: "not signed in", at: "" },
+    });
+    const r = await fleet.pass();
+    expect(r.started.some((s) => s.class === "antigravity")).toBe(false);
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.every((l) => l.includes("fleetctl signin antigravity"))).toBe(
+      true,
+    );
+    const first = lines.length;
+    await fleet.pass();
+    expect(lines.length).toBe(first);
   });
 
   test("a Task naming its machine by Sector name runs there", async () => {

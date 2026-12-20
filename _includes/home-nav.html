@@ -1,0 +1,14 @@
+{% if page.home_sections %}{% assign home_page = "" %}{% else %}{% assign home_page = home_root | append: "index.html" %}{% endif %}{% assign go_features = "#features" %}{% assign go_savings = "#savings" %}{% assign go_install = "#install" %}{% unless page.home_sections or site.home_has_sections %}{% assign go_features = "" %}{% assign go_savings = "" %}{% assign go_install = "" %}{% endunless %}
+<nav class="hyp-nav hyp-m-panel home-nav" aria-label="Main">
+  <a class="hyp-nav-brand hyp-title-3" href="{{ home_root }}index.html">FleetCommand</a>
+  <ul class="hyp-nav-list">
+    <li><a class="hyp-nav-link hyp-label{% if page.home_sections %} is-selected{% endif %}" href="{{ home_root }}index.html"{% if page.home_sections %} aria-current="page"{% endif %}>Product</a></li>
+    <li><a class="hyp-nav-link hyp-label" href="{{ home_page }}{{ go_features }}">Features</a></li>
+    <li><a class="hyp-nav-link hyp-label" href="{{ home_page }}{{ go_savings }}">Savings</a></li>
+    <li><a class="hyp-nav-link hyp-label" href="{{ home_root }}docs/index.html">Docs</a></li>
+    <li><a class="hyp-nav-link hyp-label" href="https://github.com/{{ site.repository }}">GitHub</a></li>
+  </ul>
+  <div class="hyp-nav-actions">
+    <a class="hyp-btn hyp-btn--primary hyp-btn--sm hyp-m-control hyp-label" href="{{ home_page }}{{ go_install }}">Install</a>
+  </div>
+</nav>

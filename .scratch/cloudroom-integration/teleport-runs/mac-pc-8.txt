@@ -1,0 +1,51 @@
++0s p16 teleport proof: mac -> pc, class claude-code, model haiku, private session p16tpmxw2ocy3
++0s code word harbour2604
++1s compiled this branch's fleetctl (4e602ec6 proof) for bun-windows-x64, bun-darwin-arm64
++1s private core p16tpmxw2ocy3 up on mac; fleet home /tmp/p16tpmxw2ocy3/fleet-home
++3s private core p16tpmxw2ocy3 up on pc; fleet home %USERPROFILE%\AppData\Local\Temp\p16tpmxw2ocy3\fleet-home
++5s pc's fleetctl 0.10.3 (9db0f3e1 2026-12-20); mac's fleetctl 0.10.3 (4e602ec6 proof)
++5s mac's private core reaches pc's private core
++6s throwaway repository on mac, pushed to its origin on pc and cloned there
++7s commissioned on mac and pc; task E1.F1.S1.T1 in both plans (the code word only on mac)
++10s mac ledger: {"v":1,"id":"7dbc02c7-ee17-438b-8ace-6941b9f83720","ts":"2026-12-20T16:40:50.923Z","kind":"ship.session","data":{"task":"E1.F1.S1.T1","class":"claude-code","session":"ddad5930-95a7-45bf-8b85-ce04570045b1","berth":"/private/tmp/p16tpmxw2ocy3/dock/.fleet/spacedock/cmd-E1.F1.S1.T1","sector":"macos","model":"haiku"}}
++10s dispatched claude-code on mac as t1 in /private/tmp/p16tpmxw2ocy3/dock/.fleet/spacedock/cmd-E1.F1.S1.T1
++13s first turn done on mac (turn 1); its screen ends:
+  |     The work is committed on the berth's branch and the project's check passes.
+  |     Report done with a line that says what you delivered.
+  | ⏺ noted
+  | ✻ Churned for 2s · done 10:40 AM
+  | ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  | ❯
+  | ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  |   ⏵⏵ auto mode on (shift+tab to cycle) · ← for agents                                                                                                                               ◐ medium · /effort
++19s fleetctl teleport: {"task":"E1.F1.S1.T1","id":"0ee55085-19d1-4228-8c48-b27563ba2469","from":"macos","to":"pc","outcome":"moved","stages":["checked","frozen","copied","arrived","done"],"berth":"%USERPROFILE%\\AppData\\Local\\Temp\\p16tpmxw2ocy3\\dock\\.fleet\\spacedock\\cmd-E1.F1.S1.T1","terminal":"t1","how":"resume","warnings":[]}
++19s mac ledger: {"v":1,"id":"828762d6-c137-4f99-a805-65f972454526","ts":"2026-12-20T16:40:54.296Z","kind":"ship.teleport","data":{"task":"E1.F1.S1.T1","id":"0ee55085-19d1-4228-8c48-b27563ba2469","from":"macos","to":"pc","stage":"checked","berth":"%USERPROFILE%\\AppData\\Local\\Temp\\p16tpmxw2ocy3\\dock\\.fleet\\spacedock\\cmd-E1.F1.S1.T1"}}
++19s mac ledger: {"v":1,"id":"6e028328-a83a-4296-8083-d64625d89c3b","ts":"2026-12-20T16:40:54.601Z","kind":"ship.teleport","data":{"task":"E1.F1.S1.T1","id":"0ee55085-19d1-4228-8c48-b27563ba2469","from":"macos","to":"pc","stage":"frozen","branch":"fleet/cmd/E1.F1.S1.T1"}}
++19s mac ledger: {"v":1,"id":"00ce264f-f3fa-4f98-a7b3-67cc79c31a93","ts":"2026-12-20T16:40:54.940Z","kind":"ship.teleport","data":{"task":"E1.F1.S1.T1","id":"0ee55085-19d1-4228-8c48-b27563ba2469","from":"macos","to":"pc","stage":"copied","file":"%USERPROFILE%\\.claude\\projects\\C--Users-USER-AppData-Local-Temp-p16tpmxw2ocy3-dock--fleet-spacedock-cmd-E1-F1-S1-T1\\ddad5930-95a7-45bf-8b85-ce04570045b1.jsonl"}}
++19s mac ledger: {"v":1,"id":"e73402eb-0667-4756-84e3-31ef7811fe4c","ts":"2026-12-20T16:40:59.144Z","kind":"ship.teleport","data":{"task":"E1.F1.S1.T1","id":"0ee55085-19d1-4228-8c48-b27563ba2469","from":"macos","to":"pc","stage":"arrived","berth":"%USERPROFILE%\\AppData\\Local\\Temp\\p16tpmxw2ocy3\\dock\\.fleet\\spacedock\\cmd-E1.F1.S1.T1","terminal":"t1","how":"resume"}}
++19s mac ledger: {"v":1,"id":"50cd8293-d56b-4537-bb8b-6d2e4a29aac2","ts":"2026-12-20T16:40:59.726Z","kind":"ship.teleport","data":{"task":"E1.F1.S1.T1","id":"0ee55085-19d1-4228-8c48-b27563ba2469","from":"macos","to":"pc","stage":"done","berth":"%USERPROFILE%\\AppData\\Local\\Temp\\p16tpmxw2ocy3\\dock\\.fleet\\spacedock\\cmd-E1.F1.S1.T1","terminal":"t1"}}
++19s pc ledger: {"v":1,"id":"f6ec01a8-8708-4c6c-b961-4ca627114d05","ts":"2026-12-20T16:41:03.829Z","kind":"ship.teleport","data":{"task":"E1.F1.S1.T1","id":"0ee55085-19d1-4228-8c48-b27563ba2469","from":"macos","to":"windows","stage":"arrived","berth":"%USERPROFILE%\\AppData\\Local\\Temp\\p16tpmxw2ocy3\\dock\\.fleet\\spacedock\\cmd-E1.F1.S1.T1","terminal":"t1","how":"resume"}}
++19s mac's old terminal t1: gone
++30s the Commander on pc (pc/t1) finished the resume message (turn 1)
++32s after the question, pc's screen ends:
+  | ● I reported E1.F1.S1.T1 as done with fleetctl report done; the berth is ready for review.
+  |   Nothing was committed, because the brief asked for no changes: the task is the code-word proof, not a build. The earlier reply to the brief was "noted", and the code word is held for when you ask
+  |   for it. I ran one command, the fleetctl report, which is the reporting you asked for in this message.
+  | ✻ Sautéed for 10s · done 10:41 AM
+  | ❯ What was the code word in your task? Reply with only the code word, nothing else.
+  | ● harbour2604
+  | ✻ Cooked for 1s · done 10:41 AM
+  | ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  | ❯
+  | ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  |   ⏵⏵ auto mode on (shift+tab to cycle) · ← 5 agents                                                                                                                                       84680 tokens
+  |                                                                                                                                                                                                    /rc
++32s the Commander on pc answered harbour2604, which pc was never sent: it kept its conversation
++32s repeat teleport exited 0: outcome already; E1.F1.S1.T1 was already teleported to pc; nothing changed
++32s teardown on pc exited 0: tore down E1.F1.S1.T1: closed t1; removed berth %USERPROFILE%\AppData\Local\Temp\p16tpmxw2ocy3\dock\.fleet\spacedock\cmd-E1.F1.S1.T1 (branch fleet/cmd/E1.F1.S1.T1 stays); report kept in .fleet/reports/E1.F1.S1.T1.json
++33s teardown on mac exited 0: forced past: the Commander never reported done (it made no report since it was dispatched)
++33s this run's native session files on mac: removed 2: -private-tmp-p16tpmxw2ocy3-dock--fleet-spacedock-cmd-E1-F1-S1-T1, -private-tmp-p16tpmxw2ocy3-dock
++33s this run's native session files on pc: exit 0: removed %USERPROFILE%\.claude\projects\C--Users-USER-AppData-Local-Temp-p16tpmxw2ocy3-dock removed %USERPROFILE%\.claude\projects\C--Users-USER-AppData-Local-Temp-p16tpmxw2ocy3-dock--fleet-spacedock-cmd-E1-F1-S1-T1 removed %USERPROFILE%\AppData\Local\Temp\remember-env-C--Users-USER-AppData-Loc
++33s private core on pc stopped, its folders removed (exit 0)
++35s private core on mac stopped, its folders removed
++35s RESULT PASS

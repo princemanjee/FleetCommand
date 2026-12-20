@@ -29,7 +29,11 @@ export function reaProjectPath(o: ReaProjectOptions = {}): string {
 }
 
 function git(cwd: string, args: string[]): void {
-  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+  const r = spawnSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    windowsHide: true,
+  });
   if (r.error || r.status !== 0)
     throw new Error(
       `git ${args.join(" ")} failed in the REA project: ${r.error?.message ?? r.stderr.trim()}`,

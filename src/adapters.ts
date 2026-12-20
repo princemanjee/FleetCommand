@@ -13,6 +13,14 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { MODEL_LABEL, modelOf, routeOf } from "./agent-model.ts";
+import { headlessPlaced } from "./agent-window.ts";
+import {
+  AGY_PROBE_TIMEOUT_MS,
+  agyMaySignIn,
+  agyProbeEnv,
+  agySignedOutHere,
+  isAgyProgram,
+} from "./agy-guard.ts";
 import {
   ASK_DESCRIPTION,
   ASK_INPUT_SCHEMA,
@@ -566,7 +574,7 @@ export default function (pi) {
     parameters: schema,
     async execute(_id, params, signal) {
       const text = await new Promise((resolve) => {
-        const p = spawn("fleetctl", ["ask-owner"], { stdio: ["pipe", "pipe", "pipe"], signal });
+        const p = spawn("fleetctl", ["ask-owner"], { stdio: ["pipe", "pipe", "pipe"], signal, windowsHide: true });
         let out = "";
         p.stdout.on("data", (d) => (out += d));
         p.stderr.on("data", (d) => (out += d));
@@ -590,7 +598,7 @@ export default function (pi) {
       const argv = ["report", params.state, String(params.line ?? "")];
       if (params.key) argv.push("--key", String(params.key));
       const text = await new Promise((resolve) => {
-        const p = spawn("fleetctl", argv, { stdio: ["ignore", "pipe", "pipe"], signal });
+        const p = spawn("fleetctl", argv, { stdio: ["ignore", "pipe", "pipe"], signal, windowsHide: true });
         let out = "";
         p.stdout.on("data", (d) => (out += d));
         p.stderr.on("data", (d) => (out += d));
@@ -1411,11 +1419,21 @@ const probed = new Map<string, string | null>();
 export function probeProgram(argv: string[]): string | null {
   const key = argv.join("\u0000");
   if (probed.has(key)) return probed.get(key) ?? null;
+  const isAgy = isAgyProgram(argv[0] as string);
+  // agy signed out opens a browser page and waits for a code nobody sees (task P10.SS1.SH1.T185):
+  // never start it for anything but help or a version while the worker sign-in is missing.
+  if (isAgy && agyMaySignIn(argv) && agySignedOutHere()) {
+    probed.set(key, null);
+    return null;
+  }
   const real = unwrapNpmShim(argv[0] as string) ?? [argv[0] as string];
   const r = spawnSync(real[0] as string, [...real.slice(1), ...argv.slice(1)], {
     encoding: "utf8",
     windowsHide: true,
-    timeout: 20_000,
+    // No standard input: a probe must never wait for a person.
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: isAgy ? AGY_PROBE_TIMEOUT_MS : 20_000,
+    ...(isAgy ? { env: agyProbeEnv() } : {}),
   });
   const text = `${r.stdout ?? ""}${r.stderr ?? ""}`;
   // A program that could not be started is help that cannot be read. Usually that is r.error
@@ -1704,6 +1722,9 @@ export async function launchAgent(
       ...(opts.model === undefined ? {} : { [MODEL_LABEL]: opts.model }),
       ...(opts.sandbox === undefined ? {} : { [SANDBOX_LABEL]: "on" }),
     },
+    // A headless agent (task P10.SS1.SH1.T171: placed by fleet.space, no window label) is kept
+    // by the core itself, as the window's adoption kept a shown one.
+    ...(headlessPlaced(opts.labels) ? { keep: true } : {}),
     ...(opts.parent === undefined
       ? { no_parent: true }
       : { parent: opts.parent }),

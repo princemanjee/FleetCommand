@@ -22,6 +22,7 @@ import {
   agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, offWord, } from "./lib.js";
 import { projectCopies, inFlightCount, copyNote, sidebarProjectRight } from "./copies.js";
 import { openForm } from "./form.js";
+import { openTemplates } from "./templatesview.js";
 import { loadMailbox, publishCount } from "./mailbox.js";
 import { LEFT, isCollapsed, MODES, modeOf, applyMode, forceMode, layoutKey, userToggleLeft, setChat, chatState, wantedLayout, openAgentPage, strayPanels } from "./toolbar.js";
 
@@ -416,6 +417,8 @@ export class Sidebar {
       // The fleet overview (vmview.js machinesOverview) above the machines.
       if (!q && this.machines.length) rows.push({ key: "m:*", level: 1, label: "All machines", sec, exp: null, sel: v.kind === "machines",
         icon: () => iconEl("layout", t.muted, 13), open: () => { setShared("mp.view", { kind: "machines" }); showCenter("mp-view"); } });
+      if (!q && this.machines.length) rows.push({ key: "m:svc", level: 1, label: "Services", sec, exp: null, sel: v.kind === "services",
+        icon: () => iconEl("server", t.muted, 13), open: () => { setShared("mp.view", { kind: "services" }); showCenter("mp-view"); } });
       for (const m of this.machines) {
         const st = stats[m.name];
         if (q && !hit(`${m.name} ${m.host} ${m.os ?? ""} ${st?.os ?? ""}`)) continue;
@@ -434,6 +437,7 @@ export class Sidebar {
           sel: here && (v.tab ?? "overview") === k,
           open: () => { if (k === "editor") { openVm(m.name, "editor"); import("./editor.js").then((e) => e.openEditor(m.name)); } else { openVm(m.name, k); showCenter("mp-view"); } } });
         child("overview", "Overview", "activity");
+        child("services", "Services", "server");
         child("editor", "Editor", "file-text");
         child("access", "Access", "key");
       }
@@ -443,6 +447,9 @@ export class Sidebar {
       // group last. No per-row project badge (they truncated); the project is the group.
       const all = allAgents(this.projects);
       count = all.length;
+      // Agents > Templates (task P27.SS3.SH1.T3): the recipes agents are built from, above the agents themselves.
+      if (!q || hit("templates recipes models")) rows.push({ key: "agt:templates", level: 1, label: "Templates", sec, exp: null, sel: v.kind === "templates",
+        icon: () => iconEl("layers", t.muted, 13), open: () => openTemplates(), right: { tip: "Every agent template and its settings" } });
       const groups = agentGroups(this.projects, all);
       // The First Mate is pinned at the top of the tree: its group comes first, and it is first in it (allAgents).
       const hasMate = (g) => g.ag.some(({ a }) => a.firstMate);

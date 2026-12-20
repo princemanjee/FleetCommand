@@ -1,0 +1,23 @@
+# Docker Desktop extension backend for harpooncorp/harpoon-ext, written the way Docker Desktop
+# writes its own (compare extensions/portainer_portainer-docker-extension/vm/docker-compose.yml).
+# Docker Desktop makes this container only at install time, so a fresh disk needs it made again.
+name: harpooncorp_harpoon-ext-desktop-extension
+services:
+  harpoon-ext:
+    container_name: harpooncorp_harpoon-ext-desktop-extension-service
+    image: harpooncorp/harpoon-ext:0.0.6
+    environment:
+      DOCKER_EXTENSION: "1"
+    labels:
+      com.docker.desktop.extension: "true"
+      com.docker.desktop.extension.name: harpoon
+    restart: always
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - type: bind
+        source: /run/guest-services/harpooncorp_harpoon-ext
+        target: /run/guest-services
+networks:
+  default:
+    name: harpooncorp_harpoon-ext-desktop-extension_default

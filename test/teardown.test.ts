@@ -902,6 +902,12 @@ describe.skipIf(findHc() === undefined)(
           OPTS,
         );
         await reportFrom(d.berth.path, "working", "midway");
+        // A headless agent is kept, so a restart brings it back (task P10.SS1.SH1.T171): turn that off so this
+        // restart loses it, the case being tested.
+        await createHcClient(s).call("terminal.keep", {
+          terminal: d.address,
+          keep: false,
+        });
         s.close();
         own.restart();
         s = await own.connect(60_000);

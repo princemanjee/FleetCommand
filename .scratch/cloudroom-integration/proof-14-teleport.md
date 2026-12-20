@@ -5,7 +5,8 @@ Run from the PC (prince-desktop), 18 Dec 2026, from the berth `.fleet/spacedock/
 | Leg | Agent | Result |
 | --- | --- | --- |
 | PC to ROG | Claude Code 2.1.353 on the PC, 2.1.334 on the ROG, model `haiku` | **PASS** (run 4): the resumed agent on the ROG gave the code word |
-| Mac to PC | Codex 0.172 on the Mac (Claude Code's login on the Mac has expired) | **Not proven**: the Mac's Codex cannot finish a turn (below) |
+| Mac to PC | Claude Code on the Mac (login valid to 17 Jan 2027), model `haiku` | **PASS** (20 Dec, runs 7 and 8, task P10.SS1.SH1.T188): run from the Mac, the PC's resumed agent gave the code word (section "Mac to PC, 20 Dec: PASS") |
+| Mac to ROG | Claude Code on the Mac, model `haiku` | **PASS** (19 Dec, task P10.SS1.SH1.T181, `teleport-runs/mac-rog-t181.txt`) |
 
 Every run log is in `.scratch/cloudroom-integration/teleport-runs/`, failures included.
 
@@ -50,7 +51,50 @@ Run 5, on the final script (its clean-up also finds Codex rollouts by the run's 
 
 The ROG's half (`teleport check`, `sector push`, `teleport arrive`) ran the ROG's **installed** fleetctl (main at 8f4c0b6), not this branch's build. herdr-core on Windows builds the PATH of the programs it starts from the registry, so the copied build put first on the private core's PATH was not used there. The PC's half ran this branch's build.
 
-## Mac to PC: not proven
+## Mac to PC, 20 Dec: PASS (task P10.SS1.SH1.T188)
+
+Run on the Mac from the berth `.fleet/spacedock/cmd-P10.SS1.SH1.T188`: `bun dev/p16-teleport-proof.ts --from mac --to pc --class claude-code`. Logs: `teleport-runs/mac-pc-7.txt`, `mac-pc-8.txt`.
+
+**Where the refusal lived.** Not in `hc` and not in herdr-core's session code. With the same `hc` 0.1.23 on both machines, a private core on each and the add run on the Mac, `hc machine add princ@10.0.0.12 --name pc --session <private> --json` succeeds:
+
+```
+{"host":"prince-desktop",...,"name":"pc","session":"pmac84482","target":"princ@10.0.0.12",...,"version":"0.1.23","via":false}
+```
+
+Wrapping ssh with `--via` shows how: hc first sends its `sh -c '... HC_SESSION=<name> exec "$p" connect'` probe, which the PC's cmd cannot run, then falls back to `cmd /d /c "... herdr-core.exe connect --session <name> ..."`, which works. It also works when the add runs as a child of the Mac's private core (`hc exec -- hc machine add ... --session ...`). The 19 Dec failure came from the proof script as it was then: it ran only on the PC, and the PC had the Mac run the add through `hc exec --on mac`, on a Mac core the PC had started over ssh. Task P10.SS1.SH1.T181 (on main since 19 Dec) made the machine running the script the orchestrator, so on the Mac the Mac's own private core adds the PC. That old path was not reproduced exactly. Trying it showed that a private core started on the PC over ssh could not reach the Mac at all, with or without `--session` ("no answer within 20 s"). That is a separate limit of cores started over ssh on Windows, and the current proof does not use that path.
+
+**Run 7** (script as on main, 4b384dbf):
+
+```
++6s mac's private core reaches pc's private core
++22s fleetctl teleport: {...,"from":"macos","to":"pc","outcome":"moved","stages":["checked","frozen","copied","arrived","done"],...,"how":"resume","warnings":[]}
++22s mac's old terminal t1: gone
++29s after the question, pc's screen ends:
+  | ❯ What was the code word in your task? Reply with only the code word, nothing else.
+  | ● harbour3360
++29s the Commander on pc answered harbour3360, which pc was never sent: it kept its conversation
++29s repeat teleport exited 0: outcome already; E1.F1.S1.T1 was already teleported to pc; nothing changed
++33s RESULT PASS
+```
+
+Its clean-up left one file on the PC: `%TEMP%\remember-env-C--Users-USER-AppData-Local-Temp-p16tpmxw2hjiq-dock--fleet-spacedock-cmd-E1-F1-S1-T1`, the cache of the resumed agent's `remember` plugin (the clean-up section below says these were removed by hand before). Looking into it found a second fault. The Windows clean-up line joined its `for` loops with `&`, and cmd reads `for ... do (...) & next` as one loop whose body includes `next`. So when no Claude project folder matched, the Codex rollout loop never ran. Fixed in `dev/teleport-hosts.ts` (`sessionCleanup`): each loop is wrapped in its own parentheses, and a third loop deletes `%TEMP%\remember-*<session>*` (on the host, the script deletes `remember-*<session>*` in its temporary folder). The fixed line was run on the PC and removed run 7's leftover file. Check: `bun test test/teleport-hosts.test.ts` (on Unix the line runs in a throwaway home: it removes this run's files and leaves the others).
+
+**Run 8** (with that fix, 4e602ec6): the PC's agent answered `harbour2604`, the repeat changed nothing, and the clean-up removed the PC's two Claude project folders and its `remember-env-*` file itself. Checked afterwards: no `p16tp` file or folder in the PC's `%TEMP%`, `.claude\projects` or `%LOCALAPPDATA%\herdr-core`, and none in the Mac's `/tmp`, `$TMPDIR`, `~/.local/state/herdr-core` or `~/.claude/projects`. On the PC's default herdr-core, only `hc machine ls` and `hc ls` were run, to read it; nothing was added to it, started in it or stopped.
+
+## Mac to PC, 19 Dec: blocked by hc, not by Claude or Codex
+
+(Superseded by the section above: the refusal came from the PC-orchestrated path, not from `hc`.)
+
+The Mac's Claude Code login is valid again (`claude auth status`: loggedIn, expires 2027-01-17), and main now has the Codex model fix (P10.SS1.SH1.T147). Runs: `teleport-runs/mac-pc-5.txt`, `mac-pc-6.txt`.
+
+1. Run 5: `mkdir on mac exited 255: Host key verification failed`. The script reached the Mac as `macstudio@MacStudios-Mac-Studio.local`, which has no known host key. Fixed: the script now uses `macstudio@10.0.0.214`, the target the fleet already registers.
+2. Run 6: both private cores came up (PC and Mac). Then `hc machine add princ@10.0.0.12 --name pc --session <private>`, run on the Mac, failed: `cannot reach princ@10.0.0.12: operable program or batch file.` ssh from the Mac to the PC works by hand, and the same `hc machine add` **without** `--session` works. `--via` with a wrapper that sets `HC_SESSION` on the PC fails the same way (hc probes with an sh line, which the PC's cmd cannot run). So `hc` 0.1.23 run from a Unix machine cannot reach a Windows machine's private session. PC to ROG worked because both ends are Windows.
+
+Without that, the Mac's teleport reaches the PC only through the PC's default herdr-core, which this task's rules forbid, so I did not. Both cores and temporary folders were removed; checked clean on the Mac and PC.
+
+Needs: an `hc` that can add a Windows machine with `--session` from a Mac, or a decision to allow the PC's default core for the Mac leg.
+
+## Earlier Mac to PC attempts (18 Dec): not proven
 
 - Claude Code: the Mac's login has expired (First Mate note, 18 Dec); only the owner can renew it.
 - Codex (the brief's fallback), three runs:
@@ -58,6 +102,7 @@ The ROG's half (`teleport check`, `sector push`, `teleport arrive`) ran the ROG'
   2. Run 2 (this branch): "The model `gpt-5.1-codex-mini` does not exist or you do not have access to it". The `codex` class's cheap model is stale, as T4 recorded.
   3. Run 3 (`--model gpt-6-luna`, the model T4 used): dispatch worked and recorded `ship.session`, but the first turn sat at `Working (5m 00s)` with no reply. Codex's own log on the Mac (`~/.codex/logs_2.sqlite`) shows `http/request send failed ... error_is_connect=true` and `WebSocket protocol error: Connection reset without closing handshake` in that window, the same as T4's runs 8 to 10. The Mac's Codex is set to the OmniRoute provider (`https://10.0.0.214:20128/v1`), which answers 401 to a request without a key, so it is up. Why the turns never complete was not found.
   4. Run 4 (19:28, after merging main with T4's fixes, `--model gpt-6-luna`): the same. Dispatch recorded `ship.session`, and the first turn sat at `Working (5m 01s)` with no reply (`teleport-runs/mac-pc-4.txt`). The Mac's Codex has not finished a turn from 18:16 (T4's run 8) to 19:33.
+  5. Without fleetctl or herdr-core (19:39): `codex exec --skip-git-repo-check --model gpt-6-luna "Reply with the single word OK." < /dev/null` in a temporary folder on the Mac printed its header and the prompt, then nothing for 120 s. So the fault is in the Mac's Codex and its provider, not in dispatch or teleport. The probe's rollout and folder were deleted.
 - OpenCode is not a class teleport can move (only `claude-code` and `codex` keep their conversation in one copyable file).
 
 The Mac leg needs either the owner to renew Claude Code's login on the Mac, or the Mac's Codex able to finish a turn. Then run `bun dev/p16-teleport-proof.ts --from mac --to pc --class claude-code` (or `--class codex --model gpt-6-luna`).

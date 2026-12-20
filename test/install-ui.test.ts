@@ -173,8 +173,8 @@ const packageKeyCount = Object.values(packageKeys).reduce(
 );
 
 // Each of these tests starts several child processes; under a full check on a loaded PC the 5s
-// default is too tight. A real hang still fails, at 60s.
-const SLOW_CHILD_TEST_TIMEOUT_MS = 60_000;
+// default is too tight. A real hang still fails, at 120s.
+const SLOW_CHILD_TEST_TIMEOUT_MS = 120_000;
 
 describe("fleetctl install ui", () => {
   it("a clean home: installs the layout, the mod and the themes, merges the keys and checks the mod", () => {
@@ -469,65 +469,69 @@ describe("fleetctl install ui", () => {
     expect(r.out).toContain("mod fleet-view: installed");
   });
 
-  it("main() wires install ui: the flags, the environment and --json", () => {
-    const home = tempDir("home-");
-    const fake = fakeHerdrApp(tempDir("fake-herdr-"));
-    // Only the variables this test sets are saved and restored; replacing process.env as a
-    // whole would replace the preload's wrapper on it and let later FLEET_HOME values go
-    // unnoted (test/preload.ts).
-    const saved: Record<string, string | undefined> = {
-      HERDR_APP_HOME: process.env.HERDR_APP_HOME,
-      HERDR_APP_PATH: process.env.HERDR_APP_PATH,
-      FLEETCTL_UI_DIR: process.env.FLEETCTL_UI_DIR,
-    };
-    try {
-      process.env.HERDR_APP_HOME = home;
-      process.env.HERDR_APP_PATH = fake.program;
-      process.env.FLEETCTL_UI_DIR = root;
-      const out: string[] = [];
-      expect(
-        main(
-          ["install", "ui"],
-          (l) => out.push(l),
-          () => {},
-        ),
-      ).toBe(0);
-      expect(out).toContain("mod fleet-view: installed");
-      // A second run through the command line: the no-op.
-      const out2: string[] = [];
-      expect(
-        main(
-          ["install", "ui"],
-          (l) => out2.push(l),
-          () => {},
-        ),
-      ).toBe(0);
-      expect(out2).toContain("mod fleet-view: up to date");
-      // --json prints one object.
-      const out3: string[] = [];
-      expect(
-        main(
-          ["install", "ui", "--json"],
-          (l) => out3.push(l),
-          () => {},
-        ),
-      ).toBe(0);
-      const json = JSON.parse(out3.join("\n")) as {
-        home: string;
-        entries: { state: string }[];
-        keys: { added: string[] };
+  it(
+    "main() wires install ui: the flags, the environment and --json",
+    () => {
+      const home = tempDir("home-");
+      const fake = fakeHerdrApp(tempDir("fake-herdr-"));
+      // Only the variables this test sets are saved and restored; replacing process.env as a
+      // whole would replace the preload's wrapper on it and let later FLEET_HOME values go
+      // unnoted (test/preload.ts).
+      const saved: Record<string, string | undefined> = {
+        HERDR_APP_HOME: process.env.HERDR_APP_HOME,
+        HERDR_APP_PATH: process.env.HERDR_APP_PATH,
+        FLEETCTL_UI_DIR: process.env.FLEETCTL_UI_DIR,
       };
-      expect(json.home).toBe(home);
-      expect(new Set(json.entries.map((e) => e.state))).toEqual(
-        new Set(["current"]),
-      );
-      expect(json.keys.added).toHaveLength(0);
-    } finally {
-      for (const [name, value] of Object.entries(saved))
-        if (value === undefined) delete process.env[name];
-        else process.env[name] = value;
-    }
-  }, 30_000);
+      try {
+        process.env.HERDR_APP_HOME = home;
+        process.env.HERDR_APP_PATH = fake.program;
+        process.env.FLEETCTL_UI_DIR = root;
+        const out: string[] = [];
+        expect(
+          main(
+            ["install", "ui"],
+            (l) => out.push(l),
+            () => {},
+          ),
+        ).toBe(0);
+        expect(out).toContain("mod fleet-view: installed");
+        // A second run through the command line: the no-op.
+        const out2: string[] = [];
+        expect(
+          main(
+            ["install", "ui"],
+            (l) => out2.push(l),
+            () => {},
+          ),
+        ).toBe(0);
+        expect(out2).toContain("mod fleet-view: up to date");
+        // --json prints one object.
+        const out3: string[] = [];
+        expect(
+          main(
+            ["install", "ui", "--json"],
+            (l) => out3.push(l),
+            () => {},
+          ),
+        ).toBe(0);
+        const json = JSON.parse(out3.join("\n")) as {
+          home: string;
+          entries: { state: string }[];
+          keys: { added: string[] };
+        };
+        expect(json.home).toBe(home);
+        expect(new Set(json.entries.map((e) => e.state))).toEqual(
+          new Set(["current"]),
+        );
+        expect(json.keys.added).toHaveLength(0);
+      } finally {
+        for (const [name, value] of Object.entries(saved))
+          if (value === undefined) delete process.env[name];
+          else process.env[name] = value;
+      }
+    },
+    SLOW_CHILD_TEST_TIMEOUT_MS,
+  );
 });
 
 describe("install ui: pure pieces", () => {

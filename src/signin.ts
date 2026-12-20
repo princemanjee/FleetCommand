@@ -24,6 +24,7 @@ import {
   findShipClass,
   type ShipClass,
 } from "./adapters.ts";
+import { agyProbeEnv, agySignedOutHere } from "./agy-guard.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import { type FoundProgram, findProgram } from "./program-path.ts";
@@ -102,6 +103,8 @@ export interface SigninOptions extends SectorCommandOptions {
   /** Running agy processes that keep the sign-in in the Keychain. Default: keychainAgy(). */
   keychainAgy?: () => KeychainAgy[];
   sleep?: (ms: number) => Promise<void>;
+  /** True when the worker sign-in file is missing here, so --check must not start agy. Default: looks at the file. */
+  signedOutHere?: () => boolean;
   /** How long to wait for agy's screens, in ms. Default 30000. */
   waitMs?: number;
 }
@@ -131,6 +134,7 @@ export function keychainAgy(platform = process.platform): KeychainAgy[] {
   if (platform !== "darwin") return [];
   const list = spawnSync("ps", ["-axo", "pid=,lstart=,command="], {
     encoding: "utf8",
+    windowsHide: true,
   });
   const found: KeychainAgy[] = [];
   for (const line of (list.stdout ?? "").split("\n")) {
@@ -144,6 +148,7 @@ export function keychainAgy(platform = process.platform): KeychainAgy[] {
     const env =
       spawnSync("ps", ["eww", "-o", "command=", "-p", m[1] as string], {
         encoding: "utf8",
+        windowsHide: true,
       }).stdout ?? "";
     const words = env.split(/\s+/);
     if (FILE_MODE_VARS.some((v) => words.some((w) => w.startsWith(`${v}=`))))
@@ -177,10 +182,10 @@ function defaultRunCheck(
 ): { status: number | null; output: string } {
   const r = spawnSync(argv[0] as string, argv.slice(1), {
     encoding: "utf8",
-    env: { ...process.env, ...env },
+    env: { ...agyProbeEnv(), ...env },
     // No standard input: the harness must not wait for a person to paste a code.
     stdio: ["ignore", "pipe", "pipe"],
-    timeout: 120_000,
+    timeout: 45_000,
     windowsHide: true,
   });
   return {
@@ -212,6 +217,7 @@ export function attachTypeInto(terminal: string, text: string): string | null {
       env: { ...process.env, FC_TYPE: text },
       stdio: ["ignore", "ignore", "pipe"],
       timeout: 20_000,
+      windowsHide: true,
       encoding: "utf8",
     },
   );
@@ -316,18 +322,25 @@ export async function runSigninCommand(
     // cheap model) is not read as a failed sign-in.
     // Print mode with stdin closed: signed in, it answers and ends; not signed in, it prints
     // "Authentication required" and gives up after its own 60 s wait for a pasted code.
-    const r = readCheck(
-      (o.runCheck ?? defaultRunCheck)(
-        [
-          found.path,
-          "-p",
-          "Reply with the single word OK.",
-          "--print-timeout",
-          "90s",
-        ],
-        env,
-      ),
-    );
+    // No worker sign-in file: agy would open a browser page and wait for a code nobody sees
+    // (task P10.SS1.SH1.T185), so it is not started at all.
+    const r: SigninCheck = (o.signedOutHere ?? (() => agySignedOutHere()))()
+      ? {
+          signedIn: false,
+          detail: "not signed in (no worker sign-in file; agy was not started)",
+        }
+      : readCheck(
+          (o.runCheck ?? defaultRunCheck)(
+            [
+              found.path,
+              "-p",
+              "Reply with the single word OK.",
+              "--print-timeout",
+              "30s",
+            ],
+            env,
+          ),
+        );
     const stray = (o.keychainAgy ?? keychainAgy)();
     emit(
       {

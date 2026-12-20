@@ -1,0 +1,49 @@
+<!doctype html>
+<!-- The marketing layout (P24.SS2.SH1.T1): Hyperreal 3D is the stage, Terminal is the screen (D1, option A),
+     hue 263 (D2), Hyperreal opening in Hybrid (dusk) and Terminal always dark (D3), the Prism control panel
+     on every page, one per page (D12). Static HTML in the systems' classes: every word reads without JavaScript.
+     A page with home_sections: true gets the home page's sections (_includes/home-*.html); any other page on
+     this layout gets its content in one panel. -->
+<html lang="en" data-theme="hybrid" data-prism-mode="hybrid">
+{% include home-root.html %}
+{% include home-head.html %}
+<body class="hyp-env home">
+<a class="home-skip hyp-btn hyp-btn--primary hyp-m-control hyp-label" href="#content">Skip to the page</a>
+<div class="home-wrap">
+{% include home-nav.html %}
+<main id="content" class="home-main">
+{% if page.home_sections %}
+{% include home-hero.html %}
+{% include home-story-bug.html %}
+{% include home-areas.html %}
+{% include home-features.html %}
+{% include home-savings.html %}
+{% include home-story-fleet.html %}
+{% include home-how.html %}
+{% include home-numbers.html %}
+{% include home-works-with.html %}
+{% include home-install.html %}
+{% include home-questions.html %}
+{% else %}
+<section class="hyp-panel hyp-m-panel home-page">
+  <div class="hyp-panel-body hyp-body home-prose">
+{{ content }}
+  </div>
+</section>
+{% endif %}
+</main>
+{% include home-footer.html %}
+</div>
+{% include home-prism.html %}
+{% if page.home_sections %}
+<!-- The home page's demos and controls: the replayed run and the video (player.js, its data in run.data.js), the
+     sample fleet (sample-fleet.js, its data in sample-fleet.data.js), and the feature tabs, the savings calculator
+     and the Copy buttons (home-page.js). All local files, no network call; without them every word still reads. -->
+<script defer src="{{ home_root }}assets/demo/run.data.js"></script>
+<script defer src="{{ home_root }}assets/demo/player.js"></script>
+<script defer src="{{ home_root }}assets/demo/sample-fleet.data.js"></script>
+<script defer src="{{ home_root }}assets/demo/sample-fleet.js"></script>
+<script defer src="{{ home_root }}assets/js/home-page.js"></script>
+{% endif %}
+</body>
+</html>

@@ -1,0 +1,82 @@
+<!-- Section 5, Savings and productivity (approved copy, section 5; D15). Every figure and ratio comes from
+     _data/savings.yml, which scripts/savings-estimates.ts writes at publish from the fleet's recorded data; none is
+     typed here. Each shows the label Estimate and its basis line. Tokens, hours and percentages only, never money.
+     The calculator (assets/js/home-page.js) applies the recorded ratios to the visitor's team size and agent hours;
+     without JavaScript the ratios show as the table below it, each with its basis. -->
+{%- assign home_savings = site.data.savings -%}
+{%- assign home_figure_order = "tokens-not-spent-by-skips,unattended-agent-hours,share-time-waiting-on-a-person,share-merged-without-redo,tokens-recorded" | split: "," -%}
+<section id="savings" class="hyp-panel hyp-m-panel home-section" aria-labelledby="savings-title">
+  <header class="hyp-titlebar hyp-m-titlebar">
+    <h2 id="savings-title" class="hyp-titlebar-title hyp-title-3">What it saved on a real fleet</h2>
+  </header>
+  <div class="hyp-panel-body">
+    <p class="hyp-body-lg home-intro">These figures come from one working FleetCommand fleet, computed at each publish from what it records: its agents' token logs and its event ledger. Each one is an estimate, and each shows how it was worked out, so you can judge it yourself. No figure is typed by hand, and none is in money.</p>
+{%- if home_savings.figures and home_savings.figures.size > 0 %}
+    <ul class="home-figures">
+{%- for fid in home_figure_order %}
+  {%- assign fig = home_savings.figures | where: "id", fid | first -%}
+  {%- if fig %}
+      <li class="hyp-card hyp-m-card home-figure-card">
+        <p class="hyp-label home-figure-title">{{ fig.title | replace: " Tasks", " tasks" | replace: " Task", " task" }}</p>
+        <p class="hyp-title-1 home-figure-value">{% include home-num.html v=fig.value unit=fig.unit %} <span class="hyp-badge hyp-badge--warning hyp-small">{{ fig.label }}</span></p>
+        <p class="hyp-body home-figure-says">
+{%- case fig.id -%}
+{%- when "tokens-not-spent-by-skips" -%}When nothing has changed, the supervisor's timed pass is skipped at no token cost.
+{%- when "unattended-agent-hours" -%}Time from a task's start to its done report, less any time it waited on a person.
+{%- when "share-time-waiting-on-a-person" -%}The part of an agent's working time spent waiting for an answer, a block or a pause to clear.
+{%- when "share-merged-without-redo" -%}Merged tasks that needed only one start.
+{%- when "tokens-recorded" -%}All the work above, counted in tokens.
+{%- endcase -%}
+        </p>
+        <p class="hyp-small home-basis">{{ fig.basis_line }}</p>
+      </li>
+  {%- endif %}
+{%- endfor %}
+    </ul>
+{%- else %}
+    <p class="hyp-body home-empty">No figures were recorded at this publish. A figure appears only when the data behind it is recorded.</p>
+{%- endif %}
+    <ul class="home-more hyp-small" aria-label="Read more about the figures">
+      <li><a href="{% include home-doc.html to="/docs/manuals/user/#21-spend" %}">Read more: Spend</a></li>
+      <li><a href="{% include home-doc.html to="/docs/glossary.html" %}">The change check, in the Glossary</a></li>
+    </ul>
+
+    <section class="home-calc" aria-labelledby="calc-title">
+      <h3 id="calc-title" class="hyp-title-2">Estimate it for your team</h3>
+      <p class="hyp-body home-view-line">Enter your team size and the agent hours you expect in a week. The calculator applies ratios measured on the same fleet, and shows each ratio with its basis. Results are in tokens, hours and percentages.</p>
+{%- if home_savings.ratios and home_savings.ratios.size > 0 %}
+      <script type="application/json" id="savings-ratios">{{ home_savings.ratios | jsonify }}</script>
+      <form class="home-calc-form" data-calc hidden novalidate>
+        <div class="hyp-field">
+          <label class="hyp-field-label hyp-label" for="calc-team">Team size (people)</label>
+          <div class="hyp-m-field hyp-field-box"><input class="hyp-input hyp-body" id="calc-team" name="team" type="number" inputmode="numeric" min="1" step="1" value="4" aria-describedby="calc-error"></div>
+        </div>
+        <div class="hyp-field">
+          <label class="hyp-field-label hyp-label" for="calc-hours">Agent hours a week</label>
+          <div class="hyp-m-field hyp-field-box"><input class="hyp-input hyp-body" id="calc-hours" name="hours" type="number" inputmode="decimal" min="0" step="any" value="40" aria-describedby="calc-error"></div>
+        </div>
+        <p class="hyp-field-hint hyp-small home-calc-error" id="calc-error" role="alert"></p>
+      </form>
+      <p class="hyp-sr" role="status" data-calc-status></p>
+      <div class="home-calc-results" data-calc-results hidden></div>
+      <noscript><p class="hyp-body home-empty">The calculator needs JavaScript. The ratios it applies are in the table below, each with its basis.</p></noscript>
+      <p class="hyp-small home-calc-caveat">These are one fleet's ratios, not a promise. Your tasks, models and habits will give different numbers.</p>
+      <div class="hyp-table-wrap hyp-m-card home-table">
+        <div class="hyp-table-scroll" tabindex="0" role="region" aria-label="The ratios the calculator applies">
+          <table class="hyp-table hyp-body">
+            <caption class="hyp-table-caption hyp-small">The ratios the calculator applies, measured on one fleet</caption>
+            <thead><tr><th scope="col">Ratio</th><th scope="col">Value</th><th scope="col">Basis</th></tr></thead>
+            <tbody>
+{%- for r in home_savings.ratios %}
+              <tr id="ratio-{{ r.id }}"><td>{{ r.title | replace: " Tasks", " tasks" | replace: " Task", " task" }}</td><td class="home-nowrap">{% include home-num.html v=r.value unit=r.unit %}{% if r.per and r.unit != "percent" %} per {{ r.per | downcase }}{% endif %} <span class="hyp-badge hyp-badge--warning hyp-small">{{ r.label }}</span></td><td class="hyp-small">{{ r.basis_line }}</td></tr>
+{%- endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+{%- else %}
+      <p class="hyp-body home-empty">No ratios were recorded at this publish, so the calculator has nothing to apply. A ratio appears only when the data behind it is recorded.</p>
+{%- endif %}
+    </section>
+  </div>
+</section>

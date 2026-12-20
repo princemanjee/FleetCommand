@@ -85,6 +85,7 @@ export function gateStatus(o: GateOptions = {}): GateStatus {
     encoding: "utf8",
     timeout: 30_000,
     windowsVerbatimArguments: inv.windowsVerbatimArguments,
+    windowsHide: true,
   });
   if (r.error || r.status !== 0)
     return {
@@ -147,6 +148,7 @@ export async function runGate(
     input: intent,
     windowsVerbatimArguments: inv.windowsVerbatimArguments,
     maxBuffer: 64 * 1024 * 1024,
+    windowsHide: true,
   });
   const text = `${r.stdout ?? ""}${r.stderr ?? ""}`.trim();
   const output =
