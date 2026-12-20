@@ -11,6 +11,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  applyRoster,
   emptyRoster,
   memberRows,
   mergeRosters,
@@ -18,6 +19,7 @@ import {
   onlyFromReporter,
   planActions,
   type Roster,
+  readAddFailures,
   readRoster,
   recordChange,
   targetHost,
@@ -646,5 +648,70 @@ describe("B42: the ROG adds the PC and the Mac by an address that works from it"
     expect(s.out).toContain(
       "added macstudios-mac-studio (macstudio@10.0.0.214)",
     );
+  });
+});
+
+describe("T191: a member this core cannot add says why", () => {
+  test("the failed add's reason is kept, shown by memberRows, and cleared when the add works", async () => {
+    const home = join(tmp, "t191");
+    const rog = { id: "ROG", name: "rog" };
+    let allow = false;
+    const held: MachineView[] = [];
+    const client = {
+      call: async (method: string, p?: Record<string, unknown>) => {
+        if (method === "machine.list") return { machines: [...held] };
+        if (method === "machine.add") {
+          if (!allow)
+            throw rpcError(
+              "unreachable",
+              "cannot reach macstudio@10.0.0.214: Permission denied (publickey)",
+            );
+          held.push(view("MAC", p?.name as string, p?.target as string));
+          return held[0];
+        }
+        throw new Error(`unexpected ${method}`);
+      },
+    } as unknown as Parameters<typeof applyRoster>[0];
+    const incoming = observeCore(
+      emptyRoster(),
+      { id: "MAC", name: "macstudios-mac-studio" },
+      [view("ROG", "rog", "prince@10.0.0.177")],
+      1,
+    );
+    // The Mac records its way to itself through the PC's view of it.
+    const fromPc = observeCore(
+      emptyRoster(),
+      { id: "PC", name: "prince-desktop" },
+      [view("MAC", "macstudios-mac-studio", "macstudio@10.0.0.214")],
+      2,
+    );
+    const first = await applyRoster(client, rog, {
+      fleetHome: home,
+      incoming: mergeRosters(incoming, fromPc),
+      addresses: () => [],
+      tailscale: () => undefined,
+      now: () => 1000,
+    });
+    expect(first.failed.join("\n")).toContain("Permission denied");
+    const rows = memberRows(
+      first.roster,
+      rog,
+      first.machines,
+      readAddFailures(home),
+    );
+    const mac = rows.find((r) => r.name === "macstudios-mac-studio");
+    expect(mac?.how).toBe("waiting");
+    expect(mac?.why).toContain("Permission denied (publickey)");
+    expect(mac?.why).not.toBe("not added here yet: the next sync tries again");
+    // Once the add works the note goes.
+    allow = true;
+    const second = await applyRoster(client, rog, {
+      fleetHome: home,
+      addresses: () => [],
+      tailscale: () => undefined,
+      now: () => 2000,
+    });
+    expect(second.failed).toEqual([]);
+    expect(readAddFailures(home)).toEqual({});
   });
 });

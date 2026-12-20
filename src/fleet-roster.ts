@@ -42,6 +42,8 @@ import {
   openSync,
   readFileSync,
   renameSync,
+  rmSync,
+  writeFileSync,
   writeSync,
 } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -765,6 +767,7 @@ export function memberRows(
   roster: Roster,
   self: SelfCore,
   machines: MachineView[],
+  failures: AddFailures = {},
 ): MemberRow[] {
   const rows: MemberRow[] = [];
   const names = new Set(machines.map((m) => m.name));
@@ -811,7 +814,9 @@ export function memberRows(
         ? `another machine here is already called ${m.name}`
         : target === undefined
           ? "no machine has recorded a way to reach it"
-          : "not added here yet: the next sync tries again",
+          : failures[m.id] !== undefined
+            ? `could not add it here: ${failures[m.id]?.why} (${new Date(failures[m.id]?.at_ms ?? 0).toISOString()}); the next sync tries again`
+            : "not added here yet: the next sync tries again",
     });
   }
   // A machine this core holds that the roster has not caught up with yet still shows.
@@ -877,6 +882,52 @@ export function writeRoster(roster: Roster, fleetHome?: string): Roster {
   }
   renameSync(tmp, file);
   return merged;
+}
+
+/** Why this core could not add a member, kept so `fleet ls` says it instead of a guess. */
+export const ADD_FAILURES_FILE = "fleet-member-failures.json";
+export type AddFailures = Record<string, { why: string; at_ms: number }>;
+
+export function addFailuresPath(fleetHome?: string): string {
+  return join(getFleetHome({ fleetHome }), ADD_FAILURES_FILE);
+}
+
+/** The last reason each member could not be added here; empty when none or unreadable. */
+export function readAddFailures(fleetHome?: string): AddFailures {
+  try {
+    const raw: unknown = JSON.parse(
+      readFileSync(addFailuresPath(fleetHome), "utf8"),
+    );
+    const out: AddFailures = {};
+    if (isObject(raw))
+      for (const [id, v] of Object.entries(raw))
+        if (isObject(v) && typeof v.why === "string")
+          out[id] = {
+            why: v.why,
+            at_ms: typeof v.at_ms === "number" ? v.at_ms : 0,
+          };
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** Save the failures (a file that would be empty is removed). Best effort: a failed write loses only the note. */
+export function writeAddFailures(
+  failures: AddFailures,
+  fleetHome?: string,
+): void {
+  try {
+    const file = addFailuresPath(fleetHome);
+    if (Object.keys(failures).length === 0) {
+      rmSync(file, { force: true });
+      return;
+    }
+    mkdirSync(getFleetHome({ fleetHome }), { recursive: true });
+    const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+    writeFileSync(tmp, `${JSON.stringify(failures, null, 2)}\n`);
+    renameSync(tmp, file);
+  } catch {}
 }
 
 /** This core's id and name, or null when the core does not say (an old core or a test's fake). */
@@ -982,6 +1033,8 @@ export async function applyRoster(
   const done: string[] = [];
   const failed: string[] = [];
   const actions = planActions(roster, self, machines, own);
+  const noted = readAddFailures(o.fleetHome);
+  const failures: AddFailures = { ...noted };
   for (const a of actions) {
     try {
       if (a.kind === "add") {
@@ -991,6 +1044,7 @@ export async function applyRoster(
           a.targets,
           o.addTimeoutMs ?? ADD_TIMEOUT_MS,
         );
+        delete failures[a.id];
         if (used !== null) done.push(`added ${a.name} (${used})`);
       } else if (a.kind === "move") {
         const dial = o.dial ?? ((h, p) => canDial(h, p, 3000));
@@ -1041,8 +1095,15 @@ export async function applyRoster(
               ? `reach ${a.name} through Tailscale`
               : `remove ${a.name}`;
       failed.push(`could not ${what}: ${message(e)}`);
+      if (a.kind === "add") failures[a.id] = { why: message(e), at_ms: now() };
     }
   }
+  // A member the roster no longer lists has nothing left to explain.
+  for (const id of Object.keys(failures))
+    if (!roster.members.some((m) => m.id === id && !m.removed))
+      delete failures[id];
+  if (JSON.stringify(failures) !== JSON.stringify(noted))
+    writeAddFailures(failures, o.fleetHome);
   if (actions.length > 0) {
     machines = await list();
     roster = observeCore(roster, self, machines, now());
