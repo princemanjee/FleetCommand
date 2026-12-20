@@ -57,6 +57,7 @@ import {
 } from "./fleet-home.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { HcRpcError } from "./herdr/client.ts";
+import { acceptHostKey, hostKeyRefused } from "./host-key.ts";
 import type { MachineView } from "./herdr/types.ts";
 import { withTimeLimit } from "./time-limit.ts";
 
@@ -919,10 +920,67 @@ export interface ApplyOptions {
   tailscale?: () => TailscaleSelf | undefined;
   /** Whether a host answers on a port (default: a TCP connect, 3 s). */
   dial?: (host: string, port: number) => Promise<boolean>;
+  /**
+   * Record the ssh host key of a member's Tailscale target that herdr-core refused for its key (task
+   * P10.SS1.SH1.T186); true when it was recorded (default: ssh with accept-new).
+   */
+  learnHostKey?: (target: string) => Promise<boolean>;
 }
 
 /** How long one machine.add may take: herdr-core dials the machine over ssh before it answers. */
 export const ADD_TIMEOUT_MS = 60_000;
+
+/** Which targets may have their host key recorded, and how (task P10.SS1.SH1.T186). */
+interface HostKeys {
+  trusted: (target: string) => boolean;
+  learn: (target: string) => Promise<boolean>;
+}
+
+/** The hosts of a member whose key may be recorded: its own Tailscale ones, while this machine is on the tailnet. */
+function hostKeysFor(
+  m: RosterMember | undefined,
+  onTailnet: boolean,
+  learn: (target: string) => Promise<boolean>,
+): HostKeys {
+  const hosts =
+    onTailnet && m !== undefined
+      ? tailscaleHosts(m).map((h) => h.toLowerCase())
+      : [];
+  return { trusted: (t) => hosts.includes(targetHost(t)), learn };
+}
+
+/**
+ * One machine.add. Refused only for its host key at a trusted (Tailscale) target, the key is
+ * recorded and the add tried once more.
+ */
+async function addAt(
+  client: HcClient,
+  name: string,
+  target: string,
+  ms: number,
+  keys: HostKeys,
+): Promise<void> {
+  const add = () =>
+    withTimeLimit(
+      client.call("machine.add", { name, target }),
+      ms,
+      `herdr-core adding ${name} at ${target}`,
+    );
+  try {
+    await add();
+  } catch (e) {
+    if (
+      !(e instanceof HcRpcError && e.kind === "already_added") &&
+      hostKeyRefused(message(e)) &&
+      keys.trusted(target) &&
+      (await keys.learn(target))
+    ) {
+      await add();
+      return;
+    }
+    throw e;
+  }
+}
 
 /**
  * Add a member by the first of its addresses herdr-core accepts (B42). Returns the target that
@@ -933,15 +991,12 @@ async function addByFirstThatWorks(
   name: string,
   targets: string[],
   ms: number,
+  keys: HostKeys,
 ): Promise<string | null> {
   const tried: string[] = [];
   for (const target of targets) {
     try {
-      await withTimeLimit(
-        client.call("machine.add", { name, target }),
-        ms,
-        `herdr-core adding ${name} at ${target}`,
-      );
+      await addAt(client, name, target, ms, keys);
       return target;
     } catch (e) {
       if (e instanceof HcRpcError && e.kind === "already_added") return null;
@@ -973,12 +1028,11 @@ export async function applyRoster(
     own,
     now(),
   );
-  roster = noteTailscale(
-    roster,
-    self,
-    (o.tailscale ?? localTailscale)(),
-    now(),
-  );
+  const tailnet = (o.tailscale ?? localTailscale)();
+  roster = noteTailscale(roster, self, tailnet, now());
+  const learn = o.learnHostKey ?? ((t: string) => acceptHostKey(t));
+  const keysOf = (id: string) =>
+    hostKeysFor(member(roster, id), tailnet !== undefined, learn);
   const done: string[] = [];
   const failed: string[] = [];
   const actions = planActions(roster, self, machines, own);
@@ -990,6 +1044,7 @@ export async function applyRoster(
           a.name,
           a.targets,
           o.addTimeoutMs ?? ADD_TIMEOUT_MS,
+          keysOf(a.id),
         );
         if (used !== null) done.push(`added ${a.name} (${used})`);
       } else if (a.kind === "move") {
@@ -1005,11 +1060,7 @@ export async function applyRoster(
         const ms = o.addTimeoutMs ?? ADD_TIMEOUT_MS;
         await client.call("machine.rm", { machine: a.name });
         try {
-          await withTimeLimit(
-            client.call("machine.add", { name: a.name, target: to }),
-            ms,
-            `herdr-core adding ${a.name} at ${to}`,
-          );
+          await addAt(client, a.name, to, ms, keysOf(a.id));
           done.push(
             `${a.name} did not answer at ${a.from}: reached through Tailscale (${to})`,
           );
