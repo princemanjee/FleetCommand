@@ -108,6 +108,9 @@ const until = async (ok, ms = 90000) => { for (let t = 0; !ok() && t < ms; t += 
 export async function devTemplates(slug, op, arg = "") {
   if (slug) setShared("mp.project", slug);
   const cx = { notify() {}, spawn: (fn) => fn(cx) };
+  // A driven page says what it was told last (a proof frame shows it; a page nobody drives never has it).
+  const note = (w) => { S.dev = `${op}${arg ? ` ${arg}` : ""} ${w}; sel ${S.sel ?? "-"}, draft ${S.draft ? "yes" : "no"}`; };
+  note("heard");
   // A slow machine reads a template after the next command arrives: each op waits for what it needs.
   if (op === "open" || op === "") { S.listAt = 0; await until(() => !S.busy, 5000); await loadTemplates({ force: true }); return; }
   await until(() => !S.busy && !S.showBusy && S.listAt > 0);
@@ -117,6 +120,7 @@ export async function devTemplates(slug, op, arg = "") {
     if (k === "effort" || k === "class" || k === "model") { S.draft[k] = v; if (k === "model") setVal("model", v); }
     else if (k === "scope") S.scope = v === "fleet" ? "fleet" : "project";
   } else if (op === "save") await saveTemplate(cx);
+  note(S.refusal ? "refused" : "done");
 }
 
 export async function saveTemplate(cx) {
@@ -153,7 +157,7 @@ export function templatesView(ws, t, cx) {
   const sd = slug ? cachedSpacedock(slug) : null;
 
   const list = card(t, "mp-tpl-list").w(340).flex_none()
-    .child(cardHeader(t, "Templates", null, S.listAt ? `${M.plural(S.rows.length, "template")} for ${sd?.name ?? slug ?? "this project"}` : "Reading…"))
+    .child(cardHeader(t, "Templates", null, S.listAt ? `${M.plural(S.rows.length, "template")} for ${sd?.name ?? slug ?? "this project"}${S.dev ? ` · ${S.dev}` : ""}` : "Reading…"))
     .child(S.listErr ? div().px(T.pad.card).pb(T.pad.card).text_size(T.text.sm).text_color(BAD).whitespace_normal().child(`Could not read the templates: ${S.listErr}`)
       : !S.listAt ? div().px(T.pad.card).pb(T.pad.card).child(skeleton(t, 4))
       : S.rows.length ? v_flex().id("mp-tpl-rows").children(S.rows.map((r) => {
