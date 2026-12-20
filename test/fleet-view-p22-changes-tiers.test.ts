@@ -1,7 +1,11 @@
 // Plan task P22.SS1.SH1.T2: the Changes tab loads auto files at once, on-demand files on a click, names
 // too-large and binary files, and adds a file tree and file view of the berth. The same in PowerShell and zsh.
 import { beforeAll, describe, expect, it } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { FS_TREE_LIMIT, fsTree } from "../src/fs-json.ts";
 import { joinPath, type Platform } from "../src/paths.ts";
 import "./herdr-mod-mock.ts";
 
@@ -87,6 +91,31 @@ describe("Changes tab: tiered loading, file tree and file view (P22.SS1.SH1.T2)"
     expect(review.needsPatch(s, f("auto"))).toBe(false);
   });
 
+  it("a huge folder does not push the later top-level folders out of the listing", () => {
+    const root = mkdtempSync(join(tmpdir(), "fc-p22-tree-"));
+    try {
+      mkdirSync(join(root, "a"));
+      for (let i = 0; i < FS_TREE_LIMIT + 50; i++)
+        writeFileSync(join(root, "a", `f${i}.txt`), "");
+      mkdirSync(join(root, "z"));
+      writeFileSync(join(root, "z", "file.txt"), "x");
+      const tree = fsTree("t", root, "");
+      expect(tree.truncated).toBe(true);
+      expect(tree.entries.length).toBeLessThanOrEqual(FS_TREE_LIMIT);
+      const paths = tree.entries.map((e) => e.path);
+      // the later folder is named, so the screen can offer it; opening it reads that folder alone
+      expect(paths).toContain("z");
+      expect(fsTree("t", root, "z").entries.map((e) => e.path)).toEqual([
+        "z/file.txt",
+      ]);
+      // folder-by-folder order, as before: a folder is followed by what it holds
+      expect(paths.indexOf("a")).toBeLessThan(paths.indexOf("a/f0.txt"));
+      expect(paths.indexOf("a/f0.txt")).toBeLessThan(paths.indexOf("z"));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("the tree shows folders first, and a folder's children only while it is open", () => {
     const entries = [
       { path: "README.md", name: "README.md", type: "file" },
@@ -96,9 +125,10 @@ describe("Changes tab: tiered loading, file tree and file view (P22.SS1.SH1.T2)"
       { path: "src/a/deep.ts", name: "deep.ts", type: "file" },
       { path: "src-extra", name: "src-extra", type: "dir" },
     ];
+    const sorted = review.sortEntries(entries);
     const names = (open: string[]) =>
       review
-        .treeRows(entries, new Set(open))
+        .treeRows(sorted, new Set(open))
         .map((r: { e: { path: string }; depth: number }) => r.e.path);
     expect(names([""])).toEqual(["src", "src-extra", "README.md"]);
     expect(names(["", "src"])).toEqual([
@@ -110,7 +140,7 @@ describe("Changes tab: tiered loading, file tree and file view (P22.SS1.SH1.T2)"
     ]);
     expect(names(["", "src", "src/a"])).toContain("src/a/deep.ts");
     const deep = review
-      .treeRows(entries, new Set(["", "src", "src/a"]))
+      .treeRows(sorted, new Set(["", "src", "src/a"]))
       .find((r: { e: { path: string } }) => r.e.path === "src/a/deep.ts");
     expect(deep.depth).toBe(2);
   });

@@ -282,7 +282,7 @@ function diffView(t, s, files, idp, ix, vk, tier) {
       .child(checkBox(t, `${idp}-fv-${j}`, v, act((cx) => toggleViewed(s, files, vk, j, cx, ix)), v ? "Viewed (V to unmark)" : "Mark as viewed (V)"))
       .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(on ? t.foreground : v ? t.dim : t.muted).child(y.path))
       .when(Boolean(MODE_TAG[y.loadMode]), (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(y.loadMode === "on_demand" ? t.dim : WARN).child(MODE_TAG[y.loadMode])))
-      .when(Boolean(y.status) && y.status !== "modified", (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(y.status === "untracked" ? WARN : t.dim).child(y.status)))
+      .when(Boolean(y.status) && y.status !== "modified" && !MODE_TAG[y.loadMode], (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(y.status === "untracked" ? WARN : t.dim).child(y.status)))
       .child(div().flex_none().text_size(T.text.xs).text_color(v ? t.dim : OK).child(`+${y.additions ?? 0}`))
       .child(div().flex_none().w(34).text_right().text_size(T.text.xs).text_color(v ? t.dim : BAD).child(`−${y.deletions ?? 0}`));
   };
@@ -453,6 +453,21 @@ const demoBigDiff = (n) => `@@ -0,0 +1,${n} @@\n${Array.from({ length: n }, (_, 
 const DEMO_TREE = ["src", "src/config.ts", "tests", "tests/smoke.spec.ts", "data", "data/fixtures.json", "data/dump.sql", "assets", "assets/logo.png", "README.md", "package.json"]
   .map((path) => ({ path, name: path.split("/").pop(), type: /\.[a-z]+$/.test(path) ? "file" : "dir", ...(/\.[a-z]+$/.test(path) ? { size: 1200 } : {}) }));
 
+// Palette command `changes:<spacedock>|<id>|<op>|<arg>` (task P22.SS1.SH1.T2): drives the Changes tab without the pointer, so a
+// check can show the real window. ops: open (tab + diff), files, diff, pick <path>, load <path>, dir <path>, file <path>.
+export function devChanges(slug, id, op, arg = "") {
+  const p = { slug }, x = { id };
+  const cx = { spawn: (fn) => fn(cx), notify() {} }; // no pointer, no view context: the next draw shows what loaded
+  let s = wtState(p, x);
+  if (!s || op === "open") s = wtLoad(demo() ? null : cx, p, x, s?.scope);
+  if (op === "files") { s.mode = "files"; if (!s.tr?.entries) trLoad(cx, p, x, s); }
+  else if (op === "diff") s.mode = "diff";
+  else if (op === "pick") { const i = arr(s.data?.files).findIndex((f) => f.path === arg); if (i >= 0) { s.mode = "diff"; pickFile(s, i, cx, null); const f = s.data.files[i]; if (needsPatch(s, f)) loadPatch(cx, p, x, s, f); } }
+  else if (op === "load") { const f = arr(s.data?.files).find((y) => y.path === arg); if (f) loadPatch(cx, p, x, s, f); }
+  else if (op === "dir" && s.tr) { s.tr.open.add(arg); trLoadDir(cx, p, x, s, arg); }
+  else if (op === "file" && s.tr) { s.mode = "files"; const parts = arg.split("/"); for (let i = 1; i < parts.length; i++) s.tr.open.add(parts.slice(0, i).join("/")); trOpenFile(cx, p, x, s, arg, undefined); }
+}
+
 export function wtLoad(cx, p, x, scope) {
   const k = wkey(p, x), old = W[k];
   const s = (W[k] = { loading: true, data: null, err: "", sel: 0, limit: STEP, scope: scope ?? old?.scope ?? "all", at: null, input: WI[k] ?? null, ctx: null, local: old?.local ?? [], busy: false, fh: old?.fh ?? null, sh: old?.sh ?? null, showViewed: old?.showViewed ?? false, mode: old?.mode ?? "diff", xd: {}, tr: old?.tr ?? null });
@@ -504,14 +519,14 @@ async function autoLoad(cx, p, x, s) {
 // ------------------------------------------------------------ file tree and file view
 // `fleetctl fs tree` lists every file of the berth; `fs read` reads one (up to 1 MB). s.tr: { loading, err, entries, truncated, open, file }.
 function trLoad(cx, p, x, s) {
-  const tr = (s.tr ??= { open: new Set([""]), file: null });
-  tr.loading = true; tr.err = "";
-  if (demo()) { tr.loading = false; tr.entries = DEMO_TREE; tr.truncated = false; return; }
+  const tr = (s.tr ??= { open: new Set([""]), file: null, loaded: new Set() });
+  tr.loading = true; tr.err = ""; tr.loaded.clear();
+  if (demo()) { tr.loading = false; tr.entries = sortEntries(DEMO_TREE); tr.truncated = false; return; }
   cx.spawn(async (cx) => {
     const r = await hp(["fs", "tree"], { p: p.slug, as: "ty", tid: String(x.id) }, 90000);
     let d = null;
     if (r.ok) { try { d = r.json ?? JSON.parse(r.out); } catch { /* reported below */ } }
-    if (d) { tr.entries = arr(d.entries); tr.truncated = Boolean(d.truncated); } else tr.err = r.ok ? "fleetctl fs tree returned something unexpected." : (r.err || "Could not list the files.");
+    if (d) { tr.entries = sortEntries(d.entries); tr.truncated = Boolean(d.truncated); } else tr.err = r.ok ? "fleetctl fs tree returned something unexpected." : (r.err || "Could not list the files.");
     tr.loading = false;
     cx.notify();
   });
@@ -532,17 +547,37 @@ function trOpenFile(cx, p, x, s, path, size) {
   });
 }
 // The rows of the tree that show: a folder's children only while it and every folder above it is open.
+// `entries` come from sortEntries (a folder before the files beside it, its children right after it), so one pass is enough:
+// a row shows when its folder shows and is open. A berth can hold thousands of files, and this runs on every draw.
 export function treeRows(entries, open) {
-  const rows = [];
-  // Folders before files at every level, then by name.
-  const key = (e) => e.path.split("/").map((seg, i, all) => `${i < all.length - 1 || e.type === "dir" ? "0" : "1"}${seg.toLowerCase()}`).join("\0");
-  for (const e of [...arr(entries)].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0))) {
-    const parts = e.path.split("/");
-    let shown = true;
-    for (let i = 1; i < parts.length; i++) if (!open.has(parts.slice(0, i).join("/"))) { shown = false; break; }
-    if (shown) rows.push({ e, depth: parts.length - 1 });
+  const rows = [], shownOpen = new Set([""]);
+  for (const e of arr(entries)) {
+    const at = e.path.lastIndexOf("/");
+    if (!shownOpen.has(at < 0 ? "" : e.path.slice(0, at))) continue;
+    if (e.type === "dir" && open.has(e.path)) shownOpen.add(e.path);
+    rows.push({ e, depth: at < 0 ? 0 : e.path.split("/").length - 1 });
   }
   return rows;
+}
+// Folders before files at every level, then by name; the keys are made once per entry, not once per comparison.
+export function sortEntries(entries) {
+  const keyed = arr(entries).map((e) => ({ e, k: e.path.split("/").map((seg, i, all) => `${i < all.length - 1 || e.type === "dir" ? "0" : "1"}${seg.toLowerCase()}`).join("\0") }));
+  keyed.sort((a, b) => (a.k < b.k ? -1 : a.k > b.k ? 1 : 0));
+  return keyed.map((y) => y.e);
+}
+// A root listing cut at the cap leaves folders half-listed: opening one reads that folder alone.
+function trLoadDir(cx, p, x, s, dir) {
+  const tr = s.tr;
+  if (!tr?.truncated || tr.loaded.has(dir)) return;
+  tr.loaded.add(dir);
+  cx.spawn(async (cx) => {
+    const r = await hp(["fs", "tree"], { p: p.slug, as: "ty", tid: String(x.id), path: dir }, 90000);
+    let d = null;
+    if (r.ok) { try { d = r.json ?? JSON.parse(r.out); } catch { /* the folder keeps what it had */ } }
+    if (d) tr.entries = sortEntries([...tr.entries.filter((e) => !e.path.startsWith(`${dir}/`)), ...arr(d.entries)]);
+    else tr.loaded.delete(dir);
+    cx.notify();
+  });
 }
 const fmtSize = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`);
 
@@ -558,7 +593,7 @@ function filesView(host, t, p, x, s, changed) {
     return h_flex().id(`mp-wt-tr-${j}`).h(T.h.rowDense).mx(4).pl(8 + depth * 14).pr(8).gap(6).items_center().rounded(T.r.ctrl).cursor_pointer()
       .bg(on ? t.hover : clear).hover((st) => st.bg(t.hover))
       .on_click((_e, cx) => {
-        if (dir) { if (open) tr.open.delete(e.path); else tr.open.add(e.path); }
+        if (dir) { if (open) tr.open.delete(e.path); else { tr.open.add(e.path); trLoadDir(cx, p, x, s, e.path); } }
         else trOpenFile(cx, p, x, s, e.path, e.size);
         cx.notify();
       })
@@ -567,7 +602,7 @@ function filesView(host, t, p, x, s, changed) {
       .when(Boolean(c), (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(c.status === "untracked" ? WARN : OK).child(c.status === "added" || c.status === "untracked" ? "new" : c.status === "deleted" ? "deleted" : "changed")))
       .when(!dir && e.size != null, (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(fmtSize(e.size))));
   };
-  const list = v_flex().id("mp-wt-tree").py(4).max_h(240).overflow_y_scrollbar().border_t_1().border_color(t.border)
+  const list = v_flex().id("mp-wt-tree").py(4).max_h(300).overflow_y_scrollbar().border_t_1().border_color(t.border)
     .when(rows.length === 0, (el) => el.child(div().px(12).py(6).text_size(T.text.xs).text_color(t.dim).child("This berth holds no files.")))
     .children(rows.map(row))
     .when(tr.truncated, (el) => el.child(div().px(12).py(4).text_size(T.text.xs).text_color(WARN).child("The list is cut short (very many files).")));
@@ -585,9 +620,10 @@ function filesView(host, t, p, x, s, changed) {
       .when(Boolean(fv.err), (el) => el.child(div().px(12).pb(12).text_size(T.text.xs).text_color(BAD).whitespace_normal().child(fv.err)))
       .when(Boolean(fv.binary), (el) => el.child(div().px(12).pb(12).text_size(T.text.xs).text_color(t.dim).child("Binary file: not shown.")))
       .when(lines.length > 0, (el) => el.child(v_flex().id("mp-wt-fv-body").w_full().max_h(560).overflow_y_scrollbar().pb(6).font_family("JetBrains Mono").text_size(T.text.xs).line_height(1.45)
-        .children(shown.map((ln, i) => h_flex().id(`mp-wt-fv-${i}`).items_start().min_h(17)
-          .child(div().flex_none().w(44).pr(6).text_right().text_color(t.dim).child(String(i + 1)))
-          .child(div().flex_1().min_w(0).whitespace_normal().pr(12).text_color(t.foreground).child(ln.length ? ln : " "))))))
+        .child(v_flex().min_w_full().w_full()   // the diff's own wrapper: wrapped lines need it to take their height
+          .children(shown.map((ln, i) => h_flex().id(`mp-wt-fv-${i}`).items_start().min_h(17)
+            .child(div().flex_none().w(44).pr(6).text_right().text_color(t.dim).child(String(i + 1)))
+            .child(div().flex_1().min_w(0).whitespace_normal().pr(12).text_color(t.foreground).child(ln.length ? ln : " ")))))))
       .when(Boolean(fv.truncated), (el) => el.child(div().px(12).pb(6).text_size(T.text.xs).text_color(WARN).child("Showing the first 1 MB of this file.")))
       .when(lines.length > shown.length, (el) => el.child(h_flex().id("mp-wt-fv-more").h(T.h.rowDense).px(12).items_center().cursor_pointer()
         .border_t_1().border_color(t.border).text_size(T.text.xs).text_color(t.accent)

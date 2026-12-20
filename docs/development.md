@@ -47,6 +47,17 @@ Line endings are LF everywhere (`.gitattributes`).
 
 The check is `bun test test/insignia.test.ts test/branding.test.ts test/b48-herdr-icon.test.ts test/brand-everywhere.test.ts`: a copy of a system program stands in for `herdr-app.exe` (the swap, the backup, the restore, the wait, the Herdr update and the shortcuts, all in temporary folders), and a stand-in app bundle with stand-in tools covers the Mac steps. The real `herdr-app.exe` and the real shortcuts are never touched.
 
+## Changes tab: tiered loading, file tree and file view (task P22.SS1.SH1.T2)
+
+`mods/fleet-view/review.js` reads a Task's isolated copy through `fleetctl git diff|files` and `fleetctl fs tree|read` (task P22.SS1.SH1.T1). `lib.js` sends `git` and `fs` calls with `--repo` (the project's folder), `--task` (the screen's `tid` option) and `--json`.
+
+- **Tiers.** Every file in the list carries its `loadMode`. `auto` files are read at once, one after another with the picked file first (`autoLoad`, up to 40 after the list shows; a file you pick is read when you pick it). `on_demand` files show their changed-line count and a Load diff button, which reads that file with `git diff --file`. `too_large` and `binary` files are named in the list and in the pane, never loaded. The old "Diff truncated (very large file)" note is gone from the Changes tab; the merge request review, which has no tiers, keeps it. A fleetctl that names no tier gets the old message.
+- **Diff and Files.** The switch in the header (beside the scope switch, which shows in Diff only) moves between the diff and a tree of every file in the isolated copy, changed or not. Folders open on a click; a file opens in the file view (line numbers, 400 lines at a time, cut at 1 MB, a note for a binary file) with a Show its diff button when it changed. `fs tree` lists breadth first, so an isolated copy with a huge folder (`node_modules`) still lists every top-level folder; when the list was cut, opening a folder reads that folder alone (`trLoadDir`).
+- **Kept:** the scope switch, the header counts, line comments (the diff rows and `ix` are the ones they were), "viewed" marks, and the merge request review.
+- **Driving it in a check.** The palette command `changes:<spacedock>|<task id>|<op>|<arg>` (`open`, `files`, `diff`, `pick`, `load`, `dir`, `file`) shows the tab without the pointer. `bun dev/p22-changes-window.ts <out> --spacedock <name> --task <id> --big <path> --huge <path> --binary <path> --read <path>` opens a private Herdr window and saves a frame of each step; the three paths name a large, a too-large and a binary file in the Task's isolated copy. Frames: `.fleet/shots/P22.SS1.SH1.T2/`.
+
+The check is `bun test test/fleet-view-p22-changes-tiers.test.ts test/git-fs-json.test.ts test/verb-map.test.ts`.
+
 ## Security tab: show and copy a secret (task P10.SS1.SH1.T66)
 
 `mods/fleet-view/secretreveal.js` holds what the Security tab shows. `readSecretValue(name, fleet)` in `mods/fleet-view/lib.js` runs `fleetctl [--fleet <machine>] secret get <name>` straight through `execFleetctl`, not through `hp`, so the answer is never cached or shared with another caller. On a failure it returns a fixed sentence or fleetctl's own stderr and drops standard output. A store with no value answers `no value stored`.
