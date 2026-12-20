@@ -136,6 +136,8 @@ const machines = {
       state: "connected",
       target: "ssh://fleet@127.0.0.1:2221",
     },
+    // Another real machine: it alone holds Quay.
+    { name: "mac2", state: "connected", target: "me@10.0.0.20" },
   ],
 };
 const hc = async (args: string[]) => {
@@ -150,6 +152,8 @@ const hc = async (args: string[]) => {
     if (on > 0) {
       const m = args[on + 1];
       if (m === "rog") return fail("unavailable", "rog is unreachable");
+      if (m === "mac2" && path === "/m2/Quay/.fleet/ledger/plan.json")
+        return ok(planOf(2, 6));
       if (m !== "pc") return fail("not_found", `no file ${path}`);
       return remote[path] !== undefined
         ? ok(remote[path])
@@ -173,6 +177,8 @@ const exec = async (_c: unknown, args: unknown[] = []) => {
   if (fleet === "rog") return never; // an offline machine never answers
   if (verb === "screen") return never;
   if (verb === "fleet") return never;
+  if (verb === "spacedock" && fleet === "mac2")
+    return ok([{ name: "Quay", path: "/m2/Quay" }]);
   if (verb === "spacedock" && fleet === "pc")
     return ok(
       [...Object.keys(homeProjects), "Lighthouse"].map((n) => ({
@@ -275,7 +281,7 @@ const t0 = Date.now();
 const first = draw();
 const want = saved
   ? ["Lantern", "Orchard"]
-  : ["Lantern", "Orchard", "Beacon", "Harbor", "Lighthouse"];
+  : ["Lantern", "Orchard", "Beacon", "Harbor", "Lighthouse", "Quay"];
 const counted = (text: string[]) => {
   const all = text.join("\n");
   return (

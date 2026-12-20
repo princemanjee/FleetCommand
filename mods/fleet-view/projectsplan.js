@@ -78,10 +78,10 @@ export function homeFleet(setting, machines, listed = null) {
 /**
  * Every copy of every project, each once: [{ name, fleet, path, slug?, hosted? }]. Sources, in order of trust: the
  * fleet listing (`listed`, lib.js listProjects: it carries each copy's slug), the plan home's registry (`homeList`, as
- * `spacedock ls --json` lists it), this machine's registry (`localList`, spacedocks.json) and what was saved last
- * (`saved`). A copy is one fleet and one folder.
+ * `spacedock ls --json` lists it), the other machines' registries (`remotes`), this machine's registry (`localList`,
+ * spacedocks.json) and what was saved last (`saved`). A copy is one fleet and one folder.
  */
-export function mergeCopies({ listed = [], homeList = [], home = null, localList = [], saved = [] } = {}) {
+export function mergeCopies({ listed = [], homeList = [], home = null, remotes = [], localList = [], saved = [] } = {}) {
   const out = [];
   const seen = new Map();
   const keyOf = (c) => `${fleetKey(c.fleet)}|${slash(c.path).toLowerCase() || str(c.name).toLowerCase()}`;
@@ -103,6 +103,8 @@ export function mergeCopies({ listed = [], homeList = [], home = null, localList
   };
   for (const c of arr(listed)) add(c);
   if (home) for (const c of arr(homeList)) add({ ...c, fleet: home });
+  // Each other machine's registry (`fleetctl --fleet <machine> spacedock ls`): [{ fleet, list }].
+  for (const r of arr(remotes)) for (const c of arr(r?.list)) add({ ...c, fleet: r.fleet });
   for (const c of arr(localList)) add({ ...c, fleet: "local" });
   for (const c of arr(saved)) add(c);
   return out;
