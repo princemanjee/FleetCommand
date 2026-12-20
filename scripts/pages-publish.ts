@@ -38,8 +38,21 @@ import { writePublished } from "../src/docs-publish.ts";
 import { baseurlOf, checkBuiltSite } from "./check-built-site.ts";
 import { checkSiteLinks } from "./check-links.ts";
 import { buildSite, mermaidPath } from "./docs-site.ts";
-import { defaultSources, writeNumbers } from "./fleet-numbers.ts";
-import { checkPagesSite, MANUALS_SITE } from "./pages-site.ts";
+import { writeNumbersViaFleetctl } from "./fleet-numbers.ts";
+import { repositoryOf, rewriteMdLinks } from "./site-md-links.ts";
+import {
+  type Config,
+  checkPagesSite,
+  MANUALS_SITE,
+  siteUrls,
+} from "./pages-site.ts";
+import {
+  addFallbackRedirects,
+  addRedirects,
+  builtDocsUrls,
+  checkRedirects,
+} from "./site-redirects.ts";
+import { writeSavings } from "./savings-estimates.ts";
 
 // The manuals site is ignored by git (bug B25): branches never carry it, and the publish builds it
 // into its copy of HEAD.
@@ -199,6 +212,16 @@ function build(repo: string, dirs: ReturnType<typeof pagesDirs>, ref = "HEAD") {
   rmSync(archive, { force: true });
   if (tar.status !== 0)
     throw new Error(`tar failed: ${(tar.stderr || tar.stdout).trim()}`);
+  // The savings estimates are computed from this machine's recorded data into the copy's _data/, never
+  // into a commit (task P24.SS2.SH1.T7). A failure leaves the file out; the site builds without figures.
+  try {
+    const s = writeSavings(repo, join(dirs.src, "_data", "savings.yml"));
+    log(
+      `wrote _data/savings.yml (${s.figures.length} figures, ${s.ratios.length} calculator ratios) into the copy`,
+    );
+  } catch (e) {
+    log(`no savings estimates this time: ${(e as Error).message}`);
+  }
   // The site check reads the copy, so a file only in this checkout (committed nowhere) never counts.
   const problems = checkPagesSite(dirs.src);
   if (problems.length) {
@@ -210,6 +233,18 @@ function build(repo: string, dirs: ReturnType<typeof pagesDirs>, ref = "HEAD") {
   }
   // The manuals site is not committed (bug B25): build it into the copy so Jekyll serves it.
   const built = buildManualsSite(dirs.src);
+  // The docs' old addresses get a redirect page each (P24.SS3.SH1.T4); they are written into the copy,
+  // after the manuals site is built so its pages count, and never into a commit.
+  const redirects = addRedirects(
+    dirs.src,
+    siteUrls(
+      dirs.src,
+      Bun.YAML.parse(
+        readFileSync(join(dirs.src, "_config.yml"), "utf8"),
+      ) as Config,
+    ).keys(),
+  );
+  log(`wrote ${redirects.length} redirect pages for the docs' old addresses`);
   const siteProblems = built.length ? built : checkSiteLinks(dirs.src);
   if (siteProblems.length) {
     for (const p of siteProblems) console.error(`PROBLEM: ${p}`);
@@ -220,7 +255,7 @@ function build(repo: string, dirs: ReturnType<typeof pagesDirs>, ref = "HEAD") {
   }
   log(`built the manuals site into ${MANUALS_SITE} of the copy`);
   // The fleet's numbers (counts only, D13) go into the copy for the home page, never into a commit.
-  log(`fleet numbers: ${writeNumbers(dirs.src, defaultSources(repo))}`);
+  log(`fleet numbers: ${writeNumbersViaFleetctl(dirs.src, repo)}`);
   log(`$ docker ${dockerArgs(dirs.work).join(" ")}`);
   const r = spawnSync("docker", dockerArgs(dirs.work), {
     stdio: "inherit",
@@ -279,9 +314,27 @@ export function main(argv: string[]): number {
     throw new Error(
       `the built site lacks ${missing.join(", ")} at its root; build again without --no-build`,
     );
+  // Links to Markdown sources Jekyll left as they were become the built page (or the GitHub source).
+  const docsUrls = builtDocsUrls(dirs.site);
+  const fallbacks = addFallbackRedirects(dirs.site, docsUrls, baseurlOf(repo));
+  log(
+    `redirects: ${fallbacks.length} written by hand where Jekyll skips an excluded name`,
+  );
+  const mdLinks = rewriteMdLinks(dirs.site, {
+    repo: repositoryOf(repo) ?? "",
+    baseurl: baseurlOf(repo),
+  });
+  log(
+    `md links: ${mdLinks.pages} to built pages, ${mdLinks.github} to GitHub source`,
+  );
+  for (const p of mdLinks.problems) console.error(`PROBLEM: ${p}`);
   // Nothing read the HTML Jekyll wrote until here: every link and asset in it must reach a built
   // file, and no page may load from another site. Any problem stops the publish before it stages.
-  const builtProblems = checkBuiltSite(dirs.site, baseurlOf(repo));
+  const builtProblems = [
+    ...checkBuiltSite(dirs.site, baseurlOf(repo)),
+    // Every old docs address must be a built redirect to a built page (P24.SS3.SH1.T4).
+    ...checkRedirects(dirs.site, docsUrls, baseurlOf(repo)),
+  ];
   for (const p of builtProblems) console.error(`PROBLEM: ${p}`);
   log(`built-site link check: ${builtProblems.length} problem(s)`);
   if (builtProblems.length)

@@ -3,7 +3,7 @@
 // reference (`bin/fm-...`) is left. Standard library only; the file is found with ./paths.ts.
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { type Platform, joinPath } from "./paths.ts";
+import { joinPath, type Platform } from "./paths.ts";
 
 /**
  * Every command fleetctl has, by first word. A list is the subcommands that word takes; an
@@ -14,7 +14,8 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   commission: [],
   run: [],
   api: [],
-  git: [],
+  git: ["status", "files", "diff", "show", "log"],
+  fs: ["tree", "read", "stat"],
   charter: ["check"],
   spacedock: ["ls", "list", "show", "set"],
   source: ["add", "set", "ls", "list", "show", "rm", "remove"],
@@ -32,6 +33,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
     "done",
     "block",
     "health",
+    "backfill-agents",
   ],
   task: [
     "add",
@@ -51,7 +53,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   decommission: [],
   secret: ["set", "get", "list", "remove", "share"],
   sector: ["ls", "here", "import", "rm"],
-  services: ["check", "ensure", "install"],
+  services: ["list", "migrate", "check", "ensure", "install"],
   signin: ["antigravity"],
   exec: [],
   hc: ["discover", "status"],
@@ -100,6 +102,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   workflow: ["run", "resume", "stop", "ls", "show"],
   wait: [],
   preview: [],
+  term: ["serve", "open"],
   teleport: ["check", "arrive"],
   sync: [],
   dev: ["gate"],

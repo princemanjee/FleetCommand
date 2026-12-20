@@ -195,10 +195,12 @@ describe("a stand-in site with mistakes in it", () => {
   const cfg = readFileSync(join(tmp, "_config.yml"), "utf8");
   writeFileSync(
     join(tmp, "_config.yml"),
-    cfg.replace(
-      "  - jekyll-default-layout\n",
-      "  - jekyll-default-layout\n  - jekyll-custom-gem\n",
-    ),
+    cfg
+      .replace("  - jekyll-redirect-from\n", "")
+      .replace(
+        "  - jekyll-default-layout\n",
+        "  - jekyll-default-layout\n  - jekyll-custom-gem\n",
+      ),
   );
   writeFileSync(
     join(tmp, "creator.md"),
@@ -267,6 +269,12 @@ describe("a stand-in site with mistakes in it", () => {
   test("finds a dead nav link", () => {
     expect(problems).toContain(
       'nav: "Gone" links to /gone.html, which the site does not build',
+    );
+  });
+
+  test("finds a site that lacks the redirect plugin (P24.SS3.SH1.T4)", () => {
+    expect(problems).toContain(
+      "_config.yml: plugins must include jekyll-redirect-from; the docs' old addresses redirect through it",
     );
   });
 

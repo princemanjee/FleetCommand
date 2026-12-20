@@ -29,6 +29,7 @@ import {
   writeSync,
 } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
+import { noteChat } from "./chat-log.ts";
 import { spacedockMirrorDir } from "./fleet-home.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 
@@ -656,6 +657,8 @@ export async function appendEvent(
       ? line
       : Buffer.concat([Buffer.from("\n"), line]);
     appendBytes(file, framed);
+    // The chat-only copy the window reads (task P10.SS1.SH1.T176); it never fails the append.
+    noteChat(file, line.toString("utf8"));
     maybeSnapshot(file, o.snapshotBytes ?? DEFAULT_SNAPSHOT_BYTES);
     if (mirror === undefined) return { record, mirrored: false };
     try {

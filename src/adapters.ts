@@ -1230,6 +1230,42 @@ export function acpNotInstalled(cls: ShipClass, program: string): string {
 }
 
 /** The argument list that starts the class: program first, no shell involved. */
+/**
+ * The arguments with one `--agent <name>` only, the last given (task P10.SS1.SH1.T168): OpenCode
+ * 2.4.3 given `--agent fleet_local --agent fleet` printed its help and exited ("cli process
+ * failed: Help requested"). The last is the template's agent, whose settings the launch carries.
+ */
+export function oneAgentFlag(args: readonly string[]): string[] {
+  let last = -1;
+  for (let i = 0; i < args.length - 1; i++) if (args[i] === "--agent") last = i;
+  if (last < 0) return [...args];
+  const out: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--agent" && i !== last && i < args.length - 1) {
+      i++;
+      continue;
+    }
+    out.push(args[i] as string);
+  }
+  return out;
+}
+
+/**
+ * The program's own last error line on its screen (task P10.SS1.SH1.T168): the last line that
+ * names an error or a failure, else the last line with text; null for an empty screen.
+ */
+export function lastErrorLine(screen: string): string | null {
+  const lines = screen
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l !== "");
+  if (lines.length === 0) return null;
+  for (let i = lines.length - 1; i >= 0; i--)
+    if (/error|fail|fatal|limit reached/i.test(lines[i] as string))
+      return lines[i] as string;
+  return lines[lines.length - 1] as string;
+}
+
 export function buildArgv(
   cls: ShipClass,
   opts: {
@@ -1245,7 +1281,7 @@ export function buildArgv(
     opts.program ?? cls.program,
     ...cls.args,
     ...(opts.model === undefined ? [] : [cls.modelFlag, opts.model]),
-    ...(opts.extraArgs ?? []),
+    ...oneAgentFlag(opts.extraArgs ?? []),
     // An empty flag puts the brief in as the last argument by itself (`opencode run <brief>`).
     ...(cls.messageFlag !== undefined && opts.message !== undefined
       ? cls.messageFlag === ""
@@ -1725,13 +1761,22 @@ export async function launchAgent(
         opts.message !== undefined
       )
         break;
-      if (state === "exited" || state === "error")
+      if (state === "exited" || state === "error") {
+        // The program's own words say why (task P10.SS1.SH1.T168: "Help requested").
+        let said: string | null = null;
+        try {
+          said = lastErrorLine((await ops.read(address)).text);
+        } catch {
+          said = null;
+        }
+        const own = said === null ? "" : `: ${said}`;
         throw new AdapterError(
           state,
           state === "exited"
-            ? `${cls.name} ended before it was ready (${terminal.reason ?? "no reason given"}, exit code ${terminal.exit_code ?? "none"})`
-            : `${cls.name} reported an error before it was ready${terminal.status?.msg ? `: ${terminal.status.msg}` : ""}`,
+            ? `${cls.name} ended before it was ready (${terminal.reason ?? "no reason given"}, exit code ${terminal.exit_code ?? "none"})${own}`
+            : `${cls.name} reported an error before it was ready${terminal.status?.msg ? `: ${terminal.status.msg}` : own}`,
         );
+      }
       // Not idle yet: a trust prompt may be what it is waiting on.
       shown = (await ops.read(address)).text;
       const screen = shown.toLowerCase();

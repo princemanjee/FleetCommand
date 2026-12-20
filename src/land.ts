@@ -55,6 +55,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { defaultBase } from "./berth.ts";
+import { isSelfMachine } from "./director.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
 import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
@@ -874,7 +875,12 @@ export async function passStuckElsewhere(
   for (const e of stuck) {
     if (e.steps.includes("merge") || isSyncTask(e.task)) continue;
     const home = whereBranch(root, e.task, charter, o);
-    if (home.kind !== "in-origin" && home.kind !== "elsewhere") continue;
+    if (
+      home.kind !== "in-origin" &&
+      home.kind !== "elsewhere" &&
+      home.kind !== "none"
+    )
+      continue;
     await passLanding(root, e.task, home.reason, home.kind === "in-origin", o);
     passed.push(e.task);
   }
@@ -931,21 +937,18 @@ async function landOne(
 
   if (!has("merge")) {
     const home = whereBranch(root, task, charter, o);
-    if (home.kind === "in-origin" || home.kind === "elsewhere")
+    // Task P10.SS1.SH1.T179: a branch whose changes are already in main, or that exists nowhere,
+    // leaves the queue quietly: no check, no merge, no repair worker, no retry.
+    if (
+      home.kind === "in-origin" ||
+      home.kind === "elsewhere" ||
+      home.kind === "none"
+    )
       return {
         kind: "passed",
         reason: home.reason,
         merged: home.kind === "in-origin",
       };
-    if (home.kind === "none") {
-      await record(
-        root,
-        LAND_STEP_EVENT,
-        { task, step: "merge", ok: false, detail: home.reason },
-        o,
-      );
-      return { kind: "stuck", step: "merge", reason: home.reason };
-    }
     if (home.kind === "origin") {
       try {
         takeOriginBranch(root, task, home.tip);
@@ -1222,14 +1225,44 @@ async function landOne(
   return { kind: "landed" };
 }
 
+/** Why this machine is marked degraded in the charter's `[director]` machines, or undefined. */
+function degradedHere(
+  charter: Charter | undefined,
+  o: LandOptions,
+): string | undefined {
+  const self = localLandSector(o);
+  return charter?.director?.machines.find(
+    (d) => d.degraded !== undefined && isSelfMachine(d, self),
+  )?.degraded;
+}
+
 /** Send a catch-up worker, or leave the landing stuck when enough have been sent or none can go. */
 async function catchUp(
   root: string,
   entry: LandEntry,
   out: Extract<Outcome, { kind: "catch-up" }>,
   o: LandOptions,
+  charter?: Charter,
 ): Promise<void> {
   const now = (o.now ?? (() => new Date()))();
+  // Task P10.SS1.SH1.T179: a machine marked degraded starts no repair worker; the landing waits stuck.
+  const down = degradedHere(charter, o);
+  if (down !== undefined) {
+    const reason = `${out.reason}; no catch-up worker was sent: this machine is marked degraded: ${down}`;
+    await patchEntry(
+      root,
+      entry.task,
+      { state: "stuck", step: out.step, reason },
+      now,
+    );
+    await record(
+      root,
+      LAND_STUCK_EVENT,
+      { task: entry.task, step: out.step, reason },
+      o,
+    );
+    return;
+  }
   if (entry.catchups >= MAX_CATCHUPS) {
     const reason = `${MAX_CATCHUPS} catch-up workers did not make it land; last: ${out.reason}`;
     await patchEntry(
@@ -1509,7 +1542,7 @@ export async function runLandQueue(
           const fresh = readLandQueue(root).find(
             (e) => e.task === next.task && e.state !== "landed",
           );
-          await catchUp(root, fresh ?? next, out, o);
+          await catchUp(root, fresh ?? next, out, o, charter);
           const now2 = readLandQueue(root).find(
             (e) => e.task === next.task && e.state !== "landed",
           );
@@ -1619,6 +1652,33 @@ export function landingWakes(
 }
 
 /**
+ * T167: the First Mate's wakes for machine updates that failed after a landing. The landing keeps
+ * the warning (`<command>: <machine> is degraded: ... (exit N): <error>`); one wake per warning
+ * names the machine and the error, so a machine left on an older build is never silent. A machine
+ * the guard skipped on purpose (`not run on`) is not a failure and raises nothing.
+ */
+export function machineUpdateWakes(
+  spacedock: string,
+  entries: LandEntry[],
+): WakeEntry[] {
+  const out: WakeEntry[] = [];
+  for (const e of entries)
+    for (const w of e.warnings) {
+      if (!w.startsWith(SECTORS_PREFIX) || !/ is degraded: /.test(w)) continue;
+      const text = w.slice(SECTORS_PREFIX.length).trim();
+      out.push({
+        id: `machine-update-${spacedock}-${e.task}-${e.accepted_at}-${Bun.hash(w).toString(36)}`,
+        ts: e.updated_at,
+        spacedock,
+        state: "blocked",
+        line: `machine update failed after landing ${e.task}: ${text}; that machine kept its older build`,
+        reason: "machine-update-failed",
+      });
+    }
+  return out;
+}
+
+/**
  * The watcher's landing pass for one spacedock (every minute): with `[land] auto = true`, run the
  * queue when it has work (a catch-up worker that reported done lands here), then name the overdue
  * Tasks. Never throws.
@@ -1644,7 +1704,10 @@ export async function landPass(
     o.log?.(`${spacedock}: landing: ${problem(e)}`);
   }
   try {
-    return landingWakes(spacedock, landStatus(root, o));
+    return [
+      ...landingWakes(spacedock, landStatus(root, o)),
+      ...machineUpdateWakes(spacedock, readLandQueue(root)),
+    ];
   } catch {
     return [];
   }
