@@ -836,6 +836,31 @@ describe("the pieces", () => {
     expect(hasTryItSteps("nothing")).toBe(false);
   });
 
+  test("a template's mac matches the Mac by its sector, OS and fleet names (T180)", () => {
+    const base_ = template(COMMANDER_TOML("t"));
+    const ctx = {
+      shipClass: findShipClass("claude-code"),
+      machine: "macos",
+      item: { id: TASK, desc: WITH_TRY_IT },
+      tryIt: true,
+    };
+    const mac = { ...base_, machines: ["mac"] };
+    for (const here of ["macos", "darwin", "macstudios-mac-studio", "MacOS"])
+      expect(() =>
+        assertDispatchable(mac, { ...ctx, machine: here }),
+      ).not.toThrow();
+    for (const here of ["windows", "prince-desktop"])
+      expect(() => assertDispatchable(mac, { ...ctx, machine: here })).toThrow(
+        /runs only on mac/,
+      );
+    expect(() =>
+      assertDispatchable(
+        { ...base_, machines: ["pc"] },
+        { ...ctx, machine: "windows" },
+      ),
+    ).not.toThrow();
+  });
+
   test("assertDispatchable and runChoice refuse each with a kind", () => {
     const base_ = template(COMMANDER_TOML("t"));
     const cls = findShipClass("claude-code");
