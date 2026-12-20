@@ -1,0 +1,83 @@
+# The home page's value section (_includes/home-value.html, task P24.SS2.SH1.T9). Every figure here was measured by
+# the First Mate on the fleet's three machines (PC, Mac and ROG) with `fleetctl usage`, priced at API list-price
+# equivalents (what the same tokens would cost bought from the API, not the subscription bill). Each keeps its date
+# and basis, and the page shows the label beside it. A figure nobody measured is never added: a layer without one
+# says "Not measured yet". The page computes cost per task and the drop from these totals; nothing is typed twice.
+
+measured_by: The First Mate, with fleetctl usage on the PC, the Mac and the ROG
+price_basis: API list-price equivalents, not the subscription bill
+
+# Merged tasks and what they cost, per period. Per-task cost = usd / tasks, computed on the page.
+cost_per_task:
+  - id: dec-13-15
+    period: 13 to 15 Dec 2026
+    short: 13-15 Dec
+    tasks: 9
+    usd: 472
+  - id: dec-18
+    period: 18 Dec 2026
+    short: 18 Dec
+    tasks: 85
+    usd: 331
+  - id: dec-19
+    period: 19 Dec 2026
+    short: 19 Dec
+    tasks: 86
+    usd: 402
+  - id: dec-20
+    period: 20 Dec 2026, to 1 pm
+    short: 20 Dec (to 1 pm)
+    tasks: 54
+    usd: 165
+
+# How the savings stack. Order is the order a task meets them. `figure` is set only where one was measured.
+layers:
+  - id: cache
+    icon: cache
+    title: Prompt cache
+    does: Agents read the same project rules, memory and context on every turn. The provider serves the repeats from its cache at a fraction of the price of fresh input.
+    figure: 97 to 99%
+    figure_says: of tokens are cache reads, each day
+    label: Measured
+    basis: Daily totals from fleetctl usage on all three machines, reported 20 Dec 2026.
+  - id: templates
+    icon: template
+    title: Agent templates
+    does: Each agent is built with only the role, model, skills and tools its job needs, so it reads less and runs on a model sized to the job.
+    figure: 82.7% fewer tokens, 93.1% lower cost
+    figure_says: one task run with and without a template
+    label: Measured, n=1
+    basis: One task, measured once each way (n=1), reported 20 Dec 2026. A single comparison, not an average.
+  - id: local
+    icon: chip
+    title: Local models
+    does: Data entry and simple code run on a model on your own machine, which bills no API tokens at all.
+    label: Not measured yet
+    basis: No figure recorded yet.
+  - id: lessons
+    icon: book
+    title: Lessons
+    does: The supervisor records each failure and each answer you give, and every new agent starts from them, so the same mistake is not paid for twice.
+    label: Not measured yet
+    basis: No figure recorded yet.
+  - id: director
+    icon: compass
+    title: The Director
+    does: The supervisor's engine checks every agent, skips its timed pass when nothing changed, and restarts or nudges a stalled agent before it burns tokens going nowhere.
+    label: Not measured yet
+    basis: No figure recorded yet.
+
+# Time back. These are what we expect the software's functions to give you, not measurements; the page says so.
+time_back:
+  - id: family
+    icon: heart
+    title: Evenings with your family
+    line: Agents keep working on your own machines after you step away, and every question waits on one Decisions page with a recommendation. You answer when it suits you, in minutes.
+  - id: travel
+    icon: plane
+    title: Time to travel
+    line: The supervisor dispatches, nudges and restarts agents while you are gone, checks each result before it merges, and keeps only what needs a person for your return.
+  - id: on-time
+    icon: clock
+    title: On time, for less
+    line: Built-in memory and context management mean an agent does not relearn the project on each task, and the merge guard keeps main working, so work lands when planned and costs less to finish.

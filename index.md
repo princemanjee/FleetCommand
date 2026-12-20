@@ -3,6 +3,7 @@ title: FleetCommand
 description: Run a fleet of AI coding agents on your own machines. FleetCommand plans the work, starts an agent on each task in its own copy of your repository, checks the result before it merges, and brings you only what needs a person.
 layout: home
 home_sections: true
+areas_look: a
 headline: Run a fleet of AI coding agents on your own machines
 ---
 
