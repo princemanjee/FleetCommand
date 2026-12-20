@@ -462,6 +462,16 @@ function throughCoreFakes(args: string[]): Promise<ExecResult> | null {
   return null;
 }
 
+mock.module("websocket", () => ({
+  WebSocket: {
+    connect: async () => ({
+      read: () => new Promise(() => {}), // Never resolves, just waits
+      write: async () => {},
+      close: async () => {},
+    }),
+  },
+}));
+
 mock.module("herdr", () => ({
   exec: (command: string, args?: string[], options?: { timeout?: number }) =>
     currentExecHandler(command, args, options),
