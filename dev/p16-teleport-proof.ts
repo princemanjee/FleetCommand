@@ -1,13 +1,16 @@
 // Real-machine proof of `fleetctl teleport` (plan task P16.SS3.SH1.T2, ticket 14).
 //
-// Run on the PC. One run moves one Commander from one machine to another:
+// Run on the PC or on the Mac (the host: its private core is the orchestrator). One run moves
+// one Commander from one machine to another:
 //   bun dev/p16-teleport-proof.ts --from mac --to pc --class codex
 //   bun dev/p16-teleport-proof.ts --from pc --to rog --class claude-code
+// On the Mac the same command works (task P10.SS1.SH1.T181), for example
+//   bun dev/p16-teleport-proof.ts --from mac --to rog --class claude-code
 //
 // Nothing real is used: every machine in the run gets a private herdr-core (its own session name,
 // never the default session), started with a throwaway fleet home in a temporary folder, so
 // everything fleetctl reads or writes there (the registry, the ledger, the plan) is thrown away.
-// The PC's private core is the orchestrator: the other machines are added to it under their
+// The host's private core is the orchestrator: the other machines are added to it under their
 // private session, so `hc exec --on <machine>` runs with that machine's throwaway fleet home.
 // The source's private core has the target added the same way, so the teleport's own calls to
 // the target (`fleetctl teleport check|arrive`, `fleetctl sector push`) land in the target's
@@ -40,8 +43,18 @@ import { dirname, join } from "node:path";
 import { agentState, findShipClass } from "../src/adapters.ts";
 import type { Terminal } from "../src/herdr/types.ts";
 import { SAMPLE_PLAN, SHIP, TASK } from "./dev-gate.ts";
+import {
+  buildsFor,
+  coreStateDir,
+  hostFor,
+  machinesInRun,
+  type Name,
+  OS_OF,
+  pathListSep,
+  sepOf,
+  terminalAddress,
+} from "./teleport-hosts.ts";
 
-type Name = "mac" | "pc" | "rog";
 interface Machine {
   os: "posix" | "win";
   /** How ssh reaches it from the PC and from the other machines. */
@@ -58,7 +71,11 @@ const MACHINES: Record<Name, Machine> = {
   pc: {
     os: "win",
     reach: "princ@10.0.0.12",
-    tmp: tmpdir(),
+    // The PC's own temporary folder; when another machine hosts the run, its usual place.
+    tmp:
+      process.platform === "win32"
+        ? tmpdir()
+        : "C:\\Users\\princ\\AppData\\Local\\Temp",
   },
   rog: {
     os: "win",
@@ -79,8 +96,9 @@ if (!(from in MACHINES) || !(to in MACHINES) || from === to) {
   );
   process.exit(2);
 }
-if (process.platform !== "win32") {
-  console.log("run this on the PC");
+const host = hostFor(process.platform, arg("host"));
+if (host === null) {
+  console.log("run this on the Mac or the PC (or name --host mac|pc|rog)");
   process.exit(2);
 }
 const cls = findShipClass(arg("class") ?? "claude-code");
@@ -97,24 +115,24 @@ const word = `harbour${Math.floor(1000 + Math.random() * 9000)}`;
 const QUESTION =
   "What was the code word in your task? Reply with only the code word, nothing else.";
 const session = `p16tp${Date.now().toString(36)}`;
-const machines = [...new Set<Name>(["pc", from, to])];
-const sep = (m: Name): string => (MACHINES[m].os === "win" ? "\\" : "/");
+const machines = machinesInRun(host, from, to);
+const sep = (m: Name): string => sepOf(OS_OF[m]);
 const root = (m: Name): string => `${MACHINES[m].tmp}${sep(m)}${session}`;
 const at = (m: Name, ...parts: string[]): string =>
   [root(m), ...parts].join(sep(m));
 const fleetHome = (m: Name): string => at(m, "fleet-home");
 const dock = (m: Name): string => at(m, "dock");
 
-const pcEnv: Record<string, string | undefined> = { ...process.env };
+const hostEnv: Record<string, string | undefined> = { ...process.env };
 for (const k of [
   "HC_SOCKET",
   "HC_TERMINAL_SOCKET",
   "HC_TERMINAL_ID",
   "HC_SCOPE",
 ])
-  delete pcEnv[k];
-pcEnv.HC_SESSION = session;
-pcEnv.FLEET_HOME = fleetHome("pc");
+  delete hostEnv[k];
+hostEnv.HC_SESSION = session;
+hostEnv.FLEET_HOME = fleetHome(host);
 
 interface Run {
   code: number;
@@ -129,7 +147,7 @@ const spawn = (
   o: { input?: string; timeout?: number; cwd?: string } = {},
 ): Run => {
   const r = spawnSync(program, args, {
-    env: pcEnv,
+    env: hostEnv,
     encoding: "utf8",
     windowsHide: true,
     timeout: (o.timeout ?? 120) * 1000 + 30_000,
@@ -150,13 +168,13 @@ const hc = (
   args: string[],
   o: { input?: string; timeout?: number } = {},
 ): Run => spawn("hc", args, o);
-/** Run a program on a machine: the PC directly, the others through the PC's private core. */
+/** Run a program on a machine: the host directly, the others through the host's private core. */
 const on = (
   m: Name,
   argv: string[],
   o: { timeout?: number; cwd?: string; input?: string } = {},
 ): Run => {
-  if (m === "pc")
+  if (m === host)
     return spawn(argv[0] as string, argv.slice(1), {
       timeout: o.timeout,
       cwd: o.cwd,
@@ -184,7 +202,7 @@ const onAsync = (
   o: { timeout?: number; cwd?: string } = {},
 ): Promise<Run> => {
   const [program, args] =
-    m === "pc"
+    m === host
       ? [argv[0] as string, argv.slice(1)]
       : [
           "hc",
@@ -201,9 +219,9 @@ const onAsync = (
         ];
   return new Promise((resolve) => {
     const child = spawnChild(program, args, {
-      env: pcEnv,
+      env: hostEnv,
       windowsHide: true,
-      ...(m === "pc" && o.cwd !== undefined ? { cwd: o.cwd } : {}),
+      ...(m === host && o.cwd !== undefined ? { cwd: o.cwd } : {}),
     });
     let out = "";
     let err = "";
@@ -236,7 +254,7 @@ const must = (r: Run, what: string): Run => {
 };
 const writeOn = (m: Name, path: string, text: string): void => {
   must(
-    hc(["file", "write", ...(m === "pc" ? [] : ["--on", m]), path], {
+    hc(["file", "write", ...(m === host ? [] : ["--on", m]), path], {
       input: text,
     }),
     `write ${path} on ${m}`,
@@ -258,8 +276,8 @@ const fleetctl = (
   o: { timeout?: number; cwd?: string } = {},
 ): Run =>
   on(m, ["fleetctl", ...args], { cwd: o.cwd ?? dock(m), timeout: o.timeout });
-/** A terminal on a machine, as the PC's core names it. */
-const addr = (m: Name, t: string): string => (m === "pc" ? t : `${m}/${t}`);
+/** A terminal on a machine, as the host's core names it. */
+const addr = (m: Name, t: string): string => terminalAddress(host, m, t);
 
 interface Term {
   state?: string;
@@ -317,7 +335,7 @@ const tail = (text: string, n: number): string =>
     .join("\n");
 const ledgerLines = (m: Name, kind: string): string[] => {
   const ledger = at(m, "dock", ".fleet", "ledger", "events.jsonl");
-  const read = hc(["file", "read", ...(m === "pc" ? [] : ["--on", m]), ledger]);
+  const read = hc(["file", "read", ...(m === host ? [] : ["--on", m]), ledger]);
   return read.out.split(/\r?\n/).filter((l) => l.includes(`"${kind}"`));
 };
 const teleportLines = (m: Name): string[] => ledgerLines(m, "ship.teleport");
@@ -332,7 +350,7 @@ const sessionId = (): string | null => {
 // this run made holds its unique session name. A Codex rollout records its folder, so every one
 // this run made holds the session name in its text (also when dispatch never found its id).
 const removeSessionFiles = (m: Name, id: string | null): string => {
-  if (m === "pc") {
+  if (m === host) {
     const removed: string[] = [];
     const projects = join(homedir(), ".claude", "projects");
     if (existsSync(projects))
@@ -387,23 +405,18 @@ try {
   // 1. This branch's fleetctl, compiled into the run's folder and put first on each private
   //    core's PATH (so the teleport's own calls on the target run it too); then the private
   //    cores, each with a throwaway fleet home.
-  mkdirSync(fleetHome("pc"), { recursive: true });
-  coresUp.push("pc");
-  const bin = at("pc", "bin");
+  mkdirSync(fleetHome(host), { recursive: true });
+  coresUp.push(host);
+  const bin = at(host, "bin");
   const label = `${spawn("git", ["rev-parse", "--short", "HEAD"]).out} proof`;
-  const builds: [Name | "win", string, string][] = [
-    ["win", "bun-windows-x64", join(bin, "fleetctl.exe")],
-    ...(machines.includes("mac")
-      ? [
-          ["mac", "bun-darwin-arm64", join(bin, "mac", "fleetctl")] as [
-            Name,
-            string,
-            string,
-          ],
-        ]
-      : []),
-  ];
-  for (const [, target, file] of builds) {
+  const BUILD_TARGET = {
+    win: ["bun-windows-x64", join(bin, "fleetctl.exe")],
+    mac: ["bun-darwin-arm64", join(bin, "mac", "fleetctl")],
+  } as const;
+  const builds = buildsFor(machines).map((b) => BUILD_TARGET[b]);
+  // The folder the host's own core finds fleetctl in: the Windows build, or the Mac's.
+  const hostBin = OS_OF[host] === "win" ? bin : join(bin, "mac");
+  for (const [target, file] of builds) {
     mkdirSync(dirname(file), { recursive: true });
     must(
       spawn(
@@ -423,13 +436,15 @@ try {
       `compile fleetctl for ${target}`,
     );
   }
-  pcEnv.PATH = `${bin};${pcEnv.PATH ?? ""}`;
+  if (host === "mac")
+    spawn("codesign", ["--force", "-s", "-", join(bin, "mac", "fleetctl")]);
+  hostEnv.PATH = `${hostBin}${pathListSep(host)}${hostEnv.PATH ?? ""}`;
   say(
-    `compiled this branch's fleetctl (${label}) for ${builds.map((b) => b[1]).join(", ")}`,
+    `compiled this branch's fleetctl (${label}) for ${builds.map((b) => b[0]).join(", ")}`,
   );
   for (const m of machines) {
-    if (m === "pc") {
-      must(hc(["server", "start"]), "hc server start on pc");
+    if (m === host) {
+      must(hc(["server", "start"]), `hc server start on ${host}`);
     } else if (MACHINES[m].os === "posix") {
       coresUp.push(m);
       const rbin = at(m, "bin");
@@ -484,7 +499,7 @@ try {
     say(`private core ${session} up on ${m}; fleet home ${fleetHome(m)}`);
   }
   for (const m of machines)
-    if (m !== "pc")
+    if (m !== host)
       must(
         hc([
           "machine",
@@ -496,9 +511,9 @@ try {
           session,
           "--json",
         ]),
-        `add ${m} to the PC's private core`,
+        `add ${m} to the ${host}'s private core`,
       );
-  if (from !== "pc")
+  if (from !== host)
     must(
       on(from, [
         "hc",
@@ -741,7 +756,7 @@ try {
       say(
         `this run's native session files on ${m}: ${removeSessionFiles(m, nativeId)}`,
       );
-  for (const m of coresUp.filter((x) => x !== "pc")) {
+  for (const m of coresUp.filter((x) => x !== host)) {
     hc(["machine", "rm", m]);
     const stop =
       MACHINES[m].os === "posix"
@@ -757,13 +772,21 @@ try {
       `private core on ${m} stopped, its folders removed (exit ${stop.code})`,
     );
   }
-  if (coresUp.includes("pc")) {
+  if (coresUp.includes(host)) {
     hc(["server", "stop"]);
     await new Promise((r) => setTimeout(r, 2000));
     const left: string[] = [];
     for (const dir of [
-      root("pc"),
-      join(process.env.LOCALAPPDATA ?? "", "herdr-core", session),
+      root(host),
+      coreStateDir(
+        OS_OF[host],
+        {
+          LOCALAPPDATA: process.env.LOCALAPPDATA,
+          XDG_STATE_HOME: process.env.XDG_STATE_HOME,
+        },
+        homedir(),
+        session,
+      ),
     ]) {
       try {
         rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
@@ -772,7 +795,7 @@ try {
       }
     }
     say(
-      `private core on pc stopped, its folders removed${left.length > 0 ? `, except ${left.join(", ")}` : ""}`,
+      `private core on ${host} stopped, its folders removed${left.length > 0 ? `, except ${left.join(", ")}` : ""}`,
     );
   }
   say(`RESULT ${ok ? "PASS" : "FAIL"}`);
