@@ -25,11 +25,17 @@ const wait = Number(wi >= 0 ? args[wi + 1] : "12") * 1000;
 const { startCore } = await import("./dev-gate.ts");
 const { findHerdrApp, runInstallCommand } = await import("../src/install.ts");
 
+const win = process.platform === "win32";
 const which = (p: string) =>
-  spawnSync("sh", ["-c", `command -v ${p}`], { encoding: "utf8" })
+  spawnSync(win ? "where" : "sh", win ? [p] : ["-c", `command -v ${p}`], {
+    encoding: "utf8",
+  })
     .stdout.split(/\r?\n/)[0]
     ?.trim() as string;
 const hc = which("hc");
+const ps = win && !which("pwsh") ? "powershell" : "pwsh";
+const desk = `fc-proof-p27-${process.pid}`;
+let pid: number | undefined;
 const app = findHerdrApp({ includeDefault: true }) as string;
 const appHome = mkdtempSync(join(tmpdir(), "fh-p27-"));
 const tree = mkdtempSync(join(tmpdir(), "fc-p27-"));
@@ -60,7 +66,12 @@ if (commission.status !== 0)
 const core = startCore(hc, home);
 const env = { ...core.env, HERDR_APP_HOME: appHome, HERDR_APP_PATH: app };
 const run = (a: string[]) =>
-  spawnSync(app, a, { env, encoding: "utf8", timeout: 30_000 });
+  spawnSync(app, a, {
+    env,
+    encoding: "utf8",
+    timeout: 30_000,
+    windowsHide: true,
+  });
 const shot = (name: string) => {
   const f = join(out, `${name}.png`);
   const r = run(["shot", f]);
@@ -93,11 +104,37 @@ try {
   );
   writeFileSync(
     join(appHome, "window.json"),
-    JSON.stringify({ state: "windowed", bounds: [30000, 30000, 1900, 1300] }),
+    JSON.stringify({
+      state: "windowed",
+      bounds: win ? [0, 0, 1900, 1300] : [30000, 30000, 1900, 1300],
+    }),
   );
   const wlog = openSync(join(out, "window.log"), "w");
-  kid = spawn(app, [], { env, stdio: ["ignore", wlog, wlog], detached: true });
-  kid.unref();
+  if (win) {
+    // A desktop of its own that is never shown: the window opens, draws and is captured without appearing.
+    const r = spawnSync(
+      ps,
+      [
+        "-NoProfile",
+        "-File",
+        resolve(import.meta.dir, "hidden-desktop.ps1"),
+        "start",
+        desk,
+        app,
+      ],
+      { env, encoding: "utf8", windowsHide: true },
+    );
+    if (r.status !== 0) throw new Error(`hidden desktop: ${r.stderr}`);
+    pid = Number(r.stdout.trim());
+    console.log(`window pid ${pid} on the hidden desktop ${desk}`);
+  } else {
+    kid = spawn(app, [], {
+      env,
+      stdio: ["ignore", wlog, wlog],
+      detached: true,
+    });
+    kid.unref();
+  }
   for (let i = 0; run(["status"]).status !== 0; i++) {
     if (i > 120) throw new Error("no window");
     await sleep(500);
@@ -110,6 +147,8 @@ try {
   );
   go("open");
   await sleep(wait);
+  go("pick", "builder");
+  await sleep(4000);
   shot("1-list-and-one-open"); // the list for the project, builder open
   go("set", "effort=high");
   await sleep(3000);
@@ -142,8 +181,23 @@ try {
   run(["do", "app.quit"]);
   await sleep(1500);
   try {
+    if (pid) process.kill(pid);
+  } catch {}
+  try {
     if (kid?.pid) process.kill(kid.pid);
   } catch {}
+  if (win)
+    spawnSync(
+      ps,
+      [
+        "-NoProfile",
+        "-File",
+        resolve(import.meta.dir, "hidden-desktop.ps1"),
+        "stop",
+        desk,
+      ],
+      { windowsHide: true },
+    );
   core.stop();
   rmSync(appHome, { recursive: true, force: true, maxRetries: 5 });
   rmSync(tree, { recursive: true, force: true, maxRetries: 5 });

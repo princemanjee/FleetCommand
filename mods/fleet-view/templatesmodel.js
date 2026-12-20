@@ -84,7 +84,8 @@ export function setCall(slug, changes, { scope = "project", why = "", root = "" 
 export function refusalOf(err) {
   const lines = String(err ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
     .filter((l) => !/^(error: script|\$ bun )/.test(l));
-  const reasons = lines.filter((l) => !/^fleetctl agent template set: (invalid changes to|template \S+ has problems)/.test(l))
+  // The heading line ("invalid changes to builder:") is dropped with or without fleetctl's own prefix (the app strips it).
+  const reasons = lines.filter((l) => !/^(fleetctl agent template set:\s*)?(invalid changes to|template \S+ has problems)/.test(l))
     .map((l) => l.replace(/^fleetctl agent template set:\s*/, ""));
   return reasons.length ? reasons : ["fleetctl gave no reason"];
 }
