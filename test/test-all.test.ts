@@ -2,8 +2,12 @@ import { expect, test } from "bun:test";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  GROUP_LIMIT_MINUTES,
+  groupLimitMs,
   halves,
   parseCounts,
+  readUntil,
+  runCommandGroup,
   runSplitting,
   sliceFiles,
   splitGroups,
@@ -143,6 +147,92 @@ test("untrackedFiles lists untracked files only, and null outside git", () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// Task P10.SS1.SH1.T161: on the ROG the fourth group "never finished". A group must not wait for ever.
+test("output still held open after the group ended is read only until the stop", async () => {
+  // A stream that gives one chunk and then never ends, as when a process a test left keeps the output.
+  let text = "";
+  const held = new ReadableStream<Uint8Array>({
+    start(c) {
+      c.enqueue(new TextEncoder().encode(" 3 pass\n 0 fail\n"));
+    },
+  });
+  const ended = await readUntil(
+    held,
+    (s) => {
+      text += s;
+    },
+    new Promise((r) => setTimeout(r, 300)),
+  );
+  expect(ended).toBe(false);
+  expect(parseCounts(text)).toEqual({ pass: 3, fail: 0, skip: 0 });
+  const closed = new ReadableStream<Uint8Array>({
+    start(c) {
+      c.close();
+    },
+  });
+  expect(await readUntil(closed, () => {}, new Promise(() => {}))).toBe(true);
+  const s = summarize([
+    {
+      files: ["a"],
+      exitCode: 0,
+      counts: { pass: 3, fail: 0, skip: 0 },
+      heldOpen: true,
+    },
+  ]);
+  expect(s.ok).toBe(true);
+  expect(s.notes.join("\n")).toContain("held its output open");
+});
+
+test("a group that ends is read to the end and counted", async () => {
+  const r = await runCommandGroup(
+    [process.execPath, "-e", 'console.log(" 2 pass"); console.log(" 0 fail")'],
+    ["a"],
+    { limitMs: 60_000, drainMs: 200 },
+  );
+  expect(r).toMatchObject({
+    exitCode: 0,
+    counts: { pass: 2, fail: 0, skip: 0 },
+    timedOut: false,
+    heldOpen: false,
+  });
+}, 60_000);
+
+test("a group past its time limit is ended, named as failed and not run again", async () => {
+  const beats: number[] = [];
+  const t0 = Date.now();
+  const r = await runCommandGroup(
+    [process.execPath, "-e", "setInterval(() => {}, 1000)"],
+    ["slow.test.ts"],
+    {
+      limitMs: 1500,
+      drainMs: 200,
+      heartbeatMs: 400,
+      heartbeat: (m) => beats.push(m),
+    },
+  );
+  expect(Date.now() - t0).toBeLessThan(30_000);
+  expect(r.timedOut).toBe(true);
+  expect(r.counts).toBeNull();
+  expect(beats.length).toBeGreaterThan(0);
+  let runs = 0;
+  const again = await runSplitting(["x", "y"], async (files) => {
+    runs++;
+    return { files, exitCode: null, counts: null, timedOut: true };
+  });
+  expect(runs).toBe(1);
+  const s = summarize([again]);
+  expect(s.ok).toBe(false);
+  expect(s.problems.join("\n")).toContain("time limit");
+}, 60_000);
+
+test("groupLimitMs reads FLEET_TEST_GROUP_MINUTES and falls back on a bad value", () => {
+  expect(groupLimitMs({})).toBe(GROUP_LIMIT_MINUTES * 60_000);
+  expect(groupLimitMs({ FLEET_TEST_GROUP_MINUTES: "5" })).toBe(300_000);
+  expect(groupLimitMs({ FLEET_TEST_GROUP_MINUTES: "x" })).toBe(
+    GROUP_LIMIT_MINUTES * 60_000,
+  );
 });
 
 test("sliceFiles: the slices together are every file once; a bad slice is refused", () => {

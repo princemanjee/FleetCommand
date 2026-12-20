@@ -325,7 +325,8 @@ describe("approvals and questions", () => {
     expect(b.decisions[0].holds[0]).toMatchObject({
       id: `${TASK_ID}.D1`,
       prompt: "Switch storage engine?",
-      options: ["approve", "reject"],
+      options: ["Allow once", "Allow for the session", "Deny"],
+      kind: "permission",
       reasons: "Faster writes under load",
       state: "open",
       gates: { id: TASK_ID, title: "Run migration", status: "doing" },
@@ -354,7 +355,7 @@ describe("approvals and questions", () => {
     const holdItem = storedPlan.items.find((i) => i.id === req.hold);
     expect(holdItem?.status).toBe("done");
     expect(holdItem?.hold?.state).toBe("answered");
-    expect(holdItem?.hold?.answer?.option).toBe("approve");
+    expect(holdItem?.hold?.answer?.option).toBe("Allow once");
     expect(holdItem?.hold?.answer?.words).toBe(exactWords);
 
     // Bearings is clear and the task can now complete.
@@ -397,7 +398,7 @@ describe("approvals and questions", () => {
       "answer",
       req.hold as string,
       "--option",
-      "approve",
+      "Allow once",
       "--words",
       "Turn it on",
       "--root",

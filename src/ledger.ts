@@ -29,6 +29,7 @@ import {
   writeSync,
 } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
+import { noteChat } from "./chat-log.ts";
 import { spacedockMirrorDir } from "./fleet-home.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 
@@ -57,7 +58,10 @@ export interface LedgerRecord {
   data?: Record<string, unknown>;
 }
 
-export type LedgerInput = Pick<LedgerRecord, "kind" | "actor" | "data">;
+export type LedgerInput = Pick<LedgerRecord, "kind" | "actor" | "data"> & {
+  /** The record's id, when the caller needs it before the record is written (an approval's hold names it). */
+  id?: string;
+};
 
 export interface LedgerOptions {
   platform?: Platform;
@@ -139,7 +143,7 @@ export function makeRecord(
     throw new LedgerError("data must be a JSON object");
   const rec: LedgerRecord = {
     v: LEDGER_SCHEMA_VERSION,
-    id: randomUUID(),
+    id: input.id ?? randomUUID(),
     ts: now.toISOString(),
     kind: input.kind,
   };
@@ -653,6 +657,8 @@ export async function appendEvent(
       ? line
       : Buffer.concat([Buffer.from("\n"), line]);
     appendBytes(file, framed);
+    // The chat-only copy the window reads (task P10.SS1.SH1.T176); it never fails the append.
+    noteChat(file, line.toString("utf8"));
     maybeSnapshot(file, o.snapshotBytes ?? DEFAULT_SNAPSHOT_BYTES);
     if (mirror === undefined) return { record, mirrored: false };
     try {

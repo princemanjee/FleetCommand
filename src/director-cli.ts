@@ -1,0 +1,176 @@
+// `fleetctl director` (task P10.SS1.SH1.T165): see what the Director would start now, run one pass
+// by hand, or run this machine's real login checks and free memory reading (what another machine's Director asks for).
+// The watcher runs the pass on its own every minute. Standard library only.
+import { connectHc } from "./herdr/transport.ts";
+import { createHcClient } from "./herdr/client.ts";
+import {
+  checkLoginsHere,
+  createDirectorRuntime,
+  type DirectorDeps,
+  freeGbHere,
+  passLines,
+  runDirectorPass,
+} from "./director.ts";
+import { workerOps } from "./director-workers.ts";
+import {
+  LOCAL_REQUEST_TIMEOUT_MS,
+  localSlots,
+  type Measured,
+  measureServer,
+  readCapacity,
+  writeCapacity,
+} from "./local-capacity.ts";
+import { getFleetHome } from "./fleet-home.ts";
+
+export const DIRECTOR_USAGE =
+  "Usage: fleetctl director plan [--json] | director pass [--json] | director login-check [--json] | director memory [--json] | director measure --machine <name> --on <server>=<model> [--on ...] [--chars <n>] [--json]";
+
+export interface DirectorCommandOptions {
+  out: (line: string) => void;
+  err: (line: string) => void;
+  fleetHome?: string;
+  /** Overrides for tests; default: the real core, checks and dispatch. */
+  deps?: Partial<DirectorDeps>;
+}
+
+async function coreList(): Promise<Awaited<ReturnType<DirectorDeps["list"]>>> {
+  const session = await connectHc({ timeoutMs: 10_000 });
+  try {
+    const client = createHcClient(session);
+    await client.hello();
+    const r = await client.call("terminal.list", { all: true });
+    return { terminals: r.terminals, machines: r.machines ?? [] };
+  } finally {
+    session.close();
+  }
+}
+
+/**
+ * `director measure --machine <name> --on <server>=<model> [--on ...] [--chars <n>] [--json]`
+ * (task P10.SS1.SH1.T178): time one 64k-sized request against each local server and keep the
+ * answer, which the Director reads as the most local workers that machine may run.
+ */
+async function runMeasure(
+  rest: string[],
+  o: DirectorCommandOptions,
+): Promise<number> {
+  let machine: string | undefined;
+  let chars: number | undefined;
+  let json = false;
+  const targets: { server: string; model: string }[] = [];
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i] as string;
+    if (a === "--json") json = true;
+    else if (a === "--machine") machine = rest[++i];
+    else if (a === "--chars") chars = Number(rest[++i]);
+    else if (a === "--on") {
+      const v = rest[++i] ?? "";
+      const eq = v.lastIndexOf("=");
+      if (eq <= 0 || eq === v.length - 1) {
+        o.err(
+          `fleetctl director measure: --on wants <server>=<model>, not "${v}"`,
+        );
+        return 1;
+      }
+      targets.push({ server: v.slice(0, eq), model: v.slice(eq + 1) });
+    } else {
+      o.err(`fleetctl director measure: unknown option ${a}`);
+      return 1;
+    }
+  }
+  if (machine === undefined || targets.length === 0) {
+    o.err(DIRECTOR_USAGE);
+    return 1;
+  }
+  const done: Measured[] = [];
+  for (const t of targets) {
+    const r = await measureServer(t, {
+      ...(chars === undefined ? {} : { promptChars: chars }),
+    });
+    if (r === null) {
+      o.err(
+        `${t.server} (${t.model}): no answer to the test request; not counted`,
+      );
+      continue;
+    }
+    done.push(r);
+    o.out(`${t.server} (${t.model}): ${(r.latencyMs / 1000).toFixed(1)} s`);
+  }
+  if (done.length === 0) return 1;
+  const home = o.fleetHome ?? getFleetHome();
+  const file = readCapacity(home);
+  writeCapacity(
+    home,
+    { ...(file?.machines ?? {}), [machine]: done },
+    new Date().toISOString(),
+  );
+  const slots = localSlots(done);
+  if (json) o.out(JSON.stringify({ machine, measured: done, slots }));
+  else
+    o.out(
+      `${machine}: its servers can answer ${slots} local worker${slots === 1 ? "" : "s"} within ${LOCAL_REQUEST_TIMEOUT_MS / 1000} s; the Director starts no more`,
+    );
+  return 0;
+}
+
+export async function runDirectorCommand(
+  args: string[],
+  o: DirectorCommandOptions,
+): Promise<number> {
+  const sub = args[0];
+  const rest = args.slice(1);
+  if (sub === "measure") return runMeasure(rest, o);
+  const json = rest.includes("--json");
+  const unknown = rest.find((a) => a !== "--json");
+  if (unknown !== undefined) {
+    o.err(`fleetctl director: unknown option ${unknown}`);
+    o.err(DIRECTOR_USAGE);
+    return 1;
+  }
+  if (sub === "login-check") {
+    const logins = await (o.deps?.checkHere ?? (() => checkLoginsHere()))();
+    if (json) o.out(JSON.stringify({ logins }));
+    else
+      for (const [cls, r] of Object.entries(logins))
+        o.out(
+          `${cls}: ${r.signedIn ? "signed in" : "signed out"} (${r.detail})`,
+        );
+    return 0;
+  }
+  if (sub === "memory") {
+    const gb = await (o.deps?.freeGb ?? (() => freeGbHere()))();
+    if (json) o.out(JSON.stringify({ freeGb: gb ?? null }));
+    else
+      o.out(
+        gb === undefined
+          ? "free memory: not known"
+          : `free memory: ${gb.toFixed(1)} GB`,
+      );
+    return 0;
+  }
+  if (sub !== "plan" && sub !== "pass") {
+    o.err(DIRECTOR_USAGE);
+    return 1;
+  }
+  const dryRun = sub === "plan";
+  try {
+    const r = await runDirectorPass(
+      createDirectorRuntime(),
+      {
+        fleetHome: o.fleetHome ?? getFleetHome(),
+        list: coreList,
+        // The real read and close only where the real core is used; a stand-in list gets none.
+        ...(o.deps?.list === undefined ? workerOps() : {}),
+        awaitLogins: true,
+        ...o.deps,
+      },
+      { dryRun },
+    );
+    if (json) o.out(JSON.stringify(r, null, 2));
+    else for (const l of passLines(r, dryRun)) o.out(l);
+    return 0;
+  } catch (e) {
+    o.err(`fleetctl director: ${e instanceof Error ? e.message : String(e)}`);
+    return 1;
+  }
+}

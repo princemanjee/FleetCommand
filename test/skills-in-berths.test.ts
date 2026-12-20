@@ -2,6 +2,7 @@
 // library into the Berth's skills folder at dispatch, and checked by `fleetctl lint skills`.
 import {
   afterAll,
+  afterEach,
   beforeEach,
   describe,
   expect,
@@ -22,6 +23,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { findShipClass, type ShipClass } from "../src/adapters.ts";
+import { allTemplateSkills, builtinTemplates } from "../src/agent-templates.ts";
 import { isClean, listBerths, returnBerth } from "../src/berth.ts";
 import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
@@ -47,12 +49,24 @@ import {
   validatePlan,
 } from "../src/plan-store.ts";
 import { SKILLS_DIR_ENV, skillsLibraryDirs } from "../src/skills.ts";
-import { lintSkillText } from "../src/skills-lint.ts";
+import { lintSkillText, runSkillsLint } from "../src/skills-lint.ts";
 
 setDefaultTimeout(60_000);
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-berth-skills-")));
-afterAll(() => rmSync(base, { recursive: true, force: true }));
+// The tests below set FLEET_HOME and FLEET_SKILLS_DIR on the process; put them back so a test file run
+// after this one in the same process does not see this file's deleted folders.
+const SAVED_ENV = {
+  FLEET_HOME: process.env.FLEET_HOME,
+  FLEET_SKILLS_DIR: process.env.FLEET_SKILLS_DIR,
+};
+afterAll(() => {
+  for (const [k, v] of Object.entries(SAVED_ENV)) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  rmSync(base, { recursive: true, force: true });
+});
 
 const PLAN = JSON.parse(
   readFileSync(join(import.meta.dir, "fixtures", "plan-sample.json"), "utf8"),
@@ -111,14 +125,58 @@ function writeSkill(
   return dir;
 }
 
+/**
+ * A home folder holding every skill the built-in agent templates name: plain names in its skills
+ * library, `plugin:skill` names in its plugin cache. `fleetctl lint skills` also checks the built-in
+ * templates against the home it runs in, so with the real home these tests passed only on a machine
+ * that has those plugins installed; the ROG has none (task P10.SS1.SH1.T161).
+ */
+function templateSkillsHome(): string {
+  const home = join(base, "template-skills-home");
+  for (const { name } of allTemplateSkills(builtinTemplates())) {
+    const [plugin, skill] = name.includes(":")
+      ? name.split(":")
+      : [undefined, name];
+    const dir =
+      plugin === undefined
+        ? join(home, ".claude", "skills", skill as string)
+        : join(
+            home,
+            ".claude",
+            "plugins",
+            "cache",
+            "market",
+            plugin,
+            "1.0.0",
+            "skills",
+            skill as string,
+          );
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "SKILL.md"),
+      `---\nname: ${skill}\ndescription: Stand-in for ${name}.\n---\n\nBody.\n`,
+    );
+  }
+  return home;
+}
+const lintHome = templateSkillsHome();
+
 async function runCli(...args: string[]) {
   const out: string[] = [];
   const err: string[] = [];
-  const code = await main(
-    args,
-    (l) => out.push(l),
-    (l) => err.push(l),
-  );
+  // `fleetctl lint skills` is what main() runs for "lint skills", with the stand-in home.
+  const code =
+    args[0] === "lint" && args[1] === "skills"
+      ? runSkillsLint(args.slice(2), {
+          out: (l) => out.push(l),
+          err: (l) => err.push(l),
+          home: lintHome,
+        })
+      : await main(
+          args,
+          (l) => out.push(l),
+          (l) => err.push(l),
+        );
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
 
@@ -240,7 +298,10 @@ describe("skills field on Tasks and agent cards", () => {
       "tdd, code-review, tdd",
     );
     expect(added.code).toBe(0);
-    const tid = added.out.replace("added ", "").trim();
+    // The last line is `added <id>`; a suggested agent template comes before it (P23.SS1.SH1.T7).
+    const tid = (added.out.trim().split("\n").at(-1) ?? "")
+      .replace("added ", "")
+      .trim();
     expect(readPlan(repo)?.items.find((i) => i.id === tid)?.skills).toEqual([
       "tdd",
       "code-review",
@@ -630,6 +691,7 @@ describe("dispatch copies skills into the Berth", () => {
 
     // Default user folders when nothing is configured.
     const defaults = skillsLibraryDirs({
+      builtinDir: null,
       platform: "darwin",
       home: fakeHome,
       fleetHome: fakeFleet,
@@ -650,6 +712,7 @@ describe("dispatch copies skills into the Berth", () => {
     });
     expect(
       skillsLibraryDirs({
+        builtinDir: null,
         platform: "darwin",
         home: fakeHome,
         fleetHome: fakeFleet,
@@ -660,16 +723,100 @@ describe("dispatch copies skills into the Berth", () => {
     // FLEET_SKILLS_DIR overrides settings.skills_dir.
     expect(
       skillsLibraryDirs({
+        builtinDir: null,
         platform: "darwin",
         home: fakeHome,
         fleetHome: fakeFleet,
         env: { [SKILLS_DIR_ENV]: "/lib/one:/lib/two" },
       }),
     ).toEqual(["/lib/one", "/lib/two"]);
+
+    // The built-in folder is searched last, after every other place.
+    expect(
+      skillsLibraryDirs({
+        builtinDir: "/builtin",
+        platform: "darwin",
+        home: fakeHome,
+        fleetHome: fakeFleet,
+        env: { [SKILLS_DIR_ENV]: "/lib/one" },
+      }),
+    ).toEqual(["/lib/one", "/builtin"]);
+  });
+
+  test("a built-in skill is copied into the Berth, and the owner's library copy wins over it", async () => {
+    const repo = await freshRepo(fleetHome);
+    const lib = join(base, `lib-${seq++}`);
+    mkdirSync(lib, { recursive: true });
+    const builtin = join(base, `builtin-${seq++}`);
+    const body = (who: string) =>
+      `---\nname: decisions\ndescription: ${who}.\n---\n\n${who} copy\n`;
+    writeSkill(builtin, "decisions", { content: body("builtin") });
+    const set = await runCli(
+      "task",
+      "set",
+      "--root",
+      repo,
+      TASK,
+      "--skills",
+      "decisions",
+    );
+    expect(set.code).toBe(0);
+
+    const dispatchOnce = async (): Promise<string> => {
+      const res = await dispatchTask(
+        fakeCore().client,
+        { task: TASK, repo, kind: "build", shipClass: CLAUDE },
+        {
+          home: base,
+          fleetHome,
+          skillsDir: lib,
+          builtinSkillsDir: builtin,
+          ledger: LEDGER,
+          ...NO_SLEEP,
+        },
+      );
+      return readFileSync(
+        join(res.berth.path, ".claude", "skills", "decisions", "SKILL.md"),
+        "utf8",
+      );
+    };
+    expect(await dispatchOnce()).toContain("builtin copy");
+
+    writeSkill(lib, "decisions", { content: body("owner") });
+    const second = await dispatchOnce();
+    expect(second).toContain("owner copy");
+    expect(second).not.toContain("builtin copy");
   });
 });
 
 describe("fleetctl lint skills checks named skills", () => {
+  // The built-in agent templates name plugin skills (builder: mattpocock-skills:tdd); `lint skills` looks
+  // them up under the home folder's plugin cache. A fixture home holds one, so these tests do not depend
+  // on which plugins this machine has, and the real home is put back after each test.
+  const HOME_VARS = ["HOME", "USERPROFILE"] as const;
+  let savedHome: Array<string | undefined> = [];
+  beforeEach(() => {
+    const fixture = join(base, `plugin-home-${seq++}`);
+    const skill = join(
+      fixture,
+      ".claude/plugins/cache/market/mattpocock-skills/1.0.0/skills/tdd",
+    );
+    mkdirSync(skill, { recursive: true });
+    writeFileSync(
+      join(skill, "SKILL.md"),
+      "---\nname: tdd\ndescription: fixture\n---\nbody\n",
+    );
+    savedHome = HOME_VARS.map((k) => process.env[k]);
+    for (const k of HOME_VARS) process.env[k] = fixture;
+  });
+  afterEach(() => {
+    HOME_VARS.forEach((k, i) => {
+      const was = savedHome[i];
+      if (was === undefined) delete process.env[k];
+      else process.env[k] = was;
+    });
+  });
+
   test("passes when every skill named on Tasks and agent cards exists and is valid", async () => {
     const repo = await freshRepo(fleetHome);
     const lib = join(base, `lib-${seq++}`);

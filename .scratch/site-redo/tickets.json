@@ -1,0 +1,389 @@
+{
+  "spec": ".scratch/site-redo/spec.md",
+  "decisions": "P10.SS1.SH1.T159",
+  "epics": [
+    {
+      "key": "E1",
+      "title": "Site redo: a marketing home page in Hyperreal 3D and Terminal",
+      "priority": "high",
+      "desc": "Owner, 19 Dec: re-do the FleetCommand site in the Hyperreal 3D and Terminal design systems, with a home page that markets and demonstrates FleetCommand for coding, devops, bug tracking, agents and orchestration in one tool. Planned in P10.SS1.SH1.T159; ADR 0011.",
+      "features": [
+        {
+          "key": "E1.F1",
+          "title": "Foundations: the design systems copied in, and the site check",
+          "priority": "high",
+          "desc": "What every page needs and no taste choice changes: the two systems copied in by a script, and a publish that refuses a built site with a broken link.",
+          "sprints": [
+            {
+              "title": "Foundations",
+              "tasks": [
+                {
+                  "key": "T1",
+                  "slug": "copy-design-systems",
+                  "title": "Copy the Hyperreal 3D and Terminal design systems into the site by a rerunnable script",
+                  "machine": "pc",
+                  "after": [],
+                  "waits": [],
+                  "what": "scripts/vendor-design-systems.ts reads the two zips from a path given on the command line and copies tokens.css, components/bundle.css and components/bundle.js of each into assets/ds/hyperreal/ and assets/ds/terminal/, React 18 UMD into assets/ds/vendor/, and writes assets/ds/SOURCE.md (zip, date, each file's hash). It also writes a rescoped copy of each system's tokens under a wrapper class (ds-terminal, ds-hyperreal) for pages that hold both (spec, Implementation Decisions). It checks the shipped Hyperreal files against the owner's 225 degree shadow and extrusion angle and 135 degree gradient angle and, on a difference, holds a decision instead of changing anything. The zips are never unzipped into the Design Systems repository.",
+                  "accept": [
+                    "Running the script twice gives the same files and the same SOURCE.md",
+                    "A zip missing an expected file is refused with its name",
+                    "The rescoped tokens set no custom property on :root",
+                    "No file under assets/ds/ names a CDN",
+                    "The angle check's result is recorded in the ticket's comments, with a decision held if it differs"
+                  ],
+                  "tryit": [
+                    "On the PC run: bun scripts/vendor-design-systems.ts --zips \"W:\\Code\\Github\\Design Systems\" and see assets/ds/hyperreal, assets/ds/terminal, assets/ds/vendor and assets/ds/SOURCE.md appear",
+                    "Run it again; git status shows no change",
+                    "Open assets/ds/SOURCE.md and see both zips named with each file's hash"
+                  ],
+                  "items": [
+                    { "title": "Copy script, rescoped tokens and SOURCE.md, with tests", "machine": "pc", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Angle check against the owner's 225 and 135 degree preferences", "machine": "pc", "cls": "claude-code", "model": "haiku" }
+                  ]
+                },
+                {
+                  "key": "T2",
+                  "slug": "built-site-link-check",
+                  "title": "Site check: check every link and asset in the built site before any publish",
+                  "machine": "mac",
+                  "after": [],
+                  "waits": [],
+                  "what": "Today pages:publish checks the source copy and runs the Jekyll build, but nothing reads the HTML Jekyll writes. Add a check over every page in .fleet/pages/site: every href and src inside the site resolves to a built file (anchors included), and no page loads from another site except links a visitor clicks. pages:publish refuses to push on any fault and prints one PROBLEM line each. bun run check gains a test of the checker on a small built-site fixture (rule 4.6).",
+                  "accept": [
+                    "A fixture site with a broken src, a broken href and a missing anchor gives three PROBLEM lines",
+                    "bun run pages:publish -- --dry-run on the Mac builds today's site and reports 0 problems, or lists real ones",
+                    "A publish with a broken link pushes nothing"
+                  ],
+                  "tryit": [
+                    "On the Mac run: bun run pages:publish -- --dry-run and read its last lines: the build, then the built-site link check with its problem count",
+                    "Break one link in a layout on a scratch branch, run the dry run again, and see it refused with a PROBLEM line naming the page and the link"
+                  ],
+                  "items": [
+                    { "title": "Built-site link and asset checker with fixture tests", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Dry run on the Mac with Docker, results recorded", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "E1.F2",
+          "title": "The home page",
+          "priority": "high",
+          "desc": "The new index.md on its own layout, in the look, story, words, demos and call to action the owner chose on the Decisions page.",
+          "sprints": [
+            {
+              "title": "Home page",
+              "tasks": [
+                {
+                  "key": "T3",
+                  "slug": "home-layout",
+                  "title": "Home page layout and theme in the chosen design systems, hue and light setting",
+                  "machine": "pc",
+                  "after": ["T1"],
+                  "waits": [],
+                  "what": "A new _layouts/home.html (with its includes) that draws the page as the owner chose: 'A: Hyperreal is the stage, Terminal is the screen' (D1), at hue '263, blue (both systems' default)' (D2), with Hyperreal opening in 'Hybrid (dusk)' (D3; Terminal parts always dark), with the Prism control panel on every page (owner, D12: 'Yes, on every page'). Static HTML with the systems' classes, readable without JavaScript; one Prism panel per page; the guest system's tokens computed from the same Prism state (spec). Sections are empty placeholders here; the home page Task fills them. The main menu carries Product, Features, Savings, Docs (/docs/), GitHub and the main call to action (spec, Page sections).",
+                  "accept": [
+                    "The layout matches the option A mockup (combine-a-stage.png) in structure",
+                    "The page opens at hue 263 with Hyperreal in Hybrid (dusk) and Terminal windows dark",
+                    "With JavaScript off the page still shows every section's text",
+                    "Changing the hue in Prism recolours both systems' parts together",
+                    "AA contrast holds in Hybrid (dusk) and in any light setting a visitor picks in Prism (Prism's AA check)",
+                    "The Prism control panel is on the page, one per page (D12)"
+                  ],
+                  "tryit": [
+                    "On the Mac run: bun run pages:publish -- --dry-run, then open .fleet/pages/site/index.html in Chrome",
+                    "Compare it with .scratch/site-redo/mockups/img/combine-a-stage.png and mode-hybrid.png",
+                    "Open the Prism panel, move the hue, and see every part recolour"
+                  ],
+                  "items": [
+                    { "title": "home.html layout, includes and theme wiring", "machine": "pc", "cls": "claude-code", "model": "opus" },
+                    { "title": "Chrome check at 1440 and 390 px wide, in Hybrid (dusk) and each light setting Prism offers", "machine": "pc", "cls": "claude-code", "model": "haiku" }
+                  ]
+                },
+                {
+                  "key": "T4",
+                  "slug": "demo-material",
+                  "title": "Demo material: the replayed terminal session and the recorded FleetView video, both from one real run",
+                  "machine": "mac",
+                  "after": ["T1"],
+                  "waits": [],
+                  "what": "Owner, D8: 'A replayed terminal session; An interactive sample fleet; A recorded video of FleetView' (the sample fleet is its own Task). Replayed run: record one real fleetctl session (a bug filed, its fix Task dispatched, a decision answered, the check passing, the merge) on a scratch Spacedock, save it as timed lines in assets/demo/run.json with a small player script that types it into a Terminal window, showing everything at once under reduced motion or without JavaScript. Video: a short screen recording of FleetView during the same real run, muted, with captions, saved small enough for the site (assets/demo/fleetview.mp4 plus a poster image and a captions file); it never autoplays under reduced motion, and without JavaScript the poster and captions text show. Nothing in either shows a machine name, a home path, a key or a cost; anything that does is re-recorded. Close every window and process the recording starts.",
+                  "accept": [
+                    "Every line of run.json comes from the recording; the run's source is named in assets/demo/SOURCE.md",
+                    "With prefers-reduced-motion the whole session shows at once and the video does not autoplay",
+                    "The video is muted, has captions and a poster, and shows no machine name, home path, key or cost",
+                    "The video and the replay come from the same real run"
+                  ],
+                  "tryit": [
+                    "Open assets/demo/player.html (the test page) in Chrome and watch the run type out, then play the video with captions on",
+                    "Turn on reduced motion in the operating system, reload, and see the whole run at once and the video still",
+                    "Watch the video through and look for private details"
+                  ],
+                  "items": [
+                    { "title": "Record a real session on a scratch Spacedock and write run.json", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Replay player with reduced-motion and no-script fallbacks", "machine": "mac", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Record, trim and caption the FleetView video of the same run", "machine": "mac", "cls": "claude-code", "model": "sonnet" }
+                  ]
+                },
+                {
+                  "key": "T14",
+                  "slug": "sample-fleet",
+                  "title": "Interactive sample fleet: a clickable plan and agent map with sample data in the browser",
+                  "machine": "pc",
+                  "after": ["T1"],
+                  "waits": [],
+                  "what": "Owner, D8: 'An interactive sample fleet'. A small in-browser demo, drawn as a Terminal screen in a Hyperreal slab (D1), where a visitor clicks through a sample plan (epic, feature, sprint, Task, work item) and an agent map of sample machines and agents, and opens a Task to see its reports, its decision and its merge. The sample data is a static JSON file in assets/demo/sample-fleet.json shaped like FleetCommand's own plan and ledger records (made from a real run's shape with every name, path and cost replaced by sample ones) and labelled 'Sample data' on screen. No network calls; keyboard reachable; without JavaScript a static picture of the sample plan with a caption shows instead.",
+                  "accept": [
+                    "The sample fleet loads from assets/demo/sample-fleet.json with no network call and is labelled 'Sample data'",
+                    "A visitor can open the plan, the agent map and one Task's reports, decision and merge, by mouse and by keyboard",
+                    "No real machine name, home path, key or cost is in the sample data (test in bun run check)",
+                    "Without JavaScript the static picture and caption show"
+                  ],
+                  "tryit": [
+                    "Open assets/demo/sample-fleet.html (the test page) in Chrome and click through the plan, the agent map and a Task",
+                    "Do the same with the keyboard only",
+                    "Turn JavaScript off, reload, and see the static picture"
+                  ],
+                  "items": [
+                    { "title": "Sample data shaped like plan and ledger records, with a privacy test", "machine": "pc", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Clickable plan, agent map and Task view in the Terminal screen", "machine": "pc", "cls": "claude-code", "model": "opus" },
+                    { "title": "Chrome check: mouse, keyboard, no-script, 390 px", "machine": "pc", "cls": "claude-code", "model": "haiku" }
+                  ]
+                },
+                {
+                  "key": "T11",
+                  "slug": "feature-catalogue",
+                  "title": "Feature catalogue in three views (by job, by the five areas, by team size), every entry checked against the manuals and the code",
+                  "machine": "pc",
+                  "after": [],
+                  "waits": [],
+                  "what": "Owner, D14: 'ALl the above, use tabs to seperate the views'. Write _data/features.yml: one entry per FleetCommand capability as it is today (feature, one plain line, the jobs it helps, which of the five areas it belongs to, the team sizes it suits, the manual section that shows it), starting from the draft table in the spec's 'Features by job function'. The one file feeds the three views the home page shows as tabs: by job (developers, DevOps, QA and bug triage, leads and project managers, finance and cost owners, executives), by the five areas (coding, devops, bug tracking, agents, orchestration) with role tags on each feature, and by team size (solo developer, small team, organisation). Each job group gets an opening line on the guidance that job used to give by hand and who handles it now (spec, Human-in-the-loop language); each area and team size gets one line too. A test in bun run check fails when an entry's manual link does not resolve or an entry has no job, no area or no team size. Anything not shipped is removed, never promised.",
+                  "accept": [
+                    "Every entry has its jobs, its area and its team sizes, so each of the three views lists it",
+                    "Every job group, area and team size has its opening line",
+                    "Every entry's manual link resolves, and an entry with no job, area or team size fails (test in bun run check)",
+                    "A fact-check note lists, per entry, the manual section or source file that proves it"
+                  ],
+                  "tryit": [
+                    "Open _data/features.yml and read one job group, one area and one team size as that reader would",
+                    "Run bun test test/site-features.test.ts and see it pass",
+                    "Pick three entries and open their manual links"
+                  ],
+                  "items": [
+                    { "title": "Catalogue from the manuals with job, area and team-size tags and group openings", "machine": "pc", "cls": "antigravity", "model": "neon" },
+                    { "title": "Link test and fact check against the code", "machine": "pc", "cls": "claude-code", "model": "sonnet" }
+                  ]
+                },
+                {
+                  "key": "T12",
+                  "slug": "savings-estimates",
+                  "title": "Savings and productivity estimates and the calculator's ratios, computed from recorded data, each labelled with its basis",
+                  "machine": "mac",
+                  "after": [],
+                  "waits": [],
+                  "what": "Owner, D15: 'Tokens, hours and percentages; no dollar totals' AND 'A calculator the visitor fills in, seeded from your ratios'. scripts/savings-estimates.ts reads only recorded data (fleetctl usage, spend shields, the ledger's dispatch, report, decision, nudge, merge and change-check skip records, plan timings, the failure log through fleetctl waste) and writes _data/savings.yml at publish: (1) the figures, in tokens, hours and percentages only, never a dollar total, each with the label Estimate and a basis line (source, period, sample size, method); (2) the ratios measured on the owner's fleet that the visitor calculator applies (for example tokens not spent per supervisor pass skipped, unattended agent hours per Task, share of Tasks merged without a redo), each with its basis line. A comparison figure is written only when both sides are recorded. Before using the cloudroom cost sheet the owner named, ask the First Mate where it is (not found on 19 Dec); until then it is not a source. pages:publish runs it before the build, into the build copy, never into a commit.",
+                  "accept": [
+                    "Every figure and every calculator ratio in savings.yml has the Estimate label and a basis line naming its source, period, sample size and method",
+                    "A test fails if a figure or ratio has no basis or comes from a constant in the script",
+                    "No money field and no dollar figure is written (D15: no dollar totals)",
+                    "Run twice on the same data, the file is the same"
+                  ],
+                  "tryit": [
+                    "On the Mac run: bun scripts/savings-estimates.ts --print and read each figure and each calculator ratio with its basis",
+                    "Check one figure by hand against its source (for example fleetctl usage --since <the period's start>)",
+                    "Run the publish dry run and see the figures on the built home page"
+                  ],
+                  "items": [
+                    { "title": "Estimates and calculator-ratio script with basis lines and tests", "machine": "mac", "cls": "claude-code", "model": "opus" },
+                    { "title": "Hand check of three figures against their sources", "machine": "mac", "cls": "claude-code", "model": "haiku" }
+                  ]
+                },
+                {
+                  "key": "T5",
+                  "slug": "home-copy",
+                  "title": "Home page words drafted from the chosen story, wording, sections and call to action, for the owner's approval",
+                  "machine": "pc",
+                  "after": ["T11", "T12"],
+                  "waits": [],
+                  "what": "Write the home page's text for the long page the owner chose ('Long: one scroll, about nine sections', D6; spec, Page sections), in 'Plain words first, Starfleet names as flavour' (D5). The story, owner D4: 'Do all the above and seperate so that each tells a version of the story that best suitsa that style of delivery': all four stories, each in its own place and told in the way that suits how it is delivered (spec, The story): one bug from report to merge, told by the replayed terminal session and the FleetView video; the five areas side by side, as the five cards; your machines, your models, your costs, told by the interactive sample fleet (costs in tokens and percentages only, D13 and D15); the Starfleet chain of command, told in How it works. with the one main call to action the owner chose, the one-line installer to copy (D9: 'Install: the one-line installer to copy'; GitHub, the Quick Start and a run as smaller links), in .scratch/site-redo/copy.md. Weave the human-in-the-loop language through the story, the job groups and How it works: what used to need a person, who handles it now, what still comes to a person (spec). Savings copy uses only the figures in _data/savings.yml, in tokens, hours and percentages with no dollar totals (D15), each with its Estimate label and basis, and introduces the visitor calculator; the numbers section names counts only, no money (D13). The feature section has a line for each of its three tabs: by job, by the five areas, by team size (D14). Every claim is a fact about FleetCommand as it is (a link to the manual section that shows it is kept beside each one). Then hold the copy for the owner's approval on the Decisions page (his taste: wording) with the draft linked. Plain, short, no hype; sentence case; no emoji or arrows (both design systems' voice rules).",
+                  "accept": [
+                    "copy.md covers every section of the long page and tells all four stories, each in its own section",
+                    "Each claim has the manual link that proves it",
+                    "The approval decision is on the Decisions page with copy.md linked"
+                  ],
+                  "tryit": [
+                    "Open .scratch/site-redo/copy.md and read it top to bottom as a visitor",
+                    "Open the Decisions page and find the copy approval with the draft linked"
+                  ],
+                  "items": [
+                    { "title": "Draft the copy with a manual link per claim", "machine": "pc", "cls": "antigravity", "model": "neon" },
+                    { "title": "Fact check every claim against the manuals and the code", "machine": "pc", "cls": "claude-code", "model": "sonnet" }
+                  ]
+                },
+                {
+                  "key": "T6",
+                  "slug": "fleet-numbers",
+                  "title": "Fleet numbers at publish: counts only, no money, from the owner's fleet for the home page",
+                  "machine": "pc",
+                  "after": [],
+                  "waits": [],
+                  "what": "Owner, D13: 'Yes, counts only, no money'. scripts/fleet-numbers.ts reads the plan and the ledger and writes _data/fleet_numbers.yml with counts only (Tasks done, merges, agents run, machines): no cost, no token spend, no machine name. pages:publish runs it before the build.",
+                  "accept": [
+                    "The file holds only counts; a test fails if a money field, a token-spend field or a machine name appears",
+                    "pages:publish writes it into the build copy, never into a commit"
+                  ],
+                  "tryit": [
+                    "Run bun scripts/fleet-numbers.ts --print and compare its counts with fleetctl plan list --status done",
+                    "Run the publish dry run on the Mac and see the numbers on the built home page"
+                  ],
+                  "items": [
+                    { "title": "Numbers script with tests, wired into pages:publish", "machine": "pc", "cls": "claude-code", "model": "sonnet" }
+                  ]
+                },
+                {
+                  "key": "T7",
+                  "slug": "home-page",
+                  "title": "Build the home page: sections, demos, numbers and call to action on the new layout",
+                  "machine": "pc",
+                  "after": ["T2", "T3", "T4", "T14", "T11", "T12", "T5", "T6"],
+                  "waits": [],
+                  "what": "Rewrite index.md on _layouts/home.html with the approved copy, the demo material (the replayed terminal session, the FleetView video and the interactive sample fleet, D8), the four stories each in its own section (D4), the feature catalogue (_data/features.yml) in three tabs, by job, by the five areas and by team size (owner, D14: 'ALl the above, use tabs to seperate the views'), the savings estimates (_data/savings.yml, tokens, hours and percentages with no dollar totals, each with its Estimate label and basis line), a savings calculator the visitor fills in (team size and agent hours) that applies the ratios measured on the owner's fleet from _data/savings.yml and shows each ratio's basis (owner, D15), the counts-only numbers (D13) and the installers already served from the site. The tabs and the calculator work by keyboard, and without JavaScript all three feature views show and the calculator's ratios show as a table. Keep the site's tag include. Every section links to its manual. Starts only once the owner has approved the copy.",
+                  "accept": [
+                    "Every section the owner chose is on the page with the approved words",
+                    "Every savings figure on the page shows the word Estimate and its basis line",
+                    "The feature section has three tabs (by job, by area, by team size), each listing its features; with JavaScript off all three views show",
+                    "The calculator takes team size and agent hours, shows results in tokens, hours and percentages with no dollars, and names the basis of every ratio it applies",
+                    "The built-site link check passes",
+                    "Keyboard only: every link and control reachable with visible focus",
+                    "At 390 px wide nothing overflows sideways"
+                  ],
+                  "tryit": [
+                    "On the Mac run: bun run pages:publish -- --dry-run and read 0 problems",
+                    "Open .fleet/pages/site/index.html in Chrome at full width and at a phone width (390 px)",
+                    "Tab through the page with the keyboard only",
+                    "Click the main call to action and the install line's copy button",
+                    "Switch the feature tabs, then fill in the savings calculator and read each result's basis",
+                    "Watch the replayed run, play the FleetView video, and click through the sample fleet on the page"
+                  ],
+                  "items": [
+                    { "title": "index.md and section includes on the new layout", "machine": "pc", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Feature tabs and the savings calculator seeded from savings.yml", "machine": "pc", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Chrome check: widths, keyboard, reduced motion, no-script", "machine": "pc", "cls": "claude-code", "model": "haiku" }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "key": "E1.F3",
+          "title": "The existing pages and acceptance",
+          "priority": "high",
+          "desc": "Owner, D11: Home, About and Creator in the home page's style (a hybrid of Hyper3d and Terminal); the docs and manuals stay in LCARS and keep their search and Mac/PC filter. Then the whole site accepted before the owner's publish decision.",
+          "sprints": [
+            {
+              "title": "Existing pages and acceptance",
+              "tasks": [
+                {
+                  "key": "T13",
+                  "slug": "docs-subfolder",
+                  "title": "Move the docs site into the /docs/ subfolder with a Docs link in the main menu and redirects from old addresses",
+                  "machine": "pc",
+                  "after": ["T2"],
+                  "waits": [],
+                  "what": "Owner, 19 Dec 02:28: 'move the docs site to a subfolder with a link from the main menu'. Everything documentation (the Docs Library, the manuals site, decisions, ADRs, glossary, guides) lives under /docs/ with its own navigation and a link back to the home page; the site root keeps only the marketing pages. The marketing main menu gets a Docs link to /docs/. Every address that changes gets a redirect page (jekyll-redirect-from is a GitHub Pages plugin; add it to _config.yml and to scripts/pages-site.ts's plugin check). The installers stay at the root. pages-site.ts, check-links.ts and their tests learn the new layout.",
+                  "accept": [
+                    "Every page that moved is reachable at its old address through a redirect",
+                    "The installers are still served at /install.sh, /install.ps1 and /install.cmd",
+                    "The main menu's Docs link opens /docs/, and the docs navigation links back to the home page",
+                    "The docs and manuals stay in LCARS (owner, D11), and the manuals' search and Mac/PC filter work at their new address",
+                    "The built-site link check passes"
+                  ],
+                  "tryit": [
+                    "On the Mac run: bun run pages:publish -- --dry-run and read 0 problems",
+                    "Open .fleet/pages/site/index.html, click Docs in the main menu, and land on the Docs Library",
+                    "Open an old address from the live site's menu (for example the glossary's) in the built site and see it redirect",
+                    "Open .fleet/pages/site/install.sh and see the installer",
+                    "In the built manuals under /docs/, search for 'commission' and switch the Mac and PC filter"
+                  ],
+                  "items": [
+                    { "title": "Move, redirects, menu link and check updates", "machine": "pc", "cls": "claude-code", "model": "sonnet" },
+                    { "title": "Old-address sweep against the live site's links", "machine": "pc", "cls": "claude-code", "model": "haiku" }
+                  ]
+                },
+                {
+                  "key": "T8",
+                  "slug": "docs-restyle",
+                  "title": "Not needed: the Docs Library and manuals stay in LCARS (owner, D11); close without building",
+                  "machine": "pc",
+                  "after": [],
+                  "waits": [],
+                  "what": "Not needed. Owner, D11: 'docs and manuals in stay in LCARS ... the manuals keep their search and Mac/PC filter.' The docs restyle this Task held is dropped; that the manuals keep their search and Mac/PC filter after the move is checked in the docs subfolder Task and in acceptance. The plan has no 'cancelled' status, so this entry stays blocked with this reason until the First Mate closes it. Nothing is built here.",
+                  "accept": [
+                    "The First Mate closes this entry; no code changes"
+                  ],
+                  "tryit": [
+                    "Read this ticket and the spec's 'The owner's choices' (D11) and see the docs stay in LCARS"
+                  ],
+                  "items": [
+                    { "title": "Not needed (D11): docs and manuals stay in LCARS", "machine": "pc", "cls": "claude-code", "model": "haiku" },
+                    { "title": "Not needed (D11): manuals template unchanged", "machine": "pc", "cls": "claude-code", "model": "haiku" }
+                  ]
+                },
+                {
+                  "key": "T9",
+                  "slug": "about-creator",
+                  "title": "About and Creator pages in the home page's style (the hybrid of Hyperreal 3D and Terminal)",
+                  "machine": "pc",
+                  "after": ["T3"],
+                  "waits": [],
+                  "what": "Owner, D11: 'Home About and Creator in the home page's style (a hybrid of Hyper3d and Terminal)'. About and Creator stay as their own pages at about.html and creator.html, moved onto the home page's layout and design systems (the main menu, the Prism control panel, the hue and light setting the home page uses), with their content kept. They link to the docs under /docs/, which stay in LCARS.",
+                  "accept": [
+                    "about.html and creator.html are drawn on the home page's layout, with the main menu and the Prism control panel",
+                    "Their content is all still there",
+                    "The built-site link check passes"
+                  ],
+                  "tryit": [
+                    "Open .fleet/pages/site/about.html and creator.html from the dry run in Chrome and compare them with the home page",
+                    "Open the Prism panel on each, move the hue, and see the page recolour"
+                  ],
+                  "items": [
+                    { "title": "About and Creator on the home page's layout", "machine": "pc", "cls": "claude-code", "model": "sonnet" }
+                  ]
+                },
+                {
+                  "key": "T10",
+                  "slug": "site-acceptance",
+                  "title": "Accept the whole site on the Mac and the PC, then hold the publish decision for the owner",
+                  "machine": "mac",
+                  "after": ["T7", "T13", "T9"],
+                  "waits": [],
+                  "what": "Run bun run check, then bun run pages:publish -- --dry-run on the Mac. View every changed page in Chrome on the Mac and the PC at 1440 and 390 px, in each light setting in use, with reduced motion on and off, keyboard only, and AA in Prism. Record what was viewed, the check output and screenshots in .scratch/site-redo/proof-acceptance.md. Then hold the docs update decision for the owner with the dry run's commit; nothing is pushed to gh-pages from this Task.",
+                  "accept": [
+                    "bun run check passes",
+                    "The dry run reports 0 problems in the built-site link check",
+                    "proof-acceptance.md shows every page at both widths on both machines",
+                    "Home, About and Creator are in the hybrid style; the docs and manuals are in LCARS with search and the Mac/PC filter working (D11)",
+                    "The publish decision is on the Decisions page"
+                  ],
+                  "tryit": [
+                    "Open .scratch/site-redo/proof-acceptance.md and look at every screenshot",
+                    "On the Mac run: bun run pages:publish -- --dry-run yourself and read 0 problems",
+                    "Answer the publish decision on the Decisions page when you are happy"
+                  ],
+                  "items": [
+                    { "title": "Check and dry run on the Mac", "machine": "mac", "cls": "claude-code", "model": "haiku" },
+                    { "title": "Chrome walk-through on the Mac and the PC with screenshots", "machine": "mac", "cls": "claude-code", "model": "sonnet" }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

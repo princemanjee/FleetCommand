@@ -1,0 +1,1504 @@
+// The Director (task P10.SS1.SH1.T165): the supervisor pass that keeps every machine busy. It
+// starts ready, unblocked, unassigned Tasks itself, highest priority first, within the caps and
+// spawn order of the charter's `[director]` table (src/director-charter.ts), and records each start
+// as a `supervisor.started` note with its reason, so it shows in the Ship's Log beside the
+// supervisor's other notes.
+//
+// How a Task is placed:
+//   - Machines are filled in the charter's order, in two rounds. Round one fills each machine to
+//     its `max_*` or, when it has none, to its `min_*` (the Mac's 5 cloud and 3 local before any
+//     work is deferred). Round two gives a machine with no max one more Task while it has at least
+//     `min_free_gb` free (its ceiling is what its resources allow), one per pass.
+//   - A machine marked degraded (charter `degraded`), or that herdr-core does not list as
+//     connected, gets nothing new.
+//   - Routes are tried in order: the charter's `classes` (cloud), then its `fallback` class on its
+//     local model. A class whose login failed a real check on a machine is skipped there and the
+//     next route is used. A Task that names its class gets that class only, on whichever machine
+//     has it signed in: it is never routed round a refusal.
+//   - A class's cap counts its agents on every machine together; a cloud class with no cap is
+//     never started. The fallback route is bounded by each machine's local slots.
+// Standard library only.
+import { spawn } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { freemem } from "node:os";
+import { CLASS_LABEL } from "./adapters.ts";
+import { modelOf } from "./agent-model.ts";
+import { loadTemplates, toAgentTemplate } from "./agent-templates.ts";
+import { type Charter, loadCharter, SHIP_CLASSES } from "./charter.ts";
+import type { DirectorDef, DirectorMachineDef } from "./director-charter.ts";
+import {
+  LABEL_ROLE,
+  LABEL_SPACEDOCK,
+  LABEL_TASK,
+  spacedockNameOf,
+} from "./dispatch.ts";
+import {
+  getFleetHome,
+  listSpacedocks,
+  spacedockMirrorDir,
+  thisSector,
+} from "./fleet-home.ts";
+import type { MachineView, Terminal } from "./herdr/types.ts";
+import {
+  type Raised,
+  reviewBlockedTasks,
+  type Unblocked,
+} from "./director-unblock.ts";
+import { appendEvent } from "./ledger.ts";
+import {
+  countFetchTimeouts,
+  measuredSlots,
+  readCapacity,
+  readCloudOnly,
+  shouldMoveToCloud,
+  writeCloudOnly,
+} from "./local-capacity.ts";
+import { ROUTE_LABEL } from "./local-route.ts";
+import { joinPath, type Platform } from "./paths.ts";
+import { type PlanItem, readPlan, setItem } from "./plan-store.ts";
+import { findProgram } from "./program-path.ts";
+import { enqueueWake, wakeQueuePaths } from "./wake-queue.ts";
+import { selfCommand } from "./self-command.ts";
+import {
+  SUPERVISOR_SKIPPED_KIND,
+  SUPERVISOR_STARTED_KIND,
+} from "./supervisor-log.ts";
+import { readyTasksFor } from "./supervisor.ts";
+
+const PLAT = { platform: process.platform as Platform };
+
+/** How often the watcher runs a Director pass. */
+export const DIRECTOR_EVERY_MS = 60_000;
+/** A Task whose start failed is left alone this long before it is tried again. */
+export const START_RETRY_MS = 10 * 60_000;
+export const DIRECTOR_ACTOR = "director";
+
+export type SlotKind = "cloud" | "local";
+
+// ---------------------------------------------------------------------------
+// The planner: pure, every input given
+
+/** One machine as the Director sees it now. */
+export interface MachineState {
+  def: DirectorMachineDef;
+  /** Why it gets nothing new (degraded or not connected); absent when it can take work. */
+  unavailable?: string;
+  /** Agents running there now, by slot. */
+  running: Record<SlotKind, number>;
+  /** Free memory there in GB, when known. */
+  freeGb?: number;
+  /** Local workers its servers were measured able to answer in time (task P10.SS1.SH1.T178); absent: not measured. */
+  localCap?: number;
+}
+
+/** A ready Task. */
+export interface ReadyTask {
+  spacedock: string;
+  /** The spacedock's folder on this machine. */
+  root: string;
+  id: string;
+  title: string;
+  priority: string;
+  /** The class the Task names, when it names one: it gets that class only. */
+  namesClass?: string;
+  /** The machine the Task names, when it names one: it runs there only. */
+  machine?: string;
+  /** The model its agent template runs, and that template's class: the model caps count it. */
+  model?: string;
+  modelClass?: string;
+  /** A worker's model timed out twice: the Task runs on a cloud route only (task P10.SS1.SH1.T178). */
+  avoidLocal?: boolean;
+}
+
+/**
+ * The charter's model-cap key (`<class>.<model>`) a model name falls under, or undefined when the
+ * class has no cap for it. A name matches when it is the cap's model or holds it as a word:
+ * `opus`, `claude-opus-4-1` and `Gemini Carbon` fall under `claude-code.opus` and `antigravity.carbon`.
+ */
+export function modelCapKey(
+  def: Pick<DirectorDef, "model_caps">,
+  cls: string,
+  model: string | null | undefined,
+): string | undefined {
+  if (model === null || model === undefined || model === "") return undefined;
+  const low = model.toLowerCase();
+  const words = low.split(/[^a-z0-9]+/);
+  for (const key of Object.keys(def.model_caps)) {
+    if (!key.startsWith(`${cls}.`)) continue;
+    const name = key.slice(cls.length + 1).toLowerCase();
+    if (low === name || words.includes(name)) return key;
+  }
+  return undefined;
+}
+
+/** What a real login check found for a class on a machine. Absent: not checked (no check exists). */
+export interface LoginResult {
+  signedIn: boolean;
+  detail: string;
+  at: string;
+  /** The class has a real check that has not run on this machine yet: it waits, it is not signed out. */
+  unchecked?: true;
+}
+
+export interface PlanInput {
+  def: DirectorDef;
+  /** In the charter's order. */
+  machines: MachineState[];
+  /** Agents running now per class, all machines together. */
+  classTotals: Record<string, number>;
+  /** Agents running now per model-cap key (`claude-code.opus`), all machines together. */
+  modelTotals?: Record<string, number>;
+  /** Highest priority first. */
+  tasks: ReadyTask[];
+  login: (machine: string, cls: string) => LoginResult | undefined;
+}
+
+export interface Start {
+  task: ReadyTask;
+  machine: string;
+  class: string;
+  /** The model, for the fallback route. */
+  model?: string;
+  slot: SlotKind;
+  /** One line: why this machine and this route. */
+  why: string;
+}
+
+export interface Skip {
+  task: ReadyTask;
+  why: string;
+}
+
+interface Route {
+  class: string;
+  slot: SlotKind;
+  model?: string;
+}
+
+const PRIORITY_RANK: Record<string, number> = {
+  urgent: 0,
+  high: 1,
+  normal: 2,
+  low: 3,
+};
+
+/** Sort ready Tasks of every spacedock together: priority first, then the order each plan gave. */
+export function byPriority(tasks: readonly ReadyTask[]): ReadyTask[] {
+  return tasks
+    .map((t, i) => ({ t, i }))
+    .sort(
+      (a, b) =>
+        (PRIORITY_RANK[a.t.priority] ?? 2) -
+          (PRIORITY_RANK[b.t.priority] ?? 2) || a.i - b.i,
+    )
+    .map((x) => x.t);
+}
+
+function routesFor(def: DirectorDef, task: ReadyTask): Route[] {
+  if (task.namesClass !== undefined) {
+    if (
+      def.fallback !== undefined &&
+      task.namesClass === def.fallback.class &&
+      task.avoidLocal !== true
+    )
+      return [
+        { class: def.fallback.class, slot: "local", model: def.fallback.model },
+      ];
+    return [{ class: task.namesClass, slot: "cloud" }];
+  }
+  const out: Route[] = def.classes.map((c) => ({ class: c, slot: "cloud" }));
+  if (def.fallback !== undefined && task.avoidLocal !== true)
+    out.push({
+      class: def.fallback.class,
+      slot: "local",
+      model: def.fallback.model,
+    });
+  return out;
+}
+
+/** Room for one more agent of a slot on a machine in a round, or why not. */
+function room(
+  m: MachineState,
+  slot: SlotKind,
+  round: 1 | 2,
+): { ok: true; why: string } | { ok: false; why: string } {
+  const d = m.def;
+  if (slot === "local" && d.local_allowed === false)
+    return {
+      ok: false,
+      why: `${d.name} has local_allowed = false, so it gets no local agent`,
+    };
+  const max = slot === "cloud" ? d.max_cloud : d.max_local;
+  const min = slot === "cloud" ? d.min_cloud : d.min_local;
+  const n = m.running[slot];
+  // Measured: no more local workers than the servers can answer inside the request timeout.
+  if (slot === "local" && m.localCap !== undefined && n >= m.localCap)
+    return {
+      ok: false,
+      why: `${d.name} local full (${n} of ${m.localCap} its servers were measured able to answer in time)`,
+    };
+  if (round === 1) {
+    const limit = max ?? min;
+    if (n < limit)
+      return {
+        ok: true,
+        why:
+          max === undefined
+            ? `${d.name} has ${n} of its first ${limit} ${slot}`
+            : `${d.name} has ${n} of its ${limit} ${slot}`,
+      };
+    return { ok: false, why: `${d.name} ${slot} full (${n} of ${limit})` };
+  }
+  if (max !== undefined)
+    return { ok: false, why: `${d.name} ${slot} full (${n} of ${max})` };
+  if (d.min_free_gb === undefined)
+    return {
+      ok: false,
+      why: `${d.name} is at its ${slot} minimum and the charter sets no min_free_gb`,
+    };
+  if (m.freeGb === undefined)
+    return { ok: false, why: `${d.name} free memory is not known` };
+  if (m.freeGb < d.min_free_gb)
+    return {
+      ok: false,
+      why: `${d.name} has ${m.freeGb.toFixed(1)} GB free, under ${d.min_free_gb}`,
+    };
+  return {
+    ok: true,
+    why: `${d.name} is past its minimum with ${m.freeGb.toFixed(1)} GB free`,
+  };
+}
+
+/**
+ * The machines in the order one Task is tried. The owner's main computer (charter `primary`) gets
+ * nothing new: in its place come the ROG, or the PC when the ROG is the main computer (rule pack
+ * section 7). A Task that names the primary machine itself still runs there.
+ */
+function deferPrimary(
+  def: DirectorDef,
+  machines: MachineState[],
+  task: ReadyTask,
+  note: (s: string) => void,
+): MachineState[] {
+  const primary = def.primary;
+  if (primary === undefined) return machines;
+  if (task.machine?.toLowerCase() === primary.toLowerCase()) return machines;
+  const deferTo = primary.toLowerCase() === "rog" ? "pc" : "rog";
+  const target = machines.find((m) => namesMachine(m.def, deferTo));
+  const out: MachineState[] = [];
+  for (const m of machines) {
+    if (m.def.name.toLowerCase() === primary.toLowerCase()) {
+      note(
+        `${m.def.name} is the owner's main computer; its share goes to ${deferTo}`,
+      );
+      if (target !== undefined && !out.includes(target)) out.push(target);
+      continue;
+    }
+    if (!out.includes(m)) out.push(m);
+  }
+  return out;
+}
+
+/**
+ * Decide which ready Tasks start where, now. Nothing is changed: the counts given are copied and
+ * each start is counted before the next Task is placed.
+ */
+export function planStarts(input: PlanInput): {
+  starts: Start[];
+  skips: Skip[];
+} {
+  const { def } = input;
+  const machines = input.machines.map((m) => ({
+    ...m,
+    running: { ...m.running },
+  }));
+  const totals: Record<string, number> = { ...input.classTotals };
+  const modelTotals: Record<string, number> = { ...input.modelTotals };
+  const extraGiven = new Set<string>();
+  const starts: Start[] = [];
+  const skips: Skip[] = [];
+
+  for (const task of input.tasks) {
+    const routes = routesFor(def, task);
+    const notes: string[] = [];
+    const note = (s: string) => {
+      if (!notes.includes(s)) notes.push(s);
+    };
+    if (
+      task.namesClass !== undefined &&
+      routes[0]?.slot === "cloud" &&
+      def.caps[task.namesClass] === undefined
+    ) {
+      skips.push({
+        task,
+        why: `names ${task.namesClass}, which has no cap in the charter's [director.caps]`,
+      });
+      continue;
+    }
+    // A Task whose agent template runs a capped model waits for that model: it is never moved to
+    // another class, which would change the agent the Task was given.
+    if (
+      task.modelClass !== undefined &&
+      (task.namesClass === undefined || task.namesClass === task.modelClass)
+    ) {
+      const mk = modelCapKey(def, task.modelClass, task.model);
+      const mcap = mk === undefined ? undefined : def.model_caps[mk];
+      const running = mk === undefined ? 0 : (modelTotals[mk] ?? 0);
+      if (mk !== undefined && mcap !== undefined && running >= mcap) {
+        skips.push({
+          task,
+          why: `${mk} is at its model cap (${running} of ${mcap}), so its ${task.model} agent waits`,
+        });
+        continue;
+      }
+    }
+    let placed: Start | undefined;
+    const order = deferPrimary(def, machines, task, note);
+    for (const round of [1, 2] as const) {
+      for (const m of order) {
+        if (placed !== undefined) break;
+        if (task.machine !== undefined && !namesMachine(m.def, task.machine))
+          continue;
+        if (m.unavailable !== undefined) {
+          note(`${m.def.name} ${m.unavailable}`);
+          continue;
+        }
+        if (round === 2 && extraGiven.has(m.def.name)) continue;
+        for (const r of routes) {
+          const login = input.login(m.def.name, r.class);
+          if (login !== undefined && !login.signedIn) {
+            note(
+              login.unchecked === true
+                ? `${r.class} on ${m.def.name} waits for its first login check`
+                : `${r.class} signed out on ${m.def.name} (${login.detail})`,
+            );
+            continue;
+          }
+          if (r.slot === "cloud") {
+            const cap = def.caps[r.class];
+            if (cap === undefined) {
+              note(`${r.class} has no cap`);
+              continue;
+            }
+            const have = totals[r.class] ?? 0;
+            if (have >= cap) {
+              note(`${r.class} at its cap (${have} of ${cap})`);
+              continue;
+            }
+          }
+          const space = room(m, r.slot, round);
+          if (!space.ok) {
+            note(space.why);
+            continue;
+          }
+          const passed =
+            notes.length === 0 ? "" : `; passed over: ${notes.join("; ")}`;
+          const capText =
+            r.slot === "cloud"
+              ? `, ${r.class} ${(totals[r.class] ?? 0) + 1} of ${def.caps[r.class]}`
+              : "";
+          placed = {
+            task,
+            machine: m.def.name,
+            class: r.class,
+            ...(r.model === undefined ? {} : { model: r.model }),
+            slot: r.slot,
+            why: `${task.priority} and ready; ${space.why}${capText}; ${r.slot === "local" ? `local route ${r.class} on ${r.model}` : `cloud route ${r.class}`}${passed}`,
+          };
+          m.running[r.slot] += 1;
+          if (r.slot === "cloud") {
+            totals[r.class] = (totals[r.class] ?? 0) + 1;
+            const mk =
+              task.modelClass === r.class
+                ? modelCapKey(def, r.class, task.model)
+                : undefined;
+            if (mk !== undefined) modelTotals[mk] = (modelTotals[mk] ?? 0) + 1;
+          }
+          if (round === 2) extraGiven.add(m.def.name);
+          break;
+        }
+      }
+      if (placed !== undefined) break;
+    }
+    if (placed !== undefined) starts.push(placed);
+    else
+      skips.push({
+        task,
+        why:
+          notes.length === 0
+            ? "no machine has room"
+            : `no room: ${notes.join("; ")}`,
+      });
+  }
+  return { starts, skips };
+}
+
+// ---------------------------------------------------------------------------
+// What runs now, read from herdr-core's terminal list
+
+/** This core's own machine name for a terminal address: `rog/t7` is on `rog`, `t7` is here. */
+export function machineOfAddress(address: string, self: string): string {
+  const slash = address.indexOf("/");
+  return slash === -1 ? self : address.slice(0, slash);
+}
+
+/** The core name a charter machine is known by. */
+const coreName = (d: DirectorMachineDef): string => d.core ?? d.name;
+
+/** The charter machine a core machine name belongs to (case does not matter). */
+export function charterMachineOf(
+  def: DirectorDef,
+  core: string,
+): DirectorMachineDef | undefined {
+  const low = core.toLowerCase();
+  return def.machines.find(
+    (m) => coreName(m).toLowerCase() === low || m.name.toLowerCase() === low,
+  );
+}
+
+/** An agent's slot: local when it runs on a local route or as the fallback class, else cloud. */
+export function slotOf(t: Terminal, def: DirectorDef): SlotKind {
+  const route = t.labels?.[ROUTE_LABEL];
+  const cls = t.labels?.[CLASS_LABEL];
+  if (route === "local") return "local";
+  if (def.fallback !== undefined && cls === def.fallback.class) return "local";
+  return "cloud";
+}
+
+/** Agents running now: per charter machine and slot, and per class across every machine. */
+export function countRunning(
+  terminals: readonly Terminal[],
+  def: DirectorDef,
+  self: string,
+): {
+  perMachine: Map<string, Record<SlotKind, number>>;
+  classTotals: Record<string, number>;
+  /** Per model-cap key of the charter (`claude-code.opus`), all machines together. */
+  modelTotals: Record<string, number>;
+} {
+  const perMachine = new Map<string, Record<SlotKind, number>>();
+  for (const m of def.machines) perMachine.set(m.name, { cloud: 0, local: 0 });
+  const classTotals: Record<string, number> = {};
+  const modelTotals: Record<string, number> = {};
+  for (const t of terminals) {
+    if (t.state === "finished") continue;
+    const cls = t.labels?.[CLASS_LABEL];
+    if (cls === undefined || cls === "") continue;
+    classTotals[cls] = (classTotals[cls] ?? 0) + 1;
+    const mk = modelCapKey(def, cls, modelOf(t));
+    if (mk !== undefined) modelTotals[mk] = (modelTotals[mk] ?? 0) + 1;
+    // Machine slots hold the agents that do Tasks; the First Mate and sign-in terminals do not.
+    const role = t.labels?.[LABEL_ROLE];
+    if (role !== "commander" && role !== "fighter" && role !== "captain")
+      continue;
+    const m = charterMachineOf(def, machineOfAddress(t.address, self));
+    if (m === undefined) continue;
+    const slot = slotOf(t, def);
+    const row = perMachine.get(m.name) as Record<SlotKind, number>;
+    row[slot] += 1;
+  }
+  return { perMachine, classTotals, modelTotals };
+}
+
+/** Whether a name (a Sector or core name, any case) is this charter machine's. */
+export function namesMachine(d: DirectorMachineDef, name: string): boolean {
+  const low = name.toLowerCase();
+  return coreName(d).toLowerCase() === low || d.name.toLowerCase() === low;
+}
+
+/** Whether a charter machine is the one this code runs on (its Sector name). */
+export function isSelfMachine(d: DirectorMachineDef, self: string): boolean {
+  return namesMachine(d, self);
+}
+
+/** Each charter machine's state: degraded by hand, not connected, or free to take work. */
+export function machineStates(
+  def: DirectorDef,
+  coreMachines: readonly MachineView[],
+  perMachine: Map<string, Record<SlotKind, number>>,
+  self: string,
+  /** Free memory in GB by charter machine name, where it was read. */
+  freeGb: ReadonlyMap<string, number>,
+): MachineState[] {
+  return def.machines.map((d) => {
+    const running = perMachine.get(d.name) ?? { cloud: 0, local: 0 };
+    const isSelf = isSelfMachine(d, self);
+    const free = freeGb.get(d.name);
+    const base: MachineState = {
+      def: d,
+      running,
+      ...(free === undefined ? {} : { freeGb: free }),
+    };
+    if (d.degraded !== undefined)
+      return { ...base, unavailable: `is marked degraded: ${d.degraded}` };
+    if (isSelf) return base;
+    const core = coreMachines.find(
+      (c) => c.name.toLowerCase() === coreName(d).toLowerCase(),
+    );
+    if (core === undefined)
+      return { ...base, unavailable: "is not in herdr-core's machine list" };
+    if (core.state !== "connected")
+      return {
+        ...base,
+        unavailable: `is ${core.state}${core.why ? ` (${core.why})` : ""}`,
+      };
+    return base;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Ready Tasks
+
+/** The class a Task names: `detail.class` or `detail.harness`, when it is a Ship Class. */
+export function namedClassOf(item: PlanItem): string | undefined {
+  for (const k of ["class", "harness"]) {
+    const v = item.detail?.[k];
+    if (
+      typeof v === "string" &&
+      (SHIP_CLASSES as readonly string[]).includes(v)
+    )
+      return v;
+  }
+  return undefined;
+}
+
+/** The class and model of an agent template of a project (its own, else the built-in ones). */
+function templateModelOf(
+  root: string,
+  slug: string,
+): { class: string; model: string } | undefined {
+  try {
+    const t = loadTemplates({ repoRoot: root }).find((x) => x.slug === slug);
+    if (t === undefined) return undefined;
+    const a = toAgentTemplate(t);
+    return { class: a.class, model: a.model };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The Director's ready Tasks of one plan: `todo`, dependencies done, nobody assigned, not held, not
+ * a REA task, and no live agent on it already.
+ */
+export function readyForDirector(
+  plan: Parameters<typeof readyTasksFor>[0],
+  spacedock: string,
+  root: string,
+  live: (task: string) => boolean,
+  /** The model of an agent template by slug, and its class; default: read from the project's templates. */
+  templateOf: (slug: string) => { class: string; model: string } | undefined = (
+    slug,
+  ) => templateModelOf(root, slug),
+): ReadyTask[] {
+  return readyTasksFor(plan)
+    .filter(
+      (i) =>
+        (i.assignee === undefined || i.assignee === "") &&
+        i.hold === undefined &&
+        i.kind !== "rea" &&
+        !live(i.id),
+    )
+    .map((i) => {
+      const cls = namedClassOf(i);
+      const tpl = i.agent === undefined ? undefined : templateOf(i.agent);
+      return {
+        ...(tpl === undefined
+          ? {}
+          : { model: tpl.model, modelClass: tpl.class }),
+        spacedock,
+        root,
+        id: i.id,
+        title: i.title,
+        priority: i.priority ?? "normal",
+        ...(cls === undefined ? {} : { namesClass: cls }),
+        ...(i.machine === undefined ? {} : { machine: i.machine }),
+      };
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Logins: real checks, kept in the fleet home
+
+export interface LoginBook {
+  /** machine -> class -> the last real check. */
+  machines: Record<string, Record<string, LoginResult>>;
+}
+
+export function loginBookPath(fleetHome: string): string {
+  return joinPath(PLAT, fleetHome, "director", "logins.json");
+}
+
+export function readLoginBook(fleetHome: string): LoginBook {
+  try {
+    const raw = JSON.parse(readFileSync(loginBookPath(fleetHome), "utf8"));
+    if (
+      raw &&
+      typeof raw === "object" &&
+      raw.machines &&
+      typeof raw.machines === "object"
+    )
+      return { machines: raw.machines };
+  } catch {
+    // none yet
+  }
+  return { machines: {} };
+}
+
+export function writeLoginBook(fleetHome: string, book: LoginBook): void {
+  const file = loginBookPath(fleetHome);
+  mkdirSync(joinPath(PLAT, fleetHome, "director"), { recursive: true });
+  writeFileSync(file, `${JSON.stringify(book, null, 2)}\n`);
+}
+
+/** The classes whose login has a real check here. */
+export const CHECKED_CLASSES = ["claude-code", "antigravity"] as const;
+
+/** Runs a program; resolves with its exit code and output (null code when it timed out). */
+export type RunProgram = (
+  argv: string[],
+  timeoutMs: number,
+  opts?: { env?: Record<string, string> },
+) => Promise<{ code: number | null; out: string }>;
+
+export const runProgram: RunProgram = (argv, timeoutMs, opts) =>
+  new Promise((resolve) => {
+    let out = "";
+    let done = false;
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(argv[0] as string, argv.slice(1), {
+        stdio: ["ignore", "pipe", "pipe"],
+        windowsHide: true,
+        ...(opts?.env === undefined
+          ? {}
+          : { env: { ...process.env, ...opts.env } }),
+      });
+    } catch (e) {
+      resolve({ code: 127, out: e instanceof Error ? e.message : String(e) });
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (done) return;
+      done = true;
+      child.kill();
+      resolve({ code: null, out });
+    }, timeoutMs);
+    child.stdout?.on("data", (b) => {
+      out += String(b);
+    });
+    child.stderr?.on("data", (b) => {
+      out += String(b);
+    });
+    child.on("error", (e) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve({ code: 127, out: `${out}${e.message}` });
+    });
+    child.on("close", (code) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve({ code, out });
+    });
+  });
+
+const lastLine = (s: string): string =>
+  s
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l !== "")
+    .at(-1) ?? "";
+
+/** Finds a program: its full path (null when nowhere) and the PATH to run it with. */
+export type FindLoginProgram = (program: string) => {
+  path: string | null;
+  pathEnv: string;
+};
+
+/**
+ * Finds a program as dispatch does (src/adapters.ts): this PATH first, then the login shell's
+ * PATH and the install folders (bug B21: a Mac core started by launchd has only the system PATH).
+ */
+export const findLoginProgram: FindLoginProgram = (program) => {
+  const found = findProgram(program);
+  return { path: Bun.which(program) ?? found.path, pathEnv: found.pathEnv };
+};
+
+/**
+ * The real login checks on this machine: `claude auth status --json` must say `loggedIn: true`;
+ * `fleetctl signin antigravity --check --json` must say `signedIn: true` (agy answers a prompt).
+ * claude is found the way dispatch finds it, so the check fails only when a real start would
+ * (task P10.SS1.SH1.T173).
+ */
+export async function checkLoginsHere(
+  run: RunProgram = runProgram,
+  now: () => Date = () => new Date(),
+  find: FindLoginProgram = findLoginProgram,
+): Promise<Record<string, LoginResult>> {
+  const out: Record<string, LoginResult> = {};
+  const where = find("claude");
+  let claudeIn = false;
+  let claudeWhy = "";
+  if (where.path === null) {
+    claudeWhy = `the claude program was not found (searched ${where.pathEnv})`;
+  } else {
+    const claude = await run([where.path, "auth", "status", "--json"], 30_000, {
+      env: { PATH: where.pathEnv },
+    });
+    try {
+      const j = JSON.parse(claude.out);
+      claudeIn = j?.loggedIn === true;
+      claudeWhy = claudeIn
+        ? `claude auth status: loggedIn (${j.authMethod ?? "?"})`
+        : "claude auth status: loggedIn false";
+    } catch {
+      claudeWhy =
+        claude.code === 127
+          ? `the claude program at ${where.path} could not start`
+          : `claude auth status ended with ${claude.code ?? "a time-out"}: ${lastLine(claude.out)}`;
+    }
+  }
+  out["claude-code"] = {
+    signedIn: claudeIn,
+    detail: claudeWhy,
+    at: now().toISOString(),
+  };
+
+  const agy = await run(
+    [...selfCommand(), "signin", "antigravity", "--check", "--json"],
+    150_000,
+  );
+  let agyIn = false;
+  let agyWhy = "";
+  try {
+    const j = JSON.parse(lastLine(agy.out));
+    agyIn = j?.signedIn === true;
+    agyWhy = String(j?.detail ?? (agyIn ? "signed in" : "not signed in"));
+  } catch {
+    agyWhy = `fleetctl signin antigravity --check ended with ${agy.code ?? "a time-out"}: ${lastLine(agy.out)}`;
+  }
+  out.antigravity = {
+    signedIn: agyIn,
+    detail: agyWhy,
+    at: now().toISOString(),
+  };
+  return out;
+}
+
+/** Why a machine's login check gave no result; `olderBuild` when its fleetctl lacks the command. */
+export interface LoginCheckError {
+  error: string;
+  olderBuild?: true;
+}
+
+export const OLDER_BUILD_REASON =
+  "runs an older fleetctl without 'director login-check'; update fleetctl there";
+
+/** The real checks of another machine, run there by its own fleetctl. */
+export async function checkLoginsOn(
+  core: string,
+  run: RunProgram = runProgram,
+): Promise<Record<string, LoginResult> | LoginCheckError> {
+  const r = await run(
+    [...selfCommand(), "--fleet", core, "director", "login-check", "--json"],
+    240_000,
+  );
+  try {
+    const j = JSON.parse(lastLine(r.out));
+    if (j && typeof j === "object" && j.logins && typeof j.logins === "object")
+      return j.logins as Record<string, LoginResult>;
+  } catch {
+    // fall through
+  }
+  // A fleetctl that does not know the command answers with its usage and exit code 1
+  // (one without `director` at all, or one whose `director` has no `login-check`).
+  if (r.code === 1 && /usage:|unknown command/i.test(r.out))
+    return { error: OLDER_BUILD_REASON, olderBuild: true };
+  return {
+    error: `fleetctl --fleet ${core} director login-check ended with ${r.code ?? "a time-out"}: ${lastLine(r.out)}`,
+  };
+}
+
+/**
+ * The folder another machine registered for a project, read there: `fleetctl --fleet <core>
+ * spacedock ls --json`. Never guessed from this machine's path: the ROG keeps FleetCommand at
+ * C:\Code\GitHub\FleetCommand, not ~/FleetCommand (task P10.SS1.SH1.T169).
+ */
+export async function spacedockRootOn(
+  core: string,
+  spacedock: string,
+  run: RunProgram = runProgram,
+): Promise<{ root: string } | { error: string }> {
+  const r = await run(
+    [...selfCommand(), "--fleet", core, "spacedock", "ls", "--json"],
+    60_000,
+  );
+  let list: unknown;
+  const from = r.out.indexOf("[");
+  const to = r.out.lastIndexOf("]");
+  try {
+    list = from >= 0 && to > from ? JSON.parse(r.out.slice(from, to + 1)) : [];
+  } catch {
+    list = undefined;
+  }
+  if (r.code !== 0 || !Array.isArray(list))
+    return {
+      error: `could not read ${core}'s projects: fleetctl --fleet ${core} spacedock ls ended with ${r.code ?? "a time-out"}${lastLine(r.out) === "" ? "" : `: ${lastLine(r.out)}`}`,
+    };
+  const want = spacedock.toLowerCase();
+  const hit = (list as { name?: unknown; path?: unknown; exists?: unknown }[])
+    .filter((e) => e && typeof e === "object")
+    .find((e) => String(e.name ?? "").toLowerCase() === want);
+  if (hit === undefined || typeof hit.path !== "string" || hit.path === "")
+    return {
+      error: `${core} has no project named ${spacedock} registered (fleetctl --fleet ${core} spacedock ls)`,
+    };
+  if (hit.exists === false)
+    return {
+      error: `${core} has ${spacedock} registered at ${hit.path}, but that folder is missing there`,
+    };
+  return { root: hit.path };
+}
+
+/** Free memory on this machine in GB. On macOS free + inactive + speculative pages (vm_stat). */
+export async function freeGbHere(
+  run: RunProgram = runProgram,
+): Promise<number> {
+  if (process.platform === "darwin") {
+    const r = await run(["vm_stat"], 10_000);
+    const size = Number(/page size of (\d+) bytes/.exec(r.out)?.[1] ?? 16384);
+    const pages = (name: string) =>
+      Number(new RegExp(`Pages ${name}:\\s+(\\d+)`).exec(r.out)?.[1] ?? 0);
+    const free = pages("free") + pages("inactive") + pages("speculative");
+    if (free > 0) return (free * size) / 1024 ** 3;
+  }
+  return freemem() / 1024 ** 3;
+}
+
+/** Free memory on another machine, read there: `fleetctl --fleet <core> director memory --json`. */
+export async function freeGbOn(
+  core: string,
+  run: RunProgram = runProgram,
+): Promise<number | undefined> {
+  const r = await run(
+    [...selfCommand(), "--fleet", core, "director", "memory", "--json"],
+    60_000,
+  );
+  try {
+    const gb = JSON.parse(lastLine(r.out))?.freeGb;
+    return typeof gb === "number" && Number.isFinite(gb) ? gb : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// One pass
+
+export interface DirectorRuntime {
+  /** Task key -> when its start last failed. */
+  failedAt: Map<string, number>;
+  /** Task key -> the last skip reason noted, so a skip is noted once until it changes. */
+  skipNoted: Map<string, string>;
+  /** Machine -> when its logins were last checked (ms). */
+  loginCheckedAt: Map<string, number>;
+  /** Login checks under way, by machine. */
+  loginRunning: Set<string>;
+  /** Machine -> a plain reason its login check cannot run there (an older fleetctl). */
+  loginTrouble: Map<string, string>;
+}
+
+export function createDirectorRuntime(): DirectorRuntime {
+  return {
+    failedAt: new Map(),
+    skipNoted: new Map(),
+    loginCheckedAt: new Map(),
+    loginRunning: new Set(),
+    loginTrouble: new Map(),
+  };
+}
+
+export interface StartRequest {
+  start: Start;
+  /** herdr-core's name for the machine; undefined when it is this one. */
+  core?: string;
+  /** The project's folder on that machine, as it registered it; set for a start on another machine. */
+  root?: string;
+}
+
+export interface DirectorDeps {
+  fleetHome?: string;
+  now?: number;
+  /** This machine's Sector name; default `thisSector()`. */
+  self?: string;
+  /** herdr-core's terminals and machines. */
+  list: () => Promise<{ terminals: Terminal[]; machines: MachineView[] }>;
+  /** Starts one Task; resolves with an error line when it failed. */
+  startTask?: (
+    req: StartRequest,
+  ) => Promise<{ ok: true } | { ok: false; error: string }>;
+  /** Real login checks: this machine's, another machine's. */
+  checkHere?: () => Promise<Record<string, LoginResult>>;
+  checkOn?: (
+    core: string,
+  ) => Promise<Record<string, LoginResult> | LoginCheckError>;
+  /** The folder another machine registered for a project; default `spacedockRootOn`. */
+  rootOn?: (
+    core: string,
+    spacedock: string,
+  ) => Promise<{ root: string } | { error: string }>;
+  /** Free memory here, GB. */
+  freeGb?: () => Promise<number | undefined>;
+  /** Free memory on another machine, GB, read there by its own fleetctl; undefined when it did not answer. */
+  freeGbOn?: (core: string) => Promise<number | undefined>;
+  /** Wait for login checks before planning (tests and `fleetctl director pass`); the watcher does not. */
+  awaitLogins?: boolean;
+  /** A worker's screen text (task P10.SS1.SH1.T178); unset, no worker is checked for time-outs. */
+  readScreen?: (address: string) => Promise<string>;
+  /** Close a worker and its terminal; unset, a timed-out worker is only noted, not moved. */
+  closeWorker?: (address: string) => Promise<void>;
+  /** Put a Task back to `todo` with nobody on it, so it can start again on a cloud route. */
+  releaseTask?: (root: string, id: string) => Promise<void>;
+  /** Tells the First Mate about a Task blocked with no recorded reason; default: a wake in the fleet home's queue. */
+  raise?: (spacedock: string, task: string, line: string) => void;
+  log?: (line: string) => void;
+}
+
+export interface PassResult {
+  /** The charter `[director]` used, and which spacedock it came from. */
+  from?: string;
+  started: Start[];
+  failed: { start: Start; error: string }[];
+  skips: Skip[];
+  machines: MachineState[];
+  /** Each model cap of the charter and how many agents of that model run now. */
+  modelCaps?: { key: string; cap: number; running: number }[];
+  /** The owner's main computer, when the charter names one. */
+  primary?: string;
+  /** Why nothing was planned at all. */
+  idle?: string;
+  /** Blocked Tasks set to todo because what they waited on is gone (task P10.SS1.SH1.T172). */
+  unblocked: Unblocked[];
+  /** Tasks blocked with no recorded reason, raised to the First Mate this pass. */
+  raised: Raised[];
+}
+
+/** The `[director]` of the first registered spacedock whose charter has one, with the spacedocks that opt in. */
+export function directorSettings(fleetHome: string): {
+  def?: DirectorDef;
+  from?: string;
+  docks: { name: string; root: string; charter: Charter }[];
+  /** Every active project, whose blocked Tasks each pass reviews (task P10.SS1.SH1.T172). */
+  review: { name: string; root: string }[];
+} {
+  let def: DirectorDef | undefined;
+  let from: string | undefined;
+  const docks: { name: string; root: string; charter: Charter }[] = [];
+  const review: { name: string; root: string }[] = [];
+  for (const s of listSpacedocks({ fleetHome })) {
+    if (!s.exists || s.status === "paused") continue;
+    let charter: Charter;
+    try {
+      charter = loadCharter(s.path).charter;
+    } catch {
+      continue;
+    }
+    const name = spacedockNameOf(charter, s.path, PLAT.platform);
+    review.push({ name, root: s.path });
+    if (charter.director === undefined) continue;
+    if (def === undefined) {
+      def = charter.director;
+      from = name;
+    }
+    if (charter.director.start) docks.push({ name, root: s.path, charter });
+  }
+  return {
+    ...(def === undefined ? {} : { def }),
+    ...(from === undefined ? {} : { from }),
+    docks,
+    review,
+  };
+}
+
+const taskKey = (t: ReadyTask) => `${t.spacedock}#${t.id}`;
+
+async function note(
+  root: string,
+  kind: string,
+  data: Record<string, unknown>,
+  fleetHome: string,
+): Promise<void> {
+  try {
+    await appendEvent(
+      root,
+      { kind, actor: DIRECTOR_ACTOR, data },
+      { mirrorDir: spacedockMirrorDir(root, { fleetHome }) },
+    );
+  } catch {
+    // a spacedock whose silo disappeared is skipped
+  }
+}
+
+/**
+ * Default start: `fleetctl [--fleet <machine>] dispatch <task> --root <dir> --class <c> [--model <m>]`.
+ * On another machine `<dir>` is the folder that machine registered (`req.root`), never one guessed here.
+ */
+export function dispatchArgv(req: StartRequest, _fleetHome: string): string[] {
+  const { start } = req;
+  if (req.core !== undefined && (req.root === undefined || req.root === ""))
+    throw new Error(
+      `a start on ${req.core} needs the folder ${req.core} registered for ${start.task.spacedock}`,
+    );
+  const root = req.core === undefined ? start.task.root : (req.root as string);
+  return [
+    ...selfCommand(),
+    ...(req.core === undefined ? [] : ["--fleet", req.core]),
+    "dispatch",
+    start.task.id,
+    "--root",
+    root,
+    "--class",
+    start.class,
+    ...(start.model === undefined ? [] : ["--model", start.model]),
+    "--no-window",
+    "--json",
+  ];
+}
+
+async function refreshLogins(
+  def: DirectorDef,
+  rt: DirectorRuntime,
+  fleetHome: string,
+  self: string,
+  now: number,
+  machines: readonly MachineState[],
+  deps: DirectorDeps,
+): Promise<void> {
+  const every = def.login_check_minutes * 60_000;
+  const jobs: Promise<void>[] = [];
+  for (const m of machines) {
+    if (m.unavailable !== undefined) continue;
+    const name = m.def.name;
+    if (rt.loginRunning.has(name)) continue;
+    const last = rt.loginCheckedAt.get(name);
+    if (last !== undefined && now - last < every) continue;
+    const isSelf = isSelfMachine(m.def, self);
+    rt.loginRunning.add(name);
+    rt.loginCheckedAt.set(name, now);
+    const job = (async () => {
+      try {
+        const r = isSelf
+          ? await (deps.checkHere ?? (() => checkLoginsHere()))()
+          : await (deps.checkOn ?? ((c: string) => checkLoginsOn(c)))(
+              coreName(m.def),
+            );
+        if ("error" in r) {
+          if ((r as LoginCheckError).olderBuild === true)
+            rt.loginTrouble.set(name, r.error as string);
+          else rt.loginTrouble.delete(name);
+          deps.log?.(`director: login check of ${name} failed: ${r.error}`);
+          return;
+        }
+        rt.loginTrouble.delete(name);
+        const book = readLoginBook(fleetHome);
+        book.machines[name] = { ...book.machines[name], ...r };
+        writeLoginBook(fleetHome, book);
+      } finally {
+        rt.loginRunning.delete(name);
+      }
+    })();
+    jobs.push(job);
+  }
+  if (deps.awaitLogins === true) await Promise.all(jobs);
+  else for (const j of jobs) j.catch(() => {});
+}
+
+/**
+ * A local worker whose model timed out twice is moved to a cloud route (task P10.SS1.SH1.T178):
+ * its terminal is closed, its Task goes back to `todo`, the Task is remembered as cloud-only and a
+ * note says why. Needs `readScreen` and `closeWorker`; without them nothing is checked.
+ */
+async function moveTimedOutWorkers(
+  terminals: readonly Terminal[],
+  docks: readonly { name: string; root: string }[],
+  cloudOnly: Set<string>,
+  fleetHome: string,
+  deps: DirectorDeps,
+): Promise<void> {
+  if (deps.readScreen === undefined || deps.closeWorker === undefined) return;
+  let changed = false;
+  for (const t of terminals) {
+    if (t.state === "finished" || t.labels?.[ROUTE_LABEL] !== "local") continue;
+    const id = t.labels?.[LABEL_TASK];
+    const dock = docks.find((d) => d.name === t.labels?.[LABEL_SPACEDOCK]);
+    if (id === undefined || dock === undefined) continue;
+    let count = 0;
+    try {
+      count = countFetchTimeouts(await deps.readScreen(t.address));
+    } catch {
+      continue;
+    }
+    if (!shouldMoveToCloud(count)) continue;
+    const key = `${dock.name}#${id}`;
+    try {
+      await deps.closeWorker(t.address);
+      await (deps.releaseTask ?? releaseTaskDefault)(dock.root, id);
+    } catch (e) {
+      deps.log?.(
+        `director: moving ${id} off the local route failed: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      continue;
+    }
+    cloudOnly.add(key);
+    changed = true;
+    await note(
+      dock.root,
+      SUPERVISOR_SKIPPED_KIND,
+      {
+        task: id,
+        why: `its local model timed out ${count} times (fetch time-out), so it was moved to a cloud route`,
+      },
+      fleetHome,
+    );
+    deps.log?.(
+      `director: ${id} moved to a cloud route after ${count} local time-outs`,
+    );
+  }
+  if (changed) writeCloudOnly(fleetHome, cloudOnly);
+}
+
+async function releaseTaskDefault(root: string, id: string): Promise<void> {
+  await setItem(root, id, { status: "todo", assignee: "" });
+}
+
+/**
+ * One Director pass: read what runs, refresh logins when due, plan, start and note each start.
+ * A Task whose start failed is noted skipped and left alone for START_RETRY_MS.
+ */
+export async function runDirectorPass(
+  rt: DirectorRuntime,
+  deps: DirectorDeps,
+  o: { dryRun?: boolean } = {},
+): Promise<PassResult> {
+  const fleetHome = deps.fleetHome ?? getFleetHome();
+  const now = deps.now ?? Date.now();
+  const self = deps.self ?? thisSector({ fleetHome });
+  const { def, from, docks, review } = directorSettings(fleetHome);
+  if (def === undefined)
+    return {
+      started: [],
+      failed: [],
+      skips: [],
+      machines: [],
+      idle: "no charter has a [director] table",
+      unblocked: [],
+      raised: [],
+    };
+
+  const listed = await deps.list();
+  const { perMachine, classTotals, modelTotals } = countRunning(
+    listed.terminals,
+    def,
+    self,
+  );
+  const modelCaps = Object.entries(def.model_caps).map(([key, cap]) => ({
+    key,
+    cap,
+    running: modelTotals[key] ?? 0,
+  }));
+  // Free memory matters only on a machine with no max that says how much must stay free.
+  const free = new Map<string, number>();
+  for (const d of def.machines) {
+    if (d.min_free_gb === undefined || d.degraded !== undefined) continue;
+    if (d.max_cloud !== undefined && d.max_local !== undefined) continue;
+    const gb = isSelfMachine(d, self)
+      ? await (deps.freeGb ?? (() => freeGbHere()))()
+      : await (deps.freeGbOn ?? ((c: string) => freeGbOn(c)))(coreName(d));
+    if (gb !== undefined) free.set(d.name, gb);
+  }
+  const machines = machineStates(def, listed.machines, perMachine, self, free);
+  // No more local workers than the servers were measured able to answer in time.
+  const capacity = readCapacity(fleetHome);
+  for (const m of machines) {
+    const c = measuredSlots(capacity, m.def.name);
+    if (c !== undefined) m.localCap = c;
+  }
+  const cloudOnly = readCloudOnly(fleetHome);
+  if (!o.dryRun)
+    await moveTimedOutWorkers(
+      listed.terminals,
+      docks,
+      cloudOnly,
+      fleetHome,
+      deps,
+    );
+
+  if (!o.dryRun)
+    await refreshLogins(def, rt, fleetHome, self, now, machines, deps);
+  const book = readLoginBook(fleetHome);
+
+  // Blocked Tasks first (task P10.SS1.SH1.T172), so one whose reason is gone can start in this same pass.
+  const charterOf = (name: string) =>
+    def.machines.find((m) => namesMachine(m, name));
+  const { unblocked, raised } = await reviewBlockedTasks(
+    review,
+    fleetHome,
+    {
+      signedIn: (machine, cls) => {
+        const r = book.machines[charterOf(machine)?.name ?? machine]?.[cls];
+        return r === undefined || r.unchecked === true ? undefined : r.signedIn;
+      },
+      machineUp: (machine) => {
+        const m = charterOf(machine);
+        if (m !== undefined)
+          return (
+            machines.find((s) => s.def.name === m.name)?.unavailable ===
+            undefined
+          );
+        const core = listed.machines.find(
+          (c) => c.name.toLowerCase() === machine.toLowerCase(),
+        );
+        return core === undefined ? undefined : core.state === "connected";
+      },
+      note: (root, kind, data) => note(root, kind, data, fleetHome),
+      raise:
+        deps.raise ??
+        ((spacedock, task, line) => {
+          enqueueWake(wakeQueuePaths(fleetHome), {
+            id: `blocked-unrecorded-${spacedock}-${task}`,
+            ts: new Date(now).toISOString(),
+            spacedock,
+            state: "blocked",
+            line,
+            reason: "terminal-verb",
+          });
+        }),
+      ...(deps.log === undefined ? {} : { log: deps.log }),
+    },
+    { dryRun: o.dryRun === true },
+  );
+  // A machine whose logins have never been checked gets nothing yet: otherwise the local route,
+  // which has no login check, would jump ahead of the cloud routes in the watcher's first minute.
+  for (const m of machines)
+    if (m.unavailable === undefined && book.machines[m.def.name] === undefined)
+      m.unavailable =
+        rt.loginTrouble.get(m.def.name) ?? "waits for its first login check";
+  const login = (machine: string, cls: string): LoginResult | undefined => {
+    const r = book.machines[machine]?.[cls];
+    if (r !== undefined) return r;
+    // A class with a real check that has not run yet waits for it: nothing starts unchecked.
+    if ((CHECKED_CLASSES as readonly string[]).includes(cls))
+      return {
+        signedIn: false,
+        detail: "its login has not been checked yet",
+        at: "",
+        unchecked: true,
+      };
+    return undefined;
+  };
+
+  if (docks.length === 0)
+    return {
+      ...(from === undefined ? {} : { from }),
+      started: [],
+      failed: [],
+      skips: [],
+      machines,
+      idle: "no spacedock's [director] has start = true",
+      unblocked,
+      raised,
+    };
+
+  const liveTasks = new Set(
+    listed.terminals
+      .filter(
+        (t) => t.state !== "finished" && t.labels?.[LABEL_TASK] !== undefined,
+      )
+      .map(
+        (t) => `${t.labels?.[LABEL_SPACEDOCK] ?? ""}#${t.labels?.[LABEL_TASK]}`,
+      ),
+  );
+  const ready: ReadyTask[] = [];
+  for (const d of docks) {
+    let plan: ReturnType<typeof readPlan>;
+    try {
+      plan = readPlan(d.root);
+    } catch {
+      continue;
+    }
+    if (plan === undefined) continue;
+    for (const t of readyForDirector(plan, d.name, d.root, (id) =>
+      liveTasks.has(`${d.name}#${id}`),
+    )) {
+      const failed = rt.failedAt.get(taskKey(t));
+      if (failed !== undefined && now - failed < START_RETRY_MS) continue;
+      ready.push(cloudOnly.has(taskKey(t)) ? { ...t, avoidLocal: true } : t);
+    }
+  }
+
+  const { starts, skips } = planStarts({
+    def,
+    machines,
+    classTotals,
+    modelTotals,
+    tasks: byPriority(ready),
+    login,
+  });
+  const result: PassResult = {
+    ...(from === undefined ? {} : { from }),
+    started: [],
+    failed: [],
+    skips,
+    machines,
+    modelCaps,
+    ...(def.primary === undefined ? {} : { primary: def.primary }),
+    unblocked,
+    raised,
+  };
+  if (o.dryRun) {
+    result.started = starts;
+    return result;
+  }
+
+  const startTask =
+    deps.startTask ??
+    (async (req: StartRequest) => {
+      const r = await runProgram(dispatchArgv(req, fleetHome), 300_000);
+      return r.code === 0
+        ? ({ ok: true } as const)
+        : ({
+            ok: false,
+            error:
+              lastLine(r.out) ||
+              `dispatch ended with ${r.code ?? "a time-out"}`,
+          } as const);
+    });
+  // Each machine's own folder for each project, asked once per pass.
+  const roots = new Map<
+    string,
+    Promise<{ root: string } | { error: string }>
+  >();
+  const rootOn = (core: string, spacedock: string) => {
+    const key = `${core.toLowerCase()}#${spacedock}`;
+    let p = roots.get(key);
+    if (p === undefined) {
+      p = (deps.rootOn ?? ((c: string, d: string) => spacedockRootOn(c, d)))(
+        core,
+        spacedock,
+      );
+      roots.set(key, p);
+    }
+    return p;
+  };
+  for (const s of starts) {
+    const m = def.machines.find(
+      (x) => x.name === s.machine,
+    ) as DirectorMachineDef;
+    const isSelf = isSelfMachine(m, self);
+    let r: { ok: true } | { ok: false; error: string };
+    if (isSelf) r = await startTask({ start: s });
+    else {
+      const core = coreName(m);
+      const where = await rootOn(core, s.task.spacedock);
+      r =
+        "error" in where
+          ? { ok: false, error: where.error }
+          : await startTask({ start: s, core, root: where.root });
+    }
+    if (r.ok) {
+      result.started.push(s);
+      rt.skipNoted.delete(taskKey(s.task));
+      await note(
+        s.task.root,
+        SUPERVISOR_STARTED_KIND,
+        {
+          task: s.task.id,
+          why: `started on ${s.machine} as ${s.class}${s.model === undefined ? "" : ` (${s.model})`}: ${s.why}`.slice(
+            0,
+            1000,
+          ),
+          machine: s.machine,
+          class: s.class,
+          slot: s.slot,
+          ...(s.model === undefined ? {} : { model: s.model }),
+        },
+        fleetHome,
+      );
+      deps.log?.(
+        `director: started ${s.task.id} on ${s.machine} as ${s.class}`,
+      );
+    } else {
+      result.failed.push({ start: s, error: r.error });
+      rt.failedAt.set(taskKey(s.task), now);
+      await note(
+        s.task.root,
+        SUPERVISOR_SKIPPED_KIND,
+        {
+          task: s.task.id,
+          why: `the Director's start on ${s.machine} as ${s.class} failed: ${r.error}`.slice(
+            0,
+            1000,
+          ),
+        },
+        fleetHome,
+      );
+      deps.log?.(
+        `director: start of ${s.task.id} on ${s.machine} failed: ${r.error}`,
+      );
+    }
+  }
+  for (const k of skips) {
+    const key = taskKey(k.task);
+    if (rt.skipNoted.get(key) === k.why) continue;
+    rt.skipNoted.set(key, k.why);
+    await note(
+      k.task.root,
+      SUPERVISOR_SKIPPED_KIND,
+      {
+        task: k.task.id,
+        why: `the Director did not start it: ${k.why}`.slice(0, 1000),
+      },
+      fleetHome,
+    );
+  }
+  return result;
+}
+
+/** Lines that say what a pass did or would do. */
+export function passLines(r: PassResult, dryRun: boolean): string[] {
+  const reviewed = [
+    ...r.unblocked.map(
+      (u) =>
+        `${dryRun ? "would unblock" : "unblocked"} ${u.task} (${u.spacedock}): ${u.why}`,
+    ),
+    ...r.raised.map(
+      (x) =>
+        `${dryRun ? "would raise" : "raised"} ${x.task} (${x.spacedock}) to the First Mate: blocked with no recorded reason`,
+    ),
+  ];
+  if (r.idle !== undefined) return [`director: ${r.idle}`, ...reviewed];
+  const out: string[] = [...reviewed];
+  if (r.from !== undefined) out.push(`caps and order from ${r.from}'s charter`);
+  for (const c of r.modelCaps ?? [])
+    out.push(
+      `  model cap ${c.key}: ${c.running} of ${c.cap} running${c.running >= c.cap ? " (full)" : ""}`,
+    );
+  for (const m of r.machines)
+    out.push(
+      `  ${m.def.name}: ${m.running.cloud} cloud, ${m.running.local} local${m.def.local_allowed ? "" : " (local not allowed)"}${m.def.name.toLowerCase() === r.primary?.toLowerCase() ? " (owner's main computer: its share is deferred)" : ""}${m.freeGb === undefined ? "" : `, ${m.freeGb.toFixed(1)} GB free`}${m.unavailable === undefined ? "" : ` — gets nothing new: ${m.unavailable}`}`,
+    );
+  for (const s of r.started)
+    out.push(
+      `${dryRun ? "would start" : "started"} ${s.task.id} on ${s.machine} as ${s.class}: ${s.why}`,
+    );
+  for (const f of r.failed)
+    out.push(
+      `start failed ${f.start.task.id} on ${f.start.machine}: ${f.error}`,
+    );
+  for (const k of r.skips) out.push(`waits ${k.task.id}: ${k.why}`);
+  if (r.started.length === 0 && r.failed.length === 0 && r.skips.length === 0)
+    out.push("no ready Task to start");
+  return out;
+}

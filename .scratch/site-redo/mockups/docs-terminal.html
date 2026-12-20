@@ -1,0 +1,41 @@
+<!doctype html>
+<!-- Decision aid for task P10.SS1.SH1.T159, not the site. A docs page (the Quick Start) drawn in the Terminal
+     design system, for option C of "how the two systems combine" (Hyperreal home, Terminal docs) and for the
+     "existing docs pages" choice. Placeholder text taken from the shape of the real Quick Start. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Docs page in Terminal (mockup)</title>
+<link rel="stylesheet" href="vendor/terminal/tokens.css">
+<link rel="stylesheet" href="vendor/terminal/bundle.css">
+<script src="vendor/terminal/bundle.js"></script>
+<style>
+  html,body{margin:0}
+  .wrap{max-width:1180px;margin:0 auto;padding:24px 48px 48px;display:grid;grid-template-columns:240px 1fr;gap:32px;font-family:var(--font-mono)}
+  .wrap > nav.t-nav{grid-column:1 / -1}
+  .toc a{display:block;color:var(--text-secondary);text-decoration:none;padding:4px 0;font-size:15px}
+  .toc a[aria-current]{color:var(--primary-strong)}
+  h1{font-size:31.1px;font-weight:400;color:var(--primary-strong);margin:0 0 16px}
+  h2{font-size:21.6px;font-weight:400;color:var(--primary-strong);margin:24px 0 8px}
+  p,li{color:var(--text);font-size:15px;line-height:1.45}
+  pre{border:1px solid var(--border);padding:12px;color:var(--text);margin:8px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="t-nav" aria-label="docs"><span class="t-nav__brand">fleetcommand docs</span><div class="t-nav__links"><a class="t-nav__link" href="#" aria-current="page">quick start</a><a class="t-nav__link" href="#">install</a><a class="t-nav__link" href="#">user manual</a><a class="t-nav__link" href="#">faq</a></div></nav>
+  <section class="t-panel toc"><div class="t-titlebar"><strong>contents</strong></div><div class="t-panel__body">
+    <a href="#" aria-current="true">1. install</a><a href="#">2. commission a repo</a><a href="#">3. plan a task</a><a href="#">4. dispatch an agent</a><a href="#">5. answer a decision</a><a href="#">6. accept and merge</a>
+  </div></section>
+  <article>
+    <h1>Quick start</h1>
+    <p>Install fleetctl, commission one of your repositories, and send your first agent to work in about five minutes.</p>
+    <h2>1. install</h2>
+    <pre>curl -fsSL https://cv.princerehman.com/FleetCommand/install.sh | sh</pre>
+    <h2>2. commission a repo</h2>
+    <pre>cd ~/code/my-app &amp;&amp; fleetctl commission</pre>
+    <p>The repository becomes a Spacedock: FleetCommand can now plan its work and start agents in isolated copies of it.</p>
+  </article>
+</div>
+</body>
+</html>

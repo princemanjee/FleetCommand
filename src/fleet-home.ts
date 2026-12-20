@@ -239,6 +239,11 @@ export interface FleetSettings {
    */
   command_guard?: "on" | "off";
   /**
+   * Minutes a permission prompt waits on the Decisions page before it is denied (task P21.SS1.SH1.T2;
+   * default 30).
+   */
+  permission_expiry_minutes?: number;
+  /**
    * This machine's Sector name: the name the other machines' herdr-core gives it (ADR 0003;
    * src/sector-names.ts). Unset: `windows` or `macos` on those systems, else `name`, else the host name.
    */
@@ -266,6 +271,17 @@ export interface FleetSettings {
    * to sleep (task P16.SS2.SH1.T1; src/idle-sleep.ts). Unset: 30. 0 turns sleep off.
    */
   sleep_after_minutes?: number;
+  /**
+   * Minutes a Commander may stay idle with uncommitted work before the watcher commits it as
+   * "WIP: <task> autocommit" on its Task branch and pushes it (task P22.SS3.SH1.T1; src/berth-push.ts).
+   * Unset: 30. 0 turns autocommit off and leaves the nudge as the only response.
+   */
+  autocommit_after_minutes?: number;
+  /**
+   * How far apart, in percent, a Task's token count from the agent program's own usage and OmniRoute's may be before
+   * the Spend page flags it (task P20.SS2.SH1.T2; src/token-views.ts). Unset: 10.
+   */
+  token_drift_percent?: number;
 }
 
 export function defaultFleetSettings(
@@ -388,6 +404,11 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       ...(parsed.command_guard === "on" || parsed.command_guard === "off"
         ? { command_guard: parsed.command_guard }
         : {}),
+      ...(typeof parsed.permission_expiry_minutes === "number" &&
+      Number.isFinite(parsed.permission_expiry_minutes) &&
+      parsed.permission_expiry_minutes > 0
+        ? { permission_expiry_minutes: parsed.permission_expiry_minutes }
+        : {}),
       ...(parsed.berth_sandbox === "on" || parsed.berth_sandbox === "off"
         ? { berth_sandbox: parsed.berth_sandbox }
         : {}),
@@ -418,6 +439,16 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       Number.isFinite(parsed.sleep_after_minutes) &&
       parsed.sleep_after_minutes >= 0
         ? { sleep_after_minutes: parsed.sleep_after_minutes }
+        : {}),
+      ...(typeof parsed.autocommit_after_minutes === "number" &&
+      Number.isFinite(parsed.autocommit_after_minutes) &&
+      parsed.autocommit_after_minutes >= 0
+        ? { autocommit_after_minutes: parsed.autocommit_after_minutes }
+        : {}),
+      ...(typeof parsed.token_drift_percent === "number" &&
+      Number.isFinite(parsed.token_drift_percent) &&
+      parsed.token_drift_percent >= 0
+        ? { token_drift_percent: parsed.token_drift_percent }
         : {}),
     };
   } catch {

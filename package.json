@@ -31,12 +31,16 @@
     "generate:herdr": "bun scripts/generate-herdr.ts",
     "generate:verbs": "bun scripts/generate-verb-map.ts",
     "generate:contract": "bun scripts/generate-supervisor-contract.ts",
+    "generate:templates": "bun scripts/embed-agent-templates.ts",
+    "generate:agents": "bun scripts/generate-agents-manual.ts",
     "check:secrets": "bun src/secrets-check.ts",
+    "check:secrets:all": "bun src/secrets-check.ts --all",
     "check:plain-words": "bun test test/agent-contract.test.ts",
+    "test:targeted": "bun scripts/test-targeted.ts",
     "docs:site": "bun scripts/docs-site.ts",
     "docs:pages": "bun scripts/pages-site.ts",
     "pages:publish": "bun scripts/pages-publish.ts",
-    "check": "bun run check:plain-words && bun run lint && bun run format:check && bun run typecheck && bun run test && bun run fleetctl --version"
+    "check": "bun run check:plain-words && bun run check:secrets:all && bun run lint && bun run format:check && bun run typecheck && bun run test && bun run fleetctl --version"
   },
   "devDependencies": {
     "@biomejs/biome": "2.2.4",
@@ -47,6 +51,8 @@
     "typescript": "5.9.2"
   },
   "dependencies": {
+    "@jitl/quickjs-singlefile-mjs-release-sync": "0.32.0",
+    "quickjs-emscripten-core": "0.32.0",
     "smol-toml": "^1.9.1"
   }
 }

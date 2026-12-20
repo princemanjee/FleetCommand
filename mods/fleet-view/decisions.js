@@ -46,12 +46,26 @@ export function decisionGroups(bearings) {
         until: h.until ?? null,
         gates: h.gates ?? null,
         source: h.source ?? null,
+        // Task P21.SS1.SH1.T2: a permission prompt (the Prompts tab); absent reads as a decision.
+        kind: h.kind === "permission" ? "permission" : "decision",
+        expires: h.expires ?? null,
       })),
     }))
     .filter((d) => d.holds.length > 0);
 }
 export function answeredGroups(bearings) {
   return (bearings?.answered ?? []).filter((d) => (d.holds ?? []).length > 0);
+}
+// Task P21.SS1.SH1.T2: the Prompts tab. A permission prompt is a hold of kind permission; absent reads as a decision.
+export const PROMPT_ANSWERS = ["Allow once", "Allow for the session", "Deny"];
+export const isPrompt = (d) => d?.kind === "permission";
+export const promptOpen = (d) => isPrompt(d) && !d.answer && d.state !== "deferred";
+// "Denied automatically in 12 minutes if nobody answers", from the hold's expiry time.
+export function expiresNote(expires, now = Date.now()) {
+  const at = Date.parse(String(expires ?? ""));
+  if (!Number.isFinite(at)) return "";
+  const m = Math.ceil((at - now) / 60000);
+  return m <= 0 ? "Denied automatically if nobody answers (the time has passed)" : `Denied automatically in ${m} minute${m === 1 ? "" : "s"} if nobody answers`;
 }
 export const openCount = (groups) => groups.reduce((n, g) => n + g.holds.filter((h) => h.state === "open").length, 0);
 
@@ -157,6 +171,8 @@ export function bearingsToRaw(bearings) {
         recommended: h.details.some((o) => o.recommended),
         recommendation: h.recommendation,
         blocking: h.state !== "deferred",
+        kind: h.kind,
+        expires: h.expires,
         state: h.state,
         until: h.until,
         gates: h.gates,
@@ -762,6 +778,29 @@ export function stillOpen(out, id) {
   if (!Array.isArray(list)) return null;
   return list.some((h) => String(h?.id ?? "") === String(id));
 }
+// Whether a fleetctl error is only the machine's exec limit being full ("JSON-RPC error -32000 (unavailable): 16 execs
+// are running already"): the read was never run, and the same read a moment later is answered.
+export function execLimitFull(err) {
+  return /\d+ execs are running already/i.test(String(err ?? ""));
+}
+// How long the confirming read waits before each new try while the machine's exec limit is full (task
+// P10.SS1.SH1.T157): about 20 s in all. Tests set G.busyWaits to zeros.
+export const BUSY_WAITS = [1000, 2000, 3000, 4000, 5000, 5000];
+// The decision's own spacedock read again after `fleetctl answer`. On 19 Dec the read of fc-fedora (reached through the
+// Mac) failed only because the Mac ran 16 execs already, and the dialog said the decision may still be open though it
+// was recorded; a full exec limit is now waited out briefly and the read tried again.
+async function confirmRead(fleet, path) {
+  const args = ["hold", "list", ...(path ? ["--root", path] : []), "--json"];
+  const waits = G.busyWaits ?? BUSY_WAITS;
+  let check = await fleetctlUrgent(fleet, args, { write: false });
+  for (const ms of waits) {
+    if (check.ok || !execLimitFull(check.err)) break;
+    await new Promise((res) => setTimeout(res, ms));
+    check = await fleetctlUrgent(fleet, args, { write: false });
+  }
+  return check;
+}
+
 // After `fleetctl answer`: an error message for the dialog, or null once the answer is on record. Task
 // P2.SS1.SH1.T41: the dialog closed as saved on fleetctl's exit code alone and the decision could stay open, so
 // the decision's own spacedock is read again and must no longer list it open; then the page shows it decided at
@@ -773,7 +812,7 @@ async function lockIn(fleet, path, id, r, said) {
   if (!r?.ok && /is already answered/i.test(String(r?.err ?? ""))) r = { ...r, ok: true, out: r.err };
   if (!r?.ok) err = r?.err || "Could not record the decision.";
   else {
-    const check = await fleetctlUrgent(fleet, ["hold", "list", ...(path ? ["--root", path] : []), "--json"], { write: false });
+    const check = await confirmRead(fleet, path);
     const open = check.ok ? stillOpen(check.out, id) : null;
     const where = `${path || "its spacedock"}${isLocalFleet(fleet) ? "" : ` on ${fleet}`}`;
     const terminal = `fleetctl ${isLocalFleet(fleet) ? "" : `--fleet ${fleet} `}answer ${id}${path ? ` --root "${path}"` : ""} --words "..."`;
@@ -1028,11 +1067,45 @@ export function decisionsView(ws, t, cx, openForm) {
         .child(button(t, `mp-dec-pb-${safe(g.key)}-${safe(x.id)}`, "Open task", openTask(it), { small: true }))
         .child(button(t, `mp-dec-pd-${safe(g.key)}-${safe(x.id)}`, "Decide", (_e, cx) => { openForm("decision", { decision: planDecision(g, it, G.sug[sugKey(itemFleet(it.p?.fleet, g), it.p?.path ?? g.path, it.x.id)]) }); cx.stop_propagation(); }, { primary: true, small: true })));
   };
+  // Task P21.SS1.SH1.T2: a permission prompt, answered Allow once, Allow for the session or Deny.
+  const promptRow = (g, d) => {
+    const rid = `pr-${safe(g.key)}-${safe(d.key)}`;
+    const where = { root: d.path ?? g.path, fleet: itemFleet(d.fleet, g) };
+    const sel2 = (part, text, look = {}) => selectable(t, `mp-sel-${rid}-${part}`, text, { ...where, ...look });
+    const left = expiresNote(d.expires);
+    const answerWith = (text) => (_e, cx2) => {
+      cx2.stop_propagation();
+      G.promptBusy = d.key;
+      cx2.notify();
+      cx2.spawn(async (cx3) => {
+        const err = await saveDecision(rowDecision(g, d), text, "");
+        G.promptBusy = null;
+        G.promptError = err || null;
+        cx3.notify();
+      });
+    };
+    const busy = G.promptBusy === d.key;
+    return h_flex().id(`mp-dec-${rid}`).px(T.pad.card).py(T.sp.md).gap(T.sp.lg).items_start()
+      .child(div().flex_none().w(64).pt(T.sp.xxs).text_size(T.text.sm).font_medium().text_color(t.foreground).child(shortKey(d.key)))
+      .child(v_flex().flex_1().min_w(0).gap(T.sp.xs)
+        .child(h_flex().gap(T.sp.md).items_center()
+          .child(div().flex_1().min_w(0).child(sel2("title", d.title, { size: T.text.base, weight: 500 })))
+          .child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${INFO}22`).text_size(T.text.xs).font_medium().text_color(INFO).child("Permission")))
+        .when(Boolean(d.why), (el) => el.child(sel2("why", d.why, { color: t.muted, line: T.lh.sm })))
+        .when(Boolean(left), (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(left)))
+        .when(Boolean(d.gates?.id), (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(d.note))))
+      .child(h_flex().flex_none().gap(T.sp.sm).items_center()
+        .child(button(t, `mp-dec-pa1-${rid}`, busy ? "Working…" : PROMPT_ANSWERS[0], answerWith(PROMPT_ANSWERS[0]), { primary: true, small: true }))
+        .child(button(t, `mp-dec-pa2-${rid}`, PROMPT_ANSWERS[1], answerWith(PROMPT_ANSWERS[1]), { small: true }))
+        .child(button(t, `mp-dec-pa3-${rid}`, PROMPT_ANSWERS[2], answerWith(PROMPT_ANSWERS[2]), { small: true })));
+  };
   const group = (g) => {
     const [label, color] = g.level ? ALERT[g.level] : ["All decided", OK];
     const decided = g.items.filter((x) => x.answer).length;
     const held = grillingHolds();
-    const rows = [...g.items.filter((d) => !held.has(String(d.key))).map((d) => row(g, d)), ...g.plan.map((it) => planRow(g, it))];
+    const rows = G.tab === "prompts"
+      ? g.items.filter(promptOpen).map((d) => promptRow(g, d))
+      : [...g.items.filter((d) => !held.has(String(d.key)) && !isPrompt(d)).map((d) => row(g, d)), ...g.plan.map((it) => planRow(g, it))];
     if (!rows.length) return div();
     return v_flex().gap(T.sp.md)
       .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
@@ -1041,13 +1114,25 @@ export function decisionsView(ws, t, cx, openForm) {
         .child(h_flex().gap(T.sp.sm).items_center().text_size(T.text.xs).font_medium().text_color(color).child(div().size(T.dot).rounded_full().bg(color)).child(label)))
       .child(card(t, `mp-dec-g-${safe(g.key)}`).children(rows.flatMap((r, i) => (i ? [div().h(1).bg(t.border), r] : [r]))));
   };
-  const shown = G.filter ? groups.filter((g) => g.key === G.filter) : groups;
+  const byFilter = G.filter ? groups.filter((g) => g.key === G.filter) : groups;
+  const shown = G.tab === "prompts" ? byFilter.filter((g) => g.items.some(promptOpen)) : byFilter;
+  const nPrompts = groups.reduce((n, g) => n + g.items.filter(promptOpen).length, 0);
+  const tab = (id, label, n, on) => h_flex().id(`mp-dec-tab-${id}`).h(T.h.btn).px(T.sp.md).gap(T.sp.sm).rounded(T.r.ctrl).items_center().cursor_pointer()
+    .bg(on ? t.raised : "#00000000").when(!on, (e) => e.hover((s) => s.bg(t.hover)))
+    .on_click((_e, cx2) => { G.tab = id; cx2.notify(); })
+    .child(div().text_size(T.text.base).font_semibold().text_color(on ? t.foreground : t.muted).child(label))
+    .child(div().text_size(T.text.xs).text_color(t.dim).child(String(n)));
+  const tabs = h_flex().id("mp-dec-tabs").gap(T.sp.xxs).items_center()
+    .child(tab("decisions", "Decisions", Math.max(0, total - nPrompts), G.tab !== "prompts"))
+    .child(tab("prompts", "Prompts", nPrompts, G.tab === "prompts"));
   const fname = G.filter ? (groups.find((g) => g.key === G.filter)?.project ?? (projects ?? []).find((p) => projectBase(p) === G.filter)?.name ?? "this spacedock") : "";
   return v_flex().gap(T.sp.xxl)
     .when(Boolean(G.error), (el) => el.child(selectable(t, "mp-sel-error", `Could not read the decisions: ${G.error}`, { color: WARN })))
     .child(bar)
+    .child(tabs)
+    .when(Boolean(G.promptError), (el) => el.child(selectable(t, "mp-sel-prompt-error", G.promptError, { color: WARN })))
     .child(chips)
-    .when(Boolean(grill), (el) => el.child(grill))
-    .when(shown.length === 0, (el) => el.child(empty(t, `Nothing waits on you in ${fname}.`)))
+    .when(Boolean(grill) && G.tab !== "prompts", (el) => el.child(grill))
+    .when(shown.length === 0, (el) => el.child(empty(t, G.tab === "prompts" ? "No permission prompt waits on you." : `Nothing waits on you in ${fname}.`)))
     .children(shown.map(group));
 }

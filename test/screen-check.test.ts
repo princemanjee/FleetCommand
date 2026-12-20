@@ -264,6 +264,70 @@ describe("screen check: nothing vanished without a recorded reason", () => {
   });
 });
 
+describe("screen check: Spend rows that age out by date (T150)", () => {
+  const spend = (rows: string[]) =>
+    rec("spend", "fc-rocky", { rows: rows.map((r) => `text|${r}`) });
+  const run = (rows: string[]): CheckRun => ({
+    at: "2026-12-18T00:00:00Z",
+    machines: [machine("local", pcRender([spend(rows)]))],
+    differences: [],
+  });
+  const gone = (now: string[], old: string[]) =>
+    compareRun([machine("local", pcRender([spend(now)]))], run(old))
+      .filter((x) => x.kind === "vanished")
+      .map((x) => x.text);
+  const noUsage = (m: string) =>
+    `No usage in the logs today · ${m} not counted`;
+
+  test("a check run across a date change passes", () => {
+    expect(
+      gone(
+        [
+          "2026-12-17 · from session logs",
+          "2026-12-18 · from session logs",
+          noUsage("PC"),
+        ],
+        [
+          "2026-12-16 · from session logs",
+          "2026-12-17 · from session logs",
+          noUsage("Mac, PC, ROG"),
+        ],
+      ),
+    ).toEqual([]);
+  });
+  test("the no-usage line gone because usage appeared today passes", () => {
+    expect(
+      gone(
+        ["2026-12-17 · from session logs", "2026-12-18 · from session logs"],
+        ["2026-12-17 · from session logs", noUsage("Mac, PC")],
+      ),
+    ).toEqual([]);
+  });
+  test("a real missing day row still fails", () => {
+    const d = gone(
+      ["2026-12-16 · from session logs", "2026-12-18 · from session logs"],
+      [
+        "2026-12-16 · from session logs",
+        "2026-12-17 · from session logs",
+        "2026-12-18 · from session logs",
+      ],
+    );
+    expect(d).toHaveLength(1);
+    expect(d[0]).toContain("2026-12-17 · from session logs");
+  });
+  test("any other missing Spend line still fails", () => {
+    expect(
+      gone(
+        ["2026-12-18 · from session logs"],
+        ["Total ~$85.92", "2026-12-18 · from session logs"],
+      ),
+    ).toHaveLength(1);
+  });
+  test("an emptied page is not an aged-out window", () => {
+    expect(gone([], ["2026-12-16 · from session logs"])).toHaveLength(1);
+  });
+});
+
 describe("fleetctl screen check", () => {
   const here = (r: MachineRender) => ({
     code: 0,

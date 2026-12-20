@@ -1,0 +1,24 @@
+slug = "test-runner"
+title = "Test runner agent"
+rank = "lieutenant"
+role = "Test runner agent: runs the tests for {task} and reports what failed."
+class = "claude-code"
+model = "haiku"
+effort = "low"
+skills = ["mattpocock-skills:tdd"]
+machines = []
+
+[tools]
+allow = ["Read", "Grep", "Bash(bun test:*)", "Bash(bun run check:*)"]
+mcp = []
+read_only = true
+
+[done]
+checked_by = "its Commander"
+steps = "A report of what passed and failed, with the failing test names and output."
+
+[brief]
+lines = [
+  "Report failures to your Commander; do not fix them.",
+  "Quote the failing output exactly.",
+]

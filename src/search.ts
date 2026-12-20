@@ -17,6 +17,10 @@ import type { Platform } from "./paths.ts";
 import { type Plan, type PlanItem, planPath } from "./plan-store.ts";
 import { REPORT_KIND } from "./report.ts";
 import { tokenize } from "./team-memory.ts";
+import { getFleetHome } from "./fleet-home.ts";
+import { SAY_KIND } from "./mailbox.ts";
+import { findInPastChats, type PastChatOptions } from "./past-chats.ts";
+import { redactSecrets } from "./secrets-check.ts";
 
 export const SEARCH_SOURCES = [
   "plan",
@@ -25,6 +29,8 @@ export const SEARCH_SOURCES = [
   "ledger",
   "mempalace",
   "hindsight",
+  "mailbox",
+  "chat",
 ] as const;
 export type SearchSource = (typeof SEARCH_SOURCES)[number];
 
@@ -68,16 +74,25 @@ export interface SearchOptions {
   hindsight?: HindsightOptions;
   /** How to reach MemPalace (Memory Alpha); default: this fleet's route. */
   memPalace?: RemoteOptions;
+  /** Where the past chats are (task P15.SS3.SH1.T3); default: this Sector's Claude Code transcripts. */
+  pastChats?: PastChatOptions;
 }
 
-const SNIPPET = 160;
+const SNIPPET_DEFAULT = 160;
 
 function oneLine(s: string): string {
   return s.replace(/\s+/g, " ").trim();
 }
 
+/** A past chat's hit shows more: its one best line is the fact the Director may need. */
+const CHAT_SNIPPET = 400;
+
 /** The part of `text` around the first matched term, cut to one line. */
-export function snippet(text: string, terms: readonly string[]): string {
+export function snippet(
+  text: string,
+  terms: readonly string[],
+  SNIPPET = SNIPPET_DEFAULT,
+): string {
   const flat = oneLine(text);
   if (flat.length <= SNIPPET) return flat;
   const low = flat.toLowerCase();
@@ -224,6 +239,30 @@ export function searchLedger(file: string, query: string): SearchHit[] {
       });
       continue;
     }
+    if (r.kind === SAY_KIND) {
+      // The team chat (task P15.SS3.SH1.T3): a message between the owner and the agents.
+      const text = redactSecrets(typeof d.text === "string" ? d.text : "");
+      const from = typeof d.from === "string" ? d.from : (r.actor ?? "?");
+      const to = typeof d.to === "string" ? d.to : "?";
+      const score = scoreFields(
+        [
+          { text, weight: 3 },
+          { text: `${from} ${to}`, weight: 1 },
+        ],
+        terms,
+        query,
+      );
+      if (score === 0) continue;
+      hits.push({
+        source: "mailbox",
+        id: r.id,
+        title: `team chat ${from} -> ${to}`,
+        text: snippet(text, terms),
+        score,
+        ts: r.ts,
+      });
+      continue;
+    }
     const body = dataText(d);
     const score = scoreFields(
       [
@@ -359,7 +398,13 @@ export async function search(
   const hits: SearchHit[] = [];
 
   if (root !== undefined) {
-    for (const s of ["plan", "decision", "report", "ledger"] as const)
+    for (const s of [
+      "plan",
+      "decision",
+      "report",
+      "ledger",
+      "mailbox",
+    ] as const)
       if (want.has(s)) searched.add(s);
     if (want.has("plan") || want.has("decision")) {
       const plan = readPlanFile(root, o);
@@ -367,7 +412,7 @@ export async function search(
       else
         hits.push(...searchPlan(plan, query).filter((h) => want.has(h.source)));
     }
-    if (want.has("report") || want.has("ledger"))
+    if (want.has("report") || want.has("ledger") || want.has("mailbox"))
       hits.push(
         ...searchLedger(
           ledgerPath(root, { platform: o.platform, home: o.home }),
@@ -378,9 +423,64 @@ export async function search(
     want.has("plan") ||
     want.has("decision") ||
     want.has("report") ||
-    want.has("ledger")
+    want.has("ledger") ||
+    want.has("mailbox")
   )
-    notes.push("plan, reports, decisions and ledger: not inside a project");
+    notes.push(
+      "plan, reports, decisions, ledger and team chat: not inside a project",
+    );
+
+  if (want.has("chat")) {
+    // Past chats (task P15.SS3.SH1.T3): this project's First Mate and Commander transcripts on this
+    // Sector, read as data with secrets removed.
+    // FLEETCTL_NO_PAST_CHATS=1 (set for every test) leaves them out without a note.
+    if (!(env.FLEETCTL_NO_PAST_CHATS === "1" && o.pastChats === undefined)) {
+      let fleetHome: string | undefined;
+      try {
+        fleetHome = getFleetHome({
+          platform: o.platform,
+          home: o.home,
+          env,
+        });
+      } catch {
+        fleetHome = undefined;
+      }
+      try {
+        const terms = tokenize(query);
+        const lines = findInPastChats(query, {
+          home: o.home,
+          env,
+          ...(root === undefined ? {} : { root }),
+          ...(fleetHome === undefined ? {} : { fleetHome }),
+          ...(o.pastChats ?? {}),
+        });
+        searched.add("chat");
+        for (const l of lines) {
+          // The words found together in one line count more than words scattered through a long message.
+          const score = scoreFields(
+            [
+              { text: l.best, weight: 2 },
+              { text: l.text, weight: 1 },
+            ],
+            terms,
+            query,
+          );
+          if (score === 0) continue;
+          hits.push({
+            source: "chat",
+            id: l.id,
+            title: `${l.where} ${l.role}${l.ts === undefined ? "" : ` ${l.ts.slice(0, 16)}`}`,
+            text: snippet(l.best, terms, CHAT_SNIPPET),
+            // A chat line ranks just below a record of the same strength.
+            score: score * 0.85,
+            ...(l.ts === undefined ? {} : { ts: l.ts }),
+          });
+        }
+      } catch (e) {
+        notes.push(`past chats skipped: ${reason(e)}`);
+      }
+    }
+  }
 
   const remote: Promise<void>[] = [];
   if (want.has("mempalace")) {

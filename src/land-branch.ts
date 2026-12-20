@@ -4,22 +4,31 @@
 // and failed every ten minutes on a branch it did not have. A landing merges only on the machine that
 // holds the branch:
 //
-//   here       the branch `fleet/cmd/<task>` is here with all its commits: this machine lands it
+//   here       the branch `fleet/cmd/<task>` is here with all its commits: this machine lands it, unless
+//              origin's default branch already has its changes (`git diff origin/main...branch` is
+//              empty, task P10.SS1.SH1.T179): then it is `in-origin`
 //   in-origin  this machine does not hold the branch, and it is already in origin's default branch
 //              (its tip, local or origin's, is in it, or a merge of it is): another machine landed it
+//   origin     the branch is not here but origin has it, not yet in origin's default branch, and the
+//              plan names no other machine: this machine takes origin's branch and lands it (task
+//              P10.SS1.SH1.T163: a Task built on the ROG and pushed only to GitHub was marked done on the
+//              PC with nothing merged)
 //   elsewhere  this machine does not hold the branch and another one does: the plan names another
-//              machine for the Task, the branch here is a name whose commits are missing, or only
-//              origin has the branch
-//   none       no branch anywhere this machine can see, and the Task is not another machine's: the
-//              landing goes on as before (a Task done in the plan alone has nothing to merge)
+//              machine for the Task, or the branch here is a name whose commits are missing
+//   none       no branch anywhere this machine can see (not here, not on origin), and the Task is not
+//              another machine's: nothing can be merged, so the Task is dropped from the queue with one
+//              line, never marked done and never retried (task P10.SS1.SH1.T179)
+//
+// Origin's default branch and the Task's branch are always fetched first when there is an origin.
 import { BERTH_BRANCH_PREFIX } from "./berth.ts";
 import { runGitHidden } from "./git-run.ts";
 
 export type BranchHome =
   | { kind: "here" }
   | { kind: "in-origin"; reason: string }
+  | { kind: "origin"; tip: string; reason: string }
   | { kind: "elsewhere"; reason: string }
-  | { kind: "none" };
+  | { kind: "none"; reason: string };
 
 export interface BranchHomeInput {
   /** The repository's default branch (`main`). */
@@ -28,8 +37,6 @@ export interface BranchHomeInput {
   here: string;
   /** The machine the plan names for the Task (`PlanItem.machine`), if any. */
   machine?: string;
-  /** Fetch origin's default branch and the Task's branch first (the charter's `[land] push`). */
-  fetch: boolean;
 }
 
 const FETCH_MS = 60_000;
@@ -93,6 +100,21 @@ function mergeNamed(root: string, originBase: string, branch: string): boolean {
   return r.ok && r.out !== "";
 }
 
+/**
+ * Whether `branch` adds nothing to `originBase`: its tip is in it, or `git diff originBase...branch`
+ * (the branch's own changes since it last met the base, so a merge of main into it counts for
+ * nothing) is empty. A diff git cannot make says there is something left.
+ */
+function nothingLeft(
+  root: string,
+  originBase: string,
+  branch: string,
+): boolean {
+  if (git(root, ["merge-base", "--is-ancestor", branch, originBase]).ok)
+    return true;
+  return git(root, ["diff", "--quiet", `${originBase}...${branch}`], 60_000).ok;
+}
+
 /** Where `task`'s branch is (see the head of this file). Never throws. */
 export function branchHome(
   root: string,
@@ -102,14 +124,27 @@ export function branchHome(
   const branch = `${BERTH_BRANCH_PREFIX}${task}`;
   const localRef = `refs/heads/${branch}`;
   const local = commitOf(root, localRef);
-  if (local !== undefined && whole(root, local, input.base))
-    return { kind: "here" };
+  const localWhole = local !== undefined && whole(root, local, input.base);
   const hasOrigin = git(root, ["remote", "get-url", "origin"]).ok;
-  if (input.fetch && hasOrigin) {
+  const originBase = `refs/remotes/origin/${input.base}`;
+  if (localWhole) {
+    // Task P10.SS1.SH1.T179: a branch whose changes origin's default branch already has (merged by
+    // hand, then main merged back into the branch) is landed: nothing is left to check or merge.
+    if (hasOrigin) fetchInto(root, input.base);
+    if (
+      commitOf(root, originBase) !== undefined &&
+      nothingLeft(root, originBase, localRef)
+    )
+      return {
+        kind: "in-origin",
+        reason: `${branch} has no changes left that origin's ${input.base} lacks: already landed`,
+      };
+    return { kind: "here" };
+  }
+  if (hasOrigin) {
     fetchInto(root, input.base);
     fetchInto(root, branch);
   }
-  const originBase = `refs/remotes/origin/${input.base}`;
   const remote = commitOf(root, `refs/remotes/origin/${branch}`);
   if (commitOf(root, originBase) !== undefined) {
     const tips = [remote].filter((x): x is string => x !== undefined);
@@ -128,15 +163,51 @@ export function branchHome(
       kind: "elsewhere",
       reason: `${branch} is on ${input.machine}, not this machine (${input.here}); ${input.machine} lands it`,
     };
+  if (
+    remote !== undefined &&
+    (local === undefined ? !refNamed(root, localRef) : local === remote) &&
+    whole(root, remote, input.base)
+  )
+    return {
+      kind: "origin",
+      tip: remote,
+      reason: `${branch} is only on origin; this machine (${input.here}) takes it from origin and lands it`,
+    };
   if (refNamed(root, localRef))
     return {
       kind: "elsewhere",
       reason: `${branch} is named here but its commits are not on this machine (${input.here}); the machine that built it lands it`,
     };
-  if (remote !== undefined && input.machine === undefined)
-    return {
-      kind: "elsewhere",
-      reason: `${branch} is not on this machine (${input.here}), only on origin; the machine that built it lands it`,
-    };
-  return { kind: "none" };
+  return {
+    kind: "none",
+    reason: hasOrigin
+      ? `${branch} exists nowhere: not on this machine (${input.here}) and not on origin; nothing was merged, so the Task is not done`
+      : `${branch} is not on this machine (${input.here}) and there is no origin to take it from; nothing was merged, so the Task is not done`,
+  };
+}
+
+/**
+ * Make the local branch `fleet/cmd/<task>` point at origin's tip `tip` (the `origin` case above), so
+ * the landing merges it like any other. A local name already there is left alone. Throws when git refuses.
+ */
+export function takeOriginBranch(
+  root: string,
+  task: string,
+  tip: string,
+): void {
+  const ref = `refs/heads/${BERTH_BRANCH_PREFIX}${task}`;
+  if (commitOf(root, ref) === tip) return;
+  const r = runGitHidden(root, ["update-ref", ref, tip, ""], 15_000, {
+    GIT_TERMINAL_PROMPT: "0",
+  });
+  if (r.code !== 0)
+    throw new Error(
+      `could not take ${BERTH_BRANCH_PREFIX}${task} from origin: ${r.err || `git update-ref exited ${r.code}`}`,
+    );
+}
+
+/** Whether `tip` is in the local default branch `base`: the only proof a landing merged it. */
+export function inBase(root: string, tip: string, base: string): boolean {
+  return git(root, ["merge-base", "--is-ancestor", tip, `refs/heads/${base}`])
+    .ok;
 }

@@ -26,7 +26,7 @@ import { findSpacedockRoot, PlanError } from "./plan-store.ts";
 
 export const LESSON_USAGE = [
   "Usage: fleetctl lesson add <words> [--scope fleet|project|task] [--target <target>] [--meaning <text>] [--source <src>] [--id <id>] [--root <path>] [--json]",
-  "       fleetctl lesson list [--scope fleet|project|task] [--target <target>] [--proposed | --all] [--local] [--root <path>] [--json]",
+  "       fleetctl lesson list [--scope fleet|project|task] [--target <target>] [--proposed | --all] [--local] [--no-library] [--library <path>] [--root <path>] [--json]",
   "       fleetctl lesson rm <id> [--reason <why>] [--root <path>] [--json]",
   "       fleetctl lesson approve <id> [--scope fleet|project|task] [--target <target>] [--meaning <text>] [--root <path>] [--json]",
   "       fleetctl lesson recall <query> [--json]",
@@ -189,8 +189,15 @@ export async function runLessonCommand(
     if (sub === "list" || sub === "ls") {
       const p = parseArgs(
         rest,
-        ["--scope", "--target", "--root", "--bank", "--hindsight-url"],
-        ["--json", "--proposed", "--all", "--local"],
+        [
+          "--scope",
+          "--target",
+          "--root",
+          "--bank",
+          "--hindsight-url",
+          "--library",
+        ],
+        ["--json", "--proposed", "--all", "--local", "--no-library"],
       );
       if (p.pos.length > 0) {
         for (const l of LESSON_USAGE) o.err(l);
@@ -227,18 +234,40 @@ export async function runLessonCommand(
         }
         return 0;
       }
-      const activeRes = localOnly
+      const activeRes: {
+        lessons: Lesson[];
+        hindsightReachable: boolean;
+        libraryExpected?: boolean;
+        libraryReachable?: boolean;
+        libraryRoot?: string;
+        libraryError?: string;
+      } = localOnly
         ? {
             lessons: local.active,
             hindsightReachable: false,
-            removedIds: local.removedIds,
           }
         : await loadActiveLessons({
             ...storeOpts,
             scope,
             target,
             allSpacedocks: p.flags.get("--root") === undefined,
+            includeLibrary: !p.bools.has("--no-library"),
+            ...(p.flags.has("--library")
+              ? { library: { libraryRoot: p.flags.get("--library") } }
+              : {}),
           });
+      const library =
+        activeRes.libraryExpected === true
+          ? {
+              reachable: activeRes.libraryReachable === true,
+              ...(activeRes.libraryRoot === undefined
+                ? {}
+                : { root: activeRes.libraryRoot }),
+              ...(activeRes.libraryError === undefined
+                ? {}
+                : { error: activeRes.libraryError }),
+            }
+          : undefined;
       if (p.bools.has("--json")) {
         o.out(
           JSON.stringify(
@@ -247,10 +276,12 @@ export async function runLessonCommand(
                   lessons: activeRes.lessons,
                   proposed: local.proposed,
                   hindsight_reachable: activeRes.hindsightReachable,
+                  ...(library === undefined ? {} : { library }),
                 }
               : {
                   lessons: activeRes.lessons,
                   hindsight_reachable: activeRes.hindsightReachable,
+                  ...(library === undefined ? {} : { library }),
                 },
             null,
             2,
@@ -268,6 +299,10 @@ export async function runLessonCommand(
               o.out(formatLessonLine(l, "proposed"));
           }
         }
+        if (library !== undefined && !library.reachable)
+          o.out(
+            `note: the PRM library was not read (${library.error ?? "no library folder found; set FLEETCTL_PRM_LIBRARY or give --library <path>"})`,
+          );
       }
       return 0;
     }

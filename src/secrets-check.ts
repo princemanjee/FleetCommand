@@ -69,6 +69,72 @@ const HOME_PATH_PATTERNS: Array<{ desc: string; regex: RegExp }> = [
   },
 ];
 
+/** More shapes that only matter when reading free text such as a chat (task P15.SS3.SH1.T3). */
+const TEXT_SECRET_PATTERNS: RegExp[] = [
+  /\bBearer\s+[A-Za-z0-9._~+/-]{20,}=*/gi,
+  /\b(?:password|passwd|pwd|token|secret|api[_-]?key)\s*[:=]\s*['"]?[^\s'"]{8,}['"]?/gi,
+  new RegExp(
+    "-----BEGIN [A-Z0-9 ]*PRIVATE " +
+      "KEY-----[\\s\\S]*?(?:-----END [A-Z0-9 ]*PRIVATE " +
+      "KEY-----|$)",
+    "g",
+  ),
+];
+
+/**
+ * The text with every secret-shaped run replaced by `[secret removed]`: the API key shapes above, a
+ * private key block, a bearer token and a `password=`/`token:` assignment. Used before text read from a
+ * past chat is shown or kept, so a secret is never copied into a search answer or a lesson.
+ */
+export function redactSecrets(text: string): string {
+  let out = text;
+  for (const re of TEXT_SECRET_PATTERNS)
+    out = out.replace(re, "[secret removed]");
+  for (const { regex } of API_KEY_PATTERNS) {
+    const flags = regex.flags.includes("g") ? regex.flags : `${regex.flags}g`;
+    out = out.replace(new RegExp(regex.source, flags), "[secret removed]");
+  }
+  return out;
+}
+
+/** True when the text holds something secret-shaped (see `redactSecrets`). */
+export function holdsSecret(text: string): boolean {
+  return redactSecrets(text) !== text;
+}
+
+/**
+ * User names that are plainly stand-ins, not a person: a test or doc may write `/Users/me/x`. A real
+ * account name (anything not in this list) is still refused. Task P10.SS1.SH1.T182.
+ */
+const PLACEHOLDER_USERS = new Set([
+  "a",
+  "captain",
+  "dev",
+  "fleet",
+  "m",
+  "me",
+  "owner",
+  "p",
+  "someone",
+  "standin",
+  "t",
+  "test",
+  "u",
+  "user",
+  "x",
+]);
+
+/** True when the home path match names a stand-in user (see `PLACEHOLDER_USERS`). */
+function isPlaceholderHome(matched: string): boolean {
+  const name = matched.split(/[/\\]/).pop() ?? "";
+  return PLACEHOLDER_USERS.has(name.toLowerCase());
+}
+
+/** A key-shaped test value that says it is made up (the word fake or example, key-of-, or the sk-omlx-/sk-ship- test keys). */
+function isMadeUpKey(matched: string): boolean {
+  return /fake|example|key-of-|sk-(?:omlx|ship)-/i.test(matched);
+}
+
 export function checkLine(
   line: string,
   fileName: string,
@@ -98,7 +164,7 @@ export function checkLine(
   // Check API keys
   for (const { desc, regex } of API_KEY_PATTERNS) {
     const match = line.match(regex);
-    if (match) {
+    if (match && !isMadeUpKey(match[0])) {
       violations.push({
         file: fileName,
         line: lineNumber,
@@ -113,7 +179,7 @@ export function checkLine(
   // Check home paths
   for (const { desc, regex } of HOME_PATH_PATTERNS) {
     const match = line.match(regex);
-    if (match) {
+    if (match && !isPlaceholderHome(match[1] || match[0])) {
       violations.push({
         file: fileName,
         line: lineNumber,

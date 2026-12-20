@@ -7,6 +7,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { posix, win32 } from "node:path";
+import { type DirectorDef, parseDirector } from "./director-charter.ts";
 import { topLevelQuick } from "./git-disk.ts";
 import { isBranchName } from "./git-refs.ts";
 import { parseSchedule, ScheduleError } from "./loop-schedule.ts";
@@ -64,12 +65,25 @@ export interface LoopDef {
   id: string;
   /** `every 5 minutes` or a five-field cron line (src/loop-schedule.ts). */
   schedule: string;
-  /** The Task template: what each run is told to check. */
+  /** The Task template: what each run is told to check. Empty for a loop that names a workflow. */
   task: string;
+  /**
+   * A workflow script, relative to the repository (task P21.SS4.SH1.T2): each run of the loop is a run
+   * of that workflow instead of one Task. `budget_usd` is then each workflow run's budget too.
+   */
+  workflow?: string;
   ship_class?: ShipClass;
   model?: string;
   /** What the loop's runs may spend in a day, US dollars; absent means no limit. */
   budget_usd?: number;
+}
+
+/** One `[[repo_sync]]` entry (task P22.SS3.SH1.T2): a repo that follows its main through the lander. */
+export interface RepoSyncDef {
+  /** The repository's folder on this machine. */
+  repo: string;
+  /** The branch the sync lands on. */
+  branch: string;
 }
 
 export interface Charter {
@@ -135,6 +149,19 @@ export interface Charter {
   land: { auto: boolean; push: boolean; after: string[]; machine?: string };
   /** `[[loops]]`: scheduled Tasks the watcher dispatches into the standing Loops Ship (task P19.SS1.SH1.T1). */
   loops: LoopDef[];
+  /** `[[repo_sync]]`: listed repos committed on a sync branch and landed through the land queue (task P22.SS3.SH1.T2). */
+  repo_sync: RepoSyncDef[];
+  /**
+   * `[commit] trailers` (task P10.SS1.SH1.T146): `false` makes every berth's commit-msg hook refuse
+   * all trailer lines (`Claude-Session:`, `Signed-off-by:`, a final `Key: value` block), not only
+   * `Co-Authored-By:`, which is always refused. Absent means trailers other than co-authors pass.
+   */
+  commit?: { trailers: boolean };
+  /**
+   * `[director]` (task P10.SS1.SH1.T165): the caps and spawn order the Director keeps when it starts
+   * ready Tasks itself (src/director-charter.ts). Absent means the Director starts nothing.
+   */
+  director?: DirectorDef;
 }
 
 /** Applied to every key the charter leaves out. */
@@ -284,6 +311,9 @@ export function validateCharter(data: TomlTable): Charter {
       "owner_orders",
       "land",
       "loops",
+      "repo_sync",
+      "commit",
+      "director",
     ],
     "",
   );
@@ -495,6 +525,19 @@ export function validateCharter(data: TomlTable): Charter {
     }
   }
 
+  // [commit]: what a berth's commit-msg hook refuses (task P10.SS1.SH1.T146)
+  let commitTrailers: boolean | undefined;
+  const cm = c.table(data, "commit", "commit");
+  if (cm) {
+    c.unknownKeys(cm, ["trailers"], "commit.");
+    commitTrailers = c.bool(cm, "trailers", "commit.trailers");
+  }
+
+  // [director]: caps and spawn order for the Director's starts (task P10.SS1.SH1.T165)
+  let director: DirectorDef | undefined;
+  const dr = c.table(data, "director", "director");
+  if (dr) director = parseDirector(dr, SHIP_CLASSES, c.problems);
+
   // [land]: landing accepted work automatically (task P2.SS1.SH1.T57)
   let landAuto = false;
   let landPush = true;
@@ -541,7 +584,15 @@ export function validateCharter(data: TomlTable): Charter {
         const at = `loops[${i}]`;
         c.unknownKeys(
           lt,
-          ["id", "schedule", "task", "ship_class", "model", "budget_usd"],
+          [
+            "id",
+            "schedule",
+            "task",
+            "workflow",
+            "ship_class",
+            "model",
+            "budget_usd",
+          ],
           `${at}.`,
         );
         const id = c.name(lt, "id", `${at}.id`);
@@ -556,9 +607,14 @@ export function validateCharter(data: TomlTable): Charter {
             if (!(e instanceof ScheduleError)) throw e;
             c.bad(`${at}.schedule`, e.message);
           }
-        const task = c.str(lt, "task", `${at}.task`);
-        if (lt.task === undefined)
-          c.bad(`${at}.task`, "the Task template text");
+        const workflow = c.str(lt, "workflow", `${at}.workflow`);
+        if (workflow !== undefined && workflow.trim() === "")
+          c.bad(`${at}.workflow`, "the path of a workflow script", workflow);
+        const task =
+          c.str(lt, "task", `${at}.task`) ??
+          (workflow === undefined ? undefined : "");
+        if (lt.task === undefined && workflow === undefined)
+          c.bad(`${at}.task`, "the Task template text (or a workflow)");
         const cls = c.choice(
           lt,
           "ship_class",
@@ -587,10 +643,39 @@ export function validateCharter(data: TomlTable): Charter {
             id,
             schedule,
             task,
+            ...(workflow === undefined ? {} : { workflow }),
             ...(cls === undefined ? {} : { ship_class: cls }),
             ...(model === undefined ? {} : { model }),
             ...(b === undefined ? {} : { budget_usd: b }),
           });
+      });
+  }
+
+  // [[repo_sync]]: repos that follow main through the lander (task P22.SS3.SH1.T2)
+  const repoSync: RepoSyncDef[] = [];
+  if (data.repo_sync !== undefined) {
+    if (!Array.isArray(data.repo_sync) || !data.repo_sync.every(isTable))
+      c.bad("repo_sync", "an array of tables ([[repo_sync]])", data.repo_sync);
+    else
+      (data.repo_sync as TomlTable[]).forEach((rt, i) => {
+        const at = `repo_sync[${i}]`;
+        c.unknownKeys(rt, ["repo", "branch"], `${at}.`);
+        const repo = c.str(rt, "repo", `${at}.repo`);
+        if (rt.repo === undefined || repo?.trim() === "")
+          c.bad(`${at}.repo`, "the folder of a repository");
+        const branch = c.str(rt, "branch", `${at}.branch`);
+        if (rt.branch === undefined || branch?.trim() === "")
+          c.bad(`${at}.branch`, "the branch to land on, such as main");
+        if (
+          repo !== undefined &&
+          branch !== undefined &&
+          repo.trim() !== "" &&
+          branch.trim() !== ""
+        ) {
+          if (repoSync.some((x) => x.repo === repo))
+            c.bad(`${at}.repo`, "a repository listed once", repo);
+          else repoSync.push({ repo, branch });
+        }
       });
   }
 
@@ -617,8 +702,11 @@ export function validateCharter(data: TomlTable): Charter {
       ...(landMachine === undefined ? {} : { machine: landMachine }),
     },
     loops,
+    repo_sync: repoSync,
   };
   if (localDown !== undefined) out.local_down = localDown;
+  if (commitTrailers !== undefined) out.commit = { trailers: commitTrailers };
+  if (director !== undefined) out.director = director;
   if (name !== undefined) out.name = name;
   if (sector !== undefined) out.sector = sector;
   if (shell !== undefined) out.ship.default_shell = shell;

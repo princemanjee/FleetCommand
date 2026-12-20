@@ -1,6 +1,13 @@
 // Plan task 137: token usage, the disk figure and fleet-wide agents in FleetView (bugs V12, V13, V14).
 // Real fleetctl commands run in throwaway fleet homes; nothing touches a real fleet.
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  setDefaultTimeout,
+} from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -11,6 +18,10 @@ import {
   resetSharedStore,
   setExecHandler,
 } from "./herdr-mod-mock.ts";
+
+// Each test starts the real CLI, some several times: Bun's 5 s default is too short on a loaded PC when
+// the file runs alone (task P10.SS1.SH1.T161). Same limit as `bun run test`.
+setDefaultTimeout(120_000);
 
 const p = { platform: process.platform as Platform };
 const repoRootDir = joinPath(p, import.meta.dir, "..");

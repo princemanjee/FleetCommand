@@ -11,10 +11,11 @@ import {
   showCenter, startAgent, statusColor, STATUS_EN, TASK_EN, TASK_COLOR, PRIO, OK, BAD, INFO, WARN, scrollY, clear, popFocus, openPath,
   say, isEngineProject, sendToAgent, showAgentTerminal,
   askFirstmateStart, reqTime,
-  dropTaskCache,
+  dropTaskCache, fleetctlFor, projectDir,
 } from "./lib.js";
 const notHere = (what) => toast(`${what}: firstmate's to change`, "This task is in firstmate's plan; the engine cannot change it. Ask firstmate in its space, or answer it under Decisions.", "info");
 import { openForm } from "./form.js";
+import { skillsOf } from "./planmodel.js";
 import { isReviewable, reviewButton, reviewPanel, worktreeDiff, wtLoad, wtState } from "./review.js";
 import { RIGHT, isCollapsed, chatHidden } from "./toolbar.js";
 import { relTime, relShort, skeleton } from "./ide.js";
@@ -196,7 +197,7 @@ export function taskPanel(host, t, tp) {
           .child(div().h(2).rounded_full().bg(tab === k ? t.accent : clear)))));
 
   let body;
-  if (tab === "chat") body = chatTab(host, t, p, x, events);
+  if (tab === "chat") body = chatTab(host, t, p, x, events, (it, i) => messageMenu(host, t, p, x, key, it, i, dropdown));
   else if (tab === "changes") body = scrollY("mp-tp-scroll-ch", v_flex().flex_1().min_h(0).px(12).pt(12).pb(16).gap(16).child(changesTab(host, t, p, x, w)));
   else if (tab === "terminal") body = scrollY("mp-tp-scroll-term", v_flex().flex_1().min_h(0).px(12).pt(12).pb(16).gap(12).child(terminalTab(host, t, p, x, w, live, events)));
   else body = scrollY("mp-tp-scroll", v_flex().flex_1().min_h(0).px(12).pt(12).pb(16).gap(16).child(overviewTab(host, t, p, x, w, live, prioDd, act)));
@@ -312,6 +313,10 @@ function overviewTab(host, t, p, x, w, live, prioDd, act) {
       .when(x.epic != null && x.epic !== "", (el) => el.child(row("Epic", h_flex().py(2).child(chip(x.epic, p.tasks.find((z) => String(z.id) === String(x.epic)))))))
       .child(row("Priority", h_flex().child(prioDd)))
       .child(row("Machine", x.machine ? h_flex().px(6).gap(6).items_center().child(tile(x.machine, { kind: "vm", size: 16 })).child(div().min_w(0).truncate().text_size(T.text.sm).child(x.machine)) : val("—", t.dim)))
+      .when(skillsOf(x).length > 0, (el) => el.child(row("Skills", v_flex().px(6).py(2).gap(2).children(skillsOf(x, p.skillSources).map((s) =>
+        h_flex().id(`mp-tp-skill-${s.name}`).gap(6).items_center()
+          .child(div().min_w(0).truncate().text_size(T.text.sm).child(s.name))
+          .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(s.source || "…")))))))
       .when(Boolean(w), (el) => el.child(row("Branch", worktreeRow(host, t, p, x, act))))
       .child(row("Progress", h_flex().px(6).gap(8).items_center().child(div().flex_1().child(meter(t, x.progress ?? 0, x.status === "done" ? OK : null, 4))).child(div().w(34).text_size(T.text.xs).text_color(t.muted).text_right().child(`${x.progress ?? 0}%`))))
       .when(Boolean(x.created), (el) => el.child(row("Created", relTime(t, "mp-tp-created", x.created, { size: T.text.sm, color: t.muted, text: fmtDate(x.created) }).px(6))))
@@ -408,7 +413,53 @@ function taskEvents(host, x, key) {
   return items;
 }
 
-function chatTab(host, t, p, x, items) {
+// A message's menu (task P21.SS3.SH1.T2): Fork from here (`fleetctl fork <task> --at <time>`), Rewind to here
+// (`fleetctl rewind <task> --to <time>`) and Rewind to here with the Berth (`--berth`). The message's time names the
+// point: fleetctl takes the agent's last reply written at or before it, so the agent forgets everything after.
+// Both rewinds ask for a second click first. Only for the engine's own projects, on a Task that has run.
+export const REWIND_TIMEOUT = 180000; // the agent is stopped and started again before fleetctl answers
+export function messageActions(p, x, ts) {
+  if (!isEngineProject(p) || !ts || !(x.worktree?.branch || x.agent)) return [];
+  const root = p.path || projectDir(p.slug);
+  return [
+    { key: "fork", label: "Fork from here", icon: "git-branch", argv: ["fork", String(x.id)], options: { repo: root, at: ts }, done: "Forked into a new Ad hoc Task" },
+    { key: "rewind", label: "Rewind to here", icon: "rewind", confirm: "Click again: the agent forgets what came after", argv: ["rewind", String(x.id)], options: { repo: root, to: ts }, done: `Rewound #${x.id}; its Berth is unchanged` },
+    { key: "rewind-berth", label: "Rewind to here, Berth too", icon: "rewind", danger: true, confirm: "Click again: the Berth is reset (old commits kept on a backup branch)", argv: ["rewind", String(x.id)], options: { repo: root, to: ts, berth: true }, done: `Rewound #${x.id} and its Berth` },
+  ];
+}
+function messageMenu(host, t, p, x, key, it, i, dropdown) {
+  const acts = messageActions(p, x, it.ts);
+  if (acts.length === 0) return null;
+  const run1 = (a, cx) => {
+    if (demo()) { toast(a.label, "Demo mode: nothing was sent.", "success"); return; }
+    toast(`${a.label}…`, a.key === "fork" ? "Starting the fork's agent." : "Stopping and restarting the agent.", "info");
+    cx.spawn(async (cx) => {
+      const r = await fleetctlFor(p.fleet, a.argv, a.options, REWIND_TIMEOUT);
+      if (!r?.ok) toast(`${a.label} failed`, r?.err || `fleetctl ${a.argv[0]} gave no reason`, "error");
+      else toast(a.done, String(r.out ?? "").trim().split("\n").pop() ?? "", "success");
+      host.reload(cx);
+    });
+  };
+  const items = acts.map((a) => {
+    const ck = `${key}:msg${i}:${a.key}`;
+    const asking = Boolean(a.confirm) && host.tpConfirm === ck;
+    return {
+      key: a.key, label: asking ? a.confirm : a.label, danger: a.danger, lead: iconEl(a.icon, a.danger ? BAD : t.muted, 13),
+      keepOpen: Boolean(a.confirm) && !asking,
+      pick: (_e, cx) => {
+        if (a.confirm && !asking) { host.tpConfirm = ck; cx.notify(); return; }
+        host.tpConfirm = null;
+        run1(a, cx);
+      },
+    };
+  });
+  return dropdown(`msg${i}`,
+    h_flex().id(`mp-tp-msg-more-${i}`).size(20).rounded(T.r.ctrl).items_center().justify_center().cursor_pointer().text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .tooltip("Fork or rewind from this message").child(svg(icon("more")).size(12)),
+    items, 300, "top_right");
+}
+
+function chatTab(host, t, p, x, items, menuOf = () => null) {
   const LIMIT = 40;
   const all = host.tpAll === `${x.id}`;
   const shown = all ? items : items.slice(-LIMIT);
@@ -426,7 +477,8 @@ function chatTab(host, t, p, x, items) {
           .child(div().text_size(T.text.sm).font_semibold().child(who(it.from)))
           .when(Boolean(it.to) && it.to !== "all", (e) => e.child(div().text_size(T.text.xs).text_color(t.dim).child(`→ ${it.to === "ty" ? "you" : it.to}`)))
           .child(relTime(t, `mp-tp-ev-ts-${i}`, it.ts))))
-        .child(div().text_size(T.text.sm).line_height(`${T.lh.base}px`).whitespace_normal().text_color(t.foreground).child(it.text)));
+        .child(div().text_size(T.text.sm).line_height(`${T.lh.base}px`).whitespace_normal().text_color(t.foreground).child(it.text)))
+      .child(menuOf(it, i) ?? div().w(0));
   };
   const sysRow = (it, i) => h_flex().id(`mp-tp-ev-${i}`).min_h(24).gap(T.sp.md).items_center()
     .child(h_flex().w(16).flex_none().justify_center().child(iconEl(it.type === "tool" ? "terminal" : it.type === "note" ? "paperclip" : "check", t.dim, 11)))

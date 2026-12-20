@@ -11,7 +11,17 @@
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { MODEL_LABEL, modelOf, routeOf } from "./agent-model.ts";
+import {
+  ASK_DESCRIPTION,
+  ASK_INPUT_SCHEMA,
+  ASK_TOOL,
+  REPORT_DESCRIPTION,
+  REPORT_INPUT_SCHEMA,
+  REPORT_TOOL,
+  REPORT_TOOL_STATES,
+} from "./ask-schema.ts";
 import {
   type BerthBoundary,
   SANDBOX_LABEL,
@@ -20,6 +30,17 @@ import {
 } from "./berth-sandbox.ts";
 import type { WindowsLaunchDeps } from "./berth-sandbox-windows.ts";
 import {
+  agyLimits,
+  claudeLimits,
+  codexLimits,
+  type HarnessLimits,
+  type LimitsContext,
+  type LimitsLaunch,
+  opencodeLimits,
+  piLimits,
+  unsupportedLimits,
+} from "./harness-limits.ts";
+import {
   type HcClient,
   HcError,
   HcRpcError,
@@ -27,9 +48,10 @@ import {
 } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import type { Terminal } from "./herdr/types.ts";
+import { linuxLaunchEnv } from "./linux-launch-env.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { type FoundProgram, findProgram } from "./program-path.ts";
-import { linuxLaunchEnv } from "./linux-launch-env.ts";
+import { selfCommand } from "./self-command.ts";
 import { caLaunchEnv } from "./starfleet-tls.ts";
 
 /** Where a harness keeps its session transcripts, and how to tell one turn in them. */
@@ -125,6 +147,38 @@ function claudeMcp(s: McpServer): string[] {
   ];
 }
 
+/**
+ * OpenCode (2.x, checked against its current docs for task P21.SS1.SH1.T1): servers sit under `mcp.servers` in
+ * its config, which a launch passes in OPENCODE_CONFIG_CONTENT. A route already sets that variable (its provider),
+ * so the server is merged into what is there, never written over it.
+ */
+function opencodeMcpEnv(
+  s: McpServer,
+  env: Record<string, string>,
+): Record<string, string> {
+  let base: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(env.OPENCODE_CONFIG_CONTENT ?? "{}");
+    if (parsed !== null && typeof parsed === "object")
+      base = parsed as Record<string, unknown>;
+  } catch {
+    // an unreadable value is replaced; the route writes it again next launch
+  }
+  const mcp = (base.mcp ?? {}) as { servers?: Record<string, unknown> };
+  return {
+    OPENCODE_CONFIG_CONTENT: JSON.stringify({
+      ...base,
+      mcp: {
+        ...mcp,
+        servers: {
+          ...mcp.servers,
+          [s.name]: { type: "local", command: [s.command, ...s.args] },
+        },
+      },
+    }),
+  };
+}
+
 /** Codex: `-c` overrides for this launch only. */
 function codexMcp(s: McpServer): string[] {
   const p = `mcp_servers.${s.name}`;
@@ -141,6 +195,9 @@ function codexMcp(s: McpServer): string[] {
  */
 export const AGY_FILE_TOKEN_ENV = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE";
 
+/** The ways dispatch finds a session a program made itself (src/native-session.ts). */
+export type SessionFind = "codex-rollout" | "opencode-session" | "acp-host";
+
 /**
  * How a class's native session is recorded and resumed (task P16.SS1.SH1.T1). Claude Code is
  * given its id at launch (`--session-id`, checked in 2.1); Codex and OpenCode make theirs, so
@@ -150,9 +207,78 @@ export interface ResumeEntry {
   /** The flag that fixes the session id at launch; the id is made by dispatch. */
   fixedFlag?: string;
   /** How the id is found after the program started (src/native-session.ts); used without `fixedFlag`. */
-  find?: "codex-rollout" | "opencode-session";
+  find?: SessionFind;
   /** The arguments that resume that session (after the program name). */
   resumeArgs: (session: string) => string[];
+}
+
+/**
+ * How an agent program that speaks ACP is run (task P20.SS1.SH1.T1, ADR 0008). Such a class is
+ * launched as `fleetctl acp-host --class <name>` in its herdr terminal; the host starts `launch`
+ * on stdio, speaks ACP to it, prints its turns as text and reports OSC 7501 for it.
+ */
+export interface AcpEntry {
+  /** The program and its arguments, started on stdio (no shell). */
+  launch: string[];
+  /** Environment for the program, over the host's own. */
+  env?: Record<string, string>;
+  /**
+   * The program's own folder (sign-in, sessions), given to it in the environment variable
+   * `env`; `dir` may start with `~/`. Made when missing.
+   */
+  home?: { env: string; dir: string };
+  /** How this program differs from plain ACP. */
+  flavour?: AcpFlavour;
+  /**
+   * The program that must be installed when `launch` starts something else (Cursor's driver is
+   * this fleetctl; the program is `cursor-agent`). Default: the first word of `launch`.
+   */
+  requires?: string;
+  /**
+   * An environment variable filled at start from the secret store, never from a brief or a
+   * file (Droid's key). The host refuses with a plain reason when the secret is not stored.
+   */
+  secretEnv?: { env: string; secret: string };
+  /**
+   * Where the program keeps its sessions (task P20.SS1.SH1.T2): read by the recovery preflight
+   * (src/session-preflight.ts) and copied by teleport when it is a file. Absent: not known yet, so
+   * the preflight goes by the ACP host's own record in the Berth and teleport refuses.
+   */
+  sessions?: AcpSessionStore;
+}
+
+/**
+ * An ACP program's session store.
+ *   - `file`: one file per session, `<dir>/<file(id)>`; `dir` may start with `~/`, and the
+ *     environment variable `env`, when set, names the folder in its place. Teleport copies it.
+ *   - `server`: the program keeps sessions on a server of its own (OpenClaw's gateway, Agent
+ *     Zero's server); fleetctl cannot read it, and teleport refuses, since the server does not
+ *     move with the Berth.
+ */
+export type AcpSessionStore =
+  | { kind: "file"; dir: string; env?: string; file: (id: string) => string }
+  | { kind: "server"; name: string };
+
+/** The quirks of one ACP program; each is off when absent. */
+export interface AcpFlavour {
+  /**
+   * The program may answer `session/prompt` before it sends the turn's text (Kimi, OpenClaw):
+   * a turn that ended with no text waits this long (ms, default 5000) for text that comes late.
+   */
+  emptyTurn?: boolean | { waitMs: number };
+  /** Each text chunk carries the whole message so far, not just the new part (Agent Zero). */
+  cumulativeText?: boolean;
+  /**
+   * The program needs a server of its own running first (OpenClaw's gateway): `probe` exits 0
+   * when it runs; `start` (left running on its own) starts it; the host waits `waitMs` (default
+   * 20000) for the probe to pass before refusing to start.
+   */
+  needsGateway?: {
+    name: string;
+    probe: string[];
+    start?: string[];
+    waitMs?: number;
+  };
 }
 
 /** One harness, as data. */
@@ -207,6 +333,10 @@ export interface ShipClass {
    * as it is. Bug B23: OpenCode 1.19 has no `run --standalone`; 2.4 needs it.
    */
   versionFlags?: { probe: string[]; flags: string[] };
+  /** How to install the program, for the "not installed" refusal (ACP classes). */
+  installHint?: string;
+  /** How to sign in to the program, for the "not signed in" refusal (ACP classes). */
+  signinHint?: string;
   /** The most terminals of this class alive at once; a launch over it is refused. */
   maxLive?: number;
   /** What the class is called in the refusal message. */
@@ -223,6 +353,20 @@ export interface ShipClass {
    * be given one.
    */
   mcpServer?: (server: McpServer) => string[];
+  /**
+   * The launch arguments for a template's effort, tool allow list and MCP servers (task
+   * P23.SS1.SH1.T3, src/harness-limits.ts). A class without it takes none: each one asked for
+   * is said "not supported" in the dispatch result.
+   */
+  limits?: (l: HarnessLimits, ctx: LimitsContext) => LimitsLaunch;
+  /**
+   * The same as `mcpServer`, for a program whose per-launch settings travel in the environment (OpenCode): the variables to
+   * set, given the environment the launch has so far, so a route's own settings are merged, not lost.
+   */
+  mcpEnv?: (
+    server: McpServer,
+    env: Record<string, string>,
+  ) => Record<string, string>;
   /** How the native session is recorded and resumed; a class without it records nothing. */
   resume?: ResumeEntry;
   /** Locates the transcripts of a session run in `cwd` (plan task 52). */
@@ -236,6 +380,11 @@ export interface ShipClass {
    * (task P18.SS4.SH1.T1). Defaults to `.claude/skills`.
    */
   skillsDir?: string;
+  /**
+   * An agent program that speaks ACP (task P20.SS1.SH1.T1): the class runs under the ACP host,
+   * and `program` and `args` are not used to start it.
+   */
+  acp?: AcpEntry;
 }
 
 /** What an agent is doing, in the words `fleetctl agent ls` prints. */
@@ -403,6 +552,58 @@ export default function (pi) {
 `;
 
 /**
+ * The ask tool for Pi (task P21.SS1.SH1.T1). Pi takes no MCP servers, so its own extension registers `ask_owner`
+ * and runs `fleetctl ask-owner` (the same call the MCP tool makes), which holds the question and waits.
+ */
+export const PI_ASK_EXTENSION = `// Written by fleetctl: the ask_owner tool (a question for the owner, held on the Decisions page).
+import { spawn } from "node:child_process";
+const schema = ${JSON.stringify(ASK_INPUT_SCHEMA)};
+export default function (pi) {
+  pi.registerTool({
+    name: ${JSON.stringify(ASK_TOOL)},
+    label: "Ask the owner",
+    description: ${JSON.stringify(ASK_DESCRIPTION)},
+    parameters: schema,
+    async execute(_id, params, signal) {
+      const text = await new Promise((resolve) => {
+        const p = spawn("fleetctl", ["ask-owner"], { stdio: ["pipe", "pipe", "pipe"], signal });
+        let out = "";
+        p.stdout.on("data", (d) => (out += d));
+        p.stderr.on("data", (d) => (out += d));
+        p.on("error", (e) => resolve("ask_owner could not run fleetctl: " + e.message + ". Go on with your own recommendation and say so in your next report."));
+        p.on("close", () => resolve(out.trim()));
+        p.stdin.end(JSON.stringify(params));
+      });
+      return { content: [{ type: "text", text }], details: {} };
+    },
+  });
+  // report_status (task P23.SS1.SH1.T10): fleetctl report, for a Pi launch with no bash tool. No shell: argv only.
+  pi.registerTool({
+    name: ${JSON.stringify(REPORT_TOOL)},
+    label: "Report to the supervisor",
+    description: ${JSON.stringify(REPORT_DESCRIPTION)},
+    parameters: ${JSON.stringify(REPORT_INPUT_SCHEMA)},
+    async execute(_id, params, signal) {
+      const states = ${JSON.stringify(REPORT_TOOL_STATES)};
+      if (!states.includes(params.state))
+        return { content: [{ type: "text", text: "report_status refused: state must be one of " + states.join(", ") }], details: {} };
+      const argv = ["report", params.state, String(params.line ?? "")];
+      if (params.key) argv.push("--key", String(params.key));
+      const text = await new Promise((resolve) => {
+        const p = spawn("fleetctl", argv, { stdio: ["ignore", "pipe", "pipe"], signal });
+        let out = "";
+        p.stdout.on("data", (d) => (out += d));
+        p.stderr.on("data", (d) => (out += d));
+        p.on("error", (e) => resolve("report_status could not run fleetctl: " + e.message));
+        p.on("close", (code) => resolve((code === 0 ? "Reported. " : "report_status failed: ") + out.trim()));
+      });
+      return { content: [{ type: "text", text }], details: {} };
+    },
+  });
+}
+`;
+
+/**
  * Pi (task P18.SS2.SH1.T1): StarFleet Command (OmniRoute) as an OpenAI-compatible provider in
  * a models.json inside the Berth, read because PI_CODING_AGENT_DIR points there. The file names
  * the key's environment variable, never its value; the key reaches Pi in the environment only.
@@ -455,6 +656,10 @@ function piRouting(o: RoutingInput, platform?: string): RoutingLaunch {
         path: joinPath(p, dir, "extensions", "fleet-status.ts"),
         content: PI_STATUS_EXTENSION,
       },
+      {
+        path: joinPath(p, dir, "extensions", "fleet-ask.ts"),
+        content: PI_ASK_EXTENSION,
+      },
     ],
   };
 }
@@ -501,6 +706,152 @@ const CLAUDE_START_PROMPTS: readonly TrustPrompt[] = [
   { text: "new MCP servers found in this project", keys: ["esc"] },
 ];
 
+/**
+ * One ACP agent program as a Ship Class (task P20.SS1.SH1.T3): data only, run by the ACP host.
+ * `program` is the real program, so doctor's version table and the "not installed" refusal name
+ * it; `launch` is what the host starts on stdio.
+ */
+function acpProgramClass(
+  c: Pick<ShipClass, "name" | "description" | "program" | "versionFlags"> & {
+    workerName: string;
+    installHint: string;
+    signinHint: string;
+    acp: AcpEntry;
+  },
+): ShipClass {
+  return {
+    ...c,
+    args: [],
+    modelFlag: "--model",
+    // The program picks its own model; the host says so when one is asked for.
+    cheapModel: "default",
+    trustPrompts: [],
+    requireProgram: true,
+    reportsVersion: true,
+    maxLive: 5,
+    resume: { find: "acp-host", resumeArgs: (id) => ["--session", id] },
+    skillsDir: ".agents/skills",
+  };
+}
+
+/**
+ * The seven ACP agent programs. Each command and flag was read from the program's own current
+ * documentation (see docs/ship-classes.md, "ACP programs"); `versionFlags` names the flag or
+ * subcommand the ACP launch needs, and dispatch refuses a version whose help does not list it.
+ */
+export const ACP_SHIP_CLASSES: readonly ShipClass[] = [
+  acpProgramClass({
+    name: "hermes",
+    description: "Hermes Agent (over ACP)",
+    program: "hermes",
+    workerName: "Hermes",
+    versionFlags: { probe: ["--help"], flags: ["acp"] },
+    installHint:
+      "install Hermes Agent from https://hermes-agent.nousresearch.com/docs (it needs its ACP extra)",
+    signinHint: "run `hermes` once by hand and set up a model provider",
+    acp: {
+      launch: ["hermes", "acp"],
+      home: { env: "HERMES_HOME", dir: "~/.hermes" },
+    },
+  }),
+  acpProgramClass({
+    name: "droid",
+    description: "Factory Droid (over ACP)",
+    program: "droid",
+    workerName: "Droid",
+    versionFlags: { probe: ["exec", "--help"], flags: ["--output-format"] },
+    installHint: "install the Factory CLI from https://docs.factory.ai",
+    signinHint:
+      "store your Factory key with `fleetctl secret set factory-api-key` (create it at https://app.factory.ai/settings/api-keys)",
+    acp: {
+      launch: ["droid", "exec", "--output-format", "acp"],
+      secretEnv: { env: "FACTORY_API_KEY", secret: "factory-api-key" },
+    },
+  }),
+  acpProgramClass({
+    name: "kimi",
+    description: "Kimi CLI (over ACP)",
+    program: "kimi",
+    workerName: "Kimi",
+    versionFlags: { probe: ["--help"], flags: ["acp"] },
+    installHint: "install it with `uv tool install --python 3.13 kimi-cli`",
+    signinHint: "run `kimi` by hand and send /login",
+    acp: {
+      launch: ["kimi", "acp"],
+      home: { env: "KIMI_SHARE_DIR", dir: "~/.kimi" },
+      flavour: { emptyTurn: true },
+    },
+  }),
+  acpProgramClass({
+    name: "devin",
+    description: "Devin for Terminal (over ACP)",
+    program: "devin",
+    workerName: "Devin",
+    versionFlags: { probe: ["--help"], flags: ["acp"] },
+    installHint:
+      "install it with `curl -fsSL https://cli.devin.ai/install.sh | bash` (Windows: the PowerShell line on https://cli.devin.ai)",
+    signinHint: "run `devin` by hand and sign in",
+    acp: { launch: ["devin", "acp"] },
+  }),
+  acpProgramClass({
+    name: "openclaw",
+    description: "OpenClaw (over ACP, through its gateway)",
+    program: "openclaw",
+    workerName: "OpenClaw",
+    versionFlags: { probe: ["--help"], flags: ["acp"] },
+    installHint: "install it with `npm install -g openclaw`",
+    signinHint:
+      "run `openclaw onboard` by hand; its gateway must be set up and running",
+    acp: {
+      launch: ["openclaw", "acp"],
+      home: { env: "OPENCLAW_STATE_DIR", dir: "~/.openclaw" },
+      sessions: { kind: "server", name: "the OpenClaw gateway" },
+      flavour: {
+        emptyTurn: true,
+        needsGateway: {
+          name: "the OpenClaw gateway",
+          probe: ["openclaw", "gateway", "status"],
+          start: ["openclaw", "gateway"],
+          waitMs: 30_000,
+        },
+      },
+    },
+  }),
+  acpProgramClass({
+    name: "agent-zero",
+    description: "Agent Zero (over ACP, through the a0 CLI)",
+    program: "a0",
+    workerName: "Agent Zero",
+    versionFlags: { probe: ["--help"], flags: ["acp"] },
+    installHint:
+      "install the A0 CLI with `curl -LsSf https://cli.agent-zero.ai/install.sh | sh` (Windows: `irm https://cli.agent-zero.ai/install.ps1 | iex`); an Agent Zero server must be running",
+    signinHint:
+      "run `a0` by hand once, pick your Agent Zero server and sign in (`a0 acp` uses the server it remembers)",
+    acp: {
+      // `a0 acp` uses the server A0 CLI remembers, or finds a local one in Docker.
+      launch: ["a0", "acp"],
+      sessions: { kind: "server", name: "the Agent Zero server" },
+      flavour: { cumulativeText: true },
+    },
+  }),
+  acpProgramClass({
+    name: "cursor",
+    description: "Cursor Agent (over ACP, through a small driver)",
+    program: "cursor-agent",
+    workerName: "Cursor",
+    versionFlags: { probe: ["--help"], flags: ["--print"] },
+    installHint:
+      "install it with `curl https://cursor.com/install -fsS | bash` (Windows: `irm 'https://cursor.com/install?win32=true' | iex`)",
+    signinHint:
+      "run `cursor-agent login` by hand, or set CURSOR_API_KEY in your own environment",
+    acp: {
+      // `fleetctl cursor-driver` speaks the ACP subset and runs `cursor-agent -p` per prompt.
+      launch: [...selfCommand(), "cursor-driver"],
+      requires: "cursor-agent",
+    },
+  }),
+];
+
 export const SHIP_CLASSES: readonly ShipClass[] = [
   {
     name: "claude-code",
@@ -512,6 +863,7 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     trustPrompts: [...CLAUDE_START_PROMPTS],
     routing: claudeRouting,
     mcpServer: claudeMcp,
+    limits: (l, ctx) => claudeLimits(l, ctx),
     resume: {
       fixedFlag: "--session-id",
       resumeArgs: (id) => ["--resume", id],
@@ -525,7 +877,10 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     program: "codex",
     args: [],
     modelFlag: "--model",
-    cheapModel: "gpt-5.1-codex-mini",
+    // The cheapest current model in Codex 0.172's own list (`codex debug models`): "Fast and
+    // affordable model for easier tasks". gpt-5.1-codex-mini is gone from that list (task
+    // P10.SS1.SH1.T147); test/codex-models.test.ts fails when this is not in the installed list.
+    cheapModel: "gpt-6-luna",
     trustPrompts: [
       // A newer Codex is out: the menu offers "Update now", "Skip" and "Skip until next version";
       // Esc skips. A worker never updates the program (seen on the Mac with 0.172, 18 Dec 2026,
@@ -547,6 +902,7 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     ],
     routing: codexRouting,
     mcpServer: codexMcp,
+    limits: codexLimits,
     resume: { find: "codex-rollout", resumeArgs: (id) => ["resume", id] },
     transcripts: codexTranscripts,
     skillsDir: ".agents/skills",
@@ -591,6 +947,7 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
       "select login method",
     ],
     signinCommand: "fleetctl signin antigravity",
+    limits: agyLimits,
     requireProgram: true,
     maxLive: 5,
     workerName: "Antigravity",
@@ -619,6 +976,8 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     maxLive: 5,
     workerName: "OpenCode",
     routing: opencodeRouting,
+    limits: opencodeLimits,
+    mcpEnv: opencodeMcpEnv,
     resume: {
       find: "opencode-session",
       resumeArgs: (id) => ["run", "--session", id],
@@ -665,6 +1024,8 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     cheapModel: "haiku",
     trustPrompts: [...CLAUDE_START_PROMPTS],
     wrapBrief: perplexityBrief,
+    limits: (l, ctx) =>
+      claudeLimits(l, ctx, { chromeInArgs: true, harness: "perplexity" }),
     requireProgram: true,
     maxLive: 5,
     workerName: "Perplexity",
@@ -688,8 +1049,110 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     maxLive: 5,
     workerName: "Pi",
     routing: piRouting,
+    limits: piLimits,
   },
+  ...ACP_SHIP_CLASSES,
 ];
+
+/** The fake ACP program (test/fixtures/fake-acp.mjs), present in a source checkout only. */
+export const FAKE_ACP_PROGRAM = join(
+  import.meta.dir,
+  "..",
+  "test",
+  "fixtures",
+  "fake-acp.mjs",
+);
+
+/** The fake ACP program's session folder, and the variable that names another (tests). */
+export const FAKE_ACP_STORE_DIR = "~/.fleet-fake-acp/sessions";
+export const FAKE_ACP_STORE_ENV = "FAKE_ACP_STORE";
+
+/**
+ * The folder an ACP file store is in on this machine: the store's variable when set, else its
+ * `dir` with `~/` read as `home`.
+ */
+export function acpStoreDir(
+  store: Extract<AcpSessionStore, { kind: "file" }>,
+  home: string,
+  env: Record<string, string | undefined> = process.env,
+): string {
+  const set = store.env === undefined ? undefined : env[store.env];
+  if (set !== undefined && set !== "") return set;
+  const d = store.dir;
+  return d === "~" ? home : d.startsWith("~/") ? join(home, d.slice(2)) : d;
+}
+
+/** A test class backed by the fake ACP program in one flavour (task P20.SS1.SH1.T1). */
+function fakeAcpClass(
+  name: string,
+  flavour: string,
+  quirks: AcpFlavour,
+): ShipClass {
+  const bun = process.versions.bun === undefined ? "bun" : process.execPath;
+  return {
+    name,
+    description: `Test only: the fake ACP program (${flavour})`,
+    program: "fleetctl",
+    args: [],
+    modelFlag: "--model",
+    cheapModel: "fake",
+    trustPrompts: [],
+    acp: {
+      launch: [bun, FAKE_ACP_PROGRAM, "--flavour", flavour],
+      flavour: quirks,
+      // The fake keeps one JSONL file per session, as test/fixtures/fake-acp.mjs says.
+      sessions: {
+        kind: "file",
+        dir: FAKE_ACP_STORE_DIR,
+        env: FAKE_ACP_STORE_ENV,
+        file: (id) => `${id}.jsonl`,
+      },
+    },
+    resume: { find: "acp-host", resumeArgs: (id) => ["--session", id] },
+  };
+}
+
+/**
+ * Ship Classes for tests and proofs: found by name (`--class acp-fake`) but never listed with
+ * the real ones, so doctor, the version table and the class lists leave them out.
+ */
+export const TEST_SHIP_CLASSES: readonly ShipClass[] = [
+  fakeAcpClass("acp-fake", "normal", {}),
+  fakeAcpClass("acp-fake-empty", "empty", { emptyTurn: { waitMs: 3000 } }),
+  fakeAcpClass("acp-fake-cumulative", "cumulative", { cumulativeText: true }),
+  fakeAcpClass("acp-fake-gateway", "gateway", {
+    needsGateway: {
+      name: "the fake gateway",
+      probe: [
+        process.versions.bun === undefined ? "bun" : process.execPath,
+        FAKE_ACP_PROGRAM,
+        "gateway",
+        "status",
+      ],
+      start: [
+        process.versions.bun === undefined ? "bun" : process.execPath,
+        FAKE_ACP_PROGRAM,
+        "gateway",
+        "start",
+      ],
+      waitMs: 10_000,
+    },
+  }),
+];
+
+/**
+ * The argument list that starts an ACP class: this fleetctl running `acp-host` for the class.
+ * The class's model flag and any extra arguments (a resume's `--session`) follow it.
+ */
+export function acpHostArgv(
+  cls: ShipClass,
+  self: string[] = selfCommand(),
+): { program: string; args: string[] } {
+  return {
+    program: self[0] as string,
+    args: [...self.slice(1), "acp-host", "--class", cls.name],
+  };
+}
 
 /**
  * The first message of a Perplexity worker: the route (perplexity.ai in Chrome) before the
@@ -717,11 +1180,28 @@ export class AdapterError extends HcError {
 }
 
 /** A class by name, or an AdapterError listing the known names. */
+/**
+ * A recorded class by name, or undefined: `classes` when given, else the real classes and then
+ * the test ones (a fake-ACP Commander is resumed, put to sleep and teleported like any other).
+ */
+export function shipClassNamed(
+  name: string,
+  classes?: readonly ShipClass[],
+): ShipClass | undefined {
+  if (classes !== undefined) return classes.find((c) => c.name === name);
+  return (
+    SHIP_CLASSES.find((c) => c.name === name) ??
+    TEST_SHIP_CLASSES.find((c) => c.name === name)
+  );
+}
+
 export function findShipClass(
   name: string,
   classes: readonly ShipClass[] = SHIP_CLASSES,
 ): ShipClass {
-  const found = classes.find((c) => c.name === name);
+  const found =
+    classes.find((c) => c.name === name) ??
+    TEST_SHIP_CLASSES.find((c) => c.name === name);
   if (found === undefined)
     throw new AdapterError(
       "unknown_class",
@@ -730,7 +1210,62 @@ export function findShipClass(
   return found;
 }
 
+/**
+ * What one launch of the class gets for a template's effort, tools and MCP servers; a class
+ * that takes none of them (gemini, the ACP programs) says "not supported" for each.
+ */
+export function harnessLimits(
+  cls: ShipClass,
+  l: HarnessLimits,
+  ctx: LimitsContext = {},
+): LimitsLaunch {
+  return cls.limits === undefined
+    ? unsupportedLimits(cls.name, l)
+    : cls.limits(l, ctx);
+}
+
+/** The refusal for an ACP program that is not installed: what is missing and how to install it. */
+export function acpNotInstalled(cls: ShipClass, program: string): string {
+  return `${program} is not installed (not found on PATH), so ${cls.name} cannot start; to install it, ${cls.installHint ?? "see the program's own install page"}; then ${cls.signinHint ?? "sign in to it"} (nothing was bought, and no other class was tried)`;
+}
+
 /** The argument list that starts the class: program first, no shell involved. */
+/**
+ * The arguments with one `--agent <name>` only, the last given (task P10.SS1.SH1.T168): OpenCode
+ * 2.4.3 given `--agent fleet_local --agent fleet` printed its help and exited ("cli process
+ * failed: Help requested"). The last is the template's agent, whose settings the launch carries.
+ */
+export function oneAgentFlag(args: readonly string[]): string[] {
+  let last = -1;
+  for (let i = 0; i < args.length - 1; i++) if (args[i] === "--agent") last = i;
+  if (last < 0) return [...args];
+  const out: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--agent" && i !== last && i < args.length - 1) {
+      i++;
+      continue;
+    }
+    out.push(args[i] as string);
+  }
+  return out;
+}
+
+/**
+ * The program's own last error line on its screen (task P10.SS1.SH1.T168): the last line that
+ * names an error or a failure, else the last line with text; null for an empty screen.
+ */
+export function lastErrorLine(screen: string): string | null {
+  const lines = screen
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l !== "");
+  if (lines.length === 0) return null;
+  for (let i = lines.length - 1; i >= 0; i--)
+    if (/error|fail|fatal|limit reached/i.test(lines[i] as string))
+      return lines[i] as string;
+  return lines[lines.length - 1] as string;
+}
+
 export function buildArgv(
   cls: ShipClass,
   opts: {
@@ -746,7 +1281,7 @@ export function buildArgv(
     opts.program ?? cls.program,
     ...cls.args,
     ...(opts.model === undefined ? [] : [cls.modelFlag, opts.model]),
-    ...(opts.extraArgs ?? []),
+    ...oneAgentFlag(opts.extraArgs ?? []),
     // An empty flag puts the brief in as the last argument by itself (`opencode run <brief>`).
     ...(cls.messageFlag !== undefined && opts.message !== undefined
       ? cls.messageFlag === ""
@@ -816,6 +1351,8 @@ export interface LaunchOptions {
   /** Sent once the agent is idle. */
   message?: string;
   extraArgs?: string[];
+  /** MCP servers this one launch is given (the ask tool, task P21.SS1.SH1.T1), by the class's own way of taking one. */
+  mcpServers?: McpServer[];
   /** A program path to use in place of the class's own (a private install). */
   program?: string;
   /** Environment for the program, on top of the class's own. */
@@ -860,6 +1397,8 @@ export interface LaunchDeps {
    * when no `which` is given.
    */
   findProgram?: (program: string) => FoundProgram;
+  /** The command that runs this fleetctl, for an ACP class's host. Default: selfCommand(). */
+  self?: string[];
 }
 
 const probed = new Map<string, string | null>();
@@ -1022,10 +1561,43 @@ export async function launchAgent(
   const ops = createTerminalOps(client);
   if (cls.wrapBrief !== undefined && opts.message !== undefined)
     opts = { ...opts, message: cls.wrapBrief(opts.message) };
+  // An ACP program runs under this fleetctl's ACP host (task P20.SS1.SH1.T1).
+  // The program it runs is still the one that must be installed (task P20.SS1.SH1.T3).
+  const acpProgram =
+    cls.acp === undefined
+      ? undefined
+      : (cls.acp.requires ?? cls.acp.launch[0] ?? cls.program);
+  const acpCls = cls.acp === undefined ? undefined : cls;
+  if (cls.acp !== undefined)
+    cls = { ...cls, ...acpHostArgv(cls, deps.self ?? selfCommand()) };
   const find =
     deps.findProgram ??
     ((p: string) =>
       findProgram(p, { platform: deps.platform ?? process.platform }));
+  if (acpCls !== undefined && acpProgram !== undefined) {
+    const there =
+      deps.which !== undefined
+        ? deps.which(acpProgram)
+        : (Bun.which(acpProgram) ?? find(acpProgram).path);
+    if (there === null || there === undefined)
+      throw new AdapterError("blocked", acpNotInstalled(acpCls, acpProgram));
+    if (acpCls.versionFlags !== undefined) {
+      const help = (deps.probe ?? probeProgram)([
+        there,
+        ...acpCls.versionFlags.probe,
+      ]);
+      const missing =
+        help === null
+          ? []
+          : acpCls.versionFlags.flags.filter((f) => !help.includes(f));
+      if (missing.length > 0)
+        throw new AdapterError(
+          "blocked",
+          `this version of ${acpProgram} does not list ${missing.join(", ")} in its help, which ${acpCls.name} needs to run over ACP; update ${acpProgram} (${acpCls.installHint ?? "see its install page"}) (no other class was tried)`,
+        );
+    }
+    cls = { ...cls, requireProgram: false, versionFlags: undefined };
+  }
   if (cls.requireProgram) {
     const program = opts.program ?? cls.program;
     // A shell reached over ssh may not have ~/.local/bin on its PATH: without a `which`
@@ -1062,6 +1634,20 @@ export async function launchAgent(
         "limit",
         `at most ${cls.maxLive} ${cls.workerName ?? cls.name} workers may run at once and ${live} ${live === 1 ? "is" : "are"} running; close one or wait for one to finish`,
       );
+  }
+  if (opts.mcpServers !== undefined && opts.mcpServers.length > 0) {
+    const args = [...(opts.extraArgs ?? [])];
+    let env = { ...opts.env };
+    for (const s of opts.mcpServers) {
+      if (cls.mcpServer !== undefined) args.push(...cls.mcpServer(s));
+      if (cls.mcpEnv !== undefined)
+        env = { ...env, ...cls.mcpEnv(s, { ...cls.env, ...env }) };
+    }
+    opts = {
+      ...opts,
+      extraArgs: args,
+      ...(Object.keys(env).length === 0 ? {} : { env }),
+    };
   }
   if (opts.sandbox !== undefined) {
     const own = sandboxedClassArgs(cls.name);
@@ -1175,13 +1761,22 @@ export async function launchAgent(
         opts.message !== undefined
       )
         break;
-      if (state === "exited" || state === "error")
+      if (state === "exited" || state === "error") {
+        // The program's own words say why (task P10.SS1.SH1.T168: "Help requested").
+        let said: string | null = null;
+        try {
+          said = lastErrorLine((await ops.read(address)).text);
+        } catch {
+          said = null;
+        }
+        const own = said === null ? "" : `: ${said}`;
         throw new AdapterError(
           state,
           state === "exited"
-            ? `${cls.name} ended before it was ready (${terminal.reason ?? "no reason given"}, exit code ${terminal.exit_code ?? "none"})`
-            : `${cls.name} reported an error before it was ready${terminal.status?.msg ? `: ${terminal.status.msg}` : ""}`,
+            ? `${cls.name} ended before it was ready (${terminal.reason ?? "no reason given"}, exit code ${terminal.exit_code ?? "none"})${own}`
+            : `${cls.name} reported an error before it was ready${terminal.status?.msg ? `: ${terminal.status.msg}` : own}`,
         );
+      }
       // Not idle yet: a trust prompt may be what it is waiting on.
       shown = (await ops.read(address)).text;
       const screen = shown.toLowerCase();

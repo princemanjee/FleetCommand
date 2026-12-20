@@ -3,7 +3,7 @@
 // reference (`bin/fm-...`) is left. Standard library only; the file is found with ./paths.ts.
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { type Platform, joinPath } from "./paths.ts";
+import { joinPath, type Platform } from "./paths.ts";
 
 /**
  * Every command fleetctl has, by first word. A list is the subcommands that word takes; an
@@ -14,7 +14,8 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   commission: [],
   run: [],
   api: [],
-  git: [],
+  git: ["status", "files", "diff", "show", "log"],
+  fs: ["tree", "read", "stat"],
   charter: ["check"],
   spacedock: ["ls", "list", "show", "set"],
   source: ["add", "set", "ls", "list", "show", "rm", "remove"],
@@ -32,6 +33,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
     "done",
     "block",
     "health",
+    "backfill-agents",
   ],
   task: [
     "add",
@@ -51,7 +53,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   decommission: [],
   secret: ["set", "get", "list", "remove", "share"],
   sector: ["ls", "here", "import", "rm"],
-  services: ["check", "ensure", "install"],
+  services: ["list", "migrate", "check", "ensure", "install"],
   signin: ["antigravity"],
   exec: [],
   hc: ["discover", "status"],
@@ -66,19 +68,24 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
     "remove",
     "lead",
     "card",
+    "template",
   ],
   events: [],
   dispatch: [],
   teardown: [],
   recover: [],
   resume: [],
+  fork: [],
+  rewind: [],
   hold: ["answer", "defer", "list"],
   bearings: [],
   status: [],
   answer: [],
   watch: ["stop", "status", "supervisor", "manual-stop", "reset-restarts"],
+  director: ["plan", "pass", "login-check", "memory"],
   wake: ["ls", "hook", "deliver", "compact"],
   land: ["status", "run", "retry", "setup"],
+  reposync: ["add", "ls", "rm", "run"],
   lesson: [
     "add",
     "list",
@@ -92,12 +99,15 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
     "config",
   ],
   loop: ["add", "list", "rm"],
+  workflow: ["run", "resume", "stop", "ls", "show"],
   wait: [],
   preview: [],
+  term: ["serve", "open"],
   teleport: ["check", "arrive"],
   sync: [],
   dev: ["gate"],
   lint: ["agents", "skills"],
+  livestore: ["up", "down", "status"],
   ship: ["launch", "ls", "show", "resume", "merge"],
   fighter: ["launch", "accept", "ls", "reservations"],
   fleet: ["ls", "home", "root", "move-home", "leftovers"],
@@ -139,6 +149,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   owner: ["wait", "set", "show"],
   sandbox: ["on", "off", "setup"],
   guard: ["on", "off", "check", "hook"],
+  permission: ["hook"],
 };
 
 export interface LintProblem {

@@ -95,10 +95,14 @@ export interface DecisionRecord {
   prompt: string;
   options: StoredOption[];
   multi?: boolean;
+  /** A file without a kind reads as a decision (task P21.SS1.SH1.T2); no file is rewritten for it. */
+  kind?: Hold["kind"];
+  expires?: string;
   reasons: string;
   state: HoldState;
   until?: string;
   source?: string;
+  copyOf?: string;
   answer?: Hold["answer"];
   publish?: Hold["publish"];
   /** The machine that held it: the one that keeps writing its content while its state stays the same. */
@@ -176,10 +180,13 @@ export function recordOf(
     prompt: h.prompt,
     options: h.options,
     ...(h.multi ? { multi: true } : {}),
+    ...(h.kind === undefined || h.kind === "decision" ? {} : { kind: h.kind }),
+    ...(h.expires === undefined ? {} : { expires: h.expires }),
     reasons: h.reasons,
     state: h.state,
     ...(h.until === undefined ? {} : { until: h.until }),
     ...(h.source === undefined ? {} : { source: h.source }),
+    ...(h.copyOf === undefined ? {} : { copyOf: h.copyOf }),
     ...(h.answer === undefined ? {} : { answer: h.answer }),
     ...(h.publish === undefined ? {} : { publish: h.publish }),
     held_on: heldOn,
@@ -294,9 +301,12 @@ function applyRecord(plan: Plan, r: DecisionRecord, at: string): Plan {
     prompt: r.prompt,
     options: r.options,
     ...(r.multi ? { multi: true } : {}),
+    ...(r.kind === undefined || r.kind === "decision" ? {} : { kind: r.kind }),
+    ...(r.expires === undefined ? {} : { expires: r.expires }),
     reasons: r.reasons,
     state: r.state,
     ...(r.source === undefined ? {} : { source: r.source }),
+    ...(r.copyOf === undefined ? {} : { copyOf: r.copyOf }),
     ...(r.until === undefined ? {} : { until: r.until }),
     ...(r.answer === undefined ? {} : { answer: r.answer }),
     ...(r.publish === undefined ? {} : { publish: r.publish }),

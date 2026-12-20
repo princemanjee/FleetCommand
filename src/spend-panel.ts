@@ -5,7 +5,18 @@
 // it, the day's Claude Code and Codex usage from the session logs. An agent is marked as
 // outside the gateway when its session logs show more tokens than StarFleet Command served
 // for it. Standard library only; every path goes through ./paths.ts.
+import { homedir } from "node:os";
 import { flagString, parseArgs } from "./args.ts";
+import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
+import type { LedgerRecord } from "./ledger.ts";
+import {
+  DEFAULT_TOKEN_DRIFT_PERCENT,
+  type TaskTokenRow,
+  tokensByTaskRows,
+} from "./token-views.ts";
+import { recordsOfKinds, tokenRecordsOf } from "./usage-tokens-cli.ts";
+import { WORKFLOW_CALL_KIND, WORKFLOW_RUN_KIND } from "./workflow-run.ts";
+import { workflowBuckets, workflowOfTasks } from "./workflow-views.ts";
 import { readProviders } from "./providers.ts";
 import { resolveTarget } from "./route.ts";
 import type { SecretOptions } from "./secret-store.ts";
@@ -52,7 +63,7 @@ export interface SpendPanel {
   period: SpendPeriod;
   /** Equals `total` of `fleetctl spend --period today --json` for the same day. */
   total: SpendTotals;
-  by: Record<SpendDimension, SpendBucket[]>;
+  by: Record<SpendDimension | "workflow", SpendBucket[]>;
   ships: ShipShield[];
   agents: AgentUsage[];
   /** P8.SS1.SH1.T42: the last 7 UTC days ending with `day` (`week.since` .. `day`), for the dashboards'
@@ -60,6 +71,20 @@ export interface SpendPanel {
   week: { since: string; until: string; total: SpendTotals } | null;
   /** P8.SS1.SH1.T47: the calendar month of `day` to `day` (UTC), for "this month"; null when that read failed. */
   month: { since: string; until: string; total: SpendTotals } | null;
+  /**
+   * Task P20.SS2.SH1.T2: Tokens by Task for `day`, every program, from the `usage.tokens` records, each beside what
+   * OmniRoute spent on the same Task and flagged where the two disagree by more than `token_drift_percent`.
+   */
+  tokens_by_task: TaskTokenRow[];
+  token_drift_percent: number;
+}
+
+/** The records of one UTC day (the panel's day is a UTC day, as StarFleet Command counts it). */
+export function recordsOfDay(
+  records: readonly LedgerRecord[],
+  day: string,
+): LedgerRecord[] {
+  return records.filter((r) => r.ts.slice(0, 10) === day);
 }
 
 /** The first day of the calendar month of `day` (YYYY-MM-DD). */
@@ -153,13 +178,30 @@ export async function buildSpendPanel(
       catalog.keyToRank.set(k, r);
   }
   const localProviders = readProviders(o).map((p) => p.name);
-  const by = {} as Record<SpendDimension, SpendBucket[]>;
+  const by = {} as Record<SpendDimension | "workflow", SpendBucket[]>;
   for (const d of SPEND_DIMENSIONS)
     by[d] = buildSpendBy(entries, d, {
       localProviders,
       catalog,
       period,
     }).groups;
+  // Task P21.SS4.SH1.T3: the Task buckets summed by the workflow run their Task belongs to.
+  by.workflow = [];
+  try {
+    by.workflow = workflowBuckets(
+      by.task,
+      workflowOfTasks(
+        recordsOfKinds(
+          o.home ?? homedir(),
+          [WORKFLOW_RUN_KIND, WORKFLOW_CALL_KIND],
+          o.repo,
+          o.cwd,
+        ),
+      ),
+    );
+  } catch {
+    // no ledger to read: no workflow group
+  }
   const usage = buildUsage({
     home: o.home ?? "",
     platform: o.platform,
@@ -200,9 +242,30 @@ export async function buildSpendPanel(
   } catch {
     month = null;
   }
+  const drift =
+    readFleetSettings(getFleetHome(o))?.token_drift_percent ??
+    DEFAULT_TOKEN_DRIFT_PERCENT;
+  let tokensByTask: TaskTokenRow[] = [];
+  try {
+    const omni = new Map(
+      by.task.map((b) => [
+        b.id,
+        { tokens: b.input + b.output, cost_usd: b.cost_usd },
+      ]),
+    );
+    tokensByTask = tokensByTaskRows(
+      recordsOfDay(tokenRecordsOf(o.home ?? homedir(), o.repo, o.cwd), day),
+      omni,
+      drift,
+    );
+  } catch {
+    // no ledger to read: the page says there are no token records
+  }
   return {
     day,
     period,
+    tokens_by_task: tokensByTask,
+    token_drift_percent: drift,
     total: totalEntries(entries, localProviders),
     week,
     month,
@@ -244,7 +307,7 @@ export async function runSpendPanelCommand(
     o.out(
       `${panel.day}: ${panel.total.requests} request(s), $${panel.total.cost_usd.toFixed(4)}`,
     );
-    for (const d of SPEND_DIMENSIONS)
+    for (const d of [...SPEND_DIMENSIONS, "workflow" as const])
       for (const g of panel.by[d])
         o.out(
           `${d} ${g.id}: $${g.cost_usd.toFixed(4)}, ${g.requests} request(s)`,

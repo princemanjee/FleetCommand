@@ -8,6 +8,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { holdApprovals } from "./approvals.ts";
 import { autoApproveHere } from "./auto-approve-home.ts";
 import {
   BEARINGS_SCHEMA,
@@ -45,6 +46,7 @@ import {
   withFallback,
 } from "./decision-options.ts";
 import {
+  NOT_CAUGHT_UP,
   pushDecisions,
   recordPush,
   retryUnsynced,
@@ -94,6 +96,7 @@ import {
   syncPlan,
   updatePlan,
 } from "./plan-store.ts";
+import { expirePermissions } from "./permission.ts";
 import { holdRecordedDecisions } from "./recorded-decisions.ts";
 import { holdReportedDecisions } from "./reported-decisions.ts";
 import { settleReviews } from "./review-close.ts";
@@ -107,6 +110,10 @@ export interface HoldInput {
   options: StoredOption[];
   /** Whether the answer may choose more than one option. */
   multi?: boolean;
+  /** `permission` for a prompt answered allow once, for the session or deny (task P21.SS1.SH1.T2); a decision by default. */
+  kind?: import("./plan-store.ts").HoldKind;
+  /** A permission hold: when it is denied for want of an answer (ISO time). */
+  expires?: string;
   reasons: string;
   /**
    * Never approve it automatically: the hold is made only so the owner's own choice can answer it at once (the
@@ -115,6 +122,11 @@ export interface HoldInput {
   noAuto?: boolean;
   /** Where the decision came from, kept on the hold: a recorded decision's place, or a worker's report (`report:...`). */
   source?: string;
+  /**
+   * Asked inside the plan's lock, on the plan as it is then: a hold it returns stands in for a new one, so two
+   * writers (a report's own hold and a hold sync) that both saw no hold cannot both make one (task P10.SS1.SH1.T160).
+   */
+  reuse?: (plan: import("./plan-store.ts").Plan) => PlanItem | undefined;
 }
 
 function requirePlanIn(plan: import("./plan-store.ts").Plan | undefined) {
@@ -149,11 +161,19 @@ export async function holdTask(
     throw new PlanError("the options must differ");
   // An id another machine already gave a decision (its file came in by git) is not given again.
   const taken = new Set(readDecisionFiles(root).keys());
-  const { item, origin } = await updatePlan(root, o, (current) => {
-    const { plan, item } = addHold(requirePlanIn(current), input, taken);
+  const { item, origin, reused } = await updatePlan(root, o, (current) => {
+    const now = requirePlanIn(current);
+    const had = input.reuse?.(now);
+    if (had !== undefined)
+      return {
+        plan: undefined,
+        result: { item: had, origin: undefined, reused: true },
+      };
+    const { plan, item } = addHold(now, input, taken);
     const origin = plan.items.find((i) => i.id === input.origin);
-    return { plan, result: { item, origin } };
+    return { plan, result: { item, origin, reused: false } };
   });
+  if (reused) return item;
   if (
     input.noAuto !== true &&
     autoApproveOn() &&
@@ -232,6 +252,10 @@ export function addHold(
       prompt: input.prompt,
       options: input.options,
       ...(input.multi ? { multi: true } : {}),
+      ...(input.kind === undefined || input.kind === "decision"
+        ? {}
+        : { kind: input.kind }),
+      ...(input.expires === undefined ? {} : { expires: input.expires }),
       reasons: input.reasons,
       state: "open",
       ...(input.source === undefined ? {} : { source: input.source }),
@@ -261,7 +285,146 @@ export interface AnswerInput {
   own?: string;
   /** Who answered (task P10.SS1.SH1.T134); left out for an automatic approval, which no one answered. */
   by?: AnswerBy;
+  /** The decision this one is closed as a copy of (task P10.SS1.SH1.T160); set by `closeAsCopy` only. */
+  copyOf?: string;
   now?: Date;
+}
+
+/** The words a decision closed as a copy waits with until the decision it copies is answered. */
+export const COPY_WAITING = "closed as a copy of";
+
+/**
+ * Close a duplicate decision (task P10.SS1.SH1.T160): it leaves the Decisions page at once and keeps the id of the
+ * decision it copies. When that one is answered already its answer is copied now; otherwise the copy is made the
+ * moment it is answered (`copyAnswers`, run by `answerHold`). Both must be held decisions; the one copied may not
+ * itself be a copy.
+ */
+export async function closeAsCopy(
+  root: string,
+  id: string,
+  copyOf: string,
+  o: DecisionFileOptions = {},
+): Promise<PlanItem> {
+  if (id === copyOf)
+    throw new PlanError("a decision cannot be closed as a copy of itself");
+  const plan = requirePlanIn(readPlan(root, o));
+  const dup = heldItem(plan, id);
+  const orig = heldItem(plan, copyOf);
+  if ((dup.hold as Hold).state === "answered")
+    throw new PlanError(`${id} is already answered`);
+  if ((orig.hold as Hold).copyOf !== undefined)
+    throw new PlanError(
+      `${copyOf} is itself closed as a copy of ${(orig.hold as Hold).copyOf}; name that one`,
+    );
+  const from = (orig.hold as Hold).answer;
+  const texts = optionTexts((dup.hold as Hold).options);
+  const chosen = from?.chosen ?? [];
+  const mappable =
+    from !== undefined &&
+    chosen.length > 0 &&
+    chosen.every((c) => texts.includes(c));
+  const done = await answerInPlan(
+    root,
+    {
+      id,
+      option: mappable ? (chosen[0] as string) : CUSTOM_OPTION,
+      ...(mappable && chosen.length > 1 ? { more: chosen.slice(1) } : {}),
+      words:
+        from === undefined
+          ? `${COPY_WAITING} ${copyOf}; its answer is copied when it arrives`
+          : from.words,
+      by: "first-mate",
+      copyOf,
+    },
+    o,
+  );
+  await recordDecision(root, done.id, o);
+  return done;
+}
+
+/** The words a decision closed as not needed is answered with, before the reason given. */
+export const NOT_NEEDED = "closed as not needed:";
+
+/**
+ * Close a decision that needs no answer and has no copy to name (task P10.SS1.SH1.T175: the docs questions the
+ * Linux containers raised, which only the plan home may publish). It leaves the Decisions page answered by the
+ * First Mate in its own words, choosing none of the options, so nothing an option would start (a docs publish) runs.
+ */
+export async function closeNotNeeded(
+  root: string,
+  id: string,
+  why: string,
+  o: DecisionFileOptions = {},
+): Promise<PlanItem> {
+  if (why.trim() === "")
+    throw new PlanError("--not-needed needs the reason, in plain words");
+  const done = await answerInPlan(
+    root,
+    {
+      id,
+      option: CUSTOM_OPTION,
+      words: `${NOT_NEEDED} ${why.trim()}`,
+      by: "first-mate",
+    },
+    o,
+  );
+  await recordDecision(root, done.id, o);
+  return done;
+}
+
+/**
+ * After a decision is answered, the decisions closed as copies of it take its answer (task P10.SS1.SH1.T160).
+ * Returns the ids that took it.
+ */
+export async function copyAnswers(
+  root: string,
+  from: PlanItem,
+  o: DecisionFileOptions = {},
+): Promise<string[]> {
+  const answer = from.hold?.answer;
+  if (answer === undefined) return [];
+  const waiting = (p: import("./plan-store.ts").Plan) =>
+    p.items.filter(
+      (i) =>
+        i.hold?.copyOf === from.id &&
+        i.hold.state === "answered" &&
+        i.hold.answer?.words.startsWith(COPY_WAITING) === true,
+    );
+  const now = readPlan(root, o);
+  if (now === undefined || waiting(now).length === 0) return [];
+  const ids = await updatePlan(root, answeringDecision(o), (current) => {
+    const plan = requirePlanIn(current);
+    const hit = waiting(plan);
+    if (hit.length === 0) return { plan: undefined, result: [] as string[] };
+    const ids = hit.map((i) => i.id);
+    return {
+      plan: {
+        ...plan,
+        items: plan.items.map((i) => {
+          if (!ids.includes(i.id)) return i;
+          const h = i.hold as Hold;
+          const texts = optionTexts(h.options);
+          const fit = (answer.chosen ?? []).every((c) => texts.includes(c));
+          const chosen = fit ? (answer.chosen ?? []) : [];
+          return {
+            ...i,
+            hold: {
+              ...h,
+              answer: {
+                ...answer,
+                option: chosen.length === 0 ? CUSTOM_OPTION : chosen.join("; "),
+                chosen,
+                by: "first-mate" as const,
+              },
+            },
+          };
+        }),
+      },
+      result: ids,
+    };
+  });
+  for (const id of ids) await recordDecision(root, id, o);
+  return ids;
 }
 
 /** The option recorded when the Fleet Admiral answers in their own words, choosing none of the listed ones. */
@@ -275,6 +438,12 @@ export async function answerHold(
 ): Promise<PlanItem> {
   const done = await answerInPlan(root, input, o);
   await recordDecision(root, done.id, o);
+  // Decisions closed as copies of this one take its answer now (task P10.SS1.SH1.T160).
+  try {
+    await copyAnswers(root, done, o);
+  } catch {
+    // the answer stands; the copy is made by the next answer or `fleetctl hold close`
+  }
   // A lesson scan's decision (P15.SS3.SH1.T2): the lessons chosen are saved, the rest dropped.
   if (done.hold?.source?.startsWith("lesson-scan:")) {
     try {
@@ -285,7 +454,8 @@ export async function answerHold(
     }
   }
   // An answer against the recommendation is a correction: it becomes a proposed lesson (P15.SS3.SH1.T1).
-  if (done.hold !== undefined) {
+  // A permission prompt's answer is no lesson: allowing a tool is not a correction of a recommendation.
+  if (done.hold !== undefined && done.hold.kind !== "permission") {
     try {
       const { proposeFromDecision } = await import("./lesson-corrections.ts");
       await proposeFromDecision(root, done.id, done.hold, o);
@@ -346,6 +516,7 @@ function answerInPlan(
         ...hold,
         state: "answered",
         until: undefined,
+        ...(input.copyOf === undefined ? {} : { copyOf: input.copyOf }),
         answer: {
           option: chosen,
           words: input.words,
@@ -479,6 +650,10 @@ export interface BearingHold {
   gates: { id: string; title: string; status: string };
   /** Where the decision is recorded as open, for one held from a spec, ticket or ADR. */
   source?: string;
+  /** `permission` for a prompt on the Prompts tab; absent reads as a decision (task P21.SS1.SH1.T2). */
+  kind?: "permission";
+  /** A permission prompt: when it is denied for want of an answer. */
+  expires?: string;
 }
 
 export interface AnsweredHold {
@@ -569,6 +744,8 @@ export function openHolds(
             prompt: r.prompt,
             options: r.options,
             ...(r.multi ? { multi: true } : {}),
+            ...(r.kind === undefined ? {} : { kind: r.kind }),
+            ...(r.expires === undefined ? {} : { expires: r.expires }),
             reasons: r.reasons,
             state: r.state,
             ...(r.until === undefined ? {} : { until: r.until }),
@@ -604,6 +781,8 @@ export function openHolds(
         status: origin?.status ?? "",
       },
       ...(h.source === undefined ? {} : { source: h.source }),
+      ...(h.kind === "permission" ? { kind: "permission" as const } : {}),
+      ...(h.expires === undefined ? {} : { expires: h.expires }),
     });
   }
   return out;
@@ -750,6 +929,8 @@ export const HOLD_USAGE = [
   "       fleetctl hold answer <id> --option <text|number> --words <the Fleet Admiral's exact words>",
   "       fleetctl answer <id> [--option <text|number> ...] [--words <words>] [--by first-mate|fleet-admiral]  (options, your own words, or both; several --option only on a --multi decision; --by defaults to first-mate, the Decisions page sends fleet-admiral)",
   "       fleetctl hold defer <id> --until <YYYY-MM-DD>",
+  "       fleetctl hold close <id> --as-copy-of <id>  (First Mate only: close a duplicate decision; it takes the other's answer when it arrives)",
+  "       fleetctl hold close <id> --not-needed <why>  (First Mate only: close a decision that needs no answer; nothing is chosen, nothing runs)",
   "       fleetctl hold suggest <id|task> [--json]  (2 to 4 options from a cheap model for a decision with none, else the fixed fallback; a model answer is kept)",
   "       fleetctl hold list [--json]",
   "       fleetctl hold publish-docs <id> [--commit <sha>]  (the docs update decision: publish where Docker answers and keep the outcome on it)",
@@ -990,7 +1171,21 @@ async function decisionFilesCommand(
       const r = await syncDecisions(root, po);
       // A worker's needs-decision report already in the ledger is held here (task P10.SS1.SH1.T121).
       const rep = await holdReportedDecisions(root, po);
-      const written = [...r.written, ...rep.held];
+      // A pending fleetctl ask approval gets its hold, once (task P21.SS1.SH1.T2); an unanswered prompt past its
+      // expiry is denied.
+      const carried = await holdApprovals(root, po);
+      const expired = await expirePermissions(root, po);
+      const written = [...r.written, ...rep.held, ...carried.held];
+      if (carried.held.length > 0)
+        o.out(
+          `held from pending approvals: ${carried.held.length} (${carried.held.join(", ")})`,
+        );
+      if (carried.answered.length > 0)
+        o.out(
+          `answered from their recorded approval: ${carried.answered.join(", ")}`,
+        );
+      if (expired.length > 0)
+        o.out(`denied for want of an answer: ${expired.join(", ")}`);
       o.out(
         `synced: ${written.length} file${written.length === 1 ? "" : "s"} written${written.length ? ` (${written.join(", ")})` : ""}, ${r.applied.length} taken into the plan${r.applied.length ? ` (${r.applied.join(", ")})` : ""}`,
       );
@@ -1024,8 +1219,12 @@ async function decisionFilesCommand(
     if (c.line.startsWith("kept out of git")) return 0; // a public repository: nothing to push (task P8.SS1.SH1.T91)
     // Decision commits waiting to go go at once, so the other machines' next pull has them.
     if (f.noPush) return 0;
-    o.out(pushDecisions(root).line);
+    const p = pushDecisions(root);
+    // A checkout that could not follow origin is said on stderr and fails the command (task P10.SS1.SH1.T145).
+    const stuck = p.line.includes(NOT_CAUGHT_UP);
+    (stuck ? o.err : o.out)(p.line);
     if (c.line.startsWith("skipped")) recordPush(root, false, c.line);
+    if (stuck) return 1;
     const left = unsyncedAnswers(root, { graceMs: 0 });
     if (left.length === 0) return 0;
     o.err(unsyncedLine(root, left));
@@ -1044,7 +1243,11 @@ export async function runHoldCommand(
   if (sub === "sync" || sub === "commit")
     return decisionFilesCommand(sub, args.slice(1), o);
   const verb =
-    sub === "answer" || sub === "defer" || sub === "list" || sub === "suggest"
+    sub === "answer" ||
+    sub === "defer" ||
+    sub === "list" ||
+    sub === "suggest" ||
+    sub === "close"
       ? sub
       : "hold";
   const name = verb === "hold" ? "fleetctl hold" : `fleetctl hold ${verb}`;
@@ -1062,6 +1265,7 @@ export async function runHoldCommand(
         defer: ["until", "root"],
         list: ["root"],
         suggest: ["root"],
+        close: ["as-copy-of", "not-needed", "root"],
       }[verb] as string[],
       verb === "list" || verb === "suggest"
         ? ["json"]
@@ -1146,6 +1350,41 @@ export async function runHoldCommand(
               `  ${i + 1}. ${x.text}${x.recommended ? " (recommended)" : ""}: ${x.reason}`,
             );
       }
+    } else if (verb === "close") {
+      const of = one(f, "as-copy-of");
+      const notNeeded = one(f, "not-needed");
+      if ((of === undefined) === (notNeeded === undefined))
+        throw new PlanError(
+          "close needs one of --as-copy-of <id> or --not-needed <why>",
+        );
+      // First Mate only: a worker's berth never closes a decision (task P10.SS1.SH1.T160).
+      const { resolveSpacedock } = await import("./report.ts");
+      let berth: string | undefined;
+      try {
+        berth = resolveSpacedock(
+          one(f, "root") ?? o.cwd ?? ".",
+          po.platform,
+          po.home,
+        ).berth;
+      } catch {
+        berth = undefined;
+      }
+      if (berth !== undefined)
+        throw new PlanError(
+          "only the First Mate closes a decision; run it from the repository, not a berth",
+        );
+      if (notNeeded !== undefined) {
+        // Nothing is chosen, so nothing runs after it (no docs publish): task P10.SS1.SH1.T175.
+        const item = await closeNotNeeded(root, target, notNeeded, po);
+        o.out(`closed ${item.id} as not needed: ${notNeeded.trim()}`);
+        return 0;
+      }
+      const item = await closeAsCopy(root, target, of as string, po);
+      o.out(
+        item.hold?.answer?.words.startsWith(COPY_WAITING)
+          ? `closed ${item.id} as a copy of ${of}; it takes ${of}'s answer when it arrives`
+          : `closed ${item.id} as a copy of ${of}; copied the answer: ${item.hold?.answer?.option}`,
+      );
     } else if (verb === "answer") {
       const option = one(f, "option");
       const words = one(f, "words");
@@ -1253,7 +1492,7 @@ export async function runBearingsCommand(
         // Task P8.SS1.SH1.T90: the shared plan first (a pulled plan taken in, this plan shared, a merge git left
         // unfinished on it completed), so the decisions below sit under the same tasks on every machine.
         try {
-          const fixed = finishUnmergedPlan(d.path);
+          const fixed = await finishUnmergedPlan(d.path);
           if (fixed !== undefined) o.err(`${d.name}: ${fixed}`);
           await syncPlan(d.path, po);
         } catch (e) {
@@ -1271,6 +1510,17 @@ export async function runBearingsCommand(
         await holdReportedDecisions(d.path, po).catch((e: unknown) => {
           o.err(
             `${d.name}: workers' decisions not held: ${(e as Error).message}`,
+          );
+        });
+        // Task P21.SS1.SH1.T2: pending approvals become permission holds, and a prompt past its expiry is denied.
+        await holdApprovals(d.path, po).catch((e: unknown) => {
+          o.err(
+            `${d.name}: pending approvals not held: ${(e as Error).message}`,
+          );
+        });
+        await expirePermissions(d.path, po).catch((e: unknown) => {
+          o.err(
+            `${d.name}: expired prompts not denied: ${(e as Error).message}`,
           );
         });
         await holdBlockedTasks(d.path, po).catch((e: unknown) => {

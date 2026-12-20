@@ -9,7 +9,7 @@ Plan task 44. A launched agent must reach the working state and then the idle st
 | Claude Code (`claude-code`) | **Proven.** Launched with `--model haiku`; `agent ls` went `working -> idle`. | **Proven.** Same run; the harness first asked "Is this a project you created or one you trust?" in the fresh clone and the adapter answered it. |
 | Codex (`codex`) | **Not proven.** `codex` is not installed on this machine. | **Not proven.** `codex` is on `PATH`, but its native binary is missing, so even `codex --version` fails (`spawn .../codex ENOENT`) and a launch ends at once with exit code 1. |
 
-Nothing was installed or signed in to for this task. The Codex entry (its program, `--model` flag, cheapest model `gpt-5.1-codex-mini` and trust prompt text) is written from the harness's documented behaviour and is untested against a running Codex; so is whether Codex reports its status to herdr-core the way Claude Code does. The adapter does not depend on the answer to the first: the launch waits for the core to report the terminal idle, and fails with `not_ready` after the timeout if it never does.
+Nothing was installed or signed in to for this task. The Codex entry (its program, `--model` flag, cheapest model `gpt-6-luna` and trust prompt text) is written from the harness's documented behaviour and is untested against a running Codex; so is whether Codex reports its status to herdr-core the way Claude Code does. The adapter does not depend on the answer to the first: the launch waits for the core to report the terminal idle, and fails with `not_ready` after the timeout if it never does.
 
 ## How the proof was run
 
@@ -169,3 +169,7 @@ dispatched P2.SS1.SH1.T1 as t17b (claude-code) in .../FleetCommand/.fleet/spaced
 ```
 
 `hc get t17b --json` showed `argv` `["/Users/<owner>/.local/bin/claude"]`, `state` `live` and status `working` on the Task's brief, and the worker's `PATH` held `~/.local/bin`, `~/.bun/bin` and `/opt/homebrew/bin`, so it finds fleetctl and bun. Antigravity and OpenCode take the same path in the code and in `test/program-path.test.ts`; only Claude Code was dispatched for real.
+
+## ACP programs (task P20.SS1.SH1.T3)
+
+Seven more Ship Classes run agent programs that speak ACP: `hermes`, `droid`, `kimi`, `devin`, `openclaw`, `agent-zero` and `cursor`. They are not proven on a real machine yet: none is installed on the PC, and the proofs wait for the owner to install and sign in to the ones he wants (P20.SS1.SH1.T4). What is proven is the entries against the fake ACP program, the refusal when a program is not installed, and doctor's rows. The commands each entry uses are in `docs/development.md`, "The seven ACP program entries".

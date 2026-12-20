@@ -23,6 +23,10 @@ Command names (such as `fleetctl spacedock`, `fleetctl berth`, `fleetctl ship`, 
 | agent | Commander | The worker agent running in an isolated copy to complete a single task. |
 | sub agent | Fighter | A worker its Commander starts for one Target (a single work item). |
 | machine | Sector | A machine (a computer, a virtual machine or a container) that runs a fleet instance and herdr-core, named by its herdr-core machine name (ADR 0003). |
+| service | Service | A long-running program the fleet relies on (OmniRoute, the live store, a Docker service, the plan home, the watcher). Each has a probe, a keeper and a host; the list is `<fleet home>/services.json` (`fleetctl services list`). |
+| host | Host | The Sector a service runs on, or `every` for a per-machine service such as the watcher. A machine checks only the services it hosts; the plan home service's host is the `plan_home_sector` setting. |
+| movable | Movable | A service whose host may be changed: it is not locked and its `may_run_on` names more than one Sector. |
+| locked | Locked | A service a rule ties to its `may_run_on` Sectors (Docker and oMLX on the Mac, rule pack section 7; the live store, ADR 0012); the lock names the rule, and a file whose locked service names a host outside `may_run_on` is refused. |
 | paired Sectors | paired Sectors | The Sectors the merge guard needs a pass from before a merge: the fleet setting `paired_sectors`, default `windows` and `macos`, set with `fleetctl sector pair` (ADR 0003). |
 | plan home | plan home | The one machine that holds every project's one plan, named by the fleet setting `plan_home_sector` (`fleetctl plan home`); other machines' plan changes merge into it (task P10.SS1.SH1.T83). |
 | repo | Spacedock | A git repository commissioned for FleetCommand. |
@@ -60,4 +64,27 @@ Command names (such as `fleetctl spacedock`, `fleetctl berth`, `fleetctl ship`, 
 | teleport | teleport | Moving a Commander, with its Berth branch and native session, from one Sector to another and resuming it there. |
 | loop | loop | A recurring Task template the watcher dispatches on a schedule, reporting only when something needs the owner. |
 | command guard | command guard | The hook dispatch installs in each Berth that refuses a few catastrophic shell commands (wiping a disk, deleting a home folder or a hosted repository). An accident net, not a sandbox (ADR 0007). |
+| design system | design system | One of the owner's published visual languages, each a zip of tokens, styles and components; the site uses Hyperreal 3D and Terminal, copied in by a script, never edited here (ADR 0011). |
+| brand hue | brand hue | The one hue, in degrees, that a design system makes every colour from; one number recolours both systems on the site. |
+| theme control | Prism control panel | The round button on a design-system page that opens the panel setting its hue, light setting, colour mixing and contrast; both of the site's systems share it. |
+| home page | home page | The front page of the FleetCommand site (`index.md`), which markets and demonstrates FleetCommand; the docs pages sit behind it at `/docs/`. |
+| replayed run | replayed run | A real `fleetctl` session recorded once and played back line by line in a Terminal window on the home page; every line comes from the recording. |
+| ACP host | ACP host | The fleetctl process in a herdr terminal that drives an agent program speaking ACP (the Agent Client Protocol): it shows the program's turns as text, takes typed lines as prompts and reports idle and working (ADR 0008). |
+| native token count | native token count | A Task's tokens (input, cached, cache write, output) counted turn by turn from the agent program's own usage and kept as `usage.tokens` records; OmniRoute stays the source of dollars (ADR 0009). |
+| counter-reset guard | counter-reset guard | The token counter's rule that a running total that falls is a restart, counted as zero, and that a conversation copied in by resume, teleport or fork only sets the base (ADR 0009). |
+| reported status | reported status | What an agent last said with `fleetctl report` (working, blocked, waiting on a decision, done), shown beside its program's own idle or working signal in `fleetctl agent ls` and herdr's panes. |
+| built-in skill | built-in skill | A skill shipped with fleetctl in the repo's `skills/` folder, copied into a Berth when a Task or agent card names it; the owner's own library wins over a built-in of the same name. |
+| ask tool | ask tool | The tool every agent program is given to ask the owner a question with 2 to 4 options and a recommendation; the question becomes a held decision (ADR 0010). |
+| pending prompt | pending prompt | A permission prompt from an agent program kept as a held decision of kind `permission` on its own Decisions-page tab, answered allow once, allow for the session or deny, and typed back. |
+| delegate | delegate | Handing a Task on the Plans page board to an agent in one step: assign, dispatch and note "Dispatched to …" (`fleetctl task delegate`). |
+| fork | fork | Starting a new agent from a copy of another agent's conversation up to a chosen message (`fleetctl fork`). |
+| rewind | rewind | Rolling an agent's conversation back to a chosen message, and its Berth too only when asked, keeping the old commits on a backup branch (`fleetctl rewind`). |
+| workflow | workflow | A script that runs agents in a fixed shape (`agent`, `parallel`, `pipeline`, `phase`, `budget`); each agent call is a plan entry, and a rerun replays the finished calls (`fleetctl workflow`). |
+| diff tier | diff tier | How much of a changed file the Changes tab loads: at once (500 changed lines or fewer), on request, named only (over 20,000) or binary. |
+| terminal bridge | terminal bridge | The WebSocket view onto herdr-core terminals that lets FleetView show a live terminal that survives a reconnect (`fleetctl term serve`). |
+| autocommit | autocommit | The watcher committing an idle agent's leftover work as a WIP commit on its Task branch and pushing it; never on main. |
+| repo sync | repo sync | Keeping a listed repo in step with main by committing on a sync branch and landing it through the land queue and merge guard (`fleetctl reposync`). |
+| live store | live store | The one place on the Mac that holds what FleetView's pages show, one value per thing, and tells every machine when one changes; a copy of the ledgers and plans, never the record (ADR 0012). |
+| live connection | live connection | A FleetView window's own open connection to the live store, over which it reads the values its pages show and is told of each change (ADR 0012). |
 | cost of failures | Dollars wasted | The Dashboard tile that sums every `Est. cost` line in the owner's failure log (`fleetctl waste`); the fleet setting `failure_log` names the file. |
+| kit | kit | A named preset of skills, tools and MCP servers for one craft (for example Test-first: the tdd skill and `Bash(bun test:*)`); a template may list kits and they are merged into its fields when it is loaded (`fleetctl agent kit list`). |
