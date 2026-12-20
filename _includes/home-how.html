@@ -1,10 +1,56 @@
-<!-- Section 7, Story four: the chain of command (How it works), plain words first with the Starfleet names as
-     flavour (D5), and what still comes to a person. Placeholder until the home page Task fills it. -->
+<!-- Section 7, Story four: how it works, the chain of command (approved copy, section 7; D4, D5). Plain words
+     first with the Starfleet names beside them, what used to need a person and who handles it now, and what still
+     comes to you. -->
 <section id="how-it-works" class="hyp-panel hyp-m-panel home-section" aria-labelledby="how-title">
   <header class="hyp-titlebar hyp-m-titlebar">
-    <h2 id="how-title" class="hyp-titlebar-title hyp-title-3">How it works</h2>
+    <h2 id="how-title" class="hyp-titlebar-title hyp-title-3">One supervisor, many agents, and you</h2>
   </header>
   <div class="hyp-panel-body">
-    <p class="hyp-body home-placeholder">Coming with the home page: who does what, and what still comes to a person.</p>
+    <p class="hyp-body-lg home-intro">FleetCommand runs like a well-run crew. Orders go down one rank at a time and reports come back up the same way, so each agent holds only its own job.</p>
+    <ol class="home-ranks">
+      <li class="hyp-card hyp-m-card"><p class="hyp-body"><strong class="hyp-label">You, the owner</strong> <span class="home-flavour hyp-small">(Fleet Admiral)</span>. You set the work and the standing orders, answer what needs you, and accept what is done.</p></li>
+      <li class="hyp-card hyp-m-card"><p class="hyp-body"><strong class="hyp-label">The supervisor</strong> <span class="home-flavour hyp-small">(First Mate)</span>. One per machine. It plans, starts agents, nudges or restarts one that has stopped, reviews finished work and talks to you. It never edits your code itself.</p></li>
+      <li class="hyp-card hyp-m-card"><p class="hyp-body"><strong class="hyp-label">Leads for big pieces of work</strong> <span class="home-flavour hyp-small">(Admiral for an epic, Captain for a sprint)</span>. They hold the plan for their part and pass orders on.</p></li>
+      <li class="hyp-card hyp-m-card"><p class="hyp-body"><strong class="hyp-label">Agents</strong> <span class="home-flavour hyp-small">(Commanders)</span>. One per task, each in its own copy of the repository (a Berth), on its own branch.</p></li>
+      <li class="hyp-card hyp-m-card"><p class="hyp-body"><strong class="hyp-label">Helpers</strong> <span class="home-flavour hyp-small">(Fighters)</span>. An agent can start a helper for one narrow job inside its own copy.</p></li>
+    </ol>
+    <p class="hyp-body home-note"><strong>The watcher</strong> keeps it all moving: it pushes work that has not been pushed, tells an agent to commit, and wakes the supervisor when something needs it.</p>
+
+    <h3 class="hyp-title-2 home-sub">What used to need a person, and who handles it now</h3>
+    <div class="hyp-table-wrap hyp-m-card home-table">
+      <div class="hyp-table-scroll" tabindex="0" role="region" aria-label="What used to need a person, and who handles it now">
+        <table class="hyp-table hyp-body">
+          <thead><tr><th scope="col">A person used to</th><th scope="col">Now</th></tr></thead>
+          <tbody>
+            <tr><td>Start each agent and give it its task</td><td>The supervisor dispatches it with its instructions</td></tr>
+            <tr><td>Watch for an agent that stopped, and restart it</td><td>The supervisor nudges, retries or starts it again</td></tr>
+            <tr><td>Answer every question as it came up</td><td>The supervisor answers routine ones; the rest go to the Decisions page once, with options and a recommendation</td></tr>
+            <tr><td>Remember to push the work</td><td>Every report pushes the branch; the watcher pushes anything missed every five minutes</td></tr>
+            <tr><td>Run the checks before merging</td><td>The merge guard runs the check on the merged result and refuses a failure</td></tr>
+            <tr><td>Keep an eye on the spend</td><td>Tokens are counted per day and project; a budget shield holds a sprint that runs out</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <h3 class="hyp-title-2 home-sub">What still comes to you</h3>
+    <p class="hyp-body">FleetCommand takes the routine guidance off people. It does not take the person out. These always wait for you:</p>
+    <ul class="hyp-body home-bullets">
+      <li>spending money, or raising a sprint's budget;</li>
+      <li>credentials, keys and sign-ins;</li>
+      <li>anything destructive or irreversible, such as throwing work away;</li>
+      <li>landing a sprint on your main branch, and merging a pull request;</li>
+      <li>skipping the merge guard;</li>
+      <li>decisions about the shape of the whole project.</li>
+    </ul>
+    <p class="hyp-body">Each one is asked once, on the Decisions page, with the facts, two to four options and a recommendation. Your answer is recorded beside the question.</p>
+    <p class="hyp-small home-note">The Starfleet names are on the screens; the commands and docs use the plain words. Both mean the same thing.</p>
+    <ul class="home-more hyp-small" aria-label="Read more about how it works">
+      <li><a href="{% include home-doc.html to="/docs/manuals/instructions/#2-chain-of-command" %}">Read more: Chain of command</a></li>
+      <li><a href="{% include home-doc.html to="/docs/manuals/instructions/#decision-authority-matrix" %}">Decision authority matrix</a></li>
+      <li><a href="{% include home-doc.html to="/docs/manuals/instructions/#never-lose-work" %}">Never lose work</a></li>
+      <li><a href="{% include home-doc.html to="/docs/manuals/user/#11-decisions" %}">Decisions</a></li>
+      <li><a href="{% include home-doc.html to="/docs/manuals/faq/#what-do-the-starfleet-words-mean" %}">What do the Starfleet words mean?</a></li>
+    </ul>
   </div>
 </section>

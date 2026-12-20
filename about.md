@@ -1,4 +1,5 @@
 ---
+layout: home
 title: About FleetCommand
 description: What FleetCommand is, what it does, where it runs and which version this site describes.
 ---

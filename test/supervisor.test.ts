@@ -933,9 +933,9 @@ describe("watcher supervisor rules (unit)", () => {
       },
     );
     expect(seen).toHaveLength(1);
-    expect(seen[0]?.labels[LABEL_HERDR_TAB]).toBe(
-      `${seen[0]?.spacedock}:lead-bot`,
-    );
+    // Headless (task P10.SS1.SH1.T171): the tab id rides on fleet.tab, no window label.
+    expect(seen[0]?.labels["fleet.tab"]).toBe(`${seen[0]?.spacedock}:lead-bot`);
+    expect(seen[0]?.labels[LABEL_HERDR_TAB]).toBeUndefined();
   });
 
   test("expired task lease nudges idle owner or releases when owner will not restart", async () => {

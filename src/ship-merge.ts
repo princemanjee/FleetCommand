@@ -85,6 +85,7 @@ function git(
     cwd: root,
     encoding: "utf8",
     env: env ? { ...process.env, ...env } : process.env,
+    windowsHide: true,
   });
   return {
     status: r.status ?? 1,

@@ -54,6 +54,7 @@ export const realSecretRunner: SecretRunner = (cmd, args, input) => {
     timeout: SECURITY_TIMEOUT_MS,
     killSignal: "SIGKILL",
     input: input ?? "",
+    windowsHide: true,
   });
   const timedOut =
     (r.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT";

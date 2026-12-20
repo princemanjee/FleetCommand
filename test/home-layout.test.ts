@@ -78,17 +78,16 @@ describe("home layout", () => {
       "questions",
     ])
       expect(drawn).toContain(`id="${id}"`);
-    const preview = read("home-preview/index.md");
-    expect(preview).toMatch(/^layout: home$/m);
-    expect(preview).toMatch(/^home_sections: true$/m);
+    const home = read("index.md");
+    expect(home).toMatch(/^layout: home$/m);
+    expect(home).toMatch(/^home_sections: true$/m);
   });
 
-  test("the live home page keeps its own layout until the home page Task switches it (no placeholders at the root)", () => {
-    expect(read("index.md")).not.toMatch(/^layout: home$/m);
-    expect(read("home-preview/index.md")).toMatch(/^preview: true$/m);
-    expect(read("_includes/home-head.html")).toContain(
-      '{% if page.preview %}<meta name="robots" content="noindex">',
-    );
+  test("the home page is on the layout with no placeholder left, and the preview folder is gone (P24.SS2.SH1.T5)", () => {
+    expect(drawn).not.toContain("home-placeholder");
+    expect(drawn).not.toContain("Coming with the home page");
+    expect(existsSync(join(repo, "home-preview"))).toBe(false);
+    expect(read("_config.yml")).toMatch(/^home_has_sections: true$/m);
   });
 
   test("loads nothing from another site but the site's tag", () => {

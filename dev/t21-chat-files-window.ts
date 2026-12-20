@@ -5,7 +5,7 @@
 // It then prints the ledger line the First Mate reads, checks each path in it, prints the nudge the watcher would
 // type into the First Mate's terminal, and saves window frames in <out>.
 //   bun dev/t21-chat-files-window.ts <out folder>          (macOS)
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -15,6 +15,11 @@ import {
 } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import {
+  openProofWindow,
+  type ProofWindow,
+  showWindowFlag,
+} from "./proof-window.ts";
 
 const out = resolve(process.argv[2] ?? "t21-shots");
 mkdirSync(out, { recursive: true });
@@ -66,7 +71,8 @@ const shot = (name: string) => {
   run(["shot", f]);
   console.log(`frame: ${f}`);
 };
-let kid: ReturnType<typeof spawn> | undefined;
+// Task P10.SS1.SH1.T171: the window never shows on the owner's desktop (dev/proof-window.ts).
+let win: ProofWindow | undefined;
 try {
   const lines: string[] = [];
   const code = runInstallCommand(["ui"], {
@@ -83,8 +89,13 @@ try {
     `${appHome}/shared.json`,
     JSON.stringify({ "frame.welcomed": "finished" }),
   );
-  kid = spawn(app, [], { env, stdio: "ignore", detached: true });
-  kid.unref();
+  win = openProofWindow({
+    app,
+    env,
+    appHome,
+    name: `fc-proof-t21-${process.pid}`,
+    show: showWindowFlag(),
+  });
   for (let i = 0; run(["status"]).status !== 0; i++) {
     if (i > 120) throw new Error("no window");
     await sleep(500);
@@ -132,10 +143,7 @@ try {
       `\ndraw trace:\n${spawnSync("tail", ["-5", trace], { encoding: "utf8" }).stdout}`,
     );
 } finally {
-  run(["do", "app.quit"]);
-  try {
-    if (kid?.pid) process.kill(kid.pid);
-  } catch {}
+  win?.close();
   core.stop();
   rmSync(appHome, { recursive: true, force: true });
   console.log(`scratch kept: ${root}`);

@@ -12,6 +12,15 @@ import { BERTH_PREFIX } from "./berth.ts";
 import { pushBerthOnReport } from "./berth-push.ts";
 import { isGrillTask, REA_REPORT_DIR } from "./brief.ts";
 import { type DecisionOption, optionsProblem } from "./decision-options.ts";
+import {
+  branchChanges,
+  countRefusal,
+  EMPTY_DONE_KIND,
+  emptyDoneReason,
+  isBuildTask,
+  lastDispatch,
+  routeKey,
+} from "./empty-done.ts";
 import { topLevelQuick } from "./git-disk.ts";
 import { gitDirsOf } from "./git-refs.ts";
 import {
@@ -103,6 +112,8 @@ export interface ReportOptions extends LedgerOptions {
    * environment, which sends nothing outside Herdr; `null` sends nothing.
    */
   pane?: PaneReporter | null;
+  /** The fleet home a refused empty done report is counted in (task P10.SS1.SH1.T189). Default: this machine's. */
+  fleetHome?: string;
 }
 
 export interface ReportResult extends AppendResult {
@@ -164,7 +175,11 @@ export function validateReport(input: ReportInput): void {
 }
 
 function git(cwd: string, args: string[]): string | undefined {
-  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+  const r = spawnSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    windowsHide: true,
+  });
   if (r.error || r.status !== 0) return undefined;
   return r.stdout.trim();
 }
@@ -292,6 +307,78 @@ function workFolder(o: ReportOptions): string {
   }
 }
 
+/**
+ * A build Task's done report is refused when its berth branch changes no file against its base, plan.json left out
+ * (task P10.SS1.SH1.T189). The refusal is recorded in the ledger against the route and model of the Task's latest
+ * dispatch, and counted in the fleet home, which turns that route off for build work until the owner turns it on.
+ */
+async function refuseEmptyDone(
+  root: string,
+  berth: string | undefined,
+  o: ReportOptions,
+): Promise<void> {
+  if (
+    berth === undefined ||
+    !berth.startsWith(BERTH_PREFIX) ||
+    berth.length <= BERTH_PREFIX.length
+  )
+    return;
+  const task = berth.slice(BERTH_PREFIX.length);
+  const records = readLedger(ledgerPath(root, o)).records;
+  const dispatch = lastDispatch(records, task);
+  const popts = { platform: o.platform, home: o.home };
+  if (!isBuildTask(root, task, dispatch, popts)) return;
+  const changes = branchChanges(workFolder(o), root);
+  if (changes === undefined) return;
+  const reason = emptyDoneReason(task, changes);
+  if (reason === undefined) return;
+  const d = dispatch?.data ?? {};
+  const cls =
+    typeof d.class === "string" && d.class !== "" ? d.class : undefined;
+  const model =
+    typeof d.model === "string" && d.model !== "" ? d.model : undefined;
+  const route = cls === undefined ? undefined : routeKey(cls, model);
+  const rec = await appendEvent(
+    root,
+    {
+      kind: EMPTY_DONE_KIND,
+      actor: berth,
+      data: {
+        task,
+        state: "done",
+        reason,
+        base: changes.base,
+        uncommitted: changes.uncommitted,
+        ...(cls === undefined ? {} : { class: cls }),
+        ...(model === undefined ? {} : { model }),
+        ...(route === undefined ? {} : { route }),
+        ...(typeof d.route === "string" ? { via: d.route } : {}),
+      },
+    },
+    o,
+  );
+  let routeNote =
+    " No dispatch record names its route, so no route was turned off.";
+  if (cls !== undefined) {
+    try {
+      const { getFleetHome } = await import("./fleet-home.ts");
+      const r = countRefusal(
+        o.fleetHome ?? getFleetHome(),
+        { class: cls, ...(model === undefined ? {} : { model }) },
+        {
+          task,
+          spacedock: root.replaceAll("\\", "/").split("/").pop() ?? root,
+          at: rec.record.ts,
+        },
+      );
+      routeNote = ` The refusal is recorded against route ${r.key} (${r.refusals} so far), which gets no new build Task until the owner turns it back on.`;
+    } catch (e) {
+      routeNote = ` The refusal is in the ledger, but the route could not be turned off: ${(e as Error).message}`;
+    }
+  }
+  throw new ReportError(`${reason}${routeNote}`);
+}
+
 /** Validate, resolve the spacedock from `cwd` and append exactly one ledger record. */
 export async function report(
   input: ReportInput,
@@ -312,6 +399,7 @@ export async function report(
   else if (input.key !== undefined && KEYED_OPEN.includes(input.state))
     data.status = "open";
   requireReaReport(input.state, root, berth, o);
+  if (input.state === "done") await refuseEmptyDone(root, berth, o);
   const res = await appendEvent(
     root,
     { kind: REPORT_KIND, actor: berth, data },

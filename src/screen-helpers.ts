@@ -19,6 +19,8 @@
 //       counts the same mail and the same events a day as this machine does from the whole ledger.
 //   screen write-tree <bundle.json> <root>
 //       Writes the files of a JSON object {relative/path: text} under root (UTF-8, no BOM).
+//   screen live-save <fleet home>/live-last.<id>.tmp
+//       Renames the window's newly written live values over <fleet home>/live/last.json (task P26.SS3.SH1.T1).
 import {
   closeSync,
   mkdirSync,
@@ -26,11 +28,13 @@ import {
   readdirSync,
   readFileSync,
   readSync,
+  renameSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { runEditorCommand } from "./editor-choice.ts";
 import {
   findEditor,
@@ -329,6 +333,73 @@ export function writeTree(
   return n;
 }
 
+/** The window's saved live values (task P26.SS3.SH1.T1). */
+export const LIVE_LAST = join("live", "last.json");
+const LIVE_TMP = /^live-last\.[A-Za-z0-9_-]+\.tmp$/;
+
+/** Errors Windows gives for a rename over a file another process has open at that moment. */
+const BUSY = new Set(["EPERM", "EBUSY", "EACCES"]);
+export const RENAME_TRIES_MS = 2000;
+
+/**
+ * Rename `from` over `to`. On Windows a reader holding `to` open makes the rename fail (EPERM, EBUSY or EACCES) for as
+ * long as it reads; this tries again every few milliseconds for up to two seconds, then gives up with the error.
+ */
+export function renameOver(
+  from: string,
+  to: string,
+  rename: (a: string, b: string) => void = renameSync,
+  limitMs = RENAME_TRIES_MS,
+): void {
+  const until = Date.now() + limitMs;
+  let wait = 1;
+  for (;;) {
+    try {
+      rename(from, to);
+      return;
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code ?? "";
+      if (!BUSY.has(code) || Date.now() >= until) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait);
+      wait = Math.min(wait * 2, 50);
+    }
+  }
+}
+
+/**
+ * `screen live-save <tmp>`: FleetView wrote its live values to `<fleet home>/live-last.<id>.tmp`; move that file over
+ * `<fleet home>/live/last.json` in one rename, so a reader sees the old file or the new one, never half of either.
+ * Only such a file in the fleet home is taken. Leftovers of saves that never finished (older than a minute) go.
+ */
+export function liveSave(
+  tmp: string,
+  fleetHome: string,
+  now = Date.now(),
+): void {
+  const home = resolve(fleetHome);
+  const from = resolve(tmp);
+  if (dirname(from) !== home || !LIVE_TMP.test(basename(from)))
+    throw new Error(
+      "live-save takes only a live-last.<id>.tmp file in the fleet home",
+    );
+  mkdirSync(join(home, "live"), { recursive: true });
+  try {
+    renameOver(from, join(home, LIVE_LAST));
+  } catch (e) {
+    rmSync(from, { force: true });
+    throw e;
+  }
+  for (const f of readdirSync(home)) {
+    if (!LIVE_TMP.test(f)) continue;
+    try {
+      if (now - statSync(join(home, f)).mtimeMs > 60_000)
+        rmSync(join(home, f), { force: true });
+    } catch {
+      /* another save took it */
+    }
+  }
+}
+
 /** `screen find-editor [--ssh <login>] [--setting <cmd>]`: prints the EditorReport as JSON. */
 async function runFindEditor(
   args: string[],
@@ -400,6 +471,10 @@ export function runScreenCommand(
       writeFileSync(args[2] as string, readActivity(req), "utf8");
       return 0;
     }
+    if (args[0] === "live-save" && args.length === 2) {
+      liveSave(args[1] as string, getFleetHome());
+      return 0;
+    }
     if (args[0] === "write-tree" && args.length === 3) {
       const bundle = JSON.parse(
         stripBom(readFileSync(args[1] as string, "utf8")),
@@ -412,7 +487,7 @@ export function runScreenCommand(
     return 1;
   }
   err(
-    "Usage: fleetctl screen activity <request.json> <response.txt> | screen write-tree <bundle.json> <root> | screen events [--root <path>] [--limit N] [--older-days D] | screen find-editor [--ssh <login>] [--setting <cmd>] | screen editor list|set|reset|open <machine> … | screen sleep <ms>",
+    "Usage: fleetctl screen activity <request.json> <response.txt> | screen write-tree <bundle.json> <root> | screen events [--root <path>] [--limit N] [--older-days D] | screen find-editor [--ssh <login>] [--setting <cmd>] | screen editor list|set|reset|open <machine> … | screen sleep <ms> | screen live-save <tmp>",
   );
   return 1;
 }

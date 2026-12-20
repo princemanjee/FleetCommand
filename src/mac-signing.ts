@@ -34,7 +34,11 @@ export interface RunResult {
 export type SignRunner = (cmd: string, args: string[]) => RunResult;
 
 export const realSignRunner: SignRunner = (cmd, args) => {
-  const r = spawnSync(cmd, args, { encoding: "utf8", timeout: 120_000 });
+  const r = spawnSync(cmd, args, {
+    encoding: "utf8",
+    timeout: 120_000,
+    windowsHide: true,
+  });
   return {
     status: r.status,
     stdout: r.stdout ?? "",

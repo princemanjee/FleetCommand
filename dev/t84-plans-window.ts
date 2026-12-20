@@ -6,7 +6,7 @@
 // is saved with `herdr-app shot`.
 //   bun dev/t84-plans-window.ts <out folder> --plan <plan.json> --ledger <events.jsonl>
 //       [--mine-ledger <file@machine,...>] [--transcripts <dir@machine,...>] [--shots <id:open|pick,...>]
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
   mkdirSync,
@@ -17,6 +17,11 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import {
+  openProofWindow,
+  type ProofWindow,
+  showWindowFlag,
+} from "./proof-window.ts";
 
 const args = process.argv.slice(2);
 const flag = (n: string): string | undefined => {
@@ -91,9 +96,7 @@ const shot = (name: string) => {
   const r = run(["shot", f]);
   console.log(`frame: ${f} ${r.status === 0 ? "" : r.stderr}`);
 };
-const desk = `fc-proof-t84-${process.pid}`;
-let pid: number | undefined;
-let kid: ReturnType<typeof spawn> | undefined;
+let win: ProofWindow | undefined;
 try {
   const il: string[] = [];
   const ic = runInstallCommand(["ui"], {
@@ -115,30 +118,15 @@ try {
     join(appHome, "window.json"),
     JSON.stringify({ state: "windowed", bounds: [0, 0, 1900, 1400] }),
   );
-  if (process.platform === "win32") {
-    const r = spawnSync(
-      "pwsh",
-      [
-        "-NoProfile",
-        "-File",
-        resolve(import.meta.dir, "hidden-desktop.ps1"),
-        "start",
-        desk,
-        app,
-      ],
-      {
-        env,
-        encoding: "utf8",
-        windowsHide: true,
-      },
-    );
-    if (r.status !== 0) throw new Error(`hidden desktop: ${r.stderr}`);
-    pid = Number(r.stdout.trim());
-    console.log(`window pid ${pid} on the hidden desktop ${desk}`);
-  } else {
-    kid = spawn(app, [], { env, stdio: "ignore", detached: true });
-    kid.unref();
-  }
+  // Task P10.SS1.SH1.T171: never on the owner's desktop (dev/proof-window.ts); the tall size above is kept.
+  win = openProofWindow({
+    app,
+    env,
+    appHome,
+    name: `fc-proof-t84-${process.pid}`,
+    show: showWindowFlag(),
+  });
+  console.log(`window ${win.how}${win.pid ? ` pid ${win.pid}` : ""}`);
   for (let i = 0; run(["status"]).status !== 0; i++) {
     if (i > 120) throw new Error("no window");
     await sleep(500);
@@ -160,26 +148,7 @@ try {
   }
   console.log(`\nwindow status: ${run(["status"]).stdout.slice(0, 1500)}`);
 } finally {
-  run(["do", "app.quit"]);
-  await sleep(1500);
-  try {
-    if (pid) process.kill(pid);
-  } catch {}
-  try {
-    if (kid?.pid) process.kill(kid.pid);
-  } catch {}
-  if (process.platform === "win32")
-    spawnSync(
-      "pwsh",
-      [
-        "-NoProfile",
-        "-File",
-        resolve(import.meta.dir, "hidden-desktop.ps1"),
-        "stop",
-        desk,
-      ],
-      { windowsHide: true },
-    );
+  win?.close();
   core.stop();
   rmSync(appHome, { recursive: true, force: true, maxRetries: 5 });
   console.log(`scratch kept: ${root}`);

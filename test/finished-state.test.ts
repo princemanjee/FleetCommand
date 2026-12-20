@@ -16,6 +16,7 @@ import type { Terminal } from "../src/herdr/types.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
 import { addItem, findItem, requirePlan } from "../src/plan-store.ts";
 import { REPORT_STATES, report } from "../src/report.ts";
+import { commitBerthWork } from "./berth-work.ts";
 
 setDefaultTimeout(60_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-finished-")));
@@ -43,6 +44,7 @@ async function repoWithBerth(): Promise<{ repo: string; berth: string }> {
   await addItem(repo, { level: "sprint", id: "S1", parent: "F1", title: "S" });
   await addItem(repo, { level: "task", id: "T1", parent: "S1", title: "T" });
   const berth = getBerth(repo, "T1").berth.path;
+  commitBerthWork(berth);
   return { repo, berth };
 }
 

@@ -29,6 +29,7 @@ import { commission } from "../src/commission.ts";
 import { askMcpServer } from "../src/dispatch.ts";
 import { openHolds } from "../src/hold.ts";
 import { type Plan, planPath } from "../src/plan-store.ts";
+import { commitBerthWork } from "./berth-work.ts";
 
 setDefaultTimeout(60_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-ask-")));
@@ -323,6 +324,7 @@ describe("report_status (task P23.SS1.SH1.T10)", () => {
 
   test("a done report lands in the ledger, as fleetctl report done does", async () => {
     const { root, berth } = repo();
+    commitBerthWork(berth);
     const r = await call(berth, { state: "done", line: "read-only work done" });
     expect(r.result.isError).toBe(false);
     expect(r.result.content[0]?.text).toContain("Reported done");
