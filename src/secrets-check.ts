@@ -213,6 +213,7 @@ export function scanStaged(): Violation[] {
       stdio: ["pipe", "pipe", "pipe"],
       // A large staged file (the committed docs site's mermaid.min.js) passes the default 1 MB.
       maxBuffer: 512 * 1024 * 1024,
+      windowsHide: true,
     });
   } catch (err) {
     console.error("Failed to run git diff --cached:", err);
@@ -257,6 +258,7 @@ export function main(): number {
       const filesOutput = execSync("git ls-files", {
         encoding: "utf-8",
         stdio: ["pipe", "pipe", "pipe"],
+        windowsHide: true,
       });
       const files = filesOutput.trim().split("\n").filter(Boolean);
       violations = scanFiles(files);

@@ -167,7 +167,10 @@ export function restrictToOwner(
   const run =
     o.run ??
     ((program, args) => {
-      const r = spawnSync(program, args, { encoding: "utf8" });
+      const r = spawnSync(program, args, {
+        encoding: "utf8",
+        windowsHide: true,
+      });
       if (r.error || r.status !== 0)
         throw new Error(
           `icacls failed: ${r.error?.message ?? (r.stderr || r.stdout || `exit ${r.status}`).trim()}`,

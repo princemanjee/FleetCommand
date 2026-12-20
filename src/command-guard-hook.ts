@@ -150,7 +150,12 @@ function exclude(berth: string, patterns: string[]): void {
     const raw = execFileSync(
       "git",
       ["rev-parse", "--git-path", "info/exclude"],
-      { cwd: berth, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+      {
+        cwd: berth,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        windowsHide: true,
+      },
     ).trim();
     const file = isAbsolute(raw) ? raw : resolve(berth, raw);
     const have = existsSync(file) ? readFileSync(file, "utf8") : "";

@@ -131,6 +131,7 @@ export function keychainAgy(platform = process.platform): KeychainAgy[] {
   if (platform !== "darwin") return [];
   const list = spawnSync("ps", ["-axo", "pid=,lstart=,command="], {
     encoding: "utf8",
+    windowsHide: true,
   });
   const found: KeychainAgy[] = [];
   for (const line of (list.stdout ?? "").split("\n")) {
@@ -144,6 +145,7 @@ export function keychainAgy(platform = process.platform): KeychainAgy[] {
     const env =
       spawnSync("ps", ["eww", "-o", "command=", "-p", m[1] as string], {
         encoding: "utf8",
+        windowsHide: true,
       }).stdout ?? "";
     const words = env.split(/\s+/);
     if (FILE_MODE_VARS.some((v) => words.some((w) => w.startsWith(`${v}=`))))
@@ -212,6 +214,7 @@ export function attachTypeInto(terminal: string, text: string): string | null {
       env: { ...process.env, FC_TYPE: text },
       stdio: ["ignore", "ignore", "pipe"],
       timeout: 20_000,
+      windowsHide: true,
       encoding: "utf8",
     },
   );

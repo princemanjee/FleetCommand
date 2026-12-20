@@ -73,7 +73,7 @@ function git(cwd: string, args: string[]): string {
   const r = spawnSync(
     "git",
     ["-c", "core.longpaths=true", "-c", "core.quotepath=false", ...args],
-    { cwd, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
+    { cwd, encoding: "utf8", maxBuffer: 256 * 1024 * 1024, windowsHide: true },
   );
   if (r.error)
     throw new BerthError(`git could not be started: ${r.error.message}`);
@@ -154,8 +154,10 @@ export function berthDiff(
   const tip = live ? "HEAD" : `refs/heads/${own}`;
   if (
     !live &&
-    spawnSync("git", ["show-ref", "--verify", "--quiet", tip], { cwd: root })
-      .status !== 0
+    spawnSync("git", ["show-ref", "--verify", "--quiet", tip], {
+      cwd: root,
+      windowsHide: true,
+    }).status !== 0
   )
     throw new BerthError(
       `There is no branch for ${task} yet (no berth and no branch ${own}), so there is nothing to review; fleetctl dispatch ${task} gives it one`,

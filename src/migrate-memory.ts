@@ -624,6 +624,7 @@ function mempalaceHere(a: MemoryAgentEnv): {
       encoding: "utf8",
       timeout: 15_000,
       windowsVerbatimArguments: inv.windowsVerbatimArguments,
+      windowsHide: true,
     });
     const m = /\d+\.\d+\.\d+/.exec(`${r.stdout ?? ""}\n${r.stderr ?? ""}`);
     return { path: found, version: m === null ? null : m[0] };
@@ -648,6 +649,7 @@ function runRepairCommand(a: MemoryAgentEnv, archiveDir: string): void {
       MEMPALACE_PALACE_PATH: archiveDir,
     },
     windowsVerbatimArguments: inv.windowsVerbatimArguments,
+    windowsHide: true,
   });
   if (r.status !== 0)
     throw new MigrateError(

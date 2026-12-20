@@ -89,6 +89,7 @@ function git(root: string, args: string[]): { ok: boolean; out: string } {
     cwd: root,
     encoding: "utf8",
     maxBuffer: 256 * 1024 * 1024,
+    windowsHide: true,
   });
   return { ok: r.status === 0, out: (r.stdout ?? "").trim() };
 }

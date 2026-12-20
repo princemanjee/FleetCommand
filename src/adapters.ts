@@ -567,7 +567,7 @@ export default function (pi) {
     parameters: schema,
     async execute(_id, params, signal) {
       const text = await new Promise((resolve) => {
-        const p = spawn("fleetctl", ["ask-owner"], { stdio: ["pipe", "pipe", "pipe"], signal });
+        const p = spawn("fleetctl", ["ask-owner"], { stdio: ["pipe", "pipe", "pipe"], signal, windowsHide: true });
         let out = "";
         p.stdout.on("data", (d) => (out += d));
         p.stderr.on("data", (d) => (out += d));
@@ -591,7 +591,7 @@ export default function (pi) {
       const argv = ["report", params.state, String(params.line ?? "")];
       if (params.key) argv.push("--key", String(params.key));
       const text = await new Promise((resolve) => {
-        const p = spawn("fleetctl", argv, { stdio: ["ignore", "pipe", "pipe"], signal });
+        const p = spawn("fleetctl", argv, { stdio: ["ignore", "pipe", "pipe"], signal, windowsHide: true });
         let out = "";
         p.stdout.on("data", (d) => (out += d));
         p.stderr.on("data", (d) => (out += d));
