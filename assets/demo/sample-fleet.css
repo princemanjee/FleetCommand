@@ -1,0 +1,122 @@
+/* The interactive sample fleet (task P24.SS2.SH1.T8). Load after the Terminal tokens.scoped.css and bundle.css
+   and the Hyperreal tokens.css and bundle.css. Hyperreal owns the page; the Terminal screen sits in .ds-terminal.
+   Terminal's bundle.css styles html and body for a Terminal page; the first rules here give the page back to Hyperreal. */
+
+html { color-scheme: light; }
+html[data-theme="dark"], html[data-theme="hybrid"] { color-scheme: dark; }
+body.hyp-env { font: var(--text-hyp-body); background-size: auto; background-position: 0 0; }
+
+/* The Terminal screen: the guest system's ground, type and scanlines inside the Hyperreal slab. */
+.ds-terminal.sf {
+  display: block;
+  color: var(--text);
+  background-color: var(--background);
+  background-image: linear-gradient(to bottom, var(--env-line) 0 1px, transparent 1px);
+  background-size: 100% 3px;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: 400;
+  min-width: 0;
+}
+.sf *, .sf *::before, .sf *::after { box-sizing: border-box; }
+.sf :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.sf h3, .sf h4, .sf p { margin: 0; font-weight: 400; }
+.sf ul, .sf ol { margin: 0; padding: 0; list-style: none; }
+.sf button { font: inherit; }
+
+.sf-screen { min-width: 0; }
+.sf-sample { color: inherit; border: 1px solid currentColor; padding: 0 6px; font-size: 12.5px; }
+.sf .t-panel__body { gap: 10px; }
+.sf-note { color: var(--text-secondary); font-size: 12.5px; }
+.sf-tabs { flex-wrap: wrap; }
+.sf-panel { color: var(--text); display: grid; gap: 10px; min-height: 380px; align-content: start; }
+.sf-panel:focus-visible { outline-offset: 4px; }
+.sf-prompt { color: var(--primary-strong); overflow-wrap: anywhere; }
+.sf-help { font-size: 12.5px; max-width: 70ch; }
+
+/* Badges by state. */
+.sf-badge { white-space: nowrap; }
+.sf-badge--success { color: var(--success); }
+.sf-badge--warning { color: var(--warning); }
+.sf-badge--danger { color: var(--danger); }
+.sf-badge--muted { color: var(--text-muted); border-style: dotted; }
+
+/* The plan tree. */
+.sf-tree .sf-tree { margin-left: 1.1em; padding-left: 0.6em; border-left: 1px dotted var(--border); }
+.sf-row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 1px 0; }
+.sf-toggle, .sf-leaf {
+  flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+  padding: 3px 6px; border: 1px solid transparent; background: transparent; color: var(--text); text-align: left;
+}
+.sf-toggle { cursor: pointer; }
+.sf-toggle:hover { background: var(--surface-2); }
+.sf-toggle:focus-visible { background: var(--primary); color: var(--on-primary); }
+.sf-toggle:focus-visible .sf-id, .sf-toggle:focus-visible .sf-level { color: var(--on-primary); }
+.sf-caret { flex: none; width: 1.4em; color: var(--text-secondary); }
+.sf-caret::before { content: "[+]"; }
+.sf-toggle[aria-expanded="true"] .sf-caret::before { content: "[-]"; }
+.sf-caret--none::before { content: " - "; }
+.sf-id { color: var(--text-secondary); white-space: nowrap; }
+.sf-level { color: var(--text-muted); font-size: 12.5px; min-width: 6.5em; }
+.sf-title { color: var(--text); min-width: 0; overflow-wrap: anywhere; flex: 1 1 14em; }
+.sf-node--epic > .sf-row .sf-title, .sf-node--feature > .sf-row .sf-title { color: var(--primary-strong); }
+.sf-node--item .sf-title { color: var(--text-secondary); }
+.sf-meta { flex: none; display: flex; gap: 8px; align-items: center; }
+.sf-dec { font-size: 12.5px; }
+.sf-open { min-height: 28px; padding: 2px 10px; flex: none; }
+
+/* The agent map. */
+.sf-map { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 12px; }
+.sf-machine { min-width: 0; align-content: start; }
+.sf-machine h3 { color: var(--primary-strong); font-size: 17px; }
+.sf-role { color: var(--text-secondary); font-size: 12.5px; }
+.sf-models { display: grid; gap: 2px; font-size: 12.5px; color: var(--text-muted); }
+.sf-models li::before { content: "model "; color: var(--text-secondary); }
+.sf-agents { margin-top: 4px; }
+.sf-agents li { display: block; }
+.sf-agent { width: 100%; text-align: left; background: transparent; border-left: 0; border-right: 0; border-top: 0; font-size: 13px; }
+.sf-agent-main { display: grid; gap: 2px; min-width: 0; }
+.sf-agent-name { overflow-wrap: anywhere; }
+.sf-agent:focus-visible .sf-badge, .sf-agent:hover .sf-badge { color: inherit; }
+.sf-agent:focus-visible .sf-badge { color: var(--on-primary); }
+
+/* The Task view. */
+.sf-picker { display: flex; flex-wrap: wrap; gap: 6px; }
+.sf-picker .t-btn { min-height: 30px; padding: 3px 10px; }
+.sf-detail { display: grid; gap: 12px; min-width: 0; }
+.sf-task-title { color: var(--primary-strong); font-size: 17px; overflow-wrap: anywhere; }
+.sf-task-title:focus-visible { outline-offset: 4px; }
+.sf-desc { color: var(--text-secondary); max-width: 75ch; }
+.sf-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 0; }
+.sf-facts dt { color: var(--text-muted); }
+.sf-facts dd { margin: 0; overflow-wrap: anywhere; }
+.sf-sect { display: grid; gap: 6px; }
+.sf-sect-title { color: var(--primary-strong); border-bottom: 1px solid var(--border); padding-bottom: 3px; }
+.sf-work { display: grid; gap: 3px; }
+.sf-log { display: grid; gap: 4px; }
+.sf-log li { display: grid; grid-template-columns: 3.4em max-content minmax(0, 1fr); gap: 10px; align-items: baseline; }
+.sf-log time { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.sf-line { overflow-wrap: anywhere; }
+.sf-decision { display: grid; gap: 8px; }
+.sf-q { color: var(--text); }
+.sf-options { display: grid; gap: 6px; counter-reset: opt; }
+.sf-options li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; padding: 4px 8px; border: 1px dashed var(--border); counter-increment: opt; }
+.sf-options li::before { content: counter(opt) "."; color: var(--text-muted); }
+.sf-options li.is-chosen { border-style: solid; border-color: var(--success); }
+.sf-reason { flex-basis: 100%; font-size: 12.5px; }
+.sf-answer { color: var(--text-secondary); }
+
+@media (max-width: 600px) {
+  .sf .t-panel__body { padding: 10px; }
+  .sf-level { min-width: 0; }
+  .sf-log li { grid-template-columns: 3.2em minmax(0, 1fr); }
+  .sf-log li .sf-line { grid-column: 1 / -1; }
+  .sf-facts { grid-template-columns: minmax(0, 1fr); }
+  .sf-facts dd { margin-bottom: 4px; }
+}
+
+/* The picture shown without JavaScript. */
+.sf-static { margin: 0; display: grid; gap: 10px; }
+.sf-static img { display: block; width: 100%; height: auto; border-radius: 4px; }
+.sf-static figcaption { font: var(--text-hyp-small); color: var(--text-2); }
