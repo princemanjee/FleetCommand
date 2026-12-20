@@ -193,7 +193,11 @@ export type Spawn = (
 ) => { status: number | null; stdout: string; stderr: string };
 
 const realSpawn: Spawn = (cmd, args) => {
-  const r = spawnSync(cmd, args, { encoding: "utf8", timeout: 30000 });
+  const r = spawnSync(cmd, args, {
+    encoding: "utf8",
+    timeout: 30000,
+    windowsHide: true,
+  });
   return {
     status: r.status,
     stdout: String(r.stdout ?? ""),

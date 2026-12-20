@@ -22,6 +22,7 @@ import {
   stopCaptain,
 } from "./captain.ts";
 import { CharterError, loadCharter } from "./charter.ts";
+import { agentsInWindow } from "./agent-window.ts";
 import { herdrAppWindow, type WindowNamer } from "./dispatch.ts";
 import { createHcClient, HcError, HcRpcError } from "./herdr/client.ts";
 import {
@@ -32,7 +33,7 @@ import {
 } from "./herdr/transport.ts";
 import { findRepoRoot } from "./plan-store.ts";
 
-export const CAPTAIN_USAGE = `Usage: fleetctl captain start <sprint-id> [--class C] [--model M] [--limit N] [--repo DIR] [--ready-timeout SECONDS] [--json]
+export const CAPTAIN_USAGE = `Usage: fleetctl captain start <sprint-id> [--class C] [--model M] [--limit N] [--repo DIR] [--ready-timeout SECONDS] [--show | --headless] [--json]
        fleetctl captain stop <sprint-id> [--repo DIR] [--json]
        fleetctl captain send <sprint-id> <line> [--to captain|admiral|first-mate] [--repo DIR]
        fleetctl captain ack <sprint-id> <number> [--as captain|admiral|first-mate] [--repo DIR]`;
@@ -61,7 +62,7 @@ const VALUE_FLAGS = new Set([
   "to",
   "as",
 ]);
-const SWITCHES = new Set(["json"]);
+const SWITCHES = new Set(["json", "show", "headless"]);
 
 function failure(e: unknown): { kind: string; message: string } {
   if (e instanceof CaptainError) return { kind: e.kind, message: e.message };
@@ -236,6 +237,13 @@ export async function runCaptainCommand(
           ...(ready === undefined
             ? {}
             : { readyTimeoutMs: Number(ready) * 1000 }),
+          show: agentsInWindow(
+            flags.has("show")
+              ? { show: true }
+              : flags.has("headless")
+                ? { show: false }
+                : {},
+          ),
         },
         {
           home: o.home,

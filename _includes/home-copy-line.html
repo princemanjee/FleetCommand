@@ -1,0 +1,10 @@
+{% comment %}
+  One command to copy: the line itself (selectable without JavaScript) and a Copy button that
+  assets/js/home-page.js shows and wires. include.id names the line, include.cmd is the text and include.label is
+  the button's name for a screen reader. include.prompt is the shell's prompt drawn before it ("$" by default); it
+  is never copied.
+{% endcomment %}<div class="home-copy ds-terminal" data-theme="dark">
+  <pre class="home-copy-line" id="{{ include.id }}" data-prompt="{{ include.prompt | default: '$' }}"><code>{{ include.cmd | escape }}</code></pre>
+  <button type="button" class="t-btn t-btn--primary t-btn--sm home-copy-btn" data-copy="{{ include.id }}" aria-label="{{ include.label }}" hidden>Copy</button>
+  <span class="home-copy-done hyp-small" role="status" aria-live="polite"></span>
+</div>

@@ -31,10 +31,17 @@
 //   local_allowed = false                     # no local agent here (default true)
 //   degraded = "fan fault"                    # marked by hand: it gets nothing new
 //
-//   primary = "pc"                            # a [director] key: the owner's main computer; its
+//   [[director.overrides]]                    # a limit changed until a time; then removed by the Director
+//   target = "claude-code"                    # a class, "<class>.<model>" or "<machine>.<limit>"
+//   value = "none"                            # a number, or "none" (no limit)
+//   until = "2026-12-24T09:00:00Z"            # required, and still to come
+//   why = "release week"                      # required
+//
+//   primary = "pc"                          # a [director] key: the owner's main computer; its
 //                                             # agents go to the ROG (to the PC when the ROG is primary)
 //
 // Standard library only.
+import { parseOverrideTarget } from "./director-overrides.ts";
 import type { TomlTable } from "./toml.ts";
 
 /** One machine of the spawn order. */
@@ -56,6 +63,17 @@ export interface DirectorMachineDef {
   local_allowed: boolean;
 }
 
+export interface DirectorOverrideDef {
+  /** The target to override: a class, a "class.model", or a machine limit key. */
+  target: string;
+  /** The value to set it to: a number or "none" (unlimited). */
+  value: number | "none";
+  /** When this override expires (ISO 8601 date-time string). */
+  until: string;
+  /** Why this override was created. */
+  why: string;
+}
+
 export interface DirectorDef {
   /** Whether this spacedock's ready Tasks are started by the Director. */
   start: boolean;
@@ -71,6 +89,8 @@ export interface DirectorDef {
   fallback?: { class: string; model: string };
   /** Minutes between real login checks of each machine; default 15. */
   login_check_minutes: number;
+  /** Timed overrides for caps or limits. */
+  overrides?: DirectorOverrideDef[];
   machines: DirectorMachineDef[];
 }
 
@@ -83,6 +103,7 @@ export const DIRECTOR_KEYS = [
   "fallback",
   "fallback_model",
   "login_check_minutes",
+  "overrides",
   "machines",
 ] as const;
 const MACHINE_KEYS = [
@@ -96,6 +117,7 @@ const MACHINE_KEYS = [
   "degraded",
   "local_allowed",
 ];
+const OVERRIDE_KEYS = ["target", "value", "until", "why"];
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 const isTable = (v: unknown): v is TomlTable =>
@@ -111,6 +133,8 @@ export function parseDirector(
   t: TomlTable,
   classNames: readonly string[],
   problems: string[],
+  /** The time an override's `until` must be after; default now. */
+  now: number = Date.now(),
 ): DirectorDef | undefined {
   const before = problems.length;
   const bad = (key: string, expected: string, got?: unknown) =>
@@ -306,6 +330,74 @@ export function parseDirector(
   )
     bad("primary", "the name of a machine in director.machines", primary);
 
+  // [[director.overrides]] (task P27.SS2.SH1.T2): each needs a target, a value, a time still to come and a why.
+  const overrides: DirectorOverrideDef[] = [];
+  if (t.overrides !== undefined) {
+    if (!Array.isArray(t.overrides) || !t.overrides.every(isTable))
+      bad(
+        "overrides",
+        "an array of tables ([[director.overrides]])",
+        t.overrides,
+      );
+    else
+      (t.overrides as TomlTable[]).forEach((o, i) => {
+        const at = `overrides[${i}]`;
+        for (const k of Object.keys(o))
+          if (!OVERRIDE_KEYS.includes(k))
+            problems.push(
+              `director.${at}.${k}: unknown key; expected one of ${OVERRIDE_KEYS.join(", ")}`,
+            );
+        const mark = problems.length;
+        const target = typeof o.target === "string" ? o.target.trim() : "";
+        const named = parseOverrideTarget(
+          target,
+          classNames,
+          t.machines === undefined ? undefined : machines.map((m) => m.name),
+        );
+        if (typeof named === "string") bad(`${at}.target`, named, o.target);
+        const value = o.value;
+        if (value !== "none" && !count(value))
+          bad(`${at}.value`, 'a whole number, 0 or more, or "none"', value);
+        let until = "";
+        if (o.until === undefined)
+          bad(
+            `${at}.until`,
+            "a time the override ends (an override with no until is refused)",
+          );
+        else {
+          const when =
+            o.until instanceof Date ? o.until.toISOString() : o.until;
+          if (typeof when !== "string" || Number.isNaN(Date.parse(when)))
+            bad(
+              `${at}.until`,
+              "a date and time, like 2026-12-24T09:00:00Z",
+              o.until,
+            );
+          else if (Date.parse(when) <= now)
+            bad(
+              `${at}.until`,
+              "a time still to come (this one is past)",
+              o.until,
+            );
+          else until = when;
+        }
+        const why = typeof o.why === "string" ? o.why.trim() : "";
+        if (why === "")
+          bad(
+            `${at}.why`,
+            "why the limit is overridden (an override with no why is refused)",
+            o.why,
+          );
+        if (problems.length === mark)
+          overrides.push({
+            target,
+            value: value as number | "none",
+            until,
+            why,
+          });
+      });
+  }
+
   if (problems.length > before) return undefined;
   return {
     start,
@@ -315,6 +407,7 @@ export function parseDirector(
     ...(primary === undefined ? {} : { primary }),
     ...(fallback === undefined ? {} : { fallback }),
     login_check_minutes: loginMinutes,
+    overrides,
     machines,
   };
 }

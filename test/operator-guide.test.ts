@@ -28,6 +28,7 @@ import { scanFiles } from "../src/secrets-check.ts";
 import { selfCommand } from "../src/self-command.ts";
 import { getVersion } from "../src/version.ts";
 import { findHc, startPrivateCore } from "./private-core.ts";
+import { commitGateWork } from "../dev/gate-work.ts";
 
 setDefaultTimeout(240_000);
 
@@ -430,7 +431,8 @@ describe.skipIf(findHc() === undefined)(
         expect(surface.code).toBe(0);
         expect(surface.out).toBe("");
 
-        // 12. Report done from berth and tear down cleanly
+        // 12. Report done from berth (its work committed and kept) and tear down cleanly
+        commitGateWork(berthPath, taskId);
         const rep = runFleetctl(["report", "done", "onboarding verified"], {
           cwd: berthPath,
           env,

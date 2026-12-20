@@ -173,9 +173,11 @@ describe.skipIf(!selected || !installed || hc === undefined)(
           "fleet.task": "E1.F1.S1.T1",
           "fleet.ship": "E1.F1.S1",
           "fleet.spacedock": "dock",
-          "herdr.space": "dock",
-          "herdr.tab": "dock:E1.F1.S1.T1",
+          "fleet.space": "dock",
+          "fleet.tab": "dock:E1.F1.S1.T1",
         });
+        // Headless (task P10.SS1.SH1.T171): no window label.
+        expect(got.labels?.["herdr.space"]).toBeUndefined();
       } catch (e) {
         // A failed check still closes the live harness.
         await closeAgent(client, r.address).catch(() => undefined);

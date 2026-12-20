@@ -15,6 +15,7 @@ import {
   resetSharedStore,
   runCalls,
   setAgentsList,
+  setExecHandler,
   setTerminalsList,
 } from "./herdr-mod-mock.ts";
 
@@ -108,7 +109,7 @@ describe("Fleet topology screen fixes (P1.SS2.SH1.T16 batch 2)", () => {
     ]);
   });
 
-  it("clicking a local agent focuses it and switches the center to Terminals; remote and headless agents open look-only", () => {
+  it("clicking a local agent focuses it and switches the center to Terminals; a headless one is shown in the window first (task P10.SS1.SH1.T171); remote agents open look-only", async () => {
     setAgentsList([
       {
         address: "t145",
@@ -140,6 +141,22 @@ describe("Fleet topology screen fixes (P1.SS2.SH1.T16 batch 2)", () => {
       args: { stack: "mp-center", child: "mp-terms" },
     });
 
+    // A headless agent (no tab in this window): `fleetctl agent show` gives it its tab, then it is focused.
+    const asked: string[][] = [];
+    setExecHandler(
+      async (_c, args = []) => {
+        if (args.includes("show")) {
+          asked.push(args.slice(args.indexOf("agent")));
+          setAgentsList([
+            { address: "t145", space: "s1", tab_name: "P1.SS2.SH1.T10" },
+            { address: "t200", space: "s2", tab_name: "s2:P1.SS2.SH1.T11" },
+          ]);
+          return { code: 0, stdout: '{"outcome":"shown"}', stderr: "" };
+        }
+        return { code: 0, stdout: "{}", stderr: "" };
+      },
+      { raw: true },
+    );
     runCalls.length = 0;
     expect(
       topo.openTopologyAgent({
@@ -148,7 +165,34 @@ describe("Fleet topology screen fixes (P1.SS2.SH1.T16 batch 2)", () => {
         name: "cmd-headless",
       }),
     ).toBe(true);
-    // P1.SS2.SH1.T17: look-only at the terminal's own size, never Herdr's resizing peek.
+    for (
+      let i = 0;
+      i < 40 && !runCalls.some((c) => c.name === "agent.focus");
+      i++
+    )
+      await new Promise((r) => setTimeout(r, 50));
+    expect(asked).toEqual([["agent", "show", "t200", "--json"]]);
+    expect(runCalls).toContainEqual({
+      name: "agent.focus",
+      args: { terminal: "t200" },
+    });
+
+    // When it cannot be shown, look-only at the terminal's own size, never Herdr's resizing peek (P1.SS2.SH1.T17).
+    setAgentsList([{ address: "t145", space: "s1" }]);
+    setExecHandler(async () => ({ code: 1, stdout: "", stderr: "no" }), {
+      raw: true,
+    });
+    runCalls.length = 0;
+    openOverlayCalls.length = 0;
+    expect(
+      topo.openTopologyAgent({
+        fleet: "local",
+        address: "t200",
+        name: "cmd-headless",
+      }),
+    ).toBe(true);
+    for (let i = 0; i < 40 && openOverlayCalls.length === 0; i++)
+      await new Promise((r) => setTimeout(r, 50));
     expect(runCalls.some((c) => c.name === "terminal.peek")).toBe(false);
     expect(openOverlayCalls.at(-1)?.props).toEqual({
       role: "termpeek",

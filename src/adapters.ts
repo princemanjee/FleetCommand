@@ -13,6 +13,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { MODEL_LABEL, modelOf, routeOf } from "./agent-model.ts";
+import { headlessPlaced } from "./agent-window.ts";
 import {
   AGY_PROBE_TIMEOUT_MS,
   agyMaySignIn,
@@ -573,7 +574,7 @@ export default function (pi) {
     parameters: schema,
     async execute(_id, params, signal) {
       const text = await new Promise((resolve) => {
-        const p = spawn("fleetctl", ["ask-owner"], { stdio: ["pipe", "pipe", "pipe"], signal });
+        const p = spawn("fleetctl", ["ask-owner"], { stdio: ["pipe", "pipe", "pipe"], signal, windowsHide: true });
         let out = "";
         p.stdout.on("data", (d) => (out += d));
         p.stderr.on("data", (d) => (out += d));
@@ -597,7 +598,7 @@ export default function (pi) {
       const argv = ["report", params.state, String(params.line ?? "")];
       if (params.key) argv.push("--key", String(params.key));
       const text = await new Promise((resolve) => {
-        const p = spawn("fleetctl", argv, { stdio: ["ignore", "pipe", "pipe"], signal });
+        const p = spawn("fleetctl", argv, { stdio: ["ignore", "pipe", "pipe"], signal, windowsHide: true });
         let out = "";
         p.stdout.on("data", (d) => (out += d));
         p.stderr.on("data", (d) => (out += d));
@@ -1721,6 +1722,9 @@ export async function launchAgent(
       ...(opts.model === undefined ? {} : { [MODEL_LABEL]: opts.model }),
       ...(opts.sandbox === undefined ? {} : { [SANDBOX_LABEL]: "on" }),
     },
+    // A headless agent (task P10.SS1.SH1.T171: placed by fleet.space, no window label) is kept
+    // by the core itself, as the window's adoption kept a shown one.
+    ...(headlessPlaced(opts.labels) ? { keep: true } : {}),
     ...(opts.parent === undefined
       ? { no_parent: true }
       : { parent: opts.parent }),

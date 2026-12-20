@@ -199,6 +199,41 @@ export function labelsFromExport(text) {
   }
 }
 
+// ---------------------------------------------------------------- hand a card to an agent (task P21.SS2.SH1.T1)
+// The Ship Classes and models the Delegate picker offers: the same names `fleetctl task delegate --class --model` takes.
+export const DELEGATE_CLASSES = [
+  { id: "claude-code", label: "Claude Code", models: ["sonnet", "opus", "haiku"] },
+  { id: "codex", label: "Codex", models: [] },
+  { id: "antigravity", label: "Antigravity", models: [] },
+  { id: "opencode", label: "OpenCode", models: [] },
+];
+/** `fleetctl task delegate <id> --class <c> [--model <m>]`: assigns, dispatches and notes "Dispatched to <agent>". */
+export const delegateCall = (task, cls, model, root) => [["task", "delegate", String(task)], { class: cls, ...(model ? { model } : {}), ...rootOpt(root) }];
+const BY_SYSTEM = new Set(["system", "admiral", "owner"]);
+/** The last report an agent left on the card: the newest note not written by the system or the owner. */
+export function lastReport(task) {
+  const notes = arr(task?.notes).filter((n) => n && !BY_SYSTEM.has(String(n.by)));
+  return notes.length ? notes[notes.length - 1] : null;
+}
+/**
+ * The agent chip of a board card: `{ agent, state, text }`, or null when nobody has the card. The agent is the
+ * assignee; the state is the live terminal's state when `terminal` (from `agent ls`) is given, else the last
+ * report's first words, else "assigned" (an old record shows its chip at once from the assignee alone).
+ */
+export function agentChip(task, terminal) {
+  const agent = task?.assignee ? String(task.assignee) : terminal ? String(terminal.name ?? terminal.class ?? "") : "";
+  if (!agent) return null;
+  let state = "assigned";
+  if (terminal?.state) state = String(terminal.state);
+  else if (task.status === "done") state = "done";
+  else if (task.status === "review") state = "review";
+  else if (task.status === "blocked") state = "blocked";
+  else if (task.status === "doing") state = "working";
+  const rep = lastReport(task);
+  const report = rep ? String(rep.text ?? "").split(/\r?\n/)[0].slice(0, 60) : "";
+  return { agent, state, report, text: `${agent} · ${state}` };
+}
+
 // ---------------------------------------------------------------- the task panel
 // Chat: the message goes to the Commander's steering inbox (`inbox send`), which survives a restart.
 export const chatCall = (task, text, root) => [["inbox", "send", String(task), String(text), "--from", "admiral"], rootOpt(root)];

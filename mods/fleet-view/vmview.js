@@ -14,6 +14,8 @@ import { shared } from "herdr";
 import { moneyStrip } from "./spendview.js";
 import { spark, heatGrid, loadColor, legend } from "./charts.js";
 import { openForm, switchEl } from "./form.js";
+import { machineServices } from "./servicesview.js";
+import { machineLimitsCard } from "./limitsview.js";
 
 const arr = (x) => (Array.isArray(x) ? x : x == null ? [] : [x]);
 function uptime(s) {
@@ -123,7 +125,7 @@ export function machineScope(allProjects, m) {
   return { attachable, attached, projects, agents };
 }
 
-export function vmView(ws, t, v) {
+export function vmView(ws, t, v, cx) {
   const m = ws.machines.find((x) => x.name === v.name);
   if (!m) return card(t, "mp-vm-missing").child(empty(t, `Machine ${v.name} does not exist.`));
   const st = vmStats()[m.name];
@@ -142,6 +144,11 @@ export function vmView(ws, t, v) {
         metric(ws, t, "mp-vm-m-disk", "hard-drive", loadMeterColor(st?.disk, WARN), "Disk", pct(st?.disk), st?.ok ? `${fmtBytes(st.diskUsed)} of ${fmtBytes(st.diskTotal)}` : "", st?.disk),
         netMetric("mp-vm-m-net")]));
   }
+
+  if (tab === "services") return machineServices(ws, t, m, cx);
+
+  // Settings (task P27.SS2.SH1.T4): this machine's own agent limits, read from and written through `fleetctl director`.
+  if (tab === "settings") return v_flex().gap(16).child(machineLimitsCard(t, m.name, cx));
 
   if (tab === "access") {
     const herdrOnly = Boolean(m.herdr);

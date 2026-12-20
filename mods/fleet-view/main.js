@@ -20,6 +20,7 @@ import { Palette } from "./palette.js";
 import { startAttention } from "./attention.js";
 import { startMaintenance } from "./maintenance.js";
 import { applyWindowTitle } from "./windowtitle.js";
+import { startLiveStore } from "./livestart.js";
 import { HvToast, isToastProps } from "./toast.js"; // the layout's notifications (root "toast": "fleet-view")
 import { TermPeek } from "./termpeek.js";
 import { TermShell } from "./termshell.js";
@@ -44,7 +45,7 @@ export default class MacProjects extends View {
     if (OVERLAY_ROLES.has(role)) { this.overlayId = pr.overlay ?? `${role}:${Date.now()}`; this.role = role; overlayOpened(this.overlayId); }
     const Role = ROLES[role];
     this.part = Role ? new Role() : null;
-    if (role === "status") { if (typeof herdr.setWindowTitle === "function") applyWindowTitle(herdr.setWindowTitle); startDevBridge(cx); startNotifier(cx); startAttention(cx); startMaintenance(cx); }
+    if (role === "status") { if (typeof herdr.setWindowTitle === "function") applyWindowTitle(herdr.setWindowTitle); startDevBridge(cx); startNotifier(cx); startAttention(cx); startMaintenance(cx); startLiveStore(cx); }
     this.part?.init?.(cx);
   }
 

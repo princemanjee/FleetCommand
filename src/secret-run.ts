@@ -181,6 +181,7 @@ function runChild(
         cwd,
         stdio: ["inherit", "pipe", "pipe"],
         windowsVerbatimArguments: inv.windowsVerbatimArguments,
+        windowsHide: true,
       });
     } catch (e) {
       o.err(`${command}: ${e instanceof Error ? e.message : String(e)}`);

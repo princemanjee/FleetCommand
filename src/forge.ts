@@ -85,7 +85,11 @@ export function detectForge(url: string): Forge {
 }
 
 function git(cwd: string, args: string[]) {
-  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+  const r = spawnSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    windowsHide: true,
+  });
   return {
     ok: r.status === 0,
     out: (r.stdout ?? "").trim(),
@@ -155,6 +159,7 @@ export function runGh(
     encoding: "utf8",
     ...(o.input === undefined ? {} : { input: o.input }),
     windowsVerbatimArguments: inv.windowsVerbatimArguments,
+    windowsHide: true,
   });
   if (res.error)
     throw new ForgeError(`gh failed to start: ${res.error.message}`);
@@ -255,6 +260,7 @@ export function createPullRequest(r: PrRequest): string {
     encoding: "utf8",
     input: r.body,
     windowsVerbatimArguments: inv.windowsVerbatimArguments,
+    windowsHide: true,
   });
   if (res.error)
     throw new ForgeError(`gh failed to start: ${res.error.message}`);
