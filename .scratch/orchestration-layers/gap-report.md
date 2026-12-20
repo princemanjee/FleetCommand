@@ -204,3 +204,6 @@ Each question is held on the Decisions page under this Task. The full text with 
 | q7-cheap-routes | How does repetitive work get cheaper? | V16, V4, V7 |
 | q8-honesty | How is "I don't know" made to beat a lie? | V13, V12 |
 | q9-rule-context | Which standing rules does each agent load? | V11, V12 |
+| q10-director-layer | Is the Director layer an agent or code? (added after D1's answer) | V10, V3 |
+
+D1 and D2 were answered on 20 Dec 2026 and are recorded as D31 and D32 in `docs/decisions.md`. The spec builds on them.
