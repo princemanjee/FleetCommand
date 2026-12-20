@@ -160,6 +160,7 @@
   <li><a href="#what-a-template-is">What a template is</a></li>
   <li><a href="#how-the-first-mate-and-a-commander-use-one">How the First Mate and a Commander use one</a></li>
   <li><a href="#the-15-built-in-templates">The 15 built-in templates</a></li>
+  <li><a href="#the-8-starter-kits">The 8 starter kits</a></li>
   <li><a href="#index">Index</a></li>
 </ul>
 
@@ -379,6 +380,80 @@
 
 <p>Machines: <code class="language-plaintext highlighter-rouge">any</code> means the template may run on every machine in the fleet. A template marked read-only may not change files.</p>
 
+<h2 id="the-8-starter-kits">The 8 starter kits</h2>
+
+<p>A kit is a named preset of skills, tools and MCP servers for one craft. A template may list <code class="language-plaintext highlighter-rouge">kits = [...]</code>; when the template is loaded they are merged into its skills, tools and MCP servers (the template’s own entries first, no duplicates, and a read-only kit makes the template read-only), and <code class="language-plaintext highlighter-rouge">fleetctl agent template check</code> checks the result. The built-in kits live in <code class="language-plaintext highlighter-rouge">agents/kits/</code> and are built into <code class="language-plaintext highlighter-rouge">fleetctl</code>; a repo can add its own, or replace a built-in one, with a file named <code class="language-plaintext highlighter-rouge">&lt;slug&gt;.toml</code> in the repo’s <code class="language-plaintext highlighter-rouge">.fleet/kits/</code> folder. See them with <code class="language-plaintext highlighter-rouge">fleetctl agent kit list</code> and check them with <code class="language-plaintext highlighter-rouge">fleetctl agent kit check</code>.</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Kit</th>
+      <th>What it is for</th>
+      <th>Skills</th>
+      <th>Tools</th>
+      <th>MCP servers</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">database</code></td>
+      <td>Design schemas and write and run SQL.</td>
+      <td><code class="language-plaintext highlighter-rouge">pl-terminals:sql-terminal</code></td>
+      <td><code class="language-plaintext highlighter-rouge">Bash(psql:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(sqlite3:*)</code></td>
+      <td>none</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">docker</code></td>
+      <td>Build, run and debug containers and compose files.</td>
+      <td><code class="language-plaintext highlighter-rouge">pl-architecture-infra:devops-engineer</code></td>
+      <td><code class="language-plaintext highlighter-rouge">Bash(docker:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(docker compose:*)</code></td>
+      <td>none</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">front-end</code></td>
+      <td>Build screens and components and check them in a real browser.</td>
+      <td><code class="language-plaintext highlighter-rouge">pl-frontend-design:ux-ui-developer</code><br /><code class="language-plaintext highlighter-rouge">design:design-system</code><br /><code class="language-plaintext highlighter-rouge">design:accessibility-review</code></td>
+      <td><code class="language-plaintext highlighter-rouge">Read</code><br /><code class="language-plaintext highlighter-rouge">Edit</code><br /><code class="language-plaintext highlighter-rouge">Write</code></td>
+      <td><code class="language-plaintext highlighter-rouge">chrome-devtools</code></td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">godot</code></td>
+      <td>Build and test a Godot game from the command line.</td>
+      <td>none</td>
+      <td><code class="language-plaintext highlighter-rouge">Bash(godot:*)</code></td>
+      <td>none</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">read-only-review</code></td>
+      <td>Read code and its history and report; change nothing.</td>
+      <td><code class="language-plaintext highlighter-rouge">pl-code-review:code-reviewer</code></td>
+      <td><code class="language-plaintext highlighter-rouge">Read</code><br /><code class="language-plaintext highlighter-rouge">Grep</code><br /><code class="language-plaintext highlighter-rouge">Glob</code><br /><code class="language-plaintext highlighter-rouge">Bash(git diff:*)</code><br /><code class="language-plaintext highlighter-rouge">Bash(git log:*)</code><br />read-only</td>
+      <td>none</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">research</code></td>
+      <td>Look things up on the web and in library docs, then report what was found.</td>
+      <td><code class="language-plaintext highlighter-rouge">mattpocock-skills:research</code></td>
+      <td><code class="language-plaintext highlighter-rouge">WebSearch</code><br /><code class="language-plaintext highlighter-rouge">WebFetch</code></td>
+      <td><code class="language-plaintext highlighter-rouge">context7</code></td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">test-first</code></td>
+      <td>Write the failing test first, then the code that passes it.</td>
+      <td><code class="language-plaintext highlighter-rouge">mattpocock-skills:tdd</code></td>
+      <td><code class="language-plaintext highlighter-rouge">Bash(bun test:*)</code></td>
+      <td>none</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">writing</code></td>
+      <td>Write and proofread plain documents.</td>
+      <td><code class="language-plaintext highlighter-rouge">pl-nonfiction-writing:tech-writer</code><br /><code class="language-plaintext highlighter-rouge">pl-editing-polish:proofreader</code></td>
+      <td><code class="language-plaintext highlighter-rouge">Read</code><br /><code class="language-plaintext highlighter-rouge">Edit</code><br /><code class="language-plaintext highlighter-rouge">Write</code></td>
+      <td>none</td>
+    </tr>
+  </tbody>
+</table>
+
 <h2 id="index">Index</h2>
 
 <ul>
@@ -387,6 +462,7 @@
   <li><strong>done steps</strong> — <a href="#the-15-built-in-templates">The 15 built-in templates</a></li>
   <li><strong>effort</strong> — <a href="#the-15-built-in-templates">The 15 built-in templates</a></li>
   <li><strong>First Mate</strong> — <a href="#how-the-first-mate-and-a-commander-use-one">How the First Mate and a Commander use one</a></li>
+  <li><strong>kit</strong> — <a href="#the-8-starter-kits">The 8 starter kits</a></li>
   <li><strong>MCP servers</strong> — <a href="#the-15-built-in-templates">The 15 built-in templates</a></li>
   <li><strong>repo templates</strong> — <a href="#what-a-template-is">What a template is</a></li>
   <li><strong>skills</strong> — <a href="#the-15-built-in-templates">The 15 built-in templates</a></li>

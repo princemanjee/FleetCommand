@@ -25,8 +25,8 @@
 </header>
 <div class="wrap">
 <nav class="side" aria-label="Manuals">
-<h2>Manuals</h2><ul><li><a href="../quick-start/index.html">Quick Start Guide</a></li><li><a href="../installation/index.html">Installing and Managing FleetCommand on Mac and Windows</a></li><li><a href="../user/index.html">FleetCommand User Manual</a></li><li><a href="../how-to/index.html">FleetCommand How-To Manual</a></li><li><a href="../instructions/index.html">FleetCommand Standing Operating Instructions</a></li><li><a href="../technical/index.html">FleetCommand Technical Manual</a></li><li><a href="../development/index.html">FleetCommand Development Manual</a></li><li><a href="../agents/index.html" class="here">FleetCommand Agents manual</a></li><li><a href="../faq/index.html">FleetCommand FAQ</a></li><li><a href="../support/index.html">FleetCommand Support Manual</a></li><li><a href="../terms.html">Index of terms</a></li></ul>
-<h2>On this page</h2><ul><li><a href="#contents">Contents</a></li><li><a href="#what-a-template-is">What a template is</a></li><li><a href="#how-the-first-mate-and-a-commander-use-one">How the First Mate and a Commander use one</a></li><li><a href="#the-15-built-in-templates">The 15 built-in templates</a></li><li><a href="#index">Index</a></li></ul>
+<h2>Manuals</h2><ul><li><a href="../quick-start/index.html">Quick Start Guide</a></li><li><a href="../installation/index.html">Installing and Managing FleetCommand on Mac and Windows</a></li><li><a href="../user/index.html">FleetCommand User Manual</a></li><li><a href="../how-to/index.html">FleetCommand How-To Manual</a></li><li><a href="../instructions/index.html">FleetCommand Standing Operating Instructions</a></li><li><a href="../technical/index.html">FleetCommand Technical Manual</a></li><li><a href="../development/index.html">FleetCommand Development Manual</a></li><li><a href="../faq/index.html">FleetCommand FAQ</a></li><li><a href="../support/index.html">FleetCommand Support Manual</a></li><li><a href="../agents/index.html" class="here">FleetCommand Agents manual</a></li><li><a href="../terms.html">Index of terms</a></li></ul>
+<h2>On this page</h2><ul><li><a href="#contents">Contents</a></li><li><a href="#what-a-template-is">What a template is</a></li><li><a href="#how-the-first-mate-and-a-commander-use-one">How the First Mate and a Commander use one</a></li><li><a href="#the-15-built-in-templates">The 15 built-in templates</a></li><li><a href="#the-8-starter-kits">The 8 starter kits</a></li><li><a href="#index">Index</a></li></ul>
 </nav>
 <main>
 <div id="results" aria-live="polite"></div>
@@ -39,6 +39,7 @@
 <li><a href="#what-a-template-is">What a template is</a></li>
 <li><a href="#how-the-first-mate-and-a-commander-use-one">How the First Mate and a Commander use one</a></li>
 <li><a href="#the-15-built-in-templates">The 15 built-in templates</a></li>
+<li><a href="#the-8-starter-kits">The 8 starter kits</a></li>
 <li><a href="#index">Index</a></li>
 </ul>
 <h2 id="what-a-template-is"><a href="#what-a-template-is">What a template is</a></h2>
@@ -74,6 +75,23 @@
 </tbody>
 </table>
 <p>Machines: <code>any</code> means the template may run on every machine in the fleet. A template marked read-only may not change files.</p>
+<h2 id="the-8-starter-kits"><a href="#the-8-starter-kits">The 8 starter kits</a></h2>
+<p>A kit is a named preset of skills, tools and MCP servers for one craft. A template may list <code>kits = [...]</code>; when the template is loaded they are merged into its skills, tools and MCP servers (the template's own entries first, no duplicates, and a read-only kit makes the template read-only), and <code>fleetctl agent template check</code> checks the result. The built-in kits live in <code>agents/kits/</code> and are built into <code>fleetctl</code>; a repo can add its own, or replace a built-in one, with a file named <code>&lt;slug&gt;.toml</code> in the repo's <code>.fleet/kits/</code> folder. See them with <code>fleetctl agent kit list</code> and check them with <code>fleetctl agent kit check</code>.</p>
+<table>
+<thead>
+<tr><th>Kit</th><th>What it is for</th><th>Skills</th><th>Tools</th><th>MCP servers</th></tr>
+</thead>
+<tbody>
+<tr><td><code>database</code></td><td>Design schemas and write and run SQL.</td><td><code>pl-terminals:sql-terminal</code></td><td><code>Bash(psql:*)</code><br><code>Bash(sqlite3:*)</code></td><td>none</td></tr>
+<tr><td><code>docker</code></td><td>Build, run and debug containers and compose files.</td><td><code>pl-architecture-infra:devops-engineer</code></td><td><code>Bash(docker:*)</code><br><code>Bash(docker compose:*)</code></td><td>none</td></tr>
+<tr><td><code>front-end</code></td><td>Build screens and components and check them in a real browser.</td><td><code>pl-frontend-design:ux-ui-developer</code><br><code>design:design-system</code><br><code>design:accessibility-review</code></td><td><code>Read</code><br><code>Edit</code><br><code>Write</code></td><td><code>chrome-devtools</code></td></tr>
+<tr><td><code>godot</code></td><td>Build and test a Godot game from the command line.</td><td>none</td><td><code>Bash(godot:*)</code></td><td>none</td></tr>
+<tr><td><code>read-only-review</code></td><td>Read code and its history and report; change nothing.</td><td><code>pl-code-review:code-reviewer</code></td><td><code>Read</code><br><code>Grep</code><br><code>Glob</code><br><code>Bash(git diff:*)</code><br><code>Bash(git log:*)</code><br>read-only</td><td>none</td></tr>
+<tr><td><code>research</code></td><td>Look things up on the web and in library docs, then report what was found.</td><td><code>mattpocock-skills:research</code></td><td><code>WebSearch</code><br><code>WebFetch</code></td><td><code>context7</code></td></tr>
+<tr><td><code>test-first</code></td><td>Write the failing test first, then the code that passes it.</td><td><code>mattpocock-skills:tdd</code></td><td><code>Bash(bun test:*)</code></td><td>none</td></tr>
+<tr><td><code>writing</code></td><td>Write and proofread plain documents.</td><td><code>pl-nonfiction-writing:tech-writer</code><br><code>pl-editing-polish:proofreader</code></td><td><code>Read</code><br><code>Edit</code><br><code>Write</code></td><td>none</td></tr>
+</tbody>
+</table>
 <h2 id="index"><a href="#index">Index</a></h2>
 <ul>
 <li><strong>agent template</strong> — <a href="#what-a-template-is">What a template is</a></li>
@@ -81,6 +99,7 @@
 <li><strong>done steps</strong> — <a href="#the-15-built-in-templates">The 15 built-in templates</a></li>
 <li><strong>effort</strong> — <a href="#the-15-built-in-templates">The 15 built-in templates</a></li>
 <li><strong>First Mate</strong> — <a href="#how-the-first-mate-and-a-commander-use-one">How the First Mate and a Commander use one</a></li>
+<li><strong>kit</strong> — <a href="#the-8-starter-kits">The 8 starter kits</a></li>
 <li><strong>MCP servers</strong> — <a href="#the-15-built-in-templates">The 15 built-in templates</a></li>
 <li><strong>repo templates</strong> — <a href="#what-a-template-is">What a template is</a></li>
 <li><strong>skills</strong> — <a href="#the-15-built-in-templates">The 15 built-in templates</a></li>
@@ -89,7 +108,7 @@
 </div>
 </main>
 </div>
-<footer>FleetCommand 0.10.3 · <a href="../../../../index.html">FleetCommand home</a> · <a href="../../../index.html">Docs library</a> · <a href="../../../../about.html">About</a></footer>
+<footer>FleetCommand 0.10.2 · <a href="../../../../index.html">FleetCommand home</a> · <a href="../../../index.html">Docs library</a> · <a href="../../../../about.html">About</a></footer>
 <script src="../search-index.js"></script>
 <script src="../assets/mermaid.min.js"></script>
 <script src="../assets/site.js"></script>

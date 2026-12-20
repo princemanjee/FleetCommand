@@ -150,7 +150,7 @@
   <main id="content" class="page ">
 <h1 id="development">Development</h1>
 
-<p>The <a href="manuals/development/">Development Manual</a> gathers this file’s working rules (repo layout, the check, safe tests, adding a sprint class or a screen, release, generated files) in one place, and the <a href="manuals/technical/">Technical Manual</a> explains the architecture. This file keeps the full detail of each feature.</p>
+<p>The <a href="manuals/development/README.md">Development Manual</a> gathers this file’s working rules (repo layout, the check, safe tests, adding a sprint class or a screen, release, generated files) in one place, and the <a href="manuals/technical/README.md">Technical Manual</a> explains the architecture. This file keeps the full detail of each feature.</p>
 
 <p>FleetCommand’s <code class="language-plaintext highlighter-rouge">fleetctl</code> is TypeScript on Bun (decision D1). Install Bun, then run <code class="language-plaintext highlighter-rouge">bun install</code> once.</p>
 
@@ -2013,6 +2013,10 @@ The checks are <code class="language-plaintext highlighter-rouge">bun test test/
     <tr>
       <td><code class="language-plaintext highlighter-rouge">fleetctl hold close &lt;id&gt; --as-copy-of &lt;id&gt;</code></td>
       <td>Supervisor only. Close a duplicate decision; it takes the other’s answer now or when it arrives. See “One report holds one decision” below.</td>
+    </tr>
+    <tr>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl hold close &lt;id&gt; --not-needed &lt;why&gt;</code></td>
+      <td>Supervisor only. Close a decision that needs no answer and has no copy to name (a Linux container’s docs question). It is answered by <code class="language-plaintext highlighter-rouge">first-mate</code> with “closed as not needed: <why>", choosing no option, so nothing runs after it (no docs publish).</why></td>
     </tr>
     <tr>
       <td><code class="language-plaintext highlighter-rouge">fleetctl hold list [--json]</code></td>

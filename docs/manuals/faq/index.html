@@ -150,7 +150,7 @@
   <main id="content" class="page ">
 <h1 id="fleetcommand-faq">FleetCommand FAQ</h1>
 
-<p>Short answers to the questions people ask most. Each answer names the real command or screen to use. For a fault you need to fix, see the <a href="../support/">Support Manual</a>.</p>
+<p>Short answers to the questions people ask most. Each answer names the real command or screen to use. For a fault you need to fix, see the <a href="../support/README.md">Support Manual</a>.</p>
 
 <p>Answers for one system sit under <strong>On a Mac</strong> or <strong>On Windows (PC)</strong>. Everything else is the same on both.</p>
 
@@ -295,7 +295,7 @@
   </tbody>
 </table>
 
-<p>The full list is in <a href="../../glossary.html">the Glossary</a>. The chain of command, top to bottom, is Fleet Admiral, Orchestrator, First Mate, Admiral, Captain, Commander, Fighter. <code class="language-plaintext highlighter-rouge">fleetctl chain</code> prints it.</p>
+<p>The full list is in <a href="../../glossary.md">the Glossary</a>. The chain of command, top to bottom, is Fleet Admiral, Orchestrator, First Mate, Admiral, Captain, Commander, Fighter. <code class="language-plaintext highlighter-rouge">fleetctl chain</code> prints it.</p>
 
 <h3 id="which-version-am-i-running">Which version am I running?</h3>
 
@@ -442,7 +442,7 @@ bun run upgrade
 
 <h3 id="what-is-the-berth-sandbox">What is the Berth sandbox?</h3>
 
-<p>It is an operating-system boundary around each agent’s Berth, the agent’s own copy of the repository. It is off by default. Turn it on or off with <code class="language-plaintext highlighter-rouge">fleetctl sandbox on</code> or <code class="language-plaintext highlighter-rouge">fleetctl sandbox off</code>, or with the <strong>Berth sandbox</strong> card in FleetView’s Settings. A Mac needs no set-up. On Windows the sandbox runs agents as the low-rights <code class="language-plaintext highlighter-rouge">FleetCommander</code> account, so <code class="language-plaintext highlighter-rouge">fleetctl sandbox on</code> is refused until an administrator runs <code class="language-plaintext highlighter-rouge">fleetctl sandbox setup --apply</code> once. The <a href="../installation/#the-berth-sandbox">Installation Guide</a> has the steps.</p>
+<p>It is an operating-system boundary around each agent’s Berth, the agent’s own copy of the repository. It is off by default. Turn it on or off with <code class="language-plaintext highlighter-rouge">fleetctl sandbox on</code> or <code class="language-plaintext highlighter-rouge">fleetctl sandbox off</code>, or with the <strong>Berth sandbox</strong> card in FleetView’s Settings. A Mac needs no set-up. On Windows the sandbox runs agents as the low-rights <code class="language-plaintext highlighter-rouge">FleetCommander</code> account, so <code class="language-plaintext highlighter-rouge">fleetctl sandbox on</code> is refused until an administrator runs <code class="language-plaintext highlighter-rouge">fleetctl sandbox setup --apply</code> once. The <a href="../installation/README.md#the-berth-sandbox">Installation Guide</a> has the steps.</p>
 
 <h3 id="which-agent-programs-can-work-a-task">Which agent programs can work a task?</h3>
 
@@ -466,7 +466,7 @@ bun run upgrade
 
 <h3 id="what-is-an-assimilation">What is an Assimilation?</h3>
 
-<p>A way to learn from other programs. You name the programs (each a Species), what to understand and, if you want one, a Desired outcome for a project. Each program gets a Scan that writes findings; then you answer rounds of questions (grilling), a spec and tickets are written, and nothing is built until you press <strong>Build</strong>. Open it from the green cube in FleetView, or run <code class="language-plaintext highlighter-rouge">fleetctl assimilation new</code>. See the <a href="../how-to/#10-run-an-assimilation">How-To Manual</a>.</p>
+<p>A way to learn from other programs. You name the programs (each a Species), what to understand and, if you want one, a Desired outcome for a project. Each program gets a Scan that writes findings; then you answer rounds of questions (grilling), a spec and tickets are written, and nothing is built until you press <strong>Build</strong>. Open it from the green cube in FleetView, or run <code class="language-plaintext highlighter-rouge">fleetctl assimilation new</code>. See the <a href="../how-to/README.md#10-run-an-assimilation">How-To Manual</a>.</p>
 
 <h3 id="how-do-i-report-a-bug">How do I report a bug?</h3>
 
@@ -584,7 +584,7 @@ bun run upgrade
 
 <h3 id="can-i-add-a-linux-machine">Can I add a Linux machine?</h3>
 
-<p>Not yet. <code class="language-plaintext highlighter-rouge">fleetctl sector add</code> stops on a Linux machine and says it is not ready, and the Mac installer stops on Linux too. Some Linux parts already exist: the secret store (see <a href="#where-are-secrets-stored">Where are secrets stored?</a>), the <code class="language-plaintext highlighter-rouge">herdr-core lifetime</code> line in <code class="language-plaintext highlighter-rouge">fleetctl doctor</code>, and <code class="language-plaintext highlighter-rouge">notify-send</code> for watcher alerts. The <a href="../development/">Development Guide</a> describes the Linux containers.</p>
+<p>Not yet. <code class="language-plaintext highlighter-rouge">fleetctl sector add</code> stops on a Linux machine and says it is not ready, and the Mac installer stops on Linux too. Some Linux parts already exist: the secret store (see <a href="#where-are-secrets-stored">Where are secrets stored?</a>), the <code class="language-plaintext highlighter-rouge">herdr-core lifetime</code> line in <code class="language-plaintext highlighter-rouge">fleetctl doctor</code>, and <code class="language-plaintext highlighter-rouge">notify-send</code> for watcher alerts. The <a href="../development/README.md">Development Guide</a> describes the Linux containers.</p>
 
 <h2 id="secrets">Secrets</h2>
 
@@ -622,7 +622,7 @@ fleetctl <span class="nt">--version</span>
 
 <h3 id="why-are-my-repositories-empty-in-fleetview-on-a-mac">Why are my repositories empty in FleetView on a Mac?</h3>
 
-<p>macOS keeps the Documents, Desktop and Downloads folders from an app until you allow it. Every Mac repository lives under <code class="language-plaintext highlighter-rouge">~/Documents</code>. FleetView now reads those folders through herdr-core, so this should not happen with a current build. If a page still says it cannot read a folder, allow Herdr in <strong>System Settings &gt; Privacy &amp; Security &gt; Files and Folders</strong>. See <a href="../support/#macos-will-not-let-fleetview-read-documents">macOS will not let FleetView read Documents</a> in the Support Manual.</p>
+<p>macOS keeps the Documents, Desktop and Downloads folders from an app until you allow it. Every Mac repository lives under <code class="language-plaintext highlighter-rouge">~/Documents</code>. FleetView now reads those folders through herdr-core, so this should not happen with a current build. If a page still says it cannot read a folder, allow Herdr in <strong>System Settings &gt; Privacy &amp; Security &gt; Files and Folders</strong>. See <a href="../support/README.md#macos-will-not-let-fleetview-read-documents">macOS will not let FleetView read Documents</a> in the Support Manual.</p>
 
 <h3 id="how-do-i-let-the-pc-reach-my-mac">How do I let the PC reach my Mac?</h3>
 
@@ -638,7 +638,7 @@ fleetctl <span class="nt">--version</span>
 
 <h3 id="why-does-macos-block-fleetctl">Why does macOS block fleetctl?</h3>
 
-<p>A browser marks a file it downloads, and the Mac release is ad hoc signed, not notarized (decision D24). macOS may then stop <code class="language-plaintext highlighter-rouge">fleetctl</code> the first time it runs. Click <strong>Open Anyway</strong> in System Settings &gt; Privacy &amp; Security, or remove the mark in Terminal. The <a href="../installation/#if-macos-stops-a-browser-downloaded-fleetctl-gatekeeper">Installation Guide</a> shows both.</p>
+<p>A browser marks a file it downloads, and the Mac release is ad hoc signed, not notarized (decision D24). macOS may then stop <code class="language-plaintext highlighter-rouge">fleetctl</code> the first time it runs. Click <strong>Open Anyway</strong> in System Settings &gt; Privacy &amp; Security, or remove the mark in Terminal. The <a href="../installation/README.md#if-macos-stops-a-browser-downloaded-fleetctl-gatekeeper">Installation Guide</a> shows both.</p>
 
 <h2 id="on-windows-pc">On Windows (PC)</h2>
 

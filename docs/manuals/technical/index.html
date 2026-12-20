@@ -152,14 +152,14 @@
 
 <p>This manual explains how FleetCommand is built: its parts, where each part keeps its data, and how the parts talk to each other.
 It is for people who run FleetCommand and want to know what happens under the screens.
-To change the code, read the <a href="../development/">Development Manual</a>.</p>
+To change the code, read the <a href="../development/README.md">Development Manual</a>.</p>
 
-<p>Words such as Commander, Berth and Ship are defined in <a href="../../glossary.html">the Glossary</a>.
-The owner’s recorded choices (D1 to D26) are in <a href="../../decisions.html"><code class="language-plaintext highlighter-rouge">docs/decisions.md</code></a>.</p>
+<p>Words such as Commander, Berth and Ship are defined in <a href="../../glossary.md">the Glossary</a>.
+The owner’s recorded choices (D1 to D26) are in <a href="../../decisions.md"><code class="language-plaintext highlighter-rouge">docs/decisions.md</code></a>.</p>
 
 <p>This manual gathers the architecture parts of two older documents, which stay in place:
-<a href="../../development.html"><code class="language-plaintext highlighter-rouge">docs/development.md</code></a> has the full detail of every command and check, and
-<a href="../../operator-guide.html"><code class="language-plaintext highlighter-rouge">docs/operator-guide.md</code></a> walks through install and daily use.
+<a href="../../development.md"><code class="language-plaintext highlighter-rouge">docs/development.md</code></a> has the full detail of every command and check, and
+<a href="../../operator-guide.md"><code class="language-plaintext highlighter-rouge">docs/operator-guide.md</code></a> walks through install and daily use.
 Where the operator guide’s fleet home table differs from section 5 here, section 5 is current (the fleet home moved under the fleet root in task P8.SS1.SH1.T43).</p>
 
 <h2 id="contents">Contents</h2>
@@ -832,7 +832,7 @@ Each class is one plain data entry in <code class="language-plaintext highlighte
 
 <h3 id="the-berth-sandbox">The Berth sandbox</h3>
 
-<p>The Berth sandbox puts an operating-system boundary around each Commander. It is off by default (decision D25; <a href="../../adr/0002-ship-class-approvals-and-the-berth-boundary.html">ADR 0002</a>, decision 3).
+<p>The Berth sandbox puts an operating-system boundary around each Commander. It is off by default (decision D25; <a href="../../adr/0002-ship-class-approvals-and-the-berth-boundary.md">ADR 0002</a>, decision 3).
 Turn it on or off with <code class="language-plaintext highlighter-rouge">fleetctl sandbox on</code> or <code class="language-plaintext highlighter-rouge">fleetctl sandbox off</code>, or with the Berth sandbox card in FleetView’s Settings. <code class="language-plaintext highlighter-rouge">fleetctl sandbox</code> alone shows the setting. The setting is <code class="language-plaintext highlighter-rouge">berth_sandbox</code> in the fleet home’s <code class="language-plaintext highlighter-rouge">settings.json</code>.</p>
 
 <ul>
@@ -1005,7 +1005,7 @@ A spacedock that both machines hold is marked “also on This fleet”. <code cl
 
 <h3 id="sectors">Sectors</h3>
 
-<p>A Sector is named by its herdr-core machine name (<code class="language-plaintext highlighter-rouge">fleetctl sector ls</code> shows the names; <a href="../../adr/0003-sectors-past-two-machines.html">ADR 0003</a>).
+<p>A Sector is named by its herdr-core machine name (<code class="language-plaintext highlighter-rouge">fleetctl sector ls</code> shows the names; <a href="../../adr/0003-sectors-past-two-machines.md">ADR 0003</a>).
 This machine’s own Sector name is the fleet setting <code class="language-plaintext highlighter-rouge">sector</code>. When it is unset, the name is <code class="language-plaintext highlighter-rouge">windows</code> on a PC, <code class="language-plaintext highlighter-rouge">macos</code> on a Mac, and otherwise the fleet’s <code class="language-plaintext highlighter-rouge">name</code> or the host name.
 The merge guard needs a pass from every Sector in the fleet setting <code class="language-plaintext highlighter-rouge">paired_sectors</code>. When it is unset, the list is <code class="language-plaintext highlighter-rouge">windows</code> and <code class="language-plaintext highlighter-rouge">macos</code>.
 Memory Alpha can be designated on this machine’s Sector or on any Sector in that list without a running core.</p>
@@ -1140,7 +1140,7 @@ The release build is <code class="language-plaintext highlighter-rouge">dist/fle
 
 <p>herdr-core reaches the Mac by its <code class="language-plaintext highlighter-rouge">.local</code> network name. That name often fails to resolve from Windows, and ssh exits with code 255.
 So, for its tunnel, the local route uses the Mac’s own host name when the PC’s ssh config names a host for it.
-The ssh settings are in the <a href="../instructions/">Instructions manual</a>.</p>
+The ssh settings are in the <a href="../instructions/README.md">Instructions manual</a>.</p>
 
 <h2 id="16-assimilations-bugs-and-the-failure-log">16. Assimilations, Bugs and the failure log</h2>
 
