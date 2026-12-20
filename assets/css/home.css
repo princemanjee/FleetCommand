@@ -257,8 +257,10 @@ body.hyp-env.home {
   margin-top: var(--space-2);
   color: var(--text-2);
 }
+/* The ranks infographic is tall (4:5), so it stands centred at a readable width under the diagram. */
 .home-ranks-art {
-  margin-top: var(--space-5);
+  margin: var(--space-5) auto 0;
+  max-width: 560px;
 }
 .home-ranks-art .home-art {
   border-radius: var(--radius-card);

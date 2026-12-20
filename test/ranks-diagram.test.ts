@@ -3,20 +3,13 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-  DIAGRAM_FILE,
-  PLACEHOLDER_FILE,
-  renderDiagram,
-  renderPlaceholder,
-  wrap,
-} from "../scripts/ranks-diagram.ts";
+import { DIAGRAM_FILE, renderDiagram, wrap } from "../scripts/ranks-diagram.ts";
 import { CHAIN_RANKS, RANKS } from "../src/chain.ts";
 
 const root = join(import.meta.dir, "..");
 
-test("the committed diagram and placeholder are what the script draws (run bun scripts/ranks-diagram.ts)", () => {
+test("the committed diagram is what the script draws (run bun scripts/ranks-diagram.ts)", () => {
   expect(readFileSync(DIAGRAM_FILE, "utf8")).toBe(renderDiagram());
-  expect(readFileSync(PLACEHOLDER_FILE, "utf8")).toBe(renderPlaceholder());
 });
 
 test("the diagram names the Fleet Admiral, every rank of the chain, the plan levels and the Sectors", () => {
@@ -59,13 +52,22 @@ test("the Chain of Command docs and the home page show the diagram and the infog
     "utf8",
   );
   expect(docs).toContain("](img/chain-of-command.svg)");
-  expect(docs).toContain("](img/ranks-infographic.svg)");
   const home = readFileSync(join(root, "_includes", "home-how.html"), "utf8");
   expect(home).toContain("docs/manuals/instructions/img/chain-of-command.svg");
-  expect(home).toContain('slot="ranks-infographic-16x9"');
+  expect(home).toContain('slot="ranks-infographic-4x5"');
   // The picture's size on the home page is the diagram's own, so the page does not jump as it loads.
   const size = renderDiagram().match(/width="(\d+)" height="(\d+)"/);
   expect(home).toContain(`width="${size?.[1]}" height="${size?.[2]}"`);
-  const art = readFileSync(join(root, "_data", "home_art.yml"), "utf8");
-  expect(art).toContain("- id: ranks-infographic-16x9");
+  // The infographic is one file, shown by the home page's slot and by the docs, with the same words for screen readers.
+  const art = Bun.YAML.parse(
+    readFileSync(join(root, "_data", "home_art.yml"), "utf8"),
+  ) as { slots: { id: string; file?: string; alt: string }[] };
+  const slot = art.slots.find((s) => s.id === "ranks-infographic-4x5");
+  expect(slot?.file).toBe("ranks-chain-of-command.webp");
+  expect(
+    Bun.file(join(root, "assets", "img", "home", slot?.file as string)).size,
+  ).toBeGreaterThan(0);
+  expect(docs).toContain(
+    `![${slot?.alt}](../../../assets/img/home/${slot?.file})`,
+  );
 });
