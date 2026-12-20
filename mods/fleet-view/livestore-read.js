@@ -50,16 +50,38 @@ export const SHADOWED = Object.keys(GROUPS);
 const fleetOf = (machine, here) => (machine === here ? "local" : machine);
 
 /**
- * One page's counts and rows from the live values, or null when this layer does not draw that page yet.
- * `here` is this machine's name in the keys (join.json's machine). Rows are `<fleet>|<spacedock token>|<item>`.
+ * Each project once, as the pages show it (planmodel.js onePlanCopies): of the machines that hold a spacedock's plan, the
+ * plan home's copy, else this machine's, else the first by name. Returns Map(spacedock token -> machine token).
  */
-export function shadowPage(page, values, here) {
+export function planHolders(values, here, home) {
+  const held = new Map();
+  for (const bucket of ["tasks", "decisions"])
+    for (const k of values.keys(bucket)) {
+      const p = splitKey(k);
+      if (!p || p.spacedock === "_") continue;
+      (held.get(p.spacedock) ?? held.set(p.spacedock, new Set()).get(p.spacedock)).add(p.machine);
+    }
+  const out = new Map();
+  const want = home ? token(home) : null;
+  for (const [sd, ms] of held)
+    out.set(sd, want && ms.has(want) ? want : ms.has(here) ? here : [...ms].sort()[0]);
+  return out;
+}
+
+/**
+ * One page's counts and rows from the live values, or null when this layer does not draw that page yet.
+ * `here` is this machine's name in the keys (join.json's machine); `home` the plan home's name (`fleetctl plan home`).
+ * Rows are `<fleet>|<spacedock token>|<item>`, one copy of each project.
+ */
+export function shadowPage(page, values, here, home = null) {
   const rows = [];
   const counts = {};
+  const holder = planHolders(values, here, home);
+  const mine = (p) => holder.get(p.spacedock) === p.machine;
   if (page === "decisions") {
     for (const [k, v] of values.entries("decisions")) {
       const p = splitKey(k);
-      if (!p || !v) continue;
+      if (!p || !v || !mine(p)) continue;
       const open = !v.answer && v.state !== "deferred" && v.state !== "answered";
       if (v.kind === "hold" && open) rows.push(`${fleetOf(p.machine, here)}|${p.spacedock}|${p.id}`);
     }
@@ -69,7 +91,7 @@ export function shadowPage(page, values, here) {
   if (page === "tasks") {
     for (const [k, v] of values.entries("tasks")) {
       const p = splitKey(k);
-      if (!p || !v || p.id === "plan") continue;
+      if (!p || !v || p.id === "plan" || !mine(p)) continue;
       if (v.level == null || v.level === "task") rows.push(`${fleetOf(p.machine, here)}|${p.spacedock}|${p.id}`);
     }
     counts.tasks = rows.length;

@@ -799,6 +799,12 @@ async function runHere(o: Args, io: CheckIo): Promise<number> {
     ? {
         compareLive: {
           join: readJoinText(io.fleetHome ?? getFleetHome()),
+          home:
+            (
+              (await ask(["plan", "home", "--json"])) as {
+                home?: string;
+              } | null
+            )?.home ?? null,
           password: async () => {
             const r = await (io.fleetctl ?? runSelf)(
               ["secret", "get", "livestore-window"],

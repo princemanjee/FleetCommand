@@ -8,6 +8,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getFleetHome, thisSector } from "./fleet-home.ts";
+import { selfCommand } from "./self-command.ts";
 import {
   type Connect,
   FLEET_BUCKET,
@@ -66,6 +67,8 @@ export interface LiveStoreCommandOptions {
   secrets?: SecretOptions;
   /** `join`: this machine's name in the store (default: its sector name, as one key token). */
   machineName?: string;
+  /** `join`: this machine's fleet name, as the other machines list it (default: `sector ls`'s this_machine row). */
+  fleetName?: () => string | null;
   /** `join`: run a fleetctl command on the Mac's sector (default: `fleetctl --fleet <hub> ...`). */
   remote?: (
     hub: string,
@@ -293,6 +296,28 @@ async function refused(attempt: () => Promise<unknown>): Promise<boolean> {
   }
 }
 
+/**
+ * This machine's fleet name: the one name every other machine and FleetView call it by (the `this_machine` row of
+ * `sector ls`: `macstudios-mac-studio`, `prince-desktop`), not its sector name (`macos`, `windows`). The store's keys
+ * start with it, so a page reads the same name from the store as from today's reads (task P26.SS3.SH1.T2).
+ */
+export function ownFleetName(): string | null {
+  try {
+    const [cmd = "fleetctl", ...lead] = selfCommand();
+    const r = spawnSync(cmd, [...lead, "sector", "ls", "--json"], {
+      encoding: "utf8",
+      timeout: 60000,
+    });
+    const j = JSON.parse(String(r.stdout).replace(/^\uFEFF/, "")) as {
+      members?: Array<{ name?: string; how?: string }>;
+    };
+    const m = j.members?.find((x) => x.how === "this_machine");
+    return typeof m?.name === "string" && m.name ? m.name : null;
+  } catch {
+    return null;
+  }
+}
+
 /** `fleetctl livestore join [--hub <sector>] [--name <machine>]` */
 async function runJoin(
   args: string[],
@@ -318,7 +343,10 @@ async function runJoin(
     return 2;
   }
   const machine = nameToken(
-    o.machineName ?? value("--name") ?? thisSector({ ...so, fleetHome }),
+    o.machineName ??
+      value("--name") ??
+      (o.fleetName ?? ownFleetName)() ??
+      thisSector({ ...so, fleetHome }),
   );
   if (!MACHINE_NAME.test(machine)) {
     o.err(

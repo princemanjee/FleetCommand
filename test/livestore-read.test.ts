@@ -131,6 +131,23 @@ describe("a page drawn from the values", () => {
   });
 });
 
+describe("one copy of each project (the plan home's, else this machine's)", () => {
+  test("a spacedock both machines hold is shown from the plan home, named by its fleet name", () => {
+    const v = new store.LiveValues();
+    v.set("tasks", "mac.FC.T1", { id: "T1" }, 1);
+    v.set("tasks", "pc.FC.T1", { id: "T1" }, 1);
+    v.set("tasks", "mac.Mine.T1", { id: "T1" }, 1);
+    v.set("tasks", "pc.Other.T1", { id: "T1" }, 1);
+    const p = read.shadowPage("tasks", v, "mac", "pc");
+    expect(p.rows).toEqual(["local|Mine|T1", "pc|FC|T1", "pc|Other|T1"]);
+    expect(read.shadowPage("tasks", v, "mac", null).rows).toEqual([
+      "local|FC|T1",
+      "local|Mine|T1",
+      "pc|Other|T1",
+    ]);
+  });
+});
+
 describe("the list of differences", () => {
   const live = { counts: { tasks: 1 }, rows: ["local|My_App|T1"] };
   test("the same page has none (a spacedock's name is read as its key token)", () => {

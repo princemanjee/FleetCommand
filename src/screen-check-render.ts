@@ -468,6 +468,8 @@ export interface RenderOptions extends HostOptions {
   compareLive?: {
     join: string | null;
     password: () => Promise<{ ok: boolean; value?: string; err?: string }>;
+    /** The plan home's name (`fleetctl plan home --json`): the machine whose copy of a shared plan a page shows. */
+    home?: string | null;
     /** How long to wait for the store's first full read, ms. */
     waitMs?: number;
   };
@@ -601,7 +603,12 @@ export async function renderPages(
             live: cmp.values,
             connected: cmp.state.phase === "live",
           });
-          const all = cmp.read.shadowPage(page, seen.values, cmp.here);
+          const all = cmp.read.shadowPage(
+            page,
+            seen.values,
+            cmp.here,
+            o.compareLive?.home ?? null,
+          );
           if (!all) unshadowed.add(page);
           else {
             compared.add(page);
