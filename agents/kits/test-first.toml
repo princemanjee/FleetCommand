@@ -1,0 +1,7 @@
+slug = "test-first"
+title = "Test-first"
+what = "Write the failing test first, then the code that passes it."
+skills = ["mattpocock-skills:tdd"]
+tools = ["Bash(bun test:*)"]
+mcp = []
+read_only = false

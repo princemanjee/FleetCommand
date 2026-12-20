@@ -39,10 +39,17 @@ import {
   thisSector,
 } from "./fleet-home.ts";
 import type { MachineView, Terminal } from "./herdr/types.ts";
+import {
+  type Raised,
+  reviewBlockedTasks,
+  type Unblocked,
+} from "./director-unblock.ts";
 import { appendEvent } from "./ledger.ts";
+import { enqueueWake, wakeQueuePaths } from "./wake-queue.ts";
 import { ROUTE_LABEL } from "./local-route.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { type PlanItem, readPlan } from "./plan-store.ts";
+import { findProgram } from "./program-path.ts";
 import { selfCommand } from "./self-command.ts";
 import {
   SUPERVISOR_SKIPPED_KIND,
@@ -629,9 +636,10 @@ export const CHECKED_CLASSES = ["claude-code", "antigravity"] as const;
 export type RunProgram = (
   argv: string[],
   timeoutMs: number,
+  opts?: { env?: Record<string, string> },
 ) => Promise<{ code: number | null; out: string }>;
 
-export const runProgram: RunProgram = (argv, timeoutMs) =>
+export const runProgram: RunProgram = (argv, timeoutMs, opts) =>
   new Promise((resolve) => {
     let out = "";
     let done = false;
@@ -640,6 +648,9 @@ export const runProgram: RunProgram = (argv, timeoutMs) =>
       child = spawn(argv[0] as string, argv.slice(1), {
         stdio: ["ignore", "pipe", "pipe"],
         windowsHide: true,
+        ...(opts?.env === undefined
+          ? {}
+          : { env: { ...process.env, ...opts.env } }),
       });
     } catch (e) {
       resolve({ code: 127, out: e instanceof Error ? e.message : String(e) });
@@ -678,29 +689,54 @@ const lastLine = (s: string): string =>
     .filter((l) => l !== "")
     .at(-1) ?? "";
 
+/** Finds a program: its full path (null when nowhere) and the PATH to run it with. */
+export type FindLoginProgram = (program: string) => {
+  path: string | null;
+  pathEnv: string;
+};
+
+/**
+ * Finds a program as dispatch does (src/adapters.ts): this PATH first, then the login shell's
+ * PATH and the install folders (bug B21: a Mac core started by launchd has only the system PATH).
+ */
+export const findLoginProgram: FindLoginProgram = (program) => {
+  const found = findProgram(program);
+  return { path: Bun.which(program) ?? found.path, pathEnv: found.pathEnv };
+};
+
 /**
  * The real login checks on this machine: `claude auth status --json` must say `loggedIn: true`;
  * `fleetctl signin antigravity --check --json` must say `signedIn: true` (agy answers a prompt).
+ * claude is found the way dispatch finds it, so the check fails only when a real start would
+ * (task P10.SS1.SH1.T173).
  */
 export async function checkLoginsHere(
   run: RunProgram = runProgram,
   now: () => Date = () => new Date(),
+  find: FindLoginProgram = findLoginProgram,
 ): Promise<Record<string, LoginResult>> {
   const out: Record<string, LoginResult> = {};
-  const claude = await run(["claude", "auth", "status", "--json"], 30_000);
+  const where = find("claude");
   let claudeIn = false;
   let claudeWhy = "";
-  try {
-    const j = JSON.parse(claude.out);
-    claudeIn = j?.loggedIn === true;
-    claudeWhy = claudeIn
-      ? `claude auth status: loggedIn (${j.authMethod ?? "?"})`
-      : "claude auth status: loggedIn false";
-  } catch {
-    claudeWhy =
-      claude.code === 127
-        ? "the claude program was not found"
-        : `claude auth status ended with ${claude.code ?? "a time-out"}: ${lastLine(claude.out)}`;
+  if (where.path === null) {
+    claudeWhy = `the claude program was not found (searched ${where.pathEnv})`;
+  } else {
+    const claude = await run([where.path, "auth", "status", "--json"], 30_000, {
+      env: { PATH: where.pathEnv },
+    });
+    try {
+      const j = JSON.parse(claude.out);
+      claudeIn = j?.loggedIn === true;
+      claudeWhy = claudeIn
+        ? `claude auth status: loggedIn (${j.authMethod ?? "?"})`
+        : "claude auth status: loggedIn false";
+    } catch {
+      claudeWhy =
+        claude.code === 127
+          ? `the claude program at ${where.path} could not start`
+          : `claude auth status ended with ${claude.code ?? "a time-out"}: ${lastLine(claude.out)}`;
+    }
   }
   out["claude-code"] = {
     signedIn: claudeIn,
@@ -897,6 +933,8 @@ export interface DirectorDeps {
   freeGbOn?: (core: string) => Promise<number | undefined>;
   /** Wait for login checks before planning (tests and `fleetctl director pass`); the watcher does not. */
   awaitLogins?: boolean;
+  /** Tells the First Mate about a Task blocked with no recorded reason; default: a wake in the fleet home's queue. */
+  raise?: (spacedock: string, task: string, line: string) => void;
   log?: (line: string) => void;
 }
 
@@ -913,6 +951,10 @@ export interface PassResult {
   primary?: string;
   /** Why nothing was planned at all. */
   idle?: string;
+  /** Blocked Tasks set to todo because what they waited on is gone (task P10.SS1.SH1.T172). */
+  unblocked: Unblocked[];
+  /** Tasks blocked with no recorded reason, raised to the First Mate this pass. */
+  raised: Raised[];
 }
 
 /** The `[director]` of the first registered spacedock whose charter has one, with the spacedocks that opt in. */
@@ -920,10 +962,13 @@ export function directorSettings(fleetHome: string): {
   def?: DirectorDef;
   from?: string;
   docks: { name: string; root: string; charter: Charter }[];
+  /** Every active project, whose blocked Tasks each pass reviews (task P10.SS1.SH1.T172). */
+  review: { name: string; root: string }[];
 } {
   let def: DirectorDef | undefined;
   let from: string | undefined;
   const docks: { name: string; root: string; charter: Charter }[] = [];
+  const review: { name: string; root: string }[] = [];
   for (const s of listSpacedocks({ fleetHome })) {
     if (!s.exists || s.status === "paused") continue;
     let charter: Charter;
@@ -932,8 +977,9 @@ export function directorSettings(fleetHome: string): {
     } catch {
       continue;
     }
-    if (charter.director === undefined) continue;
     const name = spacedockNameOf(charter, s.path, PLAT.platform);
+    review.push({ name, root: s.path });
+    if (charter.director === undefined) continue;
     if (def === undefined) {
       def = charter.director;
       from = name;
@@ -944,6 +990,7 @@ export function directorSettings(fleetHome: string): {
     ...(def === undefined ? {} : { def }),
     ...(from === undefined ? {} : { from }),
     docks,
+    review,
   };
 }
 
@@ -1052,7 +1099,7 @@ export async function runDirectorPass(
   const fleetHome = deps.fleetHome ?? getFleetHome();
   const now = deps.now ?? Date.now();
   const self = deps.self ?? thisSector({ fleetHome });
-  const { def, from, docks } = directorSettings(fleetHome);
+  const { def, from, docks, review } = directorSettings(fleetHome);
   if (def === undefined)
     return {
       started: [],
@@ -1060,6 +1107,8 @@ export async function runDirectorPass(
       skips: [],
       machines: [],
       idle: "no charter has a [director] table",
+      unblocked: [],
+      raised: [],
     };
 
   const listed = await deps.list();
@@ -1088,6 +1137,47 @@ export async function runDirectorPass(
   if (!o.dryRun)
     await refreshLogins(def, rt, fleetHome, self, now, machines, deps);
   const book = readLoginBook(fleetHome);
+
+  // Blocked Tasks first (task P10.SS1.SH1.T172), so one whose reason is gone can start in this same pass.
+  const charterOf = (name: string) =>
+    def.machines.find((m) => namesMachine(m, name));
+  const { unblocked, raised } = await reviewBlockedTasks(
+    review,
+    fleetHome,
+    {
+      signedIn: (machine, cls) => {
+        const r = book.machines[charterOf(machine)?.name ?? machine]?.[cls];
+        return r === undefined || r.unchecked === true ? undefined : r.signedIn;
+      },
+      machineUp: (machine) => {
+        const m = charterOf(machine);
+        if (m !== undefined)
+          return (
+            machines.find((s) => s.def.name === m.name)?.unavailable ===
+            undefined
+          );
+        const core = listed.machines.find(
+          (c) => c.name.toLowerCase() === machine.toLowerCase(),
+        );
+        return core === undefined ? undefined : core.state === "connected";
+      },
+      note: (root, kind, data) => note(root, kind, data, fleetHome),
+      raise:
+        deps.raise ??
+        ((spacedock, task, line) => {
+          enqueueWake(wakeQueuePaths(fleetHome), {
+            id: `blocked-unrecorded-${spacedock}-${task}`,
+            ts: new Date(now).toISOString(),
+            spacedock,
+            state: "blocked",
+            line,
+            reason: "terminal-verb",
+          });
+        }),
+      ...(deps.log === undefined ? {} : { log: deps.log }),
+    },
+    { dryRun: o.dryRun === true },
+  );
   // A machine whose logins have never been checked gets nothing yet: otherwise the local route,
   // which has no login check, would jump ahead of the cloud routes in the watcher's first minute.
   for (const m of machines)
@@ -1116,6 +1206,8 @@ export async function runDirectorPass(
       skips: [],
       machines,
       idle: "no spacedock's [director] has start = true",
+      unblocked,
+      raised,
     };
 
   const liveTasks = new Set(
@@ -1161,6 +1253,8 @@ export async function runDirectorPass(
     machines,
     modelCaps,
     ...(def.primary === undefined ? {} : { primary: def.primary }),
+    unblocked,
+    raised,
   };
   if (o.dryRun) {
     result.started = starts;
@@ -1273,8 +1367,18 @@ export async function runDirectorPass(
 
 /** Lines that say what a pass did or would do. */
 export function passLines(r: PassResult, dryRun: boolean): string[] {
-  if (r.idle !== undefined) return [`director: ${r.idle}`];
-  const out: string[] = [];
+  const reviewed = [
+    ...r.unblocked.map(
+      (u) =>
+        `${dryRun ? "would unblock" : "unblocked"} ${u.task} (${u.spacedock}): ${u.why}`,
+    ),
+    ...r.raised.map(
+      (x) =>
+        `${dryRun ? "would raise" : "raised"} ${x.task} (${x.spacedock}) to the First Mate: blocked with no recorded reason`,
+    ),
+  ];
+  if (r.idle !== undefined) return [`director: ${r.idle}`, ...reviewed];
+  const out: string[] = [...reviewed];
   if (r.from !== undefined) out.push(`caps and order from ${r.from}'s charter`);
   for (const c of r.modelCaps ?? [])
     out.push(

@@ -1,0 +1,7 @@
+slug = "front-end"
+title = "Front-end"
+what = "Build screens and components and check them in a real browser."
+skills = ["pl-frontend-design:ux-ui-developer", "design:design-system", "design:accessibility-review"]
+tools = ["Read", "Edit", "Write"]
+mcp = ["chrome-devtools"]
+read_only = false

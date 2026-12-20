@@ -107,6 +107,8 @@ Note every check, nudge, retry, hand-off and skip on a Commander with `fleetctl 
 - `left_for_owner`: you handed a decision, blocker or unsafe choice off to the Fleet Admiral instead of acting alone (say why it needs the Fleet Admiral).
 - `skipped`: you deliberately passed over a Commander or Task during a pass (say why, such as waiting on a dependency or healthy in flight).
 - `started`: you started a ready Task yourself (say where, on which route and why); the Director writes these too.
+- `unblocked`: a blocked Task went back to todo because what it waited on is gone. The Director checks every blocked Task each pass and writes these. Every block records its reason (`fleetctl task block <task> --reason "decision <id>|after <task>|login <machine> <class>|machine <name>|owner <key>"`); a key is closed by a `resolved` report from the Task's berth.
+- `raised`: the Director found a Task blocked with no recorded reason and raised it to you, once. Record what it waits on or unblock it.
 
 ### Nudge limits
 

@@ -4,6 +4,8 @@ import { dirname } from "node:path";
 import { runAcpHost } from "./acp-host.ts";
 import { runAdmiralCommand } from "./admiral-cli.ts";
 import { runAgentCommand } from "./agent-cli.ts";
+import { runKitCommand } from "./agent-kits.ts";
+import { runFromStories } from "./agent-stories.ts";
 import { runTemplateCommand } from "./agent-templates.ts";
 import { runLintCommand } from "./agents-lint.ts";
 import { runApprovalCommand } from "./approvals.ts";
@@ -142,6 +144,7 @@ import { runDirectorCommand } from "./director-cli.ts";
 import { MEMORY_COMMANDS, runTeamMemoryCommand } from "./team-memory.ts";
 import { runTeardownCommand } from "./teardown-cli.ts";
 import { runTeleportCommand } from "./teleport-cli.ts";
+import { runTermCommand } from "./term-cli.ts";
 import { runTopologyCommand } from "./topology.ts";
 import { installedFleetctl, runUpgradeCommand } from "./upgrade.ts";
 import { getVersion } from "./version.ts";
@@ -181,7 +184,7 @@ export const HELP_LINES: readonly string[] = [
   "  consolidate, decide, decommission, dev, director, doctor, events, exec, fighter, fleet, fork, fs, gate, git, guard, hc, hold,",
   "  hp, hq, icon, import, install, land, lesson, lint, loop, mailbox, memory, migrate, orchestrator, owner, plan,",
   "  permission, pr, preview, recall, reject, remember, reposync, resume, rewind, route, run, sandbox, say, screen, search, secret, sector, services,",
-  "  signin, source, spend, stats, supervisor, sync, teleport, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch, workflow",
+  "  signin, source, spend, stats, supervisor, sync, teleport, term, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch, workflow",
 ];
 
 const REPORT_USAGE = [
@@ -591,6 +594,14 @@ export function main(
     return runProjectCommand(args.slice(1), { out, err });
   if (args[0] === "source")
     return runSourceCommand(args.slice(1), { out, err });
+  if (args[0] === "agent" && args[1] === "kit")
+    return runKitCommand(args.slice(2), { out, err });
+  if (
+    args[0] === "agent" &&
+    args[1] === "template" &&
+    args[2] === "from-stories"
+  )
+    return runFromStories(args.slice(3), { out, err });
   if (args[0] === "agent" && args[1] === "template")
     return runTemplateCommand(args.slice(2), { out, err });
   if (
@@ -775,6 +786,8 @@ export function main(
   if (args[0] === "wake") return runWakeCommand(args.slice(1), { out, err });
   if (args[0] === "preview")
     return runPreviewCommand(args.slice(1), { out, err });
+  if (args[0] === "term")
+    return runTermCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "teleport")
     return runTeleportCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "fork")
