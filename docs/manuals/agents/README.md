@@ -9,6 +9,7 @@ This page lists the built-in agent templates. It is written by a script from the
 - [What a template is](#what-a-template-is)
 - [How the First Mate and a Commander use one](#how-the-first-mate-and-a-commander-use-one)
 - [The 15 built-in templates](#the-15-built-in-templates)
+- [The 8 starter kits](#the-8-starter-kits)
 - [Index](#index)
 
 ## What a template is
@@ -44,6 +45,21 @@ A template is one small file that describes one kind of agent: its rank, its rol
 
 Machines: `any` means the template may run on every machine in the fleet. A template marked read-only may not change files.
 
+## The 8 starter kits
+
+A kit is a named preset of skills, tools and MCP servers for one craft. A template may list `kits = [...]`; when the template is loaded they are merged into its skills, tools and MCP servers (the template's own entries first, no duplicates, and a read-only kit makes the template read-only), and `fleetctl agent template check` checks the result. The built-in kits live in `agents/kits/` and are built into `fleetctl`; a repo can add its own, or replace a built-in one, with a file named `<slug>.toml` in the repo's `.fleet/kits/` folder. See them with `fleetctl agent kit list` and check them with `fleetctl agent kit check`.
+
+| Kit | What it is for | Skills | Tools | MCP servers |
+| --- | --- | --- | --- | --- |
+| `database` | Design schemas and write and run SQL. | `pl-terminals:sql-terminal` | `Bash(psql:*)`<br>`Bash(sqlite3:*)` | none |
+| `docker` | Build, run and debug containers and compose files. | `pl-architecture-infra:devops-engineer` | `Bash(docker:*)`<br>`Bash(docker compose:*)` | none |
+| `front-end` | Build screens and components and check them in a real browser. | `pl-frontend-design:ux-ui-developer`<br>`design:design-system`<br>`design:accessibility-review` | `Read`<br>`Edit`<br>`Write` | `chrome-devtools` |
+| `godot` | Build and test a Godot game from the command line. | none | `Bash(godot:*)` | none |
+| `read-only-review` | Read code and its history and report; change nothing. | `pl-code-review:code-reviewer` | `Read`<br>`Grep`<br>`Glob`<br>`Bash(git diff:*)`<br>`Bash(git log:*)`<br>read-only | none |
+| `research` | Look things up on the web and in library docs, then report what was found. | `mattpocock-skills:research` | `WebSearch`<br>`WebFetch` | `context7` |
+| `test-first` | Write the failing test first, then the code that passes it. | `mattpocock-skills:tdd` | `Bash(bun test:*)` | none |
+| `writing` | Write and proofread plain documents. | `pl-nonfiction-writing:tech-writer`<br>`pl-editing-polish:proofreader` | `Read`<br>`Edit`<br>`Write` | none |
+
 ## Index
 
 - **agent template** — [What a template is](#what-a-template-is)
@@ -51,6 +67,7 @@ Machines: `any` means the template may run on every machine in the fleet. A temp
 - **done steps** — [The 15 built-in templates](#the-15-built-in-templates)
 - **effort** — [The 15 built-in templates](#the-15-built-in-templates)
 - **First Mate** — [How the First Mate and a Commander use one](#how-the-first-mate-and-a-commander-use-one)
+- **kit** — [The 8 starter kits](#the-8-starter-kits)
 - **MCP servers** — [The 15 built-in templates](#the-15-built-in-templates)
 - **repo templates** — [What a template is](#what-a-template-is)
 - **skills** — [The 15 built-in templates](#the-15-built-in-templates)

@@ -1,0 +1,7 @@
+slug = "database"
+title = "Database"
+what = "Design schemas and write and run SQL."
+skills = ["pl-terminals:sql-terminal"]
+tools = ["Bash(psql:*)", "Bash(sqlite3:*)"]
+mcp = []
+read_only = false

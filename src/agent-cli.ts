@@ -40,6 +40,8 @@ export const AGENT_USAGE = `Usage: fleetctl agent ls [--all] [--json]
        fleetctl agent launch opencode --local [--local-server URL] [--local-model M] [--local-key SECRET (none when the server needs no key)] [--local-on SECTOR] [--local-program PATH]
        fleetctl agent close <terminal>
        fleetctl agent template list|show|check [slug] [--root <repo>]
+       fleetctl agent template from-stories <file> [--root <repo>] [--slug S] [--title T] [--save] [--force] [--json]
+       fleetctl agent kit list|show|check [slug] [--root <repo>]
 classes: ${SHIP_CLASSES.map((c) => c.name).join(", ")}`;
 
 export interface AgentCommandOptions {
