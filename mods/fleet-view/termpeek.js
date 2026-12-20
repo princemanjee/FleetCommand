@@ -1,4 +1,5 @@
-// Look-only view of another machine's terminal (overlay role "termpeek", props { terminal, name }).
+// View of a terminal this window has no pane for, another machine's or a headless one (overlay role "termpeek",
+// props { terminal, name }). It types since task P10.SS1.SH1.T213 (below); it was look-only before.
 // P1.SS2.SH1.T17: the Mac's peek of the PC First Mate showed garbled text. Herdr's terminal.peek resizes the
 // terminal it shows to the peek's size (the PC First Mate went from 211x65, its pane in the PC window, to 124x35).
 // The PC window shows that terminal too, so the two windows take the size in turn; each time the PC window sets
@@ -9,12 +10,21 @@
 // terminal really has, read again every second. It never resizes the terminal, so neither window garbles, and the
 // other machine's own view of it is left at its size. A terminal this window owns (a pane here) keeps Herdr's
 // live view (agent.focus); this one is for every terminal another window or machine shows.
+// Task P10.SS1.SH1.T213: the owner, 20 Dec, "i can see the termianl buti cant interact with it". The view now
+// types. It reaches the terminal over the full bridge (not look-only), and keys, Enter, Ctrl+C and paste go to it
+// as INPUT frames. The line being typed is drawn at the prompt, because the bridge sends it on Enter (herdr-core
+// types a whole line, or named keys). It still never sends RESIZE, so the terminal keeps its own size and neither
+// window garbles (T17 kept). The view follows the window: rows are clipped and scroll.
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
-import { theme, props, closeOverlay, hc, terminals, openOverlay } from "herdr";
+import { theme, props, closeOverlay, hc, terminals, openOverlay, shared, setShared } from "herdr";
 import { iconEl, rememberFocus, machineChip, agentTags, tagChips, OK, WARN, BAD } from "./lib.js";
 import { connectBridge, takeFrames, concatBytes, asBytes, applyOutput, utf8, pathText, PATH_API, PATH_HC, PATH_READ } from "./termbridge.js";
+import { draftAfter, pasteText, keyText, isPasteKey, typedRows, inputWriter } from "./bridgeclient.js";
+
+// The peek types (task P10.SS1.SH1.T213), so it asks for the full bridge, never the look-only one.
+export const PEEK_LOOK_ONLY = false;
 
 const MOD = "fleet-view";
 const FRAME_OUTPUT = 1;
@@ -51,11 +61,12 @@ export function termInfo(addr, list) {
   return all.find((x) => x.address === addr) ?? null;
 }
 
-// The line under the title: where it runs, its size and why it is look-only.
-export function peekNote(addr, info) {
+// The line under the title: where it runs, its size, that typing goes to it and that it is not resized.
+export function peekNote(addr, info, typing = true) {
   const mach = String(addr).includes("/") ? String(addr).split("/")[0] : "this machine";
   const size = info?.cols && info?.rows ? ` at its own size, ${info.cols}×${info.rows}` : "";
-  return `On ${mach}${size}. Look only: it is not resized, so it reads the same here as in ${mach}'s window.`;
+  const keys = typing ? "Type here: each line goes on Enter, Ctrl+C and paste work. " : "Look only until the bridge connects. ";
+  return `On ${mach}${size}. ${keys}It is not resized, so it reads the same here as in ${mach}'s window.`;
 }
 
 // Which path is feeding the view: green for the herdr API (the default), amber for the hc fallback, red when
@@ -77,12 +88,12 @@ export function pathChip(t, path, exited) {
 
 // The line under the title: why it fell back (when it did), then where it runs and that it is look-only.
 export function liveNote(v, info) {
-  if (v.exited) return `The terminal finished${v.exited.code != null ? ` (exit ${v.exited.code})` : ""}. ${peekNote(v.addr, info)}`;
+  if (v.exited) return `The terminal finished${v.exited.code != null ? ` (exit ${v.exited.code})` : ""}. ${peekNote(v.addr, info, false)}`;
   if ((v.path === PATH_API || v.path === PATH_HC) && v.err) return `Connected (${pathText(v.path)}), but ${v.err}.`;
   if (v.path === PATH_HC) return `herdr API failed (${v.failed ?? "no reason given"}); connected through hc instead. ${peekNote(v.addr, info)}`;
-  if (v.path === PATH_READ) return `No bridge (${v.bridgeErr ?? v.err ?? "unknown"}). Showing hc read every second. ${peekNote(v.addr, info)}`;
+  if (v.path === PATH_READ) return `No bridge (${v.bridgeErr ?? v.err ?? "unknown"}). Showing hc read every second; typing needs the bridge. ${peekNote(v.addr, info, false)}`;
   if (v.err) return `Cannot read ${v.addr}: ${v.err}`;
-  return peekNote(v.addr, info);
+  return peekNote(v.addr, info, Boolean(v.ws));
 }
 
 export function openTermPeek(addr, name) {
@@ -90,8 +101,43 @@ export function openTermPeek(addr, name) {
   return openOverlay({ mod: MOD, props: { role: "termpeek", terminal: addr, name: name ?? null }, kind: "dialog", width: 0.86, height: 0.86 });
 }
 
+// The palette's "peek-type:<keys>" types into the open peek in a check (task P10.SS1.SH1.T213). The palette and the
+// peek are separate views: on Windows they share no module state, so the keys go through the shared key below, a
+// short numbered queue the peek reads on its tick.
+export const TYPE_KEY = "fv.peekType";
+export function queueType(spec, read = shared, write = setShared) {
+  const q = (() => { try { return read(TYPE_KEY); } catch { return null; } })();
+  const list = Array.isArray(q?.list) ? q.list : [];
+  const n = (list.length ? list[list.length - 1].n : 0) + 1;
+  try { write(TYPE_KEY, { list: [...list, { n, keys: String(spec ?? "") }].slice(-20) }); } catch {}
+  return n;
+}
+const lastTyped = () => { try { const l = shared(TYPE_KEY)?.list; return Array.isArray(l) && l.length ? l[l.length - 1].n : 0; } catch { return 0; } };
+// "{enter}", "{ctrl-c}", "{esc}", "{backspace}", "{paste:<text>}" are keys; everything else is typed as it is.
+export function devKeys(spec) {
+  const out = [];
+  const re = /\{(enter|esc|backspace|tab|ctrl-([a-z])|paste:([^}]*))\}|([\s\S])/g;
+  for (let m = re.exec(String(spec ?? "")); m; m = re.exec(String(spec ?? ""))) {
+    if (m[4] !== undefined) out.push({ key: m[4] === " " ? "space" : m[4] });
+    else if (m[2]) out.push({ key: m[2], modifiers: { control: true } });
+    else if (m[3] !== undefined) out.push({ key: "v", modifiers: { control: true }, paste: m[3] });
+    else out.push({ key: m[1] === "esc" ? "escape" : m[1] });
+  }
+  return out;
+}
+export function devType(v, spec) {
+  if (!v) return false;
+  for (const e of devKeys(spec)) {
+    const cx = { notify: () => v.redraw?.(), stop_propagation: () => {}, read_from_clipboard: () => e.paste ?? null };
+    v.key(e, cx);
+  }
+  v.redraw?.();
+  return true;
+}
+
 export class TermPeek {
   init(cx) {
+    this.redraw = () => { try { cx.notify(); } catch {} };
     this.p = props() ?? {};
     this.addr = String(this.p.terminal ?? "");
     this.lines = [];
@@ -111,7 +157,46 @@ export class TermPeek {
     this.ws = null;
     this.screen = new Uint8Array(0);
     this.offset = 0;
+    this.draft = ""; // the line typed and not yet sent (the bridge sends it on Enter)
+    this.fh = null;
+    // The keyboard comes here when the peek opens, so typing reaches the terminal without a click first.
+    try { cx.spawn(async (cx) => { try { this.fh = cx.focus_handle(); this.fh.focus(); } catch {} try { cx.notify(); } catch {} }); } catch {}
+    // Each tick: keys the palette's peek-type queued since the peek opened are typed (a check drives the real window
+    // this way), and a typed line not drawn yet is drawn.
+    this.typedSeen = lastTyped();
+    try {
+      this.drawTick = cx.timer.every(250, (cx2) => {
+        if (this.closed) { try { this.drawTick?.cancel(); } catch {} return; }
+        let q = null;
+        try { q = shared(TYPE_KEY)?.list; } catch {}
+        for (const it of Array.isArray(q) ? q : []) if (it.n > this.typedSeen) { this.typedSeen = it.n; devType(this, it.keys); }
+        if (this.drawn !== this.draft) { try { cx2.notify(); } catch {} }
+      });
+    } catch {}
     cx.spawn((cx) => this.live(cx));
+  }
+
+  // Typing (task P10.SS1.SH1.T213): INPUT frames over the full bridge. false when no bridge is connected.
+  send(text) {
+    if (!this.ws || this.exited || (this.path !== PATH_API && this.path !== PATH_HC)) return false;
+    (this.writer ??= inputWriter(this.ws)).write(text);
+    this.draft = draftAfter(this.draft, text);
+    return true;
+  }
+  paste(text) { const t = pasteText(text); return t === "" ? false : this.send(t); }
+
+  key(e, cx) {
+    if (isPasteKey(e)) {
+      let clip = null;
+      try { clip = cx.read_from_clipboard(); } catch {}
+      if (typeof clip === "string") this.paste(clip);
+    } else {
+      const text = keyText(e);
+      if (text === null) return;
+      this.send(text);
+    }
+    try { cx.stop_propagation?.(); } catch {}
+    try { cx.notify(); } catch {}
   }
 
   async live(cx) {
@@ -119,9 +204,11 @@ export class TermPeek {
     let misses = 0;
     while (!this.closed && !this.exited) {
       try {
-        const c = await connectBridge(this.addr, true, { sleep, offset: this.offset });
+        const c = await connectBridge(this.addr, PEEK_LOOK_ONLY, { sleep, offset: this.offset });
         if (this.closed) { try { await c.ws.close(); } catch {} return; }
         this.ws = c.ws;
+        this.writer = inputWriter(c.ws);
+        this.draft = ""; // a new connection is a new line on the bridge
         this.path = c.path;
         this.failed = c.failed;
         this.err = null;
@@ -222,9 +309,16 @@ export class TermPeek {
       .cursor_pointer().text_size(T.text.sm).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => fn())
       .when(Boolean(icon), (el) => el.child(iconEl(icon, t.muted, 13))).child(label);
-    const rows = this.lines.map((l, i) => h_flex().id(`fv-tp-r${i}`).flex_none().h(17).whitespace_nowrap()
+    const typing = Boolean(this.ws) && !this.exited && (this.path === PATH_API || this.path === PATH_HC);
+    const shown = typing ? typedRows(this.lines, this.draft, Boolean(this.fh?.is_focused?.() ?? true)) : this.lines;
+    this.drawn = this.draft;
+    const rows = shown.map((l, i) => h_flex().id(`fv-tp-r${i}`).flex_none().h(17).whitespace_nowrap()
       .children(l === "" ? [div().child(" ")] : rowRuns(l).map((r) => r.icon ? div().font_family(ICON_FONT).child(r.text) : div().child(r.text))));
     return v_flex().id("fv-termpeek").size_full().bg(t.background).text_color(t.foreground)
+      .when(Boolean(this.fh), (el) => el.track_focus(this.fh))
+      .key_context("FvTermPeek")
+      .on_key_down((e, cx) => this.key(e, cx))
+      .on_mouse_down("left", () => { try { this.fh?.focus(); } catch {} })
       .child(h_flex().flex_none().px(12).h(38).gap(8).items_center().border_b_1().border_color(t.border)
         .child(div().text_size(T.text.base).font_semibold().child(String(name)))
         .child(machineChip(t, String(this.addr).includes("/") ? String(this.addr).split("/")[0] : null))

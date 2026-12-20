@@ -352,7 +352,7 @@ describe("live terminals find the bridge two ways (P22.SS2.SH1.T3)", () => {
         state: "live",
         cols: 80,
         rows: 24,
-        labels: { "fleet.bridge.look": label(5101, "pk") },
+        labels: { "fleet.bridge": label(5101, "pk") },
       },
     ]);
     const sock = fakeSocket([
@@ -423,7 +423,7 @@ describe("live terminals find the bridge two ways (P22.SS2.SH1.T3)", () => {
       {
         address: "t7",
         state: "live",
-        labels: { "fleet.bridge.look": label(5301, "mk") },
+        labels: { "fleet.bridge": label(5301, "mk") },
       },
     ]);
     const sock = fakeSocket([encodeFrame(FRAME.OUTPUT, "x\n")]);
