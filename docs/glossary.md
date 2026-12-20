@@ -23,6 +23,10 @@ Command names (such as `fleetctl spacedock`, `fleetctl berth`, `fleetctl ship`, 
 | agent | Commander | The worker agent running in an isolated copy to complete a single task. |
 | sub agent | Fighter | A worker its Commander starts for one Target (a single work item). |
 | machine | Sector | A machine (a computer, a virtual machine or a container) that runs a fleet instance and herdr-core, named by its herdr-core machine name (ADR 0003). |
+| service | Service | A long-running program the fleet relies on (OmniRoute, the live store, a Docker service, the plan home, the watcher). Each has a probe, a keeper and a host; the list is `<fleet home>/services.json` (`fleetctl services list`). |
+| host | Host | The Sector a service runs on, or `every` for a per-machine service such as the watcher. A machine checks only the services it hosts; the plan home service's host is the `plan_home_sector` setting. |
+| movable | Movable | A service whose host may be changed: it is not locked and its `may_run_on` names more than one Sector. |
+| locked | Locked | A service a rule ties to its `may_run_on` Sectors (Docker and oMLX on the Mac, rule pack section 7; the live store, ADR 0012); the lock names the rule, and a file whose locked service names a host outside `may_run_on` is refused. |
 | paired Sectors | paired Sectors | The Sectors the merge guard needs a pass from before a merge: the fleet setting `paired_sectors`, default `windows` and `macos`, set with `fleetctl sector pair` (ADR 0003). |
 | plan home | plan home | The one machine that holds every project's one plan, named by the fleet setting `plan_home_sector` (`fleetctl plan home`); other machines' plan changes merge into it (task P10.SS1.SH1.T83). |
 | repo | Spacedock | A git repository commissioned for FleetCommand. |
@@ -83,3 +87,4 @@ Command names (such as `fleetctl spacedock`, `fleetctl berth`, `fleetctl ship`, 
 | live store | live store | The one place on the Mac that holds what FleetView's pages show, one value per thing, and tells every machine when one changes; a copy of the ledgers and plans, never the record (ADR 0012). |
 | live connection | live connection | A FleetView window's own open connection to the live store, over which it reads the values its pages show and is told of each change (ADR 0012). |
 | cost of failures | Dollars wasted | The Dashboard tile that sums every `Est. cost` line in the owner's failure log (`fleetctl waste`); the fleet setting `failure_log` names the file. |
+| kit | kit | A named preset of skills, tools and MCP servers for one craft (for example Test-first: the tdd skill and `Bash(bun test:*)`); a template may list kits and they are merged into its fields when it is loaded (`fleetctl agent kit list`). |

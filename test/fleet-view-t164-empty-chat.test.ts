@@ -164,7 +164,8 @@ describe("T164: a failed read of a big ledger never empties the chat", () => {
         .slice(before)
         .some((a) => a.includes("screen") && a.includes("events")),
     ).toBe(true);
-    // And the merged conversation the chat draws from shows them too.
+    // And the merged conversation the chat draws from shows them too; it reads the chat-only file (task
+    // P10.SS1.SH1.T176), so it already has the line just sent, fleetctl failing or not.
     const { loadConversation } = await import(
       pathToFileURL(
         joinPath(
@@ -180,6 +181,7 @@ describe("T164: a failed read of a big ledger never empties the chat", () => {
     expect(texts((await loadConversation(slug)).events)).toEqual([
       "I Need A status update.",
       "All green, Fleet Admiral.",
+      "and the PC?",
     ]);
   });
 

@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" style="white-space:pre" width="980" height="560" viewBox="0 0 980 560" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13">
+  <rect width="980" height="560" fill="#16181d"/>
+  <text x="20" y="30" fill="#e8e8ea" font-size="17" font-weight="600">Mock-up 1: where each of the four features lives in FleetView (recommended)</text>
+  <text x="20" y="50" fill="#9aa3ad">Four separate places, none of them one big page. Everything else in FleetView stays as it is.</text>
+  <!-- sidebar -->
+  <rect x="20" y="70" width="200" height="470" rx="6" fill="#1f2229" stroke="#2e323b"/>
+  <text x="34" y="96" fill="#9aa3ad" font-size="11">SIDEBAR</text>
+  <text x="34" y="124" fill="#e8e8ea">Spacedocks</text>
+  <text x="34" y="154" fill="#ffcc66" font-weight="600">Machines</text>
+  <text x="50" y="178" fill="#e8e8ea">mac</text>
+  <text x="50" y="200" fill="#e8e8ea">pc</text>
+  <text x="50" y="222" fill="#e8e8ea">rog</text>
+  <text x="50" y="244" fill="#7fd1ff" font-weight="600">Services   (new: 1)</text>
+  <text x="34" y="284" fill="#ffcc66" font-weight="600">Agents</text>
+  <text x="50" y="308" fill="#e8e8ea">every agent (today)</text>
+  <text x="50" y="330" fill="#7fd1ff" font-weight="600">Limits     (new: 2)</text>
+  <text x="50" y="352" fill="#7fd1ff" font-weight="600">Templates  (new: 3)</text>
+  <text x="66" y="374" fill="#7fd1ff">+ New agent (new: 4)</text>
+  <text x="34" y="520" fill="#9aa3ad">Settings (look, editors; unchanged)</text>
+  <!-- boxes -->
+  <rect x="250" y="70" width="350" height="110" rx="6" fill="#1f2229" stroke="#7fd1ff"/>
+  <text x="264" y="94" fill="#7fd1ff" font-weight="600">1. Which machine hosts which service</text>
+  <text x="264" y="116" fill="#e8e8ea">Machines &gt; Services: one table, service by host,</text>
+  <text x="264" y="134" fill="#e8e8ea">with up/down from the watcher's probes.</text>
+  <text x="264" y="152" fill="#e8e8ea">Each machine page gets a Services tab: what it hosts.</text>
+  <text x="264" y="170" fill="#9aa3ad">Mock-up 2.</text>
+  <rect x="250" y="196" width="350" height="110" rx="6" fill="#1f2229" stroke="#7fd1ff"/>
+  <text x="264" y="220" fill="#7fd1ff" font-weight="600">2. Agent limits per machine</text>
+  <text x="264" y="242" fill="#e8e8ea">Each machine page, Settings tab: its cloud and local</text>
+  <text x="264" y="260" fill="#e8e8ea">agents, memory floor, degraded. Agents &gt; Limits: the</text>
+  <text x="264" y="278" fill="#e8e8ea">fleet caps per model, spawn order, timed overrides.</text>
+  <text x="264" y="296" fill="#9aa3ad">Mock-up 3.</text>
+  <rect x="250" y="322" width="350" height="96" rx="6" fill="#1f2229" stroke="#7fd1ff"/>
+  <text x="264" y="346" fill="#7fd1ff" font-weight="600">3. Agent settings</text>
+  <text x="264" y="368" fill="#e8e8ea">Agents &gt; Templates: every template; open one to set</text>
+  <text x="264" y="386" fill="#e8e8ea">model, effort, skills, tools, MCP, machines, done.</text>
+  <text x="264" y="406" fill="#9aa3ad">Mock-up 4.</text>
+  <rect x="250" y="434" width="350" height="106" rx="6" fill="#1f2229" stroke="#7fd1ff"/>
+  <text x="264" y="458" fill="#7fd1ff" font-weight="600">4. Agent builder</text>
+  <text x="264" y="480" fill="#e8e8ea">"New agent" on the Templates page: start from a</text>
+  <text x="264" y="498" fill="#e8e8ea">template or blank, add kits of skills and tools,</text>
+  <text x="264" y="516" fill="#e8e8ea">checked live, saved as a template. Mock-up 5.</text>
+  <!-- why -->
+  <rect x="620" y="70" width="340" height="470" rx="6" fill="#1b1d22" stroke="#2e323b"/>
+  <text x="634" y="94" fill="#e8e8ea" font-weight="600">Why there</text>
+  <text x="634" y="120" fill="#e8e8ea">Services and per-machine limits are about a</text>
+  <text x="634" y="138" fill="#e8e8ea">machine, so they sit with the machines.</text>
+  <text x="634" y="166" fill="#e8e8ea">Fleet caps are about agents across all</text>
+  <text x="634" y="184" fill="#e8e8ea">machines (Opus 5, Sonnet 7 ...), so they sit</text>
+  <text x="634" y="202" fill="#e8e8ea">with the agents.</text>
+  <text x="634" y="230" fill="#e8e8ea">Templates are the recipe an agent is built</text>
+  <text x="634" y="248" fill="#e8e8ea">from, next to the agents made from them; the</text>
+  <text x="634" y="266" fill="#e8e8ea">builder makes a new recipe, so it is a button</text>
+  <text x="634" y="284" fill="#e8e8ea">on that page, not a page of its own.</text>
+  <text x="634" y="312" fill="#e8e8ea">Settings keeps only how FleetView looks and</text>
+  <text x="634" y="330" fill="#e8e8ea">behaves on this computer.</text>
+  <text x="634" y="370" fill="#9aa3ad">Every change made here is written through</text>
+  <text x="634" y="388" fill="#9aa3ad">fleetctl into the file that is the record</text>
+  <text x="634" y="406" fill="#9aa3ad">(the charter, the services file, the template</text>
+  <text x="634" y="424" fill="#9aa3ad">files), so the First Mate and the Director</text>
+  <text x="634" y="442" fill="#9aa3ad">use the same values the page shows.</text>
+</svg>

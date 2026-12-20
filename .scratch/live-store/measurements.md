@@ -83,3 +83,31 @@ Read on the PC and the ROG with `fleetctl exec --on <machine> -- powershell -NoP
 2. **Cold is common, not rare, and warm is old.** Every change made from the window (Decide, Assign, Remove) drops every kept answer and makes the next page wait for a new fleet-wide read. Between changes the store refreshes at most every 30 s, but after a slow read it waits 10 times that read's length, capped at 3 minutes (`nextRefreshAt` in `mods/fleet-view/lib.js`). With today's 24 to 34 s reads that cap always applies: **values on screen are up to about 3.5 minutes old**, and a click after any change waits half a minute. That is the owner's "details are not being displayed when needed".
 3. **Every machine pays the whole cost itself.** Each window (Mac, PC, ROG) runs its own fan-out: about 50 cross-machine programs per `screen fleet`, plus the Dashboard's 72 and the Spend page's 27 of its own.
 4. **What changes is small; what is read is large.** A decision answered changes one record of a few hundred bytes; the window reads 15 MB to see it.
+
+## Window WebSocket
+
+Task P26.SS1.SH1.T1, measured 19 Dec 2026 between 20:35 and 20:41 UTC, in the real Herdr window (herdr-app 0.1.21) on each machine. The proof failed at the certificate on all three machines. The round trips below were therefore timed over a plain `ws://` listener, not over TLS. The finding went to the owner as P26.SS1.SH1.T1.D1 (`live-store-window-tls`), and he answered on 19 Dec: "WebSocket without TLS on the Mac's Tailscale address only, a password per machine". That replaces D9's TLS.
+
+| Machine | Capability | Certificate (fleet CA over `wss://`) | Median | Worst | How the Mac was reached |
+| --- | --- | --- | --- | --- | --- |
+| Mac | Granted without asking: Herdr gives every mod the network; nothing to declare, nothing can limit it | Refused: `invalid peer certificate: UnknownIssuer` (the CA is trusted in the macOS System keychain) | 57.9 ms | 113.4 ms | its own home-network address |
+| PC | Granted the same way | Refused: `UnknownIssuer` (the CA is in Windows' user Root store) | 59.3 ms | 208.8 ms | the home network |
+| ROG | Granted the same way | Refused: `UnknownIssuer` (the CA is not installed on the ROG) | 52.4 ms | 122.8 ms | Tailscale |
+
+Median and worst are of 100 timed PING/PONG round trips, after CONNECT and one untimed PING, timed with `performance.now()` inside the window. For comparison, Bun on the Mac, outside the window, against the same server: median 0.26 ms, worst 1.06 ms.
+
+### How it was measured
+
+- A throwaway nats-server 2.10.29 in Docker on the Mac ran two WebSocket listeners: `wss://` on port 4443, with a certificate signed by the CA that `starfleet_command_ca` names (mkcert's `rootCA.pem`), for the Mac's home-network and Tailscale addresses and names; and `ws://` on port 4480 with `no_tls`. No other port was published. Both were stopped afterwards, and the certificate's key was deleted.
+- A throwaway mod, `livestore-probe` (source in `probe/` in this folder), was copied to `~/.config/herdr-app/mods/` on each machine. It was opened in the open window with `herdr-app do mod.open '{"name":"livestore-probe"}'`, locally on the Mac and over SSH on the PC and the ROG (`probe/run-probe.ps1`). It uses the window's own `websocket` module and speaks NATS through `probe/natsping.js`, which `probe/natsping.test.ts` tests against a stand-in socket and against a real `wss://` nats-server. It wrote its result to a file, closed its overlay after 1.5 s, and was removed from all three machines afterwards. FleetView was not changed.
+
+### What it showed
+
+1. **There is no network capability to grant.** Herdr's manual for mod authors (`~/.config/herdr-app/AGENTS.md`) says: "Mods are trusted code: commands and network access (including `fetch`) are unrestricted." `capabilities.network` belongs to plugins of gpui-shell, the runtime under Herdr, and Herdr does not read it from a mod's `mod.json`. Checked on the Mac:
+   - with no `capabilities`, the probe reached the server's TLS handshake;
+   - with `"capabilities": {"network": {"hosts": ["example.invalid"]}}`, a grant for another host only, it still reached the handshake;
+   - a malformed block (`"hosts": ["wss://bad/path"]` and an unknown key) still passed `herdr-app check`. gpui-shell would refuse it: "network host ... must be a hostname without a scheme or path".
+
+   So FleetView's `mod.json` cannot limit FleetView to the store's address. It was left as it was, because a block that Herdr ignores would claim a limit that does not exist.
+2. **The window's WebSocket trusts only the public CAs built into it, not the machine's trust store.** On all three machines it refused the fleet CA with `UnknownIssuer`. That includes the Mac and the PC, where the system trusts the CA. In the same window, `fetch` to OmniRoute (`https://127.0.0.1:20128`, which uses a certificate from the same CA) got HTTP 401, so `fetch` accepted that certificate. On all three machines the WebSocket accepted `wss://echo.websocket.org` (a public CA), connecting in 222 to 251 ms. A store certificate from the fleet's own CA (D9's recommended option) therefore cannot work for the window as Herdr stands, on any machine.
+3. **Each round trip costs about 55 ms inside the window, whatever the distance.** The Mac to itself (57.9 ms) is as slow as the ROG over Tailscale (52.4 ms), and Bun on the Mac takes 0.26 ms. The cost is in the window's WebSocket module, not the network. A pushed change still shows in well under a second. Whether the first read of every key arrives fast enough depends on how many NATS messages share one WebSocket frame; the window's live client (P26.SS3.SH1.T1) should measure that.

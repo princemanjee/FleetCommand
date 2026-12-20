@@ -2,7 +2,9 @@
 // timed from the press (or the palette's chat-say command) to the answer of `fleetctl say` and to the first frame
 // whose list holds the line, and the last 100 lines go to <fleet home>/fleet-view-chat-trace.log, so the owner's
 // own window can be measured without a debugger. One write at a time, each with every line so far.
+import { appHome, readTextFile } from "herdr";
 import { fleetHome, writeHerdrFile } from "./lib.js";
+import * as fs from "./safefs.js";
 
 const CT = (globalThis.__fvChatTrace ??= { lines: [], sends: [], writing: false, again: false });
 
@@ -28,6 +30,34 @@ export function traceSend(text, to) {
 }
 export function traceSaid(s, ok) {
   if (s) traceChat(`said ${ok ? "ok" : "FAILED"} +${Date.now() - s.at} ms "${s.text.slice(0, 60)}"`);
+}
+// The first frame that lists any line after the chat panel starts, once per window (task P10.SS1.SH1.T176): how long
+// the owner looked at an empty chat, and where the lines came from ("saved", "chat file" or "conversation"). The last
+// 50 starts go to `<app home>/mods/fleet-view/.gen/chat-first.log` (the mod's own folder: a proof window with its own
+// app home never writes into the fleet home the owner's window uses).
+export function traceChatStart() { CT.start ??= Date.now(); }
+const firstLog = () => `${String(appHome()).replace(/\\/g, "/")}/mods/fleet-view/.gen/chat-first.log`;
+export function traceFirstLines(list, from) {
+  if (CT.start == null || CT.first || !Array.isArray(list) || list.length === 0) return;
+  CT.first = Date.now();
+  writeFirst(`${new Date(CT.first).toISOString()} first lines n=${list.length} +${CT.first - CT.start} ms after the chat started (${new Date(CT.start).toISOString()}) from ${from}`);
+}
+// The Mailbox page's first frame with items (task P10.SS1.SH1.T176, the supervisor's message 0001), timed from when
+// FleetView's code loaded in this window.
+const LOADED = (globalThis.__fvLoadedAt ??= Date.now());
+export function traceFirstMailbox(n, from) {
+  if (CT.mailboxFirst || !n) return;
+  CT.mailboxFirst = Date.now();
+  writeFirst(`${new Date(CT.mailboxFirst).toISOString()} first mailbox items n=${n} +${CT.mailboxFirst - LOADED} ms after FleetView loaded (${new Date(LOADED).toISOString()}) from ${from}`);
+}
+// One write at a time (the chat's and the Mailbox's lines can come in the same moment).
+function writeFirst(line) {
+  CT.firstQ = (CT.firstQ ?? Promise.resolve()).then(async () => {
+    const old = (await readTextFile(firstLog()).catch(() => null)) ?? ""; // fs reads only inside the home folder
+    const keep = `${old}${line}\n`.split("\n").filter(Boolean).slice(-50);
+    await fs.mkdir(firstLog().replace(/\/[^/]+$/, ""), { recursive: true }).catch(() => {});
+    await fs.writeFile(firstLog(), `${keep.join("\n")}\n`);
+  }).catch(() => {});
 }
 // Called with each frame's list: notes the first frame that shows each send (`pending`: only as the line kept on the
 // screen until the ledger has it) and the first that shows it from the ledger.

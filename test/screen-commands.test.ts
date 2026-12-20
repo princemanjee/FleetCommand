@@ -434,6 +434,7 @@ describe("screen commands that were planned (plan task P1.SS2.SH1.T2)", () => {
         "deletions",
         "truncated",
         "diff",
+        "loadMode",
       ]);
     expect(
       files.map((f) => [f.path, f.status, f.additions, f.deletions]),
