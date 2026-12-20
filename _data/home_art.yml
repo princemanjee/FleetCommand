@@ -294,18 +294,18 @@ slots:
     file: time-back.webp
     alt_file:
 
-  # How it works: the ranks infographic beside the ranks diagram (task P10.SS1.SH1.T215). The supervisor makes it in
-  # Gemini and drops it in ~/fc-art/ranks/; copy it into assets/img/home/, set `file`, and point the Chain of Command
-  # docs (docs/manuals/instructions/README.md) at the same picture in place of img/ranks-infographic.svg.
-  - id: ranks-infographic-16x9
-    ratio: 16x9
+  # How it works: the ranks infographic beside the ranks diagram (task P10.SS1.SH1.T215). The supervisor made it in
+  # Gemini (~/fc-art/ranks/, 20 Dec 2026); the Chain of Command docs (docs/manuals/instructions/README.md) show the same
+  # file. Its alt text carries the words drawn in it.
+  - id: ranks-infographic-4x5
+    ratio: 4x5
     brief: "The chain of command as one picture: you, the Fleet Admiral, at the top giving needs and specs; below you the Orchestrator, a First Mate per machine, an Admiral per epic, a Captain per sprint, a Commander per task and a Fighter per work item, flown by a Lieutenant. Beside each rank its plan level (Epic, Feature, Sprint, Task, Work item); underneath, the machines (Mac, PC, Linux) giving compute, memory and AI models. Orders go down, reports come up."
-    alt: "The chain of command, from you, the Fleet Admiral, down through the Orchestrator, the First Mate, the Admiral, the Captain and the Commander to a Fighter, each beside its plan level, with the machines giving compute, memory and AI models underneath."
+    alt: "The FleetCommand chain of command. Plan level beside each rank, and what each layer gets: skills, tools, context. Epic: Fleet Admiral (you): goals, specs, decisions. Feature: First Mate and Director: plan, dispatch, answer. Sprint: Captain: commands a big Ship (Sprint). Task: Commander: one Task, in its own copy. Work item: Lieutenant in a Fighter: one work item. Your machines, Mac, Windows and Linux: compute, memory and models. Each layer gets exactly what it needs. I don't know beats a guess."
     pivot: style
     alt_brief: The same chain as a clean isometric line drawing of a starship fleet in formation, one ship per rank, the machines as a glowing grid beneath.
     alt_alt: Isometric drawing of a fleet in formation, one ship per rank from the Fleet Admiral to a Fighter, over a grid of machines.
     use: main
-    file:
+    file: ranks-chain-of-command.webp
     alt_file:
 
   # Product shots: real FleetView screens on the sample fleet, framed as product shots. Taken 20 Dec 2026 with

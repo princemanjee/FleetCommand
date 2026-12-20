@@ -486,7 +486,7 @@ describe("the picture slots", () => {
       "shot-decisions",
     ]);
     expect(placed("install")).toEqual(["install-16x9"]);
-    expect(placed("how")).toEqual(["ranks-infographic-16x9"]);
+    expect(placed("how")).toEqual(["ranks-infographic-4x5"]);
     for (const id of art.slots
       .map((s) => s.id)
       .filter(

@@ -152,9 +152,9 @@ The diagram below sets each rank beside its plan level (Epic > Feature > Sprint 
 
 ![The chain of command: each rank from the Fleet Admiral down to a Fighter, beside its plan level and the Sectors, with what it gets and what it hands down](img/chain-of-command.svg)
 
-The ranks infographic tells the same story as a picture. Until it is made, a placeholder stands here.
+The ranks infographic tells the same story as a picture.
 
-![Placeholder for the ranks infographic, which is not made yet](img/ranks-infographic.svg)
+![The FleetCommand chain of command. Plan level beside each rank, and what each layer gets: skills, tools, context. Epic: Fleet Admiral (you): goals, specs, decisions. Feature: First Mate and Director: plan, dispatch, answer. Sprint: Captain: commands a big Ship (Sprint). Task: Commander: one Task, in its own copy. Work item: Lieutenant in a Fighter: one work item. Your machines, Mac, Windows and Linux: compute, memory and models. Each layer gets exactly what it needs. I don't know beats a guess.](../../../assets/img/home/ranks-chain-of-command.webp)
 
 ### Ranks and Scoped Context
 
