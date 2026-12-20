@@ -2,6 +2,8 @@
 
 Task P10.SS1.SH1.T214. Each question below is one held decision on the Decisions page. Its key is in brackets, and it is posted with `fleetctl report needs-decision`. The evidence is in `gap-report.md`, and the picture is `layers-today-vs-vision.svg`, both in this folder. Answers are written under each question as they arrive. After the last answer, the spec (`spec.md`) and tickets (`issues/`) are written.
 
+Held on 20 Dec 2026 as decisions P10.SS1.SH1.T214.D1 to D9, in question order (Q1 is D1, and so on).
+
 Desired outcome, from the owner's words: an orchestration tool where the owner gives needs and a wish list, and each layer below is an orchestrator or worker built with exactly what its job needs. Each layer decides for, or prepares, the layer below. Orchestrators build cheap specialized agents for repeated work. Results are predictable, and "i dont know" beats a lie.
 
 ## Q1. Who does the owner talk to? [q1-top-of-chain]
