@@ -111,9 +111,9 @@ describe("parseStories", () => {
       action: "view",
       object: "a record in a table",
       benefit: "I can check my order status",
-      given: ["I am signed in"],
-      when: ["I open the orders table"],
-      then: ["I see only my own orders", "I cannot change them"],
+      givens: ["I am signed in"],
+      whens: ["I open the orders table"],
+      thens: ["I see only my own orders", "I cannot change them"],
       outcome: "a client sees their orders and no one else's",
     });
     expect(stories[1]?.role).toBe("employee");
