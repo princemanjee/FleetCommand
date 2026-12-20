@@ -18,10 +18,10 @@ jobs:
     opening: Someone used to keep each machine set up, guard the merge and restart stopped agents; now the installers, the merge guard and the watcher do it across Mac, Windows and Linux. Anything irreversible still comes to you.
   - id: qa
     title: QA and bug triage
-    opening: Someone used to file each bug, make the fix ticket and chase it; now one command files the bug and makes its fix Task, the First Mate dispatches it, and the Ship's Log records every step. Accepting the fix is still yours.
+    opening: Someone used to file each bug, make the fix ticket and chase it; now one command files the bug and makes its fix Task, the supervisor dispatches it, and the Ship's Log records every step. Accepting the fix is still yours.
   - id: leads
     title: Leads and project managers
-    opening: Someone used to plan the work, dispatch it, nudge stalled agents and collect the open questions; now the First Mate plans, dispatches and nudges, and the Decisions page holds every question with options and a recommendation. Taste, money and direction are still yours.
+    opening: Someone used to plan the work, dispatch it, nudge stalled agents and collect the open questions; now the First Mate plans, dispatches and nudges, and the Decisions page holds every question with options and a recommendation. Money, risk and direction are still yours.
   - id: finance
     title: Finance and cost owners
     opening: Someone used to watch the spend and stop a runaway; now spend and tokens are counted by day and project, a budget shield holds a sprint that runs out, and a change check skips passes when nothing changed. Raising a budget is still yours.
@@ -35,13 +35,13 @@ areas:
     opening: Agents build each Task in an isolated copy of your repository, so work in progress never touches your main branch.
   - id: devops
     title: DevOps
-    opening: One fleet across your Mac, Windows and Linux machines, with guards on merges, disks and dangerous commands.
+    opening: Your Mac, Windows and Linux machines working together, with guards on merges, disks and dangerous commands.
   - id: bugs
     title: Bug tracking
     opening: A bug becomes a fix Task the moment it is filed, and its state is read from that Task.
   - id: agents
     title: Agents
-    opening: Run Claude Code, Codex, Antigravity, OpenCode, Gemini CLI, Perplexity in Chrome or a local model, and steer any of them while it works.
+    opening: Run Claude Code, Codex, Antigravity, OpenCode, Perplexity in Chrome or a local model, and steer any of them while it works.
   - id: orchestration
     title: Orchestration
     opening: One supervisor plans, dispatches, nudges and reviews, and brings to you only what needs a person.
