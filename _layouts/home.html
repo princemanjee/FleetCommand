@@ -1,0 +1,38 @@
+<!doctype html>
+<!-- The marketing layout (P24.SS2.SH1.T1): Hyperreal 3D is the stage, Terminal is the screen (D1, option A),
+     hue 263 (D2), Hyperreal opening in Hybrid (dusk) and Terminal always dark (D3), the Prism control panel
+     on every page, one per page (D12). Static HTML in the systems' classes: every word reads without JavaScript.
+     A page with home_sections: true gets the home page's sections (_includes/home-*.html); any other page on
+     this layout gets its content in one panel. -->
+<html lang="en" data-theme="hybrid" data-prism-mode="hybrid">
+{% include home-head.html %}
+<body class="hyp-env home">
+<a class="home-skip hyp-btn hyp-btn--primary hyp-m-control hyp-label" href="#content">Skip to the page</a>
+<div class="home-wrap">
+{% include home-nav.html %}
+<main id="content" class="home-main">
+{% if page.home_sections %}
+{% include home-hero.html %}
+{% include home-story-bug.html %}
+{% include home-areas.html %}
+{% include home-features.html %}
+{% include home-savings.html %}
+{% include home-story-fleet.html %}
+{% include home-how.html %}
+{% include home-numbers.html %}
+{% include home-works-with.html %}
+{% include home-install.html %}
+{% include home-questions.html %}
+{% else %}
+<section class="hyp-panel hyp-m-panel home-page">
+  <div class="hyp-panel-body hyp-body home-prose">
+{{ content }}
+  </div>
+</section>
+{% endif %}
+</main>
+{% include home-footer.html %}
+</div>
+{% include home-prism.html %}
+</body>
+</html>
