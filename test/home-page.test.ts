@@ -20,6 +20,7 @@ const SECTIONS: [string, string][] = [
   ["hero", "Install on a Mac or Linux"],
   ["story-bug", "One bug, followed from the report to the merged fix"],
   ["areas", "Five jobs that usually take five tools"],
+  ["value", "Less spent per finished task, more time back"],
   ["features", "Find what FleetCommand does for you"],
   ["savings", "What it saved on a real fleet"],
   ["story-fleet", "Your machines, your models, your costs"],
@@ -274,5 +275,160 @@ describe("the numbers and the installers", () => {
     expect(read("_includes/home-copy-line.html")).toMatch(
       /<button type="button"[^>]*data-copy="\{\{ include\.id \}\}"[^>]*hidden>Copy<\/button>/,
     );
+  });
+});
+
+// P24.SS2.SH1.T9: the five jobs as cards with picture slots, and the value section with measured figures only.
+type Slot = { id: string; ratio: string; alt: string; file?: string | null };
+type Row = {
+  id: string;
+  period: string;
+  short: string;
+  tasks: number;
+  usd: number;
+};
+type Layer = {
+  id: string;
+  icon: string;
+  title: string;
+  does: string;
+  figure?: string;
+  figure_says?: string;
+  label: string;
+  basis: string;
+};
+const art = Bun.YAML.parse(read("_data/home_art.yml")) as { slots: Slot[] };
+const value = Bun.YAML.parse(read("_data/home_value.yml")) as {
+  measured_by: string;
+  price_basis: string;
+  cost_per_task: Row[];
+  layers: Layer[];
+  time_back: { id: string; icon: string; title: string; line: string }[];
+};
+const areaIds = ["coding", "devops", "bugs", "agents", "orchestration"];
+const icons = read("_includes/home-icon.html");
+
+describe("the five jobs", () => {
+  const areas = inc("areas");
+  test("each card has a wide and a square picture slot, an icon and a benefit line", () => {
+    expect(areas).toContain(
+      "{% include home-art.html slot=art_wide icon=area_icon %}",
+    );
+    expect(areas).toContain(
+      "{% include home-art.html slot=art_square icon=area_icon %}",
+    );
+    for (const id of areaIds) {
+      for (const r of ["16x9", "1x1"])
+        expect(
+          art.slots.some((s) => s.id === `areas-${id}-${r}`),
+          `${id} ${r}`,
+        ).toBe(true);
+      expect(icons, id).toContain(`{%- when "${id}" -%}`);
+      expect(areas, id).toMatch(new RegExp(`${id}\\|[A-Z][^;|]+\\.`));
+    }
+  });
+
+  test("the look is the page's areas_look (a, b or c), and the preview switch accepts only those", () => {
+    expect(read("index.md")).toMatch(/^areas_look: [abc]$/m);
+    expect(areas).toContain('data-look="{{ home_areas_look }}"');
+    for (const l of ["a", "b", "c"])
+      expect(read("assets/css/home.css")).toContain(`[data-look="${l}"]`);
+    expect(read("assets/js/home-page.js")).toContain("/^[abc]$/.test(look)");
+  });
+});
+
+describe("the picture slots", () => {
+  test("every slot is 16:9 or 1:1, has alt text, and a file named is in assets/img/home", () => {
+    expect(art.slots.length).toBeGreaterThan(0);
+    for (const s of art.slots) {
+      expect(["16x9", "1x1"], s.id).toContain(s.ratio);
+      expect(s.id.endsWith(`-${s.ratio}`), s.id).toBe(true);
+      expect(s.alt.trim().length, s.id).toBeGreaterThan(10);
+      if (s.file)
+        expect(
+          Bun.file(join(repo, "assets/img/home", s.file)).size,
+          s.id,
+        ).toBeGreaterThan(0);
+    }
+  });
+
+  test("a picture carries its alt text; a placeholder is hidden from screen readers", () => {
+    const inc_ = read("_includes/home-art.html");
+    expect(inc_).toContain('alt="{{ art.alt }}"');
+    expect(inc_).toMatch(/class="home-art-ph" aria-hidden="true"/);
+  });
+
+  test("the time-back tiles each have a square slot", () => {
+    for (const t of value.time_back)
+      expect(
+        art.slots.some((s) => s.id === `value-${t.id}-1x1`),
+        t.id,
+      ).toBe(true);
+  });
+});
+
+describe("the value section", () => {
+  const section = inc("value");
+  test("no figure is typed into the section: every number is read from _data/home_value.yml", () => {
+    expect(section).toContain("site.data.home_value");
+    const plain = section
+      .replace(/<!--[\s\S]*?-->/g, "")
+      .replace(/\{[{%][\s\S]*?[}%]\}/g, "");
+    expect(plain).not.toMatch(
+      /\$\s?\d|\d\s?%|\b\d+(\.\d+)?\s*(tokens|tasks)\b/,
+    );
+  });
+
+  test("the money is labelled list-price equivalents, with who measured it, beside the chart", () => {
+    expect(value.price_basis).toContain("API list-price equivalents");
+    expect(value.price_basis).toContain("not the subscription bill");
+    expect(value.measured_by).toContain("fleetctl usage");
+    expect(section.match(/\{\{ hv\.price_basis \}\}/g)?.length).toBe(2);
+  });
+
+  test("the cost rows are the measured ones the owner was given (20 Dec 2026)", () => {
+    expect(value.cost_per_task.map((r) => [r.short, r.tasks, r.usd])).toEqual([
+      ["13-15 Dec", 9, 472],
+      ["18 Dec", 85, 331],
+      ["19 Dec", 86, 402],
+      ["20 Dec (to 1 pm)", 54, 165],
+    ]);
+    for (const r of value.cost_per_task)
+      expect(r.period, r.id).toMatch(/Dec 2026/);
+    expect(section).toContain(
+      "{{ r.tasks }} merged tasks for ${{ r.usd }}, {{ r.period }}",
+    );
+  });
+
+  test("each savings layer shows Measured with a figure, or says Not measured yet; every one has a basis", () => {
+    expect(value.layers.map((l) => l.id)).toEqual([
+      "cache",
+      "templates",
+      "local",
+      "lessons",
+      "director",
+    ]);
+    for (const l of value.layers) {
+      expect(l.basis.trim().length, l.id).toBeGreaterThan(0);
+      expect(icons, l.id).toContain(`{%- when "${l.icon}" -%}`);
+      if (l.figure) expect(l.label, l.id).toMatch(/^Measured/);
+      else expect(l.label, l.id).toBe("Not measured yet");
+    }
+    expect(value.layers[0]?.figure).toBe("97 to 99%");
+    expect(value.layers[1]?.figure).toBe(
+      "82.7% fewer tokens, 93.1% lower cost",
+    );
+    expect(value.layers[1]?.label).toContain("n=1");
+    expect(section).toContain("{{ l.basis }}");
+    expect(section).toContain("not drawn to scale");
+  });
+
+  test("the time-back band says it is our expectation, not a measurement, and holds no number", () => {
+    expect(section).toContain(">Our expectation</span>");
+    expect(section).toContain("Not a measurement.");
+    for (const t of value.time_back) {
+      expect(t.line, t.id).not.toMatch(/\d/);
+      expect(icons, t.id).toContain(`{%- when "${t.icon}" -%}`);
+    }
   });
 });
