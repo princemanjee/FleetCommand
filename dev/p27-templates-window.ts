@@ -136,7 +136,10 @@ try {
     kid.unref();
   }
   for (let i = 0; run(["status"]).status !== 0; i++) {
-    if (i > 120) throw new Error("no window");
+    if (i > 120) {
+      const s = run(["status"]);
+      throw new Error(`no window: ${s.stderr || s.stdout || s.error}`);
+    }
     await sleep(500);
   }
   run(["do", "layout.switch", "--name", "fleet-view"]);
@@ -148,7 +151,7 @@ try {
   go("open");
   await sleep(wait);
   go("pick", "builder");
-  await sleep(4000);
+  await sleep(Math.max(4000, wait / 3)); // a Windows window reads it slower
   shot("1-list-and-one-open"); // the list for the project, builder open
   go("set", "effort=high");
   await sleep(3000);
