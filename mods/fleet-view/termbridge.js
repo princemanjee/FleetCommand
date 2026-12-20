@@ -184,9 +184,16 @@ export function utf8(bytes) {
   }
   return out;
 }
+// A socket message as bytes. herdr-app on the Mac hands binary messages over as a Uint8Array; other builds may
+// give an ArrayBuffer, another typed array or a plain array of numbers, so each is taken. null: no bytes in it.
 export function asBytes(data) {
   if (data instanceof Uint8Array) return data;
-  if (typeof data !== "string") return new Uint8Array(0);
+  if (data instanceof ArrayBuffer) return new Uint8Array(data);
+  if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  if (Array.isArray(data) || (data && typeof data === "object" && Number.isInteger(data.length))) {
+    try { return Uint8Array.from(data); } catch { return null; }
+  }
+  if (typeof data !== "string") return null;
   const out = [];
   for (const ch of data) {
     const c = ch.codePointAt(0);

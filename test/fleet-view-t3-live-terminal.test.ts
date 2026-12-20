@@ -314,6 +314,22 @@ describe("live terminals find the bridge two ways (P22.SS2.SH1.T3)", () => {
     expect(dec(cut)).toBe("cccc\n");
   });
 
+  it("reads a socket message whatever form the app hands it over in, and decodes UTF-8 without Buffer", () => {
+    const raw = new TextEncoder().encode("tick ❯ é 😀");
+    const want = Array.from(raw);
+    expect(Array.from(tb.asBytes(raw))).toEqual(want);
+    expect(Array.from(tb.asBytes(raw.buffer.slice(0)))).toEqual(want);
+    expect(Array.from(tb.asBytes(want))).toEqual(want);
+    expect(Array.from(tb.asBytes(new DataView(raw.buffer)))).toEqual(want);
+    expect(Array.from(tb.asBytes("tick ❯ é 😀"))).toEqual(want);
+    expect(tb.asBytes(42)).toBeNull();
+    expect(tb.asBytes(undefined)).toBeNull();
+    expect(tb.utf8(raw)).toBe("tick ❯ é 😀");
+    // A cut or broken sequence is U+FFFD, never a throw.
+    expect(tb.utf8(raw.slice(0, 6))).toBe("tick \uFFFD");
+    expect(tb.utf8(new Uint8Array([0x61, 0xff, 0x62]))).toBe("a\uFFFDb");
+  });
+
   it("splits frames off the wire and keeps a partial one for the next read", () => {
     const a = encodeFrame(FRAME.OUTPUT, "hi");
     const b = encodeFrame(FRAME.EXIT, '{"code":0}');
