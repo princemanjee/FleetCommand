@@ -15,7 +15,8 @@ export type InstallRunner = (
 ) => number;
 
 const realRunner: InstallRunner = (cmd, args, cwd) =>
-  spawnSync(cmd, args, { cwd, stdio: "inherit" }).status ?? 1;
+  spawnSync(cmd, args, { cwd, stdio: "inherit", windowsHide: true }).status ??
+  1;
 
 /** Runs `bun install --frozen-lockfile` in `cwd`. */
 export function installDependencies(

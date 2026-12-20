@@ -236,7 +236,7 @@ export const readClipboardImage: ClipboardReader = (to, platform) => {
     ["wl-paste", ["--no-newline", "--type", "image/png"]],
     ["xclip", ["-selection", "clipboard", "-t", "image/png", "-o"]],
   ] as const) {
-    const r = spawnSync(cmd, [...args], { timeout: 20_000 });
+    const r = spawnSync(cmd, [...args], { timeout: 20_000, windowsHide: true });
     if (r.status === 0 && r.stdout && r.stdout.length > 0) {
       writeFileSync(to, r.stdout);
       return { ok: true };

@@ -1,0 +1,259 @@
+// The one way a proof or a UI test opens a real Herdr window (task P10.SS1.SH1.T171). The owner, 19 Dec 2026:
+// "instead of running a bunch of temrinal windows that disrtupt my usingf the deskop, maybe open them headless".
+// Nothing a proof opens appears on the owner's screen or takes focus:
+//
+//   Windows  a desktop of its own that is never shown (dev/hidden-desktop.ps1).
+//   macOS    a new instance launched hidden and never brought to the front (`open -n -g -j`), with the window
+//            placed off every screen; `herdr-app shot` still draws its frame.
+//   Linux    a virtual display (`xvfb-run -a`); with none installed the proof refuses rather than show a window.
+//
+// A worker that must show a window asks first; once the owner said yes it passes `show: true` (a dev script's
+// `--show-window`), which starts the program in the open as before. test/proof-windows-hidden.test.ts fails when
+// a dev script or test starts herdr-app's window any other way.
+
+import { spawn, spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
+import { join, resolve } from "node:path";
+
+export interface ProofWindowOptions {
+  /** The herdr-app program. */
+  app: string;
+  /** The window's environment: HERDR_APP_HOME, the private core's session, FLEET_HOME. */
+  env: Record<string, string | undefined>;
+  /** A short name, unique per run: the Windows hidden desktop's name. */
+  name: string;
+  /** The window's home (HERDR_APP_HOME); its window.json is set to a place off every screen. */
+  appHome?: string;
+  /** Show the window on the owner's screen. Only after the owner said yes. */
+  show?: boolean;
+  /** Tests: the platform and the program runner. */
+  platform?: NodeJS.Platform;
+  spawnSync?: typeof spawnSync;
+  spawn?: typeof spawn;
+}
+
+export interface ProofWindow {
+  /** How it was opened: `hidden-desktop`, `hidden-app`, `virtual-display` or `shown`. */
+  how: "hidden-desktop" | "hidden-app" | "virtual-display" | "shown";
+  /** The window's process id, when known. */
+  pid?: number;
+  /** Quit the window (`herdr-app do app.quit`), end the process if it stays, close the hidden desktop. */
+  close: () => void;
+}
+
+/** Whether a proof may show its window: `--show-window` on the command line, given after the owner said yes. */
+export function showWindowFlag(argv: string[] = process.argv): boolean {
+  return argv.includes("--show-window");
+}
+
+/** Where window.json puts the window: off every screen on a Mac, the hidden desktop's corner on Windows. */
+export function offScreenBounds(platform: NodeJS.Platform): number[] {
+  return platform === "win32" ? [0, 0, 2000, 1300] : [-4000, -3000, 2000, 1300];
+}
+
+/** The .app bundle around a macOS program inside it (`.../Herdr.app/Contents/MacOS/herdr-app`), else undefined. */
+export function macBundleOf(program: string): string | undefined {
+  let real = program;
+  try {
+    real = realpathSync(program);
+  } catch {}
+  const m = /^(.*\.app)\/Contents\/MacOS\/[^/]+$/.exec(real);
+  return m?.[1];
+}
+
+/** The `open` arguments that start a second, hidden instance of a Mac app with the window's own environment. */
+export function macOpenArgs(
+  bundle: string,
+  env: Record<string, string | undefined>,
+): string[] {
+  // LaunchServices does not pass this program's environment, so the window's own variables go by --env.
+  const keep = Object.entries(env).filter(
+    ([k, v]) =>
+      typeof v === "string" &&
+      /^(HERDR_|HC_|FLEET_|XDG_STATE_HOME$|PATH$|HOME$)/.test(k),
+  ) as [string, string][];
+  return [
+    "-n",
+    "-g",
+    "-j",
+    "-a",
+    bundle,
+    ...keep.flatMap(([k, v]) => ["--env", `${k}=${v}`]),
+  ];
+}
+
+function pidsOf(program: string, run: typeof spawnSync): Set<number> {
+  const r = run("ps", ["-axo", "pid=,comm="], { encoding: "utf8" });
+  const out = new Set<number>();
+  for (const line of String(r.stdout ?? "").split("\n")) {
+    const m = /^\s*(\d+)\s+(.*)$/.exec(line);
+    if (
+      m &&
+      (m[2] === program || m[2]?.endsWith(`/${program.split("/").pop()}`))
+    )
+      out.add(Number(m[1]));
+  }
+  return out;
+}
+
+function placeOffScreen(appHome: string, platform: NodeJS.Platform): void {
+  mkdirSync(appHome, { recursive: true });
+  const file = join(appHome, "window.json");
+  let saved: Record<string, unknown> = {};
+  try {
+    saved = existsSync(file)
+      ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>)
+      : {};
+  } catch {}
+  writeFileSync(
+    file,
+    JSON.stringify({
+      ...saved,
+      state: "windowed",
+      bounds: offScreenBounds(platform),
+    }),
+  );
+}
+
+/**
+ * Open a herdr-app window for a proof without it appearing on the owner's screen or taking focus. Returns once the
+ * program is started; wait for `herdr-app status` yourself. Throws when no hidden way exists here and `show` is
+ * not set.
+ */
+export function openProofWindow(o: ProofWindowOptions): ProofWindow {
+  const platform = o.platform ?? process.platform;
+  const run = o.spawnSync ?? spawnSync;
+  const start = o.spawn ?? spawn;
+  const env = o.env;
+  if (o.appHome !== undefined && !o.show) placeOffScreen(o.appHome, platform);
+  const quit = () => {
+    try {
+      run(o.app, ["do", "app.quit"], {
+        env,
+        windowsHide: true,
+        timeout: 10_000,
+      });
+    } catch {}
+  };
+  const end = (pid: number | undefined) => {
+    if (pid === undefined) return;
+    try {
+      process.kill(pid, 0);
+      process.kill(pid);
+    } catch {}
+  };
+
+  if (o.show) {
+    const kid = start(o.app, [], { env, stdio: "ignore", detached: true });
+    kid.unref();
+    return {
+      how: "shown",
+      ...(kid.pid === undefined ? {} : { pid: kid.pid }),
+      close: () => {
+        quit();
+        end(kid.pid);
+      },
+    };
+  }
+
+  if (platform === "win32") {
+    // PowerShell 7 where it is installed, else the Windows PowerShell every Windows has (the ROG has no pwsh).
+    const shell =
+      run("pwsh", ["-NoProfile", "-Command", "exit 0"], { windowsHide: true })
+        .status === 0
+        ? "pwsh"
+        : "powershell";
+    const script = resolve(import.meta.dir, "hidden-desktop.ps1");
+    const r = run(
+      shell,
+      ["-NoProfile", "-File", script, "start", o.name, o.app],
+      {
+        env,
+        encoding: "utf8",
+        windowsHide: true,
+      },
+    );
+    if (r.status !== 0)
+      throw new Error(`hidden desktop: ${r.error?.message ?? r.stderr}`);
+    const pid = Number(String(r.stdout).trim());
+    return {
+      how: "hidden-desktop",
+      pid,
+      close: () => {
+        quit();
+        end(pid);
+        run(shell, ["-NoProfile", "-File", script, "stop", o.name], {
+          windowsHide: true,
+        });
+      },
+    };
+  }
+
+  if (platform === "darwin") {
+    const bundle = macBundleOf(o.app);
+    if (bundle === undefined)
+      throw new Error(
+        `${o.app} is not inside an .app bundle, so it cannot be opened hidden; pass --show-window only after the owner said yes`,
+      );
+    let exe = o.app;
+    try {
+      exe = realpathSync(o.app);
+    } catch {}
+    const before = pidsOf(exe, run);
+    const r = run("open", macOpenArgs(bundle, env), { encoding: "utf8" });
+    if (r.status !== 0) throw new Error(`open: ${r.stderr}`);
+    let pid: number | undefined;
+    for (let i = 0; i < 40 && pid === undefined; i++) {
+      pid = [...pidsOf(exe, run)].find((p) => !before.has(p));
+      if (pid === undefined) run("sleep", ["0.25"]);
+    }
+    return {
+      how: "hidden-app",
+      ...(pid === undefined ? {} : { pid }),
+      close: () => {
+        quit();
+        for (let i = 0; i < 20 && pid !== undefined; i++) {
+          try {
+            process.kill(pid, 0);
+          } catch {
+            return;
+          }
+          run("sleep", ["0.25"]);
+        }
+        end(pid);
+      },
+    };
+  }
+
+  // Linux: a virtual display only.
+  if (
+    run("sh", ["-c", "command -v xvfb-run"], { encoding: "utf8" }).status !== 0
+  )
+    throw new Error(
+      "no virtual display here (install xvfb for xvfb-run); a proof never opens a window on the desktop unless the owner said yes (--show-window)",
+    );
+  const kid = start("xvfb-run", ["-a", o.app], {
+    env,
+    stdio: "ignore",
+    detached: true,
+  });
+  kid.unref();
+  return {
+    how: "virtual-display",
+    ...(kid.pid === undefined ? {} : { pid: kid.pid }),
+    close: () => {
+      quit();
+      try {
+        if (kid.pid !== undefined) process.kill(-kid.pid);
+      } catch {
+        end(kid.pid);
+      }
+    },
+  };
+}
