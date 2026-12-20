@@ -19,6 +19,7 @@ import {
   stopAdmiral,
 } from "./admiral.ts";
 import { CharterError, loadCharter } from "./charter.ts";
+import { agentsInWindow } from "./agent-window.ts";
 import { herdrAppWindow, type WindowNamer } from "./dispatch.ts";
 import { createHcClient, HcError, HcRpcError } from "./herdr/client.ts";
 import {
@@ -35,7 +36,7 @@ import {
   requirePlan,
 } from "./plan-store.ts";
 
-export const ADMIRAL_USAGE = `Usage: fleetctl admiral start <planet-id> [--class C] [--model M] [--repo DIR] [--ready-timeout SECONDS] [--json]
+export const ADMIRAL_USAGE = `Usage: fleetctl admiral start <planet-id> [--class C] [--model M] [--repo DIR] [--ready-timeout SECONDS] [--show | --headless] [--json]
        fleetctl admiral stop <planet-id> [--repo DIR] [--json]
        fleetctl admiral send <planet-id> <line> [--to admiral|first-mate] [--repo DIR]
        fleetctl admiral ack <planet-id> <number> [--as admiral|first-mate] [--repo DIR]
@@ -103,7 +104,11 @@ export async function runAdmiralCommand(
       continue;
     }
     const [key, inline] = a.slice(2).split(/=(.*)/s, 2) as [string, string?];
-    if (key === "json" && inline === undefined) flags.set(key, true);
+    if (
+      (key === "json" || key === "show" || key === "headless") &&
+      inline === undefined
+    )
+      flags.set(key, true);
     else if (VALUE_FLAGS.has(key)) {
       const value = inline ?? args[++i];
       if (value === undefined) {
@@ -223,6 +228,13 @@ export async function runAdmiralCommand(
           ...(ready === undefined
             ? {}
             : { readyTimeoutMs: Number(ready) * 1000 }),
+          show: agentsInWindow(
+            flags.has("show")
+              ? { show: true }
+              : flags.has("headless")
+                ? { show: false }
+                : {},
+          ),
         },
         {
           home: o.home,

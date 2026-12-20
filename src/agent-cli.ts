@@ -12,6 +12,7 @@ import {
   SHIP_CLASSES,
 } from "./adapters.ts";
 import { existsSync } from "node:fs";
+import { showAgent } from "./agent-window.ts";
 import { loadCharter } from "./charter.ts";
 import { spacedockNameOf } from "./dispatch.ts";
 import { listSpacedocks } from "./fleet-home.ts";
@@ -38,6 +39,7 @@ export const AGENT_USAGE = `Usage: fleetctl agent ls [--all] [--json]
        fleetctl agent launch <class> [--name N] [--cwd DIR] [--model M] [--message TEXT] [--json]
        fleetctl agent launch opencode --local [--local-server URL] [--local-model M] [--local-key SECRET (none when the server needs no key)] [--local-on SECTOR] [--local-program PATH]
        fleetctl agent close <terminal>
+       fleetctl agent show <terminal> [--json]   (give a headless agent its tab in the Herdr window)
        fleetctl agent template list|show|check [slug] [--root <repo>]
 classes: ${SHIP_CLASSES.map((c) => c.name).join(", ")}`;
 
@@ -215,7 +217,11 @@ export async function runAgentCommand(
     return 0;
   }
   const arity =
-    verb === "ls" ? 0 : verb === "launch" || verb === "close" ? 1 : -1;
+    verb === "ls"
+      ? 0
+      : verb === "launch" || verb === "close" || verb === "show"
+        ? 1
+        : -1;
   if (arity < 0 || positional.length !== arity) {
     o.err(AGENT_USAGE);
     return 1;
@@ -261,6 +267,16 @@ export async function runAgentCommand(
     } else if (verb === "close") {
       await closeAgent(client, positional[0] as string);
       o.out(`closed ${positional[0]}`);
+    } else if (verb === "show") {
+      // Task P10.SS1.SH1.T171: a headless agent gets its tab in the Herdr window only on request.
+      const r = await showAgent(client, positional[0] as string);
+      if (json) o.out(JSON.stringify(r, null, 2));
+      else
+        o.out(
+          r.outcome === "already"
+            ? `${r.address} is already in the Herdr window (space ${r.space})`
+            : `${r.address} now shows in the Herdr window (space ${r.space}, tab ${r.tab})`,
+        );
     } else if (cls) {
       const str = (k: string) =>
         typeof flags.get(k) === "string" ? (flags.get(k) as string) : undefined;

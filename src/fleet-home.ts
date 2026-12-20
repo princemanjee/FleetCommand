@@ -233,6 +233,12 @@ export interface FleetSettings {
    */
   berth_sandbox?: "on" | "off";
   /**
+   * Whether new agents get a tab in the Herdr window (task P10.SS1.SH1.T171; src/agent-window.ts).
+   * Unset or `off` (the default): agents run headless in herdr-core and show only when the owner
+   * opens one in FleetView. `on` places every new agent in the window, as before.
+   */
+  agents_in_window?: "on" | "off";
+  /**
    * The command guard in every Berth (task P17.SS1.SH1.T1; src/command-guard-hook.ts). Unset
    * or `on` (the default): a hook refuses commands that wipe a disk, delete the root or a home
    * folder or a hosted repository, and fork bombs. Only the owner turns it `off`.
@@ -411,6 +417,9 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
         : {}),
       ...(parsed.berth_sandbox === "on" || parsed.berth_sandbox === "off"
         ? { berth_sandbox: parsed.berth_sandbox }
+        : {}),
+      ...(parsed.agents_in_window === "on" || parsed.agents_in_window === "off"
+        ? { agents_in_window: parsed.agents_in_window }
         : {}),
       ...(typeof parsed.projects_root === "string" &&
       parsed.projects_root.trim() !== ""
