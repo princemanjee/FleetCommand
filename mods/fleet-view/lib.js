@@ -706,6 +706,7 @@ const READ_ONLY = [
   ["git", "status"], ["git", "files"], ["git", "diff"], ["git", "show"], ["git", "log"],
   ["fs", "tree"], ["fs", "read"], ["fs", "stat"],
   ["agent", "template", "list"], ["agent", "template", "show"], // Agents > Templates (task P27.SS3.SH1.T3)
+  ["director", "show"], ["director", "plan"], // Agents > Limits and each machine's Settings tab (task P27.SS2.SH1.T4); `plan` is a dry run
   ["mailbox", "marks"], // the Mailbox's marks on the plan home (task P10.SS1.SH1.T91)
   ["inbox", "list"], // an agent's steering inbox in its chat box (task P10.SS1.SH1.T136)
 ];

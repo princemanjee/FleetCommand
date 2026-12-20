@@ -1,0 +1,25 @@
+{%- comment -%}
+  Look A, art cards (task P24.SS2.SH1.T9): a grid of cards, each a wide picture on top and its words below; the first
+  two cards take half the row, the rest a third. Its styles are assets/css/look-cards.css, set by custom properties.
+    {% include look-cards.html items=site.data.features.areas card="home-card-job.html" art="areas-" id="area-" %}
+  items  a list of hashes, each with an `id` (and an `icon`, or the id names the icon)
+  card   the include that draws one item's words; it gets item=, id= (its heading's id) and icon=
+  art    picture slot prefix: the slot is <art><id>-16x9 in _data/home_art.yml (left out: no pictures)
+  id     prefix of each card's heading id
+  vars   optional inline custom properties, e.g. vars="--look-cards-columns: 4"
+{%- endcomment -%}
+<div class="look-cards"{% if include.vars %} style="{{ include.vars }}"{% endif %}>
+{%- for look_item in include.items %}
+  {%- capture look_id %}{{ include.id }}{{ look_item.id }}{% endcapture -%}
+  {%- capture look_art %}{{ include.art }}{{ look_item.id }}-16x9{% endcapture -%}
+  {%- assign look_icon = look_item.icon | default: look_item.id %}
+  <article class="hyp-card hyp-m-card look-cards-item" aria-labelledby="{{ look_id }}">
+{%- if include.art %}
+    <div class="look-cards-art">{% include home-art.html slot=look_art icon=look_icon %}</div>
+{%- endif %}
+    <div class="look-cards-text">
+      {% include {{ include.card }} item=look_item id=look_id icon=look_icon %}
+    </div>
+  </article>
+{%- endfor %}
+</div>

@@ -98,10 +98,13 @@ export interface FeedStatus {
   lagMs: number;
 }
 
-type Positions = Record<string, number>;
-type Hashes = Record<string, { mtimeMs: number; keys: Record<string, string> }>;
+export type Positions = Record<string, number>;
+export type Hashes = Record<
+  string,
+  { mtimeMs: number; keys: Record<string, string> }
+>;
 
-function readJson<T>(file: string, fallback: T): T {
+export function readJson<T>(file: string, fallback: T): T {
   try {
     const v = JSON.parse(readFileSync(file, "utf8")) as unknown;
     return v !== null && typeof v === "object" && !Array.isArray(v)
@@ -112,7 +115,7 @@ function readJson<T>(file: string, fallback: T): T {
   }
 }
 
-function writeJson(file: string, v: unknown): void {
+export function writeJson(file: string, v: unknown): void {
   mkdirSync(join(file, ".."), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, JSON.stringify(v, null, 1));
@@ -139,6 +142,21 @@ const hash = (v: unknown): string =>
   createHash("sha1").update(JSON.stringify(v)).digest("hex");
 
 const idOf = (b: string, k: string): string => `${b}/${k}`;
+
+/** What the feed keeps of a plan it put: a hash of each key's value, by `<bucket>/<key>`. */
+export function planHashes(
+  where: { machine: string; spacedock: string },
+  plan: unknown,
+): { changes: KeyChange[]; keys: Record<string, string> } {
+  const changes: KeyChange[] = [];
+  const keys: Record<string, string> = {};
+  for (const ch of planChanges(where, null, plan))
+    if (ch.op === "put") {
+      keys[idOf(ch.bucket, ch.key)] = hash(ch.value);
+      changes.push(ch);
+    }
+  return { changes, keys };
+}
 
 /** Coalesce a round's changes: the last put or delete of a key wins; log lines all stay. */
 export function coalesce(changes: KeyChange[]): KeyChange[] {
@@ -399,14 +417,12 @@ class LiveFeed implements Feed {
       }
       const where = { machine: this.machine, spacedock: nameToken(s.name) };
       const before = kept?.keys ?? {};
-      const now: Record<string, string> = {};
-      const changes: KeyChange[] = [];
-      for (const ch of planChanges(where, null, plan))
-        if (ch.op === "put") {
-          const id = idOf(ch.bucket, ch.key);
-          now[id] = hash(ch.value);
-          if (before[id] !== now[id]) changes.push(ch);
-        }
+      const all0 = planHashes(where, plan);
+      const now = all0.keys;
+      const changes: KeyChange[] = all0.changes.filter(
+        (ch) =>
+          before[idOf(ch.bucket, ch.key)] !== now[idOf(ch.bucket, ch.key)],
+      );
       for (const id of Object.keys(before))
         if (!(id in now)) {
           const at = id.indexOf("/");
