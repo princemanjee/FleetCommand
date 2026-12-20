@@ -54,6 +54,7 @@
     <section class="home-stackup" aria-labelledby="stack-title">
       <h3 id="stack-title" class="hyp-title-2 home-sub">How the savings stack</h3>
       <p class="hyp-body home-view-line">A task meets five layers on its way to done, and each one takes something off what it would cost at full list price. The diagram is illustrative: the layers are not drawn to scale. A figure shows only where one was measured.</p>
+      <div class="home-stack-grid">
       <div class="home-stack-flow">
         <p class="hyp-label home-stack-end home-stack-end--top">A task at full list price</p>
         <ol class="home-layers">
@@ -79,11 +80,14 @@
         </ol>
         <p class="hyp-label home-stack-end home-stack-end--bottom">What the finished task costs you</p>
       </div>
+      <div class="home-stack-art">{% include home-art.html slot="value-stack-4x5" icon="cache" %}</div>
+      </div>
     </section>
 
     <section class="home-timeback" aria-labelledby="time-title">
       <h3 id="time-title" class="hyp-title-2 home-sub">Time back for what matters</h3>
       <p class="hyp-body home-view-line"><span class="hyp-badge hyp-badge--warning hyp-small">Our expectation</span> What we expect these functions to give you, from how the software works. Not a measurement.</p>
+      <div class="home-timeback-art">{% include home-art.html slot="value-timeback-16x9" icon="heart" %}</div>
       <ul class="home-time">
 {%- for t in hv.time_back %}
         {%- capture time_art %}value-{{ t.id }}-1x1{% endcapture -%}{%- assign time_icon = t.icon %}

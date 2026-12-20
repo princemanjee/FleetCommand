@@ -4,6 +4,8 @@ description: Run a fleet of AI coding agents on your own machines. FleetCommand 
 layout: home
 home_sections: true
 areas_look: a
+og_image: assets/img/home/social-card.jpg
+og_image_alt: "Minus 92% cost per finished task. 85 tasks merged in a day. One supervisor. Your machines. FleetCommand."
 headline: Run a fleet of AI coding agents on your own machines
 ---
 

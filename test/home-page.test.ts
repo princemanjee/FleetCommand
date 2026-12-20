@@ -290,6 +290,11 @@ type Slot = {
   alt_alt?: string;
   use?: string;
   alt_file?: string | null;
+  file_ratio?: string;
+  fill?: string;
+  stand_in?: string;
+  label?: string;
+  basis?: string;
 };
 type Row = {
   id: string;
@@ -355,11 +360,11 @@ describe("the picture slots", () => {
       f ?? "",
     ).toBeGreaterThan(0);
 
-  test("every art slot is 16:9 or 1:1 with alt text, and has an alternate on one of the three themes", () => {
+  test("every art slot is 16:9, 1:1 or 4:5 with alt text, and has an alternate on one of the three themes", () => {
     const arts = art.slots.filter((s) => s.ratio !== "window");
     expect(arts.length).toBeGreaterThan(0);
     for (const s of arts) {
-      expect(["16x9", "1x1"], s.id).toContain(s.ratio);
+      expect(["16x9", "1x1", "4x5"], s.id).toContain(s.ratio);
       expect(s.id.endsWith(`-${s.ratio}`), s.id).toBe(true);
       expect(s.alt.trim().length, s.id).toBeGreaterThan(10);
       expect(s.brief?.trim().length, s.id).toBeGreaterThan(10);
@@ -417,10 +422,17 @@ describe("the picture slots", () => {
         (m) => m[1],
       );
     expect(placed("hero")).toEqual(["shot-dashboard", "hero-16x9"]);
-    expect(placed("areas")).toEqual(["shot-plans", "shot-agents", "shot-map"]);
+    expect(placed("areas")).toEqual([
+      "compare-16x9",
+      "shot-plans",
+      "shot-agents",
+      "shot-map",
+    ]);
     expect(placed("value")).toEqual([
       "value-16x9",
       "shot-spend",
+      "value-stack-4x5",
+      "value-timeback-16x9",
       "shot-decisions",
     ]);
     expect(placed("install")).toEqual(["install-16x9"]);
@@ -445,6 +457,51 @@ describe("the picture slots", () => {
     expect(inc_).toContain("{%- assign art_text = art.alt -%}");
     expect(inc_).toContain("{%- assign art_text = art.alt_alt -%}");
     expect(inc_).toMatch(/class="home-art-ph" aria-hidden="true"/);
+  });
+
+  test("a picture with a figure drawn in it shows its label and the basis of every figure", () => {
+    for (const s of art.slots.filter((x) => x.ratio !== "window")) {
+      if (s.file && /\$\s?\d|\d\s?%/.test(s.alt))
+        expect(s.basis?.trim().length, s.id).toBeGreaterThan(20);
+      if (s.basis) {
+        expect(["Measured", "Illustrative"], s.id).toContain(s.label as string);
+        expect(s.basis, s.id).toMatch(/2026/);
+      }
+    }
+    const inc_ = read("_includes/home-art.html");
+    expect(inc_).toContain(
+      "{{ art_label }}</span> {{ art_basis }}</figcaption>",
+    );
+  });
+
+  test("a picture of another shape, or a stand-in, is shown whole on its own colour", () => {
+    const ids = art.slots.map((s) => s.id);
+    for (const s of art.slots) {
+      if (s.file_ratio)
+        expect(["16x9", "1x1", "4x5"], s.id).toContain(s.file_ratio);
+      if (s.fill) expect(s.fill, s.id).toMatch(/^#[0-9a-f]{6}$/i);
+      if (s.stand_in) {
+        expect(ids, s.id).toContain(s.stand_in);
+        expect(s.stand_in, s.id).not.toBe(s.id);
+      }
+    }
+    expect(read("assets/css/home.css")).toContain(
+      ".home-art--fit img {\n  object-fit: contain;",
+    );
+  });
+
+  test("the home page's link preview card is the social card picture", () => {
+    const front = read("index.md");
+    const img = front.match(/^og_image: (.+)$/m)?.[1] as string;
+    expect(Bun.file(join(repo, img)).size).toBeGreaterThan(0);
+    expect(front).toMatch(/^og_image_alt: .{20,}$/m);
+    const head = read("_includes/home-head.html");
+    expect(head).toContain(
+      '<meta property="og:image" content="{{ page.og_image | absolute_url }}">',
+    );
+    expect(head).toContain(
+      '<meta property="og:image:alt" content="{{ page.og_image_alt | escape }}">',
+    );
   });
 
   test("the time-back tiles each have a square slot", () => {
