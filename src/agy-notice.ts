@@ -4,9 +4,9 @@
 // src/agy-guard.ts.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { listSpacedocks } from "./fleet-home.ts";
-import { say } from "./mailbox.ts";
-import { OWNER_CHAT_NAME } from "./services-cli.ts";
+
+// The chat modules are loaded when a line is posted, not at import: a static import here made a cycle
+// (director -> services-cli -> ... -> supervisor -> mailbox) that broke start-up.
 
 /** The one line the owner reads. */
 export function signedOutLine(machine: string): string {
@@ -23,6 +23,9 @@ export async function postOwnerLine(
   fleetHome: string,
   line: string,
 ): Promise<void> {
+  const { listSpacedocks } = await import("./fleet-home.ts");
+  const { say } = await import("./mailbox.ts");
+  const { OWNER_CHAT_NAME } = await import("./services-cli.ts");
   const sd = listSpacedocks({ fleetHome }).find(
     (s) => s.name === "FleetCommand" && s.exists,
   );
