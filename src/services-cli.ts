@@ -27,7 +27,8 @@ import {
 
 import { createHcClient } from "./herdr/client.ts";
 import { connectHc, type HcSession } from "./herdr/transport.ts";
-import { execOnSector } from "./sector.ts";
+import { execOnSector, listSectors } from "./sector.ts";
+import { homePeers, type SectorEntry } from "./plan-home-cli.ts";
 import { migrate } from "./services-migrate.ts";
 import { type ExecOn, moveService } from "./services-move.ts";
 /** The owner's name in the team chat (FleetView's HUMAN_NAME). */
@@ -134,6 +135,13 @@ export async function runServicesCommand(
         };
       }
     };
+    // Every machine that keeps OmniRoute's address: this one and each connected peer (never a container or sandbox).
+    const machines = async (): Promise<string[]> => {
+      session ??= await connectHc();
+      const listed = ((await listSectors(createHcClient(session))).machines ??
+        []) as unknown as SectorEntry[];
+      return [here, ...homePeers(listed).map((m) => m.name)];
+    };
     try {
       const success = await moveService(serviceName, targetHost, {
         out: o.out,
@@ -142,6 +150,7 @@ export async function runServicesCommand(
         run,
         exec: o.exec ?? exec,
         dryRun,
+        ...(o.exec ? {} : { machines }),
       });
       return success ? 0 : 1;
     } finally {
