@@ -36,7 +36,12 @@ const READ_API = [
 
 /** What the feed may also send: make a bucket, and write keys under its own name only. */
 export function feedPublish(machine: string): string[] {
-  return [...READ_API, "$JS.API.STREAM.CREATE.*", `$KV.*.${machine}.>`];
+  return [
+    ...READ_API,
+    "$JS.API.STREAM.CREATE.*",
+    `$KV.*.${machine}.>`,
+    `log.${machine}.>`,
+  ];
 }
 
 export function windowPublish(): string[] {
@@ -44,7 +49,7 @@ export function windowPublish(): string[] {
 }
 
 /** Every subject either user may listen on: its own answers and the key buckets' change feeds. */
-export const SUBSCRIBE = ["_INBOX.>", "$KV.>"];
+export const SUBSCRIBE = ["_INBOX.>", "$KV.>", "log.>"];
 
 export function isBcrypt(h: string): boolean {
   return /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/.test(h);
