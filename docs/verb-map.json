@@ -37,6 +37,15 @@
       "note": "the same roster fields (risk, lead, autorestart, desc); the machines of a spacedock are set with spacedock attach"
     },
     {
+      "hp": "agent template",
+      "args": "<slug>",
+      "hpOutput": "none: new in fleetctl (Agents > Templates, task P27.SS3.SH1.T3)",
+      "fleetctl": "fleetctl agent template list|show <slug> --json --root <project>; fleetctl agent template set <slug> [--model <m>] [--class <c>] [--effort <e>] [--skills <list>] [--tools <list>] [--mcp <list>] [--machines <list>] [--done <text>] [--role <text>] [--read-only] --scope project|fleet [--why <reason>] --root <project>",
+      "output": "json: { templates: [{ slug, rank, class, model, effort, source, check, load }] } for list; { fields, check, skills, load } for show; text for set",
+      "status": "implemented",
+      "note": "the Agents > Templates page: list and show are reads; set runs the template check first and refuses a failing change, and writes the project's copy or opens a FleetCommand Task by scope"
+    },
+    {
       "hp": "approve",
       "args": "<id>",
       "hpOutput": "text: approved; a message to the agent goes to the project chat",
