@@ -525,6 +525,74 @@ body.hyp-env.home {
   height: 100%;
   object-fit: cover;
 }
+.home-art--4x5 {
+  aspect-ratio: 4 / 5;
+}
+/* A picture of another shape than its slot, or a stand-in, is shown whole on its own background colour. */
+.home-art--fit {
+  background: var(--art-fill, var(--surface-3));
+}
+.home-art--fit img {
+  object-fit: contain;
+}
+.home-art-open {
+  display: block;
+  height: 100%;
+  cursor: zoom-in;
+}
+.home-art-open:focus-visible {
+  outline-offset: -3px;
+}
+.home-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* A picture with figures in it, and the basis of every figure under it. */
+.home-art-figure {
+  margin: 0;
+  min-width: 0;
+}
+.home-art-figure .home-art {
+  border-radius: var(--radius-card);
+}
+.home-art-basis {
+  margin-top: var(--space-2);
+  color: var(--text-2);
+  line-height: 1.5;
+}
+.home-art-basis .hyp-badge {
+  margin-right: var(--space-1);
+}
+.home-compare-art {
+  margin: var(--space-4) auto var(--space-5);
+  max-width: 760px;
+}
+.home-compare-art .home-art,
+.home-timeback-art .home-art {
+  border-radius: var(--radius-card);
+}
+.home-stack-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 340px);
+  gap: var(--space-5);
+  align-items: start;
+}
+.home-timeback-art {
+  margin-bottom: var(--space-5);
+}
+@media (max-width: 900px) {
+  .home-stack-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .home-stack-art {
+    max-width: 420px;
+    margin-inline: auto;
+  }
+}
 .home-art-ph {
   position: absolute;
   inset: 0;

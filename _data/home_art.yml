@@ -9,6 +9,11 @@
 # `brief` and `alt_brief` say what to draw. To fill a slot set `file` (and `alt_file`); `use: alt` shows the alternate.
 # `alt` and `alt_alt` are the pictures' text for screen readers, used as they stand, so write them for what is made.
 # A slot with no file shows a plain placeholder naming the slot.
+# A picture made to another shape than its slot names it in `file_ratio` (1x1, 4x5, 16x9); it is shown whole, never
+# cropped, on its own background colour `fill`, and opens full size when clicked. A slot with no file shows its
+# `stand_in` slot's picture the same way (so a card's wide slot shows the square picture until a wide one is made).
+# A picture with figures drawn into it carries `label` (Measured or Illustrative) and `basis` (where every figure in it
+# comes from, with its date), shown under the picture.
 #
 # Product shots (`ratio: window`) are real FleetView screens from a hidden proof window on the sample fleet
 # (dev/p24-product-shots-window.ts); they have no alternate and are never drawn or edited by hand.
@@ -17,13 +22,15 @@ slots:
   - id: hero-16x9
     ratio: 16x9
     brief: A calm person at a desk, one screen showing a fleet of agents at work across a Mac, a PC and a Linux box.
-    alt: One person at a desk running a fleet of AI agents across several machines from one screen.
+    alt: "Chart: same work, a fraction of the cost. About $52 per finished task before, about $4 after, 92% lower. Below it: 85 tasks merged in a day, 99% of tokens served from cache, 93% lower cost with agent templates."
     pivot: vs-tools
     alt_brief: Left, a cluttered desk with five separate tool windows; right, the same desk with one FleetCommand window.
     alt_alt: Five separate tool windows on one side, a single FleetCommand window on the other.
     use: main
-    file:
+    file: hero-cost-per-task.webp
     alt_file:
+    label: Measured
+    basis: "Measured by the supervisor with fleetctl usage on the PC, the Mac and the ROG, at API list-price equivalents. $52 is 13 to 15 Dec 2026 ($472 for 9 merged tasks); $4 is 18 Dec 2026 ($331 for 85 tasks, $3.89 each), 92.6% lower. 85 tasks is 18 Dec 2026. 99% is the top of the daily range of 97 to 99% of tokens read from cache. 93% is agent templates, one measured comparison (n=1). Task sizes vary by day, so this is what the fleet spent, not a controlled test."
 
   # The five jobs: a wide (16:9) and a square (1:1) picture each; the chosen look uses one of the two.
   - id: areas-coding-16x9
@@ -36,16 +43,18 @@ slots:
     use: main
     file:
     alt_file:
+    stand_in: areas-coding-1x1
   - id: areas-coding-1x1
     ratio: 1x1
     brief: An agent at work in its own copy of a repository, with the main branch untouched beside it.
-    alt: An agent at work in its own copy of a repository, separate from the main branch.
+    alt: "Every agent works in its own copy: five agents in glass boxes, each joined to the main line through a check gate. Nothing touches main until it passes the checks."
     pivot: style
     alt_brief: The same idea as a clean isometric line drawing; parallel branches, each with its own small agent.
     alt_alt: Isometric drawing of parallel branches, each worked by its own agent, away from the main line.
     use: main
-    file:
+    file: agents-own-copy.webp
     alt_file:
+    fill: "#0b0f1a"
   - id: areas-devops-16x9
     ratio: 16x9
     brief: A Mac, a Windows PC and a Linux machine linked as one fleet.
@@ -116,16 +125,19 @@ slots:
     use: main
     file:
     alt_file:
+    stand_in: areas-orchestration-1x1
   - id: areas-orchestration-1x1
     ratio: 1x1
     brief: One supervisor directing a fleet of agents and handing a single decision to a person.
-    alt: One supervisor directing a fleet of agents and handing a single decision to a person.
+    alt: "One supervisor, only the real decisions reach you: a Director above agents on a Mac, a Windows PC and a Linux machine, each line marked handled, and one line going up to the person as one decision for you today."
     pivot: style
     alt_brief: The same scene as a starship bridge in flat colour, the person in the captain's chair with one card in hand.
     alt_alt: A starship bridge drawn in flat colour, a person in the captain's chair holding a single decision card.
     use: main
-    file:
+    file: director-decisions.webp
     alt_file:
+    file_ratio: "4x5"
+    fill: "#141c27"
 
   # Value section: at the head of the section.
   - id: value-16x9
@@ -181,6 +193,41 @@ slots:
     alt_alt: A long list of separate tools crossed out beside a single install line.
     use: main
     file:
+    alt_file:
+
+  # Pictures the supervisor made in Gemini, 20 Dec 2026, placed beside the parts of the page they explain.
+  - id: compare-16x9
+    ratio: 16x9
+    brief: One tool instead of eight; the kinds of single-purpose tool tangled on one side, one FleetCommand list on the other.
+    alt: "One tool instead of eight: an issue tracker, a CI/CD pipeline, an agent framework, team chat, a docs wiki, a cost dashboard, remote desktop and a secrets vault tangled together on one side, and the same eight ticked off in one FleetCommand panel on the other."
+    pivot: vs-tools
+    alt_brief: The same eight kinds of tool as eight separate monthly bills folded into one.
+    alt_alt: Eight separate bills, one for each kind of tool, folded into one.
+    use: main
+    file: one-tool-instead-of-eight.webp
+    alt_file:
+  - id: value-stack-4x5
+    ratio: 4x5
+    brief: The five savings layers as stacked glass plates, with the cost per finished task falling beside them.
+    alt: "How the savings stack: five glass layers, the Director, lessons and retrospectives, local models, agent templates (93% lower cost) and the prompt cache (97 to 99% of tokens at the lowest price), with cost per finished task falling from $52 to about $4 beside them."
+    fill: "#0c111d"
+    label: Measured
+    basis: "$52 to about $4 is 13 to 15 Dec 2026 ($472 for 9 tasks) against 18 Dec 2026 ($331 for 85). 93% is agent templates, one measured comparison (n=1). 97 to 99% is the daily cache share. Local models, lessons and the Director have no figure yet."
+    pivot: style
+    alt_brief: The same five layers as a flat staircase, each step one layer, cost per task written at the bottom.
+    alt_alt: A flat staircase of five steps, one per savings layer, falling towards a lower cost per task.
+    use: main
+    file: savings-stack.webp
+    alt_file:
+  - id: value-timeback-16x9
+    ratio: 16x9
+    brief: Four warm scenes joined by one dotted line, a laptop with the fleet working, a family dinner, an airport, a porch at sunset.
+    alt: "Your fleet ships, you get your evenings back: a laptop showing the fleet working, then a family dinner, an airport window and a quiet porch at sunset, joined by one dotted line."
+    pivot: style
+    alt_brief: The same four moments as a flat paper-cut collage in the page's dusk colours.
+    alt_alt: A paper-cut collage of a laptop, a family dinner, an airport and a porch at sunset.
+    use: main
+    file: time-back.webp
     alt_file:
 
   # Product shots: real FleetView screens on the sample fleet, framed as product shots. Taken 20 Dec 2026 with
