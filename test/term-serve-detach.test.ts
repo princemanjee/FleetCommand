@@ -273,6 +273,76 @@ describe("term serve --detach", () => {
     );
   });
 
+  test("by default the bridge runs in a terminal of its own that the core keeps, so hc exec cannot end it", async () => {
+    const fh = home("core-launch");
+    const core = fakeCore();
+    const asked: Record<string, unknown>[] = [];
+    // The core starts the bridge: here, the same in-process child the other tests use.
+    const base = core.session;
+    const session = (): HcSession => {
+      const s = base();
+      return {
+        close: s.close,
+        request: async (method, params = {}) => {
+          const p = params as Record<string, unknown>;
+          if (method === "terminal.run") {
+            asked.push(p);
+            const stop = new AbortController();
+            stops.push(stop);
+            const argv = p.argv as string[];
+            const child = runTermServeCommand(argv.slice(3), {
+              out: () => {},
+              err: () => {},
+              fleetHome: fh,
+              connect: async () => base(),
+              pollMs: 0,
+              infoEveryMs: 0,
+              signal: stop.signal,
+              watchEveryMs: 0,
+            });
+            runs.push(child);
+            return { address: "t99", state: "live" };
+          }
+          if (method === "terminal.get" && p.terminal === "t99")
+            return { address: "t99", state: "live" };
+          return s.request(method, p);
+        },
+      };
+    };
+    const out: string[] = [];
+    const err: string[] = [];
+    expect(
+      await runTermServeCommand(["t7", "--look-only", "--detach", "--json"], {
+        out: (l) => out.push(l),
+        err: (l) => err.push(l),
+        fleetHome: fh,
+        connect: async () => session(),
+        self: ["fleetctl-under-test"],
+        timeoutMs: 5000,
+      }),
+    ).toBe(0);
+    expect(err).toEqual([]);
+    const run = asked[0] as Record<string, unknown>;
+    expect(run).toMatchObject({
+      env: { FLEET_HOME: fh },
+      labels: { "fleet.role": "bridge", "fleet.bridge.for": "t7" },
+      name: "bridge-t7-look",
+      no_parent: true,
+      outlive_parent: true,
+      no_notify: true,
+      rm: true,
+    });
+    expect((run.argv as string[]).slice(0, 3)).toEqual([
+      "fleetctl-under-test",
+      "term",
+      "serve",
+    ]);
+    expect(JSON.parse(out[0] as string)).toMatchObject({
+      terminal: "t7",
+      reused: false,
+    });
+  });
+
   test("refuses --detach with --stop, and --record by hand", async () => {
     const d = deps(home("args"), fakeCore());
     expect(await runTermServeCommand(["t7", "--detach", "--stop"], d)).toBe(2);
