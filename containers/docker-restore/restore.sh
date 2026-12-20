@@ -23,7 +23,26 @@ images() {
 
 volumes() { ./restore-volumes.sh; }
 
+networks() {
+  # every recorded user network (not Docker's own, not extension ones), same subnet and labels,
+  # made before any project so a project that joins another project's network finds it
+  for f in inspect/network-*.json; do
+    n=$(jq -r '.[0].Name' "$f")
+    case "$n" in bridge|host|none|*desktop-extension*) continue ;; esac
+    docker network inspect "$n" >/dev/null 2>&1 && continue
+    args=(--driver "$(jq -r '.[0].Driver' "$f")")
+    while IFS= read -r l; do [ -n "$l" ] && args+=(--label "$l"); done < <(jq -r '.[0].Labels // {} | to_entries[] | "\(.key)=\(.value)"' "$f")
+    while IFS= read -r s; do [ -n "$s" ] && args+=(--subnet "$s"); done < <(jq -r '.[0].IPAM.Config // [] | .[].Subnet // empty' "$f")
+    while IFS= read -r g; do [ -n "$g" ] && args+=(--gateway "$g"); done < <(jq -r '.[0].IPAM.Config // [] | .[].Gateway // empty' "$f")
+    [ "$(jq -r '.[0].Internal' "$f")" = true ] && args+=(--internal)
+    [ "$(jq -r '.[0].Attachable' "$f")" = true ] && args+=(--attachable)
+    docker network create "${args[@]}" "$n" >/dev/null
+    echo "OK network $n"
+  done
+}
+
 create() {
+  networks
   for p in compose/*/; do
     proj=$(basename "$p")
     docker compose -p "$proj" -f "$p/compose.yaml" up --no-start
