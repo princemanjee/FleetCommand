@@ -810,7 +810,7 @@ export function findRepoRoot(start: string, o: PlanOptions = {}): string {
  * Bug B28: what `dir` is to this process: a "folder", "missing" (absent or not a folder), or the error code
  * (EPERM, EACCES) when it may not even look the path up. macOS privacy refuses the look-up itself for a GUI
  * app not allowed into Documents, so `existsSync` said false and FleetView on the Mac read
- * `not a folder: /Users/macstudio/Documents/GitHub/wipEout` for a repository that is there.
+ * `not a folder: /Users/me/Documents/GitHub/wipEout` for a repository that is there.
  */
 export function folderKind(dir: string): "folder" | "missing" | string {
   try {
