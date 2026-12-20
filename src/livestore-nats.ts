@@ -334,11 +334,55 @@ export async function kvGet(
     if (e.code === 404 || e.err === 10037 || e.err === 10059) return null;
     throw new NatsError(`get ${key} failed: error ${e.err || e.code}`);
   }
-  const msg = j.message as { data?: string; time?: string };
+  const msg = j.message as { data?: string; time?: string; hdrs?: string };
+  // A deleted or purged key keeps its last message as a marker: that is no value.
+  if (
+    typeof msg.hdrs === "string" &&
+    /KV-Operation:\s*(DEL|PURGE)/i.test(
+      Buffer.from(msg.hdrs, "base64").toString("utf8"),
+    )
+  )
+    return null;
   return {
     value: Buffer.from(msg.data ?? "", "base64").toString("utf8"),
     time: msg.time ?? "",
   };
+}
+
+/**
+ * Every subject a stream holds that matches `filter` (a key bucket's subjects are `$KV.<bucket>.<key>`; a
+ * deleted key's marker still counts). The server answers in pages; every page is read.
+ */
+export async function streamSubjects(
+  c: NatsConn,
+  stream: string,
+  filter: string,
+): Promise<string[]> {
+  const out: string[] = [];
+  for (let offset = 0, guard = 0; guard < 10_000; guard++) {
+    const j = api(
+      await c.request(
+        `$JS.API.STREAM.INFO.${stream}`,
+        JSON.stringify({ subjects_filter: filter, offset }),
+        10_000,
+      ),
+    );
+    const e = apiError(j);
+    if (e !== null) {
+      // 10059: no such stream; it holds nothing.
+      if (e.code === 404 || e.err === 10059) return out;
+      throw new NatsError(`could not list ${stream}: error ${e.err || e.code}`);
+    }
+    const subjects =
+      (j.state as { subjects?: Record<string, number> } | undefined)
+        ?.subjects ?? {};
+    const page = Object.keys(subjects);
+    out.push(...page);
+    offset += page.length;
+    const total = Number(j.total ?? offset);
+    if (page.length === 0 || offset >= total) return out;
+  }
+  throw new NatsError(`could not list ${stream}: too many pages`);
 }
 
 /** Delete one key: the same delete marker a key-value client leaves, so a watcher sees the key go. */
