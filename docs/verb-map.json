@@ -64,6 +64,24 @@
       "note": "the Changes tab's file view; the screen names the Task with tid and the spacedock with p"
     },
     {
+      "hp": "fs write",
+      "args": "",
+      "hpOutput": "json: { task, branch, path, size }",
+      "fleetctl": "fleetctl fs write --task <id> --path <p> --owner [--repo <path>] --json",
+      "output": "json: the same shape; the new content is read from standard input; refused from an agent's Berth, on main and in a public repository",
+      "status": "implemented",
+      "note": "the file view's Commit button, step one (the owner's edit, D5); the screen names the Task with tid and the spacedock with p"
+    },
+    {
+      "hp": "git commit",
+      "args": "",
+      "hpOutput": "json: { task, branch, sha, files, ledger }",
+      "fleetctl": "fleetctl git commit --task <id> --file <path> [-m <message>] --owner [--repo <path>] --json",
+      "output": "json: the same shape; commits on the Task branch through the Berth's commit hook (no co-author) and records git.owner_commit in the ledger",
+      "status": "implemented",
+      "note": "the file view's Commit button, step two (the owner's edit, D5); refused from an agent's Berth, on main and in a public repository"
+    },
+    {
       "hp": "fs tree",
       "args": "",
       "hpOutput": "json: { task, root, path, entries: [{ path, name, type, size }], truncated }",
