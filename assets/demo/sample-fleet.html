@@ -1,0 +1,51 @@
+<!doctype html>
+<!-- The interactive sample fleet's test page (task P24.SS2.SH1.T8). Hyperreal 3D is the stage; the demo is a
+     Terminal screen standing in a Hyperreal slab (D1). Every file is local: no network call. The data is
+     sample-fleet.json, read through sample-fleet.data.js (bun scripts/sample-fleet.ts writes it). -->
+<html lang="en" data-theme="hybrid">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sample fleet (sample data) · FleetCommand</title>
+<meta name="description" content="Click through a sample FleetCommand fleet: a plan, an agent map of sample machines and agents, and one Task's reports, decision and merge. Sample data.">
+
+<link rel="stylesheet" href="../ds/terminal/tokens.scoped.css">
+<link rel="stylesheet" href="../ds/terminal/bundle.css">
+<link rel="stylesheet" href="../ds/hyperreal/tokens.css">
+<link rel="stylesheet" href="../ds/hyperreal/bundle.css">
+<link rel="stylesheet" href="sample-fleet.css">
+<style>
+  .page { max-width: 1120px; margin: 0 auto; padding: 40px 24px 80px; display: grid; gap: 28px; }
+  .page h1 { margin: 0; }
+  .page .lead { margin: 0; max-width: 62ch; color: var(--text-2); }
+  .slab .hyp-panel-body { padding: 0 max(6px, 2%) max(6px, 2%); }
+  .slab-title { display: flex; align-items: center; gap: 12px; }
+  @media (max-width: 600px) { .page { padding: 20px 12px 48px; gap: 18px; } .page h1 { font: var(--text-hyp-title-1); } }
+</style>
+</head>
+<body class="hyp-env">
+<main class="page">
+  <header>
+    <h1 class="hyp-display">Your machines, your models, your costs</h1>
+  </header>
+  <p class="lead hyp-body-lg">Click through a sample fleet: a plan, the agents working it, and the machines and models they run on. A Mac, a PC and a Linux machine work together, and each can command the others. Some agents use cloud models, some a local model on the machine itself.</p>
+  <section class="hyp-panel hyp-m-panel slab" aria-labelledby="slab-title">
+    <header class="hyp-titlebar hyp-m-titlebar">
+      <h2 id="slab-title" class="hyp-titlebar-title hyp-title-3">A sample fleet</h2>
+      <div class="hyp-titlebar-actions"><span class="hyp-badge hyp-badge--warning hyp-small">Sample data</span></div>
+    </header>
+    <div class="hyp-panel-body">
+      <div data-sample-fleet></div>
+      <noscript>
+        <figure class="sf-static">
+          <img src="sample-fleet.svg" width="880" height="650" alt="Sample data: the sample plan as a terminal list. The epic Sample Shop: launch the new checkout holds two features, Checkout and Operations; each has a sprint, its Tasks and their work items, with each one's status: done, doing or todo.">
+          <figcaption>Sample data. A picture of the sample plan: epic, feature, sprint, Task and work item. Turn on JavaScript to click through the plan, the agent map of sample machines and agents, and a Task's reports, decision and merge.</figcaption>
+        </figure>
+      </noscript>
+    </div>
+  </section>
+</main>
+<script src="sample-fleet.data.js"></script>
+<script src="sample-fleet.js"></script>
+</body>
+</html>
