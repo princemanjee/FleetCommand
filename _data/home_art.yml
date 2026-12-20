@@ -1,0 +1,59 @@
+# Named picture slots on the home page (_includes/home-art.html, task P24.SS2.SH1.T9). The First Mate makes the
+# pictures; to fill a slot, put the file in assets/img/home/ and set its `file` (for example areas-coding-16x9.webp).
+# A slot with no file shows a plain placeholder that names the slot. `alt` is the picture's text for screen readers
+# and is used as it stands once the file is in, so write it for the picture that is made.
+slots:
+  # The five jobs: a wide (16:9) and a square (1:1) picture each; the chosen look uses one of the two.
+  - id: areas-coding-16x9
+    ratio: 16x9
+    alt: An agent at work in its own copy of a repository, separate from the main branch.
+    file:
+  - id: areas-coding-1x1
+    ratio: 1x1
+    alt: An agent at work in its own copy of a repository, separate from the main branch.
+    file:
+  - id: areas-devops-16x9
+    ratio: 16x9
+    alt: A Mac, a Windows PC and a Linux machine linked as one fleet.
+    file:
+  - id: areas-devops-1x1
+    ratio: 1x1
+    alt: A Mac, a Windows PC and a Linux machine linked as one fleet.
+    file:
+  - id: areas-bugs-16x9
+    ratio: 16x9
+    alt: A bug report turning into a fix task on a board.
+    file:
+  - id: areas-bugs-1x1
+    ratio: 1x1
+    alt: A bug report turning into a fix task on a board.
+    file:
+  - id: areas-agents-16x9
+    ratio: 16x9
+    alt: Several different AI agents working side by side, each on its own task.
+    file:
+  - id: areas-agents-1x1
+    ratio: 1x1
+    alt: Several different AI agents working side by side, each on its own task.
+    file:
+  - id: areas-orchestration-16x9
+    ratio: 16x9
+    alt: One supervisor directing a fleet of agents and handing a single decision to a person.
+    file:
+  - id: areas-orchestration-1x1
+    ratio: 1x1
+    alt: One supervisor directing a fleet of agents and handing a single decision to a person.
+    file:
+  # Time back: one square picture per tile.
+  - id: value-family-1x1
+    ratio: 1x1
+    alt: A family at dinner in the evening, a closed laptop on the side table.
+    file:
+  - id: value-travel-1x1
+    ratio: 1x1
+    alt: A traveller looking out over a city from a hillside, phone in pocket.
+    file:
+  - id: value-on-time-1x1
+    ratio: 1x1
+    alt: A delivery handed over on the planned day, a calendar date ticked off.
+    file:

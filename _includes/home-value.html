@@ -1,0 +1,97 @@
+<!-- The value section (task P24.SS2.SH1.T9; owner, 20 Dec 2026: diagrams that show value delivered, time back, real
+     numbers from the last 30 days). Three parts: cost per finished task as a bar chart, how the savings stack as a
+     layer diagram, and a time-back band. Every figure is read from _data/home_value.yml, which keeps who measured it,
+     how it was priced, its date and basis; per-task cost and the drop are computed here from those totals. Each figure
+     carries the label Measured, and anything not measured says so (Not measured yet, Our expectation). The money
+     figures are API list-price equivalents, not the subscription bill, and the page says so beside them. -->
+{%- assign hv = site.data.home_value -%}
+<section id="value" class="hyp-panel hyp-m-panel home-section home-value" aria-labelledby="value-title">
+  <header class="hyp-titlebar hyp-m-titlebar">
+    <h2 id="value-title" class="hyp-titlebar-title hyp-title-3">Less spent per finished task, more time back</h2>
+  </header>
+  <div class="hyp-panel-body">
+    <p class="hyp-body-lg home-intro">Real numbers from one working fleet, from the last 30 days. Measured by {{ hv.measured_by }}, priced at {{ hv.price_basis }}. Every figure shows its date and basis and says whether it was measured.</p>
+
+{%- assign rows = hv.cost_per_task -%}
+{%- if rows and rows.size > 0 %}
+{%- assign max_per = 0 -%}
+{%- for r in rows -%}{%- assign per = r.usd | times: 1.0 | divided_by: r.tasks -%}{%- if per > max_per -%}{%- assign max_per = per -%}{%- endif -%}{%- endfor -%}
+{%- assign first = rows | first -%}{%- assign last = rows | last -%}
+{%- assign first_per = first.usd | times: 1.0 | divided_by: first.tasks -%}
+{%- assign last_per = last.usd | times: 1.0 | divided_by: last.tasks -%}
+{%- assign drop = last_per | divided_by: first_per | times: 100 | minus: 100 | times: -1 | round: 0 -%}
+    <figure class="hyp-card hyp-m-card home-chart" aria-labelledby="value-chart-title">
+      <figcaption class="home-chart-head">
+        <h3 id="value-chart-title" class="hyp-label home-chart-title">Cost per finished task</h3>
+        <p class="home-chart-headline"><span class="hyp-display home-chart-big">{{ drop }}% lower</span> <span class="hyp-body home-chart-span">from {{ first.short }} to {{ last.short }}</span> <span class="hyp-badge hyp-badge--success hyp-small">Measured</span></p>
+        <p class="hyp-small home-basis">Computed from the totals below: ${{ first_per | round: 2 }} a task ({{ first.period }}) against ${{ last_per | round: 2 }} a task ({{ last.period }}).</p>
+      </figcaption>
+      <table class="home-bars">
+        <caption class="hyp-sr">Merged tasks, what they cost and the cost per task, by period</caption>
+        <thead class="hyp-sr"><tr><th scope="col">Period</th><th scope="col">Cost per task</th><th scope="col">Basis</th></tr></thead>
+        <tbody>
+{%- for r in rows %}
+{%- assign per = r.usd | times: 1.0 | divided_by: r.tasks -%}
+{%- assign w = per | divided_by: max_per | times: 100 | round: 1 -%}{%- if w < 3 -%}{%- assign w = 3 -%}{%- endif %}
+          <tr class="home-bar-row">
+            <th scope="row" class="hyp-label home-bar-period">{{ r.short }}</th>
+            <td class="home-bar-cell"><span class="home-bar" style="--w: {{ w }}%" aria-hidden="true"></span><span class="hyp-title-3 home-bar-value">${{ per | round: 2 }}</span></td>
+            <td class="hyp-small home-bar-basis">{{ r.tasks }} merged tasks for ${{ r.usd }}, {{ r.period }}</td>
+          </tr>
+{%- endfor %}
+        </tbody>
+      </table>
+      <p class="hyp-small home-basis">Basis: {{ hv.measured_by }}; {{ hv.price_basis }}. Tasks differ in size from day to day, so this is what the fleet spent, not a controlled test.</p>
+    </figure>
+{%- endif %}
+
+    <section class="home-stackup" aria-labelledby="stack-title">
+      <h3 id="stack-title" class="hyp-title-2 home-sub">How the savings stack</h3>
+      <p class="hyp-body home-view-line">A task meets five layers on its way to done, and each one takes something off what it would cost at full list price. The diagram is illustrative: the layers are not drawn to scale. A figure shows only where one was measured.</p>
+      <div class="home-stack-flow">
+        <p class="hyp-label home-stack-end home-stack-end--top">A task at full list price</p>
+        <ol class="home-layers">
+{%- for l in hv.layers %}
+          <li class="hyp-card hyp-m-card home-layer home-layer--{{ l.id }}{% if l.figure %} is-measured{% endif %}">
+            <span class="home-layer-icon">{% include home-icon.html name=l.icon %}</span>
+            <div class="home-layer-text">
+              <p class="hyp-title-3 home-layer-title">{{ l.title }}</p>
+              <p class="hyp-body home-layer-does">{{ l.does }}</p>
+            </div>
+            <div class="home-layer-figure">
+{%- if l.figure %}
+              <p class="hyp-title-3 home-layer-value">{{ l.figure }}</p>
+              <p class="hyp-small home-layer-says">{{ l.figure_says }}</p>
+              <span class="hyp-badge hyp-badge--success hyp-small">{{ l.label }}</span>
+{%- else %}
+              <span class="hyp-badge hyp-badge--neutral hyp-small">{{ l.label }}</span>
+{%- endif %}
+              <p class="hyp-small home-basis">{{ l.basis }}</p>
+            </div>
+          </li>
+{%- endfor %}
+        </ol>
+        <p class="hyp-label home-stack-end home-stack-end--bottom">What the finished task costs you</p>
+      </div>
+    </section>
+
+    <section class="home-timeback" aria-labelledby="time-title">
+      <h3 id="time-title" class="hyp-title-2 home-sub">Time back for what matters</h3>
+      <p class="hyp-body home-view-line"><span class="hyp-badge hyp-badge--warning hyp-small">Our expectation</span> What we expect these functions to give you, from how the software works. Not a measurement.</p>
+      <ul class="home-time">
+{%- for t in hv.time_back %}
+        {%- capture time_art %}value-{{ t.id }}-1x1{% endcapture -%}{%- assign time_icon = t.icon %}
+        <li class="hyp-card hyp-m-card home-time-card">
+          {% include home-art.html slot=time_art icon=time_icon %}
+          <p class="hyp-title-3 home-time-title"><span class="home-area-icon">{% include home-icon.html name=time_icon %}</span>{{ t.title }}</p>
+          <p class="hyp-body home-time-line">{{ t.line }}</p>
+        </li>
+{%- endfor %}
+      </ul>
+    </section>
+
+    <ul class="home-more hyp-small" aria-label="Read more about the value figures">
+      <li><a href="{% include home-doc.html to="/docs/manuals/user/#21-spend" %}">Read more: Spend</a></li>
+    </ul>
+  </div>
+</section>

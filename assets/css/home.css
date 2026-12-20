@@ -426,34 +426,420 @@ body.hyp-env.home {
   font-weight: 700;
 }
 
-/* Story two: the five area cards, each with a few lines of the real run. */
+/* Story two: the five area cards (redesigned in P24.SS2.SH1.T9). Each card: a picture slot, an icon, a benefit
+   line, the opening, a line of the real run kept small, and its manual link. Three looks on #areas[data-look]:
+   a, art cards (wide pictures, two over three); b, bento (one feature tile, four small ones with square pictures);
+   c, rows (square picture beside the words, alternating sides). */
 .home-area {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
 }
-.home-area .hyp-card-body p {
+.home-area-art {
+  min-width: 0;
+}
+.home-area-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-5) var(--space-5);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.home-area-text p {
   margin: 0;
 }
+.home-area-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--text-2);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.home-area-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-control);
+  background: var(--primary-soft);
+  color: var(--on-primary-soft);
+}
+.home-area-icon .home-icon {
+  width: 18px;
+  height: 18px;
+}
+.home-area-benefit {
+  color: var(--text);
+  text-wrap: balance;
+}
+.home-area-opening {
+  color: var(--text-2);
+}
 .ds-terminal.home-snip {
-  margin-top: var(--space-3);
+  margin-top: var(--space-2);
   padding: var(--space-2) var(--space-3);
   background: var(--background);
   color: var(--text);
   font-family: var(--font-mono);
+  border-radius: 6px;
   min-width: 0;
+  opacity: 0.92;
 }
 .home-demo-snip {
   margin: 0;
   font: inherit;
-  font-size: 12px;
-  line-height: 1.4;
+  font-size: 11px;
+  line-height: 1.45;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .home-area .home-card-more {
   margin-top: auto;
-  padding-top: var(--space-3);
+  padding-top: var(--space-2);
+}
+
+/* A picture slot: the picture when its file is in, otherwise a plain placeholder with the slot's icon and name. */
+.home-art {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  position: relative;
+  background: var(--surface-2);
+}
+.home-art--16x9 {
+  aspect-ratio: 16 / 9;
+}
+.home-art--1x1 {
+  aspect-ratio: 1 / 1;
+}
+.home-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.home-art-ph {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--primary-strong);
+  background:
+    radial-gradient(circle at 30% 20%, color-mix(in oklab, var(--primary) 28%, transparent), transparent 60%),
+    radial-gradient(circle at 80% 90%, color-mix(in oklab, var(--accent) 22%, transparent), transparent 55%),
+    linear-gradient(160deg, var(--surface-2), var(--surface-3));
+}
+.home-art-ph .home-icon {
+  width: 34%;
+  max-width: 120px;
+  height: auto;
+  opacity: 0.45;
+  stroke-width: 1.1;
+}
+.home-art-name {
+  position: absolute;
+  left: var(--space-2);
+  bottom: var(--space-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* Look a: art cards, the wide picture on top, two cards over three. */
+.home-areas-section[data-look="a"] .home-areas {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-5);
+}
+.home-areas-section[data-look="a"] .home-area {
+  grid-column: span 2;
+}
+.home-areas-section[data-look="a"] .home-area:nth-child(-n + 2) {
+  grid-column: span 3;
+}
+.home-areas-section[data-look="a"] .home-art--1x1,
+.home-areas-section[data-look="b"] .home-area:not(:first-child) .home-art--16x9,
+.home-areas-section[data-look="b"] .home-area:first-child .home-art--1x1,
+.home-areas-section[data-look="c"] .home-art--16x9 {
+  display: none;
+}
+
+/* Look b: bento, the first job as a large feature tile and four small tiles beside it. */
+.home-areas-section[data-look="b"] .home-areas {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+.home-areas-section[data-look="b"] .home-area:first-child {
+  grid-column: span 2;
+  grid-row: span 2;
+}
+.home-areas-section[data-look="b"] .home-area:first-child .home-area-benefit {
+  font-size: calc(var(--text-hyp-title-3, 20px) * 1.35);
+  line-height: 1.2;
+}
+.home-areas-section[data-look="b"] .home-area:not(:first-child) {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  column-gap: var(--space-3);
+  padding: var(--space-4);
+}
+.home-areas-section[data-look="b"] .home-area:not(:first-child) .home-area-art {
+  grid-row: 1;
+  align-self: start;
+}
+.home-areas-section[data-look="b"] .home-area:not(:first-child) .home-art {
+  border-radius: var(--radius-control);
+}
+.home-areas-section[data-look="b"] .home-area:not(:first-child) .home-area-text {
+  display: contents;
+}
+.home-areas-section[data-look="b"] .home-area:not(:first-child) .home-area-text > * {
+  grid-column: 1 / -1;
+}
+.home-areas-section[data-look="b"] .home-area:not(:first-child) .home-area-title {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.home-areas-section[data-look="b"] .home-area:not(:first-child) .home-area-benefit {
+  margin-top: var(--space-3);
+}
+.home-areas-section[data-look="b"] .home-area:not(:first-child) .home-area-opening {
+  font-size: 15px;
+}
+
+/* Look c: rows, the square picture beside the words, sides alternating. */
+.home-areas-section[data-look="c"] .home-areas {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+}
+.home-areas-section[data-look="c"] .home-area {
+  display: grid;
+  grid-template-columns: minmax(0, 260px) minmax(0, 1fr);
+  align-items: stretch;
+}
+.home-areas-section[data-look="c"] .home-area:nth-child(even) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 260px);
+}
+.home-areas-section[data-look="c"] .home-area:nth-child(even) .home-area-art {
+  order: 2;
+}
+.home-areas-section[data-look="c"] .home-area-text {
+  padding: var(--space-5) var(--space-6);
+  justify-content: center;
+}
+.home-areas-section[data-look="c"] .home-area-benefit {
+  font-size: calc(var(--text-hyp-title-3, 20px) * 1.3);
+  line-height: 1.2;
+}
+.home-areas-section[data-look="c"] .home-area-opening {
+  max-width: 62ch;
+}
+.home-areas-section[data-look="c"] .ds-terminal.home-snip {
+  max-width: 62ch;
+}
+
+/* The value section: cost per finished task, how the savings stack, time back. */
+.home-chart {
+  margin: 0;
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.home-chart-head {
+  display: grid;
+  gap: var(--space-2);
+}
+.home-chart-head p,
+.home-chart > p {
+  margin: 0;
+}
+.home-chart-title {
+  margin: 0;
+  color: var(--text-2);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.home-chart-headline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-3);
+}
+.home-chart-big {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.home-chart-span {
+  color: var(--text-2);
+}
+.home-bars {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0 var(--space-2);
+}
+.home-bars th,
+.home-bars td {
+  padding: 0;
+  vertical-align: middle;
+  text-align: left;
+}
+.home-bar-period {
+  width: 9.5rem;
+  padding-right: var(--space-3) !important;
+  color: var(--text);
+  white-space: nowrap;
+}
+.home-bar-cell {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.home-bar {
+  display: block;
+  flex: 0 0 auto;
+  width: calc(var(--w) * 0.78);
+  height: 28px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--primary), var(--primary-strong));
+  box-shadow: inset 0 1px 0 color-mix(in oklab, white 25%, transparent);
+}
+.home-bar-row:not(:first-child) .home-bar {
+  background: linear-gradient(90deg, var(--success), color-mix(in oklab, var(--success) 70%, white));
+}
+.home-bar-value {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.home-bar-basis {
+  width: 17rem;
+  padding-left: var(--space-3) !important;
+  color: var(--text-2);
+}
+.home-stackup,
+.home-timeback {
+  margin-top: var(--space-6);
+}
+.home-stack-flow {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+}
+.home-stack-end {
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  background: var(--surface-1);
+}
+.home-stack-end--bottom {
+  background: var(--success-soft);
+  color: var(--success-ink);
+  border-color: transparent;
+}
+.home-layers {
+  list-style: none;
+  display: grid;
+  gap: var(--space-4);
+  width: 100%;
+  justify-items: center;
+}
+.home-layer {
+  position: relative;
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) minmax(0, 17rem);
+  gap: var(--space-4);
+  align-items: center;
+  width: 100%;
+  padding: var(--space-4) var(--space-5);
+}
+/* Illustrative taper: each layer a little narrower than the one above. Not to scale; the page says so. */
+.home-layer:nth-child(2) {
+  width: 96%;
+}
+.home-layer:nth-child(3) {
+  width: 92%;
+}
+.home-layer:nth-child(4) {
+  width: 88%;
+}
+.home-layer:nth-child(5) {
+  width: 84%;
+}
+.home-layer-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-control);
+  background: var(--primary-soft);
+  color: var(--on-primary-soft);
+}
+.home-layer.is-measured .home-layer-icon {
+  background: var(--success-soft);
+  color: var(--success-ink);
+}
+.home-layer-text,
+.home-layer-figure {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.home-layer-figure {
+  justify-items: start;
+  border-left: 1px solid var(--border);
+  padding-left: var(--space-4);
+}
+.home-layer p {
+  margin: 0;
+}
+.home-layer-title,
+.home-layer-value {
+  color: var(--text);
+}
+.home-layer-does,
+.home-layer-says {
+  color: var(--text-2);
+}
+.home-time {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-5);
+}
+.home-time-card {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  min-width: 0;
+}
+.home-time-card p {
+  margin: 0;
+  padding: 0 var(--space-5);
+}
+.home-time-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-top: var(--space-4) !important;
+  color: var(--text);
+}
+.home-time-line {
+  padding-top: var(--space-2) !important;
+  padding-bottom: var(--space-5) !important;
+  color: var(--text-2);
 }
 
 /* Features: three views as tabs (with script) or one after another (without). */
@@ -697,6 +1083,85 @@ body.hyp-env.home {
 @media (max-width: 1100px) {
   .home-areas {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .home-areas-section[data-look="a"] .home-areas,
+  .home-areas-section[data-look="b"] .home-areas {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .home-areas-section[data-look="a"] .home-area,
+  .home-areas-section[data-look="a"] .home-area:nth-child(-n + 2) {
+    grid-column: auto;
+  }
+  .home-areas-section[data-look="a"] .home-area:first-child,
+  .home-areas-section[data-look="b"] .home-area:first-child {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+  .home-bar-basis {
+    width: 12rem;
+  }
+}
+@media (max-width: 900px) {
+  .home-layer {
+    grid-template-columns: 40px minmax(0, 1fr);
+  }
+  .home-layer-figure {
+    grid-column: 1 / -1;
+    border-left: 0;
+    border-top: 1px solid var(--border);
+    padding: var(--space-3) 0 0;
+  }
+  .home-layer:nth-child(n) {
+    width: 100%;
+  }
+  .home-time {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .home-time-card {
+    display: grid;
+    grid-template-columns: minmax(0, 160px) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+  .home-time-card .home-art {
+    grid-row: 1 / 3;
+  }
+  .home-time-title {
+    align-self: end;
+  }
+}
+@media (max-width: 640px) {
+  .home-areas-section[data-look] .home-areas {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .home-areas-section[data-look="c"] .home-area,
+  .home-areas-section[data-look="c"] .home-area:nth-child(even) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .home-areas-section[data-look="c"] .home-area:nth-child(even) .home-area-art {
+    order: 0;
+  }
+  .home-areas-section[data-look="c"] .home-art--1x1 {
+    aspect-ratio: 16 / 9;
+  }
+  .home-areas-section[data-look="c"] .home-area-text {
+    padding: var(--space-4);
+  }
+  .home-bars,
+  .home-bars tbody,
+  .home-bar-row,
+  .home-bars th,
+  .home-bars td {
+    display: block;
+    width: auto !important;
+  }
+  .home-bar-row {
+    margin-bottom: var(--space-3);
+  }
+  .home-bar-basis {
+    padding: var(--space-1) 0 0 !important;
+  }
+  .home-time-card {
+    grid-template-columns: minmax(0, 110px) minmax(0, 1fr);
   }
 }
 @media (max-width: 900px) {

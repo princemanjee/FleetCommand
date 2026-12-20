@@ -268,7 +268,17 @@
     button.hidden = false;
   }
 
+  /* ---- the five jobs' look, for the design preview (P24.SS2.SH1.T9) ----
+   * The page is built in the chosen look (data-look on #areas); ?areas=a, b or c shows another of the three looks
+   * put to the owner, so each can be seen on the same build. Anything else leaves the built look. */
+  function previewLook() {
+    const look = new URLSearchParams(location.search).get("areas");
+    const areas = document.getElementById("areas");
+    if (areas && look && /^[abc]$/.test(look)) areas.dataset.look = look;
+  }
+
   const start = () => {
+    previewLook();
     for (const el of document.querySelectorAll("[data-tabs]")) mountTabs(el);
     for (const el of document.querySelectorAll("[data-calc]")) mountCalculator(el);
     for (const el of document.querySelectorAll("[data-copy]")) mountCopy(el);

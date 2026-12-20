@@ -1,0 +1,19 @@
+{%- comment -%}
+  One named picture slot (task P24.SS2.SH1.T9): {% include home-art.html slot="areas-coding-16x9" icon="coding" %}.
+  The slot is listed in _data/home_art.yml with its ratio and alt text. With a file set the picture shows, lazy loaded;
+  without one a plain placeholder shows the slot's icon and name, hidden from screen readers (the words beside it carry
+  the meaning until the picture is in).
+{%- endcomment -%}
+{%- assign art = site.data.home_art.slots | where: "id", include.slot | first -%}
+{%- if art -%}
+<figure class="home-art home-art--{{ art.ratio }}" data-art-slot="{{ art.id }}">
+{%- if art.file and art.file != "" %}
+  <img src="{{ home_root }}assets/img/home/{{ art.file }}" alt="{{ art.alt }}" loading="lazy" decoding="async">
+{%- else %}
+  <div class="home-art-ph" aria-hidden="true" title="{{ art.alt }}">
+    {%- if include.icon %}{% include home-icon.html name=include.icon %}{% endif -%}
+    <span class="home-art-name">{{ art.id }}</span>
+  </div>
+{%- endif %}
+</figure>
+{%- endif -%}
