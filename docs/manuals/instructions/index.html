@@ -387,6 +387,14 @@
     Cmd --&gt; Fgt["Fighter / Lieutenant (1 per Target, on request)"]
 </code></pre>
 
+<p>The diagram below sets each rank beside its plan level (Epic &gt; Feature &gt; Sprint &gt; Task &gt; Work item) and the machines (Sectors) that give the agents compute, memory and models. It also shows what each rank gets (context, skills and tools) and what it hands down. <code class="language-plaintext highlighter-rouge">bun scripts/ranks-diagram.ts</code> draws it from <code class="language-plaintext highlighter-rouge">src/chain.ts</code>, so it follows the code. Run it again after a rank changes.</p>
+
+<p><img src="img/chain-of-command.svg" alt="The chain of command: each rank from the Fleet Admiral down to a Fighter, beside its plan level and the Sectors, with what it gets and what it hands down" /></p>
+
+<p>The ranks infographic tells the same story as a picture.</p>
+
+<p><img src="img/ranks-chain-of-command.webp" alt="The FleetCommand chain of command. Plan level beside each rank, and what each layer gets: skills, tools, context. Epic: Fleet Admiral (you): goals, specs, decisions. Feature: First Mate and Director: plan, dispatch, answer. Sprint: Captain: commands a big Ship (Sprint). Task: Commander: one Task, in its own copy. Work item: Lieutenant in a Fighter: one work item. Your machines, Mac, Windows and Linux: compute, memory and models. Each layer gets exactly what it needs. I don't know beats a guess." /></p>
+
 <h3 id="ranks-and-scoped-context">Ranks and Scoped Context</h3>
 
 <p>Run <code class="language-plaintext highlighter-rouge">fleetctl chain</code> to print the full rank table, or <code class="language-plaintext highlighter-rouge">fleetctl chain &lt;item-id&gt;</code> to see the chain above a specific item and the exact context its holder receives.</p>

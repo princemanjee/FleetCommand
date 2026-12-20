@@ -1178,7 +1178,7 @@ answered P1.SS1.SH1.T1.D1: Count as 1 (price once)</pre>
       </li>
       <li class="hyp-card hyp-m-card home-figure-card">
         <p class="hyp-label home-figure-title">Tokens the fleet's agents used</p>
-        <p class="hyp-title-1 home-figure-value">13.2 billion tokens <span class="hyp-badge hyp-badge--warning hyp-small">Estimate</span></p>
+        <p class="hyp-title-1 home-figure-value">13.3 billion tokens <span class="hyp-badge hyp-badge--warning hyp-small">Estimate</span></p>
         <p class="hyp-body home-figure-says">All the work above, counted in tokens.</p>
         <p class="hyp-small home-basis">Estimate. Basis: the sum of every token the logs record. Source: fleetctl usage (the agents' session logs); 2026-10-11 to 2026-12-20; 42 days with usage.</p>
       </li>
@@ -1289,6 +1289,20 @@ answered P1.SS1.SH1.T1.D1: Count as 1 (price once)</pre>
     </ol>
     <p class="hyp-body home-note"><strong>The watcher</strong> keeps it all moving: it pushes work that has not been pushed, tells an agent to commit, and wakes the supervisor when something needs it.</p>
 
+    <!-- The ranks diagram and infographic (task P10.SS1.SH1.T215). The diagram is drawn from src/chain.ts by
+         scripts/ranks-diagram.ts into the Chain of Command docs; the infographic is a named art slot. -->
+    <h3 class="hyp-title-2 home-sub">The whole chain on one page</h3>
+    <figure class="home-ranks-figure">
+      <div class="home-ranks-scroll hyp-m-card" tabindex="0" role="region" aria-label="The chain of command diagram (scrolls sideways on a small screen)">
+        <a class="home-art-open" href="docs/manuals/instructions/img/chain-of-command.svg"><img src="docs/manuals/instructions/img/chain-of-command.svg" alt="The chain of command. Each rank from you, the Fleet Admiral, through the Orchestrator, the First Mate, the Admiral, the Captain and the Commander down to a Fighter, beside its plan level (Epic, Feature, Sprint, Task, Work item), with what it gets, what it hands down, and the machines (Sectors) that give compute, memory and AI models." width="1200" height="1226" loading="lazy" decoding="async"><span class="home-sr">Opens the full-size diagram.</span></a>
+      </div>
+      <figcaption class="hyp-small home-ranks-caption">Each rank gets only the context, skills and tools its job needs, and hands the rank below it what that rank needs to succeed.</figcaption>
+    </figure>
+    <div class="home-ranks-art">
+<figure class="home-art home-art--4x5" data-art-slot="ranks-infographic-4x5">
+  <a class="home-art-open" href="assets/img/home/ranks-chain-of-command.webp"><img src="assets/img/home/ranks-chain-of-command.webp" alt="The FleetCommand chain of command. Plan level beside each rank, and what each layer gets: skills, tools, context. Epic: Fleet Admiral (you): goals, specs, decisions. Feature: First Mate and Director: plan, dispatch, answer. Sprint: Captain: commands a big Ship (Sprint). Task: Commander: one Task, in its own copy. Work item: Lieutenant in a Fighter: one work item. Your machines, Mac, Windows and Linux: compute, memory and models. Each layer gets exactly what it needs. I don't know beats a guess." loading="lazy" decoding="async"><span class="home-sr">Opens the full-size picture.</span></a>
+</figure></div>
+
     <h3 class="hyp-title-2 home-sub">What used to need a person, and who handles it now</h3>
     <div class="hyp-table-wrap hyp-m-card home-table">
       <div class="hyp-table-scroll" tabindex="0" role="region" aria-label="What used to need a person, and who handles it now">
@@ -1335,7 +1349,7 @@ answered P1.SS1.SH1.T1.D1: Count as 1 (price once)</pre>
   </header>
   <div class="hyp-panel-body">
     <p class="hyp-body home-intro">Counted at the last publish. Counts only.</p>
-    <ul class="home-numbers"><li class="hyp-card hyp-m-card"><span class="hyp-display home-count">1187</span> <span class="hyp-label">tasks done</span></li><li class="hyp-card hyp-m-card"><span class="hyp-display home-count">12</span> <span class="hyp-label">merges</span></li><li class="hyp-card hyp-m-card"><span class="hyp-display home-count">275</span> <span class="hyp-label">agents run</span></li><li class="hyp-card hyp-m-card"><span class="hyp-display home-count">3</span> <span class="hyp-label">machines</span></li>
+    <ul class="home-numbers"><li class="hyp-card hyp-m-card"><span class="hyp-display home-count">1195</span> <span class="hyp-label">tasks done</span></li><li class="hyp-card hyp-m-card"><span class="hyp-display home-count">12</span> <span class="hyp-label">merges</span></li><li class="hyp-card hyp-m-card"><span class="hyp-display home-count">278</span> <span class="hyp-label">agents run</span></li><li class="hyp-card hyp-m-card"><span class="hyp-display home-count">3</span> <span class="hyp-label">machines</span></li>
     </ul>
     <ul class="home-more hyp-small" aria-label="Read more about the numbers">
       <li><a href="docs/manuals/user/index.html#20-ships-log">Read more: Ship's Log</a></li>
