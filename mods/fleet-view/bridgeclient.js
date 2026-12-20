@@ -101,7 +101,7 @@ export function typedRows(lines, draft, cursor = true) {
   if (tail === "") return rows;
   if (rows.length === 0) rows.push("");
   const last = rows[rows.length - 1];
-  // A prompt with a right-aligned part (the PC's PowerShell prompt ends its row with the battery and the time, 200
+  // A prompt with a right-aligned part (the PC's shell prompt ends its row with the battery and the time, 200
   // columns over): the typed line goes after the prompt, before that gap, not off the right edge. The core's text
   // has no cursor position, so the gap (three spaces or more, then text to the end) stands for it.
   const right = /^(.*?\S)( {3,}\S.*)$/.exec(last);
