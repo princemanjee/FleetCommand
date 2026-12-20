@@ -4,7 +4,7 @@
 # and basis, and the page shows the label beside it. A figure nobody measured is never added: a layer without one
 # says "Not measured yet". The page computes cost per task and the drop from these totals; nothing is typed twice.
 
-measured_by: The First Mate, with fleetctl usage on the PC, the Mac and the ROG
+measured_by: the First Mate, with fleetctl usage on the PC, the Mac and the ROG
 price_basis: API list-price equivalents, not the subscription bill
 
 # Merged tasks and what they cost, per period. Per-task cost = usd / tasks, computed on the page.
