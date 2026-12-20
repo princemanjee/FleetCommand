@@ -8,6 +8,7 @@ import { exec, home, appHome, readTextFile, writeTextFile, shared, setShared, ag
 import * as herdrApp from "herdr"; // `window` is read from the namespace: a stand-in app without it means "never hidden"
 import * as fs from "./safefs.js";
 import { rollUpStatuses } from "./planmodel.js";
+import { LiveValues } from "./livestore.js";
 import { isWatcher } from "./counts.js";
 import { DEMO_MACHINES, DEMO_STATS, DEMO_PROJECT, DEMO_EVENTS, DEMO_LIVE, DEMO_SECRETS, DEMO_USES, DEMO_LOOSE, DEMO_LOOSE_EVENTS, DEMO_LOCKS, demoBigProject, demoMachines, demoStats, DEMO_MANY_LOCKS } from "./demo.js";
 
@@ -1108,6 +1109,17 @@ async function fetchFleet(snapshots) {
 function noteOldFleetctl(r) {
   if (/not a fleetctl command|Usage: fleetctl screen/i.test(String(r?.err ?? ""))) noteFleetctl(new Error("this fleetctl is older than FleetView (it has no `screen fleet`); run `fleetctl upgrade`"));
 }
+// Task P26.SS3.SH1.T1: the live store's values, beside the fleet-wide refresh in this one source of fleet data. The
+// live connection (livestart.js, started by the status role where `fleetctl livestore join` has run) fills them and
+// follows each change; every change redraws the window (shared "mp.live", at most every 250 ms). Pages move over to
+// reading them one by one (P26.SS4 onward); until then they are held and saved to <fleet home>/live/last.json.
+// Kept on globalThis so a hot reload keeps what was read.
+const LIVE = (globalThis.__fvLive ??= { values: new LiveValues(), state: { phase: null, error: null } });
+/** Every live value, by bucket and key (LiveValues in livestore.js). */
+export const liveValues = () => LIVE.values;
+/** The live connection: { phase: null (not started) | "off" (no store joined) | "connecting" | "loading" | "live" | "down", error }. */
+export const liveState = () => LIVE.state;
+export function setLiveState(s) { LIVE.state = { ...s }; }
 // Everything fleet-wide (the last answer of `screen fleet`), or null when fleetctl has never answered.
 // `fresh`: the person just changed something from here and waits to see it.
 export async function fleetData({ fresh = false } = {}) {
