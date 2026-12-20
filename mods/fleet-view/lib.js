@@ -244,10 +244,12 @@ export const readHere = (path) => (keptFolder(path) ? readKept(path) : readTextF
 // The fleet home (settings, secrets, the screens' own files): `fleetctl fleet home` says where it is, so a
 // FLEET_HOME override is honoured. Until that answer is in (primeFleetHome), the platform default is used.
 const FH = (globalThis.__fvFleetHome ??= { dir: null, p: null });
-export function defaultFleetHome(platform = (typeof process !== "undefined" ? process.platform : "")) {
+export function defaultFleetHome(platform) {
   const h = slash(home());
-  // The Herdr mod runtime has no `process` global, so derive the OS from the home folder when platform is empty.
-  const p = platform || ({ windows: "win32", macos: "darwin" })[hostOs(h)] || "";
+  // The OS comes from the home folder's form first: the Herdr window's runtime gives a `process` whose platform is not
+  // the machine's (the real window on the Mac, 20 Dec, task P10.SS1.SH1.T183: it read ~/.local/share/fleetcommand and
+  // found no settings and no spacedocks). `process.platform` only when the home folder says nothing (Linux).
+  const p = platform || ({ windows: "win32", macos: "darwin" })[hostOs(h)] || (typeof process !== "undefined" ? process.platform : "") || "";
   if (p === "win32") return `${h}/AppData/Local/FleetCommand`;
   if (p === "darwin") return `${h}/Library/Application Support/FleetCommand`;
   return `${h}/.local/share/fleetcommand`;
@@ -812,6 +814,89 @@ export function fleetctlFor(fleet, positional, options = {}, timeout = 60000, in
   const prefix = isLocalFleet(fleet) ? [] : ["--fleet", String(fleet)];
   return fleetctl([...prefix, ...(positional ?? [])], options, timeout, input);
 }
+// Task P10.SS1.SH1.T183: one read the owner is looking at, started at once and never queued behind the screens' long
+// reads (`screen fleet --snapshots` held both slots for 20 s and more, and the Projects page's cards waited behind it).
+// Nothing is changed, so no kept answer is dropped.
+export function fleetctlNow(fleet, positional, options = {}, timeout = 20000) {
+  const prefix = isLocalFleet(fleet) ? [] : ["--fleet", String(fleet)];
+  return runFleetctlNow([...prefix, ...(positional ?? []).map(String)], options, timeout, undefined, true);
+}
+/**
+ * A text file on this machine (`machine` null) or on another one herdr-core reaches (`hc file read --on`), with no
+ * size cap (the app's own read stops at 1 MiB, and a plan file is several). { ok, text } or { ok: false, offline, err }:
+ * `offline` when herdr-core cannot reach that machine, which it says at once.
+ */
+export async function readFileOn(machine, path) {
+  let r;
+  try {
+    r = await hc(["file", "read", ...(machine ? ["--on", String(machine)] : []), String(path)]);
+  } catch (e) {
+    return { ok: false, offline: false, err: String(e?.message ?? e).split(/\r?\n/)[0] };
+  }
+  if (r?.code === 0) return { ok: true, text: r.stdout ?? "" };
+  const e = coreError(r);
+  return { ok: false, offline: e?.kind === "unavailable", missing: e?.kind === "not_found", err: String(e?.message || r?.stderr || `exit code ${r?.code}`).split(/\r?\n/)[0] };
+}
+/** `hc machine ls --json`: the machines herdr-core knows and whether each is reached, or null. */
+export async function hcMachineList() {
+  try {
+    const r = await hc(["machine", "ls", "--json"]);
+    return r?.code === 0 ? JSON.parse(r.stdout || "null") : null;
+  } catch {
+    return null;
+  }
+}
+// A file on this machine, read with no fleetctl call: the window's own read, else herdr-core's (the window's own read
+// found nothing in `~/Library/Application Support/FleetCommand` on the Mac, 20 Dec, as in `~/Documents`, P1.SS2.SH1.T10).
+async function readLocalText(path) {
+  const here = await readHere(path).catch(() => null);
+  if (typeof here === "string") return here;
+  const r = await readFileOn(null, path);
+  return r.ok ? r.text : null;
+}
+/**
+ * The fleet home found with no fleetctl call, as fleetctl finds it (src/fleet-home.ts getFleetHome; task
+ * P10.SS1.SH1.T183): the fleet home in the FleetCommand repository, `<projects root>/FleetCommand/.fleet/home`, when it
+ * holds the settings, the projects root being the PC's W:\Code\Github, ~/Documents/GitHub or the old fleet home's
+ * `projects_root`; else the old fleet home (defaultFleetHome). The PC's fleet home is in the repository, so the window
+ * read the old one (no plan home set, 4 projects of 27) until fleetctl's answer came. A FLEET_HOME override is only
+ * known from that answer (primeFleetHome).
+ */
+export async function findFleetHome() {
+  if (FH.dir) return FH.dir;
+  FH.early ??= (async () => {
+    const legacy = defaultFleetHome();
+    const roots = [];
+    if (hostOs() === "windows") roots.push("W:/Code/Github");
+    roots.push(`${slash(home())}/Documents/GitHub`);
+    const s = parse(await readLocalText(`${legacy}/settings.json`), null);
+    if (typeof s?.projects_root === "string" && s.projects_root.trim()) roots.push(slash(s.projects_root));
+    for (const root of [...new Set(roots)]) {
+      const inRepo = `${root}/FleetCommand/.fleet/home`;
+      if ((await readLocalText(`${inRepo}/settings.json`)) != null) return inRepo;
+    }
+    return legacy;
+  })();
+  return FH.dir ?? (await FH.early);
+}
+async function readFleetHomeFile(name) {
+  return readLocalText(`${await findFleetHome()}/${name}`);
+}
+/** This machine's spacedock registry (`spacedocks.json` in the fleet home), read with no fleetctl call: [{ name, path }]. */
+export async function localRegistry() {
+  const list = parse(await readFleetHomeFile("spacedocks.json"), []);
+  return arr(list).filter((e) => e && typeof e.name === "string" && typeof e.path === "string");
+}
+/** This machine's fleet settings (`settings.json` in the fleet home), read with no fleetctl call, or null. */
+export async function localFleetSettings() {
+  const s = parse(await readFleetHomeFile("settings.json"), null);
+  return s && typeof s === "object" ? s : null;
+}
+/** Whether the fleet listing calls a fleet unreachable (from the last `screen fleet` answer). */
+export function fleetUnreachable(fleet, f = ST.fleet?.val) {
+  if (isLocalFleet(fleet)) return false;
+  return arr(f?.fleets?.unreachable).some((x) => x?.name === String(fleet) && !x.degraded);
+}
 
 // ------------------------------------------------------------ the screens' one source of fleet data (plan task 157)
 // Every screen reads fleet data from here, never from its own fleetctl calls. Three refreshes exist, each
@@ -885,7 +970,7 @@ export function hostedFleet(fleet, f = ST.fleet?.val) {
 /** The one order of fleets on every machine: real machines by name, then hosted containers by name. */
 export const fleetOrder = (a, b, f = ST.fleet?.val) =>
   Number(hostedFleet(a, f)) - Number(hostedFleet(b, f)) || fleetLabel(a, f).localeCompare(fleetLabel(b, f));
-export function resetStore() { ST.fleet = entry(); ST.snaps = entry(); ST.sd = new Map(); ST.wantSnaps = 0; ST.built = new WeakMap(); HERE.m = null; FH.p = null; FH.dir = null; }
+export function resetStore() { ST.fleet = entry(); ST.snaps = entry(); ST.sd = new Map(); ST.wantSnaps = 0; ST.built = new WeakMap(); HERE.m = null; FH.p = null; FH.dir = null; FH.early = null; }
 globalThis.__fvStoreReset = resetStore; // tests: a new fake fleetctl starts from nothing
 // The layout shown is not one of FleetView's (shared("layout") names it; unknown = ours).
 export function otherLayout() { try { const n = shared("layout"); return typeof n === "string" && n !== "" && !n.startsWith("fleet-view"); } catch { return false; } }
