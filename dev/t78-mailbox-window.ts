@@ -5,7 +5,7 @@
 // frames are saved in <out>. With --before, the Mailbox and palette files of <ref> (default main) replace this
 // checkout's after the install, so the same scene shows the old drawing.
 //   bun dev/t78-mailbox-window.ts <out folder> [--before [<ref>]]
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -16,6 +16,11 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import {
+  openProofWindow,
+  type ProofWindow,
+  showWindowFlag,
+} from "./proof-window.ts";
 
 const args = process.argv.slice(2);
 const out = resolve(args[0] ?? "t78-shots");
@@ -93,7 +98,9 @@ const shot = (name: string) => {
   run(["shot", f]);
   console.log(`frame: ${f}`);
 };
-let kid: ReturnType<typeof spawn> | undefined;
+// Task P10.SS1.SH1.T171: the window never shows on the owner's desktop (dev/proof-window.ts). The real-mouse step
+// (--mouse) needs a window on the desktop, so it runs only with --show-window, given after the owner said yes.
+let win: ProofWindow | undefined;
 try {
   const lines: string[] = [];
   const code = runInstallCommand(["ui"], {
@@ -123,8 +130,13 @@ try {
     join(appHome, "shared.json"),
     JSON.stringify({ "frame.welcomed": "finished" }),
   );
-  kid = spawn(app, [], { env, stdio: "ignore", detached: true });
-  kid.unref();
+  win = openProofWindow({
+    app,
+    env,
+    appHome,
+    name: `fc-proof-t78-${process.pid}`,
+    show: showWindowFlag(),
+  });
   for (let i = 0; run(["status"]).status !== 0; i++) {
     if (i > 120) throw new Error("no window");
     await sleep(500);
@@ -147,7 +159,16 @@ try {
     shot("3-long-open");
     // Windows, --mouse: the real mouse wheel over the long message (dev/t78-mouse.ps1) scrolls it inside its box.
     // Nothing else is clicked or typed, and the clipboard is not touched: this runs on a desktop the owner may be using.
-    if (process.platform === "win32" && args.includes("--mouse") && kid?.pid) {
+    if (args.includes("--mouse") && win?.how !== "shown")
+      console.log(
+        "--mouse skipped: it needs the window on the desktop; ask the owner, then add --show-window",
+      );
+    if (
+      process.platform === "win32" &&
+      args.includes("--mouse") &&
+      win?.how === "shown" &&
+      win.pid
+    ) {
       // Several short bursts with pauses, as a hand on a wheel or trackpad gives them (T78_BURSTS, default 4).
       const bursts = Number(process.env.T78_BURSTS ?? 4);
       for (let b = 1; b <= bursts; b++) {
@@ -157,7 +178,7 @@ try {
             "-NoProfile",
             "-File",
             resolve(import.meta.dir, "t78-mouse.ps1"),
-            String(kid.pid),
+            String(win.pid),
             "wheel",
             "600",
             "450",
@@ -174,10 +195,7 @@ try {
   const st = run(["status"]).stdout;
   console.log(`\nwindow status: ${st.slice(0, 2000)}`);
 } finally {
-  run(["do", "app.quit"]);
-  try {
-    if (kid?.pid) process.kill(kid.pid);
-  } catch {}
+  win?.close();
   core.stop();
   rmSync(appHome, { recursive: true, force: true, maxRetries: 5 });
   console.log(`scratch kept: ${root}`);
