@@ -125,7 +125,8 @@ try {
       : "sh -c 'i=0; while true; do i=$((i+1)); echo \"tick $i  $(date +%H:%M:%S)\"; sleep 1; done'";
   const made = hcRun(["run", "--bg", loop]);
   const addr = JSON.parse(made.stdout).address as string;
-  hcRun(["label", addr, "fleet.role=shell", "fleet.task=P22.SS2.SH1.T3"]);
+  const task = "P22.SS2.SH1.T3";
+  hcRun(["label", addr, "fleet.role=shell", `fleet.task=${task}`]);
   console.log(`live terminal ${addr}`);
 
   if (process.platform === "win32") {
@@ -191,6 +192,23 @@ try {
   console.log(`stale: labels ${JSON.stringify(labels(addr))}`);
   await peek("3-stale-label-via-hc");
   await peek("4-healed-via-herdr-api");
+
+  // The Task panel's live shell (P22.SS2.SH1.T2) finds its full bridge the same two ways. The ticking terminal
+  // carries fleet.role=shell and fleet.task, so the shell view finds it as the Task's shell.
+  const shell = async (name: string) => {
+    run(["do", `fleet-view.shell:${task}`]);
+    await sleep(wait);
+    await shot(name);
+    console.log(`${name}: labels ${JSON.stringify(labels(addr))}`);
+    run(["do", "overlay.close"]);
+    await sleep(1000);
+  };
+  await shell("5-shell-via-herdr-api");
+  run(["do", "fleet-view.term-api:off"]);
+  await sleep(1000);
+  await shell("6-shell-api-off-via-hc");
+  run(["do", "fleet-view.term-api:on"]);
+  fleetctl(["term", "serve", addr, "--stop"]);
 
   console.log(
     `bridge records: ${readdirSync(join(fleetHome, "term-bridges")).join(", ")}`,
