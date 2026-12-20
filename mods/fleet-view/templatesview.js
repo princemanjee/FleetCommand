@@ -104,13 +104,15 @@ export async function pickTemplate(slug, cx) {
 }
 
 // Palette driver (`templates:<project>|<op>|<arg>`): shows the page without the pointer, so a check can drive the real window.
+const until = async (ok, ms = 90000) => { for (let t = 0; !ok() && t < ms; t += 250) await new Promise((r) => setTimeout(r, 250)); return ok(); };
 export async function devTemplates(slug, op, arg = "") {
   if (slug) setShared("mp.project", slug);
-  S.listAt = 0;
-  await loadTemplates({ force: true });
   const cx = { notify() {}, spawn: (fn) => fn(cx) };
-  if (op === "pick" && arg) await pickTemplate(arg, cx);
-  else if (op === "set" && S.draft) {
+  // A slow machine reads a template after the next command arrives: each op waits for what it needs.
+  if (op === "open" || op === "") { S.listAt = 0; await until(() => !S.busy, 5000); await loadTemplates({ force: true }); return; }
+  await until(() => !S.busy && !S.showBusy && S.listAt > 0);
+  if (op === "pick" && arg) { await pickTemplate(arg, cx); await until(() => S.draft && S.sel === arg); }
+  else if (op === "set" && (await until(() => S.draft))) {
     const [k, ...rest] = arg.split("="); const v = rest.join("=");
     if (k === "effort" || k === "class" || k === "model") { S.draft[k] = v; if (k === "model") setVal("model", v); }
     else if (k === "scope") S.scope = v === "fleet" ? "fleet" : "project";
