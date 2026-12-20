@@ -7,8 +7,8 @@
   <h2 id="areas-title" class="hyp-title-1 home-section-title">Five jobs that usually take five tools</h2>
   <div class="home-areas">
 {%- for area in site.data.features.areas %}
-    {%- assign more = "" -%}
-    {%- for m in home_area_more -%}{%- assign mp = m | split: "|" -%}{%- if mp[0] == area.id -%}{%- assign more = mp -%}{%- endif -%}{%- endfor %}
+    {%- assign more_to = "/docs/" -%}{%- assign more_label = "the Docs Library" -%}
+    {%- for m in home_area_more -%}{%- assign mp = m | split: "|" -%}{%- if mp[0] == area.id -%}{%- assign more_to = mp[1] -%}{%- assign more_label = mp[2] -%}{%- endif -%}{%- endfor %}
     <article class="hyp-card hyp-m-card home-area" aria-labelledby="area-{{ area.id }}">
       <h3 id="area-{{ area.id }}" class="hyp-card-title hyp-title-3">{{ area.title }}</h3>
       <div class="hyp-card-body hyp-body">
@@ -30,7 +30,7 @@ answered P1.SS1.SH1.T1.D1: Count as 1 (price once)
 {%- endcase -%}
 </pre>
       </div>
-      <p class="hyp-small home-card-more"><a href="{% include home-doc.html to=more[1] %}">Read more: {{ more[2] }}</a></p>
+      <p class="hyp-small home-card-more"><a href="{% include home-doc.html to=more_to %}">Read more: {{ more_label }}</a></p>
     </article>
 {%- endfor %}
   </div>
