@@ -51,14 +51,18 @@ export function traceFirstMailbox(n, from) {
   writeFirst(`${new Date(CT.mailboxFirst).toISOString()} first mailbox items n=${n} +${CT.mailboxFirst - LOADED} ms after FleetView loaded (${new Date(LOADED).toISOString()}) from ${from}`);
 }
 // One write at a time (the chat's and the Mailbox's lines can come in the same moment).
-function writeFirst(line) {
+function writeFirst(line, file = firstLog()) {
   CT.firstQ = (CT.firstQ ?? Promise.resolve()).then(async () => {
-    const old = (await readTextFile(firstLog()).catch(() => null)) ?? ""; // fs reads only inside the home folder
+    const old = (await readTextFile(file).catch(() => null)) ?? ""; // fs reads only inside the home folder
     const keep = `${old}${line}\n`.split("\n").filter(Boolean).slice(-50);
-    await fs.mkdir(firstLog().replace(/\/[^/]+$/, ""), { recursive: true }).catch(() => {});
-    await fs.writeFile(firstLog(), `${keep.join("\n")}\n`);
+    await fs.mkdir(file.replace(/\/[^/]+$/, ""), { recursive: true }).catch(() => {});
+    await fs.writeFile(file, `${keep.join("\n")}\n`);
   }).catch(() => {});
 }
+// The Projects page's first frames (task P10.SS1.SH1.T183): when its first cards were drawn and when every card had
+// its count, timed from the page's first draw in this window, to `<app home>/mods/fleet-view/.gen/projects-first.log`.
+const projectsLog = () => `${String(appHome()).replace(/\\/g, "/")}/mods/fleet-view/.gen/projects-first.log`;
+export function traceProjects(what) { writeFirst(`${new Date().toISOString()} ${what}`, projectsLog()); }
 // Called with each frame's list: notes the first frame that shows each send (`pending`: only as the line kept on the
 // screen until the ledger has it) and the first that shows it from the ledger.
 export function traceShown(list, drawMs) {

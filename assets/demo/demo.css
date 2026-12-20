@@ -1,0 +1,128 @@
+/* The replayed Terminal window and the FleetView video (task P24.SS2.SH1.T2). Sits on the Terminal design system:
+   put it under an element with class "ds-terminal" and load ds/terminal/tokens.scoped.css and bundle.css first. */
+
+.demo-term {
+  max-width: 62rem;
+}
+.demo-term .demo-screen {
+  position: relative;
+  background: var(--background);
+}
+.demo-term pre {
+  margin: 0;
+  padding: 16px;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+}
+.demo-term pre:focus-visible {
+  outline: 2px solid var(--primary-strong);
+  outline-offset: -4px;
+}
+.demo-prompt {
+  color: var(--text-muted);
+  user-select: none;
+}
+.demo-cmd {
+  color: var(--primary-strong);
+}
+
+/* The typed copy shows only while it plays. The page's own copy stays for screen readers and for no-script and
+   reduced-motion readers, where it is the only copy. */
+.demo-live {
+  display: none;
+}
+/* While it types, the window has a fixed height and follows the new line. Without that (no script, or reduced
+   motion) the page's own copy is as tall as the session, so the whole run is on show with nothing to scroll. */
+.demo-term.is-playing .demo-live {
+  display: block;
+  height: 26rem;
+  overflow: auto;
+}
+.demo-term.is-playing .demo-static {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.demo-live::after {
+  content: "";
+  display: inline-block;
+  width: 0.6em;
+  height: 1.1em;
+  vertical-align: text-bottom;
+  background: var(--primary);
+  animation: demo-blink 1.1s steps(1) infinite;
+}
+@keyframes demo-blink {
+  50% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .demo-live::after {
+    animation: none;
+  }
+}
+
+.demo-controls {
+  display: flex;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+}
+.demo-controls[hidden] {
+  display: none;
+}
+
+/* The video */
+.demo-video {
+  margin: 0;
+  max-width: 62rem;
+}
+.demo-video video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 32 / 9;
+  background: var(--background);
+  border: 1px solid var(--border-strong);
+}
+.demo-video figcaption {
+  padding-top: 12px;
+}
+.demo-captions {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+.demo-captions li {
+  padding: 4px 8px 4px 20px;
+  border-left: 2px solid var(--border);
+  color: var(--text-secondary);
+  position: relative;
+}
+.demo-captions time {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  margin-right: 8px;
+}
+.demo-captions li.is-now {
+  color: var(--primary-strong);
+  border-left-color: var(--primary-strong);
+  font-weight: 700;
+}
+.demo-captions li.is-now::before {
+  content: "▶";
+  position: absolute;
+  left: 4px;
+}

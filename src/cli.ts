@@ -6,6 +6,8 @@ import { runAdmiralCommand } from "./admiral-cli.ts";
 import { runAgentCommand } from "./agent-cli.ts";
 import { runKitCommand } from "./agent-kits.ts";
 import { runFromStories } from "./agent-stories.ts";
+import { runTemplateDraft } from "./agent-template-draft.ts";
+import { runTemplateNew } from "./agent-template-new.ts";
 import { runTemplateCommand } from "./agent-templates.ts";
 import { runLintCommand } from "./agents-lint.ts";
 import { runApprovalCommand } from "./approvals.ts";
@@ -159,6 +161,7 @@ import {
 } from "./watch-cli.ts";
 import { switchWindow } from "./window-layout.ts";
 import { runWorkflowCommand } from "./workflow-cli.ts";
+import { runLiveStoreCommand } from "./live-store-cli.ts";
 
 export const HELP_LINES: readonly string[] = [
   "Usage: fleetctl <command> [options]",
@@ -183,7 +186,7 @@ export const HELP_LINES: readonly string[] = [
   "Frozen: (dev runs from a source checkout only)",
   "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, colors,",
   "  consolidate, decide, decommission, dev, director, doctor, events, exec, fighter, fleet, fork, fs, gate, git, guard, hc, hold,",
-  "  hp, hq, icon, import, install, land, lesson, lint, loop, mailbox, memory, migrate, orchestrator, owner, plan,",
+  "  hp, hq, icon, import, install, land, lesson, lint, livestore, loop, mailbox, memory, migrate, orchestrator, owner, plan,",
   "  permission, pr, preview, recall, reject, remember, reposync, resume, rewind, route, run, sandbox, say, screen, search, secret, sector, services,",
   "  signin, source, spend, stats, supervisor, sync, teleport, term, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch, workflow",
 ];
@@ -603,6 +606,10 @@ export function main(
     args[2] === "from-stories"
   )
     return runFromStories(args.slice(3), { out, err });
+  if (args[0] === "agent" && args[1] === "template" && args[2] === "draft")
+    return runTemplateDraft(args.slice(3), { out, err });
+  if (args[0] === "agent" && args[1] === "template" && args[2] === "new")
+    return runTemplateNew(args.slice(3), { out, err });
   if (args[0] === "agent" && args[1] === "template")
     return runTemplateCommand(args.slice(2), { out, err });
   if (
@@ -815,6 +822,8 @@ export function main(
     return runRepoSyncCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "land")
     return runLandCommand(args.slice(1), { out, err, home: homedir() });
+  if (args[0] === "livestore")
+    return runLiveStoreCommand(args.slice(1), { out, err });
   if (
     args[0] === "pr" &&
     (args[1] === "verify" || args[1] === "approve" || args[1] === "merge")

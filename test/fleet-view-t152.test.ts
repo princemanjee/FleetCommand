@@ -428,6 +428,8 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
 
   it("every fleetctl call the mod makes is a classified read or a known change", () => {
     const WRITES = new Set([
+      // Agents > Templates (task P27.SS3.SH1.T3): `set` is the change; `list` and `show` are read calls, named by three words in READ_ONLY.
+      "agent template",
       "project rm",
       "project attach",
       "project detach",
@@ -438,6 +440,8 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
       "agent set",
       "worktree merge",
       "worktree prune",
+      "term open", // the Terminal tab's live shell: starts a kept shell in the Berth, only on the owner's click
+      "term serve", // the bridge (bridgeclient.js), started in a kept Herdr terminal when a view opens
       "watch reset-restarts",
       "watch manual-stop",
       "vm sudo",
