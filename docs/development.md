@@ -943,6 +943,18 @@ The check is `bun test test/blocked-review.test.ts`. The try-it is `bun scripts/
 
 The check is `bun test test/director-set.test.ts`.
 
+### Empty done reports turn a route off for build work (task P10.SS1.SH1.T189)
+
+On 20 Dec three local-model (OpenCode) workers reported done with nothing built. Now `fleetctl report done` from a Task's isolated copy (`cmd-<task>`) is refused when the Task is build work and its branch has no committed file change against the default branch it left (`plan.json` does not count). Uncommitted work does not count either; the message says to commit it. The code is `src/empty-done.ts`, called from `src/report.ts`.
+
+- **Build work:** the Task's latest `ship.dispatch` was not `kind: scout`, and it is not a REA task or a grilling Task (those finish with a written report, checked on their own). A Task with no dispatch record is build work.
+- **The refusal** is one `ship.report_refused` record in the project's ledger with the reason and, from the latest dispatch, the `class`, `model` and `route` (`<class>:<model>`, or the class alone when no model was recorded). No `ship.report` is written and the Task stays where it was.
+- **Counted per route** in `<fleet home>/director/refused-routes.json`. After one refusal the route is off: the Director starts no Task on it (every Task the Director starts is build work; scout dispatches by hand still go there). A refusal that names a model covers that model, and a route whose model is not known; one with no model covers the whole class. The skip note says `route <key> is off for build work after <n> empty done report(s)`.
+- **Turning it back on** is the owner's call: `fleetctl director route on <route>`. The count is kept.
+- `fleetctl director show` prints each such route as `route <key>: off for build work (...)` or `route <key>: on (...)`; `--json` lists them under `refused_routes`.
+
+The check is `bun test test/empty-done.test.ts`. Tests and gates that report done commit stand-in work first (`test/berth-work.ts`, `dev/gate-work.ts`).
+
 ## Teardown and recovery
 
 `fleetctl teardown <task> [--force] [--repo DIR] [--json]` is the inverse of dispatch, and `fleetctl recover [--repo DIR] [--json]` rebuilds the map of Tasks to terminals after a core restart. The code is in `src/teardown.ts` and `src/teardown-cli.ts`; they add no second copy of the isolated copy, the terminal close, the ledger or the labels: they use `src/berth.ts`, `closeAgent` in `src/adapters.ts`, `src/ledger.ts` and the `fleet.task` label from `src/dispatch.ts`. Like `dispatch` they reach the core the way `fleetctl agent` does and never start one.
