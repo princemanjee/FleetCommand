@@ -11,7 +11,7 @@ import {
   vmStats, agentAvatar, clear, arr, tile, colorFor, OK, WARN, BAD, INFO, TASK_COLOR, PRIO,
   say, taskSets, taskCopies,
   showAgentTerminal, agentMachine, machineChip, agentTags, tagChips, machineShort, shortAgentName,
-  machineOnline, machineDegraded, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
+  machineOnline, machineDegraded, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle, agentReport,
 } from "./lib.js";
 import { ALL, targetFleets, loadFleetChoices, selectedBearings } from "./fleetsel.js";
 import { sparkLine, columnChart, legend, heatGrid, loadColor, fmtNum } from "./charts.js";
@@ -236,12 +236,13 @@ export function dashboardRows(P = S.projects, mail = S.mail, gone = S.gone) {
   const bySlug = new Map(P.map((p) => [p.slug, p]));
   const needs = [], working = [], ready = [], done = [];
   const RANK = { approval: 0, ask: 1, wait: 2, blocked: 3, review: 4, msg: 5 };
-  const asked = new Set();
+  const asked = new Set(), taskRows = new Set();
   for (const it of mail) {
     if (gone.has(it.id)) continue;
     const p = bySlug.get(it.slug) ?? it.proj;
     const live = liveAgent(p, it.from);
     if (it.kind === "task") {
+      taskRows.add(`${it.slug}\t${it.from}`);
       needs.push({ key: it.id, rank: RANK[it.status] ?? 5, dot: it.status === "blocked" ? BAD : INFO, name: it.from, p, live, ts: it.ts,
         text: `${it.status === "blocked" ? "Blocked" : "Review"} · ${it.text}`, act: ["Open", openTask(it.slug, it.taskId)], taskId: it.taskId });
       continue;
@@ -260,14 +261,22 @@ export function dashboardRows(P = S.projects, mail = S.mail, gone = S.gone) {
       const live = liveAgent(p, a.name);
       if (!live) continue;
       const task = p.loose ? null : currentTask(p, a.name);
-      if (live.status === "blocked") {
-        if (asked.has(`${p.slug}\t${a.name}`)) continue; // its question is already a row
+      // What the Commander reported (task P20.SS3.SH1.T2): a blocked or needs-decision report is a need beside the
+      // terminal's own state; its line says why. A question or a blocked Task already shown as a row is not repeated.
+      const rep = agentReport(a), key = `${p.slug}\t${a.name}`;
+      const repText = rep ? `Reported ${rep.state}${rep.line ? ` · ${rep.line}` : ""}` : "";
+      const repNeed = rep && (rep.state === "blocked" || rep.state === "needs-decision") && !asked.has(key) && !taskRows.has(key);
+      if (repNeed) {
+        needs.push({ key: `r:${p.slug}:${a.name}`, reported: true, rank: rep.state === "blocked" ? RANK.blocked : RANK.wait, dot: rep.state === "blocked" ? BAD : WARN,
+          name: a.name, p, live, ts: null, text: task ? `${repText} · #${task.id} ${task.title}` : repText, act: ["Jump", jump(p, a.name, live)] });
+      } else if (live.status === "blocked") {
+        if (asked.has(key)) continue; // its question is already a row
         needs.push({ key: `w:${p.slug}:${a.name}`, waiting: true, rank: RANK.wait, dot: WARN, name: a.name, p, live, ts: null,
           text: task ? `Waiting in the terminal · #${task.id} ${task.title}` : "Waiting in the terminal", act: ["Jump", jump(p, a.name, live)] });
       } else if (live.status === "working") {
         const now = actCurrent(p.slug, a.name);
         const doing = now && !now.done ? now.text : null;
-        const parts = [doing, task ? `#${task.id} ${task.title}` : null].filter(Boolean);
+        const parts = [doing, task ? `#${task.id} ${task.title}` : null, rep?.line ? `reported ${rep.state}: ${rep.line}` : null].filter(Boolean);
         working.push({ key: `a:${p.slug}:${a.name}`, dot: OK, name: a.name, p, live, ts: task?.started ?? (now?.t ? new Date(now.t).toISOString() : null),
           text: parts.join(" · ") || a.role || "Working", act: ["Terminal", jump(p, a.name, live)], open: openAgent(p, a.name) });
       }

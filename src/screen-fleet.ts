@@ -47,6 +47,7 @@ import {
   placesOf,
 } from "./screen-terminals.ts";
 import { execOnSector } from "./sector.ts";
+import { withReports } from "./terminal-report.ts";
 import { getVersion } from "./version.ts";
 
 export interface Captured {
@@ -249,9 +250,13 @@ export async function spacedockTerminals(
   const list = await read();
   if (!list) return null;
   const key = name ?? "";
-  return agentTerminals(list, [
-    { fleet, spacedocks: [{ name: key, path: root }] },
-  ]).filter((t) => t.fleet === fleet && t.spacedock === key);
+  const places = [{ fleet, spacedocks: [{ name: key, path: root }] }];
+  return withReports(
+    agentTerminals(list, places).filter(
+      (t) => t.fleet === fleet && t.spacedock === key,
+    ),
+    places,
+  );
 }
 
 // An older fleetctl prints the usage of `screen` (or of `screen snapshot`) for words it does not know.
@@ -555,7 +560,9 @@ export async function runScreenFleet(
       // Every live agent terminal on every machine, placed in its spacedock (plan task 159).
       terminals: await (async () => {
         const list = remote.terminals ? await remote.terminals() : null;
-        return list ? agentTerminals(list, placesOf(groups)) : null;
+        if (!list) return null;
+        const places = placesOf(groups);
+        return withReports(agentTerminals(list, places), places);
       })(),
     };
     if (snapshots) {

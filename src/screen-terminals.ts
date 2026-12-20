@@ -33,6 +33,8 @@ export interface AgentTerminal {
   space: string | null;
   status_ms: number | null;
   created_ms: number | null;
+  /** The Task's newest reported state and line (task P20.SS3.SH1.T2); absent when it has none. */
+  report?: { state: string; line: string; at: string; age: string };
 }
 
 export interface SpacedockPlace {

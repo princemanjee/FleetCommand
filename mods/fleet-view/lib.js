@@ -2083,6 +2083,12 @@ export function terminalAgent(t) {
     machines: [t.machine ?? hereName()],
   }, t.fleet ?? t.machine ?? "local");
 }
+// What the agent's Task last reported with `fleetctl report` (task P20.SS3.SH1.T2): { state, line, age } or null.
+// It rides on the terminal row `screen fleet` lists (`term.report`), the same newest report `agent ls` shows in REPORT.
+export function agentReport(a) {
+  const r = a?.term?.report ?? a?.report;
+  return r && typeof r === "object" && r.state ? { state: String(r.state), line: String(r.line ?? ""), age: String(r.age ?? "") } : null;
+}
 const sameFleet = (t, fleet) => (isLocalFleet(fleet) ? t.fleet === "local" : t.fleet === String(fleet));
 // The agent terminals in one spacedock (from its own snapshot when it has them, else the fleet-wide list).
 export function terminalsIn(fleet, spacedock, own) {
