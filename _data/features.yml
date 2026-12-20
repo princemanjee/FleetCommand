@@ -21,7 +21,7 @@ jobs:
     opening: Someone used to file each bug, make the fix ticket and chase it; now one command files the bug and makes its fix Task, the supervisor dispatches it, and the Ship's Log records every step. Accepting the fix is still yours.
   - id: leads
     title: Leads and project managers
-    opening: Someone used to plan the work, dispatch it, nudge stalled agents and collect the open questions; now the First Mate plans, dispatches and nudges, and the Decisions page holds every question with options and a recommendation. Money, risk and direction are still yours.
+    opening: Someone used to plan the work, dispatch it, nudge stalled agents and collect the open questions; now the supervisor plans, dispatches and nudges, and the Decisions page holds every question with options and a recommendation. Money, risk and direction are still yours.
   - id: finance
     title: Finance and cost owners
     opening: Someone used to watch the spend and stop a runaway; now spend and tokens are counted by day and project, a budget shield holds a sprint that runs out, and a change check skips passes when nothing changed. Raising a budget is still yours.
