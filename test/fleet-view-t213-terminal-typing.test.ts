@@ -134,6 +134,14 @@ describe("a terminal outside this window takes typing (P10.SS1.SH1.T213)", () =>
     expect(bc.typedRows(["$ "], "", true)).toEqual([`$ ${bc.CURSOR}`]);
     expect(bc.typedRows(["out", "$"], "", false)).toEqual(["out", "$"]);
     expect(bc.typedRows([], "ls", false)).toEqual(["ls"]);
+    // The PC's PowerShell prompt: its right-aligned battery and time stay at the end, the line goes at the prompt.
+    expect(
+      bc.typedRows(
+        ["\uE0B6 ~ \uE0B0          \uF2DB 65%  \uF017 16:02:19"],
+        "echo",
+        false,
+      ),
+    ).toEqual(["\uE0B6 ~ \uE0B0 echo          \uF2DB 65%  \uF017 16:02:19"]);
   });
 
   it("pastes with Ctrl+V or Cmd+V: line breaks become Enter, other control characters go", () => {

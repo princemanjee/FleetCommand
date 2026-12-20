@@ -9,7 +9,7 @@
 //      through the view's own key handler, as keys pressed in it do.
 // Each step types `echo hi-t213` and Enter, then `sleep 30`, Enter and Ctrl+C, then pastes a line, reads the
 // terminal's screen with hc after each and saves a frame. With --remote <ssh target> the other machine is added to
-// the private core under its own hc session (--remote-session, default t213p), so its real core is never used; A
+// the private core under its own hc session (--remote-session, default fcproof; "default" for a Windows machine), A
 // and B run there too, and everything started there is removed at the end.
 //   bun dev/t213-machine-terminal-window.ts <out folder> [--machine <name>] [--remote <user@host>]
 //     [--remote-name <name>] [--remote-session <s>] [--layout fleet-view-lcars] [--wait <s>] [--show-window]
@@ -100,7 +100,11 @@ const hereName = (): string => {
 const machine = flag("machine") ?? hereName();
 const remote = flag("remote");
 const remoteName = flag("remote-name") ?? "t213-remote";
-const remoteSession = flag("remote-session") ?? "t213p";
+// A Windows machine reached over ssh runs commands in cmd, which takes no session prefix: --remote-session
+// default uses its own core, for the proof's throwaway shells only.
+const remoteSession = flag("remote-session") ?? "fcproof";
+const privateRemote = remoteSession !== "default";
+let remoteShellFree = false;
 const slug = (m: string) =>
   `vm-${m.toLowerCase().replace(/[^a-z0-9_-]/g, "-")}`.slice(0, 32);
 const read = (addr: string) => hcRun(["read", addr, "--lines", "14"]).stdout;
@@ -190,14 +194,21 @@ try {
         remote,
         "--name",
         remoteName,
-        "--session",
-        remoteSession,
+        ...(privateRemote ? ["--session", remoteSession] : []),
         "--json",
       ],
       120_000,
     );
     console.log(`machine add ${remoteName}: ${r.stdout}${r.stderr}`);
     remoteAdded = r.status === 0;
+    // The Editor's shell there is vm-<machine>; a live one of that name would be reused, so the proof stops here
+    // rather than type into a shell it did not start.
+    const had = hcRun(["get", `${remoteName}/${slug(remoteName)}`, "--json"]);
+    remoteShellFree = had.status !== 0;
+    if (remoteAdded && !remoteShellFree)
+      throw new Error(
+        `${remoteName} already has a terminal named ${slug(remoteName)}; not typing into it`,
+      );
   }
   console.log(`machine: ${machine}${remote ? `, remote: ${remoteName}` : ""}`);
   win = openProofWindow({
@@ -293,12 +304,14 @@ try {
 } finally {
   for (const a of started) hcRun(["kill", a]);
   if (remoteAdded) {
-    hcRun(["kill", `${remoteName}/${slug(remoteName)}`]);
-    hcRun(["kill", `${remoteName}/ed-${remoteName}`]);
-    // The other machine's private session ends with this proof; its real core was never used.
-    console.log(
-      `remote server stop: ${hcRun(["exec", "--on", remoteName, "--", "hc", "server", "stop"]).stdout.trim()}`,
-    );
+    // Only what this proof started there goes: the Editor's shell (its name was checked free before) and the shells.
+    if (remoteShellFree) hcRun(["kill", `${remoteName}/${slug(remoteName)}`]);
+    // A private session there ends with the proof; the machine's own core (--remote-session default) is never
+    // stopped.
+    if (privateRemote)
+      console.log(
+        `remote server stop: ${hcRun(["exec", "--on", remoteName, "--", "hc", "server", "stop"]).stdout.trim()}`,
+      );
     hcRun(["machine", "rm", remoteName]);
   }
   run(["do", "app.quit"]);
