@@ -396,6 +396,10 @@ describe("the five jobs", () => {
       "index.md",
     ])
       expect(read(f), f).not.toMatch(/data-look|areas_look|previewLook/);
+    // Liquid runs inside an HTML comment: a usage example there would include itself (Jekyll's "Nesting too deep").
+    for (const f of new Bun.Glob("_includes/{home,look}-*.html").scanSync(repo))
+      for (const c of read(f).matchAll(/<!--([\s\S]*?)-->/g))
+        expect(c[1], f).not.toMatch(/\{%-?\s*include\b/);
   });
 });
 
