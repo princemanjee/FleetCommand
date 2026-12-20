@@ -212,9 +212,10 @@
                 null,
                 h(
                   "button",
-                  { type: "button", className: "t-row sf-agent", onclick: () => openTask(a.task), "aria-label": `${a.rank} ${a.name}, ${a.class} ${a.model} (${a.where}), ${a.state}. Open Task ${a.task}` },
-                  h("span", { className: "sf-agent-main" }, h("span", { className: "sf-agent-name" }, a.name), h("span", { className: "t-row__meta" }, `${a.rank} · ${a.class} · ${a.model} · ${a.where}`)),
+                  { type: "button", className: "t-row sf-agent", onclick: () => openTask(a.task) },
+                  h("span", { className: "sf-agent-main" }, h("span", { className: "sf-agent-name" }, a.name), h("span", { className: "t-row__meta" }, [a.rank, a.class, a.model, a.where].flatMap((x, i) => [i ? " · " : null, h("span", { className: "sf-nw" }, x)]))),
                   badge(a.state),
+                  h("span", { className: "sf-sr" }, `. Open Task ${a.task}`),
                 ),
               ),
             ),
@@ -230,9 +231,9 @@
     const detail = h("div", { className: "sf-detail", "aria-live": "polite" });
     const pickButtons = new Map();
     for (const t of tasks) {
-      const b = h("button", { type: "button", className: "t-btn t-btn--sm", "aria-pressed": "false", onclick: () => openTask(t.id, false) }, t.id.split(".").pop());
+      const short = t.id.split(".").slice(1).join(".");
+      const b = h("button", { type: "button", className: "t-btn t-btn--sm", "aria-pressed": "false", onclick: () => openTask(t.id, false) }, short, h("span", { className: "sf-sr" }, `: ${t.title}`));
       b.title = t.title;
-      b.setAttribute("aria-label", `${t.id}: ${t.title}`);
       pickButtons.set(t.id, b);
       picker.append(b);
     }
@@ -368,7 +369,7 @@
       h(
         "div",
         { className: "t-panel__body" },
-        h("p", { className: "sf-note" }, h("span", { className: "t-badge sf-badge sf-badge--warning" }, fleet.label), " Every name, path and figure here is a sample. Costs are tokens and shares of the sample fleet, never money."),
+        h("p", { className: "sf-note" }, `${fleet.label}: every name, path and figure here is a sample. Costs are tokens and shares of the sample fleet, never money.`),
         tablist,
         panels.plan,
         panels.map,
