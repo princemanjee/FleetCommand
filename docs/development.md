@@ -849,8 +849,19 @@ The terminal carries these labels, which `hc get <terminal> --json` shows:
 | `fleet.spacedock` | The repo's name: the charter's `name`, else the repository's folder name. |
 | `fleet.role`, `fleet.kind` | `commander`, and `build` or `scout`. |
 | `fleet.class` | The sprint class, from the adapter. |
-| `herdr.space` | The Herdr space: the repo's name. |
-| `herdr.tab` | The Herdr tab: `<spacedock>:<Task id>` (`herdrTabOf`; task P2.SS1.SH1.T74). |
+| `fleet.space` | Where the agent belongs in the Herdr window: the repo's name. |
+| `fleet.tab` | Its tab there: `<spacedock>:<Task id>` (`herdrTabOf`; task P2.SS1.SH1.T74). |
+| `herdr.space`, `herdr.tab` | The same two values, only when the agent is shown in the window (below). |
+
+### Agents run headless (task P10.SS1.SH1.T171)
+
+The owner, 19 Dec 2026: agent windows got in the way of using the desktop. So every agent fleetctl starts (the agent a Task gets from `dispatch`, `resume` or the watcher's restart, a Captain, an Admiral) runs in herdr-core with no window and no tab. It carries `fleet.space` and `fleet.tab` but not the window's `herdr.space` and `herdr.tab`, and the core is asked to keep it (`keep: true` on `terminal.run`), as the window's adoption used to. FleetView still lists it (it reads `screen fleet`, not the window). A Fighter is a child terminal and was never given a tab. The `fleetctl hq` agent and the Orchestrator are the agents the owner talks to, so they stay in the window.
+
+- **The owner opens one:** FleetView's "Show its terminal" runs `fleetctl agent show <terminal>`, which copies `fleet.space` and `fleet.tab` onto `herdr.space` and `herdr.tab`; the window then adopts it into that space and tab and FleetView focuses it. Nothing restarts. If that fails, FleetView falls back to the look-only view.
+- **The old way:** `--show` on `dispatch`, `captain start` or `admiral start` gives that agent a tab at once; the fleet setting `agents_in_window: "on"` (`settings.json` in the fleet home) does it for every new agent. `--headless` overrides the setting for one command.
+- **No console windows on Windows:** every child process fleetctl starts passes `windowsHide`. Without it, a program the watcher starts (the watcher has no console) opens a console window of its own. The editor the owner opens is the one exception.
+- **Proofs and UI tests:** a dev proof or a real-window test opens herdr-app only through `dev/proof-window.ts`: a desktop of its own that is never shown on Windows (`dev/hidden-desktop.ps1`), a hidden instance placed off every screen on the Mac (`open -n -g -j`), a virtual display on Linux (`xvfb-run`, else it refuses). `--show-window` opens it in the open, and is given only after the owner said yes. t78's real-mouse step needs it and is skipped without it.
+- **Checks:** `bun test test/no-visible-windows.test.ts` fails on a child process without `windowsHide`, on a dev script or test that starts herdr-app's window another way, and on an agent launcher that adds the window's labels when not asked. The live proof is `bun dev/t171-headless-proof.ts <out folder>` on the Mac or Windows: it reads the desktop's window list and the app in front, dispatches 3 throwaway Tasks with the stand-in harness in a private core, opens a hidden FleetView window, checks the window holds none of them until `agent show`, and reads the list and the app in front again. It fails when a new window is on a screen or the app in front changed.
 
 `herdr.space` and `herdr.tab` are the labels the Herdr window reads: a terminal that carries `herdr.space` is shown in that space, an id the window does not know becomes a new space, and `herdr.tab` picks or makes its tab. The window names a new space after the folder of its first terminal, so once the terminal shows in the window dispatch asks `herdr-app` (`ls`, then `do space.rename` and `do tab.rename`) to name that one space after the repo and that one tab `<id> <title>`; it touches only the space and tab with those ids, only when the names differ, and never creates, closes or focuses anything. With no `herdr-app` program or no open window this step is skipped with a warning, and the labels place the terminal when a window starts. `--no-window` skips it.
 

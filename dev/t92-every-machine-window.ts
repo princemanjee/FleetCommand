@@ -7,11 +7,16 @@
 // window is driven with `herdr-app do` and each frame is saved.
 //   bun dev/t92-every-machine-window.ts <out folder> [--shots <cmd|cmd|...>] [--wait <s>]
 //     a shot is a `herdr-app do fleet-view.<cmd>` command (go:artifacts, go:tasks, go:decisions, plan-pick:<id>, ...)
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import {
+  openProofWindow,
+  type ProofWindow,
+  showWindowFlag,
+} from "./proof-window.ts";
 
 const args = process.argv.slice(2);
 const flag = (n: string): string | undefined => {
@@ -36,9 +41,6 @@ const which = (p: string) =>
     .stdout.split(/\r?\n/)[0]
     ?.trim() as string;
 const hc = which("hc");
-// Windows PowerShell where PowerShell 7 is not installed (the ROG).
-const ps =
-  process.platform === "win32" && !which("pwsh") ? "powershell" : "pwsh";
 // The machines the live core holds, as `fleetctl sector ls --json` lists them (read before the private core starts).
 const ls = spawnSync(
   process.execPath,
@@ -80,9 +82,7 @@ const shot = (name: string) => {
   const r = run(["shot", f]);
   console.log(`frame: ${f} ${r.status === 0 ? "" : r.stderr}`);
 };
-const desk = `fc-proof-t92-${process.pid}`;
-let pid: number | undefined;
-let kid: ReturnType<typeof spawn> | undefined;
+let win: ProofWindow | undefined;
 try {
   const il: string[] = [];
   const ic = runInstallCommand(["ui"], {
@@ -111,26 +111,15 @@ try {
           : [30000, 30000, 1900, 1300],
     }),
   );
-  if (process.platform === "win32") {
-    const r = spawnSync(
-      ps,
-      [
-        "-NoProfile",
-        "-File",
-        resolve(import.meta.dir, "hidden-desktop.ps1"),
-        "start",
-        desk,
-        app,
-      ],
-      { env, encoding: "utf8", windowsHide: true },
-    );
-    if (r.status !== 0) throw new Error(`hidden desktop: ${r.stderr}`);
-    pid = Number(r.stdout.trim());
-    console.log(`window pid ${pid} on the hidden desktop ${desk}`);
-  } else {
-    kid = spawn(app, [], { env, stdio: "ignore", detached: true });
-    kid.unref();
-  }
+  // Task P10.SS1.SH1.T171: launched hidden as well, never brought to the front (dev/proof-window.ts).
+  win = openProofWindow({
+    app,
+    env,
+    appHome,
+    name: `fc-proof-t92-${process.pid}`,
+    show: showWindowFlag(),
+  });
+  console.log(`window ${win.how}${win.pid ? ` pid ${win.pid}` : ""}`);
   for (let i = 0; run(["status"]).status !== 0; i++) {
     if (i > 120) throw new Error("no window");
     await sleep(500);
@@ -148,26 +137,7 @@ try {
     shot(`${n + 1}-${s.replace(/[^A-Za-z0-9.@-]+/g, "_")}`);
   }
 } finally {
-  run(["do", "app.quit"]);
-  await sleep(1500);
-  try {
-    if (pid) process.kill(pid);
-  } catch {}
-  try {
-    if (kid?.pid) process.kill(kid.pid);
-  } catch {}
-  if (process.platform === "win32")
-    spawnSync(
-      ps,
-      [
-        "-NoProfile",
-        "-File",
-        resolve(import.meta.dir, "hidden-desktop.ps1"),
-        "stop",
-        desk,
-      ],
-      { windowsHide: true },
-    );
+  win?.close();
   core.stop();
   rmSync(appHome, { recursive: true, force: true, maxRetries: 5 });
 }

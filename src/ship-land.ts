@@ -27,6 +27,7 @@ function git(cwd: string, args: string[]): G {
   const r = spawnSync("git", ["-c", "core.longpaths=true", ...args], {
     cwd,
     encoding: "utf8",
+    windowsHide: true,
   });
   if (r.error) return { ok: false, out: "", err: r.error.message };
   return { ok: r.status === 0, out: r.stdout.trim(), err: r.stderr.trim() };

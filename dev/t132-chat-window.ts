@@ -8,7 +8,7 @@
 // Frames: the team chat, the First Mate conversation, then (with --say) a line sent through the First Mate pill to a
 // stand-in First Mate terminal (dev/t132-fake-first-mate.ts) and the conversation after the window is started again.
 // The run log lists the copy's chat messages before and after.
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
   cpSync,
@@ -21,6 +21,11 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import {
+  openProofWindow,
+  type ProofWindow,
+  showWindowFlag,
+} from "./proof-window.ts";
 
 const args = process.argv.slice(2);
 const flag = (n: string): string | undefined => {
@@ -88,35 +93,17 @@ const messages = () =>
     .split("\n")
     .filter((l) => l.includes('"message.say"'))
     .map((l) => JSON.parse(l));
-const desk = `fc-proof-t132-${process.pid}`;
-const shell =
-  spawnSync("pwsh", ["-NoProfile", "-Command", "exit 0"]).status === 0
-    ? "pwsh"
-    : "powershell";
-let pid: number | undefined;
-let kid: ReturnType<typeof spawn> | undefined;
+// Task P10.SS1.SH1.T171: the window never shows on the owner's desktop (dev/proof-window.ts).
+let win: ProofWindow | undefined;
 const openWindow = async () => {
-  if (process.platform === "win32") {
-    const r = spawnSync(
-      shell,
-      [
-        "-NoProfile",
-        "-File",
-        resolve(import.meta.dir, "hidden-desktop.ps1"),
-        "start",
-        desk,
-        app,
-      ],
-      { env, encoding: "utf8", windowsHide: true },
-    );
-    if (r.status !== 0)
-      throw new Error(`hidden desktop: ${r.error?.message ?? r.stderr}`);
-    pid = Number(r.stdout.trim());
-    say(`window pid ${pid} on the hidden desktop ${desk}`);
-  } else {
-    kid = spawn(app, [], { env, stdio: "ignore", detached: true });
-    kid.unref();
-  }
+  win = openProofWindow({
+    app,
+    env,
+    appHome,
+    name: `fc-proof-t132-${process.pid}`,
+    show: showWindowFlag(),
+  });
+  say(`window ${win.how}${win.pid ? ` pid ${win.pid}` : ""}`);
   for (let i = 0; run(["status"]).status !== 0; i++) {
     if (i > 120) throw new Error("no window");
     await sleep(500);
@@ -127,12 +114,9 @@ const openWindow = async () => {
   await sleep(30000);
 };
 const closeWindow = async () => {
-  run(["do", "app.quit"]);
+  win?.close();
+  win = undefined;
   await sleep(2000);
-  try {
-    if (pid) process.kill(pid);
-  } catch {}
-  pid = undefined;
 };
 try {
   registerSpacedock({
@@ -223,23 +207,6 @@ try {
   say(`\nwindow status: ${run(["status"]).stdout.slice(0, 1500)}`);
 } finally {
   await closeWindow();
-  try {
-    if (kid?.pid) process.kill(kid.pid);
-  } catch {}
-  if (process.platform === "win32")
-    spawnSync(
-      shell,
-      [
-        "-NoProfile",
-        "-File",
-        resolve(import.meta.dir, "hidden-desktop.ps1"),
-        "stop",
-        desk,
-      ],
-      {
-        windowsHide: true,
-      },
-    );
   core.stop();
   writeFileSync(join(out, "run-log.txt"), log.join("\n"));
   rmSync(appHome, { recursive: true, force: true, maxRetries: 5 });

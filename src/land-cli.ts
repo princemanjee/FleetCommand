@@ -210,6 +210,7 @@ export function probePush(root: string): PushProbe {
   const remote = spawnSync("git", ["remote", "get-url", "origin"], {
     cwd: root,
     encoding: "utf8",
+    windowsHide: true,
   });
   if (remote.status !== 0) return { ok: true, reason: "no origin remote" };
   let branch: string;
@@ -232,6 +233,7 @@ export function probePush(root: string): PushProbe {
       encoding: "utf8",
       timeout: 60_000,
       env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+      windowsHide: true,
     },
   );
   const output = `${r.stdout ?? ""}${r.stderr ?? ""}`.trim();

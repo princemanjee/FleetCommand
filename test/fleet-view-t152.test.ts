@@ -485,6 +485,8 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
       // The file view's Commit button (task P22.SS1.SH1.T3): the owner's edit, then its commit on the Task branch.
       "fs write",
       "git commit",
+      // The owner opens a headless agent: it gets its tab in this window (task P10.SS1.SH1.T171).
+      "agent show",
     ]);
     // Not run through the cached path on purpose: a program that waits, a write or a one-off the screens start by hand.
     const DIRECT = new Set([

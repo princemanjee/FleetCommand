@@ -173,7 +173,11 @@ interface Ctx {
 
 /** The `git --version` output, or "" when git cannot be run at all. */
 function gitVersionText(cwd: string): string {
-  const r = spawnSync("git", ["--version"], { cwd, encoding: "utf8" });
+  const r = spawnSync("git", ["--version"], {
+    cwd,
+    encoding: "utf8",
+    windowsHide: true,
+  });
   if (r.error) return "";
   return r.stdout.trim();
 }
@@ -221,6 +225,7 @@ function spacedockOf(
   const r = spawnSync("git", ["rev-parse", "--show-toplevel"], {
     cwd: start,
     encoding: "utf8",
+    windowsHide: true,
   });
   const top = r.status === 0 ? r.stdout.trim() : "";
   if (top === "") {
@@ -511,6 +516,7 @@ function pruneOrphanBerths(c: Ctx): void {
   const r = spawnSync("git", ["worktree", "prune"], {
     cwd: c.root,
     encoding: "utf8",
+    windowsHide: true,
   });
   if (r.status !== 0)
     throw new DoctorError(

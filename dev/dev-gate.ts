@@ -570,15 +570,19 @@ export async function runGate(o: GateOptions): Promise<number> {
           "fleet.task": TASK,
           "fleet.ship": SHIP,
           "fleet.role": "commander",
-          "herdr.space": "dock",
-          // The tab carries its repo (task P2.SS1.SH1.T74).
-          "herdr.tab": `dock:${TASK}`,
+          "fleet.space": "dock",
+          // The tab carries its repo (task P2.SS1.SH1.T74); headless, so fleet.* and not the window's herdr.* (task P10.SS1.SH1.T171).
+          "fleet.tab": `dock:${TASK}`,
         };
         for (const [k, v] of Object.entries(want))
           if (got.labels[k] !== v)
             throw new Error(
               `label ${k} is ${JSON.stringify(got.labels[k])}, wanted ${v}`,
             );
+        if (got.labels["herdr.space"] !== undefined)
+          throw new Error(
+            "the agent carries herdr.space, so the Herdr window would open a tab for it",
+          );
       },
     );
 
@@ -747,6 +751,9 @@ export async function runGate(o: GateOptions): Promise<number> {
           throw new Error(
             `before the restart recover says ${before?.state ?? "nothing"}, not running`,
           );
+        // A headless agent is kept by the core, so a restart brings it back (task P10.SS1.SH1.T171): turn that off
+        // here, so the restart loses it the way a crash past keep's reach would, and recover has a lost Task to name.
+        must(hcRun(["keep", dispatchedAddress, "--off"]), "hc keep --off");
         session?.close();
         session = undefined;
         (core as GateCore).restart();

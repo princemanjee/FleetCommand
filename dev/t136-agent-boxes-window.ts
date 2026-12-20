@@ -8,18 +8,16 @@
 // with `herdr-app do fleet-view.<command>` and each frame is saved with `herdr-app shot`.
 //   bun dev/t136-agent-boxes-window.ts <out folder> --project <path of this machine's FleetCommand> --agent <name>
 //       --agent2 <another agent's name> [--other <user@host> --other-name <sector name>] [--home <plan home as named here, or "here">]
-import { spawn, spawnSync } from "node:child_process";
-import {
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import {
+  openProofWindow,
+  type ProofWindow,
+  showWindowFlag,
+} from "./proof-window.ts";
 
 const args = process.argv.slice(2);
 const flag = (n: string): string | undefined => {
@@ -88,9 +86,7 @@ const shot = (name: string) => {
   const r = run(["shot", f]);
   say(`frame: ${f} ${r.status === 0 ? "" : r.stderr}`);
 };
-const desk = `fc-proof-t136-${process.pid}`;
-let pid: number | undefined;
-let kid: ReturnType<typeof spawn> | undefined;
+let win: ProofWindow | undefined;
 try {
   // This machine's real copy, listed in the window's own fleet home only (registerSpacedock writes no repo file).
   registerSpacedock({
@@ -131,64 +127,15 @@ try {
     join(appHome, "shared.json"),
     JSON.stringify({ "frame.welcomed": "finished" }),
   );
-  // Off every screen on macOS (the Mac's one display is 1920x1080), a desktop of its own on Windows.
-  const bounds =
-    process.platform === "win32"
-      ? [0, 0, 2000, 1300]
-      : [-4000, -3000, 2000, 1300];
-  writeFileSync(
-    join(appHome, "window.json"),
-    JSON.stringify({ state: "windowed", bounds }),
-  );
-  if (process.platform === "win32") {
-    // PowerShell 7 where it is installed, else the Windows PowerShell every Windows has (the ROG has no pwsh).
-    const shell =
-      spawnSync("pwsh", ["-NoProfile", "-Command", "exit 0"]).status === 0
-        ? "pwsh"
-        : "powershell";
-    const r = spawnSync(
-      shell,
-      [
-        "-NoProfile",
-        "-File",
-        resolve(import.meta.dir, "hidden-desktop.ps1"),
-        "start",
-        desk,
-        app,
-      ],
-      { env, encoding: "utf8", windowsHide: true },
-    );
-    if (r.status !== 0)
-      throw new Error(`hidden desktop: ${r.error?.message ?? r.stderr}`);
-    pid = Number(r.stdout.trim());
-    say(`window pid ${pid} on the hidden desktop ${desk}`);
-  } else if (process.platform === "darwin") {
-    // A new instance (-n), never brought to the front (-g), launched hidden (-j), with the window's own
-    // environment (LaunchServices does not pass this program's): nothing appears on the owner's screen.
-    const bundle = realpathSync(app).replace(/\/Contents\/MacOS\/[^/]+$/, "");
-    const keep = Object.entries(env).filter(
-      ([k, v]) =>
-        typeof v === "string" &&
-        /^(HERDR_|HC_|FLEET_HOME$|XDG_STATE_HOME$|PATH$|HOME$)/.test(k),
-    );
-    const r = spawnSync(
-      "open",
-      [
-        "-n",
-        "-g",
-        "-j",
-        "-a",
-        bundle,
-        ...keep.flatMap(([k, v]) => ["--env", `${k}=${v}`]),
-      ],
-      { encoding: "utf8" },
-    );
-    if (r.status !== 0) throw new Error(`open: ${r.stderr}`);
-    say(`window opened hidden from ${bundle}`);
-  } else {
-    kid = spawn(app, [], { env, stdio: "ignore", detached: true });
-    kid.unref();
-  }
+  // Off every screen on macOS, a desktop of its own on Windows (dev/proof-window.ts, task P10.SS1.SH1.T171).
+  win = openProofWindow({
+    app,
+    env,
+    appHome,
+    name: `fc-proof-t136-${process.pid}`,
+    show: showWindowFlag(),
+  });
+  say(`window ${win.how}${win.pid ? ` pid ${win.pid}` : ""}`);
   for (let i = 0; run(["status"]).status !== 0; i++) {
     if (i > 120) throw new Error("no window");
     await sleep(500);
@@ -216,26 +163,7 @@ try {
   shot("4-main-chat-full-width-with-strip");
   say(`\nwindow status: ${run(["status"]).stdout.slice(0, 1500)}`);
 } finally {
-  run(["do", "app.quit"]);
-  await sleep(1500);
-  try {
-    if (pid) process.kill(pid);
-  } catch {}
-  try {
-    if (kid?.pid) process.kill(kid.pid);
-  } catch {}
-  if (process.platform === "win32")
-    spawnSync(
-      "pwsh",
-      [
-        "-NoProfile",
-        "-File",
-        resolve(import.meta.dir, "hidden-desktop.ps1"),
-        "stop",
-        desk,
-      ],
-      { windowsHide: true },
-    );
+  win?.close();
   core.stop();
   writeFileSync(join(out, "run-log.txt"), log.join("\n"));
   // Herdr's own logs from the window, kept with the frames.

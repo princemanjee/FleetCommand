@@ -5,7 +5,7 @@
 // once; frames show the conversation before and after the window is started again.
 //
 //   bun dev/t164-chat-window.ts <out> [--mod <fleet-view folder>] [--say <text>]
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   cpSync,
   mkdirSync,
@@ -17,6 +17,11 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import {
+  openProofWindow,
+  type ProofWindow,
+  showWindowFlag,
+} from "./proof-window.ts";
 
 const args = process.argv.slice(2);
 const flag = (n: string): string | undefined => {
@@ -72,10 +77,16 @@ const messages = () => {
     return [];
   }
 };
-let kid: ReturnType<typeof spawn> | undefined;
+// Task P10.SS1.SH1.T171: the window never shows on the owner's desktop (dev/proof-window.ts).
+let win: ProofWindow | undefined;
 const openWindow = async () => {
-  kid = spawn(app, [], { env, stdio: "ignore", detached: true });
-  kid.unref();
+  win = openProofWindow({
+    app,
+    env,
+    appHome,
+    name: `fc-proof-t164-${process.pid}`,
+    show: showWindowFlag(),
+  });
   for (let i = 0; run(["status"]).status !== 0; i++) {
     if (i > 120) throw new Error("no window");
     await sleep(500);
@@ -86,12 +97,9 @@ const openWindow = async () => {
   await sleep(20000);
 };
 const closeWindow = async () => {
-  run(["do", "app.quit"]);
+  win?.close();
+  win = undefined;
   await sleep(2000);
-  try {
-    if (kid?.pid) process.kill(kid.pid);
-  } catch {}
-  kid = undefined;
 };
 const LONG = Array.from(
   { length: 30 },
