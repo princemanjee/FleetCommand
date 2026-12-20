@@ -18,7 +18,7 @@
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
-import { theme, props, closeOverlay, hc, terminals, openOverlay } from "herdr";
+import { theme, props, closeOverlay, hc, terminals, openOverlay, shared, setShared } from "herdr";
 import { iconEl, rememberFocus, machineChip, agentTags, tagChips, OK, WARN, BAD } from "./lib.js";
 import { connectBridge, takeFrames, concatBytes, asBytes, applyOutput, utf8, pathText, PATH_API, PATH_HC, PATH_READ } from "./termbridge.js";
 import { draftAfter, pasteText, keyText, isPasteKey, typedRows, inputWriter } from "./bridgeclient.js";
@@ -101,8 +101,18 @@ export function openTermPeek(addr, name) {
   return openOverlay({ mod: MOD, props: { role: "termpeek", terminal: addr, name: name ?? null }, kind: "dialog", width: 0.86, height: 0.86 });
 }
 
-// The open peek, so the palette's "peek-type:<keys>" can type into it in a check (task P10.SS1.SH1.T213).
-let OPEN = null;
+// The palette's "peek-type:<keys>" types into the open peek in a check (task P10.SS1.SH1.T213). The palette and the
+// peek are separate views: on Windows they share no module state, so the keys go through the shared key below, a
+// short numbered queue the peek reads on its tick.
+export const TYPE_KEY = "fv.peekType";
+export function queueType(spec, read = shared, write = setShared) {
+  const q = (() => { try { return read(TYPE_KEY); } catch { return null; } })();
+  const list = Array.isArray(q?.list) ? q.list : [];
+  const n = (list.length ? list[list.length - 1].n : 0) + 1;
+  try { write(TYPE_KEY, { list: [...list, { n, keys: String(spec ?? "") }].slice(-20) }); } catch {}
+  return n;
+}
+const lastTyped = () => { try { const l = shared(TYPE_KEY)?.list; return Array.isArray(l) && l.length ? l[l.length - 1].n : 0; } catch { return 0; } };
 // "{enter}", "{ctrl-c}", "{esc}", "{backspace}", "{paste:<text>}" are keys; everything else is typed as it is.
 export function devKeys(spec) {
   const out = [];
@@ -115,8 +125,7 @@ export function devKeys(spec) {
   }
   return out;
 }
-export function devType(spec) {
-  const v = OPEN;
+export function devType(v, spec) {
   if (!v) return false;
   for (const e of devKeys(spec)) {
     const cx = { notify: () => v.redraw?.(), stop_propagation: () => {}, read_from_clipboard: () => e.paste ?? null };
@@ -128,7 +137,6 @@ export function devType(spec) {
 
 export class TermPeek {
   init(cx) {
-    OPEN = this;
     this.redraw = () => { try { cx.notify(); } catch {} };
     this.p = props() ?? {};
     this.addr = String(this.p.terminal ?? "");
@@ -153,10 +161,15 @@ export class TermPeek {
     this.fh = null;
     // The keyboard comes here when the peek opens, so typing reaches the terminal without a click first.
     try { cx.spawn(async (cx) => { try { this.fh = cx.focus_handle(); this.fh.focus(); } catch {} try { cx.notify(); } catch {} }); } catch {}
-    // A typed line that came from outside this view (the palette's peek-type) is drawn on the next tick.
+    // Each tick: keys the palette's peek-type queued since the peek opened are typed (a check drives the real window
+    // this way), and a typed line not drawn yet is drawn.
+    this.typedSeen = lastTyped();
     try {
       this.drawTick = cx.timer.every(250, (cx2) => {
         if (this.closed) { try { this.drawTick?.cancel(); } catch {} return; }
+        let q = null;
+        try { q = shared(TYPE_KEY)?.list; } catch {}
+        for (const it of Array.isArray(q) ? q : []) if (it.n > this.typedSeen) { this.typedSeen = it.n; devType(this, it.keys); }
         if (this.drawn !== this.draft) { try { cx2.notify(); } catch {} }
       });
     } catch {}
@@ -278,7 +291,6 @@ export class TermPeek {
   gone() {
     if (this.closed) return;
     this.closed = true;
-    if (OPEN === this) OPEN = null;
     try { this.ws?.close(); } catch {}
     try { this.scroll?.release(); } catch {}
   }

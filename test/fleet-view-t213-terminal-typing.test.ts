@@ -267,6 +267,30 @@ describe("a terminal outside this window takes typing (P10.SS1.SH1.T213)", () =>
     await done;
   });
 
+  it("the palette's peek-type keys reach the open peek through the shared queue, only those sent after it opened", () => {
+    const store = new Map<string, unknown>();
+    const read = (k: string) => store.get(k);
+    const write = (k: string, v: unknown) => store.set(k, v);
+    expect(tp.queueType("old", read, write)).toBe(1);
+    expect(tp.queueType("echo hi{enter}", read, write)).toBe(2);
+    const list = (store.get(tp.TYPE_KEY) as { list: unknown[] }).list;
+    expect(list).toEqual([
+      { n: 1, keys: "old" },
+      { n: 2, keys: "echo hi{enter}" },
+    ]);
+    for (let i = 0; i < 30; i++) tp.queueType(`k${i}`, read, write);
+    expect(
+      (store.get(tp.TYPE_KEY) as { list: Array<{ n: number }> }).list,
+    ).toHaveLength(20);
+    expect(tp.devKeys("a {enter}{ctrl-c}{paste:x y}")).toEqual([
+      { key: "a" },
+      { key: "space" },
+      { key: "enter" },
+      { key: "c", modifiers: { control: true } },
+      { key: "v", modifiers: { control: true }, paste: "x y" },
+    ]);
+  });
+
   it("sends nothing while no bridge is connected", () => {
     mock.setProps({ role: "termpeek", terminal: "t7" });
     const view = new tp.TermPeek();
