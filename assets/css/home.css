@@ -159,6 +159,17 @@ body.hyp-env.home {
 .home-prose a,
 .home-footer a {
   color: var(--primary-strong);
+  text-decoration: underline;
+}
+/* Bold lead-ins must not read as links. */
+.home-prose strong {
+  color: var(--text);
+  font-weight: 700;
+}
+.home-prose .draft-note {
+  border-left: 3px solid var(--primary-strong);
+  padding-left: var(--space-3);
+  color: var(--text-muted);
 }
 
 /* Footer */
