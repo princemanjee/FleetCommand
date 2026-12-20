@@ -1,103 +1,110 @@
 # Spec: work kicks off and is managed layer by layer
 
 Task: P10.SS1.SH1.T214. This spec is a plan only; nothing in it is built yet.
-Evidence: `gap-report.md`. Questions and answers: `grilling.md` (decisions P10.SS1.SH1.T214.D1 to D9). Picture: `layers-today-vs-vision.svg`. Tickets: `issues/`.
+Evidence: `gap-report.md`. Questions and answers: `grilling.md` (decisions P10.SS1.SH1.T214.D1 to D10). Picture: `layers-today-vs-vision.svg`. Tickets: `issues/`. Recorded decisions: D31 and D32 in `docs/decisions.md`.
 
-**Status: draft.** It was written on 20 Dec 2026 while D1 to D9 were still open, and it assumes the recommended option of each one. When an answer differs, the sections and tickets marked with that decision are rewritten before any ticket goes into the plan. No ticket is added to the plan until all nine are answered.
+**Status, 20 Dec 2026.** The owner has answered D1 (recorded as D31) and D2 (recorded as D32). Sections 2 to 5 are built on those answers. D1 also answers D5 and most of D3. Sections 6 to 9 and the Director in section 2 still rest on recommended options while D4 and D6 to D10 are open. A section marked **(draft: Dn)** is rewritten if that answer differs. No ticket is added to the plan until the open decisions are answered.
 
 ## 1. What the owner gets
 
-The owner gives an ask in plain words: a need, a spec or a wish list. FleetCommand then:
+The owner's words (D31): "From top down i state my goals, and required deliverables,  if you need clarity ask, otherwise plan and delegate work down the line to get things done at a low cost withthe ecpectatiopn of high quality delivery."
 
-1. **Sizes the ask.** A bug or a one-Task ask becomes a Task. Anything bigger becomes a Planet with an intake Ship that grills, writes the spec and writes the tickets, then waits for the owner's go.
-2. **Puts a judging agent on a layer only where the work is big enough.** A Captain stands for a big Ship, an Admiral for a Planet with more than one Space Station in flight. Otherwise the First Mate holds that layer itself.
-3. **Prepares each Task before it starts.** The orchestrator above a Task sets its template, model, Targets, try-it steps and the files to read. The Director, which is code and costs no tokens, starts only prepared Tasks and places them on machines within the caps.
-4. **Answers decisions where the context is.** A decision climbs one rank at a time. Each rank answers what is in its scope, and the owner's own list always reaches the owner.
-5. **Refuses to guess.** An agent can report `unknown`. A `done` report must carry the try-it commands that were run and their output, and the check runs them again.
-6. **Gets cheaper on repeated work.** After three Tasks of one kind, an orchestrator drafts a narrow template and proves it on one item. A template steps down to a cheaper route after three passes in a row, and goes back up on one failure.
-7. **Gives each agent only the rules of its rank,** as a generated rule card in the brief.
+1. **The owner states goals and required deliverables to one agent, the Orchestrator.** He does not mind whether it is called the Orchestrator or the First Mate.
+2. **Every ask goes through grill, spec and tickets** before any build starts (D32).
+3. **Every layer below the owner is an orchestrator of its own level.** Each one takes orders from the layer above, plans and delegates to the layer below, and is given only its own scope (D31).
+4. **A question goes up one level at a time.** A layer answers what is in its scope and passes the rest up. Only what no layer below him can answer reaches the owner (D31).
+5. **Low cost, high quality.** Every agent is built with the six fields of rule pack section 13. The lower the layer, the narrower its job, the cheaper its model and the lower its effort. A layer is woken only when something in its scope changes.
+6. **Agents refuse to guess, specialize on repeated work and get cheaper by proof** (sections 6 to 9, drafts).
 
-The owner talks to one agent, the First Mate, for the whole mesh (D1).
+## 2. The chain (D31; the Director is draft: D10)
 
-## 2. The chain after this spec (D1, D3)
+| Level | Plain word | Screen name | One for | Holds | Takes orders from | Asks |
+|---|---|---|---|---|---|---|
+| 0 | owner | Fleet Admiral | | everything | nobody | nobody |
+| 1 | top orchestrator | Orchestrator (also called First Mate) | the whole mesh | the owner's goals and deliverables; one line of status from each machine agent | the owner | the owner |
+| 2 | director | Director | the whole mesh | which machine has room, the caps and spawn order of the charter's `[director]` table | the Orchestrator | the Orchestrator |
+| 3 | machine agent | First Mate of that machine | each machine (Sector) | that machine's spacedocks and their Planets | the Director | the Director |
+| 4 | epic agent | Admiral | each Planet | `scopedContext` of the Planet | its machine agent | its machine agent |
+| 5 | feature agent | Commodore (new) | each Space Station | the Space Station, its Ships by title and status | its Admiral | its Admiral |
+| 6 | sprint agent | Captain | each Ship | the Ship and its Tasks | its Commodore | its Commodore |
+| 7 | task agent | Commander | each Task | the Task and its Targets | its Captain | its Captain |
+| 8 | work item agent | Fighter (flown by a Lieutenant) | each Target | the Target | its Commander | its Commander |
 
-| Rank | Stands when | Built from | Holds | Reports to |
-|---|---|---|---|---|
-| Fleet Admiral | always (the owner) | | everything | nobody |
-| First Mate | always: one for the mesh, using the Director as its engine | `first-mate` template | the fleet: spacedocks, Planets, Admirals, and every layer with no orchestrator of its own | the owner |
-| Admiral | a Planet with 2 or more Space Stations that are not done and have a Task in flight | `admiral` template | `scopedContext` of the Planet | the First Mate |
-| Captain | a Ship with `ship.big_task_threshold` or more open Tasks (charter, default 3) | `captain` template | `scopedContext` of the Ship | its Admiral, or the First Mate when there is none |
-| Commander | one per started Task | the Task's template | its Task and Targets | its Captain, or the next orchestrator up |
-| Fighter (Lieutenant) | when a Commander starts one | a Lieutenant template | its Target | its Commander |
+- **Names.** The owner said "i dont care what name it uses". The table keeps every screen name in use today. It adds **Commodore** for the new feature layer, the naval rank between Admiral and Captain, and calls the machine agent the "First Mate of that machine", which is what each machine's First Mate is today. Plain words in `GLOSSARY.md` follow the owner's: machine agent, epic agent, feature agent, sprint agent, task agent, work item agent.
+- **What changes from D18:** a Space Station gets its own layer, and the Director becomes a layer of the chain (`src/chain.ts`, `rankForLevel`). Every other rank stays.
+- **The Director (draft: D10).** It stays code at zero tokens, as today (`src/director.ts`). Its "orders" from the Orchestrator are the priorities, the caps and the per-machine placement in the charter, which the Orchestrator sets with `fleetctl director set`. It hands each machine agent the work placed on that machine. A placement it cannot make (no machine signed in, every cap full past a time limit) goes up to the Orchestrator as a question. If the owner answers D10 with option 2, the Director becomes an agent with a template, and a ticket is added.
+- **Every layer stands as an agent** for each item that is not done and has work under it in flight (D31: "Every layer beloew me is an orchestrator of that level"). An orchestrator stops when its item is done. The watcher starts nothing itself: it wakes the layer above to start or stop one, at zero tokens.
+- **Each layer delegates.** It reads its item's scope, plans the items below it (with try-it steps for each), sends each child orchestrator its orders, and reports one line up. It edits no code (levels 1 to 6). Only task agents and work item agents change files.
+- **Cost.** Each agent is built from a template (section 13 of the rule pack). Levels 1 to 4 run on Opus at high effort, levels 5 and 6 on Sonnet at medium effort, and levels 7 and 8 on whatever their template names (the route ladder, section 8). An orchestrator is woken only by the change check, never on a timer with nothing new (ADR 0004).
+- **Rule pack.** Section 13 says the owner talks only to the First Mate, the Director is the First Mate's engine, and a small Ship has no Captain. D31 is newer and is his explicit word, so it wins (rule pack section 0). Section 13 is brought into line by a PRMLLMLibrary Task, which the First Mate opens.
 
-- The Orchestrator rank is removed: `src/chain.ts`, `src/orchestrator*.ts`, `fleetctl orchestrator`, `GLOSSARY.md`, D18's entry (marked "changed by") and the supervisor contract. Each machine keeps its watcher and its Director pass. Only the First Mate's own machine runs the First Mate (D1).
-- "Stands when" is checked by code in the watcher, at no token cost. The First Mate is woken to start, or to stop, an orchestrator when the rule changes for a Planet or a Ship.
-- Every rank that stands as an agent starts from a template with the six fields of rule pack section 13. New built-in templates `first-mate` and `admiral` are added, and `captain.toml` is used by `fleetctl captain start` (S1).
+## 3. Every ask through grill, spec and tickets (D32)
 
-## 3. Intake (D2)
+- `fleetctl ask "<the ask>" [--project <name>]`, and FleetView's ask box, record the ask exactly as given. It goes to the Orchestrator.
+- The Orchestrator decides where the ask belongs. A new goal gets a new Planet. A bug or a small change goes under the project's standing Planet (Bugs or Ad hoc), as its own Space Station. Either way, the first Ship is "Intake" and holds one grill, spec and tickets Task, using the grill brief in `src/brief.ts` (`grillStages()`) with no Scans.
+- **Grill.** The grill's questions climb the chain like any other question (section 5): each layer above answers what it can, and only what is left reaches the owner on the Decisions page. A grill that finds nothing open writes "no open questions" with its reasons and goes straight on to the spec. This is the plan's reading of "Everything goes through grill, spec and tickets": the step always runs, but it asks the owner nothing that needs no answer.
+- **Spec and tickets.** The spec is written in the item's `.scratch/<feature>/spec.md`, and the tickets in `issues/`, each with try-it steps, at most 5 Space Stations per Planet. The tickets become the build Ships' Tasks.
+- **Build.** The build Ships are held until the owner's go (rule pack section 2; the same hold as Assimilation's Build). Then the work is delegated down the chain.
+- **D20 changes.** D20 gave an agent started from FleetView without a Task its own Task in the Ad hoc Ship, dispatched at once. D32 ("Everything") is newer, so that start becomes an ask: it gets an Intake Ship like any other.
+- A bug report (`fleetctl bug add`) follows the same path. Its Intake Task is short, because a bug usually has nothing to grill.
 
-- `fleetctl ask "<the ask>" [--project <name>]`, and the same from FleetView's ask box, records the ask exactly as given and sizes it.
-- **Sizing** is a short call on the First Mate's cheap route, with no tools. It answers `task` or `planet`, with a one-line reason. The First Mate may overrule it with `--as task|planet`. A bug report (`fleetctl bug add`) is always `task`.
-- **`task`:** a Task in the Ad hoc Ship (or the Bugs Ship for a bug), as today.
-- **`planet`:** a new Planet titled from the ask, with Ship 1 "Intake", which holds one grill, spec and tickets Task (the Assimilation grill brief, `grillStages()` in `src/brief.ts`, without Scans). Each ticket becomes a Task under a Space Station and Ship that the spec names, with at most 5 Space Stations per Planet. The build Ships stay held until the owner's go, the same hold as Assimilation's Build.
-- The ask text and the sizing reason are kept on the Planet or Task, so the Ship's Log shows why it was sized that way.
+## 4. Delegate, then start (D31; who starts is draft: D4)
 
-## 4. Prepare, then start (D4, S2)
+- Each layer prepares the items below it before they start: `fleetctl task prepare <task> --agent <slug> [--model M] [--target "<text>"]... [--read <path>]... --try "<step>"...`. It sets the Task's template, model, Targets, read list and try-it steps, and marks it `prepared`. The Captain prepares its Ship's Tasks, the Commodore its Space Station's Ships, and the Admiral its Planet's Space Stations.
+- The Director starts only Tasks that are ready, unblocked, unassigned **and prepared**, and places them on machines within the caps. A ready Task left unprepared for longer than `prepare_wait_minutes` (charter, default 10) wakes its Captain once.
+- The brief gains a "Read first" block and puts the try-it steps under "Done means".
+- `agent-suggest` no longer falls back silently to `builder` for grill, spec, research, review or docs Tasks (S2).
 
-- A Task gets a `prepared` mark. It is set by `fleetctl task prepare <task> --agent <slug> [--model M] [--target "<text>"]... [--read <path>]... --try "<step>"...`, run by the orchestrator above the Task (the Captain, otherwise the First Mate).
-- The Director starts only Tasks that are ready, unblocked, unassigned **and prepared**. A Task that is not prepared and has been ready for longer than `prepare_wait_minutes` (default 10) wakes its orchestrator once.
-- The brief gains a "Read first" block listing the `--read` paths, and puts the try-it steps under "Done means".
-- **S2:** `agent-suggest` no longer falls back silently to `builder` when the title or description says grill, spec, research, review or docs. It picks the matching template, or leaves the Task unprepared, which wakes the orchestrator.
+## 5. Questions go up one level at a time (D31; answers D5)
 
-## 5. Decisions climb one rank at a time (D5)
+- A `needs-decision` or `unknown` report is held `with: <level>`, the layer directly above the reporter: a work item agent's goes to its Commander, a Commander's to its Captain, and so on up to the Orchestrator and then the owner.
+- That layer answers with `fleetctl answer <id> --by <level>` when the decision is in its scope, or passes it up with `fleetctl hold up <id> "<why>"`. The watcher wakes the layer that holds it.
+- **These always reach the owner** (rule pack D9), and only the owner's Decisions page can answer them: taste (look, wording, product direction), money, job application submissions, destructive or irreversible steps, and anything outside the ask. They still climb one level at a time, but each layer may only pass them up, so the record shows the path.
+- The Decisions page shows which level holds each decision, and filters to "waiting on me" by default.
 
-- A `needs-decision` report goes to the nearest standing orchestrator above the reporter: the Captain, else the Admiral, else the First Mate. It is held as today, with a new field `with: <rank>`.
-- That rank answers with `fleetctl answer <id> --by captain|admiral|first-mate` when the decision is inside its scope, or passes it up with `fleetctl hold up <id> "<why>"`.
-- **These always go straight to the owner** (rule pack D9), and only the owner's Decisions page can answer them: taste (look, wording, product direction), money, job application submissions, destructive or irreversible steps, and anything outside the ask. A decision carries its category, and `--by` refuses a rank that may not answer it.
-- The Decisions page shows who holds each decision. Its default filter is "waiting on me".
+## 6. "I don't know" (draft: D8)
 
-## 6. "I don't know" (D8)
-
-- `fleetctl report unknown "<what could not be established>" --key <slug>` holds a decision with the options "look further with <named step>", "stop here" and "ask the owner". It closes like a `needs-decision`.
-- `fleetctl report done "<line>" --proof <file>`. The proof file lists each try-it step with the command that was run and its output, and is written by `fleetctl proof run`, which runs the Task's try-it commands and records them. `report done` without proof is refused for a build Task.
-- Before it accepts, `fleetctl task accept` runs the proof's commands again in the Berth and compares the exit codes. A mismatch refuses the accept and rejects the Task, showing both outputs. `fleetctl proof check <task>` runs the same comparison on its own.
+- `fleetctl report unknown "<what could not be established>" --key <slug>` holds a question with the options "look further with <named step>", "stop here" and "ask the level above". It climbs like any question (section 5).
+- `fleetctl report done "<line>" --proof <file>`. The proof file lists each try-it step with the command that was run and its output, written by `fleetctl proof run`. `report done` without proof is refused for a build Task.
+- Before it accepts, `fleetctl task accept` runs the proof's commands again in the Berth and compares exit codes. A mismatch refuses the accept and rejects the Task, showing both outputs. `fleetctl proof check <task>` runs the same comparison on its own.
 - Every brief carries the line: "If you cannot establish something, say so with `fleetctl report unknown`; a guess reported as fact is a failure."
 
-## 7. Specialized agents from repeated work (D6)
+## 7. Specialized agents from repeated work (draft: D6)
 
-- The watcher counts accepted Tasks by kind: the template they used, plus the top words of their titles, the same word match as `agent-suggest`. When three Tasks of one kind were done by a general template (`builder`), it wakes the orchestrator with a proposal.
-- The orchestrator runs `fleetctl agent template draft` with those three Tasks as examples, saves the draft with `--scope project` (ADR 0013), and proves it with one Task. The First Mate checks the result before the template is used again.
+- The watcher counts accepted Tasks by kind (the template plus the top title words, using `agent-suggest`'s word match). When three Tasks of one kind were done by `builder`, it wakes the Captain holding the next such Task with a proposal.
+- The Captain runs `fleetctl agent template draft --from <three tasks>`, saves the draft with `--scope project` (ADR 0013) as a `trial` template, and proves it on one Task. The level above checks the result before the template is used again.
 - A fleet-wide copy is still made only through a Task (ADR 0013).
 
-## 8. Cheaper routes by proof (D7)
+## 8. Cheaper routes by proof (draft: D7)
 
-- Each template keeps a route ladder, for example `routes = ["claude-code:sonnet", "claude-code:haiku", "opencode:omniroute/qwen3-coder"]`, and a current step.
-- After 3 accepted Tasks in a row whose proof passed the check on the current step, the next Task of that template runs on the next step down. One rejected or failed Task moves it back up a step and resets the count.
-- `fleetctl agent template show` prints the ladder, the current step and the record behind it. This gives the per-template success rate the gap report found missing (V17).
+- Each template keeps a route ladder (for example `routes = ["claude-code:sonnet", "claude-code:haiku", "opencode:omniroute/qwen3-coder"]`) and a current step.
+- After 3 accepted Tasks in a row whose proof passed at accept, the next Task of that template runs one step down. One rejected or failed Task moves it back up a step and resets the count.
+- `fleetctl agent template show` prints the ladder, the current step and its record.
 - The provider caps in rule pack section 8 still bound every step.
 
-## 9. Rule cards per rank (D9)
+## 9. Rule cards per level (draft: D9)
 
-- `scripts/rule-cards.ts` reads the rule pack and writes one card per rank (`first-mate`, `admiral`, `captain`, `commander`, `lieutenant`) from tags in the pack. A tag that names an unknown rank fails the script. The cards are rerunnable output and are never hand-edited.
-- The brief includes the rank's card. Commanders and Fighters start with global instructions off (`--setting-sources project` for Claude Code, the matching flag for each Ship Class), and so without the full pack. The First Mate keeps the full pack.
-- Tagging the rule pack is a change in PRMLLMLibrary, made by its own Task.
+- `scripts/rule-cards.ts` reads the rule pack and writes one card per level from tags in the pack. A tag naming an unknown level fails the script. The cards are rerunnable output, never hand-edited.
+- The brief includes the level's card. Task agents and work item agents start with global instructions off. The Orchestrator keeps the full pack.
+- Tagging the rule pack is a PRMLLMLibrary Task.
 
 ## 10. What stays out
 
 - Building anything is out of scope for P10.SS1.SH1.T214.
-- No change to the Berth sandbox, to land automation or to the merge guard.
-- No new screens beyond the Decisions page's holder column and filter, and the ask box.
+- No change to the Berth sandbox, land automation or the merge guard.
+- No new screens beyond the Decisions page's holder column and filter, the ask box, and the new levels in the chain and topology views.
 
 ## 11. Planets and tickets (at most 5 Space Stations per Planet)
 
-| Planet | Space Station | Ticket |
+| Planet | Space Station | Tickets |
 |---|---|---|
-| Command chain that matches the vision | One First Mate for the mesh (D1, S3) | 01 |
-| | Orchestrators built from templates and stood up by size (D3, S1) | 02, 03 |
-| | Prepare, then start (D4, S2) | 04 |
-| | Decisions climb one rank at a time (D5) | 05 |
-| | Intake with a size gate (D2) | 06 |
-| Honest, specialized, cheaper agents | "I don't know" and proof on done (D8) | 07 |
-| | Specialized agents from repeated work (D6) | 08 |
-| | Cheaper routes by proof (D7) | 09 |
-| | Rule cards per rank (D9) | 10 |
+| A. Every layer an orchestrator (D31) | A1. The chain in code and docs, with the Director as a layer | 01, 02 |
+| | A2. Every level built from a template | 03 |
+| | A3. Feature agents, and an orchestrator standing at every level | 04, 05 |
+| | A4. Delegate, then start | 06 |
+| | A5. Questions go up one level at a time | 07 |
+| B. Every ask through grill, spec and tickets; honest, cheaper agents | B1. Intake: every ask through grill, spec and tickets (D32) | 08 |
+| | B2. "I don't know" and proof on done (D8) | 09 |
+| | B3. Specialized agents from repeated work (D6) | 10 |
+| | B4. Cheaper routes by proof (D7) | 11 |
+| | B5. Rule cards per level (D9) | 12 |
