@@ -905,6 +905,18 @@ On 19 Dec four Tasks sat blocked with every dependency done and no reason record
 
 The check is `bun test test/blocked-review.test.ts`. The try-it is `bun scripts/try-blocked-review.ts`: a throwaway home with one Task blocked on each kind of reason, one on free words and one with none (`scripts/blocked-standin.ts`); each reason is resolved in turn and the script checks that the next pass unblocks exactly that Task, then prints the supervisor log.
 
+### Changing the limits (task P27.SS2.SH1.T3)
+
+`fleetctl director set` is the one way to change the `[director]` table; FleetView uses it and never writes the file itself (`src/director-set.ts`, `src/director-set-cli.ts`).
+
+- `director set cap <class|class.model> <n>`, `director set machine <name> [--min-cloud n] [--max-cloud n] [--min-local n] [--max-local n] [--min-free-gb n] [--local-allowed [true|false]] [--degraded <why> | --not-degraded]`, `director set order <name,name,...>` and `director set primary <name>`.
+- The file is edited as text: only the changed value moves, with its comment kept in its column. Every other comment, blank line and key stays as it was. A key that is not there yet is added as one line after the table's last key; `order` moves whole machine blocks, comments with them.
+- Two guards run before anything is written: the edited text must parse to the old file plus the one change, and the charter check (`parseCharter`) must accept it. If either refuses, the message says why and the file is unchanged. A value the file already has writes nothing.
+- The charter is the first registered project's that has a `[director]`, or the file named by `--file <ops.toml>`.
+- `director show [--json]` prints every class cap, model cap, machine limit, override and the primary machine (`null` when none). Overrides come from `[[director.overrides]]` once the charter keeps them; until then the list is empty.
+
+The check is `bun test test/director-set.test.ts`.
+
 ## Teardown and recovery
 
 `fleetctl teardown <task> [--force] [--repo DIR] [--json]` is the inverse of dispatch, and `fleetctl recover [--repo DIR] [--json]` rebuilds the map of Tasks to terminals after a core restart. The code is in `src/teardown.ts` and `src/teardown-cli.ts`; they add no second copy of the isolated copy, the terminal close, the ledger or the labels: they use `src/berth.ts`, `closeAgent` in `src/adapters.ts`, `src/ledger.ts` and the `fleet.task` label from `src/dispatch.ts`. Like `dispatch` they reach the core the way `fleetctl agent` does and never start one.
