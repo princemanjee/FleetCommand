@@ -6,7 +6,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const keys = JSON.parse(
-  readFileSync(join(import.meta.dir, "..", "mods", "fleet-view", "keys.json"), "utf8"),
+  readFileSync(
+    join(import.meta.dir, "..", "mods", "fleet-view", "keys.json"),
+    "utf8",
+  ),
 ) as Record<string, Record<string, string>>;
 
 describe("FleetView zoom keys", () => {
