@@ -24,8 +24,8 @@ for v in $LIST; do
       set -euo pipefail
       cd /v
       tar --numeric-owner --xattrs --acls --same-owner -xpf "/in/$1.tar"
-      n=$(find . | wc -l)
-      b=$(find . -type f -printf "%s\n" | awk "{s+=\$1} END {print s+0}")
+      n=$(find . ! -type s | wc -l)
+      b=$(find . -type f -printf "%i %s\n" | sort -u | awk "{s+=\$2} END {print s+0}")
       echo "$n $b"
       [ "$n" = "$2" ] && [ "$b" = "$3" ]' _ "$v" "$wn" "$wb" > "$R/logs/volr-$v.check" 2>&1
   rc=$?

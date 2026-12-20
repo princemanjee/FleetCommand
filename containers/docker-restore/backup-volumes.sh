@@ -18,8 +18,9 @@ for v in $LIST; do
       set -euo pipefail
       cd /v
       tar --numeric-owner --xattrs --acls -cpf "/out/$1.tar" .
-      want_n=$(find . | wc -l)
-      want_b=$(find . -type f -printf "%s\n" | awk "{s+=\$1} END {print s+0}")
+      # sockets are not archived (tar cannot hold them); hard-linked data is stored once
+      want_n=$(find . ! -type s | wc -l)
+      want_b=$(find . -type f -printf "%i %s\n" | sort -u | awk "{s+=\$2} END {print s+0}")
       got_n=$(tar -tf "/out/$1.tar" | wc -l)
       got_b=$(tar -tvf "/out/$1.tar" | awk "substr(\$1,1,1)==\"-\" {s+=\$3} END {print s+0}")
       echo "$want_n $want_b $got_n $got_b"
