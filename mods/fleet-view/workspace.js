@@ -30,6 +30,7 @@ import { shipslogView, loadShipsLog, shipslogInput, shipslogRepair } from "./shi
 import { assimilationsView, loadAssimilations, loadAssimilation, loadGrilling } from "./assimilationsview.js";
 import { bugsView, loadBugs } from "./bugsview.js";
 import { templatesView } from "./templatesview.js";
+import { limitsView } from "./limitsview.js";
 import { mailboxView } from "./mailbox.js";
 import { openTaskCount, compareTasks, idQuery, matchesId, isPlanet, tasksOnly, answeredLater } from "./counts.js";
 import { spendView } from "./spendview.js";
@@ -277,6 +278,7 @@ export class Workspace {
     else if (v.kind === "assimilations") body = assimilationsView(this, t, cx);
     else if (v.kind === "bugs") body = bugsView(this, t, cx, openForm);
     else if (v.kind === "templates") body = templatesView(this, t, cx);
+    else if (v.kind === "limits") body = limitsView(this, t, cx);
     else if (v.kind === "topology") body = topologyView(this, t, cx);
     else if (v.kind === "tasks-page") body = tasksView(this, t, cx);
     else body = this.projectView(t, v, cx);
