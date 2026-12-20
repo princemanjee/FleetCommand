@@ -24,6 +24,8 @@ export const SUPERVISOR_STARTED_KIND = "supervisor.started";
 export const SUPERVISOR_UNBLOCKED_KIND = "supervisor.unblocked";
 /** The Director raised a Task blocked with no recorded reason to the First Mate, once (task P10.SS1.SH1.T172). */
 export const SUPERVISOR_RAISED_KIND = "supervisor.raised";
+/** A timed override of a cap or machine limit ended and was removed from the charter (task P27.SS2.SH1.T2). */
+export const SUPERVISOR_OVERRIDE_ENDED_KIND = "supervisor.override_ended";
 
 /** The supervision verbs the First Mate (and the Director) can note with `fleetctl supervisor note`. */
 export const SUPERVISOR_NOTE_VERBS = [
@@ -35,6 +37,7 @@ export const SUPERVISOR_NOTE_VERBS = [
   "started",
   "unblocked",
   "raised",
+  "override_ended",
 ] as const;
 export type SupervisorNoteVerb = (typeof SUPERVISOR_NOTE_VERBS)[number];
 
@@ -49,6 +52,7 @@ export const SUPERVISOR_NOTE_KIND_MAP: Readonly<
   started: SUPERVISOR_STARTED_KIND,
   unblocked: SUPERVISOR_UNBLOCKED_KIND,
   raised: SUPERVISOR_RAISED_KIND,
+  override_ended: SUPERVISOR_OVERRIDE_ENDED_KIND,
 };
 
 export const SUPERVISOR_NOTE_KINDS: ReadonlySet<string> = new Set(

@@ -109,6 +109,7 @@ Note every check, nudge, retry, hand-off and skip on a Commander with `fleetctl 
 - `started`: you started a ready Task yourself (say where, on which route and why); the Director writes these too.
 - `unblocked`: a blocked Task went back to todo because what it waited on is gone. The Director checks every blocked Task each pass and writes these. Every block records its reason (`fleetctl task block <task> --reason "decision <id>|after <task>|login <machine> <class>|machine <name>|owner <key>"`); a key is closed by a `resolved` report from the Task's berth.
 - `raised`: the Director found a Task blocked with no recorded reason and raised it to you, once. Record what it waits on or unblock it.
+- `override_ended`: a timed override of a cap or machine limit (`fleetctl director override`) passed its time, or was ended by hand, and was removed from the charter; the normal value applies again. The Director writes these.
 
 ### Nudge limits
 
