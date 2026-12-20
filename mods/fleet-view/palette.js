@@ -173,6 +173,16 @@ export function runCommand(c) {
     showCenter("mp-view");
     return;
   }
+  // "services:all" shows Machines > Services; "services:<machine>" a machine's Services tab, so a check can show
+  // the real window without the pointer (task P27.SS1.SH1.T3).
+  const sv = /^services[:=](.+)$/.exec(String(c));
+  if (sv) {
+    const who = sv[1].trim();
+    if (who === "all") setShared("mp.view", { kind: "services" });
+    else openVm(who, "services");
+    showCenter("mp-view");
+    return;
+  }
   // "peek:<address>" opens the look-only terminal peek for that address, as clicking a remote agent does (task P10.SS1.SH1.T72).
   const pk = /^peek[:=](.+)$/.exec(String(c));
   if (pk) {

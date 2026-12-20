@@ -352,6 +352,24 @@
       "note": "assigns the task, sends the new owner a mailbox message about it and keeps the same line as a task note"
     },
     {
+      "hp": "services list",
+      "args": "",
+      "hpOutput": "json: { this_host, services: [{ name, what, host, may_run_on, locked, movable, state, saw, checked_at, keeper }] }",
+      "fleetctl": "fleetctl services list --json",
+      "output": "json: the same shape",
+      "status": "implemented",
+      "note": "Machines > Services and each machine's Services tab; the page reads no file, only this answer"
+    },
+    {
+      "hp": "services move",
+      "args": "<name>",
+      "hpOutput": "text: the move's steps",
+      "fleetctl": "fleetctl services move <name> --to <machine>",
+      "output": "text: the move's steps; a locked service is always refused",
+      "status": "implemented",
+      "note": "the host picker and Move button on a movable service (OmniRoute, the plan home, the First Mate); a locked row shows no button"
+    },
+    {
       "hp": "task note",
       "args": "<id> <text>",
       "hpOutput": "text: ok",

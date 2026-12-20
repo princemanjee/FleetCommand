@@ -226,7 +226,7 @@ export class Lights {
 // sub-view of the project or machine (the explorer's children), Home/End, 1–6, Enter/↓ into the view,
 // "." the entity's actions (palette), Esc back to the view.
 export const PROJECT_TABS = [["overview", "Overview"], ["agents", "Agents"], ["tasks", "Tasks"], ["epics", "Epics"], ["machines", "Machines"], ["activity", "Activity"], ["plan", "Plan"], ["board", "Board"], ["prs", "Pull requests"]];
-export const VM_TABS = [["overview", "Overview"], ["editor", "Editor"], ["access", "Access"]];
+export const VM_TABS = [["overview", "Overview"], ["services", "Services"], ["editor", "Editor"], ["access", "Access"]];
 // Opens a sub-view of the current project / machine (the machine Editor starts the editor).
 export function pickTab(k) {
   const v = view();
@@ -490,6 +490,7 @@ export class Header {
       return this.frame(t, crumbs(["Clipboard"]), act("mp-h-clip", "plus", "Add snippet", () => openForm("snippet", {})), seg, null);
     }
     if (v.kind === "machines") return this.frame(t, crumbs([["Machines", reveal("vms")], "All machines"]), (engineHas("vm", "add") ? act("mp-h-vadd", "plus", "Add machine", () => openForm("vm-add", {})) : null), seg, `${this.machines.length} machine${this.machines.length === 1 ? "" : "s"}`);
+    if (v.kind === "services") return this.frame(t, crumbs([["Machines", reveal("vms")], "Services"]), null, seg, "Which machine hosts which service");
     if (v.kind === "settings") return this.frame(t, crumbs(["Settings"]), null, seg, null);
     if (v.kind === "topology") return this.frame(t, crumbs(["Topology"]), null, seg, null);
     if (v.kind === "tasks-page") return this.frame(t, crumbs(["Tasks"]), null, seg, null);
