@@ -24,6 +24,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, posix } from "node:path";
+import { readFleetSettings } from "./fleet-home.ts";
 
 export interface ServiceProbe {
   /** An HTTP(S) address that must answer with one of `codes` (default: any status below 500). */
@@ -40,6 +41,8 @@ export interface ServiceProbe {
   machine?: string;
   /** A launch agent that must be loaded with a running process. */
   launchd?: string;
+  /** The plan home: answers when the fleet setting `plan_home_sector` names a Sector. */
+  planHome?: boolean;
   /** A file holding a process id (plain, or JSON with "pid"; `~/` and `<fleet home>/` allowed) whose process runs. */
   pidfile?: string;
 }
@@ -55,6 +58,16 @@ export interface ServiceDef {
   start?: string[];
   /** Docker Desktop only: restart the app when its engine has not answered this long while it runs. */
   restartAfterMs?: number;
+  /** The Sector that runs it, or `every` for a per-machine service. Default `macos` (a legacy mac-services.json). */
+  host?: string;
+  /** The fleet setting that names the host (`plan_home_sector`), so the host has no second copy here. */
+  host_setting?: string;
+  /** The Sectors it may run on (`every` for a per-machine service). Default: just its host. */
+  may_run_on?: string[];
+  /** The rule that ties it to its may_run_on Sectors: it cannot be moved off them. */
+  locked?: string;
+  /** Not built yet: the list shows it, no probe runs and nothing is posted (a one-line reason). */
+  planned?: string;
 }
 
 export interface ServicesFile {
@@ -93,29 +106,73 @@ export function expandHome(s: string, h = home()): string {
   return s === "~" ? h : s.startsWith("~/") ? posix.join(h, s.slice(2)) : s;
 }
 
+/** The fleet-wide list (task P27.SS1.SH1.T1). */
 export function servicesPath(fleetHome: string): string {
+  return join(fleetHome, "services.json");
+}
+/** The Mac-only list it replaces; read as the Mac's list until `fleetctl services migrate` writes services.json. */
+export function legacyServicesPath(fleetHome: string): string {
   return join(fleetHome, "mac-services.json");
 }
 
+/** The Sector the legacy list belongs to (ADR 0003's default name for the Mac). */
+export const MAC_SECTOR = "macos";
+/** A per-machine service (the watcher) has this for its host and its may_run_on. */
+export const EVERY = "every";
+
+/** Why this service's host, may_run_on and lock do not fit, or undefined when they do. */
+export function hostProblem(s: ServiceDef): string | undefined {
+  if (s.host_setting !== undefined && s.host !== undefined)
+    return `${s.name}: names its host twice (host and host_setting); the setting is the one copy`;
+  const host =
+    s.host_setting !== undefined ? undefined : (s.host ?? MAC_SECTOR);
+  const may = s.may_run_on ?? (host === undefined ? undefined : [host]);
+  if (s.locked !== undefined) {
+    if (s.locked.trim() === "")
+      return `${s.name}: locked must name the rule that ties it`;
+    if (host === undefined)
+      return `${s.name}: locked by "${s.locked}" but its host comes from the setting ${s.host_setting}, so it cannot be locked`;
+    if (!may?.includes(host))
+      return `${s.name}: locked by "${s.locked}" to ${(may ?? []).join(", ") || "no Sector"}, but its host is ${host}, which is outside may_run_on`;
+  }
+  return undefined;
+}
+
+/** The list: services.json, else the legacy mac-services.json (every service then hosted on the Mac). */
 export function readServices(fleetHome: string): ServicesFile | undefined {
-  const f = servicesPath(fleetHome);
-  if (!existsSync(f)) return undefined;
-  const v = JSON.parse(readFileSync(f, "utf8")) as Partial<ServicesFile>;
-  if (!Array.isArray(v.services))
-    throw new Error(`${f}: "services" must be a list`);
-  for (const s of v.services)
-    if (
-      !s ||
-      typeof s.name !== "string" ||
-      !/^[a-z0-9][a-z0-9-]*$/.test(s.name) ||
-      !s.probe
-    )
-      throw new Error(
-        `${f}: every service needs a name (lower case, digits, -) and a probe`,
-      );
-  for (const s of v.services)
-    (s.probe as { [FLEET_HOME]?: string })[FLEET_HOME] = fleetHome;
-  return { chat: v.chat, services: v.services };
+  for (const f of [servicesPath(fleetHome), legacyServicesPath(fleetHome)]) {
+    if (!existsSync(f)) continue;
+    const v = JSON.parse(readFileSync(f, "utf8")) as Partial<ServicesFile>;
+    if (!Array.isArray(v.services))
+      throw new Error(`${f}: "services" must be a list`);
+    for (const s of v.services)
+      if (
+        !s ||
+        typeof s.name !== "string" ||
+        !/^[a-z0-9][a-z0-9-]*$/.test(s.name) ||
+        !s.probe
+      )
+        throw new Error(
+          `${f}: every service needs a name (lower case, digits, -) and a probe`,
+        );
+    for (const s of v.services) {
+      const why = hostProblem(s);
+      if (why !== undefined) throw new Error(`${f}: ${why}`);
+    }
+    for (const s of v.services)
+      (s.probe as { [FLEET_HOME]?: string })[FLEET_HOME] = fleetHome;
+    return { chat: v.chat, services: v.services };
+  }
+  return undefined;
+}
+
+/** The plan home sector in the fleet settings of `fleetHome`, or undefined. */
+export function planHomeOf(fleetHome: string): string | undefined {
+  try {
+    return readFleetSettings(fleetHome)?.plan_home_sector;
+  } catch {
+    return undefined;
+  }
 }
 
 export interface Answer {
@@ -129,6 +186,7 @@ export interface Answer {
 export function probe(def: ServiceDef, run: Runner = realRun): Answer {
   const p = def.probe;
   const a = (ok: boolean, saw: string): Answer => ({ name: def.name, ok, saw });
+  if (def.planned !== undefined) return a(true, `planned: ${def.planned}`);
   if (p.http !== undefined) {
     const argv = [
       "curl",
@@ -204,6 +262,12 @@ export function probe(def: ServiceDef, run: Runner = realRun): Answer {
     return pid
       ? a(true, `running, pid ${pid}`)
       : a(false, "loaded, not running");
+  }
+  if (p.planHome) {
+    const sector = planHomeOf(fleetHomeFor(p));
+    return sector === undefined
+      ? a(false, "no plan home set (fleetctl plan home <sector>)")
+      : a(true, `plan home: ${sector}`);
   }
   if (p.pidfile !== undefined) {
     let pid = 0;
@@ -465,14 +529,18 @@ export interface WatchMemory {
  * What the watcher posts after one check: after the login every service that does not answer; later a service
  * down at two checks running (one bad answer is not posted), and a posted one that answers again.
  */
-export function watchLines(mem: WatchMemory, answers: Answer[]): string[] {
+export function watchLines(
+  mem: WatchMemory,
+  answers: Answer[],
+  where = "Mac",
+): string[] {
   const out: string[] = [];
   const downNow = answers.filter((a) => !a.ok);
   if (!mem.first) {
     mem.first = true;
     if (downNow.length)
       out.push(
-        `After the Mac's login, ${downNow.length} service${downNow.length === 1 ? " does" : "s do"} not answer: ${downNow.map((a) => `${a.name} (${a.saw})`).join(", ")}. Check: fleetctl services check`,
+        `After the ${where}'s login, ${downNow.length} service${downNow.length === 1 ? " does" : "s do"} not answer: ${downNow.map((a) => `${a.name} (${a.saw})`).join(", ")}. Check: fleetctl services check`,
       );
     mem.down = Object.fromEntries(downNow.map((a) => [a.name, 2]));
     return out.map(trimLine);
@@ -483,17 +551,19 @@ export function watchLines(mem: WatchMemory, answers: Answer[]): string[] {
   const back = answers.filter((a) => a.ok && (mem.down[a.name] ?? 0) >= 2);
   if (newly.length)
     out.push(
-      `On the Mac, down: ${newly.map((a) => `${a.name} (${a.saw})`).join(", ")}. Check: fleetctl services check`,
+      `On the ${where}, down: ${newly.map((a) => `${a.name} (${a.saw})`).join(", ")}. Check: fleetctl services check`,
     );
   if (back.length)
-    out.push(`On the Mac, back: ${back.map((a) => a.name).join(", ")}`);
+    out.push(`On the ${where}, back: ${back.map((a) => a.name).join(", ")}`);
   mem.down = next;
   return out.map(trimLine);
 }
 const trimLine = (l: string) => (l.length > 480 ? `${l.slice(0, 477)}...` : l);
 
 export const SERVICES_USAGE = [
-  "Usage: fleetctl services check [--json] [--post]",
+  "Usage: fleetctl services list [--json] [--check]",
+  "       fleetctl services migrate",
+  "       fleetctl services check [--json] [--post]",
   "       fleetctl services ensure <name>",
   "       fleetctl services install [--dry-run] [--fleetctl <path>]",
 ].join("\n");

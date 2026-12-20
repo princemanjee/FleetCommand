@@ -25,6 +25,8 @@ plugins:
   - jekyll-relative-links
   - jekyll-titles-from-headings
   - jekyll-default-layout
+  # Writes the redirect pages from the docs' old addresses (/glossary.html) to /docs/ (P24.SS3.SH1.T4).
+  - jekyll-redirect-from
 
 relative_links:
   enabled: true

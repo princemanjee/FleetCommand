@@ -16,10 +16,10 @@ Add fleetctl fighter launch --target <id> --agent <slug>. Only Lieutenant templa
 
 ## Acceptance
 
-- [ ] a Commander template given to fighter launch is refused
-- [ ] a test-runner Fighter launches on Haiku at low effort with only its allowed tools (live proof)
-- [ ] the Commander brief lists the Fighter templates
-- [ ] `bun run check` passes
+- [x] a Commander template given to fighter launch is refused
+- [x] a test-runner Fighter launches on Haiku at low effort with only its allowed tools (live proof)
+- [x] the Commander brief lists the Fighter templates
+- [x] `bun run check` passes
 
 ## Try it
 

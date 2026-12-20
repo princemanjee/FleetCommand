@@ -22,6 +22,14 @@ const LOADING_RELS = new Set([
   "mask-icon",
 ]);
 
+/**
+ * The loads from another site that are allowed on purpose, each one exact URL (never a host or a
+ * pattern): the owner's own tag manager (P24.SS1.SH1.T9). A page may load these and nothing else.
+ */
+export const ALLOWED_LOADS: readonly string[] = [
+  "https://www.googletagmanager.com/gtm.js?id=GTM-PP83SZB6",
+];
+
 export type Ref = { tag: string; attr: string; value: string; loads: boolean };
 
 function decode(s: string): string {
@@ -159,6 +167,7 @@ export function checkBuiltSite(site: string, baseurl = ""): string[] {
         )
           continue;
         if (/^(?:data|blob):/i.test(link)) continue;
+        if (ref.loads && ALLOWED_LOADS.includes(link)) continue;
         if (ref.loads) bad("loads from another site:", shown);
         continue;
       }

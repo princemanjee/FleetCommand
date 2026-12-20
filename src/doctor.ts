@@ -56,6 +56,7 @@ import {
 import { listSpacedocks, spacedockMirrorDir } from "./fleet-home.ts";
 import { charterBaseBranch } from "./git-refs.ts";
 import { herdrHomeDir } from "./install.ts";
+import { forgetChat } from "./chat-log.ts";
 import { LEDGER_FILE, readLedger } from "./ledger.ts";
 import { adhocLine, type CodeSignature, readSignature } from "./mac-signing.ts";
 import {
@@ -601,6 +602,7 @@ export function runDoctor(
       const ledger = joinPath(p, root, SILO_DIR, "ledger", LEDGER_FILE);
       mkdirSync(joinPath(p, ledger, ".."), { recursive: true });
       copyFileSync(joinPath(p, c.mirrorDir, LEDGER_FILE), ledger);
+      forgetChat(ledger); // built again from the restored ledger (task P10.SS1.SH1.T176)
       fixed.push(
         `restored the ledger ${SILO_DIR}/ledger/${LEDGER_FILE} from the fleet home`,
       );

@@ -284,7 +284,7 @@ describe("harness and model tags", () => {
     });
     expect(code).toBe(0);
     expect(out[0]).toMatch(
-      /^ADDRESS\s+NAME\s+CLASS\s+STATE\s+MODEL\s+TURN\s+CWD$/,
+      /^ADDRESS\s+NAME\s+CLASS\s+STATE\s+REPORT\s+MODEL\s+TURN\s+CWD$/,
     );
     expect(out[1]).toContain("gemini-4-neon-high");
   });
