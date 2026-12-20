@@ -152,6 +152,16 @@ describe("how Jekyll reads a file", () => {
     expect(checkLiquid("p.md", "{% include gone.html %}", inc)).toEqual([
       "p.md: includes gone.html, which _includes lacks",
     ]);
+    // A look include takes its card's name as a parameter; the caller's card="<file>" is what gets checked.
+    expect(
+      checkLiquid("look.html", "{% include {{ include.card }} item=x %}", inc),
+    ).toEqual([]);
+    expect(
+      checkLiquid("p.md", '{% include nav.html card="gone.html" %}', inc),
+    ).toEqual(["p.md: passes card gone.html, which _includes lacks"]);
+    expect(checkLiquid("p.md", "{% include {{ name }} %}", inc)).toEqual([
+      "p.md: includes {{, which _includes lacks",
+    ]);
     expect(checkLiquid("p.md", "{% for x in y %}", inc)).toEqual([
       "p.md: {% for %} is never closed",
     ]);

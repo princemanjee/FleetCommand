@@ -1,0 +1,60 @@
+{%- comment -%}
+  One named picture slot (task P24.SS2.SH1.T9): {% include home-art.html slot="areas-coding-16x9" icon="coding" %}.
+  The slot is listed in _data/home_art.yml with its ratio and alt text. An art slot shows its main picture, or its
+  alternate when `use: alt`. A product shot (ratio window) is framed as a FleetView window and labelled sample data.
+  With a file set the picture shows, lazy loaded; without one a plain placeholder shows the slot's icon and name, hidden
+  from screen readers (the words beside it carry the meaning until the picture is in).
+  A picture of another shape (`file_ratio`), or a `stand_in` slot's picture, is shown whole on its `fill` colour. A
+  picture with figures in it shows its `label` and `basis` under it.
+{%- endcomment -%}
+{%- assign art = site.data.home_art.slots | where: "id", include.slot | first -%}
+{%- if art -%}
+{%- assign art_file = art.file -%}{%- assign art_text = art.alt -%}
+{%- if art.use == "alt" -%}{%- assign art_file = art.alt_file -%}{%- assign art_text = art.alt_alt -%}{%- endif -%}
+{%- assign art_shape = art.file_ratio | default: art.ratio -%}{%- assign art_fill = art.fill -%}
+{%- assign art_label = art.label -%}{%- assign art_basis = art.basis -%}
+{%- if art.ratio != "window" and art.stand_in -%}{%- unless art_file and art_file != "" -%}
+{%- assign art_si = site.data.home_art.slots | where: "id", art.stand_in | first -%}
+{%- if art_si and art_si.file and art_si.file != "" -%}
+{%- assign art_file = art_si.file -%}{%- assign art_text = art_si.alt -%}{%- assign art_fill = art_si.fill -%}
+{%- assign art_shape = art_si.file_ratio | default: art_si.ratio -%}
+{%- assign art_label = art_si.label -%}{%- assign art_basis = art_si.basis -%}
+{%- endif -%}
+{%- endunless -%}{%- endif -%}
+{%- if art.ratio == "window" %}
+<figure class="home-shot" data-art-slot="{{ art.id }}">
+  <div class="home-shot-frame">
+    <div class="home-shot-bar" aria-hidden="true"><span></span><span></span><span></span><b>FleetView</b></div>
+{%- if art_file and art_file != "" %}
+    <a class="home-shot-open" href="{{ home_root }}assets/img/home/{{ art_file }}"><img src="{{ home_root }}assets/img/home/{{ art_file }}" alt="{{ art_text }} Opens the full-size picture." width="1760" height="986" loading="lazy" decoding="async"></a>
+{%- else %}
+    <div class="home-art-ph home-shot-ph" aria-hidden="true" title="{{ art_text }}">{% include home-icon.html name="compass" %}<span class="home-art-name">{{ art.id }}</span></div>
+{%- endif %}
+  </div>
+  <figcaption class="hyp-small home-shot-caption">{{ include.caption }} <span class="hyp-badge hyp-badge--neutral hyp-small">Sample data</span></figcaption>
+</figure>
+{%- else %}
+{%- assign art_has = false -%}{%- if art_file and art_file != "" -%}{%- assign art_has = true -%}{%- endif -%}
+{%- if art_has and art_basis %}
+<figure class="home-art-figure" data-art-for="{{ art.id }}">
+<div class="home-art home-art--{{ art.ratio }}{% if art_shape != art.ratio %} home-art--fit{% endif %}" data-art-slot="{{ art.id }}"{% if art_fill %} style="--art-fill: {{ art_fill }}"{% endif %}>
+{%- else %}
+<figure class="home-art home-art--{{ art.ratio }}{% if art_has and art_shape != art.ratio %} home-art--fit{% endif %}" data-art-slot="{{ art.id }}"{% if art_has and art_fill %} style="--art-fill: {{ art_fill }}"{% endif %}>
+{%- endif %}
+{%- if art_has %}
+  <a class="home-art-open" href="{{ home_root }}assets/img/home/{{ art_file }}"><img src="{{ home_root }}assets/img/home/{{ art_file }}" alt="{{ art_text }}" loading="lazy" decoding="async"><span class="home-sr">Opens the full-size picture.</span></a>
+{%- else %}
+  <div class="home-art-ph" aria-hidden="true" title="{{ art_text }}">
+    {%- if include.icon %}{% include home-icon.html name=include.icon %}{% endif -%}
+    <span class="home-art-name">{{ art.id }}</span>
+  </div>
+{%- endif %}
+{%- if art_has and art_basis %}
+</div>
+<figcaption class="hyp-small home-art-basis"><span class="hyp-badge {% if art_label == "Measured" %}hyp-badge--success{% else %}hyp-badge--neutral{% endif %} hyp-small">{{ art_label }}</span> {{ art_basis }}</figcaption>
+</figure>
+{%- else %}
+</figure>
+{%- endif %}
+{%- endif -%}
+{%- endif -%}
