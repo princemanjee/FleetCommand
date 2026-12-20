@@ -188,6 +188,14 @@ describe("the list of differences", () => {
   });
 });
 
+describe("screen check --compare-live --skip", () => {
+  test("names the machines left out", () => {
+    expect(
+      parseCheckArgs(["--here", "--compare-live", "--skip", "rog,x"]),
+    ).toMatchObject({ skip: ["rog", "x"] });
+  });
+});
+
 describe("screen check --compare-live", () => {
   test("goes with --here and not with --via", () => {
     expect(
