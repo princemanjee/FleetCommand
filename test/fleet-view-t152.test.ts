@@ -430,6 +430,8 @@ describe("FleetView program starts per refresh (plan task 152)", () => {
     const WRITES = new Set([
       // Agents > Templates (task P27.SS3.SH1.T3): `set` is the change; `list` and `show` are read calls, named by three words in READ_ONLY.
       "agent template",
+      // The New agent builder's kits (task P27.SS4.SH1.T3): `agent kit list|show` are reads, named by three words in READ_ONLY.
+      "agent kit",
       "project rm",
       "project attach",
       "project detach",
