@@ -19,6 +19,7 @@ import {
   PUSH_FAILED_MARK,
   type PublishPlace,
   publishPlaces,
+  publishSteps,
   publishWhereDockerAnswers,
   pushStagedHere,
   type Run,
@@ -150,6 +151,16 @@ describe("where the publish may run", () => {
     expect(remote[2]).toContain(`bun run pages:publish -- --commit ${SHA}`);
     expect(remote[2]).toContain("git fetch --quiet origin || echo");
     expect(places[1]?.staged).toBe("mac:FleetCommand/.fleet/pages/publish");
+  });
+
+  test("the remote build never hands itself on again (T228)", () => {
+    // A posix shell sets the environment (an older checkout ignores it); a Windows shell takes the flag.
+    expect(publishSteps(SHA)[1]).toBe(
+      `FC_PAGES_HERE=1 bun run pages:publish -- --commit ${SHA}`,
+    );
+    expect(publishSteps(SHA, false)[1]).toBe(
+      `bun run pages:publish -- --commit ${SHA} --here`,
+    );
   });
 
   test("with Docker here, the build runs in this repository with the named commit", async () => {
