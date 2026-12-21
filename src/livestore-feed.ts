@@ -19,6 +19,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { cachedStraysFor, readStrayCache } from "./clones.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { type LedgerRecord, ledgerPath, parseLedgerLine } from "./ledger.ts";
 import { openSync, readSync, closeSync } from "node:fs";
@@ -450,7 +451,17 @@ class LiveFeed implements Feed {
       return v === null ? undefined : v;
     };
     const changes: KeyChange[] = [];
+    // Task P26.SS4.SH1.T1: what makes two machines' copies one project (the remote, from the last stray scan, which starts
+    // no program) and the folder as every machine writes it, so a page can tell the copies and join them.
+    let strays: ReturnType<typeof readStrayCache> = {};
+    try {
+      strays = readStrayCache({ fleetHome: this.o.fleetHome });
+    } catch {
+      strays = {};
+    }
     for (const s of docks) {
+      const remote = cachedStraysFor(strays, s.path).remote;
+      const portable = (s as { portable?: string }).portable;
       let planAt: number | undefined;
       try {
         const p = planPath(s.path);
@@ -464,6 +475,8 @@ class LiveFeed implements Feed {
           {
             name: s.name,
             path: s.path,
+            ...(portable ? { portable } : {}),
+            ...(remote !== "" ? { remote } : {}),
             ...(planAt !== undefined ? { planAt } : {}),
           },
           current,

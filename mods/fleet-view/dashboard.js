@@ -12,16 +12,17 @@ import {
   say, taskSets, taskCopies,
   showAgentTerminal, agentMachine, machineChip, agentTags, tagChips, machineShort, shortAgentName,
   machineOnline, machineDegraded, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
+  liveUsable, liveRevNow, liveMachinesNow, liveBearingsNow, listAllProjectsLive, liveEventsNow,
 } from "./lib.js";
 import { ALL, targetFleets, loadFleetChoices, selectedBearings } from "./fleetsel.js";
 import { sparkLine, columnChart, legend, heatGrid, loadColor, fmtNum } from "./charts.js";
 import { loadMailbox, publishCount } from "./mailbox.js";
 import { needsYouItems, needsYouCount, blockedReviewCounts, isPlanet } from "./counts.js";
 import { openTaskPanel } from "./taskpanel.js";
-import { decisionsWaiting } from "./decisions.js";
+import { decisionsWaiting, liveSync as decisionsLiveSync } from "./decisions.js";
 import { actCurrent, actDays } from "./activity.js";
 import { extDays, extAt } from "./extusage.js";
-import { ensureSpend, spendTile, moneyStrip, wholeSpend } from "./spendview.js";
+import { ensureSpend, ensureHistory, spendTile, moneyStrip, wholeSpend } from "./spendview.js";
 import { ensureWaste, wasteTile, openWasteList } from "./waste.js";
 import { T } from "./tokens.js";
 import { relTime, hoverAction, skeleton, emptyLine } from "./ide.js";
@@ -44,6 +45,11 @@ const S = {
 // The spacedock list comes first and the screen shows it at once; each project's tasks and events are
 // filled in as they arrive, so a slow fleetctl shows a partly filled dashboard, never a blank one.
 async function load(onPartial) {
+  // Task P26.SS4.SH1.T1: from the live values: every project with its tasks and its records per day, in one step.
+  if (liveUsable()) {
+    const since = Date.now() - 31 * DAY;
+    return listAllProjectsLive().map((p0) => ({ ...p0, agents: arr(p0.agents), machines: arr(p0.machines), tasks: arr(p0.tasks), events: p0.loose ? [] : liveEventsNow(p0, since) }));
+  }
   const list = await listAllProjects();
   const out = list.map((p0) => ({ ...p0, agents: arr(p0.agents), machines: arr(p0.machines), tasks: [], events: [] }));
   onPartial?.(out.slice());
@@ -133,19 +139,34 @@ function refreshUsage(cx) {
     } finally { U.busy = 0; }
   });
 }
+// Task P26.SS4.SH1.T1: the Tokens, Money and Waste tiles still read the other machines (`usage`, `spend`, `waste` per fleet:
+// the Spend page moves to the store later, decision D7 step 4). With the live store they start SLOW_TILES_MS after the
+// draw, never in the click that opened the page, and at most every 30 s, so the page itself draws from memory alone.
+export const SLOW_TILES_MS = 5000;
+function slowTiles(cx) {
+  if (demo()) return;
+  if (!liveUsable()) { ensureWaste(cx); return; }
+  if (S.slowAt && Date.now() - S.slowAt < 30000) return;
+  S.slowAt = Date.now();
+  cx.timer.after(SLOW_TILES_MS, () => { refreshUsage(cx); ensureSpend(cx, true); ensureHistory(cx, true); ensureWaste(cx); });
+}
 function refresh(cx) {
   S.loading = Date.now();
-  refreshUsage(cx);
-  if (!demo()) ensureSpend(cx, true); // the whole fleet's spend, kept 30 s (spendview.js; bug B19)
+  if (!liveUsable()) {
+    refreshUsage(cx);
+    if (!demo()) ensureSpend(cx, true); // the whole fleet's spend, kept 30 s (spendview.js; bug B19)
+  }
   cx.spawn(async (cx) => {
     const stamp = () => { S.at = Math.max(Date.now(), S.at + 1); cx.notify(); };
     try {
       S.projects = await load((part) => { S.projects = part; stamp(); });
     } catch {}
-    try { S.machines = await loadMachines(); } catch {}
-    try { S.landing = landingSummary(await selectedBearings(ALL)); } catch {}
+    const fromLive = liveUsable();
+    S.liveRev = fromLive ? liveRevNow() : null;
+    try { S.machines = fromLive ? liveMachinesNow() : await loadMachines(); } catch {}
+    try { S.landing = landingSummary(fromLive ? liveBearingsNow() : await selectedBearings(ALL)); } catch {}
     try {
-      const mb = await loadMailbox(); // same items as the Mailbox: questions, approvals, blocked and review tasks
+      const mb = await loadMailbox({ live: fromLive }); // same items as the Mailbox: questions, approvals, blocked and review tasks
       S.mail = needsYouItems(mb.items, mb.done);
       S.blockedReview = blockedReviewCounts(mb.items, mb.done);
       publishCount(needsYouCount(mb.items, mb.done));
@@ -737,8 +758,12 @@ function straysPanel(t) {
 
 // ------------------------------------------------------------ view
 export function dashboardView(ws, t, cx) {
-  if (Date.now() - S.at > 6000 && (!S.loading || Date.now() - S.loading > 60000)) refresh(cx);
-  if (!demo()) ensureWaste(cx); // the failure log's total, read again every 30 s (waste.js)
+  decisionsLiveSync(); // the Decisions tile counts the same live values as the Decisions page and the badge
+  // With the live store the Dashboard reads memory: it is read again when a value it draws changed (at most once a
+  // second), not on a timer, so a change made on another machine shows within a second or two.
+  const due = liveUsable() ? (S.liveRev !== liveRevNow() && Date.now() - S.at > 1000) || !S.at : Date.now() - S.at > 6000;
+  if (due && (!S.loading || Date.now() - S.loading > 60000)) refresh(cx);
+  slowTiles(cx); // the failure log's total, read again every 30 s (waste.js); in live mode with Tokens and Money, later
   const G = dashboardRows();
   const ready = G.ready.length;
   const needsN = G.needs.filter((r) => !r.waiting).length;
@@ -765,7 +790,7 @@ export function dashboardView(ws, t, cx) {
   const skip = Number(shared("mp.devDashSkip")) || 0;
   return v_flex().id("mp-dk").w_full().gap(T.sp.lg)
     // P8.SS1.SH1.T42: money spent in dollars, today and this week, first and large.
-    .when(!demo(), (e) => e.child(moneyStrip(t, "mp-dk-money", cx)))
+    .when(!demo(), (e) => e.child(moneyStrip(t, "mp-dk-money", cx, { later: liveUsable() })))
     .when(Boolean(strays), (e) => e.child(strays))
     .when(skip < 1, (e) => e.child(tiles(t, G, X, cw)))
     .when(skip < 2, (e) => e.child(wide ? h_flex().w_full().gap(T.sp.lg).items_start().child(needs.w(leftW).flex_none()).child(charts) : v_flex().w_full().gap(T.sp.lg).child(needs).child(charts)))

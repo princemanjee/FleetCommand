@@ -15,7 +15,8 @@ import {
   splitRow, sideCol, openMailbox, measure, scrollY, popFocus, restoreFocus, leadOf,
   isEngineProject, projectKind, engineRefusal, setLocalAttach, stopAgentTerminal, showAgentTerminal, hcAddress, fmRefresh,
   askFirstmateStart, reqTime,
-  agentMachine, machineChip, agentTags, tagChips, engineHas, fleetctlBanner, isLocalFleet, canonicalProjectView, sameView, shownPath, isAsleep, } from "./lib.js";
+  agentMachine, machineChip, agentTags, tagChips, engineHas, fleetctlBanner, isLocalFleet, canonicalProjectView, sameView, shownPath, isAsleep,
+  liveUsable, liveMachinesNow, listAllProjectsLive, } from "./lib.js";
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
 import { vmView, machinesOverview, msInput } from "./vmview.js";
@@ -144,8 +145,16 @@ export class Workspace {
       // wanting the new page, started no new load and the page stayed on its skeleton.
       let key = this.key(v);
       const gone = () => this.key(view()) !== key;
-      this.machines = await loadMachines();
-      this.projects = await listAllProjects();
+      // Task P26.SS4.SH1.T1: Decisions and the Dashboard draw from the live values (memory) when the store is joined: no
+      // fleetctl program starts, so the click never waits on another machine. Every other page still reads today's way.
+      const fromMemory = (v.kind === "decisions" || v.kind === "dashboard") && liveUsable();
+      if (fromMemory) {
+        this.machines = liveMachinesNow();
+        this.projects = listAllProjectsLive();
+      } else {
+        this.machines = await loadMachines();
+        this.projects = await listAllProjects();
+      }
       if (v.kind === "project") {
         const p = await loadProject(v.slug);
         if (gone()) return;
@@ -160,7 +169,7 @@ export class Workspace {
         this.events = events;
         this.loadUsage(cx, false);
       }
-      if (v.kind !== "project") { this.secrets = await loadSecrets(); this.uses = await loadSecretUses(); }
+      if (v.kind !== "project" && !fromMemory) { this.secrets = await loadSecrets(); this.uses = await loadSecretUses(); }
       if (v.kind === "secrets") this.requests = await loadSecretRequests();
       if (v.kind === "clipboard") this.clips = (await loadClips()).items;
       if (v.kind === "artifacts") await loadArtifacts();

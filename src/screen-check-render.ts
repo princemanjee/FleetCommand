@@ -92,6 +92,8 @@ export interface RenderResult {
   endedAt?: number;
   /** Task P26.SS3.SH1.T2: the comparison with the live store's values (only with compareLive). */
   liveCompare?: LiveComparison;
+  /** Task P26.SS4.SH1.T1: what the live connection held when the pages were drawn from it (only with liveDraw). */
+  liveDraw?: LiveDraw;
 }
 
 // biome-ignore lint/suspicious/noExplicitAny: the FleetView mod is plain JS
@@ -473,6 +475,85 @@ export interface RenderOptions extends HostOptions {
     /** How long to wait for the store's first full read, ms. */
     waitMs?: number;
   };
+  /**
+   * Task P26.SS4.SH1.T1: draw the Decisions page and the Dashboard from the live connection (as the window does), not from
+   * today's reads. Needs `liveSocket`. Same fields as `compareLive`.
+   */
+  liveDraw?: {
+    join: string | null;
+    password: () => Promise<{ ok: boolean; value?: string; err?: string }>;
+    home?: string | null;
+    waitMs?: number;
+  };
+}
+
+/** What drawing from the live connection saw (task P26.SS4.SH1.T1). */
+export interface LiveDraw {
+  /** The connection's phase when the pages were drawn ("live" when the store answered). */
+  phase: string | null;
+  error: string | null;
+  /** Values held in memory when the first page was drawn. */
+  keys: number;
+  /** How long the connection took to hold every value, ms (the window has it open before a click). */
+  connectMs: number;
+}
+
+/**
+ * Task P26.SS4.SH1.T1: open the live connection into the FleetView mod's own values (lib.js liveValues), so its Decisions
+ * page and Dashboard draw from memory as the window's do, then wait for the store's first full read.
+ */
+async function startLiveDraw(
+  m: FleetViewMods,
+  modDir: string,
+  o: NonNullable<RenderOptions["liveDraw"]>,
+  socket: (url: string) => Promise<unknown>,
+) {
+  const url = (f: string) =>
+    pathToFileURL(
+      joinPath({ platform: process.platform as Platform }, modDir, f),
+    ).href;
+  const store = await import(url("livestore.js"));
+  const join = store.parseJoin(o.join);
+  const t0 = Date.now();
+  const state: { phase: string | null; error: string | null } = {
+    phase: null,
+    error: null,
+  };
+  let client: Mod = null;
+  if (join) {
+    m.lib.setLiveWho({ here: join.machine, home: o.home ?? null });
+    client = store.createLiveClient({
+      join,
+      connect: socket,
+      password: o.password,
+      values: m.lib.liveValues(),
+      sleep: (ms: number) =>
+        new Promise((r) => setTimeout(r, Math.min(ms, 2000))),
+      now: Date.now,
+      onState: (s: { phase: string; error: string | null }) => {
+        state.phase = s.phase;
+        state.error = s.error;
+        m.lib.setLiveState(s);
+      },
+    });
+    client.run();
+    const end = Date.now() + (o.waitMs ?? 20000);
+    while (state.phase !== "live" && Date.now() < end)
+      await new Promise((r) => setTimeout(r, 50));
+  } else {
+    state.phase = "off";
+    m.lib.setLiveState({ phase: "off", error: null });
+  }
+  return {
+    state,
+    here: join?.machine as string | undefined,
+    connectMs: Date.now() - t0,
+    stop: () => {
+      client?.stop?.();
+      m.lib.setLiveState({ phase: null, error: null });
+      m.lib.setLiveWho({ here: null, home: null });
+    },
+  };
 }
 
 /** One difference between today's read of a page and its live values. */
@@ -560,7 +641,16 @@ export async function renderPages(
   } catch {}
   await h.settle(3000);
   h.markBackground();
-  const listed = await m.sel.loadFleetChoices(true);
+  // Task P26.SS4.SH1.T1: with liveDraw the connection is open before any page is drawn, as the window's is before a click.
+  const drawn =
+    o.liveDraw && o.liveSocket
+      ? await startLiveDraw(m, modDir, o.liveDraw, o.liveSocket)
+      : null;
+  const listed = drawn
+    ? drawn.state.phase === "live"
+      ? m.sel.useLiveChoices(m.lib.liveFleetListingNow(), drawn.here)
+      : await m.sel.loadFleetChoices(true)
+    : await m.sel.loadFleetChoices(true);
   const choices = (listed as Mod[]).map((c) => ({
     value: String(c.value),
     label: String(c.label),
@@ -651,11 +741,22 @@ export async function renderPages(
     };
     cmp.stop();
   }
+  let liveDraw: LiveDraw | undefined;
+  if (drawn) {
+    liveDraw = {
+      phase: drawn.state.phase,
+      error: drawn.state.error,
+      keys: m.lib.liveValues().size(),
+      connectMs: drawn.connectMs,
+    };
+    drawn.stop();
+  }
   return {
     modDir,
     choices,
     pages,
     ...(liveCompare ? { liveCompare } : {}),
+    ...(liveDraw ? { liveDraw } : {}),
     refused: [...new Set(refusedCalls)].sort(),
     startedAt,
     endedAt: Date.now(),

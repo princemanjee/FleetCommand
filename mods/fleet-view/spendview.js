@@ -456,9 +456,13 @@ export function moneyLine(st = wholeSpend(), h = wholeHistory()) {
 // the Dashboard, every spacedock's Overview and the All machines page; a click opens the Spend page.
 // `whole` (the default): the whole fleet's money, whatever the selector says (bug B19). The Spend page passes
 // false: it has the selector on it, and its strip follows the choice made there.
-export function moneyStrip(t, id, cx, { whole = true } = {}) {
-  ensureSpend(cx, whole);
-  ensureHistory(cx, whole);
+export function moneyStrip(t, id, cx, { whole = true, later = false } = {}) {
+  // `later` (task P26.SS4.SH1.T1): the Dashboard, with the live store, starts these reads itself a few seconds after the
+  // draw (dashboard.js slowTiles), so the click that opened it starts no program on another machine.
+  if (!later) {
+    ensureSpend(cx, whole);
+    ensureHistory(cx, whole);
+  }
   const st = whole ? wholeSpend() : S, h = whole ? wholeHistory() : H;
   const since = spendSince(h, st);
   const cell = (cid, label, x) => v_flex().id(cid).flex_1().min_w(0).px(T.pad.card).py(T.sp.lg).gap(T.sp.xs)
