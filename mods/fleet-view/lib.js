@@ -1254,10 +1254,19 @@ const snapOf = (all, sd) => {
   return okSnap(m?.[sd.path]) ?? (sd.dupe ? null : okSnap(m?.[sd.name]));
 };
 const okSnap = (j) => (j && typeof j === "object" && !Array.isArray(j) && "plan" in j ? j : null);
+/** A spacedock's snapshot as far as the live values hold it ({ plan, planAt, health, berths }), or null when none holds it. */
+function liveSnapshotOf(sd) {
+  const p = liveProjectsNow().find((x) => x.slug === sd.slug);
+  if (!p) return null;
+  return { plan: p.planItems, planAt: p.planAt, health: p.health, berths: p.berths, ships: [], reservations: [], holds: [], agents: [] };
+}
 // One spacedock's snapshot ({ plan, show, agents, ships, berths, holds, health, reservations[, events] }),
 // the newest answer there is, or null.
 export async function spacedockData(sd) {
   if (!sd?.path || demo()) return null;
+  // Task P26.SS4.SH1.T2: with the live store, only the spacedock open in the center view reads its own snapshot; every
+  // other one is its live values (memory), and `screen fleet --snapshots` is never started.
+  if (liveUsable() && slugOnScreen() !== sd.slug) return liveSnapshotOf(sd);
   const fromOthers = () => snapOf(ST.snaps.val?.snapshots, sd);
   if (slugOnScreen() === sd.slug) {
     let e = ST.sd.get(sd.slug);
@@ -2692,6 +2701,8 @@ export async function listSpacedockGroups() {
 
 export async function listProjects() {
   if (demo()) return [...DEMO_LOOSE, DEMO_PROJECT, { ...DEMO_PROJECT, name: "AI Research", slug: "demo-ai", color: "#6f9fd0", status: "active", agents: [] }, { ...DEMO_PROJECT, name: "DevOps Tools", slug: "demo-devops", color: "#c98a62", agents: [] }, { ...DEMO_PROJECT, name: "Data Pipeline", slug: "demo-data", color: "#5fa89a", agents: [] }];
+  // Task P26.SS4.SH1.T2: every spacedock of every machine from the live values, no fleet-wide read.
+  if (liveUsable()) return liveProjectsNow();
   const groups = await listSpacedockGroups();
   return groups.flatMap((g) => g.spacedocks);
 }
@@ -2702,6 +2713,9 @@ export async function loadProject(slug) {
   if (String(slug).startsWith("herdr-fm-")) return stripPast(withAttached((await fmProjects()).find((x) => x.slug === slug) ?? null, await localAttached()));
   if (String(slug).startsWith(LOOSE_PREFIX)) { await fleetData(); return looseProjects().find((x) => x.slug === slug) ?? null; }
   if (isHerdrSlug(slug)) return withAttached(herdrProjects(await listProjects(), await fmProjects()).find((x) => x.slug === slug) ?? null, await localAttached());
+  // Task P26.SS4.SH1.T2: a spacedock that is not open in the center view is its live values: its plan, tasks and agents are
+  // already built from memory. The one on screen reads its own snapshot below.
+  if (liveUsable() && slugOnScreen() !== slug) return liveProjectsNow().find((x) => x.slug === slug) ?? null;
   let sd = cachedSpacedock(slug);
   if (!sd) {
     await listProjects();

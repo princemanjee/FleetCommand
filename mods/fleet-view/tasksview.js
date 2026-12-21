@@ -11,14 +11,16 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run } from "herdr";
 import { T } from "./tokens.js";
-import { execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo, spacedockLabel, toast, machineChip, harnessTags, tagChips, fleetLabel, fleetData } from "./lib.js";
+import { execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo, spacedockLabel, toast, machineChip, harnessTags, tagChips, fleetLabel, fleetData, liveUsable, liveProjectsNow, liveRevNow, planHomeFleetNow } from "./lib.js";
 import { openTermPeek } from "./termpeek.js";
-import { loadPage, demoPage, taskRows, repoKey, splitFinished, startPlan, taskAgent, oneRepoPerProject } from "./tasksmodel.js";
+import { loadPage, livePage, demoPage, taskRows, repoKey, splitFinished, startPlan, taskAgent, oneRepoPerProject } from "./tasksmodel.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { DEMO_PROJECT, DEMO_LIVE } from "./demo.js";
 
 /** How old the last answer may be before the page reads fleetctl again (ms). */
 export const REFRESH_MS = 3000;
+/** With the live store: the least time between two draws of the page's values from memory (ms). */
+export const LIVE_MIN_MS = 1000;
 
 const S = (globalThis.__fvTasksPage ??= { shown: new Set(), at: 0, loading: 0, tickAt: 0, repos: [], tasks: [], agents: [], error: null, agentsError: null });
 
@@ -52,10 +54,16 @@ export const repoTitle = (r) => (demo() ? repoKey(r) : `${r.name} on ${fleetLabe
 /** Reads fleetctl once and keeps the answer. */
 export async function refreshTasksPage() {
   S.loading = Date.now();
+  S.liveRev = liveUsable() ? liveRevNow() : null;
   try {
     // Demo mode shows the demo project only and runs no fleetctl, as the other demo screens do (bug B13).
     // Each project once, the plan home's copy, as on the plans page and on every machine (task P10.SS1.SH1.T92).
+    // Task P26.SS4.SH1.T2: with the live store the page is built from memory: no fleetctl program, no other machine asked.
     const page = demo() ? demoPage(await loadProject(DEMO_PROJECT.slug), DEMO_LIVE)
+      : liveUsable() ? oneRepoPerProject(livePage(liveProjectsNow(), { isLocal: isLocalFleet }), {
+        choices: await loadFleetChoices().catch(() => fleetChoicesNow()),
+        home: planHomeFleetNow() ? { fleet: planHomeFleetNow() } : null,
+      })
       : oneRepoPerProject(await loadPage(read, { bin: hpCmd(), others: otherMachineRepos }), {
         choices: await loadFleetChoices().catch(() => fleetChoicesNow()),
         home: (await fleetData().catch(() => null))?.planHome ?? null,
@@ -111,11 +119,16 @@ const line = (t, id, color, text) => div().id(id).text_size(T.text.xs).text_colo
 
 export function tasksView(ws, t, cx, now = Date.now()) {
   // A read when the answer is old (one at a time), and a redraw a few seconds on, so a change shows by itself.
-  if (now - S.at > REFRESH_MS && (!S.loading || now - S.loading > 60000))
+  // Task P26.SS4.SH1.T2: from the live values the page is read again when a value it draws changed (a memory read, at most
+  // once a second), so a task another machine marked done moves within a second or two; the timer only wakes the draw.
+  const live = liveUsable();
+  const due = live ? !S.at || (S.liveRev !== liveRevNow() && now - S.at > LIVE_MIN_MS) : now - S.at > REFRESH_MS;
+  if (due && (!S.loading || now - S.loading > 60000))
     cx.spawn(async (cx2) => { await refreshTasksPage(); try { (cx2 ?? cx).notify(); } catch {} });
-  if (now - S.tickAt > REFRESH_MS) {
+  const tick = live ? LIVE_MIN_MS : REFRESH_MS;
+  if (now - S.tickAt > tick) {
     S.tickAt = now;
-    cx.timer.after(REFRESH_MS, (cx2) => { try { cx2.notify(); } catch {} });
+    cx.timer.after(tick, (cx2) => { try { cx2.notify(); } catch {} });
   }
   const root = v_flex().id("mp-tasks").gap(2).w_full().child(
     div().id("mp-tasks-title").text_size(T.text.lg).font_medium().text_color(t.foreground).child("Tasks and agents"),
