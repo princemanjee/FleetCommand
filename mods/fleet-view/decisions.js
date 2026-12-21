@@ -16,6 +16,7 @@ import {
   OK, WARN, BAD, INFO,
  fleetLabel, liveUsable, liveStale, liveHere, liveRevNow, liveBearingsNow, liveFleetListingNow, liveProjectsNow, spacedockRootOf, noRootError, later, pause } from "./lib.js";
 import { skeleton } from "./ide.js";
+import { waitingInputs, markOf, RETRYING } from "./ownerkeep.js";
 import { selectable, refLinks } from "./selectable.js";
 import { grillingSection, grillingHolds } from "./assimilationsview.js";
 import { normalizeOptions, optionLabel, optionReason, decisionFormSpec, fallbackOptions, withFallback, filledDecision, FALLBACK_NOTE, routedHold, routedTask } from "./decisionspec.js";
@@ -621,6 +622,19 @@ function warnUnsynced() {
   for (const k of fresh) told.add(k);
   try { notify({ title: unsyncedTitle(rows.length), body: `${rows.map((r) => r.id).join(", ")}: not on origin. Open Decisions for why.`, level: "error", timeout: 15000 }); } catch {}
 }
+// Task P10.SS1.SH1.T234: the owner's answers kept on this computer and not yet on record (the dialog closed on a failed
+// send, or the window was closed before it went): each with its words and why, sent again until it lands.
+function waitingAnswersBanner(t) {
+  const rows = waitingInputs((x) => x.kind === "decision");
+  if (!rows.length) return null;
+  return v_flex().id("mp-dec-waiting").px(T.pad.card).py(T.sp.md).gap(T.sp.xs).rounded(T.r.panel).bg(`${BAD}22`).border_1().border_color(BAD)
+    .child(h_flex().gap(T.sp.sm).items_center().child(iconEl("alert", BAD, 16))
+      .child(div().flex_1().min_w(0).text_size(T.text.lg).font_semibold().text_color(BAD).whitespace_normal()
+        .child(`${rows.length === 1 ? "1 answer" : `${rows.length} answers`}: ${RETRYING.toLowerCase()}`)))
+    .child(div().text_size(T.text.sm).text_color(t.foreground).whitespace_normal()
+      .child("Kept on this computer, in the ledger and on the second machine; sent again every few seconds until each is on record."))
+    .children(rows.map((s, i) => selectable(t, `mp-sel-waiting-${i}`, `${s.input.where}${s.input.title ? ` · ${s.input.title}` : ""} · ${s.input.text}${markOf(s.input.id) ? ` · ${markOf(s.input.id)}` : ""}`, { color: BAD })));
+}
 function unsyncedBanner(t) {
   const rows = unsyncedRows();
   if (!rows.length) return null;
@@ -789,9 +803,11 @@ export async function decisionRoot(d, fleet = d?.fleet ?? "local", id = d?.id ??
 }
 
 // Called by the decision dialog (form.js). Answers the hold via `fleetctl answer`. Returns an error message or null.
-export async function saveDecision(given, choice, text) {
+// `input` (task P10.SS1.SH1.T234): the owner input the answer carries (`answer --input`), so an answer sent again after a
+// restart answers once.
+export async function saveDecision(given, choice, text, input = null) {
   const d = filledDecision(given ?? {});
-  if (d?.task) return savePlanDecision(d, text, Array.isArray(choice) ? choice : choice && choice !== "__custom" ? [choice] : []);
+  if (d?.task) return savePlanDecision(d, text, Array.isArray(choice) ? choice : choice && choice !== "__custom" ? [choice] : [], input);
   const id = d?.id ?? d?.key;
   if (!id) return "Decision id is missing; reopen Decisions.";
   // `choice` is one option's text, or a list of texts (check boxes), or "__custom" / empty for own words alone.
@@ -820,7 +836,7 @@ export async function saveDecision(given, choice, text) {
   }
   if (!args) return "Choose an option or write your decision.";
   // The answer goes to the fleet that owns the decision: `fleetctl --fleet <f> answer ...`.
-  const r = await fleetctlUrgent(fleet, args);
+  const r = await fleetctlUrgent(fleet, withInputArg(args, input));
   return lockIn(fleet, path, id, r, [picked.join("; "), words.trim()].filter(Boolean).join(". "), d.path ?? "");
 }
 
@@ -925,7 +941,8 @@ async function lockIn(fleet, path, id, r, said, rowPath = path) {
 
 // A decision on a blocked plan task with no decision on record: the question goes on record with
 // `fleetctl hold <task>`, then the words are its answer. Returns an error message or null.
-async function savePlanDecision(given, text, picked = []) {
+const withInputArg = (args, input) => (args && input ? [...args, "--input", String(input)] : args);
+async function savePlanDecision(given, text, picked = [], input = null) {
   const words = String(text ?? "");
   const fleet = given.fleet ?? "local";
   const opts = (given.options ?? []).map(optionDetail).filter((o) => o.text);
@@ -944,7 +961,7 @@ async function savePlanDecision(given, text, picked = []) {
     .find((m) => !m.answer && m.links.includes(String(d.task)) && (!d.path || !m.path || normPath(m.path) === normPath(d.path)));
   if (open) {
     const said = [idxs.map((i) => opts[i].text).join("; "), words.trim()].filter(Boolean).join(". ");
-    const r = await fleetctlUrgent(fleet, answerArgs({ path: open.path || d.path }, { id: open.key, options: [] }, { mode: "custom", words: said }));
+    const r = await fleetctlUrgent(fleet, withInputArg(answerArgs({ path: open.path || d.path }, { id: open.key, options: [] }, { mode: "custom", words: said }), input));
     const err = await lockIn(fleet, open.path || d.path, open.key, r, said, open.path ?? "");
     if (!err) G.halfway.delete(`${fleet}|${d.task}`);
     return err;
@@ -957,7 +974,7 @@ async function savePlanDecision(given, text, picked = []) {
   const answer = idxs.length
     ? answerArgs({ path: d.path }, { id, options: opts.map((o) => o.text) }, { mode: "option", indexes: idxs, words })
     : answerArgs({ path: d.path }, { id, options: [PLAN_OPTION] }, { mode: "custom", words });
-  const r = await fleetctlUrgent(fleet, answer);
+  const r = await fleetctlUrgent(fleet, withInputArg(answer, input));
   const err = await lockIn(fleet, d.path, id, r, [idxs.map((i) => opts[i].text).join("; "), words.trim()].filter(Boolean).join(". "), given.path ?? "");
   if (err) G.halfway.set(`${fleet}|${d.task}`, { id, path: d.path, at: Date.now() });
   return err;
@@ -1058,7 +1075,7 @@ export function decisionsView(ws, t, cx, openForm) {
   const note = !offlineNote && hidden ? h_flex().id("mp-dec-hidden").gap(T.sp.sm).items_center().cursor_pointer().tooltip("The fleet selector shows one fleet, so other machines' decisions are not listed. Click to show every fleet.")
     .on_click((_e, cx2) => { setSelectedFleet(ALL_FLEETS); cx2.notify(); })
     .child(iconEl("alert", WARN, 13)).child(div().text_size(T.text.sm).font_medium().text_color(WARN).whitespace_normal().child(hidden.label)) : null;
-  const alarm = unsyncedBanner(t);
+  const alarm = unsyncedBanner(t) ?? waitingAnswersBanner(t);
   const bar = offlineNote || note || alarm ? v_flex().gap(T.sp.sm).when(Boolean(alarm), (el) => el.child(alarm)).child(bar0).when(Boolean(offlineNote), (el) => el.child(offlineNote)).when(Boolean(note), (el) => el.child(note)) : bar0;
   // Task P8.SS1.SH1.T65: an Assimilation's open grilling round is drawn as its own piece (a drop-down and a text box
   // per question, Accept all), the same one its Grilling tab shows; its hold is not listed again as a plain row.

@@ -24,6 +24,14 @@ export type HcHandler = (args: string[]) => Promise<ExecResult>;
 const defaultReadTextFile: ReadTextFileHandler = async (path: string) =>
   readFile(path, "utf8").catch(() => null);
 
+// Task P10.SS1.SH1.T234: the owner-input backup and the drafts are written and read back by the window; here they are
+// held in memory (never the real app home), so a send in a test is kept and goes on as in the window.
+export const memoryFiles = new Map<string, string>();
+const inMemory = (path: string) =>
+  /\/mods\/fleet-view\/\.gen\/(owner-inputs\/|owner-inputs\.log$|drafts\.json$)/.test(
+    String(path).replace(/\\/g, "/"),
+  );
+
 const defaultHcHandler: HcHandler = async () => ({
   code: 0,
   stdout: "",
@@ -520,12 +528,21 @@ mock.module("herdr", () => ({
   checking: () => false,
   pickFolder: async () => null,
   nextCommand: () => currentNextCommand(),
-  readTextFile: (path: string) => currentReadTextFileHandler(path),
+  readTextFile: (path: string) =>
+    inMemory(path)
+      ? Promise.resolve(memoryFiles.get(path) ?? null)
+      : currentReadTextFileHandler(path),
   writeTextFile: async (
     path: string,
     text: string,
     snapshot: string | null = null,
   ) => {
+    if (inMemory(path)) {
+      if ((memoryFiles.get(path) ?? null) !== snapshot)
+        throw new Error(`${path} changed since it was read`);
+      memoryFiles.set(path, text);
+      return;
+    }
     writeTextFileCalls.push({ path, text, snapshot });
   },
   shared: (k: string) => sharedStore.get(k),
