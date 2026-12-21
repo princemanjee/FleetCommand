@@ -14,7 +14,7 @@ import { setShared, shared } from "herdr";
 import {
   demo, arr, fleetctlFor, isLocalFleet, listProjects, liveAgent, toast, agentAvatar, iconEl, iconButton, card, clear,
   OK, WARN, INFO, BAD, scrollY, popFocus, restoreFocus, samePath, liveHandle,
- fleetLabel, liveUsable, liveShipsLogNow } from "./lib.js";
+ fleetLabel, liveJoined, liveShipsLogNow } from "./lib.js";
 import { selectedFleet, targetFleets, loadFleetChoices, fleetChoicesNow, fleetBar, ALL as ALL_FLEETS } from "./fleetsel.js";
 import { relTime, emptyLine, skeleton } from "./ide.js";
 
@@ -418,7 +418,7 @@ async function readLog() {
   S.choices = choices;
   const wantedFleets = targetFleets(fleetSel, choices);
   // Task P26.SS4.SH1.T3: with a store joined each spacedock's log is built from the live log lines: no program on any machine.
-  const answers = liveUsable()
+  const answers = liveJoined()
     ? wantedFleets.map((fleet) => liveFleetLogs(fleet, projects.filter((p) => p.fleet === fleet), choices))
     : await Promise.all(wantedFleets.map((fleet) => readFleetLogs(fleet, projects.filter((p) => p.fleet === fleet), choices)));
   for (const a of answers) {
