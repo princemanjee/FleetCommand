@@ -18,7 +18,7 @@ import { joinPath, normalizePath, type Platform } from "./paths.ts";
 export const PROJECT_USAGE = `Usage: fleetctl spacedock ls [--json]
        fleetctl spacedock show <name> [--json]
        fleetctl spacedock set <name> [--name NEW] [--desc TEXT] [--status active|paused]
-       fleetctl spacedock rm <name|path>   (a spacedock whose folder is gone)
+       fleetctl spacedock rm [--force] <name|path>   (a spacedock whose folder is gone; --force also one in the temporary folder)
        fleetctl spacedock attach <sector> [--spacedock NAME]
        fleetctl spacedock detach <sector> [--spacedock NAME]
 (<name> may be the spacedock's path when two share a name)`;
@@ -120,7 +120,7 @@ export function runProjectCommand(args: string[], io: IO): number {
   const p = parseArgs(
     args.slice(1),
     ["name", "desc", "status", "spacedock"],
-    ["json"],
+    ["json", "force"],
   );
   if (p.error) {
     err(`fleetctl spacedock: ${p.error}`);
@@ -155,7 +155,7 @@ export function runProjectCommand(args: string[], io: IO): number {
       const name = p.positional[0];
       if (name === undefined) throw new ProjectError("a name is needed");
       try {
-        const r = removeMissingSpacedock(name);
+        const r = removeMissingSpacedock(name, { force: p.flags.has("force") });
         if (r === null) throw new ProjectError(`no spacedock ${name}`);
         for (const l of r.removed) out(l);
       } catch (e) {
