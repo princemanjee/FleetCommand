@@ -55,6 +55,15 @@
       "note": "each machine's Settings tab and Agents > Limits: show and plan are reads (plan is a dry run); set and override are the only writes, and a value the charter check refuses changes nothing and shows its reason"
     },
     {
+      "hp": "agent kit",
+      "args": "<list|show> [<slug>]",
+      "hpOutput": "none: new in fleetctl (the New agent builder, task P27.SS4.SH1.T3)",
+      "fleetctl": "fleetctl agent kit list|show <slug> --root <project>; the builder also calls fleetctl agent template new <slug> [--from <template>] [--kit <kits>] [--rank <r>] [--model <m>] [--class <c>] [--effort <e>] [--role <text>] [--skills <list>] [--tools <list>] [--mcp <list>] [--machines <list>] [--done <text>] [--read-only] --dry-run --json for the live preview, and without --dry-run with --scope project|fleet [--why <reason>] to save",
+      "output": "text tables for kit list and show; json for template new",
+      "status": "implemented",
+      "note": "the New agent builder (Agents > Templates > New agent): kits are read, the preview is the dry run's own answer, Save runs the same command for real; a template that fails the check is never saved"
+    },
+    {
       "hp": "approve",
       "args": "<id>",
       "hpOutput": "text: approved; a message to the agent goes to the project chat",
