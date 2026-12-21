@@ -24,7 +24,7 @@ import {
   colorFor, iconEl, button, iconButton, meter, clear, MOD, OK, WARN, BAD, INFO, TASK_COLOR, TASK_EN,
   say as fleetSay, askFirstmateStart, reqTime,
   agentMachine, machineShort, machineChip, agentTags, tagChips, isLocalFleet,
-  shipState, toolName, liveSync, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher,  fleetLabel, fleetDegraded, degradedFleets } from "./lib.js";
+  shipState, toolName, liveSync, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher,  fleetLabel, fleetDegraded, degradedFleets, liveUsable, listAllProjectsLive, liveAssimilationsNow } from "./lib.js";
 import { openForm } from "./form.js";
 import { assimState, loadAssimilations, openAssimilations } from "./assimilationsview.js";
 import { assimKey, stageKey, stageLabel, scanLabel, scanTone } from "./assimilationmodel.js";
@@ -71,7 +71,10 @@ S.W = 0; S.H = 0; S.pan = { x: 0, y: 0 }; S.zoom = 1; S.legend = false; // the l
 const ASSIM_EVERY = 60000;
 async function load() {
   const out = [], all = [];
-  for (const p0 of await listAllProjects()) {
+  // Task P26.SS4.SH1.T2: with the live store the map reads memory: the projects, their plans and agents, and the
+  // Assimilations come from the live values, so no fleetctl program starts and no other machine is asked.
+  const fromLive = liveUsable();
+  for (const p0 of fromLive ? listAllProjectsLive() : await listAllProjects()) {
     const full = await loadProject(p0.slug).catch(() => null);
     const agents = arr(p0.agents).filter((a) => !isWatcher(a));
     const pastAgents = arr(p0.pastAgents).filter((a) => !isWatcher(a));
@@ -80,6 +83,12 @@ async function load() {
     if (agents.length || pastAgents.length) out.push(p);
   }
   S.taskProjects = all;
+  if (fromLive) {
+    const items = liveAssimilationsNow().flatMap((g) => arr(g.items).map((i) => ({ fleet: g.fleet, ...i })));
+    S.assim = { ...(S.assim ?? {}), assimilations: items };
+    try { await loadAssimilations({ force: true }); } catch {}
+    return out;
+  }
   // Task T17: the map refreshes every 6 s, but assimilation reports change rarely, so read them at most once a minute
   // (the map's start budget is 12 programs in any minute).
   if (!S.assimAt || Date.now() - S.assimAt >= ASSIM_EVERY) {
@@ -176,7 +185,7 @@ function ensureTick(cx) {
   task = cx.timer.every(1000, (cx) => {
     if (!mine() || view().kind !== "map") { if (mine()) S.lastTick = 0; try { task?.cancel(); } catch {} return; }
     S.lastTick = Date.now();
-    if (Date.now() - S.at > 6000 && (!S.loading || Date.now() - S.loading > 60000)) refresh(cx);
+    if (Date.now() - S.at > (liveUsable() ? 1500 : 6000) && (!S.loading || Date.now() - S.loading > 60000)) refresh(cx);
   });
 }
 
@@ -902,7 +911,7 @@ export function mapShipFacts(projects) {
 
 // ------------------------------------------------------------ view
 export function mapView(ws, t, cx) {
-  if (Date.now() - S.at > 6000 && (!S.loading || Date.now() - S.loading > 60000)) refresh(cx);
+  if (Date.now() - S.at > (liveUsable() ? 1500 : 6000) && (!S.loading || Date.now() - S.loading > 60000)) refresh(cx);
   ensureTick(cx);
   const dev = shared("mp.devMapSel");
   if (dev && dev.at !== S.devAt) { S.devAt = dev.at; S.pendingSel = dev.name ?? null; if (!dev.name) S.sel = null; }

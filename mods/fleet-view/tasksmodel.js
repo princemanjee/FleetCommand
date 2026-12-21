@@ -248,6 +248,36 @@ export async function loadPage(run, { bin = "fleetctl", others = null } = {}) {
   return { error: null, repos, agents: ag.ok ? agentRows(ag.json, repos) : [], agentsError: ag.ok ? null : ag.message };
 }
 
+/**
+ * The page's answer from the live values (task P26.SS4.SH1.T2): `projects` is lib.js liveProjectsNow() (every machine's
+ * copy of every spacedock, with its plan items and agents). Same shape as loadPage's, built from memory with no program:
+ * this machine's copies as plain repos, another machine's as repos with that `machine`, and a running agent for each
+ * agent the watcher holds a live status for (agentRows reads the rest from the repos).
+ */
+export function livePage(projects, { isLocal = (f) => f === "local" } = {}) {
+  const repos = [];
+  const agents = [];
+  for (const p of arr(projects)) {
+    if (!p || p.loose) continue;
+    const local = isLocal(p.fleet);
+    const items = arr(p.planItems).filter((t) => t && (t.level == null || t.level === "task"));
+    const base = {
+      name: String(p.label ?? p.name ?? p.path ?? ""), spacedock: String(p.name ?? ""), path: p.path, remote: p.remote ? String(p.remote) : "",
+      ...(local ? {} : { machine: String(p.fleet), missing: Boolean(p.missing) }),
+    };
+    repos.push(!items.length && !p.planAt ? { ...base, noPlan: true, tasks: [] } : { ...base, tasks: items });
+    for (const a of arr(p.agents)) {
+      if (!a || !a.liveStatus || a.gone) continue;
+      const address = String(a.address ?? a.name ?? "");
+      agents.push({
+        address: local || address.includes("/") ? address : `${p.fleet}/${address}`,
+        name: a.name, state: a.liveStatus, spacedock: p.name, task: a.task || null, class: a.class ?? null, cwd: p.path,
+      });
+    }
+  }
+  return { error: null, repos, agents: agentRows(agents, repos), agentsError: null };
+}
+
 /** Starts a repo's plan (`fleetctl plan init --root <path>`), the way out of "No plan yet":
  * { ok: true } or { ok: false, message } with fleetctl's own words. */
 export async function startPlan(run, path) {

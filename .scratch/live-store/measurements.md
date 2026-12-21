@@ -173,3 +173,22 @@ Measured 21 Dec 2026 on the Mac with `bun scripts/measure-screens.ts --pages dec
 `fleetctl screen check --here --from-live` against `--here` on the Mac: the Decisions page is identical (5 waiting; rows, header, sidebar badge and tooltip the same). The Dashboard shows needs you 26 (today 29), working 0 (today 3), ready 7, done in 7 days 438, decisions tile 5. The differences are what the store is not fed yet: no live agent status (the Working count), and three needs-you rows today reads from the plan home's copy.
 
 **Not measured:** the PC and the ROG. Their installed fleetctl has no `--from-live` or `--live`, and putting this build there means writing outside this berth. Run on each once this lands: `fleetctl exec --on <machine> --timeout 600 -- fleetctl screen check --here --from-live --pages decisions,dashboard --choices all --json`.
+
+## Tasks, Map and Spacedocks from the live connection (P26.SS4.SH1.T2)
+
+Measured 21 Dec 2026 on the Mac with `bun scripts/measure-screens.ts --pages tasks,map,spacedocks --live` (the connection open before the click, about 12,000 values held). The one program in a cold pass is the local `fleetctl fleet home --json` (about 63 ms). The script now counts `screen fleet --snapshots` reads per pass (`--snapshots reads started`, and a problem line if a `--live` pass starts one): 0 in every pass.
+
+| Page | Pass | Before (today's reads, 19 Dec) | After (live) | Cross-machine programs before | after | `--snapshots` reads after |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Tasks | cold | 32,500 ms | 10 ms | 0 (15 programs, 20 MB) | 0 | 0 |
+| Tasks | warm | 1,600 ms | 5 ms | 0 (13 programs) | 0 | 0 |
+| Map | cold | 43,600 ms | 11 ms | 9 | 0 | 0 |
+| Map | warm | 3 ms | 5 ms | 0 | 0 | 0 |
+| Spacedocks | cold | 36,000 ms | 70 ms | 9 | 0 | 0 |
+| Spacedocks | warm | 3 ms | 91 ms | 0 | 0 | 0 |
+
+Three things stood in the way and were found by tracing which call started the fleet-wide read: the workspace loaded the machine list the old way for these three pages (`workspace.js`), the screen-check harness started the workspace before it opened the connection (`src/screen-check-render.ts`), and a one-second redraw timer on two pages kept the harness from seeing them as drawn. The window's connection already redraws on every change, so in live mode the pages set no timer.
+
+A page reads again when a value it draws changes (at most once a second), so a task another machine marks done moves on the page within about 2 s of the store pushing it. The spacedock open in the center view still reads its own snapshot; every other spacedock is its live values.
+
+**Not measured:** the PC and the ROG (their installed fleetctl has no `--live`; putting this build there means writing outside this berth), and the after-landing screen check on any machine. Run on each once this lands: `bun scripts/measure-screens.ts --pages tasks,map,spacedocks --live` and `fleetctl exec --on <machine> --timeout 600 -- fleetctl screen check --here --from-live --pages tasks,map,spacedocks --choices all --json`.
