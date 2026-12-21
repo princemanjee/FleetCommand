@@ -25,10 +25,11 @@ describe("clicking Agents", () => {
     const sidebar = await load("sidebar.js");
     await sidebar.openMode("agents");
     expect(openOverlayCalls).toEqual([]);
-    const focus = sharedStore.get("mp.focus") as
-      | { reveal?: string }
-      | undefined;
-    expect(focus?.reveal).toBe("agents");
+    // The Agents section shows: its Templates page, whose mode is Agents (a reveal alone left the page unchanged).
+    const v = sharedStore.get("mp.view") as { kind?: string } | undefined;
+    expect(v?.kind).toBe("templates");
+    const tb = await load("toolbar.js");
+    expect(tb.modeOf(v)).toBe("agents");
   });
 
   it("still opens the dialog from its own button", async () => {
