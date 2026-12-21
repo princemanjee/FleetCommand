@@ -31,6 +31,7 @@ import {
   type Current,
   dockPassChanges,
   type KeyChange,
+  liveKey,
   type MachinePass,
   machinePassChanges,
   nameToken,
@@ -195,6 +196,8 @@ class LiveFeed implements Feed {
   private lastMachinePut = 0;
   /** What the store holds for the keys this feed has seen: a value, or null when the key is not there. */
   private readonly cache = new Map<string, unknown>();
+  /** The agents (`agents/<key>`) the last pass put a live status on. */
+  private liveAgents = new Set<string>();
   private readonly dir: string;
   private readonly machine: string;
   private readonly now: () => number;
@@ -483,8 +486,28 @@ class LiveFeed implements Feed {
         ),
       );
     }
-    if (this.o.agentPass !== undefined)
-      for (const a of await this.o.agentPass())
+    if (this.o.agentPass !== undefined) {
+      const passes = await this.o.agentPass();
+      // Task P26.SS4.SH1.T1: an agent's value also holds what its records gave (name, state, line); read what the store
+      // holds first so the live status is added to it and never written over it.
+      const now = new Set<string>();
+      for (const a of passes)
+        for (const t of a.agents)
+          now.add(
+            idOf(
+              "agents",
+              liveKey(
+                { machine: this.machine, spacedock: nameToken(a.spacedock) },
+                t.task,
+              ),
+            ),
+          );
+      const gone = [...this.liveAgents].filter((id) => !now.has(id));
+      await this.fetch(
+        c,
+        [...now, ...gone].filter((id) => !this.cache.has(id)),
+      );
+      for (const a of passes)
         changes.push(
           ...agentPassChanges(
             { machine: this.machine, spacedock: nameToken(a.spacedock) },
@@ -493,6 +516,21 @@ class LiveFeed implements Feed {
             current,
           ),
         );
+      // A terminal that is not there any more no longer works: its live status goes, so a page never shows it running.
+      for (const id of gone) {
+        const v = this.cache.get(id) as { live?: unknown } | null | undefined;
+        if (v && v.live !== undefined) {
+          const { live: _live, ...rest } = v;
+          changes.push({
+            bucket: "agents",
+            key: id.slice("agents/".length),
+            op: "put",
+            value: rest,
+          });
+        }
+      }
+      this.liveAgents = now;
+    }
     const base = this.o.machinePass?.() ?? { reachable: true };
     const mine: MachinePass = {
       ...base,
