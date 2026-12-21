@@ -17,7 +17,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared, shared } from "herdr";
 import { T } from "./tokens.js";
-import { demo, liveUsable, liveProjectsNow, liveStatusesNow, liveBearingsNow, liveRevNow, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, liveAgent, liveIndex, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow, findFleetHome } from "./lib.js";
+import { demo, liveUsable, liveWaiting, liveProjectsNow, liveStatusesNow, liveBearingsNow, liveRevNow, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, liveAgent, liveIndex, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow, findFleetHome } from "./lib.js";
 import { skeleton } from "./ide.js";
 import { asOfText } from "./chatsaved.js";
 import { traceProjects } from "./chattrace.js";
@@ -559,7 +559,10 @@ export function projectsView(ws, t, cx) {
   // second), so a change on another machine shows within a second or two; otherwise every REFRESH_MS as before.
   const live = liveUsable();
   const due = live ? !P.at || (P.liveRev !== liveRevNow() && Date.now() - P.at > 1000) : Date.now() - P.at > REFRESH_MS;
-  if (due && !(P.busy && Date.now() - P.busy < BUSY_STALE)) {
+  // Task P10.SS1.SH1.T222: no read until the window knows whether a store is joined (see tasksview.js).
+  const waiting = liveWaiting();
+  if (waiting) { try { cx.timer.after(40, (cx2) => { try { cx2.notify(); } catch {} }); } catch {} }
+  if (due && !waiting && !(P.busy && Date.now() - P.busy < BUSY_STALE)) {
     cx.spawn(async (cx) => {
       try { await loadProjectsPage(() => cx.notify()); } catch {}
       cx.notify();

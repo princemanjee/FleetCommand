@@ -1,7 +1,7 @@
 // Measures what a FleetView page costs to draw (task P10.SS1.SH1.T166, the live-store plan; --live: task P26.SS4.SH1.T1).
 // Measuring only: it reads, it changes nothing.
 //
-//   bun scripts/measure-screens.ts [--pages a,b] [--choice all] [--mod <FleetView folder>] [--live] [--json]
+//   bun scripts/measure-screens.ts [--pages a,b] [--choice all] [--mod <FleetView folder>] [--live [--store-down]] [--json]
 //
 // For each page it draws, with the same FleetView code the window runs and the screen check's headless host
 // (src/screen-check-render.ts), from live data:
@@ -17,6 +17,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { getFleetHome } from "../src/fleet-home.ts";
+import { closedPort, pointJoinAtDeadPort } from "../src/measure-store-down.ts";
 import { bunSocket } from "../src/live-socket.ts";
 import { type ExecResult, runProgram } from "../src/screen-check-host.ts";
 import {
@@ -60,6 +61,9 @@ const asJson = argv.includes("--json");
 // memory) instead of from today's reads. The connection is opened before the page is drawn, as the window has it open
 // before a click, so the page's time is the draw alone; the connection's own time is reported beside it.
 const live = argv.includes("--live");
+// Task P26.SS5.SH1.T2: `--store-down` (with --live) points the join record at an address that refuses, so the pages draw
+// as when the store is stopped: the saved last values marked 'as of', no cross-machine program. The store is not touched.
+const storeDown = argv.includes("--store-down");
 
 /** What `fleetctl` says (stdout) for the live draw: this machine's join record, password and plan home. */
 async function liveOptions() {
@@ -70,6 +74,7 @@ async function liveOptions() {
       "utf8",
     );
   } catch {}
+  if (storeDown) joinText = pointJoinAtDeadPort(joinText, await closedPort());
   let joinedAs: string | null = null;
   try {
     joinedAs = joinText
@@ -86,8 +91,13 @@ async function liveOptions() {
       ).stdout,
     );
   } catch {}
+  let last: string | null = null;
+  try {
+    last = readFileSync(join(getFleetHome(), "live", "last.json"), "utf8");
+  } catch {}
   return {
     join: joinText,
+    last,
     home: ph?.here ? joinedAs : (ph?.fleet ?? ph?.home ?? null),
     password: async () => {
       const r = await runProgram(

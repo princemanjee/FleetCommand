@@ -486,6 +486,8 @@ export interface RenderOptions extends HostOptions {
     password: () => Promise<{ ok: boolean; value?: string; err?: string }>;
     home?: string | null;
     waitMs?: number;
+    /** Task P10.SS1.SH1.T222: the text of live/last.json, seeded before the connection starts, as the window does (D10). */
+    last?: string | null;
   };
 }
 
@@ -524,6 +526,7 @@ async function startLiveDraw(
   let client: Mod = null;
   if (join) {
     m.lib.setLiveWho({ here: join.machine, home: o.home ?? null });
+    if (o.last) m.lib.seedLiveValues(o.last);
     client = store.createLiveClient({
       join,
       connect: socket,
@@ -540,7 +543,11 @@ async function startLiveDraw(
     });
     client.run();
     const end = Date.now() + (o.waitMs ?? 20000);
-    while (state.phase !== "live" && Date.now() < end)
+    while (
+      state.phase !== "live" &&
+      !(o.last && state.phase === "down") &&
+      Date.now() < end
+    )
       await new Promise((r) => setTimeout(r, 50));
   } else {
     state.phase = "off";
@@ -635,6 +642,8 @@ export async function renderPages(
 ): Promise<RenderResult> {
   const startedAt = Date.now();
   const { modDir, m } = await loadFleetView(o);
+  // Task P10.SS1.SH1.T222: the harness has no join.json read to wait for (the window's start does that).
+  m.lib.setLivePending?.(false);
   // Task P26.SS4.SH1.T1: with liveDraw the connection is open before any page is drawn, as the window's is before a click.
   // Task P26.SS4.SH1.T2: and before the workspace starts, or its first load reads every machine the old way.
   const drawn =
