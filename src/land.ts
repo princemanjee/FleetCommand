@@ -1347,13 +1347,17 @@ function degradedHere(
 /** How many times a notes-only branch's failed landing check is run again before it is left stuck. */
 export const MAX_NOTE_RETRIES = 2;
 
-/** Files that are notes: an agent cannot make them pass a check that failed for another reason. */
-const NOTE_FILE = /(^|\/)\.scratch\/|\.(md|markdown)$/i;
+/**
+ * Files that are notes: an agent cannot make them pass a check that failed for another reason.
+ * Markdown, the issue notes under `.scratch/`, and the plan and decision records fleetctl keeps in
+ * git (`.fleet-plan/`, `.fleet-decisions/`), which a branch carries when its copy committed them.
+ */
+const NOTE_FILE =
+  /^(\.scratch|\.fleet-plan|\.fleet-decisions)\/|(^|\/)\.scratch\/|\.(md|markdown)$/i;
 
 /**
  * Whether `task`'s branch changes notes only (task P10.SS1.SH1.T235): every file it changes from
- * where it left the default branch is markdown, or under `.scratch/`. A branch that cannot be read
- * is not.
+ * where it left the default branch is a note ({@link NOTE_FILE}). A branch that cannot be read is not.
  */
 export function notesOnly(root: string, task: string): boolean {
   try {

@@ -156,8 +156,10 @@ function commitOn(dir: string, task: string, files: Record<string, string>) {
     "-q",
     ...(exists ? [wt, branch] : ["-b", branch, wt, "main"]),
   );
-  for (const [f, text] of Object.entries(files))
+  for (const [f, text] of Object.entries(files)) {
+    mkdirSync(join(wt, f, ".."), { recursive: true });
     writeFileSync(join(wt, f), text);
+  }
   git(wt, "add", ".");
   git(wt, "commit", "-q", "-m", `work on ${task}`);
   git(dir, "worktree", "remove", "--force", wt);
@@ -1687,7 +1689,11 @@ describe("a notes-only branch gets no catch-up worker", () => {
   async function notesRepo(): Promise<string> {
     const { repo: dir } = await repo("[land]\nauto = true\npush = false\n", []);
     await addItem(dir, { level: "task", id: "N1", parent: "S1", title: "N" });
-    commitOn(dir, "N1", { "notes.md": "what we found\n" });
+    commitOn(dir, "N1", {
+      "notes.md": "what we found\n",
+      // The plan in git, as a copy that committed everything carries it.
+      ".fleet-plan/plan.json": "{}\n",
+    });
     await acceptItem(dir, "N1", "good notes");
     return dir;
   }
