@@ -1,6 +1,6 @@
 # 12: A rule card per level, generated from the rule pack, in place of the whole pack
 
-**Plan Task:** (added when the open decisions are answered)
+**Plan Task:** P29.SS5.SH1.T1
 
 **Harness and model:** claude-code, sonnet
 

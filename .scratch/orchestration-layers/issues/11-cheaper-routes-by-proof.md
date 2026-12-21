@@ -1,6 +1,6 @@
 # 11: A template steps down to a cheaper route after proven passes
 
-**Plan Task:** (added when the open decisions are answered)
+**Plan Task:** P29.SS4.SH1.T1
 
 **Harness and model:** claude-code, sonnet
 

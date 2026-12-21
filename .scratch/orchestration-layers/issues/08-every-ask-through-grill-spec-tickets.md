@@ -1,6 +1,6 @@
 # 08: Intake: every ask goes through grill, spec and tickets
 
-**Plan Task:** (added when the open decisions are answered)
+**Plan Task:** P29.SS1.SH1.T1
 
 **Harness and model:** claude-code, opus
 

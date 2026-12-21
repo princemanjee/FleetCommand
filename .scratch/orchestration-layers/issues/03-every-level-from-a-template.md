@@ -1,6 +1,6 @@
 # 03: Every orchestrator level starts from a six-field template
 
-**Plan Task:** (added when the open decisions are answered)
+**Plan Task:** P28.SS2.SH1.T1
 
 **Harness and model:** claude-code, sonnet
 

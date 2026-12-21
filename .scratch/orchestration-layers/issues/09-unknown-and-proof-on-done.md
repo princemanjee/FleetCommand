@@ -1,6 +1,6 @@
 # 09: "I don't know": report unknown, and proof on done that accept runs again
 
-**Plan Task:** (added when the open decisions are answered)
+**Plan Task:** P29.SS2.SH1.T1
 
 **Harness and model:** claude-code, opus
 

@@ -1,6 +1,6 @@
 # 13: A retro runs on every finished agent before its work is accepted
 
-**Plan Task:** (added when the open decisions are answered)
+**Plan Task:** P29.SS3.SH1.T2
 
 **Harness and model:** claude-code, sonnet
 

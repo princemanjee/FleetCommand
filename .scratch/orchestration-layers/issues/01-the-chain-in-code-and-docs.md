@@ -1,6 +1,6 @@
 # 01: The D31 chain in code and docs: nine levels, every layer an orchestrator
 
-**Plan Task:** (added when the open decisions are answered)
+**Plan Task:** P28.SS1.SH1.T1
 
 **Harness and model:** claude-code, sonnet
 

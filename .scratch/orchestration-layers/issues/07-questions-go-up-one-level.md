@@ -1,6 +1,6 @@
 # 07: Questions go up one level at a time
 
-**Plan Task:** (added when the open decisions are answered)
+**Plan Task:** P28.SS5.SH1.T1
 
 **Harness and model:** claude-code, opus
 
@@ -18,6 +18,7 @@ A held decision records `with: <level>` (a rank from ticket 01, or `owner`) and 
 
 - [ ] a Fighter's question is held with its Commander; a Commander's with its Captain
 - [ ] `hold up` from the Captain moves it to the Commodore, and the Ship's Log records the reason
+- [ ] `hold up` from an Admiral moves it to the Orchestrator, not to the machine agent or the Director (D34); `hold up` from the Orchestrator moves it to the owner
 - [ ] a money question is refused by `answer --by captain` and can only be passed up
 - [ ] `fleetctl status` and the Decisions page show which level holds each question
 - [ ] `bun run check` passes

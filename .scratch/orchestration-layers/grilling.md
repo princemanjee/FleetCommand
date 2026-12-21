@@ -101,4 +101,6 @@ In D31 the Director sits between the Orchestrator and the machine agents. Today 
 1. **Code that takes the Orchestrator's orders (recommended):** priorities, caps and which machine. It hands each machine agent its work, and a placement it cannot make goes up to the Orchestrator as a question. Reason: the same job at zero tokens. Placement is arithmetic, not judgement, which matches the low-cost aim.
 2. **An agent** that reads every machine's load and decides placement itself. Reason: it can judge odd cases, but it spends tokens on every placement and adds a layer that can drift.
 
-Answer: (open)
+Answer (21 Dec 2026, on the Decisions page; recorded as D34 in `docs/decisions.md` in his words): option 1, the Director stays code. He added the path a question climbs: work item agent, task, sprint, feature, epic manager, the Fleet orchestrator, then the First Mate and him.
+
+All ten questions are answered.
