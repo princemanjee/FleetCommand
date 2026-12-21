@@ -147,7 +147,8 @@ export class Workspace {
       const gone = () => this.key(view()) !== key;
       // Task P26.SS4.SH1.T1: Decisions and the Dashboard draw from the live values (memory) when the store is joined: no
       // fleetctl program starts, so the click never waits on another machine. Every other page still reads today's way.
-      const fromMemory = (v.kind === "decisions" || v.kind === "dashboard") && liveUsable();
+      // Task P26.SS4.SH1.T2: so do Tasks, the Map and Spacedocks (the Projects page).
+      const fromMemory = (v.kind === "decisions" || v.kind === "dashboard" || v.kind === "tasks-page" || v.kind === "map" || v.kind === "projects-page") && liveUsable();
       if (fromMemory) {
         this.machines = liveMachinesNow();
         this.projects = listAllProjectsLive();

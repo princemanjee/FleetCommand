@@ -125,10 +125,12 @@ export function tasksView(ws, t, cx, now = Date.now()) {
   const due = live ? !S.at || (S.liveRev !== liveRevNow() && now - S.at > LIVE_MIN_MS) : now - S.at > REFRESH_MS;
   if (due && (!S.loading || now - S.loading > 60000))
     cx.spawn(async (cx2) => { await refreshTasksPage(); try { (cx2 ?? cx).notify(); } catch {} });
-  const tick = live ? LIVE_MIN_MS : REFRESH_MS;
-  if (now - S.tickAt > tick) {
+  // The live connection redraws the window on every change batch, so no timer runs while nothing changed; one wake-up
+  // is set only when a change came less than LIVE_MIN_MS after the last read.
+  const wait = live ? (S.at && S.liveRev !== liveRevNow() && !due ? LIVE_MIN_MS - (now - S.at) + 20 : 0) : REFRESH_MS;
+  if (wait > 0 && now - S.tickAt > Math.min(wait, REFRESH_MS)) {
     S.tickAt = now;
-    cx.timer.after(tick, (cx2) => { try { cx2.notify(); } catch {} });
+    cx.timer.after(wait, (cx2) => { try { cx2.notify(); } catch {} });
   }
   const root = v_flex().id("mp-tasks").gap(2).w_full().child(
     div().id("mp-tasks-title").text_size(T.text.lg).font_medium().text_color(t.foreground).child("Tasks and agents"),

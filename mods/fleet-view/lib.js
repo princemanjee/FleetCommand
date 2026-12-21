@@ -1151,6 +1151,8 @@ export const liveStale = () => liveUsable() && LIVE.state?.phase !== "live";
 const liveCtx = () => ({ here: LIVE.here, home: LIVE.home ?? null });
 /** `fleetctl bearings --json` of each fleet, from the live values ([{ fleet, ok, json, err }]). */
 export const liveBearingsNow = () => livePages.liveBearings(LIVE.values, liveCtx());
+/** `fleetctl status --json` of each fleet, from the live values ([{ fleet, list }]; the Spacedocks page's reports). */
+export const liveStatusesNow = () => livePages.liveStatuses(LIVE.values, liveCtx());
 /** The fleet listing (`fleet ls`'s shape) from the live values. */
 export const liveFleetListingNow = () => livePages.liveFleetListing(LIVE.values, liveCtx());
 /** The machine rows from the live values. */
