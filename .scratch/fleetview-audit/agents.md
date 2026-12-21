@@ -131,6 +131,16 @@ Window, All fleets: each of 9 fleets reads "0 spacedocks · 0 ships · 0 captain
 
 Screenshots not kept in the repo (size) were in the session's scratch folder: the Map frame, the Limits frame and the look-only terminal frame.
 
+## Added on the supervisor's request (message 2): clicking Agents opens "New loose agent"
+
+Owner report 08:35: clicking Agents opens the New Loose Agent dialog, not the agent list. Fix task: P10.SS1.SH1.T232.
+
+- **What I saw of the click:** nothing. My window has no pointer, so I never pressed the Agents (bot) icon. I opened the page with `go:project:FleetCommand@agents`, which goes straight to a project's tab and skips the icon's handler. What I did see in that state is the cause below: the list empty ("AGENTS 0", skeletons, "0 agents") because the live-store link had dropped.
+- **Why the click does this (code, not observed):** the bot icon runs `sidebar.js:189-196`. It opens the last agent page if one is known (`ok(last)`); else, if `allAgents(projects)` is empty and no herdr-only agents exist, it runs `openForm("loose-agent", {})` (line 194, the New loose agent dialog); else it opens the first agent. `allAgents` is built from the same spacedock and agent list that was empty in rows 1 and 13 (`sidebar.js:121-138`). So with the store link down, "no agents known" is read as "this fleet has none", and the owner is offered to create one. The line was written on 19 Nov (7a349ecb, "Add fleet-view layout and mod") for a truly empty fleet; nothing tells "not loaded" from "empty" there.
+- **Same mistake elsewhere:** the Map says "No agents yet: the village is empty. [+ Add an agent]" in the same state (row 13), and the machines branch two lines above does the same with `vm-add` (`sidebar.js:186`).
+- **Verdict for the table:** BROKEN, blocks the owner; same root cause as row 1. I did not reproduce the click itself.
+- **Idea (not done):** when the store is not live or no spacedock list has loaded, show the "not loaded" sentence instead of opening a form.
+
 ## Added on the supervisor's request (message 1): TURN reads 0 for working agents
 
 Seen 21 Dec about 09:15 with `fleetctl agent ls`: T5 (`t1cs`, claude-code, working, 2 minutes in, cost $0.02 on its status line) shows TURN 0; Mac `cmd-p10.ss1.sh1.t229/230/231` (working) show 0; T1 to T4 (done) show 1; the first mate shows 1149.
