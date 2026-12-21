@@ -26,6 +26,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
 import {
   openProofWindow,
   type ProofWindow,
@@ -38,11 +39,12 @@ mkdirSync(out, { recursive: true });
 const { startCore } = await import("./dev-gate.ts");
 const { findHerdrApp, runInstallCommand } = await import("../src/install.ts");
 
-const which = (p: string) =>
-  spawnSync("sh", ["-c", `command -v ${p}`], { encoding: "utf8" })
-    .stdout.split(/\r?\n/)[0]
-    ?.trim() as string;
-const hc = which("hc");
+// A Windows path, not Git Bash's `command -v` (/c/...), which Windows cannot spawn.
+const hc = resolveProgram("hc", {
+  platform: process.platform as Platform,
+  pathEnv: process.env.PATH ?? "",
+  isFile: fsIsFile(process.platform as Platform),
+}) as string;
 const app = findHerdrApp({ includeDefault: true }) as string;
 const repoRoot = resolve(import.meta.dir, "..");
 const cli = join(repoRoot, "src", "cli.ts");
@@ -467,16 +469,35 @@ try {
     "fleetctl owner-inputs lists both with all three copies",
   );
   check(drafts()["chat:team"] === DRAFT, "the draft survived the restart");
+} catch (e) {
+  // A thrown error is a failed proof, never a pass: it is noted and counted before the cleanup runs.
+  failed++;
+  note(`ERROR ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`);
 } finally {
-  if (kid) await closeWindow();
+  try {
+    if (kid) await closeWindow();
+  } catch (e) {
+    note(`close error: ${e}`);
+  }
   if (existsSync(ledgerAside)) mendLedger();
   writeFileSync(join(out, "owner-inputs.log"), traceText());
   note(`backup at the end: ${JSON.stringify(backupLines())}`);
   note(failed ? `${failed} check(s) FAILED` : "all checks passed");
   writeFileSync(join(out, "checks.txt"), `${log.join("\n")}\n`);
   if (!process.argv.includes("--keep")) {
-    rmSync(appHome, { recursive: true, force: true });
-    rmSync(tree, { recursive: true, force: true });
+    // Windows keeps a file locked for a moment after the window and core close: retry, then note what is left.
+    for (const d of [appHome, tree]) {
+      let ok = false;
+      for (let i = 0; i < 10 && !ok; i++) {
+        try {
+          rmSync(d, { recursive: true, force: true });
+          ok = true;
+        } catch {
+          await sleep(1000);
+        }
+      }
+      if (!ok) note(`left in place (locked): ${d}`);
+    }
   } else note(`kept: ${appHome} ${tree}`);
 }
 process.exit(failed ? 1 : 0);
