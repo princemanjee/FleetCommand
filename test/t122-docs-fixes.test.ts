@@ -22,9 +22,20 @@ test("the commit hook runs the plain-word check before lint", () => {
 test("docs/decisions.md states the number of decisions it holds", () => {
   const text = read("docs/decisions.md");
   const held = (text.match(/^## D\d+\. /gm) ?? []).length;
-  expect(text).toContain(
-    `${({ 30: "thirty", 31: "thirty-one" } as Record<number, string>)[held] ?? "?"} decisions (D1 to D${held})`,
-  );
+  const words: Record<number, string> = {
+    30: "thirty",
+    31: "thirty-one",
+    32: "thirty-two",
+    33: "thirty-three",
+    34: "thirty-four",
+    35: "thirty-five",
+    36: "thirty-six",
+    37: "thirty-seven",
+    38: "thirty-eight",
+    39: "thirty-nine",
+    40: "forty",
+  };
+  expect(text).toContain(`${words[held] ?? "?"} decisions (D1 to D${held})`);
 });
 
 test("the changelog does not call 0.1.0 published", () => {
