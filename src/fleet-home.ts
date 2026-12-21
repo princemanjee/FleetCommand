@@ -196,6 +196,11 @@ export interface FleetSettings {
    * machine's copy stands alone, as before.
    */
   plan_home_sector?: string;
+  /**
+   * Machines whose development is suspended (task P26.SS3.SH1.T2): they are not fed to the live store, and
+   * `screen check --compare-live` leaves them out and names them as not fed (suspended).
+   */
+  suspended_machines?: string[];
   /** Memory Alpha's adopted archive, hub and names (`fleetctl memory`); see src/memory-alpha.ts. */
   memory_alpha?: Record<string, unknown>;
   /** Hindsight service location and bank for fleet lessons (`fleetctl lesson`); see src/hindsight.ts. */
@@ -354,6 +359,10 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       memory_alpha_sector: parsed.memory_alpha_sector ?? "windows",
       ...(isSectorName(parsed.plan_home_sector)
         ? { plan_home_sector: parsed.plan_home_sector }
+        : {}),
+      ...(Array.isArray(parsed.suspended_machines) &&
+      parsed.suspended_machines.every((x) => isSectorName(x))
+        ? { suspended_machines: parsed.suspended_machines }
         : {}),
       ...(parsed.memory_alpha === undefined
         ? {}
@@ -576,7 +585,7 @@ export function repoName(root: string, platform?: Platform): string {
   return parts[parts.length - 1] ?? "spacedock";
 }
 
-function systemTempRoots(): string[] {
+export function systemTempRoots(): string[] {
   const roots = [tmpdir(), "/tmp", "/private/tmp", "/var/tmp"];
   for (const r of [...roots]) {
     try {
@@ -603,11 +612,34 @@ export function isScratchInRealHome(
   if (opts.fleetHome !== undefined && opts.fleetHome.trim() !== "")
     return false;
   const named = env[FLEET_HOME_ENV];
-  if (named !== undefined && named.trim() !== "") return false;
+  // A home named by FLEET_HOME that is the machine's real one (a shell that exported it) is still
+  // the real fleet home: only a throwaway home of the run's own takes a scratch repository.
+  if (named !== undefined && named.trim() !== "") {
+    const { [FLEET_HOME_ENV]: _unset, ...rest } = env;
+    const realDefault = getFleetHome({
+      ...opts,
+      fleetHome: undefined,
+      env: rest,
+    });
+    if (!sameFolder(named, realDefault, opts)) return false;
+  }
+  return isInTempFolder(path, opts.tempRoots);
+}
+
+function sameFolder(a: string, b: string, opts: FleetHomeOptions): boolean {
+  const p = {
+    platform: process.platform as Platform,
+    home: opts.home ?? homedir(),
+  };
+  return registryKey(normalizePath(a, p), p) === registryKey(b, p);
+}
+
+/** True when `path` is the system's temporary folder or lies inside it (any spelling of it). */
+export function isInTempFolder(path: string, tempRoots?: string[]): boolean {
   const norm = (s: string): string =>
     s.replaceAll("\\", "/").replace(/\/+$/, "").toLowerCase();
   const target = norm(path);
-  return (opts.tempRoots ?? systemTempRoots()).some((r) => {
+  return (tempRoots ?? systemTempRoots()).some((r) => {
     const root = norm(r);
     return root !== "" && (target === root || target.startsWith(`${root}/`));
   });
