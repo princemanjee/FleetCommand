@@ -71,17 +71,20 @@ export function planHolders(values, here, home) {
 /**
  * One page's counts and rows from the live values, or null when this layer does not draw that page yet.
  * `here` is this machine's name in the keys (join.json's machine); `home` the plan home's name (`fleetctl plan home`).
- * Rows are `<fleet>|<spacedock token>|<item>`, one copy of each project.
+ * `choice` is the fleet selector's value. Rows are `<fleet>|<spacedock token>|<item>`, one copy of each project.
  */
-export function shadowPage(page, values, here, home = null) {
+export function shadowPage(page, values, here, home = null, choice = "all") {
   const rows = [];
   const counts = {};
   const holder = planHolders(values, here, home);
+  // Decisions under one fleet choice are that machine's own copies; every other page shows each project once.
+  const only = choice === "all" ? null : choice === "local" ? here : token(choice);
   const mine = (p) => holder.get(p.spacedock) === p.machine;
+  const mineD = (p) => (only == null ? mine(p) : p.machine === only);
   if (page === "decisions") {
     for (const [k, v] of values.entries("decisions")) {
       const p = splitKey(k);
-      if (!p || !v || !mine(p)) continue;
+      if (!p || !v || !mineD(p)) continue;
       const open = !v.answer && v.state !== "deferred" && v.state !== "answered";
       if (v.kind === "hold" && open) rows.push(`${fleetOf(p.machine, here)}|${p.spacedock}|${p.id}`);
     }

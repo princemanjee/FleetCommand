@@ -472,6 +472,8 @@ export interface RenderOptions extends HostOptions {
     password: () => Promise<{ ok: boolean; value?: string; err?: string }>;
     /** The plan home's name (`fleetctl plan home --json`): the machine whose copy of a shared plan a page shows. */
     home?: string | null;
+    /** Machines left out of the comparison (they cannot feed): their rows, counts and choice. */
+    skip?: string[];
     /** How long to wait for the store's first full read, ms. */
     waitMs?: number;
   };
@@ -698,18 +700,24 @@ export async function renderPages(
             seen.values,
             cmp.here,
             o.compareLive?.home ?? null,
+            choice,
           );
           if (!all) unshadowed.add(page);
           else {
             compared.add(page);
-            // A choice other than "all" shows one fleet: only that fleet's keys are drawn.
-            const mine = (r: string) =>
-              choice === "all" || r.split("|")[0] === choice;
-            const live = { counts: all.counts, rows: all.rows.filter(mine) };
-            if (choice !== "all")
-              for (const k of Object.keys(live.counts))
-                live.counts[k] = live.rows.length;
-            differences.push(...cmp.read.diffPage(page, choice, rec, live));
+            // A machine named by --skip cannot feed (suspended): its choice, its machine rows and the count they
+            // make are left out of today's side too, and the output names it.
+            const skip = o.compareLive?.skip ?? [];
+            const gone = (r: string) => skip.some((s) => r === `machine|${s}|`);
+            const dropped = rec.rows.filter(gone).length;
+            const today = {
+              counts: { ...rec.counts },
+              rows: rec.rows.filter((r) => !gone(r)),
+            };
+            if (page === "machines" && "machines" in today.counts)
+              today.counts.machines = (today.counts.machines ?? 0) - dropped;
+            if (!skip.includes(choice))
+              differences.push(...cmp.read.diffPage(page, choice, today, all));
           }
         }
         const problem = m.lib.fleetctlProblemText?.();
