@@ -158,3 +158,18 @@ After the owner's `fleetctl livestore rebuild` on the Mac, `fleetctl livestore s
 - the counts in the table: agents 477, decisions 781, tasks 3,594, spacedocks 40, spend 5;
 - `fleet 1` as well, the machine's own key, which the rebuild leaves alone;
 - a little more wherever records or Tasks were added after 20 Dec.
+
+## Decisions and the Dashboard from the live connection (P26.SS4.SH1.T1)
+
+Measured 21 Dec 2026 on the Mac with `bun scripts/measure-screens.ts --pages decisions,dashboard` (before: pages read today's way) and the same with `--live` (after: pages drawn from the values the window's live connection holds; the connection is open before the click, ready in about 0.4 s with about 12,000 values). The one program in a cold live draw is the local `fleetctl fleet home --json` (about 60 ms). Cross-machine programs: 0 in every live pass.
+
+| Page | Pass | Before (today's reads) | After (live) | Programs before | Cross-machine before | Cross-machine after |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Decisions | cold | 32,461 ms | 72 ms | 12 | 9 | 0 |
+| Decisions | warm | 76 ms | 47 ms | 5 | 4 | 0 |
+| Dashboard | cold | 53,432 ms | 77 ms | 88 | 75 | 0 |
+| Dashboard | warm | 8 ms | 67 ms | 0 | 0 | 0 |
+
+`fleetctl screen check --here --from-live` against `--here` on the Mac: the Decisions page is identical (5 waiting; rows, header, sidebar badge and tooltip the same). The Dashboard shows needs you 26 (today 29), working 0 (today 3), ready 7, done in 7 days 438, decisions tile 5. The differences are what the store is not fed yet: no live agent status (the Working count), and three needs-you rows today reads from the plan home's copy.
+
+**Not measured:** the PC and the ROG. Their installed fleetctl has no `--from-live` or `--live`, and putting this build there means writing outside this berth. Run on each once this lands: `fleetctl exec --on <machine> --timeout 600 -- fleetctl screen check --here --from-live --pages decisions,dashboard --choices all --json`.

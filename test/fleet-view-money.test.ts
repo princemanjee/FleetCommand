@@ -287,7 +287,8 @@ describe("dollars on the dashboards (P8.SS1.SH1.T42)", () => {
 
   it("the strip is on the Dashboard, every Overview, All machines and the LCARS status line", () => {
     const src = (f: string) => readFileSync(joinPath(p, dir, f), "utf8");
-    expect(src("dashboard.js")).toContain('moneyStrip(t, "mp-dk-money", cx)');
+    // From the live values the strip's slow reads wait a few seconds (`{ later }`, P26.SS4.SH1.T1); it is still drawn.
+    expect(src("dashboard.js")).toMatch(/moneyStrip\(t, "mp-dk-money", cx[,)]/);
     expect(src("workspace.js")).toContain(
       'moneyStrip(t, "mp-ov-money", this.rcx)',
     );
