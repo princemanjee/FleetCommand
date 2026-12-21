@@ -914,9 +914,16 @@ describe("resumable copy, damaged copy, unreachable fleet and remote exec", () =
       endpoint: async (n) => (n === "macos" ? cutEp : null),
       fleetNames: ["macos"],
     });
-    await expect(
-      runMigrate(["memory-alpha", "--to", "macos"], first.o),
-    ).rejects.toThrow("link dropped mid-file");
+    // Task P10.SS1.SH1.T236: `await expect(p).rejects.toThrow()` here crashed Bun 1.4.2 on Windows
+    // in about half the runs (a segfault on the main thread and a worker, a hang now and then), which
+    // stopped every landing; a plain try/catch never did in a dozen runs.
+    let thrown = "";
+    try {
+      await runMigrate(["memory-alpha", "--to", "macos"], first.o);
+    } catch (e) {
+      thrown = e instanceof Error ? e.message : String(e);
+    }
+    expect(thrown).toContain("link dropped mid-file");
 
     // Partial staging dir was preserved, Windows hub was restarted, filing hold was released.
     expect(existsSync(`${mac.archive}.migrate-incoming`)).toBe(true);
