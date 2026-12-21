@@ -1,5 +1,6 @@
 // A Mac worker's agy runs in the owner's desktop session, where his Keychain sign-in is readable (task P10.SS1.SH1.T229).
 import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import {
   hopPlist,
   OWNER_SESSION_PREFIX,
@@ -171,7 +172,7 @@ describe("runOwnerSession", () => {
     const plist = [...w.ran]
       .filter((a) => a[1] === "bootstrap")
       .map((a) => a[3] as string)[0] as string;
-    expect(plist.startsWith("/tmp/fc/")).toBe(true);
+    expect(plist).toBe(join("/tmp/fc", `${label}.plist`));
     expect(w.ran).toContainEqual(["launchctl", "bootout", `gui/501/${label}`]);
     // The description was written, then removed.
     expect(w.written.size).toBe(0);
