@@ -242,13 +242,13 @@ describe("the New agent builder (P27.SS4.SH1.T3)", () => {
     expect(lib.isReadCall(["agent", "kit", "list"])).toBe(true);
   });
 
-  it("the other ways are named but arrive in the next Task", () => {
+  it("the three ways are named, and all are built (P27.SS4.SH1.T5)", () => {
     expect(B.WAYS.map((w: { id: string }) => w.id)).toEqual([
       "page",
       "steps",
       "describe",
     ]);
-    expect(B.WAYS.filter((w: { ready: boolean }) => w.ready).length).toBe(1);
+    expect(B.WAYS.filter((w: { ready: boolean }) => w.ready).length).toBe(3);
   });
 
   it("saves what the real command saves, and says where", async () => {

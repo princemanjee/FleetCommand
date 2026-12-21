@@ -119,7 +119,7 @@ export async function devTemplates(slug, op, arg = "") {
   // They go straight into the builder's own queue, in the order they arrive. Each one opens the builder itself if it is not open, so a
   // slow machine (the PC's window) that reads a command late, or a reload of the mod, cannot leave a later command with no builder.
   if (op === "new") { await devBuilder("new"); S.dev = ""; return; }
-  if (["from", "kit", "name", "bset", "badd", "bdel", "bsave", "use"].includes(op)) { await devBuilder(op, arg); S.dev = ""; return; }
+  if (["from", "kit", "name", "bset", "badd", "bdel", "bsave", "use", "way", "step", "next", "back", "job", "draft", "droppedsample"].includes(op)) { await devBuilder(op, arg); S.dev = ""; return; }
   await until(() => !S.busy && !S.showBusy && S.listAt > 0);
   if (op === "pick" && arg) { await pickTemplate(arg, cx); await until(() => S.draft && S.sel === arg); }
   else if (op === "set" && (await until(() => S.draft))) {
