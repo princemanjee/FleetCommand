@@ -183,11 +183,18 @@ export interface BranchChange {
 
 export function branchChange(root: string, task: string): BranchChange {
   const branch = `${TASK_BRANCH_PREFIX}${task}`;
-  const head = git(root, [
+  let head = git(root, [
     "rev-parse",
     "--verify",
     `refs/heads/${branch}^{commit}`,
   ]);
+  // A branch built on another machine may be here only as origin's (task P10.SS1.SH1.T235).
+  if (!head.ok)
+    head = git(root, [
+      "rev-parse",
+      "--verify",
+      `refs/remotes/origin/${branch}^{commit}`,
+    ]);
   if (!head.ok)
     throw new WindowProofError(`the branch ${branch} does not exist`);
   let base: string;
@@ -543,6 +550,26 @@ export function windowGate(root: string, task: string): GateResult {
   return { state: "refused", head: change.head, gated, pages, message };
 }
 
+/**
+ * The gate on a landing path with no owner at the keyboard (task P10.SS1.SH1.T235): the standing
+ * order's automatic accept, the landing queue, `berth merge` and every merge `mergeTask` makes. The
+ * refusal, or undefined when the change may land. A branch that exists nowhere here is not refused:
+ * the merge itself says why nothing can be merged.
+ */
+export function landingGate(
+  root: string,
+  task: string,
+): Extract<GateResult, { state: "refused" }> | undefined {
+  try {
+    const g = windowGate(root, task);
+    return g.state === "refused" ? g : undefined;
+  } catch (e) {
+    if (e instanceof WindowProofError && e.message.startsWith("the branch "))
+      return undefined;
+    throw e;
+  }
+}
+
 /** Record the owner's word to pass the gate for the branch head as it is now. */
 export async function recordOverride(
   root: string,
@@ -595,7 +622,8 @@ export async function recordOverride(
 export async function recordRefusal(
   root: string,
   task: string,
-  command: "accept" | "merge",
+  /** `land`: the standing order's accept, the landing queue or a merge with nobody at the keyboard. */
+  command: "accept" | "merge" | "land",
   r: Extract<GateResult, { state: "refused" }>,
   o: ProofOptions = {},
 ): Promise<void> {
