@@ -239,6 +239,7 @@ function runTool(argv: string[]): { status: number | null; out: string } {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
     timeout: 15_000,
+    windowsHide: true,
   });
   return {
     status: r.error ? null : r.status,
@@ -275,6 +276,7 @@ export function defaultOwnerSessionDeps(): OwnerSessionDeps {
       const r = spawnSync("tty", [], {
         encoding: "utf8",
         stdio: ["inherit", "pipe", "ignore"],
+        windowsHide: true,
       });
       const t = (r.stdout ?? "").trim();
       return r.status === 0 && t.startsWith("/dev/") ? t : null;
@@ -300,6 +302,7 @@ export function defaultOwnerSessionDeps(): OwnerSessionDeps {
     spawnDirect: async (argv) => {
       const child = Bun.spawn(argv, {
         stdio: ["inherit", "inherit", "inherit"],
+        windowsHide: true,
       });
       return await child.exited;
     },

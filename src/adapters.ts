@@ -1724,17 +1724,30 @@ export async function launchAgent(
   // The owner's sign-in is in his Keychain (task P10.SS1.SH1.T229): on a Mac the program goes
   // through the hop that starts it in his desktop session when the core's session cannot read it.
   // Outermost, so a Berth sandbox still bounds the program inside the hop.
+  // The core always finds the hop (a full path), so the program inside it is found here as bug
+  // B21's fallback finds it: by its full path, with a PATH that finds the owner's programs.
+  let hopPath: Record<string, string> = {};
   if (
     cls.ownerSession === true &&
     (deps.platform ?? process.platform) === "darwin"
-  )
+  ) {
+    const name = argv[0] as string;
+    if (!/[\\/]/.test(name)) {
+      const found = find(name);
+      if (found.path !== null) {
+        argv = [found.path, ...argv.slice(1)];
+        hopPath = { PATH: found.pathEnv };
+      }
+    }
     argv = [...(deps.self ?? selfCommand()), "owner-session", "--", ...argv];
+  }
   const runEnv =
     cls.env === undefined &&
     opts.env === undefined &&
-    Object.keys(caEnv).length === 0
+    Object.keys(caEnv).length === 0 &&
+    hopPath.PATH === undefined
       ? undefined
-      : { ...caEnv, ...cls.env, ...opts.env };
+      : { ...caEnv, ...cls.env, ...hopPath, ...opts.env };
   const runParams = (env: Record<string, string> | undefined) => ({
     ...(opts.cwd === undefined ? {} : { cwd: opts.cwd }),
     ...(opts.name === undefined ? {} : { name: opts.name }),
