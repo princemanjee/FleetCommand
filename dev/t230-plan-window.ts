@@ -175,6 +175,14 @@ try {
     await sleep(4000);
     shot(`page-${kind}`);
   }
+  // --cmds <command>,<command>: FleetView commands run in turn, a shot 6 s after each (plan-pick:<id> opens Artifacts at
+  // the plan that holds that item, as a click on its row does).
+  let ci = 0;
+  for (const c of (flag("cmds") ?? "").split(",").filter(Boolean)) {
+    run(["do", `fleet-view.${c}`]);
+    await sleep(6000);
+    shot(`cmd-${++ci}-${c.replace(/[^A-Za-z0-9.-]/g, "_")}`);
+  }
   const picks = (flag("picks") ?? "").split(",").filter(Boolean);
   for (const name of projects) {
     run(["do", `fleet-view.go:project:${name}@plan`]);

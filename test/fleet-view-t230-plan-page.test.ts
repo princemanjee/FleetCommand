@@ -257,6 +257,63 @@ describe("the Plans page of a project the live store sent no tasks for (task P10
   });
 });
 
+describe("Artifacts: a project's plan entry (task P10.SS1.SH1.T230, inbox 1)", () => {
+  // The owner's PC: Artifacts > "FleetCommand plan" said "No items yet" while `fleetctl plan list` gave hundreds. The
+  // home's copy, built from live values the store had not sent, had [] and the next copy was never looked at.
+  const one = {
+    sd: {
+      name: "FleetCommand",
+      slug: "local:FleetCommand",
+      path: "/w/FC",
+      fleet: "local",
+    },
+    machines: ["windows", "mac"],
+    alt: [
+      {
+        sd: {
+          name: "FleetCommand",
+          slug: "mac:FleetCommand",
+          path: "/m/FC",
+          fleet: "mac",
+        },
+        machine: "mac",
+      },
+    ],
+  };
+  it("a copy with no items is passed over for the next copy that has the plan", async () => {
+    const art: Mod = await import(
+      pathToFileURL(joinPath(p, modDir, "artifacts.js")).href
+    );
+    const plans: Record<string, unknown[]> = {
+      "local:FleetCommand": [],
+      "mac:FleetCommand": fixture.items,
+    };
+    const { used, plan: got } = await art.firstPlanOf(
+      one,
+      async (sd: { slug: string }) => plans[sd.slug],
+    );
+    expect(got).toHaveLength(fixture.items.length);
+    expect(used.sd.slug).toBe("mac:FleetCommand");
+    expect(used.machines[0]).toBe("mac");
+    const entry = art.spacedockPlanEntry(used.sd, got, used);
+    expect(entry.body.text).not.toContain("No items yet");
+    expect(entry.body.text).toContain(`${count("epic")} Planets`);
+    expect(entry.hasTree).toBe(true);
+  });
+  it("the home's copy is kept when it has the plan, and when no copy has one", async () => {
+    const art: Mod = await import(
+      pathToFileURL(joinPath(p, modDir, "artifacts.js")).href
+    );
+    const home = await art.firstPlanOf(one, async (sd: { slug: string }) =>
+      sd.slug === "local:FleetCommand" ? fixture.items : [{ id: "X" }],
+    );
+    expect(home.used).toBe(one);
+    const none = await art.firstPlanOf(one, async () => null);
+    expect(none.used).toBe(one);
+    expect(none.plan).toEqual([]);
+  });
+});
+
 describe("the window reads the tasks of the plan home and this machine only (task P10.SS1.SH1.T230)", () => {
   it("one subject per machine, named as the store's keys name them; none given: every machine", async () => {
     const live: Mod = await import(

@@ -89,22 +89,31 @@ async function spacedockPlans() {
   const choices = await loadFleetChoices().catch(() => fleetChoicesNow());
   const home = (await fleetData().catch(() => null))?.planHome ?? null; // `plan home --json` (task P10.SS1.SH1.T83)
   for (const one of onePlanCopies(sds, { choices, home })) {
-    let used = one;
-    let plan = (await spacedockData(one.sd).catch(() => null))?.plan; // the spacedock's snapshot (plan task 157)
-    // Task P10.SS1.SH1.T92: every registered project is listed. When the home's copy has no plan (the PC's OmniRoute,
-    // whose plan is the Mac's), the next real copy's plan is shown, in the same order on every machine; a project
-    // with no plan anywhere is listed with none, never left out.
-    if (!Array.isArray(plan))
-      for (const a of one.alt ?? []) {
-        const p2 = (await spacedockData(a.sd).catch(() => null))?.plan;
-        if (!Array.isArray(p2)) continue;
-        plan = p2;
-        used = { ...one, sd: a.sd, machines: [a.machine, ...one.machines.filter((m) => m !== a.machine)] };
-        break;
-      }
-    out.push(spacedockPlanEntry(used.sd, Array.isArray(plan) ? plan : [], used));
+    const { used, plan } = await firstPlanOf(one, async (sd) => (await spacedockData(sd).catch(() => null))?.plan);
+    out.push(spacedockPlanEntry(used.sd, plan, used));
   }
   return out.sort((a, b) => a.title.localeCompare(b.title));
+}
+/**
+ * The copy whose plan a project's entry shows, and that plan ({ used, plan }): the home's copy (`one`), else the next
+ * real copy (`one.alt`) that has one. `readPlan(sd)` is the spacedock's snapshot plan (plan task 157).
+ * Task P10.SS1.SH1.T92: every registered project is listed. When the home's copy has no plan (the PC's OmniRoute, whose
+ * plan is the Mac's), the next real copy's plan is shown, in the same order on every machine; a project with no plan
+ * anywhere is listed with none, never left out.
+ * Task P10.SS1.SH1.T230: a copy with no items counts as no plan. With the live store a copy's plan is its live values,
+ * [] when the store did not send its tasks: the PC's Artifacts page said "No items yet" for FleetCommand while
+ * `fleetctl plan list` gave hundreds, and never looked at the next copy.
+ */
+export async function firstPlanOf(one, readPlan) {
+  const has = (p) => Array.isArray(p) && p.length > 0;
+  const first = await readPlan(one.sd);
+  if (has(first)) return { used: one, plan: first };
+  for (const a of one.alt ?? []) {
+    const p2 = await readPlan(a.sd);
+    if (!has(p2)) continue;
+    return { used: { ...one, sd: a.sd, machines: [a.machine, ...one.machines.filter((m) => m !== a.machine)] }, plan: p2 };
+  }
+  return { used: one, plan: Array.isArray(first) ? first : [] };
 }
 // Demo mode reads nothing: the demo project's epics and their Tasks, as one spacedock plan (bug B14: the
 // page stayed on "Loading plans…" because demo mode returned before marking the list read).
