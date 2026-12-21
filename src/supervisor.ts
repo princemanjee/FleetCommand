@@ -156,7 +156,11 @@ const NON_SUPERVISED_ROLES = new Set([
   "memory-hub",
   "fighter",
 ]);
-const HUMAN_SENDERS = new Set([ADMIRAL, "ty"]);
+// A function, not a Set made at load: mailbox.ts and this module import each other (through report.ts,
+// inbox.ts, land.ts, director.ts), and a run that loaded this one first read ADMIRAL before it was set
+// (task P10.SS1.SH1.T236: orchestrator.test.ts failed on its own).
+const isHumanSender = (name: string): boolean =>
+  name === ADMIRAL || name === "ty";
 const PRIORITY_RANK: Record<string, number> = {
   urgent: 0,
   high: 1,
@@ -790,7 +794,7 @@ function findHumanAsk(
     const to = typeof r.data?.to === "string" ? r.data.to : "";
     const text = typeof r.data?.text === "string" ? r.data.text : "";
     if (from === agent) return null; // already answered
-    if (!HUMAN_SENDERS.has(from)) continue;
+    if (!isHumanSender(from)) continue;
     const isTeam = to === "" || to === "all";
     const matches =
       to === agent ||
@@ -1897,14 +1901,14 @@ function collectPendingChatTargets(
       if (typeof r.data?.delivered === "string" && r.data.delivered !== "")
         continue;
       if (to !== "" && to !== "all") {
-        if (to !== from && !HUMAN_SENDERS.has(to))
+        if (to !== from && !isHumanSender(to))
           who.set(to, { why: "direct", id: r.id, ts: r.ts });
         continue;
       }
       const ms = mentionsOf(rosterNames, text).filter((n) => n !== from);
       for (const n of ms)
         who.set(n, { why: "mention", text, id: r.id, ts: r.ts });
-      if (ms.length === 0 && HUMAN_SENDERS.has(from)) {
+      if (ms.length === 0 && isHumanSender(from)) {
         const answerer = teamAnswerer(lead);
         if (answerer !== from)
           who.set(answerer, { why: "lead", text, id: r.id, ts: r.ts });
