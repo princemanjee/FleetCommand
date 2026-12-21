@@ -127,7 +127,12 @@ export function parseArgs(argv: string[]): Options {
   return o;
 }
 
-export type RunResult = { code: number; stdout: string };
+export type RunResult = {
+  code: number;
+  stdout: string;
+  /** Why it did not exit by itself (killed by a signal, could not start, output too large). */
+  why?: string;
+};
 export type Runner = (
   cmd: string,
   args: string[],
@@ -404,7 +409,7 @@ export function runLinuxContainers(o: Options, d: Deps): number {
       });
       if (r.code !== 0) {
         d.out(
-          "linux:containers: PROBLEM: docker compose failed (its output is above; is Docker Desktop running?)",
+          `linux:containers: PROBLEM: docker compose failed: ${r.why ?? `exit ${r.code}`} (its output is above)`,
         );
         return 1;
       }
@@ -650,6 +655,18 @@ export function joinSectors(
   return failed;
 }
 
+/** The reason a finished child has no exit code of its own, or undefined when it simply exited. */
+export function whyNotExited(r: {
+  status: number | null;
+  signal?: string | null;
+  error?: Error;
+}): string | undefined {
+  if (r.status !== null) return undefined;
+  if (r.error) return `could not run to the end: ${r.error.message}`;
+  if (r.signal) return `killed by ${r.signal}`;
+  return "ended without an exit code";
+}
+
 if (import.meta.main) {
   let o: Options;
   try {
@@ -666,15 +683,22 @@ if (import.meta.main) {
     out: (l) => console.log(l),
     sleep: (ms) => Bun.sleepSync(ms),
     run: (cmd, args, opts) => {
+      // A run that shows its output streams it straight to the terminal. Piping it through
+      // spawnSync's default 1 MiB buffer killed `docker compose up --build` with SIGTERM partway
+      // through the apt installs (P10.SS1.SH1.T218) and the exit was reported as a bare failure.
       const r = spawnSync(cmd, args, {
         env: { ...process.env, ...(opts?.env ?? {}) },
         stdio: opts?.quiet
           ? ["ignore", "pipe", "pipe"]
-          : ["ignore", "pipe", "inherit"],
+          : ["ignore", "inherit", "inherit"],
         encoding: "utf8",
+        maxBuffer: 256 * 1024 * 1024,
       });
-      if (!opts?.quiet && r.stdout) process.stdout.write(r.stdout);
-      return { code: r.status ?? 1, stdout: r.stdout ?? "" };
+      return {
+        code: r.status ?? 1,
+        stdout: r.stdout ?? "",
+        why: whyNotExited(r),
+      };
     },
   });
   process.exit(code);

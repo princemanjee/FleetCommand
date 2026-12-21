@@ -22,6 +22,7 @@ import {
   probeProblems,
   type RunResult,
   runLinuxContainers,
+  whyNotExited,
 } from "../scripts/linux-containers.ts";
 import { scratchDir as makeScratch } from "../src/scratch.ts";
 
@@ -486,6 +487,29 @@ describe("bun run linux:containers", () => {
     expect(lines.join("\n")).toContain(
       "fc-debian       FAIL  Debian stable, port 2222: no repository clone",
     );
+  });
+
+  test("a docker compose killed by a signal says so, instead of a bare failure (P10.SS1.SH1.T218)", () => {
+    const { deps, lines } = fakeDeps();
+    const inner = deps.run;
+    deps.run = (cmd, args, opts) =>
+      cmd === "docker" && args[0] === "compose"
+        ? { code: 1, stdout: "", why: "killed by SIGTERM" }
+        : inner(cmd, args, opts);
+    expect(runLinuxContainers(parseArgs([]), deps)).toBe(1);
+    expect(lines.join("\n")).toContain(
+      "PROBLEM: docker compose failed: killed by SIGTERM",
+    );
+  });
+
+  test("whyNotExited names a signal or a spawn error, and nothing for a plain exit", () => {
+    expect(whyNotExited({ status: 1 })).toBeUndefined();
+    expect(whyNotExited({ status: null, signal: "SIGTERM" })).toBe(
+      "killed by SIGTERM",
+    );
+    expect(
+      whyNotExited({ status: null, error: new Error("spawnSync ENOBUFS") }),
+    ).toContain("ENOBUFS");
   });
 
   test("the state the containers mount lives in the fleet home, never in the checkout it was run from", () => {
