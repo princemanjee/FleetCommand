@@ -31,6 +31,11 @@ export type Bucket = (typeof BUCKETS)[number];
 export const VALUE_LIMIT = 64 * 1024;
 /** The store's own limit per message (NATS default max_payload). */
 export const STORE_LIMIT = 1024 * 1024;
+/**
+ * The largest value a writer sends (task P10.SS1.SH1.T224): the default limit less room for the subject and headers.
+ * The Mac's store allows more (max_payload in containers/live-store/nats.conf); every machine keeps to the default.
+ */
+export const PUT_LIMIT = STORE_LIMIT - 4 * 1024;
 /** The spacedock token of a machine-wide key. */
 export const MACHINE_WIDE = "_";
 /** The owner's name in records (`ty`, FleetView's HUMAN_NAME) and the rank word for the owner. */
@@ -981,8 +986,14 @@ export function sessionUsageChanges(
 
 /**
  * What `spend panel`, `spend --period history` and `usage` printed on this machine (`<machine>._.panel`, `._.history`,
- * `._.usage`): the dollars, shields and gateway split that no ledger record carries (task P26.SS4.SH1.T3). One whole
- * answer per key; put only when it changed.
+ * `._.usage`) and `waste --json` (`._.waste`): the dollars, shields and gateway split that no ledger record carries
+ * (task P26.SS4.SH1.T3). One whole answer per key; put only when it changed.
+ *
+ * Task P10.SS1.SH1.T224: an answer over VALUE_LIMIT (the PC's failure-log report reached 1.24 MB, over the store's 1 MB
+ * message limit) is put as parts: its JSON text cut into `<key>.part.<i>` values of at most SPEND_PART_CHARS characters,
+ * each `{ rev, i, text }`, then the head `{ ok, parts, rev, chars }` at the key itself, last, so a reader that sees the
+ * head finds its parts. `rev` names the whole text; a reader joins the parts only when every one carries the head's
+ * rev (mods/fleet-view/livepages.js spendReadOf). Parts a smaller answer no longer needs are deleted.
  */
 export function spendReadChanges(
   machine: string,
@@ -991,9 +1002,55 @@ export function spendReadChanges(
   current: Current = nothing,
 ): KeyChange[] {
   const key = machineKey(machine, id);
-  return JSON.stringify(current("spend", key)) === JSON.stringify(read)
-    ? []
-    : [{ bucket: "spend", key, op: "put", value: read }];
+  const text = JSON.stringify(read) ?? "null";
+  const held = current("spend", key);
+  const heldParts = spendPartsOf(held);
+  const out: KeyChange[] = [];
+  let head: unknown = read;
+  if (new TextEncoder().encode(text).length > VALUE_LIMIT) {
+    const rev = textRev(text);
+    const parts = Math.ceil(text.length / SPEND_PART_CHARS);
+    head = { ok: obj(read).ok === true, parts, rev, chars: text.length };
+    if (JSON.stringify(held) === JSON.stringify(head)) return [];
+    for (let i = 0; i < parts; i++)
+      out.push({
+        bucket: "spend",
+        key: `${key}.part.${i}`,
+        op: "put",
+        value: {
+          rev,
+          i,
+          text: text.slice(i * SPEND_PART_CHARS, (i + 1) * SPEND_PART_CHARS),
+        },
+      });
+  } else if (JSON.stringify(held) === text) return [];
+  const now = spendPartsOf(head);
+  for (let i = now; i < heldParts; i++)
+    out.push({ bucket: "spend", key: `${key}.part.${i}`, op: "delete" });
+  out.push({ bucket: "spend", key, op: "put", value: head });
+  return out;
+}
+
+/**
+ * Characters of a spend answer's JSON text in one part. A UTF-16 unit is at most 3 bytes of UTF-8, and the text's own
+ * quotes come back escaped, so a part stays well under VALUE_LIMIT.
+ */
+export const SPEND_PART_CHARS = 16 * 1024;
+
+/** How many parts a head held in the store says it has (0 for a whole answer or nothing). */
+function spendPartsOf(v: unknown): number {
+  const o = obj(v);
+  return typeof o.rev === "string" && typeof o.parts === "number" ? o.parts : 0;
+}
+
+/** A short name for one text: its length and a 32-bit FNV-1a hash, both in base 36. */
+function textRev(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return `${text.length.toString(36)}-${h.toString(36)}`;
 }
 
 // ------------------------------------------------------------------ files beside the plan
