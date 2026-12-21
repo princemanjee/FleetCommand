@@ -16,7 +16,10 @@
 set -u
 
 src="${FLEET_SOURCE_REPO:-/srv/fleetcommand.git}"
-branch="${FLEET_SOURCE_BRANCH:-main}"
+# What is installed is the ref refs/fleet/main of the mounted repository, which the Mac's watcher keeps at origin's
+# main (task P10.SS1.SH1.T216). Never the Mac checkout's local main, and never the branch checked out there.
+ref="${FLEET_SOURCE_REF:-refs/fleet/main}"
+branch=main
 dir="$HOME/Documents/GitHub/FleetCommand"
 state="${FLEET_INSTALL_STATE:-$HOME/.local/state/fleetcommand}"
 lock="$state/install.lock"
@@ -26,8 +29,8 @@ say() { printf '%s\n' "$*"; }
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 short() { printf '%s' "$1" | cut -c1-7; }
 
-# The commit to install: the Mac's main, as the mounted repository has it now.
-target() { git -C "$src" rev-parse --verify -q "refs/heads/$branch^{commit}"; }
+# The commit to install: refs/fleet/main, as the mounted repository has it now.
+target() { git -C "$src" rev-parse --verify -q "$ref^{commit}"; }
 
 up_to_date() {
   [ "$(cat "$state/installed-commit" 2>/dev/null)" = "$1" ] && [ -x "$HOME/.local/bin/fleetctl" ]
@@ -57,11 +60,29 @@ take_lock() {
 # container stays on its old fleetctl (task P10.SS1.SH1.T107: all six stayed on 0.7.3 from 8 Dec). What the clone
 # had, its uncommitted changes included, is kept on a branch fleet-install/kept-<time>, and its main is set to the
 # Mac's main ($1).
+#
+# The clone follows the ref, not whatever branch the mounted repository has checked out (its HEAD): the installer's
+# `git clone` and `git pull --ff-only` would otherwise take that branch (fc-kali sat on feat/kali-desktop). So the
+# keeper makes the clone itself (no checkout), points its `main` at the ref, and puts the clone on `main` at $1.
 realign() {
-  [ -d "$dir/.git" ] || return 0
-  git -C "$dir" fetch -q origin "$branch" 2>/dev/null || return 0
-  head=$(git -C "$dir" rev-parse -q --verify HEAD) || return 0
-  git -C "$dir" merge-base --is-ancestor "$head" "$1" 2>/dev/null && return 0
+  if [ ! -d "$dir/.git" ]; then
+    mkdir -p "$(dirname "$dir")" &&
+      git clone -q --no-checkout "$src" "$dir" 2>/dev/null || return 0
+  fi
+  git -C "$dir" config remote.origin.fetch "+$ref:refs/remotes/origin/$branch"
+  git -C "$dir" config "branch.$branch.remote" origin
+  git -C "$dir" config "branch.$branch.merge" "$ref"
+  git -C "$dir" fetch -q origin "+$ref:refs/remotes/origin/$branch" 2>/dev/null || return 0
+  head=$(git -C "$dir" rev-parse -q --verify HEAD 2>/dev/null) || head=
+  if [ -z "$head" ]; then
+    # A clone with nothing checked out yet.
+    git -C "$dir" checkout -q -f -B "$branch" "$1" 2>/dev/null && git -C "$dir" branch -q -u "origin/$branch" "$branch" 2>/dev/null
+    return 0
+  fi
+  on=$(git -C "$dir" symbolic-ref -q --short HEAD 2>/dev/null || true)
+  if [ "$on" = "$branch" ] && git -C "$dir" merge-base --is-ancestor "$head" "$1" 2>/dev/null; then
+    return 0
+  fi
   keep="fleet-install/kept-$(date -u +%Y%m%d%H%M%S)"
   git -C "$dir" checkout -q -B "$keep" &&
     git -C "$dir" -c user.name=fleet-install -c user.email=fleet-install@localhost \
@@ -76,7 +97,7 @@ realign() {
 # Install the Mac's main unless it is installed already. $1 = "quiet" says nothing when up to date.
 once() {
   want=$(target) || {
-    say "fleet-install: PROBLEM: no $branch in $src (is the Mac's repository mounted?)"
+    say "fleet-install: PROBLEM: no $ref in $src (is the Mac's repository mounted, and is its watcher running?)"
     return 1
   }
   if up_to_date "$want"; then
