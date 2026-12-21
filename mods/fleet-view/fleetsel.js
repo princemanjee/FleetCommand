@@ -8,7 +8,7 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { T } from "./tokens.js";
-import { fleetData, fleetctlFor, isLocalFleet, demo, arr, OK, BAD, sessionFleet, chooseFleet, fleetLabel } from "./lib.js";
+import { fleetData, fleetctlFor, isLocalFleet, demo, arr, OK, BAD, sessionFleet, chooseFleet, fleetLabel, liveUsable, liveHere, liveFleetListingNow } from "./lib.js";
 
 export const ALL = "all";
 
@@ -196,6 +196,8 @@ export function setSelectedFleet(value) {
  */
 export async function loadFleetChoices(force = false) {
   if (demo()) return L.choices;
+  // Task P26.SS4.SH1.T1: with the live store the fleets are in memory: no fleet-wide read to list them.
+  if (liveUsable()) return useLiveChoices(liveFleetListingNow(), liveHere());
   if (!force && Date.now() - L.at < 10000) return L.choices;
   if (!force && L.busy && Date.now() - L.busy < 30000) return !L.at && L.flight ? L.flight : L.choices;
   L.busy = Date.now();
@@ -209,6 +211,18 @@ export async function loadFleetChoices(force = false) {
   return L.flight;
 }
 export const fleetChoicesNow = () => L.choices;
+/**
+ * Task P26.SS4.SH1.T1: the selector's choices from the live values (`fleet ls`'s shape: { fleets, unreachable }), with no
+ * fleetctl call. The same array while the choices read alike, so the groups built from it are kept.
+ */
+export function useLiveChoices(listing, here = null) {
+  const next = fleetChoices(listing, null, here);
+  // A listing a fleet-wide read gave (richer: hosts, routes) stays while it names the same fleets alike.
+  const key = (list) => list.map((c) => `${c.value}:${c.reachable}`).sort().join("|");
+  if (key(next) !== key(L.choices)) keepChoices(next);
+  L.at = Date.now();
+  return L.choices;
+}
 // The same array while a read says the same thing: the decision groups are kept by it (decisions.js builtFor), so
 // a new array on every read rebuilt them inside the Dashboard's draw (task P10.SS1.SH1.T82).
 function keepChoices(next) {

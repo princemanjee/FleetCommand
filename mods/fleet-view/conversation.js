@@ -2,7 +2,7 @@
 // real machine's copy of the project and merges them (onechat.js says how, and where a line goes).
 // This machine's copies are read from their chat-only file (lib.js loadChatEvents, task P10.SS1.SH1.T176), never
 // through fleetctl.
-import { listProjects, loadChatEvents as loadEvents, isLocalFleet, fleetData, fleetctlFor, mapLedgerEvents, demo } from "./lib.js";
+import { listProjects, loadChatEvents as loadEvents, isLocalFleet, fleetData, fleetctlFor, mapLedgerEvents, demo, arr, liveConversationNow, liveHomeInfo } from "./lib.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { conversationCopies, mergeConversation, CONVERSATION_TAIL } from "./onechat.js";
 
@@ -58,6 +58,21 @@ export async function loadConversation(slug, { fresh = false } = {}) {
   }));
   // The send copy first: a record both hold is listed as the plan home's.
   parts.sort((a, b) => (a.slug === one.send.slug ? -1 : b.slug === one.send.slug ? 1 : 0));
+  return { events: mergeConversation(parts), send: one.send.slug, copies: one.copies.map((sd) => sd.slug), many: one.many, key: one.key };
+}
+
+/**
+ * Task P26.SS4.SH1.T1: `loadConversation` from the live values: the copies of the project of `slug` among `projects` (the
+ * live list), each one's open questions and approvals from the store, joined as the records of every real copy are. No
+ * program and no file is read.
+ */
+export function liveConversation(projects, slug) {
+  const mine = arr(projects).find((p) => p.slug === slug);
+  const one = conversationCopies(projects, slug, { choices: fleetChoicesNow(), home: liveHomeInfo() });
+  if (!one || one.copies.length < 2) {
+    return { ...liveConversationNow(mine ?? { slug, name: slug }), copies: one?.copies?.map((sd) => sd.slug) ?? [slug], send: one?.send?.slug ?? slug, key: one?.key ?? null, many: false };
+  }
+  const parts = one.copies.map((sd) => ({ slug: sd.slug, events: liveConversationNow(sd).events }));
   return { events: mergeConversation(parts), send: one.send.slug, copies: one.copies.map((sd) => sd.slug), many: one.many, key: one.key };
 }
 

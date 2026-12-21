@@ -14,13 +14,13 @@ import {
   demo, arr, planHomeFleetNow, fleetctlFor, fleetctlUrgent, isLocalFleet, button, card, empty, iconEl,
   listProjects, loadProject, liveAgent, projectBase, spacedockLabel, taskSets, taskCacheGen, selectProject, showCenter,
   OK, WARN, BAD, INFO,
- fleetLabel } from "./lib.js";
+ fleetLabel, liveUsable, liveHere, liveRevNow, liveBearingsNow, liveFleetListingNow, liveProjectsNow } from "./lib.js";
 import { skeleton } from "./ide.js";
 import { selectable, refLinks } from "./selectable.js";
 import { grillingSection, grillingHolds } from "./assimilationsview.js";
 import { normalizeOptions, optionLabel, optionReason, decisionFormSpec, fallbackOptions, withFallback, filledDecision, FALLBACK_NOTE, routedHold, routedTask } from "./decisionspec.js";
 export { normalizeOptions, optionLabel, optionReason, decisionFormSpec, fallbackOptions, withFallback, filledDecision, FALLBACK_NOTE };
-import { selectedFleet, setSelectedFleet, selectedBearings, mergeBearings, filterByFleet, showsFleet, fleetBar, fleetChoicesNow, ALL as ALL_FLEETS } from "./fleetsel.js";
+import { selectedFleet, setSelectedFleet, selectedBearings, mergeBearings, useLiveChoices, filterByFleet, showsFleet, fleetBar, fleetChoicesNow, ALL as ALL_FLEETS } from "./fleetsel.js";
 
 // ------------------------------------------------------------ pure logic (tested without the UI)
 
@@ -631,6 +631,38 @@ function unsyncedBanner(t) {
     .children(rows.map((r, i) => selectable(t, `mp-sel-unsynced-${i}`, `${r.spacedock} (fleet ${fleetLabel(r.fleet)}) · ${r.id} · ${r.option} · ${r.reason}`, { color: BAD })));
 }
 
+/**
+ * Task P26.SS4.SH1.T1: bring the page's data up to the live values (G.raw from the open and answered holds, G.projects
+ * from the plans), when they changed since the last time or `force`. Cheap when nothing changed, so every redraw and every
+ * pushed change calls it. Publishes the badge's count (publishShared), the one number the page and the badge share.
+ * Returns true when it read the values again.
+ */
+export function liveSync(force = false) {
+  if (!liveUsable()) return false;
+  const rev = liveRevNow();
+  const sel = selectedFleet();
+  const here = liveHere();
+  // The selector's choices follow the machines (a machine going unreachable shows at once); the same array while they read alike.
+  const before = fleetChoicesNow();
+  useLiveChoices(liveFleetListingNow(), here);
+  if (!force && G.liveRev === rev && G.at && G.sel === sel && before === fleetChoicesNow()) return false;
+  const merged = mergeBearings(liveBearingsNow().filter((g) => g.ok));
+  G.raw = bearingsToRaw(merged);
+  G.unsynced = [];
+  G.error = null;
+  G.sel = sel;
+  // An answer made here that the store now lists answered is confirmed: it needs no holding up any more.
+  for (const r of G.raw) for (const x of r.items ?? []) if (x.answer) G.done.delete(sugKey(x.fleet ?? r.fleet, x.path ?? r.path, x.key));
+  for (const [k, e] of G.done) if (Date.now() - e.at >= DONE_MS) G.done.delete(k);
+  changed();
+  G.projects = liveProjectsNow();
+  G.liveRev = rev;
+  G.at = Date.now();
+  G.busy = 0;
+  publishShared(G.projects);
+  return true;
+}
+
 export async function loadDecisions(force = false) {
   if (demo()) {
     G.raw = [];
@@ -641,6 +673,8 @@ export async function loadDecisions(force = false) {
     publishShared([]);
     return [];
   }
+  // Task P26.SS4.SH1.T1: with the live store joined the page reads memory: no fleetctl program, no other machine.
+  if (liveUsable()) { liveSync(force); return G.raw; }
   if (!force && Date.now() - G.at < EVERY) return G.raw;
   if (G.busy && Date.now() - G.busy < 30000) {
     // A forced reload (after an answer) waits for the running one, which may have read the bearings before the
@@ -706,7 +740,11 @@ export async function ensureSuggestions(projects = G.projects) {
   if (demo()) return false;
   const want = [];
   const seen = new Set();
+  const live = liveUsable();
   const add = (fleet, id, path) => {
+    // With the live store a page draw starts no program on another machine: only this machine's own decisions ask a
+    // model for options; another machine's keep the fixed options until its own suggestions reach the store.
+    if (live && !isLocalFleet(fleet)) return;
     const k = sugKey(fleet, path, id);
     if (seen.has(k) || !suggestionWanted(G.sug[k])) return;
     seen.add(k);
@@ -801,6 +839,24 @@ async function confirmRead(fleet, path) {
   return check;
 }
 
+// Task P26.SS4.SH1.T1: how long an answer made here waits for the store to push it back before it is checked on its
+// spacedock. The feed puts a record within a second, so a long wait means the feed or the store is behind.
+export const LIVE_CONFIRM_MS = 20000;
+function confirmLater(fleet, path, id) {
+  const k = sugKey(fleet, path, id);
+  setTimeout(async () => {
+    if (!G.done.has(k)) return; // the store pushed it back: confirmed
+    const check = await confirmRead(fleet, path).catch(() => null);
+    if (!G.done.has(k)) return;
+    if (check?.ok && stillOpen(check.out, id) === true) {
+      G.done.delete(k);
+      changed();
+      publishShared(G.projects);
+      try { notify({ title: "Decision not recorded", body: `${path || "its spacedock"} still lists ${id} as open after the answer. Reopen Decisions and answer it again.`, level: "error", timeout: 15000 }); } catch {}
+    }
+  }, G.confirmMs ?? LIVE_CONFIRM_MS);
+}
+
 // After `fleetctl answer`: an error message for the dialog, or null once the answer is on record. Task
 // P2.SS1.SH1.T41: the dialog closed as saved on fleetctl's exit code alone and the decision could stay open, so
 // the decision's own spacedock is read again and must no longer list it open; then the page shows it decided at
@@ -811,7 +867,15 @@ async function lockIn(fleet, path, id, r, said) {
   // which is what was asked, so it counts as recorded (task P8.SS1.SH1.T81).
   if (!r?.ok && /is already answered/i.test(String(r?.err ?? ""))) r = { ...r, ok: true, out: r.err };
   if (!r?.ok) err = r?.err || "Could not record the decision.";
-  else {
+  else if (liveUsable()) {
+    // Task P26.SS4.SH1.T1: the answer is on record (fleetctl said so). The page shows it decided at once; the store
+    // pushes it back after the watcher feeds it, and that confirms it (liveSync drops the held answer). If the store
+    // has not pushed it back after LIVE_CONFIRM_MS, the decision's own spacedock is read once, as before.
+    changed();
+    G.done.set(sugKey(fleet, path, id), { at: Date.now(), answer: { key: String(id), choice: "", text: said || "Decided", words: said, at: new Date().toISOString() } });
+    publishShared(G.projects);
+    confirmLater(fleet, path, id);
+  } else {
     const check = await confirmRead(fleet, path);
     const open = check.ok ? stillOpen(check.out, id) : null;
     const where = `${path || "its spacedock"}${isLocalFleet(fleet) ? "" : ` on ${fleet}`}`;
@@ -925,6 +989,7 @@ const recText = (d) => {
 };
 const reasonOf = (d, text) => { const r = (d.details ?? []).find((x) => x.text === text)?.reason; return r ? `: ${r}` : ""; };
 export function decisionsView(ws, t, cx, openForm) {
+  liveSync(); // the live values, when the store is joined: the page draws from memory (task P26.SS4.SH1.T1)
   const sel = selectedFleet();
   if ((!G.at && !G.busy) || G.sel !== sel) cx.spawn(async (cx) => { await loadDecisions(G.sel !== sel); cx.notify(); if (await ensureSuggestions().catch(() => false)) cx.notify(); });
   // A suggestion that did not come is asked for again while the page is open (never a final no-answer).
