@@ -103,7 +103,7 @@ export function shadowPage(page, values, here, home = null, choice = "all") {
   const rows = [];
   const counts = {};
   const holder = planHolders(values, here, home);
-  // Decisions under one fleet choice are that machine's own copies; every other page shows each project once.
+  // Under one fleet choice Decisions, Tasks and Machines are that machine's own copies; under "all" each project is shown once.
   const only = choice === "all" ? null : choice === "local" ? here : token(choice);
   const mine = (p) => holder.get(p.spacedock) === p.machine;
   const mineD = (p) => (only == null ? mine(p) : p.machine === only);
@@ -120,7 +120,7 @@ export function shadowPage(page, values, here, home = null, choice = "all") {
   if (page === "tasks") {
     for (const [k, v] of values.entries("tasks")) {
       const p = splitKey(k);
-      if (!p || !v || p.id === "plan" || !mine(p)) continue;
+      if (!p || !v || p.id === "plan" || !mineD(p)) continue;
       if (v.level == null || v.level === "task") rows.push(`${fleetOf(p.machine, here)}|${p.spacedock}|${p.id}`);
     }
     counts.tasks = rows.length;
@@ -129,7 +129,7 @@ export function shadowPage(page, values, here, home = null, choice = "all") {
   if (page === "machines") {
     for (const [k] of values.entries("fleet")) {
       const p = splitKey(k);
-      if (p?.id === "machine") rows.push(`machine|${p.machine}|`);
+      if (p?.id === "machine" && (only == null || p.machine === only)) rows.push(`machine|${p.machine}|`);
     }
     counts.machines = rows.length;
     return { counts, rows: rows.sort() };
