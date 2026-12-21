@@ -346,6 +346,36 @@ describe("killed in turn: the window, the store, the ledger write", () => {
   });
 });
 
+describe("the mark on a line not yet delivered", () => {
+  it("names the error, not the first line of a crash", () => {
+    // fleetctl say's output in the proof window, 21 Dec, with the ledger made a folder.
+    const crash = [
+      "590 |   }",
+      "591 |   try {",
+      "595 |     readSync(fd, b, 0, 1, size - 1);",
+      "          ^",
+      "EISDIR: illegal operation on a directory, read",
+      "      fd: 4,",
+      ' syscall: "read",',
+      "   errno: -21,",
+      '    code: "EISDIR"',
+      "",
+      "      at lastByteIsNewline (/x/src/ledger.ts:595:5)",
+      "Bun v1.5.0 (macOS arm64)",
+    ].join("\n");
+    expect(core.plainError(crash)).toBe(
+      "EISDIR: illegal operation on a directory, read",
+    );
+    expect(core.plainError("fleetctl say: the store is down")).toBe(
+      "fleetctl say: the store is down",
+    );
+    expect(core.plainError("error: not inside a git repository: .")).toBe(
+      "not inside a git repository: .",
+    );
+    expect(core.plainError("")).toBe("not sent");
+  });
+});
+
 describe("drafts", () => {
   it("survive a new box (a page switch) and a new window (a restart), and go once sent", async () => {
     const file = join(base, `drafts${++n}.json`);

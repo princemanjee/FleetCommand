@@ -18,6 +18,7 @@ import {
   readChatFile, localSpacedockPath, sayArgv,
 } from "./lib.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, inputState, waitingInputs } from "./ownerkeep.js";
+import { plainError } from "./ownerinputs.js";
 import { bindDraft, clearDraft, draftsStore } from "./drafts.js";
 import { readSavedChat, saveChat, asOfText, sharedSaved, savedKey } from "./chatsaved.js";
 import * as fs from "./safefs.js";
@@ -268,7 +269,13 @@ export class Chat {
     traceChatStart();
     // The last list saved in the shared store, in the first frame (task P10.SS1.SH1.T176).
     { const slug = currentSlug(), saved = slug ? sharedSaved(slug) : null; if (saved) this.showSaved(saved, slug); }
-    watchData(cx, (cx) => this.reload(cx), 3000, "chat", () => !chatHidden());
+    // A scripted line or draft (chat-say, chat-type, chat-send, first-mate-say) is taken when the chat draws, and an
+    // idle chat did not draw for minutes, so the line waited (the proof window, 21 Dec): the watch asks for a frame.
+    const scripted = () => {
+      const cs = shared("mp.chatSay"), cf = shared("mp.chatFiles"), fs = shared("mp.fmSay");
+      return Boolean((cs && cs.at !== this.csAt) || (cf && cf.at !== this.cfAt) || (fs && fs.at !== this.fsAt));
+    };
+    watchData(cx, (cx) => { if (scripted()) cx.notify(); if (!chatHidden()) this.reload(cx); }, 3000, "chat", () => !chatHidden() || scripted());
     cx.spawn(async () => this.ensureRoom());
   }
 
@@ -960,7 +967,7 @@ export class Chat {
       const r = await say(dest, to, text, task, undefined, undefined, thread, input);
       traceSaid(tr, r.ok);
       after?.(r);
-      if (!r.ok) { line.failed = r.err || "fleetctl say failed"; sentFailed(input, line.failed); toast("Message not delivered yet", `${r.err || "fleetctl say failed"}. It is kept and sent again until it lands.`, "error"); }
+      if (!r.ok) { line.failed = plainError(r.err || "fleetctl say failed"); sentFailed(input, line.failed); toast("Message not delivered yet", `${line.failed}. It is kept and sent again until it lands.`, "error"); }
       else sentOk(input);
       if (r.ok && this.project?.slug === p.slug) {
         forgetConversation();

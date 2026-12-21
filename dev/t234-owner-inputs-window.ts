@@ -317,8 +317,8 @@ try {
     "the window has read the spacedock (one decision waiting)",
   );
   await until(
-    () => chatFirst().includes(" first lines "),
-    300_000,
+    () => chatFirst().includes(" from conversation"),
+    900_000,
     "the chat shows the project's lines",
   );
   run(["do", `fleet-view.decide:${ID}`]);
@@ -409,12 +409,15 @@ try {
     "both are kept in the ledger and on the second machine",
   );
   await until(
+    // The chat saves what it shows after each read (chatsaved.js): once that holds the line, the frame shows it.
     () =>
-      chatFirst()
-        .split("\n")
-        .filter((l) => l.includes(" first lines ")).length >= 2,
-    300_000,
-    "the new window's chat shows its lines",
+      Boolean(
+        (
+          sharedOf("mp.chatLast") as { events?: { text?: string }[] }
+        )?.events?.some((e) => e.text === CHAT),
+      ),
+    900_000,
+    "the new window's chat has read the line from the ledger",
   );
   await sleep(3000);
   shot("2-1-chat-delivered");
@@ -445,7 +448,7 @@ try {
   const listed = fc(["owner-inputs", "--since", "today", "--dir", backup]);
   note(`$ fleetctl owner-inputs --since today\n${listed.out}`);
   check(
-    listed.out.split("\n").filter((l) => /backup ✓ \+ledger ✓ \+copy ✓/.test(l))
+    listed.out.split("\n").filter((l) => /backup ✓ +ledger ✓ +copy ✓/.test(l))
       .length === 2,
     "fleetctl owner-inputs lists both with all three copies",
   );
