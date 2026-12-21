@@ -785,7 +785,8 @@ async function runFleetctlNow(positional, options, timeout, input, urgent = fals
   // `--fleet` read): the pages keep the last values, marked "as of". Writes (an answer) still go.
   if (input === undefined && liveDown() && isCrossMachineRead(args)) {
     (globalThis.__fvLiveBlocked ??= { n: 0 }).n++;
-    return { ok: false, out: "", json: null, err: LIVE_DOWN_ERR, error: { kind: "live_store_down", message: LIVE_DOWN_ERR } };
+    const why = LIVE.pending ? LIVE_PENDING_ERR : LIVE_DOWN_ERR;
+    return { ok: false, out: "", json: null, err: why, error: { kind: "live_store_down", message: why } };
   }
   RC.started++;
   try {
@@ -1135,7 +1136,9 @@ function noteOldFleetctl(r) {
 // follows each change; every change redraws the window (shared "mp.live", at most every 250 ms). Pages move over to
 // reading them one by one (P26.SS4 onward); until then they are held and saved to <fleet home>/live/last.json.
 // Kept on globalThis so a hot reload keeps what was read.
-const LIVE = (globalThis.__fvLive ??= { values: new LiveValues(), state: { phase: null, error: null } });
+// `pending`: in the Herdr window the first reads start before the status role has read join.json, so from the first load
+// no cross-machine read goes until livestart.js knows whether a store is joined (task P26.SS5.SH1.T1). Not in a test run.
+const LIVE = (globalThis.__fvLive ??= { values: new LiveValues(), state: { phase: null, error: null }, pending: typeof process === "undefined" || process.env?.NODE_ENV !== "test" });
 /** Every live value, by bucket and key (LiveValues in livestore.js). */
 export const liveValues = () => LIVE.values;
 /** The live connection: { phase: null (not started) | "off" (no store joined) | "connecting" | "loading" | "live" | "down", error }. */
@@ -1159,6 +1162,8 @@ export function seedLiveValues(text) {
 // start (livestart.js; a check sets them for its stand-in connection).
 export function setLiveWho({ here, home } = {}) { if (here !== undefined) LIVE.here = here; if (home !== undefined) LIVE.home = home; }
 export const liveHere = () => LIVE.here ?? null;
+/** True from the window's start until join.json has been read (task P26.SS5.SH1.T1): no cross-machine read meanwhile. */
+export function setLivePending(on) { LIVE.pending = Boolean(on); }
 /**
  * Whether a page may draw from the live values: the store joined, and the connection is live or holds the last values it
  * had (a break keeps drawing them, marked "as of"; decisions D4). False means today's reads, as before.
@@ -1178,7 +1183,11 @@ export const liveStale = () => liveUsable() && LIVE.state?.phase !== "live";
  * While it is true no page starts a fleet-wide or other cross-machine read (decisions D4).
  */
 export function liveDown() {
-  if (demo() || !LIVE.here) return false;
+  if (demo()) return false;
+  // The window has started to read join.json and does not know yet whether a store is joined: no cross-machine read
+  // goes meanwhile (livestart.js clears it as soon as it knows).
+  if (LIVE.pending) return true;
+  if (!LIVE.here) return false;
   const p = LIVE.state?.phase;
   return p === "down" || p === "connecting" || p === "loading";
 }
@@ -1196,6 +1205,7 @@ export function isCrossMachineRead(positional) {
 }
 /** How many cross-machine reads were refused while the store was down (a count for the proof), and the sentence they got. */
 export const liveBlockedReads = () => (globalThis.__fvLiveBlocked ??= { n: 0 }).n;
+export const LIVE_PENDING_ERR = "Finding out whether this machine uses the live store; no other machine is asked until then.";
 export const LIVE_DOWN_ERR = "The live store is not answering, so no other machine is asked; the last values stay until it is back.";
 const liveCtx = () => ({ here: LIVE.here, home: LIVE.home ?? null });
 /** `fleetctl bearings --json` of each fleet, from the live values ([{ fleet, ok, json, err }]). */

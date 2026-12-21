@@ -214,3 +214,16 @@ describe("the retry while down (acceptance: back within 10 s)", () => {
     expect(Math.max(...waits)).toBeLessThanOrEqual(5000);
   });
 });
+
+describe("before join.json is read", () => {
+  test("no cross-machine read goes while the window does not yet know whether a store is joined", async () => {
+    lib.setLiveWho({ here: undefined });
+    (globalThis as any).__fvLiveBlocked = { n: 0 };
+    lib.setLivePending(true);
+    const r = await lib.fleetctlNow("local", ["screen", "fleet"], {}, 1000);
+    expect(r.error.kind).toBe("live_store_down");
+    expect(lib.liveBlockedReads()).toBe(1);
+    lib.setLivePending(false);
+    expect(lib.liveDown()).toBe(false);
+  });
+});
