@@ -103,6 +103,14 @@ export function backupDir(
   return joinPath(p, herdrHomeDir({ ...p, env: o.env }), ...BACKUP_PARTS);
 }
 
+/** A part file's place: by day, then part ("2026-12-21.jsonl" before "2026-12-21-2.jsonl"), as the window names them. */
+export function partKey(name: string): string {
+  const m = /^(\d{4}-\d{2}-\d{2})(?:-(\d+))?\.jsonl$/.exec(name);
+  return m === null
+    ? name
+    : `${m[1]}#${String(Number(m[2] ?? 1)).padStart(6, "0")}`;
+}
+
 /** Every input and receipt in the backup folder, oldest file first. A missing folder holds none. */
 export function readBackup(dir: string): {
   inputs: OwnerInput[];
@@ -112,7 +120,7 @@ export function readBackup(dir: string): {
   if (!existsSync(dir)) return all;
   for (const f of readdirSync(dir)
     .filter((n) => n.endsWith(".jsonl"))
-    .sort()) {
+    .sort((a, b) => partKey(a).localeCompare(partKey(b)))) {
     let text = "";
     try {
       text = readFileSync(

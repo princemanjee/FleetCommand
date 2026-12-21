@@ -206,6 +206,70 @@ describe("list: every input from all three copies", () => {
     expect(rows.find((r) => r.id === "b")?.delivered).toBe(null);
   });
 
+  it("keep reaches the second machine through `owner-inputs receive`, and sends only what it has not confirmed", async () => {
+    writeBackup([input("a", "to the Mac"), input("b", "and this")]);
+    const macHome = join(tmp, "mac-fleet-home");
+    const sent: string[][] = [];
+    // The second machine: its own fleetctl, run on its own fleet home.
+    const runOn = async (sector: string, args: string[]) => {
+      expect(sector).toBe("macstudios-mac-studio");
+      sent.push(args);
+      const out: string[] = [];
+      expect(args[0]).toBe("owner-inputs");
+      const code = await runOwnerInputsCommand(args.slice(1), {
+        out: (l) => out.push(l),
+        err: (l) => out.push(l),
+        env: { ...process.env, FLEET_HOME: macHome },
+      });
+      if (code !== 0) throw new Error(out.join("\n"));
+      // Another machine's name, as the real one gives.
+      return out
+        .join("\n")
+        .replace(/"host":"[^"]*"/, '"host":"second-machine.test"');
+    };
+    const env = { ...process.env, FLEET_OWNER_INPUTS_COPY_DIR: undefined };
+    const run = async () => {
+      const out: string[] = [];
+      const code = await runOwnerInputsCommand(
+        [
+          "keep",
+          "--dir",
+          backup,
+          "--root",
+          repo,
+          "--copy-sector",
+          "macstudios-mac-studio",
+          "--json",
+        ],
+        { out: (l) => out.push(l), err: (l) => out.push(l), env, runOn },
+      );
+      return {
+        code,
+        rows: JSON.parse(out.at(-1) ?? "[]") as { id: string; copy: string }[],
+      };
+    };
+    const first = await run();
+    expect(first.rows.map((r) => [r.id, r.copy])).toEqual([
+      ["a", "ok"],
+      ["b", "ok"],
+    ]);
+    expect(sent.length).toBe(1);
+    const copied = readFileSync(
+      join(macHome, "owner-inputs", "copies.jsonl"),
+      "utf8",
+    )
+      .trim()
+      .split("\n");
+    expect(copied.map((l) => JSON.parse(l).text)).toEqual([
+      "to the Mac",
+      "and this",
+    ]);
+    // Again: both confirmed already, so nothing travels.
+    const again = await run();
+    expect(again.rows.every((r) => r.copy === "ok")).toBe(true);
+    expect(sent.length).toBe(1);
+  });
+
   it("the command prints each input with its three copies", async () => {
     writeBackup([input("a", "hello there")]);
     await keepOwnerInputs({ dir: backup, root: repo, copy: localCopy });

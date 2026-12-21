@@ -113,8 +113,7 @@ export async function startOwnerInputs() {
     S.states.set(s.input.id, { ...s, err: null, copyErr: null, busy: false });
   }
   changed();
-  copySoon();
-  loop();
+  loop(true);
 }
 
 // ---- the copies: `fleetctl owner-inputs keep`
@@ -146,7 +145,9 @@ function copySoon() {
         }
       } while (copying.again);
     } finally {
+      const waiters = copying?.waiters ?? [];
       copying = null;
+      for (const w of waiters) w();
       changed();
       if ([...S.states.values()].some((s) => !s.kept)) loop();
     }
@@ -176,22 +177,28 @@ async function resend(s) {
     s.busy = false;
   }
 }
-function loop() {
+const dueNow = () => [...S.states.values()].filter((s) => !s.delivered && !s.superseded && s.input.act && !s.busy);
+/** One pass: every input not yet delivered is sent again, and the copies brought up to date. */
+export async function retryNow() {
+  for (const s of dueNow()) if (!s.delivered && !s.busy) await resend(s);
+  if ([...S.states.values()].some((s) => !s.kept)) copySoon();
+  while (copying) await new Promise((r) => (copying?.waiters ?? (copying.waiters = [])).push(r));
+}
+// `first`: the window just started, so what was left over is sent at once; otherwise the next try is RETRY_MS away.
+function loop(first = false) {
   if (S.looping) return;
   S.looping = true;
   (async () => {
     try {
+      if (first) await retryNow();
       for (;;) {
-        const due = [...S.states.values()].filter((s) => !s.delivered && !s.superseded && s.input.act && !s.busy);
-        const unkept = [...S.states.values()].some((s) => !s.kept);
-        if (!due.length && !unkept) break;
+        if (!dueNow().length && ![...S.states.values()].some((s) => !s.kept)) break;
         const before = Date.now();
         await sleepMs(RETRY_MS);
         // The wait runs through fleetctl (the mod has no timer): when it returns at once (fleetctl missing, a test's
         // stand-in) the loop stops rather than spin; the next send, failure or window start runs it again.
         if (Date.now() - before < RETRY_MS / 2) break;
-        for (const s of due) if (!s.delivered && !s.busy) await resend(s);
-        if (unkept) copySoon();
+        await retryNow();
       }
     } finally {
       S.looping = false;
