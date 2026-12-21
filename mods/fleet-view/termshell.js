@@ -7,7 +7,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { theme, props, closeOverlay, terminals, openOverlay } from "herdr";
 import { iconEl, rememberFocus, hp } from "./lib.js";
-import { BridgeView, ensureBridge } from "./bridgeclient.js";
+import { BridgeView, ensureBridge, keyText, isPasteKey, typedRows } from "./bridgeclient.js";
 import { screenLines, rowRuns, ICON_FONT, pathChip } from "./termpeek.js";
 import { PATH_HC } from "./termbridge.js";
 
@@ -33,22 +33,7 @@ export function shellOf(task, list) {
   return all.find((x) => x?.labels?.["fleet.role"] === "shell" && String(x?.labels?.["fleet.task"]) === String(task) && (x.state ?? "live") === "live") ?? null;
 }
 
-const ARROWS = { up: "\u001b[A", down: "\u001b[B", right: "\u001b[C", left: "\u001b[D", home: "\u001b[H", end: "\u001b[F" };
-// What a key press types into the shell, or null when it types nothing.
-export function keyText(e) {
-  const k = String(e?.key ?? ""), m = e?.modifiers ?? {};
-  if (m.platform) return null;
-  if (m.control && /^[a-z]$/.test(k)) return String.fromCharCode(k.charCodeAt(0) - 96);
-  if (k === "enter") return "\r";
-  if (k === "backspace") return "\u007f";
-  if (k === "tab") return m.shift ? "\u001b[Z" : "\t";
-  if (k === "escape") return "\u001b";
-  if (k === "space") return " ";
-  if (k === "delete") return "\u001b[3~";
-  if (ARROWS[k]) return ARROWS[k];
-  const ch = e?.key_char ?? (k.length === 1 ? (m.shift ? k.toUpperCase() : k) : null);
-  return ch && !m.alt ? String(ch) : null;
-}
+export { keyText }; // the key map lives in bridgeclient.js, shared with the peek (task P10.SS1.SH1.T213)
 
 export class TermShell {
   init(cx) {
@@ -99,10 +84,18 @@ export class TermShell {
   }
 
   key(e, cx) {
-    const text = keyText(e);
-    if (text === null || !this.view) return;
-    this.view.send(text);
+    if (!this.view) return;
+    if (isPasteKey(e)) {
+      let clip = null;
+      try { clip = cx.read_from_clipboard(); } catch {}
+      if (typeof clip === "string") this.view.paste(clip);
+    } else {
+      const text = keyText(e);
+      if (text === null) return;
+      this.view.send(text);
+    }
     try { cx.stop_propagation?.(); } catch {}
+    try { cx.notify(); } catch {}
   }
 
   // The overlay went (Close, Esc, an outside click): main.js calls this. The shell itself stays; only this view
@@ -121,7 +114,9 @@ export class TermShell {
 
   render(_cx) {
     const t = theme();
-    const rows = this.lines.map((l, i) => h_flex().id(`fv-ts-r${i}`).flex_none().h(17).whitespace_nowrap()
+    const typing = Boolean(this.view?.live && !this.view?.exit);
+    const shown = typing ? typedRows(this.lines, this.view.draft, Boolean(this.fh?.is_focused?.() ?? true)) : this.lines;
+    const rows = shown.map((l, i) => h_flex().id(`fv-ts-r${i}`).flex_none().h(17).whitespace_nowrap()
       .children(l === "" ? [div().child(" ")] : rowRuns(l).map((r) => r.icon ? div().font_family(ICON_FONT).child(r.text) : div().child(r.text))));
     return v_flex().id("fv-termshell").size_full().bg(t.background).text_color(t.foreground)
       .when(Boolean(this.fh), (el) => el.track_focus(this.fh))

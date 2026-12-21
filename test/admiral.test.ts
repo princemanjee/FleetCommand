@@ -240,7 +240,14 @@ describe("start, stop and messages against a scripted core", () => {
       admiralLabels({ planet: "P1", spacedock: r.spacedock }),
     );
     expect(r.labels["fleet.role"]).toBe("admiral");
-    expect(r.labels["herdr.space"]).toBe(r.spacedock);
+    // Headless (task P10.SS1.SH1.T171).
+    expect(r.labels["fleet.space"]).toBe(r.spacedock);
+    expect(r.labels["herdr.space"]).toBeUndefined();
+    expect(
+      admiralLabels({ planet: "P1", spacedock: "d", show: true })[
+        "herdr.space"
+      ],
+    ).toBe("d");
     const sent = core.calls.find((c) => c.method === "terminal.send")?.params
       .text as string;
     expect(sent).toContain("Admiral's brief: P1");

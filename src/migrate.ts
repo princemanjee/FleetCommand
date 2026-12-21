@@ -184,6 +184,7 @@ function programHere(a: AgentEnv): {
       encoding: "utf8",
       timeout: 15_000,
       windowsVerbatimArguments: inv.windowsVerbatimArguments,
+      windowsHide: true,
     });
     const m = /\d+\.\d+\.\d+/.exec(`${r.stdout ?? ""}`);
     return { path, version: m === null ? null : m[0] };

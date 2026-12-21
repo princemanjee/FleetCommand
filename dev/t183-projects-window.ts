@@ -21,6 +21,11 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import {
+  openProofWindow,
+  type ProofWindow,
+  showWindowFlag,
+} from "./proof-window.ts";
 
 const args = process.argv.slice(2);
 const flag = (n: string): string | undefined => {
@@ -225,34 +230,11 @@ const shell =
   spawnSync("pwsh", ["-NoProfile", "-Command", "exit 0"]).status === 0
     ? "pwsh"
     : "powershell";
-let kid: ReturnType<typeof spawn> | undefined;
-let pid: number | undefined;
+let pw: ProofWindow | undefined;
 let desk = "";
 const stopWindow = async () => {
-  run(["do", "app.quit"]);
-  await sleep(1500);
-  try {
-    if (pid) process.kill(pid);
-  } catch {}
-  try {
-    if (kid?.pid) process.kill(kid.pid);
-  } catch {}
-  if (process.platform === "win32" && desk)
-    spawnSync(
-      shell,
-      [
-        "-NoProfile",
-        "-File",
-        resolve(import.meta.dir, "hidden-desktop.ps1"),
-        "stop",
-        desk,
-      ],
-      {
-        windowsHide: true,
-      },
-    );
-  pid = undefined;
-  kid = undefined;
+  pw?.close();
+  pw = undefined;
   for (let i = 0; i < 60 && run(["status"]).status === 0; i++) await sleep(500);
   await sleep(2000);
 };
@@ -311,42 +293,15 @@ try {
     }
     const before = traceLines().length;
     const t0 = Date.now();
+    // Hidden, never on the owner's desktop (dev/proof-window.ts, task P10.SS1.SH1.T171).
     desk = `fc-proof-t183-${process.pid}-${n}`;
-    if (process.platform === "win32") {
-      const r = spawnSync(
-        shell,
-        [
-          "-NoProfile",
-          "-File",
-          resolve(import.meta.dir, "hidden-desktop.ps1"),
-          "start",
-          desk,
-          app,
-        ],
-        { env, encoding: "utf8", windowsHide: true },
-      );
-      if (r.status !== 0)
-        throw new Error(`hidden desktop: ${r.error?.message ?? r.stderr}`);
-      pid = Number(r.stdout.trim());
-    } else if (process.platform === "darwin") {
-      const bundle = realpathSync(app).replace(/\/Contents\/MacOS\/[^/]+$/, "");
-      const keep = Object.entries(env).filter(
-        ([k, v]) =>
-          typeof v === "string" &&
-          /^(HERDR_|HC_|FLEET_HOME$|XDG_STATE_HOME$|PATH$|HOME$)/.test(k),
-      );
-      spawnSync("open", [
-        "-n",
-        "-g",
-        "-j",
-        "-a",
-        bundle,
-        ...keep.flatMap(([k, v]) => ["--env", `${k}=${v}`]),
-      ]);
-    } else {
-      kid = spawn(app, [], { env, stdio: "ignore", detached: true });
-      kid.unref();
-    }
+    pw = openProofWindow({
+      app,
+      env,
+      appHome,
+      name: desk,
+      show: showWindowFlag(),
+    });
     let answering = false;
     for (let i = 0; i < 240 && !answering; i++) {
       answering = run(["status"]).status === 0;

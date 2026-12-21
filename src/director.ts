@@ -25,8 +25,19 @@ import { CLASS_LABEL } from "./adapters.ts";
 import { modelOf } from "./agent-model.ts";
 import { loadTemplates, toAgentTemplate } from "./agent-templates.ts";
 import { noticeAgySignedOut, postOwnerLine } from "./agy-notice.ts";
-import { type Charter, loadCharter, SHIP_CLASSES } from "./charter.ts";
+import {
+  type Charter,
+  charterFile,
+  loadCharter,
+  SHIP_CLASSES,
+} from "./charter.ts";
 import type { DirectorDef, DirectorMachineDef } from "./director-charter.ts";
+import {
+  applyOverrides,
+  type ExpiredOverride,
+  removeExpiredOverrides,
+  valueWords,
+} from "./director-overrides.ts";
 import {
   type Raised,
   reviewBlockedTasks,
@@ -45,6 +56,11 @@ import {
   thisSector,
 } from "./fleet-home.ts";
 import type { MachineView, Terminal } from "./herdr/types.ts";
+import {
+  type RefusedRoute,
+  readRefusedRoutes,
+  refusedFor,
+} from "./empty-done.ts";
 import { appendEvent } from "./ledger.ts";
 import {
   countFetchTimeouts,
@@ -61,6 +77,7 @@ import { findProgram } from "./program-path.ts";
 import { selfCommand } from "./self-command.ts";
 import { readyTasksFor } from "./supervisor.ts";
 import {
+  SUPERVISOR_OVERRIDE_ENDED_KIND,
   SUPERVISOR_SKIPPED_KIND,
   SUPERVISOR_STARTED_KIND,
 } from "./supervisor-log.ts";
@@ -152,6 +169,11 @@ export interface PlanInput {
   /** Highest priority first. */
   tasks: ReadyTask[];
   login: (machine: string, cls: string) => LoginResult | undefined;
+  /**
+   * Routes turned off for build work after an empty done report (task P10.SS1.SH1.T189). Every Task the Director
+   * starts is build work, so an off route gets none of them until the owner turns it back on.
+   */
+  refusedRoutes?: readonly RefusedRoute[];
 }
 
 export interface Start {
@@ -366,6 +388,17 @@ export function planStarts(input: PlanInput): {
         }
         if (round === 2 && extraGiven.has(m.def.name)) continue;
         for (const r of routes) {
+          const refused = refusedFor(
+            input.refusedRoutes ?? [],
+            r.class,
+            r.model ?? (task.modelClass === r.class ? task.model : undefined),
+          );
+          if (refused !== undefined) {
+            note(
+              `route ${refused.key} is off for build work after ${refused.refusals} empty done report${refused.refusals === 1 ? "" : "s"} (fleetctl director route on ${refused.key})`,
+            );
+            continue;
+          }
           const login = input.login(m.def.name, r.class);
           if (login !== undefined && !login.signedIn) {
             note(
@@ -396,7 +429,7 @@ export function planStarts(input: PlanInput): {
             notes.length === 0 ? "" : `; passed over: ${notes.join("; ")}`;
           const capText =
             r.slot === "cloud"
-              ? `, ${r.class} ${(totals[r.class] ?? 0) + 1} of ${def.caps[r.class]}`
+              ? `, ${r.class} ${(totals[r.class] ?? 0) + 1} of ${def.caps[r.class] === Number.POSITIVE_INFINITY ? "no limit" : def.caps[r.class]}`
               : "";
           placed = {
             task,
@@ -978,6 +1011,8 @@ export interface PassResult {
   machines: MachineState[];
   /** Each model cap of the charter and how many agents of that model run now. */
   modelCaps?: { key: string; cap: number; running: number }[];
+  /** Each class cap of the charter and how many agents of that class run now, all machines together (task P27.SS2.SH1.T4). */
+  classCaps?: { class: string; cap: number; running: number }[];
   /** The owner's main computer, when the charter names one. */
   primary?: string;
   /** Why nothing was planned at all. */
@@ -989,20 +1024,33 @@ export interface PassResult {
 }
 
 /** The `[director]` of the first registered spacedock whose charter has one, with the spacedocks that opt in. */
-export function directorSettings(fleetHome: string): {
+export function directorSettings(
+  fleetHome: string,
+  now: number = Date.now(),
+): {
   def?: DirectorDef;
   from?: string;
   docks: { name: string; root: string; charter: Charter }[];
   /** Every active project, whose blocked Tasks each pass reviews (task P10.SS1.SH1.T172). */
   review: { name: string; root: string }[];
+  /** Timed overrides whose time passed: already removed from their charter, still to be logged. */
+  ended: { root: string; override: ExpiredOverride }[];
 } {
   let def: DirectorDef | undefined;
   let from: string | undefined;
   const docks: { name: string; root: string; charter: Charter }[] = [];
   const review: { name: string; root: string }[] = [];
+  const ended: { root: string; override: ExpiredOverride }[] = [];
   for (const s of listSpacedocks({ fleetHome })) {
     if (!s.exists || s.status === "paused") continue;
     let charter: Charter;
+    try {
+      // An override past its time goes out of the charter file before the charter is read (T2).
+      for (const override of removeExpiredOverrides(charterFile(s.path), now))
+        ended.push({ root: s.path, override });
+    } catch {
+      // an unreadable charter is reported by the load below
+    }
     try {
       charter = loadCharter(s.path).charter;
     } catch {
@@ -1022,6 +1070,7 @@ export function directorSettings(fleetHome: string): {
     ...(from === undefined ? {} : { from }),
     docks,
     review,
+    ended,
   };
 }
 
@@ -1202,8 +1251,22 @@ export async function runDirectorPass(
   const fleetHome = deps.fleetHome ?? getFleetHome();
   const now = deps.now ?? Date.now();
   const self = deps.self ?? thisSector({ fleetHome });
-  const { def, from, docks, review } = directorSettings(fleetHome);
-  if (def === undefined)
+  const settings = directorSettings(fleetHome, now);
+  const { from, docks, review } = settings;
+  // An override that ended is already out of the charter; the log says the normal value applies again.
+  for (const { root, override: e } of settings.ended)
+    await note(
+      root,
+      SUPERVISOR_OVERRIDE_ENDED_KIND,
+      {
+        target: e.target,
+        value: valueWords(e.value),
+        until: e.until,
+        why: `override of ${e.target} to ${valueWords(e.value)} (${e.why}) ended at ${e.until}; removed from the charter, the normal value applies again`,
+      },
+      fleetHome,
+    );
+  if (settings.def === undefined)
     return {
       started: [],
       failed: [],
@@ -1213,6 +1276,9 @@ export async function runDirectorPass(
       unblocked: [],
       raised: [],
     };
+
+  // The timed overrides still in force change the numbers used below, never the charter's own values.
+  const def = applyOverrides(settings.def, now, SHIP_CLASSES);
 
   const listed = await deps.list();
   const { perMachine, classTotals, modelTotals } = countRunning(
@@ -1224,6 +1290,11 @@ export async function runDirectorPass(
     key,
     cap,
     running: modelTotals[key] ?? 0,
+  }));
+  const classCaps = Object.entries(def.caps).map(([cls, cap]) => ({
+    class: cls,
+    cap,
+    running: classTotals[cls] ?? 0,
   }));
   // Free memory matters only on a machine with no max that says how much must stay free.
   const free = new Map<string, number>();
@@ -1356,12 +1427,13 @@ export async function runDirectorPass(
   }
 
   const { starts, skips } = planStarts({
-    def,
+    def: def,
     machines,
     classTotals,
     modelTotals,
     tasks: byPriority(ready),
     login,
+    refusedRoutes: readRefusedRoutes(fleetHome),
   });
   const result: PassResult = {
     ...(from === undefined ? {} : { from }),
@@ -1370,6 +1442,7 @@ export async function runDirectorPass(
     skips,
     machines,
     modelCaps,
+    classCaps,
     ...(def.primary === undefined ? {} : { primary: def.primary }),
     unblocked,
     raised,

@@ -1,0 +1,25 @@
+{%- comment -%}
+  Look C, rows (task P24.SS2.SH1.T9): one item per row, its square picture beside the words, sides alternating. Its
+  styles are assets/css/look-rows.css, set by custom properties.
+    {% include look-rows.html items=site.data.features.jobs card="home-card-group.html" art="features-job-" id="features-job-" %}
+  items  a list of hashes, each with an `id` (and an `icon`, or the id names the icon)
+  card   the include that draws one item's words; it gets item=, id= (its heading's id) and icon=
+  art    picture slot prefix: the slot is <art><id>-1x1 in _data/home_art.yml (left out: no pictures)
+  id     prefix of each row's heading id
+  vars   optional inline custom properties, e.g. vars="--look-rows-art: 200px"
+{%- endcomment -%}
+<div class="look-rows"{% if include.vars %} style="{{ include.vars }}"{% endif %}>
+{%- for look_item in include.items %}
+  {%- capture look_id %}{{ include.id }}{{ look_item.id }}{% endcapture -%}
+  {%- capture look_art %}{{ include.art }}{{ look_item.id }}-1x1{% endcapture -%}
+  {%- assign look_icon = look_item.icon | default: look_item.id %}
+  <article class="hyp-card hyp-m-card look-rows-item" aria-labelledby="{{ look_id }}">
+{%- if include.art %}
+    <div class="look-rows-art">{% include home-art.html slot=look_art icon=look_icon %}</div>
+{%- endif %}
+    <div class="look-rows-text">
+      {% include {{ include.card }} item=look_item id=look_id icon=look_icon %}
+    </div>
+  </article>
+{%- endfor %}
+</div>

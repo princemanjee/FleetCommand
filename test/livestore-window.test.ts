@@ -1,0 +1,626 @@
+// The window's live client (task P26.SS3.SH1.T1): mods/fleet-view/livestore.js.
+// The protocol, the back-off, the plain sentences and the last.json saves are tested here without a server. The real
+// thing runs against a throwaway nats-server in Docker (the shipped nats.conf, a temp users folder), off by default:
+//   FLEET_LIVESTORE_TEST_DOCKER=1 bun test test/livestore-window.test.ts
+// It never touches the live store on the Mac.
+import { afterAll, describe, expect, test } from "bun:test";
+import { spawn, spawnSync } from "node:child_process";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  writeSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+// @ts-expect-error plain JS module of the FleetView mod
+import * as live from "../mods/fleet-view/livestore.js";
+import { liveSave, renameOver } from "../src/screen-helpers.ts";
+
+const {
+  BACKOFF_MAX_MS,
+  backoffMs,
+  createLiveClient,
+  createSaver,
+  LiveValues,
+  liveTmpName,
+  NatsParser,
+  parseJoin,
+  pendingOf,
+  plainError,
+  startLive,
+  utf8Decode,
+  utf8Encode,
+} = live;
+
+const dirs: string[] = [];
+afterAll(() => {
+  for (const d of dirs) rmSync(d, { recursive: true, force: true });
+});
+const tmp = (p: string) => {
+  const d = mkdtempSync(join(tmpdir(), p));
+  dirs.push(d);
+  return d;
+};
+const sleep = (ms: number) =>
+  new Promise<void>((r) => setTimeout(r, Math.max(0, ms)));
+
+interface Sock {
+  read(): Promise<string | Uint8Array>;
+  write(d: string | Uint8Array): Promise<void>;
+  close(): Promise<void>;
+}
+
+/** Bun's WebSocket shaped like the mod runtime's `websocket` module: read() / write() / close(). */
+function bunSocket(url: string): Promise<Sock> {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(url);
+    ws.binaryType = "arraybuffer";
+    const q: (string | Uint8Array)[] = [];
+    const waiters: {
+      resolve: (v: string | Uint8Array) => void;
+      reject: (e: Error) => void;
+    }[] = [];
+    let opened = false;
+    let closed: Error | null = null;
+    const end = (e: Error) => {
+      closed ??= e;
+      for (const w of waiters.splice(0)) w.reject(closed);
+    };
+    const sock: Sock = {
+      read: () =>
+        q.length
+          ? Promise.resolve(q.shift() as string | Uint8Array)
+          : closed
+            ? Promise.reject(closed)
+            : new Promise((res, rej) =>
+                waiters.push({ resolve: res, reject: rej }),
+              ),
+      write: async (d) => {
+        if (closed) throw closed;
+        ws.send(d);
+      },
+      close: async () => {
+        ws.close();
+        end(new Error("closed"));
+      },
+    };
+    ws.onopen = () => {
+      opened = true;
+      resolve(sock);
+    };
+    ws.onmessage = (e) => {
+      const d =
+        typeof e.data === "string"
+          ? e.data
+          : new Uint8Array(e.data as ArrayBuffer);
+      const w = waiters.shift();
+      if (w) w.resolve(d);
+      else q.push(d);
+    };
+    ws.onerror = () => {
+      if (!opened) reject(new Error(`could not connect to ${url}`));
+      end(new Error("socket error"));
+    };
+    ws.onclose = () => {
+      if (!opened) reject(new Error(`could not connect to ${url}`));
+      end(new Error("closed"));
+    };
+  });
+}
+
+describe("the protocol", () => {
+  test("operations split and joined across frames, with UTF-8 payloads counted in bytes", () => {
+    const p = new NatsParser();
+    const payload = JSON.stringify({ title: "Décision ✓ 🚀" });
+    const bytes = utf8Encode(payload).length;
+    const hdr = "NATS/1.0\r\nKV-Operation: DEL\r\n\r\n";
+    const text =
+      `INFO {"server_id":"x"}\r\nPING\r\n+OK\r\n` +
+      `MSG $KV.decisions.mac.fc.D1 7 $JS.ACK.KV_decisions.c.1.5.5.123.0 ${bytes}\r\n${payload}\r\n` +
+      `HMSG $KV.tasks.mac.fc.T1 8 ${hdr.length} ${hdr.length}\r\n${hdr}\r\n` +
+      `-ERR 'Authorization Violation'\r\n`;
+    const all = utf8Encode(text);
+    const ops = [];
+    // one byte at a time: every cut a WebSocket frame could make
+    for (let i = 0; i < all.length; i++)
+      ops.push(...p.push(all.subarray(i, i + 1)));
+    expect(ops.map((o) => o.op)).toEqual([
+      "INFO",
+      "PING",
+      "OK",
+      "MSG",
+      "MSG",
+      "ERR",
+    ]);
+    expect(ops[3]).toMatchObject({
+      subject: "$KV.decisions.mac.fc.D1",
+      sid: "7",
+      data: payload,
+    });
+    expect(pendingOf(ops[3].reply)).toBe(0);
+    expect(ops[4].headers).toEqual(["KV-Operation: DEL"]);
+    expect(ops[4].reply).toBeNull();
+    expect(ops[5].text).toBe("Authorization Violation");
+    // and all at once
+    expect(new NatsParser().push(text).length).toBe(6);
+  });
+
+  test("UTF-8 round trip by hand (the mod runtime has no TextDecoder)", () => {
+    const s = "plain ascii, ünïcödé, 漢字, emoji 🚀🛰️";
+    expect(utf8Decode(utf8Encode(s))).toBe(s);
+    expect(Buffer.from(utf8Encode(s)).toString("utf8")).toBe(s);
+  });
+
+  test("pending count from both reply subject forms", () => {
+    expect(pendingOf("$JS.ACK.KV_x.c.3.10.3.1700000000.42")).toBe(42);
+    expect(pendingOf("$JS.ACK.dom.acc.KV_x.c.3.10.3.1700000000.7.tok")).toBe(7);
+    expect(pendingOf("_INBOX.x")).toBeNull();
+  });
+});
+
+describe("starting, back-off, sentences", () => {
+  test("the back-off starts at 1 s and doubles to 30 s", () => {
+    expect([0, 1, 2, 3, 4, 5, 6, 20].map(backoffMs)).toEqual([
+      1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000,
+    ]);
+    expect(BACKOFF_MAX_MS).toBe(30000);
+  });
+
+  test("a machine with no store joined starts no live connection", async () => {
+    let connects = 0;
+    let passwords = 0;
+    const states: unknown[] = [];
+    for (const text of [null, "", "{", JSON.stringify({ host: "x" })]) {
+      const c = await startLive({
+        readJoin: async () => text,
+        connect: async () => {
+          connects++;
+          throw new Error("no");
+        },
+        password: async () => {
+          passwords++;
+          return { ok: true, value: "x" };
+        },
+        values: new LiveValues(),
+        sleep,
+        onState: (s: unknown) => states.push(s),
+      });
+      expect(c).toBeNull();
+    }
+    expect(connects).toBe(0);
+    expect(passwords).toBe(0);
+    expect(states.every((s) => (s as { phase: string }).phase === "off")).toBe(
+      true,
+    );
+    expect(
+      parseJoin(
+        JSON.stringify({ machine: "macos", host: "100.1.2.3", wsPort: 8080 }),
+      ),
+    ).toEqual({ machine: "macos", host: "100.1.2.3", wsPort: 8080 });
+  });
+
+  test("an unreachable store: one plain sentence, retried with the back-off, never the password", async () => {
+    const pass = "s3cret-Pw-123";
+    const waits: number[] = [];
+    const states: { phase: string; error: string | null }[] = [];
+    let t = 0;
+    let c: ReturnType<typeof createLiveClient> | null = null;
+    c = createLiveClient({
+      join: { machine: "pc", host: "100.9.9.9", wsPort: 8080 },
+      connect: async () => {
+        throw new Error(`connect ECONNREFUSED pass=${pass}`);
+      },
+      password: async () => ({ ok: true, value: pass }),
+      values: new LiveValues(),
+      now: () => t,
+      sleep: async (ms: number) => {
+        waits.push(ms);
+        t += ms;
+        if (waits.length >= 7) c?.stop();
+      },
+      onState: (s: { phase: string; error: string | null }) => states.push(s),
+    });
+    await c.run();
+    expect(waits).toEqual([1000, 2000, 4000, 8000, 16000, 30000, 30000]);
+    const errs = states.filter((s) => s.phase === "down").map((s) => s.error);
+    expect(errs[0]).toBe(
+      "The live store at 100.9.9.9:8080 cannot be reached; trying again.",
+    );
+    for (const e of errs) expect(e).not.toContain(pass);
+  });
+
+  test("the sentences never hold the password", () => {
+    const pass = "hunter2-very-secret";
+    const e = new Error(`bad thing ${pass}`);
+    expect(plainError(e, { host: "h:1", user: "u", pass })).not.toContain(pass);
+    expect(
+      plainError(new Error("WebSocket closed by peer"), { host: "h:1" }),
+    ).toBe("The live store at h:1 closed the connection; connecting again.");
+    const np = Object.assign(new Error("x"), { noPassword: true });
+    expect(plainError(np, {})).toBe(
+      "This machine has no live store password; run fleetctl livestore join.",
+    );
+  });
+});
+
+describe("live/last.json", () => {
+  test("never read half-written: 1000 saves while a reader polls", async () => {
+    const home = tmp("ls-last-");
+    mkdirSync(join(home, "live"));
+    const path = join(home, "live", "last.json");
+    writeFileSync(path, JSON.stringify({ n: -1 }));
+    // The reader is its own process, polling as fast as it can.
+    const reader = spawn(
+      process.execPath,
+      [
+        "-e",
+        // A read that fails to open or read (Windows: the file is being renamed over that moment) is tried again and
+        // counted apart; only text that was read but does not parse, or goes backwards, is a half-written file.
+        `const fs=require("fs");let reads=0,bad=0,retried=0,last=-1;const t0=Date.now();
+         while(last<999&&Date.now()-t0<50000){let t;try{t=fs.readFileSync(${JSON.stringify(path)},"utf8")}catch(e){retried++;continue}
+         try{const j=JSON.parse(t);reads++;if(j.n<last)bad++;last=j.n}catch(e){bad++}}
+         process.stdout.write(JSON.stringify({reads,bad,retried,last}))`,
+      ],
+      { stdio: ["ignore", "pipe", "inherit"] },
+    );
+    let out = "";
+    reader.stdout.on("data", (d) => {
+      out += d;
+    });
+    await sleep(200);
+    const big = "x".repeat(200_000);
+    // Written in pieces, as a slow writer would: written in place like this, the reader sees half files (608 of
+    // 14319 reads on the Mac, 20 Dec). The window's way, a new file then `fleetctl screen live-save` (liveSave),
+    // must show it none.
+    const inPieces = (p: string, text: string) => {
+      const fd = openSync(p, "w");
+      for (let i = 0; i < text.length; i += 50_000)
+        writeSync(fd, text.slice(i, i + 50_000));
+      closeSync(fd);
+    };
+    for (let n = 0; n < 1000; n++) {
+      const t = join(home, liveTmpName());
+      inPieces(t, JSON.stringify({ n, big }));
+      liveSave(t, home);
+    }
+    await new Promise((r) => reader.on("close", r));
+    const r = JSON.parse(out);
+    expect(r.bad).toBe(0);
+    expect(r.reads).toBeGreaterThan(100);
+    expect(r.last).toBe(999);
+    expect(readdirSync(join(home, "live"))).toEqual(["last.json"]);
+    expect(readdirSync(home).filter((f) => f.endsWith(".tmp"))).toEqual([]); // no new file left
+  }, 60_000);
+
+  test("a rename refused because a reader holds the file (Windows) is tried again, briefly", () => {
+    let calls = 0;
+    const busy = (code: string, times: number) => () => {
+      if (++calls <= times) throw Object.assign(new Error(code), { code });
+    };
+    renameOver("a", "b", busy("EPERM", 3));
+    expect(calls).toBe(4);
+    calls = 0;
+    renameOver("a", "b", busy("EBUSY", 1));
+    expect(calls).toBe(2);
+    // another error is not tried again
+    calls = 0;
+    expect(() => renameOver("a", "b", busy("ENOENT", 5))).toThrow("ENOENT");
+    expect(calls).toBe(1);
+    // and a file held for good gives up after the limit
+    calls = 0;
+    const t0 = Date.now();
+    expect(() => renameOver("a", "b", busy("EACCES", 1e9), 100)).toThrow(
+      "EACCES",
+    );
+    expect(Date.now() - t0).toBeLessThan(1000);
+  });
+
+  test("fleetctl screen live-save takes only the window's own new file in the fleet home", () => {
+    const home = tmp("ls-save-");
+    // a first save makes the folder
+    writeFileSync(join(home, "live-last.a1.tmp"), "one");
+    liveSave(join(home, "live-last.a1.tmp"), home);
+    expect(readFileSync(join(home, "live", "last.json"), "utf8")).toBe("one");
+    // anything else is refused and left alone
+    writeFileSync(join(home, "settings.json"), "{}");
+    expect(() => liveSave(join(home, "settings.json"), home)).toThrow();
+    mkdirSync(join(home, "x"));
+    writeFileSync(join(home, "x", "live-last.b2.tmp"), "two");
+    expect(() => liveSave(join(home, "x", "live-last.b2.tmp"), home)).toThrow();
+    expect(readFileSync(join(home, "live", "last.json"), "utf8")).toBe("one");
+    // a leftover of a save that never finished goes once it is a minute old
+    writeFileSync(join(home, "live-last.old.tmp"), "old");
+    writeFileSync(join(home, "live-last.c3.tmp"), "three");
+    liveSave(join(home, "live-last.c3.tmp"), home, Date.now() + 120_000);
+    expect(existsSync(join(home, "live-last.old.tmp"))).toBe(false);
+    expect(readFileSync(join(home, "live", "last.json"), "utf8")).toBe("three");
+    expect(liveTmpName()).toMatch(/^live-last\.[a-z0-9]+-[a-z0-9]+\.tmp$/);
+  });
+
+  test("saved at most every 5 s, and the last change is always saved", async () => {
+    let t = 0;
+    const saves: number[] = [];
+    const sleeps: (() => void)[] = [];
+    const s = createSaver({
+      save: async () => {
+        saves.push(t);
+      },
+      now: () => t,
+      sleep: () => new Promise<void>((r) => sleeps.push(r)),
+    });
+    s.changed(); // first change: at once
+    await sleep(0);
+    expect(saves).toEqual([0]);
+    for (const at of [100, 2000, 4900]) {
+      t = at;
+      s.changed();
+    }
+    await sleep(0);
+    expect(saves).toEqual([0]); // held
+    expect(sleeps.length).toBe(1); // one save kept for later
+    t = 5000;
+    sleeps[0]?.();
+    await sleep(0);
+    expect(saves).toEqual([0, 5000]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Against a real nats-server.
+const useDocker = process.env.FLEET_LIVESTORE_TEST_DOCKER === "1";
+
+async function freePort(): Promise<number> {
+  return new Promise((resolve) => {
+    const s = createServer();
+    s.listen(0, "127.0.0.1", () => {
+      const p = (s.address() as { port: number }).port;
+      s.close(() => resolve(p));
+    });
+  });
+}
+
+async function waitFor(f: () => boolean, ms: number): Promise<number> {
+  const t0 = performance.now();
+  while (!f()) {
+    if (performance.now() - t0 > ms) throw new Error(`not within ${ms} ms`);
+    await sleep(2);
+  }
+  return performance.now() - t0;
+}
+
+describe.skipIf(!useDocker)("against a temporary nats-server", () => {
+  test("every key read, a put in memory within 300 ms, a dropped connection retried and every key read again; a wrong password says one sentence", async () => {
+    const { renderUsersConf } = await import("../src/livestore-users.ts");
+    const { connectNats, ensureBucket, kvPut, kvDelete } = await import(
+      "../src/livestore-nats.ts"
+    );
+    const root = join(import.meta.dir, "..", "containers", "live-store");
+    const tcp = await freePort();
+    const wsp = await freePort();
+    const name = `fleet-live-store-window-test-${tcp}`;
+    const users = tmp("ls-users-");
+    const feedPw = "feed-pw-test-1";
+    const windowPw = "window-pw-test-1";
+    const hash = (p: string) =>
+      Bun.password.hash(p, { algorithm: "bcrypt", cost: 4 });
+    writeFileSync(
+      join(users, "users.conf"),
+      renderUsersConf([
+        {
+          machine: "testmac",
+          feedHash: await hash(feedPw),
+          windowHash: await hash(windowPw),
+        },
+      ]),
+    );
+    const start = spawnSync(
+      "docker",
+      [
+        "run",
+        "-d",
+        "--name",
+        name,
+        "-p",
+        `127.0.0.1:${tcp}:4222`,
+        "-p",
+        `127.0.0.1:${wsp}:8080`,
+        "-v",
+        `${join(root, "nats.conf")}:/etc/nats/nats.conf:ro`,
+        "-v",
+        `${users}:/etc/nats/users:ro`,
+        "nats:2.15.4-alpine",
+        "--config",
+        "/etc/nats/nats.conf",
+      ],
+      { encoding: "utf8" },
+    );
+    expect(start.status).toBe(0);
+    const clients: { stop(): void }[] = [];
+    try {
+      // The feed fills three buckets (a fourth, `bugs`, is made later) and the log.
+      let feed: Awaited<ReturnType<typeof connectNats>> | undefined;
+      for (let i = 0; i < 50 && !feed; i++) {
+        try {
+          feed = await connectNats(`nats://127.0.0.1:${tcp}`, {
+            user: "testmac-feed",
+            pass: feedPw,
+          });
+        } catch {
+          await sleep(200);
+        }
+      }
+      if (!feed) throw new Error("the test server did not start");
+      const f = feed;
+      for (const b of ["fleet", "decisions", "tasks"]) await ensureBucket(f, b);
+      const want = new Map<string, string>();
+      for (let i = 0; i < 300; i++) {
+        const k = `testmac.fc.P1.SS1.SH1.T${i}`;
+        const v = JSON.stringify({ id: k, title: `Task ${i} ✓`, n: i });
+        await kvPut(f, "tasks", k, v);
+        want.set(`tasks/${k}`, v);
+      }
+      for (let i = 0; i < 40; i++) {
+        const k = `testmac.fc.P1.SS1.SH1.T${i}.D1`;
+        const v = JSON.stringify({ id: k, held: true });
+        await kvPut(f, "decisions", k, v);
+        // a key written twice: the window holds the last value only
+        await kvPut(f, "decisions", k, JSON.stringify({ id: k, held: false }));
+        want.set(`decisions/${k}`, JSON.stringify({ id: k, held: false }));
+      }
+      await kvPut(f, "fleet", "testmac._.machine", JSON.stringify({ v: 1 }));
+      want.set("fleet/testmac._.machine", JSON.stringify({ v: 1 }));
+
+      // The window connects through a socket the test can cut.
+      const values = new LiveValues();
+      const states: { phase: string; error: string | null }[] = [];
+      let sock: Sock | null = null;
+      const fileHome = tmp("ls-home-");
+      mkdirSync(join(fileHome, "live"));
+      const lastPath = join(fileHome, "live", "last.json");
+      const client = await startLive({
+        readJoin: async () =>
+          JSON.stringify({
+            machine: "testmac",
+            host: "127.0.0.1",
+            wsPort: wsp,
+          }),
+        connect: async (url: string) => {
+          sock = await bunSocket(url);
+          return sock;
+        },
+        password: async () => ({ ok: true, value: windowPw }),
+        values,
+        sleep,
+        onState: (s: { phase: string; error: string | null }) => states.push(s),
+        saveFile: async (text: string) => {
+          const t = join(fileHome, liveTmpName());
+          writeFileSync(t, text);
+          liveSave(t, fileHome);
+        },
+        saveEvery: 200,
+        missingMs: 300,
+        pingMs: 1000,
+      });
+      if (!client) throw new Error("no client");
+      clients.push(client);
+      const held = () => {
+        const m = new Map<string, string>();
+        for (const b of ["fleet", "decisions", "tasks"])
+          for (const [k, v] of values.entries(b))
+            m.set(`${b}/${k}`, JSON.stringify(v));
+        return m;
+      };
+      await waitFor(() => client.state().phase === "live", 10_000);
+      // every key read
+      expect(held()).toEqual(want);
+
+      // a put reaches the window's memory within 300 ms (each of 20 puts)
+      const times: number[] = [];
+      for (let i = 0; i < 20; i++) {
+        const k = `testmac.fc.P2.T${i}`;
+        const t0 = performance.now();
+        await kvPut(f, "tasks", k, JSON.stringify({ i }));
+        await waitFor(() => values.has("tasks", k), 2000);
+        times.push(performance.now() - t0);
+        want.set(`tasks/${k}`, JSON.stringify({ i }));
+      }
+      expect(Math.max(...times)).toBeLessThan(300);
+      // a delete reaches it too
+      await kvDelete(f, "tasks", "testmac.fc.P2.T0");
+      want.delete("tasks/testmac.fc.P2.T0");
+      await waitFor(() => !values.has("tasks", "testmac.fc.P2.T0"), 1000);
+
+      // a bucket made after the window connected is followed once it exists
+      await ensureBucket(f, "bugs");
+      await kvPut(f, "bugs", "testmac.fc.B1", JSON.stringify({ id: "B1" }));
+      await waitFor(() => values.has("bugs", "testmac.fc.B1"), 5000);
+
+      // last.json holds the values
+      await waitFor(() => {
+        try {
+          return (
+            JSON.parse(readFileSync(lastPath, "utf8")).buckets.bugs?.[
+              "testmac.fc.B1"
+            ] !== undefined
+          );
+        } catch {
+          return false;
+        }
+      }, 3000);
+
+      // the connection drops; while it is down a key changes and one goes; on reconnect every key is read again
+      const reads = client.state().reads;
+      const cut = sock as Sock | null;
+      await cut?.close();
+      await waitFor(() => client.state().phase === "down", 2000);
+      await kvPut(
+        f,
+        "tasks",
+        "testmac.fc.P1.SS1.SH1.T5",
+        JSON.stringify({ changed: true }),
+      );
+      want.set(
+        "tasks/testmac.fc.P1.SS1.SH1.T5",
+        JSON.stringify({ changed: true }),
+      );
+      await kvDelete(f, "tasks", "testmac.fc.P1.SS1.SH1.T6");
+      want.delete("tasks/testmac.fc.P1.SS1.SH1.T6");
+      await waitFor(
+        () =>
+          client.state().phase === "live" && client.state().reads === reads + 1,
+        5000,
+      );
+      const after = held();
+      expect(after).toEqual(want);
+
+      // the store itself goes away and comes back: retried with the back-off, every key read again
+      spawnSync("docker", ["stop", "-t", "1", name]);
+      await waitFor(() => client.state().phase === "down", 5000);
+      expect(client.state().error).toContain("127.0.0.1");
+      spawnSync("docker", ["start", name]);
+      await waitFor(() => client.state().reads === reads + 2, 20_000);
+      expect(held()).toEqual(want);
+      const downs = states.filter((s) => s.phase === "down");
+      for (const s of downs) expect(String(s.error)).not.toContain(windowPw);
+
+      // a wrong password: one plain sentence, never the password
+      const bad = "wrong-pw-xyz-987";
+      const badStates: { phase: string; error: string | null }[] = [];
+      const wrong = await startLive({
+        readJoin: async () =>
+          JSON.stringify({
+            machine: "testmac",
+            host: "127.0.0.1",
+            wsPort: wsp,
+          }),
+        connect: bunSocket,
+        password: async () => ({ ok: true, value: bad }),
+        values: new LiveValues(),
+        sleep,
+        onState: (s: { phase: string; error: string | null }) =>
+          badStates.push(s),
+      });
+      if (wrong) clients.push(wrong);
+      await waitFor(() => badStates.some((s) => s.phase === "down"), 5000);
+      const sentence = badStates.find((s) => s.phase === "down")?.error;
+      expect(sentence).toBe(
+        "The live store at 127.0.0.1:" +
+          wsp +
+          " refused this window's sign-in (testmac-window); run fleetctl livestore join again.",
+      );
+      expect(sentence).not.toContain(bad);
+      f.close();
+    } finally {
+      for (const c of clients) c.stop();
+      spawnSync("docker", ["rm", "-f", name]);
+    }
+  }, 120_000);
+});

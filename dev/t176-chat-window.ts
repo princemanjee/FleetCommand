@@ -12,7 +12,7 @@
 // With `--view mailbox` the window opens on the Mailbox page instead and each start's first Mailbox items are timed.
 //   bun dev/t176-chat-window.ts <out folder> --ledger <real events.jsonl> [--dir <folder for the copy>] [--runs 6]
 //       [--view project|mailbox]
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
   cpSync,
@@ -20,7 +20,6 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -28,6 +27,11 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import {
+  openProofWindow,
+  type ProofWindow,
+  showWindowFlag,
+} from "./proof-window.ts";
 
 const args = process.argv.slice(2);
 const flag = (n: string): string | undefined => {
@@ -137,38 +141,11 @@ const firstLines = () => {
     return [];
   }
 };
-const shell =
-  process.platform === "win32" &&
-  spawnSync("pwsh", ["-NoProfile", "-Command", "exit 0"]).status === 0
-    ? "pwsh"
-    : "powershell";
 const results: string[] = [];
-let kid: ReturnType<typeof spawn> | undefined;
-let pid: number | undefined;
-let desk = "";
+let win: ProofWindow | undefined;
 const stopWindow = async () => {
-  run(["do", "app.quit"]);
-  await sleep(1500);
-  try {
-    if (pid) process.kill(pid);
-  } catch {}
-  try {
-    if (kid?.pid) process.kill(kid.pid);
-  } catch {}
-  if (process.platform === "win32" && desk)
-    spawnSync(
-      shell,
-      [
-        "-NoProfile",
-        "-File",
-        resolve(import.meta.dir, "hidden-desktop.ps1"),
-        "stop",
-        desk,
-      ],
-      { windowsHide: true },
-    );
-  pid = undefined;
-  kid = undefined;
+  win?.close();
+  win = undefined;
   // The next start only once this window is gone: a window started while the last one was still closing never
   // answered (the PC, 19 Dec: starts 2 and 4 of 6).
   for (let i = 0; i < 60 && run(["status"]).status === 0; i++) await sleep(500);
@@ -215,46 +192,14 @@ try {
     const before = firstLines().length;
     const load = cpuLoad();
     const t0 = Date.now();
-    desk = `fc-proof-t176-${process.pid}-${n}`;
-    if (process.platform === "win32") {
-      const r = spawnSync(
-        shell,
-        [
-          "-NoProfile",
-          "-File",
-          resolve(import.meta.dir, "hidden-desktop.ps1"),
-          "start",
-          desk,
-          app,
-        ],
-        { env, encoding: "utf8", windowsHide: true },
-      );
-      if (r.status !== 0)
-        throw new Error(`hidden desktop: ${r.error?.message ?? r.stderr}`);
-      pid = Number(r.stdout.trim());
-    } else if (process.platform === "darwin") {
-      const bundle = realpathSync(app).replace(/\/Contents\/MacOS\/[^/]+$/, "");
-      const keep = Object.entries(env).filter(
-        ([k, v]) =>
-          typeof v === "string" &&
-          /^(HERDR_|HC_|FLEET_HOME$|XDG_STATE_HOME$|PATH$|HOME$)/.test(k),
-      );
-      spawnSync(
-        "open",
-        [
-          "-n",
-          "-g",
-          "-j",
-          "-a",
-          bundle,
-          ...keep.flatMap(([k, v]) => ["--env", `${k}=${v}`]),
-        ],
-        { encoding: "utf8" },
-      );
-    } else {
-      kid = spawn(app, [], { env, stdio: "ignore", detached: true });
-      kid.unref();
-    }
+    // Hidden, never on the owner's desktop (dev/proof-window.ts, task P10.SS1.SH1.T171).
+    win = openProofWindow({
+      app,
+      env,
+      appHome,
+      name: `fc-proof-t176-${process.pid}-${n}`,
+      show: showWindowFlag(),
+    });
     let answering = false;
     for (let i = 0; i < 240 && !answering; i++) {
       answering = run(["status"]).status === 0;

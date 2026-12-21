@@ -735,6 +735,8 @@ async function cli(args: string[]) {
       connect: async () => fakeSession(core),
       homePull: async () => ({ state: "skipped", line: "" }),
       skillsDir: SKILLS_LIB,
+      // Stand-in program: the result must not depend on which agent programs this machine has.
+      local: { which: (p: string) => `/stand-in/${p}` },
     },
   );
   return { code, out, err, argv: core.runs[0]?.argv as string[] | undefined };
@@ -850,7 +852,7 @@ describe("dispatchTask with a template's limits", () => {
         shipClass: findShipClass("gemini"),
         limits: SEARCH,
       },
-      deps(),
+      { ...deps(), local: { which: (p: string) => `/stand-in/${p}` } },
     );
     expect(r.limits?.notSupported.length).toBe(3);
     expect(core.runs.length).toBe(1);

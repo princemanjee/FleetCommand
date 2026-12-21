@@ -14,9 +14,9 @@
 
 **Spec:** .scratch/live-store/spec.md
 
-- [ ] Rebuild twice in a row: the second reports 0 changes
-- [ ] After deleting the store's volume, rebuild brings back the same key counts as before
-- [ ] Before-and-after counts from a copy of the Mac's fleet home recorded
+- [x] Rebuild twice in a row: the second reports 0 changes
+- [x] After deleting the store's volume, rebuild brings back the same key counts as before
+- [x] Before-and-after counts from a copy of the Mac's fleet home recorded
 - [ ] `bun run check` passes
 
 ## Try it

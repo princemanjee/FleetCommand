@@ -16,6 +16,7 @@
 {% include home-hero.html %}
 {% include home-story-bug.html %}
 {% include home-areas.html %}
+{% include home-value.html %}
 {% include home-features.html %}
 {% include home-savings.html %}
 {% include home-story-fleet.html %}
@@ -35,5 +36,15 @@
 {% include home-footer.html %}
 </div>
 {% include home-prism.html %}
+{% if page.home_sections %}
+<!-- The home page's demos and controls: the replayed run and the video (player.js, its data in run.data.js), the
+     sample fleet (sample-fleet.js, its data in sample-fleet.data.js), and the feature tabs, the savings calculator
+     and the Copy buttons (home-page.js). All local files, no network call; without them every word still reads. -->
+<script defer src="{{ home_root }}assets/demo/run.data.js"></script>
+<script defer src="{{ home_root }}assets/demo/player.js"></script>
+<script defer src="{{ home_root }}assets/demo/sample-fleet.data.js"></script>
+<script defer src="{{ home_root }}assets/demo/sample-fleet.js"></script>
+<script defer src="{{ home_root }}assets/js/home-page.js"></script>
+{% endif %}
 </body>
 </html>

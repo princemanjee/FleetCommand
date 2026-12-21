@@ -1,10 +1,21 @@
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import {
   buildsFor,
   coreStateDir,
   hostFor,
   machinesInRun,
   pathListSep,
+  sessionCleanup,
   terminalAddress,
 } from "../dev/teleport-hosts.ts";
 
@@ -64,5 +75,58 @@ describe("builds and private core folders", () => {
     expect(
       coreStateDir("win", { LOCALAPPDATA: "C:\\L" }, "C:\\U", "p16tpx"),
     ).toBe("C:\\L\\herdr-core\\p16tpx");
+  });
+});
+
+// Task P10.SS1.SH1.T188: the Mac to PC run left the resumed agent's `remember` plugin cache
+// (`%TEMP%\remember-env-<project folder>`) on the PC; the clean-up now removes it too.
+describe("the clean-up of a run's native session files on a machine", () => {
+  test("on a Unix machine it removes this run's files and nothing else", () => {
+    const root = mkdtempSync(join(tmpdir(), "t188-"));
+    const home = join(root, "home");
+    const tmp = join(root, "tmp");
+    const mine = [
+      join(home, ".claude", "projects", "-tmp-p16tpabc-dock", "x.jsonl"),
+      join(home, ".codex", "sessions", "2026", "mine.jsonl"),
+      join(tmp, "remember-env--tmp-p16tpabc-dock"),
+    ];
+    const others = [
+      join(home, ".claude", "projects", "-tmp-other-dock", "y.jsonl"),
+      join(home, ".codex", "sessions", "2026", "other.jsonl"),
+      join(tmp, "remember-env--tmp-other-dock"),
+    ];
+    for (const f of [...mine, ...others]) {
+      mkdirSync(dirname(f), { recursive: true });
+      writeFileSync(
+        f,
+        f.endsWith("mine.jsonl") ? "cwd /tmp/p16tpabc/dock" : "x",
+      );
+    }
+    const r = spawnSync("sh", ["-c", sessionCleanup("posix", "p16tpabc")], {
+      env: { ...process.env, HOME: home, TMPDIR: tmp },
+      encoding: "utf8",
+    });
+    expect(r.status).toBe(0);
+    for (const f of mine) expect(existsSync(f)).toBe(false);
+    for (const f of others) expect(existsSync(f)).toBe(true);
+    rmSync(root, { recursive: true, force: true });
+  });
+  test("on Windows it also deletes the remember cache in the temporary folder", () => {
+    const line = sessionCleanup("win", "p16tpabc");
+    expect(line).toContain(
+      'for %f in ("%TEMP%\\remember-*p16tpabc*") do @(del /q "%f" && echo removed %f)',
+    );
+    expect(line).toContain("%USERPROFILE%\\.claude\\projects\\*p16tpabc*");
+    expect(line).toContain("%USERPROFILE%\\.codex\\sessions\\*.jsonl");
+  });
+  test("on Windows each loop stands alone, so one that matches nothing does not swallow the rest", () => {
+    // cmd reads `for ... do (...) & next` as one loop whose body includes `next`: with no match,
+    // nothing after the first loop ran (seen on the PC, 20 Dec 2026).
+    const parts = sessionCleanup("win", "p16tpabc").split(" & ");
+    expect(parts).toHaveLength(3);
+    for (const p of parts) {
+      expect(p.startsWith("(for ")).toBe(true);
+      expect(p.endsWith(")")).toBe(true);
+    }
   });
 });

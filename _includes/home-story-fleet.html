@@ -1,10 +1,45 @@
-<!-- Section 6, Story three: your machines, your models, your costs, told by the interactive sample fleet (D8).
-     Placeholder until the home page Task fills it. -->
+<!-- Section 6, Story three: your machines, your models, your costs (approved copy, section 6; D4, D8). Told by
+     the interactive sample fleet (assets/demo/sample-fleet.js over sample-fleet.data.js): no network call, every
+     name, path and figure a sample one and labelled so on screen; costs as tokens and shares, never money. Without
+     JavaScript the sample plan shows as a picture. -->
 <section id="your-fleet" class="hyp-panel hyp-m-panel home-section" aria-labelledby="your-fleet-title">
   <header class="hyp-titlebar hyp-m-titlebar">
     <h2 id="your-fleet-title" class="hyp-titlebar-title hyp-title-3">Your machines, your models, your costs</h2>
+    <div class="hyp-titlebar-actions"><span class="hyp-badge hyp-badge--warning hyp-small">Sample data</span></div>
   </header>
   <div class="hyp-panel-body">
-    <p class="hyp-body home-placeholder">Coming with the home page: a sample fleet to click through.</p>
+    <p class="hyp-body-lg home-intro">Click through a sample fleet: a plan, the agents working it, and the machines and models they run on. A Mac, a PC and a Linux machine work together, and each can command the others. Some agents use cloud models, some a local model on the machine itself.</p>
+    <div class="home-fleet-demo">
+      <div data-sample-fleet></div>
+      <noscript>
+        <figure class="sf-static">
+          <img src="{{ home_root }}assets/demo/sample-fleet.svg" width="880" height="650" alt="Sample data: the sample plan as a terminal list. The epic Sample Shop: launch the new checkout holds two features, Checkout and Operations; each has a sprint, its Tasks and their work items, with each one's status: done, doing or todo.">
+          <figcaption class="hyp-small">Sample data. A picture of the sample plan: epic, feature, sprint, Task and work item. Turn on JavaScript to click through the plan, the agent map of sample machines and agents, and a Task's reports, decision and merge.</figcaption>
+        </figure>
+      </noscript>
+    </div>
+    <div class="home-three">
+      <div class="hyp-card hyp-m-card home-point">
+        <h3 class="hyp-card-title hyp-title-3">Your machines.</h3>
+        <p class="hyp-body">Agents run where your code is, on hardware you own. Run a command on another machine, or check both pass before a merge.</p>
+        <p class="hyp-small home-card-more"><a href="{% include home-doc.html to="/docs/manuals/faq/#how-do-i-run-a-command-on-the-other-machine" %}">Read more: How do I run a command on the other machine?</a></p>
+      </div>
+      <div class="hyp-card hyp-m-card home-point">
+        <h3 class="hyp-card-title hyp-title-3">Your models.</h3>
+        <p class="hyp-body">Pick the agent program and the model for each task: a strong model for hard work, a cheaper one for routine work, a local model for simple work.</p>
+        <p class="hyp-small home-card-more"><a href="{% include home-doc.html to="/docs/manuals/how-to/#3-dispatch-a-worker-with-each-ship-class" %}">Read more: Dispatch a worker with each Ship Class</a></p>
+      </div>
+      <div class="hyp-card hyp-m-card home-point">
+        <h3 class="hyp-card-title hyp-title-3">Your costs.</h3>
+        <p class="hyp-body">Every task's tokens are counted by day, project and agent program. A sprint can carry a budget shield that holds it when it runs out, until you raise it. Local models use no shield.</p>
+        <p class="hyp-small home-card-more"><a href="{% include home-doc.html to="/docs/manuals/user/#21-spend" %}">Read more: Spend</a></p>
+      </div>
+    </div>
+    <p class="hyp-body home-note">What used to need a person here: deciding which machine has room, which model to spend on, and when to stop a sprint that runs over. The shield holds the sprint; raising the budget is still yours.</p>
+    <ul class="home-more hyp-small" aria-label="Read more about machines and models">
+      <li><a href="{% include home-doc.html to="/docs/manuals/technical/#sectors" %}">Read more: Sectors</a></li>
+      <li><a href="{% include home-doc.html to="/docs/manuals/user/#18-agent-map" %}">Agent map</a></li>
+      <li><a href="{% include home-doc.html to="/docs/manuals/user/#8-plan" %}">Plan</a></li>
+    </ul>
   </div>
 </section>

@@ -44,6 +44,7 @@ import { readBridgeLog } from "../src/bridge-log.ts";
 import { scratchDir } from "../src/scratch.ts";
 import { runBriefCommand } from "../src/brief.ts";
 import { firstLine, type GateCore, startCore } from "./dev-gate.ts";
+import { commitGateWork } from "./gate-work.ts";
 import { selfCommand } from "../src/self-command.ts";
 import { dispatchTask } from "../src/dispatch.ts";
 import { readFleetSettings, writeFleetSettings } from "../src/fleet-home.ts";
@@ -1188,6 +1189,7 @@ export async function runGate4(o: Gate4Options): Promise<number> {
       async () => {
         const berthPath = activeBerths.get(T1);
         if (berthPath === undefined) throw new Error("no active berth for T1");
+        commitGateWork(berthPath, T1);
         must(
           fleetctl(["report", "done", REPORT_PHRASE], berthPath),
           "fleetctl report done",
@@ -1403,6 +1405,7 @@ export async function runGate4(o: Gate4Options): Promise<number> {
           );
 
         // Tear down T2 cleanly so no berth or terminal remains for the budget/clean checks.
+        commitGateWork(dispatched.berth.path, T2);
         must(
           fleetctl(
             ["report", "done", "own StarFleet Command turn done"],

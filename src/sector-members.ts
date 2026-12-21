@@ -9,6 +9,7 @@ import {
   applyRoster,
   type MemberRow,
   memberRows,
+  readAddFailures,
   observeCore,
   parseRoster,
   type Roster,
@@ -210,7 +211,11 @@ export async function membersHere(
   const self = await selfCore(client);
   if (self === null) return null;
   const roster = observeCore(readRoster(fleetHome), self, machines, Date.now());
-  return { self, rows: memberRows(roster, self, machines), roster };
+  return {
+    self,
+    rows: memberRows(roster, self, machines, readAddFailures(fleetHome)),
+    roster,
+  };
 }
 
 /** One `sector ls` line for a member. */

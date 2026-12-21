@@ -111,3 +111,50 @@ Median and worst are of 100 timed PING/PONG round trips, after CONNECT and one u
    So FleetView's `mod.json` cannot limit FleetView to the store's address. It was left as it was, because a block that Herdr ignores would claim a limit that does not exist.
 2. **The window's WebSocket trusts only the public CAs built into it, not the machine's trust store.** On all three machines it refused the fleet CA with `UnknownIssuer`. That includes the Mac and the PC, where the system trusts the CA. In the same window, `fetch` to OmniRoute (`https://127.0.0.1:20128`, which uses a certificate from the same CA) got HTTP 401, so `fetch` accepted that certificate. On all three machines the WebSocket accepted `wss://echo.websocket.org` (a public CA), connecting in 222 to 251 ms. A store certificate from the fleet's own CA (D9's recommended option) therefore cannot work for the window as Herdr stands, on any machine.
 3. **Each round trip costs about 55 ms inside the window, whatever the distance.** The Mac to itself (57.9 ms) is as slow as the ROG over Tailscale (52.4 ms), and Bun on the Mac takes 0.26 ms. The cost is in the window's WebSocket module, not the network. A pushed change still shows in well under a second. Whether the first read of every key arrives fast enough depends on how many NATS messages share one WebSocket frame; the window's live client (P26.SS3.SH1.T1) should measure that.
+
+## Rebuild from a copy of the Mac's fleet home
+
+Task P26.SS2.SH1.T3 (ADR 0010: run twice in a row, and once against a copy of a real fleet home), measured 20 Dec 2026 on the Mac with `bun src/cli.ts livestore rebuild` from this branch (commit 01bdc9e3 plus the dry-run wording).
+
+### How it was measured
+
+- The Mac's fleet home (`~/Library/Application Support/FleetCommand`) was copied to a scratch folder, leaving out the folders the rebuild never reads (`docker-restore`, 31 GB, and `insignia`, `services`, `watcher`, `mirror`, `screen-check`). The copy's `live-store/join.json` was pointed at a throwaway `nats:2.15.4-alpine -js` container on random ports on 127.0.0.1, never the live store. Its feed positions were removed. The rebuild was run with `FLEET_HOME=<copy>`. It read the 17 spacedocks the copy lists. Their ledgers and plans sit in the repos and were only read.
+- Counts come from the throwaway server's monitoring port (`/jsz`, the same numbers `fleetctl livestore status` prints: subjects per bucket).
+- "Throw the store away": the container was removed and a new one started on the same ports, with no data from the old one. The same rebuild was then run again.
+- Afterwards the container and the copy were deleted.
+
+### Counts
+
+| Bucket | Before (fresh store) | After run 1 | After run 2 | After the store was thrown away and rebuilt |
+| --- | ---: | ---: | ---: | ---: |
+| agents | 0 | 477 | 477 | 477 |
+| decisions | 0 | 781 | 781 | 781 |
+| tasks | 0 | 3,594 | 3,594 | 3,594 |
+| spacedocks | 0 | 40 | 40 | 40 |
+| spend | 0 | 5 | 5 | 5 |
+| fleet, bugs, assimilations | 0 | 0 | 0 | 0 |
+| Ship's Log (stream `LOG`) | 0 | 3,195 | 3,195 | 3,195 |
+
+What the command printed:
+
+```
+run 1:  live store: rebuilt macos from 17 spacedocks (18,599 records, 14 plans)
+        8,092 keys changed (4,897 put, 0 deleted, 3,195 log lines added)        1.6 s
+run 2:  0 keys changed (0 put, 0 deleted, 0 log lines added)                   0.4 s
+thrown away, rebuilt:  8,092 keys changed (4,897 put, 0 deleted, 3,195 log lines added)
+again:  0 keys changed (0 put, 0 deleted, 0 log lines added)
+```
+
+### The live store on the Mac, compared only
+
+`bun src/cli.ts livestore rebuild --dry-run` against the real store (read only, nothing written) at the same time:
+
+- It said `8,074 keys would change (4,879 put, 0 deleted, 3,195 log lines added)`.
+- It would hold the same per-bucket counts as the table above.
+- `fleetctl livestore status` then showed: agents 19, spacedocks 12, fleet 1, and every other bucket 0. Today's watcher on the Mac has put only agents' live status, the spacedock listings and the machine's own key; no ledger record or plan has reached the store yet.
+
+After the owner's `fleetctl livestore rebuild` on the Mac, `fleetctl livestore status` should show:
+
+- the counts in the table: agents 477, decisions 781, tasks 3,594, spacedocks 40, spend 5;
+- `fleet 1` as well, the machine's own key, which the rebuild leaves alone;
+- a little more wherever records or Tasks were added after 20 Dec.

@@ -263,6 +263,31 @@ describe("the bridge server", () => {
     expect(b.sends).toEqual(["echo hi"]);
   });
 
+  test("other Ctrl keys are pressed at once and keep the line; pasted lines each go on their Enter (P10.SS1.SH1.T213)", async () => {
+    const b = backend("READY\r\n");
+    const bridge = await startTermBridge({
+      terminal: "t1",
+      ops: b.ops,
+      token: "tok",
+      pollMs: 15,
+      info: b.info,
+    });
+    bridges.push(bridge);
+    const viewer = await connectViewer(
+      `ws://127.0.0.1:${bridge.port}/?token=tok`,
+    );
+    viewers.push(viewer);
+    await viewer.hello();
+    // Ctrl+L mid-line, then the rest of the line and Enter: the key goes at once, the line is whole.
+    viewer.sendInput("ec\x0cho one\r");
+    // Ctrl+D on an empty line; then a pasted block of two lines.
+    viewer.sendInput("\x04");
+    viewer.sendInput("echo two\recho three\r");
+    await viewer.waitOutput("GOT[echo three]");
+    expect(b.sends).toEqual(["echo one", "echo two", "echo three"]);
+    expect(b.keys).toEqual([["ctrl+l"], ["ctrl+d"]]);
+  });
+
   test("PING from the viewer is echoed; PING from the server reaches the viewer", async () => {
     const b = backend();
     const bridge = await startTermBridge({

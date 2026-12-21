@@ -1,0 +1,12 @@
+<!-- One Features group as a row's or card's words (task P24.SS2.SH1.T9), for a look include (_includes/look-*.html):
+     the group's title and opening, and the features in it, each linked to the manual page that shows it. The item is
+     one of jobs in _data/features.yml; its features are those tagged with the job. -->
+{%- assign group = include.item -%}
+{%- assign group_list = site.data.features.features | where_exp: "f", "f.jobs contains group.id" %}
+<h4 id="{{ include.id }}" class="hyp-card-title hyp-title-3 look-kicker"><span class="look-icon">{% include home-icon.html name=include.icon %}</span>{{ group.title }}</h4>
+<p class="hyp-body look-text">{{ group.opening }}</p>
+<ul class="home-feature-list">
+{%- for f in group_list %}
+  <li><a class="hyp-label" href="{% include home-doc.html to=f.manual %}">{{ f.title }}</a> <span class="hyp-small">{{ f.line }}</span></li>
+{%- endfor %}
+</ul>
