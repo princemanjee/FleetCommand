@@ -1,0 +1,446 @@
+// Task P10.SS1.SH1.T233: the window-proof gate. `task accept` and `ship merge` refuse a Task whose
+// branch changes FleetView (or a src/ file a FleetView page reads through) unless window proof
+// was recorded on the branch's head commit; a change touching no page is not gated; only the
+// owner passes --owner-override, and it is recorded.
+// The same command on macOS and Windows: bun test test/window-proof.test.ts
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { commission } from "../src/commission.ts";
+import { runPlanCommand } from "../src/plan-command.ts";
+import { addItem, findItem, requirePlan } from "../src/plan-store.ts";
+import { runShipCommand } from "../src/ship-cli.ts";
+import {
+  ANY_PAGE,
+  gatedFiles,
+  notOwner,
+  PAGE_READS,
+  pictureSize,
+  proofPath,
+  readProofs,
+} from "../src/window-proof.ts";
+import { runTaskAccept, runTaskProof } from "../src/window-proof-cli.ts";
+
+setDefaultTimeout(120_000);
+const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-wproof-")));
+process.env.FLEET_HOME = join(base, "home");
+afterAll(() => rmSync(base, { recursive: true, force: true }));
+
+const OWNER_ENV: Record<string, string> = {};
+
+function git(cwd: string, ...args: string[]): string {
+  const r = spawnSync(
+    "git",
+    ["-c", "user.name=t", "-c", "user.email=t@x.invalid", ...args],
+    { cwd, encoding: "utf8" },
+  );
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+  return r.stdout.trim();
+}
+
+let n = 0;
+/** A repository with task T1 and a branch fleet/cmd/T1 that writes `files`. */
+async function repoWithBranch(files: Record<string, string>): Promise<string> {
+  const repo = join(base, `repo${n++}`);
+  mkdirSync(repo);
+  git(repo, "init", "-q", "-b", "main");
+  writeFileSync(join(repo, "README.md"), "r\n");
+  git(repo, "add", "README.md");
+  git(repo, "commit", "-q", "-m", "init");
+  commission(repo);
+  await runPlanCommand("plan", ["init", "--root", repo], {
+    out: () => {},
+    err: () => {},
+  });
+  await addItem(repo, { level: "epic", id: "P1", title: "E" });
+  await addItem(repo, { level: "feature", id: "F1", parent: "P1", title: "F" });
+  await addItem(repo, { level: "sprint", id: "S1", parent: "F1", title: "S" });
+  await addItem(repo, { level: "task", id: "T1", parent: "S1", title: "T" });
+  git(repo, "checkout", "-q", "-b", "fleet/cmd/T1");
+  commitFiles(repo, files);
+  git(repo, "checkout", "-q", "main");
+  return repo;
+}
+
+function commitFiles(repo: string, files: Record<string, string>): void {
+  for (const [f, text] of Object.entries(files)) {
+    mkdirSync(join(repo, f, ".."), { recursive: true });
+    writeFileSync(join(repo, f), text);
+  }
+  git(repo, "add", ...Object.keys(files));
+  git(repo, "commit", "-q", "-m", "work");
+}
+
+/** A commit on fleet/cmd/T1 made after the branch was first written. */
+function moreWork(repo: string, files: Record<string, string>): void {
+  git(repo, "checkout", "-q", "fleet/cmd/T1");
+  commitFiles(repo, files);
+  git(repo, "checkout", "-q", "main");
+}
+
+/** A PNG header of `w` x `h`, with `tag` after it so each picture is different. */
+function png(w: number, h: number, tag: string): Buffer {
+  const b = Buffer.alloc(33);
+  Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(b, 0);
+  b.writeUInt32BE(13, 8);
+  b.write("IHDR", 12, "latin1");
+  b.writeUInt32BE(w, 16);
+  b.writeUInt32BE(h, 20);
+  return Buffer.concat([b, Buffer.from(tag)]);
+}
+
+let shots = 0;
+function pictures(names: string[], w = 1280, h = 800): string {
+  const dir = join(base, `shots${shots++}`);
+  mkdirSync(dir);
+  for (const name of names)
+    writeFileSync(join(dir, name), png(w, h, `${dir}/${name}`));
+  return dir;
+}
+
+function io(repo: string, env: Record<string, string> = OWNER_ENV) {
+  const out: string[] = [];
+  const err: string[] = [];
+  return {
+    out,
+    err,
+    o: {
+      out: (l: string) => out.push(l),
+      err: (l: string) => err.push(l),
+      cwd: repo,
+      env,
+      callerRole: async (): Promise<string | undefined> => undefined,
+      land: false as const,
+    },
+  };
+}
+
+async function accept(
+  repo: string,
+  extra: string[] = [],
+  env?: Record<string, string>,
+) {
+  const x = io(repo, env);
+  const code = await runTaskAccept(["T1", "checked", "it", ...extra], x.o);
+  return { code, out: x.out.join("\n"), err: x.err.join("\n") };
+}
+
+async function proof(repo: string, folder: string, pages: string) {
+  const x = io(repo);
+  const code = await runTaskProof(
+    ["T1", "--pictures", folder, "--pages", pages, "--machine", "pc"],
+    x.o,
+  );
+  return { code, out: x.out.join("\n"), err: x.err.join("\n") };
+}
+
+const accepted = (repo: string) =>
+  findItem(requirePlan(repo), "T1").accepted !== undefined;
+
+describe("the list of files a page reads through", () => {
+  test("every entry still names files that exist", () => {
+    const root = join(import.meta.dir, "..");
+    const all = [
+      ...readdirSync(join(root, "mods", "fleet-view")).map(
+        (f) => `mods/fleet-view/${f}`,
+      ),
+      ...readdirSync(join(root, "src")).map((f) => `src/${f}`),
+    ];
+    for (const r of PAGE_READS)
+      expect({ what: r.what, found: all.some((f) => r.match.test(f)) }).toEqual(
+        { what: r.what, found: true },
+      );
+  });
+
+  test("FleetView and its reads are gated; docs and this gate's own files are not", () => {
+    const g = gatedFiles([
+      "mods/fleet-view/mailbox.js",
+      "mods/fleet-view/lib.js",
+      "mods/fleet-view/boardview.js",
+      "src/livestore-pages.ts",
+      "src/spend-panel.ts",
+      "src/plan-store.ts",
+      "src/decision-files.ts",
+      "src/chat-log.ts",
+      "src/mailbox.ts",
+      "src/bearings.ts",
+      "src/screen-fleet.ts",
+    ]);
+    expect(g.map((x) => x.pages[0])).toEqual([
+      "mailbox",
+      ANY_PAGE,
+      "board",
+      ANY_PAGE,
+      "spend",
+      "tasks",
+      "decisions",
+      "chat",
+      "mailbox",
+      ANY_PAGE,
+      ANY_PAGE,
+    ]);
+    expect(
+      gatedFiles([
+        "docs/development.md",
+        "docs/supervisor-contract.md",
+        "src/supervisor-contract.generated.ts",
+        "src/window-proof.ts",
+        "src/window-proof-cli.ts",
+        "src/cli.ts",
+        "src/ship-cli.ts",
+        "test/window-proof.test.ts",
+        "src/livestore-pages.test.ts.bak",
+      ]),
+    ).toEqual([]);
+  });
+
+  test("a picture's size is read from a PNG; anything else is not a picture", () => {
+    const dir = pictures(["a.png"], 640, 480);
+    expect(pictureSize(join(dir, "a.png"))).toEqual({
+      width: 640,
+      height: 480,
+    });
+    writeFileSync(join(dir, "b.png"), "not a picture");
+    expect(pictureSize(join(dir, "b.png"))).toBeUndefined();
+  });
+});
+
+describe("task accept", () => {
+  test("refused without proof, naming the page and the commit", async () => {
+    const repo = await repoWithBranch({
+      "mods/fleet-view/mailbox.js": "x\n",
+    });
+    const head = git(repo, "rev-parse", "fleet/cmd/T1").slice(0, 7);
+    const r = await accept(repo);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("not accepted");
+    expect(r.err).toContain("mods/fleet-view/mailbox.js");
+    expect(r.err).toContain("it has no window proof");
+    expect(r.err).toContain("the mailbox page");
+    expect(r.err).toContain(`on commit ${head}`);
+    expect(accepted(repo)).toBe(false);
+  });
+
+  test("refused with proof on an older commit; accepted with proof on the head", async () => {
+    const repo = await repoWithBranch({
+      "mods/fleet-view/mailbox.js": "x\n",
+    });
+    const old = git(repo, "rev-parse", "fleet/cmd/T1").slice(0, 7);
+    const p1 = await proof(repo, pictures(["mailbox.png"]), "mailbox");
+    expect(p1.code).toBe(0);
+    expect(p1.out).toContain(`on commit ${old}`);
+    moreWork(repo, { "mods/fleet-view/mailbox.js": "y\n" });
+    const head = git(repo, "rev-parse", "fleet/cmd/T1").slice(0, 7);
+
+    const r1 = await accept(repo);
+    expect(r1.code).toBe(1);
+    expect(r1.err).toContain(`taken on commit ${old}`);
+    expect(r1.err).toContain(`branch head ${head}`);
+    expect(accepted(repo)).toBe(false);
+
+    // Proof naming the wrong page does not count either.
+    expect((await proof(repo, pictures(["x.png"]), "decisions")).code).toBe(0);
+    const r2 = await accept(repo);
+    expect(r2.code).toBe(1);
+    expect(r2.err).toContain("does not show the mailbox page");
+
+    const p2 = await proof(repo, pictures(["mailbox.png"]), "mailbox");
+    expect(p2.code).toBe(0);
+    const r3 = await accept(repo);
+    expect(r3.err).toBe("");
+    expect(r3.code).toBe(0);
+    expect(r3.out).toContain("window proof: mailbox seen on pc");
+    expect(accepted(repo)).toBe(true);
+
+    // Kept on the Task: the record, and a note.
+    const rec = readProofs(repo, "T1");
+    expect(rec.proofs.length).toBe(3);
+    expect(rec.proofs[2]?.machine).toBe("pc");
+    const notes = findItem(requirePlan(repo), "T1").notes ?? [];
+    expect(notes.some((x) => x.text.includes("Window proof: mailbox"))).toBe(
+      true,
+    );
+  });
+
+  test("a change touching no page is accepted as before", async () => {
+    const repo = await repoWithBranch({ "docs/notes.md": "words\n" });
+    const r = await accept(repo);
+    expect(r.code).toBe(0);
+    expect(accepted(repo)).toBe(true);
+    expect(existsSync(proofPath(repo, "T1"))).toBe(false);
+  });
+
+  test("a src read FleetView pages go through is gated too", async () => {
+    const repo = await repoWithBranch({ "src/spend-panel.ts": "x\n" });
+    const r = await accept(repo);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("the spend page");
+  });
+
+  test("only the owner passes --owner-override, and it is recorded", async () => {
+    const repo = await repoWithBranch({
+      "mods/fleet-view/mailbox.js": "x\n",
+    });
+    // The First Mate (an agent's harness) cannot.
+    const fm = await accept(repo, ["--owner-override", "ship it"], {
+      CLAUDECODE: "1",
+    });
+    expect(fm.code).toBe(1);
+    expect(fm.err).toContain("only the owner passes --owner-override");
+    expect(accepted(repo)).toBe(false);
+    const x = io(repo);
+    x.o.callerRole = async () => "first-mate";
+    expect(
+      await runTaskAccept(["T1", "ok", "--owner-override", "ship it"], x.o),
+    ).toBe(1);
+    expect(accepted(repo)).toBe(false);
+
+    const own = await accept(repo, ["--owner-override", "I saw it myself"]);
+    expect(own.code).toBe(0);
+    expect(own.out).toContain("passed on the owner's word");
+    expect(accepted(repo)).toBe(true);
+    const rec = readProofs(repo, "T1");
+    expect(rec.overrides[0]?.words).toBe("I saw it myself");
+    expect(rec.overrides[0]?.commit).toBe(
+      git(repo, "rev-parse", "fleet/cmd/T1"),
+    );
+  });
+});
+
+describe("task proof", () => {
+  test("refuses pictures taken before the branch's last commit, stubs and reused pictures", async () => {
+    const repo = await repoWithBranch({
+      "mods/fleet-view/mailbox.js": "x\n",
+    });
+    const early = pictures(["a.png"]);
+    utimesSync(
+      join(early, "a.png"),
+      new Date(2001, 0, 1),
+      new Date(2001, 0, 1),
+    );
+    const r1 = await proof(repo, early, "mailbox");
+    expect(r1.code).toBe(1);
+    expect(r1.err).toContain("before the branch's last commit");
+
+    const small = pictures(["a.png"], 10, 10);
+    expect((await proof(repo, small, "mailbox")).err).toContain("too small");
+
+    const fake = join(base, `fake${shots++}`);
+    mkdirSync(fake);
+    writeFileSync(join(fake, "a.png"), "text");
+    expect((await proof(repo, fake, "mailbox")).err).toContain(
+      "not a PNG or JPEG",
+    );
+
+    const empty = join(base, `empty${shots++}`);
+    mkdirSync(empty);
+    expect((await proof(repo, empty, "mailbox")).err).toContain(
+      "holds no pictures",
+    );
+
+    const good = pictures(["a.png"]);
+    expect((await proof(repo, good, "mailbox")).code).toBe(0);
+    moreWork(repo, { "mods/fleet-view/mailbox.js": "y\n" });
+    // The same files again, touched to look new, are not new pictures.
+    const now = new Date(Date.now() + 5000);
+    utimesSync(join(good, "a.png"), now, now);
+    expect((await proof(repo, good, "mailbox")).err).toContain(
+      "earlier proof used",
+    );
+    expect(existsSync(proofPath(repo, "T1"))).toBe(true);
+    expect(
+      JSON.parse(readFileSync(proofPath(repo, "T1"), "utf8")).proofs.length,
+    ).toBe(1);
+  });
+});
+
+describe("ship merge", () => {
+  async function merge(repo: string, extra: string[] = []) {
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = await runShipCommand(
+      ["merge", "T1", "--repo", repo, ...extra],
+      {
+        out: (l) => out.push(l),
+        err: (l) => err.push(l),
+        env: OWNER_ENV,
+        callerRole: async () => undefined,
+      },
+    );
+    return { code, out: out.join("\n"), err: err.join("\n") };
+  }
+
+  test("refused without proof and with proof on an older commit; merged with proof on the head", async () => {
+    const repo = await repoWithBranch({
+      "mods/fleet-view/mailbox.js": "x\n",
+    });
+    // Accepted on the owner's word for the first head; the merge still needs proof on the head it merges.
+    expect((await accept(repo, ["--owner-override", "go"])).code).toBe(0);
+    moreWork(repo, { "mods/fleet-view/mailbox.js": "y\n" });
+    const r1 = await merge(repo);
+    expect(r1.code).toBe(1);
+    expect(r1.err).toContain("not merged");
+    expect(r1.err).toContain("it has no window proof");
+
+    expect((await proof(repo, pictures(["m.png"]), "mailbox")).code).toBe(0);
+    moreWork(repo, { "mods/fleet-view/mailbox.js": "z\n" });
+    const r2 = await merge(repo);
+    expect(r2.code).toBe(1);
+    expect(r2.err).toContain("not on the branch head");
+    const before = git(repo, "rev-parse", "main");
+    expect(before).not.toBe(git(repo, "rev-parse", "fleet/cmd/T1"));
+
+    expect((await proof(repo, pictures(["m.png"]), "mailbox")).code).toBe(0);
+    const r3 = await merge(repo);
+    expect(r3.err).not.toContain("not merged");
+    expect(r3.code).toBe(0);
+    expect(r3.out).toContain("merged T1");
+  });
+
+  test("a change touching no page merges as before", async () => {
+    const repo = await repoWithBranch({ "docs/notes.md": "words\n" });
+    expect((await accept(repo)).code).toBe(0);
+    const r = await merge(repo);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("merged T1");
+  });
+
+  test("the First Mate cannot override the merge gate", async () => {
+    const repo = await repoWithBranch({
+      "mods/fleet-view/mailbox.js": "x\n",
+    });
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = await runShipCommand(
+      ["merge", "T1", "--repo", repo, "--owner-override", "go"],
+      {
+        out: (l) => out.push(l),
+        err: (l) => err.push(l),
+        env: OWNER_ENV,
+        callerRole: async () => "first-mate",
+      },
+    );
+    expect(code).toBe(1);
+    expect(err.join("\n")).toContain("only the owner");
+  });
+});
+
+test("notOwner: berths, agent terminals and agent harnesses are not the owner", () => {
+  expect(notOwner({ env: {} })).toBeNull();
+  expect(notOwner({ env: {}, role: "shell" })).toBeNull();
+  expect(notOwner({ env: {}, role: "first-mate" })).toContain("first-mate");
+  expect(notOwner({ env: {}, berth: "/b" })).toContain("isolated copy");
+  expect(notOwner({ env: { FLEET_AGENT: "x" } })).toContain("FLEET_AGENT");
+});
