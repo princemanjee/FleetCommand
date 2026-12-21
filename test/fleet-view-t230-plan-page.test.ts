@@ -4,7 +4,14 @@
 // plan from the project's copy then (`plan ls`), draw its epics down to its tasks with their states, open a task's
 // detail on a click, and never let an empty snapshot replace the plan it read.
 // The plan is FleetCommand's real one (test/fixtures/livestore/fleetcommand.plan.json, free text scrubbed).
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  setSystemTime,
+} from "bun:test";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
@@ -190,6 +197,48 @@ describe("the Plans page of a project the live store sent no tasks for (task P10
     expect(text).toContain(`${count("task")} Tasks`);
   });
 
+  it("a read the window cut off is started again, and a timer draws the tab again to start it", async () => {
+    const cut = {
+      ...project,
+      slug: "local:Cut",
+      planItems: fixture.items.slice(0, 20),
+    };
+    const jobs: Array<(c: unknown) => Promise<unknown>> = [];
+    const timers: number[] = [];
+    const cx2 = {
+      ...cx,
+      spawn: (fn: (c: unknown) => Promise<unknown>) => {
+        jobs.push(fn);
+      },
+      timer: { after: (ms: number) => timers.push(ms) },
+    };
+    const h = {};
+    const t0 = Date.now();
+    setSystemTime(new Date(t0));
+    try {
+      // The first read is dropped, as the window drops a job it cut off: it never ends.
+      plan.planTab(h, theme, cut, cx2);
+      expect(jobs).toHaveLength(1);
+      expect(timers).toEqual([plan.READ_AGAIN_MEMORY_MS + 50]);
+      // Drawn again before the limit: no second read.
+      setSystemTime(new Date(t0 + plan.READ_AGAIN_MEMORY_MS - 100));
+      plan.planTab(h, theme, cut, cx2);
+      expect(jobs).toHaveLength(1);
+      // After it: a second read, which draws the plan.
+      setSystemTime(new Date(t0 + plan.READ_AGAIN_MEMORY_MS + 60));
+      plan.planTab(h, theme, cut, cx2);
+      expect(jobs).toHaveLength(2);
+      await jobs[1]?.(cx2);
+      expect(words(plan.planTab(h, theme, cut, cx2))).not.toContain(
+        "Reading the plan…",
+      );
+      // The cut-off read, should it end after all, changes nothing.
+      expect(plan.READ_AGAIN_MS).toBeGreaterThan(plan.READ_AGAIN_MEMORY_MS);
+    } finally {
+      setSystemTime();
+    }
+  });
+
   it("a read that throws ends as an error line with Try again, never a tab that loads for ever", async () => {
     setExecHandler(
       async () => {
@@ -332,5 +381,46 @@ describe("a picked task's write-up is read whole from the store (task P10.SS1.SH
     plan.planTab(host, theme, proj, cx);
     await settle();
     expect(got).toHaveLength(1);
+  });
+
+  it("the spacedock on screen, before its own snapshot is in, draws the live values' plan and starts no fleetctl", async () => {
+    lib.setLiveWho({ here: "mac", home: "mac" });
+    lib.setLiveState({ phase: "live", error: null });
+    const v = lib.liveValues();
+    const now = Date.now();
+    v.set("fleet", "mac._.machine", { version: "1" }, now);
+    v.set("spacedocks", "mac.Onscreen.listing", { name: "Onscreen" }, now);
+    v.set("tasks", "mac.Onscreen.plan", { labels: fixture.labels }, now);
+    for (const x of fixture.items)
+      v.set("tasks", `mac.Onscreen.${x.id}`, { ...x }, now);
+    const live = lib
+      .liveProjectsNow()
+      .find((x: { name: string }) => x.name === "Onscreen");
+    expect(live?.planItems?.length).toBe(fixture.items.length);
+    // What the center view has while the on-screen spacedock's own snapshot (3.5 MB for FleetCommand) is still read.
+    const onScreen = {
+      name: "Onscreen",
+      slug: live.slug,
+      fleet: "local",
+      path: "/work/Onscreen",
+      planItems: [] as unknown[],
+    };
+    asked.length = 0;
+    const h = {};
+    plan.planTab(h, theme, onScreen, cx);
+    await settle();
+    const text = words(plan.planTab(h, theme, onScreen, cx));
+    expect(text).toContain(`${count("epic")} Planets`);
+    expect(text).toContain(`${count("task")} Tasks`);
+    expect(
+      asked.filter(
+        (a) => a.includes("plan") && (a.includes("ls") || a.includes("export")),
+      ),
+    ).toEqual([]);
+    for (const x of fixture.items)
+      v.set("tasks", `mac.Onscreen.${x.id}`, undefined, now);
+    v.set("tasks", "mac.Onscreen.plan", undefined, now);
+    v.set("spacedocks", "mac.Onscreen.listing", undefined, now);
+    v.set("fleet", "mac._.machine", undefined, now);
   });
 });
