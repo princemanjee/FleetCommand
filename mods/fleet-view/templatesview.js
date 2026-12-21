@@ -13,7 +13,7 @@ import { demo, hp, button, card, cardHeader, empty, iconEl, cachedSpacedock, cur
 import { segmented, switchEl } from "./form.js";
 import { skeleton } from "./ide.js";
 import * as M from "./templatesmodel.js";
-import { builderView, builderOpen, openBuilder, closeBuilder, devBuilder } from "./builderview.js";
+import { builderView, builderOpen, openBuilder, closeBuilder, devBuilder, setBuilderContext } from "./builderview.js";
 
 const S = (globalThis.__fvTemplates ??= {
   slug: null, root: "", rows: [], listErr: "", listAt: 0, busy: false,
@@ -116,12 +116,9 @@ export async function devTemplates(slug, op, arg = "") {
   // A slow machine reads a template after the next command arrives: each op waits for what it needs.
   if (op === "open" || op === "") { S.listAt = 0; closeBuilder(); await until(() => !S.busy, 5000); await loadTemplates({ force: true }); return; }
   // The New agent builder (task P27.SS4.SH1.T3): `new` opens it, then from, kit, name, bset, badd, bdel, bsave and use drive it.
-  // They go straight into the builder's own queue, in the order they arrive, before any wait: `new` waits inside the queue for the
-  // list to be read, so a slow machine (the PC's window) cannot run a later command first and then have `new` wipe its choice.
-  if (op === "new") {
-    await devBuilder("new", "", async () => { await until(() => !S.busy && !S.showBusy && S.listAt > 0); openBuilder({ root: S.root, rows: S.rows }); });
-    return;
-  }
+  // They go straight into the builder's own queue, in the order they arrive. Each one opens the builder itself if it is not open, so a
+  // slow machine (the PC's window) that reads a command late, or a reload of the mod, cannot leave a later command with no builder.
+  if (op === "new") { await devBuilder("new"); S.dev = ""; return; }
   if (["from", "kit", "name", "bset", "badd", "bdel", "bsave", "use"].includes(op)) { await devBuilder(op, arg); S.dev = ""; return; }
   await until(() => !S.busy && !S.showBusy && S.listAt > 0);
   if (op === "pick" && arg) { await pickTemplate(arg, cx); await until(() => S.draft && S.sel === arg); }
@@ -165,6 +162,7 @@ export function templatesView(ws, t, cx) {
 
   if (!slug && !demo()) return card(t, "mp-tpl-none").child(empty(t, "Pick a project first: the list shows the templates that project sees (its own copies and the built-in ones)."));
   const sd = slug ? cachedSpacedock(slug) : null;
+  setBuilderContext({ root: S.root, rows: S.rows }); // the builder starts from what this page has read
   if (builderOpen()) return builderView(t, sd, cx, { rows: S.rows, onBack: (cx2) => { closeBuilder(); S.listAt = 0; cx2.notify(); } });
 
   // New agent (the owner's D1: a New agent button on Agents > Templates opens the builder).
