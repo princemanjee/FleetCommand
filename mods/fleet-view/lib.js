@@ -1181,8 +1181,11 @@ export const liveState = () => LIVE.state;
 export function setLiveState(s) {
   LIVE.state = { ...s };
   // Values read from the store once are held for good: a break keeps them (decisions D4).
-  if (s?.phase === "live") LIVE.held = true;
+  if (s?.phase === "live") { LIVE.held = true; LIVE.wasLive = true; }
 }
+/** Whether the store has been live in this window (task P10.SS1.SH1.T230): the values seeded from live/last.json are held
+ * from the start, so held alone cannot tell a first read from a later break. */
+export const liveWasLive = () => Boolean(LIVE.wasLive);
 /**
  * Task P26.SS5.SH1.T1 (D10): the values live/last.json held when this window started, put into the live values so every page
  * draws at once while the store is down. A later live read replaces them. Returns whether any were held.
