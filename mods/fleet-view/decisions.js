@@ -14,7 +14,7 @@ import {
   demo, arr, planHomeFleetNow, fleetctlFor, fleetctlUrgent, isLocalFleet, button, card, empty, iconEl,
   listProjects, loadProject, liveAgent, projectBase, spacedockLabel, taskSets, taskCacheGen, selectProject, showCenter,
   OK, WARN, BAD, INFO,
- fleetLabel, liveUsable, liveStale, liveHere, liveRevNow, liveBearingsNow, liveFleetListingNow, liveProjectsNow, spacedockRootOf, noRootError } from "./lib.js";
+ fleetLabel, liveUsable, liveStale, liveHere, liveRevNow, liveBearingsNow, liveFleetListingNow, liveProjectsNow, spacedockRootOf, noRootError, later, pause } from "./lib.js";
 import { skeleton } from "./ide.js";
 import { selectable, refLinks } from "./selectable.js";
 import { grillingSection, grillingHolds } from "./assimilationsview.js";
@@ -106,7 +106,7 @@ export function planDecision(g, it, sug) {
   return {
     project: g?.project ?? p?.name ?? "",
     spacedock: p?.name ?? g?.project ?? "",
-    path: p?.path || (itemFleet(p?.fleet, g) === fleetName(g?.fleet) ? g?.path : "") || "",
+    path: p?.path ?? g?.path ?? "",
     fleet: itemFleet(p?.fleet, g),
     task: String(x.id),
     key: String(x.id),
@@ -821,7 +821,7 @@ export async function saveDecision(given, choice, text) {
   if (!args) return "Choose an option or write your decision.";
   // The answer goes to the fleet that owns the decision: `fleetctl --fleet <f> answer ...`.
   const r = await fleetctlUrgent(fleet, args);
-  return lockIn(fleet, path, id, r, [picked.join("; "), words.trim()].filter(Boolean).join(". "));
+  return lockIn(fleet, path, id, r, [picked.join("; "), words.trim()].filter(Boolean).join(". "), d.path ?? "");
 }
 
 // Whether `fleetctl hold list --json` (one spacedock's open decisions) still lists decision `id`; null when the
@@ -849,7 +849,7 @@ async function confirmRead(fleet, path) {
   let check = await fleetctlUrgent(fleet, args, { write: false });
   for (const ms of waits) {
     if (check.ok || !execLimitFull(check.err)) break;
-    await new Promise((res) => setTimeout(res, ms));
+    await pause(ms);
     check = await fleetctlUrgent(fleet, args, { write: false });
   }
   return check;
@@ -858,26 +858,37 @@ async function confirmRead(fleet, path) {
 // Task P26.SS4.SH1.T1: how long an answer made here waits for the store to push it back before it is checked on its
 // spacedock. The feed puts a record within a second, so a long wait means the feed or the store is behind.
 export const LIVE_CONFIRM_MS = 20000;
-function confirmLater(fleet, path, id) {
-  const k = sugKey(fleet, path, id);
-  setTimeout(async () => {
-    if (!G.done.has(k)) return; // the store pushed it back: confirmed
+// `keys`: where markDone kept the answer. Task P10.SS1.SH1.T223: through `later` (lib.js), since a mod has no setTimeout;
+// the first answer that reached this code in a real window showed "`setTimeout` is not available" in the dialog.
+function confirmLater(fleet, path, id, keys) {
+  later(G.confirmMs ?? LIVE_CONFIRM_MS, async () => {
+    if (!keys.some((k) => G.done.has(k))) return; // the store pushed it back: confirmed
     const check = await confirmRead(fleet, path).catch(() => null);
-    if (!G.done.has(k)) return;
+    if (!keys.some((k) => G.done.has(k))) return;
     if (check?.ok && stillOpen(check.out, id) === true) {
-      G.done.delete(k);
+      for (const k of keys) G.done.delete(k);
       changed();
       publishShared(G.projects);
       try { notify({ title: "Decision not recorded", body: `${path || "its spacedock"} still lists ${id} as open after the answer. Reopen Decisions and answer it again.`, level: "error", timeout: 15000 }); } catch {}
     }
-  }, G.confirmMs ?? LIVE_CONFIRM_MS);
+  });
+}
+// The page shows decision `id` decided at once: kept under the folder it was answered in and under the path its row
+// holds, which differ when the row had none and the folder was looked up (task P10.SS1.SH1.T223). Returns the keys.
+function markDone(fleet, paths, id, said) {
+  const keys = [...new Set(paths.map((p) => sugKey(fleet, p, id)))];
+  changed();
+  for (const k of keys) G.done.set(k, { at: Date.now(), answer: { key: String(id), choice: "", text: said || "Decided", words: said, at: new Date().toISOString() } });
+  publishShared(G.projects); // the badge counts it decided at once, before the reload
+  return keys;
 }
 
 // After `fleetctl answer`: an error message for the dialog, or null once the answer is on record. Task
 // P2.SS1.SH1.T41: the dialog closed as saved on fleetctl's exit code alone and the decision could stay open, so
 // the decision's own spacedock is read again and must no longer list it open; then the page shows it decided at
 // once, even before the bearings catch up.
-async function lockIn(fleet, path, id, r, said) {
+// `rowPath`: the path the decision's row holds, when the folder it was answered in had to be looked up.
+async function lockIn(fleet, path, id, r, said, rowPath = path) {
   let err = null;
   // Pressed twice (two dialogs, or a second press while the first answer went through): the decision is on record,
   // which is what was asked, so it counts as recorded (task P8.SS1.SH1.T81).
@@ -887,10 +898,7 @@ async function lockIn(fleet, path, id, r, said) {
     // Task P26.SS4.SH1.T1: the answer is on record (fleetctl said so). The page shows it decided at once; the store
     // pushes it back after the watcher feeds it, and that confirms it (liveSync drops the held answer). If the store
     // has not pushed it back after LIVE_CONFIRM_MS, the decision's own spacedock is read once, as before.
-    changed();
-    G.done.set(sugKey(fleet, path, id), { at: Date.now(), answer: { key: String(id), choice: "", text: said || "Decided", words: said, at: new Date().toISOString() } });
-    publishShared(G.projects);
-    confirmLater(fleet, path, id);
+    confirmLater(fleet, path, id, markDone(fleet, [path, rowPath], id, said));
   } else {
     const check = await confirmRead(fleet, path);
     const open = check.ok ? stillOpen(check.out, id) : null;
@@ -904,11 +912,7 @@ async function lockIn(fleet, path, id, r, said) {
       // looked recorded. It is not shown decided unless its spacedock was read and no longer lists it open.
       const why = check.ok ? "its answer could not be read" : String(check.err || "no answer").split(/\r?\n/)[0];
       err = `Not confirmed: fleetctl answer ran, but reading ${where} again failed (${why}), so ${id} may still be open. Reopen Decisions to see; if it is still open, answer it in a terminal: ${terminal}`;
-    } else {
-      changed();
-      G.done.set(sugKey(fleet, path, id), { at: Date.now(), answer: { key: String(id), choice: "", text: said || "Decided", words: said, at: new Date().toISOString() } });
-      publishShared(G.projects); // the badge counts it decided at once, before the reload
-    }
+    } else markDone(fleet, [path, rowPath], id, said);
   }
   // Read again either way: after a failure the page must know a decision put on record half way (task P8.SS1.SH1.T70).
   // Not waited for (task P8.SS1.SH1.T81): the reload reads every fleet and every spacedock's plan and can take
@@ -941,7 +945,7 @@ async function savePlanDecision(given, text, picked = []) {
   if (open) {
     const said = [idxs.map((i) => opts[i].text).join("; "), words.trim()].filter(Boolean).join(". ");
     const r = await fleetctlUrgent(fleet, answerArgs({ path: open.path || d.path }, { id: open.key, options: [] }, { mode: "custom", words: said }));
-    const err = await lockIn(fleet, open.path || d.path, open.key, r, said);
+    const err = await lockIn(fleet, open.path || d.path, open.key, r, said, open.path ?? "");
     if (!err) G.halfway.delete(`${fleet}|${d.task}`);
     return err;
   }
@@ -954,7 +958,7 @@ async function savePlanDecision(given, text, picked = []) {
     ? answerArgs({ path: d.path }, { id, options: opts.map((o) => o.text) }, { mode: "option", indexes: idxs, words })
     : answerArgs({ path: d.path }, { id, options: [PLAN_OPTION] }, { mode: "custom", words });
   const r = await fleetctlUrgent(fleet, answer);
-  const err = await lockIn(fleet, d.path, id, r, [idxs.map((i) => opts[i].text).join("; "), words.trim()].filter(Boolean).join(". "));
+  const err = await lockIn(fleet, d.path, id, r, [idxs.map((i) => opts[i].text).join("; "), words.trim()].filter(Boolean).join(". "), given.path ?? "");
   if (err) G.halfway.set(`${fleet}|${d.task}`, { id, path: d.path, at: Date.now() });
   return err;
 }
@@ -965,8 +969,8 @@ export function rowDecision(g, d) {
     project: d.project,
     // The spacedock's own name, for finding its folder when the row has none (task P10.SS1.SH1.T223).
     spacedock: d.project,
-    // The group's folder only when the group is of the same machine: a shared group's path may be another copy's.
-    path: d.path || (itemFleet(d.fleet, g) === fleetName(g?.fleet) ? g?.path : "") || "",
+    // As the row holds it (its answer is kept under it, doneAnswer); with none, saveDecision looks the folder up.
+    path: d.path ?? g.path,
     id: d.key,
     key: d.key,
     title: d.title,
