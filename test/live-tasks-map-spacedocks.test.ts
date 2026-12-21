@@ -127,3 +127,47 @@ describe("pages draw from the live values", () => {
     resetReadTextFileHandler();
   });
 });
+
+describe("the Spacedocks page", () => {
+  it("builds its cards from memory: no program names another machine", async () => {
+    const pv = await load("projectsview.js");
+    programs.length = 0;
+    await pv.loadProjectsPage();
+    const rows = pv.projectsPage?.().rows ?? [];
+    expect(rows.length).toBeGreaterThan(0);
+    expect(programs.filter((a) => a.includes("--fleet"))).toEqual([]);
+    expect(programs.some((a) => a.includes("--snapshots"))).toBe(false);
+  });
+});
+
+describe("the Spacedocks page's reports from the live values", () => {
+  it("an agent's open report becomes the task's in-flight entry, per machine and spacedock", async () => {
+    const pages = await load("livepages.js");
+    const v = new store.LiveValues();
+    v.set(
+      "spacedocks",
+      "mac.FleetCommand.listing",
+      { name: "FleetCommand", path: "/mac/fc" },
+      1,
+    );
+    v.set(
+      "agents",
+      "mac.FleetCommand.cmd-t1",
+      {
+        name: "cmd-t1",
+        task: "P1.T1",
+        state: "needs-decision",
+        line: "Which way?",
+        reportAt: "2026-12-21T09:00:00Z",
+      },
+      1,
+    );
+    const r = pages.liveStatuses(v, { here: "mac" });
+    expect(r.map((x: Mod) => x.fleet)).toEqual(["local"]);
+    const entry = r[0].list[0];
+    expect(entry.path).toBe("/mac/fc");
+    expect(entry.inFlight[0].id).toBe("P1.T1");
+    expect(entry.inFlight[0].open[0].state).toBe("needs-decision");
+    expect(entry.inFlight[0].last.line).toBe("Which way?");
+  });
+});

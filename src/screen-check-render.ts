@@ -635,6 +635,12 @@ export async function renderPages(
 ): Promise<RenderResult> {
   const startedAt = Date.now();
   const { modDir, m } = await loadFleetView(o);
+  // Task P26.SS4.SH1.T1: with liveDraw the connection is open before any page is drawn, as the window's is before a click.
+  // Task P26.SS4.SH1.T2: and before the workspace starts, or its first load reads every machine the old way.
+  const drawn =
+    o.liveDraw && o.liveSocket
+      ? await startLiveDraw(m, modDir, o.liveDraw, o.liveSocket)
+      : null;
   const h = headlessCx();
   const ws = new m.ws.Workspace();
   ws.contentW = () => 1400;
@@ -643,11 +649,6 @@ export async function renderPages(
   } catch {}
   await h.settle(3000);
   h.markBackground();
-  // Task P26.SS4.SH1.T1: with liveDraw the connection is open before any page is drawn, as the window's is before a click.
-  const drawn =
-    o.liveDraw && o.liveSocket
-      ? await startLiveDraw(m, modDir, o.liveDraw, o.liveSocket)
-      : null;
   const listed = drawn
     ? drawn.state.phase === "live"
       ? m.sel.useLiveChoices(m.lib.liveFleetListingNow(), drawn.here)

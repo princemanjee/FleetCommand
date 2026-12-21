@@ -39,6 +39,8 @@ interface PageCost {
   ms: number;
   calls: number;
   remoteCalls: number;
+  /** Task P26.SS4.SH1.T2: how many `screen fleet --snapshots` the pass started (0 while the live store is up). */
+  snapshotCalls: number;
   callMs: number;
   bytes: number;
   slowest: string;
@@ -133,6 +135,10 @@ const exec = async (
   }
 };
 
+/** The fleet-wide read of every spacedock's snapshot (15 MB today): `screen fleet ... --snapshots`. */
+const isSnapshotRead = (args: string) =>
+  /\bscreen fleet\b/.test(args) && /--snapshots\b/.test(args);
+
 function cost(
   page: PageName,
   pass: "cold" | "warm",
@@ -149,6 +155,7 @@ function cost(
     ms,
     calls: fc.length,
     remoteCalls: fc.filter((c) => c.remote).length,
+    snapshotCalls: log.filter((c) => isSnapshotRead(c.args)).length,
     callMs: log.reduce((s, c) => s + c.ms, 0),
     bytes: log.reduce((s, c) => s + c.bytes, 0),
     slowest: slow ? `${slow.args} (${slow.ms} ms, ${slow.bytes} B)` : "",
@@ -247,7 +254,13 @@ for (const page of pages) {
   for (const pass of ["cold", "warm"] as const) {
     log = [];
     const d = await draw(page, pass === "cold");
-    results.push(cost(page, pass, d.ms, d.problems));
+    const c = cost(page, pass, d.ms, d.problems);
+    // With --live the store is up: a snapshot read started by a page is a failure, not a number.
+    if (live && c.snapshotCalls > 0)
+      c.problems.push(
+        `${c.snapshotCalls} \`screen fleet --snapshots\` started while the live store is up`,
+      );
+    results.push(c);
     // --calls: every program the pass started, on stderr (what a page still asks other machines for).
     if (argv.includes("--calls"))
       for (const c of log)
@@ -281,6 +294,9 @@ else {
     );
   console.log(
     "page           pass   draw ms  fleetctl  --fleet  call ms  bytes      slowest",
+  );
+  console.log(
+    `--snapshots reads started: ${results.reduce((s, p) => s + p.snapshotCalls, 0)} (0 while the live store is up)`,
   );
   for (const p of results)
     console.log(

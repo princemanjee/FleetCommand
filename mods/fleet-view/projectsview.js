@@ -17,7 +17,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared, shared } from "herdr";
 import { T } from "./tokens.js";
-import { demo, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, liveAgent, liveIndex, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow, findFleetHome } from "./lib.js";
+import { demo, liveUsable, liveProjectsNow, liveStatusesNow, liveBearingsNow, liveRevNow, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, liveAgent, liveIndex, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow, findFleetHome } from "./lib.js";
 import { skeleton } from "./ide.js";
 import { asOfText } from "./chatsaved.js";
 import { traceProjects } from "./chattrace.js";
@@ -211,6 +211,30 @@ async function readPlan(key, copies) {
   if (!D.plans.get(key)?.items) D.plans.set(key, { err: sources.length ? `Its plan file could not be read (${tried.join("; ")}).` : copies.length ? "No machine holding a copy can be reached now." : "" });
 }
 
+// Task P26.SS4.SH1.T2: what readPlan and readMachine read per machine, from the live values. Each project's plan is the
+// first copy (plan home, then this machine, then another) that holds items; a project none holds is "no plan yet".
+function liveFill() {
+  const copies = copiesNow();
+  const byKey = new Map();
+  for (const c of copies) {
+    const k = projectKey(c.name);
+    if (!byKey.has(k)) byKey.set(k, []);
+    byKey.get(k).push(c);
+  }
+  const projects = liveProjectsNow();
+  for (const [k, cs] of byKey) {
+    const sources = planSources(cs, D.home, { hostedOf: (f) => hostedCopy({ fleet: f }), reachOf: (f) => (offlineFleet(f) ? "offline" : "online") });
+    let got = null;
+    for (const c of sources) {
+      const p = projects.find((x) => x.fleet === c.fleet && x.path === c.path) ?? projects.find((x) => x.slug === c.slug);
+      if (p && Array.isArray(p.planItems) && p.planItems.length) { got = { items: p.planItems, from: c.fleet, at: p.planAt ?? new Date().toISOString() }; break; }
+    }
+    D.plans.set(k, got ?? { items: [], missing: true, from: sources[0]?.fleet ?? null, at: new Date().toISOString() });
+  }
+  for (const { fleet, list } of liveStatusesNow()) { D.statuses.set(fleet, list); D.reach.set(fleet, { reach: "in" }); D.errors.delete(`status:${fleet}`); }
+  for (const b of liveBearingsNow()) if (b.ok && b.json) { D.bearings.set(b.fleet, b.json); if (!D.reach.has(b.fleet)) D.reach.set(b.fleet, { reach: "in" }); }
+}
+
 // Each machine's reports and decisions, one machine at a time as each answers. An offline machine is asked nothing.
 async function readMachine(fleet, onPartial) {
   if (offlineFleet(fleet)) { D.reach.delete(fleet); publish(onPartial); return; }
@@ -263,6 +287,15 @@ export async function loadProjectsPage(onPartial) {
       traceProjects(`fast reads +${Date.now() - TR.t0} ms: machines ${ml ? [...D.machines].map(([n, m]) => `${n} ${m.reach}${m.hosted ? " (container)" : ""}`).join(", ") : "NOT READ"} · plan home ${D.home ?? "none"} (setting ${settings ? settings.plan_home_sector ?? "unset" : "NOT READ"}) · this machine's registry ${localList.length} · fleet home ${fh}`);
     }
     publish(onPartial);
+    // Task P26.SS4.SH1.T2: with the live store every copy, its plan, its reports and its decisions are memory reads: no plan
+    // file is read on another machine, no `status` or `bearings` is asked of one, and no registry is listed.
+    if (liveUsable()) {
+      P.liveRev = liveRevNow();
+      await slow;
+      liveFill();
+      publish(onPartial, true);
+      return P;
+    }
     // Each project's plan as soon as its copies are known (this machine's copy is read at once; the mod runtime has
     // no timers to wait on the home with). A project read from another copy is read again from the plan home's once
     // the home's registry names it (under a second), so the card ends on the one plan, not an older copy.
@@ -522,13 +555,22 @@ function countsStrip(t, c) {
 export function projectsView(ws, t, cx) {
   TR.t0 ||= Date.now();
   // Read again when the answer is old; the summaries are worked out in that task, never here.
-  if (Date.now() - P.at > REFRESH_MS && !(P.busy && Date.now() - P.busy < BUSY_STALE)) {
+  // Task P26.SS4.SH1.T2: from the live values the page is read again when a value changed (a memory read, at most once a
+  // second), so a change on another machine shows within a second or two; otherwise every REFRESH_MS as before.
+  const live = liveUsable();
+  const due = live ? !P.at || (P.liveRev !== liveRevNow() && Date.now() - P.at > 1000) : Date.now() - P.at > REFRESH_MS;
+  if (due && !(P.busy && Date.now() - P.busy < BUSY_STALE)) {
     cx.spawn(async (cx) => {
       try { await loadProjectsPage(() => cx.notify()); } catch {}
       cx.notify();
       // The page draws only when told to: the next read is due then, so it is told to draw again then.
-      try { cx.timer.after(P.retry ? RETRY_MS : REFRESH_MS + 100, (cx) => cx.notify()); } catch {}
+      // From the live values the connection redraws the window on every change: no timer, unless a retry is due.
+      if (!live || P.retry) try { cx.timer.after(P.retry ? RETRY_MS : REFRESH_MS + 100, (cx) => cx.notify()); } catch {}
     });
+  } else if (live && P.at && P.liveRev !== liveRevNow() && !P.wake) {
+    // A change came less than a second after the last read: draw once more when the second is over.
+    P.wake = true;
+    try { cx.timer.after(1020 - (Date.now() - P.at), (cx) => { P.wake = false; cx.notify(); }); } catch { P.wake = false; }
   }
   // The first frame: the cards saved last, each marked "as of", while the plans are read.
   // Drawn as saved: nothing is worked out here.
