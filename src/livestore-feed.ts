@@ -35,8 +35,10 @@ import {
   type MachinePass,
   machinePassChanges,
   nameToken,
+  PUT_LIMIT,
   planChanges,
   recordChanges,
+  STORE_LIMIT,
   spendReadChanges,
 } from "./livestore-keys.ts";
 import type { SpendReads } from "./livestore-spend.ts";
@@ -210,6 +212,8 @@ class LiveFeed implements Feed {
   private readonly cache = new Map<string, unknown>();
   /** The agents (`agents/<key>`) the last pass put a live status on. */
   private liveAgents = new Set<string>();
+  /** Values left out for being over PUT_LIMIT, by `<bucket>/<key>`: their size when last said. */
+  private readonly oversize = new Map<string, number>();
   private readonly dir: string;
   private readonly machine: string;
   private readonly now: () => number;
@@ -297,16 +301,43 @@ class LiveFeed implements Feed {
 
   // ---------------------------------------------------------------- puts
 
-  /** Put every change and wait for every confirmation; throws on the first that fails. */
+  /**
+   * Put every change and wait for every confirmation; throws on the first that fails.
+   *
+   * Task P10.SS1.SH1.T224: a value over PUT_LIMIT is never sent. The store refuses a message over its max_payload and
+   * drops the connection, so one such value stopped the whole feed every minute. It is left out and said once (again
+   * only when its size changes); everything else in the batch goes, and the store keeps the key's last value.
+   */
   private async send(c: NatsConn, changes: KeyChange[]): Promise<void> {
-    const list = coalesce(changes);
+    const list: KeyChange[] = [];
+    const bodies = new Map<KeyChange, string>();
+    for (const ch of coalesce(changes)) {
+      if (ch.op === "delete") {
+        list.push(ch);
+        continue;
+      }
+      const body = JSON.stringify(ch.value);
+      const bytes = Buffer.byteLength(body);
+      const id = idOf(ch.bucket, ch.key);
+      if (bytes > PUT_LIMIT) {
+        if (this.oversize.get(id) !== bytes)
+          this.o.log?.(
+            `live store: did not put ${id}: ${bytes} bytes is over the store's ${STORE_LIMIT}-byte message limit; the rest of the feed goes on`,
+          );
+        this.oversize.set(id, bytes);
+        continue;
+      }
+      this.oversize.delete(id);
+      bodies.set(ch, body);
+      list.push(ch);
+    }
     for (let i = 0; i < list.length; i += PUT_PARALLEL)
       await Promise.all(
         list.slice(i, i + PUT_PARALLEL).map(async (ch) => {
           if (ch.op === "put")
-            await kvPut(c, ch.bucket, ch.key, JSON.stringify(ch.value));
+            await kvPut(c, ch.bucket, ch.key, bodies.get(ch) as string);
           else if (ch.op === "delete") await kvDelete(c, ch.bucket, ch.key);
-          else await logAppend(c, ch.key, JSON.stringify(ch.value));
+          else await logAppend(c, ch.key, bodies.get(ch) as string);
           this.puts += 1;
         }),
       );
@@ -572,10 +603,20 @@ class LiveFeed implements Feed {
           c,
           ids.map(([, i]) => i).filter((i) => !this.cache.has(i)),
         );
+        // Task P10.SS1.SH1.T224: an answer split into parts sends its parts (and drops the ones it no longer needs)
+        // before its head, so a window that sees the head finds the parts.
+        const heads: KeyChange[] = [];
+        const parts: KeyChange[] = [];
         for (const [id] of ids)
-          changes.push(
-            ...spendReadChanges(this.machine, id, reads[id], current),
-          );
+          for (const ch of spendReadChanges(
+            this.machine,
+            id,
+            reads[id],
+            current,
+          ))
+            (ch.key.includes(".part.") ? parts : heads).push(ch);
+        await this.send(c, parts);
+        changes.push(...heads);
       }
     }
     const base = this.o.machinePass?.() ?? { reachable: true };

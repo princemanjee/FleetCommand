@@ -1,6 +1,6 @@
 # The live store: one NATS server with JetStream, run by `fleetctl livestore up` on the Mac only.
 # Needs LIVESTORE_TS_IP (the Mac's Tailscale address) and LIVESTORE_USERS_DIR (the folder holding
-# users.conf, the machines' users as bcrypt hashes); fleetctl sets both. Nothing here holds a secret.
+# users.conf, the machines' users as bcrypt hashes) and LIVESTORE_NATS_CONF (its copy of ./nats.conf); fleetctl sets them. Nothing here holds a secret.
 name: fleet-live-store
 
 services:
@@ -10,7 +10,9 @@ services:
     restart: unless-stopped
     command: ["--config", "/etc/nats/nats.conf"]
     volumes:
-      - ./nats.conf:/etc/nats/nats.conf:ro
+      # The copy `fleetctl livestore up` writes from ./nats.conf into the fleet home (task P10.SS1.SH1.T224), so a
+      # store started from the docker-restore compose and one started here read the same settings.
+      - "${LIVESTORE_NATS_CONF:?set by fleetctl livestore up}:/etc/nats/nats.conf:ro"
       # The folder, not the file: the server re-reads users.conf after fleetctl replaces it.
       - "${LIVESTORE_USERS_DIR:?set by fleetctl livestore up}:/etc/nats/users:ro"
       - live-store-data:/data

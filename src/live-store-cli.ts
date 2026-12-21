@@ -4,7 +4,7 @@
 // only their bcrypt hashes. A password is never in a file, an argument, a log or a report.
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getFleetHome, thisSector } from "./fleet-home.ts";
@@ -40,6 +40,7 @@ import {
   readGrants,
   writeUsers,
   MACHINE_NAME,
+  storeDir,
   usersDir,
 } from "./livestore-users.ts";
 import {
@@ -601,6 +602,28 @@ function refuseOffMac(o: LiveStoreCommandOptions, sub: string): boolean {
   return true;
 }
 
+/**
+ * The store's nats.conf as the container reads it: `<fleet home>/live-store/nats.conf`, written from the shipped
+ * `containers/live-store/nats.conf` whenever it differs (task P10.SS1.SH1.T224). The docker-restore compose mounts the
+ * same file, so a store started either way carries the shipped settings (max_payload among them), and a berth deleted
+ * after its Task takes nothing with it. Returns the copy's path.
+ */
+export function writeNatsConf(dir: string, fleetHome: string): string {
+  const shipped = readFileSync(join(dir, "nats.conf"), "utf8");
+  const kept = join(storeDir(fleetHome), "nats.conf");
+  let now: string | null = null;
+  try {
+    now = readFileSync(kept, "utf8");
+  } catch {
+    /* not written yet */
+  }
+  if (now !== shipped) {
+    mkdirSync(storeDir(fleetHome), { recursive: true });
+    writeFileSync(kept, shipped);
+  }
+  return kept;
+}
+
 export async function runLiveStoreCommand(
   args: string[],
   o: LiveStoreCommandOptions,
@@ -663,11 +686,13 @@ export async function runLiveStoreCommand(
     return 1;
   }
 
+  const natsConf = writeNatsConf(dir, fleetHome);
   if (sub === "down") {
     ensureUsersFile(fleetHome);
     const r = run("docker", ["compose", "-f", compose, "down"], {
       LIVESTORE_TS_IP: "127.0.0.1",
       LIVESTORE_USERS_DIR: usersDir(fleetHome),
+      LIVESTORE_NATS_CONF: natsConf,
     });
     if (r.code !== 0) {
       o.err(
@@ -691,6 +716,7 @@ export async function runLiveStoreCommand(
   const r = run("docker", ["compose", "-f", compose, "up", "-d"], {
     LIVESTORE_TS_IP: ip,
     LIVESTORE_USERS_DIR: usersDir(fleetHome),
+    LIVESTORE_NATS_CONF: natsConf,
   });
   if (r.code !== 0) {
     o.err(`fleetctl livestore up: docker compose failed: ${r.stderr.trim()}`);
