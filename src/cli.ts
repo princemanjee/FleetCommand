@@ -688,6 +688,11 @@ export function main(
   if (args[0] === "inbox")
     return runInboxCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "chat") return runChatCommand(args.slice(1), { out, err });
+  // Every owner input kept three times (task P10.SS1.SH1.T234).
+  if (args[0] === "owner-inputs")
+    return import("./owner-inputs.ts").then((m) =>
+      m.runOwnerInputsCommand(args.slice(1), { out, err }),
+    );
   // The Mailbox's done and snoozed marks live in the fleet home, not a spacedock (task P10.SS1.SH1.T91).
   if (args[0] === "mailbox" && (args[1] === "marks" || args[1] === "mark"))
     return runMarksCommand(args.slice(1), { out, err });
