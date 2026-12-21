@@ -140,7 +140,12 @@ export async function useOnTask(cx) {
 
 // Palette driver (`templates:<project>|<op>|<arg>`): lets a check drive the real window without the pointer.
 const until = async (ok, ms = 60000) => { for (let t = 0; !ok() && t < ms; t += 250) await new Promise((r) => setTimeout(r, 250)); return ok(); };
-export async function devBuilder(op, arg = "") {
+// One at a time, in the order they arrive: a slow machine (the PC's window) reads each command later than the next one is sent.
+export function devBuilder(op, arg = "", before = null) {
+  S.q = (S.q ?? Promise.resolve()).then(async () => { await before?.(); return devBuilderNow(op, arg); }).catch(() => {});
+  return S.q;
+}
+async function devBuilderNow(op, arg) {
   const cx = { notify() {}, spawn: (fn) => fn(cx) };
   const note = (w) => { S.dev = `${op}${arg ? ` ${arg}` : ""} ${w}`; };
   note("heard");
@@ -199,7 +204,7 @@ export function builderView(t, sd, cx, { onBack, rows }) {
   const addRow = (k, id, onAdd) => h_flex().gap(T.sp.md).items_center().child(inputEl(k, 220)).child(button(t, id, "Add", (_e, cx2) => { onAdd(); setVal(k, ""); cx2.notify(); }, { small: true, iconName: "plus" }));
 
   // Way tabs: every way edits the one draft; the other ways arrive in the next Task.
-  const ways = h_flex().id("mp-bld-ways").gap(T.sp.sm).items_center().children(B.WAYS.map((w) => chip(`mp-bld-way-${w.id}`, w.title, S.way === w.id, () => { if (w.ready) S.way = w.id; }, { tip: w.ready ? null : w.note, color: w.ready ? null : t.dim })));
+  const ways = h_flex().id("mp-bld-ways").flex_wrap().gap(T.sp.sm).items_center().children(B.WAYS.map((w) => chip(`mp-bld-way-${w.id}`, w.title, S.way === w.id, () => { if (w.ready) S.way = w.id; }, { tip: w.ready ? null : w.note, color: w.ready ? null : t.dim })));
 
   const mcpKnown = TM.MCP_SERVERS;
   const mcpNow = B.listOf(d, "mcp", p), skillsNow = B.listOf(d, "skills", p), toolsNow = B.listOf(d, "tools", p);
@@ -287,11 +292,13 @@ export function builderView(t, sd, cx, { onBack, rows }) {
       .child(div().flex_1().min_w(0).text_size(T.text.sm).text_color(OK).whitespace_normal().child(`Task ${S.usedOn.task} now uses ${S.usedOn.slug}.`))))
     .when(Boolean(S.useErr), (e) => e.child(div().id("mp-bld-usererr").text_size(T.text.sm).text_color(BAD).whitespace_normal().child(`Not set: ${S.useErr}`)));
 
-  const head = h_flex().px(T.pad.card).pt(T.pad.card).pb(T.sp.md).gap(T.sp.lg).items_center()
-    .child(button(t, "mp-bld-back", "Templates", (_e, cx2) => { onBack(cx2); }, { small: true, ghost: true, iconName: "chevron-left" }))
-    .child(v_flex().flex_1().min_w(0)
-      .child(div().text_size(T.text.base).font_semibold().child("New agent"))
-      .child(div().text_size(T.text.xs).text_color(t.dim).truncate().child(`Every way fills one draft${S.dev ? ` · ${S.dev}` : ""}`)))
+  // The title row and the way tabs are two rows, so a narrow window never squeezes the title (the PC's window did).
+  const head = v_flex().px(T.pad.card).pt(T.pad.card).pb(T.sp.md).gap(T.sp.md)
+    .child(h_flex().gap(T.sp.lg).items_center()
+      .child(button(t, "mp-bld-back", "Templates", (_e, cx2) => { onBack(cx2); }, { small: true, ghost: true, iconName: "chevron-left" }))
+      .child(v_flex().flex_1().min_w(0)
+        .child(div().text_size(T.text.base).font_semibold().whitespace_nowrap().child("New agent"))
+        .child(div().text_size(T.text.xs).text_color(t.dim).truncate().child(`Every way fills one draft${S.dev ? ` · ${S.dev}` : ""}`))))
     .child(ways);
 
   const leftCard = card(t, "mp-bld-left").flex_1().min_w(0).child(head).child(left);
