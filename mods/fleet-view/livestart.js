@@ -4,7 +4,7 @@
 // Only where `fleetctl livestore join` has run (<fleet home>/live-store/join.json): elsewhere nothing connects.
 import { WebSocket } from "websocket";
 import { readTextFile, writeTextFile, setShared } from "herdr";
-import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, seedLiveValues, liveUsable, demo } from "./lib.js";
+import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, setLivePending, seedLiveValues, liveUsable, demo } from "./lib.js";
 import { startLive, liveTmpName, parseJoin, DOWN_RETRY_MAX_MS } from "./livestore.js";
 import { liveSync } from "./decisions.js";
 
@@ -68,6 +68,8 @@ export function startLiveStore(cx) {
     const r = await fleetctlNow("local", ["screen", "live-save", tmp], {}, 20000);
     if (!r?.ok) throw new Error(`could not save live/last.json: ${r?.err ?? "fleetctl did not answer"}`);
   };
+  // Until join.json is read the window does not know a store is joined: no cross-machine read starts meanwhile.
+  setLivePending(true);
   cx.spawn(async () => {
     try {
       client = await startLive({
@@ -100,6 +102,8 @@ export function startLiveStore(cx) {
     } catch (e) {
       setLiveState({ phase: "down", error: `The live connection could not start (${String(e?.message ?? e).split(/\r?\n/)[0]}).` });
       redraw();
+    } finally {
+      setLivePending(false);
     }
   });
   // This machine's holds settled once a minute while the pages read memory (see SETTLE_EVERY_MS): a program on this

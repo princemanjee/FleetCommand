@@ -1,0 +1,24 @@
+seen after 1509 ms: A: the window is live
+seen after 0 ms: A: live/last.json holds the values
+frame: /private/tmp/claude-501/s/243987600963/scratchpad/shots/A1-decisions-live.png 
+seen after 0 ms: A: the window saw the store go
+A: sentence in the status bar: The live store at 127.0.0.1:56724 closed the connection; connecting again.
+frame: /private/tmp/claude-501/s/243987600963/scratchpad/shots/A2-decisions-store-stopped-as-of-banner.png 
+A: store stopped for 6+ s: 0 fleetctl programs started, 0 reach other machines (must be 0)
+seen after 1760 ms: A: the window is live again within 10 s of the store starting
+A: store started -> window live in 1760 ms (limit 10000): true
+frame: /private/tmp/claude-501/s/243987600963/scratchpad/shots/A3-decisions-store-back-banner-gone.png 
+B: last.json holds 9 values before the restarts
+seen after 503 ms: B decisions: store down seen
+frame: /private/tmp/claude-501/s/243987600963/scratchpad/shots/B-decisions-opened-while-store-down.png 
+B decisions: window opened while the store is down: 1 fleetctl programs started, 0 reach other machines (must be 0)
+seen after 6796 ms: B dashboard: store down seen
+frame: /private/tmp/claude-501/s/243987600963/scratchpad/shots/B-dashboard-opened-while-store-down.png 
+B dashboard: window opened while the store is down: 1 fleetctl programs started, 0 reach other machines (must be 0)
+seen after 757 ms: B tasks: store down seen
+frame: /private/tmp/claude-501/s/243987600963/scratchpad/shots/B-tasks-opened-while-store-down.png 
+B tasks: window opened while the store is down: 1 fleetctl programs started, 0 reach other machines (must be 0)
+seen after 505 ms: C: store down seen
+frame: /private/tmp/claude-501/s/243987600963/scratchpad/shots/C-no-last-json-cannot-be-reached.png 
+C: no last.json, store down: 1 fleetctl programs started, 0 reach other machines (must be 0)
+TOTAL cross-machine programs while the store was down: 0
