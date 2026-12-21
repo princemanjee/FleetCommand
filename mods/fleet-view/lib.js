@@ -1537,7 +1537,7 @@ export const machineAddress = (m) => (m?.here || m?.herdr ? [m.user ? `${m.user}
 export async function loadMachines() {
   if (demo()) return demoMachines(); // 80 with shared "mp.demoMany"
   // Task P26.SS4.SH1.T3: with a store joined the rows come from the machines' state values: no program, no other machine.
-  if (liveUsable()) return liveMachinesNow().map((m) => ({ ...m, hostedBox: /^fc-/.test(m.name) })).sort((a, b) => Number(a.hostedBox) - Number(b.hostedBox) || String(a.label).localeCompare(String(b.label)));
+  if (liveJoined()) return liveMachinesNow().map((m) => ({ ...m, hostedBox: /^fc-/.test(m.name) })).sort((a, b) => Number(a.hostedBox) - Number(b.hostedBox) || String(a.label).localeCompare(String(b.label)));
   const f = await fleetData(); // `sector here` and `sector ls` come with the fleet-wide refresh (plan task 157)
   if (!HERE.m && typeof f?.here?.name === "string" && f.here.name.trim()) HERE.m = hereRow(f.here);
   const here = HERE.m ?? hereRow(null);

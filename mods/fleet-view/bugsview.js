@@ -10,7 +10,7 @@ import { shared, setShared } from "herdr";
 import {
   demo, fleetctlFor, isLocalFleet, listFleets, listProjects, button, card, empty, iconEl,
   selectProject, showCenter, OK, WARN, BAD, INFO,
- fleetLabel, liveUsable, liveBugsNow } from "./lib.js";
+ fleetLabel, liveJoined, liveBugsNow } from "./lib.js";
 import { skeleton } from "./ide.js";
 
 // ------------------------------------------------------------ pure logic (tested without the UI)
@@ -101,7 +101,7 @@ export async function loadBugs() {
   try {
     if (demo()) { B.rows = mergeBugs(rowsOf({ bugs: SAMPLE }, "local", "This machine")); B.missing = []; B.errors = []; return; }
     // Task P26.SS4.SH1.T3: with a store joined the bugs come from the live values: no program on any machine.
-    if (liveUsable()) {
+    if (liveJoined()) {
       const rows = [], errors = [];
       for (const a of liveBugsNow()) {
         const label = fleetLabel(a.fleet);
