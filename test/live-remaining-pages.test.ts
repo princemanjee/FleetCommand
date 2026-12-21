@@ -41,6 +41,48 @@ describe("the fan-out refresh (decisions D4, D7 step 5)", () => {
     ]);
     expect(machines[0].here).toBe(true);
   });
+  test("with a store joined, the Spend page's dollars, history, usage and failure log are values: no program on any machine", async () => {
+    const v = lib.liveValues();
+    v.set(
+      "spend",
+      "mac._.panel",
+      { ok: true, json: { day: "2026-12-21", total: { cost_usd: 2 } } },
+      1,
+    );
+    v.set("spend", "fc-a._.usage", { ok: false, err: "usage: boom" }, 1);
+    lib.setLiveWho({ here: "mac", home: "mac" });
+    lib.setLiveState({ phase: "live", error: null });
+    const before = lib.fleetctlStarts();
+    const mine = await lib.spendCall(
+      "local",
+      "panel",
+      ["spend", "panel"],
+      { json: true },
+      1000,
+    );
+    expect(mine).toEqual({
+      ok: true,
+      json: { day: "2026-12-21", total: { cost_usd: 2 } },
+      err: "",
+    });
+    const bad = await lib.spendCall(
+      "fc-a",
+      "usage",
+      ["usage"],
+      { fleet: "fc-a", json: true },
+      1000,
+    );
+    expect(bad).toMatchObject({ ok: false, err: "usage: boom" });
+    const none = await lib.spendCall(
+      "pc",
+      "panel",
+      ["spend", "panel"],
+      { fleet: "pc", json: true },
+      1000,
+    );
+    expect(none.ok).toBe(false);
+    expect(lib.fleetctlStarts()).toBe(before);
+  });
   test("with no store joined, the fleet-wide refresh runs as before", async () => {
     lib.setLiveWho({ here: null }); // no join.json: no machine name
     lib.setLiveState({ phase: "off", error: null });

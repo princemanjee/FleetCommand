@@ -565,7 +565,7 @@ class LiveFeed implements Feed {
       const reads = this.spendLatest;
       this.spendLatest = null;
       if (reads !== null) {
-        const ids = (["panel", "history", "usage"] as const).map(
+        const ids = (["panel", "history", "usage", "waste"] as const).map(
           (id) => [id, `spend/${this.machine}._.${id}`] as const,
         );
         await this.fetch(

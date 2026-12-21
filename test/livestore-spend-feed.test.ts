@@ -22,7 +22,9 @@ describe("readSpendValues", () => {
       "spend panel --json",
       "spend --period history --json",
       `usage --since ${spendSince(new Date("2026-12-21T10:00:00"))} --json`,
+      "waste --json",
     ]);
+    expect(out.waste).toEqual({ ok: true, json: { days: [] } });
     expect(out.panel).toEqual({
       ok: true,
       json: { day: "2026-12-21", total: { cost_usd: 1.5 } },
