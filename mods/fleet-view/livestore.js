@@ -202,6 +202,23 @@ export function tasksFilter(machines) {
   return ms.length ? ms.map((m) => `$KV.tasks.${m}.>`) : null;
 }
 
+/** The fields of a `tasks` value the window does not keep: a task's write-up, read whole when its detail is shown. */
+export const TASK_DETAIL_FIELDS = ["detail", "detail_sources"];
+/**
+ * Task P10.SS1.SH1.T230: what the window keeps of a value. A task's write-up (`detail`, `detail_sources`) is a third of
+ * its size and only a task's detail panel shows it. Kept for 4,600 tasks it grew the window's script memory until each
+ * collection took longer than the window lets one job run: FleetCommand's Plan page never finished reading its plan.
+ * The value is marked `detailLeft` so the panel knows to read it whole (`client.get`).
+ */
+export function keepValue(bucket, v) {
+  if (bucket !== "tasks" || !v || typeof v !== "object" || Array.isArray(v)) return v;
+  if (!TASK_DETAIL_FIELDS.some((f) => f in v)) return v;
+  const out = {};
+  for (const k of Object.keys(v)) if (!TASK_DETAIL_FIELDS.includes(k)) out[k] = v[k];
+  out.detailLeft = true;
+  return out;
+}
+
 function parseValue(text) {
   if (text === "") return "";
   try { return JSON.parse(text); } catch { return text; }
@@ -368,6 +385,10 @@ export function createLiveClient(o) {
   const pingMs = o.pingMs ?? PING_EVERY_MS;
   const missingMs = o.missingMs ?? MISSING_RETRY_MS;
   const retryMax = o.retryMaxMs ?? BACKOFF_MAX_MS;
+  // What the window keeps of a value as it arrives (task P10.SS1.SH1.T230: livestart.js drops what no list draws; `get`
+  // reads one value whole when a page shows it).
+  const keep = (bucket, v) => { if (!o.keep) return v; try { return o.keep(bucket, v); } catch { return v; } };
+  let getOne = null; // the live session's direct get, or null
   let pass = null;
   let stopped = false;
   let sock = null;
@@ -436,7 +457,7 @@ export function createLiveClient(o) {
       const at = now();
       if (kvop === "DEL" || kvop === "PURGE") values.set(watch.bucket, key, undefined, at);
       else {
-        values.set(watch.bucket, key, parseValue(m.data), at);
+        values.set(watch.bucket, key, keep(watch.bucket, parseValue(m.data)), at);
         if (watch.isLog) trimLog(watch.bucket);
       }
       changed = true;
@@ -560,6 +581,13 @@ export function createLiveClient(o) {
       }
       await Promise.race([allP, pump.then(() => { throw failed; })]);
       if (failed) throw failed;
+      // One key's value as the store holds it now, whole (a JetStream direct get); undefined when the key has none.
+      getOne = async (bucket, key) => {
+        const m = await request(`$JS.API.DIRECT.GET.KV_${bucket}.$KV.${bucket}.${key}`, "");
+        if (m.status === 404) return undefined;
+        if (m.status && m.status >= 400) throw new Error(`the store said ${m.status}`);
+        return parseValue(m.data);
+      };
       setState({ phase: "live", error: null, attempt: 0, reads: state.reads + 1, liveAt: now(), missing: missing.map((x) => x.b) });
       try { o.onBatch?.(); } catch {}
       try { o.onLive?.(); } catch {}
@@ -585,6 +613,7 @@ export function createLiveClient(o) {
       await pump;
       if (failed && !stopped) throw failed;
     } finally {
+      getOne = null;
       fail(failed ?? new Error("closed"));
       await pump.catch(() => {});
     }
@@ -617,6 +646,8 @@ export function createLiveClient(o) {
   return {
     run,
     state: () => ({ ...state }),
+    /** One key's whole value from the store (task P10.SS1.SH1.T230); rejects while not live. */
+    get: (bucket, key) => (getOne ? getOne(bucket, key) : Promise.reject(new Error("the live store is not connected"))),
     /** Drop the socket now (the next try follows the back-off). */
     drop() { try { sock?.close(); } catch {} },
     stop() { stopped = true; sessionNo++; try { sock?.close(); } catch {} },

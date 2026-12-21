@@ -157,6 +157,33 @@ describe("the Plans page of a project the live store sent no tasks for (task P10
     expect(words(panel)).toContain(task.id);
   });
 
+  it("the board draws at most BOARD_CARDS cards a column and says how many more there are", async () => {
+    const n = plan.BOARD_CARDS + 12;
+    const big = {
+      ...project,
+      slug: "local:Big",
+      planItems: [
+        { id: "P1", level: "epic", title: "E", status: "doing" },
+        ...Array.from({ length: n }, (_, i) => ({
+          id: `P1.T${i + 1}`,
+          level: "task",
+          title: `Task ${i + 1}`,
+          status: "todo",
+          parent: "P1",
+        })),
+      ],
+    };
+    const h = {};
+    plan.planTab(h, theme, big, cx);
+    await settle();
+    const page = plan.planTab(h, theme, big, cx);
+    const cards = walk(byId(page, "mp-plan-col-todo")).filter((e) =>
+      idOf(e).startsWith("mp-plan-card-"),
+    );
+    expect(cards).toHaveLength(plan.BOARD_CARDS);
+    expect(words(byId(page, "mp-plan-col-todo-more"))).toContain("12 more.");
+  });
+
   it("an empty snapshot later never replaces the plan it read", async () => {
     const again = { ...project, planItems: [] as unknown[] };
     const text = words(plan.planTab(host, theme, again, cx));
@@ -197,5 +224,113 @@ describe("the window reads the tasks of the plan home and this machine only (tas
     expect(live.tasksFilter(["my.box", null])).toEqual(["$KV.tasks.my_box.>"]);
     expect(live.tasksFilter(null)).toBeNull();
     expect(live.tasksFilter([])).toBeNull();
+  });
+
+  it("a task's write-up is not kept in memory; every other field and bucket is", async () => {
+    const live: Mod = await import(
+      pathToFileURL(joinPath(p, modDir, "livestore.js")).href
+    );
+    const task = {
+      id: "P1.SS1.SH1.T1",
+      title: "T",
+      status: "doing",
+      desc: "what it is",
+      detail: { why: "because" },
+      detail_sources: { why: "plan" },
+    };
+    expect(live.keepValue("tasks", task)).toEqual({
+      id: "P1.SS1.SH1.T1",
+      title: "T",
+      status: "doing",
+      desc: "what it is",
+      detailLeft: true,
+    });
+    // The value as it came is not changed; one with no write-up is kept as it is.
+    expect(task.detail).toEqual({ why: "because" });
+    const plain = { id: "P1", title: "E" };
+    expect(live.keepValue("tasks", plain)).toBe(plain);
+    expect(live.keepValue("agents", task)).toBe(task);
+    expect(live.keepValue("tasks", "text")).toBe("text");
+  });
+});
+
+const lib: Mod = await import(
+  pathToFileURL(joinPath(p, modDir, "lib.js")).href
+);
+describe("a picked task's write-up is read whole from the store (task P10.SS1.SH1.T230)", () => {
+  afterAll(() => {
+    lib.setLiveGet(null);
+    lib.setLiveState({ phase: null, error: null });
+    lib.setLiveWho({ here: null, home: null });
+    lib.liveValues().set("fleet", "t230.probe", undefined, Date.now());
+  });
+
+  it("the detail panel asks for its key once and shows what it read", async () => {
+    lib.setLiveWho({ here: "mac", home: "mac" });
+    lib.liveValues().set("fleet", "t230.probe", { at: 1 }, Date.now());
+    lib.setLiveState({ phase: "live", error: null });
+    const got: string[] = [];
+    lib.setLiveGet(async (bucket: string, key: string) => {
+      got.push(`${bucket}:${key}`);
+      return {
+        id: "P1.SS1.SH1.T1",
+        detail: { why: "the owner asked for it" },
+        detail_sources: { why: "plan" },
+      };
+    });
+    const items = [
+      { id: "P1", level: "epic", title: "E", status: "doing" },
+      {
+        id: "P1.SS1",
+        level: "feature",
+        title: "F",
+        status: "doing",
+        parent: "P1",
+      },
+      {
+        id: "P1.SS1.SH1",
+        level: "sprint",
+        title: "S",
+        status: "doing",
+        parent: "P1.SS1",
+      },
+      {
+        id: "P1.SS1.SH1.T1",
+        level: "task",
+        title: "Fix the plan page",
+        status: "doing",
+        parent: "P1.SS1.SH1",
+        desc: "It draws nothing.",
+        detailLeft: true,
+      },
+    ];
+    const proj = {
+      name: "Live",
+      slug: "local:Live",
+      fleet: "local",
+      path: "/work/Live",
+      planItems: items,
+      planLabels: {
+        epic: "Planet",
+        feature: "Space Station",
+        sprint: "Ship",
+        task: "Task",
+        item: "Target",
+      },
+      liveWhere: { machine: "mac", spacedock: "Live" },
+    };
+    const host = {};
+    plan.planTab(host, theme, proj, cx);
+    await settle();
+    plan.planPick("local:Live", "P1.SS1.SH1.T1");
+    plan.planTab(host, theme, proj, cx);
+    await settle();
+    const panel = byId(plan.planTab(host, theme, proj, cx), "mp-plan-panel");
+    expect(words(panel)).toContain("the owner asked for it");
+    expect(got).toEqual(["tasks:mac.Live.P1.SS1.SH1.T1"]);
+    // Drawn again: not asked again.
+    plan.planTab(host, theme, proj, cx);
+    await settle();
+    expect(got).toHaveLength(1);
   });
 });

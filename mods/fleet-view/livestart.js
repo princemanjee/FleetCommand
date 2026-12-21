@@ -4,8 +4,8 @@
 // Only where `fleetctl livestore join` has run (<fleet home>/live-store/join.json): elsewhere nothing connects.
 import { WebSocket } from "websocket";
 import { readTextFile, writeTextFile, setShared } from "herdr";
-import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, setLivePending, seedLiveValues, liveUsable, demo } from "./lib.js";
-import { startLive, liveTmpName, parseJoin, DOWN_RETRY_MAX_MS } from "./livestore.js";
+import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, setLivePending, setLiveGet, seedLiveValues, liveUsable, demo } from "./lib.js";
+import { startLive, liveTmpName, parseJoin, keepValue, DOWN_RETRY_MAX_MS } from "./livestore.js";
 import { liveSync } from "./decisions.js";
 
 export const SECRET_WINDOW = "livestore-window";
@@ -99,6 +99,7 @@ export function startLiveStore(cx) {
         connect: (url) => WebSocket.connect(url, { headers: STORE_HEADERS }),
         // Task P10.SS1.SH1.T230: the tasks of the plan home and of this machine only (livestore.js tasksFilter says why).
         tasksFrom: () => tasksFrom,
+        keep: keepValue,
         password: () => readSecretValue(SECRET_WINDOW),
         values: liveValues(),
         sleep,
@@ -108,6 +109,8 @@ export function startLiveStore(cx) {
         saveFile,
         retryMaxMs: DOWN_RETRY_MAX_MS,
       });
+      // One value read whole (a task's write-up for its detail panel; task P10.SS1.SH1.T230).
+      if (client) setLiveGet((bucket, key) => client.get(bucket, key));
     } catch (e) {
       setLiveState({ phase: "down", error: `The live connection could not start (${String(e?.message ?? e).split(/\r?\n/)[0]}).` });
       redraw();
