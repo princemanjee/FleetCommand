@@ -12,7 +12,7 @@ import {
   say, taskSets, taskCopies,
   showAgentTerminal, agentMachine, machineChip, agentTags, tagChips, machineShort, shortAgentName,
   machineOnline, machineDegraded, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
-  liveUsable, liveRevNow, liveMachinesNow, liveBearingsNow, listAllProjectsLive, liveEventsNow,
+  liveUsable, liveJoined, spendCall, liveRevNow, liveMachinesNow, liveBearingsNow, listAllProjectsLive, liveEventsNow,
 } from "./lib.js";
 import { ALL, targetFleets, loadFleetChoices, selectedBearings } from "./fleetsel.js";
 import { sparkLine, columnChart, legend, heatGrid, loadColor, fmtNum } from "./charts.js";
@@ -130,7 +130,7 @@ function refreshUsage(cx) {
     try {
       const names = usageFleets(await loadFleetChoices());
       const got = await Promise.all(names.map(async (fleet) => {
-        const r = await hp(["usage"], isLocalFleet(fleet) ? { json: true } : { fleet, json: true }, 120000);
+        const r = await spendCall(fleet, "usage", ["usage"], isLocalFleet(fleet) ? { json: true } : { fleet, json: true }, 120000);
         return r.ok && r.json ? r.json : null;
       }));
       const ok = got.filter(Boolean);
@@ -148,6 +148,9 @@ function slowTiles(cx) {
   if (!liveUsable()) { ensureWaste(cx); return; }
   if (S.slowAt && Date.now() - S.slowAt < 30000) return;
   S.slowAt = Date.now();
+  // Task P26.SS4.SH1.T3: with a store joined these tiles read the values the watchers put (dollars, usage, failure log):
+  // memory only, so they fill in the draw itself, with no wait.
+  if (liveJoined()) { refreshUsage(cx); ensureSpend(cx, true); ensureHistory(cx, true); ensureWaste(cx); return; }
   cx.timer.after(SLOW_TILES_MS, () => { refreshUsage(cx); ensureSpend(cx, true); ensureHistory(cx, true); ensureWaste(cx); });
 }
 function refresh(cx) {

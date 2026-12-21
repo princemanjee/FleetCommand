@@ -1262,6 +1262,18 @@ export function liveProjectsNow() {
   cacheSpacedocks(list);
   return list;
 }
+/**
+ * What `spend panel`, `spend --period history` or `usage` printed on a machine, from the live values: { ok, json, err } as `hp`
+ * answers (task P26.SS4.SH1.T3). The watcher of each machine puts them about once a minute (src/livestore-spend.ts).
+ */
+export function liveSpendRead(fleet, kind) {
+  const m = isLocalFleet(fleet) ? LIVE.here : String(fleet ?? "").replace(/[^A-Za-z0-9_-]/g, "_");
+  const v = LIVE.values.get("spend", `${m}._.${kind}`);
+  if (!v) return { ok: false, json: null, err: `The live store has no ${kind} read from ${isLocalFleet(fleet) ? "this machine" : fleet} yet.` };
+  return v.ok ? { ok: true, json: v.json ?? null, err: "" } : { ok: false, json: null, err: String(v.err ?? "no answer") };
+}
+/** `spend`/`usage` of one fleet: from the live values where a store is joined, else the program (`hp`'s arguments). */
+export const spendCall = (fleet, kind, positional, options, timeout) => (liveJoined() ? Promise.resolve(liveSpendRead(fleet, kind)) : hp(positional, options, timeout));
 /** `bug list --json` of each machine, from the live values ([{ fleet, ok, json: { bugs }, err }]; task P26.SS4.SH1.T3). */
 export const liveBugsNow = () => livePages.liveBugs(LIVE.values, liveCtx());
 /** The Ship's Log of each spacedock on each machine, from the live values ([{ fleet, spacedock, path, log }]). */

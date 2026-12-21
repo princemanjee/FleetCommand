@@ -986,7 +986,7 @@ export function sessionUsageChanges(
  */
 export function spendReadChanges(
   machine: string,
-  id: "panel" | "history" | "usage",
+  id: "panel" | "history" | "usage" | "waste",
   read: unknown,
   current: Current = nothing,
 ): KeyChange[] {

@@ -681,7 +681,7 @@ export const PAGE_FIELDS: PageField[] = [
       "Dollars, by dimension, week and month, the gateway split and Tokens by Task; the history; the session-log usage (each as its program prints it on that machine)",
     recorded: "text",
     bucket: "spend",
-    key: "<m>._.panel, <m>._.history and <m>._.usage",
+    key: "<m>._.panel, <m>._.history, <m>._.usage and <m>._.waste",
     sources: ["watcher:spend panel"],
     code: "spendview.js refresh, src/livestore-spend.ts",
   },

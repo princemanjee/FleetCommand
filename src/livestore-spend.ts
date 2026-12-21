@@ -16,6 +16,8 @@ export interface SpendReads {
   panel: SpendRead;
   history: SpendRead;
   usage: SpendRead;
+  /** `waste --json`: the failure log's totals and entries. */
+  waste: SpendRead;
 }
 
 /** Runs `fleetctl <args>` on this machine. */
@@ -48,7 +50,7 @@ async function one(run: RunFleetctl, args: string[]): Promise<SpendRead> {
   }
 }
 
-/** The three reads, each its answer or its error; the page tells the cases apart from the words. */
+/** The four reads, each its answer or its error; the page tells the cases apart from the words. */
 export async function readSpendValues(
   run: RunFleetctl,
   now: Date,
@@ -56,5 +58,8 @@ export async function readSpendValues(
   const panel = await one(run, ["spend", "panel", "--json"]);
   const history = await one(run, ["spend", "--period", "history", "--json"]);
   const usage = await one(run, ["usage", "--since", spendSince(now), "--json"]);
-  return { panel, history, usage };
+  // The Dashboard's failure-log tile and its dialog read this whole report (445 entries on the PC: about 110 KB, under the
+  // store's 1 MB message limit).
+  const waste = await one(run, ["waste", "--json"]);
+  return { panel, history, usage, waste };
 }
