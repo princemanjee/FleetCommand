@@ -41,6 +41,13 @@ export function partOf(name, day) {
   return m ? Number(m[1]) : 0;
 }
 
+/** Part files oldest first: by day, then part ("2026-12-21.jsonl" before "2026-12-21-2.jsonl"). */
+export function partKey(name) {
+  const m = /^(\d{4}-\d{2}-\d{2})(?:-(\d+))?\.jsonl$/.exec(name);
+  return m ? `${m[1]}#${String(Number(m[2] ?? 1)).padStart(6, "0")}` : name;
+}
+export const byPart = (a, b) => partKey(a).localeCompare(partKey(b));
+
 /** The inputs and receipts of one file's text; a torn line (a write cut short) costs only that line. */
 export function parseBackup(text) {
   const inputs = [];
@@ -116,7 +123,7 @@ export function makeBackup(io) {
     /** Every input and receipt in the folder, oldest file first. */
     async readAll() {
       const all = { inputs: [], receipts: [] };
-      const list = (await names()).filter((n) => n.endsWith(".jsonl")).sort();
+      const list = (await names()).filter((n) => n.endsWith(".jsonl")).sort(byPart);
       for (const n of list) {
         let text = null;
         try { text = await io.read(path(n)); } catch {}
