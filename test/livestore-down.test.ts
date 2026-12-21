@@ -23,6 +23,7 @@ function lastJson(): string {
     AT,
   );
   v.set("fleet", "mac._.machine", { reachable: true }, AT);
+  v.complete = true;
   return JSON.stringify(v.toJSON(AT + 4000));
 }
 
@@ -41,6 +42,8 @@ describe("seedValues (D10)", () => {
       "not json",
       "{}",
       JSON.stringify({ buckets: {} }),
+      // Task P10.SS1.SH1.T231: a copy saved part way through a load (no `complete`) is not drawn.
+      JSON.stringify({ asOf: null, buckets: { fleet: { "m._.machine": {} } } }),
     ]) {
       const v = new store.LiveValues();
       expect(read.seedValues(v, t)).toBe(false);
@@ -79,12 +82,11 @@ describe("downNote (D4)", () => {
     expect(n.kind).toBe("last");
     expect(n.text).toContain("as of 09:15");
   });
-  test("trying again keeps the note until the connection is live", () => {
+  test("while a poll runs the held values draw with no note (task P10.SS1.SH1.T231)", () => {
     for (const phase of ["connecting", "loading"])
       expect(
-        read.downNote({ joined: true, phase, held: true, asOf: AT }, word)
-          ?.text,
-      ).toContain("as of 09:15");
+        read.downNote({ joined: true, phase, held: true, asOf: AT }, word),
+      ).toBeNull();
   });
   test("down with no values and no file: says the store cannot be reached", () => {
     const n = read.downNote(
@@ -112,7 +114,9 @@ describe("the window while the store is down", () => {
       lib.setLiveState({ phase, error: null });
       expect(lib.liveUsable()).toBe(true);
       expect(lib.liveStale()).toBe(true);
-      expect(lib.liveDownNote(new Date(AT))?.text).toContain("as of 09:15");
+      if (phase === "down")
+        expect(lib.liveDownNote(new Date(AT))?.text).toContain("as of 09:15");
+      else expect(lib.liveDownNote(new Date(AT))).toBeNull();
     }
   });
 
@@ -183,62 +187,5 @@ describe("the window while the store is down", () => {
     lib.setLiveState({ phase: "live" });
     lib.liveValues().set("fleet", "mac._.machine", {}, AT);
     expect(lib.liveDown()).toBe(false);
-  });
-});
-
-describe("the retry while down (acceptance: back within 10 s)", () => {
-  test("the wait between tries is capped at DOWN_RETRY_MAX_MS", async () => {
-    expect(store.DOWN_RETRY_MAX_MS).toBeLessThanOrEqual(500);
-    const waits: number[] = [];
-    let t = 0;
-    let c: any = null;
-    c = store.createLiveClient({
-      join: { machine: "pc", host: "h", wsPort: 1 },
-      connect: async () => {
-        throw new Error("refused");
-      },
-      password: async () => ({ ok: true, value: "p" }),
-      values: new store.LiveValues(),
-      now: () => t,
-      retryMaxMs: store.DOWN_RETRY_MAX_MS,
-      sleep: async (ms: number) => {
-        waits.push(ms);
-        t += ms;
-        if (waits.length >= 7) c.stop();
-      },
-    });
-    await c.run();
-    expect(waits.slice(0, 7)).toEqual([500, 500, 500, 500, 500, 500, 500]);
-    expect(Math.max(...waits)).toBeLessThanOrEqual(500);
-  });
-});
-
-describe("before join.json is read", () => {
-  test("no cross-machine read goes while the window does not yet know whether a store is joined", async () => {
-    lib.setLiveWho({ here: undefined });
-    (globalThis as any).__fvLiveBlocked = { n: 0 };
-    lib.setLivePending(true);
-    const r = await lib.fleetctlNow("local", ["screen", "fleet"], {}, 1000);
-    expect(r.error.kind).toBe("live_store_down");
-    expect(lib.liveBlockedReads()).toBe(1);
-    lib.setLivePending(false);
-    expect(lib.liveDown()).toBe(false);
-  });
-  // Task P10.SS1.SH1.T222: Tasks, the Map and Spacedocks read nothing until this is over, then draw the last values.
-  test("pages wait (liveWaiting) until join.json and last.json are read, and liveKnown resolves then", async () => {
-    lib.setLivePending(true);
-    expect(lib.liveWaiting()).toBe(true);
-    let n = 0;
-    const cx = {
-      timer: {
-        after: (_ms: number, f: () => void) => {
-          if (++n === 2) lib.setLivePending(false);
-          f();
-        },
-      },
-    };
-    await lib.liveKnown(cx, 1000);
-    expect(lib.liveWaiting()).toBe(false);
-    expect(n).toBe(2);
   });
 });

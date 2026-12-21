@@ -443,7 +443,7 @@ export class Header {
     if (v.kind === "vm") {
       const m = this.machines.find((x) => x.name === v.name);
       const st = vmStats()[v.name];
-      const [label, color] = vmHealth(st);
+      const [label, color] = vmHealth(st, m);
       const sub = m ? `${st?.os || m.os || "Unknown OS"} · ${machineAddress(m)}${m.here ? " · this machine" : ""}` : "";
       const sure = this.confirmRemove === `vm:${v.name}`;
       const actions = m ? h_flex().gap(T.sp.xs).items_center()
