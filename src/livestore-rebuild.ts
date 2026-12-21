@@ -7,7 +7,8 @@
 // changes nothing.
 //
 // What the records do not make is left alone: the machine's own state (`fleet`), session usage
-// (`<machine>._.sessions.*`), suggested options (`*.suggest.*`), bugs, assimilations, and an agent's live status
+// (`<machine>._.sessions.*`), the spend reads (`<machine>._.panel`, `history`, `usage`, `waste` and their
+// `.part.<i>` keys), suggested options (`*.suggest.*`), bugs, assimilations, and an agent's live status
 // as the watcher saw it (kept inside the agent's value; an agent key with only a live status is kept).
 //
 // When it is done the feed's kept positions and plan hashes are set to what the rebuild read, so the feed sends
@@ -188,6 +189,15 @@ function canon(v: unknown): string {
 /** Keys under this machine's name that the records do not make: never deleted by the rebuild. */
 function notOurs(machine: string, bucket: Bucket, key: string): boolean {
   if (bucket === "spend" && key.startsWith(`${machine}._.sessions.`))
+    return true;
+  // The watcher's spend reads (spendReadChanges), whole or as `<key>.part.<i>`: no record makes them.
+  if (
+    bucket === "spend" &&
+    key.startsWith(`${machine}._.`) &&
+    /^(panel|history|usage|waste)(\.part\.\d+)?$/.test(
+      key.slice(`${machine}._.`.length),
+    )
+  )
     return true;
   if (bucket === "decisions" && /^[^.]+\.[^.]+\.suggest\./.test(key))
     return true;
