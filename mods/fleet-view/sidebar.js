@@ -191,7 +191,7 @@ export async function openMode(mode) {
     const ok = (v) => v?.kind === "project" && all.some(({ p, a }) => p.slug === v.slug && (p.loose || a.name === v.agent));
     if (ok(last)) return go(last);
     if (!all.length && herdrAgents(projects).length) return revealSection("agents");
-    if (!all.length) return openForm("loose-agent", {});
+    if (!all.length) return revealSection("agents");
     openAgentPage(all[0].p.slug, all[0].a.name, "agents");
     showCenter("mp-view");
   }
