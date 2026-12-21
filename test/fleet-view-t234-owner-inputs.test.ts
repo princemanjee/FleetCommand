@@ -189,6 +189,32 @@ describe("the backup file", () => {
     expect((await blind(dir).readAll()).inputs.length).toBe(5);
   });
 
+  it("a folder listing that never answers stops no append and no restore", async () => {
+    // The proof window, 21 Dec: a chat line stayed on "Saving…" behind a listing that never answered.
+    const dir = join(base, `b${++n}`);
+    const hung = () =>
+      core.makeBackup({
+        dir,
+        list: () => new Promise(() => {}),
+        read: async (f: string) => readFile(f, "utf8").catch(() => null),
+        write: async (f: string, text: string, expected: string | null) => {
+          const now = await readFile(f, "utf8").catch(() => null);
+          if (now !== expected) throw new Error("stale snapshot");
+          writeFileSync(f, text);
+        },
+        mkdir: async (d: string) => {
+          mkdirSync(d, { recursive: true });
+        },
+      });
+    const b = hung();
+    await b.append({ v: 1, id: "a", at: "t", kind: "decision", text: "one" });
+    await b.append({ v: 1, id: "b", at: "t", kind: "chat", text: "two" });
+    expect((await hung().readAll()).inputs.map((x: Any) => x.id)).toEqual([
+      "a",
+      "b",
+    ]);
+  });
+
   it("a backup that cannot be written refuses: the caller sends nothing", async () => {
     const b = core.makeBackup({
       dir: "/nowhere",
