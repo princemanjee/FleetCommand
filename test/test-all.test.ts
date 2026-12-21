@@ -1,13 +1,17 @@
 import { expect, test } from "bun:test";
-import { rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  GROUP_COUNT,
   GROUP_LIMIT_MINUTES,
   groupLimitMs,
   halves,
+  PARALLEL,
+  parallelFrom,
   parseCounts,
   readUntil,
   runCommandGroup,
+  runPool,
   runSplitting,
   sliceFiles,
   splitGroups,
@@ -15,6 +19,7 @@ import {
   summarize,
   untrackedFiles,
 } from "../scripts/test-all.ts";
+import { DEFAULT_CHECK_TIMEOUT_MS } from "../src/merge-guard.ts";
 import { scratchDir } from "../src/scratch.ts";
 
 test("splitGroups keeps every file once, in order, in near-equal groups", () => {
@@ -234,6 +239,87 @@ test("groupLimitMs reads FLEET_TEST_GROUP_MINUTES and falls back on a bad value"
     GROUP_LIMIT_MINUTES * 60_000,
   );
 });
+
+// Task P10.SS1.SH1.T236: run one after another, the four groups took 25.7 minutes on the PC, and the
+// landing's check ends a step at 30 minutes, so a slow day or one hung group stopped every landing
+// without naming the group.
+test("a group's time limit ends it before the landing's 30-minute step limit does, so the run names it", () => {
+  expect(GROUP_LIMIT_MINUTES * 60_000).toBeLessThan(DEFAULT_CHECK_TIMEOUT_MS);
+});
+
+test("there are more groups than run at once, so a free place takes the next one", () => {
+  expect(GROUP_COUNT).toBeGreaterThan(PARALLEL);
+});
+
+test("parallelFrom reads FLEET_TEST_PARALLEL and falls back on a bad value", () => {
+  expect(parallelFrom({})).toBe(PARALLEL);
+  expect(PARALLEL).toBeGreaterThan(1);
+  expect(parallelFrom({ FLEET_TEST_PARALLEL: "1" })).toBe(1);
+  expect(parallelFrom({ FLEET_TEST_PARALLEL: "3" })).toBe(3);
+  for (const bad of ["0", "-2", "x", "1.5"])
+    expect(parallelFrom({ FLEET_TEST_PARALLEL: bad })).toBe(PARALLEL);
+});
+
+test("runPool runs at most n at once, keeps every result in its place, and runs each item once", async () => {
+  let running = 0;
+  let most = 0;
+  const seen: number[] = [];
+  const out = await runPool([30, 5, 20, 1, 10], 2, async (ms, i) => {
+    running++;
+    most = Math.max(most, running);
+    seen.push(i);
+    await new Promise((r) => setTimeout(r, ms));
+    running--;
+    return ms * 2;
+  });
+  expect(out).toEqual([60, 10, 40, 2, 20]);
+  expect(most).toBe(2);
+  expect([...seen].sort()).toEqual([0, 1, 2, 3, 4]);
+  expect(await runPool([1, 2], 1, async (x) => x)).toEqual([1, 2]);
+  expect(await runPool([], 4, async (x) => x)).toEqual([]);
+});
+
+test("groups run side by side in the real runner, each group's output printed whole", async () => {
+  const dir = scratchDir("fc-test-all-pool-");
+  // Each test notes when it started and ended; side by side, the two spans overlap.
+  const file = (name: string) =>
+    writeFileSync(
+      join(dir, name),
+      `import { test } from "bun:test";\nimport { writeFileSync } from "node:fs";\ntest("${name}", async () => { const s = Date.now(); console.log("from ${name}"); await new Promise((r) => setTimeout(r, 1500)); writeFileSync(${JSON.stringify(join(dir, `${name}.span`))}, JSON.stringify([s, Date.now()])); });\n`,
+    );
+  const span = (name: string): [number, number] =>
+    JSON.parse(readFileSync(join(dir, `${name}.span`), "utf8"));
+  try {
+    file("a.test.ts");
+    file("b.test.ts");
+    const r = Bun.spawnSync(
+      [process.execPath, join(import.meta.dir, "..", "scripts", "test-all.ts")],
+      {
+        cwd: dir,
+        env: { ...process.env, FLEET_TEST_PARALLEL: "2" },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    const out = `${r.stdout.toString()}${r.stderr.toString()}`;
+    expect(out).toContain("TOTAL: 2 pass, 0 skip, 0 fail across 2 groups");
+    expect(r.exitCode).toBe(0);
+    const [as, ae] = span("a.test.ts");
+    const [bs, be] = span("b.test.ts");
+    expect(as < be && bs < ae).toBe(true);
+    // Each group's block is whole: its header, then its own output.
+    const ia = out.indexOf("=== group 1 of 2");
+    const ib = out.indexOf("=== group 2 of 2");
+    expect(ia).toBeGreaterThanOrEqual(0);
+    expect(ib).toBeGreaterThan(ia);
+    expect(out.indexOf("from a.test.ts")).toBeGreaterThan(ia);
+    expect(out.indexOf("from a.test.ts")).toBeLessThan(ib);
+    expect(out.indexOf("from b.test.ts")).toBeGreaterThan(ib);
+    expect(out).toContain("groups at once");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);
 
 test("sliceFiles: the slices together are every file once; a bad slice is refused", () => {
   const files = Array.from({ length: 21 }, (_, i) => `f${i}`);
