@@ -949,7 +949,9 @@ export class Chat {
     this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
     if (!inRender) cx.notify();
     const dest = this.destSlug(to, thread);
-    cx.spawn(async (cx) => {
+    // Called while the chat draws (a palette line), the work starts from a timer: file reads begun inside a draw did
+    // not finish until a later frame, and the line stayed on "Saving…" in the proof window (21 Dec).
+    const work = (cx) => cx.spawn(async (cx) => {
       let input = null;
       try {
         input = await keepInput({ kind: "chat", where: dest, to: String(to || "all"), task: task ?? null, thread: thread ?? null, text, act: { type: "fleetctl", argv: sayArgv(dest, to, text, task, undefined, thread) } });
@@ -978,6 +980,7 @@ export class Chat {
       cx.notify();
       this.reload(cx);
     });
+    if (inRender) cx.timer.after(1, work); else work(cx);
   }
 
   // Dense, bubble-less log (Linear comments / Zed agent panel): 20px avatar, "name · time · → to · #task" on

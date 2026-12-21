@@ -85,9 +85,9 @@ export function standing(inputs, receipts) {
 export function makeBackup(io) {
   let chain = Promise.resolve();
   const path = (name) => `${io.dir}/${name}`;
-  // The part files are also named in INDEX, so they are found where the app's folder listing fails: in a proof window
-  // on 21 Dec the listing of a home under /var/folders (a link to /private/var/folders) came back empty, and a window
-  // started again found none of the inputs on disk.
+  // The part files are named in INDEX, and the window finds them there, never by listing the folder: in the proof
+  // window on 21 Dec the app's listing of a home under /var/folders (a link to /private/var/folders) came back empty
+  // (a window started again found none of the inputs on disk) or never answered (a line stayed on "Saving…").
   const indexed = new Set();
   async function fromIndex() {
     let text = null;
@@ -95,15 +95,18 @@ export function makeBackup(io) {
     for (const n of String(text ?? "").split("\n").map((x) => x.trim()).filter((x) => x.endsWith(".jsonl"))) indexed.add(n);
     return text;
   }
-  async function names() {
-    let listed = [];
-    try { listed = (await io.list(io.dir)) ?? []; } catch {}
-    await fromIndex();
-    return [...new Set([...listed.map(String), ...indexed])];
+  /** The part files: INDEX's; with `list`, the folder is listed when there is no INDEX (a backup made before it). */
+  async function names(list = true) {
+    const text = await fromIndex();
+    if (list && text == null && io.list) {
+      try { for (const n of (await io.list(io.dir)) ?? []) if (String(n).endsWith(".jsonl")) indexed.add(String(n)); } catch {}
+    }
+    return [...indexed];
   }
-  /** Names `name` in INDEX before its first line is written. Not fatal: the part is still written and listed. */
+  /** Names `name` in INDEX before its first line is written; rejects when it cannot (the input is then not kept). */
   async function index(name) {
     if (indexed.has(name)) return;
+    let last = null;
     for (let i = 0; i < APPEND_TRIES; i++) {
       const was = await fromIndex();
       if (indexed.has(name)) return;
@@ -111,10 +114,13 @@ export function makeBackup(io) {
         await io.write(path(INDEX), `${was ?? ""}${was && !was.endsWith("\n") ? "\n" : ""}${name}\n`, was ?? null);
         indexed.add(name);
         return;
-      } catch {
-        if (i === 0) { try { await io.mkdir(io.dir); } catch {} }
+      } catch (e) {
+        last = e;
+        io.log?.(`index ${name}: ${String(e?.message ?? e)}`);
+        if (i === 0) { try { await io.mkdir(io.dir); } catch (e2) { io.log?.(`mkdir ${io.dir}: ${String(e2?.message ?? e2)}`); } }
       }
     }
+    throw last ?? new Error(`${path(INDEX)} could not be written`);
   }
   async function appendNow(obj, now) {
     const line = `${JSON.stringify(obj)}\n`;
@@ -122,9 +128,10 @@ export function makeBackup(io) {
     let last = null;
     let made = false;
     for (let i = 0; i < APPEND_TRIES; i++) {
-      const parts = (await names()).map((n) => partOf(n, day)).filter((n) => n > 0);
+      const parts = (await names(false)).map((n) => partOf(n, day)).filter((n) => n > 0);
       let n = parts.length ? Math.max(...parts) : 1;
       let old = await io.read(path(partName(day, n)));
+      if (old != null) await index(partName(day, n)); // a part on disk that INDEX does not name yet
       if (old != null && old.length > 0 && old.length + line.length > PART_MAX) { n++; old = await io.read(path(partName(day, n))); }
       const lead = old && !old.endsWith("\n") ? "\n" : ""; // a torn last line must not swallow this one
       const file = path(partName(day, n));
@@ -133,14 +140,16 @@ export function makeBackup(io) {
         await io.write(file, (old ?? "") + lead + line, old ?? null);
       } catch (e) {
         last = e;
+        io.log?.(`write ${file}: ${String(e?.message ?? e)}`);
         // The folder is made the first time a write needs it; otherwise another write got there first: read again
         // and add to what is there now.
-        if (!made) { made = true; try { await io.mkdir(io.dir); } catch {} }
+        if (!made) { made = true; try { await io.mkdir(io.dir); } catch (e2) { io.log?.(`mkdir ${io.dir}: ${String(e2?.message ?? e2)}`); } }
         continue;
       }
       const back = await io.read(file);
       if (back != null && back.includes(line)) return { file, line };
       last = new Error(`${file} did not hold the line when read back`);
+      io.log?.(last.message);
     }
     throw last ?? new Error("the backup could not be written");
   }

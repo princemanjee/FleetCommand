@@ -191,6 +191,18 @@ const shot = (n: string) => {
   const r = run(["shot", f]);
   note(`frame: ${f} ${r.status === 0 ? "" : r.stderr}`);
 };
+const drafts = (): Record<string, string> => {
+  try {
+    return JSON.parse(
+      readFileSync(
+        join(appHome, "mods", "fleet-view", ".gen", "drafts.json"),
+        "utf8",
+      ),
+    ) as Record<string, string>;
+  } catch {
+    return {};
+  }
+};
 const traceText = () => {
   try {
     return readFileSync(
@@ -218,12 +230,20 @@ const sharedOf = (k: string) => {
     return undefined;
   }
 };
-async function until(f: () => boolean, ms: number, what: string) {
+// A window kept off every screen runs a page's timers and the work they start only while something drives it; a shot
+// repaints without running the chat's code, a palette command runs it (the owner's window runs it whenever something
+// changes). While waiting, the project page is shown again every 3 s, which changes nothing on screen.
+async function until(f: () => boolean, ms: number, what: string, poke = true) {
   const t0 = Date.now();
+  let poked = Date.now();
   while (!f()) {
     if (Date.now() - t0 > ms) {
       check(false, `${what} (not within ${ms} ms)`);
       return false;
+    }
+    if (kid && poke && Date.now() - poked > 3000) {
+      run(["do", `fleet-view.go:project:${SLUG}`]);
+      poked = Date.now();
     }
     await sleep(250);
   }
@@ -321,22 +341,29 @@ try {
     900_000,
     "the chat shows the project's lines",
   );
-  run(["do", `fleet-view.decide:${ID}`]);
-  await sleep(6000);
   breakLedger();
   note("ledger broken: nothing can be written to it now");
   run(["do", `fleet-view.chat-say:${CHAT}`]);
   await until(
     () => inputs().some((x) => x.text === CHAT),
-    60_000,
+    120_000,
     "the chat line is in the window's backup",
   );
-  shot("1-1-decision-dialog");
+  await until(
+    () => traceText().includes("(chat): not delivered"),
+    120_000,
+    "its send failed (the ledger cannot be written)",
+  );
+  shot("1-1-chat-not-yet-delivered");
+  run(["do", `fleet-view.decide:${ID}`]);
+  await sleep(6000);
+  shot("1-2-decision-dialog");
   run(["do", "fleet-view.form-submit"]);
   await until(
     () => inputs().some((x) => x.kind === "decision"),
     60_000,
     "the decision answer is in the window's backup",
+    false,
   );
   await sleep(6000);
   const chatIn = inputs().find((x) => x.text === CHAT);
@@ -355,32 +382,19 @@ try {
   );
   run(["do", `fleet-view.go:project:${SLUG}`]);
   await sleep(3000);
-  shot("1-2-chat-not-yet-delivered");
+  shot("1-3-after-the-decision");
   // A draft: typed, the page switched and back.
   run(["do", `fleet-view.chat-type:${DRAFT}`]);
-  await sleep(2500);
-  run(["do", "fleet-view.go:dashboard"]);
-  await sleep(2500);
-  run(["do", `fleet-view.go:project:${SLUG}`]);
-  await sleep(3000);
-  shot("1-3-draft-after-page-switch");
-  const drafts = () => {
-    try {
-      return JSON.parse(
-        readFileSync(
-          join(appHome, "mods", "fleet-view", ".gen", "drafts.json"),
-          "utf8",
-        ),
-      ) as Record<string, string>;
-    } catch {
-      return {};
-    }
-  };
   await until(
     () => drafts()["chat:team"] === DRAFT,
     60_000,
     "the draft is kept on disk",
   );
+  run(["do", "fleet-view.go:dashboard"]);
+  await sleep(2500);
+  run(["do", `fleet-view.go:project:${SLUG}`]);
+  await sleep(3000);
+  shot("1-4-draft-after-page-switch");
   note(`backup before the restart: ${JSON.stringify(backupLines())}`);
   await closeWindow();
   note("window closed");

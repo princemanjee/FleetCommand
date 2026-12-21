@@ -30,6 +30,7 @@ function backup() {
     read: (p) => readTextFile(p).catch(() => fs.readFile(p, "utf8").catch(() => null)),
     write: (p, text, expected) => writeTextFile(p, text, expected),
     mkdir: (d) => fs.mkdir(d, { recursive: true }),
+    log: (m) => trace(`backup: ${m}`),
   });
   return BACKUP;
 }
@@ -74,7 +75,14 @@ export async function keepInput(fields) {
   const id = newInputId(now);
   const rec = { v: 1, id, at: new Date(now).toISOString(), ...fields, text: String(fields?.text ?? "") };
   if (rec.act?.type === "fleetctl") rec.act = { ...rec.act, argv: withInput(rec.act.argv, id) };
-  await backup().append(rec, now);
+  trace(`keep ${id} (${rec.kind}): writing the backup`);
+  try {
+    await backup().append(rec, now);
+  } catch (e) {
+    trace(`keep ${id} (${rec.kind}): the backup could not be written: ${String(e?.message ?? e)}`);
+    throw e;
+  }
+  trace(`keep ${id} (${rec.kind}): in the backup`);
   S.states.set(id, { input: rec, delivered: null, kept: null, superseded: null, err: null, copyErr: null, busy: false });
   changed();
   copySoon();
