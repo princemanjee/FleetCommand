@@ -192,3 +192,69 @@ Three things stood in the way and were found by tracing which call started the f
 A page reads again when a value it draws changes (at most once a second), so a task another machine marks done moves on the page within about 2 s of the store pushing it. The spacedock open in the center view still reads its own snapshot; every other spacedock is its live values.
 
 **Not measured:** the PC and the ROG (their installed fleetctl has no `--live`; putting this build there means writing outside this berth), and the after-landing screen check on any machine. Run on each once this lands: `bun scripts/measure-screens.ts --pages tasks,map,spacedocks --live` and `fleetctl exec --on <machine> --timeout 600 -- fleetctl screen check --here --from-live --pages tasks,map,spacedocks --choices all --json`.
+
+## After: every page, store up and store down (P26.SS5.SH1.T2)
+
+Measured 21 Dec 2026 on fleetctl 0.10.3 (build d60bbcc1). **Branch state matters:** P26.SS4.SH1.T3 (Machines, Ship's Log, Topology, Bugs, Assimilations and Spend from the live connection; the fan-out only where no store is joined) is **not merged** into the code measured here (it sits on `fleet/cmd/P26.SS4.SH1.T3`, 7 commits ahead of `main`). So Machines, Topology and Spend below are the numbers before T3, not after it. Re-run this Task's commands once T3 lands.
+
+### How it was measured
+
+- **Mac, store up:** `bun scripts/measure-screens.ts --live --json`. The live connection was open before each click (352 to 420 ms to ready, 12,109 values held). Cold = values and read cache emptied first; warm = drawn again at once. The 19 Dec "before" numbers in the tables above are today's reads.
+- **Mac, store down:** `bun scripts/measure-screens.ts --live --store-down --json`. New flag in this Task: it points the join record the draw reads at 127.0.0.1 and a port nothing listens on, so the connection is refused as when the store is stopped. The real store was not touched (other agents use it). The connection attempt waited 20 s to give up (`connectMs` about 20,000) before the page drew; the page times below are the draw after that. The script does not check for the 'as of' mark; P26.SS5.SH1.T1's proof (`.scratch/live-store/proof/P26.SS5.SH1.T1/`) shows it.
+- **PC, store up:** `fleetctl exec --on prince-desktop --timeout 300 -- fleetctl screen check --here --from-live --pages <page> --choices all --json`, one program per page, so every draw is cold. "Draw" is the page's `ms` in the answer; the connection is open first. No problem was reported on any page.
+- **ROG:** not reachable (`fleetctl fleet ls`: `rog - not reachable: sector is unreachable`), so nothing was measured there.
+- **PC, store down:** not measured. The installed `fleetctl screen check` has no store-down mode, and stopping the shared store from here would stop every other agent's window.
+
+### Mac
+
+| Page | Up, cold | Up, warm | Up: programs (cross-machine), cold | Down, cold | Down, warm | Down: programs (cross-machine), cold |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Decisions | 42 ms | 9 ms | 1 (0) | 72 ms | 0 ms | 2 (0) |
+| Dashboard | 35 ms | 62 ms | 1 (0) | 735 ms | 10 ms | 7 (0) |
+| Tasks | 9 ms | 4 ms | 1 (0) | 7,396 ms | 7,459 ms | 14 (0) |
+| Machines | **4,993 ms** | 1 ms | 28 (**24**) | 266 ms | 1 ms | 2 (0) |
+| Map | 10 ms | 6 ms | 1 (0) | 4,024 ms | 8 ms | 3 (0) |
+| Spacedocks | 92 ms | 101 ms | 1 (0) | 1,371 ms | 1,264 ms | 3 (0) |
+| Ship's Log | **274 ms** | 14 ms | 2 (0) | 331 ms | 13 ms | 2 (0) |
+| Topology | **3,105 ms** | 1 ms | 3 (0) | 4,689 ms | 3,123 ms | 3 (0) |
+| Bugs | 61 ms | 1 ms | 2 (0) | 65 ms | 1 ms | 2 (0) |
+| Assimilations | 3 ms | 0 ms | 2 (0) | 77 ms | 0 ms | 3 (0) |
+| Spend | **2,857 ms** | 1 ms | 17 (**15**) | 539 ms | 1 ms | 4 (0) |
+
+Before (19 Dec, cold / warm): Decisions 33.8 s / 22 ms, Dashboard 49.7 s / 8 ms, Tasks 32.5 s / 1.6 s, Machines 6.0 s / 3 ms, Map 43.6 s / 3 ms, Spacedocks 36.0 s / 3 ms, Ship's Log 3.0 s / 19 ms, Topology 5.2 s / 1 ms, Bugs 2.7 s / 1 ms, Assimilations 2.7 s / 0 ms, Spend 8.2 s / 2 ms.
+
+With the store down, no page started a cross-machine program. The slow down-draws are local programs the page falls back to: `task list --json` 907 ms and 3.4 MB (Tasks), `screen assimilations --json` 3.9 s (Map), `bearings --json` 1.4 s (Spacedocks), `topology --json` 4.7 s (Topology).
+
+### PC (store up, cold, `--from-live`)
+
+| Page | Before: open to drawn | After: draw | Live connection ready |
+| --- | ---: | ---: | ---: |
+| Decisions | 80.5 s | 40 ms | 556 ms |
+| Dashboard | 55.7 s | 78 ms | 560 ms |
+| Tasks | 84.0 s | 11 ms | 557 ms |
+| Machines | 47.4 s | **8,738 ms** | 563 ms |
+| Map | 91.3 s | 18 ms | 575 ms |
+| Spacedocks | 79.8 s | 98 ms | 543 ms |
+| Ship's Log | 38.7 s | **219 ms** | 540 ms |
+| Topology | 42.6 s | **5,299 ms** | 549 ms |
+| Bugs | 39.1 s | 144 ms | 530 ms |
+| Assimilations | 38.7 s | 26 ms | 581 ms |
+| Spend | 46.1 s | **9,135 ms** | 601 ms |
+
+### ROG
+
+Not measured: unreachable. Before: Decisions 86.3 s, Dashboard 100.6 s, Tasks 85.3 s, Map 93.8 s, Spacedocks 89.3 s (open to drawn).
+
+### Spec targets
+
+| Target (spec.md) | Result | Number |
+| --- | --- | --- |
+| A page click draws from memory in under 200 ms on the Mac, the PC and the ROG | **Not met** | Mac: 7 of 11 pages under 200 ms; Machines 4,993 ms, Topology 3,105 ms, Spend 2,857 ms, Ship's Log 274 ms are over. PC: same four over (8,738, 5,299, 9,135, 219 ms). ROG: not measured. Cause: T3 is not merged, so Machines, Topology and Spend still start programs, and Ship's Log reads a 2.9 MB `shipslog --json --all` (250 ms). Pages that are live draw in 3 to 144 ms on both machines. |
+| A change written on any machine shows on every window within 2 s while the store is up | **Not measured** | `measure-screens.ts` times draws, not a write arriving. P26.SS4.SH1.T2 recorded about 2 s for a task another machine marks done. No timed run on three windows exists. |
+| No cross-machine program is started by a page draw while the store is up | **Not met** | Mac: 0 on 9 pages; Machines 24, Spend 15 (T3 not merged). With the store down: 0 on all 11. |
+| A window opened while the store is up shows live values within 1 s | **Met on the Mac and the PC** | Mac 352 to 420 ms, PC 530 to 601 ms to ready with about 12,100 values. ROG not measured. |
+| Measured with `scripts/measure-screens.ts` before and after, on all three machines | **Not met** | Mac and PC done (PC through the screen check, store up only); the ROG is unreachable; no store-down run on the PC. |
+
+### What holds each unmet target
+
+Reported to the supervisor as held decisions on this Task: `t2-after-t3` (re-run after P26.SS4.SH1.T3 lands; covers the 200 ms and cross-machine targets) and `t2-rog-pc-down` (the ROG and the PC store-down run, and a timed change-arrives check).
