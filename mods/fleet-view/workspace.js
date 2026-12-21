@@ -19,6 +19,7 @@ import {
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
 import { vmView, machinesOverview, msInput } from "./vmview.js";
+import { servicesOverview } from "./servicesview.js";
 import { loadSecretRequests } from "./secretrequests.js";
 import { secretsView, settingsView, runSecretCommand, takeSecretCommand } from "./secrets.js";
 import { hideAll as hideShownSecrets } from "./secretreveal.js";
@@ -29,6 +30,7 @@ import { shipslogView, loadShipsLog, shipslogInput, shipslogRepair } from "./shi
 import { assimilationsView, loadAssimilations, loadAssimilation, loadGrilling } from "./assimilationsview.js";
 import { bugsView, loadBugs } from "./bugsview.js";
 import { templatesView } from "./templatesview.js";
+import { limitsView } from "./limitsview.js";
 import { mailboxView } from "./mailbox.js";
 import { openTaskCount, compareTasks, idQuery, matchesId, isPlanet, tasksOnly, answeredLater } from "./counts.js";
 import { spendView } from "./spendview.js";
@@ -259,8 +261,9 @@ export class Workspace {
     this.navView = `${tabKey}:${this.taskMode}`;
     if (v.kind !== "secrets") hideShownSecrets(); // a shown secret value hides when the page changes (task P10.SS1.SH1.T66)
     let body;
-    if (v.kind === "vm") body = vmView(this, t, v);
+    if (v.kind === "vm") body = vmView(this, t, v, cx);
     else if (v.kind === "machines") body = machinesOverview(this, t, cx);
+    else if (v.kind === "services") body = servicesOverview(this, t, cx);
     else if (v.kind === "secrets") body = secretsView(this, t);
     else if (v.kind === "settings") body = settingsView(this, t);
     else if (v.kind === "clipboard") body = clipboardView(this, t, openForm);
@@ -275,6 +278,7 @@ export class Workspace {
     else if (v.kind === "assimilations") body = assimilationsView(this, t, cx);
     else if (v.kind === "bugs") body = bugsView(this, t, cx, openForm);
     else if (v.kind === "templates") body = templatesView(this, t, cx);
+    else if (v.kind === "limits") body = limitsView(this, t, cx);
     else if (v.kind === "topology") body = topologyView(this, t, cx);
     else if (v.kind === "tasks-page") body = tasksView(this, t, cx);
     else body = this.projectView(t, v, cx);

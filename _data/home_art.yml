@@ -1,0 +1,337 @@
+# Named picture slots on the home page (_includes/home-art.html, task P24.SS2.SH1.T9). The supervisor makes the
+# pictures in Gemini and puts them in assets/img/home/.
+#
+# Each art slot has a main picture and an alternate (owner, 20 Dec 2026: "an alternate per image"). The alternate pivots
+# on one theme, named in `pivot`:
+#   style      the same subject in a different visual style;
+#   metric     a measured figure (only ones in _data/home_value.yml, with their label), a KPI, a saving or the value;
+#   vs-tools   this tool against the many single-purpose tools (kinds of tool only, never a product or logo).
+# `brief` and `alt_brief` say what to draw. To fill a slot set `file` (and `alt_file`); `use: alt` shows the alternate.
+# `alt` and `alt_alt` are the pictures' text for screen readers, used as they stand, so write them for what is made.
+# A slot with no file shows a plain placeholder naming the slot.
+# A picture made to another shape than its slot names it in `file_ratio` (1x1, 4x5, 16x9); it is shown whole, never
+# cropped, on its own background colour `fill`, and opens full size when clicked. A slot with no file shows its
+# `stand_in` slot's picture the same way (so a card's wide slot shows the square picture until a wide one is made).
+# A picture with figures drawn into it carries `label` (Measured or Illustrative) and `basis` (where every figure in it
+# comes from, with its date), shown under the picture.
+#
+# Product shots (`ratio: window`) are real FleetView screens from a hidden proof window on the sample fleet
+# (dev/p24-product-shots-window.ts); they have no alternate and are never drawn or edited by hand.
+slots:
+  # Hero: beside the product shot under the headline.
+  - id: hero-16x9
+    ratio: 16x9
+    brief: A calm person at a desk, one screen showing a fleet of agents at work across a Mac, a PC and a Linux box.
+    alt: "Chart titled Same work. A fraction of the cost. A tall bar, $52, Before: about $52 per finished task; a short bar, $4, After: about $4 per finished task; an arrow marked -92%. Three tiles: 85 tasks merged in a day; 99% of tokens served from cache; 93% lower cost with agent templates. Footer: Measured on a real fleet, Dec 2026."
+    pivot: vs-tools
+    alt_brief: Left, a cluttered desk with five separate tool windows; right, the same desk with one FleetCommand window.
+    alt_alt: Five separate tool windows on one side, a single FleetCommand window on the other.
+    use: main
+    file: hero-cost-per-task.webp
+    alt_file:
+    label: Measured
+    basis: "Measured by the supervisor with fleetctl usage on the PC, the Mac and the ROG, at API list-price equivalents. $52 is 13 to 15 Dec 2026 ($472 for 9 merged tasks); $4 is 18 Dec 2026 ($331 for 85 tasks, $3.89 each), 92.6% lower. 85 tasks is 18 Dec 2026. 99% is the top of the daily range of 97 to 99% of tokens read from cache. 93% is agent templates, one measured comparison (n=1). Task sizes vary by day, so this is what the fleet spent, not a controlled test."
+
+  # The five jobs: a wide (16:9) and a square (1:1) picture each; the chosen look uses one of the two.
+  - id: areas-coding-16x9
+    ratio: 16x9
+    brief: An agent at work in its own copy of a repository, with the main branch untouched beside it.
+    alt: An agent at work in its own copy of a repository, separate from the main branch.
+    pivot: style
+    alt_brief: The same idea as a clean isometric line drawing; parallel branches, each with its own small agent.
+    alt_alt: Isometric drawing of parallel branches, each worked by its own agent, away from the main line.
+    use: main
+    file:
+    alt_file:
+    stand_in: areas-coding-1x1
+  - id: areas-coding-1x1
+    ratio: 1x1
+    brief: An agent at work in its own copy of a repository, with the main branch untouched beside it.
+    alt: "Every agent works in its own copy. Five agents at desks in glass boxes, numbered 01 to 05, each joined through a check gate to a track labelled MAIN. Nothing touches main until it passes the checks."
+    pivot: style
+    alt_brief: The same idea as a clean isometric line drawing; parallel branches, each with its own small agent.
+    alt_alt: Isometric drawing of parallel branches, each worked by its own agent, away from the main line.
+    use: main
+    file: agents-own-copy.webp
+    alt_file:
+    fill: "#0b0f1a"
+  - id: areas-devops-16x9
+    ratio: 16x9
+    brief: A Mac, a Windows PC and a Linux machine linked as one fleet.
+    alt: A Mac, a Windows PC and a Linux machine linked as one fleet.
+    pivot: vs-tools
+    alt_brief: Three machines each with its own remote-access tool, build service and restart script, against the same three machines joined by one fleet.
+    alt_alt: Three machines with a separate tool each, against the same machines joined as one fleet.
+    use: main
+    file:
+    alt_file:
+  - id: areas-devops-1x1
+    ratio: 1x1
+    brief: A Mac, a Windows PC and a Linux machine linked as one fleet.
+    alt: A Mac, a Windows PC and a Linux machine linked as one fleet.
+    pivot: vs-tools
+    alt_brief: Three machines each with its own remote-access tool, build service and restart script, against the same three machines joined by one fleet.
+    alt_alt: Three machines with a separate tool each, against the same machines joined as one fleet.
+    use: main
+    file:
+    alt_file:
+  - id: areas-bugs-16x9
+    ratio: 16x9
+    brief: A bug report turning into a fix task on a board.
+    alt: A bug report turning into a fix task on a board.
+    pivot: vs-tools
+    alt_brief: An issue tracker and a separate task board with a person copying between them, against one bug that is already its fix task.
+    alt_alt: A person copying a bug between two tools, against one bug that is already its own fix task.
+    use: main
+    file:
+    alt_file:
+  - id: areas-bugs-1x1
+    ratio: 1x1
+    brief: A bug report turning into a fix task on a board.
+    alt: A bug report turning into a fix task on a board.
+    pivot: vs-tools
+    alt_brief: An issue tracker and a separate task board with a person copying between them, against one bug that is already its fix task.
+    alt_alt: A person copying a bug between two tools, against one bug that is already its own fix task.
+    use: main
+    file:
+    alt_file:
+  - id: areas-agents-16x9
+    ratio: 16x9
+    brief: Several different AI agents working side by side, each on its own task.
+    alt: Several different AI agents working side by side, each on its own task.
+    pivot: metric
+    alt_brief: The same agents, with one large label reading "Agent templates, 93.1% lower cost, measured on one task (n=1)".
+    alt_alt: AI agents at work, labelled with the measured saving from agent templates, 93.1% lower cost on one task.
+    use: main
+    file:
+    alt_file:
+  - id: areas-agents-1x1
+    ratio: 1x1
+    brief: Several different AI agents working side by side, each on its own task.
+    alt: Several different AI agents working side by side, each on its own task.
+    pivot: metric
+    alt_brief: The same agents, with one large label reading "Agent templates, 93.1% lower cost, measured on one task (n=1)".
+    alt_alt: AI agents at work, labelled with the measured saving from agent templates, 93.1% lower cost on one task.
+    use: main
+    file:
+    alt_file:
+  - id: areas-orchestration-16x9
+    ratio: 16x9
+    brief: One supervisor directing a fleet of agents and handing a single decision to a person.
+    alt: One supervisor directing a fleet of agents and handing a single decision to a person.
+    pivot: style
+    alt_brief: The same scene as a starship bridge in flat colour, the person in the captain's chair with one card in hand.
+    alt_alt: A starship bridge drawn in flat colour, a person in the captain's chair holding a single decision card.
+    use: main
+    file:
+    alt_file:
+    stand_in: areas-orchestration-1x1
+  - id: areas-orchestration-1x1
+    ratio: 1x1
+    brief: One supervisor directing a fleet of agents and handing a single decision to a person.
+    alt: "One supervisor. Only the real decisions reach you. A Director above agents in three groups, Mac, Windows and Linux; the lines down are marked handled, and one line goes up to a person with the note 1 decision for you today."
+    pivot: style
+    alt_brief: The same scene as a starship bridge in flat colour, the person in the captain's chair with one card in hand.
+    alt_alt: A starship bridge drawn in flat colour, a person in the captain's chair holding a single decision card.
+    use: main
+    file: director-decisions.webp
+    alt_file:
+    file_ratio: "4x5"
+    fill: "#141c27"
+
+  # Value section: at the head of the section.
+  - id: value-16x9
+    ratio: 16x9
+    brief: "A typical week without orchestration beside the same week with FleetCommand: hours, context time, task counts and token meters as examples."
+    alt: "Illustrative comparison. Left, Typical week, no orchestration: a clock at 60 hrs, a pile of sticky notes, a token meter near full, 6 tasks shipped, 20% of time re-explaining context, late Friday deploy. Right, With FleetCommand: a clock at 40 hrs, a board of ticked tasks, a token meter 1/3 full, 40+ tasks shipped, memory carries context forward, done by Thursday. Footer: Illustrative week, based on measured fleet results."
+    pivot: metric
+    alt_brief: A simple bar falling from tall to short, labelled "Cost per finished task, about 94% lower, 13-15 Dec to 20 Dec 2026, measured".
+    alt_alt: A bar chart showing cost per finished task about 94% lower from 13 to 15 December to 20 December 2026, measured.
+    use: main
+    file: typical-week-vs-fleet.webp
+    alt_file:
+    label: Illustrative
+    basis: "Illustrative week. The hours, context time, task counts and token meters are examples, not measurements. Measured figures are in the value section."
+
+  # Time back: one square picture per tile.
+  - id: value-family-1x1
+    ratio: 1x1
+    brief: A family at dinner in the evening, a closed laptop on the side table.
+    alt: A family at dinner in the evening, a closed laptop on the side table.
+    pivot: style
+    alt_brief: The same evening as a warm watercolour.
+    alt_alt: Watercolour of a family at dinner, a closed laptop set aside.
+    use: main
+    file:
+    alt_file:
+  - id: value-travel-1x1
+    ratio: 1x1
+    brief: A traveller looking out over a city from a hillside, phone in pocket.
+    alt: A traveller looking out over a city from a hillside, phone in pocket.
+    pivot: vs-tools
+    alt_brief: A traveller checking five different tool apps on a phone, against the same traveller with one Decisions page and the phone put away.
+    alt_alt: A traveller juggling five tool apps, against the same traveller with one page to check and the phone put away.
+    use: main
+    file:
+    alt_file:
+  - id: value-on-time-1x1
+    ratio: 1x1
+    brief: A delivery handed over on the planned day, a calendar date ticked off.
+    alt: A delivery handed over on the planned day, a calendar date ticked off.
+    pivot: metric
+    alt_brief: A calendar with the day ticked off and a tag reading "3.06 dollars a finished task, 20 Dec 2026, measured at API list prices".
+    alt_alt: A ticked-off calendar day with a tag showing 3.06 dollars a finished task on 20 December 2026, measured at API list prices.
+    use: main
+    file:
+    alt_file:
+
+  # Install: beside the install lines.
+  - id: install-16x9
+    ratio: 16x9
+    brief: One line typed into a terminal, and a whole fleet of machines and agents lighting up in response.
+    alt: One install line in a terminal bringing a fleet of machines and agents online.
+    pivot: vs-tools
+    alt_brief: A long shopping list of separate tools crossed out, beside one install line.
+    alt_alt: A long list of separate tools crossed out beside a single install line.
+    use: main
+    file:
+    alt_file:
+
+  # Features, by job: a square picture per role, in the rows look (_includes/look-rows.html).
+  - id: features-job-developers-1x1
+    ratio: 1x1
+    brief: A developer reviewing one finished branch while several agents keep building in their own copies.
+    alt: A developer reviewing one finished piece of work while agents keep building in their own copies.
+    pivot: vs-tools
+    alt_brief: Left, a developer juggling an editor, five terminals and a branch script; right, one review queue.
+    alt_alt: An editor, five terminals and a branch script on one side, one review queue on the other.
+    use: main
+    file:
+    alt_file:
+  - id: features-job-devops-1x1
+    ratio: 1x1
+    brief: A Mac, a Windows PC and a Linux box joined as one fleet, a guard at the merge gate.
+    alt: A Mac, a Windows PC and a Linux machine joined as one fleet, with a guard at the merge.
+    pivot: vs-tools
+    alt_brief: A remote-access window per machine and a build service on one side; one fleet map on the other.
+    alt_alt: A remote-access window for each machine on one side, one fleet map on the other.
+    use: main
+    file:
+    alt_file:
+  - id: features-job-qa-1x1
+    ratio: 1x1
+    brief: A bug report turning into a fix task, then a ticked, merged fix, along one line.
+    alt: A bug report becoming a fix task and then a merged fix, along one line.
+    pivot: style
+    alt_brief: The same path as a flat three-step comic strip, the bug, the fix at work, the tick.
+    alt_alt: A three-step comic strip, a bug, the fix at work, and a tick.
+    use: main
+    file:
+    alt_file:
+  - id: features-job-leads-1x1
+    ratio: 1x1
+    brief: A plan board with tasks moving on their own, and one question card held for the lead.
+    alt: A plan board with tasks moving on their own, and one question card held for the lead.
+    pivot: style
+    alt_brief: The same board drawn as a ship's chart table, the lead holding a single card.
+    alt_alt: A ship's chart table with the plan on it, the lead holding a single question card.
+    use: main
+    file:
+    alt_file:
+  - id: features-job-finance-1x1
+    ratio: 1x1
+    brief: A spend gauge by day and project, with a shield holding back a sprint that ran out of budget.
+    alt: A spend gauge by day and project, with a shield holding a sprint that ran out of budget.
+    pivot: metric
+    alt_brief: "Measured: cost per finished task down 94%, 13 to 15 Dec against 20 Dec 2026 (fleetctl usage, API list price)."
+    alt_alt: Cost per finished task falling 94%, measured between 13 to 15 December and 20 December 2026.
+    use: main
+    file:
+    alt_file:
+  - id: features-job-executives-1x1
+    ratio: 1x1
+    brief: One calm screen showing every project and machine, and a short list of decisions with their answers.
+    alt: One screen showing every project and machine, and a short list of decisions with their answers.
+    pivot: vs-tools
+    alt_brief: A stack of status emails and meeting invites on one side, one screen on the other.
+    alt_alt: A stack of status emails and meeting invites on one side, one dashboard screen on the other.
+    use: main
+    file:
+    alt_file:
+
+  # Pictures the supervisor made in Gemini, 20 Dec 2026, placed beside the parts of the page they explain.
+  - id: compare-16x9
+    ratio: 16x9
+    brief: One tool instead of eight; the kinds of single-purpose tool tangled on one side, one FleetCommand list on the other.
+    alt: "One tool instead of eight. Left, eight tangled boxes: Issue tracker, CI/CD pipeline, Agent framework, Team chat, Docs wiki, Cost dashboard, Remote desktop, Secrets vault. Right, one FleetCommand panel with the same eight ticked. Plan, build, review, merge, track, spend and secrets in one place."
+    pivot: vs-tools
+    alt_brief: The same eight kinds of tool as eight separate monthly bills folded into one.
+    alt_alt: Eight separate bills, one for each kind of tool, folded into one.
+    use: main
+    file: one-tool-instead-of-eight.webp
+    alt_file:
+  - id: value-stack-4x5
+    ratio: 4x5
+    brief: The five savings layers as stacked glass plates, with the cost per finished task falling beside them.
+    alt: "How the savings stack. Five glass layers, top to bottom: Director: only real decisions reach you. Lessons and retrospectives: fewer repeated mistakes. Local models on your machines: no per-token cost for routine work. Agent templates: right model, right effort, -93% cost. Prompt cache: 97-99% of tokens at the lowest price. Beside them an arrow down: Cost per finished task: $52 to about $4."
+    fill: "#0c111d"
+    label: Measured
+    basis: "$52 to about $4 is 13 to 15 Dec 2026 ($472 for 9 tasks) against 18 Dec 2026 ($331 for 85). 93% is agent templates, one measured comparison (n=1). 97 to 99% is the daily cache share. Local models, lessons and the Director have no figure yet."
+    pivot: style
+    alt_brief: The same five layers as a flat staircase, each step one layer, cost per task written at the bottom.
+    alt_alt: A flat staircase of five steps, one per savings layer, falling towards a lower cost per task.
+    use: main
+    file: savings-stack.webp
+    alt_file:
+  - id: value-timeback-16x9
+    ratio: 16x9
+    brief: Four warm scenes joined by one dotted line, a laptop with the fleet working, a family dinner, an airport, a porch at sunset.
+    alt: "Your fleet ships. You get your evenings back. Agents plan, build and check while you live your life. Four scenes joined by a dotted line: a laptop on a desk showing Fleet working, a family dinner, an airport window with a suitcase, and a person resting on a porch at sunset."
+    pivot: style
+    alt_brief: The same four moments as a flat paper-cut collage in the page's dusk colours.
+    alt_alt: A paper-cut collage of a laptop, a family dinner, an airport and a porch at sunset.
+    use: main
+    file: time-back.webp
+    alt_file:
+
+  # How it works: the ranks infographic beside the ranks diagram (task P10.SS1.SH1.T215). The supervisor made it in
+  # Gemini (~/fc-art/ranks/, 20 Dec 2026); the Chain of Command docs (docs/manuals/instructions/README.md) show a copy
+  # in their own img/ folder (the manuals site reaches only that; a test keeps the two equal). Its alt text carries the
+  # words drawn in it.
+  - id: ranks-infographic-4x5
+    ratio: 4x5
+    brief: "The chain of command as one picture: you, the Fleet Admiral, at the top giving needs and specs; below you the Orchestrator, a First Mate per machine, an Admiral per epic, a Captain per sprint, a Commander per task and a Fighter per work item, flown by a Lieutenant. Beside each rank its plan level (Epic, Feature, Sprint, Task, Work item); underneath, the machines (Mac, PC, Linux) giving compute, memory and AI models. Orders go down, reports come up."
+    alt: "The FleetCommand chain of command. Plan level beside each rank, and what each layer gets: skills, tools, context. Epic: Fleet Admiral (you): goals, specs, decisions. Feature: First Mate and Director: plan, dispatch, answer. Sprint: Captain: commands a big Ship (Sprint). Task: Commander: one Task, in its own copy. Work item: Lieutenant in a Fighter: one work item. Your machines, Mac, Windows and Linux: compute, memory and models. Each layer gets exactly what it needs. I don't know beats a guess."
+    pivot: style
+    alt_brief: The same chain as a clean isometric line drawing of a starship fleet in formation, one ship per rank, the machines as a glowing grid beneath.
+    alt_alt: Isometric drawing of a fleet in formation, one ship per rank from the Fleet Admiral to a Fighter, over a grid of machines.
+    use: main
+    file: ranks-chain-of-command.webp
+    alt_file:
+
+  # Product shots: real FleetView screens on the sample fleet, framed as product shots. Taken 20 Dec 2026 with
+  # `bun dev/p24-product-shots-window.ts .fleet/shots/P24.SS2.SH1.T9/product`, then `cwebp -q 82` into assets/img/home.
+  - id: shot-dashboard
+    ratio: window
+    alt: FleetView's dashboard on the sample fleet, with estimated spend, agents working, one decision that needs you, and tokens per day.
+    file: shot-dashboard.webp
+  - id: shot-plans
+    ratio: window
+    alt: FleetView's Plans board on the sample fleet, the sample shop's plan with each sprint's targets done or open.
+    file: shot-plans.webp
+  - id: shot-decisions
+    ratio: window
+    alt: FleetView's Decisions page on the sample fleet, one open question with the recommended answer, the reason and the other options.
+    file: shot-decisions.webp
+  - id: shot-spend
+    ratio: window
+    alt: FleetView's Spend page on the sample fleet, estimated spend today, this week and this month from the session logs.
+    file: shot-spend.webp
+  - id: shot-agents
+    ratio: window
+    alt: FleetView with one agent's live terminal open over the Map, on the sample fleet.
+    file: shot-agents.webp
+  - id: shot-map
+    ratio: window
+    alt: FleetView's Map on the sample fleet, the agents at work in their zones and one held for a decision.
+    file: shot-map.webp

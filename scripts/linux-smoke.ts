@@ -582,6 +582,16 @@ export async function smokeOn(
       "report",
       "the Commander reports done from its berth and the ledger takes it",
       () => {
+        // A build Task's done is refused while its branch changes no file (task P10.SS1.SH1.T189).
+        must(
+          run(
+            berth,
+            "sh",
+            "-c",
+            "echo work > smoke-work.txt && git add smoke-work.txt && git -c user.name=smoke -c user.email=smoke@example.invalid commit -q -m stand-in-work && git branch -f smoke-kept HEAD",
+          ),
+          "commit stand-in work",
+        );
         must(
           fleetctl(berth, "report", "done", "smoke run finished"),
           "fleetctl report",

@@ -64,7 +64,7 @@ su -s /bin/sh fleet -c "PATH=$FLEET_PATH; export PATH; exec /usr/local/bin/hc se
 # FleetCommand, installed and kept current in the background (fleet-install), so sshd answers
 # while it builds. Its one-line log: ~fleet/.local/state/fleetcommand/install.log.
 su -s /bin/sh fleet -c "PATH=$FLEET_PATH; export PATH; mkdir -p ~/.local/state/fleetcommand \
-  && exec /usr/local/bin/fleet-install --watch ${FLEET_CATCHUP_EVERY:-300} >>~/.local/state/fleetcommand/install.log 2>&1" &
+  && exec /usr/local/bin/fleet-install --watch ${FLEET_CATCHUP_EVERY:-120} >>~/.local/state/fleetcommand/install.log 2>&1" &
 
 # What one image starts besides, as root (fc-kali's kali-start.sh: PostgreSQL and Metasploit's database).
 if [ -x /usr/local/bin/fleet-start-extra ]; then

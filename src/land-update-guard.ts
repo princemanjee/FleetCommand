@@ -185,6 +185,7 @@ export function cleanCopyProblem(dir: string): string | null {
   const g = (args: string[]) =>
     spawnSync("git", ["--no-optional-locks", "-C", dir, ...args], {
       encoding: "utf8",
+      windowsHide: true,
     });
   const head = g(["symbolic-ref", "--quiet", "--short", "HEAD"]);
   const branch = head.status === 0 ? head.stdout.trim() : "";

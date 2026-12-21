@@ -25,9 +25,8 @@ import { LABEL_RANK } from "./captain.ts";
 import { admiralInbox, scopedContext } from "./chain.ts";
 import { CharterError, loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
+import { placementLabels } from "./agent-window.ts";
 import {
-  LABEL_HERDR_SPACE,
-  LABEL_HERDR_TAB,
   LABEL_ROLE,
   LABEL_SPACEDOCK,
   herdrTabOf,
@@ -111,14 +110,19 @@ export function admiralNameOf(planet: string): string {
 export function admiralLabels(a: {
   planet: string;
   spacedock: string;
+  /** Also carry the Herdr window's labels (task P10.SS1.SH1.T171). Default false: headless. */
+  show?: boolean;
 }): Record<string, string> {
   return {
     [LABEL_PLANET]: a.planet,
     [LABEL_SPACEDOCK]: a.spacedock,
     [LABEL_ROLE]: ROLE_ADMIRAL,
     [LABEL_RANK]: RANK_ADMIRAL,
-    [LABEL_HERDR_SPACE]: a.spacedock,
-    [LABEL_HERDR_TAB]: herdrTabOf(a.spacedock, admiralNameOf(a.planet)),
+    ...placementLabels(
+      a.spacedock,
+      herdrTabOf(a.spacedock, admiralNameOf(a.planet)),
+      a.show === true,
+    ),
   };
 }
 
@@ -231,6 +235,8 @@ export interface AdmiralStartInput {
   shipClass: AdapterClass;
   model?: string;
   readyTimeoutMs?: number;
+  /** Give the Admiral a tab in the Herdr window (task P10.SS1.SH1.T171). Default false: headless. */
+  show?: boolean;
 }
 
 export interface AdmiralStarted {
@@ -278,7 +284,11 @@ export async function startAdmiral(
       `Planet ${f.planet.id} already has an Admiral (${live.terminals.map((t) => t.address).join(", ")}); stop it with fleetctl admiral stop ${f.planet.id} first`,
     );
   const name = admiralNameOf(f.planet.id);
-  const labels = admiralLabels({ planet: f.planet.id, spacedock: f.spacedock });
+  const labels = admiralLabels({
+    planet: f.planet.id,
+    spacedock: f.spacedock,
+    show: input.show === true,
+  });
   const message = renderAdmiralBrief({ plan: f.plan, planet: f.planet });
 
   const fail = async (stage: string, e: unknown): Promise<never> => {
@@ -353,7 +363,7 @@ export async function startAdmiral(
   } catch (e) {
     warnings.push(`could not ask the core to keep the Admiral: ${problem(e)}`);
   }
-  if (deps.window !== undefined) {
+  if (input.show === true && deps.window !== undefined) {
     try {
       warnings.push(
         ...(await deps.window({

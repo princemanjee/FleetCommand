@@ -1,32 +1,38 @@
-<!-- Section 3, Story two: the five areas side by side, a card each (spec, Page sections). Placeholder until the
-     home page Task adds each card's words, small demo and manual link. -->
-<section id="areas" class="home-section" aria-labelledby="areas-title">
-  <h2 id="areas-title" class="hyp-sr">The five areas</h2>
-  <div class="home-areas">
-    <article class="hyp-card hyp-m-card">
-      <p class="hyp-card-eyebrow hyp-small">FleetCommand</p>
-      <h3 class="hyp-card-title hyp-title-3">Coding</h3>
-      <div class="hyp-card-body hyp-body"><p class="home-placeholder">Coming with the home page.</p></div>
-    </article>
-    <article class="hyp-card hyp-m-card">
-      <p class="hyp-card-eyebrow hyp-small">FleetCommand</p>
-      <h3 class="hyp-card-title hyp-title-3">DevOps</h3>
-      <div class="hyp-card-body hyp-body"><p class="home-placeholder">Coming with the home page.</p></div>
-    </article>
-    <article class="hyp-card hyp-m-card">
-      <p class="hyp-card-eyebrow hyp-small">FleetCommand</p>
-      <h3 class="hyp-card-title hyp-title-3">Bug tracking</h3>
-      <div class="hyp-card-body hyp-body"><p class="home-placeholder">Coming with the home page.</p></div>
-    </article>
-    <article class="hyp-card hyp-m-card">
-      <p class="hyp-card-eyebrow hyp-small">FleetCommand</p>
-      <h3 class="hyp-card-title hyp-title-3">Agents</h3>
-      <div class="hyp-card-body hyp-body"><p class="home-placeholder">Coming with the home page.</p></div>
-    </article>
-    <article class="hyp-card hyp-m-card">
-      <p class="hyp-card-eyebrow hyp-small">FleetCommand</p>
-      <h3 class="hyp-card-title hyp-title-3">Orchestration</h3>
-      <div class="hyp-card-body hyp-body"><p class="home-placeholder">Coming with the home page.</p></div>
-    </article>
+<!-- Section 3, Story two: the five areas (approved copy, section 3), redesigned in task P24.SS2.SH1.T9. Each card has
+     a picture slot (_data/home_art.yml, a 16:9 and a 1:1 one; the look in use shows one), an icon, a short benefit
+     line, the area's opening from _data/features.yml (so the cards and the Features tab say the same thing), a small
+     demo and its manual link. Each small demo is lines of the same real run the hero replays (assets/demo/run.json),
+     copied exactly; test/home-page.test.ts checks every line against the recording. The cards are the art-cards look
+     (_includes/look-cards.html); each card's words are _includes/home-card-job.html. -->
+<section id="areas" class="home-section home-areas-section" aria-labelledby="areas-title">
+  <h2 id="areas-title" class="hyp-title-1 home-section-title">Five jobs that usually take five tools</h2>
+  <p class="hyp-body-lg home-intro">One install covers all five. Each card ends with a line from a real recorded run.</p>
+  {% include look-cards.html items=site.data.features.areas card="home-card-job.html" art="areas-" id="area-" %}
+{%- assign home_compare = site.data.home_compare.rows -%}
+{%- if home_compare and home_compare.size > 0 %}
+  <div class="hyp-card hyp-m-card home-compare">
+    <h3 id="compare-title" class="hyp-title-2 home-compare-title">One tool instead of many</h3>
+    <p class="hyp-body home-view-line">The kinds of single-purpose tool each job usually needs, and what FleetCommand does instead.</p>
+    <div class="home-compare-art">{% include home-art.html slot="compare-16x9" icon="arrow" %}</div>
+    <table class="hyp-table home-compare-table" aria-labelledby="compare-title">
+      <thead>
+        <tr><th scope="col">Job</th><th scope="col">Usually takes</th><th scope="col">In FleetCommand</th></tr>
+      </thead>
+      <tbody>
+{%- for row in home_compare %}
+        <tr>
+          <th scope="row" class="home-compare-job"><span class="home-area-icon">{% include home-icon.html name=row.id %}</span>{{ row.job }}</th>
+          <td class="home-compare-usual"><ul>{% for u in row.usual %}<li>{{ u }}</li>{% endfor %}</ul></td>
+          <td class="home-compare-here">{{ row.here }}</td>
+        </tr>
+{%- endfor %}
+      </tbody>
+    </table>
+  </div>
+{%- endif %}
+  <div class="home-shots-row">
+    {% include home-art.html slot="shot-plans" caption="Orchestration: the Plans board." %}
+    {% include home-art.html slot="shot-agents" caption="Agents: open any agent's live terminal." %}
+    {% include home-art.html slot="shot-map" caption="DevOps: the Map, every agent and where it stands." %}
   </div>
 </section>

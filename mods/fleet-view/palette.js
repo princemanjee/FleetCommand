@@ -79,6 +79,7 @@ export const VIEWS = [
   { cmd: "assim-fixture-on", title: "Assimilations: sample data on", icon: "box", words: "borg sample fixture demo", go: goView(() => { setShared("mp.assimFixture", true); setShared("mp.view", { kind: "assimilations", at: Date.now() }); }) },
   { cmd: "assim-fixture-off", title: "Assimilations: sample data off", icon: "box", words: "borg sample fixture demo real", go: goView(() => { setShared("mp.assimFixture", false); setShared("mp.view", { kind: "assimilations", at: Date.now() }); }) },
   { cmd: "templates", title: "Agents: Templates", icon: "layers", words: "agent templates settings model effort skills tools builder recipe", go: goView(() => import("./templatesview.js").then((m) => m.openTemplates())) },
+  { cmd: "limits", title: "Agents: Limits", icon: "cpu", words: "agent limits caps overrides main computer how many at once director", go: goView(() => import("./limitsview.js").then((m) => m.openLimits())) },
   { cmd: "bugs", title: "Bugs", icon: "alert", words: "bug report defect broken fix issue problem", go: goView(() => setShared("mp.view", { kind: "bugs" })) },
   { cmd: "report-bug", title: "Report a bug", icon: "plus", words: "bug new defect broken fix issue problem", go: () => openForm("bug-report", {}) },
   { cmd: "map", title: "Agent map", icon: "map", words: "ghosts village agents where", go: goView(() => setShared("mp.view", { kind: "map" })) },
@@ -175,6 +176,40 @@ export function runCommand(c) {
     showCenter("mp-view");
     return;
   }
+  // "services:all" shows Machines > Services; "services:<machine>" a machine's Services tab, so a check can show
+  // the real window without the pointer (task P27.SS1.SH1.T3).
+  const sv = /^services[:=](.+)$/.exec(String(c));
+  if (sv) {
+    const who = sv[1].trim();
+    if (who === "all") setShared("mp.view", { kind: "services" });
+    else openVm(who, "services");
+    showCenter("mp-view");
+    return;
+  }
+  // "machine-term:<machine>" opens that machine's Editor tab with its Terminal shown, as the Terminal button does, so
+  // a check can type into the real window's machine terminal (task P10.SS1.SH1.T213).
+  const mt = /^machine-term[:=](.+)$/.exec(String(c));
+  if (mt) {
+    const who = mt[1].trim();
+    openVm(who, "editor");
+    import("./editor.js").then((m) => m.showTerminal(who)).catch(() => {});
+    return;
+  }
+  // "limits:<op>|<arg>" shows Agents > Limits and drives it (cap <key>=<n>, override <target>|<n|none>|<minutes>|<why>, end <n>);
+  // "machine-limits:<machine>|<field>=<value>,..." shows that machine's Settings tab and saves (task P27.SS2.SH1.T4).
+  const lp = /^limits[:=]([a-z]*)(?:\|(.*))?$/.exec(String(c));
+  if (lp) {
+    import("./limitsview.js").then((m) => { m.openLimits(); return m.devLimits(lp[1], lp[2] ?? ""); }).catch(() => {});
+    showCenter("mp-view");
+    return;
+  }
+  const ml = /^machine-limits[:=]([^|]+)(?:\|(.*))?$/.exec(String(c));
+  if (ml) {
+    setShared("mp.view", { kind: "vm", name: ml[1].trim(), tab: "settings" });
+    showCenter("mp-view");
+    if (ml[2]) import("./limitsview.js").then((m) => m.devLimits("machine", `${ml[1].trim()}|${ml[2]}`)).catch(() => {});
+    return;
+  }
   // "templates:<spacedock>|<op>|<arg>" shows Agents > Templates for that project and drives it (pick <slug>, set <field>=<value>, save),
   // so a check can show the real window (task P27.SS3.SH1.T3).
   const tp = /^templates[:=]([^|]*)\|?([a-z]*)(?:\|(.*))?$/.exec(String(c));
@@ -185,7 +220,15 @@ export function runCommand(c) {
     showCenter("mp-view");
     return;
   }
-  // "peek:<address>" opens the look-only terminal peek for that address, as clicking a remote agent does (task P10.SS1.SH1.T72).
+  // "peek-type:<keys>" types into the open peek through its own key handler, as keys pressed in it do: text as it
+  // is, {enter}, {ctrl-c}, {esc}, {backspace}, {tab}, {paste:<text>} (task P10.SS1.SH1.T213, for the proof window).
+  const pt = /^peek-type[:=]([\s\S]*)$/.exec(String(c));
+  if (pt) {
+    import("./termpeek.js").then((m) => m.queueType(pt[1])).catch(() => {});
+    return;
+  }
+  // "peek:<address>" opens the terminal peek for that address, as clicking a remote agent does (task P10.SS1.SH1.T72);
+  // it types since task P10.SS1.SH1.T213.
   const pk = /^peek[:=](.+)$/.exec(String(c));
   if (pk) {
     const addr = pk[1].trim();

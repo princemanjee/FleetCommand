@@ -33,6 +33,11 @@ import { resolve as resolvePath } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type AlertCommand, handleRecord } from "../src/alerts.ts";
 import { scratchDir } from "../src/scratch.ts";
+import {
+  openProofWindow,
+  type ProofWindow,
+  showWindowFlag,
+} from "./proof-window.ts";
 import { runBoardCommand } from "../src/board-cli.ts";
 import { commission } from "../src/commission.ts";
 import { firstLine, type GateCore, startCore } from "./dev-gate.ts";
@@ -119,7 +124,7 @@ export async function shootGate5Window(o: {
     p(PLAT.platform === "win32" ? tmpdir() : "/tmp", "fg5-"),
   );
   let core: GateCore | undefined;
-  let kid: ReturnType<typeof spawn> | undefined;
+  let win: ProofWindow | undefined;
   let env: Record<string, string | undefined> = {};
   const run = (args: string[], timeout = 30_000) =>
     spawnSync(app, args, { env, encoding: "utf8", windowsHide: true, timeout });
@@ -156,9 +161,14 @@ export async function shootGate5Window(o: {
       p(appHome, "shared.json"),
       JSON.stringify({ "frame.welcomed": "finished" }),
     );
-    kid = spawn(app, [], { env, stdio: "ignore", detached: true });
-    kid.on("error", () => {});
-    kid.unref();
+    // Task P10.SS1.SH1.T171: never on the owner's desktop (dev/proof-window.ts).
+    win = openProofWindow({
+      app,
+      env,
+      appHome,
+      name: `fc-gate5-${process.pid}`,
+      show: showWindowFlag(),
+    });
 
     const limit = 60_000 * gateSlack();
     let up = Date.now();
@@ -208,12 +218,12 @@ export async function shootGate5Window(o: {
     }
     return saved;
   } finally {
-    if (kid !== undefined) {
+    if (win !== undefined) {
       run(["do", "window.close"], 5_000);
-      run(["do", "app.quit"], 10_000);
+      win.close();
       try {
-        if (kid.pid !== undefined && processAlive(kid.pid)) {
-          processEnd(kid.pid);
+        if (win.pid !== undefined && processAlive(win.pid)) {
+          processEnd(win.pid);
         }
       } catch {
         // already gone

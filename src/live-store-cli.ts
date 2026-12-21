@@ -8,6 +8,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getFleetHome, thisSector } from "./fleet-home.ts";
+import { selfCommand } from "./self-command.ts";
 import {
   type Connect,
   FLEET_BUCKET,
@@ -36,6 +37,8 @@ import {
   ensureUsersFile,
   grantMachine,
   isBcrypt,
+  readGrants,
+  writeUsers,
   MACHINE_NAME,
   usersDir,
 } from "./livestore-users.ts";
@@ -66,6 +69,8 @@ export interface LiveStoreCommandOptions {
   secrets?: SecretOptions;
   /** `join`: this machine's name in the store (default: its sector name, as one key token). */
   machineName?: string;
+  /** `join`: this machine's fleet name, as the other machines list it (default: `sector ls`'s this_machine row). */
+  fleetName?: () => string | null;
   /** `join`: run a fleetctl command on the Mac's sector (default: `fleetctl --fleet <hub> ...`). */
   remote?: (
     hub: string,
@@ -77,6 +82,8 @@ export interface LiveStoreCommandOptions {
   hash?: (password: string) => Promise<string>;
   /** Milliseconds to wait between sign-in tries while the store reloads its users (default 250). */
   retryMs?: number;
+  /** `rebuild`: the spacedocks whose records are read (default: this machine's list). */
+  spacedocks?: () => { name: string; path: string }[];
 }
 
 export const CONTAINER_NAME = "fleet-live-store";
@@ -84,7 +91,56 @@ export const MONITOR_URL = "http://127.0.0.1:8222";
 /** The sector the Mac answers to from the other machines, unless `--hub` says otherwise. */
 export const DEFAULT_HUB = "macos";
 const USAGE =
-  "Usage: fleetctl livestore <up|down|status [--json]|join [--hub <sector>] [--name <machine>]>";
+  "Usage: fleetctl livestore <up|down|status [--json]|join [--hub <sector>] [--name <machine>]|rebuild [--machine <name>] [--dry-run]>";
+
+/** `fleetctl livestore rebuild [--machine <name>] [--dry-run]`: this machine's keys from its records, or another's through --fleet. */
+async function runRebuild(
+  args: string[],
+  o: LiveStoreCommandOptions,
+): Promise<number> {
+  const at = args.indexOf("--machine");
+  const named = at < 0 ? undefined : args[at + 1];
+  const rest = at < 0 ? args : args.filter((_a, i) => i !== at && i !== at + 1);
+  if (
+    rest.some((a) => a !== "--dry-run") ||
+    (at >= 0 && (named === undefined || named.startsWith("--")))
+  ) {
+    o.err(USAGE);
+    return 2;
+  }
+  const dryRun = rest.includes("--dry-run");
+  const so = o.secrets ?? {};
+  const fleetHome = getFleetHome(so);
+  const own = readJoin(fleetHome)?.machine;
+  if (named !== undefined && nameToken(named) !== own) {
+    // Another machine's keys are written by that machine's own feed user: run it there.
+    const r = await (o.remote ?? defaultRemote)(named, [
+      "livestore",
+      "rebuild",
+      ...(dryRun ? ["--dry-run"] : []),
+    ]);
+    for (const l of r.out) o.out(l);
+    for (const l of r.err) o.err(l);
+    return r.code;
+  }
+  const { rebuild, rebuildLines } = await import("./livestore-rebuild.ts");
+  try {
+    const res = await rebuild({
+      fleetHome,
+      dryRun,
+      secrets: so,
+      ...(o.connect !== undefined ? { connect: o.connect } : {}),
+      ...(o.spacedocks !== undefined ? { spacedocks: o.spacedocks } : {}),
+    });
+    for (const l of rebuildLines(res)) o.out(l);
+    return 0;
+  } catch (e) {
+    o.err(
+      `fleetctl livestore rebuild: ${e instanceof Error ? e.message : String(e)}`,
+    );
+    return 1;
+  }
+}
 
 function defaultDir(): string {
   return join(
@@ -103,6 +159,7 @@ function defaultRun(
   const r = spawnSync(cmd, args, {
     encoding: "utf8",
     env: { ...process.env, ...env },
+    windowsHide: true,
   });
   return {
     code: r.status ?? 1,
@@ -205,6 +262,14 @@ async function defaultRemote(
   const code = await runInFleet(hub, args, {
     out: (l) => out.push(l),
     err: (l) => err.push(l),
+    // The remote's own answer comes through these (bytes), not through `out`: keep it, never print it
+    // (a machine's grant answer was printed and lost, so join said the Mac had not granted).
+    writeOut: (b) => {
+      out.push(...Buffer.from(b).toString("utf8").split(/\r?\n/));
+    },
+    writeErr: (b) => {
+      err.push(...Buffer.from(b).toString("utf8").split(/\r?\n/));
+    },
   });
   return { code, out, err };
 }
@@ -241,6 +306,29 @@ async function refused(attempt: () => Promise<unknown>): Promise<boolean> {
   }
 }
 
+/**
+ * This machine's fleet name: the one name every other machine and FleetView call it by (the `this_machine` row of
+ * `sector ls`: `macstudios-mac-studio`, `prince-desktop`), not its sector name (`macos`, `windows`). The store's keys
+ * start with it, so a page reads the same name from the store as from today's reads (task P26.SS3.SH1.T2).
+ */
+export function ownFleetName(): string | null {
+  try {
+    const [cmd = "fleetctl", ...lead] = selfCommand();
+    const r = spawnSync(cmd, [...lead, "sector", "ls", "--json"], {
+      encoding: "utf8",
+      timeout: 60000,
+      windowsHide: true,
+    });
+    const j = JSON.parse(String(r.stdout).replace(/^\uFEFF/, "")) as {
+      members?: Array<{ name?: string; how?: string }>;
+    };
+    const m = j.members?.find((x) => x.how === "this_machine");
+    return typeof m?.name === "string" && m.name ? m.name : null;
+  } catch {
+    return null;
+  }
+}
+
 /** `fleetctl livestore join [--hub <sector>] [--name <machine>]` */
 async function runJoin(
   args: string[],
@@ -266,7 +354,10 @@ async function runJoin(
     return 2;
   }
   const machine = nameToken(
-    o.machineName ?? value("--name") ?? thisSector({ ...so, fleetHome }),
+    o.machineName ??
+      value("--name") ??
+      (o.fleetName ?? ownFleetName)() ??
+      thisSector({ ...so, fleetHome }),
   );
   if (!MACHINE_NAME.test(machine)) {
     o.err(
@@ -416,6 +507,8 @@ export interface LiveStoreStatus {
   state: "up" | "down";
   version: string | null;
   buckets: BucketInfo[];
+  /** FleetView windows connected now (task P26.SS3.SH1.T1). */
+  windows: WindowConn[];
 }
 
 interface JszStream {
@@ -440,19 +533,61 @@ export function bucketsFromJsz(jsz: unknown): BucketInfo[] {
   return out.sort((x, y) => x.bucket.localeCompare(y.bucket));
 }
 
+/** A FleetView window connected to the store (task P26.SS3.SH1.T1): its machine's window user. */
+export interface WindowConn {
+  machine: string;
+  user: string;
+  ip: string | null;
+  since: string | null;
+}
+
+interface ConnzConn {
+  authorized_user?: string;
+  ip?: string;
+  start?: string;
+}
+
+/** The windows in a /connz?auth=true answer: every connection signed in as a `<machine>-window` user. */
+export function windowsFromConnz(connz: unknown): WindowConn[] {
+  const list = (connz as { connections?: ConnzConn[] })?.connections ?? [];
+  const out: WindowConn[] = [];
+  for (const c of list) {
+    const user = c.authorized_user ?? "";
+    if (!user.endsWith("-window")) continue;
+    out.push({
+      machine: user.slice(0, -"-window".length),
+      user,
+      ip: c.ip ?? null,
+      since: c.start ?? null,
+    });
+  }
+  return out.sort(
+    (x, y) =>
+      x.machine.localeCompare(y.machine) ||
+      String(x.since).localeCompare(String(y.since)),
+  );
+}
+
 export async function readLiveStoreStatus(
   getJson: (path: string) => Promise<unknown>,
 ): Promise<LiveStoreStatus> {
   try {
     const varz = (await getJson("/varz")) as { version?: string };
     const jsz = await getJson("/jsz?accounts=true&streams=true");
+    let windows: WindowConn[] = [];
+    try {
+      windows = windowsFromConnz(await getJson("/connz?auth=true&limit=1024"));
+    } catch {
+      /* a store without the connections page still says it is up */
+    }
     return {
       state: "up",
       version: varz.version ?? null,
       buckets: bucketsFromJsz(jsz),
+      windows,
     };
   } catch {
-    return { state: "down", version: null, buckets: [] };
+    return { state: "down", version: null, buckets: [], windows: [] };
   }
 }
 
@@ -472,6 +607,7 @@ export async function runLiveStoreCommand(
 ): Promise<number> {
   const sub = args[0];
   if (sub === "join") return runJoin(args.slice(1), o);
+  if (sub === "rebuild") return runRebuild(args.slice(1), o);
   if (sub === "grant") {
     // Plumbing for `join`, run on the Mac through --fleet. Prints one JSON line.
     if (refuseOffMac(o, sub)) return 1;
@@ -501,6 +637,14 @@ export async function runLiveStoreCommand(
         else {
           o.out("buckets:");
           for (const b of s.buckets) o.out(`  ${b.bucket}: ${b.keys} keys`);
+        }
+        if (s.windows.length === 0) o.out("windows: none connected");
+        else {
+          o.out("windows connected:");
+          for (const w of s.windows)
+            o.out(
+              `  ${w.machine} (${w.ip ?? "?"}, since ${w.since ?? "unknown"})`,
+            );
         }
       }
     }
@@ -535,7 +679,8 @@ export async function runLiveStoreCommand(
     return 0;
   }
 
-  ensureUsersFile(fleetHome);
+  // Rewritten from the grants every time: a change to what a user may do (feedPublish) reaches a running store at its next up.
+  writeUsers(fleetHome, readGrants(fleetHome));
   const ip = (o.tailscaleIp ?? defaultTailscaleIp(run))();
   if (ip === null) {
     o.err(

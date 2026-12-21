@@ -39,7 +39,12 @@ export function loginShellPath(
     const r = spawnSync(
       sh,
       ["-ilc", `printf '%s%s%s' '${START}' "$PATH" '${END}'`],
-      { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] },
+      {
+        encoding: "utf8",
+        timeout: 5000,
+        stdio: ["ignore", "pipe", "ignore"],
+        windowsHide: true,
+      },
     );
     const out = String(r.stdout ?? "");
     const a = out.indexOf(START);

@@ -43,6 +43,7 @@ import {
   readLastNudge,
   readStopFingerprint,
   refuseRepeatNudge,
+  sameNudgeText,
   sameStopFingerprint,
   writeLastNudge,
 } from "./nudge-limits.ts";
@@ -1250,6 +1251,8 @@ export async function runInboxCommand(
         const prev = readLastNudge(repo, task, opts);
         if (
           prev !== null &&
+          // Only an identical line is a repeat: a message with new content is always delivered.
+          sameNudgeText(prev.line, line) &&
           sameStopFingerprint(fingerprint, prev.fingerprint) &&
           !ownerAnsweredStop(repo, task, fingerprint, prev.at, opts)
         ) {

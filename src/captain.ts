@@ -37,9 +37,8 @@ import {
 import { admiralInbox, planetOf } from "./chain.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
+import { placementLabels } from "./agent-window.ts";
 import {
-  LABEL_HERDR_SPACE,
-  LABEL_HERDR_TAB,
   LABEL_ROLE,
   LABEL_SHIP,
   LABEL_SPACEDOCK,
@@ -140,14 +139,19 @@ export function captainNameOf(sprint: string): string {
 export function captainLabels(a: {
   ship: string;
   spacedock: string;
+  /** Also carry the Herdr window's labels (task P10.SS1.SH1.T171). Default false: headless. */
+  show?: boolean;
 }): Record<string, string> {
   return {
     [LABEL_SHIP]: a.ship,
     [LABEL_SPACEDOCK]: a.spacedock,
     [LABEL_ROLE]: ROLE_CAPTAIN,
     [LABEL_RANK]: RANK_CAPTAIN,
-    [LABEL_HERDR_SPACE]: a.spacedock,
-    [LABEL_HERDR_TAB]: herdrTabOf(a.spacedock, captainNameOf(a.ship)),
+    ...placementLabels(
+      a.spacedock,
+      herdrTabOf(a.spacedock, captainNameOf(a.ship)),
+      a.show === true,
+    ),
   };
 }
 
@@ -259,6 +263,8 @@ export interface CaptainStartInput {
   /** The most Commanders active at once. Default DEFAULT_DISPATCH_LIMIT. */
   limit?: number;
   readyTimeoutMs?: number;
+  /** Give the Captain a tab in the Herdr window (task P10.SS1.SH1.T171). Default false: headless. */
+  show?: boolean;
 }
 
 export interface CaptainStarted {
@@ -376,7 +382,11 @@ export async function startCaptain(
 
   const spacedock = f.charter.name ?? repoName(f.root, p.platform);
   const name = captainNameOf(f.ship.id);
-  const labels = captainLabels({ ship: f.ship.id, spacedock });
+  const labels = captainLabels({
+    ship: f.ship.id,
+    spacedock,
+    show: input.show === true,
+  });
   const message = renderCaptainBrief({
     plan: f.plan,
     ship: f.ship,
@@ -463,7 +473,7 @@ export async function startCaptain(
   } catch (e) {
     warnings.push(`could not ask the core to keep the Captain: ${problem(e)}`);
   }
-  if (deps.window !== undefined) {
+  if (input.show === true && deps.window !== undefined) {
     try {
       warnings.push(
         ...(await deps.window({

@@ -158,6 +158,11 @@ export interface HostOptions {
     args?: string[],
     options?: { timeout?: number; cwd?: string; stdin?: string },
   ) => Promise<ExecResult>;
+  /**
+   * The window's WebSocket stand-in (task P26.SS3.SH1.T2): opens a socket to the live store. Default: none, the
+   * check opens no sockets.
+   */
+  liveSocket?: (url: string) => Promise<unknown>;
   /** Reads a text file for the mod (tests); default: the real file. */
   readTextFile?: (path: string) => Promise<string | null>;
   /** Herdr's machines list (tests); default none. */
@@ -574,7 +579,8 @@ export function installHost(options: HostOptions = {}): void {
       build.module("websocket", () => ({
         exports: {
           WebSocket: {
-            connect: async () => {
+            connect: async (url: string) => {
+              if (H.o.liveSocket) return H.o.liveSocket(url);
               throw new Error("the screen check opens no sockets");
             },
           },

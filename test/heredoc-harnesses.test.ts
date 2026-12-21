@@ -34,6 +34,7 @@ import {
 import { ledgerPath, readLedger } from "../src/ledger.ts";
 import { report } from "../src/report.ts";
 import { transcriptDirName } from "../src/item-detail.ts";
+import { commitBerthWork } from "./berth-work.ts";
 
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fleetctl-hd-harness-")));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -372,6 +373,7 @@ describe("a done report flags a heredoc-written file when the berth has no enfor
     mkdirSync(join(root, ".fleet", "spacedock"), { recursive: true });
     git(root, "worktree", "add", "-q", "-b", "berth-t9", berth);
     installGuard({ berth, repo: root, task: "P1.T9", harness });
+    commitBerthWork(berth);
     const projects = fresh("projects");
     const top = git(berth, "rev-parse", "--show-toplevel").trim();
     const dir = join(projects, transcriptDirName(top));

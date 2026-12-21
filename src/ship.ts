@@ -62,7 +62,11 @@ export interface Launched {
 }
 
 function git(root: string, args: string[]): { ok: boolean; out: string } {
-  const r = spawnSync("git", args, { cwd: root, encoding: "utf8" });
+  const r = spawnSync("git", args, {
+    cwd: root,
+    encoding: "utf8",
+    windowsHide: true,
+  });
   return {
     ok: r.status === 0,
     out: r.status === 0 ? r.stdout.trim() : (r.stderr || r.stdout).trim(),

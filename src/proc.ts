@@ -39,10 +39,23 @@ export function processAlive(pid: number): boolean {
   }
   try {
     process.kill(pid, 0);
-    return true;
   } catch (e) {
     return (e as NodeJS.ErrnoException).code === "EPERM";
   }
+  return !isZombie(pid);
+}
+
+/**
+ * POSIX: a process that was killed but not yet reaped by its parent still answers
+ * `kill(pid, 0)`, yet it is dead. `ps` shows its state as `Z`.
+ */
+function isZombie(pid: number): boolean {
+  const r = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], {
+    encoding: "utf8",
+    timeout: 5_000,
+    windowsHide: true,
+  });
+  return (r.stdout ?? "").trim().startsWith("Z");
 }
 
 /** End a process outright, the way `SIGKILL` does on POSIX; a no-op when it is gone. */

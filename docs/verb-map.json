@@ -55,6 +55,15 @@
       "note": "the New agent builder (Agents > Templates > New agent): kits are read, the preview is the dry run's own answer, Save runs the same command for real; a template that fails the check is never saved"
     },
     {
+      "hp": "director",
+      "args": "<show|plan|set|override>",
+      "hpOutput": "none: new in fleetctl (agent limits, task P27.SS2.SH1.T4)",
+      "fleetctl": "fleetctl director show --json; fleetctl director plan --json; fleetctl director set cap <class|class.model> <n>; fleetctl director set machine <name> [--min-cloud <n>] [--max-cloud <n>] [--min-local <n>] [--max-local <n>] [--min-free-gb <n>] [--local-allowed true|false] [--degraded <why> | --not-degraded]; fleetctl director set order <names>; fleetctl director set primary <name>; fleetctl director override <target> <n|none> --until <time> --why <text> --root <dir>; fleetctl director override --end <n> --root <dir>",
+      "output": "json: { file, caps, model_caps, primary, machines, overrides } for show; { machines, classCaps, modelCaps } for plan; text for set and override",
+      "status": "implemented",
+      "note": "each machine's Settings tab and Agents > Limits: show and plan are reads (plan is a dry run); set and override are the only writes, and a value the charter check refuses changes nothing and shows its reason"
+    },
+    {
       "hp": "approve",
       "args": "<id>",
       "hpOutput": "text: approved; a message to the agent goes to the project chat",
@@ -80,6 +89,24 @@
       "output": "json: the same shape; content is empty for a binary file and cut at 1 MB (truncated)",
       "status": "implemented",
       "note": "the Changes tab's file view; the screen names the Task with tid and the spacedock with p"
+    },
+    {
+      "hp": "fs write",
+      "args": "",
+      "hpOutput": "json: { task, branch, path, size }",
+      "fleetctl": "fleetctl fs write --task <id> --path <p> --owner [--repo <path>] --json",
+      "output": "json: the same shape; the new content is read from standard input; refused from an agent's Berth, on main and in a public repository",
+      "status": "implemented",
+      "note": "the file view's Commit button, step one (the owner's edit, D5); the screen names the Task with tid and the spacedock with p"
+    },
+    {
+      "hp": "git commit",
+      "args": "",
+      "hpOutput": "json: { task, branch, sha, files, ledger }",
+      "fleetctl": "fleetctl git commit --task <id> --file <path> [-m <message>] --owner [--repo <path>] --json",
+      "output": "json: the same shape; commits on the Task branch through the Berth's commit hook (no co-author) and records git.owner_commit in the ledger",
+      "status": "implemented",
+      "note": "the file view's Commit button, step two (the owner's edit, D5); refused from an agent's Berth, on main and in a public repository"
     },
     {
       "hp": "fs tree",
@@ -368,6 +395,24 @@
       "output": "text: handed over <id> to <agent>",
       "status": "implemented",
       "note": "assigns the task, sends the new owner a mailbox message about it and keeps the same line as a task note"
+    },
+    {
+      "hp": "services list",
+      "args": "",
+      "hpOutput": "json: { this_host, services: [{ name, what, host, may_run_on, locked, movable, state, saw, checked_at, keeper }] }",
+      "fleetctl": "fleetctl services list --json",
+      "output": "json: the same shape",
+      "status": "implemented",
+      "note": "Machines > Services and each machine's Services tab; the page reads no file, only this answer"
+    },
+    {
+      "hp": "services move",
+      "args": "<name>",
+      "hpOutput": "text: the move's steps",
+      "fleetctl": "fleetctl services move <name> --to <machine>",
+      "output": "text: the move's steps; a locked service is always refused",
+      "status": "implemented",
+      "note": "the host picker and Move button on a movable service (OmniRoute, the plan home, the First Mate); a locked row shows no button"
     },
     {
       "hp": "task note",

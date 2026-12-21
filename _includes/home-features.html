@@ -1,10 +1,66 @@
-<!-- Section 4, Features (D14): three tabs, by job, by the five areas and by team size, from _data/features.yml.
-     Placeholder until the home page Task fills it; without JavaScript all three views show one after another. -->
+<!-- Section 4, Features (approved copy, section 4; D14: "ALl the above, use tabs to seperate the views"). Three
+     views of one file, _data/features.yml: by job, by the five areas (each feature tagged with who it helps) and by
+     team size. Each feature links to the manual section that shows it. Without JavaScript the three views show one
+     after another, each under its own heading; assets/js/home-page.js turns them into tabs (arrow keys, Home, End). -->
+{%- assign home_features = site.data.features.features -%}
 <section id="features" class="hyp-panel hyp-m-panel home-section" aria-labelledby="features-title">
   <header class="hyp-titlebar hyp-m-titlebar">
-    <h2 id="features-title" class="hyp-titlebar-title hyp-title-3">Features</h2>
+    <h2 id="features-title" class="hyp-titlebar-title hyp-title-3">Find what FleetCommand does for you</h2>
   </header>
   <div class="hyp-panel-body">
-    <p class="hyp-body home-placeholder">Coming with the home page: every feature by job, by area and by team size.</p>
+    <p class="hyp-body-lg home-intro">Every feature here ships today and links to the manual page that shows it. Pick the view that fits how you look at your work.</p>
+    <div class="hyp-tabs home-tabs" data-tabs>
+      <div class="hyp-tablist hyp-m-field home-tablist" role="tablist" aria-label="Feature views" hidden>
+        <button type="button" role="tab" class="hyp-tab hyp-label" id="features-tab-jobs" aria-controls="features-jobs" aria-selected="true">By job</button>
+        <button type="button" role="tab" class="hyp-tab hyp-label" id="features-tab-areas" aria-controls="features-areas" aria-selected="false" tabindex="-1">By the five areas</button>
+        <button type="button" role="tab" class="hyp-tab hyp-label" id="features-tab-sizes" aria-controls="features-sizes" aria-selected="false" tabindex="-1">By team size</button>
+      </div>
+
+      <div class="hyp-tabpanel home-tabpanel" id="features-jobs" aria-labelledby="features-jobs-title">
+        <h3 id="features-jobs-title" class="hyp-title-2 home-view-title">By job</h3>
+        <p class="hyp-body home-view-line">What each role used to do by hand, what FleetCommand does now, and what is still yours.</p>
+        <!-- for g in site.data.features.jobs: one row per job, in the rows look (_includes/look-rows.html). -->
+        {% include look-rows.html items=site.data.features.jobs card="home-card-group.html" art="features-job-" id="features-job-" vars="--look-rows-art-align: start; --look-rows-text-align: start" %}
+      </div>
+
+      <div class="hyp-tabpanel home-tabpanel" id="features-areas" aria-labelledby="features-areas-title">
+        <h3 id="features-areas-title" class="hyp-title-2 home-view-title">By the five areas</h3>
+        <p class="hyp-body home-view-line">Coding, devops, bug tracking, agents and orchestration, with who each feature helps.</p>
+        <div class="home-groups">
+{%- for g in site.data.features.areas %}
+          {%- assign list = home_features | where: "area", g.id %}
+          <section class="hyp-card hyp-m-card home-group" aria-labelledby="features-area-{{ g.id }}">
+            <h4 id="features-area-{{ g.id }}" class="hyp-card-title hyp-title-3">{{ g.title }}</h4>
+            <p class="hyp-body home-group-opening">{{ g.opening }}</p>
+            <ul class="home-feature-list">
+{%- for f in list %}
+              <li><a class="hyp-label" href="{% include home-doc.html to=f.manual %}">{{ f.title }}</a> <span class="hyp-small">{{ f.line }}</span>
+                <span class="home-helps hyp-small"><span class="hyp-sr">Helps: </span>{% for j in f.jobs %}{% assign job = site.data.features.jobs | where: "id", j | first %}<span class="hyp-badge hyp-badge--neutral hyp-small">{{ job.title }}</span>{% endfor %}</span></li>
+{%- endfor %}
+            </ul>
+          </section>
+{%- endfor %}
+        </div>
+      </div>
+
+      <div class="hyp-tabpanel home-tabpanel" id="features-sizes" aria-labelledby="features-sizes-title">
+        <h3 id="features-sizes-title" class="hyp-title-2 home-view-title">By team size</h3>
+        <p class="hyp-body home-view-line">What matters for one person, a small team or an organisation.</p>
+        <div class="home-groups">
+{%- for g in site.data.features.sizes %}
+          {%- assign list = home_features | where_exp: "f", "f.sizes contains g.id" %}
+          <section class="hyp-card hyp-m-card home-group" aria-labelledby="features-size-{{ g.id }}">
+            <h4 id="features-size-{{ g.id }}" class="hyp-card-title hyp-title-3">{{ g.title }}</h4>
+            <p class="hyp-body home-group-opening">{{ g.opening }}</p>
+            <ul class="home-feature-list">
+{%- for f in list %}
+              <li><a class="hyp-label" href="{% include home-doc.html to=f.manual %}">{{ f.title }}</a> <span class="hyp-small">{{ f.line }}</span></li>
+{%- endfor %}
+            </ul>
+          </section>
+{%- endfor %}
+        </div>
+      </div>
+    </div>
   </div>
 </section>

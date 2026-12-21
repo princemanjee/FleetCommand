@@ -98,10 +98,13 @@ describe("look-only peek of another machine's terminal (P1.SS2.SH1.T17)", () => 
     expect(tp.ICON_FONT).toBe("Symbols Nerd Font");
   });
 
-  it("says where it runs, its own size and that it is not resized", () => {
+  it("says where it runs, its own size, that it takes typing and that it is not resized", () => {
     expect(tp.peekNote("prince-desktop/t7r", { cols: 211, rows: 65 })).toBe(
-      "On prince-desktop at its own size, 211×65. Look only: it is not resized, so it reads the same here as in prince-desktop's window.",
+      "On prince-desktop at its own size, 211×65. Type here: each line goes on Enter, Ctrl+C and paste work. It is not resized, so it reads the same here as in prince-desktop's window.",
     );
+    expect(
+      tp.peekNote("prince-desktop/t7r", { cols: 211, rows: 65 }, false),
+    ).toContain("Look only until the bridge connects.");
   });
 
   it("with no bridge on either path it limps along on hc read every second, never resizing or attaching", async () => {

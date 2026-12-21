@@ -141,9 +141,30 @@ test("buckets are the KV_ streams, sorted, counted by distinct keys", () => {
   expect(bucketsFromJsz({})).toEqual([]);
 });
 
+// /connz?auth=true: two windows and the PC's feed (not a window), task P26.SS3.SH1.T1.
+const CONNZ = {
+  connections: [
+    {
+      authorized_user: "pc-window",
+      ip: "100.70.1.2",
+      start: "2026-12-20T17:01:00Z",
+    },
+    { authorized_user: "pc-feed", ip: "100.70.1.2", start: "x" },
+    {
+      authorized_user: "macos-window",
+      ip: "100.66.11.52",
+      start: "2026-12-20T17:00:00Z",
+    },
+  ],
+};
+
 test("status prints up with the version and buckets, or none yet, and --json", async () => {
   const getJson = async (p: string) =>
-    p.startsWith("/varz") ? { version: "2.15.4" } : JSZ;
+    p.startsWith("/varz")
+      ? { version: "2.15.4" }
+      : p.startsWith("/connz")
+        ? CONNZ
+        : JSZ;
   const r = rig({ getJson });
   expect(await runLiveStoreCommand(["status"], r.o)).toBe(0);
   expect(r.out).toEqual([
@@ -152,6 +173,9 @@ test("status prints up with the version and buckets, or none yet, and --json", a
     "buckets:",
     "  alpha: 0 keys",
     "  zeta: 3 keys",
+    "windows connected:",
+    "  macos (100.66.11.52, since 2026-12-20T17:00:00Z)",
+    "  pc (100.70.1.2, since 2026-12-20T17:01:00Z)",
   ]);
   const j = rig({ getJson });
   await runLiveStoreCommand(["status", "--json"], j.o);
@@ -162,6 +186,20 @@ test("status prints up with the version and buckets, or none yet, and --json", a
       { bucket: "alpha", keys: 0 },
       { bucket: "zeta", keys: 3 },
     ],
+    windows: [
+      {
+        machine: "macos",
+        user: "macos-window",
+        ip: "100.66.11.52",
+        since: "2026-12-20T17:00:00Z",
+      },
+      {
+        machine: "pc",
+        user: "pc-window",
+        ip: "100.70.1.2",
+        since: "2026-12-20T17:01:00Z",
+      },
+    ],
   });
   const empty = rig({
     getJson: async (p) => (p.startsWith("/varz") ? { version: "2.15.4" } : {}),
@@ -171,6 +209,7 @@ test("status prints up with the version and buckets, or none yet, and --json", a
     "live store: up",
     "version: 2.15.4",
     "buckets: none yet",
+    "windows: none connected",
   ]);
   const down = rig({
     getJson: async () => {
