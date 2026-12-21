@@ -979,6 +979,23 @@ export function sessionUsageChanges(
     : [{ bucket: "spend", key, op: "put", value: usage }];
 }
 
+/**
+ * What `spend panel`, `spend --period history` and `usage` printed on this machine (`<machine>._.panel`, `._.history`,
+ * `._.usage`): the dollars, shields and gateway split that no ledger record carries (task P26.SS4.SH1.T3). One whole
+ * answer per key; put only when it changed.
+ */
+export function spendReadChanges(
+  machine: string,
+  id: "panel" | "history" | "usage",
+  read: unknown,
+  current: Current = nothing,
+): KeyChange[] {
+  const key = machineKey(machine, id);
+  return JSON.stringify(current("spend", key)) === JSON.stringify(read)
+    ? []
+    : [{ bucket: "spend", key, op: "put", value: read }];
+}
+
 // ------------------------------------------------------------------ files beside the plan
 
 /** Bugs from `.fleet/ledger/bugs.json` (an array of bug records): one key per bug; gone bugs deleted. */

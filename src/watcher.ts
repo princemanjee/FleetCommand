@@ -172,6 +172,7 @@ import {
 import { getVersion } from "./version.ts";
 import { terminalAgentPass } from "./livestore-agents.ts";
 import { createFeed, type Feed, type FeedOptions } from "./livestore-feed.ts";
+import { readSpendValues } from "./livestore-spend.ts";
 import { homedir } from "node:os";
 import { writeTokenRecords } from "./token-ledger.ts";
 import { monitorSpacedock } from "./vice-admiral.ts";
@@ -1184,6 +1185,9 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
       o.connect,
       listSpacedocks({ fleetHome: o.fleetHome }).map((s) => s.name),
     );
+  // The Spend page's dollars, shields and usage on this machine, put into the store about once a minute (task P26.SS4.SH1.T3).
+  const spendPass = () =>
+    readSpendValues((args) => runSelf(args, feedHome), new Date());
   try {
     liveFeed =
       o.liveFeed === null
@@ -1192,6 +1196,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
             fleetHome: feedHome,
             log: o.log,
             agentPass: livePass,
+            spendPass,
             machinePass: () => ({
               version: getVersion(),
               os: process.platform,
@@ -1221,6 +1226,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
             fleetHome: feedHome,
             log: o.log,
             agentPass: livePass,
+            spendPass,
             machinePass: () => ({
               version: getVersion(),
               os: process.platform,
@@ -1980,6 +1986,30 @@ export async function servicesPass(
     if (why) log?.(`services: ${why}`);
   }
   return lines;
+}
+
+/** Runs `fleetctl <args>` on this machine (this same program) and gives what it printed; never rejects. */
+function runSelf(
+  args: string[],
+  fleetHome: string,
+): Promise<{ code: number; stdout: string; stderr: string }> {
+  const [cmd, ...pre] = selfCommand();
+  return new Promise((res) => {
+    execFile(
+      cmd as string,
+      [...pre, ...args],
+      {
+        env: { ...process.env, FLEET_HOME: fleetHome },
+        timeout: 120_000,
+        windowsHide: true,
+        maxBuffer: 16 * 1024 * 1024,
+      },
+      (e, stdout, stderr) => {
+        const code = e === null ? 0 : typeof e.code === "number" ? e.code : 1;
+        res({ code, stdout: String(stdout), stderr: String(stderr) });
+      },
+    );
+  });
 }
 
 function childCheck(fleetHome: string): Promise<Answer[]> {
