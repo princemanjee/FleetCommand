@@ -585,7 +585,7 @@ export function repoName(root: string, platform?: Platform): string {
   return parts[parts.length - 1] ?? "spacedock";
 }
 
-function systemTempRoots(): string[] {
+export function systemTempRoots(): string[] {
   const roots = [tmpdir(), "/tmp", "/private/tmp", "/var/tmp"];
   for (const r of [...roots]) {
     try {
@@ -612,11 +612,34 @@ export function isScratchInRealHome(
   if (opts.fleetHome !== undefined && opts.fleetHome.trim() !== "")
     return false;
   const named = env[FLEET_HOME_ENV];
-  if (named !== undefined && named.trim() !== "") return false;
+  // A home named by FLEET_HOME that is the machine's real one (a shell that exported it) is still
+  // the real fleet home: only a throwaway home of the run's own takes a scratch repository.
+  if (named !== undefined && named.trim() !== "") {
+    const { [FLEET_HOME_ENV]: _unset, ...rest } = env;
+    const realDefault = getFleetHome({
+      ...opts,
+      fleetHome: undefined,
+      env: rest,
+    });
+    if (!sameFolder(named, realDefault, opts)) return false;
+  }
+  return isInTempFolder(path, opts.tempRoots);
+}
+
+function sameFolder(a: string, b: string, opts: FleetHomeOptions): boolean {
+  const p = {
+    platform: process.platform as Platform,
+    home: opts.home ?? homedir(),
+  };
+  return registryKey(normalizePath(a, p), p) === registryKey(b, p);
+}
+
+/** True when `path` is the system's temporary folder or lies inside it (any spelling of it). */
+export function isInTempFolder(path: string, tempRoots?: string[]): boolean {
   const norm = (s: string): string =>
     s.replaceAll("\\", "/").replace(/\/+$/, "").toLowerCase();
   const target = norm(path);
-  return (opts.tempRoots ?? systemTempRoots()).some((r) => {
+  return (tempRoots ?? systemTempRoots()).some((r) => {
     const root = norm(r);
     return root !== "" && (target === root || target.startsWith(`${root}/`));
   });

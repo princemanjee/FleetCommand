@@ -20,6 +20,7 @@ import {
 import { EXCLUDE_ENTRY, SILO_DIR, removeExcludeEntry } from "./commission.ts";
 import {
   getFleetHome,
+  isInTempFolder,
   readSpacedockRegistry,
   registryKey,
   spacedockMirrorDir,
@@ -35,6 +36,8 @@ export interface DecommissionOptions {
   fleetHome?: string;
   /** Remove berths that still hold uncommitted or unmerged work. */
   force?: boolean;
+  /** Folders counted as temporary by `spacedock rm --force` (default: the system's). */
+  tempRoots?: string[];
 }
 
 export interface DecommissionResult {
@@ -202,9 +205,17 @@ export function removeMissingSpacedock(
   const hit = hits[0];
   if (hit === undefined) return null;
   const path = normalizePath(hit.path, p);
-  if (!isMissing(path))
+  // --force also takes a registration whose folder is a temporary folder (a test's or a proof's)
+  // and still exists; the folder itself is never touched.
+  const tempForced =
+    o.force === true && isInTempFolder(path, o.tempRoots) && !isMissing(path);
+  if (!isMissing(path) && !tempForced)
     throw new DecommissionError(
-      `${path} exists: use fleetctl decommission ${path}`,
+      `${path} exists: use fleetctl decommission ${path}${
+        o.force === true
+          ? " (--force only takes a folder in the temporary folder)"
+          : ""
+      }`,
     );
   const removed: string[] = [];
   writeSpacedockRegistry(
