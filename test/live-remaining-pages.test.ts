@@ -1,11 +1,55 @@
 // Task P26.SS4.SH1.T3: Machines, Ship's Log, Topology and Bugs read the live values (mods/fleet-view/livepages.js): no program,
 // no file, no other machine. The fan-out refresh starts only where no store is joined (lib.js).
 import { describe, expect, test } from "bun:test";
+import "./herdr-mod-mock.ts";
 
 // @ts-expect-error plain JS module of the FleetView mod
 const pages: any = await import("../mods/fleet-view/livepages.js");
 // @ts-expect-error plain JS module of the FleetView mod
 const store: any = await import("../mods/fleet-view/livestore.js");
+// @ts-expect-error plain JS module of the FleetView mod
+const lib: any = await import("../mods/fleet-view/lib.js");
+
+describe("the fan-out refresh (decisions D4, D7 step 5)", () => {
+  test("with a store joined, the fleet-wide refresh starts no program and the Machines page reads memory", async () => {
+    lib.liveValues().buckets.clear();
+    lib
+      .liveValues()
+      .set(
+        "fleet",
+        "mac._.machine",
+        { reachable: true, os: "darwin", planHome: { here: true } },
+        1,
+      );
+    lib
+      .liveValues()
+      .set("fleet", "fc-a._.machine", { reachable: true, os: "linux" }, 1);
+    lib.setLivePending(false);
+    lib.setLiveWho({ here: "mac", home: "mac" });
+    lib.setLiveState({ phase: "live", error: null });
+    const before = lib.fleetctlStarts();
+    const runs = lib.fanoutRuns();
+    // An hour of pages asking: every ask is answered from memory.
+    for (let i = 0; i < 120; i++) await lib.fleetData({ fresh: i % 10 === 0 });
+    const machines = await lib.loadMachines();
+    expect(lib.fleetctlStarts()).toBe(before);
+    expect(lib.fanoutRuns().started).toBe(runs.started);
+    expect(lib.fanoutRuns().spared).toBeGreaterThan(runs.spared);
+    expect(machines.map((m: any) => [m.name, m.hostedBox])).toEqual([
+      ["mac", false],
+      ["fc-a", true],
+    ]);
+    expect(machines[0].here).toBe(true);
+  });
+  test("with no store joined, the fleet-wide refresh runs as before", async () => {
+    lib.setLiveWho({ here: null }); // no join.json: no machine name
+    lib.setLiveState({ phase: "off", error: null });
+    const runs = lib.fanoutRuns();
+    await lib.fleetData({ fresh: true }).catch(() => null);
+    expect(lib.fanoutRuns().started).toBeGreaterThan(runs.started);
+    expect(lib.fanoutRuns().spared).toBe(runs.spared);
+  });
+});
 
 function filled() {
   const v = new store.LiveValues();
