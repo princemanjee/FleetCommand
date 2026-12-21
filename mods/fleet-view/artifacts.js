@@ -9,7 +9,7 @@ import { T } from "./tokens.js";
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { settings, setShared } from "herdr";
-import { view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet, spacedockLabel, fleetData, machineChip, machineShort } from "./lib.js";
+import { view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet, spacedockLabel, fleetData, machineChip, machineShort, liveState, liveWasLive, pause } from "./lib.js";
 import { DEFAULT_LABELS, LEVELS, rollUpStatuses, onePlanCopies, machineCounts, detailRows } from "./planmodel.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { DEMO_PROJECT } from "./demo.js";
@@ -139,9 +139,23 @@ export async function loadArtifacts(force = false) {
     A.list = [...(await spacedockPlans()), ...all.sort((a, b) => String(b.mtime).localeCompare(String(a.mtime)))];
     if (!A.sel && A.list.length) A.sel = A.list[0].key;
   } catch {}
+  // Task P10.SS1.SH1.T230 (P30 audit rows 18 to 21): while the live store is on its first read (about 15 s after start)
+  // no spacedock is known yet, and the page said "No plans yet: no spacedock has a plan" and dropped a plan-pick. A read
+  // with no spacedock plan then is not a read: the page says "Loading plans…" and asks again in 2 s.
+  A.early = !A.list.some((x) => x.spacedock) && firstLiveRead();
   // An early empty read (before spacedocks loaded) retries in 5 s instead of staying empty for a minute.
-  A.at = A.list.length ? Date.now() : Date.now() - EVERY + 5000; A.busy = 0;
+  A.at = A.early ? 0 : A.list.length ? Date.now() : Date.now() - EVERY + 5000;
+  A.retryAt = A.early ? Date.now() + 2000 : 0;
+  A.busy = 0;
 }
+/** The window's live store is still on its first read: not live yet in this window (values seeded from last.json aside), not down. */
+export function firstLiveRead() {
+  if (liveWasLive()) return false;
+  const p = liveState()?.phase;
+  return p === "connecting" || p === "loading";
+}
+/** Whether the page should start a read now (task P10.SS1.SH1.T230: an early empty read waits 2 s before the next). */
+export const artifactsWantRead = (now = Date.now()) => !A.at && !A.busy && now >= (A.retryAt ?? 0);
 async function loadBody(a) {
   if (a.spacedock) return a.body;
   const id = safe(a.id);
@@ -201,7 +215,14 @@ export const countedLabel = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 export async function planGo(id, pick) {
   if (!A.at) await loadArtifacts();
   const want = String(id ?? "").trim();
-  const a = A.list.find((x) => arr(x.body?.tree).some((y) => y.id === want));
+  const find = () => A.list.find((x) => arr(x.body?.tree).some((y) => y.id === want));
+  // Task P10.SS1.SH1.T230: a pick sent while the live store is on its first read waits for the plans (up to 20 s), as
+  // the owner would, instead of saying "Not in any plan".
+  for (let i = 0; !find() && (A.early || firstLiveRead()) && i < 20; i++) {
+    await pause(1000);
+    await loadArtifacts(true);
+  }
+  const a = find();
   if (!a) return false;
   const items = arr(a.body.tree);
   const byId = new Map(items.map((x) => [x.id, x]));
@@ -570,7 +591,8 @@ export function artifactSourceLabel(a, project, own) {
 
 // ------------------------------------------------------------ view
 export function artifactsView(ws, t, cx) {
-  if (!A.at && !A.busy) cx.spawn(async (cx) => { await loadArtifacts(); cx.notify(); });
+  if (artifactsWantRead()) cx.spawn(async (cx) => { await loadArtifacts(); cx.notify(); });
+  else if (!A.at && !A.busy && A.retryAt && A.timerFor !== A.retryAt) { A.timerFor = A.retryAt; try { cx.timer?.after?.(Math.max(50, A.retryAt - Date.now()), (c) => c?.notify?.()); } catch {} } // draws again to ask again (T230)
   const v = view();
   if (v.tab && v.at !== A.vat) { A.tab = v.tab; A.vat = v.at; A.wantPlan = v.plan ? String(v.plan) : v.tab !== "plan"; }
   const list = A.list;

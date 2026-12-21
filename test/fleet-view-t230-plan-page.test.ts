@@ -300,6 +300,36 @@ describe("Artifacts: a project's plan entry (task P10.SS1.SH1.T230, inbox 1)", (
     expect(entry.body.text).toContain(`${count("epic")} Planets`);
     expect(entry.hasTree).toBe(true);
   });
+  it("during the live store's first read an empty read is 'Loading plans…', never 'No plans yet' (P30 audit rows 18-21)", async () => {
+    const art: Mod = await import(
+      pathToFileURL(joinPath(p, modDir, "artifacts.js")).href
+    );
+    const lib2: Mod = await import(
+      pathToFileURL(joinPath(p, modDir, "lib.js")).href
+    );
+    lib2.setLiveWho({ here: "mac", home: "mac" });
+    // A window just started: values seeded from live/last.json are held, the store not live yet.
+    (globalThis as { __fvLive?: { wasLive?: boolean } }).__fvLive!.wasLive =
+      false;
+    lib2.setLiveState({ phase: "loading", error: null });
+    expect(lib2.liveWasLive()).toBe(false);
+    try {
+      expect(art.firstLiveRead()).toBe(true);
+      await art.loadArtifacts(true);
+      const page = art.artifactsView({}, theme, cx);
+      expect(words(page)).toContain("Loading plans…");
+      expect(words(page)).not.toContain("No plans yet");
+      // Asked again only after 2 s.
+      expect(art.artifactsWantRead(Date.now())).toBe(false);
+      expect(art.artifactsWantRead(Date.now() + 2500)).toBe(true);
+      // The store down (not a first read): an empty read is a read.
+      lib2.setLiveState({ phase: "down", error: "x" });
+      expect(art.firstLiveRead()).toBe(false);
+    } finally {
+      lib2.setLiveState({ phase: null, error: null });
+      lib2.setLiveWho({ here: null, home: null });
+    }
+  });
   it("the home's copy is kept when it has the plan, and when no copy has one", async () => {
     const art: Mod = await import(
       pathToFileURL(joinPath(p, modDir, "artifacts.js")).href
