@@ -130,3 +130,12 @@ Window, All fleets: each of 9 fleets reads "0 spacedocks · 0 ships · 0 captain
 - Did not run the Mac or ROG; every result is the PC.
 
 Screenshots not kept in the repo (size) were in the session's scratch folder: the Map frame, the Limits frame and the look-only terminal frame.
+
+## Added on the supervisor's request (message 1): TURN reads 0 for working agents
+
+Seen 21 Dec about 09:15 with `fleetctl agent ls`: T5 (`t1cs`, claude-code, working, 2 minutes in, cost $0.02 on its status line) shows TURN 0; Mac `cmd-p10.ss1.sh1.t229/230/231` (working) show 0; T1 to T4 (done) show 1; the first mate shows 1149.
+
+- **Where TURN comes from:** `src/agent-cli.ts:235` prints `r.turn`, which is `t.turn ?? 0` (`src/adapters.ts:2016`) from herdr-core's `terminal.get`. It is the core's own counter (`hc get t1cs` gives `"turn":0`). It is not read from the transcript. The Agents page does not show it (no `turn` in `mods/fleet-view/agentsview.js` or `lib.js`).
+- **What moves it:** `src/herdr/types.ts:83,281` say it is "the turn when the text went in", reported by `terminal.send` and `terminal.keys`, and `src/herdr/events.ts:167` copies `turn` events. So it counts text that went in through the core. Claude Code has no `messageFlag` (only agy and one other class set `-i`, `adapters.ts:939,1011`), so its brief goes in by `terminal.send` (`adapters.ts:1863`), which is why T1 to T4 read 1 after theirs.
+- **Why it stays 0:** not found. A working agent at 0 means the core saw no text go in, yet the agent is working. Candidates, none proven: the brief was pasted by a path the core does not count; the core is still holding the send (it waits for 3 s of quiet, up to 60 s after a person's last key, `docs/development.md:905`); or the counter lags the status. T5 was redispatched at 15:11Z (second `ship.dispatch`, kind build), which fits a freshly started terminal, but it was already working with its title set. The core is a separate program and its counter code is not in this repo.
+- **Effect:** TURN is not a safe "is it doing something" signal. `adapters.ts:1938` (late-landed brief check) and `src/token-ledger.ts:224` (`reading.turn <= done` skips usage) both rely on it, so a stuck 0 may also hide token usage for that agent. That second point is from reading the code, not tested.
