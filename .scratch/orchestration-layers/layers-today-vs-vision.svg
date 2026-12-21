@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" font-family="Helvetica, Arial, sans-serif" font-size="13">
+  <rect width="960" height="560" fill="#0f1420"/>
+  <text x="480" y="30" fill="#e8ecf4" font-size="18" text-anchor="middle" font-weight="bold">How work is commanded: written, running, and the owner's chain</text>
+
+  <!-- column headers -->
+  <text x="160" y="64" fill="#9fb3d9" font-size="15" text-anchor="middle" font-weight="bold">As written (D18, chain.ts)</text>
+  <text x="480" y="64" fill="#f2b366" font-size="15" text-anchor="middle" font-weight="bold">What actually runs (Mac ledger)</text>
+  <text x="800" y="64" fill="#7fd6a4" font-size="15" text-anchor="middle" font-weight="bold">Owner's chain (D31)</text>
+
+  <!-- column 1: as written -->
+  <g fill="#1d2738" stroke="#9fb3d9">
+    <rect x="60" y="80" width="200" height="34" rx="6"/>
+    <rect x="60" y="130" width="200" height="34" rx="6"/>
+    <rect x="60" y="180" width="200" height="34" rx="6"/>
+    <rect x="60" y="230" width="200" height="34" rx="6"/>
+    <rect x="60" y="280" width="200" height="34" rx="6"/>
+    <rect x="60" y="330" width="200" height="34" rx="6"/>
+    <rect x="60" y="380" width="200" height="34" rx="6"/>
+  </g>
+  <g fill="#e8ecf4" text-anchor="middle">
+    <text x="160" y="102">Fleet Admiral (owner)</text>
+    <text x="160" y="152">Orchestrator (one)</text>
+    <text x="160" y="202">First Mate (per machine)</text>
+    <text x="160" y="252">Admiral (per Planet)</text>
+    <text x="160" y="302">Captain (every Ship)</text>
+    <text x="160" y="352">Commander (per Task)</text>
+    <text x="160" y="402">Fighter (per Target)</text>
+  </g>
+  <g stroke="#9fb3d9" stroke-width="2">
+    <line x1="160" y1="114" x2="160" y2="130"/><line x1="160" y1="164" x2="160" y2="180"/>
+    <line x1="160" y1="214" x2="160" y2="230"/><line x1="160" y1="264" x2="160" y2="280"/>
+    <line x1="160" y1="314" x2="160" y2="330"/><line x1="160" y1="364" x2="160" y2="380"/>
+  </g>
+  <text x="160" y="440" fill="#9fb3d9" text-anchor="middle">7 layers, 5 of them agents that judge</text>
+
+  <!-- column 2: running -->
+  <g fill="#1d2738" stroke="#f2b366">
+    <rect x="380" y="80" width="200" height="34" rx="6"/>
+    <rect x="380" y="180" width="200" height="34" rx="6"/>
+    <rect x="380" y="280" width="200" height="34" rx="6" stroke-dasharray="5 4"/>
+    <rect x="380" y="330" width="200" height="34" rx="6"/>
+    <rect x="380" y="380" width="200" height="34" rx="6"/>
+  </g>
+  <g fill="#e8ecf4" text-anchor="middle">
+    <text x="480" y="102">Fleet Admiral (owner)</text>
+    <text x="480" y="202">First Mate (PC, ROG)</text>
+    <text x="480" y="302">Director (code, 0 tokens)</text>
+    <text x="480" y="352">Commander: 278 starts</text>
+    <text x="480" y="402">Fighter: 3 starts</text>
+  </g>
+  <g fill="#f2b366" text-anchor="middle" font-size="12">
+    <text x="480" y="152">Orchestrator: 0 records</text>
+    <text x="480" y="252">Admiral: 0 · Captain: 0 messages</text>
+  </g>
+  <g stroke="#f2b366" stroke-width="2">
+    <line x1="480" y1="114" x2="480" y2="136"/><line x1="480" y1="158" x2="480" y2="180"/>
+    <line x1="480" y1="214" x2="480" y2="236"/><line x1="480" y1="258" x2="480" y2="280"/>
+    <line x1="480" y1="314" x2="480" y2="330"/><line x1="480" y1="364" x2="480" y2="380"/>
+  </g>
+  <text x="480" y="440" fill="#f2b366" text-anchor="middle">Every decision goes up to the First Mate or owner</text>
+  <text x="480" y="458" fill="#f2b366" text-anchor="middle">Bugs Ship holds 405 Tasks, flat</text>
+
+  <!-- column 3: the owner's chain, D31 -->
+  <g fill="#1d2738" stroke="#7fd6a4">
+    <rect x="690" y="80" width="220" height="28" rx="6"/>
+    <rect x="690" y="117" width="220" height="28" rx="6"/>
+    <rect x="690" y="154" width="220" height="28" rx="6" stroke-dasharray="5 4"/>
+    <rect x="690" y="191" width="220" height="28" rx="6"/>
+    <rect x="690" y="228" width="220" height="28" rx="6"/>
+    <rect x="690" y="265" width="220" height="28" rx="6"/>
+    <rect x="690" y="302" width="220" height="28" rx="6"/>
+    <rect x="690" y="339" width="220" height="28" rx="6"/>
+    <rect x="690" y="376" width="220" height="28" rx="6"/>
+  </g>
+  <g fill="#e8ecf4" text-anchor="middle" font-size="12">
+    <text x="800" y="98">Fleet Admiral (owner)</text>
+    <text x="800" y="135">Orchestrator (= First Mate)</text>
+    <text x="800" y="172">Director (code or agent: D10)</text>
+    <text x="800" y="209">Machine agent (each machine)</text>
+    <text x="800" y="246">Epic agent: Admiral</text>
+    <text x="800" y="283">Feature agent: Commodore (new)</text>
+    <text x="800" y="320">Sprint agent: Captain</text>
+    <text x="800" y="357">Task agent: Commander</text>
+    <text x="800" y="394">Work item agent: Fighter</text>
+  </g>
+  <g stroke="#7fd6a4" stroke-width="2">
+    <line x1="800" y1="108" x2="800" y2="117"/><line x1="800" y1="145" x2="800" y2="154"/>
+    <line x1="800" y1="182" x2="800" y2="191"/><line x1="800" y1="219" x2="800" y2="228"/>
+    <line x1="800" y1="256" x2="800" y2="265"/><line x1="800" y1="293" x2="800" y2="302"/>
+    <line x1="800" y1="330" x2="800" y2="339"/><line x1="800" y1="367" x2="800" y2="376"/>
+  </g>
+  <path d="M915 390 C 945 300, 945 200, 915 131" fill="none" stroke="#7fd6a4" stroke-width="1.5" stroke-dasharray="4 3"/>
+  <text x="800" y="440" fill="#7fd6a4" text-anchor="middle">Every layer an orchestrator of its level;</text>
+  <text x="800" y="458" fill="#7fd6a4" text-anchor="middle">questions go up one level at a time;</text>
+  <text x="800" y="476" fill="#7fd6a4" text-anchor="middle">every ask through grill, spec, tickets (D32)</text>
+
+  <text x="480" y="520" fill="#8a94a8" text-anchor="middle" font-size="12">Dashed box: open question. Counts: the Mac's .fleet/ledger in the primary checkout, 20 Dec 2026, this Mac only.</text>
+</svg>
