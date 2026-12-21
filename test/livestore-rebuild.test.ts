@@ -358,6 +358,32 @@ test("keys no record backs are deleted; another machine's keys and the watcher's
   expect(again.changed).toBe(0);
 });
 
+test("the watcher's spend reads (panel, history, usage, waste and their parts) survive a rebuild untouched", async () => {
+  const r = await rig();
+  r.join();
+  fillLedger(r);
+  writePlan(r, ["P1"]);
+  const store = fakeStore();
+  await rebuild(opts(r, store));
+  const kept = [
+    "pc._.panel",
+    "pc._.history",
+    "pc._.usage",
+    "pc._.waste",
+    "pc._.waste.part.0",
+    "pc._.waste.part.1",
+  ];
+  for (const k of kept) store.put("spend", k, { k });
+  // a stale spend day no record backs is still deleted
+  store.put("spend", "pc.dock.2001-01-01", { n: 1 });
+  const before = Object.fromEntries(store.keys("spend"));
+  const res = await rebuild(opts(r, store));
+  expect(res.deleted).toBe(1);
+  for (const k of kept) expect(store.keys("spend").get(k)).toBe(before[k]);
+  expect(store.keys("spend").has("pc.dock.2001-01-01")).toBe(false);
+  expect((await rebuild(opts(r, store))).changed).toBe(0);
+});
+
 test("a changed value is put back; an agent's live status from the watcher is kept in it", async () => {
   const r = await rig();
   r.join();
