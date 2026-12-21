@@ -9,6 +9,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   BUCKETS,
+  PUT_LIMIT,
   RECORD_KINDS,
   STORE_LIMIT,
   VALUE_LIMIT,
@@ -113,7 +114,7 @@ export function keysSection(
     "",
     "The mapping is pure functions in `src/livestore-keys.ts` (record, plan or watcher pass in, key changes out), tested over real ledger samples in `test/fixtures/livestore/` by `test/livestore-keys.test.ts`. A record sent twice changes nothing. The page list is `src/livestore-pages.ts`; this section is printed from it by `bun scripts/livestore-keys-table.ts --write`, and the test fails when the two differ.",
     "",
-    `Each value is meant to stay under ${VALUE_LIMIT / 1024} KB; the store's limit is ${STORE_LIMIT / 1048576} MB per message.`,
+    `Each value is meant to stay under ${VALUE_LIMIT / 1024} KB; the store's limit is ${STORE_LIMIT / 1048576} MB per message. A watcher spend answer over ${VALUE_LIMIT / 1024} KB is put as parts (\`<key>.part.<i>\`) under a small head at the key, and the feed never sends a value over ${PUT_LIMIT} bytes: it leaves it out and logs it (task P10.SS1.SH1.T224).`,
     "",
     "### Buckets and the largest value measured",
     "",
