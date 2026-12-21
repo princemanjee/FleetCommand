@@ -28,7 +28,7 @@ const defaultReadTextFile: ReadTextFileHandler = async (path: string) =>
 // held in memory (never the real app home), so a send in a test is kept and goes on as in the window.
 export const memoryFiles = new Map<string, string>();
 const inMemory = (path: string) =>
-  /\/mods\/fleet-view\/\.gen\/(owner-inputs\/|drafts\.json$)/.test(
+  /\/mods\/fleet-view\/\.gen\/(owner-inputs\/|owner-inputs\.log$|drafts\.json$)/.test(
     String(path).replace(/\\/g, "/"),
   );
 
