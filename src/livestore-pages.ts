@@ -677,6 +677,16 @@ export const PAGE_FIELDS: PageField[] = [
   },
   {
     page: "spend",
+    field:
+      "Dollars, by dimension, week and month, the gateway split and Tokens by Task; the history; the session-log usage (each as its program prints it on that machine)",
+    recorded: "text",
+    bucket: "spend",
+    key: "<m>._.panel, <m>._.history, <m>._.usage and <m>._.waste",
+    sources: ["watcher:spend panel"],
+    code: "spendview.js refresh, src/livestore-spend.ts",
+  },
+  {
+    page: "spend",
     field: "Each Ship's shield (budget)",
     recorded: "text",
     bucket: "fleet",
@@ -702,6 +712,7 @@ export const WATCHER_SOURCES: Record<string, string> = {
   sectors: "machinePassChanges",
   "fleet settings": "machinePassChanges",
   "session logs": "sessionUsageChanges",
+  "spend panel": "spendReadChanges",
   "assimilation list": "assimilationChanges",
 };
 

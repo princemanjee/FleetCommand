@@ -1121,7 +1121,22 @@ export function storeChanged() {
   for (const e of [ST.fleet, ST.snaps, ...ST.sd.values()]) if (e) e.fresh = true;
 }
 const FLEET_TIMEOUT = 120000;
+// Task P26.SS4.SH1.T3 (D4, D7 step 5): the timed fleet-wide refresh (`screen fleet`, a program on every machine) runs only
+// where no store is joined. With a store joined no page reads it: they draw from the live values, and while the store is
+// down nothing falls back to it. `fanoutRuns()` counts what started and what a joined store spared, for the proof.
+const FANOUT = (globalThis.__fvFanout ??= { started: 0, spared: 0 });
+export const fanoutRuns = () => ({ ...FANOUT });
+/** Whether this machine has joined the live store (join.json read; never in a demo). Its fleet-wide fan-out does not run. */
+export const liveJoined = () => !demo() && Boolean(LIVE.here);
+// What the callers of the fleet-wide answer still read of it, from the live values: the plan home and the supervisor
+// (this machine's state value). Everything else they once took from it comes from the live values directly.
+function liveFleetStub() {
+  const m = LIVE.here ? LIVE.values.get("fleet", `${LIVE.here}._.machine`) : null;
+  return { groups: [], terminals: [], planHome: m?.planHome ?? null, supervisor: m?.supervisor ?? null, live: true };
+}
 async function fetchFleet(snapshots) {
+  if (liveJoined()) { FANOUT.spared++; return liveFleetStub(); }
+  FANOUT.started++;
   const r = await fleetctl(["screen", "fleet"], { json: true, snapshots: snapshots || undefined, "stats-path": statsPath() }, snapshots ? 2 * FLEET_TIMEOUT : FLEET_TIMEOUT);
   const j = r.ok && r.json && typeof r.json === "object" && Array.isArray(r.json.groups) ? r.json : null;
   if (!j) noteOldFleetctl(r);
@@ -1249,6 +1264,22 @@ export function liveProjectsNow() {
   cacheSpacedocks(list);
   return list;
 }
+/**
+ * What `spend panel`, `spend --period history` or `usage` printed on a machine, from the live values: { ok, json, err } as `hp`
+ * answers (task P26.SS4.SH1.T3). The watcher of each machine puts them about once a minute (src/livestore-spend.ts).
+ */
+export function liveSpendRead(fleet, kind) {
+  const m = isLocalFleet(fleet) ? LIVE.here : String(fleet ?? "").replace(/[^A-Za-z0-9_-]/g, "_");
+  const v = LIVE.values.get("spend", `${m}._.${kind}`);
+  if (!v) return { ok: false, json: null, err: `The live store has no ${kind} read from ${isLocalFleet(fleet) ? "this machine" : fleet} yet.` };
+  return v.ok ? { ok: true, json: v.json ?? null, err: "" } : { ok: false, json: null, err: String(v.err ?? "no answer") };
+}
+/** `bug list --json` of each machine, from the live values ([{ fleet, ok, json: { bugs }, err }]; task P26.SS4.SH1.T3). */
+export const liveBugsNow = () => livePages.liveBugs(LIVE.values, liveCtx());
+/** The Ship's Log of each spacedock on each machine, from the live values ([{ fleet, spacedock, path, log }]). */
+export const liveShipsLogNow = () => livePages.liveShipsLog(LIVE.values, liveCtx());
+/** `topology --json`'s fleets, from the live values. */
+export const liveTopologyNow = () => livePages.liveTopology(LIVE.values, liveCtx());
 /** `assimilation list --json` of each machine, from the live values: [{ fleet, items }]. */
 export const liveAssimilationsNow = () => livePages.liveAssimilations(LIVE.values, liveCtx());
 /** The Dashboard's ledger records of one project per day, from the live values. */
@@ -1526,6 +1557,8 @@ export function coreRow(m) {
 export const machineAddress = (m) => (m?.here || m?.herdr ? [m.user ? `${m.user}@` : "", m.host || m.name].join("") : `${m.user}@${m.host}:${m.port ?? 22}`);
 export async function loadMachines() {
   if (demo()) return demoMachines(); // 80 with shared "mp.demoMany"
+  // Task P26.SS4.SH1.T3: with a store joined the rows come from the machines' state values: no program, no other machine.
+  if (liveJoined()) return liveMachinesNow().map((m) => ({ ...m, hostedBox: /^fc-/.test(m.name) })).sort((a, b) => Number(a.hostedBox) - Number(b.hostedBox) || String(a.label).localeCompare(String(b.label)));
   const f = await fleetData(); // `sector here` and `sector ls` come with the fleet-wide refresh (plan task 157)
   if (!HERE.m && typeof f?.here?.name === "string" && f.here.name.trim()) HERE.m = hereRow(f.here);
   const here = HERE.m ?? hereRow(null);

@@ -37,7 +37,9 @@ import {
   nameToken,
   planChanges,
   recordChanges,
+  spendReadChanges,
 } from "./livestore-keys.ts";
+import type { SpendReads } from "./livestore-spend.ts";
 import {
   type Connect,
   feedUser,
@@ -80,6 +82,13 @@ export interface FeedOptions {
   machinePass?: () => MachinePass;
   /** The live status of each agent the watcher can see, by spacedock name. Default: none. */
   agentPass?: () => Promise<{ spacedock: string; agents: AgentPass[] }[]>;
+  /**
+   * The Spend page's dollars, shields and usage as this machine reads them (task P26.SS4.SH1.T3). Called at most every
+   * `spendEveryMs`; a null answer puts nothing. Default: none.
+   */
+  spendPass?: () => Promise<SpendReads | null>;
+  /** The least time between two spend reads, in ms. Default 60 s. */
+  spendEveryMs?: number;
   /** Records per round. */
   batch?: number;
   /** First wait after a failure and the longest wait, in ms; each failure doubles the wait. */
@@ -194,6 +203,9 @@ class LiveFeed implements Feed {
   private puts = 0;
   private lagMs = 0;
   private lastMachinePut = 0;
+  private lastSpendRead = Number.NEGATIVE_INFINITY;
+  private spendRun: Promise<void> | undefined;
+  private spendLatest: SpendReads | null = null;
   /** What the store holds for the keys this feed has seen: a value, or null when the key is not there. */
   private readonly cache = new Map<string, unknown>();
   /** The agents (`agents/<key>`) the last pass put a live status on. */
@@ -530,6 +542,41 @@ class LiveFeed implements Feed {
         }
       }
       this.liveAgents = now;
+    }
+    // Task P26.SS4.SH1.T3: the Spend page's dollars, shields and usage, read here at most once a minute.
+    // The read runs beside the pass (three programs can take seconds); its answer is put by the next pass.
+    if (
+      this.o.spendPass !== undefined &&
+      this.spendRun === undefined &&
+      this.now() - this.lastSpendRead >= (this.o.spendEveryMs ?? 60_000)
+    ) {
+      this.lastSpendRead = this.now();
+      this.spendRun = this.o
+        .spendPass()
+        .then((r) => {
+          this.spendLatest = r;
+        })
+        .catch(() => {})
+        .finally(() => {
+          this.spendRun = undefined;
+        });
+    }
+    {
+      const reads = this.spendLatest;
+      this.spendLatest = null;
+      if (reads !== null) {
+        const ids = (["panel", "history", "usage", "waste"] as const).map(
+          (id) => [id, `spend/${this.machine}._.${id}`] as const,
+        );
+        await this.fetch(
+          c,
+          ids.map(([, i]) => i).filter((i) => !this.cache.has(i)),
+        );
+        for (const [id] of ids)
+          changes.push(
+            ...spendReadChanges(this.machine, id, reads[id], current),
+          );
+      }
     }
     const base = this.o.machinePass?.() ?? { reachable: true };
     const mine: MachinePass = {

@@ -14,7 +14,7 @@ import { setShared, shared } from "herdr";
 import {
   demo, arr, fleetctlFor, isLocalFleet, listProjects, liveAgent, toast, agentAvatar, iconEl, iconButton, card, clear,
   OK, WARN, INFO, BAD, scrollY, popFocus, restoreFocus, samePath, liveHandle,
- fleetLabel } from "./lib.js";
+ fleetLabel, liveJoined, liveShipsLogNow } from "./lib.js";
 import { selectedFleet, targetFleets, loadFleetChoices, fleetChoicesNow, fleetBar, ALL as ALL_FLEETS } from "./fleetsel.js";
 import { relTime, emptyLine, skeleton } from "./ide.js";
 
@@ -327,6 +327,20 @@ async function readFleetLogs(fleet, fleetProjects, choices) {
   };
 }
 
+// A spacedock's name as the live keys write it (letters, digits, `-` and `_`; src/livestore-keys.ts nameToken).
+const keyToken = (s) => String(s ?? "").replace(/[^A-Za-z0-9_-]/g, "_");
+
+// One fleet's logs from the live values, in the shape readFleetLogs gives: every spacedock of the fleet with its log.
+function liveFleetLogs(fleet, fleetProjects, choices) {
+  const label = fleetLabelOf(fleet, choices);
+  const sources = liveShipsLogNow().filter((l) => l.fleet === fleet).map((l) => {
+    const hit = fleetProjects.find((p) => keyToken(p.name) === l.token);
+    const sd = hit ?? normalizeSd({ name: l.spacedock, path: l.path, fleet, fleetLabel: label, slug: `${fleet}:${l.spacedock}` }, choices);
+    return { sd, log: l.log };
+  });
+  return { fleet, ok: true, sources, err: "" };
+}
+
 function applyScope() {
   const fleetSel = selectedFleet();
   const choices = S.choices.length ? S.choices : fleetChoicesNow();
@@ -403,9 +417,10 @@ async function readLog() {
   S.projects = projects;
   S.choices = choices;
   const wantedFleets = targetFleets(fleetSel, choices);
-  const answers = await Promise.all(
-    wantedFleets.map((fleet) => readFleetLogs(fleet, projects.filter((p) => p.fleet === fleet), choices)),
-  );
+  // Task P26.SS4.SH1.T3: with a store joined each spacedock's log is built from the live log lines: no program on any machine.
+  const answers = liveJoined()
+    ? wantedFleets.map((fleet) => liveFleetLogs(fleet, projects.filter((p) => p.fleet === fleet), choices))
+    : await Promise.all(wantedFleets.map((fleet) => readFleetLogs(fleet, projects.filter((p) => p.fleet === fleet), choices)));
   for (const a of answers) {
     if (a.ok && a.sources) S.fleetSources.set(a.fleet, a.sources);
     if (a.err) S.fleetErrors.set(a.fleet, firstLine(a.err));
