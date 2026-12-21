@@ -1,4 +1,4 @@
-// Task P10.SS1.SH1.T231 (decision D31): on 21 Dec 2026 the PC window sat on "the live store is not answering" from 08:08,
+// Task P10.SS1.SH1.T231 (decision D35): on 21 Dec 2026 the PC window sat on "the live store is not answering" from 08:08,
 // its pages empty and the PC itself shown Offline. The window now polls the store like a feed (test/livestore-window.test.ts);
 // these are the rules around it: this machine is never Offline, the pages read this machine alone until the store's values
 // can be drawn (`screen fleet --local` asks no other machine), and a copy of last.json saved part way is never drawn.
