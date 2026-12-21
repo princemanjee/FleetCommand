@@ -694,6 +694,8 @@ interface Args {
   compareLive?: boolean;
   /** Task P26.SS4.SH1.T1: draw the pages from the live connection, as the window does. */
   fromLive?: boolean;
+  /** `--skip <machine>,...` with --compare-live: machines that cannot feed (suspended); named in the output. */
+  skip?: string[];
   via?: string;
   /** A FleetView folder to draw with in place of the installed one (a berth's mods/fleet-view). */
   mod?: string;
@@ -722,6 +724,7 @@ export function parseCheckArgs(args: string[]): Args | { error: string } {
       else if (a === "--json") o.json = true;
       else if (a === "--compare-live") o.compareLive = true;
       else if (a === "--from-live") o.fromLive = true;
+      else if (a === "--skip") o.skip = list(val());
       else if (a === "--via") o.via = val();
       else if (a === "--mod") o.mod = val();
       else if (a === "--accept") o.accept = val();
@@ -835,7 +838,8 @@ async function runHere(o: Args, io: CheckIo): Promise<number> {
       ? {
           [liveKind]: {
             join: joinText,
-            home: homeName,
+            // The shadow check names the plan home as plan home says it; the page draw as the store's keys do.
+            home: o.compareLive ? (planHome?.home ?? null) : homeName,
             password: async () => {
               const r = await (io.fleetctl ?? runSelf)(
                 ["secret", "get", "livestore-window"],
@@ -848,6 +852,7 @@ async function runHere(o: Args, io: CheckIo): Promise<number> {
                     err: "no live store password: run fleetctl livestore join",
                   };
             },
+            ...(o.compareLive ? { skip: o.skip ?? [] } : {}),
           },
           liveSocket: bunSocket,
         }
@@ -881,6 +886,7 @@ async function runHere(o: Args, io: CheckIo): Promise<number> {
       keys: c?.keys ?? 0,
       compared: c?.compared ?? [],
       unshadowed: c?.unshadowed ?? [],
+      skipped: o.skip ?? [],
       differences: c?.differences ?? [],
     };
     if (o.json) io.out(JSON.stringify(out));
@@ -890,6 +896,8 @@ async function runHere(o: Args, io: CheckIo): Promise<number> {
       );
       if (out.error) io.out(out.error);
       io.out(`compared: ${out.compared.join(", ") || "nothing"}`);
+      if (out.skipped.length)
+        io.out(`left out (cannot feed): ${out.skipped.join(", ")}`);
       if (out.unshadowed.length)
         io.out(`not drawn from live values yet: ${out.unshadowed.join(", ")}`);
       io.out(`${out.differences.length} difference(s)`);

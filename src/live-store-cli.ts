@@ -317,6 +317,7 @@ export function ownFleetName(): string | null {
     const r = spawnSync(cmd, [...lead, "sector", "ls", "--json"], {
       encoding: "utf8",
       timeout: 60000,
+      windowsHide: true,
     });
     const j = JSON.parse(String(r.stdout).replace(/^\uFEFF/, "")) as {
       members?: Array<{ name?: string; how?: string }>;
