@@ -24,7 +24,7 @@ import {
   colorFor, iconEl, button, iconButton, meter, clear, MOD, OK, WARN, BAD, INFO, TASK_COLOR, TASK_EN,
   say as fleetSay, askFirstmateStart, reqTime,
   agentMachine, machineShort, machineChip, agentTags, tagChips, isLocalFleet,
-  shipState, toolName, liveSync, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher,  fleetLabel, fleetDegraded, degradedFleets, liveUsable, listAllProjectsLive, liveAssimilationsNow } from "./lib.js";
+  shipState, toolName, liveSync, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher,  fleetLabel, fleetDegraded, degradedFleets, liveUsable, liveWaiting, listAllProjectsLive, liveAssimilationsNow } from "./lib.js";
 import { openForm } from "./form.js";
 import { assimState, loadAssimilations, openAssimilations } from "./assimilationsview.js";
 import { assimKey, stageKey, stageLabel, scanLabel, scanTone } from "./assimilationmodel.js";
@@ -185,7 +185,7 @@ function ensureTick(cx) {
   task = cx.timer.every(1000, (cx) => {
     if (!mine() || view().kind !== "map") { if (mine()) S.lastTick = 0; try { task?.cancel(); } catch {} return; }
     S.lastTick = Date.now();
-    if (Date.now() - S.at > (liveUsable() ? 1500 : 6000) && (!S.loading || Date.now() - S.loading > 60000)) refresh(cx);
+    if (!liveWaiting() && Date.now() - S.at > (liveUsable() ? 1500 : 6000) && (!S.loading || Date.now() - S.loading > 60000)) refresh(cx);
   });
 }
 
@@ -911,7 +911,9 @@ export function mapShipFacts(projects) {
 
 // ------------------------------------------------------------ view
 export function mapView(ws, t, cx) {
-  if (Date.now() - S.at > (liveUsable() ? 1500 : 6000) && (!S.loading || Date.now() - S.loading > 60000)) refresh(cx);
+  // Task P10.SS1.SH1.T222: no read until the window knows whether a store is joined (see tasksview.js).
+  if (liveWaiting()) { try { cx.timer.after(40, (cx2) => { try { cx2.notify(); } catch {} }); } catch {} }
+  else if (Date.now() - S.at > (liveUsable() ? 1500 : 6000) && (!S.loading || Date.now() - S.loading > 60000)) refresh(cx);
   ensureTick(cx);
   const dev = shared("mp.devMapSel");
   if (dev && dev.at !== S.devAt) { S.devAt = dev.at; S.pendingSel = dev.name ?? null; if (!dev.name) S.sel = null; }

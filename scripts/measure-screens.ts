@@ -91,8 +91,13 @@ async function liveOptions() {
       ).stdout,
     );
   } catch {}
+  let last: string | null = null;
+  try {
+    last = readFileSync(join(getFleetHome(), "live", "last.json"), "utf8");
+  } catch {}
   return {
     join: joinText,
+    last,
     home: ph?.here ? joinedAs : (ph?.fleet ?? ph?.home ?? null),
     password: async () => {
       const r = await runProgram(

@@ -11,7 +11,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run } from "herdr";
 import { T } from "./tokens.js";
-import { execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo, spacedockLabel, toast, machineChip, harnessTags, tagChips, fleetLabel, fleetData, liveUsable, liveProjectsNow, liveRevNow, planHomeFleetNow } from "./lib.js";
+import { execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo, spacedockLabel, toast, machineChip, harnessTags, tagChips, fleetLabel, fleetData, liveUsable, liveWaiting, liveProjectsNow, liveRevNow, planHomeFleetNow } from "./lib.js";
 import { openTermPeek } from "./termpeek.js";
 import { loadPage, livePage, demoPage, taskRows, repoKey, splitFinished, startPlan, taskAgent, oneRepoPerProject } from "./tasksmodel.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
@@ -122,6 +122,9 @@ export function tasksView(ws, t, cx, now = Date.now()) {
   // Task P26.SS4.SH1.T2: from the live values the page is read again when a value it draws changed (a memory read, at most
   // once a second), so a task another machine marked done moves within a second or two; the timer only wakes the draw.
   const live = liveUsable();
+  // Task P10.SS1.SH1.T222: until the window knows whether a store is joined (and has drawn live/last.json), read nothing:
+  // a store that is down is answered by the last values, never by today's local programs.
+  if (liveWaiting()) { try { cx.timer.after(40, (cx2) => { try { cx2.notify(); } catch {} }); } catch {} return v_flex().id("mp-tasks").w_full().child(div().id("mp-tasks-loading").text_size(T.text.sm).text_color(t.dim).child("Reading the last values…")); }
   const due = live ? !S.at || (S.liveRev !== liveRevNow() && now - S.at > LIVE_MIN_MS) : now - S.at > REFRESH_MS;
   if (due && (!S.loading || now - S.loading > 60000))
     cx.spawn(async (cx2) => { await refreshTasksPage(); try { (cx2 ?? cx).notify(); } catch {} });
