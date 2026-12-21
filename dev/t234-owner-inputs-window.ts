@@ -69,6 +69,7 @@ const repo = join(tree, SD);
 const ID = "P1.SS1.SH1.T1.D1";
 const TASK = "P1.SS1.SH1.T1";
 const CHAT = "T234 proof: a chat line sent while the store is down";
+const CHAT2 = "T234 proof: a second chat line, also while the store is down";
 const DRAFT = "T234 proof: typed, not sent";
 // The window's fleetctl runs through the private core, which takes this process's environment: the second machine's
 // stand-in must be set here, not only in the window's.
@@ -357,6 +358,13 @@ try {
     "its send failed (the ledger cannot be written)",
   );
   shot("1-1-chat-not-yet-delivered");
+  // A second chat line, sent while the first is still held: several owner messages, each kept on its own.
+  run(["do", `fleet-view.chat-say:${CHAT2}`]);
+  await until(
+    () => inputs().some((x) => x.text === CHAT2),
+    120_000,
+    "the second chat line is in the window's backup",
+  );
   run(["do", `fleet-view.decide:${ID}`]);
   await sleep(6000);
   shot("1-2-decision-dialog");
@@ -450,13 +458,20 @@ try {
     says[0]?.data?.input === chatIn?.id,
     "the ledger line carries its input id",
   );
+  const says2 = evs.filter(
+    (e) => e.kind === "message.say" && e.data?.text === CHAT2,
+  );
+  check(
+    says2.length === 1,
+    `the second chat line is in the ledger once (${says2.length})`,
+  );
   const holds = JSON.parse(fc(["hold", "list", "--json"]).out || "[]") as {
     id: string;
   }[];
   check(!holds.some((h) => h.id === ID), "the decision is answered");
   check(
-    evs.filter((e) => e.kind === "owner.input").length === 2,
-    "the ledger holds both inputs as owner.input",
+    evs.filter((e) => e.kind === "owner.input").length === 3,
+    "the ledger holds all three inputs as owner.input",
   );
   run(["do", `fleet-view.decide:${ID}`]);
   await sleep(3000);
@@ -465,8 +480,8 @@ try {
   note(`$ fleetctl owner-inputs --since today\n${listed.out}`);
   check(
     listed.out.split("\n").filter((l) => /backup ✓ +ledger ✓ +copy ✓/.test(l))
-      .length === 2,
-    "fleetctl owner-inputs lists both with all three copies",
+      .length === 3,
+    "fleetctl owner-inputs lists all three with all three copies",
   );
   check(drafts()["chat:team"] === DRAFT, "the draft survived the restart");
 } catch (e) {
