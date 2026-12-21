@@ -156,6 +156,26 @@ export function lastStatus(reports: readonly KeptReport[]): KeptReport | null {
   return null;
 }
 
+/**
+ * The state of the latest status report of `task`'s berth over its whole history, across every
+ * dispatch (task P10.SS1.SH1.T235): a Commander that reported done, followed by a catch-up
+ * dispatch that has not reported yet, still stands as done.
+ */
+export function lastStatusEver(
+  records: readonly LedgerRecord[],
+  task: string,
+  platform: Platform = process.platform as Platform,
+): string | undefined {
+  const berth = `cmd-${task}`;
+  for (let i = records.length - 1; i >= 0; i--) {
+    const r = records[i] as LedgerRecord;
+    if (r.kind !== REPORT_KIND || !sameTask(r.actor, berth, platform)) continue;
+    const state = String(r.data?.state ?? "");
+    if ((REPORT_STATES as readonly string[]).includes(state)) return state;
+  }
+  return undefined;
+}
+
 // ---------------------------------------------------------------------------
 // The map of Tasks to terminals
 
