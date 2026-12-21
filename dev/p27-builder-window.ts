@@ -4,18 +4,22 @@
 // temporary FleetCommand repository, a fleet home of its own inside it, a private herdr-core and a Herdr home of its own, so
 // the owner's window, fleet and repositories are never touched. On the Mac the window is placed off every screen.
 //   bun dev/p27-builder-window.ts <out folder> [--wait <s>]
-import { spawn, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  openSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import {
+  openProofWindow,
+  type ProofWindow,
+  showWindowFlag,
+} from "./proof-window.ts";
 
 const args = process.argv.slice(2);
 const out = resolve(args[0] ?? "p27-shots");
@@ -34,9 +38,7 @@ const which = (p: string) =>
     .stdout.split(/\r?\n/)[0]
     ?.trim() as string;
 const hc = which("hc");
-const ps = win && !which("pwsh") ? "powershell" : "pwsh";
 const desk = `fc-proof-p27-${process.pid}`;
-let pid: number | undefined;
 const app = findHerdrApp({ includeDefault: true }) as string;
 const appHome = mkdtempSync(join(tmpdir(), "fh-p27-"));
 const tree = mkdtempSync(join(tmpdir(), "fc-p27-"));
@@ -86,7 +88,7 @@ const show = (slug: string) =>
       .stdout,
   ) as { source: string; fields: { effort: string; model: string } };
 const log: string[] = [];
-let kid: ReturnType<typeof spawn> | undefined;
+let pw: ProofWindow | undefined;
 try {
   const il: string[] = [];
   const ic = runInstallCommand(["ui"], {
@@ -110,32 +112,15 @@ try {
       bounds: win ? [0, 0, 1900, 1300] : [30000, 30000, 1900, 1300],
     }),
   );
-  const wlog = openSync(join(out, "window.log"), "w");
-  if (win) {
-    // A desktop of its own that is never shown: the window opens, draws and is captured without appearing.
-    const r = spawnSync(
-      ps,
-      [
-        "-NoProfile",
-        "-File",
-        resolve(import.meta.dir, "hidden-desktop.ps1"),
-        "start",
-        desk,
-        app,
-      ],
-      { env, encoding: "utf8", windowsHide: true },
-    );
-    if (r.status !== 0) throw new Error(`hidden desktop: ${r.stderr}`);
-    pid = Number(r.stdout.trim());
-    console.log(`window pid ${pid} on the hidden desktop ${desk}`);
-  } else {
-    kid = spawn(app, [], {
-      env,
-      stdio: ["ignore", wlog, wlog],
-      detached: true,
-    });
-    kid.unref();
-  }
+  // Hidden, never on the owner's desktop (dev/proof-window.ts, task P10.SS1.SH1.T171).
+  pw = openProofWindow({
+    app,
+    env,
+    appHome,
+    name: desk,
+    show: showWindowFlag(),
+  });
+  console.log(`window opened ${pw.how}`);
   for (let i = 0; run(["status"]).status !== 0; i++) {
     if (i > 120) {
       const s = run(["status"]);
@@ -241,24 +226,7 @@ try {
 } finally {
   run(["do", "app.quit"]);
   await sleep(1500);
-  try {
-    if (pid) process.kill(pid);
-  } catch {}
-  try {
-    if (kid?.pid) process.kill(kid.pid);
-  } catch {}
-  if (win)
-    spawnSync(
-      ps,
-      [
-        "-NoProfile",
-        "-File",
-        resolve(import.meta.dir, "hidden-desktop.ps1"),
-        "stop",
-        desk,
-      ],
-      { windowsHide: true },
-    );
+  pw?.close();
   core.stop();
   rmSync(appHome, { recursive: true, force: true, maxRetries: 5 });
   rmSync(tree, { recursive: true, force: true, maxRetries: 5 });
