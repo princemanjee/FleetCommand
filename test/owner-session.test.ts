@@ -143,14 +143,22 @@ describe("runOwnerSession", () => {
   test("where this session reads the Keychain, the program runs here as it is", async () => {
     const w = world({ keychainHere: true });
     expect(await runOwnerSession(["agy", "-i", "go"], w)).toBe(0);
-    expect(w.direct).toEqual([["agy", "-i", "go"]]);
+    expect(w.direct).toEqual([["/Users/owner/.local/bin/agy", "-i", "go"]]);
     expect(w.ran.some((a) => a[1] === "bootstrap")).toBe(false);
   });
 
   test("off the Mac, the program runs here as it is", async () => {
     const w = { ...world({}), platform: "win32" as const };
     expect(await runOwnerSession(["agy"], w)).toBe(0);
-    expect(w.direct).toEqual([["agy"]]);
+    expect(w.direct).toEqual([["/Users/owner/.local/bin/agy"]]);
+  });
+
+  test("a program that is not installed: 127, nothing started", async () => {
+    const w = world({});
+    w.which = () => null;
+    expect(await runOwnerSession(["agy"], w)).toBe(127);
+    expect(w.direct).toEqual([]);
+    expect(w.ran.some((a) => a[1] === "bootstrap")).toBe(false);
   });
 
   test("error 36 here: started in the owner's GUI domain on this terminal, its exit code passed back, the job removed", async () => {

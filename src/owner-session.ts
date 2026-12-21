@@ -19,6 +19,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { loginKeychain } from "./agy-store.ts";
+import { findProgram } from "./program-path.ts";
 
 /** The launchd label of every hop's job; the hop's process id follows. */
 export const OWNER_SESSION_PREFIX = "local.fleetcommand.owner-session.";
@@ -141,23 +142,24 @@ export async function runOwnerSession(
     d.err(OWNER_SESSION_USAGE);
     return 1;
   }
+  // Found as dispatch finds it (bug B21: a core started by launchd has only the system's PATH).
+  const program = d.which(argv[0] as string);
+  if (program === null) {
+    d.err(`fleetctl owner-session: ${argv[0]} was not found`);
+    return 127;
+  }
   if (
     d.platform !== "darwin" ||
     d.run(["security", "show-keychain-info", loginKeychain(d.home)]).status ===
       0
   )
-    return d.spawnDirect(argv);
+    return d.spawnDirect([program, ...argv.slice(1)]);
   const tty = d.tty();
   if (tty === null) {
     d.err(
       "fleetctl owner-session: standard input is not a terminal, so the program cannot be run in the owner's desktop session",
     );
     return 1;
-  }
-  const program = d.which(argv[0] as string);
-  if (program === null) {
-    d.err(`fleetctl owner-session: ${argv[0]} was not found on PATH`);
-    return 127;
   }
   const domain = `gui/${d.uid}`;
   clearStale(d, domain);
@@ -277,7 +279,7 @@ export function defaultOwnerSessionDeps(): OwnerSessionDeps {
       const t = (r.stdout ?? "").trim();
       return r.status === 0 && t.startsWith("/dev/") ? t : null;
     },
-    which: (p) => (p.includes("/") ? p : Bun.which(p)),
+    which: (p) => (/[\\/]/.test(p) ? p : (Bun.which(p) ?? findProgram(p).path)),
     alive: (pid) => {
       try {
         process.kill(pid, 0);
