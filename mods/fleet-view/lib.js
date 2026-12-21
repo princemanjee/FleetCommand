@@ -9,7 +9,7 @@ import * as herdrApp from "herdr"; // `window` is read from the namespace: a sta
 import * as fs from "./safefs.js";
 import { rollUpStatuses } from "./planmodel.js";
 import { LiveValues } from "./livestore.js";
-import { seedValues, downNote } from "./livestore-read.js";
+import { seedValues, downNote, splitKey as liveSplitKey, token as liveToken } from "./livestore-read.js";
 import { asOfText } from "./chatsaved.js";
 import * as livePages from "./livepages.js";
 import { isWatcher } from "./counts.js";
@@ -680,6 +680,14 @@ export function toFleetctlCalls(positional, options = {}, resolve = cachedSpaced
 }
 
 // `input`: text for the command's standard input (a secret goes here, never into the arguments).
+// A call toFleetctlCalls built with an empty folder: `--root ""`, `--repo ""`, `--spacedock ""` or `decommission ""`.
+const FOLDER_OPTIONS = ["root", "repo", "spacedock"];
+export function namesNoFolder(c) {
+  if (FOLDER_OPTIONS.some((k) => c?.options?.[k] === "" || (k in (c?.options ?? {}) && c.options[k] == null))) return true;
+  const pos = (c?.positional ?? []).map(String);
+  const i = pos[0] === "--fleet" ? 2 : 0;
+  return pos[i] === "decommission" && !pos[i + 1];
+}
 export async function hp(positional, options = {}, timeout = 60000, input = undefined) {
   // Safety net: the engine only knows its own spacedocks; for a firstmate project or a plain Herdr
   // space it would fail with an unknown-spacedock error. Callers handle these kinds themselves;
@@ -693,6 +701,18 @@ export async function hp(positional, options = {}, timeout = 60000, input = unde
   try { calls = toFleetctlCalls(positional, options); } catch (e) {
     const msg = String(e?.message ?? e);
     return { ok: false, out: "", json: null, err: msg, error: { kind: "unknown_spacedock", message: msg } };
+  }
+  // Task P10.SS1.SH1.T223: a call that names its spacedock's folder but got none (the live values held the spacedock's
+  // tasks but not its listing) looks the folder up first; with none found nothing is sent, never `--root ""`.
+  const known = calls.some(namesNoFolder) ? cachedSpacedock(options?.p) : null;
+  if (known) {
+    const path = await spacedockRootOf(known.fleet, known.name);
+    if (!path) {
+      const err = noRootError(known.name, known.fleet);
+      return { ok: false, out: "", json: null, err, error: { kind: "no_root", message: err } };
+    }
+    const resolve = (s) => (s === options.p ? { ...known, path, dir: known.dir || path } : cachedSpacedock(s));
+    calls = toFleetctlCalls(positional, options, resolve);
   }
   let last = { ok: true, out: "", json: null, err: "", error: null };
   for (const c of calls) {
@@ -1274,6 +1294,56 @@ export function liveProjectsNow() {
   LIVE.proj = { rev, here: LIVE.here, home: LIVE.home ?? null, list };
   cacheSpacedocks(list);
   return list;
+}
+/**
+ * Task P10.SS1.SH1.T223: the folder of spacedock `name` on `fleet` as the live values list it (`<machine>.<spacedock>.listing`),
+ * or "". On 21 Dec both windows stopped part way through the store's first load (the PC's connection was cut as a slow
+ * consumer), so they held the decisions but no listing, and every answer went out with no `--root`.
+ */
+export function liveSpacedockPath(fleet, name) {
+  const want = String(name ?? "");
+  if (!want) return "";
+  const machine = liveToken(isLocalFleet(fleet) ? LIVE.here : String(fleet));
+  if (!machine) return "";
+  let byToken = "";
+  for (const [k, v] of LIVE.values.entries("spacedocks")) {
+    const p = liveSplitKey(k);
+    if (!p || p.id !== "listing" || p.machine !== machine) continue;
+    const path = typeof v?.path === "string" ? v.path : "";
+    if (!path) continue;
+    if (v.name === want) return path;
+    if (!byToken && p.spacedock === liveToken(want)) byToken = path;
+  }
+  return byToken;
+}
+/**
+ * Task P10.SS1.SH1.T223: the folder of spacedock `name` on `fleet`, for a call that must name it (`--root`): the live
+ * listing, else that machine's own registry (`fleetctl [--fleet <f>] spacedock ls --json`), else "". Never FleetView's
+ * own folder. The registry read is part of a change the owner made (an answer), so it goes while the store is down, as
+ * the change itself does (task P26.SS5.SH1.T1 stops only the pages' reads then); it goes straight to execFleetctl.
+ */
+export async function spacedockRootOf(fleet, name) {
+  const want = String(name ?? "");
+  if (!want) return "";
+  const live = liveSpacedockPath(fleet, want);
+  if (live) return live;
+  if (demo()) return "";
+  const args = [...(isLocalFleet(fleet) ? [] : ["--fleet", String(fleet)]), "spacedock", "ls", "--json"];
+  let list = null;
+  try {
+    const r = await execFleetctl(args, { timeout: 30000, urgent: true });
+    if (r?.code === 0) list = JSON.parse(stripBom(r.stdout));
+  } catch {}
+  if (!Array.isArray(list)) return "";
+  const named = (s) => typeof s?.path === "string" && s.path !== "";
+  const hit = list.find((s) => named(s) && s.name === want)
+    ?? list.find((s) => named(s) && String(s.name).toLowerCase() === want.toLowerCase());
+  return hit ? hit.path : "";
+}
+/** The sentence when no folder was found for a spacedock: nothing was sent. */
+export function noRootError(name, fleet) {
+  const where = isLocalFleet(fleet) ? "this computer" : String(fleet);
+  return `Nothing was recorded: the folder of ${name || "this spacedock"} on ${where} could not be found (not in the live store, not in fleetctl spacedock ls there). Check that it is a registered spacedock there and try again.`;
 }
 /**
  * What `spend panel`, `spend --period history` or `usage` printed on a machine, from the live values: { ok, json, err } as `hp`
@@ -3069,6 +3139,23 @@ export function claimJob(key) {
   JOBS[key] = tok;
   return () => JOBS[key] === tok;
 }
+// Task P10.SS1.SH1.T223: a mod has no setTimeout (it is there, and throws "`setTimeout` is not available in the shell"), so
+// work that waits outside any view (the Decisions page's check of an answer, made from the dialog) uses a timer a
+// long-lived view lends: lendTimer(cx, alive) from the notifier's loop. Tests and Bun have setTimeout.
+export function lendTimer(cx, alive) {
+  globalThis.__fvTimer = { after: (ms, f) => cx.timer.after(ms, f), alive };
+}
+/** Runs `fn` after `ms`. False when no timer could be had (nothing runs then). */
+export function later(ms, fn) {
+  const t = globalThis.__fvTimer;
+  const wait = Math.max(1, Math.round(Number(ms) || 0));
+  if (t && (!t.alive || t.alive())) {
+    try { t.after(wait, () => { try { fn(); } catch {} }); return true; } catch {}
+  }
+  try { setTimeout(fn, wait); return true; } catch { return false; }
+}
+/** Waits `ms`; at once when no timer could be had. */
+export const pause = (ms) => new Promise((resolve) => { if (!later(ms, resolve)) resolve(); });
 // cx.timer.every that cancels itself once alive() turns false (or its owner's cx throws).
 export function repeat(cx, ms, fn, alive) {
   let task = null;
