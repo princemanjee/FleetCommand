@@ -7,7 +7,7 @@ import { div } from "gpui-kit";
 import { setShared } from "herdr";
 import { h_flex, v_flex } from "gpui-base";
 import { T } from "./tokens.js";
-import { hp, isLocalFleet, showCenter, card, cardHeader, empty, OK, WARN, BAD, INFO, fmtTok, machineShort, fleetLabel, fleetOrder } from "./lib.js";
+import { hp, liveSpendRead, liveJoined, isLocalFleet, showCenter, card, cardHeader, empty, OK, WARN, BAD, INFO, fmtTok, machineShort, fleetLabel, fleetOrder } from "./lib.js";
 import { ring } from "./charts.js";
 import { skeleton } from "./ide.js";
 import { ALL, selectedFleet, targetFleets, loadFleetChoices, mergeSpendPanels, fleetBar } from "./fleetsel.js";
@@ -153,7 +153,7 @@ function refresh(cx, S) {
     // "All fleets" could not reach. The PC said ~$16K since Sep 2023 for itself while the Mac said ~$29K for both.
     S.unread = notCounted(choices, names);
     const got = await Promise.all(names.map(async (fleet) => {
-      const r = await hp(["spend", "panel"], isLocalFleet(fleet) ? { json: true } : { fleet, json: true }, 60000);
+      const r = liveJoined() ? liveSpendRead(fleet, "panel") : await hp(["spend", "panel"], isLocalFleet(fleet) ? { json: true } : { fleet, json: true }, 60000);
       return { fleet, ok: Boolean(r.ok && r.json), json: r.json ?? null, err: r.ok ? "" : r.err || "no answer" };
     }));
     S.loading = 0;
@@ -164,13 +164,14 @@ function refresh(cx, S) {
     const ok = got.filter((g) => g.ok);
     // P8.SS1.SH1.T42: a fleet whose fleetctl predates the panel's week (the Mac until it is upgraded) is asked
     // for the week with `fleetctl spend --since --until`, the command the week total equals.
-    await Promise.all(ok.filter((g) => !g.json.week && g.json.day).map(async (g) => {
+    // (Not with a store joined: the panel in the store is the current fleetctl's, which carries both.)
+    await Promise.all(ok.filter((g) => !liveJoined() && !g.json.week && g.json.day).map(async (g) => {
       const since = utcWeekStart(g.json.day), until = g.json.day;
       const r = await hp(["spend"], isLocalFleet(g.fleet) ? { since, until, json: true } : { fleet: g.fleet, since, until, json: true }, 60000);
       if (r.ok && r.json?.total) g.json = { ...g.json, week: { since, until, total: r.json.total } };
     }));
     // P8.SS1.SH1.T47: the same for this month.
-    await Promise.all(ok.filter((g) => !g.json.month && g.json.day).map(async (g) => {
+    await Promise.all(ok.filter((g) => !liveJoined() && !g.json.month && g.json.day).map(async (g) => {
       const since = utcMonthStart(g.json.day), until = g.json.day;
       const r = await hp(["spend"], isLocalFleet(g.fleet) ? { since, until, json: true } : { fleet: g.fleet, since, until, json: true }, 60000);
       if (r.ok && r.json?.total) g.json = { ...g.json, month: { since, until, total: r.json.total } };
@@ -185,7 +186,7 @@ function refresh(cx, S) {
     const day = localDay(), wk = localWeekStart(), mo = localMonthStart();
     const since = mo < wk ? mo : wk;
     const logs = await Promise.all(bad.map(async (g) => {
-      const r = await hp(["usage"], isLocalFleet(g.fleet) ? { since, json: true } : { fleet: g.fleet, since, json: true }, 60000);
+      const r = liveJoined() ? liveSpendRead(g.fleet, "usage") : await hp(["usage"], isLocalFleet(g.fleet) ? { since, json: true } : { fleet: g.fleet, since, json: true }, 60000);
       return r.ok ? r.json : null;
     }));
     S.logs = bad.length ? logSpend(logs.filter(Boolean), day) : null;
@@ -200,7 +201,7 @@ function refresh(cx, S) {
     const key = ok.map((g) => g.fleet).join(",");
     if (S.outsideKey !== key || Date.now() - (S.outsideAt ?? 0) > OUTSIDE_EVERY) {
       S.outsideRaw = await Promise.all(ok.map(async (g) => {
-        const r = await hp(["usage"], isLocalFleet(g.fleet) ? { since, json: true } : { fleet: g.fleet, since, json: true }, 60000);
+        const r = liveJoined() ? liveSpendRead(g.fleet, "usage") : await hp(["usage"], isLocalFleet(g.fleet) ? { since, json: true } : { fleet: g.fleet, since, json: true }, 60000);
         return r.ok && r.json ? { fleet: g.fleet, usage: r.json } : null;
       }));
       S.outsideKey = key;
@@ -395,7 +396,7 @@ function refreshHistory(cx, H) {
     const names = targetFleets(sel, await loadFleetChoices());
     // Reading MemPalace the first time (or after a week) takes a while; after that fleetctl answers from its keep.
     const got = await Promise.all(names.map(async (fleet) => {
-      const r = await hp(["spend"], isLocalFleet(fleet) ? { period: "history", json: true } : { fleet, period: "history", json: true }, 300000);
+      const r = liveJoined() ? liveSpendRead(fleet, "history") : await hp(["spend"], isLocalFleet(fleet) ? { period: "history", json: true } : { fleet, period: "history", json: true }, 300000);
       return { fleet, json: r.ok ? r.json : null, err: r.ok ? "" : r.err || "no answer" };
     }));
     H.loading = 0;

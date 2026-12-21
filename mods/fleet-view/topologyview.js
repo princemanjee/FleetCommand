@@ -8,7 +8,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents } from "herdr";
 import { T } from "./tokens.js";
-import { execFleetctl, parseEngineResult, isLocalFleet, showAgentTerminal, machineChip, agentTags, tagChips, OK, WARN, BAD, INFO, arr, toast, fleetLabel, fleetOrder } from "./lib.js";
+import { execFleetctl, parseEngineResult, isLocalFleet, showAgentTerminal, machineChip, agentTags, tagChips, OK, WARN, BAD, INFO, arr, toast, fleetLabel, fleetOrder, liveJoined, liveDown, liveTopologyNow } from "./lib.js";
 import { selectedFleet, topologyFleets, fleetBar } from "./fleetsel.js";
 
 // State word (src/adapters.ts agentState) to colour.
@@ -101,6 +101,15 @@ export function topologyRows(fleets) {
 }
 
 async function refresh(cx) {
+  // Task P26.SS4.SH1.T3: with a store joined the tree is built from the live values: no program, no other machine.
+  if (liveJoined()) {
+    S.fleets = [...liveTopologyNow()].sort((a, b) => fleetOrder(a?.name, b?.name));
+    S.error = null; S.at = Date.now(); S.loading = 0;
+    cx.notify();
+    return;
+  }
+  // Not yet known whether a store is joined, or the store is down (D4): `topology` reaches every machine, so it does not run.
+  if (liveDown()) { S.at = Date.now(); cx.notify(); return; }
   S.loading = Date.now();
   // Run directly (not through hp()): the topology is a fleetctl command with no engine verb behind it.
   let r;
