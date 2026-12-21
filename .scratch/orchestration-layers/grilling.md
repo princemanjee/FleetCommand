@@ -73,7 +73,7 @@ Today the Director's fallback route uses a local model only when cloud slots run
 2. **A fixed route per rank** (rule pack section 13 table only). Reason: simple, but it never learns which work a cheap model can do.
 3. **The owner sets each template's route.** Reason: full control, at the cost of your time.
 
-Answer: (open)
+Answer (21 Dec 2026, on the Decisions page; recorded as D33 in `docs/decisions.md` in his words): option 1 is the default, and options 2 and 3 stay available as options.
 
 ## Q8. How do we make "I don't know" beat a lie? [q8-honesty]
 
