@@ -135,6 +135,7 @@ import { selfCommand } from "./self-command.ts";
 import { runServicesCommand } from "./services-cli.ts";
 import { runShipCommand } from "./ship-cli.ts";
 import { runShipsLogCommand } from "./ships-log.ts";
+import { runOwnerSessionCommand } from "./owner-session.ts";
 import { runSigninCommand } from "./signin.ts";
 import { runSkillsWhere } from "./skills.ts";
 import { runSkillsLint } from "./skills-lint.ts";
@@ -186,7 +187,7 @@ export const HELP_LINES: readonly string[] = [
   "Frozen: (dev runs from a source checkout only)",
   "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, colors,",
   "  consolidate, decide, decommission, dev, director, doctor, events, exec, fighter, fleet, fork, fs, gate, git, guard, hc, hold,",
-  "  hp, hq, icon, import, install, land, lesson, lint, livestore, loop, mailbox, memory, migrate, orchestrator, owner, plan,",
+  "  hp, hq, icon, import, install, land, lesson, lint, livestore, loop, mailbox, memory, migrate, orchestrator, owner, owner-session, plan,",
   "  permission, pr, preview, recall, reject, remember, reposync, resume, rewind, route, run, sandbox, say, screen, search, secret, sector, services,",
   "  signin, source, spend, stats, supervisor, sync, teleport, term, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch, workflow",
 ];
@@ -793,6 +794,8 @@ export function main(
     return runRouteCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "signin")
     return runSigninCommand(args.slice(1), { out, err });
+  if (args[0] === "owner-session")
+    return runOwnerSessionCommand(args.slice(1), err);
   if (args[0] === "spend" && args[1] === "panel")
     return runSpendPanelCommand(args.slice(2), {
       out,
