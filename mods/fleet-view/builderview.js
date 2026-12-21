@@ -141,14 +141,20 @@ export async function useOnTask(cx) {
 // Palette driver (`templates:<project>|<op>|<arg>`): lets a check drive the real window without the pointer.
 const until = async (ok, ms = 60000) => { for (let t = 0; !ok() && t < ms; t += 250) await new Promise((r) => setTimeout(r, 250)); return ok(); };
 // One at a time, in the order they arrive: a slow machine (the PC's window) reads each command later than the next one is sent.
-export function devBuilder(op, arg = "", before = null) {
-  S.q = (S.q ?? Promise.resolve()).then(async () => { await before?.(); return devBuilderNow(op, arg); }).catch(() => {});
-  return S.q;
+// The queue lives in this module, not in the shared state: a reload of the mod strands the commands waiting in the old copy, and a
+// queue kept across it would wait for them forever. Every command opens the builder itself if it is not open (the page's list
+// gives the project and the templates to start from), so the first command to run in the new copy is enough.
+let QUEUE = Promise.resolve();
+export function devBuilder(op, arg = "") {
+  QUEUE = QUEUE.then(() => devBuilderNow(op, arg)).catch(() => {});
+  return QUEUE;
 }
 async function devBuilderNow(op, arg) {
   const cx = { notify() {}, spawn: (fn) => fn(cx) };
   const note = (w) => { S.dev = `${op}${arg ? ` ${arg}` : ""} ${w}`; };
   note("heard");
+  if (!demo()) await until(() => S.root, 90000); // the project's folder, given by the page once its list is read
+  if (!S.open) openBuilder({ root: S.root, rows: S.rows });
   await loadBuilder();
   await until(() => S.inputs.slug);
   const d = S.draft;
