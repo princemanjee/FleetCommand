@@ -1,6 +1,10 @@
 // Task P26.SS3.SH1.T2: the store layer of FleetView's live values (mods/fleet-view/livestore-read.js): where the
 // values come from (live, last.json, neither), the pages drawn from them, and the list of differences.
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { readFleetSettings } from "../src/fleet-home.ts";
 import { parseCheckArgs } from "../src/screen-check.ts";
 
 // @ts-expect-error plain JS module of the FleetView mod
@@ -185,6 +189,25 @@ describe("the list of differences", () => {
     expect(e.map((x: { what: string }) => x.what)).toContain(
       "row only in the live values",
     );
+  });
+});
+
+describe("suspended machines in the fleet settings", () => {
+  test("suspended_machines is read, and a bad value is dropped", () => {
+    const home = mkdtempSync(join(tmpdir(), "suspended-"));
+    try {
+      const write = (extra: object) =>
+        writeFileSync(
+          join(home, "settings.json"),
+          JSON.stringify({ schema_version: 1, fleet_name: "x", ...extra }),
+        );
+      write({ suspended_machines: ["rog"] });
+      expect(readFleetSettings(home)?.suspended_machines).toEqual(["rog"]);
+      write({ suspended_machines: ["bad name!"] });
+      expect(readFleetSettings(home)?.suspended_machines).toBeUndefined();
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 });
 
