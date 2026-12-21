@@ -95,7 +95,8 @@ import {
 } from "./resume.ts";
 import type { PreflightDeps } from "./session-preflight.ts";
 import { SUPERVISOR_RETRIED_KIND } from "./supervisor-log.ts";
-import { lastStatus, taskHistory } from "./teardown.ts";
+import { readLandQueue } from "./land.ts";
+import { lastStatus, lastStatusEver, taskHistory } from "./teardown.ts";
 import {
   enqueueWake,
   FIRST_MATE_ROLE,
@@ -1277,6 +1278,17 @@ export async function runSupervisorPass(
       autorestart: boolean;
     }> = [];
 
+    const landing = (() => {
+      try {
+        return new Set(
+          readLandQueue(dock.path)
+            .filter((e) => e.state !== "landed")
+            .map((e) => e.task),
+        );
+      } catch {
+        return new Set<string>();
+      }
+    })();
     const dispatchedTasks = new Set<string>();
     for (const r of records) {
       if (r.kind === "ship.dispatch" && typeof r.data?.task === "string")
@@ -1313,6 +1325,15 @@ export async function runSupervisorPass(
         item === undefined ||
         item.level !== "task" ||
         !ACTIVE_TASK_STATUSES.has(item.status)
+      )
+        continue;
+      // Task P10.SS1.SH1.T235: an accepted Task, one on the landing queue, or one whose own last
+      // report (across every dispatch, a catch-up worker's included) is done belongs to its landing
+      // now, never to an agent to resume.
+      if (
+        item.accepted !== undefined ||
+        landing.has(taskId) ||
+        lastStatusEver(records, taskId) === "done"
       )
         continue;
       const className =
