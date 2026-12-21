@@ -149,16 +149,13 @@ export const SUPERVISOR_LEASE_KIND = "supervisor.lease";
 export const LABEL_AGENT = "fleet.agent";
 
 const ACTIVE_TASK_STATUSES = new Set(["todo", "doing"]);
-const NON_SUPERVISED_ROLES = new Set([
-  FIRST_MATE_ROLE,
-  "starfleet-command",
-  "tunnel",
-  "memory-hub",
-  "fighter",
-]);
-// A function, not a Set made at load: mailbox.ts and this module import each other (through report.ts,
-// inbox.ts, land.ts, director.ts), and a run that loaded this one first read ADMIRAL before it was set
-// (task P10.SS1.SH1.T236: orchestrator.test.ts failed on its own).
+// Functions, not Sets made at load: this module and mailbox.ts and wake-queue.ts import each other in a
+// cycle (through report.ts, inbox.ts, land.ts, director.ts), and a run that loaded this one first read
+// ADMIRAL and FIRST_MATE_ROLE before they were set (task P10.SS1.SH1.T236: orchestrator.test.ts and
+// wake-queue.test.ts failed on their own). Read imported values only inside functions here.
+const isNonSupervisedRole = (role: string): boolean =>
+  role === FIRST_MATE_ROLE ||
+  ["starfleet-command", "tunnel", "memory-hub", "fighter"].includes(role);
 const isHumanSender = (name: string): boolean =>
   name === ADMIRAL || name === "ty";
 const PRIORITY_RANK: Record<string, number> = {
@@ -670,7 +667,7 @@ export function mentionsOf(
 
 function isSupervisedTerminal(t: Terminal): boolean {
   const role = t.labels?.[LABEL_ROLE];
-  if (role !== undefined && NON_SUPERVISED_ROLES.has(role)) return false;
+  if (role !== undefined && isNonSupervisedRole(role)) return false;
   return true;
 }
 
