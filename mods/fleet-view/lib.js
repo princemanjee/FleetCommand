@@ -706,6 +706,7 @@ const READ_ONLY = [
   ["git", "status"], ["git", "files"], ["git", "diff"], ["git", "show"], ["git", "log"],
   ["fs", "tree"], ["fs", "read"], ["fs", "stat"],
   ["agent", "template", "list"], ["agent", "template", "show"], // Agents > Templates (task P27.SS3.SH1.T3)
+  ["agent", "kit", "list"], ["agent", "kit", "show"], // the New agent builder's kits (task P27.SS4.SH1.T3)
   ["director", "show"], ["director", "plan"], // Agents > Limits and each machine's Settings tab (task P27.SS2.SH1.T4); `plan` is a dry run
   ["mailbox", "marks"], // the Mailbox's marks on the plan home (task P10.SS1.SH1.T91)
   ["inbox", "list"], // an agent's steering inbox in its chat box (task P10.SS1.SH1.T136)
@@ -713,6 +714,9 @@ const READ_ONLY = [
 export function isReadCall(positional) {
   const p = (positional ?? []).map(String);
   const i = p[0] === "--fleet" ? 2 : 0;
+  // The New agent builder's live preview (task P27.SS4.SH1.T3): `agent template new --dry-run` writes nothing, so it is a read;
+  // without --dry-run it saves. Only a call that carries its options (the built arguments) can tell.
+  if (p[i] === "agent" && p[i + 1] === "template" && p[i + 2] === "new") return p.includes("--dry-run");
   return READ_ONLY.some((r) => r.every((w, k) => p[i + k] === w));
 }
 export const fleetctlStarts = () => RC.started;
@@ -730,7 +734,7 @@ async function runFleetctl(positional, options, timeout, input) {
   // changes nothing the screens show, so it is not a change. As one, each of the Decisions page's asks threw away
   // every kept answer and made the page on screen wait for a new fleet-wide read (task P8.SS1.SH1.T87).
   if (input === undefined && isModelCall(buildEngineArgs(positional, options))) return runFleetctlNow(positional, options, timeout, input);
-  if (input !== undefined || !isReadCall(positional)) {
+  if (input !== undefined || !isReadCall(buildEngineArgs(positional, options))) {
     forgetReads();
     RC.changed++;
     storeChanged(); // something was changed from here: the screens' next read is a new answer (plan task 157)

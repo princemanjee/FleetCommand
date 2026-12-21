@@ -115,6 +115,23 @@ describe("template new --dry-run", () => {
     expect(existsSync(savedFile(root, "probe", home))).toBe(false);
   });
 
+  test("--rank sets the rank (the builder page's rank choice) and a rank that does not exist fails the check", async () => {
+    const root = project("dry-rank");
+    const ok = await run(
+      ["probe", "--from", "builder", "--rank", "lieutenant", "--dry-run"],
+      home,
+      root,
+    );
+    expect(ok.out).toContain('rank = "lieutenant"');
+    const bad = await run(
+      ["probe", "--from", "builder", "--rank", "admiral", "--dry-run"],
+      home,
+      root,
+    );
+    expect(bad.code).toBe(1);
+    expect(bad.out).toContain('rank "admiral" must be one of');
+  });
+
   test("a read-only kit on a template with write tools drops the write tools and says so", async () => {
     const root = project("dry-readonly");
     const r = await run(
