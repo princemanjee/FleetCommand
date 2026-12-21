@@ -170,20 +170,14 @@ function planItemOf(values, m, sd, id, v) {
   return { ...rest, hold: { ...hold, ...(held && !hold.state ? { state: held } : {}) } };
 }
 
-/** The word an agent's last record gives for its state when the watcher gave no live status. */
-const AGENT_STATE = { working: "working", blocked: "blocked", "needs-decision": "blocked", paused: "idle", done: "idle", resolved: "idle", failed: "idle" };
-
-/** How long after its last report an agent's recorded state still says what it is doing (the watcher gives no live status yet). */
-export const REPORT_FRESH_MS = 30 * 60 * 1000;
-
 /**
  * One agent value as the roster a project lists: its name, class, rank, task and what it last said. `liveStatus` is the
- * watcher's live status when it sent one, else the state of a report made within REPORT_FRESH_MS, else none: an old
- * "working" says nothing about a terminal that may be gone.
+ * status the machine's watcher put on it from its terminal list (src/livestore-agents.ts), and nothing else: what a
+ * report last said ("working") does not say a terminal is still there, and a page that guessed it would count agents
+ * that are gone. The watcher takes the status off an agent whose terminal ends.
  */
-export function liveAgentRow(v, fleet, now = Date.now()) {
-  const fresh = now - (Date.parse(v.reportAt ?? v.at) || 0) < REPORT_FRESH_MS;
-  const status = v.live?.status ?? (v.gone || !fresh ? null : AGENT_STATE[str(v.state)] ?? (v.state ? "idle" : null));
+export function liveAgentRow(v, fleet) {
+  const status = v.gone ? null : (v.live?.status ?? null);
   return {
     name: str(v.name) || str(v.task), class: str(v.class) || "claude-code", role: str(v.rank), task: str(v.task),
     commander: v.rank === "build" || v.rank === "commander" || v.rank === "captain", launched: "fleetcommand", fleet,

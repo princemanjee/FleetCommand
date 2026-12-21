@@ -125,19 +125,17 @@ describe("liveProjects", () => {
 });
 
 describe("liveAgentRow", () => {
-  test("an old report says nothing about what the agent is doing now", () => {
-    const old = pages.liveAgentRow(
-      { name: "a", state: "working", reportAt: "2026-12-20T00:00:00Z" },
-      "local",
-      NOW,
-    );
-    expect(old.liveStatus).toBeNull();
-    const fresh = pages.liveAgentRow(
+  test("a report says nothing about a terminal: only the watcher's live status counts", () => {
+    const reported = pages.liveAgentRow(
       { name: "a", state: "working", reportAt: "2026-12-21T09:50:00Z" },
       "local",
-      NOW,
     );
-    expect(fresh.liveStatus).not.toBeNull();
+    expect(reported.liveStatus).toBeNull();
+    const live = pages.liveAgentRow(
+      { name: "a", state: "idle", live: { status: "working", at: "x" } },
+      "local",
+    );
+    expect(live.liveStatus).toBe("working");
   });
 });
 
