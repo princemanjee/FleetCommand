@@ -40,16 +40,32 @@ export const isCurrentBuild = () => globalThis.__fvBuildNow === BUILD;
 // layout's views keep this build until they are shown again (plan task 161). A view of an old build asks, as it
 // is rendered, for its layout to be rebuilt, at most once every 10 s, and says it is updating meanwhile.
 export function staleRenew(cx, now = Date.now()) {
-  if (isCurrentBuild()) return false;
+  if (isCurrentBuild()) {
+    BUILD.staleAt = null;
+    return false;
+  }
+  BUILD.staleAt ??= now;
   if (!BUILD.renewAt || now - BUILD.renewAt > 10000) {
     BUILD.renewAt = now;
-    const name = shared("layout") === "fleet-view-lcars" ? "fleet-view-lcars" : "fleet-view";
-    const go = () => { try { run("layout.switch", { name }); } catch {} };
-    if (cx?.timer?.after) cx.timer.after(1, go); else go();
+    if (cx?.timer?.after) cx.timer.after(1, rebuildLayout); else rebuildLayout();
   }
   return true;
 }
-const FB = (globalThis.__fvFleetctl ??= { command: null, args: [], at: 0, p: null, problem: null });
+/** Asks Herdr to build the layout on screen again (every pane gets a new copy of its view). */
+export function rebuildLayout() {
+  const name = shared("layout") === "fleet-view-lcars" ? "fleet-view-lcars" : "fleet-view";
+  try { run("layout.switch", { name }); } catch {}
+}
+/** How long an old build's view says "Updating…" while its rebuild is asked for (ms), before it draws its page again. */
+export const STALE_WAIT_MS = 12000;
+/**
+ * Task P10.SS1.SH1.T230 (P30 audit row 1): whether an old build's view still waits for the rebuild staleRenew asked for.
+ * On the PC every pane said "Updating…" for good: a newer build of this module loaded (what loads it was not found) and
+ * the layout.switch never rebuilt the panes. A rebuild comes within a second when it comes; after STALE_WAIT_MS the view
+ * draws its page with this build, which reads the same live values, and staleRenew keeps asking every 10 s.
+ */
+export const staleWaiting = (now = Date.now()) => !isCurrentBuild() && now - (BUILD.staleAt ?? now) < STALE_WAIT_MS;
+const FB = (globalThis.__fvFleetctl ??={ command: null, args: [], at: 0, p: null, problem: null });
 export const fleetctlFile = () => `${slash(appHome())}/mods/${MOD}/fleetctl.json`;
 export function parseFleetctlFile(text) {
   if (!text) return null;

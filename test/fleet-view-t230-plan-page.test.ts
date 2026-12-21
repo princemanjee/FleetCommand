@@ -511,3 +511,84 @@ describe("a picked task's write-up is read whole from the store (task P10.SS1.SH
     v.set("fleet", "mac._.machine", undefined, now);
   });
 });
+
+describe("no pane stays on 'Updating…' or 'interrupted' for good (task P10.SS1.SH1.T230, inbox 5)", () => {
+  it("an old build's view says Updating… only while its rebuild can still come, then draws its page", async () => {
+    const g = globalThis as { __fvBuildNow?: unknown };
+    const current = g.__fvBuildNow;
+    lib.staleRenew(null, 1000); // the current build: no stale clock left from earlier tests
+    g.__fvBuildNow = {}; // a newer build of lib.js loaded; the layout.switch did not rebuild this one's panes
+    try {
+      const t0 = 5_000_000;
+      expect(lib.staleRenew(null, t0)).toBe(true);
+      expect(lib.staleWaiting(t0 + 1000)).toBe(true);
+      expect(lib.staleRenew(null, t0 + lib.STALE_WAIT_MS + 1)).toBe(true); // still asks
+      expect(lib.staleWaiting(t0 + lib.STALE_WAIT_MS + 1)).toBe(false); // but draws its page
+    } finally {
+      g.__fvBuildNow = current;
+      lib.staleRenew(null, 1000);
+    }
+    const src = await Bun.file(joinPath(p, modDir, "main.js")).text();
+    expect(src).toContain("staleRenew(cx) && staleWaiting()");
+  });
+
+  it("a view whose draw the window cut off is asked to draw again until a draw finishes", async () => {
+    const main: Mod = await import(
+      pathToFileURL(joinPath(p, modDir, "main.js")).href
+    );
+    main.cutsReset();
+    const t0 = 9_000_000;
+    // A draw began and never finished (the window cut it): the next look of the watch, REDRAW_CUT_MS on, sees it.
+    const view: Record<string, unknown> = { drawing: true, drawAt: t0 };
+    expect(main.cutTick(view, t0 + 1000)).toBe(false); // still within its time
+    expect(main.cutTick(view, t0 + main.REDRAW_CUT_MS)).toBe(true); // cut: asked to draw again
+    expect(main.cutTick(view, t0 + 2 * main.REDRAW_CUT_MS)).toBe(true); // that draw was cut too: asked again
+    main.drawDone(view, t0 + 2 * main.REDRAW_CUT_MS + 10);
+    expect(main.cutTick(view, t0 + 3 * main.REDRAW_CUT_MS)).toBe(false); // a draw finished: nothing more to ask
+    // A draw that begins while the last one never finished: that one was cut.
+    const other: Record<string, unknown> = { drawing: true, drawAt: t0 };
+    main.cutSeen(other, t0 + 50);
+    expect(main.cutTick(other, t0 + 100)).toBe(true);
+    // A view that keeps being cut is asked REDRAW_TRIES times, then left alone.
+    let asks = 1;
+    while (main.cutTick(other, t0 + 200)) asks++;
+    expect(asks).toBe(main.REDRAW_TRIES);
+    // A finished draw is never taken for a cut.
+    const fine: Record<string, unknown> = {};
+    main.drawDone(fine, t0);
+    expect(main.cutTick(fine, t0 + 60_000)).toBe(false);
+    expect(main.cutsNow().drawn).toBe(1);
+  });
+
+  it("the sidebar reads Herdr's agent and terminal lists once, however many agents the live projects have", async () => {
+    // The sidebar's draw was cut on every try once the live store's first read landed: herdrAgents looked up each
+    // agent of each project with a new index, which reads agents() and terminals() again each time.
+    const side: Mod = await import(
+      pathToFileURL(joinPath(p, modDir, "sidebar.js")).href
+    );
+    const mock: Mod = await import("./herdr-mod-mock.ts");
+    mock.setAgentsList([
+      {
+        address: "a1",
+        space: "s1",
+        space_name: "Herdr",
+        tab_name: "shell",
+        status: "working",
+      },
+    ]);
+    mock.setTerminalsList([]);
+    const projects = Array.from({ length: 40 }, (_, i) => ({
+      slug: `p${i}`,
+      name: `P${i}`,
+      agents: Array.from({ length: 25 }, (_, j) => ({
+        name: `agent-${j}`,
+        address: `x${i}-${j}`,
+      })),
+    }));
+    for (const k of Object.keys(mock.herdrReads)) mock.herdrReads[k] = 0;
+    const extra = side.herdrAgents(projects);
+    expect(extra.map((a: Mod) => a.address)).toEqual(["a1"]);
+    expect(mock.herdrReads.agents).toBeLessThanOrEqual(2);
+    expect(mock.herdrReads.terminals).toBeLessThanOrEqual(2);
+  });
+});
