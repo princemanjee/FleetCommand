@@ -691,6 +691,8 @@ interface Args {
   json: boolean;
   /** Task P26.SS3.SH1.T2: draw each page from the live store too and list what differs (shadow only). */
   compareLive?: boolean;
+  /** `--skip <machine>,...` with --compare-live: machines that cannot feed (suspended); named in the output. */
+  skip?: string[];
   via?: string;
   /** A FleetView folder to draw with in place of the installed one (a berth's mods/fleet-view). */
   mod?: string;
@@ -718,6 +720,7 @@ export function parseCheckArgs(args: string[]): Args | { error: string } {
       if (a === "--here") o.here = true;
       else if (a === "--json") o.json = true;
       else if (a === "--compare-live") o.compareLive = true;
+      else if (a === "--skip") o.skip = list(val());
       else if (a === "--via") o.via = val();
       else if (a === "--mod") o.mod = val();
       else if (a === "--accept") o.accept = val();
@@ -799,6 +802,7 @@ async function runHere(o: Args, io: CheckIo): Promise<number> {
     ? {
         compareLive: {
           join: readJoinText(io.fleetHome ?? getFleetHome()),
+          skip: o.skip ?? [],
           home:
             (
               (await ask(["plan", "home", "--json"])) as {
@@ -850,6 +854,7 @@ async function runHere(o: Args, io: CheckIo): Promise<number> {
       keys: c?.keys ?? 0,
       compared: c?.compared ?? [],
       unshadowed: c?.unshadowed ?? [],
+      skipped: o.skip ?? [],
       differences: c?.differences ?? [],
     };
     if (o.json) io.out(JSON.stringify(out));
@@ -859,6 +864,8 @@ async function runHere(o: Args, io: CheckIo): Promise<number> {
       );
       if (out.error) io.out(out.error);
       io.out(`compared: ${out.compared.join(", ") || "nothing"}`);
+      if (out.skipped.length)
+        io.out(`left out (cannot feed): ${out.skipped.join(", ")}`);
       if (out.unshadowed.length)
         io.out(`not drawn from live values yet: ${out.unshadowed.join(", ")}`);
       io.out(`${out.differences.length} difference(s)`);
