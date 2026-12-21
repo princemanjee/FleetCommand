@@ -14,13 +14,15 @@ import { readTextFile, writeTextFile, setShared, shared } from "herdr";
 import {
   fleetHome, primeFleetHome, isLocalFleet, listProjects, loadProject, liveAgent, startAgent, selectProject, showCenter, hp, toast, demo,
   agentAvatar, iconEl, iconButton, card, scrollY, clear, OK, BAD, WARN, INFO, TASK_EN, TASK_COLOR,
-  say as sayTo, taskCopies, liveHandle, fleetctlFor, liveProjectsNow,
+  say as sayTo, taskCopies, liveHandle, fleetctlFor, liveProjectsNow, sayArgv,
 } from "./lib.js";
 import { openTaskPanel } from "./taskpanel.js";
 import { relTime, hoverAction, trackHover, hovered, emptyLine, skeleton, kbd, exactTime } from "./ide.js";
 import { selectable } from "./selectable.js";
 import { loadConversation, liveConversation, marksFleet } from "./conversation.js";
 import { asOfText } from "./chatsaved.js";
+import { keepInput, sentOk, sentFailed, sentSuperseded } from "./ownerkeep.js";
+import { bindDraft, clearDraft } from "./drafts.js";
 import { traceFirstMailbox } from "./chattrace.js";
 
 const file = () => `${fleetHome()}/mailbox.json`;
@@ -325,15 +327,21 @@ function toggleSnoozeMenu(cx, it) {
   cx.notify();
 }
 
-function say(cx, it, text) {
+// `input`: the owner input it carries (task P10.SS1.SH1.T234); a failed reply is kept and sent again until it lands.
+function say(cx, it, text, input = null) {
   if (demo()) toast(`Sent to ${it.from}`, "Demo mode: nothing was sent.", "success");
   else cx.spawn(async (cx) => {
     const p = it.proj;
-    const to = p.loose ? p.agents[0]?.name ?? it.from : it.from;
+    const to = replyTo(it);
     // In the asked message's thread, so the asker sees what this answers (P8.SS1.SH1.T40).
-    const r = await sayTo(it.slug, to, text, it.task, undefined, undefined, it.thread);
+    const r = await sayTo(it.slug, to, text, it.task, undefined, undefined, it.thread, input);
     if (r.ok && p.loose && p.agents[0] && !liveAgent(p, p.agents[0].name)) startAgent(p, p.agents[0], text);
-    if (!r.ok) { toast("Message not sent", r.err, "error"); if (it.kind !== "approval") setDone(cx, it, false); }
+    if (r.ok && input) sentOk(input);
+    if (!r.ok) {
+      if (input) { sentFailed(input, r.err); toast("Reply not delivered yet", `${r.err}. It is kept and sent again until it lands.`, "error"); }
+      else toast("Message not sent", r.err, "error");
+      if (it.kind !== "approval") setDone(cx, it, false);
+    }
   });
   // A reply answers a question, but an approval request waits for Approve or Reject: it stays open (task
   // P8.SS1.SH1.T10: a reply moved a pending fleetctl ask to Done while the agent still waited on it).
@@ -344,10 +352,11 @@ function say(cx, it, text) {
 // and sends "Approved #N" / "Rejected #N" to the agent.
 // Epic plans (hp epic submit): Approve moves the epic's tasks to To Do; Revise asks for a note (the reply line)
 // and sends it back to the lead (hp reject --note).
-function decide(cx, it, verb, note) {
+function decide(cx, it, verb, note, input = null) {
   if (demo()) toast(verb === "approve" ? `Approved #${it.approvalId}` : it.epicPlan ? `Plan #${it.approvalId} sent back` : `Rejected #${it.approvalId}`, "Demo mode: nothing was sent.", "success");
   else cx.spawn(async (cx) => {
     const r = await hp([verb, String(it.approvalId)], { p: it.slug, as: "ty", note: note || undefined });
+    if (input) { if (r.ok) sentOk(input); else sentSuperseded(input, `not sent (${r.err}); your note is kept`); }
     if (!r.ok) { toast(verb === "approve" ? "Not approved" : "Not rejected", r.err, "error"); setDone(cx, it, false); }
   });
   setDone(cx, it, true);
@@ -410,17 +419,35 @@ function replyInput() {
   if (!S.input) {
     S.input = InputState.new({ placeholder: "Reply…" });
     S.input.on("submit", (_e, cx) => sendReply(cx));
+    bindDraft(S.input, "mailbox-reply"); // task P10.SS1.SH1.T234
   }
   return S.input;
 }
+// Task P10.SS1.SH1.T234: the reply is kept in the owner-input backup before anything is sent, and the box clears only
+// then; a reply that cannot be kept stays in the box.
 function sendReply(cx) {
   const it = S.items.find((x) => x.id === S.replyId);
   const text = S.input?.value().trim();
   if (!it || !text) return;
-  S.input.set_value("");
-  if (S.reviseId === it.id) { S.reviseId = null; S.replyId = null; decide(cx, it, "reject", text); return; }
-  say(cx, it, text);
+  const revise = S.reviseId === it.id;
+  if (demo()) { S.input.set_value(""); if (revise) { S.reviseId = null; S.replyId = null; decide(cx, it, "reject", text); } else say(cx, it, text); return; }
+  cx.spawn(async (cx) => {
+    const to = replyTo(it);
+    let input = null;
+    try {
+      input = await keepInput({ kind: "mailbox", where: it.slug, to: revise ? `revise #${it.approvalId}` : to, task: it.task ?? null, thread: it.thread ?? null, text, ...(revise ? {} : { act: { type: "fleetctl", argv: sayArgv(it.slug, to, text, it.task, undefined, it.thread) } }) });
+      clearDraft("mailbox-reply", text);
+    } catch (e) {
+      toast("Not kept, so not sent", `Your reply could not be saved on this computer (${String(e?.message ?? e)}); it is still in the box.`, "error");
+      cx.notify();
+      return;
+    }
+    if (S.input?.value().trim() === text) S.input.set_value("");
+    if (revise) { S.reviseId = null; S.replyId = null; decide(cx, it, "reject", text, input); } else say(cx, it, text, input);
+    cx.notify();
+  });
 }
+const replyTo = (it) => (it.proj?.loose ? it.proj.agents[0]?.name ?? it.from : it.from);
 
 // Decision buttons (approve / reject) stay visible: outlined, colored text, no tinted fill; key chip on hover.
 const small = (t, id, label, color, onClick, key) => h_flex().id(id).flex_none().h(22).pl(8).pr(key ? 4 : 8).gap(6).rounded(T.r.ctrl).items_center().cursor_pointer()

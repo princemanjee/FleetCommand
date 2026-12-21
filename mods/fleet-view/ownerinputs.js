@@ -1,0 +1,142 @@
+// Every owner input kept three times (task P10.SS1.SH1.T234): the backup, written before anything else runs.
+// The owner, 21 Dec 2026 08:54: "FROM NOW ON EVERY MESSAGE I SEND GETS TREATED LIKE GOLD AND HAS A BACK UP, A
+// REDUNDANCY TO THE BACK UP, AND A CONTINGENCY TO THE REDUNDANCY.. JUST LOOK AT HOW MUICH INFORMNATION WAS LOST WHEN
+// YO U DIDNHT SAVE THE DECISION WINBDOW INPUTS I MADE".
+//
+// The backup is an append-only folder of JSON-line files under the mod's own `.gen` (mods write only there):
+// `<day>.jsonl`, then `<day>-2.jsonl` and on, each kept under PART_MAX so the app's 1 MiB read takes it whole. A line is
+// an input (`id`, `at`, `kind`, `text`, where it went and how to send it again) or a receipt (`receipt`: the input's
+// id, `step`: "delivered", "kept" or "superseded"). The app has no append: a line goes in by writing the whole file
+// only if it still holds what was read (writeTextFile's snapshot), then the file is read back and must hold the line.
+// Lines are never removed, shortened or merged; an input is known by its id alone, so the same words sent twice are
+// two inputs.
+//
+// No imports: the same file runs under Bun (tests, against real files) and in the window; the files, the clock and
+// the random part of an id come in as functions (ownerkeep.js passes the window's own).
+
+/** A part file grows to about this many characters, then the next part starts (the app reads 1 MiB at most). */
+export const PART_MAX = 512 * 1024;
+/** Tries of one append when another write got there first (the snapshot no longer matched). */
+export const APPEND_TRIES = 6;
+
+const pad = (n, w = 2) => String(n).padStart(w, "0");
+/** The day a time falls on, in this machine's time: the part files are named by it. */
+export function dayOf(ms) {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+/** A new input's id: its time and a random part, so two presses in one millisecond still differ. */
+export function newInputId(ms, rand = Math.random) {
+  const d = new Date(ms);
+  const t = `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}${pad(d.getUTCMilliseconds(), 3)}`;
+  let r = "";
+  for (let i = 0; i < 6; i++) r += "abcdefghijkmnpqrstuvwxyz23456789"[Math.floor(rand() * 32) % 32];
+  return `oi-${t}-${r}`;
+}
+export const partName = (day, n) => (n <= 1 ? `${day}.jsonl` : `${day}-${n}.jsonl`);
+/** The part number of a file name of `day`, or 0 when it is not one. */
+export function partOf(name, day) {
+  if (name === `${day}.jsonl`) return 1;
+  const m = new RegExp(`^${day}-(\\d+)\\.jsonl$`).exec(name);
+  return m ? Number(m[1]) : 0;
+}
+
+/** The inputs and receipts of one file's text; a torn line (a write cut short) costs only that line. */
+export function parseBackup(text) {
+  const inputs = [];
+  const receipts = [];
+  for (const line of String(text ?? "").split("\n")) {
+    if (!line.trim()) continue;
+    let v;
+    try { v = JSON.parse(line); } catch { continue; }
+    if (!v || typeof v !== "object") continue;
+    if (typeof v.receipt === "string") receipts.push(v);
+    else if (typeof v.id === "string" && typeof v.text === "string" && typeof v.at === "string") inputs.push(v);
+  }
+  return { inputs, receipts };
+}
+
+/** Where each input stands, from the receipts: delivered (its reader has it), kept (all three copies), superseded. */
+export function standing(inputs, receipts) {
+  const by = new Map(inputs.map((x) => [x.id, { input: x, delivered: null, kept: null, superseded: null }]));
+  for (const r of receipts) {
+    const s = by.get(r.receipt);
+    if (!s) continue;
+    if (r.step === "delivered" && !s.delivered) s.delivered = r.at;
+    if (r.step === "kept" && !s.kept) s.kept = r.at;
+    if (r.step === "superseded" && !s.superseded) s.superseded = r.err || r.at;
+  }
+  return [...by.values()];
+}
+
+/**
+ * The backup over the files `io` gives: { dir, list(dir) -> names, read(path) -> text or null, write(path, text,
+ * expected) (rejects when the file no longer holds `expected`), mkdir(dir) }. Appends run one at a time.
+ */
+export function makeBackup(io) {
+  let chain = Promise.resolve();
+  const path = (name) => `${io.dir}/${name}`;
+  async function names() {
+    try { return (await io.list(io.dir)) ?? []; } catch { return []; }
+  }
+  async function appendNow(obj, now) {
+    const line = `${JSON.stringify(obj)}\n`;
+    const day = dayOf(now);
+    let last = null;
+    let made = false;
+    for (let i = 0; i < APPEND_TRIES; i++) {
+      const parts = (await names()).map((n) => partOf(n, day)).filter((n) => n > 0);
+      let n = parts.length ? Math.max(...parts) : 1;
+      let old = await io.read(path(partName(day, n)));
+      if (old != null && old.length > 0 && old.length + line.length > PART_MAX) { n++; old = await io.read(path(partName(day, n))); }
+      const lead = old && !old.endsWith("\n") ? "\n" : ""; // a torn last line must not swallow this one
+      const file = path(partName(day, n));
+      try {
+        await io.write(file, (old ?? "") + lead + line, old ?? null);
+      } catch (e) {
+        last = e;
+        // The folder is made the first time a write needs it; otherwise another write got there first: read again
+        // and add to what is there now.
+        if (!made) { made = true; try { await io.mkdir(io.dir); } catch {} }
+        continue;
+      }
+      const back = await io.read(file);
+      if (back != null && back.includes(line)) return { file, line };
+      last = new Error(`${file} did not hold the line when read back`);
+    }
+    throw last ?? new Error("the backup could not be written");
+  }
+  return {
+    /** Adds one line (an input or a receipt); resolves once it is on disk and read back, else rejects. */
+    append(obj, now = Date.now()) {
+      const run = chain.then(() => appendNow(obj, now));
+      chain = run.catch(() => {});
+      return run;
+    },
+    /** Every input and receipt in the folder, oldest file first. */
+    async readAll() {
+      const all = { inputs: [], receipts: [] };
+      const list = (await names()).filter((n) => n.endsWith(".jsonl")).sort();
+      for (const n of list) {
+        let text = null;
+        try { text = await io.read(path(n)); } catch {}
+        const r = parseBackup(text);
+        all.inputs.push(...r.inputs);
+        all.receipts.push(...r.receipts);
+      }
+      return all;
+    },
+  };
+}
+
+/** The words shown on a line the owner sent that has not reached its reader yet. */
+export const RETRYING = "Not yet delivered, retrying";
+/** One line for an input's state: null once delivered and kept three times. */
+export function inputMark(s) {
+  if (!s) return null;
+  if (s.superseded) return `Kept, not delivered: ${s.superseded}`;
+  if (!s.delivered) return s.err ? `${RETRYING} (${s.err})` : RETRYING;
+  // A copy that failed (the ledger, the second machine) keeps the mark too, until it lands.
+  if (!s.kept && s.copyErr) return `${RETRYING} (${s.copyErr})`;
+  return null;
+}

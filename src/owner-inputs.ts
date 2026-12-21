@@ -223,7 +223,7 @@ export interface KeepOptions {
   /** Only these inputs (default: every input in the backup). */
   ids?: string[];
   /** Sends inputs to the second machine; resolves to every input it holds afterwards. */
-  copy: (inputs: OwnerInput[]) => Promise<OwnerInput[]>;
+  copy: (inputs: OwnerInput[]) => Promise<{ id: string }[]>;
   lockTimeoutMs?: number;
 }
 
@@ -427,7 +427,15 @@ function heldFrom(text: string): OwnerInput[] {
     throw new Error(
       `the second machine (${v.host}) is this machine; set starfleet_command_sector or plan_home_sector to another machine`,
     );
-  return Array.isArray(v.held) ? v.held.filter(isInput) : [];
+  if (!Array.isArray(v.held)) return [];
+  // `receive` answers with ids, `held` with whole inputs.
+  return v.held
+    .map((x) =>
+      typeof x === "string"
+        ? ({ id: x, at: "", kind: "", text: "" } as OwnerInput)
+        : x,
+    )
+    .filter(isInput);
 }
 
 export async function runOwnerInputsCommand(
@@ -473,11 +481,16 @@ export async function runOwnerInputsCommand(
       const list = JSON.parse(
         Buffer.from(b64, "base64").toString("utf8"),
       ) as Record<string, unknown>[];
-      const held = await receiveOwnerInputs(
-        copyDirLocal ?? ownCopyDir,
-        Array.isArray(list) ? list : [],
+      const sent = Array.isArray(list) ? list : [];
+      const ids = new Set(sent.map((x) => x.id));
+      const held = await receiveOwnerInputs(copyDirLocal ?? ownCopyDir, sent);
+      // Only the ids of what was sent, read back from the copy.
+      o.out(
+        JSON.stringify({
+          host: hostname(),
+          held: held.filter((x) => ids.has(x.id)).map((x) => x.id),
+        }),
       );
-      o.out(JSON.stringify({ host: hostname(), held }));
       return 0;
     }
     if (verb === "held") {
@@ -499,19 +512,44 @@ export async function runOwnerInputsCommand(
     const sector =
       one("--copy-sector") ?? copySectorFor(settings, thisSector({ env }));
     const runOn = o.runOn ?? defaultRunOn;
-    const copy = async (inputs: OwnerInput[]): Promise<OwnerInput[]> => {
+    const copy = async (inputs: OwnerInput[]): Promise<{ id: string }[]> => {
       if (copyDirLocal !== undefined)
         return receiveOwnerInputs(copyDirLocal, inputs);
       if (sector === undefined)
         throw new Error(
           "no second machine: set starfleet_command_sector or plan_home_sector",
         );
-      const b64 = Buffer.from(JSON.stringify(inputs), "utf8").toString(
-        "base64",
+      // What the second machine confirmed before is noted here, so only the rest travels.
+      const note = joinPath(
+        { platform: process.platform as Platform },
+        ownCopyDir,
+        `copied-to-${sector.replace(/[^A-Za-z0-9._-]/g, "_")}.txt`,
       );
-      return heldFrom(
-        await runOn(sector, ["owner-inputs", "receive", "--b64", b64]),
+      const known = new Set(
+        existsSync(note) ? readFileSync(note, "utf8").split("\n") : [],
       );
+      const send = inputs.filter((x) => !known.has(x.id));
+      // In batches, so no one command line grows past what a machine takes.
+      for (let i = 0; i < send.length; ) {
+        const batch: OwnerInput[] = [];
+        let size = 0;
+        while (i < send.length && (batch.length === 0 || size < 48_000)) {
+          const x = send[i++] as OwnerInput;
+          batch.push(x);
+          size += JSON.stringify(x).length;
+        }
+        const b64 = Buffer.from(JSON.stringify(batch), "utf8").toString(
+          "base64",
+        );
+        const held = heldFrom(
+          await runOn(sector, ["owner-inputs", "receive", "--b64", b64]),
+        ).map((x) => x.id);
+        mkdirSync(ownCopyDir, { recursive: true });
+        if (held.length > 0)
+          await appendFile(note, held.map((id) => `${id}\n`).join(""));
+        for (const id of held) known.add(id);
+      }
+      return inputs.filter((x) => known.has(x.id));
     };
     const readCopy = async (): Promise<OwnerInput[]> => {
       if (copyDirLocal !== undefined) return readCopyFile(copyDirLocal);
@@ -531,6 +569,8 @@ export async function runOwnerInputsCommand(
           o.out(
             `${x.id}  ledger: ${x.ledger}  copy (${sector ?? "none"}): ${x.copy}`,
           );
+      // With --json the answer is in the list (the window reads each input's state from it).
+      if (json) return 0;
       return r.every((x) => x.ledger === "ok" && x.copy === "ok") ? 0 : 2;
     }
     if (verb !== undefined)
