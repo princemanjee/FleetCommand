@@ -1180,6 +1180,17 @@ export const liveHere = () => LIVE.here ?? null;
 /** True from the window's start until join.json has been read (task P26.SS5.SH1.T1): no cross-machine read meanwhile. */
 export function setLivePending(on) { LIVE.pending = Boolean(on); }
 /**
+ * Task P10.SS1.SH1.T222: the window has not yet read join.json and live/last.json, so it does not know whether the pages draw
+ * from memory. Tasks, the Map, Spacedocks and the workspace's own load wait (a few tens of ms) instead of starting today's
+ * local programs for a store that is down; the draw that follows is from the last values (D10).
+ */
+export const liveWaiting = () => !demo() && Boolean(LIVE.pending);
+/** Resolves once the window knows whether a store is joined (and has seeded last.json), or after `maxMs`. */
+export async function liveKnown(cx, maxMs = 4000) {
+  const end = Date.now() + maxMs;
+  while (liveWaiting() && Date.now() < end) await new Promise((r) => { try { cx.timer.after(25, () => r()); } catch { r(); } });
+}
+/**
  * Whether a page may draw from the live values: the store joined, and the connection is live or holds the last values it
  * had (a break keeps drawing them, marked "as of"; decisions D4). False means today's reads, as before.
  */

@@ -29,8 +29,9 @@ export const ANSWER_MS = 10000;
 /** How often a bucket that did not exist yet is asked for again while connected. */
 export const MISSING_RETRY_MS = 30000;
 /** Task P26.SS5.SH1.T1: the window waits at most this long between tries while the store is down, so a store that comes
- * back is read again within 10 s (the back-off alone reaches 30 s). livestart.js passes it as `retryMaxMs`. */
-export const DOWN_RETRY_MAX_MS = 5000;
+ * back is read again quickly (the back-off alone reaches 30 s). livestart.js passes it as `retryMaxMs`.
+ * Task P10.SS1.SH1.T222: 0.5 s, so live values return within 2 s of the store answering (a refused try costs nothing). */
+export const DOWN_RETRY_MAX_MS = 500;
 
 /** Wait before try number `attempt` (0 = the first retry): 1 s, 2 s, 4 s ... at most 30 s. */
 export function backoffMs(attempt) {
