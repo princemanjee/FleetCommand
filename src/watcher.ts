@@ -54,6 +54,7 @@ import {
 } from "./change-check.ts";
 import { scanAllSpacedockStrays } from "./clones.ts";
 import { getFleetHome, listSpacedocks, thisSector } from "./fleet-home.ts";
+import { FLEET_MAIN_EVERY_MS, syncFleetMain } from "./fleet-main-ref.ts";
 import { loadCharter } from "./charter.ts";
 import {
   createDirectorRuntime,
@@ -394,6 +395,11 @@ export interface WatchOptions {
    * never. Only on a Mac with `<fleet home>/mac-services.json`. Default 5 min (SERVICES_FIRST_MS).
    */
   servicesMs?: number | null;
+  /**
+   * How often the Mac keeps `refs/fleet/main` at origin's main in its FleetCommand checkout, which is what the Linux
+   * containers' keepers install (task P10.SS1.SH1.T216, src/fleet-main-ref.ts). `null` never. Only on a Mac.
+   */
+  fleetMainMs?: number | null;
   /**
    * How often the standing order runs on every spacedock: fallback decisions answered, their workers steered,
    * ready Tasks queued for the First Mate (task P10.SS1.SH1.T74); `null` never. Default 30 s.
@@ -1157,6 +1163,9 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let lastBrand = 0;
   const servicesStart = Date.now();
   let lastServices = 0;
+  let lastFleetMain = 0;
+  let fleetMainRun: Promise<void> | undefined;
+  let lastFeedTry = 0;
   let servicing: Promise<void> | undefined;
   const servicesMem: WatchMemory = { down: {}, first: false };
   let verifying: Promise<void> | undefined;
@@ -1191,6 +1200,59 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   let feeding: Promise<void> | undefined;
   try {
     while (!stop.signal.aborted) {
+      // A watcher that started before `fleetctl livestore join` starts feeding after the join, with no restart
+      // (task P10.SS1.SH1.T216): the join file is looked for again every second while there is no feed.
+      if (
+        liveFeed === null &&
+        o.liveFeed !== null &&
+        Date.now() - lastFeedTry >= 1_000
+      ) {
+        lastFeedTry = Date.now();
+        try {
+          liveFeed = createFeed({
+            fleetHome: feedHome,
+            log: o.log,
+            machinePass: () => ({
+              version: getVersion(),
+              os: process.platform,
+              reachable: true,
+              watcher: { pid: process.pid, startedAt: watcherStartedAt },
+            }),
+            ...o.liveFeed,
+          });
+          if (liveFeed !== null) o.log?.("live store: joined; feeding started");
+        } catch (e) {
+          o.log?.(
+            `live store: feed not started: ${e instanceof Error ? e.message : String(e)}`,
+          );
+        }
+      }
+      // The containers' keepers install refs/fleet/main: keep it at origin's main (task P10.SS1.SH1.T216).
+      if (
+        o.fleetMainMs !== null &&
+        process.platform === "darwin" &&
+        fleetMainRun === undefined &&
+        Date.now() - lastFleetMain >= (o.fleetMainMs ?? FLEET_MAIN_EVERY_MS)
+      ) {
+        lastFleetMain = Date.now();
+        const dock = listSpacedocks({ fleetHome: o.fleetHome }).find(
+          (s) => s.name === "FleetCommand" && s.exists,
+        );
+        if (dock !== undefined)
+          fleetMainRun = Promise.resolve()
+            .then(() => syncFleetMain(dock.path))
+            .then((r) => {
+              if (r.state !== "same") o.log?.(`fleet main: ${r.detail}`);
+            })
+            .catch((e) =>
+              o.log?.(
+                `fleet main: ${e instanceof Error ? e.message : String(e)}`,
+              ),
+            )
+            .finally(() => {
+              fleetMainRun = undefined;
+            });
+      }
       if (liveFeed !== null && feeding === undefined)
         feeding = liveFeed.pass().finally(() => {
           feeding = undefined;

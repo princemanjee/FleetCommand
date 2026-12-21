@@ -8,11 +8,11 @@
 //
 //   - A machine with a FleetCommand checkout builds the build's commit in a clean copy of its own, a git worktree at
 //     `<checkout>/.fleet/upgrade`, and runs `bun run upgrade` there. The checkout itself is never touched: the Mac's
-//     `~/Code/GitHub/FleetCommand` is the owner's session, with his uncommitted work on his branch. Only its local
-//     `main` is moved forward to the build, and only when no worktree has `main` checked out and the move is a fast
-//     forward: the Linux containers mount that repository and install its `main` (containers/linux/fleet-install.sh).
+//     `~/Code/GitHub/FleetCommand` is the owner's session, with his uncommitted work on his branch. Only its
+//     `refs/fleet/main` is set to the build (no branch is touched): the Linux containers mount that repository and
+//     install that ref (containers/linux/fleet-install.sh; the watcher keeps it at origin's main, src/fleet-main-ref.ts).
 //     The commit must be on origin's `main`; a test build from a branch is never spread.
-//   - A Linux container (it has `fleet-install`) runs `fleet-install`, which installs its host's `main`.
+//   - A Linux container (it has `fleet-install`) runs `fleet-install`, which installs its host's `refs/fleet/main`.
 //   - A machine that follows (`FLEETCTL_UPGRADE_FOLLOW=1`, set by the follower step) spreads only to the machines it
 //     hosts (the containers on the Mac's loopback), so the fleet is upgraded once, not in a loop.
 //
@@ -94,8 +94,9 @@ export function posixFollowScript(dir: string, commit: string): string {
     `git fetch --quiet origin || { echo "git fetch origin failed" >&2; exit 3; }`,
     `git merge-base --is-ancestor ${c} origin/main 2>/dev/null || { echo "build "${c}" is not on origin's main, so it is not spread" >&2; exit 3; }`,
     `if [ -e ${wt}/.git ]; then git -C ${wt} checkout --quiet --detach --force ${c} || exit 4; else git worktree prune; git worktree add --quiet --detach ${wt} ${c} || exit 4; fi`,
-    // The containers mount this repository and install its main: move main forward, never a checked-out branch.
-    `if ! git worktree list --porcelain | grep -qx 'branch refs/heads/main' && git merge-base --is-ancestor main ${c} 2>/dev/null; then git update-ref refs/heads/main "$(git rev-parse ${c})"; fi`,
+    // The containers mount this repository and install refs/fleet/main, never a branch: the build is on origin's
+    // main, so the ref is set to it and no branch is touched.
+    `git update-ref refs/fleet/main "$(git rev-parse ${c})"`,
     // No window on the owner's screens: the follower's `install ui` leaves his window layout alone.
     `cd ${wt} && bun install --silent && ${FOLLOW_ENV}=1 FLEETCTL_NO_WINDOW_SWITCH=1 bun run upgrade`,
   ].join("\n");
@@ -124,7 +125,7 @@ export function windowsFollowScript(dir: string, commit: string): string {
     ),
     "$wt = Join-Path $d '.fleet\\upgrade'",
     `if (Test-Path -LiteralPath (Join-Path $wt '.git')) { ${step(`git -C $wt checkout --quiet --detach --force ${c}`, 4, "could not check out the build in the clean copy")} } else { git worktree prune; ${step(`git worktree add --quiet --detach $wt ${c}`, 4, "could not make the clean copy")} }`,
-    `$onMain = (git worktree list --porcelain) -contains 'branch refs/heads/main'; git merge-base --is-ancestor main ${c} 2>$null; if (-not $onMain -and $LASTEXITCODE -eq 0) { git update-ref refs/heads/main (git rev-parse ${c}) }`,
+    `git update-ref refs/fleet/main (git rev-parse ${c})`,
     "Set-Location -LiteralPath $wt",
     step("bun install --silent", 5, "bun install failed in the clean copy"),
     `$env:${FOLLOW_ENV} = '1'`,
