@@ -12,7 +12,7 @@
 // Until then the line carries the mark inputMark() gives ("Not yet delivered, retrying"). Nothing is ever dropped.
 import { appHome, readTextFile, writeTextFile } from "herdr";
 import * as fs from "./safefs.js";
-import { makeBackup, newInputId, standing, inputMark, RETRYING } from "./ownerinputs.js";
+import { makeBackup, newInputId, standing, inputMark, plainError, RETRYING } from "./ownerinputs.js";
 import { fleetctlUrgent, sleepMs } from "./lib.js";
 
 export { RETRYING };
@@ -99,7 +99,7 @@ export async function sentOk(id) {
 export function sentFailed(id, err) {
   const s = S.states.get(id);
   if (!s) return;
-  s.err = String(err || "not sent").split("\n")[0].slice(0, 200);
+  s.err = plainError(err || "not sent");
   if (!s.busy) trace(`send ${id} (${s.input.kind}): not delivered: ${s.err}`);
   changed();
   loop();

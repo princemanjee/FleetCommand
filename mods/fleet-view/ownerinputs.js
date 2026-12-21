@@ -167,6 +167,19 @@ export function makeBackup(io) {
   };
 }
 
+/**
+ * The one line of a failure the owner can read. A crash prints its source first ("590 |   }", "^", "at f (...)"), and
+ * the mark showed "Not yet delivered, retrying: 590 | }" in the proof window, 21 Dec; the error itself
+ * ("EISDIR: illegal operation on a directory, read") is the line wanted.
+ */
+export function plainError(err) {
+  const lines = String(err ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const noise = (l) => /^\d+\s*\|/.test(l) || /^\^+$/.test(l) || /^at\s/.test(l) || /^Bun v\d/.test(l) || /^[a-z]+:\s*("|-?\d)/.test(l);
+  const said = lines.filter((l) => !noise(l));
+  const pick = said.find((l) => /^(error:|[A-Z][A-Z0-9_]+:|[A-Za-z]*Error:)/.test(l)) ?? said[0] ?? lines[0] ?? "not sent";
+  return pick.replace(/^error:\s*/, "").slice(0, 200);
+}
+
 /** The words shown on a line the owner sent that has not reached its reader yet. */
 export const RETRYING = "Not yet delivered, retrying";
 /** One line for an input's state: null once delivered and kept three times. */
