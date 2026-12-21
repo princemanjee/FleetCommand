@@ -810,7 +810,13 @@ async function runFleetctlNow(positional, options, timeout, input, urgent = fals
   }
   RC.started++;
   try {
-    const r = await execFleetctl(args, { timeout, ...(input === undefined ? {} : { stdin: String(input) }), ...(urgent ? { urgent: true } : {}) });
+    let r = await execFleetctl(args, { timeout, ...(input === undefined ? {} : { stdin: String(input) }), ...(urgent ? { urgent: true } : {}) });
+    // Task P10.SS1.SH1.T234: a fleetctl from before `--input` (another machine not yet upgraded) refuses it; the
+    // message still goes, without it.
+    const at = args.indexOf("--input");
+    if (at >= 0 && r?.code !== 0 && /unknown option --input/.test(String(r?.stderr ?? ""))) {
+      r = await execFleetctl([...args.slice(0, at), ...args.slice(at + 2)], { timeout, ...(input === undefined ? {} : { stdin: String(input) }), ...(urgent ? { urgent: true } : {}) });
+    }
     return parseEngineResult(r, { json: Boolean(options?.json), command: (positional ?? []).map(String) });
   } catch (e) {
     const msg = String(e?.message ?? e);
@@ -1479,13 +1485,22 @@ export function sayArgs(slug, to, text, task, from, thread) {
     { from: from || HUMAN_NAME, task: task ? String(task) : undefined, thread: thread ? String(thread) : undefined, root: sd?.path || undefined },
   ];
 }
+// The whole fleetctl argument list of that `say`, with the fleet in front: what the owner-input backup keeps so the
+// line can be sent again after a restart, before the window knows its spacedocks (task P10.SS1.SH1.T234).
+export function sayArgv(slug, to, text, task, from, thread) {
+  const [positional, options] = sayArgs(slug, to, text, task, from, thread);
+  const fleet = cachedSpacedock(slug)?.fleet ?? parseSpacedockSlug(slug).fleet;
+  return [...(isLocalFleet(fleet) ? [] : ["--fleet", String(fleet)]), ...buildEngineArgs(positional, options)];
+}
 // Send one message from the human, in the spacedock `slug` (a task's id is kept on the message as its task;
 // an answer names the message it answers as its thread).
 // The owner is waiting on it (task P4.SS1.SH1.T2): it starts at once beside whatever runs, as Record decision does,
 // never queued behind the screens' reads. On the PC two `screen fleet` reads of 20 to 50 s held both slots, and the
 // Fleet Admiral's line waited behind them before it was even written.
-export async function say(slug, to, text, task, timeout, from, thread) {
+// `input` (task P10.SS1.SH1.T234): the owner input it carries; fleetctl writes one line per input however often sent.
+export async function say(slug, to, text, task, timeout, from, thread, input) {
   const [positional, options] = sayArgs(slug, to, text, task, from, thread);
+  if (input) options.input = String(input);
   const fleet = cachedSpacedock(slug)?.fleet ?? parseSpacedockSlug(slug).fleet;
   const prefix = isLocalFleet(fleet) ? [] : ["--fleet", String(fleet)];
   forgetReads(); RC.changed++; storeChanged();
@@ -3102,7 +3117,10 @@ export function firstMateBusy(address) {
 }
 // The line under a sent First Mate line: waiting (queued for its turn), delivered, or not delivered.
 export function sentLineState(e, now = Date.now(), busy = true) {
-  if (e?.failed) return { kind: "failed", text: `Not delivered: ${e.failed}` };
+  // Task P10.SS1.SH1.T234: not shown as sent until the owner-input backup holds it; a line kept there is sent again
+  // until it lands.
+  if (e?.saving) return { kind: "waiting", text: "Saving…" };
+  if (e?.failed) return { kind: "failed", text: e.input ? `Not yet delivered, retrying: ${e.failed}` : `Not delivered: ${e.failed}` };
   if (e?.wait) {
     const held = e.wait === "queued" || now - new Date(e.ts).getTime() > 3000;
     return { kind: "waiting", text: held ? "Waiting · queued for the First Mate's turn" : "Sending…" };
