@@ -1,6 +1,6 @@
 # The seven FleetCommand Linux containers (containers/linux/README.md). Run on the Mac only, never
 # on the PC: `bun run linux:containers` builds and starts them and sets the two paths below.
-#   FC_REPO_GIT     the Mac repository's git folder, mounted read-only and cloned at first start
+#   FC_REPO_GIT     the registered FleetCommand repository's git folder (where refs/fleet/main is kept), mounted read-only and cloned at first start
 #   FC_LINUX_STATE  the folder holding authorized_keys and each container's SSH host key
 # Each container's SSH is published on the Mac at the port shown (ssh -p <port> fleet@10.0.0.214).
 name: fc-linux
