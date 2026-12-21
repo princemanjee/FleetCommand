@@ -103,12 +103,14 @@ function wantPreview(cx) {
   const key = callKey(S.draft);
   if (key === S.pvKey || key === S.pvWanted) return;
   S.pvWanted = key;
-  cx.spawn(async (cx2) => {
-    await new Promise((r) => setTimeout(r, PAUSE_MS));
+  // Mods have no setTimeout: the pause is the view's own timer.
+  const go = async (cx2) => {
     if (callKey(S.draft) !== key) { if (S.pvWanted === key) S.pvWanted = ""; return; } // still typing; the next draw asks again
-    await runPreview(cx2);
+    try { await runPreview(cx2); } catch (e) { S.preview = B.previewOf({ ok: false, err: `The check could not run: ${String(e?.message ?? e)}` }); S.pvKey = key; }
     cx2.notify();
-  });
+  };
+  if (cx.timer?.after) cx.timer.after(PAUSE_MS, (cx2) => { go(cx2); });
+  else go(cx);
 }
 
 // ------------------------------------------------------------ save and use
