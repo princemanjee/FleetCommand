@@ -54,6 +54,7 @@ function realBackup(dir: string) {
 }
 const lines = (dir: string) =>
   readdirSync(dir)
+    .filter((f) => f.endsWith(".jsonl"))
     .sort()
     .flatMap((f) =>
       readFileSync(join(dir, f), "utf8")
@@ -120,14 +121,72 @@ describe("the backup file", () => {
       { v: 1, id: "next", at: "t", kind: "chat", text: "next" },
       now,
     );
-    expect(readdirSync(dir).sort()).toEqual([
-      `${core.dayOf(now)}-2.jsonl`,
-      `${core.dayOf(now)}.jsonl`,
-    ]);
+    expect(
+      readdirSync(dir)
+        .filter((f) => f.endsWith(".jsonl"))
+        .sort(),
+    ).toEqual([`${core.dayOf(now)}-2.jsonl`, `${core.dayOf(now)}.jsonl`]);
     // Read oldest part first: the big input, then the next.
     expect(
       (await realBackup(dir).readAll()).inputs.map((x: Any) => x.id),
     ).toEqual(["big", "next"]);
+  });
+
+  it("a window whose folder listing fails still finds every input, and parts still roll over", async () => {
+    // The proof window, 21 Dec: listing a home under /var/folders came back empty, and a restart found no input.
+    const dir = join(base, `b${++n}`);
+    const blind = (d: string) => {
+      const b = realBackup(d);
+      return b;
+    };
+    const noList = () => {
+      const io = {
+        dir,
+        list: async () => {
+          throw new Error("outside every granted read root");
+        },
+        read: async (f: string) => readFile(f, "utf8").catch(() => null),
+        write: async (f: string, text: string, expected: string | null) => {
+          const now = await readFile(f, "utf8").catch(() => null);
+          if (now !== expected) throw new Error("stale snapshot");
+          writeFileSync(f, text);
+        },
+        mkdir: async (d: string) => {
+          mkdirSync(d, { recursive: true });
+        },
+      };
+      return core.makeBackup(io);
+    };
+    const now = Date.parse("2026-12-21T09:00:00Z");
+    const big = "x".repeat(core.PART_MAX / 2);
+    for (let i = 0; i < 5; i++)
+      await noList().append(
+        {
+          v: 1,
+          id: `i${i}`,
+          at: "t",
+          kind: "chat",
+          text: i === 4 ? "last" : big,
+        },
+        now,
+      );
+    // A new window (a new backup object) with no listing reads them all, in order.
+    expect((await noList().readAll()).inputs.map((x: Any) => x.id)).toEqual([
+      "i0",
+      "i1",
+      "i2",
+      "i3",
+      "i4",
+    ]);
+    // No part grew past the limit, and the index names each of them.
+    for (const f of readdirSync(dir).filter((f) => f.endsWith(".jsonl")))
+      expect(readFileSync(join(dir, f), "utf8").length).toBeLessThan(
+        core.PART_MAX + core.PART_MAX / 2 + 200,
+      );
+    expect(
+      readFileSync(join(dir, core.INDEX), "utf8").trim().split("\n").length,
+    ).toBe(readdirSync(dir).filter((f) => f.endsWith(".jsonl")).length);
+    expect((await blind(dir).readAll()).inputs.length).toBe(5);
   });
 
   it("a backup that cannot be written refuses: the caller sends nothing", async () => {

@@ -36,6 +36,26 @@ function backup() {
 /** Tests point the backup at their own files. */
 export function setBackupForTest(b) { BACKUP = b; S.states.clear(); S.started = false; }
 
+// What happened to each input, one line each, in `.gen/owner-inputs.log` (the last TRACE_LINES lines): the restore at a
+// window start, each send again and each copy, with why one failed. A failure here is never silent.
+const TRACE_LINES = 400;
+let tracing = Promise.resolve();
+export const traceFile = () => `${String(appHome()).replace(/\\/g, "/")}/mods/fleet-view/.gen/owner-inputs.log`;
+export function trace(line) {
+  const text = `${new Date().toISOString()} ${String(line).replace(/\s*\n\s*/g, " ").slice(0, 600)}\n`;
+  tracing = tracing.then(async () => {
+    for (let i = 0; i < 4; i++) {
+      try {
+        const was = await readTextFile(traceFile()).catch(() => null);
+        const keep = (was ?? "").split("\n").filter(Boolean).slice(-(TRACE_LINES - 1)).join("\n");
+        await writeTextFile(traceFile(), `${keep ? `${keep}\n` : ""}${text}`, was);
+        return;
+      } catch {}
+    }
+  });
+  return tracing;
+}
+
 function changed() {
   S.version++;
   for (const f of S.listeners) { try { f(); } catch {} }
@@ -80,6 +100,7 @@ export function sentFailed(id, err) {
   const s = S.states.get(id);
   if (!s) return;
   s.err = String(err || "not sent").split("\n")[0].slice(0, 200);
+  if (!s.busy) trace(`send ${id} (${s.input.kind}): not delivered: ${s.err}`);
   changed();
   loop();
 }
@@ -103,8 +124,14 @@ export function waitingInputs(pred = () => true) {
 export async function startOwnerInputs() {
   if (S.started) return;
   S.started = true;
+  trace(`start: reading ${backupFolder()}`);
   let all;
-  try { all = await backup().readAll(); } catch { return; }
+  try { all = await backup().readAll(); } catch (e) {
+    // Read again on the next send (keepInput) or window start; said in the trace, never silent.
+    S.started = false;
+    trace(`start: the backup could not be read: ${String(e?.message ?? e)}`);
+    return;
+  }
   for (const s of standing(all.inputs, all.receipts)) {
     if (S.states.has(s.input.id)) continue;
     // Inputs with no way to send them again (typed into a terminal, a dialog that is not a message) and no receipt
@@ -112,6 +139,8 @@ export async function startOwnerInputs() {
     if (!s.delivered && !s.input.act) s.delivered = "not re-sent";
     S.states.set(s.input.id, { ...s, err: null, copyErr: null, busy: false });
   }
+  const st = [...S.states.values()];
+  trace(`start: ${all.inputs.length} inputs, ${all.receipts.length} receipts in the backup; to send again ${st.filter((s) => !s.delivered && !s.superseded && s.input.act).map((s) => s.input.id).join(" ") || "none"}; not yet kept ${st.filter((s) => !s.kept).length}`);
   changed();
   loop(true);
 }
@@ -131,9 +160,12 @@ function copySoon() {
         let rows = null;
         try { rows = JSON.parse(String(r.out ?? "").trim().split("\n").pop()); } catch {}
         if (!Array.isArray(rows)) {
-          for (const id of ids) { const s = S.states.get(id); if (s) s.copyErr = r.err || "fleetctl owner-inputs keep did not answer"; }
+          const why = r.err || "fleetctl owner-inputs keep did not answer";
+          for (const id of ids) { const s = S.states.get(id); if (s) s.copyErr = why; }
+          trace(`keep ${ids.length}: ${why}`);
           continue;
         }
+        trace(`keep: ${rows.map((x) => `${x.id} ledger ${x.ledger === "ok" ? "ok" : x.ledger} copy ${x.copy === "ok" ? "ok" : x.copy}`).join("; ")}`);
         for (const row of rows) {
           const s = S.states.get(row.id);
           if (!s) continue;
@@ -159,20 +191,24 @@ async function resend(s) {
   const a = s.input.act;
   if (!a) return;
   s.busy = true;
+  const id = s.input.id;
   try {
     if (a.type === "fleetctl") {
       const r = await fleetctlUrgent("local", a.argv);
-      if (r.ok) await sentOk(s.input.id);
-      else sentFailed(s.input.id, r.err);
+      trace(`send again ${id} (${s.input.kind}): ${r.ok ? "delivered" : `not delivered: ${r.err}`}`);
+      if (r.ok) await sentOk(id);
+      else sentFailed(id, r.err);
     } else if (a.type === "decision") {
       const { saveDecision } = await import("./decisions.js");
-      const err = await saveDecision(a.decision, a.pick, a.text, s.input.id);
-      if (!err) await sentOk(s.input.id);
-      else if (/already answered/i.test(err)) await sentSuperseded(s.input.id, "the decision was already answered");
-      else sentFailed(s.input.id, err);
+      const err = await saveDecision(a.decision, a.pick, a.text, id);
+      trace(`send again ${id} (decision ${a.decision?.id ?? ""}): ${err ? `not delivered: ${err}` : "delivered"}`);
+      if (!err) await sentOk(id);
+      else if (/already answered/i.test(err)) await sentSuperseded(id, "the decision was already answered");
+      else sentFailed(id, err);
     }
   } catch (e) {
-    sentFailed(s.input.id, String(e?.message ?? e));
+    trace(`send again ${id}: ${String(e?.message ?? e)}`);
+    sentFailed(id, String(e?.message ?? e));
   } finally {
     s.busy = false;
   }

@@ -18,7 +18,7 @@ import {
   readChatFile, localSpacedockPath, sayArgv,
 } from "./lib.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, inputState, waitingInputs } from "./ownerkeep.js";
-import { bindDraft, clearDraft } from "./drafts.js";
+import { bindDraft, clearDraft, draftsStore } from "./drafts.js";
 import { readSavedChat, saveChat, asOfText, sharedSaved, savedKey } from "./chatsaved.js";
 import * as fs from "./safefs.js";
 import { loadConversation, forgetConversation, conversationOf } from "./conversation.js";
@@ -1303,7 +1303,13 @@ export class Chat {
       cx.timer.after(1, (cx) => {
         if (cf.op === "attach") this.attachPaths(cx, String(cf.arg).split("|").map((x) => x.trim()).filter(Boolean));
         else if (cf.op === "paste") this.pasteImage(cx);
-        else { this.input.set_value(String(cf.arg ?? "")); this.draft = this.input.value(); this.send(cx); }
+        // "chat-type:<text>": typed into the composer and kept as its draft, not sent (task P10.SS1.SH1.T234).
+        else if (cf.op === "type") {
+          this.input.set_value(String(cf.arg ?? ""));
+          this.draft = this.input.value();
+          draftsStore().set(this.input === this.fmInput ? "chat:first-mate" : "chat:team", this.draft);
+          cx.notify();
+        } else { this.input.set_value(String(cf.arg ?? "")); this.draft = this.input.value(); this.send(cx); }
       });
     }
     if (tp?.slug && this.tpProject?.slug !== tp.slug && this.tpWanted !== tp.slug) { this.tpWanted = tp.slug; this.reload(cx); }

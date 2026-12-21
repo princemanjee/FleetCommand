@@ -16,6 +16,8 @@
 
 /** A part file grows to about this many characters, then the next part starts (the app reads 1 MiB at most). */
 export const PART_MAX = 512 * 1024;
+/** Names every part file, one per line, for a window whose folder listing fails. */
+export const INDEX = "parts.txt";
 /** Tries of one append when another write got there first (the snapshot no longer matched). */
 export const APPEND_TRIES = 6;
 
@@ -83,8 +85,36 @@ export function standing(inputs, receipts) {
 export function makeBackup(io) {
   let chain = Promise.resolve();
   const path = (name) => `${io.dir}/${name}`;
+  // The part files are also named in INDEX, so they are found where the app's folder listing fails: in a proof window
+  // on 21 Dec the listing of a home under /var/folders (a link to /private/var/folders) came back empty, and a window
+  // started again found none of the inputs on disk.
+  const indexed = new Set();
+  async function fromIndex() {
+    let text = null;
+    try { text = await io.read(path(INDEX)); } catch {}
+    for (const n of String(text ?? "").split("\n").map((x) => x.trim()).filter((x) => x.endsWith(".jsonl"))) indexed.add(n);
+    return text;
+  }
   async function names() {
-    try { return (await io.list(io.dir)) ?? []; } catch { return []; }
+    let listed = [];
+    try { listed = (await io.list(io.dir)) ?? []; } catch {}
+    await fromIndex();
+    return [...new Set([...listed.map(String), ...indexed])];
+  }
+  /** Names `name` in INDEX before its first line is written. Not fatal: the part is still written and listed. */
+  async function index(name) {
+    if (indexed.has(name)) return;
+    for (let i = 0; i < APPEND_TRIES; i++) {
+      const was = await fromIndex();
+      if (indexed.has(name)) return;
+      try {
+        await io.write(path(INDEX), `${was ?? ""}${was && !was.endsWith("\n") ? "\n" : ""}${name}\n`, was ?? null);
+        indexed.add(name);
+        return;
+      } catch {
+        if (i === 0) { try { await io.mkdir(io.dir); } catch {} }
+      }
+    }
   }
   async function appendNow(obj, now) {
     const line = `${JSON.stringify(obj)}\n`;
@@ -98,6 +128,7 @@ export function makeBackup(io) {
       if (old != null && old.length > 0 && old.length + line.length > PART_MAX) { n++; old = await io.read(path(partName(day, n))); }
       const lead = old && !old.endsWith("\n") ? "\n" : ""; // a torn last line must not swallow this one
       const file = path(partName(day, n));
+      await index(partName(day, n));
       try {
         await io.write(file, (old ?? "") + lead + line, old ?? null);
       } catch (e) {
