@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  GROUP_COUNT,
   GROUP_LIMIT_MINUTES,
-  dealGroups,
   groupLimitMs,
   halves,
   PARALLEL,
@@ -247,18 +247,8 @@ test("a group's time limit ends it before the landing's 30-minute step limit doe
   expect(GROUP_LIMIT_MINUTES * 60_000).toBeLessThan(DEFAULT_CHECK_TIMEOUT_MS);
 });
 
-test("dealGroups deals the files round the groups, so slow neighbours spread out; every file once", () => {
-  const files = Array.from({ length: 10 }, (_, i) => `f${i}`);
-  const groups = dealGroups(files, 4);
-  expect(groups).toEqual([
-    ["f0", "f4", "f8"],
-    ["f1", "f5", "f9"],
-    ["f2", "f6"],
-    ["f3", "f7"],
-  ]);
-  expect(groups.flat().sort()).toEqual([...files].sort());
-  expect(dealGroups(["a"], 4)).toEqual([["a"]]);
-  expect(dealGroups([], 4)).toEqual([]);
+test("there are more groups than run at once, so a free place takes the next one", () => {
+  expect(GROUP_COUNT).toBeGreaterThan(PARALLEL);
 });
 
 test("parallelFrom reads FLEET_TEST_PARALLEL and falls back on a bad value", () => {

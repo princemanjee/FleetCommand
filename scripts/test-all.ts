@@ -17,7 +17,13 @@
 import { Glob } from "bun";
 import { processTreeEnd } from "../src/proc.ts";
 
-export const GROUP_COUNT = 4;
+/**
+ * More groups than run at once, so a free place takes the next group and the time evens out. The
+ * groups stay contiguous in sorted order: some files leave module state behind, and dealing the files
+ * round the groups gave them new neighbours in one process and failed 8 tests that pass alone (task
+ * P10.SS1.SH1.T236).
+ */
+export const GROUP_COUNT = 12;
 export const TIMEOUT_MS = "120000";
 /**
  * A group's time limit; FLEET_TEST_GROUP_MINUTES changes it. The ROG's slowest group took 12.5
@@ -185,18 +191,6 @@ export function splitGroups(files: string[], n: number): string[][] {
     start += size;
   }
   return groups;
-}
-
-/**
- * Deal the files (already sorted) round `n` groups, like cards: group k holds files k, k+n, k+2n...
- * Task P10.SS1.SH1.T236: contiguous groups put the slow files together (the PC's groups took 207 s
- * to 1074 s side by side), so the run lasted as long as its slowest group.
- */
-export function dealGroups(files: string[], n: number): string[][] {
-  const count = Math.max(1, Math.min(n, files.length));
-  const groups: string[][] = Array.from({ length: count }, () => []);
-  for (const [i, f] of files.entries()) groups[i % count]?.push(f);
-  return files.length === 0 ? [] : groups;
 }
 
 /** Read Bun's " N pass / N skip / N fail" summary lines; null if there is no summary (a crash). */
@@ -391,7 +385,7 @@ if (import.meta.main) {
     console.error("no test files found");
     process.exit(1);
   }
-  const groups = dealGroups(files, GROUP_COUNT);
+  const groups = splitGroups(files, GROUP_COUNT);
   const untrackedBefore = untrackedFiles();
   const parallel = parallelFrom(process.env);
   const started = Date.now();
