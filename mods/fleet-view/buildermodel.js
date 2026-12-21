@@ -7,9 +7,29 @@
 
 export const WAYS = [
   { id: "page", title: "One page", ready: true },
-  { id: "steps", title: "Step by step", ready: false, note: "Built in the next Task (P27.SS4.SH1.T5)" },
-  { id: "describe", title: "Describe the job", ready: false, note: "Built in the next Task (P27.SS4.SH1.T5), on fleetctl agent template draft" },
+  { id: "steps", title: "Step by step", ready: true },
+  { id: "describe", title: "Describe the job", ready: true },
 ];
+// Step by step (task P27.SS4.SH1.T5): the owner's five steps. Each is a section of the same draft.
+export const STEPS = [
+  { id: "from", title: "Start from", hint: "Pick the template to copy, and name the new agent." },
+  { id: "role", title: "Role and model", hint: "What it does and which model runs it." },
+  { id: "kits", title: "Kits and tools", hint: "Kits, skills, tools and MCP servers." },
+  { id: "machines", title: "Machines and done", hint: "Where it may run, and what done means." },
+  { id: "review", title: "Review and save", hint: "Read the agent this makes, then save it." },
+];
+
+// What stops Next on a step (empty: go on). Step one needs a valid name; the steps after it need the check, which is
+// fleetctl's own dry run, to pass for the choices made so far (a choice that fails is shown before the user goes on).
+export function stepProblems(step, draft, preview) {
+  const id = STEPS[step]?.id;
+  if (id === "from") { const s = slugProblem(draft?.slug); return s ? [s] : []; }
+  if (id === "review") return saveBlockers(draft, preview);
+  if (!preview) return ["Checking…"];
+  if (preview.refused) return [preview.refused];
+  if (!preview.ok) return preview.problems.length ? preview.problems : ["The check fails."];
+  return [];
+}
 // The name the preview uses until the user has typed one (fleetctl needs a name to build anything).
 export const PREVIEW_SLUG = "new-agent-preview";
 // The same rule as fleetctl's (src/agent-template-new.ts): lower-case words joined by -.
@@ -151,6 +171,55 @@ export const toggled = (list, word) => (list.includes(word) ? list.filter((x) =>
 
 // "Use on a Task...": the call that sets a Task's agent field.
 export const useOnTaskCall = (taskId, slug, root = "") => ({ positional: ["plan", "set", String(taskId).trim()], options: { agent: slug, ...(root ? { root } : {}) } });
+
+// ---- Describe the job (task P27.SS4.SH1.T5): `fleetctl agent template draft "<the job>" [--from <slug>] --json`.
+// It asks one cheap model and prints a draft with its check; it never saves. Names that do not exist are dropped and listed.
+export function draftCall(job, { from = "", root = "" } = {}) {
+  const o = { json: true };
+  if (from) o.from = from;
+  if (root) o.root = root;
+  return { positional: ["agent", "template", "draft", String(job ?? "").trim()], options: o };
+}
+
+// What the draft command answered. It prints its JSON even when the check fails (exit 1), so the output is read too;
+// no JSON is fleetctl refusing (no job, the model not reachable, an answer that was not a template).
+export function draftOf(r) {
+  let j = r?.json ?? null;
+  if (!j && r?.out) { try { const p = JSON.parse(r.out); if (p && typeof p === "object") j = p; } catch {} }
+  if (j && j.draft) {
+    const d = j.draft;
+    return {
+      ok: true, refused: "", check: j.check?.ok === true,
+      draft: {
+        slug: str(d.slug), from: str(d.from), kits: arr(d.kits).map(String), role: str(d.role), model: str(d.model), effort: str(d.effort),
+        skills: arr(d.skills).map(String), tools: arr(d.tools).map(String), mcp: arr(d.mcp).map(String), read_only: d.read_only === true, done: str(d.done),
+      },
+      dropped: arr(j.dropped).map((x) => ({ kind: str(x?.kind), name: str(x?.name) })).filter((x) => x.name),
+    };
+  }
+  const reason = String(r?.err || r?.error?.message || "fleetctl gave no answer").split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^usage:/i.test(l))[0] ?? "fleetctl gave no answer";
+  return { ok: false, refused: reason.replace(/^fleetctl agent template draft:\s*/, ""), check: false, draft: null, dropped: [] };
+}
+
+// Put a drafted template into the shared draft. What the draft says replaces what was there; what it does not cover (title, rank,
+// program, machines) stays as the user had it, and a name the user typed is kept. An empty list means "the template's own", as the
+// command line's draft does. The text boxes (name, role, model, done) are set by the caller from the result.
+export function applyDraft(draft, drafted) {
+  const d = { ...(draft ?? blankDraft()) };
+  const x = drafted;
+  if (!x) return d;
+  if (!str(d.slug).trim() && x.slug) d.slug = x.slug;
+  d.from = x.from; d.kits = [...x.kits];
+  d.role = x.role; d.model = x.model; d.effort = x.effort; d.done = x.done;
+  d.skills = x.skills.length ? [...x.skills] : null;
+  d.tools = x.tools.length ? [...x.tools] : null;
+  d.mcp = x.mcp.length ? [...x.mcp] : null;
+  d.readOnly = x.read_only === true;
+  return d;
+}
+
+// "skill foo, tool Bar" for the list of what was dropped.
+export const droppedLine = (xs) => arr(xs).map((x) => `${x.kind ? `${x.kind} ` : ""}${x.name}`).join(", ");
 
 // What the real save said, from fleetctl's JSON.
 export function savedLine(p, scope) {
