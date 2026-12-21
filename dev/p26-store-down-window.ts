@@ -373,11 +373,11 @@ try {
   const tUp = Date.now();
   const back = await until(
     () => bannerPhase() === "live",
-    10_000,
-    "A: the window is live again within 10 s of the store starting",
+    2_000,
+    "A: the window is live again within 2 s of the store starting",
   );
   note(
-    `A: store started -> window live in ${Date.now() - tUp} ms (limit 10000): ${back}`,
+    `A: store started -> window live in ${Date.now() - tUp} ms (limit 2000): ${back}`,
   );
   await sleep(1500);
   shot("A3-decisions-store-back-banner-gone");
@@ -390,6 +390,8 @@ try {
     ["decisions", { kind: "decisions" }],
     ["dashboard", { kind: "dashboard" }],
     ["tasks", { kind: "tasks-page" }],
+    ["map", { kind: "map" }],
+    ["spacedocks", { kind: "projects-page" }],
   ] as const) {
     const t0 = Date.now();
     await openWindow(`b-${tag}`, view);
@@ -401,6 +403,8 @@ try {
     await sleep(6000);
     shot(`B-${tag}-opened-while-store-down`);
     crossTotal += report(`B ${tag}: window opened while the store is down`, t0);
+    // Task P10.SS1.SH1.T222: every program (not only the cross-machine ones) the page started once the store was seen down.
+    for (const l of calls(t0)) note(`  program: ${l}`);
     await closeWindow();
   }
 

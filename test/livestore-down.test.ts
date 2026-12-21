@@ -188,7 +188,7 @@ describe("the window while the store is down", () => {
 
 describe("the retry while down (acceptance: back within 10 s)", () => {
   test("the wait between tries is capped at DOWN_RETRY_MAX_MS", async () => {
-    expect(store.DOWN_RETRY_MAX_MS).toBeLessThanOrEqual(5000);
+    expect(store.DOWN_RETRY_MAX_MS).toBeLessThanOrEqual(500);
     const waits: number[] = [];
     let t = 0;
     let c: any = null;
@@ -208,10 +208,8 @@ describe("the retry while down (acceptance: back within 10 s)", () => {
       },
     });
     await c.run();
-    expect(waits.slice(0, 7)).toEqual([
-      1000, 2000, 4000, 5000, 5000, 5000, 5000,
-    ]);
-    expect(Math.max(...waits)).toBeLessThanOrEqual(5000);
+    expect(waits.slice(0, 7)).toEqual([500, 500, 500, 500, 500, 500, 500]);
+    expect(Math.max(...waits)).toBeLessThanOrEqual(500);
   });
 });
 
@@ -225,5 +223,22 @@ describe("before join.json is read", () => {
     expect(lib.liveBlockedReads()).toBe(1);
     lib.setLivePending(false);
     expect(lib.liveDown()).toBe(false);
+  });
+  // Task P10.SS1.SH1.T222: Tasks, the Map and Spacedocks read nothing until this is over, then draw the last values.
+  test("pages wait (liveWaiting) until join.json and last.json are read, and liveKnown resolves then", async () => {
+    lib.setLivePending(true);
+    expect(lib.liveWaiting()).toBe(true);
+    let n = 0;
+    const cx = {
+      timer: {
+        after: (_ms: number, f: () => void) => {
+          if (++n === 2) lib.setLivePending(false);
+          f();
+        },
+      },
+    };
+    await lib.liveKnown(cx, 1000);
+    expect(lib.liveWaiting()).toBe(false);
+    expect(n).toBe(2);
   });
 });

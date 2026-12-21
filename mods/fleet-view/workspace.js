@@ -16,7 +16,7 @@ import {
   isEngineProject, projectKind, engineRefusal, setLocalAttach, stopAgentTerminal, showAgentTerminal, hcAddress, fmRefresh,
   askFirstmateStart, reqTime,
   agentMachine, machineChip, agentTags, tagChips, engineHas, fleetctlBanner, liveDownBanner, isLocalFleet, canonicalProjectView, sameView, shownPath, isAsleep,
-  liveUsable, liveMachinesNow, listAllProjectsLive, } from "./lib.js";
+  liveUsable, liveKnown, liveMachinesNow, listAllProjectsLive, } from "./lib.js";
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
 import { vmView, machinesOverview, msInput } from "./vmview.js";
@@ -148,6 +148,9 @@ export class Workspace {
       // Task P26.SS4.SH1.T1: Decisions and the Dashboard draw from the live values (memory) when the store is joined: no
       // fleetctl program starts, so the click never waits on another machine. Every other page still reads today's way.
       // Task P26.SS4.SH1.T2: so do Tasks, the Map and Spacedocks (the Projects page).
+      // Task P10.SS1.SH1.T222: wait for join.json and live/last.json to be read first, so a store that is down is never
+      // answered by today's local programs.
+      if (v.kind === "decisions" || v.kind === "dashboard" || v.kind === "tasks-page" || v.kind === "map" || v.kind === "projects-page") await liveKnown(cx);
       const fromMemory = (v.kind === "decisions" || v.kind === "dashboard" || v.kind === "tasks-page" || v.kind === "map" || v.kind === "projects-page") && liveUsable();
       if (fromMemory) {
         this.machines = liveMachinesNow();
