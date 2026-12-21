@@ -173,3 +173,25 @@ Measured 21 Dec 2026 on the Mac with `bun scripts/measure-screens.ts --pages dec
 `fleetctl screen check --here --from-live` against `--here` on the Mac: the Decisions page is identical (5 waiting; rows, header, sidebar badge and tooltip the same). The Dashboard shows needs you 26 (today 29), working 0 (today 3), ready 7, done in 7 days 438, decisions tile 5. The differences are what the store is not fed yet: no live agent status (the Working count), and three needs-you rows today reads from the plan home's copy.
 
 **Not measured:** the PC and the ROG. Their installed fleetctl has no `--from-live` or `--live`, and putting this build there means writing outside this berth. Run on each once this lands: `fleetctl exec --on <machine> --timeout 600 -- fleetctl screen check --here --from-live --pages decisions,dashboard --choices all --json`.
+
+## Machines, Ship's Log, Topology, Bugs, Assimilations, Spend from the live connection (P26.SS4.SH1.T3)
+
+Measured 21 Dec 2026 on the Mac with `bun scripts/measure-screens.ts --live --mod mods/fleet-view --pages machines,shipslog,topology,bugs,assimilations,spend,dashboard` (the berth's FleetView, the connection open before each click, 12,107 values held, ready in about 0.4 s). Before: the same script without `--live` and with the installed FleetView (today's reads). `--fleet` is the count of programs that reached another machine.
+
+| Page | Pass | Before: draw | Before: programs (`--fleet`) | After: draw | After: programs (`--fleet`) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Machines | cold | 5,132 ms | 28 (24) | 15 ms | 1 (0) |
+| Machines | warm | 1 ms | 0 | 2 ms | 0 |
+| Ship's Log | cold | 1,020 ms | 2 (0) | 37 ms | 1 (0) |
+| Topology | cold | not measured before | `topology --json` 3,272 ms | 14 ms | 2 (0) |
+| Bugs | cold | not measured before | `bug list` on every machine | 10 ms | 1 (0) |
+| Assimilations | cold | not measured before | `assimilation list` on every machine | 8 ms | 2 (0) |
+| Spend | cold | not measured before | `spend panel`, `spend --period history` and `usage` on every machine | 8 ms | 1 (0) |
+| Dashboard | cold | 53,432 ms (T1) | 88 (75) | 88 ms | 1 (0) |
+
+- The one program in a cold live draw is the local `fleetctl fleet home --json` (about 60 ms), as in T1 and T2. `--fleet` is 0 on every page.
+- A local `shipslog --json --all` (about 250 ms) and a local `bug list --json` (about 60 ms) still show in the pass after the Ship's Log and Bugs pages. Neither reaches another machine. They start after the page's own draw, from a tick the harness's workspace runs once the page has been measured; they are not started by a click. Not found yet which caller; the pages' own draws start neither.
+- The Spend page and the Dashboard's money and failure-log tiles read `<machine>._.panel`, `._.history`, `._.usage` and `._.waste` (the watcher puts them about once a minute: `src/livestore-spend.ts`). The Mac's installed watcher does not feed them yet, so the Spend page on this Mac says "The live store has no panel read from this machine yet" until the watcher on each machine is upgraded to this build. The page's values were checked against stand-in values in `test/live-remaining-pages.test.ts`, not against a real feed.
+- The fleet-wide refresh (`screen fleet`) runs only where no store is joined: `test/live-remaining-pages.test.ts` asks 120 times for the fleet-wide data with a store joined and counts 0 programs started (`fanoutRuns()` also counts what the join spared); with no store joined it starts as before.
+
+**Not measured:** the PC and the ROG (see above), and a Linux container with no store joined (the no-store path is the code each page had before; the tests above cover it, a container run was not made). An hour of FleetView open was not run for an hour: the test's 120 asks stand in for it.
