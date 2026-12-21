@@ -334,6 +334,7 @@ Plan fields (`plan:<field>`) come from `.fleet/ledger/plan.json`, put by `planCh
 | History (one bar per day) | text | `spend` | `<m>.<sd>.day.<YYYY-MM-DD>` | `usage.tokens` | spendview.js (spend --period history) |
 | Claude Code and Codex usage from session logs | text | `spend` | `<m>._.sessions.<YYYY-MM-DD>` | `watcher:session logs` | spendview.js (usage), src/spend-panel.ts |
 | Workflow runs: name, status, budget, spent, calls | text | `spend` | `<m>.<sd>.workflow.<run id>` | `workflow.run`, `workflow.call` | src/spend-panel.ts workflowBuckets |
+| Dollars, by dimension, week and month, the gateway split and Tokens by Task; the history; the session-log usage (each as its program prints it on that machine) | text | `spend` | `<m>._.panel, <m>._.history and <m>._.usage` | `watcher:spend panel` | spendview.js refresh, src/livestore-spend.ts |
 | Each Ship's shield (budget) | text | `fleet` | `<m>._.machine` | `watcher:fleet settings` | src/spend-panel.ts |
 
 <!-- keys-and-values:end -->
