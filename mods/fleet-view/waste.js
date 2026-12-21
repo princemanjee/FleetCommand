@@ -10,7 +10,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, props, closeOverlay, openOverlay } from "herdr";
 import { T } from "./tokens.js";
-import { hp, iconEl, rememberFocus, isLocalFleet, machineShort, BAD } from "./lib.js";
+import { hp, liveSpendRead, liveJoined, iconEl, rememberFocus, isLocalFleet, machineShort, BAD } from "./lib.js";
 import { ALL, targetFleets, loadFleetChoices } from "./fleetsel.js";
 import { stat } from "./safefs.js";
 
@@ -66,13 +66,14 @@ const wasteOk = (r) => Boolean(r?.ok && r.json && !Array.isArray(r.json) && type
 export async function otherFleetWaste() {
   const others = targetFleets(ALL, await loadFleetChoices()).filter((f) => !isLocalFleet(f)).sort();
   for (const fleet of others) {
-    const r = await hp(["waste"], { fleet, json: true }, 60000);
+    // Task P26.SS4.SH1.T3: with a store joined each machine's report is a value the watcher put: no program on that machine.
+    const r = liveJoined() ? liveSpendRead(fleet, "waste") : await hp(["waste"], { fleet, json: true }, 60000);
     if (wasteOk(r) && r.json.file != null) return { ...r.json, fleet };
   }
   return null;
 }
 async function readWaste() {
-  const r = await hp(["waste"], { json: true }, 30000);
+  const r = liveJoined() ? liveSpendRead("local", "waste") : await hp(["waste"], { json: true }, 30000);
   const ok = wasteOk(r);
   if (ok) { W.rep = r.json; W.err = null; W.fails = 0; }
   else { W.err = String(r.err || r.error?.message || "fleetctl waste gave no failure log report").trim(); W.fails = (W.fails ?? 0) + 1; }
