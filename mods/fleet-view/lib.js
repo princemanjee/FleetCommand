@@ -9,6 +9,7 @@ import * as herdrApp from "herdr"; // `window` is read from the namespace: a sta
 import * as fs from "./safefs.js";
 import { rollUpStatuses } from "./planmodel.js";
 import { LiveValues } from "./livestore.js";
+import * as livePages from "./livepages.js";
 import { isWatcher } from "./counts.js";
 import { DEMO_MACHINES, DEMO_STATS, DEMO_PROJECT, DEMO_EVENTS, DEMO_LIVE, DEMO_SECRETS, DEMO_USES, DEMO_LOOSE, DEMO_LOOSE_EVENTS, DEMO_LOCKS, demoBigProject, demoMachines, demoStats, DEMO_MANY_LOCKS } from "./demo.js";
 
@@ -258,6 +259,13 @@ export function defaultFleetHome(platform) {
 export const fleetHome = () => FH.dir ?? defaultFleetHome();
 export function primeFleetHome() {
   FH.p ??= (async () => {
+    // Task P26.SS4.SH1.T1: one cheap program on this machine says where the fleet home is; the fleet-wide read (a
+    // half-minute fan-out to every machine) is started only when this fleetctl cannot say (one older than `fleet home`).
+    {
+      const r = await fleetctlNow("local", ["fleet", "home"], { json: true }, 20000).catch(() => null);
+      const d = typeof r?.json?.home === "string" ? slash(r.json.home) : "";
+      if (d) { FH.dir = d; return; }
+    }
     const f = await fleetData(); // the fleet-wide refresh carries it (plan task 157)
     const dir = typeof f?.home?.home === "string" ? slash(f.home.home) : "";
     if (dir) FH.dir = dir; else FH.p = null; // not answered: use the default now, ask again next time
@@ -1125,6 +1133,69 @@ export const liveValues = () => LIVE.values;
 /** The live connection: { phase: null (not started) | "off" (no store joined) | "connecting" | "loading" | "live" | "down", error }. */
 export const liveState = () => LIVE.state;
 export function setLiveState(s) { LIVE.state = { ...s }; }
+// Task P26.SS4.SH1.T1: this machine's name in the store's keys (join.json's machine) and the plan home's, set once at
+// start (livestart.js; a check sets them for its stand-in connection).
+export function setLiveWho({ here, home } = {}) { if (here !== undefined) LIVE.here = here; if (home !== undefined) LIVE.home = home; }
+export const liveHere = () => LIVE.here ?? null;
+/**
+ * Whether a page may draw from the live values: the store joined, and the connection is live or holds the last values it
+ * had (a break keeps drawing them, marked "as of"; decisions D4). False means today's reads, as before.
+ */
+export function liveUsable() {
+  if (demo() || !LIVE.here) return false;
+  const p = LIVE.state?.phase;
+  return (p === "live" || p === "down") && LIVE.values.size() > 0;
+}
+/** True while the connection is down and the pages draw the last values it holds: they say "as of <time>". */
+export const liveStale = () => liveUsable() && LIVE.state?.phase !== "live";
+const liveCtx = () => ({ here: LIVE.here, home: LIVE.home ?? null });
+/** `fleetctl bearings --json` of each fleet, from the live values ([{ fleet, ok, json, err }]). */
+export const liveBearingsNow = () => livePages.liveBearings(LIVE.values, liveCtx());
+/** The fleet listing (`fleet ls`'s shape) from the live values. */
+export const liveFleetListingNow = () => livePages.liveFleetListing(LIVE.values, liveCtx());
+/** The machine rows from the live values. */
+export const liveMachinesNow = () => livePages.liveMachineRows(LIVE.values, liveCtx());
+const PAGE_BUCKETS = ["decisions", "tasks", "spacedocks", "agents", "assimilations"];
+/**
+ * A number that changes when a value the Decisions page or the Dashboard draws changed. A machine's heartbeat (the `fleet`
+ * bucket) does not move it, so a quiet fleet redraws nothing. A connection from before a reload (no per-bucket counts)
+ * gives the total.
+ */
+export function liveRevNow() {
+  const v = LIVE.values;
+  return typeof v.revOf === "function" ? v.revOf(...PAGE_BUCKETS) : v.rev;
+}
+/** Every spacedock once, with its plan, tasks and agents, from the live values. Kept until the values change. */
+export function liveProjectsNow() {
+  const c = LIVE.proj;
+  const rev = liveRevNow();
+  if (c && c.rev === rev && c.here === LIVE.here && c.home === (LIVE.home ?? null)) return c.list;
+  // Only the spacedocks whose values changed since the last build are built again (a plan of hundreds of tasks costs real
+  // time in the window's runtime): the changed keys name them. A new connection, a new machine name or plan home: all.
+  const d = (LIVE.dirty ??= { values: null, set: new Set(), cache: new Map(), all: true, unsub: null });
+  if (d.values !== LIVE.values) {
+    d.unsub?.();
+    d.values = LIVE.values; d.set = new Set(); d.cache = new Map(); d.all = true;
+    d.unsub = LIVE.values.onChange((bucket, key) => { const sd = livePages.spacedockOfKey(key); if (sd) d.set.add(sd); });
+  }
+  if (c && (c.here !== LIVE.here || c.home !== (LIVE.home ?? null))) d.all = true;
+  const list = livePages.liveProjects(LIVE.values, {
+    ...liveCtx(), build: buildPlanView, slug: spacedockSlug, normalizeAgent, fleetLabelOf: (f) => (isLocalFleet(f) ? "This fleet" : String(f)),
+    cache: d.cache, dirty: d.all ? null : d.set,
+  });
+  d.set = new Set(); d.all = false;
+  LIVE.proj = { rev, here: LIVE.here, home: LIVE.home ?? null, list };
+  cacheSpacedocks(list);
+  return list;
+}
+/** `assimilation list --json` of each machine, from the live values: [{ fleet, items }]. */
+export const liveAssimilationsNow = () => livePages.liveAssimilations(LIVE.values, liveCtx());
+/** The Dashboard's ledger records of one project per day, from the live values. */
+export const liveEventsNow = (project, sinceMs = 0) => livePages.liveEvents(LIVE.values, { ...liveCtx(), sinceMs }, project);
+/** The plan home as `plan home --json` gives it to the conversation join: { home, here }. */
+export const liveHomeInfo = () => ({ home: LIVE.home ?? null, here: Boolean(LIVE.home) && LIVE.home === LIVE.here });
+/** One project's open questions and approvals as a conversation, from the live values. */
+export const liveConversationNow = (project) => livePages.liveConversation(LIVE.values, liveCtx(), project);
 // Everything fleet-wide (the last answer of `screen fleet`), or null when fleetctl has never answered.
 // `fresh`: the person just changed something from here and waits to see it.
 export async function fleetData({ fresh = false } = {}) {
@@ -1207,7 +1278,7 @@ export async function spacedockData(sd) {
 // The listing's name for the plan home ("local" when it is this machine), from the last `screen fleet` answer, or null
 // (task P10.SS1.SH1.T92): the pages that pick one copy of a project pick the home's, so every machine shows the same.
 export function planHomeFleetNow() {
-  const f = ST.fleet?.val?.planHome?.fleet;
+  const f = ST.fleet?.val?.planHome?.fleet ?? (liveUsable() && LIVE.home ? (LIVE.home === LIVE.here ? "local" : LIVE.home) : null);
   return f ? (isLocalFleet(f) ? "local" : String(f)) : null;
 }
 // For the status bar's tooltip: what each refresh did last.
@@ -1482,7 +1553,7 @@ export function parseSpacedockSlug(slug) {
 
 const SPACEDOCK_CACHE = (globalThis.__fvSpacedocks ??= new Map());
 export function clearSpacedockCache() { SPACEDOCK_CACHE.clear(); }
-function cacheSpacedocks(list) {
+export function cacheSpacedocks(list) {
   SPACEDOCK_CACHE.clear();
   for (const s of list ?? []) {
     if (s?.slug) SPACEDOCK_CACHE.set(s.slug, s);
@@ -2103,6 +2174,12 @@ export async function listAllProjects() {
   return [...real, ...loose, ...[...fm, ...herdr].map((p) => withAttached(p, att))].map(stripPast);
 }
 
+// Task P26.SS4.SH1.T1: listAllProjects from the live values: each spacedock once with its plan and tasks, and the loose
+// agents the window already holds. No program starts; a firstmate project (fm) is not listed here.
+export function listAllProjectsLive() {
+  return [...liveProjectsNow(), ...looseProjects()].map(stripPast);
+}
+
 // The live Commanders (and Captains) dispatched into one spacedock: the core's terminals carry the labels
 // `fleetctl dispatch` set (fleet.spacedock, fleet.task, fleet.role, fleet.class). The roster (`agent list`)
 // never holds them, so without this a spacedock with a working Commander showed "No agents yet" and no ship.
@@ -2338,7 +2415,7 @@ export function terminalLive(t, ix = liveIndex()) {
   return { address: addr, status, starting, name: t.name ?? null, app: t.app ?? null, remote: Boolean(t.machine), machine: t.machine ?? null };
 }
 
-function normalizeAgent(a, fleet) {
+export function normalizeAgent(a, fleet) {
   const cls = a?.class ?? a?.app ?? "claude-code";
   const app = HERDR_APPS[cls] ?? (cls === "codex" ? "codex" : "claude");
   return {
@@ -3037,6 +3114,10 @@ export function liveAgent(project, name, ix = liveIndex()) {
         title: pane.title, remote: addr.includes("/"), machine: sp.machine ?? null, starting: true };
     }
   } catch {}
+  // Task P26.SS4.SH1.T1: no terminal of the window's holds it. A project drawn from the live values carries each agent's
+  // state as the store holds it (the watcher's live status, else a report from the last half hour): that stands.
+  const lv = project.liveAgents?.[name];
+  if (lv?.status) return { address: lv.address ?? `live:${name}`, status: lv.status, name, app: null, remote: !isLocalFleet(lv.fleet), machine: null, starting: false };
   return null;
 }
 // A terminal's state as the terminal manager reports it. A job started as a shell reports no agent status at all;

@@ -199,6 +199,8 @@ export class LiveValues {
   constructor() {
     this.buckets = new Map();
     this.rev = 0;
+    /** How many changes each bucket has had: a page that reads some buckets only redraws when one of those moved. */
+    this.bucketRevs = {};
     /** When the last change arrived (ms), for the pages' "as of" note. */
     this.asOf = null;
     this.listeners = new Set();
@@ -208,6 +210,8 @@ export class LiveValues {
     if (!m) this.buckets.set(name, (m = new Map()));
     return m;
   }
+  /** A number that changes whenever one of `buckets` changes (the sum of their change counts). */
+  revOf(...buckets) { let n = 0; for (const b of buckets) n += this.bucketRevs[b] ?? 0; return n; }
   get(bucket, key) { return this.buckets.get(bucket)?.get(key); }
   has(bucket, key) { return Boolean(this.buckets.get(bucket)?.has(key)); }
   keys(bucket) { return [...(this.buckets.get(bucket)?.keys() ?? [])]; }
@@ -218,6 +222,7 @@ export class LiveValues {
     const m = this.bucket(bucket);
     if (value === undefined) { if (!m.delete(key)) return; } else m.set(key, value);
     this.rev++;
+    this.bucketRevs[bucket] = (this.bucketRevs[bucket] ?? 0) + 1;
     if (at != null) this.asOf = at;
     for (const f of this.listeners) { try { f(bucket, key, value); } catch {} }
   }

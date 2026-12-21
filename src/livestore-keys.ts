@@ -867,6 +867,10 @@ export function planChanges(
 export interface DockPass {
   name: string;
   path: string;
+  /** The folder as every machine writes it (`~/<rest>`). */
+  portable?: string;
+  /** The project's git remote, from the last stray scan: what makes copies on two machines one project. */
+  remote?: string;
   label?: string;
   /** When plan.json was last written (ms since 1970), as `screen snapshot` planAt. */
   planAt?: number;

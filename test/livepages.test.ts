@@ -1,0 +1,151 @@
+// Task P26.SS4.SH1.T1: the live values as the shapes the Decisions page and the Dashboard draw from
+// (mods/fleet-view/livepages.js): no program, no file, every machine's copy listed, an answer on another machine gone.
+import { describe, expect, test } from "bun:test";
+
+// @ts-expect-error plain JS module of the FleetView mod
+const pages: any = await import("../mods/fleet-view/livepages.js");
+// @ts-expect-error plain JS module of the FleetView mod
+const store: any = await import("../mods/fleet-view/livestore.js");
+
+const NOW = Date.parse("2026-12-21T10:00:00Z");
+
+function filled() {
+  const v = new store.LiveValues();
+  v.set("fleet", "mac._.machine", { reachable: true }, 1);
+  v.set("fleet", "pc._.machine", { reachable: true }, 1);
+  for (const m of ["mac", "pc"]) {
+    v.set(
+      "spacedocks",
+      `${m}.FleetCommand.listing`,
+      { name: "FleetCommand", path: `/${m}/fc`, remote: "github.com/x/fc" },
+      1,
+    );
+    v.set("tasks", `${m}.FleetCommand.plan`, { title: "FC" }, 1);
+  }
+  v.set(
+    "decisions",
+    "mac.FleetCommand.T1.D1",
+    {
+      kind: "hold",
+      id: "T1.D1",
+      prompt: "Ship it?",
+      options: [{ text: "Yes" }, { text: "No" }],
+      state: "open",
+    },
+    1,
+  );
+  v.set(
+    "decisions",
+    "pc.FleetCommand.T1.D1",
+    { kind: "hold", id: "T1.D1", prompt: "Ship it?", state: "open" },
+    1,
+  );
+  return v;
+}
+
+describe("liveBearings", () => {
+  test("lists every machine's copy, each with its open holds", () => {
+    const r = pages.liveBearings(filled(), { here: "mac", now: NOW });
+    expect(r.map((b: any) => b.fleet).sort()).toEqual(["local", "pc"]);
+    for (const b of r) expect(b.json.decisions[0].holds.length).toBe(1);
+    const local = r.find((b: any) => b.fleet === "local");
+    expect(local.json.decisions[0].holds[0].options).toEqual(["Yes", "No"]);
+  });
+
+  test("an answer pushed from another machine takes the hold off the open list", () => {
+    const v = filled();
+    v.set(
+      "decisions",
+      "mac.FleetCommand.T1.D1",
+      {
+        kind: "hold",
+        id: "T1.D1",
+        prompt: "Ship it?",
+        state: "answered",
+        answer: { option: "Yes", at: "2026-12-21T09:59:00Z" },
+      },
+      2,
+    );
+    const r = pages.liveBearings(v, { here: "mac", now: NOW });
+    const local = r.find((b: any) => b.fleet === "local");
+    expect(local.json.decisions).toEqual([]);
+    expect(local.json.answered[0].holds[0].option).toBe("Yes");
+  });
+
+  test("a deferred hold waits until its day", () => {
+    const v = filled();
+    v.set(
+      "decisions",
+      "mac.FleetCommand.T1.D1",
+      { kind: "hold", id: "T1.D1", state: "deferred", until: "2026-12-30" },
+      2,
+    );
+    const r = pages.liveBearings(v, { here: "mac", now: NOW });
+    const h = r.find((b: any) => b.fleet === "local").json.decisions[0]
+      .holds[0];
+    expect(h.state).toBe("deferred");
+  });
+});
+
+describe("liveProjects", () => {
+  const build = (planItems: any[]) => ({
+    tasks: planItems,
+    ships: [],
+    spaceStations: [],
+  });
+  const opts = (v: any, extra = {}) => ({
+    here: "mac",
+    build,
+    slug: (f: string, n: string) => `${f}/${n}`,
+    normalizeAgent: (a: any) => a,
+    ...extra,
+  });
+
+  test("one project per machine copy, with the remote and folder the listing carries", () => {
+    const r = pages.liveProjects(filled(), opts(filled()));
+    expect(r.map((p: any) => p.slug).sort()).toEqual([
+      "local/FleetCommand",
+      "pc/FleetCommand",
+    ]);
+    expect(r[0].remote).toBe("github.com/x/fc");
+  });
+
+  test("a changed spacedock is built again, an unchanged one is not", () => {
+    const v = filled();
+    const cache = new Map();
+    const first = pages.liveProjects(v, opts(v, { cache, dirty: null }));
+    const same = pages.liveProjects(v, opts(v, { cache, dirty: new Set() }));
+    expect(same[0]).toBe(first[0]);
+    const again = pages.liveProjects(
+      v,
+      opts(v, { cache, dirty: new Set(["FleetCommand"]) }),
+    );
+    expect(again[0]).not.toBe(first[0]);
+  });
+});
+
+describe("liveAgentRow", () => {
+  test("a report says nothing about a terminal: only the watcher's live status counts", () => {
+    const reported = pages.liveAgentRow(
+      { name: "a", state: "working", reportAt: "2026-12-21T09:50:00Z" },
+      "local",
+    );
+    expect(reported.liveStatus).toBeNull();
+    const live = pages.liveAgentRow(
+      { name: "a", state: "idle", live: { status: "working", at: "x" } },
+      "local",
+    );
+    expect(live.liveStatus).toBe("working");
+  });
+});
+
+describe("LiveValues.revOf", () => {
+  test("moves only when a named bucket changes", () => {
+    const v = new store.LiveValues();
+    const before = v.revOf("decisions");
+    v.set("tasks", "mac.X.T1", { id: "T1" }, 1);
+    expect(v.revOf("decisions")).toBe(before);
+    v.set("decisions", "mac.X.T1.D1", { kind: "hold" }, 1);
+    expect(v.revOf("decisions")).not.toBe(before);
+  });
+});

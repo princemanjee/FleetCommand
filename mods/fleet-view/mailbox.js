@@ -14,12 +14,12 @@ import { readTextFile, writeTextFile, setShared, shared } from "herdr";
 import {
   fleetHome, primeFleetHome, isLocalFleet, listProjects, loadProject, liveAgent, startAgent, selectProject, showCenter, hp, toast, demo,
   agentAvatar, iconEl, iconButton, card, scrollY, clear, OK, BAD, WARN, INFO, TASK_EN, TASK_COLOR,
-  say as sayTo, taskCopies, liveHandle, fleetctlFor,
+  say as sayTo, taskCopies, liveHandle, fleetctlFor, liveProjectsNow,
 } from "./lib.js";
 import { openTaskPanel } from "./taskpanel.js";
 import { relTime, hoverAction, trackHover, hovered, emptyLine, skeleton, kbd, exactTime } from "./ide.js";
 import { selectable } from "./selectable.js";
-import { loadConversation, marksFleet } from "./conversation.js";
+import { loadConversation, liveConversation, marksFleet } from "./conversation.js";
 import { asOfText } from "./chatsaved.js";
 import { traceFirstMailbox } from "./chattrace.js";
 
@@ -147,15 +147,18 @@ export function conversationItems(events, { key, many = false, fallback = null, 
 // All items for every project (loose agents included), newest first.
 // done: ids that do not count right now (done or snoozed) — what dashboard, attention and the notifier skip.
 // doneIds: only the ones marked done. snooze: { id: ISO time } still in the future.
-export async function loadMailbox() {
-  const [projects, { done, notify: notifyPref, snooze: snoozeAll }] = await Promise.all([listProjects(), readState()]);
+// Task P26.SS4.SH1.T1: `{ live: true }` reads the live values (the store's open questions, approvals and plans) in place of
+// the spacedock list, each plan and each conversation: no fleetctl program and no other machine. The done and snoozed
+// marks are this machine's own file then (the plan home's file is read through fleetctl only on today's path).
+export async function loadMailbox({ live: fromLive = false } = {}) {
+  const [projects, { done, notify: notifyPref, snooze: snoozeAll }] = await Promise.all([fromLive ? liveProjectsNow() : listProjects(), fromLive ? readLocalState() : readState()]);
   publishNotify(notifyPref);
   const doneSet = new Set(done);
   const snooze = live(snoozeAll);
   const items = [];
   const projs = [];
   for (const p0 of projects) {
-    const full = await loadProject(p0.slug);
+    const full = fromLive ? p0 : await loadProject(p0.slug);
     projs.push({ ...p0, tasks: full?.tasks ?? [], planAt: full?.planAt ?? null });
   }
   // Task P10.SS1.SH1.T91: a project held on several machines is one conversation, read from every real copy, so every
@@ -166,7 +169,7 @@ export async function loadMailbox() {
   const keyOf = new Map();
   for (const proj0 of projs) {
     if (keyOf.has(proj0.slug)) continue;
-    const conv = await loadConversation(proj0.slug);
+    const conv = fromLive ? liveConversation(projects, proj0.slug) : await loadConversation(proj0.slug);
     const key = conv.many && conv.key ? conv.key : proj0.slug;
     for (const s of conv.copies) keyOf.set(s, key);
     keyOf.set(proj0.slug, key);

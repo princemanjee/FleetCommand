@@ -13,7 +13,7 @@ import { setShared, shared, readTextFile } from "herdr";
 import {
   demo, arr, fleetctlFor, listFleets, cachedSpacedock, button, card, empty, iconEl, pill, tabsBar, toast, openPath, showCenter,
   OK, WARN, BAD, INFO, MOD, liveHandle,
- fleetLabel, fleetOrder } from "./lib.js";
+ fleetLabel, fleetOrder, liveUsable, liveAssimilationsNow } from "./lib.js";
 import { relTime, skeleton } from "./ide.js";
 import * as M from "./assimilationmodel.js";
 import { selectable, refLinks } from "./selectable.js";
@@ -51,6 +51,12 @@ export async function loadAssimilations({ force = false } = {}) {
     return S.list;
   }
   if (S.fixture) { S.fixture = false; S.list = null; S.shows = {}; S.showAt = {}; }
+  // Task P26.SS4.SH1.T1: the list comes from the live values when the store is joined: no program on any machine.
+  if (liveUsable()) {
+    S.list = M.mergeLists(liveAssimilationsNow());
+    S.err = null; S.missing = false; S.unreachable = []; S.at = Date.now();
+    return S.list;
+  }
   if (S.busy || (!force && S.at && Date.now() - S.at < LIST_EVERY)) return S.list;
   S.busy = true;
   try {
