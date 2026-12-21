@@ -15,7 +15,7 @@ import {
   splitRow, sideCol, openMailbox, measure, scrollY, popFocus, restoreFocus, leadOf,
   isEngineProject, projectKind, engineRefusal, setLocalAttach, stopAgentTerminal, showAgentTerminal, hcAddress, fmRefresh,
   askFirstmateStart, reqTime,
-  agentMachine, machineChip, agentTags, tagChips, engineHas, fleetctlBanner, isLocalFleet, canonicalProjectView, sameView, shownPath, isAsleep,
+  agentMachine, machineChip, agentTags, tagChips, engineHas, fleetctlBanner, liveDownBanner, isLocalFleet, canonicalProjectView, sameView, shownPath, isAsleep,
   liveUsable, liveMachinesNow, listAllProjectsLive, } from "./lib.js";
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
@@ -309,6 +309,8 @@ export class Workspace {
       })
       // The agent map fills the center edge to edge (no page scroll, no gutter).
       .when(Boolean(fleetctlBanner(t)), (el) => el.child(div().flex_none().px(24).pt(12).child(fleetctlBanner(t))))
+      // The live store is down: every page says "as of <time>" over its last values (task P26.SS5.SH1.T1, D4).
+      .when(Boolean(liveDownBanner(t)), (el) => el.child(div().flex_none().px(24).pt(12).child(liveDownBanner(t))))
       // The Ship's Log fills the center too, with a gutter: its columns scroll on their own and its reply field
       // stays in sight (inside the page scroll it sat below every line and the tree was cut off; task P8.SS1.SH1.T36).
       .child(v.kind === "map" ? body
