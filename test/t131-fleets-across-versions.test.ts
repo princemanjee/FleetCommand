@@ -555,7 +555,7 @@ describe("the follower step never touches a checkout with the owner's work", () 
     });
 
   it.skipIf(!hasSh)(
-    "builds the commit in .fleet/upgrade, moves main forward, and leaves the owner's branch and files as they were",
+    "builds the commit in .fleet/upgrade, sets refs/fleet/main to it, and leaves the owner's branch, main and files as they were",
     () => {
       const s = setup();
       const r = runStep(s.home, s.checkout, s.b);
@@ -570,10 +570,14 @@ describe("the follower step never touches a checkout with the owner's work", () 
       );
       expect(existsSync(join(s.checkout, "untracked.txt"))).toBe(true);
       expect(git(s.checkout, "status", "--porcelain")).toContain("a.txt");
-      // The clean copy is at the build, and main (not checked out anywhere) moved forward to it.
+      // The clean copy is at the build, and refs/fleet/main (what the containers install) is set to it; no local
+      // branch moved (T216).
       const wt = join(s.checkout, ".fleet", "upgrade");
       expect(git(wt, "rev-parse", "--short", "HEAD")).toBe(s.b);
-      expect(git(s.checkout, "rev-parse", "--short", "main")).toBe(s.b);
+      expect(git(s.checkout, "rev-parse", "--short", "refs/fleet/main")).toBe(
+        s.b,
+      );
+      expect(git(s.checkout, "rev-parse", "main")).toBe(s.a);
       // bun ran in the clean copy, as a follower.
       const lines = readFileSync(s.log, "utf8").trim().split("\n");
       expect(lines.length).toBe(2);
