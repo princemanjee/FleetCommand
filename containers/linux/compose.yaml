@@ -19,6 +19,7 @@ services:
       - ${FC_REPO_GIT:?run bun run linux:containers}:/srv/fleetcommand.git:ro
       - ${FC_LINUX_STATE:?run bun run linux:containers}/authorized_keys:/run/fleet/authorized_keys:ro
       - ${FC_LINUX_STATE:?run bun run linux:containers}/container:/run/fleet/mac:ro
+      - fc-update-slots:/run/fleet-slots
       - ${FC_LINUX_STATE:?run bun run linux:containers}/host-keys/ubuntu:/run/fleet/host-key:ro
     restart: unless-stopped
   debian:
@@ -35,6 +36,7 @@ services:
       - ${FC_REPO_GIT:?run bun run linux:containers}:/srv/fleetcommand.git:ro
       - ${FC_LINUX_STATE:?run bun run linux:containers}/authorized_keys:/run/fleet/authorized_keys:ro
       - ${FC_LINUX_STATE:?run bun run linux:containers}/container:/run/fleet/mac:ro
+      - fc-update-slots:/run/fleet-slots
       - ${FC_LINUX_STATE:?run bun run linux:containers}/host-keys/debian:/run/fleet/host-key:ro
     restart: unless-stopped
   fedora:
@@ -51,6 +53,7 @@ services:
       - ${FC_REPO_GIT:?run bun run linux:containers}:/srv/fleetcommand.git:ro
       - ${FC_LINUX_STATE:?run bun run linux:containers}/authorized_keys:/run/fleet/authorized_keys:ro
       - ${FC_LINUX_STATE:?run bun run linux:containers}/container:/run/fleet/mac:ro
+      - fc-update-slots:/run/fleet-slots
       - ${FC_LINUX_STATE:?run bun run linux:containers}/host-keys/fedora:/run/fleet/host-key:ro
     restart: unless-stopped
   rocky:
@@ -67,6 +70,7 @@ services:
       - ${FC_REPO_GIT:?run bun run linux:containers}:/srv/fleetcommand.git:ro
       - ${FC_LINUX_STATE:?run bun run linux:containers}/authorized_keys:/run/fleet/authorized_keys:ro
       - ${FC_LINUX_STATE:?run bun run linux:containers}/container:/run/fleet/mac:ro
+      - fc-update-slots:/run/fleet-slots
       - ${FC_LINUX_STATE:?run bun run linux:containers}/host-keys/rocky:/run/fleet/host-key:ro
     restart: unless-stopped
   arch:
@@ -83,6 +87,7 @@ services:
       - ${FC_REPO_GIT:?run bun run linux:containers}:/srv/fleetcommand.git:ro
       - ${FC_LINUX_STATE:?run bun run linux:containers}/authorized_keys:/run/fleet/authorized_keys:ro
       - ${FC_LINUX_STATE:?run bun run linux:containers}/container:/run/fleet/mac:ro
+      - fc-update-slots:/run/fleet-slots
       - ${FC_LINUX_STATE:?run bun run linux:containers}/host-keys/arch:/run/fleet/host-key:ro
     restart: unless-stopped
   ubuntu-x64:
@@ -99,6 +104,7 @@ services:
       - ${FC_REPO_GIT:?run bun run linux:containers}:/srv/fleetcommand.git:ro
       - ${FC_LINUX_STATE:?run bun run linux:containers}/authorized_keys:/run/fleet/authorized_keys:ro
       - ${FC_LINUX_STATE:?run bun run linux:containers}/container:/run/fleet/mac:ro
+      - fc-update-slots:/run/fleet-slots
       - ${FC_LINUX_STATE:?run bun run linux:containers}/host-keys/ubuntu-x64:/run/fleet/host-key:ro
     restart: unless-stopped
   # Kali Linux, always the full desktop (Xfce over xrdp), with Metasploit and Kali's tool set. Its home
@@ -119,11 +125,15 @@ services:
       - ${FC_REPO_GIT:?run bun run linux:containers}:/srv/fleetcommand.git:ro
       - ${FC_LINUX_STATE:?run bun run linux:containers}/authorized_keys:/run/fleet/authorized_keys:ro
       - ${FC_LINUX_STATE:?run bun run linux:containers}/container:/run/fleet/mac:ro
+      - fc-update-slots:/run/fleet-slots
       - ${FC_LINUX_STATE:?run bun run linux:containers}/host-keys/kali:/run/fleet/host-key:ro
       - fc-kali-msf:/var/lib/postgresql
       - fc-kali-msf-config:/usr/share/metasploit-framework/config
     restart: unless-stopped
 volumes:
+  # The build slots the keepers share, so at most two update at once (T219).
+  fc-update-slots:
+    name: fc-update-slots
   fc-kali-msf:
     name: fc-kali-msf
   fc-kali-msf-config:

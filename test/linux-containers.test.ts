@@ -216,7 +216,9 @@ describe("the container definitions", () => {
     // The keeper runs the published Linux installer from the Mac's main, as a user would.
     const keeper = readFileSync(join(defs, "fleet-install.sh"), "utf8");
     expect(keeper).toContain(':scripts/install.sh"');
-    expect(keeper).toContain('FLEET_INSTALL_REPO_URL="$src" sh "$installer"');
+    expect(keeper).toContain(
+      'FLEET_INSTALL_REPO_URL="$src" nice -n "$nice_level" sh "$installer"',
+    );
     expect(entry).toContain("PasswordAuthentication=no");
     expect(entry).toContain("PermitRootLogin=no");
     expect(compose).toContain("/srv/fleetcommand.git:ro");
