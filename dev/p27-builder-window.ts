@@ -1,11 +1,12 @@
-// Task P27.SS3.SH1.T3 proof: the real Herdr window with this checkout's FleetView and fleetctl, showing Agents > Templates:
-// the list, one template open, a save for "this project", a save the check refuses, and a save for "every project".
-// Everything runs on a throwaway fleet: a temporary FleetCommand repository, a fleet home of its own inside it, a private
-// herdr-core and a Herdr home of its own, so the owner's window, fleet and repositories are never touched. On the Mac the
-// window is placed off every screen; frames come from `herdr-app shot`.
-//   bun dev/p27-templates-window.ts <out folder> [--wait <s>]
+// Task P27.SS4.SH1.T3 proof: the real Herdr window with this checkout's FleetView and fleetctl, showing Agents > Templates > New agent:
+// the builder blank, a template being made (back-end, the Test-first kit, Opus) with its preview and checks, an unknown MCP
+// server that blocks the save, the save for "this project", and "Use on a Task...". Everything runs on a throwaway fleet: a
+// temporary FleetCommand repository, a fleet home of its own inside it, a private herdr-core and a Herdr home of its own, so
+// the owner's window, fleet and repositories are never touched. On the Mac the window is placed off every screen.
+//   bun dev/p27-builder-window.ts <out folder> [--wait <s>]
 import { spawn, spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   openSync,
@@ -144,40 +145,97 @@ try {
   }
   run(["do", "layout.switch", "--name", "fleet-view"]);
   await sleep(5000);
-  const before = show("builder");
-  log.push(
-    `builder before: source=${before.source} effort=${before.fields.effort}`,
+  // A Task for "Use on a Task...", in the throwaway plan.
+  fleetctl("plan", "init", "--root", repo);
+  fleetctl(
+    "plan",
+    "add",
+    "--level",
+    "epic",
+    "--title",
+    "Proof",
+    "--root",
+    repo,
   );
+  fleetctl(
+    "plan",
+    "add",
+    "--level",
+    "feature",
+    "--title",
+    "F",
+    "--parent",
+    "P1",
+    "--root",
+    repo,
+  );
+  fleetctl(
+    "plan",
+    "add",
+    "--level",
+    "sprint",
+    "--title",
+    "S",
+    "--parent",
+    "P1.SS1",
+    "--root",
+    repo,
+  );
+  fleetctl(
+    "plan",
+    "add",
+    "--level",
+    "task",
+    "--title",
+    "Test Task",
+    "--parent",
+    "P1.SS1.SH1",
+    "--root",
+    repo,
+  );
+  const task = "P1.SS1.SH1.T1";
   go("open");
   await sleep(wait);
-  go("pick", "builder");
-  await sleep(Math.max(4000, wait / 3)); // a Windows window reads it slower
-  shot("1-list-and-one-open"); // the list for the project, builder open
-  go("set", "effort=high");
+  shot("1-templates-list-with-new-agent-button");
+  go("new");
+  await sleep(Math.max(6000, wait / 2));
+  shot("2-builder-blank");
+  go("from", "back-end");
+  go("kit", "test-first");
+  go("bset", "model=opus");
+  go("name", "front-demo");
+  await sleep(Math.max(6000, wait / 2)); // the preview is asked after a pause, then fleetctl answers
+  shot("3-back-end-test-first-opus-preview-and-checks");
+  go("badd", "mcp=nope");
+  await sleep(Math.max(6000, wait / 2));
+  shot("4-unknown-mcp-server-blocks-the-save");
+  go("bsave");
   await sleep(3000);
-  shot("2-effort-high-unsaved");
-  go("save");
-  await sleep(wait / 2);
-  const after = show("builder");
   log.push(
-    `builder after "this project" save: source=${after.source} effort=${after.fields.effort}`,
+    `blocked save wrote a file: ${existsSync(join(repo, ".fleet", "agents", "front-demo.toml"))}`,
   );
-  shot("3-saved-for-this-project");
-  go("set", "model=gpt-5.5");
-  await sleep(3000);
-  go("save");
+  go("bdel", "mcp=nope");
+  await sleep(Math.max(6000, wait / 2));
+  go("bsave");
   await sleep(wait / 2);
-  const refused = show("builder");
-  log.push(`builder after the refused save: model=${refused.fields.model}`);
-  shot("4-refused-model-not-in-class");
-  go("pick", "back-end");
-  await sleep(3000);
-  go("set", "effort=low");
-  go("set", "scope=fleet");
-  await sleep(3000);
-  go("save");
+  const saved = show("front-demo");
+  log.push(
+    `front-demo after save: source=${saved.source} model=${saved.fields.model}`,
+  );
+  shot("5-saved-for-this-project");
+  go("use", task);
   await sleep(wait / 2);
-  shot("5-saved-for-every-project");
+  const planShow = fleetctl("plan", "show", task, "--root", repo);
+  log.push(
+    `plan show ${task}: ${planShow.stdout
+      .split("\n")
+      .filter((l) => /agent/i.test(l))
+      .join(" | ")}`,
+  );
+  shot("6-used-on-a-task");
+  go("open");
+  await sleep(wait);
+  shot("7-back-in-the-list");
   writeFileSync(join(out, "checks.txt"), `${log.join("\n")}\n`);
   console.log(log.join("\n"));
 } finally {
