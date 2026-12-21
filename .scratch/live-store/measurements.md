@@ -290,7 +290,7 @@ Suspended; not measured. Before: Decisions 86.3 s, Dashboard 100.6 s, Tasks 85.3
 
 ### What holds each unmet target
 
-Reported to the supervisor as held decisions on this Task: `t2-after-t3` (answered by T3 landing: re-measured above, 200 ms and cross-machine targets now met), `t2-rog-pc-down` (closed by the First Mate: ROG suspended, PC store-down and the change check run above) and `t2-down-slow-pages` (Tasks, Map and Spacedocks while the store is down). The 2 s change target (feed into the store 1.9 to 7.5 s, median 2.8 s) is held as `t2-feed-latency`.
+Reported to the supervisor as held decisions on this Task: `t2-after-t3` (answered by T3 landing: re-measured above, 200 ms and cross-machine targets now met), `t2-rog-pc-down` (closed by the First Mate: ROG suspended, PC store-down and the change check run above) and `t2-down-slow-pages` (Tasks, Map and Spacedocks while the store is down). The 2 s change target (feed into the store 1.9 to 7.5 s, median 2.8 s) is held as `t2-feed-latency` (D4, answered: the feed speed-up is a separate Task, T225).
 
 ## Machines, Ship's Log, Topology, Bugs, Assimilations, Spend from the live connection (P26.SS4.SH1.T3)
 
