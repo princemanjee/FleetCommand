@@ -170,6 +170,7 @@ import {
   scanChatNudges,
 } from "./supervisor.ts";
 import { getVersion } from "./version.ts";
+import { terminalAgentPass } from "./livestore-agents.ts";
 import { createFeed, type Feed, type FeedOptions } from "./livestore-feed.ts";
 import { homedir } from "node:os";
 import { writeTokenRecords } from "./token-ledger.ts";
@@ -1177,6 +1178,12 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   const feedHome = o.fleetHome ?? getFleetHome();
   const watcherStartedAt = new Date().toISOString();
   let liveFeed: Feed | null = null;
+  // Each agent terminal's live status goes into the store every pass (task P26.SS4.SH1.T1), so a page reads it from memory.
+  const livePass = () =>
+    terminalAgentPass(
+      o.connect,
+      listSpacedocks({ fleetHome: o.fleetHome }).map((s) => s.name),
+    );
   try {
     liveFeed =
       o.liveFeed === null
@@ -1184,6 +1191,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
         : createFeed({
             fleetHome: feedHome,
             log: o.log,
+            agentPass: livePass,
             machinePass: () => ({
               version: getVersion(),
               os: process.platform,
@@ -1212,6 +1220,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
           liveFeed = createFeed({
             fleetHome: feedHome,
             log: o.log,
+            agentPass: livePass,
             machinePass: () => ({
               version: getVersion(),
               os: process.platform,

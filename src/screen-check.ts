@@ -43,6 +43,7 @@ export const SCREEN_CHECK_USAGE = [
   "                             [--choices all,local,<fleet>] [--machines <name>,...]",
   "       fleetctl screen check --here [--via <fleet>] [--mod <FleetView folder>] [--pages ...] [--choices ...] --json",
   "       fleetctl screen check --here --compare-live [--mod <FleetView folder>] [--pages ...] [--choices ...] [--json]",
+  "       fleetctl screen check --here --from-live [--mod <FleetView folder>] [--pages ...] [--choices ...] [--json]",
 ].join("\n");
 
 /** One machine's answer to `screen check --here`. */
@@ -691,6 +692,8 @@ interface Args {
   json: boolean;
   /** Task P26.SS3.SH1.T2: draw each page from the live store too and list what differs (shadow only). */
   compareLive?: boolean;
+  /** Task P26.SS4.SH1.T1: draw the pages from the live connection, as the window does. */
+  fromLive?: boolean;
   /** `--skip <machine>,...` with --compare-live: machines that cannot feed (suspended); named in the output. */
   skip?: string[];
   via?: string;
@@ -720,6 +723,7 @@ export function parseCheckArgs(args: string[]): Args | { error: string } {
       if (a === "--here") o.here = true;
       else if (a === "--json") o.json = true;
       else if (a === "--compare-live") o.compareLive = true;
+      else if (a === "--from-live") o.fromLive = true;
       else if (a === "--skip") o.skip = list(val());
       else if (a === "--via") o.via = val();
       else if (a === "--mod") o.mod = val();
@@ -745,6 +749,11 @@ export function parseCheckArgs(args: string[]): Args | { error: string } {
     return { error: "--compare-live goes with --here" };
   if (o.compareLive && o.via)
     return { error: "--compare-live reads this machine's store, not --via" };
+  if (o.fromLive && (!o.here || o.via || o.compareLive))
+    return {
+      error:
+        "--from-live goes with --here, alone (not --via or --compare-live)",
+    };
   return o;
 }
 
@@ -809,33 +818,56 @@ async function runHere(o: Args, io: CheckIo): Promise<number> {
         m.how === "this_machine" ? (here?.host ?? m.name) : m.name;
   // Task P26.SS3.SH1.T2: the window's WebSocket stand-in reaches the real store; the password is read here, kept
   // in memory and never printed.
-  const live = o.compareLive
-    ? {
-        compareLive: {
-          join: readJoinText(io.fleetHome ?? getFleetHome()),
-          skip: skipList(o, io),
-          home:
-            (
-              (await ask(["plan", "home", "--json"])) as {
-                home?: string;
-              } | null
-            )?.home ?? null,
-          password: async () => {
-            const r = await (io.fleetctl ?? runSelf)(
-              ["secret", "get", "livestore-window"],
-              30000,
-            ).catch(() => null);
-            return r && r.code === 0
-              ? { ok: true, value: r.stdout.replace(/\r?\n$/, "") }
-              : {
-                  ok: false,
-                  err: "no live store password: run fleetctl livestore join",
-                };
+  // Task P26.SS4.SH1.T1: `--from-live` draws the pages from the live connection (as the window does) instead.
+  const joinText =
+    o.compareLive || o.fromLive
+      ? readJoinText(io.fleetHome ?? getFleetHome())
+      : null;
+  let joinedAs: string | null = null;
+  try {
+    joinedAs = joinText
+      ? (JSON.parse(joinText.replace(/^\uFEFF/, "")).machine ?? null)
+      : null;
+  } catch {
+    joinedAs = null;
+  }
+  const planHome =
+    o.compareLive || o.fromLive
+      ? ((await ask(["plan", "home", "--json"])) as {
+          home?: string;
+          here?: boolean;
+          fleet?: string;
+        } | null)
+      : null;
+  // The plan home as a machine's name in the store's keys: this machine's own when it is the home.
+  const homeName = planHome?.here
+    ? joinedAs
+    : (planHome?.fleet ?? planHome?.home ?? null);
+  const liveKind = o.fromLive ? "liveDraw" : "compareLive";
+  const live =
+    o.compareLive || o.fromLive
+      ? {
+          [liveKind]: {
+            join: joinText,
+            // The shadow check names the plan home as plan home says it; the page draw as the store's keys do.
+            home: o.compareLive ? (planHome?.home ?? null) : homeName,
+            password: async () => {
+              const r = await (io.fleetctl ?? runSelf)(
+                ["secret", "get", "livestore-window"],
+                30000,
+              ).catch(() => null);
+              return r && r.code === 0
+                ? { ok: true, value: r.stdout.replace(/\r?\n$/, "") }
+                : {
+                    ok: false,
+                    err: "no live store password: run fleetctl livestore join",
+                  };
+            },
+            ...(o.compareLive ? { skip: skipList(o, io) } : {}),
           },
-        },
-        liveSocket: bunSocket,
-      }
-    : {};
+          liveSocket: bunSocket,
+        }
+      : {};
   const render = await renderPages({
     ...live,
     pages: o.pages,

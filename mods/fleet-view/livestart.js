@@ -4,11 +4,24 @@
 // Only where `fleetctl livestore join` has run (<fleet home>/live-store/join.json): elsewhere nothing connects.
 import { WebSocket } from "websocket";
 import { readTextFile, writeTextFile, setShared } from "herdr";
-import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, demo } from "./lib.js";
-import { startLive, liveTmpName } from "./livestore.js";
+import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveUsable, demo } from "./lib.js";
+import { startLive, liveTmpName, parseJoin } from "./livestore.js";
+import { liveSync } from "./decisions.js";
 
 export const SECRET_WINDOW = "livestore-window";
 const REDRAW_MS = 250;
+// Task P26.SS4.SH1.T1: `fleetctl bearings` also settles this machine's holds (a blocked task gets its decision, a worker's
+// needs-decision report and a pending approval become holds). The Decisions page used to start it on every read; it reads
+// memory now, so this machine's own settles run from here, at most once a minute, off any page draw.
+export const SETTLE_EVERY_MS = 60000;
+
+/** This machine's plan home as a name in the store's keys: this machine's own when it is the home, else the home's fleet. */
+export function planHomeName(json, here) {
+  if (!json || typeof json !== "object") return null;
+  if (json.here === true) return here;
+  const n = typeof json.fleet === "string" && json.fleet ? json.fleet : typeof json.home === "string" ? json.home : "";
+  return n ? n.replace(/\.local$/i, "") : null;
+}
 
 // The fleet home as fleetctl names it (a FLEET_HOME override included), asked once at start: the window's own
 // fleetHome() only knows it after the first fleet-wide read, which can take half a minute.
@@ -39,6 +52,8 @@ export function startLiveStore(cx) {
       queued = false;
       drawn = Date.now();
       const s = liveState(), v = liveValues();
+      // The Decisions page's data and the badge's count follow the values, whichever page is open.
+      try { liveSync(); } catch {}
       setShared("mp.live", { phase: s.phase, error: s.error, rev: v.rev, keys: v.size(), asOf: v.asOf, at: drawn });
     };
     if (left <= 0) { go(); return; }
@@ -56,7 +71,17 @@ export function startLiveStore(cx) {
   cx.spawn(async () => {
     try {
       client = await startLive({
-        readJoin: async () => readTextFile(`${await liveHome()}/live-store/join.json`),
+        readJoin: async () => {
+          const text = await readTextFile(`${await liveHome()}/live-store/join.json`);
+          // Who this machine is in the store's keys, and the plan home: the pages draw one copy of each project from them.
+          const join = parseJoin(text);
+          if (join) {
+            setLiveWho({ here: join.machine });
+            const r = await fleetctlNow("local", ["plan", "home"], { json: true }, 20000).catch(() => null);
+            setLiveWho({ home: planHomeName(r?.json, join.machine) });
+          }
+          return text;
+        },
         connect: (url) => WebSocket.connect(url),
         password: () => readSecretValue(SECRET_WINDOW),
         values: liveValues(),
@@ -69,6 +94,15 @@ export function startLiveStore(cx) {
     } catch (e) {
       setLiveState({ phase: "down", error: `The live connection could not start (${String(e?.message ?? e).split(/\r?\n/)[0]}).` });
       redraw();
+    }
+  });
+  // This machine's holds settled once a minute while the pages read memory (see SETTLE_EVERY_MS): a program on this
+  // machine only, never another machine's, and never started by a page draw.
+  cx.spawn(async () => {
+    for (;;) {
+      await sleep(SETTLE_EVERY_MS);
+      if (!alive()) return;
+      if (liveUsable()) await fleetctlNow("local", ["bearings", "--json"], {}, 120000).catch(() => null);
     }
   });
 }
