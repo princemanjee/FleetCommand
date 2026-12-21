@@ -24,7 +24,7 @@ export const BACKOFF_MAX_MS = 30000;
 export const SAVE_EVERY_MS = 5000;
 /** A client PING this often; a PING still unanswered at the next one means the connection is dead. */
 export const PING_EVERY_MS = 30000;
-/** How long the store has to answer the sign-in or one request. */
+/** How long the store has to answer the sign-in or one request (counted from the last thing read, task P10.SS1.SH1.T230). */
 export const ANSWER_MS = 10000;
 /** How often a bucket that did not exist yet is asked for again while connected. */
 export const MISSING_RETRY_MS = 30000;
@@ -190,6 +190,18 @@ export function pendingOf(reply) {
   return Number.isFinite(n) ? n : null;
 }
 
+/**
+ * Task P10.SS1.SH1.T230: the subjects of the `tasks` values a window reads, the machines given only (the plan home and
+ * this machine), or null for every machine. Every machine's plan copy is over 10 MB in the store (12,000 tasks with their
+ * write-ups); herdr's websocket in the window closed the socket after about 9 to 10 MB of a first read, every time, on
+ * every machine, so no window ever got its tasks and the Plans page had nothing to draw. Another machine's copy of a
+ * plan is the plan home's (plan sync), and the Plan page reads the plan file of a copy the store did not send.
+ */
+export function tasksFilter(machines) {
+  const ms = [...new Set((Array.isArray(machines) ? machines : []).filter((m) => typeof m === "string" && m).map((m) => m.replace(/[^A-Za-z0-9_-]/g, "_")))];
+  return ms.length ? ms.map((m) => `$KV.tasks.${m}.>`) : null;
+}
+
 function parseValue(text) {
   if (text === "") return "";
   try { return JSON.parse(text); } catch { return text; }
@@ -297,11 +309,17 @@ export function parseJoin(text) {
 export async function startLive(o) {
   const join = parseJoin(await Promise.resolve(o.readJoin()).catch(() => null));
   if (!join) { try { o.onState?.({ phase: "off", error: null }); } catch {} return null; }
+  // Task P10.SS1.SH1.T230: saved only once a read is complete (the connection is live). A save while the first read ran
+  // wrote every value held so far into last.json (all of it turned to text at once, seconds in the window's runtime, on its
+  // one thread) and kept a part as "the last values": the PC's held the machines and agents and no task or spacedock.
+  let client = null;
+  let saver = null;
   if (o.saveFile) {
-    const saver = createSaver({ save: () => o.saveFile(JSON.stringify(o.values.toJSON((o.now ?? Date.now)()))), sleep: o.sleep, now: o.now, every: o.saveEvery });
-    o.values.onChange(() => saver.changed());
+    saver = createSaver({ save: () => o.saveFile(JSON.stringify(o.values.toJSON((o.now ?? Date.now)()))), sleep: o.sleep, now: o.now, every: o.saveEvery });
+    o.values.onChange(() => { if (client?.state().phase === "live") saver.changed(); });
   }
-  const client = createLiveClient({ ...o, join });
+  const onLive = o.onLive;
+  client = createLiveClient({ ...o, join, onLive: () => { saver?.changed(); onLive?.(); } });
   client.run();
   return client;
 }
@@ -374,7 +392,7 @@ export function createLiveClient(o) {
     const inbox = `_INBOX.${id}`;
     const waiting = new Map(); // reply subject -> { resolve, reject }
     const watches = new Map(); // sid -> { bucket, prefix, pending, seen, loaded, isLog }
-    let nextSid = 1, seq = 0, pongs = [], failed = null, gotInfo = null;
+    let nextSid = 1, seq = 0, pongs = [], failed = null, gotInfo = null, lastWatch = null;
     const infoP = new Promise((res) => { gotInfo = res; });
     const send = (text) => s.write(text);
     const fail = (e) => {
@@ -392,7 +410,17 @@ export function createLiveClient(o) {
       const reply = `${inbox}.r.${++seq}`;
       const p = new Promise((resolve, reject) => waiting.set(reply, { resolve, reject }));
       send(`PUB ${subject} ${reply} ${utf8Encode(payload).length}\r\n${payload}\r\n`).catch(fail);
-      return Promise.race([p, timeout(answerMs, subject)]).finally(() => waiting.delete(reply));
+      return Promise.race([p, quiet(answerMs, subject)]).finally(() => waiting.delete(reply));
+    };
+    // Task P10.SS1.SH1.T230: an answer comes behind everything the store sent before it, which the window's script runtime
+    // may take longer than answerMs to read on a first load. The store is stale only after answerMs with nothing read.
+    let lastIn = now();
+    const quiet = async (ms, what) => {
+      for (;;) {
+        await sleep(Math.max(1, lastIn + ms - now()));
+        if (failed) throw failed;
+        if (now() - lastIn >= ms) throw new StaleError(`no answer to ${what} in ${ms} ms`);
+      }
     };
 
     // Reading: one loop for the life of the socket.
@@ -424,6 +452,7 @@ export function createLiveClient(o) {
         while (!failed) {
           const data = await s.read();
           if (data == null) throw new Error("the store closed the connection");
+          lastIn = now();
           for (const op of parser.push(data)) {
             if (op.op === "MSG") onMsg(op);
             else if (op.op === "PING") send("PONG\r\n").catch(fail);
@@ -436,7 +465,10 @@ export function createLiveClient(o) {
               else fail(new Error(`the store said: ${op.text}`));
             }
           }
-          if (changed) { changed = false; try { o.onBatch?.(); } catch {} }
+          // Task P10.SS1.SH1.T230: no redraw while the first read runs (the pages would build every project again from a part
+          // of the values, on the thread that reads the socket); one redraw when it is complete (below, at "live").
+          if (changed && state.phase !== "loading") { changed = false; try { o.onBatch?.(); } catch {} }
+          else changed = false;
         }
       } catch (e) { fail(e); }
     })();
@@ -449,6 +481,7 @@ export function createLiveClient(o) {
       w.loaded = true;
       if (!w.isLog) for (const k of values.keys(w.bucket)) if (!w.seen.has(k)) { values.set(w.bucket, k, undefined, now()); changed = true; }
       w.seen = null;
+      w.done?.();
       if (++loadedCount === toLoad) allLoaded();
     }
     function trimLog(bucket) {
@@ -459,13 +492,18 @@ export function createLiveClient(o) {
       for (const k of [...m.keys()]) { if (i++ >= drop) break; m.delete(k); }
     }
 
-    async function watch(stream, bucket, filter, deliver) {
+    // `filter` is one subject ending in ">", or a list of them (task P10.SS1.SH1.T230: the tasks of some machines only);
+    // a key is what follows `prefix`.
+    async function watch(stream, bucket, filter, deliver, prefix = null) {
       const sid = String(nextSid++);
       const subject = `${inbox}.w.${sid}`;
-      const w = { bucket, prefix: filter.slice(0, -1), pending: 0, got: 0, seen: new Set(), loaded: false, isLog: stream === LOG_STREAM };
+      const many = Array.isArray(filter);
+      const w = { bucket, prefix: prefix ?? (many ? filter[0] : filter).slice(0, -1), pending: 0, got: 0, seen: new Set(), loaded: false, isLog: stream === LOG_STREAM };
+      w.loadedP = new Promise((res) => { w.done = res; });
+      lastWatch = w;
       watches.set(sid, w);
       await send(`SUB ${subject} ${sid}\r\n`);
-      const cfg = { deliver_subject: subject, ack_policy: "none", max_deliver: 1, filter_subject: filter, mem_storage: true, num_replicas: 1, inactive_threshold: 300e9, ...deliver };
+      const cfg = { deliver_subject: subject, ack_policy: "none", max_deliver: 1, ...(many ? { filter_subjects: filter } : { filter_subject: filter }), mem_storage: true, num_replicas: 1, inactive_threshold: 300e9, ...deliver };
       const m = await request(`$JS.API.CONSUMER.CREATE.${stream}`, JSON.stringify({ stream_name: stream, config: cfg }));
       if (m.status === 503) { watches.delete(sid); await send(`UNSUB ${sid}\r\n`); return "missing"; }
       let j = {};
@@ -483,6 +521,8 @@ export function createLiveClient(o) {
       return "ok";
     }
     async function watchBucket(b) {
+      const from = b === "tasks" ? tasksFilter(o.tasksFrom?.()) : null;
+      if (from) return watch(`KV_${b}`, b, from, { deliver_policy: "last_per_subject", headers_only: false }, `$KV.${b}.`);
       return watch(`KV_${b}`, b, `$KV.${b}.>`, { deliver_policy: "last_per_subject", headers_only: false });
     }
     async function watchLog() {
@@ -511,8 +551,12 @@ export function createLiveClient(o) {
       toLoad = buckets.length + (logTail > 0 ? 1 : 0);
       const all = [...buckets.map((b) => ({ b, f: () => watchBucket(b) })), ...(logTail > 0 ? [{ b: "log", f: watchLog }] : [])];
       for (const { b, f } of all) {
+        lastWatch = null;
         const r = await f();
         if (r === "missing") { missing.push({ b, f }); if (++loadedCount === toLoad) allLoaded(); }
+        // Task P10.SS1.SH1.T230: one bucket at a time, each read in full before the next is asked for, so the store never
+        // has more than one bucket's backlog on its way to the window at once.
+        else if (lastWatch) await Promise.race([lastWatch.loadedP, pump.then(() => { throw failed; })]);
       }
       await Promise.race([allP, pump.then(() => { throw failed; })]);
       if (failed) throw failed;
