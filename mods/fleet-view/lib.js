@@ -1272,8 +1272,6 @@ export function liveSpendRead(fleet, kind) {
   if (!v) return { ok: false, json: null, err: `The live store has no ${kind} read from ${isLocalFleet(fleet) ? "this machine" : fleet} yet.` };
   return v.ok ? { ok: true, json: v.json ?? null, err: "" } : { ok: false, json: null, err: String(v.err ?? "no answer") };
 }
-/** `spend`/`usage` of one fleet: from the live values where a store is joined, else the program (`hp`'s arguments). */
-export const spendCall = (fleet, kind, positional, options, timeout) => (liveJoined() ? Promise.resolve(liveSpendRead(fleet, kind)) : hp(positional, options, timeout));
 /** `bug list --json` of each machine, from the live values ([{ fleet, ok, json: { bugs }, err }]; task P26.SS4.SH1.T3). */
 export const liveBugsNow = () => livePages.liveBugs(LIVE.values, liveCtx());
 /** The Ship's Log of each spacedock on each machine, from the live values ([{ fleet, spacedock, path, log }]). */
