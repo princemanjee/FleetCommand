@@ -3,9 +3,9 @@
 // the values it fills are lib.js's liveValues(). Started once, by the status role (main.js).
 // Only where `fleetctl livestore join` has run (<fleet home>/live-store/join.json): elsewhere nothing connects.
 import { WebSocket } from "websocket";
-import { readTextFile, writeTextFile, setShared } from "herdr";
-import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, setLivePending, seedLiveValues, liveUsable, demo } from "./lib.js";
-import { startLive, liveTmpName, parseJoin, DOWN_RETRY_MAX_MS } from "./livestore.js";
+import { readTextFile, writeTextFile, setShared, shared, appHome } from "herdr";
+import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, setLivePending, seedLiveValues, liveUsable, setLivePoll, demo } from "./lib.js";
+import { startLive, liveTmpName, parseJoin } from "./livestore.js";
 import { liveSync } from "./decisions.js";
 
 export const SECRET_WINDOW = "livestore-window";
@@ -54,7 +54,7 @@ export function startLiveStore(cx) {
       const s = liveState(), v = liveValues();
       // The Decisions page's data and the badge's count follow the values, whichever page is open.
       try { liveSync(); } catch {}
-      setShared("mp.live", { phase: s.phase, error: s.error, rev: v.rev, keys: v.size(), asOf: v.asOf, at: drawn });
+      setShared("mp.live", { phase: s.phase, error: s.error, polling: Boolean(s.polling), liveAt: s.liveAt ?? null, nextPollAt: s.nextPollAt ?? null, rev: v.rev, keys: v.size(), asOf: v.asOf, at: drawn });
     };
     if (left <= 0) { go(); return; }
     queued = true;
@@ -97,13 +97,27 @@ export function startLiveStore(cx) {
         onState: (s) => { setLiveState(s); redraw(); },
         onBatch: redraw,
         saveFile,
-        retryMaxMs: DOWN_RETRY_MAX_MS,
+        appHome: (() => { try { return appHome(); } catch { return ""; } })(),
       });
+      // Task P10.SS1.SH1.T231: a click polls at once (the owner's spec: "updated every couple minutes or when it was
+      // clicked"): the status bar's live entry, and any change of page.
+      if (client) setLivePoll(() => client.pollNow());
     } catch (e) {
       setLiveState({ phase: "down", error: `The live connection could not start (${String(e?.message ?? e).split(/\r?\n/)[0]}).` });
       redraw();
     } finally {
       setLivePending(false);
+    }
+  });
+  cx.spawn(async () => {
+    let seen = null;
+    for (;;) {
+      await sleep(1000);
+      if (!alive()) return;
+      let v = null;
+      try { v = JSON.stringify(shared("mp.view") ?? null); } catch {}
+      if (seen !== null && v !== seen) client?.pollNow();
+      seen = v;
     }
   });
   // This machine's holds settled once a minute while the pages read memory (see SETTLE_EVERY_MS): a program on this

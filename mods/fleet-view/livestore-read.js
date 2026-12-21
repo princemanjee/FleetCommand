@@ -14,6 +14,7 @@ export function parseLast(text) {
   const v = new LiveValues();
   for (const [b, o] of Object.entries(j.buckets)) for (const [k, val] of Object.entries(o ?? {})) v.set(b, k, val);
   v.asOf = j.asOf ? Date.parse(j.asOf) || null : null;
+  v.complete = j.complete === true;
   return v;
 }
 
@@ -24,9 +25,11 @@ export function parseLast(text) {
  */
 export function seedValues(target, text) {
   const saved = parseLast(text);
-  if (!saved || saved.size() === 0) return false;
+  // Task P10.SS1.SH1.T231: only a whole copy (every bucket read); a load that stopped part way saved 2 of 8 buckets.
+  if (!saved || saved.size() === 0 || !saved.complete) return false;
   for (const [b, m] of saved.buckets) for (const [k, val] of m) target.set(b, k, val);
   target.asOf = saved.asOf;
+  target.complete = true;
   return true;
 }
 
@@ -37,7 +40,8 @@ export function seedValues(target, text) {
  * due, else { kind: "last" | "unreachable", text }.
  */
 export function downNote({ joined, phase, held, asOf }, asOfText) {
-  if (!joined || !phase || phase === "live" || phase === "off" || phase === "stopped") return null;
+  // Task P10.SS1.SH1.T231: only a poll that failed says so; while the first poll runs the held values draw quietly.
+  if (!joined || phase !== "down") return null;
   if (held) return { kind: "last", text: `${asOf ? asOfText(asOf) : "as of earlier"} · the live store is not answering; these are the last values` };
   if (phase === "down") return { kind: "unreachable", text: "The live store cannot be reached, and this window holds no earlier values to show." };
   return null;

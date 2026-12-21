@@ -539,7 +539,7 @@ export class Workspace {
   machineRow(t, p, n, full) {
     const stats = vmStats();
     const m = this.machines.find((x) => x.name === n);
-    const st = stats[n]; const [label, color] = vmHealth(st);
+    const st = stats[n]; const [label, color] = vmHealth(st, m);
     const W = this.layoutW();
     const cw = this.contentW();
     const compact = cw < 680;
@@ -805,7 +805,7 @@ export class Workspace {
     return card(t, "mp-ag-acc").overflow_hidden().py(T.sp.xs).children(names.map((n, i) => {
       const x = acc[n];
       const m = this.machines.find((y) => y.name === n);
-      const [label, color] = vmHealth(stats[n]);
+      const [label, color] = vmHealth(stats[n], m);
       const sudoAvail = Boolean(m?.sudo);
       return h_flex().id(`mp-ag-acc-${i}`).h(T.h.row).px(T.pad.card).gap(T.sp.md).items_center()
         .child(tile(n, { kind: "vm", size: 16, radius: 4 }))

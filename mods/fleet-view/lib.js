@@ -1155,9 +1155,13 @@ function liveFleetStub() {
   return { groups: [], terminals: [], planHome: m?.planHome ?? null, supervisor: m?.supervisor ?? null, live: true };
 }
 async function fetchFleet(snapshots) {
-  if (liveJoined()) { FANOUT.spared++; return liveFleetStub(); }
+  if (liveJoined() && liveUsable()) { FANOUT.spared++; return liveFleetStub(); }
+  // Task P10.SS1.SH1.T231: a store joined whose values cannot be drawn (down, or a first load not done) gave every page an
+  // empty answer ("No plan yet", no spacedocks, no tasks). This machine's own reads stand in until the values come; no
+  // other machine is asked meanwhile.
+  const localOnly = liveJoined();
   FANOUT.started++;
-  const r = await fleetctl(["screen", "fleet"], { json: true, snapshots: snapshots || undefined, "stats-path": statsPath() }, snapshots ? 2 * FLEET_TIMEOUT : FLEET_TIMEOUT);
+  const r = await fleetctl(["screen", "fleet"], { json: true, local: localOnly || undefined, snapshots: snapshots || undefined, "stats-path": statsPath() }, snapshots ? 2 * FLEET_TIMEOUT : FLEET_TIMEOUT);
   const j = r.ok && r.json && typeof r.json === "object" && Array.isArray(r.json.groups) ? r.json : null;
   if (!j) noteOldFleetctl(r);
   return j;
@@ -1199,6 +1203,9 @@ export function setLiveWho({ here, home } = {}) { if (here !== undefined) LIVE.h
 export const liveHere = () => LIVE.here ?? null;
 /** True from the window's start until join.json has been read (task P26.SS5.SH1.T1): no cross-machine read meanwhile. */
 export function setLivePending(on) { LIVE.pending = Boolean(on); }
+/** Task P10.SS1.SH1.T231: poll the live store now (a click). livestart.js lends the poller's own. */
+export function setLivePoll(f) { LIVE.poll = typeof f === "function" ? f : null; }
+export function livePollNow() { try { LIVE.poll?.(); } catch {} }
 /**
  * Task P10.SS1.SH1.T222: the window has not yet read join.json and live/last.json, so it does not know whether the pages draw
  * from memory. Tasks, the Map, Spacedocks and the workspace's own load wait (a few tens of ms) instead of starting today's
@@ -1247,6 +1254,8 @@ export function isCrossMachineRead(positional) {
   const p = (positional ?? []).map(String);
   if (!isReadCall(p)) return false;
   if (p[0] === "--fleet") return !isLocalFleet(p[1]);
+  // Task P10.SS1.SH1.T231: `screen fleet --local` reads this machine only.
+  if (p.includes("--local")) return false;
   return CROSS_MACHINE.some((r) => r.every((w, k) => p[k] === w));
 }
 /** How many cross-machine reads were refused while the store was down (a count for the proof), and the sentence they got. */
@@ -1640,7 +1649,9 @@ export const machineAddress = (m) => (m?.here || m?.herdr ? [m.user ? `${m.user}
 export async function loadMachines() {
   if (demo()) return demoMachines(); // 80 with shared "mp.demoMany"
   // Task P26.SS4.SH1.T3: with a store joined the rows come from the machines' state values: no program, no other machine.
-  if (liveJoined()) return liveMachinesNow().map((m) => ({ ...m, hostedBox: /^fc-/.test(m.name) })).sort((a, b) => Number(a.hostedBox) - Number(b.hostedBox) || String(a.label).localeCompare(String(b.label)));
+  // Task P10.SS1.SH1.T231: only values the window could use (read whole once, or a whole saved copy); a load that stopped
+  // part way listed no row for this machine, so it fell to "Offline". Until then the rows come from this machine's own reads.
+  if (liveJoined() && liveUsable()) return liveMachinesNow().map((m) => ({ ...m, hostedBox: /^fc-/.test(m.name) })).sort((a, b) => Number(a.hostedBox) - Number(b.hostedBox) || String(a.label).localeCompare(String(b.label)));
   const f = await fleetData(); // `sector here` and `sector ls` come with the fleet-wide refresh (plan task 157)
   if (!HERE.m && typeof f?.here?.name === "string" && f.here.name.trim()) HERE.m = hereRow(f.here);
   const here = HERE.m ?? hereRow(null);
@@ -2059,10 +2070,19 @@ export function relayedSync(sync, f, now = Date.now()) {
 }
 // One definition of "online" for the status bar, the dashboard and the Machines page: herdr-core reads
 // the machine now (its live-sync row). Only a machine Herdr does not know falls back to the stats probe.
+/** Task P10.SS1.SH1.T231: a machine row for the machine this window runs on (its own row, or the live store's name for it). */
+export function isHereMachine(m) {
+  if (!m || typeof m !== "object") return false;
+  if (m.here === true || m.local === true || m.state === "here") return true;
+  const here = globalThis.__fvLive?.here;
+  return Boolean(here && m.name === here);
+}
 export function machineOnline(m, stats) {
   const name = typeof m === "string" ? m : m?.name;
   // A degraded member is reached (T131): it is never counted offline.
   if (machineDegraded(m)) return true;
+  // Task P10.SS1.SH1.T231: the machine this window runs on is never offline while the window runs.
+  if (isHereMachine(m)) return true;
   const sync = FM.sync ?? {};
   if (m?.local && sync[""]) return sync[""].ok;
   if (sync[name]) return sync[name].ok;
@@ -4277,6 +4297,9 @@ export function toast(title, body, level = "info", opts = {}) {
 export function vmHealth(st, m = null) {
   // Task P10.SS1.SH1.T131: a degraded member (an upgrade that failed or has not finished) is Degraded, never Offline.
   if (m && machineDegraded(m)) return ["Degraded", WARN];
+  // Task P10.SS1.SH1.T231: this window runs on this machine, so it is Online whatever its own stats read said (a read not
+  // done yet or one that failed while the live store was down showed "prince-desktop (this machine) Offline").
+  if (isHereMachine(m) && !st?.ok) return ["Online", OK];
   if (!st) return ["Checking", "#9aa3ad"];
   if (!st.ok) return ["Offline", BAD];
   if (st.cpu > 90 || st.ram > 92 || st.disk > 92) return ["Degraded", WARN];
