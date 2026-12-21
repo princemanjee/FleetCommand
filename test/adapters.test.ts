@@ -1052,7 +1052,13 @@ describe("antigravity readiness (plan task P8.SS1.SH1.T50)", () => {
         client,
         agy(),
         { message: "the brief", env: { FLEET_TASK: "x" } },
-        { sleep: async () => {}, now: () => 0, platform, ...present },
+        {
+          sleep: async () => {},
+          now: () => 0,
+          platform,
+          findProgram: () => ({ path: null, pathEnv: "", searched: [] }),
+          ...present,
+        },
       );
       const run = calls.find((c) => c.method === "terminal.run");
       const env = (run?.params as { env?: Record<string, string> }).env ?? {};
@@ -1074,6 +1080,11 @@ describe("antigravity readiness (plan task P8.SS1.SH1.T50)", () => {
           now: () => 0,
           platform,
           self: ["/opt/fleetctl"],
+          findProgram: () => ({
+            path: "/Users/owner/.local/bin/agy",
+            pathEnv: "/usr/bin:/Users/owner/.local/bin",
+            searched: [],
+          }),
           ...present,
         },
       );
@@ -1090,7 +1101,7 @@ describe("antigravity readiness (plan task P8.SS1.SH1.T50)", () => {
       "/opt/fleetctl",
       "owner-session",
       "--",
-      "agy",
+      "/Users/owner/.local/bin/agy",
     ]);
     expect(mac).toContain("the brief");
     for (const p of ["win32", "linux"] as const) {
