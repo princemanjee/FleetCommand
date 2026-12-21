@@ -111,7 +111,7 @@ export async function devTemplates(slug, op, arg = "") {
   if (slug) setShared("mp.project", slug);
   const cx = { notify() {}, spawn: (fn) => fn(cx) };
   // A driven page says what it was told last (a proof frame shows it; a page nobody drives never has it).
-  const note = (w) => { S.dev = `${op}${arg ? ` ${arg}` : ""} ${w}; sel ${S.sel ?? "-"}, draft ${S.draft ? "yes" : "no"}`; };
+  const note = (w) => { S.dev = `${op}${arg ? ` ${arg}` : ""} ${w}; sel ${S.sel ?? "-"}, draft ${S.draft ? "yes" : "no"}, busy ${S.busy ? "yes" : "no"}, list ${S.listAt ? "read" : "not read"}`; };
   note("heard");
   // A slow machine reads a template after the next command arrives: each op waits for what it needs.
   if (op === "open" || op === "") { S.listAt = 0; closeBuilder(); await until(() => !S.busy, 5000); await loadTemplates({ force: true }); return; }
@@ -170,7 +170,9 @@ export function templatesView(ws, t, cx) {
   // New agent (the owner's D1: a New agent button on Agents > Templates opens the builder).
   const newBtn = button(t, "mp-tpl-new", "New agent", (_e, cx2) => { openBuilder({ root: S.root, rows: S.rows }); cx2.notify(); }, { small: true, primary: true, iconName: "plus" });
   const list = card(t, "mp-tpl-list").w(340).flex_none()
-    .child(cardHeader(t, "Templates", newBtn,S.listAt ? `${M.plural(S.rows.length, "template")} for ${sd?.name ?? slug ?? "this project"}${S.dev ? ` · ${S.dev}` : ""}` : "Reading…"))
+    .child(cardHeader(t, "Templates", newBtn, S.listAt ? `${M.plural(S.rows.length, "template")} for ${sd?.name ?? slug ?? "this project"}` : "Reading…"))
+    // What a driven page was told last (only a proof sets it; the full words, since a proof frame is the only place they are read).
+    .when(Boolean(S.dev), (e) => e.child(div().id("mp-tpl-dev").px(T.pad.card).pb(T.sp.md).text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(`driver: ${S.dev}`)))
     .child(S.listErr ? div().px(T.pad.card).pb(T.pad.card).text_size(T.text.sm).text_color(BAD).whitespace_normal().child(`Could not read the templates: ${S.listErr}`)
       : !S.listAt ? div().px(T.pad.card).pb(T.pad.card).child(skeleton(t, 4))
       : S.rows.length ? v_flex().id("mp-tpl-rows").children(S.rows.map((r) => {
