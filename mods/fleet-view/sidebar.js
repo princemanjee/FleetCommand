@@ -17,7 +17,7 @@ import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, shared, setShared, run, settings, keys, agents, terminals } from "herdr";
 import {
   listAllProjects, listProjects, loadProject, loadMachines, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
-  liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
+  liveAgent, liveIndex, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
   measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, fleetAgents, mateFirst, isWatcher, isWatcherProject,
   agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, offWord, } from "./lib.js";
 import { projectCopies, inFlightCount, copyNote, sidebarProjectRight } from "./copies.js";
@@ -145,7 +145,11 @@ export const herdrAgents = (projects) => {
   let watcherAddrs = new Set();
   try { watcherAddrs = new Set((terminals() ?? []).filter(isWatcher).map((t) => String(t.address))); } catch {}
   const claimed = new Set();
-  for (const p of projects) for (const a of p.agents ?? []) { try { const l = liveAgent(p, a.name); if (l?.address) claimed.add(l.address); } catch {} }
+  // Task P10.SS1.SH1.T230: one index for every lookup. liveAgent's default builds a new one, which reads Herdr's whole
+  // agent and terminal lists, so with the live store's projects (every agent of every machine) this one call ran past
+  // the window's time limit: the sidebar's draw was cut on every try ("This view could not be re-rendered").
+  const ix = liveIndex();
+  for (const p of projects) for (const a of p.agents ?? []) { try { const l = liveAgent(p, a.name, ix); if (l?.address) claimed.add(l.address); } catch {} }
   return live.filter((a) => !claimed.has(a.address) && !isWatcher(a) && !watcherAddrs.has(String(a.address)));
 };
 const herdrLabel = (a) => a.tab_name || a.title || a.program?.name || a.address;
@@ -316,6 +320,7 @@ export class Sidebar {
     const q = this.q;
     const hit = (s) => !q || String(s ?? "").toLowerCase().includes(q);
     const stats = vmStats();
+    const ix = liveIndex(); // one index for the whole draw (herdrAgents)
     const tab = v.tab ?? "overview";
     const rows = [];
     let count = 0;
@@ -373,7 +378,7 @@ export class Sidebar {
           const open = this.expanded.has(p.slug) || agentHit.length > 0;
           const here = v.kind === "project" && v.slug === p.slug && v.via !== "agents";
           const pAgents = (p.agents ?? []).filter((a) => !isWatcher(a));
-          const live = pAgents.map((a) => liveAgent(p, a.name)).filter(Boolean);
+          const live = pAgents.map((a) => liveAgent(p, a.name, ix)).filter(Boolean);
           const working = live.filter((a) => a.status === "working").length;
           const needN = (shared("mp.waiting") ?? []).filter((w) => w.slug === p.slug).length;
           const offline = (p.machines ?? []).some((n) => stats[n] && !stats[n].ok);
@@ -398,7 +403,7 @@ export class Sidebar {
           child("overview", "Overview", "compass");
           child("agents", "Agents", "users", pAgents.length, pAgents.length ? { exp: agOpen, toggle: () => this.toggleOpen(agKey) } : {});
           if (agOpen) for (const a of q && agentHit.length ? agentHit : pAgents) {
-            const la = liveAgent(p, a.name);
+            const la = liveAgent(p, a.name, ix);
             rows.push({
               key: `a:${p.slug}:${a.name}`, parent: agKey, level: 4, label: a.name, display: shortAgentName(a.name), sec, ref: { kind: "agent", slug: p.slug, name: a.name },
               icon: () => this.agentIcon(t, a.name, la, p.slug), exp: null, sel: onAgent && v.agent === a.name,
@@ -465,7 +470,7 @@ export class Sidebar {
         const key = `agp:${g.id}`;
         const shut = `${key}:shut`; // groups start open; the tree remembers the closed ones
         const open = !this.isOpen(shut) || Boolean(q);
-        const lives = ag.map(({ p, a }) => liveAgent(p, a.name)).filter(Boolean);
+        const lives = ag.map(({ p, a }) => liveAgent(p, a.name, ix)).filter(Boolean);
         const working = lives.filter((x) => x.status === "working").length;
         const selIn = ag.some(({ p, a }) => v.kind === "project" && v.slug === p.slug && (p.loose || (v.tab === "agent" && v.agent === a.name)));
         const toggle = () => this.toggleOpen(shut);
@@ -475,7 +480,7 @@ export class Sidebar {
           right: { count: ag.length, tip: `${g.name} · ${ag.length} agent${ag.length === 1 ? "" : "s"}${working ? ` · ${working} working` : ""}` } });
         if (!open) continue;
         for (const { p, a } of ag) {
-          const la = liveAgent(p, a.name);
+          const la = liveAgent(p, a.name, ix);
           const sel = v.kind === "project" && v.slug === p.slug && (p.loose || (v.tab === "agent" && v.agent === a.name));
           rows.push({ key: `ag:${p.slug}:${a.name}`, parent: key, level: 2, label: a.name, display: shortAgentName(a.name), sec, exp: null, sel,
             ref: p.loose ? { kind: "loose", slug: p.slug, label: a.name } : { kind: "agent", slug: p.slug, name: a.name },
