@@ -899,7 +899,7 @@ export function applyFieldFlags(
     const v = flags.get(name);
     return typeof v === "string" ? v : undefined;
   };
-  for (const key of ["model", "class", "effort", "role", "title"]) {
+  for (const key of ["model", "class", "effort", "role", "title", "rank"]) {
     const v = text(key);
     if (v !== undefined) table[key] = v;
   }
