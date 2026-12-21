@@ -63,13 +63,16 @@ function setup() {
   git(src, "commit", "-q", "-m", "one");
   // What the Mac's watcher keeps at origin's main: the only thing the keeper reads (T216).
   git(src, "update-ref", "refs/fleet/main", "HEAD");
-  const run = (env: Record<string, string> = {}) => {
-    const r = spawnSync("sh", [keeper], {
+  const slots = join(base, "slots");
+  const run = (env: Record<string, string> = {}, ...args: string[]) => {
+    const r = spawnSync("sh", [keeper, ...args], {
       encoding: "utf8",
       env: {
         PATH: process.env.PATH ?? "/usr/bin:/bin",
         HOME: home,
         FLEET_SOURCE_REPO: src,
+        FLEET_SLOTS_DIR: slots,
+        FLEET_SLOT_OWNER: "fc-test",
         ...env,
       },
     });
@@ -80,7 +83,17 @@ function setup() {
       ? readFileSync(join(home, "runs"), "utf8").trim().split("\n").length
       : 0;
   const state = join(home, ".local", "state", "fleetcommand");
-  return { src, home, run, runs, state };
+  return { src, home, run, runs, state, slots };
+}
+
+// Land one more commit on the Mac's main (what the watcher keeps at refs/fleet/main).
+function land(src: string, name: string) {
+  writeFileSync(join(src, `${name}.txt`), `${name}\n`);
+  git(src, "add", ".");
+  git(src, "commit", "-q", "-m", name);
+  const head = git(src, "rev-parse", "HEAD");
+  git(src, "update-ref", "refs/fleet/main", head);
+  return head;
 }
 
 describe.skipIf(process.platform === "win32")("fleet-install", () => {
@@ -262,5 +275,107 @@ describe.skipIf(process.platform === "win32")("fleet-install", () => {
     expect(git(clone, "branch", "--list", "feat/kali-desktop")).toContain(
       "feat/kali-desktop",
     );
+  });
+
+  // T219: updates are paced so the seven containers do not swamp the Mac.
+  test("a paced update waits until main has been quiet, and two pushes make one update (T219)", () => {
+    const t = setup();
+    // The first install of a container goes at once, paced or not.
+    expect(t.run({}, "--paced").out).toContain("installed");
+    expect(t.runs()).toBe(1);
+    const second = land(t.src, "second");
+    const quiet = { FLEET_UPDATE_QUIET: "3600", FLEET_UPDATE_MIN_GAP: "0" };
+    // Seen just now: not quiet yet.
+    expect(t.run(quiet, "--paced").out).not.toContain("installing");
+    expect(t.runs()).toBe(1);
+    // A newer commit starts the wait again.
+    const third = land(t.src, "third");
+    expect(t.run(quiet, "--paced").out).not.toContain("installing");
+    expect(readFileSync(join(t.state, "main-seen"), "utf8")).toContain(third);
+    expect(t.runs()).toBe(1);
+    // Once main has stayed for the quiet time, one install takes the last commit.
+    writeFileSync(join(t.state, "main-seen"), `${third} 1\n`);
+    const r = t.run(quiet, "--paced");
+    expect(r.out).toContain(`installed ${third.slice(0, 7)}`);
+    expect(t.runs()).toBe(2);
+    expect(second).not.toBe(third);
+  });
+
+  test("a paced update happens at most once in the minimum gap (T219)", () => {
+    const t = setup();
+    expect(t.run().code).toBe(0);
+    const open = { FLEET_UPDATE_QUIET: "0", FLEET_UPDATE_MIN_GAP: "1800" };
+    // The first install was just now: an update right behind it is held back too.
+    land(t.src, "early");
+    expect(t.run(open, "--paced").out).not.toContain("installing");
+    expect(t.runs()).toBe(1);
+    writeFileSync(join(t.state, "last-install-epoch"), "1\n");
+    land(t.src, "second");
+    expect(t.run(open, "--paced").out).toContain("installing");
+    expect(t.runs()).toBe(2);
+    // Main moves again at once: the last update was seconds ago.
+    land(t.src, "third");
+    expect(t.run(open, "--paced").out).not.toContain("installing");
+    expect(t.runs()).toBe(2);
+    // The same commit, the gap spent: it goes.
+    writeFileSync(join(t.state, "last-install-epoch"), "1\n");
+    expect(t.run(open, "--paced").out).toContain("installing");
+    expect(t.runs()).toBe(3);
+  });
+
+  test("a paced update waits while the build slots are taken, and frees its own (T219)", () => {
+    const t = setup();
+    expect(t.run().code).toBe(0);
+    const open = {
+      FLEET_UPDATE_QUIET: "0",
+      FLEET_UPDATE_MIN_GAP: "0",
+      FLEET_UPDATE_SLOTS: "2",
+    };
+    const head = land(t.src, "second");
+    for (const n of [1, 2]) {
+      mkdirSync(join(t.slots, `slot.${n}`), { recursive: true });
+      writeFileSync(join(t.slots, `slot.${n}`, "owner"), `fc-other${n}\n`);
+    }
+    const waiting = t.run(open, "--paced");
+    expect(waiting.code).toBe(0);
+    expect(waiting.out).toContain("waiting for a build slot");
+    expect(t.runs()).toBe(1);
+    // A slot is freed: the update runs and gives its slot back.
+    rmSync(join(t.slots, "slot.2"), { recursive: true });
+    const r = t.run(open, "--paced");
+    expect(r.out).toContain(`installed ${head.slice(0, 7)}`);
+    expect(t.runs()).toBe(2);
+    expect(existsSync(join(t.slots, "slot.1"))).toBe(true);
+    expect(existsSync(join(t.slots, "slot.2"))).toBe(false);
+  });
+
+  test("a slot its own earlier run left, or one gone stale, is taken over (T219)", () => {
+    const t = setup();
+    expect(t.run().code).toBe(0);
+    const open = {
+      FLEET_UPDATE_QUIET: "0",
+      FLEET_UPDATE_MIN_GAP: "0",
+      FLEET_UPDATE_SLOTS: "1",
+    };
+    land(t.src, "second");
+    mkdirSync(join(t.slots, "slot.1"), { recursive: true });
+    writeFileSync(join(t.slots, "slot.1", "owner"), "fc-test\n");
+    expect(t.run(open, "--paced").out).toContain("installing");
+    expect(t.runs()).toBe(2);
+    land(t.src, "third");
+    mkdirSync(join(t.slots, "slot.1"), { recursive: true });
+    writeFileSync(join(t.slots, "slot.1", "owner"), "fc-gone\n");
+    spawnSync("touch", ["-t", "202001010000", join(t.slots, "slot.1")]);
+    expect(t.run(open, "--paced").out).toContain("installing");
+    expect(t.runs()).toBe(3);
+  });
+
+  test("the installer runs at low priority (T219)", () => {
+    const t = setup();
+    // A stand-in installer would not show its niceness; the keeper's own text names it.
+    const text = readFileSync(keeper, "utf8");
+    expect(text).toContain('nice -n "$nice_level" sh "$installer"');
+    expect(text).toContain("FLEET_UPDATE_NICE:-19");
+    expect(t.run().code).toBe(0);
   });
 });

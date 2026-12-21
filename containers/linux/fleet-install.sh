@@ -5,6 +5,15 @@
 #   fleet-install                 catch up now: install the Mac's main if it is not installed yet
 #   fleet-install --watch <secs>  catch up now, then again every <secs> seconds (the entrypoint)
 #
+# So that seven containers do not swamp the Mac (task P10.SS1.SH1.T219: Docker's VM used 22 cores when all
+# seven built at once right after a push), an update by --watch is paced three ways. The first install of a
+# container, and a plain `fleet-install`, skip the first two.
+#   settle    only once the Mac's main has stayed the same for FLEET_UPDATE_QUIET seconds (default 600)
+#   spacing   at most one update per FLEET_UPDATE_MIN_GAP seconds (default 1800)
+#   stagger   at most FLEET_UPDATE_SLOTS (default 2) updates build at once across all containers: each
+#             takes a slot folder in FLEET_SLOTS_DIR, a volume the seven share; one that finds none waits
+# and the installer runs under nice -n FLEET_UPDATE_NICE (default 19).
+#
 # The installer is the published one: scripts/install.sh from the Mac's main, run as the
 # installation manual's Linux line runs it but with --clone: a published Linux release would
 # otherwise be downloaded, and these machines run the test suite from the clone (T98). It clones the repository into
@@ -23,6 +32,13 @@ branch=main
 dir="$HOME/Documents/GitHub/FleetCommand"
 state="${FLEET_INSTALL_STATE:-$HOME/.local/state/fleetcommand}"
 lock="$state/install.lock"
+quiet="${FLEET_UPDATE_QUIET:-600}"
+min_gap="${FLEET_UPDATE_MIN_GAP:-1800}"
+slots_dir="${FLEET_SLOTS_DIR:-/run/fleet-slots}"
+slots="${FLEET_UPDATE_SLOTS:-2}"
+slot_stale_min="${FLEET_SLOT_STALE_MIN:-90}"
+nice_level="${FLEET_UPDATE_NICE:-19}"
+owner="${FLEET_SLOT_OWNER:-$(hostname)}"
 mkdir -p "$state"
 
 say() { printf '%s\n' "$*"; }
@@ -54,6 +70,52 @@ take_lock() {
   done
   echo $$ >"$lock/pid"
 }
+
+# Whether the Mac's main $1 has stayed the same for $quiet seconds and the last update was $min_gap or more
+# seconds ago. The keeper notes when it first saw each commit; a newer one starts the wait again, so two
+# pushes five minutes apart make one update.
+gate() {
+  now_s=$(date +%s)
+  seen=$(cat "$state/main-seen" 2>/dev/null || true)
+  if [ "${seen%% *}" = "$1" ]; then
+    seen_at=${seen#* }
+  else
+    printf '%s %s\n' "$1" "$now_s" >"$state/main-seen"
+    seen_at=$now_s
+  fi
+  [ $((now_s - seen_at)) -ge "$quiet" ] || return 1
+  last=$(cat "$state/last-install-epoch" 2>/dev/null || echo 0)
+  [ $((now_s - last)) -ge "$min_gap" ]
+}
+
+# Take one of the $slots build slots shared by all containers (a folder each in $slots_dir, naming its owner).
+# A slot held by this container's earlier run, or untouched for $slot_stale_min minutes, is taken over.
+# $1 = "wait" keeps trying for up to an hour; otherwise one pass.
+slot=
+take_slot() {
+  [ "$slots" -gt 0 ] 2>/dev/null || return 0
+  mkdir -p "$slots_dir" 2>/dev/null || return 0
+  waited=0
+  while :; do
+    n=1
+    while [ "$n" -le "$slots" ]; do
+      s="$slots_dir/slot.$n"
+      if [ -d "$s" ] && { [ "$(cat "$s/owner" 2>/dev/null)" = "$owner" ] || [ -n "$(find "$s" -maxdepth 0 -mmin "+$slot_stale_min" 2>/dev/null)" ]; }; then
+        rm -rf "$s"
+      fi
+      if mkdir "$s" 2>/dev/null; then
+        printf '%s\n' "$owner" >"$s/owner"
+        slot="$s"
+        return 0
+      fi
+      n=$((n + 1))
+    done
+    [ "${1:-}" = wait ] && [ "$waited" -lt 3600 ] || return 1
+    sleep 5
+    waited=$((waited + 5))
+  done
+}
+release_slot() { [ -z "$slot" ] || rm -rf "$slot"; slot=; }
 
 # The clone here is only ever a copy of the Mac's main. When its HEAD is not part of the Mac's main (the Mac's main
 # was rewritten, or something committed in the clone), the installer's fast-forward pull fails every time and this
@@ -95,7 +157,9 @@ realign() {
 }
 
 # Install the Mac's main unless it is installed already. $1 = "quiet" says nothing when up to date.
+# $2 = "watch" paces an update of an installed container (settle, spacing, a build slot); else it goes at once.
 once() {
+  mode="${2:-now}"
   want=$(target) || {
     say "fleet-install: PROBLEM: no $ref in $src (is the Mac's repository mounted, and is its watcher running?)"
     return 1
@@ -103,6 +167,9 @@ once() {
   if up_to_date "$want"; then
     [ "${1:-}" = quiet ] || say "fleet-install: up to date at $(short "$want") (the Mac's $branch)"
     return 0
+  fi
+  if [ "$mode" = watch ] && [ -s "$state/installed-commit" ] && [ -x "$HOME/.local/bin/fleetctl" ]; then
+    gate "$want" || return 0
   fi
   take_lock || return 1
   # Another install may have finished it while this one waited.
@@ -112,6 +179,22 @@ once() {
     [ "${1:-}" = quiet ] || say "fleet-install: up to date at $(short "$want") (the Mac's $branch)"
     return 0
   fi
+  if [ "$mode" = watch ]; then
+    take_slot || {
+      rm -rf "$lock"
+      if [ "$(cat "$state/slot-wait" 2>/dev/null)" != "$want" ]; then
+        say "fleet-install: $(now) $(short "$want") is ready; waiting for a build slot ($slots at a time)"
+        printf '%s\n' "$want" >"$state/slot-wait"
+      fi
+      return 0
+    }
+  else
+    take_slot wait || {
+      say "fleet-install: no build slot free after an hour; giving up"
+      rm -rf "$lock"
+      return 1
+    }
+  fi
   say "fleet-install: $(now) installing $(short "$want") from $ref (the Mac's $branch) with its scripts/install.sh"
   realign "$want"
   installer=$(mktemp)
@@ -119,7 +202,7 @@ once() {
   code=0
   git -C "$src" show "$want:scripts/install.sh" >"$installer" || code=$?
   if [ "$code" = 0 ]; then
-    FLEET_INSTALL_REPO_URL="$src" sh "$installer" --clone </dev/null >"$log" 2>&1 || code=$?
+    FLEET_INSTALL_REPO_URL="$src" nice -n "$nice_level" sh "$installer" --clone </dev/null >"$log" 2>&1 || code=$?
   fi
   rm -f "$installer"
   if [ "$code" = 0 ]; then
@@ -133,6 +216,8 @@ once() {
     tail -n 15 "$log" 2>/dev/null | sed 's/^/  /'
   fi
   printf '%s %s %s\n' "$(now)" "$(short "$want")" "$([ "$code" = 0 ] && echo installed || echo "failed $code")" >>"$state/history"
+  date +%s >"$state/last-install-epoch"
+  release_slot
   rm -rf "$lock"
   return "$code"
 }
@@ -141,10 +226,11 @@ case "${1:-}" in
   --watch)
     every="${2:-300}"
     while :; do
-      once quiet || true
+      once quiet watch || true
       sleep "$every"
     done
     ;;
+  --paced) once quiet watch ;; # one pass of --watch's loop (what the test runs)
   "") once ;;
   *)
     say "Usage: fleet-install [--watch <seconds>]" >&2

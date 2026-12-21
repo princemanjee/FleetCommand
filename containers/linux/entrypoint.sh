@@ -50,6 +50,15 @@ if [ -f /run/fleet/mac/key ]; then
   done
 fi
 
+# The build slots the seven containers share (fleet-install.sh): any a stopped run of this container left
+# held are freed, and the folder is open to `fleet`.
+if [ -d /run/fleet-slots ]; then
+  chmod 1777 /run/fleet-slots
+  for d in /run/fleet-slots/slot.*; do
+    if [ -d "$d" ] && [ "$(cat "$d/owner" 2>/dev/null)" = "$(hostname)" ]; then rm -rf "$d"; fi
+  done
+fi
+
 # Where the Linux installer puts programs for the `fleet` user: fleetctl, Herdr's app and Claude
 # Code, Codex and Antigravity in ~/.local/bin, OpenCode in ~/.opencode/bin.
 FLEET_PATH=/home/fleet/.local/bin:/home/fleet/.opencode/bin:/home/fleet/.bun/bin:/usr/local/bin:/usr/bin:/bin
