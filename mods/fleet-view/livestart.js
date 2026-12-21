@@ -9,6 +9,10 @@ import { startLive, liveTmpName, parseJoin, DOWN_RETRY_MAX_MS } from "./livestor
 import { liveSync } from "./decisions.js";
 
 export const SECRET_WINDOW = "livestore-window";
+// Task P10.SS1.SH1.T230: nats-server cuts what it sends over a websocket into 4 KB frames only for a client whose User-Agent
+// starts with "Mozilla/" (its browser test); to any other client, a backlog goes out as one frame of everything pending
+// (several MB on a first read), which the window's websocket holds whole before the script sees any of it.
+export const STORE_HEADERS = { "User-Agent": "Mozilla/5.0 (FleetView live store)" };
 const REDRAW_MS = 250;
 // Task P26.SS4.SH1.T1: `fleetctl bearings` also settles this machine's holds (a blocked task gets its decision, a worker's
 // needs-decision report and a pending approval become holds). The Decisions page used to start it on every read; it reads
@@ -70,6 +74,7 @@ export function startLiveStore(cx) {
   };
   // Until join.json is read the window does not know a store is joined: no cross-machine read starts meanwhile.
   setLivePending(true);
+  let tasksFrom = null;
   cx.spawn(async () => {
     try {
       client = await startLive({
@@ -85,11 +90,15 @@ export function startLiveStore(cx) {
             setLiveState({ phase: "connecting", error: null });
             redraw();
             const r = await fleetctlNow("local", ["plan", "home"], { json: true }, 20000).catch(() => null);
-            setLiveWho({ home: planHomeName(r?.json, join.machine) });
+            const home = planHomeName(r?.json, join.machine);
+            setLiveWho({ home });
+            tasksFrom = [home, join.machine];
           }
           return text;
         },
-        connect: (url) => WebSocket.connect(url),
+        connect: (url) => WebSocket.connect(url, { headers: STORE_HEADERS }),
+        // Task P10.SS1.SH1.T230: the tasks of the plan home and of this machine only (livestore.js tasksFilter says why).
+        tasksFrom: () => tasksFrom,
         password: () => readSecretValue(SECRET_WINDOW),
         values: liveValues(),
         sleep,

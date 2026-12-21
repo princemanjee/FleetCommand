@@ -15,6 +15,7 @@ import {
 
 const PANEL_TABS = [["detail", "Detail"], ["chat", "Chat"], ["diff", "Diff"], ["terminal", "Terminal"], ["merge", "Merge"]];
 const rootOf = (p) => p?.path ?? p?.root ?? p?.repo ?? null;
+const hasItems = (p) => Array.isArray(p?.planItems) && p.planItems.length > 0;
 // One state per spacedock (plan task 156: one state for every spacedock showed the first one's plan, or its
 // error, on all the others).
 const state = (host, p) => {
@@ -32,7 +33,10 @@ export async function loadPlan(p, s = {}) {
     const rows = demoPlanItems(p), labels = levelNames(null);
     return { error: null, model: buildPlanModel(rows, labels), labels, rows };
   }
-  let rows = Array.isArray(p?.planItems) ? p.planItems : null;
+  // Task P10.SS1.SH1.T230: no items is not "no plan". A project built from live values the store did not send (a window
+  // that never finished its first read, or a machine whose tasks it does not read) has planItems []; the page drew
+  // "0 Tasks" and an empty tree for every project, on every machine. The plan is read from its copy then.
+  let rows = hasItems(p) ? p.planItems : null;
   if (!rows) {
     const r = await fc(p, planListCall(rootOf(p)));
     if (!r.ok) return { error: r.err || "No plan", model: null, labels: s.labels ?? null };
@@ -51,19 +55,28 @@ export function reloadPlan(host, p, cx) {
   if (s.loading) return;
   s.loading = true;
   cx.spawn(async (cx) => {
-    const r = await loadPlan(p, s);
-    // Task P21.SS4.SH1.T3: the project's workflow runs, with their phases and calls (none to show in a demo).
-    if (!demo()) {
-      const w = await fc(p, workflowViewCall(rootOf(p)));
-      s.workflows = w.ok && Array.isArray(w.json) ? w.json : [];
-    } else s.workflows = [];
-    await loadTerminals(p, s);
+    // Task P10.SS1.SH1.T230: the plan draws as soon as it is read; the workflow runs and terminals follow. A read that
+    // throws ends as an error line, never as a tab that loads for ever.
+    try {
+      const r = await loadPlan(p, s);
+      s.error = r.error;
+      s.model = r.model;
+      s.labels = r.labels;
+      s.rows = p?.planItems ?? null;
+      if (r.model && s.open.size === 0) for (const e of childrenOf(r.model, null)) s.open.add(e.id);
+    } catch (e) {
+      s.error = String(e?.message ?? e).split(/\r?\n/)[0] || "The plan could not be read";
+    }
     s.loading = false;
-    s.error = r.error;
-    s.model = r.model;
-    s.labels = r.labels;
-    s.rows = p?.planItems ?? null;
-    if (r.model && s.open.size === 0) for (const e of childrenOf(r.model, null)) s.open.add(e.id);
+    cx.notify();
+    try {
+      // Task P21.SS4.SH1.T3: the project's workflow runs, with their phases and calls (none to show in a demo).
+      if (!demo()) {
+        const w = await fc(p, workflowViewCall(rootOf(p)));
+        s.workflows = w.ok && Array.isArray(w.json) ? w.json : [];
+      } else s.workflows = [];
+      await loadTerminals(p, s);
+    } catch {}
     cx.notify();
   });
 }
@@ -315,8 +328,9 @@ function taskPanelView(host, t, p, s, x) {
 // ---------------------------------------------------------------- the tab
 export function planTab(host, t, p, cx) {
   const s = state(host, p);
-  // A newer snapshot of the spacedock: the plan is built again from it (no program).
-  if (s.model && s.labels && Array.isArray(p?.planItems) && s.rows !== p.planItems) { s.model = buildPlanModel(p.planItems, s.labels); s.rows = p.planItems; }
+  // A newer snapshot of the spacedock: the plan is built again from it (no program). An empty one never replaces a plan
+  // read from its copy (task P10.SS1.SH1.T230).
+  if (s.model && s.labels && hasItems(p) && s.rows !== p.planItems) { s.model = buildPlanModel(p.planItems, s.labels); s.rows = p.planItems; }
   if (!s.model && !s.loading && !s.error) reloadPlan(host, p, cx);
   if (!s.model) {
     return emptyLine(t, "mp-plan-empty", s.loading ? "Reading the plan…" : s.error ?? "No plan yet.", s.error ? ["Try again", (_e, c) => { s.error = null; reloadPlan(host, p, c); }] : null);
