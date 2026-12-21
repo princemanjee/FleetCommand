@@ -1,6 +1,6 @@
 # Decisions
 
-This file records the thirty-two decisions (D1 to D32) the Fleet Admiral made for FleetCommand. Each entry gives the question, the choice made, the date answered (UTC), and the Fleet Admiral's own words quoted exactly as recorded, typos included, where he wrote any. Lines marked "Plan's reading" are not his words: they come from section 6 of the build plan (for D19 to D23, from the review-fixes spec, `.scratch/review-fixes-d33728a/spec.md`; for D24, from the unsigned-macOS report, `.scratch/review-fixes-d33728a/13-unsigned-macos-report.md`; for D25, from task P9.SS2.SH3.T1; for D26, from task P9.SS2.SH3.T10; for D27, from the supervisor's rule in task P9.SS2.SH3.T11; for D29, from task P2.SS1.SH1.T57; for D30, from task P2.SS1.SH1.T65; for D31 and D32, from task P10.SS1.SH1.T214, `.scratch/orchestration-layers/spec.md`) and say how an answer was read or what it changed.
+This file records the thirty-three decisions (D1 to D33) the Fleet Admiral made for FleetCommand. Each entry gives the question, the choice made, the date answered (UTC), and the Fleet Admiral's own words quoted exactly as recorded, typos included, where he wrote any. Lines marked "Plan's reading" are not his words: they come from section 6 of the build plan (for D19 to D23, from the review-fixes spec, `.scratch/review-fixes-d33728a/spec.md`; for D24, from the unsigned-macOS report, `.scratch/review-fixes-d33728a/13-unsigned-macos-report.md`; for D25, from task P9.SS2.SH3.T1; for D26, from task P9.SS2.SH3.T10; for D27, from the supervisor's rule in task P9.SS2.SH3.T11; for D29, from task P2.SS1.SH1.T57; for D30, from task P2.SS1.SH1.T65; for D31 to D33, from task P10.SS1.SH1.T214, `.scratch/orchestration-layers/spec.md`) and say how an answer was read or what it changed.
 
 Where a decision was answered more than once, the newest answer is the one recorded here.
 
@@ -240,3 +240,17 @@ Where a decision was answered more than once, the newest answer is the one recor
 - Answered: 2026-12-20.
 - The Fleet Admiral's words: "Everything goes through grill, spec and tickets" (he chose the option; these are its words).
 - Plan's reading: There is no size gate. Every ask, a bug or a one-line change included, is grilled, specified and ticketed before any build Task starts; only then is the build delegated down the chain (D31). The rule pack's order of work (write-up, grill, spec, tickets, then implement) becomes how FleetCommand starts all work, not only Assimilations. Spec: `.scratch/orchestration-layers/spec.md`.
+
+## D33. How repeated work gets cheaper
+
+- Choice: None of the listed options as given (decision P10.SS1.SH1.T214.D7); the Fleet Admiral rewrote the three options, marking the first as the default and keeping the other two as options.
+- Answered: 2026-12-21.
+- The Fleet Admiral's words, quoted exactly, line breaks kept:
+
+  > OPTION (Default) • Step down by proof: after 3 passes in a row of its try-it steps on a cheaper route (Haiku, then local through OmniRoute) a template moves to that route; one failure moves it back up (recommended): Predictable quality at the lowest cost shown to work
+  >
+  > OPTION • A fixed route shoould be an optiopn (rule pack section 13 table): Simple, but never learns what a cheap model can do
+  >
+  > OPTION • You set each template's route: Full control at the cost of your time
+
+- Plan's reading: Stepping down by proof is the default for every template: after 3 passes in a row of its try-it steps on a cheaper route (Haiku, then a local model through OmniRoute), the template moves to that route, and one failure moves it back up. Two other modes stay available per template: a fixed route taken from the rank's row of the rule pack section 13 table, which never steps, and a route the owner sets himself, which never steps either. The provider caps still bound every route. Spec: `.scratch/orchestration-layers/spec.md`, section 8.

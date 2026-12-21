@@ -3,7 +3,7 @@
 Task: P10.SS1.SH1.T214. This spec is a plan only; nothing in it is built yet.
 Evidence: `gap-report.md`. Questions and answers: `grilling.md` (decisions P10.SS1.SH1.T214.D1 to D10). Picture: `layers-today-vs-vision.svg`. Tickets: `issues/`. Recorded decisions: D31 and D32 in `docs/decisions.md`.
 
-**Status, 21 Dec 2026.** The owner has answered D1 (recorded as D31), D2 (recorded as D32), D3 (an agent at every layer, always), D4 (the orchestrator prepares, the Director starts), D5 (one rank at a time), D6 (specialized agents on repeated work, plus a retro on every finished agent and every finished epic), D8 (`unknown` report plus proof on done) and D9 (a rule card per rank). Sections 3 to 7 and 9 are built on those answers. Section 8 and the Director in section 2 still rest on recommended options while D7 and D10 are open. A section marked **(draft: Dn)** is rewritten if that answer differs. No ticket is added to the plan until the open decisions are answered.
+**Status, 21 Dec 2026.** The owner has answered D1 (recorded as D31), D2 (recorded as D32), D3 (an agent at every layer, always), D4 (the orchestrator prepares, the Director starts), D5 (one rank at a time), D6 (specialized agents on repeated work, plus a retro on every finished agent and every finished epic), D7 (recorded as D33: step down by proof by default, with fixed and owner-set routes as options), D8 (`unknown` report plus proof on done) and D9 (a rule card per rank). Sections 3 to 9 are built on those answers. Only the Director in section 2 still rests on a recommended option while D10 is open. A section marked **(draft: Dn)** is rewritten if that answer differs. No ticket is added to the plan until the open decisions are answered.
 
 ## 1. What the owner gets
 
@@ -14,7 +14,7 @@ The owner's words (D31): "From top down i state my goals, and required deliverab
 3. **Every layer below the owner is an orchestrator of its own level.** Each one takes orders from the layer above, plans and delegates to the layer below, and is given only its own scope (D31).
 4. **A question goes up one level at a time.** A layer answers what is in its scope and passes the rest up. Only what no layer below him can answer reaches the owner (D31).
 5. **Low cost, high quality.** Every agent is built with the six fields of rule pack section 13. The lower the layer, the narrower its job, the cheaper its model and the lower its effort. A layer is woken only when something in its scope changes.
-6. **Agents refuse to guess, specialize on repeated work and get cheaper by proof** (sections 6 to 9; section 8 is a draft on D7).
+6. **Agents refuse to guess, specialize on repeated work and get cheaper by proof** (sections 6 to 9).
 
 ## 2. The chain (D31; the Director is draft: D10)
 
@@ -81,11 +81,13 @@ The owner, answering D8: "if i dont know is the truth and the alternatve is to l
   - **Every finished epic.** When a Planet's last Space Station is done, its Admiral runs an epic retro over every agent retro of that Planet. It finds mistakes that repeated, proposes fixes, and reports them up the chain. Fixes that need the owner (his rules, the rule pack) reach him as one choice on the Decisions page, like the lesson scan.
   - The REA brief's Retro stage (`src/brief.ts`) and the library's retrospective pages (`src/library-lessons.ts`) are the existing pieces this reuses. An agent retro's lessons go into the fleet's lessons, and the library stays read-only.
 
-## 8. Cheaper routes by proof (draft: D7)
+## 8. Cheaper routes by proof (D7, recorded as D33)
 
-- Each template keeps a route ladder (for example `routes = ["claude-code:sonnet", "claude-code:haiku", "opencode:omniroute/qwen3-coder"]`) and a current step.
+- Each template has a route mode: `step-down` (the default), `fixed` or `owner`. The owner's answer keeps all three: step down by proof is the default, and a fixed route and a route he sets are options.
+- `fixed` takes the route from the rank's row of the rule pack section 13 table and never steps. `owner` takes the route he sets with `fleetctl agent template route <slug> <route>` and never steps. Setting a route by hand puts the template in `owner` mode; `fleetctl agent template route <slug> --mode step-down|fixed` switches it back.
+- In `step-down` mode, each template keeps a route ladder (for example `routes = ["claude-code:sonnet", "claude-code:haiku", "opencode:omniroute/qwen3-coder"]`) and a current step.
 - After 3 accepted Tasks in a row whose proof passed at accept, the next Task of that template runs one step down. One rejected or failed Task moves it back up a step and resets the count.
-- `fleetctl agent template show` prints the ladder, the current step and its record.
+- `fleetctl agent template show` prints the mode, the ladder, the current step and its record.
 - The provider caps in rule pack section 8 still bound every step.
 
 ## 9. Rule cards per level (D9)
@@ -112,5 +114,5 @@ The owner, answering D8: "if i dont know is the truth and the alternatve is to l
 | B. Every ask through grill, spec and tickets; honest, cheaper agents | B1. Intake: every ask through grill, spec and tickets (D32) | 08 |
 | | B2. "I don't know" and proof on done (D8) | 09 |
 | | B3. Specialized agents from repeated work, and retros (D6) | 10, 13, 14 |
-| | B4. Cheaper routes by proof (D7) | 11 |
+| | B4. Cheaper routes by proof (D33) | 11 |
 | | B5. Rule cards per level (D9) | 12 |
