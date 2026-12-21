@@ -187,6 +187,18 @@ export function splitGroups(files: string[], n: number): string[][] {
   return groups;
 }
 
+/**
+ * Deal the files (already sorted) round `n` groups, like cards: group k holds files k, k+n, k+2n...
+ * Task P10.SS1.SH1.T236: contiguous groups put the slow files together (the PC's groups took 207 s
+ * to 1074 s side by side), so the run lasted as long as its slowest group.
+ */
+export function dealGroups(files: string[], n: number): string[][] {
+  const count = Math.max(1, Math.min(n, files.length));
+  const groups: string[][] = Array.from({ length: count }, () => []);
+  for (const [i, f] of files.entries()) groups[i % count]?.push(f);
+  return files.length === 0 ? [] : groups;
+}
+
 /** Read Bun's " N pass / N skip / N fail" summary lines; null if there is no summary (a crash). */
 export function parseCounts(output: string): Counts | null {
   const pick = (word: string): number | null => {
@@ -379,7 +391,7 @@ if (import.meta.main) {
     console.error("no test files found");
     process.exit(1);
   }
-  const groups = splitGroups(files, GROUP_COUNT);
+  const groups = dealGroups(files, GROUP_COUNT);
   const untrackedBefore = untrackedFiles();
   const parallel = parallelFrom(process.env);
   const started = Date.now();
