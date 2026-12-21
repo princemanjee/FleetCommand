@@ -16,6 +16,7 @@ import * as B from "./buildermodel.js";
 
 const S = (globalThis.__fvBuilder ??= {
   open: false, way: "page", draft: B.blankDraft(), scope: "project", inputs: {}, ask: 0,
+  step: 0, drafting: false, draftErr: "", drafted: null,
   kits: null, kitErr: "", kitBusy: false,
   preview: null, pvKey: "", pvWanted: "", pvBusy: false, pvAt: 0, root: "", rows: [],
   saving: false, saved: null, saveErr: "", usedOn: null, useErr: "", using: false, dev: "",
@@ -24,6 +25,7 @@ const S = (globalThis.__fvBuilder ??= {
 export const builderOpen = () => S.open;
 export function openBuilder({ root = "", rows = [] } = {}) {
   S.open = true; S.root = root; S.rows = rows;
+  S.way = "page"; S.step = 0; S.drafting = false; S.draftErr = ""; S.drafted = null;
   S.draft = B.blankDraft(); S.preview = null; S.pvKey = ""; S.pvWanted = ""; S.saved = null; S.saveErr = ""; S.usedOn = null; S.useErr = ""; S.scope = "project";
   for (const k of Object.keys(S.inputs)) { try { S.inputs[k]?.set_value(""); } catch {} }
 }
@@ -52,6 +54,7 @@ async function ensureInputs() {
   const make = (k, placeholder) => { S.inputs[k] = liveHandle(S.inputs[k]); if (!S.inputs[k]) { try { S.inputs[k] = InputState.new({ placeholder }); } catch { S.ask = 0; } } };
   make("slug", "Name, lower-case words joined by -"); make("title", "Title (optional)"); make("role", "What this agent does");
   make("model", "Model"); make("done", "What done means"); make("skill", "Add a skill"); make("tool", "Add a tool");
+  make("job", "For example: review pull requests for Godot netcode and report, change nothing");
   make("mcp", "Add an MCP server"); make("why", "Why (goes in the Task)"); make("task", "Task id, for example P27.SS4.SH1.T3");
 }
 const val = (k) => { try { return String(S.inputs[k]?.value() ?? ""); } catch { return ""; } };
@@ -113,6 +116,29 @@ function wantPreview(cx) {
   else go(cx);
 }
 
+// ------------------------------------------------------------ describe the job
+
+// The sample the demo window shows: a fixed draft with one name dropped, so the dropped list can be seen.
+const SAMPLE_DRAFT = { draft: { slug: "godot-netcode-reviewer", from: "", kits: ["read-only-review"], role: "Review Godot netcode changes and report what is wrong; change nothing.", model: "opus", effort: "high", skills: [], tools: [], mcp: [], read_only: true, done: "A written review the First Mate can read." }, dropped: [{ kind: "skill", name: "godot-netcode" }], check: { ok: true, problems: [] } };
+
+// `fleetctl agent template draft "<job>"`: fills the one draft; saves nothing (spec feature 4).
+export async function draftIt(cx) {
+  syncDraft();
+  const job = val("job").trim();
+  if (S.drafting || !job) return;
+  S.drafting = true; S.draftErr = ""; cx?.notify();
+  try {
+    const call = B.draftCall(job, { from: S.draft.from, root: S.root });
+    const r = demo() ? { ok: true, out: "", err: "", json: SAMPLE_DRAFT } : await hp(call.positional, call.options, 180000);
+    const x = B.draftOf(r);
+    if (!x.ok) { S.draftErr = x.refused; return; }
+    S.draft = B.applyDraft(S.draft, x.draft);
+    setVal("slug", S.draft.slug); setVal("role", S.draft.role); setVal("model", S.draft.model); setVal("done", S.draft.done);
+    S.drafted = { dropped: x.dropped, check: x.check };
+    S.pvKey = ""; S.pvWanted = ""; // the preview is asked again for the filled draft
+  } catch (e) { S.draftErr = String(e?.message ?? e); } finally { S.drafting = false; cx?.notify(); }
+}
+
 // ------------------------------------------------------------ save and use
 
 export async function saveAgent(cx) {
@@ -154,12 +180,20 @@ async function devBuilderNow(op, arg) {
   const note = (w) => { S.dev = `${op}${arg ? ` ${arg}` : ""} ${w}`; };
   note("heard");
   if (!demo()) await until(() => S.root, 90000); // the project's folder, given by the page once its list is read
-  if (!S.open) openBuilder({ root: S.root, rows: S.rows });
+  if (!S.open || op === "new") openBuilder({ root: S.root, rows: S.rows }); // `new` always starts a blank draft
   await loadBuilder();
   await until(() => S.inputs.slug);
   const d = S.draft;
   const [k, ...rest] = arg.split("="); const v = rest.join("=");
   if (op === "from") d.from = arg === "blank" ? "" : arg;
+  else if (op === "way") { if (B.WAYS.some((w) => w.id === arg)) S.way = arg; }
+  else if (op === "step") S.step = Math.min(Math.max(Number(arg) - 1 || 0, 0), B.STEPS.length - 1);
+  else if (op === "next") { if (!B.stepProblems(S.step, S.draft, S.preview && S.pvKey === callKey(S.draft) ? S.preview : null).length) S.step = Math.min(S.step + 1, B.STEPS.length - 1); }
+  else if (op === "back") S.step = Math.max(S.step - 1, 0);
+  else if (op === "job") setVal("job", arg);
+  else if (op === "draft") await draftIt(cx);
+  // Layout only, for a proof frame: shows the dropped list the way a draft that named things FleetCommand lacks would. It changes no choice.
+  else if (op === "droppedsample") S.drafted = { dropped: [{ kind: "skill", name: "zzz-netcode-wizard" }, { kind: "kit", name: "zzz-netcode-kit" }], check: true };
   else if (op === "kit") d.kits = B.toggled(d.kits, arg);
   else if (op === "name") { setVal("slug", arg); d.slug = arg; }
   else if (op === "bset") {
@@ -228,15 +262,20 @@ export function builderView(t, sd, cx, { onBack, rows }) {
     });
 
   const startFrom = [["", "Blank"], ...(rows ?? S.rows).map((r) => [r.slug, r.slug])];
-  const left = v_flex().px(T.pad.card).pb(T.pad.card).gap(T.sp.lg)
+  // The choices, in four sections: the one page shows them all, step by step shows one at a time (steps one to four).
+  const sect = () => v_flex().gap(T.sp.lg);
+  const secFrom = sect()
     .child(rowOf("Start from", wrap("mp-bld-from", startFrom.map(([slug, text]) => chip(`mp-bld-from-${safe(slug || "blank")}`, text, d.from === slug, () => { d.from = slug; })))))
     .child(rowOf("Name", inputEl("slug"), B.slugProblem(d.slug) && d.slug ? div().text_size(T.text.xs).text_color(BAD).child(B.slugProblem(d.slug)) : div().text_size(T.text.xs).text_color(t.dim).child("Used on the command line and in a Task's agent field")))
-    .child(rowOf("Title", inputEl("title")))
+    .child(rowOf("Title", inputEl("title")));
+  const secRole = sect()
     .child(rowOf("Rank", wrap("mp-bld-rank", B.RANKS.map(([r, text]) => chip(`mp-bld-rank-${r}`, text, eff("rank") === r, () => { d.rank = r; })))))
     .child(rowOf("Role", inputEl("role"), div().text_size(T.text.xs).text_color(t.dim).child(d.role ? "" : `From ${d.from || "a blank template"} until you type one; {task} stands for the Task`)))
     .child(rowOf("Program", wrap("mp-bld-class", TM.CLASSES.map((c) => chip(`mp-bld-class-${c}`, c, eff("class") === c, () => { d.class = c; })))))
     .child(rowOf("Model", inputEl("model", 260), wrap("mp-bld-models", TM.MODEL_SUGGESTIONS.map((m) => chip(`mp-bld-model-${safe(m)}`, m, eff("model") === m, () => { d.model = m; setVal("model", m); })))))
     .child(rowOf("Effort", segmented(t, "mp-bld-effort", TM.EFFORTS.map((e) => [e, e]), eff("effort"), (cx2, v) => { d.effort = v; cx2.notify(); })))
+;
+  const secKits = sect()
     .child(rowOf("Kits", ...kitRows))
     .child(rowOf("Skills", wrap("mp-bld-skills", skillsNow.length ? skillsNow.map((s, i) => chip(`mp-bld-skill-${i}`, s, true, () => { d.skills = B.removeFrom(d, "skills", p, s); }, { x: true, tip: "Remove" })) : [none()]), addRow("skill", "mp-bld-skill-add", () => { d.skills = B.addTo(d, "skills", p, val("skill")); })))
     .child(rowOf("Tools", wrap("mp-bld-tools", toolsNow.length ? toolsNow.map((s, i) => chip(`mp-bld-tool-${i}`, s, true, () => { d.tools = B.removeFrom(d, "tools", p, s); }, { x: true, tip: "Remove" })) : [none()]), addRow("tool", "mp-bld-tool-add", () => { d.tools = B.addTo(d, "tools", p, val("tool")); })))
@@ -244,10 +283,58 @@ export function builderView(t, sd, cx, { onBack, rows }) {
       addRow("mcp", "mp-bld-mcp-add", () => { d.mcp = B.addTo(d, "mcp", p, val("mcp")); }),
       h_flex().gap(T.sp.md).items_center()
         .child(switchEl(t, "mp-bld-ro", d.readOnly || Boolean(f?.tools?.read_only), (cx2) => { d.readOnly = !d.readOnly; cx2.notify(); }, false))
-        .child(div().text_size(T.text.sm).text_color(t.muted).child("Read-only: no tool that changes files"))))
+        .child(div().text_size(T.text.sm).text_color(t.muted).child("Read-only: no tool that changes files"))));
+  const secMachines = sect()
     .child(rowOf("Machines", wrap("mp-bld-machines", TM.MACHINES.map((m) => chip(`mp-bld-machine-${m}`, m, machinesNow.includes(m), () => { d.machines = B.toggled(machinesNow, m); }))),
       div().text_size(T.text.xs).text_color(t.dim).child(machinesNow.length ? "Only on these machines" : "Any machine")))
     .child(rowOf("Done means", inputEl("done"), div().text_size(T.text.xs).text_color(t.dim).child(d.done ? "" : "From the template until you type one")));
+
+  // ---- Describe the job: a box and Draft it. The answer fills the one draft, so it can be adjusted on any way.
+  const jobText = val("job").trim();
+  const describeBox = v_flex().id("mp-bld-describe").gap(T.sp.md)
+    .child(div().text_size(T.text.sm).font_semibold().text_color(t.foreground).child("What should this agent do?"))
+    .child(div().text_size(T.text.xs).text_color(t.dim).whitespace_normal().child("Say it in a sentence or two. One short call to a cheap model drafts a template from it; nothing is saved until you press Save."))
+    .child(inputEl("job"))
+    .child(h_flex().gap(T.sp.md).items_center()
+      .child(button(t, "mp-bld-draft", S.drafting ? "Drafting…" : "Draft it", (_e, cx2) => { draftIt(cx2); }, { primary: Boolean(jobText) && !S.drafting, iconName: "zap" }))
+      .child(div().flex_1().min_w(0).text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(S.drafting ? "Asking the model; this takes a few seconds." : jobText ? "Replaces the choices the draft covers; your title, rank, program and machines stay." : "Type the job first.")))
+    .when(Boolean(S.draftErr), (e) => e.child(div().id("mp-bld-drafterr").text_size(T.text.sm).text_color(BAD).whitespace_normal().child(`Nothing was drafted: ${S.draftErr}`)))
+    .when(Boolean(S.drafted), (e) => e.child(v_flex().id("mp-bld-drafted").gap(T.sp.sm).p(T.sp.lg).rounded(T.r.ctrl).border_1().border_color(S.drafted.dropped.length ? WARN : OK)
+      .child(h_flex().gap(T.sp.md).items_start().child(div().flex_none().pt(2).child(iconEl("check", OK, 14)))
+        .child(div().flex_1().min_w(0).whitespace_normal().text_size(T.text.sm).text_color(t.foreground).child(`Draft filled in${S.drafted.check ? "" : ", but its check fails (see the right)"}. Adjust it on one page or step by step, or draft again.`)))
+      .child(S.drafted.dropped.length
+        ? div().id("mp-bld-dropped").whitespace_normal().text_size(T.text.sm).text_color(WARN).child(`Dropped, because FleetCommand does not have them: ${B.droppedLine(S.drafted.dropped)}`)
+        : div().id("mp-bld-dropped").text_size(T.text.sm).text_color(t.muted).child("Nothing was dropped."))
+      .child(h_flex().gap(T.sp.md).child(button(t, "mp-bld-adjust-page", "Adjust on one page", (_e, cx2) => { S.way = "page"; cx2.notify(); }, { small: true }))
+        .child(button(t, "mp-bld-adjust-steps", "Adjust step by step", (_e, cx2) => { S.way = "steps"; S.step = 0; cx2.notify(); }, { small: true })))));
+
+  // ---- Step by step: one section at a time; Next is allowed once the step's check passes.
+  const stepNo = Math.min(Math.max(S.step, 0), B.STEPS.length - 1);
+  const lastStep = stepNo === B.STEPS.length - 1;
+  const sp = B.stepProblems(stepNo, d, stale ? null : p);
+  const stepBar = h_flex().id("mp-bld-stepbar").flex_wrap().gap(T.sp.sm).items_center().children(B.STEPS.map((s, i) => {
+    const here = i === stepNo, done = i < stepNo;
+    return chip(`mp-bld-step-${s.id}`, `${i + 1}  ${s.title}`, here, () => { if (i <= stepNo) S.step = i; }, { color: here ? null : done ? OK : t.dim, tip: i > stepNo ? "Reach this step with Next" : null });
+  }));
+  const stepBody = () => [secFrom, secRole, secKits, secMachines][stepNo]
+    ?? v_flex().id("mp-bld-review").gap(T.sp.sm)
+      .child(div().text_size(T.text.sm).text_color(t.muted).whitespace_normal().child("This is the agent your choices make, checked by fleetctl. Save is on the right. Go Back to change anything; every choice is kept."));
+  // Back and Next sit above the step's choices, so a tall step (Kits and tools) never hides them below the fold.
+  const stepNav = v_flex().id("mp-bld-stepnav").gap(T.sp.sm).pb(T.sp.md).border_b_1().border_color(t.border)
+    .when(sp.length > 0 && !lastStep, (e) => e.child(v_flex().id("mp-bld-stepblock").gap(T.sp.xs).children(sp.map((l) => div().text_size(T.text.sm).text_color(l === "Checking…" ? t.muted : BAD).whitespace_normal().child(l)))))
+    .child(h_flex().gap(T.sp.md).items_center()
+      .child(button(t, "mp-bld-back-step", "Back", (_e, cx2) => { if (stepNo > 0) S.step = stepNo - 1; cx2.notify(); }, { small: true, iconName: "chevron-left", ghost: stepNo === 0 }))
+      .when(!lastStep, (e) => e.child(button(t, "mp-bld-next-step", "Next", (_e, cx2) => { if (!B.stepProblems(S.step, S.draft, S.preview && S.pvKey === callKey(S.draft) ? S.preview : null).length) S.step = Math.min(S.step + 1, B.STEPS.length - 1); cx2.notify(); }, { small: true, primary: sp.length === 0 })))
+      .child(div().flex_1().min_w(0).text_size(T.text.xs).text_color(t.dim).child(`Step ${stepNo + 1} of ${B.STEPS.length}`)));
+  const stepsBox = () => v_flex().id("mp-bld-steps").gap(T.sp.lg)
+    .child(stepBar)
+    .child(v_flex().gap(T.sp.xs).child(div().text_size(T.text.base).font_semibold().child(B.STEPS[stepNo].title)).child(div().text_size(T.text.xs).text_color(t.dim).child(B.STEPS[stepNo].hint)))
+    .child(stepNav).child(stepBody());
+
+  const left = v_flex().px(T.pad.card).pb(T.pad.card).gap(T.sp.lg)
+    .child(S.way === "describe" ? describeBox : S.way === "steps" ? stepsBox() : v_flex().gap(T.sp.lg).child(secFrom).child(secRole).child(secKits).child(secMachines));
+  // Step by step shows Save and Use only on its last step; the other ways always show them.
+  const showSave = S.way !== "steps" || lastStep;
 
   // ---- the right side: the agent this makes, its checks, save, use
   const line = (k, v) => h_flex().gap(T.sp.md).items_start().child(div().w(64).flex_none().text_size(T.text.sm).text_color(t.dim).child(k)).child(div().flex_1().min_w(0).whitespace_normal().text_size(T.text.sm).text_color(t.foreground).child(v));
@@ -310,6 +397,6 @@ export function builderView(t, sd, cx, { onBack, rows }) {
   const leftCard = card(t, "mp-bld-left").flex_1().min_w(0).child(head).child(left);
   const rightCard = card(t, "mp-bld-right").w(460).flex_none()
     .child(cardHeader(t, "The agent this makes", p ? badge(p.ok ? "check passes" : "check fails", p.ok ? OK : BAD) : null, "What fleetctl agent template new --dry-run prints for these choices"))
-    .child(made).child(checkBox).child(save).child(useBox);
+    .child(made).child(checkBox).when(showSave, (e) => e.child(save).child(useBox));
   return h_flex().gap(T.sp.xl).items_start().child(leftCard).child(rightCard);
 }
