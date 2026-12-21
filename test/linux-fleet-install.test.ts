@@ -61,6 +61,8 @@ function setup() {
   writeFileSync(join(src, "scripts", "install.sh"), FAKE_INSTALLER);
   git(src, "add", ".");
   git(src, "commit", "-q", "-m", "one");
+  // What the Mac's watcher keeps at origin's main: the only thing the keeper reads (T216).
+  git(src, "update-ref", "refs/fleet/main", "HEAD");
   const run = (env: Record<string, string> = {}) => {
     const r = spawnSync("sh", [keeper], {
       encoding: "utf8",
@@ -111,6 +113,7 @@ describe.skipIf(process.platform === "win32")("fleet-install", () => {
     git(t.src, "add", ".");
     git(t.src, "commit", "-q", "-m", "landed");
     const head = git(t.src, "rev-parse", "HEAD");
+    git(t.src, "update-ref", "refs/fleet/main", head);
     const r = t.run();
     expect(r.code).toBe(0);
     expect(r.out).toContain(`installed ${head.slice(0, 7)}`);
@@ -136,6 +139,7 @@ describe.skipIf(process.platform === "win32")("fleet-install", () => {
     git(t.src, "commit", "-q", "-m", "rewritten");
     git(t.src, "branch", "-q", "-M", "main");
     const head = git(t.src, "rev-parse", "HEAD");
+    git(t.src, "update-ref", "refs/fleet/main", head);
     const r = t.run();
     expect(r.code).toBe(0);
     expect(r.out).toContain("kept it on fleet-install/kept-");
@@ -184,6 +188,79 @@ describe.skipIf(process.platform === "win32")("fleet-install", () => {
     const t = setup();
     const r = t.run({ FLEET_SOURCE_REPO: join(t.home, "nothing") });
     expect(r.code).toBe(1);
-    expect(r.out).toContain("PROBLEM: no main in");
+    expect(r.out).toContain("PROBLEM: no refs/fleet/main in");
+  });
+
+  test("installs refs/fleet/main, not the local main and not the branch checked out in the Mac's repository (T216)", () => {
+    const t = setup();
+    // The owner's checkout: local main stale, a feature branch checked out with its own commit.
+    git(t.src, "checkout", "-q", "-b", "feat/kali-desktop");
+    writeFileSync(join(t.src, "feature.txt"), "owner's work\n");
+    git(t.src, "add", ".");
+    git(t.src, "commit", "-q", "-m", "feature");
+    const feature = git(t.src, "rev-parse", "HEAD");
+    // Origin's main moved on from the stale local main; the watcher put it in refs/fleet/main.
+    git(t.src, "checkout", "-q", "-b", "origin-main", "main");
+    writeFileSync(join(t.src, "landed.txt"), "landed\n");
+    git(t.src, "add", ".");
+    git(t.src, "commit", "-q", "-m", "landed");
+    const want = git(t.src, "rev-parse", "HEAD");
+    git(t.src, "update-ref", "refs/fleet/main", want);
+    git(t.src, "checkout", "-q", "feat/kali-desktop");
+    const staleMain = git(t.src, "rev-parse", "main");
+    expect(staleMain).not.toBe(want);
+
+    const r = t.run();
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(`installed ${want.slice(0, 7)}`);
+    const clone = join(t.home, "Documents", "GitHub", "FleetCommand");
+    expect(git(clone, "rev-parse", "HEAD")).toBe(want);
+    expect(git(clone, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
+    expect(git(clone, "rev-parse", "HEAD")).not.toBe(feature);
+    // The keeper never wrote to the Mac's repository.
+    expect(git(t.src, "rev-parse", "main")).toBe(staleMain);
+    expect(git(t.src, "rev-parse", "--abbrev-ref", "HEAD")).toBe(
+      "feat/kali-desktop",
+    );
+
+    // A later move of the ref (and only of the ref) is picked up, still on main, with the owner's branch untouched.
+    writeFileSync(join(t.src, "more.txt"), "more\n");
+    git(t.src, "add", ".");
+    git(t.src, "commit", "-q", "-m", "owner keeps working");
+    git(t.src, "update-ref", "refs/fleet/main", want);
+    expect(t.run().out).toContain(`up to date at ${want.slice(0, 7)}`);
+    git(t.src, "checkout", "-q", "origin-main");
+    writeFileSync(join(t.src, "next.txt"), "next\n");
+    git(t.src, "add", ".");
+    git(t.src, "commit", "-q", "-m", "next");
+    const next = git(t.src, "rev-parse", "HEAD");
+    git(t.src, "update-ref", "refs/fleet/main", next);
+    git(t.src, "checkout", "-q", "feat/kali-desktop");
+    const again = t.run();
+    expect(again.out).toContain(`installed ${next.slice(0, 7)}`);
+    expect(git(clone, "rev-parse", "HEAD")).toBe(next);
+  });
+
+  test("a clone left on another branch (fc-kali on feat/kali-desktop) is put back on main at refs/fleet/main (T216)", () => {
+    const t = setup();
+    expect(t.run().code).toBe(0);
+    const clone = join(t.home, "Documents", "GitHub", "FleetCommand");
+    git(clone, "checkout", "-q", "-b", "feat/kali-desktop");
+    writeFileSync(join(clone, "desk.txt"), "d\n");
+    git(clone, "add", ".");
+    git(clone, "commit", "-q", "-m", "desktop");
+    writeFileSync(join(t.src, "landed.txt"), "x\n");
+    git(t.src, "add", ".");
+    git(t.src, "commit", "-q", "-m", "landed");
+    const head = git(t.src, "rev-parse", "HEAD");
+    git(t.src, "update-ref", "refs/fleet/main", head);
+    const r = t.run();
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(`installed ${head.slice(0, 7)}`);
+    expect(git(clone, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
+    expect(git(clone, "rev-parse", "HEAD")).toBe(head);
+    expect(git(clone, "branch", "--list", "feat/kali-desktop")).toContain(
+      "feat/kali-desktop",
+    );
   });
 });

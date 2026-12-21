@@ -24,7 +24,7 @@
 //       place of the one installed for the window, to see a change before it lands.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
-import { getFleetHome } from "./fleet-home.ts";
+import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
 import { bunSocket } from "./live-socket.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { type ExecResult, runProgram } from "./screen-check-host.ts";
@@ -757,6 +757,17 @@ export function parseCheckArgs(args: string[]): Args | { error: string } {
   return o;
 }
 
+/** The machines `--compare-live` leaves out: the fleet settings' `suspended_machines` and `--skip`. */
+function skipList(o: Args, io: CheckIo): string[] {
+  let set: string[] = [];
+  try {
+    set =
+      readFleetSettings(io.fleetHome ?? getFleetHome())?.suspended_machines ??
+      [];
+  } catch {}
+  return [...new Set([...set, ...(o.skip ?? [])])].sort();
+}
+
 /** join.json's text from the fleet home (null when this machine never joined the store). */
 function readJoinText(home: string): string | null {
   try {
@@ -852,7 +863,7 @@ async function runHere(o: Args, io: CheckIo): Promise<number> {
                     err: "no live store password: run fleetctl livestore join",
                   };
             },
-            ...(o.compareLive ? { skip: o.skip ?? [] } : {}),
+            ...(o.compareLive ? { skip: skipList(o, io) } : {}),
           },
           liveSocket: bunSocket,
         }
@@ -886,7 +897,7 @@ async function runHere(o: Args, io: CheckIo): Promise<number> {
       keys: c?.keys ?? 0,
       compared: c?.compared ?? [],
       unshadowed: c?.unshadowed ?? [],
-      skipped: o.skip ?? [],
+      skipped: skipList(o, io),
       differences: c?.differences ?? [],
     };
     if (o.json) io.out(JSON.stringify(out));
@@ -897,7 +908,7 @@ async function runHere(o: Args, io: CheckIo): Promise<number> {
       if (out.error) io.out(out.error);
       io.out(`compared: ${out.compared.join(", ") || "nothing"}`);
       if (out.skipped.length)
-        io.out(`left out (cannot feed): ${out.skipped.join(", ")}`);
+        io.out(`not fed (suspended): ${out.skipped.join(", ")}`);
       if (out.unshadowed.length)
         io.out(`not drawn from live values yet: ${out.unshadowed.join(", ")}`);
       io.out(`${out.differences.length} difference(s)`);

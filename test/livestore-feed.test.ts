@@ -481,6 +481,38 @@ test("the watcher on a machine that has not joined writes nothing for the store 
   expect(existsSync(join(w.home, "live-store"))).toBe(false);
 });
 
+test("a watcher that started before the join starts feeding after it, with no restart (T216)", async () => {
+  const w = await watcherRig(false);
+  const store = fakeStore();
+  const stop = new AbortController();
+  const done = runWatcher({
+    ...quiet,
+    fleetHome: w.home,
+    signal: stop.signal,
+    liveFeed: { connect: store.connect, secrets: w.secrets },
+  });
+  try {
+    await Bun.sleep(300);
+    await appendEvent(w.repo, { kind: "message.say", actor: "a", data: {} });
+    await Bun.sleep(300);
+    expect(store.logs.size).toBe(0);
+    // `fleetctl livestore join` writes the join file while the watcher runs.
+    writeJoin(w.home, {
+      machine: "pc",
+      hub: "mac",
+      host: "127.0.0.1",
+      tcpPort: 4222,
+      wsPort: 8080,
+      joinedAt: new Date().toISOString(),
+    });
+    await waitFor(async () => store.logs.size > 0, 4000);
+    expect(store.logs.size).toBeGreaterThan(0);
+  } finally {
+    stop.abort();
+    await done;
+  }
+});
+
 // ------------------------------------------------------------------ a real server
 
 const useDocker = process.env.FLEET_LIVESTORE_TEST_DOCKER === "1";
