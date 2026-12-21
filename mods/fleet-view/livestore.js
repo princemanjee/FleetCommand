@@ -28,6 +28,9 @@ export const PING_EVERY_MS = 30000;
 export const ANSWER_MS = 10000;
 /** How often a bucket that did not exist yet is asked for again while connected. */
 export const MISSING_RETRY_MS = 30000;
+/** Task P26.SS5.SH1.T1: the window waits at most this long between tries while the store is down, so a store that comes
+ * back is read again within 10 s (the back-off alone reaches 30 s). livestart.js passes it as `retryMaxMs`. */
+export const DOWN_RETRY_MAX_MS = 5000;
 
 /** Wait before try number `attempt` (0 = the first retry): 1 s, 2 s, 4 s ... at most 30 s. */
 export function backoffMs(attempt) {
@@ -345,6 +348,7 @@ export function createLiveClient(o) {
   const answerMs = o.answerMs ?? ANSWER_MS;
   const pingMs = o.pingMs ?? PING_EVERY_MS;
   const missingMs = o.missingMs ?? MISSING_RETRY_MS;
+  const retryMax = o.retryMaxMs ?? BACKOFF_MAX_MS;
   let pass = null;
   let stopped = false;
   let sock = null;
@@ -550,7 +554,7 @@ export function createLiveClient(o) {
         if (stopped) break;
         const said = plainError(e, { host, user, pass });
         if (e instanceof AuthError) pass = null; // a join made since may have changed it: read it again next time
-        const wait = backoffMs(attempt);
+        const wait = Math.min(retryMax, backoffMs(attempt));
         // A session that was live starts the back-off again at 1 s.
         attempt = state.phase === "live" ? 1 : attempt + 1;
         setState({ phase: "down", error: said, attempt, nextTryAt: now() + (state.phase === "live" ? BACKOFF_FIRST_MS : wait) });

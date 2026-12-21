@@ -4,8 +4,8 @@
 // Only where `fleetctl livestore join` has run (<fleet home>/live-store/join.json): elsewhere nothing connects.
 import { WebSocket } from "websocket";
 import { readTextFile, writeTextFile, setShared } from "herdr";
-import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveUsable, demo } from "./lib.js";
-import { startLive, liveTmpName, parseJoin } from "./livestore.js";
+import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, setLivePending, seedLiveValues, liveUsable, demo } from "./lib.js";
+import { startLive, liveTmpName, parseJoin, DOWN_RETRY_MAX_MS } from "./livestore.js";
 import { liveSync } from "./decisions.js";
 
 export const SECRET_WINDOW = "livestore-window";
@@ -68,6 +68,8 @@ export function startLiveStore(cx) {
     const r = await fleetctlNow("local", ["screen", "live-save", tmp], {}, 20000);
     if (!r?.ok) throw new Error(`could not save live/last.json: ${r?.err ?? "fleetctl did not answer"}`);
   };
+  // Until join.json is read the window does not know a store is joined: no cross-machine read starts meanwhile.
+  setLivePending(true);
   cx.spawn(async () => {
     try {
       client = await startLive({
@@ -77,6 +79,11 @@ export function startLiveStore(cx) {
           const join = parseJoin(text);
           if (join) {
             setLiveWho({ here: join.machine });
+            // D10: the last values this window saved, drawn at once (marked "as of") until the store answers; also what a
+            // restart while the store is down draws. Read before the connection starts, so a first page never waits on it.
+            try { seedLiveValues(await readTextFile(`${await liveHome()}/live/last.json`)); } catch {}
+            setLiveState({ phase: "connecting", error: null });
+            redraw();
             const r = await fleetctlNow("local", ["plan", "home"], { json: true }, 20000).catch(() => null);
             setLiveWho({ home: planHomeName(r?.json, join.machine) });
           }
@@ -90,10 +97,13 @@ export function startLiveStore(cx) {
         onState: (s) => { setLiveState(s); redraw(); },
         onBatch: redraw,
         saveFile,
+        retryMaxMs: DOWN_RETRY_MAX_MS,
       });
     } catch (e) {
       setLiveState({ phase: "down", error: `The live connection could not start (${String(e?.message ?? e).split(/\r?\n/)[0]}).` });
       redraw();
+    } finally {
+      setLivePending(false);
     }
   });
   // This machine's holds settled once a minute while the pages read memory (see SETTLE_EVERY_MS): a program on this
