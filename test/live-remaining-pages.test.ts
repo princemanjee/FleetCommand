@@ -53,33 +53,15 @@ describe("the fan-out refresh (decisions D4, D7 step 5)", () => {
     lib.setLiveWho({ here: "mac", home: "mac" });
     lib.setLiveState({ phase: "live", error: null });
     const before = lib.fleetctlStarts();
-    const mine = await lib.spendCall(
-      "local",
-      "panel",
-      ["spend", "panel"],
-      { json: true },
-      1000,
-    );
+    const mine = lib.liveSpendRead("local", "panel");
     expect(mine).toEqual({
       ok: true,
       json: { day: "2026-12-21", total: { cost_usd: 2 } },
       err: "",
     });
-    const bad = await lib.spendCall(
-      "fc-a",
-      "usage",
-      ["usage"],
-      { fleet: "fc-a", json: true },
-      1000,
-    );
+    const bad = lib.liveSpendRead("fc-a", "usage");
     expect(bad).toMatchObject({ ok: false, err: "usage: boom" });
-    const none = await lib.spendCall(
-      "pc",
-      "panel",
-      ["spend", "panel"],
-      { fleet: "pc", json: true },
-      1000,
-    );
+    const none = lib.liveSpendRead("pc", "panel");
     expect(none.ok).toBe(false);
     expect(lib.fleetctlStarts()).toBe(before);
   });

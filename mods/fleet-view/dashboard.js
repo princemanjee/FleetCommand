@@ -12,7 +12,7 @@ import {
   say, taskSets, taskCopies,
   showAgentTerminal, agentMachine, machineChip, agentTags, tagChips, machineShort, shortAgentName,
   machineOnline, machineDegraded, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
-  liveUsable, liveJoined, spendCall, liveRevNow, liveMachinesNow, liveBearingsNow, listAllProjectsLive, liveEventsNow,
+  liveUsable, liveJoined, liveSpendRead, liveRevNow, liveMachinesNow, liveBearingsNow, listAllProjectsLive, liveEventsNow,
 } from "./lib.js";
 import { ALL, targetFleets, loadFleetChoices, selectedBearings } from "./fleetsel.js";
 import { sparkLine, columnChart, legend, heatGrid, loadColor, fmtNum } from "./charts.js";
@@ -130,7 +130,7 @@ function refreshUsage(cx) {
     try {
       const names = usageFleets(await loadFleetChoices());
       const got = await Promise.all(names.map(async (fleet) => {
-        const r = await spendCall(fleet, "usage", ["usage"], isLocalFleet(fleet) ? { json: true } : { fleet, json: true }, 120000);
+        const r = liveJoined() ? liveSpendRead(fleet, "usage") : await hp(["usage"], isLocalFleet(fleet) ? { json: true } : { fleet, json: true }, 120000);
         return r.ok && r.json ? r.json : null;
       }));
       const ok = got.filter(Boolean);
