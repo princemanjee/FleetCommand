@@ -4,7 +4,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { T } from "./tokens.js";
-import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear } from "./lib.js";
+import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, liveGet, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear } from "./lib.js";
 import { emptyLine } from "./ide.js";
 import { demoPlanItems } from "./demo.js";
 import {
@@ -42,7 +42,9 @@ export async function loadPlan(p, s = {}) {
     if (!r.ok) return { error: r.err || "No plan", model: null, labels: s.labels ?? null };
     rows = r.json ?? [];
   }
-  let labels = s.labels ?? null;
+  // The level names: the live values carry them with the plan (task P10.SS1.SH1.T230: `plan export` is the whole plan, 3.8 MB
+  // for FleetCommand, read in full for its labels); else `plan export`.
+  let labels = s.labels ?? (hasItems(p) && p.planLabels && typeof p.planLabels === "object" && !Array.isArray(p.planLabels) ? levelNames(p.planLabels) : null);
   if (!labels) {
     const r = await fc(p, planLabelsCall(rootOf(p)));
     labels = labelsFromExport(r.ok ? r.out : "");
@@ -61,6 +63,7 @@ export function reloadPlan(host, p, cx) {
       const r = await loadPlan(p, s);
       s.error = r.error;
       s.model = r.model;
+      s.detailAsked = null;
       s.labels = r.labels;
       s.rows = p?.planItems ?? null;
       if (r.model && s.open.size === 0) for (const e of childrenOf(r.model, null)) s.open.add(e.id);
@@ -139,12 +142,15 @@ function workflowsCard(t, s) {
 }
 
 // ---------------------------------------------------------------- board
+// Task P10.SS1.SH1.T230: the most cards one board column draws. FleetCommand's whole board is about 1,800 cards; drawing
+// them all took longer than the window gives one draw, so the draw was cut off and the tab never left "Reading the plan…".
+export const BOARD_CARDS = 30;
 function board(host, t, p, s) {
   const cols = boardColumns(s.model, s.scope);
   return h_flex().gap(T.sp.md).items_start().children(cols.map((c) => v_flex().id(`mp-plan-col-${c.status}`).w(190).flex_none().gap(T.sp.sm)
     .child(h_flex().gap(T.sp.sm).items_center().h(T.h.rowDense).text_size(T.text.xs).font_medium().text_color(t.muted)
       .child(statusDot(c.status)).child(TASK_EN[c.status]).child(div().text_color(t.dim).child(String(c.tasks.length))))
-    .children(c.tasks.map((x) => {
+    .children(c.tasks.slice(0, BOARD_CARDS).map((x) => {
       const wait = waitingOn(s.model, x);
       const [plabel, pcolor] = PRIO[x.priority] ?? PRIO.normal;
       return v_flex().id(`mp-plan-card-${x.id}`).p(T.sp.md).gap(4).rounded(T.r.ctrl).bg(s.sel === x.id ? t.selected : t.surface).border_1().border_color(t.border)
@@ -155,7 +161,9 @@ function board(host, t, p, s) {
           .child(div().text_color(pcolor).child(plabel))
           .when(wait.length > 0, (el) => el.child(div().text_color(WARN).child(`after ${wait.join(", ")}`))))
         .child(delegateRow(host, t, p, s, x));
-    }))));
+    }))
+    .when(c.tasks.length > BOARD_CARDS, (el) => el.child(div().id(`mp-plan-col-${c.status}-more`).text_size(T.text.xs).text_color(t.dim).whitespace_normal()
+      .child(`${c.tasks.length - BOARD_CARDS} more. Pick a ${s.model.names.epic ?? "Planet"}, ${s.model.names.feature ?? "Space Station"} or ${s.model.names.sprint ?? "Ship"} above to see only its tasks.`)))));
 }
 
 // ---------------------------------------------------------------- delegate (task P21.SS2.SH1.T1)
@@ -238,6 +246,59 @@ async function loadMessages(p, s) {
   try { rows = r.ok ? (r.json ?? JSON.parse(r.out)) : null; } catch { rows = null; }
   s.panel.messages = r.ok ? { rows: messageStateLines(rows) } : { error: r.err };
 }
+// Task P10.SS1.SH1.T230: a task from the live values comes without its write-up (livestore.js keepValue); it is read whole
+// from the store when its detail shows. A work item's detail also reads its task's. The key's id as the store writes it
+// (src/livestore-keys.ts idToken).
+const idKey = (id) => String(id ?? "").replace(/[^A-Za-z0-9_.=/-]/g, "_").replace(/\.{2,}/g, ".").replace(/^\.+|\.+$/g, "") || "_";
+function wantDetail(p, s, x, cx) {
+  const w = p?.liveWhere;
+  if (!w || !x) return;
+  // Read once per task until Refresh (s.detailAsked: id -> its write-up, or null while it is being read); a plan built
+  // again from newer values gets the write-ups already read.
+  const asked = (s.detailAsked ??= new Map());
+  const put = (y, d) => { y.detail = d.detail; y.detail_sources = d.detail_sources; delete y.detailLeft; };
+  const need = [];
+  for (const y of [x, x.level === "item" && x.parent != null ? s.model.byId.get(x.parent) : null]) {
+    if (!y?.detailLeft) continue;
+    const had = asked.get(y.id);
+    if (had) put(y, had);
+    else if (had === undefined) need.push(y);
+  }
+  if (!need.length) return;
+  for (const y of need) asked.set(y.id, null);
+  cx.spawn(async (cx) => {
+    for (const y of need) {
+      try {
+        const v = await liveGet("tasks", `${w.machine}.${w.spacedock}.${idKey(y.id)}`);
+        if (v && typeof v === "object") {
+          const d = { detail: v.detail, detail_sources: v.detail_sources };
+          asked.set(y.id, d);
+          put(s.model?.byId.get(y.id) ?? y, d);
+        }
+      } catch {}
+    }
+    cx.notify();
+  });
+}
+
+// The palette's "project-plan-pick:<spacedock>|<id>" (task P10.SS1.SH1.T230): kept until that spacedock's Plan tab has its
+// plan, then applied there once, as clicks down the tree to the item would.
+let PICK = null;
+export function planPick(slug, id) { PICK = { slug: String(slug ?? ""), id: String(id ?? "") }; }
+function applyPick(p, s) {
+  if (!PICK || PICK.slug !== p?.slug || !s.model) return;
+  const want = s.model.byId.get(PICK.id);
+  PICK = null;
+  if (!want) return;
+  for (let cur = want.parent != null ? s.model.byId.get(want.parent) : null, hops = 0; cur && hops < 64; hops++) {
+    s.open.add(cur.id);
+    cur = cur.parent != null ? s.model.byId.get(cur.parent) : null;
+  }
+  // Applied during a draw, where no field may be made: the chat field comes with the next click on a task.
+  if (want.level === "task" || want.level === "item") { s.sel = want.id; s.tab = "detail"; s.open.add(want.id); }
+  else { s.scope = want.id; s.open.add(want.id); }
+}
+
 function selectTask(p, s, id) {
   s.sel = id;
   s.tab = "detail";
@@ -335,7 +396,9 @@ export function planTab(host, t, p, cx) {
   if (!s.model) {
     return emptyLine(t, "mp-plan-empty", s.loading ? "Reading the plan…" : s.error ?? "No plan yet.", s.error ? ["Try again", (_e, c) => { s.error = null; reloadPlan(host, p, c); }] : null);
   }
+  applyPick(p, s);
   const x = s.sel ? s.model.byId.get(s.sel) : null;
+  if (x && (x.level === "task" || x.level === "item")) wantDetail(p, s, x, cx);
   const scope = s.scope ? s.model.byId.get(s.scope) : null;
   return h_flex().gap(T.sp.lg).items_start()
     .child(v_flex().flex_1().min_w(0).gap(T.sp.lg)

@@ -154,6 +154,17 @@ export function runCommand(c) {
     import("./mailbox.js").then((m) => { if (!m.openMailboxItem(mo[1])) toast("Not in the Mailbox", mo[1].trim(), "warning"); openMailbox(); showCenter("mp-view"); });
     return;
   }
+  // "project-plan-pick:<spacedock>|<id>" opens that spacedock's Plan tab with the item's branch open down to it and picks
+  // it as a click on its row does (a Task: its detail), so a check can drive the real window (task P10.SS1.SH1.T230).
+  const pp = /^project-plan-pick[:=]([^|]+)\|(.+)$/.exec(String(c));
+  if (pp) {
+    const slug = cachedSpacedock(pp[1].trim())?.slug ?? pp[1].trim();
+    import("./planview.js").then((m) => m.planPick(slug, pp[2].trim())).catch(() => {});
+    setShared("mp.project", slug);
+    setShared("mp.view", { kind: "project", slug, tab: "plan" });
+    showCenter("mp-view");
+    return;
+  }
   // "plan-open:<id>" opens the plans page at that item, its branch open down to it; "plan-pick:<id>" also shows its
   // detail, as a click on its row does, so a check can drive the real window (task P10.SS1.SH1.T84).
   const pg = /^plan-(open|pick)[:=](.+)$/.exec(String(c));

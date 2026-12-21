@@ -268,7 +268,7 @@ export function liveProjects(values, { here, build, slug, normalizeAgent, fleetL
       name, slug: slug(fleet, name), dupe: false, path: str(listing.path), dir: str(listing.path), portable: str(listing.portable), remote: str(listing.remote), strays: [],
       fleet, fleetName: fleetLabelOf(fleet), fleetLabel: fleetLabelOf(fleet), local: fleet === "local", exists: listing.missing !== true,
       missing: Boolean(listing.missing), status: "active", desc: str(meta.title), registered_at: null, writable: true, machines: [],
-      agents: normalized, planItems, sprints: planItems.filter((x) => x.level === "sprint"), spaceStations: view.spaceStations, ships: view.ships,
+      agents: normalized, planItems, planLabels: meta.labels ?? null, liveWhere: { machine: m, spacedock: sd }, sprints: planItems.filter((x) => x.level === "sprint"), spaceStations: view.spaceStations, ships: view.ships,
       berths: arr(listing.berths), sources: [], skillSources: [], holds: [], health: listing.health ?? null, tasks: view.tasks,
       planAt: Number.isFinite(listing.planAt) ? new Date(listing.planAt).toISOString() : null, memory: null,
       // The agents' state as the store holds it, by name: liveAgent (lib.js) reads it where no terminal is known.

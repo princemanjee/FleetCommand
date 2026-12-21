@@ -1197,6 +1197,11 @@ export function seedLiveValues(text) {
 // start (livestart.js; a check sets them for its stand-in connection).
 export function setLiveWho({ here, home } = {}) { if (here !== undefined) LIVE.here = here; if (home !== undefined) LIVE.home = home; }
 export const liveHere = () => LIVE.here ?? null;
+/** Task P10.SS1.SH1.T230: one value read whole from the store (livestart.js sets how), or a rejection while not connected. */
+export function setLiveGet(fn) { LIVE.get = typeof fn === "function" ? fn : null; }
+export function liveGet(bucket, key) {
+  return LIVE.get && liveUsable() ? Promise.resolve().then(() => LIVE.get(bucket, key)) : Promise.reject(new Error("the live store is not connected"));
+}
 /** True from the window's start until join.json has been read (task P26.SS5.SH1.T1): no cross-machine read meanwhile. */
 export function setLivePending(on) { LIVE.pending = Boolean(on); }
 /**
@@ -1272,11 +1277,23 @@ export function liveRevNow() {
   const v = LIVE.values;
   return typeof v.revOf === "function" ? v.revOf(...PAGE_BUCKETS) : v.rev;
 }
+/** A build of every live project that took this long (ms) is not done again for LIVE_PROJECTS_MIN_MS. */
+export const LIVE_PROJECTS_SLOW_MS = 25;
+export const LIVE_PROJECTS_MIN_MS = 2000;
 /** Every spacedock once, with its plan, tasks and agents, from the live values. Kept until the values change. */
 export function liveProjectsNow() {
   const c = LIVE.proj;
   const rev = liveRevNow();
   if (c && c.rev === rev && c.here === LIVE.here && c.home === (LIVE.home ?? null)) return c.list;
+  // Task P10.SS1.SH1.T230: a build that costs real time is not done again on every change. FleetCommand's values change
+  // every few hundred ms and its plan (two copies of 2,300 tasks) took 70 to 320 ms to build again in the window's runtime:
+  // the window did little else, and a draw that started a build was cut off before it ended, so the Spacedocks list and the
+  // project pages never drew. The last list stands until LIVE_PROJECTS_MIN_MS (or 8 builds' time) has passed; the pages
+  // read again on their own timer.
+  const now = Date.now();
+  if (c && c.here === LIVE.here && c.home === (LIVE.home ?? null) && (LIVE.projMs ?? 0) >= LIVE_PROJECTS_SLOW_MS
+    && now - (LIVE.projTry ?? 0) < Math.max(LIVE_PROJECTS_MIN_MS, 8 * LIVE.projMs)) return c.list;
+  LIVE.projTry = now;
   // Only the spacedocks whose values changed since the last build are built again (a plan of hundreds of tasks costs real
   // time in the window's runtime): the changed keys name them. A new connection, a new machine name or plan home: all.
   const d = (LIVE.dirty ??= { values: null, set: new Set(), cache: new Map(), all: true, unsub: null });
@@ -1292,6 +1309,7 @@ export function liveProjectsNow() {
   });
   d.set = new Set(); d.all = false;
   LIVE.proj = { rev, here: LIVE.here, home: LIVE.home ?? null, list };
+  LIVE.projMs = Date.now() - now;
   cacheSpacedocks(list);
   return list;
 }
@@ -2654,8 +2672,20 @@ export function buildPlanView(planItems, { ships, berths, holds, health, reserva
     }
     return null;
   };
-  const kidsOf = (id) => items.filter((y) => String(y.parent ?? "") === String(id));
-  const leaves = (id) => kidsOf(id).flatMap((y) => (y.level === "task" || !y.level ? [y] : leaves(y.id)));
+  // Task P10.SS1.SH1.T230: each item's children found once (a scan of every item per parent, again for each level above,
+  // made a plan of 2,300 items cost a quarter of a second in the window's runtime on every live change; the runtime cuts
+  // a job that long off, and the pages that wait on it never drew).
+  const kids = new Map();
+  for (const y of items) { const k = String(y.parent ?? ""); const l = kids.get(k); if (l) l.push(y); else kids.set(k, [y]); }
+  const kidsOf = (id) => kids.get(String(id)) ?? [];
+  const leafMemo = new Map();
+  const leaves = (id, depth = 0) => {
+    const k = String(id);
+    if (leafMemo.has(k)) return leafMemo.get(k);
+    const out = depth > 16 ? [] : kidsOf(k).flatMap((y) => (y.level === "task" || !y.level ? [y] : leaves(y.id, depth + 1)));
+    leafMemo.set(k, out);
+    return out;
+  };
   const holdsOf = (id) => openHolds.filter((h) => String(h.gates?.id ?? "") === String(id) || String(h.id) === String(id));
   const unmetAfter = (x) => arr(x.after).filter((d) => byId.get(String(d))?.status !== "done");
   const blockedReason = (x) => {
