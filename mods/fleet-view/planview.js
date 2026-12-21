@@ -4,7 +4,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { T } from "./tokens.js";
-import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, liveGet, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear } from "./lib.js";
+import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, liveGet, liveUsable, liveProjectsNow, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear } from "./lib.js";
 import { emptyLine } from "./ide.js";
 import { demoPlanItems } from "./demo.js";
 import {
@@ -28,6 +28,17 @@ const fc = (p, [positional, options], timeout) => fleetctlFor(p?.fleet, position
 // Read the plan: the rows (the spacedock's snapshot already holds them: no program; else `plan ls --json`) and
 // the level names (`plan export`, once per spacedock). A demo spacedock's plan is laid out from its own tasks
 // with the default names: its folder is made up, so fleetctl is never run (bug B15).
+const labelsOf = (o) => (o && typeof o === "object" && !Array.isArray(o) ? levelNames(o) : null);
+// The live values' copy of this spacedock when it holds the plan, else null (task P10.SS1.SH1.T230).
+function liveCopy(p) {
+  if (!p?.slug || !liveUsable()) return null;
+  try {
+    const x = liveProjectsNow().find((y) => y.slug === p.slug);
+    return hasItems(x) ? x : null;
+  } catch {
+    return null;
+  }
+}
 export async function loadPlan(p, s = {}) {
   if (demo()) {
     const rows = demoPlanItems(p), labels = levelNames(null);
@@ -36,15 +47,19 @@ export async function loadPlan(p, s = {}) {
   // Task P10.SS1.SH1.T230: no items is not "no plan". A project built from live values the store did not send (a window
   // that never finished its first read, or a machine whose tasks it does not read) has planItems []; the page drew
   // "0 Tasks" and an empty tree for every project, on every machine. The plan is read from its copy then.
-  let rows = hasItems(p) ? p.planItems : null;
+  // The spacedock open on screen is read from its own fleetctl snapshot (3.5 MB for FleetCommand), which the window may cut
+  // off or not have yet; `plan ls` and `plan export` are 3.9 and 3.8 MB more, which it cuts off every time, so the tab
+  // stayed on "Reading the plan…". The live values hold the same plan: their copy of this spacedock is used first.
+  const lp = liveCopy(p);
+  let rows = hasItems(p) ? p.planItems : lp ? lp.planItems : null;
   if (!rows) {
     const r = await fc(p, planListCall(rootOf(p)));
     if (!r.ok) return { error: r.err || "No plan", model: null, labels: s.labels ?? null };
     rows = r.json ?? [];
   }
-  // The level names: the live values carry them with the plan (task P10.SS1.SH1.T230: `plan export` is the whole plan, 3.8 MB
-  // for FleetCommand, read in full for its labels); else `plan export`.
-  let labels = s.labels ?? (hasItems(p) && p.planLabels && typeof p.planLabels === "object" && !Array.isArray(p.planLabels) ? levelNames(p.planLabels) : null);
+  // The level names: the live values carry them with the plan (`plan export` is the whole plan, read in full for its
+  // labels); else `plan export`.
+  let labels = s.labels ?? labelsOf(hasItems(p) ? p.planLabels : null) ?? labelsOf(lp?.planLabels);
   if (!labels) {
     const r = await fc(p, planLabelsCall(rootOf(p)));
     labels = labelsFromExport(r.ok ? r.out : "");
@@ -52,15 +67,29 @@ export async function loadPlan(p, s = {}) {
   return { error: null, model: buildPlanModel(rows, labels), labels, rows };
 }
 
+/** A plan read still running after this long (ms) is started again (task P10.SS1.SH1.T230): one that runs fleetctl. */
+export const READ_AGAIN_MS = 8000;
+/** The same for a read from memory (the project's items or the live values'), which takes well under 100 ms. */
+export const READ_AGAIN_MEMORY_MS = 1500;
 export function reloadPlan(host, p, cx) {
   const s = state(host, p);
-  if (s.loading) return;
+  // Task P10.SS1.SH1.T230: a read the window cut off (it lets no job run long: building FleetCommand's 2,300-item plan,
+  // about 40 ms, was stopped part way in about one window in three) never ends, so one still running after its limit is
+  // given up and started again; a timer draws the tab again then, as nothing else may.
+  if (s.loading && Date.now() - (s.loadingAt ?? 0) < (s.loadingLimit ?? READ_AGAIN_MS)) return;
   s.loading = true;
+  s.loadingAt = Date.now();
+  s.loadingLimit = hasItems(p) || liveCopy(p) ? READ_AGAIN_MEMORY_MS : READ_AGAIN_MS;
+  try {
+    cx.timer?.after?.(s.loadingLimit + 50, (c) => c?.notify?.());
+  } catch {}
+  const mine = (s.readNo = (s.readNo ?? 0) + 1);
   cx.spawn(async (cx) => {
     // Task P10.SS1.SH1.T230: the plan draws as soon as it is read; the workflow runs and terminals follow. A read that
     // throws ends as an error line, never as a tab that loads for ever.
     try {
       const r = await loadPlan(p, s);
+      if (mine !== s.readNo) return; // a newer read was started meanwhile
       s.error = r.error;
       s.model = r.model;
       s.detailAsked = null;
@@ -68,6 +97,7 @@ export function reloadPlan(host, p, cx) {
       s.rows = p?.planItems ?? null;
       if (r.model && s.open.size === 0) for (const e of childrenOf(r.model, null)) s.open.add(e.id);
     } catch (e) {
+      if (mine !== s.readNo) return;
       s.error = String(e?.message ?? e).split(/\r?\n/)[0] || "The plan could not be read";
     }
     s.loading = false;
@@ -251,7 +281,7 @@ async function loadMessages(p, s) {
 // (src/livestore-keys.ts idToken).
 const idKey = (id) => String(id ?? "").replace(/[^A-Za-z0-9_.=/-]/g, "_").replace(/\.{2,}/g, ".").replace(/^\.+|\.+$/g, "") || "_";
 function wantDetail(p, s, x, cx) {
-  const w = p?.liveWhere;
+  const w = p?.liveWhere ?? liveCopy(p)?.liveWhere; // a project read from its snapshot has none (task P10.SS1.SH1.T230)
   if (!w || !x) return;
   // Read once per task until Refresh (s.detailAsked: id -> its write-up, or null while it is being read); a plan built
   // again from newer values gets the write-ups already read.
@@ -392,7 +422,7 @@ export function planTab(host, t, p, cx) {
   // A newer snapshot of the spacedock: the plan is built again from it (no program). An empty one never replaces a plan
   // read from its copy (task P10.SS1.SH1.T230).
   if (s.model && s.labels && hasItems(p) && s.rows !== p.planItems) { s.model = buildPlanModel(p.planItems, s.labels); s.rows = p.planItems; }
-  if (!s.model && !s.loading && !s.error) reloadPlan(host, p, cx);
+  if (!s.model && !s.error) reloadPlan(host, p, cx); // reloadPlan starts one read, and again only after READ_AGAIN_MS
   if (!s.model) {
     return emptyLine(t, "mp-plan-empty", s.loading ? "Reading the plan…" : s.error ?? "No plan yet.", s.error ? ["Try again", (_e, c) => { s.error = null; reloadPlan(host, p, c); }] : null);
   }

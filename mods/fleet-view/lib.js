@@ -1468,6 +1468,13 @@ export async function spacedockData(sd) {
     const other = fromOthers();
     // A spacedock just opened shows what the others' refresh already has while its own first read runs.
     if (!e.tried && other) { e.tried = true; e.val = other; e.startAt = ST.snaps.startAt; e.endAt = ST.snaps.endAt; }
+    // Task P10.SS1.SH1.T230: with the live store there is no other answer; the page waited for its own snapshot (3.5 MB for
+    // FleetCommand, a second or more to read and more for the window to take in) and drew a skeleton meanwhile. It draws
+    // the live values' copy now, and its own snapshot when that is in.
+    if (!e.tried && !other && liveUsable()) {
+      const l = liveSnapshotOf(sd);
+      if (l && Array.isArray(l.plan) && l.plan.length) { e.tried = true; e.val = l; e.startAt = 0; e.endAt = 0; }
+    }
     const own = await fromEntry(e, ON_SCREEN_EVERY, fetch);
     return ST.snaps.endAt > e.endAt && other ? other : own ?? other;
   }

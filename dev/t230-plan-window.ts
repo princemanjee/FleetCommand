@@ -169,6 +169,12 @@ try {
   run(["do", "layout.switch", "--name", "fleet-view"]);
   await sleep(Number(flag("settle") ?? "15000"));
   shot("0-start");
+  // --pages <kind>,<kind>: other views shot first (projects-page: the Spacedocks page the owner opens the project from).
+  for (const kind of (flag("pages") ?? "").split(",").filter(Boolean)) {
+    run(["do", `fleet-view.go:${kind}`]);
+    await sleep(4000);
+    shot(`page-${kind}`);
+  }
   const picks = (flag("picks") ?? "").split(",").filter(Boolean);
   for (const name of projects) {
     run(["do", `fleet-view.go:project:${name}@plan`]);
