@@ -1,0 +1,269 @@
+// Task P26.SS4.SH1.T3: Machines, Ship's Log, Topology and Bugs read the live values (mods/fleet-view/livepages.js): no program,
+// no file, no other machine. The fan-out refresh starts only where no store is joined (lib.js).
+import { describe, expect, test } from "bun:test";
+
+// @ts-expect-error plain JS module of the FleetView mod
+const pages: any = await import("../mods/fleet-view/livepages.js");
+// @ts-expect-error plain JS module of the FleetView mod
+const store: any = await import("../mods/fleet-view/livestore.js");
+
+function filled() {
+  const v = new store.LiveValues();
+  v.set(
+    "fleet",
+    "mac._.machine",
+    { reachable: true, os: "darwin", version: "1.0" },
+    1,
+  );
+  v.set("fleet", "pc._.machine", { reachable: false, os: "win32" }, 1);
+  v.set("fleet", "fc-a._.machine", { reachable: true, os: "linux" }, 1);
+  return v;
+}
+
+describe("liveBugs", () => {
+  test("a bug's state comes from its Task, as `bug list` gives it", () => {
+    const v = filled();
+    v.set(
+      "bugs",
+      "mac.FleetCommand.B1",
+      {
+        id: "B1",
+        project: "FleetCommand",
+        title: "x",
+        task: "P1.T1",
+        created: "2026-12-01",
+      },
+      1,
+    );
+    v.set(
+      "bugs",
+      "mac.FleetCommand.B2",
+      {
+        id: "B2",
+        project: "FleetCommand",
+        title: "y",
+        task: "P1.T2",
+        created: "2026-12-02",
+      },
+      1,
+    );
+    v.set(
+      "bugs",
+      "mac.FleetCommand.B3",
+      {
+        id: "B3",
+        project: "FleetCommand",
+        title: "z",
+        task: "P1.T9",
+        created: "2026-12-03",
+      },
+      1,
+    );
+    v.set(
+      "tasks",
+      "mac.FleetCommand.P1.T1",
+      { id: "P1.T1", title: "Fix B1", status: "done", completed: "2026-12-05" },
+      1,
+    );
+    v.set(
+      "tasks",
+      "mac.FleetCommand.P1.T2",
+      { id: "P1.T2", title: "Fix B2", status: "doing" },
+      1,
+    );
+    const out = pages.liveBugs(v, { here: "mac" });
+    const mac = out.find((x: any) => x.fleet === "local");
+    const by = Object.fromEntries(mac.json.bugs.map((b: any) => [b.id, b]));
+    expect(by.B1).toMatchObject({
+      state: "closed",
+      closed: "2026-12-05",
+      task_status: "done",
+      task_title: "Fix B1",
+    });
+    expect(by.B2).toMatchObject({ state: "fixing", closed: null });
+    expect(by.B3).toMatchObject({
+      state: "open",
+      task_status: "missing",
+      task_title: null,
+    });
+  });
+  test("every known machine answers; an unreachable one says so", () => {
+    const out = pages.liveBugs(filled(), { here: "mac" });
+    expect(out.map((x: any) => x.fleet).sort()).toEqual([
+      "fc-a",
+      "local",
+      "pc",
+    ]);
+    const pc = out.find((x: any) => x.fleet === "pc");
+    expect(pc.ok).toBe(false);
+    expect(out.find((x: any) => x.fleet === "local").ok).toBe(true);
+  });
+});
+
+describe("liveShipsLog", () => {
+  test("lines of one spacedock become entries and a rank tree", () => {
+    const v = filled();
+    v.set(
+      "log",
+      "mac.FleetCommand.r1",
+      {
+        id: "r1",
+        ts: "2026-12-01T10:00:00Z",
+        kind: "message.say",
+        from: "ty",
+        to: "P1.SS1.SH1.T1",
+        text: "go",
+      },
+      1,
+    );
+    v.set(
+      "log",
+      "mac.FleetCommand.r2",
+      {
+        id: "r2",
+        ts: "2026-12-01T10:05:00Z",
+        kind: "ship.report",
+        from: "cmd-P1.SS1.SH1.T1",
+        state: "working",
+        text: "on it",
+      },
+      1,
+    );
+    v.set(
+      "log",
+      "mac.FleetCommand.r3",
+      {
+        id: "r3",
+        ts: "2026-12-01T10:06:00Z",
+        kind: "supervisor.nudge",
+        task: "P1.SS1.SH1.T1",
+        text: "quiet 10 min",
+      },
+      1,
+    );
+    v.set(
+      "log",
+      "mac.Other.r4",
+      {
+        id: "r4",
+        ts: "2026-12-01T10:07:00Z",
+        kind: "message.say",
+        from: "a",
+        to: "b",
+        text: "hi",
+      },
+      1,
+    );
+    const logs = pages.liveShipsLog(v, { here: "mac" });
+    const fc = logs.find(
+      (l: any) => l.fleet === "local" && l.spacedock === "FleetCommand",
+    );
+    expect(
+      fc.log.entries.map((e: any) => [e.id, e.kind, e.from, e.to]),
+    ).toEqual([
+      ["r1", "say", "admiral", "P1.SS1.SH1.T1"],
+      ["r2", "report", "P1.SS1.SH1.T1", "first-mate"],
+      ["r3", "supervisor", "first-mate", "P1.SS1.SH1.T1"],
+    ]);
+    expect(fc.log.entries[2]).toMatchObject({
+      action: "nudge",
+      task: "P1.SS1.SH1.T1",
+    });
+    const ids = fc.log.nodes.map((n: any) => n.id);
+    expect(ids).toContain("admiral");
+    expect(ids).toContain("first-mate");
+    expect(
+      fc.log.nodes.find((n: any) => n.id === "P1.SS1.SH1.T1"),
+    ).toMatchObject({ rank: "commander", parent: "first-mate", count: 3 });
+    expect(logs.find((l: any) => l.spacedock === "Other")).toBeTruthy();
+  });
+});
+
+describe("liveTopology", () => {
+  test("each machine is a fleet with its spacedocks, ships and agents by rank", () => {
+    const v = filled();
+    v.set(
+      "spacedocks",
+      "mac.FleetCommand.listing",
+      {
+        name: "FleetCommand",
+        path: "/x/fc",
+        ships: [
+          {
+            id: "P1.SS1.SH1",
+            status: "doing",
+            branch: "b",
+            commanding_officer: { rank: "commander", task: "P1.SS1.SH1.T1" },
+          },
+        ],
+      },
+      1,
+    );
+    v.set(
+      "agents",
+      "mac.FleetCommand.first-mate",
+      {
+        task: "first-mate",
+        name: "first-mate",
+        rank: "first-mate",
+        terminal: "t1",
+        live: { status: "working" },
+      },
+      1,
+    );
+    v.set(
+      "agents",
+      "mac.FleetCommand.P1.SS1.SH1.T1",
+      {
+        task: "P1.SS1.SH1.T1",
+        name: "P1.SS1.SH1.T1",
+        rank: "commander",
+        ship: "P1.SS1.SH1",
+        terminal: "t2",
+        live: { status: "idle" },
+      },
+      1,
+    );
+    v.set(
+      "agents",
+      "mac.FleetCommand.P1.SS1.SH1.T1.TG1",
+      {
+        task: "P1.SS1.SH1.T1.TG1",
+        rank: "fighter",
+        ship: "P1.SS1.SH1",
+        terminal: "t3",
+        live: { status: "working" },
+      },
+      1,
+    );
+    v.set(
+      "agents",
+      "mac.FleetCommand.P1.SS1.SH1.T2",
+      {
+        task: "P1.SS1.SH1.T2",
+        rank: "commander",
+        ship: "P1.SS1.SH1",
+        gone: { at: "x" },
+      },
+      1,
+    );
+    const fleets = pages.liveTopology(v, { here: "mac" });
+    const local = fleets.find((f: any) => f.name === "local");
+    expect(local).toMatchObject({ local: true, reachable: true });
+    expect(local.first_mate).toMatchObject({ address: "t1", state: "working" });
+    const sd = local.spacedocks[0];
+    expect(sd.name).toBe("FleetCommand");
+    expect(sd.ships[0].commanders.map((a: any) => a.address)).toEqual(["t2"]);
+    expect(sd.ships[0].fighters.map((a: any) => a.address)).toEqual(["t3"]);
+    expect(local.counts).toEqual({
+      spacedocks: 1,
+      ships: 1,
+      captains: 0,
+      commanders: 1,
+      fighters: 1,
+    });
+    expect(fleets.find((f: any) => f.name === "pc")).toMatchObject({
+      reachable: false,
+    });
+  });
+});

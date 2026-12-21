@@ -306,3 +306,191 @@ export function liveConversation(values, { here }, project) {
   events.sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
   return { events, send: project.slug, copies: [project.slug], many: false, key: null };
 }
+
+// ------------------------------------------------------------------------------------------- Machines, Bugs, Ship's Log, Topology
+// Task P26.SS4.SH1.T3.
+
+/** The machines the store knows, this one first: every machine that put a state value. */
+function machinesOf(values, here) {
+  return [...knownMachines(values)].sort((a, b) => Number(b === here) - Number(a === here) || a.localeCompare(b));
+}
+
+/**
+ * `bug list --json` of each machine, from the `bugs` values and the Tasks they name: [{ fleet, ok, json: { bugs }, err }].
+ * A bug's state is read from its Task as src/bugs.ts viewOf does: open while the Task waits, fixing while it is worked or
+ * in review, closed when it is done (the day it was completed).
+ */
+export function liveBugs(values, { here } = {}) {
+  const by = new Map(machinesOf(values, here).map((m) => [m, []]));
+  for (const [k, b] of values.entries("bugs")) {
+    const p = splitKey(k);
+    if (!p || !b || typeof b !== "object") continue;
+    const t = obj(values.get("tasks", key(p.machine, p.spacedock, str(b.task))));
+    const status = t.status ? str(t.status) : "missing";
+    (by.get(p.machine) ?? by.set(p.machine, []).get(p.machine)).push({
+      ...b, task_status: status, task_title: t.title == null ? null : str(t.title),
+      state: status === "done" ? "closed" : status === "doing" || status === "review" ? "fixing" : "open",
+      closed: status === "done" ? (t.completed ?? null) : null,
+    });
+  }
+  const up = (m) => obj(values.get("fleet", key(m, "_", "machine"))).reachable !== false;
+  return [...by].map(([m, bugs]) => (up(m)
+    ? { fleet: fleetOf(m, here), ok: true, json: { bugs }, err: "" }
+    : { fleet: fleetOf(m, here), ok: false, json: null, err: "not reachable" }));
+}
+
+// The Ship's Log's names and ranks (src/ships-log.ts nameOf, agentRank, parentOf).
+const LOG_HUMANS = new Set(["admiral", "ty", "fleet-admiral", "owner"]);
+const LOG_FIRST_MATES = new Set(["supervisor", "firstmate", "first-mate", "fm"]);
+export function logName(raw) {
+  const s = str(raw);
+  const n = s.startsWith("cmd-") ? s.slice(4) : s;
+  const low = n.toLowerCase();
+  return LOG_HUMANS.has(low) ? "admiral" : LOG_FIRST_MATES.has(low) ? "first-mate" : n;
+}
+export function logRank(raw) {
+  const n = logName(raw);
+  if (n === "admiral") return "fleet-admiral";
+  if (n === "first-mate") return "first-mate";
+  if (n.startsWith("captain-")) return "captain";
+  if (/\.TG\d+$/.test(n)) return "fighter";
+  if (/\.T\d+$/.test(n)) return "commander";
+  return "agent";
+}
+const LOG_LABEL = { "fleet-admiral": "Fleet Admiral", "first-mate": "First Mate", captain: "Captain", commander: "Commander", fighter: "Fighter", agent: "Agent" };
+const LOG_ORDER = ["fleet-admiral", "first-mate", "captain", "commander", "fighter", "agent"];
+const shipOfTask = (t) => t.split(".").slice(0, -1).join(".");
+
+/** One Ship's Log line value as the page's entry (src/ships-log.ts LogEntry), or null when the page shows no such line. */
+function logEntry(v, parentOf) {
+  const kind = str(v.kind), text = str(v.text), id = str(v.id), ts = str(v.ts);
+  if (kind === "message.say") {
+    if (!str(v.from) || !str(v.to) || !text) return null;
+    return { id, ts, kind: "say", from: logName(v.from), to: logName(v.to), text };
+  }
+  if (kind === "ship.report") {
+    if (!str(v.from) || !text) return null;
+    const from = logName(v.from);
+    return { id, ts, kind: "report", from, to: parentOf(from) ?? "admiral", text, ...(v.state ? { state: str(v.state) } : {}) };
+  }
+  if (kind.startsWith("supervisor.")) {
+    const task = str(v.task);
+    if (!task || !text) return null;
+    return { id, ts, kind: "supervisor", from: "first-mate", to: logName(task), text, action: kind.slice(11), task };
+  }
+  if (kind === "inbox.delivered") {
+    if (!str(v.to) || !text) return null;
+    return { id, ts, kind: "order", from: logName(v.from || "first-mate"), to: logName(v.to), text, handled: false };
+  }
+  return null;
+}
+
+/**
+ * The Ship's Log of each spacedock on each machine, from the `log` values: [{ fleet, spacedock, log: { nodes, entries } }]
+ * (the shape `fleetctl shipslog --all` gives per spacedock, which the page's mergeLogs reads). The rank tree is built from
+ * the lines as src/ships-log.ts builds it.
+ */
+export function liveShipsLog(values, { here } = {}) {
+  const groups = new Map();
+  for (const [k, v] of values.entries("log")) {
+    const p = splitKey(k);
+    if (!p || !v || typeof v !== "object") continue;
+    const g = `${p.machine}\u0000${p.spacedock}`;
+    (groups.get(g) ?? groups.set(g, { machine: p.machine, sd: p.spacedock, lines: [] }).get(g)).lines.push(v);
+  }
+  const out = [];
+  for (const { machine, sd, lines } of groups.values()) {
+    const captains = new Set();
+    for (const v of lines) for (const x of [v.from, v.to, v.task]) if (x && logName(x).startsWith("captain-")) captains.add(logName(x).slice(8));
+    const parentOf = (name) => {
+      switch (logRank(name)) {
+        case "fleet-admiral": return null;
+        case "first-mate": return "admiral";
+        case "commander": return captains.has(shipOfTask(name)) ? `captain-${shipOfTask(name)}` : "first-mate";
+        case "fighter": return name.split(".").slice(0, -1).join(".");
+        default: return "first-mate";
+      }
+    };
+    const entries = lines.map((v) => logEntry(v, parentOf)).filter(Boolean).sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
+    const names = new Set(["admiral"]);
+    for (const e of entries) { names.add(e.from); names.add(e.to); }
+    for (const n of [...names]) {
+      if (logRank(n) === "commander" && captains.has(shipOfTask(n))) names.add(`captain-${shipOfTask(n)}`);
+      if (logRank(n) !== "fleet-admiral" && parentOf(n) === "first-mate") names.add("first-mate");
+      if (logRank(n) === "captain") names.add("first-mate");
+    }
+    const nodes = [...names].map((id) => {
+      const mine = entries.filter((e) => e.from === id || e.to === id);
+      const rank = logRank(id);
+      return { id, rank, label: LOG_LABEL[rank], parent: parentOf(id), count: mine.length, ...(mine.length ? { last: mine.at(-1).ts } : {}) };
+    });
+    const have = new Set(nodes.map((n) => n.id));
+    for (const n of nodes) while (n.parent !== null && !have.has(n.parent)) n.parent = parentOf(n.parent);
+    nodes.sort((a, b) => LOG_ORDER.indexOf(a.rank) - LOG_ORDER.indexOf(b.rank) || a.id.localeCompare(b.id));
+    const listing = obj(values.get("spacedocks", key(machine, sd, "listing")));
+    out.push({ fleet: fleetOf(machine, here), spacedock: str(listing.name) || sd, token: sd, path: str(listing.path), log: { nodes, entries } });
+  }
+  return out.sort((a, b) => a.fleet.localeCompare(b.fleet) || a.spacedock.localeCompare(b.spacedock));
+}
+
+const AGENT_STATE = { working: "working", busy: "working", blocked: "blocked", idle: "idle", done: "idle", starting: "starting", error: "error", exited: "exited" };
+
+/** One agent value as a topology agent (src/topology.ts TopologyAgent), or null for one with no terminal. */
+function topologyAgent(v) {
+  const address = str(v.terminal);
+  if (!address || v.gone) return null;
+  const status = v.live?.status ? str(v.live.status) : null;
+  return { address, name: str(v.name) || str(v.task) || address, rank: str(v.rank), task: str(v.task), state: AGENT_STATE[status] ?? "unknown", status };
+}
+
+/**
+ * `fleetctl topology --json`'s fleets, from the live values: each machine is a fleet (this one "local"), its spacedocks from
+ * their listings, each listing's Ships with the agents of that Ship by rank, and the First Mate. Agents with no terminal (a
+ * torn-down or not yet started agent) are not listed, as the program lists terminals only.
+ */
+export function liveTopology(values, { here } = {}) {
+  const fleets = [];
+  for (const m of machinesOf(values, here)) {
+    const mv = obj(values.get("fleet", key(m, "_", "machine")));
+    const reachable = mv.reachable !== false;
+    const f = { name: fleetOf(m, here), local: m === here, reachable, spacedocks: [], counts: { spacedocks: 0, ships: 0, captains: 0, commanders: 0, fighters: 0 } };
+    if (!reachable) { f.reason = "not reachable"; fleets.push(f); continue; }
+    f.first_mate = null;
+    const byShip = new Map();
+    for (const k of values.keys("agents").sort()) {
+      const p = splitKey(k);
+      if (!p || p.machine !== m) continue;
+      const raw = obj(values.get("agents", k));
+      const a = topologyAgent(raw);
+      if (!a) continue;
+      if (a.rank === "first-mate") { f.first_mate ??= a; continue; }
+      const g = `${p.spacedock}\u0000${str(raw.ship)}`;
+      (byShip.get(g) ?? byShip.set(g, []).get(g)).push(a);
+    }
+    for (const k of values.keys("spacedocks").sort()) {
+      const p = splitKey(k);
+      if (!p || p.machine !== m || p.id !== "listing") continue;
+      const l = obj(values.get("spacedocks", k));
+      const d = { name: str(l.name) || p.spacedock, path: str(l.path), exists: l.missing !== true, admirals: [], ships: [], loose: [] };
+      const shipIds = new Set();
+      for (const s of arr(l.ships)) {
+        const id = str(s?.id);
+        if (!id) continue;
+        shipIds.add(id);
+        const agents = byShip.get(`${p.spacedock}\u0000${id}`) ?? [];
+        d.ships.push({
+          id, status: s.status, branch: str(s.branch), commanding_officer: s.commanding_officer ?? { rank: agents.some((a) => a.rank === "captain") ? "captain" : "commander" },
+          captain: agents.find((a) => a.rank === "captain") ?? null, commanders: agents.filter((a) => a.rank === "commander"), fighters: agents.filter((a) => a.rank === "fighter"),
+          ...(s.verification ? { verification: s.verification } : {}),
+        });
+      }
+      for (const [g, agents] of byShip) if (g.startsWith(`${p.spacedock}\u0000`) && !shipIds.has(g.slice(p.spacedock.length + 1))) d.loose.push(...agents);
+      f.spacedocks.push(d);
+      f.counts.spacedocks++;
+      f.counts.ships += d.ships.length;
+      for (const s of d.ships) { f.counts.captains += s.captain ? 1 : 0; f.counts.commanders += s.commanders.length; f.counts.fighters += s.fighters.length; }
+    }
+    fleets.push(f);
+  }
+  return fleets;
+}
