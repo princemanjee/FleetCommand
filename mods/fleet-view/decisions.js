@@ -14,7 +14,7 @@ import {
   demo, arr, planHomeFleetNow, fleetctlFor, fleetctlUrgent, isLocalFleet, button, card, empty, iconEl,
   listProjects, loadProject, liveAgent, projectBase, spacedockLabel, taskSets, taskCacheGen, selectProject, showCenter,
   OK, WARN, BAD, INFO,
- fleetLabel, liveUsable, liveStale, liveHere, liveRevNow, liveBearingsNow, liveFleetListingNow, liveProjectsNow } from "./lib.js";
+ fleetLabel, liveUsable, liveStale, liveHere, liveRevNow, liveBearingsNow, liveFleetListingNow, liveProjectsNow, spacedockRootOf, noRootError } from "./lib.js";
 import { skeleton } from "./ide.js";
 import { selectable, refLinks } from "./selectable.js";
 import { grillingSection, grillingHolds } from "./assimilationsview.js";
@@ -105,7 +105,8 @@ export function planDecision(g, it, sug) {
   const why = fixed ? [own, FALLBACK_NOTE].filter(Boolean).join("\n\n") : own;
   return {
     project: g?.project ?? p?.name ?? "",
-    path: p?.path ?? g?.path ?? "",
+    spacedock: p?.name ?? g?.project ?? "",
+    path: p?.path || (itemFleet(p?.fleet, g) === fleetName(g?.fleet) ? g?.path : "") || "",
     fleet: itemFleet(p?.fleet, g),
     task: String(x.id),
     key: String(x.id),
@@ -775,6 +776,18 @@ export async function ensureSuggestions(projects = G.projects) {
   return learned;
 }
 
+// Task P10.SS1.SH1.T223: the folder a decision is answered in. Its row's path, else the page's groups, else the live
+// listing or the machine's own `spacedock ls`; "" when none has it, and then nothing is sent. Never FleetView's own
+// folder: on 21 Dec every answer ran with no --root ("not inside a git repository: .") because the windows held the
+// decisions of a half-finished live load but no listing, and the dialog's own copy of the page has no groups.
+export async function decisionRoot(d, fleet = d?.fleet ?? "local", id = d?.id ?? d?.key) {
+  if (d?.path) return String(d.path);
+  const name = d?.spacedock ?? d?.project;
+  const fromRaw = (G.raw ?? []).find((r) => (r.fleet ?? "local") === fleet && (r.project === name || (r.items ?? []).some((x) => x.key === id)))?.path;
+  if (fromRaw) return fromRaw;
+  return name ? await spacedockRootOf(fleet, name) : "";
+}
+
 // Called by the decision dialog (form.js). Answers the hold via `fleetctl answer`. Returns an error message or null.
 export async function saveDecision(given, choice, text) {
   const d = filledDecision(given ?? {});
@@ -787,7 +800,8 @@ export async function saveDecision(given, choice, text) {
   const words = String(text ?? "");
   if (custom && words.trim() === "") return "Choose an option or write your decision.";
   const fleet = d.fleet ?? "local";
-  const path = d.path || (G.raw ?? []).find((r) => (r.fleet ?? "local") === fleet && (r.project === d.project || (r.items ?? []).some((x) => x.key === id)))?.path || "";
+  const path = await decisionRoot(d, fleet, id);
+  if (!path) return noRootError(d.spacedock ?? d.project, fleet);
   const texts = optTexts(d.options);
   let args;
   if (custom) {
@@ -907,13 +921,17 @@ async function lockIn(fleet, path, id, r, said) {
 
 // A decision on a blocked plan task with no decision on record: the question goes on record with
 // `fleetctl hold <task>`, then the words are its answer. Returns an error message or null.
-async function savePlanDecision(d, text, picked = []) {
+async function savePlanDecision(given, text, picked = []) {
   const words = String(text ?? "");
-  const fleet = d.fleet ?? "local";
-  const opts = (d.options ?? []).map(optionDetail).filter((o) => o.text);
+  const fleet = given.fleet ?? "local";
+  const opts = (given.options ?? []).map(optionDetail).filter((o) => o.text);
   const withOptions = opts.length >= 2;
   const idxs = withOptions ? picked.map((c) => opts.findIndex((o) => o.text === c)).filter((i) => i >= 0) : [];
   if (idxs.length === 0 && words.trim() === "") return withOptions ? "Choose an option or write your decision." : "Write your decision.";
+  // Task P10.SS1.SH1.T223: the hold and its answer both name the task's spacedock folder; with none found nothing is sent.
+  const root = await decisionRoot(given, fleet, String(given.task));
+  if (!root) return noRootError(given.spacedock ?? given.project, fleet);
+  const d = { ...given, path: root };
   // A decision on this task already on record and still open (an earlier answer that did not go through):
   // answer that one, never hold a second (task P8.SS1.SH1.T70). The chosen option goes as words, since
   // its options on record may differ from the ones this dialog showed.
@@ -945,7 +963,10 @@ async function savePlanDecision(d, text, picked = []) {
 export function rowDecision(g, d) {
   return {
     project: d.project,
-    path: d.path ?? g.path,
+    // The spacedock's own name, for finding its folder when the row has none (task P10.SS1.SH1.T223).
+    spacedock: d.project,
+    // The group's folder only when the group is of the same machine: a shared group's path may be another copy's.
+    path: d.path || (itemFleet(d.fleet, g) === fleetName(g?.fleet) ? g?.path : "") || "",
     id: d.key,
     key: d.key,
     title: d.title,
