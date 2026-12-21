@@ -3,7 +3,7 @@
 // but no spacedock listing, so a decision drawn from the live values had no folder and `fleetctl answer` ran with no
 // --root, in FleetView's own folder. Now the answer finds the folder through the live listing or that machine's
 // `spacedock ls`, and with none found it sends nothing. A fake fleetctl; the live values are set as the store puts them.
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
 import { resetSharedStore, setExecHandler } from "./herdr-mod-mock.ts";
@@ -89,6 +89,16 @@ const rootOf = (c: string[]) => {
   return i < 0 ? null : c[i + 1];
 };
 
+// No store joined again, so a test file run after this one in the same process reads as before.
+afterAll(() => {
+  LIVE.values = new store.LiveValues();
+  LIVE.proj = null;
+  LIVE.held = false;
+  LIVE.here = undefined;
+  lib.setLiveState({ phase: null });
+  lib.cacheSpacedocks([]);
+});
+
 beforeEach(() => {
   resetSharedStore();
   // biome-ignore lint/suspicious/noExplicitAny: the store's test reset
@@ -173,6 +183,18 @@ describe("P10.SS1.SH1.T223: an answer to a live-drawn decision names its spacedo
     expect(calls.map(verb)).toContainEqual(["spacedock", "ls", "--json"]);
     expect(answers()).toHaveLength(1);
     expect(rootOf(answers()[0] as string[])).toBe(MAC_FC);
+  });
+
+  test("once recorded with a looked-up folder, the row leaves the page at once", async () => {
+    liveWith({ listing: false });
+    const { dialog } = await liveRow();
+    expect(mod.openDecisionCount(lib.liveProjectsNow())).toBe(1);
+    expect(await mod.saveDecision(dialog, "Ship it", "")).toBeNull();
+    const g = mod
+      .build(lib.liveProjectsNow())
+      .find((x: Mod) => x.items.some((d: Mod) => d.key === ID));
+    expect(g.items.find((d: Mod) => d.key === ID).answer).toBeTruthy();
+    expect(mod.openDecisionCount(lib.liveProjectsNow())).toBe(0);
   });
 
   test("the dialog's own copy of the page (no groups, no live values) still finds the folder", async () => {
@@ -275,6 +297,38 @@ describe("P10.SS1.SH1.T223: other calls that name a spacedock's folder", () => {
     expect(
       lib.namesNoFolder({ positional: ["fleet", "ls"], options: {} }),
     ).toBe(false);
+  });
+
+  test("later: a mod's throwing setTimeout is not used; the lent timer is", async () => {
+    const real = globalThis.setTimeout;
+    const ran: number[] = [];
+    try {
+      // As in the window: setTimeout is there and throws.
+      // biome-ignore lint/suspicious/noExplicitAny: the window's stand-in
+      (globalThis as any).setTimeout = () => {
+        throw new Error("`setTimeout` is not available in the shell");
+      };
+      // biome-ignore lint/suspicious/noExplicitAny: the lent timer
+      (globalThis as any).__fvTimer = undefined;
+      expect(lib.later(5, () => ran.push(0))).toBe(false);
+      await lib.pause(5); // at once, never throws
+      lib.lendTimer(
+        { timer: { after: (_ms: number, f: () => void) => f() } },
+        () => true,
+      );
+      expect(lib.later(5, () => ran.push(1))).toBe(true);
+      expect(ran).toEqual([1]);
+      // A timer whose view is gone is not used.
+      lib.lendTimer(
+        { timer: { after: (_ms: number, f: () => void) => f() } },
+        () => false,
+      );
+      expect(lib.later(5, () => ran.push(2))).toBe(false);
+    } finally {
+      globalThis.setTimeout = real;
+      // biome-ignore lint/suspicious/noExplicitAny: the lent timer
+      (globalThis as any).__fvTimer = undefined;
+    }
   });
 
   test("an Assimilation's folder comes from the registry when the spacedock list has none", async () => {

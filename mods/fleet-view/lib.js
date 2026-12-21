@@ -3128,6 +3128,23 @@ export function claimJob(key) {
   JOBS[key] = tok;
   return () => JOBS[key] === tok;
 }
+// Task P10.SS1.SH1.T223: a mod has no setTimeout (it is there, and throws "`setTimeout` is not available in the shell"), so
+// work that waits outside any view (the Decisions page's check of an answer, made from the dialog) uses a timer a
+// long-lived view lends: lendTimer(cx, alive) from the notifier's loop. Tests and Bun have setTimeout.
+export function lendTimer(cx, alive) {
+  globalThis.__fvTimer = { after: (ms, f) => cx.timer.after(ms, f), alive };
+}
+/** Runs `fn` after `ms`. False when no timer could be had (nothing runs then). */
+export function later(ms, fn) {
+  const t = globalThis.__fvTimer;
+  const wait = Math.max(1, Math.round(Number(ms) || 0));
+  if (t && (!t.alive || t.alive())) {
+    try { t.after(wait, () => { try { fn(); } catch {} }); return true; } catch {}
+  }
+  try { setTimeout(fn, wait); return true; } catch { return false; }
+}
+/** Waits `ms`; at once when no timer could be had. */
+export const pause = (ms) => new Promise((resolve) => { if (!later(ms, resolve)) resolve(); });
 // cx.timer.every that cancels itself once alive() turns false (or its owner's cx throws).
 export function repeat(cx, ms, fn, alive) {
   let task = null;
