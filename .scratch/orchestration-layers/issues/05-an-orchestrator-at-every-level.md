@@ -1,6 +1,6 @@
 # 05: The watcher keeps an orchestrator standing at every active level
 
-**Plan Task:** (added when the open decisions are answered)
+**Plan Task:** P28.SS3.SH1.T2
 
 **Harness and model:** claude-code, opus
 

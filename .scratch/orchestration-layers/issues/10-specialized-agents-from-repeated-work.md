@@ -1,6 +1,6 @@
 # 10: A Captain drafts a specialized template when work repeats
 
-**Plan Task:** (added when the open decisions are answered)
+**Plan Task:** P29.SS3.SH1.T1
 
 **Harness and model:** claude-code, sonnet
 

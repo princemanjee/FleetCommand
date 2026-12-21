@@ -1,6 +1,6 @@
 # 14: An epic retro runs when a Planet is finished
 
-**Plan Task:** (added when the open decisions are answered)
+**Plan Task:** P29.SS3.SH1.T3
 
 **Harness and model:** claude-code, sonnet
 

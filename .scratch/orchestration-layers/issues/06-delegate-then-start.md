@@ -1,6 +1,6 @@
 # 06: Each layer prepares the work below it; the Director starts only prepared Tasks
 
-**Plan Task:** (added when the open decisions are answered)
+**Plan Task:** P28.SS4.SH1.T1
 
 **Harness and model:** claude-code, opus
 

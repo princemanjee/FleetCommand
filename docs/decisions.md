@@ -1,6 +1,6 @@
 # Decisions
 
-This file records the thirty-three decisions (D1 to D33) the Fleet Admiral made for FleetCommand. Each entry gives the question, the choice made, the date answered (UTC), and the Fleet Admiral's own words quoted exactly as recorded, typos included, where he wrote any. Lines marked "Plan's reading" are not his words: they come from section 6 of the build plan (for D19 to D23, from the review-fixes spec, `.scratch/review-fixes-d33728a/spec.md`; for D24, from the unsigned-macOS report, `.scratch/review-fixes-d33728a/13-unsigned-macos-report.md`; for D25, from task P9.SS2.SH3.T1; for D26, from task P9.SS2.SH3.T10; for D27, from the supervisor's rule in task P9.SS2.SH3.T11; for D29, from task P2.SS1.SH1.T57; for D30, from task P2.SS1.SH1.T65; for D31 to D33, from task P10.SS1.SH1.T214, `.scratch/orchestration-layers/spec.md`) and say how an answer was read or what it changed.
+This file records the thirty-four decisions (D1 to D34) the Fleet Admiral made for FleetCommand. Each entry gives the question, the choice made, the date answered (UTC), and the Fleet Admiral's own words quoted exactly as recorded, typos included, where he wrote any. Lines marked "Plan's reading" are not his words: they come from section 6 of the build plan (for D19 to D23, from the review-fixes spec, `.scratch/review-fixes-d33728a/spec.md`; for D24, from the unsigned-macOS report, `.scratch/review-fixes-d33728a/13-unsigned-macos-report.md`; for D25, from task P9.SS2.SH3.T1; for D26, from task P9.SS2.SH3.T10; for D27, from the supervisor's rule in task P9.SS2.SH3.T11; for D29, from task P2.SS1.SH1.T57; for D30, from task P2.SS1.SH1.T65; for D31 to D34, from task P10.SS1.SH1.T214, `.scratch/orchestration-layers/spec.md`) and say how an answer was read or what it changed.
 
 Where a decision was answered more than once, the newest answer is the one recorded here.
 
@@ -254,3 +254,15 @@ Where a decision was answered more than once, the newest answer is the one recor
   > OPTION • You set each template's route: Full control at the cost of your time
 
 - Plan's reading: Stepping down by proof is the default for every template: after 3 passes in a row of its try-it steps on a cheaper route (Haiku, then a local model through OmniRoute), the template moves to that route, and one failure moves it back up. Two other modes stay available per template: a fixed route taken from the rank's row of the rule pack section 13 table, which never steps, and a route the owner sets himself, which never steps either. The provider caps still bound every route. Spec: `.scratch/orchestration-layers/spec.md`, section 8.
+
+## D34. The Director stays code; how a question climbs
+
+- Choice: Code that takes the Orchestrator's orders (priorities, caps, which machine) and hands each machine agent its work; a question it cannot answer goes up to the Orchestrator (decision P10.SS1.SH1.T214.D10). The Fleet Admiral added words of his own.
+- Answered: 2026-12-21.
+- The Fleet Admiral's words, quoted exactly, line breaks kept:
+
+  > Code that takes the Orchestrator's orders (priorities, caps, which machine) and hands each machine agent its work; a question it cannot answer goes up to the Orchestrator (recommended): Same job, zero tokens; placement is arithmetic, not judgement; matches your low cost aim
+  >
+  > A workii item agent doesnt understand or know somethiung so it asks the taswk manager,  the task doesntr understanbd so it asks the sprint manager, the sprint manager needs more info ore claiorification so it asks the FEATURE  manager, trhe featurte manager needs clarification so it goes to the EPIC Manager, the Epic Manager goes to the Fleet orchastrator, the orchjastrator comes to FirstMate/Me for clairity.   Get it now?
+
+- Plan's reading: The Director is zero-token code. It places work on machines within the caps the Orchestrator sets and hands each machine agent its work; a placement it cannot make goes to the Orchestrator as a question. A question climbs the plan, one level at a time: work item agent (Fighter) to task agent (Commander) to sprint agent (Captain) to feature agent (Commodore) to epic agent (Admiral) to the Orchestrator, and from the Orchestrator to the First Mate and the owner. The machine agents and the Director place work; they are not on a question's path. The Orchestrator and the First Mate are one role (D31). Spec: `.scratch/orchestration-layers/spec.md`, sections 2 and 5.

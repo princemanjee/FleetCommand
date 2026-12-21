@@ -1,6 +1,6 @@
 # 04: The feature agent (Commodore) of a Space Station
 
-**Plan Task:** (added when the open decisions are answered)
+**Plan Task:** P28.SS3.SH1.T1
 
 **Harness and model:** claude-code, sonnet
 

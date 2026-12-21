@@ -1,9 +1,9 @@
 # Spec: work kicks off and is managed layer by layer
 
 Task: P10.SS1.SH1.T214. This spec is a plan only; nothing in it is built yet.
-Evidence: `gap-report.md`. Questions and answers: `grilling.md` (decisions P10.SS1.SH1.T214.D1 to D10). Picture: `layers-today-vs-vision.svg`. Tickets: `issues/`. Recorded decisions: D31 and D32 in `docs/decisions.md`.
+Evidence: `gap-report.md`. Questions and answers: `grilling.md` (decisions P10.SS1.SH1.T214.D1 to D10). Picture: `layers-today-vs-vision.svg`. Tickets: `issues/`. Recorded decisions: D31 to D34 in `docs/decisions.md`.
 
-**Status, 21 Dec 2026.** The owner has answered D1 (recorded as D31), D2 (recorded as D32), D3 (an agent at every layer, always), D4 (the orchestrator prepares, the Director starts), D5 (one rank at a time), D6 (specialized agents on repeated work, plus a retro on every finished agent and every finished epic), D7 (recorded as D33: step down by proof by default, with fixed and owner-set routes as options), D8 (`unknown` report plus proof on done) and D9 (a rule card per rank). Sections 3 to 9 are built on those answers. Only the Director in section 2 still rests on a recommended option while D10 is open. A section marked **(draft: Dn)** is rewritten if that answer differs. No ticket is added to the plan until the open decisions are answered.
+**Status, 21 Dec 2026.** All ten questions are answered: D1 (recorded as D31), D2 (recorded as D32), D3 (an agent at every layer, always), D4 (the orchestrator prepares, the Director starts), D5 (one rank at a time), D6 (specialized agents on repeated work, plus a retro on every finished agent and every finished epic), D7 (recorded as D33: step down by proof by default, with fixed and owner-set routes as options), D8 (`unknown` report plus proof on done), D9 (a rule card per rank) and D10 (recorded as D34: the Director stays code, and the path a question climbs). Every section is built on those answers, and the tickets are in the plan (section 11).
 
 ## 1. What the owner gets
 
@@ -16,15 +16,15 @@ The owner's words (D31): "From top down i state my goals, and required deliverab
 5. **Low cost, high quality.** Every agent is built with the six fields of rule pack section 13. The lower the layer, the narrower its job, the cheaper its model and the lower its effort. A layer is woken only when something in its scope changes.
 6. **Agents refuse to guess, specialize on repeated work and get cheaper by proof** (sections 6 to 9).
 
-## 2. The chain (D31; the Director is draft: D10)
+## 2. The chain (D31, D34)
 
 | Level | Plain word | Screen name | One for | Holds | Takes orders from | Asks |
 |---|---|---|---|---|---|---|
 | 0 | owner | Fleet Admiral | | everything | nobody | nobody |
 | 1 | top orchestrator | Orchestrator (also called First Mate) | the whole mesh | the owner's goals and deliverables; one line of status from each machine agent | the owner | the owner |
-| 2 | director | Director | the whole mesh | which machine has room, the caps and spawn order of the charter's `[director]` table | the Orchestrator | the Orchestrator |
-| 3 | machine agent | First Mate of that machine | each machine (Sector) | that machine's spacedocks and their Planets | the Director | the Director |
-| 4 | epic agent | Admiral | each Planet | `scopedContext` of the Planet | its machine agent | its machine agent |
+| 2 | director (code) | Director | the whole mesh | which machine has room, the caps and spawn order of the charter's `[director]` table | the Orchestrator | the Orchestrator |
+| 3 | machine agent | First Mate of that machine | each machine (Sector) | that machine's spacedocks and their Planets | the Director | the Orchestrator |
+| 4 | epic agent | Admiral | each Planet | `scopedContext` of the Planet | its machine agent | the Orchestrator |
 | 5 | feature agent | Commodore (new) | each Space Station | the Space Station, its Ships by title and status | its Admiral | its Admiral |
 | 6 | sprint agent | Captain | each Ship | the Ship and its Tasks | its Commodore | its Commodore |
 | 7 | task agent | Commander | each Task | the Task and its Targets | its Captain | its Captain |
@@ -32,7 +32,8 @@ The owner's words (D31): "From top down i state my goals, and required deliverab
 
 - **Names.** The owner said "i dont care what name it uses". The table keeps every screen name in use today. It adds **Commodore** for the new feature layer, the naval rank between Admiral and Captain, and calls the machine agent the "First Mate of that machine", which is what each machine's First Mate is today. Plain words in `GLOSSARY.md` follow the owner's: machine agent, epic agent, feature agent, sprint agent, task agent, work item agent.
 - **What changes from D18:** a Space Station gets its own layer, and the Director becomes a layer of the chain (`src/chain.ts`, `rankForLevel`). Every other rank stays.
-- **The Director (draft: D10).** It stays code at zero tokens, as today (`src/director.ts`). Its "orders" from the Orchestrator are the priorities, the caps and the per-machine placement in the charter, which the Orchestrator sets with `fleetctl director set`. It hands each machine agent the work placed on that machine. A placement it cannot make (no machine signed in, every cap full past a time limit) goes up to the Orchestrator as a question. If the owner answers D10 with option 2, the Director becomes an agent with a template, and a ticket is added.
+- **The Director (D34).** It stays code at zero tokens, as today (`src/director.ts`): "placement is arithmetic, not judgement". Its orders from the Orchestrator are the priorities, the caps and the per-machine placement in the charter, which the Orchestrator sets with `fleetctl director set`. It hands each machine agent the work placed on that machine. A placement it cannot make (no machine signed in, every cap full past a time limit) goes up to the Orchestrator as a question.
+- **Orders and questions take different paths (D34).** Orders and work come down through the Director and the machine agents, because they place work on machines. Questions climb the plan: the owner's words are "the Epic Manager goes to the Fleet orchastrator, the orchjastrator comes to FirstMate/Me". So an epic agent asks the Orchestrator directly, and a machine agent's own questions (a machine down, a login lost) also go to the Orchestrator.
 - **Every layer stands as an agent** for each item that is not done and has work under it in flight (D31: "Every layer beloew me is an orchestrator of that level"; D3: "An agent at every layer, always"). An orchestrator stops when its item is done. The watcher starts nothing itself: it wakes the layer above to start or stop one, at zero tokens.
 - **Each layer delegates.** It reads its item's scope, plans the items below it (with try-it steps for each), sends each child orchestrator its orders, and reports one line up. It edits no code (levels 1 to 6). Only task agents and work item agents change files.
 - **Cost.** Each agent is built from a template (section 13 of the rule pack). Levels 1 to 4 run on Opus at high effort, levels 5 and 6 on Sonnet at medium effort, and levels 7 and 8 on whatever their template names (the route ladder, section 8). An orchestrator is woken only by the change check, never on a timer with nothing new (ADR 0004).
@@ -55,9 +56,9 @@ The owner's words (D31): "From top down i state my goals, and required deliverab
 - The brief gains a "Read first" block and puts the try-it steps under "Done means".
 - `agent-suggest` no longer falls back silently to `builder` for grill, spec, research, review or docs Tasks (S2).
 
-## 5. Questions go up one level at a time (D31, D5)
+## 5. Questions go up one level at a time (D31, D5, D34)
 
-- A `needs-decision` or `unknown` report is held `with: <level>`, the layer directly above the reporter: a work item agent's goes to its Commander, a Commander's to its Captain, and so on up to the Orchestrator and then the owner.
+- A `needs-decision` or `unknown` report is held `with: <level>`, the layer directly above the reporter on the plan's path (D34): work item agent (Fighter) to task agent (Commander) to sprint agent (Captain) to feature agent (Commodore) to epic agent (Admiral) to the Orchestrator, then to the owner. The Director and the machine agents are not on this path.
 - That layer answers with `fleetctl answer <id> --by <level>` when the decision is in its scope, or passes it up with `fleetctl hold up <id> "<why>"`. The watcher wakes the layer that holds it.
 - **These always reach the owner** (rule pack D9), and only the owner's Decisions page can answer them: taste (look, wording, product direction), money, job application submissions, destructive or irreversible steps, and anything outside the ask. They still climb one level at a time, but each layer may only pass them up, so the record shows the path.
 - The Decisions page shows which level holds each decision, and filters to "waiting on me" by default.
@@ -104,15 +105,17 @@ The owner, answering D8: "if i dont know is the truth and the alternatve is to l
 
 ## 11. Planets and tickets (at most 5 Space Stations per Planet)
 
-| Planet | Space Station | Tickets |
-|---|---|---|
-| A. Every layer an orchestrator (D31) | A1. The chain in code and docs, with the Director as a layer | 01, 02 |
-| | A2. Every level built from a template | 03 |
-| | A3. Feature agents, and an orchestrator standing at every level | 04, 05 |
-| | A4. Delegate, then start | 06 |
-| | A5. Questions go up one level at a time | 07 |
-| B. Every ask through grill, spec and tickets; honest, cheaper agents | B1. Intake: every ask through grill, spec and tickets (D32) | 08 |
-| | B2. "I don't know" and proof on done (D8) | 09 |
-| | B3. Specialized agents from repeated work, and retros (D6) | 10, 13, 14 |
-| | B4. Cheaper routes by proof (D33) | 11 |
-| | B5. Rule cards per level (D9) | 12 |
+Added to the plan on 21 Dec 2026 as Planets P28 and P29, one Ship per Space Station. Each Task's description carries its ticket's build notes, acceptance and try-it steps, and its `after` list follows the ticket's "Blocked by".
+
+| Planet | Space Station | Tickets | Plan Tasks |
+|---|---|---|---|
+| P28. Every layer an orchestrator of its level (D31, D34) | P28.SS1. The chain in code and docs, with the Director as a layer | 01, 02 | P28.SS1.SH1.T1, T2 |
+| | P28.SS2. Every level built from a template | 03 | P28.SS2.SH1.T1 |
+| | P28.SS3. Feature agents, and an orchestrator standing at every level | 04, 05 | P28.SS3.SH1.T1, T2 |
+| | P28.SS4. Delegate, then start | 06 | P28.SS4.SH1.T1 |
+| | P28.SS5. Questions go up one level at a time | 07 | P28.SS5.SH1.T1 |
+| P29. Every ask through grill, spec and tickets; honest, cheaper agents (D32, D33) | P29.SS1. Intake: every ask through grill, spec and tickets (D32) | 08 | P29.SS1.SH1.T1 |
+| | P29.SS2. "I don't know" and proof on done (D8) | 09 | P29.SS2.SH1.T1 |
+| | P29.SS3. Specialized agents from repeated work, and retros (D6) | 10, 13, 14 | P29.SS3.SH1.T1, T2, T3 |
+| | P29.SS4. Cheaper routes by proof (D33) | 11 | P29.SS4.SH1.T1 |
+| | P29.SS5. Rule cards per level (D9) | 12 | P29.SS5.SH1.T1 |
