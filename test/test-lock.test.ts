@@ -2,16 +2,19 @@
 // the test's own (FLEET_TEST_LOCK); the machine's real lock is never touched.
 // The same command on macOS and Windows: bun test test/test-lock.test.ts
 import { afterAll, describe, expect, test } from "bun:test";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runRepoCheck } from "../src/merge-guard.ts";
 import {
   TEST_LOCK_FILE,
   TEST_LOCK_HELD_ENV,
@@ -114,6 +117,70 @@ describe("the machine's test lock", () => {
     writeFileSync(path, JSON.stringify({ pid: 7, cwd: "/other", started: "" }));
     release();
     expect(testLockHolder(path)?.pid).toBe(7);
+  });
+
+  // The landing check takes the lock before its timed steps, so waiting never counts against a
+  // step's time limit, and its own suite sees the lock as held and does not wait again.
+  test("the landing check waits for the lock outside its step time limit and passes it on", async () => {
+    const repo = join(base, `repo${n++}`);
+    const git = (...args: string[]) =>
+      spawnSync(
+        "git",
+        ["-c", "user.name=t", "-c", "user.email=t@x.invalid", ...args],
+        { cwd: repo },
+      );
+    mkdirSync(repo);
+    git("init", "-q", "-b", "main");
+    const seen = join(base, `seen${n++}`);
+    writeFileSync(
+      join(repo, "say-held.js"),
+      `require("node:fs").writeFileSync(${JSON.stringify(seen)}, process.env.FLEET_TEST_LOCK_HELD ?? "none");\n`,
+    );
+    writeFileSync(
+      join(repo, "package.json"),
+      JSON.stringify({ scripts: { check: "bun say-held.js" } }),
+    );
+    git("add", "say-held.js");
+    git("add", "package.json");
+    git("commit", "-q", "-m", "init");
+    const commit = String(git("rev-parse", "HEAD").stdout).trim();
+
+    const path = lockFile();
+    const sleeper = spawn(process.execPath, [
+      "-e",
+      "setTimeout(() => {}, 1500)",
+    ]);
+    writeFileSync(
+      path,
+      JSON.stringify({ pid: sleeper.pid, cwd: "/another/suite", started: "" }),
+    );
+    const saved = {
+      lock: process.env.FLEET_TEST_LOCK,
+      held: process.env[TEST_LOCK_HELD_ENV],
+      poll: process.env.FLEET_TEST_LOCK_POLL_MS,
+    };
+    process.env.FLEET_TEST_LOCK = path;
+    process.env.FLEET_TEST_LOCK_POLL_MS = "50";
+    delete process.env[TEST_LOCK_HELD_ENV];
+    try {
+      const started = Date.now();
+      const r = await runRepoCheck(repo, commit, "T1", undefined, {
+        timeoutMs: 1000, // shorter than the wait: the wait must not count
+      });
+      expect(Date.now() - started).toBeGreaterThan(1000);
+      expect(r).toMatchObject({ ran: true, ok: true });
+      expect(readFileSync(seen, "utf8")).toBe(path);
+      expect(existsSync(path)).toBe(false);
+    } finally {
+      sleeper.kill();
+      for (const [k, v] of [
+        ["FLEET_TEST_LOCK", saved.lock],
+        [TEST_LOCK_HELD_ENV, saved.held],
+        ["FLEET_TEST_LOCK_POLL_MS", saved.poll],
+      ] as const)
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+    }
   });
 
   // The real runner: two `bun run test`-style runs with one lock file never overlap.
