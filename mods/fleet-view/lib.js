@@ -1270,7 +1270,8 @@ export function liveProjectsNow() {
  */
 export function liveSpendRead(fleet, kind) {
   const m = isLocalFleet(fleet) ? LIVE.here : String(fleet ?? "").replace(/[^A-Za-z0-9_-]/g, "_");
-  const v = LIVE.values.get("spend", `${m}._.${kind}`);
+  // A report too big for one value comes in parts; spendReadOf joins them (task P10.SS1.SH1.T224).
+  const v = livePages.spendReadOf(LIVE.values, m, kind);
   if (!v) return { ok: false, json: null, err: `The live store has no ${kind} read from ${isLocalFleet(fleet) ? "this machine" : fleet} yet.` };
   return v.ok ? { ok: true, json: v.json ?? null, err: "" } : { ok: false, json: null, err: String(v.err ?? "no answer") };
 }

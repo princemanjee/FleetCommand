@@ -95,6 +95,30 @@ test("up on the Mac runs compose with the Tailscale address and the users folder
   ).toBe(true);
 });
 
+test("up writes the store's nats.conf into the fleet home from the shipped one, max_payload kept, and mounts that copy (T224)", async () => {
+  const r = rig();
+  const home = (r.o.secrets as { fleetHome: string }).fleetHome;
+  const kept = join(home, "live-store", "nats.conf");
+  // the copy as it was before 21 Dec 2026: no max_payload
+  mkdirSync(join(home, "live-store"), { recursive: true });
+  writeFileSync(kept, "port: 4222\n");
+  expect(await runLiveStoreCommand(["up"], r.o)).toBe(0);
+  const shipped = readFileSync(join(root, "nats.conf"), "utf8");
+  expect(readFileSync(kept, "utf8")).toBe(shipped);
+  expect(readFileSync(kept, "utf8")).toMatch(/^max_payload: 8MB$/m);
+  const up = r.calls.find((c) => c.args.includes("up"));
+  expect(up?.env?.LIVESTORE_NATS_CONF).toBe(kept);
+  const down = rig({ secrets: r.o.secrets });
+  expect(await runLiveStoreCommand(["down"], down.o)).toBe(0);
+  expect(
+    down.calls.find((c) => c.args.includes("down"))?.env?.LIVESTORE_NATS_CONF,
+  ).toBe(kept);
+  const compose = readFileSync(join(root, "docker-compose.yml"), "utf8");
+  expect(compose).toContain(
+    '"${LIVESTORE_NATS_CONF:?set by fleetctl livestore up}:/etc/nats/nats.conf:ro"',
+  );
+});
+
 test("up refuses when Docker is not running or there is no Tailscale address", async () => {
   const noDocker = rig({
     run: () => ({ code: 1, stdout: "", stderr: "cannot connect" }),
