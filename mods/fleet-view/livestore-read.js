@@ -18,6 +18,32 @@ export function parseLast(text) {
 }
 
 /**
+ * Task P26.SS5.SH1.T1 (D10): put a saved live/last.json into `target` (the window's LiveValues) so every page draws at once
+ * after a restart, also while the store is down. Keeps the file's own "last change" time as the values' asOf. Returns false
+ * (and changes nothing) when the text is not a last.json or holds no value.
+ */
+export function seedValues(target, text) {
+  const saved = parseLast(text);
+  if (!saved || saved.size() === 0) return false;
+  for (const [b, m] of saved.buckets) for (const [k, val] of m) target.set(b, k, val);
+  target.asOf = saved.asOf;
+  return true;
+}
+
+/**
+ * Task P26.SS5.SH1.T1 (D4): the note over every page while the live connection is not live. `joined`: this machine joined the
+ * store; `phase`: the connection's phase; `held`: the window holds values (read live once, or seeded from last.json);
+ * `asOf`: when the last change arrived (ms). `asOfText(at)` words the time ("as of 15:54"). Returns null when no note is
+ * due, else { kind: "last" | "unreachable", text }.
+ */
+export function downNote({ joined, phase, held, asOf }, asOfText) {
+  if (!joined || !phase || phase === "live" || phase === "off" || phase === "stopped") return null;
+  if (held) return { kind: "last", text: `${asOf ? asOfText(asOf) : "as of earlier"} · the live store is not answering; these are the last values` };
+  if (phase === "down") return { kind: "unreachable", text: "The live store cannot be reached, and this window holds no earlier values to show." };
+  return null;
+}
+
+/**
  * Where the values come from. `live`: the LiveValues the connection fills (or null), `connected`: whether it is
  * connected now, `last`: the text of live/last.json (or null).
  * Returns { source: "live" | "last" | "none", values, asOf, stale }: `stale` is true when the values are the saved ones
