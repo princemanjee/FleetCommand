@@ -18,10 +18,25 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { berthMain } from "../src/berth-cli.ts";
 import { commission } from "../src/commission.ts";
+import {
+  enqueueLanding,
+  landDir,
+  readLandQueue,
+  runLandQueue,
+} from "../src/land.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
-import { addItem, findItem, requirePlan } from "../src/plan-store.ts";
+import {
+  acceptItem,
+  addItem,
+  findItem,
+  markReady,
+  requirePlan,
+} from "../src/plan-store.ts";
+import { settleReviews } from "../src/review-close.ts";
 import { runShipCommand } from "../src/ship-cli.ts";
+import { mergeTask } from "../src/ship-merge.ts";
 import {
   ANY_PAGE,
   gatedFiles,
@@ -434,6 +449,108 @@ describe("ship merge", () => {
     );
     expect(code).toBe(1);
     expect(err.join("\n")).toContain("only the owner");
+  });
+});
+
+// Task P10.SS1.SH1.T235: `task accept` and `ship merge` were gated, but a done report reached the
+// landing queue through the standing order's automatic accept (P10.SS1.SH1.T229, land.queued with
+// no accept), and `berth merge` and the queue's own merge were not gated. Every path is now.
+describe("every landing path is gated", () => {
+  const page = { "mods/fleet-view/mailbox.js": "x\n" };
+
+  test("a done report with no accept: the standing order accepts nothing and nothing is queued", async () => {
+    // The standing order is on, as on the owner's machines (the test preload turns it off).
+    const saved = process.env.FLEETCTL_NO_AUTO_APPROVE;
+    delete process.env.FLEETCTL_NO_AUTO_APPROVE;
+    try {
+      await doneReportNotQueued();
+    } finally {
+      if (saved !== undefined) process.env.FLEETCTL_NO_AUTO_APPROVE = saved;
+    }
+  });
+
+  async function doneReportNotQueued() {
+    const repo = await repoWithBranch(page);
+    await markReady(repo, "T1"); // what a Commander's done report does to its Task
+    const landed: string[] = [];
+    const land = async (_root: string, task: string) => {
+      landed.push(task);
+    };
+    const r = await settleReviews(repo, { land });
+    expect(r.accepted).toEqual([]);
+    expect(r.waiting.find((w) => w.task === "T1")?.why).toContain(
+      "it has no window proof",
+    );
+    expect(accepted(repo)).toBe(false);
+    expect(landed).toEqual([]);
+    expect(readLandQueue(repo)).toEqual([]);
+
+    // Nor can anything else put it on the queue.
+    await expect(enqueueLanding(repo, "T1")).rejects.toThrow("not queued");
+    expect(readLandQueue(repo)).toEqual([]);
+
+    // With proof on the head it is no longer held back for the window.
+    expect((await proof(repo, pictures(["m.png"]), "mailbox")).code).toBe(0);
+    const r2 = await settleReviews(repo, { land });
+    expect(r2.waiting.find((w) => w.task === "T1")?.why ?? "").not.toContain(
+      "window proof",
+    );
+    expect(r2.accepted).toEqual(["T1"]);
+    expect(landed).toEqual(["T1"]);
+  }
+
+  test("berth merge, a merge with --skip-check and the landing queue's merge are refused; no catch-up worker", async () => {
+    const repo = await repoWithBranch(page);
+    await acceptItem(repo, "T1", "accepted before the gate looked");
+    const main0 = git(repo, "rev-parse", "main");
+
+    const out: string[] = [];
+    const err: string[] = [];
+    expect(
+      await berthMain(
+        ["merge", "T1", "--repo", repo],
+        (l) => out.push(l),
+        (l) => err.push(l),
+      ),
+    ).toBe(1);
+    expect(err.join("\n")).toContain("it has no window proof");
+
+    await expect(
+      mergeTask(repo, "T1", { skipCheck: "the owner said skip the check" }),
+    ).rejects.toThrow("it has no window proof");
+
+    // An entry already on the queue (queued before the gate) is stuck at its merge, never merged.
+    mkdirSync(landDir(repo), { recursive: true });
+    const at = new Date().toISOString();
+    writeFileSync(
+      join(landDir(repo), "queue.json"),
+      JSON.stringify({
+        schema_version: 1,
+        entries: [
+          {
+            task: "T1",
+            accepted_at: at,
+            state: "queued",
+            steps: [],
+            catchups: 0,
+            warnings: [],
+            updated_at: at,
+          },
+        ],
+      }),
+    );
+    const sent: string[] = [];
+    const q = await runLandQueue(repo, {
+      dispatchCatchup: async (_r, task) => {
+        sent.push(task);
+        return "a stand-in worker";
+      },
+      teardown: async () => "none",
+    });
+    expect(q.landed).toEqual([]);
+    expect(q.stuck[0]?.reason).toContain("it has no window proof");
+    expect(sent).toEqual([]);
+    expect(git(repo, "rev-parse", "main")).toBe(main0);
   });
 });
 

@@ -41,6 +41,9 @@ import {
   landPass,
   landStatus,
   MAX_CATCHUPS,
+  MAX_NOTE_RETRIES,
+  LAND_RETRY_EVENT,
+  notesOnly,
   readLandQueue,
   runLandQueue,
   startLandRun,
@@ -1671,5 +1674,96 @@ describe("a Task whose changes are already in main leaves the queue; no repair w
     expect(r.stuck[0]?.reason).toContain("marked degraded: disk is full");
     expect(s.calls).not.toContain("catch-up T1");
     expect(readLandQueue(dir)[0]?.state).toBe("stuck");
+  });
+});
+
+// Task P10.SS1.SH1.T235: a catch-up worker agent was started for a test timeout or a flaky test when
+// the branch only added notes. A notes-only branch (markdown, .scratch/) never gets one: a failed
+// check is run again, and a check that keeps failing, a conflict or a moved main leaves it stuck.
+describe("a notes-only branch gets no catch-up worker", () => {
+  const timeout =
+    "the merged tree fails the repository's check at step `test` (exit 1):\ngroup 3 of 4 ran past its time limit";
+
+  async function notesRepo(): Promise<string> {
+    const { repo: dir } = await repo("[land]\nauto = true\npush = false\n", []);
+    await addItem(dir, { level: "task", id: "N1", parent: "S1", title: "N" });
+    commitOn(dir, "N1", { "notes.md": "what we found\n" });
+    await acceptItem(dir, "N1", "good notes");
+    return dir;
+  }
+
+  /** A merge whose check times out `fails` times, then the real merge. */
+  function flaky(fails: number) {
+    let calls = 0;
+    return {
+      count: () => calls,
+      merge: async (root: string, task: string): Promise<MergeResult> => {
+        calls++;
+        if (calls <= fails) throw new Error(timeout);
+        const { mergeTask } = await import("../src/ship-merge.ts");
+        return mergeTask(root, task, {});
+      },
+    };
+  }
+
+  test("a check that times out is run again and lands; no agent is started", async () => {
+    const dir = await notesRepo();
+    expect(notesOnly(dir, "N1")).toBe(true);
+    const f = flaky(MAX_NOTE_RETRIES);
+    const s = stubs({ merge: f.merge });
+    await enqueueLanding(dir, "N1", s);
+    const r = await runLandQueue(dir, s);
+    expect(r.landed).toEqual(["N1"]);
+    expect(f.count()).toBe(MAX_NOTE_RETRIES + 1);
+    expect(s.calls.some((c) => c.startsWith("catch-up"))).toBe(false);
+    expect(events(dir, LAND_RETRY_EVENT).map((e) => e.data?.attempt)).toEqual([
+      1, 2,
+    ]);
+    expect(events(dir, "land.catchup")).toEqual([]);
+    expect(existsSync(join(dir, "notes.md"))).toBe(true);
+  });
+
+  test("a check that keeps failing is left stuck with no agent; land retry runs it again", async () => {
+    const dir = await notesRepo();
+    const f = flaky(99);
+    const s = stubs({ merge: f.merge });
+    await enqueueLanding(dir, "N1", s);
+    const r = await runLandQueue(dir, s);
+    expect(r.landed).toEqual([]);
+    expect(r.catchingUp).toEqual([]);
+    expect(r.stuck.map((x) => x.task)).toEqual(["N1"]);
+    expect(r.stuck[0]?.reason).toContain("changes notes only");
+    expect(r.stuck[0]?.reason).toContain("fleetctl land retry N1");
+    expect(f.count()).toBe(MAX_NOTE_RETRIES + 1);
+    expect(s.calls.some((c) => c.startsWith("catch-up"))).toBe(false);
+    const [w] = landStatus(dir);
+    expect(w?.state).toBe("stuck");
+    expect(w?.catchups).toBe(0);
+  });
+
+  test("a conflict is stuck at once with no agent", async () => {
+    const dir = await notesRepo();
+    commitOnMain(dir, { "notes.md": "main's notes\n" });
+    const s = stubs();
+    await enqueueLanding(dir, "N1", s);
+    const r = await runLandQueue(dir, s);
+    expect(r.stuck[0]?.reason).toContain("changes notes only");
+    expect(s.calls.some((c) => c.startsWith("catch-up"))).toBe(false);
+    expect(events(dir, LAND_RETRY_EVENT)).toEqual([]);
+  });
+
+  test("a branch that changes code still gets its catch-up worker", async () => {
+    const { repo: dir } = await repo("[land]\nauto = true\npush = false\n");
+    commitOn(dir, "T1", { "notes.md": "and code\n" });
+    expect(notesOnly(dir, "T1")).toBe(false);
+    const s = stubs({
+      merge: async () => {
+        throw new Error(timeout);
+      },
+    });
+    await enqueueLanding(dir, "T1", s);
+    const r = await runLandQueue(dir, s);
+    expect(r.catchingUp.map((c) => c.task)).toEqual(["T1"]);
+    expect(s.calls).toEqual(["catch-up T1"]);
   });
 });
