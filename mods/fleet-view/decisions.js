@@ -14,7 +14,7 @@ import {
   demo, arr, planHomeFleetNow, fleetctlFor, fleetctlUrgent, isLocalFleet, button, card, empty, iconEl,
   listProjects, loadProject, liveAgent, projectBase, spacedockLabel, taskSets, taskCacheGen, selectProject, showCenter,
   OK, WARN, BAD, INFO,
- fleetLabel, liveUsable, liveHere, liveRevNow, liveBearingsNow, liveFleetListingNow, liveProjectsNow } from "./lib.js";
+ fleetLabel, liveUsable, liveStale, liveHere, liveRevNow, liveBearingsNow, liveFleetListingNow, liveProjectsNow } from "./lib.js";
 import { skeleton } from "./ide.js";
 import { selectable, refLinks } from "./selectable.js";
 import { grillingSection, grillingHolds } from "./assimilationsview.js";
@@ -254,7 +254,7 @@ const changed = () => { G.ver++; };
 export const DONE_MS = 10 * 60 * 1000;
 const doneAnswer = (fleet, path, id) => {
   const e = G.done.get(sugKey(fleet, path, id));
-  return e && Date.now() - e.at < DONE_MS ? e.answer : null;
+  return e && (liveStale() || Date.now() - e.at < DONE_MS) ? e.answer : null;
 };
 // A model that did not answer (or only the fixed fallback came back) is never final: asked again after this long.
 // The fallback drop-down shows meanwhile (P8.SS1.SH1.T52; it was 10 minutes of a text box only).
@@ -653,7 +653,9 @@ export function liveSync(force = false) {
   G.sel = sel;
   // An answer made here that the store now lists answered is confirmed: it needs no holding up any more.
   for (const r of G.raw) for (const x of r.items ?? []) if (x.answer) G.done.delete(sugKey(x.fleet ?? r.fleet, x.path ?? r.path, x.key));
-  for (const [k, e] of G.done) if (Date.now() - e.at >= DONE_MS) G.done.delete(k);
+  // While the store is down an answer made here is the only change that shows (D8): it stays until the store is back
+  // and lists it answered, however long that takes.
+  if (!liveStale()) for (const [k, e] of G.done) if (Date.now() - e.at >= DONE_MS) G.done.delete(k);
   changed();
   G.projects = liveProjectsNow();
   G.liveRev = rev;
