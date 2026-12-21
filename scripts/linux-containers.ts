@@ -31,7 +31,7 @@ import {
 } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { getFleetHome } from "../src/fleet-home.ts";
+import { getFleetHome, listSpacedocks } from "../src/fleet-home.ts";
 import {
   type Mode,
   modeOf,
@@ -155,6 +155,12 @@ export type Deps = {
   state: string;
   /** The Mac's SSH host key (public), which the containers pin; /etc/ssh/ssh_host_ed25519_key.pub. */
   macHostKeyFile?: string;
+  /**
+   * The registered FleetCommand spacedock on this Mac, the repository the watcher keeps `refs/fleet/main` in
+   * (src/fleet-main-ref.ts). Its git is what the containers mount, so a rebuild from any other copy (such as
+   * ~/fc-release-check) still gives them a repository that has the ref (task P10.SS1.SH1.T221). Absent: `repo`.
+   */
+  registeredRepo?: string;
 };
 
 /** The state folder in a fleet home. */
@@ -303,16 +309,43 @@ export function runLinuxContainers(o: Options, d: Deps): number {
   let fleetTargets: Target[] = [];
 
   if (!o.checkOnly) {
+    // The containers mount the registered spacedock's git, where the watcher keeps refs/fleet/main, not
+    // the git of whichever copy this was run from (task P10.SS1.SH1.T221).
+    const source = d.registeredRepo ?? d.repo;
     const gitDir = d.run(
       "git",
-      ["-C", d.repo, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+      ["-C", source, "rev-parse", "--path-format=absolute", "--git-common-dir"],
       { quiet: true },
     );
     if (gitDir.code !== 0) {
-      d.out(`linux:containers: PROBLEM: ${d.repo} is not a git repository`);
+      d.out(`linux:containers: PROBLEM: ${source} is not a git repository`);
       return 1;
     }
     const repoGit = gitDir.stdout.trim();
+    // Make the ref current now, so a container built before the watcher's next pass still finds it. Only
+    // refs/fleet/main and refs/remotes/origin/main are written: never a branch, the index or the checkout.
+    if (!o.dryRun) {
+      const f = d.run(
+        "git",
+        [
+          "-C",
+          source,
+          "fetch",
+          "--quiet",
+          "--no-tags",
+          "origin",
+          "+refs/heads/main:refs/fleet/main",
+          "+refs/heads/main:refs/remotes/origin/main",
+        ],
+        { quiet: true },
+      );
+      if (f.code !== 0) {
+        d.out(
+          `linux:containers: PROBLEM: could not set refs/fleet/main in ${repoGit} (git fetch origin main failed)`,
+        );
+        return 1;
+      }
+    }
     const keys = collectPublicKeys(d.home);
     if (keys.length === 0) {
       d.out(
@@ -679,6 +712,9 @@ if (import.meta.main) {
     platform: process.platform,
     repo: resolve(dirname(import.meta.dir)),
     home: homedir(),
+    registeredRepo: listSpacedocks().find(
+      (s) => s.name === "FleetCommand" && s.exists,
+    )?.path,
     state: linuxStateDir(getFleetHome()),
     out: (l) => console.log(l),
     sleep: (ms) => Bun.sleepSync(ms),

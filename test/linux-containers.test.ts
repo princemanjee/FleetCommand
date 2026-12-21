@@ -323,6 +323,17 @@ describe("bun run linux:containers", () => {
     expect(lines.at(-1)).toBe("linux:containers: all 7 pass");
   });
 
+  test("mounts the registered spacedock's git and sets refs/fleet/main there first (T221)", () => {
+    const { deps, calls } = fakeDeps({ registeredRepo: "/mac/registered" });
+    expect(runLinuxContainers(parseArgs([]), deps)).toBe(0);
+    const git = calls.filter((c) => c.cmd === "git");
+    expect(git.length).toBeGreaterThanOrEqual(2);
+    expect(git.every((c) => c.args[1] === "/mac/registered")).toBe(true);
+    expect(
+      git.some((c) => c.args.includes("+refs/heads/main:refs/fleet/main")),
+    ).toBe(true);
+  });
+
   test("each container joins this Mac's fleet as a Sector and shows connected in fleetctl sector ls", () => {
     const { deps, calls, lines, work, sectors, knownHosts } = fakeDeps();
     expect(runLinuxContainers(parseArgs([]), deps)).toBe(0);
@@ -569,7 +580,7 @@ describe("bun run linux:containers", () => {
       home: scratchDir("linux-containers-empty-"),
     });
     expect(runLinuxContainers(parseArgs([]), deps)).toBe(1);
-    expect(calls.map((c) => c.cmd)).toEqual(["git"]);
+    expect(calls.map((c) => c.cmd)).toEqual(["git", "git"]);
     expect(lines.join("\n")).toContain("no public key");
   });
 });
