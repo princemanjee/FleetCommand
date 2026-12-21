@@ -363,21 +363,30 @@ export async function replicateSecrets(
   const now = (o.clock ?? Date.now)();
   for (const m of others) {
     const names = held.get(m.id);
-    // A machine not reached keeps what it last held; one never reached holds nothing yet.
+    const was = peers[m.id];
+    // A machine not reached keeps what it last held; one never reached holds nothing yet. `at_ms` is
+    // when what it holds last changed, so a sync that learns nothing new leaves the file as it was
+    // (task P10.SS1.SH1.T236: the watcher's every-few-minutes sync rewrote the real fleet home).
     peers[m.id] =
       names === undefined
-        ? {
+        ? { name: m.name, at_ms: was?.at_ms ?? 0, names: was?.names ?? {} }
+        : {
             name: m.name,
-            at_ms: peers[m.id]?.at_ms ?? 0,
-            names: peers[m.id]?.names ?? {},
-          }
-        : { name: m.name, at_ms: now, names };
+            at_ms:
+              was !== undefined &&
+              JSON.stringify(was.names) === JSON.stringify(names)
+                ? was.at_ms
+                : now,
+            names,
+          };
   }
-  writeSecretsSync(homeDir, {
+  const next = {
     ...sync,
     peers,
     ...(self === null ? {} : { self_id: self.id }),
-  });
+  };
+  if (JSON.stringify(next) !== JSON.stringify(sync))
+    writeSecretsSync(homeDir, next);
   // What the other machines hold now may be newer than our last round told them: the last answers
   // already merged into this store, so the record is by what they sent; a second look at this store
   // against each is what `secret list` does.
