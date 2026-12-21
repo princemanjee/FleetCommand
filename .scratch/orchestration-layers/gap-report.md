@@ -206,4 +206,4 @@ Each question is held on the Decisions page under this Task. The full text with 
 | q9-rule-context | Which standing rules does each agent load? | V11, V12 |
 | q10-director-layer | Is the Director layer an agent or code? (added after D1's answer) | V10, V3 |
 
-D1 and D2 were answered on 20 Dec 2026 and are recorded as D31 and D32 in `docs/decisions.md`. The spec builds on them.
+D1 and D2 were answered on 20 Dec 2026 and are recorded as D31 and D32 in `docs/decisions.md`. The spec builds on them. D3, D4 and D6 were answered on 20 Dec, and D5, D8 and D9 on 21 Dec; `grilling.md` records each answer. D7 and D10 are open.

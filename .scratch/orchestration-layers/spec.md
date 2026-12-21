@@ -3,7 +3,7 @@
 Task: P10.SS1.SH1.T214. This spec is a plan only; nothing in it is built yet.
 Evidence: `gap-report.md`. Questions and answers: `grilling.md` (decisions P10.SS1.SH1.T214.D1 to D10). Picture: `layers-today-vs-vision.svg`. Tickets: `issues/`. Recorded decisions: D31 and D32 in `docs/decisions.md`.
 
-**Status, 20 Dec 2026.** The owner has answered D1 (recorded as D31), D2 (recorded as D32), D3 (an agent at every layer, always), D4 (the orchestrator prepares, the Director starts) and D6 (specialized agents on repeated work, plus a retro on every finished agent and every finished epic). D1 also answers D5. Sections 2 to 5 and 7 are built on those answers. Sections 6, 8 and 9 and the Director in section 2 still rest on recommended options while D7 to D10 are open. A section marked **(draft: Dn)** is rewritten if that answer differs. No ticket is added to the plan until the open decisions are answered.
+**Status, 21 Dec 2026.** The owner has answered D1 (recorded as D31), D2 (recorded as D32), D3 (an agent at every layer, always), D4 (the orchestrator prepares, the Director starts), D5 (one rank at a time), D6 (specialized agents on repeated work, plus a retro on every finished agent and every finished epic), D8 (`unknown` report plus proof on done) and D9 (a rule card per rank). Sections 3 to 7 and 9 are built on those answers. Section 8 and the Director in section 2 still rest on recommended options while D7 and D10 are open. A section marked **(draft: Dn)** is rewritten if that answer differs. No ticket is added to the plan until the open decisions are answered.
 
 ## 1. What the owner gets
 
@@ -14,7 +14,7 @@ The owner's words (D31): "From top down i state my goals, and required deliverab
 3. **Every layer below the owner is an orchestrator of its own level.** Each one takes orders from the layer above, plans and delegates to the layer below, and is given only its own scope (D31).
 4. **A question goes up one level at a time.** A layer answers what is in its scope and passes the rest up. Only what no layer below him can answer reaches the owner (D31).
 5. **Low cost, high quality.** Every agent is built with the six fields of rule pack section 13. The lower the layer, the narrower its job, the cheaper its model and the lower its effort. A layer is woken only when something in its scope changes.
-6. **Agents refuse to guess, specialize on repeated work and get cheaper by proof** (sections 6 to 9, drafts).
+6. **Agents refuse to guess, specialize on repeated work and get cheaper by proof** (sections 6 to 9; section 8 is a draft on D7).
 
 ## 2. The chain (D31; the Director is draft: D10)
 
@@ -55,14 +55,16 @@ The owner's words (D31): "From top down i state my goals, and required deliverab
 - The brief gains a "Read first" block and puts the try-it steps under "Done means".
 - `agent-suggest` no longer falls back silently to `builder` for grill, spec, research, review or docs Tasks (S2).
 
-## 5. Questions go up one level at a time (D31; answers D5)
+## 5. Questions go up one level at a time (D31, D5)
 
 - A `needs-decision` or `unknown` report is held `with: <level>`, the layer directly above the reporter: a work item agent's goes to its Commander, a Commander's to its Captain, and so on up to the Orchestrator and then the owner.
 - That layer answers with `fleetctl answer <id> --by <level>` when the decision is in its scope, or passes it up with `fleetctl hold up <id> "<why>"`. The watcher wakes the layer that holds it.
 - **These always reach the owner** (rule pack D9), and only the owner's Decisions page can answer them: taste (look, wording, product direction), money, job application submissions, destructive or irreversible steps, and anything outside the ask. They still climb one level at a time, but each layer may only pass them up, so the record shows the path.
 - The Decisions page shows which level holds each decision, and filters to "waiting on me" by default.
 
-## 6. "I don't know" (draft: D8)
+## 6. "I don't know" (D8)
+
+The owner, answering D8: "if i dont know is the truth and the alternatve is to lie, i would much rather here i dont know than to base my time and money invested in a lie."
 
 - `fleetctl report unknown "<what could not be established>" --key <slug>` holds a question with the options "look further with <named step>", "stop here" and "ask the level above". It climbs like any question (section 5).
 - `fleetctl report done "<line>" --proof <file>`. The proof file lists each try-it step with the command that was run and its output, written by `fleetctl proof run`. `report done` without proof is refused for a build Task.
@@ -86,7 +88,7 @@ The owner's words (D31): "From top down i state my goals, and required deliverab
 - `fleetctl agent template show` prints the ladder, the current step and its record.
 - The provider caps in rule pack section 8 still bound every step.
 
-## 9. Rule cards per level (draft: D9)
+## 9. Rule cards per level (D9)
 
 - `scripts/rule-cards.ts` reads the rule pack and writes one card per level from tags in the pack. A tag naming an unknown level fails the script. The cards are rerunnable output, never hand-edited.
 - The brief includes the level's card. Task agents and work item agents start with global instructions off. The Orchestrator keeps the full pack.

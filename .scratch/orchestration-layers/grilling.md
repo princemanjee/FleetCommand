@@ -53,7 +53,7 @@ Today every `needs-decision` goes to the First Mate or to you. No middle layer a
 1. **One rank at a time (recommended).** Commander to Captain to Admiral to First Mate to you. Each rank answers what is in its own scope and passes the rest up. Your list (taste, money, applications, irreversible steps, anything outside the ask) always reaches you. Reason: decisions are answered by whoever holds the context, and fewer reach you.
 2. **Keep today's routing.** Everything goes to the First Mate, which answers routine ones. Reason: one place to look, but the First Mate holds the least context about a Task.
 
-Answer: open on the page, but D31 answers it: "it sends the request for a decision up to th enext level of the hierarchy" is option 1. The First Mate is asked to close D5 as covered by D1.
+Answer (21 Dec 2026, given in chat because the Decisions page would not save): option 1, one rank at a time. This agrees with D31.
 
 ## Q6. When should an orchestrator build a new specialized agent? [q6-build-agents]
 
@@ -83,7 +83,7 @@ Today no brief, template or contract says it. There is no report state for it, a
 2. **A brief line plus an `unknown` report.** `fleetctl report unknown "<what could not be established>"` holds a decision instead of guessing. Reason: it gives the agent a way out that is not a lie.
 3. **Option 2, plus proof on done (recommended).** `report done` needs the try-it commands that were run and their output. The First Mate's check runs them again, and a claim with no evidence is refused. Reason: it puts the rule into code ("make the rule follow the rules") and stops false "done" claims at the source.
 
-Answer: (open)
+Answer (21 Dec 2026, given in chat because the Decisions page would not save): option 3, the `unknown` report plus proof on done. His words, quoted exactly: "If you dont know saying I dont know is true, telling the truth is good, it demonstrates integrity, with no integrity, you have no vlaue to anyone. so if i dont know is the truth and the alternatve is to lie, i would much rather here i dont know than to base my time and money invested in a lie."
 
 ## Q9. Which standing rules does each agent load? [q9-rule-context]
 
@@ -92,7 +92,7 @@ Today every Claude Code agent loads your global `CLAUDE.md` and, through it, the
 1. **A rule card per rank (recommended).** It is generated from the rule pack by a rerunnable script and holds only the rules for that rank. It goes into the brief, and the global instructions are off for Commanders and Fighters. The First Mate keeps the whole pack. Reason: smaller context, fewer tokens and less drift, and the pack stays the source.
 2. **Keep loading the whole pack everywhere.** Reason: no agent can miss a rule, but every agent pays for all of them.
 
-Answer: (open)
+Answer (21 Dec 2026, given in chat because the Decisions page would not save): option 1, a rule card per rank.
 
 ## Q10. Is the Director layer an agent or code? [q10-director-layer]
 

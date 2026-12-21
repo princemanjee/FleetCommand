@@ -6,7 +6,7 @@
 
 **Blocked by:** 01 (the tags in the rule pack are a PRMLLMLibrary Task, opened alongside)
 
-**Status:** needs-info (draft on D9's recommended option)
+**Status:** needs-triage (D9: option 1, a rule card per rank)
 
 **Spec:** .scratch/orchestration-layers/spec.md, section 9
 

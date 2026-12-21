@@ -6,7 +6,7 @@
 
 **Blocked by:** None (ticket 07 makes `unknown` climb; before it, `unknown` is held like `needs-decision` today)
 
-**Status:** needs-info (draft on D8's recommended option)
+**Status:** needs-triage (D8: option 3, `unknown` plus proof on done)
 
 **Spec:** .scratch/orchestration-layers/spec.md, section 6
 
