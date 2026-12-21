@@ -6,7 +6,7 @@
 // throwaway nats-server in Docker (the window signs in with this machine's livestore-window password, hashed here), so
 // the owner's window, fleet home, store and projects are never touched. The window sits off every screen.
 // Rounds, each a fresh window, the dialog opened with `decide:<id>` and Record decision pressed with `form-submit`:
-//   1. main's decisions.js and lib.js: the answer fails, the decision stays open;
+//   1. main's copies of the changed files: the answer fails, the decision stays open;
 //   2. this checkout: the answer is recorded, the decision leaves the page.
 //   bun dev/t223-live-root-window.ts <out folder>
 import { spawnSync } from "node:child_process";
@@ -214,7 +214,7 @@ async function until(f: () => boolean, ms: number, what: string) {
   return true;
 }
 
-// `old`: main's decisions.js and lib.js in place of this checkout's, the code the owner's windows ran on 21 Dec.
+// `old`: main's copies of the files this task changed, the code the owner's windows ran on 21 Dec.
 async function openWindow(tag: string, old: boolean) {
   appHome = mkdtempSync(join(tmpdir(), `fh-t223-${tag}-`));
   core = startCore(hc, home);
@@ -231,7 +231,12 @@ async function openWindow(tag: string, old: boolean) {
   });
   if (ic !== 0) throw new Error(`install ui: ${il.join("\n")}`);
   if (old)
-    for (const f of ["decisions.js", "lib.js", "assimilationsview.js"]) {
+    for (const f of [
+      "decisions.js",
+      "lib.js",
+      "assimilationsview.js",
+      "notifier.js",
+    ]) {
       const r = spawnSync("git", ["show", `main:mods/fleet-view/${f}`], {
         cwd: repoRoot,
         encoding: "utf8",
