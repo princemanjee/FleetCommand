@@ -140,6 +140,25 @@ describe("the Spacedocks page", () => {
   });
 });
 
+describe("the shadow draw under one fleet choice", () => {
+  it("Tasks and Machines list only that machine's copies, not every machine's", async () => {
+    const read = await load("livestore-read.js");
+    const v = new store.LiveValues();
+    for (const m of ["mac", "pc"]) {
+      v.set("fleet", `${m}._.machine`, { reachable: true }, 1);
+      v.set("tasks", `${m}.X.T1`, { id: "T1", level: "task" }, 1);
+    }
+    const local = read.shadowPage("tasks", v, "pc", null, "local");
+    expect(local.rows).toEqual(["local|X|T1"]);
+    expect(read.shadowPage("machines", v, "pc", null, "local").rows).toEqual([
+      "machine|pc|",
+    ]);
+    expect(read.shadowPage("machines", v, "pc", null, "all").rows.length).toBe(
+      2,
+    );
+  });
+});
+
 describe("the Spacedocks page's reports from the live values", () => {
   it("an agent's open report becomes the task's in-flight entry, per machine and spacedock", async () => {
     const pages = await load("livepages.js");
