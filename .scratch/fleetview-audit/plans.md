@@ -51,7 +51,7 @@ Verdicts: PASS, BROKEN, EMPTY, WRONG, SLOW, MISSING. Severity: B = blocks the ow
 | 12 | Projects page: load | PASS | | full cards at 4 s | |
 | 13 | Projects page: "0 with a Commander working" | WRONG | M | 0 shown; screen check says 1; Tasks page lists 3 Commanders working; cause not found | none found |
 | 14 | Projects page: FleetCommand listed twice | WRONG | M | one card "on macstudios-mac-studio", one "on rog", same numbers; `spacedockPlanEntry` is meant to give one per project | T83, B45 |
-| 15 | Projects page: "In progress, but no Commander is on it" x27 | WRONG | M | the zombie items of row 10 | none found |
+| 15 | Projects page: "In progress, but no Commander is on it" on every row | WRONG | M | the zombie items of row 10 | none found |
 | 16 | Spacedocks sidebar list | BROKEN | M | "SPACEDOCKS 0" and "spacedock list faile…" at 7 to 17 s; `sidebar.js:345`; error text not captured | T222 |
 | 17 | Spacedocks page (screen check) | PASS | | 506 lines, 32 spacedocks | |
 | 18 | Plans board (Artifacts) opening | BROKEN | B | "Loading plans…" 40 s or more; errors swallowed `artifacts.js:129`; `:568` | B14, T83, T84, T92, T230 (open) |
@@ -108,7 +108,7 @@ misleads 15, cosmetic 4.
   P10.SS1.SH1.T192 to T208 and T210 read "working" ("ROG: Ctrl+= and Ctrl+- do not change FleetView font size" and "ROG: FleetView shows every machine offline…", alternating).
 - `fleetctl plan list --json`: T192 to T208 and T210 are status `doing`, no assignee; T211 `blocked`. All 20 carry the same `detail.agent cmd-p10.ss1.sh1.t187`, worktree
   `…cmd-P10.SS1.SH1.T187`, created 2026-12-20T19:37:34Z: one dispatch record copied onto 20 tickets. No agent is on them. The same plan holds 74 "Decision: The manuals changed: publish the docs update?" tasks (all done), 10 copies of "Decision: Cause found: the ROG's keys.json was edited" and 28 `doing` tasks in all against 8 agents.
-- Effect: the Projects page lists "Waiting on: … In progress, but no Commander is on it." 6 times (5 shown "and 22 more" in the window, 6 shown "and 15 more" in screen check), and "Agents working 8" disagrees with a board "In Progress 30".
+- Effect: the Projects page lists "Waiting on: … In progress, but no Commander is on it." on every row (5 shown "and 22 more" in the window, 6 shown "and 15 more" in screen check), and "Agents working 8" disagrees with a board "In Progress 30".
 - Cause of the copies: not found. Cause of the display: the pages trust plan status. Row 11: the footer drew "0 agents · 0 working" in the same frame as the 7 agents (later "5 agents · 4 working", still not 7).
 - Repeat: this is the pattern of the owner's "loops burning tokens" report (P30.SS1.SH1.T6); T191 (done) and T211 (blocked, rog-suspended) carry the same two titles.
 
