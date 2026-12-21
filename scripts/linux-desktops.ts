@@ -717,6 +717,7 @@ export function realDesktopDeps(repo: string): DesktopDeps {
         stdio: [opts?.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
         encoding: "utf8",
         timeout: 20 * 60_000,
+        maxBuffer: 256 * 1024 * 1024,
       });
       return {
         code: r.status ?? 1,

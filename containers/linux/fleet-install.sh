@@ -195,7 +195,7 @@ once() {
       return 1
     }
   fi
-  say "fleet-install: $(now) installing $(short "$want") (the Mac's $branch) with its scripts/install.sh"
+  say "fleet-install: $(now) installing $(short "$want") from $ref (the Mac's $branch) with its scripts/install.sh"
   realign "$want"
   installer=$(mktemp)
   log="$state/last-install.log"

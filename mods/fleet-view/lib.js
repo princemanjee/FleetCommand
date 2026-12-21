@@ -9,6 +9,8 @@ import * as herdrApp from "herdr"; // `window` is read from the namespace: a sta
 import * as fs from "./safefs.js";
 import { rollUpStatuses } from "./planmodel.js";
 import { LiveValues } from "./livestore.js";
+import { seedValues, downNote } from "./livestore-read.js";
+import { asOfText } from "./chatsaved.js";
 import * as livePages from "./livepages.js";
 import { isWatcher } from "./counts.js";
 import { DEMO_MACHINES, DEMO_STATS, DEMO_PROJECT, DEMO_EVENTS, DEMO_LIVE, DEMO_SECRETS, DEMO_USES, DEMO_LOOSE, DEMO_LOOSE_EVENTS, DEMO_LOCKS, demoBigProject, demoMachines, demoStats, DEMO_MANY_LOCKS } from "./demo.js";
@@ -779,6 +781,13 @@ async function runFleetctlNow(positional, options, timeout, input, urgent = fals
   const missing = engineMissing(positional);
   if (missing) return missing;
   const args = buildEngineArgs(positional, options);
+  // Task P26.SS5.SH1.T1 (D4): while the live store is down no read of another machine starts (no screen fleet, no
+  // `--fleet` read): the pages keep the last values, marked "as of". Writes (an answer) still go.
+  if (input === undefined && liveDown() && isCrossMachineRead(args)) {
+    (globalThis.__fvLiveBlocked ??= { n: 0 }).n++;
+    const why = LIVE.pending ? LIVE_PENDING_ERR : LIVE_DOWN_ERR;
+    return { ok: false, out: "", json: null, err: why, error: { kind: "live_store_down", message: why } };
+  }
   RC.started++;
   try {
     const r = await execFleetctl(args, { timeout, ...(input === undefined ? {} : { stdin: String(input) }), ...(urgent ? { urgent: true } : {}) });
@@ -1127,16 +1136,34 @@ function noteOldFleetctl(r) {
 // follows each change; every change redraws the window (shared "mp.live", at most every 250 ms). Pages move over to
 // reading them one by one (P26.SS4 onward); until then they are held and saved to <fleet home>/live/last.json.
 // Kept on globalThis so a hot reload keeps what was read.
-const LIVE = (globalThis.__fvLive ??= { values: new LiveValues(), state: { phase: null, error: null } });
+// `pending`: in the Herdr window the first reads start before the status role has read join.json, so from the first load
+// no cross-machine read goes until livestart.js knows whether a store is joined (task P26.SS5.SH1.T1). Not in a test run.
+const LIVE = (globalThis.__fvLive ??= { values: new LiveValues(), state: { phase: null, error: null }, pending: typeof process === "undefined" || process.env?.NODE_ENV !== "test" });
 /** Every live value, by bucket and key (LiveValues in livestore.js). */
 export const liveValues = () => LIVE.values;
 /** The live connection: { phase: null (not started) | "off" (no store joined) | "connecting" | "loading" | "live" | "down", error }. */
 export const liveState = () => LIVE.state;
-export function setLiveState(s) { LIVE.state = { ...s }; }
+export function setLiveState(s) {
+  LIVE.state = { ...s };
+  // Values read from the store once are held for good: a break keeps them (decisions D4).
+  if (s?.phase === "live") LIVE.held = true;
+}
+/**
+ * Task P26.SS5.SH1.T1 (D10): the values live/last.json held when this window started, put into the live values so every page
+ * draws at once while the store is down. A later live read replaces them. Returns whether any were held.
+ */
+export function seedLiveValues(text) {
+  if (LIVE.values.size() > 0) return false;
+  const ok = seedValues(LIVE.values, text);
+  if (ok) LIVE.held = true;
+  return ok;
+}
 // Task P26.SS4.SH1.T1: this machine's name in the store's keys (join.json's machine) and the plan home's, set once at
 // start (livestart.js; a check sets them for its stand-in connection).
 export function setLiveWho({ here, home } = {}) { if (here !== undefined) LIVE.here = here; if (home !== undefined) LIVE.home = home; }
 export const liveHere = () => LIVE.here ?? null;
+/** True from the window's start until join.json has been read (task P26.SS5.SH1.T1): no cross-machine read meanwhile. */
+export function setLivePending(on) { LIVE.pending = Boolean(on); }
 /**
  * Whether a page may draw from the live values: the store joined, and the connection is live or holds the last values it
  * had (a break keeps drawing them, marked "as of"; decisions D4). False means today's reads, as before.
@@ -1144,10 +1171,42 @@ export const liveHere = () => LIVE.here ?? null;
 export function liveUsable() {
   if (demo() || !LIVE.here) return false;
   const p = LIVE.state?.phase;
-  return (p === "live" || p === "down") && LIVE.values.size() > 0;
+  if (p === "live") return LIVE.values.size() > 0;
+  // Down, or trying again (connecting, loading): the held values stay on the pages; the tries never send a page back to
+  // today's fleet-wide reads (task P26.SS5.SH1.T1, D4).
+  return (p === "down" || p === "connecting" || p === "loading") && Boolean(LIVE.held) && LIVE.values.size() > 0;
 }
 /** True while the connection is down and the pages draw the last values it holds: they say "as of <time>". */
 export const liveStale = () => liveUsable() && LIVE.state?.phase !== "live";
+/**
+ * Task P26.SS5.SH1.T1: the store is joined and not answering (down, or trying again), whether or not any value is held.
+ * While it is true no page starts a fleet-wide or other cross-machine read (decisions D4).
+ */
+export function liveDown() {
+  if (demo()) return false;
+  // The window has started to read join.json and does not know yet whether a store is joined: no cross-machine read
+  // goes meanwhile (livestart.js clears it as soon as it knows).
+  if (LIVE.pending) return true;
+  if (!LIVE.here) return false;
+  const p = LIVE.state?.phase;
+  return p === "down" || p === "connecting" || p === "loading";
+}
+/** The note over every page while the store is down: { kind, text } or null (livestore-read.js downNote). */
+export function liveDownNote(now = new Date()) {
+  return downNote({ joined: Boolean(LIVE.here) && !demo(), phase: LIVE.state?.phase, held: Boolean(LIVE.held) && LIVE.values.size() > 0, asOf: LIVE.values.asOf }, (at) => asOfText(at, now));
+}
+// A program that reaches other machines: `--fleet <another>`, or one of the fleet-wide reads.
+const CROSS_MACHINE = [["screen", "fleet"], ["fleet", "ls"]];
+export function isCrossMachineRead(positional) {
+  const p = (positional ?? []).map(String);
+  if (!isReadCall(p)) return false;
+  if (p[0] === "--fleet") return !isLocalFleet(p[1]);
+  return CROSS_MACHINE.some((r) => r.every((w, k) => p[k] === w));
+}
+/** How many cross-machine reads were refused while the store was down (a count for the proof), and the sentence they got. */
+export const liveBlockedReads = () => (globalThis.__fvLiveBlocked ??= { n: 0 }).n;
+export const LIVE_PENDING_ERR = "Finding out whether this machine uses the live store; no other machine is asked until then.";
+export const LIVE_DOWN_ERR = "The live store is not answering, so no other machine is asked; the last values stay until it is back.";
 const liveCtx = () => ({ here: LIVE.here, home: LIVE.home ?? null });
 /** `fleetctl bearings --json` of each fleet, from the live values ([{ fleet, ok, json, err }]). */
 export const liveBearingsNow = () => livePages.liveBearings(LIVE.values, liveCtx());
@@ -4004,6 +4063,16 @@ export function fleetctlBanner(t) {
     .bg(t.surface).border_1().border_color(BAD)
     .child(div().flex_none().pt(1).child(iconEl("alert", BAD, 14)))
     .child(div().flex_1().min_w(0).text_size(T.text.sm).text_color(t.foreground).whitespace_normal().child(text));
+}
+// Task P26.SS5.SH1.T1 (D4): the header of every page while the live store is down: "as of <time>" over the last values, or
+// the plain sentence when there are none to show. Gone as soon as the connection is live again.
+export function liveDownBanner(t) {
+  const n = liveDownNote();
+  if (!n) return null;
+  return h_flex().id("mp-live-asof").gap(10).items_center().px(T.pad.card).py(6).rounded(T.r.panel)
+    .bg(t.surface).border_1().border_color(n.kind === "last" ? WARN : BAD)
+    .child(div().flex_none().child(iconEl("alert", n.kind === "last" ? WARN : BAD, 14)))
+    .child(div().flex_1().min_w(0).text_size(T.text.sm).text_color(t.foreground).whitespace_normal().child(n.text));
 }
 export function empty(t, text) {
   return div().px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(t.dim).whitespace_normal().child(text);
