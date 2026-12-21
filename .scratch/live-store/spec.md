@@ -143,7 +143,7 @@ Decided by Task P26.SS2.SH1.T1. Every field each FleetView page shows, the key i
 
 The mapping is pure functions in `src/livestore-keys.ts` (record, plan or watcher pass in, key changes out), tested over real ledger samples in `test/fixtures/livestore/` by `test/livestore-keys.test.ts`. A record sent twice changes nothing. The page list is `src/livestore-pages.ts`; this section is printed from it by `bun scripts/livestore-keys-table.ts --write`, and the test fails when the two differ.
 
-Each value is meant to stay under 64 KB; the store's limit is 1 MB per message.
+Each value is meant to stay under 64 KB; the store's limit is 1 MB per message. A watcher spend answer over 64 KB is put as parts (`<key>.part.<i>`) under a small head at the key, and the feed never sends a value over 1044480 bytes: it leaves it out and logs it (task P10.SS1.SH1.T224).
 
 ### Buckets and the largest value measured
 
@@ -334,7 +334,7 @@ Plan fields (`plan:<field>`) come from `.fleet/ledger/plan.json`, put by `planCh
 | History (one bar per day) | text | `spend` | `<m>.<sd>.day.<YYYY-MM-DD>` | `usage.tokens` | spendview.js (spend --period history) |
 | Claude Code and Codex usage from session logs | text | `spend` | `<m>._.sessions.<YYYY-MM-DD>` | `watcher:session logs` | spendview.js (usage), src/spend-panel.ts |
 | Workflow runs: name, status, budget, spent, calls | text | `spend` | `<m>.<sd>.workflow.<run id>` | `workflow.run`, `workflow.call` | src/spend-panel.ts workflowBuckets |
-| Dollars, by dimension, week and month, the gateway split and Tokens by Task; the history; the session-log usage (each as its program prints it on that machine) | text | `spend` | `<m>._.panel, <m>._.history, <m>._.usage and <m>._.waste` | `watcher:spend panel` | spendview.js refresh, src/livestore-spend.ts |
+| Dollars, by dimension, week and month, the gateway split and Tokens by Task; the history; the session-log usage (each as its program prints it on that machine) | text | `spend` | `<m>._.panel, <m>._.history, <m>._.usage and <m>._.waste (over 64 KB: a head and <key>.part.<i>)` | `watcher:spend panel` | spendview.js refresh, src/livestore-spend.ts |
 | Each Ship's shield (budget) | text | `fleet` | `<m>._.machine` | `watcher:fleet settings` | src/spend-panel.ts |
 
 <!-- keys-and-values:end -->

@@ -17,6 +17,28 @@ const str = (x) => (typeof x === "string" ? x : x == null ? "" : String(x));
 /** The fleet word a page uses for a machine in the keys: "local" for this machine. */
 export const fleetOf = (machine, here) => (machine === here ? "local" : machine);
 
+/**
+ * One spend answer a machine's watcher put (`spend/<m>._.<kind>`), whole, or null when it is not there. An answer too big
+ * for one value is a head `{ ok, parts, rev, chars }` and parts `<key>.part.<i>` = `{ rev, i, text }` (task
+ * P10.SS1.SH1.T224, src/livestore-keys.ts spendReadChanges); it is joined only when every part carries the head's rev and
+ * the text has the head's length, so a report still arriving reads as not there rather than as a wrong one.
+ */
+export function spendReadOf(values, machine, kind) {
+  const key = `${machine}._.${kind}`;
+  const v = values.get("spend", key);
+  if (v == null) return null;
+  const head = obj(v);
+  if (typeof head.rev !== "string" || typeof head.parts !== "number") return v;
+  let text = "";
+  for (let i = 0; i < head.parts; i++) {
+    const p = obj(values.get("spend", `${key}.part.${i}`));
+    if (p.rev !== head.rev || typeof p.text !== "string") return null;
+    text += p.text;
+  }
+  if (text.length !== head.chars) return null;
+  try { return JSON.parse(text); } catch { return null; }
+}
+
 /** Machines that have put a state value (`<m>._.machine`); when none has, every machine the other buckets name. */
 export function knownMachines(values) {
   const known = new Set();

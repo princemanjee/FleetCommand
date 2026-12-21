@@ -28,6 +28,7 @@ import {
   NatsError,
   type NatsMessage,
 } from "../src/livestore-nats.ts";
+import type { MachinePass } from "../src/livestore-keys.ts";
 import { storeDir } from "../src/livestore-users.ts";
 import { storeSecret, type SecretBackend } from "../src/secret-store.ts";
 
@@ -113,11 +114,17 @@ function fakeStore() {
   let putCount = 0;
   const connect = async (): Promise<NatsConn> => {
     if (!up) throw new NatsError("cannot reach the store");
+    let dead = false;
     const conn: NatsConn = {
       errors: [],
       close() {},
       async request(subject, payload): Promise<NatsMessage> {
-        if (!up) throw new NatsError("the store went away");
+        if (!up || dead) throw new NatsError("the store went away");
+        // As the real server does at its default max_payload: refuse and drop the connection.
+        if (Buffer.byteLength(payload) > 1024 * 1024) {
+          dead = true;
+          throw new NatsError("maximum payload exceeded");
+        }
         const ok = (j: unknown): NatsMessage => ({
           subject: "r",
           data: JSON.stringify(j),
@@ -376,6 +383,81 @@ test("a feed started again on the same positions does not resend, and reads valu
       0,
     ),
   ).toBe(5);
+});
+
+test("a value over the store's limit is not sent: the feed logs it once and keeps feeding (T224)", async () => {
+  const r = await rig();
+  r.join();
+  const store = fakeStore();
+  const lines: string[] = [];
+  let clock = 1_000_000;
+  const huge = "x".repeat(1_300_000);
+  const feed = createFeed({
+    fleetHome: r.home,
+    secrets: r.secrets,
+    connect: store.connect,
+    now: () => clock,
+    log: (l) => lines.push(l),
+    spacedocks: () => [{ name: "dock", path: r.dock }],
+    machinePass: () =>
+      ({ reachable: true, supervisor: huge }) as unknown as MachinePass,
+  });
+  appendRecords(r, 2);
+  await feed?.pass();
+  expect(feed?.status().failures).toBe(0);
+  expect(feed?.status().connected).toBe(true);
+  expect(store.logs.size).toBe(2);
+  expect(store.kv.has("$KV.fleet.pc._.machine")).toBe(false);
+  const said = lines.filter((l) => l.includes("fleet/pc._.machine"));
+  expect(said).toHaveLength(1);
+  expect(said[0]).toContain("over the store's");
+  // the next passes go on: a new record arrives; the same refusal is not said again every pass
+  clock += 10_000;
+  appendRecords(r, 1);
+  await feed?.pass();
+  clock += 10_000;
+  await feed?.pass();
+  expect(store.logs.size).toBe(3);
+  expect(feed?.status().failures).toBe(0);
+  expect(lines.filter((l) => l.includes("fleet/pc._.machine"))).toHaveLength(1);
+});
+
+test("the PC's 1.24 MB failure-log report reaches the store in parts and the feed keeps going (T224)", async () => {
+  const r = await rig();
+  r.join();
+  const store = fakeStore();
+  const lines: string[] = [];
+  const entries = Array.from({ length: 450 }, (_, i) => ({
+    id: `F${i}`,
+    what_happened: "the agent said done before it ran the test. ".repeat(60),
+  }));
+  const waste = { ok: true, json: { count: 450, entries, file: "W:/log.md" } };
+  const feed = createFeed({
+    fleetHome: r.home,
+    secrets: r.secrets,
+    connect: store.connect,
+    log: (l) => lines.push(l),
+    spacedocks: () => [{ name: "dock", path: r.dock }],
+    spendPass: async () => ({
+      panel: { ok: true, json: {} },
+      history: { ok: true, json: {} },
+      usage: { ok: true, json: {} },
+      waste,
+    }),
+  });
+  await feed?.pass(); // starts the spend read
+  await Bun.sleep(10);
+  appendRecords(r, 1);
+  await feed?.pass(); // puts it
+  expect(feed?.status().failures).toBe(0);
+  expect(lines.filter((l) => l.includes("over the store's"))).toEqual([]);
+  const parts = [...store.kv.keys()].filter((k) =>
+    k.startsWith("$KV.spend.pc._.waste.part."),
+  );
+  expect(parts.length).toBeGreaterThan(10);
+  const head = JSON.parse(store.kv.get("$KV.spend.pc._.waste") as string);
+  expect(head.parts).toBe(parts.length);
+  expect(store.logs.size).toBe(1);
 });
 
 test("coalesce keeps the last put of a key and every log line", () => {
@@ -643,6 +725,116 @@ test.skipIf(!useDocker)(
       } finally {
         stop = true;
         await loop;
+        probe?.close();
+        feed?.close();
+      }
+    } finally {
+      spawnSync("docker", ["rm", "-f", name]);
+    }
+  },
+  120_000,
+);
+
+test.skipIf(!useDocker)(
+  "a real server at the default 1 MB limit: a 1.3 MB report arrives in parts, an oversized value is left out, and the feed keeps going (T224)",
+  async () => {
+    const port = await freePort();
+    const name = `fleet-live-store-feed-test-${port}`;
+    const started = spawnSync(
+      "docker",
+      [
+        "run",
+        "-d",
+        "--name",
+        name,
+        "-p",
+        `127.0.0.1:${port}:4222`,
+        "nats:2.15.4-alpine",
+        "-js",
+      ],
+      { encoding: "utf8" },
+    );
+    expect(started.status).toBe(0);
+    const r = await rig();
+    r.join(port);
+    const lines: string[] = [];
+    try {
+      let probe: NatsConn | undefined;
+      await waitFor(async () => {
+        probe = await connectNats(`nats://127.0.0.1:${port}`, {
+          user: "pc-feed",
+          pass: "pw",
+        });
+        return true;
+      }, 15_000);
+      const entries = Array.from({ length: 450 }, (_, i) => ({
+        id: `F${i}`,
+        what_happened: "the agent said done before it ran the test. ".repeat(
+          65,
+        ),
+      }));
+      const waste = {
+        ok: true,
+        json: { count: 450, entries, file: "W:/log.md" },
+      };
+      expect(Buffer.byteLength(JSON.stringify(waste))).toBeGreaterThan(
+        1_240_000,
+      );
+      const feed = createFeed({
+        fleetHome: r.home,
+        secrets: r.secrets,
+        spacedocks: () => [{ name: "dock", path: r.dock }],
+        log: (l) => lines.push(l),
+        backoffMs: 200,
+        backoffMaxMs: 500,
+        machinePass: () =>
+          ({
+            reachable: true,
+            supervisor: "x".repeat(1_300_000),
+          }) as unknown as MachinePass,
+        spendPass: async () => ({
+          panel: { ok: true, json: {} },
+          history: { ok: true, json: {} },
+          usage: { ok: true, json: {} },
+          waste,
+        }),
+      });
+      try {
+        await feed?.pass();
+        await Bun.sleep(20);
+        appendRecords(r, 1);
+        await feed?.pass();
+        appendRecords(r, 1);
+        await feed?.pass();
+        expect(feed?.status().failures).toBe(0);
+        expect(feed?.status().lastError).toBeUndefined();
+        const head = await kvGet(probe as NatsConn, "spend", "pc._.waste");
+        const h = JSON.parse(head?.value ?? "{}") as { parts: number };
+        let text = "";
+        for (let i = 0; i < h.parts; i++) {
+          const p = await kvGet(
+            probe as NatsConn,
+            "spend",
+            `pc._.waste.part.${i}`,
+          );
+          text += (JSON.parse(p?.value ?? "{}") as { text: string }).text;
+        }
+        expect(JSON.parse(text)).toEqual(waste);
+        expect(
+          await kvGet(probe as NatsConn, "fleet", "pc._.machine"),
+        ).toBeNull();
+        expect(
+          lines.filter((l) => l.includes("over the store's")),
+        ).toHaveLength(1);
+        const info = await (probe as NatsConn).request(
+          "$JS.API.STREAM.INFO.LOG",
+          "",
+        );
+        expect(
+          (JSON.parse(info.data) as { state: { messages: number } }).state
+            .messages,
+        ).toBe(2);
+      } finally {
         probe?.close();
         feed?.close();
       }
