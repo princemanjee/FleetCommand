@@ -196,6 +196,11 @@ export interface FleetSettings {
    * machine's copy stands alone, as before.
    */
   plan_home_sector?: string;
+  /**
+   * Machines whose development is suspended (task P26.SS3.SH1.T2): they are not fed to the live store, and
+   * `screen check --compare-live` leaves them out and names them as not fed (suspended).
+   */
+  suspended_machines?: string[];
   /** Memory Alpha's adopted archive, hub and names (`fleetctl memory`); see src/memory-alpha.ts. */
   memory_alpha?: Record<string, unknown>;
   /** Hindsight service location and bank for fleet lessons (`fleetctl lesson`); see src/hindsight.ts. */
@@ -354,6 +359,10 @@ export function readFleetSettings(homeDir: string): FleetSettings | null {
       memory_alpha_sector: parsed.memory_alpha_sector ?? "windows",
       ...(isSectorName(parsed.plan_home_sector)
         ? { plan_home_sector: parsed.plan_home_sector }
+        : {}),
+      ...(Array.isArray(parsed.suspended_machines) &&
+      parsed.suspended_machines.every((x) => isSectorName(x))
+        ? { suspended_machines: parsed.suspended_machines }
         : {}),
       ...(parsed.memory_alpha === undefined
         ? {}
