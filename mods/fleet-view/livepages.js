@@ -258,6 +258,37 @@ export function liveProjects(values, { here, build, slug, normalizeAgent, fleetL
   return out;
 }
 
+const OPEN_REPORTS = new Set(["paused", "needs-decision", "blocked"]);
+/**
+ * `fleetctl status --json` of each machine, from the `agents` values (task P26.SS4.SH1.T2): [{ fleet, list }], `list` the
+ * spacedocks of that machine as { spacedock, path, inFlight: [{ id, open: [{ state, line, at }], last: { line, at } }] }.
+ * A task's last report is its agent's; the report is open while it says the Commander paused, asks or is stuck.
+ */
+export function liveStatuses(values, { here } = {}) {
+  const known = knownMachines(values);
+  const per = new Map(); // machine -> spacedock token -> Map(task -> in-flight entry)
+  for (const [k, v] of values.entries("agents")) {
+    const p = splitKey(k);
+    if (!p || !v || v.gone || !v.task || p.spacedock === "_" || (known.size && !known.has(p.machine))) continue;
+    const bySd = per.get(p.machine) ?? per.set(p.machine, new Map()).get(p.machine);
+    const tasks = bySd.get(p.spacedock) ?? bySd.set(p.spacedock, new Map()).get(p.spacedock);
+    const at = str(v.reportAt) || str(v.at);
+    const report = { state: str(v.state), line: str(v.line), at };
+    const entry = { id: str(v.task), open: OPEN_REPORTS.has(report.state) ? [report] : [], last: { line: report.line, at } };
+    const had = tasks.get(entry.id);
+    if (!had || at >= str(had.last.at)) tasks.set(entry.id, entry);
+  }
+  const out = [];
+  for (const [m, bySd] of [...per].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const list = [...bySd].sort((a, b) => a[0].localeCompare(b[0])).map(([sd, tasks]) => {
+      const listing = obj(values.get("spacedocks", key(m, sd, "listing")));
+      return { spacedock: str(listing.name) || sd, path: str(listing.path), inFlight: [...tasks.values()] };
+    });
+    out.push({ fleet: fleetOf(m, here), list });
+  }
+  return out;
+}
+
 /** The ledger records of a spacedock per UTC day (the `activity` value), as the `{ ts }` list the Dashboard counts. */
 export function liveEvents(values, { here, sinceMs = 0 } = {}, project) {
   const sd = token(project?.name);
