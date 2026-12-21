@@ -22,6 +22,7 @@ import type { Hold, PlanOptions } from "./plan-store.ts";
 import {
   localSectorName,
   pairedSectors,
+  sectorOsOf,
   type SectorSettings,
 } from "./sector-names.ts";
 import {
@@ -191,11 +192,15 @@ function firstLine(output: string): string {
 }
 
 /** `bun run pages:publish -- --commit <commit>`: the arguments the build runs with everywhere. */
-export function publishSteps(commit: string): string[] {
+export function publishSteps(commit: string, posix = true): string[] {
   return [
     // A machine with no GitHub access goes on with the commit it was sent.
     "git fetch --quiet origin || echo could not fetch origin",
-    `bun run pages:publish -- --commit ${commit}`,
+    // The build runs on that machine and never hands itself on again. A posix shell sets it through the
+    // environment, which a checkout older than this change ignores harmlessly; a Windows shell takes the flag.
+    posix
+      ? `FC_PAGES_HERE=1 bun run pages:publish -- --commit ${commit}`
+      : `bun run pages:publish -- --commit ${commit} --here`,
   ];
 }
 
@@ -261,7 +266,11 @@ export function sectorPlace(
       return { ok: r.code === 0, why: firstLine(r.output) };
     },
     publish: (commit) => {
-      const { cmd, args } = remoteArgv(sector, cfg, publishSteps(commit));
+      const { cmd, args } = remoteArgv(
+        sector,
+        cfg,
+        publishSteps(commit, sectorOsOf(sector, cfg.os) !== "windows"),
+      );
       return run(cmd, args);
     },
   };
