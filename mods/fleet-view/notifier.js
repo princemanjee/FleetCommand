@@ -6,7 +6,7 @@
 // seeded silently on the first run (and after demo mode), so old items never pop up.
 // Off with the bell in the Mailbox (mailbox.json "notify"); nothing in demo mode.
 import { notify, nextCommand } from "herdr";
-import { demo, openMailbox, showCenter, claimJob, repeat, liveAgent, termAction, idleGate } from "./lib.js";
+import { demo, openMailbox, showCenter, claimJob, repeat, liveAgent, termAction, idleGate, lendTimer } from "./lib.js";
 import { loadMailbox, notifyOn } from "./mailbox.js";
 
 const EVERY = 10000;
@@ -20,6 +20,8 @@ export function startNotifier(cx) {
   // One command loop and one check timer per process: an old build's loop would race this one for
   // every command (and run the old palette code); it exits at its next command once superseded.
   const alive = claimJob("notifier");
+  // This loop lives as long as the window: it lends its timer to work outside any view (lib.js later, task P10.SS1.SH1.T223).
+  lendTimer(cx, alive);
   started = true;
   let busy = false;
   cx.spawn(async () => {

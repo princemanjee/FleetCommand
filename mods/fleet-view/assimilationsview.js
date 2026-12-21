@@ -13,7 +13,7 @@ import { setShared, shared, readTextFile } from "herdr";
 import {
   demo, arr, fleetctlFor, listFleets, cachedSpacedock, button, card, empty, iconEl, pill, tabsBar, toast, openPath, showCenter,
   OK, WARN, BAD, INFO, MOD, liveHandle,
- fleetLabel, fleetOrder, liveUsable, liveAssimilationsNow } from "./lib.js";
+ fleetLabel, fleetOrder, liveUsable, liveAssimilationsNow, spacedockRootOf, noRootError } from "./lib.js";
 import { relTime, skeleton } from "./ide.js";
 import * as M from "./assimilationmodel.js";
 import { selectable, refLinks } from "./selectable.js";
@@ -116,7 +116,12 @@ function prepInputs(key, a) {
 export function rootOf(a) {
   const fleet = a?.fleet && a.fleet !== "local" ? a.fleet : "local";
   const sd = cachedSpacedock(`${fleet}:${a?.project}`) ?? (fleet === "local" ? cachedSpacedock(a?.project) : null);
-  return sd?.path ?? null;
+  return sd?.path || null;
+}
+// Task P10.SS1.SH1.T223: the folder a change to this Assimilation's project is made in, looked up through the live listing or
+// that machine's `spacedock ls` when the spacedock list holds none; "" when none has it, and then nothing is sent.
+export async function rootNow(a) {
+  return rootOf(a) || (a?.project ? await spacedockRootOf(a.fleet ?? "local", String(a.project)) : "");
 }
 const joinPath = (root, rel) => `${String(root).replace(/[\\/]+$/, "")}/${String(rel).replace(/^[\\/]+/, "")}`;
 async function loadTexts(a) {
@@ -130,10 +135,17 @@ async function loadTexts(a) {
 }
 
 // ------------------------------------------------------------ actions
+// `args` is a list, or (root) => list for a call that names the project's folder (task P10.SS1.SH1.T223).
 function run(cx, a, args, ok, after) {
   if (fixtureOn()) { toast("Sample data", "Nothing was sent: these Assimilations are the sample set.", "info"); after?.(); cx.notify(); return; }
   cx.spawn(async (cx) => {
-    const r = await fleetctlFor(a.fleet, args, {}, 120000);
+    let list = args;
+    if (typeof args === "function") {
+      const root = await rootNow(a);
+      if (!root) { toast("That did not work", noRootError(a.project, a.fleet ?? "local"), "error"); cx.notify(); return; }
+      list = args(root);
+    }
+    const r = await fleetctlFor(a.fleet, list, {}, 120000);
     if (!r.ok) toast("That did not work", String(r.err || "fleetctl gave no reason.").split("\n")[0], "error");
     else { toast(ok, "", "success"); after?.(); }
     await loadAssimilation(M.assimKey(a), { force: true });
@@ -150,8 +162,7 @@ function picksOf(key, round) {
   });
 }
 function sendRound(cx, key, a, round, picks) {
-  const args = M.roundAnswerArgs(round, picks, rootOf(a));
-  if (!args) { toast("Answer every question", "Pick an option or type your own words for each one.", "info"); return; }
+  if (!M.roundAnswerArgs(round, picks, rootOf(a))) { toast("Answer every question", "Pick an option or type your own words for each one.", "info"); return; }
   if (fixtureOn()) {
     round.questions.forEach((q, i) => { q.answer = M.questionAnswer(q, picks[i]); });
     round.state = "answered";
@@ -161,7 +172,15 @@ function sendRound(cx, key, a, round, picks) {
   }
   S.sending[`${key}#${round.n}`] = true;
   cx.spawn(async (cx) => {
-    const r = await fleetctlFor(a.fleet, args, {}, 60000);
+    // Task P10.SS1.SH1.T223: the answer names the project's folder; with none found nothing is sent.
+    const root = await rootNow(a);
+    if (!root) {
+      S.sending[`${key}#${round.n}`] = false;
+      toast("The answers were not sent", noRootError(a.project, a.fleet ?? "local"), "error");
+      cx.notify();
+      return;
+    }
+    const r = await fleetctlFor(a.fleet, M.roundAnswerArgs(round, picks, root), {}, 60000);
     S.sending[`${key}#${round.n}`] = false;
     if (!r.ok) toast("The answers were not sent", String(r.err || "fleetctl gave no reason.").split("\n")[0], "error");
     else toast(`Round ${round.n} answered`, a.title, "success");
@@ -394,7 +413,7 @@ function ticketsTab(t, key, a, cx) {
             if (!title) return;
             S.edit = null;
             if (fixtureOn()) tk.title = title;
-            run(cx, a, [...M.ticketSetArgs(tk, title), ...(rootOf(a) ? ["--root", rootOf(a)] : [])], "Ticket saved");
+            run(cx, a, (root) => [...M.ticketSetArgs(tk, title), "--root", root], "Ticket saved");
           }, { small: true, primary: true }))
           .child(button(t, `mp-as-tk-${i}-cancel`, "Cancel", (_e, cx) => { S.edit = null; cx.notify(); }, { small: true })))
         .when(!editing, (e) => e
@@ -405,7 +424,7 @@ function ticketsTab(t, key, a, cx) {
           .child(button(t, `mp-as-tk-${i}-drop`, dropping ? "Click again to drop" : "Drop", (_e, cx) => {
             if (!dropping) { S.confirm = ek; cx.notify(); return; }
             S.confirm = null;
-            run(cx, a, [...M.ticketDropArgs(tk), ...(rootOf(a) ? ["--root", rootOf(a)] : [])], "Ticket dropped", () => { if (fixtureOn()) a.tickets = arr(a.tickets).filter((x) => x !== tk); });
+            run(cx, a, (root) => [...M.ticketDropArgs(tk), "--root", root], "Ticket dropped", () => { if (fixtureOn()) a.tickets = arr(a.tickets).filter((x) => x !== tk); });
           }, { small: true, danger: true }))));
   };
   return v_flex().gap(T.sp.lg)
