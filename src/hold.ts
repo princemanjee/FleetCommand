@@ -287,6 +287,8 @@ export interface AnswerInput {
   by?: AnswerBy;
   /** The decision this one is closed as a copy of (task P10.SS1.SH1.T160); set by `closeAsCopy` only. */
   copyOf?: string;
+  /** The owner input it came from (task P10.SS1.SH1.T234). */
+  input?: string;
   now?: Date;
 }
 
@@ -523,6 +525,9 @@ function answerInPlan(
           at: (input.now ?? new Date()).toISOString(),
           chosen: chosenList,
           ...(input.by === undefined ? {} : { by: input.by }),
+          ...(input.input === undefined || input.input === ""
+            ? {}
+            : { input: input.input }),
           ...(input.own === undefined || input.own.trim() === ""
             ? {}
             : { own: input.own }),
@@ -927,7 +932,7 @@ export const HOLD_USAGE = [
   "Usage: fleetctl hold <task> --prompt <question> (--option <text> --reason <why>) x 2 to 4 --recommend <number|text> [--recommend ...] [--multi]",
   "       fleetctl hold <task> --prompt <question> [--no-suggest]  (fewer than two options: a warning, then a cheap model suggests 2 to 4, or the fixed fallback is added)",
   "       fleetctl hold answer <id> --option <text|number> --words <the Fleet Admiral's exact words>",
-  "       fleetctl answer <id> [--option <text|number> ...] [--words <words>] [--by first-mate|fleet-admiral]  (options, your own words, or both; several --option only on a --multi decision; --by defaults to first-mate, the Decisions page sends fleet-admiral)",
+  "       fleetctl answer <id> [--option <text|number> ...] [--words <words>] [--by first-mate|fleet-admiral] [--input <owner input id>]  (options, your own words, or both; several --option only on a --multi decision; --by defaults to first-mate, the Decisions page sends fleet-admiral)",
   "       fleetctl hold defer <id> --until <YYYY-MM-DD>",
   "       fleetctl hold close <id> --as-copy-of <id>  (First Mate only: close a duplicate decision; it takes the other's answer when it arrives)",
   "       fleetctl hold close <id> --not-needed <why>  (First Mate only: close a decision that needs no answer; nothing is chosen, nothing runs)",
@@ -959,10 +964,24 @@ export async function runAnswerCommand(
   o: HoldCommandOptions,
 ): Promise<number> {
   try {
-    const f = parseFlags(args, ["option", "words", "root", "by"], []);
+    const f = parseFlags(args, ["option", "words", "root", "by", "input"], []);
     if (f.positional.length !== 1)
       throw new PlanError("answer needs one argument: the decision id");
     const id = f.positional[0] as string;
+    // An owner input sent again after a restart (task P10.SS1.SH1.T234): answered by it already, nothing more.
+    const inputId = one(f, "input");
+    if (inputId !== undefined && inputId !== "") {
+      const plan = readPlan(
+        findRepoRoot(one(f, "root") ?? o.cwd ?? ".", pathOpts(o)),
+        pathOpts(o),
+      );
+      const had =
+        plan === undefined ? undefined : findItem(plan, id).hold?.answer;
+      if (had?.input === inputId) {
+        o.out(`answered ${id}: ${had.option} (already, by input ${inputId})`);
+        return 0;
+      }
+    }
     const given = f.values.get("option") ?? [];
     const option = given[0];
     const more = given.slice(1);
@@ -991,6 +1010,7 @@ export async function runAnswerCommand(
         more,
         words: useWords,
         by: answeredBy(f),
+        ...(inputId === undefined ? {} : { input: inputId }),
         ...(noWords ? {} : { own: useWords }),
       },
       po,

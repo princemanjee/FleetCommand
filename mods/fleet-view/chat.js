@@ -15,8 +15,11 @@ import {
   isEngineProject, sendToAgent, logLocalChat, localChat, keepCenter, firstMateMessage, FIRST_MATE, liveFirstMate,
   screenContext, showFirstMate, noFirstMate, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
   sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, chatKeptTag, withChatKept, unrecordedLocal, fleetctlFor,
-  readChatFile, localSpacedockPath,
+  readChatFile, localSpacedockPath, sayArgv,
 } from "./lib.js";
+import { keepInput, sentOk, sentFailed, sentSuperseded, inputState, waitingInputs } from "./ownerkeep.js";
+import { plainError } from "./ownerinputs.js";
+import { bindDraft, clearDraft, draftsStore } from "./drafts.js";
 import { readSavedChat, saveChat, asOfText, sharedSaved, savedKey } from "./chatsaved.js";
 import * as fs from "./safefs.js";
 import { loadConversation, forgetConversation, conversationOf } from "./conversation.js";
@@ -167,6 +170,38 @@ function bindSendKey(cx) {
   } catch (err) { console.warn("chat: send key", err); }
 }
 
+// Task P10.SS1.SH1.T234: the owner's chat lines still on their way, from the owner-input backup: after a restart they
+// show again, marked "Not yet delivered, retrying", and once one lands its mark goes and the ledger's line takes its
+// place. A plain function of the chat view (`v`), so it runs on any view the chat's functions are called with.
+export function syncOwnerLines(v) {
+  // A First Mate line sent again through the ledger and landed: its "not delivered" mark goes.
+  if (v.fmTo?.name) {
+    for (const l of localChat(`fm:${v.fmTo.name}`)) {
+      const st = l.input ? inputState(l.input) : null;
+      if (st?.delivered && l.failed) { l.failed = null; l.delivered = st.delivered; }
+    }
+  }
+  const p = v.project;
+  if (!p?.slug) return;
+  const here = new Set([p.slug, v.sendSlug, savedKey(p.slug)].filter(Boolean).map(String));
+  const mine = (where) => here.has(String(where)) || here.has(savedKey(where));
+  const sent = v.sent ?? [];
+  let added = false;
+  for (const s of waitingInputs((x) => x.kind === "chat" && mine(x.where))) {
+    if (!s.delivered && !sent.some((l) => l.input === s.input.id)) {
+      sent.push({ ...sentLine([], s.input.to, s.input.text, s.input.task, Date.parse(s.input.at)), before: Number.POSITIVE_INFINITY, input: s.input.id, failed: s.err || "the window closed before it was sent" });
+      added = true;
+    }
+  }
+  for (const l of sent) {
+    if (!l.input) continue;
+    const st = inputState(l.input);
+    if (st?.delivered) { if (l.failed) { l.failed = null; l.before = Math.min(l.before ?? 0, 0); } }
+    else if (st?.err) l.failed = st.err;
+  }
+  if (added) v.sent = sent.sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
+}
+
 export class Chat {
   // The composer shown (`this.input`): the First Mate's while talking to a First Mate, else the team's.
   pickInput() { if (this.teamInput) this.input = this.fmTo ? this.fmInput : this.teamInput; }
@@ -199,6 +234,9 @@ export class Chat {
       // Ctrl+V / Cmd+V with a picture and no text on the clipboard: the picture is attached (task P4.SS1.SH1.T21).
       box.on("paste_other", (_e, cx) => this.pasteImage(cx));
     }
+    // An unsent draft survives a page switch and a window restart (task P10.SS1.SH1.T234).
+    bindDraft(this.teamInput, "chat:team", (d) => { if (this.input === this.teamInput) this.draft = d; });
+    bindDraft(this.fmInput, "chat:first-mate", (d) => { if (this.input === this.fmInput) this.draft = d; });
     this.files = []; // staged attachments: { id, name, size, path, image } on this machine
     this.thumbs = new Map(); // a file's local copy -> whether it is there (thumbnails of sent pictures)
     this.draft = "";
@@ -231,7 +269,13 @@ export class Chat {
     traceChatStart();
     // The last list saved in the shared store, in the first frame (task P10.SS1.SH1.T176).
     { const slug = currentSlug(), saved = slug ? sharedSaved(slug) : null; if (saved) this.showSaved(saved, slug); }
-    watchData(cx, (cx) => this.reload(cx), 3000, "chat", () => !chatHidden());
+    // A scripted line or draft (chat-say, chat-type, chat-send, first-mate-say) is taken when the chat draws, and an
+    // idle chat did not draw for minutes, so the line waited (the proof window, 21 Dec): the watch asks for a frame.
+    const scripted = () => {
+      const cs = shared("mp.chatSay"), cf = shared("mp.chatFiles"), fs = shared("mp.fmSay");
+      return Boolean((cs && cs.at !== this.csAt) || (cf && cf.at !== this.cfAt) || (fs && fs.at !== this.fsAt));
+    };
+    watchData(cx, (cx) => { if (scripted()) cx.notify(); if (!chatHidden()) this.reload(cx); }, 3000, "chat", () => !chatHidden() || scripted());
     cx.spawn(async () => this.ensureRoom());
   }
 
@@ -565,6 +609,7 @@ export class Chat {
     // messages to it in the open spacedock's chat (task P8.SS1.SH1.T34: with no project open the panel showed the
     // project picker instead).
     // A line the owner has just sent shows at once, before the ledger read has it (task P4.SS1.SH1.T2).
+    syncOwnerLines(this);
     const events = withSent(this.events, this.sent).events;
     if (this.fmTo) {
       const n = this.fmTo.name;
@@ -658,15 +703,37 @@ export class Chat {
       let slug = typeof this.firstMateSlugNow === "function" ? this.firstMateSlugNow() : null;
       if (!slug && typeof this.firstMateSlug === "function")
         slug = await Promise.race([this.firstMateSlug().catch(() => null), new Promise((r) => setTimeout(() => r(null), 1500))]);
+      // Task P10.SS1.SH1.T234: kept in the owner-input backup before it is typed; a line that cannot be kept is not
+      // sent. One that is not delivered is sent again through the ledger (`say first-mate`, which the watcher types
+      // into the First Mate's terminal) until it lands, when it fits a ledger line.
+      let input = null;
+      try {
+        const viaLedger = slug && !/[\r\n]/.test(text) && text.length <= 480;
+        input = await keepInput({ kind: "first-mate", where: slug ?? null, to: f.name, machine: f.machine ?? null, text, ...(viaLedger ? { act: { type: "fleetctl", argv: sayArgv(slug, FIRST_MATE, text) } } : {}) });
+        line.input = input;
+        if (!scripted) clearDraft("chat:first-mate", text);
+      } catch (e) {
+        line.wait = null;
+        line.failed = `not saved on this computer, so not sent (${String(e?.message ?? e)})`;
+        toast(`Not sent to ${f.label}`, line.failed, "error");
+        if (!scripted && !this.input.value().trim()) { this.input.set_value(text); this.draft = text; }
+        cx.notify();
+        return;
+      }
       const shown = f.context;
       f.context = withChatKept(shown, chatKeptTag(slug, f.machine));
       const { err, queued } = await sendToFirstMate(f, firstMateMessage(f.context, text));
       line.wait = null;
       if (err) {
         line.failed = err;
-        toast(`Not delivered to ${f.label}`, err, "error");
-        if (!scripted && !this.input.value().trim()) { this.input.set_value(text); this.draft = text; }
+        // A line sent again by itself stays out of the box (pressing send again would send it twice).
+        const retried = Boolean(inputState(input)?.input?.act);
+        if (retried) sentFailed(input, err);
+        else sentSuperseded(input, `not delivered (${err}); the words went back into the box`);
+        toast(`Not delivered to ${f.label}`, retried ? `${err}. It is kept and sent again until it lands.` : err, "error");
+        if (!retried && !scripted && !this.input.value().trim()) { this.input.set_value(text); this.draft = text; }
       } else {
+        sentOk(input);
         line.delivered = new Date().toISOString();
         line.queued = queued;
         toast(`Sent to ${f.label}`, shown, "success");
@@ -869,20 +936,42 @@ export class Chat {
   // ledger read straight after, without waiting for a new snapshot of the spacedock (task P4.SS1.SH1.T2). A failed
   // send stays on screen marked "Not delivered", with the toast. `inRender`: called while the chat draws (the
   // palette's chat-say), where cx.notify() is not allowed and the frame being drawn shows the line anyway.
+  // Task P10.SS1.SH1.T234: the line is drawn at once marked "Saving…", and is sent (and shown as sent) only once the
+  // owner-input backup holds it, read back (ownerkeep.js); a line that cannot be kept leaves the chat and goes back
+  // into the box, and nothing is sent. A failed send stays marked "Not yet delivered, retrying" and is sent again
+  // until it lands.
   sayNow(cx, to, text, task, thread, inRender = false, after = null) {
     const p = this.project;
     const tr = traceSend(text, to);
     const line = sentLine(this.events, to, text, task);
+    line.saving = true;
     this.sent = [...(this.sent ?? []), line].slice(-20);
     this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
     if (!inRender) cx.notify();
     const dest = this.destSlug(to, thread);
-    cx.spawn(async (cx) => {
-      const r = await say(dest, to, text, task, undefined, undefined, thread);
+    // Called while the chat draws (a palette line), the work starts from a timer: file reads begun inside a draw did
+    // not finish until a later frame, and the line stayed on "Saving…" in the proof window (21 Dec).
+    const work = (cx) => cx.spawn(async (cx) => {
+      let input = null;
+      try {
+        input = await keepInput({ kind: "chat", where: dest, to: String(to || "all"), task: task ?? null, thread: thread ?? null, text, act: { type: "fleetctl", argv: sayArgv(dest, to, text, task, undefined, thread) } });
+      } catch (e) {
+        this.sent = (this.sent ?? []).filter((l) => l !== line);
+        toast("Not kept, so not sent", `Your message could not be saved on this computer (${String(e?.message ?? e)}); it is back in the box.`, "error");
+        if (!this.input.value().trim()) { this.input.set_value(text); this.draft = text; }
+        cx.notify();
+        return;
+      }
+      if (!inRender) clearDraft("chat:team", text);
+      line.saving = false;
+      line.input = input;
+      cx.notify();
+      const r = await say(dest, to, text, task, undefined, undefined, thread, input);
       traceSaid(tr, r.ok);
       after?.(r);
-      if (!r.ok) { line.failed = r.err || "fleetctl say failed"; toast("Message not sent", r.err, "error"); }
-      else if (this.project?.slug === p.slug) {
+      if (!r.ok) { line.failed = plainError(r.err || "fleetctl say failed"); sentFailed(input, line.failed); toast("Message not delivered yet", `${line.failed}. It is kept and sent again until it lands.`, "error"); }
+      else sentOk(input);
+      if (r.ok && this.project?.slug === p.slug) {
         forgetConversation();
         const events = (await loadConversation(p.slug, { fresh: true })).events;
         if (this.project?.slug === p.slug && events.length >= this.events.length) { this.events = events; this.sent = withSent(events, this.sent).left; }
@@ -891,6 +980,7 @@ export class Chat {
       cx.notify();
       this.reload(cx);
     });
+    if (inRender) cx.timer.after(1, work); else work(cx);
   }
 
   // Dense, bubble-less log (Linear comments / Zed agent panel): 20px avatar, "name · time · → to · #task" on
@@ -1011,11 +1101,24 @@ export class Chat {
     this.replyTo = null;
     const slug = p.slug;
     cx.spawn(async (cx) => {
+      // Task P10.SS1.SH1.T234: kept in the owner-input backup before it is typed into the terminal.
+      let input = null;
+      try {
+        input = await keepInput({ kind: "terminal", where: slug, to: name, text });
+        clearDraft("chat:team", text);
+      } catch (e) {
+        toast("Not kept, so not sent", `Your message could not be saved on this computer (${String(e?.message ?? e)}); it is back in the box.`, "error");
+        if (!this.input.value().trim()) { this.input.set_value(text); this.draft = text; }
+        cx.notify();
+        return;
+      }
       const err = await sendToAgent(p, name, l, text);
       if (err) {
+        // Not sent again by itself (it goes into a terminal): kept, and the words go back in the box.
+        sentSuperseded(input, `not delivered (${err}); the words went back into the box`);
         toast(`Not delivered to ${name}`, err, "error", { live: l });
         if (!this.input.value().trim()) { this.input.set_value(text); this.draft = text; }
-      } else logLocalChat(slug, { to: name, text });
+      } else { sentOk(input); logLocalChat(slug, { to: name, text }); }
       this.reload(cx);
     });
   }
@@ -1210,7 +1313,13 @@ export class Chat {
       cx.timer.after(1, (cx) => {
         if (cf.op === "attach") this.attachPaths(cx, String(cf.arg).split("|").map((x) => x.trim()).filter(Boolean));
         else if (cf.op === "paste") this.pasteImage(cx);
-        else { this.input.set_value(String(cf.arg ?? "")); this.draft = this.input.value(); this.send(cx); }
+        // "chat-type:<text>": typed into the composer and kept as its draft, not sent (task P10.SS1.SH1.T234).
+        else if (cf.op === "type") {
+          this.input.set_value(String(cf.arg ?? ""));
+          this.draft = this.input.value();
+          draftsStore().set(this.input === this.fmInput ? "chat:first-mate" : "chat:team", this.draft);
+          cx.notify();
+        } else { this.input.set_value(String(cf.arg ?? "")); this.draft = this.input.value(); this.send(cx); }
       });
     }
     if (tp?.slug && this.tpProject?.slug !== tp.slug && this.tpWanted !== tp.slug) { this.tpWanted = tp.slug; this.reload(cx); }

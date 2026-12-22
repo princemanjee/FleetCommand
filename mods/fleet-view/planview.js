@@ -7,6 +7,8 @@ import { T } from "./tokens.js";
 import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear } from "./lib.js";
 import { emptyLine } from "./ide.js";
 import { demoPlanItems } from "./demo.js";
+import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
+import { bindDraft, clearDraft } from "./drafts.js";
 import {
   STATUSES, buildPlanModel, levelNames, labelsFromExport, planListCall, planLabelsCall, treeRows, summaryLine, progressText, boardColumns,
   waitingOn, pathNames, childrenOf, countsOf, chatCall, inboxListCall, messageStateLines, mergeCall, berthListCall, berthDiffCall, agentListCall, berthOf, terminalOf,
@@ -210,8 +212,15 @@ function sendChat(p, s, cx) {
   const text = s.input?.value().trim();
   if (!id || !text) return;
   cx.spawn(async (cx) => {
+    // Task P10.SS1.SH1.T234: kept in the owner-input backup before it is sent.
+    let kept = null;
+    try { kept = await keepInput({ kind: "commander-inbox", where: rootOf(p) ?? p?.slug ?? null, to: String(id), task: String(id), text }); } catch (e) {
+      toast("Not kept, so not sent", `Your message could not be saved on this computer (${String(e?.message ?? e)}); it is still in the box.`, "error");
+      cx.notify();
+      return;
+    }
     const r = await fc(p, chatCall(id, text, rootOf(p)));
-    if (r.ok) { s.input.set_value?.(""); toast("Sent", `Message accepted for ${id}`, "success"); } else toast("Not sent", r.err, "error");
+    if (r.ok) { sentOk(kept); clearDraft("plan-commander-inbox", text); s.input.set_value?.(""); toast("Sent", `Message accepted for ${id}`, "success"); } else { sentSuperseded(kept, `not sent (${r.err}); the words are still in the box`); toast("Not sent", r.err, "error"); }
     await loadMessages(p, s);
     cx.notify();
   });
@@ -231,6 +240,7 @@ function selectTask(p, s, id) {
   if (!s.input) {
     s.input = InputState.new({ placeholder: "Message the Commander on this task…" });
     s.input.on?.("submit", (_e, cx) => sendChat(p, s, cx));
+    bindDraft(s.input, "plan-commander-inbox"); // task P10.SS1.SH1.T234
   }
 }
 

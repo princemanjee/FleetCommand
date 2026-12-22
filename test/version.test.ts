@@ -28,7 +28,11 @@ test("a compiled build prints the version with its commit and date", () => {
       buildArgs(host, out, "abc1234 2026-11-24"),
       { encoding: "utf8", cwd: join(import.meta.dir, "..") },
     );
-    expect(built.status).toBe(0);
+    // The compiler's own words show when it fails (task P10.SS1.SH1.T236: a bare exit 66 said nothing).
+    expect({
+      status: built.status,
+      said: built.status === 0 ? "" : `${built.stdout}${built.stderr}`,
+    }).toEqual({ status: 0, said: "" });
     const r = spawnSync(join(out, host.file), ["--version"], {
       encoding: "utf8",
     });
