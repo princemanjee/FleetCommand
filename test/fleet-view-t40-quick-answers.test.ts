@@ -67,7 +67,8 @@ describe("quick answers only on a question, in its thread (T40)", () => {
     const mb = src("mailbox.js");
     expect(mb).toContain('kind: asksSomething(e) ? "ask" : "msg"');
     expect(mb).toContain(
-      "sayTo(it.slug, to, text, it.task, undefined, undefined, it.thread)",
+      // Task P10.SS1.SH1.T234: and the owner input it carries.
+      "sayTo(it.slug, to, text, it.task, undefined, undefined, it.thread, input)",
     );
     expect(mb).not.toContain("const ASK =");
     expect(src("dashboard.js")).toContain(
@@ -82,7 +83,7 @@ describe("quick answers only on a question, in its thread (T40)", () => {
     );
     expect(chat).toContain(
       // Task P10.SS1.SH1.T91: in the copy that holds the message answered (`dest`, onechat.routeSlug).
-      "say(dest, to, text, task, undefined, undefined, thread)",
+      "say(dest, to, text, task, undefined, undefined, thread, input)",
     );
   });
 });
