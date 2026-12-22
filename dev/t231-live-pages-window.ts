@@ -2,9 +2,10 @@
 // restart of the window and through a short store outage. The store is a throwaway nats-server on 127.0.0.1 given a
 // copy of the real store's data folder (`docker cp`, a file copy: nothing signs in to the real store). The window is
 // the real herdr-app, hidden and off screen (dev/proof-window.ts), with a fleet home of its own, seeing the store as
-// prince-desktop does. Two open questions of the proof's own are added to the throwaway copy only: one before the
-// window opens, one after the outage, so the Mailbox (which lists the store's open questions) shows that fresh values
-// arrived by themselves. The chat panel is pictured too, but it draws the project's chat records, not the store.
+// prince-desktop does. Two values of the proof's own are added to the throwaway copy only: one before the window
+// opens, one after the outage; the window must hold one more value once it is live again, so fresh values arrived by
+// themselves (neither shows as a line on a pictured page). The chat panel is pictured too, but it draws the project's
+// chat records, not the store.
 //   bun dev/t231-live-pages-window.ts <out folder>
 // The pictures hold real values: never commit them.
 import { spawnSync } from "node:child_process";
@@ -129,7 +130,7 @@ writeFileSync(
   }),
 );
 
-/** An open question of the proof's own, in the throwaway copy only: the Mailbox lists it. */
+/** A value of the proof's own (an agent's open question), in the throwaway copy only. */
 async function ask(sender: string, text: string) {
   let feed: Awaited<ReturnType<typeof connectNats>> | undefined;
   for (let i = 0; i < 100 && !feed; i++)
@@ -348,12 +349,17 @@ try {
 
   docker(["start", name]);
   const back = Date.now();
+  const held = live()?.keys ?? 0;
   await ask(
     "second-mate",
     "T231 proof: question put after the store came back",
   );
   await until("live", 60_000, "recovery: live again, window not touched");
   check(Date.now() - back < 60_000, "recovery within a minute");
+  check(
+    (live()?.keys ?? 0) > held,
+    `recovery: the value put during the outage arrived (${held} to ${live()?.keys})`,
+  );
   await sleep(5000);
   await pages("5-recovered");
 } finally {
