@@ -5,7 +5,7 @@
 import { WebSocket } from "websocket";
 import { readTextFile, writeTextFile, setShared, shared, appHome } from "herdr";
 import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, setLivePending, seedLiveValues, liveUsable, setLivePoll, demo } from "./lib.js";
-import { startLive, liveTmpName, parseJoin } from "./livestore.js";
+import { startLive, liveTmpName, parseJoin, savedFiles, readSaved } from "./livestore.js";
 import { liveSync } from "./decisions.js";
 
 export const SECRET_WINDOW = "livestore-window";
@@ -63,10 +63,20 @@ export function startLiveStore(cx) {
   // Whole file, by rename: a new file in the fleet home, then `fleetctl screen live-save` renames it over
   // live/last.json (the same on every platform; it also makes the folder and clears leftovers).
   const saveFile = async (text) => {
-    const tmp = `${await liveHome()}/${liveTmpName()}`;
-    await writeTextFile(tmp, text, null);
-    const r = await fleetctlNow("local", ["screen", "live-save", tmp], {}, 20000);
-    if (!r?.ok) throw new Error(`could not save live/last.json: ${r?.err ?? "fleetctl did not answer"}`);
+    try {
+      const home = await liveHome();
+      // One file, or parts and their index: a file call takes 1 MiB at most (savedFiles).
+      const files = savedFiles(text, liveTmpName());
+      for (const f of files) await writeTextFile(`${home}/${f.name}`, f.text, null);
+      const tmp = `${home}/${files.at(-1).name}`;
+      const r = await fleetctlNow("local", ["screen", "live-save", tmp], {}, 20000);
+      if (!r?.ok) throw new Error(`could not save live/last.json: ${r?.err ?? "fleetctl did not answer"}`);
+      setShared("mp.liveSave", { error: null, chars: text.length, at: Date.now() });
+    } catch (e) {
+      // Task P10.SS1.SH1.T231: a save that fails is what a restarted window would draw blank from; keep the reason.
+      setShared("mp.liveSave", { error: String(e?.message ?? e).slice(0, 500), chars: text.length, at: Date.now() });
+      throw e;
+    }
   };
   // Until join.json is read the window does not know a store is joined: no cross-machine read starts meanwhile.
   setLivePending(true);
@@ -81,7 +91,10 @@ export function startLiveStore(cx) {
             setLiveWho({ here: join.machine });
             // D10: the last values this window saved, drawn at once (marked "as of") until the store answers; also what a
             // restart while the store is down draws. Read before the connection starts, so a first page never waits on it.
-            try { seedLiveValues(await readTextFile(`${await liveHome()}/live/last.json`)); } catch {}
+            try {
+              const dir = `${await liveHome()}/live`;
+              seedLiveValues(await readSaved((name) => readTextFile(`${dir}/${name}`)));
+            } catch {}
             setLiveState({ phase: "connecting", error: null });
             redraw();
             const r = await fleetctlNow("local", ["plan", "home"], { json: true }, 20000).catch(() => null);

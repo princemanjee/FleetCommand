@@ -383,6 +383,54 @@ describe("live/last.json", () => {
     expect(liveTmpName()).toMatch(/^live-last\.[a-z0-9]+-[a-z0-9]+\.tmp$/);
   });
 
+  // Task P10.SS1.SH1.T231: the window's file calls refuse more than 1 MiB, and the real values are 16 MB: nothing was
+  // ever saved, so a restarted window drew blank pages.
+  const MIB = 1024 * 1024;
+  async function saveLikeTheWindow(home: string, text: string, now?: number) {
+    const files = live.savedFiles(text, live.liveTmpName());
+    for (const f of files) {
+      // herdr.writeTextFile's own limit
+      expect(Buffer.byteLength(f.text)).toBeLessThanOrEqual(MIB);
+      writeFileSync(join(home, f.name), f.text);
+    }
+    liveSave(join(home, files.at(-1).name), home, now);
+  }
+  const readLikeTheWindow = (home: string): Promise<string | null> =>
+    live.readSaved(async (name: string) => {
+      const p = join(home, "live", name);
+      if (!existsSync(p)) return null;
+      const text = readFileSync(p, "utf8");
+      expect(Buffer.byteLength(text)).toBeLessThanOrEqual(MIB);
+      return text;
+    });
+
+  test("values far over 1 MiB are saved in parts and read back exactly", async () => {
+    const home = tmp("ls-parts-");
+    // Three-byte and surrogate-pair characters, so a cut in the wrong place shows.
+    const big = JSON.stringify({ v: "é€😀x".repeat(700_000) });
+    await saveLikeTheWindow(home, big);
+    expect(await readLikeTheWindow(home)).toBe(big);
+    expect(readdirSync(home).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+
+    // A later save replaces it; the parts of saves long gone are removed.
+    const next = JSON.stringify({ v: "y".repeat(2_000_000) });
+    await saveLikeTheWindow(home, next, Date.now() + 120_000);
+    expect(await readLikeTheWindow(home)).toBe(next);
+    await saveLikeTheWindow(home, "{}", Date.now() + 240_000);
+    expect(await readLikeTheWindow(home)).toBe("{}");
+    expect(readdirSync(join(home, "live"))).toEqual(["last.json"]);
+  });
+
+  test("a saved copy with a part missing reads as none, never as half", async () => {
+    const home = tmp("ls-miss-");
+    await saveLikeTheWindow(home, "z".repeat(1_000_000));
+    const part = readdirSync(join(home, "live")).find((f) =>
+      f.startsWith("part."),
+    ) as string;
+    rmSync(join(home, "live", part));
+    expect(await readLikeTheWindow(home)).toBeNull();
+  });
+
   test("saved at most every 5 s, and the last change is always saved", async () => {
     let t = 0;
     const saves: number[] = [];

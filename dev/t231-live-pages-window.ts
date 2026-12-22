@@ -10,6 +10,7 @@ import { spawnSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -32,6 +33,8 @@ const { findHerdrApp, runInstallCommand } = await import("../src/install.ts");
 const { renderUsersConf } = await import("../src/livestore-users.ts");
 const { connectNats, kvPut } = await import("../src/livestore-nats.ts");
 const { getFleetHome } = await import("../src/fleet-home.ts");
+// @ts-expect-error plain JS module of the FleetView mod
+const { readSaved } = await import("../mods/fleet-view/livestore.js");
 
 if (process.platform !== "darwin")
   throw new Error("run this on the Mac (Docker is there)");
@@ -269,6 +272,28 @@ async function closeWindow() {
   core?.stop();
   kid = undefined;
   core = undefined;
+  // The next window must report its own state, not the one this window left behind.
+  const file = join(appHome, "shared.json");
+  const shared = JSON.parse(readFileSync(file, "utf8"));
+  delete shared["mp.live"];
+  note(`the window's last save: ${JSON.stringify(shared["mp.liveSave"])}`);
+  writeFileSync(file, JSON.stringify(shared));
+  const copy = await saved();
+  check(copy.includes("complete=true"), `a whole saved copy: ${copy}`);
+}
+
+/** What live/last.json holds now, and any temporary files a save left in the fleet home. */
+async function saved(): Promise<string> {
+  const left = readdirSync(home).filter((f) => f.startsWith("live-last."));
+  try {
+    const text = await readSaved(async (f: string) =>
+      readFileSync(join(home, "live", f), "utf8"),
+    );
+    const j = JSON.parse(text);
+    return `${(text.length / 1e6).toFixed(1)} MB, complete=${j.complete}, ${Object.keys(j.buckets).length} buckets; unfinished ${left.length}`;
+  } catch (e) {
+    return `none (${(e as Error).message.split("\n")[0]}); unfinished ${left.length}`;
+  }
 }
 
 try {
@@ -313,6 +338,11 @@ try {
   await openWindow(false);
   await until("down", 60_000, "restart during the outage: store still down");
   await pages("4-restarted-store-down");
+  check(
+    (live()?.keys ?? 0) > 1000,
+    `restart during the outage: the saved values are drawn (${live()?.keys})`,
+  );
+  note(`window status: ${run(["status"]).stdout.slice(-2000)}`);
 
   docker(["start", name]);
   const back = Date.now();
