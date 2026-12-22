@@ -93,12 +93,27 @@ export function startLiveStore(cx) {
             // restart while the store is down draws. Read before the connection starts, so a first page never waits on it.
             try {
               const dir = `${await liveHome()}/live`;
-              seedLiveValues(await readSaved((name) => readTextFile(`${dir}/${name}`)));
-            } catch {}
+              const text = await readSaved((name) => readTextFile(`${dir}/${name}`));
+              const from = Date.now();
+              seedLiveValues(text);
+              // How long the load took in its one slice, for anyone checking how near the runtime's limit it is.
+              setShared("mp.liveSeed", { ms: Date.now() - from, chars: text?.length ?? 0 });
+            } catch (e) {
+              setShared("mp.liveSeed", { error: String(e?.message ?? e).slice(0, 500) });
+            }
+            // Task P10.SS1.SH1.T231: the runtime stops a slice of script that runs too long, without a word. Loading 16 MB
+            // (325 ms on the Mac) and the redraw in one slice was cut off there: the window never polled again and its
+            // pages said "Reading the last values…" for good. So the redraw gets a slice of its own.
+            await sleep(1);
             setLiveState({ phase: "connecting", error: null });
+            // The window knows now, so the pages draw; the plan home's name follows when fleetctl answers.
+            setLivePending(false);
             redraw();
-            const r = await fleetctlNow("local", ["plan", "home"], { json: true }, 20000).catch(() => null);
-            setLiveWho({ home: planHomeName(r?.json, join.machine) });
+            cx.spawn(async () => {
+              const r = await fleetctlNow("local", ["plan", "home"], { json: true }, 20000).catch(() => null);
+              setLiveWho({ home: planHomeName(r?.json, join.machine) });
+              redraw();
+            });
           }
           return text;
         },
