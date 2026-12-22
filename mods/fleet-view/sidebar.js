@@ -190,8 +190,9 @@ export async function openMode(mode) {
     const all = allAgents(projects);
     const ok = (v) => v?.kind === "project" && all.some(({ p, a }) => p.slug === v.slug && (p.loose || a.name === v.agent));
     if (ok(last)) return go(last);
-    if (!all.length && herdrAgents(projects).length) return revealSection("agents");
-    if (!all.length) return openForm("loose-agent", {});
+    // No agent known yet: the Agents section still opens (its page is Templates, its explorer has "New loose agent");
+    // the dialog opens only from its own button (task P10.SS1.SH1.T232). A reveal alone changed nothing on screen.
+    if (!all.length) return openTemplates();
     openAgentPage(all[0].p.slug, all[0].a.name, "agents");
     showCenter("mp-view");
   }
