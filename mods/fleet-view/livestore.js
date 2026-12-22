@@ -252,6 +252,52 @@ export function liveTmpName(now = Date.now()) {
   return `live-last.${Math.floor(now).toString(36)}-${Math.random().toString(36).slice(2, 8)}.tmp`;
 }
 
+// The window's writeTextFile and readTextFile refuse a file over 1 MiB, and the real values are 16 MB (task
+// P10.SS1.SH1.T231: every save failed, so a restarted window drew blank pages). A long copy is saved as parts, and
+// last.json is then a small index of them; `fleetctl screen live-save` moves the parts in before the index.
+
+/** Characters in one part: under 1 MiB as UTF-8 even at three bytes a character. */
+export const PART_CHARS = 300000;
+
+/**
+ * The files one save writes into the fleet home, in order: `[{ name, text }]`, the last one named `tmp` (a
+ * liveTmpName) and given to `screen live-save`.
+ */
+export function savedFiles(text, tmp) {
+  if (text.length <= PART_CHARS) return [{ name: tmp, text }];
+  const id = tmp.slice("live-last.".length, -".tmp".length);
+  const parts = [];
+  for (let at = 0; at < text.length; ) {
+    let end = Math.min(at + PART_CHARS, text.length);
+    // Never cut between the two halves of one character.
+    const last = text.charCodeAt(end - 1);
+    if (end < text.length && last >= 0xd800 && last < 0xdc00) end--;
+    parts.push({ name: `live-last.${id}.${parts.length}.tmp`, text: text.slice(at, end) });
+    at = end;
+  }
+  return [...parts, { name: tmp, text: JSON.stringify({ liveParts: parts.length, id }) }];
+}
+
+/**
+ * The saved copy's text: `read(name)` resolves with a file of <fleet home>/live, or null. Null when there is none, or
+ * a part stays missing (a save that replaced it mid-read is read again).
+ */
+export async function readSaved(read) {
+  for (let tries = 0; tries < 3; tries++) {
+    const text = await read("last.json");
+    if (text == null || !text.startsWith('{"liveParts":')) return text ?? null;
+    const { liveParts, id } = JSON.parse(text);
+    const parts = [];
+    for (let n = 0; n < liveParts; n++) {
+      const part = await read(`part.${id}.${n}.json`);
+      if (part == null) break;
+      parts.push(part);
+    }
+    if (parts.length === liveParts) return parts.join("");
+  }
+  return null;
+}
+
 /**
  * Saves at most every `every` ms: a change saves at once when the last save is older, else one save is kept for when
  * the time is up. `save()` writes; `sleep(ms)` waits.

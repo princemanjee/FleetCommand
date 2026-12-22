@@ -336,6 +336,8 @@ export function writeTree(
 /** The window's saved live values (task P26.SS3.SH1.T1). */
 export const LIVE_LAST = join("live", "last.json");
 const LIVE_TMP = /^live-last\.[A-Za-z0-9_-]+\.tmp$/;
+const LIVE_PART_TMP = /^live-last\.[A-Za-z0-9_-]+(\.\d+)?\.tmp$/;
+const LIVE_PART = /^part\.[A-Za-z0-9_-]+\.\d+\.json$/;
 
 /** Errors Windows gives for a rename over a file another process has open at that moment. */
 const BUSY = new Set(["EPERM", "EBUSY", "EACCES"]);
@@ -382,22 +384,43 @@ export function liveSave(
     throw new Error(
       "live-save takes only a live-last.<id>.tmp file in the fleet home",
     );
-  mkdirSync(join(home, "live"), { recursive: true });
+  const live = join(home, "live");
+  mkdirSync(live, { recursive: true });
+  // A long copy is an index of parts (task P10.SS1.SH1.T231): the parts go in first, so the index never names one
+  // that is not there.
+  let id: string | undefined;
   try {
+    const head = readFileSync(from, "utf8");
+    if (head.startsWith('{"liveParts":')) {
+      const index = JSON.parse(head) as { liveParts: number; id: string };
+      id = index.id;
+      if (basename(from) !== `live-last.${id}.tmp`)
+        throw new Error("the index names another save's parts");
+      for (let n = 0; n < index.liveParts; n++)
+        renameOver(
+          join(home, `live-last.${id}.${n}.tmp`),
+          join(live, `part.${id}.${n}.json`),
+        );
+    }
     renameOver(from, join(home, LIVE_LAST));
   } catch (e) {
     rmSync(from, { force: true });
     throw e;
   }
-  for (const f of readdirSync(home)) {
-    if (!LIVE_TMP.test(f)) continue;
-    try {
-      if (now - statSync(join(home, f)).mtimeMs > 60_000)
-        rmSync(join(home, f), { force: true });
-    } catch {
-      /* another save took it */
+  // Parts of earlier saves, and new files of saves that never finished, go once they are a minute old.
+  const stale = (dir: string, old: (f: string) => boolean) => {
+    for (const f of readdirSync(dir)) {
+      if (!old(f)) continue;
+      try {
+        if (now - statSync(join(dir, f)).mtimeMs > 60_000)
+          rmSync(join(dir, f), { force: true });
+      } catch {
+        /* another save took it */
+      }
     }
-  }
+  };
+  stale(home, (f) => LIVE_PART_TMP.test(f));
+  stale(live, (f) => LIVE_PART.test(f) && !f.startsWith(`part.${id}.`));
 }
 
 /** `screen find-editor [--ssh <login>] [--setting <cmd>]`: prints the EditorReport as JSON. */
