@@ -95,7 +95,10 @@ try {
     join(appHome, "window.json"),
     JSON.stringify({
       state: "windowed",
-      bounds: win ? [0, 0, 1900, 1300] : [30000, 30000, 1900, 1300],
+      bounds:
+        win || showWindowFlag()
+          ? [0, 0, 1900, 1300]
+          : [30000, 30000, 1900, 1300],
     }),
   );
   pw = openProofWindow({
