@@ -99,6 +99,12 @@ import {
 } from "./ship-merge.ts";
 import { type KeptReport, lastStatus, taskHistory } from "./teardown.ts";
 import type { WakeEntry } from "./wake-queue.ts";
+import {
+  branchChange,
+  landingGate,
+  recordRefusal,
+  WindowProofError,
+} from "./window-proof.ts";
 
 export const LAND_DIR = "land";
 export const LAND_QUEUE_FILE = "queue.json";
@@ -110,6 +116,10 @@ export const LAND_STEP_EVENT = "land.step";
 export const LAND_CATCHUP_EVENT = "land.catchup";
 export const LAND_STUCK_EVENT = "land.stuck";
 export const LAND_LANDED_EVENT = "land.landed";
+/** A machine that does not land pushed an accepted Task's branch to origin for the one that does. */
+export const LAND_HANDED_EVENT = "land.handed";
+/** A notes-only branch's failed landing check was run again, with no catch-up worker. */
+export const LAND_RETRY_EVENT = "land.retry";
 
 /**
  * When the task landed, its merge commit and the landing's checks, recorded on the task's detail (task
@@ -177,6 +187,13 @@ export interface LandEntry {
   caught_up_at?: string;
   /** Things that went less than perfectly and did not stop the landing. */
   warnings: string[];
+  /**
+   * Stuck because its branch is on another machine and not on origin (task P10.SS1.SH1.T235): the
+   * watcher's pass queues it again once that machine has handed the branch over.
+   */
+  elsewhere?: boolean;
+  /** Check runs retried for a notes-only branch, which never gets a catch-up worker (task P10.SS1.SH1.T235). */
+  retries?: number;
   landed_at?: string;
   updated_at: string;
 }
@@ -377,6 +394,13 @@ export async function enqueueLanding(
   task: string,
   o: LandOptions = {},
 ): Promise<LandEntry> {
+  // The window-proof gate on every way into the queue (task P10.SS1.SH1.T235): a FleetView change
+  // with no proof on its head is never queued, whoever accepted it. Its merge is gated again.
+  const refused = isSyncTask(task) ? undefined : landingGate(root, task);
+  if (refused !== undefined) {
+    await recordRefusal(root, task, "land", refused, popts(o));
+    throw new WindowProofError(`not queued: ${refused.message}`);
+  }
   const now = (o.now ?? (() => new Date()))();
   const at = now.toISOString();
   const e = await updateQueue(root, (entries) => {
@@ -394,6 +418,8 @@ export async function enqueueLanding(
         delete open.reason;
         delete open.step;
         delete open.caught_up_at;
+        delete open.elsewhere;
+        delete open.retries;
         open.updated_at = at;
       }
       return { ...open };
@@ -790,7 +816,7 @@ async function defaultDispatchCatchup(
 type Outcome =
   | { kind: "landed" }
   | { kind: "passed"; reason: string; merged: boolean }
-  | { kind: "stuck"; step: string; reason: string }
+  | { kind: "stuck"; step: string; reason: string; elsewhere?: boolean }
   | { kind: "catch-up"; step: string; reason: string };
 
 /**
@@ -856,8 +882,11 @@ async function passLanding(
 }
 
 /**
- * Drop the stuck entries whose branch is not on this machine (task P10.SS1.SH1.T103): queued before
- * the check existed, or stuck since. The watcher's landing pass runs it, so no wake is raised for them.
+ * Look again at the stuck entries whose merge has not run (task P10.SS1.SH1.T103, T235): one whose
+ * branch is already in origin's default branch, or exists nowhere, is dropped with no wake; one
+ * that waited for another machine to hand its branch over (`elsewhere`) is queued again once the
+ * branch is on origin or here. One still elsewhere stays stuck and shown. The watcher's landing
+ * pass runs it. Resolves with the Tasks dropped.
  */
 export async function passStuckElsewhere(
   root: string,
@@ -875,16 +904,89 @@ export async function passStuckElsewhere(
   for (const e of stuck) {
     if (e.steps.includes("merge") || isSyncTask(e.task)) continue;
     const home = whereBranch(root, e.task, charter, o);
-    if (
-      home.kind !== "in-origin" &&
-      home.kind !== "elsewhere" &&
-      home.kind !== "none"
-    )
-      continue;
-    await passLanding(root, e.task, home.reason, home.kind === "in-origin", o);
-    passed.push(e.task);
+    if (home.kind === "in-origin" || home.kind === "none") {
+      await passLanding(
+        root,
+        e.task,
+        home.reason,
+        home.kind === "in-origin",
+        o,
+      );
+      passed.push(e.task);
+    } else if (
+      e.elsewhere === true &&
+      (home.kind === "origin" || home.kind === "here")
+    ) {
+      await patchEntry(
+        root,
+        e.task,
+        {
+          state: "queued",
+          step: undefined,
+          reason: undefined,
+          elsewhere: undefined,
+        },
+        (o.now ?? (() => new Date()))(),
+      );
+      o.log?.(`${e.task}: its branch was handed over; queued again`);
+    }
   }
   return passed;
+}
+
+/**
+ * On a machine that does not land for the spacedock (task P10.SS1.SH1.T235): push to origin the
+ * branch of every accepted Task not done whose branch is here and that origin lacks, so the
+ * landing machine takes it from there. A report pushes the branch already; this covers one whose
+ * push failed or that was committed after. Never throws; resolves with the Tasks handed over.
+ */
+export async function handOverBranches(
+  root: string,
+  o: LandOptions = {},
+): Promise<string[]> {
+  const run = o.run ?? realRun;
+  let items: { id: string; status: string; accepted?: unknown }[];
+  try {
+    items = requirePlan(root, popts(o)).items.filter((i) => i.level === "task");
+  } catch {
+    return [];
+  }
+  const handed: string[] = [];
+  for (const t of items) {
+    if (t.accepted === undefined || t.status === "done") continue;
+    const branch = `${TASK_BRANCH_PREFIX}${t.id}`;
+    const tip = runGitHidden(root, [
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      `refs/heads/${branch}^{commit}`,
+    ]).out;
+    if (tip === "") continue;
+    const theirs = runGitHidden(root, [
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      `refs/remotes/origin/${branch}^{commit}`,
+    ]).out;
+    if (theirs === tip) continue;
+    const refused = publicPushProblem(root, [`refs/heads/${branch}`]);
+    if (refused !== undefined) {
+      o.log?.(`${t.id}: branch not handed over: ${refused}`);
+      continue;
+    }
+    const p = await run("git", ["push", "--quiet", "origin", branch], {
+      cwd: root,
+    });
+    if (p.code !== 0) {
+      o.log?.(
+        `${t.id}: branch not handed over: ${failureText(p.output, p.code)}`,
+      );
+      continue;
+    }
+    await record(root, LAND_HANDED_EVENT, { task: t.id, branch, tip }, o);
+    handed.push(t.id);
+  }
+  return handed;
 }
 
 /** Run the steps of one Task's landing that are not done yet, recording each. */
@@ -939,15 +1041,21 @@ async function landOne(
     const home = whereBranch(root, task, charter, o);
     // Task P10.SS1.SH1.T179: a branch whose changes are already in main, or that exists nowhere,
     // leaves the queue quietly: no check, no merge, no repair worker, no retry.
-    if (
-      home.kind === "in-origin" ||
-      home.kind === "elsewhere" ||
-      home.kind === "none"
-    )
+    if (home.kind === "in-origin" || home.kind === "none")
       return {
         kind: "passed",
         reason: home.reason,
         merged: home.kind === "in-origin",
+      };
+    // Task P10.SS1.SH1.T235: accepted work on another machine and not on origin stays on this
+    // queue, stuck and shown, until that machine hands its branch over (`handOverBranches`); the
+    // watcher's pass looks again each time. Dropping it left accepted work landed nowhere.
+    if (home.kind === "elsewhere")
+      return {
+        kind: "stuck",
+        step: "merge",
+        reason: home.reason,
+        elsewhere: true,
       };
     if (home.kind === "origin") {
       try {
@@ -1234,6 +1342,86 @@ function degradedHere(
   return charter?.director?.machines.find(
     (d) => d.degraded !== undefined && isSelfMachine(d, self),
   )?.degraded;
+}
+
+/** How many times a notes-only branch's failed landing check is run again before it is left stuck. */
+export const MAX_NOTE_RETRIES = 2;
+
+/**
+ * Files that are notes: an agent cannot make them pass a check that failed for another reason.
+ * Markdown, the issue notes under `.scratch/`, and the plan and decision records fleetctl keeps in
+ * git (`.fleet-plan/`, `.fleet-decisions/`), which a branch carries when its copy committed them.
+ */
+const NOTE_FILE =
+  /^(\.scratch|\.fleet-plan|\.fleet-decisions)\/|(^|\/)\.scratch\/|\.(md|markdown)$/i;
+
+/**
+ * Whether `task`'s branch changes notes only (task P10.SS1.SH1.T235): every file it changes from
+ * where it left the default branch is a note ({@link NOTE_FILE}). A branch that cannot be read is not.
+ */
+export function notesOnly(root: string, task: string): boolean {
+  try {
+    const files = branchChange(root, task).files;
+    return files.length > 0 && files.every((f) => NOTE_FILE.test(f));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A notes-only branch never gets a catch-up worker (task P10.SS1.SH1.T235): a catch-up agent was
+ * started for a test timeout or a flaky test when the branch only added notes. A failed check is
+ * run again, up to {@link MAX_NOTE_RETRIES} times; a conflict, a default branch that moved on, or
+ * a check that still fails leaves it stuck for `fleetctl land retry`, with no agent started.
+ */
+async function notesRetry(
+  root: string,
+  entry: LandEntry,
+  out: Extract<Outcome, { kind: "catch-up" }>,
+  o: LandOptions,
+): Promise<"queued" | "stuck"> {
+  const now = (o.now ?? (() => new Date()))();
+  const tries = entry.retries ?? 0;
+  if (
+    out.reason.includes("fails the repository's check") &&
+    tries < MAX_NOTE_RETRIES
+  ) {
+    await patchEntry(
+      root,
+      entry.task,
+      {
+        state: "queued",
+        retries: tries + 1,
+        step: out.step,
+        reason: out.reason,
+      },
+      now,
+    );
+    await record(
+      root,
+      LAND_RETRY_EVENT,
+      { task: entry.task, attempt: tries + 1, why: out.reason },
+      o,
+    );
+    o.log?.(
+      `${entry.task}: notes only; the check is run again (${tries + 1} of ${MAX_NOTE_RETRIES}), no catch-up worker`,
+    );
+    return "queued";
+  }
+  const reason = `${out.reason}; the branch changes notes only, so no catch-up worker was sent; fleetctl land retry ${entry.task} runs it again`;
+  await patchEntry(
+    root,
+    entry.task,
+    { state: "stuck", step: out.step, reason },
+    now,
+  );
+  await record(
+    root,
+    LAND_STUCK_EVENT,
+    { task: entry.task, step: out.step, reason },
+    o,
+  );
+  return "stuck";
 }
 
 /** Send a catch-up worker, or leave the landing stuck when enough have been sent or none can go. */
@@ -1524,7 +1712,12 @@ export async function runLandQueue(
           await patchEntry(
             root,
             next.task,
-            { state: "stuck", step: out.step, reason: out.reason },
+            {
+              state: "stuck",
+              step: out.step,
+              reason: out.reason,
+              elsewhere: out.elsewhere === true ? true : undefined,
+            },
             after,
           );
           await record(
@@ -1542,6 +1735,19 @@ export async function runLandQueue(
           const fresh = readLandQueue(root).find(
             (e) => e.task === next.task && e.state !== "landed",
           );
+          if (notesOnly(root, next.task)) {
+            const r = await notesRetry(root, fresh ?? next, out, o);
+            if (r === "stuck")
+              result.stuck.push({
+                task: next.task,
+                step: out.step,
+                reason:
+                  readLandQueue(root).find(
+                    (e) => e.task === next.task && e.state !== "landed",
+                  )?.reason ?? out.reason,
+              });
+            continue;
+          }
           await catchUp(root, fresh ?? next, out, o, charter);
           const now2 = readLandQueue(root).find(
             (e) => e.task === next.task && e.state !== "landed",
@@ -1690,7 +1896,20 @@ export async function landPass(
 ): Promise<WakeEntry[]> {
   if (!autoLandOn(root, o)) return [];
   // Another machine lands here: its queue, its catch-up workers and its wakes are that machine's.
-  if (landElsewhereAt(root, o) !== undefined) return [];
+  // This one hands it the branches of accepted work it holds (task P10.SS1.SH1.T235).
+  if (landElsewhereAt(root, o) !== undefined) {
+    try {
+      await handOverBranches(root, o);
+    } catch (e) {
+      o.log?.(`${spacedock}: landing: ${problem(e)}`);
+    }
+    return [];
+  }
+  try {
+    await passStuckElsewhere(root, o);
+  } catch (e) {
+    o.log?.(`${spacedock}: landing: ${problem(e)}`);
+  }
   const q = readLandQueue(root);
   if (q.some((e) => e.state === "queued" || e.state === "catching-up"))
     try {
@@ -1698,11 +1917,6 @@ export async function landPass(
     } catch (e) {
       o.log?.(`${spacedock}: landing: ${problem(e)}`);
     }
-  try {
-    await passStuckElsewhere(root, o);
-  } catch (e) {
-    o.log?.(`${spacedock}: landing: ${problem(e)}`);
-  }
   try {
     return [
       ...landingWakes(spacedock, landStatus(root, o)),

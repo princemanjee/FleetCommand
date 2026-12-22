@@ -158,11 +158,13 @@ export function branchHome(
         reason: `${branch} is not on this machine (${input.here}) and is already in origin's ${input.base}: another machine landed it`,
       };
   }
-  if (input.machine !== undefined && input.machine !== input.here)
-    return {
-      kind: "elsewhere",
-      reason: `${branch} is on ${input.machine}, not this machine (${input.here}); ${input.machine} lands it`,
-    };
+  const other =
+    input.machine !== undefined && input.machine !== input.here
+      ? input.machine
+      : undefined;
+  // Task P10.SS1.SH1.T235: a branch built on another machine and pushed to origin (every report
+  // pushes it) is landed here from origin. Passing it over left accepted work landed nowhere when
+  // the machine that built it does not land for the spacedock.
   if (
     remote !== undefined &&
     (local === undefined ? !refNamed(root, localRef) : local === remote) &&
@@ -171,7 +173,15 @@ export function branchHome(
     return {
       kind: "origin",
       tip: remote,
-      reason: `${branch} is only on origin; this machine (${input.here}) takes it from origin and lands it`,
+      reason:
+        other === undefined
+          ? `${branch} is only on origin; this machine (${input.here}) takes it from origin and lands it`
+          : `${branch} was built on ${other} and pushed to origin; this machine (${input.here}) takes it from origin and lands it`,
+    };
+  if (other !== undefined)
+    return {
+      kind: "elsewhere",
+      reason: `${branch} is on ${other}, not on origin and not on this machine (${input.here}); it lands once ${other} pushes it`,
     };
   if (refNamed(root, localRef))
     return {

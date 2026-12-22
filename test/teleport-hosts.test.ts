@@ -81,36 +81,41 @@ describe("builds and private core folders", () => {
 // Task P10.SS1.SH1.T188: the Mac to PC run left the resumed agent's `remember` plugin cache
 // (`%TEMP%\remember-env-<project folder>`) on the PC; the clean-up now removes it too.
 describe("the clean-up of a run's native session files on a machine", () => {
-  test("on a Unix machine it removes this run's files and nothing else", () => {
-    const root = mkdtempSync(join(tmpdir(), "t188-"));
-    const home = join(root, "home");
-    const tmp = join(root, "tmp");
-    const mine = [
-      join(home, ".claude", "projects", "-tmp-p16tpabc-dock", "x.jsonl"),
-      join(home, ".codex", "sessions", "2026", "mine.jsonl"),
-      join(tmp, "remember-env--tmp-p16tpabc-dock"),
-    ];
-    const others = [
-      join(home, ".claude", "projects", "-tmp-other-dock", "y.jsonl"),
-      join(home, ".codex", "sessions", "2026", "other.jsonl"),
-      join(tmp, "remember-env--tmp-other-dock"),
-    ];
-    for (const f of [...mine, ...others]) {
-      mkdirSync(dirname(f), { recursive: true });
-      writeFileSync(
-        f,
-        f.endsWith("mine.jsonl") ? "cwd /tmp/p16tpabc/dock" : "x",
-      );
-    }
-    const r = spawnSync("sh", ["-c", sessionCleanup("posix", "p16tpabc")], {
-      env: { ...process.env, HOME: home, TMPDIR: tmp },
-      encoding: "utf8",
-    });
-    expect(r.status).toBe(0);
-    for (const f of mine) expect(existsSync(f)).toBe(false);
-    for (const f of others) expect(existsSync(f)).toBe(true);
-    rmSync(root, { recursive: true, force: true });
-  });
+  // Runs the clean-up through `sh`; skipped where `sh` is not on PATH (the PC's watcher, whose
+  // landing check has no sh: spawnSync gave status undefined and ENOENT).
+  test.skipIf(Bun.which("sh") === null)(
+    "on a Unix machine it removes this run's files and nothing else",
+    () => {
+      const root = mkdtempSync(join(tmpdir(), "t188-"));
+      const home = join(root, "home");
+      const tmp = join(root, "tmp");
+      const mine = [
+        join(home, ".claude", "projects", "-tmp-p16tpabc-dock", "x.jsonl"),
+        join(home, ".codex", "sessions", "2026", "mine.jsonl"),
+        join(tmp, "remember-env--tmp-p16tpabc-dock"),
+      ];
+      const others = [
+        join(home, ".claude", "projects", "-tmp-other-dock", "y.jsonl"),
+        join(home, ".codex", "sessions", "2026", "other.jsonl"),
+        join(tmp, "remember-env--tmp-other-dock"),
+      ];
+      for (const f of [...mine, ...others]) {
+        mkdirSync(dirname(f), { recursive: true });
+        writeFileSync(
+          f,
+          f.endsWith("mine.jsonl") ? "cwd /tmp/p16tpabc/dock" : "x",
+        );
+      }
+      const r = spawnSync("sh", ["-c", sessionCleanup("posix", "p16tpabc")], {
+        env: { ...process.env, HOME: home, TMPDIR: tmp },
+        encoding: "utf8",
+      });
+      expect(r.status).toBe(0);
+      for (const f of mine) expect(existsSync(f)).toBe(false);
+      for (const f of others) expect(existsSync(f)).toBe(true);
+      rmSync(root, { recursive: true, force: true });
+    },
+  );
   test("on Windows it also deletes the remember cache in the temporary folder", () => {
     const line = sessionCleanup("win", "p16tpabc");
     expect(line).toContain(

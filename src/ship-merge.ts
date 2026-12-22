@@ -48,6 +48,39 @@ import {
   whileAccepted,
 } from "./plan-store.ts";
 import { ShipError } from "./ship.ts";
+import {
+  landingGate,
+  recordRefusal,
+  WindowProofError,
+} from "./window-proof.ts";
+
+/**
+ * The window-proof gate on every merge (task P10.SS1.SH1.T235). `ship merge` and `task accept`
+ * ran it at the keyboard (T233), but `berth merge`, the landing queue and the standing order's
+ * automatic accept did not, so a FleetView change could land unseen. Every merge comes through
+ * `mergeTask` or `mergeBerth`, so the gate here covers them all. Throws before anything moves.
+ */
+async function windowGateMerge(
+  root: string,
+  task: string,
+  popts: { platform: Platform; home?: string },
+): Promise<void> {
+  let refused: ReturnType<typeof landingGate>;
+  try {
+    refused = landingGate(root, task);
+  } catch (e) {
+    if (e instanceof WindowProofError)
+      throw new ShipError(
+        `${task} is not merged: ${e.message} (nothing was merged)`,
+      );
+    throw e;
+  }
+  if (refused === undefined) return;
+  await recordRefusal(root, task, "land", refused, popts);
+  throw new ShipError(
+    `${task} is not merged: ${refused.message} (nothing was merged)`,
+  );
+}
 
 export const SHIP_MERGE_EVENT = "ship.merge";
 export const SHIP_MERGE_REFUSED_EVENT = "ship.merge-refused";
@@ -654,6 +687,7 @@ export async function mergeBerth(
     throw new ShipError(
       `berth ${berth.path} has uncommitted changes; commit them first (nothing was merged)`,
     );
+  await windowGateMerge(root, task, popts);
   return mergeIntoDefault(
     root,
     item.parent,
@@ -695,6 +729,7 @@ export async function mergeTask(
   if (item.level !== "task" || item.parent === null)
     throw new ShipError(`${task} is not a Task of a Ship`);
   const sprint = item.parent;
+  await windowGateMerge(root, task, popts);
   const log = readBridgeLog(root, sprint, popts);
   // A Ship that was never launched has no integration branch: the Task lands on the
   // default branch, the way its berth started from it, and only with the owner's acceptance
