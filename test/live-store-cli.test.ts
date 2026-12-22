@@ -105,7 +105,7 @@ test("up writes the store's nats.conf into the fleet home from the shipped one, 
   expect(await runLiveStoreCommand(["up"], r.o)).toBe(0);
   const shipped = readFileSync(join(root, "nats.conf"), "utf8");
   expect(readFileSync(kept, "utf8")).toBe(shipped);
-  expect(readFileSync(kept, "utf8")).toMatch(/^max_payload: 8MB$/m);
+  expect(readFileSync(kept, "utf8")).toMatch(/^max_payload: 64MB$/m);
   const up = r.calls.find((c) => c.args.includes("up"));
   expect(up?.env?.LIVESTORE_NATS_CONF).toBe(kept);
   const down = rig({ secrets: r.o.secrets });

@@ -427,7 +427,7 @@ export class Sidebar {
         const key = `m:${m.name}`;
         const open = this.isOpen(key);
         const here = v.kind === "vm" && v.name === m.name;
-        const [label, color] = vmHealth(st);
+        const [label, color] = vmHealth(st, m);
         const lk = lockOf(m.name);
         rows.push({ key, level: 1, label: m.name, sec, exp: open, sel: here && !open, ref: { kind: "machine", name: m.name },
           icon: () => div().relative().flex_none().child(tile(m.name, { kind: "vm", size: 14, radius: 3 }))
