@@ -3,7 +3,8 @@
 // copy of the real store's data folder (`docker cp`, a file copy: nothing signs in to the real store). The window is
 // the real herdr-app, hidden and off screen (dev/proof-window.ts), with a fleet home of its own, seeing the store as
 // prince-desktop does. Two open questions of the proof's own are added to the throwaway copy only: one before the
-// window opens, one after the outage, so a picture shows that fresh values arrived by themselves.
+// window opens, one after the outage, so the Mailbox (which lists the store's open questions) shows that fresh values
+// arrived by themselves. The chat panel is pictured too, but it draws the project's chat records, not the store.
 //   bun dev/t231-live-pages-window.ts <out folder>
 // The pictures hold real values: never commit them.
 import { spawnSync } from "node:child_process";
@@ -128,7 +129,7 @@ writeFileSync(
   }),
 );
 
-/** An open question of the proof's own, in the throwaway copy only: the chat lists it. */
+/** An open question of the proof's own, in the throwaway copy only: the Mailbox lists it. */
 async function ask(sender: string, text: string) {
   let feed: Awaited<ReturnType<typeof connectNats>> | undefined;
   for (let i = 0; i < 100 && !feed; i++)
@@ -197,6 +198,7 @@ const PAGES: [string, string][] = [
   ["tasks", "fleet-view.tasks-page"],
   ["dashboard", "fleet-view.dashboard"],
   ["machines", "fleet-view.go:machines"],
+  ["mailbox", "fleet-view.mailbox"],
 ];
 
 /** A picture of each page. Showing the page again drives its timers: an off-screen window idles otherwise. */
