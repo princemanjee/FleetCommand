@@ -219,8 +219,9 @@ describe("a line the Fleet Admiral sends shows at once (P4.SS1.SH1.T2: shown lat
         .map(line)
         .at(-1),
     ).toBe("ty: my reply (kept)");
-    await Promise.resolve();
-    await Promise.resolve();
+    // Task P10.SS1.SH1.T234: `say` starts once the owner-input backup holds the line (a few file steps, no wait).
+    for (let i = 0; i < 50 && !f.asked.some((a) => a.includes("say")); i++)
+      await new Promise((r) => setTimeout(r, 1));
     expect(
       f.asked.some((a) => a.includes("say") && a.includes("my reply")),
     ).toBe(true);

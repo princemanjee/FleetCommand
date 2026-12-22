@@ -11,7 +11,8 @@ const src = readFileSync(
   "utf8",
 );
 const sayFn = src.slice(
-  src.indexOf("function say(cx, it, text)"),
+  // Task P10.SS1.SH1.T234 added the owner input it carries: `function say(cx, it, text, input = null)`.
+  src.indexOf("function say(cx, it, text"),
   src.indexOf("// Approval requests: hp approve|reject"),
 );
 

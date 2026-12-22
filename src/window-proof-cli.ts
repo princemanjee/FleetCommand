@@ -1,0 +1,243 @@
+// Command line for the window-proof gate (task P10.SS1.SH1.T233):
+//   fleetctl task proof <task> --pictures <folder> --pages <list> [--machine <name>] [--root <path>]
+//   fleetctl task accept <task> <words> [--owner-override "<the owner's words>"]
+//   fleetctl ship merge <task> [--owner-override "<the owner's words>"]
+// The gate itself is src/window-proof.ts; this file reads the flags, tells whether the caller
+// is the owner, and runs the gate before `task accept` (src/plan-command.ts) and `ship merge`.
+import { hostname } from "node:os";
+import { LABEL_ROLE } from "./dispatch.ts";
+import { createHcClient } from "./herdr/client.ts";
+import { connectHc } from "./herdr/transport.ts";
+import type { Platform } from "./paths.ts";
+import { type PlanCommandOptions, runPlanCommand } from "./plan-command.ts";
+import { findRepoRoot, PlanError } from "./plan-store.ts";
+import { ReportError, resolveSpacedock } from "./report.ts";
+import {
+  type CallerContext,
+  notOwner,
+  parsePages,
+  recordOverride,
+  recordProof,
+  recordRefusal,
+  WindowProofError,
+  windowGate,
+} from "./window-proof.ts";
+
+export const PROOF_USAGE =
+  "Usage: fleetctl task proof <task> --pictures <folder> --pages <page,page...> [--machine <name>] [--root <path>]";
+
+/** The role label of the terminal named by HC_TERMINAL_ID, asked of herdr-core. */
+async function terminalRole(
+  env: Record<string, string | undefined>,
+): Promise<string | undefined> {
+  const id = (env.HC_TERMINAL_ID ?? "").trim();
+  if (id === "") return undefined;
+  const session = await connectHc();
+  try {
+    const client = createHcClient(session);
+    await client.hello();
+    const t = await client.call("terminal.get", { terminal: id });
+    return t.labels?.[LABEL_ROLE];
+  } finally {
+    session.close();
+  }
+}
+
+export interface GateIo {
+  cwd?: string;
+  platform?: Platform;
+  home?: string;
+  env?: Record<string, string | undefined>;
+  /** The caller's terminal role; default asks herdr-core. Tests pass a stand-in. */
+  callerRole?: () => Promise<string | undefined>;
+}
+
+/** Who is calling: the environment, the terminal's role and the berth it runs in. */
+export async function callerContext(o: GateIo): Promise<CallerContext> {
+  const env = o.env ?? process.env;
+  let role: string | undefined;
+  try {
+    role = await (o.callerRole ?? (() => terminalRole(env)))();
+  } catch {
+    role = undefined;
+  }
+  let berth: string | undefined;
+  try {
+    berth = resolveSpacedock(
+      o.cwd ?? ".",
+      o.platform ?? (process.platform as Platform),
+      o.home,
+    ).berth;
+  } catch {
+    berth = undefined;
+  }
+  return { env, role, berth };
+}
+
+/** Take `--name <value>` out of `args`; the value and the rest. */
+function takeFlag(
+  args: string[],
+  name: string,
+): { value: string | undefined; rest: string[] } {
+  const rest: string[] = [];
+  let value: string | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as string;
+    if (a === `--${name}`) {
+      const v = args[i + 1];
+      if (v === undefined || v.startsWith("--"))
+        throw new WindowProofError(`--${name} needs a value`);
+      value = v;
+      i++;
+    } else if (a.startsWith(`--${name}=`)) value = a.slice(name.length + 3);
+    else rest.push(a);
+  }
+  return { value, rest };
+}
+
+/**
+ * Run the gate for `task` before `command`. Returns null when the command may go on, else the
+ * lines to print. `override` is the owner's words from `--owner-override`.
+ */
+export async function passGate(
+  root: string,
+  task: string,
+  command: "accept" | "merge",
+  override: string | undefined,
+  o: GateIo,
+  missingBranch: "pass" | "refuse",
+): Promise<{ lines: string[]; ok: boolean }> {
+  const popts = { platform: o.platform, home: o.home };
+  if (override !== undefined) {
+    if (override.trim() === "")
+      throw new WindowProofError("--owner-override needs the owner's words");
+    const why = notOwner(await callerContext(o));
+    if (why !== null)
+      throw new WindowProofError(
+        `${why}; only the owner passes --owner-override, from the owner's own terminal. Nothing was ${command === "accept" ? "accepted" : "merged"}`,
+      );
+  }
+  let gate: ReturnType<typeof windowGate>;
+  try {
+    gate = windowGate(root, task);
+  } catch (e) {
+    if (
+      missingBranch === "pass" &&
+      e instanceof WindowProofError &&
+      e.message.startsWith("the branch ")
+    )
+      return { ok: true, lines: [] };
+    throw e;
+  }
+  if (gate.state === "not-gated") return { ok: true, lines: [] };
+  if (gate.state === "passed")
+    return {
+      ok: true,
+      lines: [
+        gate.via === "proof"
+          ? `window proof: ${gate.proof?.pages.join(", ")} seen on ${gate.proof?.machine} on ${gate.head.slice(0, 7)}`
+          : `window proof: passed on the owner's word on ${gate.head.slice(0, 7)}`,
+      ],
+    };
+  if (override !== undefined) {
+    await recordOverride(root, task, override, command, popts);
+    return {
+      ok: true,
+      lines: [
+        `window proof: passed on the owner's word on ${gate.head.slice(0, 7)} (recorded): "${override.trim()}"`,
+      ],
+    };
+  }
+  await recordRefusal(root, task, command, gate, popts);
+  return {
+    ok: false,
+    lines: [
+      `${command === "accept" ? "not accepted" : "not merged"}: ${gate.message}`,
+    ],
+  };
+}
+
+/** `fleetctl task accept <task> <words> [--owner-override "<words>"]`: the gate, then the accept. */
+export async function runTaskAccept(
+  args: string[],
+  o: PlanCommandOptions,
+): Promise<number> {
+  try {
+    const { value: override, rest } = takeFlag(args, "owner-override");
+    const { value: rootArg } = takeFlag(rest, "root");
+    const task = rest.find((a) => !a.startsWith("--"));
+    if (task !== undefined) {
+      const root = findRepoRoot(rootArg ?? o.cwd ?? ".", {
+        platform: o.platform,
+        home: o.home,
+      });
+      const g = await passGate(root, task, "accept", override, o, "pass");
+      if (!g.ok) {
+        for (const l of g.lines) o.err(`fleetctl task: ${l}`);
+        return 1;
+      }
+      for (const l of g.lines) o.out(l);
+    }
+    return await runPlanCommand("task", ["accept", ...rest], o);
+  } catch (e) {
+    if (e instanceof WindowProofError || e instanceof PlanError) {
+      for (const l of e.message.split("\n")) o.err(`fleetctl task: ${l}`);
+      return 1;
+    }
+    throw e;
+  }
+}
+
+/** `fleetctl task proof <task> --pictures <folder> --pages <list> [--machine <name>] [--root <path>]`. */
+export async function runTaskProof(
+  args: string[],
+  o: PlanCommandOptions,
+): Promise<number> {
+  try {
+    let rest = args;
+    const pick = (name: string): string | undefined => {
+      const r = takeFlag(rest, name);
+      rest = r.rest;
+      return r.value;
+    };
+    const pictures = pick("pictures");
+    const pages = pick("pages");
+    const machine = pick("machine");
+    const rootArg = pick("root");
+    const unknown = rest.find((a) => a.startsWith("--"));
+    if (unknown !== undefined)
+      throw new WindowProofError(`unknown option ${unknown}\n${PROOF_USAGE}`);
+    if (rest.length !== 1 || pictures === undefined || pages === undefined)
+      throw new WindowProofError(PROOF_USAGE);
+    const task = rest[0] as string;
+    const platform = o.platform ?? (process.platform as Platform);
+    const root =
+      rootArg !== undefined
+        ? findRepoRoot(rootArg, { platform, home: o.home })
+        : resolveSpacedock(o.cwd ?? ".", platform, o.home).root;
+    const proof = await recordProof(
+      root,
+      task,
+      {
+        folder: pictures,
+        pages: parsePages(pages),
+        machine: machine ?? hostname(),
+      },
+      { platform, home: o.home },
+    );
+    o.out(
+      `recorded window proof for ${task}: ${proof.pages.join(", ")} seen on ${proof.machine} on commit ${proof.commit.slice(0, 7)} (${proof.pictures.length} picture${proof.pictures.length === 1 ? "" : "s"})`,
+    );
+    return 0;
+  } catch (e) {
+    if (e instanceof WindowProofError || e instanceof PlanError) {
+      for (const l of e.message.split("\n")) o.err(`fleetctl task: ${l}`);
+      return 1;
+    }
+    if (e instanceof ReportError) {
+      o.err(`fleetctl task: ${e.message}`);
+      return 1;
+    }
+    throw e;
+  }
+}
