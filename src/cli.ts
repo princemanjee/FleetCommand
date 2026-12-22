@@ -96,6 +96,7 @@ import { runOrchestratorCommand } from "./orchestrator-cli.ts";
 import { runOwnerCommand } from "./owner-wait.ts";
 import { runPermissionCommand } from "./permission-hook.ts";
 import { runPlanCommand } from "./plan-command.ts";
+import { runTaskAccept, runTaskProof } from "./window-proof-cli.ts";
 import { runPrListCommand } from "./pr-list.ts";
 import { runPrVerifyCommand } from "./pr-verify.ts";
 import { runPreviewCommand } from "./preview.ts";
@@ -172,7 +173,7 @@ export const HELP_LINES: readonly string[] = [
   "  task add --title <text>     Add a task to the plan",
   "  task list                   List tasks and their status",
   "  task show <id>              Show task details and acceptance",
-  "  task accept <id> <words>    Accept a completed task",
+  "  task accept <id> <words>    Accept a completed task (a FleetView change needs task proof)",
   "  dispatch <task>             Start an agent on a task in an isolated copy",
   "  agent ls                    List running agents and their state",
   "  inbox send <task> <line>    Send a message to an agent",
@@ -667,6 +668,12 @@ export function main(
     err("Usage: fleetctl spacedock ls [--strays] [--json]");
     return 1;
   }
+  // The window-proof gate (task P10.SS1.SH1.T233) runs before `task accept`; `task proof` records it.
+  if (args[0] === "task" && (args[1] === "accept" || args[1] === "proof"))
+    return (args[1] === "accept" ? runTaskAccept : runTaskProof)(
+      args.slice(2),
+      { out, err, home: homedir() },
+    );
   if (args[0] === "plan" || args[0] === "task")
     return runPlanCommand(args[0], args.slice(1), {
       out,

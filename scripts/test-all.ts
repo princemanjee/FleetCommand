@@ -12,10 +12,18 @@
 // shows a long group is still running, because Bun prints nothing for passing files when its output
 // is not a terminal.
 //
+// One run at a time on a machine (task P10.SS1.SH1.T235, src/test-lock.ts): a run waits, saying
+// whose run it waits for, while another holds the machine's test lock. Test files named on the
+// command line run instead of all of them.
 // The groups run side by side (task P10.SS1.SH1.T236): one after another they took 25.7 minutes on the
 // PC, against the landing check's 30-minute limit. Each group's output is printed whole, in order.
 import { Glob } from "bun";
 import { processTreeEnd } from "../src/proc.ts";
+import {
+  TEST_LOCK_HELD_ENV,
+  takeTestLock,
+  testLockPath,
+} from "../src/test-lock.ts";
 
 /**
  * More groups than run at once, so a free place takes the next group and the time evens out. The
@@ -178,6 +186,14 @@ export function sliceFiles(files: string[], args: string[]): string[] {
   const n = Number(m?.[2]);
   if (!m || k < 1 || k > n) throw new Error(`${flag}: write --slice=k/n`);
   return files.filter((_, i) => i % n === k - 1);
+}
+
+/** The test files named on the command line (anything not a `--` flag), with `./` and `/` separators. */
+export function namedFiles(args: string[]): string[] {
+  return args
+    .filter((a) => !a.startsWith("--"))
+    .map((a) => a.replaceAll("\\", "/"))
+    .map((a) => (a.startsWith("./") || a.startsWith("/") ? a : `./${a}`));
 }
 
 /** Split files (already sorted) into at most `n` contiguous groups of near-equal size. */
@@ -380,11 +396,30 @@ if (import.meta.main) {
     .filter((f) => !f.includes("node_modules"))
     .map((f) => `./${f.replaceAll("\\", "/")}`)
     .sort();
-  const files = sliceFiles(all, process.argv.slice(2));
+  const args = process.argv.slice(2);
+  const named = namedFiles(args);
+  const files = sliceFiles(named.length > 0 ? named : all, args);
   if (files.length === 0) {
     console.error("no test files found");
     process.exit(1);
   }
+  // One suite at a time on a machine (task P10.SS1.SH1.T235): a landing check is never failed by
+  // load from other suites. The lock's holder tells its own children, so a nested run never waits.
+  let release: () => void;
+  try {
+    release = await takeTestLock({ log: (l) => console.log(l) });
+  } catch (e) {
+    console.error(`FAILED: ${(e as Error).message}`);
+    process.exit(1);
+  }
+  const held = testLockPath();
+  if (held !== null) process.env[TEST_LOCK_HELD_ENV] = held;
+  process.on("exit", () => release());
+  for (const signal of ["SIGINT", "SIGTERM"] as const)
+    process.on(signal, () => {
+      release();
+      process.exit(130);
+    });
   const groups = splitGroups(files, GROUP_COUNT);
   const untrackedBefore = untrackedFiles();
   const parallel = parallelFrom(process.env);
