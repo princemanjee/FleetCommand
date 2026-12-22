@@ -40,6 +40,7 @@ import {
   readPlan,
 } from "./plan-store.ts";
 import { ownerGate, ownerWait } from "./review-hold-back.ts";
+import { landingGate, WindowProofError } from "./window-proof.ts";
 
 /** The words a Task merged elsewhere is accepted with. */
 export const MERGED_WORDS =
@@ -184,6 +185,13 @@ export async function settleReviews(
       out.waiting.push({ task: t.id, why });
       continue;
     }
+    // (2) A FleetView change with no window proof on its head (task P10.SS1.SH1.T235): a done
+    // report is not an accept, so nothing is accepted or queued until the proof is recorded.
+    const unseen = windowWait(root, t.id);
+    if (unseen !== undefined) {
+      out.waiting.push({ task: t.id, why: unseen });
+      continue;
+    }
     const last = lastAnswer(plan, t.id);
     // The owner answered otherwise (keep it, drop it, own words): that stands.
     if (last !== undefined && last !== UNBLOCK_TEXT) continue;
@@ -202,6 +210,17 @@ export async function settleReviews(
     if (o.land !== undefined) await o.land(root, t.id);
   }
   return out;
+}
+
+/** Why `task` waits for window proof before it can be accepted automatically, or undefined. */
+export function windowWait(root: string, task: string): string | undefined {
+  try {
+    return landingGate(root, task)?.message;
+  } catch (e) {
+    if (e instanceof WindowProofError)
+      return `its window proof could not be checked: ${e.message}`;
+    throw e;
+  }
 }
 
 /** The answer words of an automatic approval (so a reader can tell it from the owner's own). */

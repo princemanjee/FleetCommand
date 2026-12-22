@@ -15,6 +15,7 @@ import { type Platform, resolveProgram } from "./paths.ts";
 import { installFolders } from "./program-path.ts";
 import { processTreeEnd } from "./proc.ts";
 import { sampleParents } from "./process-tree.ts";
+import { TEST_LOCK_HELD_ENV, takeTestLock, testLockPath } from "./test-lock.ts";
 import { parseToml } from "./toml.ts";
 
 /** Files whose change alters how a branch is checked, in every repository. Matched by name at any depth. */
@@ -1040,9 +1041,27 @@ export async function runRepoCheck(
       output: add.err,
     };
   }
+  // One full suite at a time on a machine (task P10.SS1.SH1.T235): the landing check takes the
+  // machine's test lock before its timed steps, so waiting for another suite never counts against
+  // a step's limit, and tells its own suite the lock is held so it does not wait again.
+  let release: () => void;
+  try {
+    release = await takeTestLock();
+  } catch (e) {
+    dropWorktree(root, dir);
+    return {
+      ran: true,
+      ok: false,
+      step: "wait for the machine's test lock",
+      code: 1,
+      output: (e as Error).message,
+    };
+  }
   try {
     const env = checkEnv(process.env, process.platform, opts.home ?? homedir());
     delete env.FLEET_UI_TESTS;
+    const held = testLockPath();
+    if (held !== null) env[TEST_LOCK_HELD_ENV] = held;
     for (const step of steps) {
       const r = await runStep(step, dir, env, timeoutMs);
       if (r.error !== undefined)
@@ -1080,6 +1099,7 @@ export async function runRepoCheck(
     }
     return { ran: true, ok: true, steps };
   } finally {
+    release();
     dropWorktree(root, dir);
   }
 }
