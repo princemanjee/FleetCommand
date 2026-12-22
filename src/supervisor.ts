@@ -150,14 +150,15 @@ export const SUPERVISOR_LEASE_KIND = "supervisor.lease";
 export const LABEL_AGENT = "fleet.agent";
 
 const ACTIVE_TASK_STATUSES = new Set(["todo", "doing"]);
-const NON_SUPERVISED_ROLES = new Set([
-  FIRST_MATE_ROLE,
-  "starfleet-command",
-  "tunnel",
-  "memory-hub",
-  "fighter",
-]);
-const HUMAN_SENDERS = new Set([ADMIRAL, "ty"]);
+// Functions, not Sets made at load: this module and mailbox.ts and wake-queue.ts import each other in a
+// cycle (through report.ts, inbox.ts, land.ts, director.ts), and a run that loaded this one first read
+// ADMIRAL and FIRST_MATE_ROLE before they were set (task P10.SS1.SH1.T236: orchestrator.test.ts and
+// wake-queue.test.ts failed on their own). Read imported values only inside functions here.
+const isNonSupervisedRole = (role: string): boolean =>
+  role === FIRST_MATE_ROLE ||
+  ["starfleet-command", "tunnel", "memory-hub", "fighter"].includes(role);
+const isHumanSender = (name: string): boolean =>
+  name === ADMIRAL || name === "ty";
 const PRIORITY_RANK: Record<string, number> = {
   urgent: 0,
   high: 1,
@@ -667,7 +668,7 @@ export function mentionsOf(
 
 function isSupervisedTerminal(t: Terminal): boolean {
   const role = t.labels?.[LABEL_ROLE];
-  if (role !== undefined && NON_SUPERVISED_ROLES.has(role)) return false;
+  if (role !== undefined && isNonSupervisedRole(role)) return false;
   return true;
 }
 
@@ -791,7 +792,7 @@ function findHumanAsk(
     const to = typeof r.data?.to === "string" ? r.data.to : "";
     const text = typeof r.data?.text === "string" ? r.data.text : "";
     if (from === agent) return null; // already answered
-    if (!HUMAN_SENDERS.has(from)) continue;
+    if (!isHumanSender(from)) continue;
     const isTeam = to === "" || to === "all";
     const matches =
       to === agent ||
@@ -1918,14 +1919,14 @@ function collectPendingChatTargets(
       if (typeof r.data?.delivered === "string" && r.data.delivered !== "")
         continue;
       if (to !== "" && to !== "all") {
-        if (to !== from && !HUMAN_SENDERS.has(to))
+        if (to !== from && !isHumanSender(to))
           who.set(to, { why: "direct", id: r.id, ts: r.ts });
         continue;
       }
       const ms = mentionsOf(rosterNames, text).filter((n) => n !== from);
       for (const n of ms)
         who.set(n, { why: "mention", text, id: r.id, ts: r.ts });
-      if (ms.length === 0 && HUMAN_SENDERS.has(from)) {
+      if (ms.length === 0 && isHumanSender(from)) {
         const answerer = teamAnswerer(lead);
         if (answerer !== from)
           who.set(answerer, { why: "lead", text, id: r.id, ts: r.ts });
