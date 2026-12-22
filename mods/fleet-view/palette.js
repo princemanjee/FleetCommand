@@ -133,6 +133,10 @@ export function runCommand(c) {
     return;
   }
   // "map-zoom:<percent>" sets the agent map's zoom (60-260 %, the wheel's and the +/- buttons' range); the page is not changed.
+  // "click-agents" presses the Agents icon in the sidebar, and "click-new-loose-agent" the explorer's "New loose agent"
+  // button, so a check can drive the real window (task P10.SS1.SH1.T232). Agents opens the list, never the dialog.
+  if (c === "click-agents") { import("./sidebar.js").then((m) => m.openMode("agents")); return; }
+  if (c === "click-new-loose-agent") { openForm("loose-agent", {}); return; }
   const mz = /^map-zoom:(\d+(?:\.\d+)?)$/.exec(String(c));
   if (mz) { setShared("mp.mapZoomReq", { zoom: Number(mz[1]) / 100, at: Date.now() }); return; }
   // "access-flip:<spacedock>/<agent>/<machine>[/sudo]" opens that agent's page and flips its Access (or Sudo) switch for
