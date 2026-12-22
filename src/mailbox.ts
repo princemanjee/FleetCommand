@@ -256,6 +256,32 @@ function resolveMessage(root: string, id: string, o: MailboxOptions): Message {
   return found[0] as Message;
 }
 
+/** The message already written for owner input `input`, if one was (by its id alone, never its words). */
+export function sentForInput(
+  root: string,
+  input: string,
+  o: MailboxOptions = {},
+): Message | undefined {
+  const file = ledgerPath(root, o);
+  let records: LedgerRecord[] = [];
+  try {
+    records = readLedger(file).records;
+  } catch {
+    return undefined;
+  }
+  const r = records.find((x) => x.kind === SAY_KIND && x.data?.input === input);
+  if (r === undefined) return undefined;
+  const d = r.data ?? {};
+  return {
+    id: r.id,
+    ts: r.ts,
+    thread: str(d.thread) ?? r.id,
+    from: str(d.from) ?? r.actor ?? "",
+    to: str(d.to) ?? "",
+    text: str(d.text) ?? "",
+  };
+}
+
 /** Send one message; a message with no `thread` starts a new thread named by its own id. */
 export async function say(
   root: string,
@@ -266,11 +292,17 @@ export async function say(
     thread?: string;
     task?: string;
     delivered?: string;
+    /** The owner input this line carries (task P10.SS1.SH1.T234): sent again after a restart, it is written once. */
+    input?: string;
   } = {},
 ): Promise<Message> {
   checkAgent(from, "sender");
   checkAgent(to, "recipient");
   checkText(text);
+  if (o.input !== undefined && o.input !== "") {
+    const had = sentForInput(root, o.input, o);
+    if (had !== undefined) return had;
+  }
   let thread = o.thread;
   if (thread !== undefined) {
     const t = query(root, "WHERE m.thread = ?", [thread], o);
@@ -280,6 +312,7 @@ export async function say(
   const data: Record<string, unknown> = { from, to, text };
   if (thread !== undefined) data.thread = thread;
   if (o.task !== undefined && o.task !== "") data.task = o.task;
+  if (o.input !== undefined && o.input !== "") data.input = o.input;
   // Already in the reader's hands (task P10.SS1.SH1.T132): a line the chat typed into the First Mate's terminal,
   // or its answer read from there, kept so the chat history holds it. The watcher does not nudge for it.
   if (o.delivered !== undefined && o.delivered !== "") {
@@ -413,7 +446,7 @@ export function mailboxView(
 // Command line
 
 export const MAILBOX_USAGE = [
-  "Usage: fleetctl say <to> <text> [--from <agent>] [--thread <id>] [--task <id>] [--delivered terminal] [--once] [--root <path>]",
+  "Usage: fleetctl say <to> <text> [--from <agent>] [--thread <id>] [--task <id>] [--delivered terminal] [--once] [--input <owner input id>] [--root <path>]",
   "       fleetctl thread <id> [--json] [--root <path>]",
   "       fleetctl mailbox inbox <agent> [--unread] [--json] [--root <path>]",
   "       fleetctl mailbox ack <agent> <message-id>... [--root <path>]",
@@ -452,7 +485,14 @@ export async function runMailboxCommand(
       const a = args[i] as string;
       if (a === "--unread" || a === "--json" || a === "--once") bools.add(a);
       else if (
-        ["--root", "--from", "--thread", "--task", "--delivered"].includes(a)
+        [
+          "--root",
+          "--from",
+          "--thread",
+          "--task",
+          "--delivered",
+          "--input",
+        ].includes(a)
       ) {
         const v = args[++i];
         if (v === undefined || v.startsWith("--"))
@@ -496,6 +536,7 @@ export async function runMailboxCommand(
         thread: flags.get("--thread"),
         task: flags.get("--task"),
         delivered: flags.get("--delivered"),
+        input: flags.get("--input"),
       });
       o.out(`said ${short(m.id)} in thread ${short(m.thread)}`);
       return 0;

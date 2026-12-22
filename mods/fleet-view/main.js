@@ -21,6 +21,8 @@ import { startAttention } from "./attention.js";
 import { startMaintenance } from "./maintenance.js";
 import { applyWindowTitle } from "./windowtitle.js";
 import { startLiveStore } from "./livestart.js";
+// Task P10.SS1.SH1.T234: the owner's inputs not yet delivered when the window last closed are sent again.
+import { startOwnerInputs } from "./ownerkeep.js";
 import { HvToast, isToastProps } from "./toast.js"; // the layout's notifications (root "toast": "fleet-view")
 import { TermPeek } from "./termpeek.js";
 import { TermShell } from "./termshell.js";
@@ -45,7 +47,7 @@ export default class MacProjects extends View {
     if (OVERLAY_ROLES.has(role)) { this.overlayId = pr.overlay ?? `${role}:${Date.now()}`; this.role = role; overlayOpened(this.overlayId); }
     const Role = ROLES[role];
     this.part = Role ? new Role() : null;
-    if (role === "status") { if (typeof herdr.setWindowTitle === "function") applyWindowTitle(herdr.setWindowTitle); startDevBridge(cx); startNotifier(cx); startAttention(cx); startMaintenance(cx); startLiveStore(cx); }
+    if (role === "status") { if (typeof herdr.setWindowTitle === "function") applyWindowTitle(herdr.setWindowTitle); startDevBridge(cx); startNotifier(cx); startAttention(cx); startMaintenance(cx); startLiveStore(cx); if (!herdr.checking?.()) startOwnerInputs(); }
     this.part?.init?.(cx);
   }
 

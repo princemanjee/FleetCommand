@@ -18,7 +18,17 @@ import { decisionFormSpec, filledDecision } from "./decisionspec.js";
 import { selectable, refLinks } from "./selectable.js";
 import {
   fleetctl, ENGINES, engineOf, ENGINE_CHOICES, scrollY, MOD, demo, hostOs, rememberFocus, leadOf, OK, WARN, BAD, hp, hpCmd, installKey, looseSlug, loadSecrets, selectProject, openVm, loadProject, loadMachines, listProjects, listFleets, fleetctlFor, isLocalFleet, groupSpacedocksByFleet, clearSpacedockCache, samePath, renameSelection, spacedockSlug, startAgent, showCenter, button, toast, iconEl, clear, tile, grid,
-  say, isHerdrSlug, isEngineProject, engineRefusal, setLocalAttach, engineHas, formAvailable, } from "./lib.js";
+  say, isHerdrSlug, isEngineProject, engineRefusal, setLocalAttach, engineHas, formAvailable, sayArgv, } from "./lib.js";
+import { keepInput, sentOk, sentFailed, sentSuperseded, inputState } from "./ownerkeep.js";
+import { bindDraft, clearDraft } from "./drafts.js";
+
+// Task P10.SS1.SH1.T234: a dialog that takes the owner's words keeps them in the owner-input backup before it does
+// anything else. Never a value meant for the secret store or a password (those dialogs, and every masked field, are
+// left out). A decision's answer and a message are sent again until they land; the other dialogs' words are kept.
+const NOT_WORDS = new Set(["secret-answer", "vm-password", "vm-sudo", "project-secrets", "vm-import"]);
+const WORD_TYPES = new Set([undefined, "text", "textarea"]);
+// Refusals of what was typed (nothing went anywhere): the dialog stays open with them, they are not sent again.
+const TYPED_WRONG = /^(Choose an option|Write your decision|Required:|Decision id is missing)/;
 
 const ENGINE_FORMS = new Set(["project-edit", "project-secrets", "task-add", "task-assign", "agent-new", "message", "source-add", "source-edit"]);
 const FORM_EN = { "project-edit": "Rename", "project-secrets": "Project access", "task-add": "New task", "task-assign": "Reassign", "agent-new": "Add agent", message: "Message", "source-add": "Add source", "source-edit": "Edit source" };
@@ -503,6 +513,8 @@ export class Form {
         : InputState.new({ value: f.value ?? "", placeholder: f.ph ?? "" });
       if (type === "masked") st.set_masked(true);
       st.on("change", (_e, cx) => { this.values[f.key] = st.value(); cx.notify(); });
+      // An unsent draft survives closing the dialog and a window restart (task P10.SS1.SH1.T234); never a secret.
+      if (WORD_TYPES.has(f.type) && !NOT_WORDS.has(this.p.kind) && !this.p.tour && !f.value) bindDraft(st, this.draftKey(f.key), (d) => { this.values[f.key] = d; });
       if (type !== "textarea") st.on("submit", (_e, cx) => this.submit(cx));
       st.on("focus", (_e, cx) => { this.focusedKey = f.key; cx.notify(); });
       this.inputs[f.key] = st;
@@ -646,12 +658,72 @@ export class Form {
     if (miss) { this.error = `Required: ${miss.label}`; cx.notify(); return; }
     this.busy = true; this.error = ""; cx.notify();
     cx.spawn(async (cx) => {
+      let input = null;
+      try { input = await this.keepWords(); } catch (e) {
+        this.busy = false;
+        this.error = `Not saved on this computer, so nothing was sent (${String(e?.message ?? e)}). Your words are still here.`;
+        cx.notify();
+        return;
+      }
       let err = null;
-      try { err = await this.save(); } catch (e) { err = String(e?.message ?? e) || "Could not save."; }
+      try { err = await this.save(input); } catch (e) { err = String(e?.message ?? e) || "Could not save."; }
       this.busy = false;
-      if (err) { this.error = err; cx.notify(); return; }
+      if (err) {
+        // Kept and sent again by itself: the dialog closes; the Decisions page shows it waiting.
+        if (input && inputState(input)?.input?.act && !TYPED_WRONG.test(err)) {
+          sentFailed(input, err);
+          toast("Kept, not delivered yet", `${err}\nYour words are kept on this computer and sent again until they land.`, "error");
+          this.clearDrafts();
+          this.close();
+          return;
+        }
+        if (input) sentSuperseded(input, `not done (${err}); the words stayed in the dialog`);
+        this.error = err; cx.notify(); return;
+      }
+      if (input) sentOk(input);
+      this.clearDrafts();
       this.close();
     });
+  }
+
+  // The owner's words in this dialog, kept before anything runs (task P10.SS1.SH1.T234): the input's id, or null when
+  // the dialog takes none. Rejects when they could not be kept.
+  async keepWords() {
+    const v = this.values, p = this.p;
+    if (p.tour || NOT_WORDS.has(p.kind)) return null;
+    const fields = {};
+    for (const f of this.visible()) if (WORD_TYPES.has(f.type) && String(v[f.key] ?? "").trim()) fields[f.key] = String(v[f.key]);
+    if (p.kind === "decision") {
+      const d = filledDecision(p.decision ?? {});
+      const pick = this.decisionPick(d);
+      const chosen = pick === "__custom" ? "" : Array.isArray(pick) ? pick.join("; ") : String(pick ?? "");
+      const words = String(v.text ?? "");
+      if (!chosen && !words.trim()) return null;
+      return keepInput({ kind: "decision", where: String(d.id ?? d.key ?? (d.task ? `task ${d.task}` : "")), project: d.spacedock ?? d.project ?? null, fleet: d.fleet ?? "local", title: d.title ?? d.prompt ?? null, choice: chosen || null, text: [chosen, words.trim()].filter(Boolean).join(". "), words, act: { type: "decision", decision: d, pick, text: words.trim() } });
+    }
+    if (!Object.keys(fields).length) return null;
+    const slug = v.spacedock || p.project;
+    if (p.kind === "message") {
+      const text = String(v.text ?? "").trim();
+      return keepInput({ kind: "message", where: slug ?? null, to: String(v.to || "all"), task: p.task ?? null, text, act: { type: "fleetctl", argv: sayArgv(slug, v.to, text, p.task) } });
+    }
+    const text = fields.text ?? Object.entries(fields).map(([k, x]) => `${k}: ${x}`).join("\n");
+    return keepInput({ kind: `dialog:${p.kind}`, where: slug ?? null, text, fields });
+  }
+  // Where a field's draft is kept: the dialog's kind, what it is about (the decision, the task, the project), the field.
+  draftKey(field) {
+    const p = this.p;
+    const about = p.kind === "decision" ? (p.decision?.id ?? p.decision?.key ?? (p.decision?.task ? `task-${p.decision.task}` : "")) : [p.project, p.task, p.machine].filter(Boolean).join("/");
+    return `form:${p.kind}:${about}:${field}`;
+  }
+  clearDrafts() {
+    for (const f of this.spec?.fields ?? []) if (WORD_TYPES.has(f.type)) clearDraft(this.draftKey(f.key));
+  }
+  // The decision dialog's choice as saveDecision takes it: one option's text, a list (check boxes), or "__custom".
+  decisionPick(d) {
+    const v = this.values;
+    const texts = (d.options ?? []).map((o) => (o && typeof o === "object" ? o.text : o));
+    return Array.isArray(v.choice) ? v.choice.map((i) => texts[Number(i)]).filter((x) => x != null) : v.choice === "__custom" || v.choice == null ? "__custom" : texts[Number(v.choice)] ?? "__custom";
   }
 
   // ---- vm-import: the text is parsed on every change (cached), previewed, then imported row by row.
@@ -773,7 +845,8 @@ export class Form {
   }
 
   // Returns an error message or null.
-  async save() {
+  // `input`: the owner input keepWords() kept, carried to fleetctl where it can be (`say`/`answer --input`).
+  async save(input = null) {
     const v = this.values, p = this.p, slug = v.spacedock || p.project;
     const s = (k) => String(v[k] ?? "").trim();
     switch (p.kind) {
@@ -802,9 +875,7 @@ export class Form {
       case "decision": {
         // The same options the dialog shows (filledDecision tops them up to 2 or more), so an index picks right.
         const d = filledDecision(p.decision ?? {});
-        const texts = (d.options ?? []).map((o) => (o && typeof o === "object" ? o.text : o));
-        const pick = Array.isArray(v.choice) ? v.choice.map((i) => texts[Number(i)]).filter((x) => x != null) : v.choice === "__custom" || v.choice == null ? "__custom" : texts[Number(v.choice)] ?? "__custom";
-        return (await import("./decisions.js")).saveDecision(d, pick, s("text"));
+        return (await import("./decisions.js")).saveDecision(d, this.decisionPick(d), s("text"), input);
       }
       case "project-edit": {
         const sd = await this.resolveSpacedock();
@@ -922,7 +993,7 @@ export class Form {
         return null;
       }
       case "message": {
-        const r = await say(slug, v.to, s("text"), p.task);
+        const r = await say(slug, v.to, s("text"), p.task, undefined, undefined, undefined, input);
         return r.ok ? null : r.err;
       }
       case "loose-agent": {
