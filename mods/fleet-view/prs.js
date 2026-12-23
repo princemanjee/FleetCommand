@@ -173,3 +173,8 @@ export function prList(t, p) {
     return on ? v_flex().gap(4).child(head).child(prDetail(t, row, p, s)) : head;
   }));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./prs.js";
+import { registerMod } from "./modreg.js";
+registerMod("prs", SELF_MOD);

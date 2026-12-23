@@ -1055,3 +1055,8 @@ export function mapView(ws, t, cx) {
     .when(Boolean(S.confirm), (e) => e.child(confirmBar(t)))
     .when(!S.confirm && Boolean(S.result) && (S.result.level === "busy" ? Date.now() - S.result.at < 60000 : Date.now() - S.result.at < 12000), (e) => e.child(resultBar(t)));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./mapview.js";
+import { registerMod } from "./modreg.js";
+registerMod("mapview", SELF_MOD);

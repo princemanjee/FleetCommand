@@ -258,7 +258,7 @@ export class Status {
     // Until the spacedocks are built from the local copy the count is not known: never a 0.
     const known = copyNow || countKnown({ read: this.projects != null, fromCopy: Boolean(this.projectsFromCopy), usable: liveUsable(), ready: liveProjectsReady(), waiting: liveWaiting() });
     out.push({ id: "fleet", side: "l", icon: "users", dot: busy ? OK : t.dim, text: known ? `${live} agent${live === 1 ? "" : "s"} · ${busy} working` : "agents: reading…", tip: `Every agent running on every machine: ${live} live, ${busy} working · Enter: Agents`,
-      go: () => import("./sidebar.js").then((m) => m.openMode("agents")) });
+      go: () => modOf("sidebar", () => import("./sidebar.js")).then((m) => m.openMode("agents")) });
     // Task P26.SS3.SH1.T1: the live connection, only where this machine joined the live store. A problem is one
     // plain sentence (livestore.js plainError), never the password.
     const lv = shared("mp.live");
@@ -273,7 +273,7 @@ export class Status {
         tip: `${ok ? `Read from the live store${asOf}: ${lv.keys} values.` : lv.error ?? "Reading the live store."}${next}\nEnter: poll now.`, go: () => livePollNow() });
     }
     out.push({ id: "wait", side: "r", dot: waiting ? WARN : null, color: waiting ? WARN : t.dim, text: waiting ? `${waiting} waiting for orders` : "0 waiting for orders", tip: "Ships waiting for your orders (the map's Federation Space) · Enter: jump to one stopped at a prompt (Ctrl+J)",
-      go: () => import("./attention.js").then((m) => m.jumpNextWaiting()) });
+      go: () => modOf("attention", () => import("./attention.js")).then((m) => m.jumpNextWaiting()) });
     const meterItem = (id, label, v, color, tip) => ({ id, side: "r", text: `${label} ${pct(v)}`, bars: [this.local[id], color], tip, go: () => {} });
     out.push(meterItem("cpu", "CPU", s?.cpu, t.accent, "This computer: CPU"));
     out.push(meterItem("ram", "RAM", s ? ratio(s.ramUsed, s.ramTotal) : NaN, "#7fa9cf", "This computer: memory"));
@@ -287,7 +287,7 @@ export class Status {
       out.push({ id: `lim-${r.key}`, side: "r", dot: r.color, text: `${r.name} ${signedOut ? "log in" : main ? `${Math.round(main.pct)}%` : "–"}`, color: signedOut ? WARN : main ? limitColor(main.pct, t) : t.dim,
         tip: `${r.name} usage left\n${limitTip(r)}\nEnter: ${signedOut ? "log in" : "refresh"}`, go: () => (signedOut ? loginProvider(r.key) : refreshLimits()) });
     }
-    out.push({ id: "keys", side: "r", icon: "list", text: "F6", tip: "Keyboard: F6 / Shift+F6 cycle zones · Ctrl+/ shortcuts", go: () => import("./palette.js").then((m) => m.openPaletteWith({ mode: "keys" })) });
+    out.push({ id: "keys", side: "r", icon: "list", text: "F6", tip: "Keyboard: F6 / Shift+F6 cycle zones · Ctrl+/ shortcuts", go: () => modOf("palette", () => import("./palette.js")).then((m) => m.openPaletteWith({ mode: "keys" })) });
     return out;
   }
 
@@ -339,3 +339,8 @@ export class Status {
       .children(items.filter((x) => x.side === "r").map(cell));
   }
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./status.js";
+import { registerMod, modOf } from "./modreg.js";
+registerMod("status", SELF_MOD);

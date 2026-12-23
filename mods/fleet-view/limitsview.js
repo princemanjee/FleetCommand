@@ -317,3 +317,8 @@ export async function devLimits(op, arg = "") {
   } else if (op === "end") await change("override", M.endCall(Number(arg), S.show?.root), `Ended override ${arg}`, cx);
   S.dev = `${S.dev}: ${S.refusal.override || S.refusal[`cap:${arg.split("=")[0]}`] ? "refused" : "done"}`;
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./limitsview.js";
+import { registerMod } from "./modreg.js";
+registerMod("limitsview", SELF_MOD);

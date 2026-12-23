@@ -626,3 +626,8 @@ export function artifactsView(ws, t, cx) {
   const side = v_flex().flex_none().w(wide ? 300 : ws.contentW()).gap(T.sp.xxs).children(arr(list).map(item));
   return wide ? h_flex().gap(T.sp.xl).items_start().child(side).child(detail) : v_flex().gap(T.sp.xl).child(side).child(detail);
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./artifacts.js";
+import { registerMod } from "./modreg.js";
+registerMod("artifacts", SELF_MOD);

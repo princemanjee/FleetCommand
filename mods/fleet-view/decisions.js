@@ -1052,7 +1052,7 @@ export async function decisionById(id) {
 const ALERT = { red: ["Red alert · work is stopped waiting on you", BAD], yellow: ["Yellow alert · work continues while these wait", WARN] };
 const openTask = ({ x, p }) => (_e, cx) => {
   selectProject(p.slug, "tasks"); showCenter("mp-view");
-  import("./taskpanel.js").then((m) => m.openTaskPanel(p.slug, x.id)).catch(() => {});
+  modOf("taskpanel", () => import("./taskpanel.js")).then((m) => m.openTaskPanel(p.slug, x.id)).catch(() => {});
   cx?.stop_propagation?.();
 };
 
@@ -1275,3 +1275,8 @@ export function decisionsView(ws, t, cx, openForm) {
     .when(shown.length === 0, (el) => el.child(empty(t, G.tab === "prompts" ? "No permission prompt waits on you." : `Nothing waits on you in ${fname}.`)))
     .children(shown.map(group));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./decisions.js";
+import { registerMod, modOf } from "./modreg.js";
+registerMod("decisions", SELF_MOD);

@@ -598,3 +598,8 @@ export function projectsView(ws, t, cx) {
     .child(P.rows.length ? v_flex().id("mp-pj-list").gap(T.sp.lg).children(P.rows.map((r) => projectCard(t, r)))
       : card(t, "mp-pj-none").child(empty(t, "No projects registered on any Sector this machine knows. Commission one to see it here.")));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./projectsview.js";
+import { registerMod } from "./modreg.js";
+registerMod("projectsview", SELF_MOD);

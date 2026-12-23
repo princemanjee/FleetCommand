@@ -51,13 +51,13 @@ export const ACTIONS = [
   { cmd: "explorer-agents", title: "Explorer: Agents", icon: "bot", words: "focus sidebar tree loose", go: () => runNav("explorer-agents") },
   { cmd: "toggle-sidebar", title: "Show / hide explorer", icon: "sidebar", words: "sidebar collapse panel", go: () => runNav("toggle-sidebar") },
   { cmd: "toggle-terminals", title: "Workspace ↔ Terminals", icon: "terminal", words: "terminal shell center", go: () => runNav("toggle-terminals") },
-  { cmd: "term-api-toggle", title: "Live terminals: turn the herdr API path off / on", icon: "terminal", words: "bridge fallback hc degraded live terminal peek", go: () => import("./termbridge.js").then((m) => { const off = !m.apiOff(); m.setApiOff(off); toast(off ? "Live terminals: herdr API path off" : "Live terminals: herdr API path on", off ? "The next live terminal opens through the hc fallback." : "Live terminals find their bridge through the herdr API first.", "info"); }) },
+  { cmd: "term-api-toggle", title: "Live terminals: turn the herdr API path off / on", icon: "terminal", words: "bridge fallback hc degraded live terminal peek", go: () => modOf("termbridge", () => import("./termbridge.js")).then((m) => { const off = !m.apiOff(); m.setApiOff(off); toast(off ? "Live terminals: herdr API path off" : "Live terminals: herdr API path on", off ? "The next live terminal opens through the hc fallback." : "Live terminals find their bridge through the herdr API first.", "info"); }) },
   { cmd: "zone-next", title: "Focus next zone", icon: "compass", words: "f6 focus part region", go: () => runNav("zone-next") },
   // The header's First Mate button, by name (the column opens at once: a command has no view to animate in).
-  { cmd: "first-mate", title: "Talk to the First Mate", icon: "bot", words: "first mate fm talk ask supervisor", go: () => import("./toolbar.js").then((m) => m.talkFromHeader(null, { timer: { after: (_ms, f) => f() } })) },
+  { cmd: "first-mate", title: "Talk to the First Mate", icon: "bot", words: "first mate fm talk ask supervisor", go: () => modOf("toolbar", () => import("./toolbar.js")).then((m) => m.talkFromHeader(null, { timer: { after: (_ms, f) => f() } })) },
   { cmd: "focus-chat", title: "Focus chat composer", icon: "messages", words: "chat message type", go: () => runNav("focus-chat") },
   { cmd: "shortcuts", title: "Keyboard shortcuts", icon: "list", words: "keys hotkeys help ? cheat sheet", inline: "keys", go: () => openPaletteWith({ mode: "keys" }) },
-  { cmd: "tour", title: "Start tutorial", icon: "compass", words: "tour help onboarding", go: () => import("./tour.js").then((m) => m.startTour()) },
+  { cmd: "tour", title: "Start tutorial", icon: "compass", words: "tour help onboarding", go: () => modOf("tour", () => import("./tour.js")).then((m) => m.startTour()) },
   { cmd: "demo", title: () => (demo() ? "Turn demo off" : "Turn demo on"), icon: "flask", words: "demo sample data preview", go: () => setShared("mp.demo", !demo()) },
   { cmd: "colors-none", title: "Bridge colours: None (default)", icon: "layout", words: "theme color colour appearance default reset", go: () => applyBridgeColour("none") },
   { cmd: "colors-nightdrive", title: "Bridge colours: Nightdrive", icon: "layout", words: "theme color colour appearance synthwave purple", go: () => applyBridgeColour("nightdrive") },
@@ -70,7 +70,7 @@ export const VIEWS = [
   // P4.SS1.SH1.T16: every project with its progress, what is next and what it waits on.
   { cmd: "projects-page", title: "Projects", icon: "rocket", words: "projects progress status where are we next waiting working idle all spacedocks", go: goView(() => setShared("mp.view", { kind: "projects-page" })) },
   // P8.SS1.SH1.T68: every failure in the owner's failure log, with its Est. cost (the Dashboard's Dollars wasted tile).
-  { cmd: "failures", title: "Failures and dollars wasted", icon: "activity", words: "failure log waste wasted cost errors mistakes", go: () => import("./waste.js").then((m) => m.openWasteList()) },
+  { cmd: "failures", title: "Failures and dollars wasted", icon: "activity", words: "failure log waste wasted cost errors mistakes", go: () => modOf("waste", () => import("./waste.js")).then((m) => m.openWasteList()) },
   { cmd: "spend", title: "Spend and usage", icon: "activity", words: "cost money shield tokens claude codex", go: goView(() => setShared("mp.view", { kind: "spend" })) },
   { cmd: "mailbox", title: "Mailbox", icon: "inbox", words: "inbox questions", go: goView(openMailbox) },
   { cmd: "tokens", title: "Tokens & Access", icon: "key", words: "secrets credentials passwords keys", go: goView(openSecrets) },
@@ -78,8 +78,8 @@ export const VIEWS = [
   { cmd: "assimilations", title: "Assimilations", icon: "box", words: "borg rea reverse engineer species scan findings grilling spec tickets build cube", go: goView(() => setShared("mp.view", { kind: "assimilations" })) },
   { cmd: "assim-fixture-on", title: "Assimilations: sample data on", icon: "box", words: "borg sample fixture demo", go: goView(() => { setShared("mp.assimFixture", true); setShared("mp.view", { kind: "assimilations", at: Date.now() }); }) },
   { cmd: "assim-fixture-off", title: "Assimilations: sample data off", icon: "box", words: "borg sample fixture demo real", go: goView(() => { setShared("mp.assimFixture", false); setShared("mp.view", { kind: "assimilations", at: Date.now() }); }) },
-  { cmd: "templates", title: "Agents: Templates", icon: "layers", words: "agent templates settings model effort skills tools builder recipe", go: goView(() => import("./templatesview.js").then((m) => m.openTemplates())) },
-  { cmd: "limits", title: "Agents: Limits", icon: "cpu", words: "agent limits caps overrides main computer how many at once director", go: goView(() => import("./limitsview.js").then((m) => m.openLimits())) },
+  { cmd: "templates", title: "Agents: Templates", icon: "layers", words: "agent templates settings model effort skills tools builder recipe", go: goView(() => modOf("templatesview", () => import("./templatesview.js")).then((m) => m.openTemplates())) },
+  { cmd: "limits", title: "Agents: Limits", icon: "cpu", words: "agent limits caps overrides main computer how many at once director", go: goView(() => modOf("limitsview", () => import("./limitsview.js")).then((m) => m.openLimits())) },
   { cmd: "bugs", title: "Bugs", icon: "alert", words: "bug report defect broken fix issue problem", go: goView(() => setShared("mp.view", { kind: "bugs" })) },
   { cmd: "report-bug", title: "Report a bug", icon: "plus", words: "bug new defect broken fix issue problem", go: () => openForm("bug-report", {}) },
   { cmd: "map", title: "Agent map", icon: "map", words: "ghosts village agents where", go: goView(() => setShared("mp.view", { kind: "map" })) },
@@ -100,9 +100,9 @@ export function runCommand(c) {
   if (c === "lcars-frame-on") { setLcarsFrame(true); return; }
   // "failure:<id>" opens one failure's detail (fleetctl waste show <id>).
   const fm = /^failure:(.+)$/.exec(String(c));
-  if (fm) { import("./waste.js").then((m) => m.openWasteDetail(fm[1].trim())); return; }
+  if (fm) { modOf("waste", () => import("./waste.js")).then((m) => m.openWasteDetail(fm[1].trim())); return; }
   // Leaves the tutorial without the pointer or Esc (task 154: a scripted or keyboard-less session had no way out).
-  if (c === "tour-end") { import("./tour.js").then((m) => m.tourGo("end")); return; }
+  if (c === "tour-end") { modOf("tour", () => import("./tour.js")).then((m) => m.tourGo("end")); return; }
   if (c === "lcars-frame-off") { setLcarsFrame(false); return; }
   // "go:<kind>[@<tab>]" opens a view, "go:project:<slug>[@<tab>]" a spacedock's tab and "go:vm:<name>[@<tab>]" a
   // machine's page, without switching terminal spaces.
@@ -114,7 +114,7 @@ export function runCommand(c) {
     if (kind === "project") gm[1] = cachedSpacedock(gm[1])?.slug ?? gm[1];
     // A machine's Editor tab is the editor itself, opened as its sidebar link opens it (task 166: the page showed
     // the Overview under an "Editor" crumb).
-    if (kind === "vm" && gm[4] === "editor") { import("./editor.js").then((m) => m.openEditor(gm[2])).catch(() => {}); return; }
+    if (kind === "vm" && gm[4] === "editor") { modOf("editor", () => import("./editor.js")).then((m) => m.openEditor(gm[2])).catch(() => {}); return; }
     setShared("mp.view", kind === "project" ? { kind, slug: gm[1], tab: gm[4] ?? "overview" } : kind === "vm" ? { kind, name: gm[2], tab: gm[4] ?? "overview" } : { kind, ...(gm[4] ? { tab: gm[4] } : {}), at: Date.now() });
     if (kind === "project") setShared("mp.project", gm[1]);
     showCenter("mp-view");
@@ -129,13 +129,13 @@ export function runCommand(c) {
   const sr = /^secret-request-enter[:=](.+)$/.exec(String(c));
   if (sr) {
     setShared("mp.view", { kind: "secrets" }); showCenter("mp-view");
-    import("./secretrequests.js").then(async (m) => { const r = (await m.loadSecretRequests()).find((x) => x.name === sr[1].trim()); if (r) openForm("secret-answer", { request: r }); else toast("No open request", sr[1].trim(), "warning"); });
+    modOf("secretrequests", () => import("./secretrequests.js")).then(async (m) => { const r = (await m.loadSecretRequests()).find((x) => x.name === sr[1].trim()); if (r) openForm("secret-answer", { request: r }); else toast("No open request", sr[1].trim(), "warning"); });
     return;
   }
   // "map-zoom:<percent>" sets the agent map's zoom (60-260 %, the wheel's and the +/- buttons' range); the page is not changed.
   // "click-agents" presses the Agents icon in the sidebar, and "click-new-loose-agent" the explorer's "New loose agent"
   // button, so a check can drive the real window (task P10.SS1.SH1.T232). Agents opens the list, never the dialog.
-  if (c === "click-agents") { import("./sidebar.js").then((m) => m.openMode("agents")); return; }
+  if (c === "click-agents") { modOf("sidebar", () => import("./sidebar.js")).then((m) => m.openMode("agents")); return; }
   if (c === "click-new-loose-agent") { openForm("loose-agent", {}); return; }
   const mz = /^map-zoom:(\d+(?:\.\d+)?)$/.exec(String(c));
   if (mz) { setShared("mp.mapZoomReq", { zoom: Number(mz[1]) / 100, at: Date.now() }); return; }
@@ -155,14 +155,14 @@ export function runCommand(c) {
   // so a check can drive the real window (task P10.SS1.SH1.T78). It acts at once and leaves nothing to replay.
   const mo = /^mailbox-open[:=]([\s\S]+)$/.exec(String(c));
   if (mo) {
-    import("./mailbox.js").then((m) => { if (!m.openMailboxItem(mo[1])) toast("Not in the Mailbox", mo[1].trim(), "warning"); openMailbox(); showCenter("mp-view"); });
+    modOf("mailbox", () => import("./mailbox.js")).then((m) => { if (!m.openMailboxItem(mo[1])) toast("Not in the Mailbox", mo[1].trim(), "warning"); openMailbox(); showCenter("mp-view"); });
     return;
   }
   // "plan-open:<id>" opens the plans page at that item, its branch open down to it; "plan-pick:<id>" also shows its
   // detail, as a click on its row does, so a check can drive the real window (task P10.SS1.SH1.T84).
   const pg = /^plan-(open|pick)[:=](.+)$/.exec(String(c));
   if (pg) {
-    import("./artifacts.js").then(async (m) => {
+    modOf("artifacts", () => import("./artifacts.js")).then(async (m) => {
       if (!(await m.planGo(pg[2], pg[1] === "pick"))) toast("Not in any plan", pg[2].trim(), "warning");
       setShared("mp.view", { kind: "artifacts", at: Date.now() });
       showCenter("mp-view");
@@ -175,7 +175,7 @@ export function runCommand(c) {
   if (ch) {
     const slug = cachedSpacedock(ch[1].trim())?.slug ?? ch[1].trim();
     selectProject(slug, "tasks");
-    import("./taskpanel.js").then((tpm) => { tpm.openTaskPanel(slug, ch[2].trim(), "changes"); return import("./review.js"); })
+    modOf("taskpanel", () => import("./taskpanel.js")).then((tpm) => { tpm.openTaskPanel(slug, ch[2].trim(), "changes"); return modOf("review", () => import("./review.js")); })
       .then((m) => m.devChanges(slug, ch[2].trim(), ch[3], ch[4] ?? "")).catch(() => {});
     showCenter("mp-view");
     return;
@@ -196,14 +196,14 @@ export function runCommand(c) {
   if (mt) {
     const who = mt[1].trim();
     openVm(who, "editor");
-    import("./editor.js").then((m) => m.showTerminal(who)).catch(() => {});
+    modOf("editor", () => import("./editor.js")).then((m) => m.showTerminal(who)).catch(() => {});
     return;
   }
   // "limits:<op>|<arg>" shows Agents > Limits and drives it (cap <key>=<n>, override <target>|<n|none>|<minutes>|<why>, end <n>);
   // "machine-limits:<machine>|<field>=<value>,..." shows that machine's Settings tab and saves (task P27.SS2.SH1.T4).
   const lp = /^limits[:=]([a-z]*)(?:\|(.*))?$/.exec(String(c));
   if (lp) {
-    import("./limitsview.js").then((m) => { m.openLimits(); return m.devLimits(lp[1], lp[2] ?? ""); }).catch(() => {});
+    modOf("limitsview", () => import("./limitsview.js")).then((m) => { m.openLimits(); return m.devLimits(lp[1], lp[2] ?? ""); }).catch(() => {});
     showCenter("mp-view");
     return;
   }
@@ -211,7 +211,7 @@ export function runCommand(c) {
   if (ml) {
     setShared("mp.view", { kind: "vm", name: ml[1].trim(), tab: "settings" });
     showCenter("mp-view");
-    if (ml[2]) import("./limitsview.js").then((m) => m.devLimits("machine", `${ml[1].trim()}|${ml[2]}`)).catch(() => {});
+    if (ml[2]) modOf("limitsview", () => import("./limitsview.js")).then((m) => m.devLimits("machine", `${ml[1].trim()}|${ml[2]}`)).catch(() => {});
     return;
   }
   // "templates:<spacedock>|<op>|<arg>" shows Agents > Templates for that project and drives it (pick <slug>, set <field>=<value>, save),
@@ -220,7 +220,7 @@ export function runCommand(c) {
   if (tp) {
     const slug = tp[1].trim() ? cachedSpacedock(tp[1].trim())?.slug ?? tp[1].trim() : null;
     if (slug) selectProject(slug, "overview");
-    import("./templatesview.js").then((m) => { m.openTemplates(slug); return m.devTemplates(slug, tp[2], tp[3] ?? ""); }).catch(() => {});
+    modOf("templatesview", () => import("./templatesview.js")).then((m) => { m.openTemplates(slug); return m.devTemplates(slug, tp[2], tp[3] ?? ""); }).catch(() => {});
     showCenter("mp-view");
     return;
   }
@@ -228,7 +228,7 @@ export function runCommand(c) {
   // is, {enter}, {ctrl-c}, {esc}, {backspace}, {tab}, {paste:<text>} (task P10.SS1.SH1.T213, for the proof window).
   const pt = /^peek-type[:=]([\s\S]*)$/.exec(String(c));
   if (pt) {
-    import("./termpeek.js").then((m) => m.queueType(pt[1])).catch(() => {});
+    modOf("termpeek", () => import("./termpeek.js")).then((m) => m.queueType(pt[1])).catch(() => {});
     return;
   }
   // "peek:<address>" opens the terminal peek for that address, as clicking a remote agent does (task P10.SS1.SH1.T72);
@@ -236,7 +236,7 @@ export function runCommand(c) {
   const pk = /^peek[:=](.+)$/.exec(String(c));
   if (pk) {
     const addr = pk[1].trim();
-    import("./termpeek.js").then((m) => m.openTermPeek(addr, null));
+    modOf("termpeek", () => import("./termpeek.js")).then((m) => m.openTermPeek(addr, null));
     return;
   }
   // "shell:<task>" opens the Task panel's live shell for that Task, as its "Open live shell" button does
@@ -244,14 +244,14 @@ export function runCommand(c) {
   const shl = /^shell[:=](.+)$/.exec(String(c));
   if (shl) {
     const task = shl[1].trim();
-    import("./termshell.js").then((m) => m.openTermShell(task, `Shell · #${task}`));
+    modOf("termshell", () => import("./termshell.js")).then((m) => m.openTermShell(task, `Shell · #${task}`));
     return;
   }
   // "term-api:off" stops live terminals from using the herdr API path, so the next one opens through the hc
   // fallback; "term-api:on" puts the default back (task P22.SS2.SH1.T3).
   const ta = /^term-api[:=](on|off)$/.exec(String(c).trim());
   if (ta) {
-    import("./termbridge.js").then((m) => {
+    modOf("termbridge", () => import("./termbridge.js")).then((m) => {
       m.setApiOff(ta[1] === "off");
       toast(ta[1] === "off" ? "Live terminals: herdr API path off" : "Live terminals: herdr API path on",
         ta[1] === "off" ? "The next live terminal opens through the hc fallback." : "Live terminals find their bridge through the herdr API first.", "info");
@@ -275,7 +275,7 @@ export function runCommand(c) {
   // from it with the screen on show, so a check can prove what arrives without typing into the window (P1.SS2.SH1.T6).
   const fs = /^first-mate-say[:=]([\s\S]+)$/.exec(String(c));
   if (fs) {
-    import("./toolbar.js").then((m) => {
+    modOf("toolbar", () => import("./toolbar.js")).then((m) => {
       if (m.talkFromHeader(null, { timer: { after: (_ms, f) => f() } }) === "opened") setShared("mp.fmSay", { text: fs[1], at: Date.now() });
     }).catch(() => {});
     return;
@@ -290,7 +290,7 @@ export function runCommand(c) {
   if (dm) {
     setShared("mp.view", { kind: "decisions", at: Date.now() });
     showCenter("mp-view");
-    import("./decisions.js").then(async (m) => {
+    modOf("decisions", () => import("./decisions.js")).then(async (m) => {
       const d = await m.decisionById(dm[1].trim());
       if (d) openForm("decision", { decision: d });
     }).catch(() => {});
@@ -435,7 +435,7 @@ export class Palette {
         const own = isEngineProject(p);
         if (!p.loose && full && (own || live || full.fm)) out.push(live
           ? { id: `stop:${p.slug}:${a.name}`, group: "Actions", title: `Stop agent ${a.name}`, sub: on(p.name), icon: "square", words: "kill", go: () => {
-            if (own) return import("./supervisor.js").then((m) => { m.markManualStop(p.slug, a.name); run("terminal.kill", { terminal: live.address }); });
+            if (own) return modOf("supervisor", () => import("./supervisor.js")).then((m) => { m.markManualStop(p.slug, a.name); run("terminal.kill", { terminal: live.address }); });
             return stopAgentTerminal(full, a.name, live).then((err) => { if (err) toast(`Could not stop ${a.name}`, err, "error"); else { toast(`Stopped ${a.name}`, "", "success"); fmRefresh(); } });
           } }
           : !own ? { id: `start:${p.slug}:${a.name}`, group: "Actions", title: `Ask firstmate to start ${a.name}`, sub: `${on(p.name)} · a start request firstmate reads`, icon: "play", words: "run launch start request", go: () => askFirstmateStart(full, a, "chose Start in the command palette") }
@@ -445,7 +445,7 @@ export class Palette {
         if (x.status === "done") continue;
         out.push({ id: `t:${p.slug}:${x.id}`, group: "Tasks", title: `#${x.id} ${x.title}`, sub: `${on(p.name)} · ${TASK_EN[x.status] ?? x.status}`, icon: "check-square", words: x.agent ?? "",
           ref: { kind: "task", slug: p.slug, id: x.id },
-          go: () => { selectProject(p.slug, "tasks"); import("./taskpanel.js").then((m) => m.openTaskPanel(p.slug, x.id)); showCenter("mp-view"); } });
+          go: () => { selectProject(p.slug, "tasks"); modOf("taskpanel", () => import("./taskpanel.js")).then((m) => m.openTaskPanel(p.slug, x.id)); showCenter("mp-view"); } });
       }
     }
     for (const m of await loadMachines()) out.push({ id: `m:${m.name}`, group: "Machines", title: m.name, sub: `${m.user ?? ""}@${m.host ?? ""}`, tile: { name: m.name, kind: "vm" }, ref: { kind: "machine", name: m.name },
@@ -701,3 +701,8 @@ export class Palette {
       .child(footer);
   }
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./palette.js";
+import { registerMod, modOf } from "./modreg.js";
+registerMod("palette", SELF_MOD);

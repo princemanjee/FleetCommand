@@ -176,3 +176,8 @@ export const draftOfMachine = (m) => ({
   minFreeGb: m.minFreeGb === undefined ? "" : String(m.minFreeGb),
   localAllowed: m.localAllowed, isDegraded: Boolean(m.degraded), degraded: m.degraded,
 });
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./limitsmodel.js";
+import { registerMod } from "./modreg.js";
+registerMod("limitsmodel", SELF_MOD);

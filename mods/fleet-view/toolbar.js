@@ -215,7 +215,7 @@ export class Lights {
       .child(h_flex().id("mp-tutorial").flex_none().h(20).px(T.sp.sm).rounded(T.r.chip).items_center().cursor_pointer().border_1().border_color(t.border)
         .text_size(T.text.xs).text_color(t.dim).hover((s) => s.text_color(t.foreground).border_color(t.accent))
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click(() => import("./tour.js").then((m) => m.startTour())).tooltip("Take a short guided tour (demo data)")
+        .on_click(() => modOf("tour", () => import("./tour.js")).then((m) => m.startTour())).tooltip("Take a short guided tour (demo data)")
         .child("Tour"))
       .child(iconButton(t, "mp-collapse-left", "sidebar", (_e, cx) => userToggleLeft(cx), "Collapse sidebar  Ctrl+Shift+B"));
   }
@@ -233,7 +233,7 @@ export function pickTab(k) {
   const v = view();
   if (v.kind === "project" && v.tab === "agent") setShared("mp.view", { kind: "project", slug: v.slug, tab: k, ...(v.via ? { via: v.via } : {}) });
   else openTab(k);
-  if (v.kind === "vm" && k === "editor") import("./editor.js").then((m) => m.openEditor(v.name));
+  if (v.kind === "vm" && k === "editor") modOf("editor", () => import("./editor.js")).then((m) => m.openEditor(v.name));
   else showCenter("mp-view");
 }
 export function tabsOf(v) { return v.kind === "vm" ? VM_TABS : v.kind === "project" && !isLooseSlug(v.slug) && v.via !== "agents" ? PROJECT_TABS : []; }
@@ -303,7 +303,7 @@ export class Header {
     else if (k === "end" && list.length) pickTab(list[list.length - 1][0]);
     else if (/^[1-9]$/.test(k) && list[Number(k) - 1]) pickTab(list[Number(k) - 1][0]);
     else if (k === "enter" || k === "down" || k === "escape" || k === "j") toView();
-    else if (k === "." || k === "menu" || (k === "f10" && m.shift)) { const ref = this.ref(v); if (ref) import("./actions.js").then((a) => a.openActions(ref)); }
+    else if (k === "." || k === "menu" || (k === "f10" && m.shift)) { const ref = this.ref(v); if (ref) modOf("actions", () => import("./actions.js")).then((a) => a.openActions(ref)); }
     else return;
     cx.stop_propagation();
     cx.notify();
@@ -401,7 +401,7 @@ export class Header {
         const items = p.loose || v.via === "agents" ? [["Agents", reveal("agents")], a.name]
           : [["Spacedocks", reveal("projects")], [p.name, () => pickTab("overview")], ["Agents", () => pickTab("agents")], a.name];
         return this.frame(t, crumbs(items, p.loose || v.via === "agents" ? lead : tile(p.name, { kind: "project", size: 16, color: p.color, radius: 4 }), agentPill(la)),
-          h_flex().gap(T.sp.xs).items_center().child(act("mp-h-amore", "more", "Agent actions  (.)", () => { const ref = this.ref(v); if (ref) import("./actions.js").then((m) => m.openActions(ref)); })),
+          h_flex().gap(T.sp.xs).items_center().child(act("mp-h-amore", "more", "Agent actions  (.)", () => { const ref = this.ref(v); if (ref) modOf("actions", () => import("./actions.js")).then((m) => m.openActions(ref)); })),
           seg, null);
       }
       const live = p.agents.map((a) => liveAgent(p, a.name)).filter(Boolean);
@@ -413,10 +413,10 @@ export class Header {
         const fm = projectKind(p).startsWith("fm-");
         const sp = projectSpace(p);
         const other = h_flex().gap(T.sp.xs).items_center()
-          .child(act("mp-h-msg", "send", fm ? "Message a worker (typed into its terminal)" : "Message an agent (typed into its terminal)", () => import("./actions.js").then((m) => m.chatWith(p.slug))))
+          .child(act("mp-h-msg", "send", fm ? "Message a worker (typed into its terminal)" : "Message an agent (typed into its terminal)", () => modOf("actions", () => import("./actions.js")).then((m) => m.chatWith(p.slug))))
           .when(Boolean(sp), (el) => el.child(act("mp-h-terms", "terminal", `Show its terminals (${sp?.name ?? ""})`, () => { run("space.select", { id: sp.id }); showCenter("mp-terms"); })))
           .when(fm, (el) => el.child(act("mp-h-dec", "check-circle", "Decisions: what firstmate asks you", () => { setShared("mp.view", { kind: "decisions", slug: p.slug }); showCenter("mp-view"); })))
-          .child(act("mp-h-more", "more", `Project actions  (${fm ? "tasks and workers are firstmate's" : "a plain Herdr space"})`, () => import("./actions.js").then((m) => m.openActions({ kind: "project", slug: p.slug, label: p.name }))));
+          .child(act("mp-h-more", "more", `Project actions  (${fm ? "tasks and workers are firstmate's" : "a plain Herdr space"})`, () => modOf("actions", () => import("./actions.js")).then((m) => m.openActions({ kind: "project", slug: p.slug, label: p.name }))));
         return this.frame(t, crumbs([["Projects", reveal("projects")], [p.name, () => pickTab("overview")], tabLabel(PROJECT_TABS)], tile(p.name, { kind: "project", size: 16, color: p.color, radius: 4 }),
           working ? pill(t, `${working} working`, OK) : pill(t, fm ? "firstmate" : "Herdr space", "#9aa3ad")), other, seg, p.desc || null);
       }
@@ -581,7 +581,7 @@ export class VmTermEmpty {
     const t = theme();
     const st = shared("mp.vmterm") ?? {};
     const err = st.state === "error";
-    const ed = () => import("./editor.js");
+    const ed = () => modOf("editor", () => import("./editor.js"));
     // An app editor picked in Settings opened as its own window (task P8.SS1.SH1.T32).
     if (st.state === "gui") {
       return v_flex().id("mp-vmterm-empty").size_full().items_center().justify_center().gap(12).bg(t.background).rounded(T.r.panel)
@@ -599,9 +599,9 @@ export class VmTermEmpty {
       .when(err, (el) => el.child(div().max_w(520).text_size(T.text.xs).text_color(t.muted).text_center().whitespace_normal().child(st.err ?? ""))
         // A Herdr-connected machine (or this computer) is not reachable by the SSH editor: retry and key install cannot help.
         .when(!st.noRetry, (el) => el.child(h_flex().gap(8)
-          .when(Boolean(st.install), (el) => el.child(button(t, "mp-ed-install", "Install Neovim", () => import("./editor.js").then((m) => m.installNvim(st.vm)), { small: true, primary: true, iconName: "plus" })))
+          .when(Boolean(st.install), (el) => el.child(button(t, "mp-ed-install", "Install Neovim", () => modOf("editor", () => import("./editor.js")).then((m) => m.installNvim(st.vm)), { small: true, primary: true, iconName: "plus" })))
           .when(Boolean(st.pick), (el) => el.child(button(t, "mp-ed-change", "Change Editor", () => openSettings(), { small: true, iconName: "settings" })))
-          .when(!st.install, (el) => el.child(button(t, "mp-vmterm-retry", "Try Again", () => (st.retry === "key" ? installKey(st.vm) : st.editor ? import("./editor.js").then((m) => m.openEditor(st.vm)) : connectVm(st.vm)), { small: true, primary: true, iconName: "loader" })))
+          .when(!st.install, (el) => el.child(button(t, "mp-vmterm-retry", "Try Again", () => (st.retry === "key" ? installKey(st.vm) : st.editor ? modOf("editor", () => import("./editor.js")).then((m) => m.openEditor(st.vm)) : connectVm(st.vm)), { small: true, primary: true, iconName: "loader" })))
           .when(st.retry !== "key" && !st.install && !st.pick, (el) => el.child(button(t, "mp-vmterm-key", "Install SSH Key", () => installKey(st.vm), { small: true, iconName: "key" }))))));
   }
 }
@@ -641,3 +641,8 @@ export class ProjectMenu {
       }, true));
   }
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./toolbar.js";
+import { registerMod, modOf } from "./modreg.js";
+registerMod("toolbar", SELF_MOD);

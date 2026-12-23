@@ -15,3 +15,8 @@ export const idleReadyText = (ready) => `You are idle and there is ready work: $
 export const answerHint = (name) => `Run: fleetctl task list and fleetctl say ty "..." --from ${name} to answer, and create tasks if work is needed.`;
 export const restartHint = (name) => `Run: fleetctl task list (you are ${name}), then continue the task that is In Progress (or start the next To Do).`;
 export const planHint = (plans) => ` Epic${plans.length > 1 ? "s" : ""} waiting for your plan: ${plans.map((x) => `#${x.id} ${x.title} (${showTask(x.id)})`).join("; ")}.`;
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./nudgetext.js";
+import { registerMod } from "./modreg.js";
+registerMod("nudgetext", SELF_MOD);

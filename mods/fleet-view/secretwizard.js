@@ -441,3 +441,8 @@ export class SecretWizard {
         .when(this.step === 3, (el) => el.child(button(t, "mp-f-ok", this.busy ? "Saving…" : "Save", (_e, cx) => this.submit(cx), { primary: true }))));
   }
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./secretwizard.js";
+import { registerMod } from "./modreg.js";
+registerMod("secretwizard", SELF_MOD);

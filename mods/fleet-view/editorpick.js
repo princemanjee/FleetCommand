@@ -94,7 +94,7 @@ export function editorsCard(ws, t) {
       // A pick that is no longer installed stays visible, so the owner sees why the tab says so.
       ...(key !== "auto" && key !== "custom" && !(l.editors ?? []).some((e) => e.id === key) ? [chip(`mp-set-ed-${m.name}-gone`, `${key} (not found)`, true, () => {}, "Chosen, but not found any more")] : []),
       chip(`mp-set-ed-${m.name}-custom`, key === "custom" ? `Custom: ${l.choice.command}` : "Custom…", key === "custom",
-        () => import("./form.js").then((f) => f.openForm("editor-custom", { machine: m.name, command: l.choice?.command ?? "", editorKind: l.choice?.kind ?? "terminal" })),
+        () => modOf("form", () => import("./form.js")).then((f) => f.openForm("editor-custom", { machine: m.name, command: l.choice?.command ?? "", editorKind: l.choice?.kind ?? "terminal" })),
         "Your own command, run in a terminal pane or as its own app"),
     ];
     return v_flex().id(`mp-set-ed-${m.name}`).px(12).py(8).gap(6).border_t_1().border_color(t.border)
@@ -114,3 +114,8 @@ export function editorsCard(ws, t) {
     .when(machines.length === 0, (el) => el.child(div().px(12).pb(12).text_size(T.text.xs).text_color(t.dim).child("No machines yet.")))
     .children(machines.map(row));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./editorpick.js";
+import { registerMod, modOf } from "./modreg.js";
+registerMod("editorpick", SELF_MOD);

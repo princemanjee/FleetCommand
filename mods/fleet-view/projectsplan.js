@@ -180,3 +180,8 @@ export const REACH_WORDS = {
   failed: "reports not read",
   plan: "plan read here",
 };
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./projectsplan.js";
+import { registerMod } from "./modreg.js";
+registerMod("projectsplan", SELF_MOD);

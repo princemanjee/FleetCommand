@@ -761,3 +761,8 @@ const DEMO_LOG = {
     { id: "d5", ts: new Date(Date.now() - 120000).toISOString(), kind: "say", from: "P1.SS1.SH1.T1", to: OWNER, text: "The index needs a table lock of about 2 minutes. May I run it now?" },
   ],
 };
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./shipslog.js";
+import { registerMod } from "./modreg.js";
+registerMod("shipslog", SELF_MOD);

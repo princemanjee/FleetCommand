@@ -389,3 +389,8 @@ export function agentsSummary(ws, t, p) {
           .child(f.live?.status === "blocked" ? "is waiting for you" : `blocked: ${f.cur.title}${f.cur.blocked_reason ? " — " + f.cur.blocked_reason : ""}`))))
       .when(waiting.length > 0, (e) => e.child(div().h(T.sp.md))));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./agentsview.js";
+import { registerMod } from "./modreg.js";
+registerMod("agentsview", SELF_MOD);
