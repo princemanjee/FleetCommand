@@ -166,6 +166,26 @@ describe("liveProjects", () => {
     ).toEqual(["T9"]);
   });
 
+  test("an echo put by several machines whose owner put nothing counts once, not once per machine", () => {
+    const v = filled();
+    for (const m of ["pc", "mac"]) {
+      v.set(
+        "agents",
+        `${m}.FleetCommand.first-mate`,
+        {
+          task: "first-mate",
+          terminal: "rog/t33",
+          live: { status: "working" },
+        },
+        1,
+      );
+    }
+    const r = pages.liveProjects(v, opts(v));
+    expect(r.flatMap((p: any) => p.agents.map((a: any) => a.task))).toEqual([
+      "first-mate",
+    ]);
+  });
+
   test("one project per machine copy, with the remote and folder the listing carries", () => {
     const r = pages.liveProjects(filled(), opts(filled()));
     expect(r.map((p: any) => p.slug).sort()).toEqual([
