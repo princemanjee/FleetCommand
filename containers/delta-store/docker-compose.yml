@@ -5,7 +5,7 @@ services:
     image: oven/bun:1.4.2-alpine
     container_name: "${DELTA_NAME:?set by fleetctl delta up}"
     restart: unless-stopped
-    command: ["bun", "/server/server.js"]
+    command: ["bun", "/server/delta-master-main.ts"]
     environment:
       # A new program makes a new mark, so `up` starts the container again with it.
       DELTA_BUILD: "${DELTA_BUILD:?set by fleetctl delta up}"

@@ -1,12 +1,17 @@
 // fleetctl livestore up | down | status | join: the live store (NATS with JetStream) in Docker on the Mac.
-// The files it runs are in containers/live-store/. `join` (P26.SS1.SH1.T3) makes a machine's two users on the
+// The files it runs are in containers/live-store/, built into fleetctl. `join` (P26.SS1.SH1.T3) makes a machine's two users on the
 // store: it makes the two passwords on that machine, keeps them in `fleetctl secret` there and sends the Mac
 // only their bcrypt hashes. A password is never in a file, an argument, a log or a report.
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import composeFile from "../containers/live-store/docker-compose.yml" with {
+  type: "text",
+};
+import natsConfFile from "../containers/live-store/nats.conf" with {
+  type: "text",
+};
 import { getFleetHome, thisSector } from "./fleet-home.ts";
 import { selfCommand } from "./self-command.ts";
 import {
@@ -55,8 +60,6 @@ export interface LiveStoreCommandOptions {
   err: (line: string) => void;
   /** Test seams; the defaults are the real machine. */
   platform?: NodeJS.Platform;
-  /** Folder holding docker-compose.yml and nats.conf. */
-  dir?: string;
   /** Run a program: returns its exit code and output. */
   run?: (
     cmd: string,
@@ -141,15 +144,6 @@ async function runRebuild(
     );
     return 1;
   }
-}
-
-function defaultDir(): string {
-  return join(
-    dirname(fileURLToPath(import.meta.url)),
-    "..",
-    "containers",
-    "live-store",
-  );
 }
 
 export function defaultRun(
@@ -608,14 +602,13 @@ function refuseOffMac(o: LiveStoreCommandOptions, sub: string): boolean {
 }
 
 /**
- * The store's nats.conf as the container reads it: `<fleet home>/live-store/nats.conf`, written from the shipped
- * `containers/live-store/nats.conf` whenever it differs (task P10.SS1.SH1.T224). The docker-restore compose mounts the
- * same file, so a store started either way carries the shipped settings (max_payload among them), and a berth deleted
- * after its Task takes nothing with it. Returns the copy's path.
+ * A shipped file as Docker reads it: `<fleet home>/live-store/<name>`, written from the built-in text whenever it
+ * differs, so a built fleetctl needs no repo (task P30.SS1.SH1.T18). For nats.conf (task P10.SS1.SH1.T224) the
+ * docker-restore compose mounts the same copy, so a store started either way has the shipped settings, and a berth
+ * deleted after its Task takes nothing with it. Returns the copy's path.
  */
-export function writeNatsConf(dir: string, fleetHome: string): string {
-  const shipped = readFileSync(join(dir, "nats.conf"), "utf8");
-  const kept = join(storeDir(fleetHome), "nats.conf");
+function keepShipped(fleetHome: string, name: string, shipped: string): string {
+  const kept = join(storeDir(fleetHome), name);
   let now: string | null = null;
   try {
     now = readFileSync(kept, "utf8");
@@ -650,8 +643,6 @@ export async function runLiveStoreCommand(
   if (refuseOffMac(o, sub)) return 1;
   const json = args.includes("--json");
   const run = o.run ?? defaultRun;
-  const dir = o.dir ?? defaultDir();
-  const compose = join(dir, "docker-compose.yml");
   const fleetHome = getFleetHome(o.secrets ?? {});
 
   if (sub === "status") {
@@ -679,10 +670,6 @@ export async function runLiveStoreCommand(
     return 0;
   }
 
-  if (!existsSync(compose)) {
-    o.err(`fleetctl livestore ${sub}: ${compose} is missing.`);
-    return 1;
-  }
   const docker = run("docker", ["info", "--format", "{{.ServerVersion}}"]);
   if (docker.code !== 0) {
     o.err(
@@ -691,7 +678,8 @@ export async function runLiveStoreCommand(
     return 1;
   }
 
-  const natsConf = writeNatsConf(dir, fleetHome);
+  const compose = keepShipped(fleetHome, "docker-compose.yml", composeFile);
+  const natsConf = keepShipped(fleetHome, "nats.conf", natsConfFile);
   if (sub === "down") {
     ensureUsersFile(fleetHome);
     const r = run("docker", ["compose", "-f", compose, "down"], {

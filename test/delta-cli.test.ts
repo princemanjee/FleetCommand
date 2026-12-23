@@ -16,6 +16,7 @@ import { readDeltaJoin, writeDeltaJoin } from "../src/delta-machine.ts";
 import { DeltaMaster, sha256, tokensFrom } from "../src/delta-master.ts";
 import { createDeltaWatch, shared } from "../src/delta-watch.ts";
 import { readSecret, type SecretBackend } from "../src/secret-store.ts";
+import { embeddedText } from "../scripts/embed-delta-master.ts";
 
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
@@ -58,7 +59,7 @@ test("up refuses off the Mac and starts nothing", async () => {
   expect(r.calls).toHaveLength(0);
 });
 
-test("up writes the master as one program that runs, and starts it on this Mac and Tailscale only", async () => {
+test("up writes the master's program, which runs with nothing beside it, and starts it on this Mac and Tailscale only", async () => {
   const r = rig();
   expect(await runDeltaCommand(["up"], r.o)).toBe(0);
   const server = join(r.home, "delta-store", "server");
@@ -73,8 +74,8 @@ test("up writes the master as one program that runs, and starts it on this Mac a
     DELTA_TS_IP: "100.64.0.9",
   });
   expect(readFileSync(join(server, "tokens.json"), "utf8").trim()).toBe("{}");
-  // The one file needs nothing beside it, as in the container.
-  const p = Bun.spawn(["bun", join(server, "server.js")], {
+  // It needs nothing beside it, as in the container.
+  const p = Bun.spawn(["bun", join(server, "delta-master-main.ts")], {
     cwd: server,
     env: {
       ...process.env,
@@ -97,6 +98,16 @@ test("up writes the master as one program that runs, and starts it on this Mac a
     "utf8",
   );
   expect(compose).not.toMatch(/"\d+:4310"|0\.0\.0\.0/);
+});
+
+test("the master fleetctl carries is the one in the sources", () => {
+  // bun scripts/embed-delta-master.ts writes it again.
+  expect(
+    readFileSync(
+      join(import.meta.dir, "../src/delta-master-embedded.ts"),
+      "utf8",
+    ).replace(/\r\n/g, "\n"),
+  ).toBe(embeddedText());
 });
 
 test("join keeps the password here, sends the Mac only its hash, and a container reads through its host", async () => {

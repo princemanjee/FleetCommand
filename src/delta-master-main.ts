@@ -1,5 +1,5 @@
 // What the delta-store container runs (containers/delta-store/docker-compose.yml): the master over /data, with the
-// machines' password hashes from /server/tokens.json. `fleetctl delta up` bundles this file on the Mac.
+// machines' password hashes from /server/tokens.json. fleetctl carries it as text (src/delta-master-embedded.ts).
 import { DELTA_PORT, DeltaMaster, tokensFrom } from "./delta-master.ts";
 
 const log = (line: string) =>

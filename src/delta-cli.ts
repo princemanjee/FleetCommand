@@ -3,7 +3,6 @@
 // `fleetctl secret` here and sends the Mac only its hash. The rest read this machine's copy or hand it a change.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { isFleetContainer } from "./container-self.ts";
 import { hashText, renameOver } from "./delta-copy.ts";
 import { bucketOf, createDeltaSource, PATH } from "./delta-fill.js";
@@ -17,6 +16,10 @@ import {
   writeDeltaJoin,
 } from "./delta-machine.ts";
 import { DELTA_PORT, sha256 } from "./delta-master.ts";
+import COMPOSE from "../containers/delta-store/docker-compose.yml" with {
+  type: "text",
+};
+import { DELTA_MASTER_PROGRAM as PROGRAM } from "./delta-master-embedded.ts";
 import { getFleetHome, thisSector } from "./fleet-home.ts";
 import {
   DEFAULT_HUB,
@@ -49,15 +52,12 @@ export interface DeltaCommandOptions {
   err: (line: string) => void;
   /** Test seams; the defaults are the real machine. */
   platform?: NodeJS.Platform;
-  dir?: string;
   run?: LiveStoreCommandOptions["run"];
   tailscaleIp?: () => string | null;
   secrets?: SecretOptions;
   fleetName?: () => string | null;
   remote?: LiveStoreCommandOptions["remote"];
   container?: boolean;
-  /** The master's program as one file. */
-  bundle?: () => Promise<string>;
 }
 
 const storeDir = (fleetHome: string) => join(fleetHome, "delta-store");
@@ -78,18 +78,6 @@ function readTokens(fleetHome: string): Record<string, string> {
     string,
     string
   >;
-}
-
-async function defaultBundle(): Promise<string> {
-  const entry = join(
-    dirname(fileURLToPath(import.meta.url)),
-    "delta-master-main.ts",
-  );
-  const r = await Bun.build({ entrypoints: [entry], target: "bun" });
-  const first = r.outputs[0];
-  if (!r.success || first === undefined)
-    throw new Error(`could not build the master: ${r.logs.join("; ")}`);
-  return first.text();
 }
 
 /** The value of `--name x`, and the arguments without it. */
@@ -154,20 +142,8 @@ async function up(
     return 1;
   }
   const run = o.run ?? defaultRun;
-  const compose = join(
-    o.dir ??
-      join(
-        dirname(fileURLToPath(import.meta.url)),
-        "..",
-        "containers",
-        "delta-store",
-      ),
-    "docker-compose.yml",
-  );
-  if (!existsSync(compose)) {
-    o.err(`fleetctl delta ${args[0]}: ${compose} is missing.`);
-    return 1;
-  }
+  const compose = join(storeDir(home), "docker-compose.yml");
+  writeWhole(compose, COMPOSE);
   const ip = down ? "127.0.0.1" : (o.tailscaleIp ?? defaultTailscaleIp(run))();
   if (ip === null) {
     o.err(
@@ -177,9 +153,9 @@ async function up(
   }
   let build = "-";
   if (!down) {
-    const program = await (o.bundle ?? defaultBundle)();
-    build = hashText(program);
-    writeWhole(join(serverDir(home), "server.js"), program);
+    build = hashText(PROGRAM);
+    for (const [file, text] of Object.entries(PROGRAM))
+      writeWhole(join(serverDir(home), file), text);
     if (!existsSync(tokensFile(home))) writeWhole(tokensFile(home), "{}\n");
   }
   const r = run(
