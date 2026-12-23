@@ -7,7 +7,7 @@
 //   C. store started again (`fleetctl livestore up`) with the same window open: a click polls; every page pictured again.
 // The store is always started again, also when the run fails.
 //   D. three proof decisions answered in a row in the window (--decisions id,id,id), as the owner answers them.
-//   bun dev/t13-real-window.ts <out folder> --herdr-home <new folder> [--decisions id,id,id]      (run on the Mac)
+//   bun dev/t13-real-window.ts <out folder> --herdr-home <new folder> [--decisions id,id,id] [--reach name=ssh-target]      (run on the Mac)
 // The pictures hold real values: never commit them.
 import { spawnSync } from "node:child_process";
 import {
@@ -86,6 +86,11 @@ mkdirSync(appHome, { recursive: true });
 // The decisions answered in a row (proof decisions this task raised): --decisions <id,id,id>.
 const decArg = process.argv.indexOf("--decisions");
 const DECISIONS = decArg > 0 ? String(process.argv[decArg + 1]).split(",") : [];
+const REACH = process.argv
+  .flatMap((a, i) => (a === "--reach" ? [String(process.argv[i + 1])] : []))
+  .map(
+    (s) => [s.slice(0, s.indexOf("=")), s.slice(s.indexOf("=") + 1)] as const,
+  );
 // The store's own container is stopped and started again as it is: the built fleetctl lacks the compose file, the Mac
 // checkout's branch has none, and `livestore up` from another compose file would make the container again from that
 // file. `docker stop` / `docker start` keep the same container, its settings and its data.
@@ -123,6 +128,22 @@ const errors = () =>
 async function openWindow(first: boolean) {
   core = startCore(hc, realHome); // the real fleet home: its registry, its join.json, its secrets
   env = { ...core.env, HERDR_APP_HOME: appHome, HERDR_APP_PATH: app };
+  // The private core knows no other machine; an answer to a decision held on another machine goes there through it, so
+  // that machine is added to this core alone (its own state folder): --reach <name>=<ssh target>, as the Mac's core has it.
+  for (const [name, target] of REACH) {
+    const r = spawnSync(
+      hc,
+      ["machine", "add", target, "--name", name, "--json"],
+      {
+        env: core.env,
+        encoding: "utf8",
+        timeout: 120_000,
+      },
+    );
+    note(
+      `the run's core reaches ${name}: ${r.status} ${(r.stdout + r.stderr).trim().slice(0, 200)}`,
+    );
+  }
   if (first) {
     const il: string[] = [];
     const ic = runInstallCommand(["ui"], {

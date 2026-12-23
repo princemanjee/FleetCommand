@@ -199,6 +199,16 @@ export function createFill({ values, sources, now, sleep, onChange, onState }) {
  * Whether a fill has stalled (its timers lost): a source reading far past its time limit, or not read for far longer than
  * its pace. A watchdog in another view starts the fill again then.
  */
+/**
+ * Whether a count drawn from a read is known, so it may show as a number (never a 0 that only means "not read yet"):
+ * `read` the read has answered; `waiting` the window is still loading its saved copy; `usable` the copy can be read;
+ * `fromCopy` the read was of the copy; `ready` the spacedocks are built from it.
+ */
+export function countKnown({ read, fromCopy, usable, ready, waiting }) {
+  if (!read || waiting) return false;
+  return usable ? Boolean(fromCopy && ready) : true;
+}
+
 export const STUCK_SLACK_MS = 30000;
 export function fillStuck(state, t) {
   for (const s of Object.values(state ?? {})) {

@@ -311,3 +311,24 @@ describe("the fill (the one interface stage 3 replaces)", () => {
     expect(copy.fillStuck(ok, 120000)).toBe(true);
   });
 });
+
+// The status bar showed "0 agents · 0 working" 1 s after the open while the copy was still loading (Mac proof, 23 Dec).
+describe("countKnown", () => {
+  test("a count shows only once it was read, and read from the copy once the copy is usable", () => {
+    const base = {
+      read: true,
+      fromCopy: true,
+      usable: true,
+      ready: true,
+      waiting: false,
+    };
+    expect(copy.countKnown(base)).toBe(true);
+    expect(copy.countKnown({ ...base, read: false })).toBe(false);
+    expect(copy.countKnown({ ...base, waiting: true })).toBe(false);
+    expect(copy.countKnown({ ...base, ready: false })).toBe(false);
+    expect(copy.countKnown({ ...base, fromCopy: false })).toBe(false);
+    expect(copy.countKnown({ ...base, usable: false, fromCopy: false })).toBe(
+      true,
+    );
+  });
+});
