@@ -28,7 +28,7 @@ export interface SummaryValue {
   /** What is not finished (work items left out), and the tasks finished in the last DONE_DAYS, each as a short row;
    * a task finished or made in the last DATED_DAYS as its name and dates. */
   tasks: Obj[];
-  /** The finished tasks with no day they were finished on and no row in `tasks`. */
+  /** How many finished tasks have no day they were finished on. */
   undated: number;
   /** The agents with a live terminal, or whose last report waits (paused, blocked, asking), by their key's last part. */
   agents: Record<string, Obj>;
@@ -232,6 +232,8 @@ export class Summaries {
     for (const { row, count } of d.tasks.values()) {
       counts[count] = (counts[count] ?? 0) + 1;
       const level = row.level ?? "task";
+      if (row.status === "done" && level === "task" && !row.completed)
+        undated++;
       if (
         row.status === "done"
           ? level === "task" && after(row.completed, since)
@@ -252,7 +254,6 @@ export class Summaries {
               ]),
             ),
           );
-        else if (row.completed === undefined) undated++;
       }
     }
     // In one order whatever order the values came in, so a watcher started again finds its summary unchanged.

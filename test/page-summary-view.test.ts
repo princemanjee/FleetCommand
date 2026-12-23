@@ -142,6 +142,17 @@ describe("the window's projects and counts", () => {
       expect(list.map((x: Mod) => x.name)).toEqual(["Alpha", "Beta"]);
       expect(list.map((x: Mod) => x.agents.length)).toEqual([1, 1]);
       expect(list[1].planItems.length).toBe(2);
+      // Its undated finished tasks are a number, less the ones listed since the project was opened: none counts twice.
+      const undated = () =>
+        lib.liveProjectsNow().find((x: Mod) => x.name === "Alpha").undated;
+      v.set("spacedocks", "mac.Alpha.summary", {
+        ...v.get("spacedocks", "mac.Alpha.summary"),
+        undated: 3,
+      });
+      expect(undated()).toBe(3);
+      v.set("tasks", "mac.Alpha.T8", { id: "T8", title: "o", status: "done" });
+      expect(undated()).toBe(2);
+      v.set("tasks", "mac.Alpha.T8", undefined);
       const card = model.projectSummary({
         name: "Beta",
         plan: list[1].planItems,
@@ -241,7 +252,7 @@ describe("the Mailbox, its badge and the Dashboard", () => {
       );
     } finally {
       lib.setLivePages(null);
-      lib.liveValues().delete?.("decisions", "mac.Beta.asks-first-mate");
+      lib.liveValues().set("decisions", "mac.Beta.asks-first-mate", undefined);
       setExecHandler(async () => ({ code: 1, stdout: "", stderr: "" }));
     }
   });

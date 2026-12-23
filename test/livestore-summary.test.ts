@@ -58,7 +58,7 @@ describe("a spacedock's summary", () => {
         created: "2026-12-12T00:00:00Z",
       },
     ]);
-    expect(v.undated).toBe(1); // T3; T4 has a row of its own
+    expect(v.undated).toBe(2); // T3 and T4
   });
 
   test("a sprint's row says how far its tasks are", () => {
