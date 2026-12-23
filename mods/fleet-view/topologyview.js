@@ -8,7 +8,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents } from "herdr";
 import { T } from "./tokens.js";
-import { execFleetctl, parseEngineResult, isLocalFleet, showAgentTerminal, machineChip, agentTags, tagChips, OK, WARN, BAD, INFO, arr, toast, fleetLabel, fleetOrder, liveJoined, liveDown, liveTopologyNow, liveDownBanner } from "./lib.js";
+import { execFleetctl, parseEngineResult, isLocalFleet, showAgentTerminal, machineChip, agentTags, tagChips, OK, WARN, BAD, INFO, arr, toast, fleetLabel, fleetOrder, liveJoined, liveDown, liveTopologyNow } from "./lib.js";
 import { selectedFleet, topologyFleets, fleetBar } from "./fleetsel.js";
 
 // State word (src/adapters.ts agentState) to colour.
@@ -142,9 +142,6 @@ export function topologyView(ws, t, cx) {
   const root = v_flex().id("mp-topology").gap(2).w_full().child(
     div().id("mp-topology-title").text_size(T.text.lg).font_medium().text_color(t.foreground).child("Fleet topology"),
   ).child(fleetBar(t, cx, "mp-topo-fleet"));
-  // Task P30.SS1.SH1.T10: while the store is down the tree keeps its last values under the honest "not answering" note.
-  const down = liveDownBanner(t);
-  if (down) root.child(down);
   if (S.error) root.child(div().id("mp-topology-err").text_size(T.text.sm).text_color(BAD).child(S.error));
   if (!rows.length && !S.error) root.child(div().id("mp-topology-empty").text_size(T.text.sm).text_color(t.dim).child(S.at ? "No fleets" : "Loading…"));
   for (const r of rows) {
