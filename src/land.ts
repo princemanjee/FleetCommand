@@ -524,6 +524,19 @@ function lockHeld(root: string): boolean {
   }
 }
 
+/** Whether any live process, this one included, is running the queue now. */
+function landRunning(root: string): boolean {
+  try {
+    const pid = Number(
+      (JSON.parse(readFileSync(lockPath(root), "utf8")) as { pid?: number })
+        .pid,
+    );
+    return pid > 0 && (pid === process.pid || processAlive(pid));
+  } catch {
+    return false;
+  }
+}
+
 function unlock(root: string, token: string): void {
   const file = lockPath(root);
   try {
@@ -1930,8 +1943,14 @@ export async function landPass(
       o.log?.(`${spacedock}: landing: ${problem(e)}`);
     }
   try {
+    // While a run is at work (its check can take 15 minutes), the Task it is landing and the ones
+    // queued behind it are not overdue (task P30.SS1.SH1.T20).
+    const running = landRunning(root);
+    const waiting = landStatus(root, o).filter(
+      (w) => !(running && (w.state === "landing" || w.state === "queued")),
+    );
     return [
-      ...landingWakes(spacedock, landStatus(root, o)),
+      ...landingWakes(spacedock, waiting),
       ...machineUpdateWakes(spacedock, readLandQueue(root)),
     ];
   } catch {

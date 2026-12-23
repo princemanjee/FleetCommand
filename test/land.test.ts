@@ -949,6 +949,38 @@ describe("land status and the First Mate's wake", () => {
   });
 });
 
+// Task P30.SS1.SH1.T20: a landing whose check is still running is not "accepted work not landed".
+describe("no not-landed wake while a landing runs", () => {
+  test("a 15 minute landing, and the one queued behind it, wake no one; once the run is gone they do", async () => {
+    const { repo: dir } = await repo("[land]\nauto = true\npush = false\n", [
+      "T1",
+      "T2",
+    ]);
+    const t0 = new Date("2026-12-03T05:00:00Z");
+    await enqueueLanding(dir, "T1", { now: () => t0 });
+    await enqueueLanding(dir, "T2", { now: () => t0 });
+    const later = { now: () => new Date(t0.getTime() + 15 * 60_000) };
+    // Another live process holds the run lock: its landing is running the check.
+    const runner = spawn(process.execPath, [
+      "-e",
+      "setTimeout(() => {}, 60000)",
+    ]);
+    const lock = join(landDir(dir), LAND_LOCK_FILE);
+    try {
+      writeFileSync(lock, JSON.stringify({ pid: runner.pid, token: "x" }));
+      expect(await landPass(dir, "dock", later)).toEqual([]);
+    } finally {
+      runner.kill();
+      rmSync(lock, { force: true });
+    }
+    const wakes = landingWakes("dock", landStatus(dir, later));
+    expect(wakes.map((w) => w.reason)).toEqual([
+      "landing-overdue",
+      "landing-overdue",
+    ]);
+  });
+});
+
 // Bug B36 (task P2.SS1.SH1.T62): with landing on at both machines, the Mac (which cannot push) queued
 // a landing for work the PC had already landed, stuck at push and at the sectors step, and sent
 // catch-up workers for work already on main. One machine now lands for a spacedock.
