@@ -18,7 +18,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commission } from "../src/commission.ts";
 import { appendEvent } from "../src/ledger.ts";
-import { coalesce, createFeed, POSITIONS_FILE } from "../src/livestore-feed.ts";
+import {
+  coalesce,
+  createFeed,
+  endedAgentChanges,
+  POSITIONS_FILE,
+  storedLiveAgents,
+} from "../src/livestore-feed.ts";
 import { runWatcher } from "../src/watcher.ts";
 import { type JoinRecord, writeJoin } from "../src/livestore-health.ts";
 import {
@@ -240,6 +246,37 @@ test("after a start, an agent of this machine with a live status but no terminal
   expect(v("$KV.agents.pc.dock.T1").name).toBe("cmd-t1");
   expect(v("$KV.agents.pc.dock.T2").live.status).toBe("working");
   expect(v("$KV.agents.mac.dock.T9").live.status).toBe("working"); // another machine's: never touched
+});
+
+test("the one-off clear: this machine's stored live agents, and the puts that take the status off the ended ones", async () => {
+  const store = fakeStore();
+  store.kv.set(
+    "$KV.agents.pc.dock.T1",
+    JSON.stringify({ task: "T1", name: "cmd-t1", live: { status: "working" } }),
+  );
+  store.kv.set(
+    "$KV.agents.pc.dock.T2",
+    JSON.stringify({ task: "T2", live: { status: "working" } }),
+  );
+  store.kv.set("$KV.agents.pc.dock.T3", JSON.stringify({ task: "T3" }));
+  store.kv.set(
+    "$KV.agents.mac.dock.T9",
+    JSON.stringify({ task: "T9", live: { status: "working" } }),
+  );
+  const c = await store.connect();
+  const stored = await storedLiveAgents(c, "pc");
+  expect([...stored.keys()].sort()).toEqual([
+    "agents/pc.dock.T1",
+    "agents/pc.dock.T2",
+  ]);
+  expect(endedAgentChanges(stored, new Set(["agents/pc.dock.T2"]))).toEqual([
+    {
+      bucket: "agents",
+      key: "pc.dock.T1",
+      op: "put",
+      value: { task: "T1", name: "cmd-t1" },
+    },
+  ]);
 });
 
 test("a pass that could not read the terminals (null) takes no status off", async () => {
