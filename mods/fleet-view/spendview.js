@@ -7,7 +7,7 @@ import { div } from "gpui-kit";
 import { setShared } from "herdr";
 import { h_flex, v_flex } from "gpui-base";
 import { T } from "./tokens.js";
-import { hp, liveSpendRead, liveJoined, isLocalFleet, showCenter, card, cardHeader, empty, OK, WARN, BAD, INFO, fmtTok, machineShort, fleetLabel, fleetOrder } from "./lib.js";
+import { hp, liveSpendRead, liveSpendRev, liveUsable, liveJoined, isLocalFleet, showCenter, card, cardHeader, empty, OK, WARN, BAD, INFO, fmtTok, machineShort, fleetLabel, fleetOrder } from "./lib.js";
 import { ring } from "./charts.js";
 import { skeleton } from "./ide.js";
 import { ALL, selectedFleet, targetFleets, loadFleetChoices, mergeSpendPanels, fleetBar } from "./fleetsel.js";
@@ -391,6 +391,7 @@ export function mergeHistories(got) {
 }
 function refreshHistory(cx, H) {
   H.loading = Date.now();
+  H.rev = liveJoined() ? liveSpendRev() : null; // the copy's spend values this read saw (task P30.SS1.SH1.T13)
   const sel = wantOf(H);
   cx.spawn(async (cx) => {
     const names = targetFleets(sel, await loadFleetChoices());
@@ -415,7 +416,10 @@ export function ensureHistory(cx, whole = false) {
   const h = whole ? wholeHistory() : H, st = whole ? wholeSpend() : S;
   // Read again at once when the month counted a fleet this history did not read (P8.SS1.SH1.T48).
   const behind = h.fleets && st.fleets && st.sel === h.sel && st.fleets.some((f) => !h.fleets.includes(f));
-  if (!readBusy(h) && (Date.now() - h.at > HISTORY_TTL || h.sel !== wantOf(h) || (behind && Date.now() - h.at > 30000))) refreshHistory(cx, h);
+  // Task P30.SS1.SH1.T13 (review 1): with the copy in use, read again when its spend values changed: a read made before
+  // the machines' history was in said "history not read" for ten minutes.
+  const moved = liveJoined() && liveUsable() && h.rev !== liveSpendRev();
+  if (!readBusy(h) && (moved || Date.now() - h.at > HISTORY_TTL || h.sel !== wantOf(h) || (behind && Date.now() - h.at > 30000))) refreshHistory(cx, h);
 }
 // Since the first record (P8.SS1.SH1.T47): always an estimate, and it says from when, so it never passes for an
 // all-time figure. { label, value, sub, tone }.
