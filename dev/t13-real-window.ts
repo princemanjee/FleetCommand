@@ -8,6 +8,7 @@
 // The store is always started again, also when the run fails.
 //   D. three proof decisions answered in a row in the window (--decisions id,id,id), as the owner answers them.
 //   bun dev/t13-real-window.ts <out folder> --herdr-home <new folder> [--decisions id,id,id] [--reach name=ssh-target]      (run on the Mac)
+//   on the PC add --store-ssh <the Mac's ssh target>: the store is stopped and started there
 // The pictures hold real values: never commit them.
 import { spawnSync } from "node:child_process";
 import {
@@ -22,16 +23,23 @@ import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { openProofWindow, type ProofWindow } from "./proof-window.ts";
 
-if (process.platform !== "darwin") throw new Error("run this on the Mac");
+// The PC too (supervisor's message 8): a separate visible window, never the owner's; the store on the Mac is stopped over ssh
+// (--store-ssh <target>).
+if (process.platform !== "darwin" && process.platform !== "win32")
+  throw new Error("run this on the Mac or the PC");
 const out = resolve(process.argv[2] ?? "t13-real-shots");
 mkdirSync(out, { recursive: true });
 const { startCore } = await import("./dev-gate.ts");
 const { findHerdrApp, runInstallCommand } = await import("../src/install.ts");
 const { getFleetHome } = await import("../src/fleet-home.ts");
 const which = (p: string) =>
-  spawnSync("sh", ["-c", `command -v ${p}`], { encoding: "utf8" })
-    .stdout.split(/\r?\n/)[0]
-    ?.trim() as string;
+  process.platform === "win32"
+    ? (spawnSync("where", [p], { encoding: "utf8" })
+        .stdout.split(/\r?\n/)[0]
+        ?.trim() as string)
+    : (spawnSync("sh", ["-c", `command -v ${p}`], { encoding: "utf8" })
+        .stdout.split(/\r?\n/)[0]
+        ?.trim() as string);
 const hc = which("hc");
 const fleetctl = which("fleetctl");
 const app = findHerdrApp({ includeDefault: true }) as string;
@@ -97,14 +105,26 @@ const REACH = process.argv
 // The store's own container is stopped and started again as it is: the built fleetctl lacks the compose file, the Mac
 // checkout's branch has none, and `livestore up` from another compose file would make the container again from that
 // file. `docker stop` / `docker start` keep the same container, its settings and its data.
-const docker = existsSync("/usr/local/bin/docker")
+// On the PC the store is the Mac's: --store-ssh <target> runs the same docker command there.
+const storeSshArg = process.argv.indexOf("--store-ssh");
+const storeSsh = storeSshArg > 0 ? String(process.argv[storeSshArg + 1]) : null;
+const docker = storeSsh
   ? "/usr/local/bin/docker"
-  : which("docker");
-const store = (op: "down" | "up") =>
-  spawnSync(docker, [op === "down" ? "stop" : "start", "fleet-live-store"], {
-    encoding: "utf8",
-    timeout: 300_000,
-  });
+  : existsSync("/usr/local/bin/docker")
+    ? "/usr/local/bin/docker"
+    : which("docker");
+const store = (op: "down" | "up") => {
+  const a = [docker, op === "down" ? "stop" : "start", "fleet-live-store"];
+  return storeSsh
+    ? spawnSync("ssh", ["-o", "BatchMode=yes", storeSsh, a.join(" ")], {
+        encoding: "utf8",
+        timeout: 300_000,
+      })
+    : spawnSync(a[0] as string, a.slice(1), {
+        encoding: "utf8",
+        timeout: 300_000,
+      });
+};
 const storeAnswers = () => {
   const r = fc(["livestore", "status"], 60_000);
   return `${r.status} ${(r.stdout + r.stderr).trim().split("\n").slice(0, 3).join(" | ")}`;
