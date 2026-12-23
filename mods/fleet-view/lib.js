@@ -2117,8 +2117,8 @@ export const isWatcherProject = (p) => Boolean(p?.loose && arr(p?.agents).length
 export const agentCount = (projects) => fleetAgents(projects).filter(({ a }) => !isWatcher(a)).length;
 export function shipCounts(projects, { tasksKnown = true } = {}) {
   const by = { working: 0, waiting: 0, blocked: 0, review: 0, stopped: 0, gone: 0 };
-  for (const p of projects ?? []) for (const a of p.agents ?? []) {
-    if (isWatcher(a)) continue;
+  // Task P30.SS1.SH1.T10: each agent once (fleetAgents), never once per spacedock that lists it.
+  for (const { p, a } of fleetAgents(projects)) {
     const live = liveAgent(p, a.name);
     let s = shipState(p, a, live).state;
     // A Commander stopped at a prompt/question (isWaiting) needs attention even before tasks load (P1.SS2.SH1.T18).
@@ -3982,7 +3982,9 @@ export function taskCopies(projects) {
 // progress counts as working).
 export function workingAgents(projects) {
   let n = 0;
-  for (const p of projects ?? []) for (const a of p.agents ?? []) if (!isWatcher(a) && shipState(p, a, liveAgent(p, a.name)).state === "working") n++;
+  // Task P30.SS1.SH1.T10: each agent once (fleetAgents): every spacedock of a fleet carries the same agent list, so a
+  // loop over every project counted one running agent once per spacedock (31 working while agent ls listed 1).
+  for (const { p, a } of fleetAgents(projects)) if (shipState(p, a, liveAgent(p, a.name)).state === "working") n++;
   return n;
 }
 
