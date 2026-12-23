@@ -5,7 +5,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, exec, shared, setShared, spaces, panes, window as win } from "herdr";
-import { demo, engineHas, loadLocalStats, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, liveAgent, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, machineOnline, shipCounts, fleetctlRate, fleetAgents, isWatcher } from "./lib.js";
+import { demo, livePollNow, engineHas, loadLocalStats, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, liveAgent, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, machineOnline, shipCounts, fleetctlRate, fleetAgents, isWatcher } from "./lib.js";
 import { limitRows, limitTip, limitColor, refreshLimits } from "./sidebar.js";
 import { loadSupervisorState } from "./supervisor.js";
 
@@ -257,10 +257,13 @@ export class Status {
     const lv = shared("mp.live");
     if (lv && lv.phase && lv.phase !== "off" && lv.phase !== "stopped") {
       const ok = lv.phase === "live";
-      const asOf = lv.asOf ? ` · last change ${fmtTime(new Date(lv.asOf).toISOString())}` : "";
-      const text = ok ? `Live · ${lv.keys} values` : lv.error && lv.phase === "down" ? lv.error : lv.phase === "loading" ? "Live store: reading every value…" : "Live store: connecting…";
+      // Task P10.SS1.SH1.T231: a poll every couple of minutes, and one at once on Enter or a click here.
+      const at = (ms) => fmtTime(new Date(ms).toISOString());
+      const asOf = lv.asOf ? ` · as of ${at(lv.asOf)}` : "";
+      const text = ok ? `Live · ${lv.keys} values${asOf}` : lv.error && lv.phase === "down" ? `${lv.error}${asOf}` : `Live store: reading…${asOf}`;
+      const next = lv.nextPollAt ? `\nNext poll at ${at(lv.nextPollAt)}.` : "";
       out.push({ id: "live", side: "l", dot: ok ? OK : lv.phase === "down" ? BAD : WARN, color: ok ? undefined : lv.phase === "down" ? BAD : undefined, text,
-        tip: ok ? `Connected to the live store; ${lv.keys} values held and followed as they change${asOf}.\nSaved to live/last.json at most every 5 s.` : `${lv.error ?? "Connecting to the live store."}${asOf}`, go: () => {} });
+        tip: `${ok ? `Read from the live store${asOf}: ${lv.keys} values.` : lv.error ?? "Reading the live store."}${next}\nEnter: poll now.`, go: () => livePollNow() });
     }
     out.push({ id: "wait", side: "r", dot: waiting ? WARN : null, color: waiting ? WARN : t.dim, text: waiting ? `${waiting} waiting for orders` : "0 waiting for orders", tip: "Ships waiting for your orders (the map's Federation Space) · Enter: jump to one stopped at a prompt (Ctrl+J)",
       go: () => import("./attention.js").then((m) => m.jumpNextWaiting()) });

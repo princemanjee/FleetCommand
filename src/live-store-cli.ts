@@ -1,12 +1,17 @@
 // fleetctl livestore up | down | status | join: the live store (NATS with JetStream) in Docker on the Mac.
-// The files it runs are in containers/live-store/. `join` (P26.SS1.SH1.T3) makes a machine's two users on the
+// The files it runs are in containers/live-store/, built into fleetctl. `join` (P26.SS1.SH1.T3) makes a machine's two users on the
 // store: it makes the two passwords on that machine, keeps them in `fleetctl secret` there and sends the Mac
 // only their bcrypt hashes. A password is never in a file, an argument, a log or a report.
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+import composeFile from "../containers/live-store/docker-compose.yml" with {
+  type: "text",
+};
+import natsConfFile from "../containers/live-store/nats.conf" with {
+  type: "text",
+};
 import { getFleetHome, thisSector } from "./fleet-home.ts";
 import { selfCommand } from "./self-command.ts";
 import {
@@ -14,6 +19,7 @@ import {
   FLEET_BUCKET,
   feedUser,
   readJoin,
+  selfHealth,
   SECRET_FEED,
   SECRET_WINDOW,
   TCP_PORT,
@@ -55,8 +61,6 @@ export interface LiveStoreCommandOptions {
   err: (line: string) => void;
   /** Test seams; the defaults are the real machine. */
   platform?: NodeJS.Platform;
-  /** Folder holding docker-compose.yml and nats.conf. */
-  dir?: string;
   /** Run a program: returns its exit code and output. */
   run?: (
     cmd: string,
@@ -68,6 +72,8 @@ export interface LiveStoreCommandOptions {
   /** Read JSON from the server's monitoring port; throws when it does not answer. */
   getJson?: (path: string) => Promise<unknown>;
   secrets?: SecretOptions;
+  /** `join`: whether this is a Linux container (default: /.dockerenv exists). */
+  inContainer?: boolean;
   /** `join`: this machine's name in the store (default: its sector name, as one key token). */
   machineName?: string;
   /** `join`: this machine's fleet name, as the other machines list it (default: `sector ls`'s this_machine row). */
@@ -91,8 +97,10 @@ export const CONTAINER_NAME = "fleet-live-store";
 export const MONITOR_URL = "http://127.0.0.1:8222";
 /** The sector the Mac answers to from the other machines, unless `--hub` says otherwise. */
 export const DEFAULT_HUB = "macos";
+/** How a Linux container reaches the Mac's store: Docker's name for the Mac (compose maps it with host-gateway). */
+export const DOCKER_HOST = "host.docker.internal";
 const USAGE =
-  "Usage: fleetctl livestore <up|down|status [--json]|join [--hub <sector>] [--name <machine>]|rebuild [--machine <name>] [--dry-run]>";
+  "Usage: fleetctl livestore <up|down|status [--json]|join [--hub <sector>] [--name <machine>] [--host <address>] [--if-needed]|rebuild [--machine <name>] [--dry-run]>";
 
 /** `fleetctl livestore rebuild [--machine <name>] [--dry-run]`: this machine's keys from its records, or another's through --fleet. */
 async function runRebuild(
@@ -141,15 +149,6 @@ async function runRebuild(
     );
     return 1;
   }
-}
-
-function defaultDir(): string {
-  return join(
-    dirname(fileURLToPath(import.meta.url)),
-    "..",
-    "containers",
-    "live-store",
-  );
 }
 
 function defaultRun(
@@ -339,13 +338,44 @@ async function runJoin(
     const i = args.indexOf(n);
     return i < 0 ? undefined : args[i + 1];
   };
-  if (args.some((a) => a.startsWith("--") && a !== "--hub" && a !== "--name")) {
+  if (
+    args.some(
+      (a) =>
+        a.startsWith("--") &&
+        !["--hub", "--name", "--host", "--if-needed"].includes(a),
+    )
+  ) {
     o.err(USAGE);
     return 2;
   }
   const so = o.secrets ?? {};
   const fleetHome = getFleetHome(so);
   const platform = o.platform ?? process.platform;
+  // In a Linux container the store is the Mac's, reached over Docker's own network (task P30.SS1.SH1.T23), never
+  // by the Tailscale address the Mac's answer names: a container has no Tailscale.
+  const inContainer = o.inContainer ?? existsSync("/.dockerenv");
+  const hostFlag = value("--host");
+  if (
+    args.includes("--host") &&
+    (hostFlag === undefined || hostFlag.startsWith("--"))
+  ) {
+    o.err("fleetctl livestore join: --host needs an address");
+    return 2;
+  }
+  const wantHost = hostFlag ?? (inContainer ? DOCKER_HOST : undefined);
+  if (args.includes("--if-needed")) {
+    // What the container's keeper runs every pass: nothing to do while this machine is joined by the right
+    // address and the store answers; otherwise the whole join again (an upgrade or a lost record).
+    const have = readJoin(fleetHome);
+    if (have !== null && (wantHost === undefined || have.host === wantHost)) {
+      const h = await selfHealth({
+        fleetHome,
+        secrets: so,
+        ...(o.connect ? { connect: o.connect } : {}),
+      });
+      if (h.joined && h.reachable) return 0;
+    }
+  }
   const hubFlag = value("--hub");
   if (
     args.includes("--hub") &&
@@ -422,7 +452,7 @@ async function runJoin(
   const rec: JoinRecord = {
     machine,
     hub,
-    host: answer.host,
+    host: wantHost ?? answer.host,
     tcpPort: answer.tcpPort ?? TCP_PORT,
     wsPort: answer.wsPort ?? WS_PORT,
     joinedAt: new Date().toISOString(),
@@ -510,6 +540,8 @@ export interface LiveStoreStatus {
   buckets: BucketInfo[];
   /** FleetView windows connected now (task P26.SS3.SH1.T1). */
   windows: WindowConn[];
+  /** Machines whose feed is connected now (task P30.SS1.SH1.T23). */
+  feeds: FeedConn[];
 }
 
 interface JszStream {
@@ -569,6 +601,29 @@ export function windowsFromConnz(connz: unknown): WindowConn[] {
   );
 }
 
+/** A machine whose feed is connected (task P30.SS1.SH1.T23). */
+export interface FeedConn {
+  machine: string;
+  ip: string | null;
+  since: string | null;
+}
+
+/** The machines in a /connz?auth=true answer with a `<machine>-feed` connection open, once each (the oldest connection). */
+export function feedsFromConnz(connz: unknown): FeedConn[] {
+  const list = (connz as { connections?: ConnzConn[] })?.connections ?? [];
+  const by = new Map<string, FeedConn>();
+  for (const c of list) {
+    const user = c.authorized_user ?? "";
+    if (!user.endsWith("-feed")) continue;
+    const machine = user.slice(0, -"-feed".length);
+    const since = c.start ?? null;
+    const had = by.get(machine);
+    if (had === undefined || String(since) < String(had.since))
+      by.set(machine, { machine, ip: c.ip ?? null, since });
+  }
+  return [...by.values()].sort((x, y) => x.machine.localeCompare(y.machine));
+}
+
 export async function readLiveStoreStatus(
   getJson: (path: string) => Promise<unknown>,
 ): Promise<LiveStoreStatus> {
@@ -576,8 +631,11 @@ export async function readLiveStoreStatus(
     const varz = (await getJson("/varz")) as { version?: string };
     const jsz = await getJson("/jsz?accounts=true&streams=true");
     let windows: WindowConn[] = [];
+    let feeds: FeedConn[] = [];
     try {
-      windows = windowsFromConnz(await getJson("/connz?auth=true&limit=1024"));
+      const connz = await getJson("/connz?auth=true&limit=1024");
+      windows = windowsFromConnz(connz);
+      feeds = feedsFromConnz(connz);
     } catch {
       /* a store without the connections page still says it is up */
     }
@@ -586,9 +644,16 @@ export async function readLiveStoreStatus(
       version: varz.version ?? null,
       buckets: bucketsFromJsz(jsz),
       windows,
+      feeds,
     };
   } catch {
-    return { state: "down", version: null, buckets: [], windows: [] };
+    return {
+      state: "down",
+      version: null,
+      buckets: [],
+      windows: [],
+      feeds: [],
+    };
   }
 }
 
@@ -603,14 +668,13 @@ function refuseOffMac(o: LiveStoreCommandOptions, sub: string): boolean {
 }
 
 /**
- * The store's nats.conf as the container reads it: `<fleet home>/live-store/nats.conf`, written from the shipped
- * `containers/live-store/nats.conf` whenever it differs (task P10.SS1.SH1.T224). The docker-restore compose mounts the
- * same file, so a store started either way carries the shipped settings (max_payload among them), and a berth deleted
- * after its Task takes nothing with it. Returns the copy's path.
+ * A shipped file as Docker reads it: `<fleet home>/live-store/<name>`, written from the built-in text whenever it
+ * differs, so a built fleetctl needs no repo (task P30.SS1.SH1.T18). For nats.conf (task P10.SS1.SH1.T224) the
+ * docker-restore compose mounts the same copy, so a store started either way has the shipped settings, and a berth
+ * deleted after its Task takes nothing with it. Returns the copy's path.
  */
-export function writeNatsConf(dir: string, fleetHome: string): string {
-  const shipped = readFileSync(join(dir, "nats.conf"), "utf8");
-  const kept = join(storeDir(fleetHome), "nats.conf");
+function keepShipped(fleetHome: string, name: string, shipped: string): string {
+  const kept = join(storeDir(fleetHome), name);
   let now: string | null = null;
   try {
     now = readFileSync(kept, "utf8");
@@ -645,8 +709,6 @@ export async function runLiveStoreCommand(
   if (refuseOffMac(o, sub)) return 1;
   const json = args.includes("--json");
   const run = o.run ?? defaultRun;
-  const dir = o.dir ?? defaultDir();
-  const compose = join(dir, "docker-compose.yml");
   const fleetHome = getFleetHome(o.secrets ?? {});
 
   if (sub === "status") {
@@ -661,6 +723,14 @@ export async function runLiveStoreCommand(
           o.out("buckets:");
           for (const b of s.buckets) o.out(`  ${b.bucket}: ${b.keys} keys`);
         }
+        if (s.feeds.length === 0) o.out("machines connected: none");
+        else {
+          o.out(`machines connected (${s.feeds.length}):`);
+          for (const f of s.feeds)
+            o.out(
+              `  ${f.machine} (${f.ip ?? "?"}, since ${f.since ?? "unknown"})`,
+            );
+        }
         if (s.windows.length === 0) o.out("windows: none connected");
         else {
           o.out("windows connected:");
@@ -674,10 +744,6 @@ export async function runLiveStoreCommand(
     return 0;
   }
 
-  if (!existsSync(compose)) {
-    o.err(`fleetctl livestore ${sub}: ${compose} is missing.`);
-    return 1;
-  }
   const docker = run("docker", ["info", "--format", "{{.ServerVersion}}"]);
   if (docker.code !== 0) {
     o.err(
@@ -686,7 +752,8 @@ export async function runLiveStoreCommand(
     return 1;
   }
 
-  const natsConf = writeNatsConf(dir, fleetHome);
+  const compose = keepShipped(fleetHome, "docker-compose.yml", composeFile);
+  const natsConf = keepShipped(fleetHome, "nats.conf", natsConfFile);
   if (sub === "down") {
     ensureUsersFile(fleetHome);
     const r = run("docker", ["compose", "-f", compose, "down"], {

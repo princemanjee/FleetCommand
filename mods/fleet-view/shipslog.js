@@ -17,6 +17,8 @@ import {
  fleetLabel, liveJoined, liveShipsLogNow } from "./lib.js";
 import { selectedFleet, targetFleets, loadFleetChoices, fleetChoicesNow, fleetBar, ALL as ALL_FLEETS } from "./fleetsel.js";
 import { relTime, emptyLine, skeleton } from "./ide.js";
+import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
+import { bindDraft, clearDraft } from "./drafts.js";
 
 // ------------------------------------------------------------ pure logic (tested without the UI)
 
@@ -469,6 +471,7 @@ export function shipslogInput(owner) {
   if (!o.input) {
     const input = InputState.new({ placeholder: "Reply…" });
     input.on("submit", (_e, cx) => sendReply(cx, input));
+    bindDraft(input, "shipslog-reply"); // task P10.SS1.SH1.T234
     o.input = input;
   }
   return o.input;
@@ -491,14 +494,22 @@ function sendReply(cx, input) {
   if (demo()) { toast(`Sent to ${to}`, "Demo mode: nothing was sent.", "success"); input.set_value(""); return; }
   const call = sd ? sendCall(sd, to, text) : null;
   if (!call) { toast("Not sent", "A reply is one line and needs a spacedock.", "error"); return; }
-  input.set_value("");
   S.sending = true;
   cx.notify();
   cx.spawn(async (cx) => {
+    // Task P10.SS1.SH1.T234: kept in the owner-input backup before it is sent; the box clears only then.
+    let kept = null;
+    try { kept = await keepInput({ kind: "shipslog", where: sd.path ?? null, fleet: sd.fleet ?? "local", to: String(to), text }); } catch (e) {
+      S.sending = false;
+      toast("Not kept, so not sent", `Your reply could not be saved on this computer (${String(e?.message ?? e)}); it is still in the box.`, "error");
+      cx.notify();
+      return;
+    }
+    if (liveHandle(input) && input.value().trim() === text) input.set_value("");
     const r = await fleetctlFor(sd.fleet, call[0], call[1]);
     S.sending = false;
-    if (r?.ok) toast(`Sent to ${to}`, String(r.out ?? "").replace(/^sent;\s*/, "") || "It is in the log.", "success");
-    else { toast(`Not sent to ${to}`, r?.err || "fleetctl shipslog send failed", "error"); if (liveHandle(input) && !input.value().trim()) input.set_value(text); }
+    if (r?.ok) { sentOk(kept); clearDraft("shipslog-reply", text); toast(`Sent to ${to}`, String(r.out ?? "").replace(/^sent;\s*/, "") || "It is in the log.", "success"); }
+    else { sentSuperseded(kept, `not sent (${r?.err || "fleetctl shipslog send failed"}); the words went back into the box`); toast(`Not sent to ${to}`, r?.err || "fleetctl shipslog send failed", "error"); if (liveHandle(input) && !input.value().trim()) input.set_value(text); }
     await loadShipsLog().catch(() => {});
     cx.notify();
   });

@@ -120,8 +120,8 @@ function fakeStore() {
       close() {},
       async request(subject, payload): Promise<NatsMessage> {
         if (!up || dead) throw new NatsError("the store went away");
-        // As the real server does at its default max_payload: refuse and drop the connection.
-        if (Buffer.byteLength(payload) > 1024 * 1024) {
+        // As the real server does over its max_payload (64MB, containers/live-store/nats.conf): refuse and drop the connection.
+        if (Buffer.byteLength(payload) > 64 * 1024 * 1024) {
           dead = true;
           throw new NatsError("maximum payload exceeded");
         }
@@ -391,7 +391,7 @@ test("a value over the store's limit is not sent: the feed logs it once and keep
   const store = fakeStore();
   const lines: string[] = [];
   let clock = 1_000_000;
-  const huge = "x".repeat(1_300_000);
+  const huge = "x".repeat(65 * 1024 * 1024);
   const feed = createFeed({
     fleetHome: r.home,
     secrets: r.secrets,
@@ -736,10 +736,12 @@ test.skipIf(!useDocker)(
 );
 
 test.skipIf(!useDocker)(
-  "a real server at the default 1 MB limit: a 1.3 MB report arrives in parts, an oversized value is left out, and the feed keeps going (T224)",
+  "a real server at the shipped 64MB limit (T231): a 1.3 MB report arrives in parts, a 1.3 MB value arrives whole, and the feed keeps going (T224)",
   async () => {
     const port = await freePort();
     const name = `fleet-live-store-feed-test-${port}`;
+    const conf = mkdtempSync(join(tmpdir(), "feed-nats-"));
+    writeFileSync(join(conf, "nats.conf"), "max_payload: 64MB\njetstream {}\n");
     const started = spawnSync(
       "docker",
       [
@@ -749,8 +751,11 @@ test.skipIf(!useDocker)(
         name,
         "-p",
         `127.0.0.1:${port}:4222`,
+        "-v",
+        `${conf}:/etc/natsx:ro`,
         "nats:2.15.4-alpine",
-        "-js",
+        "--config",
+        "/etc/natsx/nats.conf",
       ],
       { encoding: "utf8" },
     );
@@ -822,10 +827,10 @@ test.skipIf(!useDocker)(
         expect(JSON.parse(text)).toEqual(waste);
         expect(
           await kvGet(probe as NatsConn, "fleet", "pc._.machine"),
-        ).toBeNull();
+        ).not.toBeNull();
         expect(
           lines.filter((l) => l.includes("over the store's")),
-        ).toHaveLength(1);
+        ).toHaveLength(0);
         const info = await (probe as NatsConn).request(
           "$JS.API.STREAM.INFO.LOG",
           "",

@@ -475,8 +475,8 @@ describe("the install into a Berth", () => {
     );
     expect(doc.permissions.allow).toEqual(["Bash(git status)"]);
     expect(doc.hooks.PreToolUse).toHaveLength(2);
-    const ours = doc.hooks.PreToolUse.find(
-      (g: { matcher: string }) => g.matcher === "Bash|PowerShell",
+    const ours = doc.hooks.PreToolUse.find((g: { matcher: string }) =>
+      g.matcher.startsWith("Bash|PowerShell|"),
     );
     expect(ours.hooks[0].command).toBe(
       "fleetctl-test guard hook --repo /r/p --task T1 --harness claude-code",
@@ -509,7 +509,7 @@ describe("the install into a Berth", () => {
     const doc = JSON.parse(
       readFileSync(join(berth, ".codex", "hooks.json"), "utf8"),
     );
-    expect(doc.hooks.PreToolUse[0].matcher).toBe("Bash");
+    expect(doc.hooks.PreToolUse[0].matcher).toBe("Bash|apply_patch");
     expect(doc.hooks.PreToolUse[0].hooks[0].command).toContain("guard hook");
   });
 

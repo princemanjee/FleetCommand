@@ -29,11 +29,14 @@ export type Bucket = (typeof BUCKETS)[number];
 
 /** The largest value one key may hold, in bytes of its JSON (the store allows 1 MB per message). */
 export const VALUE_LIMIT = 64 * 1024;
-/** The store's own limit per message (NATS default max_payload). */
-export const STORE_LIMIT = 1024 * 1024;
 /**
- * The largest value a writer sends (task P10.SS1.SH1.T224): the default limit less room for the subject and headers.
- * The Mac's store allows more (max_payload in containers/live-store/nats.conf); every machine keeps to the default.
+ * The store's own limit per message: max_payload in containers/live-store/nats.conf, NATS's ceiling (task P10.SS1.SH1.T231:
+ * the owner ordered no size limit that drops data; it was 1 MB, and a 1.24 MB report was left out).
+ */
+export const STORE_LIMIT = 64 * 1024 * 1024;
+/**
+ * The largest value a writer sends (task P10.SS1.SH1.T224): the store's limit less room for the subject and headers.
+ * Only a value the store would refuse (and drop the connection for) is left out.
  */
 export const PUT_LIMIT = STORE_LIMIT - 4 * 1024;
 /** The spacedock token of a machine-wide key. */

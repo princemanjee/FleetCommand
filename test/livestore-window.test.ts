@@ -25,8 +25,6 @@ import * as live from "../mods/fleet-view/livestore.js";
 import { liveSave, renameOver } from "../src/screen-helpers.ts";
 
 const {
-  BACKOFF_MAX_MS,
-  backoffMs,
   createLiveClient,
   createSaver,
   LiveValues,
@@ -35,6 +33,7 @@ const {
   parseJoin,
   pendingOf,
   plainError,
+  proofWindowRefusal,
   startLive,
   utf8Decode,
   utf8Encode,
@@ -166,12 +165,45 @@ describe("the protocol", () => {
   });
 });
 
-describe("starting, back-off, sentences", () => {
-  test("the back-off starts at 1 s and doubles to 30 s", () => {
-    expect([0, 1, 2, 3, 4, 5, 6, 20].map(backoffMs)).toEqual([
-      1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000,
-    ]);
-    expect(BACKOFF_MAX_MS).toBe(30000);
+describe("starting, polling, sentences", () => {
+  test("a poll every couple of minutes, and within seconds again after one that failed (task P10.SS1.SH1.T231)", () => {
+    expect(live.POLL_EVERY_MS).toBe(120000);
+    expect(live.POLL_DOWN_MS).toBeLessThanOrEqual(10000);
+    expect(live.POLL_LIMIT_MS).toBeLessThanOrEqual(120000);
+  });
+
+  test("a proof window (temporary Herdr home) never signs in to a real store; a store on this computer is fine", async () => {
+    const real = { machine: "macos", host: "100.66.11.52", wsPort: 8080 };
+    for (const home of [
+      "/var/folders/p8/x/T/fh-t231-a-1",
+      "/private/tmp/fh-1",
+      "C:\\Users\\princ\\AppData\\Local\\Temp\\fhaud-9Ys2BD",
+    ])
+      expect(proofWindowRefusal(home, real)).toContain("proof window");
+    expect(proofWindowRefusal("/Users/me/.config/herdr-app", real)).toBeNull();
+    expect(
+      proofWindowRefusal("C:\\Users\\princ\\.config\\herdr-app", real),
+    ).toBeNull();
+    expect(
+      proofWindowRefusal("/private/tmp/fh-1", { ...real, host: "127.0.0.1" }),
+    ).toBeNull();
+    let connects = 0;
+    const states: { phase: string; error: string | null }[] = [];
+    const c = await startLive({
+      readJoin: async () => JSON.stringify(real),
+      appHome: "/private/tmp/fh-1",
+      connect: async () => {
+        connects++;
+        throw new Error("no");
+      },
+      password: async () => ({ ok: true, value: "x" }),
+      values: new LiveValues(),
+      sleep,
+      onState: (s: { phase: string; error: string | null }) => states.push(s),
+    });
+    expect(c).toBeNull();
+    expect(connects).toBe(0);
+    expect(states[0]?.phase).toBe("off");
   });
 
   test("a machine with no store joined starts no live connection", async () => {
@@ -207,11 +239,12 @@ describe("starting, back-off, sentences", () => {
     ).toEqual({ machine: "macos", host: "100.1.2.3", wsPort: 8080 });
   });
 
-  test("an unreachable store: one plain sentence, retried with the back-off, never the password", async () => {
+  test("an unreachable store: one plain sentence, asked again every POLL_DOWN_MS, never the password; the values stay", async () => {
     const pass = "s3cret-Pw-123";
     const waits: number[] = [];
     const states: { phase: string; error: string | null }[] = [];
-    let t = 0;
+    const values = new LiveValues();
+    values.set("tasks", "pc.FC.T1", { id: "T1" });
     let c: ReturnType<typeof createLiveClient> | null = null;
     c = createLiveClient({
       join: { machine: "pc", host: "100.9.9.9", wsPort: 8080 },
@@ -219,22 +252,25 @@ describe("starting, back-off, sentences", () => {
         throw new Error(`connect ECONNREFUSED pass=${pass}`);
       },
       password: async () => ({ ok: true, value: pass }),
-      values: new LiveValues(),
-      now: () => t,
-      sleep: async (ms: number) => {
+      values,
+      downMs: 7000,
+      // Only the wait between polls ends; the time limits never do (the refusal comes first).
+      sleep: (ms: number) => {
+        if (ms !== 7000) return new Promise(() => {});
         waits.push(ms);
-        t += ms;
-        if (waits.length >= 7) c?.stop();
+        if (waits.length >= 3) c?.stop();
+        return Promise.resolve();
       },
       onState: (s: { phase: string; error: string | null }) => states.push(s),
     });
     await c.run();
-    expect(waits).toEqual([1000, 2000, 4000, 8000, 16000, 30000, 30000]);
+    expect(waits).toEqual([7000, 7000, 7000]);
     const errs = states.filter((s) => s.phase === "down").map((s) => s.error);
     expect(errs[0]).toBe(
-      "The live store at 100.9.9.9:8080 cannot be reached; trying again.",
+      "The live store at 100.9.9.9:8080 cannot be reached; asking again shortly.",
     );
     for (const e of errs) expect(e).not.toContain(pass);
+    expect(values.get("tasks", "pc.FC.T1")).toEqual({ id: "T1" });
   });
 
   test("the sentences never hold the password", () => {
@@ -243,7 +279,9 @@ describe("starting, back-off, sentences", () => {
     expect(plainError(e, { host: "h:1", user: "u", pass })).not.toContain(pass);
     expect(
       plainError(new Error("WebSocket closed by peer"), { host: "h:1" }),
-    ).toBe("The live store at h:1 closed the connection; connecting again.");
+    ).toBe(
+      "The live store at h:1 closed the connection; asking again shortly.",
+    );
     const np = Object.assign(new Error("x"), { noPassword: true });
     expect(plainError(np, {})).toBe(
       "This machine has no live store password; run fleetctl livestore join.",
@@ -345,6 +383,54 @@ describe("live/last.json", () => {
     expect(liveTmpName()).toMatch(/^live-last\.[a-z0-9]+-[a-z0-9]+\.tmp$/);
   });
 
+  // Task P10.SS1.SH1.T231: the window's file calls refuse more than 1 MiB, and the real values are 16 MB: nothing was
+  // ever saved, so a restarted window drew blank pages.
+  const MIB = 1024 * 1024;
+  async function saveLikeTheWindow(home: string, text: string, now?: number) {
+    const files = live.savedFiles(text, live.liveTmpName());
+    for (const f of files) {
+      // herdr.writeTextFile's own limit
+      expect(Buffer.byteLength(f.text)).toBeLessThanOrEqual(MIB);
+      writeFileSync(join(home, f.name), f.text);
+    }
+    liveSave(join(home, files.at(-1).name), home, now);
+  }
+  const readLikeTheWindow = (home: string): Promise<string | null> =>
+    live.readSaved(async (name: string) => {
+      const p = join(home, "live", name);
+      if (!existsSync(p)) return null;
+      const text = readFileSync(p, "utf8");
+      expect(Buffer.byteLength(text)).toBeLessThanOrEqual(MIB);
+      return text;
+    });
+
+  test("values far over 1 MiB are saved in parts and read back exactly", async () => {
+    const home = tmp("ls-parts-");
+    // Three-byte and surrogate-pair characters, so a cut in the wrong place shows.
+    const big = JSON.stringify({ v: "é€😀x".repeat(700_000) });
+    await saveLikeTheWindow(home, big);
+    expect(await readLikeTheWindow(home)).toBe(big);
+    expect(readdirSync(home).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+
+    // A later save replaces it; the parts of saves long gone are removed.
+    const next = JSON.stringify({ v: "y".repeat(2_000_000) });
+    await saveLikeTheWindow(home, next, Date.now() + 120_000);
+    expect(await readLikeTheWindow(home)).toBe(next);
+    await saveLikeTheWindow(home, "{}", Date.now() + 240_000);
+    expect(await readLikeTheWindow(home)).toBe("{}");
+    expect(readdirSync(join(home, "live"))).toEqual(["last.json"]);
+  });
+
+  test("a saved copy with a part missing reads as none, never as half", async () => {
+    const home = tmp("ls-miss-");
+    await saveLikeTheWindow(home, "z".repeat(1_000_000));
+    const part = readdirSync(join(home, "live")).find((f) =>
+      f.startsWith("part."),
+    ) as string;
+    rmSync(join(home, "live", part));
+    expect(await readLikeTheWindow(home)).toBeNull();
+  });
+
   test("saved at most every 5 s, and the last change is always saved", async () => {
     let t = 0;
     const saves: number[] = [];
@@ -397,7 +483,7 @@ async function waitFor(f: () => boolean, ms: number): Promise<number> {
 }
 
 describe.skipIf(!useDocker)("against a temporary nats-server", () => {
-  test("every key read, a put in memory within 300 ms, a dropped connection retried and every key read again; a wrong password says one sentence", async () => {
+  test("every key read in pages, changes arrive with the next poll, a failed poll keeps the values and the next one reads them again; a wrong password says one sentence", async () => {
     const { renderUsersConf } = await import("../src/livestore-users.ts");
     const { connectNats, ensureBucket, kvPut, kvDelete } = await import(
       "../src/livestore-nats.ts"
@@ -506,8 +592,9 @@ describe.skipIf(!useDocker)("against a temporary nats-server", () => {
           liveSave(t, fileHome);
         },
         saveEvery: 200,
-        missingMs: 300,
-        pingMs: 1000,
+        everyMs: 60_000,
+        downMs: 500,
+        pageBatch: 50,
       });
       if (!client) throw new Error("no client");
       clients.push(client);
@@ -522,26 +609,21 @@ describe.skipIf(!useDocker)("against a temporary nats-server", () => {
       // every key read
       expect(held()).toEqual(want);
 
-      // a put reaches the window's memory within 300 ms (each of 20 puts)
-      const times: number[] = [];
+      // Task P10.SS1.SH1.T231: puts, a delete and a bucket made later arrive with the next poll (a click: pollNow)
       for (let i = 0; i < 20; i++) {
         const k = `testmac.fc.P2.T${i}`;
-        const t0 = performance.now();
         await kvPut(f, "tasks", k, JSON.stringify({ i }));
-        await waitFor(() => values.has("tasks", k), 2000);
-        times.push(performance.now() - t0);
         want.set(`tasks/${k}`, JSON.stringify({ i }));
       }
-      expect(Math.max(...times)).toBeLessThan(300);
-      // a delete reaches it too
       await kvDelete(f, "tasks", "testmac.fc.P2.T0");
       want.delete("tasks/testmac.fc.P2.T0");
-      await waitFor(() => !values.has("tasks", "testmac.fc.P2.T0"), 1000);
-
-      // a bucket made after the window connected is followed once it exists
       await ensureBucket(f, "bugs");
       await kvPut(f, "bugs", "testmac.fc.B1", JSON.stringify({ id: "B1" }));
-      await waitFor(() => values.has("bugs", "testmac.fc.B1"), 5000);
+      const polled = client.state().reads;
+      client.pollNow();
+      await waitFor(() => client.state().reads === polled + 1, 5000);
+      expect(held()).toEqual(want);
+      expect(values.has("bugs", "testmac.fc.B1")).toBe(true);
 
       // last.json holds the values
       await waitFor(() => {
@@ -556,11 +638,9 @@ describe.skipIf(!useDocker)("against a temporary nats-server", () => {
         }
       }, 3000);
 
-      // the connection drops; while it is down a key changes and one goes; on reconnect every key is read again
+      // a key changes and one goes between polls: the next poll brings both
       const reads = client.state().reads;
-      const cut = sock as Sock | null;
-      await cut?.close();
-      await waitFor(() => client.state().phase === "down", 2000);
+      void sock;
       await kvPut(
         f,
         "tasks",
@@ -573,6 +653,7 @@ describe.skipIf(!useDocker)("against a temporary nats-server", () => {
       );
       await kvDelete(f, "tasks", "testmac.fc.P1.SS1.SH1.T6");
       want.delete("tasks/testmac.fc.P1.SS1.SH1.T6");
+      client.pollNow();
       await waitFor(
         () =>
           client.state().phase === "live" && client.state().reads === reads + 1,
@@ -581,9 +662,11 @@ describe.skipIf(!useDocker)("against a temporary nats-server", () => {
       const after = held();
       expect(after).toEqual(want);
 
-      // the store itself goes away and comes back: retried with the back-off, every key read again
+      // the store goes away: the next poll fails and every value stays; it comes back: read again within seconds
       spawnSync("docker", ["stop", "-t", "1", name]);
-      await waitFor(() => client.state().phase === "down", 5000);
+      client.pollNow();
+      await waitFor(() => client.state().phase === "down", 15_000);
+      expect(held()).toEqual(want);
       expect(client.state().error).toContain("127.0.0.1");
       spawnSync("docker", ["start", name]);
       await waitFor(() => client.state().reads === reads + 2, 20_000);
