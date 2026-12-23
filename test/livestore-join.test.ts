@@ -341,7 +341,6 @@ test("up keeps no password: it hands Docker the Tailscale address and the users 
   const r = rig({
     platform: "darwin",
     tailscaleIp: () => "100.64.0.1",
-    dir: join(import.meta.dir, "..", "containers", "live-store"),
   });
   expect(await runLiveStoreCommand(["up"], r.o)).toBe(0);
   expect(existsSync(join(usersDir(r.fleetHome), "users.conf"))).toBe(true);

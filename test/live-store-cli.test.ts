@@ -36,6 +36,12 @@ function memBackend(): SecretBackend {
   } as unknown as SecretBackend;
 }
 
+/** Where up and down keep the compose file they run. */
+function keptCompose(o: LiveStoreCommandOptions): string {
+  const home = o.secrets?.fleetHome as string;
+  return join(home, "live-store", "docker-compose.yml");
+}
+
 interface Call {
   cmd: string;
   args: string[];
@@ -52,7 +58,6 @@ function rig(over: Partial<LiveStoreCommandOptions> = {}) {
     out: (l) => out.push(l),
     err: (l) => err.push(l),
     platform: "darwin",
-    dir: root,
     run: (cmd, args, env) => {
       calls.push({ cmd, args, env });
       return { code: 0, stdout: "", stderr: "" };
@@ -79,13 +84,7 @@ test("up on the Mac runs compose with the Tailscale address and the users folder
   expect(await runLiveStoreCommand(["up"], r.o)).toBe(0);
   const up = r.calls.find((c) => c.args.includes("up"));
   expect(up?.cmd).toBe("docker");
-  expect(up?.args).toEqual([
-    "compose",
-    "-f",
-    join(root, "docker-compose.yml"),
-    "up",
-    "-d",
-  ]);
+  expect(up?.args).toEqual(["compose", "-f", keptCompose(r.o), "up", "-d"]);
   expect(up?.env?.LIVESTORE_TS_IP).toBe("100.64.0.9");
   // the users come from the file `join` writes (bcrypt hashes), never from passwords in the environment
   expect(up?.env?.LIVESTORE_USERS_DIR).toMatch(/live-store[\\/]users$/);
@@ -117,6 +116,18 @@ test("up writes the store's nats.conf into the fleet home from the shipped one, 
   expect(compose).toContain(
     '"${LIVESTORE_NATS_CONF:?set by fleetctl livestore up}:/etc/nats/nats.conf:ro"',
   );
+});
+
+test("up and down run the compose file kept in the fleet home, written from the built-in one, so a built fleetctl needs no repo (P30.SS1.SH1.T18)", async () => {
+  const shipped = readFileSync(join(root, "docker-compose.yml"), "utf8");
+  for (const sub of ["down", "up"]) {
+    const r = rig();
+    const kept = keptCompose(r.o);
+    expect(await runLiveStoreCommand([sub], r.o)).toBe(0);
+    const call = r.calls.find((c) => c.args.includes(sub));
+    expect(call?.args.slice(0, 3)).toEqual(["compose", "-f", kept]);
+    expect(readFileSync(kept, "utf8")).toBe(shipped);
+  }
 });
 
 test("up refuses when Docker is not running or there is no Tailscale address", async () => {
