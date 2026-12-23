@@ -277,14 +277,15 @@ export const DOCS_COPY_WORDS =
   "closed as a copy: only the plan home asks to publish the docs update, and only it publishes; this copy (a Linux test container) never does";
 
 /**
- * Close every open docs update question in a container's plan as a copy of the plan home's (task P10.SS1.SH1.T175).
- * Questions a container raised before T157 stayed open in its own plan, so the Projects page showed each container
- * "Waiting on you". The answer is the First Mate's, in its own words, choosing neither option, so nothing publishes;
- * the standing Task goes back to the backlog as after any answer. Returns the ids closed.
+ * Close every open docs update question, with `words` saying why: a container's copy of the plan home's (task
+ * P10.SS1.SH1.T175; questions raised before T157 showed each container "Waiting on you"), or one a publish has
+ * since made moot (task P30.SS1.SH1.T20). The answer is the First Mate's, choosing neither option, so nothing
+ * publishes; the standing Task goes back to the backlog as after any answer. Returns the ids closed.
  */
-async function closeCopyDocsQuestions(
+export async function closeDocsQuestions(
   root: string,
   o: PlanOptions,
+  words: string,
 ): Promise<string[]> {
   return updatePlan(root, answeringDecision(o), (current) => {
     if (current === undefined) return { plan: undefined, result: [] };
@@ -307,7 +308,7 @@ async function closeCopyDocsQuestions(
             state: "answered",
             answer: {
               option: "custom",
-              words: DOCS_COPY_WORDS,
+              words,
               at,
               chosen: [],
               by: "first-mate",
@@ -397,7 +398,7 @@ export async function syncDocsDecision(
     // A container closes the questions it raised before T157 (task P10.SS1.SH1.T175). A real machine that is not
     // the plan home does not: its plan is merged with the home's, so an open question there may be the home's own.
     if (!(o.container ?? isFleetContainer())) return none;
-    const closed = await closeCopyDocsQuestions(root, o);
+    const closed = await closeDocsQuestions(root, o, DOCS_COPY_WORDS);
     return closed.length === 0
       ? none
       : { outcome: "closed", closed, changes: [] };

@@ -16,7 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { commission } from "../src/commission.ts";
-import { readPublished } from "../src/docs-publish.ts";
+import { readPublished, syncDocsDecision } from "../src/docs-publish.ts";
 import {
   type AutoStarter,
   autoPublishOn,
@@ -28,6 +28,7 @@ import {
 } from "../src/docs-publish-auto.ts";
 import type { PublishPlace } from "../src/docs-publish-run.ts";
 import { ledgerPath, readLedger } from "../src/ledger.ts";
+import { ADMIRAL, inbox } from "../src/mailbox.ts";
 import { type PlanItem, requirePlan } from "../src/plan-store.ts";
 import { wakeFromRecord } from "../src/wake-queue.ts";
 
@@ -115,7 +116,45 @@ function place(
   };
 }
 
+const chat = (dir: string) =>
+  inbox(dir, ADMIRAL).map((m) => `${m.from}: ${m.text}`);
+
 describe("the docs update publishes itself", () => {
+  // Task P30.SS1.SH1.T20: the result is said once; the one question appears only when a publish fails.
+  test("a publish says its result once in the First Mate chat and closes an open docs question", async () => {
+    const dir = repo();
+    await syncDocs(dir, { autoStart: starter().start });
+    const c1 = commit(dir, "docs/a.md", "a\n", "docs: a");
+    await syncDocsDecision(dir, { raises: true });
+    expect(openDocsHolds(dir)).toHaveLength(1);
+    const run = () =>
+      runAutoPublish(dir, c1, {
+        places: { places: [place([])], skipped: [] },
+      });
+    await run();
+    await run();
+    expect(chat(dir)).toHaveLength(1);
+    expect(chat(dir)[0]).toContain(
+      `first-mate: Docs update published (${c1.slice(0, 7)})`,
+    );
+    expect(openDocsHolds(dir)).toEqual([]);
+  });
+
+  test("a failed publish asks, with one open question however often it fails", async () => {
+    const dir = repo();
+    await syncDocs(dir, { autoStart: starter().start });
+    const fail = {
+      places: {
+        places: [place([], { code: 1, output: "boom" })],
+        skipped: [],
+      },
+    };
+    await runAutoPublish(dir, commit(dir, "docs/a.md", "a\n", "docs: a"), fail);
+    await runAutoPublish(dir, commit(dir, "docs/b.md", "b\n", "docs: b"), fail);
+    expect(openDocsHolds(dir)).toHaveLength(1);
+    expect(chat(dir)).toEqual([]);
+  });
+
   test("a manuals change starts one publish and opens no decision", async () => {
     const dir = repo();
     const s = starter();

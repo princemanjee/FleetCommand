@@ -22,6 +22,7 @@ import {
 import { join } from "node:path";
 import { loadCharter } from "./charter.ts";
 import {
+  closeDocsQuestions,
   type DocsSyncResult,
   pendingDocsChanges,
   publishesDocs,
@@ -39,6 +40,7 @@ import {
   pushStagedHere,
 } from "./docs-publish-run.ts";
 import { appendEvent } from "./ledger.ts";
+import { ADMIRAL, say } from "./mailbox.ts";
 import type { PlanOptions } from "./plan-store.ts";
 import { selfCommand } from "./self-command.ts";
 
@@ -273,9 +275,24 @@ export async function runAutoPublish(
         `docs update not published (${current.slice(0, 7)}): ${r.status.line}`,
         o,
       );
+      // Only a failure asks the owner (task P30.SS1.SH1.T20): the one decision, opened or brought up to date.
+      await syncDocsDecision(root, { ...o, raises: true });
       return r;
     }
     writePublished(root, current, now());
+    await closeDocsQuestions(
+      root,
+      o,
+      `published automatically (${current.slice(0, 7)}); nothing left to ask`,
+    );
+    // Said once per commit in the First Mate's chat.
+    await say(
+      root,
+      "first-mate",
+      ADMIRAL,
+      `Docs update published (${current.slice(0, 7)}).`,
+      { ...o, input: `docs-publish-${current}` },
+    );
     await appendEvent(
       root,
       {
