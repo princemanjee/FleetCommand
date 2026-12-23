@@ -17,8 +17,15 @@ const lib: any = await import(
 describe("freeTask", () => {
   it("runs through the lent spawner with no owner, and gives the work's answer", async () => {
     const seen: unknown[] = [];
+    const ticks: unknown[] = [];
     const cx = {
-      timer: { after: () => {} },
+      // The work waits one tick of a timer of no view before it starts.
+      timer: {
+        after: (_ms: number, f: () => void, opts?: unknown) => {
+          ticks.push(opts);
+          f();
+        },
+      },
       spawn: (f: () => Promise<unknown>, opts?: unknown) => {
         seen.push(opts);
         void f();
@@ -27,6 +34,7 @@ describe("freeTask", () => {
     lib.lendTimer(cx, () => true);
     expect(await lib.freeTask(async () => 7)).toBe(7);
     expect(seen).toEqual([{ owner: null }]);
+    expect(ticks).toEqual([{ owner: null }]);
     await expect(
       lib.freeTask(async () => {
         throw new Error("no");

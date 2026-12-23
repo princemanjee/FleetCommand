@@ -3322,7 +3322,12 @@ export function claimJob(key) {
 // work that waits outside any view (the Decisions page's check of an answer, made from the dialog) uses a timer a
 // long-lived view lends: lendTimer(cx, alive) from the notifier's loop. Tests and Bun have setTimeout.
 export function lendTimer(cx, alive) {
-  globalThis.__fvTimer = { after: (ms, f) => cx.timer.after(ms, f), alive, spawn: typeof cx.spawn === "function" ? (f) => cx.spawn(f, { owner: null }) : null };
+  globalThis.__fvTimer = {
+    after: (ms, f) => cx.timer.after(ms, f), alive,
+    spawn: typeof cx.spawn === "function" ? (f) => cx.spawn(f, { owner: null }) : null,
+    // A tick on a timer of no view: what runs after it is no view's work.
+    tick: (f) => cx.timer.after(1, f, { owner: null }),
+  };
 }
 /**
  * Task P30.SS1.SH1.T13: runs `fn` as a task that belongs to no view, on the spawner lendTimer lent, and resolves with its
@@ -3333,8 +3338,12 @@ export function lendTimer(cx, alive) {
 export function freeTask(fn) {
   const t = globalThis.__fvTimer;
   if (!t?.spawn || (t.alive && !t.alive())) return Promise.resolve().then(fn);
+  // The spawned task starts at once, inside its caller: a file call made before its first wait was still the dialog's
+  // (the Mac's trace: the "delivered" line's first read, 0 ms after "the dialog closes", never ended). It waits one tick
+  // on a timer of no view first.
+  const tick = () => new Promise((r) => { try { t.tick(r); } catch { r(); } });
   return new Promise((resolve, reject) => {
-    try { t.spawn(async () => { try { resolve(await fn()); } catch (e) { reject(e); } }); } catch { Promise.resolve().then(fn).then(resolve, reject); }
+    try { t.spawn(async () => { try { if (t.tick) await tick(); resolve(await fn()); } catch (e) { reject(e); } }); } catch { Promise.resolve().then(fn).then(resolve, reject); }
   });
 }
 /** Runs `fn` after `ms`. False when no timer could be had (nothing runs then). */
