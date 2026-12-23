@@ -21,6 +21,8 @@ services:
       - ${FC_LINUX_STATE:?run bun run linux:containers}/container:/run/fleet/mac:ro
       - fc-update-slots:/run/fleet-slots
       - ${FC_LINUX_STATE:?run bun run linux:containers}/host-keys/ubuntu:/run/fleet/host-key:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
   debian:
     build:
@@ -38,6 +40,8 @@ services:
       - ${FC_LINUX_STATE:?run bun run linux:containers}/container:/run/fleet/mac:ro
       - fc-update-slots:/run/fleet-slots
       - ${FC_LINUX_STATE:?run bun run linux:containers}/host-keys/debian:/run/fleet/host-key:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
   fedora:
     build:
@@ -55,6 +59,8 @@ services:
       - ${FC_LINUX_STATE:?run bun run linux:containers}/container:/run/fleet/mac:ro
       - fc-update-slots:/run/fleet-slots
       - ${FC_LINUX_STATE:?run bun run linux:containers}/host-keys/fedora:/run/fleet/host-key:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
   rocky:
     build:
@@ -72,6 +78,8 @@ services:
       - ${FC_LINUX_STATE:?run bun run linux:containers}/container:/run/fleet/mac:ro
       - fc-update-slots:/run/fleet-slots
       - ${FC_LINUX_STATE:?run bun run linux:containers}/host-keys/rocky:/run/fleet/host-key:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
   arch:
     build:
@@ -89,6 +97,8 @@ services:
       - ${FC_LINUX_STATE:?run bun run linux:containers}/container:/run/fleet/mac:ro
       - fc-update-slots:/run/fleet-slots
       - ${FC_LINUX_STATE:?run bun run linux:containers}/host-keys/arch:/run/fleet/host-key:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
   ubuntu-x64:
     build:
@@ -106,6 +116,8 @@ services:
       - ${FC_LINUX_STATE:?run bun run linux:containers}/container:/run/fleet/mac:ro
       - fc-update-slots:/run/fleet-slots
       - ${FC_LINUX_STATE:?run bun run linux:containers}/host-keys/ubuntu-x64:/run/fleet/host-key:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
   # Kali Linux, always the full desktop (Xfce over xrdp), with Metasploit and Kali's tool set. Its home
   # (fc-kali-home, the DESKTOP=full override's) and Metasploit's database and config are kept in volumes.
@@ -129,6 +141,8 @@ services:
       - ${FC_LINUX_STATE:?run bun run linux:containers}/host-keys/kali:/run/fleet/host-key:ro
       - fc-kali-msf:/var/lib/postgresql
       - fc-kali-msf-config:/usr/share/metasploit-framework/config
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
 volumes:
   # The build slots the keepers share, so at most two update at once (T219).
