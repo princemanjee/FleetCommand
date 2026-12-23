@@ -9,6 +9,8 @@ const pages: any = await import("../mods/fleet-view/livepages.js");
 const store: any = await import("../mods/fleet-view/livestore.js");
 // @ts-expect-error plain JS module of the FleetView mod
 const lib: any = await import("../mods/fleet-view/lib.js");
+// @ts-expect-error plain JS module of the FleetView mod
+const waste: any = await import("../mods/fleet-view/waste.js");
 
 describe("the fan-out refresh (decisions D4, D7 step 5)", () => {
   test("with a store joined, the fleet-wide refresh starts no program and the Machines page reads memory", async () => {
@@ -109,13 +111,46 @@ describe("liveMachineRows online", () => {
     v.asOf = asOf;
     const rows = pages.liveMachineRows(v, { here: "mac" });
     const on = Object.fromEntries(rows.map((r: any) => [r.name, r.online]));
+    // Supervisor's review (message 8): a machine whose core is connected is never Offline; with no recent watcher pass it
+    // is reachable with no stats.
     expect(on).toEqual({
       mac: true,
       "fc-a": true,
-      "fc-old": false,
+      "fc-old": true,
       "fc-cut": false,
-      "fc-none": null,
+      "fc-none": true,
     });
+    const stale = Object.fromEntries(
+      rows.map((r: any) => [r.name, r.stale === true]),
+    );
+    expect(stale).toEqual({
+      mac: false,
+      "fc-a": false,
+      "fc-old": true,
+      "fc-cut": false,
+      "fc-none": true,
+    });
+  });
+
+  test("a stale pass's stats are not shown, and the row reads Reachable, never Offline beside core: connected", () => {
+    const v = new store.LiveValues();
+    v.set(
+      "fleet",
+      "fc-old._.machine",
+      {
+        reachable: true,
+        os: "linux",
+        watcher: { lastPassAt: "2026-12-23T05:00:00Z" },
+        stats: { cpu: 3, memory: 40, disk: 20 },
+      },
+      1,
+    );
+    v.asOf = Date.parse("2026-12-23T12:00:00Z");
+    const [row] = pages.liveMachineRows(v, { here: "mac" });
+    expect(row.state).toBe("connected");
+    expect(row.stats).toBeUndefined();
+    expect(lib.machineOnline(row, {})).toBe(true);
+    expect(lib.vmHealth(null, row)[0]).toBe("Reachable");
   });
 
   test("the Machines page and the online count read it", () => {
@@ -403,6 +438,29 @@ describe("liveWaste", () => {
     });
     expect(pages.liveWaste(v, "pc")).toMatchObject({ total: 12.5 });
     expect(pages.liveWaste(v, "pc").fleet).toBeUndefined();
+  });
+  // Supervisor's review (message 8): the tile showed $223,911.23 (the sum of entries) beside the log's $18,628.22.
+  test("the tile shows the log's own running total, never the sum of its entries", async () => {
+    const report = (extra: object) => ({
+      rep: {
+        total: 223911.23,
+        count: 706,
+        newest: null,
+        entries: [],
+        file: "W:/log.md",
+        ...extra,
+      },
+    });
+    expect(waste.wasteTile(report({ logTotal: 18631.22 })).value).toBe(
+      "$18,631.22",
+    );
+    // A report from an older fleetctl carries no running total: none is shown rather than the sum.
+    const old = waste.wasteTile(report({}));
+    expect(old.value).toBe("—");
+    expect(old.sub).toContain("running total");
+    const none = waste.wasteTile(report({ logTotal: null }));
+    expect(none.value).toBe("—");
+    expect(none.sub).toContain("no running total");
   });
   test("no machine holds a log: this machine's own report says so; no report read yet: null", () => {
     const v = new store.LiveValues();

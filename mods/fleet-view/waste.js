@@ -132,7 +132,11 @@ export function wasteTile(st = W) {
     // A log read from another machine says whose it is (bug B19).
     // Every machine says whose log it is, the one that holds it too (task P10.SS1.SH1.T93: the same tile everywhere).
     const from = ` · log on ${machineShort(r.fleet && !isLocalFleet(r.fleet) ? r.fleet : null)}`;
-    return { value: wasteUsd(r.total), sub: `${n} failure${n === 1 ? "" : "s"}${last}${from}`, tone: n ? "bad" : "dim" };
+    // Task P30.SS1.SH1.T13 (review 2): the log's own running total line, never the sum of its entries; a report with none
+    // (the log has no such line, or an older fleetctl wrote the report) shows none rather than the sum.
+    if (typeof r.logTotal !== "number")
+      return { value: "—", sub: `${r.logTotal === null ? "no running total line in the failure log" : "the log's running total is not in this report (older fleetctl)"}${from}`, tone: "dim" };
+    return { value: wasteUsd(r.logTotal), sub: `${n} failure${n === 1 ? "" : "s"}${last}${from}`, tone: n ? "bad" : "dim" };
   }
   if (st.err) return { value: "—", sub: st.err, tone: "dim" };
   return { value: "…", sub: "reading the failure log", tone: "wait" };
@@ -237,7 +241,7 @@ export class WasteDialog {
       .child(div().flex_1().min_w(0).text_size(T.text.sm).truncate().child(e.title))
       .child(div().flex_none().w(96).text_size(T.text.sm).text_color(e.amount == null ? t.dim : BAD).child(e.amount == null ? "—" : wasteUsd(e.amount))));
     return shell(
-      head("Failures", `${r.count} in the log · ${wasteUsd(r.total)} est. wasted · newest first${this.query ? ` · ${list.length} match` : ""}`),
+      head("Failures", `${r.count} in the log · ${typeof r.logTotal === "number" ? `${wasteUsd(r.logTotal)} est. wasted (the log's running total)` : "no running total"} · newest first${this.query ? ` · ${list.length} match` : ""}`),
       h_flex().flex_none().mx(16).my(8).px(8).h(30).items_center().rounded(T.r.ctrl).border_1().border_color(t.border).bg(t.surface)
         .child(Input.new(this.input).flex_1().h_full().text_size(T.text.sm).text_color(t.foreground)),
       h_flex().flex_none().px(16).h(24).gap(12).items_center().text_size(T.text.xs).text_color(t.dim).border_b_1().border_color(t.border)

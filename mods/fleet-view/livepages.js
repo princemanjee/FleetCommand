@@ -182,15 +182,17 @@ export function liveFleetListing(values, { here } = {}) {
   return { fleets, unreachable: [] };
 }
 
-/** Machine rows for the Dashboard's grid and the Machines page: this machine first, then the others by name. */
-// Task P30.SS1.SH1.T13: a machine is online when it is reachable and its watcher passed within ONLINE_PASS_MS of the copy's
 // time (its "as of"); null when its watcher never said. The pages read this, not this window's own probes.
 export const ONLINE_PASS_MS = 10 * 60 * 1000;
-function onlineOf(v, asOf) {
+// Supervisor's review (message 8): a machine whose core is connected is never Offline. Online when reachable; with no
+// watcher pass within ONLINE_PASS_MS it is still online ("Reachable") but stale, and its old stats are not shown.
+function onlineOf(v) {
+  return v.reachable !== false;
+}
+function staleOf(v, asOf) {
   if (v.reachable === false) return false;
   const at = Date.parse(str(v.watcher?.lastPassAt));
-  if (!Number.isFinite(at)) return null;
-  return (asOf ?? Date.now()) - at <= ONLINE_PASS_MS;
+  return !Number.isFinite(at) || (asOf ?? Date.now()) - at > ONLINE_PASS_MS;
 }
 export function liveMachineRows(values, { here } = {}) {
   const rows = [];
@@ -204,8 +206,9 @@ export function liveMachineRows(values, { here } = {}) {
       name: p.machine, host: p.machine, user: "", port: 0, sudo: false, os, version: str(v.version),
       desc: isHere ? "This machine: you are on it" : `Terminal core machine · ${v.reachable === false ? "unreachable" : "connected"}`,
       local: isHere, here: isHere, herdr: true, state: isHere ? "here" : v.reachable === false ? "unreachable" : "connected",
-      online: isHere ? true : onlineOf(v, values.asOf),
-      ...(v.stats ? { stats: v.stats } : {}), label: isHere ? p.machine : p.machine,
+      online: isHere ? true : onlineOf(v),
+      stale: isHere ? false : staleOf(v, values.asOf),
+      ...(v.stats && (isHere || !staleOf(v, values.asOf)) ? { stats: v.stats } : {}), label: isHere ? p.machine : p.machine,
     });
   }
   return rows.sort((a, b) => Number(b.here) - Number(a.here) || a.name.localeCompare(b.name));
