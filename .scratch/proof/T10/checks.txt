@@ -1,0 +1,8 @@
+dashboard: fleetctl agent ls = 3 running, 3 working; window live = {"phase":"off","error":"This is a proof window (its Herdr home is a temporary folder): it never signs in to the live store at <live-store>.","polling":false,"liveAt":null,"nextPollAt":null,"rev":0,"keys":0,"asOf":null,"at":1798006797543}; Map line = undefined
+frame: dashboard.png 
+map: fleetctl agent ls = 3 running, 2 working; window live = {"phase":"off","error":"This is a proof window (its Herdr home is a temporary folder): it never signs in to the live store at <live-store>.","polling":false,"liveAt":null,"nextPollAt":null,"rev":0,"keys":0,"asOf":null,"at":1798006891429}; Map line = undefined
+frame: map.png 
+topology: fleetctl agent ls = 3 running, 2 working; window live = {"phase":"off","error":"This is a proof window (its Herdr home is a temporary folder): it never signs in to the live store at <live-store>.","polling":false,"liveAt":null,"nextPollAt":null,"rev":0,"keys":0,"asOf":null,"at":1798006985378}; Map line = undefined
+frame: topology.png 
+agents: fleetctl agent ls = 3 running, 2 working; window live = {"phase":"off","error":"This is a proof window (its Herdr home is a temporary folder): it never signs in to the live store at <live-store>.","polling":false,"liveAt":null,"nextPollAt":null,"rev":0,"keys":0,"asOf":null,"at":1798007079345}; Map line = undefined
+frame: agents.png 
