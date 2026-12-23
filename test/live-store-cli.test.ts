@@ -208,6 +208,8 @@ test("status prints up with the version and buckets, or none yet, and --json", a
     "buckets:",
     "  alpha: 0 keys",
     "  zeta: 3 keys",
+    "machines connected (1):",
+    "  pc (100.70.1.2, since x)",
     "windows connected:",
     "  macos (100.66.11.52, since 2026-12-20T17:00:00Z)",
     "  pc (100.70.1.2, since 2026-12-20T17:01:00Z)",
@@ -235,6 +237,7 @@ test("status prints up with the version and buckets, or none yet, and --json", a
         since: "2026-12-20T17:01:00Z",
       },
     ],
+    feeds: [{ machine: "pc", ip: "100.70.1.2", since: "x" }],
   });
   const empty = rig({
     getJson: async (p) => (p.startsWith("/varz") ? { version: "2.15.4" } : {}),
@@ -244,6 +247,7 @@ test("status prints up with the version and buckets, or none yet, and --json", a
     "live store: up",
     "version: 2.15.4",
     "buckets: none yet",
+    "machines connected: none",
     "windows: none connected",
   ]);
   const down = rig({
@@ -267,7 +271,7 @@ test("the compose file pins the image, keeps a volume, restarts, and binds the w
   const ports = [...c.matchAll(/^\s+- "([^"]+:\d+:\d+)"/gm)].map(
     (m) => m[1] as string,
   );
-  expect(ports.length).toBe(4);
+  expect(ports.length).toBe(5); // T23: the WebSocket is also open on 127.0.0.1 for the containers (host.docker.internal)
   for (const p of ports)
     expect(p).toMatch(/^(127\.0\.0\.1|\$\{LIVESTORE_TS_IP[^}]*\}):/);
   const conf = readFileSync(join(root, "nats.conf"), "utf8");
