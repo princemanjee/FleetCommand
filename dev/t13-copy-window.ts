@@ -198,6 +198,7 @@ async function round(name: string) {
   // The window writes shared.json when it quits.
   const s = sharedNow();
   for (const k of [
+    "mp.dashRefresh",
     "mp.copyTrace",
     "mp.liveSeed",
     "mp.live",

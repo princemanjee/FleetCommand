@@ -7,7 +7,7 @@
 // the fill. The fill today is the live store poll, only where `fleetctl livestore join` has run.
 import { WebSocket } from "websocket";
 import { readTextFile, writeTextFile, setShared, shared, appHome } from "herdr";
-import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, loadLocalCopySliced, liveUsable, setLivePoll, setLiveStepper, liveProjectsBuilt, liveProjectsNow, demo } from "./lib.js";
+import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, loadLocalCopySliced, liveUsable, setLivePoll, setLiveStepper, liveProjectsBuilt, projectsBuildWanted, runProjectsBuild, liveProjectsNow, copyChanged, demo } from "./lib.js";
 import { createLiveClient, liveTmpName, parseJoin, savedFiles, readSaved, createSaver, proofWindowRefusal, POLL_EVERY_MS, POLL_DOWN_MS, POLL_LIMIT_MS } from "./livestore.js";
 import { COPY_HOME_KEY, copyDir, copyTextSliced, createFill, createRedraw, fillStuck } from "./localcopy.js";
 import { liveSync } from "./decisions.js";
@@ -100,7 +100,17 @@ export function startLiveStore(cx, { why = "open" } = {}) {
   });
   // The spacedocks are built from the copy a slice at a time, off any draw (lib.js liveProjectsNow); each build ends in a
   // redraw. On a stepper whose view went, the build would never end: a new start lends its own.
-  setLiveStepper({ spawn, sleep, built: () => { setShared("mp.projBuilt", liveProjectsBuilt()); redraw.request(); } });
+  setLiveStepper({ sleep });
+  spawn(async () => {
+    for (;;) {
+      await sleep(projectsBuildWanted() ? 1 : 100);
+      if (!alive()) return;
+      if (!projectsBuildWanted()) continue;
+      const built = await runProjectsBuild(sleep);
+      setShared("mp.projBuilt", liveProjectsBuilt());
+      if (built) redraw.request();
+    }
+  });
   // Whole file, by rename: a new file in the fleet home, then `fleetctl screen live-save` renames it over
   // live/last.json (the same on every platform; it also makes the folder and clears leftovers).
   const saveFile = async (text) => {
@@ -139,7 +149,7 @@ export function startLiveStore(cx, { why = "open" } = {}) {
       // Task P10.SS1.SH1.T231: the runtime stops a slice of script that runs too long, without a word; the redraw that
       // follows the load gets a slice of its own.
       await sleep(1);
-      if (r.ok) { setLivePending(false); redraw.request(); }
+      if (r.ok) { setLivePending(false); liveProjectsNow(); redraw.request(); }
       return r.ok;
     } catch (e) {
       setShared("mp.liveSeed", { error: String(e?.message ?? e).slice(0, 500), home, at: Date.now() });
@@ -191,7 +201,7 @@ export function startLiveStore(cx, { why = "open" } = {}) {
         values: liveValues(),
         now: Date.now,
         sleep,
-        onChange: () => saver.changed(),
+        onChange: () => { saver.changed(); copyChanged(); },
         onState: () => redraw.request(),
         sources: [{
           name: "store",

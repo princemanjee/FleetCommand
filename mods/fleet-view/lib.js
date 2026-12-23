@@ -1351,43 +1351,61 @@ export function liveProjectsNow() {
     cache: d.cache, dirty: d.all ? null : d.set,
   };
   const who = { rev, here: LIVE.here, home: LIVE.home ?? null };
-  // Task P30.SS1.SH1.T13: in the window the build runs a spacedock per slice, off the draw (setLiveStepper); a draw gets the
-  // last whole list meanwhile, never a half-built one, and nothing at all only before the first build is done.
-  const st = LIVE.stepper;
-  if (st) {
-    if (!LIVE.building || Date.now() - (LIVE.buildingAt ?? 0) > 60000) {
-      LIVE.building = true;
-      LIVE.buildingAt = Date.now();
-      d.set = new Set(); d.all = false;
-      st.spawn(async () => {
-        const from = Date.now();
-        let slices = 0, longest = 0;
-        try {
-          const steps = livePages.liveProjectSteps(LIVE.values, opts);
-          for (;;) {
-            const t = Date.now();
-            const r = steps.next();
-            longest = Math.max(longest, Date.now() - t);
-            if (r.done) { LIVE.proj = { ...who, list: r.value }; LIVE.projGen = (LIVE.projGen ?? 0) + 1; cacheSpacedocks(r.value); break; }
-            slices++;
-            await st.sleep(1);
-          }
-        } catch (e) {
-          LIVE.projError = String(e?.message ?? e);
-        } finally {
-          LIVE.building = false;
-          LIVE.projBuilt = { ms: Date.now() - from, slices, longest, at: Date.now() };
-          try { st.built?.(); } catch {}
-        }
-      });
-    }
-    return c?.list ?? [];
-  }
+  // Task P30.SS1.SH1.T13: in the window the build runs a spacedock per slice in the copy's own background loop
+  // (livestart.js runs runProjectsBuild): a draw only asks for it, since a draw may not start a task, and gets the last
+  // whole list meanwhile, never a half-built one, and nothing at all only before the first build is done.
+  if (LIVE.stepper) { LIVE.buildWanted = true; return c?.list ?? []; }
   const list = livePages.liveProjects(LIVE.values, opts);
   d.set = new Set(); d.all = false;
   LIVE.proj = { ...who, list };
   cacheSpacedocks(list);
   return list;
+}
+/** Whether a draw asked for the spacedocks to be built from the copy again. */
+export const projectsBuildWanted = () => Boolean(LIVE.buildWanted);
+/**
+ * Task P30.SS1.SH1.T13: build the spacedocks from the copy, a spacedock (or a few hundred of its items) per slice, with
+ * `sleep(ms)` between slices. Run only by the copy's background loop. Returns whether it built a new list.
+ */
+export async function runProjectsBuild(sleep) {
+  LIVE.buildWanted = false;
+  if (!liveUsable()) return false;
+  const c = LIVE.proj;
+  const rev = pageRev();
+  if (c && c.rev === rev && c.here === LIVE.here && c.home === (LIVE.home ?? null)) return false;
+  const d = (LIVE.dirty ??= { values: null, set: new Set(), cache: new Map(), all: true, unsub: null });
+  if (d.values !== LIVE.values) {
+    d.unsub?.();
+    d.values = LIVE.values; d.set = new Set(); d.cache = new Map(); d.all = true;
+    d.unsub = LIVE.values.onChange((bucket, key) => { const sd = livePages.spacedockOfKey(key); if (sd) d.set.add(sd); });
+  }
+  if (c && (c.here !== LIVE.here || c.home !== (LIVE.home ?? null))) d.all = true;
+  const opts = {
+    ...liveCtx(), build: buildPlanView, slug: spacedockSlug, normalizeAgent, fleetLabelOf: (f) => (isLocalFleet(f) ? "This fleet" : String(f)),
+    cache: d.cache, dirty: d.all ? null : d.set,
+  };
+  const who = { rev, here: LIVE.here, home: LIVE.home ?? null };
+  d.set = new Set(); d.all = false;
+  const from = Date.now();
+  let slices = 0, longest = 0, done = false;
+  LIVE.projError = null;
+  try {
+    const steps = livePages.liveProjectSteps(LIVE.values, opts);
+    for (;;) {
+      const t = Date.now();
+      const r = steps.next();
+      longest = Math.max(longest, Date.now() - t);
+      if (r.done) { LIVE.proj = { ...who, list: r.value }; LIVE.projGen = (LIVE.projGen ?? 0) + 1; cacheSpacedocks(r.value); done = true; break; }
+      slices++;
+      await sleep(1);
+    }
+  } catch (e) {
+    LIVE.projError = String(e?.stack ?? e?.message ?? e).slice(0, 600);
+    d.all = true; // a build that broke off builds every spacedock next time
+  }
+  LIVE.projBuilt = { ms: Date.now() - from, slices, longest, at: Date.now(), error: LIVE.projError };
+  if (done) copyChanged();
+  return done;
 }
 /** Whether the spacedocks have been built from the local copy once (before that a page says it is reading them). */
 export const liveProjectsReady = () => !LIVE.stepper || Boolean(LIVE.proj);
@@ -2777,8 +2795,21 @@ export function buildPlanView(planItems, { ships, berths, holds, health, reserva
     }
     return null;
   };
-  const kidsOf = (id) => items.filter((y) => String(y.parent ?? "") === String(id));
-  const leaves = (id) => kidsOf(id).flatMap((y) => (y.level === "task" || !y.level ? [y] : leaves(y.id)));
+  // Task P30.SS1.SH1.T13: children by parent, and each item's leaves, worked out once. Filtering every item for each
+  // lookup made a plan of 2,325 items cost a large part of a slice in the window's runtime, which cut the build off.
+  const kids = new Map();
+  for (const y of items) { const p = String(y.parent ?? ""); const l = kids.get(p); if (l) l.push(y); else kids.set(p, [y]); }
+  const kidsOf = (id) => kids.get(String(id)) ?? [];
+  const leafMemo = new Map();
+  const leaves = (id, depth = 0) => {
+    const k = String(id);
+    const had = leafMemo.get(k);
+    if (had) return had;
+    // A plan whose parents loop is cut at a depth no real plan reaches.
+    const out = depth > 12 ? [] : kidsOf(k).flatMap((y) => (y.level === "task" || !y.level ? [y] : leaves(y.id, depth + 1)));
+    leafMemo.set(k, out);
+    return out;
+  };
   const holdsOf = (id) => openHolds.filter((h) => String(h.gates?.id ?? "") === String(id) || String(h.id) === String(id));
   const unmetAfter = (x) => arr(x.after).filter((d) => byId.get(String(d))?.status !== "done");
   const blockedReason = (x) => {
@@ -3359,6 +3390,12 @@ export function idleGate(every, hiddenEvery = 0, now = () => Date.now()) {
 // (a burst of writes = one reload). `key` names the view (one per window): a newer build's view supersedes
 // the old one's loops. `shown()` false = a hidden screen reads nothing.
 // A reload that returns a Task (cx.spawn) is not started again while the previous one still runs.
+const COPY_WATCH = (globalThis.__fvCopyWatch ??= new Set());
+/** Task P30.SS1.SH1.T13: the local copy changed; every screen's reader (watchData) reads it again at once. */
+export function copyChanged() {
+  RC.changed++;
+  for (const w of [...COPY_WATCH]) { try { w(); } catch {} }
+}
 export function watchData(cx, reload, every = 4000, key = null, shown = null) {
   primeFleetHome();
   // A loop ends when a newer build of the mod loads (it would race the new one), not when another copy of
@@ -3379,6 +3416,10 @@ export function watchData(cx, reload, every = 4000, key = null, shown = null) {
   };
   if (!shown || shown()) { gate(); go(cx); } else gate.due();
   repeat(cx, every, (cx) => { if (!shown || shown()) { if (gate()) go(cx); } }, alive);
+  // Task P30.SS1.SH1.T13: the local copy changed (a fill, or the spacedocks built from it): read it again now. A screen
+  // that read before the first build otherwise kept an empty list until its timer, backed off to minutes, came round.
+  const wake = () => { if (!alive()) { COPY_WATCH.delete(wake); return; } if (shown && !shown()) return; gate.woke(); go(cx); };
+  COPY_WATCH.add(wake);
   cx.spawn(async (cx) => {
     let at = 0;
     for (;;) {
