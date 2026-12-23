@@ -25,6 +25,7 @@ import { openForm } from "./form.js";
 import { openTemplates } from "./templatesview.js";
 import { openLimits } from "./limitsview.js";
 import { loadMailbox, publishCount } from "./mailbox.js";
+import { loadDecisions } from "./decisions.js";
 import { LEFT, isCollapsed, MODES, modeOf, applyMode, forceMode, layoutKey, userToggleLeft, setChat, chatState, wantedLayout, openAgentPage, strayPanels } from "./toolbar.js";
 
 const LIMITS_EVERY = 3 * 60 * 1000;
@@ -264,7 +265,9 @@ export class Sidebar {
     cx.spawn(async (cx) => {
       this.projects = await listAllProjects();
       globalThis.__fvLoose = new Set(this.projects.filter((p) => p.loose && !isWatcherProject(p)).map((p) => p.slug));
-      import("./decisions.js").then((m) => m.loadDecisions()).catch(() => {});
+      // Static, never import() here: a run-time import of decisions.js loaded every module of the mod again (?v=2)
+      // in the real window, and the first copy's views said "Updating…" for good (task P30.SS1.SH1.T13).
+      Promise.resolve().then(() => loadDecisions()).catch(() => {});
       this.machines = await loadMachines();
       // A project registered on more than one machine: name the machine on each copy, mark the one with the work.
       const dupes = projectCopies(this.projects);
