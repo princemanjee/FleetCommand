@@ -149,7 +149,7 @@ sequenceDiagram
   FM->>G: fleetctl ship merge TASK (merge guard, then merge.policy)
 ```
 
-**Never lose work.** A Commander commits at each working step (WIP commits are fine), not only at the end. Every `fleetctl report`, in any state, pushes the berth's `fleet/cmd/<task>` branch to `origin` when the repo has one; the push never prompts, gives up after 60 seconds, and a failure prints one warning while the report still lands. The watcher also pushes every `fleet/cmd/*` branch that differs from origin every 5 minutes, and tells an agent whose berth has held uncommitted changes for 30 minutes to commit.
+**Never lose work.** A Commander commits at each working step (WIP commits are fine), not only at the end. Every `fleetctl report`, in any state, pushes the berth's `fleet/cmd/<task>` branch to `origin` when the repo has one; the push never prompts, gives up after 60 seconds, and a failure prints one warning while the report still lands. The watcher also pushes every `fleet/cmd/*` branch that differs from origin every 5 minutes, and tells an agent whose berth has held uncommitted changes for 30 minutes to commit. A closed agent is not told.
 
 **The merge guard.** Before `fleetctl ship merge` or `fleetctl berth merge` moves a branch:
 
