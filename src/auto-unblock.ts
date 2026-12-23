@@ -27,12 +27,6 @@ import {
 } from "./decision-files.ts";
 import { answerHold, holdBlockedTasks } from "./hold.ts";
 import { defaultCore, sendInbox, tellAgent } from "./inbox.ts";
-import {
-  autoLandOn,
-  enqueueLanding,
-  landElsewhereAt,
-  startLandRun,
-} from "./land.ts";
 import { blockedOutside } from "./outside-block.ts";
 import type { Platform } from "./paths.ts";
 import { readPlan } from "./plan-store.ts";
@@ -90,13 +84,7 @@ export async function autoUnblockPass(
   if (readPlan(root) === undefined) return;
   await syncDecisions(root);
 
-  const settled = await settleReviews(root, {
-    land: async (r, task) => {
-      if (!autoLandOn(r) || landElsewhereAt(r) !== undefined) return;
-      await enqueueLanding(r, task);
-      startLandRun(r);
-    },
-  });
+  const settled = await settleReviews(root);
   for (const w of settled.waiting) {
     const t = readPlan(root)?.items.find((i) => i.id === w.task);
     d.firstMate(w.task, t?.title ?? "", w.why);

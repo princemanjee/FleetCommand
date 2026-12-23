@@ -195,7 +195,7 @@ No. Only you or the First Mate accepts a task. `fleetctl task accept` is refused
 
 ### What does "ready for you" mean?
 
-The agent reported `done`. The task waits for review: the standing order accepts it, or the First Mate reviews it. It is never a row on the Decisions page. `fleetctl task list` and `fleetctl agent ls` show it as `ready for you`. It becomes `accepted` after `fleetctl task accept`, and `done` after the merge.
+The agent reported `done`. The task waits for review: the First Mate reviews it (where the charter's `[land] auto` is off, the standing order may accept it). It is never a row on the Decisions page. `fleetctl task list` and `fleetctl agent ls` show it as `ready for you`. It becomes `accepted` after `fleetctl task accept`, and `done` after the merge.
 
 ### Does an agent ever touch my main checkout?
 

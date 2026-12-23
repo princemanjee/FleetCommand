@@ -66,14 +66,7 @@ import {
 } from "./docs-publish.ts";
 import { runPublishJob } from "./docs-publish-run.ts";
 import { listSpacedocks } from "./fleet-home.ts";
-import {
-  autoLandOn,
-  enqueueLanding,
-  landElsewhereAt,
-  landStatus,
-  startLandRun,
-  waitingLine,
-} from "./land.ts";
+import { landStatus, waitingLine } from "./land.ts";
 import { LedgerError } from "./ledger.ts";
 import { fileDecision } from "./memory-filing.ts";
 import { blockedOutside } from "./outside-block.ts";
@@ -1550,18 +1543,7 @@ export async function runBearingsCommand(
         });
         // Task P4.SS1.SH1.T1: finished work never waits on the owner. A Task in review whose branch is on main
         // is done here (and so in the shared plan); any other gets the standing order's automatic decision.
-        await settleReviews(d.path, {
-          ...po,
-          land: async (root, task) => {
-            if (
-              !autoLandOn(root, po) ||
-              landElsewhereAt(root, po) !== undefined
-            )
-              return;
-            await enqueueLanding(root, task, po);
-            startLandRun(root);
-          },
-        })
+        await settleReviews(d.path, po)
           .then((r) => {
             for (const t of r.closed)
               o.err(`${d.name}: ${t} is merged already: marked done`);
