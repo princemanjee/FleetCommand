@@ -185,6 +185,10 @@ async function round(name: string) {
     run(["do", cmd]);
     await sleep(1000);
     const f = join(out, `${name}-${page}-1s.png`);
+    const clock = new Date().toTimeString().slice(0, 8);
+    note(
+      `${name} ${page} shot at ${clock}.${String(Date.now() % 1000).padStart(3, "0")}`,
+    );
     run(["shot", f]);
   }
   await sleep(4000);
