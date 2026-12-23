@@ -372,7 +372,7 @@ describe("Dashboard Dollars wasted tile and dialogs (P8.SS1.SH1.T68)", () => {
     expect(dash).toContain('label: "Dollars wasted"');
     expect(dash).toContain("onClick: () => openWasteList()");
     const main = readFileSync(
-      joinPath(p, import.meta.dir, "..", "mods", "fleet-view", "main.js"),
+      joinPath(p, import.meta.dir, "..", "mods", "fleet-view", "views.js"),
       "utf8",
     );
     expect(main).toContain("waste: WasteDialog");
