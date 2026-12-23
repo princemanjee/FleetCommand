@@ -19,7 +19,7 @@ import {
   listAllProjects, listProjects, loadProject, loadMachines, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
   liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
   measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, fleetAgents, mateFirst, isWatcher, isWatcherProject,
-  agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, offWord, } from "./lib.js";
+  agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, offWord, liveDownNote } from "./lib.js";
 import { projectCopies, inFlightCount, copyNote, sidebarProjectRight } from "./copies.js";
 import { openForm } from "./form.js";
 import { openTemplates } from "./templatesview.js";
@@ -791,9 +791,15 @@ export class Sidebar {
       return signedOut ? { r, signedOut, text: `${r.name}: login needed` }
         : main && main.pct < 15 ? { r, main, text: `${r.name}: ${Math.round(main.pct)}% left${main.reset ? ` · resets in ${until(main.reset)}` : ""}` } : null;
     }).filter(Boolean);
-    if (!warn.length) return null;
+    // Task P30.SS1.SH1.T10: while the live store is down the explorer keeps its last agents and says so here.
+    const down = liveDownNote();
+    if (!warn.length && !down) return null;
     return v_flex().id("mp-limits").flex_none().py(T.sp.xs).border_t_1().border_color(t.border)
       .on_size_change(measure("side.limits"))
+      .when(Boolean(down), (e) => e.child(h_flex().id("mp-side-live-asof").min_h(T.h.btnSm).px(T.sp.md).gap(T.sp.sm).items_center()
+        .tooltip(down.text)
+        .child(iconEl("alert", down.kind === "last" ? WARN : BAD, 12))
+        .child(div().flex_1().min_w(0).text_size(T.text.xs).text_color(t.muted).whitespace_normal().child(down.text))))
       .children(warn.map(({ r, signedOut, text }) => h_flex().id(`mp-lim-${r.key}`).h(T.h.btnSm).px(T.sp.md).gap(T.sp.sm).items_center()
         .tooltip(`${r.name}\n${limitTip(r)}`)
         .child(iconEl("alert", signedOut ? WARN : BAD, 12))
