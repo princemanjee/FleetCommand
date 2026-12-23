@@ -397,8 +397,11 @@ describe("the landing queue", () => {
         "T1",
       ]);
       fail = false;
-      const io = { ...s, out: () => {}, err: () => {} };
-      expect(await runLandCommand(["retry", "T1", "--root", dir], io)).toBe(0);
+      const said: string[] = [];
+      const say = (line: string) => said.push(line);
+      const io = { land: s, out: say, err: say };
+      const code = await runLandCommand(["retry", "T1", "--root", dir], io);
+      expect({ code, said }).toMatchObject({ code: 0 });
       expect(findItem(requirePlan(dir), "T1").status).toBe("done");
     } finally {
       const gone = new Promise((done) => holder.once("close", done));
