@@ -9,7 +9,7 @@ import * as herdrApp from "herdr"; // `window` is read from the namespace: a sta
 import * as fs from "./safefs.js";
 import { rollUpStatuses } from "./planmodel.js";
 import { LiveValues } from "./livestore.js";
-import { loadCopy } from "./localcopy.js";
+import { loadCopy, loadCopySliced } from "./localcopy.js";
 import { seedValues, downNote, splitKey as liveSplitKey, token as liveToken } from "./livestore-read.js";
 import { asOfText } from "./chatsaved.js";
 import * as livePages from "./livepages.js";
@@ -1210,7 +1210,13 @@ export function seedLiveValues(text) {
  * A copy saved part way draws too; what it lacks stays absent. Returns { ok, meta }.
  */
 export function loadLocalCopy(text) {
-  const r = loadCopy(LIVE.values, text);
+  return heldCopy(loadCopy(LIVE.values, text));
+}
+/** loadLocalCopy a slice at a time (the window: `sleep` is its timer), so no slice of the load is cut off. */
+export async function loadLocalCopySliced(text, sleep) {
+  return heldCopy(await loadCopySliced(LIVE.values, text, { sleep }));
+}
+function heldCopy(r) {
   if (!r.ok) return r;
   LIVE.held = true;
   if (r.meta.here && !LIVE.here) LIVE.here = r.meta.here;
@@ -1287,28 +1293,49 @@ export const liveBlockedReads = () => (globalThis.__fvLiveBlocked ??= { n: 0 }).
 export const LIVE_PENDING_ERR = "Finding out whether this machine uses the live store; no other machine is asked until then.";
 export const LIVE_DOWN_ERR = "The live store is not answering, so no other machine is asked; the last values stay until it is back.";
 const liveCtx = () => ({ here: LIVE.here, home: LIVE.home ?? null });
+/**
+ * Task P30.SS1.SH1.T13: one derivation from the local copy, worked out once per change of the copy (and of who this machine
+ * and the plan home are). Pages draw many times between two changes; each draw used to work it out again, which in the
+ * window's runtime took a large part of a slice for each one.
+ */
+function liveMemo(name, f) {
+  const m = (LIVE.memo ??= new Map());
+  const v = LIVE.values;
+  const stamp = `${v.rev}\0${LIVE.here ?? ""}\0${LIVE.home ?? ""}`;
+  const had = m.get(name);
+  if (had && had.values === v && had.stamp === stamp) return had.out;
+  const out = f();
+  if (m.size > 200) m.clear();
+  m.set(name, { values: v, stamp, out });
+  return out;
+}
 /** `fleetctl bearings --json` of each fleet, from the live values ([{ fleet, ok, json, err }]). */
-export const liveBearingsNow = () => livePages.liveBearings(LIVE.values, liveCtx());
+export const liveBearingsNow = () => liveMemo("bearings", () => livePages.liveBearings(LIVE.values, liveCtx()));
 /** `fleetctl status --json` of each fleet, from the live values ([{ fleet, list }]; the Spacedocks page's reports). */
-export const liveStatusesNow = () => livePages.liveStatuses(LIVE.values, liveCtx());
+export const liveStatusesNow = () => liveMemo("statuses", () => livePages.liveStatuses(LIVE.values, liveCtx()));
 /** The fleet listing (`fleet ls`'s shape) from the live values. */
-export const liveFleetListingNow = () => livePages.liveFleetListing(LIVE.values, liveCtx());
+export const liveFleetListingNow = () => liveMemo("listing", () => livePages.liveFleetListing(LIVE.values, liveCtx()));
 /** The machine rows from the live values. */
-export const liveMachinesNow = () => livePages.liveMachineRows(LIVE.values, liveCtx());
+export const liveMachinesNow = () => liveMemo("machines", () => livePages.liveMachineRows(LIVE.values, liveCtx()));
 const PAGE_BUCKETS = ["decisions", "tasks", "spacedocks", "agents", "assimilations"];
 /**
  * A number that changes when a value the Decisions page or the Dashboard draws changed. A machine's heartbeat (the `fleet`
  * bucket) does not move it, so a quiet fleet redraws nothing. A connection from before a reload (no per-bucket counts)
  * gives the total.
  */
-export function liveRevNow() {
+function pageRev() {
   const v = LIVE.values;
   return typeof v.revOf === "function" ? v.revOf(...PAGE_BUCKETS) : v.rev;
+}
+// Task P30.SS1.SH1.T13: also moves when a stepwise build of the spacedocks finished, so a page that read the list before
+// it was built reads it again.
+export function liveRevNow() {
+  return LIVE.stepper ? `${pageRev()}:${LIVE.projGen ?? 0}` : pageRev();
 }
 /** Every spacedock once, with its plan, tasks and agents, from the live values. Kept until the values change. */
 export function liveProjectsNow() {
   const c = LIVE.proj;
-  const rev = liveRevNow();
+  const rev = pageRev();
   if (c && c.rev === rev && c.here === LIVE.here && c.home === (LIVE.home ?? null)) return c.list;
   // Only the spacedocks whose values changed since the last build are built again (a plan of hundreds of tasks costs real
   // time in the window's runtime): the changed keys name them. A new connection, a new machine name or plan home: all.
@@ -1319,15 +1346,58 @@ export function liveProjectsNow() {
     d.unsub = LIVE.values.onChange((bucket, key) => { const sd = livePages.spacedockOfKey(key); if (sd) d.set.add(sd); });
   }
   if (c && (c.here !== LIVE.here || c.home !== (LIVE.home ?? null))) d.all = true;
-  const list = livePages.liveProjects(LIVE.values, {
+  const opts = {
     ...liveCtx(), build: buildPlanView, slug: spacedockSlug, normalizeAgent, fleetLabelOf: (f) => (isLocalFleet(f) ? "This fleet" : String(f)),
     cache: d.cache, dirty: d.all ? null : d.set,
-  });
+  };
+  const who = { rev, here: LIVE.here, home: LIVE.home ?? null };
+  // Task P30.SS1.SH1.T13: in the window the build runs a spacedock per slice, off the draw (setLiveStepper); a draw gets the
+  // last whole list meanwhile, never a half-built one, and nothing at all only before the first build is done.
+  const st = LIVE.stepper;
+  if (st) {
+    if (!LIVE.building || Date.now() - (LIVE.buildingAt ?? 0) > 60000) {
+      LIVE.building = true;
+      LIVE.buildingAt = Date.now();
+      d.set = new Set(); d.all = false;
+      st.spawn(async () => {
+        const from = Date.now();
+        let slices = 0, longest = 0;
+        try {
+          const steps = livePages.liveProjectSteps(LIVE.values, opts);
+          for (;;) {
+            const t = Date.now();
+            const r = steps.next();
+            longest = Math.max(longest, Date.now() - t);
+            if (r.done) { LIVE.proj = { ...who, list: r.value }; LIVE.projGen = (LIVE.projGen ?? 0) + 1; cacheSpacedocks(r.value); break; }
+            slices++;
+            await st.sleep(1);
+          }
+        } catch (e) {
+          LIVE.projError = String(e?.message ?? e);
+        } finally {
+          LIVE.building = false;
+          LIVE.projBuilt = { ms: Date.now() - from, slices, longest, at: Date.now() };
+          try { st.built?.(); } catch {}
+        }
+      });
+    }
+    return c?.list ?? [];
+  }
+  const list = livePages.liveProjects(LIVE.values, opts);
   d.set = new Set(); d.all = false;
-  LIVE.proj = { rev, here: LIVE.here, home: LIVE.home ?? null, list };
+  LIVE.proj = { ...who, list };
   cacheSpacedocks(list);
   return list;
 }
+/** Whether the spacedocks have been built from the local copy once (before that a page says it is reading them). */
+export const liveProjectsReady = () => !LIVE.stepper || Boolean(LIVE.proj);
+/** How the last stepwise build went: { ms, slices, longest, at }. */
+export const liveProjectsBuilt = () => LIVE.projBuilt ?? null;
+/**
+ * Task P30.SS1.SH1.T13: the window lends how to run the spacedocks' build a slice at a time: { spawn(fn), sleep(ms), built() }.
+ * `built` is called after each build (a redraw). Tests and the screen check lend none and build at once.
+ */
+export function setLiveStepper(s) { LIVE.stepper = s ?? null; }
 /**
  * Task P10.SS1.SH1.T223: the folder of spacedock `name` on `fleet` as the live values list it (`<machine>.<spacedock>.listing`),
  * or "". On 21 Dec both windows stopped part way through the store's first load (the PC's connection was cut as a slow
@@ -1390,15 +1460,15 @@ export function liveSpendRead(fleet, kind) {
   return v.ok ? { ok: true, json: v.json ?? null, err: "" } : { ok: false, json: null, err: String(v.err ?? "no answer") };
 }
 /** `bug list --json` of each machine, from the live values ([{ fleet, ok, json: { bugs }, err }]; task P26.SS4.SH1.T3). */
-export const liveBugsNow = () => livePages.liveBugs(LIVE.values, liveCtx());
+export const liveBugsNow = () => liveMemo("bugs", () => livePages.liveBugs(LIVE.values, liveCtx()));
 /** The Ship's Log of each spacedock on each machine, from the live values ([{ fleet, spacedock, path, log }]). */
-export const liveShipsLogNow = () => livePages.liveShipsLog(LIVE.values, liveCtx());
+export const liveShipsLogNow = () => liveMemo("shipslog", () => livePages.liveShipsLog(LIVE.values, liveCtx()));
 /** `topology --json`'s fleets, from the live values. */
-export const liveTopologyNow = () => livePages.liveTopology(LIVE.values, liveCtx());
+export const liveTopologyNow = () => liveMemo("topology", () => livePages.liveTopology(LIVE.values, liveCtx()));
 /** `assimilation list --json` of each machine, from the live values: [{ fleet, items }]. */
-export const liveAssimilationsNow = () => livePages.liveAssimilations(LIVE.values, liveCtx());
+export const liveAssimilationsNow = () => liveMemo("assimilations", () => livePages.liveAssimilations(LIVE.values, liveCtx()));
 /** The Dashboard's ledger records of one project per day, from the live values. */
-export const liveEventsNow = (project, sinceMs = 0) => livePages.liveEvents(LIVE.values, { ...liveCtx(), sinceMs }, project);
+export const liveEventsNow = (project, sinceMs = 0) => liveMemo(`events\0${project?.slug ?? project?.name ?? ""}\0${Math.floor(sinceMs / 60000)}`, () => livePages.liveEvents(LIVE.values, { ...liveCtx(), sinceMs }, project));
 /** The plan home as `plan home --json` gives it to the conversation join: { home, here }. */
 export const liveHomeInfo = () => ({ home: LIVE.home ?? null, here: Boolean(LIVE.home) && LIVE.home === LIVE.here });
 /** One project's open questions and approvals as a conversation, from the live values. */

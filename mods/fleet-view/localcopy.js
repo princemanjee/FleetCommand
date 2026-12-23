@@ -22,30 +22,109 @@ export function copyDir(home) {
 /** The shared key that remembers the fleet home between runs (so the copy is found with no program call). */
 export const COPY_HOME_KEY = "fv.copyHome";
 
-/** The text of a saved copy: the values (LiveValues.toJSON) and who this machine is and the plan home. */
+// The saved copy is one line per value, after a first line naming the format and a header line, so it is written and read a
+// few hundred values at a time: the window's runtime cuts off a slice of script that runs too long without a word, and
+// one JSON.parse of the whole 16 MB copy was such a slice. A last.json of the older shape (one JSON document) still loads.
+export const COPY_MAGIC = "FVCOPY2";
+/** How long one slice of loading or saving may run before it lets the window go on (ms). */
+export const SLICE_MS = 40;
+
+const header = (values, meta, savedAt) => JSON.stringify({
+  savedAt: savedAt == null ? null : new Date(savedAt).toISOString(),
+  asOf: values.asOf == null ? null : new Date(values.asOf).toISOString(),
+  complete: values.complete === true,
+  meta: { here: meta?.here ?? null, home: meta?.home ?? null },
+});
+
+/** The text of a saved copy (all at once; the window uses copyTextSliced). */
 export function copyText(values, meta, savedAt) {
-  const j = values.toJSON(savedAt);
-  j.meta = { here: meta?.here ?? null, home: meta?.home ?? null };
-  return JSON.stringify(j);
+  const out = [COPY_MAGIC, header(values, meta, savedAt)];
+  for (const [b, m] of values.buckets) for (const [k, v] of m) out.push(JSON.stringify([b, k, v]));
+  return out.join("\n");
 }
+
+/** copyText a slice at a time: `sleep(ms)` between slices of `budgetMs`. */
+export async function copyTextSliced(values, meta, savedAt, { now = Date.now, sleep, budgetMs = SLICE_MS } = {}) {
+  const out = [COPY_MAGIC, header(values, meta, savedAt)];
+  const entries = [];
+  for (const [b, m] of values.buckets) for (const [k, v] of m) entries.push([b, k, v]);
+  let from = now();
+  for (const e of entries) {
+    out.push(JSON.stringify(e));
+    if (now() - from >= budgetMs) { await sleep(1); from = now(); }
+  }
+  return out.join("\n");
+}
+
+const metaOf = (m0) => {
+  const m = m0 && typeof m0 === "object" ? m0 : {};
+  return { here: typeof m.here === "string" && m.here ? m.here : null, home: typeof m.home === "string" && m.home ? m.home : null };
+};
+const NONE = () => ({ ok: false, meta: { here: null, home: null } });
 
 /**
  * Puts a saved copy into `target` when it holds nothing yet. A copy saved part way is drawn too: what it holds shows and
  * the rest stays absent (pages tell "not read" from "none"). Returns { ok, meta: { here, home } }.
+ * `pause()`, when given, is awaited between slices (loadCopySliced); without it the load runs at once.
  */
 export function loadCopy(target, text) {
-  const none = { ok: false, meta: { here: null, home: null } };
-  if (target.size() > 0) return none;
-  let j;
-  try { j = JSON.parse(String(text ?? "").replace(/^\uFEFF/, "")); } catch { return none; }
-  if (!j || typeof j !== "object" || !j.buckets || typeof j.buckets !== "object") return none;
+  const steps = loadSteps(target, text);
+  for (;;) { const r = steps.next(); if (r.done) return r.value; }
+}
+
+/** loadCopy a slice at a time: `sleep(ms)` between slices of `budgetMs`. */
+export async function loadCopySliced(target, text, { now = Date.now, sleep, budgetMs = SLICE_MS } = {}) {
+  const steps = loadSteps(target, text, now, budgetMs);
+  for (;;) {
+    const r = steps.next();
+    if (r.done) return r.value;
+    await sleep(1);
+  }
+}
+
+// The load as a generator that yields when a slice has run `budgetMs` (never, without a clock).
+function* loadSteps(target, text0, now = null, budgetMs = SLICE_MS) {
+  if (target.size() > 0) return NONE();
+  const text = String(text0 ?? "").replace(/^\uFEFF/, "");
+  if (!text.startsWith(`${COPY_MAGIC}\n`)) {
+    // The older shape: one JSON document (LiveValues.toJSON plus meta).
+    let j;
+    try { j = JSON.parse(text); } catch { return NONE(); }
+    if (!j || typeof j !== "object" || !j.buckets || typeof j.buckets !== "object") return NONE();
+    let n = 0;
+    for (const [b, o] of Object.entries(j.buckets)) for (const [k, val] of Object.entries(o ?? {})) { target.set(b, k, val); n++; }
+    if (n === 0) return NONE();
+    target.asOf = j.asOf ? Date.parse(j.asOf) || null : null;
+    target.complete = j.complete === true;
+    return { ok: true, meta: metaOf(j.meta) };
+  }
+  let at = COPY_MAGIC.length + 1;
+  const next = () => {
+    if (at >= text.length) return null;
+    let end = text.indexOf("\n", at);
+    if (end < 0) end = text.length;
+    const line = text.slice(at, end);
+    at = end + 1;
+    return line;
+  };
+  let h;
+  try { h = JSON.parse(next() ?? ""); } catch { return NONE(); }
+  if (!h || typeof h !== "object") return NONE();
   let n = 0;
-  for (const [b, o] of Object.entries(j.buckets)) for (const [k, val] of Object.entries(o ?? {})) { target.set(b, k, val); n++; }
-  if (n === 0) return none;
-  target.asOf = j.asOf ? Date.parse(j.asOf) || null : null;
-  target.complete = j.complete === true;
-  const m = j.meta && typeof j.meta === "object" ? j.meta : {};
-  return { ok: true, meta: { here: typeof m.here === "string" && m.here ? m.here : null, home: typeof m.home === "string" && m.home ? m.home : null } };
+  let from = now ? now() : 0;
+  for (let line = next(); line != null; line = next()) {
+    if (line === "") continue;
+    let e;
+    try { e = JSON.parse(line); } catch { continue; }
+    if (!Array.isArray(e) || e.length !== 3 || typeof e[0] !== "string" || typeof e[1] !== "string") continue;
+    target.set(e[0], e[1], e[2]);
+    n++;
+    if (now && now() - from >= budgetMs) { yield n; from = now(); }
+  }
+  if (n === 0) return NONE();
+  target.asOf = h.asOf ? Date.parse(h.asOf) || null : null;
+  target.complete = h.complete === true;
+  return { ok: true, meta: metaOf(h.meta) };
 }
 
 /**
