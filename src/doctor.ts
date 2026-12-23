@@ -23,6 +23,7 @@ import {
   findStrayBerths,
   listWorktrees,
 } from "./berth.ts";
+import { findBerthWrites } from "./berth-writes.ts";
 import { CharterError, parseCharter } from "./charter.ts";
 import {
   findStrayClones,
@@ -102,7 +103,8 @@ export type DoctorKind =
   | "hooks-path"
   | "unsynced-answers"
   | "plan-not-caught-up"
-  | "adhoc-fleetctl";
+  | "adhoc-fleetctl"
+  | "berth-write";
 
 export interface DoctorFinding {
   kind: DoctorKind;
@@ -116,6 +118,7 @@ export interface DoctorOptions {
   platform?: Platform;
   home?: string;
   fleetHome?: string;
+  env?: Record<string, string | undefined>;
   /**
    * The Mac signature check: the installed fleetctl programs and how each one's signature is
    * read. The command passes it on macOS; without it the check does not run.
@@ -403,6 +406,23 @@ export function findDoctorFindings(
       findings.push({
         kind: "berths-outside-repo",
         line: `berths outside their repository: ${strays.map((b) => `${b.task} at ${b.path}`).join(", ")}; berths live in ${SILO_DIR}/spacedock: run fleetctl berth relocate (close each terminal first)`,
+        fixable: false,
+      });
+  } catch {
+    // the worktree listing needs a working repository; its absence is reported above
+  }
+
+  // An installed mod file that holds a berth's unaccepted copy (task P30.SS1.SH1.T17): reported,
+  // never changed here; installing the accepted UI again puts it right.
+  try {
+    for (const w of findBerthWrites(root, {
+      platform,
+      home: o.home,
+      ...(o.env === undefined ? {} : { env: o.env }),
+    }))
+      findings.push({
+        kind: "berth-write",
+        line: `berth write outside: the installed ${w.installed} holds ${w.task}'s unaccepted copy (main never had it); run fleetctl install ui --force from main`,
         fixable: false,
       });
   } catch {
