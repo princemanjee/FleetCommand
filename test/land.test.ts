@@ -323,6 +323,41 @@ describe("the landing queue", () => {
     ]);
   });
 
+  test("land cancel during the merge check stops it: nothing merged, stuck or sent to a worker", async () => {
+    const { repo: dir } = await repo("[land]\nauto = true\npush = false\n");
+    const flag = join(base, `checking${n++}`);
+    commitOn(dir, "T1", {
+      "package.json": JSON.stringify({ scripts: { check: "bun hang.js" } }),
+      "hang.js": `require("node:fs").writeFileSync(${JSON.stringify(flag)}, "");\nsetInterval(() => {}, 1000);\n`,
+    });
+    const before = head(dir);
+    const s = stubs({
+      // The stand-in names the scripts change, which the merge guard would refuse before the check.
+      merge: async (root, task) => {
+        const { runRepoCheck } = await import("../src/merge-guard.ts");
+        const c = await runRepoCheck(
+          root,
+          head(root, `fleet/cmd/${task}`),
+          task,
+        );
+        if (c.ran && !c.ok)
+          throw new Error(`fails the repository's check: ${c.output}`);
+        throw new Error("the check should not have finished");
+      },
+    });
+    await enqueueLanding(dir, "T1", s);
+    const run = runLandQueue(dir, s);
+    while (!existsSync(flag)) await Bun.sleep(100);
+    expect((await cancelLanding(dir, "T1"))?.task).toBe("T1");
+    const r = await run;
+    expect(r.landed).toEqual([]);
+    expect(r.stuck).toEqual([]);
+    expect(r.catchingUp).toEqual([]);
+    expect(s.calls).toEqual([]);
+    expect(readLandQueue(dir)).toEqual([]);
+    expect(head(dir)).toBe(before);
+  });
+
   test("B41: a machine the sectors: step could not run on is said in the step and the warnings", async () => {
     const { repo: dir } = await repo(
       '[merge]\npolicy = "merge-commit"\n[land]\nauto = true\npush = false\nafter = ["sectors: echo up"]\n',
