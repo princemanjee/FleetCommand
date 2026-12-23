@@ -208,7 +208,26 @@ export function agentEcho(values, p, v) {
   const cut = t.indexOf("/");
   if (cut <= 0) return false;
   const owner = t.slice(0, cut);
-  return owner !== p.machine && values.get("agents", key(owner, p.spacedock, p.id)) != null;
+  if (owner === p.machine) return false;
+  if (values.get("agents", key(owner, p.spacedock, p.id)) != null) return true;
+  // No value from the owner: the echo of the first machine (in name order) that put it stands for all of them.
+  for (const m of machinesWithValues(values)) {
+    if (m >= p.machine) break;
+    if (str(values.get("agents", key(m, p.spacedock, p.id))?.terminal) === t) return true;
+  }
+  return false;
+}
+// The machines that put any value, in name order, read again only when the agents change.
+const MACHINES = new WeakMap();
+function machinesWithValues(values) {
+  const rev = typeof values.revOf === "function" ? values.revOf("agents") : null;
+  const had = MACHINES.get(values);
+  if (had && had.rev === rev && rev != null) return had.list;
+  const set = new Set();
+  for (const k of values.keys("agents")) { const p = splitKey(k); if (p) set.add(p.machine); }
+  const list = [...set].sort();
+  MACHINES.set(values, { rev, list });
+  return list;
 }
 
 export function liveAgentRow(v, fleet) {
