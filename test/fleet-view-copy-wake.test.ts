@@ -54,7 +54,9 @@ describe("a run-time import gets the copy already loaded", () => {
     const dir = new URL("../mods/fleet-view/", import.meta.url);
     const bad: string[] = [];
     for (const f of readdirSync(dir)) {
-      if (!f.endsWith(".js") || f === "modreg.js") continue;
+      // The entry Herdr loads and the build id it reads: they load again by design (viewsOf below).
+      if (["modreg.js", "main.js", "buildid.js"].includes(f)) continue;
+      if (!f.endsWith(".js")) continue;
       const src = readFileSync(new URL(f, dir), "utf8");
       const name = f.slice(0, -3);
       if (!src.includes(`registerMod("${name}", SELF_MOD);`))
@@ -66,6 +68,41 @@ describe("a run-time import gets the copy already loaded", () => {
       if (/import\("\.\//.test(bare)) bad.push(`${f}: import() outside modOf`);
     }
     expect(bad).toEqual([]);
+  });
+  test("main.js loaded again for a notification hands back the same build's views; another build loads its own", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const reg: any = await import("../mods/fleet-view/modreg.js");
+    const g = globalThis as { __fvViews?: unknown };
+    const before = g.__fvViews;
+    g.__fvViews = undefined;
+    let loads = 0;
+    const load = async () => ({ default: ++loads });
+    try {
+      const [a, b] = await Promise.all([
+        reg.viewsOf("one", load),
+        reg.viewsOf("one", load),
+      ]);
+      expect([a.default, b.default]).toEqual([1, 1]);
+      expect((await reg.viewsOf("two", load)).default).toBe(2);
+      // A load that failed is not kept, and a source checkout always loads.
+      const bad = () => Promise.reject(new Error("half written"));
+      expect(reg.viewsOf("three", bad)).rejects.toThrow("half written");
+      await Bun.sleep(1);
+      expect((await reg.viewsOf("three", load)).default).toBe(3);
+      await reg.viewsOf("dev", load);
+      expect((await reg.viewsOf("dev", load)).default).toBe(5);
+    } finally {
+      g.__fvViews = before;
+    }
+  });
+  test("main.js imports nothing of the mod but its build id and the registry", async () => {
+    const src = await Bun.file(
+      new URL("../mods/fleet-view/main.js", import.meta.url),
+    ).text();
+    const names = [...src.matchAll(/^import .* from "(.*)";$/gm)].map(
+      (m) => m[1],
+    );
+    expect(names).toEqual(["./buildid.js", "./modreg.js"]);
   });
   test("the registry loads at once in the test runner: lib.js is registered", async () => {
     await import("../mods/fleet-view/lib.js" as string);

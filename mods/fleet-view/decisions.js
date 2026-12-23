@@ -14,7 +14,7 @@ import {
   demo, arr, planHomeFleetNow, fleetctlFor, fleetctlUrgent, freeTask, isLocalFleet, button, card, empty, iconEl,
   listProjects, loadProject, liveAgent, projectBase, spacedockLabel, taskSets, taskCacheGen, selectProject, showCenter,
   OK, WARN, BAD, INFO,
- fleetLabel, liveUsable, liveStale, liveHere, liveRevNow, liveBearingsNow, liveFleetListingNow, liveProjectsNow, spacedockRootOf, noRootError, later, pause, livePollNow } from "./lib.js";
+ fleetLabel, liveUsable, liveStale, liveHere, liveRevNow, livePaged, warmPages, liveBearingsNow, liveFleetListingNow, liveProjectsNow, spacedockRootOf, noRootError, later, pause, livePollNow } from "./lib.js";
 import { skeleton } from "./ide.js";
 import { waitingInputs, markOf, RETRYING } from "./ownerkeep.js";
 import { selectable, refLinks } from "./selectable.js";
@@ -685,6 +685,20 @@ export function liveSync(force = false) {
   return true;
 }
 
+/**
+ * Task P30.SS1.SH1.T13: a draw that finds newer values keeps the rows it has and reads the new ones in a task of its own,
+ * then draws again. Only a page with no rows yet (or another fleet chosen) reads them inside the draw.
+ */
+export function syncForDraw(cx, sel = selectedFleet()) {
+  if (!livePaged() || !liveUsable() || !G.at || G.sel !== sel || G.liveRev === liveRevNow()) { liveSync(); return; }
+  if (G.syncing && Date.now() - G.syncing < 10000) return;
+  G.syncing = Date.now();
+  cx.spawn(async (cx) => {
+    try { await warmPages(); liveSync(); } finally { G.syncing = 0; }
+    cx.notify();
+  });
+}
+
 export async function loadDecisions(force = false) {
   if (demo()) {
     G.raw = [];
@@ -1063,8 +1077,8 @@ const recText = (d) => {
 };
 const reasonOf = (d, text) => { const r = (d.details ?? []).find((x) => x.text === text)?.reason; return r ? `: ${r}` : ""; };
 export function decisionsView(ws, t, cx, openForm) {
-  liveSync(); // the live values, when the store is joined: the page draws from memory (task P26.SS4.SH1.T1)
   const sel = selectedFleet();
+  syncForDraw(cx, sel); // the live values, when the store is joined: the page draws from memory (task P26.SS4.SH1.T1)
   if ((!G.at && !G.busy) || G.sel !== sel) cx.spawn(async (cx) => { await loadDecisions(G.sel !== sel); cx.notify(); if (await ensureSuggestions().catch(() => false)) cx.notify(); });
   // A suggestion that did not come is asked for again while the page is open (never a final no-answer).
   else if (Date.now() - (G.sugAt ?? 0) >= RETRY_MS && !G.sugRun) {

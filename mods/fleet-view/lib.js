@@ -1376,6 +1376,20 @@ export const liveStatusesNow = () => liveMemo("statuses", () => livePages.liveSt
 export const liveFleetListingNow = () => liveMemo("listing", () => livePages.liveFleetListing(pageVals(), liveCtx()));
 /** The machine rows from the live values. */
 export const liveMachinesNow = () => liveMemo("machines", () => livePages.liveMachineRows(pageVals(), liveCtx()));
+/**
+ * Task P30.SS1.SH1.T13: work out what the pages read from the values as they are now, one step at a time with a pause between,
+ * so a draw that follows finds it ready. All of it inside one draw ran past the runtime's limit on the Decisions page.
+ */
+export async function warmPages() {
+  const ms = [];
+  for (const f of [pageVals, liveFleetListingNow, liveBearingsNow]) {
+    const from = Date.now();
+    try { f(); } catch {}
+    ms.push(Date.now() - from);
+    await pause(1);
+  }
+  setShared("mp.pageWarm", { ms, at: Date.now() });
+}
 const PAGE_BUCKETS = ["decisions", "tasks", "spacedocks", "agents", "assimilations"];
 /**
  * A number that changes when a value the Decisions page or the Dashboard draws changed. A machine's heartbeat (the `fleet`

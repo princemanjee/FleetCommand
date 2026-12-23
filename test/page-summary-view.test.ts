@@ -21,6 +21,7 @@ let lib: Mod;
 let pages: Mod;
 let store: Mod;
 let model: Mod;
+let read: Mod;
 
 afterAll(() => forgetLive(lib, sharedStore));
 
@@ -31,6 +32,7 @@ beforeAll(async () => {
   pages = await load("livepages.js");
   store = await load("livestore.js");
   model = await load("projectsmodel.js");
+  read = await load("livestore-read.js");
 });
 
 const LIVE = { status: "working", at: "x" };
@@ -94,6 +96,28 @@ describe("the values of a project that is not in view", () => {
     ).toBe("todo");
   });
 
+  it("another machine's copy of an agent (<task>@<machine>) is not a second agent", () => {
+    const v = new store.LiveValues();
+    fill(v);
+    const agents = { T1: { task: "T1", terminal: "t1", live: LIVE } };
+    const echo = {
+      "T1@mac": { task: "T1@mac", terminal: "mac/t1", live: LIVE },
+      "T5@rog": { task: "T5@rog", terminal: "rog/t5", live: LIVE },
+    };
+    v.set("spacedocks", "mac.Alpha.summary", { agents, open: [], recent: [] });
+    v.set("spacedocks", "pc.Alpha.summary", {
+      agents: echo,
+      open: [],
+      recent: [],
+    });
+    const o = pages.pageValues(v, null);
+    const at = (k: string) =>
+      pages.agentEcho(o, read.splitKey(k), o.get("agents", k));
+    expect(at("pc.Alpha.T1@mac")).toBe(true);
+    expect(at("mac.Alpha.T1")).toBe(false);
+    expect(at("pc.Alpha.T5@rog")).toBe(false); // its own machine put nothing: it still counts
+  });
+
   it("a machine that puts no summary keeps its own values", () => {
     const v = new store.LiveValues();
     fill(v);
@@ -139,6 +163,41 @@ describe("the window's projects and counts", () => {
     } finally {
       lib.setLivePages(null);
     }
+  });
+});
+
+describe("the Decisions page's draw", () => {
+  it("keeps its rows while newer values are read in a task of its own, then draws them", async () => {
+    const dec = await load("decisions.js");
+    const v = lib.liveValues();
+    fill(v);
+    lib.setLiveWho({ here: "mac", home: "mac" });
+    lib.setLiveState({ phase: "live" });
+    lib.setLivePages({ ready: () => true });
+    sharedStore.set("mp.view", { kind: "decisions" });
+    const tasks: Promise<unknown>[] = [];
+    let drawn = 0;
+    const cx = {
+      spawn: (f: (cx: Mod) => Promise<unknown>) => tasks.push(f(cx)),
+      notify: () => drawn++,
+    };
+    const waiting = () => sharedStore.get("mp.decisions") as { n: number };
+    dec.liveSync(true);
+    expect(waiting().n).toBe(2);
+    v.set("decisions", "mac.Alpha.T1.D2", {
+      kind: "hold",
+      id: "T1.D2",
+      origin: "T1",
+      prompt: "And this?",
+      state: "open",
+    });
+    dec.syncForDraw(cx);
+    dec.syncForDraw(cx); // a second draw meanwhile starts no second read
+    expect(tasks).toHaveLength(1);
+    expect(waiting().n).toBe(2);
+    await Promise.all(tasks);
+    expect(waiting().n).toBe(3);
+    expect(drawn).toBe(1);
   });
 });
 

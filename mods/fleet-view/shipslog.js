@@ -14,7 +14,7 @@ import { setShared, shared } from "herdr";
 import {
   demo, arr, fleetctlFor, isLocalFleet, listProjects, liveAgent, toast, agentAvatar, iconEl, iconButton, card, clear,
   OK, WARN, INFO, BAD, scrollY, popFocus, restoreFocus, samePath, liveHandle,
- fleetLabel, liveJoined, liveShipsLogNow } from "./lib.js";
+ fleetLabel, liveJoined, livePageReady, liveShipsLogNow } from "./lib.js";
 import { selectedFleet, targetFleets, loadFleetChoices, fleetChoicesNow, fleetBar, ALL as ALL_FLEETS } from "./fleetsel.js";
 import { relTime, emptyLine, skeleton } from "./ide.js";
 import { keepInput, sentOk, sentSuperseded } from "./ownerkeep.js";
@@ -711,7 +711,7 @@ function conversationColumn(t, cx, own) {
         .child(input ? Input.new(input).flex_1().h(26).text_size(T.text.sm).text_color(t.foreground) : div().flex_1()))
       .child(iconButton(t, "mp-sl-send", "send", (_e, cx) => sendReply(cx, input), S.sending ? "Sending…" : "Send (Enter)", { size: T.h.btn, color: t.accent })))
     .child(scrollY("mp-sl-lines", v_flex().when(Boolean(scroll), (el) => el.track_scroll(scroll))
-      .when(lines.length === 0, (el) => el.child(emptyLine(t, "mp-sl-empty", S.at ? "Nobody has spoken here yet." : "Loading…")))
+      .when(lines.length === 0, (el) => el.child(emptyLine(t, "mp-sl-empty", S.at && livePageReady() ? "Nobody has spoken here yet." : "Loading…")))
       .children(lines.map((e, i) => line(t, e, i, waitingSet, showSource)))));
 }
 
