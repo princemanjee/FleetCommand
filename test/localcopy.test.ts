@@ -111,6 +111,74 @@ describe("the copy is written and read a slice at a time", () => {
     expect(back.get("tasks", "pc.FC.T7")).toEqual({ id: "T7", status: "todo" });
     expect(back.complete).toBe(true);
   });
+  // Supervisor's message 15: the window's memory peaked at ~515 MB while the store filled and Herdr restarted its script
+  // runtime. A save built every line, joined them into one 16 MB text, then cut that into parts: three copies at once.
+  // Now each part is written as soon as it is full, and no whole text is ever made.
+  test("the copy is written part by part: the parts join to the same text, each within the file call's limit", async () => {
+    const v = new store.LiveValues();
+    for (let i = 0; i < 40; i++)
+      v.set(
+        "tasks",
+        `pc.FC.T${i}`,
+        { id: `T${i}`, title: "é€😀".repeat(30) },
+        AT,
+      );
+    v.set("spend", "pc._.big", { v: "x".repeat(2500) }, AT);
+    v.complete = true;
+    const written: { name: string; text: string }[] = [];
+    const r = await copy.copyPartsSliced(
+      v,
+      { here: "pc", home: null },
+      AT,
+      "live-last.abc-def.tmp",
+      {
+        write: async (name: string, text: string) => {
+          written.push({ name, text });
+        },
+        sleep: async () => {},
+        partChars: 1000,
+      },
+    );
+    const whole = copy.copyText(v, { here: "pc", home: null }, AT);
+    const parts = written.slice(0, -1);
+    expect(parts.map((p) => p.text).join("")).toBe(whole);
+    for (const p of parts) expect(p.text.length).toBeLessThanOrEqual(1000);
+    expect(parts.map((p) => p.name)).toEqual(
+      parts.map((_, n) => `live-last.abc-def.${n}.tmp`),
+    );
+    expect(written.at(-1)).toEqual({
+      name: "live-last.abc-def.tmp",
+      text: JSON.stringify({ liveParts: parts.length, id: "abc-def" }),
+    });
+    expect(r).toEqual({ index: "live-last.abc-def.tmp", chars: whole.length });
+  });
+  // The owner's window still runs main's build, which saves live/last.json in the older shape (one JSON document); both
+  // windows share that file. Its load put every value in one go and the runtime's limit cut it off in the PC's window:
+  // the window then never started its store reads. It pauses like the newer shape, and before its first slice too.
+  test("a copy in the older shape loads a slice at a time, pausing before the first slice", async () => {
+    let t = 0;
+    const clock = () => {
+      t += 30;
+      return t;
+    };
+    const order: string[] = [];
+    const v = new store.LiveValues();
+    for (let i = 0; i < 20; i++)
+      v.set("tasks", `pc.FC.T${i}`, { id: `T${i}`, status: "todo" }, AT);
+    v.complete = true;
+    const back = new store.LiveValues();
+    const r = await copy.loadCopySliced(back, JSON.stringify(v.toJSON(AT)), {
+      now: clock,
+      sleep: async () => {
+        order.push(`pause@${back.size()}`);
+      },
+      budgetMs: 50,
+    });
+    expect(r.ok).toBe(true);
+    expect(back.size()).toBe(20);
+    expect(order[0]).toBe("pause@0");
+    expect(order.filter((o) => o !== "pause@0").length).toBeGreaterThan(0);
+  });
   test("a broken line is skipped, the rest loads", () => {
     const text = `${copy.COPY_MAGIC}\n{"asOf":null}\n["fleet","a._.machine",{"x":1}]\nnot json\n["fleet","b._.machine",{"x":2}]`;
     const v = new store.LiveValues();
