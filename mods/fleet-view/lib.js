@@ -13,6 +13,7 @@ import { loadCopy, loadCopySliced } from "./localcopy.js";
 import { seedValues, downNote, splitKey as liveSplitKey, token as liveToken } from "./livestore-read.js";
 import { asOfText } from "./chatsaved.js";
 import * as livePages from "./livepages.js";
+import { PAGES as STORE_PAGES } from "./pagereads.js";
 import { isWatcher } from "./counts.js";
 import { DEMO_MACHINES, DEMO_STATS, DEMO_PROJECT, DEMO_EVENTS, DEMO_LIVE, DEMO_SECRETS, DEMO_USES, DEMO_LOOSE, DEMO_LOOSE_EVENTS, DEMO_LOCKS, demoBigProject, demoMachines, demoStats, DEMO_MANY_LOCKS } from "./demo.js";
 
@@ -1237,6 +1238,20 @@ export function setLivePages(p) { LIVE.pages = p ?? null; }
 export const livePaged = () => Boolean(LIVE.pages);
 /** Whether the page on screen has its data, from its cache or a read; until then it says it is reading, never "none". */
 export const livePageReady = () => !LIVE.pages || Boolean(LIVE.pages.ready());
+/** Whether the machines, projects and summaries every page shares are here; true in a window without page caches. */
+export const liveBaseReady = () => !LIVE.pages?.baseReady || Boolean(LIVE.pages.baseReady());
+// Pages with nothing true to draw until their own data is in; the others draw the summaries meanwhile.
+const OWN_FIRST = new Set(["dashboard", "spend", "bugs", "assimilations"]);
+/**
+ * Task P30.SS1.SH1.T13: whether the page on screen must wait for its data: "reading", "down" (the store cannot be reached and
+ * nothing of this page is kept here), or null. A page never shows zeros or "none" for what was not read.
+ */
+export function livePageWait() {
+  if (demo() || !LIVE.pages || !LIVE.here || LIVE.state?.phase === "off" || livePageReady()) return null;
+  const kind = view().kind;
+  if (!STORE_PAGES.includes(kind) || (liveBaseReady() && !OWN_FIRST.has(kind))) return null;
+  return LIVE.state?.phase === "down" ? "down" : "reading";
+}
 /** The name of the project in view (its tasks and agents are the only ones a page loads), or null. */
 export function projectInView() {
   const slug = currentSlug();

@@ -16,7 +16,7 @@ import {
   isEngineProject, projectKind, engineRefusal, setLocalAttach, stopAgentTerminal, showAgentTerminal, hcAddress, fmRefresh,
   askFirstmateStart, reqTime,
   agentMachine, machineChip, agentTags, tagChips, engineHas, fleetctlBanner, liveDownBanner, isLocalFleet, canonicalProjectView, sameView, shownPath, isAsleep,
-  liveUsable, liveKnown, liveMachinesNow, listAllProjectsLive, } from "./lib.js";
+  liveUsable, livePageWait, liveKnown, liveMachinesNow, listAllProjectsLive, } from "./lib.js";
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
 import { vmView, machinesOverview, msInput } from "./vmview.js";
@@ -274,7 +274,19 @@ export class Workspace {
     this.navView = `${tabKey}:${this.taskMode}`;
     if (v.kind !== "secrets") hideShownSecrets(); // a shown secret value hides when the page changes (task P10.SS1.SH1.T66)
     let body;
-    if (v.kind === "vm") body = vmView(this, t, v, cx);
+    const wait = livePageWait();
+    if (wait) {
+      this.waited = tabKey;
+      cx.timer.after(100, (cx) => { try { cx.notify(); } catch {} });
+    } else if (this.waited) {
+      const same = this.waited === tabKey;
+      this.waited = null;
+      if (same) this.reload(cx); // what the page read before its data was here was empty
+    }
+    if (wait) body = wait === "down"
+      ? emptyLine(t, "mp-page-down", "The live store cannot be reached, and this page has not been read on this machine yet.")
+      : v_flex().gap(T.sp.md).child(div().id("mp-page-reading").text_size(T.text.sm).text_color(t.dim).child("Reading this page…")).child(skeleton(t, 6));
+    else if (v.kind === "vm") body = vmView(this, t, v, cx);
     else if (v.kind === "machines") body = machinesOverview(this, t, cx);
     else if (v.kind === "services") body = servicesOverview(this, t, cx);
     else if (v.kind === "secrets") body = secretsView(this, t);
