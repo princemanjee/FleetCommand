@@ -1,8 +1,9 @@
 // Task P30.SS1.SH1.T13 (the owner's order of 23 Dec 12:16): the Tasks page loads and lists the tasks of the project in view
 // only. Every other project is one line that opens it, and a page whose data is not here says it is reading.
-import { beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
+import { forgetLive } from "./fake-live-store.ts";
 import {
   setExecHandler,
   setReadTextFileHandler,
@@ -30,6 +31,8 @@ const project = (name: string, items: unknown[]) => ({
   agents: [],
 });
 const T1 = { id: "P1.T1", title: "First", status: "todo", level: "task" };
+
+afterAll(() => forgetLive(lib, sharedStore));
 
 beforeAll(async () => {
   setReadTextFileHandler(async () => null);

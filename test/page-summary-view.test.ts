@@ -1,8 +1,9 @@
 // Task P30.SS1.SH1.T13: a project that is not in view is drawn from its summary (src/livestore-summary.ts), the project in
 // view from its own values; the shared cache holds the open decisions the sidebar's badge counts.
-import { beforeAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
+import { forgetLive } from "./fake-live-store.ts";
 import {
   setExecHandler,
   setReadTextFileHandler,
@@ -20,6 +21,8 @@ let lib: Mod;
 let pages: Mod;
 let store: Mod;
 let model: Mod;
+
+afterAll(() => forgetLive(lib, sharedStore));
 
 beforeAll(async () => {
   setReadTextFileHandler(async () => null);
