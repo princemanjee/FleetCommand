@@ -241,7 +241,7 @@ async function run(ssh: string, dir: string) {
     // The PC: this machine's real records and one throwaway project.
     const dock = join(root, "Proof");
     const home = join(root, "home");
-    mkdirSync(dock);
+    mkdirSync(join(dock, ".fleet", "ledger"), { recursive: true });
     mkdirSync(home);
     const cli = (...args: string[]) => {
       const r = Bun.spawnSync(
@@ -293,13 +293,15 @@ async function run(ssh: string, dir: string) {
       },
     });
     const t0 = performance.now();
+    let passes = 0;
     feedLoop = (async () => {
       while (feeding) {
         await feed?.pass();
+        passes += 1;
         await Bun.sleep(500);
       }
     })();
-    await until("the first fill", () => (feed?.status().puts ?? 0) > 0);
+    await until("the first fill", () => passes > 0);
     await until(
       "everything at the master",
       () => m.connected && m.copy.waiting.length === 0,
@@ -359,18 +361,18 @@ async function run(ssh: string, dir: string) {
     cut = true;
     for (const s of sockets) s.destroy();
     await until("cut off", () => !m.connected);
-    cli("plan", "set", first, "--priority", "high");
+    cli("plan", "set", first, "--title", "Renamed while cut off");
     cli("plan", "add", "--level", "epic", "--title", "Made while cut off");
     await until(
       "both in the PC's own copy",
       () =>
-        m.copy.fields("task", key)?.priority === "high" &&
+        m.copy.fields("task", key)?.title === "Renamed while cut off" &&
         [...(m.copy.entities.get("task")?.values() ?? [])].some(
           (e) => e.f.get("title")?.v === "Made while cut off",
         ),
     );
     await Bun.sleep(1500);
-    const before = await mac.ask<{ priority?: string }>(
+    const before = await mac.ask<{ title?: string }>(
       { do: "get", type: "task", key },
       "got",
     );
@@ -379,7 +381,8 @@ async function run(ssh: string, dir: string) {
     cut = false;
     const p1 = await mac.want<{ heard: number }>(
       (j) =>
-        (j.ev as { set?: { priority?: string } })?.set?.priority === "high",
+        (j.ev as { set?: { title?: string } })?.set?.title ===
+        "Renamed while cut off",
     );
     const p2 = await mac.want<{ heard: number }>(
       (j) =>
@@ -392,7 +395,7 @@ async function run(ssh: string, dir: string) {
     );
     check(
       "2. two changes made while the PC was cut off both arrive",
-      before.priority !== "high" && waiting >= 2,
+      before.title !== "Renamed while cut off" && waiting >= 2,
       `${waiting} changes waited; both on the Mac ${Math.max(p1.heard, p2.heard) - back} ms after the line was back`,
     );
 
@@ -468,6 +471,8 @@ async function run(ssh: string, dir: string) {
       to.lastCheck?.differed.length === 0,
       `${to.bytesOut - from.bytesOut} bytes out, ${to.bytesIn - from.bytesIn} in`,
     );
+  } catch (e) {
+    check("the run", false, String(e));
   } finally {
     feeding = false;
     await feedLoop?.catch(() => {});
@@ -484,7 +489,16 @@ async function run(ssh: string, dir: string) {
     } catch (e) {
       console.log(`clean-up: ${String(e)}`);
     }
-    rmSync(root, { recursive: true, force: true });
+    try {
+      rmSync(root, {
+        recursive: true,
+        force: true,
+        maxRetries: 20,
+        retryDelay: 250,
+      });
+    } catch {
+      console.log(`still open, remove by hand: ${root}`);
+    }
   }
   const bad = results.filter(([, ok]) => !ok).length;
   console.log(
