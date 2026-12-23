@@ -31,6 +31,7 @@ import {
   type Current,
   dockPassChanges,
   type KeyChange,
+  type LogLine,
   liveKey,
   type MachinePass,
   machinePassChanges,
@@ -72,8 +73,26 @@ export const FEED_BATCH = 200;
 /** Puts in flight at once (each is to a different key). */
 const PUT_PARALLEL = 32;
 
+/** Where a feed puts its values: the live store over NATS, or this machine's own copy of the delta sync (src/delta-machine.ts). */
+export interface FeedStore {
+  /** The value a key holds, or null when it is not there. */
+  get(bucket: string, key: string): Promise<unknown>;
+  /** `body` is the value as JSON. */
+  put(bucket: string, key: string, value: unknown, body: string): Promise<void>;
+  delete(bucket: string, key: string): Promise<void>;
+  append(key: string, line: LogLine, body: string): Promise<void>;
+  /** Everything put so far is kept when this resolves; only then does the feed move its positions. */
+  confirm(): Promise<void>;
+  close(): void;
+}
+
 export interface FeedOptions {
   fleetHome: string;
+  /**
+   * Feed this store in place of the live store, as `machine`, with its own kept positions in `dir`. It takes values of any
+   * size, so a large spend answer is put whole and not in parts.
+   */
+  to?: { machine: string; dir: string; open: () => Promise<FeedStore> };
   /** Test seams; the defaults are the real machine. */
   connect?: Connect;
   secrets?: SecretOptions;
@@ -191,13 +210,35 @@ export interface Feed {
 
 /** The feed for this machine, or null when it has not joined the live store. */
 export function createFeed(o: FeedOptions): Feed | null {
+  if (o.to !== undefined) return new LiveFeed(o, null, o.to);
   const join0 = readJoin(o.fleetHome);
   if (join0 === null) return null;
   return new LiveFeed(o, join0);
 }
 
+/** The live store as a feed's store: every call resolves once the server confirmed it. */
+function natsStore(c: NatsConn): FeedStore {
+  return {
+    get: async (bucket, key) => {
+      const got = await kvGet(c, bucket, key);
+      return got === null ? null : (JSON.parse(got.value) as unknown);
+    },
+    put: async (bucket, key, _value, body) => {
+      await kvPut(c, bucket, key, body);
+    },
+    delete: async (bucket, key) => {
+      await kvDelete(c, bucket, key);
+    },
+    append: async (key, _line, body) => {
+      await logAppend(c, key, body);
+    },
+    confirm: async () => {},
+    close: () => c.close(),
+  };
+}
+
 class LiveFeed implements Feed {
-  private conn: NatsConn | undefined;
+  private conn: FeedStore | undefined;
   private busy: Promise<void> | undefined;
   private failures = 0;
   private retryAt = 0;
@@ -220,10 +261,11 @@ class LiveFeed implements Feed {
 
   constructor(
     private readonly o: FeedOptions,
-    private readonly joined: JoinRecord,
+    private readonly joined: JoinRecord | null,
+    private readonly to?: FeedOptions["to"],
   ) {
-    this.dir = storeDir(o.fleetHome);
-    this.machine = nameToken(joined.machine);
+    this.dir = to?.dir ?? storeDir(o.fleetHome);
+    this.machine = nameToken(to?.machine ?? joined?.machine ?? "");
     this.now = o.now ?? Date.now;
   }
 
@@ -277,11 +319,17 @@ class LiveFeed implements Feed {
     }
   }
 
-  private async connection(): Promise<NatsConn> {
+  private async connection(): Promise<FeedStore> {
     if (this.conn !== undefined) return this.conn;
+    if (this.to !== undefined) {
+      this.conn = await this.to.open();
+      this.cache.clear();
+      return this.conn;
+    }
+    const joined = this.joined as JoinRecord;
     const pass = await readSecret(SECRET_FEED, this.o.secrets ?? {});
-    const c = await (this.o.connect ?? connectNats)(tcpUrl(this.joined), {
-      user: feedUser(this.joined.machine),
+    const c = await (this.o.connect ?? connectNats)(tcpUrl(joined), {
+      user: feedUser(joined.machine),
       pass,
     });
     // The buckets and the log stream are made if they are not there; a refusal here shows at the first put.
@@ -293,10 +341,10 @@ class LiveFeed implements Feed {
         `live store: could not check the buckets (${e instanceof Error ? e.message : String(e)})`,
       );
     }
-    this.conn = c;
+    this.conn = natsStore(c);
     // Values the store holds may have changed while this feed was away.
     this.cache.clear();
-    return c;
+    return this.conn;
   }
 
   // ---------------------------------------------------------------- puts
@@ -308,7 +356,7 @@ class LiveFeed implements Feed {
    * drops the connection, so one such value stopped the whole feed every minute. It is left out and said once (again
    * only when its size changes); everything else in the batch goes, and the store keeps the key's last value.
    */
-  private async send(c: NatsConn, changes: KeyChange[]): Promise<void> {
+  private async send(c: FeedStore, changes: KeyChange[]): Promise<void> {
     const list: KeyChange[] = [];
     const bodies = new Map<KeyChange, string>();
     for (const ch of coalesce(changes)) {
@@ -335,31 +383,31 @@ class LiveFeed implements Feed {
       await Promise.all(
         list.slice(i, i + PUT_PARALLEL).map(async (ch) => {
           if (ch.op === "put")
-            await kvPut(c, ch.bucket, ch.key, bodies.get(ch) as string);
-          else if (ch.op === "delete") await kvDelete(c, ch.bucket, ch.key);
-          else await logAppend(c, ch.key, bodies.get(ch) as string);
+            await c.put(ch.bucket, ch.key, ch.value, bodies.get(ch) as string);
+          else if (ch.op === "delete") await c.delete(ch.bucket, ch.key);
+          else await c.append(ch.key, ch.value, bodies.get(ch) as string);
           this.puts += 1;
         }),
       );
+    await c.confirm();
     for (const ch of list)
       if (ch.op === "put") this.cache.set(idOf(ch.bucket, ch.key), ch.value);
       else if (ch.op === "delete")
         this.cache.set(idOf(ch.bucket, ch.key), null);
   }
 
-  private async fetch(c: NatsConn, ids: string[]): Promise<void> {
+  private async fetch(c: FeedStore, ids: string[]): Promise<void> {
     await Promise.all(
       ids.map(async (id) => {
         const at = id.indexOf("/");
-        const got = await kvGet(c, id.slice(0, at), id.slice(at + 1));
-        this.cache.set(id, got === null ? null : JSON.parse(got.value));
+        this.cache.set(id, await c.get(id.slice(0, at), id.slice(at + 1)));
       }),
     );
   }
 
   /** The key changes of `records`, each seeing the ones before it; values not yet known are read from the store. */
   private async changesOf(
-    c: NatsConn,
+    c: FeedStore,
     where: { machine: string; spacedock: string },
     records: LedgerRecord[],
   ): Promise<KeyChange[]> {
@@ -391,7 +439,7 @@ class LiveFeed implements Feed {
 
   // ---------------------------------------------------------------- the ledgers
 
-  private async tail(c: NatsConn): Promise<void> {
+  private async tail(c: FeedStore): Promise<void> {
     const file = join(this.dir, POSITIONS_FILE);
     const docks = (
       this.o.spacedocks ??
@@ -439,7 +487,7 @@ class LiveFeed implements Feed {
 
   // ---------------------------------------------------------------- the plans
 
-  private async plans(c: NatsConn): Promise<void> {
+  private async plans(c: FeedStore): Promise<void> {
     const file = join(this.dir, PLAN_HASHES_FILE);
     const docks = (
       this.o.spacedocks ??
@@ -486,7 +534,7 @@ class LiveFeed implements Feed {
 
   // ---------------------------------------------------------------- machine and agent state
 
-  private async state(c: NatsConn): Promise<void> {
+  private async state(c: FeedStore): Promise<void> {
     const at = new Date(this.now()).toISOString();
     const docks = (
       this.o.spacedocks ??
@@ -613,6 +661,7 @@ class LiveFeed implements Feed {
             id,
             reads[id],
             current,
+            this.to !== undefined,
           ))
             (ch.key.includes(".part.") ? parts : heads).push(ch);
         await this.send(c, parts);
