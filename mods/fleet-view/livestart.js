@@ -7,9 +7,9 @@
 // the fill. The fill today is the live store poll, only where `fleetctl livestore join` has run.
 import { WebSocket } from "websocket";
 import { readTextFile, writeTextFile, setShared, shared, appHome } from "herdr";
-import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, loadLocalCopy, liveUsable, setLivePoll, demo } from "./lib.js";
+import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, loadLocalCopySliced, liveUsable, setLivePoll, setLiveStepper, liveProjectsBuilt, liveProjectsNow, demo } from "./lib.js";
 import { createLiveClient, liveTmpName, parseJoin, savedFiles, readSaved, createSaver, proofWindowRefusal, POLL_EVERY_MS, POLL_DOWN_MS, POLL_LIMIT_MS } from "./livestore.js";
-import { COPY_HOME_KEY, copyDir, copyText, createFill, createRedraw, fillStuck } from "./localcopy.js";
+import { COPY_HOME_KEY, copyDir, copyTextSliced, createFill, createRedraw, fillStuck } from "./localcopy.js";
 import { liveSync } from "./decisions.js";
 
 export const SECRET_WINDOW = "livestore-window";
@@ -41,7 +41,17 @@ async function liveHome() {
 const rememberedHome = () => { try { const h = shared(COPY_HOME_KEY); return typeof h === "string" && h ? h : null; } catch { return null; } };
 export function lastJsonPath() { return `${HOME ?? rememberedHome() ?? fleetHome()}/live/last.json`; }
 
+/** Task options for work that outlives every view. */
+const FREE = { owner: null };
 const FILL = (globalThis.__fvFill ??= { fill: null, startedAt: 0, restarts: 0 });
+
+// The start's steps, with their time, in shared "mp.copyTrace" (the last 30): what a proof reads to see how the open went.
+const TRACE = (globalThis.__fvCopyTrace ??= []);
+function trace(step) {
+  TRACE.push(`${new Date().toISOString().slice(11, 23)} ${step}`);
+  while (TRACE.length > 30) TRACE.shift();
+  try { setShared("mp.copyTrace", [...TRACE]); } catch {}
+}
 
 /** The fill's state for the status bar and the proof: { store: { phase, error, okAt, ... } }, or null. */
 export const fillState = () => FILL.fill?.state() ?? null;
@@ -67,15 +77,19 @@ export function startLiveStore(cx, { why = "open" } = {}) {
   // cx.timer.after as a promise; once a newer start took over, this one stops at its next wait (a wait that never ends:
   // one that ended at once would spin a clock loop such as livestore.js's `after`).
   let mine = null;
+  // Task P30.SS1.SH1.T13: every task and timer of the copy belongs to no view (owner null). By default one started from
+  // async work belongs to whichever view runs at that moment and ends with it: on 23 Dec the PC window's fill stood
+  // still from 23:37 on, its next wait owned by a page that had been closed.
+  const spawn = (f) => cx.spawn(f, FREE);
   const sleep = (ms) => new Promise((resolve) => {
     if (!alive()) { mine?.stop(); return; }
-    try { cx.timer.after(Math.max(1, Math.round(ms)), () => resolve()); } catch { resolve(); }
+    try { cx.timer.after(Math.max(1, Math.round(ms)), () => resolve(), FREE); } catch { resolve(); }
   });
   const meta = () => ({ here: liveHere(), home: liveHomeName() });
   const redraw = createRedraw({
     now: Date.now,
     every: REDRAW_MS,
-    after: (ms, f) => cx.timer.after(ms, () => f()),
+    after: (ms, f) => cx.timer.after(ms, () => f(), FREE),
     go: () => {
       const s = liveState(), v = liveValues();
       // The Decisions page's data and the badge's count follow the values, whichever page is open.
@@ -84,6 +98,9 @@ export function startLiveStore(cx, { why = "open" } = {}) {
       setShared("mp.live", { phase: s.phase, error: s.error, polling: Boolean(s.polling), liveAt: s.liveAt ?? null, nextPollAt: s.nextPollAt ?? null, rev: v.rev, keys: v.size(), asOf: v.asOf, at: Date.now(), fill: f ? { phase: f.phase, okAt: f.okAt, error: f.error } : null, restarts: FILL.restarts, why });
     },
   });
+  // The spacedocks are built from the copy a slice at a time, off any draw (lib.js liveProjectsNow); each build ends in a
+  // redraw. On a stepper whose view went, the build would never end: a new start lends its own.
+  setLiveStepper({ spawn, sleep, built: () => { setShared("mp.projBuilt", liveProjectsBuilt()); redraw.request(); } });
   // Whole file, by rename: a new file in the fleet home, then `fleetctl screen live-save` renames it over
   // live/last.json (the same on every platform; it also makes the folder and clears leftovers).
   const saveFile = async (text) => {
@@ -102,7 +119,7 @@ export function startLiveStore(cx, { why = "open" } = {}) {
       throw e;
     }
   };
-  const saver = createSaver({ save: () => saveFile(copyText(liveValues(), meta(), Date.now())), sleep });
+  const saver = createSaver({ save: async () => saveFile(await copyTextSliced(liveValues(), meta(), Date.now(), { sleep })), sleep });
 
   // 1) The saved copy, at once. Until it is read no cross-machine read starts (liveDown).
   const loadFrom = async (home) => {
@@ -112,8 +129,12 @@ export function startLiveStore(cx, { why = "open" } = {}) {
     try {
       const join = parseJoin(await readTextFile(`${home}/live-store/join.json`).catch(() => null));
       if (join && !liveHere()) setLiveWho({ here: join.machine });
+      trace(`join read: ${join?.machine ?? "none"}`);
       const text = await readSaved((name) => readTextFile(`${dir}/${name}`).catch(() => null));
-      const r = loadLocalCopy(text);
+      trace(`copy read: ${text?.length ?? 0} characters in ${Date.now() - from} ms`);
+      await sleep(1);
+      const r = await loadLocalCopySliced(text, sleep);
+      trace(`copy loaded: ${r.ok} in ${Date.now() - from} ms`);
       setShared("mp.liveSeed", { ms: Date.now() - from, chars: text?.length ?? 0, ok: r.ok, home, at: Date.now() });
       // Task P10.SS1.SH1.T231: the runtime stops a slice of script that runs too long, without a word; the redraw that
       // follows the load gets a slice of its own.
@@ -127,11 +148,14 @@ export function startLiveStore(cx, { why = "open" } = {}) {
   };
 
   setLivePending(!liveUsable());
-  cx.spawn(async () => {
+  spawn(async () => {
     try {
       const remembered = rememberedHome();
+      trace(`start (${why}): remembered home ${remembered ?? "none"}`);
       if (remembered) await loadFrom(remembered);
+      trace(`copy ${liveUsable() ? "drawn" : "not drawn"}; asking the fleet home`);
       const home = await liveHome();
+      trace(`fleet home ${home}`);
       if (home && home !== remembered) { try { setShared(COPY_HOME_KEY, home); } catch {} }
       if (home && home !== remembered) await loadFrom(home);
       if (!alive()) return;
@@ -146,7 +170,7 @@ export function startLiveStore(cx, { why = "open" } = {}) {
       if (!liveState()?.phase || liveState().phase === "off") setLiveState({ phase: liveUsable() ? "loading" : "connecting", error: null });
       setLivePending(false);
       redraw.request();
-      cx.spawn(async () => {
+      spawn(async () => {
         const r = await fleetctlNow("local", ["plan", "home"], { json: true }, 20000).catch(() => null);
         const h = planHomeName(r?.json, join.machine);
         if (h) setLiveWho({ home: h });
@@ -187,13 +211,14 @@ export function startLiveStore(cx, { why = "open" } = {}) {
       // clicked"): the status bar's live entry, and any change of page.
       setLivePoll(() => fill.pollNow());
     } catch (e) {
+      trace(`start failed: ${String(e?.message ?? e).split(/\r?\n/)[0]}`);
       setLiveState({ phase: "down", error: `The live connection could not start (${String(e?.message ?? e).split(/\r?\n/)[0]}).` });
       redraw.request();
     } finally {
       setLivePending(false);
     }
   });
-  cx.spawn(async () => {
+  spawn(async () => {
     let seen = null;
     for (;;) {
       await sleep(1000);
@@ -206,7 +231,7 @@ export function startLiveStore(cx, { why = "open" } = {}) {
   });
   // This machine's holds settled once a minute while the pages read memory (see SETTLE_EVERY_MS): a program on this
   // machine only, never another machine's, and never started by a page draw.
-  cx.spawn(async () => {
+  spawn(async () => {
     for (;;) {
       await sleep(SETTLE_EVERY_MS);
       if (!alive()) return;

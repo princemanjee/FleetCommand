@@ -69,6 +69,56 @@ describe("the saved copy", () => {
   });
 });
 
+describe("the copy is written and read a slice at a time", () => {
+  test("one value per line after the header, so no slice parses the whole copy", () => {
+    const lines = saved().split("\n");
+    expect(lines[0]).toBe(copy.COPY_MAGIC);
+    expect(JSON.parse(lines[1]).meta).toEqual({ here: "pc", home: "mac" });
+    expect(lines.length).toBe(4);
+    expect(JSON.parse(lines[2])[0]).toBe("decisions");
+  });
+  test("the sliced load and save give back the same values, pausing when a slice ran its time", async () => {
+    let t = 0;
+    let pauses = 0;
+    const clock = () => {
+      t += 30;
+      return t;
+    };
+    const sleep = async () => {
+      pauses++;
+    };
+    const v = new store.LiveValues();
+    for (let i = 0; i < 20; i++)
+      v.set("tasks", `pc.FC.T${i}`, { id: `T${i}`, status: "todo" }, AT);
+    v.complete = true;
+    const text = await copy.copyTextSliced(v, { here: "pc", home: null }, AT, {
+      now: clock,
+      sleep,
+      budgetMs: 50,
+    });
+    expect(pauses).toBeGreaterThan(0);
+    expect(text).toBe(copy.copyText(v, { here: "pc", home: null }, AT));
+    pauses = 0;
+    const back = new store.LiveValues();
+    const r = await copy.loadCopySliced(back, text, {
+      now: clock,
+      sleep,
+      budgetMs: 50,
+    });
+    expect(r.ok).toBe(true);
+    expect(pauses).toBeGreaterThan(0);
+    expect(back.size()).toBe(20);
+    expect(back.get("tasks", "pc.FC.T7")).toEqual({ id: "T7", status: "todo" });
+    expect(back.complete).toBe(true);
+  });
+  test("a broken line is skipped, the rest loads", () => {
+    const text = `${copy.COPY_MAGIC}\n{"asOf":null}\n["fleet","a._.machine",{"x":1}]\nnot json\n["fleet","b._.machine",{"x":2}]`;
+    const v = new store.LiveValues();
+    expect(copy.loadCopy(v, text).ok).toBe(true);
+    expect(v.size()).toBe(2);
+  });
+});
+
 describe("where the copy is found at open", () => {
   test("the fleet home remembered from the last run, with no program call", () => {
     expect(copy.copyDir("W:\\Code\\home")).toBe("W:/Code/home/live");

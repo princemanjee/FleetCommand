@@ -5,9 +5,15 @@
 // same words the screen check records them in, so the check can list what differs from today's reads.
 // No page calls this yet: pages still read today's way (P26.SS4 onward moves them over).
 import { LiveValues } from "./livestore.js";
+import { COPY_MAGIC, loadCopy } from "./localcopy.js";
 
 /** The values of a saved last.json (LiveValues.toJSON's shape), or null when the text is not one. */
 export function parseLast(text) {
+  // Task P30.SS1.SH1.T13: the saved local copy, one value per line (localcopy.js).
+  if (String(text ?? "").replace(/^\uFEFF/, "").startsWith(`${COPY_MAGIC}\n`)) {
+    const v = new LiveValues();
+    return loadCopy(v, text).ok ? v : null;
+  }
   let j;
   try { j = JSON.parse(String(text ?? "").replace(/^\uFEFF/, "")); } catch { return null; }
   if (!j || typeof j !== "object" || !j.buckets || typeof j.buckets !== "object") return null;

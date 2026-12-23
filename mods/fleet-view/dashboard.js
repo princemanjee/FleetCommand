@@ -12,7 +12,7 @@ import {
   say, taskSets, taskCopies,
   showAgentTerminal, agentMachine, machineChip, agentTags, tagChips, machineShort, shortAgentName,
   machineOnline, machineDegraded, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
-  liveUsable, liveJoined, liveSpendRead, liveRevNow, liveMachinesNow, liveBearingsNow, listAllProjectsLive, liveEventsNow,
+  liveUsable, liveJoined, liveSpendRead, liveRevNow, liveMachinesNow, liveBearingsNow, listAllProjectsLive, liveEventsNow, liveProjectsReady, liveProjectsNow,
 } from "./lib.js";
 import { ALL, targetFleets, loadFleetChoices, selectedBearings } from "./fleetsel.js";
 import { sparkLine, columnChart, legend, heatGrid, loadColor, fmtNum } from "./charts.js";
@@ -161,11 +161,16 @@ function refresh(cx) {
   }
   cx.spawn(async (cx) => {
     const stamp = () => { S.at = Math.max(Date.now(), S.at + 1); cx.notify(); };
+    // Task P30.SS1.SH1.T13: the revision the read is of, taken before it: one taken after could name a build of the
+    // spacedocks that finished meanwhile, and the tiles then kept the empty list read before it for good.
+    const revBefore = liveUsable() ? liveRevNow() : null;
+    // Until the spacedocks are built from the copy (a second or two after the open) the tiles stay "reading", never 0.
+    if (liveUsable() && !liveProjectsReady()) { liveProjectsNow(); S.loading = 0; return; }
     try {
       S.projects = await load((part) => { S.projects = part; stamp(); });
     } catch {}
     const fromLive = liveUsable();
-    S.liveRev = fromLive ? liveRevNow() : null;
+    S.liveRev = fromLive ? revBefore : null;
     try { S.machines = fromLive ? liveMachinesNow() : await loadMachines(); } catch {}
     try { S.landing = landingSummary(fromLive ? liveBearingsNow() : await selectedBearings(ALL)); } catch {}
     try {

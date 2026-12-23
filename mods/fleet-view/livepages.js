@@ -221,7 +221,18 @@ export const spacedockOfKey = (k) => splitKey(k)?.spacedock ?? null;
  * all) make this incremental: a spacedock that did not change, and still shows the same machine's copy, is not built again.
  * A plan of several hundred tasks costs real time on every pushed change otherwise.
  */
-export function liveProjects(values, { here, build, slug, normalizeAgent, fleetLabelOf = (f) => f, cache = null, dirty = null }) {
+export function liveProjects(values, opts) {
+  const steps = liveProjectSteps(values, opts);
+  for (;;) { const r = steps.next(); if (r.done) return r.value; }
+}
+
+/**
+ * Task P30.SS1.SH1.T13: liveProjects one spacedock at a time. A generator that yields after each spacedock it builds (a
+ * cached one costs nothing) and returns the list; lib.js runs it a slice at a time, off any draw, because the window's
+ * runtime cuts off a slice that runs too long ("This view could not be re-rendered … interrupted") and the whole build of
+ * a real fleet is several seconds there.
+ */
+export function* liveProjectSteps(values, { here, build, slug, normalizeAgent, fleetLabelOf = (f) => f, cache = null, dirty = null }) {
   // Every machine's copy of every spacedock, as every machine's own listing gives them today: the pages choose which copy
   // counts (lib.js taskCopies, the plan write time), the same code as before.
   const known = knownMachines(values);
@@ -250,6 +261,7 @@ export function liveProjects(values, { here, build, slug, normalizeAgent, fleetL
     bySd(agents, p.machine, p.spacedock).push([p, v]);
   }
   const out = [];
+  yield { scanned: true };
   if (cache) for (const c of [...cache.keys()]) if (!copies.has(c)) cache.delete(c);
   for (const [m, sd] of [...copies.values()].sort((a, b) => a[1].localeCompare(b[1]) || a[0].localeCompare(b[0]))) {
     if (!stale(m, sd)) { out.push(cache.get(ck(m, sd)).project); continue; }
@@ -276,6 +288,7 @@ export function liveProjects(values, { here, build, slug, normalizeAgent, fleetL
     };
     cache?.set(ck(m, sd), { m, project });
     out.push(project);
+    yield { machine: m, spacedock: sd };
   }
   return out;
 }
