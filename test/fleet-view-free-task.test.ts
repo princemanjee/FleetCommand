@@ -1,6 +1,7 @@
-// Task P30.SS1.SH1.T13: work that must finish whatever view started it (the owner-inputs backup, its copies) runs as a
-// task of no view (lib.freeTask), on the spawner a long-lived view lends (lendTimer). A dialog that closes mid-write
-// ended the write in the Mac's proof window, and the next answer waited on it for ever.
+// Task P30.SS1.SH1.T13: work that must finish whatever view started it (the owner-inputs backup, its copies) runs as work
+// of the long-lived view that lends its timer (lendTimer): queued, and started by that view's own timer (lib.freeTask).
+// In the Mac's proof window work started from a closing dialog never ran, whatever owner it was given, and the next
+// answer waited on it for ever.
 import { describe, expect, it } from "bun:test";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
@@ -15,34 +16,41 @@ const lib: any = await import(
 );
 
 describe("freeTask", () => {
-  it("runs through the lent spawner with no owner, and gives the work's answer", async () => {
-    const seen: unknown[] = [];
-    const ticks: unknown[] = [];
+  it("is queued and started by the lending view's own timer, and gives the work's answer", async () => {
+    let pump: ((cx: unknown) => void) | null = null;
+    const spawned: unknown[] = [];
     const cx = {
-      // The work waits one tick of a timer of no view before it starts.
       timer: {
-        after: (_ms: number, f: () => void, opts?: unknown) => {
-          ticks.push(opts);
-          f();
+        after: () => {},
+        every: (_ms: number, f: (cx: unknown) => void) => {
+          pump = f;
         },
       },
       spawn: (f: () => Promise<unknown>, opts?: unknown) => {
-        seen.push(opts);
+        spawned.push(opts);
         void f();
       },
     };
     lib.lendTimer(cx, () => true);
-    expect(await lib.freeTask(async () => 7)).toBe(7);
-    expect(seen).toEqual([{ owner: null }]);
-    expect(ticks).toEqual([{ owner: null }]);
-    await expect(
-      lib.freeTask(async () => {
-        throw new Error("no");
-      }),
-    ).rejects.toThrow("no");
+    let ran = false;
+    const got = lib.freeTask(async () => {
+      ran = true;
+      return 7;
+    });
+    // Nothing runs from the caller: only the lender's timer starts it.
+    expect(ran).toBe(false);
+    expect(pump).not.toBeNull();
+    (pump as unknown as (cx: unknown) => void)(cx);
+    expect(await got).toBe(7);
+    expect(spawned).toEqual([{ owner: null }]);
+    const bad = lib.freeTask(async () => {
+      throw new Error("no");
+    });
+    (pump as unknown as (cx: unknown) => void)(cx);
+    await expect(bad).rejects.toThrow("no");
   });
 
-  it("with no spawner lent (or its view gone) the work runs as it is", async () => {
+  it("with no timer lent (or its view gone) the work runs as it is", async () => {
     lib.lendTimer({ timer: { after: () => {} } }, () => false);
     expect(await lib.freeTask(async () => "here")).toBe("here");
   });

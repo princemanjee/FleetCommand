@@ -3322,29 +3322,35 @@ export function claimJob(key) {
 // work that waits outside any view (the Decisions page's check of an answer, made from the dialog) uses a timer a
 // long-lived view lends: lendTimer(cx, alive) from the notifier's loop. Tests and Bun have setTimeout.
 export function lendTimer(cx, alive) {
-  globalThis.__fvTimer = {
-    after: (ms, f) => cx.timer.after(ms, f), alive,
-    spawn: typeof cx.spawn === "function" ? (f) => cx.spawn(f, { owner: null }) : null,
-    // A tick on a timer of no view: what runs after it is no view's work.
-    tick: (f) => cx.timer.after(1, f, { owner: null }),
-  };
+  // Task P30.SS1.SH1.T13: the work of no view (freeTask) waits in a queue; this view's own timer starts it, so it is this
+  // long-lived view's work and never that of the view that asked (work started from a closing dialog never ran).
+  const queue = (globalThis.__fvFreeQueue ??= []);
+  let pumping = false;
+  if (typeof cx.timer?.every === "function") {
+    try {
+      cx.timer.every(100, (tcx) => {
+        if (!alive() || !queue.length) return;
+        const c = tcx && typeof tcx.spawn === "function" ? tcx : cx;
+        while (queue.length) {
+          const job = queue.shift();
+          c.spawn(async () => { try { job.resolve(await job.fn()); } catch (e) { job.reject(e); } }, { owner: null });
+        }
+      });
+      pumping = true;
+    } catch {}
+  }
+  globalThis.__fvTimer = { after: (ms, f) => cx.timer.after(ms, f), alive, queue: pumping ? queue : null };
 }
 /**
- * Task P30.SS1.SH1.T13: runs `fn` as a task that belongs to no view, on the spawner lendTimer lent, and resolves with its
- * answer. Work started from a dialog belongs to that dialog and ends when it closes: on the Mac the first answer's
- * "delivered" line was being written as its dialog closed, that write never ended, and the next answer waited on it for
- * ever. With no spawner lent (tests, or its view gone) `fn` runs as it is.
+ * Task P30.SS1.SH1.T13: runs `fn` as work of the long-lived view that lent its timer (lendTimer), and resolves with its
+ * answer. Work started from a dialog is that dialog's and ends when it closes, whatever owner it is given: on the Mac the
+ * first answer's "delivered" line, started as its dialog closed, never ran, and the next answer waited on it for ever.
+ * With no timer lent (tests, or its view gone) `fn` runs as it is.
  */
 export function freeTask(fn) {
   const t = globalThis.__fvTimer;
-  if (!t?.spawn || (t.alive && !t.alive())) return Promise.resolve().then(fn);
-  // The spawned task starts at once, inside its caller: a file call made before its first wait was still the dialog's
-  // (the Mac's trace: the "delivered" line's first read, 0 ms after "the dialog closes", never ended). It waits one tick
-  // on a timer of no view first.
-  const tick = () => new Promise((r) => { try { t.tick(r); } catch { r(); } });
-  return new Promise((resolve, reject) => {
-    try { t.spawn(async () => { try { if (t.tick) await tick(); resolve(await fn()); } catch (e) { reject(e); } }); } catch { Promise.resolve().then(fn).then(resolve, reject); }
-  });
+  if (!t?.queue || (t.alive && !t.alive())) return Promise.resolve().then(fn);
+  return new Promise((resolve, reject) => t.queue.push({ fn, resolve, reject }));
 }
 /** Runs `fn` after `ms`. False when no timer could be had (nothing runs then). */
 export function later(ms, fn) {
