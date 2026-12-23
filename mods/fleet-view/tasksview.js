@@ -170,7 +170,9 @@ export function tasksView(ws, t, cx, now = Date.now()) {
         .child("Show its tasks"));
       continue;
     }
-    if (live && !(livePageReady() && liveProjectsReady())) { root.child(line(t, `mp-tasks-reading-${k}`, t.dim, "Reading its tasks…")); continue; }
+    if (live && !liveProjectsReady()) { root.child(line(t, `mp-tasks-reading-${k}`, t.dim, "Reading its tasks…")); continue; }
+    // Until its plan is in, its summary is drawn: every open task, but not how many are finished.
+    const partial = live && !livePageReady();
     if (r.error) { root.child(line(t, `mp-tasks-repoerr-${k}`, BAD, r.error)); continue; }
     if (r.noPlan) {
       root.child(line(t, `mp-tasks-noplan-${k}`, t.dim, "No plan yet"));
@@ -195,7 +197,8 @@ export function tasksView(ws, t, cx, now = Date.now()) {
         .child(div().flex_none().w(110).text_size(T.text.xs).text_color(t.dim).child(x.id))
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.foreground).child(x.title))
         .child(div().flex_none().text_size(T.text.sm).font_medium().text_color(t.foreground).child(x.state)));
-    if (finished.length)
+    if (partial) root.child(line(t, `mp-tasks-reading-${k}`, t.dim, "Reading the finished tasks…"));
+    else if (finished.length)
       root.child(div().id(`mp-tasks-fin-${k}`).text_size(T.text.xs).text_color(t.dim).cursor_pointer().hover((s) => s.opacity(0.8))
         .on_click((_e, cx2) => { if (shown) S.shown.delete(k); else S.shown.add(k); cx2.notify(); })
         .child(shown ? `Hide the ${finished.length} finished` : `${finished.length} finished · show`));

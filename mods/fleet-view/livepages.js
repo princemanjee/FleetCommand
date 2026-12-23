@@ -66,7 +66,7 @@ export function liveWaste(values, here) {
 
 /**
  * Task P30.SS1.SH1.T13 (the owner's order of 23 Dec 12:16): the values as the pages read them when only the project in view
- * (`inView`, its key token, or null) has its tasks and agents loaded. For every other spacedock the tasks and agents come
+ * (`inView`: "<machine>.<spacedock>", the copy that was loaded, or null) has its tasks and agents loaded. For every other copy the tasks and agents come
  * from its summary (src/livestore-summary.ts): the ones not finished or finished this week, and the agents that run or
  * wait. Where that project was opened earlier in this window, its loaded values stay below the summary's newer rows. The
  * other buckets, and a spacedock whose machine puts no summary, are the values as they are.
@@ -76,8 +76,9 @@ export function pageValues(values, inView) {
   const summed = new Set(); // "<machine>.<spacedock>" read from its summary
   for (const [k, v] of values.entries("spacedocks")) {
     const p = splitKey(k);
-    if (p?.id !== "summary" || !v || p.spacedock === inView) continue;
+    if (p?.id !== "summary" || !v) continue;
     const at = `${p.machine}.${p.spacedock}`;
+    if (at === inView) continue;
     summed.add(at);
     for (const row of arr(v.tasks)) {
       const { progress, ...item } = obj(row);
