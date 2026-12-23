@@ -577,25 +577,31 @@ export function createLiveClient(o) {
     }
   }
 
+  // One poll, with its time limit: resolves { ok, changed, error }. Task P30.SS1.SH1.T13: the local copy's fill runs it.
+  async function pollOne() {
+    setState({ polling: true, nextPollAt: null });
+    try {
+      const t = after(pollLimitMs).then(() => { throw new StaleError(`a poll took over ${pollLimitMs} ms`); });
+      const changed = await Promise.race([pollOnce(), t]);
+      values.complete = true;
+      values.asOf = now();
+      setState({ phase: "live", error: null, polling: false, polls: state.polls + 1, reads: state.reads + 1, liveAt: now() });
+      try { o.onBatch?.(); } catch {}
+      try { o.onLive?.(changed); } catch {}
+      return { ok: true, changed };
+    } catch (e) {
+      if (stopped) return { ok: false, changed: false, error: e };
+      try { sock?.close(); } catch {}
+      if (e instanceof AuthError) pass = null; // a join made since may have changed it: read it again next time
+      const error = plainError(e, { host, user, pass });
+      setState({ phase: "down", error, polling: false, polls: state.polls + 1 });
+      return { ok: false, changed: false, error };
+    }
+  }
+
   async function run() {
     while (!stopped) {
-      setState({ polling: true, nextPollAt: null });
-      let ok = false;
-      try {
-        const t = after(pollLimitMs).then(() => { throw new StaleError(`a poll took over ${pollLimitMs} ms`); });
-        const changed = await Promise.race([pollOnce(), t]);
-        ok = true;
-        values.complete = true;
-        values.asOf = now();
-        setState({ phase: "live", error: null, polling: false, polls: state.polls + 1, reads: state.reads + 1, liveAt: now() });
-        try { o.onBatch?.(); } catch {}
-        try { o.onLive?.(changed); } catch {}
-      } catch (e) {
-        if (stopped) break;
-        try { sock?.close(); } catch {}
-        if (e instanceof AuthError) pass = null; // a join made since may have changed it: read it again next time
-        setState({ phase: "down", error: plainError(e, { host, user, pass }), polling: false, polls: state.polls + 1 });
-      }
+      const { ok } = await pollOne();
       if (stopped) break;
       const wait = ok ? everyMs : downMs;
       setState({ nextPollAt: now() + wait });
@@ -607,6 +613,7 @@ export function createLiveClient(o) {
 
   return {
     run,
+    pollOne,
     state: () => ({ ...state }),
     /** Poll now (the owner clicked), unless a poll runs already. */
     pollNow() { if (poke) poke(); },

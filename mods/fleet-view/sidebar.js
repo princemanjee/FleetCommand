@@ -236,6 +236,9 @@ export class Sidebar {
     globalThis.__fvOaSeen ??= shared("mp.openAgent")?.at ?? 0;
     this.loadLimits(cx);
     repeat(cx, LIMITS_EVERY, (cx) => { if (!storePaused()) this.loadLimits(cx); }, claimJob("sidebar.limits")); // plan task 159: also unfocused
+    // Task P30.SS1.SH1.T13: the local copy's watchdog. On 23 Dec the PC window's fill stood still for five hours (its
+    // timers had gone with their view): a fill that stalls is started again on this view's timers.
+    repeat(cx, 15000, (cx) => { import("./livestart.js").then((m) => m.checkLiveFill(cx)).catch(() => {}); }, claimJob("sidebar.fillwatch"));
     watchData(cx, (cx) => this.reload(cx), 4000, "sidebar");
   }
 
