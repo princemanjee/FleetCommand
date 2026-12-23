@@ -11,7 +11,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared, shared, notify } from "herdr";
 import {
-  demo, arr, planHomeFleetNow, fleetctlFor, fleetctlUrgent, isLocalFleet, button, card, empty, iconEl,
+  demo, arr, planHomeFleetNow, fleetctlFor, fleetctlUrgent, freeTask, isLocalFleet, button, card, empty, iconEl,
   listProjects, loadProject, liveAgent, projectBase, spacedockLabel, taskSets, taskCacheGen, selectProject, showCenter,
   OK, WARN, BAD, INFO,
  fleetLabel, liveUsable, liveStale, liveHere, liveRevNow, liveBearingsNow, liveFleetListingNow, liveProjectsNow, spacedockRootOf, noRootError, later, pause } from "./lib.js";
@@ -949,7 +949,8 @@ async function lockIn(fleet, path, id, r, said, rowPath = path) {
   // minutes behind the page's other reads, and the dialog stayed on "Working…" all that time. The page shows the
   // answer at once (G.done) and redraws when the reload ends.
   G.at = 0;
-  G.after = loadDecisions(true).catch(() => {});
+  // Task P30.SS1.SH1.T13: as work of no view; started from the dialog it ended when the dialog closed.
+  G.after = freeTask(() => loadDecisions(true)).catch(() => {});
   return err;
 }
 

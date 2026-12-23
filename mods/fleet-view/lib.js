@@ -3304,7 +3304,20 @@ export function claimJob(key) {
 // work that waits outside any view (the Decisions page's check of an answer, made from the dialog) uses a timer a
 // long-lived view lends: lendTimer(cx, alive) from the notifier's loop. Tests and Bun have setTimeout.
 export function lendTimer(cx, alive) {
-  globalThis.__fvTimer = { after: (ms, f) => cx.timer.after(ms, f), alive };
+  globalThis.__fvTimer = { after: (ms, f) => cx.timer.after(ms, f), alive, spawn: typeof cx.spawn === "function" ? (f) => cx.spawn(f, { owner: null }) : null };
+}
+/**
+ * Task P30.SS1.SH1.T13: runs `fn` as a task that belongs to no view, on the spawner lendTimer lent, and resolves with its
+ * answer. Work started from a dialog belongs to that dialog and ends when it closes: on the Mac the first answer's
+ * "delivered" line was being written as its dialog closed, that write never ended, and the next answer waited on it for
+ * ever. With no spawner lent (tests, or its view gone) `fn` runs as it is.
+ */
+export function freeTask(fn) {
+  const t = globalThis.__fvTimer;
+  if (!t?.spawn || (t.alive && !t.alive())) return Promise.resolve().then(fn);
+  return new Promise((resolve, reject) => {
+    try { t.spawn(async () => { try { resolve(await fn()); } catch (e) { reject(e); } }); } catch { Promise.resolve().then(fn).then(resolve, reject); }
+  });
 }
 /** Runs `fn` after `ms`. False when no timer could be had (nothing runs then). */
 export function later(ms, fn) {

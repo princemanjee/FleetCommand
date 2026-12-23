@@ -13,7 +13,7 @@
 import { appHome, readTextFile, writeTextFile } from "herdr";
 import * as fs from "./safefs.js";
 import { makeBackup, newInputId, standing, inputMark, plainError, RETRYING } from "./ownerinputs.js";
-import { fleetctlUrgent, sleepMs } from "./lib.js";
+import { fleetctlUrgent, sleepMs, freeTask } from "./lib.js";
 
 export { RETRYING };
 /** How long between two tries of what has not landed yet. */
@@ -31,6 +31,7 @@ function backup() {
     write: (p, text, expected) => writeTextFile(p, text, expected),
     mkdir: (d) => fs.mkdir(d, { recursive: true }),
     log: (m) => trace(`backup: ${m}`),
+    run: freeTask, // task P30.SS1.SH1.T13: a write never ends with the dialog that started it
   });
   return BACKUP;
 }
@@ -44,7 +45,7 @@ let tracing = Promise.resolve();
 export const traceFile = () => `${String(appHome()).replace(/\\/g, "/")}/mods/fleet-view/.gen/owner-inputs.log`;
 export function trace(line) {
   const text = `${new Date().toISOString()} ${String(line).replace(/\s*\n\s*/g, " ").slice(0, 600)}\n`;
-  tracing = tracing.then(async () => {
+  tracing = tracing.then(() => freeTask(async () => {
     for (let i = 0; i < 4; i++) {
       try {
         const was = await readTextFile(traceFile()).catch(() => null);
@@ -53,7 +54,7 @@ export function trace(line) {
         return;
       } catch {}
     }
-  });
+  })).catch(() => {});
   return tracing;
 }
 
@@ -158,7 +159,8 @@ let copying = null;
 function copySoon() {
   if (copying) { copying.again = true; return; }
   copying = { again: false };
-  (async () => {
+  // Task P30.SS1.SH1.T13: work of no view, so the copy and its receipts never end with the dialog that started them.
+  freeTask(async () => {
     try {
       do {
         copying.again = false;
@@ -191,7 +193,7 @@ function copySoon() {
       changed();
       if ([...S.states.values()].some((s) => !s.kept)) loop();
     }
-  })();
+  }).catch(() => {});
 }
 
 // ---- sending again until it lands
@@ -232,7 +234,7 @@ export async function retryNow() {
 function loop(first = false) {
   if (S.looping) return;
   S.looping = true;
-  (async () => {
+  freeTask(async () => { // work of no view (task P30.SS1.SH1.T13)
     try {
       if (first) await retryNow();
       for (;;) {
@@ -247,5 +249,5 @@ function loop(first = false) {
     } finally {
       S.looping = false;
     }
-  })();
+  }).catch(() => {});
 }

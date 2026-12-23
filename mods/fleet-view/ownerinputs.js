@@ -156,7 +156,9 @@ export function makeBackup(io) {
   return {
     /** Adds one line (an input or a receipt); resolves once it is on disk and read back, else rejects. */
     append(obj, now = Date.now()) {
-      const run = chain.then(() => appendNow(obj, now));
+      // Task P30.SS1.SH1.T13: through io.run, work that belongs to no view, so a dialog that closes mid-write never leaves
+      // the write (and every append after it) waiting for ever.
+      const run = chain.then(() => (io.run ? io.run(() => appendNow(obj, now)) : appendNow(obj, now)));
       chain = run.catch(() => {});
       return run;
     },
