@@ -235,6 +235,9 @@ describe("every running agent in FleetView (plan task 159)", () => {
     expect(live.filter(Boolean)).toHaveLength(4);
     expect(live.filter((l: Mod) => l?.status === "working")).toHaveLength(2);
     expect(lib.workingAgents(all)).toBe(2);
+    // P30.SS1.SH1.T10: spacedocks that list the same agents again never count them again.
+    expect(lib.workingAgents([...all, ...all])).toBe(2);
+    expect(lib.shipCounts([...all, ...all]).working).toBe(2);
     expect(live.find((l: Mod) => l?.address === "mac/t7")).toMatchObject({
       remote: true,
       machine: "mac",
