@@ -6,11 +6,19 @@
 //      again a few seconds on: the saved copy, never blank.
 //   C. store started again (`fleetctl livestore up`) with the same window open: a click polls; every page pictured again.
 // The store is always started again, also when the run fails.
-//   bun dev/t13-real-window.ts <out folder>      (run on the Mac)
+//   D. three proof decisions answered in a row in the window (--decisions id,id,id), as the owner answers them.
+//   bun dev/t13-real-window.ts <out folder> --herdr-home <new folder> [--decisions id,id,id]      (run on the Mac)
 // The pictures hold real values: never commit them.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { openProofWindow, type ProofWindow } from "./proof-window.ts";
@@ -67,7 +75,30 @@ const agentLs = () => {
   }
 };
 
-const appHome = mkdtempSync(join(tmpdir(), "fh-t13r-"));
+// The window's own Herdr home: a folder this run makes outside the temporary folders (a window in a temporary one never
+// signs in to the real store, task P10.SS1.SH1.T231), named with --herdr-home, new, and deleted at the end; only it.
+const hhArg = process.argv.indexOf("--herdr-home");
+if (hhArg < 0)
+  throw new Error("name the window's Herdr home: --herdr-home <new folder>");
+const appHome = resolve(String(process.argv[hhArg + 1]));
+if (existsSync(appHome))
+  throw new Error(`${appHome} is there already: name a new folder`);
+mkdirSync(appHome, { recursive: true });
+// The decisions answered in a row (proof decisions this task raised): --decisions <id,id,id>.
+const decArg = process.argv.indexOf("--decisions");
+const DECISIONS = decArg > 0 ? String(process.argv[decArg + 1]).split(",") : [];
+// The store is stopped and started with the Mac checkout's own CLI (the built fleetctl lacks the compose file).
+const checkout = join(homedir(), "Code", "GitHub", "FleetCommand");
+const store = (op: "down" | "up") =>
+  spawnSync(process.execPath, ["src/cli.ts", "livestore", op], {
+    cwd: checkout,
+    encoding: "utf8",
+    timeout: 300_000,
+  });
+const storeAnswers = () => {
+  const r = fc(["livestore", "status"], 60_000);
+  return `${r.status} ${(r.stdout + r.stderr).trim().split("\n").slice(0, 3).join(" | ")}`;
+};
 let env: Record<string, string | undefined> = {};
 let core: ReturnType<typeof startCore> | undefined;
 let kid: ProofWindow | undefined;
@@ -140,6 +171,11 @@ async function closeWindow() {
   core = undefined;
 }
 
+// The fleet home's saved copy as it was: this branch saves it in its own format, which main's FleetView cannot read, so
+// it is put back as it was at the end.
+const liveDir = join(realHome, "live");
+const liveBefore = join(out, "live-before");
+if (existsSync(liveDir)) cpSync(liveDir, liveBefore, { recursive: true });
 let storeDown = false;
 try {
   note(
@@ -155,6 +191,22 @@ try {
     await sleep(4000);
     shot(`A-up-${page}`);
   }
+  // Three decisions answered in a row, each as the owner answers one: its Decide dialog (recommended option chosen),
+  // then Record decision; the page is pictured after each.
+  for (const [i, id] of DECISIONS.entries()) {
+    run(["do", `fleet-view.decide:${id}`]);
+    await sleep(4000);
+    shot(`A-decision-${i + 1}-dialog`);
+    run(["do", "fleet-view.form-submit"]);
+    await sleep(8000);
+    shot(`A-decision-${i + 1}-saved`);
+  }
+  if (DECISIONS.length) {
+    await sleep(20_000);
+    run(["do", "fleet-view.go:decisions"]);
+    await sleep(4000);
+    shot("A-decisions-after-three");
+  }
   note(`A errors: ${errors()}`);
   await closeWindow();
   const sa = shared();
@@ -162,12 +214,12 @@ try {
     note(`A: ${k} ${JSON.stringify(sa[k])}`);
 
   // B. store stopped
-  const down = fc(["livestore", "down"]);
+  const down = store("down");
   storeDown = true;
   note(
     `B: livestore down: ${down.status} ${(down.stdout + down.stderr).trim().slice(0, 300)}`,
   );
-  note(`B: store: ${fc(["livestore", "status"]).stdout.trim().split("\n")[0]}`);
+  note(`B: store answers: ${storeAnswers()}`);
   await openWindow(false);
   for (const [page, cmd] of PAGES) {
     run(["do", cmd]);
@@ -182,11 +234,12 @@ try {
   note(`B errors: ${errors()}`);
 
   // C. store started again, same window
-  const up = fc(["livestore", "up"], 300_000);
+  const up = store("up");
   storeDown = up.status !== 0;
   note(
     `C: livestore up: ${up.status} ${(up.stdout + up.stderr).trim().slice(0, 300)}`,
   );
+  note(`C: store answers: ${storeAnswers()}`);
   await sleep(10_000);
   for (const [page, cmd] of PAGES) {
     run(["do", cmd]); // a click polls the store
@@ -209,12 +262,21 @@ try {
 } finally {
   if (kid) await closeWindow().catch(() => {});
   if (storeDown) {
-    const up = fc(["livestore", "up"], 300_000);
+    const up = store("up");
     note(
       `finally: livestore up: ${up.status} ${(up.stdout + up.stderr).trim().slice(0, 300)}`,
     );
   }
-  note(`store: ${fc(["livestore", "status"]).stdout.trim().split("\n")[0]}`);
+  note(`store answers: ${storeAnswers()}`);
+  if (existsSync(liveBefore)) {
+    rmSync(liveDir, { recursive: true, force: true });
+    cpSync(liveBefore, liveDir, { recursive: true });
+    rmSync(liveBefore, { recursive: true, force: true });
+    note("the fleet home's saved copy put back as it was");
+  }
+  rmSync(appHome, { recursive: true, force: true }); // the folder this run made, and only it
+  note(
+    `Herdr home of the run deleted: ${appHome} (${existsSync(appHome) ? "STILL THERE" : "gone"})`,
+  );
   writeFileSync(join(out, "checks.txt"), `${log.join("\n")}\n`);
-  note(`Herdr home of the run: ${appHome}`);
 }
