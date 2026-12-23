@@ -50,6 +50,7 @@ export function processStarted(pid: number): string | undefined {
   }
   const r = spawnSync("ps", ["-o", "stat=,lstart=", "-p", String(pid)], {
     encoding: "utf8",
+    windowsHide: true,
     timeout: 5_000,
   });
   const line = (r.stdout ?? "").trim();
