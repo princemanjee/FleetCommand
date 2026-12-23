@@ -126,7 +126,18 @@ const store = (op: "down" | "up") => {
       });
 };
 const storeAnswers = () => {
-  const r = fc(["livestore", "status"], 60_000);
+  const r = storeSsh
+    ? spawnSync(
+        "ssh",
+        [
+          "-o",
+          "BatchMode=yes",
+          storeSsh,
+          'export PATH="$HOME/.bun/bin:$HOME/.local/bin:/usr/local/bin:$PATH"; fleetctl livestore status',
+        ],
+        { encoding: "utf8", timeout: 60_000 },
+      )
+    : fc(["livestore", "status"], 60_000);
   return `${r.status} ${(r.stdout + r.stderr).trim().split("\n").slice(0, 3).join(" | ")}`;
 };
 let env: Record<string, string | undefined> = {};
