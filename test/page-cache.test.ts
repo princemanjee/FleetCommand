@@ -1,0 +1,209 @@
+// Task P30.SS1.SH1.T13 (the owner's order of 23 Dec 12:16): each opened page's data is kept in a small file of its own and
+// drawn at once on the next visit; then only changes are read. Nothing is loaded for a page that is not open.
+import { describe, expect, test } from "bun:test";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { liveSave } from "../src/screen-helpers.ts";
+import { clientOf, FakeStore } from "./fake-live-store.ts";
+
+// @ts-expect-error plain JS module of the FleetView mod
+const store: any = await import("../mods/fleet-view/livestore.js");
+// @ts-expect-error plain JS module of the FleetView mod
+const cache: any = await import("../mods/fleet-view/pagecache.js");
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** One window: its values, its page and project on screen, and the fleet home its caches are kept in. */
+function windowOn(home: string, s: FakeStore) {
+  const values = new store.LiveValues();
+  const cursors = new Map();
+  const at = {
+    view: { kind: "tasks-page" } as { kind: string; slug?: string },
+    project: "Alpha" as string | null,
+  };
+  const readFiles: string[] = [];
+  const pages = cache.createPages({
+    values,
+    cursors,
+    view: () => at.view,
+    project: () => at.project,
+    meta: () => ({ here: "pc", home: "mac" }),
+    readFile: async (page: string, name: string) => {
+      const p = join(home, "live", "pages", page, name);
+      readFiles.push(`${page}/${name}`);
+      return existsSync(p) ? readFileSync(p, "utf8") : null;
+    },
+    writeFile: async (name: string, text: string) =>
+      writeFileSync(join(home, name), text),
+    commit: async (name: string, page: string) =>
+      liveSave(join(home, name), home, Date.now(), page),
+    sleep,
+  });
+  const client = clientOf(s, values, cursors);
+  return {
+    values,
+    at,
+    pages,
+    readFiles,
+    /** What the fill does: the open page's reads, then its cache is saved. */
+    async poll() {
+      const name = pages.current();
+      const r = await client.pollOne(pages.reads());
+      if (r.ok) await pages.read(name);
+      return r;
+    },
+  };
+}
+
+function filled() {
+  const s = new FakeStore();
+  s.put("fleet", "mac._.machine", { version: "1" });
+  for (const sd of ["Alpha", "Beta"]) {
+    s.put("spacedocks", `mac.${sd}.listing`, { name: sd });
+    for (let i = 0; i < 5; i++)
+      s.put("tasks", `mac.${sd}.T${i}`, { id: `T${i}`, status: "todo" });
+  }
+  s.put("decisions", "mac.Alpha.H1", { kind: "hold", id: "H1" });
+  s.put("decisions", "mac.Alpha.H2", {
+    kind: "hold",
+    id: "H2",
+    answer: { at: "x" },
+  });
+  return s;
+}
+
+async function withHome(f: (home: string) => Promise<void>) {
+  const home = mkdtempSync(join(tmpdir(), "page-cache-"));
+  try {
+    await f(home);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
+describe("a page's cache", () => {
+  test("a page is not ready before its first read, and only its own data came", () =>
+    withHome(async (home) => {
+      const s = filled();
+      const w = windowOn(home, s);
+      await w.pages.open();
+      expect(w.pages.ready()).toBe(false);
+      await w.poll();
+      expect(w.pages.ready()).toBe(true);
+      expect(w.values.keys("tasks").length).toBe(5);
+      expect(s.sent.some((x) => x.includes("Beta.T"))).toBe(false);
+      expect(s.sent.some((x) => x.includes("$KV.decisions"))).toBe(false);
+    }));
+
+  test("the next window draws the page from its cache with the store down, then reads only changes", () =>
+    withHome(async (home) => {
+      const s = filled();
+      const a = windowOn(home, s);
+      await a.pages.open();
+      await a.poll();
+      s.sent = [];
+      const b = windowOn(home, s);
+      await b.pages.open();
+      expect(b.pages.ready()).toBe(true); // before any poll
+      expect(b.values.keys("tasks").length).toBe(5);
+      expect(b.values.get("spacedocks", "mac.Alpha.listing").name).toBe(
+        "Alpha",
+      );
+      expect(s.sent).toEqual([]);
+      s.put("tasks", "mac.Alpha.T2", { id: "T2", status: "done" });
+      await b.poll();
+      expect(s.sent).toEqual(["$KV.tasks.mac.Alpha.T2"]);
+      expect(b.values.get("tasks", "mac.Alpha.T2").status).toBe("done");
+    }));
+
+  test("another project's page is its own cache, read only when it is opened", () =>
+    withHome(async (home) => {
+      const s = filled();
+      const a = windowOn(home, s);
+      await a.pages.open();
+      await a.poll();
+      a.at.project = "Beta";
+      expect(a.pages.ready()).toBe(false);
+      await a.pages.open();
+      await a.poll();
+      expect(a.pages.ready()).toBe(true);
+      const b = windowOn(home, s);
+      await b.pages.open();
+      expect(b.readFiles.some((f) => f.includes("Beta"))).toBe(false);
+      expect(
+        b.values.keys("tasks").every((k: string) => k.includes("Alpha")),
+      ).toBe(true);
+      const text = readFileSync(
+        join(home, "live", "pages", "tasks-page--Alpha", "last.json"),
+        "utf8",
+      );
+      expect(text.includes("Beta.T")).toBe(false);
+    }));
+
+  test("a value read this run is never put back by an older cache", () =>
+    withHome(async (home) => {
+      const s = filled();
+      const a = windowOn(home, s);
+      await a.pages.open();
+      await a.poll();
+      const b = windowOn(home, s);
+      b.values.set("tasks", "mac.Alpha.T0", { id: "T0", status: "newer" });
+      await b.pages.open();
+      expect(b.values.get("tasks", "mac.Alpha.T0").status).toBe("newer");
+    }));
+
+  test("a quiet read saves nothing again", () =>
+    withHome(async (home) => {
+      const s = filled();
+      const w = windowOn(home, s);
+      await w.pages.open();
+      await w.poll();
+      const saves = w.pages.saves();
+      await w.poll();
+      expect(w.pages.saves()).toBe(saves);
+    }));
+
+  test("Decisions reads only the open ones the summaries name", () =>
+    withHome(async (home) => {
+      const s = filled();
+      s.put("spacedocks", "mac.Alpha.summary", { open: ["H1"], recent: [] });
+      const w = windowOn(home, s);
+      w.at.view = { kind: "decisions" };
+      await w.pages.open();
+      await w.poll();
+      expect(w.values.keys("decisions")).toEqual(["mac.Alpha.H1"]);
+      // Answered elsewhere: the summary drops it, and the window gets its answered value, not a stale open one.
+      s.put("decisions", "mac.Alpha.H1", {
+        kind: "hold",
+        id: "H1",
+        answer: { at: "y" },
+      });
+      s.put("spacedocks", "mac.Alpha.summary", { open: [], recent: [] });
+      await w.poll();
+      expect(w.values.get("decisions", "mac.Alpha.H1").answer.at).toBe("y");
+    }));
+
+  test("Decisions with no summary anywhere reads every decision: none that waits is missed", () =>
+    withHome(async (home) => {
+      const w = windowOn(home, filled());
+      w.at.view = { kind: "decisions" };
+      await w.pages.open();
+      await w.poll();
+      expect(w.values.keys("decisions").length).toBe(2);
+    }));
+
+  test("live-save refuses a page name that leaves the pages folder", () =>
+    withHome(async (home) => {
+      writeFileSync(join(home, "live-last.a-b.tmp"), "x");
+      expect(() =>
+        liveSave(join(home, "live-last.a-b.tmp"), home, Date.now(), "../x"),
+      ).toThrow();
+    }));
+});

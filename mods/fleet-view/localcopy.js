@@ -33,7 +33,7 @@ const header = (values, meta, savedAt) => JSON.stringify({
   savedAt: savedAt == null ? null : new Date(savedAt).toISOString(),
   asOf: values.asOf == null ? null : new Date(values.asOf).toISOString(),
   complete: values.complete === true,
-  meta: { here: meta?.here ?? null, home: meta?.home ?? null },
+  meta: { here: meta?.here ?? null, home: meta?.home ?? null, ...(meta?.cursors ? { cursors: meta.cursors } : {}) },
 });
 
 /** The text of a saved copy (all at once; the window uses copyTextSliced). */
@@ -101,7 +101,7 @@ export async function copyPartsSliced(values, meta, savedAt, tmp, { write, now =
 
 const metaOf = (m0) => {
   const m = m0 && typeof m0 === "object" ? m0 : {};
-  return { here: typeof m.here === "string" && m.here ? m.here : null, home: typeof m.home === "string" && m.home ? m.home : null };
+  return { here: typeof m.here === "string" && m.here ? m.here : null, home: typeof m.home === "string" && m.home ? m.home : null, ...(Array.isArray(m.cursors) ? { cursors: m.cursors } : {}) };
 };
 const NONE = () => ({ ok: false, meta: { here: null, home: null } });
 
@@ -116,8 +116,8 @@ export function loadCopy(target, text) {
 }
 
 /** loadCopy a slice at a time: `sleep(ms)` between slices of `budgetMs`. */
-export async function loadCopySliced(target, text, { now = Date.now, sleep, budgetMs = SLICE_MS } = {}) {
-  const steps = loadSteps(target, text, now, budgetMs);
+export async function loadCopySliced(target, text, { now = Date.now, sleep, budgetMs = SLICE_MS, merge = false } = {}) {
+  const steps = loadSteps(target, text, now, budgetMs, merge);
   // The first slice starts in a job of its own: the read of the saved copy (its parts joined) ran just before.
   await sleep(1);
   for (;;) {
@@ -128,8 +128,9 @@ export async function loadCopySliced(target, text, { now = Date.now, sleep, budg
 }
 
 // The load as a generator that yields when a slice has run `budgetMs` (never, without a clock).
-function* loadSteps(target, text0, now = null, budgetMs = SLICE_MS) {
-  if (target.size() > 0) return NONE();
+// `merge`: add to what the target holds, never over it (a page's cache beside values already read this run).
+function* loadSteps(target, text0, now = null, budgetMs = SLICE_MS, merge = false) {
+  if (!merge && target.size() > 0) return NONE();
   // A byte-order mark is skipped where it stands; a replace would copy the whole 16 MB text once more.
   const raw0 = String(text0 ?? "");
   const text = raw0.charCodeAt(0) === 0xfeff ? raw0.slice(1) : raw0;
@@ -171,7 +172,7 @@ function* loadSteps(target, text0, now = null, budgetMs = SLICE_MS) {
     let e;
     try { e = JSON.parse(line); } catch { continue; }
     if (!Array.isArray(e) || e.length !== 3 || typeof e[0] !== "string" || typeof e[1] !== "string") continue;
-    target.set(e[0], e[1], e[2]);
+    if (!merge || !target.has(e[0], e[1])) target.set(e[0], e[1], e[2]);
     n++;
     if (now && now() - from >= budgetMs) { yield n; from = now(); }
   }

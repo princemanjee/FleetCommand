@@ -41,6 +41,8 @@ export const ANSWER_MS = 10000;
 /** One page of a bucket: at most this many values, and about this many bytes. */
 export const PAGE_BATCH = 400;
 export const PAGE_BYTES = 256 * 1024;
+/** Exact keys asked for in one batched get. */
+export const KEYS_BATCH = 100;
 export const SAVE_EVERY_MS = 5000;
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -598,6 +600,37 @@ export function createLiveClient(o) {
       // Only now, with every message in: a read that broke off is asked again from where it was.
       cursors.set(id, { created: st.created, seq: st.last });
     }
+    // Exact keys (the open decisions a summary names): asked again only when the bucket moved or the list changed. A key that
+    // left the list since is asked for once more, so its last value (answered) is what the window holds.
+    async function readKeys(r, streams) {
+      const st = await streamOf(r.bucket, streams);
+      if (!st) return;
+      const id = `${r.bucket}|keys`;
+      const cur = cursors.get(id);
+      const list = [...new Set(r.keys)].sort();
+      const same = Boolean(cur) && cur.created === st.created && JSON.stringify(cur.keys) === JSON.stringify(list);
+      if (same && cur.seq === st.last) return;
+      const want = [...new Set([...list, ...(cur?.keys ?? [])])];
+      const prefix = `$KV.${r.bucket}.`;
+      const seen = new Set();
+      for (let i = 0; i < want.length; i += KEYS_BATCH) {
+        const some = want.slice(i, i + KEYS_BATCH);
+        await ask(`$JS.API.DIRECT.GET.KV_${r.bucket}`, JSON.stringify({ multi_last: some.map((k) => prefix + k), batch: some.length }), (m) => {
+          if (m.status === 204 || m.status === 404) return true;
+          if (m.status != null && m.status >= 300) throw new Error(`reading ${r.bucket}: the store answered ${m.status}`);
+          const subj = headerOf(m.headers, "Nats-Subject") ?? "";
+          if (!subj.startsWith(prefix)) return undefined;
+          const op = headerOf(m.headers, "KV-Operation");
+          const del = op === "DEL" || op === "PURGE";
+          const key = subj.slice(prefix.length);
+          if (!del) seen.add(key);
+          put(r.bucket, key, m.data, del);
+          return undefined;
+        });
+      }
+      for (const k of want) if (!seen.has(k) && values.has(r.bucket, k)) put(r.bucket, k, null, true);
+      cursors.set(id, { created: st.created, seq: st.last, keys: list });
+    }
     async function readLog() {
       const info = await ask(`$JS.API.STREAM.INFO.${LOG_STREAM}`, "", (m) => m);
       let j = {};
@@ -623,7 +656,13 @@ export function createLiveClient(o) {
       await ask("PING", "", () => true); // the sign-in: a refused one answers -ERR, a good one PONG
       if (reads) {
         const streams = new Map();
-        for (const r of reads) { if (r.tail) await readLog(); else if (r.filter) await readScoped(r, streams); }
+        // A read may be a function: the reads it gives are worked out only now, from the values the ones before it brought.
+        for (const x of reads)
+          for (const r of typeof x === "function" ? x() : [x]) {
+            if (r.tail) await readLog();
+            else if (r.keys) await readKeys(r, streams);
+            else await readScoped(r, streams);
+          }
       } else {
         for (const b of buckets) await readBucket(b);
         if (logTail > 0) await readLog();

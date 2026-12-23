@@ -20,7 +20,8 @@
 //   screen write-tree <bundle.json> <root>
 //       Writes the files of a JSON object {relative/path: text} under root (UTF-8, no BOM).
 //   screen live-save <fleet home>/live-last.<id>.tmp
-//       Renames the window's newly written live values over <fleet home>/live/last.json (task P26.SS3.SH1.T1).
+//       Renames the window's newly written live values over <fleet home>/live/last.json (task P26.SS3.SH1.T1); with a
+//       page's cache name after it, over <fleet home>/live/pages/<page>/last.json (task P30.SS1.SH1.T13).
 import {
   closeSync,
   mkdirSync,
@@ -337,6 +338,8 @@ export function writeTree(
 export const LIVE_LAST = join("live", "last.json");
 const LIVE_TMP = /^live-last\.[A-Za-z0-9_-]+\.tmp$/;
 const LIVE_PART_TMP = /^live-last\.[A-Za-z0-9_-]+(\.\d+)?\.tmp$/;
+/** One page's cache (mods/fleet-view/pagereads.js cacheName): `live/pages/<page>/`. */
+const LIVE_PAGE = /^[A-Za-z0-9_-]{1,120}$/;
 const LIVE_PART = /^part\.[A-Za-z0-9_-]+\.\d+\.json$/;
 
 /** Errors Windows gives for a rename over a file another process has open at that moment. */
@@ -377,14 +380,18 @@ export function liveSave(
   tmp: string,
   fleetHome: string,
   now = Date.now(),
+  page?: string,
 ): void {
+  if (page !== undefined && !LIVE_PAGE.test(page))
+    throw new Error(`live-save: "${page}" is not a page's cache name`);
   const home = resolve(fleetHome);
   const from = resolve(tmp);
   if (dirname(from) !== home || !LIVE_TMP.test(basename(from)))
     throw new Error(
       "live-save takes only a live-last.<id>.tmp file in the fleet home",
     );
-  const live = join(home, "live");
+  const live =
+    page === undefined ? join(home, "live") : join(home, "live", "pages", page);
   mkdirSync(live, { recursive: true });
   // A long copy is an index of parts (task P10.SS1.SH1.T231): the parts go in first, so the index never names one
   // that is not there.
@@ -402,7 +409,7 @@ export function liveSave(
           join(live, `part.${id}.${n}.json`),
         );
     }
-    renameOver(from, join(home, LIVE_LAST));
+    renameOver(from, join(live, "last.json"));
   } catch (e) {
     rmSync(from, { force: true });
     throw e;
@@ -494,8 +501,8 @@ export function runScreenCommand(
       writeFileSync(args[2] as string, readActivity(req), "utf8");
       return 0;
     }
-    if (args[0] === "live-save" && args.length === 2) {
-      liveSave(args[1] as string, getFleetHome());
+    if (args[0] === "live-save" && (args.length === 2 || args.length === 3)) {
+      liveSave(args[1] as string, getFleetHome(), Date.now(), args[2]);
       return 0;
     }
     if (args[0] === "write-tree" && args.length === 3) {
