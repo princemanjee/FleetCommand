@@ -380,18 +380,22 @@ test("the doctor line says not joined, joined and reachable with the lag, or joi
 
 test("fleetctl doctor prints the live store line and the live store never changes its exit code", async () => {
   const lines: string[] = [];
+  // A fresh empty folder of its own, so doctor never walks the machine's shared temp folder.
+  const target = mkdtempSync(join(tmpdir(), "livestore-doctor-"));
   const base = {
     out: (l: string) => void lines.push(l),
     err: () => {},
-    home: tmpdir(),
+    home: target,
+    // --json runs REA's programs; a stand-in keeps the test off this machine's real tools (they took 8 s).
+    rea: () => null,
   };
-  await runDoctorCommand([tmpdir()], {
+  await runDoctorCommand([target], {
     ...base,
     liveStore: async () => ({ joined: true, reachable: true, lagSeconds: 2 }),
   });
   expect(lines).toContain("live store: joined, reachable, lag 2 s");
   lines.length = 0;
-  const a = await runDoctorCommand([tmpdir()], {
+  const a = await runDoctorCommand([target], {
     ...base,
     liveStore: async () => ({
       joined: true,
@@ -400,7 +404,7 @@ test("fleetctl doctor prints the live store line and the live store never change
       reason: "x",
     }),
   });
-  const b = await runDoctorCommand([tmpdir()], {
+  const b = await runDoctorCommand([target], {
     ...base,
     liveStore: async () => ({
       joined: false,
@@ -410,7 +414,7 @@ test("fleetctl doctor prints the live store line and the live store never change
   });
   expect(a).toBe(b);
   lines.length = 0;
-  await runDoctorCommand([tmpdir(), "--json"], {
+  await runDoctorCommand([target, "--json"], {
     ...base,
     liveStore: async () => ({ joined: true, reachable: true, lagSeconds: 1 }),
   });
