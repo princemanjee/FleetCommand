@@ -4154,7 +4154,18 @@ export function taskSets(projects) {
 // 157 and 156 done in 7 days, 49 and 50 open. Now one rule, the same on every machine: the copy whose plan file was
 // written last (`planAt`, from the snapshot); with no such time or the same one, the task changed last (taskStamp);
 // then the status name, so the answer never depends on which machine lists first.
-const stampOf = (t) => { const n = t ? new Date(t).getTime() : 0; return Number.isFinite(n) ? n : 0; };
+// Each time text parsed once (task P30.SS1.SH1.T13: taskCopies compares thousands of tasks, several times each, and the
+// Mailbox's pass over them was cut off by the runtime's limit on the PC).
+const STAMPS = new Map();
+const stampOf = (t) => {
+  if (!t) return 0;
+  const hit = STAMPS.get(t);
+  if (hit !== undefined) return hit;
+  const n0 = new Date(t).getTime(), n = Number.isFinite(n0) ? n0 : 0;
+  if (STAMPS.size > 50000) STAMPS.clear();
+  STAMPS.set(t, n);
+  return n;
+};
 export const taskStamp = (x) => { const h = arr(x?.history); return Math.max(0, ...[h[h.length - 1]?.ts, x?.completed, x?.accepted?.at, x?.started, x?.created].map(stampOf)); };
 export function newerCopy(a, b) {
   // Task P4.SS1.SH1.T1: a task finished on one machine is done on every machine, whichever plan file was written
