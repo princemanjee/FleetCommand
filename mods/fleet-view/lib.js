@@ -1482,9 +1482,14 @@ export function liveSpendRead(fleet, kind) {
  * Task P30.SS1.SH1.T13: the Dollars wasted report from the copy (livepages.liveWaste), worked out again only when a spend
  * value changed (the PC's report is over a megabyte). null when none was read yet.
  */
+/** Task P30.SS1.SH1.T13: a number that moves when a spend value of the copy changed. */
+export const liveSpendRev = () => {
+  const v = LIVE.values;
+  return typeof v.revOf === "function" ? v.revOf("spend") : v.rev;
+};
 export function liveWasteNow() {
   const v = LIVE.values;
-  const rev = typeof v.revOf === "function" ? v.revOf("spend") : v.rev;
+  const rev = liveSpendRev();
   const c = LIVE.waste;
   if (c && c.values === v && c.rev === rev && c.here === LIVE.here) return c.out;
   const out = livePages.liveWaste(v, LIVE.here);
