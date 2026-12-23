@@ -1610,7 +1610,7 @@ Jobs that run in the window today. Stage 2 keeps their reading jobs behind the l
 
 | Part | Does | Writes |
 | --- | --- | --- |
-| Live store poll (`livestart.js`, `livestore.js`) | Reads the store's keys, saves `live/last.json` | `SyncState.asOf`, every stored entity |
+| Live store poll (`livestart.js`, `livestore.js`) | Reads what the opened page needs from the store (`pagereads.js`), then only what changed; saves each page's cache in `live/pages/<page>/` (`pagecache.js`) | `SyncState.asOf`, every stored entity |
 | Fleet read (`lib.js` `fleetData`, `spacedockData`) | Runs `screen fleet` and `screen snapshot` | `Project.planAt`, `Task.status`, `Agent.status` |
 | Activity reader (`activity.js`) | Reads session logs | `ActivityStep.label`, `Agent.tokens7d` |
 | Limits read (`sidebar.js`) | Reads provider usage | `UsageLimit.used` |

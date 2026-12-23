@@ -96,6 +96,9 @@ const decArg = process.argv.indexOf("--decisions");
 const DECISIONS = decArg > 0 ? String(process.argv[decArg + 1]).split(",") : [];
 // --no-outage: only the live pictures and the answers; the store is never stopped.
 const NO_OUTAGE = process.argv.includes("--no-outage");
+// --cache-round: every page opened cold (no page cache yet), then again in a new window from its cache, the store left up
+// (the owner's order of 23 Dec); pictures after 1 s, and what each window loaded.
+const CACHE_ROUND = process.argv.includes("--cache-round");
 class Done extends Error {}
 const REACH = process.argv
   .flatMap((a, i) => (a === "--reach" ? [String(process.argv[i + 1])] : []))
@@ -239,16 +242,47 @@ async function closeWindow() {
   core = undefined;
 }
 
-// The fleet home's saved copy as it was: this branch saves it in its own format, which main's FleetView cannot read, so
-// it is put back as it was at the end.
-const liveDir = join(realHome, "live");
-const liveBefore = join(out, "live-before");
-if (existsSync(liveDir)) cpSync(liveDir, liveBefore, { recursive: true });
+// The page caches (live/pages) are this branch's own; main's window saves beside them (live/last.json and its parts), which
+// this run never touches. Caches already there are kept aside, so the first opening is cold, and put back at the end.
+const pagesDir = join(realHome, "live", "pages");
+const pagesBefore = join(out, "pages-before");
+if (existsSync(pagesDir)) {
+  cpSync(pagesDir, pagesBefore, { recursive: true });
+  rmSync(pagesDir, { recursive: true, force: true });
+}
+/** What the window on screen says of itself: its page's cache, and how often the mod's core was loaded (must be 1). */
+const loads = (round: string) => {
+  const s = shared();
+  for (const k of ["mp.liveSeed", "mp.libBuilds"])
+    note(`${round}: ${k} ${JSON.stringify(s[k])}`);
+};
 let storeDown = false;
 try {
   note(
     `fleet home ${realHome}; store: ${fc(["livestore", "status"]).stdout.trim().split("\n")[0]}`,
   );
+
+  if (CACHE_ROUND) {
+    for (const round of ["cold", "cached"]) {
+      await openWindow(round === "cold");
+      for (const [page, cmd] of PAGES) {
+        run(["do", cmd]);
+        await sleep(1000);
+        shot(`${round}-${page}-1s`);
+        await sleep(4000);
+        shot(`${round}-${page}-5s`);
+      }
+      // The mod was loaded a second time about 40 s after opening when it went wrong: the round lasts longer than that.
+      run(["do", "fleet-view.dashboard"]);
+      await sleep(3000);
+      shot(`${round}-dashboard-end`);
+      note(`${round}: fleetctl agent ls = ${agentLs()}`);
+      note(`${round} errors: ${errors()}`);
+      await closeWindow();
+      loads(round);
+    }
+    throw new Done();
+  }
 
   // A. store up
   await openWindow(true);
@@ -342,7 +376,7 @@ try {
     note(`C: ${k} ${JSON.stringify(sc[k])}`);
 } catch (e) {
   if (!(e instanceof Done)) throw e;
-  note("--no-outage: the store was left up; no outage pictures");
+  note("the store was left up; no outage pictures");
 } finally {
   if (kid) await closeWindow().catch(() => {});
   // The window's own notes, kept with the pictures before its folder goes: shared.json and the owner-inputs trace.
@@ -357,12 +391,13 @@ try {
     );
   }
   note(`store answers: ${storeAnswers()}`);
-  if (existsSync(liveBefore)) {
-    rmSync(liveDir, { recursive: true, force: true });
-    cpSync(liveBefore, liveDir, { recursive: true });
-    rmSync(liveBefore, { recursive: true, force: true });
-    note("the fleet home's saved copy put back as it was");
+  // Only this branch makes page caches: take the run's own away, put back any that were there.
+  rmSync(pagesDir, { recursive: true, force: true });
+  if (existsSync(pagesBefore)) {
+    cpSync(pagesBefore, pagesDir, { recursive: true });
+    rmSync(pagesBefore, { recursive: true, force: true });
   }
+  note("the fleet home's page caches are as they were");
   rmSync(appHome, { recursive: true, force: true }); // the folder this run made, and only it
   note(
     `Herdr home of the run deleted: ${appHome} (${existsSync(appHome) ? "STILL THERE" : "gone"})`,
