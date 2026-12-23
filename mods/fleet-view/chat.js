@@ -13,7 +13,7 @@ import {
   openTab, showCenter, clear, OK, BAD, colorFor, tile,
   measure, leadOf, mentionsOf, tourSizes, scrollY, listProjects, selectProject, view, say,
   isEngineProject, sendToAgent, logLocalChat, localChat, keepCenter, firstMateMessage, FIRST_MATE, liveFirstMate,
-  screenContext, showFirstMate, noFirstMate, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
+  screenContext, showFirstMate, noFirstMate, firstMateTalk, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
   sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, chatKeptTag, withChatKept, unrecordedLocal, fleetctlFor,
   readChatFile, localSpacedockPath, sayArgv,
 } from "./lib.js";
@@ -459,7 +459,7 @@ export class Chat {
       this.convMany = conv.many;
       const switched = project?.slug !== this.project?.slug;
       this.project = project;
-      if (switched) { this.pick(project?.loose ? null : agentCtxOf()); this.unread = 0; }
+      if (switched) { this.pick(project?.loose ? null : agentCtxOf()); this.unread = 0; if (project) this.fmLeft = false; }
       if (!keep && slug && project && !project.loose) {
         const sd = cachedSpacedock(project.slug);
         saveChat(slug, { path: sd?.path ?? null, fleet: sd?.fleet ?? null, voices: mainVoices(project), events }).catch(() => {});
@@ -659,6 +659,7 @@ export class Chat {
 
   // The First Mate pill's ×: back to the team chat, at its newest line (P8.SS1.SH1.T38: it was left at the oldest).
   leaveFirstMate() {
+    this.fmLeft = !this.project; // no project open: the list of projects stays until one opens (task P30.SS1.SH1.T13)
     this.fmTo = null;
     this.pickInput?.();
     try { this.draft = this.input.value(); } catch {}
@@ -1273,6 +1274,12 @@ export class Chat {
         this.input.focus();
         cx.notify();
       });
+    }
+    // Task P30.SS1.SH1.T13 (review 1): with no project open the chat is the First Mate's at once, with no project to pick
+    // ("Open a project to chat with its team" stood there). Its × goes back to the list of projects until one opens.
+    if (!this.project && !this.fmTo && !this.fmLeft && !this.openingList()) {
+      const f = firstMateTalk();
+      if (f) { this.fmTo = f; this.pickInput?.(); try { this.draft = this.input.value(); } catch {} }
     }
     const ft = shared("mp.fmTalk");
     if (ft && ft.at !== this.ftAt) {

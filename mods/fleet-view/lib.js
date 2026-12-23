@@ -3991,6 +3991,15 @@ export function watchFirstMateReply(cx, f, context, onReply, o = {}) {
 // The header's First Mate button: open the conversation with that First Mate. The chat panel opens (its terminal is
 // one click away: right-click the button, or the terminal button on the chat's pill) and every message carries the
 // screen the owner is on when it is sent; `context` here is the screen of the press, shown until the first send.
+/**
+ * Task P30.SS1.SH1.T13 (review 1): the conversation the chat shows with no project open: this machine's First Mate (else
+ * the first one known), as talkToFirstMate opens it; null when none runs.
+ */
+export function firstMateTalk() {
+  const pick = firstMates()[0] ?? null;
+  if (!pick || pick.none) return null;
+  return { address: pick.address, name: pick.name, machine: pick.machine ?? null, label: pick.label ?? "First Mate", context: screenContext(), at: 0 };
+}
 export function talkToFirstMate(fm = null) {
   const pick = fm ?? firstMates()[0] ?? null;
   if (!pick) return noFirstMate();
