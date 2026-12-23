@@ -73,6 +73,9 @@ export function readsOf(view, c = {}) {
   return [...(f ? f({ project: c.project ?? null, machine: c.machine ?? null, recent: c.recent ?? [] }) : []), ...(c.wasteList ? [WASTE_LIST] : [])];
 }
 
+/** Whether `view` reads the tasks and agents of the project in view; every other page draws that project from its summary. */
+export const readsProject = (view, c) => ["tasks", "agents"].every((b) => readsOf(view, c).some((r) => r.bucket === b));
+
 // The pages whose data is one project's: their cache is per project.
 const PER_PROJECT = new Set(["tasks-page", "project", "map", "projects-page", "bugs"]);
 

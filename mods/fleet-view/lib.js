@@ -13,7 +13,7 @@ import { loadCopy, loadCopySliced } from "./localcopy.js";
 import { seedValues, downNote, splitKey as liveSplitKey, token as liveToken } from "./livestore-read.js";
 import { asOfText } from "./chatsaved.js";
 import * as livePages from "./livepages.js";
-import { PAGES as STORE_PAGES } from "./pagereads.js";
+import { PAGES as STORE_PAGES, readsProject } from "./pagereads.js";
 import { isWatcher } from "./counts.js";
 import { DEMO_MACHINES, DEMO_STATS, DEMO_PROJECT, DEMO_EVENTS, DEMO_LIVE, DEMO_SECRETS, DEMO_USES, DEMO_LOOSE, DEMO_LOOSE_EVENTS, DEMO_LOCKS, demoBigProject, demoMachines, demoStats, DEMO_MANY_LOCKS } from "./demo.js";
 
@@ -1270,11 +1270,12 @@ export function projectCopy() {
   const atHome = home && LIVE.values.has("spacedocks", `${home}.${liveToken(at.name)}.listing`);
   return { name: at.name, machine: view().kind !== "project" && atHome ? home : own };
 }
-// The copy whose own values the pages read: "<machine>.<spacedock>" once its data is here; until then its summary is drawn.
+// The copy whose own values the pages read: "<machine>.<spacedock>" once its data is here; until then, and on a page that does
+// not read them (the Dashboard), its summary is drawn. Taken for loaded there, the project had no agent of its own.
 function copyInView() {
   if (!LIVE.pages?.ready()) return null;
   const c = projectCopy();
-  return c?.machine ? `${c.machine}.${liveToken(c.name)}` : null;
+  return c?.machine && readsProject(view(), { project: c.name, machine: c.machine }) ? `${c.machine}.${liveToken(c.name)}` : null;
 }
 /** The plan home's name in the store's keys, or null. */
 export const liveHomeName = () => LIVE.home ?? null;
