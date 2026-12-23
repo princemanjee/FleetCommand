@@ -14,7 +14,7 @@ import {
   demo, arr, planHomeFleetNow, fleetctlFor, fleetctlUrgent, freeTask, isLocalFleet, button, card, empty, iconEl,
   listProjects, loadProject, liveAgent, projectBase, spacedockLabel, taskSets, taskCacheGen, selectProject, showCenter,
   OK, WARN, BAD, INFO,
- fleetLabel, liveUsable, liveStale, liveHere, liveRevNow, liveBearingsNow, liveFleetListingNow, liveProjectsNow, spacedockRootOf, noRootError, later, pause } from "./lib.js";
+ fleetLabel, liveUsable, liveStale, liveHere, liveRevNow, liveBearingsNow, liveFleetListingNow, liveProjectsNow, spacedockRootOf, noRootError, later, pause, livePollNow } from "./lib.js";
 import { skeleton } from "./ide.js";
 import { waitingInputs, markOf, RETRYING } from "./ownerkeep.js";
 import { selectable, refLinks } from "./selectable.js";
@@ -888,6 +888,8 @@ async function confirmRead(fleet, path) {
 // Task P26.SS4.SH1.T1: how long an answer made here waits for the store to push it back before it is checked on its
 // spacedock. The feed puts a record within a second, so a long wait means the feed or the store is behind.
 export const LIVE_CONFIRM_MS = 20000;
+/** Task P30.SS1.SH1.T13: how long after an answer the store is polled for it. */
+export const LIVE_POLL_AFTER_MS = 4000;
 // `keys`: where markDone kept the answer. Task P10.SS1.SH1.T223: through `later` (lib.js), since a mod has no setTimeout;
 // the first answer that reached this code in a real window showed "`setTimeout` is not available" in the dialog.
 function confirmLater(fleet, path, id, keys) {
@@ -929,6 +931,9 @@ async function lockIn(fleet, path, id, r, said, rowPath = path) {
     // pushes it back after the watcher feeds it, and that confirms it (liveSync drops the held answer). If the store
     // has not pushed it back after LIVE_CONFIRM_MS, the decision's own spacedock is read once, as before.
     confirmLater(fleet, path, id, markDone(fleet, [path, rowPath], id, said));
+    // Task P30.SS1.SH1.T13: the store is asked again shortly after (the watcher feeds the record within a second or two),
+    // so the saved copy holds the answer; waiting for the 5-minute poll, a window closed meanwhile reopened showing it open.
+    later(G.pollAfterMs ?? LIVE_POLL_AFTER_MS, () => livePollNow());
   } else {
     const check = await confirmRead(fleet, path);
     const open = check.ok ? stillOpen(check.out, id) : null;
