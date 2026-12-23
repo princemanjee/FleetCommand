@@ -18,7 +18,6 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { openProofWindow, type ProofWindow } from "./proof-window.ts";
@@ -87,11 +86,14 @@ mkdirSync(appHome, { recursive: true });
 // The decisions answered in a row (proof decisions this task raised): --decisions <id,id,id>.
 const decArg = process.argv.indexOf("--decisions");
 const DECISIONS = decArg > 0 ? String(process.argv[decArg + 1]).split(",") : [];
-// The store is stopped and started with the Mac checkout's own CLI (the built fleetctl lacks the compose file).
-const checkout = join(homedir(), "Code", "GitHub", "FleetCommand");
+// The store's own container is stopped and started again as it is: the built fleetctl lacks the compose file, the Mac
+// checkout's branch has none, and `livestore up` from another compose file would make the container again from that
+// file. `docker stop` / `docker start` keep the same container, its settings and its data.
+const docker = existsSync("/usr/local/bin/docker")
+  ? "/usr/local/bin/docker"
+  : which("docker");
 const store = (op: "down" | "up") =>
-  spawnSync(process.execPath, ["src/cli.ts", "livestore", op], {
-    cwd: checkout,
+  spawnSync(docker, [op === "down" ? "stop" : "start", "fleet-live-store"], {
     encoding: "utf8",
     timeout: 300_000,
   });
