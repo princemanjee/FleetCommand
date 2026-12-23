@@ -405,15 +405,18 @@ export function main(argv: string[]): number {
     throw new Error(
       `the built site lacks ${missing.join(", ")} at its root; build again without --no-build`,
     );
+  // The site's address and repository name come from the tree these scripts are in: the named commit's
+  // when it runs from its own copy, never those of the branch the checkout is on.
+  const own = resolve(import.meta.dir, "..");
   // Links to Markdown sources Jekyll left as they were become the built page (or the GitHub source).
   const docsUrls = builtDocsUrls(dirs.site);
-  const fallbacks = addFallbackRedirects(dirs.site, docsUrls, baseurlOf(repo));
+  const fallbacks = addFallbackRedirects(dirs.site, docsUrls, baseurlOf(own));
   log(
     `redirects: ${fallbacks.length} written by hand where Jekyll skips an excluded name`,
   );
   const mdLinks = rewriteMdLinks(dirs.site, {
-    repo: repositoryOf(repo) ?? "",
-    baseurl: baseurlOf(repo),
+    repo: repositoryOf(own) ?? "",
+    baseurl: baseurlOf(own),
   });
   log(
     `md links: ${mdLinks.pages} to built pages, ${mdLinks.github} to GitHub source`,
@@ -422,9 +425,9 @@ export function main(argv: string[]): number {
   // Nothing read the HTML Jekyll wrote until here: every link and asset in it must reach a built
   // file, and no page may load from another site. Any problem stops the publish before it stages.
   const builtProblems = [
-    ...checkBuiltSite(dirs.site, baseurlOf(repo)),
+    ...checkBuiltSite(dirs.site, baseurlOf(own)),
     // Every old docs address must be a built redirect to a built page (P24.SS3.SH1.T4).
-    ...checkRedirects(dirs.site, docsUrls, baseurlOf(repo)),
+    ...checkRedirects(dirs.site, docsUrls, baseurlOf(own)),
   ];
   for (const p of builtProblems) console.error(`PROBLEM: ${p}`);
   log(`built-site link check: ${builtProblems.length} problem(s)`);
