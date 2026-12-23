@@ -15,11 +15,13 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  feedsFromConnz,
   type LiveStoreCommandOptions,
   runLiveStoreCommand,
 } from "../src/live-store-cli.ts";
 import {
   doctorLine,
+  joinPath,
   liveStoreSummary,
   readJoin,
   selfHealth,
@@ -245,7 +247,57 @@ test("join from the PC asks the Mac for its two users, keeps both passwords in f
   }
 });
 
-test("join on the Mac writes the users file, tells the running server to reload and never writes a password", async () => {
+// ---- task P30.SS1.SH1.T23: the Linux containers join over Docker networking ----
+
+test("inside a container join records host.docker.internal, not the Tailscale address (T23)", async () => {
+  const r = rig({ platform: "linux", inContainer: true });
+  expect(await runLiveStoreCommand(["join"], r.o)).toBe(0);
+  expect(readJoin(r.fleetHome)?.host).toBe("host.docker.internal");
+  expect(r.out.join("\n")).toContain("host.docker.internal:4222");
+  expect(r.out.join("\n")).not.toContain("100.64.0.9");
+});
+
+test("--host names the store's address by hand and wins over the Mac's answer (T23)", async () => {
+  const r = rig();
+  expect(await runLiveStoreCommand(["join", "--host", "10.1.2.3"], r.o)).toBe(
+    0,
+  );
+  expect(readJoin(r.fleetHome)?.host).toBe("10.1.2.3");
+});
+
+test("join --if-needed does nothing when joined and reachable, and joins again when the record is gone (T23)", async () => {
+  const r = rig({ platform: "linux", inContainer: true });
+  expect(await runLiveStoreCommand(["join", "--if-needed"], r.o)).toBe(0);
+  expect(r.remoteCalls.length).toBe(1);
+  expect(await runLiveStoreCommand(["join", "--if-needed"], r.o)).toBe(0);
+  expect(r.remoteCalls.length).toBe(1);
+  rmSync(joinPath(r.fleetHome), { force: true });
+  expect(await runLiveStoreCommand(["join", "--if-needed"], r.o)).toBe(0);
+  expect(r.remoteCalls.length).toBe(2);
+});
+
+test("join --if-needed fixes a record that holds the Tailscale address inside a container (T23)", async () => {
+  const r = rig({ platform: "linux", inContainer: true });
+  expect(await runLiveStoreCommand(["join", "--host", "100.64.0.9"], r.o)).toBe(
+    0,
+  );
+  expect(await runLiveStoreCommand(["join", "--if-needed"], r.o)).toBe(0);
+  expect(readJoin(r.fleetHome)?.host).toBe("host.docker.internal");
+});
+
+test("status lists the machines feeding the store, once each (T23)", () => {
+  const feeds = feedsFromConnz({
+    connections: [
+      { authorized_user: "fc-arch-feed", ip: "192.168.65.1", start: "a" },
+      { authorized_user: "fc-arch-feed", ip: "192.168.65.1", start: "b" },
+      { authorized_user: "pc-window", ip: "1.2.3.4" },
+      { authorized_user: "mac-feed", ip: "127.0.0.1" },
+    ],
+  });
+  expect(feeds.map((f) => f.machine)).toEqual(["fc-arch", "mac"]);
+});
+
+test("join on the Mac writes the users file,tells the running server to reload and never writes a password", async () => {
   const r = rig({
     platform: "darwin",
     tailscaleIp: () => "100.64.0.1",
