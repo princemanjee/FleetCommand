@@ -28,8 +28,8 @@ export const LOG_TAIL = 200;
 /** The most Ship's Log lines held in memory. */
 export const LOG_KEEP = 1000;
 
-/** A poll this often (the owner: "every couple minutes"), and at once on a click. */
-export const POLL_EVERY_MS = 120000;
+/** A poll this often (the owner, 23 Dec: every 5 minutes; every 2 was needless load), and at once on a click. */
+export const POLL_EVERY_MS = 300000;
 /** After a poll that failed, the next one this soon, so a store that comes back is read within seconds. */
 export const POLL_DOWN_MS = 10000;
 /** A whole poll ends by this time, whatever happens. */
