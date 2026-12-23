@@ -389,7 +389,7 @@ Because FleetCommand will become a public repository (decision D6), every commit
 
 - **Commit at each working step** on the Berth's branch (WIP commits are fine), not only at the end.
 - **Every `fleetctl report` pushes the branch** `fleet/cmd/<task>` to `origin`. A failed push prints one warning; the report still lands.
-- **The watcher backs this up.** Every 5 minutes it pushes each `fleet/cmd/*` branch that differs from origin, and it tells an agent whose Berth has held uncommitted changes for 30 minutes to commit.
+- **The watcher backs this up.** Every 5 minutes it pushes each `fleet/cmd/*` branch that differs from origin, and it tells an agent whose Berth has held uncommitted changes for 30 minutes to commit. A closed agent is not told.
 
 ### The Merge Guard
 

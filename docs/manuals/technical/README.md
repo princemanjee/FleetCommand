@@ -494,7 +494,7 @@ It does four jobs.
 1. It reads every registered spacedock's ledger every 500 ms, from a saved position.
 2. It subscribes to herdr-core events and saves them.
 3. It wakes the First Mate when a report needs action (`blocked`, `needs-decision`, `done`, `failed`), and runs health checks.
-4. Every 5 minutes it pushes each local `fleet/cmd/*` branch that differs from `origin`, and sends one inbox line to an agent whose berth has held uncommitted changes for more than 30 minutes (at most every 30 minutes). It writes no state of its own: git's remote-tracking refs say what origin has.
+4. Every 5 minutes it pushes each local `fleet/cmd/*` branch that differs from `origin`, and sends one inbox line to an agent whose berth has held uncommitted changes for more than 30 minutes (at most every 30 minutes, and never to a closed agent). It writes no state of its own: git's remote-tracking refs say what origin has.
 
 When a Commander turns `blocked`, or a decision opens, the watcher raises one alert: a notification with a sound (and the dock badge) on a Mac, a toast on Windows, and `notify-send` on Linux when it is installed. Without `notify-send` it logs one plain line instead. The open alerts are kept in `<fleet home>/watcher/alerts.json`, so a restart never repeats one.
 

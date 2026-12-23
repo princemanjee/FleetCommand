@@ -1608,19 +1608,18 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
                 ? autocommitAfterMs(home)
                 : o.autocommitAfterMs;
             let idle: Awaited<ReturnType<typeof commanderIdleLookup>>;
-            if (afterMs !== null) {
-              try {
-                idle = await commanderIdleLookup(
-                  o,
-                  spacedockNameOf(
-                    loadCharter(s.path).charter,
-                    s.path,
-                    process.platform as Platform,
-                  ),
-                );
-              } catch {
-                idle = undefined;
-              }
+            // Asked even with autocommit off: a closed agent is never nagged (P30.SS1.SH1.T20).
+            try {
+              idle = await commanderIdleLookup(
+                o,
+                spacedockNameOf(
+                  loadCharter(s.path).charter,
+                  s.path,
+                  process.platform as Platform,
+                ),
+              );
+            } catch {
+              idle = undefined;
             }
             try {
               const r = await berthPushPass(s.path, tracker, {
