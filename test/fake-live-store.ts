@@ -152,3 +152,22 @@ export function clientOf(s: FakeStore, values: any, cursors = new Map()) {
     pollLimitMs: 5000,
   });
 }
+
+/**
+ * Take what a test put into the window's live values away again. The check runs many test files in one process and
+ * lib.js is loaded once there, so values left behind show up as projects in the next file's pages.
+ */
+export function forgetLive(
+  // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
+  lib: any,
+  shared: { delete(key: string): unknown },
+): void {
+  const v = lib.liveValues();
+  for (const [name, m] of v.buckets)
+    for (const key of [...m.keys()]) v.set(name, key, undefined);
+  lib.setLivePages(null);
+  lib.setLiveWho({ here: null, home: null });
+  lib.setLiveState({ phase: "off", error: null });
+  shared.delete("mp.view");
+  shared.delete("mp.project");
+}
