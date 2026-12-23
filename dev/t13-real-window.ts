@@ -209,6 +209,7 @@ async function openWindow(first: boolean) {
     appHome,
     name: `fc-proof-t13r-${process.pid}`,
     show: true,
+    log: join(out, "window-output.log"),
   });
   for (let i = 0; run(["status"]).status !== 0; i++) {
     if (i > 240) throw new Error("no window");
