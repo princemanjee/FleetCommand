@@ -166,8 +166,8 @@ describe("the protocol", () => {
 });
 
 describe("starting, polling, sentences", () => {
-  test("a poll every couple of minutes, and within seconds again after one that failed (task P10.SS1.SH1.T231)", () => {
-    expect(live.POLL_EVERY_MS).toBe(120000);
+  test("a poll every 5 minutes, and within seconds again after one that failed (task P10.SS1.SH1.T231)", () => {
+    expect(live.POLL_EVERY_MS).toBe(300000); // the owner: every 5 minutes, plus on click (task P30.SS1.SH1.T13)
     expect(live.POLL_DOWN_MS).toBeLessThanOrEqual(10000);
     expect(live.POLL_LIMIT_MS).toBeLessThanOrEqual(120000);
   });
