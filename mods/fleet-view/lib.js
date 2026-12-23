@@ -3324,15 +3324,20 @@ export function claimJob(key) {
 export function lendTimer(cx, alive) {
   // Task P30.SS1.SH1.T13: the work of no view (freeTask) waits in a queue; this view's own timer starts it, so it is this
   // long-lived view's work and never that of the view that asked (work started from a closing dialog never ran).
-  const queue = (globalThis.__fvFreeQueue ??= []);
+  // Its own queue; what a lender before it (a reload) left waiting moves here.
+  const queue = [...(globalThis.__fvTimer?.queue?.splice(0) ?? [])];
   let pumping = false;
   if (typeof cx.timer?.every === "function") {
     try {
       cx.timer.every(100, (tcx) => {
-        if (!alive() || !queue.length) return;
+        if (!alive()) return;
+        const t = globalThis.__fvTimer;
+        if (t) t.pumpedAt = Date.now();
+        if (!queue.length) return;
         const c = tcx && typeof tcx.spawn === "function" ? tcx : cx;
         while (queue.length) {
           const job = queue.shift();
+          job.started = true;
           c.spawn(async () => { try { job.resolve(await job.fn()); } catch (e) { job.reject(e); } }, { owner: null });
         }
       });
@@ -3349,8 +3354,24 @@ export function lendTimer(cx, alive) {
  */
 export function freeTask(fn) {
   const t = globalThis.__fvTimer;
-  if (!t?.queue || (t.alive && !t.alive())) return Promise.resolve().then(fn);
-  return new Promise((resolve, reject) => t.queue.push({ fn, resolve, reject }));
+  // Queued only while the pump ticks (it ticks every 100 ms): before its first tick, or when its ticks stopped (a test's
+  // stand-in timer that never fires), the work runs as it is rather than wait for ever.
+  if (!t?.queue || (t.alive && !t.alive()) || !(Date.now() - (t.pumpedAt ?? -Infinity) < 1000)) return Promise.resolve().then(fn);
+  return new Promise((resolve, reject) => {
+    const job = { fn, resolve, reject, started: false };
+    t.queue.push(job);
+    // Where setTimeout runs (tests and Bun; never the window), a job the pump has not started within a second runs as it
+    // is: a stand-in timer that ticked once and never again left a test's backup writes waiting for ever.
+    try {
+      setTimeout(() => {
+        if (job.started) return;
+        job.started = true;
+        const i = t.queue.indexOf(job);
+        if (i >= 0) t.queue.splice(i, 1);
+        Promise.resolve().then(fn).then(resolve, reject);
+      }, 1000);
+    } catch {}
+  });
 }
 /** Runs `fn` after `ms`. False when no timer could be had (nothing runs then). */
 export function later(ms, fn) {

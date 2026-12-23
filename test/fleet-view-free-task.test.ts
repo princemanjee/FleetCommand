@@ -31,7 +31,12 @@ describe("freeTask", () => {
         void f();
       },
     };
+    (globalThis as Record<string, unknown>).__fvTimer = undefined; // a lender of an earlier test file is not this one
     lib.lendTimer(cx, () => true);
+    // Before the lender's timer has ticked, nothing is queued: the work runs as it is.
+    expect(await lib.freeTask(async () => "direct")).toBe("direct");
+    expect(spawned).toEqual([]);
+    (pump as unknown as (cx: unknown) => void)(cx); // it ticks: the pump runs
     let ran = false;
     const got = lib.freeTask(async () => {
       ran = true;
@@ -48,6 +53,33 @@ describe("freeTask", () => {
     });
     (pump as unknown as (cx: unknown) => void)(cx);
     await expect(bad).rejects.toThrow("no");
+  });
+
+  // The full test run: a test lent a timer whose ticks never came, and a later test's backup writes waited for ever.
+  it("a pump that has not ticked for a second is not waited on: the work runs as it is", async () => {
+    let pump: ((cx: unknown) => void) | null = null;
+    const cx = {
+      timer: {
+        after: () => {},
+        every: (_ms: number, f: (cx: unknown) => void) => {
+          pump = f;
+        },
+      },
+      spawn: () => {
+        throw new Error("must not spawn");
+      },
+    };
+    (globalThis as Record<string, unknown>).__fvTimer = undefined; // a lender of an earlier test file is not this one
+    lib.lendTimer(cx, () => true);
+    const real = Date.now;
+    try {
+      (pump as unknown as (cx: unknown) => void)(cx);
+      const t0 = real();
+      Date.now = () => t0 + 1500;
+      expect(await lib.freeTask(async () => "late")).toBe("late");
+    } finally {
+      Date.now = real;
+    }
   });
 
   it("with no timer lent (or its view gone) the work runs as it is", async () => {
