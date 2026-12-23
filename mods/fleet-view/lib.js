@@ -3505,12 +3505,18 @@ export function watchData(cx, reload, every = 4000, key = null, shown = null) {
   repeat(cx, every, (cx) => { if (!shown || shown()) { if (gate()) go(cx); } }, alive);
   // Task P30.SS1.SH1.T13: the local copy changed (a fill, or the spacedocks built from it): read it again now. A screen
   // that read before the first build otherwise kept an empty list until its timer, backed off to minutes, came round.
-  const wake = () => { if (!alive()) { COPY_WATCH.delete(wake); return; } if (shown && !shown()) return; gate.woke(); go(cx); };
+  // It only wakes this screen's own loop below: the reload runs in that loop's task. Run here, it ran with this view's cx
+  // inside the fill's job, and Herdr then reloaded the whole mod about 7 s after the first store read (every view of the
+  // first copy said "Updating…" for good).
+  let poke = null, pending = false; // a wake before the loop waits is kept, not lost
+  const wake = () => { if (!alive()) { COPY_WATCH.delete(wake); return; } if (shown && !shown()) return; const p = poke; poke = null; if (p) p(); else pending = true; };
   COPY_WATCH.add(wake);
   cx.spawn(async (cx) => {
     let at = 0;
     for (;;) {
-      try { await herdrChanged(); } catch { await cx.sleep(10000); if (!alive()) return; continue; }
+      const woke = pending ? Promise.resolve() : new Promise((resolve) => { poke = resolve; });
+      pending = false;
+      try { await Promise.race([herdrChanged(), woke]); } catch { await cx.sleep(10000); if (!alive()) return; continue; }
       if (!alive()) return;
       await cx.sleep(Math.max(300, 1500 - (Date.now() - at)));
       if (!alive()) return;
