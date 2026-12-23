@@ -287,8 +287,14 @@ try {
         shot(`${round}-${page}-1s`);
         await sleep(4000);
         shot(`${round}-${page}-5s`);
+        // A notification loads main.js again: it once brought a second copy of the mod and froze every view, so two are
+        // raised in each window ("Not in any plan"), and the pages after them must still draw.
+        if (page === "map" || page === "shipslog") {
+          run(["do", `fleet-view.plan-open:T13-proof-${round}-${page}`]);
+          await sleep(1500);
+          shot(`${round}-notice-${page}`);
+        }
       }
-      // The mod was loaded a second time about 40 s after opening when it went wrong: the round lasts longer than that.
       run(["do", "fleet-view.dashboard"]);
       await sleep(3000);
       shot(`${round}-dashboard-end`);

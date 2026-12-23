@@ -7,18 +7,10 @@
 // first copy said "Updating…" for good. Each module registers its own namespace as it loads (registerMod at its end);
 // modOf hands a run-time import that copy and asks Herdr only for a module not loaded yet.
 
-import { setShared } from "herdr";
-
 const REG = (globalThis.__fvModNs ??= {});
-// Modules loaded more than once, in load order (the last of a run is the one that was asked for): a proof run reads it.
-const TWICE = (globalThis.__fvModTwice ??= []);
 
 /** Called once by each module as it loads, with its own namespace. The newest load of a module wins. */
 export function registerMod(name, ns) {
-  if (REG[name]) {
-    TWICE.push({ name, at: Date.now() });
-    try { setShared("mp.modTwice", TWICE.slice(-200)); } catch {}
-  }
   REG[name] = ns;
 }
 
