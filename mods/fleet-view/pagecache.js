@@ -37,7 +37,7 @@ export const BASE_SAVE_EVERY_MS = 60000;
 
 /**
  * - values, cursors: the window's values and the client's cursors
- * - view(), project(): what is on screen, and the name of the project in view (or null)
+ * - view(), project(): what is on screen, and the project in view: { name, machine } (whose copy the page shows) or null
  * - wasteList(): whether the waste report's list is open
  * - meta(): { here, home }; readFile(page, name): a cache file's text or null
  * - writeFile(name, text), commit(name, page): a new file in the fleet home, and `fleetctl screen live-save <name> <page>`
@@ -49,7 +49,10 @@ export function createPages({ values, cursors, view, project, wasteList = () => 
   let loading = 0, saves = 0, baseSavedAt = -Infinity;
   const base = () => [...BASE, ...openReads(decisionsNamed(values))];
   let reading = null; // the page a read is on now: the page on screen may change while it runs
-  const current = () => cacheName(view(), { project: project() ?? null });
+  const inView = () => { const p = project(); return { project: p?.name ?? null, machine: p?.machine ?? null }; };
+  const current = () => cacheName(view(), inView());
+  // A page with no reads of its own (Mailbox, Topology, ...) is drawn from what every page shares.
+  const sharedOnly = () => readsOf(view(), inView()).length === 0;
 
   const unsub = values.onChange((bucket, key) => {
     if (loading) return; // a cache going in is not a change of it
@@ -107,26 +110,26 @@ export function createPages({ values, cursors, view, project, wasteList = () => 
      * in. `done` after a read that went well: the data is here, and what moved is saved.
      */
     plan() {
-      const v = view(), p = project() ?? null, name = cacheName(v, { project: p });
+      const v = view(), p = inView(), name = cacheName(v, p);
       let own = [];
       reading = name;
       return {
         name,
         reads: [...BASE, () => openReads(decisionsNamed(values)),
-          () => (own = readsOf(v, { project: p, recent: decisionsNamed(values).recent, wasteList: Boolean(wasteList()) })),
+          () => (own = readsOf(v, { ...p, recent: decisionsNamed(values).recent, wasteList: Boolean(wasteList()) })),
           () => (v?.kind === "dashboard" && !wasteList() && wasteHeadBare(values) ? [WASTE_LIST] : [])],
         async done() {
           const first = !ready.has(name);
           ready.add(BASE_NAME); ready.add(name);
           reading = null;
           if (dirty.has(BASE_NAME) && now() - baseSavedAt >= BASE_SAVE_EVERY_MS) { baseSavedAt = now(); await save(BASE_NAME, base()); }
-          if (dirty.has(name) || first) await save(name, own);
+          if (own.length && (dirty.has(name) || first)) await save(name, own);
         },
       };
     },
     stop() { unsub(); },
     /** Whether the page on screen has its data (else it is being read for the first time, never "none"). */
-    ready: () => ready.has(current()),
+    ready: () => ready.has(current()) || (ready.has(BASE_NAME) && sharedOnly()),
     saves: () => saves,
   };
 }

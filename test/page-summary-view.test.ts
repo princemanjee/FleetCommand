@@ -65,7 +65,7 @@ describe("the values of a project that is not in view", () => {
   it("are its summary's rows, agents and the open decision's own task", () => {
     const v = new store.LiveValues();
     fill(v);
-    const o = pages.pageValues(v, "Alpha");
+    const o = pages.pageValues(v, "mac.Alpha");
     expect(o.keys("tasks").sort()).toEqual(["mac.Beta.S1", "mac.Beta.T1"]);
     expect(o.get("agents", "mac.Beta.T1").live.status).toBe("working");
     const b = pages.liveBearings(pages.pageValues(v, null), { here: "mac" });
@@ -79,16 +79,16 @@ describe("the values of a project that is not in view", () => {
     fill(v);
     v.set("tasks", "mac.Beta.T1", { id: "T1", status: "todo", detail: "kept" });
     v.set("agents", "mac.Beta.T7", { task: "T7", name: "old", live: LIVE });
-    const o = pages.pageValues(v, "Alpha");
+    const o = pages.pageValues(v, "mac.Alpha");
     expect(o.get("tasks", "mac.Beta.T1")).toMatchObject({
       status: "doing",
       detail: "kept",
     });
     expect(o.get("agents", "mac.Beta.T7").live).toBeUndefined();
     // In view, its own values count.
-    expect(pages.pageValues(v, "Beta").get("tasks", "mac.Beta.T1").status).toBe(
-      "todo",
-    );
+    expect(
+      pages.pageValues(v, "mac.Beta").get("tasks", "mac.Beta.T1").status,
+    ).toBe("todo");
   });
 
   it("a machine that puts no summary keeps its own values", () => {

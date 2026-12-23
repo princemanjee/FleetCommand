@@ -33,7 +33,7 @@ function windowOn(home: string, s: FakeStore) {
     values,
     cursors,
     view: () => at.view,
-    project: () => at.project,
+    project: () => (at.project ? { name: at.project, machine: "mac" } : null),
     meta: () => ({ here: "pc", home: "mac" }),
     readFile: async (page: string, name: string) => {
       const p = join(home, "live", "pages", page, name);
@@ -142,7 +142,7 @@ describe("a page's cache", () => {
         b.values.keys("tasks").every((k: string) => k.includes("Alpha")),
       ).toBe(true);
       const text = readFileSync(
-        join(home, "live", "pages", "tasks-page--Alpha", "last.json"),
+        join(home, "live", "pages", "tasks-page--Alpha--mac", "last.json"),
         "utf8",
       );
       expect(text.includes("Beta.T")).toBe(false);
@@ -175,12 +175,12 @@ describe("a page's cache", () => {
       ).toBe(true);
       expect(
         existsSync(
-          join(home, "live", "pages", "tasks-page--Alpha", "last.json"),
+          join(home, "live", "pages", "tasks-page--Alpha--mac", "last.json"),
         ),
       ).toBe(true);
-      expect(existsSync(join(home, "live", "pages", "tasks-page--Beta"))).toBe(
-        false,
-      );
+      expect(
+        existsSync(join(home, "live", "pages", "tasks-page--Beta--mac")),
+      ).toBe(false);
     }));
 
   test("a quiet read saves nothing again", () =>
@@ -224,6 +224,32 @@ describe("a page's cache", () => {
       await w.pages.open();
       await w.poll();
       expect(w.values.keys("decisions").length).toBe(2);
+    }));
+
+  test("a page with nothing of its own is drawn from the shared cache", () =>
+    withHome(async (home) => {
+      const s = filled();
+      const a = windowOn(home, s);
+      a.at.view = { kind: "mailbox" };
+      await a.pages.open();
+      expect(a.pages.ready()).toBe(false);
+      await a.poll();
+      const b = windowOn(home, s);
+      b.at.view = { kind: "mailbox" };
+      await b.pages.open();
+      expect(b.pages.ready()).toBe(true);
+    }));
+
+  test("only the copy the page shows is read, not every machine's", () =>
+    withHome(async (home) => {
+      const s = filled();
+      s.put("tasks", "pc.Alpha.T1", { id: "T1", status: "todo" });
+      const w = windowOn(home, s);
+      await w.pages.open();
+      await w.poll();
+      expect(
+        w.values.keys("tasks").every((k: string) => k.startsWith("mac.")),
+      ).toBe(true);
     }));
 
   test("live-save refuses a page name that leaves the pages folder", () =>

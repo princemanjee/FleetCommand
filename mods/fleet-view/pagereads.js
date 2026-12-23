@@ -14,8 +14,9 @@ export const BASE = [
   { bucket: "spacedocks", filter: "*.*.summary" },
 ];
 
-const ofProject = (project, ...buckets) =>
-  (project ? buckets.map((bucket) => ({ bucket, filter: `*.${token(project)}.>` })) : []);
+// One copy of the project, the one the page shows (`machine`); the other machines' copies are in their summaries.
+const ofProject = (c, ...buckets) =>
+  (c.project ? buckets.map((bucket) => ({ bucket, filter: `${c.machine ? token(c.machine) : "*"}.${token(c.project)}.>` })) : []);
 
 // The spend values: what each machine's watcher printed for panel, usage, history and waste. A waste report too big for one
 // value has its totals on its head; its list (over a megabyte on the PC) is read only when the list is opened.
@@ -25,28 +26,28 @@ const SPEND = [
 ];
 
 /**
- * Each page's own reads. `c`: { project (its name) or null, recent (keys of the newest answered decisions) }. What the other
+ * Each page's own reads. `c`: { project (its name) or null, machine (whose copy of it), recent (keys of the newest answered decisions) }. What the other
  * projects' tasks and agents come to is in their summaries, in BASE, so the Dashboard, Mailbox, Topology and Machines ask
  * for no task and no agent.
  */
 const OWN = {
   dashboard: () => [{ bucket: "spacedocks", filter: "*.*.activity" }, ...SPEND],
-  "tasks-page": (c) => ofProject(c.project, "tasks", "agents"),
-  project: (c) => ofProject(c.project, "tasks", "agents", "decisions", "bugs"),
+  "tasks-page": (c) => ofProject(c, "tasks", "agents"),
+  project: (c) => ofProject(c, "tasks", "agents", "decisions", "bugs"),
   decisions: (c) => [
     { bucket: "decisions", name: "recent", keys: c.recent ?? [] },
     { bucket: "spacedocks", filter: "*.*.dock" },
     { bucket: "assimilations", filter: ">" },
   ],
   mailbox: () => [],
-  map: (c) => [...ofProject(c.project, "tasks", "agents"), { bucket: "assimilations", filter: ">" }],
-  "projects-page": (c) => [...ofProject(c.project, "tasks", "agents"), { bucket: "spacedocks", filter: "*.*.dock" }],
+  map: (c) => [...ofProject(c, "tasks", "agents"), { bucket: "assimilations", filter: ">" }],
+  "projects-page": (c) => [...ofProject(c, "tasks", "agents"), { bucket: "spacedocks", filter: "*.*.dock" }],
   topology: () => [],
   machines: () => [],
   vm: () => [],
   spend: () => SPEND,
   shipslog: () => [{ bucket: "log", tail: true }],
-  bugs: (c) => [{ bucket: "bugs", filter: ">" }, ...ofProject(c.project, "tasks")],
+  bugs: (c) => [{ bucket: "bugs", filter: ">" }, ...ofProject(c, "tasks")],
   assimilations: () => [{ bucket: "assimilations", filter: ">" }],
 };
 
@@ -69,7 +70,7 @@ export const PAGES = Object.keys(OWN);
 /** The page's own reads for `view` (shared "mp.view"); BASE is read beside them. */
 export function readsOf(view, c = {}) {
   const f = OWN[view?.kind];
-  return [...(f ? f({ project: c.project ?? null, recent: c.recent ?? [] }) : []), ...(c.wasteList ? [WASTE_LIST] : [])];
+  return [...(f ? f({ project: c.project ?? null, machine: c.machine ?? null, recent: c.recent ?? [] }) : []), ...(c.wasteList ? [WASTE_LIST] : [])];
 }
 
 // The pages whose data is one project's: their cache is per project.
@@ -78,7 +79,7 @@ const PER_PROJECT = new Set(["tasks-page", "project", "map", "projects-page", "b
 /** The name of the file the page's data is kept in on this machine: one per page, and per project where it shows one. */
 export function cacheName(view, c = {}) {
   const kind = token(view?.kind ?? "dashboard");
-  return PER_PROJECT.has(view?.kind) && c.project ? `${kind}--${token(c.project)}` : kind;
+  return PER_PROJECT.has(view?.kind) && c.project ? `${kind}--${token(c.project)}${c.machine ? `--${token(c.machine)}` : ""}`.slice(0, 120) : kind;
 }
 
 /** Whether `key` is one of the pattern's keys. */
