@@ -1387,17 +1387,18 @@ export async function runProjectsBuild(sleep) {
   const who = { rev, here: LIVE.here, home: LIVE.home ?? null };
   d.set = new Set(); d.all = false;
   const from = Date.now();
-  let slices = 0, longest = 0, done = false;
+  let slices = 0, longest = 0, done = false, sliceAt = Date.now();
   LIVE.projError = null;
   try {
     const steps = livePages.liveProjectSteps(LIVE.values, opts);
     for (;;) {
-      const t = Date.now();
       const r = steps.next();
-      longest = Math.max(longest, Date.now() - t);
+      longest = Math.max(longest, Date.now() - sliceAt);
       if (r.done) { LIVE.proj = { ...who, list: r.value }; LIVE.projGen = (LIVE.projGen ?? 0) + 1; cacheSpacedocks(r.value); done = true; break; }
+      if (Date.now() - sliceAt < 25) continue; // a short step: the next one in the same slice
       slices++;
       await sleep(1);
+      sliceAt = Date.now();
     }
   } catch (e) {
     LIVE.projError = String(e?.stack ?? e?.message ?? e).slice(0, 600);
