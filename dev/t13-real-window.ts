@@ -171,6 +171,16 @@ async function openWindow(first: boolean) {
       join(appHome, "window.json"),
       JSON.stringify({ state: "windowed", bounds: [40, 40, 1900, 1100] }),
     );
+    // Herdr's own "Updated to <version>" note shows once in a Herdr home that has not run this version; the owner's home
+    // has (its update-notes.json names it), so this new home says so too, as his does.
+    const ver = /(\d+\.\d+\.\d+)/.exec(
+      spawnSync(app, ["--version"], { encoding: "utf8" }).stdout ?? "",
+    )?.[1];
+    if (ver)
+      writeFileSync(
+        join(appHome, "update-notes.json"),
+        JSON.stringify({ last_run: ver, presented: [ver] }),
+      );
   }
   const opened = Date.now();
   kid = openProofWindow({
