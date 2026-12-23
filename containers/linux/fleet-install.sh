@@ -230,7 +230,9 @@ once() {
 join_store() {
   [ -x "$HOME/.local/bin/fleetctl" ] || return 0
   [ "${FLEET_LIVESTORE:-on}" != off ] || return 0
-  out=$("$HOME/.local/bin/fleetctl" livestore join --if-needed --hub "${FLEET_LIVESTORE_HUB:-macos}" 2>&1) && code=0 || code=$?
+  # The Mac's sector name in this container: the Mac writes it beside the relay key (/run/fleet/mac/mac-name).
+  hub="${FLEET_LIVESTORE_HUB:-$(cat /run/fleet/mac/mac-name 2>/dev/null || echo macos)}"
+  out=$("$HOME/.local/bin/fleetctl" livestore join --if-needed --hub "$hub" 2>&1) && code=0 || code=$?
   if [ -n "$out" ] || [ "$code" != 0 ]; then
     line=$(printf '%s' "$out" | tail -n 3 | tr '\n' ' ')
     if [ "$(cat "$state/livestore-last" 2>/dev/null)" != "$code $line" ]; then
@@ -240,6 +242,9 @@ join_store() {
   else
     rm -f "$state/livestore-last"
   fi
+  # The watcher is what feeds the store, and a `docker restart` ends it (nothing else starts one here). One watcher
+  # runs at a time, so starting it when one runs reports that one and exits 0.
+  "$HOME/.local/bin/fleetctl" watch --background >/dev/null 2>&1 || true
 }
 
 case "${1:-}" in

@@ -19,5 +19,14 @@ test("the keeper joins again at every pass, so a restart or an upgrade never lea
   expect(s).toContain("livestore join --if-needed");
   const loop = s.slice(s.indexOf("--watch)"));
   expect(loop).toContain("join_store");
+  // the hub is the Mac's own sector name, which the Mac writes beside the relay key; and the watcher (the feeder) is kept running
+  expect(s).toContain("/run/fleet/mac/mac-name");
+  expect(s).toContain("watch --background");
+  expect(
+    readFileSync(
+      join(import.meta.dir, "..", "scripts", "linux-fleet-join.ts"),
+      "utf8",
+    ),
+  ).toContain('"mac-name"');
   expect(s).not.toMatch(/livestore join[^\n]*100\.\d+/);
 });

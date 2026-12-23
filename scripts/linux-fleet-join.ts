@@ -185,6 +185,10 @@ export function prepareContainerKey(
   const relay = join(d.home, ".ssh", "fleet-container-relay.sh");
   writeFileSync(relay, relayScript(targets), { mode: 0o755 });
   writeFileSync(join(dir, "via.sh"), viaScript(macUser), { mode: 0o755 });
+  // The Mac's own sector name, which a container's `livestore join --hub` asks for the grant (task P30.SS1.SH1.T23).
+  const mac = targets.find((t) => t.ssh === "local");
+  if (mac)
+    writeFileSync(join(dir, "mac-name"), `${mac.name}\n`, { mode: 0o644 });
   const hostPub = [
     d.macHostKeyFile ?? "/etc/ssh/ssh_host_ed25519_key.pub",
   ].find((p) => existsSync(p));
