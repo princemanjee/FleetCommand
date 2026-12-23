@@ -101,8 +101,8 @@ describe("the values of a project that is not in view", () => {
     fill(v);
     const agents = { T1: { task: "T1", terminal: "t1", live: LIVE } };
     const echo = {
-      "T1@mac": { task: "T1@mac", terminal: "mac/t1", live: LIVE },
-      "T5@rog": { task: "T5@rog", terminal: "rog/t5", live: LIVE },
+      T1_mac: { task: "T1@mac", terminal: "mac/t1", live: LIVE },
+      T5_rog: { task: "T5@rog", terminal: "rog/t5", live: LIVE },
     };
     v.set("spacedocks", "mac.Alpha.summary", { agents, open: [], recent: [] });
     v.set("spacedocks", "pc.Alpha.summary", {
@@ -113,9 +113,9 @@ describe("the values of a project that is not in view", () => {
     const o = pages.pageValues(v, null);
     const at = (k: string) =>
       pages.agentEcho(o, read.splitKey(k), o.get("agents", k));
-    expect(at("pc.Alpha.T1@mac")).toBe(true);
+    expect(at("pc.Alpha.T1_mac")).toBe(true);
     expect(at("mac.Alpha.T1")).toBe(false);
-    expect(at("pc.Alpha.T5@rog")).toBe(false); // its own machine put nothing: it still counts
+    expect(at("pc.Alpha.T5_rog")).toBe(false); // its own machine put nothing: it still counts
   });
 
   it("a machine that puts no summary keeps its own values", () => {
@@ -198,6 +198,34 @@ describe("the Decisions page's draw", () => {
     await Promise.all(tasks);
     expect(waiting().n).toBe(3);
     expect(drawn).toBe(1);
+  });
+});
+
+describe("a page whose data is not here yet", () => {
+  it("waits for its own data, or for what every page shares; it never shows zeros, and says when the store is down", () => {
+    const at = { own: false, base: false };
+    lib.liveValues().set("fleet", "mac._.machine", { reachable: true });
+    lib.setLiveWho({ here: "mac", home: "mac" });
+    lib.setLiveState({ phase: "starting" });
+    lib.setLivePages({ ready: () => at.own, baseReady: () => at.base });
+    const wait = (kind: string) => {
+      sharedStore.set("mp.view", { kind });
+      return lib.livePageWait();
+    };
+    expect(["dashboard", "machines", "tasks-page"].map(wait)).toEqual([
+      "reading",
+      "reading",
+      "reading",
+    ]);
+    expect(wait("settings")).toBeNull();
+    at.base = true; // the summaries are here: a project page draws them while its plan is read
+    expect(["dashboard", "spend", "tasks-page", "decisions"].map(wait)).toEqual(
+      ["reading", "reading", null, null],
+    );
+    lib.setLiveState({ phase: "down", error: "no answer" });
+    expect(wait("dashboard")).toBe("down");
+    at.own = true;
+    expect(wait("dashboard")).toBeNull();
   });
 });
 

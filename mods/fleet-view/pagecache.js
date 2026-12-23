@@ -129,6 +129,8 @@ export function createPages({ values, cursors, view, project, wasteList = () => 
     },
     stop() { unsub(); },
     /** Whether the page on screen has its data (else it is being read for the first time, never "none"). */
+    /** Whether what every page shares is here (from its cache or a read). */
+    baseReady: () => ready.has(BASE_NAME),
     ready: () => ready.has(current()) || (ready.has(BASE_NAME) && sharedOnly()),
     saves: () => saves,
   };

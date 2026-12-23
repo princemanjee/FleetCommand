@@ -435,7 +435,9 @@ async function readLog() {
 
 // The count of lines waiting on the owner is shared (shared "mp.shipslogN") for the header.
 export async function loadShipsLog() {
+  const here = livePageReady(); // read before the log's lines were in: empty, and read again once they are
   await readLog();
+  S.readWhole = here;
   const n = waitingOnOwner(S.log).length;
   if (shared("mp.shipslogN") !== n) setShared("mp.shipslogN", n);
 }
@@ -711,7 +713,7 @@ function conversationColumn(t, cx, own) {
         .child(input ? Input.new(input).flex_1().h(26).text_size(T.text.sm).text_color(t.foreground) : div().flex_1()))
       .child(iconButton(t, "mp-sl-send", "send", (_e, cx) => sendReply(cx, input), S.sending ? "Sending…" : "Send (Enter)", { size: T.h.btn, color: t.accent })))
     .child(scrollY("mp-sl-lines", v_flex().when(Boolean(scroll), (el) => el.track_scroll(scroll))
-      .when(lines.length === 0, (el) => el.child(emptyLine(t, "mp-sl-empty", S.at && livePageReady() ? "Nobody has spoken here yet." : "Loading…")))
+      .when(lines.length === 0, (el) => el.child(emptyLine(t, "mp-sl-empty", S.at && S.readWhole !== false ? "Nobody has spoken here yet." : "Loading…")))
       .children(lines.map((e, i) => line(t, e, i, waitingSet, showSource)))));
 }
 
@@ -723,7 +725,7 @@ export function shipslogView(ws, t, cx) {
     const choices = S.choices.length ? S.choices : fleetChoicesNow();
     const needsFetch = targetFleets(fleetSel, choices).some((f) => !S.fleetSources.has(f));
     if (needsFetch && !S.loading) refresh(cx);
-  } else if (!S.loading && now() - S.at > REFRESH_MS) {
+  } else if (!S.loading && (now() - S.at > REFRESH_MS || (S.readWhole === false && livePageReady()))) {
     refresh(cx);
   }
   const scopeBar = h_flex().id("mp-sl-scope").flex_none().px(16).py(8).gap(T.sp.lg).items_center().flex_wrap().border_b_1().border_color(t.border)

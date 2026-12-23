@@ -287,7 +287,8 @@ function planItemOf(values, m, sd, id, v) {
  * Task P30.SS1.SH1.T13: whether the agent value at `p` (a splitKey) is another machine's agent seen from here: its terminal
  * names that machine ("mac/t2p0") and that machine put its own value for the same task. Every machine of the fleet puts
  * such an echo, and counting them listed one agent once per machine. An echo whose owner put nothing still counts.
- * The watcher names an echo with its machine ("<task>@mac", src/livestore-agents.ts); an older one used the bare task.
+ * The watcher names an echo with its machine ("<task>@mac", src/livestore-agents.ts; "@" is "_" in the key, so the task the
+ * value names is read, not the key); an older one used the bare task.
  */
 export function agentEcho(values, p, v) {
   const t = str(v?.terminal);
@@ -295,12 +296,13 @@ export function agentEcho(values, p, v) {
   if (cut <= 0) return false;
   const owner = t.slice(0, cut);
   if (owner === p.machine) return false;
-  const own = p.id.endsWith(`@${owner}`) ? p.id.slice(0, -owner.length - 1) : p.id;
+  const named = str(v?.task);
+  const own = named.endsWith(`@${owner}`) ? named.slice(0, -owner.length - 1) : p.id;
   if (values.get("agents", key(owner, p.spacedock, own)) != null) return true;
   // No value from the owner: the echo of the first machine (in name order) that put it stands for all of them.
   for (const m of machinesWithValues(values)) {
     if (m >= p.machine) break;
-    if ([own, `${own}@${owner}`].some((id) => str(values.get("agents", key(m, p.spacedock, id))?.terminal) === t)) return true;
+    if ([own, `${own}_${owner}`].some((id) => str(values.get("agents", key(m, p.spacedock, id))?.terminal) === t)) return true;
   }
   return false;
 }
