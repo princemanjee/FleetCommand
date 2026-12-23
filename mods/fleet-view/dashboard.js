@@ -7,7 +7,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { shared, setShared, run } from "herdr";
 import {
-  demo, agentCount, isWatcher, spacedockLabel, listAllProjects, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, selectProject, showCenter, hp, toast, startAgent,
+  demo, agentCount, fleetAgents, isWatcher, spacedockLabel, listAllProjects, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, selectProject, showCenter, hp, toast, startAgent,
   vmStats, agentAvatar, clear, arr, tile, colorFor, OK, WARN, BAD, INFO, TASK_COLOR, PRIO,
   say, taskSets, taskCopies,
   showAgentTerminal, agentMachine, machineChip, agentTags, tagChips, machineShort, shortAgentName,
@@ -278,9 +278,11 @@ export function dashboardRows(P = S.projects, mail = S.mail, gone = S.gone) {
       approve: canApprove ? (cx) => approve(cx, it) : null,
       open: (cx) => startReply(cx, it) });
   }
+  // Task P30.SS1.SH1.T10: each agent once: every spacedock of a fleet lists the same agents, so a working agent was a row per spacedock.
+  const once = new Map(fleetAgents(P).map((x) => [x.a, x.p]));
   for (const p of P) {
     for (const a of p.agents ?? []) {
-      if (isWatcher(a)) continue;
+      if (isWatcher(a) || once.get(a) !== p) continue;
       const live = liveAgent(p, a.name);
       if (!live) continue;
       const task = p.loose ? null : currentTask(p, a.name);

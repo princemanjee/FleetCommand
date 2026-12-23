@@ -137,7 +137,7 @@ const run = (a: string[]) =>
 const shot = (n: string) => {
   const f = join(out, `${n}.png`);
   const r = run(["shot", f]);
-  note(`frame: ${f} ${r.status === 0 ? "" : r.stderr}`);
+  note(`frame: ${n}.png ${r.status === 0 ? "" : r.stderr}`);
 };
 const shared = (k: string) => {
   try {
@@ -310,7 +310,7 @@ try {
   ] as const) {
     await openWindow(tag, view);
     await until(() => phase() === "live", 60_000, `${tag}: the window is live`);
-    await sleep(7000);
+    await sleep(20_000);
     shot(`${tag}-1-live`);
     note(
       `${tag}: Map line (shared mp.mapSub) = ${JSON.stringify(shared("mp.mapSub"))} (agent ls working = ${lsWorking})`,
