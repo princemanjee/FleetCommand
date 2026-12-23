@@ -124,20 +124,28 @@ export function makeBackup(io) {
   }
   async function appendNow(obj, now) {
     const line = `${JSON.stringify(obj)}\n`;
+    const tag = String(obj?.id ?? `${obj?.receipt ?? ""} ${obj?.step ?? ""}`);
+    const st = (m) => { try { io.step?.(`${tag}: ${m}`); } catch {} };
+    st("start");
     const day = dayOf(now);
     let last = null;
     let made = false;
     for (let i = 0; i < APPEND_TRIES; i++) {
+      st(`try ${i}: INDEX`);
       const parts = (await names(false)).map((n) => partOf(n, day)).filter((n) => n > 0);
       let n = parts.length ? Math.max(...parts) : 1;
+      st(`read part ${n}`);
       let old = await io.read(path(partName(day, n)));
+      st(`part read: ${old == null ? "none" : old.length}`);
       if (old != null) await index(partName(day, n)); // a part on disk that INDEX does not name yet
       if (old != null && old.length > 0 && old.length + line.length > PART_MAX) { n++; old = await io.read(path(partName(day, n))); }
       const lead = old && !old.endsWith("\n") ? "\n" : ""; // a torn last line must not swallow this one
       const file = path(partName(day, n));
       await index(partName(day, n));
       try {
+        st("write");
         await io.write(file, (old ?? "") + lead + line, old ?? null);
+        st("written");
       } catch (e) {
         last = e;
         io.log?.(`write ${file}: ${String(e?.message ?? e)}`);
@@ -147,6 +155,7 @@ export function makeBackup(io) {
         continue;
       }
       const back = await io.read(file);
+      st(`read back: ${back == null ? "none" : back.includes(line) ? "holds it" : "lacks it"}`);
       if (back != null && back.includes(line)) return { file, line };
       last = new Error(`${file} did not hold the line when read back`);
       io.log?.(last.message);
@@ -158,6 +167,7 @@ export function makeBackup(io) {
     append(obj, now = Date.now()) {
       // Task P30.SS1.SH1.T13: through io.run, work that belongs to no view, so a dialog that closes mid-write never leaves
       // the write (and every append after it) waiting for ever.
+      try { io.step?.(`${String(obj?.id ?? obj?.receipt ?? "")}: queued`); } catch {}
       const run = chain.then(() => (io.run ? io.run(() => appendNow(obj, now)) : appendNow(obj, now)));
       chain = run.catch(() => {});
       return run;

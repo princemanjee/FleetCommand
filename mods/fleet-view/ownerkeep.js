@@ -10,7 +10,7 @@
 // and has no "delivered" receipt is sent again every RETRY_MS, after a window restart too, until it lands; fleetctl
 // knows it by its id (`say --input`, `answer --input`), so a send that did land before a crash is not written twice.
 // Until then the line carries the mark inputMark() gives ("Not yet delivered, retrying"). Nothing is ever dropped.
-import { appHome, readTextFile, writeTextFile } from "herdr";
+import { appHome, readTextFile, writeTextFile, setShared } from "herdr";
 import * as fs from "./safefs.js";
 import { makeBackup, newInputId, standing, inputMark, plainError, RETRYING } from "./ownerinputs.js";
 import { fleetctlUrgent, sleepMs, freeTask } from "./lib.js";
@@ -31,9 +31,19 @@ function backup() {
     write: (p, text, expected) => writeTextFile(p, text, expected),
     mkdir: (d) => fs.mkdir(d, { recursive: true }),
     log: (m) => trace(`backup: ${m}`),
-    run: freeTask, // task P30.SS1.SH1.T13: a write never ends with the dialog that started it
+    // Task P30.SS1.SH1.T13: a write never ends with the dialog that started it; each step noted (backupStep) for a proof.
+    run: (fn) => { backupStep("run: handed to a task of no view"); return freeTask(() => { backupStep("run: the task runs"); return fn(); }); },
+    step: backupStep,
   });
   return BACKUP;
+}
+// Task P30.SS1.SH1.T13: each step of each backup append, with its time, in shared "mp.backupSteps" (the last 80), so a proof
+// run can see which step of an answer's backup line never ended.
+const STEPS = (globalThis.__fvBackupSteps ??= []);
+function backupStep(m) {
+  STEPS.push(`${new Date().toISOString().slice(11, 23)} ${String(m).slice(0, 200)}`);
+  while (STEPS.length > 80) STEPS.shift();
+  try { setShared("mp.backupSteps", [...STEPS]); } catch {}
 }
 /** Tests point the backup at their own files. */
 export function setBackupForTest(b) { BACKUP = b; S.states.clear(); S.started = false; }

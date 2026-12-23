@@ -256,6 +256,7 @@ try {
     "mp.dashRefresh",
     "mp.decisions",
     "mp.decSave",
+    "mp.backupSteps",
   ])
     note(`A: ${k} ${JSON.stringify(sa[k])}`);
   if (NO_OUTAGE) throw new Done();
