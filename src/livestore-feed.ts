@@ -11,9 +11,12 @@
 // does nothing: no connection, no files.
 import { createHash } from "node:crypto";
 import {
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readFileSync,
+  readSync,
   renameSync,
   statSync,
   writeFileSync,
@@ -22,7 +25,14 @@ import { join } from "node:path";
 import { cachedStraysFor, readStrayCache } from "./clones.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { type LedgerRecord, ledgerPath, parseLedgerLine } from "./ledger.ts";
-import { openSync, readSync, closeSync } from "node:fs";
+import {
+  type Connect,
+  feedUser,
+  type JoinRecord,
+  readJoin,
+  SECRET_FEED,
+  tcpUrl,
+} from "./livestore-health.ts";
 import {
   type AgentPass,
   agentPassChanges,
@@ -41,15 +51,6 @@ import {
   STORE_LIMIT,
   spendReadChanges,
 } from "./livestore-keys.ts";
-import type { SpendReads } from "./livestore-spend.ts";
-import {
-  type Connect,
-  feedUser,
-  type JoinRecord,
-  readJoin,
-  SECRET_FEED,
-  tcpUrl,
-} from "./livestore-health.ts";
 import {
   connectNats,
   ensureBucket,
@@ -61,6 +62,8 @@ import {
   type NatsConn,
   streamSubjects,
 } from "./livestore-nats.ts";
+import type { SpendReads } from "./livestore-spend.ts";
+import { SUMMARY_BUCKETS, Summaries } from "./livestore-summary.ts";
 import { storeDir } from "./livestore-users.ts";
 import { planPath } from "./plan-store.ts";
 import { readSecret, type SecretOptions } from "./secret-store.ts";
@@ -72,6 +75,8 @@ export const PLAN_HASHES_FILE = "plan-hashes.json";
 export const FEED_BATCH = 200;
 /** Puts in flight at once (each is to a different key). */
 const PUT_PARALLEL = 32;
+/** How many stored values are read at once. */
+const READ_PARALLEL = 32;
 
 export interface FeedOptions {
   fleetHome: string;
@@ -200,30 +205,40 @@ export async function storedLiveAgents(
   c: NatsConn,
   machine: string,
 ): Promise<Map<string, Record<string, unknown>>> {
-  const prefix = "$KV.agents.";
+  const out = new Map<string, Record<string, unknown>>();
+  for (const [key, v] of await storedValues(c, "agents", machine))
+    if (v.live !== undefined) out.set(idOf("agents", key), v);
+  return out;
+}
+
+/** Every value of `machine` in `bucket`, by key, read a few dozen at a time. */
+async function storedValues(
+  c: NatsConn,
+  bucket: string,
+  machine: string,
+): Promise<Map<string, Record<string, unknown>>> {
+  const prefix = `$KV.${bucket}.`;
   const subjects = await streamSubjects(
     c,
-    "KV_agents",
+    `KV_${bucket}`,
     `${prefix}${machine}.>`,
   );
   const out = new Map<string, Record<string, unknown>>();
-  for (const s of subjects) {
-    const key = s.slice(prefix.length);
-    const got = await kvGet(c, "agents", key);
-    if (got === null) continue; // a deleted key's marker
-    let v: unknown;
-    try {
-      v = JSON.parse(got.value);
-    } catch {
-      continue;
-    }
-    if (
-      v &&
-      typeof v === "object" &&
-      (v as { live?: unknown }).live !== undefined
-    )
-      out.set(idOf("agents", key), v as Record<string, unknown>);
-  }
+  for (let i = 0; i < subjects.length; i += READ_PARALLEL)
+    await Promise.all(
+      subjects.slice(i, i + READ_PARALLEL).map(async (s) => {
+        const key = s.slice(prefix.length);
+        const got = await kvGet(c, bucket, key);
+        if (got === null) return; // a deleted key's marker
+        try {
+          const v: unknown = JSON.parse(got.value);
+          if (v && typeof v === "object")
+            out.set(key, v as Record<string, unknown>);
+        } catch {
+          /* not a value of ours */
+        }
+      }),
+    );
   return out;
 }
 
@@ -271,6 +286,9 @@ class LiveFeed implements Feed {
   private liveAgents = new Set<string>();
   /** Whether `liveAgents` was read from the store since this feed started. */
   private liveSeeded = false;
+  /** Each spacedock's summary, kept from every value put; read from the store once after a start. */
+  private readonly summaries: Summaries;
+  private summariesSeeded = false;
   /** Values left out for being over PUT_LIMIT, by `<bucket>/<key>`: their size when last said. */
   private readonly oversize = new Map<string, number>();
   private readonly dir: string;
@@ -284,6 +302,7 @@ class LiveFeed implements Feed {
     this.dir = storeDir(o.fleetHome);
     this.machine = nameToken(joined.machine);
     this.now = o.now ?? Date.now;
+    this.summaries = new Summaries(this.now);
   }
 
   status(): FeedStatus {
@@ -314,9 +333,11 @@ class LiveFeed implements Feed {
   private async run(): Promise<void> {
     try {
       const c = await this.connection();
+      await this.seedSummaries(c);
       await this.tail(c);
       await this.plans(c);
       await this.state(c);
+      await this.putSummaries(c);
       if (this.failures > 0) this.o.log?.("live store: feed is back");
       this.failures = 0;
       this.lastError = undefined;
@@ -400,10 +421,41 @@ class LiveFeed implements Feed {
           this.puts += 1;
         }),
       );
-    for (const ch of list)
-      if (ch.op === "put") this.cache.set(idOf(ch.bucket, ch.key), ch.value);
-      else if (ch.op === "delete")
-        this.cache.set(idOf(ch.bucket, ch.key), null);
+    for (const ch of list) {
+      if (ch.op !== "put" && ch.op !== "delete") continue;
+      const v = ch.op === "put" ? ch.value : null;
+      this.cache.set(idOf(ch.bucket, ch.key), v);
+      this.summaries.note(ch.bucket, ch.key, v);
+    }
+  }
+
+  /** What this machine already has in the store, into the summaries (once after a start, before anything new is put). */
+  private async seedSummaries(c: NatsConn): Promise<void> {
+    if (this.summariesSeeded) return;
+    for (const b of SUMMARY_BUCKETS)
+      for (const [key, v] of await storedValues(c, b, this.machine))
+        this.summaries.note(b, key, v);
+    this.summariesSeeded = true;
+  }
+
+  /** The summaries that moved this pass, after the values they are made of; one the store already holds is not put. */
+  private async putSummaries(c: NatsConn): Promise<void> {
+    const changes = this.summaries.changes();
+    if (changes.length === 0) return;
+    const id = (ch: KeyChange) => idOf(ch.bucket, ch.key);
+    await this.fetch(
+      c,
+      changes.map(id).filter((i) => !this.cache.has(i)),
+    );
+    await this.send(
+      c,
+      changes.filter(
+        (ch) =>
+          ch.op === "put" &&
+          JSON.stringify(this.cache.get(id(ch))) !== JSON.stringify(ch.value),
+      ),
+    );
+    this.summaries.sent();
   }
 
   /** This machine's agents that the store shows with a live status, into `liveAgents` (once, after a start). */

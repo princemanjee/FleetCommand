@@ -25,8 +25,8 @@ import {
   POSITIONS_FILE,
   storedLiveAgents,
 } from "../src/livestore-feed.ts";
-import { runWatcher } from "../src/watcher.ts";
 import { type JoinRecord, writeJoin } from "../src/livestore-health.ts";
+import type { MachinePass } from "../src/livestore-keys.ts";
 import {
   connectNats,
   kvGet,
@@ -34,9 +34,9 @@ import {
   NatsError,
   type NatsMessage,
 } from "../src/livestore-nats.ts";
-import type { MachinePass } from "../src/livestore-keys.ts";
 import { storeDir } from "../src/livestore-users.ts";
-import { storeSecret, type SecretBackend } from "../src/secret-store.ts";
+import { type SecretBackend, storeSecret } from "../src/secret-store.ts";
+import { runWatcher } from "../src/watcher.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -449,17 +449,58 @@ test("a plan task that changed is one put, not the whole plan; a task gone is de
   write(items("one, changed"));
   await feed?.pass();
   const taskPuts = store.puts() - before;
-  // the changed task, and the machine's own beat at most; never the three tasks
+  // the changed task, the spacedock's summary and the machine's own beat at most; never the three tasks
   expect(
     JSON.parse(store.kv.get("$KV.tasks.pc.dock.P1.T1") as string).title,
   ).toBe("one, changed");
-  expect(taskPuts).toBeLessThanOrEqual(2);
+  expect(taskPuts).toBeLessThanOrEqual(3);
   const before2 = store.puts();
   await Bun.sleep(20);
   write(items("one, changed").slice(0, 2));
   await feed?.pass();
   expect(store.deleted).toContain("$KV.tasks.pc.dock.P1.T3");
-  expect(store.puts() - before2).toBeLessThanOrEqual(2);
+  expect(store.puts() - before2).toBeLessThanOrEqual(3);
+});
+
+test("the summary follows the plan, and a feed started again puts it only when it changed", async () => {
+  const r = await rig();
+  r.join();
+  const store = fakeStore();
+  const plan = join(r.dock, ".fleet", "ledger", "plan.json");
+  const write = (status: string) =>
+    writeFileSync(
+      plan,
+      JSON.stringify({
+        title: "plan",
+        items: [
+          { id: "P1.T1", level: "task", title: "one", status },
+          { id: "P1.T2", level: "task", title: "two", status: "todo" },
+        ],
+      }),
+    );
+  mkdirSync(join(r.dock, ".fleet"), { recursive: true });
+  write("todo");
+  const make = () =>
+    createFeed({
+      fleetHome: r.home,
+      secrets: r.secrets,
+      connect: store.connect,
+      spacedocks: () => [{ name: "dock", path: r.dock }],
+    });
+  const key = "$KV.spacedocks.pc.dock.summary";
+  const counts = () => JSON.parse(store.kv.get(key) as string).counts;
+  await make()?.pass();
+  expect(counts()).toEqual({ "task:todo": 2 });
+  // Started again with nothing new: the summary it works out is the one the store holds, so it is not put (the space
+  // added after it is still there).
+  store.kv.set(key, `${store.kv.get(key)} `);
+  const again = make();
+  await again?.pass();
+  expect(store.kv.get(key)?.endsWith(" ")).toBe(true);
+  await Bun.sleep(20);
+  write("doing");
+  await again?.pass();
+  expect(counts()).toEqual({ "task:doing": 1, "task:todo": 1 });
 });
 
 test("a feed started again on the same positions does not resend, and reads values it needs from the store", async () => {

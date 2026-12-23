@@ -1013,7 +1013,16 @@ export function spendReadChanges(
   if (new TextEncoder().encode(text).length > VALUE_LIMIT) {
     const rev = textRev(text);
     const parts = Math.ceil(text.length / SPEND_PART_CHARS);
-    head = { ok: obj(read).ok === true, parts, rev, chars: text.length };
+    // Task P30.SS1.SH1.T13: the report without its list, so a page that shows only its totals (the Dashboard's Dollars
+    // wasted) needs no part.
+    const { entries: _list, ...brief } = obj(obj(read).json);
+    head = {
+      ok: obj(read).ok === true,
+      parts,
+      rev,
+      chars: text.length,
+      ...(id === "waste" ? { brief } : {}),
+    };
     if (JSON.stringify(held) === JSON.stringify(head)) return [];
     for (let i = 0; i < parts; i++)
       out.push({

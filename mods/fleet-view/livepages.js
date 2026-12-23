@@ -39,6 +39,11 @@ export function spendReadOf(values, machine, kind) {
   try { return JSON.parse(text); } catch { return null; }
 }
 
+/** A report whose list was not loaded, from its head: the totals, and `partial` so the list says it is being read. */
+function wasteBrief(head) {
+  return head?.ok && head.brief && typeof head.brief === "object" ? { ok: true, json: { ...head.brief, partial: true } } : null;
+}
+
 /**
  * Task P30.SS1.SH1.T13: the Dollars wasted report from the copy: this machine's when it holds the failure log, else the
  * first other machine's (by name) that does, with `fleet` naming it; else this machine's own (it says there is no log);
@@ -49,7 +54,7 @@ export function liveWaste(values, here) {
   for (const k of values.keys("spend")) {
     const m = /^(.+)\._\.waste$/.exec(k)?.[1];
     if (!m) continue;
-    const r = spendReadOf(values, m, "waste");
+    const r = spendReadOf(values, m, "waste") ?? wasteBrief(values.get("spend", k));
     const j = r?.ok ? r.json : null;
     if (j && typeof j === "object" && !Array.isArray(j) && "count" in j) reps.set(m, j);
   }
@@ -57,6 +62,52 @@ export function liveWaste(values, here) {
   if (own?.file != null) return own;
   for (const m of [...reps.keys()].sort()) if (m !== here && reps.get(m).file != null) return { ...reps.get(m), fleet: m };
   return own;
+}
+
+/**
+ * Task P30.SS1.SH1.T13 (the owner's order of 23 Dec 12:16): the values as the pages read them when only the project in view
+ * (`inView`, its key token, or null) has its tasks and agents loaded. For every other spacedock the tasks and agents come
+ * from its summary (src/livestore-summary.ts): the ones not finished or finished this week, and the agents that run or
+ * wait. Where that project was opened earlier in this window, its loaded values stay below the summary's newer rows. The
+ * other buckets, and a spacedock whose machine puts no summary, are the values as they are.
+ */
+export function pageValues(values, inView) {
+  const over = { tasks: new Map(), agents: new Map() };
+  const summed = new Set(); // "<machine>.<spacedock>" read from its summary
+  for (const [k, v] of values.entries("spacedocks")) {
+    const p = splitKey(k);
+    if (p?.id !== "summary" || !v || p.spacedock === inView) continue;
+    const at = `${p.machine}.${p.spacedock}`;
+    summed.add(at);
+    for (const row of arr(v.tasks)) {
+      const { progress, ...item } = obj(row);
+      const id = str(item.id);
+      if (id) over.tasks.set(`${at}.${id}`, { ...obj(values.get("tasks", `${at}.${id}`)), ...item, ...(progress ? { progressOf: progress } : {}) });
+    }
+    for (const [id, a] of Object.entries(obj(v.agents))) over.agents.set(`${at}.${id}`, { ...obj(values.get("agents", `${at}.${id}`)), ...a });
+  }
+  const ofSummary = (k) => { const p = splitKey(k); return Boolean(p) && summed.has(`${p.machine}.${p.spacedock}`); };
+  // An agent loaded earlier that the summary no longer lists does not run any more.
+  const settled = (bucket, k, v) => {
+    if (bucket !== "agents" || !v?.live || !ofSummary(k)) return v;
+    const { live, ...rest } = v;
+    return rest;
+  };
+  const get = (bucket, k) => over[bucket]?.get(k) ?? settled(bucket, k, values.get(bucket, k));
+  const keys = (bucket) => {
+    const list = values.keys(bucket);
+    if (!over[bucket]) return list;
+    const have = new Set(list);
+    return [...list, ...[...over[bucket].keys()].filter((k) => !have.has(k))];
+  };
+  return {
+    get, keys,
+    has: (bucket, k) => Boolean(over[bucket]?.has(k)) || values.has(bucket, k),
+    entries: (bucket) => (over[bucket] ? keys(bucket).map((k) => [k, get(bucket, k)]) : values.entries(bucket)),
+    revOf: (...b) => (typeof values.revOf === "function" ? values.revOf(...b, "spacedocks") : values.rev),
+    get rev() { return values.rev; },
+    get asOf() { return values.asOf; },
+  };
 }
 
 /** Machines that have put a state value (`<m>._.machine`); when none has, every machine the other buckets name. */
@@ -361,6 +412,8 @@ export function* liveProjectSteps(values, { here, build, slug, normalizeAgent, f
       agents: normalized, planItems, sprints: planItems.filter((x) => x.level === "sprint"), spaceStations: view.spaceStations, ships: view.ships,
       berths: arr(listing.berths), sources: [], skillSources: [], holds: [], health: listing.health ?? null, tasks: view.tasks,
       planAt: Number.isFinite(listing.planAt) ? new Date(listing.planAt).toISOString() : null, memory: null,
+      // How many items there are by "<level>:<status>", where the machine puts a summary: `planItems` may be its short rows.
+      counts: obj(values.get("spacedocks", key(m, sd, "summary"))).counts ?? null,
       // The agents' state as the store holds it, by name: liveAgent (lib.js) reads it where no terminal is known.
       liveAgents: Object.fromEntries(normalized.filter((a) => a.liveStatus).map((a) => [a.name, { status: a.liveStatus, address: a.address, fleet }])),
     };
