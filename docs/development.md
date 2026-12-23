@@ -2638,6 +2638,12 @@ On 21 Dec every Record decision, on the PC and on the Mac, said `not inside a gi
 
 The check is `bun test test/decisions-t223-live-root.test.ts` (ten of its twelve cases fail on the code before this change). `bun dev/t223-live-root-window.ts <out folder>` is the real-window proof on a Mac: a hidden Herdr window with its own core and fleet home, a throwaway repository with one test decision, and a throwaway store holding the decision but not its listing. With `main`'s files the dialog shows `not inside a git repository: .` and the decision stays open. With this change it is recorded, the dialog closes, and the page says Nothing waiting.
 
+## The delta sync: a full copy on every machine (task P30.SS1.SH1.T15)
+
+Rebuild stage 3. The master runs in Docker on the Mac (`src/delta-master.ts`, `containers/delta-store/`); each machine's watcher keeps a full copy and its queue (`src/delta-machine.ts`, `src/delta-watch.ts`); both merge with `src/delta-copy.ts`; a window fills from the copy's files with `src/delta-fill.js`. The whole of it is in [design/delta-sync.md](design/delta-sync.md). The live store's feed (`src/livestore-feed.ts`) writes to either store through `FeedStore`, and both run until the live store goes.
+
+The check is `bun test test/delta-sync.test.ts test/delta-cli.test.ts`; between the PC and the Mac: `bun dev/t15-delta-proof.ts run <ssh host> <folder>`.
+
 ## The window polls the live store like a feed (task P10.SS1.SH1.T231, decision D35)
 
 On 21 Dec from 08:08 the PC window showed "the live store is not answering; these are the last values" on every page, Projects said FleetCommand had no plan, the project list showed only the Mac's projects and Machines showed the PC itself Offline. The Mac window had sat on "reading every value" since 03:34. The store's own record (`/connz?state=closed` on port 8222) showed why: each window asked for all ~17,000 values (13 MB) through one push consumer per bucket, the store sent them at once, and the Herdr window's socket could not take the burst. The store closed the connection ("Write Error", or "Client Closed" with 5 to 7 MB still pending) after about 1.5 s, the window tried again, and so on, 860 times for the PC window and 115 for the Mac's since the store last started. A try whose socket died without a close left the window waiting on a read that never returned, with no time limit: the PC's last try ended at 08:08:43. The hidden P30 proof windows were not the cause: their `mp.live` read `off`, since they had no join.json.

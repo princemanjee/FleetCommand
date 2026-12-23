@@ -21,3 +21,4 @@ Each record gives a decision about how FleetCommand is built, the reasons and wh
 - [The site redo keeps the local Pages build and takes the design systems in as copied files](0011-site-redo-keeps-the-local-pages-build-and-copies-the-design-systems.md)
 - [FleetView reads a live store, a copy of the ledgers, not every machine](0012-fleetview-reads-a-live-store-copy-not-every-machine.md)
 - [A template change is kept in the project's own copy now, or made fleet-wide through a reviewed Task](0013-template-changes-project-copy-now-fleet-wide-through-a-task.md)
+- [Every machine keeps a full copy, and only changes travel](0014-every-machine-keeps-a-full-copy-and-only-changes-travel.md)
