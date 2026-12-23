@@ -358,6 +358,55 @@ describe("the landing queue", () => {
     expect(head(dir)).toBe(before);
   });
 
+  test("land retry lands a Task whose old merge-check folder a process still holds", async () => {
+    const { repo: dir } = await repo("[land]\nauto = true\npush = false\n");
+    commitOn(dir, "T1", {
+      "package.json": JSON.stringify({ scripts: { check: "bun ok.js" } }),
+      "ok.js": "process.exit(0);\n",
+    });
+    const left = join(dir, ".fleet", "merge-check", "T1");
+    mkdirSync(left, { recursive: true });
+    // On Windows a process's working folder cannot be removed (EBUSY).
+    const holder = spawn(
+      process.execPath,
+      ["-e", "console.log('up'); setInterval(() => {}, 1000)"],
+      { cwd: left, stdio: ["ignore", "pipe", "ignore"] },
+    );
+    await new Promise((up) => holder.stdout?.once("data", up));
+    try {
+      let fail = true;
+      // The merge guard refuses the changed scripts, so the stand-in runs the real check itself.
+      const s = stubs({
+        merge: async (root, task) => {
+          if (fail) throw new Error("EBUSY: resource busy or locked, rm");
+          const { runRepoCheck } = await import("../src/merge-guard.ts");
+          const branch = `fleet/cmd/${task}`;
+          const c = await runRepoCheck(root, head(root, branch), task);
+          if (!c.ran || !c.ok) throw new Error(JSON.stringify(c));
+          git(root, "merge", "-q", "--no-ff", "-m", `merge ${task}`, branch);
+          return {
+            outcome: "merged",
+            branch: "main",
+            head: head(root),
+            warnings: [],
+          } as unknown as MergeResult;
+        },
+      });
+      await enqueueLanding(dir, "T1", s);
+      expect((await runLandQueue(dir, s)).stuck.map((x) => x.task)).toEqual([
+        "T1",
+      ]);
+      fail = false;
+      const io = { ...s, out: () => {}, err: () => {} };
+      expect(await runLandCommand(["retry", "T1", "--root", dir], io)).toBe(0);
+      expect(findItem(requirePlan(dir), "T1").status).toBe("done");
+    } finally {
+      const gone = new Promise((done) => holder.once("close", done));
+      holder.kill();
+      await gone;
+    }
+  });
+
   test("B41: a machine the sectors: step could not run on is said in the step and the warnings", async () => {
     const { repo: dir } = await repo(
       '[merge]\npolicy = "merge-commit"\n[land]\nauto = true\npush = false\nafter = ["sectors: echo up"]\n',
