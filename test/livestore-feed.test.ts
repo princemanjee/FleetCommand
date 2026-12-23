@@ -130,6 +130,23 @@ function fakeStore() {
           data: JSON.stringify(j),
         });
         if (subject.startsWith("$JS.API.STREAM.CREATE")) return ok({});
+        if (subject.startsWith("$JS.API.STREAM.INFO.KV_")) {
+          // The subjects a key bucket holds that match the filter (`$KV.<bucket>.<machine>.>`).
+          const filter = String(
+            (JSON.parse(payload || "{}") as { subjects_filter?: string })
+              .subjects_filter ?? "",
+          );
+          const prefix = filter.endsWith(">") ? filter.slice(0, -1) : filter;
+          const subjects = Object.fromEntries(
+            [...kv.keys()]
+              .filter((s) => s.startsWith(prefix))
+              .map((s) => [s, 1]),
+          );
+          return ok({
+            state: { subjects },
+            total: Object.keys(subjects).length,
+          });
+        }
         if (subject.startsWith("$JS.API.STREAM.MSG.GET.KV_")) {
           const bucket = subject.slice("$JS.API.STREAM.MSG.GET.KV_".length);
           const want = (JSON.parse(payload) as { last_by_subj: string })
@@ -188,6 +205,62 @@ test("a machine that has not joined does nothing: no feed, no files", async () =
   });
   expect(feed).toBeNull();
   expect(existsSync(storeDir(r.home))).toBe(false);
+});
+
+// Task P30.SS1.SH1.T13: a restarted watcher kept the live status of agents whose terminals ended before the restart, so
+// the windows counted 8 agents running where `fleetctl agent ls` had 4 (Mac T230, T231, T234 "working" since 21 Dec).
+test("after a start, an agent of this machine with a live status but no terminal any more loses its status", async () => {
+  const r = await rig();
+  r.join();
+  const store = fakeStore();
+  store.kv.set(
+    "$KV.agents.pc.dock.T1",
+    JSON.stringify({ task: "T1", name: "cmd-t1", live: { status: "working" } }),
+  );
+  store.kv.set(
+    "$KV.agents.pc.dock.T2",
+    JSON.stringify({ task: "T2", name: "cmd-t2", live: { status: "working" } }),
+  );
+  store.kv.set(
+    "$KV.agents.mac.dock.T9",
+    JSON.stringify({ task: "T9", live: { status: "working" } }),
+  );
+  const feed = createFeed({
+    fleetHome: r.home,
+    secrets: r.secrets,
+    connect: store.connect,
+    spacedocks: () => [{ name: "dock", path: r.dock }],
+    agentPass: async () => [
+      { spacedock: "dock", agents: [{ task: "T2", status: "working" }] },
+    ],
+  });
+  await feed?.pass();
+  const v = (k: string) => JSON.parse(store.kv.get(k) ?? "null");
+  expect(v("$KV.agents.pc.dock.T1").live).toBeUndefined();
+  expect(v("$KV.agents.pc.dock.T1").name).toBe("cmd-t1");
+  expect(v("$KV.agents.pc.dock.T2").live.status).toBe("working");
+  expect(v("$KV.agents.mac.dock.T9").live.status).toBe("working"); // another machine's: never touched
+});
+
+test("a pass that could not read the terminals (null) takes no status off", async () => {
+  const r = await rig();
+  r.join();
+  const store = fakeStore();
+  store.kv.set(
+    "$KV.agents.pc.dock.T1",
+    JSON.stringify({ task: "T1", live: { status: "working" } }),
+  );
+  const feed = createFeed({
+    fleetHome: r.home,
+    secrets: r.secrets,
+    connect: store.connect,
+    spacedocks: () => [{ name: "dock", path: r.dock }],
+    agentPass: async () => null,
+  });
+  await feed?.pass();
+  expect(
+    JSON.parse(store.kv.get("$KV.agents.pc.dock.T1") ?? "null").live.status,
+  ).toBe("working");
 });
 
 test("a ledger record is put, and the position moves only after the put is confirmed", async () => {

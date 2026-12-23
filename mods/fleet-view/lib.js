@@ -2205,6 +2205,8 @@ export function machineOnline(m, stats) {
   if (machineDegraded(m)) return true;
   // Task P10.SS1.SH1.T231: the machine this window runs on is never offline while the window runs.
   if (isHereMachine(m)) return true;
+  // Task P30.SS1.SH1.T13: with the local copy, its watcher's last pass says (livepages.js liveMachineRows).
+  if (typeof m?.online === "boolean") return m.online;
   const sync = FM.sync ?? {};
   if (m?.local && sync[""]) return sync[""].ok;
   if (sync[name]) return sync[name].ok;
@@ -4450,6 +4452,7 @@ export function vmHealth(st, m = null) {
   // Task P10.SS1.SH1.T231: this window runs on this machine, so it is Online whatever its own stats read said (a read not
   // done yet or one that failed while the live store was down showed "prince-desktop (this machine) Offline").
   if (isHereMachine(m) && !st?.ok) return ["Online", OK];
+  if (!st && typeof m?.online === "boolean") return m.online ? ["Online", OK] : ["Offline", BAD]; // from the local copy (T13)
   if (!st) return ["Checking", "#9aa3ad"];
   if (!st.ok) return ["Offline", BAD];
   if (st.cpu > 90 || st.ram > 92 || st.disk > 92) return ["Degraded", WARN];

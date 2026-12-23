@@ -32,8 +32,12 @@ export function agentPassOf(
     const dock =
       r.spacedock ??
       (spacedocks.includes(FIRST_MATE_DOCK) ? FIRST_MATE_DOCK : "");
-    const id = r.task ?? r.name ?? "";
-    if (dock === "" || id === "") continue;
+    const own = r.task ?? r.name ?? "";
+    if (dock === "" || own === "") continue;
+    // Task P30.SS1.SH1.T13: a terminal on another machine this core reaches ("rog/t33") is that machine's agent: its own
+    // key, named with the machine, so it never takes the key of this machine's agent of the same task or name.
+    const cut = r.address.indexOf("/");
+    const id = cut > 0 ? `${own}@${r.address.slice(0, cut)}` : own;
     const list = by.get(dock) ?? [];
     list.push({
       task: id,
@@ -45,12 +49,13 @@ export function agentPassOf(
   return [...by].map(([spacedock, agents]) => ({ spacedock, agents }));
 }
 
-/** This machine's agent terminals, read from its terminal core; nothing when the core cannot be reached. */
+/** This machine's agent terminals, read from its terminal core; null when the core cannot be reached (nothing is known, so
+ * the feed takes no live status off; task P30.SS1.SH1.T13). */
 export async function terminalAgentPass(
   connect: ConnectOptions | null | undefined,
   spacedocks: readonly string[],
-): Promise<{ spacedock: string; agents: AgentPass[] }[]> {
-  if (connect === null) return [];
+): Promise<{ spacedock: string; agents: AgentPass[] }[] | null> {
+  if (connect === null) return null;
   let session: Awaited<ReturnType<typeof connectHc>> | undefined;
   try {
     session = await connectHc({ timeoutMs: 5000, ...connect });
@@ -58,7 +63,7 @@ export async function terminalAgentPass(
     await client.hello();
     return agentPassOf(await listAgents(client), spacedocks);
   } catch {
-    return [];
+    return null;
   } finally {
     try {
       session?.close();

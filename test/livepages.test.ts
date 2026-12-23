@@ -186,6 +186,30 @@ describe("liveProjects", () => {
     ]);
   });
 
+  // The Agents list read "AGENTS 60": a Task's quota record (task, time, quota and nothing else) on each machine was
+  // listed as an agent on each machine (review 1, 23 Dec).
+  test("a value that is only a Task's quota record is not an agent", () => {
+    const v = filled();
+    v.set(
+      "agents",
+      "pc.FleetCommand.T135",
+      { task: "T135", at: "2026-12-18T20:55:44Z", quota: { held: false } },
+      1,
+    );
+    v.set(
+      "agents",
+      "pc.FleetCommand.T5",
+      { task: "T5", name: "cmd-t5", class: "claude-code", rank: "build" },
+      1,
+    );
+    const r = pages.liveProjects(v, opts(v));
+    expect(
+      r
+        .find((p: any) => p.slug === "pc/FleetCommand")
+        .agents.map((a: any) => a.task),
+    ).toEqual(["T5"]);
+  });
+
   test("one project per machine copy, with the remote and folder the listing carries", () => {
     const r = pages.liveProjects(filled(), opts(filled()));
     expect(r.map((p: any) => p.slug).sort()).toEqual([

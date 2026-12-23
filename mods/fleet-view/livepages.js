@@ -163,6 +163,15 @@ export function liveFleetListing(values, { here } = {}) {
 }
 
 /** Machine rows for the Dashboard's grid and the Machines page: this machine first, then the others by name. */
+// Task P30.SS1.SH1.T13: a machine is online when it is reachable and its watcher passed within ONLINE_PASS_MS of the copy's
+// time (its "as of"); null when its watcher never said. The pages read this, not this window's own probes.
+export const ONLINE_PASS_MS = 10 * 60 * 1000;
+function onlineOf(v, asOf) {
+  if (v.reachable === false) return false;
+  const at = Date.parse(str(v.watcher?.lastPassAt));
+  if (!Number.isFinite(at)) return null;
+  return (asOf ?? Date.now()) - at <= ONLINE_PASS_MS;
+}
 export function liveMachineRows(values, { here } = {}) {
   const rows = [];
   for (const k of values.keys("fleet").sort()) {
@@ -175,6 +184,7 @@ export function liveMachineRows(values, { here } = {}) {
       name: p.machine, host: p.machine, user: "", port: 0, sudo: false, os, version: str(v.version),
       desc: isHere ? "This machine: you are on it" : `Terminal core machine · ${v.reachable === false ? "unreachable" : "connected"}`,
       local: isHere, here: isHere, herdr: true, state: isHere ? "here" : v.reachable === false ? "unreachable" : "connected",
+      online: isHere ? true : onlineOf(v, values.asOf),
       ...(v.stats ? { stats: v.stats } : {}), label: isHere ? p.machine : p.machine,
     });
   }
@@ -228,6 +238,11 @@ function machinesWithValues(values) {
   const list = [...set].sort();
   MACHINES.set(values, { rev, list });
   return list;
+}
+
+/** Task P30.SS1.SH1.T13: whether an `agents` value is an agent at all: a Task's quota record alone (task, time, quota) is not. */
+export function isAgentValue(v) {
+  return Boolean(v && (v.name || v.terminal || v.class || v.rank || v.session || v.dispatchedAt || v.live));
 }
 
 export function liveAgentRow(v, fleet) {
@@ -314,7 +329,7 @@ export function* liveProjectSteps(values, { here, build, slug, normalizeAgent, f
       ships: arr(listing.ships), berths: arr(listing.berths), holds: [], health: listing.health ?? null,
       reservations: arr(listing.reservations), machine: fleet === "local" ? "" : fleet,
     });
-    const roster = bySd(agents, m, sd).filter(([, v]) => !v.gone).map(([, v]) => liveAgentRow(v, fleet));
+    const roster = bySd(agents, m, sd).filter(([, v]) => !v.gone && isAgentValue(v)).map(([, v]) => liveAgentRow(v, fleet));
     const normalized = roster.map((a) => normalizeAgent(a, fleet));
     const project = {
       name, slug: slug(fleet, name), dupe: false, path: str(listing.path), dir: str(listing.path), portable: str(listing.portable), remote: str(listing.remote), strays: [],
