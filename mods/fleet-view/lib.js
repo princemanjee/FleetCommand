@@ -848,11 +848,11 @@ export const isLocalFleet = (fleet) => !fleet || fleet === "local";
 // with a sentence instead of leaving the dialog on "Working…". `write`: it changes something, so the screens'
 // kept answers are dropped as for any other change.
 export const URGENT_TIMEOUT = 45000;
-export async function fleetctlUrgent(fleet, positional, { timeout = URGENT_TIMEOUT, write = true } = {}) {
+export async function fleetctlUrgent(fleet, positional, { timeout = URGENT_TIMEOUT, write = true, input } = {}) {
   const prefix = isLocalFleet(fleet) ? [] : ["--fleet", String(fleet)];
   const all = [...prefix, ...(positional ?? []).map(String)];
   if (write) { forgetReads(); RC.changed++; storeChanged(); }
-  const r = await runFleetctlNow(all, {}, timeout, undefined, true);
+  const r = await runFleetctlNow(all, {}, timeout, input, true);
   if (write) { forgetReads(); storeChanged(); }
   if (!r.ok && isTimeoutError(r.err)) {
     const where = isLocalFleet(fleet) ? "this computer" : String(fleet);
