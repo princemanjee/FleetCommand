@@ -250,7 +250,9 @@ export function* liveProjectSteps(values, { here, build, slug, normalizeAgent, f
   // Tasks and agents by (machine, spacedock), one pass over each bucket, for the copies to build.
   const items = new Map(), agents = new Map();
   const bySd = (map, m, sd) => map.get(ck(m, sd)) ?? map.set(ck(m, sd), []).get(ck(m, sd));
+  let seen = 0;
   for (const [k, v] of values.entries("tasks")) {
+    if (++seen % 2000 === 0) yield { scanning: seen };
     const p = splitKey(k);
     if (!p || !v || p.id === "plan" || !copies.has(ck(p.machine, p.spacedock)) || !stale(p.machine, p.spacedock)) continue;
     bySd(items, p.machine, p.spacedock).push([p.id, v]);
@@ -269,7 +271,13 @@ export function* liveProjectSteps(values, { here, build, slug, normalizeAgent, f
     const meta = obj(values.get("tasks", key(m, sd, "plan")));
     const name = str(listing.name) || sd;
     const fleet = fleetOf(m, here);
-    const planItems = bySd(items, m, sd).map(([id, v]) => planItemOf(values, m, sd, id, v)).filter((x) => x && x.id != null);
+    const planItems = [];
+    for (const [id, v] of bySd(items, m, sd)) {
+      const x = planItemOf(values, m, sd, id, v);
+      if (x && x.id != null) planItems.push(x);
+      if (planItems.length % 800 === 0) yield { reading: sd };
+    }
+    yield { built: sd };
     const view = build(planItems, {
       ships: arr(listing.ships), berths: arr(listing.berths), holds: [], health: listing.health ?? null,
       reservations: arr(listing.reservations), machine: fleet === "local" ? "" : fleet,

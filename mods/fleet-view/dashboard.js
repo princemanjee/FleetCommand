@@ -12,7 +12,7 @@ import {
   say, taskSets, taskCopies,
   showAgentTerminal, agentMachine, machineChip, agentTags, tagChips, machineShort, shortAgentName,
   machineOnline, machineDegraded, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
-  liveUsable, liveJoined, liveSpendRead, liveRevNow, liveMachinesNow, liveBearingsNow, listAllProjectsLive, liveEventsNow, liveProjectsReady, liveProjectsNow,
+  liveUsable, liveJoined, liveSpendRead, liveRevNow, liveMachinesNow, liveBearingsNow, listAllProjectsLive, liveEventsNow, liveProjectsReady, liveProjectsNow, liveWaiting,
 } from "./lib.js";
 import { ALL, targetFleets, loadFleetChoices, selectedBearings } from "./fleetsel.js";
 import { sparkLine, columnChart, legend, heatGrid, loadColor, fmtNum } from "./charts.js";
@@ -44,11 +44,19 @@ const S = {
 // ------------------------------------------------------------ data
 // The spacedock list comes first and the screen shows it at once; each project's tasks and events are
 // filled in as they arrive, so a slow fleetctl shows a partly filled dashboard, never a blank one.
-async function load(onPartial) {
+async function load(onPartial, pause = null) {
   // Task P26.SS4.SH1.T1: from the live values: every project with its tasks and its records per day, in one step.
   if (liveUsable()) {
     const since = Date.now() - 31 * DAY;
-    return listAllProjectsLive().map((p0) => ({ ...p0, agents: arr(p0.agents), machines: arr(p0.machines), tasks: arr(p0.tasks), events: p0.loose ? [] : liveEventsNow(p0, since) }));
+    // Task P30.SS1.SH1.T13: a few projects per slice (`pause`): every project's records in one slice ran past the
+    // runtime's limit, which ends the work without a word, and the Dashboard stayed "reading" for good.
+    const out = [];
+    let from = Date.now();
+    for (const p0 of listAllProjectsLive()) {
+      out.push({ ...p0, agents: arr(p0.agents), machines: arr(p0.machines), tasks: arr(p0.tasks), events: p0.loose ? [] : liveEventsNow(p0, since) });
+      if (pause && Date.now() - from > 30) { await pause(); from = Date.now(); }
+    }
+    return out;
   }
   const list = await listAllProjects();
   const out = list.map((p0) => ({ ...p0, agents: arr(p0.agents), machines: arr(p0.machines), tasks: [], events: [] }));
@@ -154,6 +162,9 @@ function slowTiles(cx) {
   cx.timer.after(SLOW_TILES_MS, () => { refreshUsage(cx); ensureSpend(cx, true); ensureHistory(cx, true); ensureWaste(cx); });
 }
 function refresh(cx) {
+  // Task P30.SS1.SH1.T13: while the window is still reading its saved copy (about a second), nothing is read the old way:
+  // a read started then took the old programs, and while they ran every later refresh from the copy was held back.
+  if (liveWaiting()) { try { cx.timer.after(100, (cx2) => { try { cx2.notify(); } catch {} }); } catch {} return; }
   S.loading = Date.now();
   if (!liveUsable()) {
     refreshUsage(cx);
@@ -161,26 +172,39 @@ function refresh(cx) {
   }
   cx.spawn(async (cx) => {
     const stamp = () => { S.at = Math.max(Date.now(), S.at + 1); cx.notify(); };
+    // A slice of its own for each heavy step (the runtime ends a long slice without a word).
+    const nap = () => (typeof cx.sleep === "function" ? cx.sleep(1) : Promise.resolve());
     // Task P30.SS1.SH1.T13: the revision the read is of, taken before it: one taken after could name a build of the
     // spacedocks that finished meanwhile, and the tiles then kept the empty list read before it for good.
     const revBefore = liveUsable() ? liveRevNow() : null;
     // Until the spacedocks are built from the copy (a second or two after the open) the tiles stay "reading", never 0.
     if (liveUsable() && !liveProjectsReady()) { liveProjectsNow(); S.loading = 0; return; }
+    const t0 = Date.now();
+    const steps = [];
+    const step = (s) => steps.push(`${s} ${Date.now() - t0}`);
     try {
-      S.projects = await load((part) => { S.projects = part; stamp(); });
-    } catch {}
+      S.projects = await load((part) => { S.projects = part; stamp(); }, nap);
+    } catch (e) { step(`load failed: ${String(e?.message ?? e).slice(0, 120)}`); }
+    step(`projects ${S.projects.length}`);
+    await nap();
     const fromLive = liveUsable();
     S.liveRev = fromLive ? revBefore : null;
     try { S.machines = fromLive ? liveMachinesNow() : await loadMachines(); } catch {}
+    await nap();
     try { S.landing = landingSummary(fromLive ? liveBearingsNow() : await selectedBearings(ALL)); } catch {}
+    step("machines, landing");
+    await nap();
     try {
       const mb = await loadMailbox({ live: fromLive }); // same items as the Mailbox: questions, approvals, blocked and review tasks
       S.mail = needsYouItems(mb.items, mb.done);
       S.blockedReview = blockedReviewCounts(mb.items, mb.done);
       publishCount(needsYouCount(mb.items, mb.done));
-    } catch {}
+    } catch (e) { step(`mailbox failed: ${String(e?.message ?? e).slice(0, 120)}`); }
+    step("mailbox");
     S.loading = 0;
     stamp();
+    // How the last refresh went, for a proof that reads the window's shared values.
+    cx.spawn(async () => setShared("mp.dashRefresh", { live: fromLive, steps, at: Date.now() }));
   });
 }
 
