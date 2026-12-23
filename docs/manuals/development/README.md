@@ -149,7 +149,7 @@ sequenceDiagram
   FM->>G: fleetctl ship merge TASK (merge guard, then merge.policy)
 ```
 
-**Never lose work.** A Commander commits at each working step (WIP commits are fine), not only at the end. Every `fleetctl report`, in any state, pushes the berth's `fleet/cmd/<task>` branch to `origin` when the repo has one; the push never prompts, gives up after 60 seconds, and a failure prints one warning while the report still lands. The watcher also pushes every `fleet/cmd/*` branch that differs from origin every 5 minutes, and tells an agent whose berth has held uncommitted changes for 30 minutes to commit.
+**Never lose work.** A Commander commits at each working step (WIP commits are fine), not only at the end. Every `fleetctl report`, in any state, pushes the berth's `fleet/cmd/<task>` branch to `origin` when the repo has one; the push never prompts, gives up after 60 seconds, and a failure prints one warning while the report still lands. The watcher also pushes every `fleet/cmd/*` branch that differs from origin every 5 minutes, and tells an agent whose berth has held uncommitted changes for 30 minutes to commit. A closed agent is not told.
 
 **The merge guard.** Before `fleetctl ship merge` or `fleetctl berth merge` moves a branch:
 
@@ -383,10 +383,10 @@ A branch never carries it, so two branches that both edit a manual merge without
 `bun run pages:publish` builds it into the copy of `HEAD` it publishes, so GitHub Pages still serves it.
 Run `bun run docs:site` only to read the site on your own machine.
 
-### The docs update is the owner's decision
+### The docs update publishes itself
 
-Merged work that changes the manuals never rebuilds or publishes the site on its own.
-FleetCommand keeps one open decision, "The manuals changed: publish the docs update?", listing every change since the last publish; later changes join that same decision.
+Merged work that changes the manuals publishes the site by itself, on a machine where Docker answers, and says so once in the First Mate chat.
+Only a failed publish opens a decision, "The manuals changed: publish the docs update?", and there is never more than one. With `[docs] auto_publish = false` in `.fleet/ops.toml`, every manuals change asks instead.
 Choosing **Publish the docs update** runs `bun run pages:publish` once for all of them, on a machine where Docker answers: this one, else the Mac named in `.verify-sectors.json`. The decision then shows on the Decisions page whether it is publishing, published, or why it failed; `fleetctl hold publish-docs <id>` tries again. **Not now** publishes nothing.
 When the build machine cannot push, the machine that took the answer brings the staged `gh-pages` commit back over ssh and pushes it, and the decision says where it pushed.
 Details: [the docs update decision](../../development.md#the-docs-update-decision-task-p2ss1sh1t20).
@@ -513,7 +513,7 @@ This is the Board tab on the PC, the screen section 10 uses as its model, drawin
 - commit hooks: [What never to commit](#14-what-never-to-commit)
 - `dev/`, `fleetctl dev`: [Repo layout](#2-repo-layout)
 - contract generation: [The supervisor contract](#the-supervisor-contract)
-- docs update decision: [The docs update is the owner's decision](#the-docs-update-is-the-owners-decision)
+- docs update decision: [The docs update publishes itself](#the-docs-update-publishes-itself)
 - `.fleet/merge-check`: [How work flows from a Task to main](#4-how-work-flows-from-a-task-to-main)
 - `FLEET_GATE_SLACK`: [The test preload rules](#6-the-test-preload-rules)
 - `FLEET_HOME`: [Tests with a throwaway `FLEET_HOME`](#5-tests-with-a-throwaway-fleet_home)

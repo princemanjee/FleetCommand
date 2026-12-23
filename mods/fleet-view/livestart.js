@@ -3,9 +3,9 @@
 // the values it fills are lib.js's liveValues(). Started once, by the status role (main.js).
 // Only where `fleetctl livestore join` has run (<fleet home>/live-store/join.json): elsewhere nothing connects.
 import { WebSocket } from "websocket";
-import { readTextFile, writeTextFile, setShared } from "herdr";
-import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, setLivePending, seedLiveValues, liveUsable, demo } from "./lib.js";
-import { startLive, liveTmpName, parseJoin, DOWN_RETRY_MAX_MS } from "./livestore.js";
+import { readTextFile, writeTextFile, setShared, shared, appHome } from "herdr";
+import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, setLivePending, seedLiveValues, liveUsable, setLivePoll, demo } from "./lib.js";
+import { startLive, liveTmpName, parseJoin, savedFiles, readSaved } from "./livestore.js";
 import { liveSync } from "./decisions.js";
 
 export const SECRET_WINDOW = "livestore-window";
@@ -54,7 +54,7 @@ export function startLiveStore(cx) {
       const s = liveState(), v = liveValues();
       // The Decisions page's data and the badge's count follow the values, whichever page is open.
       try { liveSync(); } catch {}
-      setShared("mp.live", { phase: s.phase, error: s.error, rev: v.rev, keys: v.size(), asOf: v.asOf, at: drawn });
+      setShared("mp.live", { phase: s.phase, error: s.error, polling: Boolean(s.polling), liveAt: s.liveAt ?? null, nextPollAt: s.nextPollAt ?? null, rev: v.rev, keys: v.size(), asOf: v.asOf, at: drawn });
     };
     if (left <= 0) { go(); return; }
     queued = true;
@@ -63,10 +63,20 @@ export function startLiveStore(cx) {
   // Whole file, by rename: a new file in the fleet home, then `fleetctl screen live-save` renames it over
   // live/last.json (the same on every platform; it also makes the folder and clears leftovers).
   const saveFile = async (text) => {
-    const tmp = `${await liveHome()}/${liveTmpName()}`;
-    await writeTextFile(tmp, text, null);
-    const r = await fleetctlNow("local", ["screen", "live-save", tmp], {}, 20000);
-    if (!r?.ok) throw new Error(`could not save live/last.json: ${r?.err ?? "fleetctl did not answer"}`);
+    try {
+      const home = await liveHome();
+      // One file, or parts and their index: a file call takes 1 MiB at most (savedFiles).
+      const files = savedFiles(text, liveTmpName());
+      for (const f of files) await writeTextFile(`${home}/${f.name}`, f.text, null);
+      const tmp = `${home}/${files.at(-1).name}`;
+      const r = await fleetctlNow("local", ["screen", "live-save", tmp], {}, 20000);
+      if (!r?.ok) throw new Error(`could not save live/last.json: ${r?.err ?? "fleetctl did not answer"}`);
+      setShared("mp.liveSave", { error: null, chars: text.length, at: Date.now() });
+    } catch (e) {
+      // Task P10.SS1.SH1.T231: a save that fails is what a restarted window would draw blank from; keep the reason.
+      setShared("mp.liveSave", { error: String(e?.message ?? e).slice(0, 500), chars: text.length, at: Date.now() });
+      throw e;
+    }
   };
   // Until join.json is read the window does not know a store is joined: no cross-machine read starts meanwhile.
   setLivePending(true);
@@ -81,11 +91,29 @@ export function startLiveStore(cx) {
             setLiveWho({ here: join.machine });
             // D10: the last values this window saved, drawn at once (marked "as of") until the store answers; also what a
             // restart while the store is down draws. Read before the connection starts, so a first page never waits on it.
-            try { seedLiveValues(await readTextFile(`${await liveHome()}/live/last.json`)); } catch {}
+            try {
+              const dir = `${await liveHome()}/live`;
+              const text = await readSaved((name) => readTextFile(`${dir}/${name}`));
+              const from = Date.now();
+              seedLiveValues(text);
+              // How long the load took in its one slice, for anyone checking how near the runtime's limit it is.
+              setShared("mp.liveSeed", { ms: Date.now() - from, chars: text?.length ?? 0 });
+            } catch (e) {
+              setShared("mp.liveSeed", { error: String(e?.message ?? e).slice(0, 500) });
+            }
+            // Task P10.SS1.SH1.T231: the runtime stops a slice of script that runs too long, without a word. Loading 16 MB
+            // (325 ms on the Mac) and the redraw in one slice was cut off there: the window never polled again and its
+            // pages said "Reading the last values…" for good. So the redraw gets a slice of its own.
+            await sleep(1);
             setLiveState({ phase: "connecting", error: null });
+            // The window knows now, so the pages draw; the plan home's name follows when fleetctl answers.
+            setLivePending(false);
             redraw();
-            const r = await fleetctlNow("local", ["plan", "home"], { json: true }, 20000).catch(() => null);
-            setLiveWho({ home: planHomeName(r?.json, join.machine) });
+            cx.spawn(async () => {
+              const r = await fleetctlNow("local", ["plan", "home"], { json: true }, 20000).catch(() => null);
+              setLiveWho({ home: planHomeName(r?.json, join.machine) });
+              redraw();
+            });
           }
           return text;
         },
@@ -97,13 +125,27 @@ export function startLiveStore(cx) {
         onState: (s) => { setLiveState(s); redraw(); },
         onBatch: redraw,
         saveFile,
-        retryMaxMs: DOWN_RETRY_MAX_MS,
+        appHome: (() => { try { return appHome(); } catch { return ""; } })(),
       });
+      // Task P10.SS1.SH1.T231: a click polls at once (the owner's spec: "updated every couple minutes or when it was
+      // clicked"): the status bar's live entry, and any change of page.
+      if (client) setLivePoll(() => client.pollNow());
     } catch (e) {
       setLiveState({ phase: "down", error: `The live connection could not start (${String(e?.message ?? e).split(/\r?\n/)[0]}).` });
       redraw();
     } finally {
       setLivePending(false);
+    }
+  });
+  cx.spawn(async () => {
+    let seen = null;
+    for (;;) {
+      await sleep(1000);
+      if (!alive()) return;
+      let v = null;
+      try { v = JSON.stringify(shared("mp.view") ?? null); } catch {}
+      if (seen !== null && v !== seen) client?.pollNow();
+      seen = v;
     }
   });
   // This machine's holds settled once a minute while the pages read memory (see SETTLE_EVERY_MS): a program on this

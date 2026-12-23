@@ -106,7 +106,7 @@ Elected under the answers (obvious, not asked): the window's writes still go thr
 
 - FleetView opens one WebSocket to the store when the window starts, using the `websocket` module the Herdr mod runtime provides, and keeps it open. It speaks the NATS client protocol over it: connect with the machine's window user, read every key of the buckets its pages use once, then follow changes on the buckets' subjects. The protocol part is small and kept in one module (`mods/fleet-view/livestore.js`) with its own tests; no npm package runs in the mod runtime.
 - The values live in memory in FleetView's one source of fleet data (`fleetData`, `spacedockData` in `mods/fleet-view/lib.js`), which pages already read. A pushed change updates memory and redraws the page on screen.
-- The window saves the values it holds to `<fleet home>/live/last.json` (written whole, by rename) at most every 5 s, so a restart can show them at once (D10).
+- The window saves the values it holds to `<fleet home>/live/last.json` (written whole, by rename; over 1 MiB, the window's file limit, as parts with `last.json` as their index) at most every 5 s, so a restart can show them at once (D10).
 - A change made from the window still runs its fleetctl write; the write goes to the ledger, the watcher puts it, the store pushes it back. While the store is up the window also applies its own change at once (as it does today for a removed agent), so the owner never waits for the round trip.
 - The connection drops and comes back on its own: on a break it tries again with a back-off (1 s, doubling, at most 30 s) and on reconnect reads every key once more.
 - Two facts are proved first, by the first Task, on the Mac, the PC and the ROG, before anything depends on them: that FleetView can be granted the network capability for the store's address (the mod declares no capability today; `fetch`, `net` and `websocket` are capability-gated), and that its WebSocket can reach the store. If either fails, the finding goes back to the owner as a held decision before more is built.
@@ -143,7 +143,7 @@ Decided by Task P26.SS2.SH1.T1. Every field each FleetView page shows, the key i
 
 The mapping is pure functions in `src/livestore-keys.ts` (record, plan or watcher pass in, key changes out), tested over real ledger samples in `test/fixtures/livestore/` by `test/livestore-keys.test.ts`. A record sent twice changes nothing. The page list is `src/livestore-pages.ts`; this section is printed from it by `bun scripts/livestore-keys-table.ts --write`, and the test fails when the two differ.
 
-Each value is meant to stay under 64 KB; the store's limit is 1 MB per message. A watcher spend answer over 64 KB is put as parts (`<key>.part.<i>`) under a small head at the key, and the feed never sends a value over 1044480 bytes: it leaves it out and logs it (task P10.SS1.SH1.T224).
+Each value is meant to stay under 64 KB; the store's limit is 64 MB per message. A watcher spend answer over 64 KB is put as parts (`<key>.part.<i>`) under a small head at the key, and the feed never sends a value over 67104768 bytes: it leaves it out and logs it (task P10.SS1.SH1.T224).
 
 ### Buckets and the largest value measured
 

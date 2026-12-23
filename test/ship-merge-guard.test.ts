@@ -219,10 +219,10 @@ describe("ship merge runs the repository's check", () => {
       delete process.env.GUARD_WHERE;
     }
     const ran = readFileSync(where, "utf8").trim();
-    expect(ran.toLowerCase()).toBe(
-      join(repo, ".fleet", "merge-check", "t1").toLowerCase(),
+    expect(ran.toLowerCase()).toStartWith(
+      join(repo, ".fleet", "merge-check", "t1~").toLowerCase(),
     );
-    expect(existsSync(join(repo, ".fleet", "merge-check", "t1"))).toBe(false);
+    expect(existsSync(ran)).toBe(false);
     expect(existsSync(join(repo, "node_modules", "guard-marker"))).toBe(true);
   });
 

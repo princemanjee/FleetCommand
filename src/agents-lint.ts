@@ -45,6 +45,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
     "block",
     "accept",
     "reject",
+    "proof",
   ],
   brief: ["render"],
   import: ["firstmate"],

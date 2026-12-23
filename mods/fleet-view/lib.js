@@ -810,7 +810,13 @@ async function runFleetctlNow(positional, options, timeout, input, urgent = fals
   }
   RC.started++;
   try {
-    const r = await execFleetctl(args, { timeout, ...(input === undefined ? {} : { stdin: String(input) }), ...(urgent ? { urgent: true } : {}) });
+    let r = await execFleetctl(args, { timeout, ...(input === undefined ? {} : { stdin: String(input) }), ...(urgent ? { urgent: true } : {}) });
+    // Task P10.SS1.SH1.T234: a fleetctl from before `--input` (another machine not yet upgraded) refuses it; the
+    // message still goes, without it.
+    const at = args.indexOf("--input");
+    if (at >= 0 && r?.code !== 0 && /unknown option --input/.test(String(r?.stderr ?? ""))) {
+      r = await execFleetctl([...args.slice(0, at), ...args.slice(at + 2)], { timeout, ...(input === undefined ? {} : { stdin: String(input) }), ...(urgent ? { urgent: true } : {}) });
+    }
     return parseEngineResult(r, { json: Boolean(options?.json), command: (positional ?? []).map(String) });
   } catch (e) {
     const msg = String(e?.message ?? e);
@@ -1155,9 +1161,13 @@ function liveFleetStub() {
   return { groups: [], terminals: [], planHome: m?.planHome ?? null, supervisor: m?.supervisor ?? null, live: true };
 }
 async function fetchFleet(snapshots) {
-  if (liveJoined()) { FANOUT.spared++; return liveFleetStub(); }
+  if (liveJoined() && liveUsable()) { FANOUT.spared++; return liveFleetStub(); }
+  // Task P10.SS1.SH1.T231: a store joined whose values cannot be drawn (down, or a first load not done) gave every page an
+  // empty answer ("No plan yet", no spacedocks, no tasks). This machine's own reads stand in until the values come; no
+  // other machine is asked meanwhile.
+  const localOnly = liveJoined();
   FANOUT.started++;
-  const r = await fleetctl(["screen", "fleet"], { json: true, snapshots: snapshots || undefined, "stats-path": statsPath() }, snapshots ? 2 * FLEET_TIMEOUT : FLEET_TIMEOUT);
+  const r = await fleetctl(["screen", "fleet"], { json: true, local: localOnly || undefined, snapshots: snapshots || undefined, "stats-path": statsPath() }, snapshots ? 2 * FLEET_TIMEOUT : FLEET_TIMEOUT);
   const j = r.ok && r.json && typeof r.json === "object" && Array.isArray(r.json.groups) ? r.json : null;
   if (!j) noteOldFleetctl(r);
   return j;
@@ -1199,6 +1209,9 @@ export function setLiveWho({ here, home } = {}) { if (here !== undefined) LIVE.h
 export const liveHere = () => LIVE.here ?? null;
 /** True from the window's start until join.json has been read (task P26.SS5.SH1.T1): no cross-machine read meanwhile. */
 export function setLivePending(on) { LIVE.pending = Boolean(on); }
+/** Task P10.SS1.SH1.T231: poll the live store now (a click). livestart.js lends the poller's own. */
+export function setLivePoll(f) { LIVE.poll = typeof f === "function" ? f : null; }
+export function livePollNow() { try { LIVE.poll?.(); } catch {} }
 /**
  * Task P10.SS1.SH1.T222: the window has not yet read join.json and live/last.json, so it does not know whether the pages draw
  * from memory. Tasks, the Map, Spacedocks and the workspace's own load wait (a few tens of ms) instead of starting today's
@@ -1247,6 +1260,8 @@ export function isCrossMachineRead(positional) {
   const p = (positional ?? []).map(String);
   if (!isReadCall(p)) return false;
   if (p[0] === "--fleet") return !isLocalFleet(p[1]);
+  // Task P10.SS1.SH1.T231: `screen fleet --local` reads this machine only.
+  if (p.includes("--local")) return false;
   return CROSS_MACHINE.some((r) => r.every((w, k) => p[k] === w));
 }
 /** How many cross-machine reads were refused while the store was down (a count for the proof), and the sentence they got. */
@@ -1479,13 +1494,22 @@ export function sayArgs(slug, to, text, task, from, thread) {
     { from: from || HUMAN_NAME, task: task ? String(task) : undefined, thread: thread ? String(thread) : undefined, root: sd?.path || undefined },
   ];
 }
+// The whole fleetctl argument list of that `say`, with the fleet in front: what the owner-input backup keeps so the
+// line can be sent again after a restart, before the window knows its spacedocks (task P10.SS1.SH1.T234).
+export function sayArgv(slug, to, text, task, from, thread) {
+  const [positional, options] = sayArgs(slug, to, text, task, from, thread);
+  const fleet = cachedSpacedock(slug)?.fleet ?? parseSpacedockSlug(slug).fleet;
+  return [...(isLocalFleet(fleet) ? [] : ["--fleet", String(fleet)]), ...buildEngineArgs(positional, options)];
+}
 // Send one message from the human, in the spacedock `slug` (a task's id is kept on the message as its task;
 // an answer names the message it answers as its thread).
 // The owner is waiting on it (task P4.SS1.SH1.T2): it starts at once beside whatever runs, as Record decision does,
 // never queued behind the screens' reads. On the PC two `screen fleet` reads of 20 to 50 s held both slots, and the
 // Fleet Admiral's line waited behind them before it was even written.
-export async function say(slug, to, text, task, timeout, from, thread) {
+// `input` (task P10.SS1.SH1.T234): the owner input it carries; fleetctl writes one line per input however often sent.
+export async function say(slug, to, text, task, timeout, from, thread, input) {
   const [positional, options] = sayArgs(slug, to, text, task, from, thread);
+  if (input) options.input = String(input);
   const fleet = cachedSpacedock(slug)?.fleet ?? parseSpacedockSlug(slug).fleet;
   const prefix = isLocalFleet(fleet) ? [] : ["--fleet", String(fleet)];
   forgetReads(); RC.changed++; storeChanged();
@@ -1640,7 +1664,9 @@ export const machineAddress = (m) => (m?.here || m?.herdr ? [m.user ? `${m.user}
 export async function loadMachines() {
   if (demo()) return demoMachines(); // 80 with shared "mp.demoMany"
   // Task P26.SS4.SH1.T3: with a store joined the rows come from the machines' state values: no program, no other machine.
-  if (liveJoined()) return liveMachinesNow().map((m) => ({ ...m, hostedBox: /^fc-/.test(m.name) })).sort((a, b) => Number(a.hostedBox) - Number(b.hostedBox) || String(a.label).localeCompare(String(b.label)));
+  // Task P10.SS1.SH1.T231: only values the window could use (read whole once, or a whole saved copy); a load that stopped
+  // part way listed no row for this machine, so it fell to "Offline". Until then the rows come from this machine's own reads.
+  if (liveJoined() && liveUsable()) return liveMachinesNow().map((m) => ({ ...m, hostedBox: /^fc-/.test(m.name) })).sort((a, b) => Number(a.hostedBox) - Number(b.hostedBox) || String(a.label).localeCompare(String(b.label)));
   const f = await fleetData(); // `sector here` and `sector ls` come with the fleet-wide refresh (plan task 157)
   if (!HERE.m && typeof f?.here?.name === "string" && f.here.name.trim()) HERE.m = hereRow(f.here);
   const here = HERE.m ?? hereRow(null);
@@ -2059,10 +2085,19 @@ export function relayedSync(sync, f, now = Date.now()) {
 }
 // One definition of "online" for the status bar, the dashboard and the Machines page: herdr-core reads
 // the machine now (its live-sync row). Only a machine Herdr does not know falls back to the stats probe.
+/** Task P10.SS1.SH1.T231: a machine row for the machine this window runs on (its own row, or the live store's name for it). */
+export function isHereMachine(m) {
+  if (!m || typeof m !== "object") return false;
+  if (m.here === true || m.local === true || m.state === "here") return true;
+  const here = globalThis.__fvLive?.here;
+  return Boolean(here && m.name === here);
+}
 export function machineOnline(m, stats) {
   const name = typeof m === "string" ? m : m?.name;
   // A degraded member is reached (T131): it is never counted offline.
   if (machineDegraded(m)) return true;
+  // Task P10.SS1.SH1.T231: the machine this window runs on is never offline while the window runs.
+  if (isHereMachine(m)) return true;
   const sync = FM.sync ?? {};
   if (m?.local && sync[""]) return sync[""].ok;
   if (sync[name]) return sync[name].ok;
@@ -3102,7 +3137,10 @@ export function firstMateBusy(address) {
 }
 // The line under a sent First Mate line: waiting (queued for its turn), delivered, or not delivered.
 export function sentLineState(e, now = Date.now(), busy = true) {
-  if (e?.failed) return { kind: "failed", text: `Not delivered: ${e.failed}` };
+  // Task P10.SS1.SH1.T234: not shown as sent until the owner-input backup holds it; a line kept there is sent again
+  // until it lands.
+  if (e?.saving) return { kind: "waiting", text: "Saving…" };
+  if (e?.failed) return { kind: "failed", text: e.input ? `Not yet delivered, retrying: ${e.failed}` : `Not delivered: ${e.failed}` };
   if (e?.wait) {
     const held = e.wait === "queued" || now - new Date(e.ts).getTime() > 3000;
     return { kind: "waiting", text: held ? "Waiting · queued for the First Mate's turn" : "Sending…" };
@@ -4277,6 +4315,9 @@ export function toast(title, body, level = "info", opts = {}) {
 export function vmHealth(st, m = null) {
   // Task P10.SS1.SH1.T131: a degraded member (an upgrade that failed or has not finished) is Degraded, never Offline.
   if (m && machineDegraded(m)) return ["Degraded", WARN];
+  // Task P10.SS1.SH1.T231: this window runs on this machine, so it is Online whatever its own stats read said (a read not
+  // done yet or one that failed while the live store was down showed "prince-desktop (this machine) Offline").
+  if (isHereMachine(m) && !st?.ok) return ["Online", OK];
   if (!st) return ["Checking", "#9aa3ad"];
   if (!st.ok) return ["Offline", BAD];
   if (st.cpu > 90 || st.ram > 92 || st.disk > 92) return ["Degraded", WARN];
