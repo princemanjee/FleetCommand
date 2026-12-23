@@ -86,6 +86,9 @@ mkdirSync(appHome, { recursive: true });
 // The decisions answered in a row (proof decisions this task raised): --decisions <id,id,id>.
 const decArg = process.argv.indexOf("--decisions");
 const DECISIONS = decArg > 0 ? String(process.argv[decArg + 1]).split(",") : [];
+// --no-outage: only the live pictures and the answers; the store is never stopped.
+const NO_OUTAGE = process.argv.includes("--no-outage");
+class Done extends Error {}
 const REACH = process.argv
   .flatMap((a, i) => (a === "--reach" ? [String(process.argv[i + 1])] : []))
   .map(
@@ -216,13 +219,17 @@ try {
   }
   // Three decisions answered in a row, each as the owner answers one: its Decide dialog (recommended option chosen),
   // then Record decision; the page is pictured after each.
+  // Each answer is pictured 3 s after Record decision and again 30 s after, before the next dialog opens, so one answer
+  // never runs into the next (run 2 opened the third dialog over the second's "Working…").
   for (const [i, id] of DECISIONS.entries()) {
     run(["do", `fleet-view.decide:${id}`]);
     await sleep(4000);
     shot(`A-decision-${i + 1}-dialog`);
     run(["do", "fleet-view.form-submit"]);
-    await sleep(8000);
-    shot(`A-decision-${i + 1}-saved`);
+    await sleep(3000);
+    shot(`A-decision-${i + 1}-saved-3s`);
+    await sleep(27_000);
+    shot(`A-decision-${i + 1}-saved-30s`);
   }
   if (DECISIONS.length) {
     await sleep(20_000);
@@ -233,8 +240,15 @@ try {
   note(`A errors: ${errors()}`);
   await closeWindow();
   const sa = shared();
-  for (const k of ["mp.live", "mp.projBuilt", "mp.dashRefresh", "mp.decisions"])
+  for (const k of [
+    "mp.live",
+    "mp.projBuilt",
+    "mp.dashRefresh",
+    "mp.decisions",
+    "mp.decSave",
+  ])
     note(`A: ${k} ${JSON.stringify(sa[k])}`);
+  if (NO_OUTAGE) throw new Done();
 
   // B. store stopped
   const down = store("down");
@@ -280,10 +294,19 @@ try {
     "mp.projBuilt",
     "mp.dashRefresh",
     "mp.decisions",
+    "mp.decSave",
   ])
     note(`C: ${k} ${JSON.stringify(sc[k])}`);
+} catch (e) {
+  if (!(e instanceof Done)) throw e;
+  note("--no-outage: the store was left up; no outage pictures");
 } finally {
   if (kid) await closeWindow().catch(() => {});
+  // The window's own notes, kept with the pictures before its folder goes: shared.json and the owner-inputs trace.
+  for (const f of ["shared.json", "mods/fleet-view/.gen/owner-inputs.log"])
+    try {
+      cpSync(join(appHome, f), join(out, `window-${f.split("/").pop()}`));
+    } catch {}
   if (storeDown) {
     const up = store("up");
     note(

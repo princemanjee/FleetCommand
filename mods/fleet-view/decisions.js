@@ -802,6 +802,16 @@ export async function decisionRoot(d, fleet = d?.fleet ?? "local", id = d?.id ??
   return name ? await spacedockRootOf(fleet, name) : "";
 }
 
+// Task P30.SS1.SH1.T13: each step of an answer, with its time, in shared "mp.decSave" (the last 40), so a proof run can
+// see where an answer that stays on "Working…" stopped: kept, folder found, fleetctl answer started and ended, closed.
+export function decStep(id, step) {
+  try {
+    const was = shared("mp.decSave");
+    const list = Array.isArray(was) ? was : [];
+    setShared("mp.decSave", [...list, { id: String(id ?? ""), step: String(step).slice(0, 300), at: Date.now() }].slice(-40));
+  } catch {}
+}
+
 // Called by the decision dialog (form.js). Answers the hold via `fleetctl answer`. Returns an error message or null.
 // `input` (task P10.SS1.SH1.T234): the owner input the answer carries (`answer --input`), so an answer sent again after a
 // restart answers once.
@@ -816,7 +826,9 @@ export async function saveDecision(given, choice, text, input = null) {
   const words = String(text ?? "");
   if (custom && words.trim() === "") return "Choose an option or write your decision.";
   const fleet = d.fleet ?? "local";
+  decStep(id, "looking up its folder");
   const path = await decisionRoot(d, fleet, id);
+  decStep(id, `folder: ${path || "none"}`);
   if (!path) return noRootError(d.spacedock ?? d.project, fleet);
   const texts = optTexts(d.options);
   let args;
@@ -836,7 +848,9 @@ export async function saveDecision(given, choice, text, input = null) {
   }
   if (!args) return "Choose an option or write your decision.";
   // The answer goes to the fleet that owns the decision: `fleetctl --fleet <f> answer ...`.
+  decStep(id, `fleetctl answer on ${fleet}`);
   const r = await fleetctlUrgent(fleet, withInputArg(args, input));
+  decStep(id, `fleetctl answer ended: ${r?.ok ? "ok" : String(r?.err ?? "failed").split(/\r?\n/)[0]}`);
   return lockIn(fleet, path, id, r, [picked.join("; "), words.trim()].filter(Boolean).join(". "), d.path ?? "");
 }
 

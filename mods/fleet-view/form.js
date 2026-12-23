@@ -657,9 +657,13 @@ export class Form {
     const miss = this.missing();
     if (miss) { this.error = `Required: ${miss.label}`; cx.notify(); return; }
     this.busy = true; this.error = ""; cx.notify();
+    // Task P30.SS1.SH1.T13: an answer's steps, for a proof run (decisions.js decStep).
+    const step = (s) => { if (this.p.kind === "decision") import("./decisions.js").then((m) => m.decStep(this.p.decision?.id ?? this.p.decision?.key, s)).catch(() => {}); };
+    step("Record decision pressed");
     cx.spawn(async (cx) => {
       let input = null;
-      try { input = await this.keepWords(); } catch (e) {
+      try { input = await this.keepWords(); step(`kept: ${input ?? "nothing to keep"}`); } catch (e) {
+        step(`not kept: ${String(e?.message ?? e)}`);
         this.busy = false;
         this.error = `Not saved on this computer, so nothing was sent (${String(e?.message ?? e)}). Your words are still here.`;
         cx.notify();
@@ -667,6 +671,7 @@ export class Form {
       }
       let err = null;
       try { err = await this.save(input); } catch (e) { err = String(e?.message ?? e) || "Could not save."; }
+      step(err ? `not saved: ${err}` : "saved; the dialog closes");
       this.busy = false;
       if (err) {
         // Kept and sent again by itself: the dialog closes; the Decisions page shows it waiting.
