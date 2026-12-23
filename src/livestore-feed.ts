@@ -192,6 +192,60 @@ export interface Feed {
   close(): void;
 }
 
+/**
+ * Task P30.SS1.SH1.T13: the agents of `machine` that the store shows with a live status, by id (`agents/<key>`). The feed
+ * reads them once after a start; `dev/t13-clear-ended-agents.ts` once, to clear what older watchers left.
+ */
+export async function storedLiveAgents(
+  c: NatsConn,
+  machine: string,
+): Promise<Map<string, Record<string, unknown>>> {
+  const prefix = "$KV.agents.";
+  const subjects = await streamSubjects(
+    c,
+    "KV_agents",
+    `${prefix}${machine}.>`,
+  );
+  const out = new Map<string, Record<string, unknown>>();
+  for (const s of subjects) {
+    const key = s.slice(prefix.length);
+    const got = await kvGet(c, "agents", key);
+    if (got === null) continue; // a deleted key's marker
+    let v: unknown;
+    try {
+      v = JSON.parse(got.value);
+    } catch {
+      continue;
+    }
+    if (
+      v &&
+      typeof v === "object" &&
+      (v as { live?: unknown }).live !== undefined
+    )
+      out.set(idOf("agents", key), v as Record<string, unknown>);
+  }
+  return out;
+}
+
+/** The puts that take the live status off each stored live agent whose terminal is not in `now` (ids `agents/<key>`). */
+export function endedAgentChanges(
+  stored: Map<string, Record<string, unknown>>,
+  now: Set<string>,
+): KeyChange[] {
+  const out: KeyChange[] = [];
+  for (const [id, v] of stored) {
+    if (now.has(id)) continue;
+    const { live: _live, ...rest } = v;
+    out.push({
+      bucket: "agents",
+      key: id.slice("agents/".length),
+      op: "put",
+      value: rest,
+    });
+  }
+  return out;
+}
+
 /** The feed for this machine, or null when it has not joined the live store. */
 export function createFeed(o: FeedOptions): Feed | null {
   const join0 = readJoin(o.fleetHome);
@@ -354,20 +408,9 @@ class LiveFeed implements Feed {
 
   /** This machine's agents that the store shows with a live status, into `liveAgents` (once, after a start). */
   private async seedLiveAgents(c: NatsConn): Promise<void> {
-    const prefix = "$KV.agents.";
-    const subjects = await streamSubjects(
-      c,
-      "KV_agents",
-      `${prefix}${this.machine}.>`,
-    );
-    const ids = subjects.map((s) => idOf("agents", s.slice(prefix.length)));
-    await this.fetch(
-      c,
-      ids.filter((id) => !this.cache.has(id)),
-    );
-    for (const id of ids) {
-      const v = this.cache.get(id) as { live?: unknown } | null | undefined;
-      if (v && v.live !== undefined) this.liveAgents.add(id);
+    for (const [id, v] of await storedLiveAgents(c, this.machine)) {
+      this.cache.set(id, v);
+      this.liveAgents.add(id);
     }
   }
 
