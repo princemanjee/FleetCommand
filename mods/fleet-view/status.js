@@ -5,7 +5,8 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, exec, shared, setShared, spaces, panes, window as win } from "herdr";
-import { liveUsable, liveProjectsReady } from "./lib.js";
+import { liveUsable, liveProjectsReady, liveWaiting } from "./lib.js";
+import { countKnown } from "./localcopy.js";
 import { demo, livePollNow, engineHas, loadLocalStats, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, liveAgent, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, machineOnline, shipCounts, fleetctlRate, fleetAgents, isWatcher } from "./lib.js";
 import { limitRows, limitTip, limitColor, refreshLimits } from "./sidebar.js";
 import { loadSupervisorState } from "./supervisor.js";
@@ -134,7 +135,9 @@ export class Status {
     watchData(cx, (cx) => cx.spawn(async (cx) => {
       const before = this.machines.map((m) => m.name).join(",");
       this.machines = await loadMachines();
+      const fromCopy = liveUsable() && liveProjectsReady(); // a read of the copy before its spacedocks were built is empty
       this.projects = await listAllProjects().catch(() => []);
+      this.projectsFromCopy = fromCopy && liveUsable();
       if (!demo()) loadSupervisorState().catch(() => {});
       if (this.machines.map((m) => m.name).join(",") !== before) this.probeVms(cx);
       cx.notify();
@@ -252,7 +255,7 @@ export class Status {
     const busy = everyone.filter(({ p: q, a }) => liveAgent(q, a.name)?.status === "working").length;
     const live = everyone.filter(({ p: q, a }) => liveAgent(q, a.name)).length;
     // Task P30.SS1.SH1.T13: until the spacedocks are built from the local copy the count is not known: never a 0.
-    const known = !liveUsable() || liveProjectsReady();
+    const known = countKnown({ read: this.projects != null, fromCopy: Boolean(this.projectsFromCopy), usable: liveUsable(), ready: liveProjectsReady(), waiting: liveWaiting() });
     out.push({ id: "fleet", side: "l", icon: "users", dot: busy ? OK : t.dim, text: known ? `${live} agent${live === 1 ? "" : "s"} · ${busy} working` : "agents: reading…", tip: `Every agent running on every machine: ${live} live, ${busy} working · Enter: Agents`,
       go: () => import("./sidebar.js").then((m) => m.openMode("agents")) });
     // Task P26.SS3.SH1.T1: the live connection, only where this machine joined the live store. A problem is one
