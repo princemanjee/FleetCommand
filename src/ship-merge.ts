@@ -32,7 +32,7 @@ import {
   shipBranchOf,
 } from "./bridge-log.ts";
 import { CharterError, loadCharter, type MergePolicy } from "./charter.ts";
-import { syncDocsDecision } from "./docs-publish.ts";
+import { syncDocs } from "./docs-publish-auto.ts";
 import { sendInbox } from "./inbox.ts";
 import { appendEvent } from "./ledger.ts";
 import { configTampering, runRepoCheck } from "./merge-guard.ts";
@@ -610,10 +610,10 @@ async function mergeIntoDefault(
   }
   result.head = next;
   await markDone(root, task, popts, result);
-  // A change to the manuals' sources joins the one docs update decision; the site is never rebuilt
-  // or published here (P2.SS1.SH1.T20).
+  // A change to the manuals' sources publishes the docs update in the background (P10.SS1.SH1.T153), or,
+  // with `[docs] auto_publish = false`, joins the one docs update decision (P2.SS1.SH1.T20).
   try {
-    await syncDocsDecision(root, { ...popts, start: old.out });
+    await syncDocs(root, { ...popts, start: old.out });
   } catch (e) {
     result.warnings.push(
       `docs update decision not kept: ${(e as Error).message}`,
