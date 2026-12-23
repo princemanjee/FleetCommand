@@ -181,6 +181,23 @@ describe("the watcher pass", () => {
     );
   });
 
+  // Task P30.SS1.SH1.T20: nothing reads the inbox of a closed agent, so its berth is never nagged.
+  test("a closed agent's berth with untracked files is never nagged", async () => {
+    const s = setup();
+    writeFileSync(join(s.berth, "left.txt"), "x\n");
+    const tracker: DirtyTracker = new Map();
+    const now = Date.now();
+    for (const min of [31, 62, 93]) {
+      const r = await berthPushPass(s.repo, tracker, {
+        now: now + min * 60_000,
+        autocommitAfterMs: null,
+        idleMs: async () => null,
+      });
+      expect(r.warned).toEqual([]);
+    }
+    expect(listInbox(s.repo, "t1")).toHaveLength(0);
+  });
+
   test("a push failure is logged, never thrown", async () => {
     const s = setup(join(base, "gone.git"));
     const logs: string[] = [];
