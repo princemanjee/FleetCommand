@@ -23,6 +23,7 @@ import {
 import { herdrHomeDir } from "./install.ts";
 import { appendEvent, ledgerPath, readLedger } from "./ledger.ts";
 import { joinPath, type Platform } from "./paths.ts";
+import { temporaryFolder } from "./proof-source.ts";
 
 export const OWNER_INPUT_KIND = "owner.input";
 /** The backup's folder under the Herdr app home (mods write only under their own `.gen`). */
@@ -223,6 +224,8 @@ export interface KeepResult {
   ledger: string;
   /** "ok" once the second machine holds it (read back there), else why not. */
   copy: string;
+  /** A proof window's answer, kept out of both (task P30.SS1.SH1.T21). */
+  proof?: boolean;
 }
 
 export interface KeepOptions {
@@ -233,6 +236,26 @@ export interface KeepOptions {
   /** Sends inputs to the second machine; resolves to every input it holds afterwards. */
   copy: (inputs: OwnerInput[]) => Promise<{ id: string }[]>;
   lockTimeoutMs?: number;
+  /** This machine's fleet home: given, a proof window's answers are kept out of real stores. */
+  fleetHome?: string;
+}
+
+/**
+ * Task P30.SS1.SH1.T21: an answer in a proof window's backup (its Herdr home is a temporary folder) is not the Fleet
+ * Admiral's words. It goes on to the ledger and the second machine only when the fleet home and the ledger are
+ * throwaway too (a try-out wholly in temporary folders).
+ */
+export function keptOutAsProof(
+  x: OwnerInput,
+  dir: string,
+  fleetHome: string,
+  root: string | undefined,
+): boolean {
+  if (x.kind !== "decision" || !temporaryFolder(dir)) return false;
+  return !(
+    temporaryFolder(fleetHome) &&
+    (root === undefined || temporaryFolder(root))
+  );
 }
 
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -240,9 +263,16 @@ const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** Brings the ledger copy and the second machine's copy up to the backup; each input says how each copy stands. */
 export async function keepOwnerInputs(o: KeepOptions): Promise<KeepResult[]> {
   const want = o.ids === undefined ? null : new Set(o.ids);
-  const inputs = readBackup(o.dir).inputs.filter(
+  const asked = readBackup(o.dir).inputs.filter(
     (x) => want === null || want.has(x.id),
   );
+  const out = (x: OwnerInput) =>
+    o.fleetHome !== undefined && keptOutAsProof(x, o.dir, o.fleetHome, o.root);
+  const inputs = asked.filter((x) => !out(x));
+  // Answered "ok" so the proof window does not try them again for ever; `proof` says they were not stored.
+  const skipped: KeepResult[] = asked
+    .filter(out)
+    .map((x) => ({ id: x.id, ledger: "ok", copy: "ok", proof: true }));
   const res = new Map<string, KeepResult>(
     inputs.map((x) => [
       x.id,
@@ -294,7 +324,7 @@ export async function keepOwnerInputs(o: KeepOptions): Promise<KeepResult[]> {
       for (const r of res.values()) r.copy = why(e);
     }
   }
-  return [...res.values()];
+  return [...res.values(), ...skipped];
 }
 
 export interface ListRow {
@@ -570,12 +600,15 @@ export async function runOwnerInputsCommand(
         root,
         ids: flags.get("--id"),
         copy,
+        fleetHome,
       });
       if (json) o.out(JSON.stringify(r));
       else
         for (const x of r)
           o.out(
-            `${x.id}  ledger: ${x.ledger}  copy (${sector ?? "none"}): ${x.copy}`,
+            x.proof
+              ? `${x.id}  a proof window's answer: not stored`
+              : `${x.id}  ledger: ${x.ledger}  copy (${sector ?? "none"}): ${x.copy}`,
           );
       // With --json the answer is in the list (the window reads each input's state from it).
       if (json) return 0;

@@ -163,11 +163,11 @@ export function roundWords(round, picks) {
 }
 // `fleetctl answer <hold> --words <answers> [--root <project>]`: the round is the same held decision the
 // Decisions page shows, so answering it in either place answers both. null when a question has no answer.
-export function roundAnswerArgs(round, picks, root) {
+export function roundAnswerArgs(round, picks, root, by = "fleet-admiral") {
   if (!round?.hold) return null;
   const qs = arr(round.questions);
   if (!qs.length || qs.some((q, i) => !questionAnswer(q, arr(picks)[i]))) return null;
-  const args = ["answer", str(round.hold), "--by", "fleet-admiral"];
+  const args = ["answer", str(round.hold), "--by", by];
   if (root) args.push("--root", str(root));
   args.push("--words", roundWords(round, picks));
   return args;

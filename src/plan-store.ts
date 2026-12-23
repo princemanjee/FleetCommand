@@ -288,8 +288,11 @@ export interface Hold {
   };
 }
 
-/** Who may answer a decision: the owner on the Decisions page, or the First Mate (or an agent) with `fleetctl answer`. */
-export const ANSWER_BY = ["fleet-admiral", "first-mate"] as const;
+/**
+ * Who may answer a decision: the owner on the Decisions page, the First Mate (or an agent) with `fleetctl answer`,
+ * or a proof or test window (task P30.SS1.SH1.T21), whose answer is nobody's words.
+ */
+export const ANSWER_BY = ["fleet-admiral", "first-mate", "proof"] as const;
 export type AnswerBy = (typeof ANSWER_BY)[number];
 
 /** The states of a docs publish kept on its decision (src/docs-publish-run.ts). */

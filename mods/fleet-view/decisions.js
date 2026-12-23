@@ -9,7 +9,8 @@
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { setShared, shared, notify } from "herdr";
+import { setShared, shared, notify, appHome } from "herdr";
+import { temporaryFolder } from "./livestore.js";
 import {
   demo, arr, planHomeFleetNow, fleetctlFor, fleetctlUrgent, isLocalFleet, button, card, empty, iconEl,
   listProjects, loadProject, liveAgent, projectBase, spacedockLabel, taskSets, taskCacheGen, selectProject, showCenter,
@@ -70,11 +71,15 @@ export function expiresNote(expires, now = Date.now()) {
 }
 export const openCount = (groups) => groups.reduce((n, g) => n + g.holds.filter((h) => h.state === "open").length, 0);
 
+// Task P30.SS1.SH1.T21: who an answer from this window is by. A proof or test window (its Herdr home is a temporary
+// folder) never speaks for the Fleet Admiral.
+export const answerBy = () => (temporaryFolder(appHome()) ? "proof" : "fleet-admiral");
+
 // The arguments of `fleetctl answer`: the chosen option's number (1-based) and/or the typed words, as a list.
 // `mode` "option" sends the option (the words are optional extra instructions); "custom" sends the words alone.
 export function answerArgs(group, hold, { mode, index = 0, indexes, words = "" }) {
   const text = String(words ?? "");
-  const args = ["answer", hold.id, "--by", "fleet-admiral"];
+  const args = ["answer", hold.id, "--by", answerBy()];
   if (group?.path) args.push("--root", group.path);
   if (mode === "custom") {
     if (text.trim() === "") return null;
@@ -830,7 +835,7 @@ export async function saveDecision(given, choice, text, input = null) {
     if (idxs.every((i) => i >= 0)) {
       args = answerArgs({ path }, { id, options: texts }, { mode: "option", indexes: idxs, words });
     } else {
-      args = ["answer", id, "--by", "fleet-admiral", ...(path ? ["--root", path] : []), ...picked.flatMap((c) => ["--option", String(c)])];
+      args = ["answer", id, "--by", answerBy(), ...(path ? ["--root", path] : []), ...picked.flatMap((c) => ["--option", String(c)])];
       if (words.trim() !== "") args.push("--words", words);
     }
   }
