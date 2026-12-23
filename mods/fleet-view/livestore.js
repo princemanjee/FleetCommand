@@ -192,6 +192,18 @@ export function pendingOf(reply) {
   return Number.isFinite(n) ? n : null;
 }
 
+// Supervisor's message 15: two 32-bit FNV-1a passes (different seeds) and the length, so a change is told without
+// keeping the value's text: the raw texts were a second copy of every value in the window's memory.
+export function textSig(text) {
+  let a = 0x811c9dc5, b = 0x01000193 ^ 0x5bd1e995;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193);
+    b = Math.imul(b ^ c, 0x5bd1e995) ^ (b >>> 13);
+  }
+  return `${text.length}.${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`;
+}
+
 function parseValue(text) {
   if (text === "") return "";
   try { return JSON.parse(text); } catch { return text; }
@@ -422,7 +434,7 @@ export function createLiveClient(o) {
   let stopped = false;
   let sock = null;
   let poke = null; // resolves the wait between polls (pollNow)
-  // The text each key last had, so a poll that brings the same value changes nothing and redraws nothing.
+  // A signature of the text each key last had (textSig), so a poll that brings the same value changes nothing and redraws nothing.
   const raw = new Map();
   const rawKey = (b, k) => `${b}\u0000${k}`;
   const state = { phase: values.size() > 0 ? "loading" : "connecting", error: null, user, host, polls: 0, reads: 0, polling: false, liveAt: null, nextPollAt: null };
@@ -466,8 +478,9 @@ export function createLiveClient(o) {
     const put = (bucket, key, data, del) => {
       const rk = rawKey(bucket, key);
       if (del) { raw.delete(rk); if (values.has(bucket, key)) { values.set(bucket, key, undefined); changed = anyChange = true; } return; }
-      if (raw.get(rk) === data && values.has(bucket, key)) return;
-      raw.set(rk, data);
+      const sig = textSig(data);
+      if (raw.get(rk) === sig && values.has(bucket, key)) return;
+      raw.set(rk, sig);
       values.set(bucket, key, parseValue(data));
       changed = anyChange = true;
     };

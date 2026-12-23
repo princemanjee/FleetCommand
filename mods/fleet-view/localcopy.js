@@ -56,6 +56,49 @@ export async function copyTextSliced(values, meta, savedAt, { now = Date.now, sl
   return out.join("\n");
 }
 
+/**
+ * Supervisor's message 15: the copy written part by part, never as one text. Each part (at most `partChars`, the window's
+ * file call takes 1 MiB) is handed to `write(name, text)` as soon as it is full; the parts join to copyText's text, and
+ * the index (savedFiles' format: { liveParts, id }) is written last under `tmp`. A whole 16 MB text, then its parts,
+ * were three copies at once and pushed the window's memory to where Herdr restarted its script runtime.
+ * Returns { index: tmp, chars }.
+ */
+export async function copyPartsSliced(values, meta, savedAt, tmp, { write, now = Date.now, sleep, budgetMs = SLICE_MS, partChars = 300000 } = {}) {
+  const id = tmp.slice("live-last.".length, -".tmp".length);
+  let n = 0, chars = 0, buf = [], len = 0, from = now();
+  const flush = async () => {
+    if (!len) return;
+    const text = buf.join("");
+    buf = []; len = 0;
+    await write(`live-last.${id}.${n++}.tmp`, text);
+  };
+  // `s` goes into the parts, cut where a part is full (never between the two halves of one character).
+  const add = async (s) => {
+    chars += s.length;
+    let at = 0;
+    while (at < s.length) {
+      let end = Math.min(s.length, at + (partChars - len));
+      const last = s.charCodeAt(end - 1);
+      if (end < s.length && end - at > 1 && last >= 0xd800 && last < 0xdc00) end--;
+      buf.push(at === 0 && end === s.length ? s : s.slice(at, end));
+      len += end - at;
+      at = end;
+      if (len >= partChars) await flush();
+    }
+  };
+  await add(COPY_MAGIC);
+  await add(`\n${header(values, meta, savedAt)}`);
+  for (const [b, m] of values.buckets) {
+    for (const [k, v] of [...m]) {
+      await add(`\n${JSON.stringify([b, k, v])}`);
+      if (now() - from >= budgetMs) { await sleep(1); from = now(); }
+    }
+  }
+  await flush();
+  await write(tmp, JSON.stringify({ liveParts: n, id }));
+  return { index: tmp, chars };
+}
+
 const metaOf = (m0) => {
   const m = m0 && typeof m0 === "object" ? m0 : {};
   return { here: typeof m.here === "string" && m.here ? m.here : null, home: typeof m.home === "string" && m.home ? m.home : null };
@@ -75,6 +118,8 @@ export function loadCopy(target, text) {
 /** loadCopy a slice at a time: `sleep(ms)` between slices of `budgetMs`. */
 export async function loadCopySliced(target, text, { now = Date.now, sleep, budgetMs = SLICE_MS } = {}) {
   const steps = loadSteps(target, text, now, budgetMs);
+  // The first slice starts in a job of its own: the read of the saved copy (its parts joined) ran just before.
+  await sleep(1);
   for (;;) {
     const r = steps.next();
     if (r.done) return r.value;
@@ -85,14 +130,23 @@ export async function loadCopySliced(target, text, { now = Date.now, sleep, budg
 // The load as a generator that yields when a slice has run `budgetMs` (never, without a clock).
 function* loadSteps(target, text0, now = null, budgetMs = SLICE_MS) {
   if (target.size() > 0) return NONE();
-  const text = String(text0 ?? "").replace(/^\uFEFF/, "");
+  // A byte-order mark is skipped where it stands; a replace would copy the whole 16 MB text once more.
+  const raw0 = String(text0 ?? "");
+  const text = raw0.charCodeAt(0) === 0xfeff ? raw0.slice(1) : raw0;
   if (!text.startsWith(`${COPY_MAGIC}\n`)) {
     // The older shape: one JSON document (LiveValues.toJSON plus meta).
     let j;
     try { j = JSON.parse(text); } catch { return NONE(); }
     if (!j || typeof j !== "object" || !j.buckets || typeof j.buckets !== "object") return NONE();
+    if (now) yield; // the parse of the whole text is one step the runtime cannot cut; nothing else rides on its job
     let n = 0;
-    for (const [b, o] of Object.entries(j.buckets)) for (const [k, val] of Object.entries(o ?? {})) { target.set(b, k, val); n++; }
+    let from = now ? now() : 0;
+    for (const [b, o] of Object.entries(j.buckets)) {
+      for (const [k, val] of Object.entries(o ?? {})) {
+        target.set(b, k, val); n++;
+        if (now && now() - from >= budgetMs) { yield; from = now(); }
+      }
+    }
     if (n === 0) return NONE();
     target.asOf = j.asOf ? Date.parse(j.asOf) || null : null;
     target.complete = j.complete === true;

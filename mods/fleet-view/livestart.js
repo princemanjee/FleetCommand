@@ -8,8 +8,8 @@
 import { WebSocket } from "websocket";
 import { readTextFile, writeTextFile, setShared, shared, appHome } from "herdr";
 import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, loadLocalCopySliced, liveUsable, setLivePoll, setLiveStepper, liveProjectsBuilt, projectsBuildWanted, runProjectsBuild, liveProjectsNow, copyChanged, demo } from "./lib.js";
-import { createLiveClient, liveTmpName, parseJoin, savedFiles, readSaved, createSaver, proofWindowRefusal, POLL_EVERY_MS, POLL_DOWN_MS, POLL_LIMIT_MS } from "./livestore.js";
-import { COPY_HOME_KEY, copyDir, copyTextSliced, createFill, createRedraw, fillStuck } from "./localcopy.js";
+import { createLiveClient, liveTmpName, parseJoin, readSaved, createSaver, proofWindowRefusal, POLL_EVERY_MS, POLL_DOWN_MS, POLL_LIMIT_MS, PART_CHARS } from "./livestore.js";
+import { COPY_HOME_KEY, copyDir, copyPartsSliced, createFill, createRedraw, fillStuck } from "./localcopy.js";
 import { liveSync } from "./decisions.js";
 
 export const SECRET_WINDOW = "livestore-window";
@@ -111,25 +111,27 @@ export function startLiveStore(cx, { why = "open" } = {}) {
       if (built) redraw.request();
     }
   });
-  // Whole file, by rename: a new file in the fleet home, then `fleetctl screen live-save` renames it over
-  // live/last.json (the same on every platform; it also makes the folder and clears leftovers).
-  const saveFile = async (text) => {
+  // Whole file, by rename: parts and their index in the fleet home, then `fleetctl screen live-save` renames them over
+  // live/last.json (the same on every platform; it also makes the folder and clears leftovers). A file call takes 1 MiB at
+  // most. Task P10.SS1.SH1.T231: a save that fails is what a restarted window would draw blank from; keep the reason.
+  // Supervisor's message 15: written part by part (localcopy.js copyPartsSliced), never as one 16 MB text.
+  const saveParts = async () => {
+    let chars = 0;
     try {
       const home = await liveHome();
-      // One file, or parts and their index: a file call takes 1 MiB at most (savedFiles).
-      const files = savedFiles(text, liveTmpName());
-      for (const f of files) await writeTextFile(`${home}/${f.name}`, f.text, null);
-      const tmp = `${home}/${files.at(-1).name}`;
-      const r = await fleetctlNow("local", ["screen", "live-save", tmp], {}, 20000);
-      if (!r?.ok) throw new Error(`could not save live/last.json: ${r?.err ?? "fleetctl did not answer"}`);
-      setShared("mp.liveSave", { error: null, chars: text.length, at: Date.now() });
+      const r = await copyPartsSliced(liveValues(), meta(), Date.now(), liveTmpName(), {
+        write: (name, text) => writeTextFile(`${home}/${name}`, text, null), sleep, partChars: PART_CHARS,
+      });
+      chars = r.chars;
+      const done = await fleetctlNow("local", ["screen", "live-save", `${home}/${r.index}`], {}, 20000);
+      if (!done?.ok) throw new Error(`could not save live/last.json: ${done?.err ?? "fleetctl did not answer"}`);
+      setShared("mp.liveSave", { error: null, chars, at: Date.now() });
     } catch (e) {
-      // Task P10.SS1.SH1.T231: a save that fails is what a restarted window would draw blank from; keep the reason.
-      setShared("mp.liveSave", { error: String(e?.message ?? e).slice(0, 500), chars: text.length, at: Date.now() });
+      setShared("mp.liveSave", { error: String(e?.message ?? e).slice(0, 500), chars, at: Date.now() });
       throw e;
     }
   };
-  const saver = createSaver({ save: async () => saveFile(await copyTextSliced(liveValues(), meta(), Date.now(), { sleep })), sleep });
+  const saver = createSaver({ save: saveParts, sleep });
 
   // 1) The saved copy, at once. Until it is read no cross-machine read starts (liveDown).
   const loadFrom = async (home) => {
