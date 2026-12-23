@@ -33,6 +33,9 @@ export const statsPath = () => String(home() ?? "") || undefined;
 // the PATH is used. The file is read again every 15 s, so a new install is picked up without a restart.
 // Each build of this module that loaded (a saved file reloads every module), for the debug tooltip.
 (globalThis.__fvLibBuilds ??= []).push(Date.now());
+// Task P30.SS1.SH1.T13: published too, so a proof run can show the mod was loaded once (a second load left every view of
+// the first copy on "Updating…").
+try { setShared("mp.libBuilds", globalThis.__fvLibBuilds.slice(-5)); } catch {}
 // This build of the module: the newest one loaded is the one whose screen loops run (see watchData).
 const BUILD = {};
 globalThis.__fvBuildNow = BUILD;
