@@ -171,6 +171,41 @@ describe("the window's projects and counts", () => {
   });
 });
 
+describe("a project's own page", () => {
+  it("is its values in the local copy: opening it starts no program, here or on another machine", async () => {
+    fill(lib.liveValues());
+    lib.setLiveWho({ here: "pc", home: "pc" });
+    lib.setLiveState({ phase: "live" });
+    lib.setLivePages({ ready: () => true });
+    const ran: string[] = [];
+    setExecHandler(async (...a: unknown[]) => {
+      ran.push(JSON.stringify(a));
+      return { code: 1, stdout: "", stderr: "" };
+    });
+    try {
+      const slug = lib
+        .liveProjectsNow()
+        .find((x: Mod) => x.name === "Beta").slug;
+      sharedStore.set("mp.view", { kind: "project", slug, tab: "overview" });
+      expect(lib.slugOnScreen()).toBe(slug);
+      lib.liveValues().set("agents", "mac.Beta.T1", {
+        task: "T1",
+        name: "cmd-T1",
+        rank: "build",
+        class: "claude-code",
+        at: "2026-12-23T10:00:00Z",
+      });
+      const p = await lib.loadProject(slug);
+      expect(p.agents.map((a: Mod) => a.name)).toEqual(["cmd-T1"]);
+      expect((await lib.spacedockData(p)).plan).toEqual(p.planItems);
+      expect(ran).toEqual([]);
+    } finally {
+      lib.setLivePages(null);
+      setExecHandler(async () => ({ code: 1, stdout: "", stderr: "" }));
+    }
+  });
+});
+
 describe("the Decisions page's draw", () => {
   it("keeps its rows while newer values are read in a task of its own, then draws them", async () => {
     const dec = await load("decisions.js");

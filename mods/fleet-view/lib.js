@@ -1675,8 +1675,11 @@ function liveSnapshotOf(sd) {
 }
 // One spacedock's snapshot ({ plan, show, agents, ships, berths, holds, health, reservations[, events] }),
 // the newest answer there is, or null.
-export async function spacedockData(sd) {
+export async function spacedockData(sd, { events = false } = {}) {
   if (!sd?.path || demo()) return null;
+  // Task P30.SS1.SH1.T13: in a window that loads page by page the open one's own values are loaded too, so nothing here asks
+  // fleetctl. `events`: the chat of another machine's spacedock, whose messages only its snapshot carries.
+  if (liveUsable() && livePaged() && !events) return liveSnapshotOf(sd);
   // Task P26.SS4.SH1.T2: with the live store, only the spacedock open in the center view reads its own snapshot; every
   // other one is its live values (memory), and `screen fleet --snapshots` is never started.
   if (liveUsable() && slugOnScreen() !== sd.slug) return liveSnapshotOf(sd);
@@ -3181,8 +3184,9 @@ export async function loadProject(slug) {
   if (String(slug).startsWith(LOOSE_PREFIX)) { await fleetData(); return looseProjects().find((x) => x.slug === slug) ?? null; }
   if (isHerdrSlug(slug)) return withAttached(herdrProjects(await listProjects(), await fmProjects()).find((x) => x.slug === slug) ?? null, await localAttached());
   // Task P26.SS4.SH1.T2: a spacedock that is not open in the center view is its live values: its plan, tasks and agents are
-  // already built from memory. The one on screen reads its own snapshot below.
-  if (liveUsable() && slugOnScreen() !== slug) return liveProjectsNow().find((x) => x.slug === slug) ?? null;
+  // already built from memory. The one on screen too in a window that loads page by page (task P30.SS1.SH1.T13); without
+  // the page caches it reads its own snapshot below.
+  if (liveUsable() && (livePaged() || slugOnScreen() !== slug)) return liveProjectsNow().find((x) => x.slug === slug) ?? null;
   let sd = cachedSpacedock(slug);
   if (!sd) {
     await listProjects();
@@ -3327,7 +3331,7 @@ export async function loadEvents(slug, { brief = false } = {}) {
     return r?.ok && Array.isArray(r.json) ? kept(mapLedgerEvents(r.json)) : failed();
   }
   // A spacedock of another fleet: its snapshot carries the last ledger records (plan task 157).
-  const S = await spacedockData(sd);
+  const S = await spacedockData(sd, { events: true });
   return Array.isArray(S?.events) ? kept(mapLedgerEvents(S.events)) : failed();
 }
 // The last ledger read that worked, per spacedock (task P10.SS1.SH1.T164).
