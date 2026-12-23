@@ -4528,7 +4528,8 @@ export function vmHealth(st, m = null) {
   // Task P10.SS1.SH1.T231: this window runs on this machine, so it is Online whatever its own stats read said (a read not
   // done yet or one that failed while the live store was down showed "prince-desktop (this machine) Offline").
   if (isHereMachine(m) && !st?.ok) return ["Online", OK];
-  if (!st && typeof m?.online === "boolean") return m.online ? ["Online", OK] : ["Offline", BAD]; // from the local copy (T13)
+  // From the local copy (T13); a connected machine with no recent watcher pass is Reachable with no stats, never Offline.
+  if (!st && typeof m?.online === "boolean") return m.online ? (m.stale ? ["Reachable", OK] : ["Online", OK]) : ["Offline", BAD];
   if (!st) return ["Checking", "#9aa3ad"];
   if (!st.ok) return ["Offline", BAD];
   if (st.cpu > 90 || st.ram > 92 || st.disk > 92) return ["Degraded", WARN];
