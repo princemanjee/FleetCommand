@@ -311,7 +311,8 @@ try {
       await openWindow(false);
       await sleep(8000);
       shot("chat-no-project");
-      run(["do", `fleet-view.chat-send:${CHAT_LINE}`]);
+      // Opens the chat as the First Mate button does (the Dashboard keeps it hidden), then sends the line.
+      run(["do", `fleet-view.first-mate-say:${CHAT_LINE}`]);
       await sleep(5000);
       shot("chat-sent-5s");
       await sleep(25_000);
