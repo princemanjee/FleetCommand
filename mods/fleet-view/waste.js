@@ -10,7 +10,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, props, closeOverlay, openOverlay } from "herdr";
 import { T } from "./tokens.js";
-import { hp, liveSpendRead, liveJoined, iconEl, rememberFocus, isLocalFleet, machineShort, BAD } from "./lib.js";
+import { hp, liveSpendRead, liveJoined, liveUsable, liveWasteNow, iconEl, rememberFocus, isLocalFleet, machineShort, BAD } from "./lib.js";
 import { ALL, targetFleets, loadFleetChoices } from "./fleetsel.js";
 import { stat } from "./safefs.js";
 
@@ -116,6 +116,13 @@ export function ensureWaste(cx, now = Date.now()) {
 
 // { value, sub, tone: "bad" | "dim" | "wait" } for the tile.
 export function wasteTile(st = W) {
+  // Task P30.SS1.SH1.T13 (review 1): with the copy in use the report is the copy's, at each draw (one read path): a read
+  // made before the PC's report was in said "no failure log on this machine" for hours.
+  if (st === W && liveJoined() && liveUsable()) {
+    const rep = liveWasteNow();
+    if (rep) st = { rep };
+    else return { value: "…", sub: "reading the failure log", tone: "wait" };
+  }
   const r = st.rep;
   if (r && r.file == null) return { value: "—", sub: r.note || "no failure log on this machine", tone: "dim" };
   if (r) {
@@ -191,7 +198,7 @@ export class WasteDialog {
 
   render(_cx) {
     const t = theme();
-    const r = W.rep;
+    const r = liveJoined() && liveUsable() ? liveWasteNow() ?? W.rep : W.rep; // the copy's, as the tile (task P30.SS1.SH1.T13)
     const btn = (id, label, icon, fn) => h_flex().id(id).flex_none().gap(4).items_center().px(8).h(T.h.btnSm).rounded(T.r.ctrl)
       .cursor_pointer().text_size(T.text.sm).text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => fn())
