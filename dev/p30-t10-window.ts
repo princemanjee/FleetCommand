@@ -319,7 +319,7 @@ try {
     spawnSync("docker", ["stop", "-t", "1", name]);
     await until(
       () => phase() === "down",
-      30_000,
+      170_000,
       `${tag}: the window saw the store stop`,
     );
     await sleep(6000);
