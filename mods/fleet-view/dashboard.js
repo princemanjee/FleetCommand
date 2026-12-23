@@ -489,6 +489,18 @@ export function activityByProject(spacedocks, n, dayIndex) {
   }
   return [...by.values()];
 }
+/**
+ * The finished tasks with no date (task P30.SS1.SH1.T13): per project the ones listed, or the number its summary gives (the
+ * largest of its copies', which hold one plan) where that is more: a project drawn from its summary lists none of them.
+ */
+export function undatedDone(projects) {
+  const listed = new Map(), told = new Map();
+  for (const { x, p } of taskCopies(projects).values()) if (x.status === "done" && !x.completed) { const b = projectBase(p); listed.set(b, (listed.get(b) ?? 0) + 1); }
+  for (const p of projects) if (p.undated > 0) { const b = projectBase(p); told.set(b, Math.max(told.get(b) ?? 0, p.undated)); }
+  let n = 0;
+  for (const b of new Set([...listed.keys(), ...told.keys()])) n += Math.max(listed.get(b) ?? 0, told.get(b) ?? 0);
+  return n;
+}
 let SER = { at: -1 };
 const seriesFresh = () => SER.at === S.at && SER.demo === demo() && SER.ext === extAt();
 // Task P4.SS1.SH1.T13: the owner's PC showed no Dashboard on 11 Dec. Herdr stops a view's draw after about 50 ms
@@ -539,13 +551,10 @@ function series() {
     tasks.push(x);
     // A task finished before the plan kept dates (or imported finished) has no completion day: it is counted
     // apart, not as "not done this week" (plan task 156: 0 done in 7 days while 133 were done).
-    if (x.status === "done") { if (!x.completed) undated++; const i = at(x.completed); if (i >= 0) done[i]++; } else if (!isPlanet(x)) openNow++;
+    if (x.status === "done") { const i = at(x.completed); if (i >= 0) done[i]++; } else if (!isPlanet(x)) openNow++;
     const c = at(x.created); if (c >= 0) created[c]++;
   }
-  // The undated ones of a project drawn from its summary are a number, the largest of its copies' (they hold one plan).
-  const bare = new Map();
-  for (const p of real) if (p.undated > 0) { const b = projectBase(p); bare.set(b, Math.max(bare.get(b) ?? 0, p.undated)); }
-  for (const n of bare.values()) undated += n;
+  undated = undatedDone(real);
   if (D) for (let i = 0; i < N - 1; i++) { done[i] += wave(i, 3, 4, 2); created[i] += wave(i, 5, 4, 2); }
   const open = new Array(N).fill(0);
   open[N - 1] = openNow;
