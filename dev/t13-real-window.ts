@@ -98,7 +98,15 @@ const DECISIONS = decArg > 0 ? String(process.argv[decArg + 1]).split(",") : [];
 const NO_OUTAGE = process.argv.includes("--no-outage");
 // --cache-round: every page opened cold (no page cache yet), then again in a new window from its cache, the store left up
 // (the owner's order of 23 Dec); pictures after 1 s, and what each window loaded.
+// --project <name>: the project in view while the pages are pictured. --chat-line <text>: afterwards, in a window with no
+// project open, that line is sent from the First Mate chat and pictured.
 const CACHE_ROUND = process.argv.includes("--cache-round");
+const optionOf = (name: string) => {
+  const i = process.argv.indexOf(name);
+  return i > 0 ? String(process.argv[i + 1]) : null;
+};
+const PROJECT = optionOf("--project");
+const CHAT_LINE = optionOf("--chat-line");
 class Done extends Error {}
 const REACH = process.argv
   .flatMap((a, i) => (a === "--reach" ? [String(process.argv[i + 1])] : []))
@@ -162,6 +170,13 @@ const shot = (name: string) => {
 const errors = () =>
   run(["status"]).stdout.match(/"errors": \[[^\]]*\]/)?.[0] ?? "?";
 
+/** Change the closed window's kept values: the next window starts with them. */
+const keep = (change: (s: Record<string, unknown>) => void) => {
+  const s = shared();
+  change(s);
+  writeFileSync(join(appHome, "shared.json"), JSON.stringify(s));
+};
+
 async function openWindow(first: boolean) {
   core = startCore(hc, realHome); // the real fleet home: its registry, its join.json, its secrets
   env = { ...core.env, HERDR_APP_HOME: appHome, HERDR_APP_PATH: app };
@@ -199,6 +214,7 @@ async function openWindow(first: boolean) {
         "frame.welcomed": "finished",
         "mp.chatHidden": false,
         layout: "fleet-view",
+        ...(PROJECT ? { "mp.project": `local:${PROJECT}` } : {}),
       }),
     );
     writeFileSync(
@@ -280,6 +296,23 @@ try {
       note(`${round} errors: ${errors()}`);
       await closeWindow();
       loads(round);
+    }
+    if (CHAT_LINE) {
+      keep((s) => {
+        delete s["mp.project"];
+        s["mp.view"] = { kind: "dashboard" };
+      });
+      await openWindow(false);
+      await sleep(8000);
+      shot("chat-no-project");
+      run(["do", `fleet-view.chat-send:${CHAT_LINE}`]);
+      await sleep(5000);
+      shot("chat-sent-5s");
+      await sleep(25_000);
+      shot("chat-sent-30s");
+      note(`chat errors: ${errors()}`);
+      await closeWindow();
+      loads("chat");
     }
     throw new Done();
   }
