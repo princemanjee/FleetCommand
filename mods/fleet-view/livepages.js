@@ -198,6 +198,19 @@ function planItemOf(values, m, sd, id, v) {
  * report last said ("working") does not say a terminal is still there, and a page that guessed it would count agents
  * that are gone. The watcher takes the status off an agent whose terminal ends.
  */
+/**
+ * Task P30.SS1.SH1.T13: whether the agent value at `p` (a splitKey) is another machine's agent seen from here: its terminal
+ * names that machine ("mac/t2p0") and that machine put its own value for the same task. Every machine of the fleet puts
+ * such an echo, and counting them listed one agent once per machine. An echo whose owner put nothing still counts.
+ */
+export function agentEcho(values, p, v) {
+  const t = str(v?.terminal);
+  const cut = t.indexOf("/");
+  if (cut <= 0) return false;
+  const owner = t.slice(0, cut);
+  return owner !== p.machine && values.get("agents", key(owner, p.spacedock, p.id)) != null;
+}
+
 export function liveAgentRow(v, fleet) {
   const status = v.gone ? null : (v.live?.status ?? null);
   return {
@@ -259,7 +272,7 @@ export function* liveProjectSteps(values, { here, build, slug, normalizeAgent, f
   }
   for (const [k, v] of values.entries("agents")) {
     const p = splitKey(k);
-    if (!p || !v || !copies.has(ck(p.machine, p.spacedock)) || !stale(p.machine, p.spacedock)) continue;
+    if (!p || !v || !copies.has(ck(p.machine, p.spacedock)) || !stale(p.machine, p.spacedock) || agentEcho(values, p, v)) continue;
     bySd(agents, p.machine, p.spacedock).push([p, v]);
   }
   const out = [];
@@ -312,7 +325,7 @@ export function liveStatuses(values, { here } = {}) {
   const per = new Map(); // machine -> spacedock token -> Map(task -> in-flight entry)
   for (const [k, v] of values.entries("agents")) {
     const p = splitKey(k);
-    if (!p || !v || v.gone || !v.task || p.spacedock === "_" || (known.size && !known.has(p.machine))) continue;
+    if (!p || !v || v.gone || !v.task || p.spacedock === "_" || (known.size && !known.has(p.machine)) || agentEcho(values, p, v)) continue;
     const bySd = per.get(p.machine) ?? per.set(p.machine, new Map()).get(p.machine);
     const tasks = bySd.get(p.spacedock) ?? bySd.set(p.spacedock, new Map()).get(p.spacedock);
     const at = str(v.reportAt) || str(v.at);
@@ -535,6 +548,7 @@ export function liveTopology(values, { here } = {}) {
       const p = splitKey(k);
       if (!p || p.machine !== m) continue;
       const raw = obj(values.get("agents", k));
+      if (agentEcho(values, p, raw)) continue;
       const a = topologyAgent(raw);
       if (!a) continue;
       if (a.rank === "first-mate") { f.first_mate ??= a; continue; }
