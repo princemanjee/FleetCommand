@@ -39,6 +39,26 @@ export function spendReadOf(values, machine, kind) {
   try { return JSON.parse(text); } catch { return null; }
 }
 
+/**
+ * Task P30.SS1.SH1.T13: the Dollars wasted report from the copy: this machine's when it holds the failure log, else the
+ * first other machine's (by name) that does, with `fleet` naming it; else this machine's own (it says there is no log);
+ * null when no report was read yet.
+ */
+export function liveWaste(values, here) {
+  const reps = new Map();
+  for (const k of values.keys("spend")) {
+    const m = /^(.+)\._\.waste$/.exec(k)?.[1];
+    if (!m) continue;
+    const r = spendReadOf(values, m, "waste");
+    const j = r?.ok ? r.json : null;
+    if (j && typeof j === "object" && !Array.isArray(j) && "count" in j) reps.set(m, j);
+  }
+  const own = reps.get(here) ?? null;
+  if (own?.file != null) return own;
+  for (const m of [...reps.keys()].sort()) if (m !== here && reps.get(m).file != null) return { ...reps.get(m), fleet: m };
+  return own;
+}
+
 /** Machines that have put a state value (`<m>._.machine`); when none has, every machine the other buckets name. */
 export function knownMachines(values) {
   const known = new Set();

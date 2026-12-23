@@ -377,3 +377,37 @@ describe("liveTopology", () => {
     });
   });
 });
+
+// Task P30.SS1.SH1.T13 (review 1): the Mac's Dashboard read "Dollars wasted — no failure log on this machine" while the
+// copy held the PC's report (the log is on the PC): its one read came before the PC's 80-part report was in, and it read
+// again only hours later. The tile works it out from the copy each time the spend values change.
+describe("liveWaste", () => {
+  const rep = (file: string | null, total = 0) => ({
+    ok: true,
+    json: {
+      total,
+      count: total ? 3 : 0,
+      entries: [],
+      file,
+      note: file ? undefined : "no failure log on this machine",
+    },
+  });
+  test("this machine's report when it holds the log, else the first other machine's that does, saying whose", () => {
+    const v = new store.LiveValues();
+    v.set("spend", "mac._.waste", rep(null), 1);
+    v.set("spend", "fc-a._.waste", rep(null), 1);
+    v.set("spend", "pc._.waste", rep("W:/log.md", 12.5), 1);
+    expect(pages.liveWaste(v, "mac")).toMatchObject({
+      total: 12.5,
+      fleet: "pc",
+    });
+    expect(pages.liveWaste(v, "pc")).toMatchObject({ total: 12.5 });
+    expect(pages.liveWaste(v, "pc").fleet).toBeUndefined();
+  });
+  test("no machine holds a log: this machine's own report says so; no report read yet: null", () => {
+    const v = new store.LiveValues();
+    expect(pages.liveWaste(v, "mac")).toBeNull();
+    v.set("spend", "mac._.waste", rep(null), 1);
+    expect(pages.liveWaste(v, "mac")).toMatchObject({ file: null });
+  });
+});

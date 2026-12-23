@@ -1478,6 +1478,19 @@ export function liveSpendRead(fleet, kind) {
   if (!v) return { ok: false, json: null, err: `The live store has no ${kind} read from ${isLocalFleet(fleet) ? "this machine" : fleet} yet.` };
   return v.ok ? { ok: true, json: v.json ?? null, err: "" } : { ok: false, json: null, err: String(v.err ?? "no answer") };
 }
+/**
+ * Task P30.SS1.SH1.T13: the Dollars wasted report from the copy (livepages.liveWaste), worked out again only when a spend
+ * value changed (the PC's report is over a megabyte). null when none was read yet.
+ */
+export function liveWasteNow() {
+  const v = LIVE.values;
+  const rev = typeof v.revOf === "function" ? v.revOf("spend") : v.rev;
+  const c = LIVE.waste;
+  if (c && c.values === v && c.rev === rev && c.here === LIVE.here) return c.out;
+  const out = livePages.liveWaste(v, LIVE.here);
+  LIVE.waste = { values: v, rev, here: LIVE.here, out };
+  return out;
+}
 /** `bug list --json` of each machine, from the live values ([{ fleet, ok, json: { bugs }, err }]; task P26.SS4.SH1.T3). */
 export const liveBugsNow = () => liveMemo("bugs", () => livePages.liveBugs(LIVE.values, liveCtx()));
 /** The Ship's Log of each spacedock on each machine, from the live values ([{ fleet, spacedock, path, log }]). */
