@@ -494,7 +494,7 @@ Open it with the warning-sign icon.
 - Once the answer is confirmed, the row shows **Decided** with your words, and it no longer counts as waiting, even before the list catches up. Deciding a row twice does not make a second decision, and a decision covers only its own task's row.
 - A decision that belongs to another fleet is recorded on that fleet, whichever fleet the page shows.
 - Open decisions written in `.scratch/` specs or `docs/adr/` are held for you by `fleetctl bearings`, which this page reads, so they appear here with nobody holding them by hand. A decision already held by hand is not held twice.
-- **The manuals changed: publish the docs update?** asks once, listing every merged manual change since the last publish. Publishing runs where Docker answers. Under the answer, the decision shows whether the publish is running, published or failed. If the build machine cannot push, the machine that took the answer pushes the staged commit over ssh, and the decision says where it pushed.
+- **The manuals changed: publish the docs update?** appears only when the automatic publish of the manuals failed (or `[docs] auto_publish` is `false`). There is only ever one, listing every merged manual change since the last publish. Publishing runs where Docker answers. Under the answer, the decision shows whether the publish is running, published or failed. If the build machine cannot push, the machine that took the answer pushes the staged commit over ssh, and the decision says where it pushed.
 - A long **Why** scrolls inside its own box, so the drop-down, the text box and **Record decision** stay in view.
 - An Assimilation's grilling rounds wait here too. They are the same decisions as on the Assimilation's Grilling tab; answer them in either place.
 

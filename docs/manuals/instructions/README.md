@@ -291,7 +291,7 @@ flowchart TD
 Two kinds of decision need no hold made by hand:
 
 - **Recorded decisions.** An open decision written in a spec or ticket under `.scratch/`, or in an ADR under `docs/adr/`, is held by `fleetctl bearings` on its first run, which is also what the Decisions screen reads. A decision already held by hand is not held twice. When the owner answers, the hold's Task writes the answer back into the record.
-- **The docs update.** When merged work changes the manuals, one decision asks **"The manuals changed: publish the docs update?"**, listing the changes since the last publish. Only the owner's answer publishes the manuals. The Decisions screen shows whether the publish is running, published or failed.
+- **The docs update.** A merge that changes the manuals publishes them by itself and says so once in the First Mate chat. Only when a publish fails does one decision ask **"The manuals changed: publish the docs update?"**, listing the changes since the last publish. The Decisions screen shows whether the publish is running, published or failed.
 
 ### Escalation Format
 
@@ -389,7 +389,7 @@ Because FleetCommand will become a public repository (decision D6), every commit
 
 - **Commit at each working step** on the Berth's branch (WIP commits are fine), not only at the end.
 - **Every `fleetctl report` pushes the branch** `fleet/cmd/<task>` to `origin`. A failed push prints one warning; the report still lands.
-- **The watcher backs this up.** Every 5 minutes it pushes each `fleet/cmd/*` branch that differs from origin, and it tells an agent whose Berth has held uncommitted changes for 30 minutes to commit.
+- **The watcher backs this up.** Every 5 minutes it pushes each `fleet/cmd/*` branch that differs from origin, and it tells an agent whose Berth has held uncommitted changes for 30 minutes to commit. A closed agent is not told.
 
 ### The Merge Guard
 

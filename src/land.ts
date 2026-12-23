@@ -57,6 +57,7 @@ import { join } from "node:path";
 import { defaultBase } from "./berth.ts";
 import { isSelfMachine } from "./director.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
+import { cancelChecks } from "./check-procs.ts";
 import { SILO_DIR } from "./commission.ts";
 import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
 import { runGitHidden } from "./git-run.ts";
@@ -87,6 +88,7 @@ import {
   requirePlan,
 } from "./plan-store.ts";
 import { processAlive } from "./proc.ts";
+import { CHECK_CANCELLED } from "./merge-guard.ts";
 import { entryOfTask, isSyncTask, landSyncRepo } from "./repo-sync.ts";
 import { publicPushProblem } from "./repo-visibility.ts";
 import { localSectorName } from "./sector-names.ts";
@@ -454,7 +456,10 @@ export async function cancelLanding(
     const i = entries.findIndex((x) => x.task === task && x.state !== "landed");
     if (i < 0) return undefined;
     const e = entries[i] as LandEntry;
-    if (e.state === "landing" && lockHeld(root))
+    // A merge check is stopped with all it started: nothing is merged yet. Past the check the
+    // landing is moving refs and cannot be stopped safely.
+    const stopped = cancelChecks(root, task);
+    if (e.state === "landing" && !stopped && lockHeld(root))
       throw new Error(
         `${task} is landing now; wait for it to finish or stop, then cancel`,
       );
@@ -514,6 +519,19 @@ function lockHeld(root: string): boolean {
         .pid,
     );
     return pid > 0 && pid !== process.pid && processAlive(pid);
+  } catch {
+    return false;
+  }
+}
+
+/** Whether any live process, this one included, is running the queue now. */
+function landRunning(root: string): boolean {
+  try {
+    const pid = Number(
+      (JSON.parse(readFileSync(lockPath(root), "utf8")) as { pid?: number })
+        .pid,
+    );
+    return pid > 0 && (pid === process.pid || processAlive(pid));
   } catch {
     return false;
   }
@@ -1096,6 +1114,13 @@ async function landOne(
         { task, step: "merge", ok: false, detail: m },
         o,
       );
+      // Cancelled meanwhile: no catch-up worker and nothing stuck.
+      if (
+        !readLandQueue(root).some(
+          (x) => x.task === task && x.state !== "landed",
+        )
+      )
+        return { kind: "passed", reason: CHECK_CANCELLED, merged: false };
       return catchable(m)
         ? { kind: "catch-up", step: "merge", reason: m }
         : { kind: "stuck", step: "merge", reason: m };
@@ -1918,8 +1943,14 @@ export async function landPass(
       o.log?.(`${spacedock}: landing: ${problem(e)}`);
     }
   try {
+    // While a run is at work (its check can take 15 minutes), the Task it is landing and the ones
+    // queued behind it are not overdue (task P30.SS1.SH1.T20).
+    const running = landRunning(root);
+    const waiting = landStatus(root, o).filter(
+      (w) => !(running && (w.state === "landing" || w.state === "queued")),
+    );
     return [
-      ...landingWakes(spacedock, landStatus(root, o)),
+      ...landingWakes(spacedock, waiting),
       ...machineUpdateWakes(spacedock, readLandQueue(root)),
     ];
   } catch {

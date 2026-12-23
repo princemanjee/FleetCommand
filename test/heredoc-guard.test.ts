@@ -140,8 +140,8 @@ describe("real hook calls: the command written into a berth, run as Claude Code 
   const settings = JSON.parse(
     readFileSync(join(berth, ".claude", "settings.local.json"), "utf8"),
   );
-  const group = settings.hooks.PreToolUse.find(
-    (g: { matcher: string }) => g.matcher === "Bash|PowerShell",
+  const group = settings.hooks.PreToolUse.find((g: { matcher: string }) =>
+    g.matcher.startsWith("Bash|PowerShell|"),
   );
   const hookCommand: string = group.hooks[0].command;
   const sh = findSh();
