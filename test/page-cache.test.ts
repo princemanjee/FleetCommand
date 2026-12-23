@@ -54,9 +54,9 @@ function windowOn(home: string, s: FakeStore) {
     readFiles,
     /** What the fill does: the open page's reads, then its cache is saved. */
     async poll() {
-      const name = pages.current();
-      const r = await client.pollOne(pages.reads());
-      if (r.ok) await pages.read(name);
+      const plan = pages.plan();
+      const r = await client.pollOne(plan.reads);
+      if (r.ok) await plan.done();
       return r;
     },
   };
@@ -157,6 +157,29 @@ describe("a page's cache", () => {
       b.values.set("tasks", "mac.Alpha.T0", { id: "T0", status: "newer" });
       await b.pages.open();
       expect(b.values.get("tasks", "mac.Alpha.T0").status).toBe("newer");
+    }));
+
+  test("a page opened while another is read is not taken for read, and the caches do not mix", () =>
+    withHome(async (home) => {
+      const s = filled();
+      const w = windowOn(home, s);
+      await w.pages.open();
+      const plan = w.pages.plan();
+      w.at.project = "Beta"; // the owner clicks another project before the read is done
+      expect((await clientOf(s, w.values).pollOne(plan.reads)).ok).toBe(true);
+      await plan.done();
+      expect(w.pages.ready()).toBe(false);
+      expect(
+        w.values.keys("tasks").every((k: string) => k.includes("Alpha")),
+      ).toBe(true);
+      expect(
+        existsSync(
+          join(home, "live", "pages", "tasks-page--Alpha", "last.json"),
+        ),
+      ).toBe(true);
+      expect(existsSync(join(home, "live", "pages", "tasks-page--Beta"))).toBe(
+        false,
+      );
     }));
 
   test("a quiet read saves nothing again", () =>

@@ -1226,6 +1226,22 @@ function heldCopy(r) {
   if (r.meta.home && !LIVE.home) LIVE.home = r.meta.home;
   return r;
 }
+/**
+ * Task P30.SS1.SH1.T13 (the owner's order of 23 Dec 12:16): the opened page's data and what every page shares, put into the
+ * values from their caches (pagecache.js); `meta` is who this machine and its plan home were when they were saved.
+ */
+export function holdPageCache(meta) { return heldCopy({ ok: Boolean(meta) && LIVE.values.size() > 0, meta: meta ?? {} }); }
+/** livestart.js lends the page caches: { ready() }. */
+export function setLivePages(p) { LIVE.pages = p ?? null; }
+/** Whether this window loads page by page (the page caches run); a check without them has every value it was given. */
+export const livePaged = () => Boolean(LIVE.pages);
+/** Whether the page on screen has its data, from its cache or a read; until then it says it is reading, never "none". */
+export const livePageReady = () => !LIVE.pages || Boolean(LIVE.pages.ready());
+/** The name of the project in view (its tasks and agents are the only ones a page loads), or null. */
+export function projectInView() {
+  const slug = currentSlug();
+  return slug ? parseSpacedockSlug(slug)?.name ?? null : null;
+}
 /** The plan home's name in the store's keys, or null. */
 export const liveHomeName = () => LIVE.home ?? null;
 // Task P26.SS4.SH1.T1: this machine's name in the store's keys (join.json's machine) and the plan home's, set once at

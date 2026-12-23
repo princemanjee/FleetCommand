@@ -36,15 +36,13 @@ export function createPages({ values, cursors, view, project, meta, readFile, wr
   const ready = new Set(); // names whose data is here, from the cache or a read
   const dirty = new Set(); // names whose values moved since their last save
   let loading = 0, saves = 0;
-  const ctx = () => ({ project: project() ?? null, openDecisions: openDecisionKeys(values) });
-  const own = () => readsOf(view(), ctx());
-  const current = () => cacheName(view(), ctx());
-  const readsFor = (name) => (name === BASE_NAME ? BASE : name === current() ? own() : null);
+  let reading = null; // the page a read is on now: the page on screen may change while it runs
+  const current = () => cacheName(view(), { project: project() ?? null });
 
-  values.onChange((bucket, key) => {
+  const unsub = values.onChange((bucket, key) => {
     if (loading) return; // a cache going in is not a change of it
     if (inReads(BASE, bucket, key)) dirty.add(BASE_NAME);
-    else dirty.add(current());
+    else dirty.add(reading ?? current());
   });
 
   async function load(name) {
@@ -61,9 +59,7 @@ export function createPages({ values, cursors, view, project, meta, readFile, wr
   }
   const once = (name) => opened.get(name) ?? opened.set(name, load(name)).get(name);
 
-  async function save(name) {
-    const reads = readsFor(name);
-    if (!reads) return; // the page was left: it is saved after its next read
+  async function save(name, reads) {
     dirty.delete(name);
     const buckets = new Map();
     for (const b of new Set(reads.map((r) => r.bucket))) {
@@ -92,14 +88,28 @@ export function createPages({ values, cursors, view, project, meta, readFile, wr
       const [base] = await Promise.all([once(BASE_NAME), once(current())]);
       return base || null;
     },
-    /** What to read from the store now. The page's own reads are worked out after the shared ones are in. */
-    reads: () => [...BASE, own],
-    /** A read of page `name` finished well: its data is here, and its cache is saved when something moved. */
-    async read(name) {
-      const first = !ready.has(name);
-      ready.add(BASE_NAME); ready.add(name);
-      for (const n of [BASE_NAME, name]) if (dirty.has(n) || (first && n === name)) await save(n);
+    /**
+     * One read of the page on screen now: { name, reads, done() }. The page is fixed here, so a page opened while the read
+     * runs neither changes what is asked for nor is taken for read. Its own reads are worked out after the shared ones are
+     * in. `done` after a read that went well: the data is here, and what moved is saved.
+     */
+    plan() {
+      const v = view(), p = project() ?? null, name = cacheName(v, { project: p });
+      let own = [];
+      reading = name;
+      return {
+        name,
+        reads: [...BASE, () => (own = readsOf(v, { project: p, openDecisions: openDecisionKeys(values) }))],
+        async done() {
+          const first = !ready.has(name);
+          ready.add(BASE_NAME); ready.add(name);
+          reading = null;
+          if (dirty.has(BASE_NAME)) await save(BASE_NAME, BASE);
+          if (dirty.has(name) || first) await save(name, own);
+        },
+      };
     },
+    stop() { unsub(); },
     /** Whether the page on screen has its data (else it is being read for the first time, never "none"). */
     ready: () => ready.has(current()),
     saves: () => saves,

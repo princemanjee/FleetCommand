@@ -3,13 +3,16 @@
 // live/last.json, and its file calls. The copy is localcopy.js; the store protocol is livestore.js; the values are lib.js's
 // liveValues(). Started by the status role (main.js); a watchdog in the side column starts it again when it stalls.
 //
-// Order at open: the saved copy first, from the fleet home remembered from the last run (no program, no network), then
-// the fill. The fill today is the live store poll, only where `fleetctl livestore join` has run.
+// The owner's order of 23 Dec 12:16: only the page on screen is loaded, only for the project in view (pagereads.js). Order at
+// open: that page's cache first (pagecache.js), from the fleet home remembered from the last run (no program, no network),
+// then the fill: the live store asked for that page's changes, only where `fleetctl livestore join` has run. Opening
+// another page does the same for that page.
 import { WebSocket } from "websocket";
 import { readTextFile, writeTextFile, setShared, shared, appHome } from "herdr";
-import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, loadLocalCopySliced, liveUsable, setLivePoll, setLiveStepper, liveProjectsBuilt, projectsBuildWanted, runProjectsBuild, liveProjectsNow, copyChanged, demo } from "./lib.js";
-import { createLiveClient, liveTmpName, parseJoin, readSaved, createSaver, proofWindowRefusal, POLL_EVERY_MS, POLL_DOWN_MS, POLL_LIMIT_MS, PART_CHARS } from "./livestore.js";
-import { COPY_HOME_KEY, copyDir, copyPartsSliced, createFill, createRedraw, fillStuck } from "./localcopy.js";
+import { fleetHome, fleetctlNow, readSecretValue, claimJob, liveValues, liveState, setLiveState, setLiveWho, liveHere, liveHomeName, setLivePending, holdPageCache, setLivePages, projectInView, view, liveUsable, setLivePoll, setLiveStepper, liveProjectsBuilt, projectsBuildWanted, runProjectsBuild, liveProjectsNow, copyChanged, demo } from "./lib.js";
+import { createLiveClient, parseJoin, proofWindowRefusal, POLL_EVERY_MS, POLL_DOWN_MS, POLL_LIMIT_MS } from "./livestore.js";
+import { COPY_HOME_KEY, copyDir, createFill, createRedraw, fillStuck } from "./localcopy.js";
+import { createPages } from "./pagecache.js";
 import { liveSync } from "./decisions.js";
 
 export const SECRET_WINDOW = "livestore-window";
@@ -44,6 +47,8 @@ export function lastJsonPath() { return `${HOME ?? rememberedHome() ?? fleetHome
 /** Task options for work that outlives every view. */
 const FREE = { owner: null };
 const FILL = (globalThis.__fvFill ??= { fill: null, startedAt: 0, restarts: 0 });
+/** How often the window looks whether another page or project was opened (ms). */
+export const VIEW_EVERY_MS = 100;
 
 // The start's steps, with their time, in shared "mp.copyTrace" (the last 30): what a proof reads to see how the open went.
 const TRACE = (globalThis.__fvCopyTrace ??= []);
@@ -111,43 +116,39 @@ export function startLiveStore(cx, { why = "open" } = {}) {
       if (built) redraw.request();
     }
   });
-  // Whole file, by rename: parts and their index in the fleet home, then `fleetctl screen live-save` renames them over
-  // live/last.json (the same on every platform; it also makes the folder and clears leftovers). A file call takes 1 MiB at
-  // most. Task P10.SS1.SH1.T231: a save that fails is what a restarted window would draw blank from; keep the reason.
-  // Supervisor's message 15: written part by part (localcopy.js copyPartsSliced), never as one 16 MB text.
-  const saveParts = async () => {
-    let chars = 0;
-    try {
-      const home = await liveHome();
-      const r = await copyPartsSliced(liveValues(), meta(), Date.now(), liveTmpName(), {
-        write: (name, text) => writeTextFile(`${home}/${name}`, text, null), sleep, partChars: PART_CHARS,
-      });
-      chars = r.chars;
-      const done = await fleetctlNow("local", ["screen", "live-save", `${home}/${r.index}`], {}, 20000);
-      if (!done?.ok) throw new Error(`could not save live/last.json: ${done?.err ?? "fleetctl did not answer"}`);
-      setShared("mp.liveSave", { error: null, chars, at: Date.now() });
-    } catch (e) {
-      setShared("mp.liveSave", { error: String(e?.message ?? e).slice(0, 500), chars, at: Date.now() });
-      throw e;
-    }
-  };
-  const saver = createSaver({ save: saveParts, sleep });
+  // The page caches. A cache is written part by part (a file call takes 1 MiB at most) as new files in the fleet home, then
+  // `fleetctl screen live-save <file> <page>` renames them over live/pages/<page>/ (the same on every platform; it also
+  // makes the folder and clears leftovers). A save that fails is what a restarted window would draw blank from: keep why.
+  try { FILL.pages?.stop(); } catch {}
+  const pages = FILL.pages = createPages({
+    values: liveValues(),
+    cursors: (FILL.cursors ??= new Map()),
+    view, project: projectInView, meta, sleep,
+    readFile: async (page, name) => {
+      const home = HOME ?? rememberedHome();
+      return home ? readTextFile(`${copyDir(home)}/pages/${page}/${name}`).catch(() => null) : null;
+    },
+    writeFile: async (name, text) => writeTextFile(`${await liveHome()}/${name}`, text, null),
+    commit: async (name, page) => {
+      const done = await fleetctlNow("local", ["screen", "live-save", `${await liveHome()}/${name}`, page], {}, 20000);
+      if (!done?.ok) throw new Error(`could not save the ${page} page's cache: ${done?.err ?? "fleetctl did not answer"}`);
+      setShared("mp.liveSave", { error: null, page, at: Date.now() });
+    },
+    onError: (page, e) => setShared("mp.liveSave", { error: String(e?.message ?? e).slice(0, 500), page, at: Date.now() }),
+  });
+  setLivePages(pages);
 
-  // 1) The saved copy, at once. Until it is read no cross-machine read starts (liveDown).
+  // 1) The page on screen from its cache, at once. Until it is read no cross-machine read starts (liveDown).
   const loadFrom = async (home) => {
-    const dir = copyDir(home);
-    if (!dir || liveUsable()) return false;
+    if (!copyDir(home) || liveUsable()) return false;
     const from = Date.now();
     try {
       const join = parseJoin(await readTextFile(`${home}/live-store/join.json`).catch(() => null));
       if (join && !liveHere()) setLiveWho({ here: join.machine });
       trace(`join read: ${join?.machine ?? "none"}`);
-      const text = await readSaved((name) => readTextFile(`${dir}/${name}`).catch(() => null));
-      trace(`copy read: ${text?.length ?? 0} characters in ${Date.now() - from} ms`);
-      await sleep(1);
-      const r = await loadLocalCopySliced(text, sleep);
-      trace(`copy loaded: ${r.ok} in ${Date.now() - from} ms`);
-      setShared("mp.liveSeed", { ms: Date.now() - from, chars: text?.length ?? 0, ok: r.ok, home, at: Date.now() });
+      const r = holdPageCache(await pages.open());
+      trace(`${pages.current()} from its cache: ${r.ok} in ${Date.now() - from} ms`);
+      setShared("mp.liveSeed", { ms: Date.now() - from, page: pages.current(), ok: r.ok, ready: pages.ready(), home, at: Date.now() });
       // Task P10.SS1.SH1.T231: the runtime stops a slice of script that runs too long, without a word; the redraw that
       // follows the load gets a slice of its own.
       await sleep(1);
@@ -195,6 +196,7 @@ export function startLiveStore(cx, { why = "open" } = {}) {
         values: liveValues(),
         sleep,
         now: Date.now,
+        cursors: FILL.cursors,
         onState: (s) => { setLiveState(s); redraw.request(); },
         onBatch: () => redraw.request(),
       });
@@ -203,7 +205,7 @@ export function startLiveStore(cx, { why = "open" } = {}) {
         values: liveValues(),
         now: Date.now,
         sleep,
-        onChange: () => { saver.changed(); copyChanged(); },
+        onChange: () => { copyChanged(); },
         onState: () => redraw.request(),
         sources: [{
           name: "store",
@@ -211,9 +213,17 @@ export function startLiveStore(cx, { why = "open" } = {}) {
           downMs: POLL_DOWN_MS,
           limitMs: POLL_LIMIT_MS + 10000,
           read: async () => {
-            const r = await client.pollOne();
-            if (!r.ok) throw new Error(String(r.error ?? "the poll failed"));
-            return r.changed;
+            // Again when another page was opened meanwhile: its click found the fill reading, so nothing else would read it.
+            for (let changed = false; ;) {
+              const plan = pages.plan();
+              const first = !pages.ready();
+              const r = await client.pollOne(plan.reads);
+              if (!r.ok) throw new Error(String(r.error ?? "the poll failed"));
+              await plan.done();
+              changed ||= r.changed || first; // a page that turned out to hold nothing must stop saying "reading"
+              if (pages.current() === plan.name) return changed;
+              if (changed) copyChanged();
+            }
           },
         }],
       });
@@ -231,13 +241,19 @@ export function startLiveStore(cx, { why = "open" } = {}) {
     }
   });
   spawn(async () => {
+    // Another page or project opened: its cache first, drawn at once, then the store is asked for its changes.
     let seen = null;
     for (;;) {
-      await sleep(1000);
+      await sleep(VIEW_EVERY_MS);
       if (!alive()) return;
       let v = null;
-      try { v = JSON.stringify(shared("mp.view") ?? null); } catch {}
-      if (seen !== null && v !== seen) FILL.fill?.pollNow();
+      try { v = `${JSON.stringify(shared("mp.view") ?? null)}|${projectInView() ?? ""}`; } catch {}
+      if (seen !== null && v !== seen) {
+        const before = liveValues().rev;
+        await pages.open().catch(() => null);
+        if (liveValues().rev !== before) { copyChanged(); redraw.request(); }
+        FILL.fill?.pollNow();
+      }
       seen = v;
     }
   });

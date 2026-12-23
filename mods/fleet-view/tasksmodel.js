@@ -5,6 +5,7 @@
 // that names the cause, never an empty list; a repo whose plan was never started is "No plan yet", not a failure.
 
 import { onePlanCopies } from "./planmodel.js";
+import { token } from "./livestore-read.js";
 
 const arr = (x) => (Array.isArray(x) ? x : []);
 
@@ -254,7 +255,13 @@ export async function loadPage(run, { bin = "fleetctl", others = null } = {}) {
  * this machine's copies as plain repos, another machine's as repos with that `machine`, and a running agent for each
  * agent the watcher holds a live status for (agentRows reads the rest from the repos).
  */
-export function livePage(projects, { isLocal = (f) => f === "local" } = {}) {
+/**
+ * Task P30.SS1.SH1.T13 (the owner's order of 23 Dec 12:16): only the project in view has its tasks loaded. `inView` (its
+ * name; null when none is) marks every other project `away`: one line that opens it, never "No plan yet" or "No tasks",
+ * which would be a guess about data nobody read. Without `inView` every project's tasks are taken as here.
+ */
+export function livePage(projects, { isLocal = (f) => f === "local", inView } = {}) {
+  const here = inView === undefined ? null : token(inView);
   const repos = [];
   const agents = [];
   for (const p of arr(projects)) {
@@ -265,7 +272,8 @@ export function livePage(projects, { isLocal = (f) => f === "local" } = {}) {
       name: String(p.label ?? p.name ?? p.path ?? ""), spacedock: String(p.name ?? ""), path: p.path, remote: p.remote ? String(p.remote) : "",
       ...(local ? {} : { machine: String(p.fleet), missing: Boolean(p.missing) }),
     };
-    repos.push(!items.length && !p.planAt ? { ...base, noPlan: true, tasks: [] } : { ...base, tasks: items });
+    if (here !== null && token(p.name) !== here) repos.push({ ...base, away: true, slug: p.slug, tasks: [] });
+    else repos.push(!items.length && !p.planAt ? { ...base, noPlan: true, tasks: [] } : { ...base, tasks: items });
     for (const a of arr(p.agents)) {
       if (!a || !a.liveStatus || a.gone) continue;
       const address = String(a.address ?? a.name ?? "");
