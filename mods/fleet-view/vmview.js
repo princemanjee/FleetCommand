@@ -1,6 +1,7 @@
 // Machine view: Overview, Metrics, Editor (editor.js), Access, Settings.
 import { cardHead as cardHeader, section, emptyLine } from "./ide.js";
 import { T } from "./tokens.js";
+import { runRefresh, busy } from "./pagerefresh.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import {
@@ -237,11 +238,10 @@ export function vmView(ws, t, v, cx) {
 const PAGE = 24;
 const MS = (globalThis.__fvMachinesOv ??= { at: 0, loading: 0, list: [], q: "", status: "all", group: "none", sort: "name", dir: 1, limit: PAGE, closed: {}, many: null });
 function msRefresh(cx) {
-  MS.loading = Date.now();
-  cx.spawn(async (cx) => {
+  runRefresh(MS, cx, async (cx) => {
     try { MS.list = await loadMachines(); await loadLocks().catch(() => {}); } catch {}
-    MS.at = Date.now(); MS.loading = 0; cx.notify();
-  });
+    MS.at = Date.now(); cx.notify();
+  }, { silentMs: 30000 });
 }
 // The search field's state lives on the view that draws it, never in MS: MS is kept on globalThis across a mod
 // reload (an upgrade), and an InputState made by the old copy is released with it ("this input state has been
@@ -276,7 +276,7 @@ function usage(t, v, w) {
 }
 export function machinesOverview(ws, t, cx) {
   const manyKey = `${demo()}:${Boolean(shared("mp.demoMany"))}`;
-  if ((Date.now() - MS.at > 5000 && (!MS.loading || Date.now() - MS.loading > 30000)) || MS.many !== manyKey) { MS.many = manyKey; msRefresh(cx); }
+  if ((Date.now() - MS.at > 5000 && !busy(MS)) || MS.many !== manyKey) { MS.many = manyKey; msRefresh(cx); }
   // InputState cannot be created during render: make it in a task, then draw the field.
   // Workspace.init makes it (plan task 156: made inside cx.spawn it never appeared); a timer task is the fallback.
   if (!ws.msSearch && !ws.msSearchAsked) { ws.msSearchAsked = true; cx.timer.after(1, (cx) => { try { msInput(ws); } catch {} cx.notify(); }); }

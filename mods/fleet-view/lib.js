@@ -2623,8 +2623,24 @@ const withAttached = (p, att) => (p && arr(att[p.slug]).length ? { ...p, base: p
 export function stripPast(p, ix = liveIndex()) {
   if (!p || !arr(p.agents).length) return p;
   const keep = [], past = [];
-  for (const a of p.agents) { let s = "x"; try { s = shipState(p, a, liveAgent(p, a.name, ix)).state; } catch {} (s === "gone" ? past : keep).push(a); }
+  for (const a of p.agents) (isPastShip(p, a, ix) ? past : keep).push(a);
   return past.length ? { ...p, agents: keep, pastAgents: past } : p;
+}
+function isPastShip(p, a, ix) { try { return shipState(p, a, liveAgent(p, a.name, ix)).state === "gone"; } catch { return false; } }
+/**
+ * stripPast of every project, with a `pause()` as soon as `budget` ms are used, inside a project too: one project's agents in
+ * one step ran past the runtime's limit (message 24). The window's lists are read once for the whole pass.
+ */
+export async function stripPastProjects(projects, { pause = null, budget = 15, now = Date.now } = {}) {
+  let from = now();
+  const rest = async () => { if (pause && now() - from >= budget) { await pause(); from = now(); } };
+  const ix = liveIndex(), out = [];
+  for (const p of projects) {
+    const keep = [], past = [];
+    for (const a of arr(p?.agents)) { await rest(); (isPastShip(p, a, ix) ? past : keep).push(a); }
+    out.push(past.length ? { ...p, agents: keep, pastAgents: past } : p);
+  }
+  return out;
 }
 export async function listAllProjects() {
   const real = await listProjects();
@@ -2645,14 +2661,10 @@ export async function listAllProjects() {
  * Task P30.SS1.SH1.T13: listAllProjectsLive in slices of about `budget` ms (`pause` between): the past-ship pass over every
  * project in one step ran past the runtime's limit on the PC and ended the Dashboard's first load.
  */
-export async function listAllProjectsLiveSliced(pause, budget = 30) {
-  const out = [];
-  let from = Date.now(), ix = liveIndex();
-  for (const p of [...liveProjectsNow(), ...looseProjects()]) {
-    out.push(stripPast(p, ix));
-    if (pause && Date.now() - from >= budget) { await pause(); from = Date.now(); ix = liveIndex(); } // the lists may change between slices
-  }
-  return out;
+export async function listAllProjectsLiveSliced(pause, budget = 15) {
+  const list = [...liveProjectsNow(), ...looseProjects()];
+  await pause?.();
+  return stripPastProjects(list, { pause, budget });
 }
 export function listAllProjectsLive() {
   const ix = liveIndex();
@@ -3646,11 +3658,24 @@ export function watchData(cx, reload, every = 4000, key = null, shown = null) {
 }
 
 // ------------------------------------------------------------ agents in Herdr
+// A project's agents by name, indexed once per list, as taskIndexOf does: a scan of the whole list for every agent made each
+// agent's step grow with the project (task P30.SS1.SH1.T13, message 24).
+const BY_NAME = new WeakMap();
+function agentsNamed(list, name) {
+  if (!Array.isArray(list)) return [];
+  let I = BY_NAME.get(list);
+  if (!I || I.n !== list.length) {
+    I = { n: list.length, m: new Map() };
+    for (const x of list) if (x) pushTo(I.m, x.name, x);
+    BY_NAME.set(list, I);
+  }
+  return I.m.get(name) ?? [];
+}
 // ix: a liveIndex() shared by the lookups of one render (a view that looks up many agents builds it once).
 export function liveAgent(project, name, ix = liveIndex()) {
   if (!project) return null;
   if (demo()) return DEMO_LIVE[name] && project.slug === DEMO_PROJECT.slug ? { address: `demo-${name}`, status: DEMO_LIVE[name] } : null;
-  const byTerm = arr(project.agents).find((x) => x.name === name && x.term);
+  const byTerm = agentsNamed(project.agents, name).find((x) => x.term);
   if (byTerm) return terminalLive(byTerm.term, ix);
   if (project.fm) {
     const ag = (project.agents ?? []).find((x) => x.name === name);
@@ -3668,7 +3693,7 @@ export function liveAgent(project, name, ix = liveIndex()) {
   }
   if (project.herdr) return ix.agentInTab(project.space, name) ?? null;
   // A dispatched Commander is known by its terminal: its tab is named after its Task, not after it.
-  const known = arr(project.agents).find((x) => x.name === name);
+  const known = agentsNamed(project.agents, name)[0];
   if (known?.address) {
     const w = ix.agentAt(known.address);
     if (w) return w;

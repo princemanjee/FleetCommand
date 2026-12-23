@@ -7,6 +7,7 @@ import { div } from "gpui-kit";
 import { setShared } from "herdr";
 import { h_flex, v_flex } from "gpui-base";
 import { T } from "./tokens.js";
+import { runRefresh } from "./pagerefresh.js";
 import { hp, liveSpendRead, liveSpendRev, liveUsable, liveJoined, isLocalFleet, showCenter, card, cardHeader, empty, OK, WARN, BAD, INFO, fmtTok, machineShort, fleetLabel, fleetOrder } from "./lib.js";
 import { ring } from "./charts.js";
 import { skeleton } from "./ide.js";
@@ -142,9 +143,8 @@ function logCard(t, r) {
 }
 
 function refresh(cx, S) {
-  S.loading = Date.now();
   const sel = wantOf(S);
-  cx.spawn(async (cx) => {
+  runRefresh(S, cx, async (cx) => {
     // One `fleetctl [--fleet <f>] spend panel --json` for each fleet the selector names, added together.
     const choices = await loadFleetChoices();
     const names = targetFleets(sel, choices);
@@ -390,10 +390,9 @@ export function mergeHistories(got) {
   };
 }
 function refreshHistory(cx, H) {
-  H.loading = Date.now();
   H.rev = liveJoined() ? liveSpendRev() : null; // the copy's spend values this read saw (task P30.SS1.SH1.T13)
   const sel = wantOf(H);
-  cx.spawn(async (cx) => {
+  runRefresh(H, cx, async (cx) => {
     const names = targetFleets(sel, await loadFleetChoices());
     // Reading MemPalace the first time (or after a week) takes a while; after that fleetctl answers from its keep.
     const got = await Promise.all(names.map(async (fleet) => {

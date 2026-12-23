@@ -25,6 +25,7 @@ import { extDays, extAt } from "./extusage.js";
 import { ensureSpend, ensureHistory, spendTile, moneyStrip, wholeSpend } from "./spendview.js";
 import { ensureWaste, wasteTile, openWasteList } from "./waste.js";
 import { T } from "./tokens.js";
+import { runRefresh, busy } from "./pagerefresh.js";
 import { relTime, hoverAction, skeleton, emptyLine } from "./ide.js";
 import { projectsWithStrays, STRAY_REMOVE_NOTE } from "./copies.js";
 
@@ -51,10 +52,12 @@ async function load(onPartial, pause = null) {
     // Task P30.SS1.SH1.T13: a few projects per slice (`pause`): every project's records in one slice ran past the
     // runtime's limit, which ends the work without a word, and the Dashboard stayed "reading" for good.
     const out = [];
+    const list = await listAllProjectsLiveSliced(pause);
+    await pause?.();
     let from = Date.now();
-    for (const p0 of await listAllProjectsLiveSliced(pause)) {
+    for (const p0 of list) {
       out.push({ ...p0, agents: arr(p0.agents), machines: arr(p0.machines), tasks: arr(p0.tasks), events: p0.loose ? [] : liveEventsNow(p0, since) });
-      if (pause && Date.now() - from > 30) { await pause(); from = Date.now(); }
+      if (pause && Date.now() - from >= 15) { await pause(); from = Date.now(); }
     }
     return out;
   }
@@ -165,20 +168,19 @@ function refresh(cx) {
   // Task P30.SS1.SH1.T13: while the window is still reading its saved copy (about a second), nothing is read the old way:
   // a read started then took the old programs, and while they ran every later refresh from the copy was held back.
   if (liveWaiting()) { try { cx.timer.after(100, (cx2) => { try { cx2.notify(); } catch {} }); } catch {} return; }
-  S.loading = Date.now();
   if (!liveUsable()) {
     refreshUsage(cx);
     if (!demo()) ensureSpend(cx, true); // the whole fleet's spend, kept 30 s (spendview.js; bug B19)
   }
-  cx.spawn(async (cx) => {
+  runRefresh(S, cx, async (cx, beat) => {
     const stamp = () => { S.at = Math.max(Date.now(), S.at + 1); cx.notify(); };
     // A slice of its own for each heavy step (the runtime ends a long slice without a word).
-    const nap = () => (typeof cx.sleep === "function" ? cx.sleep(1) : Promise.resolve());
+    const nap = () => { beat(); return typeof cx.sleep === "function" ? cx.sleep(1) : Promise.resolve(); };
     // Task P30.SS1.SH1.T13: the revision the read is of, taken before it: one taken after could name a build of the
     // spacedocks that finished meanwhile, and the tiles then kept the empty list read before it for good.
     const revBefore = liveUsable() ? liveRevNow() : null;
     // Until the spacedocks are built from the copy (a second or two after the open) the tiles stay "reading", never 0.
-    if (liveUsable() && !liveProjectsReady()) { liveProjectsNow(); S.loading = 0; return; }
+    if (liveUsable() && !liveProjectsReady()) { liveProjectsNow(); return; }
     const t0 = Date.now();
     const steps = [];
     const step = (s) => steps.push(`${s} ${Date.now() - t0}`);
@@ -201,11 +203,10 @@ function refresh(cx) {
       publishCount(needsYouCount(mb.items, mb.done));
     } catch (e) { step(`mailbox failed: ${String(e?.message ?? e).slice(0, 120)}`); }
     step("mailbox");
-    S.loading = 0;
     stamp();
     // How the last refresh went, for a proof that reads the window's shared values.
     cx.spawn(async () => setShared("mp.dashRefresh", { live: fromLive, steps, at: Date.now() }));
-  });
+  }, { silentMs: liveUsable() ? 10000 : 60000 });
 }
 
 // P2.SS1.SH1.T57: accepted work not landed yet, from each fleet's `bearings --json` `landing` (fleetctl land
@@ -811,7 +812,7 @@ export function dashboardView(ws, t, cx) {
   // With the live store the Dashboard reads memory: it is read again when a value it draws changed (at most once a
   // second), not on a timer, so a change made on another machine shows within a second or two.
   const due = liveUsable() ? (S.liveRev !== liveRevNow() && Date.now() - S.at > 1000) || !S.at : Date.now() - S.at > 6000;
-  if (due && (!S.loading || Date.now() - S.loading > 60000)) refresh(cx);
+  if (due && !busy(S)) refresh(cx);
   slowTiles(cx); // the failure log's total, read again every 30 s (waste.js); in live mode with Tokens and Money, later
   const G = dashboardRows();
   const ready = G.ready.length;

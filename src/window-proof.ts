@@ -26,8 +26,8 @@ import {
 import { basename, join } from "node:path";
 import { defaultBase } from "./berth.ts";
 import { appendEvent } from "./ledger.ts";
-import { noteItem } from "./plan-store.ts";
 import type { Platform } from "./paths.ts";
+import { noteItem } from "./plan-store.ts";
 
 export const WINDOW_PROOF_EVENT = "task.window_proof";
 export const WINDOW_OVERRIDE_EVENT = "task.window_override";
@@ -433,6 +433,24 @@ export function parsePages(list: string): string[] {
  * Record window proof for `task`: the pictures in `folder` of `pages`, taken on `machine` on
  * the branch's head commit. Each picture must be a real capture taken after that commit.
  */
+/**
+ * The lines of the window's logs (`*.log` beside the pictures) that say "interrupted": the runtime ended a step of
+ * FleetView (task P30.SS1.SH1.T13; three of five proof runs held one, and their notes said "no errors").
+ */
+export function interruptedIn(folder: string): string[] {
+  const out: string[] = [];
+  for (const name of readdirSync(folder)
+    .filter((n) => n.endsWith(".log"))
+    .sort())
+    for (const l of readFileSync(join(folder, name), "utf8").split("\n"))
+      if (/interrupted/i.test(l))
+        out.push(
+          // biome-ignore lint/suspicious/noControlCharactersInRegex: the log's colour codes
+          `${name}: ${l.replace(/\x1b\[[0-9;]*m/g, "").trim()}`.slice(0, 300),
+        );
+  return out;
+}
+
 export async function recordProof(
   root: string,
   task: string,
@@ -453,6 +471,11 @@ export async function recordProof(
     rec.proofs.flatMap((p) => p.pictures.map((x) => x.sha256)),
   );
   const pictures = checkPictures(input.folder, change.headTime, used);
+  const cut = interruptedIn(input.folder);
+  if (cut.length > 0)
+    throw new WindowProofError(
+      `the window's own log says a step of FleetView was cut off (${cut.length} time${cut.length === 1 ? "" : "s"}), so this is no proof:\n${cut.slice(0, 5).join("\n")}`,
+    );
   const proof: WindowProof = {
     commit: change.head,
     machine: input.machine.trim(),
