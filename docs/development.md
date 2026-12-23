@@ -172,6 +172,14 @@ Codex asks to review a hook file it has not seen, and the adapter answers "Conti
 
 The check is `bun test test/command-guard.test.ts`: a table of blocked and allowed commands for each shell, the hook, the ledger record, the setting and the install.
 
+### The write guard: no write to the installed app or the fleet home (task P30.SS1.SH1.T17)
+
+The same hook refuses, as rule `write-outside-berth`, a write by an agent working on a task into the installed app's folder (`~/.config/herdr-app`, or `HERDR_APP_HOME`, which holds the installed mods) or into the fleet home. It covers Claude Code's Write, Edit, MultiEdit and NotebookEdit, Codex's `apply_patch`, OpenCode's write and edit, and shell commands: redirects, copies, moves, deletes, the PowerShell writers, inline scripts that name one of those folders, and the installer itself (`fleetctl install ui`, `fleetctl upgrade`, `bun run upgrade`, unless the command names its own `HERDR_APP_HOME`). `fleetctl` verbs that keep their own records in the fleet home are not affected. The rules are in `src/write-guard.ts`; `fleetctl guard off` turns them off with the rest of the guard. A task's copy of the repo gets the hook when it is next dispatched.
+
+It is an accident net like the rest: a path built by a program at run time gets through, and Antigravity's file edit tools are not hooked (its shell commands are). `fleetctl doctor` therefore reports an installed mod file that holds a task copy's version which the main history never had (`src/berth-writes.ts`). It looks only at the mods and only while that copy is still there; a write into the fleet home cannot be told from `fleetctl`'s own and is not reported.
+
+The check is `bun test test/write-guard.test.ts`.
+
 ### The edit guard: no file written through a heredoc (task P10.SS1.SH1.T146)
 
 The owner's rule "use the edit tool or a patch file for scripted edits, never a shell heredoc" failed in words again and again, so the same hook now enforces it. After the wrecking rules pass, the hook asks `checkHeredocWrite(command, roots)` (`src/heredoc-guard.ts`). It refuses, as rule `heredoc-file-write`:
