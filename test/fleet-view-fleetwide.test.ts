@@ -216,6 +216,24 @@ describe("FleetView fleet-wide data (plan task 137)", () => {
     expect(lib.fleetAgents([projects[0], projects[1]])).toHaveLength(1);
   });
 
+  // Task P30.SS1.SH1.T13 (review 1): the Dashboard read "6 working of 59" where fleetctl agent ls had 4 running: the 59
+  // was every agent ever named. Running and working are counted once each, by the one rule the status bar uses.
+  it("running and working count each running agent once; a finished one is not counted", () => {
+    const a = { name: "a" },
+      b = { name: "b" },
+      c = { name: "c" };
+    const projects = [
+      { slug: "local:one", fleet: "local", agents: [a, b, c] },
+      { slug: "local:two", fleet: "local", agents: [a] },
+    ];
+    const live = (_p: unknown, n: string) =>
+      n === "a" ? { status: "working" } : n === "b" ? { status: "idle" } : null;
+    expect(lib.runningAgents(projects, live)).toEqual({
+      running: 2,
+      working: 1,
+    });
+  });
+
   it("V14: adding an existing agent name says agents are fleet-wide", async () => {
     const sd = { name: "one", fleet: "local" };
     const first = await form.createAgentInSpacedock(sd, {

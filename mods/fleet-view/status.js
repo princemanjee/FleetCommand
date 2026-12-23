@@ -5,7 +5,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, exec, shared, setShared, spaces, panes, window as win } from "herdr";
-import { liveUsable, liveProjectsReady, liveWaiting } from "./lib.js";
+import { liveUsable, liveProjectsReady, liveWaiting, liveProjectsNow, runningAgents } from "./lib.js";
 import { countKnown } from "./localcopy.js";
 import { demo, livePollNow, engineHas, loadLocalStats, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, liveAgent, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, machineOnline, shipCounts, fleetctlRate, fleetAgents, isWatcher } from "./lib.js";
 import { limitRows, limitTip, limitColor, refreshLimits } from "./sidebar.js";
@@ -251,11 +251,12 @@ export class Status {
     if (p && !p.loose) out.push({ id: "work", side: "l", dot: working ? OK : t.dim, text: `${working} working`, tip: "Agents working · Enter: Agents tab", go: () => { selectProject(p.slug, "agents"); showCenter("mp-view"); } });
     // Every agent of the fleet, on every machine, in a spacedock or loose (plan task 159): the owner's
     // "0 working" while six agents worked was the open project's count alone.
-    const everyone = fleetAgents(this.projects ?? []);
-    const busy = everyone.filter(({ p: q, a }) => liveAgent(q, a.name)?.status === "working").length;
-    const live = everyone.filter(({ p: q, a }) => liveAgent(q, a.name)).length;
-    // Task P30.SS1.SH1.T13: until the spacedocks are built from the local copy the count is not known: never a 0.
-    const known = countKnown({ read: this.projects != null, fromCopy: Boolean(this.projectsFromCopy), usable: liveUsable(), ready: liveProjectsReady(), waiting: liveWaiting() });
+    // Task P30.SS1.SH1.T13 (review 1): with the local copy built, the count is the copy's own, read at once at each draw:
+    // with the store stopped the bar showed "agents: reading…" until its timed read came round.
+    const copyNow = liveUsable() && liveProjectsReady();
+    const { running: live, working: busy } = runningAgents(copyNow ? liveProjectsNow() : (this.projects ?? []));
+    // Until the spacedocks are built from the local copy the count is not known: never a 0.
+    const known = copyNow || countKnown({ read: this.projects != null, fromCopy: Boolean(this.projectsFromCopy), usable: liveUsable(), ready: liveProjectsReady(), waiting: liveWaiting() });
     out.push({ id: "fleet", side: "l", icon: "users", dot: busy ? OK : t.dim, text: known ? `${live} agent${live === 1 ? "" : "s"} · ${busy} working` : "agents: reading…", tip: `Every agent running on every machine: ${live} live, ${busy} working · Enter: Agents`,
       go: () => import("./sidebar.js").then((m) => m.openMode("agents")) });
     // Task P26.SS3.SH1.T1: the live connection, only where this machine joined the live store. A problem is one

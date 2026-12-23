@@ -4492,6 +4492,18 @@ export function fmtTok(n) {
   if (n < 1e6) return `${(n / 1000).toFixed(n < 1e4 ? 1 : 0)}K`;
   return `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)}M`;
 }
+// Task P30.SS1.SH1.T13: the agents running now (a live terminal) and of them the ones working, each once: the one count
+// the status bar and the Dashboard both show, as fleetctl agent ls counts them. A finished agent is in neither.
+export function runningAgents(projects, live = liveAgent) {
+  let running = 0, working = 0;
+  for (const { p, a } of fleetAgents(projects)) {
+    const l = live(p, a.name);
+    if (!l) continue;
+    running++;
+    if (l.status === "working") working++;
+  }
+  return { running, working };
+}
 // Agents are fleet-wide in fleetctl (one registry per fleet home), and every spacedock of a fleet carries
 // the same list. Fleet-wide counts and lists take each agent once: [{ p, a }] with the first spacedock.
 export function fleetAgents(projects) {
