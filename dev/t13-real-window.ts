@@ -56,6 +56,7 @@ const note = (s: string) => {
 const PAGES: [string, string][] = [
   ["dashboard", "fleet-view.dashboard"],
   ["agents", "fleet-view.explorer-agents"],
+  ["chat", "fleet-view.chat-full"], // the opened agent's conversation, full width; the same command puts it back
   ["map", "fleet-view.go:map"],
   ["topology", "fleet-view.go:topology"],
   ["machines", "fleet-view.go:machines"],
@@ -99,7 +100,7 @@ const NO_OUTAGE = process.argv.includes("--no-outage");
 // --cache-round: every page opened cold (no page cache yet), then again in a new window from its cache, the store left up
 // (the owner's order of 23 Dec); pictures after 1 s, and what each window loaded.
 // --project <name>: the project in view while the pages are pictured. --chat-line <text>: afterwards, in a window with no
-// project open, that line is sent from the First Mate chat and pictured.
+// project open, that line is sent from the First Mate chat and pictured (needs a First Mate in the window's own core).
 const CACHE_ROUND = process.argv.includes("--cache-round");
 const optionOf = (name: string) => {
   const i = process.argv.indexOf(name);
@@ -287,6 +288,7 @@ try {
         shot(`${round}-${page}-1s`);
         await sleep(4000);
         shot(`${round}-${page}-5s`);
+        if (page === "chat") run(["do", cmd]);
         // A notification loads main.js again: it once brought a second copy of the mod and froze every view, so two are
         // raised in each window ("Not in any plan"), and the pages after them must still draw.
         if (page === "map" || page === "shipslog") {
