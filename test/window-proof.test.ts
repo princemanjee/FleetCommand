@@ -161,6 +161,27 @@ async function proof(repo: string, folder: string, pages: string) {
   return { code, out: x.out.join("\n"), err: x.err.join("\n") };
 }
 
+// Task P30.SS1.SH1.T13: a proof was recorded from a run whose window log said a step had been cut off.
+describe("a window whose own log says a step was cut off", () => {
+  test("is no proof, whatever its pictures show; the same pictures with a clean log are", async () => {
+    const repo = await repoWithBranch({
+      "mods/fleet-view/dashboard.js": "x\n",
+    });
+    const dir = pictures(["dashboard.png"]);
+    const log = join(dir, "window-output.log");
+    writeFileSync(
+      log,
+      "WARN a reload\n\x1b[31mERROR\x1b[0m error in gpui.spawn: interrupted\n",
+    );
+    const no = await proof(repo, dir, "dashboard");
+    expect(no.code).toBe(1);
+    expect(no.err).toContain("cut off (1 time)");
+    expect(no.err).toContain("error in gpui.spawn: interrupted");
+    writeFileSync(log, "WARN a reload\n");
+    expect((await proof(repo, dir, "dashboard")).code).toBe(0);
+  });
+});
+
 const accepted = (repo: string) =>
   findItem(requirePlan(repo), "T1").accepted !== undefined;
 

@@ -8,6 +8,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents } from "herdr";
 import { T } from "./tokens.js";
+import { runRefresh, busy } from "./pagerefresh.js";
 import { execFleetctl, parseEngineResult, isLocalFleet, showAgentTerminal, machineChip, agentTags, tagChips, OK, WARN, BAD, INFO, arr, toast, fleetLabel, fleetOrder, liveJoined, liveDown, liveTopologyNow } from "./lib.js";
 import { selectedFleet, topologyFleets, fleetBar } from "./fleetsel.js";
 
@@ -140,7 +141,7 @@ export function openTopologyAgent(r) {
 }
 
 export function topologyView(ws, t, cx) {
-  if (Date.now() - S.at > 8000 && (!S.loading || Date.now() - S.loading > 90000)) cx.spawn(async (cx2) => { await refresh(cx2 ?? cx); });
+  if (Date.now() - S.at > 8000 && !busy(S)) runRefresh(S, cx, async (cx2) => { await refresh(cx2 ?? cx); }, { silentMs: 90000 });
   const rows = topologyRows(topologyFleets(S.fleets, selectedFleet()));
   const root = v_flex().id("mp-topology").gap(2).w_full().child(
     div().id("mp-topology-title").text_size(T.text.lg).font_medium().text_color(t.foreground).child("Fleet topology"),

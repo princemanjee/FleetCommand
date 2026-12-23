@@ -8,6 +8,7 @@
 // side is the conversation of the selected scope or agent, newest first (P1.SS2.SH1.T11), with the reply field
 // above them. Replies go to `fleetctl [--fleet <machine>] shipslog send <to> <text> --root <path>`.
 import { T } from "./tokens.js";
+import { runRefresh, busy } from "./pagerefresh.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle, Popover } from "gpui-base";
 import { setShared, shared } from "herdr";
@@ -443,10 +444,8 @@ export async function loadShipsLog() {
 }
 
 function refresh(cx) {
-  S.loading = true;
-  cx.spawn(async (cx) => {
+  runRefresh(S, cx, async (cx) => {
     try { await loadShipsLog(); } catch (e) { S.failed = String(e?.message ?? e); S.at = now(); }
-    S.loading = false;
     cx.notify();
   });
 }
@@ -724,8 +723,8 @@ export function shipslogView(ws, t, cx) {
     applyScope();
     const choices = S.choices.length ? S.choices : fleetChoicesNow();
     const needsFetch = targetFleets(fleetSel, choices).some((f) => !S.fleetSources.has(f));
-    if (needsFetch && !S.loading) refresh(cx);
-  } else if (!S.loading && (now() - S.at > REFRESH_MS || (S.readWhole === false && livePageReady()))) {
+    if (needsFetch && !busy(S)) refresh(cx);
+  } else if (!busy(S) && (now() - S.at > REFRESH_MS || (S.readWhole === false && livePageReady()))) {
     refresh(cx);
   }
   const scopeBar = h_flex().id("mp-sl-scope").flex_none().px(16).py(8).gap(T.sp.lg).items_center().flex_wrap().border_b_1().border_color(t.border)

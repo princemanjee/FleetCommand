@@ -8,6 +8,7 @@
 // Snoozed items count nowhere (mp.mailboxN, project badges, attention, notifications) until they come back.
 import { needsYouItems, isPlanet, answeredLater, asksSomething, replyThread } from "./counts.js";
 import { T } from "./tokens.js";
+import { runRefresh, busy } from "./pagerefresh.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { readTextFile, writeTextFile, setShared, shared } from "herdr";
@@ -281,14 +282,13 @@ export function restoreMailbox(st = S) {
 }
 
 function refresh(cx) {
-  S.loading = true;
-  cx.spawn(async (cx) => {
+  runRefresh(S, cx, async (cx) => {
     try {
       const r = await loadMailbox();
       S.items = r.items; S.done = r.doneIds; S.snooze = r.snooze; publishCount(r.open); S.failed = false; S.asOf = null;
       saveMailbox(r);
     } catch { S.failed = true; }
-    S.at = now(); S.loading = false;
+    S.at = now();
     cx.notify();
   });
 }
@@ -561,7 +561,7 @@ export function takeTab(v, st = S) {
 export function mailboxView(ws, t, cx) {
   takeTab(shared("mp.view"));
   restoreMailbox();
-  if (!S.loading && now() - S.at > 3000) refresh(cx);
+  if (!busy(S) && now() - S.at > 3000) refresh(cx);
   const openN = countOpen();
   // The header and the sidebar badge say what this list says: one count, from the list that is shown.
   if (S.at > 0 && !S.failed) publishCount(openN);

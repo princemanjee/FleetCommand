@@ -11,6 +11,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run, setShared } from "herdr";
 import { T } from "./tokens.js";
+import { runRefresh, busy } from "./pagerefresh.js";
 import { execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo, spacedockLabel, toast, machineChip, harnessTags, tagChips, fleetLabel, fleetData, liveUsable, liveWaiting, liveProjectsNow, liveProjectsReady, liveRevNow, planHomeFleetNow, livePageReady, livePaged, projectInView } from "./lib.js";
 import { openTermPeek } from "./termpeek.js";
 import { loadPage, livePage, demoPage, taskRows, repoKey, splitFinished, startPlan, taskAgent, oneRepoPerProject } from "./tasksmodel.js";
@@ -129,8 +130,8 @@ export function tasksView(ws, t, cx, now = Date.now()) {
   // a store that is down is answered by the last values, never by today's local programs.
   if (liveWaiting()) { try { cx.timer.after(40, (cx2) => { try { cx2.notify(); } catch {} }); } catch {} return v_flex().id("mp-tasks").w_full().child(div().id("mp-tasks-loading").text_size(T.text.sm).text_color(t.dim).child("Reading the last values…")); }
   const due = live ? !S.at || (S.liveRev !== liveKeyNow() && now - S.at > LIVE_MIN_MS) : now - S.at > REFRESH_MS;
-  if (due && (!S.loading || now - S.loading > 60000))
-    cx.spawn(async (cx2) => { await refreshTasksPage(); try { (cx2 ?? cx).notify(); } catch {} });
+  if (due && !busy(S))
+    runRefresh(S, cx, async (cx2) => { await refreshTasksPage(); try { (cx2 ?? cx).notify(); } catch {} });
   // The live connection redraws the window on every change batch, so no timer runs while nothing changed; one wake-up
   // is set only when a change came less than LIVE_MIN_MS after the last read.
   const wait = live ? (S.at && S.liveRev !== liveKeyNow() && !due ? LIVE_MIN_MS - (now - S.at) + 20 : 0) : REFRESH_MS;

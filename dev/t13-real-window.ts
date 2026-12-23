@@ -21,6 +21,7 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { interruptedIn } from "../src/window-proof.ts";
 import { openProofWindow, type ProofWindow } from "./proof-window.ts";
 
 // The PC too (supervisor's message 8): a separate visible window, never the owner's; the store on the Mac is stopped over ssh
@@ -433,6 +434,11 @@ try {
     );
   }
   note(`store answers: ${storeAnswers()}`);
+  // The window's own log, not its status: a step cut off by the runtime is named only there (the supervisor's message 24).
+  const cut = interruptedIn(out);
+  note(`steps cut off, by the window's log: ${cut.length}`);
+  for (const l of cut) note(`FAILED ${l}`);
+  if (cut.length > 0) process.exitCode = 1;
   // Only this branch makes page caches: take the run's own away, put back any that were there.
   rmSync(pagesDir, { recursive: true, force: true });
   if (existsSync(pagesBefore)) {
