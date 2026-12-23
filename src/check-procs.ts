@@ -1,0 +1,243 @@
+// What a merge check has running (task P30.SS1.SH1.T22). Each check keeps a record beside its
+// worktree, `.fleet/merge-check/<dir>.procs.json`, of the process running it and of every process
+// its steps started. A check whose runner was killed leaves that record behind, so the next check
+// and `fleetctl land cancel` can end what is still running, even a process whose parent has gone.
+// A process is named by its pid and its start time, so a reused pid is never ended.
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { processTreeEnd } from "./proc.ts";
+import { descendantsOf, sampleParents } from "./process-tree.ts";
+
+interface Proc {
+  pid: number;
+  started: string;
+}
+
+interface CheckRecord {
+  task: string;
+  runner: Proc;
+  procs: Proc[];
+}
+
+const RECORD = ".procs.json";
+const CANCEL = ".cancel";
+/** How often a running step's process tree is looked at. */
+const WATCH_MS = 500;
+
+/** When the process with this pid started, or undefined when there is none. */
+export function processStarted(pid: number): string | undefined {
+  if (process.platform === "win32") return startedWindows(pid);
+  if (process.platform === "linux") {
+    try {
+      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+      const fields = stat
+        .slice(stat.lastIndexOf(")") + 1)
+        .trim()
+        .split(/\s+/);
+      // Field 3 (state) is first here; a zombie has ended. Field 22 is the start time.
+      return fields[0] === "Z" ? undefined : fields[19];
+    } catch {
+      return undefined;
+    }
+  }
+  const r = spawnSync("ps", ["-o", "stat=,lstart=", "-p", String(pid)], {
+    encoding: "utf8",
+    windowsHide: true,
+    timeout: 5_000,
+  });
+  const line = (r.stdout ?? "").trim();
+  if (r.status !== 0 || line === "" || line.startsWith("Z")) return undefined;
+  return line.slice(line.indexOf(" ") + 1).trim();
+}
+
+let kernel: ReturnType<typeof openKernel> | undefined;
+
+function openKernel() {
+  // biome-ignore lint/style/noCommonJs: bun:ffi is loaded only on Windows.
+  const { dlopen, FFIType, ptr } =
+    require("bun:ffi") as typeof import("bun:ffi");
+  const k = dlopen("kernel32.dll", {
+    OpenProcess: {
+      args: [FFIType.u32, FFIType.i32, FFIType.u32],
+      returns: FFIType.ptr,
+    },
+    GetProcessTimes: {
+      args: [FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr, FFIType.ptr],
+      returns: FFIType.i32,
+    },
+    GetExitCodeProcess: {
+      args: [FFIType.ptr, FFIType.ptr],
+      returns: FFIType.i32,
+    },
+    CloseHandle: { args: [FFIType.ptr], returns: FFIType.i32 },
+  });
+  return { symbols: k.symbols, ptr };
+}
+
+function startedWindows(pid: number): string | undefined {
+  kernel ??= openKernel();
+  const { symbols: k, ptr } = kernel;
+  const h = k.OpenProcess(0x1000, 0, pid); // PROCESS_QUERY_LIMITED_INFORMATION
+  if (h === null || Number(h) === 0) return undefined;
+  try {
+    const code = new Uint32Array(1);
+    // 259 is STILL_ACTIVE: an ended process whose handle is still held elsewhere opens too.
+    if (!k.GetExitCodeProcess(h, ptr(code)) || code[0] !== 259)
+      return undefined;
+    const times = new BigUint64Array(4);
+    const at = (i: number) => ptr(times, i * 8);
+    if (!k.GetProcessTimes(h, at(0), at(1), at(2), at(3))) return undefined;
+    return String(times[0]);
+  } finally {
+    k.CloseHandle(h);
+  }
+}
+
+const running = (p: Proc) => processStarted(p.pid) === p.started;
+
+function readRecord(file: string): CheckRecord | undefined {
+  try {
+    return JSON.parse(readFileSync(file, "utf8")) as CheckRecord;
+  } catch {
+    return undefined;
+  }
+}
+
+/** End every recorded process that is still the one recorded. */
+function endProcs(procs: Proc[]): void {
+  for (const p of procs)
+    if (p.pid !== process.pid && running(p)) processTreeEnd(p.pid);
+}
+
+export interface CheckWatch {
+  /** Note a step's process and, from then on, everything it starts. */
+  step(pid: number): void;
+  /** End what the steps started and is still running. */
+  endStrays(): void;
+  cancelled(): boolean;
+  /** End the strays and drop the record; true when the check was cancelled meanwhile. */
+  close(): boolean;
+}
+
+/** Keep the record of the check running in the worktree `dir` for `task`. */
+export function watchCheck(dir: string, task: string): CheckWatch {
+  const file = `${dir}${RECORD}`;
+  const cancel = `${dir}${CANCEL}`;
+  const record: CheckRecord = {
+    task,
+    runner: { pid: process.pid, started: processStarted(process.pid) ?? "" },
+    procs: [],
+  };
+  const save = () => {
+    try {
+      writeFileSync(`${file}.tmp`, JSON.stringify(record));
+      renameSync(`${file}.tmp`, file);
+    } catch {
+      // the record only helps a later cleanup; it never fails a check
+    }
+  };
+  const seen = new Set<string>();
+  const add = (pid: number): boolean => {
+    const started = processStarted(pid);
+    if (started === undefined || seen.has(`${pid}:${started}`)) return false;
+    seen.add(`${pid}:${started}`);
+    record.procs.push({ pid, started });
+    return true;
+  };
+  const look = () => {
+    const parents = sampleParents();
+    if (parents === undefined) return;
+    let changed = false;
+    for (const known of record.procs.filter(running))
+      for (const d of descendantsOf(parents, known.pid))
+        if (d !== process.pid && add(d)) changed = true;
+    if (changed) save();
+  };
+  save();
+  const timer = setInterval(look, WATCH_MS);
+  timer.unref();
+  return {
+    step(pid) {
+      if (add(pid)) save();
+    },
+    endStrays() {
+      endProcs(record.procs);
+    },
+    cancelled: () => existsSync(cancel),
+    close() {
+      clearInterval(timer);
+      endProcs(record.procs);
+      // The record goes first: `cancelChecks` counts a check as stopped only while it is there.
+      rmSync(file, { force: true });
+      const was = existsSync(cancel);
+      rmSync(cancel, { force: true });
+      return was;
+    },
+  };
+}
+
+/** The check records under `<root>/.fleet/merge-check` for `task`. */
+function records(
+  root: string,
+  task: string,
+): { dir: string; record: CheckRecord }[] {
+  const home = join(root, ".fleet", "merge-check");
+  let names: string[];
+  try {
+    names = readdirSync(home);
+  } catch {
+    return [];
+  }
+  const out: { dir: string; record: CheckRecord }[] = [];
+  for (const name of names) {
+    if (!name.endsWith(RECORD)) continue;
+    const record = readRecord(join(home, name));
+    if (record?.task === task)
+      out.push({ dir: join(home, name.slice(0, -RECORD.length)), record });
+  }
+  return out;
+}
+
+/** The worktrees of `task` that a live check is using now. */
+export function liveCheckDirs(root: string, task: string): Set<string> {
+  return new Set(
+    records(root, task)
+      .filter((r) => running(r.record.runner))
+      .map((r) => r.dir),
+  );
+}
+
+/** End the processes left by checks of `task` whose runner has gone, and drop their records. */
+export function endDeadChecks(root: string, task: string): void {
+  for (const { dir, record } of records(root, task)) {
+    if (running(record.runner)) continue;
+    endProcs(record.procs);
+    rmSync(`${dir}${RECORD}`, { force: true });
+    rmSync(`${dir}${CANCEL}`, { force: true });
+  }
+}
+
+/**
+ * Stop every check of `task`: a live one is told it is cancelled and its processes are ended (the
+ * runner itself goes on, and merges nothing); a dead one's leftovers are ended. Returns true when
+ * a live check was stopped.
+ */
+export function cancelChecks(root: string, task: string): boolean {
+  endDeadChecks(root, task);
+  let stopped = false;
+  for (const { dir, record } of records(root, task)) {
+    writeFileSync(`${dir}${CANCEL}`, "");
+    if (!existsSync(`${dir}${RECORD}`)) continue;
+    stopped = true;
+    endProcs(record.procs);
+  }
+  return stopped;
+}
