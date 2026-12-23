@@ -119,6 +119,7 @@ function dockOf(c, ix) {
   return {
     ...base,
     plan: items ?? [],
+    counts: plan?.counts ?? null,
     berths: tasks.filter((t) => t?.worktree?.state).map((t) => ({ task: String(t.id), state: t.worktree.state })),
     live: full ? liveOn(full, ix) : [],
     planAt: plan?.at ?? full?.planAt ?? null,
@@ -227,7 +228,7 @@ function liveFill() {
     let got = null;
     for (const c of sources) {
       const p = projects.find((x) => x.fleet === c.fleet && x.path === c.path) ?? projects.find((x) => x.slug === c.slug);
-      if (p && Array.isArray(p.planItems) && p.planItems.length) { got = { items: p.planItems, from: c.fleet, at: p.planAt ?? new Date().toISOString() }; break; }
+      if (p && Array.isArray(p.planItems) && p.planItems.length) { got = { items: p.planItems, counts: p.counts ?? null, from: c.fleet, at: p.planAt ?? new Date().toISOString() }; break; }
     }
     D.plans.set(k, got ?? { items: [], missing: true, from: sources[0]?.fleet ?? null, at: new Date().toISOString() });
   }

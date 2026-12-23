@@ -1313,6 +1313,28 @@ export const LIVE_PENDING_ERR = "Finding out whether this machine uses the live 
 export const LIVE_DOWN_ERR = "The live store is not answering, so no other machine is asked; the last values stay until it is back.";
 const liveCtx = () => ({ here: LIVE.here, home: LIVE.home ?? null });
 /**
+ * Task P30.SS1.SH1.T13: the values the pages are worked out from. In a window that loads page by page, a project that is not
+ * in view is read from its summary (livepages.js pageValues); worked out once per change of the values or of the project.
+ */
+function pageVals() {
+  const v = LIVE.values;
+  if (!LIVE.pages) return v;
+  const name = projectInView();
+  const inView = name == null ? null : liveToken(name);
+  const c = LIVE.pageVals;
+  if (c && c.values === v && c.rev === v.rev && c.inView === inView) return c.out;
+  const out = livePages.pageValues(v, inView);
+  LIVE.pageVals = { values: v, rev: v.rev, inView, out };
+  return out;
+}
+/** Whether the waste report's list is open: its text (over a megabyte) is read only then. */
+export const wasteListWanted = () => Boolean(LIVE.wasteList);
+export function wantWasteList(on) {
+  if (Boolean(LIVE.wasteList) === Boolean(on)) return;
+  LIVE.wasteList = Boolean(on);
+  if (on) livePollNow();
+}
+/**
  * Task P30.SS1.SH1.T13: one derivation from the local copy, worked out once per change of the copy (and of who this machine
  * and the plan home are). Pages draw many times between two changes; each draw used to work it out again, which in the
  * window's runtime took a large part of a slice for each one.
@@ -1320,7 +1342,7 @@ const liveCtx = () => ({ here: LIVE.here, home: LIVE.home ?? null });
 function liveMemo(name, f) {
   const m = (LIVE.memo ??= new Map());
   const v = LIVE.values;
-  const stamp = `${v.rev}\0${LIVE.here ?? ""}\0${LIVE.home ?? ""}`;
+  const stamp = `${v.rev}\0${LIVE.here ?? ""}\0${LIVE.home ?? ""}\0${LIVE.pages ? projectInView() ?? "" : ""}`;
   const had = m.get(name);
   if (had && had.values === v && had.stamp === stamp) return had.out;
   const out = f();
@@ -1329,13 +1351,13 @@ function liveMemo(name, f) {
   return out;
 }
 /** `fleetctl bearings --json` of each fleet, from the live values ([{ fleet, ok, json, err }]). */
-export const liveBearingsNow = () => liveMemo("bearings", () => livePages.liveBearings(LIVE.values, liveCtx()));
+export const liveBearingsNow = () => liveMemo("bearings", () => livePages.liveBearings(pageVals(), liveCtx()));
 /** `fleetctl status --json` of each fleet, from the live values ([{ fleet, list }]; the Spacedocks page's reports). */
-export const liveStatusesNow = () => liveMemo("statuses", () => livePages.liveStatuses(LIVE.values, liveCtx()));
+export const liveStatusesNow = () => liveMemo("statuses", () => livePages.liveStatuses(pageVals(), liveCtx()));
 /** The fleet listing (`fleet ls`'s shape) from the live values. */
-export const liveFleetListingNow = () => liveMemo("listing", () => livePages.liveFleetListing(LIVE.values, liveCtx()));
+export const liveFleetListingNow = () => liveMemo("listing", () => livePages.liveFleetListing(pageVals(), liveCtx()));
 /** The machine rows from the live values. */
-export const liveMachinesNow = () => liveMemo("machines", () => livePages.liveMachineRows(LIVE.values, liveCtx()));
+export const liveMachinesNow = () => liveMemo("machines", () => livePages.liveMachineRows(pageVals(), liveCtx()));
 const PAGE_BUCKETS = ["decisions", "tasks", "spacedocks", "agents", "assimilations"];
 /**
  * A number that changes when a value the Decisions page or the Dashboard draws changed. A machine's heartbeat (the `fleet`
@@ -1344,7 +1366,15 @@ const PAGE_BUCKETS = ["decisions", "tasks", "spacedocks", "agents", "assimilatio
  */
 function pageRev() {
   const v = LIVE.values;
-  return typeof v.revOf === "function" ? v.revOf(...PAGE_BUCKETS) : v.rev;
+  const rev = typeof v.revOf === "function" ? v.revOf(...PAGE_BUCKETS) : v.rev;
+  return LIVE.pages ? `${rev}|${projectInView() ?? ""}` : rev; // another project in view reads other values
+}
+// The project in view changed: it and the one before it are read from other values now, so both are built again.
+function dirtyInView(d) {
+  const now = LIVE.pages ? projectInView() : null;
+  if (d.inView === now) return;
+  for (const x of [d.inView, now]) if (x) d.set.add(liveToken(x));
+  d.inView = now;
 }
 // Task P30.SS1.SH1.T13: also moves when a stepwise build of the spacedocks finished, so a page that read the list before
 // it was built reads it again.
@@ -1365,6 +1395,7 @@ export function liveProjectsNow() {
     d.unsub = LIVE.values.onChange((bucket, key) => { const sd = livePages.spacedockOfKey(key); if (sd) d.set.add(sd); });
   }
   if (c && (c.here !== LIVE.here || c.home !== (LIVE.home ?? null))) d.all = true;
+  dirtyInView(d);
   const opts = {
     ...liveCtx(), build: buildPlanView, slug: spacedockSlug, normalizeAgent, fleetLabelOf: (f) => (isLocalFleet(f) ? "This fleet" : String(f)),
     cache: d.cache, dirty: d.all ? null : d.set,
@@ -1374,7 +1405,7 @@ export function liveProjectsNow() {
   // (livestart.js runs runProjectsBuild): a draw only asks for it, since a draw may not start a task, and gets the last
   // whole list meanwhile, never a half-built one, and nothing at all only before the first build is done.
   if (LIVE.stepper) { LIVE.buildWanted = true; return c?.list ?? []; }
-  const list = livePages.liveProjects(LIVE.values, opts);
+  const list = livePages.liveProjects(pageVals(), opts);
   d.set = new Set(); d.all = false;
   LIVE.proj = { ...who, list };
   cacheSpacedocks(list);
@@ -1399,6 +1430,7 @@ export async function runProjectsBuild(sleep) {
     d.unsub = LIVE.values.onChange((bucket, key) => { const sd = livePages.spacedockOfKey(key); if (sd) d.set.add(sd); });
   }
   if (c && (c.here !== LIVE.here || c.home !== (LIVE.home ?? null))) d.all = true;
+  dirtyInView(d);
   const opts = {
     ...liveCtx(), build: buildPlanView, slug: spacedockSlug, normalizeAgent, fleetLabelOf: (f) => (isLocalFleet(f) ? "This fleet" : String(f)),
     cache: d.cache, dirty: d.all ? null : d.set,
@@ -1409,7 +1441,7 @@ export async function runProjectsBuild(sleep) {
   let slices = 0, longest = 0, done = false, sliceAt = Date.now();
   LIVE.projError = null;
   try {
-    const steps = livePages.liveProjectSteps(LIVE.values, opts);
+    const steps = livePages.liveProjectSteps(pageVals(), opts);
     for (;;) {
       const r = steps.next();
       longest = Math.max(longest, Date.now() - sliceAt);
@@ -1516,13 +1548,13 @@ export function liveWasteNow() {
   return out;
 }
 /** `bug list --json` of each machine, from the live values ([{ fleet, ok, json: { bugs }, err }]; task P26.SS4.SH1.T3). */
-export const liveBugsNow = () => liveMemo("bugs", () => livePages.liveBugs(LIVE.values, liveCtx()));
+export const liveBugsNow = () => liveMemo("bugs", () => livePages.liveBugs(pageVals(), liveCtx()));
 /** The Ship's Log of each spacedock on each machine, from the live values ([{ fleet, spacedock, path, log }]). */
-export const liveShipsLogNow = () => liveMemo("shipslog", () => livePages.liveShipsLog(LIVE.values, liveCtx()));
+export const liveShipsLogNow = () => liveMemo("shipslog", () => livePages.liveShipsLog(pageVals(), liveCtx()));
 /** `topology --json`'s fleets, from the live values. */
-export const liveTopologyNow = () => liveMemo("topology", () => livePages.liveTopology(LIVE.values, liveCtx()));
+export const liveTopologyNow = () => liveMemo("topology", () => livePages.liveTopology(pageVals(), liveCtx()));
 /** `assimilation list --json` of each machine, from the live values: [{ fleet, items }]. */
-export const liveAssimilationsNow = () => liveMemo("assimilations", () => livePages.liveAssimilations(LIVE.values, liveCtx()));
+export const liveAssimilationsNow = () => liveMemo("assimilations", () => livePages.liveAssimilations(pageVals(), liveCtx()));
 /** The Dashboard's ledger records of one project per day, from the live values. */
 export const liveEventsNow = (project, sinceMs = 0) => liveMemo(`events\0${project?.slug ?? project?.name ?? ""}\0${Math.floor(sinceMs / 60000)}`, () => livePages.liveEvents(LIVE.values, { ...liveCtx(), sinceMs }, project));
 /** The plan home as `plan home --json` gives it to the conversation join: { home, here }. */

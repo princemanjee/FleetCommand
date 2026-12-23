@@ -605,7 +605,7 @@ export function createLiveClient(o) {
     async function readKeys(r, streams) {
       const st = await streamOf(r.bucket, streams);
       if (!st) return;
-      const id = `${r.bucket}|keys`;
+      const id = `${r.bucket}|keys|${r.name ?? ""}`;
       const cur = cursors.get(id);
       const list = [...new Set(r.keys)].sort();
       const same = Boolean(cur) && cur.created === st.created && JSON.stringify(cur.keys) === JSON.stringify(list);

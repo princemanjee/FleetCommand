@@ -501,6 +501,15 @@ test("the summary follows the plan, and a feed started again puts it only when i
   write("doing");
   await again?.pass();
   expect(counts()).toEqual({ "task:doing": 1, "task:todo": 1 });
+  // The connection is lost and the store's summary with it: the next connection reads the values again and puts it.
+  store.setUp(false);
+  write("todo");
+  await again?.pass();
+  store.kv.delete(key);
+  store.setUp(true);
+  await Bun.sleep(1100); // past the feed's first back-off
+  await again?.pass();
+  expect(counts()).toEqual({ "task:todo": 2 });
 });
 
 test("a feed started again on the same positions does not resend, and reads values it needs from the store", async () => {

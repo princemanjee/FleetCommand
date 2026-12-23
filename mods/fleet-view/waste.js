@@ -10,7 +10,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, props, closeOverlay, openOverlay } from "herdr";
 import { T } from "./tokens.js";
-import { hp, liveSpendRead, liveJoined, liveUsable, liveWasteNow, iconEl, rememberFocus, isLocalFleet, machineShort, BAD } from "./lib.js";
+import { hp, liveSpendRead, liveJoined, liveUsable, liveWasteNow, wantWasteList, iconEl, rememberFocus, isLocalFleet, machineShort, BAD } from "./lib.js";
 import { ALL, targetFleets, loadFleetChoices } from "./fleetsel.js";
 import { stat } from "./safefs.js";
 
@@ -181,6 +181,7 @@ export class WasteDialog {
   init(cx) {
     this.p = props() ?? {};
     this.id = this.p.id ?? null;
+    wantWasteList(true); // the list is read now, not with the Dashboard (task P30.SS1.SH1.T13)
     this.query = "";
     this.err = null;
     try { this.scroll = ScrollHandle.new(); } catch { this.scroll = null; }
@@ -216,7 +217,7 @@ export class WasteDialog {
 
     if (this.id) {
       const e = (r?.entries ?? []).find((x) => x.id === this.id);
-      if (!e) return shell(head("Failure", this.id), note(r ? `No failure ${this.id} in the log any more.` : W.err ?? "Reading the failure log…"));
+      if (!e) return shell(head("Failure", this.id), note(r && !r.partial ? `No failure ${this.id} in the log any more.` : W.err ?? "Reading the failure log…"));
       const rows = failureFields(e).map(([k, v], i) => v_flex().id(`fv-ws-f${i}`).flex_none().gap(2)
         .child(div().text_size(T.text.xs).font_medium().text_color(t.muted).child(k))
         .child(div().text_size(T.text.sm).text_color(k === "Est. cost" && e.amount != null ? BAD : t.foreground).whitespace_normal().child(String(v))));
@@ -232,6 +233,7 @@ export class WasteDialog {
 
     if (!r) return shell(head("Failures", ""), note(W.err ?? "Reading the failure log…"));
     if (r.file == null) return shell(head("Failures", ""), note(r.note || "no failure log on this machine"));
+    if (r.partial) return shell(head("Failures", `${r.count} in the log`), note("Reading the list…"));
     const list = filterFailures(r.entries, this.query);
     const rows = list.map((e, i) => h_flex().id(`fv-ws-r${i}`).flex_none().h(34).px(16).gap(12).items_center().cursor_pointer()
       .border_b_1().border_color(t.border).hover((s) => s.bg(t.hover))

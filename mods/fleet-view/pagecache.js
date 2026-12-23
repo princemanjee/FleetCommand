@@ -5,43 +5,56 @@
 //
 // What every page shares (pagereads.js BASE) is a cache of its own, "base". The window's parts (files, its clock, what is on
 // screen) come in as functions; livestart.js passes them.
-import { BASE, cacheName, inReads, readsOf } from "./pagereads.js";
+import { BASE, cacheName, inReads, openReads, readsOf, WASTE_LIST } from "./pagereads.js";
 import { liveTmpName, PART_CHARS, readSaved } from "./livestore.js";
 import { copyPartsSliced, loadCopySliced } from "./localcopy.js";
 import { splitKey } from "./livestore-read.js";
 
 export const BASE_NAME = "base";
 
-/** The decisions the summaries name (open, and the newest answered ones), as keys; null when no machine has put one. */
-export function openDecisionKeys(values) {
-  let any = false;
-  const out = [];
+/**
+ * What the summaries say of the decisions: { open, recent } as keys, and the machines `without` a summary (an older watcher)
+ * though they list spacedocks.
+ */
+export function decisionsNamed(values) {
+  const open = [], recent = [], listed = new Set(), summed = new Set();
   for (const [k, v] of values.entries("spacedocks")) {
     const p = splitKey(k);
+    if (p?.id === "listing") listed.add(p.machine);
     if (p?.id !== "summary" || !v) continue;
-    any = true;
-    for (const id of [...(v.open ?? []), ...(v.recent ?? [])]) out.push(`${p.machine}.${p.spacedock}.${id}`);
+    summed.add(p.machine);
+    for (const id of v.open ?? []) open.push(`${p.machine}.${p.spacedock}.${id}`);
+    for (const id of v.recent ?? []) recent.push(`${p.machine}.${p.spacedock}.${id}`);
   }
-  return any ? out : null;
+  return { open, recent, without: [...listed].filter((m) => !summed.has(m)).sort() };
 }
+
+/** Whether a machine's watcher (an older one) put a waste report in parts with no totals on its head: then its list is needed for the total. */
+const wasteHeadBare = (values) => values.entries("spend").some(([k, v]) => /\._\.waste$/.test(k) && v?.parts > 0 && !v.brief);
+
+/** The shared cache is saved at most this often: every machine's heartbeat moves it on every read. */
+export const BASE_SAVE_EVERY_MS = 60000;
 
 /**
  * - values, cursors: the window's values and the client's cursors
  * - view(), project(): what is on screen, and the name of the project in view (or null)
+ * - wasteList(): whether the waste report's list is open
  * - meta(): { here, home }; readFile(page, name): a cache file's text or null
  * - writeFile(name, text), commit(name, page): a new file in the fleet home, and `fleetctl screen live-save <name> <page>`
  */
-export function createPages({ values, cursors, view, project, meta, readFile, writeFile, commit, sleep, now = Date.now, partChars = PART_CHARS, onError }) {
+export function createPages({ values, cursors, view, project, wasteList = () => false, meta, readFile, writeFile, commit, sleep, now = Date.now, partChars = PART_CHARS, onError }) {
   const opened = new Map(); // name -> the load of its cache (a promise)
   const ready = new Set(); // names whose data is here, from the cache or a read
   const dirty = new Set(); // names whose values moved since their last save
-  let loading = 0, saves = 0;
+  let loading = 0, saves = 0, baseSavedAt = -Infinity;
+  const base = () => [...BASE, ...openReads(decisionsNamed(values))];
   let reading = null; // the page a read is on now: the page on screen may change while it runs
   const current = () => cacheName(view(), { project: project() ?? null });
 
   const unsub = values.onChange((bucket, key) => {
     if (loading) return; // a cache going in is not a change of it
     if (inReads(BASE, bucket, key)) dirty.add(BASE_NAME);
+    else if (bucket === "decisions") { dirty.add(BASE_NAME); dirty.add(reading ?? current()); }
     else dirty.add(reading ?? current());
   });
 
@@ -67,7 +80,7 @@ export function createPages({ values, cursors, view, project, meta, readFile, wr
       for (const [k, v] of values.entries(b)) if (inReads(reads, b, k)) m.set(k, v);
       buckets.set(b, m);
     }
-    const ids = new Set(reads.filter((r) => !r.tail).map((r) => `${r.bucket}|${r.keys ? "keys" : r.filter}`));
+    const ids = new Set(reads.filter((r) => !r.tail && r.kept !== false).map((r) => `${r.bucket}|${r.keys ? `keys|${r.name ?? ""}` : r.filter}`));
     const part = { buckets, asOf: values.asOf, complete: true };
     const tmp = liveTmpName();
     try {
@@ -85,8 +98,8 @@ export function createPages({ values, cursors, view, project, meta, readFile, wr
     current,
     /** The page on screen (and what every page shares) from their caches, each read from disk once per window. Resolves with the base's meta. */
     async open() {
-      const [base] = await Promise.all([once(BASE_NAME), once(current())]);
-      return base || null;
+      const [shared] = await Promise.all([once(BASE_NAME), once(current())]);
+      return shared || null;
     },
     /**
      * One read of the page on screen now: { name, reads, done() }. The page is fixed here, so a page opened while the read
@@ -99,12 +112,14 @@ export function createPages({ values, cursors, view, project, meta, readFile, wr
       reading = name;
       return {
         name,
-        reads: [...BASE, () => (own = readsOf(v, { project: p, openDecisions: openDecisionKeys(values) }))],
+        reads: [...BASE, () => openReads(decisionsNamed(values)),
+          () => (own = readsOf(v, { project: p, recent: decisionsNamed(values).recent, wasteList: Boolean(wasteList()) })),
+          () => (v?.kind === "dashboard" && !wasteList() && wasteHeadBare(values) ? [WASTE_LIST] : [])],
         async done() {
           const first = !ready.has(name);
           ready.add(BASE_NAME); ready.add(name);
           reading = null;
-          if (dirty.has(BASE_NAME)) await save(BASE_NAME, BASE);
+          if (dirty.has(BASE_NAME) && now() - baseSavedAt >= BASE_SAVE_EVERY_MS) { baseSavedAt = now(); await save(BASE_NAME, base()); }
           if (dirty.has(name) || first) await save(name, own);
         },
       };

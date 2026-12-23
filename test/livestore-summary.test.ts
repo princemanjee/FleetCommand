@@ -63,6 +63,7 @@ describe("a spacedock's summary", () => {
     });
     s.note("decisions", "pc.A.asks-bob", { kind: "asks", open: [{ id: 1 }] });
     s.note("decisions", "pc.A.T2.D1", { kind: "hold", state: "deferred" });
+    s.note("decisions", "pc.A.suggest.T1.D1", { options: [{ text: "Yes" }] });
     expect(one(s).open).toEqual(["T1.D1", "T2.D1", "approval-9", "asks-bob"]);
     s.note("decisions", "pc.A.T1.D1", {
       kind: "hold",
