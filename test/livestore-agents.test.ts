@@ -2,7 +2,7 @@
 // spacedock each is under, and what the page's key for each is.
 import { describe, expect, test } from "bun:test";
 import type { AgentRow } from "../src/adapters.ts";
-import { agentPassOf } from "../src/livestore-agents.ts";
+import { agentPassOf, terminalAgentPass } from "../src/livestore-agents.ts";
 import { agentPassChanges } from "../src/livestore-keys.ts";
 
 const row = (o: Partial<AgentRow>): AgentRow => ({
@@ -44,6 +44,22 @@ describe("agentPassOf", () => {
     expect(r[0]?.agents[0]?.task).toBe("first-mate");
     expect(agentPassOf([row({ name: "first-mate" })], [])).toEqual([]);
   });
+
+  // Task P30.SS1.SH1.T13: the PC's core lists the ROG's First Mate (rog/t33) beside its own (t7r); both were put under
+  // the one key `<pc>.FleetCommand.first-mate`, each pass over the other, and the windows lost the PC's First Mate.
+  test("a terminal on another machine has its own key, named with that machine", () => {
+    const r = agentPassOf(
+      [
+        row({ name: "first-mate", address: "t7r" }),
+        row({ name: "first-mate", address: "rog/t33" }),
+      ],
+      ["FleetCommand"],
+    );
+    expect(r[0]?.agents.map((a) => [a.task, a.terminal])).toEqual([
+      ["first-mate", "t7r"],
+      ["first-mate@rog", "rog/t33"],
+    ]);
+  });
 });
 
 describe("agentPassChanges keeps what the records gave", () => {
@@ -62,5 +78,12 @@ describe("agentPassChanges keeps what the records gave", () => {
       state: "working",
       live: { status: "working" },
     });
+  });
+});
+
+// Task P30.SS1.SH1.T13: an unread terminal list is not "no terminals": the feed would take every live status off.
+describe("terminalAgentPass", () => {
+  test("no core to read: null, never an empty list", async () => {
+    expect(await terminalAgentPass(null, ["FleetCommand"])).toBeNull();
   });
 });

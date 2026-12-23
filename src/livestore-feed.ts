@@ -59,6 +59,7 @@ import {
   kvPut,
   logAppend,
   type NatsConn,
+  streamSubjects,
 } from "./livestore-nats.ts";
 import { storeDir } from "./livestore-users.ts";
 import { planPath } from "./plan-store.ts";
@@ -82,8 +83,10 @@ export interface FeedOptions {
   spacedocks?: () => { name: string; path: string }[];
   /** This machine's state as the watcher reads it each pass; the feed adds the watcher's own beat. */
   machinePass?: () => MachinePass;
-  /** The live status of each agent the watcher can see, by spacedock name. Default: none. */
-  agentPass?: () => Promise<{ spacedock: string; agents: AgentPass[] }[]>;
+  /** This machine's agent terminals by spacedock; null when they could not be read this pass. */
+  agentPass?: () => Promise<
+    { spacedock: string; agents: AgentPass[] }[] | null
+  >;
   /**
    * The Spend page's dollars, shields and usage as this machine reads them (task P26.SS4.SH1.T3). Called at most every
    * `spendEveryMs`; a null answer puts nothing. Default: none.
@@ -212,6 +215,8 @@ class LiveFeed implements Feed {
   private readonly cache = new Map<string, unknown>();
   /** The agents (`agents/<key>`) the last pass put a live status on. */
   private liveAgents = new Set<string>();
+  /** Whether `liveAgents` was read from the store since this feed started. */
+  private liveSeeded = false;
   /** Values left out for being over PUT_LIMIT, by `<bucket>/<key>`: their size when last said. */
   private readonly oversize = new Map<string, number>();
   private readonly dir: string;
@@ -345,6 +350,25 @@ class LiveFeed implements Feed {
       if (ch.op === "put") this.cache.set(idOf(ch.bucket, ch.key), ch.value);
       else if (ch.op === "delete")
         this.cache.set(idOf(ch.bucket, ch.key), null);
+  }
+
+  /** This machine's agents that the store shows with a live status, into `liveAgents` (once, after a start). */
+  private async seedLiveAgents(c: NatsConn): Promise<void> {
+    const prefix = "$KV.agents.";
+    const subjects = await streamSubjects(
+      c,
+      "KV_agents",
+      `${prefix}${this.machine}.>`,
+    );
+    const ids = subjects.map((s) => idOf("agents", s.slice(prefix.length)));
+    await this.fetch(
+      c,
+      ids.filter((id) => !this.cache.has(id)),
+    );
+    for (const id of ids) {
+      const v = this.cache.get(id) as { live?: unknown } | null | undefined;
+      if (v && v.live !== undefined) this.liveAgents.add(id);
+    }
   }
 
   private async fetch(c: NatsConn, ids: string[]): Promise<void> {
@@ -529,8 +553,17 @@ class LiveFeed implements Feed {
         ),
       );
     }
-    if (this.o.agentPass !== undefined) {
-      const passes = await this.o.agentPass();
+    const passes =
+      this.o.agentPass === undefined ? null : await this.o.agentPass();
+    // null: the terminals could not be read this pass, so nothing is known about them and no status is taken off.
+    if (passes !== null) {
+      // Task P30.SS1.SH1.T13: the agents the last pass saw live are kept in memory only, so after a start the ones the
+      // store still shows live under this machine are read once: an agent whose terminal ended before the start loses
+      // its status too (the windows counted "working" agents with no terminal for two days).
+      if (!this.liveSeeded) {
+        await this.seedLiveAgents(c);
+        this.liveSeeded = true;
+      }
       // Task P26.SS4.SH1.T1: an agent's value also holds what its records gave (name, state, line); read what the store
       // holds first so the live status is added to it and never written over it.
       const now = new Set<string>();

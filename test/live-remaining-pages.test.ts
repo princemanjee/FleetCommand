@@ -88,6 +88,48 @@ function filled() {
   return v;
 }
 
+// Task P30.SS1.SH1.T13: the seven containers showed "Checking" and the Dashboard "2/9 online" with every watcher passing:
+// online came from this window's own probes, which a proof window or a stopped store never answers.
+describe("liveMachineRows online", () => {
+  test("a machine is online when reachable and its watcher passed within 10 minutes of the copy's time", () => {
+    const v = new store.LiveValues();
+    const asOf = Date.parse("2026-12-23T12:00:00Z");
+    const pass = (m: string, at: string, reachable = true) =>
+      v.set(
+        "fleet",
+        `${m}._.machine`,
+        { reachable, os: "linux", watcher: { lastPassAt: at } },
+        1,
+      );
+    pass("mac", "2026-12-23T11:58:00Z");
+    pass("fc-a", "2026-12-23T11:55:00Z");
+    pass("fc-old", "2026-12-21T03:28:00Z");
+    pass("fc-cut", "2026-12-23T11:59:00Z", false);
+    v.set("fleet", "fc-none._.machine", { reachable: true, os: "linux" }, 1);
+    v.asOf = asOf;
+    const rows = pages.liveMachineRows(v, { here: "mac" });
+    const on = Object.fromEntries(rows.map((r: any) => [r.name, r.online]));
+    expect(on).toEqual({
+      mac: true,
+      "fc-a": true,
+      "fc-old": false,
+      "fc-cut": false,
+      "fc-none": null,
+    });
+  });
+
+  test("the Machines page and the online count read it", () => {
+    expect(lib.machineOnline({ name: "fc-a", online: true }, {})).toBe(true);
+    expect(lib.machineOnline({ name: "fc-a", online: false }, {})).toBe(false);
+    expect(lib.vmHealth(null, { name: "fc-a", online: true })[0]).toBe(
+      "Online",
+    );
+    expect(lib.vmHealth(null, { name: "fc-a", online: false })[0]).toBe(
+      "Offline",
+    );
+  });
+});
+
 describe("liveBugs", () => {
   test("a bug's state comes from its Task, as `bug list` gives it", () => {
     const v = filled();
