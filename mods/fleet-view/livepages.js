@@ -412,7 +412,10 @@ export function liveEvents(values, { here, sinceMs = 0 } = {}, project) {
     const ts = Date.parse(`${day}T12:00:00Z`);
     if (!Number.isFinite(ts) || ts < sinceMs) continue;
     const n = Object.values(obj(kinds)).reduce((t, x) => t + (Number(x) || 0), 0);
-    for (let i = 0; i < n; i++) out.push({ ts: new Date(ts).toISOString() });
+    // One record per day, shared by its count: a new object and date text per record ran past the runtime's limit on the
+    // PC (39,000 records), which ended the Dashboard's first load (task P30.SS1.SH1.T13).
+    const rec = { ts: new Date(ts).toISOString() };
+    for (let i = 0; i < n; i++) out.push(rec);
   }
   return out;
 }
