@@ -194,7 +194,8 @@ export async function openMode(mode) {
     // No agent known yet: the Agents section still opens (its page is Templates, its explorer has "New loose agent");
     // the dialog opens only from its own button (task P10.SS1.SH1.T232). A reveal alone changed nothing on screen.
     if (!all.length) return openTemplates();
-    openAgentPage(all[0].p.slug, all[0].a.name, "agents");
+    const first = all.find(({ p, a }) => liveAgent(p, a.name)) ?? all[0]; // one that runs, not the first ended one by name
+    openAgentPage(first.p.slug, first.a.name, "agents");
     showCenter("mp-view");
   }
 }
