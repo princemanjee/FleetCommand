@@ -30,9 +30,21 @@ import {
   readFleetSettings,
   writeFleetSettings,
 } from "./fleet-home.ts";
-import { checkHeredocWrite, heredocRefusalMessage } from "./heredoc-guard.ts";
+import {
+  checkHeredocWrite,
+  type HeredocRefusal,
+  heredocRefusalMessage,
+} from "./heredoc-guard.ts";
 import { appendEvent, type LedgerOptions } from "./ledger.ts";
+import { herdrHomeDir } from "./install.ts";
 import { selfCommand } from "./self-command.ts";
+import {
+  checkFileWrite,
+  checkShellWrite,
+  patchTargets,
+  writeRefusalMessage,
+  type WriteScope,
+} from "./write-guard.ts";
 
 export const GUARD_REFUSED_EVENT = "guard.refused";
 /** Set in every Commander's environment: a Commander may not change the guard setting. */
@@ -198,15 +210,17 @@ export function opencodePluginSource(argv: string[]): string {
     `const HOOK = ${JSON.stringify(argv)};`,
     "export const FleetCommandGuard = async ({ directory }) => ({",
     '  "tool.execute.before": async (input, output) => {',
-    '    if (input?.tool !== "bash") return;',
     "    const command = output?.args?.command;",
-    '    if (typeof command !== "string") return;',
+    "    const file_path = output?.args?.filePath;",
+    '    const shell = input?.tool === "bash";',
+    '    if (!shell && input?.tool !== "write" && input?.tool !== "edit") return;',
+    '    if (typeof (shell ? command : file_path) !== "string") return;',
     "    let r;",
     "    try {",
     "      r = spawnSync(HOOK[0], HOOK.slice(1), {",
     "        input: JSON.stringify({",
-    '          tool_name: "Bash",',
-    "          tool_input: { command },",
+    '          tool_name: shell ? "Bash" : "Write",',
+    "          tool_input: shell ? { command } : { file_path },",
     "          cwd: directory,",
     "        }),",
     '        encoding: "utf8",',
@@ -290,7 +304,9 @@ export function installGuard(o: {
   const command = hookCommandLine(o.repo, o.task, o.harness, o.program);
   const doc = withGuardHook(
     readJson(file),
-    o.harness === "claude-code" ? "Bash|PowerShell" : "Bash",
+    o.harness === "claude-code"
+      ? "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit"
+      : "Bash|apply_patch",
     command,
   );
   mkdirSync(dirname(file), { recursive: true });
@@ -307,7 +323,11 @@ export function installGuard(o: {
 
 export interface HookInput {
   tool_name?: string;
-  tool_input?: { command?: unknown };
+  tool_input?: {
+    command?: unknown;
+    file_path?: unknown;
+    notebook_path?: unknown;
+  };
   /** Antigravity's spelling of the same call (camelCase JSON): `run_command` with `CommandLine`. */
   toolCall?: { name?: unknown; args?: { CommandLine?: unknown } };
   cwd?: string;
@@ -335,6 +355,37 @@ export function commandOf(input: HookInput): string | null {
 
 const SHOWN = 300;
 
+const EDIT_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
+
+/** The folders no Commander writes: the installed app's home and the fleet home. */
+function writeScope(cwd: string, deps: HookDeps): WriteScope {
+  return {
+    roots: [herdrHomeDir(deps), getFleetHome(deps)],
+    cwd,
+    ...(deps.home === undefined ? {} : { home: deps.home }),
+    ...(deps.env === undefined ? {} : { env: deps.env }),
+  };
+}
+
+/** The shell command rules: wrecks, then writes outside the Berth, then heredoc writes. */
+function judgeCommand(
+  command: string,
+  repo: string,
+  input: HookInput,
+  deps: HookDeps,
+): GuardRefusal | null {
+  const wrecks = checkCommand(command);
+  if (wrecks.blocked) return wrecks;
+  const write = checkShellWrite(command, writeScope(input.cwd ?? repo, deps));
+  if (write !== null) return write;
+  // The edit guard (task P10.SS1.SH1.T146): a file written through a heredoc or here-string is
+  // refused with its own words, which send the agent to its edit tool instead of to "blocked".
+  const heredoc = checkHeredocWrite(command, {
+    inside: [repo, ...(input.cwd === undefined ? [] : [input.cwd])],
+  });
+  return heredoc.blocked ? heredoc : null;
+}
+
 /**
  * Judge one hook call. Returns the exit code and the words for the agent (standard error).
  * 0: let it run. 2: refused.
@@ -350,22 +401,23 @@ export async function runGuardHook(
   } catch {
     return { code: 0 };
   }
-  const command = commandOf(input);
-  if (command === null) return { code: 0 };
+  // An edit tool names a file; Codex's apply_patch carries a patch, which is not a command.
+  const patch = input.tool_name === "apply_patch";
+  const edit = patch || EDIT_TOOLS.has(input.tool_name ?? "");
+  const text = commandOf(input);
+  const files = patch
+    ? patchTargets(text ?? "")
+    : [input.tool_input?.file_path, input.tool_input?.notebook_path].filter(
+        (f): f is string => typeof f === "string",
+      );
+  const command = edit ? files.join(" ") : text;
+  if (command === null || command === "") return { code: 0 };
   if (readGuardSetting(deps) === "off") return { code: 0 };
-  const wrecks = checkCommand(command);
-  // The edit guard (task P10.SS1.SH1.T146): a file written through a heredoc or here-string is
-  // refused with its own words, which send the agent to its edit tool instead of to "blocked".
-  const heredoc = wrecks.blocked
-    ? ({ blocked: false } as const)
-    : checkHeredocWrite(command, {
-        inside: [o.repo, ...(input.cwd === undefined ? [] : [input.cwd])],
-      });
-  const verdict: GuardRefusal | null = wrecks.blocked
-    ? wrecks
-    : heredoc.blocked
-      ? heredoc
-      : null;
+  let verdict: GuardRefusal | null = null;
+  if (edit) {
+    const scope = writeScope(input.cwd ?? o.repo, deps);
+    for (const f of files) verdict ??= checkFileWrite(f, scope);
+  } else verdict = judgeCommand(command, o.repo, input, deps);
   if (verdict === null) return { code: 0 };
 
   const tool =
@@ -408,9 +460,12 @@ export async function runGuardHook(
   }
   return {
     code: 2,
-    message: heredoc.blocked
-      ? heredocRefusalMessage(heredoc, o.task)
-      : refusalMessage(verdict, o.task),
+    message:
+      verdict.rule === "heredoc-file-write"
+        ? heredocRefusalMessage(verdict as HeredocRefusal, o.task)
+        : verdict.rule === "write-outside-berth"
+          ? writeRefusalMessage(verdict, o.task)
+          : refusalMessage(verdict, o.task),
     refusal: verdict,
   };
 }
