@@ -9,6 +9,7 @@ import * as herdrApp from "herdr"; // `window` is read from the namespace: a sta
 import * as fs from "./safefs.js";
 import { rollUpStatuses } from "./planmodel.js";
 import { LiveValues } from "./livestore.js";
+import { loadCopy } from "./localcopy.js";
 import { seedValues, downNote, splitKey as liveSplitKey, token as liveToken } from "./livestore-read.js";
 import { asOfText } from "./chatsaved.js";
 import * as livePages from "./livepages.js";
@@ -1203,6 +1204,21 @@ export function seedLiveValues(text) {
   if (ok) LIVE.held = true;
   return ok;
 }
+/**
+ * Task P30.SS1.SH1.T13 (rebuild stage 2): the saved local copy (localcopy.js) put into the window's values at open, with who
+ * this machine is and the plan home it saved, so every page draws from it before any program or the network answers.
+ * A copy saved part way draws too; what it lacks stays absent. Returns { ok, meta }.
+ */
+export function loadLocalCopy(text) {
+  const r = loadCopy(LIVE.values, text);
+  if (!r.ok) return r;
+  LIVE.held = true;
+  if (r.meta.here && !LIVE.here) LIVE.here = r.meta.here;
+  if (r.meta.home && !LIVE.home) LIVE.home = r.meta.home;
+  return r;
+}
+/** The plan home's name in the store's keys, or null. */
+export const liveHomeName = () => LIVE.home ?? null;
 // Task P26.SS4.SH1.T1: this machine's name in the store's keys (join.json's machine) and the plan home's, set once at
 // start (livestart.js; a check sets them for its stand-in connection).
 export function setLiveWho({ here, home } = {}) { if (here !== undefined) LIVE.here = here; if (home !== undefined) LIVE.home = home; }
@@ -1229,11 +1245,13 @@ export async function liveKnown(cx, maxMs = 4000) {
  */
 export function liveUsable() {
   if (demo() || !LIVE.here) return false;
+  // Task P30.SS1.SH1.T13 (rebuild stage 2): the pages read the local copy whenever it holds values, whatever the fill is
+  // doing (not started, reading, down, stopped). Only a machine with no copy at all keeps today's reads.
+  // A machine found not to be joined ("off") has no fill for the copy and keeps today's reads.
   const p = LIVE.state?.phase;
   if (p === "live") return LIVE.values.size() > 0;
-  // Down, or trying again (connecting, loading): the held values stay on the pages; the tries never send a page back to
-  // today's fleet-wide reads (task P26.SS5.SH1.T1, D4).
-  return (p === "down" || p === "connecting" || p === "loading") && Boolean(LIVE.held) && LIVE.values.size() > 0;
+  if (p === "off") return false;
+  return Boolean(LIVE.held) && LIVE.values.size() > 0;
 }
 /** True while the connection is down and the pages draw the last values it holds: they say "as of <time>". */
 export const liveStale = () => liveUsable() && LIVE.state?.phase !== "live";

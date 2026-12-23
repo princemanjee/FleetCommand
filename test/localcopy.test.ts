@@ -1,0 +1,263 @@
+// Task P30.SS1.SH1.T13 (rebuild stage 2): every page reads only the window's local copy of the data model. The copy is
+// saved on each machine and drawn at once on open; one small interface (the fill) puts values into it; a value not read
+// yet is absent; the redraw and the fill cannot stall for good on a lost timer.
+import { describe, expect, test } from "bun:test";
+
+// @ts-expect-error plain JS module of the FleetView mod
+const copy: any = await import("../mods/fleet-view/localcopy.js");
+// @ts-expect-error plain JS module of the FleetView mod
+const store: any = await import("../mods/fleet-view/livestore.js");
+
+const AT = Date.parse("2026-12-23T04:00:00Z");
+
+function saved(o: { complete?: boolean; meta?: object } = {}) {
+  const v = new store.LiveValues();
+  v.set(
+    "decisions",
+    "mac.FC.T1.D1",
+    { kind: "hold", id: "T1.D1", state: "open" },
+    AT,
+  );
+  v.set("fleet", "mac._.machine", { reachable: true }, AT);
+  v.complete = o.complete ?? true;
+  return copy.copyText(v, o.meta ?? { here: "pc", home: "mac" }, AT + 1000);
+}
+
+describe("the saved copy", () => {
+  test("carries who this machine is and the plan home, so a page draws before any program answers", () => {
+    const v = new store.LiveValues();
+    const r = copy.loadCopy(v, saved());
+    expect(r.ok).toBe(true);
+    expect(r.meta).toEqual({ here: "pc", home: "mac" });
+    expect(v.size()).toBe(2);
+    expect(v.asOf).toBe(AT);
+  });
+  test("a copy saved part way is drawn too: what it holds shows, the rest stays absent", () => {
+    const v = new store.LiveValues();
+    const r = copy.loadCopy(v, saved({ complete: false }));
+    expect(r.ok).toBe(true);
+    expect(v.complete).toBe(false);
+    expect(v.get("decisions", "mac.FC.T1.D1").state).toBe("open");
+    expect(v.get("decisions", "mac.FC.T9.D9")).toBeUndefined();
+  });
+  test("an older last.json (no meta) still loads", () => {
+    const v = new store.LiveValues();
+    v.set("fleet", "mac._.machine", { reachable: true }, AT);
+    v.complete = true;
+    const t = new store.LiveValues();
+    const r = copy.loadCopy(t, JSON.stringify(v.toJSON(AT)));
+    expect(r.ok).toBe(true);
+    expect(r.meta).toEqual({ here: null, home: null });
+  });
+  test("nothing, or a broken file, loads nothing and keeps what is held", () => {
+    for (const text of [null, "", "x", "{}", JSON.stringify({ buckets: {} })]) {
+      const v = new store.LiveValues();
+      v.set("fleet", "pc._.machine", { reachable: true });
+      expect(copy.loadCopy(v, text).ok).toBe(false);
+      expect(v.size()).toBe(1);
+    }
+  });
+  test("a window that already holds values is not overwritten by an older saved copy", () => {
+    const v = new store.LiveValues();
+    v.set("decisions", "mac.FC.T1.D1", {
+      kind: "hold",
+      id: "T1.D1",
+      state: "answered",
+    });
+    expect(copy.loadCopy(v, saved()).ok).toBe(false);
+    expect(v.get("decisions", "mac.FC.T1.D1").state).toBe("answered");
+  });
+});
+
+describe("where the copy is found at open", () => {
+  test("the fleet home remembered from the last run, with no program call", () => {
+    expect(copy.copyDir("W:\\Code\\home")).toBe("W:/Code/home/live");
+    expect(copy.copyDir("/Users/x/Library/FleetCommand/")).toBe(
+      "/Users/x/Library/FleetCommand/live",
+    );
+    expect(copy.copyDir(null)).toBeNull();
+    expect(copy.copyDir("")).toBeNull();
+  });
+});
+
+describe("the redraw (a lost timer cannot freeze it)", () => {
+  test("draws at once, then at most once per period", () => {
+    let t = 0;
+    const timers: Array<{ at: number; f: () => void }> = [];
+    let drawn = 0;
+    const r = copy.createRedraw({
+      now: () => t,
+      after: (ms: number, f: () => void) => timers.push({ at: t + ms, f }),
+      every: 250,
+      go: () => drawn++,
+    });
+    r.request();
+    expect(drawn).toBe(1);
+    t = 10;
+    r.request();
+    r.request();
+    expect(drawn).toBe(1);
+    expect(timers.length).toBe(1);
+    t = 260;
+    timers.shift()!.f();
+    expect(drawn).toBe(2);
+  });
+  test("a timer that never fires is given up after a while: the next change draws", () => {
+    let t = 0;
+    let drawn = 0;
+    const r = copy.createRedraw({
+      now: () => t,
+      after: () => {},
+      every: 250,
+      go: () => drawn++,
+    });
+    r.request();
+    t = 10;
+    r.request(); // its timer is lost
+    expect(drawn).toBe(1);
+    t = 5000;
+    r.request();
+    expect(drawn).toBe(2);
+  });
+});
+
+describe("the fill (the one interface stage 3 replaces)", () => {
+  function clock() {
+    let t = 0;
+    const waits: Array<{ at: number; res: () => void }> = [];
+    return {
+      now: () => t,
+      sleep: (ms: number) =>
+        new Promise<void>((res) => waits.push({ at: t + ms, res })),
+      async advance(ms: number) {
+        const end = t + ms;
+        for (;;) {
+          await new Promise((r) => setTimeout(r, 0));
+          waits.sort((a, b) => a.at - b.at);
+          const w = waits[0];
+          if (!w || w.at > end) break;
+          waits.shift();
+          t = w.at;
+          w.res();
+        }
+        t = end;
+        await new Promise((r) => setTimeout(r, 0));
+      },
+    };
+  }
+  test("runs each source at its pace; a failing source keeps every value and tries again sooner", async () => {
+    const c = clock();
+    const values = new store.LiveValues();
+    let reads = 0;
+    let fail = false;
+    const changes: string[] = [];
+    const fill = copy.createFill({
+      values,
+      now: c.now,
+      sleep: c.sleep,
+      onChange: (name: string) => changes.push(name),
+      sources: [
+        {
+          name: "store",
+          everyMs: 1000,
+          downMs: 100,
+          limitMs: 500,
+          read: async () => {
+            reads++;
+            if (fail) throw new Error("no answer");
+            values.set("fleet", "mac._.machine", { n: reads });
+            return true;
+          },
+        },
+      ],
+    });
+    fill.start();
+    await c.advance(0);
+    expect(reads).toBe(1);
+    expect(fill.state().store.phase).toBe("ok");
+    expect(changes).toEqual(["store"]);
+    fail = true;
+    await c.advance(1000);
+    expect(reads).toBe(2);
+    expect(fill.state().store.phase).toBe("down");
+    expect(fill.state().store.error).toContain("no answer");
+    expect(values.get("fleet", "mac._.machine")).toEqual({ n: 1 });
+    await c.advance(100);
+    expect(reads).toBe(3);
+    fill.stop();
+  });
+  test("a read that never answers ends at its time limit", async () => {
+    const c = clock();
+    const fill = copy.createFill({
+      values: new store.LiveValues(),
+      now: c.now,
+      sleep: c.sleep,
+      sources: [
+        {
+          name: "slow",
+          everyMs: 1000,
+          downMs: 100,
+          limitMs: 500,
+          read: () => new Promise(() => {}),
+        },
+      ],
+    });
+    fill.start();
+    await c.advance(550);
+    expect(fill.state().slow.phase).toBe("down");
+    expect(fill.state().slow.error).toContain("500");
+    fill.stop();
+  });
+  test("pollNow reads every source at once", async () => {
+    const c = clock();
+    let reads = 0;
+    const fill = copy.createFill({
+      values: new store.LiveValues(),
+      now: c.now,
+      sleep: c.sleep,
+      sources: [
+        {
+          name: "s",
+          everyMs: 60000,
+          downMs: 100,
+          limitMs: 500,
+          read: async () => {
+            reads++;
+            return false;
+          },
+        },
+      ],
+    });
+    fill.start();
+    await c.advance(0);
+    expect(reads).toBe(1);
+    fill.pollNow();
+    await c.advance(0);
+    expect(reads).toBe(2);
+    fill.stop();
+  });
+  test("stuck: a source that has not moved for far longer than it should", () => {
+    const st = {
+      s: {
+        phase: "reading",
+        startedAt: 0,
+        endedAt: null,
+        everyMs: 1000,
+        limitMs: 500,
+      },
+    };
+    expect(copy.fillStuck(st, 1000)).toBe(false);
+    expect(copy.fillStuck(st, 60000)).toBe(true);
+    const ok = {
+      s: {
+        phase: "ok",
+        startedAt: 0,
+        endedAt: 10,
+        everyMs: 1000,
+        limitMs: 500,
+      },
+    };
+    expect(copy.fillStuck(ok, 2000)).toBe(false);
+    expect(copy.fillStuck(ok, 120000)).toBe(true);
+  });
+});
