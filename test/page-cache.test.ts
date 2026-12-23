@@ -67,6 +67,7 @@ function filled() {
   s.put("fleet", "mac._.machine", { version: "1" });
   for (const sd of ["Alpha", "Beta"]) {
     s.put("spacedocks", `mac.${sd}.listing`, { name: sd });
+    s.put("spacedocks", `mac.${sd}.summary`, { open: [], recent: [] });
     for (let i = 0; i < 5; i++)
       s.put("tasks", `mac.${sd}.T${i}`, { id: `T${i}`, status: "todo" });
   }
@@ -215,7 +216,10 @@ describe("a page's cache", () => {
 
   test("Decisions with no summary anywhere reads every decision: none that waits is missed", () =>
     withHome(async (home) => {
-      const w = windowOn(home, filled());
+      const s = filled();
+      for (const sd of ["Alpha", "Beta"])
+        s.del("spacedocks", `mac.${sd}.summary`);
+      const w = windowOn(home, s);
       w.at.view = { kind: "decisions" };
       await w.pages.open();
       await w.poll();

@@ -286,8 +286,8 @@ class LiveFeed implements Feed {
   private liveAgents = new Set<string>();
   /** Whether `liveAgents` was read from the store since this feed started. */
   private liveSeeded = false;
-  /** Each spacedock's summary, kept from every value put; read from the store once after a start. */
-  private readonly summaries: Summaries;
+  /** Each spacedock's summary, kept from every value put; read from the store once after each connection. */
+  private summaries: Summaries;
   private summariesSeeded = false;
   /** Values left out for being over PUT_LIMIT, by `<bucket>/<key>`: their size when last said. */
   private readonly oversize = new Map<string, number>();
@@ -376,6 +376,8 @@ class LiveFeed implements Feed {
     this.conn = c;
     // Values the store holds may have changed while this feed was away.
     this.cache.clear();
+    this.summaries = new Summaries(this.now);
+    this.summariesSeeded = false;
     return c;
   }
 
@@ -429,7 +431,7 @@ class LiveFeed implements Feed {
     }
   }
 
-  /** What this machine already has in the store, into the summaries (once after a start, before anything new is put). */
+  /** What this machine already has in the store, into the summaries (once per connection, before anything new is put). */
   private async seedSummaries(c: NatsConn): Promise<void> {
     if (this.summariesSeeded) return;
     for (const b of SUMMARY_BUCKETS)

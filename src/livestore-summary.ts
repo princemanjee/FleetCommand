@@ -96,6 +96,9 @@ function agentRow(v: Obj): Obj {
 
 const OPEN_REPORTS = ["paused", "needs-decision", "blocked"];
 
+/** What the `decisions` bucket holds that waits on the owner or was answered; suggested options are not decisions. */
+const DECISION_KINDS = ["hold", "permission", "approval", "asks"];
+
 function isOpenDecision(v: Obj): boolean {
   if (v.kind === "approval") return v.status === "pending";
   if (v.kind === "asks") return Array.isArray(v.open) && v.open.length > 0;
@@ -163,7 +166,7 @@ export class Summaries {
     }
     d.open.delete(id);
     d.answered.delete(id);
-    if (v === null) return;
+    if (v === null || !DECISION_KINDS.includes(String(v.kind))) return;
     if (isOpenDecision(v)) d.open.add(id);
     else {
       const at = isObj(v.answer) ? v.answer.at : undefined;
