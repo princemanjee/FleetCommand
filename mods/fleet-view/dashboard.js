@@ -408,7 +408,7 @@ function list(t, G) {
       .child(txt(T.text.xs, t.muted).font_medium().child(label))
       .when(g === "done", (e) => e.child(txt(T.text.xs, t.dim).hover((s) => s.text_color(t.foreground)).child(folded ? "show" : "hide"))));
     first = false;
-    if (g === "needs" && !items.length) { out.child(emptyLine(t, "mp-dk-empty", "Nothing needs you right now.", ["Open mailbox", () => import("./lib.js").then((l) => l.openMailbox()), "G M"])); continue; }
+    if (g === "needs" && !items.length) { out.child(emptyLine(t, "mp-dk-empty", "Nothing needs you right now.", ["Open mailbox", () => modOf("lib", () => import("./lib.js")).then((l) => l.openMailbox()), "G M"])); continue; }
     if (folded) continue;
     const cap = S.filter ? Infinity : g === "needs" ? 8 : 5;
     for (const r of items.slice(0, cap)) { out.child(row(t, r, flat.length)); flat.push(r); }
@@ -439,7 +439,7 @@ export function dashKey(e, cx) {
   else if (k === "k" || k === "up") S.sel = Math.max(0, S.sel - 1);
   else if (k === "enter" && F[S.sel]) (F[S.sel].open ?? F[S.sel].act[1])(cx);
   else if (k === "a" && F[S.sel]?.approve) F[S.sel].approve(cx);
-  else if ((k === "right" || k === "l" || k === ".") && refOf(F[S.sel])) import("./actions.js").then((a) => a.openActions(refOf(F[S.sel])));
+  else if ((k === "right" || k === "l" || k === ".") && refOf(F[S.sel])) modOf("actions", () => import("./actions.js")).then((a) => a.openActions(refOf(F[S.sel])));
   else if (k === "escape") { if (S.sel < 0 && S.filter) S.filter = null; S.sel = -1; }
   else return;
   cx.stop_propagation();
@@ -741,9 +741,9 @@ function machinesPanel(t) {
   const degraded = rows.filter((r) => r.degraded);
   const cells = rows.map((r) => ({ key: r.m.name, color: r.degraded && !r.st?.ok ? `${WARN}55` : r.st?.ok ? loadColor(r.st.cpu, t) : r.on === false ? `${BAD}33` : t.raised, outline: r.degraded ? WARN : r.on === false ? BAD : null,
     tip: `${r.m.label ?? r.m.name} · ${r.degraded ? `Degraded: ${r.degraded}` : r.st?.ok ? `CPU ${Math.round(r.st.cpu)}% · RAM ${Math.round(r.st.ram)}% · Disk ${Math.round(r.st.disk)}%` : r.on ? "online (no stats read)" : r.on === false ? "Offline" : "Checking"}`,
-    onClick: () => import("./lib.js").then((l) => l.openVm(r.m.name)) }));
+    onClick: () => modOf("lib", () => import("./lib.js")).then((l) => l.openVm(r.m.name)) }));
   const line = (r, i) => h_flex().id(`mp-dk-mh-${i}`).h(T.h.rowDense - 4).gap(T.sp.sm).items_center().cursor_pointer()
-    .on_click(() => import("./lib.js").then((l) => l.openVm(r.m.name)))
+    .on_click(() => modOf("lib", () => import("./lib.js")).then((l) => l.openVm(r.m.name)))
     .when(Boolean(r.degraded), (e) => e.tooltip(`Degraded: ${r.degraded}`))
     .child(div().flex_none().size(T.dot).rounded_full().bg(r.degraded ? WARN : r.st?.ok ? loadColor(Math.max(45, r.st.cpu), t) : r.on ? OK : BAD))
     .child(txt(T.text.xs, t.muted).flex_1().min_w(0).truncate().hover((s) => s.text_color(t.foreground)).child(r.degraded ? `${r.m.label ?? r.m.name} · ${r.degraded}` : r.m.label ?? r.m.name))
@@ -832,3 +832,8 @@ export function dashboardView(ws, t, cx) {
     .when(skip < 2, (e) => e.child(wide ? h_flex().w_full().gap(T.sp.lg).items_start().child(needs.w(leftW).flex_none()).child(charts) : v_flex().w_full().gap(T.sp.lg).child(needs).child(charts)))
     .child(wide ? h_flex().w_full().gap(T.sp.lg).items_start().child(boardPanel(t, cw - 340)).child(side.w(320).flex_none()) : v_flex().w_full().gap(T.sp.lg).child(boardPanel(t, cw)).child(side));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./dashboard.js";
+import { registerMod, modOf } from "./modreg.js";
+registerMod("dashboard", SELF_MOD);

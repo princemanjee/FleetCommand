@@ -302,3 +302,8 @@ export function ago(iso, now = Date.now()) {
   if (h < 48) return `${h} h ago`;
   return `${Math.round(h / 24)} d ago`;
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./projectsmodel.js";
+import { registerMod } from "./modreg.js";
+registerMod("projectsmodel", SELF_MOD);

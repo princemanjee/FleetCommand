@@ -400,3 +400,8 @@ export function builderView(t, sd, cx, { onBack, rows }) {
     .child(made).child(checkBox).when(showSave, (e) => e.child(save).child(useBox));
   return h_flex().gap(T.sp.xl).items_start().child(leftCard).child(rightCard);
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./builderview.js";
+import { registerMod } from "./modreg.js";
+registerMod("builderview", SELF_MOD);

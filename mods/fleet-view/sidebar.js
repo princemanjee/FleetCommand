@@ -239,7 +239,7 @@ export class Sidebar {
     repeat(cx, LIMITS_EVERY, (cx) => { if (!storePaused()) this.loadLimits(cx); }, claimJob("sidebar.limits")); // plan task 159: also unfocused
     // Task P30.SS1.SH1.T13: the local copy's watchdog. On 23 Dec the PC window's fill stood still for five hours (its
     // timers had gone with their view): a fill that stalls is started again on this view's timers.
-    repeat(cx, 15000, (cx) => { import("./livestart.js").then((m) => m.checkLiveFill(cx)).catch(() => {}); }, claimJob("sidebar.fillwatch"));
+    repeat(cx, 15000, (cx) => { modOf("livestart", () => import("./livestart.js")).then((m) => m.checkLiveFill(cx)).catch(() => {}); }, claimJob("sidebar.fillwatch"));
     watchData(cx, (cx) => this.reload(cx), 4000, "sidebar");
   }
 
@@ -443,7 +443,7 @@ export class Sidebar {
         if (!open) continue;
         const child = (k, label, icon) => rows.push({ key: `${key}/${k}`, parent: key, level: 2, label, sec, exp: null, icon: () => iconEl(icon, t.muted, 13),
           sel: here && (v.tab ?? "overview") === k,
-          open: () => { if (k === "editor") { openVm(m.name, "editor"); import("./editor.js").then((e) => e.openEditor(m.name)); } else { openVm(m.name, k); showCenter("mp-view"); } } });
+          open: () => { if (k === "editor") { openVm(m.name, "editor"); modOf("editor", () => import("./editor.js")).then((e) => e.openEditor(m.name)); } else { openVm(m.name, k); showCenter("mp-view"); } } });
         child("overview", "Overview", "activity");
         child("services", "Services", "server");
         child("editor", "Editor", "file-text");
@@ -672,7 +672,7 @@ export class Sidebar {
       if (!cur) pick(list[0]);
       else if (cur.exp === false) cur.toggle(cx);
       else if (cur.exp === true) pick(list[i + 1]?.level > cur.level ? list[i + 1] : null);
-      else if (cur.ref) import("./actions.js").then((a) => a.openActions(cur.ref));
+      else if (cur.ref) modOf("actions", () => import("./actions.js")).then((a) => a.openActions(cur.ref));
     }
     else if (k === "left") {
       if (cur?.exp === true) cur.toggle(cx);
@@ -680,10 +680,10 @@ export class Sidebar {
       else setShared("mp.focus", { to: "activity", at: Date.now() });
     }
     else if (k === "*") { for (const x of list) if (cur && x.level === cur.level && x.parent === cur.parent && x.exp === false) x.toggle(cx); }
-    else if (k === "." || k === "menu" || (k === "f10" && m.shift)) { if (cur?.ref) import("./actions.js").then((a) => a.openActions(cur.ref)); }
+    else if (k === "." || k === "menu" || (k === "f10" && m.shift)) { if (cur?.ref) modOf("actions", () => import("./actions.js")).then((a) => a.openActions(cur.ref)); }
     else if (k === "+" || (k === "=" && m.shift) || k === "insert") this.addOf(this.sec ?? "projects")?.[1]();
     else if (k === "/") { cx.spawn(async () => this.filter.focus()); }
-    else if (k === "?") { import("./palette.js").then((p) => p.openPaletteWith({ mode: "keys" })); }
+    else if (k === "?") { modOf("palette", () => import("./palette.js")).then((p) => p.openPaletteWith({ mode: "keys" })); }
     else if (k === "escape") { if (this.q) { this.filter.set_value(""); this.q = ""; } else toView(); }
     else if (k === "backspace" && this.q) { this.filter.set_value(this.q.slice(0, -1)); this.q = this.q.slice(0, -1); }
     else if (k.length === 1 && /[\p{L}\p{N}_\-]/u.test(k)) {
@@ -894,3 +894,8 @@ export class Sidebar {
       .child(explorer);
   }
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./sidebar.js";
+import { registerMod, modOf } from "./modreg.js";
+registerMod("sidebar", SELF_MOD);

@@ -343,7 +343,7 @@ function listView(t) {
       .child(div().text_size(T.text.sm).text_color(t.muted).child(`${list.length} Assimilation${list.length === 1 ? "" : "s"} on every machine`))
       .children(M.STAGES.filter(([k]) => byStage(k)).map(([k, l]) => pill(t, `${l} ${byStage(k)}`, toneColor(t, M.stageTone(k)))))
       .child(div().flex_1())
-      .child(button(t, "mp-as-new", "New Assimilation", () => import("./form.js").then((m) => m.openForm("assimilation", {})), { primary: true, small: true, iconName: "plus" })))
+      .child(button(t, "mp-as-new", "New Assimilation", () => modOf("form", () => import("./form.js")).then((m) => m.openForm("assimilation", {})), { primary: true, small: true, iconName: "plus" })))
     .child(S.list === null
       ? skeleton(t, 4)
       : list.length
@@ -501,3 +501,8 @@ export function assimilationsHeader() {
   const waiting = list.filter((x) => ["grilling", "awaiting-build"].includes(M.stageKey(x.stage))).length;
   return { title: a?.title ?? null, sub: a ? M.stageLabel(a.stage) : list.length ? `${list.length} on every machine${waiting ? ` · ${waiting} waiting on you` : ""}` : null };
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./assimilationsview.js";
+import { registerMod, modOf } from "./modreg.js";
+registerMod("assimilationsview", SELF_MOD);

@@ -99,3 +99,8 @@ export function boardTab(ws, t, p) {
           .child(readyChip(t, ss.ready)))
         .children(ss.ships.map((sh) => shipBlock(t, sh, level)))))));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./boardview.js";
+import { registerMod } from "./modreg.js";
+registerMod("boardview", SELF_MOD);

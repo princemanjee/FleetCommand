@@ -635,3 +635,8 @@ function worktreeRow(host, t, p, x, act) {
       act(cx, ["worktree", "prune", String(x.id)], { p: p.slug, as: "ty" }, "Worktree removed (branch kept)");
     }, sure ? "Click again: remove the worktree folder (the branch stays)" : "Prune worktree", { size: 24, color: sure ? BAD : undefined })));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./taskpanel.js";
+import { registerMod } from "./modreg.js";
+registerMod("taskpanel", SELF_MOD);

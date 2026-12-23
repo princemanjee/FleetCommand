@@ -658,7 +658,7 @@ export class Form {
     if (miss) { this.error = `Required: ${miss.label}`; cx.notify(); return; }
     this.busy = true; this.error = ""; cx.notify();
     // Task P30.SS1.SH1.T13: an answer's steps, for a proof run (decisions.js decStep).
-    const step = (s) => { if (this.p.kind === "decision") import("./decisions.js").then((m) => m.decStep(this.p.decision?.id ?? this.p.decision?.key, s)).catch(() => {}); };
+    const step = (s) => { if (this.p.kind === "decision") modOf("decisions", () => import("./decisions.js")).then((m) => m.decStep(this.p.decision?.id ?? this.p.decision?.key, s)).catch(() => {}); };
     step("Record decision pressed");
     cx.spawn(async (cx) => {
       let input = null;
@@ -880,7 +880,7 @@ export class Form {
       case "decision": {
         // The same options the dialog shows (filledDecision tops them up to 2 or more), so an index picks right.
         const d = filledDecision(p.decision ?? {});
-        return (await import("./decisions.js")).saveDecision(d, this.decisionPick(d), s("text"), input);
+        return (await modOf("decisions", () => import("./decisions.js"))).saveDecision(d, this.decisionPick(d), s("text"), input);
       }
       case "project-edit": {
         const sd = await this.resolveSpacedock();
@@ -914,7 +914,7 @@ export class Form {
       case "editor-custom": {
         const command = s("command");
         if (!command) return "Type the command that starts the editor.";
-        const ok = await (await import("./editorpick.js")).chooseEditor(p.machine, { command, kind: v.kind === "gui" ? "gui" : "terminal" });
+        const ok = await (await modOf("editorpick", () => import("./editorpick.js"))).chooseEditor(p.machine, { command, kind: v.kind === "gui" ? "gui" : "terminal" });
         return ok ? null : "Could not save the editor.";
       }
       case "vm-edit": {
@@ -936,7 +936,7 @@ export class Form {
       }
       case "vm-attach": {
         for (const m of v.machines ?? []) {
-          if (String(slug).startsWith("herdr-")) { await (await import("./lib.js")).setLocalAttach(slug, m, true); continue; }
+          if (String(slug).startsWith("herdr-")) { await (await modOf("lib", () => import("./lib.js"))).setLocalAttach(slug, m, true); continue; }
           const r = await hp(["project", "attach", m], { p: slug });
           if (!r.ok) return r.err;
         }
@@ -1040,7 +1040,7 @@ export class Form {
       case "snippet": {
         const title = s("title"), text = String(v.text ?? "");
         if (!title && !text.trim()) return "Write a title or some content.";
-        const { changeClips } = await import("./clipboard.js");
+        const { changeClips } = await modOf("clipboard", () => import("./clipboard.js"));
         const now = new Date().toISOString(), e = p.edit;
         const item = { id: e?.id ?? `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, kind: v.kind ?? "prompt", title, text, pinned: Boolean(e?.pinned), updated: now };
         const ok = await changeClips((all) => (e && all.some((x) => x.id === e.id) ? all.map((x) => (x.id === e.id ? { ...x, ...item } : x)) : [item, ...all]));
@@ -1318,3 +1318,8 @@ export function accessEditor(t, access, machines, idp, onChange) {
           .child(switchEl(t, `${idp}-su-${i}`, a.sudo, (cx) => { a.sudo = !a.sudo; if (a.sudo) a.on = true; onChange?.(cx); cx.notify(); }, !sudoAvail)));
     }));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./form.js";
+import { registerMod, modOf } from "./modreg.js";
+registerMod("form", SELF_MOD);

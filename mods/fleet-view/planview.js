@@ -346,3 +346,8 @@ export function planTab(host, t, p, cx) {
       .child(div().id("mp-plan-board").w_full().min_w(0).overflow_x_scrollbar().child(board(host, t, p, s))))
     .when(Boolean(x) && (x.level === "task" || x.level === "item"), (el) => el.child(taskPanelView(host, t, p, s, x)));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./planview.js";
+import { registerMod } from "./modreg.js";
+registerMod("planview", SELF_MOD);

@@ -351,12 +351,12 @@ export class Workspace {
     if (this.gAt && Date.now() - this.gAt < 1200) {
       this.gAt = 0;
       const go = { d: "dashboard", m: "mailbox", t: "tokens", s: "settings", c: "clipboard", p: "focus-sidebar", v: "explorer-machines", a: "explorer-agents" }[k];
-      if (go) { import("./palette.js").then((p) => p.runCommand(go)); stop(); }
+      if (go) { modOf("palette", () => import("./palette.js")).then((p) => p.runCommand(go)); stop(); }
       return;
     }
     if (k === "g" && !m.shift) { this.gAt = Date.now(); stop(); return; }
     if (k === "c" && !m.shift && !K(this).nav?.find((x) => x.key === K(this).navSel[this.navView])?.keys?.c) { setShared("mp.focus", { to: "chat", at: Date.now() }); stop(); return; }
-    if (k === "?" || (k === "/" && m.shift)) { import("./palette.js").then((p) => p.openPaletteWith({ mode: "keys" })); stop(); return; }
+    if (k === "?" || (k === "/" && m.shift)) { modOf("palette", () => import("./palette.js")).then((p) => p.openPaletteWith({ mode: "keys" })); stop(); return; }
     if (k === "/") { if (hasViewSearch(view())) this.taskSearchState().focus(); else setShared("mp.focus", { to: "find", at: Date.now() }); stop(); return; }
     if (view().kind === "dashboard") { dashKey(e, cx); return; }
     const list = K(this).nav;
@@ -1243,3 +1243,8 @@ export class Workspace {
         .child(v_flex().px(12).pb(12).child(this.metaRow(t, "File", `${shownPath(p)}/AGENTS.md`)).child(this.metaRow(t, "Claude Code", "CLAUDE.md imports AGENTS.md")))));
   }
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./workspace.js";
+import { registerMod, modOf } from "./modreg.js";
+registerMod("workspace", SELF_MOD);

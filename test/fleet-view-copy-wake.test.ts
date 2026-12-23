@@ -25,6 +25,56 @@ describe("the sidebar's reload loads no module again", () => {
   });
 });
 
+// Bisect run "dyn2": the import right after the first store read was the sidebar's fill watchdog, import("./livestart.js"),
+// every 15 s; it loaded the whole mod again half a second before lib.js?v=2. Something in Herdr moves its module version on
+// without reloading the views, so any run-time import of a loaded module can do it (a decision's save, a click). Every
+// module registers itself (modreg.js) and a run-time import gets that copy.
+describe("a run-time import gets the copy already loaded", () => {
+  test("modOf hands the registered copy and asks for none; an unloaded module is imported", async () => {
+    // @ts-expect-error plain JS module of the FleetView mod
+    const reg: any = await import("../mods/fleet-view/modreg.js");
+    const copy = { id: "first" };
+    reg.registerMod("t13-reg-test", copy);
+    let asked = 0;
+    const got = await reg.modOf("t13-reg-test", async () => {
+      asked++;
+      return { id: "second" };
+    });
+    expect(got).toBe(copy);
+    expect(asked).toBe(0);
+    const fresh = await reg.modOf("t13-reg-none", async () => {
+      asked++;
+      return { id: "loaded" };
+    });
+    expect(fresh).toEqual({ id: "loaded" });
+    expect(asked).toBe(1);
+  });
+  test("every module registers itself and no run-time import skips the registry", async () => {
+    const { readdirSync, readFileSync } = await import("node:fs");
+    const dir = new URL("../mods/fleet-view/", import.meta.url);
+    const bad: string[] = [];
+    for (const f of readdirSync(dir)) {
+      if (!f.endsWith(".js") || f === "modreg.js") continue;
+      const src = readFileSync(new URL(f, dir), "utf8");
+      const name = f.slice(0, -3);
+      if (!src.includes(`registerMod("${name}", SELF_MOD);`))
+        bad.push(`${f}: not registered`);
+      const bare = src.replace(
+        /modOf\("[a-z0-9-]+", \(\) => import\("\.\/[a-z0-9-]+\.js"\)\)/g,
+        "",
+      );
+      if (/import\("\.\//.test(bare)) bad.push(`${f}: import() outside modOf`);
+    }
+    expect(bad).toEqual([]);
+  });
+  test("the registry loads at once in the test runner: lib.js is registered", async () => {
+    await import("../mods/fleet-view/lib.js" as string);
+    const ns = (globalThis as { __fvModNs?: Record<string, unknown> })
+      .__fvModNs;
+    expect(ns?.lib).toBeDefined();
+  });
+});
+
 describe("a copy change wakes a page's own loop", () => {
   test("the reload runs in the page's spawned task, never inside copyChanged", async () => {
     const order: string[] = [];

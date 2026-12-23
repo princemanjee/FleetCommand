@@ -67,3 +67,8 @@ export default class MacProjects extends View {
     return this.part ? this.part.render(cx) : div().child("fleet-view: unknown role");
   }
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./main.js";
+import { registerMod } from "./modreg.js";
+registerMod("main", SELF_MOD);

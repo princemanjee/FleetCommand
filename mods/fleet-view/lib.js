@@ -411,7 +411,7 @@ export function pumpFocus(cx) {
     // The main window back to the front when an overlay window had the platform focus.
     try { const w = globalThis.window; if (w?.is_window_active && !w.is_window_active()) w.activate_window(); } catch {}
     fmLog(m, `→ ${z}`);
-    import("./shortcuts.js").then((s) => s.focusTo(z, { by: "restore" })).catch(() => {});
+    modOf("shortcuts", () => import("./shortcuts.js")).then((s) => s.focusTo(z, { by: "restore" })).catch(() => {});
     cx.notify();
   });
 }
@@ -432,7 +432,7 @@ export const openMailbox = () => setShared("mp.view", { kind: "mailbox" });
 export const openDecisions = () => setShared("mp.view", { kind: "decisions", at: Date.now() });
 export const openDashboard = () => setShared("mp.view", { kind: "dashboard" });
 // Command palette (Ctrl+K; again closes). Lazy import: palette.js imports this file.
-export const openPalette = () => import("./palette.js").then((m) => m.openPaletteToggle());
+export const openPalette = () => modOf("palette", () => import("./palette.js")).then((m) => m.openPaletteToggle());
 // An agent that needs you: live "blocked" or an open question/approval (attention.js publishes mp.waiting).
 // `slug`: the agent's repo. Two repos' Commanders share a name when their tasks share an id (task P10.SS1.SH1.T73),
 // so a wait recorded in another repo is not this agent's.
@@ -3949,7 +3949,7 @@ function noFirstMateOn(machine) {
 // missed (a list over the page, not only a toast) with a one-click Start First Mate, which runs `fleetctl hq`.
 export function noFirstMate() {
   toast("No First Mate runs in FleetCommand", "Pick Start First Mate in the list to start one.", "info");
-  import("./actions.js").then((m) => m.openActions({ kind: "nofirstmate", label: "No First Mate" })).catch(() => {});
+  modOf("actions", () => import("./actions.js")).then((m) => m.openActions({ kind: "nofirstmate", label: "No First Mate" })).catch(() => {});
   return "none";
 }
 // `fleetctl hq`: starts the First Mate, or focuses the one that runs, in the Herdr window.
@@ -4098,7 +4098,7 @@ export function terminalButton(project = null, v = null) {
   const body = list.length ? `Pick one of ${sp.name}'s other terminals (${list.length}) in the list.` : `${sp.name} has no other terminal. The list can open a new one.`;
   toast(title, body, "info");
   setShared("mp.spaceTerms", { space: sp.id, name: sp.name, gone: gone ?? null, at: Date.now() });
-  import("./actions.js").then((m) => m.openActions({ kind: "spaceterms", space: sp.id, label: sp.name })).catch(() => {});
+  modOf("actions", () => import("./actions.js")).then((m) => m.openActions({ kind: "spaceterms", space: sp.id, label: sp.name })).catch(() => {});
   return "gone";
 }
 // The offer's rows: the space's terminals (the one that ended is not among them), and a new terminal.
@@ -4370,7 +4370,7 @@ export function startAgent(project, agent, goal, opts = {}) {
 // Opening a machine = its view, Editor tab (nvim + optional terminal underneath).
 export function openSsh(vm, _project) {
   setShared("mp.view", { kind: "vm", name: vm, tab: "editor" });
-  import("./editor.js").then((m) => m.openEditor(vm));
+  modOf("editor", () => import("./editor.js")).then((m) => m.openEditor(vm));
 }
 export const vmStats = () => (demo() ? demoStats() : shared("mp.vmstats") ?? {});
 
@@ -4758,7 +4758,7 @@ export async function installKey(vm) {
     const out = (await hc(["read", t.address, "--lines", "8"]).catch(() => ({ stdout: "" }))).stdout.trim().split("\n").filter(Boolean).slice(-3).join(" ");
     if (g.exit_code === 0) {
       setShared("mp.vmterm", { vm, state: "connecting", label: "SSH key installed. Opening the editor…", at: Date.now() });
-      await (await import("./editor.js")).openEditor(vm);
+      await (await modOf("editor", () => import("./editor.js"))).openEditor(vm);
     } else {
       setShared("mp.vmterm", { vm, state: "error", err: out || `exit code ${g.exit_code}`, retry: "key", at: Date.now() });
       await bindTerminalBlock({ mod: MOD, props: { role: "vmterm-empty" } });
@@ -4795,3 +4795,8 @@ export async function loginProvider(provider) {
     `login-${provider}`, eng.login,
     claude ? async (addr) => { await sleepMs(2500); await hc(["send", addr, "/login"]).catch(() => {}); } : null);
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./lib.js";
+import { registerMod, modOf } from "./modreg.js";
+registerMod("lib", SELF_MOD);

@@ -541,3 +541,8 @@ export function spendView(ws, t, cx) {
       .child(v_flex().flex_1().min_w(0).child(tokensCard(t, p))))
     .child(historyCard(t));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./spendview.js";
+import { registerMod } from "./modreg.js";
+registerMod("spendview", SELF_MOD);

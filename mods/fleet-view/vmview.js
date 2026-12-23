@@ -440,3 +440,8 @@ export function machinesOverview(ws, t, cx) {
   // P8.SS1.SH1.T42: money spent in dollars, today and this week, on the fleet's All machines page too.
   return v_flex().w_full().gap(T.sp.xl).child(header).when(!demo(), (e) => e.child(moneyStrip(t, "mp-mo-money", cx))).child(heat).child(toolbar).child(table);
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./vmview.js";
+import { registerMod } from "./modreg.js";
+registerMod("vmview", SELF_MOD);

@@ -162,3 +162,8 @@ export function diffPage(page, choice, today, live) {
   for (const r of b) if (!a.has(r)) out.push({ page, choice, what: "row only in the live values", row: r });
   return out;
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./livestore-read.js";
+import { registerMod } from "./modreg.js";
+registerMod("livestore-read", SELF_MOD);

@@ -272,3 +272,8 @@ export function fillStuck(state, t) {
   }
   return false;
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./localcopy.js";
+import { registerMod } from "./modreg.js";
+registerMod("localcopy", SELF_MOD);

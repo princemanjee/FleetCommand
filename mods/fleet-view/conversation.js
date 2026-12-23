@@ -90,3 +90,8 @@ export async function marksFleet() {
   const c = (choices ?? []).find((x) => !x?.local && (canon(x?.value) === want || canon(x?.host) === want));
   return c ? String(c.value) : null;
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./conversation.js";
+import { registerMod } from "./modreg.js";
+registerMod("conversation", SELF_MOD);

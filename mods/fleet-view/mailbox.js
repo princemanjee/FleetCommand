@@ -580,3 +580,8 @@ export function mailboxView(ws, t, cx) {
         .child(div().flex_1().text_size(T.text.xs).text_color(t.dim).child(String(items.length))))
       .children(items.map((it, i) => ws.navMark(row(t, it, `${g}-${i}`), navItem(it))))));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./mailbox.js";
+import { registerMod } from "./modreg.js";
+registerMod("mailbox", SELF_MOD);

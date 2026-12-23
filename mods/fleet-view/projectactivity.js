@@ -266,3 +266,8 @@ function runsView(ws, t, p, agent) {
 
 // Polled by the Workspace (250 ms) while the view is open: re-render when the list scrolled into another day.
 export const pinnedStale = () => S.shown !== S.topDay;
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./projectactivity.js";
+import { registerMod } from "./modreg.js";
+registerMod("projectactivity", SELF_MOD);

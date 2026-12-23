@@ -219,7 +219,7 @@ async function resend(s) {
       if (r.ok) await sentOk(id);
       else sentFailed(id, r.err);
     } else if (a.type === "decision") {
-      const { saveDecision } = await import("./decisions.js");
+      const { saveDecision } = await modOf("decisions", () => import("./decisions.js"));
       const err = await saveDecision(a.decision, a.pick, a.text, id);
       trace(`send again ${id} (decision ${a.decision?.id ?? ""}): ${err ? `not delivered: ${err}` : "delivered"}`);
       if (!err) await sentOk(id);
@@ -261,3 +261,8 @@ function loop(first = false) {
     }
   }).catch(() => {});
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./ownerkeep.js";
+import { registerMod, modOf } from "./modreg.js";
+registerMod("ownerkeep", SELF_MOD);
