@@ -244,7 +244,9 @@ describe("every running agent in FleetView (plan task 159)", () => {
       status: "done",
     });
     // The status bar shows the fleet-wide count, not only the open project's.
-    expect(src("status.js")).toContain("fleetAgents(this.projects ?? [])");
+    expect(src("status.js")).toContain(
+      "runningAgents(copyNow ? liveProjectsNow() : (this.projects ?? []))",
+    );
   });
 
   it("only an agent that needs the owner waits for his orders: finished terminals and Commanders dock", async () => {

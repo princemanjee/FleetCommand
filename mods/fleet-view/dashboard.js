@@ -7,7 +7,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { shared, setShared, run } from "herdr";
 import {
-  demo, agentCount, fleetAgents, isWatcher, spacedockLabel, listAllProjects, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, selectProject, showCenter, hp, toast, startAgent,
+  demo, agentCount, runningAgents, fleetAgents, isWatcher, spacedockLabel, listAllProjects, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, selectProject, showCenter, hp, toast, startAgent,
   vmStats, agentAvatar, clear, arr, tile, colorFor, OK, WARN, BAD, INFO, TASK_COLOR, PRIO,
   say, taskSets, taskCopies,
   showAgentTerminal, agentMachine, machineChip, agentTags, tagChips, machineShort, shortAgentName,
@@ -597,7 +597,9 @@ function blockedBy(list) {
   return [...m].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(" · ");
 }
 function tiles(t, G, X, cw) {
-  const agentsAll = agentCount(S.projects);
+  // Task P30.SS1.SH1.T13 (review 1): running and working agents each once, as fleetctl agent ls and the status bar count
+  // them; "of 59" was every agent ever named, finished and torn down ones too.
+  const RA = runningAgents(S.projects);
   const stats = vmStats(), M = S.machines;
   const up = M.filter((m) => machineOnline(m, stats));
   const cpuHist = (() => { const hs = up.map((m) => stats[m.name]?.cpuHistory ?? []).filter((h) => h.length); const n = Math.min(30, ...hs.map((h) => h.length)); return hs.length ? Array.from({ length: n }, (_, i) => hs.reduce((s, h) => s + h[h.length - n + i], 0) / hs.length) : []; })();
@@ -611,8 +613,8 @@ function tiles(t, G, X, cw) {
   const tokToday = X.claude[N - 1] + X.codex[N - 1] + X.other[N - 1] + X.gemini[N - 1], tokY = X.claude[N - 2] + X.codex[N - 2] + X.other[N - 2] + X.gemini[N - 2];
   const pad = (h, v) => (h.length >= 2 && !demo() ? h : demo() ? Array.from({ length: 16 }, (_, i) => Math.max(0, v + Math.round(Math.sin(i / 2) * 1.2 - 0.4))) : [v, v]);
   const T6 = [
-    // The value is the agent map's Neutral Zone count (lib.shipCounts: a firstmate worker whose turn ended while its task is in progress is working).
-    ...((c) => [{ label: "Agents working", value: c.working, sub: `of ${agentsAll} · ${c.waiting} waiting for orders · ${c.review} finished · ${c.stopped} stood down`, values: pad(HIST.working, c.working), spark: OK, onClick: () => { S.filter = "working"; S.sel = -1; } }])(shipCounts(S.projects)),
+    // The value: the agents working now, as the status bar counts them (lib.runningAgents); the rest of the line is the map's.
+    ...((c) => [{ label: "Agents working", value: RA.working, sub: `of ${RA.running} running · ${c.waiting} waiting for orders · ${c.review} finished · ${c.stopped} stood down`, values: pad(HIST.working, RA.working), spark: OK, onClick: () => { S.filter = "working"; S.sel = -1; } }])(shipCounts(S.projects)),
     { label: "Needs you", value: needsN, color: needsN ? WARN : null, sub: [needsN ? needsSub(needsMail) : "all clear", (() => { try { const d = decisionsWaiting().n; return d ? `${d} open decision${d === 1 ? "" : "s"}` : ""; } catch { return ""; } })()].filter(Boolean).join(" · "), values: pad(HIST.needs, needsN), spark: WARN, onClick: () => { S.filter = "needs"; S.sel = -1; } },
     { label: "Blocked · waiting on you", value: blocked, color: blocked ? BAD : null, sub: blocked ? blockedBy(TSd.blocked) : "nothing blocked", values: [blocked, blocked], spark: BAD,
       onClick: () => { setShared("mp.mapFocus", { zone: "blocked", at: Date.now() }); setShared("mp.view", { kind: "map" }); showCenter("mp-view"); } },
