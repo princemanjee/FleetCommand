@@ -129,7 +129,7 @@ describe("the values of a project that is not in view", () => {
 });
 
 describe("the window's projects and counts", () => {
-  it("every project's agents and tasks are there with nothing of it opened, and follow the project in view", () => {
+  it("every project's agents and tasks are there with nothing of it opened, and follow the project in view", async () => {
     const v = lib.liveValues();
     fill(v);
     lib.setLiveWho({ here: "mac", home: "mac" });
@@ -142,16 +142,26 @@ describe("the window's projects and counts", () => {
       expect(list.map((x: Mod) => x.name)).toEqual(["Alpha", "Beta"]);
       expect(list.map((x: Mod) => x.agents.length)).toEqual([1, 1]);
       expect(list[1].planItems.length).toBe(2);
-      // Its undated finished tasks are a number, less the ones listed since the project was opened: none counts twice.
-      const undated = () =>
-        lib.liveProjectsNow().find((x: Mod) => x.name === "Alpha").undated;
+      // Its undated finished tasks are a number, less the ones listed since the project was opened, and two machines'
+      // copies are one plan: none counts twice.
+      const dashboard = await load("dashboard.js");
+      const undated = () => {
+        const own = lib.liveProjectsNow();
+        const other = {
+          ...own.find((x: Mod) => x.name === "Alpha"),
+          fleet: "pc",
+          slug: "pc:Alpha",
+          tasks: [],
+        };
+        return dashboard.undatedDone([...own, other]);
+      };
       v.set("spacedocks", "mac.Alpha.summary", {
         ...v.get("spacedocks", "mac.Alpha.summary"),
         undated: 3,
       });
       expect(undated()).toBe(3);
       v.set("tasks", "mac.Alpha.T8", { id: "T8", title: "o", status: "done" });
-      expect(undated()).toBe(2);
+      expect(undated()).toBe(3);
       v.set("tasks", "mac.Alpha.T8", undefined);
       const card = model.projectSummary({
         name: "Beta",

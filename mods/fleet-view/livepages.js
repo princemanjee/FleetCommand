@@ -419,9 +419,8 @@ export function* liveProjectSteps(values, { here, build, slug, normalizeAgent, f
       planAt: Number.isFinite(listing.planAt) ? new Date(listing.planAt).toISOString() : null, memory: null,
       // How many items there are by "<level>:<status>", where the machine puts a summary: `planItems` may be its short rows.
       counts: obj(values.get("spacedocks", key(m, sd, "summary"))).counts ?? null,
-      // Its finished tasks with no date that are not in `planItems` (none where its own plan was read: they are all in it).
-      undated: Math.max(0, (obj(values.get("spacedocks", key(m, sd, "summary"))).undated ?? 0)
-        - planItems.filter((x) => x.status === "done" && !x.completed && (x.level ?? "task") === "task").length),
+      // How many of its tasks are finished with no date; `planItems` holds them only once its own plan was read.
+      undated: obj(values.get("spacedocks", key(m, sd, "summary"))).undated ?? 0,
       // The agents' state as the store holds it, by name: liveAgent (lib.js) reads it where no terminal is known.
       liveAgents: Object.fromEntries(normalized.filter((a) => a.liveStatus).map((a) => [a.name, { status: a.liveStatus, address: a.address, fleet }])),
     };
