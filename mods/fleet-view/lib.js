@@ -2503,10 +2503,12 @@ const withAttached = (p, att) => (p && arr(att[p.slug]).length ? { ...p, base: p
 // A ship whose work is finished and landed and whose terminal is gone (lib.shipState "gone",
 // after the "past ships" setting) leaves every list here, so the sidebar, dashboard, agent pages and map count the
 // same agents; it stays reachable as p.pastAgents (the map's "Past ships" list).
-export function stripPast(p) {
+// One window-list index for the whole pass (`ix`): a fresh one per agent read the agent, terminal and space lists again
+// for every agent, and on 23 Dec the PC's windows were interrupted there (task P30.SS1.SH1.T13).
+export function stripPast(p, ix = liveIndex()) {
   if (!p || !arr(p.agents).length) return p;
   const keep = [], past = [];
-  for (const a of p.agents) { let s = "x"; try { s = shipState(p, a, liveAgent(p, a.name)).state; } catch {} (s === "gone" ? past : keep).push(a); }
+  for (const a of p.agents) { let s = "x"; try { s = shipState(p, a, liveAgent(p, a.name, ix)).state; } catch {} (s === "gone" ? past : keep).push(a); }
   return past.length ? { ...p, agents: keep, pastAgents: past } : p;
 }
 export async function listAllProjects() {
@@ -2518,7 +2520,8 @@ export async function listAllProjects() {
   const loose = looseProjects();
   const known = new Set((fleetTerminals() ?? []).map((t) => String(t.address)));
   const herdr = herdrProjects(real, fm).map((p) => ({ ...p, agents: arr(p.agents).filter((a) => !known.has(String(a.address))) })).filter((p) => p.agents.length);
-  return [...real, ...loose, ...[...fm, ...herdr].map((p) => withAttached(p, att))].map(stripPast);
+  const ix = liveIndex();
+  return [...real, ...loose, ...[...fm, ...herdr].map((p) => withAttached(p, att))].map((p) => stripPast(p, ix));
 }
 
 // Task P26.SS4.SH1.T1: listAllProjects from the live values: each spacedock once with its plan and tasks, and the loose
@@ -2529,15 +2532,16 @@ export async function listAllProjects() {
  */
 export async function listAllProjectsLiveSliced(pause, budget = 30) {
   const out = [];
-  let from = Date.now();
+  let from = Date.now(), ix = liveIndex();
   for (const p of [...liveProjectsNow(), ...looseProjects()]) {
-    out.push(stripPast(p));
-    if (pause && Date.now() - from >= budget) { await pause(); from = Date.now(); }
+    out.push(stripPast(p, ix));
+    if (pause && Date.now() - from >= budget) { await pause(); from = Date.now(); ix = liveIndex(); } // the lists may change between slices
   }
   return out;
 }
 export function listAllProjectsLive() {
-  return [...liveProjectsNow(), ...looseProjects()].map(stripPast);
+  const ix = liveIndex();
+  return [...liveProjectsNow(), ...looseProjects()].map((p) => stripPast(p, ix));
 }
 
 // The live Commanders (and Captains) dispatched into one spacedock: the core's terminals carry the labels

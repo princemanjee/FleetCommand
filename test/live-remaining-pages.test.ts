@@ -1,7 +1,7 @@
 // Task P26.SS4.SH1.T3: Machines, Ship's Log, Topology and Bugs read the live values (mods/fleet-view/livepages.js): no program,
 // no file, no other machine. The fan-out refresh starts only where no store is joined (lib.js).
 import { describe, expect, test } from "bun:test";
-import "./herdr-mod-mock.ts";
+import * as herdrMock from "./herdr-mod-mock.ts";
 
 // @ts-expect-error plain JS module of the FleetView mod
 const pages: any = await import("../mods/fleet-view/livepages.js");
@@ -453,6 +453,25 @@ describe("the Dashboard's live load stays short", () => {
     expect(ev[0]).toBe(ev[4999]);
     expect(ev[0].ts).toBe("2026-12-22T12:00:00.000Z");
     expect(ev[5000].ts).toBe("2026-12-23T12:00:00.000Z");
+  });
+  // The PC's windows froze at 15:40 (main's too: "could not be re-rendered; interrupted"): stripPast looked up each
+  // agent with a fresh index, so every agent read the window's agent, terminal and space lists again.
+  test("leaving out past ships reads the window's lists once per pass, not once per agent", () => {
+    const mock: any = herdrMock;
+    mock.setAgentsList([]);
+    mock.setTerminalsList([]);
+    mock.setSpacesList([]);
+    const p = {
+      slug: "fc",
+      name: "FleetCommand",
+      agents: Array.from({ length: 20 }, (_, i) => ({ name: `cmd-t${i}` })),
+      tasks: [],
+    };
+    const before = { ...mock.herdrReads };
+    lib.stripPast(p);
+    expect(mock.herdrReads.agents - before.agents).toBeLessThanOrEqual(1);
+    expect(mock.herdrReads.spaces - before.spaces).toBeLessThanOrEqual(1);
+    expect(mock.herdrReads.terminals - before.terminals).toBeLessThanOrEqual(1);
   });
   test("the projects with past ships left out come in slices, the same as in one step", async () => {
     let pauses = 0;
