@@ -12,7 +12,7 @@ import {
   say, taskSets, taskCopies,
   showAgentTerminal, agentMachine, machineChip, agentTags, tagChips, machineShort, shortAgentName,
   machineOnline, machineDegraded, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
-  liveUsable, liveJoined, liveSpendRead, liveRevNow, liveMachinesNow, liveBearingsNow, listAllProjectsLive, liveEventsNow, liveProjectsReady, liveProjectsNow, liveWaiting,
+  liveUsable, liveJoined, liveSpendRead, liveRevNow, liveMachinesNow, liveBearingsNow, listAllProjectsLiveSliced, liveEventsNow, liveProjectsReady, liveProjectsNow, liveWaiting,
 } from "./lib.js";
 import { ALL, targetFleets, loadFleetChoices, selectedBearings } from "./fleetsel.js";
 import { sparkLine, columnChart, legend, heatGrid, loadColor, fmtNum } from "./charts.js";
@@ -52,7 +52,7 @@ async function load(onPartial, pause = null) {
     // runtime's limit, which ends the work without a word, and the Dashboard stayed "reading" for good.
     const out = [];
     let from = Date.now();
-    for (const p0 of listAllProjectsLive()) {
+    for (const p0 of await listAllProjectsLiveSliced(pause)) {
       out.push({ ...p0, agents: arr(p0.agents), machines: arr(p0.machines), tasks: arr(p0.tasks), events: p0.loose ? [] : liveEventsNow(p0, since) });
       if (pause && Date.now() - from > 30) { await pause(); from = Date.now(); }
     }

@@ -101,6 +101,9 @@ export function topologyRows(fleets) {
 }
 
 async function refresh(cx) {
+  // Out of the drawing pass first: a spawn body starts at once, and the live branch below notified while the page drew
+  // ("cx.notify() is not allowed during the render phase", the PC's proof window, task P30.SS1.SH1.T13).
+  await null;
   // Task P26.SS4.SH1.T3: with a store joined the tree is built from the live values: no program, no other machine.
   if (liveJoined()) {
     S.fleets = [...liveTopologyNow()].sort((a, b) => fleetOrder(a?.name, b?.name));

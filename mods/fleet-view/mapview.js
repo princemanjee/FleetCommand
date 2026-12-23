@@ -24,7 +24,7 @@ import {
   colorFor, iconEl, button, iconButton, meter, clear, MOD, OK, WARN, BAD, INFO, TASK_COLOR, TASK_EN,
   say as fleetSay, askFirstmateStart, reqTime,
   agentMachine, machineShort, machineChip, agentTags, tagChips, isLocalFleet,
-  shipState, toolName, liveSync, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher,  fleetLabel, fleetDegraded, degradedFleets, liveUsable, liveWaiting, listAllProjectsLive, liveAssimilationsNow, fleetAgents } from "./lib.js";
+  shipState, toolName, liveSync, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher,  fleetLabel, fleetDegraded, degradedFleets, liveUsable, liveWaiting, listAllProjectsLiveSliced, pause, liveAssimilationsNow, fleetAgents } from "./lib.js";
 import { openForm } from "./form.js";
 import { assimState, loadAssimilations, openAssimilations } from "./assimilationsview.js";
 import { assimKey, stageKey, stageLabel, scanLabel, scanTone } from "./assimilationmodel.js";
@@ -74,7 +74,7 @@ async function load() {
   // Task P26.SS4.SH1.T2: with the live store the map reads memory: the projects, their plans and agents, and the
   // Assimilations come from the live values, so no fleetctl program starts and no other machine is asked.
   const fromLive = liveUsable();
-  for (const p0 of fromLive ? listAllProjectsLive() : await listAllProjects()) {
+  for (const p0 of fromLive ? await listAllProjectsLiveSliced(() => pause(1)) : await listAllProjects()) {
     const full = await loadProject(p0.slug).catch(() => null);
     const agents = arr(p0.agents).filter((a) => !isWatcher(a));
     const pastAgents = arr(p0.pastAgents).filter((a) => !isWatcher(a));

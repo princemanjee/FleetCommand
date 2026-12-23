@@ -2523,6 +2523,19 @@ export async function listAllProjects() {
 
 // Task P26.SS4.SH1.T1: listAllProjects from the live values: each spacedock once with its plan and tasks, and the loose
 // agents the window already holds. No program starts; a firstmate project (fm) is not listed here.
+/**
+ * Task P30.SS1.SH1.T13: listAllProjectsLive in slices of about `budget` ms (`pause` between): the past-ship pass over every
+ * project in one step ran past the runtime's limit on the PC and ended the Dashboard's first load.
+ */
+export async function listAllProjectsLiveSliced(pause, budget = 30) {
+  const out = [];
+  let from = Date.now();
+  for (const p of [...liveProjectsNow(), ...looseProjects()]) {
+    out.push(stripPast(p));
+    if (pause && Date.now() - from >= budget) { await pause(); from = Date.now(); }
+  }
+  return out;
+}
 export function listAllProjectsLive() {
   return [...liveProjectsNow(), ...looseProjects()].map(stripPast);
 }
@@ -4529,7 +4542,9 @@ export function vmHealth(st, m = null) {
   // done yet or one that failed while the live store was down showed "prince-desktop (this machine) Offline").
   if (isHereMachine(m) && !st?.ok) return ["Online", OK];
   // From the local copy (T13); a connected machine with no recent watcher pass is Reachable with no stats, never Offline.
-  if (!st && typeof m?.online === "boolean") return m.online ? (m.stale ? ["Reachable", OK] : ["Online", OK]) : ["Offline", BAD];
+  // The copy's word wins over this window's own probe (the PC's probe of the containers failed and every row said Offline
+  // beside "core: connected"); a good probe still tells Degraded.
+  if (typeof m?.online === "boolean" && !(st?.ok)) return m.online ? (m.stale ? ["Reachable", OK] : ["Online", OK]) : ["Offline", BAD];
   if (!st) return ["Checking", "#9aa3ad"];
   if (!st.ok) return ["Offline", BAD];
   if (st.cpu > 90 || st.ram > 92 || st.disk > 92) return ["Degraded", WARN];

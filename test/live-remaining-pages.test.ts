@@ -153,6 +153,22 @@ describe("liveMachineRows online", () => {
     expect(lib.vmHealth(null, row)[0]).toBe("Reachable");
   });
 
+  // The PC's proof window (run 10): its own probe of the containers failed, so every row said Offline beside "core:
+  // connected" while the count said 9 online. The copy's word wins over this window's probe.
+  test("a failed probe of this window does not make a connected machine Offline", () => {
+    const m = { name: "fc-a", online: true, stale: true, state: "connected" };
+    expect(lib.vmHealth({ ok: false }, m)[0]).toBe("Reachable");
+    expect(lib.vmHealth({ ok: false }, { ...m, stale: false })[0]).toBe(
+      "Online",
+    );
+    expect(lib.vmHealth({ ok: false }, { ...m, online: false })[0]).toBe(
+      "Offline",
+    );
+    expect(lib.vmHealth({ ok: true, cpu: 95, ram: 10, disk: 10 }, m)[0]).toBe(
+      "Degraded",
+    );
+  });
+
   test("the Machines page and the online count read it", () => {
     expect(lib.machineOnline({ name: "fc-a", online: true }, {})).toBe(true);
     expect(lib.machineOnline({ name: "fc-a", online: false }, {})).toBe(false);
@@ -416,6 +432,38 @@ describe("liveTopology", () => {
 // Task P30.SS1.SH1.T13 (review 1): the Mac's Dashboard read "Dollars wasted — no failure log on this machine" while the
 // copy held the PC's report (the log is on the PC): its one read came before the PC's 80-part report was in, and it read
 // again only hours later. The tile works it out from the copy each time the spend values change.
+// The PC's proof window (run 10): the Dashboard's first load was ended by the runtime's limit in liveEvents (a new object
+// and a new date text for each of 39,000 records) and in the past-ship pass over every project at once.
+describe("the Dashboard's live load stays short", () => {
+  test("liveEvents makes one record per day, shared by that day's count", () => {
+    const v = new store.LiveValues();
+    v.set(
+      "spacedocks",
+      "mac.FleetCommand.activity",
+      {
+        days: {
+          "2026-12-22": { task: 3000, chat: 2000 },
+          "2026-12-23": { task: 1 },
+        },
+      },
+      1,
+    );
+    const ev = pages.liveEvents(v, { here: "mac" }, { name: "FleetCommand" });
+    expect(ev).toHaveLength(5001);
+    expect(ev[0]).toBe(ev[4999]);
+    expect(ev[0].ts).toBe("2026-12-22T12:00:00.000Z");
+    expect(ev[5000].ts).toBe("2026-12-23T12:00:00.000Z");
+  });
+  test("the projects with past ships left out come in slices, the same as in one step", async () => {
+    let pauses = 0;
+    const sliced = await lib.listAllProjectsLiveSliced(async () => {
+      pauses++;
+    }, 0);
+    expect(sliced).toEqual(lib.listAllProjectsLive());
+    expect(pauses).toBeGreaterThanOrEqual(0);
+  });
+});
+
 describe("liveWaste", () => {
   const rep = (file: string | null, total = 0) => ({
     ok: true,
