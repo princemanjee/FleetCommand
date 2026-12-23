@@ -667,7 +667,12 @@ export function liveSync(force = false) {
   G.error = null;
   G.sel = sel;
   // An answer made here that the store now lists answered is confirmed: it needs no holding up any more.
-  for (const r of G.raw) for (const x of r.items ?? []) if (x.answer) G.done.delete(sugKey(x.fleet ?? r.fleet, x.path ?? r.path, x.key));
+  // Only when answers were made here (usually none): a key for every answered decision on each store batch (2,280 on the
+  // PC) ran past the runtime's limit, and the window then said the store stopped answering (task P30.SS1.SH1.T13).
+  if (G.done.size) {
+    const ids = new Set([...G.done.keys()].map((k) => k.slice(k.lastIndexOf("|") + 1)));
+    for (const r of G.raw) for (const x of r.items ?? []) if (x.answer && ids.has(String(x.key))) G.done.delete(sugKey(x.fleet ?? r.fleet, x.path ?? r.path, x.key));
+  }
   // While the store is down an answer made here is the only change that shows (D8): it stays until the store is back
   // and lists it answered, however long that takes.
   if (!liveStale()) for (const [k, e] of G.done) if (Date.now() - e.at >= DONE_MS) G.done.delete(k);
@@ -725,7 +730,12 @@ export async function loadDecisions(force = false) {
     G.unsynced = [...(merged.unsynced ?? []), ...(G.unsynced ?? []).filter((g) => got.length && !heard.has(g.fleet))];
     G.sel = sel;
     // A confirmed answer the bearings now list as answered needs no holding up any more.
-    for (const r of G.raw) for (const x of r.items ?? []) if (x.answer) G.done.delete(sugKey(x.fleet ?? r.fleet, x.path ?? r.path, x.key));
+    // Only when answers were made here (usually none): a key for every answered decision on each store batch (2,280 on the
+  // PC) ran past the runtime's limit, and the window then said the store stopped answering (task P30.SS1.SH1.T13).
+  if (G.done.size) {
+    const ids = new Set([...G.done.keys()].map((k) => k.slice(k.lastIndexOf("|") + 1)));
+    for (const r of G.raw) for (const x of r.items ?? []) if (x.answer && ids.has(String(x.key))) G.done.delete(sugKey(x.fleet ?? r.fleet, x.path ?? r.path, x.key));
+  }
     for (const [k, e] of G.done) if (Date.now() - e.at >= DONE_MS) G.done.delete(k);
     changed();
     // The spacedock list carries no plan: load each spacedock's plan, so its blocked tasks are shown too.

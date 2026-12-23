@@ -473,6 +473,22 @@ describe("the Dashboard's live load stays short", () => {
     expect(mock.herdrReads.spaces - before.spaces).toBeLessThanOrEqual(1);
     expect(mock.herdrReads.terminals - before.terminals).toBeLessThanOrEqual(1);
   });
+  // The PC's window (15:50): each store batch ran liveSync, which made a key for every answered decision (2,280) to
+  // clear answers held up here, and was cut off; the window then said the store stopped answering. Only answers made
+  // here (few, usually none) need that check.
+  test("a store batch checks only the answers made here, not every answered decision", async () => {
+    const src = await Bun.file(
+      new URL("../mods/fleet-view/decisions.js", import.meta.url),
+    ).text();
+    const body = src.slice(
+      src.indexOf("export function liveSync"),
+      src.indexOf("export async function loadDecisions"),
+    );
+    expect(body).toContain("if (G.done.size)");
+    expect(body).not.toMatch(
+      /for \(const r of G\.raw\) for \(const x of r\.items \?\? \[\]\) if \(x\.answer\) G\.done\.delete/,
+    );
+  });
   test("the projects with past ships left out come in slices, the same as in one step", async () => {
     let pauses = 0;
     const sliced = await lib.listAllProjectsLiveSliced(async () => {
