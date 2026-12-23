@@ -23,6 +23,7 @@ import {
   publishWhereDockerAnswers,
   pushStagedHere,
   type Run,
+  sectorPlace,
   sshGitUrl,
 } from "../src/docs-publish-run.ts";
 
@@ -145,12 +146,51 @@ describe("where the publish may run", () => {
     expect(remote[0]).toContain("docker info");
     // The commit is sent to the Mac's copy over ssh first: the Mac cannot fetch it from GitHub.
     expect(remote[1]).toBe(
-      `git push --quiet mac:FleetCommand ${SHA}:refs/fleet/pages-publish cwd=${root}`,
+      `git push --quiet mac:FleetCommand +${SHA}:refs/fleet/pages-publish cwd=${root}`,
     );
     expect(remote[2]).toContain("exec --on mac");
     expect(remote[2]).toContain(`bun run pages:publish -- --commit ${SHA}`);
     expect(remote[2]).toContain("git fetch --quiet origin || echo");
     expect(places[1]?.staged).toBe("mac:FleetCommand/.fleet/pages/publish");
+  });
+
+  // T228: the PC's publish of 434c70c was refused here as non-fast-forward.
+  test("sending a commit replaces a holding ref that is not its ancestor", async () => {
+    const dir = join(base, "replace");
+    const pc = join(dir, "pc");
+    const mac = join(dir, "mac.git");
+    mkdirSync(pc, { recursive: true });
+    const g = (cwd: string, ...a: string[]) => {
+      const r = spawnSync("git", a, { cwd, encoding: "utf8" });
+      if (r.status !== 0) throw new Error(r.stderr);
+      return r.stdout.trim();
+    };
+    g(dir, "init", "--quiet", "--bare", mac);
+    g(pc, "init", "--quiet");
+    g(pc, "config", "user.name", "t");
+    g(pc, "config", "user.email", "t@example.com");
+    g(pc, "commit", "--quiet", "--allow-empty", "-m", "first");
+    g(pc, "commit", "--quiet", "--allow-empty", "-m", "second");
+    const newer = g(pc, "rev-parse", "HEAD");
+    const older = g(pc, "rev-parse", "HEAD~1");
+    // The Mac's copy is a folder here, standing in for the ssh URL.
+    const run: Run = (cmd, args, opts) =>
+      quiet(
+        cmd,
+        args.map((a) => (a === "mac:FleetCommand" ? mac : a)),
+        opts,
+      );
+    const p = sectorPlace(
+      "macos",
+      { machine: "mac", remotePath: "~/FleetCommand" },
+      run,
+      { root: pc },
+    );
+    const held = () => g(mac, "rev-parse", "refs/fleet/pages-publish");
+    expect((await p.send?.(newer))?.code).toBe(0);
+    expect(held()).toBe(newer);
+    expect((await p.send?.(older))?.code).toBe(0);
+    expect(held()).toBe(older);
   });
 
   test("the remote build never hands itself on again (T228)", () => {

@@ -254,7 +254,9 @@ export function sectorPlace(
                 "push",
                 "--quiet",
                 repoUrl,
-                `${commit}:refs/fleet/pages-publish`,
+                // A holding ref, not a branch: the `+` lets this publish replace the last one, which
+                // need not be its ancestor (a rewrite, or an older commit published again).
+                `+${commit}:refs/fleet/pages-publish`,
               ],
               { cwd: root },
             ),
