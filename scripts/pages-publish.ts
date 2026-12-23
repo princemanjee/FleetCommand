@@ -56,7 +56,7 @@ import {
 import { baseurlOf, checkBuiltSite } from "./check-built-site.ts";
 import { checkSiteLinks } from "./check-links.ts";
 import { buildSite, mermaidPath } from "./docs-site.ts";
-import { writeNumbersViaFleetctl } from "./fleet-numbers.ts";
+import { fleetctlIn, writeNumbersViaFleetctl } from "./fleet-numbers.ts";
 import { repositoryOf, rewriteMdLinks } from "./site-md-links.ts";
 import {
   type Config,
@@ -283,7 +283,9 @@ function build(repo: string, dirs: ReturnType<typeof pagesDirs>, ref = "HEAD") {
   }
   log(`built the manuals site into ${MANUALS_SITE} of the copy`);
   // The fleet's numbers (counts only, D13) go into the copy for the home page, never into a commit.
-  log(`fleet numbers: ${writeNumbersViaFleetctl(dirs.src, repo)}`);
+  // These scripts' own CLI reads the records: the checkout may sit on a branch too old to read them.
+  const cli = fleetctlIn(repo, resolve(import.meta.dir, ".."));
+  log(`fleet numbers: ${writeNumbersViaFleetctl(dirs.src, repo, cli)}`);
   log(`$ docker ${dockerArgs(dirs.work).join(" ")}`);
   const r = spawnSync("docker", dockerArgs(dirs.work), {
     stdio: "inherit",
