@@ -102,7 +102,7 @@ export function pageValues(values, inView) {
     return [...list, ...[...over[bucket].keys()].filter((k) => !have.has(k))];
   };
   return {
-    get, keys,
+    get, keys, inView,
     has: (bucket, k) => Boolean(over[bucket]?.has(k)) || values.has(bucket, k),
     entries: (bucket) => (over[bucket] ? keys(bucket).map((k) => [k, get(bucket, k)]) : values.entries(bucket)),
     revOf: (...b) => (typeof values.revOf === "function" ? values.revOf(...b, "spacedocks") : values.rev),
@@ -419,6 +419,8 @@ export function* liveProjectSteps(values, { here, build, slug, normalizeAgent, f
       planAt: Number.isFinite(listing.planAt) ? new Date(listing.planAt).toISOString() : null, memory: null,
       // How many items there are by "<level>:<status>", where the machine puts a summary: `planItems` may be its short rows.
       counts: obj(values.get("spacedocks", key(m, sd, "summary"))).counts ?? null,
+      // Its finished tasks with no date that have no row here (0 where its own plan is read: they are all in it).
+      undated: values.inView === `${m}.${sd}` ? 0 : obj(values.get("spacedocks", key(m, sd, "summary"))).undated ?? 0,
       // The agents' state as the store holds it, by name: liveAgent (lib.js) reads it where no terminal is known.
       liveAgents: Object.fromEntries(normalized.filter((a) => a.liveStatus).map((a) => [a.name, { status: a.liveStatus, address: a.address, fleet }])),
     };

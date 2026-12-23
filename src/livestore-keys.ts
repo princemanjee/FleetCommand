@@ -41,8 +41,8 @@ export const STORE_LIMIT = 64 * 1024 * 1024;
 export const PUT_LIMIT = STORE_LIMIT - 4 * 1024;
 /** The spacedock token of a machine-wide key. */
 export const MACHINE_WIDE = "_";
-/** The owner's name in records (`ty`, FleetView's HUMAN_NAME) and the rank word for the owner. */
-export const OWNER_NAMES = ["ty", "fleet-admiral"];
+/** The owner's names in records: `ty` (FleetView's HUMAN_NAME), and the rank words the First Mate and fleetctl write to. */
+export const OWNER_NAMES = ["ty", "admiral", "fleet-admiral"];
 /** Days of activity a spacedock's activity value keeps (the Dashboard's chart shows 30). */
 export const ACTIVITY_DAYS = 31;
 

@@ -35,6 +35,32 @@ describe("a spacedock's summary", () => {
     expect(String(v.tasks[1]?.title).length).toBe(200);
   });
 
+  test("a task finished or made in the last month keeps its dates, for the Dashboard's charts; an undated one is counted", () => {
+    const s = new Summaries(() => NOW);
+    const put = (id: string, v: object) =>
+      s.note("tasks", `pc.A.${id}`, { id, title: id, status: "done", ...v });
+    put("T1", { completed: "2026-12-10T00:00:00Z", agent: "x" });
+    put("T2", { completed: "2026-11-01T00:00:00Z" });
+    put("T3", {});
+    put("T4", { created: "2026-12-12T00:00:00Z" });
+    const v = one(s);
+    expect(v.tasks).toEqual([
+      {
+        id: "T1",
+        title: "T1",
+        status: "done",
+        completed: "2026-12-10T00:00:00Z",
+      },
+      {
+        id: "T4",
+        title: "T4",
+        status: "done",
+        created: "2026-12-12T00:00:00Z",
+      },
+    ]);
+    expect(v.undated).toBe(1); // T3; T4 has a row of its own
+  });
+
   test("a sprint's row says how far its tasks are", () => {
     const s = new Summaries(() => NOW);
     s.note("tasks", "pc.A.S1", { id: "S1", level: "sprint", status: "doing" });

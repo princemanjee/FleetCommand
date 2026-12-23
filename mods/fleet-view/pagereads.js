@@ -31,7 +31,7 @@ const SPEND = [
  * for no task and no agent.
  */
 const OWN = {
-  dashboard: () => [{ bucket: "spacedocks", filter: "*.*.activity" }, ...SPEND],
+  dashboard: () => [{ bucket: "spacedocks", filter: "*.*.activity" }, { bucket: "spacedocks", filter: "*.*.dock" }, ...SPEND],
   "tasks-page": (c) => ofProject(c, "tasks", "agents"),
   project: (c) => ofProject(c, "tasks", "agents", "decisions", "bugs"),
   decisions: (c) => [
