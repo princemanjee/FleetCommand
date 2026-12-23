@@ -206,6 +206,47 @@ describe("a project's own page", () => {
   });
 });
 
+describe("the Mailbox, its badge and the Dashboard", () => {
+  it("read one list, the local copy's, and the Dashboard asks for what waits to land", async () => {
+    const reads = await load("pagereads.js");
+    expect(
+      reads.readsOf({ kind: "dashboard" }).map((r: Mod) => r.filter),
+    ).toContain("*.*.dock");
+    const mailbox = await load("mailbox.js");
+    fill(lib.liveValues());
+    lib.liveValues().set("decisions", "mac.Beta.asks-first-mate", {
+      kind: "asks",
+      from: "first-mate",
+      open: [{ id: "q1", ts: "2026-12-23T10:00:00Z", to: "ty", text: "Go?" }],
+    });
+    lib.setLiveWho({ here: "mac", home: "mac" });
+    lib.setLiveState({ phase: "live" });
+    lib.setLivePages({ ready: () => true });
+    const ran: string[] = [];
+    setExecHandler(async (...a: unknown[]) => {
+      ran.push(JSON.stringify(a));
+      return { code: 1, stdout: "", stderr: "" };
+    });
+    try {
+      const r = await mailbox.loadMailbox();
+      expect(r.items.filter((x: Mod) => x.from === "first-mate")).toHaveLength(
+        1,
+      );
+      expect(r.open).toBe((await mailbox.loadMailbox({ live: true })).open);
+      expect(ran.filter((x) => /snapshot|"events"/.test(x))).toEqual([]);
+      // Before the copy is read there is no list: never an empty one (the notifier would then announce every item).
+      lib.setLivePages({ ready: () => false, baseReady: () => false });
+      await expect(mailbox.loadMailbox({ wait: 50 })).rejects.toThrow(
+        "not read yet",
+      );
+    } finally {
+      lib.setLivePages(null);
+      lib.liveValues().delete?.("decisions", "mac.Beta.asks-first-mate");
+      setExecHandler(async () => ({ code: 1, stdout: "", stderr: "" }));
+    }
+  });
+});
+
 describe("the Decisions page's draw", () => {
   it("keeps its rows while newer values are read in a task of its own, then draws them", async () => {
     const dec = await load("decisions.js");

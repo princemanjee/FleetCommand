@@ -9,7 +9,7 @@ import { shared, setShared, run } from "herdr";
 import {
   demo, agentCount, runningAgents, fleetAgents, isWatcher, spacedockLabel, listAllProjects, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, selectProject, showCenter, hp, toast, startAgent,
   vmStats, agentAvatar, clear, arr, tile, colorFor, OK, WARN, BAD, INFO, TASK_COLOR, PRIO,
-  say, taskSets, taskCopies,
+  say, taskSets, taskCopies, projectBase,
   showAgentTerminal, agentMachine, machineChip, agentTags, tagChips, machineShort, shortAgentName,
   machineOnline, machineDegraded, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
   liveUsable, liveJoined, liveSpendRead, liveRevNow, liveMachinesNow, liveBearingsNow, listAllProjectsLiveSliced, liveEventsNow, liveProjectsReady, liveProjectsNow, liveWaiting,
@@ -542,6 +542,10 @@ function series() {
     if (x.status === "done") { if (!x.completed) undated++; const i = at(x.completed); if (i >= 0) done[i]++; } else if (!isPlanet(x)) openNow++;
     const c = at(x.created); if (c >= 0) created[c]++;
   }
+  // The undated ones of a project drawn from its summary are a number, the largest of its copies' (they hold one plan).
+  const bare = new Map();
+  for (const p of real) if (p.undated > 0) { const b = projectBase(p); bare.set(b, Math.max(bare.get(b) ?? 0, p.undated)); }
+  for (const n of bare.values()) undated += n;
   if (D) for (let i = 0; i < N - 1; i++) { done[i] += wave(i, 3, 4, 2); created[i] += wave(i, 5, 4, 2); }
   const open = new Array(N).fill(0);
   open[N - 1] = openNow;

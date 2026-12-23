@@ -1240,6 +1240,19 @@ export const livePaged = () => Boolean(LIVE.pages);
 export const livePageReady = () => !LIVE.pages || Boolean(LIVE.pages.ready());
 /** Whether the machines, projects and summaries every page shares are here; true in a window without page caches. */
 export const liveBaseReady = () => !LIVE.pages?.baseReady || Boolean(LIVE.pages.baseReady());
+/** Whether every list of this window comes from the local copy (joined to the store, loading page by page). */
+export const liveListed = () => !demo() && livePaged() && Boolean(LIVE.here) && LIVE.state?.phase !== "off";
+/** Waits (`ms` at most) until the projects are built from the copy. False: not yet, and what a caller read now would be empty. */
+export async function liveListReady(ms = 5000) {
+  for (let left = ms; left > 0; left -= 50) {
+    if (liveUsable() && liveBaseReady()) {
+      if (liveProjectsReady()) return true;
+      liveProjectsNow(); // asks for the build
+    }
+    await pause(50);
+  }
+  return false;
+}
 // Pages with nothing true to draw until their own data is in; the others draw the summaries meanwhile.
 const OWN_FIRST = new Set(["dashboard", "spend", "bugs", "assimilations"]);
 /**

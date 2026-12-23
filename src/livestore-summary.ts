@@ -11,6 +11,8 @@ import { type KeyChange, liveKey } from "./livestore-keys.ts";
 export const SUMMARY_ID = "summary";
 /** A finished task stays in the summary this long (the Dashboard lists a week of them). */
 export const DONE_DAYS = 7;
+/** Days a finished task keeps a row of its dates alone: the Dashboard's charts show 30, by task finished and made. */
+export const DATED_DAYS = 31;
 /** How many of the newest answered decisions a summary names (the Decisions page lists 20 per spacedock). */
 export const RECENT_ANSWERS = 20;
 const TITLE_CHARS = 200;
@@ -23,8 +25,11 @@ type Obj = Record<string, unknown>;
 export interface SummaryValue {
   /** Items by `<level>:<status>`. */
   counts: Record<string, number>;
-  /** What is not finished (work items left out), and the tasks finished in the last DONE_DAYS, each as a short row. */
+  /** What is not finished (work items left out), and the tasks finished in the last DONE_DAYS, each as a short row;
+   * a task finished or made in the last DATED_DAYS as its name and dates. */
   tasks: Obj[];
+  /** The finished tasks with no day they were finished on and no row in `tasks`. */
+  undated: number;
   /** The agents with a live terminal, or whose last report waits (paused, blocked, asking), by their key's last part. */
   agents: Record<string, Obj>;
   /** Open decisions (holds, permissions, approvals, questions), by their key's last part. */
@@ -67,6 +72,16 @@ function taskRow(v: Obj): Obj {
   if (isObj(h) && typeof h.ts === "string") out.history = [{ ts: h.ts }];
   return out;
 }
+
+const DATED_FIELDS = [
+  "id",
+  "title",
+  "status",
+  "level",
+  "parent",
+  "created",
+  "completed",
+];
 
 const AGENT_FIELDS = [
   "task",
@@ -198,7 +213,11 @@ export class Summaries {
   private valueOf(d: Dock): SummaryValue {
     const counts: Record<string, number> = {};
     const tasks: Obj[] = [];
+    let undated = 0;
     const since = this.now() - DONE_DAYS * 86_400_000;
+    const dated = this.now() - DATED_DAYS * 86_400_000;
+    const after = (day: unknown, from: number) =>
+      Date.parse(String(day ?? "")) >= from;
     // How far each Ship is (a sprint's own tasks): the finished ones have no row, so the numbers are given.
     const ships = new Map<string, { done: number; total: number }>();
     for (const { row } of d.tasks.values()) {
@@ -215,7 +234,7 @@ export class Summaries {
       const level = row.level ?? "task";
       if (
         row.status === "done"
-          ? level === "task" && Date.parse(String(row.completed ?? "")) >= since
+          ? level === "task" && after(row.completed, since)
           : level !== "item"
       )
         tasks.push(
@@ -223,6 +242,18 @@ export class Summaries {
             ? { ...row, progress: ships.get(String(row.id)) }
             : row,
         );
+      else if (row.status === "done" && level === "task") {
+        if (after(row.completed, dated) || after(row.created, dated))
+          tasks.push(
+            Object.fromEntries(
+              DATED_FIELDS.filter((f) => row[f] !== undefined).map((f) => [
+                f,
+                row[f],
+              ]),
+            ),
+          );
+        else if (row.completed === undefined) undated++;
+      }
     }
     // In one order whatever order the values came in, so a watcher started again finds its summary unchanged.
     const byKey = (x: [string, unknown], y: [string, unknown]) =>
@@ -231,6 +262,7 @@ export class Summaries {
     return {
       counts: Object.fromEntries(Object.entries(counts).sort(byKey)),
       tasks,
+      undated,
       agents: Object.fromEntries([...d.agents].sort(byKey)),
       open: [...d.open].sort(),
       recent: [...d.answered]
