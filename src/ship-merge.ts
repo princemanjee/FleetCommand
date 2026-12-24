@@ -36,6 +36,7 @@ import { syncDocsDecision } from "./docs-publish.ts";
 import { sendInbox } from "./inbox.ts";
 import { appendEvent } from "./ledger.ts";
 import { configTampering, runRepoCheck } from "./merge-guard.ts";
+import { type MergeTreeOutput, readMergeTree } from "./merge-tree.ts";
 import type { Platform } from "./paths.ts";
 import {
   findItem,
@@ -99,6 +100,15 @@ function need(root: string, args: string[], env?: NodeJS.ProcessEnv): string {
   if (r.status !== 0)
     throw new ShipError(`git ${args[0]} failed: ${r.err || r.out}`);
   return r.out;
+}
+
+/** What `git merge-tree` printed; output with no tree in it stops the merge. */
+function mergedTree(out: string): MergeTreeOutput {
+  try {
+    return readMergeTree(out);
+  } catch (e) {
+    throw new ShipError((e as Error).message);
+  }
 }
 
 function checkedOutAt(root: string, branch: string): string | undefined {
@@ -336,10 +346,9 @@ export function takeOrigin(root: string, branch: string): TookOrigin {
       theirs,
     ]);
     if (mt.status === 1) {
-      const lines = mt.out.split(/\r?\n/).slice(1);
       return {
         outcome: "conflict",
-        files: [...new Set(lines.filter((l) => l !== ""))],
+        files: [...new Set(mergedTree(mt.out).rest)],
       };
     }
     if (mt.status !== 0)
@@ -348,7 +357,7 @@ export function takeOrigin(root: string, branch: string): TookOrigin {
       root,
       [
         "commit-tree",
-        mt.out.split(/\r?\n/)[0] as string,
+        mergedTree(mt.out).tree,
         "-p",
         old,
         "-p",
@@ -496,9 +505,8 @@ async function mergeIntoDefault(
       theirs.out,
     ]);
     if (mt.status === 1) {
-      const lines = mt.out.split(/\r?\n/).slice(1);
       result.outcome = "conflict";
-      result.files = [...new Set(lines.filter((l) => l !== ""))];
+      result.files = [...new Set(mergedTree(mt.out).rest)];
       try {
         await appendEvent(
           root,
@@ -518,7 +526,7 @@ async function mergeIntoDefault(
     }
     if (mt.status !== 0)
       throw new ShipError(`git merge-tree failed: ${mt.err || mt.out}`);
-    const tree = mt.out.split(/\r?\n/)[0] as string;
+    const { tree } = mergedTree(mt.out);
     next = need(
       root,
       policy === "squash"
@@ -772,8 +780,7 @@ export async function mergeTask(
     theirs.out,
   ]);
   if (mt.status === 1) {
-    const lines = mt.out.split(/\r?\n/).slice(1);
-    const files = [...new Set(lines.filter((l) => l !== ""))];
+    const files = [...new Set(mergedTree(mt.out).rest)];
     result.outcome = "conflict";
     result.files = files;
     const text = `merge of ${task} into ${branch} refused: conflicts in ${files.join(", ")}; the branch was not moved`;
@@ -803,7 +810,7 @@ export async function mergeTask(
   }
   if (mt.status !== 0)
     throw new ShipError(`git merge-tree failed: ${mt.err || mt.out}`);
-  const tree = mt.out.split(/\r?\n/)[0] as string;
+  const { tree } = mergedTree(mt.out);
 
   // Make sure a commit can be made even where no identity is configured.
   const env = commitEnv(root);
