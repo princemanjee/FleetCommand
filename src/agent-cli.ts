@@ -230,7 +230,9 @@ function table(rows: ListedAgent[]): string[] {
     // An asleep Commander says so whatever its task's status (task P16.SS2.SH1.T1).
     r.state !== "asleep" && r.task_status === "review"
       ? statusWords(r.task_status)
-      : r.state,
+      : r.agent_missing
+        ? "stopped responding"
+        : r.state,
     r.report === undefined ? "-" : `${r.report.state} ${r.report.age}`,
     r.model ?? "-",
     String(r.turn),

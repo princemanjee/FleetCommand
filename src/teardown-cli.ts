@@ -94,7 +94,7 @@ function mapLines(rows: TaskRow[]): string[] {
       : r.terminals
           .map(
             (t) =>
-              `${t.address} ${t.state}${t.reason === null ? "" : ` (${t.reason})`}`,
+              `${t.address} ${t.state}${t.agent_missing ? " (no agent, only a shell)" : t.reason === null ? "" : ` (${t.reason})`}`,
           )
           .join(", "),
     r.berth === null ? "-" : `${r.berth.state} ${r.berth.path}`,
