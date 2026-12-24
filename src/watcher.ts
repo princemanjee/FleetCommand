@@ -54,6 +54,7 @@ import {
 } from "./change-check.ts";
 import { loadCharter } from "./charter.ts";
 import { scanAllSpacedockStrays } from "./clones.ts";
+import { createDeltaWatch, type DeltaWatch, shared } from "./delta-watch.ts";
 import {
   createDirectorRuntime,
   DIRECTOR_EVERY_MS,
@@ -86,6 +87,7 @@ import {
   wakeTask,
 } from "./idle-sleep.ts";
 import {
+  commanderAmong,
   type InboxTracker,
   inboxPass,
   inboxTasks,
@@ -174,7 +176,6 @@ import {
   type SupervisorThresholds,
   scanChatNudges,
 } from "./supervisor.ts";
-import { createDeltaWatch, type DeltaWatch, shared } from "./delta-watch.ts";
 import { writeTokenRecords } from "./token-ledger.ts";
 import { getVersion } from "./version.ts";
 import { monitorSpacedock } from "./vice-admiral.ts";
@@ -678,7 +679,7 @@ async function inboxDeliverPass(
           [LABEL_ROLE]: "commander",
         },
       });
-      const agent = terminals.find((t) => t.state !== "finished");
+      const agent = commanderAmong(terminals);
       // A message to an asleep Commander resumes it first (task P16.SS2.SH1.T1); the message is typed on a later
       // pass, once the woken Commander is idle.
       if (agent === undefined) await wakeForInbox(client, w, o, wakeTried);

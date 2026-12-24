@@ -14,7 +14,9 @@
 import { existsSync } from "node:fs";
 import {
   AdapterError,
+  agentMissingHere,
   closeAgent,
+  closeIfAgentMissing,
   type LaunchDeps,
   type Launched,
   type LaunchOptions,
@@ -334,14 +336,17 @@ export async function resumeTask(
   const tab = str(d.tab) ?? herdrTabOf(spacedock, task);
   const name = str(d.name) ?? terminalNameOf(task);
 
-  // One live Commander per Task; a finished terminal that holds the name is removed first.
+  // One live Commander per Task; a finished terminal that holds the name is removed first, and so
+  // is one that lost its agent and holds only a shell (task P30.SS1.SH1.T25).
   const listed = await client.call("terminal.list", { all: true });
   const mine = listed.terminals.filter(
     (t) =>
       t.labels?.[LABEL_TASK] === task &&
       (spacedock === "" || t.labels?.[LABEL_SPACEDOCK] === spacedock),
   );
-  const live = mine.filter((t) => t.state !== "finished");
+  const live = mine.filter(
+    (t) => t.state !== "finished" && !agentMissingHere(t),
+  );
   if (live.length > 0)
     throw new ResumeError(
       "already_running",
@@ -352,6 +357,8 @@ export async function resumeTask(
       await createTerminalOps(client)
         .remove(t.address)
         .catch(() => undefined);
+    else if (mine.includes(t) && agentMissingHere(t))
+      await closeIfAgentMissing(client, t.address).catch(() => undefined);
 
   const rec = dispatchSession(records, last.index, task, sameTaskOn(platform));
   const preflight = preflightSession(rec, {
