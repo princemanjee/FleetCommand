@@ -17,11 +17,12 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared, shared } from "herdr";
 import { T } from "./tokens.js";
-import { demo, liveUsable, liveWaiting, liveProjectsNow, liveStatusesNow, liveBearingsNow, liveRevNow, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, liveAgent, liveIndex, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow, findFleetHome } from "./lib.js";
+import { demo, liveUsable, liveWaiting, liveProjectsNow, liveStatusesNow, liveBearingsNow, liveRevNow, listProjects, loadProject, spacedockData, fleetctlNow, readFileOn, hcMachineList, localRegistry, localFleetSettings, fleetUnreachable, spacedockSlug, liveAgent, liveIndex, spacedockListErrors, selectProject, showCenter, card, empty, iconEl, OK, WARN, BAD, INFO, PRIO, fleetLabel, hereFleetName, hostedFleet, planHomeFleetNow, findFleetHome, pause } from "./lib.js";
 import { skeleton } from "./ide.js";
+import { onePass, slicer } from "./pagerefresh.js";
 import { asOfText } from "./chatsaved.js";
 import { traceProjects } from "./chattrace.js";
-import { projectRows, foldCopies, pageCounts, statusFor, holdsFor, ago, STATE_WORDS } from "./projectsmodel.js";
+import { projectSummary, sortRows, foldCopies, pageCounts, statusFor, holdsFor, ago, STATE_WORDS } from "./projectsmodel.js";
 import { planFileOf, planItemsOf, machineStates, homeFleet, mergeCopies, planSources, projectKey, savedPage, readSavedPage, SAVED_KEY, REACH_WORDS } from "./projectsplan.js";
 
 /** How old the last answer may be before the page reads again while it is on screen (ms). */
@@ -71,10 +72,11 @@ function savedNow() {
 }
 
 // The Commanders live on a Task in one loaded spacedock: [{ task, name }].
-function liveOn(full, ix) {
+async function liveOn(full, ix, rest) {
   const out = [];
   for (const a of Array.isArray(full?.agents) ? full.agents : []) {
     if (a?.task == null) continue;
+    await rest();
     let live = null;
     try { live = liveAgent(full, a.name, ix); } catch {}
     if (live) out.push({ task: String(a.task), name: String(a.name) });
@@ -89,7 +91,7 @@ const labelOf = (f) => (f === "local" ? hereFleetName() ?? savedNow()?.here ?? "
 const reachOf = (f) => (offlineFleet(f) ? { reach: "offline", why: D.machines.get(String(f))?.why ?? "" } : D.reach.get(f) ?? null);
 
 // One copy's inputs for the model from what was read of it so far.
-function dockOf(c, ix) {
+async function dockOf(c, ix, rest) {
   const fleet = c.fleet;
   const slug = c.slug ?? (c.path || demo() ? spacedockSlug(fleet, c.name) : null);
   const plan = D.plans.get(projectKey(c.name));
@@ -121,7 +123,7 @@ function dockOf(c, ix) {
     plan: items ?? [],
     counts: plan?.counts ?? null,
     berths: tasks.filter((t) => t?.worktree?.state).map((t) => ({ task: String(t.id), state: t.worktree.state })),
-    live: full ? liveOn(full, ix) : [],
+    live: full ? await liveOn(full, ix, rest) : [],
     planAt: plan?.at ?? full?.planAt ?? null,
     planFrom: plan?.from ?? null,
     // Nothing read of its plan yet, and a read still due: the card shows what was saved, marked "as of".
@@ -153,14 +155,34 @@ function traceCounted(rows) {
   }
 }
 
-/** Works the cards out from what is read so far (never in a draw); `save`: keep them for the next start. */
+/**
+ * Works the cards out from what is read so far (never in a draw); `save`: keep them for the next start. One pass answers every
+ * read that came in since the last one, a card or a few agents per step (message 28: 23 passes were cut off by the runtime).
+ */
+const PUB = { save: false, tell: null };
 function publish(onPartial, save = false) {
+  PUB.save ||= save;
+  if (onPartial) PUB.tell = onPartial;
+  return publishPass();
+}
+const publishPass = onePass(async (beat) => {
+  const { save, tell: onPartial } = PUB;
+  PUB.save = false;
+  const nap = () => { beat(); return pause(1); };
+  await nap(); // never in the step that asked, whose time is partly spent
+  const rest = slicer(nap);
   const ix = liveIndex();
   const copies = copiesNow();
-  const docks = copies.map((c) => dockOf(c, ix));
+  const docks = [];
+  for (const c of copies) { await rest(); docks.push(await dockOf(c, ix, rest)); }
+  await rest();
   // One card per project: the copies fold under the plan home's (task P10.SS1.SH1.T175).
   const home = planHomeFleetNow() ?? D.home;
-  let rows = projectRows(foldCopies(docks, home));
+  let rows = [];
+  const at = Date.now();
+  for (const d of foldCopies(docks, home)) { await rest(); rows.push(projectSummary(d, at)); }
+  await rest();
+  rows = sortRows(rows);
   // A card whose plan is not read yet (or could not be read now) shows what was saved for it, marked "as of", with
   // its machines as they are now and why its plan could not be read.
   const saved = new Map((savedNow()?.rows ?? []).map((r) => [projectKey(r.name), r]));
@@ -178,6 +200,7 @@ function publish(onPartial, save = false) {
   P.planHome = home;
   traceCounted(rows);
   if (save && !demo() && rows.length) {
+    await rest();
     const keep = rows.filter((r) => !r.pending && (!r.error || r.asOf)).map((r) => (r.asOf ? { ...r, error: null } : r));
     try { setShared(SAVED_KEY, savedPage(keep, copies, home, new Date(), hereFleetName() ?? savedNow()?.here ?? null)); } catch {}
     if (TR.t0 && keep.length !== TR.savedN) {
@@ -186,7 +209,7 @@ function publish(onPartial, save = false) {
     }
   }
   try { onPartial?.(); } catch {}
-}
+});
 
 // One project's plan, from its plan home's plan file, else this machine's copy, else another real machine's.
 async function readPlan(key, copies) {
@@ -214,7 +237,8 @@ async function readPlan(key, copies) {
 
 // Task P26.SS4.SH1.T2: what readPlan and readMachine read per machine, from the live values. Each project's plan is the
 // first copy (plan home, then this machine, then another) that holds items; a project none holds is "no plan yet".
-function liveFill() {
+async function liveFill() {
+  const rest = slicer(() => pause(1));
   const copies = copiesNow();
   const byKey = new Map();
   for (const c of copies) {
@@ -224,6 +248,7 @@ function liveFill() {
   }
   const projects = liveProjectsNow();
   for (const [k, cs] of byKey) {
+    await rest();
     const sources = planSources(cs, D.home, { hostedOf: (f) => hostedCopy({ fleet: f }), reachOf: (f) => (offlineFleet(f) ? "offline" : "online") });
     let got = null;
     for (const c of sources) {
@@ -293,8 +318,8 @@ export async function loadProjectsPage(onPartial) {
     if (liveUsable()) {
       P.liveRev = liveRevNow();
       await slow;
-      liveFill();
-      publish(onPartial, true);
+      await liveFill();
+      await publish(onPartial, true);
       return P;
     }
     // Each project's plan as soon as its copies are known (this machine's copy is read at once; the mod runtime has
@@ -357,7 +382,7 @@ export async function loadProjectsPage(onPartial) {
     // listing never holds up the rest.
     slow.then(() => Promise.all([...readPlans(), ...readMachines()])).then(() => publish(onPartial, true), () => {});
     await Promise.all([...reports, ...readMachines()]);
-    publish(onPartial, true);
+    await publish(onPartial, true);
   } finally {
     P.busy = 0;
     P.at = P.retry ? Date.now() - REFRESH_MS + RETRY_MS : Date.now();
@@ -384,11 +409,11 @@ async function loadSlow(onPartial) {
     P.listNote = null;
     P.retry = false;
     if (list.length) D.listed = list;
-    publish(onPartial);
+    await publish(onPartial);
     await Promise.all(list.filter((p) => demo() || !hostedCopy(p)).map(async (p) => {
       const [full, snap] = await Promise.all([loadProject(p.slug).catch(() => null), demo() ? true : spacedockData(p).then(Boolean, () => false)]);
       D.fulls.set(p.slug, { full, have: snap });
-      publish(onPartial);
+      await publish(onPartial);
     }));
   } finally {
     P.slowBusy = 0;

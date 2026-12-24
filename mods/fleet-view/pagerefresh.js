@@ -44,6 +44,37 @@ export function runRefresh(S, cx, work, { silentMs = SILENT_MS, now = Date.now }
   });
 }
 
+/** `await rest()` between two pieces of work: pauses once `budget` ms are used, so no step reaches the runtime's limit. */
+export function slicer(pause, budget = 15, now = Date.now) {
+  let from = now();
+  return async () => { if (now() - from >= budget) { await pause(); from = now(); } };
+}
+
+/**
+ * One pass of `work` at a time, however many ask: every answer that came in started a pass of its own over every project, 35 in
+ * a row, each in one step (message 28). Asked again while one runs, one more follows with what is known then. The promise ends
+ * when no pass is left; a pass cut off or failed lets the next one start, and one silent past `silentMs` is given up.
+ */
+export function onePass(work, { silentMs = SILENT_MS, now = Date.now } = {}) {
+  let run = null, again = false, turn = 0, beatAt = 0;
+  return () => {
+    again = true;
+    if (run && now() - beatAt <= silentMs) return run;
+    const mine = ++turn;
+    const beat = () => { if (mine === turn) beatAt = now(); };
+    beat();
+    const step = () => {
+      if (mine !== turn || !again) return undefined;
+      again = false;
+      beat();
+      return Promise.resolve().then(() => work(beat)).then(step, step);
+    };
+    const over = () => { if (mine === turn) run = null; };
+    run = Promise.resolve().then(step).then(over, over);
+    return run;
+  };
+}
+
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./pagerefresh.js";
 import { registerMod } from "./modreg.js";
