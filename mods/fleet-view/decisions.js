@@ -15,6 +15,7 @@ import {
   listProjects, loadProject, liveAgent, projectBase, spacedockLabel, taskSets, taskCacheGen, selectProject, showCenter,
   OK, WARN, BAD, INFO,
  fleetLabel, liveUsable, liveStale, liveHere, liveRevNow, livePaged, warmPages, liveBearingsNow, liveFleetListingNow, liveProjectsNow, spacedockRootOf, noRootError, later, pause, livePollNow } from "./lib.js";
+import { afterDraw } from "./pagerefresh.js";
 import { skeleton } from "./ide.js";
 import { waitingInputs, markOf, RETRYING } from "./ownerkeep.js";
 import { selectable, refLinks } from "./selectable.js";
@@ -712,7 +713,7 @@ export function syncForDraw(cx, sel = selectedFleet(), { later = false } = {}) {
   if (!livePaged() || !liveUsable() || G.liveRev === liveRevNow() || (!later && (!G.at || G.sel !== sel))) { liveSync(); return; }
   if (G.syncing && Date.now() - G.syncing < 10000) return;
   G.syncing = Date.now();
-  cx.spawn(async (cx) => {
+  afterDraw(cx, async (cx) => {
     try { await warmPages(); liveSync(); } finally { G.syncing = 0; }
     cx.notify();
   });
