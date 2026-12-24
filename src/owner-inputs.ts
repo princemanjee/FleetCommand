@@ -11,7 +11,18 @@
 //
 // An input is known by its id alone, never by its words: the same words sent twice are two inputs, kept twice.
 // Nothing here ever removes or shortens a line.
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  fstatSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  writeFileSync,
+} from "node:fs";
 import { appendFile } from "node:fs/promises";
 import { hostname } from "node:os";
 import {
@@ -35,6 +46,8 @@ export const BACKUP_PARTS = [
 /** The second machine's copy, under its fleet home. */
 export const COPY_DIR = "owner-inputs";
 export const COPY_FILE = "copies.jsonl";
+/** Each input's first write, beside the copies, before anything else can fail (task P30.SS1.SH1.T24). */
+export const FIRST_FILE = "first.jsonl";
 /** A folder standing in for the second machine (tests and try-its in a throwaway home). */
 export const COPY_DIR_ENV = "FLEET_OWNER_INPUTS_COPY_DIR";
 
@@ -111,14 +124,22 @@ export function partKey(name: string): string {
     : `${m[1]}#${String(Number(m[2] ?? 1)).padStart(6, "0")}`;
 }
 
-/** Every input and receipt in the backup folder, oldest file first. A missing folder holds none. */
+/**
+ * Every input and receipt in the backup folder, oldest file first. A folder that is missing or cannot be read holds
+ * none: what the first-write file holds must still be kept and sent when the backup is what broke.
+ */
 export function readBackup(dir: string): {
   inputs: OwnerInput[];
   receipts: Receipt[];
 } {
   const all = { inputs: [] as OwnerInput[], receipts: [] as Receipt[] };
-  if (!existsSync(dir)) return all;
-  for (const f of readdirSync(dir)
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return all;
+  }
+  for (const f of names
     .filter((n) => n.endsWith(".jsonl"))
     .sort((a, b) => partKey(a).localeCompare(partKey(b)))) {
     let text = "";
@@ -134,6 +155,57 @@ export function readBackup(dir: string): {
     all.inputs.push(...r.inputs);
     all.receipts.push(...r.receipts);
   }
+  return all;
+}
+
+/** The inputs and receipts of the first-write file; none when there is no file. */
+export function readFirst(dir: string): ReturnType<typeof parseBackup> {
+  const file = joinPath(
+    { platform: process.platform as Platform },
+    dir,
+    FIRST_FILE,
+  );
+  if (!existsSync(file)) return { inputs: [], receipts: [] };
+  return parseBackup(readFileSync(file, "utf8"));
+}
+
+/**
+ * Appends one input or receipt line to the first-write file and waits for the disk. It reads only the file's last
+ * byte: a torn line (a write cut short) must not swallow this one. Returns the input's id.
+ */
+export function writeFirst(dir: string, v: unknown): string {
+  if (!isReceipt(v) && !isInput(v))
+    throw new Error("first takes one input or receipt as JSON");
+  mkdirSync(dir, { recursive: true });
+  const file = joinPath(
+    { platform: process.platform as Platform },
+    dir,
+    FIRST_FILE,
+  );
+  const fd = openSync(file, "a+");
+  try {
+    const { size } = fstatSync(fd);
+    const last = Buffer.alloc(1);
+    if (size > 0) readSync(fd, last, 0, 1, size - 1);
+    const lead = size > 0 && last[0] !== 10 ? "\n" : "";
+    writeFileSync(fd, `${lead}${JSON.stringify(v)}\n`);
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+  return isReceipt(v) ? v.receipt : v.id;
+}
+
+/** The backup's inputs, then those only the first-write file holds (the backup step failed for them). */
+function keptInputs(dir: string, firstDir: string | undefined): OwnerInput[] {
+  const all = readBackup(dir).inputs;
+  if (firstDir === undefined) return all;
+  const have = new Set(all.map((x) => x.id));
+  for (const x of readFirst(firstDir).inputs)
+    if (!have.has(x.id)) {
+      have.add(x.id);
+      all.push(x);
+    }
   return all;
 }
 
@@ -227,6 +299,8 @@ export interface KeepResult {
 
 export interface KeepOptions {
   dir: string;
+  /** Where the first-write file is; its inputs are kept too. */
+  firstDir?: string;
   root: string | undefined;
   /** Only these inputs (default: every input in the backup). */
   ids?: string[];
@@ -240,7 +314,7 @@ const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** Brings the ledger copy and the second machine's copy up to the backup; each input says how each copy stands. */
 export async function keepOwnerInputs(o: KeepOptions): Promise<KeepResult[]> {
   const want = o.ids === undefined ? null : new Set(o.ids);
-  const inputs = readBackup(o.dir).inputs.filter(
+  const inputs = keptInputs(o.dir, o.firstDir).filter(
     (x) => want === null || want.has(x.id),
   );
   const res = new Map<string, KeepResult>(
@@ -316,6 +390,7 @@ export interface ListRow {
 /** Every input from all three copies, oldest first; `since` an ISO time (or a day) to leave older ones out. */
 export async function listOwnerInputs(o: {
   dir: string;
+  firstDir?: string;
   root: string | undefined;
   since?: string;
   readCopy: () => Promise<OwnerInput[]>;
@@ -335,11 +410,20 @@ export async function listOwnerInputs(o: {
   }
   const cpIds = cp === null ? null : new Set(cp.map((x) => x.id));
   const all = new Map<string, OwnerInput>();
-  for (const x of [...b.inputs, ...(led?.values() ?? []), ...(cp ?? [])])
+  const first =
+    o.firstDir === undefined
+      ? { inputs: [], receipts: [] }
+      : readFirst(o.firstDir);
+  for (const x of [
+    ...b.inputs,
+    ...first.inputs,
+    ...(led?.values() ?? []),
+    ...(cp ?? []),
+  ])
     if (!all.has(x.id)) all.set(x.id, x);
   const inBackup = new Set(b.inputs.map((x) => x.id));
   const delivered = new Map<string, string>();
-  for (const r of b.receipts)
+  for (const r of [...b.receipts, ...first.receipts])
     if (r.step === "delivered" && !delivered.has(r.receipt))
       delivered.set(r.receipt, r.at);
   const since = o.since === undefined ? null : Date.parse(o.since);
@@ -374,6 +458,7 @@ export async function listOwnerInputs(o: {
 export const OWNER_INPUTS_USAGE = [
   "Usage: fleetctl owner-inputs [--since <today|yesterday|ISO time>] [--json]",
   "       fleetctl owner-inputs keep [--id <id>]... [--json]",
+  "       fleetctl owner-inputs first --line <one input as JSON> | --missing   (--missing lists what the backup lacks)",
   "       fleetctl owner-inputs receive --b64 <base64 JSON list>",
   "       fleetctl owner-inputs held [--json]",
   "(--dir <backup folder>, --root <spacedock> and --copy-sector <machine> name other places than the defaults)",
@@ -454,10 +539,12 @@ export async function runOwnerInputsCommand(
   const flags = new Map<string, string[]>();
   const pos: string[] = [];
   let json = false;
+  let missing = false;
   try {
     for (let i = 0; i < args.length; i++) {
       const a = args[i] as string;
       if (a === "--json") json = true;
+      else if (a === "--missing") missing = true;
       else if (
         [
           "--since",
@@ -466,6 +553,7 @@ export async function runOwnerInputsCommand(
           "--copy-sector",
           "--id",
           "--b64",
+          "--line",
         ].includes(a)
       ) {
         const v = args[++i];
@@ -483,9 +571,33 @@ export async function runOwnerInputsCommand(
       fleetHome,
       COPY_DIR,
     );
+    if (verb === "first") {
+      if (!missing) {
+        const line = one("--line");
+        if (line === undefined) throw new Error(OWNER_INPUTS_USAGE[2]);
+        o.out(
+          JSON.stringify({ first: writeFirst(ownCopyDir, JSON.parse(line)) }),
+        );
+        return 0;
+      }
+      const backed = readBackup(one("--dir") ?? backupDir({ env }));
+      const have = new Set(backed.inputs.map((x) => x.id));
+      const first = readFirst(ownCopyDir);
+      const inputs = first.inputs.filter((x) => !have.has(x.id));
+      // A receipt the backup could not take counts for an input it does hold: without it the input is sent again.
+      const step = (r: Receipt) => `${r.receipt} ${r.step}`;
+      const backedSteps = new Set(backed.receipts.map(step));
+      o.out(
+        JSON.stringify({
+          inputs,
+          receipts: first.receipts.filter((r) => !backedSteps.has(step(r))),
+        }),
+      );
+      return 0;
+    }
     if (verb === "receive") {
       const b64 = one("--b64");
-      if (b64 === undefined) throw new Error(OWNER_INPUTS_USAGE[2] as string);
+      if (b64 === undefined) throw new Error(OWNER_INPUTS_USAGE[3] as string);
       const list = JSON.parse(
         Buffer.from(b64, "base64").toString("utf8"),
       ) as Record<string, unknown>[];
@@ -567,6 +679,7 @@ export async function runOwnerInputsCommand(
     if (verb === "keep") {
       const r = await keepOwnerInputs({
         dir,
+        firstDir: ownCopyDir,
         root,
         ids: flags.get("--id"),
         copy,
@@ -586,6 +699,7 @@ export async function runOwnerInputsCommand(
     const since = one("--since");
     const rows = await listOwnerInputs({
       dir,
+      firstDir: ownCopyDir,
       root,
       since:
         since === undefined
