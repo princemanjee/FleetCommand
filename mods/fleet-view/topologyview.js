@@ -160,7 +160,8 @@ export function topologyView(ws, t, cx) {
     row.child(div().flex_none().text_size(T.text.sm).font_medium().text_color(r.kind === "fleet" && !r.ok ? BAD : t.foreground).child(r.text));
     if (r.kind === "agent") {
       const fullAddr = isLocalFleet(r.fleet) ? r.address : String(r.address).includes("/") ? r.address : `${r.fleet}/${r.address}`;
-      row.child(machineChip(t, isLocalFleet(r.fleet) ? null : r.fleet))
+      // An address that names a machine is that machine's agent ("rog/t33"), whichever fleet lists it.
+      row.child(machineChip(t, String(r.address).includes("/") ? String(r.address).split("/")[0] : isLocalFleet(r.fleet) ? null : r.fleet))
         .child(tagChips(t, agentTags(null, { address: fullAddr }), { compact: true }));
     }
     if (r.kind === "ship" && r.verify) {

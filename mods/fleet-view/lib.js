@@ -3709,6 +3709,17 @@ function agentsNamed(list, name) {
   }
   return I.m.get(name) ?? [];
 }
+/**
+ * Whether the terminal now at a dispatched agent's address is another program's. An address is used again when the terminal
+ * core starts anew: the Mac's agent of an ended Task held "t1" for days, and whatever ran in t1 made it "Working" (task
+ * P30.SS1.SH1.T13). A terminal dispatch started says its Task; one that says none is this agent's only under its name.
+ */
+export function othersTerminal(x, agent) {
+  if (!x || !agent?.task) return false;
+  const task = x.labels?.["fleet.task"];
+  if (task) return String(task) !== String(agent.task);
+  return Boolean(x.name) && String(x.name) !== String(agent.name);
+}
 // ix: a liveIndex() shared by the lookups of one render (a view that looks up many agents builds it once).
 export function liveAgent(project, name, ix = turnIndex()) {
   if (!project) return null;
@@ -3732,13 +3743,14 @@ export function liveAgent(project, name, ix = turnIndex()) {
   if (project.herdr) return ix.agentInTab(project.space, name) ?? null;
   // A dispatched Commander is known by its terminal: its tab is named after its Task, not after it.
   const known = agentsNamed(project.agents, name)[0];
-  if (known?.address) {
+  let held;
+  try { held = known?.address ? ix.terminalAt(known.address) : undefined; } catch { held = undefined; }
+  if (known?.address && !othersTerminal(held, known)) {
     const w = ix.agentAt(known.address);
     if (w) return w;
     // Plan task 156: the window's agents() lists only terminals that reported a status, so a Commander that is
     // still starting was drawn in the Mothball Yard as "no terminal". The core's list knows it: live, starting.
-    let x;
-    try { x = ix.terminalAt(known.address); } catch { x = undefined; }
+    const x = held;
     if (x && String(x.state ?? "live") === "live") {
       const addr = String(x.address);
       return { address: addr, status: x.status ? hcStatus({ status: x.status, agent: x.agent }) : known.commander ? "working" : "idle",
@@ -4808,6 +4820,22 @@ export function runningAgents(projects, live = liveAgent) {
   return { running, working };
 }
 /** The agents running now by class ({ "claude-code": 3 }), each once, as runningAgents counts them. */
+/** The Director's numbers as the local copy holds them, with the machine whose charter has them; null when no copy has any. */
+export function liveDirector(projects = liveProjectsNow()) {
+  const p = arr(projects).find((x) => x?.director);
+  return p ? { doc: p.director, fleet: p.fleet } : null;
+}
+/**
+ * The copy of a project that holds a task's berth: this one, else another machine's of the same name. A Task worked on the PC
+ * said "No berth yet" on the Mac (task P30.SS1.SH1.T13). { p, berth } or null.
+ */
+export function berthHome(p, id, projects = liveProjectsNow()) {
+  for (const q of [p, ...arr(projects).filter((x) => x && x !== p && x.name === p?.name && x.fleet !== p?.fleet)]) {
+    const berth = arr(q?.berths).find((b) => String(b?.task) === String(id) && b.branch);
+    if (berth) return { p: q, berth };
+  }
+  return null;
+}
 export function runningByClass(projects, live = liveAgent) {
   const out = {};
   for (const { p, a } of fleetAgents(projects)) {

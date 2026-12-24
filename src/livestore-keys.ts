@@ -894,6 +894,8 @@ export interface DockPass {
   berths?: unknown;
   ships?: unknown;
   reservations?: unknown;
+  /** The Director's numbers (`director show --json`), in the project whose charter has them: other machines draw them. */
+  director?: unknown;
   missing?: boolean;
   /** Answers recorded here that origin does not have yet (bearings `unsynced`). */
   unsynced?: unknown;

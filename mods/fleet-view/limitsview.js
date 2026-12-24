@@ -10,7 +10,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { shared, setShared } from "herdr";
-import { demo, hp, button, card, cardHeader, empty, iconEl, meter, showCenter, OK, WARN, BAD, INFO, liveHandle, liveUsable, liveProjectsReady, liveProjectsNow, runningByClass } from "./lib.js";
+import { demo, hp, button, card, cardHeader, empty, iconEl, meter, showCenter, OK, WARN, BAD, INFO, liveHandle, liveUsable, liveProjectsReady, liveProjectsNow, runningByClass, liveDirector, isLocalFleet, fleetLabel } from "./lib.js";
 import { segmented, switchEl } from "./form.js";
 import { skeleton } from "./ide.js";
 import * as M from "./limitsmodel.js";
@@ -59,6 +59,11 @@ export async function loadLimits({ force = false } = {}) {
   if (!force && S.at && Date.now() - S.at < RELOAD_MS) return;
   S.busy = true;
   try {
+    // The charter with the limits is on another machine: its numbers are in the local copy, and no program here can read
+    // them ("no registered spacedock has a [director] table", all the Mac's page said; task P30.SS1.SH1.T13).
+    const held = demo() || !liveUsable() || !liveProjectsReady() ? null : liveDirector();
+    S.home = held && !isLocalFleet(held.fleet) ? held.fleet : "";
+    if (S.home) { S.show = M.showOf(held.doc); S.err = ""; S.planErr = ""; S.at = Date.now(); return; }
     if (demo()) { S.show = M.showOf(SAMPLE_SHOW); S.run = M.runningOf(SAMPLE_PLAN); S.err = ""; S.planErr = ""; S.at = Date.now(); return; }
     const r = await hp(["director", "show"], { json: true }, 30000);
     if (r.ok && r.json) { S.show = M.showOf(r.json); S.err = ""; } else { S.err = String(r.err || "fleetctl gave no answer").split(/\r?\n/)[0]; }
@@ -79,6 +84,7 @@ export function openLimits() {
 // One change through fleetctl. `where` names the box that shows its refusal or its result.
 async function change(where, call, okLine, cx) {
   if (S.saving) return false;
+  if (S.home) { S.refusal[where] = [`The limits are kept on ${fleetLabel(S.home)}: change them in FleetView there.`]; S.result[where] = null; cx?.notify(); return false; }
   S.saving = where; S.refusal[where] = null; S.result[where] = null; cx?.notify();
   try {
     const r = demo() ? { ok: true, out: "demo", err: "" } : await hp(call.positional, call.options, 60000);
@@ -268,7 +274,7 @@ export function limitsView(ws, t, cx) {
       .when(Boolean(S.result.primary), (e) => e.child(savedLine("mp-lim-primary-saved", S.result.primary))));
 
   return v_flex().gap(T.sp.xl).child(caps).child(list).child(mainCard)
-    .child(div().text_size(T.text.xs).text_color(t.dim).child(`Charter: ${show.file}${S.dev ? ` · ${S.dev}` : ""}`));
+    .child(div().text_size(T.text.xs).text_color(t.dim).child(`Charter: ${show.file}${S.home ? ` on ${fleetLabel(S.home)}; change the limits there` : ""}${S.dev ? ` · ${S.dev}` : ""}`));
 }
 
 async function setCap(key, cx) {

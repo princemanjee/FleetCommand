@@ -57,6 +57,15 @@ const note = (s: string) => {
 const PAGES: [string, string][] = [
   ["dashboard", "fleet-view.dashboard"],
   ["agents", "fleet-view.explorer-agents"],
+  // Another machine's agent, so the chat after it is that agent's (message 29).
+  ...(process.platform === "win32"
+    ? []
+    : ([
+        [
+          "agent-pc",
+          "fleet-view.go-agent:prince-desktop:FleetCommand|cmd-p30.ss1.sh1.t13",
+        ],
+      ] as [string, string][])),
   ["chat", "fleet-view.chat-full"], // the opened agent's conversation, full width; the same command puts it back
   ["map", "fleet-view.go:map"],
   ["topology", "fleet-view.go:topology"],
