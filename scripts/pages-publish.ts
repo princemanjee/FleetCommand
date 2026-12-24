@@ -29,10 +29,15 @@
 // commit message records it). `--commit` is what the docs update decision runs (task P2.SS1.SH1.T42):
 // the commit is named, so a stray untracked file in the checkout can no longer stop the owner's publish.
 //
+// One publish at a time in this repository's .fleet/pages (P30.SS1.SH1.T29, src/publish-lock.ts): a second
+// one says one is running and waits. The same commit then ends with the first one's result; another commit
+// is built in its turn. A killed publish holds nothing.
+//
 // The one-line installers (scripts/install.sh, install.ps1, install.cmd) are copied into the built
 // site's root (P9.SS2.SH4.T3), so cv.princerehman.com/FleetCommand/install.sh and its siblings serve
 // the installers at HEAD. A publish whose site lacks any of them is refused.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
@@ -53,24 +58,26 @@ import {
   pushStagedHere,
   realRun,
 } from "../src/docs-publish-run.ts";
+import { processAlive } from "../src/proc.ts";
+import { type PublishResult, withPublishLock } from "../src/publish-lock.ts";
 import { baseurlOf, checkBuiltSite } from "./check-built-site.ts";
 import { checkSiteLinks } from "./check-links.ts";
 import { buildSite, mermaidPath } from "./docs-site.ts";
 import { fleetctlIn, writeNumbersViaFleetctl } from "./fleet-numbers.ts";
-import { repositoryOf, rewriteMdLinks } from "./site-md-links.ts";
 import {
   type Config,
   checkPagesSite,
   MANUALS_SITE,
   siteUrls,
 } from "./pages-site.ts";
+import { writeSavings } from "./savings-estimates.ts";
+import { repositoryOf, rewriteMdLinks } from "./site-md-links.ts";
 import {
   addFallbackRedirects,
   addRedirects,
   builtDocsUrls,
   checkRedirects,
 } from "./site-redirects.ts";
-import { writeSavings } from "./savings-estimates.ts";
 
 // The manuals site is ignored by git (bug B25): branches never carry it, and the publish builds it
 // into its copy of HEAD.
@@ -191,11 +198,18 @@ export function listFiles(dir: string): string[] {
   return out.sort();
 }
 
+/** The build container's name, one per build folder, so a killed publish's container can be ended. */
+export function containerName(work: string): string {
+  return `fc-pages-${createHash("sha256").update(work).digest("hex").slice(0, 12)}`;
+}
+
 /** The `docker run` arguments for the github-pages Jekyll build of `work/src` into `work/site`. */
 export function dockerArgs(work: string): string[] {
   return [
     "run",
     "--rm",
+    "--name",
+    containerName(work),
     "--mount",
     `type=bind,source=${work},target=/work`,
     "-v",
@@ -227,6 +241,11 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 function build(repo: string, dirs: ReturnType<typeof pagesDirs>, ref = "HEAD") {
+  // A killed publish leaves its container writing into these folders; this one holds the lock, so end it.
+  spawnSync("docker", ["rm", "--force", containerName(dirs.work)], {
+    stdio: "ignore",
+    timeout: DOCKER_PROBE_MS,
+  });
   rmSync(dirs.src, { recursive: true, force: true });
   rmSync(dirs.site, { recursive: true, force: true });
   mkdirSync(dirs.src, { recursive: true });
@@ -317,8 +336,29 @@ export function repoRoot(): string {
   return resolve(process.env[REPO_ENV] ?? join(import.meta.dir, ".."));
 }
 
+/** Remove the unpacked copies (`tool-<pid>`, `remote-tool-<pid>`) whose publish was killed. */
+function sweepTools(work: string): void {
+  for (const name of readdirSync(work)) {
+    const pid = /^(?:remote-)?tool-(\d+)(?:\.tar)?$/.exec(name)?.[1];
+    if (pid !== undefined && !processAlive(Number(pid)))
+      rmSync(join(work, name), { recursive: true, force: true });
+  }
+}
+
+/** What makes two publishes the same: the commit, and whether it is pushed. `--no-build` is never the same. */
+function lockFor(full: string, opts: Options) {
+  return {
+    ...(opts.noBuild
+      ? {}
+      : { key: `${full} ${opts.dryRun ? "dry-run" : "push"}` }),
+    what: `${full.slice(0, 7)}${opts.dryRun ? " (dry run)" : ""}`,
+    log,
+  };
+}
+
 /**
- * Run the publish of `full` from that commit's own scripts. Returns the exit code, or undefined when the
+ * Run the publish of `full` from that commit's own scripts, unpacked in a folder of this process alone.
+ * The commit's script takes the lock; for one that predates the lock it is held here. Returns the exit code, or undefined when the
  * commit's pages-publish.ts predates this (it cannot run from a copy), so this checkout's scripts go on.
  */
 export function runFromCommit(
@@ -327,23 +367,22 @@ export function runFromCommit(
   full: string,
   argv: string[],
 ): number | undefined {
-  const tool = join(dirs.work, "tool");
-  const archive = join(dirs.work, "tool.tar");
+  const name = `tool-${process.pid}`;
+  const tool = join(dirs.work, name);
+  const archive = `${tool}.tar`;
   rmSync(tool, { recursive: true, force: true });
   mkdirSync(tool, { recursive: true });
   try {
     git(repo, "archive", "--format=tar", "-o", archive, full);
-    const tar = spawnSync("tar", ["-xf", "tool.tar", "-C", "tool"], {
+    const tar = spawnSync("tar", ["-xf", `${name}.tar`, "-C", name], {
       cwd: dirs.work,
       encoding: "utf8",
     });
     if (tar.status !== 0)
       throw new Error(`tar failed: ${(tar.stderr || tar.stdout).trim()}`);
     const script = join(tool, "scripts", "pages-publish.ts");
-    if (
-      !existsSync(script) ||
-      !readFileSync(script, "utf8").includes(REPO_ENV)
-    ) {
+    const text = existsSync(script) ? readFileSync(script, "utf8") : "";
+    if (!text.includes(REPO_ENV)) {
       log(
         `${full.slice(0, 7)} predates running from its own scripts; checking it with this checkout's`,
       );
@@ -353,12 +392,24 @@ export function runFromCommit(
     const modules = join(repo, "node_modules");
     if (existsSync(modules)) symlinkSync(modules, join(tool, "node_modules"));
     log(`running ${full.slice(0, 7)}'s own scripts from ${tool}`);
-    const r = spawnSync(process.execPath, [script, ...argv], {
-      cwd: tool,
-      stdio: "inherit",
-      env: { ...process.env, [REPO_ENV]: repo },
+    const run = () =>
+      spawnSync(process.execPath, [script, ...argv], {
+        cwd: tool,
+        stdio: "inherit",
+        env: { ...process.env, [REPO_ENV]: repo },
+      }).status ?? 1;
+    if (text.includes("withPublishLock")) return run();
+    const r = withPublishLock(dirs.work, lockFor(full, parseArgs(argv)), () => {
+      const code = run();
+      // Another machine looks for the push-failed line in what a follower prints too.
+      const line =
+        code === PUSH_FAILED_EXIT
+          ? `${PUSH_FAILED} the built ${BRANCH} commit stays staged in ${dirs.publish}`
+          : `[pages] the publish of ${full.slice(0, 7)} ended (exit ${code})`;
+      return { code, line };
     });
-    return r.status ?? 1;
+    console.log(r.line);
+    return r.code;
   } finally {
     rmSync(archive, { force: true });
     rmSync(tool, { recursive: true, force: true });
@@ -370,6 +421,7 @@ export function main(argv: string[]): number {
   const repo = repoRoot();
   const dirs = pagesDirs(repo);
   mkdirSync(dirs.work, { recursive: true });
+  sweepTools(dirs.work);
 
   const dirty = uncommitted(repo, opts);
   if (dirty && !opts.allowDirty) {
@@ -381,7 +433,6 @@ export function main(argv: string[]): number {
   }
   const ref = opts.commit === undefined ? "HEAD" : `${opts.commit}^{commit}`;
   const full = git(repo, "rev-parse", "--verify", ref);
-  const sha = full.slice(0, 7);
   const branch =
     opts.commit === undefined
       ? git(repo, "rev-parse", "--abbrev-ref", "HEAD")
@@ -397,6 +448,24 @@ export function main(argv: string[]): number {
     if (code !== undefined) return code;
   }
 
+  const r = withPublishLock(dirs.work, lockFor(full, opts), () =>
+    publishLocked(repo, dirs, opts, { full, branch, dirty: dirty !== "" }),
+  );
+  // One that followed a failed publish says why it failed, as that one did.
+  if (r.code === 1) console.error(`[pages] ${r.line}`);
+  else console.log(r.line);
+  return r.code;
+}
+
+/** Build, check, stage and push `full`, alone in the build folder. */
+function publishLocked(
+  repo: string,
+  dirs: ReturnType<typeof pagesDirs>,
+  opts: Options,
+  at: { full: string; branch: string; dirty: boolean },
+): PublishResult {
+  const { full, branch, dirty } = at;
+  const sha = full.slice(0, 7);
   if (!opts.noBuild) build(repo, dirs, full);
   if (!existsSync(join(dirs.site, "index.html")))
     throw new Error(
@@ -474,9 +543,11 @@ export function main(argv: string[]): number {
   const files = listFiles(dirs.publish);
   git(dirs.publish, "add", "--all");
   if (git(dirs.publish, "status", "--porcelain") === "") {
-    log(`No changes: ${BRANCH} already matches this build.`);
     if (!opts.dryRun) writePublished(repo, full);
-    return 0;
+    return {
+      code: 0,
+      line: `[pages] No changes: ${BRANCH} already matches this build.`,
+    };
   }
   git(
     dirs.publish,
@@ -488,25 +559,27 @@ export function main(argv: string[]): number {
 
   if (opts.dryRun) {
     for (const f of files) console.log(f);
-    log(
-      `Dry run: ${files.length} built files staged as a ${BRANCH} commit in ${dirs.publish}; nothing pushed.`,
-    );
-    return 0;
+    return {
+      code: 0,
+      line: `[pages] Dry run: ${files.length} built files staged as a ${BRANCH} commit in ${dirs.publish}; nothing pushed.`,
+    };
   }
   try {
     git(dirs.publish, "push", "--quiet", "origin", `${BRANCH}:${BRANCH}`);
   } catch (e) {
     // The built commit stays staged; another machine can fetch it from here and push it.
     console.error(`[pages] ${(e as Error).message.split("\n")[0]}`);
-    console.log(
-      `${PUSH_FAILED} the built ${BRANCH} commit stays staged in ${dirs.publish} (${BRANCH}); a machine with GitHub credentials can fetch it from there and push it.`,
-    );
-    return PUSH_FAILED_EXIT;
+    return {
+      code: PUSH_FAILED_EXIT,
+      line: `${PUSH_FAILED} the built ${BRANCH} commit stays staged in ${dirs.publish} (${BRANCH}); a machine with GitHub credentials can fetch it from there and push it.`,
+    };
   }
-  log(`Published ${branch}@${sha} to ${BRANCH} (${files.length} files).`);
   // The docs update decision counts changes from here (P2.SS1.SH1.T20).
   writePublished(repo, full);
-  return 0;
+  return {
+    code: 0,
+    line: `[pages] Published ${branch}@${sha} to ${BRANCH} (${files.length} files).`,
+  };
 }
 
 /** Whether `docker info` answers on this machine. */
