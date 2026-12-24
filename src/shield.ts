@@ -10,7 +10,7 @@
 // (`resumeShip` or `resumeExpiredShips`), the hold is cleared and each held agent receives one
 // message to continue. The keys come from `fleetctl route sync` (src/route-sync.ts). Standard
 // library only.
-import { agentState } from "./adapters.ts";
+import { agentMissing, agentState } from "./adapters.ts";
 import {
   type BridgeLog,
   BridgeLogError,
@@ -161,7 +161,8 @@ export async function listShipAgents(
   };
   const { terminals } = await client.call("terminal.list", { labels });
   return terminals.filter((t) => {
-    if (t.state === "finished") return false;
+    // Text typed into a terminal left with only a shell would run there (task P30.SS1.SH1.T30).
+    if (t.state === "finished" || agentMissing(t)) return false;
     const role = t.labels?.[LABEL_ROLE];
     if (role === undefined || !SHIP_AGENT_ROLES.has(role)) return false;
     if (t.labels?.[LABEL_SHIP] !== ship) return false;
@@ -822,7 +823,11 @@ export async function resumeShip(
       if (missing.length > 0) {
         const { terminals } = await client.call("terminal.list", {});
         for (const t of terminals) {
-          if (t.state !== "finished" && missing.includes(t.address))
+          if (
+            t.state !== "finished" &&
+            !agentMissing(t) &&
+            missing.includes(t.address)
+          )
             targets.set(t.address, t);
         }
       }

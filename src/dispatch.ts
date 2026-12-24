@@ -96,9 +96,11 @@ import {
 import {
   type HarnessLimits,
   type LimitsLaunch,
-  mergeOpencodeConfig,
+  withLimitsEnv,
+  writeLimitsFiles,
 } from "./harness-limits.ts";
 import type { HcClient } from "./herdr/client.ts";
+import { createTerminalOps } from "./herdr/terminal.ts";
 import {
   asRecorded,
   fromDispatch,
@@ -142,6 +144,49 @@ import {
 } from "./plan-store.ts";
 import { REPORT_KIND } from "./report.ts";
 import { selfCommand } from "./self-command.ts";
+
+/**
+ * The MCP servers a launch of `cls` is given besides the template's: a REA task's `rea`, and the
+ * ask tool every class that can take an MCP server gets (launchAgent's `mcpServers`).
+ */
+export function givenServers(
+  cls: Pick<ShipClass, "mcpServer" | "mcpEnv">,
+  rea: boolean,
+): string[] {
+  return [
+    ...(rea ? ["rea"] : []),
+    ...(cls.mcpServer !== undefined || cls.mcpEnv !== undefined
+      ? [ASK_SERVER_NAME]
+      : []),
+  ];
+}
+
+/** Looks at a new agent's screen for its permission mode: it may take a moment to be drawn. */
+const MODE_LOOKS = 5;
+const MODE_LOOK_MS = 200;
+
+/** The permission mode the agent at `address` shows, or null when its class or screen shows none. */
+async function shownMode(
+  client: Pick<HcClient, "call">,
+  cls: ShipClass,
+  address: string,
+  sleep: (ms: number) => Promise<void> = (ms) =>
+    new Promise((r) => setTimeout(r, ms)),
+): Promise<string | null> {
+  const read = cls.resume?.mode?.shown;
+  if (read === undefined) return null;
+  for (let i = 0; i < MODE_LOOKS; i++) {
+    if (i > 0) await sleep(MODE_LOOK_MS);
+    try {
+      const screen = await createTerminalOps(client).read(address, 40);
+      const mode = read(screen.text ?? "");
+      if (mode !== null) return mode;
+    } catch {
+      return null; // the resume then goes by the session file
+    }
+  }
+  return null;
+}
 
 /** The ask tool's MCP server (task P21.SS1.SH1.T1): this same fleetctl, started as `fleetctl mcp-ask`. */
 export function askMcpServer(self: string[] = selfCommand()): {
@@ -306,6 +351,16 @@ export interface DispatchInput {
     base: string;
     session?: string;
     prepare?: (berth: string) => string[];
+  };
+}
+
+/** A dispatch's limits as its ledger record keeps them; `limitsOfRecord` (src/resume.ts) reads them. */
+function recordedLimits(l: HarnessLimits): Record<string, unknown> {
+  return {
+    ...(l.effort === undefined ? {} : { effort: l.effort }),
+    ...(l.tools === undefined ? {} : { tools: [...l.tools] }),
+    ...(l.mcp === undefined ? {} : { mcp: [...l.mcp] }),
+    ...(l.readOnly === undefined ? {} : { read_only: l.readOnly }),
   };
 }
 
@@ -964,37 +1019,14 @@ export async function dispatchTask(
         // The harness reads its own settings from the account's home (or CODEX_HOME), never
         // from the fleet's stand-in home, so neither does this.
         probe: deps.probe ?? probeProgram,
-        // Servers this launch gets from dispatch itself: a REA task's `rea`, and the ask tool
-        // every class that can take an MCP server is given (launchAgent's `mcpServers`).
-        given: [
-          ...(reaArgs.length > 0 ? ["rea"] : []),
-          ...(input.shipClass.mcpServer !== undefined ||
-          input.shipClass.mcpEnv !== undefined
-            ? [ASK_SERVER_NAME]
-            : []),
-        ],
+        given: givenServers(input.shipClass, reaArgs.length > 0),
       });
-      for (const f of limits.files) {
-        mkdirSync(dirname(f.path), { recursive: true });
-        writeFileSync(f.path, f.content);
-      }
+      writeLimitsFiles(limits);
     } catch (e) {
       return fail("limits", e);
     }
   }
   const limitsArgs = limits?.extraArgs ?? [];
-  /** The launch environment with the limits' OpenCode settings merged into the route's. */
-  const withLimitsEnv = (
-    env: Record<string, string>,
-  ): Record<string, string> => {
-    const extra = { ...env, ...limits?.env };
-    if (limits?.opencodeConfig !== undefined)
-      extra.OPENCODE_CONFIG_CONTENT = mergeOpencodeConfig(
-        extra.OPENCODE_CONFIG_CONTENT,
-        limits.opencodeConfig,
-      );
-    return extra;
-  };
 
   // A fork's arguments, from the conversation copied in for this Berth.
   let forkArgs: string[] = [];
@@ -1081,22 +1113,28 @@ export async function dispatchTask(
             }),
         // The Commander's own fleetctl reports into this fleet home, whatever copy of fleetctl
         // its PATH finds (task P8.SS1.SH1.T43: an older one would pick the old place on C:).
-        env: withLimitsEnv({
-          [FLEET_HOME_ENV]: getFleetHome(),
-          [COMMANDER_ENV]: item.id,
-          ...routed?.env,
-          ...localModel?.env,
-        }),
+        env: withLimitsEnv(
+          {
+            [FLEET_HOME_ENV]: getFleetHome(),
+            [COMMANDER_ENV]: item.id,
+            ...routed?.env,
+            ...localModel?.env,
+          },
+          limits,
+        ),
         // A local route's model, program, settings, key and labels go over the above.
         ...local?.options,
         ...(local?.options.env === undefined
           ? {}
           : {
-              env: withLimitsEnv({
-                [FLEET_HOME_ENV]: getFleetHome(),
-                [COMMANDER_ENV]: item.id,
-                ...local.options.env,
-              }),
+              env: withLimitsEnv(
+                {
+                  [FLEET_HOME_ENV]: getFleetHome(),
+                  [COMMANDER_ENV]: item.id,
+                  ...local.options.env,
+                },
+                limits,
+              ),
             }),
         ...(local === undefined
           ? {}
@@ -1208,6 +1246,13 @@ export async function dispatchTask(
     warnings.push(`native session not recorded: ${problem(e)}`);
   }
 
+  const mode = await shownMode(
+    client,
+    input.shipClass,
+    launched.address,
+    deps.sleep,
+  );
+
   let event: string;
   let labels: Record<string, string>;
   let dispatchRecord: LedgerRecord | undefined;
@@ -1252,6 +1297,12 @@ export async function dispatchTask(
                   ? {}
                   : { plugins_installed: input.template.installedPlugins }),
               }),
+          // What a resume starts it with again (task P30.SS1.SH1.T30).
+          ...(input.limits === undefined
+            ? {}
+            : { limits: recordedLimits(input.limits) }),
+          ...(reaArgs.length === 0 ? {} : { rea: true }),
+          ...(mode === null ? {} : { permission_mode: mode }),
           machine: deps.machine ?? thisSector(),
         },
       },
