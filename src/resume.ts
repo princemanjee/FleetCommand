@@ -210,17 +210,27 @@ function strings(v: unknown): string[] | undefined {
 /**
  * The limits a dispatch gave its Commander (effort, tools, MCP servers, read-only), from its ledger
  * record. A dispatch from before they were recorded names its template, whose limits are used as
- * they are now; `missing` says that template cannot be read. Neither: it was started without limits.
+ * they are now. `unreadable` says what cannot be read: never taken for no limits (task
+ * P30.SS1.SH1.T31). Neither: it was started without limits.
  */
 export function limitsOfRecord(
   data: Record<string, unknown>,
   o: { repoRoot: string; home?: string; platform?: Platform },
-): { limits?: HarnessLimits; missing?: string } {
+): { limits?: HarnessLimits; unreadable?: string } {
   const l = data.limits;
-  if (typeof l === "object" && l !== null) {
+  if (l !== undefined) {
+    const bad = { unreadable: "the limits in its dispatch record" };
+    if (typeof l !== "object" || l === null || Array.isArray(l)) return bad;
     const r = l as Record<string, unknown>;
     const tools = strings(r.tools);
     const mcp = strings(r.mcp);
+    if (
+      (r.tools !== undefined && tools === undefined) ||
+      (r.mcp !== undefined && mcp === undefined) ||
+      (r.effort !== undefined && typeof r.effort !== "string") ||
+      (r.read_only !== undefined && typeof r.read_only !== "boolean")
+    )
+      return bad;
     return {
       limits: {
         ...(typeof r.effort === "string" ? { effort: r.effort } : {}),
@@ -232,7 +242,8 @@ export function limitsOfRecord(
   }
   if (typeof data.template !== "string") return {};
   const found = loadTemplates(o).find((t) => t.slug === data.template);
-  if (found?.table === undefined) return { missing: data.template };
+  if (found?.table === undefined)
+    return { unreadable: `its agent template ${data.template}` };
   const t = toAgentTemplate(found);
   return {
     limits: {
@@ -252,6 +263,11 @@ export interface ResumeInput {
   handoff?: string | ((spacedock: string, task: string) => string);
   /** Never fall back to a fresh launch: refuse instead (`recover --resume` on a session not ready). */
   resumeOnly?: boolean;
+  /**
+   * Refuse a fresh launch when the dispatch's permission mode is not known, instead of letting the
+   * program pick one: the watcher's restarts, which nobody sees start (task P30.SS1.SH1.T31).
+   */
+  knownMode?: boolean;
   /** Who asked, for the ledger record: `owner` (the command), `supervisor` or `wake` (a message to an asleep Task). */
   by?: string;
   /** The first message when resumed into its own conversation; default `resumeMessage`. */
@@ -441,8 +457,8 @@ export async function resumeTask(
       platform,
       ...(deps.home === undefined ? {} : { home: deps.home }),
     });
-    if (was.missing !== undefined)
-      throw new Error(`its agent template ${was.missing} cannot be read`);
+    if (was.unreadable !== undefined)
+      throw new Error(`${was.unreadable} cannot be read`);
     if (was.limits !== undefined) {
       limits = harnessLimits(cls, was.limits, {
         ...(model === undefined ? {} : { model }),
@@ -464,6 +480,7 @@ export async function resumeTask(
 
   // The same permission mode as the dispatch, from its record or, for an older one, the session file.
   const modeOf = cls.resume?.mode;
+  let modeUnknown = false;
   let modeArgs: string[] = [];
   if (modeOf !== undefined) {
     const transcripts = cls.transcripts?.({
@@ -476,6 +493,7 @@ export async function resumeTask(
       (rec === null || transcripts === undefined
         ? null
         : modeOf.recorded(join(transcripts.dir, `${rec.session}.jsonl`)));
+    modeUnknown = mode === null;
     modeArgs = mode === null ? [] : modeOf.args(mode);
     if (modeArgs.length === 0)
       warnings.push(
@@ -623,6 +641,11 @@ export async function resumeTask(
   if (launched === undefined) {
     if (input.resumeOnly === true)
       throw new ResumeError("not_ready", `${task} was not resumed: ${reason}`);
+    if (input.knownMode === true && modeUnknown)
+      throw new ResumeError(
+        "mode",
+        `${task} was not started again: ${reason}; the permission mode it was dispatched in cannot be read, so a fresh start could give it more access: start it yourself with fleetctl resume ${task}`,
+      );
     // Today's path: a fresh conversation in the same isolated copy, told why.
     let handoff = "";
     try {
