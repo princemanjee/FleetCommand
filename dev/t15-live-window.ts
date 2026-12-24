@@ -40,6 +40,12 @@ async function feedFor(home: string) {
   mkdirSync(join(home, "live-store"), { recursive: true });
   for (const f of ["join.json", "positions.json", "plan-hashes.json"])
     copyFileSync(join(realHome, "live-store", f), join(home, "live-store", f));
+  // What the feed reads from its fleet home into a listing. Without them the real listings lose their remotes and refused
+  // routes, and the watcher does not put them back until a listing changes.
+  mkdirSync(join(home, "director"));
+  for (const f of ["strays.json", join("director", "refused-routes.json")])
+    if (existsSync(join(realHome, f)))
+      copyFileSync(join(realHome, f), join(home, f));
   const docks = () =>
     listSpacedocks({ fleetHome: realHome }).filter((s) => s.exists);
   const startedAt = new Date().toISOString();
@@ -203,7 +209,8 @@ async function main(own: string, out: string, minutes: number) {
     kid.kill("SIGTERM");
     await Promise.race([ended, sleep(15_000)]);
   }
-  // What the store holds now against what the records say it should: no key may differ.
+  // What the store holds now against what the records say it should. The records do not have what only a watcher knows (a
+  // listing's remote, folder and berths), so main's own run names those keys too: compare the two.
   const dry = spawnSync("bun", [cli, "livestore", "rebuild", "--dry-run"], {
     encoding: "utf8",
     timeout: 120_000,
