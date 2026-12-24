@@ -630,16 +630,28 @@ function warnUnsynced() {
 }
 // Task P10.SS1.SH1.T234: the owner's answers kept on this computer and not yet on record (the dialog closed on a failed
 // send, or the window was closed before it went): each with its words and why, sent again until it lands.
+// Task P30.SS1.SH1.T13: only one whose sending failed is an alarm. One on its way is being saved, and one on record whose copy
+// on another machine is late is recorded: both stood in red as "not yet delivered" a second after a good answer.
+export function waitingAnswers(rows) {
+  const n = (k) => (k === 1 ? "1 answer" : `${k} answers`);
+  const failed = rows.filter((s) => !s.delivered && s.err), saving = rows.filter((s) => !s.delivered && !s.err), copying = rows.filter((s) => s.delivered);
+  return {
+    bad: failed.length > 0,
+    title: [failed.length && `${n(failed.length)}: ${RETRYING.toLowerCase()}`, saving.length && `Saving ${n(saving.length)}`, copying.length && `${n(copying.length)} recorded, backup copy still being sent`].filter(Boolean).join(" · "),
+    mark: (s) => (s.delivered ? `Recorded${s.copyErr ? `; ${s.copyErr}` : ""}` : s.err ? markOf(s.input.id) : "Saving"),
+  };
+}
 function waitingAnswersBanner(t) {
   const rows = waitingInputs((x) => x.kind === "decision");
   if (!rows.length) return null;
-  return v_flex().id("mp-dec-waiting").px(T.pad.card).py(T.sp.md).gap(T.sp.xs).rounded(T.r.panel).bg(`${BAD}22`).border_1().border_color(BAD)
-    .child(h_flex().gap(T.sp.sm).items_center().child(iconEl("alert", BAD, 16))
-      .child(div().flex_1().min_w(0).text_size(T.text.lg).font_semibold().text_color(BAD).whitespace_normal()
-        .child(`${rows.length === 1 ? "1 answer" : `${rows.length} answers`}: ${RETRYING.toLowerCase()}`)))
+  const say = waitingAnswers(rows), color = say.bad ? BAD : INFO;
+  return v_flex().id("mp-dec-waiting").px(T.pad.card).py(T.sp.md).gap(T.sp.xs).rounded(T.r.panel).bg(`${color}22`).border_1().border_color(color)
+    .child(h_flex().gap(T.sp.sm).items_center().child(iconEl(say.bad ? "alert" : "check", color, 16))
+      .child(div().flex_1().min_w(0).text_size(T.text.lg).font_semibold().text_color(color).whitespace_normal()
+        .child(say.title)))
     .child(div().text_size(T.text.sm).text_color(t.foreground).whitespace_normal()
       .child("Kept on this computer, in the ledger and on the second machine; sent again every few seconds until each is on record."))
-    .children(rows.map((s, i) => selectable(t, `mp-sel-waiting-${i}`, `${s.input.where}${s.input.title ? ` · ${s.input.title}` : ""} · ${s.input.text}${markOf(s.input.id) ? ` · ${markOf(s.input.id)}` : ""}`, { color: BAD })));
+    .children(rows.map((s, i) => selectable(t, `mp-sel-waiting-${i}`, `${s.input.where}${s.input.title ? ` · ${s.input.title}` : ""} · ${s.input.text}${say.mark(s) ? ` · ${say.mark(s)}` : ""}`, { color: BAD })));
 }
 function unsyncedBanner(t) {
   const rows = unsyncedRows();

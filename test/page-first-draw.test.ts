@@ -13,6 +13,7 @@ const { LiveValues }: Any = await import(mod("livestore.js"));
 const lib: Any = await import(mod("lib.js"));
 const plan: Any = await import(mod("planview.js"));
 const chat: Any = await import(mod("chat.js"));
+const decided: Any = await import(mod("decisions.js"));
 const spend: Any = await import(mod("spendview.js"));
 const decisions: Any = await import(mod("decisions.js"));
 
@@ -93,6 +94,27 @@ describe("agents of another machine", () => {
       ["rog/t33", "first-mate"],
     ]);
     expect(f.counts.commanders).toBe(1);
+  });
+});
+
+describe("an answer just given on the Decisions page", () => {
+  const input = { id: "none", kind: "decision" };
+  test("is being saved, then recorded; only a failed send is an alarm", () => {
+    expect(decided.waitingAnswers([{ input }])).toMatchObject({
+      bad: false,
+      title: "Saving 1 answer",
+    });
+    const copying = { input, delivered: "x", copyErr: "copy: mac is off" };
+    const w = decided.waitingAnswers([copying]);
+    expect(w).toMatchObject({
+      bad: false,
+      title: "1 answer recorded, backup copy still being sent",
+    });
+    expect(w.mark(copying)).toBe("Recorded; copy: mac is off");
+    expect(decided.waitingAnswers([{ input, err: "no" }])).toMatchObject({
+      bad: true,
+      title: "1 answer: not yet delivered, retrying",
+    });
   });
 });
 
