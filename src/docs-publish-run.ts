@@ -19,6 +19,7 @@ import { setPublishStatus, writePublished } from "./docs-publish.ts";
 import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
 import { PAGES_BRANCH } from "./pages-source.ts";
 import type { Hold, PlanOptions } from "./plan-store.ts";
+import { tryLock } from "./publish-lock.ts";
 import {
   localSectorName,
   pairedSectors,
@@ -104,10 +105,16 @@ export type PushHere = (
  * Bring the gh-pages commit staged at `stagedUrl` (the build machine's publish copy, over ssh) to this
  * machine and push it, in `.fleet/pages/bring-back`. Its tree goes on top of origin's gh-pages as it is now,
  * so a build machine that could not read origin (and staged on a new branch) still pushes as a fast-forward.
+ * One at a time: a second one waits, then finds gh-pages already matching (task P30.SS1.SH1.T29).
  */
 export function pushStagedHere(root: string, run: Run = realRun): PushHere {
   return async (stagedUrl) => {
     const dir = join(root, ".fleet", "pages", "bring-back");
+    let release = tryLock(`${dir}.lock`);
+    while (release === undefined) {
+      await new Promise((r) => setTimeout(r, 250));
+      release = tryLock(`${dir}.lock`);
+    }
     let output = "";
     const g = async (...args: string[]) => {
       const r = await run("git", args, { cwd: dir });
@@ -163,6 +170,7 @@ export function pushStagedHere(root: string, run: Run = realRun): PushHere {
       return { code: 1, output: `${output}${(e as Error).message}\n` };
     } finally {
       rmSync(dir, { recursive: true, force: true });
+      release();
     }
   };
 }
@@ -202,7 +210,9 @@ export function publishSteps(
   const flags = `--commit ${commit}${dryRun ? " --dry-run" : ""}`;
   // A Windows shell runs the checkout's own script (Docker is on the Mac only, so none builds today).
   if (!posix) return [fetch, `bun run pages:publish -- ${flags} --here`];
-  const tool = ".fleet/pages/remote-tool";
+  // Each publish unpacks in a folder of its own ($$ is the shell's process): two at once used to empty each
+  // other's before either reached the lock its script takes (task P30.SS1.SH1.T29).
+  const tool = ".fleet/pages/remote-tool-$$";
   // Whatever branch that checkout is on, the commit is unpacked beside it and its own script publishes it;
   // nothing of the checkout's code runs and none of its tracked files are written.
   return [
