@@ -120,9 +120,9 @@ describe("fleet-view: chat to a busy First Mate (P1.SS2.SH1.T19)", () => {
         text: "Waiting · queued for the First Mate's turn",
       });
       expect(c.input()).toBe("");
-      // Task P10.SS1.SH1.T234: typed once the owner-input backup holds it (a few file steps, no wait).
+      // Task P10.SS1.SH1.T234: typed once the owner-input backup holds it (a few file steps; past 100 ms late in a full run).
       const until = async (ok: () => boolean) => {
-        for (let i = 0; i < 100 && !ok(); i++)
+        for (let i = 0; i < 5000 && !ok(); i++)
           await new Promise((r) => setTimeout(r, 1));
       };
       await until(() => sends.length === 1);
