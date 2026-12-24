@@ -360,6 +360,12 @@ export function parseJoin(text) {
 /** A store on this computer only (127.0.0.1, ::1, localhost). */
 export const isLoopbackHost = (host) => /^(127\.\d+\.\d+\.\d+|::1|\[::1\]|localhost)$/i.test(String(host ?? "").trim());
 
+/** A folder under the machine's temporary folder, where proofs and tests make their homes. */
+export function temporaryFolder(path) {
+  const p = String(path ?? "").replace(/\\/g, "/").toLowerCase();
+  return /\/appdata\/local\/temp\/|^\/tmp\/|^\/private\/tmp\/|^\/var\/folders\/|^\/private\/var\/folders\//.test(p);
+}
+
 /**
  * Task P10.SS1.SH1.T231: a window whose Herdr home is a temporary folder (a proof or a test: dev/proof-window.ts makes
  * one with mkdtemp) never signs in to a real store under a real machine's name. It may use a throwaway store on this
@@ -367,9 +373,7 @@ export const isLoopbackHost = (host) => /^(127\.\d+\.\d+\.\d+|::1|\[::1\]|localh
  */
 export function proofWindowRefusal(appHome, join) {
   if (!join || isLoopbackHost(join.host)) return null;
-  const p = String(appHome ?? "").replace(/\\/g, "/").toLowerCase();
-  const temp = /\/appdata\/local\/temp\/|^\/tmp\/|^\/private\/tmp\/|^\/var\/folders\/|^\/private\/var\/folders\//.test(p);
-  return temp ? `This is a proof window (its Herdr home is a temporary folder): it never signs in to the live store at ${join.host}.` : null;
+  return temporaryFolder(appHome) ? `This is a proof window (its Herdr home is a temporary folder): it never signs in to the live store at ${join.host}.` : null;
 }
 
 /**

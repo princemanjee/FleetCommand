@@ -34,6 +34,7 @@ import {
 import { herdrHomeDir } from "./install.ts";
 import { appendEvent, ledgerPath, readLedger } from "./ledger.ts";
 import { joinPath, type Platform } from "./paths.ts";
+import { fromProofWindow, temporaryFolder } from "./proof-source.ts";
 
 export const OWNER_INPUT_KIND = "owner.input";
 /** The backup's folder under the Herdr app home (mods write only under their own `.gen`). */
@@ -295,6 +296,8 @@ export interface KeepResult {
   ledger: string;
   /** "ok" once the second machine holds it (read back there), else why not. */
   copy: string;
+  /** A proof window's input, kept out of both (task P30.SS1.SH1.T21). */
+  proof?: boolean;
 }
 
 export interface KeepOptions {
@@ -307,6 +310,41 @@ export interface KeepOptions {
   /** Sends inputs to the second machine; resolves to every input it holds afterwards. */
   copy: (inputs: OwnerInput[]) => Promise<{ id: string }[]>;
   lockTimeoutMs?: number;
+  /** Whether an input is a proof window's and stays out (`keptOutAsProof`); none by default. */
+  keptOut?: (x: OwnerInput) => boolean;
+}
+
+/** Where an input is read or written, for the rule below. */
+export interface InputPlace {
+  /** The window's backup folder. */
+  dir?: string;
+  env?: Record<string, string | undefined>;
+  fleetHome: string;
+  root?: string;
+  /** The local folder standing in for the second machine. */
+  copyDir?: string;
+}
+
+/** Whether a proof window is at work here: its backup folder, or this program's own home or core, is temporary. */
+const atProof = (w: InputPlace): boolean =>
+  temporaryFolder(w.dir) || (w.env !== undefined && fromProofWindow(w.env));
+
+/** A try-out wholly in temporary folders: nothing the owner reads is in it. */
+const throwaway = (w: InputPlace): boolean =>
+  temporaryFolder(w.fleetHome) &&
+  (w.root === undefined || temporaryFolder(w.root)) &&
+  (w.copyDir === undefined || temporaryFolder(w.copyDir));
+
+/**
+ * Task P30.SS1.SH1.T21: an input of any kind from a proof window is not the Fleet Admiral's words. The window marks
+ * each one `proof: true`, so one already in a file is known wherever it is read. It is kept, and read back, only in a
+ * try-out wholly in temporary folders.
+ */
+export function keptOutAsProof(
+  x: Record<string, unknown>,
+  w: InputPlace,
+): boolean {
+  return (x.proof === true || atProof(w)) && !throwaway(w);
 }
 
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -314,9 +352,15 @@ const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** Brings the ledger copy and the second machine's copy up to the backup; each input says how each copy stands. */
 export async function keepOwnerInputs(o: KeepOptions): Promise<KeepResult[]> {
   const want = o.ids === undefined ? null : new Set(o.ids);
-  const inputs = keptInputs(o.dir, o.firstDir).filter(
+  const asked = keptInputs(o.dir, o.firstDir).filter(
     (x) => want === null || want.has(x.id),
   );
+  const out = (x: OwnerInput) => o.keptOut?.(x) === true;
+  const inputs = asked.filter((x) => !out(x));
+  // Answered "ok" so the proof window does not try them again for ever; `proof` says they were not stored.
+  const skipped: KeepResult[] = asked
+    .filter(out)
+    .map((x) => ({ id: x.id, ledger: "ok", copy: "ok", proof: true }));
   const res = new Map<string, KeepResult>(
     inputs.map((x) => [
       x.id,
@@ -368,7 +412,7 @@ export async function keepOwnerInputs(o: KeepOptions): Promise<KeepResult[]> {
       for (const r of res.values()) r.copy = why(e);
     }
   }
-  return [...res.values()];
+  return [...res.values(), ...skipped];
 }
 
 export interface ListRow {
@@ -394,6 +438,8 @@ export async function listOwnerInputs(o: {
   root: string | undefined;
   since?: string;
   readCopy: () => Promise<OwnerInput[]>;
+  /** Inputs left out of the list: a proof window's (`keptOutAsProof`). */
+  keptOut?: (x: OwnerInput) => boolean;
 }): Promise<ListRow[]> {
   const b = readBackup(o.dir);
   let led: Map<string, OwnerInput> | null = null;
@@ -420,7 +466,7 @@ export async function listOwnerInputs(o: {
     ...(led?.values() ?? []),
     ...(cp ?? []),
   ])
-    if (!all.has(x.id)) all.set(x.id, x);
+    if (!all.has(x.id) && o.keptOut?.(x) !== true) all.set(x.id, x);
   const inBackup = new Set(b.inputs.map((x) => x.id));
   const delivered = new Map<string, string>();
   for (const r of [...b.receipts, ...first.receipts])
@@ -572,18 +618,27 @@ export async function runOwnerInputsCommand(
       COPY_DIR,
     );
     if (verb === "first") {
+      const place = { dir: one("--dir"), env, fleetHome };
       if (!missing) {
         const line = one("--line");
         if (line === undefined) throw new Error(OWNER_INPUTS_USAGE[2]);
-        o.out(
-          JSON.stringify({ first: writeFirst(ownCopyDir, JSON.parse(line)) }),
-        );
+        const v = JSON.parse(line) as OwnerInput & Receipt;
+        // Answered as written, so the proof window goes on; `proof` says it was not.
+        if (keptOutAsProof(v, place)) {
+          o.out(JSON.stringify({ first: v.id ?? v.receipt, proof: true }));
+          return 0;
+        }
+        o.out(JSON.stringify({ first: writeFirst(ownCopyDir, v) }));
         return 0;
       }
       const backed = readBackup(one("--dir") ?? backupDir({ env }));
       const have = new Set(backed.inputs.map((x) => x.id));
       const first = readFirst(ownCopyDir);
-      const inputs = first.inputs.filter((x) => !have.has(x.id));
+      // A proof window on a real home gets none of the owner's inputs (it would send them again), and his own window
+      // none of a proof's.
+      const inputs = first.inputs.filter(
+        (x) => !have.has(x.id) && !keptOutAsProof(x, place),
+      );
       // A receipt the backup could not take counts for an input it does hold: without it the input is sent again.
       const step = (r: Receipt) => `${r.receipt} ${r.step}`;
       const backedSteps = new Set(backed.receipts.map(step));
@@ -601,7 +656,9 @@ export async function runOwnerInputsCommand(
       const list = JSON.parse(
         Buffer.from(b64, "base64").toString("utf8"),
       ) as Record<string, unknown>[];
-      const sent = Array.isArray(list) ? list : [];
+      const sent = (Array.isArray(list) ? list : []).filter(
+        (x) => !keptOutAsProof(x, { fleetHome, copyDir: copyDirLocal }),
+      );
       const ids = new Set(sent.map((x) => x.id));
       const held = await receiveOwnerInputs(copyDirLocal ?? ownCopyDir, sent);
       // Only the ids of what was sent, read back from the copy.
@@ -624,6 +681,13 @@ export async function runOwnerInputsCommand(
     }
     const dir = one("--dir") ?? backupDir({ env });
     const root = one("--root") ?? ledgerRootFor(fleetHome);
+    const place: InputPlace = {
+      dir,
+      env,
+      fleetHome,
+      root,
+      copyDir: copyDirLocal,
+    };
     let settings: FleetSettings | null = null;
     try {
       settings = readFleetSettings(fleetHome);
@@ -638,6 +702,11 @@ export async function runOwnerInputsCommand(
       if (sector === undefined)
         throw new Error(
           "no second machine: set starfleet_command_sector or plan_home_sector",
+        );
+      // A try-out in temporary folders keeps its inputs, but never on a real second machine.
+      if (o.runOn === undefined && atProof(place))
+        throw new Error(
+          `a proof window's inputs are not copied to ${sector}; set ${COPY_DIR_ENV}`,
         );
       // What the second machine confirmed before is noted here, so only the rest travels.
       const note = joinPath(
@@ -683,12 +752,15 @@ export async function runOwnerInputsCommand(
         root,
         ids: flags.get("--id"),
         copy,
+        keptOut: (x) => keptOutAsProof(x, place),
       });
       if (json) o.out(JSON.stringify(r));
       else
         for (const x of r)
           o.out(
-            `${x.id}  ledger: ${x.ledger}  copy (${sector ?? "none"}): ${x.copy}`,
+            x.proof
+              ? `${x.id}  a proof window's input: not stored`
+              : `${x.id}  ledger: ${x.ledger}  copy (${sector ?? "none"}): ${x.copy}`,
           );
       // With --json the answer is in the list (the window reads each input's state from it).
       if (json) return 0;
@@ -706,6 +778,10 @@ export async function runOwnerInputsCommand(
           ? undefined
           : sinceTime(since, (o.now ?? (() => new Date()))()),
       readCopy,
+      // A list only reads: what is marked a proof's is left out, wherever the list is asked for.
+      keptOut: (x) =>
+        x.proof === true &&
+        keptOutAsProof(x, { fleetHome, root, copyDir: copyDirLocal }),
     });
     if (json) {
       o.out(

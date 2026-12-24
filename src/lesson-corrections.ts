@@ -84,7 +84,9 @@ export function proposeFromDecision(
   hold: Hold,
   o: ProposeOptions = {},
 ): Promise<Lesson | undefined> {
-  if (!answeredAgainstRecommendation(hold)) return Promise.resolve(undefined);
+  // A proof window's answer is nobody's words (task P30.SS1.SH1.T21): it teaches no lesson.
+  if (hold.answer?.by === "proof" || !answeredAgainstRecommendation(hold))
+    return Promise.resolve(undefined);
   const a = hold.answer as NonNullable<Hold["answer"]>;
   const recommended = normalizeOptions(hold.options)
     .filter((x) => x.recommended)

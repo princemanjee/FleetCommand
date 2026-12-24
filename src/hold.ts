@@ -90,6 +90,7 @@ import {
   syncPlan,
   updatePlan,
 } from "./plan-store.ts";
+import { fromProofWindow } from "./proof-source.ts";
 import { holdRecordedDecisions } from "./recorded-decisions.ts";
 import { holdReportedDecisions } from "./reported-decisions.ts";
 import { settleReviews } from "./review-close.ts";
@@ -795,6 +796,8 @@ export interface HoldCommandOptions {
   cwd?: string;
   platform?: Platform;
   home?: string;
+  /** The environment a proof window is told by (tests); this program's own by default. */
+  env?: Record<string, string | undefined>;
   /** Where `hold suggest` asks (tests); the fleet's own providers by default. */
   suggest?: SuggestDeps;
   /** Starts the docs publish when the owner chooses it (tests); `bun run pages:publish` by default. */
@@ -942,7 +945,18 @@ export const HOLD_USAGE = [
  * Who `--by` says answered (task P10.SS1.SH1.T134). No `--by` is the First Mate: the supervisor and the agents run
  * `fleetctl answer` without it, and only the Decisions page, which sends `--by fleet-admiral`, speaks for him.
  */
-function answeredBy(f: Flags): AnswerBy {
+function answeredBy(
+  f: Flags,
+  env?: Record<string, string | undefined>,
+): AnswerBy {
+  // Task P30.SS1.SH1.T21: a proof or test window never speaks for the Fleet Admiral, whatever it says. `hold answer`
+  // sends no `--by` and records his words, so it is marked too.
+  const given = f.values.get("by")?.[0];
+  if (
+    (given === undefined || given === "fleet-admiral") &&
+    fromProofWindow(env)
+  )
+    return "proof";
   const v = f.values.get("by")?.[0] ?? "first-mate";
   if (!(ANSWER_BY as readonly string[]).includes(v))
     throw new PlanError(`--by must be one of: ${ANSWER_BY.join(", ")}`);
@@ -1003,7 +1017,7 @@ export async function runAnswerCommand(
         option: useOption,
         more,
         words: useWords,
-        by: answeredBy(f),
+        by: answeredBy(f, o.env),
         ...(inputId === undefined ? {} : { input: inputId }),
         ...(noWords ? {} : { own: useWords }),
       },
@@ -1437,7 +1451,7 @@ export async function runHoldCommand(
       if (words === undefined) throw new PlanError("answer needs --words");
       const item = await answerHold(
         root,
-        { id: target, option, words, by: answeredBy(f) },
+        { id: target, option, words, by: answeredBy(f, o.env) },
         po,
       );
       o.out(`answered ${item.id}: ${item.hold?.answer?.option}`);

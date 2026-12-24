@@ -20,6 +20,7 @@ import {
 } from "./ledger.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { findSpacedockRoot, PlanError } from "./plan-store.ts";
+import { ownerSpeaker } from "./proof-source.ts";
 import { MAX_LINE } from "./report.ts";
 
 export const SAY_KIND = "message.say";
@@ -516,11 +517,13 @@ export async function runMailboxCommand(
     const dump = (v: unknown) => o.out(JSON.stringify(v, null, 2));
     if (cmd === "say") {
       if (pos.length !== 2) throw new MailboxError(MAILBOX_USAGE[0] as string);
-      const from = flags.get("--from") ?? (o.env ?? process.env).FLEET_AGENT;
-      if (from === undefined || from === "")
+      const env = o.env ?? process.env;
+      const given = flags.get("--from") ?? env.FLEET_AGENT;
+      if (given === undefined || given === "")
         throw new MailboxError(
           "who is speaking? give --from or set FLEET_AGENT",
         );
+      const from = ownerSpeaker(given, repo, env);
       const t = flags.get("--thread");
       if (bools.has("--once")) {
         if (t === undefined) throw new MailboxError("--once needs --thread");

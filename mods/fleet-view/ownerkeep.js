@@ -15,6 +15,7 @@
 // Until then the line carries the mark inputMark() gives ("Not yet delivered, retrying"). Nothing is ever dropped.
 import { appHome, readTextFile, writeTextFile, setShared } from "herdr";
 import * as fs from "./safefs.js";
+import { temporaryFolder } from "./livestore.js";
 import { makeBackup, newInputId, standing, inputMark, plainError, RETRYING } from "./ownerinputs.js";
 import { fleetctlUrgent, sleepMs, later, freeTask } from "./lib.js";
 
@@ -80,7 +81,7 @@ async function save(obj, now) {
 // and drops one without a word.
 async function writeFirst(obj) {
   try {
-    const r = await within(freeTask(() => fleetctlUrgent("local", ["owner-inputs", "first", "--line", JSON.stringify(obj)], { timeout: WAITS.first, write: false })), WAITS.first);
+    const r = await within(freeTask(() => fleetctlUrgent("local", ["owner-inputs", "first", "--dir", backupFolder(), "--line", JSON.stringify(obj)], { timeout: WAITS.first, write: false })), WAITS.first);
     if (r.ok && String(r.out ?? "").includes('"first"')) return null;
     return r.err || "fleetctl owner-inputs first did not confirm the write";
   } catch (e) {
@@ -132,6 +133,8 @@ export async function keepInput(fields) {
   const now = Date.now();
   const id = newInputId(now);
   const rec = { v: 1, id, at: new Date(now).toISOString(), ...fields, text: String(fields?.text ?? "") };
+  // Task P30.SS1.SH1.T21: a proof or test window's words are nobody's; every reader knows them by this mark.
+  if (temporaryFolder(appHome())) rec.proof = true;
   if (rec.act?.type === "fleetctl") rec.act = { ...rec.act, argv: withInput(rec.act.argv, id) };
   // Nothing that can fail or hang runs before this: not the trace, not the backup.
   const firstErr = await writeFirst(rec);

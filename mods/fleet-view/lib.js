@@ -8,7 +8,7 @@ import { exec, home, appHome, readTextFile, writeTextFile, shared, setShared, ag
 import * as herdrApp from "herdr"; // `window` is read from the namespace: a stand-in app without it means "never hidden"
 import * as fs from "./safefs.js";
 import { rollUpStatuses } from "./planmodel.js";
-import { LiveValues } from "./livestore.js";
+import { LiveValues, temporaryFolder } from "./livestore.js";
 import { loadCopy, loadCopySliced } from "./localcopy.js";
 import { seedValues, downNote, splitKey as liveSplitKey, token as liveToken } from "./livestore-read.js";
 import { asOfText } from "./chatsaved.js";
@@ -1788,11 +1788,13 @@ export function storeDebug() {
 // The name the human speaks under in the mailbox.
 export const HUMAN_NAME = "ty";
 // `fleetctl say <to> <text> --from <human> [--task <task>] [--thread <id>] [--root <path>]` as [positional, options].
+// To another machine a proof or test window speaks as itself (task P30.SS1.SH1.T21); on this one fleetctl sees to it.
 export function sayArgs(slug, to, text, task, from, thread) {
   const sd = cachedSpacedock(slug);
+  const proof = (!from || from === HUMAN_NAME) && temporaryFolder(appHome()) && !isLocalFleet(sd?.fleet ?? parseSpacedockSlug(slug).fleet);
   return [
     ["say", String(to || "all"), String(text)],
-    { from: from || HUMAN_NAME, task: task ? String(task) : undefined, thread: thread ? String(thread) : undefined, root: sd?.path || undefined },
+    { from: proof ? "proof" : from || HUMAN_NAME, task: task ? String(task) : undefined, thread: thread ? String(thread) : undefined, root: sd?.path || undefined },
   ];
 }
 // The whole fleetctl argument list of that `say`, with the fleet in front: what the owner-input backup keeps so the

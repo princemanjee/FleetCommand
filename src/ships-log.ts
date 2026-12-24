@@ -35,6 +35,7 @@ import {
 } from "./mailbox.ts";
 import type { Platform } from "./paths.ts";
 import { findSpacedockRoot, PlanError } from "./plan-store.ts";
+import { ownerSpeaker } from "./proof-source.ts";
 import {
   SUPERVISOR_GAVE_UP_KIND,
   SUPERVISOR_LEASE_KIND,
@@ -482,6 +483,8 @@ export function readAllShipsLogs(
 export interface OwnerSendOptions extends MailboxOptions {
   /** How to reach herdr-core to type into the agent; tests pass a stand-in. */
   core?: () => Promise<InboxCore>;
+  /** The environment a proof window is told by (tests); this program's own by default. */
+  env?: Record<string, string | undefined>;
 }
 
 /**
@@ -499,14 +502,15 @@ export async function ownerSend(
   const name = nameOf(to);
   checkAgent(name, "recipient");
   checkText(text);
-  const m = await say(root, ADMIRAL, name, text, o);
+  const by = ownerSpeaker(ADMIRAL, root, o.env);
+  const m = await say(root, by, name, text, o);
   if (agentRank(name) !== "commander")
     return {
       id: m.id,
       told: `logged for ${name}; the watcher nudges the agent it is for`,
     };
   const platform = o.platform ?? (process.platform as Platform);
-  const sent = await sendInbox(root, name, text, { ...o, from: ADMIRAL });
+  const sent = await sendInbox(root, name, text, { ...o, from: by });
   const told = await tellAgent(
     root,
     name,
@@ -514,7 +518,7 @@ export async function ownerSend(
     text,
     o.core ?? defaultCore,
     platform,
-    "Fleet Admiral",
+    by === ADMIRAL ? "Fleet Admiral" : by,
   );
   return { id: m.id, told };
 }
