@@ -4,19 +4,19 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
-  type Fleetctl,
-  fleetctlIn,
-  normalizeRemote,
-  readNumbersViaFleetctl,
-  registeredRoot,
-  writeNumbersViaFleetctl,
   assertCountsOnly,
   countFleet,
   countMachines,
   FIELDS,
+  type Fleetctl,
+  fleetctlIn,
   NUMBERS_FILE,
+  normalizeRemote,
+  readNumbersViaFleetctl,
+  registeredRoot,
   renderNumbers,
   writeNumbers,
+  writeNumbersViaFleetctl,
 } from "../scripts/fleet-numbers.ts";
 import { scratchDir } from "../src/scratch.ts";
 
@@ -182,7 +182,7 @@ describe("fleet numbers", () => {
     const src = readFileSync(join(repo, "scripts", "pages-publish.ts"), "utf8");
     const write = src.indexOf("writeNumbersViaFleetctl(dirs.src");
     expect(write).toBeGreaterThan(0);
-    expect(write).toBeLessThan(src.indexOf('spawnSync("docker"'));
+    expect(write).toBeLessThan(src.indexOf('spawnSync("docker", dockerArgs('));
   });
 });
 
