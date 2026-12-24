@@ -3268,7 +3268,8 @@ On 24 Dec the pages of the rebuild loaded well and said wrong things: "Needs you
 - **Spend.** Machines that give the same error are named together and it is said once (`spendview.js` `spendErrors`). `claude-opus-5-6` and `claude-sonnet-5-6` have their prices (`src/usage.ts`).
 - **Disk.** The window measures the disk that holds the fleet home, as the watcher does, so both machines show one figure (`lib.js` `statsPath`).
 - **Decisions.** While the projects are still being built from the saved copy, two machines' copies of one decision are joined by the project's name. The header says "Reading the decisions…" until they were read. After an answer the tiles follow at once: a blocked Task whose only decision was just answered no longer counts as blocked (`stillBlocked`).
-- **The agent builder.** Under 1040 px its two cards stand one under the other; under 560 px each label stands over its choices.
+- **The agent builder.** Under 1040 px its two cards stand one under the other; under 560 px each label stands over its choices. The Templates page does the same under 900 px (`templatesmodel.js` `layoutOf`).
+- **A summary nobody keeps.** A watcher built before 24 December 2026 puts no project summaries, but `fleetctl livestore rebuild` can leave one there, and it then never changes. FleetView reads the build day in the machine's own value (`pagereads.js` `keepsSummaries`): for such a machine it reads the decisions and agents from their own records, and the old summary never covers a newer record. Tasks not loaded still come from the old summary until that machine is upgraded.
 
 Proof in the real window, with a terminal open in the LCARS layout: `bun dev/t13-real-window.ts <out> --herdr-home <new folder> --cache-round --keep-pages --only dashboard,mailbox,decisions,plans,plan,agents,services,spend,machines,tasks,builder` on each machine. `--keep-pages` leaves the fleet home's saved pages where they are; `--size 900x1000` pictures a narrow window.
 

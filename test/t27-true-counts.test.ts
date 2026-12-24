@@ -332,3 +332,73 @@ describe("Needs you while a part of it is still being read", () => {
     expect(c.needsYouTotal(1, 2)).toBe(3);
   });
 });
+
+describe("a summary its machine's watcher does not keep (a build older than the summaries, one left by a rebuild)", () => {
+  // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
+  const load = (f: string): Promise<any> =>
+    import(new URL(`../mods/fleet-view/${f}`, import.meta.url).href);
+  const OLD = "0.10.3 (e384aa41 2026-12-23)";
+  const NEW = "0.10.3 (2359a02e 2026-12-24)";
+  const fleet = async (version: string) => {
+    const { LiveValues } = await load("livestore.js");
+    const v = new LiveValues();
+    v.set("fleet", "pc._.machine", { name: "pc", version });
+    v.set("spacedocks", "pc.Orchard.listing", { name: "Orchard" });
+    v.set("spacedocks", "pc.Orchard.summary", {
+      counts: {},
+      tasks: [{ id: "T1", title: "Prune", status: "in_progress" }],
+      agents: { T1: { task: "T1", live: { status: "working" } } },
+      open: ["T1.D1"],
+      recent: [],
+    });
+    // The records since: the agent's terminal ended, the Task is done.
+    v.set("agents", "pc.Orchard.T1", { task: "T1", state: "done" });
+    v.set("tasks", "pc.Orchard.T1", {
+      id: "T1",
+      title: "Prune",
+      status: "done",
+    });
+    return v;
+  };
+
+  it("has its machine's decisions and agents read from their own records, so a new decision is not missed", async () => {
+    const { decisionsNamed } = await load("pagecache.js");
+    const { openReads } = await load("pagereads.js");
+    const old = openReads(decisionsNamed(await fleet(OLD)));
+    expect(old).toContainEqual({ bucket: "decisions", filter: "pc.>" });
+    expect(old).toContainEqual({ bucket: "agents", filter: "pc.>" });
+    expect(openReads(decisionsNamed(await fleet(NEW)))).toEqual([
+      { bucket: "decisions", name: "open", keys: ["pc.Orchard.T1.D1"] },
+    ]);
+  });
+
+  it("never covers a newer record: an ended agent does not run, a done Task is done", async () => {
+    const { pageValues } = await load("livepages.js");
+    const old = pageValues(await fleet(OLD), null);
+    expect(old.get("agents", "pc.Orchard.T1").live).toBeUndefined();
+    expect(old.get("tasks", "pc.Orchard.T1").status).toBe("done");
+    const kept = pageValues(await fleet(NEW), null);
+    expect(kept.get("agents", "pc.Orchard.T1").live).toEqual({
+      status: "working",
+    });
+  });
+
+  it("an agent that works keeps its status from its own record", async () => {
+    const { pageValues } = await load("livepages.js");
+    const v = await fleet(OLD);
+    v.set("agents", "pc.Orchard.T2", {
+      task: "T2",
+      live: { status: "working" },
+    });
+    expect(pageValues(v, null).get("agents", "pc.Orchard.T2").live).toEqual({
+      status: "working",
+    });
+  });
+
+  it("a machine that names no build keeps its summary", async () => {
+    const { decisionsNamed } = await load("pagecache.js");
+    const v = await fleet(NEW);
+    v.set("fleet", "pc._.machine", { name: "pc" });
+    expect(decisionsNamed(v).without).toEqual([]);
+  });
+});
