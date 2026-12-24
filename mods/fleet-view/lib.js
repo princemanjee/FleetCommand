@@ -1253,6 +1253,11 @@ export async function liveListReady(ms = 5000) {
   }
   return false;
 }
+/**
+ * Whether what the bars of every page count (machines, projects, agents, spend) was read. Until then a bar says it is
+ * reading, never 0, and no read of it starts: one made too early covered this machine alone. True without a store.
+ */
+export const everyPageRead = () => !liveWaiting() && (!liveListed() || (liveUsable() && liveBaseReady() && liveProjectsReady()));
 // Pages with nothing true to draw until their own data is in; the others draw the summaries meanwhile.
 const OWN_FIRST = new Set(["dashboard", "spend", "bugs", "assimilations"]);
 /**

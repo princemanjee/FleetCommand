@@ -8,7 +8,7 @@ import { setShared } from "herdr";
 import { h_flex, v_flex } from "gpui-base";
 import { T } from "./tokens.js";
 import { runRefresh } from "./pagerefresh.js";
-import { hp, liveSpendRead, liveSpendRev, liveUsable, liveJoined, isLocalFleet, showCenter, card, cardHeader, empty, OK, WARN, BAD, INFO, fmtTok, machineShort, fleetLabel, fleetOrder } from "./lib.js";
+import { hp, everyPageRead, liveSpendRead, liveSpendRev, liveUsable, liveJoined, isLocalFleet, showCenter, card, cardHeader, empty, OK, WARN, BAD, INFO, fmtTok, machineShort, fleetLabel, fleetOrder } from "./lib.js";
 import { ring } from "./charts.js";
 import { skeleton } from "./ide.js";
 import { ALL, selectedFleet, targetFleets, loadFleetChoices, mergeSpendPanels, fleetBar } from "./fleetsel.js";
@@ -144,6 +144,8 @@ function logCard(t, r) {
 
 // Whether a usage read of this machine's copy is still missing: a sum of nothing is then not $0 (task P30.SS1.SH1.T13).
 const usageMissing = (fleet) => liveJoined() && Boolean(liveSpendRead(fleet, "usage").missing);
+/** Whether the session logs behind the totals are still to be read: a machine's are missing, or the first read is not done. */
+export const usageUnread = (names, ok, raw) => names.some(usageMissing) || (ok.length > 0 && !raw);
 const WAIT = { value: "…", sub: "reading spend", tone: "wait" };
 const isMoney = (tile) => /[1-9]/.test(tile.value);
 /** A tile that comes to nothing while a machine's usage was not read says it is being read. */
@@ -160,7 +162,6 @@ function refresh(cx, S) {
     // money never passes for the whole fleet's: one the selector does not choose ("This fleet" on the PC) and one
     // "All fleets" could not reach. The PC said ~$16K since Sep 2023 for itself while the Mac said ~$29K for both.
     S.unread = notCounted(choices, names);
-    S.usageMissing = names.some(usageMissing);
     const got = await Promise.all(names.map(async (fleet) => {
       const r = liveJoined() ? liveSpendRead(fleet, "panel") : await hp(["spend", "panel"], isLocalFleet(fleet) ? { json: true } : { fleet, json: true }, 60000);
       return { fleet, ok: Boolean(r.ok && r.json), json: r.json ?? null, err: r.ok ? "" : r.err || "no answer" };
@@ -186,6 +187,7 @@ function refresh(cx, S) {
       if (r.ok && r.json?.total) g.json = { ...g.json, month: { since, until, total: r.json.total } };
     }));
     const bad = got.filter((g) => !g.ok);
+    S.usageMissing = usageUnread(names, ok, S.outsideRaw);
     S.panel = ok.length ? mergeSpendPanels(ok.map((g) => g.json)) : null;
     // Task P10.SS1.SH1.T93: each fleet by the name every machine gives it, in the one order.
     S.err = bad.length ? [...bad].sort((a, b) => fleetOrder(a.fleet, b.fleet)).map((g) => `${fleetLabel(g.fleet)}: ${g.err}`).join("; ") : null;
@@ -219,6 +221,7 @@ function refresh(cx, S) {
     }
     const agentsOf = new Map(ok.map((g) => [g.fleet, g.json.agents]));
     const outs = (S.outsideRaw ?? []).filter(Boolean).map((x) => outsideUsage(x.usage, agentsOf.get(x.fleet))).filter(Boolean);
+    S.usageMissing = usageUnread(names, ok, S.outsideRaw);
     S.outside = outs.length ? logSpend(outs, day) : null;
     S.outsideWeek = outs.length ? logSpend(outs, day, wk) : null;
     S.outsideMonth = outs.length ? logSpend(outs, day, mo) : null;
@@ -292,6 +295,7 @@ export const readBusy = (st, now = Date.now()) => Boolean(st?.loading) && now - 
 // Dashboard's "Spend today" tile (P8.SS1.SH1.T39) share this one read and its answer.
 // `whole`: the whole fleet's money, whatever the selector says (bug B19; every page but the Spend page).
 export function ensureSpend(cx, whole = false) {
+  if (!everyPageRead()) return;
   const st = whole ? wholeSpend() : S;
   if (!readBusy(st) && (Date.now() - st.at > 30000 || st.sel !== wantOf(st) || (liveJoined() && st.rev !== liveSpendRev()))) refresh(cx, st);
 }
@@ -425,6 +429,7 @@ function refreshHistory(cx, H) {
   });
 }
 export function ensureHistory(cx, whole = false) {
+  if (!everyPageRead()) return;
   const h = whole ? wholeHistory() : H, st = whole ? wholeSpend() : S;
   // Read again at once when the month counted a fleet this history did not read (P8.SS1.SH1.T48).
   const behind = h.fleets && st.fleets && st.sel === h.sel && st.fleets.some((f) => !h.fleets.includes(f));

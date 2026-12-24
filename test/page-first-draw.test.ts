@@ -283,3 +283,86 @@ describe("an answer", () => {
     expect(G.done.size).toBe(0);
   });
 });
+
+describe("the bars of every page before anything was read", () => {
+  const words = (node: Any, out: string[] = []): string[] => {
+    if (typeof node === "string") out.push(node);
+    else if (Array.isArray(node)) for (const c of node) words(c, out);
+    else
+      for (const [name, args] of node?.__ops ?? [])
+        if (name === "child" || name === "children") words(args, out);
+    return out;
+  };
+  const wait = (on: boolean) => lib.setLivePending(on);
+
+  test("the money is not read until what every page shares is in, and says so", () => {
+    wait(true);
+    try {
+      let started = 0;
+      const cx: Any = {
+        spawn: () => void started++,
+        notify() {},
+        timer: { after() {} },
+      };
+      spend.ensureSpend(cx, true);
+      spend.ensureHistory(cx, true);
+      expect(started).toBe(0);
+      expect(spend.moneyLine({}, {})).toBe(
+        "… TODAY · … THIS WEEK · … THIS MONTH",
+      );
+    } finally {
+      wait(false);
+    }
+  });
+
+  test("a gateway total of nothing waits for the session logs", () => {
+    const panel = { total: { requests: 0, cost_usd: 0 } };
+    expect(spend.usageUnread([], [{ fleet: "local" }], null)).toBe(true);
+    expect(spend.usageUnread([], [{ fleet: "local" }], [null])).toBe(false);
+    expect(spend.spendTile({ panel, usageMissing: true }).value).toBe("…");
+  });
+
+  test("the LCARS bar shows no 00 for a count not read, and a real 00 once it was", async () => {
+    const lcars: Any = await import(mod("lcars.js"));
+    wait(true);
+    mock.setRecordElements(true);
+    try {
+      const bar = new lcars.LcarsBottom();
+      const text = words(bar.render()).join("|");
+      expect(text).toContain("– WORKING");
+      expect(text).toContain("– NEED YOU");
+      expect(text).toContain("– DONE");
+      bar.fleet = { working: 0, waiting: 0, blocked: 0, review: 0 };
+      wait(false);
+      expect(words(bar.render()).join("|")).toContain("00 WORKING");
+    } finally {
+      mock.setRecordElements(false);
+      wait(false);
+    }
+  });
+
+  test("the status bar says the waiting ships and the machines are being read", async () => {
+    const status: Any = await import(mod("status.js"));
+    const bar = new status.Status();
+    Object.assign(bar, {
+      s: null,
+      machines: [{ name: "pc", local: true }],
+      projects: [],
+      stats: {},
+      history: {},
+      local: { cpu: [], ram: [], disk: [] },
+    });
+    const text = (id: string) =>
+      bar.items({ dim: "", accent: "" }).find((i: Any) => i.id === id)?.text;
+    wait(true);
+    try {
+      expect(text("wait")).toBe("orders: reading…");
+      expect(text("vms")).toBe("machines: reading…");
+    } finally {
+      wait(false);
+    }
+    bar.machinesRead = true;
+    expect(text("wait")).toBe("0 waiting for orders");
+    expect(text("vms")).toBe("1/1 online");
+  });
+});
