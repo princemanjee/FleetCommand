@@ -2,8 +2,10 @@
 // values are read it says it is reading, never "none", "nothing" or 0; and Dollars wasted is the failure log's own total.
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  cpSync,
   existsSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -26,6 +28,7 @@ const lib: Any = await import(mod("lib.js"));
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const OLD = "0.10.3 (e384aa41 2026-12-23)"; // a watcher that keeps no summaries
+const NEWER = "0.10.3 (21f0602f 2026-12-24)";
 const cx: Any = {
   timer: { after: (ms: number, f: () => void) => void setTimeout(f, ms) },
 };
@@ -262,6 +265,58 @@ describe("the first page's own small slice", () => {
         chatIn = b.pages.chatReady();
       });
       expect(chatIn).toBe(true);
+    }));
+
+  // Seen on the PC on 24 Dec after its watcher was upgraded: the shared cache still held the agent at work, the page's cache
+  // knew it had ended, and the page's place said that change was read. The agent stayed under Running agents for good.
+  const ended = async (home: string) => {
+    const s = olderFleet();
+    s.put("agents", "pc.Alpha.T7", { task: "T7", live: { status: "working" } });
+    await windowOn(home, s, "tasks-page").poll(); // the shared cache, with T7 at work
+    s.put("fleet", "pc._.machine", { name: "pc", version: NEWER });
+    s.put("agents", "pc.Alpha.T7", { task: "T7", state: "done" });
+    const base = join(home, "live", "pages", "base");
+    const kept = join(home, "base-then");
+    cpSync(base, kept, { recursive: true });
+    await windowOn(home, s, "tasks-page").poll(); // the page's own cache, with T7 ended
+    rmSync(base, { recursive: true });
+    cpSync(kept, base, { recursive: true });
+    return s;
+  };
+  test("an agent that ended is not running because another cache is older", () =>
+    withHome(async (home) => {
+      const s = await ended(home);
+      const c = windowOn(home, s, "tasks-page");
+      await c.pages.open();
+      expect(c.values.get("agents", "pc.Alpha.T7").live).toBeUndefined();
+      await c.poll();
+      expect(c.values.get("agents", "pc.Alpha.T7").live).toBeUndefined();
+    }));
+
+  test("a cache an older build saved is drawn, and read whole again", () =>
+    withHome(async (home) => {
+      const s = olderFleet();
+      const a = windowOn(home, s, "tasks-page");
+      await a.poll();
+      // Its place says all was read, its value is an old one.
+      const dir = join(home, "live", "pages", a.pages.current());
+      for (const f of readdirSync(dir)) {
+        const at = join(dir, f);
+        const text = readFileSync(at, "utf8");
+        writeFileSync(
+          at,
+          text
+            .replace('"caches":2', '"caches":1')
+            .replace('"state":"done"', '"live":{"status":"working"}'),
+        );
+      }
+      rmSync(join(home, "live", "pages", "base"), { recursive: true });
+      const b = windowOn(home, s, "tasks-page");
+      await b.pages.open();
+      expect(b.pages.ready()).toBe(true);
+      expect(b.values.get("agents", "pc.Alpha.T1").live).toBeDefined();
+      await b.poll();
+      expect(b.values.get("agents", "pc.Alpha.T1").live).toBeUndefined();
     }));
 
   test("a window without the texts' cache reads the Tasks whole", () =>

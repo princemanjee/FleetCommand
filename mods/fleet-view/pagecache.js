@@ -5,9 +5,9 @@
 //
 // What every page shares (pagereads.js BASE) is a cache of its own, "base". The window's parts (files, its clock, what is on
 // screen) come in as functions; livestart.js passes them.
-import { BASE, keepsSummaries, cacheName, chatCache, chatReads, inReads, isOver, olderReads, openReads, readsOf, WASTE_LIST } from "./pagereads.js";
+import { BASE, keepsSummaries, cacheName, chatCache, chatReads, inReads, isOver, keyMatches, olderReads, openReads, readsOf, WASTE_LIST } from "./pagereads.js";
 import { liveTmpName, PART_CHARS, readSaved } from "./livestore.js";
-import { copyPartsSliced, loadCopySliced } from "./localcopy.js";
+import { copyMeta, copyPartsSliced, loadCopySliced } from "./localcopy.js";
 import { splitKey } from "./livestore-read.js";
 import { bareWaste, spendReadOf } from "./livepages.js";
 
@@ -51,6 +51,23 @@ export function decisionsNamed(values) {
   return { open, recent, without: [...listed].filter((m) => !summed.has(m) || leftover.includes(m)).sort(), leftover };
 }
 
+/**
+ * The way the caches are kept. 2: each says how far its values had come, `cursors` (whole, its place is taken) or `at` ([read
+ * id, place, all]: the place of values whose rest is in another cache; `all` when every key of the read is here).
+ */
+export const CACHES = 2;
+function placeOf(id, c, whole) {
+  const cut = id.indexOf("|"), bucket = id.slice(0, cut), filter = id.slice(cut + 1);
+  const keys = Array.isArray(c?.keys) ? new Set(c.keys) : null;
+  return { bucket, whole, keys, seq: Number(c?.seq) || 0, has: (k) => (keys ? keys.has(k) : keyMatches(filter, k)) };
+}
+/** How far the reads in `list` had come for a key; -1 when none has it. `gone`: only by reads that hold every key of theirs. */
+function comeTo(list, bucket, key, gone = false) {
+  let far = -1;
+  for (const p of list) if (p.bucket === bucket && p.seq > far && (p.whole || !gone) && p.has(key)) far = p.seq;
+  return far;
+}
+
 /** Whether a machine's watcher (an older one) put a waste report in parts with no totals on its head: then its list is needed for the total. */
 const wasteHeadBare = (values) => values.entries("spend").some(([k, v]) => /\._\.waste$/.test(k) && bareWaste(v));
 
@@ -68,7 +85,7 @@ export function createPages({ values, cursors, view, project, wasteList = () => 
   const opened = new Map(); // name -> the load of its cache (a promise)
   const ready = new Set(); // names whose data is here, from the cache or a read
   const dirty = new Set(); // names whose values moved since their last save
-  let loading = 0, saves = 0, baseSavedAt = -Infinity, opening = 0;
+  let saves = 0, baseSavedAt = -Infinity, opening = 0;
   const briefs = new Map(); // a waste report's key -> its totals, last seen: { brief, rev }
   // What every page shares, as it is saved: a waste report whose head has no totals gets the ones of its list, or the last
   // ones known (`briefRev` says of which report), so the next window shows the total before the list is read again.
@@ -87,8 +104,13 @@ export function createPages({ values, cursors, view, project, wasteList = () => 
   // A page with no reads of its own (Mailbox, Topology, ...) is drawn from what every page shares.
   const sharedOnly = () => readsOf(view(), inView()).length === 0;
 
+  let putting = false; // a cache going in is not a change of it
+  const fresh = new Set(); // "<bucket> <key>" of the values read this run
+  const taken = new Map(); // read id -> the place taken from a cache
+  const places = new Map(); // read id -> how far the values from the caches had come
   const unsub = values.onChange((bucket, key) => {
-    if (loading) return; // a cache going in is not a change of it
+    if (putting) return;
+    fresh.add(`${bucket} ${key}`);
     if (bucket === "log") {
       const c = inView();
       if (inReads(chatReads(c), bucket, key)) dirty.add(chatCache(c));
@@ -99,33 +121,67 @@ export function createPages({ values, cursors, view, project, wasteList = () => 
     else dirty.add(reading ?? current());
   });
 
-  // Where a page's texts go in: onto the Tasks still without them. One read again meanwhile is whole already.
-  const textsIn = {
-    size: () => 0,
-    has: () => false,
-    set(b, k, v) {
-      const had = values.get(b, k);
-      if (b !== "tasks") { if (had === undefined) values.set(b, k, v); return; }
-      if (!had?.cut) return;
-      const { cut, ...task } = had;
-      values.set(b, k, { ...task, ...v });
-    },
-  };
+  const put = (b, k, v) => { putting = true; try { values.set(b, k, v); } finally { putting = false; } };
 
-  async function load(name, into = values) {
+  /**
+   * One cache into the values. The same key can be in two caches of different age, so the one whose read had come further
+   * wins, and a key it no longer has is gone. Before, the first one loaded stayed and the other's place was taken: on 24 Dec
+   * two ended agents of the PC ran for good (task P30.SS1.SH1.T19). A value read this run is never replaced. A cache an
+   * older build saved may hold such values: it is drawn, but its places are not taken, so the next read is a whole one.
+   * `texts`: a page's texts, which go onto the Tasks still without them.
+   */
+  async function load(name, texts = false) {
     const text = await readSaved((f) => readFile(name, f)).catch(() => null);
     if (text == null) return false;
-    loading++;
-    let r;
-    try { r = await loadCopySliced(into, text, { sleep, merge: true }); } finally { loading--; }
+    const m = copyMeta(text), good = m.caches === CACHES;
+    const whole = good ? m.cursors ?? [] : [], part = good ? m.at ?? [] : [];
+    const theirs = [...whole.map(([id, c]) => placeOf(id, c, true)), ...part.map(([id, c, all]) => placeOf(id, c, Boolean(all)))];
+    // What the values here had come to: by the caches loaded before, and by the reads of this run.
+    const known = [...places.values(), ...[...cursors].filter(([id, c]) => taken.get(id) !== c).map(([id, c]) => placeOf(id, c, true))];
+    const seen = new Set();
+    const into = {
+      size: () => 0,
+      has: () => false,
+      set(b, k, v) {
+        const id = `${b} ${k}`;
+        seen.add(id);
+        if (fresh.has(id)) return;
+        const had = values.get(b, k);
+        if (texts && b === "tasks") {
+          if (!had?.cut) return;
+          const { cut, ...task } = had;
+          return put(b, k, { ...task, ...v });
+        }
+        if (b === "log") { if (had === undefined) put(b, k, v); return; } // a line never changes
+        const here = comeTo(known, b, k, had === undefined);
+        if (had === undefined ? here < 0 || here < comeTo(theirs, b, k) : here < comeTo(theirs, b, k)) put(b, k, v);
+      },
+    };
+    const r = await loadCopySliced(into, text, { sleep, merge: true });
     if (!r.ok) return false;
-    // A read already made this run is further than the cache's; the cache's own cursor only where there is none.
-    for (const [id, c] of r.meta.cursors ?? []) if (!cursors.has(id)) cursors.set(id, c);
+    if (!texts) {
+      values.asOf = into.asOf; values.complete = into.complete;
+      for (const p of theirs) {
+        if (!p.whole || p.keys || p.bucket === "log") continue;
+        for (const k of values.keys(p.bucket)) {
+          const id = `${p.bucket} ${k}`;
+          if (!seen.has(id) && !fresh.has(id) && p.has(k) && comeTo(known, p.bucket, k) < p.seq) put(p.bucket, k, undefined);
+        }
+      }
+    }
+    for (const [id, c, all] of part) places.set(`${id} at`, placeOf(id, c, Boolean(all)));
+    for (const [id, c] of whole) {
+      const is = cursors.get(id);
+      if (is && (taken.get(id) !== is || is.created !== c.created || is.seq >= c.seq)) continue;
+      if (texts && !(places.get(`${id} at`)?.seq >= c.seq)) continue; // the Tasks here are older than these texts
+      cursors.set(id, c); taken.set(id, c); places.set(id, placeOf(id, c, true));
+    }
+    if (!good) dirty.add(texts ? name.slice(0, -"--text".length) : name === OLDER_NAME ? BASE_NAME : name); // saved again after the whole read
     if (name === BASE_NAME) for (const [k, v] of values.entries("spend")) savedValue("spend", k, v); // the totals it was saved with
     ready.add(name);
     return r.meta;
   }
-  const once = (name, into) => opened.get(name) ?? opened.set(name, load(name, into)).get(name);
+  const once = (name, texts) => opened.get(name) ?? opened.set(name, load(name, texts)).get(name);
 
   // The page's own cache first and its texts after it: a break between the two leaves older texts with an older place, and the
   // next read brings what changed since. The other way round a Task's old state would stay.
@@ -136,6 +192,7 @@ export function createPages({ values, cursors, view, project, wasteList = () => 
       keep: (b, k, v) => b === "tasks" || !long(b, v, at),
       as: (b, v) => (b === "tasks" && long(b, v, at) ? cutTask(v) : v),
       cursorsOf: reads.filter((r) => !split.includes(r)),
+      atOf: split,
     });
     if (!dirty.has(name)) await save(textName(name), split, { keep: (b, k, v) => long(b, v, at), as: (b, v) => (b === "tasks" ? textsOf(v) : v) });
     if (dirty.delete(textName(name))) dirty.add(name); // not saved: both again next time
@@ -144,13 +201,13 @@ export function createPages({ values, cursors, view, project, wasteList = () => 
   async function saveBase() {
     const named = decisionsNamed(values), older = olderReads(named);
     const over = (b, k, v) => isOver(b, v) && inReads(older, b, k);
-    await save(BASE_NAME, [...BASE, ...openReads(named)], { keep: (b, k, v) => !over(b, k, v), cursorsOf: [...BASE, openReads(named)[0]] });
-    if (older.length) await save(OLDER_NAME, older, { keep: over });
+    await save(BASE_NAME, [...BASE, ...openReads(named)], { keep: (b, k, v) => !over(b, k, v), cursorsOf: [...BASE, openReads(named)[0]], atOf: older });
+    if (older.length && !dirty.has(BASE_NAME)) await save(OLDER_NAME, older, { keep: over });
   }
 
   // `keep(bucket, key, value)`: which of the reads' values go in; `as(bucket, value)`: what of them; `cursorsOf`: the reads whose
-  // place is saved with them.
-  async function save(name, reads, { keep = () => true, as = (_b, v) => v, cursorsOf = reads } = {}) {
+  // place is saved with them; `atOf`: those whose place is only told, since their rest is in another cache.
+  async function save(name, reads, { keep = () => true, as = (_b, v) => v, cursorsOf = reads, atOf = [] } = {}) {
     dirty.delete(name);
     const buckets = new Map();
     for (const b of new Set(reads.map((r) => r.bucket))) {
@@ -158,11 +215,13 @@ export function createPages({ values, cursors, view, project, wasteList = () => 
       for (const [k, v] of values.entries(b)) if (inReads(reads, b, k) && keep(b, k, v)) m.set(k, as(b, savedValue(b, k, v)));
       buckets.set(b, m);
     }
-    const ids = new Set(cursorsOf.filter((r) => !r.tail && r.kept !== false).map((r) => `${r.bucket}|${r.keys ? `keys|${r.name ?? ""}` : r.filter}`));
+    const idsOf = (rs) => rs.filter((r) => !r.tail && r.kept !== false).map((r) => `${r.bucket}|${r.keys ? `keys|${r.name ?? ""}` : r.filter}`);
+    const ids = new Set(idsOf(cursorsOf));
+    const at = idsOf(atOf).filter((id) => cursors.has(id)).map((id) => [id, cursors.get(id), !id.startsWith("decisions|")]);
     const part = { buckets, asOf: values.asOf, complete: true };
     const tmp = liveTmpName();
     try {
-      const { index } = await copyPartsSliced(part, { ...meta(), cursors: [...cursors].filter(([id]) => ids.has(id)) }, now(), tmp,
+      const { index } = await copyPartsSliced(part, { ...meta(), caches: CACHES, cursors: [...cursors].filter(([id]) => ids.has(id)), at }, now(), tmp,
         { write: writeFile, sleep, now, partChars });
       await commit(index, name);
       saves++;
@@ -190,7 +249,7 @@ export function createPages({ values, cursors, view, project, wasteList = () => 
         const here = await once(own);
         if (chat) await once(chat);
         if (here) await onOwn?.();
-        if (here && texts) await once(textName(own), textsIn);
+        if (here && texts) await once(textName(own), true);
         const named = decisionsNamed(values);
         if (olderReads(named).length) await once(OLDER_NAME);
         return shared || null;
