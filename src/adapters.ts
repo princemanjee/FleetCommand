@@ -58,6 +58,11 @@ import { createTerminalOps } from "./herdr/terminal.ts";
 import type { Terminal } from "./herdr/types.ts";
 import { linuxLaunchEnv } from "./linux-launch-env.ts";
 import { joinPath, type Platform } from "./paths.ts";
+import {
+  claudeModeArgs,
+  claudeRecordedMode,
+  claudeShownMode,
+} from "./permission-mode.ts";
 import { type FoundProgram, findProgram } from "./program-path.ts";
 import { selfCommand } from "./self-command.ts";
 import { caLaunchEnv } from "./starfleet-tls.ts";
@@ -218,6 +223,16 @@ export interface ResumeEntry {
   find?: SessionFind;
   /** The arguments that resume that session (after the program name). */
   resumeArgs: (session: string) => string[];
+  /**
+   * The program's permission mode (src/permission-mode.ts, task P30.SS1.SH1.T30), for a class that
+   * picks it again on a resume: read from its screen at dispatch (`shown`) or from its session file
+   * (`recorded`), and asked for with `args`.
+   */
+  mode?: {
+    shown: (screen: string) => string | null;
+    recorded: (file: string) => string | null;
+    args: (mode: string) => string[];
+  };
 }
 
 /**
@@ -875,6 +890,11 @@ export const SHIP_CLASSES: readonly ShipClass[] = [
     resume: {
       fixedFlag: "--session-id",
       resumeArgs: (id) => ["--resume", id],
+      mode: {
+        shown: claudeShownMode,
+        recorded: claudeRecordedMode,
+        args: claudeModeArgs,
+      },
     },
     transcripts: claudeTranscripts,
     skillsDir: ".claude/skills",

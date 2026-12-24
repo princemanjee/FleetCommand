@@ -5,8 +5,9 @@
 // 2.1.353, agy 1.6.0, codex-cli 0.172.0, OpenCode 1.19.6) and Pi 0.73.1 on the Mac; the live
 // proofs are in .scratch/agent-templates/proof-03.md. Standard library only.
 
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { dirname } from "node:path";
 import { joinPath, type Platform } from "./paths.ts";
 
 /** What a template asks of a launch: each field is left alone when absent. */
@@ -718,6 +719,28 @@ export function mergeOpencodeConfig(
         : v;
   }
   return JSON.stringify(out);
+}
+
+/** A launch environment with the limits' own on top and their OpenCode settings merged in. */
+export function withLimitsEnv(
+  env: Record<string, string>,
+  limits: LimitsLaunch | undefined,
+): Record<string, string> {
+  const extra = { ...env, ...limits?.env };
+  if (limits?.opencodeConfig !== undefined)
+    extra.OPENCODE_CONFIG_CONTENT = mergeOpencodeConfig(
+      extra.OPENCODE_CONFIG_CONTENT,
+      limits.opencodeConfig,
+    );
+  return extra;
+}
+
+/** Writes the files a launch's limits need, before it starts. */
+export function writeLimitsFiles(limits: LimitsLaunch): void {
+  for (const f of limits.files) {
+    mkdirSync(dirname(f.path), { recursive: true });
+    writeFileSync(f.path, f.content);
+  }
 }
 
 // ---------------------------------------------------------------- Pi
