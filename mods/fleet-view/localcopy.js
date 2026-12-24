@@ -33,7 +33,7 @@ const header = (values, meta, savedAt) => JSON.stringify({
   savedAt: savedAt == null ? null : new Date(savedAt).toISOString(),
   asOf: values.asOf == null ? null : new Date(values.asOf).toISOString(),
   complete: values.complete === true,
-  meta: { here: meta?.here ?? null, home: meta?.home ?? null, ...(meta?.cursors ? { cursors: meta.cursors } : {}) },
+  meta: { here: meta?.here ?? null, home: meta?.home ?? null, ...(meta?.cursors ? { cursors: meta.cursors } : {}), ...(meta?.caches ? { caches: meta.caches, at: meta.at ?? [] } : {}) },
 });
 
 /** The text of a saved copy (all at once; the window uses copyTextSliced). */
@@ -103,6 +103,11 @@ const metaOf = (m0) => {
   const m = m0 && typeof m0 === "object" ? m0 : {};
   return { here: typeof m.here === "string" && m.here ? m.here : null, home: typeof m.home === "string" && m.home ? m.home : null, ...(Array.isArray(m.cursors) ? { cursors: m.cursors } : {}) };
 };
+/** The meta a saved copy begins with, as it was given, or {}: a page's cache is weighed against the others before its values. */
+export function copyMeta(text) {
+  const from = String(text ?? "").indexOf("\n") + 1, end = text.indexOf("\n", from);
+  try { return JSON.parse(text.slice(from, end < 0 ? undefined : end))?.meta ?? {}; } catch { return {}; }
+}
 const NONE = () => ({ ok: false, meta: { here: null, home: null } });
 
 /**
