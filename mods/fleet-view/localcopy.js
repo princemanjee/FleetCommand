@@ -212,6 +212,20 @@ export function createRedraw({ now, after, every = 250, go }) {
 }
 
 /**
+ * Task P30.SS1.SH1.T33: asks for a redraw when the store's state is news. While it is down the window tries again every 10 s
+ * and shows the same words, so a try that fails the same way draws nothing (three draws of the whole window each before).
+ */
+export function newsOnly(request) {
+  let said = null;
+  return (s) => {
+    const words = s?.phase === "down" ? `down ${s.error ?? ""}` : null;
+    if (words !== null && words === said) return;
+    said = words;
+    request();
+  };
+}
+
+/**
  * The fill: `sources` are [{ name, everyMs, downMs, limitMs, read() }]; `read` resolves with whether it changed a value.
  * Each source reads at once, then every `everyMs` after a good read and `downMs` after a failed one; a read that has not
  * answered by `limitMs` fails. `onChange(name)` after a read that changed values; `onState(state)` after every read.

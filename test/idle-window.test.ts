@@ -7,9 +7,7 @@ import { join } from "node:path";
 import {
   resetReadTextFileHandler,
   resetSharedStore,
-  resetWindowState,
   setReadTextFileHandler,
-  setWindowState,
   sharedStore,
 } from "./herdr-mod-mock.ts";
 
@@ -117,13 +115,11 @@ describe("the page that waits for the live store", () => {
 
 describe("pulses in a window drawn in software", () => {
   afterEach(async () => {
-    resetReadTextFileHandler();
-    setWindowState({ buttons: false, active: true, platform: "macos" });
+    setReadTextFileHandler(async () => null);
     await lib.findStill();
-    resetWindowState();
+    resetReadTextFileHandler();
   });
-  const on = async (platform: string, keeper: string | null) => {
-    setWindowState({ buttons: false, active: true, platform });
+  const on = async (keeper: string | null) => {
     setReadTextFileHandler(async (p) =>
       p === "/usr/local/bin/fleet-install" ? keeper : null,
     );
@@ -132,10 +128,8 @@ describe("pulses in a window drawn in software", () => {
   };
 
   test("hold still in a FleetCommand Linux container only", async () => {
-    expect(await on("linux", "#!/bin/sh")).toBe(false);
-    expect(await on("linux", null)).toBe(true);
-    expect(await on("macos", "#!/bin/sh")).toBe(true);
-    expect(await on("windows", null)).toBe(true);
+    expect(await on("#!/bin/sh")).toBe(false);
+    expect(await on(null)).toBe(true);
   });
 
   test("every endless pulse of a page asks moving() first", () => {

@@ -3692,9 +3692,8 @@ const CONTAINER_KEEPER = "/usr/local/bin/fleet-install";
 /** Whether endless pulses run in this window: `.when(moving(), (e) => e.loop(...))`. */
 export const moving = () => shared("mp.still") !== true;
 export async function findStill() {
-  let linux = false;
-  try { linux = herdrApp.window?.().platform === "linux"; } catch {}
-  const still = linux && Boolean(await readTextFile(CONTAINER_KEEPER).catch(() => null));
+  // The file alone decides: at a cold start the window does not say its platform yet.
+  const still = Boolean(await readTextFile(CONTAINER_KEEPER).catch(() => null));
   if (still !== !moving()) setShared("mp.still", still);
 }
 // Decides, for one timer, whether this tick should read: while the window is hidden at most every
