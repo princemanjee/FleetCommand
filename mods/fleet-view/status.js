@@ -5,7 +5,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, exec, shared, setShared, spaces, panes, window as win } from "herdr";
-import { sharedRead, liveUsable, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, runningAgents } from "./lib.js";
+import { sharedReady, liveUsable, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, runningAgents } from "./lib.js";
 import { countKnown } from "./localcopy.js";
 import { demo, livePollNow, engineHas, loadLocalStats, statsOfMachine, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, liveAgent, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, machineOnline, shipCounts, fleetctlRate, fleetAgents, isWatcher } from "./lib.js";
 import { limitRows, limitTip, limitColor, refreshLimits } from "./sidebar.js";
@@ -134,7 +134,8 @@ export class Status {
     repeat(cx, LOCAL_EVERY, (cx) => this.probeLocal(cx), alive);
     watchData(cx, (cx) => cx.spawn(async (cx) => {
       const before = this.machines.map((m) => m.name).join(",");
-      const early = !sharedRead(); // a list read before the copy is in names this machine alone
+      // A list read before the copy is in names this machine alone, and the next round is 10 s away: wait for it.
+      const early = !(await sharedReady(cx));
       this.machines = await loadMachines();
       this.machinesRead = !early;
       const fromCopy = liveUsable() && liveProjectsReady(); // a read of the copy before its spacedocks were built is empty
