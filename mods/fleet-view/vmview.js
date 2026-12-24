@@ -284,7 +284,7 @@ export function machinesOverview(ws, t, cx) {
   const stats = vmStats();
   const bySlug = new Map((ws.projects ?? []).map((p) => [p.slug, p]));
   const rows = machines.map((m) => {
-    const st = stats[m.name];
+    const st = m.unheard ? undefined : stats[m.name]; // what was measured before it fell silent says nothing of now
     // A spacedock lives on its fleet's machine: this fleet's on this machine, another fleet's on that Sector.
     const livesOn = (p) => p.machines.includes(m.name) || (!p.herdr && !p.fm && (m.here ? isLocalFleet(p.fleet) : p.fleet === m.name));
     const projects = (m.demoProjects ?? (ws.projects ?? []).filter((p) => !p.loose && livesOn(p)).map((p) => p.slug)).map((s) => bySlug.get(s) ?? { slug: s, name: s }).filter(Boolean);

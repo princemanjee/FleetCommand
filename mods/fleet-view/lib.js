@@ -12,6 +12,7 @@ import { LiveValues, temporaryFolder } from "./livestore.js";
 import { loadCopy, loadCopySliced } from "./localcopy.js";
 import { seedValues, downNote, splitKey as liveSplitKey, token as liveToken } from "./livestore-read.js";
 import { asOfText } from "./chatsaved.js";
+import { DOWN_SILENT_MS, OWN_FRESH_MS, silentMachines } from "./ownread.js";
 import * as livePages from "./livepages.js";
 import { PAGES as STORE_PAGES, readsProject } from "./pagereads.js";
 import { isWatcher, isDecision, needsYouTotal } from "./counts.js";
@@ -435,7 +436,7 @@ export const openClipboard = () => setShared("mp.view", { kind: "clipboard" });
 export const openArtifacts = () => setShared("mp.view", { kind: "artifacts" });
 export const openMailbox = () => setShared("mp.view", { kind: "mailbox" });
 /** The one "Needs you" number: the activity bar, the Mailbox's header, the LCARS bar and the Dashboard show it (null: not read yet). */
-export const needsYouNow = () => needsYouTotal(shared("mp.mailboxN"), shared("mp.decisions")?.n);
+export const needsYouNow = () => { const d = shared("mp.decisions"); return needsYouTotal(shared("mp.mailboxN"), d?.old ? undefined : d?.n); };
 export const openDecisions = () => setShared("mp.view", { kind: "decisions", at: Date.now() });
 export const openDashboard = () => setShared("mp.view", { kind: "dashboard" });
 // Command palette (Ctrl+K; again closes). Lazy import: palette.js imports this file.
@@ -1197,10 +1198,66 @@ export const liveValues = () => LIVE.values;
 /** The live connection: { phase: null (not started) | "off" (no store joined) | "connecting" | "loading" | "live" | "down", error }. */
 export const liveState = () => LIVE.state;
 export function setLiveState(s) {
+  // Since when the store does not answer (a try that runs does not end it, only an answer does).
+  // A window it never answered has nothing newer to wait for: its values of other machines are old from the first failure.
+  if (s?.phase === "down") LIVE.downAt ??= LIVE.state?.liveAt || LIVE.state?.phase === "live" ? Date.now() : Date.now() - DOWN_SILENT_MS;
+  else if (s?.phase === "live" || s?.phase === "off") LIVE.downAt = null;
   LIVE.state = { ...s };
   // Values read from the store once are held for good: a break keeps them (decisions D4).
   if (s?.phase === "live") LIVE.held = true;
 }
+/**
+ * Task P30.SS1.SH1.T32: this machine's own records as they were read last (ownread.js state(): { at, error, machines, on }),
+ * lent by livestart.js. Once a read went well its values may be drawn, also where no page was ever kept here.
+ */
+export function setLiveOwn(st) {
+  LIVE.own = st ?? null;
+  if (st?.at && LIVE.values.size() > 0) LIVE.held = true;
+}
+export const liveOwn = () => LIVE.own ?? null;
+/**
+ * Whether the values of this machine are current: the store answers, or its own records were read within the last minute.
+ * Until then no count and no "Nothing waiting" is drawn from them as if it were so. True without a store.
+ */
+export function ownCurrent(now = Date.now()) {
+  if (demo() || !LIVE.here || !LIVE.pages || LIVE.state?.phase === "off" || LIVE.state?.phase === "live") return true;
+  return Boolean(LIVE.own?.at) && now - LIVE.own.at < OWN_FRESH_MS;
+}
+/** What a number or a "none" drawn from old values carries ("as of 04:36"); "" while they are current. */
+export const oldText = (now = Date.now()) => (ownCurrent(now) ? "" : asOfText(LIVE.own?.at ?? LIVE.values.asOf, new Date(now)));
+/** The machines not heard from: Map of the key name -> when each was last heard (ms) or null (ownread.js silentMachines). */
+export function silentNow(now = Date.now()) {
+  if (demo() || !LIVE.here || !LIVE.state?.phase || LIVE.state.phase === "off") return NO_MACHINE;
+  const v = LIVE.values, c = LIVE.silent;
+  if (c && c.values === v && c.rev === v.rev && c.own === LIVE.own && c.downAt === LIVE.downAt && c.phase === LIVE.state.phase && c.here === LIVE.here && now >= c.at && now - c.at < 1000) return c.out;
+  const machines = LIVE.own?.at && now - LIVE.own.at < OWN_FRESH_MS ? LIVE.own.machines : null;
+  // While the store answers this window's own core list stands in for it: a connected machine is there whatever its watcher does.
+  const known = machines ?? Object.values(FM.sync ?? {}).filter((r) => r?.machine && r.ok && now - (r.at ?? 0) < OWN_FRESH_MS).map((r) => ({ name: r.machine, connected: true }));
+  const out = silentMachines(v, { here: LIVE.here, now, live: LIVE.state.phase === "live", downAt: LIVE.downAt ?? null, machines: known });
+  LIVE.silent = { values: v, rev: v.rev, own: LIVE.own, downAt: LIVE.downAt, phase: LIVE.state.phase, here: LIVE.here, at: now, out };
+  return out;
+}
+const NO_MACHINE = new Map();
+// The same as a text: what is worked out from the values is worked out again when a machine falls silent or is back.
+const silentKey = () => [...silentNow().keys()].sort().join(",");
+/** When a machine, as the pages name it, was last heard from: undefined when it is heard, else ms or null (never). */
+export function silentSince(fleet) {
+  if (fleet == null || isLocalFleet(fleet)) return undefined;
+  return silentNow().get(liveToken(String(fleet)));
+}
+/** "not heard from since 04:36" for a machine that is silent (with the day when it is not today), else "". */
+export function silentText(fleet) {
+  const at = silentSince(fleet);
+  return at === undefined ? "" : heardText(at);
+}
+export const heardText = (at) => (at ? `not heard from since ${asOfText(at).replace(/^as of /, "")}` : "not heard from");
+/** How old the values of a silent machine are ("as of 04:36"), else "". */
+export function agedText(fleet) {
+  const at = silentSince(fleet);
+  return at === undefined ? "" : at ? asOfText(at) : "as of earlier";
+}
+/** The plan home as long as it is heard from, else this machine: its own records are the ones that are current. */
+const homeNow = () => (LIVE.home && LIVE.home !== LIVE.here && silentNow().has(liveToken(LIVE.home)) ? LIVE.here : LIVE.home ?? null);
 /**
  * Task P26.SS5.SH1.T1 (D10): the values live/last.json held when this window started, put into the live values so every page
  * draws at once while the store is down. A later live read replaces them. Returns whether any were held.
@@ -1262,7 +1319,7 @@ export async function liveListReady(ms = 5000) {
  */
 export const sharedRead = () => !liveWaiting() && (!liveListed() || (liveUsable() && liveBaseReady()));
 /** The same for what is counted from the projects (agents, ships): until then a bar says it is reading, never 0. */
-export const everyPageRead = () => sharedRead() && (!liveListed() || liveProjectsReady());
+export const everyPageRead = () => sharedRead() && (!liveListed() || (liveProjectsReady() && (!LIVE.own || ownCurrent() || Boolean(LIVE.own.error))));
 /** Resolves when the shared values are in (or after `ms`), so what waits for them starts then and not at the next draw. */
 export async function sharedReady(cx, ms = 5000) {
   for (const end = Date.now() + ms; !sharedRead() && Date.now() < end; )
@@ -1327,7 +1384,7 @@ export function projectCopy() {
   const at = slug ? parseSpacedockSlug(slug) : null;
   if (!at?.name) return null;
   const own = isLocalFleet(at.fleet) ? LIVE.here ?? null : liveToken(String(at.fleet));
-  const home = LIVE.home ? liveToken(LIVE.home) : null;
+  const home = homeNow() ? liveToken(homeNow()) : null;
   const atHome = home && LIVE.values.has("spacedocks", `${home}.${liveToken(at.name)}.listing`);
   return { name: at.name, machine: view().kind !== "project" && atHome ? home : own };
 }
@@ -1394,7 +1451,8 @@ export function liveDown() {
 }
 /** The note over every page while the store is down: { kind, text } or null (livestore-read.js downNote). */
 export function liveDownNote(now = new Date()) {
-  return downNote({ joined: Boolean(LIVE.here) && !demo(), phase: LIVE.state?.phase, held: Boolean(LIVE.held) && LIVE.values.size() > 0, asOf: LIVE.values.asOf }, (at) => asOfText(at, now));
+  return downNote({ joined: Boolean(LIVE.here) && !demo(), phase: LIVE.state?.phase, held: Boolean(LIVE.held) && LIVE.values.size() > 0, asOf: LIVE.values.asOf,
+    own: LIVE.own ? { at: ownCurrent(now.getTime()) ? LIVE.own.at : null, error: LIVE.own.error } : null }, (at) => asOfText(at, now));
 }
 // A program that reaches other machines: `--fleet <another>`, or one of the fleet-wide reads.
 const CROSS_MACHINE = [["screen", "fleet"], ["fleet", "ls"]];
@@ -1410,19 +1468,19 @@ export function isCrossMachineRead(positional) {
 export const liveBlockedReads = () => (globalThis.__fvLiveBlocked ??= { n: 0 }).n;
 export const LIVE_PENDING_ERR = "Finding out whether this machine uses the live store; no other machine is asked until then.";
 export const LIVE_DOWN_ERR = "The live store is not answering, so no other machine is asked; the last values stay until it is back.";
-const liveCtx = () => ({ here: LIVE.here, home: LIVE.home ?? null });
+const liveCtx = () => ({ here: LIVE.here, home: homeNow(), silent: silentNow(), heardText });
 /**
  * Task P30.SS1.SH1.T13: the values the pages are worked out from. In a window that loads page by page, a project that is not
  * in view is read from its summary (livepages.js pageValues); worked out once per change of the values or of the project.
  */
 function pageVals() {
-  const v = LIVE.values;
-  if (!LIVE.pages) return v;
-  const inView = viewKey();
+  const v = LIVE.values, silent = silentNow();
+  if (!LIVE.pages) return silent.size ? livePages.pageValues(v, null, { silent, summaries: false }) : v;
+  const inView = viewKey(), quiet = silentKey();
   const c = LIVE.pageVals;
-  if (c && c.values === v && c.rev === v.rev && c.inView === inView) return c.out;
-  const out = livePages.pageValues(v, inView?.endsWith("~") ? null : inView);
-  LIVE.pageVals = { values: v, rev: v.rev, inView, out };
+  if (c && c.values === v && c.rev === v.rev && c.inView === inView && c.quiet === quiet) return c.out;
+  const out = livePages.pageValues(v, inView?.endsWith("~") ? null : inView, { silent });
+  LIVE.pageVals = { values: v, rev: v.rev, inView, quiet, out };
   return out;
 }
 /** Whether the waste report's list is open: its text (over a megabyte) is read only then. */
@@ -1440,7 +1498,7 @@ export function wantWasteList(on) {
 function liveMemo(name, f) {
   const m = (LIVE.memo ??= new Map());
   const v = LIVE.values;
-  const stamp = `${v.rev}\0${LIVE.here ?? ""}\0${LIVE.home ?? ""}\0${LIVE.pages ? viewKey() ?? "" : ""}`;
+  const stamp = `${v.rev}\0${LIVE.here ?? ""}\0${LIVE.home ?? ""}\0${LIVE.pages ? viewKey() ?? "" : ""}\0${silentKey()}`;
   const had = m.get(name);
   if (had && had.values === v && had.stamp === stamp) return had.out;
   const out = f();
@@ -1479,10 +1537,14 @@ const PAGE_BUCKETS = ["decisions", "tasks", "spacedocks", "agents", "assimilatio
 function pageRev() {
   const v = LIVE.values;
   const rev = typeof v.revOf === "function" ? v.revOf(...PAGE_BUCKETS) : v.rev;
-  return LIVE.pages ? `${rev}|${viewKey() ?? ""}` : rev; // another project in view reads other values
+  const quiet = silentKey(); // a machine fell silent, or is back: its agents and its age change
+  if (!LIVE.pages) return quiet ? `${rev}~${quiet}` : rev;
+  return `${rev}|${viewKey() ?? ""}${quiet ? `~${quiet}` : ""}`; // another project in view reads other values
 }
 // The project in view changed: it and the one before it are read from other values now, so both are built again.
 function dirtyInView(d) {
+  const quiet = silentKey();
+  if ((d.quiet ?? "") !== quiet) { d.quiet = quiet; d.all = true; }
   const now = LIVE.pages ? viewKey() : null;
   if (d.inView === now) return;
   for (const x of [d.inView, now]) if (x) d.set.add(x.slice(x.indexOf(".") + 1).replace("~", ""));
@@ -1680,7 +1742,7 @@ export const liveAssimilationsNow = () => liveMemo("assimilations", () => livePa
 /** The Dashboard's ledger records of one project per day, from the live values. */
 export const liveEventsNow = (project, sinceMs = 0) => liveMemo(`events\0${project?.slug ?? project?.name ?? ""}\0${Math.floor(sinceMs / 60000)}`, () => livePages.liveEvents(LIVE.values, { ...liveCtx(), sinceMs }, project));
 /** The plan home as `plan home --json` gives it to the conversation join: { home, here }. */
-export const liveHomeInfo = () => ({ home: LIVE.home ?? null, here: Boolean(LIVE.home) && LIVE.home === LIVE.here });
+export const liveHomeInfo = () => { const home = homeNow(); return { home, here: Boolean(home) && home === LIVE.here }; };
 /** One project's open questions and approvals as a conversation, from the live values. */
 export const liveConversationNow = (project) => livePages.liveConversation(LIVE.values, liveCtx(), project);
 // Everything fleet-wide (the last answer of `screen fleet`), or null when fleetctl has never answered.
@@ -1777,7 +1839,9 @@ export async function spacedockData(sd, { events = false } = {}) {
 // The listing's name for the plan home ("local" when it is this machine), from the last `screen fleet` answer, or null
 // (task P10.SS1.SH1.T92): the pages that pick one copy of a project pick the home's, so every machine shows the same.
 export function planHomeFleetNow() {
-  const f = ST.fleet?.val?.planHome?.fleet ?? (liveUsable() && LIVE.home ? (LIVE.home === LIVE.here ? "local" : LIVE.home) : null);
+  const home = liveUsable() ? homeNow() : null;
+  if (home && home !== LIVE.home) return "local"; // the plan home is not heard from (task P30.SS1.SH1.T32)
+  const f = ST.fleet?.val?.planHome?.fleet ?? (home ? (home === LIVE.here ? "local" : home) : null);
   return f ? (isLocalFleet(f) ? "local" : String(f)) : null;
 }
 // For the status bar's tooltip: what each refresh did last.
@@ -2397,6 +2461,7 @@ export function isHereMachine(m) {
 }
 export function machineOnline(m, stats) {
   const name = typeof m === "string" ? m : m?.name;
+  if (m?.unheard) return false; // task P30.SS1.SH1.T32: nothing says it runs, whatever was read of it before
   // A degraded member is reached (T131): it is never counted offline.
   if (machineDegraded(m)) return true;
   // Task P10.SS1.SH1.T231: the machine this window runs on is never offline while the window runs.
@@ -4451,6 +4516,9 @@ export function newerCopy(a, b) {
   if (plan) return plan > 0;
   const task = taskStamp(a.x) - taskStamp(b.x);
   if (task) return task > 0;
+  // Task P30.SS1.SH1.T32: of two that read alike, never the copy of a machine not heard from: it is drawn with its age.
+  const qa = silentSince(a.p?.fleet) !== undefined;
+  if (qa !== (silentSince(b.p?.fleet) !== undefined)) return !qa;
   const sa = String(a.x?.status ?? ""), sb = String(b.x?.status ?? "");
   if (sa !== sb) return sa > sb;
   // Task P10.SS1.SH1.T112: copies that tie on all of that (the Linux containers, made from one image, carry plan
@@ -4840,6 +4908,8 @@ export function vmHealth(st, m = null) {
   // Task P10.SS1.SH1.T231: this window runs on this machine, so it is Online whatever its own stats read said (a read not
   // done yet or one that failed while the live store was down showed "prince-desktop (this machine) Offline").
   if (isHereMachine(m) && !st?.ok) return ["Online", OK];
+  // Task P30.SS1.SH1.T32: nothing was heard from it, so whatever this window measured of it is old.
+  if (m?.unheard) return ["Not heard from", BAD];
   // From the local copy (T13); a connected machine with no recent watcher pass is Reachable with no stats, never Offline.
   // The copy's word wins over this window's own probe (the PC's probe of the containers failed and every row said Offline
   // beside "core: connected"); a good probe still tells Degraded.
