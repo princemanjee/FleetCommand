@@ -32,10 +32,11 @@ import {
   QUOTA_RESUMED_EVENT,
   quotaContinuePass,
   ROUTE_RECOVERED_MESSAGE,
+  resumeQuotaHolds,
 } from "../src/quota-continue.ts";
 import { runRouteCommand } from "../src/route.ts";
-import { launchShip } from "../src/ship.ts";
 import { BUDGET_RESUMED_KIND } from "../src/shield.ts";
+import { launchShip } from "../src/ship.ts";
 import { type StaleTracker, scanStale } from "../src/stale.ts";
 import {
   createSupervisorRuntime,
@@ -434,6 +435,43 @@ describe("quota hold and resume at reset time", () => {
     });
     expect(p6.held).toHaveLength(1);
     expect(p6.held[0]?.resets_at).toBe("2026-12-18T21:00:00.000Z");
+  });
+
+  test("a held Commander whose terminal is left with only a shell is typed nothing, and its hold is dropped (P30.SS1.SH1.T30)", async () => {
+    const home = join(base, "home-shell");
+    await sampleRepo(home, "repo-shell");
+    const term = makeTerminal("t-shell", {
+      shipClass: "claude-code",
+      spacedock: "repo-shell",
+      task: "t1",
+      ship: "s1",
+    });
+    const core = fakeCore([term], {
+      "t-shell": "You've hit your limit · resets 5pm (UTC)\n>",
+    });
+    const at = (time: string) => ({
+      fleetHome: home,
+      now: new Date(`2026-12-18T${time}:00.000Z`),
+    });
+    await quotaContinuePass(core.client, at("14:00"));
+    expect(heldCommandersOf(home)).toHaveLength(1);
+
+    // The core lost its program: the same terminal is live with only a shell in it.
+    const zsh = ["/bin/zsh", "-l"];
+    term.argv = zsh;
+    term.foreground = { argv: zsh, cwd: "/", name: "zsh", pid: 7 };
+    term.status = null;
+    // On route recovery and at the reset time alike.
+    const recovered = await resumeQuotaHolds(core.client, {
+      ...at("15:00"),
+      reason: "route_recovered",
+    });
+    expect(recovered).toEqual([]);
+    expect(heldCommandersOf(home)).toEqual([]);
+    const reset = await quotaContinuePass(core.client, at("17:00"));
+    expect(reset.held).toEqual([]);
+    expect(reset.resumed).toEqual([]);
+    expect(core.sent).toEqual([]);
   });
 
   test("Antigravity fake screen holds Commander with resets_at, handles blocked state, and ignores non-watched classes", async () => {

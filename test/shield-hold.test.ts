@@ -599,6 +599,55 @@ describe("hold and resume against a scripted core", () => {
     expect(r3.hold?.limit_usd).toBe(5);
   });
 
+  test("a held agent whose terminal is left with only a shell is typed nothing (P30.SS1.SH1.T30)", async () => {
+    const fleetHome = join(base, "home-shell");
+    mkdirSync(fleetHome, { recursive: true });
+    process.env.FLEET_HOME = fleetHome;
+    const repo = await makeRepo(fleetHome, "dock-shell");
+    await launchShip(repo, "s1", { budgetUsd: 5 });
+    const zsh = ["/bin/zsh", "-l"];
+    const shell = {
+      argv: zsh,
+      foreground: { argv: zsh, cwd: "/", name: "zsh", pid: 7 },
+      status: null,
+    };
+    const labels = {
+      [LABEL_SHIP]: "s1",
+      [LABEL_SPACEDOCK]: "dock-shell",
+      [LABEL_ROLE]: "commander",
+      "fleet.class": "claude-code",
+    };
+    const core = scriptedCore([
+      // One found by its Ship's labels, one only by its address in the hold.
+      makeTerminal({ address: "shell1", labels, ...shell }),
+      makeTerminal({
+        address: "shell2",
+        labels: { "fleet.class": "claude-code" },
+        ...shell,
+      }),
+      makeTerminal({
+        address: "agent1",
+        labels,
+        status: { state: "idle" } as never,
+      }),
+    ]);
+    setBudgetHold(repo, "s1", {
+      reason: "budget",
+      limit: "daily",
+      rank: "commander",
+      key: "k",
+      held_at: "2026-11-20T10:00:00.000Z",
+      resets_at: "2026-11-21T00:00:00.000Z",
+      held_agents: ["shell1", "shell2", "agent1"],
+    });
+    const r = await resumeShip(
+      { root: repo, ship: "s1" },
+      { fleetHome, client: core.client, now: new Date("2026-11-21T00:00:01Z") },
+    );
+    expect(r.resumedAgents).toEqual(["agent1"]);
+    expect(core.sent.map((s) => s.terminal)).toEqual(["agent1"]);
+  });
+
   test("applyShields resumes a held Ship when its bridge log limit is raised, and resumeExpiredShips resumes on window reset", async () => {
     const fleetHome = join(base, "home-auto");
     mkdirSync(fleetHome, { recursive: true });
