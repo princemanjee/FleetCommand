@@ -5,7 +5,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, exec, shared, setShared, spaces, panes, window as win } from "herdr";
-import { liveUsable, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, runningAgents } from "./lib.js";
+import { everyPageRead, liveUsable, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, runningAgents } from "./lib.js";
 import { countKnown } from "./localcopy.js";
 import { demo, livePollNow, engineHas, loadLocalStats, statsOfMachine, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, liveAgent, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, machineOnline, shipCounts, fleetctlRate, fleetAgents, isWatcher } from "./lib.js";
 import { limitRows, limitTip, limitColor, refreshLimits } from "./sidebar.js";
@@ -134,7 +134,9 @@ export class Status {
     repeat(cx, LOCAL_EVERY, (cx) => this.probeLocal(cx), alive);
     watchData(cx, (cx) => cx.spawn(async (cx) => {
       const before = this.machines.map((m) => m.name).join(",");
+      const early = !everyPageRead(); // a list read before the copy is in names this machine alone
       this.machines = await loadMachines();
+      this.machinesRead = !early;
       const fromCopy = liveUsable() && liveProjectsReady(); // a read of the copy before its spacedocks were built is empty
       this.projects = await listAllProjects().catch(() => []);
       this.projectsFromCopy = fromCopy && liveUsable();
@@ -244,7 +246,7 @@ export class Status {
     const working = p ? p.agents.filter((a) => !isWatcher(a)).map((a) => liveAgent(p, a.name)).filter((a) => a?.status === "working").length : 0;
     // The map counts with every Task loaded; while it has done so lately its number is the one shown here.
     const mapped = shared("mp.mapCounts");
-    const waiting = mapped && Date.now() - mapped.at < 60000 ? mapped.waiting : shipCounts(this.projects ?? [], { tasksKnown: false }).waiting;
+    const waiting = mapped && Date.now() - mapped.at < 60000 ? mapped.waiting : shipCounts(liveUsable() && liveProjectsReady() ? liveProjectsNow() : (this.projects ?? []), { tasksKnown: false }).waiting;
     const stats = demo() ? vmStats() : this.stats;
     const offline = this.machines.filter((m) => machineOnline(m, stats) === false).map((m) => m.name);
     const out = [];
@@ -274,13 +276,13 @@ export class Status {
       out.push({ id: "live", side: "l", dot: ok ? OK : lv.phase === "down" ? BAD : WARN, color: ok ? undefined : lv.phase === "down" ? BAD : undefined, text,
         tip: `${ok ? `Read from the live store${asOf}: ${lv.keys} values.` : lv.error ?? "Reading the live store."}${next}\nEnter: poll now.`, go: () => livePollNow() });
     }
-    out.push({ id: "wait", side: "r", dot: waiting ? WARN : null, color: waiting ? WARN : t.dim, text: waiting ? `${waiting} waiting for orders` : "0 waiting for orders", tip: "Ships waiting for your orders (the map's Federation Space) · Enter: jump to one stopped at a prompt (Ctrl+J)",
+    out.push({ id: "wait", side: "r", dot: waiting ? WARN : null, color: waiting ? WARN : t.dim, text: waiting || known ? `${waiting} waiting for orders` : "orders: reading…", tip: "Ships waiting for your orders (the map's Federation Space) · Enter: jump to one stopped at a prompt (Ctrl+J)",
       go: () => modOf("attention", () => import("./attention.js")).then((m) => m.jumpNextWaiting()) });
     const meterItem = (id, label, v, color, tip) => ({ id, side: "r", text: `${label} ${pct(v)}`, bars: [this.local[id], color], tip, go: () => {} });
     out.push(meterItem("cpu", "CPU", s?.cpu, t.accent, "This computer: CPU"));
     out.push(meterItem("ram", "RAM", s ? ratio(s.ramUsed, s.ramTotal) : NaN, "#7fa9cf", "This computer: memory"));
     out.push(meterItem("disk", "Disk", s ? ratio(s.diskUsed, s.diskTotal) : NaN, OK, storeTip));
-    out.push({ id: "vms", side: "r", icon: "server", dot: offline.length ? BAD : this.machines.length ? OK : t.dim, text: `${this.machines.length - offline.length}/${this.machines.length} online`,
+    out.push({ id: "vms", side: "r", icon: "server", dot: offline.length ? BAD : this.machines.length ? OK : t.dim, text: this.machinesRead || demo() ? `${this.machines.length - offline.length}/${this.machines.length} online` : "machines: reading…",
       tip: (offline.length ? `Offline: ${offline.join(", ")}\nEnter: open ${offline[0]}` : "Machines online · Enter: Machines explorer") + fleetctlTip(),
       go: () => { if (offline.length) { openVm(offline[0]); showCenter("mp-view"); } else { setShared("mp.explorer", "vms"); setShared("mp.focus", { to: "sidebar", reveal: "vms", at: Date.now() }); } } });
     for (const r of limitRows()) {
