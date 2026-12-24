@@ -3,7 +3,7 @@
 //   1. The backup cannot be written (a file stands where its folder goes). Decision 1 is answered with own words: the
 //      whole answer must be in `<fleet home>/owner-inputs/first.jsonl`, and the answer must land.
 //   2. The file is taken away: the same window writes the answer into its backup by itself.
-//   3. Decisions 2 and 3 are answered straight after each other: all three are in the ledger, once each.
+//   3. Decisions 2, 3 and 4 are answered in a row: all four are in the ledger, once each.
 //   bun dev/t24-first-write-window.ts <out folder>
 import { spawnSync } from "node:child_process";
 import {
@@ -59,7 +59,7 @@ const gen = join(appHome, "mods", "fleet-view", ".gen");
 const backup = join(gen, "owner-inputs");
 const first = join(home, "owner-inputs", "first.jsonl");
 const TASK = "P1.SS1.SH1.T1";
-const IDS = [1, 2, 3].map((n) => `${TASK}.D${n}`);
+const IDS = [1, 2, 3, 4].map((n) => `${TASK}.D${n}`);
 const WORDS = IDS.map(
   (id) => `T24 proof words for ${id}: kept whole, to the last word.`,
 );
@@ -221,14 +221,14 @@ try {
         return (
           JSON.parse(readFileSync(join(appHome, "shared.json"), "utf8"))[
             "mp.decisions"
-          ]?.n === 3
+          ]?.n === 4
         );
       } catch {
         return false;
       }
     },
     180_000,
-    "the window shows three decisions waiting",
+    "the window shows four decisions waiting",
     "fleet-view.go:decisions",
   );
 
@@ -276,23 +276,24 @@ try {
     "the window wrote answer 1 into its backup by itself",
   );
 
-  note("---- 3. two more answers, straight after each other");
+  note("---- 3. three more answers in a row");
   await submit(1);
   await submit(2);
+  await submit(3);
   await until(
-    () => delivered(1) && delivered(2),
+    () => delivered(1) && delivered(2) && delivered(3),
     60_000,
-    "answers 2 and 3 landed",
+    "answers 2, 3 and 4 landed",
   );
   await until(
-    () => ledger("owner.input").length >= 3,
+    () => ledger("owner.input").length >= 4,
     60_000,
-    "the ledger holds the three answers",
+    "the ledger holds the four answers",
   );
   await sleep(3000);
   const rows = ledger("owner.input").map((e) => e.data as Row);
   check(
-    rows.length === 3 &&
+    rows.length === 4 &&
       IDS.every((id, i) =>
         rows.some((r) => r.where === id && r.words === WORDS[i]),
       ),
@@ -300,14 +301,14 @@ try {
   );
   const open = JSON.parse(fc(["hold", "list", "--json"]) || "[]") as Row[];
   check(open.length === 0, `no decision is left open (${open.length})`);
-  run(["shot", join(out, "after-3.png")]);
+  run(["shot", join(out, "after-4.png")]);
   const listed = fc(
     `owner-inputs --since today --dir ${backup} --root ${repo}`.split(" "),
   );
   note(listed);
   check(
-    (listed.match(/backup ✓ +ledger ✓ +copy ✓ +delivered/g) ?? []).length === 3,
-    "fleetctl owner-inputs lists all three, every copy made and delivered",
+    (listed.match(/backup ✓ +ledger ✓ +copy ✓ +delivered/g) ?? []).length === 4,
+    "fleetctl owner-inputs lists all four, every copy made and delivered",
   );
 } catch (e) {
   failed++;
