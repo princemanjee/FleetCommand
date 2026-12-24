@@ -1304,7 +1304,7 @@ export function livePageWait() {
 function ownStillComing() {
   const c = projectCopy();
   if (LIVE.ownDrawn || !LIVE.stepper || !c?.machine || !readsProject(view(), { project: c.name, machine: c.machine })) return false;
-  if (LIVE.pages.ready() ? LIVE.proj?.inView !== copyInView() : LIVE.pages.opening?.()) return true;
+  if (LIVE.pages.ready() ? LIVE.proj?.inView !== viewKey() : LIVE.pages.opening?.()) return true;
   LIVE.ownDrawn = true;
   return false;
 }
@@ -1338,6 +1338,9 @@ function copyInView() {
   const c = projectCopy();
   return c?.machine && readsProject(view(), { project: c.name, machine: c.machine }) ? `${c.machine}.${liveToken(c.name)}` : null;
 }
+// The same with a "~" after it while that copy came from a cache older than the summaries: its summary is then drawn over it
+// until it is read, or an agent that ended since was drawn at work (task P30.SS1.SH1.T19).
+const viewKey = () => { const at = copyInView(); return at && LIVE.pages?.behind?.() ? `${at}~` : at; };
 /** The plan home's name in the store's keys, or null. */
 export const liveHomeName = () => LIVE.home ?? null;
 // Task P26.SS4.SH1.T1: this machine's name in the store's keys (join.json's machine) and the plan home's, set once at
@@ -1415,10 +1418,10 @@ const liveCtx = () => ({ here: LIVE.here, home: LIVE.home ?? null });
 function pageVals() {
   const v = LIVE.values;
   if (!LIVE.pages) return v;
-  const inView = copyInView();
+  const inView = viewKey();
   const c = LIVE.pageVals;
   if (c && c.values === v && c.rev === v.rev && c.inView === inView) return c.out;
-  const out = livePages.pageValues(v, inView);
+  const out = livePages.pageValues(v, inView?.endsWith("~") ? null : inView);
   LIVE.pageVals = { values: v, rev: v.rev, inView, out };
   return out;
 }
@@ -1437,7 +1440,7 @@ export function wantWasteList(on) {
 function liveMemo(name, f) {
   const m = (LIVE.memo ??= new Map());
   const v = LIVE.values;
-  const stamp = `${v.rev}\0${LIVE.here ?? ""}\0${LIVE.home ?? ""}\0${LIVE.pages ? copyInView() ?? "" : ""}`;
+  const stamp = `${v.rev}\0${LIVE.here ?? ""}\0${LIVE.home ?? ""}\0${LIVE.pages ? viewKey() ?? "" : ""}`;
   const had = m.get(name);
   if (had && had.values === v && had.stamp === stamp) return had.out;
   const out = f();
@@ -1476,13 +1479,13 @@ const PAGE_BUCKETS = ["decisions", "tasks", "spacedocks", "agents", "assimilatio
 function pageRev() {
   const v = LIVE.values;
   const rev = typeof v.revOf === "function" ? v.revOf(...PAGE_BUCKETS) : v.rev;
-  return LIVE.pages ? `${rev}|${copyInView() ?? ""}` : rev; // another project in view reads other values
+  return LIVE.pages ? `${rev}|${viewKey() ?? ""}` : rev; // another project in view reads other values
 }
 // The project in view changed: it and the one before it are read from other values now, so both are built again.
 function dirtyInView(d) {
-  const now = LIVE.pages ? copyInView() : null;
+  const now = LIVE.pages ? viewKey() : null;
   if (d.inView === now) return;
-  for (const x of [d.inView, now]) if (x) d.set.add(x.slice(x.indexOf(".") + 1));
+  for (const x of [d.inView, now]) if (x) d.set.add(x.slice(x.indexOf(".") + 1).replace("~", ""));
   d.inView = now;
 }
 // Task P30.SS1.SH1.T13: also moves when a stepwise build of the spacedocks finished, so a page that read the list before

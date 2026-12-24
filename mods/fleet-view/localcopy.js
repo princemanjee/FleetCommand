@@ -103,10 +103,13 @@ const metaOf = (m0) => {
   const m = m0 && typeof m0 === "object" ? m0 : {};
   return { here: typeof m.here === "string" && m.here ? m.here : null, home: typeof m.home === "string" && m.home ? m.home : null, ...(Array.isArray(m.cursors) ? { cursors: m.cursors } : {}) };
 };
-/** The meta a saved copy begins with, as it was given, or {}: a page's cache is weighed against the others before its values. */
+/** The meta a saved copy begins with, with when it was `saved` (ms), or {}: a page's cache is weighed against the others before its values. */
 export function copyMeta(text) {
   const from = String(text ?? "").indexOf("\n") + 1, end = text.indexOf("\n", from);
-  try { return JSON.parse(text.slice(from, end < 0 ? undefined : end))?.meta ?? {}; } catch { return {}; }
+  try {
+    const h = JSON.parse(text.slice(from, end < 0 ? undefined : end));
+    return { ...h?.meta, saved: Date.parse(h?.savedAt ?? "") || 0 };
+  } catch { return {}; }
 }
 const NONE = () => ({ ok: false, meta: { here: null, home: null } });
 

@@ -121,8 +121,12 @@ describe("the page on screen before its values are read", () => {
 });
 
 /** One window on `home`: its values and page caches, filled by `poll` from the store. */
-function windowOn(home: string, s: FakeStore, kind = "dashboard") {
-  const values = new store.LiveValues();
+function windowOn(
+  home: string,
+  s: FakeStore,
+  kind = "dashboard",
+  values: Any = new store.LiveValues(),
+) {
   const cursors = new Map();
   const pages = cache.createPages({
     values,
@@ -291,6 +295,53 @@ describe("the first page's own small slice", () => {
       expect(c.values.get("agents", "pc.Alpha.T7").live).toBeUndefined();
       await c.poll();
       expect(c.values.get("agents", "pc.Alpha.T7").live).toBeUndefined();
+    }));
+
+  test("a page's cache older than the shared one: its summary says who runs, until the page is read", () =>
+    withHome(async (home) => {
+      const s = new FakeStore();
+      const summary = (agents: Any) =>
+        s.put("spacedocks", "pc.Alpha.summary", {
+          agents,
+          open: [],
+          recent: [],
+        });
+      const T7 = { task: "T7", class: "claude-code" };
+      const working = { ...T7, live: { status: "working" } };
+      s.put("fleet", "pc._.machine", { name: "pc", version: NEWER });
+      s.put("spacedocks", "pc.Alpha.listing", { name: "Alpha" });
+      s.put("agents", "pc.Alpha.T7", working);
+      summary({ T7: working });
+      await windowOn(home, s, "tasks-page").poll();
+      await sleep(5);
+      s.put("agents", "pc.Alpha.T7", T7);
+      summary({});
+      await windowOn(home, s, "mailbox").poll(); // only the shared cache is saved again
+      // What Tasks lists, through lib.js as the window draws it.
+      const c = windowOn(home, s, "tasks-page", lib.liveValues());
+      await c.pages.open();
+      expect(c.values.get("agents", "pc.Alpha.T7")).toEqual(working);
+      lib.setLiveWho({ here: "pc", home: "pc" });
+      lib.setLiveState({ phase: "live" });
+      lib.setLivePages(c.pages);
+      mock.sharedStore.set("mp.view", { kind: "tasks-page" });
+      const slug = lib.liveProjectsNow().find((p: Any) => p.name === "Alpha");
+      mock.sharedStore.set("mp.project", slug.slug);
+      const runs = () =>
+        lib
+          .liveProjectsNow()
+          .flatMap((p: Any) => p.agents)
+          .filter((a: Any) => a.liveStatus)
+          .map((a: Any) => a.task);
+      expect(c.pages.behind()).toBe(true);
+      expect(runs()).toEqual([]);
+      await c.poll();
+      expect(c.pages.behind()).toBe(false);
+      expect(runs()).toEqual([]);
+      lib.setLivePages(null);
+      lib.setLiveState({ phase: "off" });
+      mock.sharedStore.delete("mp.view");
+      mock.sharedStore.delete("mp.project");
     }));
 
   test("a cache an older build saved is drawn, and read whole again", () =>
