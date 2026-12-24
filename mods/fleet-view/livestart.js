@@ -153,7 +153,12 @@ export function startLiveStore(cx, { why = "open" } = {}) {
         setLivePending(false); liveProjectsNow(); redraw.request();
         await sleep(1);
       };
-      const r = holdPageCache(await pages.open(drawShared));
+      const drawOwn = async () => {
+        trace(`${pages.current()}: its own part in ${Date.now() - from} ms`);
+        liveProjectsNow(); copyChanged(); redraw.request();
+        await sleep(1);
+      };
+      const r = holdPageCache(await pages.open(drawShared, drawOwn));
       trace(`${pages.current()} from its cache: ${pages.ready()} in ${Date.now() - from} ms`);
       setShared("mp.liveSeed", { ms: Date.now() - from, page: pages.current(), ok: r.ok, ready: pages.ready(), home, at: Date.now() });
       // Task P10.SS1.SH1.T231: the runtime stops a slice of script that runs too long, without a word; the redraw that

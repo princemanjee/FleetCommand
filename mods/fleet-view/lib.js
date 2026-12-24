@@ -3423,6 +3423,8 @@ export async function loadEvents(slug, { brief = false } = {}) {
   // Task P30.SS1.SH1.T13 (message 29): the project in view's messages, on every machine, are in the local copy: no program
   // is asked, here or there. Not read yet, or not to be read now, is said (chatUnread), never "No messages yet".
   if (liveUsable() && livePaged() && projectInView() === sd.name) {
+    // Task P30.SS1.SH1.T19: its cache is going in right now; asked once and given up, Activity said "Reading…" for good.
+    for (let n = 0; n < 100 && !LIVE.pages.chatReady?.() && LIVE.pages.opening?.(); n++) await pause(20);
     if (!LIVE.pages.chatReady?.()) return failed(LIVE.state?.phase === "down" ? "down" : "reading");
     return kept(mapLedgerEvents(livePages.liveLogRecords(LIVE.values, liveCtx(), sd)));
   }

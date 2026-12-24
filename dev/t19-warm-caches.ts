@@ -169,6 +169,43 @@ export async function warmPageCaches(o: {
     await plan.done();
     said.push(`cache ${pages.current()} filled in ${Date.now() - from} ms`);
   }
+  // The Services page keeps its last list: here the one of the first machine that has one, asked as the page asks for it.
+  // The rows are made here as servicesview.js serviceRows makes them: that file loads only inside a window.
+  const others = values
+    .keys("fleet")
+    .map((k: string) => read.splitKey(k)?.machine)
+    .filter((m: string) => m && m !== join0.machine && !m.startsWith("fc-"));
+  for (const fleet of ["local", ...new Set<string>(others)]) {
+    const r = spawnSync(
+      "fleetctl",
+      [
+        ...(fleet === "local" ? [] : ["--fleet", fleet]),
+        "services",
+        "list",
+        "--json",
+      ],
+      { encoding: "utf8", timeout: 30_000 },
+    );
+    if (r.status !== 0) continue;
+    const rows = (JSON.parse(r.stdout).services ?? []).map((s: Any) => ({
+      name: s.name,
+      what: s.what ?? "",
+      host: s.host ?? null,
+      mayRunOn: s.may_run_on ?? [],
+      locked: s.locked || null,
+      movable: s.movable === true && !s.locked,
+      state: s.state ?? "unknown",
+      saw: s.saw ?? "",
+      keeper: s.keeper ?? null,
+      fleet,
+    }));
+    if (!rows.length) continue;
+    const at = join(o.home, "live", "pages", "services--all");
+    mkdirSync(at, { recursive: true });
+    writeFileSync(join(at, "last.json"), JSON.stringify({ rows }));
+    said.push(`services listed on ${fleet}: ${rows.length}`);
+    break;
+  }
   if (errors.length) throw new Error(errors.join("; "));
   return [`plan home ${planHome}; ${values.size()} values`, ...said];
 }

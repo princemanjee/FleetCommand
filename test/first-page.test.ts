@@ -229,6 +229,58 @@ describe("the first page's own small slice", () => {
       expect(b.pages.ready()).toBe(true);
     }));
 
+  const LONG = { desc: "long ".repeat(50), detail: { why: "w" } };
+  test("a project's Tasks are drawn without their long texts first; the texts follow", () =>
+    withHome(async (home) => {
+      const s = olderFleet();
+      s.put("tasks", "pc.Alpha.T2", { id: "T2", status: "todo", ...LONG });
+      await windowOn(home, s, "tasks-page").poll();
+      const b = windowOn(home, s, "tasks-page");
+      let first: Any = null;
+      await b.pages.open(null, () => {
+        first = b.values.get("tasks", "pc.Alpha.T2");
+      });
+      expect(first).toEqual({ id: "T2", status: "todo", cut: true });
+      const whole = { id: "T2", status: "todo", ...LONG };
+      expect(b.values.get("tasks", "pc.Alpha.T2")).toEqual(whole);
+      // A quiet read brings nothing, a change is read.
+      s.put("tasks", "pc.Alpha.T2", { ...whole, status: "done" });
+      await b.poll();
+      expect(b.values.get("tasks", "pc.Alpha.T2")).toEqual({
+        ...whole,
+        status: "done",
+      });
+    }));
+
+  test("a project's messages are in before the page is drawn from its own part", () =>
+    withHome(async (home) => {
+      const s = olderFleet();
+      await windowOn(home, s, "project").poll();
+      const b = windowOn(home, s, "project");
+      let chatIn: Any = null;
+      await b.pages.open(null, () => {
+        chatIn = b.pages.chatReady();
+      });
+      expect(chatIn).toBe(true);
+    }));
+
+  test("a window without the texts' cache reads the Tasks whole", () =>
+    withHome(async (home) => {
+      const s = olderFleet();
+      const whole = { id: "T2", status: "todo", ...LONG };
+      s.put("tasks", "pc.Alpha.T2", whole);
+      const a = windowOn(home, s, "tasks-page");
+      await a.poll();
+      rmSync(join(home, "live", "pages", cache.textName(a.pages.current())), {
+        recursive: true,
+      });
+      const b = windowOn(home, s, "tasks-page");
+      await b.pages.open();
+      expect(b.values.get("tasks", "pc.Alpha.T2").cut).toBe(true);
+      await b.poll();
+      expect(b.values.get("tasks", "pc.Alpha.T2")).toEqual(whole);
+    }));
+
   test("the money is in every page's slice", () => {
     for (const k of ["mac._.panel", "mac._.history", "mac._.waste"])
       expect([k, reads.inReads(reads.BASE, "spend", k)]).toEqual([k, true]);
