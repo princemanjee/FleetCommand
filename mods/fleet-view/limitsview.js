@@ -10,7 +10,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { shared, setShared } from "herdr";
-import { demo, hp, button, card, cardHeader, empty, iconEl, meter, showCenter, OK, WARN, BAD, INFO, liveHandle, liveUsable, liveProjectsReady, liveProjectsNow, runningByClass, liveDirector, isLocalFleet, fleetLabel } from "./lib.js";
+import { demo, hp, button, card, cardHeader, empty, iconEl, meter, showCenter, OK, WARN, BAD, INFO, liveHandle, liveUsable, liveProjectsReady, liveProjectsNow, runningByClass, liveDirector, isLocalFleet, fleetLabel, liveListed, liveListReady } from "./lib.js";
 import { segmented, switchEl } from "./form.js";
 import { skeleton } from "./ide.js";
 import * as M from "./limitsmodel.js";
@@ -59,6 +59,7 @@ export async function loadLimits({ force = false } = {}) {
   if (!force && S.at && Date.now() - S.at < RELOAD_MS) return;
   S.busy = true;
   try {
+    if (liveListed()) await liveListReady();
     // The charter with the limits is on another machine: its numbers are in the local copy, and no program here can read
     // them ("no registered spacedock has a [director] table", all the Mac's page said; task P30.SS1.SH1.T13).
     const held = demo() || !liveUsable() || !liveProjectsReady() ? null : liveDirector();
