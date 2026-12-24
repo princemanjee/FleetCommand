@@ -161,6 +161,27 @@ async function proof(repo: string, folder: string, pages: string) {
   return { code, out: x.out.join("\n"), err: x.err.join("\n") };
 }
 
+// Task P30.SS1.SH1.T13: a proof was recorded from a run whose window log said a step had been cut off.
+describe("a window whose own log says a step was cut off", () => {
+  test("is no proof, whatever its pictures show; the same pictures with a clean log are", async () => {
+    const repo = await repoWithBranch({
+      "mods/fleet-view/dashboard.js": "x\n",
+    });
+    const dir = pictures(["dashboard.png"]);
+    const log = join(dir, "window-output.log");
+    writeFileSync(
+      log,
+      "WARN a reload\n\x1b[31mERROR\x1b[0m error in gpui.spawn: interrupted\n",
+    );
+    const no = await proof(repo, dir, "dashboard");
+    expect(no.code).toBe(1);
+    expect(no.err).toContain("cut off (1 time)");
+    expect(no.err).toContain("error in gpui.spawn: interrupted");
+    writeFileSync(log, "WARN a reload\n");
+    expect((await proof(repo, dir, "dashboard")).code).toBe(0);
+  });
+});
+
 const accepted = (repo: string) =>
   findItem(requirePlan(repo), "T1").accepted !== undefined;
 
@@ -472,17 +493,12 @@ describe("every landing path is gated", () => {
   async function doneReportNotQueued() {
     const repo = await repoWithBranch(page);
     await markReady(repo, "T1"); // what a Commander's done report does to its Task
-    const landed: string[] = [];
-    const land = async (_root: string, task: string) => {
-      landed.push(task);
-    };
-    const r = await settleReviews(repo, { land });
+    const r = await settleReviews(repo);
     expect(r.accepted).toEqual([]);
     expect(r.waiting.find((w) => w.task === "T1")?.why).toContain(
       "it has no window proof",
     );
     expect(accepted(repo)).toBe(false);
-    expect(landed).toEqual([]);
     expect(readLandQueue(repo)).toEqual([]);
 
     // Nor can anything else put it on the queue.
@@ -491,12 +507,13 @@ describe("every landing path is gated", () => {
 
     // With proof on the head it is no longer held back for the window.
     expect((await proof(repo, pictures(["m.png"]), "mailbox")).code).toBe(0);
-    const r2 = await settleReviews(repo, { land });
-    expect(r2.waiting.find((w) => w.task === "T1")?.why ?? "").not.toContain(
-      "window proof",
+    // The repository lands accepted work (the commissioned charter), so it still waits for `task accept`.
+    const r2 = await settleReviews(repo);
+    expect(r2.waiting.find((w) => w.task === "T1")?.why).toContain(
+      "fleetctl task accept",
     );
-    expect(r2.accepted).toEqual(["T1"]);
-    expect(landed).toEqual(["T1"]);
+    expect(r2.accepted).toEqual([]);
+    expect(readLandQueue(repo)).toEqual([]);
   }
 
   test("berth merge, a merge with --skip-check and the landing queue's merge are refused; no catch-up worker", async () => {

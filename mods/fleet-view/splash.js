@@ -93,3 +93,8 @@ export class Splash {
       .child(greet);
   }
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./splash.js";
+import { registerMod } from "./modreg.js";
+registerMod("splash", SELF_MOD);

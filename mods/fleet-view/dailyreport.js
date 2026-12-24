@@ -36,3 +36,8 @@ export function startDailyReport(cx) {
   cx.timer.after(45000, tick);
   repeat(cx, 10 * 60 * 1000, tick, alive);
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./dailyreport.js";
+import { registerMod } from "./modreg.js";
+registerMod("dailyreport", SELF_MOD);

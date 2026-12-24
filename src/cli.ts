@@ -49,6 +49,7 @@ import {
 import { runDecommissionCommand } from "./decommission.ts";
 import { readOnlyRefusal } from "./deep-search.ts";
 import { runDevEntry } from "./dev-entry.ts";
+import { runDirectorCommand } from "./director-cli.ts";
 import { runDispatchCommand } from "./dispatch-cli.ts";
 import { runDoctorCommand } from "./doctor.ts";
 import { runEventsCommand } from "./events-cli.ts";
@@ -67,7 +68,6 @@ import {
 import { runPrCommand } from "./forge.ts";
 import { runForkCommand } from "./fork-cli.ts";
 import { runFsJsonCommand } from "./fs-json.ts";
-import { runOwnerEditCommand } from "./owner-edit.ts";
 import { runGateCommand } from "./gate.ts";
 import { isGitJsonVerb, runGitJsonCommand } from "./git-json-cli.ts";
 import { runHcCommand } from "./hc-cli.ts";
@@ -86,6 +86,7 @@ import { realThrowawayReason } from "./install-scope.ts";
 import { runLandCommand } from "./land-cli.ts";
 import { LedgerError } from "./ledger.ts";
 import { runLessonCommand } from "./lesson-cli.ts";
+import { runLiveStoreCommand } from "./live-store-cli.ts";
 import { runLoopCommand } from "./loop-cli.ts";
 import { runMailboxCommand } from "./mailbox.ts";
 import { runMarksCommand } from "./mailbox-marks.ts";
@@ -93,10 +94,10 @@ import { runMemoryCommand } from "./memory-cli.ts";
 import { runMigrate } from "./migrate.ts";
 import { runAssimilate, runScreenNewAssimilation } from "./new-assimilation.ts";
 import { runOrchestratorCommand } from "./orchestrator-cli.ts";
+import { runOwnerEditCommand } from "./owner-edit.ts";
 import { runOwnerCommand } from "./owner-wait.ts";
 import { runPermissionCommand } from "./permission-hook.ts";
 import { runPlanCommand } from "./plan-command.ts";
-import { runTaskAccept, runTaskProof } from "./window-proof-cli.ts";
 import { runPrListCommand } from "./pr-list.ts";
 import { runPrVerifyCommand } from "./pr-verify.ts";
 import { runPreviewCommand } from "./preview.ts";
@@ -107,6 +108,7 @@ import { REA_RUN_TIMEOUT } from "./rea-run.ts";
 import { runRepoSyncCommand } from "./repo-sync-cli.ts";
 import { ReportError, report } from "./report.ts";
 import { runReportQuery } from "./report-cli.ts";
+import { runRewindCommand } from "./rewind-cli.ts";
 import { runRosterCommand } from "./roster.ts";
 import { runRouteCommand } from "./route.ts";
 import { runScreenCheck } from "./screen-check.ts";
@@ -144,7 +146,6 @@ import { runSpendPanelCommand } from "./spend-panel.ts";
 import { installFleetCa } from "./starfleet-tls.ts";
 import { runStatusCommand, writeStatusFile } from "./status.ts";
 import { runSupervisorCommand } from "./supervisor-log.ts";
-import { runDirectorCommand } from "./director-cli.ts";
 import { MEMORY_COMMANDS, runTeamMemoryCommand } from "./team-memory.ts";
 import { runTeardownCommand } from "./teardown-cli.ts";
 import { runTeleportCommand } from "./teleport-cli.ts";
@@ -153,7 +154,6 @@ import { runTopologyCommand } from "./topology.ts";
 import { installedFleetctl, runUpgradeCommand } from "./upgrade.ts";
 import { getVersion } from "./version.ts";
 import { runWakeCommand } from "./wake-cli.ts";
-import { runRewindCommand } from "./rewind-cli.ts";
 import { runWasteCommand } from "./waste.ts";
 import {
   ensureWatcher,
@@ -161,9 +161,9 @@ import {
   runWatchCommand,
 } from "./watch-cli.ts";
 import { switchWindow } from "./window-layout.ts";
+import { runTaskAccept, runTaskProof } from "./window-proof-cli.ts";
 import { runWorkflowCommand } from "./workflow-cli.ts";
 import { runDeltaCommand } from "./delta-cli.ts";
-import { runLiveStoreCommand } from "./live-store-cli.ts";
 
 export const HELP_LINES: readonly string[] = [
   "Usage: fleetctl <command> [options]",

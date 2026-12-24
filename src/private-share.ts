@@ -27,6 +27,7 @@ import {
   readDecisionFiles,
   writeDecisionFile,
 } from "./decision-files.ts";
+import { stripBom } from "./paths.ts";
 import { mergePlans } from "./plan-merge.ts";
 import {
   PLAN_DIR,
@@ -37,7 +38,6 @@ import {
   stripConflicts,
 } from "./plan-share.ts";
 import { validatePlan } from "./plan-store.ts";
-import { stripBom } from "./paths.ts";
 
 const RANK = { open: 0, deferred: 1, answered: 2 } as const;
 

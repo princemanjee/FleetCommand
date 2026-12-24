@@ -76,7 +76,8 @@ export function bucketOf(type, key) {
 // Which fields of a type travel as their parts. Only maps with one writer: a field two people may answer (a hold's
 // `answer`) always travels whole, so two answers are never mixed into one.
 const DEEP = {
-  project: ["days", "routes", "ready"],
+  // `tasks` and `agents` are a summary's rows (src/livestore-summary.ts): one task that moved sends its own row.
+  project: ["days", "routes", "ready", "tasks", "agents"],
   spendday: ["byTask", "byModel", "byClass"],
   spendsource: ["json"],
 };

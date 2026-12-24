@@ -28,7 +28,7 @@ The model's change event, with what merging needs:
 - `set` holds only the changed fields and `unset` the fields that are not known any more. `.removed` carries the key alone.
 - `at` is the time in the master's clock. `id` is the machine, its copy and a number that only grows. `seq` is the master's own number.
 - `owner` marks the owner's own words or answer. `feed` marks a value the watcher read from a record.
-- A few entities hold large maps (a project's activity, a day's spend, the spend reads). Their fields travel in parts, with a tab in the name: `days<TAB>2026-12-23`. An answer always travels whole, so two answers are never mixed.
+- A few entities hold large maps or lists (a project's activity, the tasks and agents of its summary, a day's spend, the spend reads). Their fields travel in parts, with a tab in the name: `days<TAB>2026-12-23`. An answer always travels whole, so two answers are never mixed.
 
 Keys and field names are the ones the live store uses today (`src/livestore-keys.ts`), so a page needs no change. `typeOf` and `bucketOf` in `src/delta-fill.js` turn a page's bucket into the model's entity type and back.
 
@@ -79,7 +79,8 @@ createFill({ values: liveValues(), sources: [source], now, sleep, onChange, onSt
 
 ## Not in it yet
 
-- The live store runs beside it until this is proven in the owner's window (his answer to Q7).
+- The live store runs beside it until this is proven in the owner's window (his answer to Q7). The pages still poll it, each for its own slice (`mods/fleet-view/livestart.js`); the source above goes in the place of that poll's.
+- A project's summary (`src/livestore-summary.ts`) is worked out by its own machine from that machine's records, so it does not show a task's field changed on another machine.
 - Entities the data model lists as "not in the store" (usage limits, clipboard, services and others) have no feed yet. The sync carries any type; each needs a reader that puts it.
 
 ## Checks

@@ -41,11 +41,7 @@ import {
   type ShipClass,
 } from "../src/adapters.ts";
 import { readBridgeLog } from "../src/bridge-log.ts";
-import { scratchDir } from "../src/scratch.ts";
 import { runBriefCommand } from "../src/brief.ts";
-import { firstLine, type GateCore, startCore } from "./dev-gate.ts";
-import { commitGateWork } from "./gate-work.ts";
-import { selfCommand } from "../src/self-command.ts";
 import { dispatchTask } from "../src/dispatch.ts";
 import { readFleetSettings, writeFleetSettings } from "../src/fleet-home.ts";
 import { createHcClient, type HcClient } from "../src/herdr/client.ts";
@@ -73,8 +69,8 @@ import {
   spacedockNameOf,
 } from "../src/memory-filing.ts";
 import {
-  fileEntry as remoteFileEntry,
   type OpenTunnel,
+  fileEntry as remoteFileEntry,
   searchMemory,
   setRoute,
   subspaceSitrep,
@@ -94,7 +90,9 @@ import {
   TUNNEL_SERVICE_LABEL,
 } from "../src/route.ts";
 import { keyName, keySecretName, syncRoutes } from "../src/route-sync.ts";
+import { scratchDir } from "../src/scratch.ts";
 import { type SecretBackend, storeSecret } from "../src/secret-store.ts";
+import { selfCommand } from "../src/self-command.ts";
 import {
   applyShields,
   BUDGET_KIND,
@@ -109,6 +107,8 @@ import {
 import { teardownTask } from "../src/teardown.ts";
 import { otherSector, sectorOf } from "../src/verify-sectors.ts";
 import { listPending, wakeQueuePaths } from "../src/wake-queue.ts";
+import { firstLine, type GateCore, startCore } from "./dev-gate.ts";
+import { commitGateWork } from "./gate-work.ts";
 
 export const GATE4_USAGE = "Usage: fleetctl dev gate 4";
 

@@ -464,7 +464,7 @@ Scratch repositories are made through one helper that refuses a folder inside an
 | A step, its exit code and the last 30 lines of output | The repository's check (`[verify] check`, else the `check` script) failed, hit a `package.json` script cycle, or timed out (exit 124) on the merged tree | Fix the branch so the check passes on the merged result, not only on the branch. On a script cycle or timeout, the guard stops the check and kills the whole process tree before refusing. |
 | A conflict and its files | The branch and its target changed the same lines | Rebase or merge the target into the task branch in its isolated copy. |
 
-The check runs in `<repo>/.fleet/merge-check/<task>`, never the system temp folder, and that folder is removed afterwards. A leftover from an interrupted run is removed by the next merge.
+The check runs in a new folder each time, `<repo>/.fleet/merge-check/<task>~<unique>`, never the system temp folder, and that folder is removed afterwards. The next merge removes leftovers of interrupted runs and ends what they left running; a folder Windows will not remove (EBUSY) is left and never fails the merge.
 
 **Skipping it.** Only on the owner's explicit word: `fleetctl ship merge <task> --skip-check "<the owner's words>"`. The words are printed as a warning and kept on the merge record.
 

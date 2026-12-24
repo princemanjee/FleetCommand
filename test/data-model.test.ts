@@ -71,7 +71,7 @@ function tabs(name: "PROJECT_TABS" | "VM_TABS"): string[] {
 
 function roles(): string[] {
   const block = /const ROLES = \{([\s\S]*?)\n\};/.exec(
-    read("mods/fleet-view/main.js"),
+    read("mods/fleet-view/views.js"),
   )?.[1];
   return [...(block ?? "").matchAll(/"?([a-z][a-z-]*)"?: [A-Z]/g)].map(
     (m) => m[1] as string,

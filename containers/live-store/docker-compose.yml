@@ -21,7 +21,8 @@ services:
       # TCP for feeds: this Mac and the Tailscale network.
       - "127.0.0.1:4222:4222"
       - "${LIVESTORE_TS_IP:?set by fleetctl livestore up}:4222:4222"
-      # WebSocket for windows, no TLS: the Tailscale address only.
+      # WebSocket for windows, no TLS: the Tailscale address, and this Mac for the Linux containers (host.docker.internal, T23).
+      - "127.0.0.1:8080:8080"
       - "${LIVESTORE_TS_IP:?set by fleetctl livestore up}:8080:8080"
       # Monitoring, for `fleetctl livestore status`: this Mac only.
       - "127.0.0.1:8222:8222"

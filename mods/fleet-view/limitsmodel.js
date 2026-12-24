@@ -69,8 +69,9 @@ export function capRows(show, running) {
   return classes.map((cls) => ({
     cls,
     cap: num(show.caps?.[cls]),
-    running: running?.byClass?.[cls] ?? 0,
-    models: Object.entries(show.modelCaps ?? {}).filter(([k]) => splitKey(k).cls === cls).map(([key, cap]) => ({ key, model: splitKey(key).model, cap: num(cap), running: running?.byModel?.[key] ?? 0 })),
+    // Not read yet is undefined, never 0 (task P30.SS1.SH1.T13, message 28).
+    running: running?.byClass ? (running.byClass[cls] ?? 0) : undefined,
+    models: Object.entries(show.modelCaps ?? {}).filter(([k]) => splitKey(k).cls === cls).map(([key, cap]) => ({ key, model: splitKey(key).model, cap: num(cap), running: running?.byModel ? (running.byModel[key] ?? 0) : undefined })),
   }));
 }
 // What a limit may be told to a person: "none" is no limit.
@@ -176,3 +177,8 @@ export const draftOfMachine = (m) => ({
   minFreeGb: m.minFreeGb === undefined ? "" : String(m.minFreeGb),
   localAllowed: m.localAllowed, isDegraded: Boolean(m.degraded), degraded: m.degraded,
 });
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./limitsmodel.js";
+import { registerMod } from "./modreg.js";
+registerMod("limitsmodel", SELF_MOD);

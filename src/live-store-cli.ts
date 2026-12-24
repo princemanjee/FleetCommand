@@ -4,7 +4,7 @@
 // only their bcrypt hashes. A password is never in a file, an argument, a log or a report.
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import composeFile from "../containers/live-store/docker-compose.yml" with {
   type: "text",
@@ -13,21 +13,21 @@ import natsConfFile from "../containers/live-store/nats.conf" with {
   type: "text",
 };
 import { getFleetHome, thisSector } from "./fleet-home.ts";
-import { selfCommand } from "./self-command.ts";
 import {
   type Connect,
   FLEET_BUCKET,
   feedUser,
+  type JoinRecord,
   readJoin,
   SECRET_FEED,
   SECRET_WINDOW,
+  selfHealth,
   TCP_PORT,
   tcpUrl,
   WS_PORT,
   windowUser,
-  wsUrl,
   writeJoin,
-  type JoinRecord,
+  wsUrl,
 } from "./livestore-health.ts";
 import { nameToken } from "./livestore-keys.ts";
 import {
@@ -35,18 +35,18 @@ import {
   ensureBucket,
   kvGet,
   kvPut,
-  NatsError,
   type NatsConn,
+  NatsError,
 } from "./livestore-nats.ts";
 import {
   ensureUsersFile,
   grantMachine,
   isBcrypt,
-  readGrants,
-  writeUsers,
   MACHINE_NAME,
+  readGrants,
   storeDir,
   usersDir,
+  writeUsers,
 } from "./livestore-users.ts";
 import {
   listSecrets,
@@ -54,6 +54,7 @@ import {
   type SecretOptions,
   storeSecret,
 } from "./secret-store.ts";
+import { selfCommand } from "./self-command.ts";
 
 export interface LiveStoreCommandOptions {
   out: (line: string) => void;
@@ -71,6 +72,8 @@ export interface LiveStoreCommandOptions {
   /** Read JSON from the server's monitoring port; throws when it does not answer. */
   getJson?: (path: string) => Promise<unknown>;
   secrets?: SecretOptions;
+  /** `join`: whether this is a Linux container (default: /.dockerenv exists). */
+  inContainer?: boolean;
   /** `join`: this machine's name in the store (default: its sector name, as one key token). */
   machineName?: string;
   /** `join`: this machine's fleet name, as the other machines list it (default: `sector ls`'s this_machine row). */
@@ -94,8 +97,10 @@ export const CONTAINER_NAME = "fleet-live-store";
 export const MONITOR_URL = "http://127.0.0.1:8222";
 /** The sector the Mac answers to from the other machines, unless `--hub` says otherwise. */
 export const DEFAULT_HUB = "macos";
+/** How a Linux container reaches the Mac's store: Docker's name for the Mac (compose maps it with host-gateway). */
+export const DOCKER_HOST = "host.docker.internal";
 const USAGE =
-  "Usage: fleetctl livestore <up|down|status [--json]|join [--hub <sector>] [--name <machine>]|rebuild [--machine <name>] [--dry-run]>";
+  "Usage: fleetctl livestore <up|down|status [--json]|join [--hub <sector>] [--name <machine>] [--host <address>] [--if-needed]|rebuild [--machine <name>] [--dry-run]>";
 
 /** `fleetctl livestore rebuild [--machine <name>] [--dry-run]`: this machine's keys from its records, or another's through --fleet. */
 async function runRebuild(
@@ -338,13 +343,44 @@ async function runJoin(
     const i = args.indexOf(n);
     return i < 0 ? undefined : args[i + 1];
   };
-  if (args.some((a) => a.startsWith("--") && a !== "--hub" && a !== "--name")) {
+  if (
+    args.some(
+      (a) =>
+        a.startsWith("--") &&
+        !["--hub", "--name", "--host", "--if-needed"].includes(a),
+    )
+  ) {
     o.err(USAGE);
     return 2;
   }
   const so = o.secrets ?? {};
   const fleetHome = getFleetHome(so);
   const platform = o.platform ?? process.platform;
+  // In a Linux container the store is the Mac's, reached over Docker's own network (task P30.SS1.SH1.T23), never
+  // by the Tailscale address the Mac's answer names: a container has no Tailscale.
+  const inContainer = o.inContainer ?? existsSync("/.dockerenv");
+  const hostFlag = value("--host");
+  if (
+    args.includes("--host") &&
+    (hostFlag === undefined || hostFlag.startsWith("--"))
+  ) {
+    o.err("fleetctl livestore join: --host needs an address");
+    return 2;
+  }
+  const wantHost = hostFlag ?? (inContainer ? DOCKER_HOST : undefined);
+  if (args.includes("--if-needed")) {
+    // What the container's keeper runs every pass: nothing to do while this machine is joined by the right
+    // address and the store answers; otherwise the whole join again (an upgrade or a lost record).
+    const have = readJoin(fleetHome);
+    if (have !== null && (wantHost === undefined || have.host === wantHost)) {
+      const h = await selfHealth({
+        fleetHome,
+        secrets: so,
+        ...(o.connect ? { connect: o.connect } : {}),
+      });
+      if (h.joined && h.reachable) return 0;
+    }
+  }
   const hubFlag = value("--hub");
   if (
     args.includes("--hub") &&
@@ -421,7 +457,7 @@ async function runJoin(
   const rec: JoinRecord = {
     machine,
     hub,
-    host: answer.host,
+    host: wantHost ?? answer.host,
     tcpPort: answer.tcpPort ?? TCP_PORT,
     wsPort: answer.wsPort ?? WS_PORT,
     joinedAt: new Date().toISOString(),
@@ -509,6 +545,8 @@ export interface LiveStoreStatus {
   buckets: BucketInfo[];
   /** FleetView windows connected now (task P26.SS3.SH1.T1). */
   windows: WindowConn[];
+  /** Machines whose feed is connected now (task P30.SS1.SH1.T23). */
+  feeds: FeedConn[];
 }
 
 interface JszStream {
@@ -568,6 +606,29 @@ export function windowsFromConnz(connz: unknown): WindowConn[] {
   );
 }
 
+/** A machine whose feed is connected (task P30.SS1.SH1.T23). */
+export interface FeedConn {
+  machine: string;
+  ip: string | null;
+  since: string | null;
+}
+
+/** The machines in a /connz?auth=true answer with a `<machine>-feed` connection open, once each (the oldest connection). */
+export function feedsFromConnz(connz: unknown): FeedConn[] {
+  const list = (connz as { connections?: ConnzConn[] })?.connections ?? [];
+  const by = new Map<string, FeedConn>();
+  for (const c of list) {
+    const user = c.authorized_user ?? "";
+    if (!user.endsWith("-feed")) continue;
+    const machine = user.slice(0, -"-feed".length);
+    const since = c.start ?? null;
+    const had = by.get(machine);
+    if (had === undefined || String(since) < String(had.since))
+      by.set(machine, { machine, ip: c.ip ?? null, since });
+  }
+  return [...by.values()].sort((x, y) => x.machine.localeCompare(y.machine));
+}
+
 export async function readLiveStoreStatus(
   getJson: (path: string) => Promise<unknown>,
 ): Promise<LiveStoreStatus> {
@@ -575,8 +636,11 @@ export async function readLiveStoreStatus(
     const varz = (await getJson("/varz")) as { version?: string };
     const jsz = await getJson("/jsz?accounts=true&streams=true");
     let windows: WindowConn[] = [];
+    let feeds: FeedConn[] = [];
     try {
-      windows = windowsFromConnz(await getJson("/connz?auth=true&limit=1024"));
+      const connz = await getJson("/connz?auth=true&limit=1024");
+      windows = windowsFromConnz(connz);
+      feeds = feedsFromConnz(connz);
     } catch {
       /* a store without the connections page still says it is up */
     }
@@ -585,9 +649,16 @@ export async function readLiveStoreStatus(
       version: varz.version ?? null,
       buckets: bucketsFromJsz(jsz),
       windows,
+      feeds,
     };
   } catch {
-    return { state: "down", version: null, buckets: [], windows: [] };
+    return {
+      state: "down",
+      version: null,
+      buckets: [],
+      windows: [],
+      feeds: [],
+    };
   }
 }
 
@@ -656,6 +727,14 @@ export async function runLiveStoreCommand(
         else {
           o.out("buckets:");
           for (const b of s.buckets) o.out(`  ${b.bucket}: ${b.keys} keys`);
+        }
+        if (s.feeds.length === 0) o.out("machines connected: none");
+        else {
+          o.out(`machines connected (${s.feeds.length}):`);
+          for (const f of s.feeds)
+            o.out(
+              `  ${f.machine} (${f.ip ?? "?"}, since ${f.since ?? "unknown"})`,
+            );
         }
         if (s.windows.length === 0) o.out("windows: none connected");
         else {

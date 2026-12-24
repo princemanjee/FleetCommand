@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { agentState, CLASS_LABEL } from "./adapters.ts";
 import { routeOf } from "./agent-model.ts";
+import { codexUsageLimit } from "./codex-limit.ts";
 import {
   LABEL_ROLE,
   LABEL_SHIP,
@@ -23,10 +24,9 @@ import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
 import type { HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import type { Terminal } from "./herdr/types.ts";
-import { codexUsageLimit } from "./codex-limit.ts";
 import { appendEvent, ledgerPath, readLedger } from "./ledger.ts";
-import { recordedSession } from "./session-preflight.ts";
 import { joinPath, type Platform } from "./paths.ts";
+import { recordedSession } from "./session-preflight.ts";
 import { type ResumeResult, resumeExpiredShips } from "./shield.ts";
 import { hashScreen, taskIsDone } from "./stale.ts";
 

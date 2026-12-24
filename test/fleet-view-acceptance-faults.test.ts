@@ -53,6 +53,6 @@ describe("F11 / F12 / F13 / F14 wiring", () => {
   });
   it("the Mailbox header takes its count from the list shown", () => {
     const m = src("mailbox.js");
-    expect(m).toContain("if (S.at > 0 && !S.failed) publishCount(openN)");
+    expect(m).toContain("if (S.at > 0 && !S.failed) publishCount(needsN)");
   });
 });

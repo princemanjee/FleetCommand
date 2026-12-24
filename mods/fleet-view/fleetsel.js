@@ -276,3 +276,8 @@ export function fleetBar(t, cx, idPrefix = "mp-fleet") {
         .child(div().text_size(T.text.sm).font_medium().text_color(on ? t.foreground : c.reachable ? t.muted : BAD).child(c.reachable ? c.label : `${c.label} · unreachable`));
     }));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./fleetsel.js";
+import { registerMod } from "./modreg.js";
+registerMod("fleetsel", SELF_MOD);

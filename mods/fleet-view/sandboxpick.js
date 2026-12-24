@@ -67,3 +67,8 @@ export function sandboxCard(t) {
       .when(Boolean(st?.reason), (el) => el.child(div().text_size(T.text.xs).text_color(t.muted).whitespace_normal().child(st.reason)))
       .when(Boolean(st?.error), (el) => el.child(div().text_size(T.text.xs).text_color(t.muted).whitespace_normal().child(`Could not read the setting: ${st.error}`))));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./sandboxpick.js";
+import { registerMod } from "./modreg.js";
+registerMod("sandboxpick", SELF_MOD);
