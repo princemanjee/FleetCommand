@@ -25,7 +25,7 @@ import { extDays, extAt } from "./extusage.js";
 import { ensureSpend, ensureHistory, spendTile, moneyStrip, wholeSpend } from "./spendview.js";
 import { ensureWaste, wasteTile, openWasteList } from "./waste.js";
 import { T } from "./tokens.js";
-import { runRefresh, busy } from "./pagerefresh.js";
+import { afterDraw, runRefresh, busy } from "./pagerefresh.js";
 import { relTime, hoverAction, skeleton, emptyLine } from "./ide.js";
 import { projectsWithStrays, STRAY_REMOVE_NOTE } from "./copies.js";
 
@@ -529,7 +529,7 @@ function seriesNow(cx) {
   if (seriesFresh()) return SER;
   if (!SER_RUN.on) {
     SER_RUN.on = true;
-    cx.spawn(async (cx) => {
+    afterDraw(cx, async (cx) => {
       await null;
       try { series(); } catch {} finally { SER_RUN.on = false; }
       cx.notify();

@@ -6,6 +6,12 @@
 //
 // The work starts after the draw that asked for it: a spawned body begins at once, inside the draw, with the draw's own time
 // already spent.
+/** Starts `work(cx)` in a task of its own once the draw that asks for it is over, so none of it counts as the draw's time. */
+export function afterDraw(cx, work) {
+  if (typeof cx.timer?.after === "function") cx.timer.after(1, (c) => { (c ?? cx).spawn(work); });
+  else cx.spawn(work);
+}
+
 /** A refresh that failed is tried again after this long, not on the very next draw. */
 export const RETRY_MS = 1000;
 export const SILENT_MS = 60000;

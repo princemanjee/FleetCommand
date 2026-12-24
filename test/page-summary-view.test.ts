@@ -279,9 +279,11 @@ describe("the Decisions page's draw", () => {
     sharedStore.set("mp.view", { kind: "decisions" });
     const tasks: Promise<unknown>[] = [];
     let drawn = 0;
+    const later: ((cx: Mod) => void)[] = [];
     const cx = {
       spawn: (f: (cx: Mod) => Promise<unknown>) => tasks.push(f(cx)),
       notify: () => drawn++,
+      timer: { after: (_ms: number, f: (cx: Mod) => void) => later.push(f) },
     };
     const waiting = () => sharedStore.get("mp.decisions") as { n: number };
     dec.liveSync(true);
@@ -295,6 +297,9 @@ describe("the Decisions page's draw", () => {
     });
     dec.syncForDraw(cx);
     dec.syncForDraw(cx); // a second draw meanwhile starts no second read
+    // A spawned body begins inside the draw that asks for it: nothing is spawned until the draw is over.
+    expect(tasks).toHaveLength(0);
+    for (const f of later.splice(0)) f(cx);
     expect(tasks).toHaveLength(1);
     expect(waiting().n).toBe(2);
     await Promise.all(tasks);
