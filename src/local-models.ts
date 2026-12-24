@@ -195,8 +195,8 @@ export async function resolveRank(
 
 import { flagString, parseArgs } from "./args.ts";
 import { ROUTE_RANKS } from "./charter.ts";
-import { findRepoRoot } from "./plan-store.ts";
 import { PROOF_CLASSES, proveHarness, readProofs } from "./local-proof.ts";
+import { findRepoRoot } from "./plan-store.ts";
 
 export const LOCAL_USAGE =
   "Usage: fleetctl route resolve <rank> [--ship <sprint-id>] [--repo <path>] [--json] | route prove --class claude-code|codex --model <provider/model> [--url <address>] [--key <secret-name>] [--program <path>] [--timeout <seconds>] [--keep] [--json] | route prove ls [--json]";

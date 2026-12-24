@@ -9,8 +9,8 @@ import {
   parseCharter,
 } from "./charter.ts";
 import {
-  DirectorEditError,
   type DirectorEdit,
+  DirectorEditError,
   editCharterFile,
   type MachineSet,
 } from "./director-set.ts";

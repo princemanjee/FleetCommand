@@ -10,7 +10,7 @@ import { Workspace } from "./workspace.js";
 import { Chat } from "./chat.js";
 import { Status } from "./status.js";
 import { Form } from "./form.js";
-import { overlayOpened, overlaySeen, overlayClosed, staleRenew } from "./lib.js";
+import { overlayOpened, overlaySeen, overlayClosed, staleRenew, view } from "./lib.js";
 import { startDevBridge } from "./devbridge.js";
 import { EditorBar } from "./editor.js";
 import { Splash } from "./splash.js";
@@ -78,15 +78,19 @@ export default class MacProjects extends View {
 // be re-rendered". So each draw is noted when it begins and when it ends: one that began and never ended was cut off. A proof
 // run reads the counts from the window's kept values (mp.drawCuts), and the longest draw of each view with them.
 const DRAWS = (globalThis.__fvDraws ??= { cut: {}, slow: {}, said: "" });
+/** "<view>" or, for the two that draw by page, "<view> <page>[/<tab>]". */
+function drawName(role) {
+  if (role !== "view" && role !== "sidebar") return role;
+  try { const p = view(); return `${role} ${p?.kind ?? "?"}${p?.tab ? `/${p.tab}` : ""}`; } catch { return role; }
+}
 function drawBegins(v) {
-  const name = v.roleName ?? "?";
-  if (v.drawing) DRAWS.cut[name] = (DRAWS.cut[name] ?? 0) + 1;
-  v.drawing = true;
+  if (v.drawing) DRAWS.cut[v.drawing] = (DRAWS.cut[v.drawing] ?? 0) + 1;
+  v.drawing = drawName(v.roleName ?? "?");
   return Date.now();
 }
 function drawEnds(v, from) {
+  const name = v.drawing || "?", ms = Date.now() - from;
   v.drawing = false;
-  const name = v.roleName ?? "?", ms = Date.now() - from;
   if (ms > (DRAWS.slow[name] ?? 0)) DRAWS.slow[name] = ms;
 }
 /** Says the counts in the window's kept values, when they moved. */

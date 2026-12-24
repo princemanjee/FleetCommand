@@ -333,9 +333,9 @@ export function machinesOverview(ws, t, cx) {
   const heatRows = G.flatMap(([, rs]) => rs).concat(rows.filter((r) => !shown.includes(r)));
   const cells = heatRows.map((r) => ({
     key: r.m.name,
-    color: r.degraded && !r.st?.ok ? `${WARN}55` : !r.st ? t.raised : r.st.ok ? loadColor(r.st.cpu, t) : `${BAD}33`,
-    outline: r.degraded ? WARN : r.st && !r.st.ok ? BAD : r.lock ? WARN : null,
-    tip: `${r.m.label ?? r.m.name} · ${r.degraded ? `Degraded: ${r.degraded}` : r.st?.ok ? `CPU ${Math.round(r.st.cpu)}% · RAM ${Math.round(r.st.ram)}% · Disk ${Math.round(r.st.disk)}%` : r.st ? "Offline" : "Checking"}${r.lock ? " · locked" : ""}`,
+    color: r.degraded && !r.st?.ok ? `${WARN}55` : r.st?.ok ? loadColor(r.st.cpu, t) : r.on === false ? `${BAD}33` : t.raised,
+    outline: r.degraded ? WARN : r.on === false ? BAD : r.lock ? WARN : null,
+    tip: `${r.m.label ?? r.m.name} · ${r.degraded ? `Degraded: ${r.degraded}` : r.st?.ok ? `CPU ${Math.round(r.st.cpu)}% · RAM ${Math.round(r.st.ram)}% · Disk ${Math.round(r.st.disk)}%` : r.on === false ? "Offline" : r.on ? "Online, no figures yet" : "Checking"}${r.lock ? " · locked" : ""}`,
     onClick: () => openVm(r.m.name),
   }));
   const big = (label, value, color) => v_flex().flex_none().w(96).gap(T.sp.xxs)

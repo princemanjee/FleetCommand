@@ -142,9 +142,17 @@ function logCard(t, r) {
       .child(div().text_size(T.text.sm).text_color(t.dim).child(logSpendNote(r))));
 }
 
+// Whether a usage read of this machine's copy is still missing: a sum of nothing is then not $0 (task P30.SS1.SH1.T13).
+const usageMissing = (fleet) => liveJoined() && Boolean(liveSpendRead(fleet, "usage").missing);
+const WAIT = { value: "…", sub: "reading spend", tone: "wait" };
+const isMoney = (tile) => /[1-9]/.test(tile.value);
+/** A tile that comes to nothing while a machine's usage was not read says it is being read. */
+const known = (st, tile) => (st.usageMissing && tile.tone !== "bad" && !isMoney(tile) ? WAIT : tile);
+
 function refresh(cx, S) {
   const sel = wantOf(S);
   runRefresh(S, cx, async (cx) => {
+    S.rev = liveJoined() ? liveSpendRev() : null;
     // One `fleetctl [--fleet <f>] spend panel --json` for each fleet the selector names, added together.
     const choices = await loadFleetChoices();
     const names = targetFleets(sel, choices);
@@ -152,6 +160,7 @@ function refresh(cx, S) {
     // money never passes for the whole fleet's: one the selector does not choose ("This fleet" on the PC) and one
     // "All fleets" could not reach. The PC said ~$16K since Sep 2023 for itself while the Mac said ~$29K for both.
     S.unread = notCounted(choices, names);
+    S.usageMissing = names.some(usageMissing);
     const got = await Promise.all(names.map(async (fleet) => {
       const r = liveJoined() ? liveSpendRead(fleet, "panel") : await hp(["spend", "panel"], isLocalFleet(fleet) ? { json: true } : { fleet, json: true }, 60000);
       return { fleet, ok: Boolean(r.ok && r.json), json: r.json ?? null, err: r.ok ? "" : r.err || "no answer" };
@@ -198,7 +207,8 @@ function refresh(cx, S) {
     // the Dashboard said $0 today, this week and this month while the logs held ~$788 of Claude Code that day.
     // Read at most every OUTSIDE_EVERY ms (the Dashboard's own usage read keeps 5 minutes too): every 30 s it
     // took the Dashboard over its 12 fleetctl starts a minute (plan task 157).
-    const key = ok.map((g) => g.fleet).join(",");
+    // From the copy the read costs nothing, and one made before a machine's usage was in stood for five minutes as "$0".
+    const key = `${ok.map((g) => g.fleet).join(",")}|${S.rev ?? ""}`;
     if (S.outsideKey !== key || Date.now() - (S.outsideAt ?? 0) > OUTSIDE_EVERY) {
       S.outsideRaw = await Promise.all(ok.map(async (g) => {
         const r = liveJoined() ? liveSpendRead(g.fleet, "usage") : await hp(["usage"], isLocalFleet(g.fleet) ? { since, json: true } : { fleet: g.fleet, since, json: true }, 60000);
@@ -283,7 +293,7 @@ export const readBusy = (st, now = Date.now()) => Boolean(st?.loading) && now - 
 // `whole`: the whole fleet's money, whatever the selector says (bug B19; every page but the Spend page).
 export function ensureSpend(cx, whole = false) {
   const st = whole ? wholeSpend() : S;
-  if (!readBusy(st) && (Date.now() - st.at > 30000 || st.sel !== wantOf(st))) refresh(cx, st);
+  if (!readBusy(st) && (Date.now() - st.at > 30000 || st.sel !== wantOf(st) || (liveJoined() && st.rev !== liveSpendRev()))) refresh(cx, st);
 }
 // The Dashboard tile: the same number the Spend page shows. Through StarFleet Command when it can be read,
 // else the session-log estimate, else why there is none. { value, sub, tone: "ok" | "dim" | "bad" | "wait" }.
@@ -313,7 +323,10 @@ export const notCounted = (choices, names) => {
 };
 // " · Mac not counted" for each fleet the totals could not reach; "" when every fleet was read.
 export const unreadNote = (unread) => ((unread ?? []).length ? ` · ${unread.map((f) => machineShort(f)).join(", ")} not counted` : "");
-export function spendTile(st = S) {
+export const spendTile = (st = S) => known(st, tileOf(st));
+export const spendWeek = (st = S) => known(st, weekOf(st));
+export const spendMonth = (st = S) => known(st, monthOf(st));
+function tileOf(st) {
   const p = st.panel, L = st.logs;
   if (p) {
     const n = p.total?.requests ?? 0;
@@ -335,7 +348,7 @@ export function spendTile(st = S) {
 
 // This week's money (P8.SS1.SH1.T42): the last 7 days to today from the same read. The panel's week total
 // (fleetctl spend panel's `week`) when StarFleet Command was read, else the session-log estimate for the week.
-export function spendWeek(st = S) {
+function weekOf(st) {
   const p = st.panel, W = st.logsWeek;
   if (p?.week) {
     const both = withOutside(p.week.total, st.outsideWeek, st.err, ", last 7 days", W, st.unread);
@@ -353,7 +366,7 @@ export function spendWeek(st = S) {
 }
 // This month's money (P8.SS1.SH1.T47): the calendar month to today, the same way as the week. The panel's month
 // total when StarFleet Command was read, else the session-log estimate for the month.
-export function spendMonth(st = S) {
+function monthOf(st) {
   const p = st.panel, M = st.logsMonth;
   if (p?.month) {
     const both = withOutside(p.month.total, st.outsideMonth, st.err, ", this month", M, st.unread);

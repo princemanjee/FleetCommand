@@ -11,7 +11,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { suggestTemplate } from "./agent-suggest.ts";
-import { flagString, parseArgs } from "./args.ts";
 import {
   type AgentTemplate,
   loadTemplates,
@@ -19,6 +18,7 @@ import {
   toAgentTemplate,
   validateTemplateTable,
 } from "./agent-templates.ts";
+import { flagString, parseArgs } from "./args.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { parseToml, stringifyToml } from "./toml.ts";
 
