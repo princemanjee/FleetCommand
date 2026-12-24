@@ -61,6 +61,8 @@ const second = join(tree, "second-machine");
 const SD = "T21proof";
 const repo = join(tree, SD);
 const TASK = "P1.SS1.SH1.T1";
+const first = join(home, "owner-inputs", "first.jsonl");
+const CHAT = "T21 proof: a chat line from the proof window";
 const PROOF = `${TASK}.D1`;
 const OWN = `${TASK}.D2`;
 mkdirSync(home);
@@ -104,6 +106,16 @@ const ask = (prompt: string) =>
     "--no-suggest",
     "--no-auto",
   ]);
+const events = (kind: string) => {
+  const f = join(repo, ".fleet", "ledger", "events.jsonl");
+  return (existsSync(f) ? readFileSync(f, "utf8") : "")
+    .split("\n")
+    .filter(Boolean)
+    .map(
+      (l) => JSON.parse(l) as { kind: string; data?: Record<string, unknown> },
+    )
+    .filter((e) => e.kind === kind);
+};
 const answerOf = (id: string) =>
   readPlan(repo)?.items.find((i) => i.id === id)?.hold?.answer;
 const wakes = () =>
@@ -196,6 +208,24 @@ try {
   fc(["task", "add", "--adhoc", "--desc", "T21 proof task"]);
   ask("T21 proof: answered in the proof window");
   wakes(); // from here on answers are told
+  // What the owner's home already holds: an input of his not sent yet, and a line an earlier proof window left.
+  const line = (id: string, extra = {}) => ({
+    v: 1,
+    id,
+    at: new Date().toISOString(),
+    kind: "chat",
+    text: `T21 ${id}`,
+    act: {
+      type: "fleetctl",
+      argv: ["say", "all", `T21 ${id}`, "--from", "ty", "--root", repo],
+    },
+    ...extra,
+  });
+  mkdirSync(join(home, "owner-inputs"), { recursive: true });
+  const firstBefore = [line("his-own"), line("old-proof", { proof: true })]
+    .map((x) => `${JSON.stringify(x)}\n`)
+    .join("");
+  writeFileSync(first, firstBefore);
 
   core = startCore(hc, home);
   env = {
@@ -220,6 +250,7 @@ try {
     JSON.stringify({
       "frame.welcomed": "finished",
       "mp.project": `local:${SD}`,
+      "mp.chatHidden": false,
       layout: "fleet-view",
     }),
   );
@@ -260,21 +291,34 @@ try {
   const woken = wakes();
   check(woken.length === 0, `it raises no wake (${JSON.stringify(woken)})`);
 
+  run(["do", `fleet-view.chat-say:${CHAT}`]);
   await until(
-    () => {
-      const id = backupLines().find((x) => x.kind === "decision")?.id;
-      return (
-        id !== undefined &&
-        backupLines().some((x) => x.receipt === id && x.step === "kept")
-      );
-    },
+    () => events("message.say").some((e) => e.data?.text === CHAT),
     180_000,
-    "the window has asked fleetctl to keep it",
+    "the window's chat line is sent",
   );
-  const ledgerHolds = () => {
-    const f = join(repo, ".fleet", "ledger", "events.jsonl");
-    return existsSync(f) && readFileSync(f, "utf8").includes('"owner.input"');
-  };
+  await until(
+    () =>
+      ["decision", "chat"].every((kind) => {
+        const id = backupLines().find((x) => x.kind === kind)?.id;
+        return (
+          id !== undefined &&
+          backupLines().some((x) => x.receipt === id && x.step === "kept")
+        );
+      }),
+    180_000,
+    "the window has asked fleetctl to keep both",
+  );
+  const says = events("message.say").map((e) => [e.data?.from, e.data?.text]);
+  check(
+    JSON.stringify(says) === JSON.stringify([["proof", CHAT]]),
+    `the chat line is from proof, and the owner's unsent input was not sent by this window (${JSON.stringify(says)})`,
+  );
+  check(
+    readFileSync(first, "utf8") === firstBefore,
+    "first.jsonl is as it was: nothing added, nothing removed",
+  );
+  const ledgerHolds = () => events("owner.input").length > 0;
   check(!ledgerHolds(), "the project's ledger holds no owner input");
   check(
     !existsSync(second) || readdirSync(second).length === 0,
@@ -286,13 +330,24 @@ try {
 
   ask("T21 proof: answered as the owner's own window does");
   fc(["answer", OWN, "--option", "1", "--by", "fleet-admiral"]);
-  // The same backup in a folder that is not a proof's is kept, so "holds none" above is the mark's doing.
+  // The owner's own window on the same home: it reads the proof window's lines too, and only his input counts.
   const ownBackup = join(tree, "own-backup");
   cpSync(backup, ownBackup, { recursive: true });
-  fc(["owner-inputs", "keep", "--dir", ownBackup, "--root", repo]);
+  const at = ["--dir", ownBackup, "--root", repo];
+  const missing = JSON.parse(fc(["owner-inputs", "first", "--missing", ...at]));
   check(
-    ledgerHolds() && existsSync(second) && readdirSync(second).length > 0,
-    "an input from the owner's own window is kept in both",
+    missing.inputs.length === 1 && missing.inputs[0].id === "his-own",
+    "the owner's window is given his own input from first.jsonl, not the proof's",
+  );
+  fc(["owner-inputs", "keep", ...at]);
+  const inLedger = events("owner.input").map((e) => e.data?.id);
+  const inCopy = readFileSync(join(second, "copies.jsonl"), "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l).id);
+  check(
+    `${inLedger}` === "his-own" && `${inCopy}` === "his-own",
+    `his input alone is kept in the ledger and on the second machine (${inLedger}; ${inCopy})`,
   );
   check(
     answerOf(OWN)?.by === "fleet-admiral",

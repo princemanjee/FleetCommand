@@ -54,7 +54,6 @@ import {
   unsyncedAnswers,
   unsyncedLine,
 } from "./decision-push.ts";
-import { fromProofWindow } from "./proof-source.ts";
 import { suggestedFor } from "./decision-suggest-cache.ts";
 import {
   afterDocsAnswer,
@@ -91,6 +90,7 @@ import {
   syncPlan,
   updatePlan,
 } from "./plan-store.ts";
+import { fromProofWindow } from "./proof-source.ts";
 import { holdRecordedDecisions } from "./recorded-decisions.ts";
 import { holdReportedDecisions } from "./reported-decisions.ts";
 import { settleReviews } from "./review-close.ts";
