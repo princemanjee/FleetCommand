@@ -152,6 +152,19 @@ describe("the protocol", () => {
     expect(new NatsParser().push(text).length).toBe(6);
   });
 
+  // Supervisor's message 15: the client kept every value's raw text beside its parsed value only to tell a change, a
+  // second copy of all 16 MB. A signature of the text tells it in a few bytes.
+  test("a value's signature tells a change without keeping its text", () => {
+    const a = JSON.stringify({ id: "T1", status: "todo", title: "é€😀" });
+    expect(live.textSig(a)).toBe(live.textSig(`${a}`));
+    expect(live.textSig(a)).not.toBe(live.textSig(a.replace("todo", "done")));
+    expect(live.textSig("ab")).not.toBe(live.textSig("ba"));
+    expect(live.textSig("")).not.toBe(live.textSig(" "));
+    const sigs = new Set<string>();
+    for (let i = 0; i < 20000; i++) sigs.add(live.textSig(`{"n":${i}}`));
+    expect(sigs.size).toBe(20000);
+    expect(live.textSig("x".repeat(100000)).length).toBeLessThan(40);
+  });
   test("UTF-8 round trip by hand (the mod runtime has no TextDecoder)", () => {
     const s = "plain ascii, ünïcödé, 漢字, emoji 🚀🛰️";
     expect(utf8Decode(utf8Encode(s))).toBe(s);
@@ -166,8 +179,8 @@ describe("the protocol", () => {
 });
 
 describe("starting, polling, sentences", () => {
-  test("a poll every couple of minutes, and within seconds again after one that failed (task P10.SS1.SH1.T231)", () => {
-    expect(live.POLL_EVERY_MS).toBe(120000);
+  test("a poll every 5 minutes, and within seconds again after one that failed (task P10.SS1.SH1.T231)", () => {
+    expect(live.POLL_EVERY_MS).toBe(300000); // the owner: every 5 minutes, plus on click (task P30.SS1.SH1.T13)
     expect(live.POLL_DOWN_MS).toBeLessThanOrEqual(10000);
     expect(live.POLL_LIMIT_MS).toBeLessThanOrEqual(120000);
   });

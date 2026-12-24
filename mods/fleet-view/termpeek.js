@@ -335,3 +335,8 @@ export class TermPeek {
         .children(rows));
   }
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./termpeek.js";
+import { registerMod } from "./modreg.js";
+registerMod("termpeek", SELF_MOD);

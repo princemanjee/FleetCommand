@@ -99,6 +99,9 @@ beforeEach(() => {
     const a = (args ?? []).map(String);
     const at = a.indexOf("owner-inputs");
     if (at >= 0) {
+      // The window names its own backup folder; here that is this test's.
+      const d = a.indexOf("--dir");
+      if (d >= 0) a[d + 1] = dir;
       const out: string[] = [];
       const err: string[] = [];
       const code = await runOwnerInputsCommand(
@@ -184,6 +187,21 @@ describe("the first write of an owner's input", () => {
     expect(answered).toHaveLength(1);
     expect(answered[0]).toContain(id);
     expect((await good.readAll()).inputs.map((x: Any) => x.id)).toEqual([id]);
+  });
+
+  it("is not sent again when only its delivered receipt missed the backup", async () => {
+    keep.setBackupForTest(brokenBackup());
+    const id = await keep.keepInput(answer());
+    await keep.sentOk(id);
+    const good = realBackup();
+    keep.setBackupForTest(good, { keepStates: true });
+    await keep.retryNow();
+    // The next window: the input is in the backup, its receipt in the first-write file alone.
+    keep.setBackupForTest(good);
+    await keep.startOwnerInputs();
+    await keep.retryNow();
+    expect(keep.inputState(id)?.delivered).toBeTruthy();
+    expect(answered).toEqual([]);
   });
 
   it("three decisions answered in a row are all in the ledger", async () => {

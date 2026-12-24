@@ -5,8 +5,9 @@
 // `bun scripts/livestore-keys-table.ts`, and test/livestore-keys.test.ts checks that every page is listed, every
 // recorder count has a field, and every source named is a record kind the mapping takes, a plan field, or
 // something the watcher reads.
-import type { PageName } from "./screen-check-render.ts";
+
 import type { Bucket } from "./livestore-keys.ts";
+import type { PageName } from "./screen-check-render.ts";
 
 export interface PageField {
   page: PageName;
@@ -32,6 +33,7 @@ const AGENT = "<m>.<sd>.<task id or agent name>";
 const APPROVAL = "<m>.<sd>.approval-<record id>";
 const ASKS = "<m>.<sd>.asks-<sender>";
 const LISTING = "<m>.<sd>.listing";
+const SUMMARY = "<m>.<sd>.summary";
 const DOCK = "<m>.<sd>.dock";
 const ACTIVITY = "<m>.<sd>.activity";
 const MACHINE = "<m>._.machine";
@@ -153,6 +155,15 @@ export const PAGE_FIELDS: PageField[] = [
   },
 
   // ---------------------------------------------------------------- Dashboard
+  {
+    page: "dashboard",
+    field:
+      "Each project's open and lately finished tasks, running agents and open decisions, while no page of it is open",
+    bucket: "spacedocks",
+    key: SUMMARY,
+    sources: ["watcher:summary of the values it put"],
+    code: "livepages.js pageValues",
+  },
   {
     page: "dashboard",
     field: "Needs you: approvals and questions to the owner",
@@ -703,6 +714,7 @@ export const WATCHER_SOURCES: Record<string, string> = {
   "bearings unsynced": "dockPassChanges",
   "plan read error": "dockPassChanges",
   "plan write time": "dockPassChanges",
+  "summary of the values it put": "Summaries.changes",
   "plan home": "machinePassChanges",
   "berth list": "dockPassChanges",
   "ship list": "dockPassChanges",

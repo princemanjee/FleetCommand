@@ -117,3 +117,8 @@ export function asOfText(at, now = new Date()) {
   const mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getMonth()];
   return `as of ${d.getDate()} ${mon} ${hm}`;
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./chatsaved.js";
+import { registerMod } from "./modreg.js";
+registerMod("chatsaved", SELF_MOD);

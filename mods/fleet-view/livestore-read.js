@@ -5,9 +5,15 @@
 // same words the screen check records them in, so the check can list what differs from today's reads.
 // No page calls this yet: pages still read today's way (P26.SS4 onward moves them over).
 import { LiveValues } from "./livestore.js";
+import { COPY_MAGIC, loadCopy } from "./localcopy.js";
 
 /** The values of a saved last.json (LiveValues.toJSON's shape), or null when the text is not one. */
 export function parseLast(text) {
+  // Task P30.SS1.SH1.T13: the saved local copy, one value per line (localcopy.js).
+  if (String(text ?? "").replace(/^\uFEFF/, "").startsWith(`${COPY_MAGIC}\n`)) {
+    const v = new LiveValues();
+    return loadCopy(v, text).ok ? v : null;
+  }
   let j;
   try { j = JSON.parse(String(text ?? "").replace(/^\uFEFF/, "")); } catch { return null; }
   if (!j || typeof j !== "object" || !j.buckets || typeof j.buckets !== "object") return null;
@@ -156,3 +162,8 @@ export function diffPage(page, choice, today, live) {
   for (const r of b) if (!a.has(r)) out.push({ page, choice, what: "row only in the live values", row: r });
   return out;
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./livestore-read.js";
+import { registerMod } from "./modreg.js";
+registerMod("livestore-read", SELF_MOD);

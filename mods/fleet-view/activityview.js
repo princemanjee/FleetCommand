@@ -232,3 +232,8 @@ export function usageCard(t, p, a, fallback) {
         .child(div().flex_none().text_size(T.text.xs).child(fmtTok(n)))))
       .when(!tk.has && !total, (el) => el.child(div().text_size(T.text.xs).text_color(t.dim).child("No sessions recorded yet."))));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./activityview.js";
+import { registerMod } from "./modreg.js";
+registerMod("activityview", SELF_MOD);

@@ -201,7 +201,7 @@ function keptInputs(dir: string, firstDir: string | undefined): OwnerInput[] {
   return all;
 }
 
-/** The ledger the redundancy goes in:the FleetCommand spacedock's (the plan home), else the first one registered. */
+/** The ledger the redundancy goes in: the FleetCommand spacedock's (the plan home), else the first one registered. */
 export function ledgerRootFor(fleetHome: string): string | undefined {
   const list = readSpacedockRegistry(fleetHome).filter(
     (s) => typeof s.path === "string" && existsSync(s.path),
@@ -573,11 +573,13 @@ export async function runOwnerInputsCommand(
       const have = new Set(backed.inputs.map((x) => x.id));
       const first = readFirst(ownCopyDir);
       const inputs = first.inputs.filter((x) => !have.has(x.id));
-      const ids = new Set(inputs.map((x) => x.id));
+      // A receipt the backup could not take counts for an input it does hold: without it the input is sent again.
+      const step = (r: Receipt) => `${r.receipt} ${r.step}`;
+      const backedSteps = new Set(backed.receipts.map(step));
       o.out(
         JSON.stringify({
           inputs,
-          receipts: first.receipts.filter((r) => ids.has(r.receipt)),
+          receipts: first.receipts.filter((r) => !backedSteps.has(step(r))),
         }),
       );
       return 0;

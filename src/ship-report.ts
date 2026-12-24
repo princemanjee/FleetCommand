@@ -6,8 +6,8 @@
 // {@link shipStatusRecords}. Standard library only.
 import { listLoggedShips, readBridgeLog } from "./bridge-log.ts";
 import {
-  appendEvent,
   type AppendResult,
+  appendEvent,
   type LedgerOptions,
   type LedgerRecord,
   ledgerPath,

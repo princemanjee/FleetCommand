@@ -179,9 +179,11 @@ export function readNumbers(src: Sources): FleetNumbers {
 export type Fleetctl = (args: string[]) => string;
 
 /** fleetctl as this repository runs it (`bun src/cli.ts`), so a clean copy needs no installed fleetctl. */
-export function fleetctlIn(repo: string): Fleetctl {
+export function fleetctlIn(repo: string, code: string = repo): Fleetctl {
+  // `code` is the tree whose CLI reads `repo`'s records: a publish from a commit's copy uses that commit's,
+  // since the branch `repo` is on may be too old to read them (P10.SS1.SH1.T228).
   return (args) => {
-    const r = spawnSync("bun", [join(repo, "src", "cli.ts"), ...args], {
+    const r = spawnSync("bun", [join(code, "src", "cli.ts"), ...args], {
       cwd: repo,
       encoding: "utf8",
       maxBuffer: 256 * 1024 * 1024,

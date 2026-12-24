@@ -4,6 +4,8 @@
 // note, never an error. Every read here is read-only: the plan file is read straight from disk (not
 // through `readPlan`, which may take in the shared plan) and the ledger with `readLedger`.
 import { existsSync, readFileSync } from "node:fs";
+import { optionTexts } from "./decision-options.ts";
+import { getFleetHome } from "./fleet-home.ts";
 import {
   type HindsightOptions,
   type HindsightRecallResult,
@@ -11,16 +13,14 @@ import {
   recallFromHindsight,
 } from "./hindsight.ts";
 import { ledgerPath, readLedger } from "./ledger.ts";
+import { SAY_KIND } from "./mailbox.ts";
 import { type RemoteOptions, searchMemory } from "./memory-remote.ts";
-import { optionTexts } from "./decision-options.ts";
+import { findInPastChats, type PastChatOptions } from "./past-chats.ts";
 import type { Platform } from "./paths.ts";
 import { type Plan, type PlanItem, planPath } from "./plan-store.ts";
 import { REPORT_KIND } from "./report.ts";
-import { tokenize } from "./team-memory.ts";
-import { getFleetHome } from "./fleet-home.ts";
-import { SAY_KIND } from "./mailbox.ts";
-import { findInPastChats, type PastChatOptions } from "./past-chats.ts";
 import { redactSecrets } from "./secrets-check.ts";
+import { tokenize } from "./team-memory.ts";
 
 export const SEARCH_SOURCES = [
   "plan",

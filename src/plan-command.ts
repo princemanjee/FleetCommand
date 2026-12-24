@@ -760,7 +760,8 @@ export async function runPlanCommand(
       expectPositional(p, verb, 3);
       const [b, ours, theirs] = p.positional as [string, string, string];
       const r = runMergeDriver(b, ours, theirs);
-      (r.code === 0 ? o.out : o.err)(r.line);
+      // Never stdout: git merge-tree passes it on ahead of the merged tree's id (task P30.SS1.SH1.T28).
+      o.err(r.line);
       return r.code;
     }
     // The plan home is a fleet setting, not a project's (tasks P10.SS1.SH1.T91 and T92): it is read and set from any

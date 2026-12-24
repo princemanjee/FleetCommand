@@ -8,7 +8,8 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents } from "herdr";
 import { T } from "./tokens.js";
-import { execFleetctl, parseEngineResult, isLocalFleet, showAgentTerminal, machineChip, agentTags, tagChips, OK, WARN, BAD, INFO, arr, toast, fleetLabel, fleetOrder, liveJoined, liveDown, liveTopologyNow } from "./lib.js";
+import { runRefresh, busy } from "./pagerefresh.js";
+import { execFleetctl, parseEngineResult, isLocalFleet, showAgentTerminal, machineChip, agentTags, tagChips, OK, WARN, BAD, INFO, arr, toast, fleetLabel, fleetOrder, liveJoined, liveDown, liveTopologyNow, everyPageRead } from "./lib.js";
 import { selectedFleet, topologyFleets, fleetBar } from "./fleetsel.js";
 
 // State word (src/adapters.ts agentState) to colour.
@@ -94,15 +95,19 @@ export function topologyRows(fleets) {
         for (const a of arr(s.commanders)) agent(a, 3, "Commander");
         for (const a of arr(s.fighters)) agent(a, 4, "Fighter");
       }
-      for (const a of arr(d.loose)) agent(a, 2, a.rank === "captain" ? "Captain" : a.rank === "fighter" ? "Fighter" : "Commander");
+      for (const a of arr(d.loose)) agent(a, 2, a.rank === "first-mate" ? "First Mate" : a.rank === "captain" ? "Captain" : a.rank === "fighter" ? "Fighter" : "Commander");
     }
   }
   return rows;
 }
 
 async function refresh(cx) {
+  // Out of the drawing pass first: a spawn body starts at once, and the live branch below notified while the page drew
+  // ("cx.notify() is not allowed during the render phase", the PC's proof window, task P30.SS1.SH1.T13).
+  await null;
   // Task P26.SS4.SH1.T3: with a store joined the tree is built from the live values: no program, no other machine.
   if (liveJoined()) {
+    if (!everyPageRead()) return; // not in yet: nothing was read, so nothing is said (task P30.SS1.SH1.T19)
     S.fleets = [...liveTopologyNow()].sort((a, b) => fleetOrder(a?.name, b?.name));
     S.error = null; S.at = Date.now(); S.loading = 0;
     cx.notify();
@@ -137,7 +142,7 @@ export function openTopologyAgent(r) {
 }
 
 export function topologyView(ws, t, cx) {
-  if (Date.now() - S.at > 8000 && (!S.loading || Date.now() - S.loading > 90000)) cx.spawn(async (cx2) => { await refresh(cx2 ?? cx); });
+  if (Date.now() - S.at > 8000 && !busy(S)) runRefresh(S, cx, async (cx2) => { await refresh(cx2 ?? cx); }, { silentMs: 90000 });
   const rows = topologyRows(topologyFleets(S.fleets, selectedFleet()));
   const root = v_flex().id("mp-topology").gap(2).w_full().child(
     div().id("mp-topology-title").text_size(T.text.lg).font_medium().text_color(t.foreground).child("Fleet topology"),
@@ -156,7 +161,8 @@ export function topologyView(ws, t, cx) {
     row.child(div().flex_none().text_size(T.text.sm).font_medium().text_color(r.kind === "fleet" && !r.ok ? BAD : t.foreground).child(r.text));
     if (r.kind === "agent") {
       const fullAddr = isLocalFleet(r.fleet) ? r.address : String(r.address).includes("/") ? r.address : `${r.fleet}/${r.address}`;
-      row.child(machineChip(t, isLocalFleet(r.fleet) ? null : r.fleet))
+      // An address that names a machine is that machine's agent ("rog/t33"), whichever fleet lists it.
+      row.child(machineChip(t, String(r.address).includes("/") ? String(r.address).split("/")[0] : isLocalFleet(r.fleet) ? null : r.fleet))
         .child(tagChips(t, agentTags(null, { address: fullAddr }), { compact: true }));
     }
     if (r.kind === "ship" && r.verify) {
@@ -186,3 +192,8 @@ export function topologyView(ws, t, cx) {
   }
   return root;
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./topologyview.js";
+import { registerMod } from "./modreg.js";
+registerMod("topologyview", SELF_MOD);

@@ -1,4 +1,4 @@
-// P8.SS1.SH1.T68: `fleetctl waste` sums the failure log's Est. cost lines (not the header's total), lists every
+// P8.SS1.SH1.T68: `fleetctl waste` sums the failure log's Est. cost lines and keeps the header's total (the tile shows it), lists every
 // failure, and `waste show <id>` prints one; the Dashboard tile and its two dialogs read it.
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import {
@@ -73,6 +73,21 @@ describe("parseWaste (P8.SS1.SH1.T68)", () => {
 
   it("sums every Est. cost line, not the header, and skips code blocks", () => {
     expect(r.total).toBe(12.5 + 1200.25 + 3 + 0.25);
+  });
+
+  // Task P30.SS1.SH1.T13: the Dashboard's Dollars wasted is the log's own running total line, never the sum of entries
+  // (the sum read $223,911.23 beside the log's $18,628.22).
+  it("keeps the log's own 'Estimated dollars wasted' total, bold or plain, and none when the log has no such line", () => {
+    expect(r.logTotal).toBe(9999);
+    expect(
+      parseWaste(
+        "# Log\n\n**Estimated dollars wasted: $18,631.22** (23 Dec: +$3 a thing)\n",
+      ).logTotal,
+    ).toBe(18631.22);
+    expect(
+      parseWaste("# Log\n\n## 2026-10-02, X, a thing\n- Est. cost: $2\n")
+        .logTotal,
+    ).toBeNull();
   });
 
   it("lists every failure and leaves out the log's own notes", () => {
@@ -289,9 +304,9 @@ describe("Dashboard Dollars wasted tile and dialogs (P8.SS1.SH1.T68)", () => {
   afterAll(() => setHomes({ home: null }));
   const rep = { ...parseWaste(SAMPLE), file: "x.md" };
 
-  it("the tile shows the total, the tally and the newest", () => {
+  it("the tile shows the log's running total (not the sum), the tally and the newest", () => {
     expect(w.wasteTile({ rep, err: null })).toEqual({
-      value: "$1,216.00",
+      value: "$9,999.00",
       sub: "5 failures · newest 2026-11-28 04:05 $1,200.25 · log on PC",
       tone: "bad",
     });
@@ -357,7 +372,7 @@ describe("Dashboard Dollars wasted tile and dialogs (P8.SS1.SH1.T68)", () => {
     expect(dash).toContain('label: "Dollars wasted"');
     expect(dash).toContain("onClick: () => openWasteList()");
     const main = readFileSync(
-      joinPath(p, import.meta.dir, "..", "mods", "fleet-view", "main.js"),
+      joinPath(p, import.meta.dir, "..", "mods", "fleet-view", "views.js"),
       "utf8",
     );
     expect(main).toContain("waste: WasteDialog");

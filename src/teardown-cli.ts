@@ -15,15 +15,15 @@ import { makeRouting } from "./launch-route.ts";
 import { reportFiler } from "./memory-filing.ts";
 import {
   type ResumeDeps,
-  ResumeError,
   type Resumed,
+  ResumeError,
   resumeTask,
 } from "./resume.ts";
 import { readHandoffText } from "./supervisor.ts";
 import {
   rebuildTaskMap,
-  TeardownError,
   type TaskRow,
+  TeardownError,
   teardownTask,
 } from "./teardown.ts";
 
