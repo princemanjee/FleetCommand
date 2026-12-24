@@ -395,7 +395,7 @@ Only the owner or the First Mate accepts work. An agent never accepts its own.</
   FM-&gt;&gt;G: fleetctl ship merge TASK (merge guard, then merge.policy)
 </code></pre>
 
-<p><strong>Never lose work.</strong> A Commander commits at each working step (WIP commits are fine), not only at the end. Every <code class="language-plaintext highlighter-rouge">fleetctl report</code>, in any state, pushes the berth’s <code class="language-plaintext highlighter-rouge">fleet/cmd/&lt;task&gt;</code> branch to <code class="language-plaintext highlighter-rouge">origin</code> when the repo has one; the push never prompts, gives up after 60 seconds, and a failure prints one warning while the report still lands. The watcher also pushes every <code class="language-plaintext highlighter-rouge">fleet/cmd/*</code> branch that differs from origin every 5 minutes, and tells an agent whose berth has held uncommitted changes for 30 minutes to commit.</p>
+<p><strong>Never lose work.</strong> A Commander commits at each working step (WIP commits are fine), not only at the end. Every <code class="language-plaintext highlighter-rouge">fleetctl report</code>, in any state, pushes the berth’s <code class="language-plaintext highlighter-rouge">fleet/cmd/&lt;task&gt;</code> branch to <code class="language-plaintext highlighter-rouge">origin</code> when the repo has one; the push never prompts, gives up after 60 seconds, and a failure prints one warning while the report still lands. The watcher also pushes every <code class="language-plaintext highlighter-rouge">fleet/cmd/*</code> branch that differs from origin every 5 minutes, and tells an agent whose berth has held uncommitted changes for 30 minutes to commit. A closed agent is not told.</p>
 
 <p><strong>The merge guard.</strong> Before <code class="language-plaintext highlighter-rouge">fleetctl ship merge</code> or <code class="language-plaintext highlighter-rouge">fleetctl berth merge</code> moves a branch:</p>
 
@@ -701,10 +701,10 @@ A branch never carries it, so two branches that both edit a manual merge without
 <code class="language-plaintext highlighter-rouge">bun run pages:publish</code> builds it into the copy of <code class="language-plaintext highlighter-rouge">HEAD</code> it publishes, so GitHub Pages still serves it.
 Run <code class="language-plaintext highlighter-rouge">bun run docs:site</code> only to read the site on your own machine.</p>
 
-<h3 id="the-docs-update-is-the-owners-decision">The docs update is the owner’s decision</h3>
+<h3 id="the-docs-update-publishes-itself">The docs update publishes itself</h3>
 
-<p>Merged work that changes the manuals never rebuilds or publishes the site on its own.
-FleetCommand keeps one open decision, “The manuals changed: publish the docs update?”, listing every change since the last publish; later changes join that same decision.
+<p>Merged work that changes the manuals opens one decision, “The manuals changed: publish the docs update?”, and there is never more than one.
+With <code class="language-plaintext highlighter-rouge">[docs] auto_publish = true</code> in <code class="language-plaintext highlighter-rouge">.fleet/ops.toml</code>, it publishes the site by itself instead, on a machine where Docker answers, and says so once in the First Mate chat; only a failed publish then opens the decision.
 Choosing <strong>Publish the docs update</strong> runs <code class="language-plaintext highlighter-rouge">bun run pages:publish</code> once for all of them, on a machine where Docker answers: this one, else the Mac named in <code class="language-plaintext highlighter-rouge">.verify-sectors.json</code>. The decision then shows on the Decisions page whether it is publishing, published, or why it failed; <code class="language-plaintext highlighter-rouge">fleetctl hold publish-docs &lt;id&gt;</code> tries again. <strong>Not now</strong> publishes nothing.
 When the build machine cannot push, the machine that took the answer brings the staged <code class="language-plaintext highlighter-rouge">gh-pages</code> commit back over ssh and pushes it, and the decision says where it pushed.
 Details: <a href="../../development.html#the-docs-update-decision-task-p2ss1sh1t20">the docs update decision</a>.</p>
@@ -844,7 +844,7 @@ Then run <code class="language-plaintext highlighter-rouge">bun test test/herdr.
   <li>commit hooks: <a href="#14-what-never-to-commit">What never to commit</a></li>
   <li><code class="language-plaintext highlighter-rouge">dev/</code>, <code class="language-plaintext highlighter-rouge">fleetctl dev</code>: <a href="#2-repo-layout">Repo layout</a></li>
   <li>contract generation: <a href="#the-supervisor-contract">The supervisor contract</a></li>
-  <li>docs update decision: <a href="#the-docs-update-is-the-owners-decision">The docs update is the owner’s decision</a></li>
+  <li>docs update decision: <a href="#the-docs-update-publishes-itself">The docs update publishes itself</a></li>
   <li><code class="language-plaintext highlighter-rouge">.fleet/merge-check</code>: <a href="#4-how-work-flows-from-a-task-to-main">How work flows from a Task to main</a></li>
   <li><code class="language-plaintext highlighter-rouge">FLEET_GATE_SLACK</code>: <a href="#6-the-test-preload-rules">The test preload rules</a></li>
   <li><code class="language-plaintext highlighter-rouge">FLEET_HOME</code>: <a href="#5-tests-with-a-throwaway-fleet_home">Tests with a throwaway <code class="language-plaintext highlighter-rouge">FLEET_HOME</code></a></li>

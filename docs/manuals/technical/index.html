@@ -562,8 +562,8 @@ Running it twice changes nothing.</p>
       <td>The project’s bugs (<code class="language-plaintext highlighter-rouge">fleetctl bug</code>), each linked to its fix Task</td>
     </tr>
     <tr>
-      <td><code class="language-plaintext highlighter-rouge">.fleet/merge-check/&lt;task&gt;/</code></td>
-      <td>A short-lived worktree where the merge guard runs the check on the merged tree; removed afterwards</td>
+      <td><code class="language-plaintext highlighter-rouge">.fleet/merge-check/&lt;task&gt;~&lt;unique&gt;/</code></td>
+      <td>A short-lived worktree where the merge guard runs the check on the merged tree; removed afterwards, with its <code class="language-plaintext highlighter-rouge">.procs.json</code> record of the processes the check started</td>
     </tr>
     <tr>
       <td><code class="language-plaintext highlighter-rouge">.fleet/spacedock/cmd-&lt;task&gt;/</code></td>
@@ -856,7 +856,7 @@ Its state is in <code class="language-plaintext highlighter-rouge">&lt;fleet hom
   <li>It reads every registered spacedock’s ledger every 500 ms, from a saved position.</li>
   <li>It subscribes to herdr-core events and saves them.</li>
   <li>It wakes the First Mate when a report needs action (<code class="language-plaintext highlighter-rouge">blocked</code>, <code class="language-plaintext highlighter-rouge">needs-decision</code>, <code class="language-plaintext highlighter-rouge">done</code>, <code class="language-plaintext highlighter-rouge">failed</code>), and runs health checks.</li>
-  <li>Every 5 minutes it pushes each local <code class="language-plaintext highlighter-rouge">fleet/cmd/*</code> branch that differs from <code class="language-plaintext highlighter-rouge">origin</code>, and sends one inbox line to an agent whose berth has held uncommitted changes for more than 30 minutes (at most every 30 minutes). It writes no state of its own: git’s remote-tracking refs say what origin has.</li>
+  <li>Every 5 minutes it pushes each local <code class="language-plaintext highlighter-rouge">fleet/cmd/*</code> branch that differs from <code class="language-plaintext highlighter-rouge">origin</code>, and sends one inbox line to an agent whose berth has held uncommitted changes for more than 30 minutes (at most every 30 minutes, and never to a closed agent). It writes no state of its own: git’s remote-tracking refs say what origin has.</li>
 </ol>
 
 <p>When a Commander turns <code class="language-plaintext highlighter-rouge">blocked</code>, or a decision opens, the watcher raises one alert: a notification with a sound (and the dock badge) on a Mac, a toast on Windows, and <code class="language-plaintext highlighter-rouge">notify-send</code> on Linux when it is installed. Without <code class="language-plaintext highlighter-rouge">notify-send</code> it logs one plain line instead. The open alerts are kept in <code class="language-plaintext highlighter-rouge">&lt;fleet home&gt;/watcher/alerts.json</code>, so a restart never repeats one.</p>

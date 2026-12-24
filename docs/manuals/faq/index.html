@@ -321,7 +321,7 @@
 
 <h3 id="is-anything-built-or-tested-on-github">Is anything built or tested on GitHub?</h3>
 
-<p>No. GitHub Actions is never used; GitHub holds the repository and the built Pages files only. Every check and every build runs on your own machines, and the Pages site is built locally with <code class="language-plaintext highlighter-rouge">bun run pages:publish</code>, which uploads the built files. FleetCommand never runs it on its own: when merged work changes the manuals, it keeps one open decision, “The manuals changed: publish the docs update?”, and publishes once when you choose to. <code class="language-plaintext highlighter-rouge">bun run check</code> checks one machine; <code class="language-plaintext highlighter-rouge">bun run verify:sectors</code> checks both of yours (see <a href="#how-do-i-check-both-machines-pass-the-tests">How do I check both machines pass the tests?</a>).</p>
+<p>No. GitHub Actions is never used; GitHub holds the repository and the built Pages files only. Every check and every build runs on your own machines, and the Pages site is built locally with <code class="language-plaintext highlighter-rouge">bun run pages:publish</code>, which uploads the built files. FleetCommand runs it on your machines after a merge that changes the manuals, and asks you only if that publish fails. With <code class="language-plaintext highlighter-rouge">[docs] auto_publish = false</code> it asks first. <code class="language-plaintext highlighter-rouge">bun run check</code> checks one machine; <code class="language-plaintext highlighter-rouge">bun run verify:sectors</code> checks both of yours (see <a href="#how-do-i-check-both-machines-pass-the-tests">How do I check both machines pass the tests?</a>).</p>
 
 <h3 id="what-is-the-dollars-wasted-tile">What is the Dollars wasted tile?</h3>
 
@@ -419,7 +419,7 @@ bun run upgrade
 
 <h3 id="what-does-ready-for-you-mean">What does “ready for you” mean?</h3>
 
-<p>The agent reported <code class="language-plaintext highlighter-rouge">done</code>. The task waits for review: the standing order accepts it, or the First Mate reviews it. It is never a row on the Decisions page. <code class="language-plaintext highlighter-rouge">fleetctl task list</code> and <code class="language-plaintext highlighter-rouge">fleetctl agent ls</code> show it as <code class="language-plaintext highlighter-rouge">ready for you</code>. It becomes <code class="language-plaintext highlighter-rouge">accepted</code> after <code class="language-plaintext highlighter-rouge">fleetctl task accept</code>, and <code class="language-plaintext highlighter-rouge">done</code> after the merge.</p>
+<p>The agent reported <code class="language-plaintext highlighter-rouge">done</code>. The task waits for review: the First Mate reviews it (where the charter’s <code class="language-plaintext highlighter-rouge">[land] auto</code> is off, the standing order may accept it). It is never a row on the Decisions page. <code class="language-plaintext highlighter-rouge">fleetctl task list</code> and <code class="language-plaintext highlighter-rouge">fleetctl agent ls</code> show it as <code class="language-plaintext highlighter-rouge">ready for you</code>. It becomes <code class="language-plaintext highlighter-rouge">accepted</code> after <code class="language-plaintext highlighter-rouge">fleetctl task accept</code>, and <code class="language-plaintext highlighter-rouge">done</code> after the merge.</p>
 
 <h3 id="does-an-agent-ever-touch-my-main-checkout">Does an agent ever touch my main checkout?</h3>
 

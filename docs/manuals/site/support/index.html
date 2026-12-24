@@ -417,7 +417,7 @@ bun run upgrade
 <tr><td>A conflict and its files</td><td>The branch and its target changed the same lines</td><td>Rebase or merge the target into the task branch in its isolated copy.</td></tr>
 </tbody>
 </table>
-<p>The check runs in <code>&lt;repo&gt;/.fleet/merge-check/&lt;task&gt;</code>, never the system temp folder, and that folder is removed afterwards. A leftover from an interrupted run is removed by the next merge.</p>
+<p>The check runs in a new folder each time, <code>&lt;repo&gt;/.fleet/merge-check/&lt;task&gt;~&lt;unique&gt;</code>, never the system temp folder, and that folder is removed afterwards. The next merge removes leftovers of interrupted runs and ends what they left running; a folder Windows will not remove (EBUSY) is left and never fails the merge.</p>
 <p><strong>Skipping it.</strong> Only on the owner's explicit word: <code>fleetctl ship merge &lt;task&gt; --skip-check &quot;&lt;the owner's words&gt;&quot;</code>. The words are printed as a warning and kept on the merge record.</p>
 <section class="platform" data-platform="mac">
 <h3 id="on-a-mac-2"><a href="#on-a-mac-2">On a Mac</a></h3>

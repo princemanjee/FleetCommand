@@ -740,7 +740,7 @@ bun run upgrade
   </tbody>
 </table>
 
-<p>The check runs in <code class="language-plaintext highlighter-rouge">&lt;repo&gt;/.fleet/merge-check/&lt;task&gt;</code>, never the system temp folder, and that folder is removed afterwards. A leftover from an interrupted run is removed by the next merge.</p>
+<p>The check runs in a new folder each time, <code class="language-plaintext highlighter-rouge">&lt;repo&gt;/.fleet/merge-check/&lt;task&gt;~&lt;unique&gt;</code>, never the system temp folder, and that folder is removed afterwards. The next merge removes leftovers of interrupted runs and ends what they left running; a folder Windows will not remove (EBUSY) is left and never fails the merge.</p>
 
 <p><strong>Skipping it.</strong> Only on the owner’s explicit word: <code class="language-plaintext highlighter-rouge">fleetctl ship merge &lt;task&gt; --skip-check "&lt;the owner's words&gt;"</code>. The words are printed as a warning and kept on the merge record.</p>
 
