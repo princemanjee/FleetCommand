@@ -18,7 +18,7 @@ import { theme, shared, setShared, run, settings, keys, agents, terminals } from
 import {
   everyPageRead, listAllProjects, listProjects, loadProject, loadMachines, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
   liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
-  measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, fleetAgents, mateFirst, isWatcher, isWatcherProject,
+  measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, listedAgents, agentsOf, needsYouNow, mateFirst, isWatcher, isWatcherProject,
   agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, offWord, liveDownNote } from "./lib.js";
 import { projectCopies, inFlightCount, copyNote, sidebarProjectRight } from "./copies.js";
 import { openForm } from "./form.js";
@@ -120,7 +120,7 @@ const sectionOf = (mode) => MODES[mode]?.section ?? "projects";
 const modeOfSection = (sec) => ({ projects: "projects", vms: "vms", agents: "agents", loose: "agents" }[sec] ?? "projects");
 
 // Every agent of every project (loose agents too), the First Mate first and the others by name: [{ p, a }].
-export const allAgents = (projects) => fleetAgents(projects)
+export const allAgents = (projects) => listedAgents(projects)
   .sort((x, y) => mateFirst(x.a, y.a) || x.a.name.localeCompare(y.a.name) || String(x.p.name).localeCompare(String(y.p.name)));
 
 // The Agents explorer's groups: one per project with agents, then "Loose agents". One project checked out on two
@@ -384,7 +384,7 @@ export class Sidebar {
           const key = `p:${p.slug}`;
           const open = this.expanded.has(p.slug) || agentHit.length > 0;
           const here = v.kind === "project" && v.slug === p.slug && v.via !== "agents";
-          const pAgents = (p.agents ?? []).filter((a) => !isWatcher(a));
+          const pAgents = agentsOf(p).filter((a) => !isWatcher(a));
           const live = pAgents.map((a) => liveAgent(p, a.name)).filter(Boolean);
           const working = live.filter((a) => a.status === "working").length;
           const needN = waits[p.slug] ?? 0;
@@ -591,7 +591,7 @@ export class Sidebar {
   activityBar(t, v) {
     const lit = modeOf(v);
     const aFocus = Boolean(K(this).fhA?.is_focused?.());
-    const mailN = shared("mp.mailboxN") ?? 0;
+    const mailN = needsYouNow() ?? 0;
     const dec = shared("mp.decisions") ?? {};
     // An answer that never reached origin (task P4.SS1.SH1.T9) is red whatever else waits.
     const decColor = dec.unsynced || dec.level === "red" ? BAD : dec.level === "yellow" ? WARN : null;

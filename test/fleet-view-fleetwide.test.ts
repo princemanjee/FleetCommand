@@ -10,7 +10,7 @@ import {
 } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { joinPath, type Platform } from "../src/paths.ts";
 import {
@@ -191,14 +191,17 @@ describe("FleetView fleet-wide data (plan task 137)", () => {
     expect(lib.usageByEngine(null)).toEqual({});
   });
 
-  it("V13: the disk figure is the home folder's, not the folder fleetctl runs in", async () => {
-    expect(lib.statsPath()).toBe(homedir());
+  // Task P30.SS1.SH1.T27: the fleet home's disk, as the watcher measures it, so every machine shows the same figure.
+  it("V13: the disk figure is the fleet home's, not the folder fleetctl runs in", async () => {
+    await lib.primeFleetHome();
+    const disk = lib.fleetHome();
+    expect(lib.statsPath()).toBe(disk);
     calls.length = 0;
     const r = await lib.loadLocalStats();
     const call = calls.find((c) => c[0] === "stats");
-    expect(call?.[call.indexOf("--path") + 1]).toBe(homedir());
+    expect(call?.[call.indexOf("--path") + 1]).toBe(disk);
     expect(r.ok).toBe(true);
-    expect(r.json.disk.path).toBe(homedir());
+    expect(r.json.disk.path).toBe(disk);
   });
 
   it("V14: an agent shared by two spacedocks of a fleet is counted once", () => {

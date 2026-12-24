@@ -6,6 +6,7 @@
 import { shared, setShared, run } from "herdr";
 import { demo, listProjects, liveAgent, selectProject, showCenter, openMailbox, toast, claimJob, repeat, listAllProjects, showAgentTerminal, idleGate, isWatcher } from "./lib.js";
 import { loadMailbox } from "./mailbox.js";
+import { needsYouItems } from "./counts.js";
 
 let started = false;
 let projects = [];
@@ -25,7 +26,7 @@ export function startAttention(cx) {
       if (tick++ % 3 === 0 && mailGate()) {
         projects = await listAllProjects();
         const { items, done } = await loadMailbox();
-        mail = items.filter((it) => !it.auto && !done.has(it.id) && (it.kind === "ask" || it.kind === "approval"));
+        mail = needsYouItems(items, done);
       }
       publish();
     } catch {}

@@ -14,6 +14,18 @@ export const BASE = [
   { bucket: "spacedocks", filter: "*.*.summary" },
 ];
 
+/**
+ * The first day of a build whose watcher keeps the summaries (src/livestore-summary.ts). An older one puts none, but `livestore
+ * rebuild` may have left one there, which then never moves: on 24 Dec the PC's hid two open decisions and showed two ended agents
+ * at work (task P30.SS1.SH1.T27).
+ */
+export const SUMMARIES_SINCE = "2026-12-24";
+/** Whether machine `m`'s watcher keeps its summaries, by the build its own value names ("0.10.3 (e384aa41 2026-12-23)"). */
+export function keepsSummaries(values, m) {
+  const day = /\(\S+ (\d{4}-\d\d-\d\d)\)/.exec(String(values.get("fleet", `${m}._.machine`)?.version ?? ""))?.[1];
+  return !day || day >= SUMMARIES_SINCE;
+}
+
 // One copy of the project, the one the page shows (`machine`); the other machines' copies are in their summaries.
 const ofProject = (c, ...buckets) =>
   (c.project ? buckets.map((bucket) => ({ bucket, filter: `${c.machine ? token(c.machine) : "*"}.${token(c.project)}.>` })) : []);
@@ -54,11 +66,13 @@ const OWN = {
 /**
  * The decisions every page needs (the sidebar's badge counts them): the open ones the summaries name, by key; and every
  * decision of a machine that puts no summary (an older watcher), since one that waits must never be missing.
- * `d`: { open: [keys], without: [machines] }.
+ * Such a machine that left an old summary (`leftover`) has its agents read too, or an ended one would stay at work.
+ * `d`: { open: [keys], without: [machines], leftover: [machines] }.
  */
 export const openReads = (d) => [
   { bucket: "decisions", name: "open", keys: d?.open ?? [] },
   ...(d?.without ?? []).map((m) => ({ bucket: "decisions", filter: `${m}.>` })),
+  ...(d?.leftover ?? []).map((m) => ({ bucket: "agents", filter: `${m}.>` })),
 ];
 
 /** The newest lines of one project's log the chat and its Activity page hold, over every machine's copy of it. */

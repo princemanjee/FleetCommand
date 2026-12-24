@@ -9,7 +9,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { shared, setShared } from "herdr";
-import { demo, hp, button, card, cardHeader, empty, iconEl, cachedSpacedock, currentSlug, showCenter, OK, WARN, BAD, INFO, liveHandle } from "./lib.js";
+import { scrollY, demo, hp, button, card, cardHeader, empty, iconEl, cachedSpacedock, currentSlug, showCenter, OK, WARN, BAD, INFO, liveHandle } from "./lib.js";
 import { segmented, switchEl } from "./form.js";
 import { skeleton } from "./ide.js";
 import * as M from "./templatesmodel.js";
@@ -163,17 +163,20 @@ export function templatesView(ws, t, cx) {
   if (!slug && !demo()) return card(t, "mp-tpl-none").child(empty(t, "Pick a project first: the list shows the templates that project sees (its own copies and the built-in ones)."));
   const sd = slug ? cachedSpacedock(slug) : null;
   setBuilderContext({ root: S.root, rows: S.rows }); // the builder starts from what this page has read
-  if (builderOpen()) return builderView(t, sd, cx, { rows: S.rows, onBack: (cx2) => { closeBuilder(); S.listAt = 0; cx2.notify(); } });
+  if (builderOpen()) return builderView(t, sd, cx, { rows: S.rows, width: ws?.contentW?.(), onBack: (cx2) => { closeBuilder(); S.listAt = 0; cx2.notify(); } });
 
   // New agent (the owner's D1: a New agent button on Agents > Templates opens the builder).
   const newBtn = button(t, "mp-tpl-new", "New agent", (_e, cx2) => { openBuilder({ root: S.root, rows: S.rows }); cx2.notify(); }, { small: true, primary: true, iconName: "plus" });
-  const list = card(t, "mp-tpl-list").w(340).flex_none()
+  const { narrow, slim } = M.layoutOf(ws?.contentW?.());
+  // Over the template, the list keeps to a few rows and scrolls, so the picked one stays in sight.
+  const rowsBox = (el) => (narrow ? scrollY("mp-tpl-rows", el.max_h(260), { grow: false }) : el.id("mp-tpl-rows"));
+  const list = (narrow ? card(t, "mp-tpl-list").w_full() : card(t, "mp-tpl-list").w(340)).flex_none()
     .child(cardHeader(t, "Templates", newBtn, S.listAt ? `${M.plural(S.rows.length, "template")} for ${sd?.name ?? slug ?? "this project"}` : "Reading…"))
     // What a driven page was told last (only a proof sets it; the full words, since a proof frame is the only place they are read).
     .when(Boolean(S.dev), (e) => e.child(div().id("mp-tpl-dev").px(T.pad.card).pb(T.sp.md).text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(`driver: ${S.dev}`)))
     .child(S.listErr ? div().px(T.pad.card).pb(T.pad.card).text_size(T.text.sm).text_color(BAD).whitespace_normal().child(`Could not read the templates: ${S.listErr}`)
       : !S.listAt ? div().px(T.pad.card).pb(T.pad.card).child(skeleton(t, 4))
-      : S.rows.length ? v_flex().id("mp-tpl-rows").children(S.rows.map((r) => {
+      : S.rows.length ? rowsBox(v_flex().children(S.rows.map((r) => {
         const on = r.slug === S.sel;
         return v_flex().id(`mp-tpl-${safe(r.slug)}`).px(T.pad.card).py(T.sp.md).gap(T.sp.xxs).cursor_pointer().border_t_1().border_color(t.border)
           .bg(on ? t.raised : "#00000000").when(!on, (e) => e.hover((s) => s.bg(t.hover)))
@@ -183,15 +186,15 @@ export function templatesView(ws, t, cx) {
             .when(!r.ok, (e) => e.child(badge("check fails", BAD)))
             .child(badge(M.sourceWord(r.source), SOURCE_COLOR[r.source] ?? INFO)))
           .child(div().text_size(T.text.xs).text_color(t.muted).truncate().child(`${r.rank} · ${r.class} · ${r.model} · ${r.effort}`));
-      }))
+      })))
       : empty(t, "No templates."));
 
-  return h_flex().gap(T.sp.xl).items_start().child(list).child(detail(t, sd, cx));
+  return (narrow ? v_flex().id("mp-tpl-stack").w_full() : h_flex().id("mp-tpl-side").items_start()).gap(T.sp.xl).child(list).child(detail(t, sd, cx, { narrow, slim }));
 }
 
-function detail(t, sd, cx) {
+function detail(t, sd, cx, { narrow = false, slim = false } = {}) {
   const d = S.draft, shw = S.show;
-  const box = card(t, "mp-tpl-detail").flex_1().min_w(0);
+  const box = (narrow ? card(t, "mp-tpl-detail").w_full() : card(t, "mp-tpl-detail").flex_1()).min_w(0);
   if (S.showErr && !shw) return box.child(empty(t, `Could not read ${S.sel ?? "the template"}: ${S.showErr}`));
   if (!d || !shw) return box.child(div().px(T.pad.card).py(T.pad.card).child(S.sel ? skeleton(t, 5) : empty(t, "Pick a template.")));
   const changes = M.changesOf(d, S.orig), dirty = Object.keys(changes).length > 0;
@@ -199,7 +202,8 @@ function detail(t, sd, cx) {
   const missing = new Set((shw.skills ?? []).filter((s) => (s.machines ?? []).some((m) => m.found === false)).map((s) => s.name));
 
   const label = (text) => div().w(110).flex_none().pt(T.sp.sm).text_size(T.text.sm).text_color(t.muted).child(text);
-  const rowOf = (text, ...kids) => h_flex().gap(T.sp.lg).items_start().child(label(text)).child(v_flex().flex_1().min_w(0).gap(T.sp.sm).children(kids));
+  const rowOf = (text, ...kids) => (slim ? v_flex().w_full().gap(T.sp.xs) : h_flex().w_full().gap(T.sp.lg).items_start()).child(label(text))
+    .child((slim ? v_flex().w_full() : v_flex().flex_1()).min_w(0).gap(T.sp.sm).children(kids));
   const inputEl = (k, w) => (S.inputs[k] ? Input.new(S.inputs[k]).h(T.h.input).px(T.sp.md).rounded(T.r.ctrl).border_1().border_color(t.border).bg(t.background).text_size(T.text.sm).text_color(t.foreground)
     .when(Boolean(w), (e) => e.w(w).flex_none()).when(!w, (e) => e.w_full().min_w(0)) : div());
   const chip = (id, text, on, onClick, { x = false, color = null, tip = null } = {}) => h_flex().id(id).h(T.h.btnSm).px(T.sp.md).gap(T.sp.sm).rounded(T.r.ctrl).items_center().cursor_pointer()

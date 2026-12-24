@@ -48,6 +48,13 @@ describe("B7: list prices per model (src/usage.ts)", () => {
     expect(cost("claude-opus-5-5", { output: M })).toBe(20);
     expect(cost("claude-opus-5-5", { cacheRead: M })).toBe(0.2);
   });
+  // Task P30.SS1.SH1.T27: with no price for it a day of 57M tokens read as 0.06 USD.
+  it("prices claude-opus-5-6 and claude-sonnet-5-6 as the version before them", () => {
+    expect(cost("claude-opus-5-6", { input: M })).toBe(4);
+    expect(cost("claude-opus-5-6", { output: M })).toBe(20);
+    expect(cost("claude-opus-5-6[1m]", { cacheRead: M })).toBe(0.2);
+    expect(cost("claude-sonnet-5-6", { input: M, output: M })).toBe(12);
+  });
   it("prices a cache write at 1.25x input for 5 minutes and 2x for 1 hour", () => {
     expect(cost("claude-opus-5-5", { cacheWrite: M })).toBe(5);
     expect(cost("claude-opus-5-5", { cacheWrite: M, cacheWrite1h: M })).toBe(8);
