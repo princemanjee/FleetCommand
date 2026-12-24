@@ -1621,6 +1621,15 @@ export function liveWasteNow() {
   LIVE.waste = { values: v, rev, here: LIVE.here, out };
   return out;
 }
+/**
+ * The same report for a draw: { rep, fresh }, the last one worked out, never worked out here. The whole report is over a
+ * megabyte, and joining and parsing it took 23 ms of the Dashboard's draw each time a spend value changed.
+ */
+export function liveWasteHeld() {
+  const c = LIVE.waste;
+  const mine = c && c.values === LIVE.values && c.here === LIVE.here;
+  return { rep: mine ? c.out : null, fresh: Boolean(mine) && c.rev === liveSpendRev() };
+}
 /** `bug list --json` of each machine, from the live values ([{ fleet, ok, json: { bugs }, err }]; task P26.SS4.SH1.T3). */
 export const liveBugsNow = () => liveMemo("bugs", () => livePages.liveBugs(pageVals(), liveCtx()));
 /** The Ship's Log of each spacedock on each machine, from the live values ([{ fleet, spacedock, path, log }]). */

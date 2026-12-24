@@ -19,7 +19,7 @@ import { sparkLine, columnChart, legend, heatGrid, loadColor, fmtNum } from "./c
 import { loadMailbox, publishCount } from "./mailbox.js";
 import { needsYouItems, needsYouCount, blockedReviewCounts, isPlanet } from "./counts.js";
 import { openTaskPanel } from "./taskpanel.js";
-import { decisionsWaiting, syncForDraw as decisionsSync } from "./decisions.js";
+import { waitingCount, syncForDraw as decisionsSync } from "./decisions.js";
 import { actCurrent, actDays } from "./activity.js";
 import { extDays, extAt } from "./extusage.js";
 import { ensureSpend, ensureHistory, spendTile, moneyStrip, wholeSpend } from "./spendview.js";
@@ -626,7 +626,7 @@ function blockedBy(list) {
   for (const { p } of list) { const k = String(p.name ?? "").replace(/ \([^)]*\)$/, ""); m.set(k, (m.get(k) ?? 0) + 1); }
   return [...m].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(" · ");
 }
-function tiles(t, G, X, cw) {
+function tiles(t, G, X, cw, cx) {
   // Task P30.SS1.SH1.T13 (review 1): running and working agents each once, as fleetctl agent ls and the status bar count
   // them; "of 59" was every agent ever named, finished and torn down ones too.
   const RA = runningAgents(S.projects);
@@ -645,7 +645,7 @@ function tiles(t, G, X, cw) {
   const T6 = [
     // The value: the agents working now, as the status bar counts them (lib.runningAgents); the rest of the line is the map's.
     ...((c) => [{ label: "Agents working", value: RA.working, sub: `of ${RA.running} running · ${c.waiting} waiting for orders · ${c.review} finished · ${c.stopped} stood down`, values: pad(HIST.working, RA.working), spark: OK, onClick: () => { S.filter = "working"; S.sel = -1; } }])(shipCounts(S.projects)),
-    { label: "Needs you", value: needsN, color: needsN ? WARN : null, sub: [needsN ? needsSub(needsMail) : "all clear", (() => { try { const d = decisionsWaiting().n; return d ? `${d} open decision${d === 1 ? "" : "s"}` : ""; } catch { return ""; } })()].filter(Boolean).join(" · "), values: pad(HIST.needs, needsN), spark: WARN, onClick: () => { S.filter = "needs"; S.sel = -1; } },
+    { label: "Needs you", value: needsN, color: needsN ? WARN : null, sub: [needsN ? needsSub(needsMail) : "all clear", (() => { try { const d = waitingCount(); return d ? `${d} open decision${d === 1 ? "" : "s"}` : ""; } catch { return ""; } })()].filter(Boolean).join(" · "), values: pad(HIST.needs, needsN), spark: WARN, onClick: () => { S.filter = "needs"; S.sel = -1; } },
     { label: "Blocked · waiting on you", value: blocked, color: blocked ? BAD : null, sub: blocked ? blockedBy(TSd.blocked) : "nothing blocked", values: [blocked, blocked], spark: BAD,
       onClick: () => { setShared("mp.mapFocus", { zone: "blocked", at: Date.now() }); setShared("mp.view", { kind: "map" }); showCenter("mp-view"); } },
     { label: "Tasks done · 7d", value: d7, sub: [`${delta >= 0 ? "+" : ""}${delta} vs previous 7d`, X.undated ? `${X.undated} more done, no date recorded` : ""].filter(Boolean).join(" · "), values: X.done, spark: INFO,
@@ -660,7 +660,7 @@ function tiles(t, G, X, cw) {
     // P8.SS1.SH1.T68: dollars wasted, the sum of the failure log's Est. cost lines, and the failure tally (fleetctl
     // waste), read every 30 s; a click opens the list of every failure (waste.js).
     ...((w) => [{ label: "Dollars wasted", value: w.value, color: w.tone === "bad" ? BAD : w.tone === "dim" || w.tone === "wait" ? t.dim : null, sub: w.sub, values: [0, 0], spark: BAD,
-      onClick: () => openWasteList() }])(wasteTile()),
+      onClick: () => openWasteList() }])(wasteTile(undefined, cx)),
     // P2.SS1.SH1.T57: accepted work that has not landed yet (merge, push, post-land steps); amber past 10 minutes.
     ...((L) => [{ label: "Not landed", value: L.n, color: L.overdue ? WARN : null, sub: L.n ? `${L.overdue ? `${L.overdue} over 10 min · ` : ""}${L.lines[0]}` : "all accepted work has landed", values: [L.n, L.n], spark: WARN,
       onClick: () => toast("Accepted work not landed", L.n ? `${L.lines.join("\n")}\nfleetctl land status shows it; fleetctl land retry <task> runs it again.` : "Everything accepted has landed.", "info") }])(S.landing ?? landingSummary([])),
@@ -824,7 +824,7 @@ function straysPanel(t) {
 
 // ------------------------------------------------------------ view
 export function dashboardView(ws, t, cx) {
-  decisionsSync(cx, undefined, { later: true }); // the Decisions tile counts the same live values as the Decisions page and the badge
+  decisionsSync(cx); // the Decisions tile counts the same live values as the Decisions page and the badge
   // With the live store the Dashboard reads memory: it is read again when a value it draws changed (at most once a
   // second), not on a timer, so a change made on another machine shows within a second or two.
   const due = liveUsable() ? (S.liveRev !== liveRevNow() && Date.now() - S.at > 1000) || !S.at : Date.now() - S.at > 6000;
@@ -858,7 +858,7 @@ export function dashboardView(ws, t, cx) {
     // P8.SS1.SH1.T42: money spent in dollars, today and this week, first and large.
     .when(!demo(), (e) => e.child(moneyStrip(t, "mp-dk-money", cx, { later: liveUsable() })))
     .when(Boolean(strays), (e) => e.child(strays))
-    .when(skip < 1, (e) => e.child(tiles(t, G, X, cw)))
+    .when(skip < 1, (e) => e.child(tiles(t, G, X, cw, cx)))
     .when(skip < 2, (e) => e.child(wide ? h_flex().w_full().gap(T.sp.lg).items_start().child(needs.w(leftW).flex_none()).child(charts) : v_flex().w_full().gap(T.sp.lg).child(needs).child(charts)))
     .child(wide ? h_flex().w_full().gap(T.sp.lg).items_start().child(boardPanel(t, cw - 340)).child(side.w(320).flex_none()) : v_flex().w_full().gap(T.sp.lg).child(boardPanel(t, cw)).child(side));
 }

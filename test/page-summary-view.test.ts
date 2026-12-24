@@ -308,6 +308,55 @@ describe("the Decisions page's draw", () => {
   });
 });
 
+describe("the Dashboard's tiles", () => {
+  it("work nothing out inside the draw: the last report and the published count are shown until the new ones are ready", async () => {
+    const waste = await load("waste.js");
+    const dec = await load("decisions.js");
+    const v = lib.liveValues();
+    fill(v);
+    lib.setLiveWho({ here: "mac", home: "mac" });
+    lib.setLiveState({ phase: "live" });
+    lib.setLivePages({ ready: () => true });
+    const later: ((cx: Mod) => void)[] = [];
+    const tasks: Promise<unknown>[] = [];
+    let drawn = 0;
+    const cx = {
+      spawn: (f: (cx: Mod) => Promise<unknown>) => tasks.push(f(cx)),
+      notify: () => drawn++,
+      timer: { after: (_ms: number, f: (cx: Mod) => void) => later.push(f) },
+    };
+    const afterDraw = async () => {
+      for (const f of later.splice(0)) f(cx);
+      await Promise.all(tasks.splice(0));
+    };
+    const report = (logTotal: number) =>
+      v.set("spend", "mac._.waste", {
+        ok: true,
+        json: { file: "log.md", count: 2, logTotal, newest: null },
+      });
+    const tile = () => waste.wasteTile(undefined, cx).value;
+    report(10);
+    expect(tile()).toBe("…");
+    await afterDraw();
+    expect(tile()).toBe("$10.00");
+    report(12);
+    expect(tile()).toBe("$10.00");
+    expect(tile()).toBe("$10.00");
+    expect(later).toHaveLength(1);
+    await afterDraw();
+    expect(tile()).toBe("$12.00");
+    expect(later).toHaveLength(0);
+    expect(drawn).toBe(2);
+
+    dec.liveSync(true);
+    const published = (sharedStore.get("mp.decisions") as { n: number }).n;
+    expect(dec.waitingCount()).toBe(published);
+    sharedStore.set("mp.decisions", { n: 41 });
+    expect(dec.waitingCount()).toBe(41);
+    v.set("spend", "mac._.waste", undefined);
+  });
+});
+
 describe("a page whose data is not here yet", () => {
   it("waits for its own data, or for what every page shares; it never shows zeros, and says when the store is down", () => {
     const at = { own: false, base: false };
