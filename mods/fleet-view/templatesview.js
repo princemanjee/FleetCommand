@@ -163,7 +163,7 @@ export function templatesView(ws, t, cx) {
   if (!slug && !demo()) return card(t, "mp-tpl-none").child(empty(t, "Pick a project first: the list shows the templates that project sees (its own copies and the built-in ones)."));
   const sd = slug ? cachedSpacedock(slug) : null;
   setBuilderContext({ root: S.root, rows: S.rows }); // the builder starts from what this page has read
-  if (builderOpen()) return builderView(t, sd, cx, { rows: S.rows, onBack: (cx2) => { closeBuilder(); S.listAt = 0; cx2.notify(); } });
+  if (builderOpen()) return builderView(t, sd, cx, { rows: S.rows, width: ws?.contentW?.(), onBack: (cx2) => { closeBuilder(); S.listAt = 0; cx2.notify(); } });
 
   // New agent (the owner's D1: a New agent button on Agents > Templates opens the builder).
   const newBtn = button(t, "mp-tpl-new", "New agent", (_e, cx2) => { openBuilder({ root: S.root, rows: S.rows }); cx2.notify(); }, { small: true, primary: true, iconName: "plus" });

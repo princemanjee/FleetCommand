@@ -474,7 +474,7 @@ export class Header {
       return this.frame(t, crumbs(["Dashboard"]), act("mp-h-dnew", "plus", "New project", () => openForm("project-new")), seg, null);
     }
     if (v.kind === "mailbox") {
-      const n = shared("mp.mailboxN") ?? 0;
+      const n = shared("mp.mailboxN"); // undefined: not read yet
       // Bug B46: the decisions it names are the Decisions page's own count (decisions.js decisionsWaiting).
       return this.frame(t, crumbs(["Mailbox"]), null, seg, mailboxHeader(n));
     }

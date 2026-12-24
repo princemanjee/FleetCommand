@@ -48,7 +48,7 @@ export const spendCase = (text) =>
 // does not head a fleet whose service is down (P8.SS1.SH1.T48).
 const CASE_WORDS = { unauthorised: "not authorised", down: "StarFleet Command down", error: "not read" };
 export const spendErrorTitle = (err) => {
-  const parts = String(err ?? "").split(/;\s+(?=[\w.-]+: )/).map((s) => /^([\w.-]+): ([\s\S]*)$/.exec(s)).filter(Boolean);
+  const parts = String(err ?? "").split(/;\s+(?=[\w.-]+(?:, [\w.-]+)*: )/).map((s) => /^([\w.-]+(?:, [\w.-]+)*): ([\s\S]*)$/.exec(s)).filter(Boolean);
   const cases = new Set(parts.map((m) => spendCase(m[2])));
   if (parts.length > 1 && cases.size > 1) return `Spend not read: ${parts.map((m) => `${m[1] === "local" ? "this fleet" : m[1]} ${CASE_WORDS[spendCase(m[2])]}`).join(", ")}`;
   return spendErrorTitle1(err);
@@ -57,6 +57,18 @@ const spendErrorTitle1 = (err) =>
   spendCase(err) === "unauthorised" ? "Not authorised to read usage"
   : spendCase(err) === "down" ? "StarFleet Command is down"
   : "Spend could not be read";
+/**
+ * Failed reads ([{ fleet, err }]) as one line: machines that gave the same answer are named together and it is said once
+ * (task P30.SS1.SH1.T27: "StarFleet Command is down" stood there seven times, once for each container).
+ */
+export function spendErrors(bad) {
+  const by = new Map();
+  for (const g of [...(bad ?? [])].sort((a, b) => fleetOrder(a.fleet, b.fleet))) {
+    const err = String(g.err ?? "").trim();
+    (by.get(err) ?? by.set(err, []).get(err)).push(fleetLabel(g.fleet));
+  }
+  return [...by].map(([err, names]) => `${names.join(", ")}: ${err}`).join("; ");
+}
 // The body of the banner: the error fleetctl printed, which carries what to run.
 export const spendBannerText = (err) => String(err ?? "");
 export const spendBanner = (t, err) =>
@@ -190,7 +202,7 @@ function refresh(cx, S) {
     S.usageMissing = usageUnread(names, ok, S.outsideRaw);
     S.panel = ok.length ? mergeSpendPanels(ok.map((g) => g.json)) : null;
     // Task P10.SS1.SH1.T93: each fleet by the name every machine gives it, in the one order.
-    S.err = bad.length ? [...bad].sort((a, b) => fleetOrder(a.fleet, b.fleet)).map((g) => `${fleetLabel(g.fleet)}: ${g.err}`).join("; ") : null;
+    S.err = bad.length ? spendErrors(bad) : null;
     // A fleet whose StarFleet Command cannot be read still has session logs: read them for the number.
     // The read covers the week (P8.SS1.SH1.T42): today's estimate and this week's come from the same answer.
     // P8.SS1.SH1.T47: and the month, so the read starts at whichever of the two is earlier.
@@ -424,7 +436,7 @@ function refreshHistory(cx, H) {
     H.hist = mergeHistories(got);
     const bad = got.filter((g) => !g.json);
     H.missing = bad.map((g) => g.fleet);
-    H.err = bad.length ? [...bad].sort((a, b) => fleetOrder(a.fleet, b.fleet)).map((g) => `${fleetLabel(g.fleet)}: ${g.err}`).join("; ") : null;
+    H.err = bad.length ? spendErrors(bad) : null;
     cx.notify();
   });
 }

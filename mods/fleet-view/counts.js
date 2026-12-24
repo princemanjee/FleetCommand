@@ -4,12 +4,17 @@
 // strings such as P1.SS1.SH1.T1 with a separate numeric `ref`, never numbers.
 
 export const isPlanet = (x) => x?.kind === "epic" || x?.level === "epic";
+// A decision kept in the plan (its item carries `hold`, or `held` in the live values) is no Task: 630 of them made the
+// Plan page say 1389 Tasks where there were 762 (task P30.SS1.SH1.T27).
+export const isDecision = (x) => x?.hold != null || Boolean(x?.held);
+// A Task closed because it was a second ticket for the same work is not work done, so no "done" count holds it.
+export const isClosedDuplicate = (x) => x?.status === "done" && /^Closed as a word-for-word duplicate\b/i.test(String(x?.accepted?.words ?? ""));
 // The Tasks of a plan: its Planets are counted on their own.
-export const tasksOnly = (tasks) => (Array.isArray(tasks) ? tasks : []).filter((x) => x && !isPlanet(x));
+export const tasksOnly = (tasks) => (Array.isArray(tasks) ? tasks : []).filter((x) => x && !isPlanet(x) && !isDecision(x));
 
 // Open tasks: not done, Planets (epics) are counted on their own.
 export function openTaskCount(tasks) {
-  return (Array.isArray(tasks) ? tasks : []).filter((x) => x && x.status !== "done" && !isPlanet(x)).length;
+  return tasksOnly(tasks).filter((x) => x.status !== "done").length;
 }
 export function openPlanetCount(tasks) {
   return (Array.isArray(tasks) ? tasks : []).filter((x) => x && x.status !== "done" && isPlanet(x)).length;
@@ -27,12 +32,29 @@ export function blockedReviewCounts(items, inactive) {
   return { blocked, review };
 }
 
-// Needs you: mailbox items that are not answered, done or snoozed. The badge, the project overview and
-// the dashboard tile all count this; a live agent waiting in its terminal is a row, never part of the count.
+// Programs that write notices by themselves: nobody waits for an answer to one, whatever its words.
+const AUTOMATIC = new Set(["watcher", "director", "herdr", "fleetctl"]);
+export const isAutomatic = (from) => AUTOMATIC.has(String(from ?? "").toLowerCase());
+// A message that names a decision ("P1.SS1.SH1.T4.D1") is about that decision, which the Decisions page counts while it is open.
+const DECISION_ID = /\b[A-Z][A-Z0-9]*(\.[A-Z]+\d+)*\.D\d+\b/i;
+/** Whether an item (or a conversation event) waits for the owner's answer: a question somebody asked, or an approval. */
+export function waitsOnYou(it) {
+  if (!it) return false;
+  if (it.kind === "approval" || it.type === "approval") return !it.hold; // one with a decision is counted as that decision
+  if (it.kind !== "ask" && !(it.type === "message" && asksSomething(it))) return false;
+  return !isAutomatic(it.from) && !DECISION_ID.test(String(it.text ?? ""));
+}
+// Needs you, the Mailbox's part: questions and approvals not answered, done or snoozed. Task P30.SS1.SH1.T27: it said 72 with
+// no question open, for it held the watcher's notices and the Tasks in review (the First Mate's to look at).
 export function needsYouItems(items, inactive) {
-  return (Array.isArray(items) ? items : []).filter((it) => it && !it.auto && !inactive?.has?.(it.id));
+  return (Array.isArray(items) ? items : []).filter((it) => it && !it.auto && !inactive?.has?.(it.id) && waitsOnYou(it));
 }
 export const needsYouCount = (items, inactive) => needsYouItems(items, inactive).length;
+/** Needs you: the Mailbox's part and the Decisions page's number, the one sum every badge shows. Null while neither was read. */
+export function needsYouTotal(mail, decisions) {
+  const known = [mail, decisions].filter(Number.isFinite);
+  return known.length ? known.reduce((s, n) => s + n, 0) : null;
+}
 
 // Whether events[i] (a screen event addressed to you, events oldest first) has been answered by a later one.
 // An approval request is answered only by its decision (a ledger approval.decide naming it, or "Approved #N" /
