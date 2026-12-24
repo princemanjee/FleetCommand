@@ -151,7 +151,9 @@ export function projectSummary(dock, now = Date.now()) {
     return null;
   };
   const sprints = items.filter((x) => x.level === "sprint");
-  const left = (s) => tasks.some((t) => sprintOf(t.id) === s && t.status !== "done");
+  // The Ships with Tasks left, found in one pass over the Tasks: a pass for every Ship was cut off by the runtime (message 28).
+  let open = null;
+  const left = (s) => (open ??= new Set(tasks.filter((t) => t.status !== "done").map((t) => sprintOf(t.id)))).has(s);
   const shipItem = [working[0]?.id, admiral[0]?.task, other[0]?.id, next?.id].map((id) => (id ? sprintOf(id) : null)).find(Boolean)
     ?? sprints.find(left) ?? null;
   const ship = shipItem ? { id: str(shipItem.id), title: str(shipItem.title) || str(shipItem.id), ...shipProgress(shipItem, tasks.filter((t) => sprintOf(t.id) === shipItem)) } : null;
@@ -266,8 +268,11 @@ export function foldCopies(docks, home = null) {
 
 /** Every project's summary, what waits on the Fleet Admiral first, then working, waiting, idle; each by last change. */
 export function projectRows(docks, now = Date.now()) {
+  return sortRows(arr(docks).map((d) => projectSummary(d, now)));
+}
+export function sortRows(rows) {
   const rank = (s) => STATES.indexOf(s.state);
-  return arr(docks).map((d) => projectSummary(d, now))
+  return rows
     .sort((a, b) => rank(a) - rank(b) || timeOf(b.changedAt) - timeOf(a.changedAt) || a.name.localeCompare(b.name));
 }
 
