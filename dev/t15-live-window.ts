@@ -95,19 +95,21 @@ async function feedFor(home: string) {
 
 async function main(own: string, out: string, minutes: number) {
   if (process.platform !== "darwin") throw new Error("run this on the Mac");
-  if (existsSync(own)) throw new Error(`${own} is there already`);
-  mkdirSync(own, { recursive: true });
+  // The window is told what to do over a socket in its home, and macOS takes no socket path over 103 bytes.
+  const appHome = own;
+  const feedHome = `${own}-feed`;
+  if (Buffer.byteLength(join(appHome, "herdr-app.sock")) > 103)
+    throw new Error(`${own} is too long for the window's socket`);
+  for (const d of [appHome, feedHome])
+    if (existsSync(d)) throw new Error(`${d} is there already`);
+  mkdirSync(appHome, { recursive: true });
   mkdirSync(out, { recursive: true });
-  const appHome = join(own, "herdr");
-  mkdirSync(appHome);
   const hc = Bun.which("hc") as string;
   const fleetctl = Bun.which("fleetctl") as string;
   const app = findHerdrApp({ includeDefault: true }) as string;
-  const kid = spawn(
-    process.execPath,
-    [import.meta.path, "--feed", join(own, "feed-home")],
-    { stdio: "inherit" },
-  );
+  const kid = spawn(process.execPath, [import.meta.path, "--feed", feedHome], {
+    stdio: "inherit",
+  });
   const ended = new Promise<number | null>((r) => kid.on("exit", (c) => r(c)));
   let core: ReturnType<typeof startCore> | undefined;
   let win: ProofWindow | undefined;
@@ -159,7 +161,20 @@ async function main(own: string, out: string, minutes: number) {
       if (i > 240) throw new Error("no window");
       await sleep(250);
     }
-    await sleep(60_000); // the first read of the whole store
+    const shared = () => {
+      try {
+        return JSON.parse(
+          readFileSync(join(appHome, "shared.json"), "utf8"),
+        ) as Record<string, unknown>;
+      } catch {
+        return {}; // half written
+      }
+    };
+    const phase = () => (shared()["mp.live"] as { phase?: string })?.phase;
+    for (let i = 0; phase() !== "live"; i++) {
+      if (i > 120) throw new Error(`the window is not live: ${phase()}`);
+      await sleep(500);
+    }
     for (const [page, cmd] of [
       ["dashboard", "fleet-view.dashboard"],
       ["agents", "fleet-view.explorer-agents"],
@@ -171,10 +186,7 @@ async function main(own: string, out: string, minutes: number) {
       const r = run(["shot", join(out, `${page}.png`)]);
       note(`picture ${page}.png ${r.status === 0 ? "taken" : r.stderr}`);
     }
-    const shared = JSON.parse(
-      readFileSync(join(appHome, "shared.json"), "utf8"),
-    ) as Record<string, unknown>;
-    note(`window: mp.live ${JSON.stringify(shared["mp.live"])}`);
+    note(`window: mp.live ${JSON.stringify(shared()["mp.live"])}`);
     note(
       `window: ${run(["status"]).stdout.match(/"errors": \[[^\]]*\]/)?.[0] ?? "no error list"}`,
     );

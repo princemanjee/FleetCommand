@@ -163,11 +163,11 @@ async function run(ssh: string, dir: string) {
         ssh,
         `export PATH=/usr/local/bin:/opt/homebrew/bin:$HOME/.bun/bin:$HOME/.docker/bin:$PATH; cd '${dir}' && export FLEET_HOME='${farHome}' && ${script}`,
       ],
-      { stdout: "pipe", stderr: "pipe", timeout: ms, windowsHide: true },
+      // Not a pipe for stderr: started with no console, Windows' ssh.exe never exits while it is one (bug B42).
+      { stdout: "pipe", stderr: "inherit", timeout: ms, windowsHide: true },
     );
     const out = r.stdout.toString().trim();
-    if (r.exitCode !== 0)
-      throw new Error(`${script}: ${out} ${r.stderr.toString().trim()}`);
+    if (r.exitCode !== 0) throw new Error(`${script}: ${out}`);
     return out;
   };
   const results: [string, boolean, string][] = [];
@@ -452,9 +452,13 @@ async function run(ssh: string, dir: string) {
     );
     const boxFrom = Date.now();
     let boxHas: { desc?: string } | null = null;
-    while (boxHas === null && Date.now() - boxFrom < 60_000) {
+    // A first fill comes in the order things changed, so the task is there before its last change is.
+    while (
+      boxHas?.desc !== "The Mac's newer words" &&
+      Date.now() - boxFrom < 30_000
+    ) {
       boxHas = await box.ask({ do: "get", type: "task", key }, "got", 60_000);
-      if (boxHas === null) await Bun.sleep(250);
+      if (boxHas?.desc !== "The Mac's newer words") await Bun.sleep(100);
     }
     check(
       "a container on the Mac fills its copy from its host over Docker's network",
