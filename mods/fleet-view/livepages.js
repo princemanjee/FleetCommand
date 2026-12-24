@@ -200,10 +200,8 @@ export function liveBearings(values, { here, now = Date.now() } = {}) {
       const s = per.get(m)?.get(sd);
       if (s?.open.length) decisions.push({ spacedock: name, path, holds: s.open });
       if (s?.done.length) answered.push({ spacedock: name, path, holds: s.done.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 20) });
-      const dock = obj(values.get("spacedocks", key(m, sd, "dock")));
-      const waiting = arr(dock.landing).map((w) => ({
-        task: str(w.task), state: w.stuck ? "stuck" : str(w.step) || "queued", accepted_at: str(w.queuedAt),
-        waited_ms: Math.max(0, now - (Date.parse(w.queuedAt) || now)), line: `${str(w.task)}: ${w.stuck ? "stuck" : str(w.step) || "waiting to land"}`,
+      const waiting = landingOf(values, m, sd, listing).map((w) => ({
+        task: w.task, state: w.state, accepted_at: w.at, waited_ms: Math.max(0, now - (Date.parse(w.at) || now)), line: `${w.task}: ${w.say}`,
       }));
       if (waiting.length) landing.push({ spacedock: name, path, waiting });
     }
@@ -278,6 +276,20 @@ function planItemOf(values, m, sd, id, v) {
 }
 
 /**
+ * What waits to land in one spacedock: [{ task, state, at, say }]. Task P30.SS1.SH1.T27: the landing queue itself, which its
+ * watcher puts in the listing. The `dock` value holds what the records said, and a landing whose end was never recorded stayed
+ * there for good (171 on 24 Dec, with nothing in any queue): from a watcher that does not put the queue yet, only an accepted
+ * Task that is not done counts.
+ */
+function landingOf(values, m, sd, listing) {
+  if (Array.isArray(listing.landing))
+    return listing.landing.map((w) => ({ task: str(w.task), state: str(w.state) || "queued", at: str(w.accepted_at), say: str(w.reason) || str(w.step) || (w.state === "stuck" ? "stuck" : "waiting to land") }));
+  return arr(obj(values.get("spacedocks", key(m, sd, "dock"))).landing)
+    .filter((w) => { const x = obj(values.get("tasks", key(m, sd, str(w.task)))); return Boolean(x.accepted) && x.status !== "done"; })
+    .map((w) => ({ task: str(w.task), state: w.stuck ? "stuck" : str(w.step) || "queued", at: str(w.queuedAt), say: w.stuck ? "stuck" : str(w.step) || "waiting to land" }));
+}
+
+/**
  * One agent value as the roster a project lists: its name, class, rank, task and what it last said. `liveStatus` is the
  * status the machine's watcher put on it from its terminal list (src/livestore-agents.ts), and nothing else: what a
  * report last said ("working") does not say a terminal is still there, and a page that guessed it would count agents
@@ -333,13 +345,17 @@ const addressOn = (terminal, fleet) => {
   const a = str(terminal);
   return !a ? undefined : fleet === "local" || fleet == null || a.includes("/") ? a : `${fleet}/${a}`;
 };
-export function liveAgentRow(v, fleet) {
+/** An agent just sent out has no terminal in the list yet; after this long without one it has ended. */
+export const STARTING_MS = 5 * 60 * 1000;
+/** `ended`: no terminal runs it, it does not sleep and it was not just sent out. Its last report may still say "paused" for weeks. */
+export function liveAgentRow(v, fleet, now = Date.now()) {
   const status = v.gone ? null : (v.live?.status ?? null);
+  const starting = now - (Date.parse(v.dispatchedAt ?? "") || 0) < STARTING_MS;
   return {
     name: str(v.name) || str(v.task), class: str(v.class) || "claude-code", role: str(v.rank), task: str(v.task),
     commander: v.rank === "build" || v.rank === "commander" || v.rank === "captain", launched: "fleetcommand", fleet,
     state: str(v.state), line: str(v.line), at: str(v.reportAt) || str(v.at), address: addressOn(v.terminal, fleet),
-    asleep: Boolean(v.asleep), gone: Boolean(v.gone), liveStatus: status,
+    asleep: Boolean(v.asleep), gone: Boolean(v.gone), ended: !status && !v.asleep && !starting, liveStatus: status,
   };
 }
 
@@ -523,6 +539,20 @@ function asksOf(values) {
   ASKS.set(values, { rev, by });
   return by;
 }
+const HELD_FOR = new WeakMap();
+/** The approvals that have a decision (its hold names them, src/approvals.ts): that decision is what waits. */
+function heldApprovals(values) {
+  const rev = typeof values.revOf === "function" ? values.revOf("decisions") : null;
+  const had = HELD_FOR.get(values);
+  if (had && rev != null && had.rev === rev) return had.ids;
+  const ids = new Set();
+  for (const [, v] of values.entries("decisions")) {
+    if (typeof v?.source === "string" && v.source.startsWith("approval:")) ids.add(v.source.slice(9));
+    if (v?.kind === "approval" && v.hold) ids.add(String(v.id));
+  }
+  HELD_FOR.set(values, { rev, ids });
+  return ids;
+}
 export function liveConversation(values, { here }, project) {
   const sd = token(project?.name);
   const m = project?.fleet === "local" || project?.fleet == null ? here : project.fleet;
@@ -531,7 +561,7 @@ export function liveConversation(values, { here }, project) {
     if (v.kind === "asks") {
       for (const q of arr(v.open)) events.push({ id: q.id, ts: q.ts, kind: "message.say", type: "message", from: str(v.from), to: "ty", text: str(q.text), thread: q.id, task: q.task ?? null, src: project.slug });
     } else if (v.kind === "approval" && v.status === "pending") {
-      events.push({ id: v.id, ts: v.ts, kind: "approval.ask", type: "approval", approvalId: v.id, from: str(v.from), to: "ty", text: str(v.prompt), thread: v.id, task: v.task ?? null, src: project.slug });
+      events.push({ id: v.id, ts: v.ts, kind: "approval.ask", type: "approval", approvalId: v.id, from: str(v.from), to: "ty", text: str(v.prompt), hold: heldApprovals(values).has(String(v.id)), thread: v.id, task: v.task ?? null, src: project.slug });
     }
   }
   events.sort((a, b) => String(a.ts).localeCompare(String(b.ts)));

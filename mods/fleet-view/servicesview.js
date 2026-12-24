@@ -6,7 +6,8 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared } from "herdr";
-import { hp, button, pill, card, iconEl, toast, demo, showCenter, OK, WARN, BAD } from "./lib.js";
+import { hp, button, pill, card, iconEl, toast, demo, showCenter, isLocalFleet, fleetLabel, OK, WARN, BAD } from "./lib.js";
+import { ALL, targetFleets, fleetChoicesNow, loadFleetChoices } from "./fleetsel.js";
 import { cardHead } from "./ide.js";
 
 const arr = (x) => (Array.isArray(x) ? x : x == null ? [] : [x]);
@@ -26,6 +27,24 @@ export function serviceRows(json) {
     saw: String(s.saw ?? ""),
     keeper: typeof s.keeper === "string" ? s.keeper : null,
   }));
+}
+
+// No list was ever made on that fleet home: that machine keeps none, which is no failed read (task P30.SS1.SH1.T13).
+const NO_LIST = /services\.json: copy examples/;
+/**
+ * Task P30.SS1.SH1.T27: the machines' answers ([{ fleet, ok, json, err }], this machine first) as one list. The list is kept
+ * on one machine (the Mac), so the PC's page said there were none. Each row names the fleet whose list holds it (`fleet`); a
+ * service two lists name is the first one's. `err`: what could not be read, or that no machine keeps a list.
+ */
+export function mergeServices(got) {
+  const rows = [], seen = new Set(), failed = [], none = [];
+  for (const g of arr(got)) {
+    if (!g.ok || !g.json) { (NO_LIST.test(String(g.err ?? "")) ? none : failed).push(g); continue; }
+    for (const r of serviceRows(g.json)) if (!seen.has(r.name)) { seen.add(r.name); rows.push({ ...r, fleet: g.fleet }); }
+  }
+  const err = failed.length ? failed.map((g) => `${fleetLabel(g.fleet)}: ${g.err || "fleetctl services list gave no answer."}`).join("; ")
+    : !rows.length && none.length ? String(none[0].err) : "";
+  return { rows, err };
 }
 
 /** What one machine hosts: its own services and the per-machine ones (host `every`). */
@@ -52,11 +71,19 @@ export function servicesRefresh(cx, force = false) {
   if (!force && SV.at && Date.now() - SV.at < FRESH) return;
   SV.loading = Date.now();
   cx.spawn(async (cx) => {
-    try {
-      const r = await hp(["services", "list"], { json: true });
-      if (r.ok && r.json) { SV.rows = serviceRows(r.json); SV.thisHost = r.json.this_host ?? null; SV.err = ""; }
-      else SV.err = r.err || "fleetctl services list gave no answer.";
-    } catch (e) { SV.err = String(e?.message ?? e); }
+    const read = async (fleet) => {
+      const r = await hp(["services", "list"], isLocalFleet(fleet) ? { json: true } : { fleet, json: true }, 30000).catch((e) => ({ ok: false, err: String(e?.message ?? e) }));
+      return { fleet, ok: Boolean(r.ok && r.json), json: r.json ?? null, err: r.err ?? "" };
+    };
+    const own = await read("local");
+    if (own.ok) { const m = mergeServices([own]); SV.rows = m.rows; SV.err = ""; SV.at = Date.now(); cx.notify(); } // at once; the others follow
+    // A machine reached through another (the Linux containers) keeps no list of its own.
+    const choices = await loadFleetChoices().catch(() => fleetChoicesNow());
+    const far = targetFleets(ALL, choices).filter((f) => !isLocalFleet(f) && !arr(choices).some((c) => c?.value === f && (c.via || c.hosted)));
+    const m = mergeServices([own, ...(await Promise.all(far.map(read)))]);
+    // A machine that did not answer this time keeps what it said last.
+    if (m.rows.length || !m.err || !SV.rows.length) SV.rows = m.err ? [...m.rows, ...SV.rows.filter((r) => !m.rows.some((x) => x.name === r.name))] : m.rows;
+    SV.err = m.err;
     SV.at = Date.now(); SV.loading = 0; cx.notify();
   });
 }
@@ -66,7 +93,7 @@ function move(row, to, cx) {
   SV.moving[row.name] = to;
   cx.notify();
   cx.spawn(async (cx) => {
-    const r = await hp(["services", "move", row.name], { to }, 180000).catch((e) => ({ ok: false, err: String(e?.message ?? e) }));
+    const r = await hp(["services", "move", row.name], row.fleet && !isLocalFleet(row.fleet) ? { fleet: row.fleet, to } : { to }, 180000).catch((e) => ({ ok: false, err: String(e?.message ?? e) }));
     delete SV.moving[row.name];
     delete SV.pick[row.name];
     if (r.ok) toast(`${row.name} moved`, `${row.name} now runs on ${to}.`, "success");
@@ -139,9 +166,15 @@ function summary(rows) {
   return `${rows.length} services · ${n("up")} up${n("down") ? ` · ${n("down")} down` : ""}${n("planned") ? ` · ${n("planned")} planned` : ""}${n("unknown") ? ` · ${n("unknown")} not checked` : ""}`;
 }
 
+/** Where the list is kept, when that is not this machine: " · listed on <machine>". */
+function keptOn(rows) {
+  const far = [...new Set(rows.map((r) => r.fleet).filter((f) => f && !isLocalFleet(f)))];
+  return far.length ? ` · listed on ${far.map((f) => fleetLabel(f)).join(", ")}` : "";
+}
+
 function loadingOrError(t, id, rows) {
   // No list was ever made on this fleet home: a true empty state, not a failed read (task P30.SS1.SH1.T13).
-  if (/services\.json: copy examples/.test(SV.err) && !rows.length) return div().id(id).px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(t.muted).whitespace_normal()
+  if (NO_LIST.test(SV.err) && !rows.length) return div().id(id).px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(t.muted).whitespace_normal()
     .child("No services are listed yet. They are listed in services.json in the fleet home; examples/services.json in the FleetCommand repo shows how.");
   if (SV.err && !rows.length) return div().id(id).px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(BAD).whitespace_normal().child(`Could not read the services: ${SV.err}`);
   if (!SV.at) return div().id(id).px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(t.dim).child("Reading services…");
@@ -155,7 +188,7 @@ export function servicesOverview(ws, t, cx) {
   const rows = SV.rows;
   const header = h_flex().w_full().gap(T.sp.lg).items_baseline()
     .child(div().flex_none().text_size(T.text.xl).font_semibold().child("Services"))
-    .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.muted).child(rows.length ? summary(rows) : ""))
+    .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.muted).child(rows.length ? `${summary(rows)}${keptOn(rows)}` : ""))
     .child(button(t, "mp-sv-refresh", "Refresh", (_e, cx2) => servicesRefresh(cx2 ?? cx, true), { small: true, iconName: "loop" }));
   const note = loadingOrError(t, "mp-sv-note", rows);
   const table = v_flex().w_full().px(T.sp.xs).pb(T.sp.xs).rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border)
@@ -179,7 +212,7 @@ export function machineServices(ws, t, m, cx) {
       .child(div().truncate().text_size(T.text.xs).text_color(t.muted).child(r.keeper ?? "none")))
     .when(Boolean(r.locked), (e) => e.child(h_flex().w(260).flex_none().min_w(0).child(lockLine(t, `mp-sv-m-${r.name}`, r))));
   return v_flex().gap(16)
-    .child(card(t, "mp-sv-m-card").child(cardHead(t, `Hosted on ${m.name} (${mine.length})`, null, SV.at ? "from fleetctl services list" : ""))
+    .child(card(t, "mp-sv-m-card").child(cardHead(t, `Hosted on ${m.name} (${mine.length})`, null, SV.at ? `from fleetctl services list${keptOn(SV.rows)}` : ""))
       .child(v_flex().px(T.sp.sm).pb(T.sp.md)
         .when(Boolean(note), (e) => e.child(note))
         .when(!note && !mine.length, (e) => e.child(div().px(T.sp.md).py(T.sp.md).text_size(T.text.sm).text_color(t.dim).child(`${m.name} hosts no service.`)))

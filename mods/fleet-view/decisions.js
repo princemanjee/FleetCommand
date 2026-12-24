@@ -14,7 +14,7 @@ import {
   demo, arr, planHomeFleetNow, fleetctlFor, fleetctlUrgent, freeTask, isLocalFleet, button, card, empty, iconEl,
   listProjects, loadProject, liveAgent, projectBase, spacedockLabel, taskSets, taskCacheGen, selectProject, showCenter,
   OK, WARN, BAD, INFO,
- fleetLabel, liveUsable, liveStale, liveHere, liveRevNow, livePaged, warmPages, liveBearingsNow, liveFleetListingNow, liveProjectsNow, spacedockRootOf, noRootError, later, pause, livePollNow } from "./lib.js";
+ fleetLabel, liveUsable, liveStale, liveHere, liveRevNow, livePaged, warmPages, liveBearingsNow, liveFleetListingNow, liveProjectsNow, spacedockRootOf, noRootError, later, pause, livePollNow, liveProjectsReady, everyPageRead, taskStamp } from "./lib.js";
 import { afterDraw } from "./pagerefresh.js";
 import { skeleton } from "./ide.js";
 import { waitingInputs, markOf, RETRYING } from "./ownerkeep.js";
@@ -425,10 +425,13 @@ export function build(projects, sel = ALL_FLEETS) {
     }
     return g;
   };
+  // Task P30.SS1.SH1.T27: until the spacedocks are built from the saved copy no row finds its project, and two machines' copies
+  // of one decision stood apart, counted twice for the first seconds. They are joined by the project's name meanwhile.
+  const early = projectsPending();
   for (const r of G.raw ?? []) {
     if (!showsFleet(sel, r.fleet)) continue;
     const mp = matchProject(r, projects);
-    const key = mp ? projectBase(mp) : `${r.fleet && r.fleet !== "local" ? `${r.fleet}:` : ""}fm:${r.project}`;
+    const key = mp ? projectBase(mp) : early ? `fm:${r.project}` : `${r.fleet && r.fleet !== "local" ? `${r.fleet}:` : ""}fm:${r.project}`;
     const g = groupOf(key, mp ? spacedockLabel(mp) : r.project, r.path ?? mp?.path ?? "", r.fleet);
     for (const id of r.tasks ?? []) g.tasks.add(id);
     for (const it of r.items ?? []) {
@@ -592,26 +595,68 @@ export function waitingCount() {
   const n = livePaged() && liveUsable() ? shared("mp.decisions")?.n : null;
   return Number.isFinite(n) ? n : decisionsWaiting().n;
 }
+// Whether the spacedocks are still being built from the local copy.
+const projectsPending = () => liveUsable() && !liveProjectsReady();
+// Whether the decisions were read at all, so that none found means none waits.
+const decisionsRead = () => Boolean(G.at || G.wasRead) && everyPageRead();
+/**
+ * What waits, a row each for the Dashboard's list: [{ key, title, project, p, ts }], as many as `n` above. `p` is a copy of its
+ * project, null while the spacedocks are not built.
+ */
+export function waitingRows() {
+  const out = [];
+  for (const g of decisionsWaiting().groups) {
+    const p = g.ps[0] ?? null;
+    for (const m of g.items) if (!m.answer && m.state !== "deferred") out.push({ key: `${g.key}|${m.key}`, title: String(m.title ?? m.key), project: g.project, p, ts: m.since ?? null });
+    for (const it of g.plan) out.push({ key: `${g.key}|${it.x.id}`, title: `Blocked: ${it.x.title}`, project: g.project, p: it.p ?? p, ts: null });
+  }
+  return out;
+}
+/** Counts every change to the decisions, answers given here among them: what is worked out from them is kept by it. */
+export const decisionsVer = () => G.ver;
+/**
+ * The blocked Tasks (`lib.taskSets` rows) without those whose decision was just answered: the plan says "blocked" until the
+ * answer has gone through the watcher and back, 10 s and more, and the Dashboard kept its old number all that time (task
+ * P30.SS1.SH1.T27). One with another decision open, or blocked again after the answer, still counts.
+ */
+export function stillBlocked(blocked, groups = decisionsWaiting().groups, now = Date.now()) {
+  const by = new Map(groups.map((g) => [g.key, g.items]));
+  return blocked.filter(({ x, p }) => {
+    const own = (by.get(projectBase(p)) ?? []).filter((d) => String(d.key) === String(x.id) || d.links?.includes(String(x.id)));
+    if (!own.length || own.some((d) => !d.answer)) return true;
+    const said = Math.max(...own.map((d) => stampOf(d.answer.at)));
+    return now - said >= DONE_MS || taskStamp(x) > said;
+  });
+}
 export const openDecisionCount = (projects, sel) => decisionsWaiting(Array.isArray(projects) ? projects : G.projects, sel).n;
 // The page header (toolbar.js): the same number the badge and the rows show.
 export function decisionsHeader() {
   const n = decisionsWaiting().n;
-  return n ? `${n} waiting on you` : "Nothing waiting";
+  // Nothing found before the first read is done says nothing (task P30.SS1.SH1.T27).
+  return n ? `${n} waiting on you` : decisionsRead() ? "Nothing waiting" : "Reading the decisions…";
 }
 
-// The Mailbox header: its open items, and the decisions waiting as the Decisions page counts them.
+// The Mailbox header: what needs the owner (the badge's number), and how many of it are decisions, as the Decisions page counts them.
+// `open`: the Mailbox's own part, undefined until it was read.
 export function mailboxHeader(open) {
   const d = decisionsWaiting().n;
-  return [open ? `${open} open` : "All clear", d ? `${d} decision${d === 1 ? "" : "s"} waiting` : ""].filter(Boolean).join(" · ");
+  const n = (Number.isFinite(open) ? open : 0) + d;
+  if (!n && !Number.isFinite(open)) return "Reading the mailbox…";
+  return [n ? `${n} need${n === 1 ? "s" : ""} you` : "All clear", d ? `${d} decision${d === 1 ? "" : "s"} waiting` : ""].filter(Boolean).join(" · ");
 }
 
 // The only writer of shared "mp.decisions" (bug B46: the page render wrote a second, differently counted number).
 function publishShared(projects) {
-  const { n, level } = decisionsWaiting(projects);
+  const { n, level, groups } = decisionsWaiting(projects);
+  if (!n && projectsPending()) return; // none found while the spacedocks are still being built is not "none waits"
   const unsynced = unsyncedRows().length;
+  // How many wait in each spacedock, by its slug, for its Overview.
+  const by = {};
+  for (const g of groups) if (g.waiting) for (const p of g.ps) by[p.slug] = g.waiting;
   try {
     const was = shared("mp.decisions");
-    if (was?.n !== n || was?.level !== level || (was?.unsynced ?? 0) !== unsynced) setShared("mp.decisions", { n, level, ...(unsynced ? { unsynced } : {}) });
+    if (was?.n !== n || was?.level !== level || (was?.unsynced ?? 0) !== unsynced || JSON.stringify(was?.by ?? {}) !== JSON.stringify(by))
+      setShared("mp.decisions", { n, level, ...(unsynced ? { unsynced } : {}), ...(Object.keys(by).length ? { by } : {}) });
   } catch {}
 }
 
@@ -704,6 +749,7 @@ export function liveSync(force = false) {
   G.projects = liveProjectsNow();
   G.liveRev = rev;
   G.at = Date.now();
+  G.wasRead = true;
   G.busy = 0;
   publishShared(G.projects);
   return true;
@@ -787,6 +833,7 @@ export async function loadDecisions(force = false) {
     G.error = String(e?.message ?? e);
   }
   G.at = Date.now();
+  G.wasRead = true;
   G.busy = 0;
   G.flight = null;
   release();

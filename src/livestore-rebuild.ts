@@ -18,6 +18,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { listSpacedocks } from "./fleet-home.ts";
+import { landingRows } from "./land.ts";
 import { type LedgerRecord, ledgerPath, parseLedgerLine } from "./ledger.ts";
 import {
   type Hashes,
@@ -170,6 +171,7 @@ export function desiredState(
       name: s.name,
       path: s.path,
       ...(planAt !== undefined ? { planAt } : {}),
+      landing: landingRows(s.path),
     }))
       applyChange(values, [], c);
   }

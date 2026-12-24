@@ -79,6 +79,7 @@ import {
   readLedger,
   withLedgerLock,
 } from "./ledger.ts";
+import type { LandingRow } from "./livestore-keys.ts";
 import { CHECK_CANCELLED } from "./merge-guard.ts";
 import type { Platform } from "./paths.ts";
 import {
@@ -331,6 +332,22 @@ function readQueueFile(root: string): QueueFile {
 /** The landing queue of the spacedock at `root`, oldest first. */
 export function readLandQueue(root: string): LandEntry[] {
   return readQueueFile(root).entries;
+}
+
+/**
+ * What waits to land in the spacedock at `root`, as its listing value carries it to every window (task P30.SS1.SH1.T27: the
+ * windows counted the landing records, and one with no recorded end stayed counted for good).
+ */
+export function landingRows(root: string): LandingRow[] {
+  return readLandQueue(root)
+    .filter((e) => e.state !== "landed")
+    .map((e) => ({
+      task: e.task,
+      state: e.state,
+      accepted_at: e.accepted_at,
+      ...(e.step !== undefined ? { step: e.step } : {}),
+      ...(e.reason !== undefined ? { reason: e.reason.slice(0, 200) } : {}),
+    }));
 }
 
 /** Change the queue under its lock; the file is replaced whole, so a reader never sees half. */

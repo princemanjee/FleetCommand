@@ -6,7 +6,7 @@
 // Done ids and snoozes are kept in <fleet home>/mailbox.json (outside the layout folder, also written in demo mode):
 //   { "done": [id...], "notify": true, "snooze": { "<id>": "<ISO time it comes back>" } }
 // Snoozed items count nowhere (mp.mailboxN, project badges, attention, notifications) until they come back.
-import { needsYouItems, isPlanet, answeredLater, asksSomething, replyThread } from "./counts.js";
+import { needsYouItems, waitsOnYou, isPlanet, answeredLater, asksSomething, replyThread } from "./counts.js";
 import { T } from "./tokens.js";
 import { runRefresh, busy, slicer } from "./pagerefresh.js";
 import { div } from "gpui-kit";
@@ -15,7 +15,7 @@ import { readTextFile, writeTextFile, setShared, shared } from "herdr";
 import {
   fleetHome, primeFleetHome, isLocalFleet, listProjects, loadProject, liveAgent, startAgent, selectProject, showCenter, hp, toast, demo,
   agentAvatar, iconEl, iconButton, card, scrollY, clear, OK, BAD, WARN, INFO, TASK_EN, TASK_COLOR,
-  say as sayTo, taskCopies, liveHandle, fleetctlFor, liveProjectsNow, sayArgv, liveListed, liveListReady, pause,
+  say as sayTo, taskCopies, liveHandle, fleetctlFor, liveProjectsNow, sayArgv, liveListed, liveListReady, pause, openDecisions,
 } from "./lib.js";
 import { openTaskPanel } from "./taskpanel.js";
 import { relTime, hoverAction, trackHover, hovered, emptyLine, skeleton, kbd, exactTime } from "./ide.js";
@@ -151,7 +151,7 @@ export function conversationItems(events, { key, many = false, fallback = null, 
     // and its answer is a ledger approval.decide that names it (answers).
     if (e.type === "approval") {
       const apId = /^Approval #(\d+)/.exec(e.text ?? "")?.[1] ?? e.approvalId ?? null;
-      items.push({ ...at, kind: "approval", approvalId: apId, from: e.from, text: e.text ?? "", ts: e.ts, task: e.task, thread: replyThread(e), auto: answeredLater(events, i),
+      items.push({ ...at, kind: "approval", approvalId: apId, from: e.from, text: e.text ?? "", ts: e.ts, task: e.task, hold: e.hold || undefined, thread: replyThread(e), auto: answeredLater(events, i),
         epicPlan: /^Approval #\d+: Epic plan #/.test(e.text ?? "") });
       return;
     }
@@ -228,11 +228,13 @@ export async function loadMailbox({ live: fromLive = liveListed(), wait = 5000 }
 }
 export function publishCount(n) { if (shared("mp.mailboxN") !== n) setShared("mp.mailboxN", n); }
 
-const S = { items: [], done: new Set(), snooze: {}, filter: "open", replyId: null, input: null, openId: null, snoozeId: null, loading: false, at: 0 };
+const S = { items: [], done: new Set(), snooze: {}, filter: "needs", replyId: null, input: null, openId: null, snoozeId: null, loading: false, at: 0 };
 const isDone = (it) => it.auto || S.done.has(it.id);
 const snoozedUntil = (it) => { const u = S.snooze[it.id]; return u && new Date(u).getTime() > now() ? u : null; };
 const isOpen = (it) => !isDone(it) && !snoozedUntil(it);
 const countOpen = () => S.items.filter(isOpen).length;
+const isNeeded = (it) => isOpen(it) && waitsOnYou(it); // counts.js needsYouItems, on this page's own marks
+const countNeeds = () => S.items.filter(isNeeded).length;
 // Importance order (Linear groups / Superhuman split inbox): what blocks an agent first, FYI last.
 const GROUPS = [
   ["approval", "Approvals", WARN], ["ask", "Questions", WARN], ["blocked", "Blocked", BAD],
@@ -298,7 +300,7 @@ function setDone(cx, it, on) {
   if (on) S.done.add(it.id); else S.done.delete(it.id);
   if (S.replyId === it.id) S.replyId = null;
   if (S.snoozeId === it.id) S.snoozeId = null;
-  publishCount(countOpen());
+  publishCount(countNeeds());
   cx.notify();
   cx.spawn(async () => {
     if (!(await changeDone((set) => { if (on) set.add(it.id); else set.delete(it.id); return set; }))) toast("Could not save", "The mailbox file changed; try again.", "error");
@@ -331,7 +333,7 @@ function setSnooze(cx, it, until) {
   if (until) S.snooze[it.id] = until; else delete S.snooze[it.id];
   S.snoozeId = null;
   if (S.replyId === it.id) S.replyId = null;
-  publishCount(countOpen());
+  publishCount(countNeeds());
   if (until) toast("Snoozed", `Back ${whenLabel(until)}`, "info");
   cx.notify();
   cx.spawn(async () => {
@@ -416,6 +418,7 @@ export function openMailboxItem(words) {
   const it = S.items.find((x) => want && String(x.text ?? "").toLowerCase().includes(want));
   if (!it) return false;
   if (!isOpen(it)) S.filter = isDone(it) ? "done" : "snoozed";
+  else if (S.filter !== "needs" || !isNeeded(it)) S.filter = "open";
   if (S.openId !== it.id) toggleOpen(it);
   return true;
 }
@@ -557,19 +560,20 @@ function navItem(it) {
 
 // "go:mailbox@done" (and @open, @snoozed) opens that list, once per command (P8.SS1.SH1.T48: the tab was ignored).
 export function takeTab(v, st = S) {
-  if (["open", "snoozed", "done"].includes(v?.tab) && v.at !== st.tabAt) { st.tabAt = v.at; st.filter = v.tab; }
+  if (["needs", "open", "snoozed", "done"].includes(v?.tab) && v.at !== st.tabAt) { st.tabAt = v.at; st.filter = v.tab; }
   return st.filter;
 }
 export function mailboxView(ws, t, cx) {
   takeTab(shared("mp.view"));
   restoreMailbox();
   if (!busy(S) && now() - S.at > 3000) refresh(cx);
-  const openN = countOpen();
+  const openN = countOpen(), needsN = countNeeds();
   // The header and the sidebar badge say what this list says: one count, from the list that is shown.
-  if (S.at > 0 && !S.failed) publishCount(openN);
+  if (S.at > 0 && !S.failed) publishCount(needsN);
+  const decN = shared("mp.decisions")?.n ?? 0; // the other part of "Needs you": answered on the Decisions page
   const snoozedN = S.items.filter((x) => !isDone(x) && snoozedUntil(x)).length;
   const doneN = S.items.filter(isDone).length;
-  const match = (x) => (S.filter === "open" ? isOpen(x) : S.filter === "snoozed" ? !isDone(x) && Boolean(snoozedUntil(x)) : isDone(x));
+  const match = (x) => (S.filter === "needs" ? isNeeded(x) : S.filter === "open" ? isOpen(x) : S.filter === "snoozed" ? !isDone(x) && Boolean(snoozedUntil(x)) : isDone(x));
   const shown = S.items.filter(match).slice(0, S.filter === "done" ? 150 : 1000);
   const groups = GROUPS.map(([g, label, color]) => ({ g, label, color, items: shown.filter((it) => groupOf(it) === g) })).filter((x) => x.items.length);
   if (groups.length) traceFirstMailbox(shown.length, S.asOf ? "saved" : "load");
@@ -577,10 +581,10 @@ export function mailboxView(ws, t, cx) {
     .bg(S.filter === k ? t.surface : clear).text_color(S.filter === k ? t.foreground : t.muted)
     .on_click((_e, cx) => { S.filter = k; S.replyId = null; S.snoozeId = null; cx.notify(); })
     .child(label).child(div().text_size(T.text.xs).text_color(t.dim).child(String(n)));
-  const empty = { open: ["All clear. Nothing waits for you.", "Show done", "done"], snoozed: ["Nothing snoozed.", "Show open", "open"], done: ["Nothing done yet.", "Show open", "open"] }[S.filter];
+  const empty = { needs: ["Nothing here waits for you.", openN ? `Show the ${openN} open` : "Show done", openN ? "open" : "done"], open: ["All clear. Nothing waits for you.", "Show done", "done"], snoozed: ["Nothing snoozed.", "Show open", "open"], done: ["Nothing done yet.", "Show open", "open"] }[S.filter];
   return v_flex().gap(12)
     .child(h_flex().gap(8).items_center().child(h_flex().p(2).gap(2).rounded(T.r.ctrl).bg(t.raised).border_1().border_color(t.border)
-      .child(chip("open", "Open", openN)).child(chip("snoozed", "Snoozed", snoozedN)).child(chip("done", "Done", doneN)))
+      .child(chip("needs", "Needs you", needsN + decN)).child(chip("open", "All open", openN)).child(chip("snoozed", "Snoozed", snoozedN)).child(chip("done", "Done", doneN)))
       .child(div().id("mp-mb-keys").flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim)
         .tooltip("j/k move · Enter open · A approve · X reject · R reply · E done · S snooze (1-4 picks the time)")
         .child("A approve · X reject · R reply · E done · S snooze"))
@@ -591,8 +595,14 @@ export function mailboxView(ws, t, cx) {
       .child(iconButton(t, "mp-mb-bell", notifyOn() ? "bell" : "bell-off", () => setNotify(!notifyOn()),
         notifyOn() ? "Notifications on: new questions, blocked agents and tasks. Click to mute." : "Notifications off. Click to turn on.",
         { size: T.h.btnSm, color: notifyOn() ? t.accent : t.dim })))
+    .when(S.filter === "needs" && decN > 0, (el) => el.child(card(t, "mp-mb-dec").overflow_hidden()
+      .child(h_flex().id("mp-mb-dec-open").h(T.h.row).px(12).gap(8).items_center().cursor_pointer().hover((s) => s.bg(t.hover))
+        .on_click(() => { openDecisions(); showCenter("mp-view"); })
+        .child(div().flex_none().size(T.dot).rounded_full().bg(WARN))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).child(`${decN} decision${decN === 1 ? " waits" : "s wait"} for your answer on the Decisions page`))
+        .child(div().flex_none().text_size(T.text.xs).text_color(t.accent).child("Open Decisions")))))
     .when(groups.length === 0 && !S.at, (el) => el.child(skeleton(t, 6)))
-    .when(groups.length === 0 && Boolean(S.at), (el) => el.child(emptyLine(t, "mp-mb-empty", empty[0], [empty[1], () => { S.filter = empty[2]; }])))
+    .when(groups.length === 0 && Boolean(S.at) && !(S.filter === "needs" && decN > 0), (el) => el.child(emptyLine(t, "mp-mb-empty", empty[0], [empty[1], () => { S.filter = empty[2]; }])))
     .children(groups.map(({ g, label, color, items }) => card(t, `mp-mb-g-${g}`).overflow_hidden()
       .child(h_flex().h(T.h.rowDense).px(12).gap(8).items_center()
         .child(div().flex_none().size(T.dot).rounded_full().bg(color ?? (g === "review" ? TASK_COLOR.review : t.dim)))

@@ -12,14 +12,14 @@ import {
   say, taskSets, taskCopies, taskCacheGen, stampOf, projectBase,
   showAgentTerminal, agentMachine, machineChip, agentTags, tagChips, machineShort, shortAgentName,
   machineOnline, machineDegraded, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
-  liveUsable, liveJoined, liveSpendRead, liveRevNow, liveMachinesNow, liveBearingsNow, listAllProjectsLiveSliced, liveEventsNow, liveProjectsReady, liveProjectsNow, liveWaiting,
+  liveUsable, liveJoined, liveSpendRead, liveRevNow, liveMachinesNow, liveBearingsNow, listAllProjectsLiveSliced, liveEventsNow, liveProjectsReady, liveProjectsNow, liveWaiting, openDecisions,
 } from "./lib.js";
 import { ALL, targetFleets, loadFleetChoices, selectedBearings } from "./fleetsel.js";
 import { sparkLine, columnChart, legend, heatGrid, loadColor, fmtNum } from "./charts.js";
 import { loadMailbox, publishCount } from "./mailbox.js";
-import { needsYouItems, needsYouCount, blockedReviewCounts, isPlanet } from "./counts.js";
+import { needsYouItems, needsYouCount, blockedReviewCounts, isPlanet, isClosedDuplicate } from "./counts.js";
 import { openTaskPanel } from "./taskpanel.js";
-import { waitingCount, syncForDraw as decisionsSync } from "./decisions.js";
+import { waitingCount, waitingRows, stillBlocked, decisionsVer, syncForDraw as decisionsSync } from "./decisions.js";
 import { actCurrent, actDays } from "./activity.js";
 import { extDays, extAt } from "./extusage.js";
 import { ensureSpend, ensureHistory, spendTile, moneyStrip, wholeSpend } from "./spendview.js";
@@ -300,7 +300,7 @@ function pickedTasks(P) {
   const todo = [], done = [], from = Date.now() - 7 * DAY;
   for (const c of copies.values()) {
     if (c.x.status === "todo") todo.push(c);
-    else if (c.x.status === "done" && c.x.completed && ms(c.x.completed) > from) done.push(c);
+    else if (c.x.status === "done" && c.x.completed && ms(c.x.completed) > from && !isClosedDuplicate(c.x)) done.push(c);
   }
   todo.sort((a, b) => (PRI_OF[a.x.priority] ?? 2) - (PRI_OF[b.x.priority] ?? 2) || ms(a.x.created) - ms(b.x.created));
   done.sort((a, b) => ms(b.x.completed) - ms(a.x.completed));
@@ -309,11 +309,33 @@ function pickedTasks(P) {
   PICKED.set(copies, got);
   return got;
 }
-export function dashboardRows(P = S.projects, mail = S.mail, gone = S.gone) {
+/**
+ * Task P30.SS1.SH1.T27: the decisions that wait, as rows, and the blocked Tasks an answer just given has freed, worked out
+ * after the draw and again whenever a decision changed: an answer given here shows in the tiles at once.
+ */
+function decisionRows(cx) {
+  const key = `${decisionsVer()}|${S.at}`;
+  if (S.decKey === key || (S.decBusy && Date.now() - S.decBusy < 10000)) return;
+  S.decBusy = Date.now();
+  afterDraw(cx, async (cx) => {
+    try {
+      S.decRows = waitingRows();
+      const all = taskSets(S.projects).blocked;
+      const left = new Set(stillBlocked(all));
+      S.freed = new Set(all.filter((b) => !left.has(b)).map(blockedKey));
+      S.decKey = key;
+    } catch {} finally { S.decBusy = 0; }
+    cx.notify();
+  });
+}
+const blockedKey = ({ x, p }) => `${projectBase(p)}\t${x.id}`;
+export function dashboardRows(P = S.projects, mail = S.mail, gone = S.gone, decided = S.decRows ?? []) {
   const bySlug = new Map(P.map((p) => [p.slug, p]));
   const needs = [], working = [], ready = [];
   const RANK = { approval: 0, ask: 1, wait: 2, blocked: 3, review: 4, msg: 5 };
   const asked = new Set();
+  for (const d of decided) needs.push({ key: `dec:${d.key}`, decision: true, rank: 0, dot: WARN, name: "Decision", p: d.p ?? { name: d.project, slug: "", agents: [] }, live: null, ts: d.ts,
+    text: d.title, act: ["Decide", () => { openDecisions(); showCenter("mp-view"); }] });
   for (const it of mail) {
     if (gone.has(it.id)) continue;
     const p = bySlug.get(it.slug) ?? it.proj;
@@ -512,7 +534,7 @@ export function activityByProject(spacedocks, n, dayIndex) {
  */
 export function undatedDone(projects) {
   const listed = new Map(), told = new Map();
-  for (const { x, p } of taskCopies(projects).values()) if (x.status === "done" && !x.completed) { const b = projectBase(p); listed.set(b, (listed.get(b) ?? 0) + 1); }
+  for (const { x, p } of taskCopies(projects).values()) if (x.status === "done" && !x.completed && !isClosedDuplicate(x)) { const b = projectBase(p); listed.set(b, (listed.get(b) ?? 0) + 1); }
   for (const p of projects) if (p.undated > 0) { const b = projectBase(p); told.set(b, Math.max(told.get(b) ?? 0, p.undated)); }
   let n = 0;
   for (const b of new Set([...listed.keys(), ...told.keys()])) n += Math.max(listed.get(b) ?? 0, told.get(b) ?? 0);
@@ -566,6 +588,7 @@ function series() {
   // Each task once, the copy that counts when two machines hold the project (bug B19, lib.taskCopies).
   for (const { x } of taskCopies(real).values()) {
     tasks.push(x);
+    if (isClosedDuplicate(x)) continue; // a second ticket for the same work: neither made nor done
     // A task finished before the plan kept dates (or imported finished) has no completion day: it is counted
     // apart, not as "not done this week" (plan task 156: 0 done in 7 days while 133 were done).
     if (x.status === "done") { const i = at(x.completed); if (i >= 0) done[i]++; } else if (!isPlanet(x)) openNow++;
@@ -612,8 +635,14 @@ export function needsSub(needs) {
   const counted = needs.filter((r) => !r.waiting);
   const n = (f) => counted.filter(f).length;
   const blk = n((r) => r.taskId != null && /^Blocked/.test(r.text ?? "")), rev = n((r) => r.taskId != null && /^Review/.test(r.text ?? ""));
-  const ask = counted.length - blk - rev, wait = needs.length - counted.length;
-  return [blk && `${blk} blocked`, rev && `${rev} review`, ask && `${ask} asking`, wait && `+${wait} waiting in a terminal`].filter(Boolean).join(" · ") || "questions, approvals, reviews";
+  const dec = n((r) => r.decision);
+  const ask = counted.length - blk - rev - dec, wait = needs.length - counted.length;
+  return [dec && `${dec} decision${dec === 1 ? "" : "s"}`, blk && `${blk} blocked`, rev && `${rev} review`, ask && `${ask} asking`, wait && `+${wait} waiting in a terminal`].filter(Boolean).join(" · ") || "questions, approvals, decisions";
+}
+// The tile's number: the rows that wait, with the decisions counted as published, so an answer takes one off at once.
+function needsTotal(G) {
+  const mail = G.needs.filter((r) => !r.waiting && !r.decision).length;
+  try { return mail + waitingCount(); } catch { return mail; }
 }
 // The list tab's number: the tile's count, and the waiting rows after a "+" (P8.SS1.SH1.T48).
 export function groupCount(g, rows) {
@@ -637,16 +666,17 @@ function tiles(t, G, X, cw, cx) {
   const delta = d7 - p7;
   const TSd = taskSets(S.projects);
   const { blocked: mbBlocked, review: mbReview } = S.blockedReview ?? { blocked: TSd.blocked.length, review: TSd.review.length };
-  const blocked = TSd.blocked.length || mbBlocked, review = TSd.review.length || mbReview;
+  const blockedNow = S.freed?.size ? TSd.blocked.filter((b) => !S.freed.has(blockedKey(b))) : TSd.blocked;
+  const blocked = TSd.blocked.length ? blockedNow.length : mbBlocked, review = TSd.review.length || mbReview;
   const needsMail = G.needs.filter((r) => !r.waiting);
-  const needsN = needsMail.length; // same rule as the badge: mailbox items only
+  const needsN = needsTotal(G); // same rule as the badge (lib.needsYouNow): questions, approvals and decisions
   const tokToday = X.claude[N - 1] + X.codex[N - 1] + X.other[N - 1] + X.gemini[N - 1], tokY = X.claude[N - 2] + X.codex[N - 2] + X.other[N - 2] + X.gemini[N - 2];
   const pad = (h, v) => (h.length >= 2 && !demo() ? h : demo() ? Array.from({ length: 16 }, (_, i) => Math.max(0, v + Math.round(Math.sin(i / 2) * 1.2 - 0.4))) : [v, v]);
   const T6 = [
     // The value: the agents working now, as the status bar counts them (lib.runningAgents); the rest of the line is the map's.
     ...((c) => [{ label: "Agents working", value: RA.working, sub: `of ${RA.running} running · ${c.waiting} waiting for orders · ${c.review} finished · ${c.stopped} stood down`, values: pad(HIST.working, RA.working), spark: OK, onClick: () => { S.filter = "working"; S.sel = -1; } }])(shipCounts(S.projects)),
-    { label: "Needs you", value: needsN, color: needsN ? WARN : null, sub: [needsN ? needsSub(needsMail) : "all clear", (() => { try { const d = waitingCount(); return d ? `${d} open decision${d === 1 ? "" : "s"}` : ""; } catch { return ""; } })()].filter(Boolean).join(" · "), values: pad(HIST.needs, needsN), spark: WARN, onClick: () => { S.filter = "needs"; S.sel = -1; } },
-    { label: "Blocked · waiting on you", value: blocked, color: blocked ? BAD : null, sub: blocked ? blockedBy(TSd.blocked) : "nothing blocked", values: [blocked, blocked], spark: BAD,
+    { label: "Needs you", value: needsN, color: needsN ? WARN : null, sub: needsN ? needsSub(needsMail) : "all clear", values: pad(HIST.needs, needsN), spark: WARN, onClick: () => { S.filter = "needs"; S.sel = -1; } },
+    { label: "Blocked · waiting on you", value: blocked, color: blocked ? BAD : null, sub: blocked ? blockedBy(blockedNow) : "nothing blocked", values: [blocked, blocked], spark: BAD,
       onClick: () => { setShared("mp.mapFocus", { zone: "blocked", at: Date.now() }); setShared("mp.view", { kind: "map" }); showCenter("mp-view"); } },
     { label: "Tasks done · 7d", value: d7, sub: [`${delta >= 0 ? "+" : ""}${delta} vs previous 7d`, X.undated ? `${X.undated} more done, no date recorded` : ""].filter(Boolean).join(" · "), values: X.done, spark: INFO,
       // P1.SS2.SH1.T12: every tile opens what it counts (these three did nothing on a click).
@@ -830,9 +860,10 @@ export function dashboardView(ws, t, cx) {
   const due = liveUsable() ? (S.liveRev !== liveRevNow() && Date.now() - S.at > 1000) || !S.at : Date.now() - S.at > 6000;
   if (due && !busy(S)) refresh(cx);
   slowTiles(cx); // the failure log's total, read again every 30 s (waste.js); in live mode with Tokens and Money, later
+  decisionRows(cx);
   const G = dashboardRows();
   const ready = G.ready.length;
-  const needsN = G.needs.filter((r) => !r.waiting).length;
+  const needsN = needsTotal(G);
   const sub = `${needsN ? `${needsN} need${needsN === 1 ? "s" : ""} you` : "Nothing needs you"} · ${G.working.length} working${ready ? ` · ${ready} ready` : ""}`;
   if (S.at && shared("mp.dashSub") !== sub) cx.spawn(async () => setShared("mp.dashSub", sub));
   if (!S.at) return v_flex().w_full().pt(T.sp.lg).child(skeleton(t, 6));

@@ -26,6 +26,7 @@ import { type Berth, listBerths } from "./berth.ts";
 import { cachedStraysFor, readStrayCache } from "./clones.ts";
 import { directorView } from "./director-set-cli.ts";
 import { listSpacedocks } from "./fleet-home.ts";
+import { landingRows } from "./land.ts";
 import { type LedgerRecord, ledgerPath, parseLedgerLine } from "./ledger.ts";
 import {
   type Connect,
@@ -697,6 +698,7 @@ class LiveFeed implements Feed {
             ...(planAt !== undefined ? { planAt } : {}),
             ...(berths.length > 0 ? { berths } : {}),
             ...(director !== undefined ? { director } : {}),
+            landing: landingRows(s.path),
           },
           current,
         ),

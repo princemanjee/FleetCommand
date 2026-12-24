@@ -899,8 +899,19 @@ export interface DockPass {
   missing?: boolean;
   /** Answers recorded here that origin does not have yet (bearings `unsynced`). */
   unsynced?: unknown;
+  /** The landing queue as `fleetctl land status` gives it, landed ones left out: [] when nothing waits. */
+  landing?: LandingRow[];
   /** Why the plan could not be read, when it could not. */
   error?: string;
+}
+
+/** One accepted Task that has not landed (src/land.ts LandEntry, what a page shows of it). */
+export interface LandingRow {
+  task: string;
+  state: string;
+  accepted_at: string;
+  step?: string;
+  reason?: string;
 }
 
 /** The spacedock's listing value (`<machine>.<spacedock>.listing`): put only when it changed. */
