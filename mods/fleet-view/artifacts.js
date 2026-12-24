@@ -9,7 +9,7 @@ import { T } from "./tokens.js";
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { settings, setShared } from "herdr";
-import { view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet, spacedockLabel, fleetData, machineChip, machineShort } from "./lib.js";
+import { view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet, spacedockLabel, fleetData, machineChip, machineShort, liveListed, liveListReady, everyPageRead } from "./lib.js";
 import { DEFAULT_LABELS, LEVELS, rollUpStatuses, onePlanCopies, machineCounts, detailRows, isTaskItem } from "./planmodel.js";
 import { isClosedDuplicate } from "./counts.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
@@ -126,6 +126,7 @@ export async function loadArtifacts(force = false) {
   if (!force && Date.now() - A.at < EVERY) return;
   if (A.busy && Date.now() - A.busy < 30000) return;
   A.busy = Date.now();
+  if (liveListed()) await liveListReady(); // an early read found no plan and kept that (task P30.SS1.SH1.T19)
   try {
     const all = [];
     for (const h of await fmHomes()) { try { all.push(...(await listHome(h))); } catch {} }
@@ -567,7 +568,7 @@ export function artifactsView(ws, t, cx) {
   const v = view();
   if (v.tab && v.at !== A.vat) { A.tab = v.tab; A.vat = v.at; A.wantPlan = v.plan ? String(v.plan) : v.tab !== "plan"; }
   const list = A.list;
-  if (!list.length) return empty(t, A.at ? "No plans yet: no spacedock has a plan (`fleetctl task add`) and no worker has written a report." : "Loading plans…");
+  if (!list.length) return empty(t, A.at && everyPageRead() ? "No plans yet: no spacedock has a plan (`fleetctl task add`) and no worker has written a report." : "Loading plans…");
   if (A.wantPlan) {
     const want = A.wantPlan; A.wantPlan = false;
     const next = pickArtifactSelection(list, want, A.sel);

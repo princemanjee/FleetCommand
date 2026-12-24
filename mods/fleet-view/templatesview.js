@@ -9,7 +9,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { shared, setShared } from "herdr";
-import { scrollY, demo, hp, button, card, cardHeader, empty, iconEl, cachedSpacedock, currentSlug, showCenter, OK, WARN, BAD, INFO, liveHandle } from "./lib.js";
+import { scrollY, demo, hp, button, card, cardHeader, empty, iconEl, cachedSpacedock, currentSlug, showCenter, OK, WARN, BAD, INFO, liveHandle, pause } from "./lib.js";
 import { segmented, switchEl } from "./form.js";
 import { skeleton } from "./ide.js";
 import * as M from "./templatesmodel.js";
@@ -106,7 +106,7 @@ export async function pickTemplate(slug, cx) {
 }
 
 // Palette driver (`templates:<project>|<op>|<arg>`): shows the page without the pointer, so a check can drive the real window.
-const until = async (ok, ms = 90000) => { for (let t = 0; !ok() && t < ms; t += 250) await new Promise((r) => setTimeout(r, 250)); return ok(); };
+const until = async (ok, ms = 90000) => { for (let t = 0; !ok() && t < ms; t += 50) await pause(50); return ok(); };
 export async function devTemplates(slug, op, arg = "") {
   if (slug) setShared("mp.project", slug);
   const cx = { notify() {}, spawn: (fn) => fn(cx) };

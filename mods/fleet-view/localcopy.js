@@ -176,7 +176,8 @@ function* loadSteps(target, text0, now = null, budgetMs = SLICE_MS, merge = fals
     n++;
     if (now && now() - from >= budgetMs) { yield n; from = now(); }
   }
-  if (n === 0) return NONE();
+  // A page's cache with no value in it is a page that was read and holds nothing (task P30.SS1.SH1.T19).
+  if (n === 0 && !merge) return NONE();
   target.asOf = h.asOf ? Date.parse(h.asOf) || null : null;
   target.complete = h.complete === true;
   return { ok: true, meta: metaOf(h.meta) };
