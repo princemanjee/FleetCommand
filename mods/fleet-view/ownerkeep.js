@@ -76,10 +76,11 @@ async function save(obj, now) {
   }
 }
 // The first write: null once the line is on disk in the fleet home, else why not. Work of no view, as the backup is, so
-// it never ends with the dialog that started it.
+// it never ends with the dialog that started it. The line goes as an argument: the app's exec takes no standard input
+// and drops one without a word.
 async function writeFirst(obj) {
   try {
-    const r = await within(freeTask(() => fleetctlUrgent("local", ["owner-inputs", "first"], { timeout: WAITS.first, write: false, input: JSON.stringify(obj) })), WAITS.first);
+    const r = await within(freeTask(() => fleetctlUrgent("local", ["owner-inputs", "first", "--line", JSON.stringify(obj)], { timeout: WAITS.first, write: false })), WAITS.first);
     if (r.ok && String(r.out ?? "").includes('"first"')) return null;
     return r.err || "fleetctl owner-inputs first did not confirm the write";
   } catch (e) {

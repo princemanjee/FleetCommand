@@ -120,9 +120,11 @@ describe("fleet-view: chat to a busy First Mate (P1.SS2.SH1.T19)", () => {
         text: "Waiting · queued for the First Mate's turn",
       });
       expect(c.input()).toBe("");
-      // Task P10.SS1.SH1.T234: typed once the owner-input backup holds it (a few file steps, no wait).
+      // Task P10.SS1.SH1.T234: typed once the owner-input backup holds it. The first write and the backup are each work
+      // of no view (freeTask), which waits up to a second when an earlier file in this process left a timer lent.
       const until = async (ok: () => boolean) => {
-        for (let i = 0; i < 100 && !ok(); i++)
+        const end = Date.now() + 5000;
+        while (!ok() && Date.now() < end)
           await new Promise((r) => setTimeout(r, 1));
       };
       await until(() => sends.length === 1);
