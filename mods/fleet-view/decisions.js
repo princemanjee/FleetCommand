@@ -14,7 +14,7 @@ import {
   demo, arr, planHomeFleetNow, fleetctlFor, fleetctlUrgent, freeTask, isLocalFleet, button, card, empty, iconEl,
   listProjects, loadProject, liveAgent, projectBase, spacedockLabel, taskSets, taskCacheGen, selectProject, showCenter,
   OK, WARN, BAD, INFO,
- fleetLabel, liveUsable, liveStale, liveHere, liveRevNow, livePaged, warmPages, liveBearingsNow, liveFleetListingNow, liveProjectsNow, spacedockRootOf, noRootError, later, pause, livePollNow, liveProjectsReady, everyPageRead, taskStamp } from "./lib.js";
+ fleetLabel, liveUsable, liveStale, liveHere, liveRevNow, livePaged, warmPages, liveBearingsNow, liveFleetListingNow, liveProjectsNow, spacedockRootOf, noRootError, later, pause, livePollNow, liveProjectsReady, everyPageRead, taskStamp, liveListed, liveListReady } from "./lib.js";
 import { afterDraw } from "./pagerefresh.js";
 import { skeleton } from "./ide.js";
 import { waitingInputs, markOf, RETRYING } from "./ownerkeep.js";
@@ -781,6 +781,8 @@ export async function loadDecisions(force = false) {
     publishShared([]);
     return [];
   }
+  // A window just opened: its copy is on the way in.
+  if (liveListed() && !liveUsable()) await liveListReady();
   // Task P26.SS4.SH1.T1: with the live store joined the page reads memory: no fleetctl program, no other machine.
   if (liveUsable()) { if (livePaged()) await warmPages(); liveSync(force); return G.raw; }
   if (!force && Date.now() - G.at < EVERY) return G.raw;
@@ -800,6 +802,9 @@ export async function loadDecisions(force = false) {
     // a one-fleet choice hides count them all (bug B44: "This fleet" hid ToolManager's question with nothing saying so).
     const sel = selectedFleet();
     const got = await selectedBearings(ALL_FLEETS, force);
+    // The copy came in meanwhile: what the programs said (nothing, with the store out of reach) never takes its place. It did: the
+    // first page of a window showed two decisions and then "Nothing waits on you" (task P30.SS1.SH1.T19).
+    if (liveUsable()) { liveSync(true); G.busy = 0; G.flight = null; release(); return G.raw; }
     const ok = got.filter((g) => g.ok);
     // An offline machine marked unreachable in fleet ls is shown in the fleet selector, not as a broken page error.
     const choicesNow = fleetChoicesNow();

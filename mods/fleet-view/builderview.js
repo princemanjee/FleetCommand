@@ -8,7 +8,7 @@
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
-import { demo, hp, button, card, cardHeader, iconEl, OK, WARN, BAD, liveHandle } from "./lib.js";
+import { demo, hp, button, card, cardHeader, iconEl, OK, WARN, BAD, liveHandle, pause } from "./lib.js";
 import { segmented, switchEl } from "./form.js";
 import { skeleton } from "./ide.js";
 import * as TM from "./templatesmodel.js";
@@ -165,7 +165,7 @@ export async function useOnTask(cx) {
 }
 
 // Palette driver (`templates:<project>|<op>|<arg>`): lets a check drive the real window without the pointer.
-const until = async (ok, ms = 60000) => { for (let t = 0; !ok() && t < ms; t += 250) await new Promise((r) => setTimeout(r, 250)); return ok(); };
+const until = async (ok, ms = 60000) => { for (let t = 0; !ok() && t < ms; t += 50) await pause(50); return ok(); }; // the window's runtime has no setTimeout
 // One at a time, in the order they arrive: a slow machine (the PC's window) reads each command later than the next one is sent.
 // The queue lives in this module, not in the shared state: a reload of the mod strands the commands waiting in the old copy, and a
 // queue kept across it would wait for them forever. Every command opens the builder itself if it is not open (the page's list

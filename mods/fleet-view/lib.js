@@ -1236,7 +1236,7 @@ function heldCopy(r) {
  */
 export function holdPageCache(meta) { return heldCopy({ ok: Boolean(meta) && LIVE.values.size() > 0, meta: meta ?? {} }); }
 /** livestart.js lends the page caches: { ready() }. */
-export function setLivePages(p) { LIVE.pages = p ?? null; }
+export function setLivePages(p) { LIVE.pages = p ?? null; LIVE.ownDrawn = false; }
 /** Whether this window loads page by page (the page caches run); a check without them has every value it was given. */
 export const livePaged = () => Boolean(LIVE.pages);
 /** Whether the page on screen has its data, from its cache or a read; until then it says it is reading, never "none". */
@@ -1269,17 +1269,49 @@ export async function sharedReady(cx, ms = 5000) {
     await new Promise((r) => { try { cx.timer.after(25, () => r()); } catch { r(); } });
   return sharedRead();
 }
+/** The same for the lists built from the projects: a list read before they are built is empty, and was kept (T19). */
+export async function everyPageReady(cx, ms = 5000) {
+  for (const end = Date.now() + ms; !everyPageRead() && Date.now() < end; ) {
+    if (sharedRead()) liveProjectsNow(); // asks for the build
+    await new Promise((r) => { try { cx.timer.after(25, () => r()); } catch { r(); } });
+  }
+  return everyPageRead();
+}
 // Pages with nothing true to draw until their own data is in; the others draw the summaries meanwhile.
 const OWN_FIRST = new Set(["dashboard", "spend", "bugs", "assimilations"]);
+// The pages drawn from the copy: those that read the store themselves, and two that show what every page shares.
+const FROM_COPY = new Set([...STORE_PAGES, "artifacts", "limits"]);
 /**
  * Task P30.SS1.SH1.T13: whether the page on screen must wait for its data: "reading", "down" (the store cannot be reached and
  * nothing of this page is kept here), or null. A page never shows zeros or "none" for what was not read.
+ * Task P30.SS1.SH1.T19: nor before the window knows whether it has a copy, or before the projects are built from it. The first page
+ * of a window was drawn in that moment, from an empty list ("No agent is running", "No repos are registered"), and kept it.
  */
 export function livePageWait() {
-  if (demo() || !LIVE.pages || !LIVE.here || LIVE.state?.phase === "off" || livePageReady()) return null;
   const kind = view().kind;
-  if (!STORE_PAGES.includes(kind) || (liveBaseReady() && !OWN_FIRST.has(kind))) return null;
-  return LIVE.state?.phase === "down" ? "down" : "reading";
+  if (demo() || !FROM_COPY.has(kind)) return null;
+  if (liveWaiting()) return "reading";
+  if (!LIVE.pages || !LIVE.here || LIVE.state?.phase === "off") return null;
+  if (!liveBaseReady() || (OWN_FIRST.has(kind) && !livePageReady()))
+    return LIVE.state?.phase === "down" && !LIVE.pages.opening?.() ? "down" : "reading";
+  if (!liveUsable() || (liveProjectsReady() && !ownStillComing())) return null;
+  liveProjectsNow(); // asks for the build
+  return "reading";
+}
+// Whether a page that shows a project's own tasks and agents is still loading them from its cache as the window's first page.
+// Drawn meanwhile from the project's summary it showed other numbers for half a second (613 Tasks of 764 on Plan, 24 Dec).
+// Once a window has drawn such a page, or found it not kept here, a page change draws the summary at once, as before.
+function ownStillComing() {
+  const c = projectCopy();
+  if (LIVE.ownDrawn || !LIVE.stepper || !c?.machine || !readsProject(view(), { project: c.name, machine: c.machine })) return false;
+  if (LIVE.pages.ready() ? LIVE.proj?.inView !== copyInView() : LIVE.pages.opening?.()) return true;
+  LIVE.ownDrawn = true;
+  return false;
+}
+/** Resolves when the page on screen need not wait any more, or after `ms`: a load that reads the copy starts then. */
+export async function livePageRead(cx, ms = 5000) {
+  for (const end = Date.now() + ms; livePageWait() === "reading" && Date.now() < end; )
+    await new Promise((r) => { try { cx.timer.after(25, () => r()); } catch { r(); } });
 }
 /** The name of the project in view (its tasks and agents are the only ones a page loads), or null. */
 export function projectInView() {
@@ -1512,7 +1544,7 @@ export async function runProjectsBuild(sleep) {
     ...liveCtx(), build: buildPlanView, slug: spacedockSlug, normalizeAgent, fleetLabelOf: (f) => (isLocalFleet(f) ? "This fleet" : String(f)),
     cache: d.cache, dirty: d.all ? null : d.set,
   };
-  const who = { rev, here: LIVE.here, home: LIVE.home ?? null };
+  const who = { rev, here: LIVE.here, home: LIVE.home ?? null, inView: d.inView ?? null };
   d.set = new Set(); d.all = false;
   const from = Date.now();
   let slices = 0, longest = 0, done = false, sliceAt = Date.now();
@@ -1620,7 +1652,8 @@ export function liveWasteNow() {
   const rev = liveSpendRev();
   const c = LIVE.waste;
   if (c && c.values === v && c.rev === rev && c.here === LIVE.here) return c.out;
-  const out = livePages.liveWaste(v, LIVE.here);
+  // While a newer report is on its way in, the last one stays.
+  const out = livePages.liveWaste(v, LIVE.here) ?? (c && c.values === v && c.here === LIVE.here ? c.out : null);
   LIVE.waste = { values: v, rev, here: LIVE.here, out };
   return out;
 }
@@ -4805,7 +4838,7 @@ export function vmHealth(st, m = null) {
   // beside "core: connected"); a good probe still tells Degraded.
   if (typeof m?.online === "boolean" && !(st?.ok)) return m.online ? (m.stale ? ["Reachable", OK] : ["Online", OK]) : ["Offline", BAD];
   if (!st) return ["Checking", "#9aa3ad"];
-  if (!st.ok) return ["Offline", BAD];
+  if (!st.ok) return st.err === "Measuring…" ? ["Checking", "#9aa3ad"] : ["Offline", BAD];
   if (st.cpu > 90 || st.ram > 92 || st.disk > 92) return ["Degraded", WARN];
   return ["Online", OK];
 }

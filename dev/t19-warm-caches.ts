@@ -3,7 +3,11 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { directorView } from "../src/director-set-cli.ts";
+import { spendReadChanges } from "../src/livestore-keys.ts";
 import { liveSave } from "../src/screen-helpers.ts";
+import { statsSampler } from "../src/stats.ts";
+import { parseWaste } from "../src/waste.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
 type Any = any;
@@ -64,6 +68,13 @@ export async function warmPageCaches(o: {
   /** The proof's fleet home: the caches go into its live/pages. */
   home: string;
   project: string;
+  /**
+   * What this build's watchers put where an older one still runs, worked out here by this build's own code: `log`, the
+   * owner's failure log (the machine `logOn` holds it); `charter`, the plan home's charter with the Director's limits.
+   */
+  log?: string | null;
+  logOn?: string;
+  charter?: string | null;
 }): Promise<string[]> {
   const store = await load("livestore.js");
   const cache = await load("pagecache.js");
@@ -75,7 +86,18 @@ export async function warmPageCaches(o: {
   const cursors = new Map();
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   let kind = "dashboard";
-  let planHome: string | null = null;
+  // The plan home as the window asks for it: `fleetctl plan home`.
+  const asked = JSON.parse(
+    spawnSync("fleetctl", ["plan", "home", "--json"], { encoding: "utf8" })
+      .stdout || "{}",
+  );
+  const start = await load("livestart.js").catch(() => null);
+  const named: string | null = start
+    ? start.planHomeName(asked, join0.machine)
+    : asked.here
+      ? join0.machine
+      : (asked.fleet ?? asked.home ?? null)?.replace(/\.local$/i, "");
+  const planHome = named ? read.token(named) : null;
   const errors: string[] = [];
   mkdirSync(join(o.home, "live", "pages"), { recursive: true });
   const pages = cache.createPages({
@@ -112,22 +134,39 @@ export async function warmPageCaches(o: {
     cursors,
     sleep,
   });
-  const homeOf = () => {
-    const at = `.${read.token(o.project)}.listing`;
-    const named = values.get("fleet", `${join0.machine}._.machine`)?.planHome;
-    const n =
-      typeof named === "string" ? named : (named?.fleet ?? named?.home ?? null);
-    const m = n ? read.token(String(n).replace(/\.local$/i, "")) : null;
-    return m && values.has("spacedocks", `${m}${at}`) ? m : join0.machine;
-  };
   const said: string[] = [];
+  async function newerWatchers() {
+    if (o.log) {
+      const json = {
+        file: o.log,
+        ...parseWaste(readFileSync(o.log, "utf8")),
+      };
+      const read = { ok: true, json };
+      for (const c of spendReadChanges(o.logOn ?? join0.machine, "waste", read))
+        if (c.op === "put") values.set("spend", c.key, c.value);
+      said.push(`the failure log's running total: ${json.logTotal}`);
+    }
+    const listing = `${planHome}.${read.token(o.project)}.listing`;
+    if (o.charter)
+      values.set("spacedocks", listing, {
+        ...values.get("spacedocks", listing),
+        director: directorView(o.charter, o.home),
+      });
+    const mine = `${join0.machine}._.machine`;
+    const stats = statsSampler(o.home);
+    while (!stats()) await sleep(100);
+    values.set("fleet", mine, {
+      ...values.get("fleet", mine),
+      stats: stats(),
+    });
+  }
   for (kind of KINDS) {
     const plan = pages.plan();
     const from = Date.now();
     const r = await client.pollOne(plan.reads);
     if (!r.ok) throw new Error(`the live store: ${r.error}`);
+    if (kind === KINDS[0]) await newerWatchers();
     await plan.done();
-    planHome ??= homeOf();
     said.push(`cache ${pages.current()} filled in ${Date.now() - from} ms`);
   }
   if (errors.length) throw new Error(errors.join("; "));

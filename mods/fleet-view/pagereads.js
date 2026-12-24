@@ -7,11 +7,23 @@
 // a few hundred small values, read for the sidebar, the badges and the status bar.
 import { token } from "./livestore-read.js";
 
-/** The machines, the projects' listings, and each project's summary numbers: what is on screen whatever page is open. */
+// The spend values: what each machine's watcher printed for panel, usage, history and waste. A waste report too big for one
+// value has its totals on its head; its list (over a megabyte on the PC) is read only when the list is opened.
+const SPEND = [
+  { bucket: "spend", filter: "*._.*" },
+  ...["panel", "usage", "history"].map((k) => ({ bucket: "spend", filter: `*._.${k}.part.*` })),
+];
+
+/**
+ * The machines, the projects' listings, each project's summary numbers, and the money: what is on screen whatever page is open.
+ * The money is on the bars of every page and on Machines; read only for the Dashboard and Spend, it said "reading" for as long
+ * as a window stood on any other page (task P30.SS1.SH1.T19).
+ */
 export const BASE = [
   { bucket: "fleet", filter: ">" },
   { bucket: "spacedocks", filter: "*.*.listing" },
   { bucket: "spacedocks", filter: "*.*.summary" },
+  ...SPEND,
 ];
 
 /**
@@ -30,20 +42,13 @@ export function keepsSummaries(values, m) {
 const ofProject = (c, ...buckets) =>
   (c.project ? buckets.map((bucket) => ({ bucket, filter: `${c.machine ? token(c.machine) : "*"}.${token(c.project)}.>` })) : []);
 
-// The spend values: what each machine's watcher printed for panel, usage, history and waste. A waste report too big for one
-// value has its totals on its head; its list (over a megabyte on the PC) is read only when the list is opened.
-const SPEND = [
-  { bucket: "spend", filter: "*._.*" },
-  ...["panel", "usage", "history"].map((k) => ({ bucket: "spend", filter: `*._.${k}.part.*` })),
-];
-
 /**
  * Each page's own reads. `c`: { project (its name) or null, machine (whose copy of it), recent (keys of the newest answered decisions) }. What the other
  * projects' tasks and agents come to is in their summaries, in BASE, so the Dashboard, Mailbox, Topology and Machines ask
  * for no task and no agent.
  */
 const OWN = {
-  dashboard: () => [{ bucket: "spacedocks", filter: "*.*.activity" }, { bucket: "spacedocks", filter: "*.*.dock" }, ...SPEND],
+  dashboard: () => [{ bucket: "spacedocks", filter: "*.*.activity" }, { bucket: "spacedocks", filter: "*.*.dock" }],
   "tasks-page": (c) => ofProject(c, "tasks", "agents"),
   project: (c) => ofProject(c, "tasks", "agents", "decisions", "bugs"),
   decisions: (c) => [
@@ -57,7 +62,7 @@ const OWN = {
   topology: () => [],
   machines: () => [],
   vm: () => [],
-  spend: () => SPEND,
+  spend: () => [],
   shipslog: () => [{ bucket: "log", tail: true }],
   bugs: (c) => [{ bucket: "bugs", filter: ">" }, ...ofProject(c, "tasks")],
   assimilations: () => [{ bucket: "assimilations", filter: ">" }],
@@ -69,11 +74,14 @@ const OWN = {
  * Such a machine that left an old summary (`leftover`) has its agents read too, or an ended one would stay at work.
  * `d`: { open: [keys], without: [machines], leftover: [machines] }.
  */
-export const openReads = (d) => [
-  { bucket: "decisions", name: "open", keys: d?.open ?? [] },
+export const openReads = (d) => [{ bucket: "decisions", name: "open", keys: d?.open ?? [] }, ...olderReads(d)];
+/** Of those, the ones for the machines whose watcher keeps no summaries: every decision, and every agent. */
+export const olderReads = (d) => [
   ...(d?.without ?? []).map((m) => ({ bucket: "decisions", filter: `${m}.>` })),
   ...(d?.leftover ?? []).map((m) => ({ bucket: "agents", filter: `${m}.>` })),
 ];
+/** Whether one of those values is over (an answered decision): no page needs it for its first draw. */
+export const isOver = (bucket, v) => bucket === "decisions" && (Boolean(v?.answer) || v?.state === "answered");
 
 /** The newest lines of one project's log the chat and its Activity page hold, over every machine's copy of it. */
 export const CHAT_LINES = 400;
