@@ -3125,7 +3125,9 @@ export function groupSpacedocksByFleet(spacedocks) {
 
 // The fleets whose `spacedock ls` failed at the last listing: [{ fleet, label, local, err }].
 let lastListErrors = [];
-export const spacedockListErrors = () => lastListErrors;
+// With the local copy the lists come from it: what `screen fleet` (40 s and more) had not answered when the window opened is
+// no failure to show (message 28).
+export const spacedockListErrors = () => (liveListed() || liveUsable() ? [] : lastListErrors);
 // Read spacedocks from each reachable fleet's registry (`fleetctl spacedock ls --json`),
 // grouped by fleet in the one order every machine shows (task P10.SS1.SH1.T93).
 export async function listSpacedockGroups() {
@@ -3211,7 +3213,12 @@ export async function loadProject(slug) {
   // Task P26.SS4.SH1.T2: a spacedock that is not open in the center view is its live values: its plan, tasks and agents are
   // already built from memory. The one on screen too in a window that loads page by page (task P30.SS1.SH1.T13); without
   // the page caches it reads its own snapshot below.
-  if (liveUsable() && (livePaged() || slugOnScreen() !== slug)) return liveProjectsNow().find((x) => x.slug === slug) ?? null;
+  // A plain name ("FleetCommand", a command given before the projects were read) finds its project too, this machine's first:
+  // the view then takes the full key. It waited for ever on a name that never matched (message 28, Activity).
+  if (liveUsable() && (livePaged() || slugOnScreen() !== slug)) {
+    const all = liveProjectsNow();
+    return all.find((x) => x.slug === slug) ?? all.find((x) => x.local && x.name === slug) ?? all.find((x) => x.name === slug) ?? null;
+  }
   let sd = cachedSpacedock(slug);
   if (!sd) {
     await listProjects();
@@ -4513,6 +4520,16 @@ export function openSsh(vm, _project) {
   setShared("mp.view", { kind: "vm", name: vm, tab: "editor" });
   modOf("editor", () => import("./editor.js")).then((m) => m.openEditor(vm));
 }
+/**
+ * Task P30.SS1.SH1.T13 (message 28): a machine's figures as its own watcher put them in the store, in the shape the pages draw;
+ * null when it has put none (a watcher older than this).
+ */
+export function statsOfMachine(m) {
+  const s = m?.stats;
+  if (!s || !Number.isFinite(s.cpu) || !Number.isFinite(s.memory)) return null;
+  return { ok: true, cpu: s.cpu, rx: null, tx: null, ram: s.memory, memTotal: s.memTotal, memUsed: s.memUsed, disk: s.disk, diskTotal: s.diskTotal,
+    diskUsed: s.diskUsed, os: m.os || "", cores: s.cores ?? null, uptime: s.uptime ?? null, asOf: s.at ?? null };
+}
 export const vmStats = () => (demo() ? demoStats() : shared("mp.vmstats") ?? {});
 
 // ------------------------------------------------------------ design tokens
@@ -4758,6 +4775,16 @@ export function runningAgents(projects, live = liveAgent) {
   }
   return { running, working };
 }
+/** The agents running now by class ({ "claude-code": 3 }), each once, as runningAgents counts them. */
+export function runningByClass(projects, live = liveAgent) {
+  const out = {};
+  for (const { p, a } of fleetAgents(projects)) {
+    if (!live(p, a.name)) continue;
+    const c = String(a.class || "claude-code");
+    out[c] = (out[c] ?? 0) + 1;
+  }
+  return out;
+}
 // Agents are fleet-wide in fleetctl (one registry per fleet home), and every spacedock of a fleet carries
 // the same list. Fleet-wide counts and lists take each agent once: [{ p, a }] with the first spacedock.
 export function fleetAgents(projects) {
@@ -4810,6 +4837,11 @@ export async function loadUsageByEngine(project) {
 // Local processor, memory and disk (`fleetctl stats --json --path <home>`): the disk is the home folder's, not the app's current folder.
 // It comes with the fleet-wide refresh (plan task 157): no program of its own.
 export async function loadLocalStats() {
+  // Beside the local copy nothing asks `screen fleet`, which carried these: this machine's own figures alone (0.2 s).
+  if (liveListed() || liveUsable()) {
+    const r = await runFleetctlNow(["stats"], { json: true, path: statsPath() }, 15000).catch(() => null);
+    return r?.ok && r.json && typeof r.json === "object" ? { ok: true, out: "", json: r.json } : { ok: false, out: "", json: null };
+  }
   const f = await fleetData();
   return f?.stats && typeof f.stats === "object" ? { ok: true, out: "", json: f.stats } : { ok: false, out: "", json: null };
 }

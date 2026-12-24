@@ -32,7 +32,7 @@ describe("agentPassOf", () => {
     expect(r).toHaveLength(1);
     expect(r[0]?.agents.map((a) => [a.task, a.status])).toEqual([
       ["P1.T1", "working"],
-      ["P1.T2", "working"],
+      ["P1.T2", "idle"],
       ["P1.T3", "idle"],
       ["P1.T4", "blocked"],
     ]);

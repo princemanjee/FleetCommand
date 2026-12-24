@@ -13,6 +13,7 @@
 // - A function that updates a value is given the value the store holds now (`Current`); it never searches.
 
 import type { LedgerRecord } from "./ledger.ts";
+import type { MachineStats } from "./stats.ts";
 
 export const BUCKETS = [
   "fleet",
@@ -950,7 +951,7 @@ export interface MachinePass {
   os?: string;
   reachable: boolean;
   watcher?: { pid?: number; startedAt?: string; lastPassAt?: string };
-  stats?: { cpu?: number; memory?: number; disk?: number };
+  stats?: MachineStats;
   sectors?: unknown;
   supervisor?: unknown;
   planHome?: unknown;
