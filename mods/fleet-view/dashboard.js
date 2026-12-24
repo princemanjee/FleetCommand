@@ -297,7 +297,9 @@ const PRI_OF = { urgent: 0, high: 1, normal: 2, low: 3 };
 function pickedTasks(P) {
   const copies = taskCopies(P), had = PICKED.get(copies);
   if (had && had.gen === taskCacheGen() && Date.now() - had.at < 60000) return had;
-  const todo = [], done = [], from = Date.now() - 7 * DAY;
+  // The tile's seven days: today and the six before it. A rolling week listed 283 beside the tile's 259 (task P30.SS1.SH1.T27).
+  const day0 = new Date(); day0.setHours(0, 0, 0, 0); day0.setDate(day0.getDate() - 6);
+  const todo = [], done = [], from = day0.getTime() - 1;
   for (const c of copies.values()) {
     if (c.x.status === "todo") todo.push(c);
     else if (c.x.status === "done" && c.x.completed && ms(c.x.completed) > from && !isClosedDuplicate(c.x)) done.push(c);

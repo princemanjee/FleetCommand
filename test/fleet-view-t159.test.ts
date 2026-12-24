@@ -416,7 +416,7 @@ describe("every running agent in FleetView (plan task 159)", () => {
 describe("screens count what fleetctl holds (plan task 156)", () => {
   it("the Overview and the Tasks chips count Tasks only, never a blocked or finished Planet", () => {
     const ws = src("workspace.js");
-    expect(ws).toContain("const only = p.tasks.filter((x) => !isPlanet(x));");
+    expect(ws).toContain("const only = tasksOnly(p.tasks);");
     expect(ws).toContain(
       'const blocked = only.filter((x) => x.status === "blocked").length;',
     );

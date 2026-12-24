@@ -50,10 +50,12 @@ export function needsYouItems(items, inactive) {
   return (Array.isArray(items) ? items : []).filter((it) => it && !it.auto && !inactive?.has?.(it.id) && waitsOnYou(it));
 }
 export const needsYouCount = (items, inactive) => needsYouItems(items, inactive).length;
-/** Needs you: the Mailbox's part and the Decisions page's number, the one sum every badge shows. Null while neither was read. */
+/** Needs you: the Mailbox's part and the Decisions page's number, the one sum every badge shows.
+ * Null while a part is unread and nothing was found yet: "0" is said only when both parts were read. */
 export function needsYouTotal(mail, decisions) {
   const known = [mail, decisions].filter(Number.isFinite);
-  return known.length ? known.reduce((s, n) => s + n, 0) : null;
+  const sum = known.reduce((s, n) => s + n, 0);
+  return sum > 0 || known.length === 2 ? sum : null;
 }
 
 // Whether events[i] (a screen event addressed to you, events oldest first) has been answered by a later one.
