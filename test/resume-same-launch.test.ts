@@ -20,6 +20,7 @@ import {
 } from "../src/adapters.ts";
 import { commission } from "../src/commission.ts";
 import { DISPATCH_EVENT, dispatchTask } from "../src/dispatch.ts";
+import { registerSpacedock } from "../src/fleet-home.ts";
 import type { HarnessLimits } from "../src/harness-limits.ts";
 import type { Terminal } from "../src/herdr/types.ts";
 import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
@@ -30,7 +31,14 @@ import {
 } from "../src/permission-mode.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
 import { addItem } from "../src/plan-store.ts";
-import { type ResumeDeps, resumeTask } from "../src/resume.ts";
+import { limitsOfRecord, type ResumeDeps, resumeTask } from "../src/resume.ts";
+import {
+  createSupervisorRuntime,
+  runSupervisorPass,
+  type SupervisorRuntime,
+} from "../src/supervisor.ts";
+import { rebuildTaskMap } from "../src/teardown.ts";
+import { wakeQueuePaths } from "../src/wake-queue.ts";
 
 setDefaultTimeout(120_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-resume-same-")));
@@ -350,6 +358,144 @@ describe("a dispatch from before the mode and limits were recorded", () => {
   test("a template that is gone is refused, not resumed without limits", async () => {
     const d = await older("auto", "no-such-template");
     await expect(resumed(d.repo, d.core)).rejects.toThrow("no-such-template");
+  });
+});
+
+// Task P30.SS1.SH1.T31: when the watcher cannot resume an agent it starts it fresh with the limits
+// and the mode of its dispatch, or does not start it and `fleetctl recover` says why.
+describe("the watcher's fresh restart", () => {
+  const mapRow = async (d: {
+    repo: string;
+    core: ReturnType<typeof fakeCore>;
+  }) =>
+    (
+      await rebuildTaskMap(d.core.client, d.repo, {
+        home: base,
+        ledger: LEDGER,
+      })
+    ).find((r) => r.task === TASK);
+
+  /** One supervisor pass over the Task's repo; its program is a fake that records its arguments. */
+  async function pass(
+    d: Awaited<ReturnType<typeof dispatched>>,
+    o: { runtime?: SupervisorRuntime; now?: number; failResume?: boolean } = {},
+  ) {
+    const fleetHome = `${d.repo}-fleet`;
+    registerSpacedock({
+      fleetHome,
+      spacedock: { name: String(d.record?.data?.spacedock), path: d.repo },
+    });
+    const runs: string[][] = [];
+    const launch: ResumeDeps["launch"] = async (_c, cls, l) => {
+      const argv = buildArgv(cls, l);
+      runs.push(argv);
+      if (o.failResume === true && argv.includes("--resume"))
+        throw new Error("No conversation found");
+      return {
+        address: "t2",
+        class: cls.name,
+        terminal: {} as Terminal,
+        answered: [],
+      };
+    };
+    const actions = await runSupervisorPass(
+      d.core.client,
+      o.runtime ?? createSupervisorRuntime(0),
+      {
+        fleetHome,
+        wakes: wakeQueuePaths(fleetHome),
+        now: o.now ?? 100_000,
+        getProviderLeftPct: () => 80,
+        preflight: { home: base },
+        resumeLaunch: (c, input) =>
+          resumeTask(c, input, { home: base, ledger: LEDGER, launch }),
+        restartLaunch: async () => {
+          runs.push(["started without limits"]);
+        },
+      },
+    );
+    const records = readLedger(ledgerPath(d.repo)).records;
+    return { runs, actions, records, row: await mapRow(d) };
+  }
+
+  /** The dispatch's record again, changed: `undefined` takes a field out. */
+  async function recordedAs(
+    d: Awaited<ReturnType<typeof dispatched>>,
+    over: Record<string, unknown>,
+  ) {
+    await appendEvent(
+      d.repo,
+      { kind: DISPATCH_EVENT, data: { ...d.record?.data, ...over } },
+      LEDGER,
+    );
+    await appendSession(d);
+  }
+
+  test("has the limits, the mode and the model of the dispatch when the session file is gone", async () => {
+    const d = await dispatched({ limits: LIMITS, ready: false });
+    const { runs, records } = await pass(d);
+    expect(runs).toHaveLength(1);
+    const argv = runs[0] as string[];
+    expect(argv).not.toContain("--resume");
+    expect(modeOf(argv)).toBe("auto");
+    expect(argv[argv.indexOf("--model") + 1]).toBe("haiku");
+    expect(limitArgs(argv)).toEqual(limitArgs(d.argv));
+    expect(
+      records.find((r) => r.kind === "supervisor.retried")?.data,
+    ).toMatchObject({ task: TASK, how: "fresh" });
+  });
+
+  test("has them too when the resume was tried and failed", async () => {
+    const d = await dispatched({ limits: LIMITS });
+    const { runs } = await pass(d, { failResume: true });
+    expect(runs.map((a) => a.includes("--resume"))).toEqual([true, false]);
+    expect(modeOf(runs[1] as string[])).toBe("auto");
+    expect(limitArgs(runs[1] as string[])).toEqual(limitArgs(d.argv));
+  });
+
+  for (const ready of [false, true])
+    test(`does not happen when the template cannot be read (session ${ready ? "ready" : "gone"}), and recover says why`, async () => {
+      const d = await dispatched({ limits: LIMITS, ready });
+      await recordedAs(d, { limits: undefined, template: "no-such-template" });
+      const { runs, actions, records, row } = await pass(d);
+      expect(runs).toEqual([]);
+      expect(actions.map((a) => a.kind)).toContain("not_started");
+      expect(actions.map((a) => a.kind)).not.toContain("restart");
+      expect(records.some((r) => r.kind === "supervisor.restart")).toBe(false);
+      expect(row?.not_started).toContain("no-such-template cannot be read");
+      expect(row?.next).toContain("no-such-template cannot be read");
+    });
+
+  test("does not happen when the mode is not known, though the owner's own resume does", async () => {
+    const d = await dispatched({ limits: LIMITS, ready: false });
+    await recordedAs(d, { permission_mode: undefined });
+    const { runs, row } = await pass(d);
+    expect(runs).toEqual([]);
+    expect(row?.not_started).toContain("permission mode");
+    expect((await resumed(d.repo, d.core)).r.how).toBe("fresh");
+    // Started since: the old reason is over.
+    expect((await mapRow(d))?.not_started).toBeNull();
+  });
+
+  test("is given up after three refusals, with the reason", async () => {
+    const d = await dispatched({ limits: LIMITS, ready: false });
+    await recordedAs(d, { limits: undefined, template: "no-such-template" });
+    const runtime = createSupervisorRuntime(0);
+    let last = await pass(d, { runtime });
+    for (let i = 1; i <= 3; i++)
+      last = await pass(d, { runtime, now: 100_000 + i * 30_000 });
+    expect(last.runs).toEqual([]);
+    const gaveUp = last.records.find((r) => r.kind === "supervisor.gave_up");
+    expect(String(gaveUp?.data?.line)).toContain(
+      "no-such-template cannot be read",
+    );
+  });
+
+  test("limits in a record that cannot be read are never taken for no limits", () => {
+    const o = { repoRoot: base, home: base };
+    for (const limits of ["all", null, [], { tools: "Read" }, { mcp: [1] }])
+      expect(limitsOfRecord({ limits }, o).unreadable).toBeDefined();
+    expect(limitsOfRecord({}, o)).toEqual({});
   });
 });
 
