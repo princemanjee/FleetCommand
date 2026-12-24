@@ -111,6 +111,7 @@ import { runReportQuery } from "./report-cli.ts";
 import { runRewindCommand } from "./rewind-cli.ts";
 import { runRosterCommand } from "./roster.ts";
 import { runRouteCommand } from "./route.ts";
+import { runScreenOwn } from "./own-values.ts";
 import { runScreenCheck } from "./screen-check.ts";
 import {
   hcRemote,
@@ -591,6 +592,9 @@ export function main(
   // The after-landing screen check (task P10.SS1.SH1.T60).
   if (args[0] === "screen" && args[1] === "check")
     return runScreenCheck(args.slice(2), { out, err });
+  // This machine's own values while the live store does not answer (task P30.SS1.SH1.T32).
+  if (args[0] === "screen" && args[1] === "own")
+    return runScreenOwn(args.slice(2), out, err);
   if (args[0] === "screen") return runScreenCommand(args.slice(1), out, err);
   if (args[0] === "report") return runReport(args.slice(1), out, err);
   if (
