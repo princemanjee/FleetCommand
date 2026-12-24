@@ -1,0 +1,23 @@
+# The delta sync's master copy: one small program (src/delta-master-main.ts) on a pinned Bun image, run by
+# `fleetctl delta up` on the Mac only. fleetctl sets every variable below. Nothing here holds a secret.
+services:
+  master:
+    image: oven/bun:1.4.2-alpine
+    container_name: "${DELTA_NAME:?set by fleetctl delta up}"
+    restart: unless-stopped
+    command: ["bun", "/server/delta-master-main.ts"]
+    environment:
+      # A new program makes a new mark, so `up` starts the container again with it.
+      DELTA_BUILD: "${DELTA_BUILD:?set by fleetctl delta up}"
+    volumes:
+      # The folder, not its files: the machines' password hashes (tokens.json) are read again when they change.
+      - "${DELTA_SERVER_DIR:?set by fleetctl delta up}:/server:ro"
+      - data:/data
+    ports:
+      # This Mac, and the containers on it through host.docker.internal.
+      - "127.0.0.1:${DELTA_HOST_PORT:?set by fleetctl delta up}:4310"
+      # The other machines, over Tailscale only.
+      - "${DELTA_TS_IP:?set by fleetctl delta up}:${DELTA_HOST_PORT:?set by fleetctl delta up}:4310"
+
+volumes:
+  data:

@@ -2669,6 +2669,12 @@ On 21 Dec every Record decision, on the PC and on the Mac, said `not inside a gi
 
 The check is `bun test test/decisions-t223-live-root.test.ts` (ten of its twelve cases fail on the code before this change). `bun dev/t223-live-root-window.ts <out folder>` is the real-window proof on a Mac: a hidden Herdr window with its own core and fleet home, a throwaway repository with one test decision, and a throwaway store holding the decision but not its listing. With `main`'s files the dialog shows `not inside a git repository: .` and the decision stays open. With this change it is recorded, the dialog closes, and the page says Nothing waiting.
 
+## The delta sync: a full copy on every machine (task P30.SS1.SH1.T15)
+
+Rebuild stage 3. The master runs in Docker on the Mac (`src/delta-master.ts`, `containers/delta-store/`); each machine's watcher keeps a full copy and its queue (`src/delta-machine.ts`, `src/delta-watch.ts`); both merge with `src/delta-copy.ts`; a window fills from the copy's files with `src/delta-fill.js`. The whole of it is in [design/delta-sync.md](design/delta-sync.md). The live store's feed (`src/livestore-feed.ts`) writes to either store through `FeedStore`, and both run until the live store goes.
+
+The check is `bun test test/delta-sync.test.ts test/delta-cli.test.ts`; between the PC and the Mac: `bun dev/t15-delta-proof.ts run <ssh host> <folder>`.
+
 ## A page loads its own data when it is opened (task P30.SS1.SH1.T13)
 
 The owner's order of 23 Dec: a page loads only its own data, only when it is opened, only for the project in view; the Dashboard reads summary numbers; an opened page is kept and drawn at once on the next visit, then only changes are read. This replaces the one copy of every value (`live/last.json`) that the next section describes; its rules on connections, time limits and failed polls still hold.

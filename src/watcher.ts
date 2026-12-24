@@ -174,6 +174,7 @@ import {
   type SupervisorThresholds,
   scanChatNudges,
 } from "./supervisor.ts";
+import { createDeltaWatch, type DeltaWatch, shared } from "./delta-watch.ts";
 import { writeTokenRecords } from "./token-ledger.ts";
 import { getVersion } from "./version.ts";
 import { monitorSpacedock } from "./vice-admiral.ts";
@@ -413,6 +414,11 @@ export interface WatchOptions {
    * from where they were. Runs only on a machine that joined (`fleetctl livestore join`); `null` never.
    */
   liveFeed?: Partial<FeedOptions> | null;
+  /**
+   * The delta sync (task P30.SS1.SH1.T15): this machine's full copy, kept in step with the master. Runs only on a machine
+   * that joined (`fleetctl delta join`); `null` never.
+   */
+  deltaSync?: null;
   /** How often the charters' `[[loops]]` are checked and the due ones run (task P19.SS1.SH1.T1); `null` never. Default 60 s. Tests pass `loopDeps`. */
   loopsMs?: number | null;
   loopDeps?: LoopPassDeps;
@@ -1181,15 +1187,35 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   const watcherStartedAt = new Date().toISOString();
   let liveFeed: Feed | null = null;
   // Each agent terminal's live status goes into the store every pass (task P26.SS4.SH1.T1), so a page reads it from memory.
-  const livePass = () =>
-    terminalAgentPass(
-      o.connect,
-      listSpacedocks({ fleetHome: o.fleetHome }).map((s) => s.name),
-    );
+  const livePass = shared(
+    () =>
+      terminalAgentPass(
+        o.connect,
+        listSpacedocks({ fleetHome: o.fleetHome }).map((s) => s.name),
+      ),
+    400,
+  );
   // The Spend page's dollars, shields and usage on this machine, put into the store about once a minute (task P26.SS4.SH1.T3).
-  const spendPass = () =>
-    readSpendValues((args) => runSelf(args, feedHome), new Date());
+  const spendPass = shared(
+    () => readSpendValues((args) => runSelf(args, feedHome), new Date()),
+    50_000,
+  );
   const machineStats = statsSampler(feedHome);
+  const machinePass = () => ({
+    version: getVersion(),
+    os: process.platform,
+    reachable: true,
+    watcher: { pid: process.pid, startedAt: watcherStartedAt },
+    stats: machineStats(),
+  });
+  const delta: DeltaWatch | null =
+    o.deltaSync === null
+      ? null
+      : createDeltaWatch({
+          fleetHome: feedHome,
+          ...(o.log !== undefined ? { log: o.log } : {}),
+          feed: { agentPass: livePass, spendPass, machinePass },
+        });
   try {
     liveFeed =
       o.liveFeed === null
@@ -1199,13 +1225,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
             log: o.log,
             agentPass: livePass,
             spendPass,
-            machinePass: () => ({
-              version: getVersion(),
-              os: process.platform,
-              reachable: true,
-              watcher: { pid: process.pid, startedAt: watcherStartedAt },
-              stats: machineStats(),
-            }),
+            machinePass,
             ...o.liveFeed,
           });
   } catch (e) {
@@ -1230,13 +1250,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
             log: o.log,
             agentPass: livePass,
             spendPass,
-            machinePass: () => ({
-              version: getVersion(),
-              os: process.platform,
-              reachable: true,
-              watcher: { pid: process.pid, startedAt: watcherStartedAt },
-              stats: machineStats(),
-            }),
+            machinePass,
             ...o.liveFeed,
           });
           if (liveFeed !== null) o.log?.("live store: joined; feeding started");
@@ -1272,6 +1286,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
               fleetMainRun = undefined;
             });
       }
+      delta?.pass();
       if (liveFeed !== null && feeding === undefined)
         feeding = liveFeed.pass().finally(() => {
           feeding = undefined;
@@ -1925,6 +1940,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
     await core.catch(() => {});
     await feeding?.catch(() => {});
     liveFeed?.close();
+    await delta?.close().catch(() => {});
     await berthPushing?.catch(() => {});
     await unblocking?.catch(() => {});
     releaseWatcher(paths, token);
