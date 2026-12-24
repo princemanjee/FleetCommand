@@ -2,7 +2,7 @@
 // in several spots: window lights, sidebar, header, center view, terminal tabs,
 // conversation panel, status bar and dialogs (background jobs: started once, by the status role).
 import { View, div } from "gpui-kit";
-import { props } from "herdr";
+import { props, setShared } from "herdr";
 import * as herdr from "herdr"; // setWindowTitle is read from the namespace: an older Herdr without it must still load
 import { Lights, Header, Tabs, VmTermEmpty, ProjectMenu } from "./toolbar.js";
 import { Sidebar } from "./sidebar.js";
@@ -46,6 +46,8 @@ export default class MacProjects extends View {
     const role = pr.role ?? (isToastProps(pr) ? "toast" : "view");
     if (OVERLAY_ROLES.has(role)) { this.overlayId = pr.overlay ?? `${role}:${Date.now()}`; this.role = role; overlayOpened(this.overlayId); }
     const Role = ROLES[role];
+    this.roleName = role;
+    if (role === "status") { try { cx.timer.every(5000, () => sayDraws()); } catch {} }
     this.part = Role ? new Role() : null;
     if (role === "status") { if (typeof herdr.setWindowTitle === "function") applyWindowTitle(herdr.setWindowTitle); startDevBridge(cx); startNotifier(cx); startAttention(cx); startMaintenance(cx); startLiveStore(cx); if (!herdr.checking?.()) startOwnerInputs(); }
     this.part?.init?.(cx);
@@ -64,8 +66,35 @@ export default class MacProjects extends View {
     if (this.overlayId) overlaySeen(this.overlayId);
     // This copy is of an old build (it was hidden when the mod was upgraded): it asks to be rebuilt.
     if (!this.overlayId && staleRenew(cx)) return div().child("Updating…");
-    return this.part ? this.part.render(cx) : div().child("fleet-view: unknown role");
+    if (!this.part) return div().child("fleet-view: unknown role");
+    const d = drawBegins(this);
+    const el = this.part.render(cx);
+    drawEnds(this, d);
+    return el;
   }
+}
+
+// Task P30.SS1.SH1.T13 (message 30): a draw the runtime cuts off runs no catch and is in no log; the view then says "could not
+// be re-rendered". So each draw is noted when it begins and when it ends: one that began and never ended was cut off. A proof
+// run reads the counts from the window's kept values (mp.drawCuts), and the longest draw of each view with them.
+const DRAWS = (globalThis.__fvDraws ??= { cut: {}, slow: {}, said: "" });
+function drawBegins(v) {
+  const name = v.roleName ?? "?";
+  if (v.drawing) DRAWS.cut[name] = (DRAWS.cut[name] ?? 0) + 1;
+  v.drawing = true;
+  return Date.now();
+}
+function drawEnds(v, from) {
+  v.drawing = false;
+  const name = v.roleName ?? "?", ms = Date.now() - from;
+  if (ms > (DRAWS.slow[name] ?? 0)) DRAWS.slow[name] = ms;
+}
+/** Says the counts in the window's kept values, when they moved. */
+export function sayDraws() {
+  const text = JSON.stringify([DRAWS.cut, DRAWS.slow]);
+  if (text === DRAWS.said) return;
+  DRAWS.said = text;
+  setShared("mp.drawCuts", { cut: { ...DRAWS.cut }, slowestMs: { ...DRAWS.slow } });
 }
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.

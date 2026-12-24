@@ -2,7 +2,7 @@
 // real machine's copy of the project and merges them (onechat.js says how, and where a line goes).
 // This machine's copies are read from their chat-only file (lib.js loadChatEvents, task P10.SS1.SH1.T176), never
 // through fleetctl.
-import { listProjects, loadChatEvents as loadEvents, isLocalFleet, fleetData, fleetctlFor, mapLedgerEvents, demo, arr, liveConversationNow, liveHomeInfo } from "./lib.js";
+import { listProjects, loadChatEvents as loadEvents, isLocalFleet, fleetData, fleetctlFor, mapLedgerEvents, demo, arr, liveConversationNow, liveHomeInfo, livePaged, liveUsable, livePollNow, later } from "./lib.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { conversationCopies, mergeConversation, CONVERSATION_TAIL } from "./onechat.js";
 
@@ -26,7 +26,11 @@ async function freshEvents(sd) {
   return events;
 }
 /** Forget another machine's kept records (after a line was written there). */
-export function forgetConversation() { FRESH.clear(); }
+export function forgetConversation() {
+  FRESH.clear();
+  // The line just written reaches the store a second or two after it: ask for it then, not at the next five-minute poll.
+  if (livePaged() && liveUsable()) later(4000, () => livePollNow());
+}
 
 /** The copies of the spacedock `slug`'s project and where a new line goes (onechat.conversationCopies), or null. */
 export async function conversationOf(slug) {
@@ -53,7 +57,8 @@ export async function loadConversation(slug, { fresh = false } = {}) {
   }
   const parts = await Promise.all(one.copies.map(async (sd) => {
     const local = isLocalFleet(sd.fleet);
-    const events = !local && fresh ? ((await freshEvents(sd)) ?? (await loadEvents(sd.slug))) : await loadEvents(sd.slug);
+    // With the local copy, another machine's lines come from it (lib.js loadEvents); no program runs there (message 29).
+    const events = !local && fresh && !(livePaged() && liveUsable()) ? ((await freshEvents(sd)) ?? (await loadEvents(sd.slug))) : await loadEvents(sd.slug);
     return { slug: sd.slug, events };
   }));
   // The send copy first: a record both hold is listed as the plan home's.

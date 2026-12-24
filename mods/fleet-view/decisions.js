@@ -404,17 +404,22 @@ export const buildCount = () => BUILT.n;
 export function build(projects, sel = ALL_FLEETS) {
   BUILT.n++;
   const choices = fleetChoicesNow();
+  // The plan home and each fleet's rank are the same for the whole list: asked again for every decision they were where the
+  // runtime cut the page's draws off (task P30.SS1.SH1.T13, message 30).
+  const home = planHomeFleetNow();
+  const ranks = new Map();
+  const rankOf = (fleet) => { let r = ranks.get(fleet); if (r === undefined) ranks.set(fleet, (r = fleetRank(fleet, choices, home))); return r; };
   const answers = new Map();
   const groups = new Map();
   const groupOf = (key, name, path = "", fleet = "local") => {
     let g = groups.get(key);
     const f = isLocalFleet(fleet) ? "local" : String(fleet);
-    if (!g) { g = { key, fleet: f, project: name, path, items: [], plan: [], tasks: new Set(), ps: [] }; groups.set(key, g); }
+    if (!g) { g = { key, fleet: f, project: name, path, items: [], byKey: new Map(), plan: [], tasks: new Set(), ps: [] }; groups.set(key, g); }
     else {
       if (!g.path && path) g.path = path;
       // The group is named for its owning fleet (task P10.SS1.SH1.T75: the Mac's FleetCommand read "fleet fc-debian").
       // With the plan home known, the home's copy names it on every machine (task P10.SS1.SH1.T92).
-      const better = fleetRank(g.fleet, choices) === 2 ? fleetRank(f, choices) < 2 : Boolean(planHomeFleetNow()) && fleetRank(f, choices) < fleetRank(g.fleet, choices);
+      const better = rankOf(g.fleet) === 2 ? rankOf(f) < 2 : Boolean(home) && rankOf(f) < rankOf(g.fleet);
       if (g.fleet !== f && better) { g.fleet = f; if (path) g.path = path; }
     }
     return g;
@@ -429,21 +434,22 @@ export function build(projects, sel = ALL_FLEETS) {
       const fleet = itemFleet(it.fleet ?? r.fleet, g);
       // Task P8.SS1.SH1.T84: decisions travel with the project in git, so every machine with the project lists the
       // same decision. It is one row; the copy on this machine wins, so its answer is recorded here, not sent away.
-      let m = g.items.find((x) => x.key === it.key && (x.fleet === fleet || sameDecision(x, it)));
-      if (!m) { m = { ...it, path: it.path ?? g.path, fleet, answer: null, also: [] }; g.items.push(m); }
+      const same = g.byKey.get(it.key) ?? g.byKey.set(it.key, []).get(it.key);
+      let m = same.find((x) => x.fleet === fleet || sameDecision(x, it));
+      if (!m) { m = { ...it, path: it.path ?? g.path, fleet, answer: null, also: [] }; g.items.push(m); same.push(m); }
       // The best-ranked copy owns the row and gets the answer (task P10.SS1.SH1.T75: never a container's clone over the Mac).
-      else if (m.fleet !== fleet && fleetRank(fleet, choices) < fleetRank(m.fleet, choices)) Object.assign(m, { ...it, path: it.path ?? g.path, fleet, answer: m.answer, also: m.also });
+      else if (m.fleet !== fleet && rankOf(fleet) < rankOf(m.fleet)) Object.assign(m, { ...it, path: it.path ?? g.path, fleet, answer: m.answer, also: m.also });
       if (it.answer) {
         // Task P10.SS1.SH1.T75: an answer kept apart by where it was recorded. One recorded only in a container's
         // clone never reached the machine it was asked on, so it must not show that machine's open decision decided.
         const a = answers.get(m) ?? { direct: null, via: null };
-        const k = fleetRank(fleet, choices) === 2 ? "via" : "direct";
+        const k = rankOf(fleet) === 2 ? "via" : "direct";
         if (!a[k] || String(it.answer.at ?? "") > String(a[k].at ?? "")) a[k] = it.answer;
         answers.set(m, a);
       }
     }
   }
-  for (const [m, a] of answers) m.answer = a.direct ?? (fleetRank(m.fleet, choices) === 2 ? a.via : null);
+  for (const [m, a] of answers) m.answer = a.direct ?? (rankOf(m.fleet) === 2 ? a.via : null);
   // Answered from here and confirmed, though the bearings read last still list it open (task P2.SS1.SH1.T41).
   for (const g of groups.values()) for (const m of g.items) if (!m.answer) m.answer = doneAnswer(m.fleet, m.path ?? g.path, m.key);
   // Plan task P8.SS1.SH1.T52: a decision with fewer than two options on record shows the suggested ones, else
@@ -500,7 +506,7 @@ export function build(projects, sel = ALL_FLEETS) {
     const { copy: owner, decided } = projectOwner(g.ps, choices);
     if (owner) {
       const of = fleetName(owner.fleet);
-      if (decided || (fleetRank(g.fleet, choices) === 2 && fleetRank(of, choices) < 2)) {
+      if (decided || (rankOf(g.fleet) === 2 && rankOf(of) < 2)) {
         g.fleet = of;
         if (owner.path) g.path = owner.path;
       }
@@ -872,10 +878,26 @@ export async function saveDecision(given, choice, text, input = null) {
   }
   if (!args) return "Choose an option or write your decision.";
   // The answer goes to the fleet that owns the decision: `fleetctl --fleet <f> answer ...`.
-  decStep(id, `fleetctl answer on ${fleet}`);
-  const r = await fleetctlUrgent(fleet, withInputArg(args, input));
-  decStep(id, `fleetctl answer ended: ${r?.ok ? "ok" : String(r?.err ?? "failed").split(/\r?\n/)[0]}`);
-  return lockIn(fleet, path, id, r, [picked.join("; "), words.trim()].filter(Boolean).join(". "), d.path ?? "");
+  const said = [picked.join("; "), words.trim()].filter(Boolean).join(". ");
+  // Shown decided now, before fleetctl has written it down (that takes about two seconds here): on 23 Dec the owner saw his
+  // answer nowhere and gave it again two minutes later (task P30.SS1.SH1.T13, message 30). An answer that then fails is
+  // taken back, and the dialog or a notice says why.
+  const keys = markDone(fleet, [path, d.path ?? ""], id, said);
+  decStep(id, "shown decided");
+  let err = "The answer was not recorded.";
+  try {
+    decStep(id, `fleetctl answer on ${fleet}`);
+    const r = await fleetctlUrgent(fleet, withInputArg(args, input));
+    decStep(id, `fleetctl answer ended: ${r?.ok ? "ok" : String(r?.err ?? "failed").split(/\r?\n/)[0]}`);
+    err = await lockIn(fleet, path, id, r, said, d.path ?? "");
+  } finally {
+    if (err) {
+      for (const k of keys) G.done.delete(k);
+      changed();
+      publishShared(G.projects);
+    }
+  }
+  return err;
 }
 
 // Whether `fleetctl hold list --json` (one spacedock's open decisions) still lists decision `id`; null when the

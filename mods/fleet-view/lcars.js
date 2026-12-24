@@ -10,7 +10,7 @@ import {
   openOverlay, closeOverlay, home, readTextFile, shared, setShared, checking,
 } from "herdr";
 import { ensureHistory, ensureSpend, moneyLine } from "./spendview.js";
-import { MOD, icon, hostOs, openPath, openSettings, showCenter, isCurrentBuild, repeat, listAllProjects, shipCounts, selectTab, tabsShown } from "./lib.js";
+import { MOD, icon, hostOs, openPath, openSettings, showCenter, isCurrentBuild, repeat, listAllProjects, shipCounts, runningAgents, selectTab, tabsShown } from "./lib.js";
 
 export const LAYOUT_STANDARD = "fleet-view";
 export const LAYOUT_LCARS = "fleet-view-lcars";
@@ -186,7 +186,7 @@ class LcarsPart {
       try { next = await shepherdr(); } catch {}
       // The bottom bar counts the fleet's own agents, not Herdr's panes in this window (task 161, note F11).
       if (this.part === "bottom") {
-        try { const f = shipCounts(await listAllProjects(), { tasksKnown: false }); if (JSON.stringify(f) !== JSON.stringify(this.fleet)) { this.fleet = f; c.notify(); } } catch {}
+        try { const all = await listAllProjects(), f = { ...shipCounts(all, { tasksKnown: false }), working: runningAgents(all).working }; if (JSON.stringify(f) !== JSON.stringify(this.fleet)) { this.fleet = f; c.notify(); } } catch {}
       }
       this.polling = 0;
       if (JSON.stringify(next) !== JSON.stringify(this.shep)) { this.shep = next; c.notify(); }

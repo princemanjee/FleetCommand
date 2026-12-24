@@ -38,6 +38,20 @@ export class FakeStore {
       del,
     });
   }
+  /** A line of the Ship's Log stream (`log.<machine>.<spacedock>.<id>`). */
+  log(key: string, value: unknown) {
+    let s = this.streams.get("LOG");
+    if (!s) {
+      s = { created: "2026-12-01T00:00:00Z", last: 0, msgs: [] };
+      this.streams.set("LOG", s);
+    }
+    s.msgs.push({
+      seq: ++s.last,
+      subject: `log.${key}`,
+      data: JSON.stringify(value),
+      del: false,
+    });
+  }
   del(b: string, key: string) {
     this.put(b, key, null, true);
   }

@@ -259,6 +259,7 @@ describe("every running agent in FleetView (plan task 159)", () => {
     expect(zone("t2")).toBe("review"); // a Commander idles for the First Mate, not for the owner
     expect(zone("t1")).toBe("working");
     expect(lib.shipCounts(all).waiting).toBe(0);
+    await null; // the app's lists change between two turns, never inside one
     setTerminalsList([
       { address: "t1", state: "live", status: "working", agent: "claude-code" },
       {

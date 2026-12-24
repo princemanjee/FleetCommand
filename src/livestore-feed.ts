@@ -22,6 +22,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { type Berth, listBerths } from "./berth.ts";
 import { cachedStraysFor, readStrayCache } from "./clones.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { type LedgerRecord, ledgerPath, parseLedgerLine } from "./ledger.ts";
@@ -68,6 +69,9 @@ import { storeDir } from "./livestore-users.ts";
 import { planPath } from "./plan-store.ts";
 import { readSecret, type SecretOptions } from "./secret-store.ts";
 
+type BerthRow = Pick<Berth, "task" | "branch" | "path">;
+/** How often a project's berths are read again (git runs for them). */
+export const BERTHS_EVERY_MS = 60_000;
 export const POSITIONS_FILE = "positions.json";
 export const PLAN_HASHES_FILE = "plan-hashes.json";
 
@@ -86,6 +90,8 @@ export interface FeedOptions {
   now?: () => number;
   log?: (line: string) => void;
   spacedocks?: () => { name: string; path: string }[];
+  /** A project's berths (`berth ls`), read at most every BERTHS_EVERY_MS: git runs for them. */
+  berths?: (path: string) => BerthRow[];
   /** This machine's state as the watcher reads it each pass; the feed adds the watcher's own beat. */
   machinePass?: () => MachinePass;
   /** This machine's agent terminals by spacedock; null when they could not be read this pass. */
@@ -607,6 +613,28 @@ class LiveFeed implements Feed {
 
   // ---------------------------------------------------------------- machine and agent state
 
+  private readonly berthsRead = new Map<
+    string,
+    { at: number; rows: BerthRow[] }
+  >();
+  /** Task P30.SS1.SH1.T13: a task's panel said "No berth yet" of a task that has one: the store held no berths. */
+  private berthsOf(path: string): BerthRow[] {
+    const had = this.berthsRead.get(path);
+    if (had && this.now() - had.at < BERTHS_EVERY_MS) return had.rows;
+    let rows = had?.rows ?? [];
+    try {
+      rows = (this.o.berths ?? listBerths)(path).map((b) => ({
+        task: b.task,
+        branch: b.branch,
+        path: b.path,
+      }));
+    } catch {
+      /* no repository there, or git did not answer: the last list stands */
+    }
+    this.berthsRead.set(path, { at: this.now(), rows });
+    return rows;
+  }
+
   private async state(c: NatsConn): Promise<void> {
     const at = new Date(this.now()).toISOString();
     const docks = (
@@ -629,6 +657,7 @@ class LiveFeed implements Feed {
     for (const s of docks) {
       const remote = cachedStraysFor(strays, s.path).remote;
       const portable = (s as { portable?: string }).portable;
+      const berths = this.berthsOf(s.path);
       let planAt: number | undefined;
       try {
         const p = planPath(s.path);
@@ -645,6 +674,7 @@ class LiveFeed implements Feed {
             ...(portable ? { portable } : {}),
             ...(remote !== "" ? { remote } : {}),
             ...(planAt !== undefined ? { planAt } : {}),
+            ...(berths.length > 0 ? { berths } : {}),
           },
           current,
         ),

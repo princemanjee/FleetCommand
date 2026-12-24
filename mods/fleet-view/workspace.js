@@ -16,7 +16,7 @@ import {
   isEngineProject, projectKind, engineRefusal, setLocalAttach, stopAgentTerminal, showAgentTerminal, hcAddress, fmRefresh,
   askFirstmateStart, reqTime,
   agentMachine, machineChip, agentTags, tagChips, engineHas, fleetctlBanner, liveDownBanner, isLocalFleet, canonicalProjectView, sameView, shownPath, isAsleep,
-  liveUsable, livePageWait, liveKnown, liveMachinesNow, listAllProjectsLive, } from "./lib.js";
+  liveUsable, livePageWait, liveKnown, liveMachinesNow, listAllProjectsLive, livePaged, } from "./lib.js";
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
 import { vmView, machinesOverview, msInput } from "./vmview.js";
@@ -150,8 +150,8 @@ export class Workspace {
       // Task P26.SS4.SH1.T2: so do Tasks, the Map and Spacedocks (the Projects page).
       // Task P10.SS1.SH1.T222: wait for join.json and live/last.json to be read first, so a store that is down is never
       // answered by today's local programs.
-      if (v.kind === "decisions" || v.kind === "dashboard" || v.kind === "tasks-page" || v.kind === "map" || v.kind === "projects-page") await liveKnown(cx);
-      const fromMemory = (v.kind === "decisions" || v.kind === "dashboard" || v.kind === "tasks-page" || v.kind === "map" || v.kind === "projects-page") && liveUsable();
+      if (v.kind === "decisions" || v.kind === "dashboard" || v.kind === "tasks-page" || v.kind === "map" || v.kind === "projects-page" || v.kind === "project") await liveKnown(cx);
+      const fromMemory = (v.kind === "decisions" || v.kind === "dashboard" || v.kind === "tasks-page" || v.kind === "map" || v.kind === "projects-page" || (v.kind === "project" && livePaged())) && liveUsable();
       if (fromMemory) {
         this.machines = liveMachinesNow();
         this.projects = listAllProjectsLive();
@@ -166,11 +166,15 @@ export class Workspace {
         // key ("local:<name>"); the view takes that key, or the page waited for ever on a name that never matched.
         const named = canonicalProjectView(v, p);
         if (named && sameView(view(), v)) { setShared("mp.project", named.slug); setShared("mp.view", named); key = this.key(named); }
-        const events = await loadEvents(v.slug);
-        if (gone()) return;
-        if (p?.slug !== this.project?.slug) { this.taskFilter = null; this.vmSel = null; }
+        if (p?.slug !== this.project?.slug) { this.taskFilter = null; this.vmSel = null; this.events = []; this.eventsOf = null; }
         this.project = p;
+        // Task P30.SS1.SH1.T13 (message 28): the project is drawn now; its messages follow. The page stayed a grey
+        // placeholder until every read of it had ended.
+        if (p) { this.loadedKey = key; cx.notify(); }
+        const events = await loadEvents(p?.slug ?? v.slug);
+        if (gone()) return;
         this.events = events;
+        this.eventsOf = p?.slug ?? null;
         this.loadUsage(cx, false);
       }
       if (v.kind !== "project" && !fromMemory) { this.secrets = await loadSecrets(); this.uses = await loadSecretUses(); }

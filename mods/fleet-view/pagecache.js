@@ -5,7 +5,7 @@
 //
 // What every page shares (pagereads.js BASE) is a cache of its own, "base". The window's parts (files, its clock, what is on
 // screen) come in as functions; livestart.js passes them.
-import { BASE, cacheName, inReads, openReads, readsOf, WASTE_LIST } from "./pagereads.js";
+import { BASE, cacheName, chatCache, chatReads, inReads, openReads, readsOf, WASTE_LIST } from "./pagereads.js";
 import { liveTmpName, PART_CHARS, readSaved } from "./livestore.js";
 import { copyPartsSliced, loadCopySliced } from "./localcopy.js";
 import { splitKey } from "./livestore-read.js";
@@ -56,6 +56,11 @@ export function createPages({ values, cursors, view, project, wasteList = () => 
 
   const unsub = values.onChange((bucket, key) => {
     if (loading) return; // a cache going in is not a change of it
+    if (bucket === "log") {
+      const c = inView();
+      if (inReads(chatReads(c), bucket, key)) dirty.add(chatCache(c));
+      if (!inReads(readsOf(view(), c), bucket, key)) return;
+    }
     if (inReads(BASE, bucket, key)) dirty.add(BASE_NAME);
     else if (bucket === "decisions") { dirty.add(BASE_NAME); dirty.add(reading ?? current()); }
     else dirty.add(reading ?? current());
@@ -101,7 +106,8 @@ export function createPages({ values, cursors, view, project, wasteList = () => 
     current,
     /** The page on screen (and what every page shares) from their caches, each read from disk once per window. Resolves with the base's meta. */
     async open() {
-      const [shared] = await Promise.all([once(BASE_NAME), once(current())]);
+      const chat = chatCache(inView());
+      const [shared] = await Promise.all([once(BASE_NAME), once(current()), chat ? once(chat) : null]);
       return shared || null;
     },
     /**
@@ -117,13 +123,17 @@ export function createPages({ values, cursors, view, project, wasteList = () => 
         name,
         reads: [...BASE, () => openReads(decisionsNamed(values)),
           () => (own = readsOf(v, { ...p, recent: decisionsNamed(values).recent, wasteList: Boolean(wasteList()) })),
-          () => (v?.kind === "dashboard" && !wasteList() && wasteHeadBare(values) ? [WASTE_LIST] : [])],
+          () => (v?.kind === "dashboard" && !wasteList() && wasteHeadBare(values) ? [WASTE_LIST] : []),
+          ...chatReads(p)],
         async done() {
           const first = !ready.has(name);
           ready.add(BASE_NAME); ready.add(name);
           reading = null;
           if (dirty.has(BASE_NAME) && now() - baseSavedAt >= BASE_SAVE_EVERY_MS) { baseSavedAt = now(); await save(BASE_NAME, base()); }
+          const chat = chatCache(p), newChat = Boolean(chat) && !ready.has(chat);
+          if (chat) ready.add(chat);
           if (own.length && (dirty.has(name) || first)) await save(name, own);
+          if (chat && (dirty.has(chat) || newChat)) await save(chat, chatReads(p));
         },
       };
     },
@@ -132,6 +142,8 @@ export function createPages({ values, cursors, view, project, wasteList = () => 
     /** Whether what every page shares is here (from its cache or a read). */
     baseReady: () => ready.has(BASE_NAME),
     ready: () => ready.has(current()) || (ready.has(BASE_NAME) && sharedOnly()),
+    /** Whether the messages of the project in view are here. */
+    chatReady: () => { const c = chatCache(inView()); return Boolean(c) && ready.has(c); },
     saves: () => saves,
   };
 }

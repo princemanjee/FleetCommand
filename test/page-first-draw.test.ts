@@ -1,0 +1,153 @@
+// Task P30.SS1.SH1.T13, the supervisor's messages 28 to 30: a page opened from its cache is filled at once, another machine's
+// chat comes from the local copy, and an answer shows decided before fleetctl has written it down.
+import { beforeEach, describe, expect, test } from "bun:test";
+
+// biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
+type Any = any;
+const mod = (f: string) =>
+  new URL(`../mods/fleet-view/${f}`, import.meta.url).href;
+const mock: Any = await import("./herdr-mod-mock.ts");
+const reads: Any = await import(mod("pagereads.js"));
+const live: Any = await import(mod("livepages.js"));
+const { LiveValues }: Any = await import(mod("livestore.js"));
+const lib: Any = await import(mod("lib.js"));
+const plan: Any = await import(mod("planview.js"));
+const decisions: Any = await import(mod("decisions.js"));
+
+const line = (id: string, ts: string, over: object = {}) => ({
+  id,
+  ts,
+  kind: "message.say",
+  from: "P1.SS1.SH1.T1",
+  to: "admiral",
+  text: `line ${id}`,
+  ...over,
+});
+
+describe("the chat of a project on another machine", () => {
+  test("every page asks for the project in view's newest lines, on every machine", () => {
+    expect(reads.chatReads({ project: "Alpha" })).toEqual([
+      { bucket: "log", filter: "*.Alpha.>", last: reads.CHAT_LINES },
+    ]);
+    expect(reads.chatReads({ project: null })).toEqual([]);
+  });
+
+  test("the lines are the records the chat reads: that machine's copy only, oldest first, and no other kinds", () => {
+    const v = new LiveValues();
+    v.set("log", "pc.Alpha.b", line("b", "2026-12-23T02:00:00Z"));
+    v.set("log", "pc.Alpha.a", line("a", "2026-12-23T01:00:00Z"));
+    v.set("log", "mac.Alpha.c", line("c", "2026-12-23T03:00:00Z"));
+    v.set(
+      "log",
+      "pc.Alpha.d",
+      line("d", "2026-12-23T04:00:00Z", { kind: "supervisor.nudge" }),
+    );
+    v.set(
+      "log",
+      "pc.Alpha.e",
+      line("e", "2026-12-23T05:00:00Z", {
+        kind: "ship.report",
+        task: "P1.SS1.SH1.T1",
+      }),
+    );
+    const got = lib.mapLedgerEvents(
+      live.liveLogRecords(v, { here: "mac" }, { name: "Alpha", fleet: "pc" }),
+    );
+    expect(got.map((e: Any) => e.id)).toEqual(["a", "b", "e"]);
+    expect(got[0]).toMatchObject({ type: "message", to: "ty", text: "line a" });
+    expect(got[2]).toMatchObject({ type: "task", text: "line e" });
+  });
+});
+
+describe("the Plan page", () => {
+  const items = [
+    { id: "P1", level: "epic", title: "Planet" },
+    { id: "P1.SS1", level: "feature", parent: "P1", title: "Station" },
+    { id: "P1.SS1.SH1", level: "sprint", parent: "P1.SS1", title: "Ship" },
+    ...Array.from({ length: 1400 }, (_, i) => ({
+      id: `P1.SS1.SH1.T${i + 1}`,
+      level: "task",
+      parent: "P1.SS1.SH1",
+      title: `Task ${i + 1}`,
+      status: i < 1300 ? "done" : "backlog",
+    })),
+  ];
+
+  test("the plan of the local copy is built after the draw, waits for no program, and a column draws its first cards", async () => {
+    const calls: string[][] = [];
+    mock.setExecHandler(async (_c: string, args: string[] = []) => {
+      calls.push([...args]);
+      return new Promise(() => {}); // no program ever answers
+    });
+    const host: Any = {};
+    const cx: Any = {
+      notify() {},
+      timer: { after() {} },
+      spawn: (f: Any) => f(cx),
+    };
+    const p = {
+      slug: "local:Alpha",
+      name: "Alpha",
+      path: "/a",
+      planItems: items,
+    };
+    const t = new Proxy({}, { get: () => "#000000" });
+    plan.planTab(host, t, p, cx);
+    expect(calls).toEqual([]);
+    expect(host.planStates["local:Alpha"].model).toBeNull();
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    const s = host.planStates["local:Alpha"];
+    expect(s.model.levelCount.task).toBe(1400);
+    plan.planTab(host, t, p, cx);
+    expect(s.cols.find((c: Any) => c.status === "done").tasks).toHaveLength(
+      1300,
+    );
+    expect(plan.CARDS).toBeLessThanOrEqual(25);
+  });
+});
+
+describe("an answer", () => {
+  const G = (globalThis as Any).__fvDec3;
+  beforeEach(() => {
+    G.raw = [];
+    G.done = new Map();
+  });
+
+  const given = {
+    id: "P1.SS1.SH1.T1.D1",
+    key: "P1.SS1.SH1.T1.D1",
+    path: "/a",
+    fleet: "local",
+    options: ["Yes", "No"],
+  };
+
+  test("shows decided while fleetctl still writes it down", async () => {
+    let end: (r: object) => void = () => {};
+    mock.setExecHandler(async (_c: string, args: string[] = []) => {
+      if (args.includes("answer"))
+        return new Promise((r) => {
+          end = r;
+        });
+      return { code: 0, stdout: "[]", stderr: "" };
+    });
+    const saved = decisions.saveDecision(given, "Yes", "");
+    for (let i = 0; i < 50 && G.done.size === 0; i++)
+      await new Promise((r) => setTimeout(r, 5));
+    expect([...G.done.values()][0]?.answer.text).toBe("Yes");
+    end({ code: 0, stdout: "answered", stderr: "" });
+    expect(await saved).toBeNull();
+    expect(G.done.size).toBe(1);
+  });
+
+  test("is open again when fleetctl refused it", async () => {
+    mock.setExecHandler(async (_c: string, args: string[] = []) =>
+      args.includes("answer")
+        ? { code: 1, stdout: "", stderr: "fleetctl answer: no such decision" }
+        : { code: 0, stdout: "[]", stderr: "" },
+    );
+    expect(await decisions.saveDecision(given, "Yes", "")).toContain(
+      "no such decision",
+    );
+    expect(G.done.size).toBe(0);
+  });
+});
