@@ -34,9 +34,9 @@ import {
 import {
   type PublishOutcome,
   type PublishPlace,
+  type PushHere,
   publishPlaces,
   publishWhereDockerAnswers,
-  type PushHere,
   pushStagedHere,
 } from "./docs-publish-run.ts";
 import { appendEvent } from "./ledger.ts";

@@ -71,6 +71,7 @@ import { LedgerError } from "./ledger.ts";
 import { fileDecision } from "./memory-filing.ts";
 import { blockedOutside } from "./outside-block.ts";
 import type { Platform } from "./paths.ts";
+import { expirePermissions } from "./permission.ts";
 import { finishUnmergedPlan } from "./plan-share.ts";
 import {
   ANSWER_BY,
@@ -89,7 +90,6 @@ import {
   syncPlan,
   updatePlan,
 } from "./plan-store.ts";
-import { expirePermissions } from "./permission.ts";
 import { holdRecordedDecisions } from "./recorded-decisions.ts";
 import { holdReportedDecisions } from "./reported-decisions.ts";
 import { settleReviews } from "./review-close.ts";

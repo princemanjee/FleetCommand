@@ -5,8 +5,8 @@
 // that lists `kits = [...]` has them merged into its skills, tools and MCP servers when it is loaded.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { KNOWN_MCP_SERVERS, WRITE_TOOLS } from "./agent-templates.ts";
 import { EMBEDDED_AGENT_KITS } from "./agent-kits-embedded.ts";
+import { KNOWN_MCP_SERVERS, WRITE_TOOLS } from "./agent-templates.ts";
 import { flagString, parseArgs } from "./args.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { resolveTemplateSkills, type SkillsLibraryOptions } from "./skills.ts";

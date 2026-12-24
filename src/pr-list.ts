@@ -23,12 +23,12 @@ import {
 } from "./plan-store.ts";
 import {
   branchOf,
+  guardSectors,
   headCommit,
   itemsWithPullRequests,
   type PrOptions,
   PrVerifyError,
   readFacts,
-  guardSectors,
   type Verdict,
 } from "./pr-verify.ts";
 import { RESOLVED } from "./report.ts";

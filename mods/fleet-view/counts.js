@@ -115,3 +115,8 @@ export function briefOf(text) {
   const m = /^Commander's brief:\s*(\S+)\s*\((build|scout)\)/.exec(stripPasted(text));
   return m ? { task: m[1], kind: m[2], agent: `cmd-${m[1].toLowerCase()}` } : null;
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./counts.js";
+import { registerMod } from "./modreg.js";
+registerMod("counts", SELF_MOD);

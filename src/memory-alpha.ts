@@ -17,19 +17,19 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import {
-  getFleetHome,
+  defaultFleetSettings,
   type FleetHomeOptions,
+  type FleetSettings,
+  getFleetHome,
   listSpacedocks,
   readFleetSettings,
-  defaultFleetSettings,
   writeFleetSettings,
-  type FleetSettings,
 } from "./fleet-home.ts";
 import { createHcClient } from "./herdr/client.ts";
 import {
+  type ConnectOptions,
   connectHc,
   HcCoreNotRunningError,
-  type ConnectOptions,
   type HcSession,
 } from "./herdr/transport.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";

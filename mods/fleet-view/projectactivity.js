@@ -11,11 +11,13 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, Popover, v_virtual_list, Scrollbar } from "gpui-base";
 import { cardHead, emptyLine, kbd } from "./ide.js";
 import { setShared } from "herdr";
-import { iconEl, card, clear, fmtTime, colorFor, openTab, agentAvatar, liveAgent, liveIndex, BAD, OK, popFocus, restoreFocus, agentMachine, agentTags, machineShort } from "./lib.js";
+import { iconEl, card, clear, fmtTime, colorFor, openTab, agentAvatar, liveAgent, liveIndex, chatUnread, BAD, OK, popFocus, restoreFocus, agentMachine, agentTags, machineShort } from "./lib.js";
 import { actItems, dayOf, activityError } from "./activity.js";
 import { KIND, FILTERS, matches, dayLabel, hpItems, fmtDur, buildRuns, runRow } from "./activityview.js";
 import { openTaskPanel } from "./taskpanel.js";
 
+// "No activity yet" only once the project's messages were read (task P30.SS1.SH1.T13).
+const noneText = (ws, p, err) => (ws.eventsOf !== p.slug ? "Reading the activity…" : chatUnread(p.slug) ?? (err ? `No activity yet (${err}).` : "No activity yet."));
 const PAGE = 300;
 // Rendered by the virtual list: which row is at the top (the pinned day header follows it).
 const S = (globalThis.__fvProjAct ??= { top: 0, topDay: null, shown: null });
@@ -141,7 +143,7 @@ export function activitySection(ws, t, p) {
       .child(div().text_size(T.text.xs).font_medium().text_color(t.accent).hover((s) => s.opacity(0.8)).child("Open full activity")).child(iconEl("chevron-right", t.accent, 11)),
       runs.length ? `${today} run${today === 1 ? "" : "s"} today` : null))
     .child(v_flex().px(T.sp.xs).pb(T.sp.xs)
-      .when(runs.length === 0, (el) => el.child(emptyLine(t, "mp-pa-ov-empty", err ? `No activity yet (${err}).` : "No activity yet.")))
+      .when(runs.length === 0, (el) => el.child(emptyLine(t, "mp-pa-ov-empty", noneText(ws, p, err))))
       .children(runList(ws, t, p, runs.slice(0, 5), { showAgent: true, idp: "mp-pa-ov" })));
 }
 
@@ -209,7 +211,7 @@ export function activityView(ws, t, p) {
         .child(div().min_w(0).truncate().text_size(T.text.xs).text_color(t.accent).child(`Run: ${run.title}`)).child(iconEl("x", t.accent, 11))))
       .child(chips(ws, t, mine, f, "mp-pa")))
     .child(card(t, "mp-pa").overflow_hidden()
-      .when(rows.length === 0, (el) => el.child(emptyLine(t, "mp-pa-empty", all.length ? "Nothing matches this filter." : err ? `No activity yet (${err}).` : "No activity yet.",
+      .when(rows.length === 0, (el) => el.child(emptyLine(t, "mp-pa-empty", all.length ? "Nothing matches this filter." : noneText(ws, p, err),
         all.length ? ["Show all", () => { ws.paFilter = "all"; ws.paAgent = null; }] : null)))
       .when(rows.length > 0, (el) => el.child(v_flex().relative().w_full().h(H).px(T.sp.md)
         .child(listEl)
@@ -248,7 +250,7 @@ function runsView(ws, t, p, agent) {
   const steps = runs.reduce((n, r) => n + r.steps.length, 0);
   return v_flex().gap(T.sp.md)
     .child(toolbar(ws, t, p, "runs", `${runs.length} run${runs.length === 1 ? "" : "s"} · ${steps} steps`, all, agent))
-    .when(runs.length === 0, (el) => el.child(card(t, "mp-pa-runs-empty").child(emptyLine(t, "mp-pa-empty", agent ? `No runs of ${who(agent)} yet.` : err ? `No activity yet (${err}).` : "No activity yet.",
+    .when(runs.length === 0, (el) => el.child(card(t, "mp-pa-runs-empty").child(emptyLine(t, "mp-pa-empty", agent ? `No runs of ${who(agent)} yet.` : noneText(ws, p, err),
       agent ? ["Show all agents", () => { ws.paAgent = null; }] : null))))
     .children(groups.map((g) => v_flex().gap(T.sp.xs)
       .child(h_flex().h(T.h.rowDense).px(T.sp.xs).gap(T.sp.md).items_center()
@@ -266,3 +268,8 @@ function runsView(ws, t, p, agent) {
 
 // Polled by the Workspace (250 ms) while the view is open: re-render when the list scrolled into another day.
 export const pinnedStale = () => S.shown !== S.topDay;
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./projectactivity.js";
+import { registerMod } from "./modreg.js";
+registerMod("projectactivity", SELF_MOD);

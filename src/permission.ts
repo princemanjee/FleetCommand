@@ -4,14 +4,15 @@
 // permission on the Decisions page's Prompts tab, answered Allow once, Allow for the session or Deny, and the answer
 // is sent back to the program. A prompt nobody answers is denied once its expiry passes (setting
 // `permission_expiry_minutes` in the fleet home's settings.json, default 30), and the one waiting is told.
+
+import type { DecisionFileOptions } from "./decision-files.ts";
+import type { DecisionOption } from "./decision-options.ts";
 import {
   type FleetHomeOptions,
   getFleetHome,
   readFleetSettings,
 } from "./fleet-home.ts";
 import { answerHold, type BearingHold, holdTask, openHolds } from "./hold.ts";
-import type { DecisionFileOptions } from "./decision-files.ts";
-import type { DecisionOption } from "./decision-options.ts";
 import { type Hold, type PlanItem, readPlan } from "./plan-store.ts";
 
 export const ALLOW_ONCE = "Allow once";

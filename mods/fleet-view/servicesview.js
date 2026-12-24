@@ -140,6 +140,9 @@ function summary(rows) {
 }
 
 function loadingOrError(t, id, rows) {
+  // No list was ever made on this fleet home: a true empty state, not a failed read (task P30.SS1.SH1.T13).
+  if (/services\.json: copy examples/.test(SV.err) && !rows.length) return div().id(id).px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(t.muted).whitespace_normal()
+    .child("No services are listed yet. They are listed in services.json in the fleet home; examples/services.json in the FleetCommand repo shows how.");
   if (SV.err && !rows.length) return div().id(id).px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(BAD).whitespace_normal().child(`Could not read the services: ${SV.err}`);
   if (!SV.at) return div().id(id).px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(t.dim).child("Reading services…");
   return null;
@@ -188,3 +191,8 @@ export function openServices() {
   setShared("mp.view", { kind: "services" });
   showCenter("mp-view");
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./servicesview.js";
+import { registerMod } from "./modreg.js";
+registerMod("servicesview", SELF_MOD);

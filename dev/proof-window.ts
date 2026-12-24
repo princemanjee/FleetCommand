@@ -13,8 +13,10 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import {
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readFileSync,
   realpathSync,
   writeFileSync,
@@ -32,6 +34,8 @@ export interface ProofWindowOptions {
   appHome?: string;
   /** Show the window on the owner's screen. Only after the owner said yes. */
   show?: boolean;
+  /** A shown window's output (stdout and stderr) goes to this file, so a window that exits says why. */
+  log?: string;
   /** Tests: the platform and the program runner. */
   platform?: NodeJS.Platform;
   spawnSync?: typeof spawnSync;
@@ -161,7 +165,13 @@ export function openProofWindow(o: ProofWindowOptions): ProofWindow {
   };
 
   if (o.show) {
-    const kid = start(o.app, [], { env, stdio: "ignore", detached: true });
+    const fd = o.log ? openSync(o.log, "a") : undefined;
+    const kid = start(o.app, [], {
+      env,
+      stdio: fd === undefined ? "ignore" : ["ignore", fd, fd],
+      detached: true,
+    });
+    if (fd !== undefined) closeSync(fd);
     kid.unref();
     return {
       how: "shown",

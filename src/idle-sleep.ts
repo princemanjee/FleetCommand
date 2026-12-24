@@ -21,17 +21,17 @@ import { readFleetSettings } from "./fleet-home.ts";
 import type { HcClient } from "./herdr/client.ts";
 import type { Terminal } from "./herdr/types.ts";
 import { inboxView } from "./inbox.ts";
+import { makeRouting } from "./launch-route.ts";
 import {
   appendEvent,
   type LedgerOptions,
   type LedgerRecord,
 } from "./ledger.ts";
-import { makeRouting } from "./launch-route.ts";
 import type { Platform } from "./paths.ts";
 import {
   RESUME_EVENT,
-  type ResumeInput,
   type Resumed,
+  type ResumeInput,
   resumeTask,
   taskPreflight,
 } from "./resume.ts";

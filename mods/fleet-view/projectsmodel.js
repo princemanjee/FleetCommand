@@ -34,6 +34,24 @@ export function progressOf(tasks) {
   return { done, total: list.length, pct: list.length ? Math.round((100 * done) / list.length) : 0 };
 }
 
+/**
+ * Task P30.SS1.SH1.T13: the same from a summary's counts (`<level>:<status>` -> n), whose rows leave out what was finished
+ * more than a week ago; and a sprint row's own `progressOf`.
+ */
+export function progressOfCounts(counts) {
+  let done = 0, total = 0;
+  for (const [k, n] of Object.entries(counts ?? {})) {
+    if (!k.startsWith("task:")) continue;
+    total += n;
+    if (k === "task:done") done += n;
+  }
+  return { done, total, pct: total ? Math.round((100 * done) / total) : 0 };
+}
+const shipProgress = (s, tasks) => {
+  const p = s.progressOf;
+  return p ? { done: p.done, total: p.total, pct: p.total ? Math.round((100 * p.done) / p.total) : 0 } : progressOf(tasks);
+};
+
 const timeOf = (s) => {
   const n = Date.parse(str(s));
   return Number.isFinite(n) ? n : 0;
@@ -133,10 +151,12 @@ export function projectSummary(dock, now = Date.now()) {
     return null;
   };
   const sprints = items.filter((x) => x.level === "sprint");
-  const left = (s) => tasks.some((t) => sprintOf(t.id) === s && t.status !== "done");
+  // The Ships with Tasks left, found in one pass over the Tasks: a pass for every Ship was cut off by the runtime (message 28).
+  let open = null;
+  const left = (s) => (open ??= new Set(tasks.filter((t) => t.status !== "done").map((t) => sprintOf(t.id)))).has(s);
   const shipItem = [working[0]?.id, admiral[0]?.task, other[0]?.id, next?.id].map((id) => (id ? sprintOf(id) : null)).find(Boolean)
     ?? sprints.find(left) ?? null;
-  const ship = shipItem ? { id: str(shipItem.id), title: str(shipItem.title) || str(shipItem.id), ...progressOf(tasks.filter((t) => sprintOf(t.id) === shipItem)) } : null;
+  const ship = shipItem ? { id: str(shipItem.id), title: str(shipItem.title) || str(shipItem.id), ...shipProgress(shipItem, tasks.filter((t) => sprintOf(t.id) === shipItem)) } : null;
 
   const state = admiral.length ? "admiral" : working.length ? "working" : other.length ? "waiting" : "idle";
   const changedAt = lastChange(dock, tasks);
@@ -148,7 +168,7 @@ export function projectSummary(dock, now = Date.now()) {
     state,
     stateWords: STATE_WORDS[state],
     headline: headline(state, { admiral, working, other, next }),
-    progress: progressOf(tasks),
+    progress: dock?.counts ? progressOfCounts(dock.counts) : progressOf(tasks),
     ship,
     working,
     admiral,
@@ -248,8 +268,11 @@ export function foldCopies(docks, home = null) {
 
 /** Every project's summary, what waits on the Fleet Admiral first, then working, waiting, idle; each by last change. */
 export function projectRows(docks, now = Date.now()) {
+  return sortRows(arr(docks).map((d) => projectSummary(d, now)));
+}
+export function sortRows(rows) {
   const rank = (s) => STATES.indexOf(s.state);
-  return arr(docks).map((d) => projectSummary(d, now))
+  return rows
     .sort((a, b) => rank(a) - rank(b) || timeOf(b.changedAt) - timeOf(a.changedAt) || a.name.localeCompare(b.name));
 }
 
@@ -302,3 +325,8 @@ export function ago(iso, now = Date.now()) {
   if (h < 48) return `${h} h ago`;
   return `${Math.round(h / 24)} d ago`;
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./projectsmodel.js";
+import { registerMod } from "./modreg.js";
+registerMod("projectsmodel", SELF_MOD);

@@ -10,12 +10,12 @@
 // until its time, then removes it from the charter file and logs that the normal value applies again.
 // The charter file is edited as text so the owner's comments stay. Standard library only.
 import { readFileSync, writeFileSync } from "node:fs";
-import { parseToml } from "./toml.ts";
 import type {
   DirectorDef,
   DirectorMachineDef,
   DirectorOverrideDef,
 } from "./director-charter.ts";
+import { parseToml } from "./toml.ts";
 
 export const MACHINE_LIMITS = [
   "min_cloud",

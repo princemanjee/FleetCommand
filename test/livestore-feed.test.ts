@@ -11,16 +11,24 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commission } from "../src/commission.ts";
+import { applyDirectorEdit } from "../src/director-set.ts";
 import { appendEvent } from "../src/ledger.ts";
-import { coalesce, createFeed, POSITIONS_FILE } from "../src/livestore-feed.ts";
-import { runWatcher } from "../src/watcher.ts";
+import {
+  coalesce,
+  createFeed,
+  endedAgentChanges,
+  POSITIONS_FILE,
+  storedLiveAgents,
+} from "../src/livestore-feed.ts";
 import { type JoinRecord, writeJoin } from "../src/livestore-health.ts";
+import type { MachinePass } from "../src/livestore-keys.ts";
 import {
   connectNats,
   kvGet,
@@ -28,9 +36,9 @@ import {
   NatsError,
   type NatsMessage,
 } from "../src/livestore-nats.ts";
-import type { MachinePass } from "../src/livestore-keys.ts";
 import { storeDir } from "../src/livestore-users.ts";
-import { storeSecret, type SecretBackend } from "../src/secret-store.ts";
+import { type SecretBackend, storeSecret } from "../src/secret-store.ts";
+import { runWatcher } from "../src/watcher.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -130,6 +138,23 @@ function fakeStore() {
           data: JSON.stringify(j),
         });
         if (subject.startsWith("$JS.API.STREAM.CREATE")) return ok({});
+        if (subject.startsWith("$JS.API.STREAM.INFO.KV_")) {
+          // The subjects a key bucket holds that match the filter (`$KV.<bucket>.<machine>.>`).
+          const filter = String(
+            (JSON.parse(payload || "{}") as { subjects_filter?: string })
+              .subjects_filter ?? "",
+          );
+          const prefix = filter.endsWith(">") ? filter.slice(0, -1) : filter;
+          const subjects = Object.fromEntries(
+            [...kv.keys()]
+              .filter((s) => s.startsWith(prefix))
+              .map((s) => [s, 1]),
+          );
+          return ok({
+            state: { subjects },
+            total: Object.keys(subjects).length,
+          });
+        }
         if (subject.startsWith("$JS.API.STREAM.MSG.GET.KV_")) {
           const bucket = subject.slice("$JS.API.STREAM.MSG.GET.KV_".length);
           const want = (JSON.parse(payload) as { last_by_subj: string })
@@ -188,6 +213,93 @@ test("a machine that has not joined does nothing: no feed, no files", async () =
   });
   expect(feed).toBeNull();
   expect(existsSync(storeDir(r.home))).toBe(false);
+});
+
+// Task P30.SS1.SH1.T13: a restarted watcher kept the live status of agents whose terminals ended before the restart, so
+// the windows counted 8 agents running where `fleetctl agent ls` had 4 (Mac T230, T231, T234 "working" since 21 Dec).
+test("after a start, an agent of this machine with a live status but no terminal any more loses its status", async () => {
+  const r = await rig();
+  r.join();
+  const store = fakeStore();
+  store.kv.set(
+    "$KV.agents.pc.dock.T1",
+    JSON.stringify({ task: "T1", name: "cmd-t1", live: { status: "working" } }),
+  );
+  store.kv.set(
+    "$KV.agents.pc.dock.T2",
+    JSON.stringify({ task: "T2", name: "cmd-t2", live: { status: "working" } }),
+  );
+  store.kv.set(
+    "$KV.agents.mac.dock.T9",
+    JSON.stringify({ task: "T9", live: { status: "working" } }),
+  );
+  const feed = createFeed({
+    fleetHome: r.home,
+    secrets: r.secrets,
+    connect: store.connect,
+    spacedocks: () => [{ name: "dock", path: r.dock }],
+    agentPass: async () => [
+      { spacedock: "dock", agents: [{ task: "T2", status: "working" }] },
+    ],
+  });
+  await feed?.pass();
+  const v = (k: string) => JSON.parse(store.kv.get(k) ?? "null");
+  expect(v("$KV.agents.pc.dock.T1").live).toBeUndefined();
+  expect(v("$KV.agents.pc.dock.T1").name).toBe("cmd-t1");
+  expect(v("$KV.agents.pc.dock.T2").live.status).toBe("working");
+  expect(v("$KV.agents.mac.dock.T9").live.status).toBe("working"); // another machine's: never touched
+});
+
+test("the one-off clear: this machine's stored live agents, and the puts that take the status off the ended ones", async () => {
+  const store = fakeStore();
+  store.kv.set(
+    "$KV.agents.pc.dock.T1",
+    JSON.stringify({ task: "T1", name: "cmd-t1", live: { status: "working" } }),
+  );
+  store.kv.set(
+    "$KV.agents.pc.dock.T2",
+    JSON.stringify({ task: "T2", live: { status: "working" } }),
+  );
+  store.kv.set("$KV.agents.pc.dock.T3", JSON.stringify({ task: "T3" }));
+  store.kv.set(
+    "$KV.agents.mac.dock.T9",
+    JSON.stringify({ task: "T9", live: { status: "working" } }),
+  );
+  const c = await store.connect();
+  const stored = await storedLiveAgents(c, "pc");
+  expect([...stored.keys()].sort()).toEqual([
+    "agents/pc.dock.T1",
+    "agents/pc.dock.T2",
+  ]);
+  expect(endedAgentChanges(stored, new Set(["agents/pc.dock.T2"]))).toEqual([
+    {
+      bucket: "agents",
+      key: "pc.dock.T1",
+      op: "put",
+      value: { task: "T1", name: "cmd-t1" },
+    },
+  ]);
+});
+
+test("a pass that could not read the terminals (null) takes no status off", async () => {
+  const r = await rig();
+  r.join();
+  const store = fakeStore();
+  store.kv.set(
+    "$KV.agents.pc.dock.T1",
+    JSON.stringify({ task: "T1", live: { status: "working" } }),
+  );
+  const feed = createFeed({
+    fleetHome: r.home,
+    secrets: r.secrets,
+    connect: store.connect,
+    spacedocks: () => [{ name: "dock", path: r.dock }],
+    agentPass: async () => null,
+  });
+  await feed?.pass();
+  expect(
+    JSON.parse(store.kv.get("$KV.agents.pc.dock.T1") ?? "null").live.status,
+  ).toBe("working");
 });
 
 test("a ledger record is put, and the position moves only after the put is confirmed", async () => {
@@ -339,17 +451,141 @@ test("a plan task that changed is one put, not the whole plan; a task gone is de
   write(items("one, changed"));
   await feed?.pass();
   const taskPuts = store.puts() - before;
-  // the changed task, and the machine's own beat at most; never the three tasks
+  // the changed task, the spacedock's summary and the machine's own beat at most; never the three tasks
   expect(
     JSON.parse(store.kv.get("$KV.tasks.pc.dock.P1.T1") as string).title,
   ).toBe("one, changed");
-  expect(taskPuts).toBeLessThanOrEqual(2);
+  expect(taskPuts).toBeLessThanOrEqual(3);
   const before2 = store.puts();
   await Bun.sleep(20);
   write(items("one, changed").slice(0, 2));
   await feed?.pass();
   expect(store.deleted).toContain("$KV.tasks.pc.dock.P1.T3");
-  expect(store.puts() - before2).toBeLessThanOrEqual(2);
+  expect(store.puts() - before2).toBeLessThanOrEqual(3);
+});
+
+// Task P30.SS1.SH1.T13: the Changes tab said "No berth yet" of a task that has one.
+test("the listing of the project whose charter has the Director carries its limits, read again when the charter changes", async () => {
+  const r = await rig();
+  r.join();
+  const store = fakeStore();
+  const file = join(r.dock, ".fleet", "ops.toml");
+  mkdirSync(join(r.dock, ".fleet"), { recursive: true });
+  const example = readFileSync(
+    join(import.meta.dir, "..", "examples", "ops.toml"),
+    "utf8",
+  );
+  const charter = (n: number) =>
+    writeFileSync(
+      file,
+      applyDirectorEdit(example, {
+        kind: "cap",
+        target: "claude-code",
+        value: n,
+      }),
+    );
+  charter(20);
+  const feed = createFeed({
+    fleetHome: r.home,
+    secrets: r.secrets,
+    connect: store.connect,
+    spacedocks: () => [{ name: "dock", path: r.dock }],
+  });
+  const caps = () =>
+    [...store.kv]
+      .filter(([k]) => k.endsWith("listing"))
+      .map(([, v]) => JSON.parse(v).director?.caps["claude-code"]);
+  await feed?.pass();
+  expect(caps()).toEqual([20]);
+  charter(19);
+  utimesSync(file, new Date(), new Date(Date.now() + 5000));
+  await feed?.pass();
+  expect(caps()).toEqual([19]);
+});
+
+test("a project's listing carries its berths, read once a minute, and keeps the last ones when git fails", async () => {
+  const r = await rig();
+  r.join();
+  const store = fakeStore();
+  let now = Date.parse("2026-12-23T10:00:00Z");
+  let reads = 0;
+  const feed = createFeed({
+    fleetHome: r.home,
+    secrets: r.secrets,
+    connect: store.connect,
+    now: () => now,
+    spacedocks: () => [{ name: "dock", path: r.dock }],
+    berths: () => {
+      reads += 1;
+      if (reads > 1) throw new Error("git did not answer");
+      return [{ task: "P1.SS1.SH1.T1", branch: "fleet/x", path: "/b" }];
+    },
+  });
+  const berths = () =>
+    [...store.kv]
+      .filter(([k]) => k.endsWith("listing"))
+      .map(([, v]) => JSON.parse(v).berths);
+  await feed?.pass();
+  expect(berths()).toEqual([
+    [{ task: "P1.SS1.SH1.T1", branch: "fleet/x", path: "/b" }],
+  ]);
+  now += 10_000;
+  await feed?.pass();
+  expect(reads).toBe(1);
+  now += 60_000;
+  await feed?.pass();
+  expect(reads).toBe(2);
+  expect(berths()[0]).toHaveLength(1);
+});
+
+test("the summary follows the plan, and a feed started again puts it only when it changed", async () => {
+  const r = await rig();
+  r.join();
+  const store = fakeStore();
+  const plan = join(r.dock, ".fleet", "ledger", "plan.json");
+  const write = (status: string) =>
+    writeFileSync(
+      plan,
+      JSON.stringify({
+        title: "plan",
+        items: [
+          { id: "P1.T1", level: "task", title: "one", status },
+          { id: "P1.T2", level: "task", title: "two", status: "todo" },
+        ],
+      }),
+    );
+  mkdirSync(join(r.dock, ".fleet"), { recursive: true });
+  write("todo");
+  const make = () =>
+    createFeed({
+      fleetHome: r.home,
+      secrets: r.secrets,
+      connect: store.connect,
+      spacedocks: () => [{ name: "dock", path: r.dock }],
+    });
+  const key = "$KV.spacedocks.pc.dock.summary";
+  const counts = () => JSON.parse(store.kv.get(key) as string).counts;
+  await make()?.pass();
+  expect(counts()).toEqual({ "task:todo": 2 });
+  // Started again with nothing new: the summary it works out is the one the store holds, so it is not put (the space
+  // added after it is still there).
+  store.kv.set(key, `${store.kv.get(key)} `);
+  const again = make();
+  await again?.pass();
+  expect(store.kv.get(key)?.endsWith(" ")).toBe(true);
+  await Bun.sleep(20);
+  write("doing");
+  await again?.pass();
+  expect(counts()).toEqual({ "task:doing": 1, "task:todo": 1 });
+  // The connection is lost and the store's summary with it: the next connection reads the values again and puts it.
+  store.setUp(false);
+  write("todo");
+  await again?.pass();
+  store.kv.delete(key);
+  store.setUp(true);
+  await Bun.sleep(1100); // past the feed's first back-off
+  await again?.pass();
+  expect(counts()).toEqual({ "task:todo": 2 });
 });
 
 test("a feed started again on the same positions does not resend, and reads values it needs from the store", async () => {

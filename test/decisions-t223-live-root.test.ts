@@ -174,6 +174,26 @@ describe("P10.SS1.SH1.T223: an answer to a live-drawn decision names its spacedo
     ]);
   });
 
+  // Task P30.SS1.SH1.T13: the Mac's proof window closed 20 s after an answer, before the next poll (every 5 minutes); the
+  // saved copy did not hold the answer, and reopened with the store stopped the decision showed as waiting again.
+  test("a recorded answer polls the store shortly after, so the copy holds it", async () => {
+    liveWith({ listing: true });
+    const { dialog } = await liveRow();
+    let polls = 0;
+    lib.setLivePoll(() => {
+      polls++;
+    });
+    G.pollAfterMs = 1;
+    try {
+      expect(await mod.saveDecision(dialog, "Ship it", "")).toBeNull();
+      await new Promise((r) => setTimeout(r, 30));
+      expect(polls).toBeGreaterThanOrEqual(1);
+    } finally {
+      lib.setLivePoll(null);
+      G.pollAfterMs = undefined;
+    }
+  });
+
   test("a half-finished live load (decisions, no listing): the folder comes from spacedock ls, never FleetView's folder", async () => {
     liveWith({ listing: false });
     const { dialog } = await liveRow();

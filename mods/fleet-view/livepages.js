@@ -39,6 +39,78 @@ export function spendReadOf(values, machine, kind) {
   try { return JSON.parse(text); } catch { return null; }
 }
 
+/** A report whose list was not loaded, from its head: the totals, and `partial` so the list says it is being read. */
+function wasteBrief(head) {
+  return head?.ok && head.brief && typeof head.brief === "object" ? { ok: true, json: { ...head.brief, partial: true } } : null;
+}
+
+/**
+ * Task P30.SS1.SH1.T13: the Dollars wasted report from the copy: this machine's when it holds the failure log, else the
+ * first other machine's (by name) that does, with `fleet` naming it; else this machine's own (it says there is no log);
+ * null when no report was read yet.
+ */
+export function liveWaste(values, here) {
+  const reps = new Map();
+  for (const k of values.keys("spend")) {
+    const m = /^(.+)\._\.waste$/.exec(k)?.[1];
+    if (!m) continue;
+    const r = spendReadOf(values, m, "waste") ?? wasteBrief(values.get("spend", k));
+    const j = r?.ok ? r.json : null;
+    if (j && typeof j === "object" && !Array.isArray(j) && "count" in j) reps.set(m, j);
+  }
+  const own = reps.get(here) ?? null;
+  if (own?.file != null) return own;
+  for (const m of [...reps.keys()].sort()) if (m !== here && reps.get(m).file != null) return { ...reps.get(m), fleet: m };
+  return own;
+}
+
+/**
+ * Task P30.SS1.SH1.T13 (the owner's order of 23 Dec 12:16): the values as the pages read them when only the project in view
+ * (`inView`: "<machine>.<spacedock>", the copy that was loaded, or null) has its tasks and agents loaded. For every other copy the tasks and agents come
+ * from its summary (src/livestore-summary.ts): the ones not finished or finished this week, and the agents that run or
+ * wait. Where that project was opened earlier in this window, its loaded values stay below the summary's newer rows. The
+ * other buckets, and a spacedock whose machine puts no summary, are the values as they are.
+ */
+export function pageValues(values, inView) {
+  const over = { tasks: new Map(), agents: new Map() };
+  const summed = new Set(); // "<machine>.<spacedock>" read from its summary
+  for (const [k, v] of values.entries("spacedocks")) {
+    const p = splitKey(k);
+    if (p?.id !== "summary" || !v) continue;
+    const at = `${p.machine}.${p.spacedock}`;
+    if (at === inView) continue;
+    summed.add(at);
+    for (const row of arr(v.tasks)) {
+      const { progress, ...item } = obj(row);
+      const id = str(item.id);
+      if (id) over.tasks.set(`${at}.${id}`, { ...obj(values.get("tasks", `${at}.${id}`)), ...item, ...(progress ? { progressOf: progress } : {}) });
+    }
+    for (const [id, a] of Object.entries(obj(v.agents))) over.agents.set(`${at}.${id}`, { ...obj(values.get("agents", `${at}.${id}`)), ...a });
+  }
+  const ofSummary = (k) => { const p = splitKey(k); return Boolean(p) && summed.has(`${p.machine}.${p.spacedock}`); };
+  // An agent loaded earlier that the summary no longer lists does not run any more.
+  const settled = (bucket, k, v) => {
+    if (bucket !== "agents" || !v?.live || !ofSummary(k)) return v;
+    const { live, ...rest } = v;
+    return rest;
+  };
+  const get = (bucket, k) => over[bucket]?.get(k) ?? settled(bucket, k, values.get(bucket, k));
+  const keys = (bucket) => {
+    const list = values.keys(bucket);
+    if (!over[bucket]) return list;
+    const have = new Set(list);
+    return [...list, ...[...over[bucket].keys()].filter((k) => !have.has(k))];
+  };
+  return {
+    get, keys,
+    has: (bucket, k) => Boolean(over[bucket]?.has(k)) || values.has(bucket, k),
+    entries: (bucket) => (over[bucket] ? keys(bucket).map((k) => [k, get(bucket, k)]) : values.entries(bucket)),
+    revOf: (...b) => (typeof values.revOf === "function" ? values.revOf(...b, "spacedocks") : values.rev),
+    get rev() { return values.rev; },
+    get asOf() { return values.asOf; },
+  };
+}
+
 /** Machines that have put a state value (`<m>._.machine`); when none has, every machine the other buckets name. */
 export function knownMachines(values) {
   const known = new Set();
@@ -162,7 +234,18 @@ export function liveFleetListing(values, { here } = {}) {
   return { fleets, unreachable: [] };
 }
 
-/** Machine rows for the Dashboard's grid and the Machines page: this machine first, then the others by name. */
+// time (its "as of"); null when its watcher never said. The pages read this, not this window's own probes.
+export const ONLINE_PASS_MS = 10 * 60 * 1000;
+// Supervisor's review (message 8): a machine whose core is connected is never Offline. Online when reachable; with no
+// watcher pass within ONLINE_PASS_MS it is still online ("Reachable") but stale, and its old stats are not shown.
+function onlineOf(v) {
+  return v.reachable !== false;
+}
+function staleOf(v, asOf) {
+  if (v.reachable === false) return false;
+  const at = Date.parse(str(v.watcher?.lastPassAt));
+  return !Number.isFinite(at) || (asOf ?? Date.now()) - at > ONLINE_PASS_MS;
+}
 export function liveMachineRows(values, { here } = {}) {
   const rows = [];
   for (const k of values.keys("fleet").sort()) {
@@ -175,7 +258,9 @@ export function liveMachineRows(values, { here } = {}) {
       name: p.machine, host: p.machine, user: "", port: 0, sudo: false, os, version: str(v.version),
       desc: isHere ? "This machine: you are on it" : `Terminal core machine · ${v.reachable === false ? "unreachable" : "connected"}`,
       local: isHere, here: isHere, herdr: true, state: isHere ? "here" : v.reachable === false ? "unreachable" : "connected",
-      ...(v.stats ? { stats: v.stats } : {}), label: isHere ? p.machine : p.machine,
+      online: isHere ? true : onlineOf(v),
+      stale: isHere ? false : staleOf(v, values.asOf),
+      ...(v.stats && (isHere || !staleOf(v, values.asOf)) ? { stats: v.stats } : {}), label: isHere ? p.machine : p.machine,
     });
   }
   return rows.sort((a, b) => Number(b.here) - Number(a.here) || a.name.localeCompare(b.name));
@@ -198,12 +283,62 @@ function planItemOf(values, m, sd, id, v) {
  * report last said ("working") does not say a terminal is still there, and a page that guessed it would count agents
  * that are gone. The watcher takes the status off an agent whose terminal ends.
  */
+/**
+ * Task P30.SS1.SH1.T13: whether the agent value at `p` (a splitKey) is another machine's agent seen from here: its terminal
+ * names that machine ("mac/t2p0") and that machine put its own value for the same task. Every machine of the fleet puts
+ * such an echo, and counting them listed one agent once per machine. An echo whose owner put nothing still counts.
+ * The watcher names an echo with its machine ("<task>@mac", src/livestore-agents.ts; "@" is "_" in the key, so the task the
+ * value names is read, not the key); an older one used the bare task.
+ */
+export function agentEcho(values, p, v) {
+  const t = str(v?.terminal);
+  const cut = t.indexOf("/");
+  if (cut <= 0) return false;
+  const owner = t.slice(0, cut);
+  if (owner === p.machine) return false;
+  const named = str(v?.task);
+  const own = named.endsWith(`@${owner}`) ? named.slice(0, -owner.length - 1) : p.id;
+  if (values.get("agents", key(owner, p.spacedock, own)) != null) return true;
+  // No value from the owner: the echo of the first machine (in name order) that put it stands for all of them.
+  for (const m of machinesWithValues(values)) {
+    if (m >= p.machine) break;
+    if ([own, `${own}_${owner}`].some((id) => str(values.get("agents", key(m, p.spacedock, id))?.terminal) === t)) return true;
+  }
+  return false;
+}
+// The machines that put any value, in name order, read again only when the agents change.
+const MACHINES = new WeakMap();
+function machinesWithValues(values) {
+  const rev = typeof values.revOf === "function" ? values.revOf("agents") : null;
+  const had = MACHINES.get(values);
+  if (had && had.rev === rev && rev != null) return had.list;
+  const set = new Set();
+  for (const k of values.keys("agents")) { const p = splitKey(k); if (p) set.add(p.machine); }
+  const list = [...set].sort();
+  MACHINES.set(values, { rev, list });
+  return list;
+}
+
+/** Task P30.SS1.SH1.T13: whether an `agents` value is an agent at all: a Task's quota record alone (task, time, quota) is not. */
+export function isAgentValue(v) {
+  return Boolean(v && (v.name || v.terminal || v.class || v.rank || v.session || v.dispatchedAt || v.live));
+}
+
+/**
+ * An agent's terminal as this window names it: on another machine, with that machine before it. A bare "t1" of the Mac was
+ * looked up among this machine's own terminals, and whatever ran in this machine's t1 made the Mac's ended agent look at work
+ * (task P30.SS1.SH1.T13).
+ */
+const addressOn = (terminal, fleet) => {
+  const a = str(terminal);
+  return !a ? undefined : fleet === "local" || fleet == null || a.includes("/") ? a : `${fleet}/${a}`;
+};
 export function liveAgentRow(v, fleet) {
   const status = v.gone ? null : (v.live?.status ?? null);
   return {
     name: str(v.name) || str(v.task), class: str(v.class) || "claude-code", role: str(v.rank), task: str(v.task),
     commander: v.rank === "build" || v.rank === "commander" || v.rank === "captain", launched: "fleetcommand", fleet,
-    state: str(v.state), line: str(v.line), at: str(v.reportAt) || str(v.at), address: str(v.terminal) || undefined,
+    state: str(v.state), line: str(v.line), at: str(v.reportAt) || str(v.at), address: addressOn(v.terminal, fleet),
     asleep: Boolean(v.asleep), gone: Boolean(v.gone), liveStatus: status,
   };
 }
@@ -221,7 +356,18 @@ export const spacedockOfKey = (k) => splitKey(k)?.spacedock ?? null;
  * all) make this incremental: a spacedock that did not change, and still shows the same machine's copy, is not built again.
  * A plan of several hundred tasks costs real time on every pushed change otherwise.
  */
-export function liveProjects(values, { here, build, slug, normalizeAgent, fleetLabelOf = (f) => f, cache = null, dirty = null }) {
+export function liveProjects(values, opts) {
+  const steps = liveProjectSteps(values, opts);
+  for (;;) { const r = steps.next(); if (r.done) return r.value; }
+}
+
+/**
+ * Task P30.SS1.SH1.T13: liveProjects one spacedock at a time. A generator that yields after each spacedock it builds (a
+ * cached one costs nothing) and returns the list; lib.js runs it a slice at a time, off any draw, because the window's
+ * runtime cuts off a slice that runs too long ("This view could not be re-rendered … interrupted") and the whole build of
+ * a real fleet is several seconds there.
+ */
+export function* liveProjectSteps(values, { here, build, slug, normalizeAgent, fleetLabelOf = (f) => f, cache = null, dirty = null }) {
   // Every machine's copy of every spacedock, as every machine's own listing gives them today: the pages choose which copy
   // counts (lib.js taskCopies, the plan write time), the same code as before.
   const known = knownMachines(values);
@@ -239,17 +385,20 @@ export function liveProjects(values, { here, build, slug, normalizeAgent, fleetL
   // Tasks and agents by (machine, spacedock), one pass over each bucket, for the copies to build.
   const items = new Map(), agents = new Map();
   const bySd = (map, m, sd) => map.get(ck(m, sd)) ?? map.set(ck(m, sd), []).get(ck(m, sd));
+  let seen = 0;
   for (const [k, v] of values.entries("tasks")) {
+    if (++seen % 2000 === 0) yield { scanning: seen };
     const p = splitKey(k);
     if (!p || !v || p.id === "plan" || !copies.has(ck(p.machine, p.spacedock)) || !stale(p.machine, p.spacedock)) continue;
     bySd(items, p.machine, p.spacedock).push([p.id, v]);
   }
   for (const [k, v] of values.entries("agents")) {
     const p = splitKey(k);
-    if (!p || !v || !copies.has(ck(p.machine, p.spacedock)) || !stale(p.machine, p.spacedock)) continue;
+    if (!p || !v || !copies.has(ck(p.machine, p.spacedock)) || !stale(p.machine, p.spacedock) || agentEcho(values, p, v)) continue;
     bySd(agents, p.machine, p.spacedock).push([p, v]);
   }
   const out = [];
+  yield { scanned: true };
   if (cache) for (const c of [...cache.keys()]) if (!copies.has(c)) cache.delete(c);
   for (const [m, sd] of [...copies.values()].sort((a, b) => a[1].localeCompare(b[1]) || a[0].localeCompare(b[0]))) {
     if (!stale(m, sd)) { out.push(cache.get(ck(m, sd)).project); continue; }
@@ -257,25 +406,36 @@ export function liveProjects(values, { here, build, slug, normalizeAgent, fleetL
     const meta = obj(values.get("tasks", key(m, sd, "plan")));
     const name = str(listing.name) || sd;
     const fleet = fleetOf(m, here);
-    const planItems = bySd(items, m, sd).map(([id, v]) => planItemOf(values, m, sd, id, v)).filter((x) => x && x.id != null);
+    const planItems = [];
+    for (const [id, v] of bySd(items, m, sd)) {
+      const x = planItemOf(values, m, sd, id, v);
+      if (x && x.id != null) planItems.push(x);
+      if (planItems.length % 800 === 0) yield { reading: sd };
+    }
+    yield { built: sd };
     const view = build(planItems, {
       ships: arr(listing.ships), berths: arr(listing.berths), holds: [], health: listing.health ?? null,
       reservations: arr(listing.reservations), machine: fleet === "local" ? "" : fleet,
     });
-    const roster = bySd(agents, m, sd).filter(([, v]) => !v.gone).map(([, v]) => liveAgentRow(v, fleet));
+    const roster = bySd(agents, m, sd).filter(([, v]) => !v.gone && isAgentValue(v)).map(([, v]) => liveAgentRow(v, fleet));
     const normalized = roster.map((a) => normalizeAgent(a, fleet));
     const project = {
       name, slug: slug(fleet, name), dupe: false, path: str(listing.path), dir: str(listing.path), portable: str(listing.portable), remote: str(listing.remote), strays: [],
       fleet, fleetName: fleetLabelOf(fleet), fleetLabel: fleetLabelOf(fleet), local: fleet === "local", exists: listing.missing !== true,
       missing: Boolean(listing.missing), status: "active", desc: str(meta.title), registered_at: null, writable: true, machines: [],
       agents: normalized, planItems, sprints: planItems.filter((x) => x.level === "sprint"), spaceStations: view.spaceStations, ships: view.ships,
-      berths: arr(listing.berths), sources: [], skillSources: [], holds: [], health: listing.health ?? null, tasks: view.tasks,
+      berths: arr(listing.berths), director: listing.director ?? null, sources: [], skillSources: [], holds: [], health: listing.health ?? null, tasks: view.tasks,
       planAt: Number.isFinite(listing.planAt) ? new Date(listing.planAt).toISOString() : null, memory: null,
+      // How many items there are by "<level>:<status>", where the machine puts a summary: `planItems` may be its short rows.
+      counts: obj(values.get("spacedocks", key(m, sd, "summary"))).counts ?? null,
+      // How many of its tasks are finished with no date; `planItems` holds them only once its own plan was read.
+      undated: obj(values.get("spacedocks", key(m, sd, "summary"))).undated ?? 0,
       // The agents' state as the store holds it, by name: liveAgent (lib.js) reads it where no terminal is known.
       liveAgents: Object.fromEntries(normalized.filter((a) => a.liveStatus).map((a) => [a.name, { status: a.liveStatus, address: a.address, fleet }])),
     };
     cache?.set(ck(m, sd), { m, project });
     out.push(project);
+    yield { machine: m, spacedock: sd };
   }
   return out;
 }
@@ -291,7 +451,7 @@ export function liveStatuses(values, { here } = {}) {
   const per = new Map(); // machine -> spacedock token -> Map(task -> in-flight entry)
   for (const [k, v] of values.entries("agents")) {
     const p = splitKey(k);
-    if (!p || !v || v.gone || !v.task || p.spacedock === "_" || (known.size && !known.has(p.machine))) continue;
+    if (!p || !v || v.gone || !v.task || p.spacedock === "_" || (known.size && !known.has(p.machine)) || agentEcho(values, p, v)) continue;
     const bySd = per.get(p.machine) ?? per.set(p.machine, new Map()).get(p.machine);
     const tasks = bySd.get(p.spacedock) ?? bySd.set(p.spacedock, new Map()).get(p.spacedock);
     const at = str(v.reportAt) || str(v.at);
@@ -321,7 +481,10 @@ export function liveEvents(values, { here, sinceMs = 0 } = {}, project) {
     const ts = Date.parse(`${day}T12:00:00Z`);
     if (!Number.isFinite(ts) || ts < sinceMs) continue;
     const n = Object.values(obj(kinds)).reduce((t, x) => t + (Number(x) || 0), 0);
-    for (let i = 0; i < n; i++) out.push({ ts: new Date(ts).toISOString() });
+    // One record per day, shared by its count: a new object and date text per record ran past the runtime's limit on the
+    // PC (39,000 records), which ended the Dashboard's first load (task P30.SS1.SH1.T13).
+    const rec = { ts: new Date(ts).toISOString() };
+    for (let i = 0; i < n; i++) out.push(rec);
   }
   return out;
 }
@@ -343,13 +506,28 @@ export function liveAssimilations(values, { here } = {}) {
  * The conversation of one project as `loadConversation` gives it, from the open questions and approvals the store holds
  * (`asks-<sender>` and `approval-<id>` values): only what waits on the owner is there, so only that is listed.
  */
+const ASKS = new WeakMap();
+/** The questions and approvals by "<machine>.<spacedock>", worked out again only when a decision changed. */
+function asksOf(values) {
+  const rev = typeof values.revOf === "function" ? values.revOf("decisions") : null;
+  const had = ASKS.get(values);
+  if (had && rev != null && had.rev === rev) return had.by;
+  const by = new Map();
+  for (const [k, v] of values.entries("decisions")) {
+    if (v?.kind !== "asks" && v?.kind !== "approval") continue;
+    const p = splitKey(k);
+    if (!p) continue;
+    const g = `${p.machine}.${p.spacedock}`;
+    (by.get(g) ?? by.set(g, []).get(g)).push(v);
+  }
+  ASKS.set(values, { rev, by });
+  return by;
+}
 export function liveConversation(values, { here }, project) {
   const sd = token(project?.name);
   const m = project?.fleet === "local" || project?.fleet == null ? here : project.fleet;
   const events = [];
-  for (const [k, v] of values.entries("decisions")) {
-    const p = splitKey(k);
-    if (!p || !v || p.spacedock !== sd || p.machine !== m) continue;
+  for (const v of asksOf(values).get(`${m}.${sd}`) ?? []) {
     if (v.kind === "asks") {
       for (const q of arr(v.open)) events.push({ id: q.id, ts: q.ts, kind: "message.say", type: "message", from: str(v.from), to: "ty", text: str(q.text), thread: q.id, task: q.task ?? null, src: project.slug });
     } else if (v.kind === "approval" && v.status === "pending") {
@@ -413,6 +591,31 @@ export function logRank(raw) {
 const LOG_LABEL = { "fleet-admiral": "Fleet Admiral", "first-mate": "First Mate", captain: "Captain", commander: "Commander", fighter: "Fighter", agent: "Agent" };
 const LOG_ORDER = ["fleet-admiral", "first-mate", "captain", "commander", "fighter", "agent"];
 const shipOfTask = (t) => t.split(".").slice(0, -1).join(".");
+
+// What the chat file of a copy holds too (src/chat-log.ts): messages, approvals and reports.
+const CHAT_KINDS = new Set(["message.say", "approval.ask", "approval.decide", "ship.report"]);
+/**
+ * One copy's newest messages, approvals and reports as ledger records (lib.js mapLedgerEvents reads them), oldest first, from
+ * the `log` values: what `screen events` printed for another machine's copy (task P30.SS1.SH1.T13, message 29).
+ */
+export function liveLogRecords(values, { here } = {}, project) {
+  const sd = token(project?.name);
+  const m = project?.fleet === "local" || project?.fleet == null ? here : project.fleet;
+  const out = [];
+  for (const [k, v] of values.entries("log")) {
+    const p = splitKey(k);
+    if (!p || !v || typeof v !== "object" || p.spacedock !== sd || p.machine !== m || !CHAT_KINDS.has(v.kind)) continue;
+    const text = str(v.text);
+    out.push({
+      id: v.id, ts: v.ts, kind: v.kind, actor: str(v.from),
+      data: {
+        from: v.from, to: v.to, text, line: text, prompt: text, task: v.task ?? null, state: v.state, decision: v.state, by: v.from,
+        ...(v.thread ? { thread: v.thread } : {}), ...(v.request ? { request: v.request } : {}),
+      },
+    });
+  }
+  return out.sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
+}
 
 /** One Ship's Log line value as the page's entry (src/ships-log.ts LogEntry), or null when the page shows no such line. */
 function logEntry(v, parentOf) {
@@ -491,9 +694,13 @@ const AGENT_STATE = { working: "working", busy: "working", blocked: "blocked", i
 /** One agent value as a topology agent (src/topology.ts TopologyAgent), or null for one with no terminal. */
 function topologyAgent(v) {
   const address = str(v.terminal);
-  if (!address || v.gone) return null;
-  const status = v.live?.status ? str(v.live.status) : null;
-  return { address, name: str(v.name) || str(v.task) || address, rank: str(v.rank), task: str(v.task), state: AGENT_STATE[status] ?? "unknown", status };
+  // The watcher takes the status off an agent whose terminal ended: it is not running, as `topology` lists terminals only.
+  if (!address || v.gone || !v.live?.status) return null;
+  const status = str(v.live.status);
+  const name = str(v.name) || str(v.task) || address;
+  // The First Mate's value comes from the terminal list alone and has no rank; a Commander's rank is its template's ("build").
+  const rank = /^first-mate(@|$)/.test(name) ? "first-mate" : ["captain", "fighter", "lieutenant", "admiral"].includes(str(v.rank)) ? str(v.rank) : "commander";
+  return { address, name, rank, task: str(v.task), state: AGENT_STATE[status] ?? "unknown", status };
 }
 
 /**
@@ -514,9 +721,10 @@ export function liveTopology(values, { here } = {}) {
       const p = splitKey(k);
       if (!p || p.machine !== m) continue;
       const raw = obj(values.get("agents", k));
+      if (agentEcho(values, p, raw)) continue;
       const a = topologyAgent(raw);
       if (!a) continue;
-      if (a.rank === "first-mate") { f.first_mate ??= a; continue; }
+      if (a.rank === "first-mate" && !a.name.includes("@")) { f.first_mate ??= a; continue; }
       const g = `${p.spacedock}\u0000${str(raw.ship)}`;
       (byShip.get(g) ?? byShip.set(g, []).get(g)).push(a);
     }
@@ -538,6 +746,7 @@ export function liveTopology(values, { here } = {}) {
         });
       }
       for (const [g, agents] of byShip) if (g.startsWith(`${p.spacedock}\u0000`) && !shipIds.has(g.slice(p.spacedock.length + 1))) d.loose.push(...agents);
+      for (const a of d.loose) if (a.rank === "commander" || a.rank === "captain" || a.rank === "fighter") f.counts[`${a.rank}s`]++;
       f.spacedocks.push(d);
       f.counts.spacedocks++;
       f.counts.ships += d.ships.length;
@@ -547,3 +756,8 @@ export function liveTopology(values, { here } = {}) {
   }
   return fleets;
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./livepages.js";
+import { registerMod } from "./modreg.js";
+registerMod("livepages", SELF_MOD);

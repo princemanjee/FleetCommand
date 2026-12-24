@@ -119,3 +119,8 @@ export const withWord = (list, word) => {
   return !w || list.includes(w) ? list : [...list, w];
 };
 export const toggled = (list, word) => (list.includes(word) ? without(list, word) : [...list, word]);
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./templatesmodel.js";
+import { registerMod } from "./modreg.js";
+registerMod("templatesmodel", SELF_MOD);
