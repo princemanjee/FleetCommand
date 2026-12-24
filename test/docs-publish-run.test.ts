@@ -242,8 +242,9 @@ describe("where the publish may run", () => {
         encoding: "utf8",
       });
     const r = run(sent);
-    expect(r.stdout).toContain(
-      `NEW repo=${repo} here=1 args=--commit ${sent} --dry-run`,
+    // sh prints the path with forward slashes on Windows; compare both sides in that form.
+    expect(r.stdout.replaceAll("\\", "/")).toContain(
+      `NEW repo=${repo.replaceAll("\\", "/")} here=1 args=--commit ${sent} --dry-run`,
     );
     expect(r.stdout).not.toContain("OLD SCRIPT RAN");
     // The script's own exit code comes back (3 is "built, could not push").
