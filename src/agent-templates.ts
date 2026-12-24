@@ -5,10 +5,10 @@
 // Standard library plus ./toml.ts; paths go through ./paths.ts.
 import {
   existsSync,
+  mkdirSync,
   readdirSync,
   readFileSync,
   writeFileSync,
-  mkdirSync,
 } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { dirname } from "node:path";

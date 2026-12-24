@@ -10,7 +10,8 @@ import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { settings, setShared } from "herdr";
 import { view, demo, arr, button, card, empty, meter, toast, iconEl, fmHomes, fmExec, fmBacklog, fmPlan, fmRefresh, OK, WARN, BAD, INFO, MOD, fmProjects, taskSets, listProjects, spacedockData, isLocalFleet, spacedockLabel, fleetData, machineChip, machineShort } from "./lib.js";
-import { DEFAULT_LABELS, LEVELS, rollUpStatuses, onePlanCopies, machineCounts, detailRows } from "./planmodel.js";
+import { DEFAULT_LABELS, LEVELS, rollUpStatuses, onePlanCopies, machineCounts, detailRows, isTaskItem } from "./planmodel.js";
+import { isClosedDuplicate } from "./counts.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
 import { DEMO_PROJECT } from "./demo.js";
 
@@ -71,14 +72,15 @@ async function listHome(h) {
 export function spacedockPlanEntry(sd, items, one = null) {
   const tree = rollUpStatuses(arr(items).filter((x) => x && x.id != null && x.title && LEVELS.includes(x.level))
     .map((x) => ({ ...x, id: String(x.id), parent: x.parent == null ? null : String(x.parent), status: x.status ?? "backlog" })));
-  const counts = LEVELS.map((l) => [l, tree.filter((x) => x.level === l).length]).filter(([, n]) => n > 0)
+  const counts = LEVELS.map((l) => [l, tree.filter((x) => (l === "task" ? isTaskItem(x) : x.level === l)).length]).filter(([, n]) => n > 0)
     .map(([l, n]) => `${n} ${DEFAULT_LABELS[l]}${n === 1 ? "" : "s"}`).join(" · ");
-  const done = tree.filter((x) => x.level === "task" && x.status === "done").length;
-  const tasks = tree.filter((x) => x.level === "task").length;
+  const all = tree.filter(isTaskItem), twice = all.filter(isClosedDuplicate).length;
+  const done = all.filter((x) => x.status === "done").length - twice;
+  const tasks = all.length - twice;
   const name = one ? String(sd.name) : spacedockLabel(sd); // one entry per project; else with its folder when its fleet holds two of its name (bug B45)
   const held = one ? `\n\nOne plan for the project, held on ${machineShort(one.machines[0])}${one.machines.length > 1 ? `; ${one.machines.slice(1).map((m) => machineShort(m)).join(", ")} ${one.machines.length > 2 ? "hold copies that merge" : "holds a copy that merges"} into it` : ""}.` : "";
   const spread = [...machineCounts(tree)].filter(([m]) => m).map(([m, n]) => `${n} on ${machineShort(m)}`).join(", ");
-  const text = `# ${name}\n\nThe plan of the spacedock ${sd.name} (${sd.path}), as \`fleetctl plan list\` gives it.${held}\n\n${counts || "No items yet."}${tasks ? `\n\n${done} of ${tasks} Tasks done.` : ""}${spread ? `\n\nTasks and work items by machine: ${spread}.` : ""}`;
+  const text = `# ${name}\n\nThe plan of the spacedock ${sd.name} (${sd.path}), as \`fleetctl plan list\` gives it.${held}\n\n${counts || "No items yet."}${tasks ? `\n\n${done} of ${tasks} Tasks done${twice ? `; ${twice} more closed as duplicates` : ""}.` : ""}${spread ? `\n\nTasks and work items by machine: ${spread}.` : ""}`;
   const h = { machine: isLocalFleet(sd.fleet) ? null : String(sd.fleet), ...(one ? { where: machineShort(one.machines[0]) } : {}) };
   return { key: `sd|${sd.slug}`, id: name, h, mtime: "", hasTree: tree.length > 0, hasTasks: false,
     title: `${name} plan`, project: name, planOf: name, spacedock: true, body: { text, tree, labels: null, project: name, at: Date.now() } };
@@ -587,7 +589,7 @@ export function artifactsView(ws, t, cx) {
   const own = a.planOf === project ? projs.find((p) => (p.fmMachine ?? null) === (a.h.machine ?? null) && arr(p.tree).length) : null;
   const tree = own ? own.tree : arr(body.tree);
   const hms = (ms) => { const d = new Date(ms); return isNaN(d.getTime()) ? "" : [d.getHours(), d.getMinutes(), d.getSeconds()].map((x) => String(x).padStart(2, "0")).join(":"); };
-  const extra = { held: projs.length ? taskSets(projs).blocked.filter(({ x }) => x.hold != null) : [],
+  const extra = { held: projs.length ? taskSets(projs).held : [],
     readAt: own ? hms(A.fmpRead) : hms(body.at), src: artifactSourceLabel(a, project, own) };
   const n = tree.length;
   const busy = A.converting === a.key;
@@ -626,3 +628,8 @@ export function artifactsView(ws, t, cx) {
   const side = v_flex().flex_none().w(wide ? 300 : ws.contentW()).gap(T.sp.xxs).children(arr(list).map(item));
   return wide ? h_flex().gap(T.sp.xl).items_start().child(side).child(detail) : v_flex().gap(T.sp.xl).child(side).child(detail);
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./artifacts.js";
+import { registerMod } from "./modreg.js";
+registerMod("artifacts", SELF_MOD);

@@ -12,8 +12,9 @@
 //   * the machines share them over ssh instead (`fleetctl sync`, src/fleet-sync.ts), never through the remote.
 //
 // FLEETCTL_REPO_VISIBILITY=public|private|unknown overrides the lookup (tests).
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+
 import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { runGitHidden } from "./git-run.ts";
 

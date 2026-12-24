@@ -219,7 +219,10 @@ async function devBuilderNow(op, arg) {
 const badge = (text, color) => div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(`${color}22`).text_size(T.text.xs).font_medium().text_color(color).child(text);
 const safe = (s) => String(s).replace(/[^A-Za-z0-9_-]/g, "_");
 
-export function builderView(t, sd, cx, { onBack, rows }) {
+/** Under this width the two cards stand one under the other: side by side the choices ran over the card on the right. */
+export const SIDE_BY_SIDE = 1040;
+export function builderView(t, sd, cx, { onBack, rows, width }) {
+  const narrow = Number.isFinite(width) && width < SIDE_BY_SIDE;
   if (!S.inputs.slug && !S.kitBusy) cx.spawn(async (cx2) => { await loadBuilder(); cx2.notify(); });
   else if (!S.kits && !S.kitBusy) cx.spawn(async (cx2) => { await loadBuilder(); cx2.notify(); });
   syncDraft();
@@ -230,7 +233,9 @@ export function builderView(t, sd, cx, { onBack, rows }) {
   const stale = !p || S.pvKey !== callKey(d);
 
   const label = (text) => div().w(110).flex_none().pt(T.sp.sm).text_size(T.text.sm).text_color(t.muted).child(text);
-  const rowOf = (text, ...kids) => h_flex().gap(T.sp.lg).items_start().child(label(text)).child(v_flex().flex_1().min_w(0).gap(T.sp.sm).children(kids));
+  // In a very narrow window the label stands over its choices.
+  const slim = narrow && width < 560;
+  const rowOf = (text, ...kids) => (slim ? v_flex().w_full().gap(T.sp.xs) : h_flex().w_full().gap(T.sp.lg).items_start()).child(label(text)).child((slim ? v_flex().w_full() : v_flex().flex_1()).min_w(0).gap(T.sp.sm).children(kids));
   const inputEl = (k, w) => (S.inputs[k] ? Input.new(S.inputs[k]).h(T.h.input).px(T.sp.md).rounded(T.r.ctrl).border_1().border_color(t.border).bg(t.background).text_size(T.text.sm).text_color(t.foreground)
     .when(Boolean(w), (e) => e.w(w).flex_none()).when(!w, (e) => e.w_full().min_w(0)) : div());
   const chip = (id, text, on, onClick, { x = false, color = null, tip = null } = {}) => h_flex().id(id).h(T.h.btnSm).px(T.sp.md).gap(T.sp.sm).rounded(T.r.ctrl).items_center().cursor_pointer()
@@ -394,9 +399,14 @@ export function builderView(t, sd, cx, { onBack, rows }) {
         .child(div().text_size(T.text.xs).text_color(t.dim).truncate().child(`Every way fills one draft${S.dev ? ` · ${S.dev}` : ""}`))))
     .child(ways);
 
-  const leftCard = card(t, "mp-bld-left").flex_1().min_w(0).child(head).child(left);
-  const rightCard = card(t, "mp-bld-right").w(460).flex_none()
+  const leftCard = (narrow ? card(t, "mp-bld-left").w_full() : card(t, "mp-bld-left").flex_1()).min_w(0).child(head).child(left);
+  const rightCard = (narrow ? card(t, "mp-bld-right").w_full().min_w(0) : card(t, "mp-bld-right").w(460).flex_none())
     .child(cardHeader(t, "The agent this makes", p ? badge(p.ok ? "check passes" : "check fails", p.ok ? OK : BAD) : null, "What fleetctl agent template new --dry-run prints for these choices"))
     .child(made).child(checkBox).when(showSave, (e) => e.child(save).child(useBox));
-  return h_flex().gap(T.sp.xl).items_start().child(leftCard).child(rightCard);
+  return (narrow ? v_flex().id("mp-bld-stack").w_full() : h_flex().id("mp-bld-side").items_start()).gap(T.sp.xl).child(leftCard).child(rightCard);
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./builderview.js";
+import { registerMod } from "./modreg.js";
+registerMod("builderview", SELF_MOD);

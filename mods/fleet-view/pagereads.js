@@ -1,0 +1,126 @@
+// What each page reads from the live store (task P30.SS1.SH1.T13; the owner's order of 23 Dec 12:16): a page loads only its
+// own data, only when it is opened, only for the project in view. Pure: no store, no file, no window.
+//
+// A read is { bucket, filter } (a pattern over the bucket's keys `<machine>.<spacedock>.<id>`: `*` is one word, `>` the
+// rest) or { bucket, keys } (exact keys). The client (livestore.js pollOne) fetches a read whole once and after that only
+// what changed since. What every page shares (the machine and project lists and each project's summary numbers) is BASE:
+// a few hundred small values, read for the sidebar, the badges and the status bar.
+import { token } from "./livestore-read.js";
+
+/** The machines, the projects' listings, and each project's summary numbers: what is on screen whatever page is open. */
+export const BASE = [
+  { bucket: "fleet", filter: ">" },
+  { bucket: "spacedocks", filter: "*.*.listing" },
+  { bucket: "spacedocks", filter: "*.*.summary" },
+];
+
+/**
+ * The first day of a build whose watcher keeps the summaries (src/livestore-summary.ts). An older one puts none, but `livestore
+ * rebuild` may have left one there, which then never moves: on 24 Dec the PC's hid two open decisions and showed two ended agents
+ * at work (task P30.SS1.SH1.T27).
+ */
+export const SUMMARIES_SINCE = "2026-12-24";
+/** Whether machine `m`'s watcher keeps its summaries, by the build its own value names ("0.10.3 (e384aa41 2026-12-23)"). */
+export function keepsSummaries(values, m) {
+  const day = /\(\S+ (\d{4}-\d\d-\d\d)\)/.exec(String(values.get("fleet", `${m}._.machine`)?.version ?? ""))?.[1];
+  return !day || day >= SUMMARIES_SINCE;
+}
+
+// One copy of the project, the one the page shows (`machine`); the other machines' copies are in their summaries.
+const ofProject = (c, ...buckets) =>
+  (c.project ? buckets.map((bucket) => ({ bucket, filter: `${c.machine ? token(c.machine) : "*"}.${token(c.project)}.>` })) : []);
+
+// The spend values: what each machine's watcher printed for panel, usage, history and waste. A waste report too big for one
+// value has its totals on its head; its list (over a megabyte on the PC) is read only when the list is opened.
+const SPEND = [
+  { bucket: "spend", filter: "*._.*" },
+  ...["panel", "usage", "history"].map((k) => ({ bucket: "spend", filter: `*._.${k}.part.*` })),
+];
+
+/**
+ * Each page's own reads. `c`: { project (its name) or null, machine (whose copy of it), recent (keys of the newest answered decisions) }. What the other
+ * projects' tasks and agents come to is in their summaries, in BASE, so the Dashboard, Mailbox, Topology and Machines ask
+ * for no task and no agent.
+ */
+const OWN = {
+  dashboard: () => [{ bucket: "spacedocks", filter: "*.*.activity" }, { bucket: "spacedocks", filter: "*.*.dock" }, ...SPEND],
+  "tasks-page": (c) => ofProject(c, "tasks", "agents"),
+  project: (c) => ofProject(c, "tasks", "agents", "decisions", "bugs"),
+  decisions: (c) => [
+    { bucket: "decisions", name: "recent", keys: c.recent ?? [] },
+    { bucket: "spacedocks", filter: "*.*.dock" },
+    { bucket: "assimilations", filter: ">" },
+  ],
+  mailbox: () => [],
+  map: (c) => [...ofProject(c, "tasks", "agents"), { bucket: "assimilations", filter: ">" }],
+  "projects-page": (c) => [...ofProject(c, "tasks", "agents"), { bucket: "spacedocks", filter: "*.*.dock" }],
+  topology: () => [],
+  machines: () => [],
+  vm: () => [],
+  spend: () => SPEND,
+  shipslog: () => [{ bucket: "log", tail: true }],
+  bugs: (c) => [{ bucket: "bugs", filter: ">" }, ...ofProject(c, "tasks")],
+  assimilations: () => [{ bucket: "assimilations", filter: ">" }],
+};
+
+/**
+ * The decisions every page needs (the sidebar's badge counts them): the open ones the summaries name, by key; and every
+ * decision of a machine that puts no summary (an older watcher), since one that waits must never be missing.
+ * Such a machine that left an old summary (`leftover`) has its agents read too, or an ended one would stay at work.
+ * `d`: { open: [keys], without: [machines], leftover: [machines] }.
+ */
+export const openReads = (d) => [
+  { bucket: "decisions", name: "open", keys: d?.open ?? [] },
+  ...(d?.without ?? []).map((m) => ({ bucket: "decisions", filter: `${m}.>` })),
+  ...(d?.leftover ?? []).map((m) => ({ bucket: "agents", filter: `${m}.>` })),
+];
+
+/** The newest lines of one project's log the chat and its Activity page hold, over every machine's copy of it. */
+export const CHAT_LINES = 400;
+/** What the chat beside every page reads: the project in view's messages, reports and approvals, on every machine. */
+export const chatReads = (c = {}) => (c.project ? [{ bucket: "log", filter: `*.${token(c.project)}.>`, last: CHAT_LINES }] : []);
+/** The name of that read's own cache: the same on every page, so a page change reads nothing again. */
+export const chatCache = (c = {}) => (c.project ? `chat--${token(c.project)}`.slice(0, 120) : null);
+
+/** The list of the waste report, read when it is opened (never kept in a page's cache: it is over a megabyte). */
+export const WASTE_LIST = { bucket: "spend", filter: "*._.waste.part.*", kept: false };
+
+/** The pages that read the store. Any other (Settings, Secrets, Clipboard, ...) reads only BASE. */
+export const PAGES = Object.keys(OWN);
+
+/** The page's own reads for `view` (shared "mp.view"); BASE is read beside them. */
+export function readsOf(view, c = {}) {
+  const f = OWN[view?.kind];
+  return [...(f ? f({ project: c.project ?? null, machine: c.machine ?? null, recent: c.recent ?? [] }) : []), ...(c.wasteList ? [WASTE_LIST] : [])];
+}
+
+/** Whether `view` reads the tasks and agents of the project in view; every other page draws that project from its summary. */
+export const readsProject = (view, c) => ["tasks", "agents"].every((b) => readsOf(view, c).some((r) => r.bucket === b));
+
+// The pages whose data is one project's: their cache is per project.
+const PER_PROJECT = new Set(["tasks-page", "project", "map", "projects-page", "bugs"]);
+
+/** The name of the file the page's data is kept in on this machine: one per page, and per project where it shows one. */
+export function cacheName(view, c = {}) {
+  const kind = token(view?.kind ?? "dashboard");
+  return PER_PROJECT.has(view?.kind) && c.project ? `${kind}--${token(c.project)}${c.machine ? `--${token(c.machine)}` : ""}`.slice(0, 120) : kind;
+}
+
+/** Whether `key` is one of the pattern's keys. */
+export function keyMatches(filter, key) {
+  const f = String(filter).split("."), k = String(key).split(".");
+  for (let i = 0; i < f.length; i++) {
+    if (f[i] === ">") return k.length > i;
+    if (k[i] === undefined || (f[i] !== "*" && f[i] !== k[i])) return false;
+  }
+  return f.length === k.length;
+}
+
+/** Whether a value is one a page's reads bring: what goes into that page's cache. */
+export const inReads = (reads, bucket, key) =>
+  reads.some((r) => r.bucket === bucket && r.kept !== false && (r.tail || (r.keys ? r.keys.includes(key) : keyMatches(r.filter, key))));
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./pagereads.js";
+import { registerMod } from "./modreg.js";
+registerMod("pagereads", SELF_MOD);

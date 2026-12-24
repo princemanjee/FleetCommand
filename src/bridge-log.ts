@@ -15,8 +15,8 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { SILO_DIR } from "./commission.ts";
 import { SHIP_CLASSES } from "./charter.ts";
+import { SILO_DIR } from "./commission.ts";
 import { spacedockMirrorDir } from "./fleet-home.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { parseToml, stringifyToml, type TomlTable } from "./toml.ts";

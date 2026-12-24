@@ -11,13 +11,40 @@
 // its time limit is ended with its whole process tree and named as failed; and a line each minute
 // shows a long group is still running, because Bun prints nothing for passing files when its output
 // is not a terminal.
+//
+// One run at a time on a machine (task P10.SS1.SH1.T235, src/test-lock.ts): a run waits, saying
+// whose run it waits for, while another holds the machine's test lock. Test files named on the
+// command line run instead of all of them.
+// The groups run side by side (task P10.SS1.SH1.T236): one after another they took 25.7 minutes on the
+// PC, against the landing check's 30-minute limit. Each group's output is printed whole, in order.
 import { Glob } from "bun";
 import { processTreeEnd } from "../src/proc.ts";
+import {
+  TEST_LOCK_HELD_ENV,
+  takeTestLock,
+  testLockPath,
+} from "../src/test-lock.ts";
 
-export const GROUP_COUNT = 4;
+/**
+ * More groups than run at once, so a free place takes the next group and the time evens out. The
+ * groups stay contiguous in sorted order: some files leave module state behind, and dealing the files
+ * round the groups gave them new neighbours in one process and failed 8 tests that pass alone (task
+ * P10.SS1.SH1.T236).
+ */
+export const GROUP_COUNT = 12;
 export const TIMEOUT_MS = "120000";
-/** A group's time limit; FLEET_TEST_GROUP_MINUTES changes it. The ROG's slowest group took 12.5 minutes. */
-export const GROUP_LIMIT_MINUTES = 40;
+/**
+ * A group's time limit; FLEET_TEST_GROUP_MINUTES changes it. The ROG's slowest group took 12.5
+ * minutes, the PC's 9.6 (task P10.SS1.SH1.T236). It stays under the landing check's 30-minute step
+ * limit, so a hung group is ended and named here instead of the landing killing the whole run.
+ */
+export const GROUP_LIMIT_MINUTES = 20;
+/**
+ * How many groups run at once; FLEET_TEST_PARALLEL changes it (1 runs them one after another).
+ * Task P10.SS1.SH1.T236: one after another, the four groups took 25.7 minutes on the PC, too close
+ * to the landing's 30. Each group is its own Bun process with its own temporary fleet home.
+ */
+export const PARALLEL = 4;
 /** How long to read a group's output after its Bun process ended. */
 export const DRAIN_MS = 10_000;
 /** How often a running group says it is still running. */
@@ -41,6 +68,32 @@ export type GroupResult = {
 export function groupLimitMs(env: Record<string, string | undefined>): number {
   const n = Number(env.FLEET_TEST_GROUP_MINUTES);
   return (Number.isFinite(n) && n > 0 ? n : GROUP_LIMIT_MINUTES) * 60_000;
+}
+
+/** How many groups run at once: FLEET_TEST_PARALLEL when it is a whole number of 1 or more. */
+export function parallelFrom(env: Record<string, string | undefined>): number {
+  const n = Number(env.FLEET_TEST_PARALLEL);
+  return Number.isInteger(n) && n >= 1 ? n : PARALLEL;
+}
+
+/** Run `fn` on every item, at most `n` at once; the results keep the items' order. */
+export async function runPool<T, R>(
+  items: T[],
+  n: number,
+  fn: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await fn(items[i] as T, i);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.max(1, Math.min(n, items.length)) }, worker),
+  );
+  return results;
 }
 
 /**
@@ -133,6 +186,14 @@ export function sliceFiles(files: string[], args: string[]): string[] {
   const n = Number(m?.[2]);
   if (!m || k < 1 || k > n) throw new Error(`${flag}: write --slice=k/n`);
   return files.filter((_, i) => i % n === k - 1);
+}
+
+/** The test files named on the command line (anything not a `--` flag), with `./` and `/` separators. */
+export function namedFiles(args: string[]): string[] {
+  return args
+    .filter((a) => !a.startsWith("--"))
+    .map((a) => a.replaceAll("\\", "/"))
+    .map((a) => (a.startsWith("./") || a.startsWith("/") ? a : `./${a}`));
 }
 
 /** Split files (already sorted) into at most `n` contiguous groups of near-equal size. */
@@ -306,18 +367,26 @@ export async function runCommandGroup(
   }
 }
 
-async function runGroup(files: string[]): Promise<GroupResult> {
-  return runCommandGroup(
-    [process.execPath, "test", "--timeout", TIMEOUT_MS, ...files],
-    files,
-    {
-      limitMs: groupLimitMs(process.env),
-      heartbeat: (m) =>
-        console.log(`... ${files.length} files still running, ${m} min`),
-      stdout: (s) => process.stdout.write(s),
-      stderr: (s) => process.stderr.write(s),
-    },
-  );
+/** One group run whose output is kept, to be printed whole once the group ends. */
+function runGroup(
+  label: string,
+  write: (s: string) => void,
+): (files: string[]) => Promise<GroupResult> {
+  return (files) =>
+    runCommandGroup(
+      [process.execPath, "test", "--timeout", TIMEOUT_MS, ...files],
+      files,
+      {
+        limitMs: groupLimitMs(process.env),
+        // Straight out, not kept: it shows the run is alive while the groups' output waits.
+        heartbeat: (m) =>
+          console.log(
+            `... ${label}: ${files.length} files still running, ${m} min`,
+          ),
+        stdout: write,
+        stderr: write,
+      },
+    );
 }
 
 if (import.meta.main) {
@@ -327,27 +396,67 @@ if (import.meta.main) {
     .filter((f) => !f.includes("node_modules"))
     .map((f) => `./${f.replaceAll("\\", "/")}`)
     .sort();
-  const files = sliceFiles(all, process.argv.slice(2));
+  const args = process.argv.slice(2);
+  const named = namedFiles(args);
+  const files = sliceFiles(named.length > 0 ? named : all, args);
   if (files.length === 0) {
     console.error("no test files found");
     process.exit(1);
   }
+  // One suite at a time on a machine (task P10.SS1.SH1.T235): a landing check is never failed by
+  // load from other suites. The lock's holder tells its own children, so a nested run never waits.
+  let release: () => void;
+  try {
+    release = await takeTestLock({ log: (l) => console.log(l) });
+  } catch (e) {
+    console.error(`FAILED: ${(e as Error).message}`);
+    process.exit(1);
+  }
+  const held = testLockPath();
+  if (held !== null) process.env[TEST_LOCK_HELD_ENV] = held;
+  process.on("exit", () => release());
+  for (const signal of ["SIGINT", "SIGTERM"] as const)
+    process.on(signal, () => {
+      release();
+      process.exit(130);
+    });
   const groups = splitGroups(files, GROUP_COUNT);
   const untrackedBefore = untrackedFiles();
-  const results: GroupResult[] = [];
-  for (const [i, g] of groups.entries()) {
-    console.log(
-      `\n=== group ${i + 1} of ${groups.length}: ${g.length} files ===`,
-    );
-    results.push(
-      await runSplitting(g, runGroup, (f, code) =>
-        console.error(
-          `
-Bun crashed (exit code ${code}) running ${f.length} files; running them again as two halves`,
-        ),
+  const parallel = parallelFrom(process.env);
+  const started = Date.now();
+  console.log(
+    `${files.length} files in ${groups.length} groups, ${Math.min(parallel, groups.length)} groups at once (FLEET_TEST_PARALLEL sets it)`,
+  );
+  // Groups run side by side; each one's output is kept and printed whole, in group order, so the
+  // log reads as if they ran one after another.
+  const kept: string[] = groups.map(() => "");
+  const done: boolean[] = groups.map(() => false);
+  let printed = 0;
+  const flush = (): void => {
+    while (printed < groups.length && done[printed]) {
+      process.stdout.write(kept[printed] as string);
+      kept[printed] = "";
+      printed++;
+    }
+  };
+  const results = await runPool(groups, parallel, async (g, i) => {
+    const label = `group ${i + 1} of ${groups.length}`;
+    const write = (s: string): void => {
+      kept[i] += s;
+    };
+    write(`\n=== ${label}: ${g.length} files ===\n`);
+    const r = await runSplitting(g, runGroup(label, write), (f, code) =>
+      write(
+        `\nBun crashed (exit code ${code}) running ${f.length} files; running them again as two halves\n`,
       ),
     );
-  }
+    write(
+      `=== ${label} ended in ${Math.round((Date.now() - started) / 1000)} s ===\n`,
+    );
+    done[i] = true;
+    flush();
+    return r;
+  });
   const s = summarize(results);
   const untrackedAfter = untrackedFiles();
   const strays =
@@ -355,6 +464,10 @@ Bun crashed (exit code ${code}) running ${f.length} files; running them again as
       ? []
       : strayProblems(untrackedBefore, untrackedAfter);
   console.log(`\n${s.line}`);
+  const secs = Math.round((Date.now() - started) / 1000);
+  console.log(
+    `TIME: ${Math.floor(secs / 60)} min ${secs % 60} s for the whole test run`,
+  );
   for (const n of s.notes) console.log(`NOTE: ${n}`);
   for (const p of [...s.problems, ...strays]) console.error(`FAILED: ${p}`);
   process.exit(s.ok && strays.length === 0 ? 0 : 1);

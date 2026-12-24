@@ -106,6 +106,7 @@ function fleetOf(viewer: Side, day: string, calls: string[] = []) {
   });
   const log = {
     total: 4268.9,
+    logTotal: 4268.9,
     count: 445,
     costed: 400,
     newest: { date: "2026-12-02 04:39", amount: 3 },

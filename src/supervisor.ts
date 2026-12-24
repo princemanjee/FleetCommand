@@ -69,6 +69,9 @@ import {
 import type { HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import type { Terminal } from "./herdr/types.ts";
+import { asleepOf } from "./idle-sleep.ts";
+import { readLandQueue } from "./land.ts";
+import { makeRouting } from "./launch-route.ts";
 import {
   appendEvent,
   type LedgerRecord,
@@ -77,25 +80,23 @@ import {
   withLedgerLock,
 } from "./ledger.ts";
 import { ADMIRAL, SAY_KIND } from "./mailbox.ts";
+import { planSession, SESSION_EVENT } from "./native-session.ts";
 import { waitsOnOpenReport } from "./outside-block.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { type Plan, type PlanItem, readPlan } from "./plan-store.ts";
 import { isCommanderQuotaHeld } from "./quota-continue.ts";
-import { type RosterAgent, readRoster } from "./roster.ts";
-import { asleepOf } from "./idle-sleep.ts";
-import { makeRouting } from "./launch-route.ts";
-import { planSession, SESSION_EVENT } from "./native-session.ts";
 import {
-  type ResumeInput,
   type Resumed,
+  type ResumeInput,
   resumeTask,
   taskPreflight,
   uncertainMessages,
   uncertainNote,
 } from "./resume.ts";
+import { type RosterAgent, readRoster } from "./roster.ts";
 import type { PreflightDeps } from "./session-preflight.ts";
 import { SUPERVISOR_RETRIED_KIND } from "./supervisor-log.ts";
-import { lastStatus, taskHistory } from "./teardown.ts";
+import { lastStatus, lastStatusEver, taskHistory } from "./teardown.ts";
 import {
   enqueueWake,
   FIRST_MATE_ROLE,
@@ -149,14 +150,15 @@ export const SUPERVISOR_LEASE_KIND = "supervisor.lease";
 export const LABEL_AGENT = "fleet.agent";
 
 const ACTIVE_TASK_STATUSES = new Set(["todo", "doing"]);
-const NON_SUPERVISED_ROLES = new Set([
-  FIRST_MATE_ROLE,
-  "starfleet-command",
-  "tunnel",
-  "memory-hub",
-  "fighter",
-]);
-const HUMAN_SENDERS = new Set([ADMIRAL, "ty"]);
+// Functions, not Sets made at load: this module and mailbox.ts and wake-queue.ts import each other in a
+// cycle (through report.ts, inbox.ts, land.ts, director.ts), and a run that loaded this one first read
+// ADMIRAL and FIRST_MATE_ROLE before they were set (task P10.SS1.SH1.T236: orchestrator.test.ts and
+// wake-queue.test.ts failed on their own). Read imported values only inside functions here.
+const isNonSupervisedRole = (role: string): boolean =>
+  role === FIRST_MATE_ROLE ||
+  ["starfleet-command", "tunnel", "memory-hub", "fighter"].includes(role);
+const isHumanSender = (name: string): boolean =>
+  name === ADMIRAL || name === "ty";
 const PRIORITY_RANK: Record<string, number> = {
   urgent: 0,
   high: 1,
@@ -666,7 +668,7 @@ export function mentionsOf(
 
 function isSupervisedTerminal(t: Terminal): boolean {
   const role = t.labels?.[LABEL_ROLE];
-  if (role !== undefined && NON_SUPERVISED_ROLES.has(role)) return false;
+  if (role !== undefined && isNonSupervisedRole(role)) return false;
   return true;
 }
 
@@ -790,7 +792,7 @@ function findHumanAsk(
     const to = typeof r.data?.to === "string" ? r.data.to : "";
     const text = typeof r.data?.text === "string" ? r.data.text : "";
     if (from === agent) return null; // already answered
-    if (!HUMAN_SENDERS.has(from)) continue;
+    if (!isHumanSender(from)) continue;
     const isTeam = to === "" || to === "all";
     const matches =
       to === agent ||
@@ -1277,6 +1279,17 @@ export async function runSupervisorPass(
       autorestart: boolean;
     }> = [];
 
+    const landing = (() => {
+      try {
+        return new Set(
+          readLandQueue(dock.path)
+            .filter((e) => e.state !== "landed")
+            .map((e) => e.task),
+        );
+      } catch {
+        return new Set<string>();
+      }
+    })();
     const dispatchedTasks = new Set<string>();
     for (const r of records) {
       if (r.kind === "ship.dispatch" && typeof r.data?.task === "string")
@@ -1313,6 +1326,15 @@ export async function runSupervisorPass(
         item === undefined ||
         item.level !== "task" ||
         !ACTIVE_TASK_STATUSES.has(item.status)
+      )
+        continue;
+      // Task P10.SS1.SH1.T235: an accepted Task, one on the landing queue, or one whose own last
+      // report (across every dispatch, a catch-up worker's included) is done belongs to its landing
+      // now, never to an agent to resume.
+      if (
+        item.accepted !== undefined ||
+        landing.has(taskId) ||
+        lastStatusEver(records, taskId) === "done"
       )
         continue;
       const className =
@@ -1897,14 +1919,14 @@ function collectPendingChatTargets(
       if (typeof r.data?.delivered === "string" && r.data.delivered !== "")
         continue;
       if (to !== "" && to !== "all") {
-        if (to !== from && !HUMAN_SENDERS.has(to))
+        if (to !== from && !isHumanSender(to))
           who.set(to, { why: "direct", id: r.id, ts: r.ts });
         continue;
       }
       const ms = mentionsOf(rosterNames, text).filter((n) => n !== from);
       for (const n of ms)
         who.set(n, { why: "mention", text, id: r.id, ts: r.ts });
-      if (ms.length === 0 && HUMAN_SENDERS.has(from)) {
+      if (ms.length === 0 && isHumanSender(from)) {
         const answerer = teamAnswerer(lead);
         if (answerer !== from)
           who.set(answerer, { why: "lead", text, id: r.id, ts: r.ts });

@@ -857,6 +857,65 @@ describe("watcher supervisor rules (unit)", () => {
     });
   }
 
+  // Task P10.SS1.SH1.T235: P30.SS1.SH1.T2 was resumed four times after the First Mate closed it,
+  // though it was accepted and only its landing had failed. An accepted Task, or one whose own
+  // report is done (also before a later catch-up dispatch), is never auto-restarted.
+  for (const why of ["accepted", "done before a catch-up dispatch"]) {
+    test(`a doing task that is ${why} is never auto-restarted`, async () => {
+      const home = joinPath(PLAT, base, `u-${why.replace(/\W+/g, "-")}`);
+      const repo = await makeSpacedock(`closed-${why.length}`, home, [
+        { id: "T1", title: "Landing failed on load", status: "doing" },
+      ]);
+      const dockName = readSpacedockRegistry(home)[0]?.name as string;
+      const mirrorDir = spacedockMirrorDir(repo, { fleetHome: home });
+      const dispatch = () =>
+        appendEvent(
+          repo,
+          {
+            kind: DISPATCH_EVENT,
+            data: {
+              task: "T1",
+              spacedock: dockName,
+              class: "claude-code",
+              kind: "build",
+            },
+          },
+          { mirrorDir },
+        );
+      await dispatch();
+      if (why === "accepted")
+        await acceptItem(repo, "T1", "accepted for the test");
+      else {
+        await appendEvent(
+          repo,
+          {
+            kind: REPORT_KIND,
+            actor: "cmd-T1",
+            data: { state: "done", line: "built it" },
+          },
+          { mirrorDir },
+        );
+        await dispatch(); // a catch-up worker on the same Task, then closed
+      }
+      const launched: string[] = [];
+      const actions = await runSupervisorPass(
+        scriptedCore([]).client,
+        createSupervisorRuntime(0),
+        {
+          fleetHome: home,
+          wakes: wakeQueuePaths(home),
+          now: 100_000,
+          getProviderLeftPct: () => 80,
+          restartLaunch: async (_c, req) => {
+            launched.push(req.agent);
+          },
+        },
+      );
+      expect(actions.some((a) => a.kind === "restart")).toBe(false);
+      expect(launched).toEqual([]);
+    });
+  }
+
   test("unanswered fresh human message wakes a stopped roster agent with autorestart on", async () => {
     const home = joinPath(PLAT, base, "u-human-ask");
     const repo = await makeSpacedock("zeta", home, []);
@@ -1302,8 +1361,8 @@ describe("screens have no supervisor or nudge timers", () => {
     expect(text).toContain("resetRestarts");
   });
 
-  test("mods/fleet-view/main.js does not start a screen supervisor", () => {
-    const text = readFileSync(joinPath(PLAT, modDir, "main.js"), "utf8");
+  test("mods/fleet-view/views.js does not start a screen supervisor", () => {
+    const text = readFileSync(joinPath(PLAT, modDir, "views.js"), "utf8");
     expect(text).not.toContain("startSupervisor");
     expect(text).not.toContain("./supervisor.js");
   });

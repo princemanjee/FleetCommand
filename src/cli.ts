@@ -49,6 +49,7 @@ import {
 import { runDecommissionCommand } from "./decommission.ts";
 import { readOnlyRefusal } from "./deep-search.ts";
 import { runDevEntry } from "./dev-entry.ts";
+import { runDirectorCommand } from "./director-cli.ts";
 import { runDispatchCommand } from "./dispatch-cli.ts";
 import { runDoctorCommand } from "./doctor.ts";
 import { runEventsCommand } from "./events-cli.ts";
@@ -67,7 +68,6 @@ import {
 import { runPrCommand } from "./forge.ts";
 import { runForkCommand } from "./fork-cli.ts";
 import { runFsJsonCommand } from "./fs-json.ts";
-import { runOwnerEditCommand } from "./owner-edit.ts";
 import { runGateCommand } from "./gate.ts";
 import { isGitJsonVerb, runGitJsonCommand } from "./git-json-cli.ts";
 import { runHcCommand } from "./hc-cli.ts";
@@ -86,6 +86,7 @@ import { realThrowawayReason } from "./install-scope.ts";
 import { runLandCommand } from "./land-cli.ts";
 import { LedgerError } from "./ledger.ts";
 import { runLessonCommand } from "./lesson-cli.ts";
+import { runLiveStoreCommand } from "./live-store-cli.ts";
 import { runLoopCommand } from "./loop-cli.ts";
 import { runMailboxCommand } from "./mailbox.ts";
 import { runMarksCommand } from "./mailbox-marks.ts";
@@ -93,6 +94,7 @@ import { runMemoryCommand } from "./memory-cli.ts";
 import { runMigrate } from "./migrate.ts";
 import { runAssimilate, runScreenNewAssimilation } from "./new-assimilation.ts";
 import { runOrchestratorCommand } from "./orchestrator-cli.ts";
+import { runOwnerEditCommand } from "./owner-edit.ts";
 import { runOwnerCommand } from "./owner-wait.ts";
 import { runPermissionCommand } from "./permission-hook.ts";
 import { runPlanCommand } from "./plan-command.ts";
@@ -106,6 +108,7 @@ import { REA_RUN_TIMEOUT } from "./rea-run.ts";
 import { runRepoSyncCommand } from "./repo-sync-cli.ts";
 import { ReportError, report } from "./report.ts";
 import { runReportQuery } from "./report-cli.ts";
+import { runRewindCommand } from "./rewind-cli.ts";
 import { runRosterCommand } from "./roster.ts";
 import { runRouteCommand } from "./route.ts";
 import { runScreenCheck } from "./screen-check.ts";
@@ -143,7 +146,6 @@ import { runSpendPanelCommand } from "./spend-panel.ts";
 import { installFleetCa } from "./starfleet-tls.ts";
 import { runStatusCommand, writeStatusFile } from "./status.ts";
 import { runSupervisorCommand } from "./supervisor-log.ts";
-import { runDirectorCommand } from "./director-cli.ts";
 import { MEMORY_COMMANDS, runTeamMemoryCommand } from "./team-memory.ts";
 import { runTeardownCommand } from "./teardown-cli.ts";
 import { runTeleportCommand } from "./teleport-cli.ts";
@@ -152,7 +154,6 @@ import { runTopologyCommand } from "./topology.ts";
 import { installedFleetctl, runUpgradeCommand } from "./upgrade.ts";
 import { getVersion } from "./version.ts";
 import { runWakeCommand } from "./wake-cli.ts";
-import { runRewindCommand } from "./rewind-cli.ts";
 import { runWasteCommand } from "./waste.ts";
 import {
   ensureWatcher,
@@ -160,8 +161,8 @@ import {
   runWatchCommand,
 } from "./watch-cli.ts";
 import { switchWindow } from "./window-layout.ts";
+import { runTaskAccept, runTaskProof } from "./window-proof-cli.ts";
 import { runWorkflowCommand } from "./workflow-cli.ts";
-import { runLiveStoreCommand } from "./live-store-cli.ts";
 
 export const HELP_LINES: readonly string[] = [
   "Usage: fleetctl <command> [options]",
@@ -172,7 +173,7 @@ export const HELP_LINES: readonly string[] = [
   "  task add --title <text>     Add a task to the plan",
   "  task list                   List tasks and their status",
   "  task show <id>              Show task details and acceptance",
-  "  task accept <id> <words>    Accept a completed task",
+  "  task accept <id> <words>    Accept a completed task (a FleetView change needs task proof)",
   "  dispatch <task>             Start an agent on a task in an isolated copy",
   "  agent ls                    List running agents and their state",
   "  inbox send <task> <line>    Send a message to an agent",
@@ -667,6 +668,12 @@ export function main(
     err("Usage: fleetctl spacedock ls [--strays] [--json]");
     return 1;
   }
+  // The window-proof gate (task P10.SS1.SH1.T233) runs before `task accept`; `task proof` records it.
+  if (args[0] === "task" && (args[1] === "accept" || args[1] === "proof"))
+    return (args[1] === "accept" ? runTaskAccept : runTaskProof)(
+      args.slice(2),
+      { out, err, home: homedir() },
+    );
   if (args[0] === "plan" || args[0] === "task")
     return runPlanCommand(args[0], args.slice(1), {
       out,
@@ -688,6 +695,11 @@ export function main(
   if (args[0] === "inbox")
     return runInboxCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "chat") return runChatCommand(args.slice(1), { out, err });
+  // Every owner input kept three times (task P10.SS1.SH1.T234).
+  if (args[0] === "owner-inputs")
+    return import("./owner-inputs.ts").then((m) =>
+      m.runOwnerInputsCommand(args.slice(1), { out, err }),
+    );
   // The Mailbox's done and snoozed marks live in the fleet home, not a spacedock (task P10.SS1.SH1.T91).
   if (args[0] === "mailbox" && (args[1] === "marks" || args[1] === "mark"))
     return runMarksCommand(args.slice(1), { out, err });

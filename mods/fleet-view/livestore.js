@@ -1,43 +1,51 @@
-// The window's live client (task P26.SS3.SH1.T1, ticket .scratch/live-store/issues/07-window-live-client.md).
+// The window's live values (task P26.SS3.SH1.T1; reworked by task P10.SS1.SH1.T231 to the owner's spec of 21 Dec 2026).
 //
-// FleetView keeps one WebSocket to the live store (NATS with JetStream on the Mac) and speaks the NATS client protocol
-// over it: CONNECT as this machine's window user, read every key of the buckets the pages use (one ephemeral push
-// consumer per bucket, `last_per_subject`, the way a key-value watch works), then follow each change on the same
-// consumer. Every value goes into one LiveValues, which lib.js holds as FleetView's source of fleet data.
-// On a break it tries again after 1 s, doubling to 30 s, and reads every key again. It saves what it holds to
-// <fleet home>/live/last.json, whole and by rename, at most every 5 s.
+// The owner, 08:50: "all i wanted twas a data store wityh the vaalues chacherd so i would stop[ seeing brroken and
+// bloank screeens and instead it always hgad the most reccentr information polled from the cerver updatyed efvery
+// copupole m,inute3s or when it was clicked i mean RSSS feedss are that simple.. and work" (docs/decisions.md).
+//
+// So FleetView polls the live store (NATS with JetStream on the Mac) like a feed reader: every POLL_EVERY_MS, and at
+// once when the owner clicks, it opens a WebSocket, signs in as this machine's window user, reads every key of the
+// buckets the pages use in pages it asks for one after another (batched direct gets: a bucket keeps one message per
+// key), reads the Ship's Log tail, and closes. Every value goes into one LiveValues, which lib.js holds as FleetView's
+// source of fleet data; the pages draw from it at once, from live/last.json before the first poll. A poll that fails
+// keeps every value and the pages say "as of <time>"; the next try follows in POLL_DOWN_MS. Every wait has a time
+// limit, so nothing sits on a dead socket.
+// Before this, one push consumer per bucket sent all ~17,000 values (13 MB) at once and then followed each change. The
+// Herdr window's socket could not take the burst: the store logged "Write Error" or "Client Closed" for every try,
+// and a window whose socket died part way waited forever on "loading" (the PC from 08:08 on 21 Dec 2026, the Mac too).
+// After each poll that changed a value, the values are saved to <fleet home>/live/last.json, whole and by rename.
 //
 // No imports: the same file runs under Bun (tests, against a temporary nats-server) and in the Herdr mod runtime,
 // which has no npm packages, no setTimeout and no TextDecoder. Everything that touches the world (the socket, the
 // password, the clock, sleeping, files) comes in as a function; livestart.js passes the window's own.
 
+import { keyMatches } from "./pagereads.js";
+
 /** The key buckets the pages read (src/livestore-keys.ts BUCKETS), and the Ship's Log stream. */
 export const BUCKETS = ["fleet", "agents", "decisions", "tasks", "spacedocks", "spend", "bugs", "assimilations"];
 export const LOG_STREAM = "LOG";
-/** The Ship's Log lines read at connect; later lines arrive as they are written. */
+/** The Ship's Log lines read by each poll. */
 export const LOG_TAIL = 200;
 /** The most Ship's Log lines held in memory. */
 export const LOG_KEEP = 1000;
+/** The first look back for one project's newest lines, in lines of the whole log; four times as far each time it is too few. */
+export const LOG_LOOK_BACK = 2000;
 
-export const BACKOFF_FIRST_MS = 1000;
-export const BACKOFF_MAX_MS = 30000;
-export const SAVE_EVERY_MS = 5000;
-/** A client PING this often; a PING still unanswered at the next one means the connection is dead. */
-export const PING_EVERY_MS = 30000;
-/** How long the store has to answer the sign-in or one request. */
+/** A poll this often (the owner, 23 Dec: every 5 minutes; every 2 was needless load), and at once on a click. */
+export const POLL_EVERY_MS = 300000;
+/** After a poll that failed, the next one this soon, so a store that comes back is read within seconds. */
+export const POLL_DOWN_MS = 10000;
+/** A whole poll ends by this time, whatever happens. */
+export const POLL_LIMIT_MS = 120000;
+/** How long the store has to answer the sign-in, one request, or the next value of a page being read. */
 export const ANSWER_MS = 10000;
-/** How often a bucket that did not exist yet is asked for again while connected. */
-export const MISSING_RETRY_MS = 30000;
-/** Task P26.SS5.SH1.T1: the window waits at most this long between tries while the store is down, so a store that comes
- * back is read again quickly (the back-off alone reaches 30 s). livestart.js passes it as `retryMaxMs`.
- * Task P10.SS1.SH1.T222: 0.5 s, so live values return within 2 s of the store answering (a refused try costs nothing). */
-export const DOWN_RETRY_MAX_MS = 500;
-
-/** Wait before try number `attempt` (0 = the first retry): 1 s, 2 s, 4 s ... at most 30 s. */
-export function backoffMs(attempt) {
-  const n = Math.max(0, Math.floor(Number(attempt) || 0));
-  return Math.min(BACKOFF_MAX_MS, BACKOFF_FIRST_MS * 2 ** Math.min(n, 15));
-}
+/** One page of a bucket: at most this many values, and about this many bytes. */
+export const PAGE_BATCH = 400;
+export const PAGE_BYTES = 256 * 1024;
+/** Exact keys asked for in one batched get. */
+export const KEYS_BATCH = 100;
+export const SAVE_EVERY_MS = 5000;
 
 // ---------------------------------------------------------------------------------------------------------------
 // UTF-8 by hand (the mod runtime has no TextEncoder or TextDecoder).
@@ -190,6 +198,18 @@ export function pendingOf(reply) {
   return Number.isFinite(n) ? n : null;
 }
 
+// Supervisor's message 15: two 32-bit FNV-1a passes (different seeds) and the length, so a change is told without
+// keeping the value's text: the raw texts were a second copy of every value in the window's memory.
+export function textSig(text) {
+  let a = 0x811c9dc5, b = 0x01000193 ^ 0x5bd1e995;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193);
+    b = Math.imul(b ^ c, 0x5bd1e995) ^ (b >>> 13);
+  }
+  return `${text.length}.${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`;
+}
+
 function parseValue(text) {
   if (text === "") return "";
   try { return JSON.parse(text); } catch { return text; }
@@ -207,6 +227,8 @@ export class LiveValues {
     this.bucketRevs = {};
     /** When the last change arrived (ms), for the pages' "as of" note. */
     this.asOf = null;
+    /** Task P10.SS1.SH1.T231: every key of every bucket was read once (a first load that finished, or a whole saved copy). */
+    this.complete = false;
     this.listeners = new Set();
   }
   bucket(name) {
@@ -235,7 +257,7 @@ export class LiveValues {
   toJSON(savedAt) {
     const buckets = {};
     for (const [b, m] of this.buckets) { const o = (buckets[b] = {}); for (const [k, v] of m) o[k] = v; }
-    return { savedAt: savedAt == null ? null : new Date(savedAt).toISOString(), asOf: this.asOf == null ? null : new Date(this.asOf).toISOString(), buckets };
+    return { savedAt: savedAt == null ? null : new Date(savedAt).toISOString(), asOf: this.asOf == null ? null : new Date(this.asOf).toISOString(), complete: this.complete, buckets };
   }
 }
 
@@ -246,6 +268,52 @@ export class LiveValues {
 /** The name of one save's new file in the fleet home, before `fleetctl screen live-save` renames it. */
 export function liveTmpName(now = Date.now()) {
   return `live-last.${Math.floor(now).toString(36)}-${Math.random().toString(36).slice(2, 8)}.tmp`;
+}
+
+// The window's writeTextFile and readTextFile refuse a file over 1 MiB, and the real values are 16 MB (task
+// P10.SS1.SH1.T231: every save failed, so a restarted window drew blank pages). A long copy is saved as parts, and
+// last.json is then a small index of them; `fleetctl screen live-save` moves the parts in before the index.
+
+/** Characters in one part: under 1 MiB as UTF-8 even at three bytes a character. */
+export const PART_CHARS = 300000;
+
+/**
+ * The files one save writes into the fleet home, in order: `[{ name, text }]`, the last one named `tmp` (a
+ * liveTmpName) and given to `screen live-save`.
+ */
+export function savedFiles(text, tmp) {
+  if (text.length <= PART_CHARS) return [{ name: tmp, text }];
+  const id = tmp.slice("live-last.".length, -".tmp".length);
+  const parts = [];
+  for (let at = 0; at < text.length; ) {
+    let end = Math.min(at + PART_CHARS, text.length);
+    // Never cut between the two halves of one character.
+    const last = text.charCodeAt(end - 1);
+    if (end < text.length && last >= 0xd800 && last < 0xdc00) end--;
+    parts.push({ name: `live-last.${id}.${parts.length}.tmp`, text: text.slice(at, end) });
+    at = end;
+  }
+  return [...parts, { name: tmp, text: JSON.stringify({ liveParts: parts.length, id }) }];
+}
+
+/**
+ * The saved copy's text: `read(name)` resolves with a file of <fleet home>/live, or null. Null when there is none, or
+ * a part stays missing (a save that replaced it mid-read is read again).
+ */
+export async function readSaved(read) {
+  for (let tries = 0; tries < 3; tries++) {
+    const text = await read("last.json");
+    if (text == null || !text.startsWith('{"liveParts":')) return text ?? null;
+    const { liveParts, id } = JSON.parse(text);
+    const parts = [];
+    for (let n = 0; n < liveParts; n++) {
+      const part = await read(`part.${id}.${n}.json`);
+      if (part == null) break;
+      parts.push(part);
+    }
+    if (parts.length === liveParts) return parts.join("");
+  }
+  return null;
 }
 
 /**
@@ -289,19 +357,35 @@ export function parseJoin(text) {
   return { machine: j.machine, host: j.host, wsPort: Number(j.wsPort) > 0 ? Number(j.wsPort) : 8080 };
 }
 
+/** A store on this computer only (127.0.0.1, ::1, localhost). */
+export const isLoopbackHost = (host) => /^(127\.\d+\.\d+\.\d+|::1|\[::1\]|localhost)$/i.test(String(host ?? "").trim());
+
+/**
+ * Task P10.SS1.SH1.T231: a window whose Herdr home is a temporary folder (a proof or a test: dev/proof-window.ts makes
+ * one with mkdtemp) never signs in to a real store under a real machine's name. It may use a throwaway store on this
+ * computer only. Returns the sentence to show when it must not connect, else null.
+ */
+export function proofWindowRefusal(appHome, join) {
+  if (!join || isLoopbackHost(join.host)) return null;
+  const p = String(appHome ?? "").replace(/\\/g, "/").toLowerCase();
+  const temp = /\/appdata\/local\/temp\/|^\/tmp\/|^\/private\/tmp\/|^\/var\/folders\/|^\/private\/var\/folders\//.test(p);
+  return temp ? `This is a proof window (its Herdr home is a temporary folder): it never signs in to the live store at ${join.host}.` : null;
+}
+
 /**
  * Start the live connection when this machine joined the store: `readJoin()` resolves with join.json's text or null.
  * A machine that never joined gets no connection (null), and its pages keep today's reads.
- * Also saves the values to last.json (`saveFile(text)`) at most every 5 s once they change.
+ * Saves the values to last.json (`saveFile(text)`) after each poll that changed something.
  */
 export async function startLive(o) {
   const join = parseJoin(await Promise.resolve(o.readJoin()).catch(() => null));
   if (!join) { try { o.onState?.({ phase: "off", error: null }); } catch {} return null; }
-  if (o.saveFile) {
-    const saver = createSaver({ save: () => o.saveFile(JSON.stringify(o.values.toJSON((o.now ?? Date.now)()))), sleep: o.sleep, now: o.now, every: o.saveEvery });
-    o.values.onChange(() => saver.changed());
-  }
-  const client = createLiveClient({ ...o, join });
+  const refused = proofWindowRefusal(o.appHome, join);
+  if (refused) { try { o.onState?.({ phase: "off", error: refused }); } catch {} return null; }
+  let saver = null;
+  if (o.saveFile) saver = createSaver({ save: () => o.saveFile(JSON.stringify(o.values.toJSON((o.now ?? Date.now)()))), sleep: o.sleep, now: o.now, every: o.saveEvery });
+  const onLive = (changed) => { if (changed) saver?.changed(); try { o.onLive?.(); } catch {} };
+  const client = createLiveClient({ ...o, join, onLive });
   client.run();
   return client;
 }
@@ -318,23 +402,26 @@ export function plainError(e, { host, user, pass } = {}) {
   let s;
   if (e instanceof AuthError) s = `The live store${where} refused this window's sign-in (${user}); run fleetctl livestore join again.`;
   else if (e?.noPassword) s = `This machine has no live store password; run fleetctl livestore join.`;
-  else if (e instanceof StaleError) s = `The live store${where} stopped answering; connecting again.`;
-  else if (e?.unreachable) s = `The live store${where} cannot be reached; trying again.`;
-  else if (/closed|reset|eof|broken pipe/i.test(String(e?.message ?? e))) s = `The live store${where} closed the connection; connecting again.`;
-  else s = `The live connection${where} broke (${String(e?.message ?? e).split(/\r?\n/)[0]}); connecting again.`;
+  else if (e instanceof StaleError) s = `The live store${where} stopped answering; asking again shortly.`;
+  else if (e?.unreachable) s = `The live store${where} cannot be reached; asking again shortly.`;
+  else if (/closed|reset|eof|broken pipe/i.test(String(e?.message ?? e))) s = `The live store${where} closed the connection; asking again shortly.`;
+  else s = `The live connection${where} broke (${String(e?.message ?? e).split(/\r?\n/)[0]}); asking again shortly.`;
   return pass ? s.split(pass).join("***") : s;
 }
 
 /**
- * The live connection. Options:
+ * The live poller. Options:
  * - join: { machine, host, wsPort } from <fleet home>/live-store/join.json
  * - connect(url): resolves with a socket { read(), write(data), close() } (the mod runtime's websocket module)
  * - password(): resolves with { ok, value } or { ok: false, err } (fleetctl secret get livestore-window)
  * - values: the LiveValues to fill
  * - sleep(ms), now()
- * - onState(state): the connection's state changed
- * - onBatch(): a read from the socket changed values (redraw)
- * - onSaved / save(text): writes last.json (optional)
+ * - onState(state): the poller's state changed
+ * - onBatch(): values changed (redraw)
+ * - onLive(changed): a poll finished well; `changed` says whether any value changed
+ * - cursors: a Map the caller keeps (and may save): per read, the stream's birth and the last sequence read (pollOne(reads))
+ * - everyMs / downMs / pollLimitMs / answerMs / pageBatch / pageBytes: tests shorten them
+ * Returns { run, state(), pollNow(), drop(), stop() }.
  */
 export function createLiveClient(o) {
   const join = o.join;
@@ -347,77 +434,63 @@ export function createLiveClient(o) {
   const buckets = o.buckets ?? BUCKETS;
   const logTail = o.logTail ?? LOG_TAIL;
   const answerMs = o.answerMs ?? ANSWER_MS;
-  const pingMs = o.pingMs ?? PING_EVERY_MS;
-  const missingMs = o.missingMs ?? MISSING_RETRY_MS;
-  const retryMax = o.retryMaxMs ?? BACKOFF_MAX_MS;
+  const everyMs = o.everyMs ?? POLL_EVERY_MS;
+  const downMs = o.downMs ?? POLL_DOWN_MS;
+  const pollLimitMs = o.pollLimitMs ?? POLL_LIMIT_MS;
   let pass = null;
   let stopped = false;
   let sock = null;
-  let sessionNo = 0;
-  const state = { phase: "connecting", error: null, user, host, connects: 0, reads: 0, attempt: 0, nextTryAt: null, liveAt: null };
+  let poke = null; // resolves the wait between polls (pollNow)
+  // A signature of the text each key last had (textSig), so a poll that brings the same value changes nothing and redraws nothing.
+  const raw = new Map();
+  const cursors = o.cursors ?? new Map();
+  const rawKey = (b, k) => `${b}\u0000${k}`;
+  const state = { phase: values.size() > 0 ? "loading" : "connecting", error: null, user, host, polls: 0, reads: 0, polling: false, liveAt: null, nextPollAt: null };
   const setState = (patch) => { Object.assign(state, patch); try { o.onState?.({ ...state }); } catch {} };
+  // Resolves once `ms` have passed by the clock (a caller's sleep may wake early, as the screen check's does).
+  const after = async (ms) => { const end = now() + ms; for (let left = ms; left > 0; left = end - now()) await sleep(left); };
 
-  const timeout = (ms, what) => Promise.resolve(sleep(ms)).then(() => { throw new StaleError(`no answer to ${what} in ${ms} ms`); });
-
-  async function session() {
-    const my = ++sessionNo;
-    const live = () => !stopped && my === sessionNo;
+  async function pollOnce(reads = null) {
     if (pass == null) {
       const r = await o.password();
       if (!r?.ok || !r.value) { const e = new Error(r?.err ?? "no password"); e.noPassword = true; throw e; }
       pass = r.value;
     }
-    try { sock = await o.connect(url); } catch (e) { const x = new Error(String(e?.message ?? e)); x.unreachable = true; throw x; }
+    const c = Promise.resolve().then(() => o.connect(url));
+    let late = false;
+    try {
+      sock = await Promise.race([c, after(answerMs).then(() => { late = true; throw new Error(`no answer in ${answerMs} ms`); })]);
+    } catch (e) {
+      if (late) c.then((x) => { try { x.close(); } catch {} }, () => {});
+      const x = new Error(String(e?.message ?? e)); x.unreachable = true; throw x;
+    }
     const s = sock;
     const parser = new NatsParser();
-    const id = `${Math.random().toString(36).slice(2)}${now().toString(36)}`;
-    const inbox = `_INBOX.${id}`;
-    const waiting = new Map(); // reply subject -> { resolve, reject }
-    const watches = new Map(); // sid -> { bucket, prefix, pending, seen, loaded, isLog }
-    let nextSid = 1, seq = 0, pongs = [], failed = null, gotInfo = null;
+    const inbox = `_INBOX.${Math.random().toString(36).slice(2)}${now().toString(36)}`;
+    const waiting = new Map(); // reply subject -> { take(msg), reject(e) }
+    let seq = 0, failed = null, gotInfo = null, onFailed = null;
     const infoP = new Promise((res) => { gotInfo = res; });
-    const send = (text) => s.write(text);
+    // Settles when the poll fails: every wait races it, so nothing waits on a socket whose read never returns.
+    const failedP = new Promise((res) => { onFailed = res; });
+    const dead = () => failedP.then(() => { throw failed; });
+    const send = (text) => Promise.resolve(s.write(text)).catch((e) => fail(e));
     const fail = (e) => {
       if (failed) return;
       failed = e;
       for (const w of waiting.values()) w.reject(e);
       waiting.clear();
-      for (const p of pongs) p.reject(e);
-      pongs = [];
       try { s.close(); } catch {}
+      onFailed();
     };
-    const pong = () => new Promise((resolve, reject) => { if (failed) reject(failed); else pongs.push({ resolve, reject }); });
-    const request = (subject, payload) => {
-      if (failed) return Promise.reject(failed);
-      const reply = `${inbox}.r.${++seq}`;
-      const p = new Promise((resolve, reject) => waiting.set(reply, { resolve, reject }));
-      send(`PUB ${subject} ${reply} ${utf8Encode(payload).length}\r\n${payload}\r\n`).catch(fail);
-      return Promise.race([p, timeout(answerMs, subject)]).finally(() => waiting.delete(reply));
-    };
-
-    // Reading: one loop for the life of the socket.
-    let changed = false;
-    const onMsg = (m) => {
-      const w = waiting.get(m.subject);
-      if (w) { waiting.delete(m.subject); w.resolve(m); return; }
-      const watch = watches.get(m.sid);
-      if (!watch || m.status === 100) return; // a heartbeat or flow-control message: nothing to keep
-      if (!m.subject.startsWith(watch.prefix)) return;
-      const key = m.subject.slice(watch.prefix.length);
-      const kvop = headerOf(m.headers, "KV-Operation");
-      const at = now();
-      if (kvop === "DEL" || kvop === "PURGE") values.set(watch.bucket, key, undefined, at);
-      else {
-        values.set(watch.bucket, key, parseValue(m.data), at);
-        if (watch.isLog) trimLog(watch.bucket);
-      }
-      changed = true;
-      if (!watch.loaded) {
-        watch.seen.add(key);
-        watch.got++;
-        const left = pendingOf(m.reply);
-        if (left === 0 || (left == null && watch.created && watch.got >= watch.pending)) loadedOne(watch);
-      }
+    let changed = false, anyChange = false;
+    const put = (bucket, key, data, del) => {
+      const rk = rawKey(bucket, key);
+      if (del) { raw.delete(rk); if (values.has(bucket, key)) { values.set(bucket, key, undefined); changed = anyChange = true; } return; }
+      const sig = textSig(data);
+      if (raw.get(rk) === sig && values.has(bucket, key)) return;
+      raw.set(rk, sig);
+      values.set(bucket, key, parseValue(data));
+      changed = anyChange = true;
     };
     const pump = (async () => {
       try {
@@ -425,156 +498,266 @@ export function createLiveClient(o) {
           const data = await s.read();
           if (data == null) throw new Error("the store closed the connection");
           for (const op of parser.push(data)) {
-            if (op.op === "MSG") onMsg(op);
-            else if (op.op === "PING") send("PONG\r\n").catch(fail);
-            else if (op.op === "PONG") pongs.shift()?.resolve();
+            if (op.op === "MSG") waiting.get(op.subject)?.take(op);
+            else if (op.op === "PING") send("PONG\r\n");
+            else if (op.op === "PONG") waiting.get("PONG")?.take(op);
             else if (op.op === "INFO") gotInfo(op.info);
             else if (op.op === "ERR") {
               const t = op.text.toLowerCase();
               if (t.includes("authorization") || t.includes("authentication")) fail(new AuthError(op.text));
-              else if (t.includes("permissions violation")) { /* one subject refused: the request that used it times out */ }
-              else fail(new Error(`the store said: ${op.text}`));
+              else if (!t.includes("permissions violation")) fail(new Error(`the store said: ${op.text}`));
             }
           }
           if (changed) { changed = false; try { o.onBatch?.(); } catch {} }
         }
       } catch (e) { fail(e); }
     })();
-
-    // Every key of a bucket has arrived: drop the keys that did not come again (deleted while away).
-    let loadedCount = 0, toLoad = 0, allLoaded = null;
-    const allP = new Promise((res) => { allLoaded = res; });
-    function loadedOne(w) {
-      if (w.loaded) return;
-      w.loaded = true;
-      if (!w.isLog) for (const k of values.keys(w.bucket)) if (!w.seen.has(k)) { values.set(w.bucket, k, undefined, now()); changed = true; }
-      w.seen = null;
-      if (++loadedCount === toLoad) allLoaded();
-    }
-    function trimLog(bucket) {
-      const m = values.bucket(bucket);
-      if (m.size <= (o.logKeep ?? LOG_KEEP)) return;
-      const drop = m.size - (o.logKeep ?? LOG_KEEP);
-      let i = 0;
-      for (const k of [...m.keys()]) { if (i++ >= drop) break; m.delete(k); }
-    }
-
-    async function watch(stream, bucket, filter, deliver) {
-      const sid = String(nextSid++);
-      const subject = `${inbox}.w.${sid}`;
-      const w = { bucket, prefix: filter.slice(0, -1), pending: 0, got: 0, seen: new Set(), loaded: false, isLog: stream === LOG_STREAM };
-      watches.set(sid, w);
-      await send(`SUB ${subject} ${sid}\r\n`);
-      const cfg = { deliver_subject: subject, ack_policy: "none", max_deliver: 1, filter_subject: filter, mem_storage: true, num_replicas: 1, inactive_threshold: 300e9, ...deliver };
-      const m = await request(`$JS.API.CONSUMER.CREATE.${stream}`, JSON.stringify({ stream_name: stream, config: cfg }));
-      if (m.status === 503) { watches.delete(sid); await send(`UNSUB ${sid}\r\n`); return "missing"; }
-      let j = {};
-      try { j = JSON.parse(m.data); } catch {}
-      if (j.error) {
-        watches.delete(sid);
-        await send(`UNSUB ${sid}\r\n`);
-        if (j.error.err_code === 10059 || j.error.code === 404) return "missing";
-        throw new Error(`reading ${bucket}: ${j.error.description ?? j.error.code}`);
-      }
-      // Deliveries can come before this answer; the reply subject of each says how many are still to come.
-      w.pending = Number(j.num_pending ?? 0);
-      w.created = true;
-      if (w.got === 0 && w.pending === 0) loadedOne(w);
-      return "ok";
-    }
-    async function watchBucket(b) {
-      return watch(`KV_${b}`, b, `$KV.${b}.>`, { deliver_policy: "last_per_subject", headers_only: false });
-    }
-    async function watchLog() {
+    // One answer, or several messages ending in a status (a batched read): `take(msg)` returns true when done. Fails the
+    // poll when nothing comes for answerMs.
+    const ask = (subject, payload, take) => {
+      if (failed) return Promise.reject(failed);
+      const reply = subject === "PING" ? "PONG" : `${inbox}.${++seq}`;
+      let at = now(), done = null, refuse = null;
+      const p = new Promise((res, rej) => { done = res; refuse = rej; });
+      waiting.set(reply, { reject: (e) => refuse(e), take(m) { at = now(); try { const r = take(m); if (r !== undefined) { waiting.delete(reply); done(r); } } catch (e) { waiting.delete(reply); refuse(e); } } });
+      if (subject === "PING") send("PING\r\n");
+      else send(`PUB ${subject} ${reply} ${utf8Encode(payload).length}\r\n${payload}\r\n`);
+      const stall = async () => {
+        for (;;) {
+          await sleep(answerMs);
+          if (!waiting.has(reply) || failed) return new Promise(() => {});
+          if (now() - at >= answerMs) throw new StaleError(`no answer to ${subject} in ${answerMs} ms`);
+        }
+      };
+      return Promise.race([p, stall(), dead()]).finally(() => waiting.delete(reply));
+    };
+    // One page of a batched direct get: up to `batch` messages, then "204 EOB" (Nats-Num-Pending: how many are left) or
+    // "404" (nothing left). Resolves { last, left } or { missing } (no such stream).
+    const page = (stream, prefix, from, batch, onMsg, filter = ">") => {
       let last = 0;
-      try {
-        const m = await request(`$JS.API.STREAM.INFO.${LOG_STREAM}`, "");
-        const j = JSON.parse(m.data || "{}");
-        if (j.error) return "missing";
-        last = Number(j.state?.last_seq ?? 0);
-      } catch (e) { if (e instanceof StaleError) throw e; return "missing"; }
-      return watch(LOG_STREAM, "log", "log.>", { deliver_policy: "by_start_sequence", opt_start_seq: Math.max(1, last - logTail + 1) });
+      const body = JSON.stringify({ seq: Math.max(1, from), batch, max_bytes: o.pageBytes ?? PAGE_BYTES, next_by_subj: `${prefix}${filter}` });
+      return ask(`$JS.API.DIRECT.GET.${stream}`, body, (m) => {
+        if (m.status === 204) { const n = Number(headerOf(m.headers, "Nats-Num-Pending") ?? 0); return { last, left: Number.isFinite(n) ? n : 0 }; }
+        if (m.status === 404) return { last, left: 0 };
+        if (m.status === 503) return { missing: true };
+        if (m.status != null && m.status >= 300) throw new Error(`reading ${stream}: the store answered ${m.status}`);
+        const sq = Number(headerOf(m.headers, "Nats-Sequence") ?? 0);
+        if (sq > last) last = sq;
+        const subj = headerOf(m.headers, "Nats-Subject") ?? "";
+        if (subj.startsWith(prefix)) onMsg(subj.slice(prefix.length), m);
+        return undefined;
+      });
+    };
+    async function readBucket(b) {
+      const seen = new Set();
+      const prefix = `$KV.${b}.`;
+      for (let from = 1; ;) {
+        const r = await page(`KV_${b}`, prefix, from, o.pageBatch ?? PAGE_BATCH, (key, m) => {
+          const op = headerOf(m.headers, "KV-Operation");
+          const del = op === "DEL" || op === "PURGE";
+          if (!del) seen.add(key);
+          put(b, key, m.data, del);
+        });
+        if (r.missing) return;
+        if (r.left <= 0 || r.last === 0) break;
+        from = r.last + 1;
+      }
+      // Every key came: the ones that did not come again were deleted meanwhile.
+      for (const k of values.keys(b)) if (!seen.has(k)) put(b, k, null, true);
+    }
+    // Task P30.SS1.SH1.T13 (the owner's order of 23 Dec 12:16): one read of a page. The first time every key of its pattern;
+    // after that only what came after the last sequence read (a delete comes as a message too). The stream's own last
+    // sequence is asked first, so a store where nothing changed sends no value at all. A stream made again (another birth, or
+    // shorter than what was read) is read whole.
+    async function streamOf(b, had) {
+      if (had.has(b)) return had.get(b);
+      const info = await ask(`$JS.API.STREAM.INFO.KV_${b}`, "", (m) => m);
+      let j = {};
+      try { j = JSON.parse(info.data || "{}"); } catch {}
+      const st = j.error || info.status === 503 ? null : { created: String(j.created ?? ""), last: Number(j.state?.last_seq ?? 0) };
+      had.set(b, st);
+      return st;
+    }
+    async function readScoped(r, streams) {
+      const st = await streamOf(r.bucket, streams);
+      if (!st) return;
+      const id = `${r.bucket}|${r.filter}`;
+      const cur = cursors.get(id);
+      const delta = Boolean(cur) && cur.created === st.created && cur.seq <= st.last;
+      if (delta && cur.seq === st.last) return;
+      const prefix = `$KV.${r.bucket}.`;
+      const seen = delta ? null : new Set();
+      for (let from = delta ? cur.seq + 1 : 1; ;) {
+        const got = await page(`KV_${r.bucket}`, prefix, from, o.pageBatch ?? PAGE_BATCH, (key, m) => {
+          const op = headerOf(m.headers, "KV-Operation");
+          const del = op === "DEL" || op === "PURGE";
+          if (!del) seen?.add(key);
+          put(r.bucket, key, m.data, del);
+        }, r.filter);
+        if (got.missing) return;
+        if (got.left <= 0 || got.last === 0) break;
+        from = got.last + 1;
+      }
+      if (seen) for (const k of values.keys(r.bucket)) if (!seen.has(k) && keyMatches(r.filter, k)) put(r.bucket, k, null, true);
+      // Only now, with every message in: a read that broke off is asked again from where it was.
+      cursors.set(id, { created: st.created, seq: st.last });
+    }
+    // Exact keys (the open decisions a summary names): asked again only when the bucket moved or the list changed. A key that
+    // left the list since is asked for once more, so its last value (answered) is what the window holds.
+    async function readKeys(r, streams) {
+      const st = await streamOf(r.bucket, streams);
+      if (!st) return;
+      const id = `${r.bucket}|keys|${r.name ?? ""}`;
+      const cur = cursors.get(id);
+      const list = [...new Set(r.keys)].sort();
+      const same = Boolean(cur) && cur.created === st.created && JSON.stringify(cur.keys) === JSON.stringify(list);
+      if (same && cur.seq === st.last) return;
+      const want = [...new Set([...list, ...(cur?.keys ?? [])])];
+      const prefix = `$KV.${r.bucket}.`;
+      const seen = new Set();
+      for (let i = 0; i < want.length; i += KEYS_BATCH) {
+        const some = want.slice(i, i + KEYS_BATCH);
+        await ask(`$JS.API.DIRECT.GET.KV_${r.bucket}`, JSON.stringify({ multi_last: some.map((k) => prefix + k), batch: some.length }), (m) => {
+          if (m.status === 204 || m.status === 404) return true;
+          if (m.status != null && m.status >= 300) throw new Error(`reading ${r.bucket}: the store answered ${m.status}`);
+          const subj = headerOf(m.headers, "Nats-Subject") ?? "";
+          if (!subj.startsWith(prefix)) return undefined;
+          const op = headerOf(m.headers, "KV-Operation");
+          const del = op === "DEL" || op === "PURGE";
+          const key = subj.slice(prefix.length);
+          if (!del) seen.add(key);
+          put(r.bucket, key, m.data, del);
+          return undefined;
+        });
+      }
+      for (const k of want) if (!seen.has(k) && values.has(r.bucket, k)) put(r.bucket, k, null, true);
+      cursors.set(id, { created: st.created, seq: st.last, keys: list });
+    }
+    // Task P30.SS1.SH1.T13 (message 29): the newest `r.last` lines of one project, on whichever machine they were written; after
+    // that only the new ones. The project's lines are spread over the whole log, so it is read back from its end.
+    async function readLogOf(r) {
+      const info = await ask(`$JS.API.STREAM.INFO.${LOG_STREAM}`, "", (m) => m);
+      let j = {};
+      try { j = JSON.parse(info.data || "{}"); } catch {}
+      if (j.error || info.status === 503) return;
+      const last = Number(j.state?.last_seq ?? 0), first = Math.max(1, Number(j.state?.first_seq ?? 1)), created = String(j.created ?? "");
+      const id = `log|${r.filter}`, cur = cursors.get(id);
+      const delta = Boolean(cur) && cur.created === created && cur.seq <= last;
+      if (delta && cur.seq === last) return;
+      const read = async (start) => {
+        const got = [];
+        for (let from = start; ;) {
+          const p = await page(LOG_STREAM, "log.", from, o.pageBatch ?? PAGE_BATCH, (key, m) => {
+            got.push([key, m.data]);
+            if (got.length > r.last * 2) got.splice(0, got.length - r.last);
+          }, r.filter);
+          if (p.missing || p.left <= 0 || p.last === 0) return got;
+          from = p.last + 1;
+        }
+      };
+      let got = [];
+      if (delta) got = await read(cur.seq + 1);
+      else for (let back = o.logLookBack ?? LOG_LOOK_BACK; last > 0; back *= 4) {
+        const start = Math.max(first, last - back + 1);
+        got = await read(start);
+        if (got.length >= r.last || start <= first) break;
+      }
+      for (const [key, data] of got.slice(-r.last)) put("log", key, data, false);
+      cursors.set(id, { created, seq: last });
+    }
+    async function readLog() {
+      const info = await ask(`$JS.API.STREAM.INFO.${LOG_STREAM}`, "", (m) => m);
+      let j = {};
+      try { j = JSON.parse(info.data || "{}"); } catch {}
+      if (j.error || info.status === 503) return;
+      const last = Number(j.state?.last_seq ?? 0);
+      if (!last) return;
+      await page(LOG_STREAM, "log.", Math.max(1, last - logTail + 1), logTail, (key, m) => put("log", key, m.data, false));
+      trimLog();
+    }
+    function trimLog() {
+      const m = values.bucket("log");
+      const keep = o.logKeep ?? LOG_KEEP;
+      if (m.size <= keep) return;
+      let drop = m.size - keep;
+      for (const k of [...m.keys()]) { if (drop-- <= 0) break; values.set("log", k, undefined); raw.delete(rawKey("log", k)); }
     }
 
     try {
-      setState({ phase: "connecting", nextTryAt: null });
-      await Promise.race([infoP, timeout(answerMs, "the first INFO"), pump.then(() => { throw failed; })]);
-      if (failed) throw failed;
-      const connect = { verbose: false, pedantic: false, tls_required: false, lang: "fleet-view", version: "1", protocol: 1, headers: true, no_responders: true, echo: false, user, pass };
-      const signedIn = pong();
-      await send(`CONNECT ${JSON.stringify(connect)}\r\nPING\r\n`);
-      await Promise.race([signedIn, timeout(answerMs, "the sign-in")]);
-      if (failed) throw failed;
-      await send(`SUB ${inbox}.r.* 0\r\n`);
-      setState({ phase: "loading", error: null, connects: state.connects + 1 });
-      const missing = [];
-      toLoad = buckets.length + (logTail > 0 ? 1 : 0);
-      const all = [...buckets.map((b) => ({ b, f: () => watchBucket(b) })), ...(logTail > 0 ? [{ b: "log", f: watchLog }] : [])];
-      for (const { b, f } of all) {
-        const r = await f();
-        if (r === "missing") { missing.push({ b, f }); if (++loadedCount === toLoad) allLoaded(); }
-      }
-      await Promise.race([allP, pump.then(() => { throw failed; })]);
-      if (failed) throw failed;
-      setState({ phase: "live", error: null, attempt: 0, reads: state.reads + 1, liveAt: now(), missing: missing.map((x) => x.b) });
-      try { o.onBatch?.(); } catch {}
-      try { o.onLive?.(); } catch {}
-      // Keep it alive: a PING every pingMs; one unanswered by the next means the link is gone. A bucket that did not
-      // exist yet is asked for again.
-      let missedAt = now();
-      while (live() && !failed) {
-        const ok = pong();
-        await send("PING\r\n").catch(fail);
-        const r = await Promise.race([ok.then(() => "pong"), Promise.resolve(sleep(pingMs)).then(() => "late"), pump.then(() => "closed")]);
-        if (r === "late") { fail(new StaleError("no PONG")); break; }
-        if (r === "closed" || failed) break;
-        if (missing.length && now() - missedAt >= missingMs) {
-          missedAt = now();
-          for (const x of [...missing]) {
-            toLoad = Infinity; // a late bucket's load end must not settle the first read again
-            if ((await x.f()) === "ok") { missing.splice(missing.indexOf(x), 1); setState({ missing: missing.map((y) => y.b) }); }
+      await Promise.race([infoP, after(answerMs).then(() => { throw new StaleError("no INFO from the store"); }), dead()]);
+      const connect = { verbose: false, pedantic: false, tls_required: false, lang: "fleet-view", version: "2", protocol: 1, headers: true, no_responders: true, echo: false, user, pass };
+      await send(`CONNECT ${JSON.stringify(connect)}\r\nSUB ${inbox}.* 1\r\n`);
+      await ask("PING", "", () => true); // the sign-in: a refused one answers -ERR, a good one PONG
+      if (reads) {
+        const streams = new Map();
+        // A read may be a function: the reads it gives are worked out only now, from the values the ones before it brought.
+        for (const x of reads)
+          for (const r of typeof x === "function" ? x() : [x]) {
+            if (r.tail) await readLog();
+            else if (r.last) await readLogOf(r);
+            else if (r.keys) await readKeys(r, streams);
+            else await readScoped(r, streams);
           }
-        }
-        if (!live()) break;
-        await Promise.race([Promise.resolve(sleep(pingMs)), pump]);
+      } else {
+        for (const b of buckets) await readBucket(b);
+        if (logTail > 0) await readLog();
       }
-      await pump;
-      if (failed && !stopped) throw failed;
+      if (changed) { changed = false; try { o.onBatch?.(); } catch {} }
+      return anyChange;
     } finally {
       fail(failed ?? new Error("closed"));
-      await pump.catch(() => {});
+      await Promise.race([pump.catch(() => {}), sleep(50)]);
+    }
+  }
+
+  // One poll, with its time limit: resolves { ok, changed, error }. Task P30.SS1.SH1.T13: the local copy's fill runs it.
+  // `reads` (pagereads.js): only those, and only what changed since the last time; without it every bucket, whole.
+  async function pollOne(reads = null) {
+    setState({ polling: true, nextPollAt: null });
+    try {
+      const t = after(pollLimitMs).then(() => { throw new StaleError(`a poll took over ${pollLimitMs} ms`); });
+      const changed = await Promise.race([pollOnce(reads), t]);
+      values.complete = true;
+      values.asOf = now();
+      setState({ phase: "live", error: null, polling: false, polls: state.polls + 1, reads: state.reads + 1, liveAt: now() });
+      try { o.onBatch?.(); } catch {}
+      try { o.onLive?.(changed); } catch {}
+      return { ok: true, changed };
+    } catch (e) {
+      if (stopped) return { ok: false, changed: false, error: e };
+      try { sock?.close(); } catch {}
+      if (e instanceof AuthError) pass = null; // a join made since may have changed it: read it again next time
+      const error = plainError(e, { host, user, pass });
+      setState({ phase: "down", error, polling: false, polls: state.polls + 1 });
+      return { ok: false, changed: false, error };
     }
   }
 
   async function run() {
-    let attempt = 0;
     while (!stopped) {
-      try {
-        await session();
-      } catch (e) {
-        if (stopped) break;
-        const said = plainError(e, { host, user, pass });
-        if (e instanceof AuthError) pass = null; // a join made since may have changed it: read it again next time
-        const wait = Math.min(retryMax, backoffMs(attempt));
-        // A session that was live starts the back-off again at 1 s.
-        attempt = state.phase === "live" ? 1 : attempt + 1;
-        setState({ phase: "down", error: said, attempt, nextTryAt: now() + (state.phase === "live" ? BACKOFF_FIRST_MS : wait) });
-        await sleep(state.nextTryAt - now());
-        continue;
-      }
+      const { ok } = await pollOne();
       if (stopped) break;
-      setState({ phase: "down", error: plainError(new Error("closed"), { host, user, pass }), nextTryAt: now() + BACKOFF_FIRST_MS });
-      await sleep(BACKOFF_FIRST_MS);
-      attempt = 1;
+      const wait = ok ? everyMs : downMs;
+      setState({ nextPollAt: now() + wait });
+      await Promise.race([Promise.resolve(sleep(wait)), new Promise((res) => { poke = res; })]);
+      poke = null;
     }
-    setState({ phase: "stopped" });
+    setState({ phase: "stopped", polling: false });
   }
 
   return {
     run,
+    pollOne,
     state: () => ({ ...state }),
-    /** Drop the socket now (the next try follows the back-off). */
+    /** Poll now (the owner clicked), unless a poll runs already. */
+    pollNow() { if (poke) poke(); },
+    /** Drop the socket of a poll that runs (it fails and the next one follows). */
     drop() { try { sock?.close(); } catch {} },
-    stop() { stopped = true; sessionNo++; try { sock?.close(); } catch {} },
+    stop() { stopped = true; try { sock?.close(); } catch {} if (poke) poke(); },
   };
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./livestore.js";
+import { registerMod } from "./modreg.js";
+registerMod("livestore", SELF_MOD);

@@ -6,14 +6,14 @@
 // overwritten) and by `git update-ref` with its old value checked when it is not checked out
 // anywhere. Nothing is ever reset, stashed, checked out or moved behind a working tree.
 import { spawnSync } from "node:child_process";
-import { type BridgeLog, readBridgeLog } from "./bridge-log.ts";
+import { resolve } from "node:path";
 import { defaultBase } from "./berth.ts";
+import { type BridgeLog, readBridgeLog } from "./bridge-log.ts";
 import { appendEvent, ledgerPath, readLedger } from "./ledger.ts";
 import { readMergeTree } from "./merge-tree.ts";
-import { ShipError } from "./ship.ts";
-import { resolve } from "node:path";
-import { type Platform } from "./paths.ts";
+import type { Platform } from "./paths.ts";
 import { findRepoRoot, moveItem, type PlanOptions } from "./plan-store.ts";
+import { ShipError } from "./ship.ts";
 
 export const SHIP_SIGNOFF_EVENT = "ship.signoff";
 export const SHIP_LAND_EVENT = "ship.land";

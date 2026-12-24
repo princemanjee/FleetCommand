@@ -235,13 +235,18 @@ describe("every running agent in FleetView (plan task 159)", () => {
     expect(live.filter(Boolean)).toHaveLength(4);
     expect(live.filter((l: Mod) => l?.status === "working")).toHaveLength(2);
     expect(lib.workingAgents(all)).toBe(2);
+    // P30.SS1.SH1.T10: spacedocks that list the same agents again never count them again.
+    expect(lib.workingAgents([...all, ...all])).toBe(2);
+    expect(lib.shipCounts([...all, ...all]).working).toBe(2);
     expect(live.find((l: Mod) => l?.address === "mac/t7")).toMatchObject({
       remote: true,
       machine: "mac",
       status: "done",
     });
     // The status bar shows the fleet-wide count, not only the open project's.
-    expect(src("status.js")).toContain("fleetAgents(this.projects ?? [])");
+    expect(src("status.js")).toContain(
+      "runningAgents(copyNow ? liveProjectsNow() : (this.projects ?? []))",
+    );
   });
 
   it("only an agent that needs the owner waits for his orders: finished terminals and Commanders dock", async () => {
@@ -254,6 +259,7 @@ describe("every running agent in FleetView (plan task 159)", () => {
     expect(zone("t2")).toBe("review"); // a Commander idles for the First Mate, not for the owner
     expect(zone("t1")).toBe("working");
     expect(lib.shipCounts(all).waiting).toBe(0);
+    await null; // the app's lists change between two turns, never inside one
     setTerminalsList([
       { address: "t1", state: "live", status: "working", agent: "claude-code" },
       {
@@ -410,7 +416,7 @@ describe("every running agent in FleetView (plan task 159)", () => {
 describe("screens count what fleetctl holds (plan task 156)", () => {
   it("the Overview and the Tasks chips count Tasks only, never a blocked or finished Planet", () => {
     const ws = src("workspace.js");
-    expect(ws).toContain("const only = p.tasks.filter((x) => !isPlanet(x));");
+    expect(ws).toContain("const only = tasksOnly(p.tasks);");
     expect(ws).toContain(
       'const blocked = only.filter((x) => x.status === "blocked").length;',
     );

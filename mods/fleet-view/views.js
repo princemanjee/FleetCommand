@@ -1,0 +1,107 @@
+// fleet-view: one mod, many roles (props.role). layouts/fleet-view.json places it
+// in several spots: window lights, sidebar, header, center view, terminal tabs,
+// conversation panel, status bar and dialogs (background jobs: started once, by the status role).
+import { View, div } from "gpui-kit";
+import { props, setShared } from "herdr";
+import * as herdr from "herdr"; // setWindowTitle is read from the namespace: an older Herdr without it must still load
+import { Lights, Header, Tabs, VmTermEmpty, ProjectMenu } from "./toolbar.js";
+import { Sidebar } from "./sidebar.js";
+import { Workspace } from "./workspace.js";
+import { Chat } from "./chat.js";
+import { Status } from "./status.js";
+import { Form } from "./form.js";
+import { overlayOpened, overlaySeen, overlayClosed, staleRenew, view } from "./lib.js";
+import { startDevBridge } from "./devbridge.js";
+import { EditorBar } from "./editor.js";
+import { Splash } from "./splash.js";
+import { Tour } from "./tour.js";
+import { startNotifier } from "./notifier.js";
+import { Palette } from "./palette.js";
+import { startAttention } from "./attention.js";
+import { startMaintenance } from "./maintenance.js";
+import { applyWindowTitle } from "./windowtitle.js";
+import { startLiveStore } from "./livestart.js";
+// Task P10.SS1.SH1.T234: the owner's inputs not yet delivered when the window last closed are sent again.
+import { startOwnerInputs } from "./ownerkeep.js";
+import { HvToast, isToastProps } from "./toast.js"; // the layout's notifications (root "toast": "fleet-view")
+import { TermPeek } from "./termpeek.js";
+import { TermShell } from "./termshell.js";
+import { WasteDialog } from "./waste.js";
+import { LcarsTop, LcarsSide, LcarsTabs, LcarsBottom, LcarsMachines } from "./lcars.js";
+
+const ROLES = {
+  toast: HvToast, pmenu: ProjectMenu, lights: Lights, header: Header, tabs: Tabs, "vmterm-empty": VmTermEmpty,
+  "editor-bar": EditorBar, splash: Splash, tour: Tour, sidebar: Sidebar, view: Workspace, chat: Chat, status: Status,
+  form: Form, palette: Palette, termpeek: TermPeek, termshell: TermShell, waste: WasteDialog,
+  "lcars-top": LcarsTop, "lcars-side": LcarsSide, "lcars-tabs": LcarsTabs, "lcars-bottom": LcarsBottom, "lcars-machines": LcarsMachines,
+};
+
+// Overlay roles: they take the keyboard; their close() gives it back to the zone that had it (lib.js focus manager).
+const OVERLAY_ROLES = new Set(["form", "palette", "pmenu", "tour", "termpeek", "termshell", "waste"]);
+
+export default class MacProjects extends View {
+  init(p, cx) {
+    const pr = p ?? props() ?? {};
+    // A notification overlay has toast props and no role (it used to fall to "view").
+    const role = pr.role ?? (isToastProps(pr) ? "toast" : "view");
+    if (OVERLAY_ROLES.has(role)) { this.overlayId = pr.overlay ?? `${role}:${Date.now()}`; this.role = role; overlayOpened(this.overlayId); }
+    const Role = ROLES[role];
+    this.roleName = role;
+    if (role === "status") { try { cx.timer.every(5000, () => sayDraws()); } catch {} }
+    this.part = Role ? new Role() : null;
+    if (role === "status") { if (typeof herdr.setWindowTitle === "function") applyWindowTitle(herdr.setWindowTitle); startDevBridge(cx); startNotifier(cx); startAttention(cx); startMaintenance(cx); startLiveStore(cx); if (!herdr.checking?.()) startOwnerInputs(); }
+    this.part?.init?.(cx);
+  }
+
+  // One final call when the overlay goes, whatever closed it (submit, Enter, Esc, Cancel, outside click,
+  // overlay.close): the keyboard goes back to the main window's zone.
+  async close(cx) {
+    if (this.overlayId) { try { overlayClosed(this.overlayId, this.role); } catch {} }
+    // The part stops its own work (task P22.SS2.SH1.T3: a peek closed by Esc or overlay.close kept its bridge
+    // socket and reconnect loop running, and the one before it its hc read timer).
+    try { this.part?.gone?.(cx); } catch {}
+  }
+
+  render(cx) {
+    if (this.overlayId) overlaySeen(this.overlayId);
+    // This copy is of an old build (it was hidden when the mod was upgraded): it asks to be rebuilt.
+    if (!this.overlayId && staleRenew(cx)) return div().child("Updating…");
+    if (!this.part) return div().child("fleet-view: unknown role");
+    const d = drawBegins(this);
+    const el = this.part.render(cx);
+    drawEnds(this, d);
+    return el;
+  }
+}
+
+// Task P30.SS1.SH1.T13 (message 30): a draw the runtime cuts off runs no catch and is in no log; the view then says "could not
+// be re-rendered". So each draw is noted when it begins and when it ends: one that began and never ended was cut off. A proof
+// run reads the counts from the window's kept values (mp.drawCuts), and the longest draw of each view with them.
+const DRAWS = (globalThis.__fvDraws ??= { cut: {}, slow: {}, said: "" });
+/** "<view>" or, for the two that draw by page, "<view> <page>[/<tab>]". */
+function drawName(role) {
+  if (role !== "view" && role !== "sidebar") return role;
+  try { const p = view(); return `${role} ${p?.kind ?? "?"}${p?.tab ? `/${p.tab}` : ""}`; } catch { return role; }
+}
+function drawBegins(v) {
+  if (v.drawing) DRAWS.cut[v.drawing] = (DRAWS.cut[v.drawing] ?? 0) + 1;
+  v.drawing = drawName(v.roleName ?? "?");
+  return Date.now();
+}
+function drawEnds(v, from) {
+  const name = v.drawing || "?", ms = Date.now() - from;
+  v.drawing = false;
+  if (ms > (DRAWS.slow[name] ?? 0)) DRAWS.slow[name] = ms;
+}
+/** Says the counts in the window's kept values, when they moved. */
+export function sayDraws() {
+  const text = JSON.stringify([DRAWS.cut, DRAWS.slow]);
+  if (text === DRAWS.said) return;
+  DRAWS.said = text;
+  setShared("mp.drawCuts", { cut: { ...DRAWS.cut }, slowestMs: { ...DRAWS.slow } });
+}
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./views.js";
+import { registerMod } from "./modreg.js";
+registerMod("views", SELF_MOD);

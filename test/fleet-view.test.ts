@@ -702,7 +702,7 @@ describe("fleet-view layout and mod", () => {
       // gpui-kit.d.ts does not expose fs.appendFile or a global Buffer in herdr-app.
       expect(src).not.toMatch(/\bfs\.appendFile\b/);
       expect(src).not.toMatch(/\bBuffer\.from\b/);
-      if (f === "main.js" || f === "demo.js") continue;
+      if (f === "main.js" || f === "views.js" || f === "demo.js") continue;
       await import(pathToFileURL(joinPath(p, modDir, f)).href);
     }
     expect(files.length).toBeGreaterThan(30);

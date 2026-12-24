@@ -348,6 +348,10 @@ describe("B11: fleet watchers stay out of every agent list, ship and machine acc
       "scratch-helper",
     ]);
     expect(G.needs).toEqual([]);
+    // P30.SS1.SH1.T10: a second spacedock listing the same agents adds no row and no count.
+    const again = [...projects, { ...spacedockProject, slug: "again" }];
+    expect(dash.dashboardRows(again, [], new Set()).working).toHaveLength(2);
+    expect(lib.workingAgents(again)).toBe(2);
     expect(lib.agentCount(projects)).toBe(2);
     expect(lib.workingAgents(projects)).toBe(2);
     expect(counts.agentCount(projects)).toBe(2);

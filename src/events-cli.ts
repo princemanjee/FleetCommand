@@ -5,8 +5,6 @@
 // `fleetctl hc status` reaches it (HC_SESSION picks the session) and is never
 // started. Standard library only.
 import { HcError, HcRpcError } from "./herdr/client.ts";
-import { ledgerPath, readLedger } from "./ledger.ts";
-import { findRepoRoot } from "./plan-store.ts";
 import { type HcEventItem, subscribeEvents } from "./herdr/events.ts";
 import {
   type ConnectOptions,
@@ -15,6 +13,8 @@ import {
   type HcStreamSession,
 } from "./herdr/transport.ts";
 import type { EventsSubscribeRequest } from "./herdr/types.ts";
+import { ledgerPath, readLedger } from "./ledger.ts";
+import { findRepoRoot } from "./plan-store.ts";
 
 export const EVENTS_USAGE = `Usage: fleetctl events [--terminal T] [--children-of T] [--label k=v]... [--json] [--count N] [--timeout SECONDS]
   Prints the snapshot, then each change as it happens; reconnects by itself.

@@ -62,22 +62,16 @@ import {
   type DocsPublisher,
   openDocsQuestion,
   publishTip,
-  syncDocsDecision,
 } from "./docs-publish.ts";
+import { runAutoPublish, syncDocs } from "./docs-publish-auto.ts";
 import { runPublishJob } from "./docs-publish-run.ts";
 import { listSpacedocks } from "./fleet-home.ts";
-import {
-  autoLandOn,
-  enqueueLanding,
-  landElsewhereAt,
-  landStatus,
-  startLandRun,
-  waitingLine,
-} from "./land.ts";
+import { landStatus, waitingLine } from "./land.ts";
 import { LedgerError } from "./ledger.ts";
 import { fileDecision } from "./memory-filing.ts";
 import { blockedOutside } from "./outside-block.ts";
 import type { Platform } from "./paths.ts";
+import { expirePermissions } from "./permission.ts";
 import { finishUnmergedPlan } from "./plan-share.ts";
 import {
   ANSWER_BY,
@@ -96,7 +90,6 @@ import {
   syncPlan,
   updatePlan,
 } from "./plan-store.ts";
-import { expirePermissions } from "./permission.ts";
 import { holdRecordedDecisions } from "./recorded-decisions.ts";
 import { holdReportedDecisions } from "./reported-decisions.ts";
 import { settleReviews } from "./review-close.ts";
@@ -287,6 +280,8 @@ export interface AnswerInput {
   by?: AnswerBy;
   /** The decision this one is closed as a copy of (task P10.SS1.SH1.T160); set by `closeAsCopy` only. */
   copyOf?: string;
+  /** The owner input it came from (task P10.SS1.SH1.T234). */
+  input?: string;
   now?: Date;
 }
 
@@ -523,6 +518,9 @@ function answerInPlan(
           at: (input.now ?? new Date()).toISOString(),
           chosen: chosenList,
           ...(input.by === undefined ? {} : { by: input.by }),
+          ...(input.input === undefined || input.input === ""
+            ? {}
+            : { input: input.input }),
           ...(input.own === undefined || input.own.trim() === ""
             ? {}
             : { own: input.own }),
@@ -927,13 +925,14 @@ export const HOLD_USAGE = [
   "Usage: fleetctl hold <task> --prompt <question> (--option <text> --reason <why>) x 2 to 4 --recommend <number|text> [--recommend ...] [--multi]",
   "       fleetctl hold <task> --prompt <question> [--no-suggest]  (fewer than two options: a warning, then a cheap model suggests 2 to 4, or the fixed fallback is added)",
   "       fleetctl hold answer <id> --option <text|number> --words <the Fleet Admiral's exact words>",
-  "       fleetctl answer <id> [--option <text|number> ...] [--words <words>] [--by first-mate|fleet-admiral]  (options, your own words, or both; several --option only on a --multi decision; --by defaults to first-mate, the Decisions page sends fleet-admiral)",
+  "       fleetctl answer <id> [--option <text|number> ...] [--words <words>] [--by first-mate|fleet-admiral] [--input <owner input id>]  (options, your own words, or both; several --option only on a --multi decision; --by defaults to first-mate, the Decisions page sends fleet-admiral)",
   "       fleetctl hold defer <id> --until <YYYY-MM-DD>",
   "       fleetctl hold close <id> --as-copy-of <id>  (First Mate only: close a duplicate decision; it takes the other's answer when it arrives)",
   "       fleetctl hold close <id> --not-needed <why>  (First Mate only: close a decision that needs no answer; nothing is chosen, nothing runs)",
   "       fleetctl hold suggest <id|task> [--json]  (2 to 4 options from a cheap model for a decision with none, else the fixed fallback; a model answer is kept)",
   "       fleetctl hold list [--json]",
   "       fleetctl hold publish-docs <id> [--commit <sha>]  (the docs update decision: publish where Docker answers and keep the outcome on it)",
+  "       fleetctl hold auto-publish-docs [--commit <sha>]  (the automatic docs publish a manuals merge starts; [docs] auto_publish in ops.toml)",
   "       fleetctl hold sync  (bring the decisions on file in .fleet-decisions/ and the plan together; bearings does it too)",
   "       fleetctl hold commit [--no-push]  (commit the changed decision files on the checkout's branch, then push when only decisions wait to go; hold and answer start it)",
   "       every command also takes --root <path> (default: the current folder's repository)",
@@ -959,10 +958,24 @@ export async function runAnswerCommand(
   o: HoldCommandOptions,
 ): Promise<number> {
   try {
-    const f = parseFlags(args, ["option", "words", "root", "by"], []);
+    const f = parseFlags(args, ["option", "words", "root", "by", "input"], []);
     if (f.positional.length !== 1)
       throw new PlanError("answer needs one argument: the decision id");
     const id = f.positional[0] as string;
+    // An owner input sent again after a restart (task P10.SS1.SH1.T234): answered by it already, nothing more.
+    const inputId = one(f, "input");
+    if (inputId !== undefined && inputId !== "") {
+      const plan = readPlan(
+        findRepoRoot(one(f, "root") ?? o.cwd ?? ".", pathOpts(o)),
+        pathOpts(o),
+      );
+      const had =
+        plan === undefined ? undefined : findItem(plan, id).hold?.answer;
+      if (had?.input === inputId) {
+        o.out(`answered ${id}: ${had.option} (already, by input ${inputId})`);
+        return 0;
+      }
+    }
     const given = f.values.get("option") ?? [];
     const option = given[0];
     const more = given.slice(1);
@@ -991,6 +1004,7 @@ export async function runAnswerCommand(
         more,
         words: useWords,
         by: answeredBy(f),
+        ...(inputId === undefined ? {} : { input: inputId }),
         ...(noWords ? {} : { own: useWords }),
       },
       po,
@@ -1127,10 +1141,10 @@ async function publishDocsCommand(
   const name = "fleetctl hold publish-docs";
   try {
     const f = parseFlags(args, ["root", "commit"], []);
+    const po = pathOpts(o);
     if (f.positional.length !== 1)
       throw new PlanError("publish-docs needs one argument");
     const id = f.positional[0] as string;
-    const po = pathOpts(o);
     const root = findRepoRoot(one(f, "root") ?? o.cwd ?? ".", po);
     const plan = readPlan(root, po);
     const item = plan === undefined ? undefined : findItem(plan, id);
@@ -1140,6 +1154,35 @@ async function publishDocsCommand(
     if (commit === undefined)
       throw new PlanError("the default branch could not be read");
     const r = await runPublishJob(root, id, commit, {
+      ...po,
+      note: (l) => o.out(`[publish] ${l}`),
+    });
+    (r.ok ? o.out : o.err)(r.status.line);
+    return r.ok ? 0 : 1;
+  } catch (e) {
+    return fail(o, name, e);
+  }
+}
+
+/**
+ * `fleetctl hold auto-publish-docs [--commit <sha>]` (task P10.SS1.SH1.T153): the background job a merge
+ * that changed the manuals starts when `[docs] auto_publish` is on; also the way to run it by hand.
+ */
+async function autoPublishDocsCommand(
+  args: string[],
+  o: HoldCommandOptions,
+): Promise<number> {
+  const name = "fleetctl hold auto-publish-docs";
+  try {
+    const f = parseFlags(args, ["root", "commit"], []);
+    if (f.positional.length > 0)
+      throw new PlanError("auto-publish-docs takes no arguments");
+    const po = pathOpts(o);
+    const root = findRepoRoot(one(f, "root") ?? o.cwd ?? ".", po);
+    const commit = one(f, "commit") ?? publishTip(root);
+    if (commit === undefined)
+      throw new PlanError("the default branch could not be read");
+    const r = await runAutoPublish(root, commit, {
       ...po,
       note: (l) => o.out(`[publish] ${l}`),
     });
@@ -1240,6 +1283,8 @@ export async function runHoldCommand(
 ): Promise<number> {
   const sub = args[0];
   if (sub === "publish-docs") return publishDocsCommand(args.slice(1), o);
+  if (sub === "auto-publish-docs")
+    return autoPublishDocsCommand(args.slice(1), o);
   if (sub === "sync" || sub === "commit")
     return decisionFilesCommand(sub, args.slice(1), o);
   const verb =
@@ -1530,18 +1575,7 @@ export async function runBearingsCommand(
         });
         // Task P4.SS1.SH1.T1: finished work never waits on the owner. A Task in review whose branch is on main
         // is done here (and so in the shared plan); any other gets the standing order's automatic decision.
-        await settleReviews(d.path, {
-          ...po,
-          land: async (root, task) => {
-            if (
-              !autoLandOn(root, po) ||
-              landElsewhereAt(root, po) !== undefined
-            )
-              return;
-            await enqueueLanding(root, task, po);
-            startLandRun(root);
-          },
-        })
+        await settleReviews(d.path, po)
           .then((r) => {
             for (const t of r.closed)
               o.err(`${d.name}: ${t} is merged already: marked done`);
@@ -1563,7 +1597,7 @@ export async function runBearingsCommand(
         });
         // Merged changes to the manuals keep one docs update decision open; nothing is published
         // until the owner chooses to (P2.SS1.SH1.T20).
-        await syncDocsDecision(d.path, po).catch((e: unknown) => {
+        await syncDocs(d.path, po).catch((e: unknown) => {
           o.err(
             `${d.name}: docs update decision not kept: ${(e as Error).message}`,
           );

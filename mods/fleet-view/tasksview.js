@@ -9,9 +9,10 @@
 // activity bar or the palette ("Tasks").
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { run } from "herdr";
+import { run, setShared } from "herdr";
 import { T } from "./tokens.js";
-import { execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo, spacedockLabel, toast, machineChip, harnessTags, tagChips, fleetLabel, fleetData, liveUsable, liveWaiting, liveProjectsNow, liveRevNow, planHomeFleetNow } from "./lib.js";
+import { runRefresh, busy } from "./pagerefresh.js";
+import { execFleetctl, hpCmd, showCenter, BAD, listProjects, loadProject, isLocalFleet, demo, spacedockLabel, toast, machineChip, harnessTags, tagChips, fleetLabel, fleetData, liveUsable, liveWaiting, liveProjectsNow, liveProjectsReady, liveRevNow, planHomeFleetNow, livePageReady, livePaged, projectInView } from "./lib.js";
 import { openTermPeek } from "./termpeek.js";
 import { loadPage, livePage, demoPage, taskRows, repoKey, splitFinished, startPlan, taskAgent, oneRepoPerProject } from "./tasksmodel.js";
 import { loadFleetChoices, fleetChoicesNow } from "./fleetsel.js";
@@ -25,6 +26,9 @@ export const LIVE_MIN_MS = 1000;
 const S = (globalThis.__fvTasksPage ??= { shown: new Set(), at: 0, loading: 0, tickAt: 0, repos: [], tasks: [], agents: [], error: null, agentsError: null });
 
 const read = (args) => execFleetctl(args, { timeout: 30000 });
+
+// What the page was read from: the values' count, the project in view, and whether that project's data is here.
+const liveKeyNow = () => `${liveRevNow()}|${projectInView() ?? ""}|${livePageReady() && liveProjectsReady()}`;
 
 /** The page's last answer: { at, repos, tasks, agents, error, agentsError }. */
 export const tasksPage = () => S;
@@ -54,13 +58,13 @@ export const repoTitle = (r) => (demo() ? repoKey(r) : `${r.name} on ${fleetLabe
 /** Reads fleetctl once and keeps the answer. */
 export async function refreshTasksPage() {
   S.loading = Date.now();
-  S.liveRev = liveUsable() ? liveRevNow() : null;
+  S.liveRev = liveUsable() ? liveKeyNow() : null;
   try {
     // Demo mode shows the demo project only and runs no fleetctl, as the other demo screens do (bug B13).
     // Each project once, the plan home's copy, as on the plans page and on every machine (task P10.SS1.SH1.T92).
     // Task P26.SS4.SH1.T2: with the live store the page is built from memory: no fleetctl program, no other machine asked.
     const page = demo() ? demoPage(await loadProject(DEMO_PROJECT.slug), DEMO_LIVE)
-      : liveUsable() ? oneRepoPerProject(livePage(liveProjectsNow(), { isLocal: isLocalFleet }), {
+      : liveUsable() ? oneRepoPerProject(livePage(liveProjectsNow(), { isLocal: isLocalFleet, inView: livePaged() ? projectInView() : undefined }), {
         choices: await loadFleetChoices().catch(() => fleetChoicesNow()),
         home: planHomeFleetNow() ? { fleet: planHomeFleetNow() } : null,
       })
@@ -125,12 +129,12 @@ export function tasksView(ws, t, cx, now = Date.now()) {
   // Task P10.SS1.SH1.T222: until the window knows whether a store is joined (and has drawn live/last.json), read nothing:
   // a store that is down is answered by the last values, never by today's local programs.
   if (liveWaiting()) { try { cx.timer.after(40, (cx2) => { try { cx2.notify(); } catch {} }); } catch {} return v_flex().id("mp-tasks").w_full().child(div().id("mp-tasks-loading").text_size(T.text.sm).text_color(t.dim).child("Reading the last values…")); }
-  const due = live ? !S.at || (S.liveRev !== liveRevNow() && now - S.at > LIVE_MIN_MS) : now - S.at > REFRESH_MS;
-  if (due && (!S.loading || now - S.loading > 60000))
-    cx.spawn(async (cx2) => { await refreshTasksPage(); try { (cx2 ?? cx).notify(); } catch {} });
+  const due = live ? !S.at || (S.liveRev !== liveKeyNow() && now - S.at > LIVE_MIN_MS) : now - S.at > REFRESH_MS;
+  if (due && !busy(S))
+    runRefresh(S, cx, async (cx2) => { await refreshTasksPage(); try { (cx2 ?? cx).notify(); } catch {} });
   // The live connection redraws the window on every change batch, so no timer runs while nothing changed; one wake-up
   // is set only when a change came less than LIVE_MIN_MS after the last read.
-  const wait = live ? (S.at && S.liveRev !== liveRevNow() && !due ? LIVE_MIN_MS - (now - S.at) + 20 : 0) : REFRESH_MS;
+  const wait = live ? (S.at && S.liveRev !== liveKeyNow() && !due ? LIVE_MIN_MS - (now - S.at) + 20 : 0) : REFRESH_MS;
   if (wait > 0 && now - S.tickAt > Math.min(wait, REFRESH_MS)) {
     S.tickAt = now;
     cx.timer.after(wait, (cx2) => { try { cx2.notify(); } catch {} });
@@ -161,6 +165,15 @@ export function tasksView(ws, t, cx, now = Date.now()) {
   for (const r of S.repos) {
     const k = repoKey(r);
     root.child(heading(t, `mp-tasks-repo-${k}`, `Tasks in ${repoTitle(r)}`));
+    if (r.away) {
+      root.child(div().id(`mp-tasks-open-${k}`).text_size(T.text.xs).text_color(t.dim).cursor_pointer().hover((s) => s.opacity(0.8))
+        .on_click((_e, cx2) => { setShared("mp.project", r.slug); cx2.notify(); })
+        .child("Show its tasks"));
+      continue;
+    }
+    if (live && !liveProjectsReady()) { root.child(line(t, `mp-tasks-reading-${k}`, t.dim, "Reading its tasks…")); continue; }
+    // Until its plan is in, its summary is drawn: every open task, but not how many are finished.
+    const partial = live && !livePageReady();
     if (r.error) { root.child(line(t, `mp-tasks-repoerr-${k}`, BAD, r.error)); continue; }
     if (r.noPlan) {
       root.child(line(t, `mp-tasks-noplan-${k}`, t.dim, "No plan yet"));
@@ -185,10 +198,16 @@ export function tasksView(ws, t, cx, now = Date.now()) {
         .child(div().flex_none().w(110).text_size(T.text.xs).text_color(t.dim).child(x.id))
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.foreground).child(x.title))
         .child(div().flex_none().text_size(T.text.sm).font_medium().text_color(t.foreground).child(x.state)));
-    if (finished.length)
+    if (partial) root.child(line(t, `mp-tasks-reading-${k}`, t.dim, "Reading the finished tasks…"));
+    else if (finished.length)
       root.child(div().id(`mp-tasks-fin-${k}`).text_size(T.text.xs).text_color(t.dim).cursor_pointer().hover((s) => s.opacity(0.8))
         .on_click((_e, cx2) => { if (shown) S.shown.delete(k); else S.shown.add(k); cx2.notify(); })
         .child(shown ? `Hide the ${finished.length} finished` : `${finished.length} finished · show`));
   }
   return root;
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./tasksview.js";
+import { registerMod } from "./modreg.js";
+registerMod("tasksview", SELF_MOD);

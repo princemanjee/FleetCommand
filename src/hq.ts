@@ -14,21 +14,21 @@
 
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import {
   AdapterError,
   CLASS_LABEL,
   findShipClass,
   launchAgent,
 } from "./adapters.ts";
+import { CharterError, charterFile, loadCharter } from "./charter.ts";
 import {
   herdrAppWindow,
   LABEL_HERDR_SPACE,
   LABEL_HERDR_TAB,
   type WindowNamer,
 } from "./dispatch.ts";
-import { CharterError, charterFile, loadCharter } from "./charter.ts";
 import { getFleetHome } from "./fleet-home.ts";
-import { homedir } from "node:os";
 import {
   createHcClient,
   type HcClient,
