@@ -2676,6 +2676,17 @@ The owner's order of 23 Dec: a page loads only its own data, only when it is ope
 
 Checks: `bun test test/page-reads.test.ts test/page-cache.test.ts test/page-summary-view.test.ts test/tasks-page-in-view.test.ts test/livestore-summary.test.ts`.
 
+### The first page of a window (task P30.SS1.SH1.T19)
+
+On 24 Dec Tasks, opened as the first page of a new window, said "No agent is running" and "No repos are registered" at 1 s: it had read the copy before the copy was in. Topology, Plans, Limits, Machines and the side column kept such an empty list for good.
+
+- **Order of loading** (`open(onShared)` in `pagecache.js`): what every page shares (`base`, now with the money), which is drawn at once; then the page's own cache; the chat; and last `base-older`, the answered decisions of machines with an older watcher.
+- **One gate.** `livePageWait` in `lib.js` says "reading" for every page drawn from the copy until the copy is in, the projects are built from it, and, as a window's first page, its own tasks and agents are in. A page's load starts after it (`livePageRead`); the side column, the header and the status bar wait with `everyPageReady`. A new page drawn from the copy belongs in `PAGES` (`pagereads.js`) or `FROM_COPY`.
+- **An empty cache is a page that was read** and holds nothing; it is not "never read here".
+- **Dollars wasted.** A report too big for one value has its totals on its head. For a head without them (an older watcher), `base` is saved with the totals of the report's list, or the last known ones (`briefRev` names their report). While a machine's report is there but not whole, the tile says it is reading, never "no failure log".
+
+Checks: `bun test test/first-page.test.ts`. In the real window: `bun dev/t19-first-page-window.ts <out folder>` opens each of the 21 pages as the first page of its own hidden window (LCARS, a terminal open), with a fleet home of its own whose store address answers nothing, and pictures it at 1 s and about 4 s. `--part 1/3`, `2/3` and `3/3` run side by side. The live store is only read, to fill the caches. The pictures hold real values: never commit them.
+
 ## The window polls the live store like a feed (task P10.SS1.SH1.T231, decision D35)
 
 On 21 Dec from 08:08 the PC window showed "the live store is not answering; these are the last values" on every page, Projects said FleetCommand had no plan, the project list showed only the Mac's projects and Machines showed the PC itself Offline. The Mac window had sat on "reading every value" since 03:34. The store's own record (`/connz?state=closed` on port 8222) showed why: each window asked for all ~17,000 values (13 MB) through one push consumer per bucket, the store sent them at once, and the Herdr window's socket could not take the burst. The store closed the connection ("Write Error", or "Client Closed" with 5 to 7 MB still pending) after about 1.5 s, the window tried again, and so on, 860 times for the PC window and 115 for the Mac's since the store last started. A try whose socket died without a close left the window waiting on a read that never returned, with no time limit: the PC's last try ended at 08:08:43. The hidden P30 proof windows were not the cause: their `mp.live` read `off`, since they had no join.json.
