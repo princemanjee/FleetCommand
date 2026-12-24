@@ -13,22 +13,21 @@ import natsConfFile from "../containers/live-store/nats.conf" with {
   type: "text",
 };
 import { getFleetHome, thisSector } from "./fleet-home.ts";
-import { selfCommand } from "./self-command.ts";
 import {
   type Connect,
   FLEET_BUCKET,
   feedUser,
+  type JoinRecord,
   readJoin,
-  selfHealth,
   SECRET_FEED,
   SECRET_WINDOW,
+  selfHealth,
   TCP_PORT,
   tcpUrl,
   WS_PORT,
   windowUser,
-  wsUrl,
   writeJoin,
-  type JoinRecord,
+  wsUrl,
 } from "./livestore-health.ts";
 import { nameToken } from "./livestore-keys.ts";
 import {
@@ -36,18 +35,18 @@ import {
   ensureBucket,
   kvGet,
   kvPut,
-  NatsError,
   type NatsConn,
+  NatsError,
 } from "./livestore-nats.ts";
 import {
   ensureUsersFile,
   grantMachine,
   isBcrypt,
-  readGrants,
-  writeUsers,
   MACHINE_NAME,
+  readGrants,
   storeDir,
   usersDir,
+  writeUsers,
 } from "./livestore-users.ts";
 import {
   listSecrets,
@@ -55,6 +54,7 @@ import {
   type SecretOptions,
   storeSecret,
 } from "./secret-store.ts";
+import { selfCommand } from "./self-command.ts";
 
 export interface LiveStoreCommandOptions {
   out: (line: string) => void;

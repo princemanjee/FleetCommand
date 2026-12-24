@@ -95,7 +95,7 @@ export function topologyRows(fleets) {
         for (const a of arr(s.commanders)) agent(a, 3, "Commander");
         for (const a of arr(s.fighters)) agent(a, 4, "Fighter");
       }
-      for (const a of arr(d.loose)) agent(a, 2, a.rank === "captain" ? "Captain" : a.rank === "fighter" ? "Fighter" : "Commander");
+      for (const a of arr(d.loose)) agent(a, 2, a.rank === "first-mate" ? "First Mate" : a.rank === "captain" ? "Captain" : a.rank === "fighter" ? "Fighter" : "Commander");
     }
   }
   return rows;

@@ -30,11 +30,6 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
-  LABEL_HERDR_SPACE,
-  LABEL_HERDR_TAB,
-  placementLabels,
-} from "./agent-window.ts";
-import {
   closeAgent,
   harnessLimits,
   type Launched,
@@ -44,6 +39,11 @@ import {
   type ShipClass,
 } from "./adapters.ts";
 import type { AgentTemplate } from "./agent-templates.ts";
+import {
+  LABEL_HERDR_SPACE,
+  LABEL_HERDR_TAB,
+  placementLabels,
+} from "./agent-window.ts";
 import { ASK_SERVER_NAME } from "./ask-schema.ts";
 import {
   BERTH_PREFIX,

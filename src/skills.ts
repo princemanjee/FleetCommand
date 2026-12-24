@@ -21,8 +21,8 @@ import {
   type Platform,
 } from "./paths.ts";
 import type { PlanItem } from "./plan-store.ts";
-import { EMBEDDED_SKILLS } from "./skills-embedded.ts";
 import { type RosterAgent, readRoster } from "./roster.ts";
+import { EMBEDDED_SKILLS } from "./skills-embedded.ts";
 
 /** The required skill descriptor file inside each skill folder. */
 export const SKILL_DESCRIPTOR = "SKILL.md";

@@ -12,6 +12,8 @@ const live: Any = await import(mod("livepages.js"));
 const { LiveValues }: Any = await import(mod("livestore.js"));
 const lib: Any = await import(mod("lib.js"));
 const plan: Any = await import(mod("planview.js"));
+const chat: Any = await import(mod("chat.js"));
+const spend: Any = await import(mod("spendview.js"));
 const decisions: Any = await import(mod("decisions.js"));
 
 const line = (id: string, ts: string, over: object = {}) => ({
@@ -56,6 +58,68 @@ describe("the chat of a project on another machine", () => {
     expect(got.map((e: Any) => e.id)).toEqual(["a", "b", "e"]);
     expect(got[0]).toMatchObject({ type: "message", to: "ty", text: "line a" });
     expect(got[2]).toMatchObject({ type: "task", text: "line e" });
+  });
+});
+
+describe("agents of another machine", () => {
+  test("a bare terminal address is that machine's, never one of this machine's own", () => {
+    const row = (terminal: string, fleet: string) =>
+      live.liveAgentRow({ name: "cmd-a", terminal }, fleet).address;
+    expect(row("t1", "mac")).toBe("mac/t1");
+    expect(row("t1", "local")).toBe("t1");
+    expect(row("rog/t33", "mac")).toBe("rog/t33");
+  });
+
+  test("Topology lists the running ones: the First Mate by its name, a Commander by its template's rank, no ended one", () => {
+    const v = new LiveValues();
+    v.set("fleet", "pc._.machine", { version: "1" });
+    v.set("spacedocks", "pc.Alpha.listing", { name: "Alpha" });
+    const agent = (id: string, over: object) =>
+      v.set("agents", `pc.Alpha.${id}`, { task: id, terminal: id, ...over });
+    agent("first-mate", { live: { status: "working" } });
+    agent("first-mate_rog", {
+      task: "first-mate@rog",
+      terminal: "rog/t33",
+      live: { status: "idle" },
+    });
+    agent("T1", { rank: "build", live: { status: "working" } });
+    agent("T2", { rank: "build", state: "blocked" });
+    const [f] = live.liveTopology(v, { here: "pc" });
+    expect(f.first_mate).toMatchObject({ address: "first-mate" });
+    expect(
+      f.spacedocks[0].loose.map((a: Any) => [a.address, a.rank]).sort(),
+    ).toEqual([
+      ["T1", "commander"],
+      ["rog/t33", "first-mate"],
+    ]);
+    expect(f.counts.commanders).toBe(1);
+  });
+});
+
+describe("the chat", () => {
+  const list = Array.from({ length: 200 }, (_, i) => i);
+  test("one draw builds a page of lines, the newest first shown, and every line can be reached", () => {
+    const newest = chat.chatPage(list);
+    expect(newest.lines.length).toBe(chat.PAGE);
+    expect(newest.lines.at(-1)).toBe(199);
+    expect([newest.earlier, newest.newer]).toEqual([120, 0]);
+    const seen = new Set<number>();
+    for (let back = 0; back < 400; back += chat.PAGE)
+      for (const x of chat.chatPage(list, back).lines) seen.add(x);
+    expect(seen.size).toBe(200);
+    expect(chat.chatPage([1, 2]).lines).toEqual([1, 2]);
+  });
+});
+
+describe("spend that was not read yet", () => {
+  const panel = { total: { requests: 0, cost_usd: 0 } };
+  test("is being read, never $0; a real nothing is $0", () => {
+    expect(spend.spendTile({ panel, usageMissing: true }).value).toBe("…");
+    expect(spend.spendTile({ panel, usageMissing: false }).value).toBe("$0");
+    expect(
+      spend.spendTile({ panel, usageMissing: true, outside: { costUsd: 97 } })
+        .value,
+    ).toContain("97");
   });
 });
 

@@ -8,9 +8,8 @@
 // fleet's settings name; an optional admin key is read from the secret store entry
 // `starfleet-admin` when the fleet has one. Standard library only.
 import { loadCharter } from "./charter.ts";
-import { listShips } from "./ship.ts";
 import type { Discovery } from "./local-discovery.ts";
-import { resolveTarget, type RouteTarget } from "./route.ts";
+import { type RouteTarget, resolveTarget } from "./route.ts";
 import {
   checkSecretName,
   listSecrets,
@@ -18,6 +17,7 @@ import {
   type SecretOptions,
   storeSecret,
 } from "./secret-store.ts";
+import { listShips } from "./ship.ts";
 
 /** The ranks that call models and so get a combo and keys. */
 export const SYNC_RANKS = ["captain", "commander", "lieutenant"] as const;

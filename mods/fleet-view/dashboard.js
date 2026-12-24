@@ -9,7 +9,7 @@ import { shared, setShared, run } from "herdr";
 import {
   demo, agentCount, runningAgents, fleetAgents, isWatcher, spacedockLabel, listAllProjects, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, selectProject, showCenter, hp, toast, startAgent,
   vmStats, agentAvatar, clear, arr, tile, colorFor, OK, WARN, BAD, INFO, TASK_COLOR, PRIO,
-  say, taskSets, taskCopies, projectBase,
+  say, taskSets, taskCopies, taskCacheGen, stampOf, projectBase,
   showAgentTerminal, agentMachine, machineChip, agentTags, tagChips, machineShort, shortAgentName,
   machineOnline, machineDegraded, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
   liveUsable, liveJoined, liveSpendRead, liveRevNow, liveMachinesNow, liveBearingsNow, listAllProjectsLiveSliced, liveEventsNow, liveProjectsReady, liveProjectsNow, liveWaiting,
@@ -19,7 +19,7 @@ import { sparkLine, columnChart, legend, heatGrid, loadColor, fmtNum } from "./c
 import { loadMailbox, publishCount } from "./mailbox.js";
 import { needsYouItems, needsYouCount, blockedReviewCounts, isPlanet } from "./counts.js";
 import { openTaskPanel } from "./taskpanel.js";
-import { decisionsWaiting, liveSync as decisionsLiveSync } from "./decisions.js";
+import { decisionsWaiting, syncForDraw as decisionsSync } from "./decisions.js";
 import { actCurrent, actDays } from "./activity.js";
 import { extDays, extAt } from "./extusage.js";
 import { ensureSpend, ensureHistory, spendTile, moneyStrip, wholeSpend } from "./spendview.js";
@@ -160,8 +160,9 @@ function slowTiles(cx) {
   if (S.slowAt && Date.now() - S.slowAt < 30000) return;
   S.slowAt = Date.now();
   // Task P26.SS4.SH1.T3: with a store joined these tiles read the values the watchers put (dollars, usage, failure log):
-  // memory only, so they fill in the draw itself, with no wait.
-  if (liveJoined()) { refreshUsage(cx); ensureSpend(cx, true); ensureHistory(cx, true); ensureWaste(cx); return; }
+  // memory only, so they fill at once. Task P30.SS1.SH1.T13: each in a step of its own after the draw: a spawned body begins
+  // inside the draw that asks for it, and with the draw's own work that was past the runtime's limit.
+  if (liveJoined()) { [refreshUsage, (c) => ensureSpend(c, true), (c) => ensureHistory(c, true), ensureWaste].forEach((f, i) => cx.timer.after(i + 1, (c) => f(c))); return; }
   cx.timer.after(SLOW_TILES_MS, () => { refreshUsage(cx); ensureSpend(cx, true); ensureHistory(cx, true); ensureWaste(cx); });
 }
 function refresh(cx) {
@@ -189,6 +190,9 @@ function refresh(cx) {
     } catch (e) { step(`load failed: ${String(e?.message ?? e).slice(0, 120)}`); }
     step(`projects ${S.projects.length}`);
     await nap();
+    // What the draw needs of the tasks, worked out here, a step each, and not in the draw.
+    taskCopies(S.projects); await nap();
+    taskSets(S.projects); pickedTasks(S.projects); await nap();
     const fromLive = liveUsable();
     S.liveRev = fromLive ? revBefore : null;
     try { S.machines = fromLive ? liveMachinesNow() : await loadMachines(); } catch {}
@@ -224,7 +228,7 @@ export function landingSummary(docs) {
   };
 }
 
-const ms = (ts) => (ts ? new Date(ts).getTime() : 0);
+const ms = (ts) => (typeof ts === "string" ? stampOf(ts) : ts ? new Date(ts).getTime() : 0);
 function rel(ts) {
   const s = (Date.now() - ms(ts)) / 1000;
   if (!ts || !Number.isFinite(s)) return "";
@@ -286,9 +290,28 @@ function startReply(cx, it) {
 }
 
 // Row: { key, dot, name, p, live, ts, text, act: [label, fn(cx)], act2?, approve?, open?, item?, prio? }
+// Each draw asks for the waiting and the newly finished tasks; picking and sorting them out of every task took a third of the
+// time a draw may take (task P30.SS1.SH1.T13). Kept with the task list they are of, for a minute.
+const PICKED = new WeakMap();
+const PRI_OF = { urgent: 0, high: 1, normal: 2, low: 3 };
+function pickedTasks(P) {
+  const copies = taskCopies(P), had = PICKED.get(copies);
+  if (had && had.gen === taskCacheGen() && Date.now() - had.at < 60000) return had;
+  const todo = [], done = [], from = Date.now() - 7 * DAY;
+  for (const c of copies.values()) {
+    if (c.x.status === "todo") todo.push(c);
+    else if (c.x.status === "done" && c.x.completed && ms(c.x.completed) > from) done.push(c);
+  }
+  todo.sort((a, b) => (PRI_OF[a.x.priority] ?? 2) - (PRI_OF[b.x.priority] ?? 2) || ms(a.x.created) - ms(b.x.created));
+  done.sort((a, b) => ms(b.x.completed) - ms(a.x.completed));
+  const got = { gen: taskCacheGen(), at: Date.now(), todo, done: done.map(({ x, p }) => ({ key: `d:${p.slug}:${x.id}`, dot: TASK_COLOR.done, name: x.agent || "–", p, live: null, ts: x.completed,
+    text: `#${x.id} ${x.title}`, act: ["Open", openTask(p.slug, x.id)] })) };
+  PICKED.set(copies, got);
+  return got;
+}
 export function dashboardRows(P = S.projects, mail = S.mail, gone = S.gone) {
   const bySlug = new Map(P.map((p) => [p.slug, p]));
-  const needs = [], working = [], ready = [], done = [];
+  const needs = [], working = [], ready = [];
   const RANK = { approval: 0, ask: 1, wait: 2, blocked: 3, review: 4, msg: 5 };
   const asked = new Set();
   for (const it of mail) {
@@ -330,23 +353,16 @@ export function dashboardRows(P = S.projects, mail = S.mail, gone = S.gone) {
     }
   }
   // Each task once, the copy that counts when two machines hold the project (bug B19, lib.taskCopies).
-  for (const { x, p } of taskCopies(P).values()) {
-    if (x.status === "todo") {
+  const picked = pickedTasks(P);
+  for (const { x, p } of picked.todo) {
       const live = x.agent ? liveAgent(p, x.agent) : null;
       ready.push({ key: `t:${p.slug}:${x.id}`, dot: INFO, name: x.agent || "unassigned", p, live, ts: x.created, prio: x.priority,
         text: `#${x.id} ${x.title}${live ? " · queued" : ""}`, act: ["Open", openTask(p.slug, x.id)] });
-    } else if (x.status === "done" && x.completed && Date.now() - ms(x.completed) < 7 * DAY) {
-      done.push({ key: `d:${p.slug}:${x.id}`, dot: TASK_COLOR.done, name: x.agent || "–", p, live: null, ts: x.completed,
-        text: `#${x.id} ${x.title}`, act: ["Open", openTask(p.slug, x.id)] });
-    }
   }
   const newest = (a, b) => ms(b.ts) - ms(a.ts);
-  const PR = { urgent: 0, high: 1, normal: 2, low: 3 };
   needs.sort((a, b) => a.rank - b.rank || newest(a, b));
   working.sort((a, b) => ms(a.ts) - ms(b.ts));
-  ready.sort((a, b) => (PR[a.prio] ?? 2) - (PR[b.prio] ?? 2) || ms(a.ts) - ms(b.ts));
-  done.sort(newest);
-  return { needs, working, ready, done };
+  return { needs, working, ready, done: picked.done };
 }
 
 // ------------------------------------------------------------ list
@@ -808,7 +824,7 @@ function straysPanel(t) {
 
 // ------------------------------------------------------------ view
 export function dashboardView(ws, t, cx) {
-  decisionsLiveSync(); // the Decisions tile counts the same live values as the Decisions page and the badge
+  decisionsSync(cx, undefined, { later: true }); // the Decisions tile counts the same live values as the Decisions page and the badge
   // With the live store the Dashboard reads memory: it is read again when a value it draws changed (at most once a
   // second), not on a timer, so a change made on another machine shows within a second or two.
   const due = liveUsable() ? (S.liveRev !== liveRevNow() && Date.now() - S.at > 1000) || !S.at : Date.now() - S.at > 6000;

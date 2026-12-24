@@ -8,14 +8,14 @@
 // Snoozed items count nowhere (mp.mailboxN, project badges, attention, notifications) until they come back.
 import { needsYouItems, isPlanet, answeredLater, asksSomething, replyThread } from "./counts.js";
 import { T } from "./tokens.js";
-import { runRefresh, busy } from "./pagerefresh.js";
+import { runRefresh, busy, slicer } from "./pagerefresh.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { readTextFile, writeTextFile, setShared, shared } from "herdr";
 import {
   fleetHome, primeFleetHome, isLocalFleet, listProjects, loadProject, liveAgent, startAgent, selectProject, showCenter, hp, toast, demo,
   agentAvatar, iconEl, iconButton, card, scrollY, clear, OK, BAD, WARN, INFO, TASK_EN, TASK_COLOR,
-  say as sayTo, taskCopies, liveHandle, fleetctlFor, liveProjectsNow, sayArgv, liveListed, liveListReady,
+  say as sayTo, taskCopies, liveHandle, fleetctlFor, liveProjectsNow, sayArgv, liveListed, liveListReady, pause,
 } from "./lib.js";
 import { openTaskPanel } from "./taskpanel.js";
 import { relTime, hoverAction, trackHover, hovered, emptyLine, skeleton, kbd, exactTime } from "./ide.js";
@@ -188,7 +188,9 @@ export async function loadMailbox({ live: fromLive = liveListed(), wait = 5000 }
   // agent reads. `legacy` is the id the item had before, so a mark made then still holds.
   const projOf = new Map(projs.map((x) => [x.slug, x]));
   const keyOf = new Map();
+  const slice = slicer(() => pause(1));
   for (const proj0 of projs) {
+    await slice();
     if (keyOf.has(proj0.slug)) continue;
     const conv = fromLive ? liveConversation(projects, proj0.slug) : await loadConversation(proj0.slug);
     const key = conv.many && conv.key ? conv.key : proj0.slug;

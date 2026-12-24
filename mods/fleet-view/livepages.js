@@ -324,12 +324,21 @@ export function isAgentValue(v) {
   return Boolean(v && (v.name || v.terminal || v.class || v.rank || v.session || v.dispatchedAt || v.live));
 }
 
+/**
+ * An agent's terminal as this window names it: on another machine, with that machine before it. A bare "t1" of the Mac was
+ * looked up among this machine's own terminals, and whatever ran in this machine's t1 made the Mac's ended agent look at work
+ * (task P30.SS1.SH1.T13).
+ */
+const addressOn = (terminal, fleet) => {
+  const a = str(terminal);
+  return !a ? undefined : fleet === "local" || fleet == null || a.includes("/") ? a : `${fleet}/${a}`;
+};
 export function liveAgentRow(v, fleet) {
   const status = v.gone ? null : (v.live?.status ?? null);
   return {
     name: str(v.name) || str(v.task), class: str(v.class) || "claude-code", role: str(v.rank), task: str(v.task),
     commander: v.rank === "build" || v.rank === "commander" || v.rank === "captain", launched: "fleetcommand", fleet,
-    state: str(v.state), line: str(v.line), at: str(v.reportAt) || str(v.at), address: str(v.terminal) || undefined,
+    state: str(v.state), line: str(v.line), at: str(v.reportAt) || str(v.at), address: addressOn(v.terminal, fleet),
     asleep: Boolean(v.asleep), gone: Boolean(v.gone), liveStatus: status,
   };
 }
@@ -497,13 +506,28 @@ export function liveAssimilations(values, { here } = {}) {
  * The conversation of one project as `loadConversation` gives it, from the open questions and approvals the store holds
  * (`asks-<sender>` and `approval-<id>` values): only what waits on the owner is there, so only that is listed.
  */
+const ASKS = new WeakMap();
+/** The questions and approvals by "<machine>.<spacedock>", worked out again only when a decision changed. */
+function asksOf(values) {
+  const rev = typeof values.revOf === "function" ? values.revOf("decisions") : null;
+  const had = ASKS.get(values);
+  if (had && rev != null && had.rev === rev) return had.by;
+  const by = new Map();
+  for (const [k, v] of values.entries("decisions")) {
+    if (v?.kind !== "asks" && v?.kind !== "approval") continue;
+    const p = splitKey(k);
+    if (!p) continue;
+    const g = `${p.machine}.${p.spacedock}`;
+    (by.get(g) ?? by.set(g, []).get(g)).push(v);
+  }
+  ASKS.set(values, { rev, by });
+  return by;
+}
 export function liveConversation(values, { here }, project) {
   const sd = token(project?.name);
   const m = project?.fleet === "local" || project?.fleet == null ? here : project.fleet;
   const events = [];
-  for (const [k, v] of values.entries("decisions")) {
-    const p = splitKey(k);
-    if (!p || !v || p.spacedock !== sd || p.machine !== m) continue;
+  for (const v of asksOf(values).get(`${m}.${sd}`) ?? []) {
     if (v.kind === "asks") {
       for (const q of arr(v.open)) events.push({ id: q.id, ts: q.ts, kind: "message.say", type: "message", from: str(v.from), to: "ty", text: str(q.text), thread: q.id, task: q.task ?? null, src: project.slug });
     } else if (v.kind === "approval" && v.status === "pending") {
@@ -670,9 +694,13 @@ const AGENT_STATE = { working: "working", busy: "working", blocked: "blocked", i
 /** One agent value as a topology agent (src/topology.ts TopologyAgent), or null for one with no terminal. */
 function topologyAgent(v) {
   const address = str(v.terminal);
-  if (!address || v.gone) return null;
-  const status = v.live?.status ? str(v.live.status) : null;
-  return { address, name: str(v.name) || str(v.task) || address, rank: str(v.rank), task: str(v.task), state: AGENT_STATE[status] ?? "unknown", status };
+  // The watcher takes the status off an agent whose terminal ended: it is not running, as `topology` lists terminals only.
+  if (!address || v.gone || !v.live?.status) return null;
+  const status = str(v.live.status);
+  const name = str(v.name) || str(v.task) || address;
+  // The First Mate's value comes from the terminal list alone and has no rank; a Commander's rank is its template's ("build").
+  const rank = /^first-mate(@|$)/.test(name) ? "first-mate" : ["captain", "fighter", "lieutenant", "admiral"].includes(str(v.rank)) ? str(v.rank) : "commander";
+  return { address, name, rank, task: str(v.task), state: AGENT_STATE[status] ?? "unknown", status };
 }
 
 /**
@@ -696,7 +724,7 @@ export function liveTopology(values, { here } = {}) {
       if (agentEcho(values, p, raw)) continue;
       const a = topologyAgent(raw);
       if (!a) continue;
-      if (a.rank === "first-mate") { f.first_mate ??= a; continue; }
+      if (a.rank === "first-mate" && !a.name.includes("@")) { f.first_mate ??= a; continue; }
       const g = `${p.spacedock}\u0000${str(raw.ship)}`;
       (byShip.get(g) ?? byShip.set(g, []).get(g)).push(a);
     }
@@ -718,6 +746,7 @@ export function liveTopology(values, { here } = {}) {
         });
       }
       for (const [g, agents] of byShip) if (g.startsWith(`${p.spacedock}\u0000`) && !shipIds.has(g.slice(p.spacedock.length + 1))) d.loose.push(...agents);
+      for (const a of d.loose) if (a.rank === "commander" || a.rank === "captain" || a.rank === "fighter") f.counts[`${a.rank}s`]++;
       f.spacedocks.push(d);
       f.counts.spacedocks++;
       f.counts.ships += d.ships.length;

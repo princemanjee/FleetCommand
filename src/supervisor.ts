@@ -69,6 +69,9 @@ import {
 import type { HcClient } from "./herdr/client.ts";
 import { createTerminalOps } from "./herdr/terminal.ts";
 import type { Terminal } from "./herdr/types.ts";
+import { asleepOf } from "./idle-sleep.ts";
+import { readLandQueue } from "./land.ts";
+import { makeRouting } from "./launch-route.ts";
 import {
   appendEvent,
   type LedgerRecord,
@@ -77,25 +80,22 @@ import {
   withLedgerLock,
 } from "./ledger.ts";
 import { ADMIRAL, SAY_KIND } from "./mailbox.ts";
+import { planSession, SESSION_EVENT } from "./native-session.ts";
 import { waitsOnOpenReport } from "./outside-block.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { type Plan, type PlanItem, readPlan } from "./plan-store.ts";
 import { isCommanderQuotaHeld } from "./quota-continue.ts";
-import { type RosterAgent, readRoster } from "./roster.ts";
-import { asleepOf } from "./idle-sleep.ts";
-import { makeRouting } from "./launch-route.ts";
-import { planSession, SESSION_EVENT } from "./native-session.ts";
 import {
-  type ResumeInput,
   type Resumed,
+  type ResumeInput,
   resumeTask,
   taskPreflight,
   uncertainMessages,
   uncertainNote,
 } from "./resume.ts";
+import { type RosterAgent, readRoster } from "./roster.ts";
 import type { PreflightDeps } from "./session-preflight.ts";
 import { SUPERVISOR_RETRIED_KIND } from "./supervisor-log.ts";
-import { readLandQueue } from "./land.ts";
 import { lastStatus, lastStatusEver, taskHistory } from "./teardown.ts";
 import {
   enqueueWake,

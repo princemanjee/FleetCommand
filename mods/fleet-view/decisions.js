@@ -693,10 +693,11 @@ export function liveSync(force = false) {
 
 /**
  * Task P30.SS1.SH1.T13: a draw that finds newer values keeps the rows it has and reads the new ones in a task of its own,
- * then draws again. Only a page with no rows yet (or another fleet chosen) reads them inside the draw.
+ * then draws again. Only a page with no rows yet (or another fleet chosen) reads them inside the draw; with `later` (the
+ * Dashboard, which has its own work to do in the draw) not even then.
  */
-export function syncForDraw(cx, sel = selectedFleet()) {
-  if (!livePaged() || !liveUsable() || !G.at || G.sel !== sel || G.liveRev === liveRevNow()) { liveSync(); return; }
+export function syncForDraw(cx, sel = selectedFleet(), { later = false } = {}) {
+  if (!livePaged() || !liveUsable() || G.liveRev === liveRevNow() || (!later && (!G.at || G.sel !== sel))) { liveSync(); return; }
   if (G.syncing && Date.now() - G.syncing < 10000) return;
   G.syncing = Date.now();
   cx.spawn(async (cx) => {

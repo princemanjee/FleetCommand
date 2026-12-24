@@ -5,8 +5,10 @@
 // status off those with no terminal (endedAgentChanges). Nothing else of the feed runs: no ledger, plan or position file.
 //
 // Usage: bun dev/t13-clear-ended-agents.ts [--apply]   (without --apply it only says what it would do)
-import { endedAgentChanges, storedLiveAgents } from "../src/livestore-feed.ts";
+
+import { getFleetHome, listSpacedocks } from "../src/fleet-home.ts";
 import { terminalAgentPass } from "../src/livestore-agents.ts";
+import { endedAgentChanges, storedLiveAgents } from "../src/livestore-feed.ts";
 import {
   feedUser,
   readJoin,
@@ -15,7 +17,6 @@ import {
 } from "../src/livestore-health.ts";
 import { liveKey, nameToken } from "../src/livestore-keys.ts";
 import { connectNats, kvPut } from "../src/livestore-nats.ts";
-import { getFleetHome, listSpacedocks } from "../src/fleet-home.ts";
 import { readSecret } from "../src/secret-store.ts";
 
 const apply = process.argv.includes("--apply");

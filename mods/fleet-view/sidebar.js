@@ -324,6 +324,9 @@ export class Sidebar {
     const q = this.q;
     const hit = (s) => !q || String(s ?? "").toLowerCase().includes(q);
     const stats = vmStats();
+    // Read once a draw: a shared value is copied into the script each time it is asked for.
+    const waits = {};
+    for (const w of shared("mp.waiting") ?? []) waits[w.slug] = (waits[w.slug] ?? 0) + 1;
     const tab = v.tab ?? "overview";
     const rows = [];
     let count = 0;
@@ -383,7 +386,7 @@ export class Sidebar {
           const pAgents = (p.agents ?? []).filter((a) => !isWatcher(a));
           const live = pAgents.map((a) => liveAgent(p, a.name)).filter(Boolean);
           const working = live.filter((a) => a.status === "working").length;
-          const needN = (shared("mp.waiting") ?? []).filter((w) => w.slug === p.slug).length;
+          const needN = waits[p.slug] ?? 0;
           const offline = (p.machines ?? []).some((n) => stats[n] && !stats[n].ok);
           const openP = (tb) => () => { selectProject(p.slug, tb); if (p.local !== false) openProjectSpace(p); showCenter("mp-view"); };
           const copy = copyNote(p.slug, this.copyGroups);

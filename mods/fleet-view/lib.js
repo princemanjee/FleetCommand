@@ -1587,7 +1587,7 @@ export function liveSpendRead(fleet, kind) {
   const m = isLocalFleet(fleet) ? LIVE.here : String(fleet ?? "").replace(/[^A-Za-z0-9_-]/g, "_");
   // A report too big for one value comes in parts; spendReadOf joins them (task P10.SS1.SH1.T224).
   const v = livePages.spendReadOf(LIVE.values, m, kind);
-  if (!v) return { ok: false, json: null, err: `The live store has no ${kind} read from ${isLocalFleet(fleet) ? "this machine" : fleet} yet.` };
+  if (!v) return { ok: false, json: null, missing: true, err: `The live store has no ${kind} read from ${isLocalFleet(fleet) ? "this machine" : fleet} yet.` };
   return v.ok ? { ok: true, json: v.json ?? null, err: "" } : { ok: false, json: null, err: String(v.err ?? "no answer") };
 }
 /**
@@ -4342,7 +4342,7 @@ export function taskSets(projects) {
 // Each time text parsed once (task P30.SS1.SH1.T13: taskCopies compares thousands of tasks, several times each, and the
 // Mailbox's pass over them was cut off by the runtime's limit on the PC).
 const STAMPS = new Map();
-const stampOf = (t) => {
+export const stampOf = (t) => {
   if (!t) return 0;
   const hit = STAMPS.get(t);
   if (hit !== undefined) return hit;

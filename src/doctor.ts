@@ -25,6 +25,7 @@ import {
 } from "./berth.ts";
 import { findBerthWrites } from "./berth-writes.ts";
 import { CharterError, parseCharter } from "./charter.ts";
+import { forgetChat } from "./chat-log.ts";
 import {
   findStrayClones,
   homeElsewhere,
@@ -61,15 +62,14 @@ import {
 } from "./fleet-home.ts";
 import { charterBaseBranch } from "./git-refs.ts";
 import { herdrHomeDir } from "./install.ts";
-import { forgetChat } from "./chat-log.ts";
 import { LEDGER_FILE, readLedger } from "./ledger.ts";
+import { doctorLine, type SelfHealth, selfHealth } from "./livestore-health.ts";
 import { adhocLine, type CodeSignature, readSignature } from "./mac-signing.ts";
 import {
   checkPagesSource,
   ghPagesProbe,
   type PagesProbe,
 } from "./pages-source.ts";
-import { doctorLine, type SelfHealth, selfHealth } from "./livestore-health.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { makeRunner, type Runner, reaLines, reaStatus } from "./rea.ts";
 import { isReleaseInstall } from "./release-install.ts";

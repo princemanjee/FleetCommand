@@ -15,8 +15,8 @@ import { homeElsewhere } from "./clones.ts";
 import {
   getFleetHome,
   readSpacedockRegistry,
-  registryKey,
   registerSpacedock,
+  registryKey,
   repoName,
   spacedockMirrorDir,
 } from "./fleet-home.ts";

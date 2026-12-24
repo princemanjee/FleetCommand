@@ -156,6 +156,15 @@ export function sideAgents(project, events) {
 
 const GROUP_MS = 5 * 60 * 1000;
 const SHOW = 400;
+// How many of them one draw builds (task P30.SS1.SH1.T13, message 30: 400 rows took 50 ms, the runtime cut the draw off and
+// the chat stood empty). The rest are a click away.
+export const PAGE = 80;
+/** The `PAGE` lines `back` lines before the end of `list`, with how many are earlier and newer. */
+export function chatPage(list, back = 0) {
+  const end = Math.max(Math.min(PAGE, list.length), list.length - Math.max(0, back));
+  const from = Math.max(0, end - PAGE);
+  return { lines: list.slice(from, end), earlier: from, newer: list.length - end };
+}
 const FULL = "mp.chatFull"; // chat covers the main column, from the right edge to the sidebar
 const READ_W = 820; // readable column width while full
 const MAX_PX = 4000;
@@ -606,6 +615,14 @@ export class Chat {
   }
 
   visible() {
+    // Another conversation, or a line just sent, goes back to the newest lines.
+    const k = [this.project?.slug, this.filter, this.pair?.join(">"), this.fmTo?.name, this.tab, this.sent?.length ?? 0].join("|");
+    if (k !== this.pageKey) { this.pageKey = k; this.back = 0; }
+    const page = chatPage(Chat.prototype.lines.call(this), this.back);
+    this.page = page;
+    return page.lines;
+  }
+  lines() {
     // Talking to a First Mate (header button): what you said to it this session, and its answers and the
     // messages to it in the open spacedock's chat (task P8.SS1.SH1.T34: with no project open the panel showed the
     // project picker instead).
@@ -1364,6 +1381,16 @@ export class Chat {
       .child(this.conversationBody(t, cx, { p, full, read, list, at, fLabel, pill }))
       .when(strip, (el) => el.child(this.agentStrip(t)));
   }
+  // Earlier and newer lines, above the list (a row in it would shift the lines' places for scroll_to_item).
+  pager(t) {
+    const { earlier, newer, lines } = this.page;
+    const go = (id, label, back) => div().id(id).cursor_pointer().text_color(t.accent).hover((s) => s.opacity(0.8))
+      .on_click((_e, cx) => { this.back = Math.max(0, back); this.selMsg = null; this.hoverMsg = null; this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1)); cx.notify(); }).child(label);
+    return h_flex().id("mp-chat-pager").flex_none().h(26).px(16).gap(12).items_center().border_b_1().border_color(t.border).text_size(T.text.xs).text_color(t.dim)
+      .child(div().flex_1().child(newer ? `${newer} newer lines below` : `The newest ${lines.length} lines`))
+      .when(earlier > 0, (el) => el.child(go("mp-chat-earlier", `Earlier (${earlier})`, (this.back ?? 0) + PAGE)))
+      .when(newer > 0, (el) => el.child(go("mp-chat-newer", "Newer", (this.back ?? 0) - PAGE)));
+  }
   // The conversation: header, messages and composer (the side strip is beside it).
   conversationBody(t, cx, { p, full, read, list, at, fLabel, pill }) {
     return v_flex().id("mp-chat-body").flex_1().min_w(0).h_full()
@@ -1384,6 +1411,7 @@ export class Chat {
         // The chat and the terminal, both from the conversation (P1.SS2.SH1.T6: the owner wants to reach both).
         .when(Boolean(this.fmTo), (el) => el.child(iconButton(t, "mp-chat-fm-term", "terminal", () => this.showFirstMateTerminal(), `Show ${this.fmTo.label}'s terminal`, { size: 22 })))
         .when(Boolean(p) && Boolean(fLabel), (el) => el.child(pill())))
+      .when(Boolean(this.page?.earlier || this.page?.newer), (el) => el.child(this.pager(t)))
       .child(scrollY("mp-chat-scroll", v_flex().id("mp-chat-list").flex_1().min_h(0).track_scroll(this.scroll).pb(12).when(full, (el) => el.items_center())
         .when(Boolean(KC(this).fh), (el) => el.track_focus(KC(this).fh)).key_context("HvChatList").on_key_down((e, cx) => this.listKey(e, cx))
         .when(list.length === 0 && Boolean(this.fmTo), (el) => el.child(div().w_full().px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(t.dim).whitespace_normal()

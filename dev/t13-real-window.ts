@@ -122,6 +122,9 @@ const NO_OUTAGE = process.argv.includes("--no-outage");
 // --project <name>: the project in view while the pages are pictured. --chat-line <text>: afterwards, in a window with no
 // project open, that line is sent from the First Mate chat and pictured (needs a First Mate in the window's own core).
 const CACHE_ROUND = process.argv.includes("--cache-round");
+// --only <page,page>: a short run to look into those pages; never a proof.
+const onlyArg = process.argv.indexOf("--only");
+const ONLY = onlyArg > 0 ? String(process.argv[onlyArg + 1]).split(",") : null;
 const optionOf = (name: string) => {
   const i = process.argv.indexOf(name);
   return i > 0 ? String(process.argv[i + 1]) : null;
@@ -220,14 +223,6 @@ async function openWindow(first: boolean) {
   }
   const ticker = join(appHome, "ticker.mjs");
   writeFileSync(ticker, TICKER);
-  const term = spawnSync(
-    hc,
-    ["run", "--bg", process.execPath, ticker.replaceAll("\\", "/")],
-    { env: core.env, encoding: "utf8", timeout: 30_000 },
-  );
-  note(
-    `terminal opened: ${term.status} ${(term.stdout + term.stderr).trim().slice(0, 160)}`,
-  );
   if (first) {
     const il: string[] = [];
     const ic = runInstallCommand(["ui"], {
@@ -278,6 +273,19 @@ async function openWindow(first: boolean) {
     await sleep(250);
   }
   note(`window answers after ${Date.now() - opened} ms`);
+  // A space with a live terminal in it, as the owner has open: made by the window, so the terminal has a pane there.
+  const space = run([
+    "do",
+    "space.new",
+    JSON.stringify({
+      name: "proof",
+      folder: appHome.replaceAll("\\", "/"),
+      argv: [process.execPath, ticker.replaceAll("\\", "/")],
+    }),
+  ]);
+  note(
+    `terminal opened: ${space.status} ${(space.stdout + space.stderr).trim().replace(/\s+/g, " ").slice(0, 160)}`,
+  );
 }
 async function closeWindow() {
   try {
@@ -320,8 +328,14 @@ try {
 
   if (CACHE_ROUND) {
     for (const round of ["cold", "cached"]) {
+      // The task panel the last page left open would hide the chat in the next window.
+      if (round !== "cold")
+        keep((s) => {
+          delete s["mp.taskPanel"];
+        });
       await openWindow(round === "cold");
       for (const [page, cmd] of PAGES) {
+        if (ONLY && !ONLY.includes(page)) continue;
         run(["do", cmd]);
         await sleep(1000);
         shot(`${round}-${page}-1s`);
