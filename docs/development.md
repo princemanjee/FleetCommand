@@ -3276,6 +3276,19 @@ The owner, 21 Dec 2026: "FROM NOW ON EVERY MESSAGE I SEND GETS TREATED LIKE GOLD
 
 The check is `bun test test/owner-inputs.test.ts test/owner-inputs-resend.test.ts test/fleet-view-t234-owner-inputs.test.ts`. The window tests use real files in a temporary folder and stop each part in turn: the window between the backup and the send (the next window sends it once, with its id), the store (every send fails; it lands once the store answers, and is not sent again after a restart), and the ledger write (the input stays marked until the copy lands).
 
+## Answers from a proof or test window (task P30.SS1.SH1.T21)
+
+On 23 Dec every answer a proof window gave was recorded as the owner's and woke the supervisor. A window whose Herdr home or private core lies in the machine's temporary folder is a proof window, and its answers are nobody's words.
+
+- **The mark.** The window sends `--by proof` (`decisions.js` `answerBy`). `fleetctl answer` and `hold answer` also record `by: proof` when they run for such a window and are given `--by fleet-admiral` or no `--by` (`src/proof-source.ts` `fromProofWindow`: `HERDR_APP_HOME`, `XDG_STATE_HOME`, on Windows `LOCALAPPDATA`). An explicit `--by first-mate` stands.
+- **No wake, no lesson.** Only the owner's answer queues a wake (`src/answer-wakes.ts` `isOwnerAnswer`), and a proof's answer against the recommendation proposes no lesson. The Decisions page says "Decided", with no name.
+- **The owner-input store.** The window marks each input it keeps, of any kind, `proof: true` (`ownerkeep.js` `keepInput`). On a real fleet home such an input never reaches `first.jsonl`, the ledger or the second machine (`src/owner-inputs.ts` `keptOutAsProof`); fleetctl knows it by the mark, by the backup folder or by its own environment, and answers the window as if it were kept, so the window goes on. A marked line already in one of those files is skipped by `first --missing`, `keep` and the list, never deleted. A proof window on a real home is given none of the owner's unsent inputs, or it would send them again.
+- **Messages.** `say`, `inbox send`, `shipslog send`, `approve` and `reject` given in the owner's name by such a window are recorded as from `proof` (`src/proof-source.ts` `ownerSpeaker`), and the watcher wakes nobody for a message from `proof`. To another machine the window names `proof` itself (`lib.js` `sayArgs`).
+- **A throwaway home still works.** With the fleet home, the project and the second machine's folder all in the temporary folder, a proof window's inputs are kept in all three places and its messages speak as the owner, as the T234 and T24 proofs need. They are never copied to a real second machine.
+- **What it cannot tell.** A line written to `first.jsonl` by a window from before the mark carries nothing that says it was a proof's.
+
+Proof in the real window, hidden: `bun dev/p30-t21-proof-answer-window.ts <out>`. On a home and project outside the temporary folder it answers a decision and sends a chat line in a proof window, with an unsent input of the owner's and an old proof line already in `first.jsonl`, then reads the same home as the owner's window does and answers a second decision as his. The check is `bun test test/proof-answer.test.ts test/owner-inputs-first.test.ts`.
+
 ## Counts and lists that say only what is true (task P30.SS1.SH1.T27)
 
 On 24 Dec the pages of the rebuild loaded well and said wrong things: "Needs you 72" and "Not landed 171" with no question open and nothing waiting to land, 1389 Tasks in a plan of 762, agents that had ended weeks before. Each number now has one rule and one place.

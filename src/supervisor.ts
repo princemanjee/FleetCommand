@@ -84,6 +84,7 @@ import { planSession, SESSION_EVENT } from "./native-session.ts";
 import { waitsOnOpenReport } from "./outside-block.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { type Plan, type PlanItem, readPlan } from "./plan-store.ts";
+import { PROOF_SENDER } from "./proof-source.ts";
 import { isCommanderQuotaHeld } from "./quota-continue.ts";
 import {
   type Resumed,
@@ -1918,6 +1919,8 @@ function collectPendingChatTargets(
       // kept for the history, never nudged, or the First Mate would get the line twice.
       if (typeof r.data?.delivered === "string" && r.data.delivered !== "")
         continue;
+      // A proof window's line on a real project wakes nobody (task P30.SS1.SH1.T21).
+      if (from === PROOF_SENDER) continue;
       if (to !== "" && to !== "all") {
         if (to !== from && !isHumanSender(to))
           who.set(to, { why: "direct", id: r.id, ts: r.ts });

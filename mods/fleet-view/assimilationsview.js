@@ -16,6 +16,7 @@ import {
  fleetLabel, fleetOrder, liveUsable, liveAssimilationsNow, spacedockRootOf, noRootError } from "./lib.js";
 import { relTime, skeleton } from "./ide.js";
 import * as M from "./assimilationmodel.js";
+import { answerBy } from "./decisions.js";
 import { selectable, refLinks } from "./selectable.js";
 import { FIXTURE_LIST, FIXTURE_SHOW, FIXTURE_TEXT } from "./assimilationfixture.js";
 
@@ -180,7 +181,7 @@ function sendRound(cx, key, a, round, picks) {
       cx.notify();
       return;
     }
-    const r = await fleetctlFor(a.fleet, M.roundAnswerArgs(round, picks, root), {}, 60000);
+    const r = await fleetctlFor(a.fleet, M.roundAnswerArgs(round, picks, root, answerBy()), {}, 60000);
     S.sending[`${key}#${round.n}`] = false;
     if (!r.ok) toast("The answers were not sent", String(r.err || "fleetctl gave no reason.").split("\n")[0], "error");
     else toast(`Round ${round.n} answered`, a.title, "success");

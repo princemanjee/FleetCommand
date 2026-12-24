@@ -142,12 +142,17 @@ export function decisionEntry(
             `Answered by: the First Mate`,
             `The First Mate's words: ${answer.words}`,
           ]
-        : [
-            ...(answer.by === "fleet-admiral"
-              ? ["Answered by: the Fleet Admiral"]
-              : []),
-            `The Fleet Admiral's words: ${answer.words}`,
-          ]),
+        : answer.by === "proof"
+          ? [
+              `Answered by: a proof window (not the Fleet Admiral)`,
+              `The proof's words: ${answer.words}`,
+            ]
+          : [
+              ...(answer.by === "fleet-admiral"
+                ? ["Answered by: the Fleet Admiral"]
+                : []),
+              `The Fleet Admiral's words: ${answer.words}`,
+            ]),
       `Answered on: ${answer.at.slice(0, 10)}`,
     ].join("\n"),
   };

@@ -1114,6 +1114,13 @@ describe("watcher supervisor rules (unit)", () => {
       await scanChatNudges(core.client, rt, { fleetHome: home, now: 1_000 }),
     ).toHaveLength(0);
 
+    // A proof window's lines on a real project wake nobody (task P30.SS1.SH1.T21).
+    await say(repo, "proof", "alice", "a test line", mirror);
+    await say(repo, "proof", "all", "Hey @bob, a test line", mirror);
+    expect(
+      await scanChatNudges(core.client, rt, { fleetHome: home, now: 2_000 }),
+    ).toHaveLength(0);
+
     // Team message with @bob wakes only bob (not lead alice).
     await say(repo, ADMIRAL, "all", "Hey @bob check this", mirror);
     const a1 = await scanChatNudges(core.client, rt, {
