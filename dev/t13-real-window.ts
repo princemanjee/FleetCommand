@@ -109,6 +109,7 @@ const optionOf = (name: string) => {
 };
 const PROJECT = optionOf("--project");
 const CHAT_LINE = optionOf("--chat-line");
+const HOLD = Number(optionOf("--hold") ?? 0); // minutes the last window stays on the Dashboard, pictured each minute
 class Done extends Error {}
 const REACH = process.argv
   .flatMap((a, i) => (a === "--reach" ? [String(process.argv[i + 1])] : []))
@@ -301,6 +302,12 @@ try {
       run(["do", "fleet-view.dashboard"]);
       await sleep(3000);
       shot(`${round}-dashboard-end`);
+      // The Dashboard left open: its refresh runs again and again there, and one cut off shows only in the window's log.
+      if (round === "cached")
+        for (let m = 1; m <= HOLD; m++) {
+          await sleep(60_000);
+          shot(`dashboard-held-${m}min`);
+        }
       note(`${round}: fleetctl agent ls = ${agentLs()}`);
       note(`${round} errors: ${errors()}`);
       await closeWindow();
