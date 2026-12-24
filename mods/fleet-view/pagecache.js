@@ -106,6 +106,7 @@ export function createPages({ values, cursors, view, project, wasteList = () => 
 
   let putting = false; // a cache going in is not a change of it
   const fresh = new Set(); // "<bucket> <key>" of the values read this run
+  const savedAt = new Map(); // name -> when its cache was saved, until the page is read (0: by an older build)
   const taken = new Map(); // read id -> the place taken from a cache
   const places = new Map(); // read id -> how far the values from the caches had come
   const unsub = values.onChange((bucket, key) => {
@@ -179,6 +180,7 @@ export function createPages({ values, cursors, view, project, wasteList = () => 
     if (!good) dirty.add(texts ? name.slice(0, -"--text".length) : name === OLDER_NAME ? BASE_NAME : name); // saved again after the whole read
     if (name === BASE_NAME) for (const [k, v] of values.entries("spend")) savedValue("spend", k, v); // the totals it was saved with
     ready.add(name);
+    savedAt.set(name, good ? m.saved ?? 0 : 0);
     return r.meta;
   }
   const once = (name, texts) => opened.get(name) ?? opened.set(name, load(name, texts)).get(name);
@@ -275,6 +277,7 @@ export function createPages({ values, cursors, view, project, wasteList = () => 
         async done() {
           const first = !ready.has(name);
           ready.add(BASE_NAME); ready.add(name);
+          savedAt.delete(name);
           reading = null;
           if (dirty.has(BASE_NAME) && now() - baseSavedAt >= BASE_SAVE_EVERY_MS) { baseSavedAt = now(); await saveBase(); }
           const chat = chatCache(p), newChat = Boolean(chat) && !ready.has(chat);
@@ -289,6 +292,11 @@ export function createPages({ values, cursors, view, project, wasteList = () => 
     /** Whether what every page shares is here (from its cache or a read). */
     baseReady: () => ready.has(BASE_NAME),
     ready: () => ready.has(current()) || (ready.has(BASE_NAME) && sharedOnly()),
+    /**
+     * Whether the page on screen is drawn from a cache older than what every page shares, and not read yet: the project's
+     * summary then says more, so an agent that ended since is not drawn at work (lib.js pageVals).
+     */
+    behind: () => savedAt.has(current()) && savedAt.get(current()) < (savedAt.get(BASE_NAME) ?? (ready.has(BASE_NAME) ? Infinity : 0)),
     /** Whether the messages of the project in view are here. */
     chatReady: () => { const c = chatCache(inView()); return Boolean(c) && ready.has(c); },
     saves: () => saves,
