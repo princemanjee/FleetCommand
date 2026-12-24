@@ -242,11 +242,11 @@ flowchart TD
 
 ### The agent stopped responding
 
-**What you see:** `fleetctl recover` lists the task as `stopped responding`: it was dispatched, never torn down, and has no live terminal.
+**What you see:** `fleetctl recover` lists the task as `stopped responding`: it was dispatched, never torn down, and has no live terminal with an agent in it. `fleetctl agent ls` may show the agent as `stopped responding` too.
 
-**Why:** herdr-core restarted (or the machine rebooted). A restart keeps the terminals and their labels but not their programs: each comes back finished, with reason `server_stop`.
+**Why:** herdr-core restarted (or the machine rebooted). A restart keeps the terminals and their labels but not their programs: each comes back as a plain shell, or finished with reason `server_stop`.
 
-**What to do:** follow [fleetctl recover](#fleetctl-recover). It prints the exact commands in a safe order.
+**What to do:** while the watcher runs, it resumes a task that is still open into its own conversation, within about half a minute. To do it yourself, run `fleetctl resume <task>`. For anything else, follow [fleetctl recover](#fleetctl-recover). It prints the exact commands in a safe order.
 
 ### The First Mate gets no wakes
 
@@ -634,8 +634,8 @@ The repair is only as good as the mirror. With no mirror, a missing charter is r
 
 | State | Meaning |
 | --- | --- |
-| `running` | Its agent's terminal is live |
-| `stopped responding` | Dispatched, never torn down, no live terminal |
+| `running` | Its terminal is live with its agent inside |
+| `stopped responding` | Dispatched, never torn down, no live terminal with an agent in it |
 | `left over` | A terminal or isolated copy with no open dispatch in the ledger |
 
 For each one it prints the terminal, the isolated copy, the last report and what to run next. For example:
