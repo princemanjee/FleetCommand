@@ -464,6 +464,46 @@ test("a plan task that changed is one put, not the whole plan; a task gone is de
   expect(store.puts() - before2).toBeLessThanOrEqual(3);
 });
 
+// Task P30.SS1.SH1.T27: the windows counted landing records with no recorded end, 171 with nothing in any queue.
+test("a project's listing carries its landing queue, without the landed ones, and [] when nothing waits", async () => {
+  const r = await rig();
+  r.join();
+  const store = fakeStore();
+  const feed = createFeed({
+    fleetHome: r.home,
+    secrets: r.secrets,
+    connect: store.connect,
+    spacedocks: () => [{ name: "dock", path: r.dock }],
+  });
+  const landing = () =>
+    [...store.kv]
+      .filter(([k]) => k.endsWith("listing"))
+      .map(([, v]) => JSON.parse(v).landing);
+  await feed?.pass();
+  expect(landing()).toEqual([[]]);
+  const entry = (task: string, state: string) => ({
+    task,
+    state,
+    accepted_at: "2026-12-24T08:00:00Z",
+    updated_at: "2026-12-24T08:00:00Z",
+    steps: [],
+    catchups: 0,
+    warnings: [],
+  });
+  mkdirSync(join(r.dock, ".fleet", "land"), { recursive: true });
+  writeFileSync(
+    join(r.dock, ".fleet", "land", "queue.json"),
+    JSON.stringify({
+      schema_version: 1,
+      entries: [entry("T1", "landed"), entry("T2", "queued")],
+    }),
+  );
+  await feed?.pass();
+  expect(landing()).toEqual([
+    [{ task: "T2", state: "queued", accepted_at: "2026-12-24T08:00:00Z" }],
+  ]);
+});
+
 // Task P30.SS1.SH1.T13: the Changes tab said "No berth yet" of a task that has one.
 test("the listing of the project whose charter has the Director carries its limits, read again when the charter changes", async () => {
   const r = await rig();

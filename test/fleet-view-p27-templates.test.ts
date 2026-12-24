@@ -149,6 +149,14 @@ describe("Agents > Templates (P27.SS3.SH1.T3)", () => {
     ).toBe("/r/.fleet/agents/builder.toml");
   });
 
+  it("puts the list over the template in a narrow window (P30.SS1.SH1.T27)", () => {
+    // 779: the page's width in a 1900 wide window with both side panels open, where the fields ran out of the card.
+    expect(M.layoutOf(1500)).toEqual({ narrow: false, slim: false });
+    expect(M.layoutOf(779)).toEqual({ narrow: true, slim: false });
+    expect(M.layoutOf(527)).toEqual({ narrow: true, slim: true });
+    expect(M.layoutOf(undefined)).toEqual({ narrow: false, slim: false });
+  });
+
   it("states the per-turn load", () => {
     expect(M.loadLine(show.load)).toBe("1 skill, 6 tools, 0 MCP servers");
   });

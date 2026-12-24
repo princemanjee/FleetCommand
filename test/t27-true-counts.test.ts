@@ -102,15 +102,16 @@ describe("Not landed", () => {
     v.set("fleet", "mac._.machine", { reachable: true });
     v.set("spacedocks", "mac.A.listing", { name: "A", path: "/A", ...listing });
     v.set("spacedocks", "mac.A.dock", {
-      landing: ["T1", "T2", "T3", "T4"].map((task) => ({
+      landing: ["T1", "T2", "T3", "T4", "T5"].map((task) => ({
         task,
         queuedAt: "2026-12-03T00:00:00Z",
-        at: "x",
+        at: task === "T5" ? "2026-12-03T00:00:00Z" : new Date().toISOString(),
       })),
     });
     v.set("tasks", "mac.A.T1", { id: "T1", status: "done", accepted: {} });
     v.set("tasks", "mac.A.T2", { id: "T2", status: "review" });
     v.set("tasks", "mac.A.T3", { id: "T3", status: "review", accepted: {} });
+    v.set("tasks", "mac.A.T5", { id: "T5", status: "review", accepted: {} });
     return v;
   };
   const tasks = (v: Mod) =>
@@ -129,7 +130,7 @@ describe("Not landed", () => {
       ),
     ).toEqual(["T9"]);
   });
-  it("from an older watcher, only an accepted Task that is not done", () => {
+  it("from an older watcher, only an accepted Task that is not done and moved within a day", () => {
     expect(tasks(fill({}))).toEqual(["T3"]);
   });
 });
@@ -246,13 +247,50 @@ describe("Decisions", () => {
   it("the header says it is reading until the decisions were read", () => {
     // biome-ignore lint/suspicious/noExplicitAny: shared state of the mod
     const G = (globalThis as any).__fvDec3;
-    const was = { at: G.at, raw: G.raw };
+    const was = { at: G.at, raw: G.raw, wasRead: G.wasRead };
+    G.wasRead = false;
     G.at = 0;
     G.raw = [];
     expect(decisions.decisionsHeader()).toMatch(/^Reading/);
     G.at = Date.now();
     expect(decisions.decisionsHeader()).toBe("Nothing waiting");
     Object.assign(G, was);
+  });
+  it("one decision listed by two machines counts once while the projects are still being built", () => {
+    // biome-ignore lint/suspicious/noExplicitAny: shared state of the mod
+    const g = globalThis as any;
+    const G = g.__fvDec3;
+    const L = g.__fvLive;
+    const was = { raw: G.raw, proj: L.proj, stepper: L.stepper };
+    const copy = (fleet: string, path: string) => ({
+      project: "Orchard",
+      fleet,
+      path,
+      items: [
+        {
+          key: "T1.D1",
+          title: "Release it?",
+          options: ["Yes", "No"],
+          details: [],
+          state: "open",
+          answer: null,
+          links: ["T1"],
+        },
+      ],
+    });
+    lib.liveValues().set("fleet", "mac._.machine", { reachable: true });
+    lib.setLiveWho({ here: "mac" });
+    lib.setLiveState({ phase: "live" });
+    L.proj = null;
+    lib.setLiveStepper({ spawn: () => {}, sleep: async () => {} });
+    G.raw = [copy("local", "/o"), copy("pc", "C:/o")];
+    G.ver++;
+    expect(decisions.decisionsWaiting([], "all").n).toBe(1);
+    lib.setLiveStepper(was.stepper ?? null);
+    L.proj = was.proj;
+    G.raw = was.raw;
+    G.ver++;
+    forgetLive(lib, sharedStore);
   });
   it("a blocked Task whose decision was just answered no longer counts as blocked", () => {
     const at = Date.now();
@@ -278,5 +316,19 @@ describe("Decisions", () => {
         .stillBlocked(blocked, groups, at)
         .map((b: { x: { id: string } }) => b.x.id),
     ).toEqual(["T2", "T3"]);
+  });
+});
+
+describe("Needs you while a part of it is still being read", () => {
+  it("a nought counts only when the Mailbox and the decisions were both read; a wait already found shows at once", async () => {
+    const c = await import(
+      new URL("../mods/fleet-view/counts.js", import.meta.url).href
+    );
+    expect(c.needsYouTotal(undefined, 0)).toBeNull();
+    expect(c.needsYouTotal(0, undefined)).toBeNull();
+    expect(c.needsYouTotal(undefined, undefined)).toBeNull();
+    expect(c.needsYouTotal(0, 0)).toBe(0);
+    expect(c.needsYouTotal(undefined, 2)).toBe(2);
+    expect(c.needsYouTotal(1, 2)).toBe(3);
   });
 });

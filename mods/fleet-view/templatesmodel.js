@@ -12,6 +12,15 @@ export const MCP_SERVERS = ["context7", "chrome-devtools", "claude-in-chrome", "
 export const MACHINES = ["pc", "mac", "rog"];
 export const SCOPES = [["project", "This project"], ["fleet", "Every project"]];
 
+/**
+ * How the page stands in the width it has (task P30.SS1.SH1.T27). Under 900 the list goes over the picked template: side by side
+ * the fields ran out of their card. Under 560 each label also goes over its field.
+ */
+export function layoutOf(width) {
+  const known = Number.isFinite(width);
+  return { narrow: known && width < 900, slim: known && width < 560 };
+}
+
 const arr = (x) => (Array.isArray(x) ? x : []);
 const str = (x) => (typeof x === "string" ? x : "");
 

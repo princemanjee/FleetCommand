@@ -200,7 +200,7 @@ export function liveBearings(values, { here, now = Date.now() } = {}) {
       const s = per.get(m)?.get(sd);
       if (s?.open.length) decisions.push({ spacedock: name, path, holds: s.open });
       if (s?.done.length) answered.push({ spacedock: name, path, holds: s.done.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 20) });
-      const waiting = landingOf(values, m, sd, listing).map((w) => ({
+      const waiting = landingOf(values, m, sd, listing, now).map((w) => ({
         task: w.task, state: w.state, accepted_at: w.at, waited_ms: Math.max(0, now - (Date.parse(w.at) || now)), line: `${w.task}: ${w.say}`,
       }));
       if (waiting.length) landing.push({ spacedock: name, path, waiting });
@@ -279,13 +279,14 @@ function planItemOf(values, m, sd, id, v) {
  * What waits to land in one spacedock: [{ task, state, at, say }]. Task P30.SS1.SH1.T27: the landing queue itself, which its
  * watcher puts in the listing. The `dock` value holds what the records said, and a landing whose end was never recorded stayed
  * there for good (171 on 24 Dec, with nothing in any queue): from a watcher that does not put the queue yet, only an accepted
- * Task that is not done counts.
+ * Task that is not done and whose landing moved within a day counts.
  */
-function landingOf(values, m, sd, listing) {
+const LANDING_MOVES_MS = 24 * 60 * 60 * 1000;
+function landingOf(values, m, sd, listing, now) {
   if (Array.isArray(listing.landing))
     return listing.landing.map((w) => ({ task: str(w.task), state: str(w.state) || "queued", at: str(w.accepted_at), say: str(w.reason) || str(w.step) || (w.state === "stuck" ? "stuck" : "waiting to land") }));
   return arr(obj(values.get("spacedocks", key(m, sd, "dock"))).landing)
-    .filter((w) => { const x = obj(values.get("tasks", key(m, sd, str(w.task)))); return Boolean(x.accepted) && x.status !== "done"; })
+    .filter((w) => { const x = obj(values.get("tasks", key(m, sd, str(w.task)))); return Boolean(x.accepted) && x.status !== "done" && now - (Date.parse(w.at) || 0) < LANDING_MOVES_MS; })
     .map((w) => ({ task: str(w.task), state: w.stuck ? "stuck" : str(w.step) || "queued", at: str(w.queuedAt), say: w.stuck ? "stuck" : str(w.step) || "waiting to land" }));
 }
 
