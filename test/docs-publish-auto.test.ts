@@ -1,7 +1,7 @@
 // Task P10.SS1.SH1.T153: a merge that changes the manuals publishes the docs update without opening a
 // decision; the Ship's Log gets one line with the commit; the First Mate is woken once, only if the publish
 // fails; no manuals change, no publish; one publish at a time, a second merge queues once; the charter's
-// `[docs] auto_publish = false` turns it back to asking. Throwaway repositories; the publish is a stand-in.
+// only `[docs] auto_publish = true` does this; absent or false asks. Throwaway repositories; the publish is a stand-in.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
@@ -53,7 +53,7 @@ function commit(dir: string, rel: string, text: string, subject: string) {
 }
 
 let n = 0;
-function repo(charterExtra = ""): string {
+function repo(charterExtra = "[docs]\nauto_publish = true"): string {
   const dir = join(base, `repo${++n}`);
   mkdirSync(dir);
   git(dir, "init", "-q", "-b", "main");
@@ -283,6 +283,20 @@ describe("the docs update publishes itself", () => {
     expect(records(dir, DOCS_PUBLISH_EVENT).length).toBe(2);
     expect(readPublished(dir)?.commit).toBe(c3);
     expect(readAutoState(dir)).toBeUndefined();
+  });
+
+  // T228: automatic publishing is not approved by default, so only an explicit true publishes.
+  test("with no [docs] auto_publish it asks: one decision, no publish", async () => {
+    const dir = repo("");
+    const s = starter();
+    expect(autoPublishOn(dir)).toBe(false);
+    await syncDocs(dir, { autoStart: s.start });
+    commit(dir, "docs/a.md", "a\n", "docs: a");
+    expect((await syncDocs(dir, { autoStart: s.start })).outcome).toBe(
+      "opened",
+    );
+    expect(s.started).toEqual([]);
+    expect(openDocsHolds(dir).length).toBe(1);
   });
 
   test("[docs] auto_publish = false asks instead: one decision, no publish", async () => {

@@ -610,8 +610,8 @@ async function mergeIntoDefault(
   }
   result.head = next;
   await markDone(root, task, popts, result);
-  // A change to the manuals' sources publishes the docs update in the background (P10.SS1.SH1.T153), or,
-  // with `[docs] auto_publish = false`, joins the one docs update decision (P2.SS1.SH1.T20).
+  // A change to the manuals' sources joins the one docs update decision (P2.SS1.SH1.T20), or, with
+  // `[docs] auto_publish = true`, publishes it in the background (P10.SS1.SH1.T153).
   try {
     await syncDocs(root, { ...popts, start: old.out });
   } catch (e) {

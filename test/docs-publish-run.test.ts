@@ -19,9 +19,11 @@ import {
   PUSH_FAILED_MARK,
   type PublishPlace,
   publishPlaces,
+  publishSteps,
   publishWhereDockerAnswers,
   pushStagedHere,
   type Run,
+  sectorPlace,
   sshGitUrl,
 } from "../src/docs-publish-run.ts";
 
@@ -144,12 +146,119 @@ describe("where the publish may run", () => {
     expect(remote[0]).toContain("docker info");
     // The commit is sent to the Mac's copy over ssh first: the Mac cannot fetch it from GitHub.
     expect(remote[1]).toBe(
-      `git push --quiet mac:FleetCommand ${SHA}:refs/fleet/pages-publish cwd=${root}`,
+      `git push --quiet mac:FleetCommand +${SHA}:refs/fleet/pages-publish cwd=${root}`,
     );
     expect(remote[2]).toContain("exec --on mac");
-    expect(remote[2]).toContain(`bun run pages:publish -- --commit ${SHA}`);
+    expect(remote[2]).toContain(`bun scripts/pages-publish.ts --commit ${SHA}`);
     expect(remote[2]).toContain("git fetch --quiet origin || echo");
     expect(places[1]?.staged).toBe("mac:FleetCommand/.fleet/pages/publish");
+  });
+
+  // T228: the PC's publish of 434c70c was refused here as non-fast-forward.
+  test("sending a commit replaces a holding ref that is not its ancestor", async () => {
+    const dir = join(base, "replace");
+    const pc = join(dir, "pc");
+    const mac = join(dir, "mac.git");
+    mkdirSync(pc, { recursive: true });
+    const g = (cwd: string, ...a: string[]) => {
+      const r = spawnSync("git", a, { cwd, encoding: "utf8" });
+      if (r.status !== 0) throw new Error(r.stderr);
+      return r.stdout.trim();
+    };
+    g(dir, "init", "--quiet", "--bare", mac);
+    g(pc, "init", "--quiet");
+    g(pc, "config", "user.name", "t");
+    g(pc, "config", "user.email", "t@example.com");
+    g(pc, "commit", "--quiet", "--allow-empty", "-m", "first");
+    g(pc, "commit", "--quiet", "--allow-empty", "-m", "second");
+    const newer = g(pc, "rev-parse", "HEAD");
+    const older = g(pc, "rev-parse", "HEAD~1");
+    // The Mac's copy is a folder here, standing in for the ssh URL.
+    const run: Run = (cmd, args, opts) =>
+      quiet(
+        cmd,
+        args.map((a) => (a === "mac:FleetCommand" ? mac : a)),
+        opts,
+      );
+    const p = sectorPlace(
+      "macos",
+      { machine: "mac", remotePath: "~/FleetCommand" },
+      run,
+      { root: pc },
+    );
+    const held = () => g(mac, "rev-parse", "refs/fleet/pages-publish");
+    expect((await p.send?.(newer))?.code).toBe(0);
+    expect(held()).toBe(newer);
+    expect((await p.send?.(older))?.code).toBe(0);
+    expect(held()).toBe(older);
+  });
+
+  test("the remote build never hands itself on again (T228)", () => {
+    // A posix shell sets the environment; a Windows shell takes the flag.
+    expect(publishSteps(SHA)).toContain(
+      'export FC_PAGES_REPO="$PWD" FC_PAGES_HERE=1',
+    );
+    expect(publishSteps(SHA, false)[1]).toBe(
+      `bun run pages:publish -- --commit ${SHA} --here`,
+    );
+  });
+
+  // T228: the Mac's checkout sat on feat/kali-desktop with uncommitted work, so its old publish script ran.
+  test("on an old checkout the sent commit's own script publishes, and the checkout is left as it was", () => {
+    const repo = join(base, "old-checkout");
+    mkdirSync(join(repo, "scripts"), { recursive: true });
+    const g = (...a: string[]) => {
+      const r = spawnSync("git", a, { cwd: repo, encoding: "utf8" });
+      if (r.status !== 0) throw new Error(r.stderr);
+      return r.stdout.trim();
+    };
+    const script = join(repo, "scripts", "pages-publish.ts");
+    const put = (text: string) => writeFileSync(script, text);
+    g("init", "--quiet", "-b", "main");
+    g("config", "user.name", "t");
+    g("config", "user.email", "t@example.com");
+    writeFileSync(join(repo, ".gitignore"), ".fleet/\n");
+    writeFileSync(
+      join(repo, "package.json"),
+      `{"name":"t","scripts":{"pages:publish":"bun scripts/pages-publish.ts"}}\n`,
+    );
+    put(`console.log("OLD SCRIPT RAN"); process.exit(1);\n`);
+    g("add", "-A");
+    g("commit", "--quiet", "-m", "old");
+    const old = g("rev-parse", "HEAD");
+    put(
+      `// FC_PAGES_REPO\nconsole.log("NEW repo=" + process.env.FC_PAGES_REPO + " here=" + process.env.FC_PAGES_HERE + " args=" + process.argv.slice(2).join(" "));\nprocess.exit(3);\n`,
+    );
+    g("commit", "--quiet", "-am", "sent");
+    const sent = g("rev-parse", "HEAD");
+    // The checkout sits on another branch, with uncommitted work.
+    g("checkout", "--quiet", "-b", "feat/other", old);
+    writeFileSync(join(repo, "package.json"), `{"name":"edited"}\n`);
+    const before = g("status", "--porcelain");
+
+    const run = (commit: string) =>
+      spawnSync("sh", ["-c", publishSteps(commit, true, true).join(" && ")], {
+        cwd: repo,
+        encoding: "utf8",
+      });
+    const r = run(sent);
+    // sh prints the path with forward slashes on Windows; compare both sides in that form.
+    expect(r.stdout.replaceAll("\\", "/")).toContain(
+      `NEW repo=${repo.replaceAll("\\", "/")} here=1 args=--commit ${sent} --dry-run`,
+    );
+    expect(r.stdout).not.toContain("OLD SCRIPT RAN");
+    // The script's own exit code comes back (3 is "built, could not push").
+    expect(r.status).toBe(3);
+    // A commit that cannot run from a copy is refused, not judged by the checkout's script.
+    const refused = run(old);
+    expect(refused.status).toBe(1);
+    expect(refused.stdout).toContain("predates P10.SS1.SH1.T228");
+    expect(refused.stdout).not.toContain("OLD SCRIPT RAN");
+    expect(g("status", "--porcelain")).toBe(before);
+    expect(g("rev-parse", "--abbrev-ref", "HEAD")).toBe("feat/other");
+    expect(existsSync(join(repo, ".fleet", "pages", "remote-tool"))).toBe(
+      false,
+    );
   });
 
   test("with Docker here, the build runs in this repository with the named commit", async () => {
