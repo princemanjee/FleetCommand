@@ -31,7 +31,10 @@ import {
 } from "node:fs";
 import {
   type AgentState,
+  agentMissing,
+  agentMissingHere,
   agentState,
+  closeIfAgentMissing,
   findShipClass,
   launchAgent,
   type ShipClass,
@@ -704,7 +707,8 @@ function findLiveTerminal(
   agentOrTask: string,
 ): Terminal | undefined {
   return terminals.find((t) => {
-    if (t.state === "finished" || !isSupervisedTerminal(t)) return false;
+    if (t.state === "finished" || agentMissing(t) || !isSupervisedTerminal(t))
+      return false;
     const dock = terminalSpacedock(t);
     if (dock !== undefined && dock !== spacedock) return false;
     return (
@@ -729,6 +733,7 @@ export function findFirstMateTerminal(
   return terminals.find(
     (t) =>
       t.state !== "finished" &&
+      !agentMissing(t) &&
       t.labels?.[LABEL_ROLE] === FIRST_MATE_ROLE &&
       (agent === FIRST_MATE_ROLE ||
         t.name === agent ||
@@ -846,8 +851,10 @@ export async function runSupervisorPass(
 
   const listed = await client.call("terminal.list", { all: true });
   const allTerminals = listed.terminals;
+  // A terminal of this machine that lost its agent and holds only a shell is not live: its Task is
+  // restarted below. Another machine's stays listed, so the Task is not started here as well.
   const liveTerminals = allTerminals.filter(
-    (term) => term.state !== "finished",
+    (term) => term.state !== "finished" && !agentMissingHere(term),
   );
   const roster = readRoster(fleetHome);
   const rosterByName = new Map(roster.map((a) => [a.name, a]));
@@ -1547,7 +1554,8 @@ export async function runSupervisorPass(
               .replace(/[^a-z0-9._-]/g, "-")
               .slice(0, 32);
 
-      // Remove any finished terminal holding the same name before relaunching.
+      // Remove any finished terminal holding the same name before relaunching, and close one that
+      // lost its agent and holds only a shell (task P30.SS1.SH1.T25).
       for (const old of allTerminals) {
         if (
           old.state === "finished" &&
@@ -1555,6 +1563,13 @@ export async function runSupervisorPass(
             (c.task !== undefined && old.labels?.[LABEL_TASK] === c.task))
         ) {
           await ops.remove(old.address).catch(() => {});
+        } else if (
+          agentMissingHere(old) &&
+          terminalSpacedock(old) === dock.name &&
+          (old.name === termName ||
+            (c.task !== undefined && old.labels?.[LABEL_TASK] === c.task))
+        ) {
+          await closeIfAgentMissing(client, old.address).catch(() => {});
         }
       }
 
