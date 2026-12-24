@@ -468,6 +468,7 @@ The Decisions page lists what waits on you, by repository. Its behaviour:
 When merged work changes the manuals' sources, FleetCommand does not publish the site by itself. It holds one docs update decision that lists every change since the last publish. When you choose to publish:
 
 - `bun run pages:publish` runs once for all the listed changes. It builds the site where Docker answers (this machine, else the Mac). GitHub Actions is not used.
+- One publish runs at a time. A second one for the same commit says one is running, waits, and ends with the same result.
 - If the build machine cannot push to `gh-pages`, the machine where you answered brings the staged commit back over ssh and pushes it.
 - The decision then shows whether the site was published, or why not, and where it pushed.
 
