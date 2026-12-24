@@ -80,7 +80,7 @@ export function cpuQuota(
 
 /** The wrapper's text: raise this process's score, then become the real shell. */
 export function wrapperScript(shell: string): string {
-  const q = `'${shell.replace(/'/g, `'\''`)}'`;
+  const q = `'${shell.replace(/'/g, `'''`)}'`;
   return `#!/bin/sh\n# FleetCommand: commands are killed before the agent program when memory runs out.\necho ${COMMAND_OOM_SCORE} > /proc/self/oom_score_adj 2>/dev/null\nexec ${q} "$@"\n`;
 }
 

@@ -1,6 +1,7 @@
 // Dollars wasted, from the failure log (task P8.SS1.SH1.T68).
 // The owner's failure log (a markdown file) gives each entry a line `- Est. cost: $<amount> (<basis>)`
-// or `**Est. cost:** $<amount>`. `fleetctl waste` sums those lines (the header's own total is not trusted),
+// or `**Est. cost:** $<amount>`. `fleetctl waste` sums those lines and also keeps the header's own total (`logTotal`, its
+// "Estimated dollars wasted" line), which the Dashboard shows (task P30.SS1.SH1.T13);
 // lists every failure in the log (each heading with no heading under it, inside a `# Part` of the log,
 // except the log's own notes such as "The pattern" or "Running total"), and names the newest by the date in
 // its heading. `fleetctl waste show <id>` prints one failure. The file is the fleet setting `failure_log`;
@@ -49,6 +50,9 @@ export interface WasteNewest {
   amount: number | null;
 }
 export interface WasteReport {
+  /** The log's own running total (its "Estimated dollars wasted: $X" line), null when it has none. The Dashboard shows
+   * this (task P30.SS1.SH1.T13). */
+  logTotal: number | null;
   /** Sum of every Est. cost line in the file. */
   total: number;
   /** Failures in the log (the tally). */
@@ -89,6 +93,20 @@ const NOT_ENTRY =
 
 /** Round to cents, so a sum of many entries does not print 0.30000000000000004. */
 const cents = (n: number) => Math.round(n * 100) / 100;
+
+/** The log's own running total: the first "Estimated dollars wasted: $X" line outside a code block (bold or plain). */
+export function logTotalOf(lines: string[]): number | null {
+  let inFence = false;
+  for (const line of lines) {
+    if (/^\s*(```|~~~)/.test(line)) inFence = !inFence;
+    if (inFence) continue;
+    const m = /^\W*Estimated dollars wasted:\W*\$\s*([\d,]+(?:\.\d+)?)/i.exec(
+      line,
+    );
+    if (m) return cents(Number((m[1] ?? "").replace(/,/g, "")));
+  }
+  return null;
+}
 
 function headingDate(text: string): string | null {
   const d = ISO.exec(text);
@@ -281,7 +299,7 @@ export function parseWaste(text: string): Omit<WasteReport, "file"> {
             hd.text
               .replace(/^\s*(incident\s+)?\d+(\.\d+)*\.?\s+/i, "")
               .replace(
-                new RegExp(`^\s*(?:${ISO.source}|${LONG.source})`, "i"),
+                new RegExp(`^s*(?:${ISO.source}|${LONG.source})`, "i"),
                 "",
               )
               .replace(/^[\s,·—–:.|-]+/, "")
@@ -313,6 +331,7 @@ export function parseWaste(text: string): Omit<WasteReport, "file"> {
     if (e.date !== null && (newest === null || e.date >= (newest.date ?? "")))
       newest = e;
   return {
+    logTotal: logTotalOf(lines),
     total: cents(total),
     count: entries.length,
     costed: entries.filter((e) => e.amount !== null).length,
@@ -389,6 +408,7 @@ export async function runWasteCommand(
     if (json)
       o.out(
         JSON.stringify({
+          logTotal: null,
           total: 0,
           count: 0,
           costed: 0,

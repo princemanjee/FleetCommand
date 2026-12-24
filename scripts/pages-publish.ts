@@ -14,6 +14,16 @@
 //   bun run pages:publish -- --no-build    publish the last build in .fleet/pages/site as it is
 //   bun run pages:publish -- --allow-dirty run with uncommitted changes (only HEAD is built)
 //   bun run pages:publish -- --commit <sha> build and push that commit; the working tree is not looked at
+//   bun run pages:publish -- --here        build on this machine only; never hand the build to another one
+//
+// Docker runs on the Mac only (owner's rule). A publish started where Docker does not answer (the PC)
+// hands the commit to the first paired machine where it does, which builds and stages it; gh-pages is
+// pushed from there, or from here when that machine has no GitHub credentials; and the commit is
+// recorded in this repository's .fleet/pages/published.json (P10.SS1.SH1.T228).
+//
+// `--commit <sha>` is judged by that commit's own scripts: the commit is unpacked under .fleet/pages/tool
+// and the publish runs from there, so the site check, the manuals build and the link checks are the ones
+// the commit carries, never those of whatever branch this checkout is on (P10.SS1.SH1.T228).
 //
 // It refuses a dirty working tree by default, so every publish maps to a commit (the gh-pages
 // commit message records it). `--commit` is what the docs update decision runs (task P2.SS1.SH1.T42):
@@ -31,14 +41,22 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { writePublished } from "../src/docs-publish.ts";
+import {
+  DOCKER_PROBE_MS,
+  publishPlaces,
+  publishWhereDockerAnswers,
+  pushStagedHere,
+  realRun,
+} from "../src/docs-publish-run.ts";
 import { baseurlOf, checkBuiltSite } from "./check-built-site.ts";
 import { checkSiteLinks } from "./check-links.ts";
 import { buildSite, mermaidPath } from "./docs-site.ts";
-import { writeNumbersViaFleetctl } from "./fleet-numbers.ts";
+import { fleetctlIn, writeNumbersViaFleetctl } from "./fleet-numbers.ts";
 import { repositoryOf, rewriteMdLinks } from "./site-md-links.ts";
 import {
   type Config,
@@ -112,10 +130,17 @@ export type Options = {
   allowDirty: boolean;
   /** Build and publish this commit instead of HEAD; the working tree is then not checked. */
   commit?: string;
+  /** Build on this machine only: never hand the build to a machine where Docker answers. */
+  here?: boolean;
 };
 
+/** Set by the publish that unpacked a commit's own scripts: the real repository's folder. */
+export const REPO_ENV = "FC_PAGES_REPO";
+/** `1` is the same as `--here` (a remote posix shell sets it; a checkout older than this ignores it). */
+export const HERE_ENV = "FC_PAGES_HERE";
+
 export function parseArgs(argv: string[]): Options {
-  const known = new Set(["--dry-run", "--no-build", "--allow-dirty"]);
+  const known = new Set(["--dry-run", "--no-build", "--allow-dirty", "--here"]);
   let commit: string | undefined;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i] as string;
@@ -134,6 +159,9 @@ export function parseArgs(argv: string[]): Options {
     noBuild: argv.includes("--no-build"),
     allowDirty: argv.includes("--allow-dirty"),
     ...(commit === undefined ? {} : { commit }),
+    ...(argv.includes("--here") || process.env[HERE_ENV] === "1"
+      ? { here: true }
+      : {}),
   };
 }
 
@@ -255,7 +283,9 @@ function build(repo: string, dirs: ReturnType<typeof pagesDirs>, ref = "HEAD") {
   }
   log(`built the manuals site into ${MANUALS_SITE} of the copy`);
   // The fleet's numbers (counts only, D13) go into the copy for the home page, never into a commit.
-  log(`fleet numbers: ${writeNumbersViaFleetctl(dirs.src, repo)}`);
+  // These scripts' own CLI reads the records: the checkout may sit on a branch too old to read them.
+  const cli = fleetctlIn(repo, resolve(import.meta.dir, ".."));
+  log(`fleet numbers: ${writeNumbersViaFleetctl(dirs.src, repo, cli)}`);
   log(`$ docker ${dockerArgs(dirs.work).join(" ")}`);
   const r = spawnSync("docker", dockerArgs(dirs.work), {
     stdio: "inherit",
@@ -282,9 +312,62 @@ export function uncommitted(repo: string, opts: Options): string {
   return opts.commit === undefined ? git(repo, "status", "--porcelain") : "";
 }
 
+/** The repository being published: the one that unpacked this commit's scripts, else the one holding them. */
+export function repoRoot(): string {
+  return resolve(process.env[REPO_ENV] ?? join(import.meta.dir, ".."));
+}
+
+/**
+ * Run the publish of `full` from that commit's own scripts. Returns the exit code, or undefined when the
+ * commit's pages-publish.ts predates this (it cannot run from a copy), so this checkout's scripts go on.
+ */
+export function runFromCommit(
+  repo: string,
+  dirs: ReturnType<typeof pagesDirs>,
+  full: string,
+  argv: string[],
+): number | undefined {
+  const tool = join(dirs.work, "tool");
+  const archive = join(dirs.work, "tool.tar");
+  rmSync(tool, { recursive: true, force: true });
+  mkdirSync(tool, { recursive: true });
+  try {
+    git(repo, "archive", "--format=tar", "-o", archive, full);
+    const tar = spawnSync("tar", ["-xf", "tool.tar", "-C", "tool"], {
+      cwd: dirs.work,
+      encoding: "utf8",
+    });
+    if (tar.status !== 0)
+      throw new Error(`tar failed: ${(tar.stderr || tar.stdout).trim()}`);
+    const script = join(tool, "scripts", "pages-publish.ts");
+    if (
+      !existsSync(script) ||
+      !readFileSync(script, "utf8").includes(REPO_ENV)
+    ) {
+      log(
+        `${full.slice(0, 7)} predates running from its own scripts; checking it with this checkout's`,
+      );
+      return undefined;
+    }
+    // The commit's scripts find their packages (mermaid) through the checkout's node_modules.
+    const modules = join(repo, "node_modules");
+    if (existsSync(modules)) symlinkSync(modules, join(tool, "node_modules"));
+    log(`running ${full.slice(0, 7)}'s own scripts from ${tool}`);
+    const r = spawnSync(process.execPath, [script, ...argv], {
+      cwd: tool,
+      stdio: "inherit",
+      env: { ...process.env, [REPO_ENV]: repo },
+    });
+    return r.status ?? 1;
+  } finally {
+    rmSync(archive, { force: true });
+    rmSync(tool, { recursive: true, force: true });
+  }
+}
+
 export function main(argv: string[]): number {
   const opts = parseArgs(argv);
-  const repo = resolve(import.meta.dir, "..");
+  const repo = repoRoot();
   const dirs = pagesDirs(repo);
   mkdirSync(dirs.work, { recursive: true });
 
@@ -304,6 +387,16 @@ export function main(argv: string[]): number {
       ? git(repo, "rev-parse", "--abbrev-ref", "HEAD")
       : "commit";
 
+  // A named commit is judged by its own scripts, run from an unpacked copy (the first pass only).
+  if (
+    opts.commit !== undefined &&
+    !opts.noBuild &&
+    process.env[REPO_ENV] === undefined
+  ) {
+    const code = runFromCommit(repo, dirs, full, argv);
+    if (code !== undefined) return code;
+  }
+
   if (!opts.noBuild) build(repo, dirs, full);
   if (!existsSync(join(dirs.site, "index.html")))
     throw new Error(
@@ -314,15 +407,18 @@ export function main(argv: string[]): number {
     throw new Error(
       `the built site lacks ${missing.join(", ")} at its root; build again without --no-build`,
     );
+  // The site's address and repository name come from the tree these scripts are in: the named commit's
+  // when it runs from its own copy, never those of the branch the checkout is on.
+  const own = resolve(import.meta.dir, "..");
   // Links to Markdown sources Jekyll left as they were become the built page (or the GitHub source).
   const docsUrls = builtDocsUrls(dirs.site);
-  const fallbacks = addFallbackRedirects(dirs.site, docsUrls, baseurlOf(repo));
+  const fallbacks = addFallbackRedirects(dirs.site, docsUrls, baseurlOf(own));
   log(
     `redirects: ${fallbacks.length} written by hand where Jekyll skips an excluded name`,
   );
   const mdLinks = rewriteMdLinks(dirs.site, {
-    repo: repositoryOf(repo) ?? "",
-    baseurl: baseurlOf(repo),
+    repo: repositoryOf(own) ?? "",
+    baseurl: baseurlOf(own),
   });
   log(
     `md links: ${mdLinks.pages} to built pages, ${mdLinks.github} to GitHub source`,
@@ -331,9 +427,9 @@ export function main(argv: string[]): number {
   // Nothing read the HTML Jekyll wrote until here: every link and asset in it must reach a built
   // file, and no page may load from another site. Any problem stops the publish before it stages.
   const builtProblems = [
-    ...checkBuiltSite(dirs.site, baseurlOf(repo)),
+    ...checkBuiltSite(dirs.site, baseurlOf(own)),
     // Every old docs address must be a built redirect to a built page (P24.SS3.SH1.T4).
-    ...checkRedirects(dirs.site, docsUrls, baseurlOf(repo)),
+    ...checkRedirects(dirs.site, docsUrls, baseurlOf(own)),
   ];
   for (const p of builtProblems) console.error(`PROBLEM: ${p}`);
   log(`built-site link check: ${builtProblems.length} problem(s)`);
@@ -413,9 +509,63 @@ export function main(argv: string[]): number {
   return 0;
 }
 
+/** Whether `docker info` answers on this machine. */
+async function dockerHere(): Promise<boolean> {
+  const r = await realRun(
+    "docker",
+    ["info", "--format", "{{.ServerVersion}}"],
+    { timeoutMs: DOCKER_PROBE_MS },
+  );
+  return r.code === 0;
+}
+
+/**
+ * The publish started where Docker does not answer: build it on the first paired machine where it does
+ * (the Mac), push gh-pages (from here when that machine has no GitHub credentials) and record the commit
+ * here. Returns the exit code.
+ */
+export async function publishElsewhere(opts: Options): Promise<number> {
+  const repo = repoRoot();
+  const dirty = uncommitted(repo, opts);
+  if (dirty && !opts.allowDirty) {
+    console.error(
+      "[pages] The working tree has uncommitted changes. Commit first, or pass --allow-dirty (only HEAD is built).",
+    );
+    console.error(dirty);
+    return 1;
+  }
+  const full = git(
+    repo,
+    "rev-parse",
+    "--verify",
+    opts.commit === undefined ? "HEAD" : `${opts.commit}^{commit}`,
+  );
+  log("Docker does not answer on this machine; building where it does");
+  // This machine is the first place and already failed the probe; the others are tried in order.
+  const { places, skipped } = publishPlaces(repo);
+  const r = await publishWhereDockerAnswers(places.slice(1), full, {
+    skipped,
+    note: log,
+    pushHere: pushStagedHere(repo),
+  });
+  log(r.status.line);
+  if (r.ok) writePublished(repo, full);
+  return r.ok ? 0 : 1;
+}
+
 if (import.meta.main) {
   try {
-    process.exit(main(process.argv.slice(2)));
+    const argv = process.argv.slice(2);
+    const opts = parseArgs(argv);
+    if (
+      !opts.here &&
+      !opts.noBuild &&
+      !opts.dryRun &&
+      process.env[REPO_ENV] === undefined &&
+      !(await dockerHere())
+    )
+      process.exit(await publishElsewhere(opts));
+    process.exit(main(argv));
   } catch (e) {
     console.error(`[pages] ${(e as Error).message}`);
     process.exit(1);

@@ -18,8 +18,8 @@ import {
   startAdmiral,
   stopAdmiral,
 } from "./admiral.ts";
-import { CharterError, loadCharter } from "./charter.ts";
 import { agentsInWindow } from "./agent-window.ts";
+import { CharterError, loadCharter } from "./charter.ts";
 import { herdrAppWindow, type WindowNamer } from "./dispatch.ts";
 import { createHcClient, HcError, HcRpcError } from "./herdr/client.ts";
 import {

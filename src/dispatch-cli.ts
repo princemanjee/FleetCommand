@@ -4,8 +4,8 @@
 
 import { AdapterError, findShipClass } from "./adapters.ts";
 import { agentsBackfilled } from "./agent-suggest.ts";
-import { agentsInWindow } from "./agent-window.ts";
 import type { AgentTemplate } from "./agent-templates.ts";
+import { agentsInWindow } from "./agent-window.ts";
 import { BRIEF_KINDS, type BriefKind } from "./brief.ts";
 import { CharterError, loadCharter } from "./charter.ts";
 import type { DispatchDeps, DispatchedLimits } from "./dispatch.ts";
@@ -27,10 +27,6 @@ import {
 } from "./dispatch-template.ts";
 import { createHcClient, HcError, HcRpcError } from "./herdr/client.ts";
 import {
-  missingSkillsWarning,
-  type PluginInstaller,
-} from "./template-skills.ts";
-import {
   type ConnectOptions,
   connectHc,
   HcCoreNotRunningError,
@@ -51,6 +47,10 @@ import {
   providerRouteProblem,
 } from "./provider-routes.ts";
 import { readRoster } from "./roster.ts";
+import {
+  missingSkillsWarning,
+  type PluginInstaller,
+} from "./template-skills.ts";
 
 export const DISPATCH_USAGE = `Usage: fleetctl dispatch <task> [--kind build|scout] [--agent TEMPLATE] [--class C] [--model M] [--repo DIR | --root DIR] [--ready-timeout SECONDS] [--show | --headless] [--no-window] [--json]
        fleetctl dispatch <task> --local [--local-model M] [--local-server URL] [--local-key SECRET] [--local-on SECTOR] [--local-program PATH]`;

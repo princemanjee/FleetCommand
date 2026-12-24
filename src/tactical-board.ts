@@ -8,6 +8,7 @@
 // Standard library only.
 import { type AgentState, agentState } from "./adapters.ts";
 import { LABEL_TARGET } from "./fighter.ts";
+import type { HcClient } from "./herdr/client.ts";
 import { type LedgerOptions, ledgerPath, readLedger } from "./ledger.ts";
 import { type PlanItem, readPlan } from "./plan-store.ts";
 import { REPORT_KIND } from "./report.ts";
@@ -16,7 +17,6 @@ import {
   type GateResult,
   type ShipDrift,
 } from "./vice-admiral.ts";
-import type { HcClient } from "./herdr/client.ts";
 
 export type TargetState = "done" | "locked" | "open";
 

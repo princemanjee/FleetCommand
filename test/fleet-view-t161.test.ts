@@ -50,7 +50,7 @@ describe("a hidden layout takes the new build when shown (task 161)", () => {
   });
 
   it("a view's render of an old build shows an updating line, not frozen data", async () => {
-    const src = await Bun.file(joinPath(p, modDir, "main.js")).text();
+    const src = await Bun.file(joinPath(p, modDir, "views.js")).text();
     expect(src).toContain("staleRenew(cx)");
     expect(src).toContain('div().child("Updating…")');
   });

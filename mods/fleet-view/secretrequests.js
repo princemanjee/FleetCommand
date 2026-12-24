@@ -61,3 +61,8 @@ export function requestsCard(ws, t) {
           .children(stored.map((n) => button(t, `mp-sreq-${r.id}-use-${n}`, `Use ${n}`, () => { answerWithStored(r, n); }, { small: true })))
           .child(button(t, `mp-sreq-${r.id}-enter`, "Enter a value…", () => openForm("secret-answer", { request: r }), { small: true, primary: true }))))));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./secretrequests.js";
+import { registerMod } from "./modreg.js";
+registerMod("secretrequests", SELF_MOD);

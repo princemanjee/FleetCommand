@@ -17,6 +17,7 @@ import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { shared, setShared, run, settings } from "herdr";
 import { T } from "./tokens.js";
+import { runRefresh, busy } from "./pagerefresh.js";
 import { kbd } from "./ide.js";
 import {
   fleetctl, demo, listAllProjects, listProjects, loadProject, liveAgent, currentTask, nextTask, isWaiting, startAgent, hp, toast, view, claimJob, arr,
@@ -24,7 +25,7 @@ import {
   colorFor, iconEl, button, iconButton, meter, clear, MOD, OK, WARN, BAD, INFO, TASK_COLOR, TASK_EN,
   say as fleetSay, askFirstmateStart, reqTime,
   agentMachine, machineShort, machineChip, agentTags, tagChips, isLocalFleet,
-  shipState, toolName, liveSync, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher,  fleetLabel, fleetDegraded, degradedFleets, liveUsable, liveWaiting, listAllProjectsLive, liveAssimilationsNow } from "./lib.js";
+  shipState, toolName, liveSync, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher,  fleetLabel, fleetDegraded, degradedFleets, liveUsable, liveWaiting, listAllProjectsLiveSliced, pause, liveAssimilationsNow, fleetAgents } from "./lib.js";
 import { openForm } from "./form.js";
 import { assimState, loadAssimilations, openAssimilations } from "./assimilationsview.js";
 import { assimKey, stageKey, stageLabel, scanLabel, scanTone } from "./assimilationmodel.js";
@@ -69,12 +70,15 @@ S.W = 0; S.H = 0; S.pan = { x: 0, y: 0 }; S.zoom = 1; S.legend = false; // the l
 
 // ------------------------------------------------------------ data
 const ASSIM_EVERY = 60000;
-async function load() {
+async function load(beat) {
   const out = [], all = [];
   // Task P26.SS4.SH1.T2: with the live store the map reads memory: the projects, their plans and agents, and the
   // Assimilations come from the live values, so no fleetctl program starts and no other machine is asked.
   const fromLive = liveUsable();
-  for (const p0 of fromLive ? listAllProjectsLive() : await listAllProjects()) {
+  const nap = () => { beat?.(); return pause(1); };
+  let from = Date.now();
+  for (const p0 of fromLive ? await listAllProjectsLiveSliced(nap) : await listAllProjects()) {
+    if (fromLive && Date.now() - from >= 15) { await nap(); from = Date.now(); }
     const full = await loadProject(p0.slug).catch(() => null);
     const agents = arr(p0.agents).filter((a) => !isWatcher(a));
     const pastAgents = arr(p0.pastAgents).filter((a) => !isWatcher(a));
@@ -103,12 +107,11 @@ async function load() {
   return out;
 }
 function refresh(cx) {
-  S.loading = Date.now();
-  cx.spawn(async (cx) => {
-    try { S.projects = await load(); } catch {}
-    S.at = Date.now(); S.loading = 0;
+  runRefresh(S, cx, async (cx, beat) => {
+    try { S.projects = await load(beat); } catch {}
+    S.at = Date.now();
     cx.notify();
-  });
+  }, { silentMs: liveUsable() ? 10000 : 60000 });
 }
 
 // One agent's place on the map. Its tasks come from the index lib.workerTasksOf keeps per data refresh (by name, queue id
@@ -185,7 +188,7 @@ function ensureTick(cx) {
   task = cx.timer.every(1000, (cx) => {
     if (!mine() || view().kind !== "map") { if (mine()) S.lastTick = 0; try { task?.cancel(); } catch {} return; }
     S.lastTick = Date.now();
-    if (!liveWaiting() && Date.now() - S.at > (liveUsable() ? 1500 : 6000) && (!S.loading || Date.now() - S.loading > 60000)) refresh(cx);
+    if (!liveWaiting() && Date.now() - S.at > (liveUsable() ? 1500 : 6000) && !busy(S)) refresh(cx);
   });
 }
 
@@ -904,7 +907,8 @@ function confirmBar(t) {
 // Ships drawn on the map and past ships, watchers left out (bug B11).
 export function mapShipFacts(projects) {
   const list = arr(projects);
-  const every = list.flatMap((p) => arr(p?.agents).filter((a) => !isWatcher(a)).map((a) => factsOf(p, a)));
+  // Task P30.SS1.SH1.T10: each agent once: every spacedock of a fleet lists the same agents, so a ship was drawn and counted once per spacedock.
+  const every = fleetAgents(list).map(({ p, a }) => factsOf(p, a));
   const past = [...every.filter((f) => f.state === "gone"), ...list.flatMap((p) => arr(p?.pastAgents).filter((a) => !isWatcher(a)).map((a) => factsOf(p, a)))];
   return { every, past, all: every.filter((f) => f.state !== "gone").sort(byRank) };
 }
@@ -913,7 +917,7 @@ export function mapShipFacts(projects) {
 export function mapView(ws, t, cx) {
   // Task P10.SS1.SH1.T222: no read until the window knows whether a store is joined (see tasksview.js).
   if (liveWaiting()) { try { cx.timer.after(40, (cx2) => { try { cx2.notify(); } catch {} }); } catch {} }
-  else if (Date.now() - S.at > (liveUsable() ? 1500 : 6000) && (!S.loading || Date.now() - S.loading > 60000)) refresh(cx);
+  else if (Date.now() - S.at > (liveUsable() ? 1500 : 6000) && !busy(S)) refresh(cx);
   ensureTick(cx);
   const dev = shared("mp.devMapSel");
   if (dev && dev.at !== S.devAt) { S.devAt = dev.at; S.pendingSel = dev.name ?? null; if (!dev.name) S.sel = null; }
@@ -1054,3 +1058,8 @@ export function mapView(ws, t, cx) {
     .when(Boolean(S.confirm), (e) => e.child(confirmBar(t)))
     .when(!S.confirm && Boolean(S.result) && (S.result.level === "busy" ? Date.now() - S.result.at < 60000 : Date.now() - S.result.at < 12000), (e) => e.child(resultBar(t)));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./mapview.js";
+import { registerMod } from "./modreg.js";
+registerMod("mapview", SELF_MOD);

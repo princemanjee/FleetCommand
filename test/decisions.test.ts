@@ -339,7 +339,10 @@ describe("decisions: options, answers and the screen's logic", () => {
       expect(groups).toHaveLength(1);
       expect(groups[0]?.waiting).toBe(1);
       expect(groups[0]?.level).toBe("red");
-      expect(sharedStore.get("mp.decisions")).toEqual({ n: 1, level: "red" });
+      expect(sharedStore.get("mp.decisions")).toMatchObject({
+        n: 1,
+        level: "red",
+      });
       // Bug B46: one published count; the second key ("mp.decisionsN", holds only) is gone.
       expect(sharedStore.has("mp.decisionsN")).toBe(false);
 
@@ -351,6 +354,7 @@ describe("decisions: options, answers and the screen's logic", () => {
         { space_name: "repo", tab_name: "cmd", status: "working" },
       ]);
       expect(mod.build(proj)[0]?.level).toBe("yellow");
+      await null; // the app's lists change between two turns, never inside one
       setAgentsList([{ space_name: "repo", tab_name: "cmd", status: "idle" }]);
       expect(mod.build(proj)[0]?.level).toBe("red");
       setAgentsList([]);

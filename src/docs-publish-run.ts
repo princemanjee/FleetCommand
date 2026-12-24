@@ -15,14 +15,15 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
-import { readFleetSettings, getFleetHome } from "./fleet-home.ts";
 import { setPublishStatus, writePublished } from "./docs-publish.ts";
+import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
 import { PAGES_BRANCH } from "./pages-source.ts";
 import type { Hold, PlanOptions } from "./plan-store.ts";
 import {
   localSectorName,
   pairedSectors,
   type SectorSettings,
+  sectorOsOf,
 } from "./sector-names.ts";
 import {
   type Config,
@@ -191,11 +192,33 @@ function firstLine(output: string): string {
 }
 
 /** `bun run pages:publish -- --commit <commit>`: the arguments the build runs with everywhere. */
-export function publishSteps(commit: string): string[] {
+export function publishSteps(
+  commit: string,
+  posix = true,
+  dryRun = false,
+): string[] {
+  // A machine with no GitHub access goes on with the commit it was sent.
+  const fetch = "git fetch --quiet origin || echo could not fetch origin";
+  const flags = `--commit ${commit}${dryRun ? " --dry-run" : ""}`;
+  // A Windows shell runs the checkout's own script (Docker is on the Mac only, so none builds today).
+  if (!posix) return [fetch, `bun run pages:publish -- ${flags} --here`];
+  const tool = ".fleet/pages/remote-tool";
+  // Whatever branch that checkout is on, the commit is unpacked beside it and its own script publishes it;
+  // nothing of the checkout's code runs and none of its tracked files are written.
   return [
-    // A machine with no GitHub access goes on with the commit it was sent.
-    "git fetch --quiet origin || echo could not fetch origin",
-    `bun run pages:publish -- --commit ${commit}`,
+    fetch,
+    // The build never hands itself on again, and publishes for this repository though it runs from a copy.
+    'export FC_PAGES_REPO="$PWD" FC_PAGES_HERE=1',
+    // The copy holds a second biome.json, which would stop the checkout's lint: it goes however this ends.
+    `trap 'rm -rf "$FC_PAGES_REPO/${tool}" "$FC_PAGES_REPO/${tool}.tar"' EXIT`,
+    `rm -rf ${tool}`,
+    `mkdir -p ${tool}`,
+    `git archive --format=tar -o ${tool}.tar ${commit}`,
+    `tar -xf ${tool}.tar -C ${tool}`,
+    `cd ${tool}`,
+    `{ grep -q FC_PAGES_REPO scripts/pages-publish.ts || { echo "[pages] ${commit.slice(0, 7)} cannot publish from a copy: it predates P10.SS1.SH1.T228"; false; }; }`,
+    "bun install --frozen-lockfile",
+    `bun scripts/pages-publish.ts ${flags}`,
   ];
 }
 
@@ -249,7 +272,9 @@ export function sectorPlace(
                 "push",
                 "--quiet",
                 repoUrl,
-                `${commit}:refs/fleet/pages-publish`,
+                // A holding ref, not a branch: the `+` lets this publish replace the last one, which
+                // need not be its ancestor (a rewrite, or an older commit published again).
+                `+${commit}:refs/fleet/pages-publish`,
               ],
               { cwd: root },
             ),
@@ -261,7 +286,11 @@ export function sectorPlace(
       return { ok: r.code === 0, why: firstLine(r.output) };
     },
     publish: (commit) => {
-      const { cmd, args } = remoteArgv(sector, cfg, publishSteps(commit));
+      const { cmd, args } = remoteArgv(
+        sector,
+        cfg,
+        publishSteps(commit, sectorOsOf(sector, cfg.os) !== "windows"),
+      );
       return run(cmd, args);
     },
   };

@@ -101,6 +101,115 @@ describe("liveProjects", () => {
     ...extra,
   });
 
+  // Task P30.SS1.SH1.T13: every machine of the fleet put its own value for the Mac's agent (terminal "mac/t2p0"), and the
+  // Tasks page listed that one agent once per machine (79 agents where fleetctl agent ls has a handful).
+  test("an agent another machine echoes (its terminal names the owner) counts once, on the owner", () => {
+    const v = filled();
+    v.set(
+      "agents",
+      "mac.FleetCommand.T221",
+      {
+        task: "T221",
+        name: "cmd-t221",
+        terminal: "t2p0",
+        live: { status: "working" },
+      },
+      1,
+    );
+    v.set(
+      "agents",
+      "pc.FleetCommand.T221",
+      { task: "T221", terminal: "mac/t2p0", live: { status: "idle" } },
+      1,
+    );
+    v.set(
+      "agents",
+      "pc.FleetCommand.T5",
+      {
+        task: "T5",
+        name: "cmd-t5",
+        terminal: "t1",
+        live: { status: "working" },
+      },
+      1,
+    );
+    const r = pages.liveProjects(v, opts(v));
+    const names = (slug: string) =>
+      r.find((p: any) => p.slug === slug).agents.map((a: any) => a.task);
+    expect(names("local/FleetCommand")).toEqual(["T221"]);
+    expect(names("pc/FleetCommand")).toEqual(["T5"]);
+    const st = pages.liveStatuses(v, { here: "mac" });
+    const ids = (f: string) =>
+      st
+        .find((s: any) => s.fleet === f)
+        .list.flatMap((l: any) => l.inFlight.map((x: any) => x.id));
+    expect(ids("pc")).toEqual(["T5"]);
+    const pc = pages
+      .liveTopology(v, { here: "mac" })
+      .find((f: any) => f.name === "pc");
+    expect(JSON.stringify(pc)).not.toContain("mac/t2p0");
+  });
+
+  test("an echo whose owner put no value of its own still counts, once", () => {
+    const v = filled();
+    v.set(
+      "agents",
+      "pc.FleetCommand.T9",
+      { task: "T9", terminal: "mac/t3", live: { status: "idle" } },
+      1,
+    );
+    const r = pages.liveProjects(v, opts(v));
+    expect(
+      r
+        .find((p: any) => p.slug === "pc/FleetCommand")
+        .agents.map((a: any) => a.task),
+    ).toEqual(["T9"]);
+  });
+
+  test("an echo put by several machines whose owner put nothing counts once, not once per machine", () => {
+    const v = filled();
+    for (const m of ["pc", "mac"]) {
+      v.set(
+        "agents",
+        `${m}.FleetCommand.first-mate`,
+        {
+          task: "first-mate",
+          terminal: "rog/t33",
+          live: { status: "working" },
+        },
+        1,
+      );
+    }
+    const r = pages.liveProjects(v, opts(v));
+    expect(r.flatMap((p: any) => p.agents.map((a: any) => a.task))).toEqual([
+      "first-mate",
+    ]);
+  });
+
+  // The Agents list read "AGENTS 60": a Task's quota record (task, time, quota and nothing else) on each machine was
+  // listed as an agent on each machine (review 1, 23 Dec).
+  test("a value that is only a Task's quota record is not an agent", () => {
+    const v = filled();
+    v.set(
+      "agents",
+      "pc.FleetCommand.T135",
+      { task: "T135", at: "2026-12-18T20:55:44Z", quota: { held: false } },
+      1,
+    );
+    v.set(
+      "agents",
+      "pc.FleetCommand.T5",
+      { task: "T5", name: "cmd-t5", class: "claude-code", rank: "build" },
+      1,
+    );
+    const r = pages.liveProjects(v, opts(v));
+    expect(
+      r
+        .find((p: any) => p.slug === "pc/FleetCommand")
+        .agents.map((a: any) => a.task),
+    ).toEqual(["T5"]);
+  });
+
   test("one project per machine copy, with the remote and folder the listing carries", () => {
     const r = pages.liveProjects(filled(), opts(filled()));
     expect(r.map((p: any) => p.slug).sort()).toEqual([

@@ -14,8 +14,8 @@ import { LedgerError } from "./ledger.ts";
 import { findItem, findRepoRoot, PlanError, readPlan } from "./plan-store.ts";
 import { ShipError } from "./ship.ts";
 import { mergeBerth, TASK_BRANCH_PREFIX } from "./ship-merge.ts";
-import { passGate } from "./window-proof-cli.ts";
 import { WindowProofError } from "./window-proof.ts";
+import { passGate } from "./window-proof-cli.ts";
 
 const USAGE = `Usage: fleetctl berth get <task> [--ship <id>] [--repo <path>] [--json]
        fleetctl berth return <task> [--force] [--discard] [--repo <path>] [--json]

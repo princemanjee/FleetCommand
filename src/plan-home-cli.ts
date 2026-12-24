@@ -2,6 +2,7 @@
 import { hostname } from "node:os";
 import { sameFolder } from "./clones.ts";
 import { listSpacedocks, thisSector } from "./fleet-home.ts";
+import { emptyRoster, writeRoster } from "./fleet-roster.ts";
 import {
   findRemote,
   onThisMachine,
@@ -11,7 +12,6 @@ import {
   SyncStop,
   sectorSide,
 } from "./fleet-sync.ts";
-import { emptyRoster, writeRoster } from "./fleet-roster.ts";
 import { fleetctlOn, remoteProgram } from "./fleets.ts";
 import type { Platform } from "./paths.ts";
 import {

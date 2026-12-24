@@ -9,8 +9,8 @@ import {
   parseCharter,
 } from "./charter.ts";
 import {
-  DirectorEditError,
   type DirectorEdit,
+  DirectorEditError,
   editCharterFile,
   type MachineSet,
 } from "./director-set.ts";
@@ -197,6 +197,28 @@ export function runDirectorRoute(args: string[], o: Io): number {
   }
 }
 
+/** What `director show --json` prints of one charter file; undefined when it has no [director] table. */
+export function directorView(path: string, fleetHome: string) {
+  const text = readFileSync(path, "utf8");
+  const d = parseCharter(text).director;
+  if (d === undefined) return undefined;
+  const raw = (parseToml(text).director as { overrides?: unknown }).overrides;
+  return {
+    file: path,
+    start: d.start,
+    classes: d.classes,
+    caps: d.caps,
+    model_caps: d.model_caps,
+    primary: d.primary ?? null,
+    fallback: d.fallback ?? null,
+    login_check_minutes: d.login_check_minutes,
+    machines: d.machines,
+    overrides: Array.isArray(raw) ? raw : [],
+    // Routes with empty done reports (task P10.SS1.SH1.T189); an off one gets no new build Task.
+    refused_routes: readRefusedRoutes(fleetHome),
+  };
+}
+
 export async function runDirectorShow(args: string[], o: Io): Promise<number> {
   try {
     const { file, rest } = takeFile(args);
@@ -206,33 +228,17 @@ export async function runDirectorShow(args: string[], o: Io): Promise<number> {
     const path = resolveFile(file, o.fleetHome ?? getFleetHome());
     if (!existsSync(path))
       throw new DirectorEditError(`no charter file at ${path}`);
-    const text = readFileSync(path, "utf8");
-    const d = parseCharter(text).director;
-    if (d === undefined)
+    const view = directorView(path, o.fleetHome ?? getFleetHome());
+    if (view === undefined)
       throw new DirectorEditError(`${path} has no [director] table`);
-    const raw = (parseToml(text).director as { overrides?: unknown }).overrides;
-    const view = {
-      file: path,
-      start: d.start,
-      classes: d.classes,
-      caps: d.caps,
-      model_caps: d.model_caps,
-      primary: d.primary ?? null,
-      fallback: d.fallback ?? null,
-      login_check_minutes: d.login_check_minutes,
-      machines: d.machines,
-      overrides: Array.isArray(raw) ? raw : [],
-      // Routes with empty done reports (task P10.SS1.SH1.T189); an off one gets no new build Task.
-      refused_routes: readRefusedRoutes(o.fleetHome ?? getFleetHome()),
-    };
     if (json) o.out(JSON.stringify(view, null, 2));
     else {
       o.out(`charter: ${path}`);
       o.out(`primary machine: ${view.primary ?? "none"}`);
-      for (const [k, v] of Object.entries(d.caps)) o.out(`cap ${k}: ${v}`);
-      for (const [k, v] of Object.entries(d.model_caps))
+      for (const [k, v] of Object.entries(view.caps)) o.out(`cap ${k}: ${v}`);
+      for (const [k, v] of Object.entries(view.model_caps))
         o.out(`cap ${k}: ${v}`);
-      for (const m of d.machines)
+      for (const m of view.machines)
         o.out(
           `machine ${m.name}: ${Object.entries(m)
             .filter(([k]) => k !== "name")

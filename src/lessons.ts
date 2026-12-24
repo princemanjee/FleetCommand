@@ -28,6 +28,12 @@ import {
   readLedger,
   withLedgerLock,
 } from "./ledger.ts";
+import {
+  isLibraryLessonId,
+  type LibraryLoad,
+  type LibraryOptions,
+  loadLibraryLessons,
+} from "./library-lessons.ts";
 import { nameFor, readRecord } from "./memory-alpha.ts";
 import { spacedockNameOf } from "./memory-filing.ts";
 import {
@@ -35,12 +41,6 @@ import {
   type QueueEntry as MemoryQueueEntry,
   type RemoteOptions as MemoryRemoteOptions,
 } from "./memory-remote.ts";
-import {
-  isLibraryLessonId,
-  type LibraryLoad,
-  type LibraryOptions,
-  loadLibraryLessons,
-} from "./library-lessons.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { holdsSecret } from "./secrets-check.ts";
 

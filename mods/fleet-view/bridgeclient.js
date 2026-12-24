@@ -193,3 +193,8 @@ export class BridgeView {
 }
 
 export { bridgeUrl };
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./bridgeclient.js";
+import { registerMod } from "./modreg.js";
+registerMod("bridgeclient", SELF_MOD);

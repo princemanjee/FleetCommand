@@ -20,6 +20,8 @@
 // which has no npm packages, no setTimeout and no TextDecoder. Everything that touches the world (the socket, the
 // password, the clock, sleeping, files) comes in as a function; livestart.js passes the window's own.
 
+import { keyMatches } from "./pagereads.js";
+
 /** The key buckets the pages read (src/livestore-keys.ts BUCKETS), and the Ship's Log stream. */
 export const BUCKETS = ["fleet", "agents", "decisions", "tasks", "spacedocks", "spend", "bugs", "assimilations"];
 export const LOG_STREAM = "LOG";
@@ -27,9 +29,11 @@ export const LOG_STREAM = "LOG";
 export const LOG_TAIL = 200;
 /** The most Ship's Log lines held in memory. */
 export const LOG_KEEP = 1000;
+/** The first look back for one project's newest lines, in lines of the whole log; four times as far each time it is too few. */
+export const LOG_LOOK_BACK = 2000;
 
-/** A poll this often (the owner: "every couple minutes"), and at once on a click. */
-export const POLL_EVERY_MS = 120000;
+/** A poll this often (the owner, 23 Dec: every 5 minutes; every 2 was needless load), and at once on a click. */
+export const POLL_EVERY_MS = 300000;
 /** After a poll that failed, the next one this soon, so a store that comes back is read within seconds. */
 export const POLL_DOWN_MS = 10000;
 /** A whole poll ends by this time, whatever happens. */
@@ -39,6 +43,8 @@ export const ANSWER_MS = 10000;
 /** One page of a bucket: at most this many values, and about this many bytes. */
 export const PAGE_BATCH = 400;
 export const PAGE_BYTES = 256 * 1024;
+/** Exact keys asked for in one batched get. */
+export const KEYS_BATCH = 100;
 export const SAVE_EVERY_MS = 5000;
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -190,6 +196,18 @@ export function pendingOf(reply) {
   // v2: $JS.ACK.<domain>.<account>.<stream>.<consumer>.<delivered>.<sseq>.<cseq>.<time>.<pending>.<token>
   const n = Number(t.length === 9 ? t[8] : t.length >= 12 ? t[10] : NaN);
   return Number.isFinite(n) ? n : null;
+}
+
+// Supervisor's message 15: two 32-bit FNV-1a passes (different seeds) and the length, so a change is told without
+// keeping the value's text: the raw texts were a second copy of every value in the window's memory.
+export function textSig(text) {
+  let a = 0x811c9dc5, b = 0x01000193 ^ 0x5bd1e995;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193);
+    b = Math.imul(b ^ c, 0x5bd1e995) ^ (b >>> 13);
+  }
+  return `${text.length}.${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`;
 }
 
 function parseValue(text) {
@@ -405,6 +423,7 @@ export function plainError(e, { host, user, pass } = {}) {
  * - onState(state): the poller's state changed
  * - onBatch(): values changed (redraw)
  * - onLive(changed): a poll finished well; `changed` says whether any value changed
+ * - cursors: a Map the caller keeps (and may save): per read, the stream's birth and the last sequence read (pollOne(reads))
  * - everyMs / downMs / pollLimitMs / answerMs / pageBatch / pageBytes: tests shorten them
  * Returns { run, state(), pollNow(), drop(), stop() }.
  */
@@ -426,15 +445,16 @@ export function createLiveClient(o) {
   let stopped = false;
   let sock = null;
   let poke = null; // resolves the wait between polls (pollNow)
-  // The text each key last had, so a poll that brings the same value changes nothing and redraws nothing.
+  // A signature of the text each key last had (textSig), so a poll that brings the same value changes nothing and redraws nothing.
   const raw = new Map();
+  const cursors = o.cursors ?? new Map();
   const rawKey = (b, k) => `${b}\u0000${k}`;
   const state = { phase: values.size() > 0 ? "loading" : "connecting", error: null, user, host, polls: 0, reads: 0, polling: false, liveAt: null, nextPollAt: null };
   const setState = (patch) => { Object.assign(state, patch); try { o.onState?.({ ...state }); } catch {} };
   // Resolves once `ms` have passed by the clock (a caller's sleep may wake early, as the screen check's does).
   const after = async (ms) => { const end = now() + ms; for (let left = ms; left > 0; left = end - now()) await sleep(left); };
 
-  async function pollOnce() {
+  async function pollOnce(reads = null) {
     if (pass == null) {
       const r = await o.password();
       if (!r?.ok || !r.value) { const e = new Error(r?.err ?? "no password"); e.noPassword = true; throw e; }
@@ -470,8 +490,9 @@ export function createLiveClient(o) {
     const put = (bucket, key, data, del) => {
       const rk = rawKey(bucket, key);
       if (del) { raw.delete(rk); if (values.has(bucket, key)) { values.set(bucket, key, undefined); changed = anyChange = true; } return; }
-      if (raw.get(rk) === data && values.has(bucket, key)) return;
-      raw.set(rk, data);
+      const sig = textSig(data);
+      if (raw.get(rk) === sig && values.has(bucket, key)) return;
+      raw.set(rk, sig);
       values.set(bucket, key, parseValue(data));
       changed = anyChange = true;
     };
@@ -516,9 +537,9 @@ export function createLiveClient(o) {
     };
     // One page of a batched direct get: up to `batch` messages, then "204 EOB" (Nats-Num-Pending: how many are left) or
     // "404" (nothing left). Resolves { last, left } or { missing } (no such stream).
-    const page = (stream, prefix, from, batch, onMsg) => {
+    const page = (stream, prefix, from, batch, onMsg, filter = ">") => {
       let last = 0;
-      const body = JSON.stringify({ seq: Math.max(1, from), batch, max_bytes: o.pageBytes ?? PAGE_BYTES, next_by_subj: `${prefix}>` });
+      const body = JSON.stringify({ seq: Math.max(1, from), batch, max_bytes: o.pageBytes ?? PAGE_BYTES, next_by_subj: `${prefix}${filter}` });
       return ask(`$JS.API.DIRECT.GET.${stream}`, body, (m) => {
         if (m.status === 204) { const n = Number(headerOf(m.headers, "Nats-Num-Pending") ?? 0); return { last, left: Number.isFinite(n) ? n : 0 }; }
         if (m.status === 404) return { last, left: 0 };
@@ -548,6 +569,106 @@ export function createLiveClient(o) {
       // Every key came: the ones that did not come again were deleted meanwhile.
       for (const k of values.keys(b)) if (!seen.has(k)) put(b, k, null, true);
     }
+    // Task P30.SS1.SH1.T13 (the owner's order of 23 Dec 12:16): one read of a page. The first time every key of its pattern;
+    // after that only what came after the last sequence read (a delete comes as a message too). The stream's own last
+    // sequence is asked first, so a store where nothing changed sends no value at all. A stream made again (another birth, or
+    // shorter than what was read) is read whole.
+    async function streamOf(b, had) {
+      if (had.has(b)) return had.get(b);
+      const info = await ask(`$JS.API.STREAM.INFO.KV_${b}`, "", (m) => m);
+      let j = {};
+      try { j = JSON.parse(info.data || "{}"); } catch {}
+      const st = j.error || info.status === 503 ? null : { created: String(j.created ?? ""), last: Number(j.state?.last_seq ?? 0) };
+      had.set(b, st);
+      return st;
+    }
+    async function readScoped(r, streams) {
+      const st = await streamOf(r.bucket, streams);
+      if (!st) return;
+      const id = `${r.bucket}|${r.filter}`;
+      const cur = cursors.get(id);
+      const delta = Boolean(cur) && cur.created === st.created && cur.seq <= st.last;
+      if (delta && cur.seq === st.last) return;
+      const prefix = `$KV.${r.bucket}.`;
+      const seen = delta ? null : new Set();
+      for (let from = delta ? cur.seq + 1 : 1; ;) {
+        const got = await page(`KV_${r.bucket}`, prefix, from, o.pageBatch ?? PAGE_BATCH, (key, m) => {
+          const op = headerOf(m.headers, "KV-Operation");
+          const del = op === "DEL" || op === "PURGE";
+          if (!del) seen?.add(key);
+          put(r.bucket, key, m.data, del);
+        }, r.filter);
+        if (got.missing) return;
+        if (got.left <= 0 || got.last === 0) break;
+        from = got.last + 1;
+      }
+      if (seen) for (const k of values.keys(r.bucket)) if (!seen.has(k) && keyMatches(r.filter, k)) put(r.bucket, k, null, true);
+      // Only now, with every message in: a read that broke off is asked again from where it was.
+      cursors.set(id, { created: st.created, seq: st.last });
+    }
+    // Exact keys (the open decisions a summary names): asked again only when the bucket moved or the list changed. A key that
+    // left the list since is asked for once more, so its last value (answered) is what the window holds.
+    async function readKeys(r, streams) {
+      const st = await streamOf(r.bucket, streams);
+      if (!st) return;
+      const id = `${r.bucket}|keys|${r.name ?? ""}`;
+      const cur = cursors.get(id);
+      const list = [...new Set(r.keys)].sort();
+      const same = Boolean(cur) && cur.created === st.created && JSON.stringify(cur.keys) === JSON.stringify(list);
+      if (same && cur.seq === st.last) return;
+      const want = [...new Set([...list, ...(cur?.keys ?? [])])];
+      const prefix = `$KV.${r.bucket}.`;
+      const seen = new Set();
+      for (let i = 0; i < want.length; i += KEYS_BATCH) {
+        const some = want.slice(i, i + KEYS_BATCH);
+        await ask(`$JS.API.DIRECT.GET.KV_${r.bucket}`, JSON.stringify({ multi_last: some.map((k) => prefix + k), batch: some.length }), (m) => {
+          if (m.status === 204 || m.status === 404) return true;
+          if (m.status != null && m.status >= 300) throw new Error(`reading ${r.bucket}: the store answered ${m.status}`);
+          const subj = headerOf(m.headers, "Nats-Subject") ?? "";
+          if (!subj.startsWith(prefix)) return undefined;
+          const op = headerOf(m.headers, "KV-Operation");
+          const del = op === "DEL" || op === "PURGE";
+          const key = subj.slice(prefix.length);
+          if (!del) seen.add(key);
+          put(r.bucket, key, m.data, del);
+          return undefined;
+        });
+      }
+      for (const k of want) if (!seen.has(k) && values.has(r.bucket, k)) put(r.bucket, k, null, true);
+      cursors.set(id, { created: st.created, seq: st.last, keys: list });
+    }
+    // Task P30.SS1.SH1.T13 (message 29): the newest `r.last` lines of one project, on whichever machine they were written; after
+    // that only the new ones. The project's lines are spread over the whole log, so it is read back from its end.
+    async function readLogOf(r) {
+      const info = await ask(`$JS.API.STREAM.INFO.${LOG_STREAM}`, "", (m) => m);
+      let j = {};
+      try { j = JSON.parse(info.data || "{}"); } catch {}
+      if (j.error || info.status === 503) return;
+      const last = Number(j.state?.last_seq ?? 0), first = Math.max(1, Number(j.state?.first_seq ?? 1)), created = String(j.created ?? "");
+      const id = `log|${r.filter}`, cur = cursors.get(id);
+      const delta = Boolean(cur) && cur.created === created && cur.seq <= last;
+      if (delta && cur.seq === last) return;
+      const read = async (start) => {
+        const got = [];
+        for (let from = start; ;) {
+          const p = await page(LOG_STREAM, "log.", from, o.pageBatch ?? PAGE_BATCH, (key, m) => {
+            got.push([key, m.data]);
+            if (got.length > r.last * 2) got.splice(0, got.length - r.last);
+          }, r.filter);
+          if (p.missing || p.left <= 0 || p.last === 0) return got;
+          from = p.last + 1;
+        }
+      };
+      let got = [];
+      if (delta) got = await read(cur.seq + 1);
+      else for (let back = o.logLookBack ?? LOG_LOOK_BACK; last > 0; back *= 4) {
+        const start = Math.max(first, last - back + 1);
+        got = await read(start);
+        if (got.length >= r.last || start <= first) break;
+      }
+      for (const [key, data] of got.slice(-r.last)) put("log", key, data, false);
+      cursors.set(id, { created, seq: last });
+    }
     async function readLog() {
       const info = await ask(`$JS.API.STREAM.INFO.${LOG_STREAM}`, "", (m) => m);
       let j = {};
@@ -571,8 +692,20 @@ export function createLiveClient(o) {
       const connect = { verbose: false, pedantic: false, tls_required: false, lang: "fleet-view", version: "2", protocol: 1, headers: true, no_responders: true, echo: false, user, pass };
       await send(`CONNECT ${JSON.stringify(connect)}\r\nSUB ${inbox}.* 1\r\n`);
       await ask("PING", "", () => true); // the sign-in: a refused one answers -ERR, a good one PONG
-      for (const b of buckets) await readBucket(b);
-      if (logTail > 0) await readLog();
+      if (reads) {
+        const streams = new Map();
+        // A read may be a function: the reads it gives are worked out only now, from the values the ones before it brought.
+        for (const x of reads)
+          for (const r of typeof x === "function" ? x() : [x]) {
+            if (r.tail) await readLog();
+            else if (r.last) await readLogOf(r);
+            else if (r.keys) await readKeys(r, streams);
+            else await readScoped(r, streams);
+          }
+      } else {
+        for (const b of buckets) await readBucket(b);
+        if (logTail > 0) await readLog();
+      }
       if (changed) { changed = false; try { o.onBatch?.(); } catch {} }
       return anyChange;
     } finally {
@@ -581,25 +714,32 @@ export function createLiveClient(o) {
     }
   }
 
+  // One poll, with its time limit: resolves { ok, changed, error }. Task P30.SS1.SH1.T13: the local copy's fill runs it.
+  // `reads` (pagereads.js): only those, and only what changed since the last time; without it every bucket, whole.
+  async function pollOne(reads = null) {
+    setState({ polling: true, nextPollAt: null });
+    try {
+      const t = after(pollLimitMs).then(() => { throw new StaleError(`a poll took over ${pollLimitMs} ms`); });
+      const changed = await Promise.race([pollOnce(reads), t]);
+      values.complete = true;
+      values.asOf = now();
+      setState({ phase: "live", error: null, polling: false, polls: state.polls + 1, reads: state.reads + 1, liveAt: now() });
+      try { o.onBatch?.(); } catch {}
+      try { o.onLive?.(changed); } catch {}
+      return { ok: true, changed };
+    } catch (e) {
+      if (stopped) return { ok: false, changed: false, error: e };
+      try { sock?.close(); } catch {}
+      if (e instanceof AuthError) pass = null; // a join made since may have changed it: read it again next time
+      const error = plainError(e, { host, user, pass });
+      setState({ phase: "down", error, polling: false, polls: state.polls + 1 });
+      return { ok: false, changed: false, error };
+    }
+  }
+
   async function run() {
     while (!stopped) {
-      setState({ polling: true, nextPollAt: null });
-      let ok = false;
-      try {
-        const t = after(pollLimitMs).then(() => { throw new StaleError(`a poll took over ${pollLimitMs} ms`); });
-        const changed = await Promise.race([pollOnce(), t]);
-        ok = true;
-        values.complete = true;
-        values.asOf = now();
-        setState({ phase: "live", error: null, polling: false, polls: state.polls + 1, reads: state.reads + 1, liveAt: now() });
-        try { o.onBatch?.(); } catch {}
-        try { o.onLive?.(changed); } catch {}
-      } catch (e) {
-        if (stopped) break;
-        try { sock?.close(); } catch {}
-        if (e instanceof AuthError) pass = null; // a join made since may have changed it: read it again next time
-        setState({ phase: "down", error: plainError(e, { host, user, pass }), polling: false, polls: state.polls + 1 });
-      }
+      const { ok } = await pollOne();
       if (stopped) break;
       const wait = ok ? everyMs : downMs;
       setState({ nextPollAt: now() + wait });
@@ -611,6 +751,7 @@ export function createLiveClient(o) {
 
   return {
     run,
+    pollOne,
     state: () => ({ ...state }),
     /** Poll now (the owner clicked), unless a poll runs already. */
     pollNow() { if (poke) poke(); },
@@ -619,3 +760,8 @@ export function createLiveClient(o) {
     stop() { stopped = true; try { sock?.close(); } catch {} if (poke) poke(); },
   };
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./livestore.js";
+import { registerMod } from "./modreg.js";
+registerMod("livestore", SELF_MOD);
