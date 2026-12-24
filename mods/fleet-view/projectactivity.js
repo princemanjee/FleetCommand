@@ -17,7 +17,8 @@ import { KIND, FILTERS, matches, dayLabel, hpItems, fmtDur, buildRuns, runRow } 
 import { openTaskPanel } from "./taskpanel.js";
 
 // "No activity yet" only once the project's messages were read (task P30.SS1.SH1.T13).
-const noneText = (ws, p, err) => (ws.eventsOf !== p.slug ? "Reading the activity…" : chatUnread(p.slug) ?? (err ? `No activity yet (${err}).` : "No activity yet."));
+const unread = (ws, p) => (ws.eventsOf !== p.slug ? "Reading the activity…" : chatUnread(p.slug));
+const noneText = (ws, p, err) => unread(ws, p) ?? (err ? `No activity yet (${err}).` : "No activity yet.");
 const PAGE = 300;
 // Rendered by the virtual list: which row is at the top (the pinned day header follows it).
 const S = (globalThis.__fvProjAct ??= { top: 0, topDay: null, shown: null });
@@ -233,7 +234,7 @@ function toolbar(ws, t, p, mode, count, all, agent) {
       .on_click((_e, cx) => { ws.paMode = k; if (k === "runs") ws.paRun = null; cx.notify(); }).child(l)));
   return h_flex().gap(T.sp.md).items_center()
     .child(div().text_size(T.text.lg).font_semibold().child("Activity"))
-    .child(div().text_size(T.text.sm).text_color(t.dim).child(count))
+    .child(div().text_size(T.text.sm).text_color(t.dim).child(!all.length && unread(ws, p) ? "" : count)) // no "0 runs" before they are read
     .child(div().flex_1())
     .child(seg)
     .child(agentPicker(ws, t, p, all, agent, "mp-pa"));
@@ -250,7 +251,7 @@ function runsView(ws, t, p, agent) {
   const steps = runs.reduce((n, r) => n + r.steps.length, 0);
   return v_flex().gap(T.sp.md)
     .child(toolbar(ws, t, p, "runs", `${runs.length} run${runs.length === 1 ? "" : "s"} · ${steps} steps`, all, agent))
-    .when(runs.length === 0, (el) => el.child(card(t, "mp-pa-runs-empty").child(emptyLine(t, "mp-pa-empty", agent ? `No runs of ${who(agent)} yet.` : noneText(ws, p, err),
+    .when(runs.length === 0, (el) => el.child(card(t, "mp-pa-runs-empty").child(emptyLine(t, "mp-pa-empty", agent && !unread(ws, p) ? `No runs of ${who(agent)} yet.` : noneText(ws, p, err),
       agent ? ["Show all agents", () => { ws.paAgent = null; }] : null))))
     .children(groups.map((g) => v_flex().gap(T.sp.xs)
       .child(h_flex().h(T.h.rowDense).px(T.sp.xs).gap(T.sp.md).items_center()

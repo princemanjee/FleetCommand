@@ -20,6 +20,20 @@ export const BASE_NAME = "base";
 export const OLDER_NAME = "base-older";
 
 /**
+ * A page that loads a project's Tasks keeps their long texts, and decisions answered over two days ago, in a second cache
+ * loaded after the first draw: they are three quarters of it (3 of 4.2 MB for FleetCommand on 24 Dec), and with them in, the
+ * PC drew Board and Activity after 1.2 s (task P30.SS1.SH1.T19). A Task without its texts says so with `cut`. How far the
+ * reads of both had come is kept with the texts, so a window without them reads the Tasks whole.
+ */
+const TEXTS = ["desc", "detail", "detail_sources"];
+export const textName = (name) => `${name.slice(0, 114)}--text`;
+const DAY = 86400000;
+const long = (bucket, v, at) => (bucket === "tasks" ? TEXTS.some((f) => v?.[f] != null)
+  : isOver(bucket, v) && at - Date.parse(v?.answer?.at ?? "") > 2 * DAY);
+const cutTask = (v) => { const o = { ...v, cut: true }; for (const f of TEXTS) delete o[f]; return o; };
+const textsOf = (v) => Object.fromEntries(TEXTS.filter((f) => v?.[f] != null).map((f) => [f, v[f]]));
+
+/**
  * What the summaries say of the decisions: { open, recent } as keys, and the machines `without` a summary their watcher keeps
  * (an older one) though they list spacedocks; `leftover` are those of them with an old summary still there.
  */
@@ -85,12 +99,25 @@ export function createPages({ values, cursors, view, project, wasteList = () => 
     else dirty.add(reading ?? current());
   });
 
-  async function load(name) {
+  // Where a page's texts go in: onto the Tasks still without them. One read again meanwhile is whole already.
+  const textsIn = {
+    size: () => 0,
+    has: () => false,
+    set(b, k, v) {
+      const had = values.get(b, k);
+      if (b !== "tasks") { if (had === undefined) values.set(b, k, v); return; }
+      if (!had?.cut) return;
+      const { cut, ...task } = had;
+      values.set(b, k, { ...task, ...v });
+    },
+  };
+
+  async function load(name, into = values) {
     const text = await readSaved((f) => readFile(name, f)).catch(() => null);
     if (text == null) return false;
     loading++;
     let r;
-    try { r = await loadCopySliced(values, text, { sleep, merge: true }); } finally { loading--; }
+    try { r = await loadCopySliced(into, text, { sleep, merge: true }); } finally { loading--; }
     if (!r.ok) return false;
     // A read already made this run is further than the cache's; the cache's own cursor only where there is none.
     for (const [id, c] of r.meta.cursors ?? []) if (!cursors.has(id)) cursors.set(id, c);
@@ -98,7 +125,21 @@ export function createPages({ values, cursors, view, project, wasteList = () => 
     ready.add(name);
     return r.meta;
   }
-  const once = (name) => opened.get(name) ?? opened.set(name, load(name)).get(name);
+  const once = (name, into) => opened.get(name) ?? opened.set(name, load(name, into)).get(name);
+
+  // The page's own cache first and its texts after it: a break between the two leaves older texts with an older place, and the
+  // next read brings what changed since. The other way round a Task's old state would stay.
+  async function saveOwn(name, reads) {
+    if (!reads.some((r) => r.bucket === "tasks")) return save(name, reads);
+    const at = now(), split = reads.filter((r) => r.bucket === "tasks" || r.bucket === "decisions");
+    await save(name, reads, {
+      keep: (b, k, v) => b === "tasks" || !long(b, v, at),
+      as: (b, v) => (b === "tasks" && long(b, v, at) ? cutTask(v) : v),
+      cursorsOf: reads.filter((r) => !split.includes(r)),
+    });
+    if (!dirty.has(name)) await save(textName(name), split, { keep: (b, k, v) => long(b, v, at), as: (b, v) => (b === "tasks" ? textsOf(v) : v) });
+    if (dirty.delete(textName(name))) dirty.add(name); // not saved: both again next time
+  }
 
   async function saveBase() {
     const named = decisionsNamed(values), older = olderReads(named);
@@ -107,13 +148,14 @@ export function createPages({ values, cursors, view, project, wasteList = () => 
     if (older.length) await save(OLDER_NAME, older, { keep: over });
   }
 
-  // `keep(bucket, key, value)`: which of the reads' values go in; `cursorsOf`: the reads whose place is saved with them.
-  async function save(name, reads, { keep = () => true, cursorsOf = reads } = {}) {
+  // `keep(bucket, key, value)`: which of the reads' values go in; `as(bucket, value)`: what of them; `cursorsOf`: the reads whose
+  // place is saved with them.
+  async function save(name, reads, { keep = () => true, as = (_b, v) => v, cursorsOf = reads } = {}) {
     dirty.delete(name);
     const buckets = new Map();
     for (const b of new Set(reads.map((r) => r.bucket))) {
       const m = new Map();
-      for (const [k, v] of values.entries(b)) if (inReads(reads, b, k) && keep(b, k, v)) m.set(k, savedValue(b, k, v));
+      for (const [k, v] of values.entries(b)) if (inReads(reads, b, k) && keep(b, k, v)) m.set(k, as(b, savedValue(b, k, v)));
       buckets.set(b, m);
     }
     const ids = new Set(cursorsOf.filter((r) => !r.tail && r.kept !== false).map((r) => `${r.bucket}|${r.keys ? `keys|${r.name ?? ""}` : r.filter}`));
@@ -134,17 +176,21 @@ export function createPages({ values, cursors, view, project, wasteList = () => 
     current,
     /**
      * The page on screen from the caches, each read from disk once per window, the smallest first: what every page shares,
-     * then the page's own, its chat, and what is over. `onShared(meta)` runs as soon as the first is in, so a page is drawn
-     * from it before its whole plan is loaded (task P30.SS1.SH1.T19). Resolves with the shared cache's meta.
+     * then the page's own, its chat, its texts, and what is over. `onShared(meta)` runs as soon as the first is in and `onOwn()`
+     * before the texts, so a page is drawn before its whole plan is loaded (task P30.SS1.SH1.T19). Resolves with the shared
+     * cache's meta.
      */
-    async open(onShared = null) {
+    async open(onShared = null, onOwn = null) {
       opening++;
       try {
         const shared = await once(BASE_NAME);
         if (shared) await onShared?.(shared);
-        await once(current());
-        const chat = chatCache(inView());
+        const own = current(), chat = chatCache(inView());
+        const texts = readsOf(view(), inView()).some((r) => r.bucket === "tasks");
+        const here = await once(own);
         if (chat) await once(chat);
+        if (here) await onOwn?.();
+        if (here && texts) await once(textName(own), textsIn);
         const named = decisionsNamed(values);
         if (olderReads(named).length) await once(OLDER_NAME);
         return shared || null;
@@ -174,7 +220,7 @@ export function createPages({ values, cursors, view, project, wasteList = () => 
           if (dirty.has(BASE_NAME) && now() - baseSavedAt >= BASE_SAVE_EVERY_MS) { baseSavedAt = now(); await saveBase(); }
           const chat = chatCache(p), newChat = Boolean(chat) && !ready.has(chat);
           if (chat) ready.add(chat);
-          if (own.length && (dirty.has(name) || first)) await save(name, own);
+          if (own.length && (dirty.has(name) || first)) await saveOwn(name, own);
           if (chat && (dirty.has(chat) || newChat)) await save(chat, chatReads(p));
         },
       };
