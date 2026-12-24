@@ -2,6 +2,9 @@
 //
 //   bun dev/t15-delta-proof.ts run <ssh host> <folder of this checkout on the Mac>
 //
+// Started on the PC over ssh, with no console, Windows' own ssh.exe prints its answer and never exits (bug B42): put Git's
+// first, `set "PATH=C:\Program Files\Git\usr\bin;%PATH%"`.
+//
 // The master runs in Docker on the Mac under its own name, port and volume (`fleetctl delta up --name ... --port ...`), with
 // throwaway fleet homes and passwords on both sides, so the fleet's own state is never touched. The PC's copy is fed as the
 // watcher feeds it: from this machine's real ledgers and plans (read only) and from one throwaway project whose task is
@@ -163,11 +166,11 @@ async function run(ssh: string, dir: string) {
         ssh,
         `export PATH=/usr/local/bin:/opt/homebrew/bin:$HOME/.bun/bin:$HOME/.docker/bin:$PATH; cd '${dir}' && export FLEET_HOME='${farHome}' && ${script}`,
       ],
-      // Not a pipe for stderr: started with no console, Windows' ssh.exe never exits while it is one (bug B42).
-      { stdout: "pipe", stderr: "inherit", timeout: ms, windowsHide: true },
+      { stdout: "pipe", stderr: "pipe", timeout: ms, windowsHide: true },
     );
     const out = r.stdout.toString().trim();
-    if (r.exitCode !== 0) throw new Error(`${script}: ${out}`);
+    if (r.exitCode !== 0)
+      throw new Error(`${script}: ${out} ${r.stderr.toString().trim()}`);
     return out;
   };
   const results: [string, boolean, string][] = [];
