@@ -8,6 +8,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { emptyLine } from "./ide.js";
 import { card, iconEl, fleetctlFor, refreshPaused, demo, ON_SCREEN_EVERY, OK, WARN, BAD, INFO } from "./lib.js";
 import { demoBoard } from "./demo.js";
+import { keepResult, keptName, readKeptResult } from "./keptresult.js";
 import { fleetBar } from "./fleetsel.js";
 
 const B = (globalThis.__fvBoard ??= { by: {} });
@@ -20,9 +21,14 @@ export function boardState(p, cx) {
   if (demo()) { s.board = demoBoard(p); s.err = ""; s.at = Date.now(); return s; }
   if (s.busy || (s.at && (refreshPaused() || Date.now() - s.at < REFRESH_MS))) return s;
   s.busy = true;
+  // Task P30.SS1.SH1.T13 (message 28): the last board this machine read is drawn at once; the program brings the new one.
+  if (!s.board && !s.asked) {
+    s.asked = true;
+    readKeptResult(keptName("board", p.slug)).then((b) => { if (b?.planets && !s.board) { s.board = b; cx?.notify?.(); } });
+  }
   fleetctlFor(p.fleet, ["board"], { json: true, root: p.dir ?? p.path }, 30000).then((r) => {
     s.at = Date.now(); s.busy = false;
-    if (r.ok && r.json) { s.board = r.json; s.err = ""; } else s.err = r.err || "fleetctl board failed";
+    if (r.ok && r.json) { s.board = r.json; s.err = ""; void keepResult(keptName("board", p.slug), r.json); } else s.err = r.err || "fleetctl board failed";
     cx?.notify?.();
   });
   return s;
@@ -99,3 +105,8 @@ export function boardTab(ws, t, p) {
           .child(readyChip(t, ss.ready)))
         .children(ss.ships.map((sh) => shipBlock(t, sh, level)))))));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./boardview.js";
+import { registerMod } from "./modreg.js";
+registerMod("boardview", SELF_MOD);

@@ -8,6 +8,8 @@
 // returned, printed, or kept in the fleet's secret store, which holds only the Ship
 // keys the agents use. The variable names are in one table so a change in the
 // service is a one-line change here. Standard library only.
+
+import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
   chmodSync,
@@ -18,7 +20,6 @@ import {
 } from "node:fs";
 import { connect } from "node:net";
 import { networkInterfaces, userInfo } from "node:os";
-import { spawnSync } from "node:child_process";
 import { joinPath, type Platform } from "./paths.ts";
 
 /** The dashboard password a fresh install ships with. */

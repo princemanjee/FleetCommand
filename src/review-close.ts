@@ -8,10 +8,11 @@
 //   * a Task in review whose branch (`fleet/cmd/<task>`, local or origin's) is already in the default branch is
 //     accepted and marked done here, so its done status is written to the shared plan (`updatePlan`) and travels
 //     to the other machines like any plan change;
-//   * any other Task in review gets its decision held with the fixed fallback options (Unblock it recommended /
-//     keep it blocked / drop it); when T84's rule approves that decision it is answered at once, the Task is
-//     accepted in the standing order's words, and, when the charter lands accepted work, put on the landing
-//     queue. A Task about outward work (publishing, a pull-request merge, a release, sending) is left in review
+//   * landing starts only on `fleetctl task accept` (task P30.SS1.SH1.T16): when the charter lands accepted
+//     work (`[land] auto`), no other Task in review is accepted or queued here; it is left waiting for that;
+//   * where the charter does not, any other Task in review gets its decision held with the fixed fallback
+//     options (Unblock it recommended / keep it blocked / drop it); when T84's rule approves that decision it
+//     is answered at once and the Task is accepted in the standing order's words. A Task about outward work (publishing, a pull-request merge, a release, sending) is left in review
 //     with no decision held: a ready Task is the First Mate's to review (task P10.SS1.SH1.T74, src/auto-unblock.ts).
 //     An owner's own answer that was not Unblock it stands.
 //   * work that waits for the owner is never accepted (task P4.SS1.SH1.T11, `ownerWait` in src/review-hold-back.ts):
@@ -31,6 +32,7 @@ import {
 } from "./decision-files.ts";
 import { runGitHidden } from "./git-run.ts";
 import { holdTask } from "./hold.ts";
+import { autoLandOn } from "./land.ts";
 import {
   acceptItem,
   moveItem,
@@ -40,6 +42,7 @@ import {
   readPlan,
 } from "./plan-store.ts";
 import { ownerGate, ownerWait } from "./review-hold-back.ts";
+import { landingGate, WindowProofError } from "./window-proof.ts";
 
 /** The words a Task merged elsewhere is accepted with. */
 export const MERGED_WORDS =
@@ -50,10 +53,9 @@ export const REVIEW_WORDS =
 /** The question of the decision held on a Task in review. */
 export const REVIEW_PROMPT = "Ready for review";
 
-export interface SettleOptions extends DecisionFileOptions {
-  /** Put an accepted Task on the landing queue and start it (default: the charter's `[land] auto`). */
-  land?: (root: string, task: string) => Promise<void>;
-}
+/** Why a finished Task waits where accepted work lands at once. */
+export const ACCEPT_WAIT =
+  "it lands only on fleetctl task accept, which has not been given";
 
 export interface SettleResult {
   /** Tasks whose branch was on the default branch already: accepted and done. */
@@ -144,7 +146,7 @@ export function reviewDecision(t: PlanItem) {
 /** Settle every Task in review of the plan at `root` (see the head of this file). */
 export async function settleReviews(
   root: string,
-  o: SettleOptions = {},
+  o: DecisionFileOptions = {},
 ): Promise<SettleResult> {
   const out: SettleResult = { closed: [], accepted: [], waiting: [] };
   const plan = readPlan(root, o);
@@ -184,12 +186,24 @@ export async function settleReviews(
       out.waiting.push({ task: t.id, why });
       continue;
     }
+    // (2) A FleetView change with no window proof on its head (task P10.SS1.SH1.T235): a done
+    // report is not an accept, so nothing is accepted or queued until the proof is recorded.
+    const unseen = windowWait(root, t.id);
+    if (unseen !== undefined) {
+      out.waiting.push({ task: t.id, why: unseen });
+      continue;
+    }
     const last = lastAnswer(plan, t.id);
     // The owner answered otherwise (keep it, drop it, own words): that stands.
     if (last !== undefined && last !== UNBLOCK_TEXT) continue;
     if (!autoApprovable(d, t.title)) {
       // (2) Outward work is the First Mate's to review; no decision is held for it.
       out.waiting.push({ task: t.id, why: "it is about outward work" });
+      continue;
+    }
+    // (2) Accepting it here would land it: only `fleetctl task accept` does that (P30.SS1.SH1.T16).
+    if (autoLandOn(root, o)) {
+      out.waiting.push({ task: t.id, why: ACCEPT_WAIT });
       continue;
     }
     // (2) The fixed fallback with Unblock it recommended: answered at once, recorded as decided.
@@ -199,9 +213,19 @@ export async function settleReviews(
     }
     await acceptItem(root, t.id, REVIEW_WORDS, o);
     out.accepted.push(t.id);
-    if (o.land !== undefined) await o.land(root, t.id);
   }
   return out;
+}
+
+/** Why `task` waits for window proof before it can be accepted automatically, or undefined. */
+export function windowWait(root: string, task: string): string | undefined {
+  try {
+    return landingGate(root, task)?.message;
+  } catch (e) {
+    if (e instanceof WindowProofError)
+      return `its window proof could not be checked: ${e.message}`;
+    throw e;
+  }
 }
 
 /** The answer words of an automatic approval (so a reader can tell it from the owner's own). */

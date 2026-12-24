@@ -63,3 +63,8 @@ export function markManualStop(slug, name) {
   if (demo()) return;
   fleetctl(["watch", "manual-stop", `${slug}/${name}`], {}, 15000).catch(() => {});
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./supervisor.js";
+import { registerMod } from "./modreg.js";
+registerMod("supervisor", SELF_MOD);

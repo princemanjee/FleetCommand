@@ -13,10 +13,14 @@ import {
   openTab, showCenter, clear, OK, BAD, colorFor, tile,
   measure, leadOf, mentionsOf, tourSizes, scrollY, listProjects, selectProject, view, say,
   isEngineProject, sendToAgent, logLocalChat, localChat, keepCenter, firstMateMessage, FIRST_MATE, liveFirstMate,
-  screenContext, showFirstMate, noFirstMate, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
+  screenContext, showFirstMate, noFirstMate, firstMateTalk, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
   sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, chatKeptTag, withChatKept, unrecordedLocal, fleetctlFor,
-  readChatFile, localSpacedockPath,
+  readChatFile, localSpacedockPath, sayArgv,
+  chatUnread,
 } from "./lib.js";
+import { keepInput, sentOk, sentFailed, sentSuperseded, inputState, waitingInputs } from "./ownerkeep.js";
+import { plainError } from "./ownerinputs.js";
+import { bindDraft, clearDraft, draftsStore } from "./drafts.js";
 import { readSavedChat, saveChat, asOfText, sharedSaved, savedKey } from "./chatsaved.js";
 import * as fs from "./safefs.js";
 import { loadConversation, forgetConversation, conversationOf } from "./conversation.js";
@@ -71,7 +75,17 @@ export const sameName = (a, b) => {
   return x.length === y.length && x.toLowerCase() === y.toLowerCase();
 };
 // A line in the agent `name`'s own box: from it or to it.
-export const boxLine = (e, name) => sameName(e?.from, name) || sameName(e?.to, name);
+// An agent of another machine seen from here is named "<its Task or name>@<machine>" (src/livestore-agents.ts), while its lines
+// carry its own name: a Task's agent writes as `cmd-<Task>`, one Task being one agent in every copy; any other name (a First
+// Mate runs on each machine) counts only in that machine's copy (`src`). Its box said "No messages yet" over its reports.
+export const boxLine = (e, name) => {
+  if (sameName(e?.from, name) || sameName(e?.to, name)) return true;
+  const at = typeof name === "string" ? name.lastIndexOf("@") : -1;
+  if (at <= 0) return false;
+  const own = name.slice(0, at), is = (n) => sameName(e?.from, n) || sameName(e?.to, n);
+  if (/^P\d+(\.[A-Z]+\d+)+$/i.test(own)) return is(`cmd-${own}`) || is(own);
+  return is(own) && Boolean(e?.src) && parseSpacedockSlug(e.src).fleet === name.slice(at + 1);
+};
 // Every `cmd-` name in an event list, lower-cased, to the spelling its writer used last; one pass per list, kept.
 const CMD_NAMES = new WeakMap();
 function cmdNames(events) {
@@ -152,6 +166,15 @@ export function sideAgents(project, events) {
 
 const GROUP_MS = 5 * 60 * 1000;
 const SHOW = 400;
+// How many of them one draw builds (task P30.SS1.SH1.T13, message 30: 400 rows took 50 ms, the runtime cut the draw off and
+// the chat stood empty). The rest are a click away.
+export const PAGE = 80;
+/** The `PAGE` lines `back` lines before the end of `list`, with how many are earlier and newer. */
+export function chatPage(list, back = 0) {
+  const end = Math.max(Math.min(PAGE, list.length), list.length - Math.max(0, back));
+  const from = Math.max(0, end - PAGE);
+  return { lines: list.slice(from, end), earlier: from, newer: list.length - end };
+}
 const FULL = "mp.chatFull"; // chat covers the main column, from the right edge to the sidebar
 const READ_W = 820; // readable column width while full
 const MAX_PX = 4000;
@@ -165,6 +188,38 @@ function bindSendKey(cx) {
     cx.bind_keys(["MpChat > Input", "MpChatAt > Input"].map((context) => ({ keystroke: "ctrl-enter", action: "mp_chat_send", context })));
     globalThis.__fvChatSendKeys = true;
   } catch (err) { console.warn("chat: send key", err); }
+}
+
+// Task P10.SS1.SH1.T234: the owner's chat lines still on their way, from the owner-input backup: after a restart they
+// show again, marked "Not yet delivered, retrying", and once one lands its mark goes and the ledger's line takes its
+// place. A plain function of the chat view (`v`), so it runs on any view the chat's functions are called with.
+export function syncOwnerLines(v) {
+  // A First Mate line sent again through the ledger and landed: its "not delivered" mark goes.
+  if (v.fmTo?.name) {
+    for (const l of localChat(`fm:${v.fmTo.name}`)) {
+      const st = l.input ? inputState(l.input) : null;
+      if (st?.delivered && l.failed) { l.failed = null; l.delivered = st.delivered; }
+    }
+  }
+  const p = v.project;
+  if (!p?.slug) return;
+  const here = new Set([p.slug, v.sendSlug, savedKey(p.slug)].filter(Boolean).map(String));
+  const mine = (where) => here.has(String(where)) || here.has(savedKey(where));
+  const sent = v.sent ?? [];
+  let added = false;
+  for (const s of waitingInputs((x) => x.kind === "chat" && mine(x.where))) {
+    if (!s.delivered && !sent.some((l) => l.input === s.input.id)) {
+      sent.push({ ...sentLine([], s.input.to, s.input.text, s.input.task, Date.parse(s.input.at)), before: Number.POSITIVE_INFINITY, input: s.input.id, failed: s.err || "the window closed before it was sent" });
+      added = true;
+    }
+  }
+  for (const l of sent) {
+    if (!l.input) continue;
+    const st = inputState(l.input);
+    if (st?.delivered) { if (l.failed) { l.failed = null; l.before = Math.min(l.before ?? 0, 0); } }
+    else if (st?.err) l.failed = st.err;
+  }
+  if (added) v.sent = sent.sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
 }
 
 export class Chat {
@@ -199,6 +254,9 @@ export class Chat {
       // Ctrl+V / Cmd+V with a picture and no text on the clipboard: the picture is attached (task P4.SS1.SH1.T21).
       box.on("paste_other", (_e, cx) => this.pasteImage(cx));
     }
+    // An unsent draft survives a page switch and a window restart (task P10.SS1.SH1.T234).
+    bindDraft(this.teamInput, "chat:team", (d) => { if (this.input === this.teamInput) this.draft = d; });
+    bindDraft(this.fmInput, "chat:first-mate", (d) => { if (this.input === this.fmInput) this.draft = d; });
     this.files = []; // staged attachments: { id, name, size, path, image } on this machine
     this.thumbs = new Map(); // a file's local copy -> whether it is there (thumbnails of sent pictures)
     this.draft = "";
@@ -231,7 +289,13 @@ export class Chat {
     traceChatStart();
     // The last list saved in the shared store, in the first frame (task P10.SS1.SH1.T176).
     { const slug = currentSlug(), saved = slug ? sharedSaved(slug) : null; if (saved) this.showSaved(saved, slug); }
-    watchData(cx, (cx) => this.reload(cx), 3000, "chat", () => !chatHidden());
+    // A scripted line or draft (chat-say, chat-type, chat-send, first-mate-say) is taken when the chat draws, and an
+    // idle chat did not draw for minutes, so the line waited (the proof window, 21 Dec): the watch asks for a frame.
+    const scripted = () => {
+      const cs = shared("mp.chatSay"), cf = shared("mp.chatFiles"), fs = shared("mp.fmSay");
+      return Boolean((cs && cs.at !== this.csAt) || (cf && cf.at !== this.cfAt) || (fs && fs.at !== this.fsAt));
+    };
+    watchData(cx, (cx) => { if (scripted()) cx.notify(); if (!chatHidden()) this.reload(cx); }, 3000, "chat", () => !chatHidden() || scripted());
     cx.spawn(async () => this.ensureRoom());
   }
 
@@ -415,7 +479,7 @@ export class Chat {
       this.convMany = conv.many;
       const switched = project?.slug !== this.project?.slug;
       this.project = project;
-      if (switched) { this.pick(project?.loose ? null : agentCtxOf()); this.unread = 0; }
+      if (switched) { this.pick(project?.loose ? null : agentCtxOf()); this.unread = 0; if (project) this.fmLeft = false; }
       if (!keep && slug && project && !project.loose) {
         const sd = cachedSpacedock(project.slug);
         saveChat(slug, { path: sd?.path ?? null, fleet: sd?.fleet ?? null, voices: mainVoices(project), events }).catch(() => {});
@@ -561,10 +625,19 @@ export class Chat {
   }
 
   visible() {
+    // Another conversation, or a line just sent, goes back to the newest lines.
+    const k = [this.project?.slug, this.filter, this.pair?.join(">"), this.fmTo?.name, this.tab, this.sent?.length ?? 0].join("|");
+    if (k !== this.pageKey) { this.pageKey = k; this.back = 0; }
+    const page = chatPage(Chat.prototype.lines.call(this), this.back);
+    this.page = page;
+    return page.lines;
+  }
+  lines() {
     // Talking to a First Mate (header button): what you said to it this session, and its answers and the
     // messages to it in the open spacedock's chat (task P8.SS1.SH1.T34: with no project open the panel showed the
     // project picker instead).
     // A line the owner has just sent shows at once, before the ledger read has it (task P4.SS1.SH1.T2).
+    syncOwnerLines(this);
     const events = withSent(this.events, this.sent).events;
     if (this.fmTo) {
       const n = this.fmTo.name;
@@ -614,6 +687,7 @@ export class Chat {
 
   // The First Mate pill's ×: back to the team chat, at its newest line (P8.SS1.SH1.T38: it was left at the oldest).
   leaveFirstMate() {
+    this.fmLeft = !this.project; // no project open: the list of projects stays until one opens (task P30.SS1.SH1.T13)
     this.fmTo = null;
     this.pickInput?.();
     try { this.draft = this.input.value(); } catch {}
@@ -658,15 +732,37 @@ export class Chat {
       let slug = typeof this.firstMateSlugNow === "function" ? this.firstMateSlugNow() : null;
       if (!slug && typeof this.firstMateSlug === "function")
         slug = await Promise.race([this.firstMateSlug().catch(() => null), new Promise((r) => setTimeout(() => r(null), 1500))]);
+      // Task P10.SS1.SH1.T234: kept in the owner-input backup before it is typed; a line that cannot be kept is not
+      // sent. One that is not delivered is sent again through the ledger (`say first-mate`, which the watcher types
+      // into the First Mate's terminal) until it lands, when it fits a ledger line.
+      let input = null;
+      try {
+        const viaLedger = slug && !/[\r\n]/.test(text) && text.length <= 480;
+        input = await keepInput({ kind: "first-mate", where: slug ?? null, to: f.name, machine: f.machine ?? null, text, ...(viaLedger ? { act: { type: "fleetctl", argv: sayArgv(slug, FIRST_MATE, text) } } : {}) });
+        line.input = input;
+        if (!scripted) clearDraft("chat:first-mate", text);
+      } catch (e) {
+        line.wait = null;
+        line.failed = `not saved on this computer, so not sent (${String(e?.message ?? e)})`;
+        toast(`Not sent to ${f.label}`, line.failed, "error");
+        if (!scripted && !this.input.value().trim()) { this.input.set_value(text); this.draft = text; }
+        cx.notify();
+        return;
+      }
       const shown = f.context;
       f.context = withChatKept(shown, chatKeptTag(slug, f.machine));
       const { err, queued } = await sendToFirstMate(f, firstMateMessage(f.context, text));
       line.wait = null;
       if (err) {
         line.failed = err;
-        toast(`Not delivered to ${f.label}`, err, "error");
-        if (!scripted && !this.input.value().trim()) { this.input.set_value(text); this.draft = text; }
+        // A line sent again by itself stays out of the box (pressing send again would send it twice).
+        const retried = Boolean(inputState(input)?.input?.act);
+        if (retried) sentFailed(input, err);
+        else sentSuperseded(input, `not delivered (${err}); the words went back into the box`);
+        toast(`Not delivered to ${f.label}`, retried ? `${err}. It is kept and sent again until it lands.` : err, "error");
+        if (!retried && !scripted && !this.input.value().trim()) { this.input.set_value(text); this.draft = text; }
       } else {
+        sentOk(input);
         line.delivered = new Date().toISOString();
         line.queued = queued;
         toast(`Sent to ${f.label}`, shown, "success");
@@ -869,20 +965,42 @@ export class Chat {
   // ledger read straight after, without waiting for a new snapshot of the spacedock (task P4.SS1.SH1.T2). A failed
   // send stays on screen marked "Not delivered", with the toast. `inRender`: called while the chat draws (the
   // palette's chat-say), where cx.notify() is not allowed and the frame being drawn shows the line anyway.
+  // Task P10.SS1.SH1.T234: the line is drawn at once marked "Saving…", and is sent (and shown as sent) only once the
+  // owner-input backup holds it, read back (ownerkeep.js); a line that cannot be kept leaves the chat and goes back
+  // into the box, and nothing is sent. A failed send stays marked "Not yet delivered, retrying" and is sent again
+  // until it lands.
   sayNow(cx, to, text, task, thread, inRender = false, after = null) {
     const p = this.project;
     const tr = traceSend(text, to);
     const line = sentLine(this.events, to, text, task);
+    line.saving = true;
     this.sent = [...(this.sent ?? []), line].slice(-20);
     this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
     if (!inRender) cx.notify();
     const dest = this.destSlug(to, thread);
-    cx.spawn(async (cx) => {
-      const r = await say(dest, to, text, task, undefined, undefined, thread);
+    // Called while the chat draws (a palette line), the work starts from a timer: file reads begun inside a draw did
+    // not finish until a later frame, and the line stayed on "Saving…" in the proof window (21 Dec).
+    const work = (cx) => cx.spawn(async (cx) => {
+      let input = null;
+      try {
+        input = await keepInput({ kind: "chat", where: dest, to: String(to || "all"), task: task ?? null, thread: thread ?? null, text, act: { type: "fleetctl", argv: sayArgv(dest, to, text, task, undefined, thread) } });
+      } catch (e) {
+        this.sent = (this.sent ?? []).filter((l) => l !== line);
+        toast("Not kept, so not sent", `Your message could not be saved on this computer (${String(e?.message ?? e)}); it is back in the box.`, "error");
+        if (!this.input.value().trim()) { this.input.set_value(text); this.draft = text; }
+        cx.notify();
+        return;
+      }
+      if (!inRender) clearDraft("chat:team", text);
+      line.saving = false;
+      line.input = input;
+      cx.notify();
+      const r = await say(dest, to, text, task, undefined, undefined, thread, input);
       traceSaid(tr, r.ok);
       after?.(r);
-      if (!r.ok) { line.failed = r.err || "fleetctl say failed"; toast("Message not sent", r.err, "error"); }
-      else if (this.project?.slug === p.slug) {
+      if (!r.ok) { line.failed = plainError(r.err || "fleetctl say failed"); sentFailed(input, line.failed); toast("Message not delivered yet", `${line.failed}. It is kept and sent again until it lands.`, "error"); }
+      else sentOk(input);
+      if (r.ok && this.project?.slug === p.slug) {
         forgetConversation();
         const events = (await loadConversation(p.slug, { fresh: true })).events;
         if (this.project?.slug === p.slug && events.length >= this.events.length) { this.events = events; this.sent = withSent(events, this.sent).left; }
@@ -891,6 +1009,7 @@ export class Chat {
       cx.notify();
       this.reload(cx);
     });
+    if (inRender) cx.timer.after(1, work); else work(cx);
   }
 
   // Dense, bubble-less log (Linear comments / Zed agent panel): 20px avatar, "name · time · → to · #task" on
@@ -1011,11 +1130,24 @@ export class Chat {
     this.replyTo = null;
     const slug = p.slug;
     cx.spawn(async (cx) => {
+      // Task P10.SS1.SH1.T234: kept in the owner-input backup before it is typed into the terminal.
+      let input = null;
+      try {
+        input = await keepInput({ kind: "terminal", where: slug, to: name, text });
+        clearDraft("chat:team", text);
+      } catch (e) {
+        toast("Not kept, so not sent", `Your message could not be saved on this computer (${String(e?.message ?? e)}); it is back in the box.`, "error");
+        if (!this.input.value().trim()) { this.input.set_value(text); this.draft = text; }
+        cx.notify();
+        return;
+      }
       const err = await sendToAgent(p, name, l, text);
       if (err) {
+        // Not sent again by itself (it goes into a terminal): kept, and the words go back in the box.
+        sentSuperseded(input, `not delivered (${err}); the words went back into the box`);
         toast(`Not delivered to ${name}`, err, "error", { live: l });
         if (!this.input.value().trim()) { this.input.set_value(text); this.draft = text; }
-      } else logLocalChat(slug, { to: name, text });
+      } else { sentOk(input); logLocalChat(slug, { to: name, text }); }
       this.reload(cx);
     });
   }
@@ -1171,6 +1303,12 @@ export class Chat {
         cx.notify();
       });
     }
+    // Task P30.SS1.SH1.T13 (review 1): with no project open the chat is the First Mate's at once, with no project to pick
+    // ("Open a project to chat with its team" stood there). Its × goes back to the list of projects until one opens.
+    if (!this.project && !this.fmTo && !this.fmLeft && !this.openingList()) {
+      const f = firstMateTalk();
+      if (f) { this.fmTo = f; this.pickInput?.(); try { this.draft = this.input.value(); } catch {} }
+    }
     const ft = shared("mp.fmTalk");
     if (ft && ft.at !== this.ftAt) {
       this.ftAt = ft.at;
@@ -1210,7 +1348,13 @@ export class Chat {
       cx.timer.after(1, (cx) => {
         if (cf.op === "attach") this.attachPaths(cx, String(cf.arg).split("|").map((x) => x.trim()).filter(Boolean));
         else if (cf.op === "paste") this.pasteImage(cx);
-        else { this.input.set_value(String(cf.arg ?? "")); this.draft = this.input.value(); this.send(cx); }
+        // "chat-type:<text>": typed into the composer and kept as its draft, not sent (task P10.SS1.SH1.T234).
+        else if (cf.op === "type") {
+          this.input.set_value(String(cf.arg ?? ""));
+          this.draft = this.input.value();
+          draftsStore().set(this.input === this.fmInput ? "chat:first-mate" : "chat:team", this.draft);
+          cx.notify();
+        } else { this.input.set_value(String(cf.arg ?? "")); this.draft = this.input.value(); this.send(cx); }
       });
     }
     if (tp?.slug && this.tpProject?.slug !== tp.slug && this.tpWanted !== tp.slug) { this.tpWanted = tp.slug; this.reload(cx); }
@@ -1247,6 +1391,16 @@ export class Chat {
       .child(this.conversationBody(t, cx, { p, full, read, list, at, fLabel, pill }))
       .when(strip, (el) => el.child(this.agentStrip(t)));
   }
+  // Earlier and newer lines, above the list (a row in it would shift the lines' places for scroll_to_item).
+  pager(t) {
+    const { earlier, newer, lines } = this.page;
+    const go = (id, label, back) => div().id(id).cursor_pointer().text_color(t.accent).hover((s) => s.opacity(0.8))
+      .on_click((_e, cx) => { this.back = Math.max(0, back); this.selMsg = null; this.hoverMsg = null; this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1)); cx.notify(); }).child(label);
+    return h_flex().id("mp-chat-pager").flex_none().h(26).px(16).gap(12).items_center().border_b_1().border_color(t.border).text_size(T.text.xs).text_color(t.dim)
+      .child(div().flex_1().child(newer ? `${newer} newer lines below` : `The newest ${lines.length} lines`))
+      .when(earlier > 0, (el) => el.child(go("mp-chat-earlier", `Earlier (${earlier})`, (this.back ?? 0) + PAGE)))
+      .when(newer > 0, (el) => el.child(go("mp-chat-newer", "Newer", (this.back ?? 0) - PAGE)));
+  }
   // The conversation: header, messages and composer (the side strip is beside it).
   conversationBody(t, cx, { p, full, read, list, at, fLabel, pill }) {
     return v_flex().id("mp-chat-body").flex_1().min_w(0).h_full()
@@ -1267,13 +1421,14 @@ export class Chat {
         // The chat and the terminal, both from the conversation (P1.SS2.SH1.T6: the owner wants to reach both).
         .when(Boolean(this.fmTo), (el) => el.child(iconButton(t, "mp-chat-fm-term", "terminal", () => this.showFirstMateTerminal(), `Show ${this.fmTo.label}'s terminal`, { size: 22 })))
         .when(Boolean(p) && Boolean(fLabel), (el) => el.child(pill())))
+      .when(Boolean(this.page?.earlier || this.page?.newer), (el) => el.child(this.pager(t)))
       .child(scrollY("mp-chat-scroll", v_flex().id("mp-chat-list").flex_1().min_h(0).track_scroll(this.scroll).pb(12).when(full, (el) => el.items_center())
         .when(Boolean(KC(this).fh), (el) => el.track_focus(KC(this).fh)).key_context("HvChatList").on_key_down((e, cx) => this.listKey(e, cx))
         .when(list.length === 0 && Boolean(this.fmTo), (el) => el.child(div().w_full().px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(t.dim).whitespace_normal()
           .child(`Write to ${this.fmTo?.label ?? "the First Mate"}: it is typed into its terminal with the screen you are on. Press × on the pill to go back to the team chat.`)))
         .when(list.length === 0 && Boolean(p) && !this.fmTo, (el) => el.child(div().w_full().px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(t.dim).whitespace_normal()
-          .child(isEngineProject(p) ? "No messages yet. Write below to brief the team, or @name to ask one agent."
-            : `Write @name and a message: it is typed into that agent's terminal.${p.fm ? " firstmate itself listens in its own space; its questions are under Decisions." : ""}`)))
+          .child(chatUnread(p.slug) ?? (isEngineProject(p) ? "No messages yet. Write below to brief the team, or @name to ask one agent."
+            : `Write @name and a message: it is typed into that agent's terminal.${p.fm ? " firstmate itself listens in its own space; its questions are under Decisions." : ""}`))))
         .when(!p && !this.fmTo && !this.openingList(), (el) => el.child(this.picker(t)))
         .children(list.map((e, i) => read(this.item(t, e, i, list[i - 1], list))))))
       .when(Boolean(p) || Boolean(this.fmTo), (el) => el.child(h_flex().flex_none().px(12).pb(12).pt(12).justify_center().border_t_1().border_color(t.border).child(read(v_flex().flex_1().min_w(0).gap(8))
@@ -1304,3 +1459,8 @@ export class Chat {
         .when(Boolean(this.teamHint(t)), (el) => el.child(this.teamHint(t))))));
   }
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./chat.js";
+import { registerMod } from "./modreg.js";
+registerMod("chat", SELF_MOD);

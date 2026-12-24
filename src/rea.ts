@@ -10,9 +10,9 @@ import { join } from "node:path";
 import {
   detectPrograms,
   installPrograms,
-  programLines,
   type ProgramState,
   type ProgramsInstall,
+  programLines,
 } from "./rea-programs.ts";
 import { findReaTool, type ReaTool, reaToolLines } from "./rea-tool.ts";
 

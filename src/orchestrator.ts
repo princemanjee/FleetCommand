@@ -15,9 +15,9 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import {
+  type ShipClass as AdapterClass,
   closeAgent,
   launchAgent,
-  type ShipClass as AdapterClass,
 } from "./adapters.ts";
 import { LABEL_HERDR_SPACE, LABEL_HERDR_TAB } from "./dispatch.ts";
 import { listSpacedocks } from "./fleet-home.ts";

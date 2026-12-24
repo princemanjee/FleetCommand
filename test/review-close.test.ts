@@ -31,6 +31,8 @@ import {
   UNBLOCK_TEXT,
 } from "../src/decision-files.ts";
 import { pushDecisions } from "../src/decision-push.ts";
+import { readLandQueue } from "../src/land.ts";
+import { runPlanCommand } from "../src/plan-command.ts";
 import { sharedPlanPath } from "../src/plan-share.ts";
 import {
   acceptItem,
@@ -108,10 +110,19 @@ function plan(): Plan {
   };
 }
 
+function setLandAuto(root: string, auto: boolean): void {
+  writeFileSync(
+    join(root, ".fleet", "ops.toml"),
+    `schema_version = 1\nland = { auto = ${auto} }\n`,
+  );
+}
+
 function machine(dir: string): string {
   git(dir, "config", "user.name", "Test");
   git(dir, "config", "user.email", "test@example.invalid");
   commission(dir, { fleetHome });
+  // The automatic accept runs only where accepted work is not landed (task P30.SS1.SH1.T16).
+  setLandAuto(dir, false);
   mkdirSync(join(dir, ".fleet", "ledger"), { recursive: true });
   writeFileSync(planPath(dir), `${JSON.stringify(plan(), null, 1)}\n`);
   return dir;
@@ -295,13 +306,6 @@ describe("a finished Task not merged yet", () => {
     expect(r.accepted).not.toContain(T2);
     expect(item(pc, T2)?.accepted).toBeUndefined();
   });
-
-  test("an accepted Task is put on the landing queue through the given hook", async () => {
-    const { pc } = fleet();
-    const landed: string[] = [];
-    await settleReviews(pc, { land: async (_r, t) => void landed.push(t) });
-    expect(landed).toEqual([T2]);
-  });
 });
 
 /** Change task `id` in the plan at `root` (as a later `task set` would). */
@@ -342,12 +346,8 @@ function branch(root: string, task: string, from: string, msg: string): void {
 
 /** T2 (finished, not merged) is left waiting: not accepted, not landed, no new decision held, never automatic. */
 async function leftForOwner(pc: string, why: RegExp): Promise<void> {
-  const landed: string[] = [];
-  const r = await settleReviews(pc, {
-    land: async (_r, t) => void landed.push(t),
-  });
+  const r = await settleReviews(pc);
   expect(r.accepted).not.toContain(T2);
-  expect(landed).not.toContain(T2);
   expect(item(pc, T2)?.accepted).toBeUndefined();
   expect(item(pc, T2)?.status).toBe("review");
   const w = r.waiting.find((x) => x.task === T2);
@@ -568,6 +568,39 @@ describe("work that waits for the owner is never accepted automatically (P4.SS1.
     patch(pc, T3, { desc: "the owner signs off" });
     const r = await settleReviews(pc);
     expect(r.accepted).toEqual([T2]);
+  });
+});
+
+describe("landing starts only on task accept (P30.SS1.SH1.T16)", () => {
+  test("with land.auto on, a done report queues nothing; task accept queues it", async () => {
+    const { pc } = fleet();
+    setLandAuto(pc, true);
+
+    expect((await run("bearings", "--root", pc, "--json")).code).toBe(0);
+    const r = await settleReviews(pc);
+    expect(r.accepted).toEqual([]);
+    expect(r.waiting.find((w) => w.task === T2)?.why).toContain(
+      "fleetctl task accept",
+    );
+    expect(item(pc, T2)?.accepted).toBeUndefined();
+    expect(item(pc, T2)?.status).toBe("review");
+    expect(readLandQueue(pc)).toEqual([]);
+
+    const out: string[] = [];
+    const code = await runPlanCommand(
+      "task",
+      ["accept", T2, "ship it", "--root", pc],
+      {
+        out: (l) => out.push(l),
+        err: (l) => out.push(l),
+        cwd: pc,
+        env: {},
+        callerRole: async () => undefined,
+        land: {},
+      },
+    );
+    expect(code).toBe(0);
+    expect(readLandQueue(pc).map((e) => e.task)).toEqual([T2]);
   });
 });
 

@@ -9,24 +9,7 @@
 // `fleetctl --fleet <sector> route status`. Standard library only.
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { HcError, createHcClient, type HcClient } from "./herdr/client.ts";
-import { connectHc } from "./herdr/transport.ts";
-import { openTunnel } from "./local-route.ts";
-import {
-  type AccessCheck,
-  allOn,
-  checksFromEnv,
-  ENV,
-  hardenDataFolder,
-  listensBeyondLoopback,
-  LOOPBACK_BIND,
-  mergeChecks,
-  type Probes,
-  probeAccess,
-  readServiceEnv,
-} from "./route-access.ts";
-import { listSecrets, readSecret, type SecretOptions } from "./secret-store.ts";
-import { createTerminalOps } from "./herdr/terminal.ts";
+import { isAbsolute, resolve as resolvePath } from "node:path";
 import {
   ensureFleetHome,
   type FleetHomeOptions,
@@ -34,28 +17,46 @@ import {
   readFleetSettings,
   writeFleetSettings,
 } from "./fleet-home.ts";
-import { fsIsFile, joinPath, type Platform, resolveProgram } from "./paths.ts";
-import {
-  coreHostResolver,
-  coreExec,
-  type ProbeDeps,
-  probeAll,
-  runProviderCommand,
-} from "./providers.ts";
-import { type SectorCommandOptions, withClient } from "./sector.ts";
-import { localSectorName } from "./sector-names.ts";
+import { createHcClient, type HcClient, HcError } from "./herdr/client.ts";
+import { createTerminalOps } from "./herdr/terminal.ts";
+import { connectHc } from "./herdr/transport.ts";
+import { addressForAgent, taskUsage } from "./launch-route.ts";
 import { syncLocalCoder } from "./local-coder-sync.ts";
-import { ADMIN_SECRET, syncRoutes } from "./route-sync.ts";
 import {
   coreMachineHosts,
   type DiscoverDeps,
   discoverLocalModels,
 } from "./local-discovery.ts";
-import { applyShields, recordBudgetRefusal } from "./shield.ts";
-import { FIRST_MATE_ROUTE, heldShipsOf } from "./route-hold.ts";
-import { heldCommandersOf } from "./quota-continue.ts";
 import { runLocalCommand } from "./local-models.ts";
-import { addressForAgent, taskUsage } from "./launch-route.ts";
+import { openTunnel } from "./local-route.ts";
+import { fsIsFile, joinPath, type Platform, resolveProgram } from "./paths.ts";
+import {
+  coreExec,
+  coreHostResolver,
+  type ProbeDeps,
+  probeAll,
+  runProviderCommand,
+} from "./providers.ts";
+import { heldCommandersOf } from "./quota-continue.ts";
+import {
+  type AccessCheck,
+  allOn,
+  checksFromEnv,
+  ENV,
+  hardenDataFolder,
+  LOOPBACK_BIND,
+  listensBeyondLoopback,
+  mergeChecks,
+  type Probes,
+  probeAccess,
+  readServiceEnv,
+} from "./route-access.ts";
+import { FIRST_MATE_ROUTE, heldShipsOf } from "./route-hold.ts";
+import { ADMIN_SECRET, syncRoutes } from "./route-sync.ts";
+import { listSecrets, readSecret, type SecretOptions } from "./secret-store.ts";
+import { type SectorCommandOptions, withClient } from "./sector.ts";
+import { localSectorName } from "./sector-names.ts";
+import { applyShields, recordBudgetRefusal } from "./shield.ts";
 import { probeUsageRead, type UsageReadProbe } from "./spend.ts";
 import {
   certificateProblem,
@@ -64,7 +65,6 @@ import {
   readCa,
   writeCaBundle,
 } from "./starfleet-tls.ts";
-import { isAbsolute, resolve as resolvePath } from "node:path";
 
 export const ROUTE_USAGE =
   "Usage: fleetctl route status [--url <address>] [--sector <name>] [--key <secret>] [--json] | route detect [--json] | route start [--on <sector>] [--shared] [--program <path>] [-- <args...>] | route stop [--on <sector>] | route sync [--dry-run] [--root <path>] [--url <address>] [--json] | route local-coder [--dry-run] [--url <address>] [--json] | route use own|<sector> [--transport ssh|listen] [--url <address>] [--ca <pem file>|--no-ca] [--json] | route harden [--data-dir <path>] [--listen <host>] [--rotate] [--json] | route tunnel [stop] [--json] | route provider add|ls|rm | route complete [--provider <name>] [--model <id>] [--prompt <text>] [--url <address>] [--gateway-key <secret-name>] [--json] | route usage --task <id>|--key <key name> [--url <address>] [--json] | route shield [--dry-run] [--root <path>] [--url <address>] [--json] | route refused --ship <sprint-id> --rank captain|commander|lieutenant [--limit daily|weekly|monthly] [--root <path>] [--json] -- <failure text> | route check [--json] | route resolve <rank> | route prove";

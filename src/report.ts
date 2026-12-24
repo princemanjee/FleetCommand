@@ -7,7 +7,6 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { HeredocScanDirs } from "./heredoc-report.ts";
 import { BERTH_PREFIX } from "./berth.ts";
 import { pushBerthOnReport } from "./berth-push.ts";
 import { isGrillTask, REA_REPORT_DIR } from "./brief.ts";
@@ -23,6 +22,7 @@ import {
 } from "./empty-done.ts";
 import { topLevelQuick } from "./git-disk.ts";
 import { gitDirsOf } from "./git-refs.ts";
+import type { HeredocScanDirs } from "./heredoc-report.ts";
 import {
   asRecorded,
   defaultProjectsDir,
@@ -37,13 +37,13 @@ import {
   ledgerPath,
   readLedger,
 } from "./ledger.ts";
+import { createPaneReporter, type PaneReporter } from "./pane-report.ts";
 import {
   isAbsolutePath,
   joinPath,
   normalizePath,
   type Platform,
 } from "./paths.ts";
-import { createPaneReporter, type PaneReporter } from "./pane-report.ts";
 import {
   deniedMessage,
   findItem,

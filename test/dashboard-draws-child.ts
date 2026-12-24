@@ -72,10 +72,18 @@ const holding = {
     kept.push(fn);
     return { cancel: () => {}, detach: () => {} };
   },
+  // Work put off until the draw is over (pagerefresh.js afterDraw) is kept as well: the timer's callback spawns it.
+  timer: {
+    ...(h.cx as Mod).timer,
+    after: (_ms: number, fn: (cx: unknown) => unknown) => {
+      kept.push(() => fn(holding));
+      return { cancel: () => {} };
+    },
+  },
 };
 const afterLoad = draw(holding);
 const before = m.dash.seriesCount();
-for (const fn of kept.splice(0)) await fn(h.cx);
+for (let i = 0; i < 3; i++) for (const fn of kept.splice(0)) await fn(h.cx);
 const ranApart = m.dash.seriesCount() - before;
 const next = draw();
 Date.now = realNow;

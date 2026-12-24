@@ -51,7 +51,8 @@ describe("V21 counts", () => {
       { id: "t3", kind: "task", status: "blocked" },
     ];
     const inactive = new Set(["b", "t3"]);
-    expect(counts.needsYouCount(items, inactive)).toBe(3);
+    // Task P30.SS1.SH1.T27: only what somebody asked waits on the owner; a Task blocked or in review is counted apart.
+    expect(counts.needsYouCount(items, inactive)).toBe(1);
     expect(counts.blockedReviewCounts(items, inactive)).toEqual({
       blocked: 1,
       review: 1,

@@ -1,6 +1,7 @@
 // Machine view: Overview, Metrics, Editor (editor.js), Access, Settings.
 import { cardHead as cardHeader, section, emptyLine } from "./ide.js";
 import { T } from "./tokens.js";
+import { runRefresh, busy } from "./pagerefresh.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import {
@@ -237,11 +238,10 @@ export function vmView(ws, t, v, cx) {
 const PAGE = 24;
 const MS = (globalThis.__fvMachinesOv ??= { at: 0, loading: 0, list: [], q: "", status: "all", group: "none", sort: "name", dir: 1, limit: PAGE, closed: {}, many: null });
 function msRefresh(cx) {
-  MS.loading = Date.now();
-  cx.spawn(async (cx) => {
+  runRefresh(MS, cx, async (cx) => {
     try { MS.list = await loadMachines(); await loadLocks().catch(() => {}); } catch {}
-    MS.at = Date.now(); MS.loading = 0; cx.notify();
-  });
+    MS.at = Date.now(); cx.notify();
+  }, { silentMs: 30000 });
 }
 // The search field's state lives on the view that draws it, never in MS: MS is kept on globalThis across a mod
 // reload (an upgrade), and an InputState made by the old copy is released with it ("this input state has been
@@ -276,7 +276,7 @@ function usage(t, v, w) {
 }
 export function machinesOverview(ws, t, cx) {
   const manyKey = `${demo()}:${Boolean(shared("mp.demoMany"))}`;
-  if ((Date.now() - MS.at > 5000 && (!MS.loading || Date.now() - MS.loading > 30000)) || MS.many !== manyKey) { MS.many = manyKey; msRefresh(cx); }
+  if ((Date.now() - MS.at > 5000 && !busy(MS)) || MS.many !== manyKey) { MS.many = manyKey; msRefresh(cx); }
   // InputState cannot be created during render: make it in a task, then draw the field.
   // Workspace.init makes it (plan task 156: made inside cx.spawn it never appeared); a timer task is the fallback.
   if (!ws.msSearch && !ws.msSearchAsked) { ws.msSearchAsked = true; cx.timer.after(1, (cx) => { try { msInput(ws); } catch {} cx.notify(); }); }
@@ -333,9 +333,9 @@ export function machinesOverview(ws, t, cx) {
   const heatRows = G.flatMap(([, rs]) => rs).concat(rows.filter((r) => !shown.includes(r)));
   const cells = heatRows.map((r) => ({
     key: r.m.name,
-    color: r.degraded && !r.st?.ok ? `${WARN}55` : !r.st ? t.raised : r.st.ok ? loadColor(r.st.cpu, t) : `${BAD}33`,
-    outline: r.degraded ? WARN : r.st && !r.st.ok ? BAD : r.lock ? WARN : null,
-    tip: `${r.m.label ?? r.m.name} · ${r.degraded ? `Degraded: ${r.degraded}` : r.st?.ok ? `CPU ${Math.round(r.st.cpu)}% · RAM ${Math.round(r.st.ram)}% · Disk ${Math.round(r.st.disk)}%` : r.st ? "Offline" : "Checking"}${r.lock ? " · locked" : ""}`,
+    color: r.degraded && !r.st?.ok ? `${WARN}55` : r.st?.ok ? loadColor(r.st.cpu, t) : r.on === false ? `${BAD}33` : t.raised,
+    outline: r.degraded ? WARN : r.on === false ? BAD : r.lock ? WARN : null,
+    tip: `${r.m.label ?? r.m.name} · ${r.degraded ? `Degraded: ${r.degraded}` : r.st?.ok ? `CPU ${Math.round(r.st.cpu)}% · RAM ${Math.round(r.st.ram)}% · Disk ${Math.round(r.st.disk)}%` : r.on === false ? "Offline" : r.on ? "Online, no figures yet" : "Checking"}${r.lock ? " · locked" : ""}`,
     onClick: () => openVm(r.m.name),
   }));
   const big = (label, value, color) => v_flex().flex_none().w(96).gap(T.sp.xxs)
@@ -440,3 +440,8 @@ export function machinesOverview(ws, t, cx) {
   // P8.SS1.SH1.T42: money spent in dollars, today and this week, on the fleet's All machines page too.
   return v_flex().w_full().gap(T.sp.xl).child(header).when(!demo(), (e) => e.child(moneyStrip(t, "mp-mo-money", cx))).child(heat).child(toolbar).child(table);
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./vmview.js";
+import { registerMod } from "./modreg.js";
+registerMod("vmview", SELF_MOD);
