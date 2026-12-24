@@ -10,6 +10,7 @@ import { resolve } from "node:path";
 import { defaultBase } from "./berth.ts";
 import { type BridgeLog, readBridgeLog } from "./bridge-log.ts";
 import { appendEvent, ledgerPath, readLedger } from "./ledger.ts";
+import { readMergeTree } from "./merge-tree.ts";
 import type { Platform } from "./paths.ts";
 import { findRepoRoot, moveItem, type PlanOptions } from "./plan-store.ts";
 import { ShipError } from "./ship.ts";
@@ -175,15 +176,22 @@ export async function landShip(
       defHead,
     ]);
     if (!mt.ok) {
-      const files = mt.out
-        .split(/\r?\n/)
-        .slice(1)
-        .filter((l) => l !== "" && !l.includes(" "));
+      let files: string[] = [];
+      try {
+        files = readMergeTree(mt.out).rest.filter((l) => !l.includes(" "));
+      } catch {
+        // no tree: the merge itself failed, and git's own words below say why
+      }
       throw new ShipError(
         `merging ${target} into ${ship} conflicts${files.length ? ` in: ${files.join(", ")}` : `: ${mt.err || mt.out}`}; nothing was changed`,
       );
     }
-    const tree = mt.out.split(/\r?\n/)[0] as string;
+    let tree: string;
+    try {
+      tree = readMergeTree(mt.out).tree;
+    } catch (e) {
+      throw new ShipError(`${(e as Error).message}; nothing was changed`);
+    }
     const c = git(root, [
       "commit-tree",
       tree,
