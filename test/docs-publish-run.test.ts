@@ -7,6 +7,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -256,9 +257,7 @@ describe("where the publish may run", () => {
     expect(refused.stdout).not.toContain("OLD SCRIPT RAN");
     expect(g("status", "--porcelain")).toBe(before);
     expect(g("rev-parse", "--abbrev-ref", "HEAD")).toBe("feat/other");
-    expect(existsSync(join(repo, ".fleet", "pages", "remote-tool"))).toBe(
-      false,
-    );
+    expect(readdirSync(join(repo, ".fleet", "pages"))).toEqual([]);
   });
 
   test("with Docker here, the build runs in this repository with the named commit", async () => {
@@ -374,6 +373,22 @@ describe("a build machine that cannot push", () => {
     );
     // The scratch copy on the PC is gone.
     expect(existsSync(join(m.pc, ".fleet", "pages", "bring-back"))).toBe(false);
+  });
+
+  // Task P30.SS1.SH1.T29: two publishes of one decision both bring the same staged commit back.
+  test("two bring-backs at once push one commit and both succeed", async () => {
+    const m = machines();
+    // Gives way between git commands, as the real runner does, so the two overlap.
+    const slow: Run = async (cmd, args, opts) => {
+      await Bun.sleep(5);
+      return quiet(cmd, args, opts);
+    };
+    const both = await Promise.all([
+      pushStagedHere(m.pc, slow)(m.staged),
+      pushStagedHere(m.pc, slow)(m.staged),
+    ]);
+    expect(both.map((r) => r.code)).toEqual([0, 0]);
+    expect(sh(m.github, "rev-parse", "gh-pages^")).toBe(m.oldTip);
   });
 
   test("a staged commit that cannot be fetched is reported with both machines named", async () => {
