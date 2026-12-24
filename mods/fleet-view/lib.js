@@ -14,7 +14,7 @@ import { seedValues, downNote, splitKey as liveSplitKey, token as liveToken } fr
 import { asOfText } from "./chatsaved.js";
 import * as livePages from "./livepages.js";
 import { PAGES as STORE_PAGES, readsProject } from "./pagereads.js";
-import { isWatcher } from "./counts.js";
+import { isWatcher, isDecision, needsYouTotal } from "./counts.js";
 import { DEMO_MACHINES, DEMO_STATS, DEMO_PROJECT, DEMO_EVENTS, DEMO_LIVE, DEMO_SECRETS, DEMO_USES, DEMO_LOOSE, DEMO_LOOSE_EVENTS, DEMO_LOCKS, demoBigProject, demoMachines, demoStats, DEMO_MANY_LOCKS } from "./demo.js";
 
 // Design preview mode (set by the dev bridge): in-memory demo data, nothing on disk.
@@ -26,8 +26,9 @@ export const measure = (key) => (size) => { tourSizes()[key] = { w: size.width, 
 export const MOD = "fleet-view";
 export const icon = (name) => `mods/${MOD}/icons/${name}.svg`;
 const slash = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
-// The disk the status bar measures: the one holding the user's home folder (not fleetctl's current folder).
-export const statsPath = () => String(home() ?? "") || undefined;
+// The disk the status bar measures: the one holding the fleet home, as this machine's watcher measures it for the others
+// (task P30.SS1.SH1.T27: the PC's window read C:, 84% full, and the Mac showed the PC's W:, 67%).
+export const statsPath = () => String(fleetHome() ?? "") || undefined;
 // The fleetctl program the screens run. `fleetctl install ui` writes the full path of the fleetctl that installed
 // the mod into the mod's own folder (fleetctl.json: { "command": <program>, "args": [<leading arguments>] }), so
 // the app finds it even when it is not on the PATH the app was started with. Without that file, "fleetctl" on
@@ -433,6 +434,8 @@ export const openSettings = () => setShared("mp.view", { kind: "settings" });
 export const openClipboard = () => setShared("mp.view", { kind: "clipboard" });
 export const openArtifacts = () => setShared("mp.view", { kind: "artifacts" });
 export const openMailbox = () => setShared("mp.view", { kind: "mailbox" });
+/** The one "Needs you" number: the activity bar, the Mailbox's header, the LCARS bar and the Dashboard show it (null: not read yet). */
+export const needsYouNow = () => needsYouTotal(shared("mp.mailboxN"), shared("mp.decisions")?.n);
 export const openDecisions = () => setShared("mp.view", { kind: "decisions", at: Date.now() });
 export const openDashboard = () => setShared("mp.view", { kind: "dashboard" });
 // Command palette (Ctrl+K; again closes). Lazy import: palette.js imports this file.
@@ -4365,8 +4368,10 @@ function cached(projects, kind, compute) {
 // Each project's task once, however many machines hold a clone of the project; `holders` names their fleets.
 export function taskSets(projects) {
   return cached(projects, "sets", (ps) => {
-    const out = { blocked: [], review: [], doing: [], todo: [], open: 0, board: 0 };
-    for (const { x, p, holders } of taskCopies(ps).values()) {
+    // `held`: the open decisions kept in the plan, apart from the Tasks.
+    const out = { blocked: [], review: [], doing: [], todo: [], held: [], open: 0, board: 0 };
+    for (const { x, p, holders } of planCopies(ps).values()) {
+      if (isDecision(x)) { if (x.status === "blocked") out.held.push({ x, p, holders }); continue; }
       if (x.status !== "done") out.open++;
       if (Array.isArray(out[x.status])) { out[x.status].push({ x, p, holders }); out.board++; } // board = To Do, In Progress, Review, Blocked
     }
@@ -4419,7 +4424,11 @@ export function newerCopy(a, b) {
 // Each task once (Planets left out), as { x, p, holders }: the copy that counts, the spacedock that holds it and
 // the fleets holding any copy. In the order the tasks are first met.
 export function taskCopies(projects) {
-  return cached(projects, "copies", (ps) => {
+  return cached(projects, "copies", (ps) => new Map([...planCopies(ps)].filter(([, c]) => !isDecision(c.x))));
+}
+// The same with the decisions kept in the plan.
+function planCopies(projects) {
+  return cached(projects, "planCopies", (ps) => {
     const by = new Map();
     const dm = demo();
     for (const p of ps ?? []) {
@@ -4890,6 +4899,12 @@ export function fleetAgents(projects) {
   return out;
 }
 
+/** Whether a page lists this agent: one whose terminal ended is history, not an agent (task P30.SS1.SH1.T27). */
+export const isListed = (p, a) => !a?.ended || Boolean(liveAgent(p, a.name));
+export const listedAgents = (projects) => fleetAgents(projects).filter(({ p, a }) => isListed(p, a));
+/** One project's agents as its pages list and count them. */
+export const agentsOf = (p) => arr(p?.agents).filter((a) => isListed(p, a));
+
 // `fleetctl usage --json` is per day and provider ({days:[{agents:{claude:{...}}}]}), not per agent name.
 // Totals per provider, in the shape the screens read ({engine, input, output, cache_read, cache_write, sessions, last}).
 export function usageByEngine(report) {
@@ -4927,6 +4942,7 @@ export async function loadUsageByEngine(project) {
 export async function loadLocalStats() {
   // Beside the local copy nothing asks `screen fleet`, which carried these: this machine's own figures alone (0.2 s).
   if (liveListed() || liveUsable()) {
+    await primeFleetHome();
     const r = await runFleetctlNow(["stats"], { json: true, path: statsPath() }, 15000).catch(() => null);
     return r?.ok && r.json && typeof r.json === "object" ? { ok: true, out: "", json: r.json } : { ok: false, out: "", json: null };
   }

@@ -16,7 +16,7 @@ import {
   isEngineProject, projectKind, engineRefusal, setLocalAttach, stopAgentTerminal, showAgentTerminal, hcAddress, fmRefresh,
   askFirstmateStart, reqTime,
   agentMachine, machineChip, agentTags, tagChips, engineHas, fleetctlBanner, liveDownBanner, isLocalFleet, canonicalProjectView, sameView, shownPath, isAsleep,
-  liveUsable, livePageWait, liveKnown, liveMachinesNow, listAllProjectsLive, livePaged, } from "./lib.js";
+  liveUsable, livePageWait, liveKnown, liveMachinesNow, listAllProjectsLive, livePaged, agentsOf, } from "./lib.js";
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
 import { vmView, machinesOverview, msInput } from "./vmview.js";
@@ -33,7 +33,7 @@ import { bugsView, loadBugs } from "./bugsview.js";
 import { templatesView } from "./templatesview.js";
 import { limitsView } from "./limitsview.js";
 import { mailboxView } from "./mailbox.js";
-import { openTaskCount, compareTasks, idQuery, matchesId, isPlanet, tasksOnly, answeredLater } from "./counts.js";
+import { openTaskCount, compareTasks, idQuery, matchesId, isPlanet, tasksOnly, answeredLater, waitsOnYou, isClosedDuplicate } from "./counts.js";
 import { spendView } from "./spendview.js";
 import { dashboardView, dashKey } from "./dashboard.js";
 import { projectsView } from "./projectsview.js";
@@ -446,21 +446,22 @@ export class Workspace {
     const open = openTaskCount(p.tasks);
     // Tasks only, as "Open tasks" counts: a Planet (epic) is counted on its own (plan task 156: a blocked
     // Planet and its blocked Task showed "Blocked 2" for one blocked Task).
-    const only = p.tasks.filter((x) => !isPlanet(x));
-    const done = only.filter((x) => x.status === "done").length;
+    const only = tasksOnly(p.tasks);
+    const done = only.filter((x) => x.status === "done" && !isClosedDuplicate(x)).length;
     const doing = only.filter((x) => x.status === "doing").length;
     const blocked = only.filter((x) => x.status === "blocked").length;
     const review = only.filter((x) => x.status === "review").length;
-    const needs = (shared("mp.mailboxBySlug") ?? {})[p.slug] ?? 0;
+    const waits = shared("mp.decisions")?.by?.[p.slug] ?? 0; // its open decisions, as the Decisions page counts them
+    const needs = ((shared("mp.mailboxBySlug") ?? {})[p.slug] ?? 0) + waits;
     const cells = [
-      this.kpi(t, "mp-k-agents", "bot", OK, p.agents.length, "Agents", live.length ? `${live.length} live` : null),
+      this.kpi(t, "mp-k-agents", "bot", OK, agentsOf(p).length, "Agents", live.length ? `${live.length} live` : null),
       this.kpi(t, "mp-k-tasks", "list", INFO, open, "Open tasks", review ? `${review} in review` : null),
       this.kpi(t, "mp-k-doing", "loader", WARN, doing, "In progress"),
       this.kpi(t, "mp-k-blocked", "alert", BAD, blocked, "Blocked", blocked ? "needs a look" : null),
       this.kpi(t, "mp-k-done", "check-circle", OK, done, "Completed"),
       // "Needs you": open Mailbox items for this project; click → Mailbox.
-      this.kpi(t, "mp-k-needs", "inbox", WARN, needs, "Needs you", needs ? "open mailbox" : null)
-        .cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => { openMailbox(); showCenter("mp-view"); }),
+      this.kpi(t, "mp-k-needs", "inbox", WARN, needs, "Needs you", waits ? `${waits} decision${waits === 1 ? "" : "s"}` : needs ? "open mailbox" : null)
+        .cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => { if (waits && waits === needs) setShared("mp.view", { kind: "decisions", slug: p.slug, at: Date.now() }); else openMailbox(); showCenter("mp-view"); }),
     ];
     // Six cells in one row; two rows of three when narrow. Dividers, not boxes.
     const per = this.contentW() >= 720 ? 6 : 3;
@@ -520,7 +521,7 @@ export class Workspace {
     for (const a of p.agents) { const live = liveAgent(p, a.name); if (live?.status === "blocked") items.push({ kind: "needs", text: `${a.name} is waiting for you`, time: "now", go: () => { if (showAgentTerminal(p, a.name, live) && !live.remote) showCenter("mp-terms"); } }); }
     // What still waits on you: an answered ask or message is not "needs you" (the Mailbox's rule, counts.js).
     const ev = this.events;
-    const waiting = ev.filter((e, i) => e.to === "ty" && e.from !== "ty" && recent(e.ts) && !answeredLater(ev, i));
+    const waiting = ev.filter((e, i) => e.to === "ty" && e.from !== "ty" && recent(e.ts) && waitsOnYou(e) && !answeredLater(ev, i));
     for (const e of waiting.slice(-5).reverse()) items.push({ kind: "needs", text: `${e.from}: ${e.text}`, time: fmtTime(e.ts), go: e.task ? () => openTaskPanel(p.slug, Number(e.task) || e.task) : null });
     for (const n of p.machines) { const st = stats[n]; if (st && !st.ok) items.push({ kind: "needs", text: `${n} is offline`, time: "", go: () => openVm(n) }); }
     const byTs = (k) => (a, b) => String(b[k] ?? "").localeCompare(String(a[k] ?? ""));

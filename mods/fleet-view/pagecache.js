@@ -5,7 +5,7 @@
 //
 // What every page shares (pagereads.js BASE) is a cache of its own, "base". The window's parts (files, its clock, what is on
 // screen) come in as functions; livestart.js passes them.
-import { BASE, cacheName, chatCache, chatReads, inReads, openReads, readsOf, WASTE_LIST } from "./pagereads.js";
+import { BASE, keepsSummaries, cacheName, chatCache, chatReads, inReads, openReads, readsOf, WASTE_LIST } from "./pagereads.js";
 import { liveTmpName, PART_CHARS, readSaved } from "./livestore.js";
 import { copyPartsSliced, loadCopySliced } from "./localcopy.js";
 import { splitKey } from "./livestore-read.js";
@@ -13,8 +13,8 @@ import { splitKey } from "./livestore-read.js";
 export const BASE_NAME = "base";
 
 /**
- * What the summaries say of the decisions: { open, recent } as keys, and the machines `without` a summary (an older watcher)
- * though they list spacedocks.
+ * What the summaries say of the decisions: { open, recent } as keys, and the machines `without` a summary their watcher keeps
+ * (an older one) though they list spacedocks; `leftover` are those of them with an old summary still there.
  */
 export function decisionsNamed(values) {
   const open = [], recent = [], listed = new Set(), summed = new Set();
@@ -26,7 +26,8 @@ export function decisionsNamed(values) {
     for (const id of v.open ?? []) open.push(`${p.machine}.${p.spacedock}.${id}`);
     for (const id of v.recent ?? []) recent.push(`${p.machine}.${p.spacedock}.${id}`);
   }
-  return { open, recent, without: [...listed].filter((m) => !summed.has(m)).sort() };
+  const leftover = [...summed].filter((m) => !keepsSummaries(values, m)).sort();
+  return { open, recent, without: [...listed].filter((m) => !summed.has(m) || leftover.includes(m)).sort(), leftover };
 }
 
 /** Whether a machine's watcher (an older one) put a waste report in parts with no totals on its head: then its list is needed for the total. */

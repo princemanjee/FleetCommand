@@ -59,6 +59,14 @@ const TASK_FIELDS = [
   "accepted",
 ];
 
+/** A second ticket for the same work, closed as one (counts.js isClosedDuplicate). */
+const isDuplicate = (v: Obj): boolean =>
+  v.status === "done" &&
+  isObj(v.accepted) &&
+  /^Closed as a word-for-word duplicate\b/i.test(
+    String(v.accepted.words ?? ""),
+  );
+
 function taskRow(v: Obj): Obj {
   const out: Obj = {};
   for (const f of TASK_FIELDS)
@@ -165,8 +173,9 @@ export class Summaries {
       else
         d.tasks.set(id, {
           row: taskRow(v),
-          // A decision kept in the plan (`held`) is no Task: the Projects page's own rule (projectsmodel.js isTask).
-          count: `${v.held ? "decision" : String(v.level ?? "task")}:${String(v.status ?? "")}`,
+          // A decision kept in the plan (`held`) is no Task, and a ticket closed as a duplicate no Task done: the
+          // Projects page's own rule (projectsmodel.js progressOf).
+          count: `${v.held ? "decision" : isDuplicate(v) ? "duplicate" : String(v.level ?? "task")}:${String(v.status ?? "")}`,
         });
       return;
     }
@@ -225,6 +234,7 @@ export class Summaries {
       if (
         (row.level ?? "task") !== "task" ||
         row.held ||
+        isDuplicate(row) ||
         row.parent === undefined
       )
         continue;
@@ -237,7 +247,12 @@ export class Summaries {
     for (const { row, count } of d.tasks.values()) {
       counts[count] = (counts[count] ?? 0) + 1;
       const level = row.level ?? "task";
-      if (row.status === "done" && level === "task" && !row.completed)
+      if (
+        row.status === "done" &&
+        level === "task" &&
+        !row.completed &&
+        !row.held
+      )
         undated++;
       if (
         row.status === "done"
@@ -249,7 +264,12 @@ export class Summaries {
             ? { ...row, progress: ships.get(String(row.id)) }
             : row,
         );
-      else if (row.status === "done" && level === "task") {
+      else if (
+        row.status === "done" &&
+        level === "task" &&
+        !row.held &&
+        !isDuplicate(row)
+      ) {
         if (after(row.completed, dated) || after(row.created, dated))
           tasks.push(
             Object.fromEntries(

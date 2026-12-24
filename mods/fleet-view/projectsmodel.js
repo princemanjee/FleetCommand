@@ -25,11 +25,11 @@ const PRIORITY_RANK = { urgent: 0, high: 1, normal: 2, low: 3 };
 const rankOf = (p) => PRIORITY_RANK[str(p)] ?? PRIORITY_RANK.normal;
 
 /** A plan item that is a Task (a decision kept in the plan is not: it carries `hold`). */
-export const isTask = (x) => Boolean(x) && typeof x === "object" && (!x.level || x.level === "task") && x.hold === undefined;
+export const isTask = (x) => Boolean(x) && typeof x === "object" && (!x.level || x.level === "task") && !isDecision(x);
 
 /** Done against all Tasks: { done, total, pct } (pct 0 when there are none). */
 export function progressOf(tasks) {
-  const list = arr(tasks).filter(isTask);
+  const list = arr(tasks).filter((x) => isTask(x) && !isClosedDuplicate(x));
   const done = list.filter((t) => t.status === "done").length;
   return { done, total: list.length, pct: list.length ? Math.round((100 * done) / list.length) : 0 };
 }
@@ -328,5 +328,6 @@ export function ago(iso, now = Date.now()) {
 
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./projectsmodel.js";
+import { isDecision, isClosedDuplicate } from "./counts.js";
 import { registerMod } from "./modreg.js";
 registerMod("projectsmodel", SELF_MOD);

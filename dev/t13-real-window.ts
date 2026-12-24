@@ -141,6 +141,12 @@ const optionOf = (name: string) => {
 const PROJECT = optionOf("--project");
 const CHAT_LINE = optionOf("--chat-line");
 const HOLD = Number(optionOf("--hold") ?? 0); // minutes the last window stays on the Dashboard, pictured each minute
+// --keep-pages: the fleet home's page caches stay where they are (every window saves there now), so nothing opens cold.
+const KEEP_PAGES = process.argv.includes("--keep-pages");
+// --size <width>x<height>: the window's size, to picture a page in a narrow window.
+const [WIDTH, HEIGHT] = (optionOf("--size") ?? "1900x1100")
+  .split("x")
+  .map(Number) as [number, number];
 class Done extends Error {}
 const REACH = process.argv
   .flatMap((a, i) => (a === "--reach" ? [String(process.argv[i + 1])] : []))
@@ -255,7 +261,7 @@ async function openWindow(first: boolean) {
     );
     writeFileSync(
       join(appHome, "window.json"),
-      JSON.stringify({ state: "windowed", bounds: [40, 40, 1900, 1100] }),
+      JSON.stringify({ state: "windowed", bounds: [40, 40, WIDTH, HEIGHT] }),
     );
     // Herdr's own "Updated to <version>" note shows once in a Herdr home that has not run this version; the owner's home
     // has (its update-notes.json names it), so this new home says so too, as his does.
@@ -311,7 +317,7 @@ async function closeWindow() {
 // this run never touches. Caches already there are kept aside, so the first opening is cold, and put back at the end.
 const pagesDir = join(realHome, "live", "pages");
 const pagesBefore = join(out, "pages-before");
-if (existsSync(pagesDir)) {
+if (!KEEP_PAGES && existsSync(pagesDir)) {
   cpSync(pagesDir, pagesBefore, { recursive: true });
   rmSync(pagesDir, { recursive: true, force: true });
 }
@@ -530,13 +536,15 @@ try {
   note(`steps cut off, by the window's log: ${cut.length}`);
   for (const l of cut) note(`FAILED ${l}`);
   if (cut.length > 0) process.exitCode = 1;
-  // Only this branch makes page caches: take the run's own away, put back any that were there.
-  rmSync(pagesDir, { recursive: true, force: true });
-  if (existsSync(pagesBefore)) {
-    cpSync(pagesBefore, pagesDir, { recursive: true });
-    rmSync(pagesBefore, { recursive: true, force: true });
+  // Take the run's own page caches away, put back any that were there.
+  if (!KEEP_PAGES) {
+    rmSync(pagesDir, { recursive: true, force: true });
+    if (existsSync(pagesBefore)) {
+      cpSync(pagesBefore, pagesDir, { recursive: true });
+      rmSync(pagesBefore, { recursive: true, force: true });
+    }
+    note("the fleet home's page caches are as they were");
   }
-  note("the fleet home's page caches are as they were");
   rmSync(appHome, { recursive: true, force: true }); // the folder this run made, and only it
   note(
     `Herdr home of the run deleted: ${appHome} (${existsSync(appHome) ? "STILL THERE" : "gone"})`,

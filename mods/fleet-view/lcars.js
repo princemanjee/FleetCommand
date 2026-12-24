@@ -10,7 +10,7 @@ import {
   openOverlay, closeOverlay, home, readTextFile, shared, setShared, checking,
 } from "herdr";
 import { ensureHistory, ensureSpend, moneyLine } from "./spendview.js";
-import { MOD, everyPageRead, sharedReady, liveListed, liveListReady, icon, hostOs, openPath, openSettings, showCenter, isCurrentBuild, repeat, listAllProjects, shipCounts, runningAgents, selectTab, tabsShown } from "./lib.js";
+import { MOD, needsYouNow, everyPageRead, sharedReady, liveListed, liveListReady, icon, hostOs, openPath, openSettings, showCenter, isCurrentBuild, repeat, listAllProjects, shipCounts, runningAgents, selectTab, tabsShown } from "./lib.js";
 
 export const LAYOUT_STANDARD = "fleet-view";
 export const LAYOUT_LCARS = "fleet-view-lcars";
@@ -30,7 +30,7 @@ const FONT = "Antonio";
 
 const up = (s) => String(s ?? "").toUpperCase();
 const two = (n) => String(n).padStart(2, "0");
-// The status line's counts. NEED YOU is the Mailbox's open items (shared "mp.mailboxN"), the number the
+// The status line's counts. NEED YOU is lib.js needsYouNow (questions, approvals and open decisions), the number the
 // Dashboard's Needs you tile and the activity bar's badge show; it counted blocked and waiting agents, so at
 // 18:04 on 29 Nov it read 01 beside the Dashboard's 13 (P10.SS1.SH1.T9, bug B7). Before the Mailbox is first
 // read, the agents stand in.
@@ -334,11 +334,11 @@ class LcarsPart {
   bottom() {
     const crew = agents() ?? [];
     const F = this.fleet;
-    const N = statusCounts(F, crew, shared("mp.mailboxN"));
+    const N = statusCounts(F, crew, needsYouNow());
     const count = (s) => N[s] ?? 0;
     // A count not read yet is a dash, never 00.
     const read = everyPageRead() && (Boolean(F) || !liveListed());
-    const shown = (s) => (read || (s === "blocked" && Number.isFinite(shared("mp.mailboxN"))) ? two(count(s)) : "–");
+    const shown = (s) => (read || (s === "blocked" && Number.isFinite(needsYouNow())) ? two(count(s)) : "–");
     const away = (machines() ?? []).filter((m) => m.name).length;
     const clock = new Date(this.now).toTimeString().slice(0, 5);
     const elbow = div().id("lcars-menu").w(SIDE).h_full().flex_none().bg(C.gray).rounded_bl(40)
