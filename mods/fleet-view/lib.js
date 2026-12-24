@@ -2620,7 +2620,7 @@ const withAttached = (p, att) => (p && arr(att[p.slug]).length ? { ...p, base: p
 // same agents; it stays reachable as p.pastAgents (the map's "Past ships" list).
 // One window-list index for the whole pass (`ix`): a fresh one per agent read the agent, terminal and space lists again
 // for every agent, and on 23 Dec the PC's windows were interrupted there (task P30.SS1.SH1.T13).
-export function stripPast(p, ix = liveIndex()) {
+export function stripPast(p, ix = turnIndex()) {
   if (!p || !arr(p.agents).length) return p;
   const keep = [], past = [];
   for (const a of p.agents) (isPastShip(p, a, ix) ? past : keep).push(a);
@@ -2651,8 +2651,7 @@ export async function listAllProjects() {
   const loose = looseProjects();
   const known = new Set((fleetTerminals() ?? []).map((t) => String(t.address)));
   const herdr = herdrProjects(real, fm).map((p) => ({ ...p, agents: arr(p.agents).filter((a) => !known.has(String(a.address))) })).filter((p) => p.agents.length);
-  const ix = liveIndex();
-  return [...real, ...loose, ...[...fm, ...herdr].map((p) => withAttached(p, att))].map((p) => stripPast(p, ix));
+  return stripPastProjects([...real, ...loose, ...[...fm, ...herdr].map((p) => withAttached(p, att))], { pause: () => pause(1) });
 }
 
 // Task P26.SS4.SH1.T1: listAllProjects from the live values: each spacedock once with its plan and tasks, and the loose
@@ -2825,7 +2824,20 @@ export function liveIndex() {
     paneInTab: (tab) => pn().byTab.get(tab),
   };
 }
-export function terminalGone(t, ix = liveIndex()) {
+/**
+ * The one liveIndex of this turn (a draw, a click, one step of a refresh): the window's lists do not change inside a turn. A
+ * look-up given no index made its own, so the status bar and the sidebar read the agent, terminal and space lists again for
+ * every agent of every project in each draw, and the runtime cut the draws off in the owner's window (task P30.SS1.SH1.T13,
+ * message 30).
+ */
+let TURN = null;
+export function turnIndex() {
+  if (TURN) return TURN;
+  TURN = liveIndex();
+  Promise.resolve().then(() => { TURN = null; });
+  return TURN;
+}
+export function terminalGone(t, ix = turnIndex()) {
   try { if (!ix.terminalsListed()) return false; } catch { return false; }
   const addr = String(t.address);
   const mach = addr.includes("/") ? addr.slice(0, addr.indexOf("/")) : null;
@@ -2893,7 +2905,7 @@ export function looseProjects() {
 }
 // A live view of an agent terminal: the window's own agent when it shows it here, else the core's terminal list
 // (live, every machine), else what fleetctl read. null once the terminal is gone.
-export function terminalLive(t, ix = liveIndex()) {
+export function terminalLive(t, ix = turnIndex()) {
   const addr = String(t.address);
   if (!t.machine) { try { const w = ix.agentAt(addr); if (w) return w; } catch {} }
   if (terminalGone(t, ix)) return null;
@@ -3348,8 +3360,14 @@ export async function loadEvents(slug, { brief = false } = {}) {
   // behind the screens' reads of every machine and can time out, after the window starts most of all; it then gave
   // [] and the reload drew an empty chat over the lines it had. Now the last read that worked stands until a read
   // works again.
-  const kept = (all) => { LAST_EVENTS.set(slug, all); return brief ? all : all.filter((e) => !e.brief); };
-  const failed = () => { const all = LAST_EVENTS.get(slug) ?? []; return brief ? all : all.filter((e) => !e.brief); };
+  const kept = (all) => { LAST_EVENTS.set(slug, all); EVENTS_UNREAD.delete(slug); return brief ? all : all.filter((e) => !e.brief); };
+  const failed = (why = "failed") => { EVENTS_UNREAD.set(slug, why); const all = LAST_EVENTS.get(slug) ?? []; return brief ? all : all.filter((e) => !e.brief); };
+  // Task P30.SS1.SH1.T13 (message 29): the project in view's messages, on every machine, are in the local copy: no program
+  // is asked, here or there. Not read yet, or not to be read now, is said (chatUnread), never "No messages yet".
+  if (liveUsable() && livePaged() && projectInView() === sd.name) {
+    if (!LIVE.pages.chatReady?.()) return failed(LIVE.state?.phase === "down" ? "down" : "reading");
+    return kept(mapLedgerEvents(livePages.liveLogRecords(LIVE.values, liveCtx(), sd)));
+  }
   if (isLocalFleet(sd.fleet)) {
     const whole = await readLedgerWhole(`${slash(sd.path)}/.fleet/ledger/events.jsonl`);
     if (whole !== null) return kept(mapLedgerEvents(jsonl(whole)));
@@ -3365,6 +3383,19 @@ export async function loadEvents(slug, { brief = false } = {}) {
   // A spacedock of another fleet: its snapshot carries the last ledger records (plan task 157).
   const S = await spacedockData(sd, { events: true });
   return Array.isArray(S?.events) ? kept(mapLedgerEvents(S.events)) : failed();
+}
+// Why a spacedock's messages could not be read last time, by slug: "reading" (not here yet), "down" (the store cannot be
+// reached and this machine never read them) or "failed".
+const EVENTS_UNREAD = (globalThis.__fvEventsUnread ??= new Map());
+/** What the chat says in place of "No messages yet" while `slug`'s messages were not read, or null when they were. */
+export function chatUnread(slug) {
+  const why = EVENTS_UNREAD.get(slug);
+  if (!why) return null;
+  const { fleet, name } = parseSpacedockSlug(slug) ?? {};
+  const where = `${name ?? "this project"}${fleet && !isLocalFleet(fleet) ? ` on ${fleet}` : ""}`;
+  return why === "reading" ? `Reading the messages of ${where}…`
+    : why === "down" ? `The messages of ${where} could not be read: the live store cannot be reached, and this machine has not read them before.`
+      : `The messages of ${where} could not be read. FleetView tries again by itself.`;
 }
 // The last ledger read that worked, per spacedock (task P10.SS1.SH1.T164).
 const LAST_EVENTS = (globalThis.__fvLastEvents ??= new Map());
@@ -3679,7 +3710,7 @@ function agentsNamed(list, name) {
   return I.m.get(name) ?? [];
 }
 // ix: a liveIndex() shared by the lookups of one render (a view that looks up many agents builds it once).
-export function liveAgent(project, name, ix = liveIndex()) {
+export function liveAgent(project, name, ix = turnIndex()) {
   if (!project) return null;
   if (demo()) return DEMO_LIVE[name] && project.slug === DEMO_PROJECT.slug ? { address: `demo-${name}`, status: DEMO_LIVE[name] } : null;
   const byTerm = agentsNamed(project.agents, name).find((x) => x.term);
@@ -3744,7 +3775,7 @@ export function hcStatus(t) {
   return SHELL_RE.test(String(t?.agent ?? "")) ? "working" : "idle";
 }
 // Which machine an agent runs on, shown next to it everywhere ("Mac", "PC", "Linux", or the machine's first word).
-export function agentMachine(p, a, live, ix = liveIndex()) {
+export function agentMachine(p, a, live, ix = turnIndex()) {
   let m = live?.machine ?? null;
   if (!m && live?.address && String(live.address).includes("/")) m = String(live.address).split("/")[0];
   if (!m && live?.space) { try { m = ix.spaceById(live.space)?.machine ?? null; } catch {} }
@@ -4771,7 +4802,8 @@ export function runningAgents(projects, live = liveAgent) {
     const l = live(p, a.name);
     if (!l) continue;
     running++;
-    if (l.status === "working") working++;
+    // `fleetctl agent ls` lists an agent that reported nothing yet as "starting", not as working.
+    if (l.status === "working" && !l.starting) working++;
   }
   return { running, working };
 }

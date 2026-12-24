@@ -260,3 +260,71 @@ describe("a page's cache", () => {
       ).toThrow();
     }));
 });
+
+// The supervisor's message 29: the Mac's chat of a PC agent said "No messages yet"; it is read from the local copy.
+describe("the messages of the project in view", () => {
+  const line = (n: number) => ({
+    id: `m${n}`,
+    kind: "message.say",
+    text: `line ${n}`,
+  });
+
+  test("the newest of the project come from every machine, however busy the others are, and are back in a new window at once", () =>
+    withHome(async (home) => {
+      const s = filled();
+      s.log("mac.Alpha.m1", line(1));
+      s.log("pc.Alpha.m2", line(2));
+      for (let i = 10; i < 40; i++) s.log(`pc.Beta.m${i}`, line(i));
+      s.log("pc.Alpha.m3", line(3));
+      const w = windowOn(home, s);
+      w.at.view = { kind: "mailbox" };
+      await w.pages.open();
+      expect(w.pages.chatReady()).toBe(false);
+      await w.poll();
+      expect(w.values.keys("log").sort()).toEqual([
+        "mac.Alpha.m1",
+        "pc.Alpha.m2",
+        "pc.Alpha.m3",
+      ]);
+      expect(w.pages.chatReady()).toBe(true);
+
+      const again = windowOn(home, s);
+      again.at.view = { kind: "topology" }; // another page: the chat's cache is the same
+      await again.pages.open();
+      expect(again.values.get("log", "pc.Alpha.m3")?.text).toBe("line 3");
+      expect(again.pages.chatReady()).toBe(true);
+      s.sent = [];
+      s.log("pc.Alpha.m4", line(4));
+      await again.poll();
+      expect(s.sent.filter((x) => x.startsWith("log."))).toEqual([
+        "log.pc.Alpha.m4",
+      ]);
+    }));
+
+  test("only the newest lines are kept, looking back as far as needed", async () => {
+    const s = new FakeStore();
+    for (let i = 0; i < 12; i++) {
+      s.log(`pc.Alpha.m${i}`, line(i));
+      for (let k = 0; k < 9; k++) s.log(`pc.Beta.x${i}-${k}`, line(k));
+    }
+    const values = new store.LiveValues();
+    const c = store.createLiveClient({
+      join: { machine: "pc", host: "store", wsPort: 1 },
+      connect: async () => s.connect(),
+      password: async () => ({ ok: true, value: "x" }),
+      values,
+      pageBatch: 3,
+      logLookBack: 10,
+      sleep,
+      answerMs: 1000,
+      pollLimitMs: 5000,
+    });
+    const r = await c.pollOne([
+      { bucket: "log", filter: "*.Alpha.>", last: 4 },
+    ]);
+    expect(r.ok).toBe(true);
+    expect(values.keys("log")).toEqual(
+      [8, 9, 10, 11].map((n) => `pc.Alpha.m${n}`),
+    );
+  });
+});

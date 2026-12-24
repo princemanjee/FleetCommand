@@ -18,7 +18,7 @@ import { decisionFormSpec, filledDecision } from "./decisionspec.js";
 import { selectable, refLinks } from "./selectable.js";
 import {
   fleetctl, ENGINES, engineOf, ENGINE_CHOICES, scrollY, MOD, demo, hostOs, rememberFocus, leadOf, OK, WARN, BAD, hp, hpCmd, installKey, looseSlug, loadSecrets, selectProject, openVm, loadProject, loadMachines, listProjects, listFleets, fleetctlFor, isLocalFleet, groupSpacedocksByFleet, clearSpacedockCache, samePath, renameSelection, spacedockSlug, startAgent, showCenter, button, toast, iconEl, clear, tile, grid,
-  say, isHerdrSlug, isEngineProject, engineRefusal, setLocalAttach, engineHas, formAvailable, sayArgv, } from "./lib.js";
+  say, isHerdrSlug, isEngineProject, engineRefusal, setLocalAttach, engineHas, formAvailable, sayArgv, freeTask, pause } from "./lib.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, inputState } from "./ownerkeep.js";
 import { bindDraft, clearDraft } from "./drafts.js";
 
@@ -28,6 +28,8 @@ import { bindDraft, clearDraft } from "./drafts.js";
 const NOT_WORDS = new Set(["secret-answer", "vm-password", "vm-sudo", "project-secrets", "vm-import"]);
 const WORD_TYPES = new Set([undefined, "text", "textarea"]);
 // Refusals of what was typed (nothing went anywhere): the dialog stays open with them, they are not sent again.
+/** How long the dialog of an answer stays open while fleetctl writes the answer down. */
+export const ANSWER_DIALOG_MS = 500;
 const TYPED_WRONG = /^(Choose an option|Write your decision|Required:|Decision id is missing)/;
 
 const ENGINE_FORMS = new Set(["project-edit", "project-secrets", "task-add", "task-assign", "agent-new", "message", "source-add", "source-edit"]);
@@ -670,7 +672,28 @@ export class Form {
         return;
       }
       let err = null;
-      try { err = await this.save(input); } catch (e) { err = String(e?.message ?? e) || "Could not save."; }
+      // Task P30.SS1.SH1.T13 (message 30): an answer whose words are kept needs no open dialog. fleetctl takes about two
+      // seconds to write it down; the page shows it decided at once, so the dialog goes after half a second and the answer ends
+      // on its own, as work of no view (work of the dialog ends with it). One that fails then says so in a notice.
+      const saved = (this.p.kind === "decision" && input ? freeTask(() => this.save(input)) : this.save(input))
+        .then((e) => ({ err: e ?? null }), (e) => ({ err: String(e?.message ?? e) || "Could not save." }));
+      if (this.p.kind === "decision" && input) {
+        const soon = await Promise.race([saved, pause(ANSWER_DIALOG_MS).then(() => null)]);
+        if (!soon) {
+          step("the dialog closes; the answer goes on");
+          freeTask(async () => {
+            const late = (await saved).err;
+            step(late ? `not saved: ${late}` : "saved");
+            if (!late) { sentOk(input); return; }
+            sentFailed(input, late);
+            toast("Kept, not delivered yet", `${late}\nYour words are kept on this computer and sent again until they land.`, "error");
+          }).catch(() => {});
+          this.clearDrafts();
+          this.close();
+          return;
+        }
+      }
+      err = (await saved).err;
       step(err ? `not saved: ${err}` : "saved; the dialog closes");
       this.busy = false;
       if (err) {

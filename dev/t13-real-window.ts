@@ -67,7 +67,26 @@ const PAGES: [string, string][] = [
   ["shipslog", "fleet-view.go:shipslog"],
   ["decisions", "fleet-view.go:decisions"],
   ["tasks", "fleet-view.tasks-page"],
+  ["activity", "fleet-view.go:project:FleetCommand@activity"],
+  ["board", "fleet-view.go:project:FleetCommand@board"],
+  ["plan", "fleet-view.go:project:FleetCommand@plan"],
+  ["projects", "fleet-view.projects-page"],
+  ["assimilations", "fleet-view.assimilations"],
+  ["bugs", "fleet-view.bugs"],
+  ["services", "fleet-view.services:all"],
+  [
+    "vm",
+    `fleet-view.go:vm:${process.platform === "win32" ? "prince-desktop" : "macstudios-mac-studio"}`,
+  ],
+  ["limits", "fleet-view.limits"],
+  ["templates", "fleet-view.templates"],
+  ["builder", "fleet-view.templates:FleetCommand|new"], // a blank draft; nothing is saved
+  ["re", "fleet-view.changes:FleetCommand|P30.SS1.SH1.T24|open"], // review.js, the Changes tab: the panel stays open, so last
 ];
+// The owner's own layout (message 30): every run before used the plain one.
+const LAYOUT = "fleet-view-lcars";
+/** A program that prints all the time, so a terminal is open and changing while the pages draw, as in the owner's window. */
+const TICKER = "setInterval(() => console.log(new Date().toISOString()), 250);";
 
 const fc = (a: string[], timeout = 120_000) =>
   spawnSync(fleetctl, a, { encoding: "utf8", timeout });
@@ -199,6 +218,16 @@ async function openWindow(first: boolean) {
       `the run's core reaches ${name}: ${r.status} ${(r.stdout + r.stderr).trim().slice(0, 200)}`,
     );
   }
+  const ticker = join(appHome, "ticker.mjs");
+  writeFileSync(ticker, TICKER);
+  const term = spawnSync(
+    hc,
+    ["run", "--bg", process.execPath, ticker.replaceAll("\\", "/")],
+    { env: core.env, encoding: "utf8", timeout: 30_000 },
+  );
+  note(
+    `terminal opened: ${term.status} ${(term.stdout + term.stderr).trim().slice(0, 160)}`,
+  );
   if (first) {
     const il: string[] = [];
     const ic = runInstallCommand(["ui"], {
@@ -216,7 +245,7 @@ async function openWindow(first: boolean) {
       JSON.stringify({
         "frame.welcomed": "finished",
         "mp.chatHidden": false,
-        layout: "fleet-view",
+        layout: LAYOUT,
         ...(PROJECT ? { "mp.project": `local:${PROJECT}` } : {}),
       }),
     );
@@ -272,8 +301,16 @@ if (existsSync(pagesDir)) {
 /** What the window on screen says of itself: its page's cache, and how often the mod's core was loaded (must be 1). */
 const loads = (round: string) => {
   const s = shared();
-  for (const k of ["mp.liveSeed", "mp.libBuilds"])
+  for (const k of ["mp.liveSeed", "mp.libBuilds", "mp.drawCuts", "mp.decSave"])
     note(`${round}: ${k} ${JSON.stringify(s[k])}`);
+  // A draw cut off is in no log; the mod counts it (views.js).
+  const cut = (s["mp.drawCuts"] as { cut?: Record<string, number> })?.cut;
+  if (!cut || Object.keys(cut).length > 0) {
+    note(
+      `FAILED ${round}: draws cut off ${JSON.stringify(cut ?? "not counted")}`,
+    );
+    process.exitCode = 1;
+  }
 };
 let storeDown = false;
 try {
@@ -299,6 +336,24 @@ try {
           shot(`${round}-notice-${page}`);
         }
       }
+      // The terminal shown in the middle, the side column, chat and bars around it, as in the owner's picture.
+      run(["do", "fleet-view.toggle-terminals"]);
+      await sleep(2000);
+      shot(`${round}-terminal`);
+      run(["do", "fleet-view.toggle-terminals"]);
+      if (round === "cached")
+        for (const [i, id] of DECISIONS.entries()) {
+          run(["do", "fleet-view.go:decisions"]);
+          await sleep(2000);
+          run(["do", `fleet-view.decide:${id}`]);
+          await sleep(3000);
+          shot(`decision-${i + 1}-dialog`);
+          run(["do", "fleet-view.form-submit"]);
+          await sleep(1000);
+          shot(`decision-${i + 1}-after-1s`);
+          await sleep(6000);
+          shot(`decision-${i + 1}-after-7s`);
+        }
       run(["do", "fleet-view.dashboard"]);
       await sleep(3000);
       shot(`${round}-dashboard-end`);

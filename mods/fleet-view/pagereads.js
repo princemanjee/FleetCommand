@@ -61,6 +61,13 @@ export const openReads = (d) => [
   ...(d?.without ?? []).map((m) => ({ bucket: "decisions", filter: `${m}.>` })),
 ];
 
+/** The newest lines of one project's log the chat and its Activity page hold, over every machine's copy of it. */
+export const CHAT_LINES = 400;
+/** What the chat beside every page reads: the project in view's messages, reports and approvals, on every machine. */
+export const chatReads = (c = {}) => (c.project ? [{ bucket: "log", filter: `*.${token(c.project)}.>`, last: CHAT_LINES }] : []);
+/** The name of that read's own cache: the same on every page, so a page change reads nothing again. */
+export const chatCache = (c = {}) => (c.project ? `chat--${token(c.project)}`.slice(0, 120) : null);
+
 /** The list of the waste report, read when it is opened (never kept in a page's cache: it is over a megabyte). */
 export const WASTE_LIST = { bucket: "spend", filter: "*._.waste.part.*", kept: false };
 

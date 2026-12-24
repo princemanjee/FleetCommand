@@ -462,6 +462,42 @@ test("a plan task that changed is one put, not the whole plan; a task gone is de
   expect(store.puts() - before2).toBeLessThanOrEqual(3);
 });
 
+// Task P30.SS1.SH1.T13: the Changes tab said "No berth yet" of a task that has one.
+test("a project's listing carries its berths, read once a minute, and keeps the last ones when git fails", async () => {
+  const r = await rig();
+  r.join();
+  const store = fakeStore();
+  let now = Date.parse("2026-12-23T10:00:00Z");
+  let reads = 0;
+  const feed = createFeed({
+    fleetHome: r.home,
+    secrets: r.secrets,
+    connect: store.connect,
+    now: () => now,
+    spacedocks: () => [{ name: "dock", path: r.dock }],
+    berths: () => {
+      reads += 1;
+      if (reads > 1) throw new Error("git did not answer");
+      return [{ task: "P1.SS1.SH1.T1", branch: "fleet/x", path: "/b" }];
+    },
+  });
+  const berths = () =>
+    [...store.kv]
+      .filter(([k]) => k.endsWith("listing"))
+      .map(([, v]) => JSON.parse(v).berths);
+  await feed?.pass();
+  expect(berths()).toEqual([
+    [{ task: "P1.SS1.SH1.T1", branch: "fleet/x", path: "/b" }],
+  ]);
+  now += 10_000;
+  await feed?.pass();
+  expect(reads).toBe(1);
+  now += 60_000;
+  await feed?.pass();
+  expect(reads).toBe(2);
+  expect(berths()[0]).toHaveLength(1);
+});
+
 test("the summary follows the plan, and a feed started again puts it only when it changed", async () => {
   const r = await rig();
   r.join();

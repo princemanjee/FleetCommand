@@ -568,6 +568,31 @@ const LOG_LABEL = { "fleet-admiral": "Fleet Admiral", "first-mate": "First Mate"
 const LOG_ORDER = ["fleet-admiral", "first-mate", "captain", "commander", "fighter", "agent"];
 const shipOfTask = (t) => t.split(".").slice(0, -1).join(".");
 
+// What the chat file of a copy holds too (src/chat-log.ts): messages, approvals and reports.
+const CHAT_KINDS = new Set(["message.say", "approval.ask", "approval.decide", "ship.report"]);
+/**
+ * One copy's newest messages, approvals and reports as ledger records (lib.js mapLedgerEvents reads them), oldest first, from
+ * the `log` values: what `screen events` printed for another machine's copy (task P30.SS1.SH1.T13, message 29).
+ */
+export function liveLogRecords(values, { here } = {}, project) {
+  const sd = token(project?.name);
+  const m = project?.fleet === "local" || project?.fleet == null ? here : project.fleet;
+  const out = [];
+  for (const [k, v] of values.entries("log")) {
+    const p = splitKey(k);
+    if (!p || !v || typeof v !== "object" || p.spacedock !== sd || p.machine !== m || !CHAT_KINDS.has(v.kind)) continue;
+    const text = str(v.text);
+    out.push({
+      id: v.id, ts: v.ts, kind: v.kind, actor: str(v.from),
+      data: {
+        from: v.from, to: v.to, text, line: text, prompt: text, task: v.task ?? null, state: v.state, decision: v.state, by: v.from,
+        ...(v.thread ? { thread: v.thread } : {}), ...(v.request ? { request: v.request } : {}),
+      },
+    });
+  }
+  return out.sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
+}
+
 /** One Ship's Log line value as the page's entry (src/ships-log.ts LogEntry), or null when the page shows no such line. */
 function logEntry(v, parentOf) {
   const kind = str(v.kind), text = str(v.text), id = str(v.id), ts = str(v.ts);

@@ -133,10 +133,34 @@ describe("from the local copy", () => {
   });
 });
 
+it("an agent still starting runs, but is not counted as working, as in `agent ls`", () => {
+  const all = [
+    {
+      slug: "local:A",
+      name: "A",
+      agents: [{ name: "one" }, { name: "two" }],
+    },
+  ];
+  const live = (_p: Mod, name: string) => ({
+    status: "working",
+    starting: name === "two",
+  });
+  expect(lib.runningAgents(all, live)).toEqual({ running: 2, working: 1 });
+});
+
+it("one draw shares one look at the window's lists; the next turn looks again", async () => {
+  const one = lib.turnIndex();
+  expect(lib.turnIndex()).toBe(one);
+  await null;
+  expect(lib.turnIndex()).not.toBe(one);
+});
+
 it("a cap's running count that is not read yet is absent, not 0", () => {
   const show = { caps: { "claude-code": 20 } };
   expect(limits.capRows(show, null)[0].running).toBeUndefined();
   expect(limits.capRows(show, { byClass: {} })[0].running).toBe(0);
+  const models = { ...show, modelCaps: { "claude-code.opus": 3 } };
+  expect(limits.capRows(models, null)[0].models[0].running).toBeUndefined();
 });
 
 it("the watcher's figures are sampled beside its pass, at most every so often", async () => {

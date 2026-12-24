@@ -71,7 +71,7 @@ export function capRows(show, running) {
     cap: num(show.caps?.[cls]),
     // Not read yet is undefined, never 0 (task P30.SS1.SH1.T13, message 28).
     running: running?.byClass ? (running.byClass[cls] ?? 0) : undefined,
-    models: Object.entries(show.modelCaps ?? {}).filter(([k]) => splitKey(k).cls === cls).map(([key, cap]) => ({ key, model: splitKey(key).model, cap: num(cap), running: running?.byModel?.[key] ?? 0 })),
+    models: Object.entries(show.modelCaps ?? {}).filter(([k]) => splitKey(k).cls === cls).map(([key, cap]) => ({ key, model: splitKey(key).model, cap: num(cap), running: running?.byModel ? (running.byModel[key] ?? 0) : undefined })),
   }));
 }
 // What a limit may be told to a person: "none" is no limit.

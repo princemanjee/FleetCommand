@@ -228,6 +228,9 @@ export interface LogLine {
   state?: string;
   task?: string;
   text?: string;
+  /** The message a reply belongs to, and the approval a decision closes: what joins the lines in a window's chat. */
+  thread?: string;
+  request?: string;
 }
 
 export interface ApprovalValue {
@@ -765,6 +768,10 @@ export function logLine(r: LedgerRecord): LogLine {
   if (state !== undefined) line.state = state;
   if (task !== undefined) line.task = task;
   if (text !== undefined) line.text = text;
+  const thread = str(d.thread);
+  const request = str(d.request);
+  if (thread !== undefined) line.thread = thread;
+  if (request !== undefined) line.request = request;
   return line;
 }
 

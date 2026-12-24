@@ -351,6 +351,7 @@ describe("decisions: options, answers and the screen's logic", () => {
         { space_name: "repo", tab_name: "cmd", status: "working" },
       ]);
       expect(mod.build(proj)[0]?.level).toBe("yellow");
+      await null; // the app's lists change between two turns, never inside one
       setAgentsList([{ space_name: "repo", tab_name: "cmd", status: "idle" }]);
       expect(mod.build(proj)[0]?.level).toBe("red");
       setAgentsList([]);

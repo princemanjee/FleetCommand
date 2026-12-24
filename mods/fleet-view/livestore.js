@@ -29,6 +29,8 @@ export const LOG_STREAM = "LOG";
 export const LOG_TAIL = 200;
 /** The most Ship's Log lines held in memory. */
 export const LOG_KEEP = 1000;
+/** The first look back for one project's newest lines, in lines of the whole log; four times as far each time it is too few. */
+export const LOG_LOOK_BACK = 2000;
 
 /** A poll this often (the owner, 23 Dec: every 5 minutes; every 2 was needless load), and at once on a click. */
 export const POLL_EVERY_MS = 300000;
@@ -631,6 +633,38 @@ export function createLiveClient(o) {
       for (const k of want) if (!seen.has(k) && values.has(r.bucket, k)) put(r.bucket, k, null, true);
       cursors.set(id, { created: st.created, seq: st.last, keys: list });
     }
+    // Task P30.SS1.SH1.T13 (message 29): the newest `r.last` lines of one project, on whichever machine they were written; after
+    // that only the new ones. The project's lines are spread over the whole log, so it is read back from its end.
+    async function readLogOf(r) {
+      const info = await ask(`$JS.API.STREAM.INFO.${LOG_STREAM}`, "", (m) => m);
+      let j = {};
+      try { j = JSON.parse(info.data || "{}"); } catch {}
+      if (j.error || info.status === 503) return;
+      const last = Number(j.state?.last_seq ?? 0), first = Math.max(1, Number(j.state?.first_seq ?? 1)), created = String(j.created ?? "");
+      const id = `log|${r.filter}`, cur = cursors.get(id);
+      const delta = Boolean(cur) && cur.created === created && cur.seq <= last;
+      if (delta && cur.seq === last) return;
+      const read = async (start) => {
+        const got = [];
+        for (let from = start; ;) {
+          const p = await page(LOG_STREAM, "log.", from, o.pageBatch ?? PAGE_BATCH, (key, m) => {
+            got.push([key, m.data]);
+            if (got.length > r.last * 2) got.splice(0, got.length - r.last);
+          }, r.filter);
+          if (p.missing || p.left <= 0 || p.last === 0) return got;
+          from = p.last + 1;
+        }
+      };
+      let got = [];
+      if (delta) got = await read(cur.seq + 1);
+      else for (let back = o.logLookBack ?? LOG_LOOK_BACK; last > 0; back *= 4) {
+        const start = Math.max(first, last - back + 1);
+        got = await read(start);
+        if (got.length >= r.last || start <= first) break;
+      }
+      for (const [key, data] of got.slice(-r.last)) put("log", key, data, false);
+      cursors.set(id, { created, seq: last });
+    }
     async function readLog() {
       const info = await ask(`$JS.API.STREAM.INFO.${LOG_STREAM}`, "", (m) => m);
       let j = {};
@@ -660,6 +694,7 @@ export function createLiveClient(o) {
         for (const x of reads)
           for (const r of typeof x === "function" ? x() : [x]) {
             if (r.tail) await readLog();
+            else if (r.last) await readLogOf(r);
             else if (r.keys) await readKeys(r, streams);
             else await readScoped(r, streams);
           }
