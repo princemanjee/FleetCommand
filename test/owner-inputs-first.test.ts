@@ -18,6 +18,7 @@ import { pathToFileURL } from "node:url";
 import { commission } from "../src/commission.ts";
 import { ledgerPath, readLedger } from "../src/ledger.ts";
 import {
+  listOwnerInputs,
   OWNER_INPUT_KIND,
   runOwnerInputsCommand,
 } from "../src/owner-inputs.ts";
@@ -94,8 +95,9 @@ beforeEach(() => {
   storeUp = true;
   answered = [];
   Object.assign(keep.WAITS, WAITS);
-  // The window's fleetctl: `owner-inputs` is the real command, on this test's fleet home; `answer` the store.
-  setExecHandler(async (_cmd, args, options) => {
+  // The window's fleetctl: `owner-inputs` is the real command, on this test's fleet home; `answer` the store. The app's
+  // exec takes no standard input (herdr.d.ts: cwd, on, timeout), so none is passed on here.
+  setExecHandler(async (_cmd, args) => {
     const a = (args ?? []).map(String);
     const at = a.indexOf("owner-inputs");
     if (at >= 0) {
@@ -114,7 +116,6 @@ beforeEach(() => {
             FLEET_HOME: home,
             FLEET_OWNER_INPUTS_COPY_DIR: join(tmp, "mac"),
           },
-          stdin: async () => options?.stdin ?? "",
         },
       );
       return { code, stdout: out.join("\n"), stderr: err.join("\n") };
@@ -147,6 +148,7 @@ const answer = (words = WORDS) => ({
 describe("the first write of an owner's input", () => {
   it("is whole on disk when the backup step throws, reaches the ledger, and the backup is retried", async () => {
     keep.setBackupForTest(brokenBackup());
+    writeFileSync(dir, "a file where the backup's folder goes");
     const id = await keep.keepInput(answer());
     expect(firstLines()).toEqual([
       expect.objectContaining({
@@ -159,6 +161,7 @@ describe("the first write of an owner's input", () => {
     await keep.retryNow();
     expect(ledgerIds()).toEqual([id]);
     // The backup works again: the input goes into it from the line kept.
+    rmSync(dir);
     const good = realBackup();
     keep.setBackupForTest(good, { keepStates: true });
     await keep.retryNow();
@@ -202,6 +205,13 @@ describe("the first write of an owner's input", () => {
     await keep.retryNow();
     expect(keep.inputState(id)?.delivered).toBeTruthy();
     expect(answered).toEqual([]);
+    const rows = await listOwnerInputs({
+      dir,
+      firstDir: join(home, "owner-inputs"),
+      root: repo,
+      readCopy: async () => [],
+    });
+    expect(rows.map((r) => [r.id, Boolean(r.delivered)])).toEqual([[id, true]]);
   });
 
   it("three decisions answered in a row are all in the ledger", async () => {

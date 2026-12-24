@@ -124,14 +124,22 @@ export function partKey(name: string): string {
     : `${m[1]}#${String(Number(m[2] ?? 1)).padStart(6, "0")}`;
 }
 
-/** Every input and receipt in the backup folder, oldest file first. A missing folder holds none. */
+/**
+ * Every input and receipt in the backup folder, oldest file first. A folder that is missing or cannot be read holds
+ * none: what the first-write file holds must still be kept and sent when the backup is what broke.
+ */
 export function readBackup(dir: string): {
   inputs: OwnerInput[];
   receipts: Receipt[];
 } {
   const all = { inputs: [] as OwnerInput[], receipts: [] as Receipt[] };
-  if (!existsSync(dir)) return all;
-  for (const f of readdirSync(dir)
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return all;
+  }
+  for (const f of names
     .filter((n) => n.endsWith(".jsonl"))
     .sort((a, b) => partKey(a).localeCompare(partKey(b)))) {
     let text = "";
@@ -402,17 +410,20 @@ export async function listOwnerInputs(o: {
   }
   const cpIds = cp === null ? null : new Set(cp.map((x) => x.id));
   const all = new Map<string, OwnerInput>();
-  const first = o.firstDir === undefined ? [] : readFirst(o.firstDir).inputs;
+  const first =
+    o.firstDir === undefined
+      ? { inputs: [], receipts: [] }
+      : readFirst(o.firstDir);
   for (const x of [
     ...b.inputs,
-    ...first,
+    ...first.inputs,
     ...(led?.values() ?? []),
     ...(cp ?? []),
   ])
     if (!all.has(x.id)) all.set(x.id, x);
   const inBackup = new Set(b.inputs.map((x) => x.id));
   const delivered = new Map<string, string>();
-  for (const r of b.receipts)
+  for (const r of [...b.receipts, ...first.receipts])
     if (r.step === "delivered" && !delivered.has(r.receipt))
       delivered.set(r.receipt, r.at);
   const since = o.since === undefined ? null : Date.parse(o.since);
@@ -447,7 +458,7 @@ export async function listOwnerInputs(o: {
 export const OWNER_INPUTS_USAGE = [
   "Usage: fleetctl owner-inputs [--since <today|yesterday|ISO time>] [--json]",
   "       fleetctl owner-inputs keep [--id <id>]... [--json]",
-  "       fleetctl owner-inputs first [--missing]   (one input as JSON on stdin; --missing lists what the backup lacks)",
+  "       fleetctl owner-inputs first --line <one input as JSON> | --missing   (--missing lists what the backup lacks)",
   "       fleetctl owner-inputs receive --b64 <base64 JSON list>",
   "       fleetctl owner-inputs held [--json]",
   "(--dir <backup folder>, --root <spacedock> and --copy-sector <machine> name other places than the defaults)",
@@ -460,8 +471,6 @@ export interface OwnerInputsCommandOptions {
   /** Runs fleetctl on another machine and gives its standard output (tests pass a fake). */
   runOn?: (sector: string, args: string[]) => Promise<string>;
   now?: () => Date;
-  /** The command's standard input (tests pass a fake). */
-  stdin?: () => Promise<string>;
 }
 
 /** `--since today|yesterday|<day>|<ISO time>` as an ISO time. */
@@ -544,6 +553,7 @@ export async function runOwnerInputsCommand(
           "--copy-sector",
           "--id",
           "--b64",
+          "--line",
         ].includes(a)
       ) {
         const v = args[++i];
@@ -563,9 +573,10 @@ export async function runOwnerInputsCommand(
     );
     if (verb === "first") {
       if (!missing) {
-        const text = await (o.stdin ?? (() => Bun.stdin.text()))();
+        const line = one("--line");
+        if (line === undefined) throw new Error(OWNER_INPUTS_USAGE[2]);
         o.out(
-          JSON.stringify({ first: writeFirst(ownCopyDir, JSON.parse(text)) }),
+          JSON.stringify({ first: writeFirst(ownCopyDir, JSON.parse(line)) }),
         );
         return 0;
       }
@@ -586,7 +597,7 @@ export async function runOwnerInputsCommand(
     }
     if (verb === "receive") {
       const b64 = one("--b64");
-      if (b64 === undefined) throw new Error(OWNER_INPUTS_USAGE[2] as string);
+      if (b64 === undefined) throw new Error(OWNER_INPUTS_USAGE[3] as string);
       const list = JSON.parse(
         Buffer.from(b64, "base64").toString("utf8"),
       ) as Record<string, unknown>[];
