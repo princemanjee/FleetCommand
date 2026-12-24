@@ -50,6 +50,7 @@ import {
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { findSpacedockRoot, PlanError } from "./plan-store.ts";
 import { screenWaitsOnlyOnShell } from "./prompt-idle.ts";
+import { ownerSpeaker } from "./proof-source.ts";
 import { MAX_LINE, REPORT_KIND } from "./report.ts";
 
 export const INBOX_DIR = "inbox";
@@ -975,6 +976,8 @@ export interface InboxCommandOptions {
   /** Where relative paths and the default repository are taken from. */
   home?: string;
   platform?: Platform;
+  /** The environment a proof window is told by (tests); this program's own by default. */
+  env?: Record<string, string | undefined>;
   /** How `send` reaches herdr-core to tell the agent; tests pass a stand-in. */
   core?: () => Promise<InboxCore>;
   /** Mirror folder for ledger appends (tests pass null to skip mirroring). */
@@ -1238,7 +1241,9 @@ export async function runInboxCommand(
     if (verb === "send") {
       const line = positional[1] as string;
       const from =
-        rawFrom === undefined ? "supervisor" : checkInboxFrom(rawFrom);
+        rawFrom === undefined
+          ? "supervisor"
+          : ownerSpeaker(checkInboxFrom(rawFrom), repo, o.env);
       checkInboxTask(task);
       checkInboxLine(line);
       requireSilo(repo, opts);

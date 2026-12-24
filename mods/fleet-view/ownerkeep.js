@@ -2,6 +2,9 @@
 // ownerinputs.js, fleetctl's side in src/owner-inputs.ts).
 //
 // Every box that takes the owner's words calls keepInput() when he presses send, before it does anything else:
+//   0. the first write (task P30.SS1.SH1.T24): `fleetctl owner-inputs first` appends the whole input to
+//      `<fleet home>/owner-inputs/first.jsonl`. With it on disk, a backup that fails or never answers loses nothing: the
+//      input goes on, and is written into the backup later, by this window or the next.
 //   1. the backup: one line in the window's own file, read back (ownerinputs.js). Only then does the box clear and the
 //      line show as sent; a backup that cannot be written leaves his words in the box and sends nothing.
 //   2. and 3. the redundancy and the contingency: `fleetctl owner-inputs keep --id <id>` writes it into the ledger and
@@ -12,8 +15,9 @@
 // Until then the line carries the mark inputMark() gives ("Not yet delivered, retrying"). Nothing is ever dropped.
 import { appHome, readTextFile, writeTextFile, setShared } from "herdr";
 import * as fs from "./safefs.js";
+import { temporaryFolder } from "./livestore.js";
 import { makeBackup, newInputId, standing, inputMark, plainError, RETRYING } from "./ownerinputs.js";
-import { fleetctlUrgent, sleepMs, freeTask } from "./lib.js";
+import { fleetctlUrgent, sleepMs, later, freeTask } from "./lib.js";
 
 export { RETRYING };
 /** How long between two tries of what has not landed yet. */
@@ -23,7 +27,9 @@ const S = (globalThis.__fvOwnerInputs ??= { states: new Map(), listeners: new Se
 
 export const backupFolder = () => `${String(appHome()).replace(/\\/g, "/")}/mods/fleet-view/.gen/owner-inputs`;
 let BACKUP = null;
+let TEST_BACKUP = null;
 function backup() {
+  if (TEST_BACKUP) return TEST_BACKUP;
   BACKUP ??= makeBackup({
     dir: backupFolder(),
     list: (d) => fs.readdir(d),
@@ -46,7 +52,49 @@ function backupStep(m) {
   try { setShared("mp.backupSteps", [...STEPS]); } catch {}
 }
 /** Tests point the backup at their own files. */
-export function setBackupForTest(b) { BACKUP = b; S.states.clear(); S.started = false; }
+export function setBackupForTest(b, { keepStates = false } = {}) {
+  TEST_BACKUP = b;
+  if (!keepStates) { S.states.clear(); S.started = false; }
+}
+
+/** How long the first write and one backup step may take before the input goes on without them. */
+export const WAITS = { first: 15000, backup: 10000 };
+function within(promise, ms) {
+  return new Promise((resolve, reject) => {
+    promise.then(resolve, reject);
+    later(ms, () => reject(new Error(`no answer within ${ms / 1000} s`)));
+  });
+}
+// One line into the backup. A step that never answers would hold every later one behind it (they run one at a time),
+// so it is given up on and the next one starts fresh.
+async function save(obj, now) {
+  const b = backup();
+  try {
+    await within(b.append(obj, now), WAITS.backup);
+  } catch (e) {
+    if (b === BACKUP) BACKUP = null;
+    throw e;
+  }
+}
+// The first write: null once the line is on disk in the fleet home, else why not. Work of no view, as the backup is, so
+// it never ends with the dialog that started it. The line goes as an argument: the app's exec takes no standard input
+// and drops one without a word.
+async function writeFirst(obj) {
+  try {
+    const r = await within(freeTask(() => fleetctlUrgent("local", ["owner-inputs", "first", "--dir", backupFolder(), "--line", JSON.stringify(obj)], { timeout: WAITS.first, write: false })), WAITS.first);
+    if (r.ok && String(r.out ?? "").includes('"first"')) return null;
+    return r.err || "fleetctl owner-inputs first did not confirm the write";
+  } catch (e) {
+    return String(e?.message ?? e);
+  }
+}
+// A receipt goes in the backup, or beside the input's first line when the backup cannot take it.
+async function receipt(obj) {
+  try { await save(obj); } catch (e) {
+    trace(`receipt ${obj.receipt} (${obj.step}): the backup could not be written: ${String(e?.message ?? e)}`);
+    await writeFirst(obj);
+  }
+}
 
 // What happened to each input, one line each, in `.gen/owner-inputs.log` (the last TRACE_LINES lines): the restore at a
 // window start, each send again and each copy, with why one failed. A failure here is never silent.
@@ -85,18 +133,25 @@ export async function keepInput(fields) {
   const now = Date.now();
   const id = newInputId(now);
   const rec = { v: 1, id, at: new Date(now).toISOString(), ...fields, text: String(fields?.text ?? "") };
+  // Task P30.SS1.SH1.T21: a proof or test window's words are nobody's; every reader knows them by this mark.
+  if (temporaryFolder(appHome())) rec.proof = true;
   if (rec.act?.type === "fleetctl") rec.act = { ...rec.act, argv: withInput(rec.act.argv, id) };
-  trace(`keep ${id} (${rec.kind}): writing the backup`);
+  // Nothing that can fail or hang runs before this: not the trace, not the backup.
+  const firstErr = await writeFirst(rec);
+  trace(`keep ${id} (${rec.kind}): ${firstErr ? `the first write failed: ${firstErr}; ` : ""}writing the backup`);
+  let backedUp = true;
   try {
-    await backup().append(rec, now);
+    await save(rec, now);
+    trace(`keep ${id} (${rec.kind}): in the backup`);
   } catch (e) {
     trace(`keep ${id} (${rec.kind}): the backup could not be written: ${String(e?.message ?? e)}`);
-    throw e;
+    if (firstErr) throw e;
+    backedUp = false;
   }
-  trace(`keep ${id} (${rec.kind}): in the backup`);
-  S.states.set(id, { input: rec, delivered: null, kept: null, superseded: null, err: null, copyErr: null, busy: false });
+  S.states.set(id, { input: rec, delivered: null, kept: null, superseded: null, err: null, copyErr: null, busy: false, backedUp });
   changed();
   copySoon();
+  if (!backedUp) loop();
   return id;
 }
 /** The argv with `--input <id>`, so fleetctl writes it once however often it is sent. */
@@ -112,7 +167,7 @@ export async function sentOk(id) {
   s.delivered = new Date().toISOString();
   s.err = null;
   changed();
-  await backup().append({ v: 1, receipt: id, step: "delivered", at: s.delivered }).catch(() => { s.receiptLost = true; });
+  await receipt({ v: 1, receipt: id, step: "delivered", at: s.delivered });
 }
 /** The box's send failed: the input stays marked and, when it can be sent again, is retried until it lands. */
 export function sentFailed(id, err) {
@@ -129,7 +184,7 @@ export async function sentSuperseded(id, why) {
   if (!s) return;
   s.superseded = String(why);
   changed();
-  await backup().append({ v: 1, receipt: id, step: "superseded", err: s.superseded, at: new Date().toISOString() }).catch(() => {});
+  await receipt({ v: 1, receipt: id, step: "superseded", err: s.superseded, at: new Date().toISOString() });
 }
 
 export const inputState = (id) => S.states.get(id) ?? null;
@@ -144,24 +199,43 @@ export async function startOwnerInputs() {
   if (S.started) return;
   S.started = true;
   trace(`start: reading ${backupFolder()}`);
-  let all;
-  try { all = await backup().readAll(); } catch (e) {
+  let all = null;
+  try { all = await within(backup().readAll(), WAITS.backup); } catch (e) {
+    trace(`start: the backup could not be read: ${String(e?.message ?? e)}`);
+  }
+  // What only the first write holds: the backup step failed for it, or the window died before it ended.
+  const first = await firstOnly();
+  if (!all && !first.inputs.length) {
     // Read again on the next send (keepInput) or window start; said in the trace, never silent.
     S.started = false;
-    trace(`start: the backup could not be read: ${String(e?.message ?? e)}`);
     return;
   }
+  const have = new Set((all?.inputs ?? []).map((x) => x.id));
+  const unsaved = new Set(first.inputs.filter((x) => !have.has(x.id)).map((x) => x.id));
+  all = { inputs: [...(all?.inputs ?? []), ...first.inputs.filter((x) => unsaved.has(x.id))], receipts: [...(all?.receipts ?? []), ...first.receipts] };
   for (const s of standing(all.inputs, all.receipts)) {
     if (S.states.has(s.input.id)) continue;
     // Inputs with no way to send them again (typed into a terminal, a dialog that is not a message) and no receipt
     // are kept; they are not re-run.
     if (!s.delivered && !s.input.act) s.delivered = "not re-sent";
-    S.states.set(s.input.id, { ...s, err: null, copyErr: null, busy: false });
+    S.states.set(s.input.id, { ...s, err: null, copyErr: null, busy: false, backedUp: !unsaved.has(s.input.id) });
   }
   const st = [...S.states.values()];
   trace(`start: ${all.inputs.length} inputs, ${all.receipts.length} receipts in the backup; to send again ${st.filter((s) => !s.delivered && !s.superseded && s.input.act).map((s) => s.input.id).join(" ") || "none"}; not yet kept ${st.filter((s) => !s.kept).length}`);
   changed();
   loop(true);
+}
+
+async function firstOnly() {
+  const none = { inputs: [], receipts: [] };
+  try {
+    const r = await within(fleetctlUrgent("local", ["owner-inputs", "first", "--missing", "--dir", backupFolder()], { write: false }), WAITS.first);
+    const v = JSON.parse(String(r.out ?? "").trim().split("\n").pop());
+    return Array.isArray(v?.inputs) ? { inputs: v.inputs, receipts: v.receipts ?? [] } : none;
+  } catch (e) {
+    trace(`start: the first writes could not be read: ${String(e?.message ?? e)}`);
+    return none;
+  }
 }
 
 // ---- the copies: `fleetctl owner-inputs keep`
@@ -192,7 +266,7 @@ function copySoon() {
           if (row.ledger === "ok" && row.copy === "ok") {
             s.kept = new Date().toISOString();
             s.copyErr = null;
-            await backup().append({ v: 1, receipt: row.id, step: "kept", at: s.kept }).catch(() => {});
+            await receipt({ v: 1, receipt: row.id, step: "kept", at: s.kept });
           } else s.copyErr = row.ledger !== "ok" ? `ledger: ${row.ledger}` : `copy: ${row.copy}`;
         }
       } while (copying.again);
@@ -204,6 +278,23 @@ function copySoon() {
       if ([...S.states.values()].some((s) => !s.kept)) loop();
     }
   }).catch(() => {});
+}
+
+// ---- into the backup again, for what only the first write holds; one pass at a time, so no line goes in twice.
+let backingUp = null;
+function backUp() {
+  backingUp ??= (async () => {
+    for (const s of [...S.states.values()].filter((x) => x.backedUp === false)) {
+      try {
+        await save(s.input, Date.parse(s.input.at));
+        s.backedUp = true;
+        trace(`keep ${s.input.id}: in the backup`);
+      } catch (e) {
+        trace(`keep ${s.input.id}: the backup could not be written: ${String(e?.message ?? e)}`);
+      }
+    }
+  })().finally(() => { backingUp = null; });
+  return backingUp;
 }
 
 // ---- sending again until it lands
@@ -236,6 +327,7 @@ async function resend(s) {
 const dueNow = () => [...S.states.values()].filter((s) => !s.delivered && !s.superseded && s.input.act && !s.busy);
 /** One pass: every input not yet delivered is sent again, and the copies brought up to date. */
 export async function retryNow() {
+  await backUp();
   for (const s of dueNow()) if (!s.delivered && !s.busy) await resend(s);
   if ([...S.states.values()].some((s) => !s.kept)) copySoon();
   while (copying) await new Promise((r) => (copying?.waiters ?? (copying.waiters = [])).push(r));
@@ -248,7 +340,7 @@ function loop(first = false) {
     try {
       if (first) await retryNow();
       for (;;) {
-        if (!dueNow().length && ![...S.states.values()].some((s) => !s.kept)) break;
+        if (!dueNow().length && ![...S.states.values()].some((s) => !s.kept || s.backedUp === false)) break;
         const before = Date.now();
         await sleepMs(RETRY_MS);
         // The wait runs through fleetctl (the mod has no timer): when it returns at once (fleetctl missing, a test's
