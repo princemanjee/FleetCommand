@@ -5722,7 +5722,7 @@ Source: the window’s poll and <code class="language-plaintext highlighter-roug
   <tbody>
     <tr>
       <td>Live store poll (<code class="language-plaintext highlighter-rouge">livestart.js</code>, <code class="language-plaintext highlighter-rouge">livestore.js</code>)</td>
-      <td>Reads the store’s keys, saves <code class="language-plaintext highlighter-rouge">live/last.json</code></td>
+      <td>Reads what the opened page needs from the store (<code class="language-plaintext highlighter-rouge">pagereads.js</code>), then only what changed; saves each page’s cache in <code class="language-plaintext highlighter-rouge">live/pages/&lt;page&gt;/</code> (<code class="language-plaintext highlighter-rouge">pagecache.js</code>)</td>
       <td><code class="language-plaintext highlighter-rouge">SyncState.asOf</code>, every stored entity</td>
     </tr>
     <tr>
