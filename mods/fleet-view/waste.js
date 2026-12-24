@@ -10,9 +10,10 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, props, closeOverlay, openOverlay } from "herdr";
 import { T } from "./tokens.js";
-import { hp, liveSpendRead, liveJoined, liveUsable, liveWasteNow, wantWasteList, iconEl, rememberFocus, isLocalFleet, machineShort, BAD } from "./lib.js";
+import { hp, liveSpendRead, liveJoined, liveUsable, liveWasteHeld, liveWasteNow, wantWasteList, iconEl, rememberFocus, isLocalFleet, machineShort, BAD } from "./lib.js";
 import { ALL, targetFleets, loadFleetChoices } from "./fleetsel.js";
 import { stat } from "./safefs.js";
+import { afterDraw } from "./pagerefresh.js";
 
 const MOD = "fleet-view";
 export const WASTE_EVERY = 30000;
@@ -115,11 +116,24 @@ export function ensureWaste(cx, now = Date.now()) {
 }
 
 // { value, sub, tone: "bad" | "dim" | "wait" } for the tile.
-export function wasteTile(st = W) {
+// With `cx` (a draw) a newer report of the copy is worked out after the draw, which shows the last one meanwhile.
+let working = 0;
+function heldReport(cx) {
+  const { rep, fresh } = liveWasteHeld();
+  if (!fresh && Date.now() - working > 10000) {
+    working = Date.now();
+    afterDraw(cx, async (cx) => {
+      try { liveWasteNow(); } finally { working = 0; }
+      cx.notify();
+    });
+  }
+  return rep;
+}
+export function wasteTile(st = W, cx = null) {
   // Task P30.SS1.SH1.T13 (review 1): with the copy in use the report is the copy's, at each draw (one read path): a read
   // made before the PC's report was in said "no failure log on this machine" for hours.
   if (st === W && liveJoined() && liveUsable()) {
-    const rep = liveWasteNow();
+    const rep = cx ? heldReport(cx) : liveWasteNow();
     if (rep) st = { rep };
     else return { value: "…", sub: "reading the failure log", tone: "wait" };
   }

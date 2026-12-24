@@ -587,6 +587,11 @@ export function decisionsWaiting(projects = G.projects, sel = selectedFleet()) {
   const n = groups.reduce((t, g) => t + g.waiting, 0);
   return { n, level: groups.some((g) => g.level === "red") ? "red" : n ? "yellow" : null, groups };
 }
+/** The same number for a draw that shows only the count: the published one, so the draw never builds the groups for it. */
+export function waitingCount() {
+  const n = livePaged() && liveUsable() ? shared("mp.decisions")?.n : null;
+  return Number.isFinite(n) ? n : decisionsWaiting().n;
+}
 export const openDecisionCount = (projects, sel) => decisionsWaiting(Array.isArray(projects) ? projects : G.projects, sel).n;
 // The page header (toolbar.js): the same number the badge and the rows show.
 export function decisionsHeader() {
@@ -706,11 +711,12 @@ export function liveSync(force = false) {
 
 /**
  * Task P30.SS1.SH1.T13: a draw that finds newer values keeps the rows it has and reads the new ones in a task of its own,
- * then draws again. Only a page with no rows yet (or another fleet chosen) reads them inside the draw; with `later` (the
- * Dashboard, which has its own work to do in the draw) not even then.
+ * then draws again. A page with no rows yet shows that it is reading for that moment: reading them inside its first draw
+ * ran past the runtime's limit.
  */
-export function syncForDraw(cx, sel = selectedFleet(), { later = false } = {}) {
-  if (!livePaged() || !liveUsable() || G.liveRev === liveRevNow() || (!later && (!G.at || G.sel !== sel))) { liveSync(); return; }
+export function syncForDraw(cx, sel = selectedFleet()) {
+  if (!livePaged() || !liveUsable()) { liveSync(); return; }
+  if (G.at && G.sel === sel && G.liveRev === liveRevNow()) return;
   if (G.syncing && Date.now() - G.syncing < 10000) return;
   G.syncing = Date.now();
   afterDraw(cx, async (cx) => {
@@ -730,7 +736,7 @@ export async function loadDecisions(force = false) {
     return [];
   }
   // Task P26.SS4.SH1.T1: with the live store joined the page reads memory: no fleetctl program, no other machine.
-  if (liveUsable()) { liveSync(force); return G.raw; }
+  if (liveUsable()) { if (livePaged()) await warmPages(); liveSync(force); return G.raw; }
   if (!force && Date.now() - G.at < EVERY) return G.raw;
   if (G.busy && Date.now() - G.busy < 30000) {
     // A forced reload (after an answer) waits for the running one, which may have read the bearings before the
@@ -1115,12 +1121,12 @@ const reasonOf = (d, text) => { const r = (d.details ?? []).find((x) => x.text =
 export function decisionsView(ws, t, cx, openForm) {
   const sel = selectedFleet();
   syncForDraw(cx, sel); // the live values, when the store is joined: the page draws from memory (task P26.SS4.SH1.T1)
-  if ((!G.at && !G.busy) || G.sel !== sel) cx.spawn(async (cx) => { await loadDecisions(G.sel !== sel); cx.notify(); if (await ensureSuggestions().catch(() => false)) cx.notify(); });
+  if ((!G.at && !G.busy) || G.sel !== sel) afterDraw(cx, async (cx) => { await loadDecisions(G.sel !== sel); cx.notify(); if (await ensureSuggestions().catch(() => false)) cx.notify(); });
   // A suggestion that did not come is asked for again while the page is open (never a final no-answer).
   else if (Date.now() - (G.sugAt ?? 0) >= RETRY_MS && !G.sugRun) {
     G.sugRun = true;
     G.sugAt = Date.now();
-    cx.spawn(async (cx) => { try { if (await ensureSuggestions().catch(() => false)) cx.notify(); } finally { G.sugRun = false; } });
+    afterDraw(cx, async (cx) => { try { if (await ensureSuggestions().catch(() => false)) cx.notify(); } finally { G.sugRun = false; } });
   }
   // G.projects holds each spacedock with its plan (loadDecisions); the workspace's list has no tasks.
   const all = G.projects?.length ? G.projects : Array.isArray(ws?.projects) ? ws.projects : [];
