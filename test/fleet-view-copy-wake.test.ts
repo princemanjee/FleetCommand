@@ -156,4 +156,37 @@ describe("a copy change wakes a page's own loop", () => {
     expect(reloads).toBeGreaterThan(first);
     expect(order.slice(first)).not.toContain("reload outside");
   });
+
+  test("is kept while a reload is still running, and read when that one is done", async () => {
+    let busy = true;
+    let reloads = 0;
+    const cx = {
+      spawn: (f: (cx: unknown) => Promise<unknown>) => {
+        void f(cx);
+        return { is_done: () => false };
+      },
+      sleep: (ms: number) => new Promise((r) => setTimeout(r, Math.min(ms, 5))),
+      notify: () => {},
+      timer: {
+        every: () => ({ cancel() {} }),
+        after: () => ({ cancel() {} }),
+      },
+    };
+    lib.watchData(
+      cx,
+      () => {
+        reloads++;
+        return { is_done: () => !busy };
+      },
+      4000,
+      "copy-wake-busy",
+    );
+    expect(reloads).toBe(1);
+    lib.copyChanged();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(reloads).toBe(1);
+    busy = false;
+    await new Promise((r) => setTimeout(r, 200));
+    expect(reloads).toBe(2);
+  });
 });

@@ -75,7 +75,17 @@ export const sameName = (a, b) => {
   return x.length === y.length && x.toLowerCase() === y.toLowerCase();
 };
 // A line in the agent `name`'s own box: from it or to it.
-export const boxLine = (e, name) => sameName(e?.from, name) || sameName(e?.to, name);
+// An agent of another machine seen from here is named "<its Task or name>@<machine>" (src/livestore-agents.ts), while its lines
+// carry its own name: a Task's agent writes as `cmd-<Task>`, one Task being one agent in every copy; any other name (a First
+// Mate runs on each machine) counts only in that machine's copy (`src`). Its box said "No messages yet" over its reports.
+export const boxLine = (e, name) => {
+  if (sameName(e?.from, name) || sameName(e?.to, name)) return true;
+  const at = typeof name === "string" ? name.lastIndexOf("@") : -1;
+  if (at <= 0) return false;
+  const own = name.slice(0, at), is = (n) => sameName(e?.from, n) || sameName(e?.to, n);
+  if (/^P\d+(\.[A-Z]+\d+)+$/i.test(own)) return is(`cmd-${own}`) || is(own);
+  return is(own) && Boolean(e?.src) && parseSpacedockSlug(e.src).fleet === name.slice(at + 1);
+};
 // Every `cmd-` name in an event list, lower-cased, to the spelling its writer used last; one pass per list, kept.
 const CMD_NAMES = new WeakMap();
 function cmdNames(events) {

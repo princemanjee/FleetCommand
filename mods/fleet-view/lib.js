@@ -3708,6 +3708,12 @@ export function watchData(cx, reload, every = 4000, key = null, shown = null) {
       if (!alive()) return;
       await cx.sleep(Math.max(300, 1500 - (Date.now() - at)));
       if (!alive()) return;
+      // A reload still running read the copy as it was: the change waits for it, or go() below would drop it (the side
+      // panel then listed no agents until its timer, backed off to minutes).
+      while (last && typeof last.is_done === "function" && !last.is_done() && Date.now() - lastAt < 60000) {
+        await cx.sleep(200);
+        if (!alive()) return;
+      }
       at = Date.now();
       if (refreshPaused()) continue;
       dropReads();
