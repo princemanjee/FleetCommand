@@ -3275,6 +3275,16 @@ The owner, 21 Dec 2026: "FROM NOW ON EVERY MESSAGE I SEND GETS TREATED LIKE GOLD
 
 The check is `bun test test/owner-inputs.test.ts test/owner-inputs-resend.test.ts test/fleet-view-t234-owner-inputs.test.ts`. The window tests use real files in a temporary folder and stop each part in turn: the window between the backup and the send (the next window sends it once, with its id), the store (every send fails; it lands once the store answers, and is not sent again after a restart), and the ledger write (the input stays marked until the copy lands).
 
+## Answers from a proof or test window (task P30.SS1.SH1.T21)
+
+On 23 Dec every answer a proof window gave was recorded as the owner's and woke the supervisor. A window whose Herdr home or private core lies in the machine's temporary folder is a proof window, and its answers are nobody's words.
+
+- **The mark.** The window sends `--by proof` (`decisions.js` `answerBy`). `fleetctl answer` and `hold answer` also record `by: proof` when they run for such a window and are given `--by fleet-admiral` or no `--by` (`src/proof-source.ts` `fromProofWindow`: `HERDR_APP_HOME`, `XDG_STATE_HOME`, on Windows `LOCALAPPDATA`). An explicit `--by first-mate` stands.
+- **No wake, no lesson.** Only the owner's answer queues a wake (`src/answer-wakes.ts` `isOwnerAnswer`), and a proof's answer against the recommendation proposes no lesson. The Decisions page says "Decided", with no name.
+- **The owner-input store.** `fleetctl owner-inputs keep` leaves a proof window's decision answers out of the ledger and the second machine (`src/owner-inputs.ts` `keptOutAsProof`), unless the fleet home and the project are in the temporary folder too, as in the T234 proof.
+
+Proof in the real window, hidden: `bun dev/p30-t21-proof-answer-window.ts <out>`. It answers one decision of a throwaway project in a proof window, then a second one as the owner's own window does, and checks both. The check is `bun test test/proof-answer.test.ts`.
+
 ## Counts and lists that say only what is true (task P30.SS1.SH1.T27)
 
 On 24 Dec the pages of the rebuild loaded well and said wrong things: "Needs you 72" and "Not landed 171" with no question open and nothing waiting to land, 1389 Tasks in a plan of 762, agents that had ended weeks before. Each number now has one rule and one place.
