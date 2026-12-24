@@ -2,8 +2,8 @@
 // build and the staged gh-pages commit are tried for real with `bun run pages:publish -- --dry-run`.
 import { describe, expect, test } from "bun:test";
 import {
-  existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -87,7 +87,9 @@ describe("pages:publish", () => {
       const code = runFromCommit(dir, dirs, newer, ["--commit", newer]);
       expect(code).toBe(7);
       // The unpacked copy is removed afterwards.
-      expect(existsSync(join(dirs.work, "tool"))).toBe(false);
+      expect(
+        readdirSync(dirs.work).filter((n) => n.startsWith("tool")),
+      ).toEqual([]);
       // A commit that predates this is not run from a copy: the caller goes on with this checkout's scripts.
       expect(runFromCommit(dir, dirs, older, ["--commit", older])).toBe(
         undefined,
