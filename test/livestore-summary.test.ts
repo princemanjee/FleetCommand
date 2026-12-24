@@ -80,6 +80,29 @@ describe("a spacedock's summary", () => {
     });
   });
 
+  test("a decision kept in the plan is no Task: not in a Ship's progress, nor in the Tasks counted", () => {
+    const s = new Summaries(() => NOW);
+    const put = (id: string, v: object) =>
+      s.note("tasks", `pc.A.${id}`, { id, level: "task", parent: "S1", ...v });
+    s.note("tasks", "pc.A.S1", { id: "S1", level: "sprint", status: "doing" });
+    put("T1", { status: "todo" });
+    put("T2", { status: "done" });
+    put("T1.D1", { status: "done", held: "answered" });
+    put("T1.D2", { status: "todo", held: "open" });
+    const v = one(s);
+    expect(v.tasks.find((x) => x.id === "S1")?.progress).toEqual({
+      done: 1,
+      total: 2,
+    });
+    expect(v.counts).toEqual({
+      "decision:done": 1,
+      "decision:todo": 1,
+      "sprint:doing": 1,
+      "task:done": 1,
+      "task:todo": 1,
+    });
+  });
+
   test("names the open decisions, and an answered one moves to the newest answers", () => {
     const s = new Summaries(() => NOW);
     s.note("decisions", "pc.A.T1.D1", { kind: "hold", state: "open" });

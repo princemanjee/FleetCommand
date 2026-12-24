@@ -54,18 +54,18 @@ const note = (s: string) => {
   console.log(l);
 };
 
+// Another machine's agent, `--agent <machine>:<project>|<name>`, so the chat after it is that agent's (message 29).
+const agentArg = process.argv.indexOf("--agent");
+const OTHER_AGENT = agentArg > 0 ? String(process.argv[agentArg + 1]) : null;
 const PAGES: [string, string][] = [
   ["dashboard", "fleet-view.dashboard"],
   ["agents", "fleet-view.explorer-agents"],
-  // Another machine's agent, so the chat after it is that agent's (message 29).
-  ...(process.platform === "win32"
-    ? []
-    : ([
-        [
-          "agent-pc",
-          "fleet-view.go-agent:prince-desktop:FleetCommand|cmd-p30.ss1.sh1.t13",
-        ],
-      ] as [string, string][])),
+  ...(OTHER_AGENT
+    ? ([["agent-other", `fleet-view.go-agent:${OTHER_AGENT}`]] as [
+        string,
+        string,
+      ][])
+    : []),
   ["chat", "fleet-view.chat-full"], // the opened agent's conversation, full width; the same command puts it back
   ["map", "fleet-view.go:map"],
   ["topology", "fleet-view.go:topology"],
