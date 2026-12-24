@@ -351,10 +351,16 @@ try {
         }
       }
       // The terminal shown in the middle, the side column, chat and bars around it, as in the owner's picture.
-      run(["do", "fleet-view.toggle-terminals"]);
-      await sleep(2000);
+      const center = (child: string) =>
+        run([
+          "do",
+          "layout.select",
+          JSON.stringify({ stack: "mp-center", child }),
+        ]);
+      center("mp-terms");
+      await sleep(3000);
       shot(`${round}-terminal`);
-      run(["do", "fleet-view.toggle-terminals"]);
+      center("mp-view");
       if (round === "cached")
         for (const [i, id] of DECISIONS.entries()) {
           run(["do", "fleet-view.go:decisions"]);
