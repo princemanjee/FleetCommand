@@ -46,6 +46,7 @@ import {
 } from "./berth-push.ts";
 import {
   ensureBaseline,
+  firstMateIsHere,
   firstMateIsRemote,
   setBaseline,
   sweepEveryMs,
@@ -946,8 +947,11 @@ async function sweepOnce(
     );
     return;
   }
-  if (firstMateIsRemote(terminals)) {
-    o.log?.("sweep: the First Mate is on another machine; its watcher sweeps");
+  if (!firstMateIsHere(terminals)) {
+    // The baseline stays, so on the First Mate's own machine the next sweep once it is back tells the change.
+    o.log?.(
+      "sweep: no First Mate on this machine; the watcher beside it sweeps",
+    );
     return;
   }
   const r = await sweepPass({
