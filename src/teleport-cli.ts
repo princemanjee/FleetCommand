@@ -3,6 +3,7 @@
 // through herdr-core's machine exec. Each half prints one JSON line.
 import { AdapterError } from "./adapters.ts";
 import { getFleetHome } from "./fleet-home.ts";
+import type { HcClient } from "./herdr/client.ts";
 import { createHcClient, HcError, HcRpcError } from "./herdr/client.ts";
 import {
   type ConnectOptions,
@@ -17,19 +18,18 @@ import { pushFile, sectorPushTarget } from "./sector-transfer.ts";
 import { readHandoffText } from "./supervisor.ts";
 import {
   type ArriveDeps,
-  type ArriveInput,
   type Arrived,
+  type ArriveInput,
   arriveTask,
   checkTarget,
   type TargetCheck,
   type TargetDeps,
   type TargetLink,
-  type Teleported,
   type TeleportDeps,
   TeleportError,
+  type Teleported,
   teleportTask,
 } from "./teleport.ts";
-import type { HcClient } from "./herdr/client.ts";
 
 export const TELEPORT_USAGE = `Usage: fleetctl teleport <task> --to <sector> [--repo DIR] [--json]
        fleetctl teleport check --task <task> --spacedock <name> --class <class> --id <id> [--model <model>]

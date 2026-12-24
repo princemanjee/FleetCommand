@@ -56,35 +56,35 @@ import {
   readRecord,
   readWriter,
   releaseWriter,
-  startHub,
   type SyncHold,
+  startHub,
   writeMemPalaceArchivePath,
 } from "./memory-alpha.ts";
 import {
   backupDest,
   hashFile,
+  type RemoteManifest,
   readBackupRecord,
   receiveChunk,
   receiveManifest,
   receiveStatus,
-  type RemoteManifest,
 } from "./memory-backup.ts";
-import { coreHubControl, coreRunner, hubToken } from "./memory-remote-cli.ts";
 import {
   callHub,
   DEFAULT_TOKEN_SECRET,
-  flushQueue,
   type FlushResult,
+  flushQueue,
   holdFiling,
   type OpenTunnel,
+  type RouteRecord,
   readQueue,
   readRoute,
   releaseFilingHold,
-  type RouteRecord,
 } from "./memory-remote.ts";
+import { coreHubControl, coreRunner, hubToken } from "./memory-remote-cli.ts";
 import {
-  compareVersions,
   type Ctx,
+  compareVersions,
   type Endpoint,
   type Flags,
   MigrateError,

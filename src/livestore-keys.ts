@@ -13,6 +13,7 @@
 // - A function that updates a value is given the value the store holds now (`Current`); it never searches.
 
 import type { LedgerRecord } from "./ledger.ts";
+import type { MachineStats } from "./stats.ts";
 
 export const BUCKETS = [
   "fleet",
@@ -41,8 +42,8 @@ export const STORE_LIMIT = 64 * 1024 * 1024;
 export const PUT_LIMIT = STORE_LIMIT - 4 * 1024;
 /** The spacedock token of a machine-wide key. */
 export const MACHINE_WIDE = "_";
-/** The owner's name in records (`ty`, FleetView's HUMAN_NAME) and the rank word for the owner. */
-export const OWNER_NAMES = ["ty", "fleet-admiral"];
+/** The owner's names in records: `ty` (FleetView's HUMAN_NAME), and the rank words the First Mate and fleetctl write to. */
+export const OWNER_NAMES = ["ty", "admiral", "fleet-admiral"];
 /** Days of activity a spacedock's activity value keeps (the Dashboard's chart shows 30). */
 export const ACTIVITY_DAYS = 31;
 
@@ -227,6 +228,9 @@ export interface LogLine {
   state?: string;
   task?: string;
   text?: string;
+  /** The message a reply belongs to, and the approval a decision closes: what joins the lines in a window's chat. */
+  thread?: string;
+  request?: string;
 }
 
 export interface ApprovalValue {
@@ -764,6 +768,10 @@ export function logLine(r: LedgerRecord): LogLine {
   if (state !== undefined) line.state = state;
   if (task !== undefined) line.task = task;
   if (text !== undefined) line.text = text;
+  const thread = str(d.thread);
+  const request = str(d.request);
+  if (thread !== undefined) line.thread = thread;
+  if (request !== undefined) line.request = request;
   return line;
 }
 
@@ -886,11 +894,24 @@ export interface DockPass {
   berths?: unknown;
   ships?: unknown;
   reservations?: unknown;
+  /** The Director's numbers (`director show --json`), in the project whose charter has them: other machines draw them. */
+  director?: unknown;
   missing?: boolean;
   /** Answers recorded here that origin does not have yet (bearings `unsynced`). */
   unsynced?: unknown;
+  /** The landing queue as `fleetctl land status` gives it, landed ones left out: [] when nothing waits. */
+  landing?: LandingRow[];
   /** Why the plan could not be read, when it could not. */
   error?: string;
+}
+
+/** One accepted Task that has not landed (src/land.ts LandEntry, what a page shows of it). */
+export interface LandingRow {
+  task: string;
+  state: string;
+  accepted_at: string;
+  step?: string;
+  reason?: string;
 }
 
 /** The spacedock's listing value (`<machine>.<spacedock>.listing`): put only when it changed. */
@@ -950,7 +971,7 @@ export interface MachinePass {
   os?: string;
   reachable: boolean;
   watcher?: { pid?: number; startedAt?: string; lastPassAt?: string };
-  stats?: { cpu?: number; memory?: number; disk?: number };
+  stats?: MachineStats;
   sectors?: unknown;
   supervisor?: unknown;
   planHome?: unknown;
@@ -1015,7 +1036,16 @@ export function spendReadChanges(
   if (!whole && new TextEncoder().encode(text).length > VALUE_LIMIT) {
     const rev = textRev(text);
     const parts = Math.ceil(text.length / SPEND_PART_CHARS);
-    head = { ok: obj(read).ok === true, parts, rev, chars: text.length };
+    // Task P30.SS1.SH1.T13: the report without its list, so a page that shows only its totals (the Dashboard's Dollars
+    // wasted) needs no part.
+    const { entries: _list, ...brief } = obj(obj(read).json);
+    head = {
+      ok: obj(read).ok === true,
+      parts,
+      rev,
+      chars: text.length,
+      ...(id === "waste" ? { brief } : {}),
+    };
     if (JSON.stringify(held) === JSON.stringify(head)) return [];
     for (let i = 0; i < parts; i++)
       out.push({

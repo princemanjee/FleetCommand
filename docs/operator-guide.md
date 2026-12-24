@@ -190,6 +190,7 @@ Key settings in `.fleet/ops.toml`:
 - `[spacedock]`: `base_branch`, the branch new isolated copies start from and `ship merge` lands on, for a fork whose hub runs from a branch other than the one `origin/HEAD` names (for example `base_branch = "fix/extract-mode-honors-project-config"`). Absent means the repository default branch. A launched Ship still starts its Tasks from, and merges them into, its own `fleet/ship/...` branch. `fleetctl charter check` names a branch that does not exist, and `fleetctl doctor` shows the base and where it comes from.
 - `[verify]`: `check` (optional one-line verification command for pull requests; when set, also the check the merge guard runs on the merged tree).
 - `[commit]`: `trailers = false` makes every agent's commit refuse all trailer lines (`Claude-Session:`, `Signed-off-by:` and the like); `Co-Authored-By:` is refused in every isolated copy whatever this says. A Task whose description says "No trailers" gets the same for that Task.
+- `[docs]`: `auto_publish = false`, the default, asks ("The manuals changed: publish the docs update?"). `true` publishes the docs update by itself after a merge that changes the manuals, logs one line with the commit on the Ship's Log, and tells the First Mate only if the publish fails.
 - `[owner_orders]`: `orders`, the owner's standing orders, one line each. `fleetctl hq` writes them as the last section of the First Mate's `AGENTS.md`, where they count as the owner's explicit instructions (they never lift a safety boundary).
 - `[routes]`: model routes per rank (`first_mate`, `captain`, `commander`, `lieutenant`) and `local_down` (`fallback` or `hold`). It may also restate the owner's fixed provider routes, `omlx = "opencode"` (oMLX only through OpenCode, never Codex), `antigravity = "login"` and `perplexity = "chrome"`; any other value for these is refused, and `fleetctl dispatch` refuses a class/route pair that breaks them (for example `--class codex --local-server ...`).
 
@@ -398,8 +399,10 @@ The First Mate accepts a Commander's task itself once its check passes (`fleetct
 
 Each step is a `land.step` record in the ledger. A conflict, a default branch that has moved on under `fast-forward`, or a merged tree that fails the check never just stops: a catch-up worker is dispatched on the same branch, on the Ship Class's cheapest model, with the one-line brief "merge main into this branch, keep both sides, run the check, report done", and the Task lands when it reports done: the worker's own `fleetctl report done` puts it back on the queue and starts the landing at once, with nobody running `fleetctl land run` (bug B37), and the watcher also looks right after any report and every minute. From that report on, `fleetctl land status` says "worker reported done, landing". A worker that reports `failed` or `blocked` leaves the Task stuck with its words. After three catch-up workers, or anything else that stops a landing (a push origin refuses, a failed `after` step), the Task is left stuck where it stopped.
 
+If the process that was landing a Task dies, or a catch-up worker commits its merge and then goes quiet for 10 minutes without a report, `fleetctl land status` says so and takes the landing up again from the step it had reached (task P30.SS1.SH1.T28). The watcher does the same every minute. After three dead processes the Task is left stuck; `fleetctl land retry <task>` runs it again.
+
 ```sh
-fleetctl land status [--root DIR] [--json]   # everything accepted and not landed, with how long it waited
+fleetctl land status [--root DIR] [--json]   # everything accepted and not landed, with how long it waited; takes up a landing nobody is running
 fleetctl land retry <task>                   # run a stuck landing again from the step it stopped at
 fleetctl land run                            # run this spacedock's queue now
 fleetctl land cancel <task>                  # drop a task from the landing queue (nothing is undone)

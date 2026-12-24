@@ -196,7 +196,7 @@ const fake = {
 };
 let win: ProofWindow | undefined;
 const addresses: string[] = [];
-let failed: string[] = [];
+const failed: string[] = [];
 const session = await connectHc({ env: core.env, timeoutMs: 60_000 });
 const client = createHcClient(session);
 try {

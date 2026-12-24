@@ -806,3 +806,8 @@ export function worktreeDiff(host, t, p, x) {
   return box.child(head).child(diffView(t, s, files, "mp-wt", ix, wkey(p, x), tier))
     .when(files.length === 0 && s.scope === "uncommitted", (el) => el.child(div().px(12).pb(8).text_size(T.text.xs).text_color(t.dim).child("Nothing uncommitted: the last turn was committed.")));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./review.js";
+import { registerMod } from "./modreg.js";
+registerMod("review", SELF_MOD);

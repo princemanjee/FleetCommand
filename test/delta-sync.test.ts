@@ -666,3 +666,70 @@ test("the feed puts plan and ledger changes into the copy with no master, field 
   expect(pc.copy.fields("task", "pc.Dock.P1")?.priority).toBe("low");
   feed?.close();
 });
+
+test("the feed keeps each project's summary in the copy, sends one task's row of it, and after a start ends the agents that went", async () => {
+  const home = folder();
+  const dock = folder();
+  mkdirSync(join(dock, ".fleet", "ledger"), { recursive: true });
+  const task = (id: string, status: string) => ({
+    id,
+    level: "task",
+    title: `Task ${id}`,
+    status,
+  });
+  const write = (it: unknown[]) =>
+    writeFileSync(
+      join(dock, ".fleet", "ledger", "plan.json"),
+      JSON.stringify({ version: 1, items: it }),
+    );
+  write([task("T1", "todo"), task("T2", "todo"), task("T3", "todo")]);
+  const pc = startMachine("pc", home, 1);
+  let running = [{ task: "T1", status: "working" }];
+  const start = () =>
+    createFeed({
+      fleetHome: home,
+      spacedocks: () => [{ name: "Dock", path: dock }],
+      berths: () => [],
+      agentPass: async () => [{ spacedock: "Dock", agents: running as never }],
+      to: {
+        machine: "pc",
+        dir: join(home, "delta", "feed"),
+        open: async () => pc.feedStore(),
+      },
+    });
+  let feed = start();
+  await feed?.pass();
+  expect(feed?.status().lastError).toBeUndefined();
+  const summary = () =>
+    compose(pc.copy.fields("project", "pc.Dock.summary") ?? {}) as {
+      counts: Record<string, number>;
+      tasks: { id: string; status: string }[];
+      agents: Record<string, unknown>;
+    };
+  expect(summary().counts).toEqual({ "task:todo": 3 });
+  expect(summary().tasks.map((t) => t.id)).toEqual(["T1", "T2", "T3"]);
+  expect(Object.keys(summary().agents)).toEqual(["T1"]);
+
+  const waiting = pc.copy.waiting.length;
+  await Bun.sleep(15);
+  write([task("T1", "todo"), task("T2", "doing"), task("T3", "todo")]);
+  await feed?.pass();
+  const sent = pc.copy.waiting
+    .slice(waiting)
+    .map((w) => w.e)
+    .filter((e) => e.key === "pc.Dock.summary");
+  expect(sent.flatMap((e) => Object.keys(e.set ?? {})).sort()).toEqual([
+    "counts",
+    "tasks\tT2",
+  ]);
+  feed?.close();
+
+  // A new feed on the same copy (the watcher started again), and the agent's terminal is gone.
+  running = [];
+  feed = start();
+  await feed?.pass();
+  expect(feed?.status().lastError).toBeUndefined();
+  expect(pc.copy.fields("agent", "pc.Dock.T1")?.live).toBeUndefined();
+  expect(summary().agents).toEqual({});
+  feed?.close();
+});

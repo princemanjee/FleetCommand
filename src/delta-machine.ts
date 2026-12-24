@@ -27,7 +27,7 @@ import {
   renameOver,
   same,
 } from "./delta-copy.ts";
-import { compose, flatten, typeOf } from "./delta-fill.js";
+import { bucketOf, compose, flatten, typeOf } from "./delta-fill.js";
 import {
   batches,
   DELTA_PORT,
@@ -373,6 +373,21 @@ export class DeltaMachine {
     };
     return {
       get: async (bucket, key) => read(bucket, key),
+      values: async (bucket, machine) => {
+        const out = new Map<string, Record<string, unknown>>();
+        for (const [type, byKey] of this.copy.entities)
+          for (const key of byKey.keys()) {
+            if (
+              !key.startsWith(`${machine}.`) ||
+              bucketOf(type, key) !== bucket
+            )
+              continue;
+            const v = read(bucket, key);
+            if (v !== null && typeof v === "object")
+              out.set(key, v as Record<string, unknown>);
+          }
+        return out;
+      },
       put: async (bucket, key, value) => {
         this.feed(bucket, key, value);
       },

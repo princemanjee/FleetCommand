@@ -1,17 +1,17 @@
 // Command line for `fleetctl ship launch|ls|show` (plan task 104).
 import { homedir } from "node:os";
-import { BridgeLogError } from "./bridge-log.ts";
 import { BerthError } from "./berth.ts";
+import { BridgeLogError } from "./bridge-log.ts";
 import { LedgerError } from "./ledger.ts";
-import { ReportError } from "./report.ts";
 import { findRepoRoot, PlanError } from "./plan-store.ts";
+import { ReportError } from "./report.ts";
 import { resumeShip, ShieldError } from "./shield.ts";
-import { mergeTask } from "./ship-merge.ts";
-import { shipReport, ShipReportError } from "./ship-report.ts";
 import { launchShip, listShips, ShipError, type ShipSummary } from "./ship.ts";
 import { landShip, signOffShip } from "./ship-land.ts";
-import { passGate } from "./window-proof-cli.ts";
+import { mergeTask } from "./ship-merge.ts";
+import { ShipReportError, shipReport } from "./ship-report.ts";
 import { WindowProofError } from "./window-proof.ts";
+import { passGate } from "./window-proof-cli.ts";
 
 const USAGE = `Usage: fleetctl ship launch <sprint-id> [--class <ship class>] [--budget <usd>] [--captain] [--repo <path>]
        fleetctl ship ls [--json] [--repo <path>]

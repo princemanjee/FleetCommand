@@ -2,7 +2,10 @@
 // Refuses a locked service and a target outside may_run_on (naming the rule), stops it on the old host, starts it
 // on the new one through its keeper, waits for its probe, points the fleet at it and writes a ledger record. A new
 // host that does not answer in time is rolled back: the service is started on the old host again.
+
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
+import { listSpacedocks, thisSector } from "./fleet-home.ts";
 import { appendEvent } from "./ledger.ts";
 import {
   EVERY,
@@ -11,8 +14,6 @@ import {
   servicesPath,
 } from "./mac-services.ts";
 import { hostOf } from "./services.ts";
-import { listSpacedocks, thisSector } from "./fleet-home.ts";
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
 
 /** Run a program on a machine (by Sector name). The CLI wires this to the machine itself or to its core. */
 export type ExecOn = (

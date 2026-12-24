@@ -222,11 +222,37 @@ once() {
   return "$code"
 }
 
+# Keep this container joined to the Mac's live store (task P30.SS1.SH1.T23): `livestore join --if-needed` does
+# nothing while the join holds and the store answers, and joins again after a restart that lost it or an upgrade
+# that replaced fleetctl. Inside a container fleetctl reaches the store at host.docker.internal (Docker's network),
+# never at a Tailscale address. It asks the Mac for its two users through the Mac's relay (--hub). A failure is one
+# log line per change, never a stop: the next pass tries again.
+join_store() {
+  [ -x "$HOME/.local/bin/fleetctl" ] || return 0
+  [ "${FLEET_LIVESTORE:-on}" != off ] || return 0
+  # The Mac's sector name in this container: the Mac writes it beside the relay key (/run/fleet/mac/mac-name).
+  hub="${FLEET_LIVESTORE_HUB:-$(cat /run/fleet/mac/mac-name 2>/dev/null || echo macos)}"
+  out=$("$HOME/.local/bin/fleetctl" livestore join --if-needed --hub "$hub" 2>&1) && code=0 || code=$?
+  if [ -n "$out" ] || [ "$code" != 0 ]; then
+    line=$(printf '%s' "$out" | tail -n 3 | tr '\n' ' ')
+    if [ "$(cat "$state/livestore-last" 2>/dev/null)" != "$code $line" ]; then
+      say "fleet-install: $(now) live store join (exit $code): $line"
+      printf '%s\n' "$code $line" >"$state/livestore-last"
+    fi
+  else
+    rm -f "$state/livestore-last"
+  fi
+  # The watcher is what feeds the store, and a `docker restart` ends it (nothing else starts one here). One watcher
+  # runs at a time, so starting it when one runs reports that one and exits 0.
+  "$HOME/.local/bin/fleetctl" watch --background >/dev/null 2>&1 || true
+}
+
 case "${1:-}" in
   --watch)
     every="${2:-300}"
     while :; do
       once quiet watch || true
+      join_store
       sleep "$every"
     done
     ;;

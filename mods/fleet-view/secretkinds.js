@@ -223,3 +223,8 @@ export function daysLeft(expires) {
   if (!Number.isFinite(d)) return null;
   return Math.floor((d - Date.now()) / 86400000);
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./secretkinds.js";
+import { registerMod } from "./modreg.js";
+registerMod("secretkinds", SELF_MOD);

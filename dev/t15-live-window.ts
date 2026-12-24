@@ -5,7 +5,7 @@
 //    starts from a copy of the watcher's kept positions in a folder of its own, so the watcher's files are never written.
 // 2. A window of its own (its own Herdr home and private core, never the owner's) shows this checkout's FleetView on the
 //    real fleet home; the pages are pictured, with `fleetctl agent ls` and `livestore status` written beside them.
-// The window is shown: the supervisor asked for a visible one. The delta sync is not joined and stays off.
+// The window is hidden, or shown with --show-window (only after the owner said yes). The delta sync is not joined and stays off.
 // The pictures hold real values: never commit them.
 import { spawn, spawnSync } from "node:child_process";
 import {
@@ -22,9 +22,14 @@ import { getFleetHome, listSpacedocks } from "../src/fleet-home.ts";
 import { terminalAgentPass } from "../src/livestore-agents.ts";
 import { createFeed } from "../src/livestore-feed.ts";
 import { readSpendValues } from "../src/livestore-spend.ts";
+import { statsSampler } from "../src/stats.ts";
 import { getVersion } from "../src/version.ts";
 import { startCore } from "./dev-gate.ts";
-import { openProofWindow, type ProofWindow } from "./proof-window.ts";
+import {
+  openProofWindow,
+  type ProofWindow,
+  showWindowFlag,
+} from "./proof-window.ts";
 
 const cli = resolve(import.meta.dir, "..", "src", "cli.ts");
 const realHome = getFleetHome({});
@@ -38,6 +43,7 @@ async function feedFor(home: string) {
   const docks = () =>
     listSpacedocks({ fleetHome: realHome }).filter((s) => s.exists);
   const startedAt = new Date().toISOString();
+  const stats = statsSampler(realHome);
   const feed = createFeed({
     fleetHome: home,
     secrets: { fleetHome: realHome },
@@ -65,6 +71,7 @@ async function feedFor(home: string) {
       os: process.platform,
       reachable: true,
       watcher: { pid: process.pid, startedAt },
+      stats: stats(),
     }),
   });
   if (feed === null) throw new Error("this machine has not joined the store");
@@ -145,7 +152,8 @@ async function main(own: string, out: string, minutes: number) {
       env,
       appHome,
       name: `fc-proof-t15-${process.pid}`,
-      show: true,
+      show: showWindowFlag(),
+      log: join(out, "window-output.log"),
     });
     for (let i = 0; run(["status"]).status !== 0; i++) {
       if (i > 240) throw new Error("no window");

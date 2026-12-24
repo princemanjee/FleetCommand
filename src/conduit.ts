@@ -4,10 +4,10 @@
 // process. Standard library only.
 import {
   deriveNames,
-  type MemoryOptions,
-  MemoryError,
-  readRecord,
   isDesignatedHere,
+  MemoryError,
+  type MemoryOptions,
+  readRecord,
 } from "./memory-alpha.ts";
 
 export interface DeckRef {

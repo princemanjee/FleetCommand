@@ -39,12 +39,6 @@ import {
 import { readBridgeLog } from "./bridge-log.ts";
 import { loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
-import {
-  type PreflightDeps,
-  preflightSession,
-  dispatchSession,
-  type SessionPreflight,
-} from "./session-preflight.ts";
 import { DISPATCH_EVENT, LABEL_TASK } from "./dispatch.ts";
 import type { HcClient } from "./herdr/client.ts";
 import type { Terminal } from "./herdr/types.ts";
@@ -59,6 +53,12 @@ import {
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { findItem, findRepoRoot, PlanError, readPlan } from "./plan-store.ts";
 import { REPORT_KIND, REPORT_STATES } from "./report.ts";
+import {
+  dispatchSession,
+  type PreflightDeps,
+  preflightSession,
+  type SessionPreflight,
+} from "./session-preflight.ts";
 import { TASK_BRANCH_PREFIX } from "./ship-merge.ts";
 
 export const TEARDOWN_EVENT = "ship.teardown";
