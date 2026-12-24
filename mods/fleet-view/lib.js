@@ -1254,10 +1254,18 @@ export async function liveListReady(ms = 5000) {
   return false;
 }
 /**
- * Whether what the bars of every page count (machines, projects, agents, spend) was read. Until then a bar says it is
- * reading, never 0, and no read of it starts: one made too early covered this machine alone. True without a store.
+ * Whether the machines and the spend every page shares were read. No read of them starts before: one made too early
+ * covered this machine alone. True without a store.
  */
-export const everyPageRead = () => !liveWaiting() && (!liveListed() || (liveUsable() && liveBaseReady() && liveProjectsReady()));
+export const sharedRead = () => !liveWaiting() && (!liveListed() || (liveUsable() && liveBaseReady()));
+/** The same for what is counted from the projects (agents, ships): until then a bar says it is reading, never 0. */
+export const everyPageRead = () => sharedRead() && (!liveListed() || liveProjectsReady());
+/** Resolves when the shared values are in (or after `ms`), so what waits for them starts then and not at the next draw. */
+export async function sharedReady(cx, ms = 5000) {
+  for (const end = Date.now() + ms; !sharedRead() && Date.now() < end; )
+    await new Promise((r) => { try { cx.timer.after(25, () => r()); } catch { r(); } });
+  return sharedRead();
+}
 // Pages with nothing true to draw until their own data is in; the others draw the summaries meanwhile.
 const OWN_FIRST = new Set(["dashboard", "spend", "bugs", "assimilations"]);
 /**

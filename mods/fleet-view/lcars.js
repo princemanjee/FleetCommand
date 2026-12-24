@@ -10,7 +10,7 @@ import {
   openOverlay, closeOverlay, home, readTextFile, shared, setShared, checking,
 } from "herdr";
 import { ensureHistory, ensureSpend, moneyLine } from "./spendview.js";
-import { MOD, everyPageRead, liveKnown, liveListed, liveListReady, icon, hostOs, openPath, openSettings, showCenter, isCurrentBuild, repeat, listAllProjects, shipCounts, runningAgents, selectTab, tabsShown } from "./lib.js";
+import { MOD, everyPageRead, sharedReady, liveListed, liveListReady, icon, hostOs, openPath, openSettings, showCenter, isCurrentBuild, repeat, listAllProjects, shipCounts, runningAgents, selectTab, tabsShown } from "./lib.js";
 
 export const LAYOUT_STANDARD = "fleet-view";
 export const LAYOUT_LCARS = "fleet-view-lcars";
@@ -182,15 +182,15 @@ class LcarsPart {
     if (this.polling && Date.now() - this.polling < 60000) return;
     this.polling = Date.now();
     cx.spawn(async (c) => {
-      let next = null;
-      try { next = await shepherdr(); } catch {}
       // The bottom bar counts the fleet's own agents, not Herdr's panes in this window (task 161, note F11).
       if (this.part === "bottom") {
-        // Read once the lists are in, not at the next round 12 s later: the bar said 00 WORKING meanwhile (P30.SS1.SH1.T13).
-        try { await liveKnown(c); if (liveListed()) await liveListReady(); } catch {}
-        try { ensureSpend(c, true); ensureHistory(c, true); } catch {}
+        // Task P30.SS1.SH1.T13: each number is read as soon as its values are in, not at the next round 12 s later (the bar
+        // said 00 WORKING meanwhile), and before the look for a Shepherdr, whose refused connection can take seconds.
+        try { if (await sharedReady(c)) { ensureSpend(c, true); ensureHistory(c, true); } if (liveListed()) await liveListReady(); } catch {}
         if (everyPageRead()) try { const all = await listAllProjects(), f = { ...shipCounts(all, { tasksKnown: false }), working: runningAgents(all).working }; if (JSON.stringify(f) !== JSON.stringify(this.fleet)) { this.fleet = f; c.notify(); } } catch {}
       }
+      let next = null;
+      try { next = await shepherdr(); } catch {}
       this.polling = 0;
       if (JSON.stringify(next) !== JSON.stringify(this.shep)) { this.shep = next; c.notify(); }
     });
