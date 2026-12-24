@@ -8,13 +8,14 @@
 // Snoozed items count nowhere (mp.mailboxN, project badges, attention, notifications) until they come back.
 import { needsYouItems, isPlanet, answeredLater, asksSomething, replyThread } from "./counts.js";
 import { T } from "./tokens.js";
+import { runRefresh, busy, slicer } from "./pagerefresh.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { readTextFile, writeTextFile, setShared, shared } from "herdr";
 import {
   fleetHome, primeFleetHome, isLocalFleet, listProjects, loadProject, liveAgent, startAgent, selectProject, showCenter, hp, toast, demo,
   agentAvatar, iconEl, iconButton, card, scrollY, clear, OK, BAD, WARN, INFO, TASK_EN, TASK_COLOR,
-  say as sayTo, taskCopies, liveHandle, fleetctlFor, liveProjectsNow, sayArgv,
+  say as sayTo, taskCopies, liveHandle, fleetctlFor, liveProjectsNow, sayArgv, liveListed, liveListReady, pause,
 } from "./lib.js";
 import { openTaskPanel } from "./taskpanel.js";
 import { relTime, hoverAction, trackHover, hovered, emptyLine, skeleton, kbd, exactTime } from "./ide.js";
@@ -50,10 +51,24 @@ async function readState() {
   if (!o) return local;
   return { ...local, done: Array.isArray(o.done) ? o.done : [], snooze: o.snooze && typeof o.snooze === "object" ? o.snooze : {}, home };
 }
+// Task P30.SS1.SH1.T13: the marks for a list read from the local copy: this machine's file, and the plan home's as last read.
+// The home is asked beside it, at most once a minute, and never waited for: the list draws with the store or the network gone.
+const HOME_MARKS = { at: 0, last: null };
+async function readMarksNow() {
+  if (!demo() && Date.now() - HOME_MARKS.at > 60000) {
+    HOME_MARKS.at = Date.now();
+    readState().then((o) => { if (o?.home) HOME_MARKS.last = { done: o.done, snooze: o.snooze }; }, () => {});
+  }
+  const local = await readLocalState();
+  const h = HOME_MARKS.last;
+  return h ? { ...local, done: [...new Set([...h.done, ...local.done])], snooze: { ...local.snooze, ...h.snooze } } : local;
+}
 // A mark made here goes to the plan home's file too (when it is another machine): true when it was kept there.
 async function markAtHome(ids, flag, until) {
   const home = await marksFleet().catch(() => null);
   if (!home) return true;
+  const kept = HOME_MARKS.last;
+  if (kept && (flag === "--open" || flag === "--unsnooze")) { if (flag === "--open") kept.done = kept.done.filter((x) => !ids.includes(x)); else for (const x of ids) delete kept.snooze[x]; }
   const r = await fleetctlFor(home, ["mailbox", "mark", ...ids.map(String), flag, ...(until ? [until] : [])], {}, 20000).catch(() => null);
   return Boolean(r?.ok);
 }
@@ -151,9 +166,13 @@ export function conversationItems(events, { key, many = false, fallback = null, 
 // doneIds: only the ones marked done. snooze: { id: ISO time } still in the future.
 // Task P26.SS4.SH1.T1: `{ live: true }` reads the live values (the store's open questions, approvals and plans) in place of
 // the spacedock list, each plan and each conversation: no fleetctl program and no other machine. The done and snoozed
-// marks are this machine's own file then (the plan home's file is read through fleetctl only on today's path).
-export async function loadMailbox({ live: fromLive = false } = {}) {
-  const [projects, { done, notify: notifyPref, snooze: snoozeAll }] = await Promise.all([fromLive ? liveProjectsNow() : listProjects(), fromLive ? readLocalState() : readState()]);
+// marks are this machine's own file then, and the plan home's as last read (readMarksNow).
+// Task P30.SS1.SH1.T13: in a window that loads page by page every caller reads the local copy, so the badge, the Mailbox, the
+// notices and the Dashboard give one number (the badge said 27 and the Dashboard 72).
+export async function loadMailbox({ live: fromLive = liveListed(), wait = 5000 } = {}) {
+  // An empty list read too early would be kept as the last one, and all of the next would be news to the notifier.
+  if (fromLive && liveListed() && !(await liveListReady(wait))) throw new Error("the local copy is not read yet");
+  const [projects, { done, notify: notifyPref, snooze: snoozeAll }] = await Promise.all([fromLive ? liveProjectsNow() : listProjects(), fromLive ? readMarksNow() : readState()]);
   publishNotify(notifyPref);
   const doneSet = new Set(done);
   const snooze = live(snoozeAll);
@@ -169,7 +188,9 @@ export async function loadMailbox({ live: fromLive = false } = {}) {
   // agent reads. `legacy` is the id the item had before, so a mark made then still holds.
   const projOf = new Map(projs.map((x) => [x.slug, x]));
   const keyOf = new Map();
+  const slice = slicer(() => pause(1));
   for (const proj0 of projs) {
+    await slice();
     if (keyOf.has(proj0.slug)) continue;
     const conv = fromLive ? liveConversation(projects, proj0.slug) : await loadConversation(proj0.slug);
     const key = conv.many && conv.key ? conv.key : proj0.slug;
@@ -263,14 +284,13 @@ export function restoreMailbox(st = S) {
 }
 
 function refresh(cx) {
-  S.loading = true;
-  cx.spawn(async (cx) => {
+  runRefresh(S, cx, async (cx) => {
     try {
       const r = await loadMailbox();
       S.items = r.items; S.done = r.doneIds; S.snooze = r.snooze; publishCount(r.open); S.failed = false; S.asOf = null;
       saveMailbox(r);
     } catch { S.failed = true; }
-    S.at = now(); S.loading = false;
+    S.at = now();
     cx.notify();
   });
 }
@@ -543,7 +563,7 @@ export function takeTab(v, st = S) {
 export function mailboxView(ws, t, cx) {
   takeTab(shared("mp.view"));
   restoreMailbox();
-  if (!S.loading && now() - S.at > 3000) refresh(cx);
+  if (!busy(S) && now() - S.at > 3000) refresh(cx);
   const openN = countOpen();
   // The header and the sidebar badge say what this list says: one count, from the list that is shown.
   if (S.at > 0 && !S.failed) publishCount(openN);
@@ -580,3 +600,8 @@ export function mailboxView(ws, t, cx) {
         .child(div().flex_1().text_size(T.text.xs).text_color(t.dim).child(String(items.length))))
       .children(items.map((it, i) => ws.navMark(row(t, it, `${g}-${i}`), navItem(it))))));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./mailbox.js";
+import { registerMod } from "./modreg.js";
+registerMod("mailbox", SELF_MOD);

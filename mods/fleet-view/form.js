@@ -18,7 +18,7 @@ import { decisionFormSpec, filledDecision } from "./decisionspec.js";
 import { selectable, refLinks } from "./selectable.js";
 import {
   fleetctl, ENGINES, engineOf, ENGINE_CHOICES, scrollY, MOD, demo, hostOs, rememberFocus, leadOf, OK, WARN, BAD, hp, hpCmd, installKey, looseSlug, loadSecrets, selectProject, openVm, loadProject, loadMachines, listProjects, listFleets, fleetctlFor, isLocalFleet, groupSpacedocksByFleet, clearSpacedockCache, samePath, renameSelection, spacedockSlug, startAgent, showCenter, button, toast, iconEl, clear, tile, grid,
-  say, isHerdrSlug, isEngineProject, engineRefusal, setLocalAttach, engineHas, formAvailable, sayArgv, } from "./lib.js";
+  say, isHerdrSlug, isEngineProject, engineRefusal, setLocalAttach, engineHas, formAvailable, sayArgv, freeTask, pause } from "./lib.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, inputState } from "./ownerkeep.js";
 import { bindDraft, clearDraft } from "./drafts.js";
 
@@ -28,6 +28,8 @@ import { bindDraft, clearDraft } from "./drafts.js";
 const NOT_WORDS = new Set(["secret-answer", "vm-password", "vm-sudo", "project-secrets", "vm-import"]);
 const WORD_TYPES = new Set([undefined, "text", "textarea"]);
 // Refusals of what was typed (nothing went anywhere): the dialog stays open with them, they are not sent again.
+/** How long the dialog of an answer stays open while fleetctl writes the answer down. */
+export const ANSWER_DIALOG_MS = 500;
 const TYPED_WRONG = /^(Choose an option|Write your decision|Required:|Decision id is missing)/;
 
 const ENGINE_FORMS = new Set(["project-edit", "project-secrets", "task-add", "task-assign", "agent-new", "message", "source-add", "source-edit"]);
@@ -657,16 +659,42 @@ export class Form {
     const miss = this.missing();
     if (miss) { this.error = `Required: ${miss.label}`; cx.notify(); return; }
     this.busy = true; this.error = ""; cx.notify();
+    // Task P30.SS1.SH1.T13: an answer's steps, for a proof run (decisions.js decStep).
+    const step = (s) => { if (this.p.kind === "decision") modOf("decisions", () => import("./decisions.js")).then((m) => m.decStep(this.p.decision?.id ?? this.p.decision?.key, s)).catch(() => {}); };
+    step("Record decision pressed");
     cx.spawn(async (cx) => {
       let input = null;
-      try { input = await this.keepWords(); } catch (e) {
+      try { input = await this.keepWords(); step(`kept: ${input ?? "nothing to keep"}`); } catch (e) {
+        step(`not kept: ${String(e?.message ?? e)}`);
         this.busy = false;
         this.error = `Not saved on this computer, so nothing was sent (${String(e?.message ?? e)}). Your words are still here.`;
         cx.notify();
         return;
       }
       let err = null;
-      try { err = await this.save(input); } catch (e) { err = String(e?.message ?? e) || "Could not save."; }
+      // Task P30.SS1.SH1.T13 (message 30): an answer whose words are kept needs no open dialog. fleetctl takes about two
+      // seconds to write it down; the page shows it decided at once, so the dialog goes after half a second and the answer ends
+      // on its own, as work of no view (work of the dialog ends with it). One that fails then says so in a notice.
+      const saved = (this.p.kind === "decision" && input ? freeTask(() => this.save(input)) : this.save(input))
+        .then((e) => ({ err: e ?? null }), (e) => ({ err: String(e?.message ?? e) || "Could not save." }));
+      if (this.p.kind === "decision" && input) {
+        const soon = await Promise.race([saved, pause(ANSWER_DIALOG_MS).then(() => null)]);
+        if (!soon) {
+          step("the dialog closes; the answer goes on");
+          freeTask(async () => {
+            const late = (await saved).err;
+            step(late ? `not saved: ${late}` : "saved");
+            if (!late) { sentOk(input); return; }
+            sentFailed(input, late);
+            toast("Kept, not delivered yet", `${late}\nYour words are kept on this computer and sent again until they land.`, "error");
+          }).catch(() => {});
+          this.clearDrafts();
+          this.close();
+          return;
+        }
+      }
+      err = (await saved).err;
+      step(err ? `not saved: ${err}` : "saved; the dialog closes");
       this.busy = false;
       if (err) {
         // Kept and sent again by itself: the dialog closes; the Decisions page shows it waiting.
@@ -875,7 +903,7 @@ export class Form {
       case "decision": {
         // The same options the dialog shows (filledDecision tops them up to 2 or more), so an index picks right.
         const d = filledDecision(p.decision ?? {});
-        return (await import("./decisions.js")).saveDecision(d, this.decisionPick(d), s("text"), input);
+        return (await modOf("decisions", () => import("./decisions.js"))).saveDecision(d, this.decisionPick(d), s("text"), input);
       }
       case "project-edit": {
         const sd = await this.resolveSpacedock();
@@ -909,7 +937,7 @@ export class Form {
       case "editor-custom": {
         const command = s("command");
         if (!command) return "Type the command that starts the editor.";
-        const ok = await (await import("./editorpick.js")).chooseEditor(p.machine, { command, kind: v.kind === "gui" ? "gui" : "terminal" });
+        const ok = await (await modOf("editorpick", () => import("./editorpick.js"))).chooseEditor(p.machine, { command, kind: v.kind === "gui" ? "gui" : "terminal" });
         return ok ? null : "Could not save the editor.";
       }
       case "vm-edit": {
@@ -931,7 +959,7 @@ export class Form {
       }
       case "vm-attach": {
         for (const m of v.machines ?? []) {
-          if (String(slug).startsWith("herdr-")) { await (await import("./lib.js")).setLocalAttach(slug, m, true); continue; }
+          if (String(slug).startsWith("herdr-")) { await (await modOf("lib", () => import("./lib.js"))).setLocalAttach(slug, m, true); continue; }
           const r = await hp(["project", "attach", m], { p: slug });
           if (!r.ok) return r.err;
         }
@@ -1035,7 +1063,7 @@ export class Form {
       case "snippet": {
         const title = s("title"), text = String(v.text ?? "");
         if (!title && !text.trim()) return "Write a title or some content.";
-        const { changeClips } = await import("./clipboard.js");
+        const { changeClips } = await modOf("clipboard", () => import("./clipboard.js"));
         const now = new Date().toISOString(), e = p.edit;
         const item = { id: e?.id ?? `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, kind: v.kind ?? "prompt", title, text, pinned: Boolean(e?.pinned), updated: now };
         const ok = await changeClips((all) => (e && all.some((x) => x.id === e.id) ? all.map((x) => (x.id === e.id ? { ...x, ...item } : x)) : [item, ...all]));
@@ -1313,3 +1341,8 @@ export function accessEditor(t, access, machines, idp, onChange) {
           .child(switchEl(t, `${idp}-su-${i}`, a.sudo, (cx) => { a.sudo = !a.sudo; if (a.sudo) a.on = true; onChange?.(cx); cx.notify(); }, !sudoAvail)));
     }));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./form.js";
+import { registerMod, modOf } from "./modreg.js";
+registerMod("form", SELF_MOD);

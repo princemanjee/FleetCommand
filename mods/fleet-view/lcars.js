@@ -10,7 +10,7 @@ import {
   openOverlay, closeOverlay, home, readTextFile, shared, setShared, checking,
 } from "herdr";
 import { ensureHistory, ensureSpend, moneyLine } from "./spendview.js";
-import { MOD, icon, hostOs, openPath, openSettings, showCenter, isCurrentBuild, repeat, listAllProjects, shipCounts, selectTab, tabsShown } from "./lib.js";
+import { MOD, everyPageRead, sharedReady, liveListed, liveListReady, icon, hostOs, openPath, openSettings, showCenter, isCurrentBuild, repeat, listAllProjects, shipCounts, runningAgents, selectTab, tabsShown } from "./lib.js";
 
 export const LAYOUT_STANDARD = "fleet-view";
 export const LAYOUT_LCARS = "fleet-view-lcars";
@@ -182,12 +182,15 @@ class LcarsPart {
     if (this.polling && Date.now() - this.polling < 60000) return;
     this.polling = Date.now();
     cx.spawn(async (c) => {
-      let next = null;
-      try { next = await shepherdr(); } catch {}
       // The bottom bar counts the fleet's own agents, not Herdr's panes in this window (task 161, note F11).
       if (this.part === "bottom") {
-        try { const f = shipCounts(await listAllProjects(), { tasksKnown: false }); if (JSON.stringify(f) !== JSON.stringify(this.fleet)) { this.fleet = f; c.notify(); } } catch {}
+        // Task P30.SS1.SH1.T13: each number is read as soon as its values are in, not at the next round 12 s later (the bar
+        // said 00 WORKING meanwhile), and before the look for a Shepherdr, whose refused connection can take seconds.
+        try { if (await sharedReady(c)) { ensureSpend(c, true); ensureHistory(c, true); } if (liveListed()) await liveListReady(); } catch {}
+        if (everyPageRead()) try { const all = await listAllProjects(), f = { ...shipCounts(all, { tasksKnown: false }), working: runningAgents(all).working }; if (JSON.stringify(f) !== JSON.stringify(this.fleet)) { this.fleet = f; c.notify(); } } catch {}
       }
+      let next = null;
+      try { next = await shepherdr(); } catch {}
       this.polling = 0;
       if (JSON.stringify(next) !== JSON.stringify(this.shep)) { this.shep = next; c.notify(); }
     });
@@ -333,6 +336,9 @@ class LcarsPart {
     const F = this.fleet;
     const N = statusCounts(F, crew, shared("mp.mailboxN"));
     const count = (s) => N[s] ?? 0;
+    // A count not read yet is a dash, never 00.
+    const read = everyPageRead() && (Boolean(F) || !liveListed());
+    const shown = (s) => (read || (s === "blocked" && Number.isFinite(shared("mp.mailboxN"))) ? two(count(s)) : "–");
     const away = (machines() ?? []).filter((m) => m.name).length;
     const clock = new Date(this.now).toTimeString().slice(0, 5);
     const elbow = div().id("lcars-menu").w(SIDE).h_full().flex_none().bg(C.gray).rounded_bl(40)
@@ -347,9 +353,9 @@ class LcarsPart {
         .child("MENU"));
     const status = div().w_full().flex_1().bg(C.gray).child(
       h_flex().size_full().bg(C.black).rounded_bl(22).items_center().gap(18).pl(18).pr(8).text_size(12).font_weight(700)
-        .child(div().text_color(C.blue).child(`${two(count("working"))} WORKING`))
-        .child(div().text_color(count("blocked") ? C.red : C.gray).child(`${two(count("blocked"))} NEED YOU`))
-        .child(div().text_color(C.gold).child(`${two(count("done"))} DONE`))
+        .child(div().text_color(C.blue).child(`${shown("working")} WORKING`))
+        .child(div().text_color(count("blocked") ? C.red : C.gray).child(`${shown("blocked")} NEED YOU`))
+        .child(div().text_color(C.gold).child(`${shown("done")} DONE`))
         .child(div().text_color(C.lilac).child(`${two(away + 1)} MACHINES`))
         .child(div().id("lcars-money").text_size(16).text_color(C.gold).cursor_pointer().hover((st) => st.opacity(0.7))
           .on_click(() => { setShared("mp.view", { kind: "spend" }); showCenter("mp-view"); }).child(moneyLine()))
@@ -375,3 +381,8 @@ export class LcarsSide extends LcarsPart { constructor() { super("side"); } }
 export class LcarsTabs extends LcarsPart { constructor() { super("tabs"); } }
 export class LcarsBottom extends LcarsPart { constructor() { super("bottom"); } }
 export class LcarsMachines extends LcarsPart { constructor() { super("machines"); } }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./lcars.js";
+import { registerMod } from "./modreg.js";
+registerMod("lcars", SELF_MOD);

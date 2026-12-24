@@ -12,6 +12,7 @@ import {
   say, isEngineProject, sendToAgent, showAgentTerminal,
   askFirstmateStart, reqTime,
   dropTaskCache, fleetctlFor, projectDir, sayArgv,
+  berthHome, fleetLabel, isLocalFleet,
 } from "./lib.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, markOf } from "./ownerkeep.js";
 import { bindDraft, clearDraft } from "./drafts.js";
@@ -129,6 +130,7 @@ export function taskPanel(host, t, tp) {
   if (tp.tab && host.tpTabAt !== tp.at) { host.tpTabAt = tp.at; host.tpTabs[key] = tp.tab; }
   const tab = TABS.includes(host.tpTabs[key]) ? host.tpTabs[key] : "overview";
   const w = x.worktree?.branch ? x.worktree : null;
+  const away = w || demo() ? null : berthHome(p, x.id); // the berth is in another machine's copy of this project
   if (tab === "changes" && w && !wtState(p, x) && demo()) wtLoad(null, p, x); // demo data is synchronous
   const setTab = (k, cx) => {
     host.tpTabs[key] = k;
@@ -219,7 +221,7 @@ export function taskPanel(host, t, tp) {
 
   let body;
   if (tab === "chat") body = chatTab(host, t, p, x, events, (it, i) => messageMenu(host, t, p, x, key, it, i, dropdown));
-  else if (tab === "changes") body = scrollY("mp-tp-scroll-ch", v_flex().flex_1().min_h(0).px(12).pt(12).pb(16).gap(16).child(changesTab(host, t, p, x, w)));
+  else if (tab === "changes") body = scrollY("mp-tp-scroll-ch", v_flex().flex_1().min_h(0).px(12).pt(12).pb(16).gap(16).child(changesTab(host, t, away?.p ?? p, x, w ?? away?.berth ?? null)));
   else if (tab === "terminal") body = scrollY("mp-tp-scroll-term", v_flex().flex_1().min_h(0).px(12).pt(12).pb(16).gap(12).child(terminalTab(host, t, p, x, w, live, events)));
   else body = scrollY("mp-tp-scroll", v_flex().flex_1().min_h(0).px(12).pt(12).pb(16).gap(16).child(overviewTab(host, t, p, x, w, live, prioDd, act)));
 
@@ -539,6 +541,7 @@ function changesTab(host, t, p, x, w) {
   return v_flex().gap(16)
     .child(v_flex().gap(6)
       .child(section("Worktree"))
+      .when(Boolean(w) && !isLocalFleet(p.fleet) && !demo(), (el) => el.child(div().id("mp-tp-wt-where").text_size(T.text.xs).text_color(t.dim).whitespace_normal().child(`On ${fleetLabel(p.fleet)}`)))
       .when(!w, (el) => el.child(div().text_size(T.text.xs).line_height(1.45).text_color(t.dim).whitespace_normal()
         .child(isEngineProject(p) ? `No berth yet. fleetctl dispatch ${x.id} gives a Commander its own berth and branch.` : `No worktree. An agent gets one with hp task start ${x.id} --source <name>: its own branch and folder.`)))
       .when(Boolean(w) && !wtState(p, x), (el) => el.child(h_flex().gap(8).items_center()
@@ -635,3 +638,8 @@ function worktreeRow(host, t, p, x, act) {
       act(cx, ["worktree", "prune", String(x.id)], { p: p.slug, as: "ty" }, "Worktree removed (branch kept)");
     }, sure ? "Click again: remove the worktree folder (the branch stays)" : "Prune worktree", { size: 24, color: sure ? BAD : undefined })));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./taskpanel.js";
+import { registerMod } from "./modreg.js";
+registerMod("taskpanel", SELF_MOD);

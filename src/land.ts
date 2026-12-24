@@ -55,10 +55,10 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { defaultBase } from "./berth.ts";
-import { isSelfMachine } from "./director.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
 import { cancelChecks } from "./check-procs.ts";
 import { SILO_DIR } from "./commission.ts";
+import { isSelfMachine } from "./director.ts";
 import { getFleetHome, readFleetSettings } from "./fleet-home.ts";
 import { runGitHidden } from "./git-run.ts";
 import { asRecorded, fromLedger, recordDetail } from "./item-detail.ts";
@@ -79,6 +79,7 @@ import {
   readLedger,
   withLedgerLock,
 } from "./ledger.ts";
+import { CHECK_CANCELLED } from "./merge-guard.ts";
 import type { Platform } from "./paths.ts";
 import {
   findItem,
@@ -88,7 +89,6 @@ import {
   requirePlan,
 } from "./plan-store.ts";
 import { processAlive } from "./proc.ts";
-import { CHECK_CANCELLED } from "./merge-guard.ts";
 import { entryOfTask, isSyncTask, landSyncRepo } from "./repo-sync.ts";
 import { publicPushProblem } from "./repo-visibility.ts";
 import { localSectorName } from "./sector-names.ts";

@@ -83,3 +83,8 @@ export function clipboardView(ws, t, openForm) {
       keys: { e: () => openForm("snippet", { edit: c }), p: (cx) => ws.clipChange(cx, (all) => all.map((x) => (x.id === c.id ? { ...x, pinned: !x.pinned } : x))) },
     }, true)), ws.contentW(), { min: 320, gap: T.sp.md })));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./clipboard.js";
+import { registerMod } from "./modreg.js";
+registerMod("clipboard", SELF_MOD);

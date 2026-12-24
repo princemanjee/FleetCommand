@@ -35,15 +35,15 @@ import {
   type HeredocRefusal,
   heredocRefusalMessage,
 } from "./heredoc-guard.ts";
-import { appendEvent, type LedgerOptions } from "./ledger.ts";
 import { herdrHomeDir } from "./install.ts";
+import { appendEvent, type LedgerOptions } from "./ledger.ts";
 import { selfCommand } from "./self-command.ts";
 import {
   checkFileWrite,
   checkShellWrite,
   patchTargets,
-  writeRefusalMessage,
   type WriteScope,
+  writeRefusalMessage,
 } from "./write-guard.ts";
 
 export const GUARD_REFUSED_EVENT = "guard.refused";

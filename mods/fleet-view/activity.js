@@ -701,3 +701,8 @@ export function actErrorsToday(slugs) {
 
 // Exposed for tests (node): parse lines without the app.
 export const _test = { newProject, ingest, actItemsOf: (P) => P.items, claudeTool, codexTool, shellKind, testSummary, patchKind };
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./activity.js";
+import { registerMod } from "./modreg.js";
+registerMod("activity", SELF_MOD);

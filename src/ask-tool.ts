@@ -34,17 +34,17 @@ import { type DecisionOption, optionsFromFlags } from "./decision-options.ts";
 import { answeredHolds } from "./hold.ts";
 import { type PlanOptions, readPlan } from "./plan-store.ts";
 import {
-  holdOfReport,
-  REPORT_SOURCE,
-  taskOfBerth,
-} from "./reported-decisions.ts";
-import {
   MAX_LINE,
   ReportError,
   type ReportOptions,
   report,
   resolveSpacedock,
 } from "./report.ts";
+import {
+  holdOfReport,
+  REPORT_SOURCE,
+  taskOfBerth,
+} from "./reported-decisions.ts";
 
 export * from "./ask-schema.ts";
 

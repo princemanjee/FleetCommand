@@ -11,10 +11,11 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { setShared, shared, notify } from "herdr";
 import {
-  demo, arr, planHomeFleetNow, fleetctlFor, fleetctlUrgent, isLocalFleet, button, card, empty, iconEl,
+  demo, arr, planHomeFleetNow, fleetctlFor, fleetctlUrgent, freeTask, isLocalFleet, button, card, empty, iconEl,
   listProjects, loadProject, liveAgent, projectBase, spacedockLabel, taskSets, taskCacheGen, selectProject, showCenter,
   OK, WARN, BAD, INFO,
- fleetLabel, liveUsable, liveStale, liveHere, liveRevNow, liveBearingsNow, liveFleetListingNow, liveProjectsNow, spacedockRootOf, noRootError, later, pause } from "./lib.js";
+ fleetLabel, liveUsable, liveStale, liveHere, liveRevNow, livePaged, warmPages, liveBearingsNow, liveFleetListingNow, liveProjectsNow, spacedockRootOf, noRootError, later, pause, livePollNow } from "./lib.js";
+import { afterDraw } from "./pagerefresh.js";
 import { skeleton } from "./ide.js";
 import { waitingInputs, markOf, RETRYING } from "./ownerkeep.js";
 import { selectable, refLinks } from "./selectable.js";
@@ -404,17 +405,22 @@ export const buildCount = () => BUILT.n;
 export function build(projects, sel = ALL_FLEETS) {
   BUILT.n++;
   const choices = fleetChoicesNow();
+  // The plan home and each fleet's rank are the same for the whole list: asked again for every decision they were where the
+  // runtime cut the page's draws off (task P30.SS1.SH1.T13, message 30).
+  const home = planHomeFleetNow();
+  const ranks = new Map();
+  const rankOf = (fleet) => { let r = ranks.get(fleet); if (r === undefined) ranks.set(fleet, (r = fleetRank(fleet, choices, home))); return r; };
   const answers = new Map();
   const groups = new Map();
   const groupOf = (key, name, path = "", fleet = "local") => {
     let g = groups.get(key);
     const f = isLocalFleet(fleet) ? "local" : String(fleet);
-    if (!g) { g = { key, fleet: f, project: name, path, items: [], plan: [], tasks: new Set(), ps: [] }; groups.set(key, g); }
+    if (!g) { g = { key, fleet: f, project: name, path, items: [], byKey: new Map(), plan: [], tasks: new Set(), ps: [] }; groups.set(key, g); }
     else {
       if (!g.path && path) g.path = path;
       // The group is named for its owning fleet (task P10.SS1.SH1.T75: the Mac's FleetCommand read "fleet fc-debian").
       // With the plan home known, the home's copy names it on every machine (task P10.SS1.SH1.T92).
-      const better = fleetRank(g.fleet, choices) === 2 ? fleetRank(f, choices) < 2 : Boolean(planHomeFleetNow()) && fleetRank(f, choices) < fleetRank(g.fleet, choices);
+      const better = rankOf(g.fleet) === 2 ? rankOf(f) < 2 : Boolean(home) && rankOf(f) < rankOf(g.fleet);
       if (g.fleet !== f && better) { g.fleet = f; if (path) g.path = path; }
     }
     return g;
@@ -429,21 +435,22 @@ export function build(projects, sel = ALL_FLEETS) {
       const fleet = itemFleet(it.fleet ?? r.fleet, g);
       // Task P8.SS1.SH1.T84: decisions travel with the project in git, so every machine with the project lists the
       // same decision. It is one row; the copy on this machine wins, so its answer is recorded here, not sent away.
-      let m = g.items.find((x) => x.key === it.key && (x.fleet === fleet || sameDecision(x, it)));
-      if (!m) { m = { ...it, path: it.path ?? g.path, fleet, answer: null, also: [] }; g.items.push(m); }
+      const same = g.byKey.get(it.key) ?? g.byKey.set(it.key, []).get(it.key);
+      let m = same.find((x) => x.fleet === fleet || sameDecision(x, it));
+      if (!m) { m = { ...it, path: it.path ?? g.path, fleet, answer: null, also: [] }; g.items.push(m); same.push(m); }
       // The best-ranked copy owns the row and gets the answer (task P10.SS1.SH1.T75: never a container's clone over the Mac).
-      else if (m.fleet !== fleet && fleetRank(fleet, choices) < fleetRank(m.fleet, choices)) Object.assign(m, { ...it, path: it.path ?? g.path, fleet, answer: m.answer, also: m.also });
+      else if (m.fleet !== fleet && rankOf(fleet) < rankOf(m.fleet)) Object.assign(m, { ...it, path: it.path ?? g.path, fleet, answer: m.answer, also: m.also });
       if (it.answer) {
         // Task P10.SS1.SH1.T75: an answer kept apart by where it was recorded. One recorded only in a container's
         // clone never reached the machine it was asked on, so it must not show that machine's open decision decided.
         const a = answers.get(m) ?? { direct: null, via: null };
-        const k = fleetRank(fleet, choices) === 2 ? "via" : "direct";
+        const k = rankOf(fleet) === 2 ? "via" : "direct";
         if (!a[k] || String(it.answer.at ?? "") > String(a[k].at ?? "")) a[k] = it.answer;
         answers.set(m, a);
       }
     }
   }
-  for (const [m, a] of answers) m.answer = a.direct ?? (fleetRank(m.fleet, choices) === 2 ? a.via : null);
+  for (const [m, a] of answers) m.answer = a.direct ?? (rankOf(m.fleet) === 2 ? a.via : null);
   // Answered from here and confirmed, though the bearings read last still list it open (task P2.SS1.SH1.T41).
   for (const g of groups.values()) for (const m of g.items) if (!m.answer) m.answer = doneAnswer(m.fleet, m.path ?? g.path, m.key);
   // Plan task P8.SS1.SH1.T52: a decision with fewer than two options on record shows the suggested ones, else
@@ -500,7 +507,7 @@ export function build(projects, sel = ALL_FLEETS) {
     const { copy: owner, decided } = projectOwner(g.ps, choices);
     if (owner) {
       const of = fleetName(owner.fleet);
-      if (decided || (fleetRank(g.fleet, choices) === 2 && fleetRank(of, choices) < 2)) {
+      if (decided || (rankOf(g.fleet) === 2 && rankOf(of) < 2)) {
         g.fleet = of;
         if (owner.path) g.path = owner.path;
       }
@@ -580,6 +587,11 @@ export function decisionsWaiting(projects = G.projects, sel = selectedFleet()) {
   const n = groups.reduce((t, g) => t + g.waiting, 0);
   return { n, level: groups.some((g) => g.level === "red") ? "red" : n ? "yellow" : null, groups };
 }
+/** The same number for a draw that shows only the count: the published one, so the draw never builds the groups for it. */
+export function waitingCount() {
+  const n = livePaged() && liveUsable() ? shared("mp.decisions")?.n : null;
+  return Number.isFinite(n) ? n : decisionsWaiting().n;
+}
 export const openDecisionCount = (projects, sel) => decisionsWaiting(Array.isArray(projects) ? projects : G.projects, sel).n;
 // The page header (toolbar.js): the same number the badge and the rows show.
 export function decisionsHeader() {
@@ -624,16 +636,28 @@ function warnUnsynced() {
 }
 // Task P10.SS1.SH1.T234: the owner's answers kept on this computer and not yet on record (the dialog closed on a failed
 // send, or the window was closed before it went): each with its words and why, sent again until it lands.
+// Task P30.SS1.SH1.T13: only one whose sending failed is an alarm. One on its way is being saved, and one on record whose copy
+// on another machine is late is recorded: both stood in red as "not yet delivered" a second after a good answer.
+export function waitingAnswers(rows) {
+  const n = (k) => (k === 1 ? "1 answer" : `${k} answers`);
+  const failed = rows.filter((s) => !s.delivered && s.err), saving = rows.filter((s) => !s.delivered && !s.err), copying = rows.filter((s) => s.delivered);
+  return {
+    bad: failed.length > 0,
+    title: [failed.length && `${n(failed.length)}: ${RETRYING.toLowerCase()}`, saving.length && `Saving ${n(saving.length)}`, copying.length && `${n(copying.length)} recorded, backup copy still being sent`].filter(Boolean).join(" · "),
+    mark: (s) => (s.delivered ? `Recorded${s.copyErr ? `; ${s.copyErr}` : ""}` : s.err ? markOf(s.input.id) : "Saving"),
+  };
+}
 function waitingAnswersBanner(t) {
   const rows = waitingInputs((x) => x.kind === "decision");
   if (!rows.length) return null;
-  return v_flex().id("mp-dec-waiting").px(T.pad.card).py(T.sp.md).gap(T.sp.xs).rounded(T.r.panel).bg(`${BAD}22`).border_1().border_color(BAD)
-    .child(h_flex().gap(T.sp.sm).items_center().child(iconEl("alert", BAD, 16))
-      .child(div().flex_1().min_w(0).text_size(T.text.lg).font_semibold().text_color(BAD).whitespace_normal()
-        .child(`${rows.length === 1 ? "1 answer" : `${rows.length} answers`}: ${RETRYING.toLowerCase()}`)))
+  const say = waitingAnswers(rows), color = say.bad ? BAD : INFO;
+  return v_flex().id("mp-dec-waiting").px(T.pad.card).py(T.sp.md).gap(T.sp.xs).rounded(T.r.panel).bg(`${color}22`).border_1().border_color(color)
+    .child(h_flex().gap(T.sp.sm).items_center().child(iconEl(say.bad ? "alert" : "check", color, 16))
+      .child(div().flex_1().min_w(0).text_size(T.text.lg).font_semibold().text_color(color).whitespace_normal()
+        .child(say.title)))
     .child(div().text_size(T.text.sm).text_color(t.foreground).whitespace_normal()
       .child("Kept on this computer, in the ledger and on the second machine; sent again every few seconds until each is on record."))
-    .children(rows.map((s, i) => selectable(t, `mp-sel-waiting-${i}`, `${s.input.where}${s.input.title ? ` · ${s.input.title}` : ""} · ${s.input.text}${markOf(s.input.id) ? ` · ${markOf(s.input.id)}` : ""}`, { color: BAD })));
+    .children(rows.map((s, i) => selectable(t, `mp-sel-waiting-${i}`, `${s.input.where}${s.input.title ? ` · ${s.input.title}` : ""} · ${s.input.text}${say.mark(s) ? ` · ${say.mark(s)}` : ""}`, { color: BAD })));
 }
 function unsyncedBanner(t) {
   const rows = unsyncedRows();
@@ -667,7 +691,12 @@ export function liveSync(force = false) {
   G.error = null;
   G.sel = sel;
   // An answer made here that the store now lists answered is confirmed: it needs no holding up any more.
-  for (const r of G.raw) for (const x of r.items ?? []) if (x.answer) G.done.delete(sugKey(x.fleet ?? r.fleet, x.path ?? r.path, x.key));
+  // Only when answers were made here (usually none): a key for every answered decision on each store batch (2,280 on the
+  // PC) ran past the runtime's limit, and the window then said the store stopped answering (task P30.SS1.SH1.T13).
+  if (G.done.size) {
+    const ids = new Set([...G.done.keys()].map((k) => k.slice(k.lastIndexOf("|") + 1)));
+    for (const r of G.raw) for (const x of r.items ?? []) if (x.answer && ids.has(String(x.key))) G.done.delete(sugKey(x.fleet ?? r.fleet, x.path ?? r.path, x.key));
+  }
   // While the store is down an answer made here is the only change that shows (D8): it stays until the store is back
   // and lists it answered, however long that takes.
   if (!liveStale()) for (const [k, e] of G.done) if (Date.now() - e.at >= DONE_MS) G.done.delete(k);
@@ -678,6 +707,22 @@ export function liveSync(force = false) {
   G.busy = 0;
   publishShared(G.projects);
   return true;
+}
+
+/**
+ * Task P30.SS1.SH1.T13: a draw that finds newer values keeps the rows it has and reads the new ones in a task of its own,
+ * then draws again. A page with no rows yet shows that it is reading for that moment: reading them inside its first draw
+ * ran past the runtime's limit.
+ */
+export function syncForDraw(cx, sel = selectedFleet()) {
+  if (!livePaged() || !liveUsable()) { liveSync(); return; }
+  if (G.at && G.sel === sel && G.liveRev === liveRevNow()) return;
+  if (G.syncing && Date.now() - G.syncing < 10000) return;
+  G.syncing = Date.now();
+  afterDraw(cx, async (cx) => {
+    try { await warmPages(); liveSync(); } finally { G.syncing = 0; }
+    cx.notify();
+  });
 }
 
 export async function loadDecisions(force = false) {
@@ -691,7 +736,7 @@ export async function loadDecisions(force = false) {
     return [];
   }
   // Task P26.SS4.SH1.T1: with the live store joined the page reads memory: no fleetctl program, no other machine.
-  if (liveUsable()) { liveSync(force); return G.raw; }
+  if (liveUsable()) { if (livePaged()) await warmPages(); liveSync(force); return G.raw; }
   if (!force && Date.now() - G.at < EVERY) return G.raw;
   if (G.busy && Date.now() - G.busy < 30000) {
     // A forced reload (after an answer) waits for the running one, which may have read the bearings before the
@@ -725,7 +770,12 @@ export async function loadDecisions(force = false) {
     G.unsynced = [...(merged.unsynced ?? []), ...(G.unsynced ?? []).filter((g) => got.length && !heard.has(g.fleet))];
     G.sel = sel;
     // A confirmed answer the bearings now list as answered needs no holding up any more.
-    for (const r of G.raw) for (const x of r.items ?? []) if (x.answer) G.done.delete(sugKey(x.fleet ?? r.fleet, x.path ?? r.path, x.key));
+    // Only when answers were made here (usually none): a key for every answered decision on each store batch (2,280 on the
+  // PC) ran past the runtime's limit, and the window then said the store stopped answering (task P30.SS1.SH1.T13).
+  if (G.done.size) {
+    const ids = new Set([...G.done.keys()].map((k) => k.slice(k.lastIndexOf("|") + 1)));
+    for (const r of G.raw) for (const x of r.items ?? []) if (x.answer && ids.has(String(x.key))) G.done.delete(sugKey(x.fleet ?? r.fleet, x.path ?? r.path, x.key));
+  }
     for (const [k, e] of G.done) if (Date.now() - e.at >= DONE_MS) G.done.delete(k);
     changed();
     // The spacedock list carries no plan: load each spacedock's plan, so its blocked tasks are shown too.
@@ -802,6 +852,16 @@ export async function decisionRoot(d, fleet = d?.fleet ?? "local", id = d?.id ??
   return name ? await spacedockRootOf(fleet, name) : "";
 }
 
+// Task P30.SS1.SH1.T13: each step of an answer, with its time, in shared "mp.decSave" (the last 40), so a proof run can
+// see where an answer that stays on "Working…" stopped: kept, folder found, fleetctl answer started and ended, closed.
+export function decStep(id, step) {
+  try {
+    const was = shared("mp.decSave");
+    const list = Array.isArray(was) ? was : [];
+    setShared("mp.decSave", [...list, { id: String(id ?? ""), step: String(step).slice(0, 300), at: Date.now() }].slice(-40));
+  } catch {}
+}
+
 // Called by the decision dialog (form.js). Answers the hold via `fleetctl answer`. Returns an error message or null.
 // `input` (task P10.SS1.SH1.T234): the owner input the answer carries (`answer --input`), so an answer sent again after a
 // restart answers once.
@@ -816,7 +876,9 @@ export async function saveDecision(given, choice, text, input = null) {
   const words = String(text ?? "");
   if (custom && words.trim() === "") return "Choose an option or write your decision.";
   const fleet = d.fleet ?? "local";
+  decStep(id, "looking up its folder");
   const path = await decisionRoot(d, fleet, id);
+  decStep(id, `folder: ${path || "none"}`);
   if (!path) return noRootError(d.spacedock ?? d.project, fleet);
   const texts = optTexts(d.options);
   let args;
@@ -836,8 +898,26 @@ export async function saveDecision(given, choice, text, input = null) {
   }
   if (!args) return "Choose an option or write your decision.";
   // The answer goes to the fleet that owns the decision: `fleetctl --fleet <f> answer ...`.
-  const r = await fleetctlUrgent(fleet, withInputArg(args, input));
-  return lockIn(fleet, path, id, r, [picked.join("; "), words.trim()].filter(Boolean).join(". "), d.path ?? "");
+  const said = [picked.join("; "), words.trim()].filter(Boolean).join(". ");
+  // Shown decided now, before fleetctl has written it down (that takes about two seconds here): on 23 Dec the owner saw his
+  // answer nowhere and gave it again two minutes later (task P30.SS1.SH1.T13, message 30). An answer that then fails is
+  // taken back, and the dialog or a notice says why.
+  const keys = markDone(fleet, [path, d.path ?? ""], id, said);
+  decStep(id, "shown decided");
+  let err = "The answer was not recorded.";
+  try {
+    decStep(id, `fleetctl answer on ${fleet}`);
+    const r = await fleetctlUrgent(fleet, withInputArg(args, input));
+    decStep(id, `fleetctl answer ended: ${r?.ok ? "ok" : String(r?.err ?? "failed").split(/\r?\n/)[0]}`);
+    err = await lockIn(fleet, path, id, r, said, d.path ?? "");
+  } finally {
+    if (err) {
+      for (const k of keys) G.done.delete(k);
+      changed();
+      publishShared(G.projects);
+    }
+  }
+  return err;
 }
 
 // Whether `fleetctl hold list --json` (one spacedock's open decisions) still lists decision `id`; null when the
@@ -874,6 +954,8 @@ async function confirmRead(fleet, path) {
 // Task P26.SS4.SH1.T1: how long an answer made here waits for the store to push it back before it is checked on its
 // spacedock. The feed puts a record within a second, so a long wait means the feed or the store is behind.
 export const LIVE_CONFIRM_MS = 20000;
+/** Task P30.SS1.SH1.T13: how long after an answer the store is polled for it. */
+export const LIVE_POLL_AFTER_MS = 4000;
 // `keys`: where markDone kept the answer. Task P10.SS1.SH1.T223: through `later` (lib.js), since a mod has no setTimeout;
 // the first answer that reached this code in a real window showed "`setTimeout` is not available" in the dialog.
 function confirmLater(fleet, path, id, keys) {
@@ -915,6 +997,9 @@ async function lockIn(fleet, path, id, r, said, rowPath = path) {
     // pushes it back after the watcher feeds it, and that confirms it (liveSync drops the held answer). If the store
     // has not pushed it back after LIVE_CONFIRM_MS, the decision's own spacedock is read once, as before.
     confirmLater(fleet, path, id, markDone(fleet, [path, rowPath], id, said));
+    // Task P30.SS1.SH1.T13: the store is asked again shortly after (the watcher feeds the record within a second or two),
+    // so the saved copy holds the answer; waiting for the 5-minute poll, a window closed meanwhile reopened showing it open.
+    later(G.pollAfterMs ?? LIVE_POLL_AFTER_MS, () => livePollNow());
   } else {
     const check = await confirmRead(fleet, path);
     const open = check.ok ? stillOpen(check.out, id) : null;
@@ -935,7 +1020,8 @@ async function lockIn(fleet, path, id, r, said, rowPath = path) {
   // minutes behind the page's other reads, and the dialog stayed on "Working…" all that time. The page shows the
   // answer at once (G.done) and redraws when the reload ends.
   G.at = 0;
-  G.after = loadDecisions(true).catch(() => {});
+  // Task P30.SS1.SH1.T13: as work of no view; started from the dialog it ended when the dialog closed.
+  G.after = freeTask(() => loadDecisions(true)).catch(() => {});
   return err;
 }
 
@@ -1022,7 +1108,7 @@ export async function decisionById(id) {
 const ALERT = { red: ["Red alert · work is stopped waiting on you", BAD], yellow: ["Yellow alert · work continues while these wait", WARN] };
 const openTask = ({ x, p }) => (_e, cx) => {
   selectProject(p.slug, "tasks"); showCenter("mp-view");
-  import("./taskpanel.js").then((m) => m.openTaskPanel(p.slug, x.id)).catch(() => {});
+  modOf("taskpanel", () => import("./taskpanel.js")).then((m) => m.openTaskPanel(p.slug, x.id)).catch(() => {});
   cx?.stop_propagation?.();
 };
 
@@ -1033,14 +1119,14 @@ const recText = (d) => {
 };
 const reasonOf = (d, text) => { const r = (d.details ?? []).find((x) => x.text === text)?.reason; return r ? `: ${r}` : ""; };
 export function decisionsView(ws, t, cx, openForm) {
-  liveSync(); // the live values, when the store is joined: the page draws from memory (task P26.SS4.SH1.T1)
   const sel = selectedFleet();
-  if ((!G.at && !G.busy) || G.sel !== sel) cx.spawn(async (cx) => { await loadDecisions(G.sel !== sel); cx.notify(); if (await ensureSuggestions().catch(() => false)) cx.notify(); });
+  syncForDraw(cx, sel); // the live values, when the store is joined: the page draws from memory (task P26.SS4.SH1.T1)
+  if ((!G.at && !G.busy) || G.sel !== sel) afterDraw(cx, async (cx) => { await loadDecisions(G.sel !== sel); cx.notify(); if (await ensureSuggestions().catch(() => false)) cx.notify(); });
   // A suggestion that did not come is asked for again while the page is open (never a final no-answer).
   else if (Date.now() - (G.sugAt ?? 0) >= RETRY_MS && !G.sugRun) {
     G.sugRun = true;
     G.sugAt = Date.now();
-    cx.spawn(async (cx) => { try { if (await ensureSuggestions().catch(() => false)) cx.notify(); } finally { G.sugRun = false; } });
+    afterDraw(cx, async (cx) => { try { if (await ensureSuggestions().catch(() => false)) cx.notify(); } finally { G.sugRun = false; } });
   }
   // G.projects holds each spacedock with its plan (loadDecisions); the workspace's list has no tasks.
   const all = G.projects?.length ? G.projects : Array.isArray(ws?.projects) ? ws.projects : [];
@@ -1245,3 +1331,8 @@ export function decisionsView(ws, t, cx, openForm) {
     .when(shown.length === 0, (el) => el.child(empty(t, G.tab === "prompts" ? "No permission prompt waits on you." : `Nothing waits on you in ${fname}.`)))
     .children(shown.map(group));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./decisions.js";
+import { registerMod, modOf } from "./modreg.js";
+registerMod("decisions", SELF_MOD);

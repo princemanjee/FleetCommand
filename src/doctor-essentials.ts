@@ -14,18 +14,16 @@ import { berthRootOf } from "./berth.ts";
 import { readSectorDiskStatus, sectorDiskLine } from "./disk-guard.ts";
 import { getFleetHome, thisSector } from "./fleet-home.ts";
 import { coreStatus, coreStatusLine } from "./hc-cli.ts";
+import { createHcClient } from "./herdr/client.ts";
+import { connectHc } from "./herdr/transport.ts";
+import { herdrIconLine } from "./insignia-cli.ts";
+import { findHerdrApp, herdrHomeDir } from "./install.ts";
 import {
   chooseLinuxStore,
   linuxStoreLine,
   secretValuesFile,
 } from "./linux-secrets.ts";
 import { secretsKeychain } from "./mac-secrets.ts";
-import { namesWithoutValue } from "./secret-store.ts";
-import { missingValuesLine } from "./secret-sync.ts";
-import { herdrIconLine } from "./insignia-cli.ts";
-import { createHcClient } from "./herdr/client.ts";
-import { connectHc } from "./herdr/transport.ts";
-import { findHerdrApp, herdrHomeDir } from "./install.ts";
 import { fsIsFile, joinPath, type Platform, resolveProgram } from "./paths.ts";
 import { findRepoRoot } from "./plan-store.ts";
 import {
@@ -33,8 +31,10 @@ import {
   releaseBinFolder,
   releaseUpgradeCommand,
 } from "./release-install.ts";
+import { namesWithoutValue } from "./secret-store.ts";
+import { missingValuesLine } from "./secret-sync.ts";
 import { installedUiDigest, memberBuildLines } from "./sector-builds.ts";
-import { strayCpuLines, type StrayCpuLine } from "./stray-cpu.ts";
+import { type StrayCpuLine, strayCpuLines } from "./stray-cpu.ts";
 import { getVersion } from "./version.ts";
 import { runningWatcher, watcherPaths } from "./watcher.ts";
 import { FLEET_LAYOUTS, SWITCH_COMMAND, shownLayout } from "./window-layout.ts";

@@ -2,14 +2,16 @@
 // whether each answers, and the launch agents that bring the Mac's back. The probes are in src/mac-services.ts,
 // the hosts and the list in src/services.ts.
 import { getFleetHome, listSpacedocks, thisSector } from "./fleet-home.ts";
+import { createHcClient } from "./herdr/client.ts";
+import { connectHc, type HcSession } from "./herdr/transport.ts";
 import {
   type Answer,
   agentLabel,
   checkAll,
-  probe,
   ensureService,
   formatCheck,
   installAgents,
+  probe,
   type Runner,
   readServices,
   realRun,
@@ -18,17 +20,14 @@ import {
   servicesPath,
 } from "./mac-services.ts";
 import { type MailboxOptions, say } from "./mailbox.ts";
+import { homePeers, type SectorEntry } from "./plan-home-cli.ts";
+import { execOnSector, listSectors } from "./sector.ts";
 import {
   formatList,
   listRows,
   localServices,
   recordCheck,
 } from "./services.ts";
-
-import { createHcClient } from "./herdr/client.ts";
-import { connectHc, type HcSession } from "./herdr/transport.ts";
-import { execOnSector, listSectors } from "./sector.ts";
-import { homePeers, type SectorEntry } from "./plan-home-cli.ts";
 import { migrate } from "./services-migrate.ts";
 import { type ExecOn, moveService } from "./services-move.ts";
 /** The owner's name in the team chat (FleetView's HUMAN_NAME). */

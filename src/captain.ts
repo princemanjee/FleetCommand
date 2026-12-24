@@ -19,17 +19,17 @@
 // Captain writes to the First Mate's, `.fleet/ledger/inbox/mate-<ship>/`. Each message and each
 // acknowledgement is one ledger record (`captain.message`, `captain.ack`).
 
-import type { RoutingResolver } from "./launch-route.ts";
 import { existsSync } from "node:fs";
 import {
+  type ShipClass as AdapterClass,
   closeAgent,
   launchAgent,
-  type ShipClass as AdapterClass,
 } from "./adapters.ts";
+import { placementLabels } from "./agent-window.ts";
 import {
   type BridgeLog,
-  type CaptainRecord,
   BridgeLogError,
+  type CaptainRecord,
   promoteToCaptain,
   readBridgeLog,
   setCaptain,
@@ -37,12 +37,11 @@ import {
 import { admiralInbox, planetOf } from "./chain.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
-import { placementLabels } from "./agent-window.ts";
 import {
+  herdrTabOf,
   LABEL_ROLE,
   LABEL_SHIP,
   LABEL_SPACEDOCK,
-  herdrTabOf,
   type WindowNamer,
 } from "./dispatch.ts";
 import { repoName } from "./fleet-home.ts";
@@ -54,6 +53,7 @@ import {
   InboxError,
   sendInbox,
 } from "./inbox.ts";
+import type { RoutingResolver } from "./launch-route.ts";
 import { appendEvent, type LedgerOptions } from "./ledger.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import {

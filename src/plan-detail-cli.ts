@@ -2,8 +2,8 @@
 // view shows for one task or work item, and fill the detail of work done before recording began from the ledger
 // and the agents' chat transcripts.
 
-import { thisSector } from "./fleet-home.ts";
 import { homedir } from "node:os";
+import { thisSector } from "./fleet-home.ts";
 import {
   defaultProjectsDir,
   emptyFound,
@@ -15,15 +15,15 @@ import {
   type TranscriptRoot,
 } from "./item-detail.ts";
 import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
-import { type TaskTokens, tokensByTask } from "./token-views.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import {
   findItem,
+  PlanError,
   type PlanItem,
   type PlanOptions,
-  PlanError,
   requirePlan,
 } from "./plan-store.ts";
+import { type TaskTokens, tokensByTask } from "./token-views.ts";
 
 interface Io {
   out: (line: string) => void;

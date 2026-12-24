@@ -3,6 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { keysSection } from "../scripts/livestore-keys-table.ts";
 import type { LedgerRecord } from "../src/ledger.ts";
 import {
   type ActivityValue,
@@ -19,9 +20,9 @@ import {
   dockPassChanges,
   idToken,
   type KeyChange,
+  type LogLine,
   largestPerBucket,
   liveKey,
-  type LogLine,
   machinePassChanges,
   nameToken,
   parseLiveKey,
@@ -42,7 +43,6 @@ import {
   WATCHER_SOURCES,
 } from "../src/livestore-pages.ts";
 import { PAGES } from "../src/screen-check-render.ts";
-import { keysSection } from "../scripts/livestore-keys-table.ts";
 
 const FIX = join(import.meta.dir, "fixtures", "livestore");
 const ledger = (name: string): LedgerRecord[] =>
@@ -303,6 +303,11 @@ describe("records the fixtures lack, built in the shape their writers use", () =
     expect(
       get(two.values, "decisions", liveKey(FC, "asks-first-mate")),
     ).toBeUndefined();
+    // "admiral" is the owner too: the name the First Mate writes to (the window's lib.js HUMAN reads it so).
+    const mate = replayLedger(FC, [say("5", "first-mate", "admiral")]);
+    expect(
+      get(mate.values, "decisions", liveKey(FC, "asks-first-mate")),
+    ).toBeDefined();
     // The owner writing to everyone answers nobody.
     const three = replayLedger(FC, [say("4", "ty", "all")], one.values);
     expect(

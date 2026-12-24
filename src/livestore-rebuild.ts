@@ -11,12 +11,14 @@
 // `.part.<i>` keys), suggested options (`*.suggest.*`), bugs, assimilations, and an agent's live status
 // as the watcher saw it (kept inside the agent's value; an agent key with only a live status is kept).
 //
+// Each spacedock's summary (livestore-summary.ts) is made again from the values as they are after that.
+//
 // When it is done the feed's kept positions and plan hashes are set to what the rebuild read, so the feed sends
 // nothing twice and resends anything it put after the rebuild read a ledger.
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { listSpacedocks } from "./fleet-home.ts";
-import { ledgerPath, parseLedgerLine, type LedgerRecord } from "./ledger.ts";
+import { type LedgerRecord, ledgerPath, parseLedgerLine } from "./ledger.ts";
 import {
   type Hashes,
   PLAN_HASHES_FILE,
@@ -54,6 +56,7 @@ import {
   type NatsConn,
   streamSubjects,
 } from "./livestore-nats.ts";
+import { SUMMARY_ID, Summaries } from "./livestore-summary.ts";
 import { storeDir } from "./livestore-users.ts";
 import { planPath } from "./plan-store.ts";
 import { readSecret, type SecretOptions } from "./secret-store.ts";
@@ -293,6 +296,7 @@ export async function rebuild(o: RebuildOptions): Promise<RebuildResult> {
       const at = id.indexOf("/");
       const bucket = id.slice(0, at) as Bucket;
       const key = id.slice(at + 1);
+      if (bucket === "spacedocks" && key.endsWith(`.${SUMMARY_ID}`)) continue; // below
       const watcherOnly =
         bucket === "agents" &&
         v !== null &&
@@ -304,6 +308,31 @@ export async function rebuild(o: RebuildOptions): Promise<RebuildResult> {
       }
       dels.push({ bucket, key });
     }
+    // The summaries of what the store holds once those are in, as the watcher works them out from what it puts.
+    const summaries = new Summaries();
+    const after = new Map(have);
+    for (const p of puts) after.set(`${p.bucket}/${p.key}`, p.value);
+    for (const d of dels) after.delete(`${d.bucket}/${d.key}`);
+    for (const [id, v] of after) {
+      const at = id.indexOf("/");
+      summaries.note(id.slice(0, at), id.slice(at + 1), v);
+    }
+    const summed = new Set<string>();
+    for (const ch of summaries.changes()) {
+      if (ch.op !== "put") continue;
+      const id = `${ch.bucket}/${ch.key}`;
+      summed.add(id);
+      held[ch.bucket] = (held[ch.bucket] ?? 0) + 1;
+      if (canon(have.get(id)) !== canon(ch.value))
+        puts.push({ bucket: ch.bucket, key: ch.key, value: ch.value });
+    }
+    for (const id of have.keys())
+      if (
+        id.startsWith("spacedocks/") &&
+        id.endsWith(`.${SUMMARY_ID}`) &&
+        !summed.has(id)
+      )
+        dels.push({ bucket: "spacedocks", key: id.slice(11) });
     const appends = [...want.log].filter(([s]) => !logHave.has(s));
     let logUnbacked = 0;
     for (const s of logHave) if (!want.log.has(s)) logUnbacked++;

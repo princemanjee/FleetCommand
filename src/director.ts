@@ -50,17 +50,17 @@ import {
   spacedockNameOf,
 } from "./dispatch.ts";
 import {
+  type RefusedRoute,
+  readRefusedRoutes,
+  refusedFor,
+} from "./empty-done.ts";
+import {
   getFleetHome,
   listSpacedocks,
   spacedockMirrorDir,
   thisSector,
 } from "./fleet-home.ts";
 import type { MachineView, Terminal } from "./herdr/types.ts";
-import {
-  type RefusedRoute,
-  readRefusedRoutes,
-  refusedFor,
-} from "./empty-done.ts";
 import { appendEvent } from "./ledger.ts";
 import {
   countFetchTimeouts,
