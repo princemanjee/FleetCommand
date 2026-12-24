@@ -54,6 +54,7 @@ import {
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { findItem, findRepoRoot, PlanError, readPlan } from "./plan-store.ts";
 import { REPORT_KIND, REPORT_STATES } from "./report.ts";
+import { RESUME_EVENT } from "./resume.ts";
 import {
   dispatchSession,
   type PreflightDeps,
@@ -61,6 +62,7 @@ import {
   type SessionPreflight,
 } from "./session-preflight.ts";
 import { TASK_BRANCH_PREFIX } from "./ship-merge.ts";
+import { SUPERVISOR_SKIPPED_KIND } from "./supervisor-log.ts";
 
 export const TEARDOWN_EVENT = "ship.teardown";
 /** Where the report of a torn-down Task is kept, under the spacedock's silo. */
@@ -177,6 +179,28 @@ export function lastStatusEver(
   return undefined;
 }
 
+/**
+ * Why the watcher's last try did not start `task` again (task P30.SS1.SH1.T31): the `not_started` of
+ * its `supervisor.skipped` record. Null when there is none since the latest dispatch or start.
+ */
+export function lastNotStarted(
+  records: readonly LedgerRecord[],
+  task: string,
+  platform: Platform = process.platform as Platform,
+): string | null {
+  for (let i = records.length - 1; i >= 0; i--) {
+    const r = records[i] as LedgerRecord;
+    if (!sameTask(r.data?.task, task, platform)) continue;
+    if (r.kind === DISPATCH_EVENT || r.kind === RESUME_EVENT) return null;
+    if (
+      r.kind === SUPERVISOR_SKIPPED_KIND &&
+      typeof r.data?.not_started === "string"
+    )
+      return r.data.not_started;
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // The map of Tasks to terminals
 
@@ -215,6 +239,8 @@ export interface TaskRow {
   report: { state: string; line: string; ts: string } | null;
   /** Whether its native session can be resumed (task P16.SS1.SH1.T2); read-only. */
   session: SessionPreflight;
+  /** Why the watcher did not start it again, when it stopped responding and the last try was refused. */
+  not_started: string | null;
   /** What to run next, in words, naming the commands. */
   next: string;
   /**
@@ -374,6 +400,25 @@ export async function rebuildTaskMap(
     const status = lastStatus(history.reports);
     const dispatched = history.dispatch;
     const ship = dispatched?.data?.ship;
+    const notStarted =
+      state === "stopped responding"
+        ? lastNotStarted(records, task, p.platform)
+        : null;
+    const advised = withSessionAdvice(
+      adviceFor(root, task, state, status, p),
+      state,
+      preflightSession(
+        dispatched === null
+          ? null
+          : dispatchSession(
+              records,
+              records.indexOf(dispatched),
+              task,
+              (a, b) => sameTask(a, b, p.platform),
+            ),
+        { home: deps.home, ...deps.preflight },
+      ),
+    );
     rows.push({
       task,
       ship: typeof ship === "string" ? ship : null,
@@ -398,21 +443,13 @@ export async function rebuildTaskMap(
         status === null
           ? null
           : { state: status.state, line: status.line, ts: status.ts },
-      ...withSessionAdvice(
-        adviceFor(root, task, state, status, p),
-        state,
-        preflightSession(
-          dispatched === null
-            ? null
-            : dispatchSession(
-                records,
-                records.indexOf(dispatched),
-                task,
-                (a, b) => sameTask(a, b, p.platform),
-              ),
-          { home: deps.home, ...deps.preflight },
-        ),
-      ),
+      ...advised,
+      not_started: notStarted,
+      ...(notStarted === null
+        ? {}
+        : {
+            next: `the watcher did not start it again: ${notStarted}; ${advised.next}`,
+          }),
     });
   }
   return rows.sort((a, b) => a.task.localeCompare(b.task));
