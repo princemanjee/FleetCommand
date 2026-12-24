@@ -3712,13 +3712,13 @@ function agentsNamed(list, name) {
 /**
  * Whether the terminal now at a dispatched agent's address is another program's. An address is used again when the terminal
  * core starts anew: the Mac's agent of an ended Task held "t1" for days, and whatever ran in t1 made it "Working" (task
- * P30.SS1.SH1.T13). A terminal dispatch started says its Task; one that says none is this agent's only under its name.
+ * P30.SS1.SH1.T13). A terminal dispatch started has its Task and its agent's name; one with neither is a shell somebody opened.
  */
 export function othersTerminal(x, agent) {
   if (!x || !agent?.task) return false;
   const task = x.labels?.["fleet.task"];
   if (task) return String(task) !== String(agent.task);
-  return Boolean(x.name) && String(x.name) !== String(agent.name);
+  return String(x.name ?? "") !== String(agent.name);
 }
 // ix: a liveIndex() shared by the lookups of one render (a view that looks up many agents builds it once).
 export function liveAgent(project, name, ix = turnIndex()) {

@@ -82,10 +82,10 @@ describe("agents of another machine", () => {
       other({ name: "x", labels: { "fleet.task": "P1.SS1.SH1.T1" } }, a),
     ).toBe(false);
     expect(other({ name: "cmd-a" }, a)).toBe(false);
-    expect(other({ address: "t1" }, a)).toBe(false);
+    expect(other({ address: "t1" }, a)).toBe(true);
     expect(other({ name: "x" }, { name: "first-mate" })).toBe(false);
     const ix = {
-      terminalAt: () => ({ address: "t1", name: "t1", state: "live" }),
+      terminalAt: () => ({ address: "t1", state: "live" }),
       agentAt: () => ({ address: "t1", status: "working" }),
       agentInNamedTab: () => undefined,
       spaceNamed: () => undefined,
