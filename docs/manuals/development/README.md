@@ -385,8 +385,8 @@ Run `bun run docs:site` only to read the site on your own machine.
 
 ### The docs update publishes itself
 
-Merged work that changes the manuals publishes the site by itself, on a machine where Docker answers, and says so once in the First Mate chat.
-Only a failed publish opens a decision, "The manuals changed: publish the docs update?", and there is never more than one. With `[docs] auto_publish = false` in `.fleet/ops.toml`, every manuals change asks instead.
+Merged work that changes the manuals opens one decision, "The manuals changed: publish the docs update?", and there is never more than one.
+With `[docs] auto_publish = true` in `.fleet/ops.toml`, it publishes the site by itself instead, on a machine where Docker answers, and says so once in the First Mate chat; only a failed publish then opens the decision.
 Choosing **Publish the docs update** runs `bun run pages:publish` once for all of them, on a machine where Docker answers: this one, else the Mac named in `.verify-sectors.json`. The decision then shows on the Decisions page whether it is publishing, published, or why it failed; `fleetctl hold publish-docs <id>` tries again. **Not now** publishes nothing.
 When the build machine cannot push, the machine that took the answer brings the staged `gh-pages` commit back over ssh and pushes it, and the decision says where it pushed.
 Details: [the docs update decision](../../development.md#the-docs-update-decision-task-p2ss1sh1t20).

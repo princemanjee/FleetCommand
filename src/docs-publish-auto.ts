@@ -1,6 +1,5 @@
-// The docs update publishes itself (task P10.SS1.SH1.T153). The owner answered "Publish the docs update"
-// about 42 times, and his rule is that an approved outward action is not held for his authorization a
-// second time. So when a merge to the default branch changes the manuals' sources, the publish
+// The docs update can publish itself (task P10.SS1.SH1.T153), when `[docs] auto_publish = true` in
+// `.fleet/ops.toml`. Then, when a merge to the default branch changes the manuals' sources, the publish
 // (`bun run pages:publish`, built where Docker answers: src/docs-publish-run.ts) starts at once, in the
 // background, with no decision opened. The Ship's Log (the ledger) gets one `docs.publish` line carrying the
 // commit; the First Mate is woken only when the publish fails (`docs.publish_failed`, once).
@@ -9,7 +8,8 @@
 // the running job publishes the tip again when it finishes (only if the manuals changed since). A failed
 // commit is not retried until the branch moves, so a broken publish wakes once, not on every look.
 //
-// `[docs] auto_publish = false` in `.fleet/ops.toml` turns it back to asking (src/docs-publish.ts).
+// Absent or `false`, the owner is asked (src/docs-publish.ts): automatic publishing is not approved by
+// default (task P10.SS1.SH1.T228).
 import { spawn } from "node:child_process";
 import {
   closeSync,
@@ -65,7 +65,7 @@ export interface AutoState {
 /** Whether a merge that changes the manuals publishes without asking: the charter's `[docs] auto_publish`. */
 export function autoPublishOn(root: string, o: PlanOptions = {}): boolean {
   try {
-    return loadCharter(root, o).charter.docs?.auto_publish ?? true;
+    return loadCharter(root, o).charter.docs?.auto_publish ?? false;
   } catch {
     return false; // no readable charter: ask, as before
   }
