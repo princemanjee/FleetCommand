@@ -8,7 +8,7 @@ import { setShared } from "herdr";
 import { h_flex, v_flex } from "gpui-base";
 import { T } from "./tokens.js";
 import { runRefresh } from "./pagerefresh.js";
-import { hp, everyPageRead, liveSpendRead, liveSpendRev, liveUsable, liveJoined, isLocalFleet, showCenter, card, cardHeader, empty, OK, WARN, BAD, INFO, fmtTok, machineShort, fleetLabel, fleetOrder } from "./lib.js";
+import { hp, sharedRead, liveSpendRead, liveSpendRev, liveUsable, liveJoined, isLocalFleet, showCenter, card, cardHeader, empty, OK, WARN, BAD, INFO, fmtTok, machineShort, fleetLabel, fleetOrder } from "./lib.js";
 import { ring } from "./charts.js";
 import { skeleton } from "./ide.js";
 import { ALL, selectedFleet, targetFleets, loadFleetChoices, mergeSpendPanels, fleetBar } from "./fleetsel.js";
@@ -295,7 +295,7 @@ export const readBusy = (st, now = Date.now()) => Boolean(st?.loading) && now - 
 // Dashboard's "Spend today" tile (P8.SS1.SH1.T39) share this one read and its answer.
 // `whole`: the whole fleet's money, whatever the selector says (bug B19; every page but the Spend page).
 export function ensureSpend(cx, whole = false) {
-  if (!everyPageRead()) return;
+  if (!sharedRead()) return;
   const st = whole ? wholeSpend() : S;
   if (!readBusy(st) && (Date.now() - st.at > 30000 || st.sel !== wantOf(st) || (liveJoined() && st.rev !== liveSpendRev()))) refresh(cx, st);
 }
@@ -429,7 +429,7 @@ function refreshHistory(cx, H) {
   });
 }
 export function ensureHistory(cx, whole = false) {
-  if (!everyPageRead()) return;
+  if (!sharedRead()) return;
   const h = whole ? wholeHistory() : H, st = whole ? wholeSpend() : S;
   // Read again at once when the month counted a fleet this history did not read (P8.SS1.SH1.T48).
   const behind = h.fleets && st.fleets && st.sel === h.sel && st.fleets.some((f) => !h.fleets.includes(f));

@@ -315,6 +315,18 @@ describe("the bars of every page before anything was read", () => {
     }
   });
 
+  test("what waits for the shared values starts when they are in, not at the next round", async () => {
+    wait(true);
+    const cx: Any = {
+      timer: { after: (ms: number, f: () => void) => void setTimeout(f, ms) },
+    };
+    expect(await lib.sharedReady(cx, 60)).toBe(false);
+    setTimeout(() => wait(false), 60);
+    const from = Date.now();
+    expect(await lib.sharedReady(cx)).toBe(true);
+    expect(Date.now() - from).toBeLessThan(1000);
+  });
+
   test("a gateway total of nothing waits for the session logs", () => {
     const panel = { total: { requests: 0, cost_usd: 0 } };
     expect(spend.usageUnread([], [{ fleet: "local" }], null)).toBe(true);
