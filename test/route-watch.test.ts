@@ -100,8 +100,13 @@ function startFake(port = 0): Promise<Fake> {
 }
 
 /** A scripted core: one machine in a given state and an idle First Mate terminal. */
-function scriptedCore(machineState: string, mate = true) {
+function scriptedCore(
+  machineState: string,
+  mate = true,
+  more: Record<string, unknown>[] = [],
+) {
   const sent: string[] = [];
+  const sentTo: string[] = [];
   const connect = async () =>
     ({
       request: async (method: string, params: Record<string, unknown>) => {
@@ -114,26 +119,30 @@ function scriptedCore(machineState: string, mate = true) {
           };
         if (method === "terminal.list")
           return {
-            terminals: mate
-              ? [
-                  {
-                    address: "fm1",
-                    labels: { [ROLE_LABEL]: FIRST_MATE_ROLE },
-                    state: "live",
-                    status: { state: "idle" },
-                  },
-                ]
-              : [],
+            terminals: [
+              ...(mate
+                ? [
+                    {
+                      address: "fm1",
+                      labels: { [ROLE_LABEL]: FIRST_MATE_ROLE },
+                      state: "live",
+                      status: { state: "idle" },
+                    },
+                  ]
+                : []),
+              ...more,
+            ],
           };
         if (method === "terminal.send") {
           sent.push(params.text as string);
+          sentTo.push(params.terminal as string);
           return { turn: 1 };
         }
         throw new Error(`unexpected ${method}`);
       },
       close() {},
     }) as never;
-  return { connect, sent };
+  return { connect, sent, sentTo };
 }
 
 function settings(home: string, s: Record<string, unknown>): void {
@@ -245,6 +254,49 @@ describe("StarFleet Command goes down and comes back", () => {
       expect(listInbox(repo, "t1", {}).length).toBe(2);
       const after = await route(["status", "--json"], home, core);
       expect(after.body.held_ships).toEqual([]);
+    } finally {
+      await back.stop();
+    }
+  });
+
+  test("the recovery line is not typed into a terminal left with only a shell (P30.SS1.SH1.T30)", async () => {
+    const home = join(base, "home-shell");
+    const fake = await startFake();
+    settings(home, { starfleet_command: `http://127.0.0.1:${fake.port}` });
+    await sampleRepo(home, "repo-shell");
+    const labels = {
+      "fleet.role": "commander",
+      "fleet.class": "claude-code",
+      "fleet.spacedock": "repo-shell",
+      "fleet.task": "t1",
+    };
+    const zsh = ["/bin/zsh", "-l"];
+    const core = scriptedCore("connected", true, [
+      {
+        address: "shell1",
+        argv: zsh,
+        foreground: { argv: zsh, cwd: "/", name: "zsh", pid: 7 },
+        labels,
+        state: "live",
+        status: null,
+      },
+      {
+        address: "agent1",
+        argv: ["claude"],
+        labels,
+        state: "live",
+        status: { state: "idle" },
+      },
+    ]);
+    await route(["check", "--json"], home, core);
+    await fake.stop();
+    await route(["check", "--json"], home, core);
+    const back = await startFake(fake.port);
+    try {
+      const resumed = await route(["check", "--json"], home, core);
+      expect(resumed.body.changed).toBe("resumed");
+      expect(core.sentTo).toContain("agent1");
+      expect(core.sentTo).not.toContain("shell1");
     } finally {
       await back.stop();
     }

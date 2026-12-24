@@ -9,7 +9,7 @@
 //  - It answers again: the held Ships are resumed (`ship.resumed`, Commanders told to go on).
 // A fleet that names no StarFleet Command in its settings is not watched. The pass appends
 // nothing while nothing changes. Standard library only.
-import { agentState } from "./adapters.ts";
+import { agentMissing, agentState } from "./adapters.ts";
 import { LABEL_ROLE, LABEL_SPACEDOCK, LABEL_TASK } from "./dispatch.ts";
 import {
   getFleetHome,
@@ -142,6 +142,8 @@ export async function resumeHeld(
       for (const t of terminals) {
         if (t.state === "finished" || t.labels?.[LABEL_ROLE] !== "commander")
           continue;
+        // Only a shell is left in it: the text would run as commands (task P30.SS1.SH1.T30).
+        if (agentMissing(t)) continue;
         const dock = t.labels?.[LABEL_SPACEDOCK];
         const task = t.labels?.[LABEL_TASK];
         if (dock === undefined || task === undefined) continue;

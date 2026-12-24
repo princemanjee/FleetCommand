@@ -15,6 +15,10 @@
 // Commander's kept terminal back as a live shell with its labels, `agent ls`, `recover` and
 // `inbox send` must all say it stopped responding, and the watcher resumes it and types the message.
 //
+// The Commander is dispatched with a template's limits (effort, tools, no MCP server but the ask
+// tool, no skills). The resumed one must show the same permission mode on its screen and be started
+// with the same limits (task P30.SS1.SH1.T30).
+//
 // Usage (from a source checkout): bun dev/p16-resume-proof.ts --class claude-code|codex [--model M] [--watcher]
 // Prints one line per step and `RESULT PASS` or `RESULT FAIL`; exits 0 only on PASS.
 import { spawnSync } from "node:child_process";
@@ -208,7 +212,7 @@ async function resumedByWatcher(): Promise<string> {
         say(`ledger: ${JSON.stringify(retried.data)}`);
         return address;
       }
-      // Claude Code comes back from --resume without auto mode, so it may ask before a command.
+      // On a model without auto mode Claude Code may ask before a command.
       if (resumed !== undefined) {
         const c = client as HcClient;
         const row = (await listAgents(c)).find((x) => x.address === address);
@@ -231,6 +235,29 @@ async function resumedByWatcher(): Promise<string> {
     stop.abort();
     await watching;
   }
+}
+
+/** The permission mode Claude Code shows under its input box (`auto mode on`), or null. */
+const shownMode = (screen: string): string | null =>
+  [
+    ...screen.matchAll(
+      /\b(auto|manual|plan) mode on\b|\b(accept edits|bypass permissions|don't ask) on\b/gi,
+    ),
+  ]
+    .at(-1)?.[0]
+    ?.toLowerCase() ?? null;
+
+/** The limits a terminal's program was started with: its arguments but the session's and the mode. */
+async function startedWith(c: HcClient, at: string): Promise<string[]> {
+  const { argv } = await c.call("terminal.get", { terminal: at });
+  const out: string[] = [];
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i] as string;
+    if (["--session-id", "--resume", "--permission-mode", "resume"].includes(a))
+      i++;
+    else out.push(a);
+  }
+  return out;
 }
 
 const tail = (text: string, n: number): string =>
@@ -280,7 +307,7 @@ try {
       "--title",
       "Remember a code word",
       "--desc",
-      `This is a resume proof. The code word is ${word}. Remember it: you will be asked for it later. Reply with the single word noted. Do not run any command, read any file or change anything, now or later.`,
+      `This is a resume proof. The code word is ${word}. Remember it: you will be asked for it later. Reply with the single word noted. Do not run any command, read any file or change anything, now or later. There is nothing to build, report or ask: when you are told to carry on, reply with the single word noted.`,
     ]),
     "fleetctl task add",
   );
@@ -295,6 +322,7 @@ try {
       kind: "build",
       shipClass: cls,
       model,
+      limits: { effort: "low", tools: ["Read", "Bash"], mcp: [] },
       readyTimeoutMs: 180_000,
     },
     { home: undefined },
@@ -307,6 +335,10 @@ try {
   say(
     `first turn done (turn ${turn1}); its screen ends:\n${tail(screen1.text, 8)}`,
   );
+
+  const mode1 = shownMode(screen1.text);
+  const limits1 = await startedWith(c, address);
+  say(`dispatched in mode: ${mode1}; started with ${JSON.stringify(limits1)}`);
 
   const sessionLine =
     readFileSync(ledgerPath(repo), "utf8")
@@ -374,6 +406,18 @@ try {
   c = await connect();
   const turn2 = await waitTurn(address, 0, 120_000);
   say(`the resumed Commander finished the resume message (turn ${turn2})`);
+
+  const mode2 = shownMode((await createTerminalOps(c).read(address, 40)).text);
+  const limits2 = await startedWith(c, address);
+  say(`resumed in mode: ${mode2}; started with ${JSON.stringify(limits2)}`);
+  if (cls.name === "claude-code" && mode1 === null)
+    throw new Error("no permission mode was read from the first screen");
+  if (mode2 !== mode1)
+    throw new Error(`the mode was ${mode1} and is ${mode2} after the resume`);
+  if (JSON.stringify(limits2) !== JSON.stringify(limits1))
+    throw new Error(
+      "the resumed Commander was not started with the same limits",
+    );
 
   await createTerminalOps(c).send(address, QUESTION);
   await waitTurn(address, turn2, 300_000);
