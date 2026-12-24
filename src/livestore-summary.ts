@@ -165,7 +165,8 @@ export class Summaries {
       else
         d.tasks.set(id, {
           row: taskRow(v),
-          count: `${String(v.level ?? "task")}:${String(v.status ?? "")}`,
+          // A decision kept in the plan (`held`) is no Task: the Projects page's own rule (projectsmodel.js isTask).
+          count: `${v.held ? "decision" : String(v.level ?? "task")}:${String(v.status ?? "")}`,
         });
       return;
     }
@@ -221,7 +222,11 @@ export class Summaries {
     // How far each Ship is (a sprint's own tasks): the finished ones have no row, so the numbers are given.
     const ships = new Map<string, { done: number; total: number }>();
     for (const { row } of d.tasks.values()) {
-      if ((row.level ?? "task") !== "task" || row.parent === undefined)
+      if (
+        (row.level ?? "task") !== "task" ||
+        row.held ||
+        row.parent === undefined
+      )
         continue;
       const p = String(row.parent);
       const n = ships.get(p) ?? { done: 0, total: 0 };
