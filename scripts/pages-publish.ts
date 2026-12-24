@@ -21,7 +21,7 @@
 // pushed from there, or from here when that machine has no GitHub credentials; and the commit is
 // recorded in this repository's .fleet/pages/published.json (P10.SS1.SH1.T228).
 //
-// `--commit <sha>` is judged by that commit's own scripts: the commit is unpacked under .fleet/pages/tool
+// `--commit <sha>` is judged by that commit's own scripts: the commit is unpacked under .fleet/pages/tool-<pid>
 // and the publish runs from there, so the site check, the manuals build and the link checks are the ones
 // the commit carries, never those of whatever branch this checkout is on (P10.SS1.SH1.T228).
 //
