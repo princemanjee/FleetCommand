@@ -402,7 +402,7 @@ export type AgentState =
   | "working"
   | "blocked" // waiting for a person: permission, a question or sign-in
   | "error"
-  | "exited" // the program ended
+  | "exited" // the program ended, or was lost and left only a shell (agentMissing)
   | "asleep" // closed after being idle, keeping its Berth and session; its next message wakes it (task P16.SS2.SH1.T1)
   | "unknown"; // a status word this build does not know
 
@@ -1342,9 +1342,84 @@ const STATE_WORDS: Record<string, AgentState> = {
   error: "error",
 };
 
+/** The shells herdr-core may open in a kept terminal whose program was lost. */
+const SHELLS = new Set([
+  "ash",
+  "bash",
+  "cmd",
+  "csh",
+  "dash",
+  "elvish",
+  "fish",
+  "ksh",
+  "nu",
+  "powershell",
+  "pwsh",
+  "sh",
+  "tcsh",
+  "xonsh",
+  "zsh",
+]);
+
+/** A shell at its own prompt: not one that runs a script or a command and then ends. */
+function isPromptShell(argv: readonly string[] | undefined): boolean {
+  const [program, ...args] = argv ?? [];
+  if (program === undefined) return false;
+  const name = (program.split(/[\\/]/).at(-1) ?? "")
+    .toLowerCase()
+    .replace(/\.exe$/, "")
+    .replace(/^-/, ""); // a login shell's own name: `-zsh`
+  if (!SHELLS.has(name)) return false;
+  // On Windows the core starts PowerShell with a command that sets its prompt up, and stays in it.
+  if (args.some((a) => /^-noexit$/i.test(a))) return true;
+  return args.every((a) =>
+    /^-(?:l|i|il|li|-login|-interactive|nologo|noprofile)$/i.test(a),
+  );
+}
+
+/**
+ * True for a live terminal labelled as an agent's that holds only a shell (task P30.SS1.SH1.T25).
+ * An agent runs in a kept terminal; when its program is lost (a core restart, a kill) the core puts
+ * the machine's shell in its place, still `live`, with the agent's name and labels and no status.
+ * Anything else in the foreground may be an agent a person started there, so it is not called
+ * missing. A shell opened for a Task (`fleetctl term open`) never held one.
+ */
+export function agentMissing(
+  t: Pick<Terminal, "state" | "argv" | "labels" | "status" | "foreground">,
+): boolean {
+  if (t.state === "finished" || t.status) return false;
+  const labels = t.labels ?? {};
+  if (labels["fleet.role"] === "shell") return false;
+  if (labels[CLASS_LABEL] === undefined && labels[TASK_LABEL] === undefined)
+    return false;
+  return (
+    isPromptShell(t.argv) && (!t.foreground || isPromptShell(t.foreground.argv))
+  );
+}
+
+/**
+ * `agentMissing` for a terminal of this machine's own core. Only its own machine may close such a
+ * terminal and start the agent again; another's (`rog/t7`) is left to the watcher there.
+ */
+export function agentMissingHere(t: Terminal): boolean {
+  return !t.address.includes("/") && agentMissing(t);
+}
+
+/**
+ * Close a terminal whose agent is missing, so its name is free for the agent's return. It is looked
+ * at once more first: an agent that came back in it meanwhile is left alone.
+ */
+export async function closeIfAgentMissing(
+  client: Pick<HcClient, "call">,
+  address: string,
+): Promise<void> {
+  const now = await client.call("terminal.get", { terminal: address });
+  if (agentMissing(now)) await closeAgent(client, address);
+}
+
 /** The state of a terminal, from what the core reports for it. */
 export function agentState(t: Terminal): AgentState {
-  if (t.state === "finished") return "exited";
+  if (t.state === "finished" || agentMissing(t)) return "exited";
   const word = t.status?.state;
   if (word === undefined) return "starting";
   return STATE_WORDS[word] ?? "unknown";
@@ -1980,6 +2055,8 @@ export interface AgentRow {
   name: string | null;
   class: string;
   state: AgentState;
+  /** Its terminal is live but holds only a shell: the agent stopped responding. */
+  agent_missing?: true;
   /** The program's own status word (`done`, `working`, ...), null if it has none. */
   status: string | null;
   turn: number;
@@ -2012,6 +2089,7 @@ export async function listAgents(
       name: t.name ?? null,
       class: t.labels[CLASS_LABEL] as string,
       state: agentState(t),
+      ...(agentMissing(t) ? { agent_missing: true as const } : {}),
       status: t.status?.state ?? null,
       turn: t.turn ?? 0,
       cwd: t.cwd,
