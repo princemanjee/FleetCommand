@@ -79,5 +79,7 @@ Command names (such as `fleetctl spacedock`, `fleetctl berth`, `fleetctl ship`, 
 | repo sync | repo sync | Keeping a listed repo in step with main by committing on a sync branch and landing it through the land queue and merge guard (`fleetctl reposync`). |
 | live store | live store | The one place on the Mac that holds what FleetView's pages show, one value per thing, and tells every machine when one changes; a copy of the ledgers and plans, never the record (ADR 0012). |
 | live connection | live connection | A FleetView window's own open connection to the live store, over which it reads the values its pages show and is told of each change (ADR 0012). |
+| delta sync | delta sync | How FleetView's data moves between machines: each keeps a full copy on its own disk, and only the changed fields travel, through the master copy (ADR 0014, `fleetctl delta`). |
+| master copy | master copy | The one copy of FleetView's data that orders and merges every machine's changes; it runs in Docker on the Mac (ADR 0014). |
 | cost of failures | Dollars wasted | The Dashboard tile that sums every `Est. cost` line in the owner's failure log (`fleetctl waste`); the fleet setting `failure_log` names the file. |
 | kit | kit | A named preset of skills, tools and MCP servers for one craft (for example Test-first: the tdd skill and `Bash(bun test:*)`); a template may list kits and they are merged into its fields when it is loaded (`fleetctl agent kit list`). |

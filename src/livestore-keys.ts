@@ -1024,6 +1024,8 @@ export function spendReadChanges(
   id: "panel" | "history" | "usage" | "waste",
   read: unknown,
   current: Current = nothing,
+  /** Never in parts: for a store that takes a value of any size. */
+  whole = false,
 ): KeyChange[] {
   const key = machineKey(machine, id);
   const text = JSON.stringify(read) ?? "null";
@@ -1031,7 +1033,7 @@ export function spendReadChanges(
   const heldParts = spendPartsOf(held);
   const out: KeyChange[] = [];
   let head: unknown = read;
-  if (new TextEncoder().encode(text).length > VALUE_LIMIT) {
+  if (!whole && new TextEncoder().encode(text).length > VALUE_LIMIT) {
     const rev = textRev(text);
     const parts = Math.ceil(text.length / SPEND_PART_CHARS);
     // Task P30.SS1.SH1.T13: the report without its list, so a page that shows only its totals (the Dashboard's Dollars

@@ -151,7 +151,7 @@ async function runRebuild(
   }
 }
 
-function defaultRun(
+export function defaultRun(
   cmd: string,
   args: string[],
   env?: Record<string, string>,
@@ -168,7 +168,9 @@ function defaultRun(
   };
 }
 
-function defaultTailscaleIp(run: NonNullable<LiveStoreCommandOptions["run"]>) {
+export function defaultTailscaleIp(
+  run: NonNullable<LiveStoreCommandOptions["run"]>,
+) {
   return (): string | null => {
     for (const cmd of [
       "tailscale",
@@ -191,7 +193,10 @@ async function defaultGetJson(path: string): Promise<unknown> {
 }
 
 /** This machine's password for one of its two users: made on first use and kept in `fleetctl secret` here only. */
-async function ownPassword(name: string, so: SecretOptions): Promise<string> {
+export async function ownPassword(
+  name: string,
+  so: SecretOptions,
+): Promise<string> {
   const known = new Set(listSecrets(so).map((r) => r.name));
   if (!known.has(name))
     await storeSecret(name, randomBytes(24).toString("base64url"), {
@@ -252,7 +257,7 @@ function grant(
   };
 }
 
-async function defaultRemote(
+export async function defaultRemote(
   hub: string,
   args: string[],
 ): Promise<{ code: number; out: string[]; err: string[] }> {
