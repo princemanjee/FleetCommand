@@ -11,12 +11,14 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commission } from "../src/commission.ts";
+import { applyDirectorEdit } from "../src/director-set.ts";
 import { appendEvent } from "../src/ledger.ts";
 import {
   coalesce,
@@ -463,6 +465,44 @@ test("a plan task that changed is one put, not the whole plan; a task gone is de
 });
 
 // Task P30.SS1.SH1.T13: the Changes tab said "No berth yet" of a task that has one.
+test("the listing of the project whose charter has the Director carries its limits, read again when the charter changes", async () => {
+  const r = await rig();
+  r.join();
+  const store = fakeStore();
+  const file = join(r.dock, ".fleet", "ops.toml");
+  mkdirSync(join(r.dock, ".fleet"), { recursive: true });
+  const example = readFileSync(
+    join(import.meta.dir, "..", "examples", "ops.toml"),
+    "utf8",
+  );
+  const charter = (n: number) =>
+    writeFileSync(
+      file,
+      applyDirectorEdit(example, {
+        kind: "cap",
+        target: "claude-code",
+        value: n,
+      }),
+    );
+  charter(20);
+  const feed = createFeed({
+    fleetHome: r.home,
+    secrets: r.secrets,
+    connect: store.connect,
+    spacedocks: () => [{ name: "dock", path: r.dock }],
+  });
+  const caps = () =>
+    [...store.kv]
+      .filter(([k]) => k.endsWith("listing"))
+      .map(([, v]) => JSON.parse(v).director?.caps["claude-code"]);
+  await feed?.pass();
+  expect(caps()).toEqual([20]);
+  charter(19);
+  utimesSync(file, new Date(), new Date(Date.now() + 5000));
+  await feed?.pass();
+  expect(caps()).toEqual([19]);
+});
+
 test("a project's listing carries its berths, read once a minute, and keeps the last ones when git fails", async () => {
   const r = await rig();
   r.join();

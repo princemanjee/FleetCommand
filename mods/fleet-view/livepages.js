@@ -424,7 +424,7 @@ export function* liveProjectSteps(values, { here, build, slug, normalizeAgent, f
       fleet, fleetName: fleetLabelOf(fleet), fleetLabel: fleetLabelOf(fleet), local: fleet === "local", exists: listing.missing !== true,
       missing: Boolean(listing.missing), status: "active", desc: str(meta.title), registered_at: null, writable: true, machines: [],
       agents: normalized, planItems, sprints: planItems.filter((x) => x.level === "sprint"), spaceStations: view.spaceStations, ships: view.ships,
-      berths: arr(listing.berths), sources: [], skillSources: [], holds: [], health: listing.health ?? null, tasks: view.tasks,
+      berths: arr(listing.berths), director: listing.director ?? null, sources: [], skillSources: [], holds: [], health: listing.health ?? null, tasks: view.tasks,
       planAt: Number.isFinite(listing.planAt) ? new Date(listing.planAt).toISOString() : null, memory: null,
       // How many items there are by "<level>:<status>", where the machine puts a summary: `planItems` may be its short rows.
       counts: obj(values.get("spacedocks", key(m, sd, "summary"))).counts ?? null,

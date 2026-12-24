@@ -104,6 +104,15 @@ export function runCommand(c) {
   // Leaves the tutorial without the pointer or Esc (task 154: a scripted or keyboard-less session had no way out).
   if (c === "tour-end") { modOf("tour", () => import("./tour.js")).then((m) => m.tourGo("end")); return; }
   if (c === "lcars-frame-off") { setLcarsFrame(false); return; }
+  // "go-agent:<spacedock>|<agent>" opens one agent's page, so a check can open another machine's (task P30.SS1.SH1.T13).
+  const ga = /^go-agent:(.+)\|(.+)$/.exec(String(c));
+  if (ga) {
+    const slug = cachedSpacedock(ga[1])?.slug ?? ga[1];
+    setShared("mp.project", slug);
+    setShared("mp.view", { kind: "project", slug, tab: "agent", agent: ga[2] });
+    showCenter("mp-view");
+    return;
+  }
   // "go:<kind>[@<tab>]" opens a view, "go:project:<slug>[@<tab>]" a spacedock's tab and "go:vm:<name>[@<tab>]" a
   // machine's page, without switching terminal spaces.
   const gm = /^go:(?:project:(.+?)|vm:(.+?)|([a-z]+))(?:@([a-z]+))?$/.exec(String(c));

@@ -71,6 +71,52 @@ describe("agents of another machine", () => {
     expect(row("rog/t33", "mac")).toBe("rog/t33");
   });
 
+  test("a terminal that took an ended agent's address is not that agent", () => {
+    const a = { name: "cmd-a", task: "P1.SS1.SH1.T1", address: "t1" };
+    const other = lib.othersTerminal;
+    expect(other({ address: "t1", name: "t1" }, a)).toBe(true);
+    expect(
+      other({ name: "cmd-a", labels: { "fleet.task": "P1.SS1.SH1.T2" } }, a),
+    ).toBe(true);
+    expect(
+      other({ name: "x", labels: { "fleet.task": "P1.SS1.SH1.T1" } }, a),
+    ).toBe(false);
+    expect(other({ name: "cmd-a" }, a)).toBe(false);
+    expect(other({ address: "t1" }, a)).toBe(false);
+    expect(other({ name: "x" }, { name: "first-mate" })).toBe(false);
+    const ix = {
+      terminalAt: () => ({ address: "t1", name: "t1", state: "live" }),
+      agentAt: () => ({ address: "t1", status: "working" }),
+      agentInNamedTab: () => undefined,
+      spaceNamed: () => undefined,
+    };
+    const p = { name: "Alpha", slug: "local:Alpha", agents: [a] };
+    expect(lib.liveAgent(p, "cmd-a", ix)).toBeNull();
+  });
+
+  test("a task's berth is found in another machine's copy of the project", () => {
+    const berth = { task: "P1.SS1.SH1.T1", branch: "fleet/x", path: "/b" };
+    const mac = { name: "Alpha", fleet: "local", berths: [] };
+    const pc = { name: "Alpha", fleet: "pc", berths: [berth] };
+    const beta = { name: "Beta", fleet: "pc", berths: [berth] };
+    expect(lib.berthHome(mac, "P1.SS1.SH1.T1", [mac, beta, pc])).toEqual({
+      p: pc,
+      berth,
+    });
+    expect(lib.berthHome(mac, "P1.SS1.SH1.T2", [mac, beta, pc])).toBeNull();
+  });
+
+  test("the Director's limits come with the machine whose charter has them", () => {
+    const doc = { caps: { "claude-code": 20 } };
+    expect(
+      lib.liveDirector([
+        { fleet: "local", director: null },
+        { fleet: "pc", director: doc },
+      ]),
+    ).toEqual({ doc, fleet: "pc" });
+    expect(lib.liveDirector([{ fleet: "local" }])).toBeNull();
+  });
+
   test("Topology lists the running ones: the First Mate by its name, a Commander by its template's rank, no ended one", () => {
     const v = new LiveValues();
     v.set("fleet", "pc._.machine", { version: "1" });

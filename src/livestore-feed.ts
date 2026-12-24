@@ -24,6 +24,7 @@ import {
 import { join } from "node:path";
 import { type Berth, listBerths } from "./berth.ts";
 import { cachedStraysFor, readStrayCache } from "./clones.ts";
+import { directorView } from "./director-set-cli.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { type LedgerRecord, ledgerPath, parseLedgerLine } from "./ledger.ts";
 import {
@@ -635,6 +636,25 @@ class LiveFeed implements Feed {
     return rows;
   }
 
+  private readonly directorRead = new Map<
+    string,
+    { mtimeMs: number; view: ReturnType<typeof directorView> }
+  >();
+  /** Task P30.SS1.SH1.T13: a machine whose own charters have no [director] could show no limits. Read when the charter changed. */
+  private directorOf(path: string): ReturnType<typeof directorView> {
+    try {
+      const file = join(path, ".fleet", "ops.toml");
+      const mtimeMs = statSync(file).mtimeMs;
+      const had = this.directorRead.get(path);
+      if (had?.mtimeMs === mtimeMs) return had.view;
+      const view = directorView(file, this.o.fleetHome);
+      this.directorRead.set(path, { mtimeMs, view });
+      return view;
+    } catch {
+      return undefined; // no charter there, or it cannot be read
+    }
+  }
+
   private async state(c: NatsConn): Promise<void> {
     const at = new Date(this.now()).toISOString();
     const docks = (
@@ -658,6 +678,7 @@ class LiveFeed implements Feed {
       const remote = cachedStraysFor(strays, s.path).remote;
       const portable = (s as { portable?: string }).portable;
       const berths = this.berthsOf(s.path);
+      const director = this.directorOf(s.path);
       let planAt: number | undefined;
       try {
         const p = planPath(s.path);
@@ -675,6 +696,7 @@ class LiveFeed implements Feed {
             ...(remote !== "" ? { remote } : {}),
             ...(planAt !== undefined ? { planAt } : {}),
             ...(berths.length > 0 ? { berths } : {}),
+            ...(director !== undefined ? { director } : {}),
           },
           current,
         ),
