@@ -406,7 +406,7 @@ describe("bug B46: one count of decisions waiting, everywhere", () => {
         "mp.decisionsN",
       );
     expect(readFileSync(joinPath(p, modDir, "dashboard.js"), "utf8")).toContain(
-      "decisionsWaiting().n",
+      "waitingCount()", // the published number itself (decisions.js), so the draw builds no groups for it
     );
   });
 });

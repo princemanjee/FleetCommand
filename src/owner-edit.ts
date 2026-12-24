@@ -8,6 +8,8 @@
 // The commit goes through the berth's own commit hook (never `--no-verify`), so a Task that says no
 // trailers gets none; a `Co-authored-by:` line in the message is dropped in any case.
 // The ledger records `git.owner_commit { task, branch, sha, files }`.
+
+import { spawnSync } from "node:child_process";
 import {
   closeSync,
   lstatSync,
@@ -17,7 +19,6 @@ import {
   renameSync,
   writeSync,
 } from "node:fs";
-import { spawnSync } from "node:child_process";
 import { dirname, join, sep } from "node:path";
 import { BERTH_BRANCH_PREFIX, BerthError } from "./berth.ts";
 import { FS_READ_LIMIT } from "./fs-json.ts";

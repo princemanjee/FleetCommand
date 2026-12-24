@@ -1361,8 +1361,8 @@ describe("screens have no supervisor or nudge timers", () => {
     expect(text).toContain("resetRestarts");
   });
 
-  test("mods/fleet-view/main.js does not start a screen supervisor", () => {
-    const text = readFileSync(joinPath(PLAT, modDir, "main.js"), "utf8");
+  test("mods/fleet-view/views.js does not start a screen supervisor", () => {
+    const text = readFileSync(joinPath(PLAT, modDir, "views.js"), "utf8");
     expect(text).not.toContain("startSupervisor");
     expect(text).not.toContain("./supervisor.js");
   });

@@ -18,9 +18,9 @@ import {
   watchCheck,
 } from "./check-procs.ts";
 import { type Platform, resolveProgram } from "./paths.ts";
-import { installFolders } from "./program-path.ts";
 import { processTreeEnd } from "./proc.ts";
 import { sampleParents } from "./process-tree.ts";
+import { installFolders } from "./program-path.ts";
 import { TEST_LOCK_HELD_ENV, takeTestLock, testLockPath } from "./test-lock.ts";
 import { parseToml } from "./toml.ts";
 

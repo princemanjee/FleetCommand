@@ -127,6 +127,24 @@ const opsOf = (root: unknown, op: string) =>
     (el.__ops ?? []).filter(([n]) => n === op).map(([, v]) => String(v)),
   );
 
+describe("the box of another machine's agent (P30.SS1.SH1.T13)", () => {
+  const line = (from: string, to: string, src: string) => ({ from, to, src });
+  it("lists the lines its Task's agent wrote or got, whichever copy holds them", () => {
+    const name = "P1.SS1.SH1.T5@mac";
+    const is = (e: object) => chatMod.boxLine(e, name);
+    expect(is(line("cmd-P1.SS1.SH1.T5", "first-mate", "mac:Desk"))).toBe(true);
+    expect(is(line("first-mate", "cmd-p1.ss1.sh1.t5", "local:Desk"))).toBe(
+      true,
+    );
+    expect(is(line("cmd-P1.SS1.SH1.T6", "first-mate", "mac:Desk"))).toBe(false);
+  });
+  it("lists a First Mate's lines of that machine only", () => {
+    const is = (e: object) => chatMod.boxLine(e, "first-mate@mac");
+    expect(is(line("first-mate", "admiral", "mac:Desk"))).toBe(true);
+    expect(is(line("first-mate", "admiral", "local:Desk"))).toBe(false);
+  });
+});
+
 describe("an agent's box shows its reports (P10.SS1.SH1.T136)", () => {
   it("the box of cmd-p16.ss1.sh1.t1 lists the reports ledgered by cmd-P16.SS1.SH1.T1, newest last", () => {
     expect(heads(chatWith({ filter: A }).visible())).toEqual(["A1", "A2"]);

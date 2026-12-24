@@ -58,6 +58,68 @@ function cpuTimes(): { busy: number; total: number } {
 const pct = (a: number, b: number) =>
   b <= 0 ? 0 : Math.round((a / b) * 1000) / 10;
 
+/** This machine's processor, memory and disk as its watcher puts them in the live store: percentages, bytes and when. */
+export interface MachineStats {
+  cpu: number;
+  memory: number;
+  disk?: number;
+  memUsed: number;
+  memTotal: number;
+  diskUsed?: number;
+  diskTotal?: number;
+  cores: number;
+  uptime: number;
+  at: string;
+}
+
+/**
+ * The last sample of this machine's figures, taken again in the background once it is `everyMs` old; undefined until the
+ * first is in. The watcher's pass asks it each time and never waits (task P30.SS1.SH1.T13, message 28).
+ */
+export function statsSampler(
+  path: string,
+  o: {
+    everyMs?: number;
+    now?: () => number;
+    collect?: typeof collectStats;
+  } = {},
+): () => MachineStats | undefined {
+  const now = o.now ?? Date.now;
+  let last: MachineStats | undefined;
+  let asked = Number.NEGATIVE_INFINITY;
+  let busy = false;
+  return () => {
+    if (!busy && now() - asked >= (o.everyMs ?? 15_000)) {
+      busy = true;
+      asked = now();
+      (o.collect ?? collectStats)({ path, sampleMs: 500 })
+        .then((s) => {
+          last = {
+            cpu: s.cpu.usagePercent,
+            memory: s.memory.usedPercent,
+            memUsed: s.memory.usedBytes,
+            memTotal: s.memory.totalBytes,
+            ...(s.disk === null
+              ? {}
+              : {
+                  disk: s.disk.usedPercent,
+                  diskUsed: s.disk.usedBytes,
+                  diskTotal: s.disk.totalBytes,
+                }),
+            cores: s.cpu.cores,
+            uptime: s.uptimeSeconds,
+            at: new Date(now()).toISOString(),
+          };
+        })
+        .catch(() => {})
+        .finally(() => {
+          busy = false;
+        });
+    }
+    return last;
+  };
+}
+
 /** Statistics for this machine. `path` picks the disk (default: the current folder's). */
 export async function collectStats(
   opts: { path?: string; sampleMs?: number } = {},

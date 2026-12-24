@@ -9,10 +9,12 @@ import * as herdrApp from "herdr"; // `window` is read from the namespace: a sta
 import * as fs from "./safefs.js";
 import { rollUpStatuses } from "./planmodel.js";
 import { LiveValues } from "./livestore.js";
+import { loadCopy, loadCopySliced } from "./localcopy.js";
 import { seedValues, downNote, splitKey as liveSplitKey, token as liveToken } from "./livestore-read.js";
 import { asOfText } from "./chatsaved.js";
 import * as livePages from "./livepages.js";
-import { isWatcher } from "./counts.js";
+import { PAGES as STORE_PAGES, readsProject } from "./pagereads.js";
+import { isWatcher, isDecision, needsYouTotal } from "./counts.js";
 import { DEMO_MACHINES, DEMO_STATS, DEMO_PROJECT, DEMO_EVENTS, DEMO_LIVE, DEMO_SECRETS, DEMO_USES, DEMO_LOOSE, DEMO_LOOSE_EVENTS, DEMO_LOCKS, demoBigProject, demoMachines, demoStats, DEMO_MANY_LOCKS } from "./demo.js";
 
 // Design preview mode (set by the dev bridge): in-memory demo data, nothing on disk.
@@ -24,14 +26,18 @@ export const measure = (key) => (size) => { tourSizes()[key] = { w: size.width, 
 export const MOD = "fleet-view";
 export const icon = (name) => `mods/${MOD}/icons/${name}.svg`;
 const slash = (p) => String(p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
-// The disk the status bar measures: the one holding the user's home folder (not fleetctl's current folder).
-export const statsPath = () => String(home() ?? "") || undefined;
+// The disk the status bar measures: the one holding the fleet home, as this machine's watcher measures it for the others
+// (task P30.SS1.SH1.T27: the PC's window read C:, 84% full, and the Mac showed the PC's W:, 67%).
+export const statsPath = () => String(fleetHome() ?? "") || undefined;
 // The fleetctl program the screens run. `fleetctl install ui` writes the full path of the fleetctl that installed
 // the mod into the mod's own folder (fleetctl.json: { "command": <program>, "args": [<leading arguments>] }), so
 // the app finds it even when it is not on the PATH the app was started with. Without that file, "fleetctl" on
 // the PATH is used. The file is read again every 15 s, so a new install is picked up without a restart.
 // Each build of this module that loaded (a saved file reloads every module), for the debug tooltip.
 (globalThis.__fvLibBuilds ??= []).push(Date.now());
+// Task P30.SS1.SH1.T13: published too, so a proof run can show the mod was loaded once (a second load left every view of
+// the first copy on "Updating…").
+try { setShared("mp.libBuilds", globalThis.__fvLibBuilds.slice(-5)); } catch {}
 // This build of the module: the newest one loaded is the one whose screen loops run (see watchData).
 const BUILD = {};
 globalThis.__fvBuildNow = BUILD;
@@ -410,7 +416,7 @@ export function pumpFocus(cx) {
     // The main window back to the front when an overlay window had the platform focus.
     try { const w = globalThis.window; if (w?.is_window_active && !w.is_window_active()) w.activate_window(); } catch {}
     fmLog(m, `→ ${z}`);
-    import("./shortcuts.js").then((s) => s.focusTo(z, { by: "restore" })).catch(() => {});
+    modOf("shortcuts", () => import("./shortcuts.js")).then((s) => s.focusTo(z, { by: "restore" })).catch(() => {});
     cx.notify();
   });
 }
@@ -428,10 +434,12 @@ export const openSettings = () => setShared("mp.view", { kind: "settings" });
 export const openClipboard = () => setShared("mp.view", { kind: "clipboard" });
 export const openArtifacts = () => setShared("mp.view", { kind: "artifacts" });
 export const openMailbox = () => setShared("mp.view", { kind: "mailbox" });
+/** The one "Needs you" number: the activity bar, the Mailbox's header, the LCARS bar and the Dashboard show it (null: not read yet). */
+export const needsYouNow = () => needsYouTotal(shared("mp.mailboxN"), shared("mp.decisions")?.n);
 export const openDecisions = () => setShared("mp.view", { kind: "decisions", at: Date.now() });
 export const openDashboard = () => setShared("mp.view", { kind: "dashboard" });
 // Command palette (Ctrl+K; again closes). Lazy import: palette.js imports this file.
-export const openPalette = () => import("./palette.js").then((m) => m.openPaletteToggle());
+export const openPalette = () => modOf("palette", () => import("./palette.js")).then((m) => m.openPaletteToggle());
 // An agent that needs you: live "blocked" or an open question/approval (attention.js publishes mp.waiting).
 // `slug`: the agent's repo. Two repos' Commanders share a name when their tasks share an id (task P10.SS1.SH1.T73),
 // so a wait recorded in another repo is not this agent's.
@@ -1203,6 +1211,138 @@ export function seedLiveValues(text) {
   if (ok) LIVE.held = true;
   return ok;
 }
+/**
+ * Task P30.SS1.SH1.T13 (rebuild stage 2): the saved local copy (localcopy.js) put into the window's values at open, with who
+ * this machine is and the plan home it saved, so every page draws from it before any program or the network answers.
+ * A copy saved part way draws too; what it lacks stays absent. Returns { ok, meta }.
+ */
+export function loadLocalCopy(text) {
+  return heldCopy(loadCopy(LIVE.values, text));
+}
+/** loadLocalCopy a slice at a time (the window: `sleep` is its timer), so no slice of the load is cut off. */
+export async function loadLocalCopySliced(text, sleep) {
+  return heldCopy(await loadCopySliced(LIVE.values, text, { sleep }));
+}
+function heldCopy(r) {
+  if (!r.ok) return r;
+  LIVE.held = true;
+  if (r.meta.here && !LIVE.here) LIVE.here = r.meta.here;
+  if (r.meta.home && !LIVE.home) LIVE.home = r.meta.home;
+  return r;
+}
+/**
+ * Task P30.SS1.SH1.T13 (the owner's order of 23 Dec 12:16): the opened page's data and what every page shares, put into the
+ * values from their caches (pagecache.js); `meta` is who this machine and its plan home were when they were saved.
+ */
+export function holdPageCache(meta) { return heldCopy({ ok: Boolean(meta) && LIVE.values.size() > 0, meta: meta ?? {} }); }
+/** livestart.js lends the page caches: { ready() }. */
+export function setLivePages(p) { LIVE.pages = p ?? null; LIVE.ownDrawn = false; }
+/** Whether this window loads page by page (the page caches run); a check without them has every value it was given. */
+export const livePaged = () => Boolean(LIVE.pages);
+/** Whether the page on screen has its data, from its cache or a read; until then it says it is reading, never "none". */
+export const livePageReady = () => !LIVE.pages || Boolean(LIVE.pages.ready());
+/** Whether the machines, projects and summaries every page shares are here; true in a window without page caches. */
+export const liveBaseReady = () => !LIVE.pages?.baseReady || Boolean(LIVE.pages.baseReady());
+/** Whether every list of this window comes from the local copy (joined to the store, loading page by page). */
+export const liveListed = () => !demo() && livePaged() && Boolean(LIVE.here) && LIVE.state?.phase !== "off";
+/** Waits (`ms` at most) until the projects are built from the copy. False: not yet, and what a caller read now would be empty. */
+export async function liveListReady(ms = 5000) {
+  for (let left = ms; left > 0; left -= 50) {
+    if (liveUsable() && liveBaseReady()) {
+      if (liveProjectsReady()) return true;
+      liveProjectsNow(); // asks for the build
+    }
+    await pause(50);
+  }
+  return false;
+}
+/**
+ * Whether the machines and the spend every page shares were read. No read of them starts before: one made too early
+ * covered this machine alone. True without a store.
+ */
+export const sharedRead = () => !liveWaiting() && (!liveListed() || (liveUsable() && liveBaseReady()));
+/** The same for what is counted from the projects (agents, ships): until then a bar says it is reading, never 0. */
+export const everyPageRead = () => sharedRead() && (!liveListed() || liveProjectsReady());
+/** Resolves when the shared values are in (or after `ms`), so what waits for them starts then and not at the next draw. */
+export async function sharedReady(cx, ms = 5000) {
+  for (const end = Date.now() + ms; !sharedRead() && Date.now() < end; )
+    await new Promise((r) => { try { cx.timer.after(25, () => r()); } catch { r(); } });
+  return sharedRead();
+}
+/** The same for the lists built from the projects: a list read before they are built is empty, and was kept (T19). */
+export async function everyPageReady(cx, ms = 5000) {
+  for (const end = Date.now() + ms; !everyPageRead() && Date.now() < end; ) {
+    if (sharedRead()) liveProjectsNow(); // asks for the build
+    await new Promise((r) => { try { cx.timer.after(25, () => r()); } catch { r(); } });
+  }
+  return everyPageRead();
+}
+// Pages with nothing true to draw until their own data is in; the others draw the summaries meanwhile.
+const OWN_FIRST = new Set(["dashboard", "spend", "bugs", "assimilations"]);
+// The pages drawn from the copy: those that read the store themselves, and two that show what every page shares.
+const FROM_COPY = new Set([...STORE_PAGES, "artifacts", "limits"]);
+/**
+ * Task P30.SS1.SH1.T13: whether the page on screen must wait for its data: "reading", "down" (the store cannot be reached and
+ * nothing of this page is kept here), or null. A page never shows zeros or "none" for what was not read.
+ * Task P30.SS1.SH1.T19: nor before the window knows whether it has a copy, or before the projects are built from it. The first page
+ * of a window was drawn in that moment, from an empty list ("No agent is running", "No repos are registered"), and kept it.
+ */
+export function livePageWait() {
+  const kind = view().kind;
+  if (demo() || !FROM_COPY.has(kind)) return null;
+  if (liveWaiting()) return "reading";
+  if (!LIVE.pages || !LIVE.here || LIVE.state?.phase === "off") return null;
+  if (!liveBaseReady() || (OWN_FIRST.has(kind) && !livePageReady()))
+    return LIVE.state?.phase === "down" && !LIVE.pages.opening?.() ? "down" : "reading";
+  if (!liveUsable() || (liveProjectsReady() && !ownStillComing())) return null;
+  liveProjectsNow(); // asks for the build
+  return "reading";
+}
+// Whether a page that shows a project's own tasks and agents is still loading them from its cache as the window's first page.
+// Drawn meanwhile from the project's summary it showed other numbers for half a second (613 Tasks of 764 on Plan, 24 Dec).
+// Once a window has drawn such a page, or found it not kept here, a page change draws the summary at once, as before.
+function ownStillComing() {
+  const c = projectCopy();
+  if (LIVE.ownDrawn || !LIVE.stepper || !c?.machine || !readsProject(view(), { project: c.name, machine: c.machine })) return false;
+  if (LIVE.pages.ready() ? LIVE.proj?.inView !== viewKey() : LIVE.pages.opening?.()) return true;
+  LIVE.ownDrawn = true;
+  return false;
+}
+/** Resolves when the page on screen need not wait any more, or after `ms`: a load that reads the copy starts then. */
+export async function livePageRead(cx, ms = 5000) {
+  for (const end = Date.now() + ms; livePageWait() === "reading" && Date.now() < end; )
+    await new Promise((r) => { try { cx.timer.after(25, () => r()); } catch { r(); } });
+}
+/** The name of the project in view (its tasks and agents are the only ones a page loads), or null. */
+export function projectInView() {
+  const slug = currentSlug();
+  return slug ? parseSpacedockSlug(slug)?.name ?? null : null;
+}
+/**
+ * The project in view and the machine whose copy of it the page shows: a project's own page, the copy that was opened;
+ * every other page, the plan home's copy where it lists the project (tasksmodel.js oneRepoPerProject), else the opened one.
+ */
+export function projectCopy() {
+  const slug = currentSlug();
+  const at = slug ? parseSpacedockSlug(slug) : null;
+  if (!at?.name) return null;
+  const own = isLocalFleet(at.fleet) ? LIVE.here ?? null : liveToken(String(at.fleet));
+  const home = LIVE.home ? liveToken(LIVE.home) : null;
+  const atHome = home && LIVE.values.has("spacedocks", `${home}.${liveToken(at.name)}.listing`);
+  return { name: at.name, machine: view().kind !== "project" && atHome ? home : own };
+}
+// The copy whose own values the pages read: "<machine>.<spacedock>" once its data is here; until then, and on a page that does
+// not read them (the Dashboard), its summary is drawn. Taken for loaded there, the project had no agent of its own.
+function copyInView() {
+  if (!LIVE.pages?.ready()) return null;
+  const c = projectCopy();
+  return c?.machine && readsProject(view(), { project: c.name, machine: c.machine }) ? `${c.machine}.${liveToken(c.name)}` : null;
+}
+// The same with a "~" after it while that copy came from a cache older than the summaries: its summary is then drawn over it
+// until it is read, or an agent that ended since was drawn at work (task P30.SS1.SH1.T19).
+const viewKey = () => { const at = copyInView(); return at && LIVE.pages?.behind?.() ? `${at}~` : at; };
+/** The plan home's name in the store's keys, or null. */
+export const liveHomeName = () => LIVE.home ?? null;
 // Task P26.SS4.SH1.T1: this machine's name in the store's keys (join.json's machine) and the plan home's, set once at
 // start (livestart.js; a check sets them for its stand-in connection).
 export function setLiveWho({ here, home } = {}) { if (here !== undefined) LIVE.here = here; if (home !== undefined) LIVE.home = home; }
@@ -1229,11 +1369,13 @@ export async function liveKnown(cx, maxMs = 4000) {
  */
 export function liveUsable() {
   if (demo() || !LIVE.here) return false;
+  // Task P30.SS1.SH1.T13 (rebuild stage 2): the pages read the local copy whenever it holds values, whatever the fill is
+  // doing (not started, reading, down, stopped). Only a machine with no copy at all keeps today's reads.
+  // A machine found not to be joined ("off") has no fill for the copy and keeps today's reads.
   const p = LIVE.state?.phase;
   if (p === "live") return LIVE.values.size() > 0;
-  // Down, or trying again (connecting, loading): the held values stay on the pages; the tries never send a page back to
-  // today's fleet-wide reads (task P26.SS5.SH1.T1, D4).
-  return (p === "down" || p === "connecting" || p === "loading") && Boolean(LIVE.held) && LIVE.values.size() > 0;
+  if (p === "off") return false;
+  return Boolean(LIVE.held) && LIVE.values.size() > 0;
 }
 /** True while the connection is down and the pages draw the last values it holds: they say "as of <time>". */
 export const liveStale = () => liveUsable() && LIVE.state?.phase !== "live";
@@ -1269,28 +1411,92 @@ export const liveBlockedReads = () => (globalThis.__fvLiveBlocked ??= { n: 0 }).
 export const LIVE_PENDING_ERR = "Finding out whether this machine uses the live store; no other machine is asked until then.";
 export const LIVE_DOWN_ERR = "The live store is not answering, so no other machine is asked; the last values stay until it is back.";
 const liveCtx = () => ({ here: LIVE.here, home: LIVE.home ?? null });
+/**
+ * Task P30.SS1.SH1.T13: the values the pages are worked out from. In a window that loads page by page, a project that is not
+ * in view is read from its summary (livepages.js pageValues); worked out once per change of the values or of the project.
+ */
+function pageVals() {
+  const v = LIVE.values;
+  if (!LIVE.pages) return v;
+  const inView = viewKey();
+  const c = LIVE.pageVals;
+  if (c && c.values === v && c.rev === v.rev && c.inView === inView) return c.out;
+  const out = livePages.pageValues(v, inView?.endsWith("~") ? null : inView);
+  LIVE.pageVals = { values: v, rev: v.rev, inView, out };
+  return out;
+}
+/** Whether the waste report's list is open: its text (over a megabyte) is read only then. */
+export const wasteListWanted = () => Boolean(LIVE.wasteList);
+export function wantWasteList(on) {
+  if (Boolean(LIVE.wasteList) === Boolean(on)) return;
+  LIVE.wasteList = Boolean(on);
+  if (on) livePollNow();
+}
+/**
+ * Task P30.SS1.SH1.T13: one derivation from the local copy, worked out once per change of the copy (and of who this machine
+ * and the plan home are). Pages draw many times between two changes; each draw used to work it out again, which in the
+ * window's runtime took a large part of a slice for each one.
+ */
+function liveMemo(name, f) {
+  const m = (LIVE.memo ??= new Map());
+  const v = LIVE.values;
+  const stamp = `${v.rev}\0${LIVE.here ?? ""}\0${LIVE.home ?? ""}\0${LIVE.pages ? viewKey() ?? "" : ""}`;
+  const had = m.get(name);
+  if (had && had.values === v && had.stamp === stamp) return had.out;
+  const out = f();
+  if (m.size > 200) m.clear();
+  m.set(name, { values: v, stamp, out });
+  return out;
+}
 /** `fleetctl bearings --json` of each fleet, from the live values ([{ fleet, ok, json, err }]). */
-export const liveBearingsNow = () => livePages.liveBearings(LIVE.values, liveCtx());
+export const liveBearingsNow = () => liveMemo("bearings", () => livePages.liveBearings(pageVals(), liveCtx()));
 /** `fleetctl status --json` of each fleet, from the live values ([{ fleet, list }]; the Spacedocks page's reports). */
-export const liveStatusesNow = () => livePages.liveStatuses(LIVE.values, liveCtx());
+export const liveStatusesNow = () => liveMemo("statuses", () => livePages.liveStatuses(pageVals(), liveCtx()));
 /** The fleet listing (`fleet ls`'s shape) from the live values. */
-export const liveFleetListingNow = () => livePages.liveFleetListing(LIVE.values, liveCtx());
+export const liveFleetListingNow = () => liveMemo("listing", () => livePages.liveFleetListing(pageVals(), liveCtx()));
 /** The machine rows from the live values. */
-export const liveMachinesNow = () => livePages.liveMachineRows(LIVE.values, liveCtx());
+export const liveMachinesNow = () => liveMemo("machines", () => livePages.liveMachineRows(pageVals(), liveCtx()));
+/**
+ * Task P30.SS1.SH1.T13: work out what the pages read from the values as they are now, one step at a time with a pause between,
+ * so a draw that follows finds it ready. All of it inside one draw ran past the runtime's limit on the Decisions page.
+ */
+export async function warmPages() {
+  const ms = [];
+  for (const f of [pageVals, liveFleetListingNow, liveBearingsNow]) {
+    const from = Date.now();
+    try { f(); } catch {}
+    ms.push(Date.now() - from);
+    await pause(1);
+  }
+  setShared("mp.pageWarm", { ms, at: Date.now() });
+}
 const PAGE_BUCKETS = ["decisions", "tasks", "spacedocks", "agents", "assimilations"];
 /**
  * A number that changes when a value the Decisions page or the Dashboard draws changed. A machine's heartbeat (the `fleet`
  * bucket) does not move it, so a quiet fleet redraws nothing. A connection from before a reload (no per-bucket counts)
  * gives the total.
  */
-export function liveRevNow() {
+function pageRev() {
   const v = LIVE.values;
-  return typeof v.revOf === "function" ? v.revOf(...PAGE_BUCKETS) : v.rev;
+  const rev = typeof v.revOf === "function" ? v.revOf(...PAGE_BUCKETS) : v.rev;
+  return LIVE.pages ? `${rev}|${viewKey() ?? ""}` : rev; // another project in view reads other values
+}
+// The project in view changed: it and the one before it are read from other values now, so both are built again.
+function dirtyInView(d) {
+  const now = LIVE.pages ? viewKey() : null;
+  if (d.inView === now) return;
+  for (const x of [d.inView, now]) if (x) d.set.add(x.slice(x.indexOf(".") + 1).replace("~", ""));
+  d.inView = now;
+}
+// Task P30.SS1.SH1.T13: also moves when a stepwise build of the spacedocks finished, so a page that read the list before
+// it was built reads it again.
+export function liveRevNow() {
+  return LIVE.stepper ? `${pageRev()}:${LIVE.projGen ?? 0}` : pageRev();
 }
 /** Every spacedock once, with its plan, tasks and agents, from the live values. Kept until the values change. */
 export function liveProjectsNow() {
   const c = LIVE.proj;
-  const rev = liveRevNow();
+  const rev = pageRev();
   if (c && c.rev === rev && c.here === LIVE.here && c.home === (LIVE.home ?? null)) return c.list;
   // Only the spacedocks whose values changed since the last build are built again (a plan of hundreds of tasks costs real
   // time in the window's runtime): the changed keys name them. A new connection, a new machine name or plan home: all.
@@ -1301,15 +1507,79 @@ export function liveProjectsNow() {
     d.unsub = LIVE.values.onChange((bucket, key) => { const sd = livePages.spacedockOfKey(key); if (sd) d.set.add(sd); });
   }
   if (c && (c.here !== LIVE.here || c.home !== (LIVE.home ?? null))) d.all = true;
-  const list = livePages.liveProjects(LIVE.values, {
+  dirtyInView(d);
+  const opts = {
     ...liveCtx(), build: buildPlanView, slug: spacedockSlug, normalizeAgent, fleetLabelOf: (f) => (isLocalFleet(f) ? "This fleet" : String(f)),
     cache: d.cache, dirty: d.all ? null : d.set,
-  });
+  };
+  const who = { rev, here: LIVE.here, home: LIVE.home ?? null };
+  // Task P30.SS1.SH1.T13: in the window the build runs a spacedock per slice in the copy's own background loop
+  // (livestart.js runs runProjectsBuild): a draw only asks for it, since a draw may not start a task, and gets the last
+  // whole list meanwhile, never a half-built one, and nothing at all only before the first build is done.
+  if (LIVE.stepper) { LIVE.buildWanted = true; return c?.list ?? []; }
+  const list = livePages.liveProjects(pageVals(), opts);
   d.set = new Set(); d.all = false;
-  LIVE.proj = { rev, here: LIVE.here, home: LIVE.home ?? null, list };
+  LIVE.proj = { ...who, list };
   cacheSpacedocks(list);
   return list;
 }
+/** Whether a draw asked for the spacedocks to be built from the copy again. */
+export const projectsBuildWanted = () => Boolean(LIVE.buildWanted);
+/**
+ * Task P30.SS1.SH1.T13: build the spacedocks from the copy, a spacedock (or a few hundred of its items) per slice, with
+ * `sleep(ms)` between slices. Run only by the copy's background loop. Returns whether it built a new list.
+ */
+export async function runProjectsBuild(sleep) {
+  LIVE.buildWanted = false;
+  if (!liveUsable()) return false;
+  const c = LIVE.proj;
+  const rev = pageRev();
+  if (c && c.rev === rev && c.here === LIVE.here && c.home === (LIVE.home ?? null)) return false;
+  const d = (LIVE.dirty ??= { values: null, set: new Set(), cache: new Map(), all: true, unsub: null });
+  if (d.values !== LIVE.values) {
+    d.unsub?.();
+    d.values = LIVE.values; d.set = new Set(); d.cache = new Map(); d.all = true;
+    d.unsub = LIVE.values.onChange((bucket, key) => { const sd = livePages.spacedockOfKey(key); if (sd) d.set.add(sd); });
+  }
+  if (c && (c.here !== LIVE.here || c.home !== (LIVE.home ?? null))) d.all = true;
+  dirtyInView(d);
+  const opts = {
+    ...liveCtx(), build: buildPlanView, slug: spacedockSlug, normalizeAgent, fleetLabelOf: (f) => (isLocalFleet(f) ? "This fleet" : String(f)),
+    cache: d.cache, dirty: d.all ? null : d.set,
+  };
+  const who = { rev, here: LIVE.here, home: LIVE.home ?? null, inView: d.inView ?? null };
+  d.set = new Set(); d.all = false;
+  const from = Date.now();
+  let slices = 0, longest = 0, done = false, sliceAt = Date.now();
+  LIVE.projError = null;
+  try {
+    const steps = livePages.liveProjectSteps(pageVals(), opts);
+    for (;;) {
+      const r = steps.next();
+      longest = Math.max(longest, Date.now() - sliceAt);
+      if (r.done) { LIVE.proj = { ...who, list: r.value }; LIVE.projGen = (LIVE.projGen ?? 0) + 1; cacheSpacedocks(r.value); done = true; break; }
+      if (Date.now() - sliceAt < 25) continue; // a short step: the next one in the same slice
+      slices++;
+      await sleep(1);
+      sliceAt = Date.now();
+    }
+  } catch (e) {
+    LIVE.projError = String(e?.stack ?? e?.message ?? e).slice(0, 600);
+    d.all = true; // a build that broke off builds every spacedock next time
+  }
+  LIVE.projBuilt = { ms: Date.now() - from, slices, longest, at: Date.now(), error: LIVE.projError };
+  if (done) copyChanged();
+  return done;
+}
+/** Whether the spacedocks have been built from the local copy once (before that a page says it is reading them). */
+export const liveProjectsReady = () => !LIVE.stepper || Boolean(LIVE.proj);
+/** How the last stepwise build went: { ms, slices, longest, at }. */
+export const liveProjectsBuilt = () => LIVE.projBuilt ?? null;
+/**
+ * Task P30.SS1.SH1.T13: the window lends how to run the spacedocks' build a slice at a time: { spawn(fn), sleep(ms), built() }.
+ * `built` is called after each build (a redraw). Tests and the screen check lend none and build at once.
+ */
+export function setLiveStepper(s) { LIVE.stepper = s ?? null; }
 /**
  * Task P10.SS1.SH1.T223: the folder of spacedock `name` on `fleet` as the live values list it (`<machine>.<spacedock>.listing`),
  * or "". On 21 Dec both windows stopped part way through the store's first load (the PC's connection was cut as a slow
@@ -1368,19 +1638,47 @@ export function liveSpendRead(fleet, kind) {
   const m = isLocalFleet(fleet) ? LIVE.here : String(fleet ?? "").replace(/[^A-Za-z0-9_-]/g, "_");
   // A report too big for one value comes in parts; spendReadOf joins them (task P10.SS1.SH1.T224).
   const v = livePages.spendReadOf(LIVE.values, m, kind);
-  if (!v) return { ok: false, json: null, err: `The live store has no ${kind} read from ${isLocalFleet(fleet) ? "this machine" : fleet} yet.` };
+  if (!v) return { ok: false, json: null, missing: true, err: `The live store has no ${kind} read from ${isLocalFleet(fleet) ? "this machine" : fleet} yet.` };
   return v.ok ? { ok: true, json: v.json ?? null, err: "" } : { ok: false, json: null, err: String(v.err ?? "no answer") };
 }
+/**
+ * Task P30.SS1.SH1.T13: the Dollars wasted report from the copy (livepages.liveWaste), worked out again only when a spend
+ * value changed (the PC's report is over a megabyte). null when none was read yet.
+ */
+/** Task P30.SS1.SH1.T13: a number that moves when a spend value of the copy changed. */
+export const liveSpendRev = () => {
+  const v = LIVE.values;
+  return typeof v.revOf === "function" ? v.revOf("spend") : v.rev;
+};
+export function liveWasteNow() {
+  const v = LIVE.values;
+  const rev = liveSpendRev();
+  const c = LIVE.waste;
+  if (c && c.values === v && c.rev === rev && c.here === LIVE.here) return c.out;
+  // While a newer report is on its way in, the last one stays.
+  const out = livePages.liveWaste(v, LIVE.here) ?? (c && c.values === v && c.here === LIVE.here ? c.out : null);
+  LIVE.waste = { values: v, rev, here: LIVE.here, out };
+  return out;
+}
+/**
+ * The same report for a draw: { rep, fresh }, the last one worked out, never worked out here. The whole report is over a
+ * megabyte, and joining and parsing it took 23 ms of the Dashboard's draw each time a spend value changed.
+ */
+export function liveWasteHeld() {
+  const c = LIVE.waste;
+  const mine = c && c.values === LIVE.values && c.here === LIVE.here;
+  return { rep: mine ? c.out : null, fresh: Boolean(mine) && c.rev === liveSpendRev() };
+}
 /** `bug list --json` of each machine, from the live values ([{ fleet, ok, json: { bugs }, err }]; task P26.SS4.SH1.T3). */
-export const liveBugsNow = () => livePages.liveBugs(LIVE.values, liveCtx());
+export const liveBugsNow = () => liveMemo("bugs", () => livePages.liveBugs(pageVals(), liveCtx()));
 /** The Ship's Log of each spacedock on each machine, from the live values ([{ fleet, spacedock, path, log }]). */
-export const liveShipsLogNow = () => livePages.liveShipsLog(LIVE.values, liveCtx());
+export const liveShipsLogNow = () => liveMemo("shipslog", () => livePages.liveShipsLog(pageVals(), liveCtx()));
 /** `topology --json`'s fleets, from the live values. */
-export const liveTopologyNow = () => livePages.liveTopology(LIVE.values, liveCtx());
+export const liveTopologyNow = () => liveMemo("topology", () => livePages.liveTopology(pageVals(), liveCtx()));
 /** `assimilation list --json` of each machine, from the live values: [{ fleet, items }]. */
-export const liveAssimilationsNow = () => livePages.liveAssimilations(LIVE.values, liveCtx());
+export const liveAssimilationsNow = () => liveMemo("assimilations", () => livePages.liveAssimilations(pageVals(), liveCtx()));
 /** The Dashboard's ledger records of one project per day, from the live values. */
-export const liveEventsNow = (project, sinceMs = 0) => livePages.liveEvents(LIVE.values, { ...liveCtx(), sinceMs }, project);
+export const liveEventsNow = (project, sinceMs = 0) => liveMemo(`events\0${project?.slug ?? project?.name ?? ""}\0${Math.floor(sinceMs / 60000)}`, () => livePages.liveEvents(LIVE.values, { ...liveCtx(), sinceMs }, project));
 /** The plan home as `plan home --json` gives it to the conversation join: { home, here }. */
 export const liveHomeInfo = () => ({ home: LIVE.home ?? null, here: Boolean(LIVE.home) && LIVE.home === LIVE.here });
 /** One project's open questions and approvals as a conversation, from the live values. */
@@ -1451,8 +1749,11 @@ function liveSnapshotOf(sd) {
 }
 // One spacedock's snapshot ({ plan, show, agents, ships, berths, holds, health, reservations[, events] }),
 // the newest answer there is, or null.
-export async function spacedockData(sd) {
+export async function spacedockData(sd, { events = false } = {}) {
   if (!sd?.path || demo()) return null;
+  // Task P30.SS1.SH1.T13: in a window that loads page by page the open one's own values are loaded too, so nothing here asks
+  // fleetctl. `events`: the chat of another machine's spacedock, whose messages only its snapshot carries.
+  if (liveUsable() && livePaged() && !events) return liveSnapshotOf(sd);
   // Task P26.SS4.SH1.T2: with the live store, only the spacedock open in the center view reads its own snapshot; every
   // other one is its live values (memory), and `screen fleet --snapshots` is never started.
   if (liveUsable() && slugOnScreen() !== sd.slug) return liveSnapshotOf(sd);
@@ -2098,6 +2399,8 @@ export function machineOnline(m, stats) {
   if (machineDegraded(m)) return true;
   // Task P10.SS1.SH1.T231: the machine this window runs on is never offline while the window runs.
   if (isHereMachine(m)) return true;
+  // Task P30.SS1.SH1.T13: with the local copy, its watcher's last pass says (livepages.js liveMachineRows).
+  if (typeof m?.online === "boolean") return m.online;
   const sync = FM.sync ?? {};
   if (m?.local && sync[""]) return sync[""].ok;
   if (sync[name]) return sync[name].ok;
@@ -2117,8 +2420,8 @@ export const isWatcherProject = (p) => Boolean(p?.loose && arr(p?.agents).length
 export const agentCount = (projects) => fleetAgents(projects).filter(({ a }) => !isWatcher(a)).length;
 export function shipCounts(projects, { tasksKnown = true } = {}) {
   const by = { working: 0, waiting: 0, blocked: 0, review: 0, stopped: 0, gone: 0 };
-  for (const p of projects ?? []) for (const a of p.agents ?? []) {
-    if (isWatcher(a)) continue;
+  // Task P30.SS1.SH1.T10: each agent once (fleetAgents), never once per spacedock that lists it.
+  for (const { p, a } of fleetAgents(projects)) {
     const live = liveAgent(p, a.name);
     let s = shipState(p, a, live).state;
     // A Commander stopped at a prompt/question (isWaiting) needs attention even before tasks load (P1.SS2.SH1.T18).
@@ -2376,11 +2679,29 @@ const withAttached = (p, att) => (p && arr(att[p.slug]).length ? { ...p, base: p
 // A ship whose work is finished and landed and whose terminal is gone (lib.shipState "gone",
 // after the "past ships" setting) leaves every list here, so the sidebar, dashboard, agent pages and map count the
 // same agents; it stays reachable as p.pastAgents (the map's "Past ships" list).
-export function stripPast(p) {
+// One window-list index for the whole pass (`ix`): a fresh one per agent read the agent, terminal and space lists again
+// for every agent, and on 23 Dec the PC's windows were interrupted there (task P30.SS1.SH1.T13).
+export function stripPast(p, ix = turnIndex()) {
   if (!p || !arr(p.agents).length) return p;
   const keep = [], past = [];
-  for (const a of p.agents) { let s = "x"; try { s = shipState(p, a, liveAgent(p, a.name)).state; } catch {} (s === "gone" ? past : keep).push(a); }
+  for (const a of p.agents) (isPastShip(p, a, ix) ? past : keep).push(a);
   return past.length ? { ...p, agents: keep, pastAgents: past } : p;
+}
+function isPastShip(p, a, ix) { try { return shipState(p, a, liveAgent(p, a.name, ix)).state === "gone"; } catch { return false; } }
+/**
+ * stripPast of every project, with a `pause()` as soon as `budget` ms are used, inside a project too: one project's agents in
+ * one step ran past the runtime's limit (message 24). The window's lists are read once for the whole pass.
+ */
+export async function stripPastProjects(projects, { pause = null, budget = 15, now = Date.now } = {}) {
+  let from = now();
+  const rest = async () => { if (pause && now() - from >= budget) { await pause(); from = now(); } };
+  const ix = liveIndex(), out = [];
+  for (const p of projects) {
+    const keep = [], past = [];
+    for (const a of arr(p?.agents)) { await rest(); (isPastShip(p, a, ix) ? past : keep).push(a); }
+    out.push(past.length ? { ...p, agents: keep, pastAgents: past } : p);
+  }
+  return out;
 }
 export async function listAllProjects() {
   const real = await listProjects();
@@ -2391,13 +2712,23 @@ export async function listAllProjects() {
   const loose = looseProjects();
   const known = new Set((fleetTerminals() ?? []).map((t) => String(t.address)));
   const herdr = herdrProjects(real, fm).map((p) => ({ ...p, agents: arr(p.agents).filter((a) => !known.has(String(a.address))) })).filter((p) => p.agents.length);
-  return [...real, ...loose, ...[...fm, ...herdr].map((p) => withAttached(p, att))].map(stripPast);
+  return stripPastProjects([...real, ...loose, ...[...fm, ...herdr].map((p) => withAttached(p, att))], { pause: () => pause(1) });
 }
 
 // Task P26.SS4.SH1.T1: listAllProjects from the live values: each spacedock once with its plan and tasks, and the loose
 // agents the window already holds. No program starts; a firstmate project (fm) is not listed here.
+/**
+ * Task P30.SS1.SH1.T13: listAllProjectsLive in slices of about `budget` ms (`pause` between): the past-ship pass over every
+ * project in one step ran past the runtime's limit on the PC and ended the Dashboard's first load.
+ */
+export async function listAllProjectsLiveSliced(pause, budget = 15) {
+  const list = [...liveProjectsNow(), ...looseProjects()];
+  await pause?.();
+  return stripPastProjects(list, { pause, budget });
+}
 export function listAllProjectsLive() {
-  return [...liveProjectsNow(), ...looseProjects()].map(stripPast);
+  const ix = liveIndex();
+  return [...liveProjectsNow(), ...looseProjects()].map((p) => stripPast(p, ix));
 }
 
 // The live Commanders (and Captains) dispatched into one spacedock: the core's terminals carry the labels
@@ -2554,7 +2885,20 @@ export function liveIndex() {
     paneInTab: (tab) => pn().byTab.get(tab),
   };
 }
-export function terminalGone(t, ix = liveIndex()) {
+/**
+ * The one liveIndex of this turn (a draw, a click, one step of a refresh): the window's lists do not change inside a turn. A
+ * look-up given no index made its own, so the status bar and the sidebar read the agent, terminal and space lists again for
+ * every agent of every project in each draw, and the runtime cut the draws off in the owner's window (task P30.SS1.SH1.T13,
+ * message 30).
+ */
+let TURN = null;
+export function turnIndex() {
+  if (TURN) return TURN;
+  TURN = liveIndex();
+  Promise.resolve().then(() => { TURN = null; });
+  return TURN;
+}
+export function terminalGone(t, ix = turnIndex()) {
   try { if (!ix.terminalsListed()) return false; } catch { return false; }
   const addr = String(t.address);
   const mach = addr.includes("/") ? addr.slice(0, addr.indexOf("/")) : null;
@@ -2622,7 +2966,7 @@ export function looseProjects() {
 }
 // A live view of an agent terminal: the window's own agent when it shows it here, else the core's terminal list
 // (live, every machine), else what fleetctl read. null once the terminal is gone.
-export function terminalLive(t, ix = liveIndex()) {
+export function terminalLive(t, ix = turnIndex()) {
   const addr = String(t.address);
   if (!t.machine) { try { const w = ix.agentAt(addr); if (w) return w; } catch {} }
   if (terminalGone(t, ix)) return null;
@@ -2689,8 +3033,21 @@ export function buildPlanView(planItems, { ships, berths, holds, health, reserva
     }
     return null;
   };
-  const kidsOf = (id) => items.filter((y) => String(y.parent ?? "") === String(id));
-  const leaves = (id) => kidsOf(id).flatMap((y) => (y.level === "task" || !y.level ? [y] : leaves(y.id)));
+  // Task P30.SS1.SH1.T13: children by parent, and each item's leaves, worked out once. Filtering every item for each
+  // lookup made a plan of 2,325 items cost a large part of a slice in the window's runtime, which cut the build off.
+  const kids = new Map();
+  for (const y of items) { const p = String(y.parent ?? ""); const l = kids.get(p); if (l) l.push(y); else kids.set(p, [y]); }
+  const kidsOf = (id) => kids.get(String(id)) ?? [];
+  const leafMemo = new Map();
+  const leaves = (id, depth = 0) => {
+    const k = String(id);
+    const had = leafMemo.get(k);
+    if (had) return had;
+    // A plan whose parents loop is cut at a depth no real plan reaches.
+    const out = depth > 12 ? [] : kidsOf(k).flatMap((y) => (y.level === "task" || !y.level ? [y] : leaves(y.id, depth + 1)));
+    leafMemo.set(k, out);
+    return out;
+  };
   const holdsOf = (id) => openHolds.filter((h) => String(h.gates?.id ?? "") === String(id) || String(h.id) === String(id));
   const unmetAfter = (x) => arr(x.after).filter((d) => byId.get(String(d))?.status !== "done");
   const blockedReason = (x) => {
@@ -2841,7 +3198,9 @@ export function groupSpacedocksByFleet(spacedocks) {
 
 // The fleets whose `spacedock ls` failed at the last listing: [{ fleet, label, local, err }].
 let lastListErrors = [];
-export const spacedockListErrors = () => lastListErrors;
+// With the local copy the lists come from it: what `screen fleet` (40 s and more) had not answered when the window opened is
+// no failure to show (message 28).
+export const spacedockListErrors = () => (liveListed() || liveUsable() ? [] : lastListErrors);
 // Read spacedocks from each reachable fleet's registry (`fleetctl spacedock ls --json`),
 // grouped by fleet in the one order every machine shows (task P10.SS1.SH1.T93).
 export async function listSpacedockGroups() {
@@ -2925,8 +3284,14 @@ export async function loadProject(slug) {
   if (String(slug).startsWith(LOOSE_PREFIX)) { await fleetData(); return looseProjects().find((x) => x.slug === slug) ?? null; }
   if (isHerdrSlug(slug)) return withAttached(herdrProjects(await listProjects(), await fmProjects()).find((x) => x.slug === slug) ?? null, await localAttached());
   // Task P26.SS4.SH1.T2: a spacedock that is not open in the center view is its live values: its plan, tasks and agents are
-  // already built from memory. The one on screen reads its own snapshot below.
-  if (liveUsable() && slugOnScreen() !== slug) return liveProjectsNow().find((x) => x.slug === slug) ?? null;
+  // already built from memory. The one on screen too in a window that loads page by page (task P30.SS1.SH1.T13); without
+  // the page caches it reads its own snapshot below.
+  // A plain name ("FleetCommand", a command given before the projects were read) finds its project too, this machine's first:
+  // the view then takes the full key. It waited for ever on a name that never matched (message 28, Activity).
+  if (liveUsable() && (livePaged() || slugOnScreen() !== slug)) {
+    const all = liveProjectsNow();
+    return all.find((x) => x.slug === slug) ?? all.find((x) => x.local && x.name === slug) ?? all.find((x) => x.name === slug) ?? null;
+  }
   let sd = cachedSpacedock(slug);
   if (!sd) {
     await listProjects();
@@ -3056,8 +3421,16 @@ export async function loadEvents(slug, { brief = false } = {}) {
   // behind the screens' reads of every machine and can time out, after the window starts most of all; it then gave
   // [] and the reload drew an empty chat over the lines it had. Now the last read that worked stands until a read
   // works again.
-  const kept = (all) => { LAST_EVENTS.set(slug, all); return brief ? all : all.filter((e) => !e.brief); };
-  const failed = () => { const all = LAST_EVENTS.get(slug) ?? []; return brief ? all : all.filter((e) => !e.brief); };
+  const kept = (all) => { LAST_EVENTS.set(slug, all); EVENTS_UNREAD.delete(slug); return brief ? all : all.filter((e) => !e.brief); };
+  const failed = (why = "failed") => { EVENTS_UNREAD.set(slug, why); const all = LAST_EVENTS.get(slug) ?? []; return brief ? all : all.filter((e) => !e.brief); };
+  // Task P30.SS1.SH1.T13 (message 29): the project in view's messages, on every machine, are in the local copy: no program
+  // is asked, here or there. Not read yet, or not to be read now, is said (chatUnread), never "No messages yet".
+  if (liveUsable() && livePaged() && projectInView() === sd.name) {
+    // Task P30.SS1.SH1.T19: its cache is going in right now; asked once and given up, Activity said "Reading…" for good.
+    for (let n = 0; n < 100 && !LIVE.pages.chatReady?.() && LIVE.pages.opening?.(); n++) await pause(20);
+    if (!LIVE.pages.chatReady?.()) return failed(LIVE.state?.phase === "down" ? "down" : "reading");
+    return kept(mapLedgerEvents(livePages.liveLogRecords(LIVE.values, liveCtx(), sd)));
+  }
   if (isLocalFleet(sd.fleet)) {
     const whole = await readLedgerWhole(`${slash(sd.path)}/.fleet/ledger/events.jsonl`);
     if (whole !== null) return kept(mapLedgerEvents(jsonl(whole)));
@@ -3071,8 +3444,21 @@ export async function loadEvents(slug, { brief = false } = {}) {
     return r?.ok && Array.isArray(r.json) ? kept(mapLedgerEvents(r.json)) : failed();
   }
   // A spacedock of another fleet: its snapshot carries the last ledger records (plan task 157).
-  const S = await spacedockData(sd);
+  const S = await spacedockData(sd, { events: true });
   return Array.isArray(S?.events) ? kept(mapLedgerEvents(S.events)) : failed();
+}
+// Why a spacedock's messages could not be read last time, by slug: "reading" (not here yet), "down" (the store cannot be
+// reached and this machine never read them) or "failed".
+const EVENTS_UNREAD = (globalThis.__fvEventsUnread ??= new Map());
+/** What the chat says in place of "No messages yet" while `slug`'s messages were not read, or null when they were. */
+export function chatUnread(slug) {
+  const why = EVENTS_UNREAD.get(slug);
+  if (!why) return null;
+  const { fleet, name } = parseSpacedockSlug(slug) ?? {};
+  const where = `${name ?? "this project"}${fleet && !isLocalFleet(fleet) ? ` on ${fleet}` : ""}`;
+  return why === "reading" ? `Reading the messages of ${where}…`
+    : why === "down" ? `The messages of ${where} could not be read: the live store cannot be reached, and this machine has not read them before.`
+      : `The messages of ${where} could not be read. FleetView tries again by itself.`;
 }
 // The last ledger read that worked, per spacedock (task P10.SS1.SH1.T164).
 const LAST_EVENTS = (globalThis.__fvLastEvents ??= new Map());
@@ -3182,7 +3568,56 @@ export function claimJob(key) {
 // work that waits outside any view (the Decisions page's check of an answer, made from the dialog) uses a timer a
 // long-lived view lends: lendTimer(cx, alive) from the notifier's loop. Tests and Bun have setTimeout.
 export function lendTimer(cx, alive) {
-  globalThis.__fvTimer = { after: (ms, f) => cx.timer.after(ms, f), alive };
+  // Task P30.SS1.SH1.T13: the work of no view (freeTask) waits in a queue; this view's own timer starts it, so it is this
+  // long-lived view's work and never that of the view that asked (work started from a closing dialog never ran).
+  // Its own queue; what a lender before it (a reload) left waiting moves here.
+  const queue = [...(globalThis.__fvTimer?.queue?.splice(0) ?? [])];
+  let pumping = false;
+  if (typeof cx.timer?.every === "function") {
+    try {
+      cx.timer.every(100, (tcx) => {
+        if (!alive()) return;
+        const t = globalThis.__fvTimer;
+        if (t) t.pumpedAt = Date.now();
+        if (!queue.length) return;
+        const c = tcx && typeof tcx.spawn === "function" ? tcx : cx;
+        while (queue.length) {
+          const job = queue.shift();
+          job.started = true;
+          c.spawn(async () => { try { job.resolve(await job.fn()); } catch (e) { job.reject(e); } }, { owner: null });
+        }
+      });
+      pumping = true;
+    } catch {}
+  }
+  globalThis.__fvTimer = { after: (ms, f) => cx.timer.after(ms, f), alive, queue: pumping ? queue : null };
+}
+/**
+ * Task P30.SS1.SH1.T13: runs `fn` as work of the long-lived view that lent its timer (lendTimer), and resolves with its
+ * answer. Work started from a dialog is that dialog's and ends when it closes, whatever owner it is given: on the Mac the
+ * first answer's "delivered" line, started as its dialog closed, never ran, and the next answer waited on it for ever.
+ * With no timer lent (tests, or its view gone) `fn` runs as it is.
+ */
+export function freeTask(fn) {
+  const t = globalThis.__fvTimer;
+  // Queued only while the pump ticks (it ticks every 100 ms): before its first tick, or when its ticks stopped (a test's
+  // stand-in timer that never fires), the work runs as it is rather than wait for ever.
+  if (!t?.queue || (t.alive && !t.alive()) || !(Date.now() - (t.pumpedAt ?? -Infinity) < 1000)) return Promise.resolve().then(fn);
+  return new Promise((resolve, reject) => {
+    const job = { fn, resolve, reject, started: false };
+    t.queue.push(job);
+    // Where setTimeout runs (tests and Bun; never the window), a job the pump has not started within a second runs as it
+    // is: a stand-in timer that ticked once and never again left a test's backup writes waiting for ever.
+    try {
+      setTimeout(() => {
+        if (job.started) return;
+        job.started = true;
+        const i = t.queue.indexOf(job);
+        if (i >= 0) t.queue.splice(i, 1);
+        Promise.resolve().then(fn).then(resolve, reject);
+      }, 1000);
+    } catch {}
+  });
 }
 /** Runs `fn` after `ms`. False when no timer could be had (nothing runs then). */
 export function later(ms, fn) {
@@ -3271,6 +3706,12 @@ export function idleGate(every, hiddenEvery = 0, now = () => Date.now()) {
 // (a burst of writes = one reload). `key` names the view (one per window): a newer build's view supersedes
 // the old one's loops. `shown()` false = a hidden screen reads nothing.
 // A reload that returns a Task (cx.spawn) is not started again while the previous one still runs.
+const COPY_WATCH = (globalThis.__fvCopyWatch ??= new Set());
+/** Task P30.SS1.SH1.T13: the local copy changed; every screen's reader (watchData) reads it again at once. */
+export function copyChanged() {
+  RC.changed++;
+  for (const w of [...COPY_WATCH]) { try { w(); } catch {} }
+}
 export function watchData(cx, reload, every = 4000, key = null, shown = null) {
   primeFleetHome();
   // A loop ends when a newer build of the mod loads (it would race the new one), not when another copy of
@@ -3291,13 +3732,29 @@ export function watchData(cx, reload, every = 4000, key = null, shown = null) {
   };
   if (!shown || shown()) { gate(); go(cx); } else gate.due();
   repeat(cx, every, (cx) => { if (!shown || shown()) { if (gate()) go(cx); } }, alive);
+  // Task P30.SS1.SH1.T13: the local copy changed (a fill, or the spacedocks built from it): read it again now. A screen
+  // that read before the first build otherwise kept an empty list until its timer, backed off to minutes, came round.
+  // It only wakes this screen's own loop below: the reload runs in that loop's task. Run here, it ran with this view's cx
+  // inside the fill's job, and Herdr then reloaded the whole mod about 7 s after the first store read (every view of the
+  // first copy said "Updating…" for good).
+  let poke = null, pending = false; // a wake before the loop waits is kept, not lost
+  const wake = () => { if (!alive()) { COPY_WATCH.delete(wake); return; } if (shown && !shown()) return; const p = poke; poke = null; if (p) p(); else pending = true; };
+  COPY_WATCH.add(wake);
   cx.spawn(async (cx) => {
     let at = 0;
     for (;;) {
-      try { await herdrChanged(); } catch { await cx.sleep(10000); if (!alive()) return; continue; }
+      const woke = pending ? Promise.resolve() : new Promise((resolve) => { poke = resolve; });
+      pending = false;
+      try { await Promise.race([herdrChanged(), woke]); } catch { await cx.sleep(10000); if (!alive()) return; continue; }
       if (!alive()) return;
       await cx.sleep(Math.max(300, 1500 - (Date.now() - at)));
       if (!alive()) return;
+      // A reload still running read the copy as it was: the change waits for it, or go() below would drop it (the side
+      // panel then listed no agents until its timer, backed off to minutes).
+      while (last && typeof last.is_done === "function" && !last.is_done() && Date.now() - lastAt < 60000) {
+        await cx.sleep(200);
+        if (!alive()) return;
+      }
       at = Date.now();
       if (refreshPaused()) continue;
       dropReads();
@@ -3308,11 +3765,35 @@ export function watchData(cx, reload, every = 4000, key = null, shown = null) {
 }
 
 // ------------------------------------------------------------ agents in Herdr
+// A project's agents by name, indexed once per list, as taskIndexOf does: a scan of the whole list for every agent made each
+// agent's step grow with the project (task P30.SS1.SH1.T13, message 24).
+const BY_NAME = new WeakMap();
+function agentsNamed(list, name) {
+  if (!Array.isArray(list)) return [];
+  let I = BY_NAME.get(list);
+  if (!I || I.n !== list.length) {
+    I = { n: list.length, m: new Map() };
+    for (const x of list) if (x) pushTo(I.m, x.name, x);
+    BY_NAME.set(list, I);
+  }
+  return I.m.get(name) ?? [];
+}
+/**
+ * Whether the terminal now at a dispatched agent's address is another program's. An address is used again when the terminal
+ * core starts anew: the Mac's agent of an ended Task held "t1" for days, and whatever ran in t1 made it "Working" (task
+ * P30.SS1.SH1.T13). A terminal dispatch started has its Task and its agent's name; one with neither is a shell somebody opened.
+ */
+export function othersTerminal(x, agent) {
+  if (!x || !agent?.task) return false;
+  const task = x.labels?.["fleet.task"];
+  if (task) return String(task) !== String(agent.task);
+  return String(x.name ?? "") !== String(agent.name);
+}
 // ix: a liveIndex() shared by the lookups of one render (a view that looks up many agents builds it once).
-export function liveAgent(project, name, ix = liveIndex()) {
+export function liveAgent(project, name, ix = turnIndex()) {
   if (!project) return null;
   if (demo()) return DEMO_LIVE[name] && project.slug === DEMO_PROJECT.slug ? { address: `demo-${name}`, status: DEMO_LIVE[name] } : null;
-  const byTerm = arr(project.agents).find((x) => x.name === name && x.term);
+  const byTerm = agentsNamed(project.agents, name).find((x) => x.term);
   if (byTerm) return terminalLive(byTerm.term, ix);
   if (project.fm) {
     const ag = (project.agents ?? []).find((x) => x.name === name);
@@ -3330,14 +3811,15 @@ export function liveAgent(project, name, ix = liveIndex()) {
   }
   if (project.herdr) return ix.agentInTab(project.space, name) ?? null;
   // A dispatched Commander is known by its terminal: its tab is named after its Task, not after it.
-  const known = arr(project.agents).find((x) => x.name === name);
-  if (known?.address) {
+  const known = agentsNamed(project.agents, name)[0];
+  let held;
+  try { held = known?.address ? ix.terminalAt(known.address) : undefined; } catch { held = undefined; }
+  if (known?.address && !othersTerminal(held, known)) {
     const w = ix.agentAt(known.address);
     if (w) return w;
     // Plan task 156: the window's agents() lists only terminals that reported a status, so a Commander that is
     // still starting was drawn in the Mothball Yard as "no terminal". The core's list knows it: live, starting.
-    let x;
-    try { x = ix.terminalAt(known.address); } catch { x = undefined; }
+    const x = held;
     if (x && String(x.state ?? "live") === "live") {
       const addr = String(x.address);
       return { address: addr, status: x.status ? hcStatus({ status: x.status, agent: x.agent }) : known.commander ? "working" : "idle",
@@ -3374,7 +3856,7 @@ export function hcStatus(t) {
   return SHELL_RE.test(String(t?.agent ?? "")) ? "working" : "idle";
 }
 // Which machine an agent runs on, shown next to it everywhere ("Mac", "PC", "Linux", or the machine's first word).
-export function agentMachine(p, a, live, ix = liveIndex()) {
+export function agentMachine(p, a, live, ix = turnIndex()) {
   let m = live?.machine ?? null;
   if (!m && live?.address && String(live.address).includes("/")) m = String(live.address).split("/")[0];
   if (!m && live?.space) { try { m = ix.spaceById(live.space)?.machine ?? null; } catch {} }
@@ -3727,7 +4209,7 @@ function noFirstMateOn(machine) {
 // missed (a list over the page, not only a toast) with a one-click Start First Mate, which runs `fleetctl hq`.
 export function noFirstMate() {
   toast("No First Mate runs in FleetCommand", "Pick Start First Mate in the list to start one.", "info");
-  import("./actions.js").then((m) => m.openActions({ kind: "nofirstmate", label: "No First Mate" })).catch(() => {});
+  modOf("actions", () => import("./actions.js")).then((m) => m.openActions({ kind: "nofirstmate", label: "No First Mate" })).catch(() => {});
   return "none";
 }
 // `fleetctl hq`: starts the First Mate, or focuses the one that runs, in the Herdr window.
@@ -3833,6 +4315,15 @@ export function watchFirstMateReply(cx, f, context, onReply, o = {}) {
 // The header's First Mate button: open the conversation with that First Mate. The chat panel opens (its terminal is
 // one click away: right-click the button, or the terminal button on the chat's pill) and every message carries the
 // screen the owner is on when it is sent; `context` here is the screen of the press, shown until the first send.
+/**
+ * Task P30.SS1.SH1.T13 (review 1): the conversation the chat shows with no project open: this machine's First Mate (else
+ * the first one known), as talkToFirstMate opens it; null when none runs.
+ */
+export function firstMateTalk() {
+  const pick = firstMates()[0] ?? null;
+  if (!pick || pick.none) return null;
+  return { address: pick.address, name: pick.name, machine: pick.machine ?? null, label: pick.label ?? "First Mate", context: screenContext(), at: 0 };
+}
 export function talkToFirstMate(fm = null) {
   const pick = fm ?? firstMates()[0] ?? null;
   if (!pick) return noFirstMate();
@@ -3867,7 +4358,7 @@ export function terminalButton(project = null, v = null) {
   const body = list.length ? `Pick one of ${sp.name}'s other terminals (${list.length}) in the list.` : `${sp.name} has no other terminal. The list can open a new one.`;
   toast(title, body, "info");
   setShared("mp.spaceTerms", { space: sp.id, name: sp.name, gone: gone ?? null, at: Date.now() });
-  import("./actions.js").then((m) => m.openActions({ kind: "spaceterms", space: sp.id, label: sp.name })).catch(() => {});
+  modOf("actions", () => import("./actions.js")).then((m) => m.openActions({ kind: "spaceterms", space: sp.id, label: sp.name })).catch(() => {});
   return "gone";
 }
 // The offer's rows: the space's terminals (the one that ended is not among them), and a new terminal.
@@ -3915,8 +4406,10 @@ function cached(projects, kind, compute) {
 // Each project's task once, however many machines hold a clone of the project; `holders` names their fleets.
 export function taskSets(projects) {
   return cached(projects, "sets", (ps) => {
-    const out = { blocked: [], review: [], doing: [], todo: [], open: 0, board: 0 };
-    for (const { x, p, holders } of taskCopies(ps).values()) {
+    // `held`: the open decisions kept in the plan, apart from the Tasks.
+    const out = { blocked: [], review: [], doing: [], todo: [], held: [], open: 0, board: 0 };
+    for (const { x, p, holders } of planCopies(ps).values()) {
+      if (isDecision(x)) { if (x.status === "blocked") out.held.push({ x, p, holders }); continue; }
       if (x.status !== "done") out.open++;
       if (Array.isArray(out[x.status])) { out[x.status].push({ x, p, holders }); out.board++; } // board = To Do, In Progress, Review, Blocked
     }
@@ -3929,7 +4422,18 @@ export function taskSets(projects) {
 // 157 and 156 done in 7 days, 49 and 50 open. Now one rule, the same on every machine: the copy whose plan file was
 // written last (`planAt`, from the snapshot); with no such time or the same one, the task changed last (taskStamp);
 // then the status name, so the answer never depends on which machine lists first.
-const stampOf = (t) => { const n = t ? new Date(t).getTime() : 0; return Number.isFinite(n) ? n : 0; };
+// Each time text parsed once (task P30.SS1.SH1.T13: taskCopies compares thousands of tasks, several times each, and the
+// Mailbox's pass over them was cut off by the runtime's limit on the PC).
+const STAMPS = new Map();
+export const stampOf = (t) => {
+  if (!t) return 0;
+  const hit = STAMPS.get(t);
+  if (hit !== undefined) return hit;
+  const n0 = new Date(t).getTime(), n = Number.isFinite(n0) ? n0 : 0;
+  if (STAMPS.size > 50000) STAMPS.clear();
+  STAMPS.set(t, n);
+  return n;
+};
 export const taskStamp = (x) => { const h = arr(x?.history); return Math.max(0, ...[h[h.length - 1]?.ts, x?.completed, x?.accepted?.at, x?.started, x?.created].map(stampOf)); };
 export function newerCopy(a, b) {
   // Task P4.SS1.SH1.T1: a task finished on one machine is done on every machine, whichever plan file was written
@@ -3958,7 +4462,11 @@ export function newerCopy(a, b) {
 // Each task once (Planets left out), as { x, p, holders }: the copy that counts, the spacedock that holds it and
 // the fleets holding any copy. In the order the tasks are first met.
 export function taskCopies(projects) {
-  return cached(projects, "copies", (ps) => {
+  return cached(projects, "copies", (ps) => new Map([...planCopies(ps)].filter(([, c]) => !isDecision(c.x))));
+}
+// The same with the decisions kept in the plan.
+function planCopies(projects) {
+  return cached(projects, "planCopies", (ps) => {
     const by = new Map();
     const dm = demo();
     for (const p of ps ?? []) {
@@ -3982,7 +4490,9 @@ export function taskCopies(projects) {
 // progress counts as working).
 export function workingAgents(projects) {
   let n = 0;
-  for (const p of projects ?? []) for (const a of p.agents ?? []) if (!isWatcher(a) && shipState(p, a, liveAgent(p, a.name)).state === "working") n++;
+  // Task P30.SS1.SH1.T10: each agent once (fleetAgents): every spacedock of a fleet carries the same agent list, so a
+  // loop over every project counted one running agent once per spacedock (31 working while agent ls listed 1).
+  for (const { p, a } of fleetAgents(projects)) if (shipState(p, a, liveAgent(p, a.name)).state === "working") n++;
   return n;
 }
 
@@ -4126,7 +4636,17 @@ export function startAgent(project, agent, goal, opts = {}) {
 // Opening a machine = its view, Editor tab (nvim + optional terminal underneath).
 export function openSsh(vm, _project) {
   setShared("mp.view", { kind: "vm", name: vm, tab: "editor" });
-  import("./editor.js").then((m) => m.openEditor(vm));
+  modOf("editor", () => import("./editor.js")).then((m) => m.openEditor(vm));
+}
+/**
+ * Task P30.SS1.SH1.T13 (message 28): a machine's figures as its own watcher put them in the store, in the shape the pages draw;
+ * null when it has put none (a watcher older than this).
+ */
+export function statsOfMachine(m) {
+  const s = m?.stats;
+  if (!s || !Number.isFinite(s.cpu) || !Number.isFinite(s.memory)) return null;
+  return { ok: true, cpu: s.cpu, rx: null, tx: null, ram: s.memory, memTotal: s.memTotal, memUsed: s.memUsed, disk: s.disk, diskTotal: s.diskTotal,
+    diskUsed: s.diskUsed, os: m.os || "", cores: s.cores ?? null, uptime: s.uptime ?? null, asOf: s.at ?? null };
 }
 export const vmStats = () => (demo() ? demoStats() : shared("mp.vmstats") ?? {});
 
@@ -4318,8 +4838,12 @@ export function vmHealth(st, m = null) {
   // Task P10.SS1.SH1.T231: this window runs on this machine, so it is Online whatever its own stats read said (a read not
   // done yet or one that failed while the live store was down showed "prince-desktop (this machine) Offline").
   if (isHereMachine(m) && !st?.ok) return ["Online", OK];
+  // From the local copy (T13); a connected machine with no recent watcher pass is Reachable with no stats, never Offline.
+  // The copy's word wins over this window's own probe (the PC's probe of the containers failed and every row said Offline
+  // beside "core: connected"); a good probe still tells Degraded.
+  if (typeof m?.online === "boolean" && !(st?.ok)) return m.online ? (m.stale ? ["Reachable", OK] : ["Online", OK]) : ["Offline", BAD];
   if (!st) return ["Checking", "#9aa3ad"];
-  if (!st.ok) return ["Offline", BAD];
+  if (!st.ok) return st.err === "Measuring…" ? ["Checking", "#9aa3ad"] : ["Offline", BAD];
   if (st.cpu > 90 || st.ram > 92 || st.disk > 92) return ["Degraded", WARN];
   return ["Online", OK];
 }
@@ -4357,6 +4881,45 @@ export function fmtTok(n) {
   if (n < 1e6) return `${(n / 1000).toFixed(n < 1e4 ? 1 : 0)}K`;
   return `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)}M`;
 }
+// Task P30.SS1.SH1.T13: the agents running now (a live terminal) and of them the ones working, each once: the one count
+// the status bar and the Dashboard both show, as fleetctl agent ls counts them. A finished agent is in neither.
+export function runningAgents(projects, live = liveAgent) {
+  let running = 0, working = 0;
+  for (const { p, a } of fleetAgents(projects)) {
+    const l = live(p, a.name);
+    if (!l) continue;
+    running++;
+    // `fleetctl agent ls` lists an agent that reported nothing yet as "starting", not as working.
+    if (l.status === "working" && !l.starting) working++;
+  }
+  return { running, working };
+}
+/** The agents running now by class ({ "claude-code": 3 }), each once, as runningAgents counts them. */
+/** The Director's numbers as the local copy holds them, with the machine whose charter has them; null when no copy has any. */
+export function liveDirector(projects = liveProjectsNow()) {
+  const p = arr(projects).find((x) => x?.director);
+  return p ? { doc: p.director, fleet: p.fleet } : null;
+}
+/**
+ * The copy of a project that holds a task's berth: this one, else another machine's of the same name. A Task worked on the PC
+ * said "No berth yet" on the Mac (task P30.SS1.SH1.T13). { p, berth } or null.
+ */
+export function berthHome(p, id, projects = liveProjectsNow()) {
+  for (const q of [p, ...arr(projects).filter((x) => x && x !== p && x.name === p?.name && x.fleet !== p?.fleet)]) {
+    const berth = arr(q?.berths).find((b) => String(b?.task) === String(id) && b.branch);
+    if (berth) return { p: q, berth };
+  }
+  return null;
+}
+export function runningByClass(projects, live = liveAgent) {
+  const out = {};
+  for (const { p, a } of fleetAgents(projects)) {
+    if (!live(p, a.name)) continue;
+    const c = String(a.class || "claude-code");
+    out[c] = (out[c] ?? 0) + 1;
+  }
+  return out;
+}
 // Agents are fleet-wide in fleetctl (one registry per fleet home), and every spacedock of a fleet carries
 // the same list. Fleet-wide counts and lists take each agent once: [{ p, a }] with the first spacedock.
 export function fleetAgents(projects) {
@@ -4373,6 +4936,12 @@ export function fleetAgents(projects) {
   }
   return out;
 }
+
+/** Whether a page lists this agent: one whose terminal ended is history, not an agent (task P30.SS1.SH1.T27). */
+export const isListed = (p, a) => !a?.ended || Boolean(liveAgent(p, a.name));
+export const listedAgents = (projects) => fleetAgents(projects).filter(({ p, a }) => isListed(p, a));
+/** One project's agents as its pages list and count them. */
+export const agentsOf = (p) => arr(p?.agents).filter((a) => isListed(p, a));
 
 // `fleetctl usage --json` is per day and provider ({days:[{agents:{claude:{...}}}]}), not per agent name.
 // Totals per provider, in the shape the screens read ({engine, input, output, cache_read, cache_write, sessions, last}).
@@ -4409,6 +4978,12 @@ export async function loadUsageByEngine(project) {
 // Local processor, memory and disk (`fleetctl stats --json --path <home>`): the disk is the home folder's, not the app's current folder.
 // It comes with the fleet-wide refresh (plan task 157): no program of its own.
 export async function loadLocalStats() {
+  // Beside the local copy nothing asks `screen fleet`, which carried these: this machine's own figures alone (0.2 s).
+  if (liveListed() || liveUsable()) {
+    await primeFleetHome();
+    const r = await runFleetctlNow(["stats"], { json: true, path: statsPath() }, 15000).catch(() => null);
+    return r?.ok && r.json && typeof r.json === "object" ? { ok: true, out: "", json: r.json } : { ok: false, out: "", json: null };
+  }
   const f = await fleetData();
   return f?.stats && typeof f.stats === "object" ? { ok: true, out: "", json: f.stats } : { ok: false, out: "", json: null };
 }
@@ -4498,7 +5073,7 @@ export async function installKey(vm) {
     const out = (await hc(["read", t.address, "--lines", "8"]).catch(() => ({ stdout: "" }))).stdout.trim().split("\n").filter(Boolean).slice(-3).join(" ");
     if (g.exit_code === 0) {
       setShared("mp.vmterm", { vm, state: "connecting", label: "SSH key installed. Opening the editor…", at: Date.now() });
-      await (await import("./editor.js")).openEditor(vm);
+      await (await modOf("editor", () => import("./editor.js"))).openEditor(vm);
     } else {
       setShared("mp.vmterm", { vm, state: "error", err: out || `exit code ${g.exit_code}`, retry: "key", at: Date.now() });
       await bindTerminalBlock({ mod: MOD, props: { role: "vmterm-empty" } });
@@ -4535,3 +5110,8 @@ export async function loginProvider(provider) {
     `login-${provider}`, eng.login,
     claude ? async (addr) => { await sleepMs(2500); await hc(["send", addr, "/login"]).catch(() => {}); } : null);
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./lib.js";
+import { registerMod, modOf } from "./modreg.js";
+registerMod("lib", SELF_MOD);

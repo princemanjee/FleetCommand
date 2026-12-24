@@ -88,7 +88,7 @@ async function machineActions({ name }) {
   const m = (await loadMachines()).find((x) => x.name === name) ?? { name };
   await loadLocks().catch(() => {});
   const locked = Boolean(lockOf(name));
-  const ed = () => import("./editor.js");
+  const ed = () => modOf("editor", () => import("./editor.js"));
   return {
     title: name,
     items: [
@@ -158,7 +158,7 @@ function otherTaskActions(p, x) {
   return {
     title: `#${x.id} ${x.title}`,
     items: [
-      { id: "open", title: "Open", icon: "check-square", go: () => { selectProject(slug, "tasks"); center(); import("./taskpanel.js").then((m) => m.openTaskPanel(slug, x.id)); } },
+      { id: "open", title: "Open", icon: "check-square", go: () => { selectProject(slug, "tasks"); center(); modOf("taskpanel", () => import("./taskpanel.js")).then((m) => m.openTaskPanel(slug, x.id)); } },
       ...(pr ? [{ id: "pr", title: "Open pull request", icon: "git-merge", sub: pr.url.replace(/^https?:\/\//, ""), go: () => openPath(pr.url).catch(() => toast("Could not open the link", pr.url, "error")) }] : []),
       ...(x.hold || x.status === "blocked" ? [{ id: "decide", title: "Decide", icon: "check-circle", sub: "it waits on you", go: openDecisions }] : []),
       whyItem(p),
@@ -213,7 +213,7 @@ async function agentActions({ slug, name }) {
       { id: "chat", title: "Chat with it", icon: "send", sub: `@${name}`, go: () => chatWith(slug, name) },
       ...(engineHas("task", "assign") ? [{ id: "task", title: "Assign task", icon: "plus", go: () => openForm("task-add", { project: slug, for: name }) }] : []),
       live
-        ? { id: "stop", title: "Stop", icon: "square", danger: true, go: () => import("./supervisor.js").then((m) => { m.markManualStop(slug, name); run("terminal.kill", { terminal: live.address }); }) }
+        ? { id: "stop", title: "Stop", icon: "square", danger: true, go: () => modOf("supervisor", () => import("./supervisor.js")).then((m) => { m.markManualStop(slug, name); run("terminal.kill", { terminal: live.address }); }) }
         : { id: "start", title: "Start", icon: "play", go: () => startAgent(p, a) },
       ...(live ? [{ id: "term", title: "Jump to terminal", icon: "terminal", go: () => showAgentTerminal(p, name, live) }] : []),
       { id: "risk", title: "Risk level", icon: "shield", sub: RISKS.find((r) => r[0] === risk)?.[1] ?? risk, children: async () => ({
@@ -229,7 +229,7 @@ async function agentActions({ slug, name }) {
         // Ended first, in the same turn as the click: this menu closes as it runs, and a command sent after the
         // fleetctl call came back was lost (the roster row went, the terminal stayed).
         const term = liveAgent(p, name) ?? live;
-        if (term && !demo()) { import("./supervisor.js").then((m) => m.markManualStop(slug, name)); run("terminal.kill", { terminal: term.address }); }
+        if (term && !demo()) { modOf("supervisor", () => import("./supervisor.js")).then((m) => m.markManualStop(slug, name)); run("terminal.kill", { terminal: term.address }); }
         // Once fleetctl confirms it, the agent leaves every list at once, and no answer read before can bring it back.
         if (await change(["agent", "rm", name], { p: slug }, `Removed ${name}`) && !demo()) agentRemoved(p.fleet, name);
       } },
@@ -243,7 +243,7 @@ async function taskActions({ slug, id }) {
   const x = p?.tasks?.find((y) => String(y.id) === String(id));
   if (!p || !x) return { title: `#${id}`, items: [] };
   if (!isEngineProject(p)) return otherTaskActions(p, x);
-  const tp = () => import("./taskpanel.js");
+  const tp = () => modOf("taskpanel", () => import("./taskpanel.js"));
   const w = x.worktree?.branch ? x.worktree : null;
   const liveWt = Boolean(w) && !w.pruned && Boolean(w.path);
   const canMerge = liveWt && !w.machine && !w.merged && (x.status === "review" || x.status === "done");
@@ -294,7 +294,7 @@ async function secretActions({ name }) {
           }),
         };
       } },
-      { id: "copy", title: "Copy name", icon: "copy", go: () => import("./clipboard.js").then(async (m) => { if (await m.copyText(name)) toast("Copied", name, "success"); }) },
+      { id: "copy", title: "Copy name", icon: "copy", go: () => modOf("clipboard", () => import("./clipboard.js")).then(async (m) => { if (await m.copyText(name)) toast("Copied", name, "success"); }) },
       { id: "rm", title: "Remove", icon: "x", danger: true, sub: "revoke everywhere", go: () => change(["secret", "rm", name], {}, `Revoked ${name}`) },
     ],
   };
@@ -311,11 +311,11 @@ async function looseActions({ slug }) {
     items: [
       { id: "chat", title: "Chat", icon: "send", go: () => chatWith(slug) },
       { id: "access", title: "Machine access", icon: "server", go: () => { selectProject(slug, "overview"); center(); } },
-      ...(live ? [{ id: "stop", title: "Stop", icon: "square", danger: true, go: () => import("./supervisor.js").then((m) => { m.markManualStop(slug, a.name); run("terminal.kill", { terminal: live.address }); }) }] : []),
+      ...(live ? [{ id: "stop", title: "Stop", icon: "square", danger: true, go: () => modOf("supervisor", () => import("./supervisor.js")).then((m) => { m.markManualStop(slug, a.name); run("terminal.kill", { terminal: live.address }); }) }] : []),
       { id: "creds", title: "Project access", icon: "key", sub: "tokens shared with it", go: () => openForm("project-secrets", { project: slug }) },
       { id: "rm", title: "Delete", icon: "x", danger: true, go: async () => {
         if (!(await change(["project", "rm"], { p: slug, confirm: slug }, `Deleted ${a.name}`)) || demo()) return;
-        if (live) { import("./supervisor.js").then((m) => m.markManualStop(slug, a.name)); run("terminal.kill", { terminal: live.address }); }
+        if (live) { modOf("supervisor", () => import("./supervisor.js")).then((m) => m.markManualStop(slug, a.name)); run("terminal.kill", { terminal: live.address }); }
         const rest = (await listProjects()).filter((x) => !x.loose);
         selectProject(rest[0]?.slug ?? null, "overview", { keepSpace: true });
       } },
@@ -326,5 +326,10 @@ async function looseActions({ slug }) {
 // Opens the palette straight on an entity's actions (→ on a row in any list view).
 export function openActions(ref) {
   if (!ref) return;
-  import("./palette.js").then((m) => m.openPaletteWith({ drill: ref }));
+  modOf("palette", () => import("./palette.js")).then((m) => m.openPaletteWith({ drill: ref }));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./actions.js";
+import { registerMod, modOf } from "./modreg.js";
+registerMod("actions", SELF_MOD);

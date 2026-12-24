@@ -7,7 +7,7 @@
 // Standard library only.
 import { readFileSync, writeFileSync } from "node:fs";
 import { CharterError, parseCharter } from "./charter.ts";
-import { parseToml, type TomlTable, TomlSyntaxError } from "./toml.ts";
+import { parseToml, TomlSyntaxError, type TomlTable } from "./toml.ts";
 
 /** Per-machine values `director set machine` can change; `degraded: null` removes the mark. */
 export interface MachineSet {

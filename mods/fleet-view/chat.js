@@ -13,9 +13,10 @@ import {
   openTab, showCenter, clear, OK, BAD, colorFor, tile,
   measure, leadOf, mentionsOf, tourSizes, scrollY, listProjects, selectProject, view, say,
   isEngineProject, sendToAgent, logLocalChat, localChat, keepCenter, firstMateMessage, FIRST_MATE, liveFirstMate,
-  screenContext, showFirstMate, noFirstMate, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
+  screenContext, showFirstMate, noFirstMate, firstMateTalk, watchFirstMateReply, waitingLine, firstMateBusy, sentLineState, sendToFirstMate,
   sentLine, withSent, cachedSpacedock, parseSpacedockSlug, isLocalFleet, recordChatLine, chatKeptTag, withChatKept, unrecordedLocal, fleetctlFor,
   readChatFile, localSpacedockPath, sayArgv,
+  chatUnread,
 } from "./lib.js";
 import { keepInput, sentOk, sentFailed, sentSuperseded, inputState, waitingInputs } from "./ownerkeep.js";
 import { plainError } from "./ownerinputs.js";
@@ -74,7 +75,17 @@ export const sameName = (a, b) => {
   return x.length === y.length && x.toLowerCase() === y.toLowerCase();
 };
 // A line in the agent `name`'s own box: from it or to it.
-export const boxLine = (e, name) => sameName(e?.from, name) || sameName(e?.to, name);
+// An agent of another machine seen from here is named "<its Task or name>@<machine>" (src/livestore-agents.ts), while its lines
+// carry its own name: a Task's agent writes as `cmd-<Task>`, one Task being one agent in every copy; any other name (a First
+// Mate runs on each machine) counts only in that machine's copy (`src`). Its box said "No messages yet" over its reports.
+export const boxLine = (e, name) => {
+  if (sameName(e?.from, name) || sameName(e?.to, name)) return true;
+  const at = typeof name === "string" ? name.lastIndexOf("@") : -1;
+  if (at <= 0) return false;
+  const own = name.slice(0, at), is = (n) => sameName(e?.from, n) || sameName(e?.to, n);
+  if (/^P\d+(\.[A-Z]+\d+)+$/i.test(own)) return is(`cmd-${own}`) || is(own);
+  return is(own) && Boolean(e?.src) && parseSpacedockSlug(e.src).fleet === name.slice(at + 1);
+};
 // Every `cmd-` name in an event list, lower-cased, to the spelling its writer used last; one pass per list, kept.
 const CMD_NAMES = new WeakMap();
 function cmdNames(events) {
@@ -155,6 +166,15 @@ export function sideAgents(project, events) {
 
 const GROUP_MS = 5 * 60 * 1000;
 const SHOW = 400;
+// How many of them one draw builds (task P30.SS1.SH1.T13, message 30: 400 rows took 50 ms, the runtime cut the draw off and
+// the chat stood empty). The rest are a click away.
+export const PAGE = 80;
+/** The `PAGE` lines `back` lines before the end of `list`, with how many are earlier and newer. */
+export function chatPage(list, back = 0) {
+  const end = Math.max(Math.min(PAGE, list.length), list.length - Math.max(0, back));
+  const from = Math.max(0, end - PAGE);
+  return { lines: list.slice(from, end), earlier: from, newer: list.length - end };
+}
 const FULL = "mp.chatFull"; // chat covers the main column, from the right edge to the sidebar
 const READ_W = 820; // readable column width while full
 const MAX_PX = 4000;
@@ -459,7 +479,7 @@ export class Chat {
       this.convMany = conv.many;
       const switched = project?.slug !== this.project?.slug;
       this.project = project;
-      if (switched) { this.pick(project?.loose ? null : agentCtxOf()); this.unread = 0; }
+      if (switched) { this.pick(project?.loose ? null : agentCtxOf()); this.unread = 0; if (project) this.fmLeft = false; }
       if (!keep && slug && project && !project.loose) {
         const sd = cachedSpacedock(project.slug);
         saveChat(slug, { path: sd?.path ?? null, fleet: sd?.fleet ?? null, voices: mainVoices(project), events }).catch(() => {});
@@ -605,6 +625,14 @@ export class Chat {
   }
 
   visible() {
+    // Another conversation, or a line just sent, goes back to the newest lines.
+    const k = [this.project?.slug, this.filter, this.pair?.join(">"), this.fmTo?.name, this.tab, this.sent?.length ?? 0].join("|");
+    if (k !== this.pageKey) { this.pageKey = k; this.back = 0; }
+    const page = chatPage(Chat.prototype.lines.call(this), this.back);
+    this.page = page;
+    return page.lines;
+  }
+  lines() {
     // Talking to a First Mate (header button): what you said to it this session, and its answers and the
     // messages to it in the open spacedock's chat (task P8.SS1.SH1.T34: with no project open the panel showed the
     // project picker instead).
@@ -659,6 +687,7 @@ export class Chat {
 
   // The First Mate pill's ×: back to the team chat, at its newest line (P8.SS1.SH1.T38: it was left at the oldest).
   leaveFirstMate() {
+    this.fmLeft = !this.project; // no project open: the list of projects stays until one opens (task P30.SS1.SH1.T13)
     this.fmTo = null;
     this.pickInput?.();
     try { this.draft = this.input.value(); } catch {}
@@ -1274,6 +1303,12 @@ export class Chat {
         cx.notify();
       });
     }
+    // Task P30.SS1.SH1.T13 (review 1): with no project open the chat is the First Mate's at once, with no project to pick
+    // ("Open a project to chat with its team" stood there). Its × goes back to the list of projects until one opens.
+    if (!this.project && !this.fmTo && !this.fmLeft && !this.openingList()) {
+      const f = firstMateTalk();
+      if (f) { this.fmTo = f; this.pickInput?.(); try { this.draft = this.input.value(); } catch {} }
+    }
     const ft = shared("mp.fmTalk");
     if (ft && ft.at !== this.ftAt) {
       this.ftAt = ft.at;
@@ -1356,6 +1391,16 @@ export class Chat {
       .child(this.conversationBody(t, cx, { p, full, read, list, at, fLabel, pill }))
       .when(strip, (el) => el.child(this.agentStrip(t)));
   }
+  // Earlier and newer lines, above the list (a row in it would shift the lines' places for scroll_to_item).
+  pager(t) {
+    const { earlier, newer, lines } = this.page;
+    const go = (id, label, back) => div().id(id).cursor_pointer().text_color(t.accent).hover((s) => s.opacity(0.8))
+      .on_click((_e, cx) => { this.back = Math.max(0, back); this.selMsg = null; this.hoverMsg = null; this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1)); cx.notify(); }).child(label);
+    return h_flex().id("mp-chat-pager").flex_none().h(26).px(16).gap(12).items_center().border_b_1().border_color(t.border).text_size(T.text.xs).text_color(t.dim)
+      .child(div().flex_1().child(newer ? `${newer} newer lines below` : `The newest ${lines.length} lines`))
+      .when(earlier > 0, (el) => el.child(go("mp-chat-earlier", `Earlier (${earlier})`, (this.back ?? 0) + PAGE)))
+      .when(newer > 0, (el) => el.child(go("mp-chat-newer", "Newer", (this.back ?? 0) - PAGE)));
+  }
   // The conversation: header, messages and composer (the side strip is beside it).
   conversationBody(t, cx, { p, full, read, list, at, fLabel, pill }) {
     return v_flex().id("mp-chat-body").flex_1().min_w(0).h_full()
@@ -1376,13 +1421,14 @@ export class Chat {
         // The chat and the terminal, both from the conversation (P1.SS2.SH1.T6: the owner wants to reach both).
         .when(Boolean(this.fmTo), (el) => el.child(iconButton(t, "mp-chat-fm-term", "terminal", () => this.showFirstMateTerminal(), `Show ${this.fmTo.label}'s terminal`, { size: 22 })))
         .when(Boolean(p) && Boolean(fLabel), (el) => el.child(pill())))
+      .when(Boolean(this.page?.earlier || this.page?.newer), (el) => el.child(this.pager(t)))
       .child(scrollY("mp-chat-scroll", v_flex().id("mp-chat-list").flex_1().min_h(0).track_scroll(this.scroll).pb(12).when(full, (el) => el.items_center())
         .when(Boolean(KC(this).fh), (el) => el.track_focus(KC(this).fh)).key_context("HvChatList").on_key_down((e, cx) => this.listKey(e, cx))
         .when(list.length === 0 && Boolean(this.fmTo), (el) => el.child(div().w_full().px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(t.dim).whitespace_normal()
           .child(`Write to ${this.fmTo?.label ?? "the First Mate"}: it is typed into its terminal with the screen you are on. Press × on the pill to go back to the team chat.`)))
         .when(list.length === 0 && Boolean(p) && !this.fmTo, (el) => el.child(div().w_full().px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(t.dim).whitespace_normal()
-          .child(isEngineProject(p) ? "No messages yet. Write below to brief the team, or @name to ask one agent."
-            : `Write @name and a message: it is typed into that agent's terminal.${p.fm ? " firstmate itself listens in its own space; its questions are under Decisions." : ""}`)))
+          .child(chatUnread(p.slug) ?? (isEngineProject(p) ? "No messages yet. Write below to brief the team, or @name to ask one agent."
+            : `Write @name and a message: it is typed into that agent's terminal.${p.fm ? " firstmate itself listens in its own space; its questions are under Decisions." : ""}`))))
         .when(!p && !this.fmTo && !this.openingList(), (el) => el.child(this.picker(t)))
         .children(list.map((e, i) => read(this.item(t, e, i, list[i - 1], list))))))
       .when(Boolean(p) || Boolean(this.fmTo), (el) => el.child(h_flex().flex_none().px(12).pb(12).pt(12).justify_center().border_t_1().border_color(t.border).child(read(v_flex().flex_1().min_w(0).gap(8))
@@ -1413,3 +1459,8 @@ export class Chat {
         .when(Boolean(this.teamHint(t)), (el) => el.child(this.teamHint(t))))));
   }
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./chat.js";
+import { registerMod } from "./modreg.js";
+registerMod("chat", SELF_MOD);

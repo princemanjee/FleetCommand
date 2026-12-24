@@ -2,13 +2,14 @@
 // reach the core the way `fleetctl fighter` does (directly or through `hc connect`, session from
 // HC_SESSION) and never start one; `send` and `ack` only touch the inbox and the ledger.
 // Standard library only.
-import { makeRouting } from "./launch-route.ts";
+
 import {
   AdapterError,
   findShipClass,
   SHIP_CLASSES,
   type ShipClass,
 } from "./adapters.ts";
+import { agentsInWindow } from "./agent-window.ts";
 import { readBridgeLog } from "./bridge-log.ts";
 import {
   ackCaptainMessage,
@@ -22,7 +23,6 @@ import {
   stopCaptain,
 } from "./captain.ts";
 import { CharterError, loadCharter } from "./charter.ts";
-import { agentsInWindow } from "./agent-window.ts";
 import { herdrAppWindow, type WindowNamer } from "./dispatch.ts";
 import { createHcClient, HcError, HcRpcError } from "./herdr/client.ts";
 import {
@@ -31,6 +31,7 @@ import {
   HcCoreNotRunningError,
   type HcSession,
 } from "./herdr/transport.ts";
+import { makeRouting } from "./launch-route.ts";
 import { findRepoRoot } from "./plan-store.ts";
 
 export const CAPTAIN_USAGE = `Usage: fleetctl captain start <sprint-id> [--class C] [--model M] [--limit N] [--repo DIR] [--ready-timeout SECONDS] [--show | --headless] [--json]

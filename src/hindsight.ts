@@ -17,23 +17,23 @@ import { request as httpsRequest } from "node:https";
 import { connect, createServer } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
+  defaultFleetSettings,
   type FleetHomeOptions,
+  type FleetSettings,
   getFleetHome,
   readFleetSettings,
   writeFleetSettings,
-  defaultFleetSettings,
-  type FleetSettings,
 } from "./fleet-home.ts";
 import { ROSTER_FILE, type Roster } from "./fleet-roster.ts";
 import { createHcClient } from "./herdr/client.ts";
 import {
-  connectHc,
   type ConnectOptions,
+  connectHc,
   type HcSession,
 } from "./herdr/transport.ts";
 import { withLedgerLock } from "./ledger.ts";
 import { sshHasAlias } from "./local-route.ts";
-import { takeLock, type OpenTunnel, type Tunnel } from "./memory-remote.ts";
+import { type OpenTunnel, type Tunnel, takeLock } from "./memory-remote.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { readSecret, type SecretBackend } from "./secret-store.ts";
 import { localSectorName } from "./sector-names.ts";

@@ -340,40 +340,40 @@ export async function berthPushPass(
     const since = dirtySince(b.path, paths, entry.seen);
     const afterMs = o.autocommitAfterMs;
     let commitFailed = false;
-    if (afterMs != null && o.idleMs !== undefined) {
-      let idle: number | null | undefined;
-      try {
-        idle = await o.idleMs(b.task);
-      } catch {
-        idle = undefined;
-      }
-      if (idle !== undefined) {
-        // A working agent, or one idle for less than the setting, is left alone: no commit and no nudge.
-        const quiet = idle === null ? now - since : idle;
-        if (quiet < afterMs) continue;
-        // A refused or failed commit is tried again only once the nudge interval has passed.
-        if (entry.warned !== undefined && now - entry.warned < warnMs) continue;
-        const c = autocommitBerth(b.path, b.task, o.visibility);
-        if ("sha" in c) {
-          result.committed.push(b.task);
-          tracker.delete(b.path);
-          await record(AUTOCOMMIT_EVENT, {
-            task: b.task,
-            files: c.files,
-            sha: c.sha,
-          });
-          const p = pushBranches(root, [c.branch], o.timeoutMs);
-          if ("pushed" in p) {
-            result.pushed.push(c.branch);
-            await recordPushes([c.branch], "autocommit");
-          } else if ("error" in p)
-            o.log?.(`push ${c.branch} to origin: ${p.error}`);
-          continue;
-        }
-        commitFailed = true;
-        o.log?.(`autocommit ${b.task}: ${c.error}`);
-      }
+    let idle: number | null | undefined;
+    try {
+      idle = await o.idleMs?.(b.task);
+    } catch {
+      idle = undefined;
     }
+    if (afterMs != null && idle !== undefined) {
+      // A working agent, or one idle for less than the setting, is left alone: no commit and no nudge.
+      const quiet = idle === null ? now - since : idle;
+      if (quiet < afterMs) continue;
+      // A refused or failed commit is tried again only once the nudge interval has passed.
+      if (entry.warned !== undefined && now - entry.warned < warnMs) continue;
+      const c = autocommitBerth(b.path, b.task, o.visibility);
+      if ("sha" in c) {
+        result.committed.push(b.task);
+        tracker.delete(b.path);
+        await record(AUTOCOMMIT_EVENT, {
+          task: b.task,
+          files: c.files,
+          sha: c.sha,
+        });
+        const p = pushBranches(root, [c.branch], o.timeoutMs);
+        if ("pushed" in p) {
+          result.pushed.push(c.branch);
+          await recordPushes([c.branch], "autocommit");
+        } else if ("error" in p)
+          o.log?.(`push ${c.branch} to origin: ${p.error}`);
+        continue;
+      }
+      commitFailed = true;
+      o.log?.(`autocommit ${b.task}: ${c.error}`);
+    }
+    // A closed agent (no live terminal) reads no inbox, so it is never nagged (task P30.SS1.SH1.T20).
+    if (idle === null) continue;
     if (!commitFailed && now - since < warnMs) continue;
     if (entry.warned !== undefined && now - entry.warned < warnMs) continue;
     try {

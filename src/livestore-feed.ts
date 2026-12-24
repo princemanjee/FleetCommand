@@ -11,18 +11,31 @@
 // does nothing: no connection, no files.
 import { createHash } from "node:crypto";
 import {
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readFileSync,
+  readSync,
   renameSync,
   statSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { type Berth, listBerths } from "./berth.ts";
 import { cachedStraysFor, readStrayCache } from "./clones.ts";
+import { directorView } from "./director-set-cli.ts";
 import { listSpacedocks } from "./fleet-home.ts";
+import { landingRows } from "./land.ts";
 import { type LedgerRecord, ledgerPath, parseLedgerLine } from "./ledger.ts";
-import { openSync, readSync, closeSync } from "node:fs";
+import {
+  type Connect,
+  feedUser,
+  type JoinRecord,
+  readJoin,
+  SECRET_FEED,
+  tcpUrl,
+} from "./livestore-health.ts";
 import {
   type AgentPass,
   agentPassChanges,
@@ -41,15 +54,6 @@ import {
   STORE_LIMIT,
   spendReadChanges,
 } from "./livestore-keys.ts";
-import type { SpendReads } from "./livestore-spend.ts";
-import {
-  type Connect,
-  feedUser,
-  type JoinRecord,
-  readJoin,
-  SECRET_FEED,
-  tcpUrl,
-} from "./livestore-health.ts";
 import {
   connectNats,
   ensureBucket,
@@ -59,11 +63,17 @@ import {
   kvPut,
   logAppend,
   type NatsConn,
+  streamSubjects,
 } from "./livestore-nats.ts";
+import type { SpendReads } from "./livestore-spend.ts";
+import { SUMMARY_BUCKETS, Summaries } from "./livestore-summary.ts";
 import { storeDir } from "./livestore-users.ts";
 import { planPath } from "./plan-store.ts";
 import { readSecret, type SecretOptions } from "./secret-store.ts";
 
+type BerthRow = Pick<Berth, "task" | "branch" | "path">;
+/** How often a project's berths are read again (git runs for them). */
+export const BERTHS_EVERY_MS = 60_000;
 export const POSITIONS_FILE = "positions.json";
 export const PLAN_HASHES_FILE = "plan-hashes.json";
 
@@ -71,6 +81,8 @@ export const PLAN_HASHES_FILE = "plan-hashes.json";
 export const FEED_BATCH = 200;
 /** Puts in flight at once (each is to a different key). */
 const PUT_PARALLEL = 32;
+/** How many stored values are read at once. */
+const READ_PARALLEL = 32;
 
 export interface FeedOptions {
   fleetHome: string;
@@ -80,10 +92,14 @@ export interface FeedOptions {
   now?: () => number;
   log?: (line: string) => void;
   spacedocks?: () => { name: string; path: string }[];
+  /** A project's berths (`berth ls`), read at most every BERTHS_EVERY_MS: git runs for them. */
+  berths?: (path: string) => BerthRow[];
   /** This machine's state as the watcher reads it each pass; the feed adds the watcher's own beat. */
   machinePass?: () => MachinePass;
-  /** The live status of each agent the watcher can see, by spacedock name. Default: none. */
-  agentPass?: () => Promise<{ spacedock: string; agents: AgentPass[] }[]>;
+  /** This machine's agent terminals by spacedock; null when they could not be read this pass. */
+  agentPass?: () => Promise<
+    { spacedock: string; agents: AgentPass[] }[] | null
+  >;
   /**
    * The Spend page's dollars, shields and usage as this machine reads them (task P26.SS4.SH1.T3). Called at most every
    * `spendEveryMs`; a null answer puts nothing. Default: none.
@@ -189,6 +205,70 @@ export interface Feed {
   close(): void;
 }
 
+/**
+ * Task P30.SS1.SH1.T13: the agents of `machine` that the store shows with a live status, by id (`agents/<key>`). The feed
+ * reads them once after a start; `dev/t13-clear-ended-agents.ts` once, to clear what older watchers left.
+ */
+export async function storedLiveAgents(
+  c: NatsConn,
+  machine: string,
+): Promise<Map<string, Record<string, unknown>>> {
+  const out = new Map<string, Record<string, unknown>>();
+  for (const [key, v] of await storedValues(c, "agents", machine))
+    if (v.live !== undefined) out.set(idOf("agents", key), v);
+  return out;
+}
+
+/** Every value of `machine` in `bucket`, by key, read a few dozen at a time. */
+async function storedValues(
+  c: NatsConn,
+  bucket: string,
+  machine: string,
+): Promise<Map<string, Record<string, unknown>>> {
+  const prefix = `$KV.${bucket}.`;
+  const subjects = await streamSubjects(
+    c,
+    `KV_${bucket}`,
+    `${prefix}${machine}.>`,
+  );
+  const out = new Map<string, Record<string, unknown>>();
+  for (let i = 0; i < subjects.length; i += READ_PARALLEL)
+    await Promise.all(
+      subjects.slice(i, i + READ_PARALLEL).map(async (s) => {
+        const key = s.slice(prefix.length);
+        const got = await kvGet(c, bucket, key);
+        if (got === null) return; // a deleted key's marker
+        try {
+          const v: unknown = JSON.parse(got.value);
+          if (v && typeof v === "object")
+            out.set(key, v as Record<string, unknown>);
+        } catch {
+          /* not a value of ours */
+        }
+      }),
+    );
+  return out;
+}
+
+/** The puts that take the live status off each stored live agent whose terminal is not in `now` (ids `agents/<key>`). */
+export function endedAgentChanges(
+  stored: Map<string, Record<string, unknown>>,
+  now: Set<string>,
+): KeyChange[] {
+  const out: KeyChange[] = [];
+  for (const [id, v] of stored) {
+    if (now.has(id)) continue;
+    const { live: _live, ...rest } = v;
+    out.push({
+      bucket: "agents",
+      key: id.slice("agents/".length),
+      op: "put",
+      value: rest,
+    });
+  }
+  return out;
+}
+
 /** The feed for this machine, or null when it has not joined the live store. */
 export function createFeed(o: FeedOptions): Feed | null {
   const join0 = readJoin(o.fleetHome);
@@ -212,6 +292,11 @@ class LiveFeed implements Feed {
   private readonly cache = new Map<string, unknown>();
   /** The agents (`agents/<key>`) the last pass put a live status on. */
   private liveAgents = new Set<string>();
+  /** Whether `liveAgents` was read from the store since this feed started. */
+  private liveSeeded = false;
+  /** Each spacedock's summary, kept from every value put; read from the store once after each connection. */
+  private summaries: Summaries;
+  private summariesSeeded = false;
   /** Values left out for being over PUT_LIMIT, by `<bucket>/<key>`: their size when last said. */
   private readonly oversize = new Map<string, number>();
   private readonly dir: string;
@@ -225,6 +310,7 @@ class LiveFeed implements Feed {
     this.dir = storeDir(o.fleetHome);
     this.machine = nameToken(joined.machine);
     this.now = o.now ?? Date.now;
+    this.summaries = new Summaries(this.now);
   }
 
   status(): FeedStatus {
@@ -255,9 +341,11 @@ class LiveFeed implements Feed {
   private async run(): Promise<void> {
     try {
       const c = await this.connection();
+      await this.seedSummaries(c);
       await this.tail(c);
       await this.plans(c);
       await this.state(c);
+      await this.putSummaries(c);
       if (this.failures > 0) this.o.log?.("live store: feed is back");
       this.failures = 0;
       this.lastError = undefined;
@@ -296,6 +384,8 @@ class LiveFeed implements Feed {
     this.conn = c;
     // Values the store holds may have changed while this feed was away.
     this.cache.clear();
+    this.summaries = new Summaries(this.now);
+    this.summariesSeeded = false;
     return c;
   }
 
@@ -341,10 +431,49 @@ class LiveFeed implements Feed {
           this.puts += 1;
         }),
       );
-    for (const ch of list)
-      if (ch.op === "put") this.cache.set(idOf(ch.bucket, ch.key), ch.value);
-      else if (ch.op === "delete")
-        this.cache.set(idOf(ch.bucket, ch.key), null);
+    for (const ch of list) {
+      if (ch.op !== "put" && ch.op !== "delete") continue;
+      const v = ch.op === "put" ? ch.value : null;
+      this.cache.set(idOf(ch.bucket, ch.key), v);
+      this.summaries.note(ch.bucket, ch.key, v);
+    }
+  }
+
+  /** What this machine already has in the store, into the summaries (once per connection, before anything new is put). */
+  private async seedSummaries(c: NatsConn): Promise<void> {
+    if (this.summariesSeeded) return;
+    for (const b of SUMMARY_BUCKETS)
+      for (const [key, v] of await storedValues(c, b, this.machine))
+        this.summaries.note(b, key, v);
+    this.summariesSeeded = true;
+  }
+
+  /** The summaries that moved this pass, after the values they are made of; one the store already holds is not put. */
+  private async putSummaries(c: NatsConn): Promise<void> {
+    const changes = this.summaries.changes();
+    if (changes.length === 0) return;
+    const id = (ch: KeyChange) => idOf(ch.bucket, ch.key);
+    await this.fetch(
+      c,
+      changes.map(id).filter((i) => !this.cache.has(i)),
+    );
+    await this.send(
+      c,
+      changes.filter(
+        (ch) =>
+          ch.op === "put" &&
+          JSON.stringify(this.cache.get(id(ch))) !== JSON.stringify(ch.value),
+      ),
+    );
+    this.summaries.sent();
+  }
+
+  /** This machine's agents that the store shows with a live status, into `liveAgents` (once, after a start). */
+  private async seedLiveAgents(c: NatsConn): Promise<void> {
+    for (const [id, v] of await storedLiveAgents(c, this.machine)) {
+      this.cache.set(id, v);
+      this.liveAgents.add(id);
+    }
   }
 
   private async fetch(c: NatsConn, ids: string[]): Promise<void> {
@@ -486,6 +615,47 @@ class LiveFeed implements Feed {
 
   // ---------------------------------------------------------------- machine and agent state
 
+  private readonly berthsRead = new Map<
+    string,
+    { at: number; rows: BerthRow[] }
+  >();
+  /** Task P30.SS1.SH1.T13: a task's panel said "No berth yet" of a task that has one: the store held no berths. */
+  private berthsOf(path: string): BerthRow[] {
+    const had = this.berthsRead.get(path);
+    if (had && this.now() - had.at < BERTHS_EVERY_MS) return had.rows;
+    let rows = had?.rows ?? [];
+    try {
+      rows = (this.o.berths ?? listBerths)(path).map((b) => ({
+        task: b.task,
+        branch: b.branch,
+        path: b.path,
+      }));
+    } catch {
+      /* no repository there, or git did not answer: the last list stands */
+    }
+    this.berthsRead.set(path, { at: this.now(), rows });
+    return rows;
+  }
+
+  private readonly directorRead = new Map<
+    string,
+    { mtimeMs: number; view: ReturnType<typeof directorView> }
+  >();
+  /** Task P30.SS1.SH1.T13: a machine whose own charters have no [director] could show no limits. Read when the charter changed. */
+  private directorOf(path: string): ReturnType<typeof directorView> {
+    try {
+      const file = join(path, ".fleet", "ops.toml");
+      const mtimeMs = statSync(file).mtimeMs;
+      const had = this.directorRead.get(path);
+      if (had?.mtimeMs === mtimeMs) return had.view;
+      const view = directorView(file, this.o.fleetHome);
+      this.directorRead.set(path, { mtimeMs, view });
+      return view;
+    } catch {
+      return undefined; // no charter there, or it cannot be read
+    }
+  }
+
   private async state(c: NatsConn): Promise<void> {
     const at = new Date(this.now()).toISOString();
     const docks = (
@@ -508,6 +678,8 @@ class LiveFeed implements Feed {
     for (const s of docks) {
       const remote = cachedStraysFor(strays, s.path).remote;
       const portable = (s as { portable?: string }).portable;
+      const berths = this.berthsOf(s.path);
+      const director = this.directorOf(s.path);
       let planAt: number | undefined;
       try {
         const p = planPath(s.path);
@@ -524,13 +696,25 @@ class LiveFeed implements Feed {
             ...(portable ? { portable } : {}),
             ...(remote !== "" ? { remote } : {}),
             ...(planAt !== undefined ? { planAt } : {}),
+            ...(berths.length > 0 ? { berths } : {}),
+            ...(director !== undefined ? { director } : {}),
+            landing: landingRows(s.path),
           },
           current,
         ),
       );
     }
-    if (this.o.agentPass !== undefined) {
-      const passes = await this.o.agentPass();
+    const passes =
+      this.o.agentPass === undefined ? null : await this.o.agentPass();
+    // null: the terminals could not be read this pass, so nothing is known about them and no status is taken off.
+    if (passes !== null) {
+      // Task P30.SS1.SH1.T13: the agents the last pass saw live are kept in memory only, so after a start the ones the
+      // store still shows live under this machine are read once: an agent whose terminal ended before the start loses
+      // its status too (the windows counted "working" agents with no terminal for two days).
+      if (!this.liveSeeded) {
+        await this.seedLiveAgents(c);
+        this.liveSeeded = true;
+      }
       // Task P26.SS4.SH1.T1: an agent's value also holds what its records gave (name, state, line); read what the store
       // holds first so the live status is added to it and never written over it.
       const now = new Set<string>();
@@ -629,7 +813,12 @@ class LiveFeed implements Feed {
       | MachinePass
       | undefined;
     const stripped = (m: MachinePass | undefined) =>
-      JSON.stringify({ ...m, watcher: { ...m?.watcher, lastPassAt: 0 } });
+      JSON.stringify({
+        ...m,
+        watcher: { ...m?.watcher, lastPassAt: 0 },
+        // New figures alone wait for the heartbeat, as the time of the pass does.
+        stats: undefined,
+      });
     if (
       prev === undefined ||
       stripped(prev) !== stripped(mine) ||

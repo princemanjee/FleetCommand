@@ -387,3 +387,8 @@ export function demoBoard(p) {
       targets: targets.length, doneTargets: targets.filter((x) => x.state === "done").length, lockedTargets: targets.filter((x) => x.state === "locked").length },
   };
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./demo.js";
+import { registerMod } from "./modreg.js";
+registerMod("demo", SELF_MOD);

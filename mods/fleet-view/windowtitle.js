@@ -34,3 +34,8 @@ export function applyWindowTitle(setWindowTitle) {
     if (t !== null && typeof setWindowTitle === "function") setWindowTitle(t);
   })().catch(() => {});
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./windowtitle.js";
+import { registerMod } from "./modreg.js";
+registerMod("windowtitle", SELF_MOD);

@@ -12,7 +12,6 @@
 //   fleet.role=fighter, fleet.rank=lieutenant, fleet.class.
 // The terminal's `parent` is the Commander's terminal.
 
-import type { RoutingResolver } from "./launch-route.ts";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
@@ -24,8 +23,6 @@ import {
   type ShipClass,
 } from "./adapters.ts";
 import type { AgentTemplate } from "./agent-templates.ts";
-import { builtBlockLines } from "./dispatch-template.ts";
-import { type LimitsLaunch, mergeOpencodeConfig } from "./harness-limits.ts";
 import { listBerths } from "./berth.ts";
 import { type Charter, CharterError, loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
@@ -36,8 +33,11 @@ import {
   LABEL_TASK,
   shipOf,
 } from "./dispatch.ts";
+import { builtBlockLines } from "./dispatch-template.ts";
 import { repoName } from "./fleet-home.ts";
+import { type LimitsLaunch, mergeOpencodeConfig } from "./harness-limits.ts";
 import type { HcClient } from "./herdr/client.ts";
+import type { RoutingResolver } from "./launch-route.ts";
 import { appendEvent, type LedgerOptions } from "./ledger.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import {

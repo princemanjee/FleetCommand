@@ -77,7 +77,7 @@ export function draftsStore() {
     read: (p) => readTextFile(p),
     write: (p, text, expected) => writeTextFile(p, text, expected),
     // The mod has no setTimeout: a small async wait does the same.
-    after: (ms, fn) => { (async () => { const { sleepMs } = await import("./lib.js"); await sleepMs(ms); fn(); })(); return true; },
+    after: (ms, fn) => { (async () => { const { sleepMs } = await modOf("lib", () => import("./lib.js")); await sleepMs(ms); fn(); })(); return true; },
   }));
   return STORE;
 }
@@ -100,3 +100,8 @@ export function bindDraft(box, key, onRestore = null) {
 }
 /** Clears the draft under `key` once its words are kept; `sent`: those words (a newer draft is left alone). */
 export function clearDraft(key, sent = null) { if (key) draftsStore().clear(key, sent); }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./drafts.js";
+import { registerMod, modOf } from "./modreg.js";
+registerMod("drafts", SELF_MOD);

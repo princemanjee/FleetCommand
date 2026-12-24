@@ -16,7 +16,7 @@ import {
   isEngineProject, projectKind, engineRefusal, setLocalAttach, stopAgentTerminal, showAgentTerminal, hcAddress, fmRefresh,
   askFirstmateStart, reqTime,
   agentMachine, machineChip, agentTags, tagChips, engineHas, fleetctlBanner, liveDownBanner, isLocalFleet, canonicalProjectView, sameView, shownPath, isAsleep,
-  liveUsable, liveKnown, liveMachinesNow, listAllProjectsLive, } from "./lib.js";
+  liveUsable, livePageWait, livePageRead, liveKnown, liveMachinesNow, listAllProjectsLive, livePaged, agentsOf, } from "./lib.js";
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
 import { vmView, machinesOverview, msInput } from "./vmview.js";
@@ -33,7 +33,7 @@ import { bugsView, loadBugs } from "./bugsview.js";
 import { templatesView } from "./templatesview.js";
 import { limitsView } from "./limitsview.js";
 import { mailboxView } from "./mailbox.js";
-import { openTaskCount, compareTasks, idQuery, matchesId, isPlanet, tasksOnly, answeredLater } from "./counts.js";
+import { openTaskCount, compareTasks, idQuery, matchesId, isPlanet, tasksOnly, answeredLater, waitsOnYou, isClosedDuplicate } from "./counts.js";
 import { spendView } from "./spendview.js";
 import { dashboardView, dashKey } from "./dashboard.js";
 import { projectsView } from "./projectsview.js";
@@ -55,6 +55,8 @@ import { boardTab } from "./boardview.js";
 import { straySummary } from "./copies.js";
 import { VirtualListScrollHandle, Popover } from "gpui-base";
 
+/** When this window's script began. */
+const OPENED_AT = (globalThis.__fvOpenedAt ??= Date.now());
 const COLS = ["backlog", "todo", "doing", "review", "blocked", "done"];
 const COL_SHOW = 6;   // board: cards per column before "+N more"
 // Greedy word wrap to `cpl` characters per line; more than two lines: the second ends with "…".
@@ -150,12 +152,22 @@ export class Workspace {
       // Task P26.SS4.SH1.T2: so do Tasks, the Map and Spacedocks (the Projects page).
       // Task P10.SS1.SH1.T222: wait for join.json and live/last.json to be read first, so a store that is down is never
       // answered by today's local programs.
-      if (v.kind === "decisions" || v.kind === "dashboard" || v.kind === "tasks-page" || v.kind === "map" || v.kind === "projects-page") await liveKnown(cx);
-      const fromMemory = (v.kind === "decisions" || v.kind === "dashboard" || v.kind === "tasks-page" || v.kind === "map" || v.kind === "projects-page") && liveUsable();
+      if (v.kind === "decisions" || v.kind === "dashboard" || v.kind === "tasks-page" || v.kind === "map" || v.kind === "projects-page" || v.kind === "project") await liveKnown(cx);
+      // Task P30.SS1.SH1.T19: nor is the copy read before it is in and its projects are built: this load found them empty.
+      await livePageRead(cx);
+      if (gone()) return;
+      const fromMemory = (v.kind === "decisions" || v.kind === "dashboard" || v.kind === "tasks-page" || v.kind === "map" || v.kind === "projects-page" || (v.kind === "project" && livePaged())) && liveUsable();
       if (fromMemory) {
         this.machines = liveMachinesNow();
         this.projects = listAllProjectsLive();
       } else {
+        // Machines is drawn from the copy first; what only this machine's programs know follows.
+        if ((v.kind === "machines" || v.kind === "vm") && liveUsable()) {
+          this.machines = liveMachinesNow();
+          this.projects = listAllProjectsLive();
+          this.loadedKey = key;
+          cx.notify();
+        }
         this.machines = await loadMachines();
         this.projects = await listAllProjects();
       }
@@ -166,11 +178,15 @@ export class Workspace {
         // key ("local:<name>"); the view takes that key, or the page waited for ever on a name that never matched.
         const named = canonicalProjectView(v, p);
         if (named && sameView(view(), v)) { setShared("mp.project", named.slug); setShared("mp.view", named); key = this.key(named); }
-        const events = await loadEvents(v.slug);
-        if (gone()) return;
-        if (p?.slug !== this.project?.slug) { this.taskFilter = null; this.vmSel = null; }
+        if (p?.slug !== this.project?.slug) { this.taskFilter = null; this.vmSel = null; this.events = []; this.eventsOf = null; }
         this.project = p;
+        // Task P30.SS1.SH1.T13 (message 28): the project is drawn now; its messages follow. The page stayed a grey
+        // placeholder until every read of it had ended.
+        if (p) { this.loadedKey = key; cx.notify(); }
+        const events = await loadEvents(p?.slug ?? v.slug);
+        if (gone()) return;
         this.events = events;
+        this.eventsOf = p?.slug ?? null;
         this.loadUsage(cx, false);
       }
       if (v.kind !== "project" && !fromMemory) { this.secrets = await loadSecrets(); this.uses = await loadSecretUses(); }
@@ -274,7 +290,24 @@ export class Workspace {
     this.navView = `${tabKey}:${this.taskMode}`;
     if (v.kind !== "secrets") hideShownSecrets(); // a shown secret value hides when the page changes (task P10.SS1.SH1.T66)
     let body;
-    if (v.kind === "vm") body = vmView(this, t, v, cx);
+    const wait = livePageWait();
+    // When this window first drew a page with its values, for the proof (dev/t19-first-page-window.ts).
+    if (!wait && !globalThis.__fvFirstDraw) {
+      globalThis.__fvFirstDraw = { page: tabKey, ms: Date.now() - OPENED_AT };
+      cx.timer.after(1, () => { try { setShared("mp.firstDraw", globalThis.__fvFirstDraw); } catch {} });
+    }
+    if (wait) {
+      this.waited = tabKey;
+      cx.timer.after(100, (cx) => { try { cx.notify(); } catch {} });
+    } else if (this.waited) {
+      const same = this.waited === tabKey;
+      this.waited = null;
+      if (same) this.reload(cx); // what the page read before its data was here was empty
+    }
+    if (wait) body = wait === "down"
+      ? emptyLine(t, "mp-page-down", "The live store cannot be reached, and this page has not been read on this machine yet.")
+      : v_flex().gap(T.sp.md).child(div().id("mp-page-reading").text_size(T.text.sm).text_color(t.dim).child("Reading this page…")).child(skeleton(t, 6));
+    else if (v.kind === "vm") body = vmView(this, t, v, cx);
     else if (v.kind === "machines") body = machinesOverview(this, t, cx);
     else if (v.kind === "services") body = servicesOverview(this, t, cx);
     else if (v.kind === "secrets") body = secretsView(this, t);
@@ -351,12 +384,12 @@ export class Workspace {
     if (this.gAt && Date.now() - this.gAt < 1200) {
       this.gAt = 0;
       const go = { d: "dashboard", m: "mailbox", t: "tokens", s: "settings", c: "clipboard", p: "focus-sidebar", v: "explorer-machines", a: "explorer-agents" }[k];
-      if (go) { import("./palette.js").then((p) => p.runCommand(go)); stop(); }
+      if (go) { modOf("palette", () => import("./palette.js")).then((p) => p.runCommand(go)); stop(); }
       return;
     }
     if (k === "g" && !m.shift) { this.gAt = Date.now(); stop(); return; }
     if (k === "c" && !m.shift && !K(this).nav?.find((x) => x.key === K(this).navSel[this.navView])?.keys?.c) { setShared("mp.focus", { to: "chat", at: Date.now() }); stop(); return; }
-    if (k === "?" || (k === "/" && m.shift)) { import("./palette.js").then((p) => p.openPaletteWith({ mode: "keys" })); stop(); return; }
+    if (k === "?" || (k === "/" && m.shift)) { modOf("palette", () => import("./palette.js")).then((p) => p.openPaletteWith({ mode: "keys" })); stop(); return; }
     if (k === "/") { if (hasViewSearch(view())) this.taskSearchState().focus(); else setShared("mp.focus", { to: "find", at: Date.now() }); stop(); return; }
     if (view().kind === "dashboard") { dashKey(e, cx); return; }
     const list = K(this).nav;
@@ -430,21 +463,22 @@ export class Workspace {
     const open = openTaskCount(p.tasks);
     // Tasks only, as "Open tasks" counts: a Planet (epic) is counted on its own (plan task 156: a blocked
     // Planet and its blocked Task showed "Blocked 2" for one blocked Task).
-    const only = p.tasks.filter((x) => !isPlanet(x));
-    const done = only.filter((x) => x.status === "done").length;
+    const only = tasksOnly(p.tasks);
+    const done = only.filter((x) => x.status === "done" && !isClosedDuplicate(x)).length;
     const doing = only.filter((x) => x.status === "doing").length;
     const blocked = only.filter((x) => x.status === "blocked").length;
     const review = only.filter((x) => x.status === "review").length;
-    const needs = (shared("mp.mailboxBySlug") ?? {})[p.slug] ?? 0;
+    const waits = shared("mp.decisions")?.by?.[p.slug] ?? 0; // its open decisions, as the Decisions page counts them
+    const needs = ((shared("mp.mailboxBySlug") ?? {})[p.slug] ?? 0) + waits;
     const cells = [
-      this.kpi(t, "mp-k-agents", "bot", OK, p.agents.length, "Agents", live.length ? `${live.length} live` : null),
+      this.kpi(t, "mp-k-agents", "bot", OK, agentsOf(p).length, "Agents", live.length ? `${live.length} live` : null),
       this.kpi(t, "mp-k-tasks", "list", INFO, open, "Open tasks", review ? `${review} in review` : null),
       this.kpi(t, "mp-k-doing", "loader", WARN, doing, "In progress"),
       this.kpi(t, "mp-k-blocked", "alert", BAD, blocked, "Blocked", blocked ? "needs a look" : null),
       this.kpi(t, "mp-k-done", "check-circle", OK, done, "Completed"),
       // "Needs you": open Mailbox items for this project; click → Mailbox.
-      this.kpi(t, "mp-k-needs", "inbox", WARN, needs, "Needs you", needs ? "open mailbox" : null)
-        .cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => { openMailbox(); showCenter("mp-view"); }),
+      this.kpi(t, "mp-k-needs", "inbox", WARN, needs, "Needs you", waits ? `${waits} decision${waits === 1 ? "" : "s"}` : needs ? "open mailbox" : null)
+        .cursor_pointer().hover((s) => s.bg(t.hover)).on_click(() => { if (waits && waits === needs) setShared("mp.view", { kind: "decisions", slug: p.slug, at: Date.now() }); else openMailbox(); showCenter("mp-view"); }),
     ];
     // Six cells in one row; two rows of three when narrow. Dividers, not boxes.
     const per = this.contentW() >= 720 ? 6 : 3;
@@ -504,7 +538,7 @@ export class Workspace {
     for (const a of p.agents) { const live = liveAgent(p, a.name); if (live?.status === "blocked") items.push({ kind: "needs", text: `${a.name} is waiting for you`, time: "now", go: () => { if (showAgentTerminal(p, a.name, live) && !live.remote) showCenter("mp-terms"); } }); }
     // What still waits on you: an answered ask or message is not "needs you" (the Mailbox's rule, counts.js).
     const ev = this.events;
-    const waiting = ev.filter((e, i) => e.to === "ty" && e.from !== "ty" && recent(e.ts) && !answeredLater(ev, i));
+    const waiting = ev.filter((e, i) => e.to === "ty" && e.from !== "ty" && recent(e.ts) && waitsOnYou(e) && !answeredLater(ev, i));
     for (const e of waiting.slice(-5).reverse()) items.push({ kind: "needs", text: `${e.from}: ${e.text}`, time: fmtTime(e.ts), go: e.task ? () => openTaskPanel(p.slug, Number(e.task) || e.task) : null });
     for (const n of p.machines) { const st = stats[n]; if (st && !st.ok) items.push({ kind: "needs", text: `${n} is offline`, time: "", go: () => openVm(n) }); }
     const byTs = (k) => (a, b) => String(b[k] ?? "").localeCompare(String(a[k] ?? ""));
@@ -1243,3 +1277,8 @@ export class Workspace {
         .child(v_flex().px(12).pb(12).child(this.metaRow(t, "File", `${shownPath(p)}/AGENTS.md`)).child(this.metaRow(t, "Claude Code", "CLAUDE.md imports AGENTS.md")))));
   }
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./workspace.js";
+import { registerMod, modOf } from "./modreg.js";
+registerMod("workspace", SELF_MOD);

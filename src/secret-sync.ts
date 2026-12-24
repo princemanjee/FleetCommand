@@ -31,6 +31,7 @@ import {
   HcCoreNotRunningError,
   type HcSession,
 } from "./herdr/transport.ts";
+import { runRequestVerb } from "./secret-request.ts";
 import {
   checkSecretName,
   osSecretBackend,
@@ -45,7 +46,6 @@ import {
   writeSecretRegistry,
   writeSecretsSync,
 } from "./secret-store.ts";
-import { runRequestVerb } from "./secret-request.ts";
 import { execOnSector, listSectors } from "./sector.ts";
 
 /** One secret as it travels: its record, and its value when this machine holds one. */

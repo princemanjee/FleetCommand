@@ -13,9 +13,9 @@ import { listLoggedShips, readBridgeLog } from "./bridge-log.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import {
   defaultCore,
-  inboxTasks,
   type InboxCore,
   inboxHistory,
+  inboxTasks,
   sendInbox,
   tellAgent,
 } from "./inbox.ts";

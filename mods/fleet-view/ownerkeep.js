@@ -13,10 +13,10 @@
 // and has no "delivered" receipt is sent again every RETRY_MS, after a window restart too, until it lands; fleetctl
 // knows it by its id (`say --input`, `answer --input`), so a send that did land before a crash is not written twice.
 // Until then the line carries the mark inputMark() gives ("Not yet delivered, retrying"). Nothing is ever dropped.
-import { appHome, readTextFile, writeTextFile } from "herdr";
+import { appHome, readTextFile, writeTextFile, setShared } from "herdr";
 import * as fs from "./safefs.js";
 import { makeBackup, newInputId, standing, inputMark, plainError, RETRYING } from "./ownerinputs.js";
-import { fleetctlUrgent, sleepMs, later } from "./lib.js";
+import { fleetctlUrgent, sleepMs, later, freeTask } from "./lib.js";
 
 export { RETRYING };
 /** How long between two tries of what has not landed yet. */
@@ -36,8 +36,19 @@ function backup() {
     write: (p, text, expected) => writeTextFile(p, text, expected),
     mkdir: (d) => fs.mkdir(d, { recursive: true }),
     log: (m) => trace(`backup: ${m}`),
+    // Task P30.SS1.SH1.T13: a write never ends with the dialog that started it; each step noted (backupStep) for a proof.
+    run: (fn) => { backupStep("run: handed to a task of no view"); return freeTask(() => { backupStep("run: the task runs"); return fn(); }); },
+    step: backupStep,
   });
   return BACKUP;
+}
+// Task P30.SS1.SH1.T13: each step of each backup append, with its time, in shared "mp.backupSteps" (the last 80), so a proof
+// run can see which step of an answer's backup line never ended.
+const STEPS = (globalThis.__fvBackupSteps ??= []);
+function backupStep(m) {
+  STEPS.push(`${new Date().toISOString().slice(11, 23)} ${String(m).slice(0, 200)}`);
+  while (STEPS.length > 80) STEPS.shift();
+  try { setShared("mp.backupSteps", [...STEPS]); } catch {}
 }
 /** Tests point the backup at their own files. */
 export function setBackupForTest(b, { keepStates = false } = {}) {
@@ -64,10 +75,11 @@ async function save(obj, now) {
     throw e;
   }
 }
-// The first write: null once the line is on disk in the fleet home, else why not.
+// The first write: null once the line is on disk in the fleet home, else why not. Work of no view, as the backup is, so
+// it never ends with the dialog that started it.
 async function writeFirst(obj) {
   try {
-    const r = await within(fleetctlUrgent("local", ["owner-inputs", "first"], { timeout: WAITS.first, write: false, input: JSON.stringify(obj) }), WAITS.first);
+    const r = await within(freeTask(() => fleetctlUrgent("local", ["owner-inputs", "first"], { timeout: WAITS.first, write: false, input: JSON.stringify(obj) })), WAITS.first);
     if (r.ok && String(r.out ?? "").includes('"first"')) return null;
     return r.err || "fleetctl owner-inputs first did not confirm the write";
   } catch (e) {
@@ -89,7 +101,7 @@ let tracing = Promise.resolve();
 export const traceFile = () => `${String(appHome()).replace(/\\/g, "/")}/mods/fleet-view/.gen/owner-inputs.log`;
 export function trace(line) {
   const text = `${new Date().toISOString()} ${String(line).replace(/\s*\n\s*/g, " ").slice(0, 600)}\n`;
-  tracing = tracing.then(async () => {
+  tracing = tracing.then(() => freeTask(async () => {
     for (let i = 0; i < 4; i++) {
       try {
         const was = await readTextFile(traceFile()).catch(() => null);
@@ -98,7 +110,7 @@ export function trace(line) {
         return;
       } catch {}
     }
-  });
+  })).catch(() => {});
   return tracing;
 }
 
@@ -222,12 +234,13 @@ async function firstOnly() {
   }
 }
 
-// ---- the copies:`fleetctl owner-inputs keep`
+// ---- the copies: `fleetctl owner-inputs keep`
 let copying = null;
 function copySoon() {
   if (copying) { copying.again = true; return; }
   copying = { again: false };
-  (async () => {
+  // Task P30.SS1.SH1.T13: work of no view, so the copy and its receipts never end with the dialog that started them.
+  freeTask(async () => {
     try {
       do {
         copying.again = false;
@@ -260,7 +273,7 @@ function copySoon() {
       changed();
       if ([...S.states.values()].some((s) => !s.kept)) loop();
     }
-  })();
+  }).catch(() => {});
 }
 
 // ---- into the backup again, for what only the first write holds; one pass at a time, so no line goes in twice.
@@ -293,7 +306,7 @@ async function resend(s) {
       if (r.ok) await sentOk(id);
       else sentFailed(id, r.err);
     } else if (a.type === "decision") {
-      const { saveDecision } = await import("./decisions.js");
+      const { saveDecision } = await modOf("decisions", () => import("./decisions.js"));
       const err = await saveDecision(a.decision, a.pick, a.text, id);
       trace(`send again ${id} (decision ${a.decision?.id ?? ""}): ${err ? `not delivered: ${err}` : "delivered"}`);
       if (!err) await sentOk(id);
@@ -319,7 +332,7 @@ export async function retryNow() {
 function loop(first = false) {
   if (S.looping) return;
   S.looping = true;
-  (async () => {
+  freeTask(async () => { // work of no view (task P30.SS1.SH1.T13)
     try {
       if (first) await retryNow();
       for (;;) {
@@ -334,5 +347,10 @@ function loop(first = false) {
     } finally {
       S.looping = false;
     }
-  })();
+  }).catch(() => {});
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./ownerkeep.js";
+import { registerMod, modOf } from "./modreg.js";
+registerMod("ownerkeep", SELF_MOD);

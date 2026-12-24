@@ -238,6 +238,7 @@ Plan fields (`plan:<field>`) come from `.fleet/ledger/plan.json`, put by `planCh
 
 | Field | Screen check | Bucket | Key | Set by | Read in |
 | --- | --- | --- | --- | --- | --- |
+| Each project's open and lately finished tasks, running agents and open decisions, while no page of it is open |  | `spacedocks` | `<m>.<sd>.summary` | `watcher:summary of the values it put` | livepages.js pageValues |
 | Needs you: approvals and questions to the owner | needsYou | `decisions` | `<m>.<sd>.approval-<record id> and <m>.<sd>.asks-<sender>` | `approval.ask`, `approval.decide`, `message.say` | dashboard.js dashboardRows (mail), counts.js needsYouItems |
 | Needs you: blocked and review Tasks | needsYou | `tasks` | `<m>.<sd>.<task id>` | `plan:status`, `plan:title` | dashboard.js dashboardRows (mail kind task) |
 | Needs you: an agent waiting in its terminal | rows | `agents` | `<m>.<sd>.<task id or agent name>` | `watcher:agent terminals` | dashboard.js dashboardRows (live.status blocked) |

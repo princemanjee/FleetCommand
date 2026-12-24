@@ -126,7 +126,7 @@ export function runNav(c) {
   if (c === "tab-next" || c === "tab-prev") {
     const d = c === "tab-next" ? 1 : -1;
     if (centerShown() === "mp-terms") run(d > 0 ? "tab.next" : "tab.prev");
-    else import("./toolbar.js").then((t) => t.stepTab(d));
+    else modOf("toolbar", () => import("./toolbar.js")).then((t) => t.stepTab(d));
     return true;
   }
   if (c === "zone-next" || c === "zone-prev") { cycleZone(c === "zone-next" ? 1 : -1); return true; }
@@ -171,7 +171,7 @@ function tab(i) {
   if (v.kind === "vm") {
     const k = VM_TABS[i];
     if (!k) return;
-    if (k === "editor") { openTab("editor"); import("./editor.js").then((e) => e.openEditor(v.name)); return; }
+    if (k === "editor") { openTab("editor"); modOf("editor", () => import("./editor.js")).then((e) => e.openEditor(v.name)); return; }
     openTab(k); showCenter("mp-view");
     return;
   }
@@ -179,7 +179,7 @@ function tab(i) {
   if (!k) return;
   if (v.kind === "project" && v.slug) {
     // Agents mode (loose agents, agents opened from Agents) has no project views.
-    import("./toolbar.js").then((tb) => { if (tb.tabsOf(v).length) tb.pickTab(k); });
+    modOf("toolbar", () => import("./toolbar.js")).then((tb) => { if (tb.tabsOf(v).length) tb.pickTab(k); });
     return;
   }
   const slug = currentSlug();
@@ -197,3 +197,8 @@ async function stepProject(d) {
   openProjectSpace(next);
   showCenter("mp-view");
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./shortcuts.js";
+import { registerMod, modOf } from "./modreg.js";
+registerMod("shortcuts", SELF_MOD);

@@ -16,15 +16,16 @@ import { div, image } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, shared, setShared, run, settings, keys, agents, terminals } from "herdr";
 import {
-  listAllProjects, listProjects, loadProject, loadMachines, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
+  everyPageRead, everyPageReady, listAllProjects, listProjects, loadProject, loadMachines, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
   liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
-  measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, fleetAgents, mateFirst, isWatcher, isWatcherProject,
-  agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, offWord, } from "./lib.js";
+  measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, listedAgents, agentsOf, needsYouNow, mateFirst, isWatcher, isWatcherProject,
+  agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, offWord, liveDownNote } from "./lib.js";
 import { projectCopies, inFlightCount, copyNote, sidebarProjectRight } from "./copies.js";
 import { openForm } from "./form.js";
 import { openTemplates } from "./templatesview.js";
 import { openLimits } from "./limitsview.js";
 import { loadMailbox, publishCount } from "./mailbox.js";
+import { loadDecisions } from "./decisions.js";
 import { LEFT, isCollapsed, MODES, modeOf, applyMode, forceMode, layoutKey, userToggleLeft, setChat, chatState, wantedLayout, openAgentPage, strayPanels } from "./toolbar.js";
 
 const LIMITS_EVERY = 3 * 60 * 1000;
@@ -119,7 +120,7 @@ const sectionOf = (mode) => MODES[mode]?.section ?? "projects";
 const modeOfSection = (sec) => ({ projects: "projects", vms: "vms", agents: "agents", loose: "agents" }[sec] ?? "projects");
 
 // Every agent of every project (loose agents too), the First Mate first and the others by name: [{ p, a }].
-export const allAgents = (projects) => fleetAgents(projects)
+export const allAgents = (projects) => listedAgents(projects)
   .sort((x, y) => mateFirst(x.a, y.a) || x.a.name.localeCompare(y.a.name) || String(x.p.name).localeCompare(String(y.p.name)));
 
 // The Agents explorer's groups: one per project with agents, then "Loose agents". One project checked out on two
@@ -193,7 +194,8 @@ export async function openMode(mode) {
     // No agent known yet: the Agents section still opens (its page is Templates, its explorer has "New loose agent");
     // the dialog opens only from its own button (task P10.SS1.SH1.T232). A reveal alone changed nothing on screen.
     if (!all.length) return openTemplates();
-    openAgentPage(all[0].p.slug, all[0].a.name, "agents");
+    const first = all.find(({ p, a }) => liveAgent(p, a.name)) ?? all[0]; // one that runs, not the first ended one by name
+    openAgentPage(first.p.slug, first.a.name, "agents");
     showCenter("mp-view");
   }
 }
@@ -236,6 +238,9 @@ export class Sidebar {
     globalThis.__fvOaSeen ??= shared("mp.openAgent")?.at ?? 0;
     this.loadLimits(cx);
     repeat(cx, LIMITS_EVERY, (cx) => { if (!storePaused()) this.loadLimits(cx); }, claimJob("sidebar.limits")); // plan task 159: also unfocused
+    // Task P30.SS1.SH1.T13: the local copy's watchdog. On 23 Dec the PC window's fill stood still for five hours (its
+    // timers had gone with their view): a fill that stalls is started again on this view's timers.
+    repeat(cx, 15000, (cx) => { modOf("livestart", () => import("./livestart.js")).then((m) => m.checkLiveFill(cx)).catch(() => {}); }, claimJob("sidebar.fillwatch"));
     watchData(cx, (cx) => this.reload(cx), 4000, "sidebar");
   }
 
@@ -259,9 +264,15 @@ export class Sidebar {
 
   reload(cx) {
     cx.spawn(async (cx) => {
+      // Read before the copy was in, the lists were empty and stayed so: "SPACEDOCKS 0", "AGENTS 0" (task P30.SS1.SH1.T19).
+      const read = await everyPageReady(cx);
       this.projects = await listAllProjects();
+      this.listsRead = read || this.listsRead;
+      cx.notify(); // the lists now; the machines, locks and counts below take longer
       globalThis.__fvLoose = new Set(this.projects.filter((p) => p.loose && !isWatcherProject(p)).map((p) => p.slug));
-      import("./decisions.js").then((m) => m.loadDecisions()).catch(() => {});
+      // Static, never import() here: a run-time import of decisions.js loaded every module of the mod again (?v=2)
+      // in the real window, and the first copy's views said "Updating…" for good (task P30.SS1.SH1.T13).
+      Promise.resolve().then(() => loadDecisions()).catch(() => {});
       this.machines = await loadMachines();
       // A project registered on more than one machine: name the machine on each copy, mark the one with the work.
       const dupes = projectCopies(this.projects);
@@ -317,6 +328,9 @@ export class Sidebar {
     const q = this.q;
     const hit = (s) => !q || String(s ?? "").toLowerCase().includes(q);
     const stats = vmStats();
+    // Read once a draw: a shared value is copied into the script each time it is asked for.
+    const waits = {};
+    for (const w of shared("mp.waiting") ?? []) waits[w.slug] = (waits[w.slug] ?? 0) + 1;
     const tab = v.tab ?? "overview";
     const rows = [];
     let count = 0;
@@ -373,10 +387,10 @@ export class Sidebar {
           const key = `p:${p.slug}`;
           const open = this.expanded.has(p.slug) || agentHit.length > 0;
           const here = v.kind === "project" && v.slug === p.slug && v.via !== "agents";
-          const pAgents = (p.agents ?? []).filter((a) => !isWatcher(a));
+          const pAgents = agentsOf(p).filter((a) => !isWatcher(a));
           const live = pAgents.map((a) => liveAgent(p, a.name)).filter(Boolean);
           const working = live.filter((a) => a.status === "working").length;
-          const needN = (shared("mp.waiting") ?? []).filter((w) => w.slug === p.slug).length;
+          const needN = waits[p.slug] ?? 0;
           const offline = (p.machines ?? []).some((n) => stats[n] && !stats[n].ok);
           const openP = (tb) => () => { selectProject(p.slug, tb); if (p.local !== false) openProjectSpace(p); showCenter("mp-view"); };
           const copy = copyNote(p.slug, this.copyGroups);
@@ -437,7 +451,7 @@ export class Sidebar {
         if (!open) continue;
         const child = (k, label, icon) => rows.push({ key: `${key}/${k}`, parent: key, level: 2, label, sec, exp: null, icon: () => iconEl(icon, t.muted, 13),
           sel: here && (v.tab ?? "overview") === k,
-          open: () => { if (k === "editor") { openVm(m.name, "editor"); import("./editor.js").then((e) => e.openEditor(m.name)); } else { openVm(m.name, k); showCenter("mp-view"); } } });
+          open: () => { if (k === "editor") { openVm(m.name, "editor"); modOf("editor", () => import("./editor.js")).then((e) => e.openEditor(m.name)); } else { openVm(m.name, k); showCenter("mp-view"); } } });
         child("overview", "Overview", "activity");
         child("services", "Services", "server");
         child("editor", "Editor", "file-text");
@@ -580,7 +594,7 @@ export class Sidebar {
   activityBar(t, v) {
     const lit = modeOf(v);
     const aFocus = Boolean(K(this).fhA?.is_focused?.());
-    const mailN = shared("mp.mailboxN") ?? 0;
+    const mailN = needsYouNow() ?? 0;
     const dec = shared("mp.decisions") ?? {};
     // An answer that never reached origin (task P4.SS1.SH1.T9) is red whatever else waits.
     const decColor = dec.unsynced || dec.level === "red" ? BAD : dec.level === "yellow" ? WARN : null;
@@ -666,7 +680,7 @@ export class Sidebar {
       if (!cur) pick(list[0]);
       else if (cur.exp === false) cur.toggle(cx);
       else if (cur.exp === true) pick(list[i + 1]?.level > cur.level ? list[i + 1] : null);
-      else if (cur.ref) import("./actions.js").then((a) => a.openActions(cur.ref));
+      else if (cur.ref) modOf("actions", () => import("./actions.js")).then((a) => a.openActions(cur.ref));
     }
     else if (k === "left") {
       if (cur?.exp === true) cur.toggle(cx);
@@ -674,10 +688,10 @@ export class Sidebar {
       else setShared("mp.focus", { to: "activity", at: Date.now() });
     }
     else if (k === "*") { for (const x of list) if (cur && x.level === cur.level && x.parent === cur.parent && x.exp === false) x.toggle(cx); }
-    else if (k === "." || k === "menu" || (k === "f10" && m.shift)) { if (cur?.ref) import("./actions.js").then((a) => a.openActions(cur.ref)); }
+    else if (k === "." || k === "menu" || (k === "f10" && m.shift)) { if (cur?.ref) modOf("actions", () => import("./actions.js")).then((a) => a.openActions(cur.ref)); }
     else if (k === "+" || (k === "=" && m.shift) || k === "insert") this.addOf(this.sec ?? "projects")?.[1]();
     else if (k === "/") { cx.spawn(async () => this.filter.focus()); }
-    else if (k === "?") { import("./palette.js").then((p) => p.openPaletteWith({ mode: "keys" })); }
+    else if (k === "?") { modOf("palette", () => import("./palette.js")).then((p) => p.openPaletteWith({ mode: "keys" })); }
     else if (k === "escape") { if (this.q) { this.filter.set_value(""); this.q = ""; } else toView(); }
     else if (k === "backspace" && this.q) { this.filter.set_value(this.q.slice(0, -1)); this.q = this.q.slice(0, -1); }
     else if (k.length === 1 && /[\p{L}\p{N}_\-]/u.test(k)) {
@@ -791,9 +805,15 @@ export class Sidebar {
       return signedOut ? { r, signedOut, text: `${r.name}: login needed` }
         : main && main.pct < 15 ? { r, main, text: `${r.name}: ${Math.round(main.pct)}% left${main.reset ? ` · resets in ${until(main.reset)}` : ""}` } : null;
     }).filter(Boolean);
-    if (!warn.length) return null;
+    // Task P30.SS1.SH1.T10: while the live store is down the explorer keeps its last agents and says so here.
+    const down = liveDownNote();
+    if (!warn.length && !down) return null;
     return v_flex().id("mp-limits").flex_none().py(T.sp.xs).border_t_1().border_color(t.border)
       .on_size_change(measure("side.limits"))
+      .when(Boolean(down), (e) => e.child(h_flex().id("mp-side-live-asof").min_h(T.h.btnSm).px(T.sp.md).gap(T.sp.sm).items_center()
+        .tooltip(down.text)
+        .child(iconEl("alert", down.kind === "last" ? WARN : BAD, 12))
+        .child(div().flex_1().min_w(0).text_size(T.text.xs).text_color(t.muted).whitespace_normal().child(down.text))))
       .children(warn.map(({ r, signedOut, text }) => h_flex().id(`mp-lim-${r.key}`).h(T.h.btnSm).px(T.sp.md).gap(T.sp.sm).items_center()
         .tooltip(`${r.name}\n${limitTip(r)}`)
         .child(iconEl("alert", signedOut ? WARN : BAD, 12))
@@ -848,7 +868,7 @@ export class Sidebar {
     const head = v_flex().flex_none().on_size_change(measure("side.search"))
       .child(h_flex().h(32).pl(T.sp.lg).pr(T.sp.sm).gap(T.sp.sm).items_center()
         .child(div().flex_none().text_size(T.text.xs).font_semibold().text_color(t.muted).child(group.title.toUpperCase()))
-        .child(div().flex_1().min_w(0).text_size(T.text.xs).text_color(t.dim).child(String(group.count)))
+        .child(div().flex_1().min_w(0).text_size(T.text.xs).text_color(t.dim).child(group.count || (this.listsRead && everyPageRead()) ? String(group.count) : "…"))
         .when(Boolean(add), (el) => el.child(h_flex().id(`mp-tr-add-${sec}`).flex_none().size(20).rounded(T.r.chip).items_center().justify_center().cursor_pointer()
           .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(`${add[0]} (+)`)
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
@@ -882,3 +902,8 @@ export class Sidebar {
       .child(explorer);
   }
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./sidebar.js";
+import { registerMod, modOf } from "./modreg.js";
+registerMod("sidebar", SELF_MOD);
