@@ -9,6 +9,7 @@
 // the copy that counts (the plan write time, the copy on this machine) with the code they already have. A machine's name
 // in the keys is a fleet name; this machine's is "local" on the pages.
 import { splitKey, token } from "./livestore-read.js";
+import { keepsSummaries } from "./pagereads.js";
 
 const arr = (x) => (Array.isArray(x) ? x : x == null ? [] : [x]);
 const obj = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : {});
@@ -69,7 +70,8 @@ export function liveWaste(values, here) {
  * (`inView`: "<machine>.<spacedock>", the copy that was loaded, or null) has its tasks and agents loaded. For every other copy the tasks and agents come
  * from its summary (src/livestore-summary.ts): the ones not finished or finished this week, and the agents that run or
  * wait. Where that project was opened earlier in this window, its loaded values stay below the summary's newer rows. The
- * other buckets, and a spacedock whose machine puts no summary, are the values as they are.
+ * other buckets, and a spacedock whose machine puts no summary, are the values as they are. A summary its watcher does not keep
+ * (pagereads.js keepsSummaries) only names the Tasks not loaded: it never covers a record, and its agents are not read.
  */
 export function pageValues(values, inView) {
   const over = { tasks: new Map(), agents: new Map() };
@@ -79,13 +81,15 @@ export function pageValues(values, inView) {
     if (p?.id !== "summary" || !v) continue;
     const at = `${p.machine}.${p.spacedock}`;
     if (at === inView) continue;
-    summed.add(at);
+    const kept = keepsSummaries(values, p.machine);
+    if (kept) summed.add(at);
     for (const row of arr(v.tasks)) {
       const { progress, ...item } = obj(row);
       const id = str(item.id);
+      if (!kept && values.has("tasks", `${at}.${id}`)) continue;
       if (id) over.tasks.set(`${at}.${id}`, { ...obj(values.get("tasks", `${at}.${id}`)), ...item, ...(progress ? { progressOf: progress } : {}) });
     }
-    for (const [id, a] of Object.entries(obj(v.agents))) over.agents.set(`${at}.${id}`, { ...obj(values.get("agents", `${at}.${id}`)), ...a });
+    if (kept) for (const [id, a] of Object.entries(obj(v.agents))) over.agents.set(`${at}.${id}`, { ...obj(values.get("agents", `${at}.${id}`)), ...a });
   }
   const ofSummary = (k) => { const p = splitKey(k); return Boolean(p) && summed.has(`${p.machine}.${p.spacedock}`); };
   // An agent loaded earlier that the summary no longer lists does not run any more.
