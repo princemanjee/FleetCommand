@@ -158,9 +158,9 @@ export interface Charter {
    */
   commit?: { trailers: boolean };
   /**
-   * `[docs] auto_publish` (task P10.SS1.SH1.T153): `true` (the default) publishes the docs update
-   * after a merge that changes the manuals, without a decision; `false` turns it back to asking
-   * ("The manuals changed: publish the docs update?"). Absent means `true`.
+   * `[docs] auto_publish` (task P10.SS1.SH1.T153): `true` publishes the docs update after a merge
+   * that changes the manuals, without a decision; `false` (the default) asks
+   * ("The manuals changed: publish the docs update?"). Absent means `false`.
    */
   docs?: { auto_publish: boolean };
   /**
