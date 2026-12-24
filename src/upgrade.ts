@@ -17,6 +17,7 @@ import {
   renameSync,
   rmSync,
 } from "node:fs";
+import { homedir } from "node:os";
 import { dirname } from "node:path";
 import {
   homeElsewhere,
@@ -24,6 +25,7 @@ import {
   registeredCopyElsewhere,
   sameFolder,
 } from "./clones.ts";
+import { isInTempFolder, systemTempRoots } from "./fleet-home.ts";
 import {
   FLEETCTL_FILE,
   FLEETCTL_UI_DIR_ENV,
@@ -105,33 +107,107 @@ export function installedFleetctl(
   }
 }
 
-/**
- * Where the running build goes: `--to` alone when given; else the fleetctl the installed mod
- * runs, then the fleetctl on PATH (each once, never the running program itself). The first is
- * the one the screens will run.
- */
-export function upgradeTargets(opts: {
+/** Where to look for the installed fleetctl. */
+export interface InstalledPlace {
   platform: Platform;
-  running: string;
-  to?: string;
+  /** The account's home folder. Default: this process's. */
+  home?: string;
   herdrHome: string;
   env: Record<string, string | undefined>;
   isFile?: FileProbe;
-}): string[] {
+  /** The system's temporary folders; tests pass a stand-in. */
+  tempRoots?: string[];
+}
+
+/**
+ * True for a program in the temporary folder: the system clears it, so it is no installed place (task
+ * P30.SS1.SH1.T34). A Herdr home that is itself temporary is a throwaway install, whose program may be there too.
+ * Windows is left as it was.
+ */
+export function inTemporaryPlace(
+  program: string,
+  o: Pick<InstalledPlace, "platform" | "herdrHome" | "tempRoots">,
+): boolean {
+  if (o.platform === "win32") return false;
+  const roots = o.tempRoots ?? [
+    ...systemTempRoots(),
+    // The Mac's per-user temporary folders, also where TMPDIR is not set.
+    ...(o.platform === "darwin"
+      ? ["/var/folders", "/private/var/folders"]
+      : []),
+  ];
+  return isInTempFolder(program, roots) && !isInTempFolder(o.herdrHome, roots);
+}
+
+/** Where fleetctl goes on macOS and Linux when nothing else says; scripts/install.sh puts it there too. */
+function usualProgram(o: InstalledPlace): string {
+  const home = o.home ?? homedir();
+  return joinPath(
+    { platform: o.platform, home },
+    home,
+    ".local",
+    "bin",
+    "fleetctl",
+  );
+}
+
+/** The fleetctl the installed mod names, then the first on PATH; those in the temporary folder apart. */
+function namedPrograms(o: InstalledPlace): {
+  installed: string[];
+  temporary: string[];
+} {
+  const named = [
+    installedFleetctl(o.herdrHome, { platform: o.platform, isFile: o.isFile }),
+    resolveProgram("fleetctl", {
+      platform: o.platform,
+      pathEnv: o.env.PATH ?? o.env.Path ?? "",
+      pathExt: o.env.PATHEXT,
+      isFile: o.isFile ?? fsIsFile(o.platform),
+    }),
+  ].filter((c) => c !== undefined);
+  return {
+    installed: named.filter((c) => !inTemporaryPlace(c, o)),
+    temporary: named.filter((c) => inTemporaryPlace(c, o)),
+  };
+}
+
+/**
+ * The installed fleetctl, which the watcher and its login item run: the one the installed mod names, else (that one
+ * is missing or in the temporary folder) the one on PATH, else ~/.local/bin/fleetctl. Undefined when there is none.
+ */
+export function installedProgram(o: InstalledPlace): string | undefined {
+  // Windows keeps to the mod's own (T34 is about macOS and Linux).
+  if (o.platform === "win32")
+    return installedFleetctl(o.herdrHome, {
+      platform: o.platform,
+      isFile: o.isFile,
+    });
+  const first = namedPrograms(o).installed[0];
+  if (first !== undefined) return first;
+  const usual = usualProgram(o);
+  const there = (o.isFile ?? fsIsFile(o.platform))(usual);
+  return there && !inTemporaryPlace(usual, o) ? usual : undefined;
+}
+
+/**
+ * Where the running build goes: `--to` alone when given; else the fleetctl the installed mod
+ * runs, then the fleetctl on PATH (each once, never the running program itself). The first is
+ * the one the screens will run. One in the temporary folder is never a target; when there is no
+ * other, the build goes to ~/.local/bin/fleetctl.
+ */
+export function upgradeTargets(
+  opts: InstalledPlace & { running: string; to?: string },
+): string[] {
   const { platform } = opts;
   if (opts.to !== undefined) return [normalizePath(opts.to, { platform })];
-  const found = [
-    installedFleetctl(opts.herdrHome, { platform, isFile: opts.isFile }),
-    resolveProgram("fleetctl", {
-      platform,
-      pathEnv: opts.env.PATH ?? opts.env.Path ?? "",
-      pathExt: opts.env.PATHEXT,
-      isFile: opts.isFile ?? fsIsFile(platform),
-    }),
-  ];
+  const { installed, temporary } = namedPrograms(opts);
+  const found =
+    installed.length === 0 && temporary.length > 0
+      ? [usualProgram(opts)]
+      : installed;
   const out: string[] = [];
   for (const c of found) {
-    if (c === undefined || samePath(c, opts.running, platform)) continue;
+    if (samePath(c, opts.running, platform)) continue;
     if (out.some((o) => samePath(o, c, platform))) continue;
     out.push(c);
   }
@@ -207,6 +283,8 @@ export interface UpgradeOptions
   srcDir?: string;
   execPath?: string;
   isFile?: FileProbe;
+  /** The system's temporary folders; tests pass a stand-in. */
+  tempRoots?: string[];
   /** The Windows path to check and add to; tests pass a stand-in. */
   windowsPath?: WindowsPath;
   /**
@@ -474,14 +552,20 @@ export function runUpgradeCommand(
   }
 
   const running = invocation.command;
-  const targets = upgradeTargets({
+  const place: InstalledPlace = {
     platform,
-    running,
-    to: parsed.to,
+    home: opts.home,
     herdrHome,
     env,
     isFile: opts.isFile,
-  });
+    tempRoots: opts.tempRoots,
+  };
+  const targets = upgradeTargets({ ...place, running, to: parsed.to });
+  if (parsed.to === undefined)
+    for (const t of new Set(namedPrograms(place).temporary))
+      opts.out(
+        `fleetctl: ${t} is in the temporary folder, which the system clears, so it is no longer used as the installed fleetctl`,
+      );
   let screens = running;
   if (targets.length === 0) {
     const onPath = resolveProgram("fleetctl", {
