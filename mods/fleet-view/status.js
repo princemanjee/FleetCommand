@@ -7,7 +7,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { theme, exec, shared, setShared, spaces, panes, window as win } from "herdr";
 import { liveUsable, liveBaseReady, liveProjectsReady, liveWaiting, liveProjectsNow, runningAgents } from "./lib.js";
 import { countKnown } from "./localcopy.js";
-import { demo, livePollNow, engineHas, loadLocalStats, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, liveAgent, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, machineOnline, shipCounts, fleetctlRate, fleetAgents, isWatcher } from "./lib.js";
+import { demo, livePollNow, engineHas, loadLocalStats, statsOfMachine, meter, fmtBytes, fmtTime, hp, loadMachines, listAllProjects, listProjects, currentSlug, selectProject, liveAgent, loginProvider, measure, sshAlias, vmStats, vmHealth, openVm, showCenter, pct, watchData, claimJob, repeat, setSharedIf, clear, iconEl, OK, WARN, BAD, projectSpace, machineOnline, shipCounts, fleetctlRate, fleetAgents, isWatcher } from "./lib.js";
 import { limitRows, limitTip, limitColor, refreshLimits } from "./sidebar.js";
 import { loadSupervisorState } from "./supervisor.js";
 
@@ -180,6 +180,8 @@ export class Status {
         }
       } catch {}
       this.busy = false;
+      // This machine's page and row take the first figures at once, not at the next round over the machines.
+      if (this.s && this.stats && !Object.values(this.stats).some((x) => x?.ok)) this.probeVms(cx);
       cx.notify();
     });
   }
@@ -200,9 +202,9 @@ export class Status {
           // Network is not measured for this computer: null, not a zero that reads as an idle link (task 162).
           st = s ? { ok: true, cpu: s.cpu, rx: null, tx: null, ram: (100 * s.ramUsed) / s.ramTotal, memTotal: s.ramTotal, memUsed: s.ramUsed,
             disk: (100 * s.diskUsed) / s.diskTotal, diskTotal: s.diskTotal, diskUsed: s.diskUsed, os: m.os || "", cores: s.cores ?? null, uptime: s.uptime ?? null }
-            : { ok: false, err: "Measuring…" };
-        } else
-        try {
+            : statsOfMachine(m) ?? { ok: false, err: "Measuring…" };
+        } else if (statsOfMachine(m)) st = statsOfMachine(m);
+        else try {
           if (m.herdr) st = await coreStats(exec, (name) => hp(["stats"], { fleet: name, json: true }, 14000), m.name);
           else {
             const r = await exec("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=5", sshAlias(m.name), VM_PROBE], { timeout: 14000 });

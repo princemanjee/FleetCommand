@@ -759,7 +759,12 @@ class LiveFeed implements Feed {
       | MachinePass
       | undefined;
     const stripped = (m: MachinePass | undefined) =>
-      JSON.stringify({ ...m, watcher: { ...m?.watcher, lastPassAt: 0 } });
+      JSON.stringify({
+        ...m,
+        watcher: { ...m?.watcher, lastPassAt: 0 },
+        // New figures alone wait for the heartbeat, as the time of the pass does.
+        stats: undefined,
+      });
     if (
       prev === undefined ||
       stripped(prev) !== stripped(mine) ||

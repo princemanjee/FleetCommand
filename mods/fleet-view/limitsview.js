@@ -10,7 +10,7 @@ import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { shared, setShared } from "herdr";
-import { demo, hp, button, card, cardHeader, empty, iconEl, meter, showCenter, OK, WARN, BAD, INFO, liveHandle } from "./lib.js";
+import { demo, hp, button, card, cardHeader, empty, iconEl, meter, showCenter, OK, WARN, BAD, INFO, liveHandle, liveUsable, liveProjectsReady, liveProjectsNow, runningByClass } from "./lib.js";
 import { segmented, switchEl } from "./form.js";
 import { skeleton } from "./ide.js";
 import * as M from "./limitsmodel.js";
@@ -48,6 +48,12 @@ const setVal = (k, v) => { try { S.inputs[k]?.set_value(String(v ?? "")); } catc
 // A box shows the charter's value until the person types: when the charter's value changes (a change from here, or fleetctl) it is shown again.
 const seedBox = (k, v) => { const s = String(v ?? ""); if (S.seed[k] !== s && S.inputs[k]) { S.seed[k] = s; setVal(k, s); } };
 
+// What runs now, by class: the local copy's agents, the count the status bar shows; the Director's dry run, which takes many
+// seconds, gives the counts per model and per machine.
+const runNow = () => {
+  if (demo() || !liveUsable() || !liveProjectsReady()) return S.run;
+  return { ...(S.run ?? {}), byClass: runningByClass(liveProjectsNow()) };
+};
 export async function loadLimits({ force = false } = {}) {
   if (S.busy) return;
   if (!force && S.at && Date.now() - S.at < RELOAD_MS) return;
@@ -182,7 +188,7 @@ export async function saveMachine(name, m, cx) {
 
 const capKeys = () => {
   if (!S.show) return [];
-  return M.capRows(S.show, S.run).flatMap((r) => [{ key: r.cls, cap: r.cap, running: r.running, cls: r.cls, model: "" }, ...r.models.map((x) => ({ key: x.key, cap: x.cap, running: x.running, cls: r.cls, model: x.model }))]);
+  return M.capRows(S.show, runNow()).flatMap((r) => [{ key: r.cls, cap: r.cap, running: r.running, cls: r.cls, model: "" }, ...r.models.map((x) => ({ key: x.key, cap: x.cap, running: x.running, cls: r.cls, model: x.model }))]);
 };
 
 export function limitsView(ws, t, cx) {
@@ -196,17 +202,18 @@ export function limitsView(ws, t, cx) {
   if (S.err && !S.show) return card(t, "mp-lim-err").child(div().px(T.pad.card).py(T.pad.card).text_size(T.text.sm).text_color(BAD).whitespace_normal().child(`Could not read the agent limits: ${S.err}`));
   if (!S.show) return card(t, "mp-lim-wait").child(div().px(T.pad.card).py(T.pad.card).child(skeleton(t, 5)));
   const show = S.show;
-  const rows = M.capRows(show, S.run);
+  const rows = M.capRows(show, runNow());
 
   // -- fleet caps
   const capRow = (c, indent) => {
     const w = `cap:${c.key}`;
-    const full = c.cap !== undefined && c.running >= c.cap;
+    const known = c.running !== undefined;
+    const full = known && c.cap !== undefined && c.running >= c.cap;
     return v_flex().id(`mp-lim-cap-${c.key.replace(/[^A-Za-z0-9_-]/g, "_")}`).gap(T.sp.sm).py(T.sp.md).border_t_1().border_color(t.border)
       .child(h_flex().gap(T.sp.lg).items_center().pl(indent ? T.sp.xl : 0)
         .child(div().w(180).flex_none().truncate().text_size(T.text.sm).font_medium().child(c.model ? c.model : className(c.cls)))
-        .child(div().w(120).flex_none().text_size(T.text.sm).text_color(full ? WARN : t.muted).child(`${c.running} running of ${c.cap ?? "no cap"}`))
-        .child(div().flex_1().min_w(0).child(runBar(t, `${w}-bar`, c.running, c.cap)))
+        .child(div().w(120).flex_none().text_size(T.text.sm).text_color(full ? WARN : t.muted).child(`${known ? `${c.running} running of` : "reading… of"} ${c.cap ?? "no cap"}`))
+        .child(div().flex_1().min_w(0).child(runBar(t, `${w}-bar`, c.running ?? 0, c.cap)))
         .child(box(t, w, 64))
         .child(button(t, `mp-lim-set-${c.key.replace(/[^A-Za-z0-9_-]/g, "_")}`, S.saving === w ? "Saving…" : "Set", (_e, cx) => { setCap(c.key, cx); }, { small: true })))
       .when(Boolean(S.refusal[w]), (e) => e.child(refusalBox(t, `mp-lim-ref-${c.key.replace(/[^A-Za-z0-9_-]/g, "_")}`, S.refusal[w])))

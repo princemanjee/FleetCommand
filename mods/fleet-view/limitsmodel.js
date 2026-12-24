@@ -69,7 +69,8 @@ export function capRows(show, running) {
   return classes.map((cls) => ({
     cls,
     cap: num(show.caps?.[cls]),
-    running: running?.byClass?.[cls] ?? 0,
+    // Not read yet is undefined, never 0 (task P30.SS1.SH1.T13, message 28).
+    running: running?.byClass ? (running.byClass[cls] ?? 0) : undefined,
     models: Object.entries(show.modelCaps ?? {}).filter(([k]) => splitKey(k).cls === cls).map(([key, cap]) => ({ key, model: splitKey(key).model, cap: num(cap), running: running?.byModel?.[key] ?? 0 })),
   }));
 }

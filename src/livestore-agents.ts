@@ -13,7 +13,8 @@ const FIRST_MATE_DOCK = "FleetCommand";
 
 /** What a page shows for an agent's state; a program that has ended, or sleeps, is not running and has no status. */
 const STATUS: Partial<Record<AgentRow["state"], string>> = {
-  starting: "working",
+  // It runs, and has not said it works: `agent ls` says "starting" (task P30.SS1.SH1.T13: the bar said one working too many).
+  starting: "idle",
   working: "working",
   idle: "idle",
   blocked: "blocked",
