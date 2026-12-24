@@ -13,7 +13,6 @@
 // one. A ledger that shrank (restored from its mirror) is read again from the start.
 // Standard library only.
 
-import { lessonsWakeBlock } from "./lesson-wake.ts";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
@@ -30,14 +29,15 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
+import { homedir } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
+import { agentState } from "./adapters.ts";
 import {
   ANSWER_EVERY_MS,
   type AnswerSeen,
   answerWakePass,
 } from "./answer-wakes.ts";
 import { autoUnblockPass, realDeps } from "./auto-unblock.ts";
-import { agentState } from "./adapters.ts";
 import {
   autocommitAfterMs,
   BERTH_PUSH_EVERY_MS,
@@ -52,10 +52,8 @@ import {
   sweepPass,
   watchedState,
 } from "./change-check.ts";
-import { scanAllSpacedockStrays } from "./clones.ts";
-import { getFleetHome, listSpacedocks, thisSector } from "./fleet-home.ts";
-import { FLEET_MAIN_EVERY_MS, syncFleetMain } from "./fleet-main-ref.ts";
 import { loadCharter } from "./charter.ts";
+import { scanAllSpacedockStrays } from "./clones.ts";
 import {
   createDirectorRuntime,
   DIRECTOR_EVERY_MS,
@@ -70,16 +68,14 @@ import {
   LABEL_TASK,
   spacedockNameOf,
 } from "./dispatch.ts";
-import { createTerminalOps } from "./herdr/terminal.ts";
-import {
-  inboxPass,
-  inboxTasks,
-  inboxView,
-  type InboxTracker,
-  newInboxTracker,
-} from "./inbox.ts";
+import { getFleetHome, listSpacedocks, thisSector } from "./fleet-home.ts";
+import { FLEET_MAIN_EVERY_MS, syncFleetMain } from "./fleet-main-ref.ts";
 import { selfCore, syncFleet } from "./fleet-roster.ts";
 import { createHcClient, type HcClient, HcError } from "./herdr/client.ts";
+import { subscribeEvents } from "./herdr/events.ts";
+import { createTerminalOps } from "./herdr/terminal.ts";
+import { type ConnectOptions, connectHc } from "./herdr/transport.ts";
+import type { Terminal } from "./herdr/types.ts";
 import {
   asleepOf,
   openMessages,
@@ -89,15 +85,16 @@ import {
   sleepPass,
   wakeTask,
 } from "./idle-sleep.ts";
-import { subscribeEvents } from "./herdr/events.ts";
-import { type ConnectOptions, connectHc } from "./herdr/transport.ts";
-import type { Terminal } from "./herdr/types.ts";
+import {
+  type InboxTracker,
+  inboxPass,
+  inboxTasks,
+  inboxView,
+  newInboxTracker,
+} from "./inbox.ts";
 import { keepBrand } from "./insignia-cli.ts";
 import { kernelTick } from "./kernel-watch.ts";
 import { landPass } from "./land.ts";
-import { listRepoSync, syncName } from "./repo-sync.ts";
-import { runRepoSync } from "./repo-sync-cli.ts";
-import { type LoopPassDeps, loopPass, realLoopDeps } from "./loops.ts";
 import {
   appendEvent,
   type LedgerRecord,
@@ -106,6 +103,11 @@ import {
   readLedger,
   withLedgerLock,
 } from "./ledger.ts";
+import { lessonsWakeBlock } from "./lesson-wake.ts";
+import { terminalAgentPass } from "./livestore-agents.ts";
+import { createFeed, type Feed, type FeedOptions } from "./livestore-feed.ts";
+import { readSpendValues } from "./livestore-spend.ts";
+import { type LoopPassDeps, loopPass, realLoopDeps } from "./loops.ts";
 import {
   type MacSecurityState,
   macSecurityTick,
@@ -137,13 +139,15 @@ import {
   isCommanderQuotaHeld,
   quotaContinuePass,
 } from "./quota-continue.ts";
+import { listRepoSync, syncName } from "./repo-sync.ts";
+import { runRepoSync } from "./repo-sync-cli.ts";
 import { REPORT_KIND } from "./report.ts";
 import { routeCheckPass } from "./route-watch.ts";
 import { replicateLines, replicateSecrets } from "./secret-sync.ts";
 import { execSender } from "./sector-members.ts";
 import { selfCommand } from "./self-command.ts";
-import { postToOwner } from "./services-cli.ts";
 import { localServices } from "./services.ts";
+import { postToOwner } from "./services-cli.ts";
 import { resumeExpiredShips } from "./shield.ts";
 import {
   DEFAULT_STALE_MS,
@@ -152,6 +156,7 @@ import {
   scanStale,
   taskIsDone,
 } from "./stale.ts";
+import { statsSampler } from "./stats.ts";
 import {
   CHAT_POLL_MS,
   createSupervisorRuntime,
@@ -169,12 +174,8 @@ import {
   type SupervisorThresholds,
   scanChatNudges,
 } from "./supervisor.ts";
-import { getVersion } from "./version.ts";
-import { terminalAgentPass } from "./livestore-agents.ts";
-import { createFeed, type Feed, type FeedOptions } from "./livestore-feed.ts";
-import { readSpendValues } from "./livestore-spend.ts";
-import { homedir } from "node:os";
 import { writeTokenRecords } from "./token-ledger.ts";
+import { getVersion } from "./version.ts";
 import { monitorSpacedock } from "./vice-admiral.ts";
 import {
   deliverWakes,
@@ -1188,6 +1189,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
   // The Spend page's dollars, shields and usage on this machine, put into the store about once a minute (task P26.SS4.SH1.T3).
   const spendPass = () =>
     readSpendValues((args) => runSelf(args, feedHome), new Date());
+  const machineStats = statsSampler(feedHome);
   try {
     liveFeed =
       o.liveFeed === null
@@ -1202,6 +1204,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
               os: process.platform,
               reachable: true,
               watcher: { pid: process.pid, startedAt: watcherStartedAt },
+              stats: machineStats(),
             }),
             ...o.liveFeed,
           });
@@ -1232,6 +1235,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
               os: process.platform,
               reachable: true,
               watcher: { pid: process.pid, startedAt: watcherStartedAt },
+              stats: machineStats(),
             }),
             ...o.liveFeed,
           });
@@ -1608,19 +1612,18 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
                 ? autocommitAfterMs(home)
                 : o.autocommitAfterMs;
             let idle: Awaited<ReturnType<typeof commanderIdleLookup>>;
-            if (afterMs !== null) {
-              try {
-                idle = await commanderIdleLookup(
-                  o,
-                  spacedockNameOf(
-                    loadCharter(s.path).charter,
-                    s.path,
-                    process.platform as Platform,
-                  ),
-                );
-              } catch {
-                idle = undefined;
-              }
+            // Asked even with autocommit off: a closed agent is never nagged (P30.SS1.SH1.T20).
+            try {
+              idle = await commanderIdleLookup(
+                o,
+                spacedockNameOf(
+                  loadCharter(s.path).charter,
+                  s.path,
+                  process.platform as Platform,
+                ),
+              );
+            } catch {
+              idle = undefined;
             }
             try {
               const r = await berthPushPass(s.path, tracker, {

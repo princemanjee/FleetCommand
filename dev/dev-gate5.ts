@@ -14,8 +14,7 @@
 // window in a Herdr home of its own against a private core, shows each panel on the first fleet,
 // requires that the window reports no error, and saves one screenshot per panel in the folder.
 // A PASS line names no machine-specific path. Standard library only; paths go through ./paths.ts.
-import { holdForOwner } from "../src/owner-wait.ts";
-import { processAlive, processEnd } from "../src/proc.ts";
+
 import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -32,16 +31,9 @@ import { tmpdir } from "node:os";
 import { resolve as resolvePath } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type AlertCommand, handleRecord } from "../src/alerts.ts";
-import { scratchDir } from "../src/scratch.ts";
-import {
-  openProofWindow,
-  type ProofWindow,
-  showWindowFlag,
-} from "./proof-window.ts";
 import { runBoardCommand } from "../src/board-cli.ts";
+import { main } from "../src/cli.ts";
 import { commission } from "../src/commission.ts";
-import { firstLine, type GateCore, startCore } from "./dev-gate.ts";
-import { selfCommand } from "../src/self-command.ts";
 import {
   defaultFleetSettings,
   listSpacedocks,
@@ -50,10 +42,11 @@ import {
 } from "../src/fleet-home.ts";
 import { extractFleetFlag, runInFleet } from "../src/fleets.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
+import { findHerdrApp, runInstallCommand } from "../src/install.ts";
 import { appendEvent, ledgerPath, readLedger } from "../src/ledger.ts";
 import { type AgentEnv, localEndpoint, runMigrate } from "../src/migrate.ts";
 import type { MemoryAgentEnv } from "../src/migrate-memory.ts";
-import { findHerdrApp, runInstallCommand } from "../src/install.ts";
+import { holdForOwner } from "../src/owner-wait.ts";
 import {
   fsIsFile,
   joinPath,
@@ -61,19 +54,27 @@ import {
   resolveProgram,
 } from "../src/paths.ts";
 import { addItem, type Plan, readPlan } from "../src/plan-store.ts";
-import { main } from "../src/cli.ts";
 import { verifyItem } from "../src/pr-verify.ts";
+import { processAlive, processEnd } from "../src/proc.ts";
 import { hardenDataFolder } from "../src/route-access.ts";
+import { scratchDir } from "../src/scratch.ts";
 import { type SecretBackend, storeSecret } from "../src/secret-store.ts";
+import { selfCommand } from "../src/self-command.ts";
 import { launchShip } from "../src/ship.ts";
 import { runSpendCommand } from "../src/spend.ts";
 import { buildSpendPanel, type SpendPanel } from "../src/spend-panel.ts";
-import { gatherLocalFleet, runTopologyCommand } from "../src/topology.ts";
 import type { TopologyFleet } from "../src/topology.ts";
-import { gateSlack } from "./dev-gate2.ts";
+import { gatherLocalFleet, runTopologyCommand } from "../src/topology.ts";
 import type { Exec } from "../src/verify-sectors.ts";
 import { getVersion } from "../src/version.ts";
 import { runWatcher } from "../src/watcher.ts";
+import { firstLine, type GateCore, startCore } from "./dev-gate.ts";
+import { gateSlack } from "./dev-gate2.ts";
+import {
+  openProofWindow,
+  type ProofWindow,
+  showWindowFlag,
+} from "./proof-window.ts";
 
 export const GATE5_USAGE = "Usage: fleetctl dev gate 5 [--shot <folder>]";
 

@@ -10,8 +10,9 @@
 // the same (main) thread, and it is only ever a start wrapper: the long-running fleetctl is
 // never restricted. Every failure before exec fails closed: the harness never starts unbounded.
 // libc is reached through Bun FFI (`libc.so.6`, glibc; musl distributions are out of scope).
-import { statSync } from "node:fs";
+
 import { dlopen, FFIType, ptr, read } from "bun:ffi";
+import { statSync } from "node:fs";
 
 /** Landlock's file-system rights, as bits of `handled_access_fs`. */
 export const LL = {

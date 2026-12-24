@@ -69,3 +69,8 @@ export function themeActionsFor(colour, appearance = "system") {
     { name: "app.theme", args: { name: "hyper-view-dark" } },
   ];
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./bridgecolours.js";
+import { registerMod } from "./modreg.js";
+registerMod("bridgecolours", SELF_MOD);

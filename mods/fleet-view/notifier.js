@@ -30,7 +30,7 @@ export function startNotifier(cx) {
       if (!alive()) return;
       if (c === "mailbox") { openMailbox(); showCenter("mp-view"); }
       // Palette and its actions: "fleet-view.palette" (Ctrl+K), "fleet-view.waiting" (Ctrl+J), …
-      else import("./palette.js").then((m) => m.runCommand(c)).catch(() => {});
+      else modOf("palette", () => import("./palette.js")).then((m) => m.runCommand(c)).catch(() => {});
     }
   });
   const gate = idleGate(EVERY, 60000); // backs off while nothing changes; a hidden window checks once a minute (plan task 152)
@@ -65,3 +65,8 @@ async function check() {
     action: (one && termAction(one.proj ? liveAgent(one.proj, one.from) : null)) || { name: "fleet-view.mailbox" },
   });
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./notifier.js";
+import { registerMod, modOf } from "./modreg.js";
+registerMod("notifier", SELF_MOD);

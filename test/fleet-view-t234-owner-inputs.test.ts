@@ -63,6 +63,41 @@ const lines = (dir: string) =>
         .map((l) => JSON.parse(l)),
     );
 
+// Task P30.SS1.SH1.T13 (review 1): on the Mac the second answer in a row stayed on "Working…": the first answer's
+// "delivered" line was being written when its dialog closed, the app ends a closed view's work, so that write never
+// ended and every later append waited behind it. Each append runs through `io.run` (work that belongs to no view).
+describe("the backup's appends run as work of no view", () => {
+  it("each append goes through io.run when one is given", async () => {
+    const dir = join(base, `b${++n}`);
+    const runs: string[] = [];
+    const io = {
+      dir,
+      list: async (d: string) => readdir(d).catch(() => []),
+      read: async (f: string) => readFile(f, "utf8").catch(() => null),
+      write: async (f: string, text: string, expected: string | null) => {
+        const now = await readFile(f, "utf8").catch(() => null);
+        if (now !== expected) throw new Error("stale snapshot");
+        writeFileSync(f, text);
+      },
+      mkdir: async (d: string) => {
+        mkdirSync(d, { recursive: true });
+      },
+      run: <T>(f: () => Promise<T>) => {
+        runs.push("run");
+        return f();
+      },
+    };
+    const b = core.makeBackup(io);
+    await b.append({ v: 1, id: "a", at: "t", kind: "chat", text: "x" });
+    await b.append({ v: 1, receipt: "a", step: "delivered", at: "t" });
+    expect(runs).toEqual(["run", "run"]);
+    expect(lines(dir).map((l: Any) => l.id ?? l.step)).toEqual([
+      "a",
+      "delivered",
+    ]);
+  });
+});
+
 describe("the backup file", () => {
   it("every append is on disk and read back; twenty at once are twenty lines; the same words twice are two inputs", async () => {
     const dir = join(base, `b${++n}`);

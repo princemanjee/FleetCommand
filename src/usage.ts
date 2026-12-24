@@ -32,10 +32,10 @@ const PRICES: { match: RegExp; price: Price }[] = [
   { match: /(fable|mythos)-5-2$/, price: p(8, 40, 0.2) },
   { match: /(fable|mythos)-5-1$/, price: p(10, 50, 0.25) },
   { match: /(fable|mythos)-5$/, price: p(10, 50, 1) },
-  { match: /opus-5-5$/, price: p(4, 20, 0.2) },
+  { match: /opus-5-[56]$/, price: p(4, 20, 0.2) },
   { match: /opus-5$|opus-4-[5-9]$/, price: p(5, 25, 0.5) },
   { match: /opus-4(-[01])?$|claude-3-opus$/, price: p(15, 75, 1.5) },
-  { match: /sonnet-5-5$/, price: p(2, 10, 0.1) },
+  { match: /sonnet-5-[56]$/, price: p(2, 10, 0.1) },
   { match: /sonnet-5$/, price: p(2, 10, 0.2) },
   {
     match: /sonnet-4(-[0-9])?$|claude-3-[57]-sonnet$|claude-3-sonnet$/,

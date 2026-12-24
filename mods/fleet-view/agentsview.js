@@ -14,7 +14,7 @@ import {
   isEngineProject, engineRefusal, stopAgentTerminal, fmRefresh,
   sendStartRequest, offWord,
   agentMachine, machineChip, agentTags, tagChips, toolName, arr, TASK_EN, isLocalFleet,
- hereFleetName } from "./lib.js";
+ hereFleetName, agentsOf } from "./lib.js";
 import { openForm, RISKS, riskOf } from "./form.js";
 import { actItems, actCurrent, actTokens, actSession } from "./activity.js";
 import { KIND } from "./activityview.js";
@@ -259,7 +259,8 @@ export function agentsTab(ws, t, p) {
   const sel = selOf(ws, p);
   const W = ws.width;
   const cols = visibleCols(W);
-  const facts = sortAgents(ws, p, p.agents.map((a) => agentFacts(ws, p, a)));
+  const agents = agentsOf(p);
+  const facts = sortAgents(ws, p, agents.map((a) => agentFacts(ws, p, a)));
   const s = ws.agSort ?? { key: "status", dir: 1 };
   const all = facts.length > 0 && facts.every((f) => sel.has(f.a.name));
   const some = facts.some((f) => sel.has(f.a.name));
@@ -283,13 +284,13 @@ export function agentsTab(ws, t, p) {
   return v_flex().gap(T.sp.md)
     .child(h_flex().gap(T.sp.md).items_center()
       .child(div().text_size(T.text.lg).font_semibold().child("Agents"))
-      .child(div().text_size(T.text.sm).text_color(t.dim).child(`${p.agents.length} · ${live} live`))
+      .child(div().text_size(T.text.sm).text_color(t.dim).child(`${agents.length} · ${live} live`))
       .child(div().flex_1())
       .child(button(t, "mp-agt-add", "Add Agent", () => openForm("agent-new", { project: p.slug }), { small: true, ghost: true, iconName: "plus" })))
     .when(sel.size > 0, (el) => el.child(bulkBar(ws, t, p, sel)))
     .child(card(t, "mp-agt").overflow_hidden()
-      .when(p.agents.length === 0, (el) => el.child(emptyLine(t, "mp-agt-empty", "No agents yet.", ["Add an agent", () => openForm("agent-new", { project: p.slug })])))
-      .when(p.agents.length > 0, (el) => el.child(head).children(rows)))
+      .when(agents.length === 0, (el) => el.child(emptyLine(t, "mp-agt-empty", "No agents yet.", ["Add an agent", () => openForm("agent-new", { project: p.slug })])))
+      .when(agents.length > 0, (el) => el.child(head).children(rows)))
     .child(h_flex().gap(T.sp.lg).items_center().text_size(T.text.xs).text_color(t.dim)
       .child(h_flex().gap(T.sp.xs).items_center().child(kbd(t, "Space")).child("select"))
       .child(h_flex().gap(T.sp.xs).items_center().child(kbd(t, "↵")).child("open"))
@@ -356,18 +357,19 @@ function row(ws, t, p, f, cols, on, toggle) {
 
 // ------------------------------------------------------------ overview summary
 export function agentsSummary(ws, t, p) {
-  const facts = p.agents.map((a) => agentFacts(ws, p, a));
+  const agents = agentsOf(p);
+  const facts = agents.map((a) => agentFacts(ws, p, a));
   const by = (k) => facts.filter((f) => (k === "stopped" ? !f.live : f.live?.status === k)).length;
   const stats = [["working", "working", OK], ["blocked", "waiting", WARN], ["idle", "idle", "#9aa3ad"], ["done", "finished", INFO], ["stopped", "stopped", t.dim]].map(([k, label, c]) => [by(k), label, c]).filter(([n]) => n);
   const tok = facts.reduce((s, f) => s + f.tok7, 0);
   const waiting = facts.filter((f) => f.live?.status === "blocked" || f.cur?.status === "blocked").slice(0, 3);
   const open = (_e, cx) => { openTab("agents"); cx?.notify?.(); };
   return card(t, "mp-agents").overflow_hidden()
-    .child(cardHead(t, `Agents (${p.agents.length})`, h_flex().id("mp-ag-open").flex_none().gap(T.sp.xs).items_center().cursor_pointer()
+    .child(cardHead(t, `Agents (${agents.length})`, h_flex().id("mp-ag-open").flex_none().gap(T.sp.xs).items_center().cursor_pointer()
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click(open).child(div().text_size(T.text.xs).font_medium().text_color(t.accent).hover((s) => s.opacity(0.8)).child("Open table")).child(iconEl("chevron-right", t.accent, 11))))
-    .when(p.agents.length === 0, (el) => el.child(emptyLine(t, "mp-ag-empty", "No agents yet.", ["Add an agent", () => openForm("agent-new", { project: p.slug })])))
-    .when(p.agents.length > 0, (el) => el
+    .when(agents.length === 0, (el) => el.child(emptyLine(t, "mp-ag-empty", "No agents yet.", ["Add an agent", () => openForm("agent-new", { project: p.slug })])))
+    .when(agents.length > 0, (el) => el
       .child(h_flex().px(T.pad.card).pb(T.sp.md).gap(T.sp.lg).items_center().flex_wrap()
         .children(stats.map(([n, label, c]) => h_flex().gap(T.sp.sm).items_center()
           .child(div().size(T.dot).rounded_full().bg(c)).child(div().text_size(T.text.sm).child(String(n))).child(div().text_size(T.text.xs).text_color(t.muted).child(label))))
@@ -389,3 +391,8 @@ export function agentsSummary(ws, t, p) {
           .child(f.live?.status === "blocked" ? "is waiting for you" : `blocked: ${f.cur.title}${f.cur.blocked_reason ? " — " + f.cur.blocked_reason : ""}`))))
       .when(waiting.length > 0, (e) => e.child(div().h(T.sp.md))));
 }
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./agentsview.js";
+import { registerMod } from "./modreg.js";
+registerMod("agentsview", SELF_MOD);

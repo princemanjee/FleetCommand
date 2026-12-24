@@ -24,6 +24,8 @@
 // running so a terminal the gate is run from does not fail it, and failing when a
 // `powershell` or `pwsh` process starts afterwards: nothing in the mod or the gate may
 // launch PowerShell on either system.
+
+import { mock } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
@@ -35,7 +37,6 @@ import {
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { pathToFileURL } from "node:url";
-import { mock } from "bun:test";
 import {
   fsIsFile,
   joinPath,
@@ -43,10 +44,10 @@ import {
   resolveProgram,
   toForwardSlashes,
 } from "../src/paths.ts";
-import { firstLine } from "./dev-gate.ts";
 import { isDescendant, sampleParents } from "../src/process-tree.ts";
-import { selfCommand } from "../src/self-command.ts";
 import { scratchDir } from "../src/scratch.ts";
+import { selfCommand } from "../src/self-command.ts";
+import { firstLine } from "./dev-gate.ts";
 
 export const GATE3_USAGE = "Usage: fleetctl dev gate 3 [--mod <folder>]";
 

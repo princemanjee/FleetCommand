@@ -21,7 +21,7 @@ import {
 import { dirname } from "node:path";
 import { BERTH_PREFIX } from "./berth.ts";
 import { commission } from "./commission.ts";
-import { type StoredOption, optionTexts } from "./decision-options.ts";
+import { optionTexts, type StoredOption } from "./decision-options.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { answerHold, holdTask } from "./hold.ts";
 import { ledgerPath, readLedger, withLedgerLock } from "./ledger.ts";
@@ -38,7 +38,7 @@ import {
   updatePlan,
 } from "./plan-store.ts";
 import { projectsRoot } from "./portable-path.ts";
-import { reaFindingsMarkdown, type ReaRunResult } from "./rea-run.ts";
+import { type ReaRunResult, reaFindingsMarkdown } from "./rea-run.ts";
 import { REPORT_KIND } from "./report.ts";
 import { mergeTask } from "./ship-merge.ts";
 

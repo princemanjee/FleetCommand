@@ -9,6 +9,7 @@
 // `keys.json`, and a key the person already uses is asked about before it is replaced.
 // `herdr-app check` runs on every mod the call wrote. Standard library only.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
@@ -21,18 +22,9 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { join as hostJoin, posix, win32 } from "node:path";
 import type { IconHooks } from "./insignia-cli.ts";
-import type { ReaHooks } from "./rea.ts";
-import {
-  FLEET_LAYOUT,
-  FLEET_LAYOUTS,
-  SWITCH_COMMAND,
-  type SwitchWindow,
-  shownLayout,
-} from "./window-layout.ts";
 import {
   type FileProbe,
   fsIsFile,
@@ -42,6 +34,14 @@ import {
   programInvocation,
   resolveProgram,
 } from "./paths.ts";
+import type { ReaHooks } from "./rea.ts";
+import {
+  FLEET_LAYOUT,
+  FLEET_LAYOUTS,
+  SWITCH_COMMAND,
+  type SwitchWindow,
+  shownLayout,
+} from "./window-layout.ts";
 
 export const UI_INSTALL_USAGE =
   "Usage: fleetctl install ui [--ui-dir <dir>] [--home <dir>] [--force] [--json]";
@@ -131,6 +131,8 @@ export class InstallError extends Error {}
 
 /** The file, in an installed mod's folder, naming the fleetctl the mod runs. */
 export const FLEETCTL_FILE = "fleetctl.json";
+/** A mod's build id, written for the home's copy: main.js loads the mod's views again only when it changed. */
+export const BUILD_ID_FILE = "buildid.js";
 
 /** How to start the fleetctl that is running now: the program and its leading arguments. */
 export interface FleetctlInvocation {
@@ -306,9 +308,11 @@ export function manifestKey(entry: UiCopyEntry): string {
 }
 
 /** A mod folder's top-level names that belong to the home, not the package: the fleetctl
- * file install writes and what the app generates there (dot names such as `.gen`). */
+ * file and the build id install writes and what the app generates there (dot names such as `.gen`). */
 function isHomeOwnedModName(name: string): boolean {
-  return name === FLEETCTL_FILE || name.startsWith(".");
+  return (
+    name === FLEETCTL_FILE || name === BUILD_ID_FILE || name.startsWith(".")
+  );
 }
 
 /** A mod folder's files as sorted forward-slash relative paths, without home-owned names. */
@@ -481,6 +485,10 @@ export function applyCopyPlan(
     } else if (entry.state === "upgraded") {
       if (!recursive) cpSync(entry.from, entry.to, { force: true });
       else {
+        // An older copy has no build id: main.js imports it, so it is there before main.js is written.
+        const id = hostJoin(entry.from, BUILD_ID_FILE);
+        const idTo = hostJoin(entry.to, BUILD_ID_FILE);
+        if (existsSync(id) && !existsSync(idTo)) cpSync(id, idTo);
         // Only files whose bytes differ are written: every saved file reloads the live mod.
         for (const rel of modFiles(entry.from)) {
           const src = hostJoin(entry.from, ...rel.split("/"));
@@ -912,6 +920,18 @@ export function runInstallCommand(
     platform: p.platform,
     decided: true,
   });
+
+  // The build id last, once every other file of the mod is in: its change is what makes the app load the new views.
+  for (const entry of entries) {
+    if (entry.category !== "mods" || entry.state === "kept") continue;
+    if (!existsSync(hostJoin(entry.from, BUILD_ID_FILE))) continue;
+    const id = entryDigest(entry.from, true);
+    if (id !== undefined && existsSync(entry.to))
+      writeIfChanged(
+        joinPath(p, entry.to, BUILD_ID_FILE),
+        `// Written by fleetctl install ui: a hash of this mod's files.\nexport const BUILD_ID = "${id.slice(0, 16)}";\n`,
+      );
+  }
 
   // Tell every mod of the package which fleetctl installed it, by full path, so the app finds it
   // even when fleetctl is not on the PATH the app was started with. Written for an up-to-date mod

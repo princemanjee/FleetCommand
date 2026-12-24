@@ -1,5 +1,6 @@
 // `fleetctl land ...` (task P2.SS1.SH1.T57, decision D29): the landing queue from the command line.
-//   land status [--root DIR] [--json]   every Task accepted and not landed, with how long it waited
+//   land status [--root DIR] [--json]   every Task accepted and not landed, with how long it waited; a
+//                                       landing whose runner died, or that nobody runs, is taken up again
 //   land run [--root DIR]               run the queue now (catch-up workers that reported done land)
 //   land retry <task> [--root DIR]      put a stuck Task back on the queue and run it
 //   land cancel <task> [--root DIR]     drop a Task's entry from the queue (bug B36)
@@ -32,6 +33,7 @@ import {
   overdueLandings,
   realRun,
   runLandQueue,
+  startLandRun,
   type Waiting,
   waitingLine,
 } from "./land.ts";
@@ -53,6 +55,8 @@ export interface LandCommandOptions {
   fleetHome?: string;
   /** The landing steps; tests pass stand-ins. */
   land?: LandOptions;
+  /** Starts the run `land status` finds missing; default `startLandRun`. */
+  start?: (root: string) => boolean | Promise<boolean>;
   /** Whether this machine can push the repository at `root` to origin; tests pass a stand-in. */
   canPush?: (root: string) => PushProbe;
   /** The paired Sectors; default from the fleet settings. */
@@ -328,7 +332,13 @@ export async function runLandCommand(
   };
   try {
     if (verb === "status" && p.positional.length === 0) {
-      const all: { spacedock: string; path: string; waiting: Waiting[] }[] = [];
+      const all: {
+        spacedock: string;
+        path: string;
+        waiting: Waiting[];
+        /** A run was started for the entries that had none (task P30.SS1.SH1.T28). */
+        resumed: boolean;
+      }[] = [];
       for (const d of docks(p.root, o)) {
         let waiting: Waiting[];
         try {
@@ -336,8 +346,12 @@ export async function runLandCommand(
         } catch {
           continue; // a folder that is no longer a repository has nothing waiting
         }
-        if (waiting.length > 0)
-          all.push({ spacedock: d.name, path: d.path, waiting });
+        if (waiting.length === 0) continue;
+        const resumed =
+          waiting.some((w) => w.idle) &&
+          landElsewhereAt(d.path, lo) === undefined &&
+          (await (o.start ?? startLandRun)(d.path));
+        all.push({ spacedock: d.name, path: d.path, waiting, resumed });
       }
       if (p.json) {
         const overdue = all.reduce(
@@ -355,7 +369,10 @@ export async function runLandCommand(
             ? `${d.spacedock}:`
             : `${d.spacedock}: (${away}; fleetctl land cancel <task> drops an entry)`,
         );
-        for (const w of d.waiting) o.out(`  ${waitingLine(w)}`);
+        for (const w of d.waiting)
+          o.out(
+            `  ${waitingLine(w)}${d.resumed && w.idle ? "; taken up again now" : ""}`,
+          );
       }
       return 0;
     }
