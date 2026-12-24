@@ -9,7 +9,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { agents } from "herdr";
 import { T } from "./tokens.js";
 import { runRefresh, busy } from "./pagerefresh.js";
-import { execFleetctl, parseEngineResult, isLocalFleet, showAgentTerminal, machineChip, agentTags, tagChips, OK, WARN, BAD, INFO, arr, toast, fleetLabel, fleetOrder, liveJoined, liveDown, liveTopologyNow } from "./lib.js";
+import { execFleetctl, parseEngineResult, isLocalFleet, showAgentTerminal, machineChip, agentTags, tagChips, OK, WARN, BAD, INFO, arr, toast, fleetLabel, fleetOrder, liveJoined, liveDown, liveTopologyNow, everyPageRead } from "./lib.js";
 import { selectedFleet, topologyFleets, fleetBar } from "./fleetsel.js";
 
 // State word (src/adapters.ts agentState) to colour.
@@ -107,6 +107,7 @@ async function refresh(cx) {
   await null;
   // Task P26.SS4.SH1.T3: with a store joined the tree is built from the live values: no program, no other machine.
   if (liveJoined()) {
+    if (!everyPageRead()) return; // not in yet: nothing was read, so nothing is said (task P30.SS1.SH1.T19)
     S.fleets = [...liveTopologyNow()].sort((a, b) => fleetOrder(a?.name, b?.name));
     S.error = null; S.at = Date.now(); S.loading = 0;
     cx.notify();

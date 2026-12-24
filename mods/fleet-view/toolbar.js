@@ -9,7 +9,7 @@ import {
   MOD, machineAddress, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, loadSecrets, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
   pill, tabsBar, measure, vmStats, vmHealth, openSsh, connectVm, installKey, OK, WARN, icon, clear, hp, toast, isLocalFleet,
   say, isEngineProject, projectKind, demo, showFirstMate, talkToFirstMate, firstMates, tourSizes,
-  terminalButton, activeSpace, engineHas, leadTerminal, openSettings, selectTab, tabsShown } from "./lib.js";
+  terminalButton, activeSpace, engineHas, leadTerminal, openSettings, selectTab, tabsShown, everyPageReady } from "./lib.js";
 import { openForm } from "./form.js";
 import { assimilationsHeader, openAssimilations } from "./assimilationsview.js";
 import { bugsHeader } from "./bugsview.js";
@@ -283,6 +283,7 @@ export class Header {
     try { KHs(this).fh = cx.focus_handle(); } catch {}
     this.focusAt = shared("mp.focus")?.at;
     watchData(cx, (cx) => cx.spawn(async (cx) => {
+      await everyPageReady(cx); // a read before the copy is in named this machine alone (task P30.SS1.SH1.T19)
       const v = view();
       this.project = v.kind === "project" ? await loadProject(v.slug) : this.project;
       this.machines = await loadMachines();

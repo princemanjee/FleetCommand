@@ -9,6 +9,7 @@ import { setShared } from "herdr";
 import { hp, button, pill, card, iconEl, toast, demo, showCenter, isLocalFleet, fleetLabel, OK, WARN, BAD } from "./lib.js";
 import { ALL, targetFleets, fleetChoicesNow, loadFleetChoices } from "./fleetsel.js";
 import { cardHead } from "./ide.js";
+import { keepResult, keptName, readKeptResult } from "./keptresult.js";
 
 const arr = (x) => (Array.isArray(x) ? x : x == null ? [] : [x]);
 
@@ -75,6 +76,12 @@ export function servicesRefresh(cx, force = false) {
       const r = await hp(["services", "list"], isLocalFleet(fleet) ? { json: true } : { fleet, json: true }, 30000).catch((e) => ({ ok: false, err: String(e?.message ?? e) }));
       return { fleet, ok: Boolean(r.ok && r.json), json: r.json ?? null, err: r.err ?? "" };
     };
+    // Task P30.SS1.SH1.T19: a new window draws the last list this machine read at once. On a machine that asks another for it the
+    // page said "Reading services…" for seconds.
+    if (!SV.at && !SV.rows.length) {
+      const kept = await readKeptResult(keptName("services", "all"));
+      if (arr(kept?.rows).length && !SV.at) { SV.rows = kept.rows; SV.at = 1; cx.notify(); }
+    }
     const own = await read("local");
     if (own.ok) { const m = mergeServices([own]); SV.rows = m.rows; SV.err = ""; SV.at = Date.now(); cx.notify(); } // at once; the others follow
     // A machine reached through another (the Linux containers) keeps no list of its own.
@@ -85,6 +92,7 @@ export function servicesRefresh(cx, force = false) {
     if (m.rows.length || !m.err || !SV.rows.length) SV.rows = m.err ? [...m.rows, ...SV.rows.filter((r) => !m.rows.some((x) => x.name === r.name))] : m.rows;
     SV.err = m.err;
     SV.at = Date.now(); SV.loading = 0; cx.notify();
+    if (m.rows.length && !m.err) await keepResult(keptName("services", "all"), { rows: m.rows });
   });
 }
 

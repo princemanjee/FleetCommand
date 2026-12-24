@@ -146,13 +146,25 @@ export function startLiveStore(cx, { why = "open" } = {}) {
       const join = parseJoin(await readTextFile(`${home}/live-store/join.json`).catch(() => null));
       if (join && !liveHere()) setLiveWho({ here: join.machine });
       trace(`join read: ${join?.machine ?? "none"}`);
-      const r = holdPageCache(await pages.open());
-      trace(`${pages.current()} from its cache: ${r.ok} in ${Date.now() - from} ms`);
+      // Drawn as soon as what every page shares is in; the page's own plan, its chat and what is over follow.
+      const drawShared = async (meta) => {
+        if (!holdPageCache(meta).ok) return;
+        trace(`what every page shares: in ${Date.now() - from} ms`);
+        setLivePending(false); liveProjectsNow(); redraw.request();
+        await sleep(1);
+      };
+      const drawOwn = async () => {
+        trace(`${pages.current()}: its own part in ${Date.now() - from} ms`);
+        liveProjectsNow(); copyChanged(); redraw.request();
+        await sleep(1);
+      };
+      const r = holdPageCache(await pages.open(drawShared, drawOwn));
+      trace(`${pages.current()} from its cache: ${pages.ready()} in ${Date.now() - from} ms`);
       setShared("mp.liveSeed", { ms: Date.now() - from, page: pages.current(), ok: r.ok, ready: pages.ready(), home, at: Date.now() });
       // Task P10.SS1.SH1.T231: the runtime stops a slice of script that runs too long, without a word; the redraw that
       // follows the load gets a slice of its own.
       await sleep(1);
-      if (r.ok) { setLivePending(false); liveProjectsNow(); redraw.request(); }
+      if (r.ok) { setLivePending(false); liveProjectsNow(); copyChanged(); redraw.request(); }
       return r.ok;
     } catch (e) {
       setShared("mp.liveSeed", { error: String(e?.message ?? e).slice(0, 500), home, at: Date.now() });

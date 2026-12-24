@@ -16,7 +16,7 @@ import { div, image } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, shared, setShared, run, settings, keys, agents, terminals } from "herdr";
 import {
-  everyPageRead, listAllProjects, listProjects, loadProject, loadMachines, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
+  everyPageRead, everyPageReady, listAllProjects, listProjects, loadProject, loadMachines, watchData, view, selectProject, openVm, openProjectSpace, showCenter, groupSpacedocksByFleet, unreachableFleets, unreachableText,
   liveAgent, loginProvider, vmStats, vmHealth, tile, iconEl, pct, clear, OK, WARN, BAD, INFO, colorFor, tourSizes,
   measure, scrollY, hp, claimJob, repeat, setSharedIf, loadLocks, lockOf, lockTip, openDashboard, openPalette, isWaiting, pumpFocus, leadOf, listedAgents, agentsOf, needsYouNow, mateFirst, isWatcher, isWatcherProject,
   agentMachine, machineChip, agentTags, tagChips, shortAgentName, engineHas, fleetctlProblem, fleetctlProblemText, spacedockListErrors, windowHidden, refreshPaused, storePaused, MOD, spacedockData, offWord, liveDownNote } from "./lib.js";
@@ -264,7 +264,10 @@ export class Sidebar {
 
   reload(cx) {
     cx.spawn(async (cx) => {
+      // Read before the copy was in, the lists were empty and stayed so: "SPACEDOCKS 0", "AGENTS 0" (task P30.SS1.SH1.T19).
+      const read = await everyPageReady(cx);
       this.projects = await listAllProjects();
+      this.listsRead = read || this.listsRead;
       cx.notify(); // the lists now; the machines, locks and counts below take longer
       globalThis.__fvLoose = new Set(this.projects.filter((p) => p.loose && !isWatcherProject(p)).map((p) => p.slug));
       // Static, never import() here: a run-time import of decisions.js loaded every module of the mod again (?v=2)
@@ -865,7 +868,7 @@ export class Sidebar {
     const head = v_flex().flex_none().on_size_change(measure("side.search"))
       .child(h_flex().h(32).pl(T.sp.lg).pr(T.sp.sm).gap(T.sp.sm).items_center()
         .child(div().flex_none().text_size(T.text.xs).font_semibold().text_color(t.muted).child(group.title.toUpperCase()))
-        .child(div().flex_1().min_w(0).text_size(T.text.xs).text_color(t.dim).child(group.count || everyPageRead() ? String(group.count) : "…"))
+        .child(div().flex_1().min_w(0).text_size(T.text.xs).text_color(t.dim).child(group.count || (this.listsRead && everyPageRead()) ? String(group.count) : "…"))
         .when(Boolean(add), (el) => el.child(h_flex().id(`mp-tr-add-${sec}`).flex_none().size(20).rounded(T.r.chip).items_center().justify_center().cursor_pointer()
           .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground)).tooltip(`${add[0]} (+)`)
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())

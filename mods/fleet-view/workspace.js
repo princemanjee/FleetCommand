@@ -16,7 +16,7 @@ import {
   isEngineProject, projectKind, engineRefusal, setLocalAttach, stopAgentTerminal, showAgentTerminal, hcAddress, fmRefresh,
   askFirstmateStart, reqTime,
   agentMachine, machineChip, agentTags, tagChips, engineHas, fleetctlBanner, liveDownBanner, isLocalFleet, canonicalProjectView, sameView, shownPath, isAsleep,
-  liveUsable, livePageWait, liveKnown, liveMachinesNow, listAllProjectsLive, livePaged, agentsOf, } from "./lib.js";
+  liveUsable, livePageWait, livePageRead, liveKnown, liveMachinesNow, listAllProjectsLive, livePaged, agentsOf, } from "./lib.js";
 import { spark, buckets } from "./charts.js";
 import { openForm, accessEditor, accessArgs, switchEl, RISKS, riskOf, riskSeg } from "./form.js";
 import { vmView, machinesOverview, msInput } from "./vmview.js";
@@ -55,6 +55,8 @@ import { boardTab } from "./boardview.js";
 import { straySummary } from "./copies.js";
 import { VirtualListScrollHandle, Popover } from "gpui-base";
 
+/** When this window's script began. */
+const OPENED_AT = (globalThis.__fvOpenedAt ??= Date.now());
 const COLS = ["backlog", "todo", "doing", "review", "blocked", "done"];
 const COL_SHOW = 6;   // board: cards per column before "+N more"
 // Greedy word wrap to `cpl` characters per line; more than two lines: the second ends with "…".
@@ -151,11 +153,21 @@ export class Workspace {
       // Task P10.SS1.SH1.T222: wait for join.json and live/last.json to be read first, so a store that is down is never
       // answered by today's local programs.
       if (v.kind === "decisions" || v.kind === "dashboard" || v.kind === "tasks-page" || v.kind === "map" || v.kind === "projects-page" || v.kind === "project") await liveKnown(cx);
+      // Task P30.SS1.SH1.T19: nor is the copy read before it is in and its projects are built: this load found them empty.
+      await livePageRead(cx);
+      if (gone()) return;
       const fromMemory = (v.kind === "decisions" || v.kind === "dashboard" || v.kind === "tasks-page" || v.kind === "map" || v.kind === "projects-page" || (v.kind === "project" && livePaged())) && liveUsable();
       if (fromMemory) {
         this.machines = liveMachinesNow();
         this.projects = listAllProjectsLive();
       } else {
+        // Machines is drawn from the copy first; what only this machine's programs know follows.
+        if ((v.kind === "machines" || v.kind === "vm") && liveUsable()) {
+          this.machines = liveMachinesNow();
+          this.projects = listAllProjectsLive();
+          this.loadedKey = key;
+          cx.notify();
+        }
         this.machines = await loadMachines();
         this.projects = await listAllProjects();
       }
@@ -279,6 +291,11 @@ export class Workspace {
     if (v.kind !== "secrets") hideShownSecrets(); // a shown secret value hides when the page changes (task P10.SS1.SH1.T66)
     let body;
     const wait = livePageWait();
+    // When this window first drew a page with its values, for the proof (dev/t19-first-page-window.ts).
+    if (!wait && !globalThis.__fvFirstDraw) {
+      globalThis.__fvFirstDraw = { page: tabKey, ms: Date.now() - OPENED_AT };
+      cx.timer.after(1, () => { try { setShared("mp.firstDraw", globalThis.__fvFirstDraw); } catch {} });
+    }
     if (wait) {
       this.waited = tabKey;
       cx.timer.after(100, (cx) => { try { cx.notify(); } catch {} });

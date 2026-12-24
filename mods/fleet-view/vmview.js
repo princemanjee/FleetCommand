@@ -212,7 +212,7 @@ export function vmView(ws, t, v, cx) {
     .child(splitRow(ws.contentW())
       .child(card(t, "mp-vm-info").flex_1().min_w(0).child(cardHeader(t, "Machine"))
         .child(v_flex().px(12).pb(12)
-          .when(Boolean(st?.err), (el) => el.child(ws.metaRow(t, "Error", st.err, BAD)))
+          .when(Boolean(st?.err), (el) => el.child((st.err === "Measuring…" ? ws.metaRow(t, "Load", st.err) : ws.metaRow(t, "Error", st.err, BAD))))
           .when(Boolean(lockOf(m.name)), (el) => el.child(ws.metaRow(t, "Locked", lockOf(m.name) ? lockTip(lockOf(m.name)).replace(/^Locked by /, "by ") : "", WARN)))
           .child(ws.metaRow(t, "OS", st?.os || m.os || "–"))
           .child(ws.metaRow(t, "Address", machineAddress(m)))

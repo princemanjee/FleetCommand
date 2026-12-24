@@ -33,7 +33,7 @@ const header = (values, meta, savedAt) => JSON.stringify({
   savedAt: savedAt == null ? null : new Date(savedAt).toISOString(),
   asOf: values.asOf == null ? null : new Date(values.asOf).toISOString(),
   complete: values.complete === true,
-  meta: { here: meta?.here ?? null, home: meta?.home ?? null, ...(meta?.cursors ? { cursors: meta.cursors } : {}) },
+  meta: { here: meta?.here ?? null, home: meta?.home ?? null, ...(meta?.cursors ? { cursors: meta.cursors } : {}), ...(meta?.caches ? { caches: meta.caches, at: meta.at ?? [] } : {}) },
 });
 
 /** The text of a saved copy (all at once; the window uses copyTextSliced). */
@@ -103,6 +103,14 @@ const metaOf = (m0) => {
   const m = m0 && typeof m0 === "object" ? m0 : {};
   return { here: typeof m.here === "string" && m.here ? m.here : null, home: typeof m.home === "string" && m.home ? m.home : null, ...(Array.isArray(m.cursors) ? { cursors: m.cursors } : {}) };
 };
+/** The meta a saved copy begins with, with when it was `saved` (ms), or {}: a page's cache is weighed against the others before its values. */
+export function copyMeta(text) {
+  const from = String(text ?? "").indexOf("\n") + 1, end = text.indexOf("\n", from);
+  try {
+    const h = JSON.parse(text.slice(from, end < 0 ? undefined : end));
+    return { ...h?.meta, saved: Date.parse(h?.savedAt ?? "") || 0 };
+  } catch { return {}; }
+}
 const NONE = () => ({ ok: false, meta: { here: null, home: null } });
 
 /**
@@ -176,7 +184,8 @@ function* loadSteps(target, text0, now = null, budgetMs = SLICE_MS, merge = fals
     n++;
     if (now && now() - from >= budgetMs) { yield n; from = now(); }
   }
-  if (n === 0) return NONE();
+  // A page's cache with no value in it is a page that was read and holds nothing (task P30.SS1.SH1.T19).
+  if (n === 0 && !merge) return NONE();
   target.asOf = h.asOf ? Date.parse(h.asOf) || null : null;
   target.complete = h.complete === true;
   return { ok: true, meta: metaOf(h.meta) };

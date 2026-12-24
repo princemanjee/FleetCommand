@@ -40,6 +40,9 @@ export function spendReadOf(values, machine, kind) {
   try { return JSON.parse(text); } catch { return null; }
 }
 
+/** Whether a waste report's head lacks its own totals (an older watcher): none, or the ones of the report before it. */
+export const bareWaste = (v) => v?.parts > 0 && (!v.brief || (typeof v.briefRev === "string" && v.briefRev !== v.rev));
+
 /** A report whose list was not loaded, from its head: the totals, and `partial` so the list says it is being read. */
 function wasteBrief(head) {
   return head?.ok && head.brief && typeof head.brief === "object" ? { ok: true, json: { ...head.brief, partial: true } } : null;
@@ -48,21 +51,24 @@ function wasteBrief(head) {
 /**
  * Task P30.SS1.SH1.T13: the Dollars wasted report from the copy: this machine's when it holds the failure log, else the
  * first other machine's (by name) that does, with `fleet` naming it; else this machine's own (it says there is no log);
- * null when no report was read yet.
+ * null when no report was read yet, or while another machine's report is there and cannot be read whole: "no failure log" is
+ * said only once every report was read (task P30.SS1.SH1.T19).
  */
 export function liveWaste(values, here) {
   const reps = new Map();
+  let unread = false;
   for (const k of values.keys("spend")) {
     const m = /^(.+)\._\.waste$/.exec(k)?.[1];
     if (!m) continue;
     const r = spendReadOf(values, m, "waste") ?? wasteBrief(values.get("spend", k));
     const j = r?.ok ? r.json : null;
     if (j && typeof j === "object" && !Array.isArray(j) && "count" in j) reps.set(m, j);
+    else if (values.get("spend", k)?.parts > 0) unread = true;
   }
   const own = reps.get(here) ?? null;
   if (own?.file != null) return own;
   for (const m of [...reps.keys()].sort()) if (m !== here && reps.get(m).file != null) return { ...reps.get(m), fleet: m };
-  return own;
+  return unread ? null : own;
 }
 
 /**
