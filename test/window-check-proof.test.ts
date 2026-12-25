@@ -151,6 +151,45 @@ describe("window check proofs: every number has an expected value", () => {
       "agents: the window says 6, and the made-up fleet has 5",
     ]);
   });
+  test("a row of the page is held against the made-up fleet: each value in its place, by the words around it", () => {
+    const rows = {
+      ...o,
+      truth: { ...o.truth, "done:P1": 2, "tasks:P1": 6, "done:P2": 0 },
+      lines: [
+        ["P1", "Checkout", "{done:P1}/{tasks:P1} done"],
+        ["P2", "Bugs", "{done:P2}/{tasks:P2} done"],
+        ["P3", "Later", "{done:P3}/{tasks:P3} done"],
+      ],
+    };
+    const words = (p1: string) => [
+      "Planet",
+      "P1",
+      "Checkout",
+      p1,
+      "Planet",
+      "P2",
+      "Bugs",
+      "0/2 done",
+    ];
+    const ok = proveNumbers(
+      { part: "view project/plan", words: words("2/6 done") },
+      rows,
+    );
+    expect(ok.wrong).toEqual([]);
+    expect(ok.right).toBe(3);
+    // the row's own words are accounted for; a value with no true value, and a row that is not there, are not proven
+    expect(ok.open).toEqual([
+      'P2, Bugs: "2" (no true value "tasks:P2" was read)',
+      'the row "P3 · Later · {done:P3}/{tasks:P3} done" is not on the page as written',
+    ]);
+    const bad = proveNumbers(
+      { part: "view project/plan", words: words("5/6 done") },
+      rows,
+    );
+    expect(bad.wrong).toEqual([
+      "P1, Checkout: the window says 5, and the made-up fleet has 2",
+    ]);
+  });
   test("a number nothing says the true value of is not proven, and is listed with its label", () => {
     const p = proveNumbers(
       {
