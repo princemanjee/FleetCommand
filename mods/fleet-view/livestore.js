@@ -593,16 +593,23 @@ export function createLiveClient(o) {
       had.set(b, st);
       return st;
     }
+    // A read has every value of its pattern in. `at` is how many changes its bucket had had by then: what is drawn from
+    // values older than that holds a part of it only (task P30.SS1.SH1.T60).
+    const ended = (prog) => { prog.done = true; prog.left = 0; prog.at = values.revOf?.(prog.bucket) ?? 0; };
+    // The reads `urgent()` names (an opened Planet's tasks), run now: between two reads, and between two pages of one.
+    async function readUrgent(streams) {
+      for (const r of urgent?.() ?? []) await readScoped(r, streams);
+    }
     async function readScoped(r, streams) {
       const st = await streamOf(r.bucket, streams);
       const id = `${r.bucket}|${r.filter}`;
       // Task P10.SS1.SH1.T230: how far this read has come, so a page can say "N of about T" while it reads (values.progress).
       const prog = { plan: r.plan ?? null, machine: r.machine ?? null, bucket: r.bucket, filter: r.filter, left: null, done: false };
       values.progress?.set(id, prog);
-      if (!st) { prog.done = true; prog.left = 0; return; }
+      if (!st) return ended(prog);
       const cur = cursors.get(id);
       const delta = Boolean(cur) && cur.created === st.created && cur.seq <= st.last;
-      if (delta && cur.seq === st.last) { prog.done = true; prog.left = 0; return; }
+      if (delta && cur.seq === st.last) return ended(prog);
       const prefix = `$KV.${r.bucket}.`;
       // Task P10.SS1.SH1.T230: a read that a poll cut off (the connection closed, a poll ran out) goes on from its last page
       // next time, with the keys it has seen so far, rather than from the first page again (a plan is many pages).
@@ -615,18 +622,19 @@ export function createLiveClient(o) {
           if (!del) seen?.add(key);
           put(r.bucket, key, m.data, del);
         }, r.filter);
-        if (got.missing) { partial.delete(id); prog.done = true; prog.left = 0; return; }
+        if (got.missing) { partial.delete(id); return ended(prog); }
         prog.left = got.left;
         if (got.left <= 0 || got.last === 0) break;
         from = got.last + 1;
         if (seen) partial.set(id, { created: st.created, from, seen });
+        // Task P30.SS1.SH1.T60: a Planet opened while a long read runs is read between two of its pages, not after it.
+        await readUrgent(streams);
       }
       partial.delete(id);
-      prog.done = true;
-      prog.left = 0;
       if (seen) for (const k of values.keys(r.bucket)) if (!seen.has(k) && keyMatches(r.filter, k)) put(r.bucket, k, null, true);
       // Only now, with every message in: a read that broke off is asked again from where it was.
       cursors.set(id, { created: st.created, seq: st.last });
+      ended(prog);
     }
     // Exact keys (the open decisions a summary names): asked again only when the bucket moved or the list changed. A key that
     // left the list since is asked for once more, so its last value (answered) is what the window holds.
@@ -718,15 +726,11 @@ export function createLiveClient(o) {
       if (reads) {
         const streams = new Map();
         // Task P10.SS1.SH1.T230: the reads in the order given (the plan's Planets first). A function read is worked out only
-        // after the reads before it are in: it is the one that names the Planets' own reads. One read at a time: the window's
+        // after the reads before it are in (it may name none). One read at a time: the window's
         // socket refuses a second outstanding request in a poll and closes, so parallel reads broke the connection.
-        // `urgent()` is asked before each read: reads it returns (an opened Planet's tasks) run next, ahead of the rest.
-        const queue = [...reads];
-        while (queue.length) {
-          const jump = urgent?.();
-          if (jump?.length) queue.unshift(...jump);
-          const x = queue.shift();
+        for (const x of reads) {
           for (const r of typeof x === "function" ? x() : [x]) {
+            await readUrgent(streams);
             if (r.tail) await readLog();
             else if (r.last) await readLogOf(r);
             else if (r.keys) await readKeys(r, streams);

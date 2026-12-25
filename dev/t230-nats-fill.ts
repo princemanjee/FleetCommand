@@ -4,7 +4,8 @@
 //
 // The throwaway is a nats container on the Mac (its own, no volume shared with the live store), published on the
 // Mac's loopback only and reached through an ssh tunnel to this PC's 127.0.0.1:14222 (TCP) and 127.0.0.1:18080
-// (WebSocket). This script refuses any other port, so it cannot reach the live store. It writes the keys the watcher
+// (WebSocket). --port names another throwaway, 14222 to 14229; any other port is refused, so it cannot reach the live
+// store. It writes the keys the watcher
 // writes (src/livestore-keys.ts: the listing, the plan and this machine's presence), then keeps the presence fresh every
 // 5 s for --keep-seconds, as the watcher does. Nothing is read from the live store.
 import { readFileSync } from "node:fs";
@@ -29,7 +30,13 @@ const flag = (name: string): string | undefined => {
   const i = args.indexOf(`--${name}`);
   return i < 0 ? undefined : args[i + 1];
 };
-const URL_ = "nats://127.0.0.1:14222";
+// --port: another throwaway beside a first one (task P30.SS1.SH1.T60); only 14222 to 14229, never the live store's.
+const port = Number(flag("port") ?? 14222);
+if (!(port >= 14222 && port <= 14229))
+  throw new Error(
+    "--port is 14222 to 14229: this script never writes the live store",
+  );
+const URL_ = `nats://127.0.0.1:${port}`;
 const keepSeconds = Number(flag("keep-seconds") ?? 240);
 const plans = (flag("plans") ?? "")
   .split(",")

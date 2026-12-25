@@ -4,7 +4,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { T } from "./tokens.js";
-import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear, liveReadingCount, liveReadingPlans, livePrioritizePlanet } from "./lib.js";
+import { fleetctlFor, demo, button, meter, iconEl, scrollY, toast, TASK_EN, TASK_COLOR, PRIO, OK, WARN, BAD, clear, livePlanetWhole, livePlanRows, liveReadingCount, liveReadingPlans, livePrioritizePlanet } from "./lib.js";
 import { emptyLine } from "./ide.js";
 import { busy, runRefresh } from "./pagerefresh.js";
 import { demoPlanItems } from "./demo.js";
@@ -66,7 +66,7 @@ export function reloadPlan(host, p, cx) {
     s.error = r.error;
     s.model = r.model;
     s.labels = r.labels;
-    s.rows = p?.planItems ?? null;
+    s.rows = Array.isArray(p?.planItems) ? r.rows ?? null : null; // the rows this model was built from
     openPlanets(s);
     cx.notify();
   });
@@ -113,9 +113,13 @@ const stop = (_e, cx) => cx.stop_propagation();
 const statusDot = (status) => div().flex_none().size(T.dot).rounded_full().bg(TASK_COLOR[status] ?? "#9aa3ad");
 
 // ---------------------------------------------------------------- tree
-function treeView(host, t, p, s) {
+function treeView(host, t, p, s, reading) {
   const rows = treeRows(s.model, s.open);
+  // While the plan is read, "0/0 done" of a Planet is what came in so far, not its count: a row says so until its Planet was
+  // read whole, as an opened one is, ahead of the rest (task P30.SS1.SH1.T60). A Planet's rows follow it in the tree.
+  let whole = true;
   return v_flex().gap(1).children(rows.map(({ item, depth, counts, hasKids, open }) => {
+    if (reading && depth === 0) whole = livePlanetWhole(p, s.rows, item.id);
     // A task opens to its work items and shows its detail; a work item shows its detail (task P10.SS1.SH1.T84).
     const isTask = item.level === "task";
     const isItem = item.level === "item";
@@ -136,8 +140,8 @@ function treeView(host, t, p, s) {
       .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(item.id))
       .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(item.status === "done" ? t.muted : t.foreground).child(item.title))
       .when(item.level === "epic" || item.level === "feature" || item.level === "sprint", (el) => el
-        .child(div().flex_none().w(90).child(meter(t, counts.percent, OK, 3)))
-        .child(div().flex_none().w(72).text_size(T.text.xs).text_color(t.muted).child(progressText(counts))));
+        .child(div().flex_none().w(90).child(meter(t, whole ? counts.percent : 0, OK, 3)))
+        .child(div().flex_none().w(72).text_size(T.text.xs).text_color(whole ? t.muted : t.dim).child(whole ? progressText(counts) : "reading…")));
   }));
 }
 
@@ -166,14 +170,14 @@ function workflowsCard(t, s) {
 // ---------------------------------------------------------------- board
 /** How many cards a column shows, and how many more a click brings. */
 export const CARDS = 20;
-function board(host, t, p, s) {
+function board(host, t, p, s, reading) {
   // Sorted once per model and scope, and a column draws its first cards only: every Task of the plan at once (1,388 of them)
   // was more than the runtime lets one draw do (task P30.SS1.SH1.T13).
   if (s.colsOf !== s.model || s.colsScope !== s.scope) { s.cols = boardColumns(s.model, s.scope); s.colsOf = s.model; s.colsScope = s.scope; }
   const cols = s.cols, most = (st) => s.cards?.[st] ?? CARDS;
   return h_flex().gap(T.sp.md).items_start().children(cols.map((c) => v_flex().id(`mp-plan-col-${c.status}`).w(190).flex_none().gap(T.sp.sm)
     .child(h_flex().gap(T.sp.sm).items_center().h(T.h.rowDense).text_size(T.text.xs).font_medium().text_color(t.muted)
-      .child(statusDot(c.status)).child(TASK_EN[c.status]).child(div().text_color(t.dim).child(String(c.tasks.length))))
+      .child(statusDot(c.status)).child(TASK_EN[c.status]).child(div().text_color(t.dim).child(reading ? "…" : String(c.tasks.length))))
     .children(c.tasks.slice(0, most(c.status)).map((x) => {
       const wait = waitingOn(s.model, x);
       const [plabel, pcolor] = PRIO[x.priority] ?? PRIO.normal;
@@ -186,7 +190,7 @@ function board(host, t, p, s) {
           .when(wait.length > 0, (el) => el.child(div().text_color(WARN).child(`after ${wait.join(", ")}`))))
         .child(delegateRow(host, t, p, s, x));
     }))
-    .when(c.tasks.length > most(c.status), (el) => el.child(button(t, `mp-plan-more-${c.status}`, `${c.tasks.length - most(c.status)} more`,
+    .when(c.tasks.length > most(c.status), (el) => el.child(button(t, `mp-plan-more-${c.status}`, reading ? "more" : `${c.tasks.length - most(c.status)} more`,
       (_e, cx) => { (s.cards ??= {})[c.status] = most(c.status) + CARDS; cx.notify(); }, { small: true, ghost: true })))));
 }
 
@@ -391,10 +395,15 @@ function planDrawn(p, s, reading) {
 export function planTab(host, t, p, cx) {
   // Task P10.SS1.SH1.T230: while the plan is read, the Planets already in are drawn under "Reading the plan: N so far",
   // never as a total; before the first one is in, only "Reading the plan…" shows.
-  const reading = !demo() && liveReadingPlans();
-  const count = reading ? liveReadingCount(p) : null;
-  if (reading && !count) { planDrawn(p, null, true); return emptyLine(t, "mp-plan-empty", "Reading the plan…", null); }
+  // Task P30.SS1.SH1.T60: and until the model drawn here is built from the whole read, not only until the read ends.
   const s = state(host, p);
+  if (!demo() && Array.isArray(p?.planItems)) {
+    const rows = livePlanRows(p); // the page may still hold the project of the build before
+    if (rows !== p.planItems) p = { ...p, planItems: rows };
+  }
+  const reading = !demo() && liveReadingPlans(s.model ? s.rows : p?.planItems);
+  const count = reading ? liveReadingCount(p) : null;
+  if (reading && !count) { planDrawn(p, s, true); return emptyLine(t, "mp-plan-empty", "Reading the plan…", null); }
   // The copy's plan, and each newer one, is built into the model after this draw; without a copy the plan is read by a program.
   const held = !demo() && Array.isArray(p?.planItems);
   if (held) { modelFromCopy(p, s, cx); if (s.model) planExtras(host, p, s, cx); } else if (!s.model && !s.loading && !s.error) reloadPlan(host, p, cx);
@@ -417,11 +426,11 @@ export function planTab(host, t, p, cx) {
         .child(div().text_size(T.text.sm).text_color(t.muted).child(head))
         .child(div().flex_1())
         .child(button(t, "mp-plan-reload", "Refresh", (_e, c) => reloadPlan(host, p, c), { small: true, ghost: true })))
-      .child(v_flex().id("mp-plan-tree").rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).p(T.sp.xs).child(treeView(host, t, p, s)))
+      .child(v_flex().id("mp-plan-tree").rounded(T.r.panel).bg(t.surface).border_1().border_color(t.border).p(T.sp.xs).child(treeView(host, t, p, s, reading)))
       .when(workflowRows(s.workflows).length > 0, (el) => el.child(workflowsCard(t, s)))
       .child(div().text_size(T.text.xs).text_color(t.dim).child(reading ? "Board: while the plan is read" : scope ? `Board: ${s.model.names[scope.level]} ${scope.title} (${countsOf(s.model, scope.id).total} tasks)` : "Board: every task"))
       // six fixed-width columns: scroll sideways when the task panel leaves too little room (plan task 156)
-      .child(div().id("mp-plan-board").w_full().min_w(0).overflow_x_scrollbar().child(board(host, t, p, s))))
+      .child(div().id("mp-plan-board").w_full().min_w(0).overflow_x_scrollbar().child(board(host, t, p, s, reading))))
     .when(Boolean(x) && (x.level === "task" || x.level === "item"), (el) => el.child(taskPanelView(host, t, p, s, x)));
 }
 
