@@ -43,6 +43,7 @@ import {
 } from "./memory-alpha.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { readSecret, type SecretBackend } from "./secret-store.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 /** The hub did not answer (nothing listening, timed out, tunnel down): what is filed is kept. */
 export class HubUnreachable extends MemoryError {}
@@ -561,6 +562,7 @@ export function holdFiling(
   const file = filingHoldPath(o);
   mkdirSync(joinPath(native(), file, ".."), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, `${JSON.stringify(hold)}\n`);
   renameSync(tmp, file);
   return hold;
@@ -605,6 +607,7 @@ export function readQueue(o: MemoryOptions = {}): QueueEntry[] {
 function writeQueue(file: string, entries: QueueEntry[]): void {
   mkdirSync(joinPath(native(), file, ".."), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
+  refuseRealWrite(tmp, "the real fleet home");
   writeFileSync(tmp, entries.map((e) => `${JSON.stringify(e)}\n`).join(""));
   renameSync(tmp, file);
 }
@@ -693,6 +696,7 @@ export async function flushQueue(
         ) {
           const rf = rejectedPath(o);
           mkdirSync(joinPath(native(), rf, ".."), { recursive: true });
+          refuseRealWrite(rf, "the real fleet home");
           writeFileSync(
             rf,
             `${JSON.stringify({ ...e, reason: err.message })}\n`,
@@ -733,6 +737,7 @@ export function takeLock(
   mkdirSync(joinPath(native(), lock, ".."), { recursive: true });
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
+      refuseRealWrite(lock, "the real fleet home");
       const fd = openSync(lock, "wx");
       writeSync(fd, `${process.pid}\n`);
       closeSync(fd);

@@ -26,6 +26,7 @@ import {
   readClaudeLogFile,
 } from "./session-logs.ts";
 import { buildUsage, isUnder, priceFor, rowCost } from "./usage.ts";
+import { refuseRealWrite } from "./test-guard.ts";
 
 export const HISTORY_CACHE_VERSION = 2;
 /** The MemPalace part is read again after this long, or with `--refresh`. */
@@ -565,6 +566,7 @@ function writeHistoryCache(file: string, c: HistoryCache): void {
   const tmp = `${file}.${process.pid}.tmp`;
   try {
     mkdirSync(dirname(file), { recursive: true });
+    refuseRealWrite(tmp, "the real fleet home");
     writeFileSync(tmp, JSON.stringify(c));
     renameSync(tmp, file);
   } catch {
