@@ -265,7 +265,9 @@ export function commentToast(id, out) {
   const sent = said(/^sent (to .+)$/m);
   if (sent) return ["Comment sent", `Sent ${sent}`, "success"];
   const why = said(/^not sent: (.+)$/m);
-  return ["Comment saved, not sent", `It is on the card of ${id}, but no agent got it${why ? `: ${why}` : ""}.`, "info"];
+  // The reason first: a toast shows one short line.
+  const lead = why ? `${why[0].toUpperCase()}${why.slice(1)}` : "It went to no agent";
+  return ["Comment saved, not sent", `${lead}. It is on the card of ${id}.`, "info"];
 }
 /**
  * The rows the Comments tab draws: `{ kind, who, text, ts, foot, warn }`. `foot` is an owner's comment's receipt, or why
