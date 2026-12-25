@@ -39,7 +39,11 @@ import {
   stripConflicts,
 } from "./plan-share.ts";
 import { validatePlan } from "./plan-store.ts";
-import { clearUnreadable, noteUnreadable } from "./plan-unreadable.ts";
+import {
+  clearUnreadable,
+  noteUnreadable,
+  unreadableAdvice,
+} from "./plan-unreadable.ts";
 
 const RANK = { open: 0, deferred: 1, answered: 2 } as const;
 
@@ -165,6 +169,7 @@ export async function shareWithOther(
   const thereText = o.plan === false ? undefined : await other.read(planRel);
   // A copy that exists and cannot be read: both stay as they are and this plan is not shared (task T73).
   let stopped: string | undefined;
+  let stoppedWhy: string | undefined;
   if (o.plan !== false) {
     const whereThere = `sector:${o.otherName ?? "other"}`;
     const thereName = `${o.otherName ?? "the other machine"}'s ${planRel}`;
@@ -176,6 +181,7 @@ export async function shareWithOther(
       stopped = `${thereName} could not be read (${failed})`;
     else if (whyThere !== undefined) {
       stopped = `${thereName} cannot be read as a plan (${whyThere})`;
+      stoppedWhy = whyThere;
       noteUnreadable(root, {
         where: whereThere,
         file: thereName,
@@ -186,6 +192,7 @@ export async function shareWithOther(
       clearUnreadable(root, whereThere);
       if (whyHere !== undefined) {
         stopped = `${sharedPlanPath(root)} cannot be read as a plan (${whyHere})`;
+        stoppedWhy = whyHere;
         noteUnreadable(root, {
           where: "here",
           file: sharedPlanPath(root),
@@ -253,7 +260,7 @@ export async function shareWithOther(
   const planWord =
     stopped === undefined
       ? `plan ${plan}, `
-      : `plan NOT shared: ${stopped}; neither copy was changed, `;
+      : `plan NOT shared: ${stopped}; neither copy was changed${stoppedWhy === undefined ? "" : `; ${unreadableAdvice(stoppedWhy)}`}, `;
   const line = `${o.plan === false ? "decisions" : "plan and decisions"} shared over ssh (not through the public remote): ${o.plan === false ? "" : planWord}${toHere.length} decision${toHere.length === 1 ? "" : "s"} taken here, ${toThere.length} sent`;
   return { plan, here: toHere, there: toThere, line };
 }

@@ -95,9 +95,42 @@ export function clearUnreadable(root: string, where: string): void {
     );
 }
 
+/** The reason git gives a file it stopped a merge on (src/decision-files.ts). */
+export const UNMERGED_WHY =
+  "git stopped a merge on it: both sides changed it and it is not merged yet";
+
+/**
+ * What kind of copy `why` describes: `damaged` (not JSON at all), `unmerged` (git stopped a merge on it) or `newer`
+ * (JSON that this fleetctl's plan check refuses: a value or shape a newer FleetCommand wrote).
+ */
+export function unreadableKind(why: string): "damaged" | "unmerged" | "newer" {
+  if (why === UNMERGED_WHY) return "unmerged";
+  return /^not (valid JSON|a JSON object)/.test(why) ? "damaged" : "newer";
+}
+
+/**
+ * What to do about such a copy. Never "remove it": removing a newer machine's plan is the very loss this guards
+ * against.
+ */
+export function unreadableAdvice(why: string): string {
+  const kind = unreadableKind(why);
+  if (kind === "newer")
+    return "a newer FleetCommand than this machine's wrote it: upgrade FleetCommand on this machine (fleetctl upgrade) and remove nothing; the plan syncs again after the upgrade";
+  if (kind === "unmerged")
+    return "finish the merge (fleetctl plan sync merges the plan's two sides) and remove nothing";
+  return "repair that copy from the other one and remove nothing; the plan syncs again once it reads";
+}
+
 /** One record as a line for doctor and the First Mate. */
 export function unreadableLine(r: UnreadablePlan): string {
-  return `plan not synced: ${r.file} exists but cannot be read (${r.why}); it was not overwritten, this machine's plan is kept as it is, and the sync of this plan is stopped until that copy is repaired or removed`;
+  const kind = unreadableKind(r.why);
+  const what =
+    kind === "unmerged"
+      ? `git stopped a merge on ${r.file}, so it was not added or committed`
+      : kind === "newer"
+        ? `${r.file} cannot be read by this machine's FleetCommand (${r.why})`
+        : `${r.file} exists but cannot be read (${r.why})`;
+  return `${r.where === "git" ? "plan and decisions not committed" : "plan not synced"}: ${what}; it was not overwritten and this machine's plan is kept as it is; ${unreadableAdvice(r.why)}`;
 }
 
 /**
