@@ -34,6 +34,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
     "block",
     "health",
     "backfill-agents",
+    "needs-plan",
   ],
   task: [
     "add",
@@ -56,6 +57,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   sector: ["ls", "here", "import", "rm"],
   services: ["list", "migrate", "check", "ensure", "install"],
   signin: ["antigravity"],
+  "owner-session": [],
   exec: [],
   hc: ["discover", "status"],
   agent: [
@@ -149,7 +151,7 @@ export const FLEETCTL_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   route: ["status", "detect", "start", "stop", "resolve", "prove"],
   memory: ["status", "designate", "adopt", "hub", "writer"],
   hp: ["install"],
-  screen: ["activity", "write-tree", "sleep", "live-save"],
+  screen: ["activity", "write-tree", "sleep", "live-save", "own"],
   say: [],
   thread: [],
   mailbox: ["inbox", "ack", "view"],

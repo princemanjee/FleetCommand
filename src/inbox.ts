@@ -17,7 +17,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { agentMissing, agentState } from "./adapters.ts";
-import { checkTaskName } from "./berth.ts";
+import { BERTH_PREFIX, checkTaskName } from "./berth.ts";
 import { loadCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
 import {
@@ -50,10 +50,15 @@ import {
   writeLastNudge,
 } from "./nudge-limits.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
-import { findSpacedockRoot, PlanError } from "./plan-store.ts";
+import { findRepoRoot, findSpacedockRoot, PlanError } from "./plan-store.ts";
 import { lookAtPrompt, type ScreenReaders } from "./prompt-idle.ts";
 import { ownerSpeaker } from "./proof-source.ts";
-import { MAX_LINE, REPORT_KIND } from "./report.ts";
+import {
+  MAX_LINE,
+  REPORT_KIND,
+  ReportError,
+  resolveSpacedock,
+} from "./report.ts";
 
 export const INBOX_DIR = "inbox";
 /** The subfolder a message moves to when acknowledged. */
@@ -132,12 +137,33 @@ function requireSilo(root: string, o: InboxOptions): void {
     );
 }
 
-/** The git repository root containing `start`; git's refusals become inbox refusals. */
-function repoRootOf(start: string, o: InboxOptions): string {
+/**
+ * The repository whose inbox `start` uses, and the task whose isolated copy `start` is in.
+ * In a copy it is the main repo the copy belongs to, as for `fleetctl report`, even when the
+ * copy holds a ledger folder of its own: a command that writes the plan inside a copy leaves
+ * one, and no message is ever sent there. git's refusals become inbox refusals.
+ */
+function inboxHome(
+  start: string,
+  o: InboxOptions,
+): { repo: string; ownTask: string | undefined } {
   try {
-    return findSpacedockRoot(start, o);
+    const p = { platform: plat(o), home: o.home };
+    const { root, berth } = resolveSpacedock(
+      findRepoRoot(start, o),
+      p.platform,
+      p.home,
+    );
+    const repo = existsSync(joinPath(p, root, SILO_DIR, "ledger"))
+      ? root
+      : findSpacedockRoot(start, o);
+    const ownTask = berth?.startsWith(BERTH_PREFIX)
+      ? berth.slice(BERTH_PREFIX.length)
+      : undefined;
+    return { repo, ownTask: ownTask === "" ? undefined : ownTask };
   } catch (e) {
-    if (e instanceof PlanError) throw new InboxError(e.message);
+    if (e instanceof PlanError || e instanceof ReportError)
+      throw new InboxError(e.message);
     throw e;
   }
 }
@@ -750,8 +776,10 @@ export interface AckResult {
 
 /**
  * Acknowledge one message: move it from the inbox to the task's `handled/` folder under the
- * inbox's ledger lock. A message that is already handled is a no-op; a number that is in
- * neither folder is an error.
+ * inbox's ledger lock, and ledger `inbox.completed` unless the watcher already did (an agent
+ * can read and acknowledge a message before it is typed to it, and then no delivery follows to
+ * complete it). A message that is already handled is a no-op; a number that is in neither
+ * folder is an error.
  */
 export async function ackInbox(
   root: string,
@@ -765,7 +793,7 @@ export async function ackInbox(
   requireSilo(root, o);
   const p = { platform: plat(o), home: o.home };
   const dir = inboxPath(root, task, o);
-  return withLedgerLock(joinPath(p, dir, LOCK_ANCHOR), o, () => {
+  const acked = await withLedgerLock(joinPath(p, dir, LOCK_ANCHOR), o, () => {
     const name = `${formatNumber(num)}${MESSAGE_SUFFIX}`;
     const pending = joinPath(p, dir, name);
     const handledDir = joinPath(p, dir, HANDLED_DIR);
@@ -780,6 +808,23 @@ export async function ackInbox(
       `no message ${formatNumber(num)} in the inbox for ${task}`,
     );
   });
+  if (acked.moved) {
+    const { request } = parseMessageHeader(readFileSync(acked.file, "utf8"));
+    if (
+      request !== "" &&
+      readReceipts(root, o).get(request)?.completed === undefined
+    )
+      await appendEvent(
+        root,
+        {
+          kind: INBOX_COMPLETED,
+          actor: `${BERTH_PREFIX}${task}`,
+          data: { task, num, request, by: "ack" },
+        },
+        o,
+      );
+  }
+  return acked;
 }
 
 // ---------------------------------------------------------------------------
@@ -964,12 +1009,17 @@ export async function nowInbox(
 
 export const INBOX_USAGE = [
   "Usage: fleetctl inbox send <task> <line> [--from <sender>] [--now] [--root <path>]",
-  "       fleetctl inbox list <task> [--json] [--all] [--root <path>]",
-  "       fleetctl inbox ack <task> <number> [--root <path>]",
-  "       fleetctl inbox cancel <task> <number> [--root <path>]",
+  "       fleetctl inbox list [<task>] [--json] [--all] [--root <path>]",
+  "       fleetctl inbox ack [<task>] <number> [--root <path>]",
+  "       fleetctl inbox cancel [<task>] <number> [--root <path>]",
   "       fleetctl inbox move <task> <number> <place|first|last> [--root <path>]",
   "       fleetctl inbox now <task> <number> [--root <path>]",
 ];
+
+/** One command's usage line, standing alone. */
+function usageLine(index: number): string {
+  return (INBOX_USAGE[index] as string).replace(/^(Usage:)?\s*/, "Usage: ");
+}
 
 /** A connection to herdr-core, enough to find a terminal and type into it. */
 export interface InboxCore {
@@ -1261,11 +1311,24 @@ export async function runInboxCommand(
     if (sendNow && verb !== "send")
       throw new InboxError("--now is only valid for inbox send");
     const want = verb === "list" ? 1 : verb === "move" ? 3 : 2;
-    if (positional.length !== want)
-      throw new InboxError(INBOX_USAGE[usageIndex] as string);
+    // `list`, `ack <number>` and `cancel <number>` with no task mean the copy's own task.
+    const noTask =
+      (verb === "list" && positional.length === 0) ||
+      ((verb === "ack" || verb === "cancel") &&
+        positional.length === 1 &&
+        /^\d+$/.test(positional[0] as string));
+    if (!noTask && positional.length !== want)
+      throw new InboxError(usageLine(usageIndex));
     const platform = o.platform ?? (process.platform as Platform);
     const opts: InboxOptions = { platform, home: o.home };
-    const repo = repoRootOf(root, opts);
+    const { repo, ownTask } = inboxHome(root, opts);
+    if (noTask) {
+      if (ownTask === undefined)
+        throw new InboxError(
+          `name the task: ${root} is not a task's isolated copy. ${usageLine(usageIndex)}`,
+        );
+      positional.unshift(ownTask);
+    }
     const task = positional[0] as string;
     if (verb === "send") {
       const line = positional[1] as string;

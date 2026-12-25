@@ -48,6 +48,7 @@ import {
 } from "./decision-options.ts";
 import { runDecommissionCommand } from "./decommission.ts";
 import { readOnlyRefusal } from "./deep-search.ts";
+import { runDeltaCommand } from "./delta-cli.ts";
 import { runDevEntry } from "./dev-entry.ts";
 import { runDirectorCommand } from "./director-cli.ts";
 import { runDispatchCommand } from "./dispatch-cli.ts";
@@ -111,6 +112,7 @@ import { runReportQuery } from "./report-cli.ts";
 import { runRewindCommand } from "./rewind-cli.ts";
 import { runRosterCommand } from "./roster.ts";
 import { runRouteCommand } from "./route.ts";
+import { runScreenOwn } from "./own-values.ts";
 import { runScreenCheck } from "./screen-check.ts";
 import {
   hcRemote,
@@ -138,6 +140,7 @@ import { selfCommand } from "./self-command.ts";
 import { runServicesCommand } from "./services-cli.ts";
 import { runShipCommand } from "./ship-cli.ts";
 import { runShipsLogCommand } from "./ships-log.ts";
+import { runOwnerSessionCommand } from "./owner-session.ts";
 import { runSigninCommand } from "./signin.ts";
 import { runSkillsWhere } from "./skills.ts";
 import { runSkillsLint } from "./skills-lint.ts";
@@ -151,7 +154,12 @@ import { runTeardownCommand } from "./teardown-cli.ts";
 import { runTeleportCommand } from "./teleport-cli.ts";
 import { runTermCommand } from "./term-cli.ts";
 import { runTopologyCommand } from "./topology.ts";
-import { installedFleetctl, runUpgradeCommand } from "./upgrade.ts";
+import {
+  type InstalledPlace,
+  installedProgram,
+  inTemporaryPlace,
+  runUpgradeCommand,
+} from "./upgrade.ts";
 import { getVersion } from "./version.ts";
 import { runWakeCommand } from "./wake-cli.ts";
 import { runWasteCommand } from "./waste.ts";
@@ -163,7 +171,6 @@ import {
 import { switchWindow } from "./window-layout.ts";
 import { runTaskAccept, runTaskProof } from "./window-proof-cli.ts";
 import { runWorkflowCommand } from "./workflow-cli.ts";
-import { runDeltaCommand } from "./delta-cli.ts";
 
 export const HELP_LINES: readonly string[] = [
   "Usage: fleetctl <command> [options]",
@@ -188,7 +195,7 @@ export const HELP_LINES: readonly string[] = [
   "Frozen: (dev runs from a source checkout only)",
   "  admiral, answer, api, approve, ask, bearings, berth, board, brief, captain, chain, charter, colors,",
   "  consolidate, decide, decommission, delta, dev, director, doctor, events, exec, fighter, fleet, fork, fs, gate, git, guard, hc, hold,",
-  "  hp, hq, icon, import, install, land, lesson, lint, livestore, loop, mailbox, memory, migrate, orchestrator, owner, plan,",
+  "  hp, hq, icon, import, install, land, lesson, lint, livestore, loop, mailbox, memory, migrate, orchestrator, owner, owner-session, plan,",
   "  permission, pr, preview, recall, reject, remember, reposync, resume, rewind, route, run, sandbox, say, screen, search, secret, sector, services,",
   "  signin, source, spend, stats, supervisor, sync, teleport, term, thread, topology, upgrade, usage, wait, wait-approval, wake, waste, watch, workflow",
 ];
@@ -591,6 +598,9 @@ export function main(
   // The after-landing screen check (task P10.SS1.SH1.T60).
   if (args[0] === "screen" && args[1] === "check")
     return runScreenCheck(args.slice(2), { out, err });
+  // This machine's own values while the live store does not answer (task P30.SS1.SH1.T32).
+  if (args[0] === "screen" && args[1] === "own")
+    return runScreenOwn(args.slice(2), out, err);
   if (args[0] === "screen") return runScreenCommand(args.slice(1), out, err);
   if (args[0] === "report") return runReport(args.slice(1), out, err);
   if (
@@ -806,6 +816,8 @@ export function main(
     return runRouteCommand(args.slice(1), { out, err, home: homedir() });
   if (args[0] === "signin")
     return runSigninCommand(args.slice(1), { out, err });
+  if (args[0] === "owner-session")
+    return runOwnerSessionCommand(args.slice(1), err);
   if (args[0] === "spend" && args[1] === "panel")
     return runSpendPanelCommand(args.slice(2), {
       out,
@@ -987,19 +999,29 @@ export function main(
   return helpRequested ? 0 : 1;
 }
 
-/** What the restarted watcher runs: the fleetctl the screens run when installed, else this program. */
-/** The fleetctl a login item starts: the installed one, else this binary when compiled; none from source. */
-function autostartProgram(): string | undefined {
+/** Where this machine's installed fleetctl is looked for. */
+function installedPlace(): InstalledPlace {
   const platform = process.platform as "win32" | "darwin" | "linux";
-  const installed = installedFleetctl(herdrHomeDir({ platform }), { platform });
-  if (installed !== undefined) return installed;
-  const self = selfCommand();
-  return self.length === 1 ? self[0] : undefined;
+  return { platform, herdrHome: herdrHomeDir({ platform }), env: process.env };
 }
 
+/**
+ * The fleetctl a login item starts: the installed one, else this binary when compiled; none from source, and never
+ * one in the temporary folder, which the system clears (task P30.SS1.SH1.T34).
+ */
+function autostartProgram(): string | undefined {
+  const place = installedPlace();
+  const installed = installedProgram(place);
+  if (installed !== undefined) return installed;
+  const [self, ...rest] = selfCommand();
+  return self === undefined || rest.length > 0 || inTemporaryPlace(self, place)
+    ? undefined
+    : self;
+}
+
+/** What the restarted watcher runs: the installed fleetctl, else this program. */
 function installedWatchArgv(): string[] {
-  const platform = process.platform as "win32" | "darwin" | "linux";
-  const installed = installedFleetctl(herdrHomeDir({ platform }), { platform });
+  const installed = installedProgram(installedPlace());
   return [...(installed === undefined ? selfCommand() : [installed]), "watch"];
 }
 
@@ -1063,7 +1085,9 @@ if (import.meta.main) {
             ? r.started
               ? `watcher started in its own terminal, pid ${r.pid}`
               : `watcher running, pid ${r.pid}`
-            : `watcher: not started (${r.problem}); it starts at the next login, or run \`fleetctl watch --terminal\``,
+            : r.stopped !== undefined
+              ? `watcher: ${r.problem}`
+              : `watcher: not started (${r.problem}); it is tried again every 30 s, or run \`fleetctl watch --terminal\``,
         );
       } catch {}
     }

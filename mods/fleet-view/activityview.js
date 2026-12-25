@@ -4,7 +4,7 @@ import { cardHead as cardHeader } from "./ide.js";
 import { T } from "./tokens.js";
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { iconEl, card, empty, clear, fmtTok, fmtTime, colorFor, BAD, OK, WARN, INFO, machineChip, tagChips } from "./lib.js";
+import { moving, iconEl, card, empty, clear, fmtTok, fmtTime, colorFor, BAD, OK, WARN, INFO, machineChip, tagChips } from "./lib.js";
 import { actItems, actTokens, actSession, dayOf, activityError } from "./activity.js";
 
 // kind -> [icon, color, name]
@@ -155,7 +155,7 @@ export function runRow(t, r, opts) {
     .when(sel, (e) => e.bg(t.hover)).hover((s) => s.bg(t.hover))
     .on_click((_e, cx) => { opts.onToggle?.(cx); cx.notify(); })
     .child(h_flex().flex_none().mt(2).size(16).items_center().justify_center()
-      .child(r.live ? div().size(8).rounded_full().bg(OK).loop("opacity", { from: 0.35, to: 1, period: 1200 }) : iconEl(oIcon, oColor ?? t.dim, 13)))
+      .child(r.live ? div().size(8).rounded_full().bg(OK).when(moving(), (e) => e.loop("opacity", { from: 0.35, to: 1, period: 1200 })) : iconEl(oIcon, oColor ?? t.dim, 13)))
     .child(v_flex().flex_1().min_w(0).gap(T.sp.xxs)
       .child(h_flex().min_w(0).gap(T.sp.md).items_center()
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.foreground).child(String(r.title)))

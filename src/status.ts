@@ -24,6 +24,7 @@ import {
   type SummaryOptions,
 } from "./livestore-health.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
+import { planGateOf } from "./plan-gate.ts";
 import {
   findSpacedockRoot,
   PlanError,
@@ -106,6 +107,8 @@ export interface DockStatus {
   waiting: BearingHold[];
   decided: Decided[];
   finished: Finished[];
+  /** Whether build Tasks wait for an approved spec and a real breakdown, and the line that says so (task P30.SS1.SH1.T40). */
+  planGate?: { held: boolean; line: string };
 }
 
 export interface TimelineEntry extends Said {
@@ -284,6 +287,7 @@ export function readStatus(
     inFlight,
     queued,
     waiting: plan === undefined ? [] : openHolds(root, po),
+    ...planGateOf(root, plan),
     decided: decided.sort(newest),
     finished: finished
       .sort(newest)

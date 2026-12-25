@@ -34,7 +34,9 @@ import { appendEvent } from "./ledger.ts";
 import { readPlan } from "./plan-store.ts";
 import {
   enqueueWake,
+  FIRST_MATE_ROLE,
   listPending,
+  SWEEP_REASON,
   type WakeEntry,
   type WakeQueuePaths,
   withdrawWakes,
@@ -42,8 +44,7 @@ import {
 
 /** The ledger kind of a sweep the change check skipped. */
 export const SWEEP_SKIPPED_KIND = "supervisor.sweep_skipped";
-/** The wake reason and state of a sweep that found a change. */
-export const SWEEP_REASON = "sweep";
+export { SWEEP_REASON };
 /** The default sweep interval, in minutes (the fleet setting `supervisor_sweep_minutes`). */
 export const DEFAULT_SWEEP_MINUTES = 30;
 
@@ -277,9 +278,23 @@ export function ensureBaseline(
 }
 
 /**
- * True when the First Mate runs on another machine than this watcher's core (its address is `machine/t7`). Every
- * connected machine's watcher sees the same fleet-wide terminal list, so only the watcher beside the First Mate
- * sweeps; otherwise each machine queues its own wake for the one First Mate and the same change wakes it twice.
+ * True when a live First Mate runs on this watcher's own core (its address has no `machine/`). Only that watcher
+ * sweeps. A list with no First Mate in it says nothing about where it is: a machine whose link to the First Mate's
+ * is down sees none, and must not sweep, or its wake waits in its queue and is sent when the link is back (task
+ * P30.SS1.SH1.T35: seven containers sent the same sweep that way).
+ */
+export function firstMateIsHere(terminals: readonly Terminal[]): boolean {
+  return terminals.some(
+    (t) =>
+      t.labels?.[LABEL_ROLE] === FIRST_MATE_ROLE &&
+      t.state !== "finished" &&
+      !t.address.includes("/"),
+  );
+}
+
+/**
+ * True when the list shows the First Mate on another machine than this watcher's core (its address is `machine/t7`).
+ * False when the list shows none, so it does not say the First Mate is here: `firstMateIsHere` does.
  */
 export function firstMateIsRemote(terminals: readonly Terminal[]): boolean {
   const mate = terminals.find(

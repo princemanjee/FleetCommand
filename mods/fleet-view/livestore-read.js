@@ -43,11 +43,15 @@ export function seedValues(target, text) {
  * Task P26.SS5.SH1.T1 (D4): the note over every page while the live connection is not live. `joined`: this machine joined the
  * store; `phase`: the connection's phase; `held`: the window holds values (read live once, or seeded from last.json);
  * `asOf`: when the last change arrived (ms). `asOfText(at)` words the time ("as of 15:54"). Returns null when no note is
- * due, else { kind: "last" | "unreachable", text }.
+ * due, else { kind: "last" | "unreachable", text }. `own`: { at, error } of this machine's own records (ownread.js): `at` when
+ * they were read just now, so what they say is current and only the other machines' values are old (task P30.SS1.SH1.T32).
  */
-export function downNote({ joined, phase, held, asOf }, asOfText) {
+export function downNote({ joined, phase, held, asOf, own = null }, asOfText) {
   // Task P10.SS1.SH1.T231: only a poll that failed says so; while the first poll runs the held values draw quietly.
   if (!joined || phase !== "down") return null;
+  const old = asOf ? asOfText(asOf) : "as of earlier";
+  if (held && own?.at) return { kind: "last", text: `The live store is not answering. This machine is current, from its own records; the other machines are ${old}` };
+  if (held && own?.error) return { kind: "last", text: `${old} · the live store is not answering, and this machine's own records could not be read (${own.error}); these are the last values` };
   if (held) return { kind: "last", text: `${asOf ? asOfText(asOf) : "as of earlier"} · the live store is not answering; these are the last values` };
   if (phase === "down") return { kind: "unreachable", text: "The live store cannot be reached, and this window holds no earlier values to show." };
   return null;

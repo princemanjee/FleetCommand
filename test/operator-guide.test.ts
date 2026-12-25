@@ -370,6 +370,67 @@ describe.skipIf(findHc() === undefined)(
         expect(shown.code).toBe(0);
         expect(shown.out).toContain(taskId);
 
+        // 8a. A new project's build Task waits for its work items and the owner's approval of the spec (P30.SS1.SH1.T40)
+        const lacks = () =>
+          runFleetctl(["doctor"], { cwd: freshRepo, env })
+            .out.split("\n")
+            .find((l) => l.startsWith("plan:")) ?? "";
+        expect(lacks()).toContain("no spec the owner approved");
+        expect(
+          runFleetctl(
+            [
+              "plan",
+              "add",
+              "--level",
+              "item",
+              "--parent",
+              taskId,
+              "--title",
+              "Run the tests",
+            ],
+            { cwd: freshRepo, env },
+          ).code,
+        ).toBe(0);
+        const commit = runCmd("git", ["rev-parse", "--short", "HEAD"], {
+          cwd: freshRepo,
+        }).out.trim();
+        expect(
+          runFleetctl(
+            [
+              "hold",
+              taskId,
+              "--prompt",
+              `Approve the spec README.md at commit ${commit}?`,
+              "--option",
+              "Approve the spec",
+              "--reason",
+              "It says what to build",
+              "--option",
+              "Change it first",
+              "--reason",
+              "Something is missing",
+              "--recommend",
+              "1",
+            ],
+            { cwd: freshRepo, env },
+          ).code,
+        ).toBe(0);
+        // The operator's own terminal: no private core and no window of a test, whose answers are never the owner's.
+        const answered = runFleetctl(
+          ["answer", `${taskId}.D1`, "--option", "1", "--by", "fleet-admiral"],
+          {
+            cwd: freshRepo,
+            env: { ...process.env, FLEET_HOME: freshFleetHome },
+          },
+        );
+        expect(answered.code).toBe(0);
+        // The answer starts this commit of the decision's file by itself, in the background; here it is waited for.
+        expect(
+          runFleetctl(["hold", "commit", "--no-push"], { cwd: freshRepo, env })
+            .code,
+        ).toBe(0);
+        expect(lacks()).not.toContain("no spec the owner approved");
+
         // 9. Launch the Ship
         const launched = runFleetctl(["ship", "launch", "P1.SS1.SH1"], {
           cwd: freshRepo,

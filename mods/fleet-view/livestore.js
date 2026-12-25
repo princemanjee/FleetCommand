@@ -423,6 +423,7 @@ export function plainError(e, { host, user, pass } = {}) {
  * - onState(state): the poller's state changed
  * - onBatch(): values changed (redraw)
  * - onLive(changed): a poll finished well; `changed` says whether any value changed
+ * - own: this machine's own records (ownread.js), or none: a value they gave is not replaced by the store's while they are read
  * - cursors: a Map the caller keeps (and may save): per read, the stream's birth and the last sequence read (pollOne(reads))
  * - everyMs / downMs / pollLimitMs / answerMs / pageBatch / pageBytes: tests shorten them
  * Returns { run, state(), pollNow(), drop(), stop() }.
@@ -489,11 +490,15 @@ export function createLiveClient(o) {
     let changed = false, anyChange = false;
     const put = (bucket, key, data, del) => {
       const rk = rawKey(bucket, key);
+      // Task P30.SS1.SH1.T32: the store may still hold this machine's values from before it went away.
+      if (o.own?.given(bucket, key)) { raw.delete(rk); return; }
+      if (o.own?.took(bucket, key)) raw.delete(rk); // its value here was not the store's
       if (del) { raw.delete(rk); if (values.has(bucket, key)) { values.set(bucket, key, undefined); changed = anyChange = true; } return; }
       const sig = textSig(data);
       if (raw.get(rk) === sig && values.has(bucket, key)) return;
       raw.set(rk, sig);
-      values.set(bucket, key, parseValue(data));
+      const v = parseValue(data);
+      values.set(bucket, key, o.own ? o.own.merge(bucket, key, v) : v);
       changed = anyChange = true;
     };
     const pump = (async () => {

@@ -854,7 +854,8 @@ describe("the antigravity class (plan task P9.SS1.SH2.T8)", () => {
       client,
       agy(),
       { cwd: "/work", model: "gemini-3.8-flash-medium", message: "the brief" },
-      { ...noSleep, ...present },
+      // Not a Mac: there the same argv follows `fleetctl owner-session --` (T229, tested below).
+      { ...noSleep, ...present, platform: "linux" },
     );
     const run = calls.find((c) => c.method === "terminal.run");
     expect(run?.params.argv).toEqual([
@@ -1035,19 +1036,79 @@ describe("antigravity readiness (plan task P8.SS1.SH1.T50)", () => {
     expect((e as AdapterError).kind).toBe("blocked");
     expect((e as AdapterError).message).toMatch(/not signed in/);
     expect((e as AdapterError).message).toMatch(/Select login method/);
-    // Task P10.SS1.SH1.T96: the message names the fleet's sign-in, which lands where workers read it.
-    expect((e as AdapterError).message).toMatch(
-      /run `fleetctl signin antigravity`/,
-    );
+    // Task P10.SS1.SH1.T229: FleetCommand never signs in; the owner's own agy is the way.
+    expect((e as AdapterError).message).toMatch(/run agy in a terminal/);
+    expect((e as AdapterError).message).not.toMatch(/fleetctl signin/);
     expect(calls.some((c) => c.method === "terminal.keys")).toBe(false);
     expect(calls.map((c) => c.method)).toContain("terminal.kill");
-    // Every agy launch forces agy's file token store, whatever shell herdr-core came from.
-    const run = calls.find((c) => c.method === "terminal.run");
-    expect(
-      (run?.params as { env?: Record<string, string> }).env?.[
-        AGY_FILE_TOKEN_ENV
-      ],
-    ).toBe("1");
+  });
+
+  test("an agy launch never forces agy's file store, so it reads the owner's sign-in (T229)", async () => {
+    for (const platform of ["darwin", "win32", "linux"] as const) {
+      const { client, calls } = scripted([
+        term({ status: { state: "working" } }),
+      ]);
+      await launchAgent(
+        client,
+        agy(),
+        { message: "the brief", env: { FLEET_TASK: "x" } },
+        {
+          sleep: async () => {},
+          now: () => 0,
+          platform,
+          findProgram: () => ({ path: null, pathEnv: "", searched: [] }),
+          ...present,
+        },
+      );
+      const run = calls.find((c) => c.method === "terminal.run");
+      const env = (run?.params as { env?: Record<string, string> }).env ?? {};
+      expect(env[AGY_FILE_TOKEN_ENV]).toBeUndefined();
+    }
+  });
+
+  test("on a Mac agy goes through fleetctl owner-session; elsewhere it starts as it is (T229)", async () => {
+    const argvOn = async (platform: "darwin" | "win32" | "linux") => {
+      const { client, calls } = scripted([
+        term({ status: { state: "working" } }),
+      ]);
+      await launchAgent(
+        client,
+        agy(),
+        { message: "the brief" },
+        {
+          sleep: async () => {},
+          now: () => 0,
+          platform,
+          self: ["/opt/fleetctl"],
+          findProgram: () => ({
+            path: "/Users/owner/.local/bin/agy",
+            pathEnv: "/usr/bin:/Users/owner/.local/bin",
+            searched: [],
+          }),
+          ...present,
+        },
+      );
+      return (
+        (
+          calls.find((c) => c.method === "terminal.run")?.params as {
+            argv: string[];
+          }
+        ).argv ?? []
+      );
+    };
+    const mac = await argvOn("darwin");
+    expect(mac.slice(0, 4)).toEqual([
+      "/opt/fleetctl",
+      "owner-session",
+      "--",
+      "/Users/owner/.local/bin/agy",
+    ]);
+    expect(mac).toContain("the brief");
+    for (const p of ["win32", "linux"] as const) {
+      const a = await argvOn(p);
+      expect(a[0]).toBe("agy");
+      expect(a).not.toContain("owner-session");
+    }
   });
 
   test("a core status of blocked/auth is a blocked launch whatever the screen says (bug B24)", async () => {
