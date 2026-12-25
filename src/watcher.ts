@@ -628,7 +628,7 @@ export interface WatchOptions {
   supervisor?: Partial<SupervisorThresholds>;
   supervisorDeps?: Pick<
     SupervisorPassOptions,
-    "getProviderLeftPct" | "resolveShipClass" | "restartLaunch"
+    "getProviderLeftPct" | "resolveShipClass" | "restartLaunch" | "resumeLaunch"
   >;
   /**
    * How often the Director starts ready Tasks within the charter's `[director]` caps (task P10.SS1.SH1.T165,
