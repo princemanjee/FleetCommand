@@ -3571,11 +3571,11 @@ export function mapLedgerEvent(rec) {
   const from = who(String(d.from ?? d.officer ?? rec.actor ?? ""));
   const task = d.task ?? null;
   if (rec.kind === "message.say") {
-    return { ...base, type: "message", from, to: who(String(d.to ?? "all")), text: String(d.text ?? ""), thread: d.thread ?? rec.id, task };
+    return { ...base, type: "message", from, to: who(String(d.to ?? "all")), text: String(d.text ?? ""), thread: d.thread ?? rec.id, task, ...(d.hold ? { hold: d.hold } : {}) };
   }
   if (rec.kind === "approval.ask") {
     // approvalId: what `fleetctl approve|reject <id>` takes (the request's record id).
-    return { ...base, type: "approval", approvalId: rec.id, from, to: who(String(d.to ?? "all")), text: String(d.prompt ?? ""), thread: d.thread ?? rec.id, task };
+    return { ...base, type: "approval", approvalId: rec.id, from, to: who(String(d.to ?? "all")), text: String(d.prompt ?? ""), thread: d.thread ?? rec.id, task, ...(d.hold ? { hold: d.hold } : {}) };
   }
   if (rec.kind === "approval.decide") {
     // answers: the approval request this decision closes (the Mailbox drops it).

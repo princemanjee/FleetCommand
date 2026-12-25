@@ -6,7 +6,7 @@
 // Done ids and snoozes are kept in <fleet home>/mailbox.json (outside the layout folder, also written in demo mode):
 //   { "done": [id...], "notify": true, "snooze": { "<id>": "<ISO time it comes back>" } }
 // Snoozed items count nowhere (mp.mailboxN, project badges, attention, notifications) until they come back.
-import { needsYouItems, waitsOnYou, isPlanet, answeredLater, asksSomething, replyThread } from "./counts.js";
+import { needsYouItems, waitsOnYou, isPlanet, answeredLater, asksSomething, isMarkedDone, replyThread } from "./counts.js";
 import { T } from "./tokens.js";
 import { runRefresh, busy, slicer } from "./pagerefresh.js";
 import { div } from "gpui-kit";
@@ -31,8 +31,8 @@ const REPORT = /^daily-/;
 const now = () => Date.now();
 const live = (snooze) => Object.fromEntries(Object.entries(snooze ?? {}).filter(([, u]) => new Date(u).getTime() > now()));
 
-async function readLocalState() {
-  if (!demo()) await primeFleetHome();
+export async function readLocalState({ prime = true } = {}) {
+  if (prime && !demo()) await primeFleetHome();
   const text = await readTextFile(file()).catch(() => null);
   try {
     const o = text ? JSON.parse(text.replace(/^﻿/, "")) ?? {} : {};
@@ -54,7 +54,7 @@ async function readState() {
 // Task P30.SS1.SH1.T13: the marks for a list read from the local copy: this machine's file, and the plan home's as last read.
 // The home is asked beside it, at most once a minute, and never waited for: the list draws with the store or the network gone.
 const HOME_MARKS = { at: 0, last: null };
-async function readMarksNow() {
+export async function readMarksNow() {
   if (!demo() && Date.now() - HOME_MARKS.at > 60000) {
     HOME_MARKS.at = Date.now();
     readState().then((o) => { if (o?.home) HOME_MARKS.last = { done: o.done, snooze: o.snooze }; }, () => {});
@@ -192,7 +192,8 @@ export async function loadMailbox({ live: fromLive = liveListed(), wait = 5000 }
   for (const proj0 of projs) {
     await slice();
     if (keyOf.has(proj0.slug)) continue;
-    const conv = fromLive ? liveConversation(projects, proj0.slug) : await loadConversation(proj0.slug);
+    const local = fromLive && isLocalFleet(proj0.fleet) ? await loadConversation(proj0.slug).catch(() => null) : null;
+    const conv = fromLive ? (local?.events?.length ? local : liveConversation(projects, proj0.slug)) : await loadConversation(proj0.slug);
     const key = conv.many && conv.key ? conv.key : proj0.slug;
     for (const s of conv.copies) keyOf.set(s, key);
     keyOf.set(proj0.slug, key);
@@ -224,12 +225,21 @@ export async function loadMailbox({ live: fromLive = liveListed(), wait = 5000 }
   const bySlug = {};
   for (const it of openItems) bySlug[it.slug] = (bySlug[it.slug] ?? 0) + 1;
   if (JSON.stringify(shared("mp.mailboxBySlug") ?? {}) !== JSON.stringify(bySlug)) setShared("mp.mailboxBySlug", bySlug);
-  return { items, done: inactive, doneIds: doneSet, snooze, open };
+  const doneList = [...doneSet].slice(-500);
+  if (JSON.stringify(shared("mp.mailboxDone") ?? []) !== JSON.stringify(doneList)) setShared("mp.mailboxDone", doneList);
+  const res = { items, done: inactive, doneIds: doneSet, snooze, open };
+  saveMailbox(res);
+  return res;
 }
 export function publishCount(n) { if (shared("mp.mailboxN") !== n) setShared("mp.mailboxN", n); }
 
 const S = { items: [], done: new Set(), snooze: {}, filter: "needs", replyId: null, input: null, openId: null, snoozeId: null, loading: false, at: 0 };
-const isDone = (it) => it.auto || S.done.has(it.id);
+const itemKeys = (it) => [it?.slug, it?.proj?.slug, it?.proj?.name, it?.src].filter(Boolean);
+const doneSetNow = () => {
+  const s = shared("mp.mailboxDone");
+  return Array.isArray(s) && s.length ? new Set([...S.done, ...s]) : S.done;
+};
+const isDone = (it) => it.auto || isMarkedDone(it, doneSetNow(), itemKeys(it));
 const snoozedUntil = (it) => { const u = S.snooze[it.id]; return u && new Date(u).getTime() > now() ? u : null; };
 const isOpen = (it) => !isDone(it) && !snoozedUntil(it);
 const countOpen = () => S.items.filter(isOpen).length;
@@ -257,8 +267,8 @@ const slimProj = (p) => p && {
 /** The saved form of a load's result (pure): { at, items, done, snooze }. */
 export function compactMailbox(r, at = new Date()) {
   const items = (r?.items ?? []).slice(0, SAVED_ITEMS).map((it) => ({ ...it, text: String(it.text ?? "").slice(0, SAVED_TEXT), proj: slimProj(it.proj) }));
-  const ids = new Set(items.map((it) => it.id));
-  return { at: at.toISOString(), items, done: [...(r?.doneIds ?? [])].filter((id) => ids.has(id)), snooze: r?.snooze ?? {} };
+  const done = [...(r?.doneIds ?? [])].filter((id) => items.some((it) => isMarkedDone(it, new Set([id]), itemKeys(it))));
+  return { at: at.toISOString(), items, done, snooze: r?.snooze ?? {} };
 }
 /** The saved list as the page's state, or null. */
 export function savedMailbox(saved = shared(MAILBOX_SAVED_KEY)) {
