@@ -892,7 +892,7 @@ export class Sidebar {
         .when(Boolean(this.q), (el) => el.child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`${flat.length}`))));
 
     // A short draw (drawpace.js, task P30.SS1.SH1.T64) has the rows that fill a tall window, and the chosen one.
-    const rows = this.light ? flat.slice(0, Math.max(ROWS_LIGHT, at + 5)) : flat;
+    const rows = this.shortDraw ? flat.slice(0, Math.max(ROWS_LIGHT, at + 5)) : flat;
     const body = v_flex().pb(T.sp.md).children(rows.map((n) => this.row(t, n)))
       .when(flat.length === 0 && Boolean(this.q), (el) => el.child(div().px(T.sp.lg).py(T.sp.md).text_size(T.text.sm).text_color(t.dim).child(`Nothing matches "${this.q}"`)))
       .when(flat.length === 0 && !this.q && Boolean(add), (el) => el.child(h_flex().id("mp-tr-empty").h(ROW).px(T.sp.lg).gap(T.sp.sm).items_center().cursor_pointer()

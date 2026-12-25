@@ -73,7 +73,7 @@ export default class MacProjects extends View {
     if (!this.part) return div().child("fleet-view: unknown role");
     const d = drawBegins(this, cx);
     const left = lightLeft(this);
-    this.part.light = left > 0;
+    this.part.shortDraw = left > 0;
     const el = this.part.render(cx);
     drawEnds(this, d);
     // Drawn short: all of it comes when that time is over.

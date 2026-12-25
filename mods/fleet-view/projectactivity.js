@@ -156,7 +156,7 @@ export function activitySection(ws, t, p) {
       runs.length ? `${today} run${today === 1 ? "" : "s"} today` : null))
     .child(v_flex().px(T.sp.xs).pb(T.sp.xs)
       .when(runs.length === 0, (el) => el.child(emptyLine(t, "mp-pa-ov-empty", noneText(ws, p, err))))
-      .children(runList(ws, t, p, runs.slice(0, 5), { showAgent: true, idp: "mp-pa-ov" })));
+      .children(runList(ws, t, p, runs.slice(0, ws.shortDraw ? 2 : 5), { showAgent: true, idp: "mp-pa-ov" })));
 }
 
 // ------------------------------------------------------------ full view

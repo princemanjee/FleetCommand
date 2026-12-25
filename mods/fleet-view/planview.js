@@ -120,7 +120,7 @@ function treeView(host, t, p, s) {
   const all = treeRows(s.model, s.open);
   // The chosen item is always among them.
   const sel = s.sel || s.scope, at = sel ? all.findIndex((r) => r.item.id === sel) : -1;
-  const most = Math.max(host.light ? TREE_LIGHT : s.treeRows ?? TREE_ROWS, at + 5), rows = all.slice(0, most);
+  const most = Math.max(host.shortDraw ? TREE_LIGHT : s.treeRows ?? TREE_ROWS, at + 5), rows = all.slice(0, most);
   return v_flex().gap(1).children(rows.map(({ item, depth, counts, hasKids, open }) => {
     // A task opens to its work items and shows its detail; a work item shows its detail (task P10.SS1.SH1.T84).
     const isTask = item.level === "task";
@@ -185,7 +185,7 @@ function board(host, t, p, s) {
   // Sorted once per model and scope, and a column draws its first cards only: every Task of the plan at once (1,388 of them)
   // was more than the runtime lets one draw do (task P30.SS1.SH1.T13).
   if (s.colsOf !== s.model || s.colsScope !== s.scope) { s.cols = boardColumns(s.model, s.scope); s.colsOf = s.model; s.colsScope = s.scope; }
-  const cols = s.cols, most = (st) => (host.light ? CARDS_LIGHT : s.cards?.[st] ?? CARDS);
+  const cols = s.cols, most = (st) => (host.shortDraw ? CARDS_LIGHT : s.cards?.[st] ?? CARDS);
   return h_flex().gap(T.sp.md).items_start().children(cols.map((c) => v_flex().id(`mp-plan-col-${c.status}`).w(190).flex_none().gap(T.sp.sm)
     .child(h_flex().gap(T.sp.sm).items_center().h(T.h.rowDense).text_size(T.text.xs).font_medium().text_color(t.muted)
       .child(statusDot(c.status)).child(TASK_EN[c.status]).child(div().text_color(t.dim).child(String(c.tasks.length))))

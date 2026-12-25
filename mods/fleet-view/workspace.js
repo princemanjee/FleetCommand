@@ -565,7 +565,7 @@ export class Workspace {
   todayCard(t, p) {
     const stats = vmStats();
     const DAY = 24 * 60 * 60 * 1000;
-    const MAX = this.todayAll ? 50 : 6;
+    const MAX = this.shortDraw ? 4 : this.todayAll ? 50 : 6;
     const recent = (ts) => Boolean(ts) && Date.now() - new Date(ts) < DAY;
     const open = (x) => () => openTaskPanel(p.slug, x.id);
     const KIND = { needs: ["Needs you", WARN], blocked: ["Blocked", BAD], started: ["Started", INFO], done: ["Done", OK] };

@@ -687,14 +687,14 @@ export class Chat {
     // Another conversation, or a line just sent, goes back to the newest lines.
     const k = [this.project?.slug, this.filter, this.pair?.join(">"), this.fmTo?.name, this.tab, this.sent?.length ?? 0].join("|");
     if (k !== this.pageKey) { this.pageKey = k; this.back = 0; }
-    const page = chatPage(Chat.prototype.lines.call(this), this.back, this.light && !this.back ? PAGE_LIGHT : PAGE);
+    const page = chatPage(Chat.prototype.lines.call(this), this.back, this.shortDraw && !this.back ? PAGE_LIGHT : PAGE);
     this.page = page;
     return page.lines;
   }
   // A short draw (drawpace.js) that ends brings earlier lines in above, which pushed the newest out of view.
   stayNewest(list) {
-    if (this.wasLight && !this.light && !this.back) this.scroll.scroll_to_item(Math.max(0, list.length - 1));
-    this.wasLight = Boolean(this.light);
+    if (this.wasShort && !this.shortDraw && !this.back) this.scroll.scroll_to_item(Math.max(0, list.length - 1));
+    this.wasShort = Boolean(this.shortDraw);
   }
   lines() {
     // Talking to a First Mate (header button): what you said to it this session, and its answers and the
@@ -1317,7 +1317,7 @@ export class Chat {
   agentStrip(t) {
     const p = this.project;
     const on = this.fmTo || this.pair ? undefined : this.filter ?? null;
-    const { names, more } = stripPage(sideAgents(p, this.events), !this.light && this.stripAll === p?.slug, on, this.light ? STRIP_LIGHT : STRIP_PAGE);
+    const { names, more } = stripPage(sideAgents(p, this.events), !this.shortDraw && this.stripAll === p?.slug, on, this.shortDraw ? STRIP_LIGHT : STRIP_PAGE);
     const ring = (lit, el) => el.p(2).rounded_full().border_2().border_color(lit ? t.accent : clear);
     const entry = (id, tip, lit, name, face) => div().id(id).flex_none().cursor_pointer().tooltip(tip)
       .on_click((_e, cx) => { this.openBox(name); cx.notify(); })
