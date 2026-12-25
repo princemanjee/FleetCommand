@@ -50,6 +50,7 @@ function bunTest(cwd: string, lock: string, args: string[]) {
     ...process.env,
     FLEET_TEST_LOCK: lock,
     FLEET_TEST_LOCK_POLL_MS: "20",
+    FLEET_TEST_RUNS: "1", // one run at a time here; test/test-queue.test.ts has more
   };
   delete env[TEST_LOCK_HELD_ENV];
   const child = spawn(process.execPath, ["test", ...args], { cwd, env });
@@ -140,7 +141,7 @@ describe("a direct bun test and the lock", () => {
     holder(lock, other.pid as number);
     const run = bunTest(dir, lock, ["test/"]);
     try {
-      await run.says("waiting for the test suite already running in");
+      await run.says("waiting for a test run: place 1 of 1 in the queue");
       expect(run.output()).toContain(`/another/suite (process ${other.pid}`);
       expect(testLockHolder(lock)?.pid).toBe(other.pid as number);
       other.kill("SIGKILL");
