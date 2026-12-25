@@ -27,7 +27,15 @@
 // branch) stands for every commit reported or pushed before it: a reported commit that was rebased with a solved
 // conflict and then merged is itself on no branch for ever, and must not keep the Task open. And nothing is
 // called "not on the default branch" against an old origin/<default>: it is fetched first, and a machine that
-// cannot reach origin says it cannot know. Standard library only.
+// cannot reach origin says it cannot know.
+//
+// Three more, from the review of 57ef4036. The default branch is origin's wherever there is an origin: a merge
+// that is only on this machine's own main, never pushed, is on no other machine and closes nothing. A commit
+// that is not in the default branch, while a commit made straight on the default branch since the start changes
+// every file it changes, may be a squash of it that the default branch changed afterwards: that is "cannot
+// prove" (`unknown`), not "not on main". And a sweep over many Tasks asks origin once (`fetchForSweep`: the
+// default branch and every Task branch in one fetch, 10 s at most) and passes `fresh`, after which no Task asks
+// again; a hung origin costs the sweep those 10 s and every Task is left. Standard library only.
 import { BERTH_BRANCH_PREFIX, BERTH_PREFIX } from "./berth.ts";
 import { runGitHidden } from "./git-run.ts";
 import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
