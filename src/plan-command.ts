@@ -62,7 +62,7 @@ import {
   childrenOf,
   closeItemsUnderDone,
   findItem,
-  findRepoRoot,
+  findSpacedockRoot,
   foldIntoPlan,
   type ItemChanges,
   importPlan,
@@ -782,7 +782,7 @@ export async function runPlanCommand(
       const rootArg = str(p, "root");
       const roots =
         rootArg !== undefined
-          ? [findRepoRoot(rootArg, pathOpts)]
+          ? [findSpacedockRoot(rootArg, pathOpts)]
           : (o.spacedocks ?? defaultSpacedocks)();
       return await runBackfillAgents(
         roots,
@@ -804,7 +804,8 @@ export async function runPlanCommand(
       str(p, "parent") === undefined;
     const root = reaHome
       ? ensureReaProject({ platform, home: o.home })
-      : findRepoRoot(str(p, "root") ?? cwd, pathOpts);
+      : // In an agent's isolated copy: the repository it belongs to (task P30.SS1.SH1.T87).
+        findSpacedockRoot(str(p, "root") ?? cwd, pathOpts);
     const so = { platform, home: o.home };
     unreadableRoot = normalizePath(root, pathOpts);
     // Not the plan home: read the home's plan, not a copy that may lag it (task P10.SS1.SH1.T97).

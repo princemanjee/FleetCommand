@@ -150,14 +150,12 @@ function inboxHome(
 ): { repo: string; ownTask: string | undefined } {
   try {
     const p = { platform: plat(o), home: o.home };
-    const { root, berth } = resolveSpacedock(
+    const { berth } = resolveSpacedock(
       findRepoRoot(start, o),
       p.platform,
       p.home,
     );
-    const repo = existsSync(joinPath(p, root, SILO_DIR, "ledger"))
-      ? root
-      : findSpacedockRoot(start, o);
+    const repo = findSpacedockRoot(start, o);
     const ownTask = berth?.startsWith(BERTH_PREFIX)
       ? berth.slice(BERTH_PREFIX.length)
       : undefined;
