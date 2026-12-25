@@ -22,6 +22,7 @@ allow = [
   "Bash(fleetctl inbox:*)",
   "Bash(fleetctl report:*)",
   "Bash(fleetctl status:*)",
+  "Bash(fleetctl agent ls:*)",
   "Bash(fleetctl captain send:*)",
   "Bash(fleetctl captain ack:*)",
   "Bash(fleetctl captain brief:*)",
@@ -32,6 +33,12 @@ allow = [
   "Bash(git show:*)",
   "Bash(ls:*)",
   "Bash(cat:*)",
+  "Bash(head:*)",
+  "Bash(tail:*)",
+  "Bash(grep:*)",
+  "Bash(wc:*)",
+  "Bash(pwd:*)",
+  "Bash(cd:*)",
 ]
 mcp = []
 read_only = false

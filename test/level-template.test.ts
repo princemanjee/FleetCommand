@@ -30,16 +30,18 @@ import {
   toAgentTemplate,
   validateTemplateTable,
 } from "../src/agent-templates.ts";
+import { readBridgeLog, writeBridgeLog } from "../src/bridge-log.ts";
 import { captainSuperior, startCaptain } from "../src/captain.ts";
-import { runCaptainCommand } from "../src/captain-cli.ts";
+import { captainClassName, runCaptainCommand } from "../src/captain-cli.ts";
 import { CHAIN_RANKS } from "../src/chain.ts";
 import { commission } from "../src/commission.ts";
 import { claudeLimits } from "../src/harness-limits.ts";
 import type { Terminal } from "../src/herdr/types.ts";
 import { bashPatterns } from "../src/level-bash.ts";
-import { prepareFirstMateFolder } from "../src/hq.ts";
+import { firstMateLaunchOptions, prepareFirstMateFolder } from "../src/hq.ts";
 import {
   builtBlockSection,
+  hookWord,
   LevelTemplateError,
   levelBuiltLines,
   levelHookSettings,
@@ -82,7 +84,9 @@ const CODEX: ShipClass = {
   description: "stand-in Codex",
   limits: undefined,
 };
-const CLASSES = [CLAUDE, CODEX];
+/** A second class that takes the hook, for `--class`. */
+const PERPLEXITY: ShipClass = { ...CLAUDE, name: "perplexity" };
+const CLASSES = [CLAUDE, CODEX, PERPLEXITY];
 
 function git(cwd: string, ...args: string[]): void {
   const r = spawnSync("git", args, { cwd, encoding: "utf8" });
@@ -471,10 +475,10 @@ describe("a level's template for one run", () => {
     const withClass = loadLevelTemplate("admiral", {
       ...LOAD,
       repoRoot: repo,
-      class: "codex",
+      class: "perplexity",
       classes: CLASSES,
     });
-    expect(withClass.className).toBe("codex");
+    expect(withClass.className).toBe("perplexity");
     expect(withClass.model).toBeUndefined();
     // The next run, with no flag, is the template's own again.
     const plain = loadLevelTemplate("admiral", { ...LOAD, repoRoot: repo });
@@ -621,39 +625,180 @@ describe("a level's template for one run", () => {
       );
       expect(args.slice(4, 6)).toEqual(["--strict-mcp-config", "--no-chrome"]);
       expect(args[6]).toBe("--settings");
-      expect(JSON.parse(args[7] as string)).toEqual({
-        hooks: {
-          PreToolUse: [
-            {
-              matcher: "Bash",
-              hooks: [
-                {
-                  type: "command",
-                  command: `fleetctl guard level --level ${level} --repo /work/repo`,
-                },
-              ],
-            },
-          ],
-        },
-      });
+      const hook = JSON.parse(args[7] as string).hooks.PreToolUse;
+      expect(hook).toHaveLength(1);
+      expect(hook[0].matcher).toBe("Bash");
+      expect(hook[0].hooks[0].type).toBe("command");
+      // The guard, then a shell tail that turns every end but 0 into a refusal (exit 2).
+      expect(hook[0].hooks[0].command).toStartWith(
+        `fleetctl guard level --level ${level} --repo /work/repo; c=$?; [ "$c" = 0 ] && exit 0; [ "$c" = 2 ] || echo "Refused: the guard that holds your shell`,
+      );
+      expect(hook[0].hooks[0].command).toEndWith('" >&2; exit 2');
       expect(args).toHaveLength(8);
       expect(levelBuiltLines(b, "x").join("\n")).toContain(
         "Edit, Write, MultiEdit, NotebookEdit, PowerShell are turned off, and a shell command outside field 5 is refused.",
       );
       expect(l.report.notSupported).toEqual([]);
     }
-    expect(
-      levelHookSettings("captain", undefined, ["bun", "C:\\a b\\cli.ts"]),
-    ).toContain('bun \\"C:\\\\a b\\\\cli.ts\\" guard level --level captain');
   });
 
-  test("a class that takes no limits says so and still starts; a worker's launch is still strict", () => {
+  // Review 0008, finding 1: with a Windows path's backslashes left in the hook line, bash could
+  // not find the program, the hook ended with 127 and every command passed.
+  test("the hook line holds no backslash: a Windows path goes in with forward slashes", () => {
+    expect(hookWord("C:\\Users\\p\\.bun\\bin\\bun.exe")).toBe(
+      "C:/Users/p/.bun/bin/bun.exe",
+    );
+    expect(hookWord("C:\\Program Files\\fleet\\fleetctl.exe")).toBe(
+      '"C:/Program Files/fleet/fleetctl.exe"',
+    );
+    const line = JSON.parse(
+      levelHookSettings("captain", "W:\\Code\\my repo", [
+        "C:\\Users\\p\\.bun\\bin\\bun.exe",
+        "W:\\Code\\FleetCommand\\src\\cli.ts",
+      ]),
+    ).hooks.PreToolUse[0].hooks[0].command as string;
+    expect(line).not.toContain("\\");
+    expect(line).toStartWith(
+      'C:/Users/p/.bun/bin/bun.exe W:/Code/FleetCommand/src/cli.ts guard level --level captain --repo "W:/Code/my repo"; c=$?;',
+    );
+  });
+
+  // Review 0010, finding 7: a level that cannot be held does not start with the full shell.
+  test("an Admiral, a Commodore or a Captain on a class that takes no hook is refused, and nothing starts", async () => {
+    for (const level of ["admiral", "commodore", "captain"] as const) {
+      let refused: unknown;
+      try {
+        loadLevelTemplate(level, { ...LOAD, class: "codex", classes: CLASSES });
+      } catch (e) {
+        refused = e;
+      }
+      expect(refused).toBeInstanceOf(LevelTemplateError);
+      const e = refused as LevelTemplateError;
+      expect(e.kind).toBe("shell_not_held");
+      expect(e.message).toContain("on codex cannot be held");
+      expect(e.message).toContain("nothing was started");
+      expect(e.message).toContain("--class claude-code");
+    }
+    // The launch itself refuses too, should a caller hand it such a class.
     const b = loadLevelTemplate("captain", { ...LOAD });
-    const c = levelLaunch(CODEX, b, { probe: () => null });
-    expect(c.extraArgs).toEqual([]);
-    const said = c.report.notSupported.join("\n");
-    expect(said).toContain("codex has no effort setting");
-    expect(said).toContain("shell limit: codex is not given the hook");
+    expect(() => levelLaunch(CODEX, b, { probe: () => null })).toThrow(
+      "cannot be held",
+    );
+    // The First Mate and the Orchestrator are not held, so another class is theirs to take.
+    expect(
+      loadLevelTemplate("machine", {
+        ...LOAD,
+        class: "codex",
+        classes: CLASSES,
+      }).className,
+    ).toBe("codex");
+    // Through the command: a Ship whose own class is codex gives a codex Captain (finding 6:
+    // the Ship's class comes before the template's), which is refused; --class wins over both.
+    const repo = await sampleRepo();
+    const log = readBridgeLog(repo, "ship", OPTS);
+    if (log === undefined) throw new Error("no bridge log");
+    writeBridgeLog(repo, { ...log, ship_class: "codex" }, OPTS);
+    const captain = (args: string[]) =>
+      cli(
+        (a, io) =>
+          runCaptainCommand(a, {
+            ...io,
+            home: base,
+            classes: CLASSES,
+            install: false,
+            window: null,
+            connect: async () => {
+              throw new Error("the core must not be reached");
+            },
+          }),
+        args,
+      );
+    const start = await captain([
+      "start",
+      "ship",
+      "--repo",
+      repo,
+      "--headless",
+    ]);
+    expect(start.code).toBe(1);
+    expect(start.err).toContain("shell_not_held");
+    expect(start.err).toContain("the Captain on codex cannot be held");
+    expect(start.err).not.toContain("the core must not be reached");
+    const shown = await captain([
+      "brief",
+      "ship",
+      "--repo",
+      repo,
+      "--class",
+      "claude-code",
+    ]);
+    expect(shown.code).toBe(0);
+    expect(shown.out).toContain("2. provider and model: claude-code, opus");
+  });
+
+  // Review 0010, finding 6: --class, then the Ship's own class, then the template's.
+  test("a Captain's class: --class, else the Ship's own, else the template's", async () => {
+    expect(captainClassName("codex", "claude-code")).toBe("codex");
+    expect(captainClassName(undefined, "claude-code")).toBe("claude-code");
+    expect(captainClassName(undefined, undefined)).toBeUndefined();
+    expect(captainClassName(undefined, "")).toBeUndefined();
+    // A Ship on Perplexity's class gets its Captain there, not on the template's claude-code.
+
+    const repo = await sampleRepo();
+    const log = readBridgeLog(repo, "ship", OPTS);
+    if (log === undefined) throw new Error("no bridge log");
+    writeBridgeLog(repo, { ...log, ship_class: "perplexity" }, OPTS);
+    const r = await cli(
+      (a, io) =>
+        runCaptainCommand(a, {
+          ...io,
+          home: base,
+          classes: CLASSES,
+          install: false,
+          window: null,
+        }),
+      ["brief", "ship", "--repo", repo, "--model", "sonnet"],
+    );
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("2. provider and model: perplexity, sonnet");
+  });
+
+  // Review 0010, finding 8: taking the template's model off the First Mate's launch failed no test.
+  test("the First Mate's launch carries its template's model, with and without a stand-in program", () => {
+    const lim = levelLaunch(CLAUDE, loadLevelTemplate("machine", { ...LOAD }), {
+      probe: () => null,
+    });
+    const args = [
+      "--effort",
+      "high",
+      "--allowedTools=Read,Grep,Glob,Bash(fleetctl:*)",
+    ];
+    // The real program: the launch places the model itself.
+    expect(firstMateLaunchOptions("--model", lim)).toEqual({
+      model: "opus",
+      extraArgs: args,
+    });
+    // A stand-in program: its own arguments first, then the model, then the template's.
+    expect(
+      firstMateLaunchOptions("--model", lim, {
+        program: "bun",
+        args: ["fake.mjs"],
+      }),
+    ).toEqual({
+      program: "bun",
+      extraArgs: ["fake.mjs", "--model", "opus", ...args],
+    });
+    // --model for one run is the model that goes on the launch.
+    const sonnet = levelLaunch(
+      CLAUDE,
+      loadLevelTemplate("machine", { ...LOAD, model: "sonnet" }),
+      { probe: () => null },
+    );
+    expect(firstMateLaunchOptions("--model", sonnet).model).toBe("sonnet");
+  });
+
+  test("a worker's launch is still strict", () => {
+    const b = loadLevelTemplate("captain", { ...LOAD });
     const l = levelLaunch(CLAUDE, b, { probe: () => null });
     expect(l.report).toMatchObject({
       template: "captain",

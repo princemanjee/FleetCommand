@@ -13,6 +13,7 @@ import {
   type ShipClass,
 } from "./adapters.ts";
 import { agentsInWindow } from "./agent-window.ts";
+import { readBridgeLog } from "./bridge-log.ts";
 import {
   ackCaptainMessage,
   captainBrief,
@@ -132,6 +133,20 @@ function party(v: string | undefined, flag: string, dflt: Party): Party {
   );
 }
 
+/**
+ * The class a Captain's start asks for before its template is read: `--class`, else the Ship's
+ * own class from its bridge log. Undefined leaves it to the template (review 0010, finding 6).
+ */
+export function captainClassName(
+  flag: string | undefined,
+  shipClass: string | undefined,
+): string | undefined {
+  return (
+    flag ??
+    (shipClass === undefined || shipClass === "" ? undefined : shipClass)
+  );
+}
+
 /** Run `fleetctl captain ...`; returns the exit code. */
 export async function runCaptainCommand(
   args: string[],
@@ -228,17 +243,25 @@ export async function runCaptainCommand(
       );
     // The Captain's agent template (the project's copy wins): its class and model unless named
     // here for this run, and its effort, skills and tools on the launch.
+    // The class, in order: --class, the Ship's own (its bridge log, which a launch fills from
+    // the charter's default), then the template's.
     let build: LevelBuild | undefined;
-    if (verb === "start" || verb === "brief")
+    if (verb === "start" || verb === "brief") {
+      const root = findRepoRoot(repo, { home: o.home });
+      const className = captainClassName(
+        str("class"),
+        readBridgeLog(root, sprint, { home: o.home })?.ship_class,
+      );
       build = loadLevelTemplate("captain", {
-        repoRoot: findRepoRoot(repo, { home: o.home }),
-        ...(str("class") === undefined ? {} : { class: str("class") }),
+        repoRoot: root,
+        ...(className === undefined ? {} : { class: className }),
         ...(str("model") === undefined ? {} : { model: str("model") }),
         classes: o.classes ?? SHIP_CLASSES,
         ...(o.home === undefined ? {} : { home: o.home }),
         // Reading the brief installs nothing.
         install: verb === "brief" ? false : o.install,
       });
+    }
     if (verb === "brief") {
       o.out(captainBrief({ sprint, repo, build }, { home: o.home }).trimEnd());
       return 0;

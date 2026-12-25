@@ -115,7 +115,10 @@ export function commandParts(
       continue;
     }
     if (ch === "`" || (ch === "$" && next === "("))
-      return { refused: "it runs another command inside itself (` or $( )" };
+      return {
+        refused:
+          "it runs another command inside itself (a backtick or $( ); to send such marks as text, put the words in single quotes",
+      };
     if (quote === '"') {
       cur += ch;
       if (ch === "\\" && next !== undefined) cur += text[++i];
@@ -155,7 +158,22 @@ function plain(part: string): string {
   const m = /^(?:"([^"]+)"|'([^']+)'|(\S+))(.*)$/s.exec(part);
   if (m === null) return part;
   const program = (m[1] ?? m[2] ?? m[3] ?? "").replace(/\.exe$/i, "");
-  return `${program}${m[4] ?? ""}`;
+  let rest = m[4] ?? "";
+  // `git -C <folder> log` and `git --no-pager log` are `git log`: where it reads, not what it does.
+  if (program === "git")
+    for (;;) {
+      const o = /^\s+(?:-C\s+(?:"[^"]*"|'[^']*'|\S+)|--no-pager)(?=\s|$)/.exec(
+        rest,
+      );
+      if (o === null) break;
+      rest = rest.slice(o[0].length);
+    }
+  return `${program}${rest}`;
+}
+
+/** A read-only command's own way of writing a file: `git log --output=f`. */
+function writesFile(part: string): boolean {
+  return /^git\b/.test(part) && /(^|\s)--output(=|\s|$)/.test(part);
 }
 
 /**
@@ -175,6 +193,8 @@ export function checkLevelCommand(
       return no(
         `${denied} is run only by the First Mate or the owner; ask for it up the chain`,
       );
+    if (writesFile(part))
+      return no("--output writes a file, and an orchestrator changes none");
     if (!patterns.some((p) => under(part, p)))
       return no(
         `"${raw.length > 80 ? `${raw.slice(0, 80)}…` : raw}" is not one of the commands your template allows (${patterns.join(", ") || "none"})`,
