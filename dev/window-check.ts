@@ -48,17 +48,26 @@ import { statsSampler } from "../src/stats.ts";
 import { getVersion } from "../src/version.ts";
 import {
   type Capture,
+  countRows,
   judgeRun,
+  type Known,
+  LIMITS,
   type Part,
   partName,
   renderReport,
+  rowVerdict,
   SECONDS,
   type Truth,
 } from "../src/window-check.ts";
-import { pagesFor } from "../src/window-check-pages.ts";
+import {
+  type AppPages,
+  pagesFor,
+  uncovered,
+} from "../src/window-check-pages.ts";
 import { interruptedIn } from "../src/window-proof.ts";
 import { FakeStore } from "../test/fake-live-store.ts";
 import { openProofWindow, type ProofWindow } from "./proof-window.ts";
+import { pictureReader } from "./window-check-read.ts";
 
 /** The sample machine the window runs on, and the second machine. */
 export const HERE = "sample-mac";
@@ -145,6 +154,21 @@ export async function runWindowCheck(
     io.err(USAGE);
     return 2;
   }
+  // A page the check does not know, or no page at all, is refused: a run that looks at nothing must not end well.
+  const asked = option(argv, "--page");
+  if (argv.includes("--page")) {
+    const ids = pagesFor({ shop: SHOP, here: HERE }).map((p) => p.id);
+    const want = (asked ?? "").split(",").filter((s) => s !== "");
+    const strange = want.filter((p) => !ids.includes(p));
+    if (want.length === 0 || strange.length > 0) {
+      io.err(
+        want.length === 0
+          ? "window check: --page names no page"
+          : `window check: no page named ${strange.join(", ")}; the pages are: ${ids.join(", ")}`,
+      );
+      return 2;
+    }
+  }
   if (process.env[STORE]) return storeProgram();
   if (process.env[INNER]) return inner(argv, io);
   const platform = process.platform as Platform;
@@ -204,7 +228,9 @@ export async function runWindowCheck(
     FLEET_WINDOW_CHECK_HC: hc,
     FLEET_WINDOW_CHECK_COMMIT: commitOf(),
     FLEET_WINDOW_CHECK_SECRETS: join(tree, "secret-values.json"),
-    // fleetctl on the throwaway fleet calls this computer by the sample name (src/window-check-host.ts).
+    // Every program of the throwaway fleet loads the stand-ins first (dev/window-check-preload.ts): this computer goes
+    // by the sample name, and secrets go to the file above, never to the system's store. None of it is in the product.
+    BUN_OPTIONS: `--preload ${join(import.meta.dir, "window-check-preload.ts")}`,
     FLEET_WINDOW_CHECK_HOST: HERE,
     // What must be in no picture: this computer's name and the person's name and home folder. The driver looks for
     // them in every page's words.
@@ -522,10 +548,20 @@ async function inner(argv: string[], io: CheckIo): Promise<number> {
       timeout: 60_000,
       windowsHide: true,
     });
+  // What makes the run itself fail, whatever the pages show: a picture that was not taken, words that were not said,
+  // a true value that could not be read. Each is a red line in the frame's row.
+  const runFaults: string[] = [];
+  /** While the true values are read, a fleetctl answer that cannot be read fails the run. */
+  let readingTruth = false;
   const json = <T>(args: string[], fallback: T, cwd = shop, env = env1): T => {
+    const r = fc(args, cwd, env);
     try {
-      return JSON.parse(fc(args, cwd, env).out) as T;
+      return JSON.parse(r.out) as T;
     } catch {
+      if (readingTruth)
+        runFaults.push(
+          `a true value could not be read: fleetctl ${args.join(" ")} ${r.code === 0 ? "gave no JSON" : `ended with ${r.code}`}`,
+        );
       return fallback;
     }
   };
@@ -991,6 +1027,7 @@ local_allowed = false
         "HC_SESSION",
         "FLEET_WINDOW_CHECK_SECRETS",
         "FLEET_WINDOW_CHECK_HOST",
+        "BUN_OPTIONS",
         "PATH",
       ]
         .map((k) => `${k}='${env2[k]}'`)
@@ -1167,6 +1204,9 @@ local_allowed = false
       "window-words.json",
     );
     let tagN = 0;
+    /** The app's own list of pages, as the window says it with its words (palette.js). */
+    let appPages: AppPages | undefined;
+    let wordsAt: number | undefined;
     const words = async (): Promise<Part[]> => {
       // Asked up to four times: on a busy machine an answer was now and then not written within three seconds. The
       // last two times a picture is asked for first, which makes the hidden window run its waiting work.
@@ -1178,9 +1218,15 @@ local_allowed = false
           try {
             const w = JSON.parse(readFileSync(wordsFile, "utf8")) as {
               tag?: string;
+              at?: number;
               parts?: Part[];
+              pages?: AppPages;
             };
-            if (w.tag === tag) return w.parts ?? [];
+            if (w.tag === tag) {
+              wordsAt = w.at;
+              appPages = w.pages ?? appPages;
+              return w.parts ?? [];
+            }
           } catch {
             // not written yet, or half written
           }
@@ -1188,6 +1234,8 @@ local_allowed = false
         }
         note(`the window did not say its words within 3 s (asked ${ask}x)`);
       }
+      wordsAt = undefined;
+      runFaults.push("the window did not say its words, asked four times");
       return [];
     };
     await sleep(10_000); // the window's first read of the store, as after a start
@@ -1217,8 +1265,13 @@ local_allowed = false
         const picture = `${spec.id}-${second}s.png`;
         const r = sh(app, ["shot", join(out, picture)]);
         const tookAt = Math.round((Date.now() - from) / 100) / 10;
-        if (r.status !== 0) note(`${picture}: no picture: ${r.stderr.trim()}`);
+        const taken = r.status === 0 && existsSync(join(out, picture));
+        if (!taken) {
+          note(`${picture}: no picture: ${r.stderr.trim()}`);
+          runFaults.push(`${picture} was not taken`);
+        }
         const all = await words();
+        const clock = wordsAt;
         // The chat column is hidden on the full-width pages (toolbar.js MODES); what it drew before is not on the page.
         const noChat = Boolean(shared()["mp.chatHidden"]);
         const parts = noChat ? all.filter((p) => p.part !== "chat") : all;
@@ -1237,8 +1290,20 @@ local_allowed = false
         captures.push({
           second,
           at: tookAt,
-          picture: withheld === undefined ? picture : "",
+          picture: withheld === undefined && taken ? picture : "",
           ...(withheld === undefined ? {} : { withheld }),
+          ...(clock === undefined ? {} : { clock }),
+          // The store's count of values changes while the run goes: the status bar's figure is held against the count
+          // at this moment (every kind the pages read; the Ship's Log is a stream of its own).
+          ...(second >= LIMITS.complete
+            ? {
+                truth: {
+                  storeValues: Object.entries(await stats())
+                    .filter(([k]) => k !== "LOG")
+                    .reduce((n, [, v]) => n + v, 0),
+                },
+              }
+            : {}),
           parts,
           cut: Object.keys(now).filter((k) => (now[k] ?? 0) > (before[k] ?? 0)),
           ...(noChat ? { hidden: ["chat"] } : {}),
@@ -1249,7 +1314,8 @@ local_allowed = false
       io.out(`  ${spec.title}`);
     }
 
-    // ---- the truth, from fleetctl on each machine of the throwaway fleet
+    // ---- the truth, from fleetctl on each machine of the throwaway fleet. An answer that cannot be read fails the run.
+    readingTruth = true;
     type AgentRow = {
       address?: string;
       status?: string;
@@ -1309,6 +1375,77 @@ local_allowed = false
       clips: 2,
       chatLines: 2, // the owner's line to the team and the First Mate's answer, written above
     };
+    // More of the same fleet, for the numbers the pages show: agents by state, the open project's own, tasks by
+    // status, spend by day (fleetctl usage), and the machines that answer.
+    type TaskRow = { id?: string; title?: string; status?: string };
+    const tasksOf = (cwd: string, env: Env) =>
+      json<TaskRow[]>(["task", "list", "--json"], [], cwd, env);
+    const shopTasks = tasksOf(shop, env1);
+    const allTasks = [
+      ...shopTasks,
+      ...tasksOf(docs, env1),
+      ...(twoCores ? tasksOf(site, env2) : []),
+    ];
+    const state = (s: string, list = agents) =>
+      list.filter((a) => a.status === s).length;
+    const inShop = agents.filter((a) => (a.cwd ?? "").endsWith(SHOP));
+    const usage = json<{ days?: { day?: string; costUsd?: number }[] }>(
+      ["usage", "--json"],
+      {},
+    );
+    const today = new Date();
+    const dayOf = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const since = (days: number) => {
+      const from = new Date(today);
+      from.setDate(from.getDate() - days + 1);
+      return dayOf(from);
+    };
+    const cost = (from: string) =>
+      (usage.days ?? [])
+        .filter((d) => (d.day ?? "") >= from)
+        .reduce((n, d) => n + (d.costUsd ?? 0), 0)
+        .toFixed(2);
+    Object.assign(truth, {
+      idle: state("idle"),
+      blocked: state("blocked"),
+      agentsShop: inShop.length,
+      workingShop: state("working", inShop),
+      online: twoCores ? 2 : 1,
+      needYou: holds.length + state("blocked"),
+      tasks: allTasks.length,
+      tasksDone: allTasks.filter((t) => t.status === "done").length,
+      tasksOpen: allTasks.filter((t) => t.status !== "done").length,
+      tasksShop: shopTasks.length,
+      tasksShopDone: shopTasks.filter((t) => t.status === "done").length,
+      tasksShopDoing: shopTasks.filter((t) => t.status === "doing").length,
+      tasksShopTodo: shopTasks.filter((t) => t.status === "todo").length,
+      tasksShopBlocked: shopTasks.filter((t) => t.status === "blocked").length,
+      spendToday: cost(dayOf(today)),
+      spendWeek: cost(since(7)),
+      spendMonth: cost(`${dayOf(today).slice(0, 8)}01`),
+      spendAll: cost(""),
+    } satisfies Truth);
+    readingTruth = false;
+    // What the driver wrote itself: a number inside one of these texts is accounted for.
+    const known: Known = {
+      began: t0,
+      texts: [
+        ...new Set(
+          [
+            ...allTasks.flatMap((t) => [t.id ?? "", t.title ?? ""]),
+            ...agents.map((a) => a.name ?? ""),
+            ...(usage.days ?? []).map((d) => d.day ?? ""),
+            tree,
+            HERE,
+            AWAY,
+            SHOP,
+            DOCS,
+            SITE,
+          ].filter((s) => s.trim().length >= 3),
+        ),
+      ],
+    };
     note(
       `fleetctl says: ${Object.entries(truth)
         .map(([k, v]) => `${k} ${v}`)
@@ -1323,7 +1460,57 @@ local_allowed = false
 
     await end();
     note("closed: the window, the store and both cores");
-    const report = judgeRun(results, truth);
+    // ---- the pictures are read: a page may not be green over a picture of another page, or of text over text
+    const reader = pictureReader(tree);
+    if ("none" in reader)
+      note(`the pictures were not read: ${reader.none}. No page can be green.`);
+    else {
+      const last = results.flatMap((r) =>
+        r.captures.filter((c) => c.second >= LIMITS.complete && c.picture),
+      );
+      const read = reader.read(last.map((c) => join(out, c.picture)));
+      for (const c of last) {
+        const r = read.get(join(out, c.picture));
+        if (r) c.read = r;
+        else runFaults.push(`${c.picture} could not be read`);
+      }
+      note(`the text reader read ${read.size} of ${last.length} pictures`);
+    }
+    // ---- the app's own list of pages: one it has and the check has no row for is a red row
+    if (appPages === undefined)
+      runFaults.push("the window did not say which pages the app has");
+    const noRow = only ? [] : uncovered(appPages, pages);
+    for (const p of noRow)
+      results.push({
+        spec: {
+          id: `app-${p.key.replace(":", "-")}`,
+          title: `${p.title} (no row)`,
+          go: "",
+        },
+        captures: [],
+      });
+    const report = judgeRun(results, truth, known);
+    for (const p of noRow) {
+      const row = report.rows.find(
+        (r) => r.spec.id === `app-${p.key.replace(":", "-")}`,
+      );
+      if (row)
+        row.findings = [
+          {
+            rule: "missing",
+            second: 0,
+            part: "view",
+            text: `the app has the page ${p.key} and the check has no row for it: nothing about it was looked at`,
+          },
+        ];
+    }
+    for (const f of runFaults)
+      report.rows[0]?.findings.push({
+        rule: "missing",
+        second: 0,
+        part: "run",
+        text: f,
+      });
     // The runtime writes "interrupted" into the window's own log when it ends a step of FleetView: the red bar's cause.
     const cutLines = interruptedIn(out);
     if (cutLines.length > 0)
@@ -1333,7 +1520,9 @@ local_allowed = false
         part: "log",
         text: `the window's log says "interrupted" ${cutLines.length} time${cutLines.length === 1 ? "" : "s"} during the run; the first: ${cutLines[0]}`,
       });
-    failed = report.rows.filter((p) => p.findings.length > 0).length;
+    // A row that is red or not proven fails the run: a page is green only when everything on it was proven.
+    const rowsOf = countRows(report.rows);
+    failed = rowsOf.red + rowsOf.open;
     // Nothing of this computer goes into the report: the run's folder is named as such.
     const clean = (s: string) => {
       let t = s.split(tree).join("<run folder>");
@@ -1363,13 +1552,23 @@ local_allowed = false
     );
     writeFileSync(
       join(out, "report.json"),
-      clean(JSON.stringify({ truth, agents, pages: report.rows }, null, 1)),
+      clean(
+        JSON.stringify({ truth, known, agents, pages: report.rows }, null, 1),
+      ),
     );
-    for (const p of report.rows)
+    const MARK = {
+      red: "RED       ",
+      "not proven": "NOT PROVEN",
+      green: "GREEN     ",
+    };
+    for (const p of report.rows) {
+      const wrong = p.findings.filter((f) => f.level !== "unproven");
+      const open = p.findings.length - wrong.length;
       io.out(
-        `${p.findings.length ? "RED  " : "GREEN"} ${p.spec.title}${p.findings.length ? `: ${p.findings.map((f) => f.text).join("; ")}` : ""}`,
+        `${MARK[rowVerdict(p)]} ${p.spec.title}${wrong.length ? `: ${wrong.map((f) => f.text).join("; ")}` : ""}${open ? `${wrong.length ? "; and" : ":"} ${open} not proven` : ""}${p.frame || p.frameOpen ? `${p.findings.length ? ";" : ":"} the frame around it ${p.frame ? "has faults" : "is not proven"}` : ""}`,
       );
-    io.out(`${failed} of ${report.rows.length} rows red`);
+    }
+    io.out(rowsOf.line);
   } catch (e) {
     failed = failed || 1;
     io.err(

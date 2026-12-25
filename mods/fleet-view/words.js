@@ -71,6 +71,7 @@ export function wordsEnd(v, name) {
   if (!e) return;
   e.part = name;
   e.words = e.next ?? [];
+  e.marks = [...new Set(e.next?.marks ?? [])];
   e.drawing = false;
   W.open = (W.open ?? []).filter((a) => a !== e.next);
   W.cur = W.open[W.open.length - 1] ?? null;
@@ -78,6 +79,9 @@ export function wordsEnd(v, name) {
 
 /** A text drawn another way than as an element's child (a markdown block). */
 export function wordText(text) { keep(text); }
+
+/** Something the part drew that is not words: "skeleton" for the grey bars of a part still reading (ide.js). */
+export function wordMark(name) { if (on() && W.cur) (W.cur.marks ??= []).push(String(name)); }
 
 /** The part left the window (a dialog closed). */
 export function wordsGone(v) { W.parts.delete(v); }
@@ -89,12 +93,14 @@ export const wordsFile = () => `${String(appHome()).replace(/\\/g, "/")}/mods/fl
  * Answer `fleet-view.words:<tag>`: every part's words, into a file. Not into a kept value: setting one makes every part
  * draw again, so the check would change what it looks at (a Dashboard still grey looked drawn in the next picture).
  */
-export async function sayWords(tag) {
+export async function sayWords(tag, more = {}) {
   if (!on()) return;
   const said = JSON.stringify({
     tag: String(tag),
     at: Date.now(),
-    parts: [...W.parts.values()].map((e) => ({ part: e.part, words: [...e.words], drawing: e.drawing })),
+    parts: [...W.parts.values()].map((e) => ({ part: e.part, words: [...e.words], drawing: e.drawing, ...(e.marks?.length ? { marks: e.marks } : {}) })),
+    // What the caller adds: the app's own list of pages (palette.js).
+    ...more,
   });
   try {
     const file = wordsFile();

@@ -6,6 +6,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { T } from "./tokens.js";
 import { clear } from "./lib.js";
+import { wordMark } from "./words.js";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const pad = (n) => String(n).padStart(2, "0");
@@ -76,6 +77,8 @@ export function emptyLine(t, id, text, action) {
 // Skeleton lines while data loads (instead of a blank flash): n rows of quiet bars.
 const WIDTHS = [62, 48, 70, 40, 56, 66, 44, 52];
 export function skeleton(t, n = 5, { avatar = true, h = T.h.row } = {}) {
+  // In a window check's own window the part says that it drew grey bars (words.js); nothing anywhere else.
+  wordMark("skeleton");
   return v_flex().w_full().children(Array.from({ length: n }, (_, i) => h_flex().h(h).px(T.sp.md).gap(T.sp.md).items_center()
     .when(avatar, (e) => e.child(div().flex_none().size(16).rounded_full().bg(t.raised)))
     .child(div().flex_none().w(110).h(8).rounded(T.r.chip).bg(t.raised))
