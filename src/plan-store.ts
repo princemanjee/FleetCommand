@@ -27,6 +27,7 @@ import {
 import { type FoldResult, foldPlan } from "./plan-fold.ts";
 import { syncHomeSoon } from "./plan-home.ts";
 import { conflictKey, type PlanConflict, recordGone } from "./plan-merge.ts";
+import { oldPending, settleOld } from "./plan-old.ts";
 import {
   type Incoming,
   incoming,
@@ -941,6 +942,8 @@ function settleShared(
   file: string,
   local: Plan | undefined,
 ): Incoming | undefined {
+  // What an older build wrote under the plan's old name comes into the shared plan first (src/plan-old.ts).
+  if (sharingOn(root)) settleOld(root);
   const inc = incoming(root, local);
   if (inc !== undefined) return takeIncoming(root, file, inc);
   if (local !== undefined && isUnshared(root) && sharingOn(root))
@@ -964,8 +967,9 @@ export function readPlan(root: string, o: PlanOptions = {}): Plan | undefined {
   const file = planPath(root, o);
   const local = readLocal(file);
   const r = normalizePath(root, { platform: plat(o), home: o.home });
+  const late = sharingOn(r) && oldPending(r);
   const inc = incoming(r, local);
-  if (inc === undefined && !isUnshared(r)) return local;
+  if (inc === undefined && !late && !isUnshared(r)) return local;
   const taken = tryWithLedgerLockSync(file, () => {
     // Read both files again under the lock: a write to either may have landed since. Only the local one used to be
     // looked at, so a copy another machine had just sent was written over (task P30.SS1.SH1.T76).

@@ -56,6 +56,7 @@ import {
   type SharedPlan,
   stable,
 } from "./plan-merge.ts";
+import { OLD_PLAN_REL, settleOld } from "./plan-old.ts";
 import {
   covers,
   keptBefore,
@@ -78,13 +79,23 @@ import { refuseRealWrite } from "./test-guard.ts";
 
 /** The folder of the shared plan at a repository's root; tracked by git, unlike `.fleet/`. */
 export const PLAN_DIR = ".fleet-plan";
-export const SHARED_PLAN_FILE = "plan.json";
-/** The git merge driver's name, in `.fleet-plan/.gitattributes` and the checkout's git config. */
+/**
+ * The shared plan, relative to the repository (task P30.SS1.SH1.T76): a name no FleetCommand before this one knows, so
+ * none can write over it. The file they know, `.fleet-plan/plan.json`, is a copy and an inbox (src/plan-old.ts).
+ */
+export const SHARED_PLAN_REL = `${PLAN_DIR}/v2/plan.json`;
+/**
+ * The git merge drivers' names, in each folder's `.gitattributes` and the checkout's git config. The shared plan has
+ * its own: an older build registers the first one only, so its merge is never run on this file.
+ */
 export const MERGE_DRIVER = "fleet-plan";
-const ATTRIBUTES = `${SHARED_PLAN_FILE} merge=${MERGE_DRIVER}\n`;
+const MERGE_DRIVERS = [
+  { dir: PLAN_DIR, name: MERGE_DRIVER },
+  { dir: `${PLAN_DIR}/v2`, name: `${MERGE_DRIVER}-2` },
+];
 
 export function sharedPlanPath(root: string): string {
-  return join(root, PLAN_DIR, SHARED_PLAN_FILE);
+  return join(root, PLAN_DIR, "v2", "plan.json");
 }
 
 function ledgerFile(root: string, name: string): string {
@@ -93,11 +104,11 @@ function ledgerFile(root: string, name: string): string {
 
 /** The shared plan as this machine last wrote or took it: the base of the next merge. */
 export function basePath(root: string): string {
-  return ledgerFile(root, "plan.shared-base.json");
+  return ledgerFile(root, "plan.v2-shared-base.json");
 }
 /** The shared file's size and time when it last matched the base, so a plain read need not read it. */
 function seenPath(root: string): string {
-  return ledgerFile(root, "plan.shared-seen");
+  return ledgerFile(root, "plan.v2-shared-seen");
 }
 /** This machine's own plan from before the first merge with a shared one. */
 export function beforeSharedPath(root: string): string {
@@ -218,6 +229,8 @@ export async function swapShared(
     ? ledgerFile(root, "plan.json")
     : file;
   return withLedgerLock(lock, {}, () => {
+    // What an older build wrote comes in first: then this is not the copy that was read, and the caller merges again.
+    if (settleOld(root) === "blocked") return "changed";
     const now = readText(file);
     if (planTextHash(now) !== expect || o.still?.() === false) return "changed";
     if (now !== text) {
@@ -226,6 +239,7 @@ export async function swapShared(
       remember(root, text);
     }
     o.also?.();
+    settleOld(root);
     return "written";
   });
 }
@@ -454,19 +468,25 @@ export function mergeDriverCommand(): string {
 
 /** Name the merge driver for git in this checkout (config) and in the repository (`.fleet-plan/.gitattributes`). */
 export function ensureMergeDriver(root: string): void {
-  const attrs = join(root, PLAN_DIR, ".gitattributes");
-  if (readText(attrs) !== ATTRIBUTES) {
-    mkdirSync(join(root, PLAN_DIR), { recursive: true });
-    writeFileSync(attrs, ATTRIBUTES);
+  for (const { dir, name } of MERGE_DRIVERS) {
+    const attrs = join(root, dir, ".gitattributes");
+    const text = `plan.json merge=${name}\n`;
+    if (readText(attrs) === text) continue;
+    mkdirSync(join(root, dir), { recursive: true });
+    writeFileSync(attrs, text);
   }
   if (driverDone.has(root)) return;
   driverDone.add(root);
+  for (const { name } of MERGE_DRIVERS) registerDriver(root, name);
+}
+
+function registerDriver(root: string, name: string): void {
   const want = mergeDriverCommand();
   const have = runGitHidden(root, [
     "config",
     "--local",
     "--get",
-    `merge.${MERGE_DRIVER}.driver`,
+    `merge.${name}.driver`,
   ]);
   // A driver set by the installed fleetctl stays when this run is from source.
   if (have.code === 0 && (have.out === want || want.startsWith("fleetctl ")))
@@ -475,14 +495,14 @@ export function ensureMergeDriver(root: string): void {
   const set = runGitHidden(root, [
     "config",
     "--local",
-    `merge.${MERGE_DRIVER}.driver`,
+    `merge.${name}.driver`,
     want,
   ]);
   if (set.code === 0)
     runGitHidden(root, [
       "config",
       "--local",
-      `merge.${MERGE_DRIVER}.name`,
+      `merge.${name}.name`,
       "fleetctl plan merge (task P8.SS1.SH1.T90)",
     ]);
 }
@@ -512,6 +532,8 @@ export function writeShared(
   stored?: () => void,
 ): "written" | "same" | "unreadable" | "moved" {
   const file = sharedPlanPath(root);
+  // A plan shared under the old name only, and not readable: nothing takes its place (task P30.SS1.SH1.T73).
+  if (!existsSync(file) && settleOld(root) === "blocked") return "unreadable";
   const text = sealedText(root, plan, conflicts);
   ensureMergeDriver(root);
   const had = readText(file);
@@ -533,6 +555,8 @@ export function writeShared(
   stored?.();
   if (readText(basePath(root)) !== text) writeAtomic(basePath(root), text);
   noteSeen(root);
+  // The copy for older builds. What one wrote meanwhile is taken in now, and by this machine's plan at its next read.
+  settleOld(root);
   clearUnshared(root);
   if (changed) commitSharedSoon(root);
   return changed ? "written" : "same";
@@ -625,17 +649,19 @@ export function runMergeDriver(
   if (problems.length > 0)
     return { code: 1, line: `not merged: ${problems.slice(0, 3).join("; ")}` };
   // git runs the driver in the checkout it merges in.
+  // The file older builds know keeps its marks and gets no seal: what one of them changed is still to be taken in.
+  const marked = r.plan.conflicts?.some((c) => c.kind === "copy") === true;
   writeFileSync(
     oursFile,
-    sealedText(o.root ?? process.cwd(), plan, r.plan.conflicts),
+    marked
+      ? serializeShared(plan, r.plan.conflicts)
+      : sealedText(o.root ?? process.cwd(), plan, r.plan.conflicts),
   );
   return {
     code: 0,
     line: `merged the plan: ${r.added.length} conflict${r.added.length === 1 ? "" : "s"} listed for the First Mate`,
   };
 }
-
-const SHARED_REL = `${PLAN_DIR}/${SHARED_PLAN_FILE}`;
 
 /**
  * The merged text to write over the shared file `now` holds: `merged` (git's three stages merged), or, when a plan
@@ -671,10 +697,21 @@ export async function finishUnmergedPlan(
   root: string,
   o: { machine?: string; now?: string } = {},
 ): Promise<string | undefined> {
-  const u = runGitHidden(root, ["ls-files", "-u", "--", SHARED_REL]);
+  let line: string | undefined;
+  for (const rel of [OLD_PLAN_REL, SHARED_PLAN_REL])
+    line = (await finishUnmerged(root, rel, o)) ?? line;
+  return line;
+}
+
+async function finishUnmerged(
+  root: string,
+  rel: string,
+  o: { machine?: string; now?: string },
+): Promise<string | undefined> {
+  const u = runGitHidden(root, ["ls-files", "-u", "--", rel]);
   if (u.code !== 0 || u.out === "") return undefined;
   const stage = (n: number) => {
-    const r = runGitHidden(root, ["show", `:${n}:${SHARED_REL}`]);
+    const r = runGitHidden(root, ["show", `:${n}:${rel}`]);
     return r.code === 0 ? r.out : undefined;
   };
   const tmp = join(root, SILO_DIR, `plan-merge-${process.pid}`);
@@ -695,12 +732,12 @@ export async function finishUnmergedPlan(
     const merged = readFileSync(files[1] as string, "utf8");
     const ours = stage(2);
     await withLedgerLock(ledgerFile(root, "plan.json"), {}, () => {
-      const file = sharedPlanPath(root);
+      const file = join(root, rel);
       const now = readText(file);
       writeAtomic(file, withLateWrites(ours, merged, now, { ...o, root }));
     });
     clearUnreadable(root, "here");
-    runGitHidden(root, ["add", "--", SHARED_REL]);
+    runGitHidden(root, ["add", "--", rel]);
     const left = runGitHidden(root, ["diff", "--name-only", "--diff-filter=U"]);
     const inMerge =
       runGitHidden(root, ["rev-parse", "-q", "--verify", "MERGE_HEAD"]).code ===

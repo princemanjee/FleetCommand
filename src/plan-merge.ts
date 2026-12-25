@@ -52,7 +52,8 @@ export interface PlanConflict {
     | "duplicate"
     | "restored"
     | "gone"
-    | "seal";
+    | "seal"
+    | "copy";
   /** The item (its id after the merge). */
   id: string;
   /** The field, for kind "field". */
@@ -415,7 +416,7 @@ export interface MergeResult {
   renamed: Array<{ from: string; to: string; side: "ours" | "theirs" }>;
 }
 
-const STATUS_RANK: Record<Status, number> = {
+export const STATUS_RANK: Record<Status, number> = {
   backlog: 0,
   todo: 1,
   blocked: 2,
@@ -423,7 +424,7 @@ const STATUS_RANK: Record<Status, number> = {
   review: 4,
   done: 5,
 };
-const HOLD_RANK: Record<HoldState, number> = {
+export const HOLD_RANK: Record<HoldState, number> = {
   open: 0,
   deferred: 1,
   answered: 2,
@@ -455,7 +456,7 @@ function sameIdentity(a: PlanItem, b: PlanItem): boolean {
   return a.level === b.level && norm(a.title) === norm(b.title);
 }
 
-function short(v: unknown): string {
+export function short(v: unknown): string {
   const s = typeof v === "string" ? v : JSON.stringify(v);
   if (s === undefined) return "(none)";
   const one = s.replace(/\s+/g, " ");
@@ -963,7 +964,9 @@ function mergeConflicts(
       continue;
     }
     const k = conflictKey(c);
-    if (base.has(k) && (!os.has(k) || !ts.has(k))) continue; // cleared on one side
+    // Cleared on one side. A mark is not (src/plan-old.ts): the merge is made from both copies.
+    if (c.kind !== "copy" && base.has(k) && (!os.has(k) || !ts.has(k)))
+      continue;
     // Acknowledged on either side stays acknowledged.
     if (out.get(k)?.acknowledged === true) continue;
     out.set(k, c);

@@ -11,7 +11,7 @@
 // that is not the home, a detached `fleetctl plan sync --home` merges its copy with the home's over herdr-core's file
 // calls (the same link `fleetctl sync` uses, never git's remote, so a public repository's plan stays private) and
 // writes the result to both sides; each side's next plan read takes it in, as after a pull (src/plan-share.ts).
-// The merge is three-way against the text both sides last agreed (`.fleet/ledger/plan.home-base.json`), with the
+// The merge is three-way against the text both sides last agreed (`.fleet/ledger/plan.v2-home-base.json`), with the
 // home's value winning a tie. The first time a machine meets the home there is no such text: its copy is folded in
 // (src/plan-fold.ts), so the work both made joins and the rest is added, each move recorded.
 //
@@ -31,13 +31,13 @@ import {
 } from "./fleet-home.ts";
 import { stripBom } from "./paths.ts";
 import { foldPlan } from "./plan-fold.ts";
+import { oldPending } from "./plan-old.ts";
 import {
   isUnshared,
-  PLAN_DIR,
   parseShared,
   planTextHash,
   planTextProblem,
-  SHARED_PLAN_FILE,
+  SHARED_PLAN_REL,
   sealedText,
   sharedPlanPath,
   stripConflicts,
@@ -116,7 +116,7 @@ function safeHost(): string {
 
 /** The plan text this machine and the home last agreed on: the base of the next merge with the home. */
 export function homeBasePath(root: string): string {
-  return join(root, ".fleet", "ledger", "plan.home-base.json");
+  return join(root, ".fleet", "ledger", "plan.v2-home-base.json");
 }
 
 function readText(file: string): string | undefined {
@@ -206,7 +206,7 @@ export function homeAway(
 ): HomeSyncResult {
   noteUnreadable(root, {
     where: "home-away",
-    file: `the plan home ${o.homeName}'s ${PLAN_DIR}/${SHARED_PLAN_FILE}`,
+    file: `the plan home ${o.homeName}'s ${SHARED_PLAN_REL}`,
     why,
     ...(o.now === undefined ? {} : { now: o.now }),
   });
@@ -248,7 +248,7 @@ export async function syncWithHome(
   // Both copies stay as they are, and it is recorded for doctor and the First Mate until a sync gets through.
   noteUnreadable(root, {
     where: "home-busy",
-    file: `the plan home ${o.homeName}'s ${PLAN_DIR}/${SHARED_PLAN_FILE}`,
+    file: `the plan home ${o.homeName}'s ${SHARED_PLAN_REL}`,
     why,
     ...(o.now === undefined ? {} : { now: o.now }),
   });
@@ -264,9 +264,9 @@ async function syncWithHomeOnce(
   home: OtherSide,
   o: { machine: string; homeName: string; now?: string },
 ): Promise<HomeSyncResult | undefined> {
-  const rel = `${PLAN_DIR}/${SHARED_PLAN_FILE}`;
-  // A save here that was stopped before it was shared goes along.
-  if (isUnshared(root)) readPlan(root);
+  const rel = SHARED_PLAN_REL;
+  // A save here that was stopped before it was shared goes along, and what an older build wrote here.
+  if (isUnshared(root) || oldPending(root)) readPlan(root);
   const seen = snapshotHere(root);
   const hereText = seen.text;
   // The base changes only in a sync's locked write, which checks `seen` first.

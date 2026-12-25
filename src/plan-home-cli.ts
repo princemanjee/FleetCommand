@@ -22,6 +22,8 @@ import {
   setPlanHome,
   syncWithHome,
 } from "./plan-home.ts";
+import { OLD_PLAN_REL } from "./plan-old.ts";
+import { SHARED_PLAN_REL } from "./plan-share.ts";
 import { tellFirstMateOfUnreadable } from "./plan-unreadable.ts";
 import type { OtherSide } from "./private-share.ts";
 import { listSectors, withClient } from "./sector.ts";
@@ -321,7 +323,8 @@ export async function readPlanFrom(
     )?.name ?? (root.split(/[\\/]/).filter(Boolean).pop() as string);
   const pick = async (side: OtherSide): Promise<string> => {
     const text =
-      (await side.read(".fleet-plan/plan.json")) ??
+      (await side.read(SHARED_PLAN_REL)) ??
+      (await side.read(OLD_PLAN_REL)) ??
       (await side.read(".fleet/ledger/plan.json"));
     if (text === undefined)
       throw new Error(`${sector} holds no plan for ${dock}`);

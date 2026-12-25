@@ -27,14 +27,18 @@ import {
   RANK,
   readDecisionFiles,
   SHARED_DIRS,
-  SHARED_PLAN_DIR,
   sameDecision,
   thisMachine,
 } from "./decision-files.ts";
 import { runGitHidden } from "./git-run.ts";
 import { stripBom } from "./paths.ts";
 import { type MergeResult, mergePlans } from "./plan-merge.ts";
-import { parseShared, serializeShared, stripConflicts } from "./plan-share.ts";
+import {
+  parseShared,
+  SHARED_PLAN_REL,
+  serializeShared,
+  stripConflicts,
+} from "./plan-share.ts";
 import { validatePlan } from "./plan-store.ts";
 import {
   hasGitHubOrigin,
@@ -363,7 +367,8 @@ function carry(
   let renamed: MergeResult["renamed"] = [];
   try {
     mkdirSync(scratch, { recursive: true });
-    const planFile = `${SHARED_PLAN_DIR}/plan.json`;
+    // The shared plan. Its copy for older builds is not merged: origin's stands, and each checkout makes its own.
+    const planFile = SHARED_PLAN_REL;
     // The plan first: an id both sides gave to different items is moved, and its decision file with it.
     const ordered = [...changed].sort(
       (a, b) => Number(b === planFile) - Number(a === planFile),
