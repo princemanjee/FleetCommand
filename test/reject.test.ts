@@ -156,7 +156,7 @@ test("rejecting puts the owner's words in the agent's inbox, and the task goes b
   const listed = await inbox(["list", "T1", "--root", repo], repo);
   expect(listed.code).toBe(0);
   expect(listed.out).toEqual([
-    "0001  [accepted]  the readme line is in the wrong place",
+    "0001  not read yet, sent just now  the readme line is in the wrong place",
   ]);
 });
 
