@@ -63,7 +63,14 @@ import {
   openDocsQuestion,
   publishTip,
 } from "./docs-publish.ts";
-import { runAutoPublish, syncDocs } from "./docs-publish-auto.ts";
+import {
+  runAutoPublish,
+  STANDING_ANSWERS,
+  type StandingAnswer,
+  setStandingAnswer,
+  standingAnswer,
+  syncDocs,
+} from "./docs-publish-auto.ts";
 import { runPublishJob } from "./docs-publish-run.ts";
 import { listSpacedocks } from "./fleet-home.ts";
 import { landStatus, waitingLine } from "./land.ts";
@@ -938,6 +945,7 @@ export const HOLD_USAGE = [
   "       fleetctl hold list [--json]",
   "       fleetctl hold publish-docs <id> [--commit <sha>]  (the docs update decision: publish where Docker answers and keep the outcome on it)",
   "       fleetctl hold auto-publish-docs [--commit <sha>]  (the automatic docs publish a manuals merge starts; [docs] auto_publish in ops.toml)",
+  "       fleetctl hold docs-answer [publish|not-now|ask]  (show or change the owner's standing answer to the docs question)",
   "       fleetctl hold sync  (bring the decisions on file in .fleet-decisions/ and the plan together; bearings does it too)",
   "       fleetctl hold commit [--no-push]  (commit the changed decision files on the checkout's branch, then push when only decisions wait to go; hold and answer start it)",
   "       every command also takes --root <path> (default: the current folder's repository)",
@@ -1226,6 +1234,39 @@ async function autoPublishDocsCommand(
   }
 }
 
+/**
+ * `fleetctl hold docs-answer <publish|not-now|ask>` (task P30.SS2.SH5.T6): change the owner's standing answer
+ * to "publish the docs update?"; with no argument, say what it is. Refused to agents, as answering is.
+ */
+async function docsAnswerCommand(
+  args: string[],
+  o: HoldCommandOptions,
+): Promise<number> {
+  const name = "fleetctl hold docs-answer";
+  try {
+    const f = parseFlags(args, ["root"], []);
+    const po = pathOpts(o);
+    const root = findRepoRoot(one(f, "root") ?? o.cwd ?? ".", po);
+    const [value, ...more] = f.positional;
+    if (value === undefined) {
+      o.out(standingAnswer(root, po));
+      return 0;
+    }
+    if (
+      more.length > 0 ||
+      !(STANDING_ANSWERS as readonly string[]).includes(value)
+    )
+      throw new PlanError(`give one of: ${STANDING_ANSWERS.join(", ")}`);
+    await refuseAgentAnswer(root, o);
+    await setStandingAnswer(root, value as StandingAnswer, po);
+    await syncDocs(root, po);
+    o.out(`docs update standing answer: ${value}`);
+    return 0;
+  } catch (e) {
+    return fail(o, name, e);
+  }
+}
+
 /** `fleetctl hold sync | commit` (task P8.SS1.SH1.T84). */
 async function decisionFilesCommand(
   sub: "sync" | "commit",
@@ -1318,6 +1359,7 @@ export async function runHoldCommand(
   if (sub === "publish-docs") return publishDocsCommand(args.slice(1), o);
   if (sub === "auto-publish-docs")
     return autoPublishDocsCommand(args.slice(1), o);
+  if (sub === "docs-answer") return docsAnswerCommand(args.slice(1), o);
   if (sub === "sync" || sub === "commit")
     return decisionFilesCommand(sub, args.slice(1), o);
   const verb =

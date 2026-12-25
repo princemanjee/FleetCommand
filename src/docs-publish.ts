@@ -234,13 +234,13 @@ export function docsOptions(): DecisionOption[] {
       text: PUBLISH_OPTION,
       recommended: true,
       reason:
-        "Runs bun run pages:publish once for every change listed: the site is built where Docker answers (this machine, else the Mac) and pushed to gh-pages from there; GitHub Actions is never used. The Decisions page shows whether it published or why not.",
+        "Runs bun run pages:publish once for every change listed: the site is built where Docker answers (this machine, else the Mac) and pushed to gh-pages from there; GitHub Actions is never used. The Decisions page shows whether it published or why not. Your answer holds: later manuals changes publish with no new question, until you change it (tell the First Mate).",
     },
     {
       text: LATER_OPTION,
       recommended: false,
       reason:
-        "Nothing is built or published. The changes stay counted, and the next manuals change brings this decision back listing all of them.",
+        "Nothing is built or published, and you are not asked again; the changes stay counted. Your answer holds until you change it (tell the First Mate).",
     },
   ];
 }
@@ -623,7 +623,10 @@ export async function afterDocsAnswer(
   });
   if (found === undefined) return undefined;
   if (found.hold?.answer?.chosen?.includes(PUBLISH_OPTION) !== true)
-    return "docs update not published; the next manuals change asks again, listing every change since the last publish";
+    return found.hold?.answer?.by === "fleet-admiral" &&
+      found.hold.answer.chosen?.includes(LATER_OPTION)
+      ? "docs update not published, and not asked again until this answer is changed (fleetctl hold docs-answer publish|ask)"
+      : "docs update not published; the next manuals change asks again, listing every change since the last publish";
   // Only the plan home publishes (task P10.SS1.SH1.T175): a container or another machine's copy never does.
   if (!(o.raises ?? raisesDocsDecision()))
     return "docs update not published here: only the plan home publishes; answer the plan home's question";

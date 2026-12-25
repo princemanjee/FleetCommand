@@ -1,0 +1,213 @@
+// Task P30.SS2.SH5.T6: "Publish the docs update?" is asked once. The owner's answer holds until it is
+// changed: after "Publish" later manuals changes publish with no new question, after "Not now" they are only
+// counted, and a First Mate's answer never counts as the owner's. Throwaway repositories; the publish is a
+// stand-in.
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { commission } from "../src/commission.ts";
+import { setPublishStatus } from "../src/docs-publish.ts";
+import {
+  type AutoStarter,
+  runAutoPublish,
+  setStandingAnswer,
+  syncDocs,
+} from "../src/docs-publish-auto.ts";
+import { answerHold } from "../src/hold.ts";
+import { type PlanItem, requirePlan } from "../src/plan-store.ts";
+
+setDefaultTimeout(120_000);
+const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-docs-standing-")));
+process.env.FLEET_HOME = join(base, "home");
+afterAll(() => rmSync(base, { recursive: true, force: true }));
+
+function git(cwd: string, ...args: string[]): string {
+  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
+  return r.stdout.trim();
+}
+
+function commit(dir: string, rel: string) {
+  const file = join(dir, rel);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, `${rel}\n`);
+  git(dir, "add", rel);
+  git(dir, "commit", "-q", "-m", `change ${rel}`);
+  return git(dir, "rev-parse", "HEAD");
+}
+
+let n = 0;
+function repo(): string {
+  const dir = join(base, `repo${++n}`);
+  mkdirSync(dir);
+  git(dir, "init", "-q", "-b", "main");
+  git(dir, "config", "user.email", "t@example.invalid");
+  git(dir, "config", "user.name", "t");
+  writeFileSync(
+    join(dir, "package.json"),
+    `${JSON.stringify({ name: "x", scripts: { "pages:publish": "echo" } })}\n`,
+  );
+  git(dir, "add", "package.json");
+  git(dir, "commit", "-q", "-m", "init");
+  commission(dir);
+  mkdirSync(join(dir, ".fleet", "ledger"), { recursive: true });
+  writeFileSync(
+    join(dir, ".fleet", "ledger", "plan.json"),
+    `${JSON.stringify({ title: "t", project: "p", labels: { epic: "Planet", feature: "Space Station", sprint: "Ship", task: "Task", item: "Target" }, items: [] })}\n`,
+  );
+  return dir;
+}
+
+function starter(): { start: AutoStarter; started: string[] } {
+  const started: string[] = [];
+  return {
+    started,
+    start: (_root, c) => {
+      started.push(c);
+      return process.pid;
+    },
+  };
+}
+
+const docsHolds = (dir: string): PlanItem[] =>
+  requirePlan(dir).items.filter((i) =>
+    i.hold?.source?.startsWith("docs-publish:"),
+  );
+const open = (dir: string) =>
+  docsHolds(dir).filter((i) => i.hold?.state !== "answered");
+
+/** A repository whose first manuals change opened the one question. */
+async function asked(start: AutoStarter) {
+  const dir = repo();
+  await syncDocs(dir, { autoStart: start });
+  const c1 = commit(dir, "docs/a.md");
+  await syncDocs(dir, { autoStart: start });
+  expect(open(dir)).toHaveLength(1);
+  return { dir, c1, id: open(dir)[0]?.id as string };
+}
+
+function answer(
+  dir: string,
+  id: string,
+  option: string,
+  by: "fleet-admiral" | "first-mate" = "fleet-admiral",
+) {
+  return answerHold(dir, { id, option, words: option, by });
+}
+
+const status = (
+  dir: string,
+  id: string,
+  state: "running" | "published" | "failed",
+  commit: string,
+) =>
+  setPublishStatus(dir, id, {
+    state,
+    line: state,
+    at: new Date().toISOString(),
+    commit,
+  });
+
+const publish = (dir: string, c: string) =>
+  runAutoPublish(dir, c, {
+    places: {
+      places: [
+        {
+          where: "this machine (pc)",
+          docker: async () => ({ ok: true, why: "1" }),
+          publish: async () => ({ code: 0, output: "ok" }),
+        },
+      ],
+      skipped: [],
+    },
+  });
+
+describe("the docs question is asked once", () => {
+  test("after Publish, two later manuals changes publish and open no question", async () => {
+    const s = starter();
+    const { dir, id, c1 } = await asked(s.start);
+    await answer(dir, id, "Publish the docs update");
+    await status(dir, id, "published", c1);
+    for (const f of ["docs/b.md", "docs/c.md"]) {
+      const c = commit(dir, f);
+      expect((await syncDocs(dir, { autoStart: s.start })).outcome).toBe(
+        "started",
+      );
+      await publish(dir, c);
+      expect(open(dir)).toEqual([]);
+    }
+    expect(s.started).toHaveLength(2);
+    expect(docsHolds(dir)).toHaveLength(1);
+  });
+
+  test("a merge while the answered publish runs starts no second publish", async () => {
+    const s = starter();
+    const { dir, id, c1 } = await asked(s.start);
+    await answer(dir, id, "Publish the docs update");
+    await status(dir, id, "running", c1);
+    commit(dir, "docs/b.md");
+    expect((await syncDocs(dir, { autoStart: s.start })).outcome).toBe(
+      "running",
+    );
+    expect(s.started).toEqual([]);
+  });
+
+  test("a failed answered publish is not retried until the branch moves", async () => {
+    const s = starter();
+    const { dir, id, c1 } = await asked(s.start);
+    await answer(dir, id, "Publish the docs update");
+    await status(dir, id, "failed", c1);
+    expect((await syncDocs(dir, { autoStart: s.start })).outcome).toBe(
+      "failed-before",
+    );
+    const c2 = commit(dir, "docs/b.md");
+    await syncDocs(dir, { autoStart: s.start });
+    expect(s.started).toEqual([c2]);
+  });
+
+  test("after Not now, later changes publish nothing and ask nothing", async () => {
+    const s = starter();
+    const { dir, id } = await asked(s.start);
+    await answer(dir, id, "Not now");
+    for (const f of ["docs/b.md", "docs/c.md"]) {
+      commit(dir, f);
+      await syncDocs(dir, { autoStart: s.start });
+      expect(open(dir)).toEqual([]);
+    }
+    expect(s.started).toEqual([]);
+  });
+
+  test("a First Mate's answer is not the owner's: the next change asks", async () => {
+    const s = starter();
+    const { dir, id } = await asked(s.start);
+    await answer(dir, id, "Not now", "first-mate");
+    commit(dir, "docs/b.md");
+    await syncDocs(dir, { autoStart: s.start });
+    expect(open(dir)).toHaveLength(1);
+  });
+
+  test("the owner changes the answer: publish, ask, or not now", async () => {
+    const s = starter();
+    const { dir, id } = await asked(s.start);
+    await answer(dir, id, "Not now");
+    const c2 = commit(dir, "docs/b.md");
+    await setStandingAnswer(dir, "publish");
+    await syncDocs(dir, { autoStart: s.start });
+    expect(s.started).toEqual([c2]);
+    await publish(dir, c2);
+    await setStandingAnswer(dir, "ask");
+    commit(dir, "docs/c.md");
+    await syncDocs(dir, { autoStart: s.start });
+    expect(open(dir)).toHaveLength(1);
+    await setStandingAnswer(dir, "not-now");
+    expect(open(dir)).toEqual([]);
+  });
+});
