@@ -13,6 +13,7 @@
 //   restart               the window closed and opened again
 //   install               the mods as they are now put in (then restart)
 //   lag <ms>              (--live) how far the live store is behind the plan's file;   store off | on;   phase <word>
+//   machine off | on      (--live) the stand-in machine "mac" is not heard from and takes no command;   on: it is back
 //   slow <ms>             each save waits this long first (0: none)
 //   look <layout> [theme] fleet-view or fleet-view-lcars, with a theme of Herdr's (hyper-view-dark)
 //   size <width> <height>  the window closed and opened again at that size
@@ -49,8 +50,10 @@ const proj = join(root, "Harbour");
 // own copy of the mod sends what is meant for that machine to this folder. It shows the pages; it does not prove the wire.
 const away = join(root, "Lighthouse");
 const slowFile = join(root, "slow.txt");
+const offFile = join(root, "mac-off.txt");
 for (const d of [input, fleetHome, proj, away]) mkdirSync(d);
 writeFileSync(slowFile, "0");
+writeFileSync(offFile, "");
 
 const { startCore } = await import("./dev-gate.ts");
 const { findHerdrApp, runInstallCommand } = await import("../src/install.ts");
@@ -146,9 +149,14 @@ const PASSWORD_LINE = "password: () => readSecretValue(SECRET_WINDOW)";
 const URGENT_LINE =
   'const prefix = isLocalFleet(fleet) ? [] : ["--fleet", String(fleet)];\n  const all = [...prefix, ...(positional ?? []).map(String)];\n  if (write)';
 const SLOW_LINE = `  if (write) await sleepMs(Number(await readTextFile(${JSON.stringify(slowFile)}).catch(() => 0)) || 0);`;
+// The machine away: herdr-core says so at once, for a command and for a file.
+const isOff = `String(await readTextFile(${JSON.stringify(offFile)}).catch(() => "")).trim() === "off"`;
+const OFF_LINE = `  if (!isLocalFleet(fleet) && ${isOff}) return { ok: false, out: "", json: null, err: "mac is not connected", error: { kind: "unavailable", message: "mac is not connected" } };`;
 const READ_ON_LINE =
   'r = await hc(["file", "read", ...(machine ? ["--on", String(machine)] : []), String(path)]);';
 let feedLag = 1000;
+let macHeardAt: number | null = null; // when it was last heard from, once it is off
+let beatNow: (() => void) | undefined;
 let storeOff: (() => void) | undefined;
 let storeOn: (() => void) | undefined;
 async function startStore(): Promise<void> {
@@ -256,10 +264,15 @@ async function startStore(): Promise<void> {
         reachable: true,
         version: getVersion(),
         os: m === "mac" ? "macos" : "windows",
-        watcher: { lastPassAt: new Date().toISOString() },
+        watcher: {
+          lastPassAt: new Date(
+            m === "mac" ? (macHeardAt ?? Date.now()) : Date.now(),
+          ).toISOString(),
+        },
       });
   };
   beat();
+  beatNow = beat;
   setInterval(beat, 5000).unref();
   setInterval(() => {
     const now = readFileSync(awayFile, "utf8");
@@ -299,9 +312,12 @@ function install(): void {
   for (const [from, to] of [
     [
       URGENT_LINE,
-      `${SLOW_LINE}\n  const prefix = [];\n  const all = (positional ?? []).map(String);\n  if (write)`,
+      `${OFF_LINE}\n${SLOW_LINE}\n  const prefix = [];\n  const all = (positional ?? []).map(String);\n  if (write)`,
     ],
-    [READ_ON_LINE, 'r = await hc(["file", "read", String(path)]);'],
+    [
+      READ_ON_LINE,
+      `if (machine && ${isOff}) return { ok: false, offline: true, err: "mac is not connected" };\n    r = await hc(["file", "read", String(path)]);`,
+    ],
   ] as const) {
     if (words.split(from).length !== 2)
       throw new Error(`lib.js has no longer one line: ${from}`);
@@ -447,6 +463,11 @@ async function step(line: string): Promise<string> {
       const at = JSON.parse(readFileSync(f, "utf8"))["mp.live"]?.phase ?? null;
       return check(at === rest, `the live store is ${at}`);
     }
+    case "machine":
+      macHeardAt = rest === "off" ? Date.now() - 20 * 60_000 : null;
+      writeFileSync(offFile, rest);
+      beatNow?.();
+      return "";
     case "slow":
       writeFileSync(slowFile, rest);
       return "";
