@@ -23,9 +23,9 @@ import {
 } from "./director-set-cli.ts";
 import { workerOps } from "./director-workers.ts";
 import { getFleetHome, spacedockMirrorDir } from "./fleet-home.ts";
-import { appendEvent } from "./ledger.ts";
 import { createHcClient } from "./herdr/client.ts";
 import { connectHc } from "./herdr/transport.ts";
+import { appendEvent } from "./ledger.ts";
 import {
   LOCAL_REQUEST_TIMEOUT_MS,
   localSlots,
@@ -146,6 +146,14 @@ function runQuestions(rest: string[], o: DirectorCommandOptions): number {
     o.out(
       `${q.id} [${q.state}] held for the Orchestrator since ${q.asked}: ${q.prompt}`,
     );
+    if (q.told !== undefined)
+      o.out(
+        `  told to ${q.told.machine}'s First Mate at ${q.told.at} (inbox ${q.told.inbox} ${q.told.num})`,
+      );
+    else if (q.state === "open")
+      o.out(
+        "  not told yet: no First Mate was in reach; the next pass tries again",
+      );
     if (q.answer !== undefined)
       o.out(
         `  answered by ${q.answer.by} at ${q.answer.at}: ${q.answer.words}`,

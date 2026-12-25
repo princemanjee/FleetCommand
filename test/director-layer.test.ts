@@ -1,9 +1,15 @@
 // The Director as a layer (task P28.SS1.SH1.T2, decision D34): each start is handed to its machine (a
-// `director.handed` record, and one inbox line where a First Mate runs), and a Task NO machine can take
-// as things are for longer than `director_wait_minutes` goes up to the Orchestrator: one question per
-// cause, kept by the Director itself, never in the plan and never on the owner's Decisions page.
+// `director.handed` record, no inbox line), and a Task NO machine can take as things are for longer than
+// `director_wait_minutes` goes up to the Orchestrator: one question per cause, kept by the Director itself,
+// never in the plan and never on the owner's Decisions page, told once to a First Mate where one runs.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import {
   makeStandinFleet,
@@ -25,9 +31,11 @@ import {
   DIRECTOR_HANDED_KIND,
   DIRECTOR_QUESTION_CLOSED_KIND,
   type DirectorQuestion,
+  questionLine,
   questionsPath,
   readQuestions,
   readWaitingBook,
+  type Told,
   waitingBookPath,
 } from "../src/director-handoff.ts";
 import { applyDirectorEdit } from "../src/director-set.ts";
@@ -64,6 +72,14 @@ const firstMate = (machine: string): Terminal =>
 const kinds = (repo: string, kind: string) =>
   readLedger(ledgerPath(repo)).records.filter((x) => x.kind === kind);
 
+/** The wakes queued on this machine for a question: none, since a question is told in an inbox. */
+const queuedWakes = (fleetHome: string): string[] => {
+  const dir = join(fleetHome, "watcher", "wake", "pending");
+  return existsSync(dir)
+    ? readdirSync(dir).filter((n) => n.includes("director-question"))
+    : [];
+};
+
 const live = (fleetHome: string): DirectorQuestion[] =>
   readQuestions(fleetHome).filter((q) => q.state !== "closed");
 
@@ -74,59 +90,31 @@ describe("the Director hands each machine its work", () => {
     fleet = undefined;
   });
 
-  test("a start writes director.handed with the machine, the Task and the reason, and one inbox line for that machine's First Mate", async () => {
-    fleet = await makeStandinFleet({ tasks: 1 });
-    fleet.terminals.push(firstMate("mac"));
-    const r = await fleet.pass();
-    expect(r.started).toHaveLength(1);
-    const handed = kinds(fleet.repo, DIRECTOR_HANDED_KIND);
-    expect(handed).toHaveLength(1);
-    expect(handed[0]?.actor).toBe("director");
-    expect(handed[0]?.data).toMatchObject({
-      machine: "mac",
-      task: "T1",
-      class: "claude-code",
-      inbox: "mate-mac",
-    });
-    expect(String(handed[0]?.data?.why)).toContain("mac has 0 of its first 5");
-    const lines = listInbox(fleet.repo, machineInbox("mac"));
-    expect(lines).toHaveLength(1);
-    expect(lines[0]?.line).toContain("T1");
-    expect(lines[0]?.line).toContain("mac");
-    // A second pass with nothing new hands nothing again.
-    await fleet.pass();
-    expect(listInbox(fleet.repo, machineInbox("mac"))).toHaveLength(1);
-  });
-
-  // Review point 5: lines to a machine with no First Mate piled up unread.
-  test("a machine with no First Mate gets the record alone: no inbox line piles up unread", async () => {
+  // Third review, point 2: a hand-over line for every start piled up in the First Mate's inbox, read by nobody.
+  test("a start writes director.handed with the machine, the Task and the reason, and no inbox line", async () => {
     fleet = await makeStandinFleet();
     fleet.terminals.push(firstMate("mac"));
     const r = await fleet.pass();
-    const onMac = r.started.filter((s) => s.machine === "mac");
-    const elsewhere = r.started.filter((s) => s.machine !== "mac");
-    expect(onMac.length).toBeGreaterThan(0);
-    expect(elsewhere.length).toBeGreaterThan(0);
-    expect(listInbox(fleet.repo, machineInbox("mac"))).toHaveLength(
-      onMac.length,
-    );
-    expect(listInbox(fleet.repo, machineInbox("rog"))).toHaveLength(0);
-    expect(listInbox(fleet.repo, machineInbox("pc"))).toHaveLength(0);
-    // Every start is still on record, with the machine and the reason.
+    expect(r.started.length).toBeGreaterThan(10);
     const handed = kinds(fleet.repo, DIRECTOR_HANDED_KIND);
     expect(handed).toHaveLength(r.started.length);
-    const rog = handed.find((h) => h.data?.machine === "rog");
-    expect(rog?.data?.first_mate).toBe(false);
-    expect(rog?.data?.inbox).toBeUndefined();
-    expect(String(rog?.data?.why)).not.toBe("");
+    expect(handed[0]?.actor).toBe("director");
+    expect(handed[0]?.data).toMatchObject({
+      machine: "mac",
+      task: r.started[0]?.task.id,
+      class: "claude-code",
+    });
+    expect(String(handed[0]?.data?.why)).toContain("mac has 0 of its first 5");
+    for (const m of ["mac", "rog", "pc"]) {
+      expect(handed.some((h) => h.data?.machine === m)).toBe(true);
+      expect(listInbox(fleet.repo, machineInbox(m))).toHaveLength(0);
+    }
   });
 
   test("a failed start hands nothing", async () => {
     fleet = await makeStandinFleet({ tasks: 1 });
-    fleet.terminals.push(firstMate("mac"));
     fleet.deps.startTask = async () => ({ ok: false, error: "no" });
     await fleet.pass();
-    expect(listInbox(fleet.repo, machineInbox("mac"))).toHaveLength(0);
     expect(kinds(fleet.repo, DIRECTOR_HANDED_KIND)).toHaveLength(0);
   });
 
@@ -329,8 +317,8 @@ describe("a placement the Director cannot make goes up to the Orchestrator", () 
       charter: noFallback(),
       logins: allOut(),
     });
-    const woken: DirectorQuestion[] = [];
-    fleet.deps.askOrchestrator = (q) => woken.push(q);
+    fleet.terminals.push(firstMate("mac"));
+    const told = () => listInbox(fleet?.repo ?? "", machineInbox("mac"));
     fleet.deps.now = T0;
     const first = await fleet.pass();
     expect(first.started).toHaveLength(0);
@@ -366,7 +354,11 @@ describe("a placement the Director cannot make goes up to the Orchestrator", () 
     ]);
     expect(q[0]?.prompt).toContain("5 Tasks");
     expect(q[0]?.prompt).toContain("signed out");
-    expect(woken.map((w) => w.id)).toEqual(["DQ1"]);
+    // The one inbox line of the whole episode: the First Mate on this machine is told of the question.
+    expect(told()).toHaveLength(1);
+    expect(told()[0]?.line).toContain("DQ1, held for the Orchestrator");
+    expect(told()[0]?.line).toContain("fleetctl director answer DQ1");
+    expect(q[0]?.told).toMatchObject({ machine: "mac", inbox: "mate-mac" });
     expect(kinds(fleet.repo, DIRECTOR_ASKED_KIND)).toHaveLength(1);
 
     // Pass after pass, also from a new process (a new runtime): still the one question, one wake.
@@ -378,7 +370,7 @@ describe("a placement the Director cannot make goes up to the Orchestrator", () 
     fleet.deps.now = T0 + 90 * MIN;
     await runDirectorPass(createDirectorRuntime(), fleet.deps);
     expect(readQuestions(fleet.fleetHome)).toHaveLength(1);
-    expect(woken).toHaveLength(1);
+    expect(told()).toHaveLength(1);
 
     // fleetctl status shows it as held for the Orchestrator, not as waiting on the owner.
     const status = readStatus(fleet.repo, { fleetHome: fleet.fleetHome });
@@ -398,8 +390,7 @@ describe("a placement the Director cannot make goes up to the Orchestrator", () 
       charter: noFallback(),
       logins: allOut(),
     });
-    const woken: DirectorQuestion[] = [];
-    fleet.deps.askOrchestrator = (q) => woken.push(q);
+    fleet.terminals.push(firstMate("mac"));
     const rog = fleet.machines.find((m) => m.name === "rog");
     if (rog === undefined) throw new Error("no rog");
     let asked = 0;
@@ -418,7 +409,7 @@ describe("a placement the Director cannot make goes up to the Orchestrator", () 
     // The cause did change under it: that is what used to restart the wait.
     expect(causes.size).toBe(2);
     expect(asked).toBe(1);
-    expect(woken).toHaveLength(1);
+    expect(listInbox(fleet.repo, machineInbox("mac"))).toHaveLength(1);
     expect(readQuestions(fleet.fleetHome)).toHaveLength(1);
     expect(readWaitingBook(fleet.fleetHome).tasks["standin#T1"]?.since).toBe(
       new Date(T0).toISOString(),
@@ -536,6 +527,186 @@ describe("a placement the Director cannot make goes up to the Orchestrator", () 
     expect(live(fleet.fleetHome)).toHaveLength(0);
   });
 
+  /** A fleet with one Task no machine can take, asked about at 31 minutes. */
+  const stuck = async (tasks = 1): Promise<StandinFleet> => {
+    const f = await makeStandinFleet({
+      tasks,
+      charter: noFallback(),
+      logins: allOut(),
+    });
+    fleet = f;
+    return f;
+  };
+  const askAt31 = async (f: StandinFleet) => {
+    f.deps.now = T0;
+    await f.pass();
+    f.deps.now = T0 + 31 * MIN;
+    return f.pass();
+  };
+
+  // Third review, point 2: only a question makes an inbox line, and it goes by itself when the cause goes.
+  test("the question's inbox line is cleared by the Director when the cause is gone", async () => {
+    const f = await stuck();
+    f.terminals.push(firstMate("mac"));
+    await askAt31(f);
+    expect(listInbox(f.repo, machineInbox("mac"))).toHaveLength(1);
+    f.logins.mac = { "claude-code": true, antigravity: true };
+    f.deps.now = T0 + 60 * MIN;
+    const r = await f.pass();
+    expect(r.closedQuestions).toEqual(["DQ1"]);
+    // Nobody acknowledged it: the Director took its own line away.
+    expect(listInbox(f.repo, machineInbox("mac"))).toHaveLength(0);
+    expect(readQuestions(f.fleetHome)[0]?.told?.cleared).toBe(
+      new Date(T0 + 60 * MIN).toISOString(),
+    );
+  });
+
+  test("an answered question's inbox line is cleared too, while the question stays", async () => {
+    const f = await stuck();
+    f.terminals.push(firstMate("mac"));
+    await askAt31(f);
+    const io = { out: () => {}, err: () => {}, fleetHome: f.fleetHome };
+    expect(await runDirectorCommand(["answer", "DQ1", "wait"], io)).toBe(0);
+    f.deps.now = T0 + 40 * MIN;
+    await f.pass();
+    expect(listInbox(f.repo, machineInbox("mac"))).toHaveLength(0);
+    expect(live(f.fleetHome).map((q) => q.state)).toEqual(["answered"]);
+  });
+
+  // Third review, point 3: a lost questions.json gave DQ1 out a second time.
+  test("a lost questions file takes the next number from the ledger: DQ1 is never used twice", async () => {
+    const f = await stuck();
+    await askAt31(f);
+    expect(readQuestions(f.fleetHome).map((q) => q.id)).toEqual(["DQ1"]);
+    rmSync(questionsPath(f.fleetHome));
+    f.deps.now = T0 + 32 * MIN;
+    const r = await f.pass();
+    expect(r.asked.map((a) => a.id)).toEqual(["DQ2"]);
+    expect(readQuestions(f.fleetHome).map((q) => q.id)).toEqual(["DQ2"]);
+    // Written whole: no temporary file is left beside it.
+    expect(
+      readdirSync(join(f.fleetHome, "director")).filter((n) =>
+        n.endsWith(".tmp"),
+      ),
+    ).toEqual([]);
+  });
+
+  // Third review, point 4: a plan that could not be read closed that project's questions.
+  test("a pass that cannot read a plan leaves that project's question, its clock and its line as they are", async () => {
+    const f = await stuck();
+    f.terminals.push(firstMate("mac"));
+    await askAt31(f);
+    const planFile = join(f.repo, ".fleet", "ledger", "plan.json");
+    const good = readFileSync(planFile, "utf8");
+    const book = readWaitingBook(f.fleetHome);
+    writeFileSync(planFile, "{ not a plan");
+    f.deps.now = T0 + 40 * MIN;
+    const r = await f.pass();
+    expect(r.closedQuestions).toEqual([]);
+    expect(live(f.fleetHome).map((q) => [q.id, q.state])).toEqual([
+      ["DQ1", "open"],
+    ]);
+    expect(readWaitingBook(f.fleetHome)).toEqual(book);
+    expect(listInbox(f.repo, machineInbox("mac"))).toHaveLength(1);
+    expect(kinds(f.repo, DIRECTOR_QUESTION_CLOSED_KIND)).toHaveLength(0);
+    // Readable again and still stuck: the same question, not a new one.
+    writeFileSync(planFile, good);
+    f.deps.now = T0 + 50 * MIN;
+    expect((await f.pass()).asked).toHaveLength(0);
+    expect(readQuestions(f.fleetHome).map((q) => q.id)).toEqual(["DQ1"]);
+  });
+
+  // Third review, point 5: a Director on a machine without a First Mate queued its question where nobody looked.
+  test("with no First Mate on the Director's machine, the question goes to the machine that has one", async () => {
+    const f = await stuck();
+    f.terminals.push(firstMate("pc"));
+    const sent: { machine: string; core?: string; line: string }[] = [];
+    f.deps.tellFirstMate = async (target, q) => {
+      sent.push({ ...target, line: questionLine(q) });
+      return { root: "C:/there/standin", inbox: "mate-pc", num: 7 };
+    };
+    const cleared: Told[] = [];
+    f.deps.clearTold = async (told) => void cleared.push(told);
+    await askAt31(f);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ machine: "pc", core: "pc" });
+    expect(sent[0]?.line).toContain("DQ1");
+    expect(readQuestions(f.fleetHome)[0]?.told).toMatchObject({
+      machine: "pc",
+      core: "pc",
+      root: "C:/there/standin",
+      inbox: "mate-pc",
+      num: 7,
+    });
+    // Nothing is left on this machine, where no First Mate reads.
+    expect(listInbox(f.repo, machineInbox("mac"))).toHaveLength(0);
+    expect(listInbox(f.repo, machineInbox("pc"))).toHaveLength(0);
+    expect(queuedWakes(f.fleetHome)).toEqual([]);
+    // Told once, however many passes follow; cleared there when the cause goes.
+    f.deps.now = T0 + 40 * MIN;
+    await f.pass();
+    expect(sent).toHaveLength(1);
+    f.logins.mac = { "claude-code": true, antigravity: true };
+    f.deps.now = T0 + 70 * MIN;
+    await f.pass();
+    expect(cleared.map((c) => [c.machine, c.inbox, c.num])).toEqual([
+      ["pc", "mate-pc", 7],
+    ]);
+  });
+
+  test("with no First Mate in reach the question is kept, and told on the first pass that finds one", async () => {
+    const f = await stuck();
+    const lines: string[] = [];
+    f.deps.log = (l) => lines.push(l);
+    const r = await askAt31(f);
+    expect(r.asked).toHaveLength(1);
+    // Kept, and said so: not queued where nobody looks.
+    expect(readQuestions(f.fleetHome)[0]).toMatchObject({
+      id: "DQ1",
+      state: "open",
+    });
+    expect(readQuestions(f.fleetHome)[0]?.told).toBeUndefined();
+    expect(lines.join("\n")).toContain("DQ1 is kept");
+    const shown: string[] = [];
+    const io = {
+      out: (l: string) => shown.push(l),
+      err: (l: string) => shown.push(l),
+      fleetHome: f.fleetHome,
+    };
+    expect(await runDirectorCommand(["questions"], io)).toBe(0);
+    expect(shown.join("\n")).toContain("not told yet");
+    expect(listInbox(f.repo, machineInbox("mac"))).toHaveLength(0);
+    expect(queuedWakes(f.fleetHome)).toEqual([]);
+    // A First Mate on a machine that cannot be reached is not one in reach.
+    f.terminals.push(firstMate("pc"));
+    const pc = f.machines.find((m) => m.name === "pc");
+    (pc as { state: string }).state = "disconnected";
+    let tried = 0;
+    f.deps.tellFirstMate = async () => {
+      tried++;
+      throw new Error("no answer");
+    };
+    f.deps.now = T0 + 40 * MIN;
+    await f.pass();
+    expect(tried).toBe(0);
+    expect(readQuestions(f.fleetHome)[0]?.told).toBeUndefined();
+    // Reached but the line could not be put: still kept.
+    (pc as { state: string }).state = "connected";
+    f.deps.now = T0 + 50 * MIN;
+    await f.pass();
+    expect(tried).toBe(1);
+    expect(readQuestions(f.fleetHome)[0]?.told).toBeUndefined();
+    // A First Mate starts here: now it is told, once.
+    delete f.deps.tellFirstMate;
+    f.terminals.push(firstMate("mac"));
+    f.deps.now = T0 + 60 * MIN;
+    await f.pass();
+    f.deps.now = T0 + 70 * MIN;
+    await f.pass();
+    expect(listInbox(f.repo, machineInbox("mac"))).toHaveLength(1);
+    expect(readQuestions(f.fleetHome)[0]?.told?.machine).toBe("mac");
+  });
+
   test("the wait is the charter's: 5 minutes asks after 5", async () => {
     fleet = await makeStandinFleet({
       tasks: 1,
@@ -571,10 +742,10 @@ describe("a placement the Director cannot make goes up to the Orchestrator", () 
       }),
     ).toBe(0);
     expect(out.join("\n")).toMatch(
-      /would start T9 on mac as claude-code, handing it to mac's First Mate \(inbox mate-mac\): .*mac has 0 of its first 5/,
+      /would start T9 on mac as claude-code: .*mac has 0 of its first 5/,
     );
     // The plan changed nothing.
-    expect(listInbox(fleet.repo, machineInbox("mac"))).toHaveLength(1);
+    expect(kinds(fleet.repo, DIRECTOR_HANDED_KIND)).toHaveLength(1);
   });
 
   // Review point 7: a dry run must write nothing.
