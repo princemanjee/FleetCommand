@@ -279,8 +279,18 @@ try {
     "--root",
     dock,
   ]);
-  const thOther = String(readLedger().at(-1)?.id);
-  note(`seeded thInstall=${thInstall} thOther=${thOther}`);
+  const thSecond = String(readLedger().at(-1)?.id);
+  fleet([
+    "say",
+    "admiral",
+    "Publish release notes?",
+    "--from",
+    "first-mate",
+    "--root",
+    dock,
+  ]);
+  const thThird = String(readLedger().at(-1)?.id);
+  note(`seeded thInstall=${thInstall} thSecond=${thSecond} thThird=${thThird}`);
 
   core = startCore(hc, home);
   env = {
@@ -359,8 +369,8 @@ try {
   await sleep(2500); // allow fleetctl say & chat reload to settle
   shot("2b-try-answered-settled-fleet-view");
 
-  // Step 3: Mark thOther done with fleetctl mailbox mark and reopen chat
-  fleet(["mailbox", "mark", thOther, "--done"]);
+  // Step 3: Mark the still-open thInstall done with fleetctl mailbox mark while thSecond stays open
+  fleet(["mailbox", "mark", thInstall, "--done"]);
   run(["do", "fleet-view.chat-full"]);
   go("mailbox");
   await sleep(4500);

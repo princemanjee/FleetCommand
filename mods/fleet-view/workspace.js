@@ -561,7 +561,9 @@ export class Workspace {
     // What still waits on you: an answered ask or message is not "needs you" (the Mailbox's rule, counts.js).
     const ev = this.events;
     const answerer = leadOf(p) ?? "first-mate";
-    const waiting = ev.filter((e, i) => e.to === "ty" && e.from !== "ty" && recent(e.ts) && waitsOnYou(e) && !answeredLater(ev, i, { answerer }) && !isMarkedDone(e, this.doneIds, [p.slug, p.name]));
+    const doneShared = shared("mp.mailboxDone");
+    const doneAll = Array.isArray(doneShared) && doneShared.length ? new Set([...(this.doneIds ?? []), ...doneShared]) : this.doneIds;
+    const waiting = ev.filter((e, i) => e.to === "ty" && e.from !== "ty" && recent(e.ts) && waitsOnYou(e) && !answeredLater(ev, i, { answerer }) && !isMarkedDone(e, doneAll, [p.slug, p.name]));
     for (const e of waiting.slice(-5).reverse()) items.push({ kind: "needs", text: `${e.from}: ${e.text}`, time: fmtTime(e.ts), go: e.task ? () => openTaskPanel(p.slug, Number(e.task) || e.task) : null });
     for (const n of p.machines) { const st = stats[n]; if (st && !st.ok) items.push({ kind: "needs", text: `${n} is offline`, time: "", go: () => openVm(n) }); }
     const byTs = (k) => (a, b) => String(b[k] ?? "").localeCompare(String(a[k] ?? ""));
