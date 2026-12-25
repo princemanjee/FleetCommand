@@ -14,6 +14,7 @@ import {
 } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -40,6 +41,7 @@ import {
   renderLieutenantBrief,
 } from "../src/fighter.ts";
 import { runFighterCommand } from "../src/fighter-cli.ts";
+import { defaultFleetSettings, writeFleetSettings } from "../src/fleet-home.ts";
 import { createHcClient } from "../src/herdr/client.ts";
 import { createTerminalOps } from "../src/herdr/terminal.ts";
 import type { HcSession } from "../src/herdr/transport.ts";
@@ -389,6 +391,29 @@ describe("launch checks against a scripted core", () => {
     expect(without.sent).not.toContain("\n\n\n");
     expect(without.argv).not.toContain("--setting-sources");
     expect(without.argv).not.toContain("--settings");
+  });
+
+  test("the rule card comes from the fleet home the launch is given (task P29.SS5.SH1.T1)", async () => {
+    const fleetHome = join(base, `card-home-${Date.now()}`);
+    writeFleetSettings(fleetHome, {
+      ...defaultFleetSettings("linux"),
+      rule_pack: join(import.meta.dir, "fixtures", "rule-pack-sample.md"),
+    });
+    const { repo, core } = await withBerth();
+    await launchFighter(core.client, input(repo), { ...deps, fleetHome });
+    const sent = core.calls.find((c) => c.method === "terminal.send")?.params
+      .text as string;
+    expect(sent).toContain(
+      "Rule card (Fighter: the owner's standing rules for your level)",
+    );
+    expect(sent).toContain(
+      "  - Run the try-it steps yourself before you report done.",
+    );
+    // The card was made in that fleet home, nowhere else.
+    expect(existsSync(join(fleetHome, "rule-cards", "fighter.md"))).toBe(true);
+    const run = core.calls.find((c) => c.method === "terminal.run")
+      ?.params as Record<string, unknown>;
+    expect(run.argv as string[]).toContain("--settings");
   });
 
   test("starts a child of the Commander in its berth with the labels, the brief and the files", async () => {

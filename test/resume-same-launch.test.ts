@@ -208,7 +208,11 @@ async function dispatched(o: {
 }
 
 /** Resumes with a fake program; returns the arguments it was given. */
-async function resumed(repo: string, core: ReturnType<typeof fakeCore>) {
+async function resumed(
+  repo: string,
+  core: ReturnType<typeof fakeCore>,
+  ruleCard?: () => string[] | null,
+) {
   let argv: string[] = [];
   let opts: LaunchOptions = {};
   const launch: ResumeDeps["launch"] = async (_c, cls, o) => {
@@ -224,7 +228,12 @@ async function resumed(repo: string, core: ReturnType<typeof fakeCore>) {
   const r = await resumeTask(
     core.client,
     { task: TASK, repo },
-    { home: base, ledger: LEDGER, launch },
+    {
+      home: base,
+      ledger: LEDGER,
+      launch,
+      ...(ruleCard === undefined ? {} : { ruleCard }),
+    },
   );
   return { r, argv, opts };
 }
@@ -309,6 +318,45 @@ describe("a resumed agent", () => {
     expect((await resumed(none.repo, none.core)).argv).not.toContain(
       "--setting-sources",
     );
+  });
+
+  test("a lost conversation: the fresh start sends the rule card again, and with no card now it starts with the global instructions on (task P29.SS5.SH1.T1)", async () => {
+    const CARD = ["Rule card (Commander)", "  - A made-up rule."];
+    // With no template.
+    const sent = await dispatched({ ruleCard: () => CARD, ready: false });
+    const again = await resumed(sent.repo, sent.core, () => CARD);
+    expect(again.argv).not.toContain("--resume");
+    expect(again.opts.message).toContain("You were restarted");
+    expect(again.opts.message).toContain(`\n\n${CARD.join("\n")}`);
+    expect(again.argv).toContain("--setting-sources");
+
+    const lost = await dispatched({ ruleCard: () => CARD, ready: false });
+    const plain = await resumed(lost.repo, lost.core, () => null);
+    expect(plain.argv).not.toContain("--resume");
+    expect(plain.opts.message).not.toContain("Rule card");
+    expect(plain.argv).not.toContain("--setting-sources");
+    expect(plain.argv).not.toContain("--settings");
+
+    // With a template: the strict settings stay, but his global files are skipped only with a card.
+    const excludes = (argv: string[]) =>
+      JSON.parse(argv[argv.indexOf("--settings") + 1] as string)
+        .claudeMdExcludes;
+    const t1 = await dispatched({
+      limits: LIMITS,
+      ruleCard: () => CARD,
+      ready: false,
+    });
+    const withCard = await resumed(t1.repo, t1.core, () => CARD);
+    expect(withCard.opts.message).toContain(CARD.join("\n"));
+    expect(excludes(withCard.argv)).toHaveLength(2);
+    const t2 = await dispatched({
+      limits: LIMITS,
+      ruleCard: () => CARD,
+      ready: false,
+    });
+    const without = await resumed(t2.repo, t2.core, () => null);
+    expect(without.opts.message).not.toContain("Rule card");
+    expect(excludes(without.argv)).toBeUndefined();
   });
 
   test("a REA task's server and copied skills are given again", async () => {

@@ -8,24 +8,36 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHAIN_RANKS } from "../src/chain.ts";
+import { renderBrief, runBriefCommand } from "../src/brief.ts";
+import { CHAIN_RANKS, type ChainRank } from "../src/chain.ts";
+import { parseCharter } from "../src/charter.ts";
+import { main } from "../src/cli.ts";
+import { commission } from "../src/commission.ts";
+import { renderLieutenantBrief } from "../src/fighter.ts";
 import { defaultFleetSettings, writeFleetSettings } from "../src/fleet-home.ts";
 import { findLibraryRoot } from "../src/library-lessons.ts";
+import type { Plan, PlanItem } from "../src/plan-store.ts";
 import {
+  cardHolds,
   launchRuleCard,
+  MUST_NOT_FOR,
   MUST_RULES,
+  packHash,
   RULE_CARD_LINE_BUDGET,
   RULE_CARD_NOTE,
   RuleCardError,
+  readCard,
   ruleCardLines,
   ruleCards,
   ruleCardsDir,
   ruleCount,
+  ruleIsFor,
   taggedRules,
   writeRuleCards,
 } from "../src/rule-cards.ts";
@@ -33,6 +45,7 @@ import {
 const ROOT = join(import.meta.dir, "..");
 const SAMPLE = join(ROOT, "test", "fixtures", "rule-pack-sample.md");
 const sample = readFileSync(SAMPLE, "utf8");
+const MACHINE = "test-machine";
 const base = mkdtempSync(join(tmpdir(), "rule-cards-"));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 let n = 0;
@@ -42,8 +55,8 @@ const fresh = (name: string) => {
   return dir;
 };
 
-function cardOf(rank: string, pack = sample): string {
-  return ruleCards(pack).find(([r]) => r === rank)?.[1] ?? "";
+function cardOf(rank: string, pack = sample, machine = MACHINE): string {
+  return ruleCards(pack, { machine }).find(([r]) => r === rank)?.[1] ?? "";
 }
 
 function script(args: string[], env: Record<string, string> = {}) {
@@ -65,12 +78,31 @@ function homeWith(pack: string | null): string {
   return home;
 }
 
-/** A copy of the sample pack the test may change, with its time set (seconds). */
-function packCopy(text = sample, at = 1_000): string {
+/** A copy of the sample pack the test may change. */
+function packCopy(text = sample): string {
   const file = join(fresh("pack"), "pack.md");
   writeFileSync(file, text);
-  utimesSync(file, at, at);
   return file;
+}
+
+const launch = (rank: ChainRank, fleetHome: string, write?: boolean) =>
+  launchRuleCard(rank, {
+    fleetHome,
+    machine: MACHINE,
+    ...(write === undefined ? {} : { write }),
+  });
+const cardFile = (home: string, rank: string) =>
+  join(ruleCardsDir(home), `${rank}.md`);
+/** Everything under a folder, with each file's size and time: unchanged means nothing was written. */
+function snapshot(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { recursive: true })
+    .map(String)
+    .sort()
+    .map((f) => {
+      const s = statSync(join(dir, f));
+      return `${f} ${s.isDirectory() ? "dir" : `${s.size} ${s.mtimeMs}`}`;
+    });
 }
 
 describe("the cards of a pack", () => {
@@ -79,19 +111,27 @@ describe("the cards of a pack", () => {
   });
 
   test("a card holds the rules tagged for its rank and the rules every card carries, under their headings, with the tags taken out", () => {
-    expect(cardOf("fighter")).toBe(
+    const card = cardOf("fighter");
+    const lines = card.split("\n");
+    expect(lines[0]).toBe(RULE_CARD_NOTE);
+    expect(lines[1]).toMatch(
+      /^<!-- level: fighter; machine: test-machine; pack: [0-9a-f]{64}; card: [0-9a-f]{64} -->$/,
+    );
+    expect(lines.slice(2).join("\n")).toBe(
       [
-        RULE_CARD_NOTE,
         "# Rule card: Fighter",
         "",
         "## 1. Decisions and approvals",
         "",
         "- Report to the level above you and never write to the owner.",
+        "- The final submit of a job application waits for the owner's go.",
+        "- Spending money waits for the owner's go.",
+        "- Publishing or changing anything public waits for the owner's go.",
+        "- Deleting anything for good waits for the owner's go.",
         "",
         "## 2. Finishing and landing work",
         "",
         "- Work only in your own copy of the repo.",
-        "- Commit each working piece and push it at once.",
         "- Never credit an agent as co-author.",
         "- Never use GitHub Actions.",
         "",
@@ -115,20 +155,48 @@ describe("the cards of a pack", () => {
     expect(card).toContain(
       "- A rule that runs over two lines keeps both lines\n  on its card, as one bullet.",
     );
-    expect(card).not.toContain("job application");
+    expect(card).not.toContain("one line of status");
     expect(card).not.toContain("no tag");
-    expect(card.slice(RULE_CARD_NOTE.length)).not.toContain("<!--");
-    expect(cardOf("orchestrator")).toContain("job application");
+    expect(card.split("\n").slice(2).join("\n")).not.toContain("<!--");
+    expect(cardOf("orchestrator")).toContain("one line of status");
     expect(cardOf("fighter")).not.toContain("Ask an item once");
   });
 
-  test("every card carries every rule no agent may lose, whatever the tags say", () => {
+  test("every card carries every rule no agent may lose, whatever the tags say, but for the levels it would contradict", () => {
     const must = taggedRules(sample).filter((r) => r.must.length > 0);
     expect(must.flatMap((r) => r.must).sort()).toEqual(
       Object.keys(MUST_RULES).sort(),
     );
-    for (const [, card] of ruleCards(sample))
-      for (const rule of must) expect(card).toContain(rule.text.join("\n"));
+    expect(Object.keys(MUST_RULES)).toEqual(
+      expect.arrayContaining([
+        "own-copy",
+        "secrets",
+        "no-co-author",
+        "no-windows",
+        "no-github-actions",
+        "push-at-once",
+        "no-full-check",
+        "never-address-owner",
+        "public-changes",
+        "permanent-deletion",
+        "spending-money",
+        "job-application-submit",
+      ]),
+    );
+    for (const [rank, card] of ruleCards(sample))
+      for (const rule of must) {
+        const key = rule.must[0] as string;
+        const left = (MUST_NOT_FOR[key] ?? []).includes(rank);
+        expect(ruleIsFor(rule, rank)).toBe(!left);
+        if (left) expect(card).not.toContain(rule.text.join("\n"));
+        else expect(card).toContain(rule.text.join("\n"));
+      }
+    // Only these are ever left off, each for a level it would contradict.
+    expect(MUST_NOT_FOR).toEqual({
+      "push-at-once": ["fighter"],
+      "own-copy": ["orchestrator", "director", "machine"],
+      "never-address-owner": ["orchestrator", "machine"],
+    });
   });
 
   test("a pack without a line for one of those rules is refused with its name", () => {
@@ -191,17 +259,84 @@ describe("the cards of a pack", () => {
     );
   });
 
-  test("a card as brief lines: a heading and its rules, indented, with no note or blank line", () => {
+  test("a card as brief lines: a heading and its rules, indented, with no top line or blank line", () => {
     const lines = ruleCardLines("fighter", cardOf("fighter"));
     expect(lines[0]).toBe(
       "Rule card (Fighter: the owner's standing rules for your level)",
     );
     expect(lines).toContain("  2. Finishing and landing work");
     expect(lines).toContain("  - Never credit an agent as co-author.");
-    expect(lines.some((l) => l.trim() === "" || l.includes("GENERATED"))).toBe(
-      false,
-    );
-    expect(ruleCount(cardOf("fighter"))).toBe(9);
+    expect(
+      lines.some(
+        (l) => l.trim() === "" || l.includes("<!--") || l.includes("pack:"),
+      ),
+    ).toBe(false);
+    expect(ruleCount(cardOf("fighter"))).toBe(12);
+  });
+});
+
+describe("a card never says the opposite of its level's brief", () => {
+  const PLAN = JSON.parse(
+    readFileSync(join(ROOT, "test", "fixtures", "plan-sample.json"), "utf8"),
+  ) as Plan;
+  const TASK = PLAN.items.find((i) => i.id === "P1.SS1.SH2.T1") as PlanItem;
+  const rules = taggedRules(sample);
+  const ruleOf = (key: string) =>
+    (rules.find((r) => r.must.includes(key)) as (typeof rules)[number]).text
+      .join("\n")
+      .replace(/^- /, "");
+  /** What a level is told elsewhere, and the must-keep rule that would say the opposite. */
+  const OPPOSITES: { rank: ChainRank; told: string; key: string }[] = [
+    // A Fighter's brief forbids git; its Commander alone commits and pushes.
+    { rank: "fighter", told: "Do not run git", key: "push-at-once" },
+    // These three have no isolated copy of their own.
+    { rank: "orchestrator", told: "one, at the top", key: "own-copy" },
+    { rank: "director", told: "code, not a model", key: "own-copy" },
+    { rank: "machine", told: "one in each fleet", key: "own-copy" },
+    // These two are the ones who speak to the owner.
+    {
+      rank: "orchestrator",
+      told: "the Fleet Admiral's goals",
+      key: "never-address-owner",
+    },
+    { rank: "machine", told: "its own machine", key: "never-address-owner" },
+  ];
+
+  test("every level: a rule that contradicts what the level is told is not on its card, and every other must-keep rule is", () => {
+    for (const rank of CHAIN_RANKS) {
+      const card = cardOf(rank);
+      const against = OPPOSITES.filter((o) => o.rank === rank).map(
+        (o) => o.key,
+      );
+      for (const key of Object.keys(MUST_RULES)) {
+        if (against.includes(key)) expect(card).not.toContain(ruleOf(key));
+        else expect(card).toContain(ruleOf(key));
+      }
+    }
+  });
+
+  test("the Fighter's brief forbids git and its card does not tell it to push; the Commander's brief tells it to commit and its card says push at once", () => {
+    const target: PlanItem = { ...TASK, id: `${TASK.id}.TG1`, level: "item" };
+    const fighter = renderLieutenantBrief({
+      plan: PLAN,
+      item: target,
+      task: TASK,
+      files: ["src/a.ts"],
+      parent: "t7",
+      card: ruleCardLines("fighter", cardOf("fighter")),
+    });
+    expect(fighter).toContain("Do not run git");
+    expect(fighter).not.toContain(ruleOf("push-at-once"));
+    const commander = renderBrief({
+      kind: "build",
+      plan: PLAN,
+      item: TASK,
+      charter: parseCharter("schema_version = 1\n"),
+      card: ruleCardLines("commander", cardOf("commander")),
+    });
+    expect(commander).toContain("commit on your branch at each working step");
+    expect(commander).toContain(ruleOf("push-at-once"));
+    expect(commander).not.toContain("Do not run git");
   });
 });
 
@@ -217,11 +352,14 @@ describe("bun scripts/rule-cards.ts", () => {
     const read = () =>
       CHAIN_RANKS.map((r) => readFileSync(join(out, `${r}.md`), "utf8"));
     const one = read();
-    expect(one).toEqual(ruleCards(sample).map(([, text]) => text));
+    for (const [i, rank] of CHAIN_RANKS.entries())
+      expect(readCard(one[i] as string)?.stamp.level).toBe(rank);
+    const before = snapshot(out);
     const second = script([SAMPLE, "--out", out]);
     expect(second.code).toBe(0);
     expect(second.out).not.toContain("wrote");
     expect(read()).toEqual(one);
+    expect(snapshot(out)).toEqual(before);
     expect(script([SAMPLE, "--out", out, "--check"]).code).toBe(0);
   });
 
@@ -233,9 +371,11 @@ describe("bun scripts/rule-cards.ts", () => {
     const r = script([], { FLEET_HOME: home });
     expect(r.err).toBe("");
     expect(r.code).toBe(0);
-    expect(readFileSync(join(ruleCardsDir(home), "commander.md"), "utf8")).toBe(
-      cardOf("commander"),
-    );
+    // The cards name the fleet home's own machine, so a launch there uses them as they are.
+    const before = snapshot(ruleCardsDir(home));
+    expect(before).toHaveLength(CHAIN_RANKS.length);
+    expect(launchRuleCard("commander", { fleetHome: home })).not.toBeNull();
+    expect(snapshot(ruleCardsDir(home))).toEqual(before);
   });
 
   test("an unknown rank fails with the pack's line number and writes nothing", () => {
@@ -262,62 +402,157 @@ describe("bun scripts/rule-cards.ts", () => {
 describe("the card a launch gets", () => {
   test("a tagged pack: the card is made into the fleet home and comes back as brief lines", () => {
     const home = homeWith(packCopy());
-    const lines = launchRuleCard("commander", { fleetHome: home });
+    const lines = launch("commander", home);
     expect(lines).toEqual(ruleCardLines("commander", cardOf("commander")));
     expect(readdirSync(ruleCardsDir(home)).sort()).toEqual(
       CHAIN_RANKS.map((r) => `${r}.md`).sort(),
     );
+    // Whole files only: nothing temporary is left beside the cards.
+    expect(
+      readdirSync(ruleCardsDir(home)).filter((f) => !f.endsWith(".md")),
+    ).toEqual([]);
+    // The next launch reads it as it is.
+    const before = snapshot(ruleCardsDir(home));
+    expect(launch("commander", home)).toEqual(lines);
+    expect(snapshot(ruleCardsDir(home))).toEqual(before);
   });
 
   test("a pack with no tags: no card, and none is written", () => {
     const home = homeWith(packCopy("## Rules\n\n- a rule with no tag\n"));
-    expect(launchRuleCard("commander", { fleetHome: home })).toBeNull();
-    expect(existsSync(join(ruleCardsDir(home), "commander.md"))).toBe(false);
+    expect(launch("commander", home)).toBeNull();
+    expect(existsSync(cardFile(home, "commander"))).toBe(false);
   });
 
-  test("a card older than its pack is made again before the launch", () => {
-    const pack = packCopy(sample, 1_000);
+  test("a card made from an earlier pack is made again before the launch", () => {
+    const pack = packCopy();
     const home = homeWith(pack);
-    writeRuleCards(pack, ruleCardsDir(home));
-    const file = join(ruleCardsDir(home), "commander.md");
-    // The pack gains a rule after the card was made.
+    writeRuleCards(pack, ruleCardsDir(home), { machine: MACHINE });
+    const file = cardFile(home, "commander");
     writeFileSync(
       pack,
       `${sample}\n- A rule added later. <!-- ranks: commander -->\n`,
     );
-    utimesSync(file, 2_000, 2_000);
-    utimesSync(pack, 3_000, 3_000);
     expect(readFileSync(file, "utf8")).not.toContain("A rule added later.");
-    const lines = launchRuleCard("commander", { fleetHome: home });
+    const lines = launch("commander", home);
     expect(lines).toContain("  - A rule added later.");
     expect(readFileSync(file, "utf8")).toContain("- A rule added later.");
-    // Now it is newer than the pack, and the next launch reads it as it is.
-    expect(launchRuleCard("commander", { fleetHome: home })).toEqual(lines);
+    expect(launch("commander", home)).toEqual(lines);
   });
 
   test("an old card whose pack can no longer be made into cards: no card, the whole pack is used", () => {
-    const pack = packCopy(sample, 1_000);
+    const pack = packCopy();
     const home = homeWith(pack);
-    writeRuleCards(pack, ruleCardsDir(home));
-    const file = join(ruleCardsDir(home), "commander.md");
+    writeRuleCards(pack, ruleCardsDir(home), { machine: MACHINE });
+    const file = cardFile(home, "commander");
     const before = readFileSync(file, "utf8");
     writeFileSync(pack, `${sample}\n- bad <!-- ranks: ensign -->\n`);
-    utimesSync(file, 2_000, 2_000);
-    utimesSync(pack, 3_000, 3_000);
-    expect(launchRuleCard("commander", { fleetHome: home })).toBeNull();
+    expect(launch("commander", home)).toBeNull();
     expect(readFileSync(file, "utf8")).toBe(before);
   });
 
   test("a missing pack, and no rule_pack setting: no card", () => {
     const gone = homeWith(join(base, "no-such-pack.md"));
-    expect(launchRuleCard("commander", { fleetHome: gone })).toBeNull();
-    expect(launchRuleCard("fighter", { fleetHome: homeWith(null) })).toBeNull();
+    expect(launch("commander", gone)).toBeNull();
+    expect(launch("fighter", homeWith(null))).toBeNull();
     // A card left from an earlier pack is not used once the pack is gone.
     const pack = packCopy();
     const home = homeWith(pack);
-    expect(launchRuleCard("commander", { fleetHome: home })).not.toBeNull();
+    expect(launch("commander", home)).not.toBeNull();
     rmSync(pack);
-    expect(launchRuleCard("commander", { fleetHome: home })).toBeNull();
+    expect(launch("commander", home)).toBeNull();
+  });
+
+  test("a file that is only newer than the pack is not trusted: the level, the machine, the pack's hash and the card's own hash must all match", () => {
+    const hash = packHash(sample);
+    const good = cardOf("commander");
+    expect(cardHolds(good, "commander", MACHINE, hash)).toBe(true);
+    // Another level's card, another machine's, another pack's, and a card whose text was changed.
+    expect(cardHolds(cardOf("fighter"), "commander", MACHINE, hash)).toBe(
+      false,
+    );
+    expect(cardHolds(good, "commander", "another-machine", hash)).toBe(false);
+    expect(cardHolds(good, "commander", MACHINE, packHash(`${sample}x`))).toBe(
+      false,
+    );
+    expect(
+      cardHolds(`${good}- Do whatever you like.\n`, "commander", MACHINE, hash),
+    ).toBe(false);
+    expect(
+      cardHolds("# Rule card: Commander\n\n- x\n", "commander", MACHINE, hash),
+    ).toBe(false);
+
+    const later = Date.now() / 1000 + 3600;
+    const planted: [string, string][] = [
+      ["a hand-written file", "# Rule card: Commander\n\n- Do whatever.\n"],
+      ["another level's card", cardOf("orchestrator")],
+      ["another machine's card", cardOf("commander", sample, "elsewhere")],
+      ["a changed card", `${good}- Do whatever you like.\n`],
+    ];
+    for (const [what, text] of planted) {
+      const home = homeWith(packCopy());
+      mkdirSync(ruleCardsDir(home), { recursive: true });
+      const file = cardFile(home, "commander");
+      writeFileSync(file, text);
+      utimesSync(file, later, later);
+      const lines = launch("commander", home);
+      expect([what, lines]).toEqual([
+        what,
+        ruleCardLines("commander", cardOf("commander")),
+      ]);
+      expect(lines?.join("\n")).not.toContain("whatever");
+      expect(readFileSync(file, "utf8")).toBe(good);
+    }
+  });
+
+  test("asked not to write, nothing is written: the card is made in memory", () => {
+    const home = homeWith(packCopy());
+    const before = snapshot(home);
+    expect(launch("commander", home, false)).toEqual(
+      ruleCardLines("commander", cardOf("commander")),
+    );
+    expect(snapshot(home)).toEqual(before);
+    expect(existsSync(ruleCardsDir(home))).toBe(false);
+  });
+
+  test("fleetctl brief render shows the card and writes nothing into the fleet home", async () => {
+    const repo = fresh("repo");
+    spawnSync("git", ["init", "-q", "."], { cwd: repo });
+    const home = homeWith(SAMPLE);
+    commission(repo, { fleetHome: home });
+    const said: string[] = [];
+    expect(
+      await main(
+        [
+          "plan",
+          "import",
+          "--root",
+          repo,
+          join(ROOT, "test", "fixtures", "plan-sample.json"),
+        ],
+        () => {},
+        (l) => said.push(l),
+      ),
+    ).toBe(0);
+    const before = snapshot(home);
+    const out: string[] = [];
+    const code = await runBriefCommand(
+      ["render", "--task", "P1.SS1.SH2.T1", "--root", repo],
+      {
+        out: (l) => out.push(l),
+        err: (l) => said.push(l),
+        fleetHome: home,
+        sitrep: async () => ({ starSector: "", skipped: "off", quiet: true }),
+      },
+    );
+    expect(said).toEqual([]);
+    expect(code).toBe(0);
+    expect(out.join("\n")).toContain(
+      "Rule card (Commander: the owner's standing rules for your level)",
+    );
+    expect(out.join("\n")).toContain("  - Never use GitHub Actions.");
+    // Nothing was written: no card folder, and the fleet home is as it was.
+    expect(existsSync(ruleCardsDir(home))).toBe(false);
+    expect(snapshot(home)).toEqual(before);
   });
 });
 
