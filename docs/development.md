@@ -11,8 +11,9 @@ FleetCommand's `fleetctl` is TypeScript on Bun (decision D1). Install Bun, then 
 | Lint | `bun run lint` |
 | Format | `bun run format` |
 | Secrets check | `bun run check:secrets` |
+| Public pages check | `bun run check:public` |
 
-`bun run check` runs lint, the format check, the type check, the tests and `fleetctl --version` in one go. It is the same command in PowerShell, Git Bash and zsh.
+`bun run check` runs the public pages check, lint, the format check, the type check, the tests and `fleetctl --version` in one go. It is the same command in PowerShell, Git Bash and zsh.
 
 `bun run test:targeted [test files...]` runs just the tests you name, in seconds, and adds the plain-words test (`bun run check:plain-words`) whenever a document changed on your branch (any `.md` file, found with git; `--changed <file>...` names the files instead), so the banned-words rule for the docs shows up at once and not at the end of the full check. Check: `bun test test/test-targeted.test.ts`.
 
@@ -233,6 +234,17 @@ The check is `bun test test/berth-commit-hook.test.ts`: a real repository with a
 The manuals live in `docs/manuals/<slug>/README.md`, listed in `docs/manuals/README.md`. `bun run docs:site` (`scripts/docs-site.ts`) builds them into one static site in `docs/manuals/site/` (ignored by git) that works from `file://` with no network: full-text search over every manual (the index is `search-index.js`), one combined index of terms built from each manual's `## Index` list, a table of contents for each manual, Mermaid diagrams drawn by a local copy of mermaid, and a Mac / PC filter over the `On a Mac` and `On Windows (PC)` sections. It exits 1 with a `PROBLEM:` line for a link to a missing heading, a missing picture, or a manual with no contents or index. The check is `bun test test/docs-site.test.ts`, which also checks the real manuals.
 
 The site is never committed (bug B25, task P2.SS1.SH1.T13): every branch that rebuilt it changed `search-index.js` and the pages, so any two branches that edited docs collided at merge. `.gitignore` lists `docs/manuals/site/`; a branch that edits a manual commits only the manual, and `bun run pages:publish` builds the site into its copy of `HEAD` (below). A link to a site page from Markdown (`docs/index.md`, the home page) counts as sound when the build makes that page (`isGeneratedSitePage` in `scripts/check-links.ts`). The check is `bun test test/manuals-site-generated.test.ts`: two branches in a scratch repository each edit a manual and build the site, and both merge cleanly. The scratch repository takes this repo's `.gitignore` and `.gitattributes` (`eol=lf`), and its git runs with `core.autocrlf=true` as Git for Windows does, so the Mac catches what failed the PC's merge check (task P2.SS1.SH1.T16): without `eol=lf` a checkout writes the manuals with CRLF, which the site build does not read. The PC's second refusal (task P10.SS1.SH1.T30) was not this change: `test/fleet-view-t159.test.ts` waited 120 s per call because `test/fleet-view-t157.test.ts` (a 2031 clock) can end with fake fleetctl calls still running, and FleetView's call slots live on `globalThis`, so the next file in the same Bun process found both slots held until 2031. `setExecHandler` in `test/herdr-mod-mock.ts` now frees held slots and drops queued starts; `test/fleet-view-slots-reset.test.ts` checks it.
+
+## The pictures of the manuals (task P24.SS3.SH1.T6)
+
+`bun scripts/manual-pictures.ts --out <folder>` takes every FleetView picture of the manuals, the home page and the README again, under the names and in the sizes the pages use. It makes a throwaway home with a made-up fleet (`scripts/manual-fleet.ts`), two private herdr-cores named `my-mac` and `pc-desk`, and a hidden Herdr window with the real FleetView in it. Nothing of the real fleet is read, and all of it is removed at the end. It refuses to start unless both made-up machines answer with the made-up `fleetctl` (`scripts/manual-fleet-cli.ts`).
+
+- Run it on a Mac for the `mac-` pictures and the home page's, and on a Windows PC for the `pc-` ones. Copy the PC's folder to the Mac and run it there with `--finish --out <folder>`, which cuts and scales them.
+- `--only <words,...>` takes the pictures whose names hold one of the words; `--wait <seconds>` gives each page longer to fill.
+- `scripts/manual-shots.ts` says which page each picture shows, `scripts/manual-sizes.json` its size.
+- Look at every picture edge to edge, copy them into place, then list them: `bun scripts/public-names.ts --list scripts/manual-pictures.ts <picture>...`.
+
+The check is `bun test test/public-names.test.ts test/manual-fleet.test.ts`.
 
 ## The five jobs cards and the value section (task P24.SS2.SH1.T9)
 
