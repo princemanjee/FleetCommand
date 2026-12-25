@@ -5,30 +5,31 @@
 // FC_MANUAL_HOST names the machine, FC_MANUAL_OS its system (`win32` or `darwin`); both come from the made-up machine's
 // private herdr-core. Without them it refuses to run, so it can never answer for a real machine.
 //
-// Two verbs of its own serve the script:
-//   manual-replay <file> <state>    an agent's terminal: shows the file's lines, says its state, then waits
+// Under two other kinds of name it does a job of its own:
+//   claude|codex|shell <file> <state>  this program under an agent's name: shows the file's lines, says its state, waits
 //   ssh [options] <machine> <line>  this program under the name ssh: the way to the second made-up machine, which is a
 //                                   private core on this same computer (its environment is in ssh.json beside it)
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import fs, { readFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import { basename, dirname, join } from "node:path";
 
 const argv = process.argv.slice(2);
-if (argv[0] === "manual-replay") {
+const program = basename(process.execPath).replace(/\.exe$/i, "");
+if (/^(claude|codex|shell)$/.test(program)) {
   const osc = (s: string) => process.stdout.write(`\x1b]7501;${s}\x07`);
-  const state = `state=${argv[2] ?? "working"}`;
+  const state = `state=${argv[1] ?? "working"}`;
   process.stdout.write("\x1b[2J\x1b[H");
   process.stdout.write(
-    readFileSync(argv[1] as string, "utf8").replaceAll("\n", "\r\n"),
+    readFileSync(argv[0] as string, "utf8").replaceAll("\n", "\r\n"),
   );
-  osc(state);
+  if (program !== "shell") osc(state);
   await new Promise(() => {
     setInterval(() => {}, 60_000);
   });
 }
-if (/^ssh(\.exe)?$/i.test(basename(process.execPath))) {
+if (program === "ssh") {
   const add = JSON.parse(
     readFileSync(join(dirname(process.execPath), "ssh.json"), "utf8"),
   ) as Record<string, string>;
@@ -95,16 +96,33 @@ os.platform = () => system as NodeJS.Platform;
 os.release = () => (system === "win32" ? "10.0.26100" : "26.1");
 os.networkInterfaces = () => ({});
 // A round number of cores and gigabytes, not this computer's own.
-const cores = os.cpus();
+// Busy for the same share of every second.
+const busy = system === "win32" ? 0.27 : 0.18;
 os.cpus = () =>
-  Array.from({ length: 12 }, (_, i) => ({
-    ...(cores[i % cores.length] as os.CpuInfo),
+  Array.from({ length: 12 }, () => ({
     model: "Sample CPU",
+    speed: 3000,
+    times: {
+      user: Date.now() * busy,
+      nice: 0,
+      sys: 0,
+      idle: Date.now() * (1 - busy),
+      irq: 0,
+    },
   }));
+os.loadavg = () => [12 * busy, 12 * busy, 12 * busy];
 const GB = 1024 ** 3;
 os.totalmem = () => 32 * GB;
 os.freemem = () => (system === "win32" ? 13 : 11) * GB;
 os.uptime = () => (system === "win32" ? 3.2 : 5.4) * 86_400;
+// A disk of one terabyte, a little over half full.
+const blocks = 1e12 / 4096;
+fs.statfsSync = (() => ({
+  bsize: 4096,
+  blocks,
+  bfree: blocks * 0.42,
+  bavail: blocks * 0.42,
+})) as unknown as typeof fs.statfsSync;
 syncBuiltinESMExports();
 
 const { main } = await import("../src/cli.ts");
