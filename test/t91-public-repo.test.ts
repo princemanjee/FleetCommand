@@ -254,14 +254,14 @@ describe("T91: no push carries the plan or decisions to a public origin", () => 
     expect(publicPushProblem(dir, ["HEAD"])).toContain("P1.SS1.SH1.T1.D1.json");
   });
 
-  test("the decisions push and a berth's push are refused; origin is unchanged", () => {
+  test("the decisions push and a berth's push are refused; origin is unchanged", async () => {
     const { origin, dir } = carrying();
     visibility("public");
     const before = git(origin, "rev-parse", "main");
     expect(pushDecisions(dir).line).toContain(
       "never go to a public repository",
     );
-    const r = pushBranches(dir, ["main"]);
+    const r = await pushBranches(dir, ["main"]);
     expect("error" in r && r.error).toContain(
       "never go to a public repository",
     );

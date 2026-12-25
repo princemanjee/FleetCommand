@@ -470,7 +470,7 @@ export async function report(
         ["rev-parse", "--show-toplevel"],
       );
       if (top !== undefined) {
-        const p = pushBerthOnReport(top, berthTask);
+        const p = await pushBerthOnReport(top, berthTask);
         if (p.pushed !== undefined) {
           pushed.pushed = p.pushed;
           await appendEvent(

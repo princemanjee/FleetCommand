@@ -23,8 +23,9 @@ import {
   enableAutostart,
   realAutostartDeps,
 } from "./watch-autostart.ts";
-import { markStoppedByHand, stoppedByHand } from "./watch-outage.ts";
+import { markStoppedByHand, readEnds, stoppedByHand } from "./watch-outage.ts";
 import {
+  endOnError,
   type PidBody,
   runningWatcher,
   runWatcher,
@@ -507,6 +508,11 @@ export async function runWatchCommand(
         ? `running pid ${h.pid} since ${h.started}`
         : `not running${stopped === undefined ? "" : `: ${stopped.problem}`}`,
     );
+    const end = readEnds(paths.dir).at(-1);
+    if (end !== undefined)
+      o.out(
+        `the last end: pid ${end.pid} at ${end.at}: ${end.why}${end.memoryMb === undefined ? "" : ` (${end.memoryMb} MB)`}`,
+      );
     return h ? 0 : 1;
   }
   if (sub === "stop" && args.length === 1) {
@@ -639,6 +645,14 @@ export async function runWatchCommand(
     );
     return 0;
   }
+  // An error in work beside the loop ends the program, as before; now it says so on record first (task P30.SS1.SH1.T44).
+  const failed = (e: unknown) => {
+    endOnError(fleetHome, e);
+    o.err(`watch: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`);
+    process.exit(1);
+  };
+  process.on("uncaughtException", failed);
+  process.on("unhandledRejection", failed);
   const r = await runWatcher({
     fleetHome,
     signal: o.signal,
@@ -653,6 +667,8 @@ export async function runWatchCommand(
       : {}),
     log: (l) => o.err(`watch: ${l}`),
   });
+  process.off("uncaughtException", failed);
+  process.off("unhandledRejection", failed);
   if (!r.ok) {
     o.out(`watcher already running, pid ${r.heldBy}`);
     return 0;
