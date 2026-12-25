@@ -84,7 +84,7 @@ function waiter(
 }
 
 describe("the order of the queue", () => {
-  test("the most urgent first, a landing before an agent of the same priority, then the longest waiting", () => {
+  test("landings first, the most urgent first among landings and among agents, then the longest waiting", () => {
     const order = queueOrder([
       ticket({ pid: 1, priority: "low", since: "2026-12-25T08:00:00.000Z" }),
       ticket({ pid: 2, priority: "high", since: "2026-12-25T09:10:00.000Z" }),
@@ -97,8 +97,27 @@ describe("the order of the queue", () => {
       }),
       ticket({ pid: 5, priority: "high", since: "2026-12-25T09:05:00.000Z" }),
       ticket({ pid: 6, priority: "normal" }),
+      ticket({
+        pid: 7,
+        priority: "low",
+        kind: "landing",
+        since: "2026-12-25T09:00:00.000Z",
+      }),
+      ticket({
+        pid: 8,
+        priority: "urgent",
+        kind: "landing",
+        since: "2026-12-25T09:40:00.000Z",
+      }),
+      ticket({
+        pid: 9,
+        priority: "high",
+        kind: "landing",
+        since: "2026-12-25T09:15:00.000Z",
+      }),
     ]).map((t) => t.pid);
-    expect(order).toEqual([3, 4, 5, 2, 6, 1]);
+    // The landings 8, 9, 4, 7 by priority then wait; then the agents' own runs the same way.
+    expect(order).toEqual([8, 9, 4, 7, 3, 5, 2, 6, 1]);
   });
 
   test("a Task's priority is its own, else its nearest ancestor's", () => {
@@ -269,19 +288,28 @@ describe("waiting for a test run", () => {
     expect(readdirSync(testQueueDir(path))).toEqual([]);
   });
 
-  test("a landing goes before an agent of the same priority; the longest waiting goes first among equals", async () => {
+  test("a landing goes before agents' own runs, also more urgent ones; the longest waiting goes first among equals", async () => {
     const path = lockFile();
     const went: string[] = [];
     const running = await waiter(path, "running", went, { pid: 20, most: 1 });
-    const first = waiter(path, "agent 1", went, { pid: 21, most: 1 });
+    const first = waiter(path, "agent 1", went, {
+      pid: 21,
+      most: 1,
+      priority: "urgent",
+    });
     await wait(30);
-    const second = waiter(path, "agent 2", went, { pid: 22, most: 1 });
+    const second = waiter(path, "agent 2", went, {
+      pid: 22,
+      most: 1,
+      priority: "urgent",
+    });
     await wait(30);
     const landing = waiter(path, "landing", went, {
       pid: 23,
       most: 1,
       kind: "landing",
       task: "T9",
+      priority: "low",
     });
     await wait(60);
     running();

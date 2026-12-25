@@ -66,7 +66,8 @@ export const BRIEF_TEMPLATES = {
   done: {
     build: [
       "The task's description says what done means for this task; meet it.",
-      "The work is committed on the berth's branch and the project's check passes.",
+      "The work is committed on the berth's branch. The test files your change touches, the lint and the type check pass.",
+      "Do not run the project's whole check yourself: the landing runs it once, on your branch combined with the default branch.",
       "Report done with a line that says what you delivered.",
     ],
     scout: [
@@ -204,7 +205,7 @@ function reaRunLines(findings: string): string[] {
 
 function scanDone(findings: string): string[] {
   return [
-    `The findings report is written at ${findings} and committed on the berth's branch, and the project's check passes.`,
+    `The findings report is written at ${findings} and committed on the berth's branch; the test files your change touches, the lint and the type check pass (the landing runs the project's whole check, not you).`,
     "Report done with a line that says what you found. If you cannot or will not do the study, report failed in your own words.",
   ];
 }
@@ -239,7 +240,7 @@ function grillDone(): string[] {
 function reaDone(id: string): string[] {
   return [
     `All seven stages are written under ${REA_REPORT_DIR}/${id.toLowerCase()}/, the first being the findings report at ${REA_REPORT_DIR}/${id.toLowerCase()}/report.md.`,
-    "The implementation and the stage files are committed on the berth's branch, and the project's check passes.",
+    "The implementation and the stage files are committed on the berth's branch; the test files your change touches, the lint and the type check pass (the landing runs the project's whole check, not you).",
     "Report done with a line that says what you found and built, plus the retro's findings, once the retro has run.",
   ];
 }

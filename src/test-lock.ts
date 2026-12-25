@@ -7,8 +7,8 @@
 //
 // T71, the Mac, 25 Dec: twelve agents waited for that one lock, some for 30 minutes; whoever
 // looked first got it, so the owner's top priority could come last. Now:
-//   - A waiting run stands in a queue. The next run goes to the most urgent waiting Task (its own
-//     priority, else its nearest ancestor's), a landing before an agent of the same priority, then
+//   - A waiting run stands in a queue. Landings go first; then the most urgent waiting Task (its own
+//     priority, else its nearest ancestor's), among landings and among agents' own runs; then
 //     the longest waiting (src/test-queue.ts). A running suite is never stopped.
 //   - More than one run at once where the machine can carry it: with a run going, one more starts
 //     only when a place is left under the most allowed (the charter's `[verify] test_runs`) and the
@@ -25,6 +25,7 @@
 // from before T71 knows the first place only and no queue; it still never runs beside its holder.
 import {
   closeSync,
+  linkSync,
   mkdirSync,
   openSync,
   readdirSync,
@@ -306,18 +307,41 @@ export function taskTestRun(
     : `its test run waits in the machine's queue, place ${at + 1} of ${q.waiting.length}`;
 }
 
+/**
+ * Take the run place at `path` if it is free. The holder's lines are written to a file beside it
+ * first, and that file is then given the place's name in one step that fails when the name is
+ * taken (a hard link). So the place's file never stands empty. Seen on the PC on 25 Dec: a copy of
+ * the repository from before this task takes an empty file over at once, as "half written", and
+ * took a place in the instant between its file being made and written; both suites then ran.
+ */
 function tryCreate(path: string, holder: TestLockHolder): boolean {
+  const text = `${JSON.stringify(holder)}\n`;
+  const taken = (e: unknown): boolean =>
+    ["EEXIST", "EPERM", "EBUSY", "EACCES"].includes(
+      (e as NodeJS.ErrnoException).code ?? "",
+    );
+  const part = `${path}.${holder.pid}.${process.pid}.new`;
+  try {
+    writeFileSync(part, text);
+    linkSync(part, path);
+    return true;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "EEXIST" || exists(path))
+      return false;
+    // No hard links where the lock lives: make the file under its own name, as before.
+  } finally {
+    drop(part);
+  }
   let fd: number;
   try {
     fd = openSync(path, "wx");
   } catch (e) {
     // Taken; or, on Windows, a file just removed that another process still has open.
-    const code = (e as NodeJS.ErrnoException).code ?? "";
-    if (["EEXIST", "EPERM", "EBUSY", "EACCES"].includes(code)) return false;
+    if (taken(e)) return false;
     throw e;
   }
   try {
-    writeSync(fd, `${JSON.stringify(holder)}\n`);
+    writeSync(fd, text);
   } finally {
     closeSync(fd);
   }
@@ -500,7 +524,11 @@ export async function takeTestLock(
                   : b,
               { ...holder, place },
             );
-            if (first.pid === pid) return release(place);
+            // And the place must still be this run's: a copy from before this task may have taken
+            // the file over.
+            const still =
+              testLockHolder(runPlacePath(path, place))?.pid === pid;
+            if (still && first.pid === pid) return release(place);
             release(place)();
             break;
           }

@@ -167,8 +167,11 @@ export function runIdentity(
 }
 
 /**
- * The queue's order: the most urgent first, a landing before an agent of the same priority, then
- * the longest waiting. The process number settles a tie, so every waiter sees the same order.
+ * The queue's order: landings first, since a landing is the one whole run every Task needs and no
+ * agent runs the whole check before it reports done; then the most urgent Task (among landings,
+ * and among agents' own runs); then the longest waiting. The process number settles a tie, so every
+ * waiter sees the same order.
+
  */
 export function queueOrder<T extends QueueTicket>(tickets: readonly T[]): T[] {
   const rank = (t: QueueTicket) => {
@@ -181,8 +184,8 @@ export function queueOrder<T extends QueueTicket>(tickets: readonly T[]): T[] {
   };
   return [...tickets].sort(
     (a, b) =>
-      rank(a) - rank(b) ||
       Number(b.kind === "landing") - Number(a.kind === "landing") ||
+      rank(a) - rank(b) ||
       when(a) - when(b) ||
       a.pid - b.pid,
   );
