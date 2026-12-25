@@ -367,7 +367,7 @@ function tabBody(host, t, p, s, x) {
 
 // The detail of a task or work item: each field, its value (or "not recorded") and where the value came from.
 function detailView(t, s, x, skillSources) {
-  return v_flex().id("mp-plan-detail").gap(T.sp.sm).children(detailRows(s.model, x, skillSources).map((r) => v_flex().id(`mp-plan-detail-${r.key}`).gap(1)
+  return v_flex().id("mp-plan-detail").gap(T.sp.sm).children(detailRows(s.model, x, skillSources).filter((r) => r.key !== "requires" || String(r.value).trim() !== String(x.desc ?? "").trim()).map((r) => v_flex().id(`mp-plan-detail-${r.key}`).gap(1)
     .child(h_flex().gap(T.sp.sm).items_center()
       .child(div().text_size(T.text.xs).font_medium().text_color(t.muted).child(r.label))
       .when(Boolean(r.source), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(r.source))))

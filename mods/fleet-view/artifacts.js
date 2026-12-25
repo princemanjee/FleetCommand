@@ -224,7 +224,7 @@ function itemDetailCard(o, t, id, progress) {
   if (!x) return null;
   const path = [];
   for (let cur = x.parent != null ? byId.get(x.parent) : null, hops = 0; cur && hops < 64; hops++) { path.unshift(cur.title); cur = cur.parent != null ? byId.get(cur.parent) : null; }
-  const run = x.level !== "task" && x.level !== "item" ? null : v_flex().gap(T.sp.sm).children(detailRows({ byId }, x).map((r) => v_flex().id(`mp-pt-${ns}-d-${r.key}`).gap(1)
+  const run = x.level !== "task" && x.level !== "item" ? null : v_flex().gap(T.sp.sm).children(detailRows({ byId }, x).filter((r) => r.key !== "requires" || String(r.value).trim() !== String(x.desc ?? "").trim()).map((r) => v_flex().id(`mp-pt-${ns}-d-${r.key}`).gap(1)
     .child(h_flex().gap(T.sp.sm).items_center()
       .child(div().flex_none().text_size(T.text.xs).font_medium().text_color(t.muted).child(r.label))
       .when(Boolean(r.source), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(t.dim).child(r.source))))

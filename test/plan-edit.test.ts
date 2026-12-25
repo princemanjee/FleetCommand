@@ -355,6 +355,20 @@ describe("the panel", () => {
     );
   });
 
+  test("a Task's details stand once, not again as what it requires", () => {
+    const ns = "t62d";
+    const items = [
+      { id: "T9", level: "task", parent: null, title: "Paint", desc: "Blue." },
+    ];
+    click(
+      byId(art.planTree(t, items, ns, null, { ctx: CTX }), `mp-pt-${ns}-T9`),
+    );
+    const tree = art.planTree(t, items, ns, null, { ctx: CTX });
+    const words = texts(byId(tree, `mp-pt-${ns}-detail`));
+    expect(words).toContain("Blue.");
+    expect(words).not.toContain("What it requires");
+  });
+
   test("a report's breakdown opens, says why it cannot be changed, and has no Edit", () => {
     const ns = "t62r";
     const o = { why: "This breakdown belongs to a report." };

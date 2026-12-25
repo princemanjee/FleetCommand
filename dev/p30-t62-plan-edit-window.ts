@@ -11,7 +11,8 @@
 //   order <parent or -> <ids,...>      the siblings as `plan list` gives them
 //   restart               the window closed and opened again
 //   install               the mods as they are now put in (then restart)
-//   away | back          the plan's folder taken away, and put back
+//   lag <ms>              (--live) how far the live store is behind the plan's file;   store off | on;   phase <word>
+//   away | back         the plan's folder taken away, and put back
 //   anything else         goes to the mouse and keyboard: click, drag, hold, drop, wheel, key, type
 import { spawnSync } from "node:child_process";
 import {
@@ -126,6 +127,125 @@ const inPlan = (id: string): Record<string, unknown> =>
     (x: { id: string }) => x.id === id,
   ) ?? {};
 
+/**
+ * A stand-in live store in this program (as dev/t230-stand-in-plan-window.ts), fed from the throwaway plan by the
+ * watcher's own functions, `feedLag` ms behind the plan's file: the older copy an edit must stand over.
+ */
+const live = process.argv.includes("--live");
+const PASSWORD_LINE = "password: () => readSecretValue(SECRET_WINDOW)";
+let feedLag = 1000;
+let storeOff: (() => void) | undefined;
+let storeOn: (() => void) | undefined;
+async function startStore(): Promise<void> {
+  const { FakeStore } = await import("../test/fake-live-store.ts");
+  const { Summaries } = await import("../src/livestore-summary.ts");
+  const { dockPassChanges, nameToken, planChanges } = await import(
+    "../src/livestore-keys.ts"
+  );
+  const { writeJoin } = await import("../src/livestore-health.ts");
+  const { createHcClient } = await import("../src/herdr/client.ts");
+  const { connectHc } = await import("../src/herdr/transport.ts");
+  const { selfCore } = await import("../src/fleet-roster.ts");
+  const { getVersion } = await import("../src/version.ts");
+  const store = new FakeStore();
+  store.pageBytes = 32 * 1024;
+  const sums = new Summaries(() => Date.now());
+  const serve = (port: number) =>
+    Bun.serve<{ s: ReturnType<typeof store.connect> }>({
+      hostname: "127.0.0.1",
+      port,
+      fetch: (req, srv) =>
+        srv.upgrade(req, { data: { s: store.connect() } })
+          ? undefined
+          : new Response("a store for a proof", { status: 400 }),
+      websocket: {
+        backpressureLimit: 64 * 1024 * 1024,
+        open(ws) {
+          void (async () => {
+            for (;;) {
+              const b = await ws.data.s.read();
+              if (b === null) return;
+              ws.send(b);
+            }
+          })();
+        },
+        message(ws, m) {
+          ws.data.s
+            .write(typeof m === "string" ? m : new TextDecoder().decode(m))
+            .catch(() => {});
+        },
+        close: (ws) => ws.data.s.close(),
+      },
+    });
+  let server = serve(0);
+  const port = server.port as number;
+  storeOff = () => void server.stop(true);
+  storeOn = () => {
+    server = serve(port);
+  };
+  const session = await connectHc({ env });
+  const self = await selfCore(createHcClient(session));
+  session.close();
+  if (self === null) throw new Error("the private core says no name");
+  const machine = nameToken(self.name);
+  writeJoin(fleetHome, {
+    machine,
+    hub: machine,
+    host: "127.0.0.1",
+    tcpPort: 1,
+    wsPort: port,
+    joinedAt: new Date().toISOString(),
+  });
+  const where = { machine, spacedock: "Harbour" };
+  const apply = (changes: ReturnType<typeof planChanges>) => {
+    for (const c of changes) {
+      if (c.op === "put") store.put(c.bucket, c.key, c.value);
+      else if (c.op === "delete") store.del(c.bucket, c.key);
+      sums.note(c.bucket, c.key, c.op === "put" ? c.value : null);
+    }
+  };
+  apply(
+    dockPassChanges(where, {
+      name: "Harbour",
+      path: proj,
+      portable: "~/Harbour",
+      remote: "",
+    } as Parameters<typeof dockPassChanges>[1]),
+  );
+  let had: unknown = null;
+  const feed = (text: string) => {
+    const plan = JSON.parse(text);
+    apply(planChanges(where, had, plan));
+    had = plan;
+    for (const c of sums.changes())
+      if (c.op === "put") store.put(c.bucket, c.key, c.value);
+    sums.sent();
+  };
+  let seen = readFileSync(planFile, "utf8");
+  feed(seen);
+  const beat = () =>
+    store.put("fleet", `${machine}._.machine`, {
+      reachable: true,
+      version: getVersion(),
+      os: "windows",
+      watcher: { lastPassAt: new Date().toISOString() },
+    });
+  beat();
+  setInterval(beat, 5000).unref();
+  setInterval(() => {
+    let text = seen;
+    try {
+      text = readFileSync(planFile, "utf8");
+      JSON.parse(text);
+    } catch {
+      return; // away, or half written: the watcher keeps what it had
+    }
+    if (text === seen) return;
+    seen = text;
+    setTimeout(() => feed(text), feedLag);
+  }, 250).unref();
+}
+
 function install(): void {
   const said: string[] = [];
   const code = runInstallCommand(["ui"], {
@@ -138,6 +258,19 @@ function install(): void {
     ask: () => false,
   });
   if (code !== 0) throw new Error(`install ui: ${said.join("\n")}`);
+  if (!live) return;
+  // The stand-in asks for no password: this window's own copy of the mod is given a made-up one, so the owner's is never read.
+  const f = join(appHome, "mods", "fleet-view", "livestart.js");
+  const text = readFileSync(f, "utf8");
+  if (!text.includes(PASSWORD_LINE))
+    throw new Error("livestart.js asks for its password in another way now");
+  writeFileSync(
+    f,
+    text.replace(
+      PASSWORD_LINE,
+      'password: async () => ({ ok: true, value: "made-up" })',
+    ),
+  );
 }
 
 let win: ProofWindow | undefined;
@@ -181,7 +314,8 @@ async function hand(line: string): Promise<string> {
   renameSync(tmp, join(inputTo, `${n}.in`));
   for (let i = 0; i < 300; i++) {
     const f = join(inputTo, `${n}.out`);
-    if (existsSync(f)) return readFileSync(f, "utf8").trim();
+    const said = existsSync(f) ? readFileSync(f, "utf8").trim() : "";
+    if (said) return said; // a file still being written reads as empty
     await sleep(60);
   }
   return "no answer from the input helper";
@@ -248,6 +382,18 @@ async function step(line: string): Promise<string> {
       await close();
       await open();
       return "";
+    case "lag":
+      feedLag = Number(rest);
+      return "";
+    case "store":
+      if (rest === "off") storeOff?.();
+      else storeOn?.();
+      return "";
+    case "phase": {
+      const f = join(appHome, "shared.json");
+      const at = JSON.parse(readFileSync(f, "utf8"))["mp.live"]?.phase ?? null;
+      return check(at === rest, `the live store is ${at}`);
+    }
     case "away":
       renameSync(planFile, `${planFile}.away`);
       mkdirSync(planFile); // a folder of its name: neither read nor written
@@ -274,6 +420,7 @@ try {
   git("commit", "-q", "--allow-empty", "-m", "start");
   must("commission", proj);
   plan();
+  if (live) await startStore();
   install();
   writeFileSync(
     join(appHome, "shared.json"),
