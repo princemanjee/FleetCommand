@@ -11,10 +11,11 @@ import {
   vmStats, agentAvatar, clear, arr, tile, colorFor, OK, WARN, BAD, INFO, TASK_COLOR, PRIO,
   say, taskSets, taskCopies, taskCacheGen, stampOf, projectBase,
   showAgentTerminal, agentMachine, machineChip, agentTags, tagChips, machineShort, shortAgentName,
-  machineOnline, machineDegraded, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
-  agedText, oldText, liveUsable, liveJoined, liveSpendRead, liveRevNow, liveMachinesNow, liveBearingsNow, listAllProjectsLiveSliced, liveEventsNow, liveProjectsReady, liveProjectsNow, liveWaiting, openDecisions,
+  machineCount, machineOnline, machineDegraded, shipCounts, liveSync, hms, fmDataAt, isLocalFleet, liveHandle,
+  agedText, oldText, liveUsable, liveJoined, liveSpendRead, liveRevNow, liveBearingsNow, listAllProjectsLiveSliced, liveEventsNow, liveProjectsReady, liveProjectsNow, liveWaiting, openDecisions,
 } from "./lib.js";
 import { ALL, targetFleets, loadFleetChoices, selectedBearings } from "./fleetsel.js";
+import { NOT_JOINED } from "./fleetroster.js";
 import { sparkLine, columnChart, legend, heatGrid, loadColor, fmtNum } from "./charts.js";
 import { loadMailbox, publishCount } from "./mailbox.js";
 import { needsYouItems, needsYouCount, blockedReviewCounts, isPlanet, isClosedDuplicate } from "./counts.js";
@@ -195,7 +196,7 @@ function refresh(cx) {
     taskSets(S.projects); pickedTasks(S.projects); await nap();
     const fromLive = liveUsable();
     S.liveRev = fromLive ? revBefore : null;
-    try { S.machines = fromLive ? liveMachinesNow() : await loadMachines(); } catch {}
+    try { S.machines = await loadMachines(); } catch {}
     await nap();
     try { S.landing = landingSummary(fromLive ? liveBearingsNow() : await selectedBearings(ALL)); } catch {}
     step("machines, landing");
@@ -657,13 +658,17 @@ function blockedBy(list) {
   for (const { p } of list) { const k = String(p.name ?? "").replace(/ \([^)]*\)$/, ""); m.set(k, (m.get(k) ?? 0) + 1); }
   return [...m].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(" · ");
 }
+/** The "Machines online" card, from a list loadMachines gave: the status bar's own count, at this draw (task P30.SS1.SH1.T37). */
+export function machinesTile(kept, t) {
+  const stats = vmStats(), { list, online } = machineCount(kept, stats);
+  const hs = online.map((m) => stats[m.name]?.cpuHistory ?? []).filter((h) => h.length), n = Math.min(30, ...hs.map((h) => h.length));
+  const cpu = hs.length ? Array.from({ length: n }, (_, i) => hs.reduce((s, h) => s + h[h.length - n + i], 0) / hs.length) : [];
+  return { value: list.length ? `${online.length}/${list.length}` : "0", color: online.length < list.length ? WARN : null, sub: `read ${liveSync().map((r) => `${machineShort(r.machine)} ${r.ok ? hms(r.at) : `NOT READ since ${hms(r.at)}`}`).join(" · ")}`, values: cpu, spark: t.accent };
+}
 function tiles(t, G, X, cw, cx) {
   // Task P30.SS1.SH1.T13 (review 1): running and working agents each once, as fleetctl agent ls and the status bar count
   // them; "of 59" was every agent ever named, finished and torn down ones too.
   const RA = runningAgents(S.projects);
-  const stats = vmStats(), M = S.machines;
-  const up = M.filter((m) => machineOnline(m, stats));
-  const cpuHist = (() => { const hs = up.map((m) => stats[m.name]?.cpuHistory ?? []).filter((h) => h.length); const n = Math.min(30, ...hs.map((h) => h.length)); return hs.length ? Array.from({ length: n }, (_, i) => hs.reduce((s, h) => s + h[h.length - n + i], 0) / hs.length) : []; })();
   const d7 = sum(X.done, N - 7), p7 = sum(X.done, N - 14, N - 7);
   const delta = d7 - p7;
   const TSd = taskSets(S.projects);
@@ -686,7 +691,7 @@ function tiles(t, G, X, cw, cx) {
       // P1.SS2.SH1.T12: every tile opens what it counts (these three did nothing on a click).
       onClick: () => { S.filter = "done"; S.doneOpen = true; S.sel = -1; } },
     { label: "Open tasks", value: TSd.open, sub: aged(`${blocked} blocked · ${review} in review · ${TSd.open - TSd.board} backlog · read ${hms(fmDataAt())}`), values: X.open, spark: "#9aa3ad", onClick: () => { setShared("mp.view", { kind: "tasks-page" }); showCenter("mp-view"); } },
-    { label: "Machines online", value: M.length ? `${up.length}/${M.length}` : "0", color: up.length < M.length ? WARN : null, sub: `read ${liveSync().map((r) => `${machineShort(r.machine)} ${r.ok ? hms(r.at) : `NOT READ since ${hms(r.at)}`}`).join(" · ")}`, values: cpuHist, spark: t.accent, onClick: () => setShared("mp.view", { kind: "machines" }) },
+    { label: "Machines online", ...machinesTile(S.machines, t), onClick: () => setShared("mp.view", { kind: "machines" }) },
     // P8.SS1.SH1.T39: money spent today, the Spend page's own number (fleetctl spend panel, session logs when it
     // cannot be read); a click opens the Spend page.
     ...((sp) => [{ label: "Spend today", value: sp.value, color: sp.tone === "bad" ? BAD : sp.tone === "dim" || sp.tone === "wait" ? t.dim : null, sub: sp.sub, values: [0, 0], spark: OK,
@@ -796,22 +801,22 @@ function boardPanel(t, cw) {
     .child(cw >= 640 ? h_flex().w_full().gap(T.sp.lg).items_start().children(cols) : v_flex().w_full().gap(T.sp.lg).children(cols));
 }
 function machinesPanel(t) {
-  const stats = vmStats(), M = S.machines;
+  const stats = vmStats(), { list: M, online: up } = machineCount(S.machines, stats); // the status bar's own count (task P30.SS1.SH1.T37)
   // Task P10.SS1.SH1.T131: a member whose upgrade failed or has not finished is Degraded with why, never Offline.
   const rows = M.map((m) => ({ m, st: m.unheard ? undefined : stats[m.name], on: machineOnline(m, stats), degraded: machineDegraded(m) ?? m.degraded ?? null }));
-  const online = rows.filter((r) => r.on).length;
+  const online = up.length;
   const hot = rows.filter((r) => r.st?.ok && !r.degraded).sort((a, b) => b.st.cpu - a.st.cpu).slice(0, 3);
   const off = rows.filter((r) => r.on === false);
   const degraded = rows.filter((r) => r.degraded);
   const cells = rows.map((r) => ({ key: r.m.name, color: r.degraded && !r.st?.ok ? `${WARN}55` : r.st?.ok ? loadColor(r.st.cpu, t) : r.on === false ? `${BAD}33` : t.raised, outline: r.degraded ? WARN : r.on === false ? BAD : null,
-    tip: `${r.m.label ?? r.m.name} · ${r.degraded ? `Degraded: ${r.degraded}` : r.st?.ok ? `CPU ${Math.round(r.st.cpu)}% · RAM ${Math.round(r.st.ram)}% · Disk ${Math.round(r.st.disk)}%` : r.on ? "online (no stats read)" : r.m.unheard ? r.m.state : r.on === false ? "Offline" : "Checking"}`,
+    tip: `${r.m.label ?? r.m.name} · ${r.degraded ? `Degraded: ${r.degraded}` : r.st?.ok ? `CPU ${Math.round(r.st.cpu)}% · RAM ${Math.round(r.st.ram)}% · Disk ${Math.round(r.st.disk)}%` : r.on ? "online (no stats read)" : r.on === false ? `Not connected${r.m.unheard ? ` · ${r.m.state}` : ""}` : "Checking"}${r.m.unjoined ? ` · ${NOT_JOINED}` : ""}`,
     onClick: () => modOf("lib", () => import("./lib.js")).then((l) => l.openVm(r.m.name)) }));
   const line = (r, i) => h_flex().id(`mp-dk-mh-${i}`).h(T.h.rowDense - 4).gap(T.sp.sm).items_center().cursor_pointer()
     .on_click(() => modOf("lib", () => import("./lib.js")).then((l) => l.openVm(r.m.name)))
     .when(Boolean(r.degraded), (e) => e.tooltip(`Degraded: ${r.degraded}`))
     .child(div().flex_none().size(T.dot).rounded_full().bg(r.degraded ? WARN : r.st?.ok ? loadColor(Math.max(45, r.st.cpu), t) : r.on ? OK : BAD))
     .child(txt(T.text.xs, t.muted).flex_1().min_w(0).truncate().hover((s) => s.text_color(t.foreground)).child(r.degraded ? `${r.m.label ?? r.m.name} · ${r.degraded}` : r.m.label ?? r.m.name))
-    .child(txt(T.text.xs, r.degraded ? WARN : r.st?.ok ? (r.st.cpu >= 85 ? BAD : r.st.cpu >= 70 ? WARN : t.dim) : r.on ? t.dim : BAD).flex_none().child(r.degraded ? "Degraded" : r.st?.ok ? `CPU ${Math.round(r.st.cpu)}%` : r.on ? "online · no stats" : r.m.unheard ? r.m.state : "Offline"));
+    .child(txt(T.text.xs, r.degraded ? WARN : r.st?.ok ? (r.st.cpu >= 85 ? BAD : r.st.cpu >= 70 ? WARN : t.dim) : r.on ? t.dim : BAD).flex_none().child(r.degraded ? "Degraded" : r.st?.ok ? `CPU ${Math.round(r.st.cpu)}%` : r.on ? "online · no stats" : r.on === false ? `Not connected${r.m.unheard ? ` · ${r.m.state}` : ""}` : "Checking"));
   return v_flex().gap(T.sp.md)
     .child(head(t, "Machines", M.length ? `${online}/${M.length} online${degraded.length ? ` · ${degraded.length} degraded` : ""}` : "none", link(t, "mp-dk-m-all", "View all", () => setShared("mp.view", { kind: "machines" }))))
     .when(M.length > 0, (e) => e.child(heatGrid(t, "mp-dk-heat", cells, { size: M.length > 60 ? 10 : 14, gap: 3 })))

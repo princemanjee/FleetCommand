@@ -13,6 +13,7 @@ import { loadCopy, loadCopySliced } from "./localcopy.js";
 import { seedValues, downNote, splitKey as liveSplitKey, token as liveToken } from "./livestore-read.js";
 import { asOfText } from "./chatsaved.js";
 import { DOWN_SILENT_MS, OWN_FRESH_MS, silentMachines } from "./ownread.js";
+import { PRESENCE_FRESH_MS, completeListing, completeRows, completeTopology, nameKey, readFleet } from "./fleetroster.js";
 import * as livePages from "./livepages.js";
 import { PAGES as STORE_PAGES, readsProject } from "./pagereads.js";
 import { isWatcher, isDecision, needsYouTotal } from "./counts.js";
@@ -1232,13 +1233,76 @@ export function silentNow(now = Date.now()) {
   if (demo() || !LIVE.here || !LIVE.state?.phase || LIVE.state.phase === "off") return NO_MACHINE;
   const v = LIVE.values, c = LIVE.silent;
   if (c && c.values === v && c.rev === v.rev && c.own === LIVE.own && c.downAt === LIVE.downAt && c.phase === LIVE.state.phase && c.here === LIVE.here && now >= c.at && now - c.at < 1000) return c.out;
-  const machines = LIVE.own?.at && now - LIVE.own.at < OWN_FRESH_MS ? LIVE.own.machines : null;
   // While the store answers this window's own core list stands in for it: a connected machine is there whatever its watcher does.
-  const known = machines ?? Object.values(FM.sync ?? {}).filter((r) => r?.machine && r.ok && now - (r.at ?? 0) < OWN_FRESH_MS).map((r) => ({ name: r.machine, connected: true }));
+  const known = [...coreLinks(now)].map(([name, x]) => ({ name, connected: x.connected }));
   // A window just opened: a poll of a machine off the network takes 10 s to fail, and its kept values may be hours old.
   const unanswered = !LIVE.state.liveAt && LIVE.askedAt != null && now - LIVE.askedAt >= FIRST_ANSWER_MS;
   const out = silentMachines(v, { here: LIVE.here, now, live: LIVE.state.phase === "live", downAt: LIVE.downAt ?? (unanswered ? now - DOWN_SILENT_MS : null), machines: known });
   LIVE.silent = { values: v, rev: v.rev, own: LIVE.own, downAt: LIVE.downAt, phase: LIVE.state.phase, here: LIVE.here, at: now, out };
+  return out;
+}
+/**
+ * Task P30.SS1.SH1.T37: which machines this machine's terminal core is connected to, a Map of name -> { connected, at }: from
+ * this machine's own records, the window's own read of the core or the watcher's look, whichever is the newest: the first of
+ * them stops once the store answers, and an old one said a machine was connected for a minute after it went. Empty when none
+ * is recent.
+ */
+function coreLinks(now = Date.now()) {
+  const out = new Map(), own = LIVE.own, seen = LIVE.fleet?.presence;
+  const ownAt = own?.at && own.machines && now - own.at < OWN_FRESH_MS ? own.at : 0;
+  const readAt = FM.sync?.[""]?.ok && now - (FM.liveAt ?? 0) < OWN_FRESH_MS ? FM.liveAt : 0;
+  const seenAt = seen && now - seen.at < PRESENCE_FRESH_MS ? seen.at : 0;
+  const newest = Math.max(ownAt, readAt, seenAt);
+  if (!newest) return out;
+  if (newest === ownAt) {
+    for (const m of own.machines) for (const n of [m?.name, m?.host]) if (n) out.set(nameKey(n), { connected: Boolean(m.connected), at: m.connected ? ownAt : null });
+  } else if (newest === readAt) {
+    for (const r of Object.values(FM.sync)) if (r?.machine && !r.via) out.set(nameKey(r.machine), { connected: Boolean(r.ok), at: r.at ?? null });
+  } else {
+    for (const [n, x] of seen.peers) out.set(n, { connected: x.connected, at: x.heard });
+  }
+  return out;
+}
+/**
+ * Task P30.SS1.SH1.T37: the fleet's member list and the watcher's look at them, read from the fleet home (beacon.js, every few
+ * seconds): two small files, no program and no other machine. Returns whether anything a page draws of them changed, or null when they were not read.
+ */
+export async function readFleetRoster() {
+  if (demo()) return null;
+  if (!FH.dir) await primeFleetHome();
+  if (!FH.dir) return null; // fleetctl has not said where it is: another home's list is no answer
+  const [members, presence] = await Promise.all(["fleet-members.json", "fleet-presence.json"].map((n) => readBig(`${fleetHome()}/${n}`).catch(() => null)));
+  if (members == null) return null; // not there, or replaced this moment: what was read stays
+  const next = readFleet(members, presence);
+  if (!next) return null;
+  const changed = next.stamp !== LIVE.fleet?.stamp;
+  next.rev = (LIVE.fleet?.rev ?? 0) + (changed ? 1 : 0);
+  LIVE.fleet = next;
+  return changed;
+}
+export function setFleetRoster(f) { LIVE.fleet = f ? { rev: (LIVE.fleet?.rev ?? 0) + 1, ...f } : null; } // tests
+/** How many machines the fleet has, connected or not; null before its member list was read. */
+export const fleetSize = () => (demo() ? null : LIVE.fleet?.members.length ?? null);
+/** The machines that came back, oldest first (src/fleet-roster.ts `returns`). */
+export const fleetReturns = () => (demo() ? [] : LIVE.fleet?.returns ?? []);
+function rosterCtx(now = Date.now()) {
+  const f = LIVE.fleet, links = coreLinks(now);
+  const held = liveJoined() ? LIVE.values.keys("fleet").filter((k) => /\._\.(machine|joined)$/.test(k)).map((k) => nameKey(k.slice(0, k.indexOf("._.")))) : [];
+  // Not joined here: a store is in use where another member says it joined, and only a member's own word counts.
+  const store = liveJoined() ? (held.some((n) => n !== nameKey(LIVE.here)) ? new Set(held) : null)
+    : f?.members.some((m) => m.joined) ? new Set(f.members.filter((m) => m.joined === null).map((m) => m.key)) : null;
+  return { here: [LIVE.here, HERE.m?.name, HERE.m?.host, hereFleetName()], core: links.size ? links : null, now, heardText, store, joined: LIVE.pending ? null : liveJoined() };
+}
+const inFleet = (complete, x) => (demo() || !LIVE.fleet ? x : complete(x, LIVE.fleet, rosterCtx()));
+/** The topology's fleets, every member of the fleet among them. */
+export const topologyWithFleet = (fleets) => inFleet(completeTopology, fleets);
+// What the rows are worked out from besides the values, as a text; worked out at most once a second.
+function rosterKey(now = Date.now()) {
+  const f = LIVE.fleet, c = LIVE.rosterKey;
+  if (!f) return "";
+  if (c && c.f === f && now >= c.at && now - c.at < 1000) return c.out;
+  const out = `${f.rev}|${[...coreLinks(now)].map(([n, x]) => `${n}${x.connected ? "+" : "-"}`).join(",")}`;
+  LIVE.rosterKey = { f, at: now, out };
   return out;
 }
 const FIRST_ANSWER_MS = 3000;
@@ -1524,7 +1588,7 @@ export function wantWasteList(on) {
 function liveMemo(name, f) {
   const m = (LIVE.memo ??= new Map());
   const v = LIVE.values;
-  const stamp = `${v.rev}\0${LIVE.here ?? ""}\0${LIVE.home ?? ""}\0${LIVE.pages ? viewKey() ?? "" : ""}\0${silentKey()}`;
+  const stamp = `${v.rev}\0${LIVE.here ?? ""}\0${LIVE.home ?? ""}\0${LIVE.pages ? viewKey() ?? "" : ""}\0${silentKey()}\0${rosterKey()}`;
   const had = m.get(name);
   if (had && had.values === v && had.stamp === stamp) return had.out;
   const out = f();
@@ -1537,9 +1601,9 @@ export const liveBearingsNow = () => liveMemo("bearings", () => livePages.liveBe
 /** `fleetctl status --json` of each fleet, from the live values ([{ fleet, list }]; the Spacedocks page's reports). */
 export const liveStatusesNow = () => liveMemo("statuses", () => livePages.liveStatuses(pageVals(), liveCtx()));
 /** The fleet listing (`fleet ls`'s shape) from the live values. */
-export const liveFleetListingNow = () => liveMemo("listing", () => livePages.liveFleetListing(pageVals(), liveCtx()));
-/** The machine rows from the live values. */
-export const liveMachinesNow = () => liveMemo("machines", () => livePages.liveMachineRows(pageVals(), liveCtx()));
+export const liveFleetListingNow = () => liveMemo("listing", () => inFleet(completeListing, livePages.liveFleetListing(pageVals(), liveCtx())));
+/** The machine rows: every member of the fleet, with the live values of those that have some (task P30.SS1.SH1.T37). */
+export const liveMachinesNow = () => liveMemo("machines", () => inFleet(completeRows, livePages.liveMachineRows(pageVals(), liveCtx())));
 /**
  * Task P30.SS1.SH1.T13: work out what the pages read from the values as they are now, one step at a time with a pause between,
  * so a draw that follows finds it ready. All of it inside one draw ran past the runtime's limit on the Decisions page.
@@ -2056,10 +2120,11 @@ export function coreRow(m) {
 export const machineAddress = (m) => (m?.here || m?.herdr ? [m.user ? `${m.user}@` : "", m.host || m.name].join("") : `${m.user}@${m.host}:${m.port ?? 22}`);
 export async function loadMachines() {
   if (demo()) return demoMachines(); // 80 with shared "mp.demoMany"
+  if (!LIVE.fleet && FH.dir) await readFleetRoster().catch(() => false); // else beacon.js reads it: no program starts here
   // Task P26.SS4.SH1.T3: with a store joined the rows come from the machines' state values: no program, no other machine.
   // Task P10.SS1.SH1.T231: only values the window could use (read whole once, or a whole saved copy); a load that stopped
   // part way listed no row for this machine, so it fell to "Offline". Until then the rows come from this machine's own reads.
-  if (liveJoined() && liveUsable()) return liveMachinesNow().map((m) => ({ ...m, hostedBox: /^fc-/.test(m.name) })).sort((a, b) => Number(a.hostedBox) - Number(b.hostedBox) || String(a.label).localeCompare(String(b.label)));
+  if (liveJoined() && liveUsable()) return keptRows(() => liveMachinesNow().map((m) => ({ ...m, hostedBox: /^fc-/.test(m.name) })));
   const f = await fleetData(); // `sector here` and `sector ls` come with the fleet-wide refresh (plan task 157)
   if (!HERE.m && typeof f?.here?.name === "string" && f.here.name.trim()) HERE.m = hereRow(f.here);
   const here = HERE.m ?? hereRow(null);
@@ -2074,7 +2139,29 @@ export async function loadMachines() {
   const mine = hereFleetName(f);
   const rows = [{ ...here, label: mine ?? here.name }, ...others, ...relayedMachines(f?.fleets, [here, ...others])]
     .map((m) => ({ ...m, label: m.label ?? m.name, hostedBox: m.here ? false : Boolean(m.via || m.temporary || hostedFleet(m.name, f)) }));
-  return rows.sort((a, b) => Number(a.hostedBox) - Number(b.hostedBox) || String(a.label).localeCompare(String(b.label)));
+  return keptRows(() => [...inFleet(completeRows, rows)]);
+}
+// Task P30.SS1.SH1.T37: each page keeps the list of its last read, up to a minute old, and one machine gone was 10/10 online
+// on the Dashboard beside 9/10 in the status bar. How a list was made is kept with it, so a draw has it as it is now.
+const MADE = new WeakMap();
+function keptRows(make) {
+  const list = make().sort((a, b) => Number(a.hostedBox) - Number(b.hostedBox) || String(a.label).localeCompare(String(b.label)));
+  MADE.set(list, make);
+  return list;
+}
+/** A list loadMachines gave, as the machines are now; any other list as it is. No read. */
+export function machinesNow(list) {
+  const make = MADE.get(list);
+  return make ? keptRows(make) : list ?? [];
+}
+/**
+ * The one count of machines online, for the status bar and the Dashboard: { list, online, offline }, the rows as they are
+ * now. One not known yet is not said to be offline.
+ */
+export function machineCount(kept, stats) {
+  const list = machinesNow(kept);
+  const isOff = (m) => Boolean(!m.here && silentText(m.name)) || machineOnline(m, stats) === false;
+  return { list, online: list.filter((m) => !isOff(m)), offline: list.filter(isOff) };
 }
 // Bug B47: the fleet's members this core reaches only through another machine (`fleet ls` marks them `via`: the
 // fc-* containers behind the Mac). `sector ls` names this core's own machines, so the Mac listed 9 machines and
@@ -5006,13 +5093,13 @@ export function vmHealth(st, m = null) {
   // done yet or one that failed while the live store was down showed "prince-desktop (this machine) Offline").
   if (isHereMachine(m) && !st?.ok) return ["Online", OK];
   // Task P30.SS1.SH1.T32: nothing was heard from it, so whatever this window measured of it is old (its state says since when).
-  if (m?.unheard) return ["Offline", BAD];
+  if (m?.unheard) return ["Not connected", BAD];
   // From the local copy (T13); a connected machine with no recent watcher pass is Reachable with no stats, never Offline.
   // The copy's word wins over this window's own probe (the PC's probe of the containers failed and every row said Offline
   // beside "core: connected"); a good probe still tells Degraded.
-  if (typeof m?.online === "boolean" && !(st?.ok)) return m.online ? (m.stale ? ["Reachable", OK] : ["Online", OK]) : ["Offline", BAD];
+  if (typeof m?.online === "boolean" && !(st?.ok)) return m.online ? (m.stale ? ["Reachable", OK] : ["Online", OK]) : ["Not connected", BAD];
   if (!st) return ["Checking", "#9aa3ad"];
-  if (!st.ok) return st.err === "Measuring…" ? ["Checking", "#9aa3ad"] : ["Offline", BAD];
+  if (!st.ok) return st.err === "Measuring…" ? ["Checking", "#9aa3ad"] : ["Not connected", BAD];
   if (st.cpu > 90 || st.ram > 92 || st.disk > 92) return ["Degraded", WARN];
   return ["Online", OK];
 }

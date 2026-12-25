@@ -446,6 +446,7 @@ describe("the watcher runs it", () => {
       monitorMs: null,
       clonesMs: null,
       rosterMs: null,
+      presenceMs: null,
       berthPushMs: null,
       providerMs: null,
       routeMs: null,

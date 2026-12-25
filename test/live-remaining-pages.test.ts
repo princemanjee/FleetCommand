@@ -162,7 +162,7 @@ describe("liveMachineRows online", () => {
       "Online",
     );
     expect(lib.vmHealth({ ok: false }, { ...m, online: false })[0]).toBe(
-      "Offline",
+      "Not connected",
     );
     expect(lib.vmHealth({ ok: true, cpu: 95, ram: 10, disk: 10 }, m)[0]).toBe(
       "Degraded",
@@ -176,7 +176,7 @@ describe("liveMachineRows online", () => {
       "Online",
     );
     expect(lib.vmHealth(null, { name: "fc-a", online: false })[0]).toBe(
-      "Offline",
+      "Not connected",
     );
   });
 });

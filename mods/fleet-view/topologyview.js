@@ -9,7 +9,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { agents } from "herdr";
 import { T } from "./tokens.js";
 import { runRefresh, busy } from "./pagerefresh.js";
-import { execFleetctl, parseEngineResult, isLocalFleet, showAgentTerminal, machineChip, agentTags, tagChips, OK, WARN, BAD, INFO, arr, toast, fleetLabel, fleetOrder, liveJoined, liveDown, liveTopologyNow, everyPageRead } from "./lib.js";
+import { execFleetctl, parseEngineResult, isLocalFleet, showAgentTerminal, machineChip, agentTags, tagChips, OK, WARN, BAD, INFO, arr, toast, fleetLabel, fleetOrder, liveJoined, liveDown, liveTopologyNow, topologyWithFleet, everyPageRead } from "./lib.js";
 import { selectedFleet, topologyFleets, fleetBar } from "./fleetsel.js";
 
 // State word (src/adapters.ts agentState) to colour.
@@ -62,7 +62,7 @@ export function topologyRows(fleets) {
   for (const f of arr(fleets)) {
     // Task P10.SS1.SH1.T131: a degraded member (its upgrade failed or has not finished) stays in the tree, marked with why.
     const degraded = typeof f.degraded === "string" && f.degraded ? f.degraded : null;
-    rows.push({ kind: "fleet", depth: 0, key: `f:${f.name}`, text: fleetLabel(f.name), ok: f.reachable || Boolean(degraded), degraded, note: degraded ? `Degraded: ${degraded}${f.reachable ? ` · ${countsLine(f.counts)}` : ""}` : f.reachable ? countsLine(f.counts) : `not reachable: ${f.reason ?? "no answer"}` });
+    rows.push({ kind: "fleet", depth: 0, key: `f:${f.name}`, text: fleetLabel(f.name), ok: f.reachable || Boolean(degraded), degraded, note: degraded ? `Degraded: ${degraded}${f.reachable ? ` · ${countsLine(f.counts)}` : ""}` : f.reachable ? f.note ?? countsLine(f.counts) : f.unheard ? `Not connected · ${f.reason}` : `not reachable: ${f.reason ?? "no answer"}` });
     // The Orchestrator, at the top of the chain of command, heads the fleet it runs in (decision D18).
     if (f.reachable && f.orchestrator) {
       const o = f.orchestrator;
@@ -108,7 +108,7 @@ async function refresh(cx) {
   // Task P26.SS4.SH1.T3: with a store joined the tree is built from the live values: no program, no other machine.
   if (liveJoined()) {
     if (!everyPageRead()) return; // not in yet: nothing was read, so nothing is said (task P30.SS1.SH1.T19)
-    S.fleets = [...liveTopologyNow()].sort((a, b) => fleetOrder(a?.name, b?.name));
+    S.fleets = [...topologyWithFleet(liveTopologyNow())].sort((a, b) => fleetOrder(a?.name, b?.name));
     S.error = null; S.at = Date.now(); S.loading = 0;
     cx.notify();
     return;
@@ -123,7 +123,7 @@ async function refresh(cx) {
   S.loading = 0;
   S.at = Date.now();
   // Task P10.SS1.SH1.T93: the one order of fleets on every machine, not this machine first.
-  if (r.ok && r.json && Array.isArray(r.json.fleets)) { S.fleets = [...r.json.fleets].sort((a, b) => fleetOrder(a?.name, b?.name)); S.error = null; }
+  if (r.ok && r.json && Array.isArray(r.json.fleets)) { S.fleets = [...topologyWithFleet(r.json.fleets)].sort((a, b) => fleetOrder(a?.name, b?.name)); S.error = null; }
   else S.error = r.error?.message ?? r.err ?? "fleetctl topology failed";
   cx.notify();
 }
