@@ -121,11 +121,11 @@ function refresh(cx) {
 
 // One agent's place on the map. Its tasks come from the index lib.workerTasksOf keeps per data refresh (by name, queue id
 // and the plan number in the worker's name), so this is a few Map lookups per ship on every draw.
-function factsOf(p, a, live = liveAgent(p, a.name), ship = shipState(p, a, live)) {
+function factsOf(p, a, live = liveAgent(p, a.name), ship = shipState(p, a, live), projects = undefined) {
   const mine = workerTasksOf(p, a);
   const cur = currentTask(p, a.name) ?? mine.find((x) => x.status === "doing") ?? mine.find((x) => x.status === "blocked") ?? null;
   const { state, why } = ship;
-  return { key: `${p.slug}/${a.name}`, p, a, live, cur, mine, state, word: ship.word ?? wordOf(p, a, live), say: ship.say ?? null, why, tool: toolName(live?.app ?? live?.agent ?? (a.herdr ? a.app : "")), zone: zoneOf(state), mach: agentMachine(p, a, live) };
+  return { key: `${p.slug}/${a.name}`, p, a, live, cur, mine, state, word: ship.word ?? wordOf(p, a, live, projects), say: ship.say ?? null, why, tool: toolName(live?.app ?? live?.agent ?? (a.herdr ? a.app : "")), zone: zoneOf(state), mach: agentMachine(p, a, live) };
 }
 
 // ------------------------------------------------------------ layout
@@ -917,7 +917,7 @@ export function mapShipFacts(projects) {
   // Task P30.SS1.SH1.T63: an agent that runs is drawn from the crew (crew.js), one no project lists yet too, and `works` marks
   // the ones every other place counts as working. The Mothball Yard is its Asleep; an agent of a machine not heard from is not drawn.
   const every = fleetShips(list).map((s) => ({ ...factsOf(s.p, s.a, s.live, s), works: s.works }));
-  const past = [...every.filter((f) => f.state === "gone"), ...list.flatMap((p) => arr(p?.pastAgents).filter((a) => !isWatcher(a)).map((a) => factsOf(p, a)))];
+  const past = [...every.filter((f) => f.state === "gone"), ...list.flatMap((p) => arr(p?.pastAgents).filter((a) => !isWatcher(a)).map((a) => factsOf(p, a, undefined, undefined, list)))];
   return { every, past, all: every.filter((f) => f.state !== "gone").sort(byRank) };
 }
 

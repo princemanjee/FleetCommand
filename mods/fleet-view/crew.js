@@ -81,6 +81,15 @@ export const SIGN_MS = 60000;
 export const isAgentTerminal = (t) => typeof t?.labels?.["fleet.class"] === "string" && t.labels["fleet.role"] !== "watcher" && !noAgent(terminalState(t));
 
 const taskOf = (a) => str(a?.task).replace(/@.*$/, "");
+// A plan's Tasks by id, kept with the list they are in: plans of 2,500 Tasks gathered again each time an agent's state moved
+// took a fifth of the 50 ms a draw has (task P30.SS1.SH1.T62). The Task itself is kept, so its status is the one it has now.
+const PLANS = new WeakMap();
+function planTask(tasks, id) {
+  if (!Array.isArray(tasks)) return null;
+  let kept = PLANS.get(tasks);
+  if (kept?.n !== tasks.length) PLANS.set(tasks, (kept = { n: tasks.length, by: new Map(tasks.map((x) => [low(x?.id), x])) }));
+  return kept.by.get(low(id)) ?? null;
+}
 /** Since when an agent sleeps or is stopped (ms): when the watcher put it to sleep, else its last word; null when not known. */
 const sinceOf = (a) => { const ms = Date.parse(a?.asleepSince || a?.at || ""); return Number.isFinite(ms) ? ms : null; };
 const isMate = (a) => Boolean(a?.firstMate) || low(a?.name) === "first-mate";
@@ -124,13 +133,7 @@ export function crewOf({ rows = [], terminals = null, covers = () => true, away 
     if (taskOf(r.a)) add(byTask, `${m}\0${low(r.p?.name)}\0${low(taskOf(r.a))}`, r);
     add(byName, `${m}\0${low(r.a.name)}`, r);
   }
-  const plans = new Map(); // a project's Tasks by id, gathered once: a plan has hundreds, and the window cuts off a slow draw
-  const statusOf = (p, id) => {
-    if (!id) return null;
-    let s = plans.get(p);
-    if (!s) plans.set(p, (s = new Map(arr(p?.tasks).map((x) => [low(x?.id), x?.status]))));
-    return s.get(low(id)) ?? null;
-  };
+  const statusOf = (p, id) => (id ? planTask(p?.tasks, id)?.status ?? null : null);
   const running = [], taken = new Set(), seen = new Set();
   const idOf = (address) => `${key(addrMachine(address))}\0${bare(address)}`;
   const alive = new Set(arr(terminals).filter(isAgentTerminal).map((t) => idOf(t.address)));
@@ -204,11 +207,18 @@ export function crewOf({ rows = [], terminals = null, covers = () => true, away 
     known.add(one);
   }
   for (const one of known) rest.delete(one);
-  const order = (x, y) => Number(isMate(y.a)) - Number(isMate(x.a)) || str(x.name ?? x.a?.name).localeCompare(str(y.name ?? y.a?.name), undefined, { numeric: true }) || str(x.machine).localeCompare(str(y.machine));
-  running.sort(order);
-  for (const l of [...unheard.values(), ...[...olds.values()].map((g) => g.rows)]) l.sort(order);
-  const last = (r) => r.since ?? r.heard ?? 0;
-  for (const l of [asleep, ended]) l.sort((x, y) => last(y) - last(x) || order(x, y));
+  // The First Mate first, then by name, then by machine; `late`: the last heard of before all that. What a row is sorted by is
+  // worked out once for each row, not in each comparison: it was half of what the crew costs (task P30.SS1.SH1.T62).
+  const sort = (l, late = false) => {
+    if (l.length < 2) return;
+    const keys = new Map(l.map((r) => [r, { at: late ? r.since ?? r.heard ?? 0 : 0, mate: isMate(r.a) ? 0 : 1, name: str(r.name ?? r.a?.name), machine: str(r.machine) }]));
+    l.sort((x, y) => {
+      const a = keys.get(x), b = keys.get(y);
+      return b.at - a.at || a.mate - b.mate || (a.name === b.name ? 0 : a.name.localeCompare(b.name, undefined, { numeric: true })) || a.machine.localeCompare(b.machine);
+    });
+  };
+  for (const l of [running, ...unheard.values(), ...[...olds.values()].map((g) => g.rows)]) sort(l);
+  for (const l of [asleep, ended]) sort(l, true);
   return { running, working: running.filter((r) => r.state === "working"), asleep, ended, away: [...[...away].map(([machine, since]) => ({ machine, since, rows: unheard.get(key(machine)) ?? [] })), ...olds.values()], rest: [...rest.values()] };
 }
 

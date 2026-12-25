@@ -2644,7 +2644,7 @@ export const agentCount = (projects) => fleetAgents(projects).filter(({ a }) => 
  */
 export function fleetShips(projects) {
   const crew = crewNow(projects);
-  const ship = (p, a, live) => ({ p, a, live, word: a?.startReq?.state === "pending" && !live ? "starting" : wordOf(p, a, live), ...shipState(p, a, live) });
+  const ship = (p, a, live) => ({ p, a, live, word: a?.startReq?.state === "pending" && !live ? "starting" : wordOf(p, a, live, projects), ...shipState(p, a, live) });
   const runs = (r) => {
     const s = ship(r.p, r.a, crewLive(r)), works = r.state === "working";
     // Its place follows its word; only one that starts stands where it will work, and one whose Task is blocked in the nebula.
@@ -2682,19 +2682,19 @@ function taskStatusOf(p, a) {
   return id ? taskIndexOf(p?.tasks).byId.get(id)?.[0]?.status ?? null : null;
 }
 /** The word (a key of crew.js AGENT_WORDS) for an agent whose live view is `live`: the crew's own rule. */
-export function wordOf(p, a, live) {
+export function wordOf(p, a, live, projects = undefined) {
   if (live) return agentWord(live.starting ? "starting" : live.status, taskStatusOf(p, a));
   if (a?.asleep) return "asleep";
-  const off = p && a && !demo() ? crewNow().ended.find((r) => r.p?.slug === p.slug && r.a?.name === a.name) : null;
+  const off = p && a && !demo() ? crewIndex(crewNow(projects)).off.get(`${p.slug}\0${a.name}`) : null;
   return off?.word ?? "ended"; // it may have stopped responding, which is not the same
 }
 /**
  * What an agent does, as every page says it: "Working", "Waiting for orders", "Finished", "Asleep", "Ended"; for one nobody can
  * see now "Last seen working 3 min ago", as nothing says it ended.
  */
-export function stateText(p, a, live = liveAgent(p, a?.name)) {
-  const r = live || !p || !a ? null : crewOfProject(p).away.flatMap((m) => m.rows).find((x) => String(x.name).toLowerCase() === String(a.name).toLowerCase());
-  return r ? wordText(seenText(r)) : wordText(wordOf(p, a, live));
+export function stateText(p, a, live = liveAgent(p, a?.name), projects = undefined) {
+  const r = live || !p || !a ? null : crewOfProject(p, projects).away.flatMap((m) => m.rows).find((x) => String(x.name).toLowerCase() === String(a.name).toLowerCase());
+  return r ? wordText(seenText(r)) : wordText(wordOf(p, a, live, projects));
 }
 /** "not heard from since 09:12" for a machine of the crew's `away`; "last seen 3 min ago" for one that is heard from while its agents' last sign is old. */
 export const awayLine = (m) => (m.old ? ["last seen", ageText(m.since)].filter(Boolean).join(" ") : `not heard from ${sinceText(m.since)}`.trim());
@@ -5321,6 +5321,7 @@ export function crewNow(projects = crewProjects()) {
   const sign = `${rows.length};${here};${[...away]};${SEEN.size};${list ? list.map((t) => [t.address, t.name, t.state, t.status?.state ?? t.status, t.foreground?.argv, Object.values(t.labels ?? {})].join("|")).join(";") : "none"}`;
   const last = LAST_CREW.get(all);
   if (last?.sign === sign && Date.now() - last.at < CREW_KEEP_MS) { kept.set(projects, last.crew); return last.crew; }
+  CREW_WORK.crews++;
   const crew = crewOf({ rows, terminals: list, covers: (m) => coreCovers(m, ix), away, here,
     live: (p, a) => liveAgent(p, a.name, ix), old: oldSign, make: (t) => crewRowOf(t, all), seen: (k) => SEEN.get(k)?.at ?? null, ran: away.size ? [...SEEN.values()].filter((x) => x.on) : [] });
   LAST_CREW.set(all, { sign, at: Date.now(), crew });
@@ -5328,6 +5329,9 @@ export function crewNow(projects = crewProjects()) {
   return crew;
 }
 const CREWS = new WeakMap();
+/** How often the crew was worked out and gone through by project (test/p30-t62-crew-once.test.ts checks that a draw does each once). */
+export const crewWork = () => ({ ...CREW_WORK });
+const CREW_WORK = { crews: 0, indexes: 0 };
 const LAST_CREW = new WeakMap(); // a list of projects -> its last crew
 const CREW_KEEP_MS = 1000;
 // The agents whose terminals this window saw, by crew.js agentKey: { at: when last, on: ran at the last look at its machine, name,
@@ -5363,8 +5367,30 @@ export function crewLive(r) {
 }
 /** The crew of one project, on every machine that holds a copy of it. */
 export function crewOfProject(p, projects = crewProjects()) {
-  const c = crewNow(projects), mine = (r) => (p?.loose ? r.p?.slug === p.slug : !r.p?.loose && String(r.p?.name).toLowerCase() === String(p?.name).toLowerCase());
-  return { running: c.running.filter(mine), working: c.working.filter(mine), asleep: c.asleep.filter(mine), ended: c.ended.filter(mine), away: c.away.map((m) => ({ ...m, rows: m.rows.filter(mine) })) };
+  const ix = crewIndex(crewNow(projects));
+  return ix.by.get(p?.loose ? `slug\0${p.slug}` : `name\0${String(p?.name).toLowerCase()}`) ?? ix.none;
+}
+// A crew by project, made once for each crew: a list of projects asks for every one of them in one draw, and each asking went
+// through every agent of the fleet (task P30.SS1.SH1.T62). `off`: the ended ones by project and name.
+const CREW_INDEX = new WeakMap();
+function crewIndex(c) {
+  let ix = CREW_INDEX.get(c);
+  if (ix) return ix;
+  CREW_WORK.indexes++;
+  const fresh = () => ({ running: [], working: [], asleep: [], ended: [], away: c.away.map((m) => ({ ...m, rows: [] })) });
+  ix = { by: new Map(), none: fresh(), off: new Map() };
+  const put = (r, add) => {
+    for (const k of [`slug\0${r.p?.slug}`, ...(r.p?.loose ? [] : [`name\0${String(r.p?.name).toLowerCase()}`])]) {
+      let g = ix.by.get(k);
+      if (!g) ix.by.set(k, (g = fresh()));
+      add(g);
+    }
+  };
+  for (const what of ["running", "working", "asleep", "ended"]) for (const r of c[what]) put(r, (g) => g[what].push(r));
+  c.away.forEach((m, i) => { for (const r of m.rows) put(r, (g) => g.away[i].rows.push(r)); });
+  for (const r of c.ended) { const k = `${r.p?.slug}\0${r.a?.name}`; if (!ix.off.has(k)) ix.off.set(k, r); }
+  CREW_INDEX.set(c, ix);
+  return ix;
 }
 /** "4 agents": how many of a project run now, for a list of projects (it was every row kept of it, the ended ones too). */
 export const agentsText = (p) => { const n = crewOfProject(p).running.length; return `${n} agent${n === 1 ? "" : "s"}`; };

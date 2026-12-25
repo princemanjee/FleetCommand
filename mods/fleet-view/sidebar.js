@@ -140,14 +140,14 @@ export function agentGroups(projects, all) {
   return groups;
 }
 
-export const herdrAgents = (projects) => {
+export const herdrAgents = (projects, crewList = projects) => {
   let live = [];
   try { live = agents() ?? []; } catch { return []; }
   let watcherAddrs = new Set();
   try { watcherAddrs = new Set((terminals() ?? []).filter(isWatcher).map((t) => String(t.address))); } catch {}
   const claimed = new Set();
   for (const p of projects) for (const a of p.agents ?? []) { try { const l = liveAgent(p, a.name); if (l?.address) claimed.add(l.address); } catch {} }
-  for (const r of crewNow(projects).running) claimed.add(r.address);
+  for (const r of crewNow(crewList).running) claimed.add(r.address);
   return live.filter((a) => !claimed.has(a.address) && !isWatcher(a) && !watcherAddrs.has(String(a.address)));
 };
 const herdrLabel = (a) => a.tab_name || a.title || a.program?.name || a.address;
@@ -340,6 +340,9 @@ export class Sidebar {
     for (const w of shared("mp.waiting") ?? []) waits[w.slug] = (waits[w.slug] ?? 0) + 1;
     const tab = v.tab ?? "overview";
     const rows = [];
+    // One list for the whole draw, the one the other places read: the crew is worked out once for each list it is asked of, and
+    // twice in one draw took most of the 50 ms a draw has (task P30.SS1.SH1.T62).
+    const crewList = liveUsable() && liveProjectsReady() ? crewProjects() : this.projects;
     let count = 0, note = "";
     const dotOf = (la) => (la ? (la.status === "working" ? OK : la.status === "blocked" ? WARN : la.status === "done" ? INFO : "#9aa3ad") : null);
     if (sec === "projects") {
@@ -396,9 +399,9 @@ export class Sidebar {
           const open = this.expanded.has(p.slug) || agentHit.length > 0;
           const here = v.kind === "project" && v.slug === p.slug && v.via !== "agents";
           const pAgents = agentsOf(p).filter((a) => !isWatcher(a));
-          const working = crewOfProject(p).working.filter((r) => r.p?.slug === p.slug).length;
           // The crew says who runs here and who sleeps, as every other place has it (task P30.SS1.SH1.T63).
-          const mine = (r) => r.p?.slug === p.slug, crewHere = crewOfProject(p);
+          const mine = (r) => r.p?.slug === p.slug, crewHere = crewOfProject(p, crewList);
+          const working = crewHere.working.filter(mine).length;
           const on = crewHere.running.filter(mine), off = crewHere.asleep.filter(mine);
           const needN = waits[p.slug] ?? 0;
           const offline = (p.machines ?? []).some((n) => stats[n] && !stats[n].ok);
@@ -423,7 +426,7 @@ export class Sidebar {
           child("overview", "Overview", "compass");
           child("agents", "Agents", "users", on.length, pAgents.length ? { exp: agOpen, toggle: () => this.toggleOpen(agKey) } : {});
           const offKey = `${agKey}/asleep`;
-          const agentRow = (a, level, parent, la = liveAgent(p, a.name), said = stateText(p, a, la)) => {
+          const agentRow = (a, level, parent, la = liveAgent(p, a.name), said = stateText(p, a, la, crewList)) => {
             rows.push({
               key: `a:${p.slug}:${a.name}`, parent, level, label: a.name, display: shortAgentName(a.name), sec, ref: { kind: "agent", slug: p.slug, name: a.name },
               icon: () => this.agentIcon(t, a.name, la, p.slug), exp: null, sel: onAgent && v.agent === a.name,
@@ -489,7 +492,7 @@ export class Sidebar {
       // group last. No per-row project badge (they truncated); the project is the group.
       // Task P30.SS1.SH1.T63: the crew (crew.js), each agent once, on every machine; the ones asleep in a closed group.
       // From the lists the other places read, once they are built: this explorer reads its own only every ten seconds.
-      const crew = crewNow(liveUsable() && liveProjectsReady() ? crewProjects() : this.projects), all = crew.running;
+      const crew = crewNow(crewList), all = crew.running;
       count = all.length;
       note = `${crew.working.length} working`;
       // Agents > Templates (task P27.SS3.SH1.T3): the recipes agents are built from, above the agents themselves.
@@ -538,7 +541,7 @@ export class Sidebar {
         rows.push({ key: `ag:${p.slug}:${a.name}`, parent: "agp:*hand", level: 2, label: a.name, sec, exp: null, sel: v.kind === "project" && v.slug === p.slug && (p.loose || v.agent === a.name),
           ref: p.loose ? { kind: "loose", slug: p.slug, label: a.name } : { kind: "agent", slug: p.slug, name: a.name },
           icon: () => this.agentIcon(t, a.name, la, p.slug), open: () => { openAgentPage(p.slug, a.name, "agents"); showCenter("mp-view"); },
-          right: { dot: dotOf(la), mach: agentMachine(p, a, la), machOn: true, tags: agentTags(a, la), tip: `${a.name} · launched outside FleetCommand · ${stateText(p, a, la)} · on ${agentMachine(p, a, la) ?? "this computer"}` } });
+          right: { dot: dotOf(la), mach: agentMachine(p, a, la), machOn: true, tags: agentTags(a, la), tip: `${a.name} · launched outside FleetCommand · ${stateText(p, a, la, crewList)} · on ${agentMachine(p, a, la) ?? "this computer"}` } });
       }
       const found = (l) => l.filter(({ p, a }) => !q || hit(`${a.name} ${p?.name ?? ""} ${a.role ?? ""}`));
       const slept = found(crew.asleep), over = found(crew.ended), olds = crew.away.filter((m) => m.old).flatMap((m) => found(m.rows).map((r) => ({ ...r, machine: m.machine, old: true })));
@@ -555,7 +558,7 @@ export class Sidebar {
         icon: () => iconEl("alert", WARN, 13), right: { dot: BAD, mach: m.machine, machOn: true, sub: shortSince(m.since), tip: `${machineShort(m.machine)}: ${awayLine(m)}, so none of these agents is counted as working${m.rows.length ? `\n${m.rows.map((r) => `${r.name} · ${seenText(r)}`).join("\n")}` : ""}` } });
     }
     if (sec !== "vms") {
-      const extra = herdrAgents(this.projects)
+      const extra = herdrAgents(this.projects, crewList)
         .filter((a) => !q || hit(`${herdrLabel(a)} ${a.space_name ?? ""} ${a.program?.name ?? ""}`));
       const spaces = [...new Set(extra.map((a) => a.space_name || "Herdr"))];
       for (const s of spaces) {
