@@ -30,6 +30,7 @@ import {
 import type { HcSession } from "../src/herdr/transport.ts";
 import type { Terminal } from "../src/herdr/types.ts";
 import { processAlive, processEnd } from "../src/proc.ts";
+import { endStuck, lookAtStuck, type StuckLook } from "../src/stuck.ts";
 
 const modDir = join(import.meta.dir, "..", "mods", "fleet-view");
 
@@ -867,6 +868,43 @@ describe("on this machine, with real programs", () => {
     expect(pidsIn(other).filter(processAlive).length).toBe(4);
     expect(neighbour.exitCode).toBeNull();
   });
+
+  test("a stuck agent's commands are ended by the same function: the agent stays, a neighbour's tree goes on", async () => {
+    // Task P10.SS1.SH1.T239's `endStuck`, on Windows too (its own tests need a POSIX shell).
+    const mine = join(dir, "stuck-mine.txt");
+    const other = join(dir, "stuck-other.txt");
+    const agent = spawn(process.execPath, [fixture, "2", mine], {
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    const neighbour = spawn(process.execPath, [fixture, "2", other], {
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    expect(await until(() => pidsIn(mine).length === 4)).toBe(true);
+    expect(await until(() => pidsIn(other).length === 4)).toBe(true);
+    started.push(...pidsIn(mine), ...pidsIn(other));
+
+    const look = lookAtStuck({
+      pid: agent.pid as number,
+      screen: "",
+      berth: dir,
+      since: 0,
+      now: Date.now(),
+    });
+    // What hangs under the agent: its child and grandchild (the one started apart hangs on nothing).
+    const under = (look?.all ?? []).map((p) => p.pid);
+    const kids = pidsIn(mine).filter((x) => under.includes(x));
+    expect(kids.length).toBeGreaterThanOrEqual(2);
+    expect(under).not.toContain(agent.pid as number);
+
+    await endStuck(look as StuckLook, { graceMs: 500 });
+    expect(kids.filter(processAlive)).toEqual([]);
+    // The agent's own program is not a command of it, and the neighbour is no part of it.
+    expect(processAlive(agent.pid as number)).toBe(true);
+    expect(pidsIn(other).filter(processAlive).length).toBe(4);
+    expect(neighbour.exitCode).toBeNull();
+  }, 180_000);
 });
 
 describe("FleetView's Stop", () => {
@@ -983,13 +1021,21 @@ describe("FleetView's Stop", () => {
       agents: [
         { name: "builder-one", commander: true, task: "P1.SS1.SH1.T1" },
         { name: "builder-two", commander: true, task: "P1.SS1.SH1.T2" },
+        // As the live values give one that was sent out, with no rank said (seen in the window).
+        { name: "builder-three", launched: "fleetcommand", task: "T3" },
         { name: "helper" }, // on the roster, with its own Start button
       ],
     };
     const names = () =>
       lib.withoutStopped(p).map((a: { name: string }) => a.name);
-    expect(names()).toEqual(["builder-one", "builder-two", "helper"]);
+    expect(names()).toEqual([
+      "builder-one",
+      "builder-two",
+      "builder-three",
+      "helper",
+    ]);
     lib.agentStopped(p, "builder-one", "t1");
+    lib.agentStopped(p, "builder-three", "t4");
     lib.agentStopped(p, "helper", "t3");
     expect(names()).toEqual(["builder-two", "helper"]);
     // The same list of projects comes back as the same object until something changes.
@@ -1003,6 +1049,23 @@ describe("FleetView's Stop", () => {
     expect(said).toContain("else if (p) agentStopped(p, name, address);");
     expect(said).toContain(
       "if (!err) agentStopped(project, name, live.address);",
+    );
+  });
+});
+
+describe("one function for every tree that is ended", () => {
+  test("a stuck command's tree is ended by the same function, never with taskkill /T", () => {
+    // Task P10.SS1.SH1.T239's `endStuck`: on Windows `processTreeEnd` runs `taskkill /T`, which
+    // follows parent numbers and would take the children of a program that got a reused number.
+    const stuck = readFileSync(
+      join(import.meta.dir, "..", "src", "stuck.ts"),
+      "utf8",
+    );
+    expect(stuck).not.toContain("processTreeEnd");
+    const fn = stuck.slice(stuck.indexOf("export async function endStuck("));
+    expect(fn.slice(0, fn.indexOf("\n}\n"))).toContain("await endTree(");
+    expect(fn.slice(0, fn.indexOf("\n}\n"))).toContain(
+      "await seeTree(host, p.pid)",
     );
   });
 });

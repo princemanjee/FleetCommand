@@ -386,7 +386,10 @@ export interface SupervisorPassOptions {
     input: ResumeInput,
   ) => Promise<Pick<Resumed, "how" | "reason">>;
   /** How a stuck agent's processes are looked at and ended; tests pass fakes. */
-  stuckDeps?: { look?: typeof lookAtStuck; end?: typeof endStuck };
+  stuckDeps?: {
+    look?: typeof lookAtStuck;
+    end?: (look: StuckLook) => unknown;
+  };
   log?: (line: string) => void;
 }
 
@@ -1312,7 +1315,7 @@ export async function runSupervisorPass(
           return false;
         const note = restartNote({ what, minutes: a.mins, saved });
         try {
-          (o.stuckDeps?.end ?? endStuck)(look);
+          await (o.stuckDeps?.end ?? endStuck)(look);
           await closeAgent(client, a.address);
         } catch (e) {
           const why = e instanceof Error ? e.message : String(e);

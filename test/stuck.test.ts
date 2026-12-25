@@ -253,7 +253,7 @@ describe.skipIf(!posix)("looking at a stuck agent's processes", () => {
     expect(l.commands[0]?.command).toContain("sleep 301");
     const pids = l.all.map((p: Proc) => p.pid);
     expect(pids.length).toBeGreaterThanOrEqual(3);
-    endStuck(l);
+    await endStuck(l);
     await sleep(200);
     expect(pids.filter(processAlive)).toEqual([]);
     expect(processAlive(other.pid as number)).toBe(true);
@@ -263,7 +263,7 @@ describe.skipIf(!posix)("looking at a stuck agent's processes", () => {
     const c = agentWith("sleep 303");
     await sleep(400);
     const l = look(c);
-    endStuck({
+    await endStuck({
       ...l,
       commands: [],
       all: l.all.map((p) => ({ ...p, started: p.started - 60_000 })),
