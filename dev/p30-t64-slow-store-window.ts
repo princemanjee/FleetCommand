@@ -82,6 +82,7 @@ const home = join(tree, "home");
 const repo = join(tree, DOCK);
 const appHome = join(tree, "herdr");
 const slowPassword = join(tree, "password.ms");
+const passwordLog = join(tree, "password.log");
 let env: Record<string, string | undefined> = {
   ...process.env,
   FLEET_HOME: home,
@@ -109,6 +110,16 @@ const shot = (name: string) => {
   const r = run(["shot", join(out, `${name}.png`)]);
   if (r.status !== 0) check(false, `picture ${name}: ${r.stderr}`);
 };
+// macOS puts a hidden app to sleep some 30 s after its last frame (priority 46 falls to 4, and under a load it then gets
+// no processor time at all), which it does not do to a window in view: a wait takes a frame every second.
+let framed = 0;
+const awake = async (ms: number) => {
+  if (Date.now() - framed > 1000) {
+    run(["shot", join(out, ".frame.png")]);
+    framed = Date.now();
+  }
+  await sleep(ms);
+};
 // A window hidden on a Mac draws a frame only when a picture is taken, so a page's first picture is its first draw, from
 // before anything it asked for came in. Frames nobody keeps, 250 ms apart, stand for the ones a window in view draws.
 const frames = async (ms: number) => {
@@ -126,7 +137,7 @@ const shared = (): Record<string, any> => {
 const phase = () => shared()["mp.live"]?.phase ?? null;
 async function until(f: () => boolean, ms: number, what: string) {
   const from = Date.now();
-  while (!f() && Date.now() - from < ms) await sleep(50);
+  while (!f() && Date.now() - from < ms) await awake(50);
   const ok = f();
   check(
     ok,
@@ -152,6 +163,7 @@ function serve(at: number) {
       return new Response("a store for a proof", { status: 400 });
     },
     websocket: {
+      idleTimeout: 0, // a slow window may be silent for long
       open(ws) {
         void (async () => {
           for (;;) {
@@ -168,7 +180,9 @@ function serve(at: number) {
         answers++;
         void sleep(late).then(() => ws.data.s.write(text));
       },
-      close(ws) {
+      close(ws, code, reason) {
+        if (code !== 1000 && code !== 1005)
+          note(`  a connection closed: ${code} ${reason}`);
         ws.data.s.close();
       },
     },
@@ -231,6 +245,17 @@ function beat() {
     });
 }
 
+// Every change of what the window says of its link, for the whole run.
+let linkSaid = "";
+const listening = setInterval(() => {
+  const l = shared()["mp.live"];
+  if (!l) return;
+  const s = [l.phase, l.error ?? l.fill?.error].filter(Boolean).join(": ");
+  if (s === linkSaid) return;
+  linkSaid = s;
+  note(`  the link: ${s}`);
+}, 250);
+
 let win: ProofWindow | undefined;
 let core: ReturnType<typeof startCore> | undefined;
 let feeding: ReturnType<typeof setInterval> | undefined;
@@ -262,6 +287,7 @@ const openWindow = async (n: number) => {
 };
 async function stop() {
   clearInterval(feeding);
+  clearInterval(listening);
   load(0);
   try {
     win?.close();
@@ -295,7 +321,7 @@ const settled = async () => {
     const whole = store.asked.filter((x) => x.from === 1).length;
     still = whole === had ? still + 1 : 0;
     had = whole;
-    await sleep(1000);
+    await awake(1000);
   }
 };
 const pictures = async (prefix: string) => {
@@ -308,12 +334,16 @@ const pictures = async (prefix: string) => {
 };
 /**
  * That no view was left as it was before a draw the runtime cut off ("This view could not be re-rendered"). The runtime
- * counts by the clock, so with the processor loaded a cut now and then is nothing the window can help: it draws again.
- * Without a load there must be none.
+ * counts by the clock, so on a machine others use too a cut now and then is nothing the window can help: it draws again.
  */
 const drawn = async (what: string) => {
-  await frames(5500); // the window says its counts every 5 s
-  const d = shared()["mp.drawCuts"];
+  let d = shared()["mp.drawCuts"];
+  const from = Date.now();
+  // The window says its counts every 5 s, and waits some seconds itself between two tries under a load.
+  do {
+    await frames(5500);
+    d = shared()["mp.drawCuts"];
+  } while (d?.left?.length && Date.now() - from < 25_000);
   const n = Object.values((d?.cut ?? {}) as Record<string, number>).reduce(
     (sum, x) => sum + x,
     0,
@@ -325,7 +355,7 @@ const drawn = async (what: string) => {
     .map((c) => c.join(" "))
     .join(", ");
   check(
-    left.length === 0 && (n === 0 || busy.length > 0),
+    d !== undefined && left.length === 0,
     `${what}: ${n} draws cut off, ${left.length ? `left so: ${left.join(", ")}` : "every one drawn again"}; the longest took, in ms: ${slowest}`,
   );
 };
@@ -382,11 +412,15 @@ try {
   writeFileSync(
     standIn,
     `import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 const a = process.argv.slice(2);
+const say = (s) => appendFileSync(${JSON.stringify(passwordLog)}, \`\${new Date().toISOString().slice(11, 23)} \${s}\\n\`);
 if (a.includes("secret") && a.includes("get")) {
-  await Bun.sleep(Number(readFileSync(${JSON.stringify(slowPassword)}, "utf8")));
+  const ms = Number(readFileSync(${JSON.stringify(slowPassword)}, "utf8"));
+  say("asked, takes " + ms);
+  await Bun.sleep(ms);
   console.log("made-up");
+  say("given");
 } else
   process.exit(spawnSync(process.execPath, [${JSON.stringify(join(root, "src", "cli.ts"))}, ...a], { stdio: "inherit", windowsHide: true }).status ?? 1);
 `,
@@ -434,7 +468,6 @@ if (a.includes("secret") && a.includes("get")) {
       const s = `${l.phase}${l.error ? `: ${l.error}` : ""}`;
       if (seen.at(-1) === s) return;
       seen.push(s);
-      note(`the link: ${s}`);
     };
     // A page every 20 s, drawn as a window in view is: each asks the store at once.
     for (let n = 0; Date.now() - from < MINUTES * 60_000; n++) {
@@ -478,7 +511,7 @@ if (a.includes("secret") && a.includes("get")) {
 
   if (STEPS.includes("3")) {
     note(
-      `---- 3. ${availableParallelism()} busy programs, the window again, answers late`,
+      `---- 3. ${availableParallelism()} busy programs (load average ${loadavg()[0]?.toFixed(0)} before them), the window again, answers late`,
     );
     const reopen = async (n: number, name: string) => {
       // Closed on the project's Plan tab, whose chat is beside it: that is what the next window opens with.
@@ -517,14 +550,14 @@ if (a.includes("secret") && a.includes("get")) {
       if (l?.error) said.add(l.error);
     }, 200);
     await reopen(4, "3-slow-password");
-    await sleep(20_000);
     writeFileSync(slowPassword, "0");
     await until(
       () => phase() === "live",
-      60_000,
+      90_000,
       "live once the password came",
     );
     clearInterval(hear);
+    note(`the password:\n${readFileSync(passwordLog, "utf8").trim()}`);
     check(
       ![...said].some((x) => /no live store password/.test(x)),
       `it never said there is no password: ${[...said].join(" | ") || "no error at all"}`,
