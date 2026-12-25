@@ -1698,6 +1698,21 @@ local_allowed = false
           ).map(([k, v]) => [`${k}@${name}`, v]),
         ),
       ),
+      // The stand-in router's own figures (above): each machine asks it, so the fleet's are once for each machine.
+      ...(() => {
+        const m = twoCores ? 2 : 1;
+        return {
+          routerIn: `${12 * (1 + 2 + 3) * m}K`,
+          routerOut: `${(8 * (1 + 2 + 3) * m) / 10}K`,
+          "router:P1.SS1.SH1": ((0.31 + 0.17) * m).toFixed(2),
+          "router:P1.SS2.SH1": (0.52 * m).toFixed(2),
+        };
+      })(),
+      // The sample plan's finished Tasks carry no date, so none was finished in the last seven days; one agent was
+      // put to sleep; the driver made no project wait on anything but the owner.
+      done7: 0,
+      stoodDown: 1,
+      projectsBlocked: 0,
       // The open project's agents: those fleetctl lists, and the one the driver put to sleep above (it has no
       // terminal, so the list of agents does not hold it).
       agentsShopAll: inShop.length + 1,
@@ -1791,6 +1806,15 @@ local_allowed = false
     // Machines that do not answer, and the projects of this machine after the first one named in its row.
     truth.offline = Number(truth.machines) - Number(truth.online);
     truth.projectsHereMore = Number(truth.projectsHere) - 1;
+    // The same of every project together: "status:todo@all" is the Tasks to do in the whole fleet.
+    for (const [k, v] of Object.entries(truth)) {
+      const m = /^((?:plan|status|priority):[^@]+)@/.exec(k);
+      if (m)
+        truth[`${m[1]}@all`] = Number(truth[`${m[1]}@all`] ?? 0) + Number(v);
+    }
+    // A project no agent is in.
+    truth.projectsIdle =
+      Number(truth.projects) - new Set(agents.map((a) => a.cwd ?? "")).size;
     // The window's own list of spaces and terminals, for SPACES and CREW in the frame's side.
     const own = sh(app, ["ls"]);
     try {

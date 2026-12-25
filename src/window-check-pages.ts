@@ -397,8 +397,7 @@ export function planFacts(rows: PlanRow[]): Record<string, number> {
     (r) => r.level === "task" && r.status === "blocked",
   ).length;
   out["priority:high+"] = tasks.filter(
-    (t) =>
-      (t.priority === "high" || t.priority === "urgent") && t.status !== "done",
+    (t) => t.priority === "high" || t.priority === "urgent",
   ).length;
   for (const r of rows) {
     if (r.id === undefined) continue;
@@ -426,6 +425,11 @@ const SAMPLE_TASKS: [string, string][] = [
   ["P1.SS2.SH1.T1", "Deploy to staging on every merge"],
   ["P1.SS2.SH1.T2", "Write the install notes for Linux"],
   ["P1.SS2.SH1.T3", "Check for outdated packages every night"],
+];
+/** The Tasks the two sample bugs made, in the plan's Bugs part. */
+const BUG_TASKS: [string, string][] = [
+  ["P2.SS1.SH1.T1", "Fix bug B1: The cart total ignores the delivery cost"],
+  ["P2.SS1.SH1.T2", "Fix bug B2: The order page shows no date on a phone"],
 ];
 const doneOf = (id: string) => `{done:${id}}/{tasks:${id}} done`;
 /** A machine's line of totals on the Topology page, each from `fleetctl topology` on the made-up fleet. */
@@ -461,13 +465,81 @@ const FIXED_ON: Record<string, RegExp[]> = {
   machines: [/^(< 20%|45%|70%|85%\+)$/],
   // the keys that sort the table
   "project-agents": [/^1-8$/],
+  // the note on how text-only chats are counted
+  spend: [/characters ÷ 4 for tokens/],
+  // the days under a chart of the last 30 days
+  dashboard: [/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}$/],
 };
 
 /** Rows of a page with the true value's name in each place (PageSpec.lines), by the row's id. */
 const LINES: Record<string, string[][]> = {
+  dashboard: [
+    SINCE,
+    [
+      "Needs you",
+      "{needYou}",
+      "Working",
+      "{working}",
+      "Ready",
+      "{status:todo@all}",
+      "Done · 7 days",
+      "{done7}",
+    ],
+    ["Show all {status:todo@all}"],
+    [
+      "Agents working",
+      "{working}",
+      "of {agents} running · {idle} waiting for orders · {ended} finished · {stoodDown} stood down",
+    ],
+    ["Needs you", "{needYou}", "{decisions} decisions · {blocked} asking"],
+    [
+      "Tasks done · 7d",
+      "{done7}",
+      "+{done7} vs previous 7d · {status:done@all} more done, no date recorded",
+    ],
+    [
+      "Open tasks",
+      "{plan:open@all}",
+      "{status:blocked@all} blocked · {status:review@all} in review · {status:backlog@all} backlog · read {*}",
+    ],
+    ["To Do", "{status:todo@all}"],
+    ["In Progress", "{status:doing@all}"],
+    ["Review", "{status:review@all}", "—", "Blocked", "{status:blocked@all}"],
+    [
+      "{plan:open@all} on the board · {plan:open@all} open with backlog · {projects} projects",
+    ],
+    ...[...SAMPLE_TASKS, ...BUG_TASKS].map(([id, title]) => [
+      title,
+      `#{ref:${id}}`,
+    ]),
+  ],
   projects: [
     ["{projectsWaiting}", "waiting on you ({decisions} items)"],
     ["{projectsWorking}", "with a Commander working"],
+    ["{projectsBlocked}", "waiting on something else"],
+    ["{projectsIdle}", "idle"],
+    [
+      "sample-docs",
+      "*",
+      "*",
+      "*",
+      "All Tasks",
+      "*",
+      "Ship",
+      "Ad hoc",
+      "{done:P1.SS1.SH1@sample-docs} of {tasks:P1.SS1.SH1@sample-docs}",
+    ],
+    [
+      "sample-site",
+      "*",
+      "*",
+      "*",
+      "All Tasks",
+      "*",
+      "Ship",
+      "Ad hoc",
+      "{done:P1.SS1.SH1@sample-site} of {tasks:P1.SS1.SH1@sample-site}",
+    ],
     projectDone("sample-shop"),
     projectDone("sample-docs"),
     projectDone("sample-site"),
@@ -504,6 +576,9 @@ const LINES: Record<string, string[][]> = {
     ["session-log tokens", `~${usd("spendAll")}`],
     [`~${usd("spendAll")} · estimate at API list price, not what was paid`],
     ["Spend today", "*", usd("routerToday")],
+    ["{routerRequests} requests · {routerIn} in · {routerOut} out"],
+    ["P1.SS2.SH1", usd("router:P1.SS2.SH1")],
+    ["P1.SS1.SH1", usd("router:P1.SS1.SH1")],
   ],
   decisions: [["Prompts", "{prompts}"]],
   mailbox: [
@@ -544,7 +619,8 @@ const LINES: Record<string, string[][]> = {
   ],
   // The made-up fleet's two machines by the names the driver gives them (dev/window-check.ts HERE, AWAY).
   topology: [
-    ["This fleet", totalsOf("sample-mac")],
+    // fleetctl topology calls the machine it runs on "local".
+    ["This fleet", totalsOf("local")],
     ["sample-pc", totalsOf("sample-pc")],
   ],
   "project-plan": [
@@ -563,6 +639,7 @@ const LINES: Record<string, string[][]> = {
     ["Blocked", "{status:blocked}"],
     ["Done", "{status:done}"],
     ...SAMPLE_TASKS.map(([id, title]) => [title, `#{ref:${id}}`]),
+    ...BUG_TASKS.map(([id, title]) => [title, `#{ref:${id}}`]),
   ],
   "project-tasks": [
     ["Blocked", "{status:blocked+decisions}", "Waiting"],
@@ -583,6 +660,7 @@ const LINES: Record<string, string[][]> = {
       "↳ #P1 Sample Shop: launch the new checkout",
       `#{ref:${id}}`,
     ]),
+    ...BUG_TASKS.map(([id, title]) => [title, "↳ #P2 Bugs", `#{ref:${id}}`]),
   ],
 };
 
