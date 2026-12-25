@@ -271,6 +271,19 @@ export function totalsAgainstRows(words: string[]): string[] {
   return out;
 }
 
+/** One name for two agents: a row of an agent ("Commander P1.SS1.SH1.T1") that a page lists more than once. */
+export function namesTwice(words: string[]): string[] {
+  const seen = new Map<string, number>();
+  for (const w of words) {
+    const t = w.trim();
+    if (/^(Commander|Captain|Fighter) \S+$/.test(t))
+      seen.set(t, (seen.get(t) ?? 0) + 1);
+  }
+  return [...seen]
+    .filter(([, n]) => n > 1)
+    .map(([t, n]) => `"${t}" ${n} times: one name for ${n} agents`);
+}
+
 /** The report's name for a part: "view bugs" is "page (bugs)". */
 export function partName(part: string): string {
   const [role = "", ...rest] = part.split(" ");
@@ -1051,6 +1064,7 @@ export function provePage(
         for (const w of [
           ...tabsAgainstRows(p.words),
           ...totalsAgainstRows(p.words),
+          ...namesTwice(p.words),
         ])
           add("count", c, p.part, `the ${partName(p.part)} shows ${w}`);
       if (n.open.length)
