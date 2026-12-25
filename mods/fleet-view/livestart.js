@@ -90,7 +90,14 @@ export function checkLiveFill(cx, now = Date.now()) {
 /** A start that has not come through after this long is made again (fleetctl's own limit is 20 s), START_AGAIN times at most. */
 export const START_LATE_MS = 25000;
 const START_AGAIN = 2;
-export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LATE_MS } = {}) {
+/** A start's question without an answer after this long is asked again beside the first; the first answer counts. */
+export const ASK_AGAIN_MS = 2000;
+const ASKS = 4;
+/** Before the first question of a start that a switch of the look made: what is asked while the views change may be lost. */
+const ASK_FIRST_MS = 300;
+/** The window waits this long at most to know whether this machine joined a store; then its own records are read. */
+export const PENDING_MAX_MS = 10000;
+export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LATE_MS, pendingMs = PENDING_MAX_MS, askMs = ASK_AGAIN_MS } = {}) {
   if (demo()) return;
   const alive = claimJob("livestore"); // a hot reload or the watchdog supersedes the old connection
   try { FILL.fill?.stop(); } catch {}
@@ -108,6 +115,19 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
     if (!alive()) { mine?.stop(); return; }
     try { cx.timer.after(Math.max(1, Math.round(ms)), () => resolve(), FREE); } catch { resolve(); }
   });
+  // Task P30.SS1.SH1.T64: after a switch of the look the start's first read, of join.json, got no answer, and the link stayed on
+  // "reading the live store" until something started it again.
+  const asked = async (what, f) => {
+    const all = [];
+    for (let i = 0; i < ASKS; i++) {
+      all.push(Promise.resolve().then(f).then((v) => ({ v }), () => ({ v: null })));
+      const r = await Promise.race([...all, sleep(askMs).then(() => null)]);
+      if (r) return r.v;
+      trace(`${what}: no answer in ${askMs} ms, asked again`);
+    }
+    return (await Promise.race(all)).v;
+  };
+  const joinText = (home) => asked("join.json", () => readTextFile(`${home}/live-store/join.json`));
   const meta = () => ({ here: liveHere(), home: liveHomeName() });
   const redraw = createRedraw({
     now: Date.now,
@@ -150,7 +170,7 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
     view, project: projectCopy, panel: panelProject, wasteList: wasteListWanted, meta, sleep,
     readFile: async (page, name) => {
       const home = HOME ?? rememberedHome();
-      return home ? readTextFile(`${copyDir(home)}/pages/${page}/${name}`).catch(() => null) : null;
+      return home ? asked(`${page}'s saved copy`, () => readTextFile(`${copyDir(home)}/pages/${page}/${name}`)) : null;
     },
     writeFile: async (name, text) => writeTextFile(`${await savedHome()}/${name}`, text, null),
     commit: async (name, page) => {
@@ -167,7 +187,7 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
     if (!copyDir(home) || liveUsable()) return false;
     const from = Date.now();
     try {
-      const join = parseJoin(await readTextFile(`${home}/live-store/join.json`).catch(() => null));
+      const join = parseJoin(await joinText(home));
       if (join && !liveHere()) setLiveWho({ here: join.machine });
       if (join && !liveState()?.phase) setLiveState({ phase: "loading", error: null }); // so the first page drawn says how old it is
       trace(`join read: ${join?.machine ?? "none"}`);
@@ -201,10 +221,11 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
   setLiveRetry(() => startLiveStore(cx, { why: "try again" }));
   // Task P30.SS1.SH1.T64: a start whose step the runtime cut off, or whose question got no answer, runs no `finally`.
   let through = false;
+  cx.timer.after(pendingMs, () => { if (alive() && liveWaiting()) { trace("still not known whether a store is joined: this machine's own records are read"); setLivePending(false); redraw.request(); } }, FREE);
   cx.timer.after(lateMs, () => {
     if (!alive() || through) return;
     trace(`the start has not come through in ${lateMs} ms`);
-    if (again < START_AGAIN) startLiveStore(cx, { why: "the last one hung", again: again + 1, lateMs });
+    if (again < START_AGAIN) startLiveStore(cx, { why: "the last one hung", again: again + 1, lateMs, pendingMs, askMs });
     else if (liveWaiting()) { setLivePending(false); redraw.request(); }
   }, FREE);
   // Task P30.SS1.SH1.T64: the last window left "Live" in the shared values, and the status bar said it before the store was asked.
@@ -212,11 +233,12 @@ export function startLiveStore(cx, { why = "open", again = 0, lateMs = START_LAT
   if (why === "open" && was?.phase && was.phase !== "off") setShared("mp.live", { ...was, phase: "loading", quiet: false, note: null, error: null, asOf: null, nextPollAt: null });
   spawn(async () => {
     try {
+      if (liveUsable()) await sleep(ASK_FIRST_MS);
       const remembered = rememberedHome();
       trace(`start (${why}): remembered home ${remembered ?? "none"}`);
       if (remembered) await loadFrom(remembered);
       trace(`copy ${liveUsable() ? "drawn" : "not drawn"}`);
-      const joinOf = async (home) => parseJoin(await readTextFile(`${home}/live-store/join.json`).catch(() => null));
+      const joinOf = async (home) => parseJoin(await joinText(home));
       // Task P30.SS1.SH1.T64: the store is asked at once from the remembered home; `fleetctl fleet home` took up to 20 s on a
       // loaded PC, and the link waited for it at every start. When it names another home, all starts again from there.
       let join = remembered ? await joinOf(remembered) : null;

@@ -170,7 +170,7 @@ function countStart(args) {
  * never be answered; the same question asked again joined the lost one for twice its time limit, over 40 s for the fleet home,
  * and the page said it was being read all that time.
  */
-export function forgetAsked() { SLOTS.same.clear(); }
+export function forgetAsked() { SLOTS.same.clear(); RC.flight.clear(); }
 // A free slot starts the program at once (in the same tick); only a call that has to wait is deferred.
 export function execFleetctl(args, options) {
   pump();
@@ -803,7 +803,8 @@ async function runFleetctl(positional, options, timeout, input) {
       .then((r) => {
         // A read that started before a change from here ended answers with the state before it: it is not kept
         // (task 166: after Remove of the last agent the next read was that old answer, and the agent stayed on screen).
-        if ((RC.gen ?? 0) === gen) RC.cache.set(key, { at: Date.now(), r }); // a failure is kept too: a refused or failing call is not retried by every screen
+        // A failure is kept too: a failing call is not retried by every screen. Not one this window refused itself: it asked nobody.
+        if ((RC.gen ?? 0) === gen && r.error?.kind !== "live_store_down") RC.cache.set(key, { at: Date.now(), r });
         if (r.ok && RC.last.get(key) !== r.out) { RC.last.set(key, r.out); RC.changed++; } // an answer that differs: something changed
         return r;
       })
@@ -1054,7 +1055,13 @@ export const storePaused = () => otherLayout();
 // containers behind it were unreachable, `screen fleet` took up to its 120 s limit, and 10 times that kept them
 // shown offline for up to 20 minutes after they were back.
 export const SLOW_WAIT_MAX = 3 * 60000;
+/**
+ * A read that was refused, for the window did not know yet whether a store is joined, is made again after this long. It counted
+ * as a failed read, tried again at the common pace: 120 s in a window without the focus (task P30.SS1.SH1.T64).
+ */
+export const REFUSED_RETRY_MS = 2000;
 export function nextRefreshAt(e, every) {
+  if (e.refused) return e.endAt + REFUSED_RETRY_MS;
   const pace = windowHidden() ? every * BACKGROUND_FACTOR : every;
   const wait = Math.max(pace, e.dur > SLOW_CALL ? Math.min(SLOW_FACTOR * e.dur, SLOW_WAIT_MAX) : 0);
   return e.startAt + wait;
@@ -1076,7 +1083,8 @@ function startRefresh(e, fetch) {
   e.tried = true;
   e.p = (async () => {
     let v = null;
-    try { v = await fetch(); } catch { v = null; }
+    e.refused = false;
+    try { v = await fetch(); } catch (x) { v = null; e.refused = Boolean(x?.refused); }
     e.dur = Date.now() - t0;
     e.endAt = Date.now();
     e.ok = v != null;
@@ -1188,6 +1196,7 @@ async function fetchFleet(snapshots) {
   FANOUT.started++;
   const r = await fleetctl(["screen", "fleet"], { json: true, local: localOnly || undefined, snapshots: snapshots || undefined, "stats-path": statsPath() }, snapshots ? 2 * FLEET_TIMEOUT : FLEET_TIMEOUT);
   const j = r.ok && r.json && typeof r.json === "object" && Array.isArray(r.json.groups) ? r.json : null;
+  if (!j && r.error?.kind === "live_store_down") throw Object.assign(new Error(r.err), { refused: true });
   if (!j) noteOldFleetctl(r);
   return j;
 }
@@ -1389,8 +1398,11 @@ export function setLivePages(p) { LIVE.pages = p ?? null; LIVE.ownDrawn = false;
 export const livePaged = () => Boolean(LIVE.pages);
 /** Whether the page on screen has its data, from its cache or a read; until then it says it is reading, never "none". */
 export const livePageReady = () => !LIVE.pages || Boolean(LIVE.pages.ready());
-/** Whether the machines, projects and summaries every page shares are here; true in a window without page caches. */
-export const liveBaseReady = () => !LIVE.pages?.baseReady || Boolean(LIVE.pages.baseReady());
+/**
+ * Whether the machines, projects and summaries every page shares are here; true in a window without page caches, and on a
+ * machine that joined no store, which has none to wait for (the bar said "agents: reading…" there for good, P30.SS1.SH1.T64).
+ */
+export const liveBaseReady = () => !LIVE.pages?.baseReady || Boolean(LIVE.pages.baseReady()) || (!LIVE.pending && !(LIVE.here && LIVE.state?.phase !== "off"));
 /** Whether every list of this window comes from the local copy (joined to the store, loading page by page). */
 export const liveListed = () => !demo() && livePaged() && Boolean(LIVE.here) && LIVE.state?.phase !== "off";
 /**
