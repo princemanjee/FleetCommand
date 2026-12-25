@@ -19,6 +19,7 @@ import { startNotifier } from "./notifier.js";
 import { Palette } from "./palette.js";
 import { startAttention } from "./attention.js";
 import { startMaintenance } from "./maintenance.js";
+import { startWatcherLook } from "./watcherdown.js";
 import { applyWindowTitle } from "./windowtitle.js";
 import { startLiveStore } from "./livestart.js";
 // Task P10.SS1.SH1.T234: the owner's inputs not yet delivered when the window last closed are sent again.
@@ -49,7 +50,7 @@ export default class MacProjects extends View {
     this.roleName = role;
     if (role === "status") { try { cx.timer.every(5000, () => sayDraws()); } catch {} }
     this.part = Role ? new Role() : null;
-    if (role === "status") { if (typeof herdr.setWindowTitle === "function") applyWindowTitle(herdr.setWindowTitle); cx.spawn(findStill); startDevBridge(cx); startNotifier(cx); startAttention(cx); startMaintenance(cx); startLiveStore(cx); if (!herdr.checking?.()) startOwnerInputs(); }
+    if (role === "status") { if (typeof herdr.setWindowTitle === "function") applyWindowTitle(herdr.setWindowTitle); cx.spawn(findStill); startDevBridge(cx); startNotifier(cx); startAttention(cx); startMaintenance(cx); startWatcherLook(cx); startLiveStore(cx); if (!herdr.checking?.()) startOwnerInputs(); }
     this.part?.init?.(cx);
   }
 

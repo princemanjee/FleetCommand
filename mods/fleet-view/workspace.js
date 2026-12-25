@@ -2,6 +2,7 @@
 // the machine view, Tokens & Access and global Settings. shared("mp.view") decides which.
 import { cardHead as cardHeader, emptyLine, skeleton, relTime, relShort, kbd, section } from "./ide.js";
 import { T } from "./tokens.js";
+import { watcherBanner } from "./watcherdown.js";
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, run, hc, shared, setShared, settings } from "herdr";
@@ -36,7 +37,7 @@ import { mailboxView } from "./mailbox.js";
 import { openTaskCount, compareTasks, idQuery, matchesId, isPlanet, tasksOnly, answeredLater, waitsOnYou, isClosedDuplicate } from "./counts.js";
 import { spendView } from "./spendview.js";
 import { dashboardView, dashKey } from "./dashboard.js";
-import { projectsView } from "./projectsview.js";
+import { projectsView, planGateLine } from "./projectsview.js";
 import { mapView, mapKey } from "./mapview.js";
 import { topologyView } from "./topologyview.js";
 import { tasksView } from "./tasksview.js";
@@ -363,6 +364,8 @@ export class Workspace {
       .when(Boolean(fleetctlBanner(t)), (el) => el.child(div().flex_none().px(24).pt(12).child(fleetctlBanner(t))))
       // The live store is down: every page says "as of <time>" over its last values (task P26.SS5.SH1.T1, D4).
       .when(Boolean(liveDownBanner(t)), (el) => el.child(div().flex_none().px(24).pt(12).child(liveDownBanner(t))))
+      // This machine's watcher is not running, or was not until just now (task P30.SS1.SH1.T38).
+      .when(Boolean(watcherBanner(t)), (el) => el.child(div().flex_none().px(24).pt(12).child(watcherBanner(t))))
       // The Ship's Log fills the center too, with a gutter: its columns scroll on their own and its reply field
       // stays in sight (inside the page scroll it sat below every line and the tree was cut off; task P8.SS1.SH1.T36).
       .child(v.kind === "map" ? body
@@ -535,6 +538,9 @@ export class Workspace {
       // P8.SS1.SH1.T42: money spent in dollars, today and this week (the Spend page's read), on every Overview.
       .when(Boolean(this.rcx) && !demo(), (e) => e.child(moneyStrip(t, "mp-ov-money", this.rcx)))
       .when(Boolean(strays), (e) => e.child(strays))
+      // Task P30.SS1.SH1.T40: a project with no approved spec or no breakdown says so on its own page.
+      .when(Boolean(p.planGate?.line), (e) => e.child(card(t, "mp-ov-plan").px(T.pad.card).py(T.sp.lg)
+        .when(Boolean(p.planGate.held), (c) => c.border_color(WARN)).child(planGateLine(t, "mp-ov-plan-line", p.planGate))))
       .child(this.kpis(t, p))
       .child(this.todayCard(t, p))
       .child(agentsSummary(this, t, p))

@@ -891,6 +891,8 @@ export interface DockPass {
   label?: string;
   /** When plan.json was last written (ms since 1970), as `screen snapshot` planAt. */
   planAt?: number;
+  /** What the project lacks of an approved spec and a real breakdown, and whether its build Tasks wait (src/plan-gate.ts). */
+  planGate?: { held: boolean; line: string };
   health?: unknown;
   berths?: unknown;
   ships?: unknown;

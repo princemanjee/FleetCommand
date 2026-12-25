@@ -10,7 +10,8 @@
 // The parts are read in this one process; the output is one JSON object.
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
-import { planPath } from "./plan-store.ts";
+import { planGateOf } from "./plan-gate.ts";
+import { planPath, readPlan } from "./plan-store.ts";
 import { skillSources } from "./skills.ts";
 
 export type Run = (
@@ -176,6 +177,15 @@ export function planWrittenAt(root: string): string | null {
   }
 }
 
+/** `planGate` for a snapshot: what the project lacks of an approved spec and a breakdown; `{}` when nothing. */
+export function planGateAt(root: string): ReturnType<typeof planGateOf> {
+  try {
+    return planGateOf(root, readPlan(root));
+  } catch {
+    return {}; // an unreadable plan is said by the snapshot's own plan part
+  }
+}
+
 export const SNAPSHOT_USAGE =
   "Usage: fleetctl screen snapshot --root <path> [--name <spacedock>] [--events]";
 
@@ -201,6 +211,7 @@ export async function runScreenSnapshot(
     a.events,
   );
   out.planAt = planWrittenAt(resolve(a.root));
+  Object.assign(out, planGateAt(resolve(a.root)));
   if (io.terminals) {
     try {
       out.terminals = await io.terminals(resolve(a.root), a.name);
