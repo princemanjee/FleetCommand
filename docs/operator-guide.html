@@ -417,7 +417,27 @@ fleetctl task add <span class="nt">--parent</span> P1.SS1.SH1 <span class="nt">-
 
 <p>(Alternatively, import an existing plan JSON file with <code class="language-plaintext highlighter-rouge">fleetctl plan import &lt;file&gt;</code>, or import projects from an existing firstmate home read-only first with <code class="language-plaintext highlighter-rouge">fleetctl import firstmate &lt;home&gt; --dry-run</code> and then <code class="language-plaintext highlighter-rouge">fleetctl import firstmate &lt;home&gt;</code>.)</p>
 
-<h3 id="step-4-launch-the-ship-and-dispatch-a-commander">Step 4: Launch the Ship and dispatch a Commander</h3>
+<h3 id="step-4-break-the-task-down-and-approve-the-spec">Step 4: Break the Task down and approve the spec</h3>
+
+<p>A new project (one with no accepted build work yet) builds only from an approved plan. <code class="language-plaintext highlighter-rouge">fleetctl dispatch</code> refuses its build Tasks until the Planet, Space Station and Ship have names of their own, the Task has a work item (Target), and you have approved the spec. The refusal names what is missing and the command that settles it; <code class="language-plaintext highlighter-rouge">fleetctl doctor</code> and the project’s page say it too. A Task of research, spec or planning (<code class="language-plaintext highlighter-rouge">--kind scout</code>) starts without any of this, so an agent can write the spec for you.</p>
+
+<p>Give the Task its work items, or say why it needs none with <code class="language-plaintext highlighter-rouge">fleetctl task set P1.SS1.SH1.T1 --no-items "&lt;why&gt;"</code>:</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>fleetctl plan add <span class="nt">--level</span> item <span class="nt">--parent</span> P1.SS1.SH1.T1 <span class="nt">--title</span> <span class="s2">"Run the tests"</span>
+</code></pre></div></div>
+
+<p>Commit the spec, ask for its approval by file and commit, and answer from your own terminal (or on the Decisions page):</p>
+
+<div class="language-sh highlighter-rouge"><div class="highlight"><pre class="highlight"><code>git add docs/spec.md
+git commit <span class="nt">-m</span> <span class="s2">"The spec"</span>
+git rev-parse <span class="nt">--short</span> HEAD
+fleetctl hold P1.SS1.SH1.T1 <span class="nt">--prompt</span> <span class="s2">"Approve the spec docs/spec.md at commit &lt;commit&gt;?"</span> <span class="nt">--option</span> <span class="s2">"Approve the spec"</span> <span class="nt">--reason</span> <span class="s2">"It says what to build"</span> <span class="nt">--option</span> <span class="s2">"Change it first"</span> <span class="nt">--reason</span> <span class="s2">"Something is missing"</span> <span class="nt">--recommend</span> 1
+fleetctl answer P1.SS1.SH1.T1.D1 <span class="nt">--option</span> 1 <span class="nt">--by</span> fleet-admiral
+</code></pre></div></div>
+
+<p>To start one Task without them, say so from your own terminal: <code class="language-plaintext highlighter-rouge">fleetctl dispatch &lt;task&gt; --owner-override "&lt;your words&gt;"</code>. The words are recorded on the Task.</p>
+
+<h3 id="step-5-launch-the-ship-and-dispatch-a-commander">Step 5: Launch the Ship and dispatch a Commander</h3>
 
 <p>Launch the Ship (creates integration branch <code class="language-plaintext highlighter-rouge">fleet/ship/sprint-P1.SS1.SH1</code> without touching your checked-out working tree):</p>
 
@@ -1070,6 +1090,12 @@ fleetctl memory flush
       <td>Build initial plan</td>
       <td><code class="language-plaintext highlighter-rouge">fleetctl plan init</code>, add <code class="language-plaintext highlighter-rouge">P1</code>, <code class="language-plaintext highlighter-rouge">P1.SS1</code>, <code class="language-plaintext highlighter-rouge">P1.SS1.SH1</code>, and task <code class="language-plaintext highlighter-rouge">P1.SS1.SH1.T1</code></td>
       <td>Plan items created; <code class="language-plaintext highlighter-rouge">fleetctl task show P1.SS1.SH1.T1</code> prints the Task</td>
+    </tr>
+    <tr>
+      <td>8a</td>
+      <td>Break down and approve</td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl plan add --level item --parent P1.SS1.SH1.T1 ...</code>, then <code class="language-plaintext highlighter-rouge">fleetctl hold ... "Approve the spec &lt;file&gt; at commit &lt;commit&gt;?"</code> and <code class="language-plaintext highlighter-rouge">fleetctl answer &lt;id&gt; --option 1 --by fleet-admiral</code></td>
+      <td><code class="language-plaintext highlighter-rouge">fleetctl doctor</code> prints no <code class="language-plaintext highlighter-rouge">plan: no spec ...</code> line; without this step the dispatch of step 10 is refused</td>
     </tr>
     <tr>
       <td>9</td>

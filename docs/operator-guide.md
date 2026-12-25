@@ -216,7 +216,29 @@ fleetctl task add --parent P1.SS1.SH1 --title "Verify workspace" --desc "Inspect
 
 (Alternatively, import an existing plan JSON file with `fleetctl plan import <file>`, or import projects from an existing firstmate home read-only first with `fleetctl import firstmate <home> --dry-run` and then `fleetctl import firstmate <home>`.)
 
-### Step 4: Launch the Ship and dispatch a Commander
+### Step 4: Break the Task down and approve the spec
+
+A new project (one with no accepted build work yet) builds only from an approved plan. `fleetctl dispatch` refuses its build Tasks until the Planet, Space Station and Ship have names of their own, the Task has a work item (Target), and you have approved the spec. The refusal names what is missing and the command that settles it; `fleetctl doctor` and the project's page say it too. A Task of research, spec or planning (`--kind scout`) starts without any of this, so an agent can write the spec for you.
+
+Give the Task its work items, or say why it needs none with `fleetctl task set P1.SS1.SH1.T1 --no-items "<why>"`:
+
+```sh
+fleetctl plan add --level item --parent P1.SS1.SH1.T1 --title "Run the tests"
+```
+
+Commit the spec, ask for its approval by file and commit, and answer from your own terminal (or on the Decisions page):
+
+```sh
+git add docs/spec.md
+git commit -m "The spec"
+git rev-parse --short HEAD
+fleetctl hold P1.SS1.SH1.T1 --prompt "Approve the spec docs/spec.md at commit <commit>?" --option "Approve the spec" --reason "It says what to build" --option "Change it first" --reason "Something is missing" --recommend 1
+fleetctl answer P1.SS1.SH1.T1.D1 --option 1 --by fleet-admiral
+```
+
+To start one Task without them, say so from your own terminal: `fleetctl dispatch <task> --owner-override "<your words>"`. The words are recorded on the Task.
+
+### Step 5: Launch the Ship and dispatch a Commander
 
 Launch the Ship (creates integration branch `fleet/ship/sprint-P1.SS1.SH1` without touching your checked-out working tree):
 
@@ -814,6 +836,7 @@ Use this checklist on a fresh user account (empty `FLEET_HOME`, empty `HERDR_APP
 | 6 | Validate charter & health | `fleetctl charter check && fleetctl doctor` | Prints `charter ok: ...` and `doctor ok: ...` |
 | 7 | Confirm registry | `fleetctl spacedock ls` | Lists the commissioned spacedock |
 | 8 | Build initial plan | `fleetctl plan init`, add `P1`, `P1.SS1`, `P1.SS1.SH1`, and task `P1.SS1.SH1.T1` | Plan items created; `fleetctl task show P1.SS1.SH1.T1` prints the Task |
+| 8a | Break down and approve | `fleetctl plan add --level item --parent P1.SS1.SH1.T1 ...`, then `fleetctl hold ... "Approve the spec <file> at commit <commit>?"` and `fleetctl answer <id> --option 1 --by fleet-admiral` | `fleetctl doctor` prints no `plan: no spec ...` line; without this step the dispatch of step 10 is refused |
 | 9 | Launch Ship | `fleetctl ship launch P1.SS1.SH1` | Creates `fleet/ship/sprint-P1.SS1.SH1` and bridge log; working tree stays clean |
 | 10 | Dispatch Commander | `fleetctl dispatch P1.SS1.SH1.T1` | Creates berth `.fleet/spacedock/cmd-P1.SS1.SH1.T1` and live terminal `cmd-p1.ss1.sh1.t1` |
 | 11 | Confirm live Commander | `fleetctl agent ls` and `fleetctl berth ls` | Commander listed live (`idle`/`working`), berth `in-use`, `git status --porcelain` empty |

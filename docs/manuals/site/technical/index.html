@@ -487,11 +487,23 @@ Its state is in <code>&lt;fleet home&gt;/watcher/</code>.</p>
   q --&gt; fm[First Mate terminal]
 </pre>
 <ul>
-<li>Only one watcher runs. <code>watch.pid</code> is the lock; its heartbeat is touched every 2 seconds. A lock older than 30 seconds is free.</li>
-<li>A stop at any moment loses no record.</li>
-<li>With no core, it retries every 3 seconds and keeps reading ledgers. It never starts a core.</li>
+<li>
+<p>Only one watcher runs. <code>watch.pid</code> is the lock; its heartbeat is touched every 2 seconds. A lock older than 30 seconds is free.</p>
+</li>
+<li>
+<p>A stop at any moment loses no record.</p>
+</li>
+<li>
+<p>With no core, it retries every 3 seconds and keeps reading ledgers. It never starts a core.</p>
+</li>
+<li>
+<p>A timer outside herdr-core runs <code>fleetctl watch --ensure</code> every 30 seconds, so a watcher that ended is started again, once. <code>fleetctl watch stop</code> is kept until someone starts it.</p>
+</li>
+<li>
+<p>When it is back after being down, the First Mate is told how long it was gone.</p>
+</li>
 </ul>
-<p>Commands: <code>fleetctl watch --terminal</code>, <code>watch --background</code>, <code>watch status</code>, <code>watch stop</code>, <code>watch restart</code>.
+<p>Commands: <code>fleetctl watch --terminal</code>, <code>watch --background</code>, <code>watch status</code>, <code>watch stop</code>, <code>watch restart</code>, <code>watch autostart</code>.
 <code>fleetctl hq</code> starts the First Mate and makes sure one watcher runs.</p>
 <h2 id="12-the-chain-of-command-d18"><a href="#12-the-chain-of-command-d18">12. The chain of command (D18)</a></h2>
 <p>Decision D18 sets one chain of command. Each rank reports one link up.

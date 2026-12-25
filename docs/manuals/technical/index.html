@@ -881,10 +881,14 @@ Its state is in <code class="language-plaintext highlighter-rouge">&lt;fleet hom
 <ul>
   <li>Only one watcher runs. <code class="language-plaintext highlighter-rouge">watch.pid</code> is the lock; its heartbeat is touched every 2 seconds. A lock older than 30 seconds is free.</li>
   <li>A stop at any moment loses no record.</li>
-  <li>With no core, it retries every 3 seconds and keeps reading ledgers. It never starts a core.</li>
+  <li>
+    <p>With no core, it retries every 3 seconds and keeps reading ledgers. It never starts a core.</p>
+  </li>
+  <li>A timer outside herdr-core runs <code class="language-plaintext highlighter-rouge">fleetctl watch --ensure</code> every 30 seconds, so a watcher that ended is started again, once. <code class="language-plaintext highlighter-rouge">fleetctl watch stop</code> is kept until someone starts it.</li>
+  <li>When it is back after being down, the First Mate is told how long it was gone.</li>
 </ul>
 
-<p>Commands: <code class="language-plaintext highlighter-rouge">fleetctl watch --terminal</code>, <code class="language-plaintext highlighter-rouge">watch --background</code>, <code class="language-plaintext highlighter-rouge">watch status</code>, <code class="language-plaintext highlighter-rouge">watch stop</code>, <code class="language-plaintext highlighter-rouge">watch restart</code>.
+<p>Commands: <code class="language-plaintext highlighter-rouge">fleetctl watch --terminal</code>, <code class="language-plaintext highlighter-rouge">watch --background</code>, <code class="language-plaintext highlighter-rouge">watch status</code>, <code class="language-plaintext highlighter-rouge">watch stop</code>, <code class="language-plaintext highlighter-rouge">watch restart</code>, <code class="language-plaintext highlighter-rouge">watch autostart</code>.
 <code class="language-plaintext highlighter-rouge">fleetctl hq</code> starts the First Mate and makes sure one watcher runs.</p>
 
 <h2 id="12-the-chain-of-command-d18">12. The chain of command (D18)</h2>
