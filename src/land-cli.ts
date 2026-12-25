@@ -13,6 +13,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { type CallerIo, refuseAgent } from "./agent-guard.ts";
 import { defaultBase } from "./berth.ts";
 import { CharterError, parseCharter } from "./charter.ts";
 import { SILO_DIR } from "./commission.ts";
@@ -48,7 +49,8 @@ export const LAND_USAGE = `Usage: fleetctl land status [--root DIR] [--json]
        fleetctl land setup [--dry-run] [--machine SECTOR]
        fleetctl land clean-branches [--dry-run] [--root DIR]`;
 
-export interface LandCommandOptions {
+export interface LandCommandOptions
+  extends Pick<CallerIo, "cwd" | "env" | "callerRole"> {
   out: (line: string) => void;
   err: (line: string) => void;
   home?: string;
@@ -376,6 +378,16 @@ export async function runLandCommand(
       }
       return 0;
     }
+    if (
+      (verb === "run" && p.positional.length === 0) ||
+      ((verb === "retry" || verb === "cancel") && p.positional.length === 1)
+    )
+      await refuseAgent(
+        verb === "cancel"
+          ? "takes a Task off the landing queue"
+          : "runs the landing queue",
+        o,
+      );
     if (verb === "run" && p.positional.length === 0) {
       const root = findRepoRoot(p.root ?? ".", { home: o.home });
       const away = landElsewhereAt(root, lo);

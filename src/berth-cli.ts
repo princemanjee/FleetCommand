@@ -1,5 +1,6 @@
 // Command line for `fleetctl berth get|return|ls|relocate|diff|merge`.
 import { homedir } from "node:os";
+import { refuseAgent } from "./agent-guard.ts";
 import {
   type Berth,
   BerthError,
@@ -98,6 +99,7 @@ async function runBerthMerge(
     if (p.positional.length !== 1) throw new BerthError(USAGE);
     if (p.skipCheck !== undefined && p.skipCheck.trim() === "")
       throw new BerthError("--skip-check needs the owner's words");
+    await refuseAgent("merges a branch");
     // The window-proof gate (task P10.SS1.SH1.T235): berth merge is a landing path too.
     const gate = await passGate(
       findRepoRoot(p.repo, { home: homedir() }),
