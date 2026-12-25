@@ -685,15 +685,6 @@ export async function inboxPass(
       !isClaimed(root, task, m.num, o),
   );
   if (next === undefined) return { delivered, completed };
-  // Wait for earlier deliveries to be completed before typing the next one.
-  const open = all.some(
-    (m) =>
-      m.request !== "" &&
-      receipts.get(m.request)?.delivered !== undefined &&
-      receipts.get(m.request)?.completed === undefined &&
-      !completed.includes(m.num),
-  );
-  if (open) return { delivered, completed };
   // Look once more just before typing: the shell ending starts a new turn, and the core submits
   // somebody's typed text together with the message.
   if (readers !== undefined) {
@@ -703,6 +694,15 @@ export async function inboxPass(
       return { delivered, completed, ...(again.typed ? { held: true } : {}) };
     }
   }
+  // Wait for earlier deliveries to be completed before typing the next one.
+  const open = all.some(
+    (m) =>
+      m.request !== "" &&
+      receipts.get(m.request)?.delivered !== undefined &&
+      receipts.get(m.request)?.completed === undefined &&
+      !completed.includes(m.num),
+  );
+  if (open) return { delivered, completed };
   if (!claimMessage(root, task, next.num, next.request, o))
     return { delivered, completed };
   const head = parseMessageHeader(readFileSync(next.file, "utf8"));
