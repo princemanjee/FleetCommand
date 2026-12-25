@@ -279,6 +279,26 @@ describe("a merge never takes a gap for a removal", () => {
     expect(at(r.plan, `${SHIP}.T3`)?.title).toBe("Mine");
   });
 
+  test("an acceptance made after a recorded rejection counts, even from a side whose records were cleared", () => {
+    const was = planOf([task(1, { accepted })]);
+    const b = planOf([task(1)]) as SharedPlan;
+    b.conflicts = recordGone(was, b, [], { machine: "pc", now: NOW });
+    // An older FleetCommand's --clear all took the record out there.
+    const later = { words: "now it is", at: "2026-12-25T19:30:00.000Z" };
+    const anew = merge(b, planOf([task(1, { accepted: later })]), b);
+    expect(at(anew.plan, T1)?.accepted).toEqual(later);
+    // The one that was rejected, back from an old copy, does not.
+    const old = merge(b, planOf([task(1, { accepted })]), b);
+    expect(at(old.plan, T1)?.accepted).toBeUndefined();
+  });
+
+  test("an older acceptance or answer never takes the place of a newer one", () => {
+    const newer = { words: "second", at: NOW };
+    const b = planOf([task(1, { accepted: newer })]);
+    const r = merge(b, planOf([task(1, { accepted })]), b);
+    expect(at(r.plan, T1)?.accepted).toEqual(newer);
+  });
+
   test("clearing the conflict list keeps the records of removals", () => {
     const list = recordGone(planOf([task(1), task(2)]), planOf([task(1)]), [], {
       machine: "pc",

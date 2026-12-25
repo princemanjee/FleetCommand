@@ -98,13 +98,24 @@ function wentBack(
       STATUS_RANK[after.status] < STATUS_RANK[before.status]
     );
   if (field === "accepted")
-    return before.accepted !== undefined && after.accepted === undefined;
+    return (
+      before.accepted !== undefined &&
+      (after.accepted === undefined || after.accepted.at < before.accepted.at)
+    );
   if (before.hold === undefined) return false;
   if (after.hold === undefined) return true;
   return (
     HOLD_RANK[after.hold.state] < HOLD_RANK[before.hold.state] ||
-    (before.hold.answer !== undefined && after.hold.answer === undefined)
+    (before.hold.answer !== undefined &&
+      (after.hold.answer?.at ?? "") < before.hold.answer.at)
   );
+}
+
+/** When what `i` says in `field` was set, where the item tells. */
+function setAt(i: PlanItem, field: GoneField): string {
+  if (field === "accepted") return i.accepted?.at ?? "";
+  if (field === "hold") return i.hold?.answer?.at ?? "";
+  return i.completed ?? "";
 }
 
 /**
@@ -223,8 +234,11 @@ export function dropsAnything(prev: Plan, next: SharedPlan): boolean {
 interface Side {
   /** The side took this away itself since the base. */
   took(item: PlanItem, field?: GoneField): boolean;
-  /** The side lacks a record the base holds: an old copy was written over it, so what it says there is old too. */
-  behind(id: string, field?: GoneField): boolean;
+  /**
+   * The time of a record the base holds and the side lacks: an old copy was written over it, so what it says there is
+   * old too, unless it was set later than that. Undefined when the side lacks none.
+   */
+  behind(id: string, field?: GoneField): string | undefined;
 }
 
 function sideOf(
@@ -240,8 +254,8 @@ function sideOf(
     },
     behind: (id, field) => {
       const b = base.get(goneKey(id, field));
-      if (b === undefined) return false;
-      return (mine.get(goneKey(id, field))?.at ?? "") < b.at;
+      if (b === undefined) return undefined;
+      return (mine.get(goneKey(id, field))?.at ?? "") < b.at ? b.at : undefined;
     },
   };
 }
@@ -262,7 +276,8 @@ function repaired(
   for (const f of GONE_FIELDS) {
     if (same(b[f], x[f])) continue;
     const back = wentBack(b, x, f) && !side.took(b, f);
-    if (!back && !side.behind(b.id, f)) continue;
+    const since = side.behind(b.id, f);
+    if (!back && (since === undefined || setAt(x, f) > since)) continue;
     out = { ...out };
     const from = b as unknown as Record<string, unknown>;
     const to = out as unknown as Record<string, unknown>;
@@ -847,7 +862,8 @@ export function mergePlans(
       if (base === undefined || it.created === undefined) return emit(it);
       // The very item both sides agreed was removed, back from an old copy: it stays removed.
       const agreed = goneB.get(goneKey(it.id));
-      if (agreed?.other === it.created && has.side.behind(it.id)) return;
+      if (agreed?.other === it.created && has.side.behind(it.id) !== undefined)
+        return;
       if (lacks.side.took(it)) return; // added and removed since these two last met
       return emit(it); // added there
     }
