@@ -218,6 +218,10 @@ export function compareTasks(a, b) {
   return compareIds(a?.id, b?.id);
 }
 
+const PICK_RANK = { urgent: 0, high: 1, normal: 2, low: 3 };
+/** Tasks in the order the Director picks them (task P30.SS1.SH1.T62): the priority that counts, then the place in their own plan. */
+export const comparePicks = (a, b) => (PICK_RANK[a?.priority] ?? 2) - (PICK_RANK[b?.priority] ?? 2) || (a?.pick ?? 1e9) - (b?.pick ?? 1e9);
+
 // The task search: "#P1.SS1.SH1.T1", "P1.SS1.SH1.T1" or the short number ("12" or "#12", the `ref`) finds the task.
 export function idQuery(q) {
   const s = String(q ?? "").trim().replace(/^#/, "");

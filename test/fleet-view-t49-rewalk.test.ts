@@ -76,7 +76,7 @@ describe("PC re-walk: Tasks, Plan, Epics, Activity, Ship's Log, Settings, Tokens
       ];
       const rows = tasksModel.taskRows(repos);
       expect(rows.length).toBe(2);
-      expect(rows[0].state).toBe("working");
+      expect(rows[0].state).toBe("started, no agent");
       expect(rows[1].state).toBe("done");
     });
   });

@@ -258,7 +258,11 @@ describe("the plans page tree: click to drill down and to see the detail", () =>
     click(byId(tree, `mp-pt-${ns}-P1.SS1.SH1`));
     tree = art.planTree(t, ITEMS, ns);
     expect(byId(tree, `mp-pt-${ns}-P1.SS1.SH1.T1.TG1`)).toBeUndefined();
-    expect(byId(tree, `mp-pt-${ns}-detail`)).toBeUndefined();
+    // Task P30.SS1.SH1.T62: a Ship opens too, with its title and details and no run of its own.
+    const ship = texts(byId(tree, `mp-pt-${ns}-detail`));
+    expect(ship).toContain("Drill");
+    expect(ship).toContain("Details");
+    expect(ship).not.toContain("Inference tool");
     click(byId(tree, `mp-pt-${ns}-P1.SS1.SH1.T1`));
     tree = art.planTree(t, ITEMS, ns);
     expect(byId(tree, `mp-pt-${ns}-P1.SS1.SH1.T1.TG1`)).toBeDefined();
@@ -291,7 +295,7 @@ describe("the plans page tree: click to drill down and to see the detail", () =>
     const item = texts(byId(tree, `mp-pt-${ns}-detail`));
     expect(item).toContain("Tasks open to their work items");
     expect(item).toContain("from its task P1.SS1.SH1.T1, recorded by fleetctl");
-    click(byId(tree, `mp-pt-${ns}-detail-close`));
+    click(byId(tree, `mp-pe-${ns}-close`));
     expect(
       byId(art.planTree(t, ITEMS, ns), `mp-pt-${ns}-detail`),
     ).toBeUndefined();

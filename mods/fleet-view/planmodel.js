@@ -7,7 +7,6 @@ export const LEVELS = ["epic", "feature", "sprint", "task", "item"];
 export const STATUSES = ["backlog", "todo", "doing", "review", "blocked", "done"];
 export const PRIORITIES = ["urgent", "high", "normal", "low"];
 export const DEFAULT_LABELS = { epic: "Planet", feature: "Space Station", sprint: "Ship", task: "Task", item: "Target" };
-const PRIO_RANK = { urgent: 0, high: 1, normal: 2, low: 3 };
 
 const arr = (x) => (Array.isArray(x) ? x : x == null ? [] : [x]);
 /** A plan item that is a Task: a decision kept in the plan has a Task's level and is none (task P30.SS1.SH1.T27). */
@@ -127,7 +126,7 @@ export function summaryLine(model) {
 // One row's progress text: "3/5 done".
 export const progressText = (c) => `${c.done}/${c.total} done`;
 
-// The board: tasks in status columns, optionally only those under one item, ordered by priority then number.
+// The board: tasks in status columns, optionally only those under one item, in the order work is picked.
 export function boardColumns(model, scopeId) {
   const inScope = (item) => {
     if (!scopeId) return true;
@@ -140,7 +139,8 @@ export function boardColumns(model, scopeId) {
   const tasks = model.items.filter((i) => isTaskItem(i) && inScope(i));
   const cols = STATUSES.map((s) => ({ status: s, tasks: [] }));
   for (const t of tasks) (cols.find((c) => c.status === t.status) ?? cols[0]).tasks.push(t);
-  for (const c of cols) c.tasks.sort((a, b) => (PRIO_RANK[a.priority] ?? 2) - (PRIO_RANK[b.priority] ?? 2) || (a.ref ?? 1e9) - (b.ref ?? 1e9) || (model.order.get(a.id) ?? 0) - (model.order.get(b.id) ?? 0));
+  const place = (model.place ??= pickPlaces(model.mine ? model : planView(null, model.items)));
+  for (const c of cols) c.tasks.sort((a, b) => (place.get(a.id) ?? 1e9) - (place.get(b.id) ?? 1e9));
   return cols;
 }
 
@@ -597,5 +597,6 @@ export function detailRows(model, item, skillSources) {
 // The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
 import * as SELF_MOD from "./planmodel.js";
 import { isDecision, isClosedDuplicate } from "./counts.js";
+import { planView, pickPlaces } from "./planedit.js";
 import { registerMod } from "./modreg.js";
 registerMod("planmodel", SELF_MOD);

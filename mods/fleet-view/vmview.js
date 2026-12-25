@@ -11,8 +11,9 @@ import {
   splitRow, sideCol, lockOf, lockTip, openVm, loadMachines, loadLocks, vmHealth, clear, demo, setLocalAttach, toast,
   hp, loadProject, projectKind,
   agentMachine, machineChip, agentTags, tagChips, machineShort,
-  machinesNow, machineOnline, machineDegraded, engineHas, isLocalFleet, machineAddress, isWatcher, isWatcherProject, } from "./lib.js";
+  crewNow, crewProjects, machinesNow, machineOnline, machineDegraded, engineHas, isLocalFleet, machineAddress, isWatcher, isWatcherProject, } from "./lib.js";
 import { shared } from "herdr";
+import { machKey } from "./crew.js";
 import { moneyStrip } from "./spendview.js";
 import { spark, heatGrid, loadColor, legend } from "./charts.js";
 import { openForm, switchEl } from "./form.js";
@@ -20,6 +21,8 @@ import { machineServices } from "./servicesview.js";
 import { machineLimitsCard } from "./limitsview.js";
 
 const arr = (x) => (Array.isArray(x) ? x : x == null ? [] : [x]);
+/** The agents working on a machine's row, from the one list every place counts (crew.js). */
+export const workingOn = (m, crew) => crew.working.filter((r) => (r.machine === null ? Boolean(m.here || m.local) : machKey(r.machine) === machKey(m.name)));
 function uptime(s) {
   if (!s) return "–";
   const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
@@ -263,7 +266,8 @@ const STATUS = [
   ["all", "All", () => true],
   ["online", "Online", (r) => r.on && !r.degraded],
   // Task P10.SS1.SH1.T131: a member whose upgrade failed or has not finished stays in the fleet, Degraded, not Offline.
-  ["degraded", "Degraded", (r) => Boolean(r.degraded)],
+  // One whose processor, memory or disk is nearly full says Degraded on its row, so it is in this count too (P30.SS1.SH1.T63).
+  ["degraded", "Degraded", (r) => Boolean(r.degraded) || r.health[0] === "Degraded"],
   ["offline", "Not connected", (r) => r.on === false],
   ["hot", "High CPU", (r) => r.st?.ok && r.st.cpu >= HOT],
   ["locked", "Locked", (r) => Boolean(r.lock)],
@@ -285,12 +289,13 @@ export function machinesOverview(ws, t, cx) {
   const machines = machinesNow(MS.at ? MS.list : ws.machines); // as they are now, as the status bar has them (task P30.SS1.SH1.T37)
   const stats = vmStats();
   const bySlug = new Map((ws.projects ?? []).map((p) => [p.slug, p]));
+  const crew = crewNow(crewProjects());
   const rows = machines.map((m) => {
     const st = m.unheard ? undefined : stats[m.name]; // what was measured before it fell silent says nothing of now
     // A spacedock lives on its fleet's machine: this fleet's on this machine, another fleet's on that Sector.
     const livesOn = (p) => p.machines.includes(m.name) || (!p.herdr && !p.fm && (m.here ? isLocalFleet(p.fleet) : p.fleet === m.name));
     const projects = (m.demoProjects ?? (ws.projects ?? []).filter((p) => !p.loose && livesOn(p)).map((p) => p.slug)).map((s) => bySlug.get(s) ?? { slug: s, name: s }).filter(Boolean);
-    return { m, st, on: machineOnline(m, stats), degraded: machineDegraded(m) ?? m.degraded ?? null, health: vmHealth(st, m), projects, lock: lockOf(m.name) };
+    return { m, st, on: machineOnline(m, stats), degraded: machineDegraded(m) ?? m.degraded ?? null, health: vmHealth(st, m), projects, lock: lockOf(m.name), working: workingOn(m, crew).length };
   });
   const counts = Object.fromEntries(STATUS.map(([k, , f]) => [k, rows.filter(f).length]));
   const q = MS.q;
@@ -329,7 +334,7 @@ export function machinesOverview(ws, t, cx) {
   const header = h_flex().w_full().gap(T.sp.lg).items_baseline()
     .child(div().flex_none().text_size(T.text.xl).font_semibold().child("Machines"))
     .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.muted)
-      .child(`${rows.length} machines · ${online} online${counts.hot ? ` · ${counts.hot} high CPU` : ""}${counts.degraded ? ` · ${counts.degraded} degraded` : ""}${offline ? ` · ${offline} not connected` : ""}${unjoined.length ? ` · ${unjoined.join(", ")} ${NOT_JOINED}` : ""}${counts.locked ? ` · ${counts.locked} locked` : ""}`))
+      .child(`${rows.length} machines · ${online} online · ${crew.working.length} agent${crew.working.length === 1 ? "" : "s"} working${counts.hot ? ` · ${counts.hot} high CPU` : ""}${counts.degraded ? ` · ${counts.degraded} degraded` : ""}${offline ? ` · ${offline} not connected` : ""}${unjoined.length ? ` · ${unjoined.join(", ")} ${NOT_JOINED}` : ""}${counts.locked ? ` · ${counts.locked} locked` : ""}`))
     .when(engineHas("vm", "add"), (el) => el.child(button(t, "mp-mo-add", "Add Machine", () => openForm("vm-add", {}), { small: true, iconName: "plus" })));
 
   // Heat grid: every machine, grouped order, colored by CPU; offline = outlined red.
@@ -393,7 +398,7 @@ export function machinesOverview(ws, t, cx) {
         .child(div().flex_none().max_w("60%").truncate().text_size(T.text.sm).font_medium().child(r.m.label ?? r.m.name))
         .child(machineChip(t, r.m.here ? null : r.m.name))
         .when(Boolean(r.m.here), (e) => e.child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(t.raised).border_1().border_color(t.border).text_size(T.text.xs).text_color(t.muted).child("this machine · you are here")))
-        .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(r.degraded ? WARN : t.dim).child(r.degraded ? `Degraded: ${r.degraded}` : [r.m.host ?? "", r.m.here || !r.m.herdr ? "" : r.m.unheard ? r.m.state : `core: ${r.m.state ?? "unknown"}`, r.m.unjoined ? NOT_JOINED : ""].filter(Boolean).join(" · "))))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(r.degraded ? WARN : t.dim).child(r.degraded ? `Degraded: ${r.degraded}` : [r.working ? `${r.working} working` : "", r.m.host ?? "", r.m.here || !r.m.herdr ? "" : r.m.unheard ? r.m.state : `core: ${r.m.state ?? "unknown"}`, r.m.unjoined ? NOT_JOINED : ""].filter(Boolean).join(" · "))))
       .child(div().id(`mp-mo-s-${r.m.name}`).flex_none().w(104).truncate().text_size(T.text.xs).text_color(hl === "Online" ? t.muted : hc).when(Boolean(r.degraded), (e) => e.tooltip(`Degraded: ${r.degraded}`)).child(hl))
       .child(usage(t, r.st?.ok ? r.st.cpu : NaN, 120))
       .when(showRam, (e) => e.child(usage(t, r.st?.ok ? r.st.ram : NaN, 120)))

@@ -9,7 +9,7 @@ import { h_flex, v_flex, InputState, Input, ScrollHandle } from "gpui-base";
 import { theme, run, shared, setShared, exec, layout, settings, appHome } from "herdr";
 import * as herdrApp from "herdr"; // pickFiles is read from the namespace: a Herdr without it leaves the paperclip saying so
 import {
-  currentSlug, startAgent, loadProject, watchData, liveAgent, agentAvatar, fmtTime, hp, toast, iconButton, icon, iconEl,
+  currentSlug, startAgent, loadProject, watchData, liveAgent, crewOfProject, agentsText, terminalsKnown, agentAvatar, fmtTime, hp, toast, iconButton, icon, iconEl,
   openTab, showCenter, clear, OK, BAD, colorFor, tile,
   measure, leadOf, mentionsOf, tourSizes, scrollY, listProjects, selectProject, view, say,
   isEngineProject, sendToAgent, logLocalChat, localChat, keepCenter, firstMateMessage, FIRST_MATE, liveFirstMate,
@@ -30,7 +30,7 @@ import { RIGHT, LEFT, isCollapsed, togglePanel, chatHidden, rememberLayout } fro
 
 // The agent whose page is open (project agents; a loose agent's chat is its own anyway), or null.
 const agentCtxOf = () => { const v = view(); return v.kind === "project" && v.tab === "agent" && v.agent ? v.agent : null; };
-import { taskPanel, taskNoteMoved, openTaskPanel } from "./taskpanel.js";
+import { taskPanel, taskNoteMoved, openTaskPanel, closeTaskPanel, panelLeft } from "./taskpanel.js";
 import { relTime, kbd } from "./ide.js";
 import { answeredLater, asksSomething, formatAnswerLabel, questionAnswer, replyThread, supersededInThread } from "./counts.js";
 import { loadMailbox, publishCount, readMarksNow } from "./mailbox.js";
@@ -132,6 +132,34 @@ export function shortLabel(project, events, name) {
   const m = task ? /^P(\d+)\.SS(\d+)\.SH(\d+)\.T(\d+)$/i.exec(task) : null;
   if (m) return [`P${m[1]}.${m[2]}.${m[3]}`, `T${m[4]}`];
   return [String(name ?? "").slice(0, 7)];
+}
+/**
+ * The icons of the strip and the rail: sideAgents without the agents that do not run (task P30.SS1.SH1.T63: T1 and T7 stood
+ * there after they had ended), nor those of a machine not heard from: nobody there reads what is written. `keep`: the box on
+ * show, which stays. A voice that is no agent (a watcher) stays. What an ended agent wrote is in All.
+ */
+export function stripAgents(project, events, keep = null) {
+  const all = sideAgents(project, events);
+  if (!terminalsKnown()) return all;
+  const c = crewOfProject(project), bare = (s) => String(s ?? "").replace(/@[^@]*$/, "").toLowerCase();
+  // One whose last live sign is old may still run, and its machine is reached: it keeps its box.
+  const on = [...c.running, ...c.away.filter((m) => m.old).flatMap((m) => m.rows)];
+  const names = new Set(on.map((r) => bare(r.name))), tasks = new Set(on.map((r) => bare(r.task)).filter(Boolean));
+  const lost = new Set(c.away.filter((m) => !m.old).flatMap((m) => m.rows).map((r) => bare(r.name)));
+  const roster = new Set((project?.agents ?? []).map((a) => bare(a?.name)));
+  return all.filter((n) => {
+    const task = boxTask(project, events, n);
+    if (n === keep || names.has(bare(n)) || liveAgent(project, n) || (task && tasks.has(bare(task)))) return true;
+    return !task && !roster.has(bare(n)) && !lost.has(bare(n));
+  });
+}
+/** What an icon's dot says: the crew's word on that agent, also one of another machine or a box named by its Task; null when none runs. */
+export function stripLive(project, events, name) {
+  const own = liveAgent(project, name);
+  if (own || !terminalsKnown()) return own;
+  const bare = (s) => String(s ?? "").replace(/@[^@]*$/, "").toLowerCase(), task = bare(boxTask(project, events, name));
+  const r = crewOfProject(project).running.find((x) => bare(x.name) === bare(name) || (task && bare(x.task) === task));
+  return r ? { status: r.state } : null;
 }
 const labelLines = (t, lit, lines, id) => v_flex().id(id).items_center()
   .children(lines.map((l, i) => div().id(`${id}-${i}`).max_w(56).truncate().text_size(T.text.xs).text_color(lit ? t.accent : t.muted).child(l)));
@@ -597,7 +625,7 @@ export class Chat {
         const st = liveAgent(p, lead)?.status ?? "stopped";
         const a = p.agents.find((x) => x.name === lead);
         text = st === "working" ? `${lead} is working on it…`
-          : st === "stopped" ? (a?.autorestart === false || p.status === "paused" ? `${lead} is stopped · start it to get an answer` : `starting ${lead}…`)
+          : st === "stopped" ? (a?.autorestart === false || p.status === "paused" ? `${lead} has ended · start it to get an answer` : `starting ${lead}…`)
           : `waiting for ${lead}…`;
       }
     }
@@ -1260,7 +1288,7 @@ export class Chat {
         .hover((s) => s.bg(t.hover)).on_click(() => open(x))
         .child(tile(x.name, { kind: "project", size: 16, color: x.color, radius: 4 }))
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.foreground).child(x.name))
-        .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(`${(x.agents ?? []).length} agents`))));
+        .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child(agentsText(x)))));
   }
 
   rail(t) {
@@ -1273,9 +1301,9 @@ export class Chat {
         .when(this.unread > 0, (el) => el.child(h_flex().absolute().right(-6).top(-6).h(16).min_w(16).px(4).rounded(T.r.panel).bg(t.accent).items_center().justify_center()
           .text_size(T.text.micro).font_semibold().text_color(t.accent_foreground).child(String(Math.min(99, this.unread))))))
       .child(div().w(24).h(1).bg(t.border))
-      .children((p ? (p.loose ? p.agents.map((a) => a.name) : sideAgents(p, this.events)) : []).map((name) => div().id(`mp-cr-${name}`).cursor_pointer().tooltip(p.loose ? name : agentTip(p, this.events, name))
+      .children((p ? (p.loose ? p.agents.map((a) => a.name) : stripAgents(p, this.events, this.filter)) : []).map((name) => div().id(`mp-cr-${name}`).cursor_pointer().tooltip(p.loose ? name : agentTip(p, this.events, name))
         .on_click((_e, cx) => { if (!p.loose) this.openBox(name); this.unread = 0; rememberLayout("right", "open"); togglePanel(RIGHT, cx); })
-        .child(v_flex().items_center().gap(2).child(agentAvatar(t, name, liveAgent(p, name), 24))
+        .child(v_flex().items_center().gap(2).child(agentAvatar(t, name, stripLive(p, this.events, name), 24))
           .when(!p.loose, (el) => el.child(labelLines(t, false, shortLabel(p, this.events, name), `mp-cr-label-${name}`))))))
       .children(projects.map((x) => div().id(`mp-cr-p-${x.slug}`).cursor_pointer().tooltip(`Open ${x.name}`)
         .on_click(() => { selectProject(x.slug, "overview"); showCenter("mp-view"); })
@@ -1295,7 +1323,7 @@ export class Chat {
   // (First Mate and Director), then one icon per other agent; the lit one is the box on show.
   agentStrip(t) {
     const p = this.project;
-    const names = sideAgents(p, this.events);
+    const names = stripAgents(p, this.events, this.filter);
     const on = this.fmTo || this.pair ? undefined : this.filter ?? null;
     const ring = (lit, el) => el.p(2).rounded_full().border_2().border_color(lit ? t.accent : clear);
     const entry = (id, tip, lit, name, face) => div().id(id).flex_none().cursor_pointer().tooltip(tip)
@@ -1309,7 +1337,7 @@ export class Chat {
         // Each icon says whose it is (task P10.SS1.SH1.T136: every Commander's icon looked the same): its name and
         // Task on hover, and a short label under it.
         .children(names.map((name) => entry(`mp-cs-${name}`, `${agentTip(p, this.events, name)}: its own messages`, on === name, name,
-          v_flex().items_center().gap(2).child(agentAvatar(t, name, liveAgent(p, name), 24))
+          v_flex().items_center().gap(2).child(agentAvatar(t, name, stripLive(p, this.events, name), 24))
             .child(labelLines(t, on === name, shortLabel(p, this.events, name), `mp-cs-label-${name}`)))))));
   }
 
@@ -1351,7 +1379,8 @@ export class Chat {
     // Older code opens tasks with mp.openTask: show them in this panel.
     const ot = shared("mp.openTask");
     if (ot && ot.at !== this.otSeen) { this.otSeen = ot.at; cx.spawn(async () => openTaskPanel(ot.slug, ot.id)); }
-    const tp = shared("mp.taskPanel");
+    let tp = shared("mp.taskPanel");
+    if (panelLeft(this, tp, view()) && !this.descEdit) { tp = null; cx.spawn(async () => closeTaskPanel()); }
     if (tp && tp.at !== this.tpSeenAt) {
       this.tpSeenAt = tp.at; this.tpMenu = null; this.tpConfirm = null; this.descEdit = null; this.tpAll = null;
       if (isCollapsed(RIGHT)) cx.spawn(async () => { run("layout.resize", { id: RIGHT.id, px: RIGHT.open }); setShared(RIGHT.key, false); });
@@ -1442,11 +1471,11 @@ export class Chat {
     const at = Boolean(p) && this.atOpen();
     // Header pill for the conversation filter (agent or a pair); × shows everything again.
     const fLabel = this.pair ? `${this.pair[0]} ⇄ ${this.pair[1] === "ty" ? "you" : this.pair[1]}` : this.filter ? (this.filter === "ty" ? "you" : this.filter) : null;
-    const pill = () => h_flex().id("mp-chat-filter").flex_none().h(22).pl(8).pr(4).gap(4).rounded(T.r.ctrl).items_center().cursor_pointer()
+    const pill = () => h_flex().id("mp-chat-filter").flex_shrink(1).min_w(0).h(22).pl(8).pr(4).gap(4).rounded(T.r.ctrl).items_center().cursor_pointer()
       .bg(`${t.accent}1f`).text_size(T.text.xs).text_color(t.accent).hover((s) => s.bg(`${t.accent}33`)).tooltip("Show everyone")
       .on_click((_e, cx) => { this.pick(null); this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1)); cx.notify(); })
       .when(Boolean(this.filter) && !this.pair, (el) => el.child(div().flex_none().size(T.dot).rounded_full().bg(colorFor(`agent:${this.filter}`))))
-      .child(div().max_w(160).truncate().child(fLabel)).child(iconEl("x", t.accent, 11));
+      .child(div().min_w(0).max_w(160).truncate().child(fLabel)).child(iconEl("x", t.accent, 11));
     const tab = (k, label) => v_flex().id(`mp-ct-${k}`).flex_none().cursor_pointer().on_click((_e, cx) => { this.tab = k; this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1)); cx.notify(); })
       .child(div().h(40).px(2).pt(13).text_size(T.text.sm).font_medium().text_color(this.tab === k ? t.foreground : t.muted).child(label))
       .child(div().h(2).rounded_full().bg(this.tab === k ? t.accent : clear));
@@ -1475,7 +1504,9 @@ export class Chat {
   // The conversation: header, messages and composer (the side strip is beside it).
   conversationBody(t, cx, { p, full, read, list, at, fLabel, pill }) {
     const note = this.noted = this.note(list);
-    return v_flex().id("mp-chat-body").flex_1().min_w(0).h_full()
+    // While the column slides open it is a few pixels wide: the text keeps this width and is cut at the edge, where it broke
+    // after every letter (task P30.SS1.SH1.T63).
+    return v_flex().id("mp-chat-body").flex_1().min_w(240).h_full()
       // One simple header: collapse, full width, "Chat", the project.
       .child(h_flex().flex_none().px(12).pt(12).pb(12).gap(8).items_center().border_b_1().border_color(t.border)
         .child(iconButton(t, "mp-chat-collapse", "chevron-right", (_e, cx) => this.collapse(cx), "Collapse panel"))
@@ -1492,7 +1523,9 @@ export class Chat {
           .on_click((_e, cx) => { this.leaveFirstMate(); cx.notify(); }).child(div().max_w(160).truncate().child(`→ ${this.fmTo.label}`)).child(iconEl("x", t.accent, 11))))
         // The chat and the terminal, both from the conversation (P1.SS2.SH1.T6: the owner wants to reach both).
         .when(Boolean(this.fmTo), (el) => el.child(iconButton(t, "mp-chat-fm-term", "terminal", () => this.showFirstMateTerminal(), `Show ${this.fmTo.label}'s terminal`, { size: 22 })))
-        .when(Boolean(p) && Boolean(fLabel), (el) => el.child(pill())))
+        // The First Mate's conversation is no agent's box: its own pill stands alone, for two of them ran on under the strip's
+        // top icon (task P30.SS1.SH1.T63).
+        .when(Boolean(p) && Boolean(fLabel) && !this.fmTo, (el) => el.child(pill())))
       .when(Boolean(this.page?.earlier || this.page?.newer), (el) => el.child(this.pager(t)))
       // The lines stay, and why they are not the newest is said over them (task P30.SS1.SH1.T26).
       .when(list.length > 0 && Boolean(note), (el) => el.child(div().id("mp-chat-note").flex_none().w_full().px(16).py(6).border_b_1().border_color(t.border)
