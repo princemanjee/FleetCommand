@@ -223,20 +223,6 @@ export type HoldState = (typeof HOLD_STATES)[number];
 export const HOLD_KINDS = ["decision", "permission"] as const;
 export type HoldKind = (typeof HOLD_KINDS)[number];
 
-/** Who may hold a question: the owner, or a rank of the chain (src/chain.ts, `CHAIN_RANKS`). */
-export const HOLD_WITH = [
-  "owner",
-  "orchestrator",
-  "director",
-  "machine",
-  "admiral",
-  "commodore",
-  "captain",
-  "commander",
-  "fighter",
-] as const;
-export type HoldWith = (typeof HOLD_WITH)[number];
-
 /** A decision held for the Fleet Admiral; the task that carries it gates `origin`. */
 export interface Hold {
   /** The task whose completion this decision gates. */
@@ -254,11 +240,6 @@ export interface Hold {
   kind?: HoldKind;
   /** A permission hold only: when it is denied for want of an answer (ISO time). */
   expires?: string;
-  /**
-   * The level that holds the question (task P28.SS1.SH1.T2, decision D34): `orchestrator` for a placement the
-   * Director cannot make. Absent reads as the owner.
-   */
-  with?: HoldWith;
   /** Why the recommended options are recommended. */
   reasons: string;
   state: HoldState;
@@ -434,7 +415,6 @@ function validateHold(
     "multi",
     "kind",
     "expires",
-    "with",
     "reasons",
     "state",
     "until",
@@ -476,8 +456,6 @@ function validateHold(
     (typeof h.expires !== "string" || Number.isNaN(Date.parse(h.expires)))
   )
     out.push(".expires: expected a time");
-  if (h.with !== undefined && !oneOf(HOLD_WITH, h.with))
-    out.push(`.with: expected one of ${quoted(HOLD_WITH)}`);
   if (
     h.source !== undefined &&
     (typeof h.source !== "string" || h.source === "")

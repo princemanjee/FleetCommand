@@ -1,7 +1,10 @@
-// The Director as a layer (task P28.SS1.SH1.T2, decision D34): each start is handed to that machine's
-// First Mate (a `director.handed` record and one inbox line), and a Task no machine can take for
-// longer than `director_wait_minutes` is held as one question for the Orchestrator.
+// The Director as a layer (task P28.SS1.SH1.T2, decision D34): each start is handed to its machine (a
+// `director.handed` record, and one inbox line where a First Mate runs), and a Task NO machine can take
+// as things are for longer than `director_wait_minutes` goes up to the Orchestrator: one question per
+// cause, kept by the Director itself, never in the plan and never on the owner's Decisions page.
 import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   makeStandinFleet,
   ownerCharter,
@@ -9,18 +12,33 @@ import {
 } from "../scripts/director-standin.ts";
 import { machineInbox } from "../src/chain.ts";
 import { CharterError, parseCharter } from "../src/charter.ts";
+import {
+  type LoginResult,
+  type MachineState,
+  planStarts,
+  type ReadyTask,
+} from "../src/director.ts";
+import type { DirectorDef } from "../src/director-charter.ts";
 import { runDirectorCommand } from "../src/director-cli.ts";
 import {
+  DIRECTOR_ASKED_KIND,
   DIRECTOR_HANDED_KIND,
-  DIRECTOR_QUESTION_SOURCE,
+  DIRECTOR_QUESTION_CLOSED_KIND,
+  type DirectorQuestion,
+  questionsPath,
+  readQuestions,
   readWaitingBook,
+  waitingBookPath,
 } from "../src/director-handoff.ts";
 import { applyDirectorEdit } from "../src/director-set.ts";
-import { answerHold, openHolds } from "../src/hold.ts";
+import { LABEL_ROLE } from "../src/dispatch.ts";
+import type { Terminal } from "../src/herdr/types.ts";
+import { openHolds } from "../src/hold.ts";
 import { listInbox } from "../src/inbox.ts";
 import { ledgerPath, readLedger } from "../src/ledger.ts";
-import { readPlan } from "../src/plan-store.ts";
+import { readPlan, setItem } from "../src/plan-store.ts";
 import { readStatus, renderStatus } from "../src/status.ts";
+import { FIRST_MATE_ROLE } from "../src/wake-queue.ts";
 
 const MIN = 60_000;
 const T0 = Date.parse("2026-12-25T10:00:00Z");
@@ -35,25 +53,33 @@ const noFallback = (extra = ""): string =>
 const signedOut = () => ({ "claude-code": false, antigravity: false });
 const allOut = () => ({ mac: signedOut(), rog: signedOut(), pc: signedOut() });
 
-const questions = (repo: string) =>
-  (readPlan(repo)?.items ?? []).filter(
-    (i) => i.hold?.source === DIRECTOR_QUESTION_SOURCE,
-  );
+/** A First Mate's terminal on a machine (`mac` is the Director's own). */
+const firstMate = (machine: string): Terminal =>
+  ({
+    address: machine === "mac" ? "fm1" : `${machine}/fm1`,
+    state: "live",
+    labels: { [LABEL_ROLE]: FIRST_MATE_ROLE },
+  }) as unknown as Terminal;
 
-describe("the Director hands each machine's First Mate its work", () => {
+const kinds = (repo: string, kind: string) =>
+  readLedger(ledgerPath(repo)).records.filter((x) => x.kind === kind);
+
+const live = (fleetHome: string): DirectorQuestion[] =>
+  readQuestions(fleetHome).filter((q) => q.state !== "closed");
+
+describe("the Director hands each machine its work", () => {
   let fleet: StandinFleet | undefined;
   afterEach(() => {
     fleet?.cleanup();
     fleet = undefined;
   });
 
-  test("a start writes director.handed with the machine, the Task and the reason, and one inbox line", async () => {
+  test("a start writes director.handed with the machine, the Task and the reason, and one inbox line for that machine's First Mate", async () => {
     fleet = await makeStandinFleet({ tasks: 1 });
+    fleet.terminals.push(firstMate("mac"));
     const r = await fleet.pass();
     expect(r.started).toHaveLength(1);
-    const handed = readLedger(ledgerPath(fleet.repo)).records.filter(
-      (x) => x.kind === DIRECTOR_HANDED_KIND,
-    );
+    const handed = kinds(fleet.repo, DIRECTOR_HANDED_KIND);
     expect(handed).toHaveLength(1);
     expect(handed[0]?.actor).toBe("director");
     expect(handed[0]?.data).toMatchObject({
@@ -72,40 +98,179 @@ describe("the Director hands each machine's First Mate its work", () => {
     expect(listInbox(fleet.repo, machineInbox("mac"))).toHaveLength(1);
   });
 
-  test("every machine's First Mate gets a line for each Task placed there, and no other", async () => {
+  // Review point 5: lines to a machine with no First Mate piled up unread.
+  test("a machine with no First Mate gets the record alone: no inbox line piles up unread", async () => {
     fleet = await makeStandinFleet();
+    fleet.terminals.push(firstMate("mac"));
     const r = await fleet.pass();
-    for (const m of ["mac", "rog", "pc"]) {
-      const want = r.started
-        .filter((s) => s.machine === m)
-        .map((s) => s.task.id);
-      const got = listInbox(fleet.repo, machineInbox(m));
-      expect(got).toHaveLength(want.length);
-      for (const id of want)
-        expect(got.some((g) => g.line.includes(`${id} `))).toBe(true);
-    }
-    expect(
-      readLedger(ledgerPath(fleet.repo)).records.filter(
-        (x) => x.kind === DIRECTOR_HANDED_KIND,
-      ),
-    ).toHaveLength(r.started.length);
+    const onMac = r.started.filter((s) => s.machine === "mac");
+    const elsewhere = r.started.filter((s) => s.machine !== "mac");
+    expect(onMac.length).toBeGreaterThan(0);
+    expect(elsewhere.length).toBeGreaterThan(0);
+    expect(listInbox(fleet.repo, machineInbox("mac"))).toHaveLength(
+      onMac.length,
+    );
+    expect(listInbox(fleet.repo, machineInbox("rog"))).toHaveLength(0);
+    expect(listInbox(fleet.repo, machineInbox("pc"))).toHaveLength(0);
+    // Every start is still on record, with the machine and the reason.
+    const handed = kinds(fleet.repo, DIRECTOR_HANDED_KIND);
+    expect(handed).toHaveLength(r.started.length);
+    const rog = handed.find((h) => h.data?.machine === "rog");
+    expect(rog?.data?.first_mate).toBe(false);
+    expect(rog?.data?.inbox).toBeUndefined();
+    expect(String(rog?.data?.why)).not.toBe("");
   });
 
   test("a failed start hands nothing", async () => {
     fleet = await makeStandinFleet({ tasks: 1 });
+    fleet.terminals.push(firstMate("mac"));
     fleet.deps.startTask = async () => ({ ok: false, error: "no" });
     await fleet.pass();
     expect(listInbox(fleet.repo, machineInbox("mac"))).toHaveLength(0);
-    expect(
-      readLedger(ledgerPath(fleet.repo)).records.filter(
-        (x) => x.kind === DIRECTOR_HANDED_KIND,
-      ),
-    ).toHaveLength(0);
+    expect(kinds(fleet.repo, DIRECTOR_HANDED_KIND)).toHaveLength(0);
   });
 
   test("machineInbox is a name fleetctl inbox takes", () => {
     expect(machineInbox("Mac")).toBe("mate-mac");
     expect(machineInbox("my mac.local")).toBe("mate-my-mac-local");
+  });
+});
+
+describe("the planner says when NO machine can take a Task as things are", () => {
+  const def = (text = noFallback()): DirectorDef =>
+    parseCharter(text).director as DirectorDef;
+  const machinesOf = (
+    d: DirectorDef,
+    over: Record<string, Partial<MachineState>> = {},
+  ): MachineState[] =>
+    d.machines.map((m) => ({
+      def: m,
+      running: { cloud: 0, local: 0 },
+      freeGb: 8,
+      ...over[m.name],
+    }));
+  const task = (extra: Partial<ReadyTask> = {}): ReadyTask => ({
+    spacedock: "s",
+    root: "/r",
+    id: "T1",
+    title: "t1",
+    priority: "normal",
+    ...extra,
+  });
+  const login =
+    (out: string[] = [], unchecked = false) =>
+    (_m: string, cls: string): LoginResult =>
+      out.includes(cls)
+        ? {
+            signedIn: false,
+            detail: "check failed",
+            at: "",
+            ...(unchecked ? { unchecked: true as const } : {}),
+          }
+        : { signedIn: true, detail: "ok", at: "" };
+
+  // Review point 1: a full queue is no question.
+  test("a Task that only waits for a cap or a slot has no cause", () => {
+    const d = def();
+    const caps = planStarts({
+      def: d,
+      machines: machinesOf(d),
+      classTotals: { "claude-code": 15, antigravity: 5 },
+      tasks: [task()],
+      login: login(),
+    });
+    expect(caps.skips).toHaveLength(1);
+    expect(caps.skips[0]?.cause).toBeUndefined();
+    const full = { running: { cloud: 99, local: 0 }, freeGb: 1 };
+    const slots = planStarts({
+      def: d,
+      machines: machinesOf(d, { mac: full, rog: full, pc: full }),
+      classTotals: {},
+      tasks: [task()],
+      login: login(),
+    });
+    expect(slots.skips[0]?.cause).toBeUndefined();
+    const model = parseCharter(
+      noFallback().replace(
+        "antigravity = 5\n",
+        'antigravity = 5\n[director.model_caps]\n"claude-code.opus" = 1\n',
+      ),
+    ).director as DirectorDef;
+    const capped = planStarts({
+      def: model,
+      machines: machinesOf(model),
+      classTotals: { "claude-code": 1 },
+      modelTotals: { "claude-code.opus": 1 },
+      tasks: [task({ model: "opus", modelClass: "claude-code" })],
+      login: login(),
+    });
+    expect(capped.skips[0]?.cause).toBeUndefined();
+  });
+
+  test("one machine signed out and the others full is still a queue", () => {
+    const d = def();
+    const r = planStarts({
+      def: d,
+      machines: machinesOf(d),
+      classTotals: { "claude-code": 15, antigravity: 5 },
+      tasks: [task()],
+      login: (m, cls) =>
+        m === "mac"
+          ? { signedIn: false, detail: "out", at: "" }
+          : login()(m, cls),
+    });
+    expect(r.skips[0]?.cause).toBeUndefined();
+  });
+
+  test("a first login check still on its way is no cause", () => {
+    const d = def();
+    const r = planStarts({
+      def: d,
+      machines: machinesOf(d),
+      classTotals: {},
+      tasks: [task()],
+      login: login(["claude-code", "antigravity"], true),
+    });
+    expect(r.skips[0]?.cause).toBeUndefined();
+  });
+
+  test("the class signed out on every machine, a machine down, a class with no cap: each is a cause", () => {
+    const d = def();
+    const out = planStarts({
+      def: d,
+      machines: machinesOf(d),
+      classTotals: {},
+      tasks: [task(), task({ id: "T2" })],
+      login: login(["claude-code", "antigravity"]),
+    });
+    expect(out.skips.map((s) => s.cause)).toEqual([
+      "login:antigravity+login:claude-code",
+      "login:antigravity+login:claude-code",
+    ]);
+    const down = planStarts({
+      def: d,
+      machines: machinesOf(d, { rog: { unavailable: "is disconnected" } }),
+      classTotals: {},
+      tasks: [task({ machine: "rog" })],
+      login: login(),
+    });
+    expect(down.skips[0]?.cause).toBe("machine:rog");
+    const noCap = planStarts({
+      def: d,
+      machines: machinesOf(d),
+      classTotals: {},
+      tasks: [task({ namesClass: "codex" })],
+      login: login(),
+    });
+    expect(noCap.skips[0]?.cause).toBe("no-cap:codex");
+    const nowhere = planStarts({
+      def: d,
+      machines: machinesOf(d),
+      classTotals: {},
+      tasks: [task({ machine: "laptop" })],
+      login: login(),
+    });
+    expect(nowhere.skips[0]?.cause).toBe("no-machine:laptop");
   });
 });
 
@@ -141,18 +306,37 @@ describe("a placement the Director cannot make goes up to the Orchestrator", () 
     expect(parseCharter(after).director?.director_wait_minutes).toBe(10);
   });
 
-  test("the class signed out on every machine: one question for the Orchestrator after the wait, not one per pass", async () => {
+  // Review point 1: 40 ready Tasks behind full caps gave 22 questions in 31 minutes.
+  test("ordinary queueing asks nothing: 40 ready Tasks behind full caps, no question however long", async () => {
+    fleet = await makeStandinFleet({ tasks: 40, charter: noFallback() });
+    fleet.deps.now = T0;
+    const first = await fleet.pass();
+    expect(first.started.length).toBeGreaterThan(0);
+    expect(first.skips.length).toBeGreaterThan(20);
+    for (const at of [31, 62, 240]) {
+      fleet.deps.now = T0 + at * MIN;
+      const r = await fleet.pass();
+      expect(r.asked).toHaveLength(0);
+    }
+    expect(readQuestions(fleet.fleetHome)).toHaveLength(0);
+    expect(readWaitingBook(fleet.fleetHome).tasks).toEqual({});
+    expect(kinds(fleet.repo, DIRECTOR_ASKED_KIND)).toHaveLength(0);
+  });
+
+  test("the class signed out on every machine: one question for the Orchestrator after the wait, for all its Tasks, not one per Task or per pass", async () => {
     fleet = await makeStandinFleet({
-      tasks: 1,
+      tasks: 5,
       charter: noFallback(),
       logins: allOut(),
     });
+    const woken: DirectorQuestion[] = [];
+    fleet.deps.askOrchestrator = (q) => woken.push(q);
     fleet.deps.now = T0;
     const first = await fleet.pass();
     expect(first.started).toHaveLength(0);
-    expect(first.skips).toHaveLength(1);
+    expect(first.skips).toHaveLength(5);
     expect(first.asked).toHaveLength(0);
-    expect(questions(fleet.repo)).toHaveLength(0);
+    expect(readQuestions(fleet.fleetHome)).toHaveLength(0);
     expect(readWaitingBook(fleet.fleetHome).tasks["standin#T1"]?.since).toBe(
       new Date(T0).toISOString(),
     );
@@ -164,18 +348,28 @@ describe("a placement the Director cannot make goes up to the Orchestrator", () 
     fleet.deps.now = T0 + 31 * MIN;
     const late = await fleet.pass();
     expect(late.asked).toHaveLength(1);
-    expect(late.asked[0]).toMatchObject({ task: "T1", spacedock: "standin" });
-    const q = questions(fleet.repo);
+    expect(late.asked[0]?.tasks).toHaveLength(5);
+    const q = readQuestions(fleet.fleetHome);
     expect(q).toHaveLength(1);
-    expect(q[0]?.hold).toMatchObject({
-      origin: "T1",
+    expect(q[0]).toMatchObject({
+      id: "DQ1",
       with: "orchestrator",
       state: "open",
+      cause: "login:antigravity+login:claude-code",
     });
-    expect(q[0]?.hold?.prompt).toContain("T1");
-    expect(q[0]?.hold?.prompt).toContain("signed out");
+    expect(q[0]?.tasks.map((t) => t.task).sort()).toEqual([
+      "T1",
+      "T2",
+      "T3",
+      "T4",
+      "T5",
+    ]);
+    expect(q[0]?.prompt).toContain("5 Tasks");
+    expect(q[0]?.prompt).toContain("signed out");
+    expect(woken.map((w) => w.id)).toEqual(["DQ1"]);
+    expect(kinds(fleet.repo, DIRECTOR_ASKED_KIND)).toHaveLength(1);
 
-    // Pass after pass, also from a new process (a new runtime): still the one question.
+    // Pass after pass, also from a new process (a new runtime): still the one question, one wake.
     fleet.deps.now = T0 + 32 * MIN;
     expect((await fleet.pass()).asked).toHaveLength(0);
     const { createDirectorRuntime, runDirectorPass } = await import(
@@ -183,15 +377,129 @@ describe("a placement the Director cannot make goes up to the Orchestrator", () 
     );
     fleet.deps.now = T0 + 90 * MIN;
     await runDirectorPass(createDirectorRuntime(), fleet.deps);
-    expect(questions(fleet.repo)).toHaveLength(1);
+    expect(readQuestions(fleet.fleetHome)).toHaveLength(1);
+    expect(woken).toHaveLength(1);
 
     // fleetctl status shows it as held for the Orchestrator, not as waiting on the owner.
-    const status = readStatus(fleet.repo);
+    const status = readStatus(fleet.repo, { fleetHome: fleet.fleetHome });
+    expect(status.waiting).toHaveLength(0);
+    expect(status.held.map((h) => h.id)).toEqual(["DQ1"]);
     const text = renderStatus(status, new Date()).join("\n");
     expect(text).toContain("1 held for the Orchestrator");
-    expect(text).toContain(`HELD FOR THE ORCHESTRATOR ${q[0]?.id}`);
+    expect(text).toContain("HELD FOR THE ORCHESTRATOR DQ1");
     expect(text).not.toContain("WAITING ON YOU");
-    expect(openHolds(fleet.repo)[0]?.with).toBe("orchestrator");
+    expect(text).not.toContain("waiting on you");
+  });
+
+  // Review point 1, second half: 22 more questions came after the answers.
+  test("an answered question is not asked again while its cause lasts", async () => {
+    fleet = await makeStandinFleet({
+      tasks: 3,
+      charter: noFallback(),
+      logins: allOut(),
+    });
+    fleet.deps.now = T0;
+    await fleet.pass();
+    fleet.deps.now = T0 + 31 * MIN;
+    await fleet.pass();
+    const out: string[] = [];
+    const io = {
+      out: (l: string) => out.push(l),
+      err: (l: string) => out.push(l),
+      fleetHome: fleet.fleetHome,
+    };
+    expect(
+      await runDirectorCommand(
+        ["answer", "DQ1", "wait", "for", "the", "sign-in"],
+        io,
+      ),
+    ).toBe(0);
+    expect(readQuestions(fleet.fleetHome)[0]).toMatchObject({
+      state: "answered",
+      answer: { words: "wait for the sign-in", by: "orchestrator" },
+    });
+    for (const at of [62, 95, 300]) {
+      fleet.deps.now = T0 + at * MIN;
+      expect((await fleet.pass()).asked).toHaveLength(0);
+    }
+    expect(readQuestions(fleet.fleetHome)).toHaveLength(1);
+    // Answered, it is no longer shown as held.
+    expect(
+      readStatus(fleet.repo, { fleetHome: fleet.fleetHome }).held,
+    ).toHaveLength(0);
+    out.length = 0;
+    await runDirectorCommand(["questions"], io);
+    expect(out.join("\n")).toContain("DQ1 [answered]");
+    expect(await runDirectorCommand(["answer", "DQ9", "x"], io)).toBe(1);
+  });
+
+  // Review points 2 and 4: the question showed on the owner's Decisions page and put `hold.with` in the shared plan.
+  test("the question is the Director's own: nothing in the plan, nothing on the owner's Decisions page", async () => {
+    fleet = await makeStandinFleet({
+      tasks: 2,
+      charter: noFallback(),
+      logins: allOut(),
+    });
+    const planFile = join(fleet.repo, ".fleet", "ledger", "plan.json");
+    fleet.deps.now = T0;
+    await fleet.pass();
+    const before = (readPlan(fleet.repo)?.items ?? []).map((i) => i.id);
+    fleet.deps.now = T0 + 31 * MIN;
+    expect((await fleet.pass()).asked).toHaveLength(1);
+    // What the Decisions page and the daily report read.
+    expect(openHolds(fleet.repo)).toHaveLength(0);
+    const plan = readPlan(fleet.repo);
+    expect((plan?.items ?? []).map((i) => i.id)).toEqual(before);
+    expect((plan?.items ?? []).some((i) => i.hold !== undefined)).toBe(false);
+    expect(readFileSync(planFile, "utf8")).not.toContain('"with"');
+    expect(existsSync(join(fleet.repo, ".fleet", "decisions"))).toBe(false);
+  });
+
+  // Review point 3: a Task started by hand kept its question open, and its done was refused.
+  test("any start, by anyone, closes the question, and the Task can be finished", async () => {
+    fleet = await makeStandinFleet({
+      tasks: 1,
+      charter: noFallback(),
+      logins: allOut(),
+    });
+    fleet.deps.now = T0;
+    await fleet.pass();
+    fleet.deps.now = T0 + 31 * MIN;
+    await fleet.pass();
+    expect(live(fleet.fleetHome)).toHaveLength(1);
+    // Somebody starts it by hand: a dispatch outside the Director puts it in progress.
+    await setItem(fleet.repo, "T1", { status: "doing", assignee: "cmd-T1" });
+    fleet.deps.now = T0 + 33 * MIN;
+    const r = await fleet.pass();
+    expect(r.closedQuestions).toEqual(["DQ1"]);
+    expect(live(fleet.fleetHome)).toHaveLength(0);
+    expect(readQuestions(fleet.fleetHome)[0]?.state).toBe("closed");
+    expect(kinds(fleet.repo, DIRECTOR_QUESTION_CLOSED_KIND)).toHaveLength(1);
+    expect(readWaitingBook(fleet.fleetHome).tasks).toEqual({});
+    // Nothing gates its done.
+    await fleet.finish("T1");
+    expect(readPlan(fleet.repo)?.items.find((i) => i.id === "T1")?.status).toBe(
+      "done",
+    );
+  });
+
+  test("when the Director places the Tasks after all, the question is closed", async () => {
+    fleet = await makeStandinFleet({
+      tasks: 1,
+      charter: noFallback(),
+      logins: allOut(),
+    });
+    fleet.deps.now = T0;
+    await fleet.pass();
+    fleet.deps.now = T0 + 31 * MIN;
+    await fleet.pass();
+    expect(live(fleet.fleetHome)).toHaveLength(1);
+    fleet.logins.mac = { "claude-code": true, antigravity: true };
+    fleet.deps.now = T0 + 60 * MIN;
+    const r = await fleet.pass();
+    expect(r.started).toHaveLength(1);
+    expect(r.closedQuestions).toEqual(["DQ1"]);
+    expect(live(fleet.fleetHome)).toHaveLength(0);
   });
 
   test("the wait is the charter's: 5 minutes asks after 5", async () => {
@@ -206,87 +514,11 @@ describe("a placement the Director cannot make goes up to the Orchestrator", () 
     expect((await fleet.pass()).asked).toHaveLength(1);
   });
 
-  test("every cap full past the wait is a question too; the Task that started has none", async () => {
-    fleet = await makeStandinFleet({
-      tasks: 2,
-      charter: noFallback()
-        .replace(
-          'classes = ["claude-code", "antigravity"]',
-          'classes = ["claude-code"]',
-        )
-        .replace("claude-code = 15", "claude-code = 1"),
-    });
-    fleet.deps.now = T0;
-    const first = await fleet.pass();
-    expect(first.started).toHaveLength(1);
-    expect(first.skips).toHaveLength(1);
-    fleet.deps.now = T0 + 31 * MIN;
-    const late = await fleet.pass();
-    expect(late.asked).toHaveLength(1);
-    const q = questions(fleet.repo);
-    expect(q).toHaveLength(1);
-    expect(q[0]?.hold?.origin).toBe(first.skips[0]?.task.id);
-    expect(q[0]?.hold?.prompt).toContain("at its cap (1 of 1)");
-  });
-
-  test("when the Task is placed after all, its question is closed as not needed", async () => {
-    fleet = await makeStandinFleet({
-      tasks: 1,
-      charter: noFallback(),
-      logins: allOut(),
-    });
-    fleet.deps.now = T0;
-    await fleet.pass();
-    fleet.deps.now = T0 + 31 * MIN;
-    await fleet.pass();
-    expect(questions(fleet.repo)[0]?.hold?.state).toBe("open");
-    fleet.logins.mac = { "claude-code": true, antigravity: true };
-    fleet.deps.now = T0 + 60 * MIN;
-    const r = await fleet.pass();
-    expect(r.started).toHaveLength(1);
-    const q = questions(fleet.repo);
-    expect(q).toHaveLength(1);
-    expect(q[0]?.hold?.state).toBe("answered");
-    expect(q[0]?.hold?.answer?.words).toContain("started T1 on mac");
-    expect(
-      readWaitingBook(fleet.fleetHome).tasks["standin#T1"],
-    ).toBeUndefined();
-  });
-
-  test("an answered question is asked again only after another full wait", async () => {
-    fleet = await makeStandinFleet({
-      tasks: 1,
-      charter: noFallback(),
-      logins: allOut(),
-    });
-    fleet.deps.now = T0;
-    await fleet.pass();
-    fleet.deps.now = T0 + 31 * MIN;
-    await fleet.pass();
-    const q = questions(fleet.repo)[0];
-    const done = await answerHold(fleet.repo, {
-      id: q?.id as string,
-      option: "custom",
-      words: "wait for the sign-in",
-      by: "first-mate",
-    });
-    const answeredAt = Date.parse(done.hold?.answer?.at as string);
-    fleet.deps.now = answeredAt + 10 * MIN;
-    expect((await fleet.pass()).asked).toHaveLength(0);
-    fleet.deps.now = answeredAt + 31 * MIN;
-    expect((await fleet.pass()).asked).toHaveLength(1);
-    expect(questions(fleet.repo)).toHaveLength(2);
-  });
-
-  test("fleetctl director plan names the machine each Task would go to and why, and what it would ask", async () => {
+  test("fleetctl director plan names the machine each Task would go to and why", async () => {
     fleet = await makeStandinFleet({ tasks: 1 });
+    fleet.terminals.push(firstMate("mac"));
     await fleet.pass(); // records the logins; starts T1
     const out: string[] = [];
-    const io = {
-      out: (l: string) => out.push(l),
-      err: (l: string) => out.push(l),
-      fleetHome: fleet.fleetHome,
-    };
     await fleet.finish("T1");
     const { addItem } = await import("../src/plan-store.ts");
     await addItem(fleet.repo, {
@@ -297,39 +529,70 @@ describe("a placement the Director cannot make goes up to the Orchestrator", () 
       status: "todo",
     });
     expect(
-      await runDirectorCommand(["plan"], { ...io, deps: fleet.deps }),
+      await runDirectorCommand(["plan"], {
+        out: (l: string) => out.push(l),
+        err: (l: string) => out.push(l),
+        fleetHome: fleet.fleetHome,
+        deps: fleet.deps,
+      }),
     ).toBe(0);
-    const text = out.join("\n");
-    expect(text).toMatch(
+    expect(out.join("\n")).toMatch(
       /would start T9 on mac as claude-code, handing it to mac's First Mate \(inbox mate-mac\): .*mac has 0 of its first 5/,
     );
     // The plan changed nothing.
     expect(listInbox(fleet.repo, machineInbox("mac"))).toHaveLength(1);
   });
 
-  test("fleetctl director plan says what it would ask the Orchestrator, and asks nothing", async () => {
+  // Review point 7: a dry run must write nothing.
+  test("fleetctl director plan says what it would ask the Orchestrator, and writes nothing", async () => {
     fleet = await makeStandinFleet({
       tasks: 1,
       charter: noFallback(),
       logins: allOut(),
     });
+    const f = fleet;
     fleet.deps.now = T0;
     await fleet.pass();
+    const dir = join(fleet.fleetHome, "director");
+    const snapshot = () =>
+      JSON.stringify([
+        readdirSync(dir)
+          .sort()
+          .map((n) => [n, readFileSync(join(dir, n), "utf8")]),
+        readLedger(ledgerPath(f.repo)).records.length,
+        readFileSync(join(f.repo, ".fleet", "ledger", "plan.json"), "utf8"),
+      ]);
+    const before = snapshot();
     const out: string[] = [];
     const run = (now: number) =>
       runDirectorCommand(["plan"], {
         out: (l) => out.push(l),
         err: (l) => out.push(l),
-        fleetHome: (fleet as StandinFleet).fleetHome,
-        deps: { ...(fleet as StandinFleet).deps, now },
+        fleetHome: f.fleetHome,
+        deps: { ...f.deps, now },
       });
     await run(T0 + 10 * MIN);
     expect(out.join("\n")).toContain(
-      "waits T1 (10 of 30 minutes before the Orchestrator is asked)",
+      "waits T1 (no machine can take it as things are; 10 of 30 minutes before the Orchestrator is asked)",
     );
     out.length = 0;
     await run(T0 + 31 * MIN);
     expect(out.join("\n")).toContain("would ask the Orchestrator about T1");
-    expect(questions(fleet.repo)).toHaveLength(0);
+    expect(snapshot()).toBe(before);
+    expect(existsSync(questionsPath(fleet.fleetHome))).toBe(false);
+    expect(
+      JSON.parse(readFileSync(waitingBookPath(fleet.fleetHome), "utf8")).tasks[
+        "standin#T1"
+      ].since,
+    ).toBe(new Date(T0).toISOString());
+
+    // A dry run closes nothing either: a held question outlives a plan taken while its cause is gone.
+    fleet.deps.now = T0 + 31 * MIN;
+    await fleet.pass();
+    const held = snapshot();
+    fleet.logins.mac = { "claude-code": true, antigravity: true };
+    // The login book still says signed out (a dry run checks no login), so the cause stands: nothing changes.
+    await run(T0 + 40 * MIN);
+    expect(snapshot()).toBe(held);
   });
 });

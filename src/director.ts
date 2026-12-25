@@ -40,7 +40,7 @@ import type { DirectorDef, DirectorMachineDef } from "./director-charter.ts";
 import {
   type Asked,
   askAboutWaiting,
-  closeQuestionOnStart,
+  type DirectorQuestion,
   handToFirstMate,
   type WaitingFor,
 } from "./director-handoff.ts";
@@ -94,7 +94,7 @@ import {
   SUPERVISOR_SKIPPED_KIND,
   SUPERVISOR_STARTED_KIND,
 } from "./supervisor-log.ts";
-import { enqueueWake, wakeQueuePaths } from "./wake-queue.ts";
+import { enqueueWake, FIRST_MATE_ROLE, wakeQueuePaths } from "./wake-queue.ts";
 
 const PLAT = { platform: process.platform as Platform };
 
@@ -205,7 +205,27 @@ export interface Start {
 export interface Skip {
   task: ReadyTask;
   why: string;
+  /**
+   * Set only when NO machine can take the Task as things are (task P28.SS1.SH1.T2): what stands in
+   * the way, as sorted keys joined by `+` (`login:claude-code`, `machine:rog`, `route-off:<key>`,
+   * `no-cap:<class>`, `no-machine:<name>`, `no-slot`). A Task that only waits for a cap, a slot,
+   * free memory or a first login check has none: a full queue is no question.
+   */
+  cause?: string;
 }
+
+/** Whether a machine could ever hold an agent of a slot, whatever runs there now. */
+function slotPossible(m: MachineState, slot: SlotKind): boolean {
+  const d = m.def;
+  if (slot === "local" && d.local_allowed === false) return false;
+  const max = slot === "cloud" ? d.max_cloud : d.max_local;
+  const min = slot === "cloud" ? d.min_cloud : d.min_local;
+  if (max !== undefined) return max > 0;
+  return min > 0 || d.min_free_gb !== undefined;
+}
+
+/** A machine that only waits for its first login check is not down: the check is on its way. */
+const FIRST_CHECK = "waits for its first login check";
 
 interface Route {
   class: string;
@@ -370,9 +390,17 @@ export function planStarts(input: PlanInput): {
       skips.push({
         task,
         why: `names ${task.namesClass}, which has no cap in the charter's [director.caps]`,
+        cause: `no-cap:${task.namesClass}`,
       });
       continue;
     }
+    // What a question needs: whether some machine and route would take it but for a cap or a slot
+    // (`open`), whether a first login check is still on its way (`pending`), and what stands in the
+    // way otherwise.
+    let open = false;
+    let pending = false;
+    let matched = false;
+    const causes = new Set<string>();
     // A Task whose agent template runs a capped model waits for that model: it is never moved to
     // another class, which would change the agent the Task was given.
     if (
@@ -397,8 +425,11 @@ export function planStarts(input: PlanInput): {
         if (placed !== undefined) break;
         if (task.machine !== undefined && !namesMachine(m.def, task.machine))
           continue;
+        matched = true;
         if (m.unavailable !== undefined) {
           note(`${m.def.name} ${m.unavailable}`);
+          if (m.unavailable === FIRST_CHECK) pending = true;
+          else causes.add(`machine:${m.def.name}`);
           continue;
         }
         if (round === 2 && extraGiven.has(m.def.name)) continue;
@@ -412,6 +443,7 @@ export function planStarts(input: PlanInput): {
             note(
               `route ${refused.key} is off for build work after ${refused.refusals} empty done report${refused.refusals === 1 ? "" : "s"} (fleetctl director route on ${refused.key})`,
             );
+            causes.add(`route-off:${refused.key}`);
             continue;
           }
           const login = input.login(m.def.name, r.class);
@@ -421,10 +453,15 @@ export function planStarts(input: PlanInput): {
                 ? `${r.class} on ${m.def.name} waits for its first login check`
                 : `${r.class} signed out on ${m.def.name} (${login.detail})`,
             );
+            if (login.unchecked === true) pending = true;
+            else causes.add(`login:${r.class}`);
             continue;
           }
           if (r.slot === "cloud") {
             const cap = def.caps[r.class];
+            if (cap === undefined || cap === 0) {
+              causes.add(`no-cap:${r.class}`);
+            } else if (slotPossible(m, r.slot)) open = true;
             if (cap === undefined) {
               note(`${r.class} has no cap`);
               continue;
@@ -434,7 +471,7 @@ export function planStarts(input: PlanInput): {
               note(`${r.class} at its cap (${have} of ${cap})`);
               continue;
             }
-          }
+          } else if (slotPossible(m, r.slot)) open = true;
           const space = room(m, r.slot, round);
           if (!space.ok) {
             note(space.why);
@@ -470,14 +507,21 @@ export function planStarts(input: PlanInput): {
       if (placed !== undefined) break;
     }
     if (placed !== undefined) starts.push(placed);
-    else
+    else {
+      if (!matched && task.machine !== undefined)
+        causes.add(`no-machine:${task.machine}`);
+      // No machine can take it as things are: nothing is open but for a cap or a slot, and no first
+      // login check is still to come.
+      const stuck = !open && !pending;
       skips.push({
         task,
         why:
           notes.length === 0
             ? "no machine has room"
             : `no room: ${notes.join("; ")}`,
+        ...(stuck ? { cause: [...causes].sort().join("+") || "no-slot" } : {}),
       });
+    }
   }
   return { starts, skips };
 }
@@ -1039,6 +1083,8 @@ export interface DirectorDeps {
   closeWorker?: (address: string) => Promise<void>;
   /** Put a Task back to `todo` with nobody on it, so it can start again on a cloud route. */
   releaseTask?: (root: string, id: string) => Promise<void>;
+  /** Tells the Orchestrator a question is held for it (task P28.SS1.SH1.T2); default: a wake in the fleet home's queue. */
+  askOrchestrator?: (q: DirectorQuestion) => void;
   /** Tells the First Mate about a Task blocked with no recorded reason; default: a wake in the fleet home's queue. */
   raise?: (spacedock: string, task: string, line: string) => void;
   log?: (line: string) => void;
@@ -1066,12 +1112,16 @@ export interface PassResult {
   /** Tasks blocked with no recorded reason, raised to the First Mate this pass. */
   raised: Raised[];
   /**
-   * Tasks no machine could take for longer than `director_wait_minutes`: each is held as one question for the
-   * Orchestrator (task P28.SS1.SH1.T2). In a dry run, the ones that would be asked about.
+   * The questions held for the Orchestrator this pass (task P28.SS1.SH1.T2): one for each cause that kept a Task
+   * from every machine for longer than `director_wait_minutes`. In a dry run, the ones that would be asked.
    */
   asked: Asked[];
-  /** Tasks that wait for a machine: how long so far, and the open question when one is held. */
+  /** Tasks no machine can take as things are: how long so far, and the question that covers each. */
   waiting?: WaitingFor[];
+  /** Questions closed this pass because no Task waits on their cause any more. */
+  closedQuestions?: string[];
+  /** The machines a First Mate runs on: a start there is also one line in its inbox. */
+  firstMates?: string[];
   /** The charter's `director_wait_minutes`. */
   waitMinutes?: number;
 }
@@ -1519,8 +1569,9 @@ export async function runDirectorPass(
     asked: [],
     waitMinutes: def.director_wait_minutes,
   };
-  // A Task planning could place nowhere waits; past the charter's limit the Orchestrator is asked,
-  // once. A Task dispatch itself refuses (the plan gate) is not a placement and is not asked about.
+  // A Task no machine can take as things are (a skip with a cause) waits; past the charter's limit
+  // the Orchestrator is asked, once per cause. A full queue is no question, and a Task dispatch
+  // itself refuses (the plan gate) is not a placement.
   const askWaiting = async (dryRun: boolean) => {
     const w = await askAboutWaiting({
       fleetHome,
@@ -1528,11 +1579,34 @@ export async function runDirectorPass(
       waitMinutes: def.director_wait_minutes,
       skips: waiting,
       dryRun,
+      note: (root, kind, data) => note(root, kind, data, fleetHome),
+      wake:
+        deps.askOrchestrator ??
+        ((q) => {
+          enqueueWake(wakeQueuePaths(fleetHome), {
+            id: `director-question-${q.id}`,
+            ts: new Date(now).toISOString(),
+            spacedock: q.tasks[0]?.spacedock ?? from ?? "",
+            state: "needs-decision",
+            line: `${q.id} is held for the Orchestrator: ${q.prompt} (answer: fleetctl director answer ${q.id} "<words>")`,
+            reason: "terminal-verb",
+          });
+        }),
       ...(deps.log === undefined ? {} : { log: deps.log }),
     });
     result.asked = w.asked;
     result.waiting = w.waiting;
+    result.closedQuestions = w.closed;
   };
+  // The machines a First Mate runs on: only there is the hand-off also an inbox line.
+  const firstMates = new Set<string>();
+  for (const t of listed.terminals) {
+    if (t.state === "finished" || t.labels?.[LABEL_ROLE] !== FIRST_MATE_ROLE)
+      continue;
+    const m = charterMachineOf(def, machineOfAddress(t.address, self));
+    if (m !== undefined) firstMates.add(m.name);
+  }
+  result.firstMates = [...firstMates];
   if (o.dryRun) {
     result.started = starts;
     await askWaiting(true);
@@ -1603,13 +1677,13 @@ export async function runDirectorPass(
         },
         fleetHome,
       );
-      // The start is that machine's First Mate's work now: a record and one line in its inbox.
+      // The start is that machine's work now: a record, and one inbox line where a First Mate runs.
       await handToFirstMate(
         s,
+        firstMates.has(s.machine),
         (root, kind, data) => note(root, kind, data, fleetHome),
         deps.log,
       );
-      await closeQuestionOnStart(s, deps.log);
       deps.log?.(
         `director: started ${s.task.id} on ${s.machine} as ${s.class}`,
       );
@@ -1676,7 +1750,11 @@ export function passLines(r: PassResult, dryRun: boolean): string[] {
     );
   for (const s of r.started)
     out.push(
-      `${dryRun ? "would start" : "started"} ${s.task.id} on ${s.machine} as ${s.class}, ${dryRun ? "handing it" : "handed"} to ${s.machine}'s First Mate (inbox ${machineInbox(s.machine)}): ${s.why}`,
+      `${dryRun ? "would start" : "started"} ${s.task.id} on ${s.machine} as ${s.class}, ${
+        r.firstMates?.includes(s.machine)
+          ? `${dryRun ? "handing it" : "handed"} to ${s.machine}'s First Mate (inbox ${machineInbox(s.machine)})`
+          : `${dryRun ? "recording" : "recorded"} the hand-off alone (no First Mate runs on ${s.machine})`
+      }: ${s.why}`,
     );
   for (const f of r.failed)
     out.push(
@@ -1690,16 +1768,26 @@ export function passLines(r: PassResult, dryRun: boolean): string[] {
       w === undefined
         ? ""
         : w.question !== undefined
-          ? ` (held for the Orchestrator as ${w.question})`
-          : ` (${w.minutes} of ${r.waitMinutes ?? "?"} minutes before the Orchestrator is asked)`;
+          ? ` (no machine can take it as things are; held for the Orchestrator as ${w.question})`
+          : w.minutes >= (r.waitMinutes ?? Number.POSITIVE_INFINITY)
+            ? ` (no machine can take it as things are, for ${w.minutes} minutes: past the wait of ${r.waitMinutes})`
+            : ` (no machine can take it as things are; ${w.minutes} of ${r.waitMinutes ?? "?"} minutes before the Orchestrator is asked)`;
     out.push(`waits ${k.task.id}${how}: ${k.why}`);
   }
-  for (const a of r.asked)
+  for (const a of r.asked) {
+    const what =
+      a.tasks.length === 1
+        ? `${a.tasks[0]?.task} (${a.tasks[0]?.spacedock})`
+        : `${a.tasks.length} Tasks (${a.tasks
+            .slice(0, 5)
+            .map((t) => t.task)
+            .join(", ")}${a.tasks.length > 5 ? ", ..." : ""})`;
     out.push(
-      dryRun
-        ? `would ask the Orchestrator about ${a.task} (${a.spacedock}): no machine could take it for ${a.minutes} minutes: ${a.why}`
-        : `asked the Orchestrator about ${a.task} (${a.spacedock}) as ${a.id}: no machine could take it for ${a.minutes} minutes: ${a.why}`,
+      `${dryRun ? "would ask" : "asked"} the Orchestrator about ${what}${a.id === undefined ? "" : ` as ${a.id}`}: no machine could take ${a.tasks.length === 1 ? "it" : "them"} for ${a.minutes} minutes: ${a.why}`,
     );
+  }
+  for (const id of r.closedQuestions ?? [])
+    out.push(`closed ${id}: no Task waits on it any more`);
   if (r.started.length === 0 && r.failed.length === 0 && r.skips.length === 0)
     out.push("no ready Task to start");
   return out;

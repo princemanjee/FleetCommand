@@ -10,6 +10,11 @@ import {
   passLines,
   runDirectorPass,
 } from "./director.ts";
+import {
+  answerQuestion,
+  DirectorQuestionError,
+  readQuestions,
+} from "./director-handoff.ts";
 import { OVERRIDE_USAGE, runOverride } from "./director-override-cli.ts";
 import {
   runDirectorRoute,
@@ -17,7 +22,8 @@ import {
   runDirectorShow,
 } from "./director-set-cli.ts";
 import { workerOps } from "./director-workers.ts";
-import { getFleetHome } from "./fleet-home.ts";
+import { getFleetHome, spacedockMirrorDir } from "./fleet-home.ts";
+import { appendEvent } from "./ledger.ts";
 import { createHcClient } from "./herdr/client.ts";
 import { connectHc } from "./herdr/transport.ts";
 import {
@@ -30,7 +36,7 @@ import {
 } from "./local-capacity.ts";
 
 export const DIRECTOR_USAGE =
-  "Usage: fleetctl director plan [--json] | director pass [--json] | director login-check [--json] | director memory [--json] | director measure --machine <name> --on <server>=<model> [--on ...] [--chars <n>] [--json] | director set cap|machine|order|primary|wait ... | director show [--json] | director override <target> <n|none> --until <time> --why <text> | director override --list | director override --end <n> | director route on <route>";
+  "Usage: fleetctl director plan [--json] | director pass [--json] | director login-check [--json] | director memory [--json] | director measure --machine <name> --on <server>=<model> [--on ...] [--chars <n>] [--json] | director questions [--all] [--json] | director answer <id> <words> | director set cap|machine|order|primary|wait ... | director show [--json] | director override <target> <n|none> --until <time> --why <text> | director override --list | director override --end <n> | director route on <route>";
 
 export interface DirectorCommandOptions {
   out: (line: string) => void;
@@ -120,6 +126,74 @@ async function runMeasure(
   return 0;
 }
 
+/** `director questions [--all] [--json]`: what the Director holds for the Orchestrator (task P28.SS1.SH1.T2). */
+function runQuestions(rest: string[], o: DirectorCommandOptions): number {
+  const extra = rest.find((a) => a !== "--json" && a !== "--all");
+  if (extra !== undefined) {
+    o.err(`fleetctl director questions: unknown option ${extra}`);
+    return 1;
+  }
+  const all = readQuestions(o.fleetHome ?? getFleetHome());
+  const shown = rest.includes("--all")
+    ? all
+    : all.filter((q) => q.state !== "closed");
+  if (rest.includes("--json")) {
+    o.out(JSON.stringify(shown, null, 2));
+    return 0;
+  }
+  if (shown.length === 0) o.out("the Director holds no question");
+  for (const q of shown) {
+    o.out(
+      `${q.id} [${q.state}] held for the Orchestrator since ${q.asked}: ${q.prompt}`,
+    );
+    if (q.answer !== undefined)
+      o.out(
+        `  answered by ${q.answer.by} at ${q.answer.at}: ${q.answer.words}`,
+      );
+    if (q.closed !== undefined)
+      o.out(`  closed at ${q.closed.at}: ${q.closed.why}`);
+    if (q.state === "open")
+      o.out(`  answer: fleetctl director answer ${q.id} "<words>"`);
+  }
+  return 0;
+}
+
+/** `director answer <id> <words>`: the Orchestrator's answer to one of the Director's questions. */
+async function runAnswer(
+  rest: string[],
+  o: DirectorCommandOptions,
+): Promise<number> {
+  const [id, ...words] = rest;
+  if (id === undefined || words.length === 0) {
+    o.err('Usage: fleetctl director answer <id> "<words>"');
+    return 1;
+  }
+  const fleetHome = o.fleetHome ?? getFleetHome();
+  try {
+    const q = await answerQuestion(fleetHome, id, words.join(" "), {
+      note: async (root, kind, data) => {
+        try {
+          await appendEvent(
+            root,
+            { kind, actor: "orchestrator", data },
+            { mirrorDir: spacedockMirrorDir(root, { fleetHome }) },
+          );
+        } catch {
+          // a project whose ledger is gone keeps the answer in the fleet home alone
+        }
+      },
+    });
+    o.out(
+      `${q.id} answered; it stays until no Task waits on its cause (${q.cause})`,
+    );
+    return 0;
+  } catch (e) {
+    if (!(e instanceof DirectorQuestionError)) throw e;
+    o.err(`fleetctl director answer: ${e.message}`);
+    return 1;
+  }
+}
+
 export async function runDirectorCommand(
   args: string[],
   o: DirectorCommandOptions,
@@ -141,6 +215,8 @@ export async function runDirectorCommand(
   if (sub === "set") return runDirectorSet(rest, o);
   if (sub === "show") return runDirectorShow(rest, o);
   if (sub === "route") return runDirectorRoute(rest, o);
+  if (sub === "questions") return runQuestions(rest, o);
+  if (sub === "answer") return runAnswer(rest, o);
   const json = rest.includes("--json");
   const unknown = rest.find((a) => a !== "--json");
   if (unknown !== undefined) {
