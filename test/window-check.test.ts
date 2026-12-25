@@ -1,8 +1,13 @@
 // Task P30.SS2.SH1.T1 (ticket G1): what `fleetctl window check` holds against each page, and its report.
 import { describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { osSecretBackendFor } from "../src/secret-store.ts";
 import {
   type Capture,
   judgePage,
+  judgeRun,
   type PageSpec,
   type Part,
   renderReport,
@@ -15,7 +20,7 @@ const chrome = (): Part[] => [
   { part: "chat", words: ["Chat", "Team chat"], drawing: false },
   {
     part: "status",
-    words: ["sample-shop", "3 agents", "CPU 12%"],
+    words: ["sample-shop", "4 agents · 3 working", "CPU 12%", "2/2 online"],
     drawing: false,
   },
   {
@@ -39,7 +44,7 @@ const spec: PageSpec = {
   none: [{ text: /No bugs reported yet/, truth: "bugs" }],
   expect: [{ what: "bugs reported", find: /^(\d+) reported$/, truth: "bugs" }],
 };
-const truth = { bugs: 2, working: 3, needYou: 1, machines: 2 };
+const truth = { bugs: 2, agents: 4, working: 3, needYou: 1, machines: 2 };
 const good = ["Bugs", "2 reported", "The cart total is wrong"];
 const rules = (page: Capture[], s = spec, t: Record<string, number> = truth) =>
   judgePage(s, page, t).map((f) => f.rule);
@@ -135,15 +140,103 @@ describe("window check: what fails a page", () => {
     expect(f.map((x) => [x.rule, x.part])).toEqual([["count", "lcars-bottom"]]);
   });
 
+  test("two places that disagree fail also when fleetctl's value is not known, and a count that is gone is said", () => {
+    const c = cap(10, good);
+    (c.parts[5] as Part).words = ["03 WORKING", "01 NEED YOU", "01 MACHINES"];
+    const f = judgePage(spec, [c], { bugs: 2 });
+    expect(f.map((x) => [x.rule, x.part])).toEqual([["count", "status"]]);
+    expect(f[0]?.text).toBe(
+      "machines: the bottom line says 1, the status bar says 2",
+    );
+    const d = cap(10, good);
+    (d.parts[5] as Part).words = ["01 NEED YOU", "02 MACHINES"];
+    expect(judgePage(spec, [d], truth).map((x) => x.text)).toEqual([
+      "working agents: not shown in the bottom line",
+    ]);
+  });
+
+  test("a fault of the frame is one row of its own, with the pages it was seen on; a page's row holds its own faults", () => {
+    const frameBad = (page: string[]) => {
+      const c = cap(10, page);
+      (c.parts[4] as Part).words = [
+        "4 agents · 3 working",
+        "Claude –",
+        "2/2 online",
+      ];
+      return c;
+    };
+    const none = ["Bugs", "0 reported", "No bugs reported yet"];
+    const map: PageSpec = { id: "map", title: "Map", go: "fleet-view.map" };
+    const { rows } = judgeRun(
+      [
+        { spec, captures: [frameBad(none)] },
+        { spec: map, captures: [frameBad(["3 agents"])] },
+        {
+          spec: { ...map, id: "topology", title: "Topology" },
+          captures: [cap(10, ["x"])],
+        },
+      ],
+      truth,
+    );
+    expect(rows.map((r) => [r.spec.id, r.findings.map((f) => f.rule)])).toEqual(
+      [
+        ["frame", ["no value"]],
+        ["bugs", ["none", "count"]],
+        ["map", []],
+        ["topology", []],
+      ],
+    );
+    expect(rows[0]?.findings[0]?.text).toBe(
+      'the status bar shows "Claude –" after 10 seconds (on 2 of 3 pages: Bugs, Map)',
+    );
+    expect(rows.map((r) => r.frame)).toEqual([undefined, 1, 1, 0]);
+  });
+
   test("a part of the window that is missing or shows a value as a dash", () => {
     const c = cap(10, good);
     c.parts = c.parts.filter((p) => p.part !== "chat");
-    (c.parts[3] as Part).words = ["sample-shop", "3 agents", "CPU –"];
+    (c.parts[3] as Part).words = [
+      "sample-shop",
+      "4 agents · 3 working",
+      "CPU –",
+      "2/2 online",
+    ];
     const f = judgePage(spec, [cap(1, good), cap(3, good), c], truth);
     expect(f.map((x) => [x.rule, x.part])).toEqual([
       ["missing", "chat"],
       ["no value", "status"],
     ]);
+  });
+
+  test("a chat the page's layout hides is not missing, unless the page is one that shows it", () => {
+    const c = cap(10, good);
+    c.parts = c.parts.filter((p) => p.part !== "chat");
+    c.hidden = ["chat"];
+    expect(judgePage(spec, [c], truth)).toEqual([]);
+    const f = judgePage({ ...spec, chat: true }, [c], truth);
+    expect(f.map((x) => [x.rule, x.part, x.text])).toEqual([
+      ["missing", "chat", "the chat is hidden on a page that shows it"],
+    ]);
+  });
+});
+
+describe("window check: a secret store of its own", () => {
+  test("with FLEET_WINDOW_CHECK_SECRETS the values go to that file on every platform, never to the system's store", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "fc-wc-secrets-"));
+    try {
+      const file = join(dir, "values.json");
+      for (const platform of ["darwin", "win32", "linux"] as const) {
+        const b = osSecretBackendFor(platform, {
+          FLEET_WINDOW_CHECK_SECRETS: file,
+        });
+        const key = { service: "fleetcommand", name: `made-up-${platform}` };
+        await b.set(key, "not-a-real-value");
+        expect(await b.get(key)).toBe("not-a-real-value");
+      }
+      expect(existsSync(file)).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -171,7 +264,7 @@ describe("window check: the report", () => {
     expect(html).toContain('src="bugs-10s.png"');
     expect(html).toContain("No bugs reported yet");
     expect(html).toContain("status bar");
-    expect(html).toContain("1 of 2 pages red");
+    expect(html).toContain("1 of 2 rows red");
     // words from the window are text, never markup
     expect(html).toContain("3 agents &lt;here&gt;");
     expect(html).not.toContain("<here>");

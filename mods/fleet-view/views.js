@@ -32,6 +32,7 @@ import { WasteDialog } from "./waste.js";
 import { LcarsTop, LcarsSide, LcarsTabs, LcarsBottom, LcarsMachines } from "./lcars.js";
 // Task P30.SS2.SH1.T1: in a check's own window the words each part draws are kept (words.js); nowhere else.
 import { wordsBegin, wordsEnd, wordsGone } from "./words.js";
+import { h_flex, v_flex } from "gpui-base";
 
 const ROLES = {
   toast: HvToast, pmenu: ProjectMenu, lights: Lights, header: Header, tabs: Tabs, "vmterm-empty": VmTermEmpty,
@@ -70,7 +71,7 @@ export default class MacProjects extends View {
   render(cx) {
     if (this.overlayId) overlaySeen(this.overlayId);
     // This copy is of an old build (it was hidden when the mod was upgraded): it asks to be rebuilt.
-    wordsBegin(this, div);
+    wordsBegin(this, div, h_flex, v_flex);
     if (!this.overlayId && staleRenew(cx)) { const el = div().child("Updating…"); wordsEnd(this, this.roleName); return el; }
     if (!this.part) return div().child("fleet-view: unknown role");
     const d = drawBegins(this);

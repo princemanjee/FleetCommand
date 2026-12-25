@@ -94,6 +94,30 @@ describe("the words a window draws (window check)", () => {
     ]);
   });
 
+  it("keeps a part's words when another part draws in the middle of its draw", () => {
+    sharedStore.set("mp.windowCheck", true);
+    const body = { roleName: "view" };
+    const head = { roleName: "header" };
+    words.wordsBegin(body, div);
+    div().child("Spent today");
+    // a kept value set while the page draws makes the header draw at once, inside the page's draw
+    words.wordsBegin(head, div);
+    div().child("Dashboard");
+    words.wordsEnd(head, "header");
+    div().child("Agents working");
+    words.wordsEnd(body, "view dashboard");
+    div().child("after every draw: kept nowhere");
+    words.sayWords("t5");
+    expect((sharedStore.get("mp.words") as Mod).parts).toEqual([
+      {
+        part: "view dashboard",
+        words: ["Spent today", "Agents working"],
+        drawing: false,
+      },
+      { part: "header", words: ["Dashboard"], drawing: false },
+    ]);
+  });
+
   it("forgets a part that has gone, such as a closed dialog", () => {
     sharedStore.set("mp.windowCheck", true);
     const form = { roleName: "form" };
