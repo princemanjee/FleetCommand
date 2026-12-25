@@ -85,6 +85,7 @@ import { ADMIRAL, SAY_KIND } from "./mailbox.ts";
 import { waitsOnOpenReport } from "./outside-block.ts";
 import { joinPath, normalizePath, type Platform } from "./paths.ts";
 import { type Plan, type PlanItem, readPlan } from "./plan-store.ts";
+import { withoutPromptText } from "./prompt-idle.ts";
 import { PROOF_SENDER } from "./proof-source.ts";
 import { isCommanderQuotaHeld } from "./quota-continue.ts";
 import { type Resumed, type ResumeInput, resumeTask } from "./resume.ts";
@@ -595,7 +596,8 @@ export const clip = (s: string, n: number): string =>
 
 export function buildHandoffText(tail: string, doingTask?: PlanItem): string {
   const parts: string[] = [];
-  const lines = String(tail ?? "")
+  // What stands unsent in the prompt (a draft, or Claude Code's own suggested line) was said by nobody.
+  const lines = withoutPromptText(String(tail ?? ""))
     .split(/\r?\n/)
     .map((l) => l.trimEnd())
     .filter((l) => l.trim() !== "")
