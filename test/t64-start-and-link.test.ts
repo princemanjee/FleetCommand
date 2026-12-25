@@ -408,7 +408,11 @@ describe("a short draw", () => {
     let walked = 0;
     try {
       lib.setLiveWho({ here: "pc", home: null });
-      lib.setLivePages({ current: () => "tasks" });
+      lib.setLivePages({
+        ready: () => true,
+        baseReady: () => true,
+        opening: () => false,
+      });
       v.set("fleet", "pc._.machine", { reachable: true });
       v.set("spacedocks", "pc.Alpha.summary", { tasks: [], agents: {} });
       v.entries = (b: string) => {
