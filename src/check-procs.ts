@@ -85,9 +85,98 @@ function openKernel() {
       args: [FFIType.ptr, FFIType.u32],
       returns: FFIType.i32,
     },
+    CreateJobObjectW: {
+      args: [FFIType.ptr, FFIType.ptr],
+      returns: FFIType.ptr,
+    },
+    AssignProcessToJobObject: {
+      args: [FFIType.ptr, FFIType.ptr],
+      returns: FFIType.i32,
+    },
+    QueryInformationJobObject: {
+      args: [FFIType.ptr, FFIType.i32, FFIType.ptr, FFIType.u32, FFIType.ptr],
+      returns: FFIType.i32,
+    },
     CloseHandle: { args: [FFIType.ptr], returns: FFIType.i32 },
   });
   return { symbols: k.symbols, ptr };
+}
+
+/** Windows job objects that hold processes together with all they start from then on. */
+export interface ProcessJobs {
+  /**
+   * Put the process `pid` in a new job of its own, but only while it is the one that started
+   * at `started`. True when it is in; false when it is gone, is another program now, or the
+   * system refused.
+   */
+  add(pid: number, started: string): boolean;
+  /** The numbers of every process in these jobs now. */
+  members(): number[];
+  /** Let the jobs go. Their processes are not ended by it. */
+  close(): void;
+}
+
+/**
+ * A set of Windows job objects (task P30.SS2.SH5.T5); undefined on other systems. A process
+ * started by one that is in a job is in that job too, whether its parent still runs or not,
+ * so a child born in the instant its parent ended is still found. No limit is set on the
+ * jobs: closing them ends nothing.
+ */
+export function processJobs(): ProcessJobs | undefined {
+  if (process.platform !== "win32") return undefined;
+  try {
+    kernel ??= openKernel();
+  } catch {
+    return undefined;
+  }
+  const { symbols: k, ptr } = kernel;
+  const jobs: NonNullable<ReturnType<typeof k.CreateJobObjectW>>[] = [];
+  return {
+    add: (pid, started) => {
+      // PROCESS_SET_QUOTA | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION
+      const h = k.OpenProcess(0x1101, 0, pid);
+      if (h === null || Number(h) === 0) return false;
+      try {
+        const code = new Uint32Array(1);
+        if (!k.GetExitCodeProcess(h, ptr(code)) || code[0] !== 259)
+          return false;
+        const times = new BigUint64Array(4);
+        const at = (i: number) => ptr(times, i * 8);
+        if (!k.GetProcessTimes(h, at(0), at(1), at(2), at(3))) return false;
+        if (String(times[0]) !== started) return false;
+        const job = k.CreateJobObjectW(null, null);
+        if (job === null || Number(job) === 0) return false;
+        if (!k.AssignProcessToJobObject(job, h)) {
+          k.CloseHandle(job);
+          return false;
+        }
+        jobs.push(job);
+        return true;
+      } finally {
+        k.CloseHandle(h);
+      }
+    },
+    members: () => {
+      const out = new Set<number>();
+      // JOBOBJECT_BASIC_PROCESS_ID_LIST: two 32-bit counts, then one 64-bit number for each.
+      const room = 2048;
+      const buf = new Uint8Array(8 + room * 8);
+      const view = new DataView(buf.buffer);
+      const got = new Uint32Array(1);
+      for (const job of jobs) {
+        buf.fill(0, 0, 8);
+        // 3: JobObjectBasicProcessIdList. A list too long for the room still fills what fits.
+        k.QueryInformationJobObject(job, 3, ptr(buf), buf.length, ptr(got));
+        const n = Math.min(view.getUint32(4, true), room);
+        for (let i = 0; i < n; i++)
+          out.add(Number(view.getBigUint64(8 + i * 8, true)));
+      }
+      return [...out];
+    },
+    close: () => {
+      for (const job of jobs.splice(0)) k.CloseHandle(job);
+    },
+  };
 }
 
 /**
