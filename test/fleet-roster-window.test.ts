@@ -174,6 +174,29 @@ describe("ten machines, one that never wrote to the live store", () => {
     expect(beat(3 * MIN)).toBe(false);
   });
 
+  test("the newest look at the core counts: one from before it went does not keep it connected", () => {
+    joined();
+    lib.setFleetRoster(files({ down: ["rog"] }));
+    const rog = () => {
+      g.__fvLive.rosterKey = null;
+      return lib.liveMachinesNow().find((m: any) => m.name === "rog");
+    };
+    // This machine's own records, read until the store answered 20 seconds ago.
+    g.__fvLive.own = {
+      at: NOW - 20_000,
+      machines: [{ name: "rog", connected: true }],
+    };
+    expect(rog().online).toBe(false);
+    // The window's own read of the core, newer than the watcher's look.
+    g.__fvFm.sync = {
+      "": { machine: null, at: NOW + 1000, ok: true },
+      rog: { machine: "rog", at: NOW + 1000, ok: true },
+    };
+    g.__fvFm.liveAt = NOW + 1000;
+    expect(rog().online).toBe(true);
+    expect(lib.fleetSize()).toBe(10);
+  });
+
   test("Topology and the fleet selector name it too", () => {
     joined();
     lib.setFleetRoster(files());

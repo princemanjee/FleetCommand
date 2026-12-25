@@ -374,7 +374,7 @@ export function machinesOverview(ws, t, cx) {
     .child(seg("mp-mo-g", [["none", "None"], ["project", "Project"], ["prefix", "Prefix"]], MS.group, (k) => { MS.group = k; MS.closed = {}; }));
 
   // Table
-  const COLS = [["name", "Machine", "grow"], ["status", "Status", 84], ["cpu", "CPU", 120], ...(showRam ? [["ram", "RAM", 120]] : []), ...(showDisk ? [["disk", "Disk", 120]] : []),
+  const COLS = [["name", "Machine", "grow"], ["status", "Status", 104], ["cpu", "CPU", 120], ...(showRam ? [["ram", "RAM", 120]] : []), ...(showDisk ? [["disk", "Disk", 120]] : []),
     ...(showProj ? [[null, "Projects", 170]] : []), [null, "", 20]];
   const head = h_flex().h(T.h.rowDense).px(T.sp.md).gap(T.sp.lg).items_center().border_b_1().border_color(t.border)
     .children(COLS.map(([k, label, w], i) => {
@@ -393,7 +393,7 @@ export function machinesOverview(ws, t, cx) {
         .child(machineChip(t, r.m.here ? null : r.m.name))
         .when(Boolean(r.m.here), (e) => e.child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(t.raised).border_1().border_color(t.border).text_size(T.text.xs).text_color(t.muted).child("this machine · you are here")))
         .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(r.degraded ? WARN : t.dim).child(r.degraded ? `Degraded: ${r.degraded}` : [r.m.host ?? "", r.m.here || !r.m.herdr ? "" : r.m.unheard ? r.m.state : `core: ${r.m.state ?? "unknown"}`, r.m.unjoined ? NOT_JOINED : ""].filter(Boolean).join(" · "))))
-      .child(div().id(`mp-mo-s-${r.m.name}`).flex_none().w(84).truncate().text_size(T.text.xs).text_color(hl === "Online" ? t.muted : hc).when(Boolean(r.degraded), (e) => e.tooltip(`Degraded: ${r.degraded}`)).child(hl))
+      .child(div().id(`mp-mo-s-${r.m.name}`).flex_none().w(104).truncate().text_size(T.text.xs).text_color(hl === "Online" ? t.muted : hc).when(Boolean(r.degraded), (e) => e.tooltip(`Degraded: ${r.degraded}`)).child(hl))
       .child(usage(t, r.st?.ok ? r.st.cpu : NaN, 120))
       .when(showRam, (e) => e.child(usage(t, r.st?.ok ? r.st.ram : NaN, 120)))
       .when(showDisk, (e) => e.child(usage(t, r.st?.ok ? r.st.disk : NaN, 120)))

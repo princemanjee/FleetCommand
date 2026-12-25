@@ -1243,37 +1243,46 @@ export function silentNow(now = Date.now()) {
 }
 /**
  * Task P30.SS1.SH1.T37: which machines this machine's terminal core is connected to, a Map of name -> { connected, at }: from
- * this machine's own records, else the window's own read of the core, else the watcher's last look. Empty when none is recent.
+ * this machine's own records, the window's own read of the core or the watcher's look, whichever is the newest: the first of
+ * them stops once the store answers, and an old one said a machine was connected for a minute after it went. Empty when none
+ * is recent.
  */
 function coreLinks(now = Date.now()) {
-  const out = new Map(), own = LIVE.own;
-  if (own?.at && own.machines && now - own.at < OWN_FRESH_MS) {
-    for (const m of own.machines) for (const n of [m?.name, m?.host]) if (n) out.set(nameKey(n), { connected: Boolean(m.connected), at: m.connected ? own.at : null });
-  } else if (FM.sync?.[""]?.ok && now - (FM.liveAt ?? 0) < OWN_FRESH_MS) {
+  const out = new Map(), own = LIVE.own, seen = LIVE.fleet?.presence;
+  const ownAt = own?.at && own.machines && now - own.at < OWN_FRESH_MS ? own.at : 0;
+  const readAt = FM.sync?.[""]?.ok && now - (FM.liveAt ?? 0) < OWN_FRESH_MS ? FM.liveAt : 0;
+  const seenAt = seen && now - seen.at < PRESENCE_FRESH_MS ? seen.at : 0;
+  const newest = Math.max(ownAt, readAt, seenAt);
+  if (!newest) return out;
+  if (newest === ownAt) {
+    for (const m of own.machines) for (const n of [m?.name, m?.host]) if (n) out.set(nameKey(n), { connected: Boolean(m.connected), at: m.connected ? ownAt : null });
+  } else if (newest === readAt) {
     for (const r of Object.values(FM.sync)) if (r?.machine && !r.via) out.set(nameKey(r.machine), { connected: Boolean(r.ok), at: r.at ?? null });
-  } else if (LIVE.fleet?.presence && now - LIVE.fleet.presence.at < PRESENCE_FRESH_MS) {
-    for (const [n, x] of LIVE.fleet.presence.peers) out.set(n, { connected: x.connected, at: x.heard });
+  } else {
+    for (const [n, x] of seen.peers) out.set(n, { connected: x.connected, at: x.heard });
   }
   return out;
 }
 /**
  * Task P30.SS1.SH1.T37: the fleet's member list and the watcher's look at them, read from the fleet home (beacon.js, every few
- * seconds): two small files, no program and no other machine. Returns whether anything a page draws of them changed.
+ * seconds): two small files, no program and no other machine. Returns whether anything a page draws of them changed, or null when they were not read.
  */
 export async function readFleetRoster() {
-  if (demo()) return false;
-  await primeFleetHome();
-  if (!FH.dir) return false; // fleetctl has not said where it is: another home's list is no answer
+  if (demo()) return null;
+  if (!FH.dir) await primeFleetHome();
+  if (!FH.dir) return null; // fleetctl has not said where it is: another home's list is no answer
   const [members, presence] = await Promise.all(["fleet-members.json", "fleet-presence.json"].map((n) => readBig(`${fleetHome()}/${n}`).catch(() => null)));
-  if (members == null) return false; // not there, or replaced this moment: what was read stays
+  if (members == null) return null; // not there, or replaced this moment: what was read stays
   const next = readFleet(members, presence);
-  if (!next) return false;
+  if (!next) return null;
   const changed = next.stamp !== LIVE.fleet?.stamp;
   next.rev = (LIVE.fleet?.rev ?? 0) + (changed ? 1 : 0);
   LIVE.fleet = next;
   return changed;
 }
 export function setFleetRoster(f) { LIVE.fleet = f ? { rev: (LIVE.fleet?.rev ?? 0) + 1, ...f } : null; } // tests
+/** How many machines the fleet has, connected or not; null before its member list was read. */
+export const fleetSize = () => (demo() ? null : LIVE.fleet?.members.length ?? null);
 /** The machines that came back, oldest first (src/fleet-roster.ts `returns`). */
 export const fleetReturns = () => (demo() ? [] : LIVE.fleet?.returns ?? []);
 function rosterCtx(now = Date.now()) {
