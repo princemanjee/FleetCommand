@@ -825,7 +825,12 @@ describe("review, messages 1, 2 and 6 (P30.SS2.SH4.T5)", () => {
     // The Epics page keeps its name and says once what the plan calls them.
     expect(art.epicsNote(null)).toBe("Planets are this project's epics.");
     expect(art.epicsNote({ epic: "Epic" })).toBe("");
-    expect(src("workspace.js")).toContain("mp-epics-note");
+    // On both forms of the page: the tree, and the table a plan with no tree gets.
+    const ws = src("workspace.js");
+    expect(ws).toContain("mp-epics-note");
+    expect(ws.split("epicsNoteLine(t, p)").length - 1).toBeGreaterThanOrEqual(
+      3,
+    );
     expect(pm.DEFAULT_LABELS.epic).toBe("Planet");
   });
 

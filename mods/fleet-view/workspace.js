@@ -458,7 +458,7 @@ export class Workspace {
       case "prs": return prsView(t, p, cx);
       case "tasks": return this.tasksTab(t, p);
       case "epics": return p.tree?.length
-        ? v_flex().gap(T.sp.md).when(Boolean(epicsNote(p.labels)), (el) => el.child(div().id("mp-epics-note").text_size(T.text.sm).text_color(t.muted).child(epicsNote(p.labels))))
+        ? v_flex().gap(T.sp.md).when(Boolean(epicsNote(p.labels)), (el) => el.child(this.epicsNoteLine(t, p)))
           .child(planTree(t, p.tree, `p:${p.slug}`, p.labels))
         : this.epicsTab(t, p);
       case "plan": return planTab(this, t, p, cx);
@@ -1013,6 +1013,10 @@ export class Workspace {
   // Epics (project sub-view "Epics", Alt+4): one row per epic — green bar, EPIC, #id title, lead, plan state,
   // progress n/m, updated. Click / Enter opens the epic in the task panel; the chevron or → lists its tasks
   // (← folds them). Epics never sit in a board column (their status follows their tasks).
+  // The Epics page says once what the plan calls its epics (task P30.SS2.SH4.T5, message 7), on the tree and the table.
+  epicsNoteLine(t, p) {
+    return div().id("mp-epics-note").text_size(T.text.sm).text_color(t.muted).child(epicsNote(p.labels));
+  }
   epicsTab(t, p) {
     const all = p.tasks.filter(isEpic);
     const PRI = { urgent: 0, high: 1, normal: 2, low: 3 };
@@ -1101,6 +1105,7 @@ export class Workspace {
     };
     const list = [...open, ...(showDone ? done : [])];
     return v_flex().gap(12)
+      .when(Boolean(epicsNote(p.labels)), (el) => el.child(this.epicsNoteLine(t, p)))
       .child(h_flex().gap(T.sp.md).items_center()
         .child(div().text_size(T.text.xs).text_color(t.muted).child(`${open.length} open${done.length ? ` · ${done.length} done` : ""}`))
         .child(div().flex_1())
