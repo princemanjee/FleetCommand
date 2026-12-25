@@ -81,6 +81,7 @@ import {
 import type { Platform } from "./paths.ts";
 import { findRepoRoot } from "./plan-store.ts";
 import { REA_MCP_SERVER } from "./rea.ts";
+import { launchRuleCard, type RuleCardSource } from "./rule-cards.ts";
 import {
   dispatchSession,
   type PreflightDeps,
@@ -292,6 +293,8 @@ export interface ResumeInput {
 }
 
 export interface ResumeDeps {
+  /** Finds the rule card a fresh start sends again (src/rule-cards.ts); default: this machine's fleet home. */
+  ruleCard?: RuleCardSource;
   platform?: Platform;
   home?: string;
   ledger?: LedgerOptions;
@@ -460,8 +463,8 @@ export async function resumeTask(
   const skills = strings(d.skills) ?? [];
   const rea = d.rea === true;
   const hadCard = d.rule_card === true;
-  let limits: LimitsLaunch | undefined;
-  try {
+  /** The launch's limits with the rule card's settings on or off; with no template, only those. */
+  const limitsWith = (card: boolean): LimitsLaunch | undefined => {
     const was = limitsOfRecord(d, {
       repoRoot: root,
       platform,
@@ -469,30 +472,33 @@ export async function resumeTask(
     });
     if (was.unreadable !== undefined)
       throw new Error(`${was.unreadable} cannot be read`);
-    if (was.limits !== undefined) {
-      limits = harnessLimits(cls, was.limits, {
-        ...(model === undefined ? {} : { model }),
-        berth,
-        platform,
-        skills,
-        probe: deps.launchDeps?.probe ?? probeProgram,
-        ruleCard: hadCard,
-        given: givenServers(cls, rea),
-      });
-      writeLimitsFiles(limits);
-    }
+    if (was.limits === undefined)
+      return card ? globalInstructionsOff(cls.name, { platform }) : undefined;
+    const l = harnessLimits(cls, was.limits, {
+      ...(model === undefined ? {} : { model }),
+      berth,
+      platform,
+      skills,
+      probe: deps.launchDeps?.probe ?? probeProgram,
+      ruleCard: card,
+      given: givenServers(cls, rea),
+    });
+    writeLimitsFiles(l);
+    return l;
+  };
+  let launchLimits: LimitsLaunch | undefined;
+  // What a fresh conversation gets when the card cannot be sent with it: the global instructions on.
+  let plainLimits: LimitsLaunch | undefined;
+  try {
+    plainLimits = limitsWith(false);
+    launchLimits = hadCard ? limitsWith(true) : plainLimits;
   } catch (e) {
     throw new ResumeError(
       "limits",
       `${task}'s limits could not be set up again: ${problem(e)}`,
     );
   }
-  // The global instructions are off again only when the dispatch's brief carried a rule card (its
-  // record says so; task P29.SS5.SH1.T1).
-  const launchLimits =
-    limits ??
-    (hadCard ? globalInstructionsOff(cls.name, { platform }) : undefined);
-  const askModel = limits?.model ?? model;
+  const askModel = launchLimits?.model ?? model;
 
   // The same permission mode as the dispatch, from its record or, for an older one, the session file.
   const modeOf = cls.resume?.mode;
@@ -518,12 +524,13 @@ export async function resumeTask(
           : `${task} was dispatched in ${mode} mode, which a resume does not ask for: ${cls.name} picks the mode from its settings`,
       );
   }
-  /** The arguments both launches below end with. */
-  const sameArgs = [
+  /** The arguments both launches below end with, for the limits a launch gets. */
+  const sameArgsOf = (l: LimitsLaunch | undefined): string[] => [
     ...modeArgs,
     ...(rea ? (cls.mcpServer?.(REA_MCP_SERVER) ?? []) : []),
-    ...(launchLimits?.extraArgs ?? []),
+    ...(l?.extraArgs ?? []),
   ];
+  const sameArgs = sameArgsOf(launchLimits);
 
   // The same route and key as the dispatch: the route's key is the Ship's and rank's, or the Task's own.
   let routed: Awaited<ReturnType<RoutingResolver>> | undefined;
@@ -566,17 +573,20 @@ export async function resumeTask(
     });
   }
 
-  const base: LaunchOptions = {
-    cwd: berth,
-    name,
-    env: withLimitsEnv(
+  /** The launch's environment, for the limits it gets. */
+  const envOf = (l: LimitsLaunch | undefined): Record<string, string> =>
+    withLimitsEnv(
       {
         [FLEET_HOME_ENV]: getFleetHome(),
         [COMMANDER_ENV]: task,
         ...routed?.env,
       },
-      launchLimits,
-    ),
+      l,
+    );
+  const base: LaunchOptions = {
+    cwd: berth,
+    name,
+    env: envOf(launchLimits),
     // The ask tool, as at dispatch: the limits turn off every server not given on the launch.
     mcpServers: [askMcpServer()],
     labels: {
@@ -673,6 +683,16 @@ export async function resumeTask(
       warnings.push(`no handoff text: ${problem(e)}`);
     }
     message = freshMessage(task, reason as string, uncertain, handoff);
+    // A fresh conversation has lost the brief, and the rule card with it (task P29.SS5.SH1.T1): the card is
+    // sent again with this message, and when there is none now, the global instructions stay on.
+    let freshLimits = launchLimits;
+    if (hadCard) {
+      const card = (deps.ruleCard ?? ((rank) => launchRuleCard(rank)))(
+        "commander",
+      );
+      if (card === null) freshLimits = plainLimits;
+      else message = `${message}\n\n${card.join("\n")}`;
+    }
     const plan = planSession(cls, deps.makeSession);
     const launchedAt = (deps.now ?? Date.now)();
     try {
@@ -681,12 +701,13 @@ export async function resumeTask(
         cls,
         {
           ...base,
+          env: envOf(freshLimits),
           message,
           ...(runModel === undefined ? {} : { model: runModel }),
           extraArgs: [
             ...(plan.kind === "fixed" ? plan.extraArgs : []),
             ...(routed?.extraArgs ?? []),
-            ...sameArgs,
+            ...sameArgsOf(freshLimits),
           ],
         },
         launchDeps,
