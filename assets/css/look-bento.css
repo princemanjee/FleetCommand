@@ -48,10 +48,6 @@
 .look-bento-item:not(.look-bento-item--feature) .home-art {
   border-radius: var(--look-bento-radius);
 }
-.look-bento-item:not(.look-bento-item--feature) .home-art-name,
-.look-bento-item:not(.look-bento-item--feature) .home-art-ph .home-icon {
-  display: none;
-}
 .look-bento-item--feature .home-art {
   aspect-ratio: var(--look-bento-feature-ratio);
   background: var(--art-fill, var(--surface-2));

@@ -577,31 +577,22 @@ body.hyp-env.home {
     margin-inline: auto;
   }
 }
-.home-art-ph {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  color: var(--primary-strong);
-  background:
-    radial-gradient(circle at 30% 20%, color-mix(in oklab, var(--primary) 28%, transparent), transparent 60%),
-    radial-gradient(circle at 80% 90%, color-mix(in oklab, var(--accent) 22%, transparent), transparent 55%),
-    linear-gradient(160deg, var(--surface-2), var(--surface-3));
+/* A slot with no picture draws nothing: its wrapper takes no room and the words take the full width. */
+.look-cards-art:not(:has(*)),
+.look-bento-art:not(:has(*)),
+.look-rows-art:not(:has(*)),
+.home-compare-art:not(:has(*)),
+.home-stack-art:not(:has(*)),
+.home-timeback-art:not(:has(*)),
+.home-ranks-art:not(:has(*)) {
+  display: none;
 }
-.home-art-ph .home-icon {
-  width: 34%;
-  max-width: 120px;
-  height: auto;
-  opacity: 0.45;
-  stroke-width: 1.1;
-}
-.home-art-name {
-  position: absolute;
-  left: var(--space-2);
-  bottom: var(--space-2);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--text-muted);
+.home-value-head:not(:has(.home-art)),
+.home-install-head:not(:has(.home-art)),
+.look-rows > .look-rows-item:not(:has(.home-art)),
+.look-bento-item:not(:has(.home-art)),
+.home-stack-grid:not(:has(.home-art)) {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 /* Product shots: real FleetView screens framed as a window, with a caption and the Sample data label. */

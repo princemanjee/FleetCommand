@@ -503,12 +503,15 @@ describe("the picture slots", () => {
       ).toBe(true);
   });
 
-  test("a picture carries its alt text; a placeholder is hidden from screen readers", () => {
+  test("a picture carries its alt text; a slot with no picture draws nothing", () => {
     const inc_ = read("_includes/home-art.html");
     expect(inc_).toContain('alt="{{ art_text }}"');
     expect(inc_).toContain("{%- assign art_text = art.alt -%}");
     expect(inc_).toContain("{%- assign art_text = art.alt_alt -%}");
-    expect(inc_).toMatch(/class="home-art-ph" aria-hidden="true"/);
+    // No empty box with a code name on the page (site review, P24.SS3.SH1.T3).
+    expect(inc_).toContain('{%- if art_file and art_file != "" -%}');
+    expect(inc_).not.toContain("home-art-ph");
+    expect(inc_).not.toContain("home-art-name");
   });
 
   test("a picture with a figure drawn in it shows its label and the basis of every figure", () => {
