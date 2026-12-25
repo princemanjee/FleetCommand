@@ -156,17 +156,21 @@ export function repoFleetHome(opts: FleetHomeOptions = {}): string | null {
  * With no fleet root found, the old place is the fleet home.
  *
  * In a test process the answer is never this machine's real fleet home (task P30.SS1.SH1.T72): what asks for it
- * writes there next, so it is refused here, for every file in it. A caller that passes its own environment, home,
- * platform or file system only works out a path and gets it.
+ * writes there next, so it is refused here, for every file in it. This process's own FLEET_HOME names a real folder
+ * whatever else the caller passes; with none set, a caller that passes its own environment, home, platform or file
+ * system only works out a path and gets it.
  */
 export function getFleetHome(opts: FleetHomeOptions = {}): string {
   const home = findFleetHome(opts);
-  const machine =
+  const ownEnv =
     opts.fleetHome === undefined &&
-    opts.exists === undefined &&
-    (opts.env === undefined || opts.env === process.env) &&
-    (opts.home === undefined || !namesOwnHome(opts)) &&
-    (opts.platform === undefined || opts.platform === process.platform);
+    (opts.env === undefined || opts.env === process.env);
+  const machine =
+    ownEnv &&
+    ((process.env[FLEET_HOME_ENV] ?? "").trim() !== "" ||
+      (opts.exists === undefined &&
+        !namesOwnHome(opts) &&
+        (opts.platform === undefined || opts.platform === process.platform)));
   if (machine) refuseRealWrite(home, "the real fleet home");
   return home;
 }

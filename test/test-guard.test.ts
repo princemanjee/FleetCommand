@@ -118,6 +118,17 @@ describe.skipIf(!placed)("a run with no preload", () => {
        writeFileSync(getFleetHome() + "/anything.json", "{}");`,
     ],
     [
+      "the fleet home, asked for with a home folder of the test's own",
+      `const { getFleetHome } = await import(${src("fleet-home.ts")});
+       writeFileSync(getFleetHome({ home: TEMP }) + "/anything.json", "{}");`,
+    ],
+    [
+      "the copy of a throwaway project's ledger",
+      `const { appendEvent } = await import(${src("ledger.ts")});
+       mkdirSync(TEMP + "/repo/.fleet", { recursive: true });
+       await appendEvent(TEMP + "/repo", { kind: "note", data: {} });`,
+    ],
+    [
       "the plan, from a program the test starts",
       `const r = spawnSync(process.execPath, [${src("cli.ts")}, "task", "add", "--root", REPO, "--adhoc", "--title", "x", "--desc", "x"], { encoding: "utf8", windowsHide: true });
        console.log(r.stdout + r.stderr);
@@ -132,9 +143,10 @@ describe.skipIf(!placed)("a run with no preload", () => {
         file,
         `import { test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 const REPO = ${JSON.stringify(repo)};
-void spawnSync; void writeFileSync; void REPO;
+const TEMP = ${JSON.stringify(temp)};
+void [spawnSync, mkdirSync, writeFileSync, REPO, TEMP];
 test("writes", async () => {
 ${body}
 }, 60000);
@@ -158,6 +170,8 @@ describe("the rule", () => {
     const roots = [temp];
     const free = join(temp, "new", "plan.json");
     expect(realWriteRefusal(free, "the plan", "a.test.ts", roots)).toBeNull();
+    const scratch = join(checkout, ".fleet", "test-scratch", "x", "plan.json");
+    expect(realWriteRefusal(scratch, "the plan", "a.test.ts")).toBeNull();
     symlinkSync(outside, join(temp, "link"), "junction");
     const linked = join(temp, "link", "plan.json");
     expect(realWriteRefusal(linked, "the plan", "a.test.ts", roots)).toContain(
