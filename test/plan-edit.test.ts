@@ -281,6 +281,21 @@ describe("the panel", () => {
     stop_propagation() {},
     spawn: (f: Any) => f(cx),
   };
+  // The app refuses to draw a size that is not one ("expected a number, got nil"); the stand-in elements take anything.
+  const badSizes = (e: unknown): string[] => [
+    ...ops(e)
+      .filter(
+        ([n, a]) =>
+          /^(w|h|size|gap|p[xytblr]?|m[xytblr]?|rounded|text_size|min_w|max_w)$/.test(
+            n,
+          ) &&
+          (a[0] === undefined || a[0] === null || Number.isNaN(a[0])),
+      )
+      .map(([n]) => `${String(arg(e, "id"))}.${n}`),
+    ...children(e).flatMap((c) =>
+      c && typeof c !== "string" ? badSizes(c) : [],
+    ),
+  ];
   const click = (e: unknown) => (arg(e, "on_click") as Any)(null, cx);
   const t = new Proxy({}, { get: () => "#000000" });
   beforeAll(() => setRecordElements(true));
@@ -291,6 +306,7 @@ describe("the panel", () => {
     let tree = art.planTree(t, ITEMS, ns, null, { ctx: CTX });
     click(byId(tree, `mp-pt-${ns}-P1`));
     tree = art.planTree(t, ITEMS, ns, null, { ctx: CTX });
+    expect(badSizes(tree)).toEqual([]);
     const words = texts(byId(tree, `mp-pt-${ns}-detail`));
     for (const w of ["Epic P1", "Core", "one", "two", "Edit", "Move down"])
       expect(words).toContain(w);
@@ -300,6 +316,7 @@ describe("the panel", () => {
     click(byId(tree, `mp-pe-${ns}-edit`));
     tree = art.planTree(t, ITEMS, ns, null, { ctx: CTX });
     expect(byId(tree, `mp-pe-${ns}-form`)).toBeDefined();
+    expect(badSizes(tree)).toEqual([]);
     expect(texts(byId(tree, `mp-pe-${ns}-form`))).toContain(
       "Same as P1 (High)",
     );
