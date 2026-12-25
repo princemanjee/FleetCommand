@@ -15,6 +15,7 @@ import {
   renderReport,
   rowVerdict,
   tabsAgainstRows,
+  totalsAgainstRows,
 } from "../src/window-check.ts";
 
 describe("a filter's count against the rows under it", () => {
@@ -44,6 +45,23 @@ describe("a filter's count against the rows under it", () => {
   });
   test("Degraded 2 above two such rows is right; a state no row has may be 0", () => {
     expect(tabsAgainstRows(page("2"))).toEqual([]);
+  });
+  test("a line of totals is held against the rows under it: 7 commanders above 3 listed is wrong", () => {
+    const topo = (n: number) => [
+      "This fleet",
+      `2 spacedocks · 0 ships · 0 captains · ${n} commanders · 0 fighters`,
+      "sample-shop",
+      "Commander cmd-p1.ss1.sh1.t3",
+      "Commander cmd-p1.ss2.sh1.t1",
+      "Commander cmd-p1.ss2.sh1.t2",
+      "sample-pc",
+      "1 spacedocks · 0 ships · 0 captains · 1 commanders · 0 fighters",
+      "Commander P1.SS1.SH1.T1",
+    ];
+    expect(totalsAgainstRows(topo(3))).toEqual([]);
+    expect(totalsAgainstRows(topo(7))).toEqual([
+      '"7 commanders" above 3 rows that begin with "Commander"',
+    ]);
   });
 });
 import {

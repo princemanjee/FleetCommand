@@ -5,8 +5,20 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Capture, Known, PageSpec, Truth } from "../src/window-check.ts";
+import type {
+  Capture,
+  Finding,
+  Known,
+  PageSpec,
+  Truth,
+} from "../src/window-check.ts";
 import { BREAKS, selfTest } from "../src/window-check-breaks.ts";
+import {
+  putFault,
+  sawFault,
+  WINDOW_FAULTS,
+  type WindowFault,
+} from "../src/window-check-faults.ts";
 import { pagesFor } from "../src/window-check-pages.ts";
 
 const record = JSON.parse(
@@ -56,5 +68,56 @@ describe("window check: its test of itself", () => {
     const broken = record.captures.map((c) => raw?.put(c, spec) ?? c);
     const r = selfTest(spec, broken, record.truth, record.known);
     expect(r.find((x) => x.id === "raw-error")?.red).toBe(false);
+  });
+});
+
+describe("window check: its test of itself, in the window", () => {
+  const mod = join(import.meta.dir, "..", "mods", "fleet-view");
+  test("the eight faults of the second review are all there", () => {
+    expect(WINDOW_FAULTS.map((f) => f.id)).toEqual([
+      "prs-no-rows",
+      "text-over-text",
+      "cut-no-dots",
+      "numbers-contradict",
+      "wrong-page",
+      "never-loads",
+      "raw-error",
+      "wrong-count",
+    ]);
+  });
+  test("each fault has its one place in the code of FleetView, and a row to visit", () => {
+    const rows = pagesFor({ shop: "sample-shop", here: "sample-mac" }).map(
+      (p) => p.id,
+    );
+    for (const f of WINDOW_FAULTS) {
+      const was = readFileSync(join(mod, f.file), "utf8");
+      const now = putFault(was, f);
+      expect([f.id, typeof now]).toEqual([f.id, "string"]);
+      expect(now).not.toBe(was);
+      expect(now as string).toContain(f.put);
+      expect(rows).toContain(f.page);
+    }
+  });
+  test("a place that is gone, or there twice, is said and not passed over", () => {
+    const f = WINDOW_FAULTS[0] as WindowFault;
+    expect(putFault("nothing of it", f)).toEqual({
+      no: expect.stringContaining("0 times, not once"),
+    });
+    expect(putFault(`${f.find} ${f.find}`, f)).toEqual({
+      no: expect.stringContaining("2 times, not once"),
+    });
+  });
+  test("a fault is seen only by a red finding of its kind that the page did not have before", () => {
+    const f = WINDOW_FAULTS.find((x) => x.id === "raw-error") as WindowFault;
+    const red: Finding = {
+      rule: "raw error",
+      second: 10,
+      part: "view clipboard",
+      text: "the page shows a raw error: TypeError: undefined is not an object",
+    };
+    expect(sawFault(f, [], [red])).toEqual(red);
+    expect(sawFault(f, [red], [red])).toBeUndefined();
+    expect(sawFault(f, [], [{ ...red, level: "unproven" }])).toBeUndefined();
+    expect(sawFault(f, [], [{ ...red, rule: "count" }])).toBeUndefined();
   });
 });
