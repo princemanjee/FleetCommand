@@ -580,8 +580,45 @@ body.hyp-env.home {
 /* On a phone a floating button covers the text, so the theme button sits at the end of the page instead. */
 @media (max-width: 900px) {
   .home-prism .hyp-prism-trigger {
-    position: static;
+    position: relative;
+    inset: auto;
+    display: grid;
     margin: var(--space-4) auto;
+  }
+}
+/* Phones: every card takes the one column, the whole replayed run shows (nothing clipped), big figures fit their
+   cards, and the ratio table reads as blocks, so no column is off the screen. */
+@media (max-width: 900px) {
+  .look-bento > .look-bento-item {
+    grid-column: 1 / -1;
+  }
+  .home-hero .demo-static {
+    max-height: none;
+  }
+}
+@media (max-width: 640px) {
+  .home-numbers .home-count {
+    font-size: 32px;
+  }
+  .home-bars .home-bar {
+    flex: 0 1 var(--w);
+    min-width: 0;
+  }
+  .home-bar-value {
+    flex: none;
+  }
+  .home-calc .hyp-table,
+  .home-calc .hyp-table :is(tbody, tr, td) {
+    display: block;
+    width: auto;
+    white-space: normal;
+  }
+  .home-calc .hyp-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }
 /* One picture left beside the headline takes the row at a readable width. */
@@ -604,7 +641,7 @@ body.hyp-env.home {
 .home-value-head:not(:has(.home-art)),
 .home-install-head:not(:has(.home-art)),
 .look-rows > .look-rows-item:not(:has(.home-art)),
-.look-bento-item:not(:has(.home-art)),
+.look-bento > .look-bento-item:not(:has(.home-art)),
 .home-stack-grid:not(:has(.home-art)) {
   grid-template-columns: minmax(0, 1fr);
 }

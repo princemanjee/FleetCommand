@@ -39,7 +39,7 @@ describe("one true figure each on the home page", () => {
 describe("phones, keys and footers", () => {
   test("on a narrow screen the theme button sits in the page, not over the text", () => {
     expect(read("assets/css/home.css")).toContain(
-      ".home-prism .hyp-prism-trigger {\n    position: static;",
+      ".home-prism .hyp-prism-trigger {\n    position: relative;",
     );
   });
 

@@ -67,7 +67,8 @@ blockquote{margin:16px 0;padding:6px 16px;border-left:6px solid var(--lilac);col
 /* Wide screens: every column of a table fits the page, long words wrapping inside their cell. */
 @media (min-width:761px){
   .page:not(.blueprint) table.stack{display:table;width:100%}
-  .page:not(.blueprint) table.stack td,.page:not(.blueprint) table.stack td code{overflow-wrap:anywhere}
+  .page:not(.blueprint) table.stack td{overflow-wrap:break-word}
+  .page:not(.blueprint) table.stack td code{overflow-wrap:anywhere}
 }
 /* Phones: one row is one block and each cell is named by its column, so no column is cut off. */
 @media (max-width:760px){
