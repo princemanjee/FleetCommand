@@ -35,7 +35,11 @@ import { runGitHidden } from "./git-run.ts";
 import { holdTask } from "./hold.ts";
 import { autoLandOn } from "./land.ts";
 import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
-import { type MergedProofInput, mergedProof } from "./merged-proof.ts";
+import {
+  fetchDefaultBranch,
+  type MergedProofInput,
+  mergedProof,
+} from "./merged-proof.ts";
 import {
   acceptItem,
   moveItem,
@@ -162,12 +166,17 @@ export async function settleReviews(
   } catch {
     // no ledger here: the branches alone say what is known
   }
-  for (const t of reviewTasks(plan)) {
+  const tasks = reviewTasks(plan);
+  // Origin's default branch is fetched once for the sweep: "not on main" is said only of main as origin has it
+  // now, and a machine that cannot reach origin says it cannot know (task P30.SS1.SH1.T67).
+  const fresh = tasks.length > 0 ? fetchDefaultBranch(root) : undefined;
+  for (const t of tasks) {
     // (1) Proven on main (its last reported commit and every known tip, and a commit of its own): done
     // everywhere, whatever else. A machine that cannot tell leaves it and says why (task P30.SS1.SH1.T67).
     const proof = mergedProof(root, t.id, {
       records,
       since: Date.parse(t.started ?? "") || 0,
+      ...(fresh === undefined ? {} : { fresh }),
     });
     if (!proof.merged && proof.unknown)
       out.unproven.push({ task: t.id, why: proof.why });

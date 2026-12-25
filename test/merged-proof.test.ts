@@ -572,6 +572,193 @@ describe("commits that hold no change", () => {
   });
 });
 
+describe("a reported commit that was rebased with a solved conflict, then merged", () => {
+  /** Main changes the same file, the branch is rebased on it with the conflict solved, and main takes it. */
+  function rebasedAndMerged(builder: string): { from: string; to: string } {
+    git(builder, "checkout", "-q", "main");
+    writeFileSync(join(builder, "store.txt"), "main's own store\n");
+    git(builder, "add", "store.txt");
+    git(builder, "commit", "-q", "-m", "another Task writes the same file");
+    git(builder, "push", "-q", "origin", "main");
+    const from = git(builder, "rev-parse", "main");
+    git(builder, "checkout", "-q", BRANCH);
+    const r = spawnSync("git", ["rebase", "main"], {
+      cwd: builder,
+      encoding: "utf8",
+    });
+    expect(r.status).not.toBe(0); // the conflict is real
+    writeFileSync(join(builder, "store.txt"), "both stores\n");
+    git(builder, "add", "store.txt");
+    git(builder, "-c", "core.editor=true", "rebase", "--continue");
+    const to = git(builder, "rev-parse", "HEAD");
+    git(builder, "push", "-q", "--force", "origin", BRANCH);
+    git(builder, "checkout", "-q", "main");
+    git(builder, "merge", "-q", "--ff-only", BRANCH);
+    git(builder, "push", "-q", "origin", "main");
+    return { from, to };
+  }
+
+  test("the landing's own merge record closes it; without one the old commit keeps it open", async () => {
+    const { builder, rog } = dispatched();
+    const reported = build(builder);
+    git(rog, "fetch", "-q", "origin", reported);
+    const { from, to } = rebasedAndMerged(builder);
+    // The reported commit is on no main and never will be: main does not hold it, and merging it conflicts.
+    expect(
+      spawnSync("git", ["merge-base", "--is-ancestor", reported, to], {
+        cwd: builder,
+      }).status,
+    ).toBe(1);
+    const report = rec(
+      "ship.report",
+      "2026-12-25T09:20:00Z",
+      { sha: reported, changed: 1 },
+      `cmd-${T}`,
+    );
+    const stuck = mergedProof(rog, T, { since, records: [report] });
+    expect(stuck.merged).toBe(false);
+    expect(stuck.why).toContain("last reported");
+    // The landing merged it here and wrote its record.
+    const merge = rec("ship.merge", "2026-12-25T09:40:00Z", {
+      task: T,
+      from,
+      to,
+      policy: "fast-forward",
+    });
+    const p = mergedProof(rog, T, { since, records: [report, merge] });
+    expect(p.merged).toBe(true);
+    expect(p.why).toContain("fleetctl merged it here");
+    // The branch is here too, at the rebased commit: the landing queue passes it as landed, not as elsewhere.
+    git(rog, "branch", BRANCH, to);
+    await appendEvent(rog, {
+      kind: "ship.report",
+      actor: `cmd-${T}`,
+      data: { state: "done", line: "built", sha: reported, changed: 1 },
+    });
+    await appendEvent(rog, {
+      kind: "ship.merge",
+      actor: "fleetctl",
+      data: { task: T, from, to, policy: "fast-forward" },
+    });
+    expect(branchHome(rog, T, { base: "main", here: "rog", since }).kind).toBe(
+      "in-origin",
+    );
+    expect((await settleReviews(rog)).closed).toEqual([T]);
+    expect(status(rog)).toBe("done");
+  });
+
+  test("a commit reported after that merge, and not on main, keeps it open", () => {
+    const { builder, rog } = dispatched();
+    const reported = build(builder);
+    const { from, to } = rebasedAndMerged(builder);
+    const later = build(builder, "more.txt", "a fix after the landing");
+    git(rog, "fetch", "-q", "origin", reported);
+    const records = [
+      rec(
+        "ship.report",
+        "2026-12-25T09:20:00Z",
+        { sha: reported, changed: 1 },
+        `cmd-${T}`,
+      ),
+      rec("ship.merge", "2026-12-25T09:40:00Z", { task: T, from, to }),
+      rec(
+        "ship.report",
+        "2026-12-25T09:50:00Z",
+        { sha: later, changed: 2 },
+        `cmd-${T}`,
+      ),
+    ];
+    const p = mergedProof(rog, T, { since, records });
+    expect(p).toMatchObject({ merged: false, unknown: false });
+    expect(p.why).toContain(`${later.slice(0, 8)} is not on main`);
+  });
+
+  test("a merge record from before the Task was last started is no proof", () => {
+    const { builder, rog } = dispatched();
+    clock = EARLIER;
+    const reported = build(builder);
+    const { from, to } = rebasedAndMerged(builder);
+    clock = SINCE;
+    git(rog, "fetch", "-q", "origin", reported);
+    const records = [
+      rec(
+        "ship.report",
+        "2026-12-25T08:20:00Z",
+        { sha: reported, changed: 1 },
+        `cmd-${T}`,
+      ),
+      rec("ship.merge", "2026-12-25T08:40:00Z", { task: T, from, to }),
+    ];
+    expect(mergedProof(rog, T, { since, records }).merged).toBe(false);
+  });
+});
+
+describe("a machine whose origin/main is old", () => {
+  /** The work is merged on origin; the ROG has the branch's tip but main as it was at dispatch. */
+  function mergedButMainOldHere(): { rog: string; work: string } {
+    const { builder, rog } = dispatched();
+    const work = build(builder);
+    mergeCommit(builder);
+    git(
+      rog,
+      "fetch",
+      "-q",
+      "origin",
+      `+refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}`,
+    );
+    expect(git(rog, "rev-parse", `origin/${BRANCH}`)).toBe(work);
+    expect(
+      spawnSync("git", ["merge-base", "--is-ancestor", work, "origin/main"], {
+        cwd: rog,
+      }).status,
+    ).toBe(1); // main here does not hold it yet
+    return { rog, work };
+  }
+
+  test("fetches main before it says not on main, and closes the Task", async () => {
+    const { rog, work } = mergedButMainOldHere();
+    const p = mergedProof(rog, T, { since });
+    expect(p.merged).toBe(true);
+    expect(
+      spawnSync("git", ["merge-base", "--is-ancestor", work, "origin/main"], {
+        cwd: rog,
+      }).status,
+    ).toBe(0);
+  });
+
+  test("the sweep fetches main once and closes it", async () => {
+    const { rog } = mergedButMainOldHere();
+    expect((await settleReviews(rog)).closed).toEqual([T]);
+    expect(status(rog)).toBe("done");
+  });
+
+  test("with origin out of reach it says it cannot know, never a plain not on main", async () => {
+    const { rog } = mergedButMainOldHere();
+    git(rog, "remote", "set-url", "origin", join(base, "no-such-origin.git"));
+    const p = mergedProof(rog, T, { since });
+    expect(p).toMatchObject({ merged: false, unknown: true });
+    expect(p.why).toContain("cannot know");
+    // Told by the caller that the fetch failed: the same, with no second try.
+    expect(mergedProof(rog, T, { since, fresh: false })).toMatchObject({
+      merged: false,
+      unknown: true,
+    });
+    const r = await settleReviews(rog);
+    expect(r.closed).toEqual([]);
+    expect(r.unproven[0]?.why).toContain("cannot know");
+    expect(status(rog)).toBe("review");
+  });
+
+  test("a branch truly not on main, with main fetched, is a plain not on main", () => {
+    const { builder, rog } = dispatched();
+    const work = build(builder);
+    git(rog, "fetch", "-q", "origin");
+    const p = mergedProof(rog, T, { since });
+    expect(p).toMatchObject({ merged: false, unknown: false });
+    expect(p.why).toContain(`${work.slice(0, 8)}, is not on main`);
+  });
+});
+
 describe("the commit the agent last reported", () => {
   test("is the latest ship.report or berth.push since the dispatch", () => {
     const a = "a".repeat(40);
@@ -605,9 +792,11 @@ describe("the commit the agent last reported", () => {
     const records = [
       rec("ship.report", SINCE, { sha: work, changed: 1 }, `cmd-${T}`),
     ];
+    // Not merged as far as this machine sees; but main here may be old and origin cannot be asked.
     const p = mergedProof(rog, T, { records, since });
-    expect(p).toMatchObject({ merged: false, unknown: false });
+    expect(p).toMatchObject({ merged: false, unknown: true });
     expect(p.why).toContain("last reported");
+    expect(p.why).toContain("cannot know");
   });
 
   test("closes the Task with origin unreachable once it is on main here", () => {

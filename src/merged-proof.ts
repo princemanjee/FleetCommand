@@ -53,6 +53,11 @@ export interface MergedProofInput {
    * `origin` in the answer). Left out, origin is asked only for a Task that looks merged from here.
    */
   askOrigin?: boolean;
+  /**
+   * Whether origin's default branch was fetched just now by the caller: true when it was, false when the fetch
+   * failed. Left out, it is fetched here before anything is said to be not on it.
+   */
+  fresh?: boolean;
   /** This machine's ledger records; read from the spacedock when left out. */
   records?: readonly LedgerRecord[];
   /** When the Task was last started, ms (the plan's `started`): an older commit naming the Task is not its work. */
@@ -89,6 +94,30 @@ export function defaultBranchName(root: string): string | undefined {
       commitOf(root, `refs/heads/${n}`) !== undefined ||
       commitOf(root, `refs/remotes/origin/${n}`) !== undefined,
   );
+}
+
+/**
+ * Fetch origin's default branch, once for a sweep over many Tasks (`MergedProofInput.fresh`): true when it was
+ * fetched, false when origin could not be reached, undefined when there is no origin or no default branch.
+ */
+export function fetchDefaultBranch(
+  root: string,
+  timeoutMs = NET_MS,
+): boolean | undefined {
+  if (!git(root, ["remote", "get-url", "origin"]).ok) return undefined;
+  const name = defaultBranchName(root);
+  if (name === undefined) return undefined;
+  return git(
+    root,
+    [
+      "fetch",
+      "--quiet",
+      "--no-tags",
+      "origin",
+      `+refs/heads/${name}:refs/remotes/origin/${name}`,
+    ],
+    timeoutMs,
+  ).ok;
 }
 
 function ancestor(root: string, a: string, b: string): boolean {
@@ -416,48 +445,122 @@ export function mergedProof(
   const local = commitOf(root, `refs/heads/${branch}`);
   const tracking = commitOf(root, `refs/remotes/origin/${branch}`);
 
-  // What this machine holds already says no, with no word from origin needed.
-  if (known.length > 0 && input.askOrigin !== true) {
-    if (reported !== undefined && on(reported) === undefined)
+  // Only work since the Task was last started counts: an earlier merge of it proves nothing about this round.
+  const from = Math.max(sent, input.since ?? 0);
+  const hasOrigin = git(root, ["remote", "get-url", "origin"]).ok;
+  const net = input.timeoutMs ?? NET_MS;
+  const fetch = (b: string) =>
+    git(
+      root,
+      [
+        "fetch",
+        "--quiet",
+        "--no-tags",
+        "origin",
+        `+refs/heads/${b}:refs/remotes/origin/${b}`,
+      ],
+      net,
+    );
+  // "Not on the default branch" is only true of the default branch as origin has it now. A machine whose
+  // origin/<default> is old fetches it before it says so; one that cannot says it cannot know.
+  let fresh: boolean | undefined = hasOrigin ? input.fresh : true;
+  const refresh = (): boolean => {
+    if (fresh === undefined) {
+      fresh = fetch(name).ok;
+      known = bases();
+    }
+    return fresh;
+  };
+  const stale = (p: MergedProof): MergedProof =>
+    p.merged || p.unknown
+      ? p
+      : {
+          ...p,
+          unknown: true,
+          why: `${p.why} as this machine last saw ${name}, and origin could not be reached for its newest commits, so this machine cannot know`,
+        };
+
+  // The landing's own merge record (`ship.merge`, written here by the landing or `fleetctl ship merge`): what
+  // the agent reported or pushed before it is what that merge took in, whatever became of those commits (a
+  // rebase with a solved conflict leaves the reported commit on no branch for ever).
+  const landing = (): { to: string; taken: Set<string> } | undefined => {
+    for (let i = records.length - 1; i >= 0; i--) {
+      const r = records[i] as LedgerRecord;
+      const at = Date.parse(r.ts) || 0;
+      if (at < from) break;
+      const d = r.data;
+      if (r.kind !== "ship.merge" || d?.task !== task) continue;
+      if (typeof d.from !== "string" || typeof d.to !== "string") continue;
+      const to = d.to;
+      if (!differ(root, d.from, to)) continue;
+      if (!known.some((b) => ancestor(root, to, b))) continue;
+      const taken = new Set<string>();
+      for (const x of records) {
+        const t = Date.parse(x.ts) || 0;
+        if (t < from || t > at) continue;
+        const mine =
+          (x.kind === "berth.push" && x.data?.task === task) ||
+          (x.kind === "ship.report" && x.actor === `${BERTH_PREFIX}${task}`);
+        if (mine && typeof x.data?.sha === "string") taken.add(x.data.sha);
+      }
+      return { to, taken };
+    }
+    return undefined;
+  };
+  /** Whether `tip` is on the default branch, or is what the landing's merge here took in. */
+  const stands = (tip: string): boolean =>
+    on(tip) !== undefined || landing()?.taken.has(tip) === true;
+
+  if (
+    known.length > 0 &&
+    input.askOrigin !== true &&
+    reported === undefined &&
+    local === undefined &&
+    tracking === undefined
+  )
+    return no(
+      false,
+      `${branch} is not on this machine and no commit is reported for it here`,
+    );
+  // What this machine holds already says no, with no word from origin about the branch needed.
+  const early = (): MergedProof | undefined => {
+    if (reported !== undefined && !stands(reported))
       return notOn(reported, "the commit its agent last reported,");
-    if (local !== undefined && on(local) === undefined)
+    if (local !== undefined && !stands(local))
       return notOn(local, `${branch} here, at`);
     if (
       reported === undefined &&
       local === undefined &&
-      (tracking === undefined || on(tracking) === undefined)
+      tracking !== undefined &&
+      !stands(tracking)
     )
       return no(
         false,
-        tracking === undefined
-          ? `${branch} is not on this machine and no commit is reported for it here`
-          : `${branch} as origin last showed it, at ${short(tracking)}, is not on ${name}`,
+        `${branch} as origin last showed it, at ${short(tracking)}, is not on ${name}`,
       );
+    return undefined;
+  };
+  if (input.askOrigin !== true) {
+    let e = known.length > 0 ? early() : undefined;
+    if (e !== undefined && fresh === undefined) {
+      refresh();
+      e = known.length > 0 ? early() : undefined;
+    }
+    if (e !== undefined) return fresh === false ? stale(e) : e;
   }
 
   // Origin's branch as origin has it now, never the name left here from an earlier fetch.
   let origin = "none";
   let remote: string | undefined;
-  if (git(root, ["remote", "get-url", "origin"]).ok) {
-    const net = input.timeoutMs ?? NET_MS;
+  if (hasOrigin) {
     const ls = git(root, ["ls-remote", "origin", `refs/heads/${branch}`], net);
-    if (!ls.ok) origin = "unreachable";
-    else if (ls.out === "") origin = "gone";
+    if (!ls.ok) {
+      origin = "unreachable";
+      if (fresh === undefined) fresh = false;
+    } else if (ls.out === "") origin = "gone";
     else {
       remote = ls.out.split(/\s+/)[0] as string;
       origin = remote;
-      const fetch = (b: string) =>
-        git(
-          root,
-          [
-            "fetch",
-            "--quiet",
-            "--no-tags",
-            "origin",
-            `+refs/heads/${b}:refs/remotes/origin/${b}`,
-          ],
-          net,
-        );
       if (commitOf(root, remote) === undefined || tracking !== remote)
         fetch(branch);
       if (commitOf(root, remote) === undefined)
@@ -467,10 +570,7 @@ export function mergedProof(
           origin,
         );
       // The default branch may have moved on origin too.
-      if (on(remote) === undefined) {
-        fetch(name);
-        known = bases();
-      }
+      if (!stands(remote)) refresh();
     }
   }
   if (known.length === 0)
@@ -482,15 +582,30 @@ export function mergedProof(
       origin,
     );
 
-  const tips: Array<{ sha: string; what: string }> = [];
+  const all: Array<{ sha: string; what: string }> = [];
   if (reported !== undefined)
-    tips.push({ sha: reported, what: "the commit its agent last reported," });
-  if (local !== undefined)
-    tips.push({ sha: local, what: `${branch} here, at` });
+    all.push({ sha: reported, what: "the commit its agent last reported," });
+  if (local !== undefined) all.push({ sha: local, what: `${branch} here, at` });
   if (remote !== undefined)
-    tips.push({ sha: remote, what: `${branch} on origin, at` });
-  // Only work since the Task was last started counts: an earlier merge of it proves nothing about this round.
-  const from = Math.max(sent, input.since ?? 0);
+    all.push({ sha: remote, what: `${branch} on origin, at` });
+  // Every one of them is on the default branch, or is what the landing's merge here took in.
+  let missing = all.find((t) => !stands(t.sha));
+  if (missing !== undefined && fresh === undefined) {
+    refresh();
+    missing = all.find((t) => !stands(t.sha));
+  }
+  if (missing !== undefined) {
+    const p = notOn(missing.sha, missing.what, origin);
+    return fresh === false ? stale(p) : p;
+  }
+  const merge = landing();
+  const tips = all.filter((t) => on(t.sha) !== undefined);
+  if (merge !== undefined && from > 0 && all.length > 0)
+    return {
+      merged: true,
+      why: `fleetctl merged it here: ${name} holds ${short(merge.to)}, the merge of its work`,
+      origin,
+    };
   if (tips.length === 0) {
     // A landed branch is deleted on origin: a merge of it since the start, with its changes, is what is left.
     if (origin === "gone" && from > 0)
@@ -510,8 +625,6 @@ export function mergedProof(
     );
   }
   const at = tips.map((t) => ({ ...t, at: on(t.sha) }));
-  for (const t of at)
-    if (t.at === undefined) return notOn(t.sha, t.what, origin);
   const first = at[0] as { sha: string };
   if (from <= 0)
     return no(
