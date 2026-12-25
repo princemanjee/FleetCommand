@@ -326,27 +326,6 @@ export interface Plan {
   items: PlanItem[];
 }
 
-const PLAN_KEYS = ["title", "project", "labels", "items"];
-const BASE_KEYS = [
-  "id",
-  "level",
-  "parent",
-  "title",
-  "status",
-  "desc",
-  "pr",
-  "verification",
-  "created",
-  "started",
-  "completed",
-  "blocked_reason",
-  "machine",
-  "detail",
-  "detail_sources",
-  "priority",
-  "order",
-  "edited",
-];
 /** An agent template's slug (src/agent-templates.ts): lower-case words joined by "-". */
 const AGENT_SLUG = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
@@ -430,23 +409,7 @@ function validateHold(
 ): string[] {
   if (!isObject(h)) return [": expected an object"];
   const out: string[] = [];
-  const keys = [
-    "origin",
-    "prompt",
-    "options",
-    "multi",
-    "kind",
-    "expires",
-    "reasons",
-    "state",
-    "until",
-    "answer",
-    "source",
-    "copyOf",
-    "publish",
-  ];
-  for (const k of Object.keys(h))
-    if (!keys.includes(k)) out.push(`.${k}: unknown key`);
+  // A key this fleetctl does not know is a newer fleetctl's: kept, never a problem (task P30.SS1.SH1.T73).
   if (typeof h.origin !== "string" || byId.get(h.origin)?.level !== "task")
     out.push(`.origin: expected the id of a task`);
   if (typeof h.prompt !== "string" || h.prompt === "")
@@ -543,8 +506,6 @@ function validateVerification(v: unknown): string[] {
   if (!isObject(v)) return [": expected an object"];
   const out: string[] = [];
   const keys = ["head", "updated_at"];
-  for (const k of Object.keys(v))
-    if (!keys.includes(k) && !isSectorName(k)) out.push(`.${k}: unknown key`);
   if (v.head !== undefined && (typeof v.head !== "string" || v.head === ""))
     out.push(".head: expected a non-empty string");
   for (const s of Object.keys(v))
@@ -567,8 +528,9 @@ function validateVerification(v: unknown): string[] {
 export function validatePlan(value: unknown): string[] {
   const out: string[] = [];
   if (!isObject(value)) return ["the plan is not a JSON object"];
-  for (const k of Object.keys(value))
-    if (!PLAN_KEYS.includes(k)) out.push(`${k}: unknown key`);
+  // A key this fleetctl does not know, on the plan or on an item, is a newer fleetctl's (task P30.SS1.SH1.T73):
+  // it is kept through read, merge and write and is never a problem. Calling it one made a machine take the plan
+  // home's copy for "not a plan" and send its own over it.
   for (const k of ["title", "project"] as const)
     if (typeof value[k] !== "string") out.push(`${k}: expected a string`);
   const labels = value.labels;
@@ -663,9 +625,7 @@ export function validatePlan(value: unknown): string[] {
 
     const isTask = it.level === "task";
     for (const k of Object.keys(it))
-      if (!BASE_KEYS.includes(k) && !TASK_KEYS.includes(k))
-        out.push(`${at}.${k}: unknown key`);
-      else if (!isTask && TASK_KEYS.includes(k))
+      if (!isTask && TASK_KEYS.includes(k))
         out.push(`${at}.${k}: only a task has this key`);
     if (isTask) {
       if (
