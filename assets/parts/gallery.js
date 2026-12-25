@@ -45,10 +45,12 @@
 
   const WIDTHS = { Desktop: 1240, Tablet: 820, Phone: 390 };
   function preview(name) {
-    let width = WIDTHS.Desktop;
+    // On a phone the desktop preview is too small to read, so start with the phone one.
+    let width = window.innerWidth <= 640 ? WIDTHS.Phone : WIDTHS.Desktop;
     const frame = el("iframe", { title: `Preview of ${name}` });
     // No scripts run inside; same-origin only so the frame's height can be read.
-    frame.setAttribute("sandbox", "allow-same-origin");
+    // A link in a part opens a new tab, as an ordinary page there, and leaves the preview as it is.
+    frame.setAttribute("sandbox", "allow-same-origin allow-popups allow-popups-to-escape-sandbox");
     const box = el("div", { className: "parts-frame" }, frame);
     const fit = () => {
       const body = frame.contentDocument?.body;
@@ -96,7 +98,7 @@
           .replaceAll('loading="lazy"', "")
           .replace(/ on(load|error)="this\.parentNode[^"]*"/g, "");
         turn++;
-        frame.srcdoc = `<!doctype html><html lang="en"><meta charset="utf-8"><body data-turn="${turn}" style="margin:0;overflow:hidden">${html}</body></html>`;
+        frame.srcdoc = `<!doctype html><html lang="en"><meta charset="utf-8"><base target="_blank"><body data-turn="${turn}" style="margin:0;overflow:hidden">${html}</body></html>`;
         settle(turn, part.name);
       },
     };
