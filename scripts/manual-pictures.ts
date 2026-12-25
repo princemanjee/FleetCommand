@@ -1,6 +1,6 @@
 // Takes every picture of the manuals, the home page and the README again, from a made-up fleet (task P24.SS3.SH1.T6).
 //
-//   bun scripts/manual-pictures.ts --out <folder> [--only <words,...>] [--wait <seconds>] [--keep] [--debug]
+//   bun scripts/manual-pictures.ts --out <folder> [--only <words,...>] [--wait <seconds>] [--keep] [--debug] [--pages pc|mac]
 //
 // The real FleetView in a real Herdr window, but nothing real in it: a throwaway home with four made-up projects
 // (scripts/manual-fleet.ts), a private herdr-core named my-mac or pc-desk, a second private core as the other made-up
@@ -12,6 +12,7 @@ import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -41,7 +42,7 @@ import {
   type Side,
   sessionLogs,
 } from "./manual-fleet.ts";
-import { cropFilter, SHOTS, type Shot } from "./manual-shots.ts";
+import { cropFilter, DARK, SHOTS, type Shot } from "./manual-shots.ts";
 
 const args = process.argv.slice(2);
 const flag = (n: string) => {
@@ -58,6 +59,8 @@ if (!win && process.platform !== "darwin")
     "the manuals show a Mac and a Windows PC; run this on one of them",
   );
 const side: Side = win ? "pc" : "mac";
+/** The pages to take: this system's own; the other's only to try them out. */
+const pages = (flag("pages") as Side | undefined) ?? side;
 const HERE = win ? PC : MAC;
 const THERE = win ? MAC : PC;
 
@@ -86,6 +89,8 @@ const ssh = join(dirname(bin), win ? "ssh.exe" : "ssh");
 let pw: ProofWindow | undefined;
 /** The address of each terminal this run opened on the near machine, by its name. */
 const address = new Map<string, string>();
+/** The space and tab of each terminal, by its address in its own core: the window is told these names. */
+const places = new Map<string, { space: string; tab: string }>();
 const cores: GateCore[] = [];
 const sizes = JSON.parse(
   readFileSync(join(here, "scripts", "manual-sizes.json"), "utf8"),
@@ -246,6 +251,11 @@ function machine(home: string, s: Side, name: string, gateway: string) {
   return { env, fleetHome, built, home };
 }
 type Machine = ReturnType<typeof machine>;
+interface WindowSpace {
+  id: string;
+  name: string;
+  tabs?: { id: string; name: string }[];
+}
 
 function terminal(
   m: Machine,
@@ -254,6 +264,7 @@ function terminal(
   screen: string[],
   state: string,
   labels: Record<string, string>,
+  program = "claude",
 ): string {
   const file = join(m.home, ".screens", `${name}.txt`);
   put(file, screen.join("\n"));
@@ -271,8 +282,7 @@ function terminal(
         "--cwd",
         cwd,
         "--",
-        bin,
-        "manual-replay",
+        join(dirname(bin), "agents", win ? `${program}.exe` : program),
         file,
         state,
       ],
@@ -280,6 +290,12 @@ function terminal(
     ),
   );
   const addr = JSON.parse(made).address as string;
+  places.set(addr, {
+    space: labels["herdr.space"] as string,
+    tab: labels["fleet.task"]
+      ? `${labels["fleet.task"]} ${labels["fleet.role"]}`
+      : name,
+  });
   must(
     "label",
     run(
@@ -298,10 +314,18 @@ function filled(m: Machine, command: string) {
     if (screen && !address.has(name))
       address.set(
         name,
-        terminal(m, name, m.home, screen, "idle", {
-          "herdr.space": "setup",
-          "herdr.tab": name,
-        }),
+        terminal(
+          m,
+          name,
+          m.home,
+          screen,
+          "idle",
+          {
+            "herdr.space": "setup",
+            "herdr.tab": name,
+          },
+          "shell",
+        ),
       );
     const a = address.get(name);
     if (!a) throw new Error(`no terminal is named ${name}`);
@@ -310,11 +334,12 @@ function filled(m: Machine, command: string) {
 }
 
 function agents(m: Machine, built: BuiltProject[]) {
-  terminal(m, "first-mate", m.home, FIRST_MATE_SCREEN, "idle", {
+  const mate = terminal(m, "first-mate", m.home, FIRST_MATE_SCREEN, "idle", {
     "fleet.role": "first-mate",
     "herdr.space": "fleet-hq",
     "herdr.tab": "first-mate",
   });
+  places.set(mate, { space: "First Mate", tab: "First Mate" });
   for (const b of built)
     for (const r of b.running) {
       const cwd = join(
@@ -330,13 +355,21 @@ function agents(m: Machine, built: BuiltProject[]) {
         "fleet.kind": "build",
         "herdr.space": r.project,
       };
-      const at = terminal(m, r.name, cwd, r.agent.screen, r.agent.state, {
-        ...base,
-        "fleet.role": "commander",
-        "fleet.class": r.agent.class,
-        "fleet.model": r.agent.model,
-        "herdr.tab": `${r.project}:${r.task}`,
-      });
+      const at = terminal(
+        m,
+        r.name,
+        cwd,
+        r.agent.screen,
+        r.agent.state,
+        {
+          ...base,
+          "fleet.role": "commander",
+          "fleet.class": r.agent.class,
+          "fleet.model": r.agent.model,
+          "herdr.tab": `${r.project}:${r.task}`,
+        },
+        r.agent.class === "codex" ? "codex" : "claude",
+      );
       if (!address.has(r.name)) address.set(r.name, at);
       if (r.agent.fighter)
         terminal(
@@ -445,6 +478,10 @@ try {
     ),
   );
   copyFileSync(bin, ssh);
+  // The agents' terminals run the same file under the agent programs' names, so the window names them so.
+  mkdirSync(join(dirname(bin), "agents"));
+  for (const p of ["claude", "codex", "shell"])
+    linkSync(bin, join(dirname(bin), "agents", win ? `${p}.exe` : p));
   await new Promise<void>((r) => gateway.listen(0, "127.0.0.1", () => r()));
   const url = `http://127.0.0.1:${(gateway.address() as AddressInfo).port}`;
   const near = machine(shownHome, side, HERE, url);
@@ -551,13 +588,39 @@ try {
       await sleep(60);
     }
   };
+  /** Names the window's spaces and tabs, as fleetctl does when it starts an agent. */
+  const nameSpaces = () => {
+    const r = run(app, ["ls"], env);
+    if (args.includes("--debug")) put(join(out, "ls.json"), r.stdout);
+    let spaces: WindowSpace[] = [];
+    try {
+      const j = JSON.parse(r.stdout);
+      spaces = (Array.isArray(j) ? j : j.spaces) ?? [];
+    } catch {
+      return;
+    }
+    for (const s of spaces)
+      for (const t of s.tabs ?? []) {
+        const text = JSON.stringify(t);
+        const at = [...places].find(([a]) => text.includes(a))?.[1];
+        if (!at) continue;
+        if (s.name !== at.space)
+          run(
+            app,
+            ["do", "space.rename", "--id", s.id, "--name", at.space],
+            env,
+          );
+        if (t.name !== at.tab)
+          run(app, ["do", "tab.rename", "--id", t.id, "--name", at.tab], env);
+      }
+  };
   const wanted = SHOTS.filter(
-    (s) => s.side === side && (!only || only.some((o) => s.file.includes(o))),
+    (s) => s.side === pages && (!only || only.some((o) => s.file.includes(o))),
   );
   // One window for each look (layout, theme and size): a layout switched in a running window can stand still.
   const looks = new Map<string, Shot[]>();
   for (const s of wanted) {
-    const k = JSON.stringify([s.layout, s.theme, s.window]);
+    const k = JSON.stringify([s.layout, s.theme, s.window, s.zoom]);
     looks.set(k, [...(looks.get(k) ?? []), s]);
   }
   let n = 0;
@@ -569,7 +632,8 @@ try {
     });
     put(join(appHome, "settings.json"), {
       sounds: { enabled: false },
-      zoom: 0.9,
+      zoom: look.zoom,
+      appearance: look.theme === DARK && look.side === "pc" ? "dark" : "light",
     });
     put(join(appHome, "window.json"), {
       state: "windowed",
@@ -586,7 +650,9 @@ try {
       await sleep(500);
     }
     run(app, ["do", "app.theme", "--name", look.theme], env);
-    await live(40_000);
+    await live(8000);
+    nameSpaces();
+    await live(win ? 50_000 : 32_000);
     for (const s of shots) {
       for (const c of s.go.map((g) => filled(near, g))) {
         if (c.startsWith("app:"))
@@ -595,6 +661,7 @@ try {
         else go(c);
         await sleep(300);
       }
+      if (s.go.some((g) => g.includes("{"))) nameSpaces();
       await live(settle + (s.wait ?? 0) * 1000);
       const frame = join(tree, "frame.png");
       const r = run(app, ["shot", frame], env);

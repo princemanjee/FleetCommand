@@ -9,6 +9,7 @@ export interface Shot {
   layout: "fleet-view" | "fleet-view-lcars";
   theme: string;
   window: [number, number];
+  zoom: number;
   go: string[];
   after?: string[];
   /** Extra seconds before the frame. */
@@ -26,22 +27,30 @@ export function cropFilter(s: Pick<Shot, "crop" | "window">): string {
 }
 
 const LIGHT = "hyper-view-light";
-const DARK = "hyper-view-dark";
+export const DARK = "hyper-view-dark";
 type More = Partial<Pick<Shot, "after" | "wait" | "crop" | "window" | "theme">>;
 const shot =
-  (side: Side, layout: Shot["layout"], theme: string, window: Shot["window"]) =>
+  (
+    side: Side,
+    layout: Shot["layout"],
+    theme: string,
+    window: Shot["window"],
+    zoom = 0.9,
+  ) =>
   (file: string, go: string[], more: More = {}): Shot => ({
     file: file.startsWith("assets/") ? file : `docs/manuals/${file}`,
     side,
     layout,
     theme,
     window,
+    zoom,
     go,
     ...more,
   });
 const mac = shot("mac", "fleet-view", LIGHT, [1515, 812]);
 const home = shot("mac", "fleet-view", DARK, [1760, 986]);
-const pc = shot("pc", "fleet-view-lcars", DARK, [2048, 1056]);
+// A PC has one pixel to a point: twice the size at twice the zoom gives the page's 4096 by 2112 pixels.
+const pc = shot("pc", "fleet-view-lcars", DARK, [4096, 2112], 1.8);
 const plain = shot("pc", "fleet-view", LIGHT, [1280, 820]);
 
 const shop = "go:project:HarborShop";
@@ -111,18 +120,8 @@ export const SHOTS: Shot[] = [
   home("assets/img/home/shot-map.webp", ["map"]),
   home("assets/img/home/shot-agents.webp", ["map", "peek:{cmd-p1.ss1.sh1.t3}"]),
   // The PC's pictures.
-  pc("faq/img/pc-upgrade.png", [
-    "first-mate",
-    "app:pane.focus --terminal {upgrade}",
-  ]),
-  pc("installation/img/pc-upgrade.png", [
-    "first-mate",
-    "app:pane.focus --terminal {upgrade}",
-  ]),
-  pc("installation/img/pc-install-ui.png", [
-    "first-mate",
-    "app:pane.focus --terminal {install}",
-  ]),
+  plain("user/img/pc-bugs-list.png", ["bugs"]),
+  plain("user/img/pc-bugs-form.png", ["bugs", "report-bug"]),
   pc("development/img/pc-project-board.png", [`${shop}@board`]),
   pc("support/img/pc-machine-windows.png", [`go:vm:${PC}`]),
   pc("support/img/pc-topology.png", ["topology"]),
@@ -168,6 +167,14 @@ export const SHOTS: Shot[] = [
   pc("user/img/pc-tokens.png", ["tokens"]),
   pc("user/img/pc-topology.png", ["topology"]),
   pc("user/img/pc-settings.png", ["dashboard", "settings"]),
-  plain("user/img/pc-bugs-list.png", ["bugs"]),
-  plain("user/img/pc-bugs-form.png", ["bugs", "report-bug"]),
+  // Last: these open a space of their own, which the other pictures do not show.
+  ...(
+    [
+      ["faq/img/pc-upgrade.png", "upgrade"],
+      ["installation/img/pc-upgrade.png", "upgrade"],
+      ["installation/img/pc-install-ui.png", "install"],
+    ] as const
+  ).map(([file, name]) =>
+    pc(file, ["toggle-terminals", `app:pane.focus --terminal {${name}}`]),
+  ),
 ];
