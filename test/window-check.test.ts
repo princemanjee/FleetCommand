@@ -17,6 +17,7 @@ import {
   type PageSpec,
   type Part,
   renderReport,
+  rowVerdict,
 } from "../src/window-check.ts";
 
 const chrome = (): Part[] => [
@@ -52,13 +53,16 @@ const spec: PageSpec = {
 };
 const truth = { bugs: 2, agents: 4, working: 3, needYou: 1, machines: 2 };
 const good = ["Bugs", "2 reported", "The cart total is wrong"];
+// What is wrong (red). What is only not proven is tested in its own block below.
+const judgeRed = (...a: Parameters<typeof judgePage>) =>
+  judgePage(...a).filter((f) => f.level !== "unproven");
 const rules = (page: Capture[], s = spec, t: Record<string, number> = truth) =>
-  judgePage(s, page, t).map((f) => f.rule);
+  judgeRed(s, page, t).map((f) => f.rule);
 
 describe("window check: what fails a page", () => {
   test("a page that drew what the fleet has passes", () => {
     expect(
-      judgePage(spec, [cap(1, good), cap(3, good), cap(10, good)], truth),
+      judgeRed(spec, [cap(1, good), cap(3, good), cap(10, good)], truth),
     ).toEqual([]);
   });
 
@@ -68,7 +72,7 @@ describe("window check: what fails a page", () => {
     ).toEqual(["interrupted"]);
     const c = cap(10, good);
     (c.parts[3] as Part).drawing = true;
-    const f = judgePage(spec, [cap(1, good), cap(3, good), c], truth);
+    const f = judgeRed(spec, [cap(1, good), cap(3, good), c], truth);
     expect(f.map((x) => [x.rule, x.part])).toEqual([["interrupted", "chat"]]);
   });
 
@@ -78,7 +82,7 @@ describe("window check: what fails a page", () => {
       "Spend could not be read",
       "sample-pc: fleetctl spend panel --json exited 1",
     ];
-    const f = judgePage(
+    const f = judgeRed(
       spec,
       [cap(1, good), cap(3, said), cap(10, said)],
       truth,
@@ -112,11 +116,7 @@ describe("window check: what fails a page", () => {
       rules([cap(1, good), cap(3, good), cap(10, [...good, "Loading bugs…"])]),
     ).toEqual(["loading"]);
     // grey bars and no words after 3 seconds, or little but a title beside the loading line
-    const grey = judgePage(
-      spec,
-      [cap(1, []), cap(3, []), cap(10, good)],
-      truth,
-    );
+    const grey = judgeRed(spec, [cap(1, []), cap(3, []), cap(10, good)], truth);
     expect(grey.map((x) => [x.rule, x.second, x.text])).toEqual([
       ["loading", 3, "the page shows no words after 3 seconds (grey bars)"],
     ]);
@@ -124,7 +124,7 @@ describe("window check: what fails a page", () => {
       rules([cap(3, ["Tasks and agents", "Reading fleetctl…"]), cap(10, good)]),
     ).toEqual(["loading"]);
     // slow at 3 seconds and still not whole at 10: both are said, and a lone "…" is named by its label
-    const slow = judgePage(
+    const slow = judgeRed(
       spec,
       [
         cap(3, []),
@@ -149,7 +149,7 @@ describe("window check: what fails a page", () => {
     const c = cap(10, good);
     (c.parts[4] as Part).words = ["agents: reading…"];
     expect(
-      judgePage(spec, [cap(1, good), cap(3, good), c], truth).map((x) => [
+      judgeRed(spec, [cap(1, good), cap(3, good), c], truth).map((x) => [
         x.rule,
         x.part,
       ]),
@@ -181,7 +181,7 @@ describe("window check: what fails a page", () => {
 
   test("a count that differs from fleetctl, or is not shown at all", () => {
     const five = ["Bugs", "5 reported"];
-    const f = judgePage(
+    const f = judgeRed(
       spec,
       [cap(1, five), cap(3, five), cap(10, five)],
       truth,
@@ -216,7 +216,7 @@ describe("window check: what fails a page", () => {
       ],
     };
     const page = ["Needs you", "4", "Agents working", "2", "of 4 running"];
-    const f = judgePage(dash, [cap(10, page)], {
+    const f = judgeRed(dash, [cap(10, page)], {
       working: 3,
       agents: 4,
       machines: 2,
@@ -230,21 +230,21 @@ describe("window check: what fails a page", () => {
   test("the same count in two places of the window must agree with fleetctl", () => {
     const c = cap(10, good);
     (c.parts[5] as Part).words = ["07 WORKING", "01 NEED YOU", "02 MACHINES"];
-    const f = judgePage(spec, [cap(1, good), cap(3, good), c], truth);
+    const f = judgeRed(spec, [cap(1, good), cap(3, good), c], truth);
     expect(f.map((x) => [x.rule, x.part])).toEqual([["count", "lcars-bottom"]]);
   });
 
   test("two places that disagree fail also when fleetctl's value is not known, and a count that is gone is said", () => {
     const c = cap(10, good);
     (c.parts[5] as Part).words = ["03 WORKING", "01 NEED YOU", "01 MACHINES"];
-    const f = judgePage(spec, [c], { bugs: 2 });
+    const f = judgeRed(spec, [c], { bugs: 2 });
     expect(f.map((x) => [x.rule, x.part])).toEqual([["count", "status"]]);
     expect(f[0]?.text).toBe(
       "machines: the bottom line says 1, the status bar says 2",
     );
     const d = cap(10, good);
     (d.parts[5] as Part).words = ["01 NEED YOU", "02 MACHINES"];
-    expect(judgePage(spec, [d], truth).map((x) => x.text)).toEqual([
+    expect(judgeRed(spec, [d], truth).map((x) => x.text)).toEqual([
       "working agents: not shown in the bottom line",
     ]);
   });
@@ -272,14 +272,17 @@ describe("window check: what fails a page", () => {
       ],
       truth,
     );
-    expect(rows.map((r) => [r.spec.id, r.findings.map((f) => f.rule)])).toEqual(
-      [
-        ["frame", ["no value"]],
-        ["bugs", ["none", "count"]],
-        ["map", []],
-        ["topology", []],
-      ],
-    );
+    expect(
+      rows.map((r) => [
+        r.spec.id,
+        r.findings.filter((f) => f.level !== "unproven").map((f) => f.rule),
+      ]),
+    ).toEqual([
+      ["frame", ["no value"]],
+      ["bugs", ["none", "count"]],
+      ["map", []],
+      ["topology", []],
+    ]);
     expect(rows[0]?.findings[0]?.text).toBe(
       'the status bar shows "CPU –" after 10 seconds (on 2 of 3 pages: Bugs, Map)',
     );
@@ -295,7 +298,7 @@ describe("window check: what fails a page", () => {
       "CPU –",
       "2/2 online",
     ];
-    const f = judgePage(spec, [cap(1, good), cap(3, good), c], truth);
+    const f = judgeRed(spec, [cap(1, good), cap(3, good), c], truth);
     expect(f.map((x) => [x.rule, x.part])).toEqual([
       ["missing", "chat"],
       ["no value", "status"],
@@ -311,7 +314,7 @@ describe("window check: what fails a page", () => {
       "Claude –",
       "Codex –",
     ];
-    const f = judgePage(spec, [c], truth);
+    const f = judgeRed(spec, [c], truth);
     expect(f.map((x) => [x.rule, x.part, x.text])).toEqual([
       [
         "no value",
@@ -326,11 +329,172 @@ describe("window check: what fails a page", () => {
     const c = cap(10, good);
     c.parts = c.parts.filter((p) => p.part !== "chat");
     c.hidden = ["chat"];
-    expect(judgePage(spec, [c], truth)).toEqual([]);
-    const f = judgePage({ ...spec, chat: true }, [c], truth);
+    expect(judgeRed(spec, [c], truth)).toEqual([]);
+    const f = judgeRed({ ...spec, chat: true }, [c], truth);
     expect(f.map((x) => [x.rule, x.part, x.text])).toEqual([
       ["missing", "chat", "the chat is hidden on a page that shows it"],
     ]);
+  });
+});
+
+describe("window check: green only when everything was proven", () => {
+  const at = new Date(2026, 11, 25, 11, 50, 30).getTime();
+  const known = { texts: ["The cart total is wrong"], began: at - 300_000 };
+  const full: PageSpec = {
+    id: "bugs",
+    title: "Bugs",
+    go: "fleet-view.bugs",
+    view: "bugs",
+    head: "Bugs",
+    must: ["The cart total is wrong"],
+    readings: [
+      { what: "bugs reported", find: /^(\d+) reported$/, truth: ["bugs"] },
+    ],
+  };
+  const all = { ...truth, online: 2, workingShop: 2 };
+  const line = (text: string, x: number, y: number) => ({
+    text,
+    x,
+    y,
+    w: 9 * text.length,
+    h: 14,
+    sure: 1,
+  });
+  const shot = (page: string[], head = "Bugs") => ({
+    width: 1900,
+    height: 986,
+    lines: [
+      line(head, 283, 82),
+      ...page.map((w, i) => line(w, 300, 150 + 30 * i)),
+    ],
+  });
+  const good = [
+    "Bugs",
+    "2 reported",
+    "The cart total is wrong",
+    "All projects",
+    "Report a bug",
+  ];
+  const proven = (page = good, more: Partial<Capture> = {}) => {
+    const c = cap(10, page, { clock: at, read: shot(page), ...more });
+    (c.parts[4] as Part).words = [
+      "sample-shop",
+      "2 working",
+      "4 agents · 3 working",
+      "Live",
+      "as of 11:50",
+      "CPU 12%",
+      "2/2 online",
+    ];
+    return c;
+  };
+  const row = (c: Capture, s = full) =>
+    judgeRun([{ spec: s, captures: [c] }], all, known).rows;
+  const verdicts = (c: Capture, s = full) => row(c, s).map(rowVerdict);
+
+  test("a page with every number, text, time and its picture proven is green, and says what was proven", () => {
+    const rows = row(proven());
+    expect(rows.map((r) => r.findings)).toEqual([[], []]);
+    expect(rows.map(rowVerdict)).toEqual(["green", "green"]);
+    expect(rows[1]?.proven).toEqual([
+      "the page is bugs",
+      'the header says "Bugs"',
+      "3 numbers equal the made-up fleet's",
+      "the page shows 1 text of the made-up fleet",
+      'the picture\'s header says "Bugs"',
+      "the picture shows 4 of the page's 4 texts",
+      "no text lies over another",
+      "no text in the picture is cut off",
+    ]);
+  });
+
+  test("a number with no expected value, a page with no rules, and a picture nobody read are NOT PROVEN, never green", () => {
+    const more = proven([...good, "7 runs"]);
+    expect(verdicts(more)).toEqual(["green", "not proven"]);
+    expect(row(more)[1]?.findings.map((f) => [f.level, f.text])).toEqual([
+      [
+        "unproven",
+        '1 number in the page (bugs) with no expected value: "7 runs"',
+      ],
+    ]);
+    const bare: PageSpec = { id: "bugs", title: "Bugs", go: "fleet-view.bugs" };
+    expect(verdicts(proven(["Bugs"]), bare)).toEqual(["green", "not proven"]);
+    const { read: _read, ...unread } = proven();
+    expect(verdicts(unread as Capture)).toEqual(["green", "not proven"]);
+  });
+
+  test("the reviewer's breaks are red: wrong page, never loads, raw error, wrong count, cut-off text, old value as live, wrong header, overlap", () => {
+    const red = (c: Capture, s = full) =>
+      row(c, s)
+        .flatMap((r) => r.findings)
+        .filter((f) => f.level !== "unproven")
+        .map((f) => f.rule);
+    // the window stayed on another page
+    const other = proven();
+    (other.parts[6] as Part).part = "view spend";
+    expect(red(other)).toEqual(["wrong page"]);
+    // grey bars for ever: no words, or the skeleton's mark, or a loading line
+    expect(red(proven([]))).toContain("missing");
+    const bars = proven();
+    (bars.parts[6] as Part).marks = ["skeleton"];
+    expect(red(bars)).toEqual(["loading"]);
+    expect(red(proven([...good, "Reading the bugs…"]))).toContain("loading");
+    // a raw error on the page
+    expect(
+      red(proven([...good, "TypeError: undefined is not an object"])),
+    ).toContain("raw error");
+    // a wrong count
+    expect(red(proven(["Bugs", "3 reported", ...good.slice(2)]))).toEqual([
+      "count",
+    ]);
+    // text cut short, in the words and in the picture
+    expect(red(proven([...good, "The cart total is wr…"]))).toContain(
+      "cut off",
+    );
+    const cut = proven();
+    cut.read = shot([
+      "Bugs",
+      "2 reported",
+      "The cart total is wr...",
+      ...good.slice(3),
+    ]);
+    expect(red(cut)).toEqual(["picture"]);
+    // an old value shown as live
+    const old = proven();
+    (old.parts[4] as Part).words = [
+      "sample-shop",
+      "2 working",
+      "4 agents · 3 working",
+      "Live",
+      "as of 11:44",
+      "2/2 online",
+    ];
+    expect(red(old)).toEqual(["old value"]);
+    // a wrong header: in the words, and in the picture
+    const head = proven();
+    (head.parts[1] as Part).words = ["Spend", "First Mate"];
+    head.read = shot(good, "Spend");
+    expect(red(head)).toEqual(["wrong page", "picture"]);
+    // two texts over each other in the picture
+    const over = proven();
+    over.read = {
+      ...shot(good),
+      lines: [...shot(good).lines, line("2 reported", 310, 182)],
+    };
+    expect(red(over)).toEqual(["picture"]);
+    // content of the made-up fleet that is gone
+    expect(red(proven(["Bugs", "2 reported", ...good.slice(3)]))).toEqual([
+      "content",
+    ]);
+  });
+
+  test("a fault of the frame keeps every page under it from being green", () => {
+    const c = proven();
+    (c.parts[5] as Part).words = ["03 WORKING", "02 NEED YOU", "02 MACHINES"];
+    const rows = row(c);
+    expect(rows.map(rowVerdict)).toEqual(["red", "red"]);
+    expect(rows[1]?.findings).toEqual([]);
+    expect(rows[1]?.frame).toBe(1);
   });
 });
 
@@ -400,7 +564,7 @@ describe("window check: this computer's name is in no picture", () => {
       picture: "",
       withheld: "this computer's name was on the page",
     });
-    const f = judgePage(spec, [c], truth);
+    const f = judgeRed(spec, [c], truth);
     expect(f.map((x) => [x.rule, x.text])).toEqual([
       [
         "private",
@@ -429,7 +593,7 @@ describe("window check: the report", () => {
       commit: "abc1234",
       truth,
       pages: [
-        { spec, captures: caps, findings: judgePage(spec, caps, truth) },
+        { spec, captures: caps, findings: judgeRed(spec, caps, truth) },
         {
           spec: { id: "map", title: "Map", go: "fleet-view.go:map" },
           captures: [cap(10, ["3 agents <here>"])],
@@ -443,7 +607,7 @@ describe("window check: the report", () => {
     expect(html).toContain('src="bugs-10s.png"');
     expect(html).toContain("No bugs reported yet");
     expect(html).toContain("status bar");
-    expect(html).toContain("1 of 2 rows red");
+    expect(html).toContain("2 rows: 1 red, 0 not proven, 1 green");
     // words from the window are text, never markup
     expect(html).toContain("3 agents &lt;here&gt;");
     expect(html).not.toContain("<here>");

@@ -13,7 +13,21 @@
 //   no value     a value shown as a dash at the limit
 //   failed       a part that says at the limit that something could not be read, or shows a command that failed
 //   private      words that held this computer's name or a person's name or folder: the picture is withheld
+// After the review the rule is turned round: a row is green only when everything on it was proven. What is wrong is red;
+// what could not be proven is NOT PROVEN (src/window-check-proof.ts holds those proofs).
 // Standard library only.
+import {
+  isCutOff,
+  isLoading,
+  type Known,
+  proveNumbers,
+  provePicture,
+  type Read,
+  type Reading,
+  rawError,
+  staleBesideLive,
+  type Truth,
+} from "./window-check-proof.ts";
 
 /** The words one part of the window drew: `part` is the mod's own name for it ("header", "view bugs", "status"). */
 export interface Part {
@@ -21,6 +35,8 @@ export interface Part {
   words: string[];
   /** A draw of this part began and never ended. */
   drawing: boolean;
+  /** What the part drew that is not words: "skeleton" for the grey bars shown while it reads. */
+  marks?: string[];
 }
 
 /** What was recorded `second` seconds after the page was opened. */
@@ -40,10 +56,13 @@ export interface Capture {
   withheld?: string;
   /** Parts the page's layout hides (the chat column, on the Dashboard and other full-width pages). */
   hidden?: string[];
+  /** When the words were taken, in milliseconds: times on the page are held against it. */
+  clock?: number;
+  /** What the text reader found in the picture. Left out where there is no reader: the picture then proves nothing. */
+  read?: Read;
 }
 
-/** The true values, from `fleetctl` run on the throwaway fleet. A value not known is left out and not compared. */
-export type Truth = Record<string, number>;
+export type { Known, Read, Reading, Truth } from "./window-check-proof.ts";
 
 export interface Expect {
   what: string;
@@ -79,9 +98,28 @@ export interface PageSpec {
   chat?: boolean;
   expect?: Expect[];
   none?: NoneRule[];
+  /** The window's own name for the page that must have opened: the page part is "view <view>". */
+  view?: string;
+  /** The words the header must show for this page, in the words and in the picture. Default: none is checked. */
+  head?: string;
+  /** Texts of the made-up fleet that must be on the page. */
+  must?: string[];
+  /** Numbers in a line of text, with the true value's name. */
+  readings?: Reading[];
+  /** The true value's name for the figure drawn after a label. */
+  under?: Record<string, string>;
+  /** Texts of the product on this page that hold a digit. */
+  fixed?: RegExp[];
 }
 
 export type Rule =
+  | "wrong page"
+  | "raw error"
+  | "cut off"
+  | "old value"
+  | "picture"
+  | "number"
+  | "content"
   | "interrupted"
   | "updating"
   | "loading"
@@ -104,7 +142,18 @@ export interface Finding {
   second: number;
   part: string;
   text: string;
+  /** "unproven": nothing wrong was seen, but it could not be proven right. Left out: wrong (red). */
+  level?: "unproven";
 }
+
+export type Verdict = "red" | "not proven" | "green";
+/** A row is green only when nothing is wrong and nothing is left unproven. */
+export const verdictOf = (findings: Finding[]): Verdict =>
+  findings.some((f) => f.level !== "unproven")
+    ? "red"
+    : findings.length > 0
+      ? "not proven"
+      : "green";
 
 /** Seconds: content must show by the first, the whole window must be complete by the second. */
 export const LIMITS = { content: 3, complete: 10 };
@@ -181,13 +230,61 @@ export const FACTS: Fact[] = [
   },
 ];
 
-/** A line that says the part is still being read. A text cut short with "…" is not one. */
-export function isLoading(word: string): boolean {
-  const w = word.trim();
-  if (!w.includes("…")) return false;
-  if (w === "…" || w.startsWith("… ")) return true;
-  return /\b(reading|loading|checking|hailing)\b/i.test(w) && w.endsWith("…");
-}
+export { isLoading };
+
+/** Numbers every page's frame shows, each with the true value's name (rule 7: the same fact in every place). */
+export const READINGS: Reading[] = [
+  {
+    what: "values in the live store",
+    in: "status",
+    find: /^(\d+) values$/,
+    truth: ["storeValues"],
+  },
+  {
+    what: "agents waiting for orders",
+    in: "status",
+    find: /^(\d+) waiting for orders$/,
+    truth: ["idle"],
+  },
+  {
+    what: "working agents of the open project",
+    in: "status",
+    find: /^(\d+) working$/,
+    truth: ["workingShop"],
+  },
+  {
+    what: "finished agents",
+    in: "lcars-bottom",
+    find: /^(\d+) DONE$/,
+    truth: ["ended"],
+  },
+  {
+    what: "machines online",
+    in: "status",
+    find: /^(\d+)\/\d+ online$/,
+    truth: ["online"],
+  },
+  {
+    what: "spend, in the bottom line",
+    in: "lcars-bottom",
+    find: /^~\$([\d.,]+) TODAY · ~\$([\d.,]+) THIS WEEK · ~\$([\d.,]+) THIS MONTH · ~\$([\d.,]+) SINCE [A-Z]{3} \d{4}$/,
+    truth: ["spendToday", "spendWeek", "spendMonth", "spendAll"],
+  },
+];
+
+/** The true value's name for a figure drawn after a label, on every page. */
+export const UNDER: Record<string, string> = {
+  "lcars-side:SPACES": "herdrSpaces",
+  "lcars-side:CREW": "herdrCrew",
+};
+
+/** Texts of the product itself that hold a digit, on every page; and what is a figure of this computer, held to a range. */
+export const FIXED: RegExp[] = [
+  /\bCtrl K\b/,
+  /\bF6\b/,
+  /^STARDATE \d{7}\.\d$/,
+  /^(CPU|RAM|Disk) (100|\d{1,2})%$/,
+];
 
 /**
  * What the throwaway fleet cannot have, so the window is right to show no value for it. Each is said in the report.
@@ -208,14 +305,38 @@ export function isDash(word: string): boolean {
 const partOf = (c: Capture, role: string): Part | undefined =>
   c.parts.find((p) => p.part === role || p.part.startsWith(`${role} `));
 
-/** Everything wrong with one page, in the order it was seen. A rule is reported once for each part. */
+/** Everything wrong with one page, and everything not proven, in the order it was seen. */
 export function judgePage(
   spec: PageSpec,
   captures: Capture[],
   truth: Truth,
+  known?: Known,
 ): Finding[] {
+  return provePage(spec, captures, truth, known).findings;
+}
+
+const num = (v: number | string | undefined): number | undefined =>
+  v === undefined ? undefined : Number(v);
+
+/**
+ * One page held against the made-up fleet: what is wrong (red), what could not be proven, and what was proven. A rule is
+ * reported once for each part.
+ */
+export function provePage(
+  spec: PageSpec,
+  captures: Capture[],
+  truth: Truth,
+  known?: Known,
+): { findings: Finding[]; proven: string[] } {
   const out: Finding[] = [];
+  const proven: string[] = [];
   const seen = new Set<string>();
+  const open = (rule: Rule, c: Capture, part: string, text: string) => {
+    const key = `open|${rule}|${part}|${text}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ rule, second: c.second, part, text, level: "unproven" });
+  };
   // A rule is said once for each part; `more` keeps two findings of one rule apart (slow at 3 s, not whole at 10 s).
   const add = (
     rule: Rule,
@@ -359,7 +480,7 @@ export function judgePage(
     for (const n of spec.none ?? []) {
       const where = n.in === undefined ? page : partOf(c, n.in);
       const said = where?.words.find((w) => n.text.test(w));
-      const have = truth[n.truth];
+      const have = num(truth[n.truth]);
       if (said !== undefined && have !== undefined && have > 0)
         add(
           "none",
@@ -376,7 +497,7 @@ export function judgePage(
       return undefined;
     };
     for (const f of FACTS) {
-      const want = truth[f.truth];
+      const want = num(truth[f.truth]);
       const seen: { part: string; n: number }[] = [];
       let gone: string | undefined;
       for (const place of f.places) {
@@ -411,7 +532,7 @@ export function judgePage(
     }
     for (const e of spec.expect ?? []) {
       // With no value from fleetctl, the page must say what the frame says for the same thing.
-      let want = truth[e.truth];
+      let want = num(truth[e.truth]);
       let from = "fleetctl";
       if (want === undefined) {
         const place = FACTS.find((f) => f.truth === e.truth)?.places[0];
@@ -457,8 +578,178 @@ export function judgePage(
           `${e.what}: the window says ${shown}, and fleetctl says ${want}`,
         );
     }
+
+    // ---- what must be proven before the page may be green (src/window-check-proof.ts)
+    // The page that opened is the page asked for.
+    const header = partOf(c, "header");
+    if (spec.view === undefined)
+      open(
+        "wrong page",
+        c,
+        "view",
+        "the check has no name for the page that must open here: which page this is was not proven",
+      );
+    else if (page !== undefined && page.part !== `view ${spec.view}`)
+      add(
+        "wrong page",
+        c,
+        "view",
+        `the page asked for is ${spec.view}, and the window shows ${page.part.replace(/^view ?/, "") || "a page without a name"}`,
+      );
+    else if (page !== undefined) proven.push(`the page is ${spec.view}`);
+    if (spec.head !== undefined && header !== undefined) {
+      if (header.words.some((w) => w.trim() === spec.head))
+        proven.push(`the header says "${spec.head}"`);
+      else
+        add(
+          "wrong page",
+          c,
+          "header",
+          `the header does not say "${spec.head}": it says ${
+            header.words
+              .slice(0, 4)
+              .map((w) => `"${w.trim()}"`)
+              .join(", ") || "nothing"
+          }`,
+        );
+    }
+    const all = c.parts.flatMap((p) => p.words);
+    let right = 0;
+    for (const p of c.parts) {
+      if (p.marks?.includes("skeleton"))
+        add(
+          "loading",
+          c,
+          p.part,
+          `the ${partName(p.part)} still shows grey bars after ${c.second} seconds`,
+          "bars",
+        );
+      const raw = [
+        ...new Set(
+          p.words
+            .filter((w) => rawError(w, known) !== undefined)
+            .map((w) => `"${w.trim().slice(0, 90)}" (${rawError(w, known)})`),
+        ),
+      ];
+      if (raw.length)
+        add(
+          "raw error",
+          c,
+          p.part,
+          `the ${partName(p.part)} shows ${raw.join(", ")}`,
+        );
+      const cutOff = [
+        ...new Set(
+          p.words
+            .filter(
+              (w) => isCutOff(w) && !NOT_JUDGED.some((n) => n.find.test(w)),
+            )
+            .map((w) => `"${w.trim().slice(0, 70)}"`),
+        ),
+      ];
+      if (cutOff.length)
+        add(
+          "cut off",
+          c,
+          p.part,
+          `the ${partName(p.part)} cuts text short: ${cutOff.slice(0, 6).join(", ")}${cutOff.length > 6 ? ` and ${cutOff.length - 6} more` : ""}`,
+        );
+      const stale = staleBesideLive(p, c.clock);
+      if (stale.length)
+        add(
+          "old value",
+          c,
+          p.part,
+          `the ${partName(p.part)} shows an old value as live: ${stale.join(", ")}`,
+        );
+      const n = proveNumbers(p, {
+        truth,
+        ...(known ? { known } : {}),
+        ...(c.clock === undefined ? {} : { clock: c.clock }),
+        readings: [...READINGS, ...(spec.readings ?? [])],
+        under: { ...UNDER, ...(spec.under ?? {}) },
+        // What the older rules above already compare is accounted for here.
+        fixed: [
+          ...FIXED,
+          ...(spec.fixed ?? []),
+          ...FACTS.flatMap((f) =>
+            f.places.filter((x) => p.part.startsWith(x.in)).map((x) => x.find),
+          ),
+          ...(spec.expect ?? [])
+            .filter(
+              (e) => e.under === undefined && p.part.startsWith(e.in ?? "view"),
+            )
+            .map((e) => e.find),
+        ],
+        skip: NOT_JUDGED.map((x) => x.find),
+      });
+      right += n.right;
+      for (const w of n.wrong) add("count", c, p.part, w);
+      if (n.open.length)
+        open(
+          "number",
+          c,
+          p.part,
+          `${n.open.length} number${n.open.length === 1 ? "" : "s"} in the ${partName(p.part)} with no expected value: ${[
+            ...new Set(n.open),
+          ]
+            .slice(0, 12)
+            .join(
+              ", ",
+            )}${new Set(n.open).size > 12 ? ` and ${new Set(n.open).size - 12} more` : ""}`,
+        );
+    }
+    if (right > 0)
+      proven.push(
+        `${right} number${right === 1 ? "" : "s"} equal the made-up fleet's`,
+      );
+    // What the made-up fleet has must be on the page.
+    const text = (page?.words ?? []).join("\n");
+    const gone = (spec.must ?? []).filter((m) => !text.includes(m));
+    if (gone.length)
+      add(
+        "content",
+        c,
+        "view",
+        `the page does not show what the made-up fleet has: ${gone.map((m) => `"${m}"`).join(", ")}`,
+      );
+    else if (spec.must?.length)
+      proven.push(
+        `the page shows ${spec.must.length} text${spec.must.length === 1 ? "" : "s"} of the made-up fleet`,
+      );
+    else if (!(spec.expect?.length || spec.readings?.length || spec.under))
+      open(
+        "content",
+        c,
+        "view",
+        "the check holds nothing of the made-up fleet against this page: its content was not proven",
+      );
+    // The picture itself.
+    if (c.withheld === undefined && spec.head !== undefined) {
+      const pic = provePicture(c.read, {
+        head: spec.head,
+        words: page?.words ?? [],
+        all,
+      });
+      for (const w of pic.wrong) add("picture", c, "view", w, w.slice(0, 24));
+      for (const w of pic.open) open("picture", c, "view", w);
+      proven.push(...pic.proven);
+    } else if (c.withheld === undefined)
+      open(
+        "picture",
+        c,
+        "view",
+        "the check has no header text for this page: the picture was not held against it",
+      );
   }
-  return out;
+  if (!captures.some((c) => c.second >= LIMITS.complete))
+    out.push({
+      rule: "missing",
+      second: 0,
+      part: "view",
+      text: `the page was not recorded at ${LIMITS.complete} seconds`,
+    });
+  return { findings: out, proven };
 }
 
 export interface PageResult {
@@ -467,6 +758,21 @@ export interface PageResult {
   findings: Finding[];
   /** How many faults of the frame were seen while this page was open; they are listed in the frame's own row. */
   frame?: number;
+  /** How many things of the frame were not proven while this page was open. */
+  frameOpen?: number;
+  /** What was proven on this page, in plain words. */
+  proven?: string[];
+}
+
+/**
+ * A page's row: red when the page or the frame around it showed a fault, NOT PROVEN when something on either was not
+ * proven, green only when everything on the screen was proven.
+ */
+export function rowVerdict(p: PageResult): Verdict {
+  const own = verdictOf(p.findings);
+  if (own === "red" || (p.frame ?? 0) > 0) return "red";
+  if (own === "not proven" || (p.frameOpen ?? 0) > 0) return "not proven";
+  return "green";
 }
 
 /** The parts around the page that are the same on every page; the header and the side list change with the page. */
@@ -493,24 +799,34 @@ export const FRAME_ROW: PageSpec = {
 export function judgeRun(
   results: { spec: PageSpec; captures: Capture[] }[],
   truth: Truth,
+  known?: Known,
 ): { rows: PageResult[] } {
   const frame = new Map<string, { f: Finding; pages: string[] }>();
   const pages: PageResult[] = [];
   for (const r of results) {
     const own: Finding[] = [];
     let n = 0;
-    for (const f of judgePage(r.spec, r.captures, truth)) {
+    let open = 0;
+    const judged = provePage(r.spec, r.captures, truth, known);
+    for (const f of judged.findings) {
       if (!FRAME.includes(f.part.split(" ")[0] as string)) {
         own.push(f);
         continue;
       }
-      n++;
-      const key = `${f.rule}|${f.text}`;
+      if (f.level === "unproven") open++;
+      else n++;
+      const key = `${f.level ?? ""}|${f.rule}|${f.text}`;
       const have = frame.get(key);
       if (have) have.pages.push(r.spec.title);
       else frame.set(key, { f, pages: [r.spec.title] });
     }
-    pages.push({ ...r, findings: own, frame: n });
+    pages.push({
+      ...r,
+      findings: own,
+      frame: n,
+      frameOpen: open,
+      proven: [...new Set(judged.proven)],
+    });
   }
   const findings = [...frame.values()].map(({ f, pages: on }) => ({
     ...f,
@@ -535,23 +851,52 @@ const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const attr = (s: string) => esc(s).replace(/"/g, "&quot;");
 
+/** How many rows are red, not proven and green, and the one line that says so. */
+export function countRows(rows: PageResult[]): {
+  red: number;
+  open: number;
+  green: number;
+  line: string;
+} {
+  const red = rows.filter((p) => rowVerdict(p) === "red").length;
+  const open = rows.filter((p) => rowVerdict(p) === "not proven").length;
+  const green = rows.length - red - open;
+  return {
+    red,
+    open,
+    green,
+    line: `${rows.length} rows: ${red} red, ${open} not proven, ${green} green`,
+  };
+}
+
 /** The report page: one row for each FleetView page, green or red, its pictures, and the words of the whole window. */
 export function renderReport(r: Report): string {
-  const red = r.pages.filter((p) => p.findings.length > 0).length;
+  const count = countRows(r.pages);
+  const MARK = { red: "RED", "not proven": "NOT PROVEN", green: "GREEN" };
+  const cls = (v: Verdict) => v.replace(" ", "-");
   const rows = r.pages
     .map((p) => {
-      const bad = p.findings.length > 0;
-      const findings = bad
-        ? `<ul class="findings">${p.findings
-            .map(
-              (f) =>
-                `<li><b>${esc(f.rule)}</b> ${f.second > 0 ? `at ${f.second} s` : "in the run"}: ${esc(f.text)}</li>`,
-            )
-            .join("")}</ul>`
-        : `<p class="ok">${p.spec.id === FRAME_ROW.id ? "Nothing wrong was found in the frame on any page." : "Nothing wrong was found on this page, in its header or in its side list."}</p>`;
-      const frame = p.frame
-        ? `<p class="also">The frame showed ${p.frame} fault${p.frame === 1 ? "" : "s"} while this page was open: see <a href="#page-${FRAME_ROW.id}">the frame's row</a>.</p>`
-        : "";
+      const v = rowVerdict(p);
+      const list = (fs: Finding[], kind: string) =>
+        fs.length
+          ? `<ul class="findings ${kind}">${fs
+              .map(
+                (f) =>
+                  `<li><b>${esc(f.rule)}</b> ${f.second > 0 ? `at ${f.second} s` : "in the run"}: ${esc(f.text)}</li>`,
+              )
+              .join("")}</ul>`
+          : "";
+      const wrong = p.findings.filter((f) => f.level !== "unproven");
+      const open = p.findings.filter((f) => f.level === "unproven");
+      const findings = `${wrong.length ? `<p class="head">Wrong:</p>${list(wrong, "wrong")}` : ""}${open.length ? `<p class="head">Not proven:</p>${list(open, "open")}` : ""}${
+        p.proven?.length
+          ? `<p class="head">Proven:</p><ul class="findings proven">${p.proven.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`
+          : ""
+      }${v === "green" ? `<p class="ok">Everything the check holds against this ${p.spec.id === FRAME_ROW.id ? "frame" : "page"} was proven.</p>` : ""}`;
+      const frame =
+        p.frame || p.frameOpen
+          ? `<p class="also">The frame around this page: ${p.frame ?? 0} fault${p.frame === 1 ? "" : "s"}, ${p.frameOpen ?? 0} not proven. They are listed once, in <a href="#page-${FRAME_ROW.id}">the frame's row</a>, and keep this page from being green.</p>`
+          : "";
       const pictures = p.captures
         .map((c) =>
           c.withheld !== undefined
@@ -572,13 +917,13 @@ export function renderReport(r: Report): string {
               )}${(c.hidden ?? []).map((h) => `<tr><th>${esc(partName(h))}</th><td><i>hidden on this page by its layout</i></td></tr>`).join("")}</table></details>`,
         )
         .join("");
-      return `<section id="page-${attr(p.spec.id)}" class="row ${bad ? "red" : "green"}"><h2><span class="mark">${bad ? "RED" : "GREEN"}</span> ${esc(p.spec.title)} <code>${esc(p.spec.go)}</code></h2>${findings}${frame}<div class="pictures">${pictures}</div>${words}</section>`;
+      return `<section id="page-${attr(p.spec.id)}" class="row ${cls(v)}"><h2><span class="mark">${MARK[v]}</span> ${esc(p.spec.title)} <code>${esc(p.spec.go)}</code></h2>${findings}${frame}<div class="pictures">${pictures}</div>${words}</section>`;
     })
     .join("\n");
   const index = r.pages
     .map(
       (p) =>
-        `<a class="${p.findings.length > 0 ? "red" : "green"}" href="#page-${attr(p.spec.id)}">${esc(p.spec.title)}</a>`,
+        `<a class="${cls(rowVerdict(p))}" href="#page-${attr(p.spec.id)}">${esc(p.spec.title)}</a>`,
     )
     .join(" ");
   const truth = Object.entries(r.truth)
@@ -592,6 +937,8 @@ h1{margin:0 0 4px}h2{margin:0 0 8px;font-size:17px}code{font-size:12px;color:#66
 .sum{margin:0 0 6px}.index{margin:12px 0 20px;display:flex;flex-wrap:wrap;gap:6px}
 .index a{padding:3px 9px;border-radius:4px;text-decoration:none;color:#fff}
 .index a.red,.row.red .mark{background:#b3261e}.index a.green,.row.green .mark{background:#1e7d32}
+.index a.not-proven,.row.not-proven .mark{background:#8a6100}.row.not-proven{border-color:#8a6100}
+.head{margin:6px 0 2px;font-weight:600}.findings.proven{color:#1e7d32}.findings.open{color:#6b4c00}
 .row{background:#fff;border-left:8px solid;padding:14px 16px;margin:0 0 16px;border-radius:4px}
 .row.red{border-color:#b3261e}.row.green{border-color:#1e7d32}
 .mark{color:#fff;padding:2px 8px;border-radius:3px;font-size:12px;vertical-align:middle}
@@ -603,7 +950,7 @@ table.words th{text-align:left;vertical-align:top;padding:3px 12px 3px 0;white-s
 table.words td{padding:3px 0}table.words span{background:#eee;border-radius:3px;padding:0 4px;margin:1px;display:inline-block}
 </style></head><body>
 <h1>FleetView window check</h1>
-<p class="sum"><b>${red} of ${r.pages.length} rows red.</b> Run ${esc(r.at)} on ${esc(r.machine)}, commit ${esc(r.commit)}. The real window, hidden, on a throwaway fleet: nothing here is from the real fleet.</p>
+<p class="sum"><b>${count.line}.</b> A row is green only when everything on it was proven. Run ${esc(r.at)} on ${esc(r.machine)}, commit ${esc(r.commit)}. The real window, hidden, on a throwaway fleet: nothing here is from the real fleet.</p>
 <p class="sum">Each page was recorded ${SECONDS.join(", ")} seconds after it was opened. fleetctl on the throwaway fleet says: ${truth || "nothing was read"}.</p>
 <p class="sum">Not judged: ${NOT_JUDGED.map((n) => esc(n.why)).join(" ")}</p>
 ${r.notes?.length ? `<ul class="notes">${r.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
