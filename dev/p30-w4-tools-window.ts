@@ -340,7 +340,7 @@ try {
   }
   run(["do", "layout.switch", "--name", "fleet-view"]);
   // A window just opened reads its projects for a while; frames are asked for all along so a hidden one draws.
-  for (let i = 0; i < 45; i++) {
+  for (let i = 0; i < 10; i++) {
     await sleep(2000);
     shot("0-loading");
   }
@@ -353,19 +353,63 @@ try {
       shot(`${name}-${i}`);
     }
   };
-  press(task, "build");
-  await frames("1-refused");
+  // A busy computer loads the window late and a press before that does nothing: each step is pressed again until what
+  // it does is seen outside the window, and the run fails when it never is.
+  const until = async (seen: () => boolean) => {
+    for (const end = Date.now() + wait * 2; Date.now() < end; ) {
+      if (seen()) return true;
+      await sleep(1000);
+    }
+    return seen();
+  };
+  const step = async (
+    what: string,
+    go: () => Promise<void>,
+    seen: () => boolean,
+  ) => {
+    for (let i = 1; i <= 6; i++) {
+      await go();
+      if (await until(seen)) {
+        log.push(`${what}: seen at try ${i}`);
+        return;
+      }
+    }
+    throw new Error(`${what}: never seen`);
+  };
+  const started = (id: string) =>
+    terminals().includes(`"cmd-${id.toLowerCase()}"`);
+  // Use gives the template a refusal offers, so the plan naming builder shows that the refusal came first.
+  await step(
+    "refused, then Use builder",
+    async () => {
+      press(task, "build");
+      await frames("1-refused");
+      if (started(task)) throw new Error("a read-only template started");
+      press(task, "use");
+    },
+    () => /^agent: builder$/m.test(must("task", "show", task, "--root", repo)),
+  );
   log.push(`terminals after the refusal:\n${terminals()}`);
-  press(task, "use");
+  await step(
+    "the builder start",
+    async () => {
+      press(task, "build");
+      await frames("2-starts");
+    },
+    () => started(task),
+  );
   await sleep(wait);
-  press(task, "build");
-  await frames("2-starts");
-  await sleep(wait * 2);
   shot("3-running");
   log.push(`terminals after the builder start:\n${terminals()}`);
-  press(research);
-  await frames("4-research");
-  await sleep(wait * 2);
+  await step(
+    "the researcher start",
+    async () => {
+      press(research);
+      await frames("4-research");
+    },
+    () => started(research),
+  );
+  await sleep(wait);
   shot("5-research-running");
   log.push(`terminals after the researcher start:\n${terminals()}`);
   noRealNames();
