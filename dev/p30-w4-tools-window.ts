@@ -1,7 +1,7 @@
-// Task P30.SS2.SH5.T4 proof: the Task's two try-it steps in the real window. A build Task with a read-only template is
-// started from its task panel and refused with the template that fits; with that one it starts. A throwaway fleet: a
-// temporary repository, a fleet home of its own, a private herdr-core and a Herdr home of its own; the coding program is
-// the stand-in harness, so no model is used. The window opens hidden.
+// Task P30.SS2.SH5.T4 proof, in the real window: a build Task with a read-only template is started from its task panel
+// (Start as build) and refused with the template that fits; with that one it starts; a researcher Task starts from the
+// panel (Start agent). A throwaway fleet: a temporary repository, a fleet home, a private herdr-core and a Herdr home of
+// its own; the coding program is the stand-in harness, so no model is used. The window opens hidden.
 //   bun dev/p30-w4-tools-window.ts <out folder> [--wait <s>]
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -89,10 +89,9 @@ const addTask = (title: string, desc = TRY) =>
 const first = addTask("Built before");
 const { acceptItem } = await import("../src/plan-store.ts");
 await acceptItem(repo, first, "it works");
-const FILES = `${TRY}\nFiles: src/camera.ts`;
-const task = addTask("Build the camera", FILES);
-const review = addTask("Review the login change", FILES);
-must("plan", "set", review, "--agent", "security-review", "--root", repo);
+const task = addTask("Build the camera");
+const research = addTask("Research which camera to use");
+must("plan", "set", research, "--agent", "researcher", "--root", repo);
 must("agent", "join", "dana", "--class", "claude-code");
 must("task", "set", task, "--assignee", "dana", "--root", repo);
 must("plan", "set", task, "--agent", "researcher", "--root", repo);
@@ -157,8 +156,8 @@ try {
     await sleep(2000);
     shot("0-loading");
   }
-  const press = (id = task) =>
-    run(["do", `fleet-view.task-start:Lantern|${id}`]);
+  const press = (id: string, kind = "") =>
+    run(["do", `fleet-view.task-start:Lantern|${id}${kind && `|${kind}`}`]);
   // A notice stays 5 seconds: frames every 2 seconds catch it.
   const frames = async (name: string) => {
     for (let i = 0; i < 8; i++) {
@@ -166,18 +165,21 @@ try {
       shot(`${name}-${i}`);
     }
   };
-  press();
+  press(task, "build");
   await frames("1-refused");
-  log.push(`terminals after the read-only start:\n${terminals()}`);
-  press(review);
-  await frames("1b-review");
+  log.push(`terminals after the refusal:\n${terminals()}`);
   must("plan", "set", task, "--agent", "builder", "--root", repo);
   await sleep(wait);
-  press();
+  press(task, "build");
   await frames("2-starts");
   await sleep(wait * 2);
   shot("3-running");
   log.push(`terminals after the builder start:\n${terminals()}`);
+  press(research);
+  await frames("4-research");
+  await sleep(wait * 2);
+  shot("5-research-running");
+  log.push(`terminals after the researcher start:\n${terminals()}`);
   writeFileSync(join(out, "checks.txt"), `${log.join("\n")}\n`);
   console.log(log.join("\n"));
 } finally {

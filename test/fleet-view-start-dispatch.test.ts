@@ -240,6 +240,22 @@ describe("Start for an agent with a Task goes through dispatch", () => {
     expect(notifyCalls[0]?.body).toBe("Way out: the Terminal tab");
   });
 
+  it("the panel's Start agent names no kind; Start as build sends --kind build", async () => {
+    const tp = await load("taskpanel.js");
+    const x = {
+      id: "P1.SS1.SH1.T11",
+      title: "Build it",
+      status: "backlog",
+      agent: "researcher",
+    };
+    tp.startTaskAgent(project([x]), x);
+    expect((await dispatches())[0]).not.toContain("--kind");
+    calls.length = 0;
+    tp.startTaskAgent(project([x]), x, "build");
+    const a = (await dispatches())[0] ?? [];
+    expect(a[a.indexOf("--kind") + 1]).toBe("build");
+  });
+
   it("every caller starts an agent through startAgent; only startAgent opens an agent terminal", () => {
     const files = readdirSync(modDir).filter((f) => f.endsWith(".js"));
     for (const f of files.filter((f) => f !== "lib.js" && f !== "lcars.js")) {
@@ -250,9 +266,9 @@ describe("Start for an agent with a Task goes through dispatch", () => {
     }
     // The task panel names the Task it starts the agent on.
     const tp = readFileSync(joinPath(p, modDir, "taskpanel.js"), "utf8");
-    expect(/startAgent\(p, agent, [^\n]*\{ task: x\.id \}\)/.test(tp)).toBe(
-      true,
-    );
+    expect(
+      /startAgent\(p, agent, [^\n]*\{ task: x\.id, kind \}\)/.test(tp),
+    ).toBe(true);
   });
 
   it("the recipe no longer says UI starts bypass the Berth", () => {
