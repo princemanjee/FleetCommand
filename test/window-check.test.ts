@@ -757,7 +757,13 @@ describe("window check: the report", () => {
     expect(html).toContain('src="bugs-10s.png"');
     expect(html).toContain("No bugs reported yet");
     expect(html).toContain("status bar");
-    expect(html).toContain("2 rows: 1 red, 0 not proven, 1 green");
+    expect(html).toContain(
+      "2 rows: 1 red, 0 not proven, 1 green; buttons not pressed on any row",
+    );
+    // every row says that nothing was pressed on it (the third review): once for each of the two rows
+    expect(html.split("Buttons not pressed: the check opened").length - 1).toBe(
+      2,
+    );
     // words from the window are text, never markup
     expect(html).toContain("3 agents &lt;here&gt;");
     expect(html).not.toContain("<here>");

@@ -83,6 +83,12 @@ describe("window check: its test of itself, in the window", () => {
       "never-loads",
       "raw-error",
       "wrong-count",
+      "prs-cut-title",
+      "dead-button",
+    ]);
+    // the third review's dead button is put in and expected as not checked: nothing is pressed yet
+    expect(WINDOW_FAULTS.filter((f) => f.notChecked).map((f) => f.id)).toEqual([
+      "dead-button",
     ]);
   });
   test("each fault has its one place in the code of FleetView, and a row to visit", () => {

@@ -2057,7 +2057,14 @@ local_allowed = false
           page: b.spec?.title ?? b.fault.page,
         };
         if (b.spec === undefined)
-          return { ...base, red: false, ...(b.no ? { no: b.no } : {}) };
+          return {
+            ...base,
+            red: false,
+            ...(b.no ? { no: b.no } : {}),
+            ...(b.fault.notChecked && !b.no
+              ? { notChecked: b.fault.notChecked }
+              : {}),
+          };
         const id = b.spec.id;
         const of = (rows: typeof report.rows) =>
           rows.find((r) => r.spec.id === id)?.findings ?? [];
@@ -2074,13 +2081,18 @@ local_allowed = false
           red: seen !== undefined,
           ...(seen ? { says: seen.text } : {}),
           ...(picture ? { picture } : {}),
+          ...(b.fault.notChecked && seen === undefined
+            ? { notChecked: b.fault.notChecked }
+            : {}),
         };
       },
     );
-    const missed = inWindow.filter((b) => !b.red);
+    const missed = inWindow.filter((b) => !b.red && !b.notChecked);
+    const notChecked = inWindow.filter((b) => b.notChecked);
+    const due = inWindow.length - notChecked.length;
     if (broken.length > 0)
       note(
-        `the check tested on itself in the window: ${inWindow.length - missed.length} of ${inWindow.length} faults put into FleetView's code were seen`,
+        `the check tested on itself in the window: ${due - missed.length} of ${due} faults put into FleetView's code were seen${notChecked.length ? `; ${notChecked.length} more not checked, as expected: ${notChecked.map((b) => b.what).join("; ")}` : ""}`,
       );
     if (missed.length > 0)
       report.rows[0]?.findings.push({
