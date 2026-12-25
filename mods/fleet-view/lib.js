@@ -1265,15 +1265,15 @@ function coreLinks(now = Date.now()) {
 }
 /**
  * Task P30.SS1.SH1.T37: the fleet's member list and the watcher's look at them, read from the fleet home (beacon.js, every few
- * seconds): two small files, no program and no other machine. Returns whether anything a page draws of them changed, or null when they were not read.
+ * seconds): three small files, no program and no other machine. Returns whether anything a page draws of them changed, or null when they were not read.
  */
 export async function readFleetRoster() {
   if (demo()) return null;
   if (!FH.dir) await primeFleetHome();
   if (!FH.dir) return null; // fleetctl has not said where it is: another home's list is no answer
-  const [members, presence] = await Promise.all(["fleet-members.json", "fleet-presence.json"].map((n) => readBig(`${fleetHome()}/${n}`).catch(() => null)));
+  const [members, presence, failures] = await Promise.all(["fleet-members.json", "fleet-presence.json", "fleet-member-failures.json"].map((n) => readBig(`${fleetHome()}/${n}`).catch(() => null)));
   if (members == null) return null; // not there, or replaced this moment: what was read stays
-  const next = readFleet(members, presence);
+  const next = readFleet(members, presence, failures);
   if (!next) return null;
   const changed = next.stamp !== LIVE.fleet?.stamp;
   next.rev = (LIVE.fleet?.rev ?? 0) + (changed ? 1 : 0);
