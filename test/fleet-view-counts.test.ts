@@ -35,7 +35,9 @@ describe("V21 counts", () => {
   it("open tasks leave Planets out, in every screen", () => {
     expect(counts.openTaskCount(tasks)).toBe(8);
     expect(counts.openPlanetCount(tasks)).toBe(2);
-    expect(src("workspace.js")).toContain("openTaskCount(p.tasks)");
+    // The Overview draws what taskCounts() says (its numbers: test/t64-slow-store.test.ts).
+    expect(src("workspace.js")).toContain("taskCounts(p.tasks)");
+    expect(src("workspace.js")).toContain("openTaskCount(list)");
     expect(src("sidebar.js")).toContain("openTaskCount(full.tasks)");
     expect(src("workspace.js")).not.toContain(
       'p.tasks.filter((x) => x.status !== "done").length',

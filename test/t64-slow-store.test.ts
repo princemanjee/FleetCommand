@@ -361,6 +361,24 @@ describe("the project's Overview", () => {
     // The one whose box is open is always there.
     expect(chat.stripPage(names, false, "a150").names).toContain("a150");
   });
+  test("counts Tasks only, never a blocked or finished Planet", () => {
+    const row = (id: string, status: string, kind = "task") => ({
+      id,
+      status,
+      kind,
+      ...(kind === "epic" ? { level: "epic" } : {}),
+    });
+    expect(
+      workspace.taskCounts([
+        row("P1", "blocked", "epic"),
+        row("P2", "done", "epic"),
+        row("P1.SS1.SH1.T1", "blocked"),
+        row("P1.SS1.SH1.T2", "done"),
+        row("P1.SS1.SH1.T3", "review"),
+      ]),
+    ).toEqual({ open: 2, done: 1, doing: 0, blocked: 1, review: 1 });
+  });
+
   test("counts its Tasks again when they changed", () => {
     const tasks: Any[] = [
       { id: "1", level: "task", status: "done" },
