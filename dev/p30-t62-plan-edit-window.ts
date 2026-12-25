@@ -357,6 +357,7 @@ async function open(): Promise<void> {
 }
 let inputTo = "";
 async function hand(line: string): Promise<string> {
+  if (inputTo === "") return "no window to work in";
   const n = ++inputs;
   const tmp = join(inputTo, `${n}.tmp`);
   writeFileSync(tmp, `${line}\n`);
