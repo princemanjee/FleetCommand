@@ -176,6 +176,7 @@ async function dispatched(o: {
   limits?: HarnessLimits;
   ready?: boolean;
   first?: string;
+  ruleCard?: () => string[] | null;
 }) {
   const repo = await makeRepo();
   const core = fakeCore(o.screen ?? AUTO);
@@ -189,7 +190,12 @@ async function dispatched(o: {
       model: "haiku",
       ...(o.limits === undefined ? {} : { limits: o.limits }),
     },
-    { home: base, ledger: LEDGER, sleep: async () => {} },
+    {
+      home: base,
+      ledger: LEDGER,
+      sleep: async () => {},
+      ...(o.ruleCard === undefined ? {} : { ruleCard: o.ruleCard }),
+    },
   );
   core.lose();
   const argv = core.runs[0] as string[];
@@ -285,6 +291,24 @@ describe("a resumed agent", () => {
       "--permission-mode",
       "auto",
     ]);
+  });
+
+  test("a dispatch whose brief carried a rule card comes back with the global instructions off; one without does not (task P29.SS5.SH1.T1)", async () => {
+    const card = await dispatched({
+      ruleCard: () => ["Rule card (Commander)", "  - A made-up rule."],
+    });
+    expect(card.record?.data?.rule_card).toBe(true);
+    expect(card.argv).toContain("--setting-sources");
+    const again = (await resumed(card.repo, card.core)).argv;
+    expect(again[again.indexOf("--setting-sources") + 1]).toBe("project,local");
+    expect(again).toContain("--settings");
+
+    const none = await dispatched({ ruleCard: () => null });
+    expect(none.record?.data?.rule_card).toBeUndefined();
+    expect(none.argv).not.toContain("--setting-sources");
+    expect((await resumed(none.repo, none.core)).argv).not.toContain(
+      "--setting-sources",
+    );
   });
 
   test("a REA task's server and copied skills are given again", async () => {
