@@ -1495,6 +1495,11 @@ local_allowed = false
       ).size,
       logLines: (await stats()).LOG ?? 0,
       decisionsShop: holdsIn(shop, env1),
+      needYouShop:
+        holdsIn(shop, env1) +
+        agents.filter(
+          (a) => a.status === "blocked" && last(a.cwd ?? "") === SHOP,
+        ).length,
       decisionsHere: holdsIn(shop, env1) + holdsIn(docs, env1),
       decisionsSite: twoCores ? holdsIn(site, env2) : 0,
       decisionsAway: twoCores ? holdsIn(site, env2) : 0,
