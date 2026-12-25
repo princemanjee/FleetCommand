@@ -280,11 +280,13 @@ const CHIP_W = 98;
 export function priorityChip(o, t, item, where = "row") {
   const id = `mp-pe-${o.ns}-${where}-prio-${item.id}`, open = U.menu === id;
   const p = priorityOf(o.view.byId, item);
-  const chip = h_flex().id(id).flex_none().when(where === "row", (el) => el.w(o.sel ? CHIP_W : CHIP_W + 50)).h(22).px(T.sp.sm).gap(T.sp.sm).rounded(T.r.chip).items_center().text_size(T.text.xs)
+  // One it has from above says so on the row: "Urgent, from epic"; beside an open panel or in a narrow window an arrow stands
+  // for the words, so the titles keep their room.
+  const worded = !o.sel && (o.host?.layoutW?.() ?? 1000) >= 900;
+  const chip = h_flex().id(id).flex_none().when(where === "row", (el) => el.w(worded ? CHIP_W + 90 : CHIP_W)).h(22).px(T.sp.sm).gap(T.sp.sm).rounded(T.r.chip).items_center().text_size(T.text.xs)
     .child(div().flex_none().size(T.dot).rounded_full().bg(COLOR(p.value)))
     .child(div().flex_none().text_color(p.from ? t.muted : t.foreground).child(WORD(p.value)))
-    // One it has from above says so on the row: "Urgent, epic's"; beside an open panel an arrow stands for the words.
-    .when(where === "row" && Boolean(p.from), (el) => (o.sel ? el.child(div().flex_none().text_color(t.dim).child("↑")) : el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`${levelWord(o, p.from)}'s`))))
+    .when(where === "row" && Boolean(p.from), (el) => el.child(div().flex_none().text_color(t.dim).child(worded ? `from ${levelWord(o, p.from)}` : "↑")))
     .tooltip(p.from ? `${WORD(p.value)}, ${fromWords(o, item)} (${p.from.title})` : `Priority: ${WORD(p.value)}`);
   if (!o.ctx) return chip;
   const live = chip.cursor_pointer().hover((s) => s.bg(t.raised)).on_mouse_down("left", stop).child(iconEl("chevron-down", t.dim, 10));

@@ -14,6 +14,7 @@
 //   install               the mods as they are now put in (then restart)
 //   lag <ms>              (--live) how far the live store is behind the plan's file;   store off | on;   phase <word>
 //   slow <ms>             each save waits this long first (0: none)
+//   look <layout> [theme] fleet-view or fleet-view-lcars, with a theme of Herdr's (hyper-view-dark)
 //   size <width> <height>  the window closed and opened again at that size
 //   away | back         the plan's folder taken away, and put back
 //   anything else         goes to the mouse and keyboard: click, drag, hold, drop, wheel, key, type
@@ -449,6 +450,21 @@ async function step(line: string): Promise<string> {
     case "slow":
       writeFileSync(slowFile, rest);
       return "";
+    case "look": {
+      const [layout, theme] = more as [string, string | undefined];
+      const f = join(appHome, "layouts", `${layout}.json`);
+      if (theme)
+        writeFileSync(
+          f,
+          JSON.stringify({ ...JSON.parse(readFileSync(f, "utf8")), theme }),
+        );
+      // Switched away first: the layout already on screen is not read again.
+      const other = layout === "fleet-view" ? "fleet-view-lcars" : "fleet-view";
+      run(["do", "layout.switch", "--name", other]);
+      await wait(700);
+      const r = run(["do", "layout.switch", "--name", layout]);
+      return r.status === 0 ? "" : `${r.stdout}${r.stderr}`.trim();
+    }
     case "size":
       await close();
       writeFileSync(
