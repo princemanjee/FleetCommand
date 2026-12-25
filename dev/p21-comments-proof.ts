@@ -26,11 +26,13 @@
 // While the Mac's screen is locked a hidden window is given no frames: it draws only when a picture is asked for, and
 // what a draw starts (a read, a command) shows at the next. So a frame is asked for every second while the proof waits.
 //
-// Usage (from a source checkout, on a Mac): bun dev/p21-comments-proof.ts <out folder>
+// Usage (from a source checkout, on a Mac): bun dev/p21-comments-proof.ts <out folder> [numbers]
+// `numbers` takes only 11 to 11e, with no agent, in about a minute.
 // Prints one line per step and `RESULT PASS` or `RESULT FAIL`; exits 0 only on PASS.
 import { spawnSync } from "node:child_process";
 import {
   chmodSync,
+  copyFileSync,
   mkdirSync,
   readFileSync,
   realpathSync,
@@ -72,6 +74,8 @@ import {
 
 const out = resolve(process.argv[2] ?? "p21-comments");
 mkdirSync(out, { recursive: true });
+/** Only pictures 11 to 11e, with no agent, in about a minute. */
+const onlyNumbers = process.argv[3] === "numbers";
 const FAR_TASK = `${SHIP}.T7`;
 const started = Date.now();
 const say = (l: string): void =>
@@ -166,6 +170,8 @@ const comments = (m: Machine, task: string): TaskComment[] =>
 // The window reads its projects from a live store, as a real one does: a FakeStore on 127.0.0.1 holding this proof's
 // plan (as dev/t230-stand-in-plan-window.ts).
 const store = new FakeStore();
+/** What the feed put there, by `<bucket>/<key>`. */
+const held = new Map<string, unknown>();
 const serveStore = () =>
   Bun.serve<{ s: ReturnType<FakeStore["connect"]> }>({
     hostname: "127.0.0.1",
@@ -222,6 +228,13 @@ function addTyping(mod: string) {
     "planview.js",
     "        if (pc.details)",
     "        if (pc.typed) { s.commentBoxes[pc.id].set_value(pc.typed); sendComment(p, s, pc.id, cx); }\n",
+  );
+  // A window that is not in front draws its page again only every 30 s (`refreshPaused` in lib.js), and a hidden one never
+  // is in front. The throwaway copy counts as in front, as the window the owner looks at is.
+  put(
+    "lib.js",
+    "try { return herdrApp.window?.().active === false; }",
+    "return false; ",
   );
   put(
     "planview.js",
@@ -298,9 +311,8 @@ process.exit(await main(a));
   });
   // The watcher's own feed, into the stand-in store: the plan's rows with their comment counts, and the agents' copies,
   // from which the Changes tab reads its files.
-  if (!listBerths(m.repo).some((b) => b.task === TASK))
+  if (!onlyNumbers && !listBerths(m.repo).some((b) => b.task === TASK))
     throw new Error("the agent's copy is not listed");
-  const held = new Map<string, unknown>();
   const feed = createFeed({
     fleetHome: m.core.env.FLEET_HOME as string,
     spacedocks: () => [{ name: "dock", path: m.repo, portable: m.repo }],
@@ -364,6 +376,15 @@ process.exit(await main(a));
     },
   };
 }
+/** What the window shows when a step fails. */
+const failed = (): void => {
+  if (win !== undefined) draw();
+  try {
+    copyFileSync(join(root, "frame.png"), join(out, "failed.png"));
+  } catch {
+    // it never drew
+  }
+};
 const planOf = (m: Machine) => join(m.repo, ".fleet", "ledger", "plan.json");
 /** Has the window draw a frame; nothing before it is open. */
 let draw = (): void => {};
@@ -447,7 +468,7 @@ async function agentOn(m: Machine, task: string) {
     },
   };
 }
-try {
+async function everything() {
   const near = machine("near");
   const far = machine("far");
   const e = far.core.env;
@@ -603,17 +624,40 @@ try {
   await wait(4000);
   w.shot("10-changes");
 
-  // The number on the card with its tab closed: the other card's tab is the open one. The window reads the store every 5
-  // minutes and at once on a click, so the other card is clicked again after each change.
+  await numbers(near, w);
+}
+
+/**
+ * The number on a card whose tab is closed: the other card's tab is the open one. The window reads the store every 5
+ * minutes and at once on a click, so the other card is clicked again after each change.
+ */
+async function numbers(
+  near: Machine,
+  w: Awaited<ReturnType<typeof openWindow>>,
+) {
+  // In a column that the picture holds.
+  near.fleetctl("plan", "set", TASK, "--status", "doing");
   w.do("go:project:dock@plan");
   await wait(1500);
+  const stored = () =>
+    [...held].find(([k]) => k.startsWith("tasks/") && k.endsWith(TASK))?.[1] as
+      | { comments?: number; status?: string }
+      | undefined;
   const number = async (when: string, name: string) => {
     const want = comments(near, TASK).length;
-    await sleep(1500); // the feed's next pass
+    const from = Date.now();
+    await until(
+      `${want} in the store ${when}`,
+      10,
+      () => stored()?.comments === want,
+    );
+    const inStore = Date.now() - from;
     w.do(`plan-comments:${FAR_TASK}`);
     await until(`${want} on the card ${when}`, 20, () => drawn(TASK) === want);
+    say(
+      `${when}: the card says ${want}, as its list; in the store after ${inStore} ms, on the card after ${Date.now() - from} ms`,
+    );
     await wait(1500);
-    say(`${when}: the card says ${drawn(TASK)}, its list has ${want}`);
     w.shot(name);
     return want;
   };
@@ -634,6 +678,10 @@ try {
   writeFileSync(planOf(near), JSON.stringify(plan, null, 2));
   counts.push(await number("after a delete", "11d-number-delete"));
   near.fleetctl("plan", "set", TASK, "--status", "review");
+  // The number stays, so the picture waits for the card to have moved: a click, and time for the page to draw it.
+  await until("the move in the store", 10, () => stored()?.status === "review");
+  w.do(`plan-comments:${FAR_TASK}`);
+  await wait(6000);
   counts.push(await number("after a move to Review", "11e-number-move"));
   const steps = counts.slice(1).map((x, i) => x - (counts[i] ?? 0));
   if (steps.join() !== "1,1,-1,0")
@@ -641,9 +689,18 @@ try {
   const errors = w.errors();
   say(`the window reports ${errors}`);
   if (errors !== '"errors": []') throw new Error("the window has errors");
+}
+
+try {
+  if (onlyNumbers) {
+    const near = machine("near");
+    near.fleetctl("task", "note", TASK, "The first comment", "--by", "proof");
+    await numbers(near, await openWindow(near));
+  } else await everything();
   ok = true;
 } catch (e) {
   say(`FAILED: ${(e as Error).message}`);
+  failed();
 } finally {
   stop.abort();
   await Promise.race([watching, sleep(5000)]).catch(() => {});
