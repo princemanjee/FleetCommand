@@ -423,7 +423,15 @@ describe("the Task comes back in place of the empty terminal", () => {
     };
     const here = run("t1");
     expect((await here.done).how).toBe("resume");
-    expect(here.args[0]).toEqual(["--resume", SID]);
+    // The owner's global instructions are off on a resume too (task P29.SS5.SH1.T1).
+    expect(here.args[0]).toEqual([
+      "--resume",
+      SID,
+      "--setting-sources",
+      "project,local",
+      "--settings",
+      expect.any(String),
+    ]);
     expect(here.c.did("terminal.kill")).toEqual(["t1"]);
     expect(here.c.did("terminal.rm")).toEqual(["t1"]);
 

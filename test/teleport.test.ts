@@ -419,7 +419,18 @@ describe("fleetctl teleport", () => {
     // Resumed on the target into that session, in the target Berth, with the dispatch's labels.
     expect(w.launches.runs).toHaveLength(1);
     const run = w.launches.runs[0] as (typeof w.launches.runs)[number];
-    expect(run.argv).toEqual(["claude", "--resume", ID, "--model", "haiku"]);
+    // The owner's global instructions are off on a resume too (task P29.SS5.SH1.T1).
+    expect(run.argv).toEqual([
+      "claude",
+      "--resume",
+      ID,
+      "--model",
+      "haiku",
+      "--setting-sources",
+      "project,local",
+      "--settings",
+      expect.any(String),
+    ]);
     expect(run.opts.cwd).toBe(targetBerth);
     expect(run.opts.labels).toMatchObject({
       "fleet.task": TASK,

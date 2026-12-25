@@ -272,7 +272,7 @@ describe("a resumed agent", () => {
     expect(modeOf((await resumed(d.repo, d.core)).argv)).toBe("manual");
   });
 
-  test("a dispatch without limits gets none", async () => {
+  test("a dispatch without limits gets none, only the global instructions off (task P29.SS5.SH1.T1)", async () => {
     const d = await dispatched({});
     expect(d.record?.data?.limits).toBeUndefined();
     const { argv } = await resumed(d.repo, d.core);
@@ -284,6 +284,10 @@ describe("a resumed agent", () => {
       "haiku",
       "--permission-mode",
       "auto",
+      "--setting-sources",
+      "project,local",
+      "--settings",
+      expect.any(String),
     ]);
   });
 
