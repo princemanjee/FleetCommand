@@ -268,6 +268,9 @@ try {
     // The store pages a large plan in 32 KB replies: a 2,000-item plan is read over tens of seconds.
     await sleep(26_500);
     shot(`${p.name}-2-plan-30s`);
+    // A large plan is still being read at 30 s: its whole plan shows once the read has ended (about 75 s).
+    await sleep(45_000);
+    shot(`${p.name}-3-plan-75s`);
   }
 } finally {
   await stop();

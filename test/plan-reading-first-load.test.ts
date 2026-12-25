@@ -1,0 +1,105 @@
+// Task P10.SS1.SH1.T230: a Plan page whose project is still being read from the live store says "Reading the plan" and
+// draws no count; once the page's reads have ended it shows the whole plan. A part of the plan is never a whole plan.
+import { afterAll, describe, expect, test } from "bun:test";
+
+// biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
+type Any = any;
+const mod = (f: string) =>
+  new URL(`../mods/fleet-view/${f}`, import.meta.url).href;
+const mock: Any = await import("./herdr-mod-mock.ts");
+const lib: Any = await import(mod("lib.js"));
+const plan: Any = await import(mod("planview.js"));
+const { LiveValues }: Any = await import(mod("livestore.js"));
+// biome-ignore lint/suspicious/noExplicitAny: shared live state of the mod
+const LIVE = (globalThis as any).__fvLive;
+
+const AT = Date.parse("2026-12-25T07:00:00Z");
+const MACHINE = "macstudio";
+
+// Two epics, a feature, a sprint and a task of one spacedock, as the store holds them.
+const rows = [
+  { id: "P1", level: "epic", title: "Planet" },
+  { id: "P1.SS1", level: "feature", parent: "P1", title: "Station" },
+  { id: "P1.SS1.SH1", level: "sprint", parent: "P1.SS1", title: "Ship" },
+  {
+    id: "P1.SS1.SH1.T1",
+    level: "task",
+    parent: "P1.SS1.SH1",
+    title: "Task 1",
+    status: "done",
+  },
+];
+
+// The store holds the first `count` rows of the plan so far.
+function storeWith(count: number) {
+  const v = new LiveValues();
+  for (const x of rows.slice(0, count))
+    v.set("tasks", `${MACHINE}.DeskCam.${x.id}`, x, AT);
+  return v;
+}
+
+// The window's page state: the Plan page is ready once its reads have ended.
+let pageReady = false;
+function joined(v: Any) {
+  LIVE.values = v;
+  LIVE.held = true;
+  LIVE.pages = { ready: () => pageReady };
+  lib.setLiveWho({ here: "prince-desktop", home: null });
+  lib.setLiveState({ phase: "live" });
+}
+
+const cx: Any = {
+  notify() {},
+  timer: { after() {} },
+  spawn: (f: Any) => f(cx),
+};
+const t = new Proxy({}, { get: () => "#000000" });
+
+describe("a Plan page while its project is still being read", () => {
+  test("draws Reading the plan, builds no model and asks no program, from a part of the plan", async () => {
+    const calls: string[][] = [];
+    mock.setExecHandler(async (_c: string, args: string[] = []) => {
+      calls.push([...args]);
+      return new Promise(() => {}); // no program ever answers
+    });
+    pageReady = false;
+    joined(storeWith(2)); // two of the four rows read so far
+    const host: Any = {};
+    const p = {
+      slug: `${MACHINE}:DeskCam`,
+      name: "DeskCam",
+      planItems: rows.slice(0, 2),
+    };
+    plan.planTab(host, t, p, cx);
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    expect(lib.liveReadingPlans()).toBe(true);
+    expect(host.planStates?.[p.slug]?.model ?? null).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
+  test("the whole plan shows once the page's reads have ended", async () => {
+    mock.setExecHandler(async () => new Promise(() => {}));
+    pageReady = true;
+    joined(storeWith(rows.length));
+    const host: Any = {};
+    const p = { slug: `${MACHINE}:DeskCam`, name: "DeskCam", planItems: rows };
+    plan.planTab(host, t, p, cx);
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    expect(lib.liveReadingPlans()).toBe(false);
+    expect(host.planStates[p.slug].model.levelCount.task).toBe(1);
+  });
+
+  test("a page drawn from its cache is ready at once, so its plan shows without a read", () => {
+    pageReady = true;
+    joined(storeWith(rows.length));
+    expect(lib.liveReadingPlans()).toBe(false);
+  });
+});
+
+afterAll(() => {
+  LIVE.values = new LiveValues();
+  LIVE.held = false;
+  LIVE.here = undefined;
+  LIVE.pages = undefined;
+  lib.setLiveState({ phase: null });
+});
