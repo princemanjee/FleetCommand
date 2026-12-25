@@ -3,7 +3,7 @@
 // (the same on Windows, macOS and Linux) and ends it the way a closed agent's tree is ended.
 // bun test test/agent-tree.test.ts
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,12 +14,16 @@ import { runAgentCommand } from "../src/agent-cli.ts";
 import { stopRefusal } from "../src/agent-guard.ts";
 import {
   endTree,
+  HOLD_GUARD,
+  HOLD_MAX_S,
+  holdGuard,
   JOB_AFTER_MS,
   kinFamily,
   leftJobs,
   localTreeHost,
   parseNames,
   parseProcessList,
+  REMOTE_HOLD,
   remoteTreeHost,
   seeTree,
   spareOf,
@@ -529,7 +533,7 @@ describe("another machine's processes", () => {
     const told = () =>
       calls
         .map((c) => c.argv)
-        .filter((a) => a[0] === "kill" || a[0] === "taskkill");
+        .filter((a) => a[0] === "kill" || a[0] === "taskkill" || a[0] === "sh");
     return { client, calls, told };
   }
 
@@ -549,10 +553,10 @@ describe("another machine's processes", () => {
     expect(f.calls.every((c) => c.on === "mac")).toBe(true);
     // Held still first, so none starts another while the rest is told; asked, then let go again.
     expect(f.told()).toEqual([
-      ["kill", "-STOP", "100", "101"],
+      ["sh", "-c", REMOTE_HOLD, "sh", "100", "101"],
       ["kill", "-15", "100", "101"],
       ["kill", "-CONT", "100", "101"],
-      ["kill", "-STOP", "100", "101"],
+      ["sh", "-c", REMOTE_HOLD, "sh", "100", "101"],
       ["kill", "-9", "100", "101"],
     ]);
     expect(r.left.map((p) => `${p.name} ${p.pid}`)).toEqual([
@@ -1394,6 +1398,118 @@ describe("on this machine, with real programs", () => {
     await everyTree("every", localTreeHost, 500);
     // And with no time given at all between the first look and the ending.
     await everyTree("every-at-once", localTreeHost, 0);
+  });
+
+  /** The state letters `ps` gives for these (`T`: held still); none for one that is gone. */
+  const states = (pids: number[]): string[] =>
+    (
+      spawnSync("ps", ["-o", "stat=", "-p", pids.join(",")], {
+        encoding: "utf8",
+      }).stdout ?? ""
+    )
+      .split("\n")
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+  test.skipIf(onWindows)(
+    "a stop that is killed half-way does not leave the programs held still",
+    async () => {
+      const file = join(dir, "half.txt");
+      const top = spawn(process.execPath, [fixture, "2", file], {
+        stdio: "ignore",
+        detached: true,
+      });
+      expect(await until(() => pidsIn(file).length === 4)).toBe(true);
+      const pids = pidsIn(file);
+      started.push(...pids);
+      // A stop that gets as far as holding the tree still, and is ended there.
+      const stopper = spawn(
+        process.execPath,
+        [
+          join(import.meta.dir, "fixtures", "stop-half-way.ts"),
+          String(top.pid),
+        ],
+        { stdio: ["ignore", "pipe", "ignore"] },
+      );
+      let said = "";
+      stopper.stdout?.on("data", (d) => {
+        said += String(d);
+      });
+      expect(await until(() => said.includes("held"))).toBe(true);
+      expect(states(pids).filter((s) => s.startsWith("T")).length).toBe(4);
+      stopper.kill("SIGKILL");
+      // What watches over them sees the stop gone and lets them go again.
+      expect(
+        await until(
+          () => states(pids).filter((s) => s.startsWith("T")).length === 0,
+          5000,
+        ),
+      ).toBe(true);
+      expect(pids.filter(processAlive).length).toBe(4);
+      // And the next stop ends them as usual.
+      const host = localTreeHost();
+      const r = await endTree(
+        host,
+        (await seeTree(host, top.pid as number)) ?? [],
+        {
+          graceMs: 0,
+        },
+      );
+      expect(r.left).toEqual([]);
+      expect(pids.filter(processAlive)).toEqual([]);
+    },
+  );
+
+  test("what is held still is watched over first, and let go by its own machine if the stop dies", async () => {
+    // The watcher waits for the stopping program to be gone, at most a minute, then lets them go.
+    expect(HOLD_GUARD).toContain('kill -0 "$0"');
+    expect(HOLD_GUARD).toContain(`-lt ${HOLD_MAX_S * 5}`);
+    expect(HOLD_GUARD.trim().endsWith('kill -CONT "$@" 2>/dev/null')).toBe(
+      true,
+    );
+    // Another machine lets them go by itself after the same time, apart from the shell that held them.
+    expect(REMOTE_HOLD).toContain(`sleep ${HOLD_MAX_S}; kill -CONT "$@"`);
+    expect(REMOTE_HOLD.trim().endsWith("&")).toBe(true);
+    // The watcher is started before anything is held still.
+    const code = readFileSync(
+      join(import.meta.dir, "..", "src", "agent-tree.ts"),
+      "utf8",
+    );
+    const freeze = code.slice(
+      code.indexOf("freeze: async (pids: number[]) => {"),
+    );
+    expect(freeze.indexOf("holdGuard(pids)")).toBeGreaterThan(0);
+    expect(freeze.indexOf("holdGuard(pids)")).toBeLessThan(
+      freeze.indexOf('"SIGSTOP"'),
+    );
+    expect(typeof holdGuard).toBe("function");
+
+    // The watching is dropped once they are told, and kept when the telling failed.
+    const m = machine({ 100: { ppid: 1, started: "b" } });
+    const log: string[] = [];
+    m.host.freeze = async () => {
+      log.push("hold");
+    };
+    m.host.release = () => {
+      log.push("release");
+    };
+    await endTree(m.host, (await seeTree(m.host, 100)) ?? [], fast);
+    expect(log).toEqual(["hold", "release", "hold", "release"]);
+    const bad = machine({ 100: { ppid: 1, started: "b" } });
+    const kept: string[] = [];
+    bad.host.freeze = async () => {
+      kept.push("hold");
+    };
+    bad.host.release = () => {
+      kept.push("release");
+    };
+    bad.host.end = async () => {
+      throw new Error("could not tell them");
+    };
+    await endTree(bad.host, (await seeTree(bad.host, 100)) ?? [], fast).catch(
+      () => {},
+    );
+    expect(kept).toEqual(["hold"]);
   });
 
   test.skipIf(!onWindows)(

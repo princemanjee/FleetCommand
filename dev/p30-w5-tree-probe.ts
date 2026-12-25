@@ -8,7 +8,8 @@
 //
 //   bun dev/p30-w5-tree-probe.ts [rounds]
 // On another machine, with nothing copied to it:
-//   bun build dev/p30-w5-tree-probe.ts --target=bun --outfile <file> ; ssh <machine> 'bun run -' < <file>
+//   bun build dev/p30-w5-tree-probe.ts --target=bun --outfile <file>
+//   ssh <machine> 'export W5_PROBE_CODE="$(cat)"; bun -e "$W5_PROBE_CODE"' < <file>
 import { spawn, spawnSync } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import { endTree, localTreeHost, seeTree } from "../src/agent-tree.ts";
@@ -20,7 +21,20 @@ if (process.platform === "win32") {
   process.exit(2);
 }
 
-const rounds = Number(process.argv[2] ?? 3);
+// The stop that is ended half-way (see below) is this same program, started again with
+// W5_PROBE_MODE=stopper: it holds the tree under W5_PROBE_ROOT still, says `held`, and stands.
+if (process.env.W5_PROBE_MODE === "stopper") {
+  const host = localTreeHost();
+  host.end = async () => {
+    console.log("held");
+    await new Promise(() => {});
+  };
+  setInterval(() => {}, 1000);
+  const seen = await seeTree(host, Number(process.env.W5_PROBE_ROOT));
+  await endTree(host, seen ?? [], {});
+}
+
+const rounds = Number(process.argv[2] ?? process.env.W5_PROBE_ROUNDS ?? 3);
 const stamp = `${process.pid}-${Date.now()}`;
 
 /** The program text of a tree whose every program carries `mark` in its command line. */
@@ -102,6 +116,67 @@ try {
       );
       endAll(mark);
     }
+  // A stop that is killed between holding the tree still and ending it: the programs must be
+  // let go again, by what the stop set to watch over them.
+  {
+    const mark = `w5probe-half-${stamp}`;
+    const top = start(mark);
+    await sleep(900);
+    const held = () => {
+      const pids = marked(mark);
+      if (pids.length === 0) return 0;
+      const r = spawnSync("ps", ["-o", "stat=", "-p", pids.join(",")], {
+        encoding: "utf8",
+      });
+      return (r.stdout ?? "")
+        .split("\n")
+        .filter((s) => s.trim().startsWith("T")).length;
+    };
+    // The same program again: from its file, or from its text when it was piped in.
+    const code = process.env.W5_PROBE_CODE;
+    const stopper = spawn(
+      process.execPath,
+      code === undefined ? [Bun.main] : ["-e", code],
+      {
+        stdio: ["ignore", "pipe", "ignore"],
+        env: {
+          ...process.env,
+          W5_PROBE_MODE: "stopper",
+          W5_PROBE_ROOT: String(top.pid),
+        },
+      },
+    );
+    let said = "";
+    stopper.stdout?.on("data", (d) => {
+      said += String(d);
+    });
+    for (let i = 0; i < 100 && !said.includes("held"); i++) await sleep(100);
+    const heldStill = held();
+    stopper.kill("SIGKILL");
+    let after = heldStill;
+    const from = Date.now();
+    while (Date.now() - from < 5000) {
+      after = held();
+      if (after === 0) break;
+      await sleep(100);
+    }
+    const alive = marked(mark).length;
+    const ok =
+      said.includes("held") && heldStill > 0 && after === 0 && alive > 0;
+    if (!ok) bad++;
+    console.log(
+      JSON.stringify({
+        os: process.platform,
+        case: "the stop is killed half-way",
+        heldStillWhenKilled: heldStill,
+        stillHeldAfter: after,
+        letGoAfterMs: Date.now() - from,
+        running: alive,
+        ok,
+      }),
+    );
+    endAll(mark);
+  }
 } finally {
   endAll(other);
   await sleep(300);
@@ -109,5 +184,5 @@ try {
     `left of this probe's programs at the end: ${marked(`w5probe-`).filter((p) => marked(stamp).includes(p)).length}`,
   );
 }
-console.log(bad === 0 ? "PASS" : `FAIL: ${bad} of ${rounds * 2} endings`);
+console.log(bad === 0 ? "PASS" : `FAIL: ${bad} of ${rounds * 2 + 1} cases`);
 process.exit(bad === 0 ? 0 : 1);
