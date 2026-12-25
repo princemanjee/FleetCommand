@@ -21,7 +21,13 @@
 // is proven only where a record is: on the machine that built or landed it. A machine that cannot know (origin
 // not reached and nothing recorded here, the branch gone from origin and not here, no start time, a tip on main
 // with no sign of work of its own) says so (`unknown`, with why) and the Task is left as it is; its done status
-// then comes from the machine that landed it, through the shared plan. Standard library only.
+// then comes from the machine that landed it, through the shared plan.
+//
+// Two more rules. The landing's own merge record (`ship.merge` here, since the start, to a commit on the default
+// branch) stands for every commit reported or pushed before it: a reported commit that was rebased with a solved
+// conflict and then merged is itself on no branch for ever, and must not keep the Task open. And nothing is
+// called "not on the default branch" against an old origin/<default>: it is fetched first, and a machine that
+// cannot reach origin says it cannot know. Standard library only.
 import { BERTH_BRANCH_PREFIX, BERTH_PREFIX } from "./berth.ts";
 import { runGitHidden } from "./git-run.ts";
 import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
