@@ -32,6 +32,7 @@ import {
 } from "../src/decision-files.ts";
 import { pushDecisions } from "../src/decision-push.ts";
 import { readLandQueue } from "../src/land.ts";
+import { readOrigin } from "../src/origin-read.ts";
 import { runPlanCommand } from "../src/plan-command.ts";
 import { sharedPlanPath } from "../src/plan-share.ts";
 import {
@@ -207,6 +208,7 @@ describe("a Task whose branch is already on main", () => {
 
   test("bearings closes it as done, accepted in words that say why, in the shared plan too", async () => {
     const { pc } = fleet();
+    await readOrigin(pc); // the watcher reads origin; bearings never does
     const r = await run("bearings", "--root", pc, "--json");
     expect(r.code).toBe(0);
     const t = item(pc, T1);
@@ -227,6 +229,7 @@ describe("a Task whose branch is already on main", () => {
   test("it closes even with the standing order off (merged work is not a decision)", async () => {
     process.env.FLEETCTL_NO_AUTO_APPROVE = "1";
     const { pc } = fleet();
+    await readOrigin(pc);
     const r = await settleReviews(pc);
     expect(r.closed).toEqual([T1]);
     expect(r.accepted).toEqual([]);
@@ -237,6 +240,7 @@ describe("a Task whose branch is already on main", () => {
     const { pc, mac } = fleet();
     // The Mac lands nothing new: it only sees T1 is merged. The PC has not read its bearings yet.
     process.env.FLEETCTL_NO_AUTO_APPROVE = "1";
+    await readOrigin(mac);
     await settleReviews(mac);
     expect(commitDecisions(mac).committed).toBe(true);
     expect(pushDecisions(mac).line).toMatch(/pushed/);
@@ -580,6 +584,7 @@ describe("work that waits for the owner is never accepted automatically (P4.SS1.
 
   test("the ordinary finished Task beside them is still accepted", async () => {
     const { pc } = fleet();
+    await readOrigin(pc);
     patch(pc, T3, { desc: "the owner signs off" });
     const r = await settleReviews(pc);
     expect(r.accepted).toEqual([T2]);

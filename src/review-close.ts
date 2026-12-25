@@ -35,11 +35,8 @@ import { runGitHidden } from "./git-run.ts";
 import { holdTask } from "./hold.ts";
 import { autoLandOn } from "./land.ts";
 import { type LedgerRecord, ledgerPath, readLedger } from "./ledger.ts";
-import {
-  fetchForSweep,
-  type MergedProofInput,
-  mergedProof,
-} from "./merged-proof.ts";
+import { type MergedProofInput, mergedProof } from "./merged-proof.ts";
+import { originFresh, readOriginRead } from "./origin-read.ts";
 import {
   acceptItem,
   moveItem,
@@ -76,6 +73,8 @@ export interface SettleResult {
    * They go on through the other rules like any Task in review.
    */
   unproven: Array<{ task: string; why: string }>;
+  /** When the watcher last read origin.s default branch here, ISO; left out when it never did. */
+  originRead?: string;
 }
 
 function git(root: string, args: string[]): { ok: boolean; out: string } {
@@ -167,16 +166,17 @@ export async function settleReviews(
     // no ledger here: the branches alone say what is known
   }
   const tasks = reviewTasks(plan);
-  // Origin's default branch is fetched once for the sweep: "not on main" is said only of main as origin has it
-  // now, and a machine that cannot reach origin says it cannot know (task P30.SS1.SH1.T67).
-  const fresh = tasks.length > 0 ? fetchForSweep(root) : undefined;
+  // The sweep never asks origin (task P30.SS1.SH1.T67): the watcher reads it, and what it read says what may be
+  // gone by here. With no reading, or an old one, a Task that is not proven merged is "cannot know".
+  const seen = readOriginRead(root);
+  if (tasks.length > 0 && seen.main !== undefined) out.originRead = seen.main;
   for (const t of tasks) {
     // (1) Proven on main (its last reported commit and every known tip, and a commit of its own): done
     // everywhere, whatever else. A machine that cannot tell leaves it and says why (task P30.SS1.SH1.T67).
     const proof = mergedProof(root, t.id, {
       records,
       since: Date.parse(t.started ?? "") || 0,
-      ...(fresh === undefined ? {} : { fresh }),
+      ...originFresh(seen, t.id),
     });
     if (!proof.merged && proof.unknown)
       out.unproven.push({ task: t.id, why: proof.why });

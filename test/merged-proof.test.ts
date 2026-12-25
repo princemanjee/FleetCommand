@@ -23,13 +23,14 @@ import {
   mergedProof,
   ownChangedFiles,
 } from "../src/merged-proof.ts";
+import { originFresh, readOrigin, readOriginRead } from "../src/origin-read.ts";
 import {
   type Plan,
   planPath,
   readPlan,
   stampStatus,
 } from "../src/plan-store.ts";
-import { settleReviews } from "../src/review-close.ts";
+import { settleReviews as sweep } from "../src/review-close.ts";
 
 setDefaultTimeout(60_000);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "fc-merged-proof-")));
@@ -192,6 +193,12 @@ function squash(builder: string): void {
   git(builder, "merge", "-q", "--squash", BRANCH);
   git(builder, "commit", "-q", "-m", `${T}: Build the store`);
   git(builder, "push", "-q", "origin", "main");
+}
+
+/** The watcher's reading of origin, then the sweep that `fleetctl bearings` runs (it never asks origin itself). */
+async function settleReviews(root: string) {
+  await readOrigin(root);
+  return sweep(root);
 }
 
 const status = (root: string) =>
@@ -867,6 +874,22 @@ describe("a squash merge whose file main changes afterwards", () => {
     expect(p).toMatchObject({ merged: false, unknown: false });
     expect((await settleReviews(rog)).unproven).toEqual([]);
   });
+
+  test("a one-file branch never merged, while a commit on main changes the same file to other content, is not merged and is not listed", async () => {
+    const { builder, rog } = dispatched();
+    build(builder);
+    git(builder, "checkout", "-q", "main");
+    writeFileSync(join(builder, "store.txt"), "another Task's own store\n");
+    git(builder, "add", "store.txt");
+    git(builder, "commit", "-q", "-m", "another Task writes the same file");
+    git(builder, "push", "-q", "origin", "main");
+    git(rog, "fetch", "-q", "origin");
+    const p = mergedProof(rog, T, { since });
+    expect(p).toMatchObject({ merged: false, unknown: false });
+    expect(p.why).toContain("is not on main");
+    expect((await settleReviews(rog)).unproven).toEqual([]);
+    expect(status(rog)).toBe("review");
+  });
 });
 
 describe("what counts as work since the Task was last started", () => {
@@ -947,12 +970,21 @@ describe("a landing that cannot reach origin", () => {
   });
 });
 
+/** A path as git's shell reads it on every system: forward slashes (it eats a backslash). */
+const fwd = (path: string) => path.replaceAll("\\", "/");
+/** The command git runs for a script at `path`: through sh, the path quoted. */
+const viaSh = (path: string) => `sh "${fwd(path)}"`;
+
 describe("a sweep over many Tasks", () => {
   const COUNT = 25;
   const ids = Array.from({ length: COUNT }, (_, i) => `P28.SS1.SH1.T${i + 1}`);
 
   /** 25 Tasks in review, each built and pushed; the first five merged. `rog` counts each time origin is asked. */
-  function fleet(): { rog: string; calls: () => number } {
+  function fleet(): {
+    rog: string;
+    calls: () => number;
+    slowFrom: (call: number) => void;
+  } {
     const { builder, rog } = dispatched();
     for (const id of ids) {
       git(builder, "checkout", "-q", "-b", `sweep/${id}`, "main");
@@ -988,49 +1020,105 @@ describe("a sweep over many Tasks", () => {
       ...ids.map((id, i) => ({ ...one, id, ref: i + 1 })),
     ];
     writeFileSync(planPath(rog), `${JSON.stringify(p, null, 1)}\n`);
-    // Every time this machine asks origin (a fetch or an ls-remote), one line is written.
+    // A stand-in for origin: every time this machine asks it (an ls-remote or a fetch) one line is written,
+    // and from the call numbered in `slow` on (counted from 0) it does not answer in time.
     const log = join(base, `asked${n}.log`);
+    const slow = join(base, `slow-from${n}`);
     const pack = join(base, `upload-pack${n}.sh`);
     writeFileSync(
       pack,
-      `#!/bin/sh\necho asked >> "${log}"\nexec git-upload-pack "$@"\n`,
+      [
+        "#!/bin/sh",
+        `n=$(wc -l < "${fwd(log)}" | tr -d ' ')`,
+        `echo asked >> "${fwd(log)}"`,
+        `if [ "$n" -ge "$(cat "${fwd(slow)}")" ]; then sleep 4 >/dev/null 2>&1; exit 1; fi`,
+        'exec git upload-pack "$@"',
+        "",
+      ].join("\n"),
       { mode: 0o755 },
     );
     writeFileSync(log, "");
-    git(rog, "config", "remote.origin.uploadpack", pack);
+    writeFileSync(slow, "9999\n");
+    git(rog, "config", "remote.origin.uploadpack", viaSh(pack));
     return {
       rog,
       calls: () => readFileSync(log, "utf8").split("\n").filter(Boolean).length,
+      slowFrom: (call: number) => writeFileSync(slow, `${call}\n`),
     };
   }
 
-  test("asks origin once, whatever the number of Tasks, and is done in under 5 s", async () => {
+  test("the sweep never asks origin: 25 Tasks are swept in under 5 s on what the watcher read", async () => {
     const { rog, calls } = fleet();
-    const t0 = performance.now();
-    const r = await settleReviews(rog);
-    const took = performance.now() - t0;
-    expect(calls()).toBe(1);
+    // Nothing read yet: the sweep asks nobody, closes nothing and says why.
+    let t0 = performance.now();
+    const first = await sweep(rog);
+    expect(performance.now() - t0).toBeLessThan(5000);
+    expect(calls()).toBe(0);
+    expect(first.closed).toEqual([]);
+    expect(first.unproven.length).toBe(COUNT);
+    expect(first.unproven[0]?.why).toContain("has not been read");
+    expect(first.originRead).toBeUndefined();
+    // The watcher's pass: one ls-remote, main, and the 25 branches five at a time.
+    const read = await readOrigin(rog);
+    expect(read).toMatchObject({ ok: true, left: [] });
+    expect(read.read.length).toBe(COUNT);
+    const asked = calls();
+    expect(asked).toBe(1 + 1 + COUNT / 5);
+    t0 = performance.now();
+    const r = await sweep(rog);
+    expect(performance.now() - t0).toBeLessThan(5000);
+    expect(calls()).toBe(asked);
     expect(r.closed.sort()).toEqual(ids.slice(0, 5).sort());
-    expect(took).toBeLessThan(5000);
-    // A second sweep over the 20 left asks once more, and no more.
-    await settleReviews(rog);
-    expect(calls()).toBe(2);
+    expect(r.unproven).toEqual([]);
+    expect(Date.now() - Date.parse(r.originRead ?? "")).toBeLessThan(60_000);
   });
 
-  test("an origin that never answers holds the sweep up for the 10 s limit, once, and every Task is left", async () => {
-    const { rog } = fleet();
-    git(rog, "fetch", "-q", "origin");
-    const hang = join(base, `hang${n}.sh`);
-    writeFileSync(hang, "#!/bin/sh\nexec sleep 40\n", { mode: 0o755 });
-    git(rog, "config", "remote.origin.uploadpack", hang);
+  test("a slow origin: each finished group is kept, the next pass goes on from there, and the sweep answers at once", async () => {
+    const { rog, calls, slowFrom } = fleet();
+    // The ls-remote, main and the first two groups arrive; after that origin does not answer in time.
+    slowFrom(4);
+    const cut = await readOrigin(rog, { timeoutMs: 1500, budgetMs: 2500 });
+    expect(cut.ok).toBe(true);
+    expect(cut.read).toEqual(ids.slice(0, 10));
+    expect(cut.left.length).toBe(15);
+    // The sweep does not wait for origin: it goes by the ten that were read, and says so of the rest.
+    const before = calls();
     const t0 = performance.now();
-    const r = await settleReviews(rog);
-    const took = performance.now() - t0;
-    expect(took).toBeGreaterThan(9000);
-    expect(took).toBeLessThan(15000);
-    expect(r.closed).toEqual([]);
-    expect(r.unproven.length).toBe(COUNT);
-    expect(r.unproven[0]?.why).toContain("origin could not be reached");
+    const r = await sweep(rog);
+    expect(performance.now() - t0).toBeLessThan(5000);
+    expect(calls()).toBe(before);
+    expect(r.closed.sort()).toEqual(ids.slice(0, 5).sort());
+    expect(r.unproven.map((u) => u.task).sort()).toEqual(ids.slice(10).sort());
+    expect(r.unproven[0]?.why).toContain("has not been read");
+    // Origin answers again: the five read and still in review are not fetched again, the 15 left are.
+    slowFrom(9999);
+    const rest = await readOrigin(rog);
+    expect(rest).toMatchObject({ ok: true, left: [] });
+    expect(rest.read.length).toBe(20);
+    expect(calls() - before).toBe(1 + 15 / 5);
+    expect((await sweep(rog)).unproven).toEqual([]);
+  });
+
+  test("an origin that does not answer at all changes nothing, and an old reading is not gone by", async () => {
+    const { rog, slowFrom } = fleet();
+    await readOrigin(rog);
+    const kept = readFileSync(
+      join(rog, ".fleet", "ledger", "origin-read.json"),
+      "utf8",
+    );
+    slowFrom(0);
+    const r = await readOrigin(rog, { timeoutMs: 1500, budgetMs: 2500 });
+    expect(r).toMatchObject({ ok: false, read: [] });
+    expect(
+      readFileSync(join(rog, ".fleet", "ledger", "origin-read.json"), "utf8"),
+    ).toBe(kept);
+    const seen = readOriginRead(rog);
+    const id = ids[10] as string;
+    expect(originFresh(seen, id)).toEqual({ fresh: true });
+    const later = originFresh(seen, id, Date.now() + 3 * 3600_000);
+    expect(later.fresh).toBe(false);
+    expect(later.unreached).toContain("3 h ago");
+    expect(originFresh(seen, "P28.SS1.SH1.T99").fresh).toBe(false);
   });
 });
 
