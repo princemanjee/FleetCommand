@@ -424,7 +424,7 @@ export async function routeCheckPass(
         gate: createWakeGate(client, { fleetHome }),
       });
       if ("delivered" in r) wake = "delivered";
-      else if (r.held !== "nothing-queued") wake = "waiting";
+      else if ("handed" in r || r.held !== "nothing-queued") wake = "waiting";
     } catch {
       /* the wake stays queued; the watcher retries */
     } finally {

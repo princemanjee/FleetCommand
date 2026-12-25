@@ -196,8 +196,11 @@ import {
 import { writeTokenRecords } from "./token-ledger.ts";
 import { getVersion } from "./version.ts";
 import { monitorSpacedock } from "./vice-admiral.ts";
+import { noteWakes, wakesWaiting, whyWaiting } from "./wake-late.ts";
 import {
+  type DeliveryResult,
   deliverWakes,
+  deliveryDue,
   enqueueWake,
   giveBackClaims,
   type IdleTracker,
@@ -726,7 +729,20 @@ async function deliverQueued(
   if (back > 0)
     o.log?.(`${back} wake(s) back in the queue: claimed and never sent`);
   if (pendingCount(wakes) === 0) idle.since = undefined;
-  if (o.connect === null || pendingCount(wakes) === 0) return;
+  /** How many wait and why, for doctor and FleetView's bar; never stops a delivery. */
+  const note = (r: DeliveryResult | Error): void => {
+    try {
+      const home = o.fleetHome ?? getFleetHome();
+      noteWakes(home, wakesWaiting(home, whyWaiting(r)));
+    } catch (e) {
+      o.log?.(`wakes.json: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+  if (o.connect === null) return;
+  if (!deliveryDue(wakes, idle)) {
+    note({ held: "nothing-queued" });
+    return;
+  }
   let session: Awaited<ReturnType<typeof connectHc>> | undefined;
   try {
     session = await connectHc({ timeoutMs: 5000, ...o.connect });
@@ -739,6 +755,9 @@ async function deliverQueued(
       gate: createWakeGate(client, { ...homeOpt(o), log: o.log }),
       ...(o.wakeIdleMs === undefined ? {} : { idleMs: o.wakeIdleMs }),
     });
+    note(r);
+    if ("handed" in r)
+      o.log?.(`handed ${r.handed} wake(s) to the First Mate's machine`);
     if ("delivered" in r) {
       o.log?.(`delivered ${r.delivered} wake(s)`);
       // The First Mate now knows the state: the change check's next sweep compares against this (task P15.SS1.SH1.T1).
@@ -759,6 +778,7 @@ async function deliverQueued(
       }
     }
   } catch (e) {
+    note(e instanceof Error ? e : new Error(String(e)));
     o.log?.(
       `wake delivery: ${e instanceof Error ? e.message : String(e)}; will retry`,
     );

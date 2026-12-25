@@ -7,11 +7,16 @@
 //
 // Before a delivery, each queued report or finding is judged twice:
 //   1. Is it over? Only the ledger that holds its record can say so, by what stands after it there: its key or finding
-//      resolved, or, for a `done` only, its Task landed or accepted into the landing queue. The plan is not asked: it
-//      cannot say whether a Task was done before or after a report, and a done Task dispatched again stays done in it.
-//      Such a wake leaves the queue untold.
-//   2. Was it told? The First Mate's own machine keeps what the First Mate was told, `watcher/wake/told.json`. The sending
-//      machine asks it (`fleetctl wake ask`, run there through herdr-core), sends, then confirms (`fleetctl wake told`).
+//      resolved, or, for a `done` only, its Task landed. A `done` whose Task is only queued to land is told. The plan is
+//      not asked: it cannot say whether a Task was done before or after a report, and a done Task dispatched again stays
+//      done in it. Such a wake leaves the queue untold.
+//   2. Was it told? The First Mate's own machine keeps what the First Mate was told, `watcher/wake/told.json`. The sender
+//      asks it, sends, then confirms.
+//
+// Another machine's wakes come through the queue here (`fleetctl wake hand`, src/wake-queue.ts), each with that
+// machine's name and count. Only that machine can judge them, so while they wait here it takes back what is over there.
+// Where the fleetctl on the First Mate's machine is too old for that, the other machine asks and confirms from afar
+// (`fleetctl wake ask`, `fleetctl wake told`) and sends by itself.
 //
 // A report is named by its record's id: the same record in two ledgers is one thing, and every new report is news, the
 // same words again too. What was said to its Task in between may stand in another machine's ledger, so this one cannot
@@ -34,7 +39,7 @@ import { getFleetHome, listSpacedocks } from "./fleet-home.ts";
 import { fleetctlOn, remoteProgram } from "./fleets.ts";
 import { createHcClient, type HcClient } from "./herdr/client.ts";
 import { connectHc } from "./herdr/transport.ts";
-import { LAND_LANDED_EVENT, LAND_QUEUED_EVENT } from "./land.ts";
+import { LAND_LANDED_EVENT } from "./land.ts";
 import {
   type LedgerRecord,
   ledgerPath,
@@ -45,7 +50,16 @@ import { joinPath, type Platform } from "./paths.ts";
 import { REPORT_KIND, RESOLVED } from "./report.ts";
 import { execOnSector, listSectors } from "./sector.ts";
 import { VICE_FINDING_KIND } from "./vice-admiral.ts";
-import type { WakeEntry, WakeGate } from "./wake-queue.ts";
+import {
+  enqueueWake,
+  type HandReceipt,
+  type WakeEntry,
+  type WakeGate,
+  wakeComesHome,
+  wakeQueuePaths,
+  wakeState,
+  withdrawWakes,
+} from "./wake-queue.ts";
 
 /** How long a thing asked for stays reserved for the machine that asked, unless it confirms or lets go. */
 export const LEASE_MS = 2 * 60_000;
@@ -64,8 +78,10 @@ export interface Offer {
   task?: string;
   state: string;
   key?: string;
-  /** How often a finding was resolved before this record, by the asker's own ledger; 0 for a report. */
+  /** How often a finding was resolved before this record, by the ledger of its machine; 0 for a report. */
   count: number;
+  /** That machine, when it is not the asker: it handed the wake over. */
+  machine?: string;
 }
 
 /** `tell` it; it is `over`; it was `told`; or another machine is telling it now, so `wait`. */
@@ -133,9 +149,6 @@ function resolves(r: LedgerRecord, o: Offer): boolean {
   return o.kind === VICE_FINDING_KIND || reportOf(r, o);
 }
 
-const queuedToLand = (r: LedgerRecord, o: Offer): boolean =>
-  r.kind === LAND_QUEUED_EVENT && same(r.data?.task, o.task);
-
 const landed = (r: LedgerRecord, o: Offer): boolean =>
   (r.kind === "ship.merge" || r.kind === LAND_LANDED_EVENT) &&
   same(r.data?.task, o.task);
@@ -150,23 +163,8 @@ export function judge(
   const before = records.slice(0, at);
   const after = records.slice(at + 1);
   const isDone = o.kind === REPORT_KIND && o.state === "done";
-  // A Task goes into the landing queue when it is accepted, and again by itself for a retry or a later report. Only
-  // its first time, after its first `done`, is surely an acceptance of this one.
-  const first =
-    isDone &&
-    !before.some(
-      (r) =>
-        queuedToLand(r, o) ||
-        landed(r, o) ||
-        (reportOf(r, o) && r.data?.state === "done"),
-    );
   return {
-    over: after.some(
-      (r) =>
-        resolves(r, o) ||
-        (isDone && landed(r, o)) ||
-        (first && queuedToLand(r, o)),
-    ),
+    over: after.some((r) => resolves(r, o) || (isDone && landed(r, o))),
     count:
       o.kind === VICE_FINDING_KIND
         ? before.filter((r) => resolves(r, o)).length
@@ -245,7 +243,7 @@ export interface ToldMessage {
   by: string;
   machine: string;
   /** Things the First Mate was sent. */
-  told: { thing: string; count: number }[];
+  told: { thing: string; count: number; machine?: string }[];
   /** Things asked for and not sent. */
   letGo: string[];
 }
@@ -280,15 +278,15 @@ export async function answerWakeAsk(
   o: AskOptions = {},
 ): Promise<Record<string, Verdict>> {
   const file = toldFile(homeOf(o));
-  const machine = canonHost(m.machine);
-  // A finding told by another machine than the asker, which never had it at that telling: is it still open where it was told?
+  const machineOf = (x: Offer): string => canonHost(x.machine ?? m.machine);
+  // A finding told by another machine than the offer's, which never had it at that telling: is it still open where it was told?
   // Asked before the lock is taken, since it may take a while.
   const ask = new Map<string, Offer[]>();
   const known = readTold(file);
   for (const x of m.offers) {
     const was = known.get(thingOf(x));
     if (x.kind === REPORT_KIND) continue; // the same record: nothing to ask
-    if (was?.by === undefined || machine in was.counts) continue;
+    if (was?.by === undefined || machineOf(x) in was.counts) continue;
     const list = ask.get(was.by) ?? [];
     list.push({ ...x, count: was.counts[was.by] ?? -1 });
     ask.set(was.by, list);
@@ -314,6 +312,7 @@ export async function answerWakeAsk(
     const out: Record<string, Verdict> = {};
     for (const x of m.offers) {
       const thing = thingOf(x);
+      const machine = machineOf(x);
       const was = told.get(thing) ?? { counts: {} };
       if (
         was.lease !== undefined &&
@@ -351,12 +350,18 @@ export async function answerWakeTold(
   o: HomeOptions = {},
 ): Promise<void> {
   const file = toldFile(homeOf(o));
-  const machine = canonHost(m.machine);
   await withLedgerLock(file, LOCK, () => {
     const told = readTold(file);
+    const now = new Map<string, Told>();
     for (const x of m.told) {
-      told.delete(x.thing); // to the end: the newest telling
-      told.set(x.thing, { by: machine, counts: { [machine]: x.count } });
+      const machine = canonHost(x.machine ?? m.machine);
+      // One finding of two machines in one telling: each keeps its own count.
+      const counts = { ...now.get(x.thing)?.counts, [machine]: x.count };
+      now.set(x.thing, { by: machine, counts });
+    }
+    for (const [thing, t] of now) {
+      told.delete(thing); // to the end: the newest telling
+      told.set(thing, t);
     }
     for (const thing of m.letGo) {
       const was = told.get(thing);
@@ -368,6 +373,42 @@ export async function answerWakeTold(
   });
 }
 
+export interface HandMessage {
+  machine: string;
+  /** Wakes for the queue here. */
+  put: WakeEntry[];
+  /** Ids to take out of it untold. */
+  over: string[];
+  /** Ids handed earlier. */
+  ask: string[];
+}
+
+/** On the First Mate's machine: takes the wakes into its queue, each id once. The receipt says where each one is. */
+export function answerWakeHand(
+  m: HandMessage,
+  o: HomeOptions = {},
+): HandReceipt["states"] {
+  const paths = wakeQueuePaths(homeOf(o));
+  const me = machineName(o);
+  const states: HandReceipt["states"] = {};
+  const put = m.put.filter(
+    (e) => typeof e?.id === "string" && typeof e.line === "string",
+  );
+  for (const e of put) {
+    const { from = canonHost(m.machine), count, ...rest } = e;
+    // One that comes home is judged by this machine's own ledger again.
+    if (from === me) wakeComesHome(paths, rest);
+    else enqueueWake(paths, { ...rest, from, count });
+  }
+  const over = new Set(m.over);
+  if (over.size > 0) withdrawWakes(paths, (e) => over.has(e.id));
+  for (const id of [...put.map((e) => e.id), ...m.ask]) {
+    const s = wakeState(paths, id);
+    if (s !== undefined) states[id] = s;
+  }
+  return states;
+}
+
 // ---------------------------------------------------------------------------
 // Between machines
 
@@ -377,6 +418,11 @@ export type OnMachine = (
   args: string[],
   input: string,
 ) => Promise<string>;
+
+/** The fleetctl there does not know the command: it is older than this one. */
+export class TooOld extends Error {}
+/** The exit code of a fleetctl given a command it does not know. */
+const USAGE_EXIT = 2;
 
 function overCore(client: HcClient, seconds: number): OnMachine {
   return async (machine, args, input) => {
@@ -390,10 +436,12 @@ function overCore(client: HcClient, seconds: number): OnMachine {
       timeout: seconds,
       input: new TextEncoder().encode(input),
     });
-    if (r.timedOut || r.code !== 0)
-      throw new Error(
-        `fleetctl ${args.join(" ")} ${r.timedOut ? "timed out" : `exited ${r.code}`}`,
-      );
+    if (r.timedOut || r.code !== 0) {
+      const line = `fleetctl ${args.join(" ")} on ${machine} ${r.timedOut ? "timed out" : `exited ${r.code}`}`;
+      throw !r.timedOut && r.code === USAGE_EXIT
+        ? new TooOld(line)
+        : new Error(line);
+    }
     return new TextDecoder().decode(r.stdout);
   };
 }
@@ -442,6 +490,51 @@ export function createWakeGate(
     o.onMachine ??
     (client === undefined ? undefined : overCore(client, ASK_SECONDS));
   return {
+    async hand(machine, entries, handed, back) {
+      if (run === undefined) return undefined;
+      const read = ledgers(o);
+      const over: WakeEntry[] = [];
+      /** The wake with its count, or undefined when it is over. */
+      const judged = (e: WakeEntry): WakeEntry | undefined => {
+        const x = offerOf(e);
+        if (x === undefined || e.from !== undefined) return e;
+        const j = judge(x, read(x));
+        if (!j.over) return { ...e, count: j.count };
+        over.push(e);
+        return undefined;
+      };
+      const put = entries.map(judged).filter((e) => e !== undefined);
+      const ask = handed.map(judged).filter((e) => e !== undefined);
+      const message: HandMessage = {
+        machine: me,
+        put,
+        over: [...over, ...back].map((e) => e.id),
+        ask: ask.map((e) => e.id),
+      };
+      let states: HandReceipt["states"] = {};
+      if (put.length + ask.length + handed.length + back.length > 0)
+        try {
+          const line = lastLine(
+            await run(machine, ["wake", "hand"], JSON.stringify(message)),
+          );
+          if (typeof line !== "object" || line === null)
+            throw new Error(`${machine} gave no receipt`);
+          states = line as HandReceipt["states"];
+        } catch (e) {
+          if (e instanceof TooOld) return undefined;
+          throw e;
+        }
+      // A wake that left the queue is no change for the next sweep to tell.
+      try {
+        forgetQueued(
+          homeOf(o),
+          entries.map((e) => e.id),
+        );
+      } catch {
+        // at worst one sweep tells it
+      }
+      return { over, states };
+    },
     async ask(entries, machine) {
       const verdicts = new Map<string, Verdict>();
       // One thing twice in one batch: the newest speaks for it.
@@ -450,13 +543,19 @@ export function createWakeGate(
       for (const e of entries) {
         const x = offerOf(e);
         if (x === undefined) continue;
-        const j = judge(x, read(x));
-        x.count = j.count;
-        if (j.over) {
-          verdicts.set(x.id, "over");
-          continue;
+        if (e.from !== undefined) {
+          x.machine = e.from;
+          x.count = e.count ?? 0;
+        } else {
+          const j = judge(x, read(x));
+          x.count = j.count;
+          if (j.over) {
+            verdicts.set(x.id, "over");
+            continue;
+          }
         }
-        const thing = thingOf(x);
+        // Two machines' counts are not compared: each speaks for its own.
+        const thing = `${x.machine ?? ""} ${thingOf(x)}`;
         const other = newest.get(thing);
         const older = other !== undefined && other.count > x.count ? x : other;
         if (older !== undefined) verdicts.set(older.id, "told");
@@ -511,7 +610,11 @@ export function createWakeGate(
             machine: me,
             told: mine
               .filter((x) => gone.has(x.id))
-              .map((x) => ({ thing: thingOf(x), count: x.count })),
+              .map((x) => ({
+                thing: thingOf(x),
+                count: x.count,
+                ...(x.machine === undefined ? {} : { machine: x.machine }),
+              })),
             letGo: mine.filter((x) => !gone.has(x.id)).map(thingOf),
           };
           try {
