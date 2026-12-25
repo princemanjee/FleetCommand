@@ -554,6 +554,8 @@ export interface WatchOptions {
    * from where they were. Runs only on a machine that joined (`fleetctl livestore join`); `null` never.
    */
   liveFeed?: Partial<FeedOptions> | null;
+  /** Tests: the stores' password for the feeds' thread, in place of the ones in the secret store. */
+  feedPassword?: string;
   /**
    * The delta sync (task P30.SS1.SH1.T15): this machine's full copy, kept in step with the master. Runs only on a machine
    * that joined (`fleetctl delta join`); `null` never.
@@ -1442,6 +1444,7 @@ export async function runWatcher(o: WatchOptions = {}): Promise<WatchResult> {
     ...(o.log !== undefined ? { log: o.log } : {}),
     ...(o.liveFeed !== undefined ? { liveFeed: o.liveFeed } : {}),
     ...(o.deltaSync !== undefined ? { deltaSync: o.deltaSync } : {}),
+    ...(o.feedPassword !== undefined ? { password: o.feedPassword } : {}),
   });
   try {
     while (!stop.signal.aborted) {

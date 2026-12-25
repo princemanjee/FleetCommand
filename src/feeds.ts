@@ -51,7 +51,7 @@ export interface FeedsOptions {
   liveFeed?: Partial<FeedOptions> | null;
   /** `null`: no delta sync. */
   deltaSync?: null;
-  /** Tests: the delta sync's password, in place of the one in the secret store. */
+  /** Tests: both stores' password, in place of the ones in the secret store. */
   password?: string;
   /** Tests: the file the thread runs, in place of this program's own. */
   entry?: string;
@@ -114,15 +114,17 @@ export function runFeeds(o: FeedsOptions): { stop(): Promise<void> } {
     watcher: { pid: process.pid, startedAt },
     stats: stats(),
   });
+  const password =
+    o.password === undefined
+      ? {}
+      : { password: async () => o.password as string };
   const delta: DeltaWatch | null =
     o.deltaSync === null
       ? null
       : createDeltaWatch({
           fleetHome: o.fleetHome,
           ...(o.log !== undefined ? { log: o.log } : {}),
-          ...(o.password !== undefined
-            ? { password: async () => o.password as string }
-            : {}),
+          ...password,
           feed: { agentPass, spendPass, machinePass },
         });
 
@@ -142,6 +144,7 @@ export function runFeeds(o: FeedsOptions): { stop(): Promise<void> } {
         agentPass,
         spendPass,
         machinePass,
+        ...password,
         ...o.liveFeed,
       });
       if (live !== null && !first)
@@ -157,6 +160,8 @@ export function runFeeds(o: FeedsOptions): { stop(): Promise<void> } {
   let stopped = false;
   let written = false;
   let pushing: Promise<void> | undefined;
+  /** The push that carries the summaries a burst held back. */
+  let later: ReturnType<typeof setTimeout> | undefined;
   /** Send what was written; what is written meanwhile goes in the next round. */
   const push = () => {
     written = true;
@@ -164,7 +169,12 @@ export function runFeeds(o: FeedsOptions): { stop(): Promise<void> } {
     pushing = (async () => {
       while (written && !stopped) {
         written = false;
-        await Promise.all([live?.push(), delta?.push()]);
+        const left = await Promise.all([live?.push(), delta?.push()]);
+        const wait = Math.max(...left.map((l) => l ?? 0));
+        if (wait > 0) {
+          clearTimeout(later);
+          later = setTimeout(push, wait);
+        }
         await Bun.sleep(PUSH_GAP_MS);
       }
     })().finally(() => {
@@ -195,6 +205,7 @@ export function runFeeds(o: FeedsOptions): { stop(): Promise<void> } {
     async stop() {
       stopped = true;
       clearInterval(timer);
+      clearTimeout(later);
       records.close();
       await pushing?.catch(() => {});
       await passing?.catch(() => {});
