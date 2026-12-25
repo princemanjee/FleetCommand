@@ -37,6 +37,7 @@ import { type OpenTunnel, type Tunnel, takeLock } from "./memory-remote.ts";
 import { joinPath, type Platform } from "./paths.ts";
 import { readSecret, type SecretBackend } from "./secret-store.ts";
 import { localSectorName } from "./sector-names.ts";
+import { sshDestinationArgs } from "./ssh-target.ts";
 import { refuseRealWrite } from "./test-guard.ts";
 
 /** Hindsight did not answer (down, timed out, tunnel unreachable): queued entries stay on disk. */
@@ -408,7 +409,7 @@ export function hindsightTunnelArgv(
     ...(port === undefined ? [] : ["-p", port]),
     "-L",
     `127.0.0.1:${localPort}:${remote.host}:${remote.port}`,
-    host,
+    ...sshDestinationArgs(host),
   ];
 }
 
