@@ -129,6 +129,28 @@ const shot = (name: string) => {
 let framed = 0;
 // The store answers from this program, so a picture is waited for without holding the program up. How long the slowest one
 // took and the window's lowest priority say whether the window itself was kept from running.
+/** The window's processor time so far (seconds) and its memory (MB); null where the system does not say. */
+const usage = (): { cpu: number; mb: number } | null => {
+  if (!win?.pid) return null;
+  const r =
+    process.platform === "win32"
+      ? spawnSync(
+          "powershell",
+          [
+            "-NoProfile",
+            "-Command",
+            `$p = Get-Process -Id ${win.pid}; [string][int]$p.TotalProcessorTime.TotalSeconds + ' ' + [string][int]($p.WorkingSet64 / 1KB)`,
+          ],
+          { encoding: "utf8", windowsHide: true },
+        )
+      : spawnSync("ps", ["-o", "time=,rss=", "-p", String(win.pid)], {
+          encoding: "utf8",
+        });
+  const [time = "", kb = ""] = r.stdout?.trim().split(/\s+/) ?? [];
+  const cpu = time.split(":").reduce((sum, x) => sum * 60 + Number(x), 0);
+  const mb = Math.round(Number(kb) / 1024);
+  return time && kb && Number.isFinite(cpu) && mb > 0 ? { cpu, mb } : null;
+};
 let slowestFrame = 0;
 let lowest = 99;
 const frame = async () => {
@@ -528,6 +550,7 @@ if (a.includes("secret") && a.includes("get")) {
     const polls = new Set<number>();
     const seen: string[] = [];
     let fewest = Number.POSITIVE_INFINITY;
+    const used: { at: number; cpu: number; mb: number }[] = [];
     const look = () => {
       const l = shared()["mp.live"];
       if (!l) return;
@@ -544,6 +567,8 @@ if (a.includes("secret") && a.includes("get")) {
       for (const end = Date.now() + 20_000; Date.now() < end; look())
         await frames(1000);
       const round = Math.floor(n / PAGES.length);
+      const u = usage();
+      if (u) used.push({ at: Date.now(), ...u });
       shot(`1-loaded-${round}-${name}`);
       if (n % PAGES.length === 0)
         note(
@@ -559,6 +584,24 @@ if (a.includes("secret") && a.includes("get")) {
       `${answers - before} late answers, ${polls.size} polls ended well meanwhile`,
     );
     check(fewest > 1000, `the values were held: never fewer than ${fewest}`);
+    // Its share of a core is said, not checked: each picture taken here is a draw the window would not make by itself.
+    const a = used[0];
+    const z = used.at(-1);
+    if (!a || !z || used.length < 6)
+      note("its processor time and memory: too few readings to say");
+    else {
+      const third = Math.floor(used.length / 3);
+      const most = (part: typeof used) => Math.max(...part.map((x) => x.mb));
+      const early = most(used.slice(0, third));
+      const late3 = most(used.slice(-third));
+      note(
+        `it used ${(((z.cpu - a.cpu) * 1000) / (z.at - a.at)).toFixed(2)} of a core, with a picture every second`,
+      );
+      check(
+        late3 < early * 1.3,
+        `its memory stays flat: at most ${early} MB in the first third, ${late3} MB in the last`,
+      );
+    }
     await drawn("1. loaded");
     load(0);
     late = 0;
@@ -621,7 +664,7 @@ if (a.includes("secret") && a.includes("get")) {
       // Every other one with no store at all; else its answers are late.
       const away = i % 2 === 0;
       go(`go:project:local:${DOCK}@plan`);
-      await sleep(6000);
+      await frames(6000); // a hidden window draws the plan, and so keeps its rows, only for a picture
       win?.close();
       await sleep(1500);
       late = LATE;
