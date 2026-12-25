@@ -1,0 +1,11 @@
+{
+  "name": "five-jobs-bento",
+  "title": "Five jobs: bento",
+  "description": "One large tile for the first item and small tiles beside it, each with a square thumbnail.",
+  "markup": "../shared/section.html",
+  "layout": "../../assets/css/look-bento.css",
+  "extra": "extra.css",
+  "content": "../shared/five-jobs.json",
+  "pictures": "../../assets/img/home",
+  "look": {}
+}

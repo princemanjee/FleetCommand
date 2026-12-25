@@ -1,0 +1,512 @@
+<!-- The section part "five-jobs-bento". Made by bun run parts:build from parts/five-jobs-bento; change it there, or clone it. -->
+<style>
+.five-jobs-bento-section {
+  --five-jobs-bento-hue: 263;
+  --five-jobs-bento-font: system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --five-jobs-bento-heading-font: var(--five-jobs-bento-font);
+  --five-jobs-bento-size: 16px;
+  --five-jobs-bento-corner: 10px;
+  --five-jobs-bento-density: 1;
+  --five-jobs-bento-card-fill: var(--surface-1);
+  --five-jobs-bento-card-edge: var(--border);
+  --five-jobs-bento-card-shadow: 2px 5px 5px oklch(0 0 0 / 0.22), 6px 12px 12px oklch(0 0 0 / 0.18), 15px 30px 30px oklch(0 0 0 / 0.14);
+
+  --page: oklch(0.33 0.044 var(--five-jobs-bento-hue));
+  --surface-1: oklch(0.43 0.02 var(--five-jobs-bento-hue));
+  --surface-2: oklch(0.44 0.02 var(--five-jobs-bento-hue));
+  --surface-3: oklch(0.38 0.024 var(--five-jobs-bento-hue));
+  --text: oklch(0.97 0.01 var(--five-jobs-bento-hue));
+  --text-2: oklch(0.9 0.012 var(--five-jobs-bento-hue));
+  --border-strong: oklch(0.715 0.04 var(--five-jobs-bento-hue));
+  --border: oklch(0.5 0.02 var(--five-jobs-bento-hue));
+  --primary: oklch(0.8 0.1 var(--five-jobs-bento-hue));
+  --primary-strong: oklch(0.88 0.058 var(--five-jobs-bento-hue));
+  --primary-soft: oklch(0.3 0.069 var(--five-jobs-bento-hue));
+  --on-primary-soft: oklch(0.88 0.058 var(--five-jobs-bento-hue));
+  --accent: oklch(0.84 0.087 calc(var(--five-jobs-bento-hue) + 30));
+  color-scheme: dark;
+}
+/* What every part has in common: spacing, type, the card face, pictures, the small run and links. The settings it reads
+   (hue, font, size, corner, density, card) and the colours come first in each export, from the part's look. */
+.five-jobs-bento-section {
+  --space-1: calc(6px * var(--five-jobs-bento-density));
+  --space-2: calc(12px * var(--five-jobs-bento-density));
+  --space-3: calc(18px * var(--five-jobs-bento-density));
+  --space-4: calc(24px * var(--five-jobs-bento-density));
+  --space-5: calc(32px * var(--five-jobs-bento-density));
+  --space-6: calc(44px * var(--five-jobs-bento-density));
+  --radius-control: calc(var(--five-jobs-bento-corner) * 0.8);
+
+  box-sizing: border-box;
+  padding: var(--space-6) var(--space-5);
+  background: var(--page);
+  color: var(--text);
+  font-family: var(--five-jobs-bento-font);
+  font-size: var(--five-jobs-bento-size);
+  line-height: 1.5;
+}
+.five-jobs-bento-section *,
+.five-jobs-bento-section *::before,
+.five-jobs-bento-section *::after {
+  box-sizing: border-box;
+}
+.five-jobs-bento-heading {
+  margin: 0 0 var(--space-3);
+  color: var(--text);
+  font-family: var(--five-jobs-bento-heading-font);
+  font-size: calc(var(--five-jobs-bento-size) * 1.94);
+  font-weight: 700;
+  line-height: 1.2;
+}
+.five-jobs-bento-intro {
+  margin: 0 0 var(--space-5);
+  max-width: 60ch;
+  font-size: calc(var(--five-jobs-bento-size) * 1.25);
+}
+.five-jobs-bento-item {
+  background: var(--five-jobs-bento-card-fill);
+  border: 1px solid var(--five-jobs-bento-card-edge);
+  border-radius: var(--five-jobs-bento-corner);
+  box-shadow: var(--five-jobs-bento-card-shadow);
+}
+.five-jobs-bento-kicker {
+  font-family: var(--five-jobs-bento-font);
+  font-size: var(--five-jobs-bento-size);
+  font-weight: 600;
+  line-height: 1.3;
+}
+.five-jobs-bento-title {
+  font-family: var(--five-jobs-bento-heading-font);
+  font-size: calc(var(--five-jobs-bento-size) * 1.25);
+  font-weight: 700;
+  line-height: 1.3;
+}
+/* An icon: its lines (.five-jobs-bento-i-<name>, at the end) cut out of the text colour. */
+.five-jobs-bento-svg {
+  display: block;
+  width: 24px;
+  height: 24px;
+  background: currentColor;
+  -webkit-mask: var(--five-jobs-bento-draw, linear-gradient(transparent, transparent)) center / contain no-repeat;
+  mask: var(--five-jobs-bento-draw, linear-gradient(transparent, transparent)) center / contain no-repeat;
+}
+/* A picture: 16:9 unless the layout says otherwise. One with its own fill colour is shown whole on it. */
+.five-jobs-bento-picture {
+  position: relative;
+  min-width: 0;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--art-fill, var(--surface-2));
+}
+.five-jobs-bento-picture img {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: var(--art-fit, cover);
+}
+/* The item's icon, large, on a panel. It gives way to the picture and its own fill colour only when the picture has
+   loaded, so an item with no picture, or one that is late or missing, shows this and never an empty dark box. */
+.five-jobs-bento-loaded {
+  --art-fill: var(--picture-fill, var(--surface-2));
+}
+.five-jobs-bento-loaded .five-jobs-bento-picture-ph {
+  display: none;
+}
+.five-jobs-bento-missing img {
+  opacity: 0;
+}
+.five-jobs-bento-picture-ph {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--primary-strong);
+  background:
+    radial-gradient(circle at 30% 20%, color-mix(in oklab, var(--primary) 28%, transparent), transparent 60%),
+    radial-gradient(circle at 80% 90%, color-mix(in oklab, var(--accent) 22%, transparent), transparent 55%),
+    linear-gradient(160deg, var(--surface-2), var(--surface-3));
+}
+.five-jobs-bento-picture-ph .five-jobs-bento-svg {
+  width: 34%;
+  max-width: 120px;
+  height: auto;
+  aspect-ratio: 1 / 1;
+  opacity: 0.45;
+  -webkit-mask-image: var(--five-jobs-bento-draw-thin, linear-gradient(transparent, transparent));
+  mask-image: var(--five-jobs-bento-draw-thin, linear-gradient(transparent, transparent));
+}
+.five-jobs-bento-snippet {
+  margin: 0;
+  padding: var(--space-2);
+  border-radius: calc(var(--five-jobs-bento-corner) * 0.6);
+  background: oklch(0.13 0.03 var(--five-jobs-bento-hue));
+  color: oklch(0.82 0.06 var(--five-jobs-bento-hue));
+  font-family: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: calc(var(--five-jobs-bento-size) * 0.72);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.five-jobs-bento-command {
+  display: block;
+  color: oklch(0.96 0.01 var(--five-jobs-bento-hue));
+}
+.five-jobs-bento-more {
+  font-size: calc(var(--five-jobs-bento-size) * 0.85);
+}
+.five-jobs-bento-more a {
+  color: var(--primary-strong);
+  text-underline-offset: 3px;
+}
+.five-jobs-bento-more a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+.five-jobs-bento {
+  --five-jobs-bento-columns: 4;
+  --five-jobs-bento-feature-span: 2;
+  --five-jobs-bento-feature-rows: 2;
+  --five-jobs-bento-small-span: 1;
+  --five-jobs-bento-gap: var(--space-5);
+  --five-jobs-bento-pad: var(--space-4) var(--space-5) var(--space-5);
+  --five-jobs-bento-feature-ratio: 16 / 9;
+  --five-jobs-bento-thumb: 72px;
+  --five-jobs-bento-feature-title: 26px;
+  --five-jobs-bento-title: 18px;
+  --five-jobs-bento-kicker-ink: var(--text);
+  --five-jobs-bento-text-ink: var(--text-2);
+  --five-jobs-bento-icon-size: 32px;
+  --five-jobs-bento-icon-bg: var(--primary-soft);
+  --five-jobs-bento-icon-ink: var(--on-primary-soft);
+  --five-jobs-bento-radius: var(--radius-control);
+
+  display: grid;
+  grid-template-columns: repeat(var(--five-jobs-bento-columns), minmax(0, 1fr));
+  grid-auto-flow: dense;
+  gap: var(--five-jobs-bento-gap);
+}
+.five-jobs-bento > .five-jobs-bento-item {
+  grid-column: span var(--five-jobs-bento-small-span);
+  display: grid;
+  grid-template-columns: var(--five-jobs-bento-thumb) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--five-jobs-bento-pad);
+  overflow: hidden;
+}
+.five-jobs-bento > .five-jobs-bento-item--feature {
+  grid-column: span var(--five-jobs-bento-feature-span);
+  grid-row: span var(--five-jobs-bento-feature-rows);
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+  gap: 0;
+}
+.five-jobs-bento-art {
+  min-width: 0;
+}
+.five-jobs-bento-item:not(.five-jobs-bento-item--feature) .five-jobs-bento-picture {
+  border-radius: var(--five-jobs-bento-radius);
+}
+.five-jobs-bento-item:not(.five-jobs-bento-item--feature) .five-jobs-bento-picture-name,
+.five-jobs-bento-item:not(.five-jobs-bento-item--feature) .five-jobs-bento-picture-ph .five-jobs-bento-svg {
+  display: none;
+}
+.five-jobs-bento-item--feature .five-jobs-bento-picture {
+  aspect-ratio: var(--five-jobs-bento-feature-ratio);
+  background: var(--art-fill, var(--surface-2));
+}
+.five-jobs-bento-item--feature .five-jobs-bento-picture img {
+  object-fit: contain;
+}
+.five-jobs-bento-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.five-jobs-bento-item--feature .five-jobs-bento-text {
+  padding: var(--five-jobs-bento-pad);
+}
+.five-jobs-bento-text > * {
+  margin: 0;
+}
+.five-jobs-bento .five-jobs-bento-kicker {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--five-jobs-bento-kicker-ink);
+  font-size: var(--five-jobs-bento-title);
+}
+.five-jobs-bento-item--feature .five-jobs-bento-kicker {
+  font-size: var(--five-jobs-bento-feature-title);
+}
+.five-jobs-bento .five-jobs-bento-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--five-jobs-bento-icon-size);
+  height: var(--five-jobs-bento-icon-size);
+  border-radius: var(--five-jobs-bento-radius);
+  background: var(--five-jobs-bento-icon-bg);
+  color: var(--five-jobs-bento-icon-ink);
+}
+.five-jobs-bento .five-jobs-bento-icon .five-jobs-bento-svg {
+  width: 56%;
+  height: 56%;
+}
+.five-jobs-bento .five-jobs-bento-copy {
+  color: var(--five-jobs-bento-text-ink);
+}
+@media (max-width: 900px) {
+  .five-jobs-bento {
+    --five-jobs-bento-columns: 1;
+    --five-jobs-bento-feature-span: 1;
+    --five-jobs-bento-feature-rows: 1;
+    --five-jobs-bento-small-span: 1;
+    --five-jobs-bento-feature-title: 20px;
+  }
+}
+@media (max-width: 640px) {
+  .five-jobs-bento {
+    --five-jobs-bento-gap: var(--space-4);
+    --five-jobs-bento-pad: var(--space-3) var(--space-4) var(--space-4);
+    --five-jobs-bento-thumb: 56px;
+  }
+}
+/* The five jobs in the bento: more words than the home page's time-back tiles, so a small tile puts its title beside the
+   thumbnail and the rest under both, and the benefit line is the large text. */
+.five-jobs-bento .five-jobs-bento-kicker {
+  font-size: calc(var(--five-jobs-bento-size) * 0.85);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.five-jobs-bento-item .five-jobs-bento-title {
+  font-size: var(--five-jobs-bento-title);
+  text-wrap: balance;
+}
+.five-jobs-bento-item--feature .five-jobs-bento-title {
+  font-size: var(--five-jobs-bento-feature-title);
+}
+.five-jobs-bento-item--feature .five-jobs-bento-copy {
+  font-size: calc(var(--five-jobs-bento-size) * 1.15);
+}
+
+/* A small tile. Its thumbnail is always the icon: a picture with words in it cannot be read that small. */
+.five-jobs-bento > .five-jobs-bento-item:not(.five-jobs-bento-item--feature) {
+  align-content: start;
+  gap: var(--space-2);
+}
+.five-jobs-bento-item:not(.five-jobs-bento-item--feature) .five-jobs-bento-picture {
+  --art-fill: var(--surface-2);
+  aspect-ratio: 1 / 1;
+}
+.five-jobs-bento-item:not(.five-jobs-bento-item--feature) .five-jobs-bento-picture img {
+  display: none;
+}
+.five-jobs-bento-item:not(.five-jobs-bento-item--feature) .five-jobs-bento-picture .five-jobs-bento-picture-ph {
+  display: grid;
+}
+.five-jobs-bento-item:not(.five-jobs-bento-item--feature) .five-jobs-bento-picture-ph .five-jobs-bento-svg {
+  display: block;
+  width: 45%;
+  opacity: 0.7;
+  -webkit-mask-image: var(--five-jobs-bento-draw, linear-gradient(transparent, transparent));
+  mask-image: var(--five-jobs-bento-draw, linear-gradient(transparent, transparent));
+}
+.five-jobs-bento-item:not(.five-jobs-bento-item--feature) .five-jobs-bento-text {
+  display: contents;
+}
+.five-jobs-bento-item:not(.five-jobs-bento-item--feature) .five-jobs-bento-kicker {
+  align-self: center;
+  font-size: calc(var(--five-jobs-bento-size) * 0.72);
+  letter-spacing: 0.04em;
+}
+.five-jobs-bento-item:not(.five-jobs-bento-item--feature) .five-jobs-bento-icon {
+  display: none;
+}
+.five-jobs-bento-item:not(.five-jobs-bento-item--feature) .five-jobs-bento-text > :not(.five-jobs-bento-kicker) {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+/* The large tile, two rows high beside the small ones: its picture takes the height the words leave. */
+@media (min-width: 1201px) {
+  .five-jobs-bento > .five-jobs-bento-item--feature {
+    grid-template-rows: minmax(0, 1fr) auto;
+    align-items: stretch;
+  }
+  .five-jobs-bento-item--feature .five-jobs-bento-art {
+    display: grid;
+  }
+  .five-jobs-bento-item--feature .five-jobs-bento-picture {
+    aspect-ratio: auto;
+    min-height: 320px;
+  }
+  .five-jobs-bento-item--feature .five-jobs-bento-picture img {
+    position: absolute;
+    inset: 0;
+  }
+}
+/* Too narrow for four columns of words: the large tile across the top, the small ones two by two. */
+@media (min-width: 901px) and (max-width: 1200px) {
+  .five-jobs-bento {
+    --five-jobs-bento-columns: 2;
+    --five-jobs-bento-feature-rows: 1;
+  }
+}
+.five-jobs-bento-i-coding {
+  --five-jobs-bento-draw: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 4l-3 16'/%3E%3C/svg%3E");
+  --five-jobs-bento-draw-thin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 4l-3 16'/%3E%3C/svg%3E");
+}
+.five-jobs-bento-i-devops {
+  --five-jobs-bento-draw: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='5' rx='1.5'/%3E%3Crect x='3' y='15' width='18' height='5' rx='1.5'/%3E%3Cpath d='M7 6.5h.01M7 17.5h.01M12 9v6'/%3E%3C/svg%3E");
+  --five-jobs-bento-draw-thin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='5' rx='1.5'/%3E%3Crect x='3' y='15' width='18' height='5' rx='1.5'/%3E%3Cpath d='M7 6.5h.01M7 17.5h.01M12 9v6'/%3E%3C/svg%3E");
+}
+.five-jobs-bento-i-bugs {
+  --five-jobs-bento-draw: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 7a3 3 0 016 0'/%3E%3Crect x='7' y='7' width='10' height='12' rx='5'/%3E%3Cpath d='M12 11v8M3 13h4M17 13h4M4 7l3 2M20 7l-3 2M4 19l3-2M20 19l-3-2'/%3E%3C/svg%3E");
+  --five-jobs-bento-draw-thin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 7a3 3 0 016 0'/%3E%3Crect x='7' y='7' width='10' height='12' rx='5'/%3E%3Cpath d='M12 11v8M3 13h4M17 13h4M4 7l3 2M20 7l-3 2M4 19l3-2M20 19l-3-2'/%3E%3C/svg%3E");
+}
+.five-jobs-bento-i-agents {
+  --five-jobs-bento-draw: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5' y='8' width='14' height='11' rx='3'/%3E%3Cpath d='M12 4v4M9.5 13h.01M14.5 13h.01M9.5 16.5h5M2.5 13v2M21.5 13v2'/%3E%3C/svg%3E");
+  --five-jobs-bento-draw-thin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5' y='8' width='14' height='11' rx='3'/%3E%3Cpath d='M12 4v4M9.5 13h.01M14.5 13h.01M9.5 16.5h5M2.5 13v2M21.5 13v2'/%3E%3C/svg%3E");
+}
+.five-jobs-bento-i-orchestration {
+  --five-jobs-bento-draw: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l2.4 6.1L21 12l-6.6 2.9L12 21l-2.4-6.1L3 12l6.6-2.9z'/%3E%3Ccircle cx='12' cy='12' r='1.5'/%3E%3C/svg%3E");
+  --five-jobs-bento-draw-thin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l2.4 6.1L21 12l-6.6 2.9L12 21l-2.4-6.1L3 12l6.6-2.9z'/%3E%3Ccircle cx='12' cy='12' r='1.5'/%3E%3C/svg%3E");
+}
+.five-jobs-bento-i-cache {
+  --five-jobs-bento-draw: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cellipse cx='12' cy='6' rx='7' ry='2.5'/%3E%3Cpath d='M5 6v6c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V6M5 12v6c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-6'/%3E%3C/svg%3E");
+  --five-jobs-bento-draw-thin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cellipse cx='12' cy='6' rx='7' ry='2.5'/%3E%3Cpath d='M5 6v6c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V6M5 12v6c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-6'/%3E%3C/svg%3E");
+}
+.five-jobs-bento-i-template {
+  --five-jobs-bento-draw: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='3' width='16' height='18' rx='2'/%3E%3Cpath d='M8 8h8M8 12h8M8 16h5'/%3E%3C/svg%3E");
+  --five-jobs-bento-draw-thin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='3' width='16' height='18' rx='2'/%3E%3Cpath d='M8 8h8M8 12h8M8 16h5'/%3E%3C/svg%3E");
+}
+.five-jobs-bento-i-chip {
+  --five-jobs-bento-draw: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='6' y='6' width='12' height='12' rx='2'/%3E%3Cpath d='M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4M10 10h4v4h-4z'/%3E%3C/svg%3E");
+  --five-jobs-bento-draw-thin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='6' y='6' width='12' height='12' rx='2'/%3E%3Cpath d='M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4M10 10h4v4h-4z'/%3E%3C/svg%3E");
+}
+.five-jobs-bento-i-book {
+  --five-jobs-bento-draw: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5a2 2 0 012-2h13v16H6a2 2 0 00-2 2zM4 21V5M19 19v2H6'/%3E%3C/svg%3E");
+  --five-jobs-bento-draw-thin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5a2 2 0 012-2h13v16H6a2 2 0 00-2 2zM4 21V5M19 19v2H6'/%3E%3C/svg%3E");
+}
+.five-jobs-bento-i-compass {
+  --five-jobs-bento-draw: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M15.5 8.5l-2 5-5 2 2-5z'/%3E%3C/svg%3E");
+  --five-jobs-bento-draw-thin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M15.5 8.5l-2 5-5 2 2-5z'/%3E%3C/svg%3E");
+}
+.five-jobs-bento-i-heart {
+  --five-jobs-bento-draw: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20s-7-4.4-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.6-7 10-7 10z'/%3E%3C/svg%3E");
+  --five-jobs-bento-draw-thin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20s-7-4.4-7-10a4 4 0 017-2.6A4 4 0 0119 10c0 5.6-7 10-7 10z'/%3E%3C/svg%3E");
+}
+.five-jobs-bento-i-plane {
+  --five-jobs-bento-draw: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.5 13.5L3 11l1.5-1.5 7.5 1L16.5 6a2 2 0 013 3L15 13.5l1 7.5-1.5 1.5-2.5-7.5-3 3V20l-1.5 1-1-3-3-1 1-1.5H6z'/%3E%3C/svg%3E");
+  --five-jobs-bento-draw-thin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.5 13.5L3 11l1.5-1.5 7.5 1L16.5 6a2 2 0 013 3L15 13.5l1 7.5-1.5 1.5-2.5-7.5-3 3V20l-1.5 1-1-3-3-1 1-1.5H6z'/%3E%3C/svg%3E");
+}
+.five-jobs-bento-i-clock {
+  --five-jobs-bento-draw: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7v5l3 2'/%3E%3C/svg%3E");
+  --five-jobs-bento-draw-thin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 7v5l3 2'/%3E%3C/svg%3E");
+}
+.five-jobs-bento-i-arrow {
+  --five-jobs-bento-draw: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4v16M6 14l6 6 6-6'/%3E%3C/svg%3E");
+  --five-jobs-bento-draw-thin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4v16M6 14l6 6 6-6'/%3E%3C/svg%3E");
+}
+.five-jobs-bento-i-coin {
+  --five-jobs-bento-draw: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M15 9.2c-.6-.9-1.7-1.4-3-1.4-1.7 0-3 .9-3 2.1 0 2.8 6 1.5 6 4.3 0 1.2-1.3 2.1-3 2.1-1.3 0-2.5-.5-3.1-1.4M12 6v1.8M12 16.3V18'/%3E%3C/svg%3E");
+  --five-jobs-bento-draw-thin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M15 9.2c-.6-.9-1.7-1.4-3-1.4-1.7 0-3 .9-3 2.1 0 2.8 6 1.5 6 4.3 0 1.2-1.3 2.1-3 2.1-1.3 0-2.5-.5-3.1-1.4M12 6v1.8M12 16.3V18'/%3E%3C/svg%3E");
+}
+.five-jobs-bento-i-briefcase {
+  --five-jobs-bento-draw: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='7' width='18' height='13' rx='2'/%3E%3Cpath d='M9 7V5.5A1.5 1.5 0 0110.5 4h3A1.5 1.5 0 0115 5.5V7M3 12.5h18M11 12.5v1.5h2v-1.5'/%3E%3C/svg%3E");
+  --five-jobs-bento-draw-thin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='7' width='18' height='13' rx='2'/%3E%3Cpath d='M9 7V5.5A1.5 1.5 0 0110.5 4h3A1.5 1.5 0 0115 5.5V7M3 12.5h18M11 12.5v1.5h2v-1.5'/%3E%3C/svg%3E");
+}
+</style>
+<section class="five-jobs-bento-section">
+  <h2 class="five-jobs-bento-heading">Five jobs that usually take five tools</h2>
+  <p class="five-jobs-bento-intro">One install covers all five. Each card ends with a line from a real recorded run.</p>
+  <div class="five-jobs-bento">
+    
+    <article class="five-jobs-bento-item five-jobs-bento-item--feature" aria-label="Coding">
+      <div class="five-jobs-bento-art">
+        <div class="five-jobs-bento-picture" style="--picture-fill: #0b0f1a; --art-fit: contain">
+          <div class="five-jobs-bento-picture-ph" aria-hidden="true"><span class="five-jobs-bento-svg five-jobs-bento-i-coding"></span></div>
+          <img src="img/agents-own-copy.webp" alt="Every agent works in its own copy. Five agents at desks in glass boxes, numbered 01 to 05, each joined through a check gate to a track labelled MAIN. Nothing touches main until it passes the checks." loading="lazy" decoding="sync" onload="this.parentNode.classList.add('five-jobs-bento-loaded')" onerror="this.parentNode.classList.add('five-jobs-bento-missing')">
+        </div>
+      </div>
+      <div class="five-jobs-bento-text">
+        <h3 class="five-jobs-bento-kicker"><span class="five-jobs-bento-icon" aria-hidden="true"><span class="five-jobs-bento-svg five-jobs-bento-i-coding"></span></span>Coding</h3>
+        <p class="five-jobs-bento-title">Main stays working while agents build.</p>
+        <p class="five-jobs-bento-copy">Agents build each task in an isolated copy of your repository, so work in progress never touches your main branch.</p>
+        <pre class="five-jobs-bento-snippet"><span class="five-jobs-bento-command">$ fleetctl berth diff P1.SS1.SH1.T1</span>P1.SS1.SH1.T1: fleet/cmd/P1.SS1.SH1.T1 against main (23b95c5), 2 ahead, 0 behind, 0 uncommitted</pre>
+        <p class="five-jobs-bento-more"><a href="https://cv.princerehman.com/FleetCommand/docs/manuals/technical/#9-berths">Read more: Berths</a></p>
+      </div>
+    </article>
+    
+    <article class="five-jobs-bento-item" aria-label="DevOps">
+      <div class="five-jobs-bento-art">
+        <div class="five-jobs-bento-picture">
+          <div class="five-jobs-bento-picture-ph" aria-hidden="true"><span class="five-jobs-bento-svg five-jobs-bento-i-devops"></span></div>
+          
+        </div>
+      </div>
+      <div class="five-jobs-bento-text">
+        <h3 class="five-jobs-bento-kicker"><span class="five-jobs-bento-icon" aria-hidden="true"><span class="five-jobs-bento-svg five-jobs-bento-i-devops"></span></span>DevOps</h3>
+        <p class="five-jobs-bento-title">Every machine you own works as one fleet.</p>
+        <p class="five-jobs-bento-copy">Your Mac, Windows and Linux machines working together, with guards on merges, disks and dangerous commands.</p>
+        <pre class="five-jobs-bento-snippet"><span class="five-jobs-bento-command">$ fleetctl ship merge P1.SS1.SH1.T1</span>merged P1.SS1.SH1.T1 into main (28156dbc772a92a6d96527c8323c654142429915)</pre>
+        <p class="five-jobs-bento-more"><a href="https://cv.princerehman.com/FleetCommand/docs/manuals/technical/#sectors">Read more: Sectors</a></p>
+      </div>
+    </article>
+    
+    <article class="five-jobs-bento-item" aria-label="Bug tracking">
+      <div class="five-jobs-bento-art">
+        <div class="five-jobs-bento-picture">
+          <div class="five-jobs-bento-picture-ph" aria-hidden="true"><span class="five-jobs-bento-svg five-jobs-bento-i-bugs"></span></div>
+          
+        </div>
+      </div>
+      <div class="five-jobs-bento-text">
+        <h3 class="five-jobs-bento-kicker"><span class="five-jobs-bento-icon" aria-hidden="true"><span class="five-jobs-bento-svg five-jobs-bento-i-bugs"></span></span>Bug tracking</h3>
+        <p class="five-jobs-bento-title">A filed bug is already a fix in progress.</p>
+        <p class="five-jobs-bento-copy">A bug becomes a fix task the moment it is filed, and its state is read from that task.</p>
+        <pre class="five-jobs-bento-snippet">reported B1 in shop: fix Task P1.SS1.SH1.T1 in the Bugs Ship P1.SS1.SH1
+state: closed (closed 2026-12-20T11:37:49.520Z)</pre>
+        <p class="five-jobs-bento-more"><a href="https://cv.princerehman.com/FleetCommand/docs/manuals/faq/#how-do-i-report-a-bug">Read more: Reporting a bug</a></p>
+      </div>
+    </article>
+    
+    <article class="five-jobs-bento-item" aria-label="Agents">
+      <div class="five-jobs-bento-art">
+        <div class="five-jobs-bento-picture">
+          <div class="five-jobs-bento-picture-ph" aria-hidden="true"><span class="five-jobs-bento-svg five-jobs-bento-i-agents"></span></div>
+          
+        </div>
+      </div>
+      <div class="five-jobs-bento-text">
+        <h3 class="five-jobs-bento-kicker"><span class="five-jobs-bento-icon" aria-hidden="true"><span class="five-jobs-bento-svg five-jobs-bento-i-agents"></span></span>Agents</h3>
+        <p class="five-jobs-bento-title">The right agent for each job, all in one place.</p>
+        <p class="five-jobs-bento-copy">Run Claude Code, Codex, Antigravity, OpenCode, Perplexity in Chrome or a local model, and send any of them a message while it works.</p>
+        <pre class="five-jobs-bento-snippet"><span class="five-jobs-bento-command">$ fleetctl dispatch P1.SS1.SH1.T1 --class claude-code --model haiku</span>template builder: effort medium (--effort)</pre>
+        <p class="five-jobs-bento-more"><a href="https://cv.princerehman.com/FleetCommand/docs/manuals/how-to/#3-dispatch-a-worker-with-each-ship-class">Read more: Agent programs</a></p>
+      </div>
+    </article>
+    
+    <article class="five-jobs-bento-item" aria-label="Orchestration">
+      <div class="five-jobs-bento-art">
+        <div class="five-jobs-bento-picture" style="--picture-fill: #141c27; --art-fit: contain">
+          <div class="five-jobs-bento-picture-ph" aria-hidden="true"><span class="five-jobs-bento-svg five-jobs-bento-i-orchestration"></span></div>
+          <img src="img/director-decisions.webp" alt="One supervisor. Only the real decisions reach you. A Director above agents in three groups, Mac, Windows and Linux; the lines down are marked handled, and one line goes up to a person with the note 1 decision for you today." loading="lazy" decoding="sync" onload="this.parentNode.classList.add('five-jobs-bento-loaded')" onerror="this.parentNode.classList.add('five-jobs-bento-missing')">
+        </div>
+      </div>
+      <div class="five-jobs-bento-text">
+        <h3 class="five-jobs-bento-kicker"><span class="five-jobs-bento-icon" aria-hidden="true"><span class="five-jobs-bento-svg five-jobs-bento-i-orchestration"></span></span>Orchestration</h3>
+        <p class="five-jobs-bento-title">You decide. The supervisor does the chasing.</p>
+        <p class="five-jobs-bento-copy">One supervisor plans, dispatches, nudges and reviews, and brings to you only what needs a person.</p>
+        <pre class="five-jobs-bento-snippet"><span class="five-jobs-bento-command">$ fleetctl answer P1.SS1.SH1.T1.D1 --option 1 --words &quot;Count it as 1.&quot;</span>answered P1.SS1.SH1.T1.D1: Count as 1 (price once)</pre>
+        <p class="five-jobs-bento-more"><a href="https://cv.princerehman.com/FleetCommand/docs/manuals/instructions/#2-chain-of-command">Read more: How the supervisor works</a></p>
+      </div>
+    </article>
+    
+  </div>
+</section>
