@@ -244,6 +244,8 @@ export async function makeStandinFleet(
     freeGbOn: async () => fleet.freeGb,
     checkHere: async () => checks("mac"),
     checkOn: async (core) => checks(core),
+    // No command ever leaves for a real machine of the same name.
+    fleetctlOn: async () => ({ code: 127, out: "stand-in: no fleetctl there" }),
     // The real reader over a stand-in `fleetctl --fleet <machine> spacedock ls --json` answer.
     rootOn: (core, spacedock) =>
       spacedockRootOn(core, spacedock, async () => {

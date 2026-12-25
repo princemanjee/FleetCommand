@@ -274,26 +274,36 @@ export interface InboxMessage {
 /**
  * Send one message to the inbox of `task` in the repository at `root`. The number is
  * chosen under the inbox's ledger lock and the file is written by an atomic rename, so
- * concurrent sends get distinct numbers.
+ * concurrent sends get distinct numbers. A sender whose reply can get lost names its own
+ * `request` (task P28.SS1.SH1.T3): sent again under it, also after it was handled, the message
+ * stays the one it was, and the answer is its number with `again`.
  */
 export async function sendInbox(
   root: string,
   task: string,
   line: string,
-  o: InboxOptions & { from?: string } = {},
-): Promise<{ num: number; file: string; request: string }> {
+  o: InboxOptions & { from?: string; request?: string } = {},
+): Promise<{ num: number; file: string; request: string; again: boolean }> {
   checkInboxTask(task);
   checkInboxLine(line);
   requireSilo(root, o);
   const p = { platform: plat(o), home: o.home };
   const dir = inboxPath(root, task, o);
-  const request = randomUUID();
+  const request = o.request ?? randomUUID();
   const r = await withLedgerLock(joinPath(p, dir, LOCK_ANCHOR), o, () => {
+    const had =
+      o.request === undefined
+        ? undefined
+        : inboxHistory(root, task, o).find((m) => m.request === request);
+    if (had !== undefined) return { num: had.num, file: had.file, again: true };
     const num = nextNumber(dir, o);
     const file = joinPath(p, dir, `${formatNumber(num)}${MESSAGE_SUFFIX}`);
     writeAtomic(file, messageText(line, new Date(), o.from, request));
-    return { num, file };
+    return { num, file, again: false };
   });
+  // Sent before: only a receipt a stopped program never got to write is still owed.
+  if (r.again && readReceipts(root, o).get(request)?.accepted !== undefined)
+    return { ...r, request };
   // The message is saved first; the receipt follows. The watcher delivers it when the Commander is idle.
   await appendEvent(
     root,
@@ -1049,7 +1059,7 @@ export async function nowInbox(
 // Command line
 
 export const INBOX_USAGE = [
-  "Usage: fleetctl inbox send <task> <line> [--from <sender>] [--now] [--root <path>]",
+  "Usage: fleetctl inbox send <task> <line> [--from <sender>] [--request <id>] [--now] [--root <path>]",
   "       fleetctl inbox list [<task>] [--json] [--all] [--root <path>]",
   "       fleetctl inbox ack [<task>] <number> [--root <path>]",
   "       fleetctl inbox cancel [<task>] <number> [--root <path>]",
@@ -1275,6 +1285,7 @@ function parseInboxArgs(rest: string[]): {
   all: boolean;
   now: boolean;
   from?: string;
+  request?: string;
 } {
   const positional: string[] = [];
   let root = ".";
@@ -1282,6 +1293,7 @@ function parseInboxArgs(rest: string[]): {
   let all = false;
   let now = false;
   let from: string | undefined;
+  let request: string | undefined;
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i] as string;
     if (a === "--root") {
@@ -1299,7 +1311,12 @@ function parseInboxArgs(rest: string[]): {
         throw new InboxError("--from needs a value");
       from = v;
     } else if (a.startsWith("--from=")) from = a.slice(7);
-    else if (a.startsWith("--")) throw new InboxError(`unknown option ${a}`);
+    else if (a === "--request") {
+      const v = rest[++i];
+      if (v === undefined || !/^\w[\w@.:-]*$/.test(v))
+        throw new InboxError("--request needs an id of one word");
+      request = v;
+    } else if (a.startsWith("--")) throw new InboxError(`unknown option ${a}`);
     else positional.push(a);
   }
   return {
@@ -1309,6 +1326,7 @@ function parseInboxArgs(rest: string[]): {
     all,
     now,
     ...(from === undefined ? {} : { from }),
+    ...(request === undefined ? {} : { request }),
   };
 }
 
@@ -1346,7 +1364,10 @@ export async function runInboxCommand(
       all,
       now: sendNow,
       from: rawFrom,
+      request,
     } = parseInboxArgs(args.slice(1));
+    if (request !== undefined && verb !== "send")
+      throw new InboxError("--request is only valid for inbox send");
     if (rawFrom !== undefined && verb !== "send")
       throw new InboxError("--from is only valid for inbox send");
     if (sendNow && verb !== "send")
@@ -1420,7 +1441,16 @@ export async function runInboxCommand(
           return 1;
         }
       }
-      const r = await sendInbox(repo, task, line, { ...opts, from });
+      const r = await sendInbox(repo, task, line, {
+        ...opts,
+        from,
+        ...(request === undefined ? {} : { request }),
+      });
+      // Sent before under this request: nothing is moved or typed a second time.
+      if (r.again) {
+        o.out(`sent ${formatNumber(r.num)}; it was already there`);
+        return 0;
+      }
       // --now: this message goes ahead of any still waiting, as `inbox now` does.
       if (sendNow)
         await moveInbox(repo, task, r.num, "first", { ...opts, from });
