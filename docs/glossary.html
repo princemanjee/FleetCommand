@@ -525,6 +525,16 @@
       <td>A FleetView window’s own open connection to the live store, over which it reads the values its pages show and is told of each change (ADR 0012).</td>
     </tr>
     <tr>
+      <td>delta sync</td>
+      <td>delta sync</td>
+      <td>How FleetView’s data moves between machines: each keeps a full copy on its own disk, and only the changed fields travel, through the master copy (ADR 0014, <code class="language-plaintext highlighter-rouge">fleetctl delta</code>).</td>
+    </tr>
+    <tr>
+      <td>master copy</td>
+      <td>master copy</td>
+      <td>The one copy of FleetView’s data that orders and merges every machine’s changes; it runs in Docker on the Mac (ADR 0014).</td>
+    </tr>
+    <tr>
       <td>cost of failures</td>
       <td>Dollars wasted</td>
       <td>The Dashboard tile that sums every <code class="language-plaintext highlighter-rouge">Est. cost</code> line in the owner’s failure log (<code class="language-plaintext highlighter-rouge">fleetctl waste</code>); the fleet setting <code class="language-plaintext highlighter-rouge">failure_log</code> names the file.</td>

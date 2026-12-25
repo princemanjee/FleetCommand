@@ -468,6 +468,7 @@ The Decisions page lists what waits on you, by repository. Its behaviour:
 When merged work changes the manuals' sources, FleetCommand does not publish the site by itself. It holds one docs update decision that lists every change since the last publish. When you choose to publish:
 
 - `bun run pages:publish` runs once for all the listed changes. It builds the site where Docker answers (this machine, else the Mac). GitHub Actions is not used.
+- One publish runs at a time. A second one for the same commit says one is running, waits, and ends with the same result.
 - If the build machine cannot push to `gh-pages`, the machine where you answered brings the staged commit back over ssh and pushes it.
 - The decision then shows whether the site was published, or why not, and where it pushed.
 
@@ -725,7 +726,7 @@ A core restart preserves terminal records and labels, but running programs stop 
    ```sh
    fleetctl recover
    ```
-   `recover` names every Task as `running`, `stopped responding` (dispatched, never torn down, no live terminal), or `left over`, shows the last report, and prints the exact next commands. A task with commits not yet on the default branch is advised to be reviewed (`git log`), accepted (`fleetctl task accept <task> <your words>`) and merged (`fleetctl ship merge <task>`) before `fleetctl teardown`; cleanup alone is advised only when nothing would be lost, and uncommitted changes are never advised away. `--json` lists the same commands, in order, under `commands`.
+   `recover` names every Task as `running`, `stopped responding` (dispatched, never torn down, no live terminal with an agent in it), or `left over`, shows the last report, and prints the exact next commands. A task with commits not yet on the default branch is advised to be reviewed (`git log`), accepted (`fleetctl task accept <task> <your words>`) and merged (`fleetctl ship merge <task>`) before `fleetctl teardown`; cleanup alone is advised only when nothing would be lost, and uncommitted changes are never advised away. `--json` lists the same commands, in order, under `commands`.
 3. For each `lost` Commander, clear the finished terminal and berth (its branch `fleet/cmd/<task>` and commits stay), then dispatch it again to resume on that branch:
    ```sh
    fleetctl teardown <task-id> --force
