@@ -681,6 +681,33 @@ export function liveLogRecords(values, { here } = {}, project) {
   return out.sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
 }
 
+const INBOX_STATE = { "inbox.delivered": "delivered", "inbox.completed": "completed", "inbox.cancelled": "cancelled" };
+const INBOX_STEP = { delivered: 1, completed: 2, cancelled: 3 };
+/** Said for a message whose receipt was written by a fleetctl that did not put the words in the log. */
+export const NO_INBOX_WORDS = "(sent with an older fleetctl: its words are not in the live store)";
+/**
+ * What was sent to the inbox of `task` of the project `name`, on every machine, from the `log` values, oldest first (task
+ * P30.SS1.SH1.T26): the fields of `fleetctl inbox list --all --json` the chat draws, and the `machine` whose inbox holds it.
+ */
+export function liveInbox(values, name, task) {
+  const sd = token(name), want = str(task).toLowerCase();
+  const sent = [], states = new Map();
+  for (const [k, v] of values.entries("log")) {
+    if (!v || typeof v !== "object" || !str(v.kind).startsWith("inbox.") || str(v.task).toLowerCase() !== want) continue;
+    const p = splitKey(k);
+    if (!p || p.spacedock !== sd) continue;
+    if (v.kind === "inbox.accepted") sent.push({ v, machine: p.machine });
+    else if (v.request && INBOX_STATE[v.kind]) {
+      const s = INBOX_STATE[v.kind], had = states.get(v.request);
+      if (!had || INBOX_STEP[s] > INBOX_STEP[had]) states.set(v.request, s);
+    }
+  }
+  return sent.map(({ v, machine }) => ({
+    id: str(v.id), machine, from: str(v.from) || "supervisor", acceptedAt: str(v.ts), line: str(v.text) || NO_INBOX_WORDS,
+    state: v.request ? states.get(v.request) ?? "accepted" : null,
+  })).sort((a, b) => a.acceptedAt.localeCompare(b.acceptedAt));
+}
+
 /** One Ship's Log line value as the page's entry (src/ships-log.ts LogEntry), or null when the page shows no such line. */
 function logEntry(v, parentOf) {
   const kind = str(v.kind), text = str(v.text), id = str(v.id), ts = str(v.ts);
