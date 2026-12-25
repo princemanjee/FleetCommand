@@ -4899,8 +4899,11 @@ export function startAgent(project, agent, goal, opts = {}) {
         const why = r?.err || `fleetctl dispatch ${id} failed`;
         keepRefusal(project, id, why);
         // A notice shows one short line of each, so this one leads with what to do (task P30.SS2.SH5.T4).
-        const cannot = /cannot_write: .*? template (\S+) can only read; use template ([\w-]+)/.exec(why);
-        if (cannot) toast(`Use the ${cannot[2]} template`, `${cannot[1]} cannot write files`, "error");
+        const cannot = /cannot_write: .*? template (\S+) can only read/.exec(why);
+        const fit = /; use template ([\w-]+)/.exec(why)?.[1];
+        // A review is offered no template to build with: its way out is in the whole message.
+        if (cannot && fit) toast(`Use the ${fit} template`, `${cannot[1]} cannot write files`, "error");
+        else if (cannot) toast(`${cannot[1]} cannot write files`, "Way out: the Terminal tab", "error");
         else toast(`Not started: ${who}`, why, "error");
       });
   };

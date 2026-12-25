@@ -153,6 +153,7 @@ import {
 } from "./plan-store.ts";
 import { REPORT_KIND } from "./report.ts";
 import { selfCommand } from "./self-command.ts";
+import { enqueueWake, wakeQueuePaths } from "./wake-queue.ts";
 
 /**
  * The MCP servers a launch of `cls` is given besides the template's: a REA task's `rea`, and the
@@ -584,12 +585,15 @@ export async function dispatchTask(
   } catch (e) {
     throw new DispatchError("not_a_task", problem(e));
   }
+  const buildNamed = input.kindNamed === true && input.kind === "build";
   const kind = startKind({
     kind: input.kind,
-    named: input.kindNamed === true,
+    named: buildNamed,
     template: input.template?.template,
-    title: item.title,
+    item,
   });
+  // Nothing says whether it must change files: it starts, and the First Mate is told (P30.SS2.SH5.T4).
+  const unsure = kind !== input.kind;
   // The agent template's refusals come before anything is made (task P23.SS1.SH1.T5).
   if (input.template !== undefined) {
     assertDispatchable(input.template.template, {
@@ -597,7 +601,7 @@ export async function dispatchTask(
       machine: deps.machine ?? thisSector(),
       item,
       tryIt: input.template.tryIt,
-      kind,
+      buildNamed,
       writingTemplate: () =>
         writingTemplateFor({
           repoRoot: repo,
@@ -1406,6 +1410,28 @@ export async function dispatchTask(
     warnings.push(
       `the plan does not show ${item.id} as working: ${problem(e)}`,
     );
+  }
+
+  if (unsure) {
+    const line = `${item.id} started as a scout: template ${input.template?.template.slug} can only read and the Task has no Files line, so whether it must change files is not known. If it must, add a Files line and start it with a template that can write`;
+    warnings.push(line);
+    try {
+      enqueueWake(
+        wakeQueuePaths(
+          deps.fleetHome ?? deps.sandbox?.fleetHome ?? getFleetHome(popts),
+        ),
+        {
+          id: `unsure-write-${spacedock}-${event}`,
+          ts: new Date().toISOString(),
+          spacedock,
+          state: "check",
+          line,
+          reason: "unsure-write",
+        },
+      );
+    } catch (e) {
+      warnings.push(`the First Mate was not told: ${problem(e)}`);
+    }
   }
 
   return {
