@@ -49,9 +49,47 @@ param(
   $isClone = $OptClone
   $showHelp = $OptHelp
 
+  # The clone, the unpacked release and the fleetctl this run made and has not finished (task
+  # P30.SS1.SH1.T56). An install that stops takes them away, so no half-made copy is left; what was
+  # there before the run is never listed. Emptied once FleetCommand is installed.
+  $halfMade = New-Object 'System.Collections.Generic.List[string]'
+
+  function Test-Absent([string]$Path) {
+    (-not (Test-Path -LiteralPath $Path)) -or
+      ((Test-Path -LiteralPath $Path -PathType Container) -and -not (Get-ChildItem -LiteralPath $Path -Force | Select-Object -First 1))
+  }
+
+  function Undo-HalfMade {
+    if (-not $halfMade.Count) { return }
+    $ErrorActionPreference = 'Continue'
+    # A folder that is some program's current folder cannot be removed, so step out of it first.
+    $here = (Get-Location).Path
+    Set-Location -LiteralPath $env:SystemRoot
+    foreach ($made in @($halfMade)) {
+      [void]$halfMade.Remove($made)
+      if (-not (Test-Path -LiteralPath $made)) { continue }
+      if (Test-Path -LiteralPath $made -PathType Container) {
+        # rd takes away a link inside node_modules, never what the link points to.
+        & cmd.exe /d /c rd /s /q $made 2>&1 | Out-Null
+      } else {
+        Remove-Item -LiteralPath $made -Force -ErrorAction SilentlyContinue
+      }
+      if (Test-Path -LiteralPath $made) {
+        Write-Host "Could not remove the half-made copy: $made" -ForegroundColor Yellow
+      } else {
+        Write-Host "Removed the half-made copy: $made" -ForegroundColor Yellow
+      }
+    }
+    if (Test-Path -LiteralPath $here) { Set-Location -LiteralPath $here }
+  }
+
+  # An error no step caught ends the install through here.
+  trap { Undo-HalfMade; break }
+
   function Fail([string]$Message, [string]$NextStep = '', [int]$Code = 1) {
     Write-Host "ERROR: $Message" -ForegroundColor Red
     if ($NextStep) { Write-Host "Next step: $NextStep" -ForegroundColor Yellow }
+    Undo-HalfMade
     if ($PSCommandPath) { exit $Code }
     throw $Message
   }
@@ -347,6 +385,7 @@ param(
       } else {
         $parent = Split-Path $dir
         if ($parent) { New-Item -ItemType Directory -Force $parent | Out-Null }
+        if (Test-Absent $dir) { $halfMade.Add($dir) }
         Run-Cmd -Exe 'git' -CmdArgs @('clone', "https://github.com/$repo.git", $dir) -FailMsg "Could not clone https://github.com/$repo.git" -NextStep "If the repository is private, run 'gh auth login --web --git-protocol https' and 'gh auth setup-git', then run this installer again."
       }
     }
@@ -392,12 +431,14 @@ param(
         }
         # The unpacked release (binary and UI package) stays here, outside the fleet home;
         # fleetctl itself goes to Programs\fleetctl.
+        if (Test-Absent $rel) { $halfMade.Add($rel) }
         if (Test-Path $rel) { Remove-Item -Recurse -Force $rel }
         Expand-Archive (Join-Path $tmp $archive) -DestinationPath $rel
       } finally {
         if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue }
       }
       New-Item -ItemType Directory -Force $bin | Out-Null
+      if (Test-Absent (Join-Path $bin 'fleetctl.exe')) { $halfMade.Add((Join-Path $bin 'fleetctl.exe')) }
       $unpacked = Join-Path $rel "$build.exe"
       Run-Cmd -Exe $unpacked -CmdArgs @('upgrade', '--to', (Join-Path $bin 'fleetctl.exe')) -FailMsg 'fleetctl upgrade failed' -NextStep 'Inspect the error above and run this installer again.'
     }
@@ -405,6 +446,8 @@ param(
 
   Refresh-Path
   Run-Cmd -Exe 'fleetctl' -CmdArgs @('--version') -FailMsg 'fleetctl --version failed' -NextStep 'Open a new PowerShell window so PATH updates apply, then run fleetctl --version.'
+  # FleetCommand is in: a later step that fails leaves it there.
+  $halfMade.Clear()
 
   # 4. Agent programs on the provider routes (Claude Code, Codex, OpenCode, Antigravity)
   Step 'Agent programs (Claude Code, Codex, OpenCode, Antigravity)'
