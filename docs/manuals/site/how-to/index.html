@@ -446,6 +446,7 @@ fleetctl sandbox setup --apply
 <p>Inside the Berth, the Commander acknowledges a message once handled (moving it to <code>handled/</code>):</p>
 <pre><code class="language-sh">fleetctl inbox ack P1.SS1.SH1.T1 1
 </code></pre>
+<p>Inside the Berth the Task can be left out: <code>fleetctl inbox list</code> and <code>fleetctl inbox ack 1</code> use the Berth's own Task.</p>
 </li>
 <li>
 <p>Steer higher ranks in the chain of command the same way:</p>

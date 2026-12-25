@@ -245,7 +245,7 @@ fleetctl dispatch &lt;task&gt;
 <p><strong>Check:</strong></p>
 <pre><code class="language-sh">fleetctl watch status
 </code></pre>
-<p>It should print <code>running pid &lt;n&gt; since &lt;time&gt;</code>. If not, start it with <code>fleetctl hq</code> (or <code>fleetctl watch --terminal</code>). After an upgrade, <code>fleetctl watch restart</code> makes the watcher run the new code.</p>
+<p>It should print <code>running pid &lt;n&gt; since &lt;time&gt;</code>. A watcher that ended is started again within a minute while Herdr's terminal core runs (<code>fleetctl watch autostart</code> shows the timer that does it), and every FleetView page says when it is not running. One stopped with <code>fleetctl watch stop</code> stays stopped. If it does not come back, start it with <code>fleetctl hq</code> (or <code>fleetctl watch --terminal</code>). After an upgrade, <code>fleetctl watch restart</code> makes the watcher run the new code.</p>
 <p><strong>Past cause (2026-11-27):</strong> on the Mac every wake failed with <code>status_mismatch</code> and stayed queued. The watcher sent wakes with the core's idle guard, which refuses a First Mate whose turn is <code>done</code>. Wakes to a <code>done</code> First Mate are now sent without that guard. The waiting wakes are in <code>&lt;fleet home&gt;/watcher/wake/</code>.</p>
 <h3 id="the-first-mate-is-not-shown-in-the-herdr-window"><a href="#the-first-mate-is-not-shown-in-the-herdr-window">The First Mate is not shown in the Herdr window</a></h3>
 <p><strong>What you see:</strong> <code>fleetctl agent ls</code> lists <code>first-mate</code>, but the window has no tab for it.</p>
