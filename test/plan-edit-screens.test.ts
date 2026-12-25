@@ -575,7 +575,7 @@ describe("priority shown", () => {
       { ...(ITEMS[3] as Any), priority: "low" },
     ]);
     expect(texts(p.row("P1.SS1"))).toContain("Urgent");
-    expect(texts(p.row("P1.SS1"))).toContain("epic's");
+    expect(texts(p.row("P1.SS1"))).toContain("from epic");
     click(p.row("P1.SS1"));
     expect(texts(p.part("prio-from"))).toEqual([
       "from its epic P1; its own is Low",
