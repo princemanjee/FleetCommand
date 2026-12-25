@@ -11,7 +11,7 @@ export const EMBEDDED_AGENT_TEMPLATES: [string, string][] = [
   ],
   [
     "captain",
-    'slug = "captain"\ntitle = "Captain agent"\nrank = "captain"\nrole = "Captain agent: plans and directs the Commanders working on {task}; edits no code."\nclass = "claude-code"\nmodel = "opus"\neffort = "high"\nskills = ["mattpocock-skills:grilling", "mattpocock-skills:domain-modeling", "mattpocock-skills:to-spec"]\nmachines = []\n\n[tools]\nallow = ["Read", "Grep", "Glob", "Bash(fleetctl plan:*)", "Bash(fleetctl dispatch:*)"]\nmcp = []\nread_only = false\n\n[done]\nchecked_by = "the First Mate"\nsteps = "The plan written, its Tasks dispatched and their reports read, with each Task\'s Try it steps stated."\n\n[brief]\nlines = [\n  "Used for Big Ships only.",\n  "Plan and dispatch through fleetctl; never edit code yourself.",\n  "Every Task you write has plain Try it steps.",\n]\n',
+    'slug = "captain"\ntitle = "Captain agent"\nrank = "captain"\nrole = "Captain agent: plans and directs the Commanders working on {task}; edits no code."\nclass = "claude-code"\nmodel = "opus"\neffort = "high"\nskills = ["mattpocock-skills:grilling", "mattpocock-skills:domain-modeling", "mattpocock-skills:to-spec"]\nmachines = []\n\n[tools]\nallow = ["Read", "Grep", "Glob", "Bash(fleetctl plan:*)", "Bash(fleetctl dispatch:*)"]\nmcp = []\nread_only = false\n\n[done]\nchecked_by = "the First Mate"\nsteps = "The plan written, its Tasks dispatched and their reports read, with each Task\'s Try it steps stated."\n\n[brief]\nlines = [\n  "Plan and dispatch through fleetctl; never edit code yourself.",\n  "Every Task you write has plain Try it steps.",\n]\n',
   ],
   [
     "code-search",
