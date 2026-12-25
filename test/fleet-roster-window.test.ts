@@ -220,6 +220,17 @@ describe("ten machines, one that never wrote to the live store", () => {
     );
     g.__fvLive.rosterKey = null;
     expect(choice().reason).toMatch(/^not heard from since /);
+    // The selector follows from "not joined" to "not connected" and back, both not reachable.
+    const kept = () =>
+      sel
+        .useLiveChoices(lib.liveFleetListingNow())
+        .find((c: any) => c.value === "rog").reason;
+    lib.setFleetRoster(files());
+    g.__fvLive.rosterKey = null;
+    expect(kept()).toBe("not joined to the live store");
+    lib.setFleetRoster(files({ down: ["rog"] }));
+    g.__fvLive.rosterKey = null;
+    expect(kept()).toMatch(/^not heard from since /);
   });
 
   test("only sector rm takes one off, also when the store still has its value", async () => {
