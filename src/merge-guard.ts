@@ -23,7 +23,9 @@ import { sampleParents } from "./process-tree.ts";
 import { installFolders } from "./program-path.ts";
 import { TEST_LOCK_HELD_ENV, takeTestLock, testLockPath } from "./test-lock.ts";
 import {
+  checkSettings,
   findPassedRun,
+  RECORD_ENV,
   runTools,
   SKIP_PASSED_ENV,
   SKIPPED_WORD,
@@ -1219,19 +1221,26 @@ export async function runRepoCheck(
     const env = checkEnv(process.env, process.platform, opts.home ?? homedir());
     delete env.FLEET_UI_TESTS;
     delete env[SKIP_PASSED_ENV];
+    delete env[RECORD_ENV];
     // The suite the check runs waits, if it must, as this Task's landing.
     env.FLEET_TEST_TASK = task;
     env.FLEET_TEST_KIND = "landing";
-    // No run twice for the same code (task P30.SS1.SH1.T71): when this exact tree passed whole on
-    // this machine with the same tools, the landing takes no place in the test queue and tells its
-    // suite to stand on that record. The suite looks the record up itself; if it finds none it
-    // runs, waiting in the queue as this landing.
+    // No run twice for the same code (task P30.SS1.SH1.T71): when this exact tree passed whole in
+    // a landing's check on this machine, with the same tools, steps and settings and within the
+    // last day, the landing takes no place in the test queue and tells its suite to stand on that
+    // record. The suite looks the record up itself, with what git ignores in its folder (the
+    // packages just installed) as well; if it finds none it runs, waiting in the queue as this
+    // landing. Only a suite that is handed this mark records a pass: an agent's own run never.
+    const settings = checkSettings([install ?? "", ...steps], env);
+    env[RECORD_ENV] = settings;
     const held = testLockPath();
     const tree = held === null ? undefined : treeOfCommit(root, commit);
     const passed =
       held === null || tree === undefined
         ? undefined
-        : findPassedRun(held, tree, runTools(bunProgram(env), env));
+        : findPassedRun(held, tree, runTools(bunProgram(env), env), {
+            settings,
+          });
     if (passed !== undefined) env[SKIP_PASSED_ENV] = "1";
     else {
       try {
