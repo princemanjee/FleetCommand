@@ -9,7 +9,7 @@ import {
   moving, MOD, machineAddress, rememberFocus, listProjects, selectProject, projectSpace, view, openTab, centerShown, showCenter, loadProject, loadMachines, machinesNow, loadSecrets, watchData, claimJob, repeat, liveAgent, tile, iconButton, button,
   pill, tabsBar, measure, vmStats, vmHealth, openSsh, connectVm, installKey, OK, WARN, icon, clear, hp, toast, isLocalFleet,
   say, isEngineProject, projectKind, demo, showFirstMate, talkToFirstMate, firstMates, tourSizes,
-  terminalButton, activeSpace, engineHas, leadTerminal, openSettings, selectTab, tabsShown, everyPageReady } from "./lib.js";
+  terminalButton, activeSpace, engineHas, leadTerminal, openSettings, selectTab, tabsShown, everyPageReady, terminalOnShow, terminalCrumbs } from "./lib.js";
 import { openForm } from "./form.js";
 import { assimilationsHeader, openAssimilations } from "./assimilationsview.js";
 import { bugsHeader } from "./bugsview.js";
@@ -391,6 +391,9 @@ export class Header {
     const tabLabel = (list) => list.find(([k]) => k === (v.tab ?? "overview"))?.[1] ?? ({ resources: "Machines", settings: "Settings", metrics: "Metrics" }[v.tab] ?? String(v.tab ?? "Overview"));
     const agentPill = (la) => (la ? pill(t, { working: "Working", blocked: "Waiting for you", done: "Finished", idle: "Idle" }[la.status] ?? la.status, la.status === "working" ? OK : la.status === "blocked" ? WARN : "#9aa3ad") : pill(t, "Stopped", "#9aa3ad"));
 
+    // Task P30.SS2.SH4.T5: a terminal on show is what the header names, never the page under it.
+    const term = terminalOnShow();
+    if (term) return this.frame(t, crumbs(terminalCrumbs(term)), null, seg, "A terminal is on show. Workspace (Ctrl+`) goes back to the page.");
     if (v.kind === "project") {
       const p = this.project;
       if (!p) return this.frame(t, crumbs([["Spacedocks", reveal("projects")]]), null, seg, null);

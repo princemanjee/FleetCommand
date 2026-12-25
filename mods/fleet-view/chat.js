@@ -45,6 +45,16 @@ const KC = (o) => { let s = KCM.get(o); if (!s) KCM.set(o, (s = {})); return s; 
 
 // A line the Fleet Admiral ("ty" on the screens) wrote to the whole team.
 export const adminTeamLine = (e) => e?.type === "message" && e.from === "ty" && (!e.to || e.to === "all");
+// Whether the First Mate's conversation is kept somewhere other than the project on show (task P30.SS2.SH4.T5): no
+// project, a loose agent, or a project the engine does not run (a plain Herdr space such as the First Mate's own, a
+// firstmate project) has no ledger of its own; the lines are in FleetCommand's.
+export const fmKeptElsewhere = (project) => !project || Boolean(project.loose) || !isEngineProject(project);
+// Which names the chat's header row shows (task P30.SS2.SH4.T5): the First Mate's pill alone while its conversation is
+// on show, else the project's name and the pill of the agent whose box is open. Never two for one conversation.
+export function chatHeads({ project, firstMate, filter }) {
+  const fm = Boolean(firstMate);
+  return { firstMate: fm, project: Boolean(project) && !fm, filter: Boolean(project) && Boolean(filter) && !fm };
+}
 // A message's words: every line shown, wrapped to the column's width, never cut off (task P4.SS1.SH1.T15: long
 // lines were one cut-off row). The width comes from the row (w_full, flex_1, min_w 0), so it wraps at any width.
 // `row`: beside other parts in a row, where it takes the room they leave; in a column it takes the column's width.
@@ -160,9 +170,18 @@ export function sideAgents(project, events) {
     out.push(n);
   };
   for (const a of project?.agents ?? []) add(a?.name);
+  // Task P30.SS2.SH4.T5: an agent that is no longer on the roster and whose Task is done has ended; it gets no icon
+  // (the owner saw P30.1.1 T36 listed long after it landed). Its lines stay in the conversation.
+  const done = new Set((project?.tasks ?? []).filter((x) => x?.status === "done").map((x) => String(x.id).toLowerCase()));
+  const endedOf = new Map();
+  const ended = (n) => {
+    if (typeof n !== "string" || !done.size) return false;
+    if (!endedOf.has(n)) { const task = boxTask(project, list, n); endedOf.set(n, Boolean(task) && done.has(String(task).toLowerCase())); }
+    return endedOf.get(n);
+  };
   for (let i = list.length - 1; i >= 0; i--) {
     const e = list[i];
-    if (e?.type === "message" || e?.type === "task" || e?.type === "approval") { add(e.from); add(e.to); }
+    if (e?.type === "message" || e?.type === "task" || e?.type === "approval") { if (!ended(e.from)) add(e.from); if (!ended(e.to)) add(e.to); }
   }
   SIDE.set(list, { project, out });
   return out;
@@ -533,6 +552,12 @@ export class Chat {
       if (grew > 0 && !switched) { this.lastAt = Date.now(); if (isCollapsed(RIGHT)) this.unread += grew; }
       this.events = events;
       this.sent = withSent(events, this.sent).left;
+      // The First Mate's conversation from where it is kept, when the page on show keeps none (task P30.SS2.SH4.T5).
+      if (this.fmTo && fmKeptElsewhere(project)) {
+        const had = this.fmEvents?.length ?? 0;
+        await this.readFirstMateEvents().catch(() => {});
+        if ((this.fmEvents?.length ?? 0) !== had) this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
+      }
       if (grew || switched) this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1));
       const tp = shared("mp.taskPanel");
       if (tp?.slug) {
@@ -681,7 +706,12 @@ export class Chat {
     // project picker instead).
     // A line the owner has just sent shows at once, before the ledger read has it (task P4.SS1.SH1.T2).
     syncOwnerLines(this);
-    const events = withSent(this.events, this.sent).events;
+    // Task P30.SS2.SH4.T5: on a page that keeps no conversation of its own (the First Mate's own page is a plain Herdr
+    // space; no project open) the First Mate's lines are read from where they are kept (readFirstMateEvents). The
+    // owner saw "Write to First Mate: …" over nothing after writing to it many times.
+    // Until that read is in, the lines the chat holds stay (a saved list drawn before the project is loaded).
+    const own = Boolean(this.fmTo && fmKeptElsewhere(this.project) && this.fmEvents);
+    const events = withSent(own ? this.fmEvents : this.events, this.sent).events;
     if (this.fmTo) {
       const n = this.fmTo.name;
       // Lines kept in the ledger (task P10.SS1.SH1.T132) show from there; the window's copy only until then.
@@ -689,7 +719,7 @@ export class Chat {
       // The owner's lines to the team are lines to the First Mate when it is who answers the team (no lead on the
       // roster, src/supervisor.ts teamAnswerer), so they are in this conversation, in order with its answers (task
       // P4.SS1.SH1.T2: on the PC the Fleet Admiral's team lines never showed here while its answers to them did).
-      const answerer = leadOf(this.project) ?? FIRST_MATE;
+      const answerer = own ? FIRST_MATE : leadOf(this.project) ?? FIRST_MATE;
       const toIt = answerer === FIRST_MATE || answerer === n;
       const led = events.filter((e) => e.type === "message" && (e.from === n || e.to === n || e.from === FIRST_MATE || e.to === FIRST_MATE || (toIt && adminTeamLine(e))));
       return [...mine, ...led].sort((a, b) => String(a.ts).localeCompare(String(b.ts))).slice(-SHOW);
@@ -743,7 +773,10 @@ export class Chat {
   // It goes to that First Mate as it runs now (task P8.SS1.SH1.T41: the address kept from the press, saved across
   // restarts, still went to the old terminal after the First Mate was started again).
   // `scripted` (the palette's first-mate-say command): the owner's draft in the composer is left as it is.
-  sendFirstMate(cx, text, scripted = false) {
+  // `typed`: the composer's own words when they went with files (send(), sendWithFiles): the line sent then carries the
+  // files' names too, and the saved draft is those words, not the line (task P30.SS2.SH4.T5).
+  sendFirstMate(cx, text, scripted = false, typed = null) {
+    const draftWords = scripted ? typed : text;
     const now = liveFirstMate(this.fmTo);
     if (!now) {
       toast(`Not delivered to ${this.fmTo.label}`, this.fmTo.machine ? `No First Mate runs on ${this.fmTo.machine} now.` : "No First Mate runs on this machine now. Start it with the First Mate terminal button.", "error");
@@ -760,6 +793,8 @@ export class Chat {
     // of the line still waiting is not sent twice (P1.SS2.SH1.T19).
     const busy = firstMateBusy(f.address);
     if (waitingLine(key, text, busy)) {
+      // The line is kept already (it waits for the First Mate's turn): its saved draft goes too.
+      if (draftWords != null) clearDraft("chat:first-mate", draftWords);
       cx.spawn(async (cx) => { toast(`Already waiting for ${f.label}`, "That line is queued for the First Mate's turn; it was not sent again.", "info"); cx.notify(); });
       return;
     }
@@ -783,7 +818,7 @@ export class Chat {
         const viaLedger = slug && !/[\r\n]/.test(text) && text.length <= 480;
         input = await keepInput({ kind: "first-mate", where: slug ?? null, to: f.name, machine: f.machine ?? null, text, ...(viaLedger ? { act: { type: "fleetctl", argv: sayArgv(slug, FIRST_MATE, text) } } : {}) });
         line.input = input;
-        if (!scripted) clearDraft("chat:first-mate", text);
+        if (draftWords != null) clearDraft("chat:first-mate", draftWords);
       } catch (e) {
         line.wait = null;
         line.failed = `not saved on this computer, so not sent (${String(e?.message ?? e)})`;
@@ -829,18 +864,27 @@ export class Chat {
   // First Mate and every machine's chat read it; with no project open, FleetCommand's, the fleet's own project.
   async firstMateSlug() {
     const p = this.project;
-    if (p && !p.loose) return this.destSlug(FIRST_MATE);
+    if (!fmKeptElsewhere(p)) return this.destSlug(FIRST_MATE);
     const sds = (await listProjects().catch(() => [])).filter((sd) => !sd.loose && sd.path && String(sd.name).toLowerCase() === "fleetcommand");
     const fc = sds.find((sd) => isLocalFleet(sd.fleet)) ?? sds[0];
     if (!fc) return null;
+    this.fmHome = fc.slug;
     this.fmSlugSeen = (await conversationOf(fc.slug).catch(() => null))?.send?.slug ?? fc.slug;
     return this.fmSlugSeen;
   }
   // The same without waiting (task P10.SS1.SH1.T164): the open project's copy, else FleetCommand's as found last time.
   firstMateSlugNow() {
     const p = this.project;
-    if (p && !p.loose) return this.destSlug(FIRST_MATE);
+    if (!fmKeptElsewhere(p)) return this.destSlug(FIRST_MATE);
     return this.fmSlugSeen ?? null;
+  }
+  // The First Mate's conversation as FleetCommand's project keeps it, every machine's copy merged (`fmEvents`), for a
+  // page that keeps none itself (task P30.SS2.SH4.T5). A read that came back empty leaves the lines on screen.
+  async readFirstMateEvents() {
+    await this.firstMateSlug();
+    if (!this.fmHome) return;
+    const conv = await loadConversation(this.fmHome, { fresh: !isCollapsed(RIGHT) });
+    if (conv.events.length || !this.fmEvents?.length) this.fmEvents = conv.events;
   }
   // Writes a First Mate conversation line to the ledger, so a restart or another machine still shows it. The line
   // stays on screen from the window's copy until the ledger read holds its ids; a line that could not be written
@@ -967,13 +1011,13 @@ export class Chat {
     if (this.sendingFiles) return; // the last message's files are still on their way
     // Staged files go with the composer's message (a scripted line leaves them staged).
     if (scripted == null && this.files?.length && (this.fmTo || this.project)) {
-      if (this.fmTo) { this.sendWithFiles(cx, text, (full, cx) => this.sendFirstMate(cx, full, true)); return; }
+      if (this.fmTo) { this.sendWithFiles(cx, text, (full, cx) => this.sendFirstMate(cx, full, true, text)); return; }
       if (!isEngineProject(this.project)) { toast("Files go to a FleetCommand team", "This project's agents are reached by typing into their terminals; attach files in a FleetCommand project's chat.", "info"); return; }
       this.draft = text;
       const to = this.target();
       const task = this.replyTo && this.replyTo.from === to ? this.replyTo.task : null;
       this.replyTo = null;
-      this.sendWithFiles(cx, text, (full, cx) => this.sayNow(cx, to, full, task, undefined, false), to);
+      this.sendWithFiles(cx, text, (full, cx) => this.sayNow(cx, to, full, task, undefined, false, null, text), to);
       return;
     }
     if (text && this.fmTo && scripted == null) { this.sendFirstMate(cx, text); return; }
@@ -1012,7 +1056,8 @@ export class Chat {
   // owner-input backup holds it, read back (ownerkeep.js); a line that cannot be kept leaves the chat and goes back
   // into the box, and nothing is sent. A failed send stays marked "Not yet delivered, retrying" and is sent again
   // until it lands.
-  sayNow(cx, to, text, task, thread, inRender = false, after = null) {
+  // `typed`: the composer's own words when the line carries files too (the saved draft is those words).
+  sayNow(cx, to, text, task, thread, inRender = false, after = null, typed = null) {
     const p = this.project;
     const tr = traceSend(text, to);
     const line = sentLine(this.events, to, text, task);
@@ -1035,7 +1080,7 @@ export class Chat {
         cx.notify();
         return;
       }
-      if (!inRender) clearDraft("chat:team", text);
+      if (!inRender) clearDraft("chat:team", typed ?? text);
       line.saving = false;
       line.input = input;
       cx.notify();
@@ -1395,6 +1440,18 @@ export class Chat {
         cx.notify();
       });
     }
+    // Its history at once, not at the next reload (task P30.SS2.SH4.T5).
+    if (this.fmTo && fmKeptElsewhere(this.project) && !this.fmEvents && !this.fmAsked) {
+      this.fmAsked = true;
+      // From a timer: work begun inside a draw does not finish until a later frame.
+      cx.timer.after(1, (cx) => cx.spawn(async (cx) => {
+        await this.readFirstMateEvents().catch(() => {});
+        this.fmAsked = false;
+        this.fmEvents ??= [];
+        try { this.scroll.scroll_to_item(Math.max(0, this.visible().length - 1)); } catch {}
+        cx.notify();
+      }));
+    }
     // "first-mate-say:<text>" (herdr-app do fleet-view.first-mate-say:…): sent as the composer sends it, with the
     // screen on show, so a check can send from any screen without keys (P1.SS2.SH1.T6).
     const fs = shared("mp.fmSay");
@@ -1475,24 +1532,28 @@ export class Chat {
   // The conversation: header, messages and composer (the side strip is beside it).
   conversationBody(t, cx, { p, full, read, list, at, fLabel, pill }) {
     const note = this.noted = this.note(list);
+    const heads = chatHeads({ project: p, firstMate: this.fmTo, filter: fLabel });
     return v_flex().id("mp-chat-body").flex_1().min_w(0).h_full()
       // One simple header: collapse, full width, "Chat", the project.
       .child(h_flex().flex_none().px(12).pt(12).pb(12).gap(8).items_center().border_b_1().border_color(t.border)
         .child(iconButton(t, "mp-chat-collapse", "chevron-right", (_e, cx) => this.collapse(cx), "Collapse panel"))
         .child(iconButton(t, "mp-chat-full", full ? "minimize" : "maximize", (_e, cx) => this.toggleFull(cx), full ? "Restore width" : "Expand to full width", { color: full ? t.accent : undefined }))
         .child(div().text_size(T.text.sm).font_semibold().child("Chat"))
-        .when(Boolean(p), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.dim).child(`· ${p.loose ? p.agents[0]?.name ?? p.name : p.name}`)))
+        // Task P30.SS2.SH4.T5: one name per conversation. While the First Mate's is on show its pill names it; the
+        // project's name and the agent's filter pill (both "First Mate" on its own page) stood beside it, and the row
+        // ran over the icon after it.
+        .when(heads.project, (el) => el.child(div().id("mp-chat-of").flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.dim).child(`· ${p.loose ? p.agents[0]?.name ?? p.name : p.name}`)))
         .when(!p && this.openingList(), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(T.text.sm).text_color(t.dim).child(`· ${parseSpacedockSlug(this.eventsSlug)?.name ?? this.eventsSlug}`)))
         // A saved list drawn before a read worked (task P10.SS1.SH1.T176, live store D10).
         .when(Boolean(this.asOf), (el) => el.child(div().id("mp-chat-asof").flex_none().h(22).px(8).rounded(T.r.ctrl).items_center().flex()
           .bg(`${t.dim}1f`).text_size(T.text.xs).text_color(t.dim).tooltip("The lines this window saved last; they are replaced as soon as a read works.")
           .child(asOfText(this.asOf))))
-        .when(Boolean(this.fmTo), (el) => el.child(h_flex().id("mp-chat-fm").flex_none().h(22).pl(8).pr(4).gap(4).rounded(T.r.ctrl).items_center().cursor_pointer()
+        .when(heads.firstMate, (el) => el.child(h_flex().id("mp-chat-fm").flex_shrink_1().min_w(0).overflow_hidden().h(22).pl(8).pr(4).gap(4).rounded(T.r.ctrl).items_center().cursor_pointer()
           .bg(`${t.accent}1f`).text_size(T.text.xs).text_color(t.accent).tooltip(`Each message goes with the screen you are on: ${screenContext()} Press × to go back to the team chat.`)
-          .on_click((_e, cx) => { this.leaveFirstMate(); cx.notify(); }).child(div().max_w(160).truncate().child(`→ ${this.fmTo.label}`)).child(iconEl("x", t.accent, 11))))
+          .on_click((_e, cx) => { this.leaveFirstMate(); cx.notify(); }).child(div().flex_shrink_1().min_w(0).max_w(160).truncate().child(`→ ${this.fmTo.label}`)).child(iconEl("x", t.accent, 11))))
         // The chat and the terminal, both from the conversation (P1.SS2.SH1.T6: the owner wants to reach both).
         .when(Boolean(this.fmTo), (el) => el.child(iconButton(t, "mp-chat-fm-term", "terminal", () => this.showFirstMateTerminal(), `Show ${this.fmTo.label}'s terminal`, { size: 22 })))
-        .when(Boolean(p) && Boolean(fLabel), (el) => el.child(pill())))
+        .when(heads.filter, (el) => el.child(pill())))
       .when(Boolean(this.page?.earlier || this.page?.newer), (el) => el.child(this.pager(t)))
       // The lines stay, and why they are not the newest is said over them (task P30.SS1.SH1.T26).
       .when(list.length > 0 && Boolean(note), (el) => el.child(div().id("mp-chat-note").flex_none().w_full().px(16).py(6).border_b_1().border_color(t.border)

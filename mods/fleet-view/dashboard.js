@@ -29,6 +29,7 @@ import { T } from "./tokens.js";
 import { afterDraw, runRefresh, busy } from "./pagerefresh.js";
 import { relTime, hoverAction, skeleton, emptyLine } from "./ide.js";
 import { projectsWithStrays, STRAY_REMOVE_NOTE } from "./copies.js";
+import { limitWindows, agoText, STALE_MS } from "./limitstext.js";
 
 const DAY = 86400000;
 const CLAUDE = "#c98a6c", CODEX = "#6aa58f", GEMINI = "#8e75b2", OTHER = "#6f93c4";
@@ -825,19 +826,16 @@ function machinesPanel(t) {
 }
 function limits(t) {
   const L = shared("mp.limits");
-  const left = (w) => {
-    if (!w) return null;
-    const reset = w.resets_at ? ms(w.resets_at) : 0;
-    return reset && reset < Date.now() ? 100 : Math.max(0, Math.min(100, 100 - (Number(w.used) || 0)));
-  };
-  const win = (m) => (m === 300 ? "5h" : m === 10080 ? "week" : m >= 40000 ? "month" : m ? `${Math.round(m / 60)}h` : "");
-  const all = [];
-  if (L?.claude?.ok) all.push(["Claude 5h", left(L.claude.five_hour), CLAUDE], ["Claude week", left(L.claude.seven_day), CLAUDE]);
-  if (L?.codex?.ok) all.push([`Codex ${win(L.codex.primary?.window_minutes) || "limit"}`, left(L.codex.primary), CODEX], [`Codex ${win(L.codex.secondary?.window_minutes) || "week"}`, left(L.codex.secondary), CODEX]);
-  const shown = all.filter(([, v]) => v != null);
+  // Task P30.SS2.SH4.T5: a window that ended since it was read is not a bar at 100% (limitstext.js); the heading says
+  // when the oldest reading shown was taken, once that is a while ago.
+  const now = Date.now();
+  const c = limitWindows("claude", L?.claude, L?.checked, now), x = limitWindows("codex", L?.codex, L?.checked, now);
+  const shown = [...c.wins.map((w) => [`Claude ${w.label}`, w.pct, CLAUDE]), ...x.wins.map((w) => [`Codex ${w.label}`, w.pct, CODEX])];
+  const oldest = Math.min(...[c.wins.length ? c.at : null, x.wins.length ? x.at : null].filter((v) => v != null));
+  const ended = [...c.ended.map((l) => `Claude ${l}`), ...x.ended.map((l) => `Codex ${l}`)];
   return v_flex().gap(T.sp.sm)
-    .child(head(t, "Limits left"))
-    .when(!shown.length, (e) => e.child(txt(T.text.xs, t.dim).child(L ? [L.claude?.err, L.codex?.err].filter(Boolean)[0] ?? "No limit data yet." : "Checking…")))
+    .child(head(t, "Limits left", Number.isFinite(oldest) && now - oldest > STALE_MS ? `read ${agoText(oldest, now)}` : undefined))
+    .when(!shown.length, (e) => e.child(txt(T.text.xs, t.dim).child(ended.length ? `Not read since ${ended.join(" and ")} ended.` : L ? [L.claude?.err, L.codex?.err].filter(Boolean)[0] ?? "No limit data yet." : "Checking…")))
     .children(shown.map(([lab, v, color]) => {
       const c = v < 15 ? BAD : v < 35 ? WARN : color;
       return h_flex().gap(T.sp.md).items_center()

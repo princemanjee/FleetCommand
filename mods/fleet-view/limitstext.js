@@ -1,0 +1,77 @@
+// What the Claude Code and Codex limit figures say (task P30.SS2.SH4.T5).
+//
+// The owner's status bar, 25 Dec 2026, read "Claude 100%" and "Codex 99%": of what (used or left, five hours or a week) was
+// not said, and neither figure was true. The values (shared "mp.limits") had been read on 22 and 19 Dec and never since:
+// Claude's week had ended on 23 Dec, and a window that has ended was shown as "100%" left; Codex's was a month's window
+// read six days before. A figure now names its window and says "left"; one read a while ago says when; and a window that
+// has ended since it was read is "not read", never 100%.
+//
+// Pure functions. No imports but the module registry: they run under Bun too.
+
+/** A reading older than this says when it was read. */
+export const STALE_MS = 30 * 60 * 1000;
+
+const winLabel = (m) => (m === 300 ? "5 h" : m === 10080 ? "week" : m >= 40000 ? "month" : m ? `${Math.round(m / 60)} h` : "");
+const ms = (iso) => { const n = typeof iso === "number" ? iso : Date.parse(iso ?? ""); return Number.isFinite(n) ? n : null; };
+
+/** How long ago, in a few letters: "now", "12 min ago", "5 h ago", "6 d ago". */
+export function agoText(at, now = Date.now()) {
+  const m = Math.max(0, Math.round((now - at) / 60000));
+  if (m < 1) return "now";
+  if (m < 60) return `${m} min ago`;
+  if (m < 2880) return `${Math.round(m / 60)} h ago`;
+  return `${Math.round(m / 1440)} d ago`;
+}
+
+/**
+ * One provider's windows as last read: { at (ms the reading was taken, or null), wins: [{ label, pct (left, 0 to 100),
+ * reset (ms or null) }] (the windows still running, the main one first), ended: [label] (windows that ended since) }.
+ * `entry` is `mp.limits.claude` or `.codex`; `checked` the time the window saved the reading.
+ */
+export function limitWindows(key, entry, checked = null, now = Date.now()) {
+  const out = { at: ms(entry?.at) ?? ms(checked), wins: [], ended: [] };
+  if (!entry?.ok) return out;
+  const raw = key === "claude"
+    ? [["5 h", entry.five_hour], ["week", entry.seven_day]]
+    : [[winLabel(entry.primary?.window_minutes) || "limit", entry.primary], [winLabel(entry.secondary?.window_minutes) || "week", entry.secondary]];
+  for (const [label, w] of raw) {
+    if (!w) continue;
+    const reset = ms(w.resets_at);
+    if (reset != null && reset < now) { out.ended.push(label); continue; }
+    out.wins.push({ label, pct: Math.max(0, Math.min(100, 100 - (Number(w.used) || 0))), reset });
+  }
+  return out;
+}
+
+/**
+ * The status bar's words for one provider: { text, tip, pct (the main window's percent left, or null), stale }.
+ * `r`: { name, err, at, wins, ended } (sidebar.js limitRows); `canRead`: whether this version can read the limits again.
+ */
+export function limitFigure(r, { now = Date.now(), canRead = true } = {}) {
+  const signedOut = Boolean(r.err) && r.err !== "Checking…";
+  if (signedOut) return { text: `${r.name} log in`, tip: `${r.name}: ${r.err}`, pct: null, stale: false, signedOut: true };
+  const main = r.wins?.[0];
+  const read = r.at != null ? agoText(r.at, now) : null;
+  const stale = r.at != null && now - r.at > STALE_MS;
+  const why = canRead ? "" : "\nThis version has no command that reads the limits, so the figure is not renewed.";
+  if (!main) {
+    const ended = r.ended?.length ? `The last reading${read ? ` (${read})` : ""} was of a ${r.ended.join(" and ")} window that has ended since.` : r.err ?? "Not read yet.";
+    return { text: `${r.name} limit: not read`, tip: `${r.name} usage limit\n${ended}${why}`, pct: null, stale: true, signedOut: false };
+  }
+  const lines = r.wins.map((w) => `${w.label}: ${Math.round(w.pct)}% left${w.reset ? `, resets ${agoUntil(w.reset, now)}` : ""}`);
+  return {
+    text: `${r.name} ${main.label} ${Math.round(main.pct)}% left${stale ? `, read ${read}` : ""}`,
+    tip: `${r.name} usage limit: how much of each window is left\n${lines.join("\n")}${read ? `\nRead ${read}.` : ""}${stale ? " It may have changed since." : ""}${why}`,
+    pct: main.pct, stale, signedOut: false,
+  };
+}
+
+function agoUntil(reset, now) {
+  const m = Math.max(0, Math.round((reset - now) / 60000));
+  return m < 60 ? `in ${m} min` : m < 2880 ? `in ${Math.round(m / 60)} h` : `in ${Math.round(m / 1440)} d`;
+}
+
+// The module registry (modreg.js): a run-time import of a module already loaded gets this copy, never a new one.
+import * as SELF_MOD from "./limitstext.js";
+import { registerMod } from "./modreg.js";
+registerMod("limitstext", SELF_MOD);
