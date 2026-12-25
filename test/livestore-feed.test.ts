@@ -464,6 +464,55 @@ test("a plan task that changed is one put, not the whole plan; a task gone is de
   expect(store.puts() - before2).toBeLessThanOrEqual(3);
 });
 
+// Task P21.SS2.SH1.T2: a card's number of comments travels with its row.
+test("a task's row carries its number of comments: a report in the ledger alone changes it, another record does not", async () => {
+  const r = await rig();
+  r.join();
+  const store = fakeStore();
+  const ledger = join(r.dock, ".fleet", "ledger");
+  const key = "$KV.tasks.pc.dock.P1.T1";
+  const row = () => JSON.parse(store.kv.get(key) as string);
+  writeFileSync(
+    join(ledger, "plan.json"),
+    JSON.stringify({
+      title: "plan",
+      items: [
+        { id: "P1", level: "epic", title: "P", status: "todo" },
+        { id: "P1.T1", level: "task", title: "one", status: "todo" },
+      ],
+    }),
+  );
+  const make = () =>
+    createFeed({
+      fleetHome: r.home,
+      secrets: r.secrets,
+      connect: store.connect,
+      spacedocks: () => [{ name: "dock", path: r.dock }],
+    });
+  const feed = make();
+  await feed?.pass();
+  expect(row().comments).toBe(0);
+  // Only a Task has a card.
+  expect(store.kv.get("$KV.tasks.pc.dock.P1")).not.toContain("comments");
+  appendRecords(r, 1, "ship.report");
+  await feed?.push();
+  expect(row().comments).toBe(1);
+  // A record no card shows puts no row again (the space added after it is still there).
+  store.kv.set(key, `${store.kv.get(key)} `);
+  appendRecords(r, 1);
+  await feed?.push();
+  expect(store.kv.get(key)?.endsWith(" ")).toBe(true);
+  // Rows an older watcher put have no number: the first pass after the update gives them one, the plan unchanged.
+  const hashes = join(storeDir(r.home), "plan-hashes.json");
+  const kept = JSON.parse(readFileSync(hashes, "utf8"));
+  for (const p of Object.values(kept) as { keys: Record<string, string> }[])
+    p.keys["tasks/pc.dock.P1.T1"] = "an older row";
+  writeFileSync(hashes, JSON.stringify(kept));
+  store.kv.set(key, JSON.stringify({ id: "P1.T1" }));
+  await make()?.pass();
+  expect(row().comments).toBe(1);
+});
+
 // Task P30.SS1.SH1.T27: the windows counted landing records with no recorded end, 171 with nothing in any queue.
 test("a project's listing carries its landing queue, without the landed ones, and [] when nothing waits", async () => {
   const r = await rig();

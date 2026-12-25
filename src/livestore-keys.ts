@@ -788,9 +788,20 @@ export interface PlanItem {
   [k: string]: unknown;
 }
 
-/** A plan item's `tasks` value: every field but its hold, which is the `decisions` bucket's. */
-export function taskValue(it: PlanItem): Record<string, unknown> {
-  const { hold, ...rest } = it;
+/**
+ * A plan item's `tasks` value: every field but its hold, which is the `decisions` bucket's. With `counts` (the comments
+ * of each Task that has any, task P21.SS2.SH1.T2) a Task also says how many comments its card has; without, it says
+ * nothing of them.
+ */
+export function taskValue(
+  it: PlanItem,
+  counts?: Record<string, number>,
+): Record<string, unknown> {
+  const { hold, ...item } = it;
+  const rest =
+    counts !== undefined && it.level === "task"
+      ? { ...item, comments: counts[it.id] ?? 0 }
+      : item;
   return hold ? { ...rest, held: str(obj(hold).state) ?? "open" } : rest;
 }
 
@@ -825,6 +836,7 @@ export function planChanges(
   w: Where,
   before: unknown,
   afterPlan: unknown,
+  counts?: Record<string, number>,
 ): KeyChange[] {
   const old = new Map(itemsOf(before).map((it) => [it.id, it]));
   const now = itemsOf(afterPlan);
@@ -836,7 +848,7 @@ export function planChanges(
     seen.add(it.id);
     const was = old.get(it.id);
     const key = liveKey(w, it.id);
-    const tv = taskValue(it);
+    const tv = taskValue(it, counts);
     if (!was || !same(taskValue(was), tv))
       out.push({ bucket: "tasks", key, op: "put", value: tv });
     if (it.hold) {

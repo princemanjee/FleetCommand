@@ -17,7 +17,11 @@
 //   8b-error-details        the same with Details open: the raw message; sent again, the comment is on the card once
 //   9-tasks                 the Tasks page, which reads the same plan
 //   10-changes              a line comment on the Changes tab: a note that is not sent a second time
-// The window reads its projects from a stand-in live store on 127.0.0.1, so no real secret, store or home is touched.
+//   11 to 11e               the number on a card whose tab is closed: before, after a comment, after a report (which is in
+//                           the ledger alone), after a comment was deleted, after a move to Review
+// The number the window draws is also read back: `addTyping` has the throwaway copy write it down.
+// The window reads its projects from a stand-in live store on 127.0.0.1, filled by the watcher's own feed, so no real
+// secret, store or home is touched.
 //
 // While the Mac's screen is locked a hidden window is given no frames: it draws only when a picture is asked for, and
 // what a draw starts (a read, a command) shows at the next. So a frame is asked for every second while the proof waits.
@@ -43,13 +47,10 @@ import { createHcClient } from "../src/herdr/client.ts";
 import { createTerminalOps } from "../src/herdr/terminal.ts";
 import { connectHc } from "../src/herdr/transport.ts";
 import { findHerdrApp, runInstallCommand } from "../src/install.ts";
+import { appendEvent } from "../src/ledger.ts";
+import { createFeed } from "../src/livestore-feed.ts";
 import { writeJoin } from "../src/livestore-health.ts";
-import {
-  dockPassChanges,
-  type KeyChange,
-  nameToken,
-  planChanges,
-} from "../src/livestore-keys.ts";
+import { nameToken } from "../src/livestore-keys.ts";
 import { fsIsFile, type Platform, resolveProgram } from "../src/paths.ts";
 import { scratchDir } from "../src/scratch.ts";
 import type { TaskComment } from "../src/task-comments.ts";
@@ -222,7 +223,19 @@ function addTyping(mod: string) {
     "        if (pc.details)",
     "        if (pc.typed) { s.commentBoxes[pc.id].set_value(pc.typed); sendComment(p, s, pc.id, cx); }\n",
   );
+  put(
+    "planview.js",
+    "  return button(t, `mp-plan-comments-",
+    `  { const was = shared("mp.proofCounts") ?? {}; if (was[x.id] !== n) setShared("mp.proofCounts", { ...was, [x.id]: n }); }
+`,
+  );
 }
+
+/** The number the window drew last on a card. */
+const drawn = (task: string): number | null | undefined =>
+  (shared()["mp.proofCounts"] as Record<string, number | null> | undefined)?.[
+    task
+  ];
 
 /** Open the window on `m`'s project and wait until it has drawn the plan and measured this computer. */
 async function openWindow(m: Machine) {
@@ -283,49 +296,42 @@ process.exit(await main(a));
     wsPort: server.port as number,
     joinedAt: new Date().toISOString(),
   });
-  const w = { machine: here, spacedock: "dock" };
-  const apply = (changes: KeyChange[]) => {
-    for (const c of changes)
-      if (c.op === "put") store.put(c.bucket, c.key, c.value);
-      else if (c.op === "delete") store.del(c.bucket, c.key);
-  };
-  let before: unknown = null;
-  // What the watcher puts: this machine is here, and the plan as it stands.
-  const pass = () => {
-    store.put("fleet", `${here}._.machine`, {
+  // The watcher's own feed, into the stand-in store: the plan's rows with their comment counts, and the agents' copies,
+  // from which the Changes tab reads its files.
+  if (!listBerths(m.repo).some((b) => b.task === TASK))
+    throw new Error("the agent's copy is not listed");
+  const held = new Map<string, unknown>();
+  const feed = createFeed({
+    fleetHome: m.core.env.FLEET_HOME as string,
+    spacedocks: () => [{ name: "dock", path: m.repo, portable: m.repo }],
+    machinePass: () => ({
       reachable: true,
       version: getVersion(),
       os: "macos",
-      watcher: { lastPassAt: new Date().toISOString() },
-    });
-    let now: unknown;
-    try {
-      now = JSON.parse(readFileSync(planOf(m), "utf8"));
-    } catch {
-      return; // damaged for the error's picture
-    }
-    apply(planChanges(w, before, now));
-    before = now;
-  };
-  // The agents' copies too, as the watcher lists them: the Changes tab reads its files from there.
-  const berths = listBerths(m.repo).map((b) => ({
-    task: b.task,
-    branch: b.branch,
-    path: b.path,
-  }));
-  if (!berths.some((b) => b.task === TASK))
-    throw new Error("the agent's copy is not listed");
-  apply(
-    dockPassChanges(w, {
-      name: "dock",
-      path: m.repo,
-      portable: m.repo,
-      remote: "",
-      berths,
     }),
-  );
-  pass();
-  feeding = setInterval(pass, 3000);
+    log: (l) => say(`  feed: ${l}`),
+    to: {
+      machine: here,
+      dir: join(root, "feed"),
+      open: async () => ({
+        get: async (b, k) => held.get(`${b}/${k}`) ?? null,
+        values: async () => new Map(),
+        put: async (b, k, v) => {
+          held.set(`${b}/${k}`, v);
+          store.put(b, k, v);
+        },
+        delete: async (b, k) => {
+          held.delete(`${b}/${k}`);
+          store.del(b, k);
+        },
+        append: async () => {},
+        confirm: async () => {},
+        close: () => {},
+      }),
+    },
+  });
+  await feed?.pass();
+  feeding = setInterval(() => void feed?.pass(), 1000);
   const run = (...a: string[]) =>
     spawnSync(app, a, { env, encoding: "utf8", timeout: 30_000 });
   win = openProofWindow({
@@ -596,6 +602,41 @@ try {
   w.do(`changes:dock|${TASK}|pick|lantern.txt`);
   await wait(4000);
   w.shot("10-changes");
+
+  // The number on the card with its tab closed: the other card's tab is the open one.
+  w.do("go:project:dock@plan");
+  await wait(1500);
+  w.do(`plan-comments:${FAR_TASK}`);
+  await wait(1500);
+  const number = async (when: string, name: string) => {
+    const want = comments(near, TASK).length;
+    await until(`${want} on the card ${when}`, 20, () => drawn(TASK) === want);
+    await wait(1500);
+    say(`${when}: the card says ${drawn(TASK)}, its list has ${want}`);
+    w.shot(name);
+    return want;
+  };
+  const extra = "One comment more";
+  const counts = [await number("before", "11-number-before")];
+  near.fleetctl("task", "note", TASK, extra, "--by", "proof");
+  counts.push(await number("after a comment", "11b-number-comment"));
+  await appendEvent(near.repo, {
+    kind: "ship.report",
+    actor: `cmd-${TASK}`,
+    data: { state: "working", line: "A report, in the ledger alone" },
+  });
+  counts.push(await number("after a report", "11c-number-report"));
+  // fleetctl has no verb that deletes a note, so it is taken out of the plan file, as a merged plan would lack it.
+  const plan = JSON.parse(readFileSync(planOf(near), "utf8"));
+  const card = plan.items.find((x: { id: string }) => x.id === TASK);
+  card.notes = card.notes.filter((x: { text: string }) => x.text !== extra);
+  writeFileSync(planOf(near), JSON.stringify(plan, null, 2));
+  counts.push(await number("after a delete", "11d-number-delete"));
+  near.fleetctl("plan", "set", TASK, "--status", "review");
+  counts.push(await number("after a move to Review", "11e-number-move"));
+  const steps = counts.slice(1).map((x, i) => x - (counts[i] ?? 0));
+  if (steps.join() !== "1,1,-1,0")
+    throw new Error(`the number moved by ${steps.join()}`);
   const errors = w.errors();
   say(`the window reports ${errors}`);
   if (errors !== '"errors": []') throw new Error("the window has errors");

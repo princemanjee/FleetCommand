@@ -2,6 +2,17 @@
 // agent's reports and the system's lines come back from `task comments`, with the receipts in words.
 // The same on macOS and Windows: bun test test/fleet-view-card-comments.test.ts
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { appendEvent } from "../src/ledger.ts";
+import { createFeed } from "../src/livestore-feed.ts";
 import { commentKind } from "../src/task-comments.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: the mod is plain JavaScript
@@ -438,7 +449,7 @@ describe("the tab", () => {
     expect(after).not.toContain("Details");
   });
 
-  test("the card's number is the number of rows in its tab, and follows it", async () => {
+  test("while its tab is open, the card's number is the number of rows in it", async () => {
     const row = (text: string) => ({
       kind: "agent",
       by: "cmd-T1",
@@ -451,20 +462,130 @@ describe("the tab", () => {
     shown(host);
     await settle();
     expect(shown(host)).toContain("Comments (3)");
-    // One more arrives while the tab is open: its own read counts.
-    answer = [...answer, row("d")];
-    host.planStates["local:D"].comments.T1.at = 1;
-    shown(host);
-    await settle();
-    expect(shown(host)).toContain("Comments (4)");
-    // The tab is left. The board's number is the last one `plan ls` gave (no count read of its own): a later one shows.
-    host.planStates["local:D"].commentCounts = {
-      n: { T1: 6 },
-      read: Date.now() + 60000,
-    };
+    // Left, it shows the row's number again; this row, from an older build, has none.
     host.planStates["local:D"].tab = "detail";
-    shown(host);
-    await settle();
-    expect(shown(host)).toContain("Comments (6)");
+    expect(shown(host)).not.toContain("Comments (");
+  });
+
+  test("a comment, a delete and a change on another machine reach the card through the live copy, with no program", async () => {
+    // Each machine's own feed (src/livestore-feed.ts) puts into the values the window holds, as the store pushes them.
+    const { LiveValues }: Any = await import(mod("livestore.js"));
+    const pages: Any = await import(mod("livepages.js"));
+    const values = new LiveValues();
+    const root = mkdtempSync(join(tmpdir(), "p21-live-"));
+    let rev = 0;
+    const machine = (name: string) => {
+      const dock = join(root, name);
+      const ledger = join(dock, ".fleet", "ledger");
+      mkdirSync(ledger, { recursive: true });
+      const held = new Map<string, unknown>();
+      const feed = createFeed({
+        fleetHome: join(root, `${name}-home`),
+        spacedocks: () => [{ name: "D", path: dock }],
+        berths: () => [],
+        to: {
+          machine: name,
+          dir: join(root, `${name}-feed`),
+          open: async () => ({
+            get: async (b, k) => held.get(`${b}/${k}`) ?? null,
+            values: async () => new Map(),
+            put: async (b, k, v) => {
+              held.set(`${b}/${k}`, v);
+              values.set(b, k, structuredClone(v), ++rev);
+            },
+            delete: async (b, k) => {
+              held.delete(`${b}/${k}`);
+              values.set(b, k, undefined, ++rev);
+            },
+            append: async () => {},
+            confirm: async () => {},
+            close: () => {},
+          }),
+        },
+      });
+      let at = Date.now() / 1000;
+      return {
+        plan: async (its: Any[]) => {
+          const file = join(ledger, "plan.json");
+          writeFileSync(file, JSON.stringify({ title: "D", items: its }));
+          utimesSync(file, ++at, at); // each write has its own time
+          await feed?.push();
+        },
+        report: async (line: string) => {
+          await appendEvent(dock, {
+            kind: "ship.report",
+            actor: "cmd-T1",
+            data: { state: "working", line },
+          });
+          await feed?.push();
+        },
+        /** The Plan page of this machine's copy, as the window draws it now. */
+        card: async () => {
+          await feed?.pass();
+          const all = pages.liveProjects(values, {
+            here: "mac",
+            build: (tasks: Any[]) => ({ tasks, ships: [], spaceStations: [] }),
+            slug: (fl: string, n: string) => `${fl}:${n}`,
+            normalizeAgent: (a: Any) => a,
+          });
+          const mine = all.find(
+            (x: Any) => x.fleet === (name === "mac" ? "local" : name),
+          );
+          hosts[name] ??= {};
+          const host = hosts[name];
+          plan.planTab(host, t, mine, cx);
+          await settle();
+          mock.setRecordElements(true);
+          try {
+            return words(byId(plan.planTab(host, t, mine, cx), CARD) ?? []);
+          } finally {
+            mock.setRecordElements(false);
+          }
+        },
+      };
+    };
+    const CARD = "mp-plan-card-T1";
+    const hosts: Record<string, Any> = {};
+    const note = (n: number) => ({
+      ts: `2026-12-01T00:00:0${n}Z`,
+      by: "ty",
+      text: `words ${n}`,
+    });
+    const withT1 = (change: object) =>
+      items.map((x) => (x.id === "T1" ? { ...x, ...change } : x));
+    try {
+      const mac = machine("mac");
+      const pc = machine("pc");
+      await mac.plan(withT1({ notes: [note(1)] }));
+      await pc.plan(withT1({ notes: [note(1)] }));
+      expect(await mac.card()).toContain("Comments (1)");
+      // A comment, and the agent's report, which is in the ledger alone.
+      await mac.plan(withT1({ notes: [note(1), note(2)] }));
+      expect(await mac.card()).toContain("Comments (2)");
+      await mac.report("half way");
+      expect(await mac.card()).toContain("Comments (3)");
+      // A move keeps the number; a deleted comment takes one off.
+      await mac.plan(withT1({ status: "review", notes: [note(1), note(2)] }));
+      expect(await mac.card()).toContain("Comments (3)");
+      await mac.plan(withT1({ status: "review", notes: [note(2)] }));
+      expect(await mac.card()).toContain("Comments (2)");
+      // The other machine's agent reports there: its copy's card follows, and this one's stays.
+      expect(await pc.card()).toContain("Comments (1)");
+      await pc.report("done there");
+      expect(await pc.card()).toContain("Comments (2)");
+      expect(await mac.card()).toContain("Comments (2)");
+      // A deleted card goes.
+      await mac.plan(items.filter((x) => x.id !== "T1"));
+      expect(await mac.card()).toBe("");
+      // Nothing of it was asked of a program.
+      const asked = calls.filter(
+        (a) =>
+          a.includes("comments") ||
+          (a.includes("plan") && (a.includes("ls") || a.includes("list"))),
+      );
+      expect(asked).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
