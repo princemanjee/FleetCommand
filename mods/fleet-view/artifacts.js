@@ -324,7 +324,7 @@ export function planTree(t, items, ns, labels = null) {
   return v_flex().gap(T.sp.md)
     .child(h_flex().gap(T.sp.md).items_center().flex_wrap()
       .child(div().text_size(T.text.sm).text_color(t.muted).child(Object.keys(LEVEL).filter((l) => totals[l]).map((l) => counted(totals[l], l)).join(" · ")))
-      .child(div().text_size(T.text.sm).text_color(t.dim).child(`${all.d} of ${all.n} ${all.n === 1 ? "task" : "tasks"} done`))
+      .child(div().text_size(T.text.sm).text_color(t.dim).child(`· ${all.d} of ${all.n} ${levelWord(labels, "task", all.n)} done`))
       .child(div().flex_1())
       .children(Object.keys(LEVEL).filter((l) => totals[l] && l !== "epic").map((l) => button(t, `mp-pt-${ns}-to-${l}`, `Show ${plural(l)}`, toLevel(l), { small: true, ghost: true })))
       .child(button(t, `mp-pt-${ns}-exp`, "Expand all", setAll(true), { small: true, ghost: true }))

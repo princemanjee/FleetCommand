@@ -1051,7 +1051,7 @@ export class Workspace {
     const head = h_flex().h(T.h.rowDense).pl(T.sp.xxl + T.sp.lg + 3).pr(T.sp.md).gap(T.sp.md).items_center().border_b_1().border_color(t.border)
       .text_size(T.text.xs).text_color(t.dim)
       .child(div().flex_1().min_w(0).child("Epic"))
-      .child(div().flex_none().w(showLeadName ? 140 : 24).child("Lead"))
+      .child(div().flex_none().w(showLeadName ? 140 : 24).when(showLeadName, (el) => el.child("Lead")))
       .child(div().flex_none().w(planW).when(showPlanWords, (el) => el.child("Plan")))
       .child(div().flex_none().w(120).child("Progress"))
       .when(showWhen, (el) => el.child(div().flex_none().w(56).child("Updated")));

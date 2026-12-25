@@ -825,6 +825,13 @@ describe("review, messages 1, 2 and 6 (P30.SS2.SH4.T5)", () => {
     // The Epics page keeps its name and says once what the plan calls them.
     expect(art.epicsNote(null)).toBe("Planets are this project's epics.");
     expect(art.epicsNote({ epic: "Epic" })).toBe("");
+    // Read in the pictures: "2 Tasks 0 of 2 tasks done" (two spellings, no separator), and a "Lead" heading that
+    // wrapped to "Lea / d" over a 24-pixel column that holds a face alone.
+    expect(s).toContain('levelWord(labels, "task", all.n)} done');
+    expect(s.includes('"task" : "tasks"} done')).toBe(false);
+    expect(src("workspace.js")).toContain(
+      '.when(showLeadName, (el) => el.child("Lead"))',
+    );
     // On both forms of the page: the tree, and the table a plan with no tree gets.
     const ws = src("workspace.js");
     expect(ws).toContain("mp-epics-note");
