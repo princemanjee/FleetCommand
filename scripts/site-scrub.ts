@@ -1,0 +1,44 @@
+// Replaces the owner's private details in the built site: home network addresses, machine and user names,
+// drive folders and the names of other projects. The sources keep them; only what is published changes.
+// Pictures are not read, and the owner's quoted words are not touched (neither can be rewritten by rule).
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const RULES: [RegExp, string][] = [
+  // 192.0.2.x is the range set aside for examples.
+  [/\b10\.0\.0\.\d{1,3}\b/g, "192.0.2.10"],
+  [
+    /\b100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}\b/g,
+    "192.0.2.10",
+  ],
+  [/\b(?:princ|macstudio)@/g, "user@"],
+  [/macstudios-mac-studio/gi, "my-mac"],
+  [/prince-desktop/gi, "my-pc"],
+  [/W:(\\{1,2}|\/)Code\1GitHub/gi, "C:$1Code"],
+  [/W:(\\{1,2})TRANSCRIPTS/g, "C:$1transcripts"],
+  [/PRMLLMLibrary/g, "rules-library"],
+  [/GambitFighters/g, "sample-game"],
+  [/wipEout/g, "sample-racer"],
+  [/MPS-Open/g, "sample-app"],
+];
+
+const TEXT = /\.(html|md|js|json|txt|xml|svg|yml|vtt|sh|ps1|cmd)$/i;
+
+export function scrubText(text: string): string {
+  return RULES.reduce((t, [find, put]) => t.replace(find, put), text);
+}
+
+/** Rewrites every text file under `dir`; returns how many changed. */
+export function scrubSite(dir: string): number {
+  let changed = 0;
+  for (const name of readdirSync(dir, { recursive: true }) as string[]) {
+    const path = join(dir, name);
+    if (!TEXT.test(name) || !statSync(path).isFile()) continue;
+    const before = readFileSync(path, "utf8");
+    const after = scrubText(before);
+    if (after === before) continue;
+    writeFileSync(path, after);
+    changed += 1;
+  }
+  return changed;
+}

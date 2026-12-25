@@ -78,6 +78,7 @@ import {
   builtDocsUrls,
   checkRedirects,
 } from "./site-redirects.ts";
+import { scrubSite } from "./site-scrub.ts";
 
 // The manuals site is ignored by git (bug B25): branches never carry it, and the publish builds it
 // into its copy of HEAD.
@@ -493,6 +494,7 @@ function publishLocked(
     `md links: ${mdLinks.pages} to built pages, ${mdLinks.github} to GitHub source`,
   );
   for (const p of mdLinks.problems) console.error(`PROBLEM: ${p}`);
+  log(`private details: replaced in ${scrubSite(dirs.site)} files`);
   // Nothing read the HTML Jekyll wrote until here: every link and asset in it must reach a built
   // file, and no page may load from another site. Any problem stops the publish before it stages.
   const builtProblems = [
