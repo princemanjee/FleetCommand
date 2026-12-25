@@ -34,6 +34,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { DECISIONS_DIR } from "./decision-files.ts";
+import { DOCS_PROMPT } from "./docs-publish.ts";
 import { answeredHolds } from "./hold.ts";
 import { isPlanHome, planHome } from "./plan-home.ts";
 import { sharedPlanPath } from "./plan-share.ts";
@@ -138,12 +139,17 @@ export function answerWake(
       ? ""
       : ` chose "${oneLine(a.option)}";`;
   const about = a.origin === undefined ? "" : ` on ${a.origin}`;
+  // The docs question answered in words only publishes nothing until they are settled (task P30.SS2.SH5.T6).
+  const settle =
+    a.prompt === DOCS_PROMPT && a.option === "custom"
+      ? " Nothing is published until you say what these words mean: fleetctl hold docs-answer publish|not-now|ask."
+      : "";
   return {
     id: `answer-${spacedock}-${a.id}`,
     ts: a.at,
     spacedock,
     state: ANSWER_STATE,
-    line: `the Fleet Admiral answered ${a.id}${about} in ${spacedock} ("${oneLine(a.prompt)}"):${chose} the Fleet Admiral's words: "${oneLine(a.words)}". Act on it now.`,
+    line: `the Fleet Admiral answered ${a.id}${about} in ${spacedock} ("${oneLine(a.prompt)}"):${chose} the Fleet Admiral's words: "${oneLine(a.words)}". Act on it now.${settle}`,
     reason: ANSWER_REASON,
   };
 }

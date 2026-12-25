@@ -70,6 +70,7 @@ import {
   setStandingAnswer,
   standingAnswer,
   syncDocs,
+  UNSETTLED_LINE,
 } from "./docs-publish-auto.ts";
 import { runPublishJob } from "./docs-publish-run.ts";
 import { listSpacedocks } from "./fleet-home.ts";
@@ -1191,6 +1192,8 @@ async function publishDocsCommand(
     const item = plan === undefined ? undefined : findItem(plan, id);
     if (item?.hold?.source?.startsWith(DOCS_SOURCE) !== true)
       throw new PlanError(`${id} is not a docs update decision`);
+    if (standingAnswer(root, po) === "unsettled")
+      throw new PlanError(UNSETTLED_LINE);
     const commit = one(f, "commit") ?? publishTip(root);
     if (commit === undefined)
       throw new PlanError("the default branch could not be read");

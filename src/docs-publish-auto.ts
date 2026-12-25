@@ -182,6 +182,8 @@ async function recordFailure(
 // The owner's answer holds until the owner changes it (task P30.SS2.SH5.T6). Until then each answer covered
 // only the changes listed at that moment, so the next manuals merge asked the same question again (four
 // times on 25 Dec). "Publish" now publishes later changes with no question, "Not now" leaves them counted.
+export const UNSETTLED_LINE =
+  "Not published: the owner answered in words; nothing is published until fleetctl hold docs-answer says what they mean.";
 export const STANDING_ANSWERS = ["publish", "not-now", "ask"] as const;
 export type StandingAnswer = (typeof STANDING_ANSWERS)[number];
 
@@ -193,13 +195,18 @@ function standingPath(root: string): string {
 /**
  * The owner's standing answer: the latest of the owner's own answers to the docs question and a later
  * `fleetctl hold docs-answer`. A First Mate's answer is not the owner's and sets nothing; a proof window's
- * counts only on a throwaway repository in the temporary folder, as its answering does.
+ * counts only on a throwaway repository in the temporary folder, as its answering does. An answer of the
+ * owner's in words only is `unsettled`: nothing is published or asked until the First Mate, woken with the
+ * words (src/answer-wakes.ts), sets what they mean with `fleetctl hold docs-answer`.
  */
 export function standingAnswer(
   root: string,
   o: PlanOptions = {},
-): StandingAnswer {
-  let found: { answer: StandingAnswer; at: string } = { answer: "ask", at: "" };
+): StandingAnswer | "unsettled" {
+  let found: { answer: StandingAnswer | "unsettled"; at: string } = {
+    answer: "ask",
+    at: "",
+  };
   for (const i of readPlan(root, o)?.items ?? []) {
     const a = i.hold?.answer;
     if (i.hold?.source?.startsWith(DOCS_SOURCE) !== true) continue;
@@ -210,6 +217,7 @@ export function standingAnswer(
       found = { answer: "publish", at: a.at };
     else if (a.chosen?.includes(LATER_OPTION))
       found = { answer: "not-now", at: a.at };
+    else found = { answer: "unsettled", at: a.at };
   }
   try {
     const v = JSON.parse(readFileSync(standingPath(root), "utf8"));
@@ -270,15 +278,16 @@ export async function syncDocs(
   // which does nothing there (or closes a container's own).
   if (!publishesDocs(root) || !(o.raises ?? raisesDocsDecision()))
     return syncDocsDecision(root, o);
-  if (!autoPublishOn(root, o)) {
-    const standing = standingAnswer(root, o);
+  const standing = standingAnswer(root, o);
+  const auto = autoPublishOn(root, o);
+  if (!auto && standing === "ask") return syncDocsDecision(root, o);
+  // Words not settled yet stop every publish; after "Not now" nothing is asked. A question already open
+  // is still kept up to date.
+  if (standing === "unsettled" || (!auto && standing === "not-now")) {
     const plan = readPlan(root, o);
-    if (standing === "ask") return syncDocsDecision(root, o);
-    // A question a failed publish opened is still kept up to date.
-    if (standing === "not-now")
-      return plan !== undefined && openDocsQuestion(plan) !== undefined
-        ? syncDocsDecision(root, o)
-        : { outcome: "none" };
+    return plan !== undefined && openDocsQuestion(plan) !== undefined
+      ? syncDocsDecision(root, o)
+      : { outcome: "none" };
   }
   const pending = pendingDocsChanges(root, o);
   if (pending === undefined) return { outcome: "none" };
@@ -340,6 +349,18 @@ export async function runAutoPublish(
   const now = () => o.now?.() ?? new Date();
   let current = commit;
   for (;;) {
+    if (standingAnswer(root, o) === "unsettled") {
+      clearAutoState(root);
+      return {
+        ok: false,
+        status: {
+          state: "failed",
+          line: UNSETTLED_LINE,
+          at: now().toISOString(),
+          commit: current,
+        },
+      };
+    }
     const prior = readAutoState(root);
     writeAutoState(root, {
       state: "running",
@@ -368,7 +389,8 @@ export async function runAutoPublish(
         o,
       );
       // Only a failure asks the owner (task P30.SS1.SH1.T20): the one decision, opened or brought up to date.
-      await syncDocsDecision(root, { ...o, raises: true });
+      if (standingAnswer(root, o) !== "unsettled")
+        await syncDocsDecision(root, { ...o, raises: true });
       return r;
     }
     writePublished(root, current, now());
