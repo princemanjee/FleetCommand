@@ -608,7 +608,7 @@ body.hyp-env.home {
     flex: none;
   }
   .home-calc .hyp-table,
-  .home-calc .hyp-table :is(tbody, tr, td) {
+  .home-calc .hyp-table :is(caption, tbody, tr, td) {
     display: block;
     width: auto;
     white-space: normal;
