@@ -30,7 +30,7 @@ import {
 } from "./local-capacity.ts";
 
 export const DIRECTOR_USAGE =
-  "Usage: fleetctl director plan [--json] | director pass [--json] | director login-check [--json] | director memory [--json] | director measure --machine <name> --on <server>=<model> [--on ...] [--chars <n>] [--json] | director set cap|machine|order|primary ... | director show [--json] | director override <target> <n|none> --until <time> --why <text> | director override --list | director override --end <n> | director route on <route>";
+  "Usage: fleetctl director plan [--json] | director pass [--json] | director login-check [--json] | director memory [--json] | director measure --machine <name> --on <server>=<model> [--on ...] [--chars <n>] [--json] | director set cap|machine|order|primary|wait ... | director show [--json] | director override <target> <n|none> --until <time> --why <text> | director override --list | director override --end <n> | director route on <route>";
 
 export interface DirectorCommandOptions {
   out: (line: string) => void;

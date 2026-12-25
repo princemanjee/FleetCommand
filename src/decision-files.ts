@@ -98,6 +98,8 @@ export interface DecisionRecord {
   /** A file without a kind reads as a decision (task P21.SS1.SH1.T2); no file is rewritten for it. */
   kind?: Hold["kind"];
   expires?: string;
+  /** The level that holds it; the owner when absent (task P28.SS1.SH1.T2). */
+  with?: Hold["with"];
   reasons: string;
   state: HoldState;
   until?: string;
@@ -182,6 +184,7 @@ export function recordOf(
     ...(h.multi ? { multi: true } : {}),
     ...(h.kind === undefined || h.kind === "decision" ? {} : { kind: h.kind }),
     ...(h.expires === undefined ? {} : { expires: h.expires }),
+    ...(h.with === undefined ? {} : { with: h.with }),
     reasons: h.reasons,
     state: h.state,
     ...(h.until === undefined ? {} : { until: h.until }),
@@ -303,6 +306,7 @@ function applyRecord(plan: Plan, r: DecisionRecord, at: string): Plan {
     ...(r.multi ? { multi: true } : {}),
     ...(r.kind === undefined || r.kind === "decision" ? {} : { kind: r.kind }),
     ...(r.expires === undefined ? {} : { expires: r.expires }),
+    ...(r.with === undefined ? {} : { with: r.with }),
     reasons: r.reasons,
     state: r.state,
     ...(r.source === undefined ? {} : { source: r.source }),

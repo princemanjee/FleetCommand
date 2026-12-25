@@ -360,13 +360,27 @@ export function renderStatus(s: DockStatus, now: Date, full = false): string[] {
   const c = (x: string) => (full ? x.replace(/\s+/g, " ").trim() : clip(x));
   const out: string[] = [];
   const parts = [`${s.inFlight.length} in flight`, `${s.queued} queued`];
-  if (s.waiting.length > 0) parts.push(`${s.waiting.length} waiting on you`);
+  // A question a level of the chain holds (task P28.SS1.SH1.T2) is not the owner's to answer.
+  const holder = (h: (typeof s.waiting)[number]) =>
+    h.with === undefined || h.with === "owner"
+      ? undefined
+      : h.with === "machine"
+        ? "First Mate"
+        : `${h.with[0]?.toUpperCase()}${h.with.slice(1)}`;
+  const mine = s.waiting.filter((h) => holder(h) === undefined);
+  if (mine.length > 0) parts.push(`${mine.length} waiting on you`);
+  const holders = new Map<string, number>();
+  for (const h of s.waiting) {
+    const who = holder(h);
+    if (who !== undefined) holders.set(who, (holders.get(who) ?? 0) + 1);
+  }
+  for (const [who, n] of holders) parts.push(`${n} held for the ${who}`);
   const opens = s.inFlight.reduce((n, t) => n + t.open.length, 0);
   if (opens > 0) parts.push(`${opens} open in tasks`);
   out.push(`${s.spacedock}: ${parts.join(", ")}`);
   for (const h of s.waiting)
     out.push(
-      `  WAITING ON YOU ${h.id} (gates ${h.gates.id}): ${c(h.prompt)}${h.recommendation ? ` [recommended: ${c(h.recommendation)}]` : ""}`,
+      `  ${holder(h) === undefined ? "WAITING ON YOU" : `HELD FOR THE ${holder(h)?.toUpperCase()}`} ${h.id} (gates ${h.gates.id}): ${c(h.prompt)}${h.recommendation ? ` [recommended: ${c(h.recommendation)}]` : ""}`,
     );
   for (const t of s.inFlight) {
     const last =

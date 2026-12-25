@@ -108,6 +108,8 @@ export interface HoldInput {
   kind?: import("./plan-store.ts").HoldKind;
   /** A permission hold: when it is denied for want of an answer (ISO time). */
   expires?: string;
+  /** The level that holds the question; the owner when absent (task P28.SS1.SH1.T2). */
+  with?: import("./plan-store.ts").HoldWith;
   reasons: string;
   /**
    * Never approve it automatically: the hold is made only so the owner's own choice can answer it at once (the
@@ -250,6 +252,9 @@ export function addHold(
         ? {}
         : { kind: input.kind }),
       ...(input.expires === undefined ? {} : { expires: input.expires }),
+      ...(input.with === undefined || input.with === "owner"
+        ? {}
+        : { with: input.with }),
       reasons: input.reasons,
       state: "open",
       ...(input.source === undefined ? {} : { source: input.source }),
@@ -653,6 +658,8 @@ export interface BearingHold {
   kind?: "permission";
   /** A permission prompt: when it is denied for want of an answer. */
   expires?: string;
+  /** The level that holds it, when that is not the owner (task P28.SS1.SH1.T2). */
+  with?: import("./plan-store.ts").HoldWith;
 }
 
 export interface AnsweredHold {
@@ -745,6 +752,7 @@ export function openHolds(
             ...(r.multi ? { multi: true } : {}),
             ...(r.kind === undefined ? {} : { kind: r.kind }),
             ...(r.expires === undefined ? {} : { expires: r.expires }),
+            ...(r.with === undefined ? {} : { with: r.with }),
             reasons: r.reasons,
             state: r.state,
             ...(r.until === undefined ? {} : { until: r.until }),
@@ -782,6 +790,7 @@ export function openHolds(
       ...(h.source === undefined ? {} : { source: h.source }),
       ...(h.kind === "permission" ? { kind: "permission" as const } : {}),
       ...(h.expires === undefined ? {} : { expires: h.expires }),
+      ...(h.with === undefined || h.with === "owner" ? {} : { with: h.with }),
     });
   }
   return out;
