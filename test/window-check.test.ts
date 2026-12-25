@@ -11,6 +11,7 @@ import {
   judgePage,
   judgeRun,
   NOT_JUDGED,
+  namesTwice,
   type PageResult,
   type PageSpec,
   type Part,
@@ -98,6 +99,11 @@ describe("a filter's count against the rows under it", () => {
       "Commander P1.SS1.SH1.T1",
     ];
     expect(totalsAgainstRows(topo(3))).toEqual([]);
+    // the same row twice is one name for two agents
+    expect(namesTwice(topo(3))).toEqual([]);
+    expect(namesTwice([...topo(3), "Commander P1.SS1.SH1.T1"])).toEqual([
+      '"Commander P1.SS1.SH1.T1" 2 times: one name for 2 agents',
+    ]);
     expect(totalsAgainstRows(topo(7))).toEqual([
       '"7 commanders" above 3 rows that begin with "Commander"',
     ]);

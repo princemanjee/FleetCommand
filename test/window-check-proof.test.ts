@@ -483,6 +483,20 @@ describe("window check proofs: the picture is read", () => {
       ]).covered,
     ).toEqual([]);
   });
+  test('a line cut with dots in the picture is red where the window handed the text over whole ("This f...")', () => {
+    const words = ["This fleet", "sample-shop", "Message the team…"];
+    const shown = [
+      line("This fleet", 300, 150),
+      line("sample-shop", 300, 180),
+      line("Message the team...", 300, 240),
+    ];
+    const cutOne = line("sample-docs · This f...", 300, 210);
+    expect(
+      textsInPicture({ ...good, lines: [...shown, cutOne] }, words).dotted,
+    ).toEqual(['sample-docs · This f... (of "This fleet")']);
+    // a field's own hint ends in dots in the window's words too: not cut
+    expect(textsInPicture({ ...good, lines: shown }, words).dotted).toEqual([]);
+  });
   test("a small graph or an icon read as letters is no text of the page: nothing is said", () => {
     const p = provePicture(
       {

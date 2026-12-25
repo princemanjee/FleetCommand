@@ -569,7 +569,7 @@ export function provePicture(
       `the picture's header does not say "${o.head}": the picture is of another page`,
     );
   else out.proven.push(`the picture's header says "${o.head}"`);
-  const { judged, cut, covered, unseen } = textsInPicture(
+  const { judged, cut, covered, dotted, unseen } = textsInPicture(
     read,
     o.words,
     o.hidden,
@@ -577,6 +577,10 @@ export function provePicture(
   );
   const gone = cut.length + covered.length + unseen.length;
   if (covered.length) out.wrong.push(sayCovered(covered));
+  if (dotted.length)
+    out.wrong.push(
+      `text is cut off in the picture, with dots, that the window handed over whole: ${[...new Set(dotted)].slice(0, 8).join(", ")}`,
+    );
   if (judged.length >= 3 && gone / judged.length > 0.4)
     out.wrong.push(
       `the picture shows ${judged.length - gone} of the page's ${judged.length} texts: it is not a picture of the words that were read`,
@@ -630,7 +634,14 @@ export function textsInPicture(
   hide: string[] = [],
   /** Every text of the window, of every part: an end that two texts share is not one text under another. */
   every: string[] = words,
-): { judged: string[]; cut: string[]; covered: string[]; unseen: string[] } {
+): {
+  judged: string[];
+  cut: string[];
+  covered: string[];
+  /** Lines of the picture cut with dots, each with the text it is the beginning of. */
+  dotted: string[];
+  unseen: string[];
+} {
   const lines = read.lines.filter((l) => l.text.trim() !== "");
   // Every reading's texts: a text one reading left out, another found.
   const text = plain((read.texts ?? lines.map((l) => l.text)).join(" "));
@@ -710,10 +721,36 @@ export function textsInPicture(
     }
     return false;
   });
+  // A line of the picture that ends in dots after the first letters of a text, where the window handed the text over
+  // whole: its box cut it, though the same text may stand whole elsewhere in the picture ("This f..." for
+  // "This fleet"). A text the window itself shortened or ends in dots is not that.
+  const whole = [...new Set([...words, ...every])].filter(
+    (w) => !/…|\.{3}/.test(w),
+  );
+  const own = [...words, ...every].filter((w) => /…|\.{3}/.test(w)).map(plain);
+  const dotted: string[] = [];
+  for (const l of read.whole ?? lines) {
+    const m = /^(.*[A-Za-z0-9])\s?(?:…|\.{3})$/.exec(l.text.trim());
+    if (!m) continue;
+    const lead = plain(m[1] as string);
+    if (lead.length < 4 || own.some((q) => q.includes(lead.slice(-8))))
+      continue;
+    const of = whole.find((w) => {
+      const p = plain(w);
+      for (let k = Math.min(lead.length, p.length - 1); k >= 4; k--)
+        if (lead.endsWith(p.slice(0, k)))
+          return k === lead.length || lead[lead.length - k - 1] === " ";
+      return false;
+    });
+    // Said already, where the text is nowhere whole in the picture.
+    if (of !== undefined && !cut.includes(of))
+      dotted.push(`${l.text.trim()} (of "${short(of)}")`);
+  }
   return {
     judged,
     cut,
     covered,
+    dotted,
     unseen: gone.filter((w) => !cut.includes(w) && !covered.includes(w)),
   };
 }
