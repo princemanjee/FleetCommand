@@ -20,6 +20,7 @@
 //   agent <name> <task or -> <role> <state>   (--live) an agent of Harbour: a real process that does nothing and says its state
 //   crowd                 (--live) the store also holds test/big-fleet.ts: 9 more machines, 12 projects, 300 agents, 40 running
 //   draws <word>          how many of the sidebar's draws began, ended and how long they took since the last look at them
+//   shared <key>          what the window shares under that key (mp.live, mp.projBuilt)
 //   away | back         the plan's folder taken away, and put back
 //   anything else         goes to the mouse and keyboard: click, drag, hold, drop, wheel, key, type
 import { spawnSync } from "node:child_process";
@@ -362,7 +363,12 @@ async function startStore(): Promise<void> {
           role: "commander",
           rank: "build",
           at,
-          ...(status ? { live: { status, at } } : {}),
+          ...(status
+            ? {
+                live: { status, at },
+                terminal: String(a.address).split("/").at(-1),
+              }
+            : {}),
           ...(a.asleep ? { asleep: true, sleptAt: a.asleepSince } : {}),
         };
         store.put("agents", key, row);
@@ -473,7 +479,7 @@ function timeDraws(): void {
     const at = Date.now();
     const el = this.renderNow(cx);
     D.ms.push(Date.now() - at);
-    if (D.ms.length >= 20) { const said = JSON.stringify(D), n = ++D.n; D.began = 0; D.ms = []; D.parts = {}; Promise.resolve().then(() => writeDraws(${to} + "-" + at + "-" + n + ".json", said)).catch(() => {}); }
+    if (D.ms.length >= 20) { const L = liveProjectsNow(), C = crewNow(L); D.lists = { own: this.projects.length, live: L.length, agents: L.reduce((n, p) => n + p.agents.length, 0), running: C.running.length, old: C.away.map((m) => (m.old ? "old " : "away ") + m.machine + " " + m.rows.length), ended: C.ended.length, asleep: C.asleep.length }; const said = JSON.stringify(D), n = ++D.n; D.began = 0; D.ms = []; D.parts = {}; Promise.resolve().then(() => writeDraws(${to} + "-" + at + "-" + n + ".json", said)).catch(() => {}); }
     return el;
   }
   renderNow(cx) {
@@ -493,20 +499,22 @@ for (const k of ["syncMode", "takeFocus", "activityBar", "build", "row", "addOf"
 const drawsRead = new Set<string>();
 function draws(): string {
   let began = 0;
+  let lists: unknown = null;
   const ms: number[] = [];
   const parts: Record<string, number> = {};
-  for (const x of readdirSync(appHome)) {
+  for (const x of readdirSync(appHome).sort()) {
     if (!/^draws-.*\.json$/.test(x) || drawsRead.has(x)) continue;
     drawsRead.add(x);
     const d = JSON.parse(readFileSync(join(appHome, x), "utf8"));
     began += d.began;
+    lists = d.lists;
     ms.push(...d.ms);
     for (const [k, v] of Object.entries(d.parts))
       parts[k] = (parts[k] ?? 0) + (v as number);
   }
   ms.sort((a, b) => a - b);
   const at = (q: number) => ms[Math.min(ms.length - 1, (ms.length * q) | 0)];
-  return `sidebar draws: ${began} began, ${ms.length} ended, ${began - ms.length} cut off; middle ${at(0.5)} ms, 95% ${at(0.95)} ms, worst ${at(1)} ms; of a draw's ${(ms.reduce((a, b) => a + b, 0) / ms.length).toFixed(1)} ms on average: ${Object.entries(
+  return `${JSON.stringify(lists)}\n    sidebar draws: ${began} began, ${ms.length} ended, ${began - ms.length} cut off; middle ${at(0.5)} ms, 95% ${at(0.95)} ms, worst ${at(1)} ms; of a draw's ${(ms.reduce((a, b) => a + b, 0) / ms.length).toFixed(1)} ms on average: ${Object.entries(
     parts,
   )
     .map(([k, v]) => `${k} ${(v / ms.length).toFixed(1)}`)
@@ -569,8 +577,15 @@ async function close(): Promise<void> {
   await sleep(500);
 }
 const frame = () => run(["shot", join(root, "scratch.png")]);
+/** The stand-in store lives in this program: a frame is asked for without stopping it, or the window waits for its values. */
 async function wait(ms: number): Promise<void> {
-  for (const end = Date.now() + ms; Date.now() < end; await sleep(150)) frame();
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(150))
+    await Bun.spawn([app, "shot", join(root, "scratch.png")], {
+      env: env as Record<string, string>,
+      stdout: "ignore",
+      stderr: "ignore",
+      windowsHide: true,
+    }).exited;
 }
 
 let failed = 0;
@@ -636,6 +651,12 @@ async function step(line: string): Promise<string> {
       const f = join(appHome, "shared.json");
       const at = JSON.parse(readFileSync(f, "utf8"))["mp.live"]?.phase ?? null;
       return check(at === rest, `the live store is ${at}`);
+    }
+    case "shared": {
+      const all = JSON.parse(
+        readFileSync(join(appHome, "shared.json"), "utf8"),
+      );
+      return `${rest}: ${JSON.stringify(all[rest] ?? null)}`;
     }
     case "machine":
       macHeardAt = rest === "off" ? Date.now() - 20 * 60_000 : null;
