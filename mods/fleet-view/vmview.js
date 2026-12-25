@@ -284,7 +284,7 @@ export function machinesOverview(ws, t, cx) {
   const stats = vmStats();
   const bySlug = new Map((ws.projects ?? []).map((p) => [p.slug, p]));
   const rows = machines.map((m) => {
-    const st = stats[m.name];
+    const st = m.unheard ? undefined : stats[m.name]; // what was measured before it fell silent says nothing of now
     // A spacedock lives on its fleet's machine: this fleet's on this machine, another fleet's on that Sector.
     const livesOn = (p) => p.machines.includes(m.name) || (!p.herdr && !p.fm && (m.here ? isLocalFleet(p.fleet) : p.fleet === m.name));
     const projects = (m.demoProjects ?? (ws.projects ?? []).filter((p) => !p.loose && livesOn(p)).map((p) => p.slug)).map((s) => bySlug.get(s) ?? { slug: s, name: s }).filter(Boolean);
@@ -390,7 +390,7 @@ export function machinesOverview(ws, t, cx) {
         .child(div().flex_none().max_w("60%").truncate().text_size(T.text.sm).font_medium().child(r.m.label ?? r.m.name))
         .child(machineChip(t, r.m.here ? null : r.m.name))
         .when(Boolean(r.m.here), (e) => e.child(div().flex_none().px(T.sp.sm).rounded(T.r.chip).bg(t.raised).border_1().border_color(t.border).text_size(T.text.xs).text_color(t.muted).child("this machine · you are here")))
-        .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(r.degraded ? WARN : t.dim).child(r.degraded ? `Degraded: ${r.degraded}` : [r.m.host ?? "", r.m.here || !r.m.herdr ? "" : `core: ${r.m.state ?? "unknown"}`].filter(Boolean).join(" · "))))
+        .child(div().flex_1().min_w(0).truncate().text_size(T.text.xs).text_color(r.degraded ? WARN : t.dim).child(r.degraded ? `Degraded: ${r.degraded}` : [r.m.host ?? "", r.m.here || !r.m.herdr ? "" : r.m.unheard ? r.m.state : `core: ${r.m.state ?? "unknown"}`].filter(Boolean).join(" · "))))
       .child(div().id(`mp-mo-s-${r.m.name}`).flex_none().w(84).truncate().text_size(T.text.xs).text_color(hl === "Online" ? t.muted : hc).when(Boolean(r.degraded), (e) => e.tooltip(`Degraded: ${r.degraded}`)).child(hl))
       .child(usage(t, r.st?.ok ? r.st.cpu : NaN, 120))
       .when(showRam, (e) => e.child(usage(t, r.st?.ok ? r.st.ram : NaN, 120)))

@@ -5,10 +5,10 @@
 //
 // What every page shares (pagereads.js BASE) is a cache of its own, "base". The window's parts (files, its clock, what is on
 // screen) come in as functions; livestart.js passes them.
-import { BASE, keepsSummaries, cacheName, chatCache, chatReads, inReads, isOver, keyMatches, olderReads, openReads, readsOf, WASTE_LIST } from "./pagereads.js";
+import { BASE, keepsSummaries, cacheName, chatCache, chatReads, inReads, isOver, keyMatches, olderReads, openReads, readsOf, readsProject, WASTE_LIST } from "./pagereads.js";
 import { liveTmpName, PART_CHARS, readSaved } from "./livestore.js";
 import { copyMeta, copyPartsSliced, loadCopySliced } from "./localcopy.js";
-import { splitKey } from "./livestore-read.js";
+import { splitKey, token } from "./livestore-read.js";
 import { bareWaste, spendReadOf } from "./livepages.js";
 
 export const BASE_NAME = "base";
@@ -286,6 +286,21 @@ export function createPages({ values, cursors, view, project, wasteList = () => 
           if (chat && (dirty.has(chat) || newChat)) await save(chat, chatReads(p));
         },
       };
+    },
+    /**
+     * This machine's own records were read (task P30.SS1.SH1.T32), with the tasks and agents of project `asked`: what every page
+     * shares is here, and the page on screen where it needs nothing more; nothing else would say so while the store is away.
+     */
+    ownRead(asked, here) {
+      const v = view(), p = inView();
+      ready.add(BASE_NAME);
+      // With a project's tasks and agents its log came too. A page that reads no project needs neither.
+      const given = Boolean(asked && p.project) && token(p.project) === token(asked) && (p.machine == null || p.machine === here);
+      if (given) ready.add(chatCache(p));
+      else if (readsProject(v, p)) return;
+      if (["spend", "bugs", "assimilations", "shipslog"].includes(v?.kind)) return;
+      ready.add(cacheName(v, p));
+      savedAt.delete(cacheName(v, p));
     },
     stop() { unsub(); },
     /** Whether the page on screen has its data (else it is being read for the first time, never "none"). */
