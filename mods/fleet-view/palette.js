@@ -14,7 +14,7 @@ import { theme, props, closeOverlay, shared, setShared, keys, run, window as win
 import {
   listAllProjects, listProjects, loadProject, loadMachines, loadSecrets, liveAgent, selectProject, openVm, openSecrets, openSettings, openClipboard, openMailbox, openDecisions, openDashboard,
   showCenter, currentSlug, demo, rememberFocus, iconEl, waitRing, colorFor, tile, startAgent, TASK_EN, WARN, BAD, clear,
-  isEngineProject, toast, stopAgentTerminal, fmRefresh,
+  isEngineProject, toast, stopAgentTerminal, stopTree, fmRefresh,
   askFirstmateStart, engineHas, cachedSpacedock, isWatcher, isWatcherProject,
 } from "./lib.js";
 import { applyBridgeColour } from "./secrets.js";
@@ -454,7 +454,7 @@ export class Palette {
         const own = isEngineProject(p);
         if (!p.loose && full && (own || live || full.fm)) out.push(live
           ? { id: `stop:${p.slug}:${a.name}`, group: "Actions", title: `Stop agent ${a.name}`, sub: on(p.name), icon: "square", words: "kill", go: () => {
-            if (own) return modOf("supervisor", () => import("./supervisor.js")).then((m) => { m.markManualStop(p.slug, a.name); run("terminal.kill", { terminal: live.address }); });
+            if (own) return modOf("supervisor", () => import("./supervisor.js")).then((m) => { m.markManualStop(p.slug, a.name); stopTree(live.address); });
             return stopAgentTerminal(full, a.name, live).then((err) => { if (err) toast(`Could not stop ${a.name}`, err, "error"); else { toast(`Stopped ${a.name}`, "", "success"); fmRefresh(); } });
           } }
           : !own ? { id: `start:${p.slug}:${a.name}`, group: "Actions", title: `Ask firstmate to start ${a.name}`, sub: `${on(p.name)} · a start request firstmate reads`, icon: "play", words: "run launch start request", go: () => askFirstmateStart(full, a, "chose Start in the command palette") }

@@ -2100,12 +2100,14 @@ export async function closeAgent(
   o: StopOptions = {},
 ): Promise<void> {
   const ops = createTerminalOps(client);
-  const tunnel = (
-    await client
-      .call("terminal.get", { terminal: address })
-      .catch(() => undefined)
-  )?.labels?.[TUNNEL_LABEL];
-  const t = await stopTerminal(client, address, o);
+  const before = await client
+    .call("terminal.get", { terminal: address })
+    .catch(() => undefined);
+  const tunnel = before?.labels?.[TUNNEL_LABEL];
+  const t = await stopTerminal(client, address, {
+    ...o,
+    before: before ?? null,
+  });
   if (t.state === "finished") await ops.remove(address);
   if (tunnel !== undefined) {
     const k = await stopTerminal(client, tunnel, o).catch(() => undefined);
