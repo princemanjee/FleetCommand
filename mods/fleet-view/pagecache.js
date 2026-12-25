@@ -5,7 +5,7 @@
 //
 // What every page shares (pagereads.js BASE) is a cache of its own, "base". The window's parts (files, its clock, what is on
 // screen) come in as functions; livestart.js passes them.
-import { BASE, keepsSummaries, cacheName, chatCache, chatReads, inReads, isOver, keyMatches, olderReads, openReads, readsOf, WASTE_LIST } from "./pagereads.js";
+import { BASE, keepsSummaries, cacheName, chatCache, chatReads, inReads, isOver, keyMatches, olderReads, openReads, readsOf, readsProject, WASTE_LIST } from "./pagereads.js";
 import { liveTmpName, PART_CHARS, readSaved } from "./livestore.js";
 import { copyMeta, copyPartsSliced, loadCopySliced } from "./localcopy.js";
 import { splitKey, token } from "./livestore-read.js";
@@ -294,10 +294,10 @@ export function createPages({ values, cursors, view, project, wasteList = () => 
     ownRead(asked, here) {
       const v = view(), p = inView();
       ready.add(BASE_NAME);
-      const own = p.machine == null || p.machine === here;
-      if (!own || ((p.project ? token(p.project) : null) !== (asked ? token(asked) : null))) return;
-      const chat = chatCache(p);
-      if (chat) ready.add(chat);
+      // With a project's tasks and agents its log came too. A page that reads no project needs neither.
+      const given = Boolean(asked && p.project) && token(p.project) === token(asked) && (p.machine == null || p.machine === here);
+      if (given) ready.add(chatCache(p));
+      else if (readsProject(v, p)) return;
       if (["spend", "bugs", "assimilations", "shipslog"].includes(v?.kind)) return;
       ready.add(cacheName(v, p));
       savedAt.delete(cacheName(v, p));
