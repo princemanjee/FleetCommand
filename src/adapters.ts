@@ -67,6 +67,7 @@ import {
 import { type FoundProgram, findProgram } from "./program-path.ts";
 import { selfCommand } from "./self-command.ts";
 import { caLaunchEnv } from "./starfleet-tls.ts";
+import { lowerTreePriority } from "./work-priority.ts";
 
 /** Where a harness keeps its session transcripts, and how to tell one turn in them. */
 export interface TranscriptLocation {
@@ -1511,6 +1512,11 @@ export interface LaunchDeps {
   findProgram?: (program: string) => FoundProgram;
   /** The command that runs this fleetctl, for an ACP class's host. Default: selfCommand(). */
   self?: string[];
+  /**
+   * Puts the started program and what it has started below normal priority (task P30.SS1.SH1.T71).
+   * Default: `lowerTreePriority` (src/work-priority.ts).
+   */
+  lowerPriority?: (pid: number) => void;
 }
 
 const probed = new Map<string, string | null>();
@@ -1886,6 +1892,17 @@ export async function launchAgent(
     run = await ops.run(full, runParams({ ...runEnv, PATH: found.pathEnv }));
   }
   const address = run.address;
+  // The fleet's work runs below normal priority, behind the owner's own programs; the First Mate
+  // stays normal so the fleet answers at once on a busy machine (task P30.SS1.SH1.T71,
+  // src/work-priority.ts). The terminal core started the program, at its own normal priority, so
+  // it is lowered here, with what it has started; what it starts from now on inherits it.
+  const staysNormal = opts.labels?.["fleet.role"] === "first-mate";
+  const goBehind = (pid: number | null | undefined): boolean => {
+    if (staysNormal || typeof pid !== "number") return false;
+    (deps.lowerPriority ?? lowerTreePriority)(pid);
+    return true;
+  };
+  let behind = false;
   const deadline = now() + (opts.readyTimeoutMs ?? 60_000);
   const pollMs = opts.pollMs ?? 500;
   const answered: string[] = [];
@@ -1898,6 +1915,7 @@ export async function launchAgent(
   try {
     for (;;) {
       terminal = await client.call("terminal.get", { terminal: address });
+      if (!behind) behind = goBehind(terminal.pid);
       state = agentState(terminal);
       if (state === "idle") break;
       // A program that works the brief and ends reports no status: still running after the
@@ -1986,6 +2004,8 @@ export async function launchAgent(
     await closeAgent(client, address).catch(() => undefined);
     throw e;
   }
+  // Once more now that it is ready: what it started before the first time is reached too.
+  goBehind(terminal?.pid);
   const launched: Launched = {
     address,
     class: cls.name,

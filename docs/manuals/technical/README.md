@@ -76,11 +76,8 @@ flowchart TB
   watcher -- wakes --> agents
 ```
 
-This is the FleetView window on a Mac, with real data.
-The left rail lists the spacedocks of this fleet and of the second machine, the PC.
+In the FleetView window on a Mac, the left rail lists the spacedocks of this fleet and of the second machine, the PC.
 The right side is the chat with the First Mate.
-
-![The FleetView window on a Mac: spend, open tasks, today's activity and the running agents](img/mac-fleetview-overview.png)
 
 ## 2. herdr-core
 
@@ -320,6 +317,7 @@ Charter keys added on 2026-11-28:
 | `[routes] omlx`, `antigravity`, `perplexity` | May restate the owner's fixed provider routes: `"opencode"`, `"login"`, `"chrome"`. Any other value is a charter error. |
 | `[verify] check` | Also the check the merge guard runs on the merged tree, when set. Each repository file a step of it runs (a check script, or a makefile behind a `make` step) is a guarded file too. |
 | `[verify] guarded` | Extra guarded files for the merge guard: a list of repository-relative file names or globs, such as `["ruff.toml", "config/*.ini"]`. An entry without a `/` matches that file name at any depth; an entry with a `/` matches the whole path. The list adds to the built-in guarded files and never replaces them (D19); an empty list adds nothing. Entries must be strings; an absolute path or a `..` segment is a charter error. |
+| `test_runs` in the fleet's `settings.json` | The most full test runs at once on this machine: a whole number from 1 to 8 (2 when not set). It belongs to the machine, not to a repository's charter. With a run going, one more starts only when a place is left under this number and the machine has 6 idle cores and 6 GB of free memory, measured just before; with none going, one always starts. `FLEET_TEST_RUNS` overrides it for one command. `fleetctl tests queue` shows what runs and what waits. |
 | `[merge] policy` | `fast-forward`, `merge-commit`, `squash` or `pull-request` (refused by `ship merge` and `berth merge`). |
 
 ## 7. The event ledger
@@ -610,8 +608,6 @@ flowchart LR
 FleetView's left rail shows both fleets the same way: "This fleet" is the Mac, and the group under it, shown by its machine name, is the PC reached over ssh.
 A spacedock that both machines hold is marked "also on This fleet". `fleetctl shipslog --all` reads the Ship's Log of every spacedock in one call; `--root <path>` names one.
 
-![The FleetView left rail on a Mac: this fleet's spacedocks, then the PC fleet's](img/mac-two-fleets-rail.png)
-
 ### Sectors
 
 A Sector is named by its herdr-core machine name (`fleetctl sector ls` shows the names; [ADR 0003](../../adr/0003-sectors-past-two-machines.md)).
@@ -642,10 +638,7 @@ Memory Alpha can be designated on this machine's Sector or on any Sector in that
 
 ## 15. On Windows (PC)
 
-This is the Fleet topology panel on the PC, with real data.
-"This fleet" is the PC, with its own First Mate; the Mac's fleet is listed under it with its own First Mate and Commanders (decision D18).
-
-![The Fleet topology panel on the PC: the PC fleet and the Mac fleet, each with its First Mate and Commanders](img/pc-topology.png)
+On the PC's Fleet topology panel, "This fleet" is the PC, with its own First Mate; the Mac's fleet is listed under it with its own First Mate and Commanders (decision D18).
 
 ### Paths on the PC
 
