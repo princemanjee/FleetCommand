@@ -143,6 +143,29 @@ const snapshot = {
   terminals: null,
 };
 
+const TERMS: { labels?: Record<string, string>; [k: string]: unknown }[] = [
+  { address: "t1", state: "live", status: "working", agent: "claude-code" },
+  {
+    address: "t2",
+    name: "cmd-P1.T1",
+    state: "live",
+    status: "idle",
+    agent: "claude-code",
+    labels: {
+      "fleet.role": "commander",
+      "fleet.spacedock": "alpha",
+      "fleet.task": "P1.T1",
+    },
+  },
+  {
+    address: "mac/t7",
+    state: "live",
+    status: "done",
+    agent: "antigravity",
+  },
+  { address: "t3", state: "live", status: "working", agent: "claude-code" },
+];
+
 describe("every running agent in FleetView (plan task 159)", () => {
   let lib: Mod;
   const calls: string[][] = [];
@@ -151,28 +174,7 @@ describe("every running agent in FleetView (plan task 159)", () => {
     resetSharedStore();
     resetWindowState();
     setAgentsList([]);
-    setTerminalsList([
-      { address: "t1", state: "live", status: "working", agent: "claude-code" },
-      {
-        address: "t2",
-        name: "cmd-P1.T1",
-        state: "live",
-        status: "idle",
-        agent: "claude-code",
-        labels: {
-          "fleet.role": "commander",
-          "fleet.spacedock": "alpha",
-          "fleet.task": "P1.T1",
-        },
-      },
-      {
-        address: "mac/t7",
-        state: "live",
-        status: "done",
-        agent: "antigravity",
-      },
-      { address: "t3", state: "live", status: "working", agent: "claude-code" },
-    ]);
+    setTerminalsList(TERMS);
     setExecHandler(
       async (_command, args = []): Promise<ExecResult> => {
         calls.push([...args].map(String));
@@ -227,38 +229,44 @@ describe("every running agent in FleetView (plan task 159)", () => {
     expect((await lib.loadProject(mac.slug)).agents[0].address).toBe("mac/t7");
   });
 
-  it("counts every agent the same way on every screen: 4 live, 2 working", async () => {
+  it("lists all 4 live agents and counts the ones `fleetctl agent ls` lists, the same on every screen", async () => {
     const all = await lib.listAllProjects();
     const everyone = lib.fleetAgents(all);
     expect(everyone).toHaveLength(4);
     const live = everyone.map(({ p: q, a }: Mod) => lib.liveAgent(q, a.name));
     expect(live.filter(Boolean)).toHaveLength(4);
     expect(live.filter((l: Mod) => l?.status === "working")).toHaveLength(2);
+    // P30.SS1.SH1.T63: the two that work were started by hand (no fleet.class label): `agent ls` lists neither.
+    expect(lib.workingAgents(all)).toBe(0);
+    const labels = { "fleet.class": "claude-code" };
+    setTerminalsList(
+      TERMS.map((x) => ({ ...x, labels: { ...labels, ...x.labels } })),
+    );
+    await Bun.sleep(1); // the window's lists are read once per turn
     expect(lib.workingAgents(all)).toBe(2);
     // P30.SS1.SH1.T10: spacedocks that list the same agents again never count them again.
     expect(lib.workingAgents([...all, ...all])).toBe(2);
     expect(lib.shipCounts([...all, ...all]).working).toBe(2);
+    setTerminalsList(TERMS);
     expect(live.find((l: Mod) => l?.address === "mac/t7")).toMatchObject({
       remote: true,
       machine: "mac",
       status: "done",
     });
     // The status bar shows the fleet-wide count, not only the open project's.
-    expect(src("status.js")).toContain(
-      "runningAgents(copyNow ? liveProjectsNow() : (this.projects ?? []))",
-    );
+    expect(src("status.js")).toContain("runningAgents(listNow)");
   });
 
-  it("only an agent that needs the owner waits for his orders: finished terminals and Commanders dock", async () => {
+  it("an agent at its prompt waits for orders, a Commander too (P30.SS1.SH1.T63)", async () => {
     const all = await lib.listAllProjects();
     const zone = (addr: string) => {
       const x = lib.fleetAgents(all).find(({ a }: Mod) => a.address === addr);
       return lib.shipState(x.p, x.a, lib.liveAgent(x.p, x.a.name)).state;
     };
-    expect(zone("mac/t7")).toBe("review"); // reports done: finished, its terminal still open
-    expect(zone("t2")).toBe("review"); // a Commander idles for the First Mate, not for the owner
+    expect(zone("mac/t7")).toBe("waiting"); // its turn ended; no Task of its own is reported done
+    expect(zone("t2")).toBe("waiting"); // idle, its Task not finished
     expect(zone("t1")).toBe("working");
-    expect(lib.shipCounts(all).waiting).toBe(0);
+    expect(lib.shipCounts(all).waiting).toBe(2);
     await null; // the app's lists change between two turns, never inside one
     setTerminalsList([
       { address: "t1", state: "live", status: "working", agent: "claude-code" },
@@ -284,8 +292,8 @@ describe("every running agent in FleetView (plan task 159)", () => {
     ]);
     expect(zone("mac/t7")).toBe("waiting"); // left idle: waits for its next message
     expect(zone("t3")).toBe("waiting"); // stopped at a question or approval
-    expect(zone("t2")).toBe("review");
-    expect(lib.shipCounts(all).waiting).toBe(2);
+    expect(zone("t2")).toBe("waiting");
+    expect(lib.shipCounts(all).waiting).toBe(3);
   });
 
   it("a project cloned on two machines counts each task once, naming both machines; one spacedock shows its own", () => {

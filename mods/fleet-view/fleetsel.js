@@ -9,7 +9,7 @@ import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { T } from "./tokens.js";
 import { NOT_JOINED } from "./fleetroster.js";
-import { fleetData, fleetctlFor, isLocalFleet, demo, arr, OK, WARN, BAD, sessionFleet, chooseFleet, fleetLabel, liveUsable, liveHere, liveFleetListingNow } from "./lib.js";
+import { fleetData, fleetctlFor, isLocalFleet, demo, arr, OK, WARN, BAD, sessionFleet, chooseFleet, fleetLabel, liveUsable, liveHere, liveFleetListingNow, awayText } from "./lib.js";
 
 export const ALL = "all";
 
@@ -267,7 +267,10 @@ export function fleetBar(t, cx, idPrefix = "mp-fleet") {
   if (!L.at && !L.busy) cx?.spawn?.(async (cx2) => { await loadFleetChoices(); cx2.notify(); });
   return h_flex().id(`${idPrefix}-bar`).gap(T.sp.xxs).items_center().flex_wrap()
     .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child("Fleet"))
-    .children(choices.map((c) => {
+    .children(choices.map((read) => {
+      // The list of fleets is some seconds old: a machine every count has left out is not a green one here (task P30.SS1.SH1.T63).
+      const away = read.all || read.local ? "" : awayText(read.value);
+      const c = away ? { ...read, reachable: false, reason: away } : read;
       const on = sel === c.value;
       const outside = !c.reachable && c.reason === NOT_JOINED; // it is connected (task P30.SS1.SH1.T37)
       return h_flex().id(`${idPrefix}-${c.value}`).h(22).px(T.sp.md).gap(T.sp.sm).rounded(T.r.chip).items_center().cursor_pointer()

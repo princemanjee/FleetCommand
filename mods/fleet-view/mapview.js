@@ -1,6 +1,6 @@
 // Agent map (full-width view, shared("mp.view") = { kind: "map" }): every agent of every project as a ship
 // on a Starfleet sector map. Where a ship sits says what it is doing (semantic zones):
-//   Neutral Zone = working · Federation Space = waiting for your orders · Ion Nebula = blocked · Spacedock = finished · Mothball Yard = stood down.
+//   Neutral Zone = working · Federation Space = waiting for orders · Ion Nebula = blocked · Spacedock = finished · Mothball Yard = asleep.
 // A sixth sector, REA (the Borg cube), holds the Assimilations (REA tasks): one cube each, lit while it runs, dimmed once its
 // report is in. They come from `fleetctl screen assimilations --json`, the same readout `fleetctl` gives, so screen and
 // command agree on every state. Click a cube: its screen (program, feature, machine, project, state, the report).
@@ -25,7 +25,7 @@ import {
   colorFor, iconEl, button, iconButton, meter, clear, MOD, OK, WARN, BAD, INFO, TASK_COLOR, TASK_EN,
   say as fleetSay, askFirstmateStart, reqTime,
   agentMachine, machineShort, machineChip, agentTags, tagChips, isLocalFleet,
-  shipState, toolName, liveSync, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher,  fleetLabel, fleetDegraded, degradedFleets, liveUsable, liveWaiting, listAllProjectsLiveSliced, pause, liveAssimilationsNow, fleetAgents } from "./lib.js";
+  crewNow, fleetShips, unheardOf, wordOf, wordText, shipState, toolName, liveSync, awayText, hms, pastShipsDays, fmDataAt, engineHas, workerTasksOf, mateFirst, isWatcher,  fleetLabel, fleetDegraded, degradedFleets, liveUsable, liveWaiting, listAllProjectsLiveSliced, pause, liveAssimilationsNow, fleetAgents } from "./lib.js";
 import { openForm } from "./form.js";
 import { assimState, loadAssimilations, openAssimilations } from "./assimilationsview.js";
 import { assimKey, stageKey, stageLabel, scanLabel, scanTone } from "./assimilationmodel.js";
@@ -47,16 +47,20 @@ const sector = (c, r, z) => {
   return { ...z, cell: [x0, y0, x1, y1], rect: [x0 + 0.008, y0 + 0.075, x1 - 0.008, y1 - 0.012], sign: [(x0 + x1) / 2, y0 + 0.032] };
 };
 export const ZONES = {
-  idle: sector(0, 0, { place: "Mothball Yard", meaning: "Stood down", color: IDLE_C }),
+  idle: sector(0, 0, { place: "Mothball Yard", meaning: "Asleep", color: IDLE_C }),
   review: sector(1, 0, { place: "Spacedock", meaning: "Docked · finished", color: INFO }),
   working: sector(2, 0, { place: "Neutral Zone", meaning: "Working (battle)", color: OK }),
-  waiting: sector(0, 1, { place: "Federation Space", meaning: "Waiting for your orders", color: WARN }),
+  waiting: sector(0, 1, { place: "Federation Space", meaning: "Waiting for orders", color: WARN }),
   rea: sector(1, 1, { place: "REA", meaning: "Planned · coming later", color: "#5fbf7a", later: true }),
   blocked: sector(2, 1, { place: "Ion Nebula", meaning: "Blocked · waits on you", color: BAD }),
 };
 const ZONE_ORDER = ["waiting", "blocked", "working", "review", "idle", "rea"];
-export const STATE_EN = { working: "Working", waiting: "Waiting for your orders", blocked: "Blocked · waits on you", review: "Finished (docked)", idle: "Idle", stopped: "Stood down", gone: "Past ship" };
-const STATE_C = { blockedT: BAD, working: OK, waiting: WARN, blocked: BAD, review: INFO, idle: IDLE_C, stopped: "#6b6b80" };
+// What a ship does, in the one table of words (crew.js, task P30.SS1.SH1.T63): its place on the map (`state`) may differ, as a
+// ship that starts stands where it will work.
+const says = (f) => wordText(f.word);
+// Which figure of the counts bar a ship is in, by its word as well (lib.js shipCounts); null: started by hand, in no count.
+const countOf = (f) => (f.works ? "working" : f.word === "working" ? null : f.state === "stopped" ? "stopped" : f.word === "finished" ? "review" : f.word === "ended" ? "ended" : "waiting");
+const STATE_C = { blockedT: BAD, working: OK, waiting: WARN, blocked: BAD, review: INFO, idle: IDLE_C, stopped: "#6b6b80", ended: "#6b6b80", unheard: BAD };
 const RANK = { waiting: 0, blocked: 1, working: 2, review: 3, idle: 4, stopped: 5 };
 const inFilter = (f) => !S.filter || (S.filter === "__loose" ? Boolean(f.p.loose) : f.p.slug === S.filter);
 const zoneOf = (state) => (state === "stopped" ? "idle" : state);
@@ -116,12 +120,11 @@ function refresh(cx) {
 
 // One agent's place on the map. Its tasks come from the index lib.workerTasksOf keeps per data refresh (by name, queue id
 // and the plan number in the worker's name), so this is a few Map lookups per ship on every draw.
-function factsOf(p, a) {
-  const live = liveAgent(p, a.name);
+function factsOf(p, a, live = liveAgent(p, a.name), ship = shipState(p, a, live)) {
   const mine = workerTasksOf(p, a);
   const cur = currentTask(p, a.name) ?? mine.find((x) => x.status === "doing") ?? mine.find((x) => x.status === "blocked") ?? null;
-  const { state, why } = shipState(p, a, live);
-  return { key: `${p.slug}/${a.name}`, p, a, live, cur, mine, state, why, tool: toolName(live?.app ?? live?.agent ?? (a.herdr ? a.app : "")), zone: zoneOf(state), mach: agentMachine(p, a, live) };
+  const { state, why } = ship;
+  return { key: `${p.slug}/${a.name}`, p, a, live, cur, mine, state, word: ship.word ?? wordOf(p, a, live), why, tool: toolName(live?.app ?? live?.agent ?? (a.herdr ? a.app : "")), zone: zoneOf(state), mach: agentMachine(p, a, live) };
 }
 
 // ------------------------------------------------------------ layout
@@ -270,7 +273,7 @@ function cannotHandOver(f) {
 function startStop(f, cx, what = f.live ? "stop" : "start") {
   if (demo()) { toast(`${what === "stop" ? "Stopped" : "Started"} ${f.a.name}`, "Demo mode: nothing was changed.", "success"); return; }
   if (what === "stop") {
-    if (!f.live) { say(`${f.a.name} is already stood down`, "It has no running terminal.", "info"); return; }
+    if (!f.live) { say(`${f.a.name} is ${says(f).toLowerCase()}`, "It has no running terminal.", "info"); return; }
     if (ownKind(f)) markManualStop(f.p.slug, f.a.name);
     working(`Stopping ${f.a.name} on ${machineShort(f.mach)}…`);
     cx.spawn(async (cx) => {
@@ -344,7 +347,7 @@ function drop(G, f, d, cx) {
     else ask(`Hand #${f.cur.id} ${f.cur.title} to ${other.a.name}?`, `${f.a.name} → ${other.a.name} · with a handoff note, ack requested`, "Hand over", (cx) =>
       cx.spawn(async (cx) => { await hpDo(["task", "handoff", String(f.cur.id)], { p: f.p.slug, to: other.a.name, as: "ty", note: `Handed over from ${f.a.name} by the human (Agent map).` }, `#${f.cur.id} handed to ${other.a.name}`); refresh(cx); }));
   } else if (zone === "idle") {
-    if (!f.live) say(`${f.a.name} is already stood down`, "Stopped agents wait in the Mothball Yard.", "info");
+    if (!f.live) say(`${f.a.name} is ${says(f).toLowerCase()}`, "It has no running terminal.", "info");
     else ask(`Stop ${f.a.name}?`, ownKind(f) ? (f.cur ? `It is on #${f.cur.id} ${f.cur.title}; the task stays assigned.` : "Stopping closes its terminal.")
       : `Ends its terminal${f.live.remote ? ` ${hcAddress(f.p, f.a.name, f.live)}` : ""}; ${whoRuns(f)} sees it as finished.`, "Stop", (cx) => startStop(f, cx, "stop"), true);
   } else if (zone === "working") {
@@ -409,7 +412,7 @@ function ghostEl(t, G, f, dropOn) {
   const { g, gh } = G;
   const req = f.a.startReq;
   const reqTxt = req ? (req.state === "refused" ? "start refused" : `start requested ${reqTime(req)}`) : "";
-  const tip = `${f.a.name} · ${f.p.loose ? "loose agent" : f.p.name} · on ${f.mach ?? "this computer"}${f.tool ? ` · ${f.tool}` : ""}\n${STATE_EN[f.state]}: ${f.why}${req ? ` · ${reqTxt}${req.reason ? `: ${req.reason}` : ""}` : ""}`;
+  const tip = `${f.a.name} · ${f.p.loose ? "loose agent" : f.p.name} · on ${f.mach ?? "this computer"}${f.tool ? ` · ${f.tool}` : ""}\n${says(f)}: ${f.why}${req ? ` · ${reqTxt}${req.reason ? `: ${req.reason}` : ""}` : ""}`;
   const ring = div().absolute().left(-Math.round(g * 0.12)).top(gh - Math.round(g * 0.2)).w(Math.round(g * 1.24)).h(Math.round(g * 0.34)).rounded_full();
   let shadow;
   if (f.state === "working") shadow = ring.bg(alpha(OK, "88")).border_1().border_color(OK).when(moving(), (e) => e.loop("opacity", { from: 0.35, to: 1, period: 1400 }));
@@ -446,7 +449,7 @@ function ghostEl(t, G, f, dropOn) {
         .child(div().min_w(0).truncate().text_size(T.text.xs).font_medium().text_color(sel ? t.accent_foreground : "#eef3ee").child(mapShipName(f.a.name)))
         .child(machineChip(t, f.mach, T.text.micro)))
       .when(!req, (e) => e.child(div().absolute().top(16).left(0).w(labelW).text_center().truncate().text_size(T.text.micro).text_color("#c9d4cc")
-        .child([f.tool, agentTags(f.a, f.live)?.model, f.state === "review" ? `✓ ${String(f.why).replace(/^finished /, "")}` : f.state === "waiting" ? "waiting for orders" : f.state === "stopped" ? "no terminal" : null].filter(Boolean).join(" · ")))));
+        .child([f.tool, agentTags(f.a, f.live)?.model, f.word === "working" ? null : says(f).toLowerCase()].filter(Boolean).join(" · ")))));
   return el;
 }
 // REA: a sector kept for a feature still to come. The Borg cube marks it; no ship is placed there yet.
@@ -609,7 +612,7 @@ function chips(t, all) {
 function countsBar(t, by, extra, nb = 0) {
   const part = (k, label) => (by[k] ? h_flex().gap(T.sp.xs).items_center().child(div().size(T.dot).rounded_full().bg(STATE_C[k]))
     .child(div().text_size(T.text.xs).text_color(t.foreground).child(String(by[k]))).child(div().text_size(T.text.xs).text_color(t.muted).child(label)) : null);
-  const parts = [part("working", "working"), part("waiting", "waiting for orders"), nb ? part("blockedT", "blocked") : null, part("review", "finished"), part("idle", "idle"), part("stopped", "stood down")].filter(Boolean);
+  const parts = [part("working", "working"), part("waiting", "waiting for orders"), nb ? part("blockedT", `Task${nb === 1 ? "" : "s"} blocked`) : null, part("review", "finished"), part("stopped", "asleep"), part("ended", "ended"), part("unheard", "not counted")].filter(Boolean);
   const zoomBtn = (id, ic, tip, fn) => iconButton(t, id, ic, (_e, cx) => { fn(); cx.notify(); }, tip, { size: 22 });
   return panel(t).id("mp-map-counts").absolute().top(T.sp.lg).right(T.sp.lg).h(T.h.btn + 2).pl(T.sp.md).pr(T.sp.xs).gap(T.sp.md).items_center()
     .on_mouse_down("left", stopDown)
@@ -626,7 +629,8 @@ const MONO = "JetBrains Mono";
 // When what is running was last read from each machine; a machine that could not be read says
 // so in red instead of its ships looking current. And the past ships (off the map), with the setting for when they leave.
 function syncStrip(t, past) {
-  const rows = liveSync();
+  // A machine every count has left out is not a green one here, though its last read is seconds old (task P30.SS1.SH1.T63).
+  const rows = liveSync().map((r) => { const gone = r.ok && r.machine ? awayText(r.machine) : ""; return gone ? { ...r, ok: false, err: gone } : r; });
   const days = pastShipsDays();
   // Task P10.SS1.SH1.T131: a member whose upgrade failed or has not finished is in the fleet, Degraded with why.
   const seen = new Set(rows.map((r) => r.machine ?? "local"));
@@ -688,7 +692,7 @@ function legend(t) {
     .children(ZONE_ORDER.map(row))
     .child(div().h(1).my(T.sp.xs).bg(t.border))
     .child(div().text_size(T.text.xs).text_color(t.dim).whitespace_normal()
-      .child("Drag a ship: Neutral Zone deploys it, Mothball Yard stands it down, onto another ship hands over its task. Each blocked task is a disabled ship in the Ion Nebula (red ring, \"!\"): click it to open the task or its decision; click the nebula's sign for the list."))
+      .child("Drag a ship: Neutral Zone deploys it, Mothball Yard stops it, onto another ship hands over its task. Each blocked task is a disabled ship in the Ion Nebula (red ring, \"!\"): click it to open the task or its decision; click the nebula's sign for the list."))
     .child(h_flex().pt(T.sp.xs).gap(T.sp.sm).items_center().flex_wrap().text_size(T.text.xs).text_color(t.dim)
       .child(kbd(t, "Tab")).child("cycle").child(kbd(t, "↵")).child("card").child(kbd(t, "C")).child("chat").child(kbd(t, "Wheel")).child("zoom"));
 }
@@ -838,9 +842,9 @@ function card(t, G, f) {
           .child(tagChips(t, agentTags(f.a, f.live)))
           .child(div().flex_none().text_size(T.text.xs).text_color(t.dim).child("·"))
           .child(div().flex_none().size(T.dot).rounded_full().bg(c))
-          .child(div().flex_none().text_size(T.text.xs).font_medium().text_color(c).child(STATE_EN[f.state]))))
+          .child(div().flex_none().text_size(T.text.xs).font_medium().text_color(c).child(says(f)))))
       .child(iconButton(t, "mp-map-card-x", "x", (_e, cx) => select(null, cx), "Close  (Esc)", { size: 22 })))
-    .child(div().mx(T.pad.card).mb(T.sp.md).text_size(T.text.xs).text_color(t.muted).whitespace_normal().child(`${STATE_EN[f.state]}: ${f.why}${f.tool ? ` · ${f.tool}` : ""}`))
+    .child(div().mx(T.pad.card).mb(T.sp.md).text_size(T.text.xs).text_color(t.muted).whitespace_normal().child(`${says(f)}: ${f.why}${f.tool ? ` · ${f.tool}` : ""}`))
     .when(Boolean(f.a.startReq), (e) => e.child(h_flex().mx(T.pad.card).mb(T.sp.md).px(T.sp.sm).py(T.sp.xs).gap(T.sp.sm).items_center().rounded(T.r.ctrl)
       .bg(alpha(f.a.startReq.state === "refused" ? BAD : INFO, "1f"))
       .child(div().flex_none().size(T.dot).rounded_full().bg(f.a.startReq.state === "refused" ? BAD : INFO))
@@ -908,7 +912,9 @@ function confirmBar(t) {
 export function mapShipFacts(projects) {
   const list = arr(projects);
   // Task P30.SS1.SH1.T10: each agent once: every spacedock of a fleet lists the same agents, so a ship was drawn and counted once per spacedock.
-  const every = fleetAgents(list).map(({ p, a }) => factsOf(p, a));
+  // Task P30.SS1.SH1.T63: an agent that runs is drawn from the crew (crew.js), one no project lists yet too, and `works` marks
+  // the ones every other place counts as working. The Mothball Yard is its Asleep; an agent of a machine not heard from is not drawn.
+  const every = fleetShips(list).map((s) => ({ ...factsOf(s.p, s.a, s.live, s), works: s.works }));
   const past = [...every.filter((f) => f.state === "gone"), ...list.flatMap((p) => arr(p?.pastAgents).filter((a) => !isWatcher(a)).map((a) => factsOf(p, a)))];
   return { every, past, all: every.filter((f) => f.state !== "gone").sort(byRank) };
 }
@@ -927,19 +933,20 @@ export function mapView(ws, t, cx) {
   S.facts = shown.filter(inFilter).concat(shown.filter((f) => !inFilter(f)));
   if (S.sel && !shown.some((f) => f.key === S.sel)) S.sel = null;
   const by = {};
-  for (const f of all) by[f.state] = (by[f.state] ?? 0) + 1;
-  { const c = shared("mp.mapCounts"); if (!c || c.waiting !== (by.waiting ?? 0) || Date.now() - c.at > 20000) { const n = by.waiting ?? 0; cx.spawn(async () => setShared("mp.mapCounts", { waiting: n, at: Date.now() })); } }
+  for (const f of all) { const k = countOf(f); if (k) by[k] = (by[k] ?? 0) + 1; }
   const zc = {};
-  for (const f of shown) zc[f.zone] = (zc[f.zone] ?? 0) + 1;
+  for (const f of shown) if (f.state !== "working" || f.works) zc[f.zone] = (zc[f.zone] ?? 0) + 1;
   const TS = taskSets(S.taskProjects ?? S.projects);
   const nBlocked = TS.blocked.length;
   const fpB = S.filter && S.filter !== "__loose" ? (S.taskProjects ?? S.projects).find((p) => p.slug === S.filter) : null;
   // All: each project's task once (clones on several machines merged); one spacedock: that spacedock's own (plan task 159).
   const blockedShown = S.filter === "__loose" ? [] : fpB ? taskSets([fpB]).blocked : TS.blocked;
-  by.working ??= 0; // the Neutral Zone's ships (shipState), as lib.workingAgents counts them
+  by.working ??= 0; // the crew's working agents, as every place counts them (crew.js)
+  const lost = unheardOf(crewNow(S.projects));
+  if (lost.length) by.unheard = lost.length;
   by.blockedT = nBlocked;
   zc.blockedTasks = blockedShown.length;
-  const sub = all.length || nBlocked ? `${by.working ?? 0} working · ${by.waiting ?? 0} waiting${nBlocked ? ` · ${nBlocked} blocked` : ""}` : "No agents";
+  const sub = all.length || nBlocked ? `${by.working ?? 0} working · ${by.waiting ?? 0} waiting for orders${nBlocked ? ` · ${nBlocked} Task${nBlocked === 1 ? "" : "s"} blocked` : ""}` : "No agents";
   if (S.at && shared("mp.mapSub") !== sub) cx.spawn(async () => setShared("mp.mapSub", sub));
   const mf = shared("mp.mapFocus");
   if (mf && mf.at !== S.focusAt) {

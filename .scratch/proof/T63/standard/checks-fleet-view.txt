@@ -1,0 +1,30 @@
+[5.7s] ---- 1. two machines: 4 work, 2 are idle, one sleeps, one ended
+[6.0s] PASS agent ls says 4 working
+[6.0s] PASS the window says 4 working (0.0 s)
+[6.1s] PASS the same names: cmd-p1.ss1.sh1.t1, cmd-p2.ss1.sh1.t1, cmd-p2.ss1.sh1.t2, first-mate
+[6.3s] PASS 6 run: agent ls 6, the window 6, processes 6
+[8.6s] PASS the one that sleeps and the one that ended, which the store still says works, are in the Asleep group ({"working":4,"running":6,"asleep":2,"names":["first-mate","cmd-p1.ss1.sh1.t1","cmd-p2.ss1.sh1.t1","cmd-p2.ss1.sh1.t2"],"away":[],"unheard":0})
+[10.3s]    1 dashboard, round 1: not yet /Agents working/ /of 6 running/
+[12.1s]    1 map, round 1: not yet /asleep/ still loading, or a notice
+[13.7s]    1 topology, round 1: not yet /4 age/ still loading, or a notice
+[17.2s]    1 project-agents, round 1: not yet /5 running\W+(3 working)?/
+[18.9s]    1 tasks-page, round 1: not yet /Running a.ents/ /default model/ /started, its/ still loading, or a notice
+[20.6s]    1 projects-page, round 1: not yet /A.. Tasks|0 of 8 d0?o?ne/ /1 with a Com/
+[22.2s]    1 shipslog, round 1: not yet /newest first/ /The stones are ordered/
+[26.8s]    1 dashboard, round 2: not yet /Agents working/ /of 6 running/
+[47.4s] PASS step 1: 9 pictures loaded, each says 4 working of 6
+[47.4s] ---- 2. one starts, one ends
+[48.0s] PASS the ended one is gone (0.6 s)
+[49.2s] PASS the started one is there (1.1 s)
+[49.3s] PASS the same names: cmd-p2.ss1.sh1.t1, cmd-p2.ss1.sh1.t2, cmd-p2.ss1.sh1.t4, first-mate
+[49.5s] PASS 6 run: agent ls 6, the window 6, processes 6
+[58.3s] PASS step 2: 5 pictures loaded, each says 4 working of 6
+[58.3s] ---- 3. anchorage is cut off
+[59.9s] PASS none of anchorage's agents is counted (1.4 s)
+[60.0s] PASS the same names as agent ls: first-mate
+[60.0s] PASS 2 run here; the 4 that ran on anchorage are named and not counted ({"working":1,"running":2,"asleep":3,"names":["first-mate"],"away":["anchorage"],"unheard":4})
+[63.5s]    3 map, round 1: not yet /not read since/
+[78.5s] PASS step 3: 9 pictures loaded, each says 1 working of 2
+[78.5s] draws the runtime cut off: {"cut":{},"slowestMs":{"sidebar dashboard":14,"header":1,"status":5,"view dashboard":19,"lights":1,"sidebar map":13,"view map":7,"sidebar topology":10,"sidebar machines":10,"view machines":2,"sidebar project/agents":15,"view project/agents":4,"sidebar tasks-page":13,"chat":2,"view tasks-page":3,"sidebar projects-page":16,"view projects-page":14,"sidebar shipslog":20,"view shipslog":3,"sidebar project/agent":11,"view project/agent":4,"view topology":2}}
+[78.6s] PASS the window reports no error but the cut ()
+[79.4s] all checks passed

@@ -1,6 +1,6 @@
 // Task P30.SS1.SH1.T25: herdr-core gives a kept terminal whose program was lost (a core restart, a
 // kill) a plain shell in place, with its fleet labels still on it. Such a terminal has no agent
-// inside: `agent ls` and `recover` call it stopped responding, `inbox send` says so, `resume` takes
+// inside: `agent ls` calls it ended and `recover` stopped responding, `inbox send` says so, `resume` takes
 // its place, and the watcher resumes the Task into its own conversation.
 // The same command on macOS and Windows: bun test test/empty-terminal.test.ts
 import {
@@ -307,7 +307,7 @@ const mapOf = async (client: HcClient, repo: string) =>
   )[0];
 
 describe("every reader sees that the agent is gone", () => {
-  test("agent ls says stopped responding", async () => {
+  test("agent ls says ended", async () => {
     const c = core([
       terminal({ name: "cmd-t1" }),
       terminal({
@@ -328,9 +328,7 @@ describe("every reader sees that the agent is gone", () => {
       return out;
     };
     const lines = await run();
-    expect(lines.find((l) => l.startsWith("t1 "))).toContain(
-      "stopped responding",
-    );
+    expect(lines.find((l) => l.startsWith("t1 "))).toContain("ended");
     expect(lines.find((l) => l.startsWith("t2 "))).toContain("working");
     expect(JSON.parse((await run("--json")).join("\n"))).toMatchObject([
       { address: "t1", state: "exited", agent_missing: true },

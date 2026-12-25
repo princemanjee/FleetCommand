@@ -7,7 +7,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { shared, setShared, run } from "herdr";
 import {
-  demo, agentCount, runningAgents, fleetAgents, isWatcher, spacedockLabel, listAllProjects, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, selectProject, showCenter, hp, toast, startAgent,
+  demo, agentCount, runningAgents, crewNow, crewLive, fleetAgents, isWatcher, spacedockLabel, listAllProjects, listProjects, loadProject, loadEvents, loadMachines, liveAgent, currentTask, selectProject, showCenter, hp, toast, startAgent,
   vmStats, agentAvatar, clear, arr, tile, colorFor, OK, WARN, BAD, INFO, TASK_COLOR, PRIO,
   say, taskSets, taskCopies, taskCacheGen, stampOf, projectBase,
   showAgentTerminal, agentMachine, machineChip, agentTags, tagChips, machineShort, shortAgentName,
@@ -368,14 +368,18 @@ export function dashboardRows(P = S.projects, mail = S.mail, gone = S.gone, deci
         if (asked.has(`${p.slug}\t${a.name}`)) continue; // its question is already a row
         needs.push({ key: `w:${p.slug}:${a.name}`, waiting: true, rank: RANK.wait, dot: WARN, name: a.name, p, live, ts: null,
           text: task ? `Waiting in the terminal · #${task.id} ${task.title}` : "Waiting in the terminal", act: ["Jump", jump(p, a.name, live)] });
-      } else if (live.status === "working") {
-        const now = actCurrent(p.slug, a.name);
-        const doing = now && !now.done ? now.text : null;
-        const parts = [doing, task ? `#${task.id} ${task.title}` : null].filter(Boolean);
-        working.push({ key: `a:${p.slug}:${a.name}`, dot: OK, name: a.name, p, live, ts: task?.started ?? (now?.t ? new Date(now.t).toISOString() : null),
-          text: parts.join(" · ") || a.role || "Working", act: ["Terminal", jump(p, a.name, live)], open: openAgent(p, a.name) });
       }
     }
+  }
+  // Task P30.SS1.SH1.T63: the agents working are the crew's: the rows here are the number every other place shows.
+  for (const r of crewNow(P).working) {
+    const { p, a } = r, live = crewLive(r);
+    const task = p.loose ? null : currentTask(p, a.name) ?? arr(p.tasks).find((x) => r.task && String(x.id) === r.task) ?? null;
+    const now = actCurrent(p.slug, a.name);
+    const doing = now && !now.done ? now.text : null;
+    const parts = [doing, task ? `#${task.id} ${task.title}` : r.task ? `#${r.task}` : null].filter(Boolean);
+    working.push({ key: `a:${p.slug}:${r.name}`, dot: OK, name: r.name, p, live, ts: task?.started ?? (now?.t ? new Date(now.t).toISOString() : null),
+      text: parts.join(" · ") || a.role || "Working", act: ["Terminal", jump(p, a.name, live)], open: r.listed ? openAgent(p, a.name) : jump(p, a.name, live) });
   }
   // Each task once, the copy that counts when two machines hold the project (bug B19, lib.taskCopies).
   const picked = pickedTasks(P);
@@ -660,10 +664,10 @@ function blockedBy(list) {
 }
 /** The "Machines online" card, from a list loadMachines gave: the status bar's own count, at this draw (task P30.SS1.SH1.T37). */
 export function machinesTile(kept, t) {
-  const stats = vmStats(), { list, online } = machineCount(kept, stats);
+  const stats = vmStats(), { list, online, degraded } = machineCount(kept, stats);
   const hs = online.map((m) => stats[m.name]?.cpuHistory ?? []).filter((h) => h.length), n = Math.min(30, ...hs.map((h) => h.length));
   const cpu = hs.length ? Array.from({ length: n }, (_, i) => hs.reduce((s, h) => s + h[h.length - n + i], 0) / hs.length) : [];
-  return { value: list.length ? `${online.length}/${list.length}` : "0", color: online.length < list.length ? WARN : null, sub: `read ${liveSync().map((r) => `${machineShort(r.machine)} ${r.ok ? hms(r.at) : `NOT READ since ${hms(r.at)}`}`).join(" · ")}`, values: cpu, spark: t.accent };
+  return { value: list.length ? `${online.length}/${list.length}` : "0", color: online.length < list.length || degraded.length ? WARN : null, sub: `${degraded.length ? `${degraded.length} degraded (${degraded.map((m) => m.label ?? m.name).join(", ")}) · ` : ""}read ${liveSync().map((r) => `${machineShort(r.machine)} ${r.ok ? hms(r.at) : `NOT READ since ${hms(r.at)}`}`).join(" · ")}`, values: cpu, spark: t.accent };
 }
 function tiles(t, G, X, cw, cx) {
   // Task P30.SS1.SH1.T13 (review 1): running and working agents each once, as fleetctl agent ls and the status bar count
@@ -683,7 +687,7 @@ function tiles(t, G, X, cw, cx) {
   const pad = (h, v) => (h.length >= 2 && !demo() ? h : demo() ? Array.from({ length: 16 }, (_, i) => Math.max(0, v + Math.round(Math.sin(i / 2) * 1.2 - 0.4))) : [v, v]);
   const T6 = [
     // The value: the agents working now, as the status bar counts them (lib.runningAgents); the rest of the line is the map's.
-    ...((c) => [{ label: "Agents working", value: RA.working, sub: aged(`of ${RA.running} running · ${c.waiting} waiting for orders · ${c.review} finished · ${c.stopped} stood down`), values: pad(HIST.working, RA.working), spark: OK, onClick: () => { S.filter = "working"; S.sel = -1; } }])(shipCounts(S.projects)),
+    ...((c) => [{ label: "Agents working", value: RA.working, sub: aged(`of ${RA.running} running · ${c.waiting} waiting for orders · ${c.review} finished · ${c.stopped} asleep${c.unheard ? ` · ${c.unheard} not counted` : ""}`), values: pad(HIST.working, RA.working), spark: OK, onClick: () => { S.filter = "working"; S.sel = -1; } }])(shipCounts(S.projects)),
     { label: "Needs you", value: needsN, color: needsN ? WARN : null, sub: needsN ? aged(needsSub(needsMail)) : old || "all clear", values: pad(HIST.needs, needsN), spark: WARN, onClick: () => { S.filter = "needs"; S.sel = -1; } },
     { label: "Blocked · waiting on you", value: blocked, color: blocked ? BAD : null, sub: blocked ? aged(blockedBy(blockedNow)) : old || "nothing blocked", values: [blocked, blocked], spark: BAD,
       onClick: () => { setShared("mp.mapFocus", { zone: "blocked", at: Date.now() }); setShared("mp.view", { kind: "map" }); showCenter("mp-view"); } },
@@ -801,7 +805,7 @@ function boardPanel(t, cw) {
     .child(cw >= 640 ? h_flex().w_full().gap(T.sp.lg).items_start().children(cols) : v_flex().w_full().gap(T.sp.lg).children(cols));
 }
 function machinesPanel(t) {
-  const stats = vmStats(), { list: M, online: up } = machineCount(S.machines, stats); // the status bar's own count (task P30.SS1.SH1.T37)
+  const stats = vmStats(), { list: M, online: up, degraded: weak } = machineCount(S.machines, stats); // the status bar's own count (task P30.SS1.SH1.T37)
   // Task P10.SS1.SH1.T131: a member whose upgrade failed or has not finished is Degraded with why, never Offline.
   const rows = M.map((m) => ({ m, st: m.unheard ? undefined : stats[m.name], on: machineOnline(m, stats), degraded: machineDegraded(m) ?? m.degraded ?? null }));
   const online = up.length;
@@ -818,7 +822,7 @@ function machinesPanel(t) {
     .child(txt(T.text.xs, t.muted).flex_1().min_w(0).truncate().hover((s) => s.text_color(t.foreground)).child(r.degraded ? `${r.m.label ?? r.m.name} · ${r.degraded}` : r.m.label ?? r.m.name))
     .child(txt(T.text.xs, r.degraded ? WARN : r.st?.ok ? (r.st.cpu >= 85 ? BAD : r.st.cpu >= 70 ? WARN : t.dim) : r.on ? t.dim : BAD).flex_none().child(r.degraded ? "Degraded" : r.st?.ok ? `CPU ${Math.round(r.st.cpu)}%` : r.on ? "online · no stats" : r.on === false ? `Not connected${r.m.unheard ? ` · ${r.m.state}` : ""}` : "Checking"));
   return v_flex().gap(T.sp.md)
-    .child(head(t, "Machines", M.length ? `${online}/${M.length} online${degraded.length ? ` · ${degraded.length} degraded` : ""}` : "none", link(t, "mp-dk-m-all", "View all", () => setShared("mp.view", { kind: "machines" }))))
+    .child(head(t, "Machines", M.length ? `${online}/${M.length} online${weak.length ? ` · ${weak.length} degraded` : ""}` : "none", link(t, "mp-dk-m-all", "View all", () => setShared("mp.view", { kind: "machines" }))))
     .when(M.length > 0, (e) => e.child(heatGrid(t, "mp-dk-heat", cells, { size: M.length > 60 ? 10 : 14, gap: 3 })))
     .when(M.length > 0, (e) => e.children([...degraded, ...off.slice(0, 2), ...hot].slice(0, Math.max(4, degraded.length)).map(line)))
     .when(!M.length, (e) => e.child(txt(T.text.xs, t.dim).child("No machines yet.")));
