@@ -196,6 +196,21 @@ describe("a password that is slow to come", () => {
   });
 });
 
+test("a failed poll keeps its own words beside the plain sentence, without the password", async () => {
+  const c = store.createLiveClient({
+    join: { machine: "pc", host: "store", wsPort: 1 },
+    values: new store.LiveValues(),
+    sleep: (ms: number) => new Promise((r) => setTimeout(r, ms)),
+    password: async () => ({ ok: true, value: "made-up" }),
+    connect: async () => {
+      throw new Error("socket made-up closed early\nmore");
+    },
+  });
+  await c.pollOne([]);
+  expect(c.state().error).toContain("cannot be reached");
+  expect(c.state().cause).toBe("socket … closed early");
+});
+
 test("a store that answers again is being read, not down, until all of it is in", async () => {
   const s = new FakeStore();
   for (let i = 0; i < 9; i++) s.put("tasks", `mac.Alpha.T${i}`, { id: i });
