@@ -466,13 +466,12 @@ describe("the tab", () => {
     shown(host);
     await settle();
     expect(shown(host)).toContain("Comments (4)");
-    // The tab is left; the board's own read is the later one.
+    // The tab is left: the card keeps the number its own read gave. No count read is started for the board.
     counts = { T1: 6 };
-    host.planStates["local:D"].commentCounts.at = 1;
-    host.planStates["local:D"].comments.T1.at = 1;
     host.planStates["local:D"].tab = "detail";
     shown(host);
     await settle();
-    expect(shown(host)).toContain("Comments (6)");
+    expect(shown(host)).toContain("Comments (4)");
+    expect(shown(host)).not.toContain("Comments (6)");
   });
 });
