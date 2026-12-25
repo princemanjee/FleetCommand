@@ -3,6 +3,12 @@
 // call that takes a destination from somewhere else now refuses one whose user or host starts with `-` or that holds
 // a space, and puts `--` before it. No ssh is run here; every name and address is made up.
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { applyRoster } from "../src/fleet-roster.ts";
+import { sshFetchUrl } from "../src/fleet-sync.ts";
+import { type HcClient, HcRpcError } from "../src/herdr/client.ts";
 import { hindsightTunnelArgv } from "../src/hindsight.ts";
 import { acceptHostKey, hostKeyArgs } from "../src/host-key.ts";
 import { type LocalRoute, openTunnel } from "../src/local-route.ts";
@@ -16,6 +22,7 @@ import {
   safeSshDestination,
   sshDestinationArgs,
   sshDestinationProblem,
+  sshTargetProblem,
 } from "../src/ssh-target.ts";
 
 const BAD = [
@@ -177,5 +184,103 @@ describe("T69: an ssh destination never reaches ssh as an option", () => {
       await expect(spawnSshTunnel(d, "8000")).rejects.toThrow(
         "cannot be used as an ssh destination",
       );
+  });
+
+  // Second round of the same review (message 0007).
+  test("recording a host key forwards nothing: no agent, no port the account's ssh settings name", () => {
+    const argv = hostKeyArgs("tester@100.64.0.11");
+    const options = argv.slice(0, argv.indexOf("--"));
+    const set = (o: string) =>
+      options.some((a, i) => a === o && options[i - 1] === "-o");
+    expect(set("ForwardAgent=no")).toBe(true);
+    expect(set("ClearAllForwardings=yes")).toBe(true);
+  });
+
+  test("the address git fetches another machine's branch from is never one that could be an option", () => {
+    expect(sshFetchUrl("tester@studio.example", "~/code/fleet")).toBe(
+      "tester@studio.example:code/fleet",
+    );
+    for (const d of BAD)
+      expect(() => sshFetchUrl(d, "~/code/fleet")).toThrow(
+        "cannot be used as an ssh destination",
+      );
+  });
+
+  test("the member sync gives herdr-core no address that could be an option", async () => {
+    const home = mkdtempSync(join(tmpdir(), "fc-t69-add-"));
+    try {
+      const asked: string[] = [];
+      const client = {
+        methodNames: () => [],
+        hello: async () => ({ generation: 1 }),
+        call: async (method: string, p: Record<string, unknown>) => {
+          if (method === "machine.list") return { machines: [] };
+          if (method === "machine.add") {
+            asked.push(p.target as string);
+            throw new HcRpcError({
+              code: -32000,
+              message: `cannot reach ${p.target}`,
+              data: { kind: "unreachable" },
+            });
+          }
+          throw new Error(`unexpected ${method}`);
+        },
+      } as unknown as HcClient;
+      const reach = (target: string, at_ms: number) => ({ target, at_ms });
+      const r = await applyRoster(
+        client,
+        { id: "SELF", name: "laptop" },
+        {
+          fleetHome: home,
+          incoming: {
+            schema_version: 1,
+            members: [
+              {
+                id: "STUDIO",
+                name: "studio",
+                removed: false,
+                changed_ms: 0,
+                changed_by: "desk",
+                reach: {
+                  A: reach("-oProxyCommand=calc", 1),
+                  B: reach("tester@-oProxyCommand=calc", 2),
+                  C: reach("ssh://-oProxyCommand=calc:22", 3),
+                  D: reach("tester@studio.example -oX=y", 4),
+                  E: reach("tester@studio.example:2222", 5),
+                },
+              },
+            ],
+          },
+          addresses: () => ["192.168.50.20"],
+          tailscale: () => undefined,
+          tailscalePeers: () => [],
+        },
+      );
+      expect(asked).toEqual(["tester@studio.example:2222"]);
+      expect(r.failed.join("\n")).toContain(
+        "cannot be used as an ssh destination",
+      );
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test("what herdr-core's own forms of an address (ssh://, a port) leave to check", () => {
+    for (const t of [
+      "tester@studio.example",
+      "tester@studio.example:2222",
+      "ssh://tester@studio.example:2222",
+      "tester@[fd7a:115c:a1e0::11]:2222",
+      "studio",
+    ])
+      expect(sshTargetProblem(t)).toBeUndefined();
+    for (const t of [
+      "ssh://-oProxyCommand=calc:22",
+      "-oProxyCommand=calc:22",
+      "tester@-oProxyCommand=calc:22",
+      "ssh://tester@studio.example -oX=y:22",
+      "ssh://",
+    ])
+      expect(sshTargetProblem(t)).toBeString();
   });
 });

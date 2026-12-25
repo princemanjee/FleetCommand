@@ -62,6 +62,7 @@ import { HcRpcError } from "./herdr/client.ts";
 import type { MachineView } from "./herdr/types.ts";
 import { acceptHostKey, hostKeyRefused } from "./host-key.ts";
 import { readJoin } from "./livestore-health.ts";
+import { sshTargetProblem } from "./ssh-target.ts";
 import { withTimeLimit } from "./time-limit.ts";
 
 export const ROSTER_FILE = "fleet-members.json";
@@ -1202,6 +1203,10 @@ async function addAt(
   ms: number,
   keys: HostKeys,
 ): Promise<void> {
+  // The list is shared: herdr-core's ssh is never given an address it could read as an option.
+  const problem = sshTargetProblem(target);
+  if (problem !== undefined)
+    throw new Error(`cannot be used as an ssh destination: ${problem}`);
   const add = () =>
     withTimeLimit(
       client.call("machine.add", { name, target }),
