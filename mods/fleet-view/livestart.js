@@ -14,7 +14,7 @@ import { createLiveClient, parseJoin, proofWindowRefusal, POLL_EVERY_MS, POLL_DO
 import { COPY_HOME_KEY, copyDir, createFill, createRedraw, fillStuck, newsOnly } from "./localcopy.js";
 import { createPages } from "./pagecache.js";
 import { liveSync } from "./decisions.js";
-import { CATCH_UP_EVERY_MS, OWN_EVERY_MS, createOwnRead, ownNews, storeCaughtUp } from "./ownread.js";
+import { OWN_EVERY_MS, createOwnRead, ownNews, storeCaughtUp } from "./ownread.js";
 import { readsProject } from "./pagereads.js";
 
 export const SECRET_WINDOW = "livestore-window";
@@ -28,6 +28,9 @@ export const RESTART_EVERY_MS = 60000;
 // Task P30.SS1.SH1.T32: how long a store that is back is asked often, until it holds what this machine's records say; after
 // that (this machine's watcher does not run) its records are read at the slow pace, and the store at its usual one.
 const CATCH_UP_FOR_MS = 180000;
+// Task P10.SS1.SH1.T230: while the store is back, the plan's reads are asked every 2 s (not every 10 s): the plan read cut
+// short by a drop needs several polls, and at 10 s apart it took about 40 s after the store was back.
+const CATCH_UP_EVERY_MS = 2000;
 const OWN_SLOW_MS = 30000;
 
 /** This machine's plan home as a name in the store's keys: this machine's own when it is the home, else the home's fleet. */
@@ -245,6 +248,11 @@ export function startLiveStore(cx, { why = "open" } = {}) {
           // A machine fell silent or is back: no value changed, but what is drawn of it does.
           const q = `${[...silentNow(t).keys()].join(",")}|${ownCurrent(t)}`;
           if (q !== quiet) { quiet = q; liveProjectsNow(); copyChanged(); redraw.request(); }
+          // Task P10.SS1.SH1.T230: the catch-up polls come before the own-records check. After the hand-back the window
+          // is not on its own records any more, so the check below ends this pass; the plan's reads, cut short by the
+          // drop, were then left to the five-minute poll.
+          const slow = live && t - backAt > CATCH_UP_FOR_MS;
+          if (live && !slow && t - polledAt >= CATCH_UP_EVERY_MS) { polledAt = t; FILL.fill?.pollNow(); }
           if (!own.on()) { ownWanted = false; continue; }
           if (live && storeCaughtUp(liveValues().get("fleet", `${join.machine}._.machine`), s.liveAt ?? t, awayAt)) {
             await readOwn();
@@ -254,8 +262,6 @@ export function startLiveStore(cx, { why = "open" } = {}) {
             trace("the store is current again: its values are drawn");
             continue;
           }
-          const slow = live && t - backAt > CATCH_UP_FOR_MS;
-          if (live && !slow && t - polledAt >= CATCH_UP_EVERY_MS) { polledAt = t; FILL.fill?.pollNow(); }
           let at = null;
           try { at = `${JSON.stringify(shared("mp.view") ?? null)}|${JSON.stringify(projectCopy())}`; } catch {}
           if (!ownWanted && at === seen && t - readAt < (slow ? OWN_SLOW_MS : OWN_EVERY_MS)) continue;
